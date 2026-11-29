@@ -321,6 +321,9 @@ async def grid_type(call, sock, app, units, progress=lambda left: None):
                 if tries > 6:
                     return f"the highlight on {title}'s letters keeps landing somewhere unexpected; try again"
                 continue
+            # Landed where planned: ease back toward full speed. A busy spell (results
+            # loading) slows typing down, but shouldn't slow the rest of the text.
+            gap = max(0.15, gap * 0.7)
         tries = 0
         if unit[0] == "clear" and presses == 0:
             await keys(["DOWN"] * g.clear_below)
