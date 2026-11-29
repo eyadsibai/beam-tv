@@ -90,7 +90,10 @@ def device_info(h, timeout=3):
 def connect():
     from samsungtvws import SamsungTVWS
     logging.disable(logging.WARNING)
-    CONF_DIR.mkdir(parents=True, exist_ok=True)
+    CONF_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    CONF_DIR.chmod(0o700)
+    if TOKEN.exists():  # samsungtvws writes it with the default umask
+        TOKEN.chmod(0o600)
     return SamsungTVWS(host=host(), port=8002, token_file=str(TOKEN), name="media",
                        timeout=10, key_press_delay=0.2)
 
@@ -143,6 +146,8 @@ def cmd_pair(args):
         die(f"pairing failed: {e}")
     finally:
         tv.close()
+    if TOKEN.exists():
+        TOKEN.chmod(0o600)
     remember(info)
     print("paired." if TOKEN.exists() and TOKEN.read_text().strip() else "connected (this TV didn't issue a token).")
 

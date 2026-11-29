@@ -11,8 +11,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - name: Lint shell & Python and run unit tests
+
+      - name: Shellcheck
+        run: shellcheck .local/bin/media .local/bin/tv-screen install.sh
+
+      - name: Ruff
+        run: uvx ruff check .local/bin/cast .local/bin/dlna .local/bin/lgtv .local/bin/samsungtv .local/share/media/ tests/
+
+      # Quickshell's modules aren't available here, so qmllint can't resolve types;
+      # qmlformat still parses every file and fails on syntax errors.
+      - name: QML syntax and plugin manifest
         run: |
-          shellcheck .local/bin/media .local/bin/tv-screen install.sh
-          uvx ruff check .local/bin/cast .local/bin/dlna .local/bin/lgtv .local/bin/samsungtv .local/share/media/tvcommon.py tests/
-          python3 -B -m unittest discover -s tests -v
+          sudo apt-get update -qq && sudo apt-get install -y -qq qt6-declarative-dev-tools
+          for f in .config/omarchy/plugins/*/*.qml; do
+            /usr/lib/qt6/bin/qmlformat "$f" >/dev/null || { echo "::error file=$f::QML doesn't parse"; exit 1; }
+          done
+          jq -e '.id and .entryPoints' .config/omarchy/plugins/*/manifest.json >/dev/null
+
+      - name: Install script round-trip
+        run: |
+          home=$(mktemp -d)
+          HOME=$home ./install.sh
+          test -L "$home/.local/bin/lgtv" && test -L "$home/.local/share/media/lggrid.py"
+          HOME=$home ./install.sh --uninstall
+          test -z "$(find "$home" -type l)"
+
+      - name: Unit tests
+        run: python3 -B -m unittest discover -s tests -v

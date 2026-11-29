@@ -8,7 +8,10 @@ import json
 import os
 import re
 import socket
+import ssl
 import sys
+import urllib.parse
+import urllib.request
 from xml.sax.saxutils import escape
 
 sys.dont_write_bytecode = True
@@ -34,6 +37,34 @@ def write_json(path, data, indent=None):
         if indent is not None:
             f.write("\n")
     os.replace(tmp, path)
+
+
+def write_private(path, text):
+    """Write a secret (pairing key, token) readable only by this user: dir 0700, file 0600."""
+    path = os.fspath(path)
+    d = os.path.dirname(path)
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    os.chmod(d, 0o700)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    os.chmod(path, 0o600)  # O_CREAT's mode doesn't apply to a file that already existed
+
+
+def no_verify_ssl():
+    """TVs serve self-signed certificates on the LAN."""
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
+def http(url, data=None, headers=None, timeout=10):
+    """GET, or POST data (a dict is form-encoded); returns the body as text."""
+    body = urllib.parse.urlencode(data).encode() if isinstance(data, dict) else data
+    req = urllib.request.Request(url, data=body, headers=headers or {})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read().decode(errors="ignore")
 
 
 def local_ip_for(host):
