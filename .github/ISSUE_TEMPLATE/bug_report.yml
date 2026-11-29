@@ -1,0 +1,31 @@
+name: Bug report
+description: Something doesn't work with your TV or setup
+labels: [bug]
+body:
+  - type: dropdown
+    id: tool
+    attributes:
+      label: Which part?
+      options: [lgtv, samsungtv, cast / dlna, tv-screen, media / scenes, Omarchy bar remote, install.sh]
+    validations:
+      required: true
+  - type: input
+    id: tv
+    attributes:
+      label: TV model and firmware
+      description: e.g. LG OLED C2 (webOS 22, 03.40.75) — Settings > General > About This TV
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Distro and desktop
+      description: e.g. Omarchy 3.x / Arch + Hyprland, Fedora + GNOME
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+      description: Include the exact command and its output. Remove your TV's IP and MAC address if you'd rather not share them.
+      render: text
+    validations:
+      required: true

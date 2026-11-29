@@ -1,0 +1,18 @@
+name: Add letter-grid typing for an app
+description: Ask for (or contribute) gridtype support for another TV app's on-screen keyboard
+labels: [enhancement, gridtype]
+body:
+  - type: input
+    id: app
+    attributes:
+      label: App name and its webOS app id
+      description: The app id is shown by `lgtv status` while the app is open
+    validations:
+      required: true
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot of the app's search keyboard
+      description: Open the app's search, then run `lgtv status` and attach a TV screenshot (or a photo of the screen)
+    validations:
+      required: true
