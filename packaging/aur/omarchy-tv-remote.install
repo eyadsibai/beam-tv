@@ -4,7 +4,9 @@ post_install() {
 ==> Omarchy bar remote:      ln -s /usr/share/omarchy-tv-remote/omarchy-plugin ~/.config/omarchy/plugins/eyad.media
                              then: omarchy-restart-shell
 ==> Example settings/scenes: /usr/share/omarchy-tv-remote/examples
-==> LG Developer Mode timer: systemctl --user enable --now lgtv-devmode-renew.timer
+==> LG Developer Mode timer: save the token first (lgtv devmode fetch, or lgtv devmode set <token>),
+                             check lgtv devmode status, then:
+                             systemctl --user enable --now lgtv-devmode-renew.timer
 MSG
 }
 

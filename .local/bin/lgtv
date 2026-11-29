@@ -103,9 +103,11 @@ def migrate_old_key():
     if old.exists() and not KEYFILE.exists():
         CONF_DIR.mkdir(parents=True, exist_ok=True)
         old.rename(KEYFILE)
-    if KEYFILE.exists() and KEYFILE.stat().st_mode & 0o077:  # tighten keys saved by older versions
-        KEYFILE.chmod(0o600)
+    # tighten what older versions saved with the default umask
+    if CONF_DIR.is_dir() and CONF_DIR.stat().st_mode & 0o077:
         CONF_DIR.chmod(0o700)
+    if KEYFILE.exists() and KEYFILE.stat().st_mode & 0o077:
+        KEYFILE.chmod(0o600)
 
 
 def tv_host():

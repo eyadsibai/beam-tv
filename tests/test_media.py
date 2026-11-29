@@ -213,7 +213,7 @@ class CastPlanTests(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
-    def test_cast_handler_only_serves_this_machine_before_a_tv_is_known(self):
+    def test_cast_handler_serves_only_this_machine_and_the_known_tv(self):
         fake_player = mock.Mock()
         fake_player.host = None
         srv = cast_mod.HTTPServer(("127.0.0.1", 0), cast_mod.Handler)
@@ -221,11 +221,13 @@ class CastPlanTests(unittest.TestCase):
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         try:
             with mock.patch.object(cast_mod, "PLAYER", fake_player):
-                for source, want in (("127.0.0.2", 403), ("127.0.0.1", 404)):
+                for tv, source, want in ((None, "127.0.0.2", 403), (None, "127.0.0.1", 404),
+                                         ("127.0.0.2", "127.0.0.2", 404), ("127.0.0.2", "127.0.0.3", 403)):
+                    fake_player.host = tv  # 404: let through to the (bad) token check
                     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5, source_address=(source, 0))
                     conn.request("GET", "/file/bad/v.mp4")
                     r = conn.getresponse()
-                    self.assertEqual(r.status, want, source)
+                    self.assertEqual(r.status, want, (tv, source))
                     r.read()
                     conn.close()
         finally:
