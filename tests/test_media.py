@@ -1,5 +1,6 @@
 import asyncio
 import http.client
+import ipaddress
 import json
 import re
 import stat
@@ -21,6 +22,7 @@ BIN_DIR = MEDIA_ROOT / ".local" / "bin"
 SHARE_DIR = MEDIA_ROOT / ".local" / "share" / "media"
 sys.path.insert(0, str(SHARE_DIR))
 
+import discover  # noqa: E402
 import lggrid  # noqa: E402
 import tvcommon  # noqa: E402
 import ytlounge  # noqa: E402
@@ -441,6 +443,66 @@ class ExampleTests(unittest.TestCase):
                 line = line.split("#", 1)[0].strip()
                 if line:
                     self.assertIn(line.split()[0], commands, f"{scene.name}:{n}: {line!r}")
+
+
+class DiscoverTests(unittest.TestCase):
+    IP_JSON = json.dumps([
+        {"ifname": "lo", "flags": ["UP"], "addr_info": [{"family": "inet", "local": "127.0.0.1", "prefixlen": 8}]},
+        {"ifname": "wlan0", "flags": ["UP"], "addr_info": [{"family": "inet", "local": "192.168.8.194", "prefixlen": 24}]},
+        {"ifname": "eth0", "flags": ["UP"], "addr_info": [{"family": "inet", "local": "10.1.2.3", "prefixlen": 16}]},
+        {"ifname": "docker0", "flags": ["UP"], "addr_info": [{"family": "inet", "local": "172.17.0.1", "prefixlen": 16}]},
+        {"ifname": "tailscale0", "flags": ["UP"], "addr_info": [{"family": "inet", "local": "100.64.0.1", "prefixlen": 32}]},
+        {"ifname": "wlan1", "flags": ["DOWN"], "addr_info": [{"family": "inet", "local": "192.168.50.2", "prefixlen": 24}]},
+    ])
+
+    def test_local_networks_skip_virtual_and_narrow_big_ones(self):
+        out = mock.Mock(stdout=self.IP_JSON)
+        with mock.patch.object(discover.subprocess, "run", return_value=out):
+            nets = [(str(n), ip) for n, ip in discover.local_networks()]
+        self.assertEqual(nets, [("192.168.8.0/24", "192.168.8.194"), ("10.1.2.0/24", "10.1.2.3")])
+
+    def test_classify(self):
+        lg_ssdp = {"st": {"urn:lge-com:service:webos-second-screen:1"}, "server": "WebOS/4.1.0 UPnP/1.0"}
+        self.assertEqual(discover.classify("a", lg_ssdp, set(), {}), "lg")
+        self.assertEqual(discover.classify("a", {}, {3001}, {}), "lg")  # remote port only, no SSDP
+        self.assertEqual(discover.classify("a", {}, {8001}, {}), "samsung")
+        self.assertEqual(discover.classify("a", {}, set(), {"manufacturer": "Sonos, Inc.", "av_transport": True}), "sonos")
+        sony = {"manufacturer": "Sony Corporation", "av_transport": True}
+        self.assertEqual(discover.classify("a", {}, set(), sony), "dlna")
+        printer = {"manufacturer": "HP", "av_transport": False}
+        self.assertIsNone(discover.classify("a", {}, set(), printer))
+
+    def test_describe_cleans_names(self):
+        def fake(xml):
+            r = mock.MagicMock()
+            r.read.return_value = xml.encode()
+            return r
+        lg = ("<root><device><friendlyName>[LG] webOS TV OLED83C1PVA</friendlyName><manufacturer>LG Electronics."
+              "</manufacturer><modelName>LG TV</modelName><serviceList><service>urn:schemas-upnp-org:service:"
+              "AVTransport:1</service></serviceList></device></root>")
+        sonos = ("<root><device><friendlyName>192.168.8.182 - Sonos Arc Ultra - RINCON_X</friendlyName>"
+                 "<roomName>Living Room</roomName><manufacturer>Sonos, Inc.</manufacturer></device></root>")
+        with mock.patch.object(discover.urllib.request, "urlopen", side_effect=[fake(lg), fake(sonos)]):
+            d1, d2 = discover.describe("http://x/1"), discover.describe("http://x/2")
+        self.assertEqual((d1["name"], d1["av_transport"]), ("LG webOS TV OLED83C1PVA", True))
+        self.assertEqual(d2["name"], "Living Room")
+
+    def test_discover_merges_and_orders_tvs_first(self):
+        nets = [(ipaddress.ip_network("192.168.8.0/24"), "192.168.8.194")]
+        ssdp = {"192.168.8.182": {"location": "http://s", "server": "", "st": set()},
+                "192.168.8.30": {"location": "http://t", "server": "", "st": set()}}
+        descs = {"http://s": {"name": "Living Room", "manufacturer": "Sonos, Inc.", "av_transport": True},
+                 "http://t": {"name": "Bravia", "manufacturer": "Sony", "model": "KD-55", "av_transport": True}}
+        with mock.patch.object(discover, "local_networks", return_value=nets), \
+                mock.patch.object(discover, "ssdp_sweep", return_value=ssdp), \
+                mock.patch.object(discover, "port_sweep", return_value={"192.168.8.6": {3001}}), \
+                mock.patch.object(discover, "describe", side_effect=lambda loc: descs[loc]):
+            found = discover.discover()
+        self.assertEqual([(d["ip"], d["kind"]) for d in found],
+                         [("192.168.8.6", "lg"), ("192.168.8.30", "dlna"), ("192.168.8.182", "sonos")])
+        self.assertEqual(found[0]["name"], "LG webOS TV")
+        self.assertTrue(found[1]["can_cast"])
+        self.assertFalse(found[1]["can_control"])
 
 
 if __name__ == "__main__":

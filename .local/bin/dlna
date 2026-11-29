@@ -7,6 +7,7 @@
                                on its own. Prints "position <secs> <total>" while it plays
                                and exits when the TV stops playing it.
   dlna seek <host> <secs|H:MM:SS>  jump to a point in what the TV is playing
+  dlna state <host>            the TV's player state (PLAYING, STOPPED, ...); fails if it doesn't answer
   dlna volume <host> [N]       show or set the volume (RenderingControl)
   dlna mute <host> on|off
 
@@ -259,6 +260,8 @@ def main():
     a = sys.argv[1:]
     if len(a) in (3, 4) and a[0] == "cast":
         cast(a[1], a[2], a[3] if len(a) == 4 else None)
+    elif len(a) == 2 and a[0] == "state":
+        print(transport_state(find_service(a[1], AVT)))
     elif len(a) == 3 and a[0] == "seek":
         seek(a[1], a[2])
     elif a[:1] == ["volume"] and len(a) in (2, 3) and (len(a) == 2 or a[2].isdigit()):
