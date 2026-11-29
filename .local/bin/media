@@ -32,7 +32,8 @@ set -euo pipefail
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}/media/config"
 env_tv="${MEDIA_TV:-}" env_sonos="${MEDIA_SONOS:-}"
 # shellcheck source=/dev/null
-[[ -f $CONF ]] && source "$CONF"
+# set -a exports what the file sets (DLNA_PORT, CAST_HWENC, TV_SCREEN_*, ...) to cast, tv-screen and lgtv
+if [[ -f $CONF ]]; then set -a; source "$CONF"; set +a; fi
 MEDIA_TV="${env_tv:-${MEDIA_TV:-lg}}"
 SONOS="${env_sonos:-${MEDIA_SONOS:-}}"
 case "$MEDIA_TV" in
@@ -196,7 +197,7 @@ main() {
     tv)      "$TV" "$@" ;;
     sonos)   require_sonos; sonos "$SONOS" "$@" ;;
     vol|volume)
-      if [[ -z $SONOS ]]; then exec "$TV" vol "$@"; fi
+      if [[ -z $SONOS ]]; then "$TV" vol "$@"; return; fi
       require_sonos
       case "${1:-}" in
         "")   sonos "$SONOS" volume ;;
@@ -204,18 +205,18 @@ main() {
         down) sonos "$SONOS" relative_volume -5 ;;
         *)    sonos "$SONOS" volume "$1" ;;
       esac ;;
-    mute)    if [[ -z $SONOS ]]; then exec "$TV" mute; fi; require_sonos; sonos "$SONOS" mute on ;;
-    unmute)  if [[ -z $SONOS ]]; then exec "$TV" unmute; fi; require_sonos; sonos "$SONOS" mute off ;;
+    mute)    if [[ -z $SONOS ]]; then "$TV" mute; return; fi; require_sonos; sonos "$SONOS" mute on ;;
+    unmute)  if [[ -z $SONOS ]]; then "$TV" unmute; return; fi; require_sonos; sonos "$SONOS" mute off ;;
     cast)    [[ $# -ge 1 ]] || die "usage: media cast <file|dir|url>..."
-             exec cast play "$@" ;;
+             cast play "$@" ;;
     seek)    [[ $# -eq 1 ]] || die "usage: media seek <secs|H:MM:SS>"
-             exec cast seek "$1" ;;
+             cast seek "$1" ;;
     videos)  videos_json ;;
     gui)     omarchy-shell eyad.media caster ;;
-    screen)  exec tv-screen "$@" ;;
-    headless) exec tv-screen headless "$@" ;;
+    screen)  tv-screen "$@" ;;
+    headless) tv-screen headless "$@" ;;
     devmode) [[ $TV == lgtv ]] || die "devmode is for LG webOS TVs only"
-             exec lgtv devmode "$@" ;;
+             lgtv devmode "$@" ;;
     wait-tv) wait_tv "$@" ;;
     firewall) [[ ${1:-add} == @(add|remove) ]] || die "usage: media firewall [remove]"; firewall "${1:-add}" ;;
     scenes)  [[ -d $SCENES ]] && ls "$SCENES" || true ;;

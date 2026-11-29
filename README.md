@@ -84,23 +84,25 @@ media movie
 
 ### Keeping LG Developer Mode alive (for `tv-screen` / Moonlight)
 
-Sideloaded apps on LG TVs stop working when the 1000-hour Developer Mode session expires. Once `lgtv devmode status` works, install the weekly renewal timer:
+Sideloaded apps on LG TVs stop working when the 1000-hour Developer Mode session expires. First save the TV's Developer Mode token, either with `lgtv devmode fetch` (reads it over SSH; set up webOS Dev Manager first, `lgtv devmode gui`) or `lgtv devmode set <token>`. When `lgtv devmode status` shows the session, install the weekly renewal timer:
 
 ```sh
+mkdir -p ~/.config/systemd/user
 cp ~/dev/omarchy-tv-remote/examples/systemd/lgtv-devmode-renew.* ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now lgtv-devmode-renew.timer
 ```
 
 ## Configuration
 
-Settings go in `~/.config/media/config` (shell syntax, see [`examples/config`](examples/config)) or the environment:
+Settings go in `~/.config/media/config` (shell syntax, see [`examples/config`](examples/config)) or the environment. `media` exports everything in that file to the tools it runs, so `media cast …` uses your `DLNA_PORT` and `CAST_HWENC`; running `cast` or `tv-screen` directly only sees the environment. The caster runs in the background, so after changing its settings stop it with `cast quit` and it restarts with them on the next cast.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `MEDIA_TV` | `lg` | `lg` or `samsung` |
 | `MEDIA_SONOS` | unset | Sonos speaker IP; unset means TV speakers |
 | `MEDIA_VIDEO_DIRS` | `~/Videos:~/Downloads:~/Movies` | Where the caster looks for videos |
-| `LGTV_HOST` / `SAMSUNGTV_HOST` | auto | TV address (otherwise mDNS, then the last one paired) |
+| `LGTV_HOST` | auto | LG TV address (otherwise mDNS `LGwebOSTV.local`, then the last one connected) |
+| `SAMSUNGTV_HOST` | last paired | Samsung TV address; no mDNS, so if the TV's IP changes run `samsungtv pair <new-ip>` (or reserve its IP in your router) |
 | `CAST_HOST` | the paired TV | DLNA renderer to cast to |
 | `CAST_HWENC` | `auto` | `auto`, `vaapi`, `nvenc`, or `off` (CPU `libx264`) |
 | `DLNA_PORT` | `8765` | Port the caster serves video on |
