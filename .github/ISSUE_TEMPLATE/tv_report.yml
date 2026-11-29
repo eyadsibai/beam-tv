@@ -1,0 +1,26 @@
+name: My TV works / doesn't work
+description: Report which TV models work, to help others choose
+labels: [compatibility]
+body:
+  - type: input
+    id: tv
+    attributes:
+      label: TV model and firmware
+    validations:
+      required: true
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What works?
+      options:
+        - label: Pairing, power, volume, apps
+        - label: Wake-on-LAN (lgtv on / samsungtv on)
+        - label: YouTube playback
+        - label: Casting local files (cast)
+        - label: Casting with transcoding (cast --transcode)
+        - label: Letter-grid typing (lgtv gridtype) — say which apps below
+        - label: Wireless monitor (tv-screen)
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
