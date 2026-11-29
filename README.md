@@ -1,4 +1,4 @@
-# omarchy-livingroom
+# omarchy-tv-remote
 
 Control your living-room **LG webOS** or **Samsung Tizen** TV, **Sonos** soundbar, **DLNA queue/transcoding caster**, and **wireless 4K@60 extended desktop** (Sunshine + Moonlight) from Linux — both from the terminal and from a full [Omarchy](https://omarchy.org) Quickshell bar remote (`eyad.media`).
 
@@ -17,8 +17,8 @@ Control your living-room **LG webOS** or **Samsung Tizen** TV, **Sonos** soundba
 ## Quick Start
 
 ```sh
-git clone https://github.com/eyadsibai/omarchy-livingroom.git ~/dev/omarchy-livingroom
-~/dev/omarchy-livingroom/install.sh
+git clone https://github.com/eyadsibai/omarchy-tv-remote.git ~/dev/omarchy-tv-remote
+~/dev/omarchy-tv-remote/install.sh
 
 # Pair your TV once (accept the prompt on the TV):
 lgtv pair                      # or: samsungtv find && samsungtv pair <ip>
@@ -27,7 +27,7 @@ lgtv pair                      # or: samsungtv find && samsungtv pair <ip>
 media firewall
 
 # Optional: configure Sonos IP or custom video folders in ~/.config/media/config
-cp ~/dev/omarchy-livingroom/examples/config ~/.config/media/config
+cp ~/dev/omarchy-tv-remote/examples/config ~/.config/media/config
 ```
 
 Note: when `MEDIA_SONOS` is left unset, `media vol` / `mute` / `unmute` automatically control the TV's own speakers!

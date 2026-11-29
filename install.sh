@@ -16,4 +16,4 @@ done < <(cd "$src" && find .local .config -type f | LC_ALL=C sort)
 if command -v omarchy-restart-shell >/dev/null 2>&1; then
   omarchy-restart-shell
 fi
-echo "Installed omarchy-livingroom into $HOME"
+echo "Installed omarchy-tv-remote into $HOME"
