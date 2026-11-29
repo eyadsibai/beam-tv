@@ -1,0 +1,7 @@
+# ~/.config/media/config — copy here and uncomment what matches your setup.
+# MEDIA_TV=lg
+# MEDIA_SONOS=192.168.1.50
+# MEDIA_VIDEO_DIRS="$HOME/Videos:$HOME/Downloads:$HOME/Movies"
+# TV_SCREEN_MODE=3840x2160@60
+# TV_SCREEN_SCALE=2
+# TV_SCREEN_AUDIO=tv

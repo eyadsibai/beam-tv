@@ -1,0 +1,5 @@
+# Dim-room movie setup: wake TV, set comfortable volume, launch Plex
+tv on
+wait-tv
+vol 28
+tv app plex

@@ -1,0 +1,11 @@
+^/README\.md$
+^/LICENSE$
+^/install\.sh$
+^/ruff\.toml$
+^/examples
+^/tests
+^/\.github
+^/\.git
+^/\.gitignore$
+^/\.stow-local-ignore$
+^/\.ruff_cache
