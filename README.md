@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/eyadsibai/omarchy-tv-remote/actions/workflows/ci.yml/badge.svg)](https://github.com/eyadsibai/omarchy-tv-remote/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Control your living-room **LG webOS** or **Samsung Tizen** TV, **Sonos** soundbar, **DLNA queue/transcoding caster**, and **wireless 4K@60 extended desktop** (Sunshine + Moonlight) from Linux — both from the terminal and from a full [Omarchy](https://omarchy.org) Quickshell bar remote (`eyad.media`).
+Control your living-room **LG webOS** or **Samsung Tizen** TV, **Sonos** soundbar, **DLNA queue/transcoding caster**, and **wireless 4K@60 second screen or mirror** (Sunshine + Moonlight) from Linux — both from the terminal and from a full [Omarchy](https://omarchy.org) Quickshell bar remote (`eyad.media`).
 
 ## What's Inside
 
@@ -12,9 +12,22 @@ Control your living-room **LG webOS** or **Samsung Tizen** TV, **Sonos** soundba
 | `samsungtv` | Matching CLI for Samsung Tizen TVs (2016+): subnet discovery, pairing, Wake-on-LAN, keys, apps, YouTube deep-linking, and interactive terminal remote |
 | `cast` | Background DLNA caster daemon with persistent queue, automatic position resume, sidecar/embedded SRT subtitle extraction, `yt-dlp` URL streaming, and **VA-API / NVENC 4K 10-bit HEVC hardware transcoding** (with automatic `libx264` CPU fallback) |
 | `dlna` | Standalone zero-dependency UPnP/DLNA AVTransport & RenderingControl client + HTTP Range server |
-| `tv-screen` | Turns your TV into a wireless **4K@60 extended Hyprland monitor** via a headless Wayland output + Sunshine + Moonlight, with live PipeWire audio routing (`tv-screen audio tv\|local\|toggle`) and automatic local-speaker restore on disconnect |
+| `tv-screen` | Puts your desktop on the TV wirelessly with Sunshine + Moonlight: **extend** (the TV becomes a 4K@60 extra Hyprland monitor with its own workspaces) or **mirror** (the TV shows your screen). Opens Moonlight on the TV straight into the stream, switches between the two live, routes audio (`tv-screen audio tv\|local`), and puts the TV back on what it was showing when you stop |
 | `media` | Unified entrypoint (`media status`, `media tv`, `media cast`, `media screen`, `media vol`, `media firewall`, and user-defined `~/.config/media/scenes/<name>`) |
 | `eyad.media` | Quickshell bar widget + floating **Remote Window** (endless touchpad, hardware buttons, live typing, YouTube search, scenes) + **Caster Window** (local video library, URLs, queue, resume) |
+
+## Will It Work With My TV?
+
+| Feature | LG webOS (2014+) | Samsung Tizen (2016+) | Needs |
+|---|---|---|---|
+| Power, volume, inputs, apps, keys, terminal remote | ✅ | ✅ | Pair once (accept the prompt on the TV) |
+| Turn on from the laptop | ✅ | ✅ | TV setting "Turn on via Wi-Fi / Wake-on-LAN" |
+| YouTube playback, live position and seeking | ✅ | Playback only | — |
+| Cast files and web links (`cast`) | ✅ | ✅ most models | `ffmpeg`; `yt-dlp` for links |
+| Type on Plex / Prime Video / Shahid's own keyboards (`gridtype`) | ✅ | — | Layouts tuned to current app versions |
+| The TV as a wireless screen (`tv-screen`) | ✅ | — | Sunshine on the laptop, Moonlight on the TV (LG Developer Mode, [setup below](#the-tv-as-a-wireless-screen)) |
+
+Tested on an LG webOS TV with an Intel Arc laptop on Omarchy. Tried another model? Please [report it](https://github.com/eyadsibai/omarchy-tv-remote/issues/new?template=tv_report.yml), working or not.
 
 ## What You Need
 
@@ -24,7 +37,7 @@ Not everything needs Omarchy. Pick the parts that match your setup:
 |---|---|
 | Any Linux + an LG webOS or Samsung Tizen TV on your LAN | `lgtv` / `samsungtv`, `media`, scenes |
 | …plus `ffmpeg` | `cast` / `dlna` (DLNA-capable TVs — most LG and Samsung sets) |
-| …plus Hyprland, Sunshine, and Moonlight on the TV (LG Developer Mode) | `tv-screen` wireless monitor |
+| …plus Sunshine, and Moonlight on an LG TV (needs LG Developer Mode) | `tv-screen mirror`; with Hyprland also `tv-screen extend` ([setup](#the-tv-as-a-wireless-screen)) |
 | …plus Omarchy | The `eyad.media` bar widget, Remote and Caster windows |
 
 Packages:
@@ -82,7 +95,28 @@ mkdir -p ~/.config/media/scenes && cp ~/dev/omarchy-tv-remote/examples/scenes/mo
 media movie
 ```
 
-### Keeping LG Developer Mode alive (for `tv-screen` / Moonlight)
+## The TV as a Wireless Screen
+
+`tv-screen` streams your desktop to the TV over Wi-Fi with [Sunshine](https://github.com/LizardByte/Sunshine) on the laptop and [Moonlight](https://github.com/mariotaku/moonlight-tv) on the TV. There are two layouts:
+
+| | `tv-screen extend` (default) | `tv-screen mirror` |
+|---|---|---|
+| What the TV shows | A **separate, extra monitor** beside yours (4K, scale 2), with its own workspaces | **The same thing as your screen** |
+| Good for | Movies or a browser on the TV while you keep working | Showing people what's on your laptop |
+| Windows | Move a window or workspace to the `TV` monitor to put it on the TV | Everything on your screen appears on the TV |
+| Needs | Hyprland | Any Wayland desktop Sunshine can capture |
+
+`tv-screen status` (and the bar) always says which one is on: `extra screen TV, streaming` or `mirroring eDP-1, streaming`. Switch at any time with `tv-screen mirror` / `tv-screen extend`, or the bar's screen row (`x` key); `tv-screen off` stops streaming and puts the TV back on what it was showing.
+
+### One-time setup (LG)
+
+1. **Sunshine on the laptop.** On Omarchy: `sudo pacman -S sunshine`. Elsewhere, see [Sunshine's install guide](https://docs.lizardbyte.dev/projects/sunshine/).
+2. **Developer Mode on the TV.** Install *Developer Mode* from the LG Content Store, sign in with a free [LG developer account](https://webostv.developer.lge.com/), turn it on, and let the TV restart.
+3. **Moonlight on the TV.** Install it from the [Homebrew Channel](https://repo.webosbrew.org/apps/com.limelight.webos/), or with webOS Dev Manager (`lgtv devmode gui` opens it).
+4. **Pair once.** Run `tv-screen on`. Moonlight shows a PIN on the TV; open <https://localhost:47990> on the laptop, accept its self-signed certificate, and enter the PIN under *PIN*. From then on, `tv-screen on` opens Moonlight straight into the stream, with nothing to click on the TV.
+5. **Keep Developer Mode alive** with the timer below; otherwise Moonlight disappears after 1000 hours.
+
+### Keeping LG Developer Mode alive
 
 Sideloaded apps on LG TVs stop working when the 1000-hour Developer Mode session expires. First save the TV's Developer Mode token, either with `lgtv devmode fetch` (reads it over SSH; set up webOS Dev Manager first, `lgtv devmode gui`) or `lgtv devmode set <token>`. When `lgtv devmode status` shows the session, install the weekly renewal timer:
 
@@ -106,7 +140,9 @@ Settings go in `~/.config/media/config` (shell syntax, see [`examples/config`](e
 | `CAST_HOST` | the paired TV | DLNA renderer to cast to |
 | `CAST_HWENC` | `auto` | `auto`, `vaapi`, `nvenc`, or `off` (CPU `libx264`) |
 | `DLNA_PORT` | `8765` | Port the caster serves video on |
-| `TV_SCREEN_MODE` / `_SCALE` / `_POS` / `_AUDIO` | `3840x2160@60` / `2` / `auto-right` / `tv` | Wireless monitor settings |
+| `TV_SCREEN_LAYOUT` | `extend` | What `tv-screen on` does: `extend` or `mirror` |
+| `TV_SCREEN_MODE` / `_SCALE` / `_POS` / `_AUDIO` | `3840x2160@60` / `2` / `auto-right` / `tv` | The extra screen's mode, scale and position, and where its audio plays |
+| `CAST_DEBUG` | unset | `1` logs what the TV requests to `~/.local/state/cast/daemon.log` (restart with `cast quit`) |
 
 ## Security Notes
 
@@ -126,6 +162,10 @@ Settings go in `~/.config/media/config` (shell syntax, see [`examples/config`](e
 | Video stutters or won't play | `cast play --transcode <file>`; check `CAST_HWENC` and that `ffmpeg -encoders` lists `hevc_vaapi`/`hevc_nvenc` |
 | `gridtype` presses the wrong keys | The app's letter-grid layout changed; open an issue with an `lgtv` screenshot (the layouts live in `.local/share/media/lggrid.py`) |
 | Moonlight disappeared from the TV | Developer Mode expired: re-enable it in the LG Developer app, then set up the renewal timer above |
+| Moonlight shows "Offline" | Sunshine isn't running or is blocked: run `tv-screen on` again (it restarts the stream), check `journalctl --user -u tv-sunshine`, and allow Sunshine's ports (TCP 47984, 47989, 48010; UDP 47998–48000) if you run a firewall |
+| Moonlight opens on its app list instead of the desktop | It isn't paired yet (step 4 above), or your Moonlight version is too old to accept launch parameters; update it |
+| The TV is empty in `extend` | That's an extra screen: move a window or workspace onto the `TV` monitor, or use `tv-screen mirror` |
+| The TV screen looks blurry or runs at 1080p | `tv-screen status` and `hyprctl monitors` show the `TV` mode; a saved monitor profile (hyprmoncfg) for `TV` wins over `TV_SCREEN_MODE`. In Moonlight's settings on the TV, set the resolution to 4K and raise the bitrate |
 | A file was "skipped" by `install.sh` | It already exists (maybe managed by another dotfiles tool); remove it or use `--force` |
 
 ## Tests

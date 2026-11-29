@@ -114,6 +114,8 @@ Panel {
     function togglePower(): void { media.toggleTvPower() }
     function toggleScreen(): void { media.toggleScreen() }
     function toggleHeadless(): void { media.toggleHeadless() }
+    function mirrorScreen(): void { media.setScreenLayout("mirror") }
+    function extendScreen(): void { media.setScreenLayout("extend") }
     function caster(): void { root.openCaster() }
   }
 
@@ -162,6 +164,7 @@ Panel {
         else if (k === "-") media.nudgeVolume(-5)
         else if (k === "s") media.toggleScreen()
         else if (k === "h") media.toggleHeadless()
+        else if (k === "x") media.setScreenLayout(media.screenActive && media.screenLayout === "mirror" ? "extend" : "mirror")
         else if (k === "c") root.openCaster()
         else if (k === "o") root.openRemote()
       }
@@ -279,13 +282,15 @@ Panel {
           ActionRow {
             width: parent.width
             glyph: "󰍹"
-            label: media.screenActive
-                ? "TV screen · " + (media.screenOutput || media.screenMode || "on")
-                : "Extend screen to TV (s)"
-            detail: media.screenActive
-                ? (media.screenMode === "headless" ? "Virtual monitor active · click to remove"
-                   : "Sunshine + Moonlight · click to disconnect")
-                : "4K wireless display via Sunshine + Moonlight"
+            label: !media.screenActive ? "Extend screen to TV (s)"
+                : media.screenMode === "headless" ? "TV virtual monitor"
+                : media.screenLayout === "mirror" ? "TV mirrors " + (media.screenOutput || "this screen")
+                : "TV is an extra screen"
+            detail: !media.screenActive ? "4K wireless display via Sunshine + Moonlight"
+                : media.screenMode === "headless" ? "Not streaming · click to remove"
+                : (media.screenStreaming ? "" : "Waiting for Moonlight · ")
+                  + (media.screenLayout === "mirror" ? "Shows this display · click to disconnect"
+                     : "Its own workspaces, beside this display · click to disconnect")
             onActivated: media.toggleScreen()
             trailing: Component {
               RowLayout {
@@ -298,6 +303,17 @@ Panel {
                   foreground: root.foreground
                   fontFamily: root.fontFamily
                   onClicked: media.toggleHeadless()
+                }
+
+                PanelActionButton {
+                  // Off: start mirrored. Streaming: switch between mirror and extend.
+                  visible: media.screenMode !== "headless"
+                  iconText: media.screenActive && media.screenLayout === "mirror" ? "󰍺" : "󰍹"
+                  tooltipText: !media.screenActive ? "Mirror this screen to the TV (x)"
+                      : media.screenLayout === "mirror" ? "Switch to extra screen (x)" : "Switch to mirroring (x)"
+                  foreground: root.foreground
+                  fontFamily: root.fontFamily
+                  onClicked: media.setScreenLayout(media.screenActive && media.screenLayout === "mirror" ? "extend" : "mirror")
                 }
 
                 ToggleSwitch {

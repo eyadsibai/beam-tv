@@ -18,7 +18,7 @@
 Options for play/add: --transcode always converts with ffmpeg; --no-subs skips subtitles.
 
 Files the TV plays as they are go to it directly, so it can seek in them. Others are
-converted on the fly with ffmpeg into MPEG-TS — using VA-API or NVENC hardware HEVC/H.264
+converted on the fly with ffmpeg into a Matroska stream — using VA-API or NVENC hardware HEVC/H.264
 up to 4K 10-bit when a GPU encoder is available, or software libx264 otherwise. Links go
 through yt-dlp. A subtitle file next to a video (movie.srt, movie.en.srt, .ass, .vtt), or
 a text subtitle track inside it, is sent along. The position of every video is remembered,
@@ -60,6 +60,8 @@ _dlna_spec.loader.exec_module(dlna)
 AVT = dlna.AVT
 
 PORT = int(os.environ.get("DLNA_PORT", "8765"))
+DEBUG = os.environ.get("CAST_DEBUG", "") not in ("", "0")
+STREAM_MIME = "video/x-matroska"  # what transcoded streams are sent as
 RUNTIME = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/cast-{os.getuid()}", "cast")
 SOCK = os.path.join(RUNTIME, "control.sock")
 STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "cast")
@@ -73,7 +75,7 @@ SUB_EXTS = (".srt", ".ass", ".ssa", ".vtt")
 DIRECT_CONTAINERS = ("mov,mp4", "matroska", "mpegts")
 DIRECT_VIDEO = {"h264", "hevc", "vp9"}
 DIRECT_AUDIO = {"aac", "ac3", "eac3", "mp3", "opus", "vorbis", "mp2"}
-TS_AUDIO = {"aac", "ac3", "eac3", "mp3", "mp2"}  # audio that can be copied into MPEG-TS
+TS_AUDIO = {"aac", "ac3", "eac3", "mp3", "mp2"}  # audio the TV plays when copied into the stream
 TEXT_SUBS = {"subrip", "ass", "ssa", "webvtt", "mov_text", "text"}
 RESUME_MIN, RESUME_TAIL = 30, 60  # resume only past 30s and more than 60s before the end
 
@@ -221,7 +223,7 @@ def hw_encoder():
 
 
 def video_plan(v, force=False):
-    """ffmpeg input/output video flags for MPEG-TS: copy H.264/HEVC as is, else GPU encode (with CPU fallback)."""
+    """ffmpeg input/output video flags for the stream: copy H.264/HEVC as is, else GPU encode (with CPU fallback)."""
     codec, pix = (v or {}).get("codec_name"), (v or {}).get("pix_fmt") or ""
     if not force and (codec == "hevc" or codec == "h264" and "10" not in pix):
         return {"pre": [], "vargs": ["-c:v", "copy"], "fallback": None}
@@ -345,7 +347,9 @@ class Media:
                 cmd += ["-ss", str(offset)]
             cmd += ["-i", src]
         cmd += ["-map", "0:v:0", "-map", ("1" if len(s["inputs"]) > 1 else "0") + ":a:0?"]
-        cmd += vargs + s["aargs"] + ["-f", "mpegts", "-muxdelay", "0", "pipe:1"]
+        # Matroska, not MPEG-TS: LG's DLNA player reads a live TS stream but sits in
+        # LG_TRANSITIONING and never plays it, while a live Matroska stream starts at once.
+        cmd += vargs + s["aargs"] + ["-f", "matroska", "-live", "1", "pipe:1"]
         return cmd
 
 
@@ -355,8 +359,9 @@ MEDIA = Media()
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
-    def log_message(self, *a):
-        pass
+    def log_message(self, fmt, *a):
+        if DEBUG:  # CAST_DEBUG=1: log what the TV asks for, to see why it won't play something
+            log(f"{self.client_address[0]} {fmt % a} [{self.headers.get('Range', '') if self.headers else ''}]")
 
     def route(self, token):
         u = urllib.parse.urlsplit(self.path)
@@ -401,7 +406,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def serve_stream(self, offset, body, token, stream_cfg, subs_path):
         self.send_response(200)
-        self.common_headers("video/mp2t", "00", token, subs_path)
+        self.common_headers(STREAM_MIME, "00", token, subs_path)
         self.send_header("Connection", "close")
         self.end_headers()
         self.close_connection = True
@@ -448,11 +453,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     p.kill()
                     p.wait()
                 err_thread.join(timeout=1)
+                if DEBUG:
+                    log(f"stream ended: {wrote} bytes sent, {'TV hung up' if aborted else 'ffmpeg exited'} (rc {p.returncode})")
                 if p.returncode not in (0, None, -9) and last_err[0]:
                     log("ffmpeg:", last_err[0])
                 if complete:
                     MEDIA.mark_stream_done(token)
-            # Retry once on CPU if the GPU encoder rejected an exotic pixel format before emitting MPEG-TS.
+            # Retry once on CPU if the GPU encoder rejected an exotic pixel format before emitting any output.
             if aborted or complete or wrote > 0 or p.returncode in (0, -9):
                 break
             log("hardware encode produced no output; falling back to libx264")
@@ -752,7 +759,7 @@ class Player:
         if self.mode == "direct":
             return f"{base}/file/{MEDIA.token}/{urllib.parse.quote(os.path.basename(item['src']))}", \
                 MEDIA_MIME.get(os.path.splitext(item["src"])[1].lower(), "video/mp4")
-        return f"{base}/stream/{MEDIA.token}/video.ts?t={int(self.offset)}&n={time.time_ns() % 10**9}", "video/mp2t"
+        return f"{base}/stream/{MEDIA.token}/video.mkv?t={int(self.offset)}&n={time.time_ns() % 10**9}", STREAM_MIME
 
     def set_uri(self, item):
         url, mime = self.media_url(item)
