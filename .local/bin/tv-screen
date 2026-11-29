@@ -1,28 +1,33 @@
 #!/usr/bin/env bash
 # tv-screen — use the TV as a wireless 4K second screen (Sunshine + Moonlight).
 #
-#   tv-screen [on] [--audio|--no-audio] [--mode WxH@Hz] [--pos POS] [--scale S]
-#                              create a Hyprland virtual display, start Sunshine on it,
-#                              wake the TV and open Moonlight (4K@60 low-latency extended screen)
-#   tv-screen off              stop Sunshine, restore local audio and remove the virtual display
+#   tv-screen [on] [--extend|--mirror] [--audio|--no-audio] [--mode WxH@Hz] [--pos POS] [--scale S]
+#                              wake the TV and stream to it with Sunshine + Moonlight:
+#                              --extend (default): the TV is an extra 4K@60 monitor beside this
+#                                one, with its own workspaces (a Hyprland virtual display)
+#                              --mirror: the TV shows this machine's own screen
+#   tv-screen extend | mirror  the same as on --extend / on --mirror; switches while streaming
+#   tv-screen off              stop Sunshine, restore local audio, remove the virtual display
+#                              and put back what the TV showed before
 #   tv-screen toggle [--audio|--no-audio]
 #                              turn the wireless screen off when active, on otherwise
 #   tv-screen audio [tv|local|toggle]
 #                              switch PipeWire default audio between the TV (Sonos) and this machine
 #   tv-screen headless [on|off|toggle] [--mode WxH@Hz] [--pos POS] [--scale S]
 #                              just add/remove the Hyprland virtual monitor `TV` without Sunshine
-#   tv-screen status [--json]  current state (for `media status` and the bar widget)
+#   tv-screen status [--json]  current state: off, extend or mirror, and whether Moonlight is connected
 #   tv-screen pair             open Sunshine's pairing UI (https://localhost:47990)
 #
 # Defaults (override in ~/.config/media/config or the environment):
 #   TV_SCREEN_MODE=3840x2160@60   TV_SCREEN_POS=auto-right   TV_SCREEN_SCALE=2
 #   TV_SCREEN_AUDIO=tv            (tv streams audio to Moonlight/Sonos; local keeps laptop speakers)
+#   TV_SCREEN_LAYOUT=extend       (or mirror)
 set -euo pipefail
 
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}/media/config"
 env_tv="${MEDIA_TV:-}"
 env_smode="${TV_SCREEN_MODE:-}" env_spos="${TV_SCREEN_POS:-}" env_sscale="${TV_SCREEN_SCALE:-}"
-env_saudio="${TV_SCREEN_AUDIO:-}"
+env_saudio="${TV_SCREEN_AUDIO:-}" env_slayout="${TV_SCREEN_LAYOUT:-}"
 # shellcheck source=/dev/null
 if [[ -f $CONF ]]; then source "$CONF"; fi
 MEDIA_TV="${env_tv:-${MEDIA_TV:-lg}}"
@@ -30,12 +35,20 @@ TV_SCREEN_MODE="${env_smode:-${TV_SCREEN_MODE:-3840x2160@60}}"
 TV_SCREEN_POS="${env_spos:-${TV_SCREEN_POS:-auto-right}}"
 TV_SCREEN_SCALE="${env_sscale:-${TV_SCREEN_SCALE:-2}}"
 TV_SCREEN_AUDIO="${env_saudio:-${TV_SCREEN_AUDIO:-tv}}"
+TV_SCREEN_LAYOUT="${env_slayout:-${TV_SCREEN_LAYOUT:-extend}}"
 
 RUNTIME="${XDG_RUNTIME_DIR:-/tmp/tv-screen-$UID}/tv-screen"
 OUT_FILE="$RUNTIME/output"
 PREV_SINK_FILE="$RUNTIME/prev-sink"
 AUDIO_FILE="$RUNTIME/audio"
+PREV_APP_FILE="$RUNTIME/tv-app"
+LAYOUT_FILE="$RUNTIME/layout"     # extend | mirror, while streaming
+STREAM_OUT_FILE="$RUNTIME/stream-output"  # the monitor Sunshine captures   # what the TV showed before Moonlight, to go back to on `off`
 SUNSHINE_UNIT="tv-sunshine"
+SUNSHINE_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/sunshine"
+SUNSHINE_LOG="$SUNSHINE_DIR/sunshine.log"
+MOONLIGHT_APP="com.limelight.webos"
+STREAM_APP="Desktop"   # the one app tv-screen gives Sunshine, which Moonlight opens by itself
 
 die() { echo "tv-screen: $*" >&2; exit 1; }
 usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0"; }
@@ -116,9 +129,44 @@ ensure_headless() {
   # the user hasn't saved a hyprmoncfg profile for the TV output.
   sleep 0.35
   if ! has_hyprmoncfg_profile "$out"; then
-    hyprctl keyword monitor "$out,$mode,$pos,$scale" >/dev/null
+    apply_monitor "$out" "$mode" "$pos" "$scale"
   fi
   echo "$out"
+}
+
+monitor_size() { # "WxH" of a monitor as Hyprland runs it
+  hyprctl -j monitors all 2>/dev/null | jq -r --arg o "$1" '.[] | select(.name == $o) | "\(.width)x\(.height)"'
+}
+
+# hyprctl keyword only works with a hyprlang config; Hyprland run from a Lua config
+# (Omarchy's default since Hyprland 0.55) takes monitor rules through eval instead.
+set_monitor_rule() {
+  local out="$1" mode="$2" pos="$3" scale="$4" reply
+  reply="$(hyprctl keyword monitor "$out,$mode,$pos,$scale" 2>&1)" || true
+  if [[ $reply != ok ]]; then
+    reply="$(hyprctl eval "hl.monitor({ output = \"$out\", mode = \"$mode\", position = \"$pos\", scale = $scale })" 2>&1)" || true
+  fi
+  [[ $reply == ok ]]
+}
+
+# A monitor daemon (hyprmoncfg) can re-apply a layout it saved for this output just
+# after it appears, so check the mode took and set it again once if not.
+apply_monitor() {
+  local out="$1" mode="$2" pos="$3" scale="$4" want="${2%%@*}" i
+  for i in 1 2; do
+    if ! set_monitor_rule "$out" "$mode" "$pos" "$scale"; then
+      echo "tv-screen: Hyprland refused the mode $mode for $out" >&2
+      return 0
+    fi
+    sleep 0.6
+    [[ $(monitor_size "$out") == "$want" ]] && return 0
+  done
+  echo "tv-screen: $out runs at $(monitor_size "$out"), not $want; something else (a monitor profile?) sets it" >&2
+}
+
+# The monitor to mirror: the focused one that isn't the virtual TV, else the first such.
+mirror_source() {
+  hyprctl -j monitors 2>/dev/null | jq -r '([.[] | select(.name != "TV" and .focused)] + [.[] | select(.name != "TV")])[0].name // empty'
 }
 
 remove_headless() {
@@ -132,21 +180,75 @@ remove_headless() {
 }
 
 write_sunshine_conf() {
-  local out="$1" audio="${2:-tv}" dir="${XDG_CONFIG_HOME:-$HOME/.config}/sunshine"
+  local out="$1" audio="${2:-tv}" dir="$SUNSHINE_DIR"
   mkdir -p "$dir"
-  local base="$dir/sunshine.conf" conf="$dir/tv-screen.conf" stream_audio="enabled"
+  local base="$dir/sunshine.conf" conf="$dir/tv-screen.conf" apps="$dir/tv-screen-apps.json" stream_audio="enabled"
   [[ $audio == local ]] && stream_audio="disabled"
+  # One app with no image, so its id is predictable and Moonlight can be told to open it
+  printf '{"env": {}, "apps": [{"name": "%s"}]}\n' "$STREAM_APP" >"$apps"
   {
     echo "# Generated by tv-screen; persistent settings in sunshine.conf are preserved."
     if [[ -f $base ]]; then
-      grep -Ev '^[[:space:]]*(capture|output_name|sunshine_name|stream_audio)[[:space:]]*=' "$base" || true
+      grep -Ev '^[[:space:]]*(capture|output_name|sunshine_name|stream_audio|file_apps)[[:space:]]*=' "$base" || true
     fi
     echo "sunshine_name = $(hostname -s)"
     echo "capture = wlr"
     echo "output_name = $out"
     echo "stream_audio = $stream_audio"
+    echo "file_apps = $apps"
   } >"$conf"
   echo "$conf"
+}
+
+# Sunshine's id for an app without an image: CRC32 of its name as a positive 32-bit int.
+stream_app_id() {
+  python3 -c 'import sys, zlib; v = zlib.crc32(sys.argv[1].encode()); print(abs(v - 2**32 if v >= 2**31 else v))' "$STREAM_APP"
+}
+
+sunshine_uuid() {
+  jq -r '.root.uniqueid // .uniqueid // empty' "$SUNSHINE_DIR/sunshine_state.json" 2>/dev/null || true
+}
+
+# Sunshine starts a fresh log each run; its last CLIENT line says whether Moonlight is connected.
+stream_connected() {
+  sunshine_running || return 1
+  [[ $(grep -oE 'CLIENT (CONNECTED|DISCONNECTED)' "$SUNSHINE_LOG" 2>/dev/null | tail -1) == "CLIENT CONNECTED" ]]
+}
+
+# Sunshine tests every encoder before it listens; a Moonlight that connects sooner says "Offline".
+wait_sunshine_ready() {
+  local i
+  for ((i = 0; i < 60; i++)); do
+    ss -ltnH 'sport = :47989' 2>/dev/null | grep -q . && return 0
+    sleep 0.25
+  done
+  echo "tv-screen: Sunshine isn't listening yet (see: journalctl --user -u $SUNSHINE_UNIT)" >&2
+}
+
+stop_sunshine() {
+  local unit i
+  # Sunshine takes ~10s to stop while a client is connected; disconnecting it first is instant
+  if stream_connected && is_lg; then
+    timeout 12 lgtv close "$MOONLIGHT_APP" >/dev/null 2>&1 || true
+  fi
+  # One at a time: systemctl stops nothing when any unit named doesn't exist
+  for unit in "$SUNSHINE_UNIT.service" sunshine.service app-dev.lizardbyte.app.Sunshine.service; do
+    systemctl --user stop "$unit" 2>/dev/null || true
+  done
+  systemctl --user reset-failed "$SUNSHINE_UNIT.service" 2>/dev/null || true
+  # The transient unit is only gone once systemd collects it; systemd-run fails until then
+  for ((i = 0; i < 40; i++)); do
+    [[ $(systemctl --user show "$SUNSHINE_UNIT.service" -p LoadState --value 2>/dev/null) == not-found ]] && return 0
+    sleep 0.1
+  done
+}
+
+start_sunshine() {
+  local conf="$1"
+  stop_sunshine
+  systemd-run --user --unit="$SUNSHINE_UNIT" --collect \
+    --property=Restart=on-failure --property=RestartSec=2 \
+    sunshine "$conf" >/dev/null
 }
 
 has_pactl() { command -v pactl >/dev/null 2>&1 && pactl info >/dev/null 2>&1; }
@@ -234,23 +336,72 @@ ensure_tv_awake() {
   done
 }
 
+is_lg() { [[ $MEDIA_TV == lg || $MEDIA_TV == lgtv ]] && command -v lgtv >/dev/null; }
+
+# Open Moonlight on the TV straight into the stream. Moonlight only reads its launch
+# parameters when it starts, so one left open (on its "Offline" page after the last
+# stream, say) is closed first; one already streaming is left alone.
 launch_tv_moonlight() {
-  [[ $MEDIA_TV == lg || $MEDIA_TV == lgtv ]] || return 0
-  command -v lgtv >/dev/null || return 0
+  is_lg || return 0
   ensure_tv_awake
-  if lgtv app com.limelight.webos >/dev/null 2>&1 || lgtv app moonlight >/dev/null 2>&1; then
-    echo "Moonlight launched on the TV"
-  else
+  local fg uuid params=()
+  fg="$(lgtv foreground 2>/dev/null || true)"
+  if [[ $fg == "$MOONLIGHT_APP" ]] && stream_connected; then
+    echo "Moonlight is already streaming"
+    return 0
+  fi
+  if [[ -n $fg && $fg != "$MOONLIGHT_APP" ]]; then
+    echo "$fg" >"$PREV_APP_FILE"
+  fi
+  # webOS keeps apps running in the background after you switch away, so close Moonlight
+  # even when it isn't on screen; otherwise it comes back where it was, ignoring the params.
+  lgtv close "$MOONLIGHT_APP" >/dev/null 2>&1 || true
+  sleep 1
+  uuid="$(sunshine_uuid)"
+  if [[ -n $uuid ]]; then
+    params=(--params "{\"host_uuid\": \"$uuid\", \"host_app_id\": $(stream_app_id)}")
+  fi
+  wait_sunshine_ready
+  if ! lgtv app "$MOONLIGHT_APP" "${params[@]}" >/dev/null 2>&1; then
     echo "Install Moonlight on the TV with 'media devmode gui', then pair once at https://localhost:47990"
+    return 0
+  fi
+  if [[ -z $uuid ]]; then
+    echo "Moonlight opened on the TV; pair it once at https://localhost:47990 and it will connect by itself after that"
+    return 0
+  fi
+  local i
+  for ((i = 0; i < 40; i++)); do
+    if stream_connected; then
+      echo "streaming to the TV"
+      return 0
+    fi
+    sleep 0.5
+  done
+  echo "Moonlight opened on the TV but hasn't connected yet; if it shows Offline, check the firewall (media firewall)"
+}
+
+# Put back what the TV showed before the stream, instead of leaving Moonlight's Offline page.
+restore_tv_app() {
+  is_lg || return 0
+  local fg prev=""
+  fg="$(timeout 12 lgtv foreground 2>/dev/null || true)"
+  [[ $fg == "$MOONLIGHT_APP" ]] || return 0
+  [[ -f $PREV_APP_FILE ]] && prev="$(<"$PREV_APP_FILE")"
+  timeout 12 lgtv close "$MOONLIGHT_APP" >/dev/null 2>&1 || true
+  if [[ -n $prev && $prev != "$MOONLIGHT_APP" ]]; then
+    timeout 12 lgtv app "$prev" >/dev/null 2>&1 || true
   fi
 }
 
 sunshine_running() { systemctl --user is-active -q "$SUNSHINE_UNIT.service" 2>/dev/null; }
 
 cmd_on() {
-  local mode="$TV_SCREEN_MODE" pos="$TV_SCREEN_POS" scale="$TV_SCREEN_SCALE" audio="$TV_SCREEN_AUDIO"
+  local mode="$TV_SCREEN_MODE" pos="$TV_SCREEN_POS" scale="$TV_SCREEN_SCALE" audio="$TV_SCREEN_AUDIO" layout="$TV_SCREEN_LAYOUT"
   while (($#)); do
     case "$1" in
+      --extend)   layout="extend"; shift ;;
+      --mirror)   layout="mirror"; shift ;;
       --audio)    audio="tv"; shift ;;
       --no-audio) audio="local"; shift ;;
       --mode)     [[ $# -ge 2 ]] || die "--mode needs WxH@Hz"; mode="$2"; shift 2 ;;
@@ -260,25 +411,45 @@ cmd_on() {
     esac
   done
   [[ $audio == tv || $audio == local ]] || die "TV_SCREEN_AUDIO must be tv or local, not '$audio'"
-  command -v sunshine >/dev/null || die "sunshine isn't installed (run: just switch)"
+  [[ $layout == extend || $layout == mirror ]] || die "TV_SCREEN_LAYOUT must be extend or mirror, not '$layout'"
+  command -v sunshine >/dev/null || die "sunshine isn't installed"
   local out conf
   save_local_sink
-  out="$(ensure_headless "$mode" "$pos" "$scale")"
+  if [[ $layout == mirror ]]; then
+    require_hypr
+    remove_headless
+    out="$(mirror_source)"
+    [[ -n $out ]] || die "no monitor to mirror"
+  else
+    out="$(ensure_headless "$mode" "$pos" "$scale")"
+  fi
+  mkdir -p "$RUNTIME"
   echo "$audio" >"$AUDIO_FILE"
+  echo "$layout" >"$LAYOUT_FILE"
+  echo "$out" >"$STREAM_OUT_FILE"
   conf="$(write_sunshine_conf "$out" "$audio")"
-  systemctl --user stop "$SUNSHINE_UNIT.service" sunshine.service app-dev.lizardbyte.app.Sunshine.service 2>/dev/null || true
   if [[ $audio == local ]]; then
     restore_local_audio false
   fi
-  systemd-run --user --unit="$SUNSHINE_UNIT" --collect \
-    --property=Restart=on-failure --property=RestartSec=2 \
-    sunshine "$conf" >/dev/null
-  echo "virtual screen $out active ($mode, scale $scale, audio: $audio)"
+  # Restarting a Sunshine that's already streaming would drop the stream for nothing
+  if ! stream_connected || ! cmp -s "$conf" "$RUNTIME/sunshine.conf.running"; then
+    start_sunshine "$conf"
+    cp "$conf" "$RUNTIME/sunshine.conf.running"
+  fi
+  if [[ $layout == mirror ]]; then
+    echo "mirroring $out ($(monitor_size "$out")) to the TV, audio: $audio"
+  else
+    echo "TV is an extra screen: $out ($(monitor_size "$out"), scale $scale) beside your display, audio: $audio"
+  fi
   launch_tv_moonlight
 }
 
 cmd_off() {
-  systemctl --user stop "$SUNSHINE_UNIT.service" 2>/dev/null || true
+  # Close Moonlight first: Sunshine takes ~10s to stop while a client is still connected
+  restore_tv_app
+  rm -f "$PREV_APP_FILE"
+  stop_sunshine
+  rm -f "$RUNTIME/sunshine.conf.running" "$LAYOUT_FILE" "$STREAM_OUT_FILE"
   restore_local_audio true
   remove_headless
   echo "wireless screen off"
@@ -311,15 +482,15 @@ cmd_audio() {
     fi
   fi
   if sunshine_running; then
-    out="$(active_output)"
-    if [[ -n $out ]] && grep -q '^stream_audio = disabled' "${XDG_CONFIG_HOME:-$HOME/.config}/sunshine/tv-screen.conf" 2>/dev/null; then
+    out="$(cat "$STREAM_OUT_FILE" 2>/dev/null || active_output)"
+    if [[ -n $out ]] && grep -q '^stream_audio = disabled' "$SUNSHINE_DIR/tv-screen.conf" 2>/dev/null; then
+      # Sunshine reads stream_audio at start: restart it, then bring Moonlight back
       conf="$(write_sunshine_conf "$out" tv)"
-      systemctl --user stop "$SUNSHINE_UNIT.service" 2>/dev/null || true
-      systemd-run --user --unit="$SUNSHINE_UNIT" --collect \
-        --property=Restart=on-failure --property=RestartSec=2 \
-        sunshine "$conf" >/dev/null
+      start_sunshine "$conf"
+      cp "$conf" "$RUNTIME/sunshine.conf.running"
+      launch_tv_moonlight
     fi
-    echo "audio set to TV (switches automatically once Moonlight connects)"
+    if stream_connected; then echo "audio routed to TV"; else echo "audio set to TV (switches once Moonlight connects)"; fi
   else
     echo "audio default set to TV for next 'tv-screen on'"
   fi
@@ -349,30 +520,35 @@ cmd_headless() {
 }
 
 cmd_status() {
-  local out sun=false active=false mode="" audio
+  local out sun=false active=false mode="" audio streaming=false layout=""
   out="$(active_output)"
   audio="$(current_audio_mode)"
   if sunshine_running; then sun=true; fi
+  if stream_connected; then streaming=true; fi
   if $sun; then
     mode="sunshine"
     active=true
+    layout="$(cat "$LAYOUT_FILE" 2>/dev/null || echo extend)"
+    out="$(cat "$STREAM_OUT_FILE" 2>/dev/null || echo "$out")"
   elif [[ -n $out ]]; then
     mode="headless"
     active=true
   fi
   if [[ ${1:-} == --json ]]; then
     jq -n \
-      --arg out "$out" --arg mode "$mode" --arg audio "$audio" \
-      --argjson active "$active" --argjson sunshine "$sun" \
-      '{active: $active, mode: $mode, output: $out, sunshine: $sunshine, audio: $audio}'
+      --arg out "$out" --arg mode "$mode" --arg audio "$audio" --arg layout "$layout" \
+      --argjson active "$active" --argjson sunshine "$sun" --argjson streaming "$streaming" \
+      '{active: $active, mode: $mode, layout: $layout, output: $out, sunshine: $sunshine, streaming: $streaming, audio: $audio}'
     return
   fi
   if ! $active; then
     echo "screen:  off"
   elif $sun; then
-    echo "screen:  $mode${out:+ ($out)}, audio: $audio"
+    local what="extra screen $out"
+    [[ $layout == mirror ]] && what="mirroring $out"
+    echo "screen:  $what, $($streaming && echo streaming || echo "waiting for Moonlight"), audio: $audio"
   else
-    echo "screen:  $mode${out:+ ($out)}"
+    echo "screen:  virtual monitor $out only (not streaming)"
   fi
 }
 
@@ -388,13 +564,15 @@ main() {
   case "$cmd" in
     -h|--help|help) usage ;;
     on)       cmd_on "$@" ;;
+    extend)   cmd_on --extend "$@" ;;
+    mirror)   cmd_on --mirror "$@" ;;
     off)      cmd_off ;;
     toggle)   if [[ -n $(active_output) ]] || sunshine_running; then cmd_off; else cmd_on "$@"; fi ;;
     audio)    cmd_audio "$@" ;;
     headless) cmd_headless "$@" ;;
     status)   cmd_status "$@" ;;
     pair)     cmd_pair ;;
-    --audio|--no-audio|--mode|--pos|--scale) cmd_on "$cmd" "$@" ;;
+    --audio|--no-audio|--mode|--pos|--scale|--extend|--mirror) cmd_on "$cmd" "$@" ;;
     *) die "unknown command '$cmd' (see: tv-screen --help)" ;;
   esac
 }

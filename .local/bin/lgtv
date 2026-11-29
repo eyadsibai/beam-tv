@@ -13,7 +13,11 @@
   lgtv play|pause|stop|ff|rew media controls
   lgtv input [N|name]         list inputs, or switch (lgtv input 2 = HDMI 2)
   lgtv apps                   list installed apps
-  lgtv app <name|id>          launch an app (e.g. lgtv app shahid)
+  lgtv app <name|id> [--params JSON]
+                              launch an app (e.g. lgtv app shahid); --params passes
+                              launch parameters (an app that's already open may ignore them)
+  lgtv close <name|id>        close an app (the TV goes back to what was on before)
+  lgtv foreground             print the id of the app on screen
   lgtv open <url>             open a URL in the TV browser
   lgtv youtube <url|id>       play a video in the YouTube app (as the phone's cast button does)
   lgtv ytsearch <query>       search YouTube; one JSON line per video (id, title, channel, ...)
@@ -150,11 +154,16 @@ class TV:
 
     async def __aenter__(self):
         import websockets
-        try:
-            self.ws = await websockets.connect(f"wss://{self.host}:3001", ssl=no_verify_ssl(),
-                                               open_timeout=8, max_size=None)
-        except (OSError, TimeoutError) as e:
-            die(f"TV at {self.host} not reachable ({e}). Is it on? Try: lgtv on")
+        # The TV now and then stalls a handshake (right after switching apps, say); one more
+        # try almost always gets through, where giving up would fail the command for nothing.
+        for attempt in (1, 2):
+            try:
+                self.ws = await websockets.connect(f"wss://{self.host}:3001", ssl=no_verify_ssl(),
+                                                   open_timeout=6 if attempt == 1 else 8, max_size=None)
+                break
+            except (OSError, TimeoutError) as e:
+                if attempt == 2 or isinstance(e, OSError) and not isinstance(e, TimeoutError) and "timed out" not in str(e):
+                    die(f"TV at {self.host} not reachable ({e}). Is it on? Try: lgtv on")
         await self._register()
         remember(self.host)
         return self
@@ -351,17 +360,45 @@ async def cmd_apps(tv, args):
         print(f"{title:<28} {aid}")
 
 
-async def cmd_app(tv, args):
-    if not args:
-        return await cmd_apps(tv, args)
+async def find_app(tv, args):
+    """The (id, title) of the installed app best matching args."""
     q = " ".join(args).lower()
     apps = await list_apps(tv)
     match = ([a for a in apps if a[0].lower() == q or a[1].lower() == q]
              or [a for a in apps if q in a[1].lower() or q in a[0].lower()])
     if not match:
+        if "." in q and " " not in q:  # an exact id the list leaves out (inputs like com.webos.app.hdmi1)
+            return q, q
         die(f"no app matching {q!r}; see: lgtv apps")
-    await tv.call("ssap://system.launcher/launch", {"id": match[0][0]})
-    print(f"launched {match[0][1]}")
+    return match[0]
+
+
+async def cmd_app(tv, args):
+    if not args:
+        return await cmd_apps(tv, args)
+    params = None
+    if "--params" in args:
+        i = args.index("--params")
+        try:
+            params = json.loads(args[i + 1])
+        except (IndexError, ValueError):
+            die("--params needs a JSON object, e.g. --params '{\"key\": 1}'")
+        args = args[:i] + args[i + 2:]
+    aid, title = await find_app(tv, args)
+    await tv.call("ssap://system.launcher/launch", {"id": aid, **({"params": params} if params else {})})
+    print(f"launched {title}")
+
+
+async def cmd_close(tv, args):
+    if not args:
+        die("usage: lgtv close <name|id>")
+    aid, title = await find_app(tv, args)
+    await tv.call("ssap://system.launcher/close", {"id": aid}, check=False)
+    print(f"closed {title}")
+
+
+async def cmd_foreground(tv, args):
+    print(await foreground_app(tv))
 
 
 async def cmd_open(tv, args):
@@ -969,7 +1006,7 @@ COMMANDS = {
     "status": cmd_status, "vol": cmd_vol, "volume": cmd_vol,
     "mute": lambda tv, a: cmd_mute(tv, a, True), "unmute": lambda tv, a: cmd_mute(tv, a, False),
     "off": cmd_off, "screen": cmd_screen, "input": cmd_input, "hdmi": cmd_input,
-    "apps": cmd_apps, "app": cmd_app, "open": cmd_open,
+    "apps": cmd_apps, "app": cmd_app, "close": cmd_close, "foreground": cmd_foreground, "open": cmd_open,
     "notify": cmd_notify, "key": cmd_key, "type": cmd_type, "gridtype": cmd_gridtype,
     "remote": cmd_remote, "pipe": cmd_pipe, "pair": cmd_pair,
     **{m: (lambda tv, a, action=m: cmd_media(tv, a, action)) for m in MEDIA},

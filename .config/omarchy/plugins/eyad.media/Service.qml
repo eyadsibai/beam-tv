@@ -32,6 +32,12 @@ Item {
   readonly property bool screenActive: _screenActive === -1 ? screen.active === true : _screenActive === 1
   readonly property string screenMode: String(screen.mode || "")
   readonly property string screenOutput: String(screen.output || "")
+  // "extend" (the TV is an extra monitor with its own workspaces) or "mirror" (it shows this screen)
+  readonly property string screenLayout: String(screen.layout || "")
+  readonly property bool screenStreaming: screen.streaming === true
+  readonly property string screenSummary: !screenActive ? ""
+      : screenMode === "headless" ? "virtual monitor"
+      : (screenLayout === "mirror" ? "mirroring" : "extended") + (screenStreaming ? "" : " · connecting")
   readonly property bool anyReachable: tvReachable || sonosReachable || screenActive
   readonly property string appName: prettyApp(tv.app)
   readonly property bool busy: actionProcess.running
@@ -68,7 +74,7 @@ Item {
     else parts.push("TV in standby")
     if (sonosReachable) parts.push(sonosMuted ? "Sonos muted" : "Sonos " + volume)
     else parts.push("Sonos not found")
-    if (screenActive) parts.push("Screen " + (screenOutput || screenMode || "on"))
+    if (screenActive) parts.push("TV screen " + screenSummary)
     return parts.join(" · ")
   }
 
@@ -147,6 +153,12 @@ Item {
     run(["screen", on ? "on" : "off"], on ? "Starting wireless TV screen" : "Stopping wireless TV screen")
   }
   function toggleScreen() { setScreen(!screenActive) }
+  // Start in, or switch a running stream to, "extend" or "mirror"
+  function setScreenLayout(layout) {
+    _screenActive = 1
+    screenSettle.restart()
+    run(["screen", layout], layout === "mirror" ? "Mirroring to the TV screen" : "Extending to the TV screen")
+  }
   function toggleHeadless() {
     _screenActive = screenActive ? 0 : 1
     screenSettle.restart()
