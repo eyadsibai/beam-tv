@@ -18,14 +18,18 @@ Control your living-room **LG webOS** or **Samsung Tizen** TV, **Sonos** soundba
 
 ## Will It Work With My TV?
 
-| Feature | LG webOS (2014+) | Samsung Tizen (2016+) | Needs |
-|---|---|---|---|
-| Power, volume, inputs, apps, keys, terminal remote | ✅ | ✅ | Pair once (accept the prompt on the TV) |
-| Turn on from the laptop | ✅ | ✅ | TV setting "Turn on via Wi-Fi / Wake-on-LAN" |
-| YouTube playback, live position and seeking | ✅ | Playback only | — |
-| Cast files and web links (`cast`) | ✅ | ✅ most models | `ffmpeg`; `yt-dlp` for links |
-| Type on Plex / Prime Video / Shahid's own keyboards (`gridtype`) | ✅ | — | Layouts tuned to current app versions |
-| The TV as a wireless screen (`tv-screen`) | ✅ | — | Sunshine on the laptop, Moonlight on the TV (LG Developer Mode, [setup below](#the-tv-as-a-wireless-screen)) |
+`media setup` finds every TV on your network and tells you which of these it gets:
+
+| Feature | LG webOS (2014+) | Samsung Tizen (2016+) | Other DLNA TVs (Sony, Philips, Hisense, …) | Needs |
+|---|---|---|---|---|
+| Found automatically by `media setup` | ✅ | ✅ | ✅ | TV on, same network (not a guest network) |
+| Power, inputs, apps, keys, terminal remote | ✅ | ✅ | — | Pair once (accept the prompt on the TV) |
+| Volume and mute | ✅ | ✅ | Most, while casting | — |
+| Turn on from the laptop | ✅ | ✅ | — | TV setting "Turn on via Wi-Fi / Wake-on-LAN" |
+| YouTube playback, live position and seeking | ✅ | Playback only | — | — |
+| Cast files and web links (`cast`) | ✅ | ✅ most models | ✅ most models | `ffmpeg`; `yt-dlp` for links |
+| Type on Plex / Prime Video / Shahid's own keyboards (`gridtype`) | ✅ | — | — | Layouts tuned to current app versions |
+| The TV as a wireless screen (`tv-screen`) | ✅ | — | — | Sunshine on the laptop, Moonlight on the TV (LG Developer Mode, [setup below](#the-tv-as-a-wireless-screen)) |
 
 Tested on an LG webOS TV with an Intel Arc laptop on Omarchy. Tried another model? Please [report it](https://github.com/eyadsibai/omarchy-tv-remote/issues/new?template=tv_report.yml), working or not.
 
@@ -67,21 +71,35 @@ git clone https://github.com/eyadsibai/omarchy-tv-remote.git ~/dev/omarchy-tv-re
 
 ## First Run
 
+Turn the TV on, then:
+
 ```sh
-# Pair your TV once (accept the prompt on the TV):
-lgtv pair                      # or: samsungtv find && samsungtv pair <ip>
+media setup
+```
 
-# Using a samsung? Tell media which backend to use:
-mkdir -p ~/.config/media && cp ~/dev/omarchy-tv-remote/examples/config ~/.config/media/config
-#   then set MEDIA_TV=samsung in that file
+It searches your network (about 3 seconds), lists the TVs and Sonos speakers it finds, and sets up the one you pick:
 
-# If you run ufw, let the TV reach this machine for casting (TCP/UDP 8765):
-media firewall
+```
+searching the network for TVs and speakers...
 
-# Try it:
+  1) LG webOS TV OLED83C1PVA — 192.168.1.20  (LG webOS: full control)
+  2) Bravia KD-55X85 — 192.168.1.31  (casting only)
+
+Which TV? [1-2] 1
+connecting (if the TV asks whether to allow this machine, accept it)...
+use the Sonos Arc Ultra at 192.168.1.40 for volume? [Y/n]
+your firewall (ufw) would block casting; allow the TV to reach this machine? (asks for sudo) [Y/n]
+done. Try: media status
+```
+
+Accept the prompt on the TV the first time. Setup saves your choice in `~/.config/media/config`, works with a host firewall on, and is safe to run again (after you get a new TV, say). Nothing found? See [Troubleshooting](#troubleshooting); you can also name the TV: `media setup 192.168.1.20`. `media discover` just lists what's on the network.
+
+Then try:
+
+```sh
 media status
 media tv vol 20
-cast play ~/Videos/some-movie.mkv
+media cast ~/Videos/some-movie.mkv
 ```
 
 When `MEDIA_SONOS` is unset, `media vol` / `mute` / `unmute` control the TV's own speakers.
@@ -132,12 +150,12 @@ Settings go in `~/.config/media/config` (shell syntax, see [`examples/config`](e
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `MEDIA_TV` | `lg` | `lg` or `samsung` |
+| `MEDIA_TV` | `lg` | `lg`, `samsung`, or `dlna` (any other TV, casting only); `media setup` sets it |
 | `MEDIA_SONOS` | unset | Sonos speaker IP; unset means TV speakers |
 | `MEDIA_VIDEO_DIRS` | `~/Videos:~/Downloads:~/Movies` | Where the caster looks for videos |
 | `LGTV_HOST` | auto | LG TV address (otherwise mDNS `LGwebOSTV.local`, then the last one connected) |
 | `SAMSUNGTV_HOST` | last paired | Samsung TV address; no mDNS, so if the TV's IP changes run `samsungtv pair <new-ip>` (or reserve its IP in your router) |
-| `CAST_HOST` | the paired TV | DLNA renderer to cast to |
+| `CAST_HOST` | the paired TV | DLNA renderer to cast to (the TV itself when `MEDIA_TV=dlna`) |
 | `CAST_HWENC` | `auto` | `auto`, `vaapi`, `nvenc`, or `off` (CPU `libx264`) |
 | `DLNA_PORT` | `8765` | Port the caster serves video on |
 | `TV_SCREEN_LAYOUT` | `extend` | What `tv-screen on` does: `extend` or `mirror` |
@@ -155,6 +173,8 @@ Settings go in `~/.config/media/config` (shell syntax, see [`examples/config`](e
 
 | Problem | Try |
 |---|---|
+| `media setup` finds no TV | The TV must be on (not in standby) and on the same network as this machine: not a guest network, and some mesh/"client isolation" settings hide devices from each other. Try `media setup <tv ip>` (the IP is in the TV's network settings) |
+| `media setup` finds the TV but pairing fails | Accept the prompt on the TV within 2 minutes; on LG, "LG Connect Apps" / "Mobile TV On" must be allowed in the TV's network settings |
 | `TV at … not reachable` | The TV is off or in deep standby: `lgtv on` (needs Wake-on-LAN enabled in the TV's network settings, and one successful connection so the MAC is known) |
 | `can't find the TV (LGwebOSTV.local)` | Install/start `avahi-daemon`, or `export LGTV_HOST=<tv-ip>` once and run `lgtv pair` |
 | Pairing prompt times out | Accept it on the TV within 2 minutes; `lgtv pair` asks again |

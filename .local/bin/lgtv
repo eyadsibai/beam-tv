@@ -52,6 +52,7 @@ import os
 import pathlib
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -117,6 +118,15 @@ def migrate_old_key():
 def tv_host():
     if os.environ.get("LGTV_HOST"):
         return os.environ["LGTV_HOST"]
+    # The TV set up last (media setup / lgtv pair) comes first while it answers: with two LG
+    # TVs, LGwebOSTV.local may be the other one. mDNS covers it moving to a new address.
+    saved = load_conf().get("host")
+    if saved:
+        try:
+            socket.create_connection((saved, 3001), timeout=0.7).close()
+            return saved
+        except OSError:
+            pass
     try:
         out = subprocess.run(["avahi-resolve", "-4", "-n", MDNS_NAME],
                              capture_output=True, text=True, timeout=5, check=False).stdout.split()

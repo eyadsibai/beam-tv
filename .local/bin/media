@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# media — one command for the living-room TV (LG), Sonos and casting.
+# media — one command for the living-room TV (LG, Samsung or any DLNA TV), Sonos and casting.
 #
+#   media setup [ip]             find TVs and speakers on the network, pick one, pair, save
+#   media discover [--json]      just list the TVs and speakers found
 #   media status [--json]        TV power/app/volume + Sonos volume (--json: for the bar widget)
 #   media tv <args>              TV control         (see: lgtv --help / samsungtv --help)
 #   media sonos <soco-cli args>  Sonos control      e.g. media sonos volume 30
@@ -22,7 +24,8 @@
 #   media scenes                 list scenes
 #
 # Settings: ~/.config/media/config (shell syntax), or the same names in the environment:
-#   MEDIA_TV=lg|samsung   which TV backend (default lg; samsung needs: samsungtv pair <ip>)
+#   MEDIA_TV=lg|samsung|dlna  which TV backend (default lg; `media setup` sets it). dlna:
+#                         any other TV, for casting only (its address in CAST_HOST)
 #   MEDIA_VIDEO_DIRS=a:b  where `media videos` looks (default ~/Videos:~/Downloads:~/Movies)
 #   MEDIA_SONOS=<ip>      optional Sonos speaker IP (an IP skips SSDP discovery, which
 #                         host firewalls block; leave unset if you don't use Sonos)
@@ -39,11 +42,32 @@ SONOS="${env_sonos:-${MEDIA_SONOS:-}}"
 case "$MEDIA_TV" in
   lg|lgtv)              TV=lgtv ;;
   samsung|samsungtv)    TV=samsungtv ;;
-  *) echo "media: MEDIA_TV must be lg or samsung, not '$MEDIA_TV'" >&2; exit 1 ;;
+  dlna|other)           TV=dlna_tv ;;
+  *) echo "media: MEDIA_TV must be lg, samsung or dlna, not '$MEDIA_TV'" >&2; exit 1 ;;
 esac
 SCENES="${XDG_CONFIG_HOME:-$HOME/.config}/media/scenes"
+SHARE="$(dirname "$(readlink -f "$0")")/../share/media"
 
 die() { echo "media: $*" >&2; exit 1; }
+
+# A TV that isn't LG or Samsung: casting, volume and mute over DLNA; nothing else.
+dlna_tv() {
+  local host="${CAST_HOST:-}"
+  [[ -n $host ]] || die "set CAST_HOST=<tv ip> in $CONF (or run: media setup)"
+  case "${1:-}" in
+    host)   echo "$host" ;;
+    # Many TVs only answer volume while playing, so being reachable is the player answering
+    status) local st v
+            st="$(dlna state "$host" 2>/dev/null)" || return 1
+            v="$(dlna volume "$host" 2>/dev/null)" || v=""
+            printf 'power:   Active\napp:     %s\nvolume:  %s\n' "${st,,}" "$v" ;;
+    vol|volume) shift; dlna volume "$host" "$@" ;;
+    mute)   dlna mute "$host" on ;;
+    unmute) dlna mute "$host" off ;;
+    cast)   shift; cast play "$@" ;;
+    *) die "this TV is set up for casting only (MEDIA_TV=dlna): media cast, vol, mute work; '${1:-}' doesn't" ;;
+  esac
+}
 usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0"; }
 
 wait_tv() {
@@ -83,6 +107,132 @@ firewall() {
     echo "adding:   $what"; sudo ufw allow "${spec[@]}" comment "media: $what" >/dev/null && missing=1
   fi
   [[ $action == remove || $missing == 0 ]] || echo "done. $tv can now reach this machine for casting."
+}
+
+# ---------- setup: find a TV, pair it, save the choice ----------
+
+PENDING_CONF=()
+
+# Set KEY=value in the config file, replacing (or uncommenting) an existing line. A file
+# another tool manages (a read-only link, say from home-manager) is left alone and the
+# lines are printed at the end instead.
+set_conf() {
+  local key="$1" val="$2" line
+  line="$key=$(printf '%q' "$val")"
+  if [[ -e $CONF && ! -w $(readlink -f "$CONF") ]]; then
+    PENDING_CONF+=("$line"); return
+  fi
+  mkdir -p "$(dirname "$CONF")"
+  touch "$CONF"
+  if grep -qE "^#? *$key=" "$CONF"; then
+    local tmp; tmp="$(mktemp)"
+    awk -v key="$key" -v line="$line" 'done == 0 && $0 ~ "^#? *" key "=" { print line; done = 1; next } { print }' "$CONF" >"$tmp"
+    cat "$tmp" >"$CONF"; rm -f "$tmp"
+  else
+    echo "$line" >>"$CONF"
+  fi
+}
+
+ask() { # ask "question" default(y|n) -> 0 for yes
+  local reply def="${2:-n}"
+  [[ -t 0 ]] || { [[ $def == y ]]; return; }
+  read -r -p "$1 [$([[ $def == y ]] && echo Y/n || echo y/N)] " reply
+  reply="${reply:-$def}"
+  [[ ${reply,,} == y* ]]
+}
+
+discover_json() {
+  python3 -B "$SHARE/discover.py" --json
+}
+
+cmd_discover() {
+  local json
+  echo "searching the network..." >&2
+  json="$(discover_json)"
+  if [[ ${1:-} == --json ]]; then echo "$json"; return; fi
+  [[ $(jq length <<<"$json") -gt 0 ]] || { echo "nothing found (see: media setup --help)"; return; }
+  jq -r '.[] | "\(.ip)\t\(.kind)\t\(.name)\t\(.manufacturer) \(.model)"' <<<"$json" | column -t -s $'\t'
+}
+
+cmd_setup() {
+  local want="${1:-}" json tvs n choice dev ip kind name
+  if [[ $want == -h || $want == --help ]]; then
+    cat <<'EOF2'
+media setup [ip]   find TVs and speakers on this network, pick the TV, pair it, and save it
+
+Finds LG webOS and Samsung Tizen TVs (full control) and any other DLNA TV (casting only),
+plus Sonos speakers for volume. Nothing found? The TV must be on and on the same network
+as this machine (not a guest network); you can also give its address: media setup 192.168.1.20
+EOF2
+    return
+  fi
+  echo "searching the network for TVs and speakers..."
+  json="$(discover_json)"
+  if [[ -n $want ]]; then
+    json="$(jq --arg ip "$want" '[.[] | select(.ip == $ip)]' <<<"$json")"
+    if [[ $(jq length <<<"$json") == 0 ]]; then
+      die "$want didn't answer as a TV. Is it on, and on this network?"
+    fi
+  fi
+  tvs="$(jq '[.[] | select(.kind != "sonos")]' <<<"$json")"
+  n="$(jq length <<<"$tvs")"
+  if ((n == 0)); then
+    die "no TV found. Turn the TV on, make sure it's on the same network (not a guest one), then try again, or: media setup <tv ip>"
+  fi
+  echo
+  jq -r 'to_entries[] | "  \(.key + 1)) \(.value.name) — \(.value.ip)  (\(
+      if .value.kind == "lg" then "LG webOS: full control"
+      elif .value.kind == "samsung" then "Samsung: full control"
+      else "casting only" end))"' <<<"$tvs"
+  echo
+  choice=1
+  if ((n > 1)); then
+    [[ -t 0 ]] || die "found $n TVs; pick one: media setup <ip>"
+    read -r -p "Which TV? [1-$n] " choice
+    if ! [[ $choice =~ ^[0-9]+$ ]] || ((choice < 1 || choice > n)); then die "no TV $choice"; fi
+  fi
+  dev="$(jq ".[$((choice - 1))]" <<<"$tvs")"
+  ip="$(jq -r .ip <<<"$dev")" kind="$(jq -r .kind <<<"$dev")" name="$(jq -r .name <<<"$dev")"
+  echo "setting up $name ($ip)"
+  case "$kind" in
+    lg)
+      # Connecting pairs when needed (the TV shows a prompt) and saves the TV as the one to use
+      echo "connecting (if the TV asks whether to allow this machine, accept it)..."
+      LGTV_HOST="$ip" lgtv status >/dev/null || die "couldn't connect to the TV; run media setup again"
+      set_conf MEDIA_TV lg ;;
+    samsung)
+      if ! SAMSUNGTV_HOST="$ip" samsungtv status >/dev/null 2>&1 || [[ ! -s ${XDG_CONFIG_HOME:-$HOME/.config}/samsungtv/token ]]; then
+        echo "accept the prompt on the TV to let this machine control it..."
+        samsungtv pair "$ip" || die "pairing didn't finish; run media setup again"
+      fi
+      set_conf MEDIA_TV samsung ;;
+    *)
+      set_conf MEDIA_TV dlna
+      set_conf CAST_HOST "$ip"
+      echo "this TV can be cast to (media cast <file|url>) but not controlled" ;;
+  esac
+
+  local sonos
+  sonos="$(jq -r '[.[] | select(.kind == "sonos")][0] // empty | "\(.ip)\t\(.model)"' <<<"$json")"
+  if [[ -n $sonos && -z ${SONOS:-} ]] && ask "use the ${sonos#*$'\t'} at ${sonos%%$'\t'*} for volume?" y; then
+    set_conf MEDIA_SONOS "${sonos%%$'\t'*}"
+  fi
+
+  if command -v ufw >/dev/null && systemctl is-active -q ufw; then
+    if [[ -t 0 ]] && ask "your firewall (ufw) would block casting; allow the TV to reach this machine? (asks for sudo)" y; then
+      MEDIA_TV="$kind" CAST_HOST="$ip" "$0" firewall || true
+    else
+      echo "your firewall (ufw) may block casting; to let the TV in, run: media firewall"
+    fi
+  fi
+
+  if ((${#PENDING_CONF[@]})); then
+    echo
+    echo "$CONF is managed by another tool, so add these lines there yourself:"
+    printf '  %s\n' "${PENDING_CONF[@]}"
+  fi
+  echo
+  echo "done. Try: media status"
 }
 
 # "<scene>\t<its first comment>" per scene.
@@ -189,6 +339,8 @@ main() {
   shift || true
   case "$cmd" in
     ""|-h|--help|help) usage ;;
+    setup)    cmd_setup "$@" ;;
+    discover) cmd_discover "$@" ;;
     status)  [[ ${1:-} == --json ]] && { status_json; return; }
              "$TV" status || true
              if [[ -n $SONOS ]] && command -v sonos >/dev/null 2>&1; then
