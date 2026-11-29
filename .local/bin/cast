@@ -372,7 +372,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.serve(body=True)
 
     def serve(self, body):
-        if PLAYER and PLAYER.host and self.client_address[0] not in (PLAYER.host, "127.0.0.1"):
+        # Listening on all interfaces (the LAN address can change while the daemon runs),
+        # so only the TV we're casting to, and this machine, may fetch anything.
+        allowed = {"127.0.0.1", "::1"} | ({PLAYER.host} if PLAYER and PLAYER.host else set())
+        if self.client_address[0] not in allowed:
             self.send_error(403)
             return
         token, file_path, stream_cfg, subs_path = MEDIA.snapshot()
