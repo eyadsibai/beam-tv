@@ -1,0 +1,68 @@
+name: Plugin mirror
+
+# Copies the bar plugin into its own repo, so Omarchy users can install it with
+#   omarchy plugin add https://github.com/eyadsibai/omarchy-tv-remote-plugin
+# (`omarchy plugin add` needs manifest.json at the top of the repo).
+#
+# One-time setup: create the empty repo eyadsibai/omarchy-tv-remote-plugin, add a
+# deploy key with write access to it, and save the private key here as the secret
+# PLUGIN_MIRROR_DEPLOY_KEY. Without the secret this workflow does nothing.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".config/omarchy/plugins/eyad.media/**"
+      - "LICENSE"
+      - ".github/workflows/plugin-mirror.yml"
+  workflow_dispatch:
+
+concurrency: plugin-mirror
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    env:
+      DEPLOY_KEY: ${{ secrets.PLUGIN_MIRROR_DEPLOY_KEY }}
+      MIRROR: git@github.com:eyadsibai/omarchy-tv-remote-plugin.git
+    steps:
+      - uses: actions/checkout@v4
+        if: env.DEPLOY_KEY != ''
+
+      - name: Push the plugin folder to the mirror
+        if: env.DEPLOY_KEY != ''
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/mirror && chmod 600 ~/.ssh/mirror
+          ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/mirror -o IdentitiesOnly=yes"
+
+          git clone "$MIRROR" mirror || { mkdir mirror && git -C mirror init -b main && git -C mirror remote add origin "$MIRROR"; }
+          find mirror -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -r .config/omarchy/plugins/eyad.media/. mirror/
+          cp LICENSE mirror/
+          cat > mirror/README.md <<'MD'
+          # eyad.media — Omarchy bar remote for your TV
+
+          The Omarchy bar widget from [omarchy-tv-remote](https://github.com/eyadsibai/omarchy-tv-remote):
+          TV power and volume, a full remote with a touchpad and typing, casting videos, the TV as a
+          wireless screen, and media keys, for LG webOS, Samsung Tizen and DLNA TVs.
+
+          ```sh
+          omarchy plugin add https://github.com/eyadsibai/omarchy-tv-remote-plugin --enable
+          ```
+
+          It needs the `media` command from omarchy-tv-remote: see its
+          [install steps](https://github.com/eyadsibai/omarchy-tv-remote#install). The widget tells
+          you if it's missing, and offers to set up your TV.
+
+          This repo is a copy made automatically from omarchy-tv-remote; send issues and pull
+          requests [there](https://github.com/eyadsibai/omarchy-tv-remote/issues).
+          MD
+
+          cd mirror
+          git add -A
+          if git diff --cached --quiet; then echo "mirror is up to date"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Sync eyad.media from eyadsibai/omarchy-tv-remote@${GITHUB_SHA::7}"
+          git push origin HEAD:main

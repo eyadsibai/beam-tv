@@ -22,6 +22,9 @@
 #   media firewall [remove]      let the TV reach this machine for casting (asks for sudo)
 #   media <scene>                run ~/.config/media/scenes/<scene> (one media command per line)
 #   media scenes                 list scenes
+#   media mpris                  show TV playback and casting as a media player (MPRIS), so
+#                                media keys and the desktop's player widget control the TV
+#   media menu [install|remove]  add a TV submenu to the Omarchy menu (Super+Space)
 #
 # Settings: ~/.config/media/config (shell syntax), or the same names in the environment:
 #   MEDIA_TV=lg|samsung|dlna  which TV backend (default lg; `media setup` sets it). dlna:
@@ -329,6 +332,80 @@ run_scene() {
   done <"$file"
 }
 
+# ---------- Omarchy menu: a managed block in the user's menu extension file ----------
+
+MENU_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/extensions/omarchy-menu.jsonc"
+MENU_BEGIN="  // >>> omarchy-tv-remote — managed by \`media menu\`, do not edit between the markers"
+MENU_END="  // <<< omarchy-tv-remote"
+
+# The menu rows, one JSONC member per line. jq writes the JSON so quoting stays right.
+menu_rows() {
+  # shellcheck disable=SC2016 # expanded later, by the menu
+  local plugin='[[ -f ${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/eyad.media/manifest.json ]]'
+  local term='omarchy-launch-floating-terminal-with-presentation'
+  # Run quietly; on failure show the last line it printed as a notification.
+  # shellcheck disable=SC2016
+  local quiet='out=$(%s 2>&1) || notify-send -u critical TV "$(tail -n1 <<<"$out")"'
+  jq -nrc --arg plugin "$plugin" --arg term "$term" --arg quiet "$quiet" '
+    def q(cmd): $quiet | sub("%s"; cmd);
+    def screen(layout): "tv-screen status --json | jq -e \(".active and .layout == \"" + layout + "\"" | @sh) >/dev/null";
+    [
+      ["tv", {icon: "󰔂", label: "TV", description: "Living-room TV, casting and the TV as a screen", when: "command -v media >/dev/null"}],
+      ["tv.remote", {icon: "󰑔", label: "Remote", when: $plugin, action: "omarchy-shell eyad.media remote"}],
+      ["tv.cast", {icon: "󰐊", label: "Cast a Video", when: $plugin, action: "omarchy-shell eyad.media caster"}],
+      ["tv.on", {icon: "󰐥", label: "Turn TV On", action: q("media tv on")}],
+      ["tv.off", {icon: "󰤂", label: "Turn TV Off", action: q("media tv off")}],
+      ["tv.screen", {icon: "󰍹", label: "TV as a Screen", when: "command -v sunshine >/dev/null"}],
+      ["tv.screen.extend", {icon: "󰍹", label: "Extend to the TV", description: "The TV becomes an extra monitor", checked: screen("extend"), action: q("media screen extend")}],
+      ["tv.screen.mirror", {icon: "󰍺", label: "Mirror to the TV", description: "The TV shows this screen", checked: screen("mirror"), action: q("media screen mirror")}],
+      ["tv.screen.off", {icon: "󰶐", label: "Stop", when: "tv-screen status --json | jq -e .active >/dev/null", action: q("media screen off")}],
+      ["tv.setup", {icon: "󰐲", label: "Set Up a TV", description: "Find the TVs on this network and pair one", action: ($term + " media setup")}],
+      ["tv.devmode", {icon: "󰅩", label: "LG Developer Mode", description: "Hours left before sideloaded apps stop",
+                      when: "[[ -s ${XDG_CONFIG_HOME:-$HOME/.config}/lgtv/devmode-token ]]", action: ($term + " media devmode status")}],
+      ["tv.firewall", {icon: "󰒃", label: "Let the TV Through the Firewall", description: "Casting needs the TV to reach this machine",
+                       when: "systemctl is-active -q ufw", action: ($term + " media firewall")}]
+    ][] | "  \(.[0] | tojson): \(.[1] | tojson),"'
+}
+
+# Print the menu file without our block (and without the file's closing brace when
+# asked), so the block can be put back at the end.
+menu_strip() {
+  awk -v b="${MENU_BEGIN# *}" -v e="${MENU_END# *}" '
+    index($0, b) { skip = 1; next }
+    skip && index($0, e) { skip = 0; next }
+    !skip { print }' "$MENU_FILE"
+}
+
+cmd_menu() {
+  local action="${1:-install}" body tmp
+  case "$action" in install|remove) ;; *) die "usage: media menu [install|remove]" ;; esac
+  if [[ $action == remove ]]; then
+    if [[ ! -f $MENU_FILE ]] || ! grep -qF "${MENU_BEGIN# *}" "$MENU_FILE"; then
+      echo "the Omarchy menu has no TV entries"; return
+    fi
+  fi
+  if [[ -e $MENU_FILE && ! -w $(readlink -f "$MENU_FILE") ]]; then
+    die "$MENU_FILE isn't writable (managed by another tool?); add the rows from: media menu print"
+  fi
+  mkdir -p "$(dirname "$MENU_FILE")"
+  [[ -s $MENU_FILE ]] || printf '{\n}\n' >"$MENU_FILE"
+  body="$(menu_strip)"
+  grep -q '}[[:space:]]*$' <<<"$body" || die "$MENU_FILE doesn't end with a closing } — fix it, then try again"
+  tmp="$(mktemp "$MENU_FILE.XXXXXX")"
+  {
+    # Everything before the file's last closing brace, then our block, then the brace
+    awk '{ lines[NR] = $0 } /}[[:space:]]*$/ { last = NR } END { for (i = 1; i < last; i++) print lines[i] }' <<<"$body"
+    if [[ $action == install ]]; then
+      echo "$MENU_BEGIN"
+      menu_rows
+      echo "$MENU_END"
+    fi
+    awk '{ lines[NR] = $0 } /}[[:space:]]*$/ { last = NR } END { for (i = last; i <= NR; i++) print lines[i] }' <<<"$body"
+  } >"$tmp"
+  mv -f -- "$tmp" "$MENU_FILE"
+  if [[ $action == install ]]; then echo "added a TV submenu to the Omarchy menu"; else echo "removed the TV entries from the Omarchy menu"; fi
+}
+
 require_sonos() {
   [[ -n $SONOS ]] || die "set MEDIA_SONOS=<speaker-ip> in $CONF (or use 'media tv vol' for TV speakers)"
   command -v sonos >/dev/null 2>&1 || die "soco-cli ('sonos') isn't installed"
@@ -372,6 +449,8 @@ main() {
     wait-tv) wait_tv "$@" ;;
     firewall) [[ ${1:-add} == @(add|remove) ]] || die "usage: media firewall [remove]"; firewall "${1:-add}" ;;
     scenes)  [[ -d $SCENES ]] && ls "$SCENES" || true ;;
+    mpris)   exec uv run -q --script "$SHARE/mpris.py" "$@" ;;
+    menu)    if [[ ${1:-} == print ]]; then menu_rows; else cmd_menu "$@"; fi ;;
     *)       [[ -f $SCENES/$cmd ]] || die "unknown command or scene '$cmd' (media --help, media scenes)"
              run_scene "$cmd" ;;
   esac

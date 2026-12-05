@@ -1,8 +1,10 @@
 post_install() {
   cat <<'MSG'
 ==> Pair your TV:            lgtv pair   (or: samsungtv find && samsungtv pair <ip>)
-==> Omarchy bar remote:      ln -s /usr/share/omarchy-tv-remote/omarchy-plugin ~/.config/omarchy/plugins/eyad.media
-                             then: omarchy-restart-shell
+==> Omarchy bar remote:      omarchy plugin add https://github.com/eyadsibai/omarchy-tv-remote-plugin --enable
+                             (or copy it: cp -r /usr/share/omarchy-tv-remote/omarchy-plugin ~/.config/omarchy/plugins/eyad.media)
+==> Omarchy menu TV entries: media menu install
+==> Media keys without Omarchy: systemctl --user enable --now media-mpris.service
 ==> Example settings/scenes: /usr/share/omarchy-tv-remote/examples
 ==> LG Developer Mode timer: save the token first (lgtv devmode fetch, or lgtv devmode set <token>),
                              check lgtv devmode status, then:
