@@ -20,10 +20,10 @@ Panel {
   readonly property color urgent: bar ? bar.urgent : Commons.Color.urgent
   readonly property color dim: Qt.darker(foreground, 1.55)
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
-  readonly property string title: String(setting("title", "Living room"))
+  readonly property string title: String(setting("title", "") || strings.t("panel.title"))
   readonly property bool hideWhenUnreachable: setting("hideWhenUnreachable", false) === true
   readonly property string tvGlyph: "󰔂"
-  readonly property string volumeGlyph: media.sonosMuted ? "󰝟" : (media.volume < 34 ? "󰕿" : (media.volume < 67 ? "󰖀" : "󰕾"))
+  readonly property string volumeGlyph: media.muted ? "󰝟" : (media.volume < 34 ? "󰕿" : (media.volume < 67 ? "󰖀" : "󰕾"))
 
   visible: !(hideWhenUnreachable && media.loaded && !media.anyReachable)
   implicitWidth: button.implicitWidth
@@ -38,10 +38,22 @@ Panel {
   }
   onOpenedChanged: if (opened) Qt.callLater(function() { keyCatcher.forceActiveFocus() })
 
+  Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+
   Service {
     id: media
     settings: root.settings
   }
+
+  readonly property string projectUrl: "https://github.com/eyadsibai/omarchy-tv-remote#install"
+  // `media setup` needs a terminal: it lists the TVs found and asks which one.
+  function runSetup() {
+    root.close()
+    Quickshell.execDetached(["omarchy-launch-floating-terminal-with-presentation", "media setup"])
+    setupDone.restart()
+  }
+  // Check again once setup has had time to finish.
+  Timer { id: setupDone; interval: 20000; repeat: true; onTriggered: { media.refresh(); if (!media.needsSetup) stop() } }
 
   // The caster window (CastWindow.qml): library, links, now playing and the queue.
   function openCaster() {
@@ -75,6 +87,12 @@ Panel {
     remoteSaved = next
     remoteState.setText(JSON.stringify(next) + "\n")
   }
+  // Enter in the panel: whatever is needed first, else the remote.
+  function primaryAction() {
+    if (media.missingCli) { Qt.openUrlExternally(root.projectUrl); root.close() }
+    else if (media.needsSetup) root.runSetup()
+    else root.openRemote()
+  }
   function openRemote() {
     root.close()
     remoteLoader.active = true
@@ -107,6 +125,7 @@ Panel {
     function remote(): void { root.toggleRemote() }
     function refresh(): string { media.refresh(); return "ok" }
     function status(): string { return media.summary }
+    function setup(): void { root.runSetup() }
     function scene(name: string): string { media.runScene(name); return "ok" }
     function volumeUp(): void { media.nudgeVolume(5) }
     function volumeDown(): void { media.nudgeVolume(-5) }
@@ -124,12 +143,12 @@ Panel {
     anchors.fill: parent
     bar: root.bar
     text: root.tvGlyph
-    opacity: (media.tvOn || media.screenActive) ? 1.0 : 0.55
+    opacity: (media.tvOn || media.screenActive) && !media.missingCli && !media.needsSetup ? 1.0 : 0.55
     active: (media.tvOn && media.playing) || media.screenActive
     tooltipText: root.opened ? "" : media.summary
     onPressed: function(b) {
       if (b === Qt.MiddleButton) media.toggleMute()
-      else if (b === Qt.RightButton) media.refresh()
+      else if (b === Qt.RightButton) media.recheck()
       else root.toggle()
     }
     onWheelMoved: function(delta) { media.nudgeVolume(delta > 0 ? 2 : -2) }
@@ -149,15 +168,15 @@ Panel {
       id: keyCatcher
       anchors.fill: parent
       onCloseRequested: root.close()
-      onReturnRequested: root.openRemote()
-      onActivateRequested: root.openRemote()
+      onReturnRequested: root.primaryAction()
+      onActivateRequested: root.primaryAction()
       onTabRequested: function(direction) { root.switchPanel(direction) }
       onMoveRequested: function(dx, dy) {
         if (dx !== 0) media.nudgeVolume(dx * 5)
       }
       onTextKey: function(t) {
         var k = t.toLowerCase()
-        if (k === "r") media.refresh()
+        if (k === "r") media.recheck()
         else if (k === "m") media.toggleMute()
         else if (k === "p") media.toggleTvPower()
         else if (k === "+" || k === "=") media.nudgeVolume(5)
@@ -188,15 +207,15 @@ Panel {
             id: hero
             width: parent.width
             title: root.title
-            meta: !media.loaded ? "Checking…"
-                : !media.tvReachable ? "TV off"
-                : media.tvOn ? (media.appName ? "TV on · " + media.appName : "TV on")
-                : "TV in standby"
+            meta: media.missingCli ? strings.t("panel.notInstalled")
+                : media.needsSetup ? strings.t("panel.noTv")
+                : media.tvSummary
             foreground: root.foreground
             fontFamily: root.fontFamily
             iconOpacity: media.tvOn ? 1.0 : 0.5
             iconComponent: Component {
               Text {
+                textFormat: Text.PlainText
                 text: root.tvGlyph
                 color: root.foreground
                 font.family: root.fontFamily
@@ -207,13 +226,14 @@ Panel {
               ToggleSwitch {
                 id: powerSwitch
                 checked: media.tvOn
-                busy: media.busy && media.runningLabel.indexOf("Turning") === 0
+                enabled: !media.missingCli && !media.needsSetup
+                busy: media.busy && media.actionKind === "power"
                 foreground: hero.foreground
                 onToggled: media.toggleTvPower()
 
                 PanelToolTip {
                   visible: powerSwitch.containsMouse
-                  text: media.tvOn ? "Turn the TV off (p)" : "Turn the TV on (p)"
+                  text: strings.t(media.tvOn ? "panel.tvOff" : "panel.tvOn")
                   fontFamily: hero.fontFamily
                 }
               }
@@ -231,21 +251,44 @@ Panel {
             wrapMode: Text.WordWrap
           }
 
+          // Without the CLI tools, or before a TV is set up, nothing below works yet.
+          ActionRow {
+            visible: media.missingCli
+            width: parent.width
+            glyph: "󰏗"
+            label: strings.t("panel.install")
+            detail: strings.t("panel.installDetail")
+            onActivated: { Qt.openUrlExternally(root.projectUrl); root.close() }
+          }
+
+          ActionRow {
+            visible: media.needsSetup && !media.missingCli
+            width: parent.width
+            glyph: "󰐲"
+            label: strings.t("panel.setup")
+            detail: strings.t("panel.setupDetail")
+            onActivated: root.runSetup()
+          }
+
+          // The Sonos when one is set up (MEDIA_SONOS), else the TV's own speakers.
           PanelSectionHeader {
-            text: media.sonosReachable && media.sonos.playback ? "SONOS · " + String(media.sonos.playback).replace("_", " ") : "SONOS"
+            visible: !media.missingCli && !media.needsSetup
+            text: !media.hasSonos ? strings.t("panel.tvVolume")
+                : media.sonosReachable && media.sonos.playback ? "SONOS · " + String(media.sonos.playback).replace("_", " ") : "SONOS"
             foreground: root.foreground
             fontFamily: root.fontFamily
           }
 
           RowLayout {
+            visible: !media.missingCli && !media.needsSetup
             width: parent.width
             spacing: Style.space(10)
-            enabled: media.sonosReachable
+            enabled: media.volumeReachable
             opacity: enabled ? 1.0 : 0.5
 
             PanelActionButton {
               iconText: root.volumeGlyph
-              tooltipText: media.sonosMuted ? "Unmute (m)" : "Mute (m)"
+              tooltipText: strings.t(media.muted ? "panel.unmute" : "panel.mute")
               foreground: root.foreground
               fontFamily: root.fontFamily
               Layout.alignment: Qt.AlignVCenter
@@ -260,14 +303,14 @@ Panel {
               step: 2
               integer: true
               value: media.volume
-              opacity: media.sonosMuted ? 0.5 : 1.0
+              opacity: media.muted ? 0.5 : 1.0
               onReleased: function(v) { media.setVolume(v) }
               onRightClicked: media.toggleMute()
             }
 
             Text {
               textFormat: Text.PlainText
-              text: media.sonosReachable ? String(media.volume) : "—"
+              text: media.volumeReachable ? Commons.I18n.formatNumber(media.volume) : "—"
               color: root.foreground
               font.family: root.fontFamily
               font.pixelSize: Style.font.bodySmall
@@ -277,20 +320,21 @@ Panel {
             }
           }
 
-          PanelSeparator { foreground: root.foreground }
+          PanelSeparator { visible: !media.missingCli && !media.needsSetup; foreground: root.foreground }
 
           ActionRow {
+            visible: !media.missingCli && !media.needsSetup
             width: parent.width
             glyph: "󰍹"
-            label: !media.screenActive ? "Extend screen to TV (s)"
-                : media.screenMode === "headless" ? "TV virtual monitor"
-                : media.screenLayout === "mirror" ? "TV mirrors " + (media.screenOutput || "this screen")
-                : "TV is an extra screen"
-            detail: !media.screenActive ? "4K wireless display via Sunshine + Moonlight"
-                : media.screenMode === "headless" ? "Not streaming · click to remove"
-                : (media.screenStreaming ? "" : "Waiting for Moonlight · ")
-                  + (media.screenLayout === "mirror" ? "Shows this display · click to disconnect"
-                     : "Its own workspaces, beside this display · click to disconnect")
+            label: !media.screenActive ? strings.t("panel.screen.extend")
+                : media.screenMode === "headless" ? strings.t("panel.screen.virtual")
+                : media.screenLayout === "mirror"
+                  ? (media.screenOutput ? strings.t("panel.screen.mirrorsOutput").arg(media.screenOutput) : strings.t("panel.screen.mirrors"))
+                : strings.t("panel.screen.extended")
+            detail: !media.screenActive ? strings.t("panel.screen.detail")
+                : media.screenMode === "headless" ? strings.t("panel.screen.virtualDetail")
+                : strings.t((media.screenLayout === "mirror" ? "panel.screen.mirrorDetail" : "panel.screen.extendDetail")
+                            + (media.screenStreaming ? "" : "Waiting"))
             onActivated: media.toggleScreen()
             trailing: Component {
               RowLayout {
@@ -299,7 +343,7 @@ Panel {
                 PanelActionButton {
                   visible: !media.screenActive
                   iconText: "󰍺"
-                  tooltipText: "Virtual monitor only (h)"
+                  tooltipText: strings.t("panel.screen.virtualOnly")
                   foreground: root.foreground
                   fontFamily: root.fontFamily
                   onClicked: media.toggleHeadless()
@@ -309,8 +353,8 @@ Panel {
                   // Off: start mirrored. Streaming: switch between mirror and extend.
                   visible: media.screenMode !== "headless"
                   iconText: media.screenActive && media.screenLayout === "mirror" ? "󰍺" : "󰍹"
-                  tooltipText: !media.screenActive ? "Mirror this screen to the TV (x)"
-                      : media.screenLayout === "mirror" ? "Switch to extra screen (x)" : "Switch to mirroring (x)"
+                  tooltipText: strings.t(!media.screenActive ? "panel.screen.mirror"
+                      : media.screenLayout === "mirror" ? "panel.screen.toExtend" : "panel.screen.toMirror")
                   foreground: root.foreground
                   fontFamily: root.fontFamily
                   onClicked: media.setScreenLayout(media.screenActive && media.screenLayout === "mirror" ? "extend" : "mirror")
@@ -318,7 +362,7 @@ Panel {
 
                 ToggleSwitch {
                   checked: media.screenActive
-                  busy: media.busy && (media.runningLabel.indexOf("wireless TV screen") >= 0 || media.runningLabel.indexOf("virtual screen") >= 0)
+                  busy: media.busy && media.actionKind === "screen"
                   foreground: root.foreground
                   onToggled: media.toggleScreen()
                 }
@@ -327,10 +371,11 @@ Panel {
           }
 
           ActionRow {
+            visible: !media.missingCli && !media.needsSetup
             width: parent.width
             glyph: "󰑔"
-            label: "Remote (Enter)"
-            detail: "Touchpad and buttons, typing and YouTube, scenes, casting"
+            label: strings.t("panel.remote")
+            detail: strings.t("panel.remoteDetail")
             onActivated: root.openRemote()
           }
         }

@@ -1,0 +1,96 @@
+"""Checks on the Omarchy bar plugin that don't need Quickshell: its translation
+catalogs, and the rules `omarchy plugin validate` enforces on the folder."""
+
+import json
+import pathlib
+import re
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / ".config" / "omarchy" / "plugins" / "eyad.media"
+I18N = PLUGIN / "i18n"
+# Keys are "<file>.<name>": panel, service, remote, cast.
+KEY = re.compile(r'"((?:panel|service|remote|cast)\.[A-Za-z0-9_.]+)"')
+PLACEHOLDER = re.compile(r"%\d")
+# Plural forms each language needs (CLDR); English needs one and other.
+PLURALS = {"en": {"one", "other"}, "ar": {"zero", "one", "two", "few", "many", "other"}}
+
+
+def catalog(lang):
+    return json.loads((I18N / f"{lang}.json").read_text(encoding="utf-8"))
+
+
+def placeholders(text):
+    return set(PLACEHOLDER.findall(text))
+
+
+def english_placeholders(value):
+    return placeholders(value["other"] if isinstance(value, dict) else value)
+
+
+class TranslationTest(unittest.TestCase):
+    def test_every_key_the_qml_uses_is_in_english(self):
+        en = catalog("en")
+        for qml in PLUGIN.glob("*.qml"):
+            for key in KEY.findall(qml.read_text(encoding="utf-8")):
+                with self.subTest(file=qml.name, key=key):
+                    self.assertIn(key, en)
+
+    def test_translations_match_english(self):
+        en = catalog("en")
+        for path in I18N.glob("*.json"):
+            lang = path.stem
+            if lang == "en":
+                continue
+            other = catalog(lang)
+            with self.subTest(lang=lang):
+                self.assertEqual(set(other) - set(en), set(), "keys English doesn't have")
+            for key, value in other.items():
+                if key not in en:
+                    continue
+                with self.subTest(lang=lang, key=key):
+                    want = english_placeholders(en[key])
+                    self.assertEqual(isinstance(value, dict), isinstance(en[key], dict))
+                    if isinstance(value, dict):
+                        if lang in PLURALS:
+                            self.assertEqual(set(value), PLURALS[lang])
+                        # A form for one or two may spell the number out; "other" can't
+                        self.assertEqual(placeholders(value["other"]), want)
+                        for form in value.values():
+                            self.assertLessEqual(placeholders(form), want)
+                    else:
+                        # The same %1, %2 ... as English, so .arg() fills them all
+                        self.assertEqual(placeholders(value), want)
+
+    def test_english_plurals_have_one_and_other(self):
+        for key, value in catalog("en").items():
+            if isinstance(value, dict):
+                with self.subTest(key=key):
+                    self.assertEqual(set(value), PLURALS["en"])
+
+
+class ManifestTest(unittest.TestCase):
+    """What omarchy-plugin-validate checks, for CI where Omarchy isn't installed."""
+
+    def setUp(self):
+        self.manifest = json.loads((PLUGIN / "manifest.json").read_text())
+
+    def test_required_fields(self):
+        m = self.manifest
+        self.assertEqual(m["schemaVersion"], 1)
+        self.assertEqual(m["id"], PLUGIN.name)
+        for field in ("name", "version", "kinds", "entryPoints"):
+            self.assertIn(field, m)
+
+    def test_entry_points_exist_and_stay_inside(self):
+        for kind, entry in self.manifest["entryPoints"].items():
+            with self.subTest(kind=kind):
+                self.assertFalse(entry.startswith("/") or ".." in entry.split("/"))
+                self.assertTrue((PLUGIN / entry).is_file())
+
+    def test_no_symlinks(self):
+        self.assertEqual([p for p in PLUGIN.rglob("*") if p.is_symlink()], [])
+
+
+if __name__ == "__main__":
+    unittest.main()
