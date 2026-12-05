@@ -1,31 +1,50 @@
 #!/usr/bin/env bash
-# Symlink this repo's .local/ and .config/ files into $HOME.
+# Symlink this repo's commands into $HOME and copy in its Omarchy bar plugin.
 #
-#   ./install.sh              install / update (prunes links to files removed from the repo)
+#   ./install.sh              install / update; run it again after `git pull`
 #   ./install.sh --force      also replace files that aren't ours (the old one is kept as <file>.bak)
-#   ./install.sh --uninstall  remove every link that points into this repo
+#   ./install.sh --dev        link the plugin's files too, so edits show up live (`omarchy
+#                             plugin validate` refuses linked plugins; the bar loads them)
+#   ./install.sh --uninstall  remove what it installed (your TV settings are kept)
+#
+# The plugin is copied because Omarchy won't validate or update a plugin folder that
+# holds symlinks. A copy carries a .installed-from file naming this checkout.
 set -euo pipefail
 
 src=$(cd "$(dirname "$0")" && pwd -P)
-mode=install force=0
+mode=install force=0 dev=0
 for arg in "$@"; do
   case "$arg" in
     --uninstall) mode=uninstall ;;
     --force) force=1 ;;
-    -h|--help) sed -n '2,7s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    --dev) dev=1 ;;
+    -h|--help) sed -n '2,11s/^# \{0,1\}//p' "$0"; exit 0 ;;
     *) echo "install.sh: unknown option '$arg' (see --help)" >&2; exit 2 ;;
   esac
 done
 
-# The files to link: what git tracks (so caches and scratch files aren't linked), or
+# The repo's files: what git tracks (so caches and scratch files aren't installed), or
 # everything but caches in a copy without .git.
-repo_files() {
+all_files() {
   # only when this folder is itself a checkout, not an untracked copy inside some other repo
   if [[ $(git -C "$src" rev-parse --show-toplevel 2>/dev/null) == "$src" ]]; then
     git -C "$src" ls-files -- .local .config
   else
     (cd "$src" && find .local .config -type f -not -path '*/__pycache__/*')
   fi | LC_ALL=C sort
+}
+
+PLUGINS=.config/omarchy/plugins
+MARKER=.installed-from
+
+# The files to link: all of them but the plugins, which are copied (unless --dev).
+repo_files() {
+  if (( dev )); then all_files; else all_files | grep -v "^$PLUGINS/" || true; fi
+}
+
+# The repo's plugin folders, e.g. .config/omarchy/plugins/eyad.media
+repo_plugins() {
+  all_files | sed -n "s|^\($PLUGINS/[^/]*\)/.*|\1|p" | LC_ALL=C sort -u
 }
 
 # Directories in $HOME that hold our links, deepest first so emptied ones can be removed:
@@ -43,6 +62,49 @@ ours() { # is $1 a symlink into this repo? (relative targets resolve from the li
   t=$(readlink -- "$1")
   [[ $t == /* ]] || t="$(dirname -- "$1")/$t"
   [[ $(realpath -m -- "$t") == "$src/"* ]]
+}
+
+# Is the plugin folder $1 ours: a copy from this checkout, or (older installs and
+# --dev) holding only links into it?
+plugin_ours() {
+  local dir="$1" f
+  [[ -d $dir && ! -L $dir ]] || return 1
+  [[ -f $dir/$MARKER && $(<"$dir/$MARKER") == "$src" ]] && return 0
+  [[ -f $dir/$MARKER ]] && return 1
+  # Every file a link into the repo, or nothing in it at all. If find fails, it isn't ours.
+  local files
+  files="$(find "$dir" -mindepth 1 -not -type d -printf '%p\0' | tr '\0' '\n')" || return 1
+  while IFS= read -r f; do
+    [[ -z $f ]] || ours "$f" || return 1
+  done <<<"$files"
+  return 0
+}
+
+# Copy plugin $1 (a repo-relative folder) into $HOME, replacing our older copy in one move.
+copy_plugin() {
+  local rel="$1" dest="$HOME/$1" stage old
+  stage="$(mktemp -d "$dest.new.XXXXXX")"
+  while IFS= read -r f; do
+    mkdir -p -- "$stage/$(dirname "${f#"$rel"/}")"
+    cp -- "$src/$f" "$stage/${f#"$rel"/}"
+  done < <(all_files | grep "^$rel/")
+  printf '%s\n' "$src" >"$stage/$MARKER"
+  chmod 755 "$stage"
+  if [[ -e $dest ]]; then
+    old="$(mktemp -d "$dest.old.XXXXXX")"
+    mv -- "$dest" "$old/plugin"
+    mv -- "$stage" "$dest"
+    rm -rf -- "$old"
+  else
+    mv -- "$stage" "$dest"
+  fi
+}
+
+# Omarchy only: the TV submenu in the Omarchy menu
+omarchy_menu() {
+  [[ -d $HOME/.config/omarchy || -n ${OMARCHY_PATH:-} ]] || return 0
+  command -v jq >/dev/null || return 0
+  "$src/.local/bin/media" menu "$1" || echo "couldn't update the Omarchy menu (media menu $1)" >&2
 }
 
 backup_name() { # first of <file>.bak, <file>.bak.1, ... that's free
@@ -71,11 +133,22 @@ prune() {
 
 if [[ $mode == uninstall ]]; then
   prune all
+  for d in "$HOME/$PLUGINS"/*/; do
+    d=${d%/}
+    if [[ -f $d/$MARKER ]] && plugin_ours "$d"; then rm -rf -- "$d"; echo "removed ${d#"$HOME"/}"; fi
+  done
+  omarchy_menu remove
   echo "Uninstalled omarchy-tv-remote from $HOME (your ~/.config/media, lgtv and samsungtv settings are kept)"
   exit 0
 fi
 
 skipped=0
+# --dev links the plugin files: first take away a copy an earlier install made
+if (( dev )); then
+  while IFS= read -r rel; do
+    if [[ -f $HOME/$rel/$MARKER ]] && plugin_ours "$HOME/$rel"; then rm -rf -- "${HOME:?}/$rel"; fi
+  done < <(repo_plugins)
+fi
 while IFS= read -r rel; do
   dest="$HOME/$rel"
   if [[ -e $dest || -L $dest ]] && ! ours "$dest"; then
@@ -93,10 +166,44 @@ while IFS= read -r rel; do
   ln -sfn -- "$src/$rel" "$dest"
 done < <(repo_files)
 
+# The plugins, copied (a --dev install linked them above)
+if (( ! dev )); then
+  while IFS= read -r rel; do
+    dest="$HOME/$rel"
+    if [[ -e $dest || -L $dest ]] && ! plugin_ours "$dest"; then
+      if (( force )); then
+        bak=$(backup_name "$dest")
+        mv -- "$dest" "$bak"
+        echo "backed up ${rel} to ${bak#"$HOME"/}"
+      else
+        echo "skipped ${rel}: it exists and isn't from this repo (use --force to replace it)" >&2
+        skipped=1
+        continue
+      fi
+    fi
+    mkdir -p -- "$(dirname "$dest")"
+    copy_plugin "$rel"
+  done < <(repo_plugins)
+fi
+
 prune stale
+
+# A plugin copied from here that the repo no longer has
+for d in "$HOME/$PLUGINS"/*/; do
+  d=${d%/}
+  if [[ -f $d/$MARKER && ! -d $src/${d#"$HOME"/} ]] && plugin_ours "$d"; then
+    rm -rf -- "$d"; echo "removed ${d#"$HOME"/}"
+  fi
+done
+
+omarchy_menu install
 
 if command -v omarchy-restart-shell >/dev/null 2>&1; then
   omarchy-restart-shell
 fi
 echo "Installed omarchy-tv-remote into $HOME"
+if command -v omarchy >/dev/null 2>&1 && ! omarchy plugin list --json 2>/dev/null | jq -e 'any(.[]; .id == "eyad.media" and .state == "enabled")' >/dev/null 2>&1; then
+  echo "Put the remote on the bar: omarchy plugin enable eyad.media"
+fi
+(( dev )) || echo "After a git pull, run ./install.sh again to update the bar plugin."
 exit "$skipped"

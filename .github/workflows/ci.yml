@@ -27,14 +27,23 @@ jobs:
             /usr/lib/qt6/bin/qmlformat "$f" >/dev/null || { echo "::error file=$f::QML doesn't parse"; exit 1; }
           done
           jq -e '.id and .entryPoints' .config/omarchy/plugins/*/manifest.json >/dev/null
+          jq -e . .config/omarchy/plugins/*/i18n/*.json >/dev/null
 
       - name: Install script round-trip
         run: |
           home=$(mktemp -d)
+          mkdir -p "$home/.config/omarchy"
           HOME=$home ./install.sh
           test -L "$home/.local/bin/lgtv" && test -L "$home/.local/share/media/lggrid.py"
+          # The plugin is a copy (omarchy plugin validate refuses symlinks), with the menu block
+          plugin="$home/.config/omarchy/plugins/eyad.media"
+          test -f "$plugin/manifest.json" && test -f "$plugin/i18n/en.json"
+          test -z "$(find "$plugin" -type l)"
+          grep -q '>>> omarchy-tv-remote' "$home/.config/omarchy/extensions/omarchy-menu.jsonc"
+          HOME=$home ./install.sh
           HOME=$home ./install.sh --uninstall
-          test -z "$(find "$home" -type l)"
+          test -z "$(find "$home" -type l)" && test ! -e "$plugin"
+          ! grep -q 'omarchy-tv-remote' "$home/.config/omarchy/extensions/omarchy-menu.jsonc"
 
       - name: Unit tests
         run: python3 -B -m unittest discover -s tests -v

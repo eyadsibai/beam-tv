@@ -13,8 +13,8 @@ Control your living-room **LG webOS** or **Samsung Tizen** TV, **Sonos** soundba
 | `cast` | Background DLNA caster daemon with persistent queue, automatic position resume, sidecar/embedded SRT subtitle extraction, `yt-dlp` URL streaming, and **VA-API / NVENC 4K 10-bit HEVC hardware transcoding** (with automatic `libx264` CPU fallback) |
 | `dlna` | Standalone zero-dependency UPnP/DLNA AVTransport & RenderingControl client + HTTP Range server |
 | `tv-screen` | Puts your desktop on the TV wirelessly with Sunshine + Moonlight: **extend** (the TV becomes a 4K@60 extra Hyprland monitor with its own workspaces) or **mirror** (the TV shows your screen). Opens Moonlight on the TV straight into the stream, switches between the two live, routes audio (`tv-screen audio tv\|local`), and puts the TV back on what it was showing when you stop |
-| `media` | Unified entrypoint (`media status`, `media tv`, `media cast`, `media screen`, `media vol`, `media firewall`, and user-defined `~/.config/media/scenes/<name>`) |
-| `eyad.media` | Quickshell bar widget + floating **Remote Window** (endless touchpad, hardware buttons, live typing, YouTube search, scenes) + **Caster Window** (local video library, URLs, queue, resume) |
+| `media` | Unified entrypoint (`media status`, `media tv`, `media cast`, `media screen`, `media vol`, `media firewall`, and user-defined `~/.config/media/scenes/<name>`). `media mpris` makes the TV a desktop **media player** (media keys, Omarchy's player widget) |
+| `eyad.media` | Omarchy bar widget + floating **Remote Window** (endless touchpad, hardware buttons, live typing, YouTube search, scenes) + **Caster Window** (local video library, URLs, queue, resume), a **TV submenu** in the Omarchy menu, in English and Arabic |
 
 ## Will It Work With My TV?
 
@@ -42,7 +42,8 @@ Not everything needs Omarchy. Pick the parts that match your setup:
 | Any Linux + an LG webOS or Samsung Tizen TV on your LAN | `lgtv` / `samsungtv`, `media`, scenes |
 | …plus `ffmpeg` | `cast` / `dlna` (DLNA-capable TVs — most LG and Samsung sets) |
 | …plus Sunshine, and Moonlight on an LG TV (needs LG Developer Mode) | `tv-screen mirror`; with Hyprland also `tv-screen extend` ([setup](#the-tv-as-a-wireless-screen)) |
-| …plus Omarchy | The `eyad.media` bar widget, Remote and Caster windows |
+| …plus Omarchy (4.6 or newer) | The `eyad.media` bar widget, Remote and Caster windows, the TV submenu |
+| …plus any MPRIS desktop (GNOME, KDE, Hyprland + playerctl) | Media keys and the desktop's player widget control the TV (`media mpris`) |
 
 Packages:
 
@@ -63,11 +64,26 @@ git clone https://github.com/eyadsibai/omarchy-tv-remote.git ~/dev/omarchy-tv-re
 ~/dev/omarchy-tv-remote/install.sh
 ```
 
-`install.sh` symlinks the repo's `.local/` and `.config/` files into your home directory, so `git pull` updates everything in place. Make sure `~/.local/bin` is on your `PATH`.
+`install.sh` links the commands into `~/.local/bin` and copies the bar plugin into `~/.config/omarchy/plugins/eyad.media` (Omarchy refuses to validate or update a plugin made of links). Make sure `~/.local/bin` is on your `PATH`. On Omarchy it also adds a **TV** submenu to the Omarchy menu.
 
-- It **never overwrites** a file that isn't already its own link: it skips it and tells you. `./install.sh --force` replaces such files, keeping the old one as `<file>.bak`.
-- Re-running it removes links to files that were deleted from the repo.
-- `./install.sh --uninstall` removes every link pointing into the repo. Your settings in `~/.config/media`, `~/.config/lgtv`, and `~/.config/samsungtv` are kept.
+To update: `git pull && ./install.sh`. The commands update with the pull; running `install.sh` again refreshes the plugin.
+
+- It **never overwrites** a file that isn't already its own: it skips it and tells you. `./install.sh --force` replaces such files, keeping the old one as `<file>.bak`.
+- Re-running it removes files that were deleted from the repo.
+- `./install.sh --dev` links the plugin's files instead of copying them, so your edits show up on the bar as you save (for working on the plugin).
+- `./install.sh --uninstall` removes what it installed, menu entries included. Your settings in `~/.config/media`, `~/.config/lgtv`, and `~/.config/samsungtv` are kept.
+
+### On the Omarchy bar
+
+Put the widget on the bar once:
+
+```sh
+omarchy plugin enable eyad.media
+```
+
+Until a TV is set up, its panel offers **Set up your TV**, which runs `media setup` for you.
+
+Already have the commands (from the AUR package, say) and only want the widget? `omarchy plugin add https://github.com/eyadsibai/omarchy-tv-remote-plugin --enable` installs it from its own repo, and `omarchy plugin update eyad.media` keeps it current.
 
 ## First Run
 
@@ -112,6 +128,38 @@ A scene is a file in `~/.config/media/scenes/` with one `media` command per line
 mkdir -p ~/.config/media/scenes && cp ~/dev/omarchy-tv-remote/examples/scenes/movie ~/.config/media/scenes/
 media movie
 ```
+
+### Keys, the menu and the media keys
+
+Bind the remote to a key in `~/.config/hypr/bindings.lua`:
+
+```lua
+o.bind("SUPER + SHIFT + R", "TV remote", "omarchy-shell eyad.media remote")
+```
+
+Anything the widget does can be bound the same way, with `omarchy-shell eyad.media <command>`:
+
+| Command | Does |
+|---|---|
+| `remote` / `caster` | Open (or close) the remote / the caster window |
+| `toggle` / `open` / `close` | The bar panel |
+| `togglePower` | TV on or off |
+| `volumeUp` / `volumeDown` / `toggleMute` | Sonos volume (the TV's when no Sonos is set up) |
+| `toggleScreen` / `mirrorScreen` / `extendScreen` / `toggleHeadless` | The TV as a wireless screen |
+| `scene <name>` | Run a scene |
+| `setup` | Run `media setup` in a terminal |
+| `status` / `refresh` | Print the summary / ask the TV again |
+
+The **TV** submenu in the Omarchy menu (Super+Space) has the remote, casting, power, the wireless screen, setup and, when they apply, LG Developer Mode and the firewall. `media menu install` / `media menu remove` add or take it away (it lives in `~/.config/omarchy/extensions/omarchy-menu.jsonc`, between marker comments).
+
+**Media keys.** While something plays on the TV (an app like YouTube or Netflix is open) or is being cast, it shows up as a media player named after your TV: play/pause, next and previous on the keyboard, and Omarchy's media widget, control it. When nothing plays on the TV it disappears, so the keys go back to the laptop. The bar widget runs this (`media mpris`) for you; turn it off with the widget's *Media keys control the TV* setting. Without Omarchy, run it as a user service:
+
+```sh
+cp ~/dev/omarchy-tv-remote/examples/systemd/media-mpris.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now media-mpris.service
+```
+
+LG and Samsung TVs don't say whether an app is playing or paused, so for apps the player's state follows the keys you press; casting reports the real position, and seeking works.
 
 ## The TV as a Wireless Screen
 
@@ -162,6 +210,10 @@ Settings go in `~/.config/media/config` (shell syntax, see [`examples/config`](e
 | `TV_SCREEN_MODE` / `_SCALE` / `_POS` / `_AUDIO` | `3840x2160@60` / `2` / `auto-right` / `tv` | The extra screen's mode, scale and position, and where its audio plays |
 | `CAST_DEBUG` | unset | `1` logs what the TV requests to `~/.local/state/cast/daemon.log` (restart with `cast quit`) |
 
+## Languages
+
+The bar widget, remote and caster follow the language picked under *Setup > Region > Language*, and are translated into **English** and **Arabic** (right-to-left, with the touchpad, arrows and seek bars kept the way the TV sees them). Adding a language is one file: copy [`i18n/en.json`](.config/omarchy/plugins/eyad.media/i18n/en.json) to `i18n/<code>.json` (codes as in Omarchy, e.g. `de`, `pt-BR`), translate the values, keep every `%1`, and run the tests; anything missing falls back to English.
+
 ## Security Notes
 
 - Pairing keys and tokens are stored in `~/.config/lgtv/` and `~/.config/samsungtv/`, readable only by you (`0600`, folder `0700`). Anyone with the LG client key can control your TV.
@@ -187,6 +239,8 @@ Settings go in `~/.config/media/config` (shell syntax, see [`examples/config`](e
 | The TV is empty in `extend` | That's an extra screen: move a window or workspace onto the `TV` monitor, or use `tv-screen mirror` |
 | The TV screen looks blurry or runs at 1080p | `tv-screen status` and `hyprctl monitors` show the `TV` mode; a saved monitor profile (hyprmoncfg) for `TV` wins over `TV_SCREEN_MODE`. In Moonlight's settings on the TV, set the resolution to 4K and raise the bitrate |
 | A file was "skipped" by `install.sh` | It already exists (maybe managed by another dotfiles tool); remove it or use `--force` |
+| The widget says the media command isn't installed | The plugin is there but the commands aren't on the bar's `PATH`: run `install.sh` (or install the AUR package), check `~/.local/bin` is on your `PATH` at login, then right-click the widget |
+| Play/pause on the keyboard went to the TV, not the laptop | The TV had something playing first. Pause it from the TV's player in Omarchy's media widget, or turn off *Media keys control the TV* in the widget's settings |
 
 ## Tests
 
@@ -194,7 +248,7 @@ Settings go in `~/.config/media/config` (shell syntax, see [`examples/config`](e
 python3 -B -m unittest discover -s tests -v
 ```
 
-CI also runs `shellcheck`, `ruff`, a QML syntax check, and an install/uninstall round-trip.
+CI also runs `shellcheck`, `ruff`, a QML syntax check, the checks `omarchy plugin validate` makes, a translation check, and an install/uninstall round-trip.
 
 ## Contributing
 
