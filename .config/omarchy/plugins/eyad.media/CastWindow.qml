@@ -13,13 +13,15 @@ import qs.Ui
 // closing it never stops playback.
 FloatingWindow {
   id: win
-  title: "Cast"
+  title: strings.t("cast.windowTitle")
   color: background
   implicitWidth: 1000
   implicitHeight: 660
   minimumSize: Qt.size(760, 480)
 
   signal closeRequested()
+
+  Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
   readonly property color foreground: Commons.Color.foreground
   readonly property color background: Commons.Color.background
@@ -71,19 +73,20 @@ FloatingWindow {
     return (h > 0 ? h + ":" + (m < 10 ? "0" : "") : "") + m + ":" + (s < 10 ? "0" : "") + s
   }
   function formatSize(bytes) {
-    if (bytes >= 1073741824) return (bytes / 1073741824).toFixed(1) + " GB"
-    if (bytes >= 1048576) return Math.round(bytes / 1048576) + " MB"
-    return Math.max(1, Math.round(bytes / 1024)) + " KB"
+    if (bytes >= 1073741824) return Commons.I18n.formatNumber(bytes / 1073741824, 1) + " GB"
+    if (bytes >= 1048576) return Commons.I18n.formatNumber(Math.round(bytes / 1048576)) + " MB"
+    return Commons.I18n.formatNumber(Math.max(1, Math.round(bytes / 1024))) + " KB"
   }
   function stateText() {
     switch (cs.state) {
-    case "preparing": return cs.message || "Getting ready…"
-    case "starting": return cs.message || "Starting on the TV…"
-    case "playing": return "Playing on the TV"
-    case "paused": return "Paused"
-    case "stopped": return cs.message || "Stopped"
-    case "error": return cs.message || "Something went wrong"
-    default: return cs.message === "Finished" ? "Finished" : (cs.queue && cs.queue.length ? "Ready" : "Nothing playing")
+    // cs.message comes from the cast service and stays as it sends it.
+    case "preparing": return cs.message || strings.t("cast.state.preparing")
+    case "starting": return cs.message || strings.t("cast.state.starting")
+    case "playing": return strings.t("cast.state.playing")
+    case "paused": return strings.t("cast.state.paused")
+    case "stopped": return cs.message || strings.t("cast.state.stopped")
+    case "error": return cs.message || strings.t("cast.state.error")
+    default: return cs.message === "Finished" ? strings.t("cast.state.finished") : (cs.queue && cs.queue.length ? strings.t("cast.state.ready") : strings.t("cast.state.idle"))
     }
   }
 
@@ -128,6 +131,8 @@ FloatingWindow {
     id: scope
     anchors.fill: parent
     focus: true
+    LayoutMirroring.enabled: Commons.I18n.rightToLeft
+    LayoutMirroring.childrenInherit: true
 
     Keys.onPressed: function(event) {
       if (search.activeFocus) return
@@ -176,7 +181,7 @@ FloatingWindow {
           Layout.fillWidth: true
           Text {
             textFormat: Text.PlainText
-            text: "Cast"
+            text: strings.t("cast.title")
             color: win.foreground
             font.family: win.fontFamily
             font.pixelSize: Style.font.title
@@ -184,7 +189,7 @@ FloatingWindow {
           }
           Text {
             textFormat: Text.PlainText
-            text: "Living-room TV · " + win.stateText()
+            text: strings.t("cast.subtitle").arg(win.stateText())
             color: win.cs.state === "error" ? win.urgent : win.dim
             font.family: win.fontFamily
             font.pixelSize: Style.font.bodySmall
@@ -194,7 +199,7 @@ FloatingWindow {
         }
         Text {
           textFormat: Text.PlainText
-          text: "/ search · ↑↓ ⏎ play · a queue · f folder · space pause · ←→ seek · n/p next/prev"
+          text: strings.t("cast.keysHint")
           color: win.dim
           font.family: win.fontFamily
           font.pixelSize: Style.font.caption
@@ -219,7 +224,7 @@ FloatingWindow {
             foreground: win.foreground
             font.family: win.fontFamily
             font.pixelSize: Style.font.body
-            placeholderText: "Search " + win.videos.length + " videos, or paste a link"
+            placeholderText: strings.tn("cast.searchPlaceholder", win.videos.length).arg(Commons.I18n.formatNumber(win.videos.length))
             Keys.onPressed: function(event) {
               if (event.key === Qt.Key_Escape) {
                 if (text !== "") text = ""
@@ -244,7 +249,7 @@ FloatingWindow {
             spacing: Style.space(8)
             Text {
               textFormat: Text.PlainText
-              text: "󰌹  Play this link on the TV (YouTube and most video sites, via yt-dlp)"
+              text: "󰌹  " + strings.t("cast.link.hint")
               color: win.foreground
               font.family: win.fontFamily
               font.pixelSize: Style.font.bodySmall
@@ -252,7 +257,7 @@ FloatingWindow {
               Layout.fillWidth: true
             }
             Button {
-              text: "Play"
+              text: strings.t("cast.play")
               iconText: "󰐊"
               bordered: true
               foreground: win.foreground
@@ -260,7 +265,7 @@ FloatingWindow {
               onClicked: win.playLink(false)
             }
             Button {
-              text: "Add to queue"
+              text: strings.t("cast.addToQueue")
               iconText: "󰐕"
               bordered: true
               foreground: win.foreground
@@ -339,8 +344,8 @@ FloatingWindow {
                     text: {
                       var v = libRow.modelData
                       var bits = [v.folder, win.formatSize(v.size)]
-                      if (v.subtitles) bits.push("subtitles")
-                      if (v.position > 0) bits.push("continue at " + win.formatTime(v.position))
+                      if (v.subtitles) bits.push(strings.t("cast.subtitles"))
+                      if (v.position > 0) bits.push(strings.t("cast.continueAt").arg(win.formatTime(v.position)))
                       return bits.join(" · ")
                     }
                     color: win.dim
@@ -354,21 +359,21 @@ FloatingWindow {
                   spacing: Style.space(2)
                   PanelActionButton {
                     iconText: "󰐊"
-                    tooltipText: "Play (Enter)"
+                    tooltipText: strings.t("cast.tip.play")
                     foreground: win.foreground
                     fontFamily: win.fontFamily
                     onClicked: win.playVideo(libRow.modelData, false)
                   }
                   PanelActionButton {
                     iconText: "󰐕"
-                    tooltipText: "Add to queue (a)"
+                    tooltipText: strings.t("cast.tip.addToQueue")
                     foreground: win.foreground
                     fontFamily: win.fontFamily
                     onClicked: win.queueVideo(libRow.modelData)
                   }
                   PanelActionButton {
                     iconText: "󰉋"
-                    tooltipText: "Play the folder from here (f)"
+                    tooltipText: strings.t("cast.tip.playFolder")
                     foreground: win.foreground
                     fontFamily: win.fontFamily
                     onClicked: win.playVideo(libRow.modelData, true)
@@ -381,7 +386,7 @@ FloatingWindow {
           Text {
             textFormat: Text.PlainText
             visible: !win.queryIsLink && win.matches.length === 0
-            text: win.videos.length === 0 ? "No videos in ~/Videos, ~/Downloads or ~/Movies" : "No video matches"
+            text: win.videos.length === 0 ? strings.t("cast.empty.noVideos") : strings.t("cast.empty.noMatches")
             color: win.dim
             font.family: win.fontFamily
             font.pixelSize: Style.font.bodySmall
@@ -402,7 +407,7 @@ FloatingWindow {
           spacing: Style.space(10)
 
           PanelSectionHeader {
-            text: "NOW PLAYING"
+            text: strings.t("cast.nowPlaying")
             foreground: win.foreground
             fontFamily: win.fontFamily
           }
@@ -410,7 +415,7 @@ FloatingWindow {
           Text {
             textFormat: Text.PlainText
             Layout.fillWidth: true
-            text: win.cs.title || "Nothing yet. Pick a video or paste a link."
+            text: win.cs.title || strings.t("cast.nothingYet")
             color: win.cs.title ? win.foreground : win.dim
             font.family: win.fontFamily
             font.pixelSize: Style.font.heading
@@ -426,8 +431,8 @@ FloatingWindow {
             text: {
               if (!win.cs.title) return ""
               var bits = [win.stateText()]
-              if (win.cs.mode === "stream") bits.push(win.cs.kind === "url" ? "streaming the link" : "converting on the fly")
-              if (win.cs.subtitles) bits.push("subtitles")
+              if (win.cs.mode === "stream") bits.push(win.cs.kind === "url" ? strings.t("cast.streamingLink") : strings.t("cast.converting"))
+              if (win.cs.subtitles) bits.push(strings.t("cast.subtitles"))
               return bits.join(" · ")
             }
             color: win.cs.state === "error" ? win.urgent : win.dim
@@ -442,14 +447,14 @@ FloatingWindow {
             spacing: Style.space(8)
             Text {
               textFormat: Text.PlainText
-              text: "Continued from " + win.formatTime(win.cs.resumed_from)
+              text: strings.t("cast.continuedFrom").arg(win.formatTime(win.cs.resumed_from))
               color: win.dim
               font.family: win.fontFamily
               font.pixelSize: Style.font.caption
               Layout.fillWidth: true
             }
             Button {
-              text: "Start over"
+              text: strings.t("cast.startOver")
               foreground: win.foreground
               fontFamily: win.fontFamily
               fontSize: Style.font.caption
@@ -457,9 +462,12 @@ FloatingWindow {
             }
           }
 
+          // Time runs left to right on the player in every language.
           RowLayout {
             Layout.fillWidth: true
             spacing: Style.space(8)
+            LayoutMirroring.enabled: false
+            LayoutMirroring.childrenInherit: true
             enabled: win.active && win.cs.duration > 0
             opacity: enabled ? 1 : 0.4
             Text {
@@ -492,21 +500,23 @@ FloatingWindow {
           RowLayout {
             Layout.alignment: Qt.AlignHCenter
             spacing: Style.space(6)
+            LayoutMirroring.enabled: false
+            LayoutMirroring.childrenInherit: true
             PanelActionButton {
-              iconText: "󰒮"; tooltipText: "Previous (p)"
+              iconText: "󰒮"; tooltipText: strings.t("cast.tip.previous")
               foreground: win.foreground; fontFamily: win.fontFamily
               enabled: win.cs.index > 0 || win.cs.position > 10
               onClicked: win.cast(["prev"])
             }
             PanelActionButton {
-              iconText: "󰴪"; tooltipText: "Back 10s (←)"
+              iconText: "󰴪"; tooltipText: strings.t("cast.tip.back10")
               foreground: win.foreground; fontFamily: win.fontFamily
               enabled: win.active
               onClicked: win.cast(["seek", "-10"])
             }
             PanelActionButton {
               iconText: win.playing ? "󰏤" : "󰐊"
-              tooltipText: win.playing ? "Pause (space)" : "Play (space)"
+              tooltipText: win.playing ? strings.t("cast.tip.pause") : strings.t("cast.tip.resume")
               fontSize: Style.font.display
               bordered: true
               foreground: win.foreground; fontFamily: win.fontFamily
@@ -514,19 +524,19 @@ FloatingWindow {
               onClicked: win.cast(["toggle"])
             }
             PanelActionButton {
-              iconText: "󰵱"; tooltipText: "Forward 10s (→)"
+              iconText: "󰵱"; tooltipText: strings.t("cast.tip.forward10")
               foreground: win.foreground; fontFamily: win.fontFamily
               enabled: win.active
               onClicked: win.cast(["seek", "+10"])
             }
             PanelActionButton {
-              iconText: "󰒭"; tooltipText: "Next (n)"
+              iconText: "󰒭"; tooltipText: strings.t("cast.tip.next")
               foreground: win.foreground; fontFamily: win.fontFamily
               enabled: win.cs.queue && win.cs.index + 1 < win.cs.queue.length
               onClicked: win.cast(["next"])
             }
             PanelActionButton {
-              iconText: "󰓛"; tooltipText: "Stop (s)"
+              iconText: "󰓛"; tooltipText: strings.t("cast.tip.stop")
               foreground: win.foreground; fontFamily: win.fontFamily
               enabled: win.active
               onClicked: win.cast(["stop"])
@@ -538,14 +548,14 @@ FloatingWindow {
           RowLayout {
             Layout.fillWidth: true
             PanelSectionHeader {
-              text: win.cs.queue && win.cs.queue.length ? "QUEUE · " + win.cs.queue.length : "QUEUE"
+              text: win.cs.queue && win.cs.queue.length ? strings.t("cast.queueCount").arg(Commons.I18n.formatNumber(win.cs.queue.length)) : strings.t("cast.queue")
               foreground: win.foreground
               fontFamily: win.fontFamily
               Layout.fillWidth: true
             }
             Button {
               visible: win.cs.queue && win.cs.queue.length > 0
-              text: "Clear"
+              text: strings.t("cast.clear")
               foreground: win.foreground
               fontFamily: win.fontFamily
               fontSize: Style.font.caption
@@ -593,7 +603,7 @@ FloatingWindow {
 
                 Text {
                   textFormat: Text.PlainText
-                  text: qRow.current ? (win.playing ? "󰐊" : (win.cs.state === "paused" ? "󰏤" : "•")) : String(qRow.index + 1)
+                  text: qRow.current ? (win.playing ? "󰐊" : (win.cs.state === "paused" ? "󰏤" : "•")) : Commons.I18n.formatNumber(qRow.index + 1)
                   color: qRow.current ? win.foreground : win.dim
                   font.family: win.fontFamily
                   font.pixelSize: Style.font.bodySmall
@@ -621,14 +631,14 @@ FloatingWindow {
                   visible: qRow.hasCursor
                   spacing: 0
                   PanelActionButton {
-                    iconText: "󰁝"; tooltipText: "Move up"
+                    iconText: "󰁝"; tooltipText: strings.t("cast.tip.moveUp")
                     foreground: win.foreground; fontFamily: win.fontFamily
                     fontSize: Style.font.bodySmall
                     enabled: qRow.index > 0
                     onClicked: win.cast(["move", String(qRow.index + 1), String(qRow.index)])
                   }
                   PanelActionButton {
-                    iconText: "󰅖"; tooltipText: "Remove"
+                    iconText: "󰅖"; tooltipText: strings.t("cast.tip.remove")
                     foreground: win.foreground; fontFamily: win.fontFamily
                     fontSize: Style.font.bodySmall
                     onClicked: win.cast(["remove", String(qRow.index + 1)])
@@ -641,7 +651,7 @@ FloatingWindow {
           Text {
             textFormat: Text.PlainText
             visible: !win.cs.queue || win.cs.queue.length === 0
-            text: "Queue videos with + or a, or play a whole folder with f."
+            text: strings.t("cast.queueEmpty")
             color: win.dim
             font.family: win.fontFamily
             font.pixelSize: Style.font.caption

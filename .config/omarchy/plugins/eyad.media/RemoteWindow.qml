@@ -19,13 +19,15 @@ import qs.Ui
 // don't start a process each.
 FloatingWindow {
   id: win
-  title: "TV remote"
+  title: strings.t("remote.windowTitle")
   color: background
   implicitWidth: 460
   implicitHeight: 780
   minimumSize: Qt.size(400, 680)
 
   required property var svc       // the panel's Service: TV and Sonos state, casting
+
+  Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
   signal closeRequested()
   signal openCasterRequested()
 
@@ -123,7 +125,7 @@ FloatingWindow {
     ytResults = []
     ytIndex = 0
     ytFailed = false
-    ytStatus = "Searching YouTube…"
+    ytStatus = strings.t("remote.yt.searching")
     ytSearch.command = ["media", "tv", "ytsearch", q]
     ytSearch.running = true
     leaveTextBox()
@@ -131,7 +133,7 @@ FloatingWindow {
   function playYouTube(v) {
     if (!v) return
     ytFailed = false
-    ytStatus = "Starting “" + v.title + "” on the TV… (a few seconds if YouTube wasn't open)"
+    ytStatus = strings.t("remote.yt.starting").arg(v.title)
     ytPlay.running = false
     ytPlay.command = ["media", "tv", "youtube", v.id]
     ytPlay.running = true
@@ -158,10 +160,11 @@ FloatingWindow {
   }
   function formatViews(n) {
     if (!n) return ""
-    if (n >= 1e9) return (n / 1e9).toFixed(1).replace(/\.0$/, "") + "B views"
-    if (n >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M views"
-    if (n >= 1e3) return Math.round(n / 1e3) + "K views"
-    return n + " views"
+    function compact(x) { var r = Math.round(x * 10) / 10; return Commons.I18n.formatNumber(r, r % 1 ? 1 : 0) }
+    if (n >= 1e9) return strings.t("remote.yt.viewsBillions").arg(compact(n / 1e9))
+    if (n >= 1e6) return strings.t("remote.yt.viewsMillions").arg(compact(n / 1e6))
+    if (n >= 1e3) return strings.t("remote.yt.viewsThousands").arg(Commons.I18n.formatNumber(Math.round(n / 1e3)))
+    return strings.tn("remote.yt.views", n).arg(Commons.I18n.formatNumber(n))
   }
 
   // Videos matching the cast search, newest first. Every word must appear in the name or folder.
@@ -177,7 +180,7 @@ FloatingWindow {
     return out
   }
 
-  readonly property string volumeGlyph: svc.sonosMuted ? "󰝟" : (svc.volume < 34 ? "󰕿" : (svc.volume < 67 ? "󰖀" : "󰕾"))
+  readonly property string volumeGlyph: svc.muted ? "󰝟" : (svc.volume < 34 ? "󰕿" : (svc.volume < 67 ? "󰖀" : "󰕾"))
 
   Process {
     id: ytSearch
@@ -190,8 +193,8 @@ FloatingWindow {
     onExited: function(code) {
       var lines = String(ytSearchErr.text || "").trim().split("\n")
       win.ytFailed = code !== 0
-      win.ytStatus = code !== 0 ? (lines[lines.length - 1] || "YouTube search failed")
-                   : win.ytResults.length === 0 ? "Nothing found" : ""
+      win.ytStatus = code !== 0 ? (lines[lines.length - 1] || strings.t("remote.yt.searchFailed"))
+                   : win.ytResults.length === 0 ? strings.t("remote.yt.nothingFound") : ""
     }
   }
   Process {
@@ -200,7 +203,7 @@ FloatingWindow {
     onExited: function(code) {
       var lines = String(ytPlayErr.text || "").trim().split("\n")
       win.ytFailed = code !== 0
-      win.ytStatus = code !== 0 ? (lines[lines.length - 1] || "Couldn't start the video") : "Playing on the TV"
+      win.ytStatus = code !== 0 ? (lines[lines.length - 1] || strings.t("remote.yt.startFailed")) : strings.t("remote.yt.playing")
     }
   }
 
@@ -290,7 +293,7 @@ FloatingWindow {
       if (win.restarting) { win.restarting = false; if (win.visible) pipe.running = true; return }
       if (code !== 0) {
         var lines = String(pipeErr.text || "").trim().split("\n")
-        win.error = lines[lines.length - 1] || "Lost the TV"
+        win.error = lines[lines.length - 1] || strings.t("remote.lostTv")
         // Unreachable from the start: most likely off, so wake it
         if (!win.everConnected && !win.waking && win.visible) win.wakeTv()
       }
@@ -370,6 +373,11 @@ FloatingWindow {
         anchors.fill: parent
         anchors.margins: Style.space(18)
         spacing: Style.space(10)
+        // Right-to-left languages mirror the card; the D-pad, touchpad, playback
+        // buttons and seek bars below opt out, since they stand for the TV's own
+        // directions.
+        LayoutMirroring.enabled: Commons.I18n.rightToLeft
+        LayoutMirroring.childrenInherit: true
 
         // ---- header: drag it to move the remote ----
         Item {
@@ -404,7 +412,7 @@ FloatingWindow {
               spacing: 0
               Text {
                 textFormat: Text.PlainText
-                text: "Living room"
+                text: strings.t("remote.title")
                 color: win.foreground
                 font.family: win.fontFamily
                 font.pixelSize: Style.font.title
@@ -414,13 +422,13 @@ FloatingWindow {
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
                 elide: Text.ElideRight
-                text: win.waking && (win.tvOff || !win.connected) ? "Turning the TV on…"
-                    : win.tvOff ? "The TV is off (" + win.power + ")"
+                text: win.waking && (win.tvOff || !win.connected) ? strings.t("remote.status.waking")
+                    : win.tvOff ? strings.t("remote.status.off").arg(win.power)
                     : win.error !== "" ? win.error
                     : win.svc.lastError !== "" ? win.svc.lastError
                     : win.svc.actionStatus !== "" ? win.svc.actionStatus
-                    : win.connected ? (win.svc.appName ? "TV on · " + win.svc.appName : "TV on")
-                    : "Connecting…"
+                    : win.connected ? (win.svc.appName ? strings.t("remote.status.onApp").arg(win.svc.appName) : strings.t("remote.status.on"))
+                    : strings.t("remote.status.connecting")
                 color: win.waking && (win.tvOff || !win.connected) ? win.accent
                      : win.error !== "" || win.tvOff || win.svc.lastError !== "" ? win.urgent : win.dim
                 font.family: win.fontFamily
@@ -430,18 +438,18 @@ FloatingWindow {
             ToggleSwitch {
               id: powerSwitch
               checked: win.tvUp
-              busy: win.waking || (win.svc.busy && win.svc.runningLabel.indexOf("Turning") === 0)
+              busy: win.waking || (win.svc.busy && win.svc.actionKind === "power")
               foreground: win.foreground
               onToggled: win.togglePower()
               PanelToolTip {
                 visible: powerSwitch.containsMouse
-                text: win.tvUp ? "Turn the TV off (p)" : "Turn the TV on (p)"
+                text: win.tvUp ? strings.t("remote.powerOff") : strings.t("remote.powerOn")
                 fontFamily: win.fontFamily
               }
             }
             Button {
               iconText: "󰅖"
-              tooltipText: "Close (Esc)"
+              tooltipText: strings.t("remote.close")
               foreground: win.foreground
               fontFamily: win.fontFamily
               onClicked: win.closeRequested()
@@ -449,15 +457,15 @@ FloatingWindow {
           }
         }
 
-        // ---- Sonos volume ----
+        // ---- Volume: the Sonos when one is set up, else the TV's speakers ----
         RowLayout {
           Layout.fillWidth: true
           spacing: Style.space(10)
-          enabled: win.svc.sonosReachable
+          enabled: win.svc.volumeReachable
           opacity: enabled ? 1.0 : 0.5
           PanelActionButton {
             iconText: win.volumeGlyph
-            tooltipText: (win.svc.sonosMuted ? "Unmute" : "Mute") + " the Sonos (m)"
+            tooltipText: win.svc.hasSonos ? strings.t(win.svc.muted ? "remote.sonosUnmute" : "remote.sonosMute") : strings.t(win.svc.muted ? "remote.tvUnmute" : "remote.tvMute")
             foreground: win.foreground
             fontFamily: win.fontFamily
             Layout.alignment: Qt.AlignVCenter
@@ -470,13 +478,13 @@ FloatingWindow {
             step: 2
             integer: true
             value: win.svc.volume
-            opacity: win.svc.sonosMuted ? 0.5 : 1.0
+            opacity: win.svc.muted ? 0.5 : 1.0
             onReleased: function(v) { win.svc.setVolume(v) }
             onRightClicked: win.svc.toggleMute()
           }
           Text {
             textFormat: Text.PlainText
-            text: win.svc.sonosReachable ? String(win.svc.volume) : "—"
+            text: win.svc.volumeReachable ? Commons.I18n.formatNumber(win.svc.volume) : "—"
             color: win.foreground
             font.family: win.fontFamily
             font.pixelSize: Style.font.bodySmall
@@ -514,16 +522,16 @@ FloatingWindow {
           spacing: Style.space(4)
           Repeater {
             model: [
-              { id: "remote", label: "Remote", glyph: "󰑔" },
-              { id: "cast", label: "Cast", glyph: "󰐾" }
+              { id: "remote", label: "remote.tab.remote", glyph: "󰑔" },
+              { id: "cast", label: "remote.tab.cast", glyph: "󰐾" }
             ]
             Button {
               required property var modelData
               Layout.fillWidth: true
               Layout.preferredWidth: 1
-              text: modelData.label
+              text: strings.t(modelData.label)
               iconText: modelData.glyph
-              tooltipText: "Tab switches"
+              tooltipText: strings.t("remote.tab.tooltip")
               selected: win.tab === modelData.id
               foreground: win.foreground
               fontFamily: win.fontFamily
@@ -545,7 +553,7 @@ FloatingWindow {
             foreground: win.foreground
             font.family: win.fontFamily
             font.pixelSize: Style.font.body
-            placeholderText: win.typingToGrid ? "Search " + win.tvGrid : "Search YouTube, type on the TV, or paste a link"
+            placeholderText: win.typingToGrid ? strings.t("remote.type.searchApp").arg(win.tvGrid) : strings.t("remote.type.placeholder")
             onTextChanged: win.syncText(text)
             onActiveFocusChanged: if (activeFocus) win.backspaceDeletes = false
             onAccepted: {
@@ -591,13 +599,13 @@ FloatingWindow {
               textFormat: Text.PlainText
               Layout.fillWidth: true
               elide: Text.ElideRight
-              text: win.typedIsYouTube ? "󰗃  A YouTube link: open it in the TV's YouTube app" : "󰌹  A link: play it on the TV (via yt-dlp)"
+              text: win.typedIsYouTube ? "󰗃  " + strings.t("remote.link.youtube") : "󰌹  " + strings.t("remote.link.other")
               color: win.foreground
               font.family: win.fontFamily
               font.pixelSize: Style.font.caption
             }
             Button {
-              text: "Play on TV"
+              text: strings.t("remote.link.play")
               iconText: "󰐊"
               bordered: true
               foreground: win.foreground
@@ -606,7 +614,7 @@ FloatingWindow {
             }
             Button {
               visible: !win.typedIsYouTube
-              text: "Queue"
+              text: strings.t("remote.link.queue")
               iconText: "󰐕"
               bordered: true
               foreground: win.foreground
@@ -620,14 +628,14 @@ FloatingWindow {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             text: win.tvKeyboard
-              ? "󰌌  The TV keyboard is open: what you type goes straight in, Enter submits."
+              ? "󰌌  " + strings.t("remote.hint.tvKeyboard")
               : win.typingToGrid && win.gridError !== "" ? "󰀦  " + win.gridError
-              : win.typingToGrid && win.gridLeft > 0 ? "󰔟  Typing on the TV… " + win.gridLeft + " to go"
-                  + (typeBox.activeFocus ? " · Enter or ↓ when done" : "")
-              : win.typingToGrid && typeBox.activeFocus ? "󰌌  Typing walks " + win.tvGrid + "'s letters on the TV (arrows and OK). Have its search open; Enter or ↓ when done."
-              : win.typingToGrid ? "󰑔  Keys work the remote" + (win.backspaceDeletes ? ", but Backspace still deletes" : "")
-                  + " · click the box or / to type"
-              : "Enter searches YouTube; pick a video to play it on the TV. In Plex, Prime or Shahid, open their search and type here."
+              : win.typingToGrid && win.gridLeft > 0
+                ? "󰔟  " + strings.t(typeBox.activeFocus ? "remote.hint.gridLeftFocused" : "remote.hint.gridLeft")
+                    .arg(Commons.I18n.formatNumber(win.gridLeft))
+              : win.typingToGrid && typeBox.activeFocus ? "󰌌  " + strings.t("remote.hint.gridTyping").arg(win.tvGrid)
+              : win.typingToGrid ? "󰑔  " + strings.t(win.backspaceDeletes ? "remote.hint.keysBackspace" : "remote.hint.keys")
+              : strings.t("remote.hint.default")
             color: win.typingToGrid && win.gridError !== "" ? win.urgent
                  : win.tvKeyboard || win.typingToGrid ? win.accent : win.dim
             font.family: win.fontFamily
@@ -657,7 +665,7 @@ FloatingWindow {
               }
               Button {
                 iconText: "󰅖"
-                tooltipText: "Back to the touchpad (Esc)"
+                tooltipText: strings.t("remote.yt.back")
                 foreground: win.foreground
                 fontFamily: win.fontFamily
                 onClicked: win.closeYouTube()
@@ -737,7 +745,7 @@ FloatingWindow {
                       Layout.fillWidth: true
                       text: {
                         var v = ytRow.modelData
-                        var bits = [v.channel, v.live ? "LIVE" : win.formatDuration(v.duration), win.formatViews(v.views)]
+                        var bits = [v.channel, v.live ? strings.t("remote.yt.live") : win.formatDuration(v.duration), win.formatViews(v.views)]
                         return bits.filter(function(b) { return b }).join(" · ")
                       }
                       color: ytRow.modelData.live ? win.urgent : win.dim
@@ -762,6 +770,8 @@ FloatingWindow {
             border.width: win.padOn ? 2 : 1
             border.color: win.padOn || pad.containsMouse ? win.accent : win.faint
             radius: Style.cornerRadius
+            LayoutMirroring.enabled: false
+            LayoutMirroring.childrenInherit: true
 
             Text {
               anchors.centerIn: parent
@@ -769,10 +779,8 @@ FloatingWindow {
               horizontalAlignment: Text.AlignHCenter
               wrapMode: Text.Wrap
               textFormat: Text.PlainText
-              text: (win.padOn
-                ? "Touchpad on\nmove to move the pointer · click to click · c or Esc to stop"
-                : "Touchpad\ndrag to move the pointer · click to click · scroll to scroll\nc: move without holding")
-                + "\nspeed " + win.speed + "× ( [ and ] ) · endless: the edges wrap to the middle"
+              text: strings.t(win.padOn ? "remote.pad.on" : "remote.pad.off") + "\n"
+                + strings.t("remote.pad.speed").arg(Commons.I18n.formatNumber(win.speed, win.speed % 1 ? 1 : 0))
               color: win.padOn ? win.accent : win.dim
               font.family: win.fontFamily
               font.pixelSize: Style.font.caption
@@ -867,7 +875,7 @@ FloatingWindow {
                 Layout.preferredWidth: 1
                 text: modelData.label
                 iconText: modelData.glyph
-                tooltipText: "Open " + modelData.label + " on the TV"
+                tooltipText: strings.t("remote.app.open").arg(modelData.label)
                 bordered: true
                 foreground: win.foreground
                 fontFamily: win.fontFamily
@@ -880,27 +888,29 @@ FloatingWindow {
           GridLayout {
             Layout.alignment: Qt.AlignHCenter
             columns: 3
+            LayoutMirroring.enabled: false
+            LayoutMirroring.childrenInherit: true
             rowSpacing: Style.space(4)
             columnSpacing: Style.space(4)
 
             Repeater {
               model: [
-                { glyph: "󰁮", key: "BACK", tip: "Back (Backspace)" },
-                { glyph: "󰁝", key: "UP", tip: "Up" },
-                { glyph: "󰋜", key: "HOME", tip: "Home (h)" },
-                { glyph: "󰁍", key: "LEFT", tip: "Left" },
-                { glyph: "󰄬", key: "ENTER", tip: "OK (Enter)" },
-                { glyph: "󰁔", key: "RIGHT", tip: "Right" },
-                { glyph: "󰒓", key: "MENU", tip: "Settings" },
-                { glyph: "󰁅", key: "DOWN", tip: "Down" },
-                { glyph: "󰋽", key: "INFO", tip: "Info" }
+                { glyph: "󰁮", key: "BACK", tip: "remote.key.back" },
+                { glyph: "󰁝", key: "UP", tip: "remote.key.up" },
+                { glyph: "󰋜", key: "HOME", tip: "remote.key.home" },
+                { glyph: "󰁍", key: "LEFT", tip: "remote.key.left" },
+                { glyph: "󰄬", key: "ENTER", tip: "remote.key.ok" },
+                { glyph: "󰁔", key: "RIGHT", tip: "remote.key.right" },
+                { glyph: "󰒓", key: "MENU", tip: "remote.key.settings" },
+                { glyph: "󰁅", key: "DOWN", tip: "remote.key.down" },
+                { glyph: "󰋽", key: "INFO", tip: "remote.key.info" }
               ]
               Button {
                 required property var modelData
                 Layout.preferredWidth: Style.space(64)
                 iconText: modelData.glyph
                 iconSize: Style.font.title
-                tooltipText: modelData.tip
+                tooltipText: strings.t(modelData.tip)
                 bordered: true
                 foreground: win.foreground
                 fontFamily: win.fontFamily
@@ -923,7 +933,7 @@ FloatingWindow {
                 var p = win.playing
                 if (!p) return ""
                 var glyph = p.state === "paused" ? "󰏤" : (p.state === "buffering" ? "󰑓" : "󰐊")
-                if (p.state === "ad") return glyph + "  An ad is playing"
+                if (p.state === "ad") return glyph + "  " + strings.t("remote.play.ad")
                 return glyph + "  " + (p.title || p.app) + (p.channel ? " · " + p.channel : "")
               }
               color: win.foreground
@@ -933,6 +943,8 @@ FloatingWindow {
             RowLayout {
               visible: win.playDuration > 0 && win.playState !== "ad"
               Layout.fillWidth: true
+              LayoutMirroring.enabled: false
+              LayoutMirroring.childrenInherit: true
               spacing: Style.space(8)
               Text {
                 textFormat: Text.PlainText
@@ -966,18 +978,20 @@ FloatingWindow {
           RowLayout {
             Layout.fillWidth: true
             spacing: Style.space(12)
+            LayoutMirroring.enabled: false
+            LayoutMirroring.childrenInherit: true
             Repeater {
               model: [
                 [
-                  { glyph: "󰝞", tip: "TV volume down", key: "VOLUMEDOWN" },
-                  { glyph: "󰝟", tip: "TV mute", key: "MUTE" },
-                  { glyph: "󰝝", tip: "TV volume up", key: "VOLUMEUP" }
+                  { glyph: "󰝞", tip: "remote.key.volumeDown", key: "VOLUMEDOWN" },
+                  { glyph: "󰝟", tip: "remote.key.mute", key: "MUTE" },
+                  { glyph: "󰝝", tip: "remote.key.volumeUp", key: "VOLUMEUP" }
                 ],
                 [
-                  { glyph: "󰑟", tip: "Rewind", tv: "rew" },
+                  { glyph: "󰑟", tip: "remote.key.rewind", tv: "rew" },
                   { glyph: "", tip: "", play: true },
-                  { glyph: "󰈑", tip: "Fast forward", tv: "ff" },
-                  { glyph: "󰓛", tip: "Stop", tv: "stop" }
+                  { glyph: "󰈑", tip: "remote.key.forward", tv: "ff" },
+                  { glyph: "󰓛", tip: "remote.key.stop", tv: "stop" }
                 ]
               ]
               RowLayout {
@@ -992,7 +1006,7 @@ FloatingWindow {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
                     iconText: modelData.play ? (win.paused ? "󰐊" : "󰏤") : modelData.glyph
-                    tooltipText: modelData.play ? (win.paused ? "Play" : "Pause") + " (space)" : modelData.tip
+                    tooltipText: modelData.play ? strings.t(win.paused ? "remote.key.play" : "remote.key.pause") : strings.t(modelData.tip)
                     bordered: true
                     foreground: win.foreground
                     fontFamily: win.fontFamily
@@ -1049,12 +1063,15 @@ FloatingWindow {
                   Layout.fillWidth: true
                   text: {
                     var s = win.svc
-                    var st = s.castState === "starting" ? (s.castMessage || "Starting on the TV…")
-                      : s.castState === "paused" ? "Paused"
-                      : s.castState === "failed" ? (s.castMessage || "Didn't play")
-                      : "Playing on the TV"
-                    if (s.queueLength > 1) st += " · " + (s.cs.index + 1) + " of " + s.queueLength
-                    return s.castSubtitles ? st + " · subtitles" : st
+                    var parts = [s.castState === "starting" ? (s.castMessage || strings.t("remote.cast.starting"))
+                      : s.castState === "paused" ? strings.t("remote.cast.paused")
+                      : s.castState === "failed" ? (s.castMessage || strings.t("remote.cast.failed"))
+                      : strings.t("remote.cast.playing")]
+                    if (s.queueLength > 1)
+                      parts.push(strings.t("remote.cast.position")
+                        .arg(Commons.I18n.formatNumber(s.cs.index + 1)).arg(Commons.I18n.formatNumber(s.queueLength)))
+                    if (s.castSubtitles) parts.push(strings.t("remote.cast.subtitles"))
+                    return parts.join(" · ")
                   }
                   color: win.dim
                   font.family: win.fontFamily
@@ -1065,7 +1082,7 @@ FloatingWindow {
               PanelActionButton {
                 visible: win.svc.casting
                 iconText: win.svc.castState === "playing" ? "󰏤" : "󰐊"
-                tooltipText: win.svc.castState === "playing" ? "Pause" : "Play"
+                tooltipText: win.svc.castState === "playing" ? strings.t("remote.cast.pause") : strings.t("remote.cast.play")
                 foreground: win.foreground
                 fontFamily: win.fontFamily
                 onClicked: win.svc.toggleCast()
@@ -1073,7 +1090,7 @@ FloatingWindow {
               PanelActionButton {
                 visible: win.svc.casting && win.svc.hasNext
                 iconText: "󰒭"
-                tooltipText: "Next in the queue"
+                tooltipText: strings.t("remote.cast.next")
                 foreground: win.foreground
                 fontFamily: win.fontFamily
                 onClicked: win.svc.nextCast()
@@ -1081,7 +1098,7 @@ FloatingWindow {
               PanelActionButton {
                 visible: win.svc.casting
                 iconText: "󰓛"
-                tooltipText: "Stop casting"
+                tooltipText: strings.t("remote.cast.stop")
                 foreground: win.foreground
                 fontFamily: win.fontFamily
                 onClicked: win.svc.stopCast()
@@ -1090,6 +1107,8 @@ FloatingWindow {
             RowLayout {
               visible: win.svc.casting && win.svc.castDuration > 0
               Layout.fillWidth: true
+              LayoutMirroring.enabled: false
+              LayoutMirroring.childrenInherit: true
               spacing: Style.space(8)
               Text {
                 textFormat: Text.PlainText
@@ -1123,8 +1142,8 @@ FloatingWindow {
             foreground: win.foreground
             font.family: win.fontFamily
             placeholderText: (win.svc.videos || []).length > 0
-              ? "Search " + win.svc.videos.length + " videos (/)"
-              : "No videos in ~/Videos, ~/Downloads or ~/Movies"
+              ? strings.tn("remote.cast.search", win.svc.videos.length).arg(Commons.I18n.formatNumber(win.svc.videos.length))
+              : strings.t("remote.cast.noVideos")
             Keys.onPressed: function(event) {
               if (event.key === Qt.Key_Escape) {
                 if (text !== "") text = ""
@@ -1151,7 +1170,7 @@ FloatingWindow {
               glyph: modelData.path === win.svc.castPath && win.svc.casting ? "󰐊" : "󰕧"
               label: modelData.name
               detail: modelData.folder + " · " + win.svc.formatSize(modelData.size)
-                + (modelData.subtitles ? " · subtitles" : "")
+                + (modelData.subtitles ? " · " + strings.t("remote.cast.subtitles") : "")
                 + (index === 0 && videoSearch.activeFocus && videoSearch.text !== "" ? " · Enter" : "")
               onActivated: win.svc.cast(modelData.path)
             }
@@ -1160,7 +1179,7 @@ FloatingWindow {
             textFormat: Text.PlainText
             visible: videoSearch.text !== "" && win.videoMatches.length === 0
             Layout.fillWidth: true
-            text: "No video matches"
+            text: strings.t("remote.cast.noMatch")
             color: win.dim
             font.family: win.fontFamily
             font.pixelSize: Style.font.bodySmall
@@ -1171,9 +1190,9 @@ FloatingWindow {
             spacing: Style.space(4)
             Button {
               Layout.fillWidth: true
-              text: "Caster…"
+              text: strings.t("remote.cast.caster")
               iconText: "󰐾"
-              tooltipText: "Queue, whole folders, links, continue where you left off"
+              tooltipText: strings.t("remote.cast.casterTooltip")
               bordered: true
               foreground: win.foreground
               fontFamily: win.fontFamily
@@ -1181,9 +1200,9 @@ FloatingWindow {
             }
             Button {
               Layout.fillWidth: true
-              text: "Browse…"
+              text: strings.t("remote.cast.browse")
               iconText: "󰉋"
-              tooltipText: "Pick a video anywhere on this machine"
+              tooltipText: strings.t("remote.cast.browseTooltip")
               bordered: true
               foreground: win.foreground
               fontFamily: win.fontFamily
@@ -1198,8 +1217,8 @@ FloatingWindow {
           horizontalAlignment: Text.AlignHCenter
           wrapMode: Text.Wrap
           text: win.tab === "remote"
-            ? "arrows · ⏎ OK · ⌫ back · c touchpad · [ ] speed · / type · space play/pause · p power · m mute · Tab cast · Esc close"
-            : "/ search · ⏎ cast the first · p power · m mute · +/- Sonos · Tab remote · Esc close"
+            ? strings.t("remote.footer.remote")
+            : strings.t("remote.footer.cast")
           color: win.dim
           font.family: win.fontFamily
           font.pixelSize: Style.font.caption
