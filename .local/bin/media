@@ -334,14 +334,15 @@ run_scene() {
 
 # ---------- Omarchy menu: a managed block in the user's menu extension file ----------
 
-MENU_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/extensions/omarchy-menu.jsonc"
+# Omarchy reads these from ~/.config whatever XDG_CONFIG_HOME says, and so do we.
+MENU_FILE="$HOME/.config/omarchy/extensions/omarchy-menu.jsonc"
 MENU_BEGIN="  // >>> omarchy-tv-remote — managed by \`media menu\`, do not edit between the markers"
 MENU_END="  // <<< omarchy-tv-remote"
 
 # The menu rows, one JSONC member per line. jq writes the JSON so quoting stays right.
 menu_rows() {
   # shellcheck disable=SC2016 # expanded later, by the menu
-  local plugin='[[ -f ${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/eyad.media/manifest.json ]]'
+  local plugin='[[ -f $HOME/.config/omarchy/plugins/eyad.media/manifest.json ]]'
   local term='omarchy-launch-floating-terminal-with-presentation'
   # Run quietly; on failure show the last line it printed as a notification.
   # shellcheck disable=SC2016
