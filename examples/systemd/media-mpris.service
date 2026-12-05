@@ -1,0 +1,15 @@
+[Unit]
+Description=Show the living-room TV as a media player (MPRIS) for media keys and playerctl
+# Not needed with the Omarchy bar widget, which runs this itself.
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+# uv (which runs the bridge) is often in ~/.local/bin or ~/.cargo/bin; add yours if it's elsewhere.
+Environment=PATH=%h/.local/bin:%h/.cargo/bin:/usr/local/bin:/usr/bin
+ExecStart=%h/.local/bin/media mpris
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=graphical-session.target
