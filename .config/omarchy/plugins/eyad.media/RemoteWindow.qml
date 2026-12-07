@@ -102,6 +102,15 @@ FloatingWindow {
   readonly property bool typedIsYouTube: typedIsLink && /(youtube\.com|youtu\.be)\//i.test(typed)
 
   function run(args) { Quickshell.execDetached(args) }
+  // Saves a screenshot of the TV to ~/Pictures, copies it, and says where it went
+  // (or why it failed). The title is passed as $1, never pasted into the script.
+  function takeShot() {
+    run(["sh", "-c",
+         'if out=$(media tv shot 2>&1); then p=$(printf "%s\\n" "$out" | tail -n1); '
+         + 'wl-copy --type image/png < "$p" 2>/dev/null; notify-send -i "$p" "$1" "$p"; '
+         + 'else notify-send -u critical "$1" "$(printf "%s\\n" "$out" | tail -n1)"; fi',
+         "sh", strings.t("remote.shot")])
+  }
   function playLink(add) {
     if (!typedIsLink) return
     if (typedIsYouTube && !add) run(["media", "tv", "youtube", typed])
@@ -434,6 +443,23 @@ FloatingWindow {
                 font.family: win.fontFamily
                 font.pixelSize: Style.font.bodySmall
               }
+            }
+            // What's on the TV, seen from here: a screenshot, or a window that follows it
+            Button {
+              visible: win.tvUp
+              iconText: "\u{F0100}"
+              tooltipText: strings.t("remote.shot")
+              foreground: win.foreground
+              fontFamily: win.fontFamily
+              onClicked: win.takeShot()
+            }
+            Button {
+              visible: win.tvUp
+              iconText: "\u{F0208}"
+              tooltipText: strings.t("remote.peek")
+              foreground: win.foreground
+              fontFamily: win.fontFamily
+              onClicked: win.run(["media", "tv", "peek"])
             }
             ToggleSwitch {
               id: powerSwitch

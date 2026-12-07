@@ -42,6 +42,32 @@ lgtv_mod = load_script("lgtv")
 samsungtv_mod = load_script("samsungtv")
 
 
+class LgScreenTests(unittest.TestCase):
+    class Img:
+        def __init__(self, extrema):
+            self.extrema = extrema
+
+        def getextrema(self):
+            return self.extrema
+
+    def test_looks_black(self):
+        self.assertTrue(lgtv_mod.looks_black(self.Img([(0, 3), (0, 0), (0, 9)])))
+        self.assertFalse(lgtv_mod.looks_black(self.Img([(0, 3), (0, 200), (0, 9)])))
+
+    def test_pictures_dir(self):
+        with mock.patch.dict(os.environ, {"XDG_PICTURES_DIR": "/srv/pics"}):
+            self.assertEqual(lgtv_mod.pictures_dir(), pathlib.Path("/srv/pics"))
+        with mock.patch.dict(os.environ, {"XDG_PICTURES_DIR": str(pathlib.Path.home())}):
+            self.assertEqual(lgtv_mod.pictures_dir(), pathlib.Path.home() / "Pictures")
+
+    def test_peek_viewer_takes_frames_over_ipc(self):
+        with mock.patch.object(lgtv_mod.shutil, "which", return_value="/usr/bin/mpv"):
+            cmd = lgtv_mod.peek_viewer("/run/x.sock")
+        self.assertEqual(cmd[0], "mpv")
+        self.assertIn("--input-ipc-server=/run/x.sock", cmd)
+        self.assertIn("--idle=yes", cmd)
+
+
 class TvCommonTests(unittest.TestCase):
     def test_parse_youtube_id(self):
         self.assertEqual(tvcommon.parse_youtube_id("dQw4w9WgXcQ"), "dQw4w9WgXcQ")

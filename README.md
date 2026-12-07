@@ -8,13 +8,13 @@ Control your living-room **LG webOS** or **Samsung Tizen** TV, **Sonos** soundba
 
 | Tool | What It Does |
 |---|---|
-| `lgtv` | LG webOS SSAP CLI: Wake-on-LAN, volume/inputs/apps, YouTube DIAL + Lounge playback & live position tracking, interactive terminal remote (keyboard + mouse pointer), **computer-vision letter-grid typing** (`gridtype`) for Plex, Prime Video, and Shahid (English + Arabic), and automatic LG Developer Mode 1000h renewal (`devmode`) |
+| `lgtv` | LG webOS SSAP CLI: Wake-on-LAN, volume/inputs/apps, YouTube DIAL + Lounge playback & live position tracking, interactive terminal remote (keyboard + mouse pointer), TV screenshots and a live view of the TV's screen (`shot`, `peek`), **computer-vision letter-grid typing** (`gridtype`) for Plex, Prime Video, and Shahid (English + Arabic), and automatic LG Developer Mode 1000h renewal (`devmode`) |
 | `samsungtv` | Matching CLI for Samsung Tizen TVs (2016+): subnet discovery, pairing, Wake-on-LAN, keys, apps, YouTube deep-linking, and interactive terminal remote |
 | `cast` | Background DLNA caster daemon with persistent queue, automatic position resume, sidecar/embedded SRT subtitle extraction, `yt-dlp` URL streaming, and **VA-API / NVENC 4K 10-bit HEVC hardware transcoding** (with automatic `libx264` CPU fallback) |
 | `dlna` | Standalone zero-dependency UPnP/DLNA AVTransport & RenderingControl client + HTTP Range server |
 | `tv-screen` | Puts your desktop on the TV wirelessly with Sunshine + Moonlight: **extend** (the TV becomes a 4K@60 extra Hyprland monitor with its own workspaces) or **mirror** (the TV shows your screen). Opens Moonlight on the TV straight into the stream, switches between the two live, routes audio (`tv-screen audio tv\|local`), and puts the TV back on what it was showing when you stop |
 | `media` | Unified entrypoint (`media status`, `media tv`, `media cast`, `media screen`, `media vol`, `media firewall`, and user-defined `~/.config/media/scenes/<name>`). `media mpris` makes the TV a desktop **media player** (media keys, Omarchy's player widget) |
-| `eyad.media` | Omarchy bar widget + floating **Remote Window** (endless touchpad, hardware buttons, live typing, YouTube search, scenes) + **Caster Window** (local video library, URLs, queue, resume), a **TV submenu** in the Omarchy menu, in English and Arabic |
+| `eyad.media` | Omarchy bar widget + floating **Remote Window** (endless touchpad, hardware buttons, live typing, YouTube search, scenes, a TV screenshot and a live view of the TV) + **Caster Window** (local video library, URLs, queue, resume), a **TV submenu** in the Omarchy menu, in English and Arabic |
 
 ## Will It Work With My TV?
 
@@ -29,6 +29,7 @@ Control your living-room **LG webOS** or **Samsung Tizen** TV, **Sonos** soundba
 | YouTube playback, live position and seeking | ✅ | Playback only | — | — |
 | Cast files and web links (`cast`) | ✅ | ✅ most models | ✅ most models | `ffmpeg`; `yt-dlp` for links |
 | Type on Plex / Prime Video / Shahid's own keyboards (`gridtype`) | ✅ | — | — | Layouts tuned to current app versions |
+| See the TV's screen on the laptop (`lgtv shot`, `lgtv peek`) | ✅ | — | — | `mpv` for `peek`; protected video (Netflix, live TV, HDMI) shows black |
 | The TV as a wireless screen (`tv-screen`) | ✅ | — | — | Sunshine on the laptop, Moonlight on the TV (LG Developer Mode, [setup below](#the-tv-as-a-wireless-screen)) |
 
 Tested on an LG webOS TV with an Intel Arc laptop on Omarchy. Tried another model? Please [report it](https://github.com/eyadsibai/omarchy-tv-remote/issues/new?template=tv_report.yml), working or not.
@@ -117,6 +118,8 @@ media status
 media tv vol 20
 media cast ~/Videos/some-movie.mkv
 ```
+
+To see what's on the TV from the laptop, `lgtv shot` saves a screenshot to `~/Pictures` (`lgtv shot - | wl-copy` copies it instead), and `lgtv peek` opens a window that follows the TV's screen at about two frames a second. The camera and eye buttons at the top of the Remote window do the same. The TV hides protected video (Netflix, Prime Video, live TV, HDMI inputs) from both, so those come out black.
 
 When `MEDIA_SONOS` is unset, `media vol` / `mute` / `unmute` control the TV's own speakers.
 
@@ -232,7 +235,7 @@ The bar widget, remote and caster follow the language picked under *Setup > Regi
 | Pairing prompt times out | Accept it on the TV within 2 minutes; `lgtv pair` asks again |
 | The TV can't load a cast video | Your firewall blocks the TV: `media firewall` (ufw), or allow TCP/UDP 8765 from the TV's IP |
 | Video stutters or won't play | `cast play --transcode <file>`; check `CAST_HWENC` and that `ffmpeg -encoders` lists `hevc_vaapi`/`hevc_nvenc` |
-| `gridtype` presses the wrong keys | The app's letter-grid layout changed; open an issue with an `lgtv` screenshot (the layouts live in `.local/share/media/lggrid.py`) |
+| `gridtype` presses the wrong keys | The app's letter-grid layout changed; open an issue with a screenshot from `lgtv shot` (the layouts live in `.local/share/media/lggrid.py`) |
 | Moonlight disappeared from the TV | Developer Mode expired: re-enable it in the LG Developer app, then set up the renewal timer above |
 | Moonlight shows "Offline" | Sunshine isn't running or is blocked: run `tv-screen on` again (it restarts the stream), check `journalctl --user -u tv-sunshine`, and allow Sunshine's ports (TCP 47984, 47989, 48010; UDP 47998–48000) if you run a firewall |
 | Moonlight opens on its app list instead of the desktop | It isn't paired yet (step 4 above), or your Moonlight version is too old to accept launch parameters; update it |

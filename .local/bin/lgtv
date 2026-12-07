@@ -22,6 +22,10 @@
   lgtv youtube <url|id>       play a video in the YouTube app (as the phone's cast button does)
   lgtv ytsearch <query>       search YouTube; one JSON line per video (id, title, channel, ...)
   lgtv notify <message>       show a toast on the TV
+  lgtv shot [file|-]          save a screenshot of the TV (PNG; default ~/Pictures/tv-<time>.png,
+                              - writes it to stdout, e.g. lgtv shot - | wl-copy)
+  lgtv peek [secs]            watch the TV's screen in a window (mpv), a new frame
+                              every secs (default 1). Protected video (Netflix, live TV) is black
   lgtv key <KEY>...           press remote keys (UP DOWN LEFT RIGHT ENTER BACK HOME ...)
   lgtv type [--enter] <text>  type into the TV's on-screen keyboard (e.g. a search box)
   lgtv gridtype [--replace] <text>
@@ -63,7 +67,7 @@ import urllib.request
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "share" / "media"))
 import tvcommon  # noqa: E402
-from lggrid import GRID_APPS, grid_type, grid_units, press  # noqa: E402
+from lggrid import GRID_APPS, grid_type, grid_units, press, tv_screenshot  # noqa: E402
 from tvcommon import http, no_verify_ssl  # noqa: E402
 from ytlounge import (  # noqa: E402
     YOUTUBE_APP, YT_STATES, YouTubeError, YouTubeLink, lounge_bind, lounge_send, youtube_screen, youtube_title,
@@ -458,6 +462,111 @@ async def cmd_notify(tv, args):
     if not args:
         die("usage: lgtv notify <message>")
     await tv.call("ssap://system.notifications/createToast", {"message": " ".join(args)})
+
+
+def pictures_dir():
+    """Where screenshots go: the XDG pictures folder, as the desktop's own screenshots do."""
+    d = os.environ.get("XDG_PICTURES_DIR")
+    if not d:
+        try:
+            d = subprocess.run(["xdg-user-dir", "PICTURES"], capture_output=True, text=True,
+                               timeout=2, check=False).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            d = ""
+    d = pathlib.Path(d) if d and d != str(pathlib.Path.home()) else pathlib.Path.home() / "Pictures"
+    return d
+
+
+def looks_black(img):
+    """True if the image is (nearly) all black, as protected video comes back."""
+    return all(hi < 16 for _, hi in img.getextrema())
+
+
+BLACK_NOTE = ("the screenshot is black: the TV hides protected video (Netflix, Prime Video, "
+              "live TV, HDMI inputs) from screenshots")
+
+
+async def cmd_shot(tv, args):
+    import io
+    img = await tv_screenshot(tv.call)
+    if looks_black(img):
+        print(f"note: {BLACK_NOTE}", file=sys.stderr)
+    if args and args[0] == "-":
+        buf = io.BytesIO()
+        img.save(buf, "PNG")
+        sys.stdout.buffer.write(buf.getvalue())
+        return
+    if args:
+        out = pathlib.Path(args[0]).expanduser()
+    else:
+        out = pictures_dir() / time.strftime("tv-%Y%m%d-%H%M%S.png")
+        out.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out)
+    print(out)
+
+
+def peek_viewer(sock):
+    """mpv, idle in its own window, taking pictures to show over its control socket."""
+    if not shutil.which("mpv"):
+        die("peek needs mpv to show the TV's screen (sudo pacman -S mpv)")
+    return ["mpv", "--really-quiet", "--title=LG TV", "--idle=yes", "--force-window=yes",
+            "--image-display-duration=inf", "--keep-open=yes", "--no-osc", "--osd-level=0",
+            f"--input-ipc-server={sock}"]
+
+
+async def cmd_peek(tv, args):
+    # Each screenshot is a file that mpv is told to load: fed as a stream on stdin,
+    # mpv stays on the first frame, as the frames carry no usable timestamps.
+    try:
+        every = max(0.3, float(args[0])) if args else 1.0
+    except ValueError:
+        die("usage: lgtv peek [seconds between frames]")
+    import signal
+    signal.signal(signal.SIGTERM, signal.default_int_handler)  # killed: still close mpv and tidy up
+    with tempfile.TemporaryDirectory(prefix="lgtv-peek-") as tmp:
+        sock = os.path.join(tmp, "mpv.sock")
+        viewer = subprocess.Popen(peek_viewer(sock), stdin=subprocess.DEVNULL)
+        try:
+            for _ in range(100):  # mpv makes its socket as it starts
+                if os.path.exists(sock) or viewer.poll() is not None:
+                    break
+                await asyncio.sleep(0.05)
+            try:
+                reader, writer = await asyncio.open_unix_connection(sock)
+            except OSError:
+                die("mpv didn't start")
+
+            async def drain():  # mpv's replies and events; unread, they would stall it
+                while await reader.read(65536):
+                    pass
+            drainer = asyncio.create_task(drain())
+            print("watching the TV; close the window or press Ctrl+C to stop", file=sys.stderr)
+            warned, n = False, 0
+            while viewer.poll() is None and not drainer.done():
+                start = time.monotonic()
+                try:
+                    img = await tv_screenshot(tv.call)
+                except (OSError, TimeoutError):
+                    await asyncio.sleep(every)  # a busy TV misses one now and then; keep going
+                    continue
+                if looks_black(img) and not warned:
+                    print(f"note: {BLACK_NOTE}", file=sys.stderr)
+                    warned = True
+                # Two files in turn, so mpv never reads one while the next is written
+                path = os.path.join(tmp, f"frame{n % 2}.jpg")
+                n += 1
+                img.save(path + ".part", "JPEG", quality=90)
+                os.replace(path + ".part", path)
+                try:
+                    writer.write((json.dumps({"command": ["loadfile", path, "replace"]}) + "\n").encode())
+                    await writer.drain()
+                except (ConnectionError, BrokenPipeError):
+                    break
+                await asyncio.sleep(max(0.0, every - (time.monotonic() - start)))
+            drainer.cancel()
+        finally:
+            viewer.terminate()
+            viewer.wait()
 
 
 async def cmd_key(tv, args):
@@ -1017,7 +1126,7 @@ COMMANDS = {
     "mute": lambda tv, a: cmd_mute(tv, a, True), "unmute": lambda tv, a: cmd_mute(tv, a, False),
     "off": cmd_off, "screen": cmd_screen, "input": cmd_input, "hdmi": cmd_input,
     "apps": cmd_apps, "app": cmd_app, "close": cmd_close, "foreground": cmd_foreground, "open": cmd_open,
-    "notify": cmd_notify, "key": cmd_key, "type": cmd_type, "gridtype": cmd_gridtype,
+    "notify": cmd_notify, "shot": cmd_shot, "peek": cmd_peek, "key": cmd_key, "type": cmd_type, "gridtype": cmd_gridtype,
     "remote": cmd_remote, "pipe": cmd_pipe, "pair": cmd_pair,
     **{m: (lambda tv, a, action=m: cmd_media(tv, a, action)) for m in MEDIA},
 }
@@ -1052,7 +1161,10 @@ def main():
         return print(tv_host())
     if cmd not in COMMANDS:
         die(f"unknown command {cmd!r}; see: lgtv --help")
-    asyncio.run(run(cmd, args))
+    try:
+        asyncio.run(run(cmd, args))
+    except KeyboardInterrupt:
+        sys.exit(130)
 
 
 if __name__ == "__main__":
