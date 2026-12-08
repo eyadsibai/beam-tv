@@ -129,15 +129,7 @@ def tv_host():
 
 def remember(host):
     """Store the TV's address and MAC (for Wake-on-LAN) after a successful connection."""
-    mac = None
-    try:
-        m = re.search(r"lladdr ([0-9a-f:]{17})",
-                      subprocess.run(["ip", "neigh", "show", host], capture_output=True, text=True, check=False).stdout)
-        if m:
-            mac = m.group(1)
-    except Exception:
-        pass
-    tvcommon.save_tv_conf("lg", host=host, mac=mac)
+    tvcommon.save_tv_conf("lg", host=host, mac=tvcommon.mac_for(host))
 
 
 

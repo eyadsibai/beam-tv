@@ -11,6 +11,7 @@ import io
 import os
 import pathlib
 import sys
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -438,6 +439,48 @@ class LoungeTests(unittest.TestCase):
                 mock.patch.object(ytlounge.time, "monotonic", side_effect=[0, 0, 5, 100]):
             with self.assertRaisesRegex(ytlounge.YouTubeError, "who's watching"):
                 ytlounge.play_video("192.0.2.30", "C2Cq6MC0H5c", wait=30)
+
+
+class MacTests(unittest.TestCase):
+    IFCONFIG = """lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST> mtu 16384
+\tinet 127.0.0.1 netmask 0xff000000
+en0: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500
+\tether 3c:22:fb:00:11:22
+\tinet 192.168.8.20 netmask 0xffffff00 broadcast 192.168.8.255
+en5: flags=8822<BROADCAST,SMART,SIMPLEX,MULTICAST> mtu 1500
+utun3: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1380
+\tinet 100.64.0.2 --> 100.64.0.2 netmask 0xffffffff
+"""
+
+    def test_ifconfig_gives_the_lan_and_skips_loopback_and_vpn(self):
+        with mock.patch.object(discover.shutil, "which", return_value=None), \
+             mock.patch.object(discover.subprocess, "run",
+                               return_value=subprocess.CompletedProcess([], 0, self.IFCONFIG, "")):
+            nets = discover.local_networks()
+        self.assertEqual([(str(n), ip) for n, ip in nets], [("192.168.8.0/24", "192.168.8.20")])
+
+    def test_mac_for_reads_arp_and_pads_the_octets(self):
+        out = "? (192.168.8.6) at 24:e8:53:c6:8d:6c on en0 ifscope [ethernet]\n"
+        short = "? (192.168.8.9) at 0:e:5:a:b:c on en0 ifscope [ethernet]\n"
+        which = lambda c: "/usr/sbin/arp" if c == "arp" else None  # noqa: E731
+        with mock.patch.object(tvcommon.shutil, "which", side_effect=which):
+            with mock.patch.object(tvcommon.subprocess, "run",
+                                   return_value=subprocess.CompletedProcess([], 0, out, "")):
+                self.assertEqual(tvcommon.mac_for("192.168.8.6"), "24:e8:53:c6:8d:6c")
+            with mock.patch.object(tvcommon.subprocess, "run",
+                                   return_value=subprocess.CompletedProcess([], 0, short, "")):
+                self.assertEqual(tvcommon.mac_for("192.168.8.9"), "00:0e:05:0a:0b:0c")
+            with mock.patch.object(tvcommon.subprocess, "run",
+                                   return_value=subprocess.CompletedProcess([], 0, "no entry\n", "")):
+                self.assertIsNone(tvcommon.mac_for("192.168.8.10"))
+
+    def test_videotoolbox_plan_keeps_10_bit_hevc(self):
+        with mock.patch.object(cast_mod, "hw_encoder", return_value=("videotoolbox", "hevc_videotoolbox", None)):
+            plan = cast_mod.video_plan({"codec_name": "vp9", "pix_fmt": "yuv420p10le"})
+        self.assertIn("hevc_videotoolbox", plan["vargs"])
+        self.assertIn("main10", plan["vargs"])
+        self.assertEqual(plan["vargs"][plan["vargs"].index("-pix_fmt") + 1], "p010le")
+        self.assertIsNotNone(plan["fallback"])
 
 
 class CastThumbTests(unittest.TestCase):

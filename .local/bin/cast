@@ -19,7 +19,7 @@
 Options for play/add: --transcode always converts with ffmpeg; --no-subs skips subtitles.
 
 Files the TV plays as they are go to it directly, so it can seek in them. Others are
-converted on the fly with ffmpeg into a Matroska stream — using VA-API or NVENC hardware HEVC/H.264
+converted on the fly with ffmpeg into a Matroska stream — using VA-API, NVENC or (on a Mac) VideoToolbox hardware HEVC/H.264
 up to 4K 10-bit when a GPU encoder is available, or software libx264 otherwise. Links go
 through yt-dlp. A subtitle file next to a video (movie.srt, movie.en.srt, .ass, .vtt), or
 a text subtitle track inside it, is sent along. The position of every video is remembered,
@@ -28,7 +28,7 @@ and playing it again continues from there.
 A background service (`cast daemon`) owns the TV; any command starts it. It listens on
 TCP $DLNA_PORT (default 8765), the port `beam firewall` opens for the TV.
 Settings: CAST_HOST (the TV's address; default: `beam tv host`),
-CAST_HWENC (auto|vaapi|nvenc|off; default: auto).
+CAST_HWENC (auto|vaapi|nvenc|videotoolbox|off; default: auto).
 """
 import hashlib
 import http.server
@@ -186,7 +186,7 @@ def sw_video_args():
 
 
 def hw_encoder():
-    """Probe once for a working GPU encoder (NVENC or VA-API); None when software should be used."""
+    """Probe once for a working GPU encoder (VideoToolbox, NVENC or VA-API); None when software should be used."""
     global _hw_cached
     pref = (tvcommon.setting("CAST_HWENC") or "auto").strip().lower()
     if pref in ("off", "none", "cpu", "0", "false"):
@@ -196,7 +196,13 @@ def hw_encoder():
             return _hw_cached or None
         found = None
         src = ["-f", "lavfi", "-i", "color=c=black:s=128x128:d=0.1", "-frames:v", "1"]
-        if pref in ("auto", "nvenc") and os.path.exists("/dev/nvidia0"):
+        if pref in ("auto", "videotoolbox") and sys.platform == "darwin":
+            for enc in ("hevc_videotoolbox", "h264_videotoolbox"):
+                r = run(["ffmpeg", "-hide_banner", "-loglevel", "error", *src, "-c:v", enc, "-f", "null", "-"], timeout=5)
+                if r.returncode == 0:
+                    found = ("videotoolbox", enc, None)
+                    break
+        if found is None and pref in ("auto", "nvenc") and os.path.exists("/dev/nvidia0"):
             for enc in ("hevc_nvenc", "h264_nvenc"):
                 r = run(["ffmpeg", "-hide_banner", "-loglevel", "error", *src, "-c:v", enc, "-f", "null", "-"], timeout=5)
                 if r.returncode == 0:
@@ -242,6 +248,12 @@ def video_plan(v, force=False):
         prof = ["-profile:v", "main10"] if ten_bit else (["-profile:v", "high"] if not is_hevc else [])
         vargs = ["-vf", f"scale='min({max_w},iw)':-2,format={fmt},hwupload", "-c:v", enc, *prof, "-qp", "20"]
         return {"pre": ["-vaapi_device", dev], "vargs": vargs, "fallback": sw}
+    if kind == "videotoolbox":
+        fmt = "p010le" if ten_bit else "yuv420p"
+        prof = ["-profile:v", "main10"] if ten_bit else []
+        vargs = ["-vf", f"scale='min({max_w},iw)':-2", "-pix_fmt", fmt, "-c:v", enc, *prof,
+                 "-b:v", "25M", "-maxrate", "35M", "-bufsize", "70M", "-allow_sw", "1"]
+        return {"pre": [], "vargs": vargs, "fallback": sw}
     fmt = "p010le" if ten_bit else "yuv420p"
     prof = ["-profile:v", "main10"] if ten_bit else []
     vargs = ["-vf", f"scale='min({max_w},iw)':-2", "-pix_fmt", fmt, "-c:v", enc, *prof,

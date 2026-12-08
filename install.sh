@@ -62,7 +62,7 @@ ours() { # is $1 a symlink into this repo? (relative targets resolve from the li
   local t
   t=$(readlink -- "$1")
   [[ $t == /* ]] || t="$(dirname -- "$1")/$t"
-  [[ $(realpath -m -- "$t") == "$src/"* ]]
+  [[ $(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$t") == "$src/"* ]]
 }
 
 # Is the plugin folder $1 ours: a copy from this checkout, or (older installs and
@@ -74,7 +74,7 @@ plugin_ours() {
   [[ -f $dir/$MARKER ]] && return 1
   # Every file a link into the repo, or nothing in it at all. If find fails, it isn't ours.
   local files
-  files="$(find "$dir" -mindepth 1 -not -type d -printf '%p\0' | tr '\0' '\n')" || return 1
+  files="$(find "$dir" -mindepth 1 -not -type d -print0 | tr '\0' '\n')" || return 1
   while IFS= read -r f; do
     [[ -z $f ]] || ours "$f" || return 1
   done <<<"$files"

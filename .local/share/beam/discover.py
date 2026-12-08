@@ -16,6 +16,7 @@ import ipaddress
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import time
@@ -31,18 +32,48 @@ SEARCH_TARGETS = (
 LG_PORT, SAMSUNG_PORT, ANDROID_PORT = 3001, 8001, 6466
 
 
+SKIP_IFACES = ("docker", "br-", "veth", "virbr", "tailscale", "wg", "tun", "zt",
+               "utun", "awdl", "llw", "bridge", "gif", "stf", "anpi", "ap")
+
+
+def parse_ifconfig(text):
+    """`ifconfig` (macOS, BSD) as the `ip -j -4 addr` structure local_networks reads."""
+    links, cur = [], None
+    for line in text.splitlines():
+        m = re.match(r"^(\S+?):? flags=\d+<([^>]*)>", line)
+        if m:
+            cur = {"ifname": m.group(1), "flags": m.group(2).split(","), "addr_info": []}
+            links.append(cur)
+            continue
+        m = re.match(r"^\s+inet (\d+\.\d+\.\d+\.\d+) netmask (0x[0-9a-f]+|\d+\.\d+\.\d+\.\d+)", line)
+        if m and cur is not None:
+            mask = m.group(2)
+            bits = bin(int(mask, 16)).count("1") if mask.startswith("0x") else \
+                ipaddress.ip_network(f"0.0.0.0/{mask}").prefixlen
+            cur["addr_info"].append({"family": "inet", "local": m.group(1), "prefixlen": bits})
+    return links
+
+
+def interfaces():
+    """The IPv4 interfaces, from `ip` on Linux or `ifconfig` elsewhere."""
+    try:
+        if shutil.which("ip"):
+            return json.loads(subprocess.run(["ip", "-j", "-4", "addr"], capture_output=True, text=True,
+                                             timeout=5, check=False).stdout or "[]")
+        return parse_ifconfig(subprocess.run(["ifconfig"], capture_output=True, text=True,
+                                             timeout=5, check=False).stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return []
+
+
 def local_networks(max_hosts=1024):
     """The IPv4 networks this machine is on (not loopback, docker or VPN), as (network, own ip).
     Larger ones are narrowed to the /24 around our address, to keep the sweep quick."""
-    try:
-        out = json.loads(subprocess.run(["ip", "-j", "-4", "addr"], capture_output=True, text=True,
-                                        timeout=5, check=False).stdout or "[]")
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        out = []
+    out = interfaces()
     nets = []
     for link in out:
         name = link.get("ifname", "")
-        if name == "lo" or name.startswith(("docker", "br-", "veth", "virbr", "tailscale", "wg", "tun", "zt")):
+        if name in ("lo", "lo0") or name.startswith(SKIP_IFACES):
             continue
         if "UP" not in link.get("flags", []):
             continue
