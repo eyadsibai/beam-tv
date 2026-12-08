@@ -280,6 +280,8 @@ The **TV** submenu in the Omarchy menu (Super+Space) has the remote, casting, po
 systemctl --user enable --now beam-mpris.service
 ```
 
+(A copy in `~/.config/systemd/user/` from an earlier source install would override the package's and run a `beam` that's no longer there: remove it, `rm ~/.config/systemd/user/beam-mpris.service`, then `systemctl --user daemon-reload`.)
+
 From a source checkout, copy it in first:
 
 ```sh
@@ -329,11 +331,12 @@ cp ~/dev/beam-tv/examples/systemd/lgtv-devmode-renew.* ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now lgtv-devmode-renew.timer
 ```
 
-On a Mac, the same with launchd (with Homebrew, the file is in `$(brew --prefix)/share/beam-tv/examples/launchd/`):
+On a Mac, the same with launchd:
 
 ```sh
 mkdir -p ~/Library/LaunchAgents
-cp ~/dev/beam-tv/examples/launchd/tv.beam.devmode-renew.plist ~/Library/LaunchAgents/
+cp "$(brew --prefix)/share/beam-tv/examples/launchd/tv.beam.devmode-renew.plist" ~/Library/LaunchAgents/   # Homebrew
+# or, from a source checkout: cp ~/dev/beam-tv/examples/launchd/tv.beam.devmode-renew.plist ~/Library/LaunchAgents/
 launchctl load ~/Library/LaunchAgents/tv.beam.devmode-renew.plist
 ```
 
