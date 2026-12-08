@@ -35,6 +35,7 @@ _beam_settings() {
   local b py
   b=$(command -v beam) || return 1
   b=$(readlink -f "$b" 2>/dev/null || printf '%s' "$b")
+  # shellcheck disable=SC2016  # the ${...} is beam's text to match, not to expand
   py=$(sed -n 's/^PYTHON=\${BEAM_PYTHON:-\([^}]*\)}.*/\1/p' "$b" 2>/dev/null)
   "${BEAM_PYTHON:-${py:-python3}}" -B "${b%/*}/../share/beam/tvcommon.py" "$@" 2>/dev/null
 }
