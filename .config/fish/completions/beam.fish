@@ -66,6 +66,7 @@ end
 function __beam_tv_tool
     set -l t (commandline -opc)[2..-1]
     set -l name
+    set -l speaker
     while set -q t[1]
         switch $t[1]
             case -t --tv
@@ -75,14 +76,18 @@ function __beam_tv_tool
                 set name (string replace -- --tv= '' $t[1])
                 set t $t[2..-1]
             case -s --sonos
+                set -q t[2]; and set speaker $t[2]
                 set t $t[3..-1]
+            case '--sonos=*'
+                set speaker (string replace -- --sonos= '' $t[1])
+                set t $t[2..-1]
             case '-*'
                 set t $t[2..-1]
             case '*'
                 break
         end
     end
-    set -l kind (__beam_settings env --tv "$name" | string match -rg "^BEAM_TV_KIND='?([a-z]*)")
+    set -l kind (__beam_settings env --tv "$name" --sonos "$speaker" | string match -rg "^BEAM_TV_KIND='?([a-z]*)")
     switch "$kind"
         case lg ''
             echo lgtv
