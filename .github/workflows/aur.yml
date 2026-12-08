@@ -44,7 +44,8 @@ jobs:
           chown -R builder: /home/builder/pkg /home/builder/build
       - name: Build the package
         run: |
-          su builder -c 'git config --global --add safe.directory "*"
+          su builder -c 'set -e
+            git config --global --add safe.directory "*"
             cd ~/build && makepkg --nodeps --noconfirm && ls *.pkg.tar.zst
             cd ~/pkg && makepkg --printsrcinfo > .SRCINFO'
       - name: Push to the AUR

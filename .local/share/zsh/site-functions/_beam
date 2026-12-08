@@ -163,6 +163,10 @@ _beam_main() {
       *) break ;;
     esac
   done
+  case $PREFIX in # --tv=NAME, --sonos=NAME: complete the part after the =
+    --tv=*) compset -P '*='; compadd -- ${(f)"$(_beam_tvs)"}; return ;;
+    --sonos=*) compset -P '*='; compadd -- ${(f)"$(_beam_speakers)"}; return ;;
+  esac
   case $words[CURRENT-1] in
     -t|--tv) (( CURRENT - 1 >= 2 )) && { compadd -- ${(f)"$(_beam_tvs)"}; return; } ;;
     -s|--sonos) (( CURRENT - 1 >= 2 )) && { compadd -- ${(f)"$(_beam_speakers)"}; return; } ;;
