@@ -1,0 +1,28 @@
+# fish completion for samsungtv (Beam: https://github.com/eyadsibai/beam-tv)
+complete -c samsungtv -f
+complete -c samsungtv -n __fish_use_subcommand -a find -d 'Look for Samsung TVs on the network'
+complete -c samsungtv -n __fish_use_subcommand -a pair -d 'Pair with a TV'
+complete -c samsungtv -n __fish_use_subcommand -a status -d 'Model, power state, volume'
+complete -c samsungtv -n __fish_use_subcommand -a on -d 'Turn the TV on (Wake-on-LAN)'
+complete -c samsungtv -n __fish_use_subcommand -a off -d 'Turn the TV off'
+complete -c samsungtv -n __fish_use_subcommand -a vol -d 'Show or set the volume'
+complete -c samsungtv -n __fish_use_subcommand -a mute -d 'Mute'
+complete -c samsungtv -n __fish_use_subcommand -a unmute -d 'Unmute'
+complete -c samsungtv -n __fish_use_subcommand -a play -d 'Play'
+complete -c samsungtv -n __fish_use_subcommand -a pause -d 'Pause'
+complete -c samsungtv -n __fish_use_subcommand -a stop -d 'Stop'
+complete -c samsungtv -n __fish_use_subcommand -a ff -d 'Fast forward'
+complete -c samsungtv -n __fish_use_subcommand -a rew -d 'Rewind'
+complete -c samsungtv -n __fish_use_subcommand -a input -d 'Source menu, or HDMI N'
+complete -c samsungtv -n __fish_use_subcommand -a apps -d 'List apps'
+complete -c samsungtv -n __fish_use_subcommand -a app -d 'Launch an app'
+complete -c samsungtv -n __fish_use_subcommand -a open -d 'Open a URL in the TV browser'
+complete -c samsungtv -n __fish_use_subcommand -a youtube -d 'Play a YouTube video'
+complete -c samsungtv -n __fish_use_subcommand -a key -d 'Press remote keys'
+complete -c samsungtv -n __fish_use_subcommand -a remote -d 'Interactive remote in this terminal'
+complete -c samsungtv -n __fish_use_subcommand -a cast -d 'Play a video file on the TV'
+complete -c samsungtv -n __fish_use_subcommand -a host -d 'The TV\'s address'
+
+complete -c samsungtv -n '__fish_seen_subcommand_from key' -a 'UP DOWN LEFT RIGHT ENTER RETURN HOME EXIT MENU INFO SOURCE VOLUP VOLDOWN MUTE CHUP CHDOWN PLAY PAUSE STOP FF REWIND POWER RED GREEN YELLOW CYAN'
+complete -c samsungtv -n '__fish_seen_subcommand_from vol' -a 'up down'
+complete -c samsungtv -n '__fish_seen_subcommand_from cast' -F

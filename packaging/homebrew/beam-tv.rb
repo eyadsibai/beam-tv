@@ -32,6 +32,14 @@ class BeamTv < Formula
     end
     rm bin_dir/"tv-screen" # Linux only (Hyprland, Sunshine)
     tools.each { |t| bin.install_symlink bin_dir/t }
+
+    # Tab completion: bash-completion loads a file per command, so each links to beam's
+    completions = libexec/".local/share"
+    bash_completion.install completions/"bash-completion/completions/beam"
+    (tools - ["beam"]).each { |t| bash_completion.install_symlink bash_completion/"beam" => t }
+    zsh_completion.install completions/"zsh/site-functions/_beam"
+    fish_completion.install tools.map { |t| ".config/fish/completions/#{t}.fish" }
+    rm_r [completions/"bash-completion", completions/"zsh"] # the links left there point at nothing now
     pkgshare.install "examples"
   end
 
@@ -52,5 +60,7 @@ class BeamTv < Formula
     assert_match "cast play", shell_output("#{bin}/cast --help")
     ENV["HOME"] = testpath
     system bin/"beam", "tvs"
+    assert_match "_beam", (bash_completion/"lgtv").read
+    assert_path_exists fish_completion/"beam.fish"
   end
 end
