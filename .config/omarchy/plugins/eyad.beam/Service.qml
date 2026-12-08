@@ -158,7 +158,9 @@ Item {
     if (builtIn[s]) return strings.t(builtIn[s])
     var hdmi = s.match(/hdmi(\d)/i)
     if (hdmi) return "HDMI " + hdmi[1]
-    var last = s.split(".").pop()
+    // Store ids carry the platform: "net.mbc.shahid-lgapp" is Shahid
+    var last = s.split(".").pop().replace(/[-_](lg|webos|tv|app|lgapp|prod|android|androidtv)$/i, "")
+    last = last.replace(/[-_]+/g, " ")
     return last.charAt(0).toUpperCase() + last.slice(1)
   }
 

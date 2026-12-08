@@ -38,6 +38,16 @@ FloatingWindow {
   // ---- cast state (from `cast watch`) ----
   property var cs: ({ state: "idle", queue: [], index: -1, position: 0, duration: 0 })
   property var videos: []
+  // path -> thumbnail file, as `cast thumbs` makes them (in the background, once each)
+  property var thumbs: ({})
+  function thumbFor(v) { return v ? (thumbs[v.path] || v.thumb || "") : "" }
+  readonly property var playingVideo: {
+    for (var i = 0; i < videos.length; i++) if (videos[i].path === cs.src) return videos[i]
+    return null
+  }
+  // "Holiday.mkv" shows as "Holiday": the extension says little, and in a
+  // right-to-left name it lands at the start
+  function displayName(name) { return String(name).replace(/\.[A-Za-z0-9]{2,4}$/, "") }
   property int libIndex: 0
   property int seekPreview: -1
   readonly property bool active: ["preparing", "starting", "playing", "paused"].indexOf(cs.state) >= 0
@@ -113,6 +123,22 @@ FloatingWindow {
   Timer { id: restartWatch; interval: 2000; onTriggered: if (win.visible) watchProc.running = true }
 
   Process {
+    id: thumbsProc
+    command: ["cast", "thumbs"]
+    stdout: SplitParser {
+      onRead: function(line) {
+        try {
+          var m = JSON.parse(line)
+          if (typeof m.path !== "string" || typeof m.thumb !== "string") return
+          var t = Object.assign({}, win.thumbs)
+          t[m.path] = m.thumb
+          win.thumbs = t
+        } catch (e) {}
+      }
+    }
+  }
+
+  Process {
     id: videosProc
     command: ["cast", "videos"]
     stdout: StdioCollector { id: videosOut; waitForEnd: true }
@@ -121,6 +147,7 @@ FloatingWindow {
       try {
         var rows = JSON.parse(videosOut.text)
         win.videos = Array.isArray(rows) ? rows : []
+        if (win.videos.some(function(v) { return !v.thumb }) && !thumbsProc.running) thumbsProc.running = true
       } catch (e) {}
     }
   }
@@ -318,12 +345,11 @@ FloatingWindow {
                 anchors.rightMargin: Style.space(6)
                 spacing: Style.space(10)
 
-                Text {
-                  textFormat: Text.PlainText
-                  text: libRow.nowPlaying ? "󰐊" : "󰕧"
-                  color: win.foreground
-                  font.family: win.fontFamily
-                  font.pixelSize: Style.font.icon
+                Thumb {
+                  Layout.preferredWidth: Style.space(80)
+                  Layout.preferredHeight: Style.space(45)
+                  source: win.thumbFor(libRow.modelData)
+                  playing: libRow.nowPlaying
                 }
                 ColumnLayout {
                   Layout.fillWidth: true
@@ -331,7 +357,7 @@ FloatingWindow {
                   Text {
                     textFormat: Text.PlainText
                     Layout.fillWidth: true
-                    text: libRow.modelData.name
+                    text: win.displayName(libRow.modelData.name)
                     color: win.foreground
                     font.family: win.fontFamily
                     font.pixelSize: Style.font.body
@@ -412,6 +438,15 @@ FloatingWindow {
             fontFamily: win.fontFamily
           }
 
+          Thumb {
+            visible: win.cs.title !== undefined && win.cs.title !== ""
+            Layout.fillWidth: true
+            Layout.preferredHeight: width * 9 / 16
+            source: win.thumbFor(win.playingVideo)
+            glyphSize: Style.space(44)
+            playing: false
+          }
+
           Text {
             textFormat: Text.PlainText
             Layout.fillWidth: true
@@ -468,8 +503,7 @@ FloatingWindow {
             spacing: Style.space(8)
             LayoutMirroring.enabled: false
             LayoutMirroring.childrenInherit: true
-            enabled: win.active && win.cs.duration > 0
-            opacity: enabled ? 1 : 0.4
+            visible: win.active && win.cs.duration > 0
             Text {
               textFormat: Text.PlainText
               text: win.formatTime(win.seekPreview >= 0 ? win.seekPreview : win.cs.position)
@@ -498,6 +532,7 @@ FloatingWindow {
           }
 
           RowLayout {
+            visible: win.active || (win.cs.queue && win.cs.queue.length > 0)
             Layout.alignment: Qt.AlignHCenter
             spacing: Style.space(6)
             LayoutMirroring.enabled: false
@@ -659,6 +694,53 @@ FloatingWindow {
             Layout.fillWidth: true
           }
         }
+      }
+    }
+  }
+
+  // A video's picture, 16:9, with the film glyph until (or unless) there is one
+  component Thumb: Rectangle {
+    id: th
+    property string source: ""
+    property bool playing: false
+    property real glyphSize: Style.font.icon
+    color: Qt.rgba(win.foreground.r, win.foreground.g, win.foreground.b, 0.06)
+    border.width: th.playing ? 2 : 0
+    border.color: win.accent
+    clip: true
+    Text {
+      anchors.centerIn: parent
+      visible: img.status !== Image.Ready
+      textFormat: Text.PlainText
+      text: "󰕧"
+      color: win.foreground
+      opacity: 0.35
+      font.family: win.fontFamily
+      font.pixelSize: th.glyphSize
+    }
+    Image {
+      id: img
+      anchors.fill: parent
+      anchors.margins: th.border.width
+      source: th.source !== "" ? "file://" + th.source : ""
+      sourceSize.width: 640
+      fillMode: Image.PreserveAspectCrop
+      asynchronous: true
+      opacity: status === Image.Ready ? 1 : 0
+      Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+    }
+    Rectangle {
+      visible: th.playing
+      anchors.centerIn: parent
+      width: Style.space(24); height: width; radius: width / 2
+      color: Qt.rgba(0, 0, 0, 0.55)
+      Text {
+        anchors.centerIn: parent
+        textFormat: Text.PlainText
+        text: "󰐊"
+        color: "white"
+        font.family: win.fontFamily
+        font.pixelSize: Style.font.bodySmall
       }
     }
   }
