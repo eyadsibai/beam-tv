@@ -51,7 +51,8 @@ SHARE="$(dirname "$(readlink -f "$0")")/../share/beam"
 BEAM_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/beam"
 CONF="$BEAM_DIR/config"
 LEARNED="${XDG_STATE_HOME:-$HOME/.local/state}/beam/learned"
-SETTINGS=(python3 -B "$SHARE/tvcommon.py")
+PYTHON=${BEAM_PYTHON:-python3}   # Python 3.11+ (packages point this at theirs)
+SETTINGS=("$PYTHON" -B "$SHARE/tvcommon.py")
 
 want_tv="${BEAM_TV:-}" want_sonos="${BEAM_SONOS:-}"
 while (($#)); do
@@ -165,7 +166,7 @@ ask() { # ask "question" default(y|n) -> 0 for yes
 }
 
 discover_json() {
-  python3 -B "$SHARE/discover.py" --json
+  "$PYTHON" -B "$SHARE/discover.py" --json
 }
 
 # The found devices, each with the name it's set up under ("" when new)
@@ -437,7 +438,7 @@ run_scene() {
     [[ -z ${line// } ]] && continue
     echo "> beam $line"
     if [[ $line == *[\'\"]* ]]; then
-      mapfile -d '' -t args < <(python3 -c 'import shlex, sys; sys.stdout.buffer.write(b"".join(a.encode() + b"\0" for a in shlex.split(sys.argv[1])))' "$line")
+      mapfile -d '' -t args < <("$PYTHON" -c 'import shlex, sys; sys.stdout.buffer.write(b"".join(a.encode() + b"\0" for a in shlex.split(sys.argv[1])))' "$line")
     else
       read -ra args <<<"$line"
     fi

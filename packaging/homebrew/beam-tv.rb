@@ -1,0 +1,56 @@
+# Homebrew formula for Beam's commands. The tap's copy (eyadsibai/homebrew-tap,
+# Formula/beam-tv.rb) is this file with the release's url and sha256 filled in;
+# .github/workflows/release.yml does that for each tag.
+class BeamTv < Formula
+  desc "Control LG, Samsung, Android/Google and DLNA TVs and Sonos speakers"
+  homepage "https://github.com/eyadsibai/beam-tv"
+  url "https://github.com/eyadsibai/beam-tv/archive/refs/tags/v0.0.0.tar.gz"
+  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+  license "MIT"
+  head "https://github.com/eyadsibai/beam-tv.git", branch: "main"
+
+  depends_on "bash"
+  depends_on "ffmpeg"
+  depends_on "jq"
+  depends_on "python@3.13"
+  depends_on "uv"
+  depends_on "yt-dlp"
+
+  def install
+    tools = %w[beam lgtv samsungtv androidtv cast dlna]
+    # The same layout install.sh links: the tools find ../share/beam beside them
+    libexec.install ".local"
+    bin_dir = libexec/".local/bin"
+    # beam needs bash 4+ and cast Python 3.11+; macOS's own are older
+    python = Formula["python@3.13"].opt_bin/"python3.13"
+    inreplace bin_dir/"beam" do |s|
+      s.gsub! "#!/usr/bin/env bash", "#!#{Formula["bash"].opt_bin}/bash"
+      s.gsub! "${BEAM_PYTHON:-python3}", "${BEAM_PYTHON:-#{python}}"
+    end
+    %w[cast dlna].each do |t|
+      inreplace bin_dir/t, "#!/usr/bin/env python3", "#!#{python}"
+    end
+    rm bin_dir/"tv-screen" # Linux only (Hyprland, Sunshine)
+    tools.each { |t| bin.install_symlink bin_dir/t }
+    pkgshare.install "examples"
+  end
+
+  def caveats
+    <<~EOS
+      Find and pair your TVs and Sonos speakers:
+        beam setup
+
+      The first time cast serves a video, macOS asks whether python3 may accept
+      incoming connections: allow it, or the TV can't fetch the file.
+
+      The menu-bar app: brew install --cask eyadsibai/tap/beam
+    EOS
+  end
+
+  test do
+    assert_match "beam setup", shell_output("#{bin}/beam help")
+    assert_match "cast play", shell_output("#{bin}/cast --help")
+    ENV["HOME"] = testpath
+    system bin/"beam", "tvs"
+  end
+end
