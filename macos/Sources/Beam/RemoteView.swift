@@ -1,0 +1,380 @@
+import AppKit
+import SwiftUI
+
+/// The remote: the Linux remote's layout, keys and touchpad, in a Mac window.
+struct RemoteView: View {
+    @EnvironmentObject var store: Store
+    @StateObject private var session = RemoteSession()
+    @State private var typed = ""
+    @State private var showHelp = false
+    @State private var padOn = false
+    @FocusState private var typing: Bool
+
+    private let apps: [(String, String, String)] = [
+        ("Netflix", "n.square", "netflix"), ("YouTube", "play.rectangle", "youtube"),
+        ("Prime", "a.square", "prime video"), ("Plex", "chevron.right.square", "plex"),
+    ]
+
+    var body: some View {
+        ZStack {
+            VStack(spacing: 12) {
+                header
+                volume
+                if !store.scenes.isEmpty { scenes }
+                typeBox
+                if !session.ytResults.isEmpty || !session.ytStatus.isEmpty {
+                    youtube
+                } else {
+                    Touchpad(session: session, padOn: $padOn) { typing = false }
+                        .frame(minHeight: 140)
+                }
+                appsRow
+                dpad
+                if !session.playingTitle.isEmpty {
+                    Text(session.playingTitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                transport
+            }
+            .padding(18)
+            if showHelp { HelpOverlay { showHelp = false } }
+        }
+        .background(KeyMonitor(handle: handleKey))
+        .onAppear { session.start(); store.watching += 1 }
+        .onDisappear { session.stop(); store.watching -= 1 }
+    }
+
+    // MARK: sections
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "tv").font(.system(size: 24))
+                .opacity(session.connected ? 1 : 0.5)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(store.tvTitle).font(.title3.bold())
+                Text(!session.error.isEmpty ? session.error : (session.connected ? store.statusLine : "Connecting…"))
+                    .font(.caption)
+                    .foregroundStyle(session.error.isEmpty ? Color.secondary : Color.red)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Button { Shell.fire("beam", ["tv", "peek"]) } label: { Image(systemName: "eye") }
+                .buttonStyle(.borderless).help("See the TV's screen")
+            Toggle("", isOn: Binding(get: { store.tvOn }, set: { store.setPower($0) }))
+                .toggleStyle(.switch).labelsHidden()
+                .help(store.tvOn ? "Turn the TV off" : "Turn the TV on")
+            Button { showHelp.toggle() } label: { Image(systemName: "questionmark.circle") }
+                .buttonStyle(.borderless).help("Keys and touchpad (?)")
+        }
+    }
+
+    private var volume: some View {
+        HStack(spacing: 10) {
+            Button { store.toggleMute() } label: {
+                Image(systemName: store.muted ? "speaker.slash.fill" : "speaker.wave.2.fill").frame(width: 20)
+            }
+            .buttonStyle(.borderless)
+            Slider(value: Binding(get: { store.volume }, set: { store.setVolume($0) }), in: 0...100)
+            Text(store.volumeReachable ? "\(Int(store.volume))" : "—")
+                .font(.caption.monospacedDigit()).frame(width: 26, alignment: .trailing)
+        }
+        .disabled(!store.volumeReachable)
+    }
+
+    private var scenes: some View {
+        HStack(spacing: 6) {
+            ForEach(store.scenes) { scene in
+                Button { store.runScene(scene) } label: {
+                    Label(scene.title, systemImage: scene.symbol).frame(maxWidth: .infinity)
+                }
+                .help(scene.description)
+            }
+        }
+    }
+
+    private var typeBox: some View {
+        TextField("Search YouTube, or type on the TV", text: $typed)
+            .textFieldStyle(.roundedBorder)
+            .focused($typing)
+            .onChange(of: typed) { value in
+                if session.tvKeyboard { session.syncText(value) }
+            }
+            .onSubmit {
+                if session.tvKeyboard {
+                    session.send("enter")
+                } else if typed.hasPrefix("http") {
+                    Shell.fire("cast", ["play", typed])
+                } else {
+                    session.searchYouTube(typed)
+                }
+                typed = ""
+                session.resetText()
+            }
+    }
+
+    private var youtube: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label("YouTube", systemImage: "play.rectangle").font(.caption.bold())
+                Spacer()
+                Button { session.clearYouTube() } label: { Image(systemName: "xmark") }.buttonStyle(.borderless)
+            }
+            if !session.ytStatus.isEmpty {
+                Text(session.ytStatus).font(.caption).foregroundStyle(.secondary)
+            }
+            List(session.ytResults) { r in
+                Button { session.playYouTube(r.id) } label: {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(r.title).lineLimit(2)
+                        Text(r.channel).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .listStyle(.plain)
+        }
+        .frame(minHeight: 140)
+    }
+
+    private var appsRow: some View {
+        HStack(spacing: 6) {
+            ForEach(apps, id: \.2) { app in
+                Button { store.openApp(app.2) } label: {
+                    Label(app.0, systemImage: app.1).frame(maxWidth: .infinity)
+                }
+                .help("Open \(app.0)")
+            }
+        }
+    }
+
+    private var dpad: some View {
+        HStack {
+            VStack {
+                RoundKey(symbol: "arrow.uturn.backward", help: "Back", lit: session.lit == "BACK") { session.key("BACK") }
+                Spacer()
+                RoundKey(symbol: "gearshape", help: "Settings", lit: session.lit == "MENU") { session.key("MENU") }
+            }
+            .frame(maxWidth: .infinity)
+            ZStack {
+                Circle().fill(Color.primary.opacity(0.05))
+                Circle().strokeBorder(Color.primary.opacity(0.15))
+                VStack {
+                    RoundKey(symbol: "chevron.up", help: "Up", size: 50, flat: true, lit: session.lit == "UP") { session.key("UP") }
+                    Spacer()
+                    RoundKey(symbol: "chevron.down", help: "Down", size: 50, flat: true, lit: session.lit == "DOWN") { session.key("DOWN") }
+                }
+                .padding(4)
+                HStack {
+                    RoundKey(symbol: "chevron.left", help: "Left", size: 50, flat: true, lit: session.lit == "LEFT") { session.key("LEFT") }
+                    Spacer()
+                    RoundKey(symbol: "chevron.right", help: "Right", size: 50, flat: true, lit: session.lit == "RIGHT") { session.key("RIGHT") }
+                }
+                .padding(4)
+                RoundKey(label: "OK", help: "OK", size: 70, emphasized: true, lit: session.lit == "ENTER") { session.key("ENTER") }
+            }
+            .frame(width: 184, height: 184)
+            VStack {
+                RoundKey(symbol: "house", help: "Home", lit: session.lit == "HOME") { session.key("HOME") }
+                Spacer()
+                RoundKey(symbol: "info.circle", help: "Info", lit: session.lit == "INFO") { session.key("INFO") }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .frame(height: 184)
+    }
+
+    private var transport: some View {
+        HStack {
+            KeyPill {
+                RoundKey(symbol: "speaker.minus", help: "TV volume down", flat: true, lit: session.lit == "VOLUMEDOWN") { session.key("VOLUMEDOWN") }
+                RoundKey(symbol: "speaker.slash", help: "Mute the TV", flat: true, lit: session.lit == "MUTE") { session.key("MUTE") }
+                RoundKey(symbol: "speaker.plus", help: "TV volume up", flat: true, lit: session.lit == "VOLUMEUP") { session.key("VOLUMEUP") }
+            }
+            Spacer()
+            KeyPill {
+                RoundKey(symbol: "backward.fill", help: "Rewind", flat: true) { store.tvKey("rew") }
+                RoundKey(symbol: session.paused ? "play.fill" : "pause.fill", help: session.paused ? "Play" : "Pause",
+                         emphasized: true, lit: session.lit == "PLAYPAUSE") { session.playPause() }
+                RoundKey(symbol: "forward.fill", help: "Fast forward", flat: true) { store.tvKey("ff") }
+                RoundKey(symbol: "stop.fill", help: "Stop", flat: true) { store.tvKey("stop") }
+            }
+        }
+    }
+
+    // MARK: keys
+
+    /// Keys while the text box isn't focused work the remote. Returns true when used.
+    private func handleKey(_ event: NSEvent) -> Bool {
+        if typing {
+            if event.keyCode == 53 { typing = false; return true }   // Esc leaves the box
+            return false
+        }
+        let chars = event.charactersIgnoringModifiers ?? ""
+        if event.modifierFlags.intersection([.command, .control, .option]).isEmpty == false { return false }
+        if chars == "?" { showHelp.toggle(); return true }
+        if showHelp { showHelp = false; if event.keyCode == 53 { return true } }
+        switch event.keyCode {
+        case 126: session.key("UP")
+        case 125: session.key("DOWN")
+        case 123: session.key("LEFT")
+        case 124: session.key("RIGHT")
+        case 36, 76: session.key("ENTER")
+        case 51: session.key("BACK")
+        case 49: session.playPause()
+        case 53:
+            if padOn { padOn = false } else { NSApp.keyWindow?.close() }
+        default:
+            switch chars {
+            case "h": session.key("HOME")
+            case "c": padOn.toggle()
+            case "/", "t": typing = true
+            case "[": session.stepSpeed(-1)
+            case "]": session.stepSpeed(1)
+            case "p": store.setPower(!store.tvOn)
+            case "m": store.toggleMute()
+            case "+", "=": store.nudgeVolume(5)
+            case "-": store.nudgeVolume(-5)
+            default: return false
+            }
+        }
+        return true
+    }
+}
+
+// MARK: pieces
+
+/// A round key: on its own ring, flat inside the D-pad or a pill, or filled (OK, play).
+struct RoundKey: View {
+    var symbol = ""
+    var label = ""
+    var help = ""
+    var size: CGFloat = 40
+    var flat = false
+    var emphasized = false
+    var lit = false
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Circle().fill(fill)
+                if !flat || emphasized {
+                    Circle().strokeBorder(emphasized ? Color.accentColor : Color.primary.opacity(0.15))
+                }
+                if label.isEmpty {
+                    Image(systemName: symbol).font(.system(size: size * 0.36, weight: .medium))
+                } else {
+                    Text(label).font(.system(size: size * 0.26, weight: .bold))
+                }
+            }
+            .foregroundStyle(emphasized ? Color.accentColor : Color.primary)
+            .frame(width: size, height: size)
+            .scaleEffect(lit ? 0.93 : 1)
+            .animation(.easeOut(duration: 0.09), value: lit)
+            .contentShape(Circle())
+        }
+        .buttonStyle(PressScale())
+        .help(help)
+        .onHover { hover = $0 }
+    }
+
+    private var fill: Color {
+        if emphasized { return Color.accentColor.opacity(lit ? 0.34 : hover ? 0.26 : 0.18) }
+        return Color.primary.opacity(lit ? 0.22 : hover ? 0.12 : flat ? 0 : 0.05)
+    }
+}
+
+struct PressScale: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.93 : 1)
+            .animation(.easeOut(duration: 0.09), value: configuration.isPressed)
+    }
+}
+
+/// Keys that belong together, in one pill.
+struct KeyPill<Content: View>: View {
+    @ViewBuilder let content: Content
+    var body: some View {
+        HStack(spacing: 2) { content }
+            .padding(3)
+            .background(Capsule().fill(Color.primary.opacity(0.05)))
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.15)))
+    }
+}
+
+/// Every key, and how the touchpad works.
+struct HelpOverlay: View {
+    let close: () -> Void
+    private let keys: [(String, String)] = [
+        ("← ↑ ↓ →", "Move on the TV"), ("⏎", "OK"), ("⌫", "Back"), ("h", "Home"),
+        ("Space", "Play or pause"), ("/  t", "Type, or search YouTube"),
+        ("c", "Touchpad without holding a button"), ("[  ]", "Pointer speed"),
+        ("+  −", "Volume"), ("m", "Mute"), ("p", "TV on or off"), ("Esc", "Close"),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Keys").font(.title3.bold())
+                Spacer()
+                Button(action: close) { Image(systemName: "xmark") }.buttonStyle(.borderless)
+            }
+            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
+                ForEach(keys, id: \.0) { key in
+                    GridRow {
+                        Text(key.0)
+                            .font(.caption.bold())
+                            .padding(.horizontal, 7).padding(.vertical, 3)
+                            .frame(minWidth: 64)
+                            .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.08)))
+                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.primary.opacity(0.18)))
+                        Text(key.1).font(.callout)
+                    }
+                }
+            }
+            Text("Drag on the touchpad to move the TV's pointer; click to select, right-click to go back, scroll to scroll.")
+                .font(.caption).foregroundStyle(.secondary)
+            Spacer()
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(.background)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: close)
+    }
+}
+
+/// Sends the window's key presses to a handler (a local monitor: only while it's key).
+struct KeyMonitor: NSViewRepresentable {
+    let handle: (NSEvent) -> Bool
+
+    func makeNSView(context: Context) -> NSView {
+        let view = MonitorView()
+        view.handle = handle
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        (nsView as? MonitorView)?.handle = handle
+    }
+
+    final class MonitorView: NSView {
+        var handle: ((NSEvent) -> Bool)?
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, event.window === self.window, let handle = self.handle else { return event }
+                return handle(event) ? nil : event
+            }
+        }
+
+        deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
+    }
+}

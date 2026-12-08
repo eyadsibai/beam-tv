@@ -1,0 +1,172 @@
+import Foundation
+
+struct YouTubeResult: Identifiable, Hashable {
+    let id: String
+    let title: String
+    let channel: String
+}
+
+/// The remote's connection to the TV: one `beam tv pipe` held open while the
+/// window is, so pointer moves don't start a process each. Lines in are keys,
+/// pointer moves and text; lines out say whether it's ready and what plays.
+@MainActor
+final class RemoteSession: ObservableObject {
+    @Published var connected = false
+    @Published var tvKeyboard = false
+    @Published var error = ""
+    @Published var playingTitle = ""
+    @Published var paused = false
+    @Published var lit = ""                 // the key that lights up for a moment
+    @Published var speed: Double = 1
+    @Published var ytResults: [YouTubeResult] = []
+    @Published var ytStatus = ""
+
+    let speeds: [Double] = [0.6, 1, 1.5, 2.2, 3]
+    private var pipe: LineProcess?
+    private var search: LineProcess?
+    private var pendingX: Double = 0
+    private var pendingY: Double = 0
+    private var flush: Timer?
+    private var sentText = ""
+    private var wanted = false
+
+    func start() {
+        wanted = true
+        guard pipe == nil || !(pipe?.running ?? false) else { return }
+        let p = LineProcess(onLine: { [weak self] line in self?.take(line) },
+                            onExit: { [weak self] code, reason in self?.ended(code, reason) })
+        pipe = p
+        p.start("beam", ["tv", "pipe"], stdin: true)
+        flush = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.flushPointer() }
+        }
+    }
+
+    func stop() {
+        wanted = false
+        flush?.invalidate()
+        flush = nil
+        pipe?.stop()
+        pipe = nil
+        search?.stop()
+        connected = false
+    }
+
+    private func take(_ line: String) {
+        guard let m = JSON.object(line) else { return }
+        if m["ready"] != nil { connected = true; error = "" }
+        if let power = m["power"] as? String, power != "Active" {
+            // With Quick Start+ an off TV still answers; opening the remote wakes it
+            Shell.fire("beam", ["tv", "on"])
+            send("wake")
+        }
+        if let k = m["keyboard"] as? Bool { tvKeyboard = k }
+        if let playing = m["playing"] as? [String: Any] {
+            playingTitle = [playing.str("title"), playing.str("channel")].filter { !$0.isEmpty }.joined(separator: " · ")
+            paused = playing.str("state") == "paused"
+        } else if m.keys.contains("playing") {
+            playingTitle = ""
+        }
+    }
+
+    private func ended(_ code: Int32, _ reason: String) {
+        connected = false
+        if code != 0 && wanted { error = reason.isEmpty ? "Lost the TV" : reason }
+    }
+
+    func send(_ line: String) { pipe?.write(line) }
+
+    func key(_ name: String) {
+        light(name)
+        send("key \(name)")
+    }
+
+    func light(_ name: String) {
+        lit = name
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
+            if self?.lit == name { self?.lit = "" }
+        }
+    }
+
+    func playPause() {
+        key(paused ? "PLAY" : "PAUSE")
+        light("PLAYPAUSE")
+        paused.toggle()
+    }
+
+    // MARK: pointer
+
+    /// Slow drags move about 1:1 for small targets; fast flicks cross the screen.
+    func move(dx: Double, dy: Double, pxPerMs: Double) {
+        let gain = speed * (0.9 + 2.4 * min(pxPerMs, 1.5))
+        pendingX += dx * gain
+        pendingY += dy * gain
+    }
+
+    private func flushPointer() {
+        let dx = pendingX.rounded(.towardZero), dy = pendingY.rounded(.towardZero)
+        if dx != 0 || dy != 0 {
+            send("move \(Int(dx)) \(Int(dy))")
+            pendingX -= dx
+            pendingY -= dy
+        }
+    }
+
+    func click() { send("click") }
+    func scroll(_ steps: Int) { if steps != 0 { send("scroll \(steps)") } }
+
+    func stepSpeed(_ dir: Int) {
+        let i = speeds.firstIndex(of: speed) ?? 1
+        speed = speeds[max(0, min(speeds.count - 1, i + dir))]
+    }
+
+    // MARK: typing
+
+    /// The text box types on the TV as it changes: deletions, then what was added.
+    func syncText(_ text: String) {
+        let common = zip(sentText, text).prefix { $0 == $1 }.count
+        let removed = sentText.count - common
+        let added = String(text.dropFirst(common))
+        if removed > 0 { send("del \(removed)") }
+        if !added.isEmpty { send("text \(added)") }
+        sentText = text
+    }
+
+    func resetText() { sentText = "" }
+
+    // MARK: YouTube
+
+    func searchYouTube(_ query: String) {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return }
+        ytResults = []
+        ytStatus = "Searching YouTube…"
+        search?.stop()
+        let s = LineProcess(onLine: { [weak self] line in
+            guard let self, let m = JSON.object(line), !m.str("id").isEmpty else { return }
+            self.ytResults.append(YouTubeResult(id: m.str("id"), title: m.str("title"), channel: m.str("channel")))
+            self.ytStatus = ""
+        }, onExit: { [weak self] code, reason in
+            guard let self else { return }
+            if code != 0 { self.ytStatus = reason.isEmpty ? "The search failed" : reason }
+            else if self.ytResults.isEmpty { self.ytStatus = "Nothing found" }
+        })
+        search = s
+        s.start("beam", ["tv", "ytsearch", q])
+    }
+
+    func playYouTube(_ id: String) {
+        ytResults = []
+        ytStatus = "Starting it on the TV…"
+        Task {
+            let r = await Shell.run("beam", ["tv", "youtube", id], timeout: 120)
+            ytStatus = r.ok ? "" : r.reason
+        }
+    }
+
+    func clearYouTube() {
+        search?.stop()
+        ytResults = []
+        ytStatus = ""
+    }
+}
