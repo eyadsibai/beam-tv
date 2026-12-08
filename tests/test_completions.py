@@ -1,11 +1,11 @@
-"""The shell completions offer every subcommand each command's --help lists, and the TV
-and speaker names from the config. bash is checked by running its completion function;
-fish and zsh when they're installed."""
+"""The shell completions offer every subcommand each command's --help lists, the TV,
+speaker and scene names beam knows, and for `beam tv` the commands of the TV it would
+talk to. bash is checked by running its completion function, fish with `complete -C`,
+and zsh by driving its line editor on a pty (tests/zsh_complete.zsh), when installed."""
 
 import ast
 import os
 import pathlib
-import re
 import shutil
 import subprocess
 import tempfile
@@ -17,15 +17,24 @@ BASH = ROOT / ".local" / "share" / "bash-completion" / "completions"
 FISH = ROOT / ".config" / "fish" / "completions"
 ZSH = ROOT / ".local" / "share" / "zsh" / "site-functions"
 TOOLS = ["beam", "lgtv", "samsungtv", "androidtv", "cast", "tv-screen", "dlna"]
+# bedroom is the current TV (an Android TV, by an alias), living_room an LG, box casting
+# only, and office a Samsung that only the learned file knows
 CONFIG = """BEAM_TV=bedroom
 BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"
-export BEAM_TV_bedroom="androidtv 192.168.1.31"
-BEAM_SONOS_arc=192.168.1.40
+export BEAM_TV_bedroom="android 192.168.1.31"
+BEAM_TV_box="other 192.168.1.40"
+BEAM_SONOS_arc=192.168.1.50
 """
+LEARNED = 'BEAM_TV_office="tizen 192.168.1.60"\n'
+TVS = {"living_room", "bedroom", "box", "office"}
+# Where `beam tv <Tab>` lands: a command only that kind of TV has
+ONLY = {"lg": "notify", "samsung": "find", "androidtv": "next", "dlna": "volume"}
+ZSH_BIN = shutil.which("zsh")
 
 
 def help_subcommands(tool):
-    """The subcommands a tool's --help lists: `  lgtv on | off`, `  lgtv play|pause|stop`, ..."""
+    """The subcommands a tool's --help lists: `  lgtv on | off`, `  lgtv play|pause|stop`,
+    `  cast remove <n> | move <n> <m> | clear`, ..."""
     source = (BIN / tool).read_text(encoding="utf-8")
     if source.startswith("#!/usr/bin/env bash"):
         # check=False: the help may come on stderr with a non-zero status
@@ -39,10 +48,9 @@ def help_subcommands(tool):
         if not line.startswith(f"  {tool} ") or len(words) < 2 or words[1][0] in "[<-":
             continue
         found.update(words[1].split("|"))
-        rest = words[2:]
-        while len(rest) >= 2 and rest[0] == "|":  # beam tvs | speakers
-            found.add(rest[1])
-            rest = rest[2:]
+        for bar, word in zip(words[2:], words[3:], strict=False):  # ... | speakers, ... | clear
+            if bar == "|" and word[0] not in "[<-":
+                found.add(word)
     return found
 
 
@@ -51,12 +59,18 @@ class Completions(unittest.TestCase):
     def setUpClass(cls):
         cls.subs = {t: help_subcommands(t) for t in TOOLS}
         cls.tmp = tempfile.TemporaryDirectory()
-        conf = pathlib.Path(cls.tmp.name) / "beam"
+        home = pathlib.Path(cls.tmp.name)
+        conf, state = home / "config" / "beam", home / "state" / "beam"
         (conf / "scenes").mkdir(parents=True)
+        state.mkdir(parents=True)
         (conf / "config").write_text(CONFIG)
-        (conf / "scenes" / "movie").write_text("tv on\n")
-        cls.env = {**os.environ, "XDG_CONFIG_HOME": cls.tmp.name}
+        (state / "learned").write_text(LEARNED)
+        (conf / "scenes" / "movie night").write_text("tv on\n")
+        (conf / "scenes" / "morning").write_text("tv on\n")
+        cls.env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home / "config"),
+                   "XDG_STATE_HOME": str(home / "state"), "PATH": f"{BIN}{os.pathsep}{os.environ['PATH']}"}
         cls.env.pop("BEAM_TV", None)
+        cls.env.pop("BEAM_PYTHON", None)
 
     @classmethod
     def tearDownClass(cls):
@@ -67,47 +81,59 @@ class Completions(unittest.TestCase):
             self.assertGreaterEqual(len(self.subs[tool]), 5, tool)
         self.assertIn("speakers", self.subs["beam"])
         self.assertIn("rew", self.subs["lgtv"])
+        self.assertLessEqual({"move", "clear", "prev", "jump"}, self.subs["cast"])
+
+    def check_shell(self, complete):
+        """The checks every shell passes. complete("beam -t ") -> the set of matches."""
+        for tool in TOOLS:
+            with self.subTest(tool=tool):
+                self.assertLessEqual(self.subs[tool], complete(f"{tool} "))
+        self.assertEqual(complete("beam -t "), TVS)
+        self.assertEqual(complete("beam --tv "), TVS)
+        self.assertEqual(complete("beam link "), {"arc", "none"})
+        self.assertIn("morning", complete("beam mo"))
+        # beam tv follows the TV beam would pick: by name, prefix, kind or alias, the
+        # learned file, the last -t, --tv and --tv=
+        for line, kind in [("beam tv ", "androidtv"), ("beam -t living_room tv ", "lg"),
+                           ("beam -t liv tv ", "lg"), ("beam -t samsung tv ", "samsung"),
+                           ("beam --tv office tv ", "samsung"), ("beam --tv=office tv ", "samsung"),
+                           ("beam -t box tv ", "dlna"), ("beam -t office -t bed tv ", "androidtv")]:
+            with self.subTest(line=line):
+                got = complete(line)
+                self.assertIn(ONLY[kind], got)
+                self.assertFalse(got & (set(ONLY.values()) - {ONLY[kind]}), got)
+        self.assertLessEqual({"VOLUMEUP", "VOLUMEDOWN"}, complete("beam tv key VOL"))
+        self.assertEqual(complete("beam screen audio "), {"tv", "local", "toggle"})
+        self.assertEqual(complete("cast play --"), {"--transcode", "--no-subs", "--folder"})
+        self.assertEqual(complete("lgtv vol "), {"up", "down"})
+        self.assertEqual(complete("lgtv gridtype --"), {"--replace"})
+        self.assertFalse(complete("lgtv gridtype hello --"))
+        self.assertEqual(complete("dlna mute tv "), {"on", "off"})
 
     # bash
 
-    def bash(self, *words):
+    def bash(self, line):
+        words = line.split(" ")
         script = (f'source "{BASH / "beam"}"; COMP_WORDS=("$@"); COMP_CWORD=$((${{#COMP_WORDS[@]}} - 1)); '
                   '_beam; printf "%s\\n" "${COMPREPLY[@]}"')
         out = subprocess.run(["bash", "-c", script, "_", *words], capture_output=True, text=True,
                              env=self.env, check=True)
-        return set(out.stdout.split())
+        return set(out.stdout.split("\n")) - {""}
 
-    def test_bash_subcommands(self):
-        for tool in TOOLS:
-            with self.subTest(tool=tool):
-                self.assertLessEqual(self.subs[tool], self.bash(tool, ""))
+    def test_bash(self):
+        self.check_shell(self.bash)
+        self.assertIn("movie\\ night", self.bash("beam mov"))  # a scene with a space, escaped
 
     def test_bash_each_command_has_a_file(self):
         for tool in TOOLS:
             self.assertTrue((BASH / tool).resolve() == (BASH / "beam").resolve(), tool)
 
-    def test_bash_names_and_scenes(self):
-        self.assertEqual(self.bash("beam", "-t", ""), {"living_room", "bedroom"})
-        self.assertEqual(self.bash("beam", "link", ""), {"arc", "none"})
-        self.assertIn("movie", self.bash("beam", ""))
-
-    def test_bash_tv_follows_the_kind(self):
-        # bedroom (the current TV) is an Android TV, living_room an LG
-        self.assertIn("next", self.bash("beam", "tv", ""))
-        self.assertNotIn("notify", self.bash("beam", "tv", ""))
-        self.assertIn("notify", self.bash("beam", "-t", "living_room", "tv", ""))
-        self.assertIn("VOLUMEUP", self.bash("beam", "tv", "key", "V"))
-
-    def test_bash_arguments(self):
-        self.assertEqual(self.bash("cast", "play", "--"), {"--transcode", "--no-subs", "--folder"})
-        self.assertEqual(self.bash("beam", "screen", "audio", ""), {"tv", "local", "toggle"})
-        self.assertEqual(self.bash("lgtv", "vol", ""), {"up", "down"})
-
     # fish
 
     def fish(self, line):
         # Sourced rather than autoloaded: older fish doesn't autoload under --no-config
-        cmd = f"for f in {FISH}/*.fish; source $f; end; complete -C {shlex_fish(line)}"
+        quoted = "'" + line.replace("\\", "\\\\").replace("'", "\\'") + "'"
+        cmd = f"for f in {FISH}/*.fish; source $f; end; complete -C {quoted}"
         out = subprocess.run(["fish", "--no-config", "-c", cmd], capture_output=True, text=True,
                              env=self.env, check=True)
         return {row.split("\t")[0] for row in out.stdout.splitlines()}
@@ -115,39 +141,23 @@ class Completions(unittest.TestCase):
     @unittest.skipUnless(shutil.which("fish"), "fish isn't installed")
     def test_fish(self):
         for tool in TOOLS:
-            with self.subTest(tool=tool):
-                self.assertTrue((FISH / f"{tool}.fish").is_file())
-                self.assertLessEqual(self.subs[tool], self.fish(f"{tool} "))
-        self.assertEqual(self.fish("beam -t "), {"living_room", "bedroom"})
-        self.assertIn("next", self.fish("beam tv "))
-        self.assertIn("notify", self.fish("beam -t living_room tv "))
-        self.assertEqual(self.fish("beam screen audio "), {"tv", "local", "toggle"})
+            self.assertTrue((FISH / f"{tool}.fish").is_file(), tool)
+        self.check_shell(self.fish)
+        self.assertIn("movie night", self.fish("beam mov"))
+        self.assertFalse({"on", "extend"} & self.fish("tv-screen --audio "))  # options mean "on"
 
-    # zsh: it can't complete outside its line editor, so check that every subcommand is in
-    # _beam and that compinit picks the file up for all the commands.
+    # zsh
 
-    @unittest.skipUnless(shutil.which("zsh"), "zsh isn't installed")
+    def zsh(self, line):
+        out = subprocess.run([ZSH_BIN, "-f", str(ROOT / "tests" / "zsh_complete.zsh"), str(ZSH), line],
+                             capture_output=True, text=True, env=self.env, timeout=60, check=True)
+        return set(out.stdout.splitlines()) - {""}
+
+    @unittest.skipUnless(ZSH_BIN, "zsh isn't installed")
     def test_zsh(self):
-        f = ZSH / "_beam"
-        subprocess.run(["zsh", "-n", str(f)], check=True)
-        text = f.read_text()
-        tools = text[text.index("\n_beam_tool() {"):]  # each tool's own block in _beam_tool's case
-        for tool in TOOLS:
-            with self.subTest(tool=tool):
-                block = (re.search(r"\n_beam_main\(\) \{.*?cmds=\((.*?)\)\n", text, re.S) if tool == "beam"
-                         else re.search(rf"\n    {re.escape(tool)}\)(.*?);;", tools, re.S)).group(1)
-                if tool in ("lgtv", "samsungtv", "androidtv"):
-                    block += " play pause stop ff rew "  # from $media
-                for sub in self.subs[tool]:
-                    self.assertRegex(block, rf"['\"(\s]{re.escape(sub)}[:'\s)]", f"{tool} {sub}")
-        load = (f"fpath=({ZSH} $fpath); autoload -Uz compinit; compinit -u -d {self.tmp.name}/zcomp; "
-                f"print -l {' '.join(f'$_comps[{t}]' for t in TOOLS)}")
-        out = subprocess.run(["zsh", "-f", "-c", load], capture_output=True, text=True, check=True)
-        self.assertEqual(out.stdout.split(), ["_beam"] * len(TOOLS))
-
-
-def shlex_fish(s):
-    return "'" + s.replace("\\", "\\\\").replace("'", "\\'") + "'"
+        subprocess.run([ZSH_BIN, "-n", str(ZSH / "_beam")], check=True)
+        self.check_shell(self.zsh)
+        self.assertIn("movie\\ night", self.zsh("beam mov"))
 
 
 if __name__ == "__main__":
