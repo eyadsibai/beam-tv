@@ -47,3 +47,39 @@ jobs:
 
       - name: Unit tests
         run: python3 -B -m unittest discover -s tests -v
+
+  # The command-line tools on a Mac: Homebrew's bash (macOS ships 3.2), the
+  # tests, beam itself, and the installer (no Omarchy there, so no plugin).
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bash 4+ and jq
+        run: brew install bash jq
+
+      - name: Unit tests
+        run: python3 -B -m unittest discover -s tests -v
+
+      - name: beam runs
+        run: |
+          export HOME=$(mktemp -d)
+          .local/bin/beam help | grep -q 'beam setup'
+          .local/bin/beam tvs
+          .local/bin/beam firewall | grep -q 'macOS'
+          ! .local/bin/beam screen status 2>/dev/null
+          python3 -c 'import sys; sys.path.insert(0, ".local/share/beam"); import discover; print(discover.local_networks())'
+
+      - name: macOS's own bash gets a clear message
+        run: |
+          out=$(/bin/bash .local/bin/beam help 2>&1) && exit 1
+          grep -q 'brew install bash' <<<"$out"
+
+      - name: Install script round-trip
+        run: |
+          home=$(mktemp -d)
+          HOME=$home ./install.sh
+          test -L "$home/.local/bin/beam" && test -L "$home/.local/share/beam/tvcommon.py"
+          HOME=$home ./install.sh --uninstall
+          test -z "$(find "$home" -type l)"
+

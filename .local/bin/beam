@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+if ((BASH_VERSINFO[0] < 4)); then
+  echo "beam: needs bash 4 or newer (this is $BASH_VERSION). On a Mac: brew install bash" >&2
+  exit 1
+fi
 # beam — your TVs (LG, Samsung, Android/Google TV or any DLNA TV), Sonos speakers and casting.
 #
 #   beam [-t TV] [-s SONOS] <command>
@@ -120,6 +124,11 @@ wait_tv() {
 # dlna and cast listen on one port for both.
 firewall() {
   local action="${1:-add}" tv cast_port="${DLNA_PORT:-8765}" tuple what missing=0
+  if [[ $OSTYPE == darwin* ]]; then
+    echo "On a Mac there's nothing to add: the first time cast serves a video, macOS asks"
+    echo "whether python3 may accept incoming connections. Allow it."
+    return
+  fi
   if ! command -v ufw >/dev/null || ! systemctl is-active -q ufw; then
     echo "ufw isn't running, so nothing is blocked."
     return
@@ -586,13 +595,15 @@ main() {
              cast seek "$1" ;;
     videos)  videos_json ;;
     gui)     omarchy-shell eyad.beam caster ;;
-    screen)  tv-screen "$@" ;;
+    screen)  [[ $OSTYPE == linux* ]] || die "beam screen needs Linux (Hyprland, Sunshine and Moonlight)"
+             tv-screen "$@" ;;
     headless) tv-screen headless "$@" ;;
     devmode) devmode "$@" ;;
     wait-tv) wait_tv "$@" ;;
     firewall) [[ ${1:-add} == @(add|remove) ]] || die "usage: beam firewall [remove]"; firewall "${1:-add}" ;;
     scenes)  [[ -d $SCENES ]] && ls "$SCENES" || true ;;
-    mpris)   exec uv run -q --script "$SHARE/mpris.py" "$@" ;;
+    mpris)   [[ $OSTYPE == linux* ]] || die "beam mpris needs Linux (MPRIS is a D-Bus interface)"
+             exec uv run -q --script "$SHARE/mpris.py" "$@" ;;
     menu)    if [[ ${1:-} == print ]]; then menu_rows; else cmd_menu "$@"; fi ;;
     *)       [[ -f $SCENES/$cmd ]] || die "unknown command or scene '$cmd' (beam --help, beam scenes)"
              run_scene "$cmd" ;;

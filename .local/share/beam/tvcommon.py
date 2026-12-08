@@ -19,6 +19,7 @@ import shlex
 import shutil
 import socket
 import ssl
+import subprocess
 import sys
 import urllib.parse
 import urllib.request
@@ -506,6 +507,23 @@ def wol_packet(mac):
     if len(raw) != 12:
         raise ValueError(f"invalid MAC address: {mac!r}")
     return b"\xff" * 6 + bytes.fromhex(raw) * 16
+
+
+def mac_for(host):
+    """The MAC address of a host we just talked to, from the neighbour (ARP) table; None if unknown.
+    `ip neigh` on Linux, `arp -n` on macOS and BSD (which drops leading zeros: 0:e:...)."""
+    for cmd, pat in ((["ip", "neigh", "show", host], r"lladdr ([0-9a-f:]{17})"),
+                     (["arp", "-n", host], r" at ([0-9a-f]{1,2}(?::[0-9a-f]{1,2}){5})")):
+        if not shutil.which(cmd[0]):
+            continue
+        try:
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        m = re.search(pat, out.lower())
+        if m:
+            return ":".join(part.zfill(2) for part in m.group(1).split(":"))
+    return None
 
 
 def send_wol(mac, host=""):

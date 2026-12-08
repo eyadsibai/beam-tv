@@ -25,7 +25,7 @@ beam vol 25                      # set the volume (on a Sonos too)
 beam screen extend               # make it a wireless 4K monitor
 ```
 
-Beam works on any Linux. It covers **LG webOS**, **Samsung Tizen** and **Android TV / Google TV** sets (Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield, ...), can cast to any other **DLNA** TV, and sets the volume on a **Sonos** soundbar. On [Omarchy](https://omarchy.org) it also adds a bar widget with a full remote: a touchpad, typing, YouTube search, and a caster window.
+Beam works on any Linux, and its commands on macOS too. It covers **LG webOS**, **Samsung Tizen** and **Android TV / Google TV** sets (Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield, ...), can cast to any other **DLNA** TV, and sets the volume on a **Sonos** soundbar. On [Omarchy](https://omarchy.org) it also adds a bar widget with a full remote: a touchpad, typing, YouTube search, and a caster window.
 
 <p align="center">
   <img src="assets/remote.gif" width="400" alt="The Beam remote: arrow keys light the round D-pad, the touchpad turns on, and ? lists every key">
@@ -75,6 +75,7 @@ Only the bar widget needs Omarchy. Pick the parts that match your setup:
 | …plus Sunshine, and Moonlight on an LG TV (needs LG Developer Mode) | `tv-screen mirror`; with Hyprland also `tv-screen extend` ([setup](#the-tv-as-a-wireless-screen)) |
 | …plus any desktop with MPRIS (GNOME, KDE, Hyprland with playerctl) | Media keys and the desktop's player widget control the TV (`beam mpris`) |
 | …plus Omarchy (4.6 or newer) | The `eyad.beam` bar widget, the remote and caster windows, the TV submenu |
+| A Mac instead | `beam`, `lgtv` / `samsungtv` / `androidtv`, scenes and `cast` (with VideoToolbox hardware encoding). Not `beam screen`, `beam mpris` or the bar |
 
 Packages:
 
@@ -87,6 +88,14 @@ On Arch / Omarchy:
 ```sh
 sudo pacman -S --needed python uv jq ffmpeg yt-dlp avahi
 ```
+
+On macOS (with [Homebrew](https://brew.sh); `beam` needs a newer bash than the 3.2 macOS ships):
+
+```sh
+brew install bash python uv jq ffmpeg yt-dlp
+```
+
+The first time `cast` serves a video, macOS asks whether `python3` may accept incoming connections: allow it, or the TV can't fetch the file.
 
 ## Install
 
@@ -240,6 +249,13 @@ Sideloaded apps on LG TVs stop working when the 1000-hour Developer Mode session
 mkdir -p ~/.config/systemd/user
 cp ~/dev/beam-tv/examples/systemd/lgtv-devmode-renew.* ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now lgtv-devmode-renew.timer
+```
+
+On a Mac, the same with launchd:
+
+```sh
+cp ~/dev/beam-tv/examples/launchd/tv.beam.devmode-renew.plist ~/Library/LaunchAgents/
+launchctl load ~/Library/LaunchAgents/tv.beam.devmode-renew.plist
 ```
 
 ## Configuration
