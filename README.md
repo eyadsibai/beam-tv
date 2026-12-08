@@ -115,6 +115,16 @@ To update: `git pull && ./install.sh`. The commands update with the pull; runnin
 
 Coming from `omarchy-tv-remote`? The first `beam` command copies your settings, pairing keys and scenes from `~/.config/media`, `~/.config/lgtv` and `~/.config/samsungtv` into `~/.config/beam` (your TV is named after its kind, e.g. `lg`, and your Sonos `sonos`). The `media` command is now `beam`, and the plugin is `eyad.beam` (`omarchy plugin enable eyad.beam`).
 
+### On a Mac: the menu-bar app
+
+`macos/` holds **Beam for macOS**, a native menu-bar app over the same commands: the TV's power, volume, scenes and a TV picker in the menu bar, and the same **Remote** (round D-pad, touchpad, typing, YouTube search, the same keys) and **Cast** (your videos with thumbnails, now playing, the queue) windows. After installing the commands as above:
+
+```sh
+~/dev/beam-tv/macos/build-app.sh --install    # builds ~/Applications/Beam.app (needs Xcode's command-line tools)
+```
+
+Or download `Beam-macOS.zip` from the latest [CI run](https://github.com/eyadsibai/beam-tv/actions/workflows/ci.yml) (it isn't notarized: right-click > Open the first time). `open beam://remote` and `open beam://cast` open its windows from scripts and Shortcuts.
+
 ### On the Omarchy bar
 
 Put the widget on the bar once:
