@@ -103,3 +103,29 @@ jobs:
         with:
           name: Beam-macOS
           path: macos/build/Beam-macOS.zip
+
+      # A look at it, with a stand-in beam: the panel, the remote and the caster
+      - name: Screenshots
+        continue-on-error: true
+        run: |
+          mkdir -p ~/.local/bin shots
+          cp macos/ci-stub/beam macos/ci-stub/cast ~/.local/bin/
+          open macos/build/Beam.app
+          sleep 6
+          screencapture -x shots/1-launch.png
+          osascript -e 'tell application "System Events" to click menu bar item 1 of menu bar 2 of process "Beam"' || true
+          sleep 3
+          screencapture -x shots/2-panel.png
+          osascript -e 'tell application "System Events" to key code 53' || true
+          open beam://remote
+          sleep 4
+          screencapture -x shots/3-remote.png
+          open beam://cast
+          sleep 4
+          screencapture -x shots/4-cast.png
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Beam-macOS-screenshots
+          path: shots/

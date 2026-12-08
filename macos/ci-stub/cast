@@ -1,0 +1,6 @@
+#!/bin/sh
+case "$1" in
+  videos) echo '[{"path":"/tmp/a.mkv","name":"Big Buck Bunny.mkv","folder":"~/Movies","size":276134947,"position":0,"thumb":""},{"path":"/tmp/b.mp4","name":"Sintel.mp4","folder":"~/Movies","size":129241752,"position":512,"thumb":""}]' ;;
+  watch) echo '{"state":"playing","title":"Big Buck Bunny","src":"/tmp/a.mkv","position":312,"duration":596,"index":0,"queue":[{"title":"Big Buck Bunny"},{"title":"Sintel"}]}'; exec sleep 600 ;;
+  *) exit 0 ;;
+esac
