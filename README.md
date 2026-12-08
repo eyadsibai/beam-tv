@@ -5,14 +5,15 @@
 <h1 align="center">Beam</h1>
 
 <p align="center">
-  <b>Your Linux machine is the remote.</b><br>
-  Control the TV, cast videos to it, and use it as a wireless 4K screen, from the terminal or your desktop's bar.
+  <b>Your computer is the remote.</b><br>
+  Control the TV, cast videos to it, and use it as a wireless 4K screen, from the terminal, your Linux desktop's bar, or the Mac's menu bar.
 </p>
 
 <p align="center">
   <a href="https://github.com/eyadsibai/beam-tv/actions/workflows/ci.yml"><img src="https://github.com/eyadsibai/beam-tv/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/TVs-LG%20%C2%B7%20Samsung%20%C2%B7%20Android%2FGoogle%20%C2%B7%20DLNA-8B5CF6" alt="TVs: LG, Samsung, Android/Google, DLNA">
+  <img src="https://img.shields.io/badge/runs%20on-Linux%20%C2%B7%20macOS-0EA5E9" alt="Runs on Linux and macOS">
 </p>
 
 ```sh
@@ -25,11 +26,18 @@ beam vol 25                      # set the volume (on a Sonos too)
 beam screen extend               # make it a wireless 4K monitor
 ```
 
-Beam works on any Linux, and its commands on macOS too. It covers **LG webOS**, **Samsung Tizen** and **Android TV / Google TV** sets (Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield, ...), can cast to any other **DLNA** TV, and sets the volume on a **Sonos** soundbar. On [Omarchy](https://omarchy.org) it also adds a bar widget with a full remote: a touchpad, typing, YouTube search, and a caster window.
+Beam works on any Linux and on macOS. It covers **LG webOS**, **Samsung Tizen** and **Android TV / Google TV** sets (Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield, ...), can cast to any other **DLNA** TV, and sets the volume on a **Sonos** soundbar. On [Omarchy](https://omarchy.org) it adds a bar widget, and on a Mac a menu-bar app, each with a full remote (a touchpad, typing, YouTube search) and a caster window.
 
-<p align="center">
-  <img src="assets/remote.gif" width="400" alt="The Beam remote: arrow keys light the round D-pad, the touchpad turns on, and ? lists every key">
-</p>
+<table align="center">
+  <tr>
+    <td align="center"><img src="assets/remote.gif" width="340" alt="The remote on Omarchy: arrow keys light the round D-pad, the touchpad turns on, and ? lists every key"></td>
+    <td align="center"><img src="assets/mac-remote.png" width="380" alt="The same remote in the Mac app"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Linux: the Omarchy bar's remote</sub></td>
+    <td align="center"><sub>macOS: the menu-bar app's remote</sub></td>
+  </tr>
+</table>
 
 ## What's Inside
 
@@ -43,6 +51,7 @@ Beam works on any Linux, and its commands on macOS too. It covers **LG webOS**, 
 | `dlna` | A small UPnP/DLNA client and HTTP Range server, with no dependencies |
 | `tv-screen` | The TV as a wireless screen, with Sunshine and Moonlight: **extend** (a 4K@60 extra Hyprland monitor with its own workspaces) or **mirror** (the TV shows your screen). Opens Moonlight on the TV straight into the stream, switches layouts live, routes the audio, and puts the TV back on what it was showing when you stop |
 | `eyad.beam` | The Omarchy bar widget, a floating **remote** (touchpad, buttons, live typing, YouTube search, scenes, a TV screenshot and live view) and a **caster** (your video library, links, the queue, resume), plus a **TV** submenu in the Omarchy menu. In English and Arabic |
+| `Beam.app` | The macOS menu-bar app: power, volume, scenes and the TV picker in the menu bar, and the same **remote** and **caster** windows (`brew install --cask eyadsibai/tap/beam`) |
 
 ## Will It Work With My TV?
 
@@ -75,7 +84,7 @@ Only the bar widget needs Omarchy. Pick the parts that match your setup:
 | …plus Sunshine, and Moonlight on an LG TV (needs LG Developer Mode) | `tv-screen mirror`; with Hyprland also `tv-screen extend` ([setup](#the-tv-as-a-wireless-screen)) |
 | …plus any desktop with MPRIS (GNOME, KDE, Hyprland with playerctl) | Media keys and the desktop's player widget control the TV (`beam mpris`) |
 | …plus Omarchy (4.6 or newer) | The `eyad.beam` bar widget, the remote and caster windows, the TV submenu |
-| A Mac instead | `beam`, `lgtv` / `samsungtv` / `androidtv`, scenes and `cast` (with VideoToolbox hardware encoding). Not `beam screen`, `beam mpris` or the bar |
+| A Mac instead (macOS 13 or newer) | `beam`, `lgtv` / `samsungtv` / `androidtv`, scenes and `cast` (with VideoToolbox hardware encoding), and the [menu-bar app](#on-a-mac-the-menu-bar-app). Not `beam screen` or `beam mpris` |
 
 Packages:
 
@@ -89,7 +98,7 @@ On Arch / Omarchy:
 sudo pacman -S --needed python uv jq ffmpeg yt-dlp avahi
 ```
 
-On macOS (with [Homebrew](https://brew.sh); `beam` needs a newer bash than the 3.2 macOS ships):
+On macOS, [Homebrew](https://brew.sh) installs all of these for you (see [Install](#install)). Installing from source instead, `beam` needs a newer bash than the 3.2 macOS ships:
 
 ```sh
 brew install bash python uv jq ffmpeg yt-dlp
@@ -98,6 +107,18 @@ brew install bash python uv jq ffmpeg yt-dlp
 The first time `cast` serves a video, macOS asks whether `python3` may accept incoming connections: allow it, or the TV can't fetch the file.
 
 ## Install
+
+### On a Mac, with Homebrew
+
+```sh
+brew install eyadsibai/tap/beam-tv          # the commands
+brew install --cask eyadsibai/tap/beam      # and the menu-bar app
+beam setup
+```
+
+`brew upgrade` keeps both current.
+
+### From source (Linux, or a Mac)
 
 ```sh
 git clone https://github.com/eyadsibai/beam-tv.git ~/dev/beam-tv
@@ -117,13 +138,15 @@ Coming from `omarchy-tv-remote`? The first `beam` command copies your settings, 
 
 ### On a Mac: the menu-bar app
 
-`macos/` holds **Beam for macOS**, a native menu-bar app over the same commands: the TV's power, volume, scenes and a TV picker in the menu bar, and the same **Remote** (round D-pad, touchpad, typing, YouTube search, the same keys) and **Cast** (your videos with thumbnails, now playing, the queue) windows. After installing the commands as above:
+**Beam for macOS** is a native menu-bar app over the same commands. The menu bar has the TV's power, volume, scenes and a TV picker; from it open the same **Remote** (round D-pad, touchpad, typing, YouTube search, the same keys) and **Cast** (your videos with thumbnails, now playing, the queue) windows.
 
-```sh
-~/dev/beam-tv/macos/build-app.sh --install    # builds ~/Applications/Beam.app (needs Xcode's command-line tools)
-```
+<p align="center">
+  <img src="assets/mac-panel.png" width="300" alt="Beam's menu-bar panel on a Mac: power, two TVs, volume, scenes, what's casting">
+  &nbsp;
+  <img src="assets/mac-cast.png" width="520" alt="Beam's Cast window on a Mac: a video library with thumbnails, now playing and the queue">
+</p>
 
-Or download `Beam-macOS.zip` from the latest [CI run](https://github.com/eyadsibai/beam-tv/actions/workflows/ci.yml) (it isn't notarized: right-click > Open the first time). `open beam://remote` and `open beam://cast` open its windows from scripts and Shortcuts.
+`brew install --cask eyadsibai/tap/beam` installs it (with the commands). From a source checkout, `macos/build-app.sh --install` builds `~/Applications/Beam.app` instead (needs Xcode's command-line tools); it isn't notarized, so the first time, right-click it and choose Open. `open beam://remote` and `open beam://cast` open its windows from scripts and Shortcuts.
 
 ### On the Omarchy bar
 
