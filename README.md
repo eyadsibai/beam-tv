@@ -136,13 +136,18 @@ To update: `git pull && ./install.sh`. The commands update with the pull; runnin
 
 ### Tab completion
 
-Every command completes its subcommands, remote keys, and your TV, speaker and scene names on Tab (`beam -t <Tab>`, `beam tv key <Tab>`), in bash, zsh and fish. Homebrew and the AUR package set it up for you. From source, `install.sh` puts the files where bash (with the `bash-completion` package) and fish find them by themselves. zsh needs their folder on `fpath`, before `compinit` in `~/.zshrc`:
+Every command completes its subcommands, remote keys, and your TV, speaker and scene names on Tab (`beam -t <Tab>`, `beam tv key <Tab>`), in bash, zsh and fish. `beam tv <Tab>` offers the commands of the TV it would talk to.
 
-```sh
-fpath=(~/.local/share/zsh/site-functions $fpath)
-```
+- **fish** finds the files by itself (Homebrew, the AUR package, or `install.sh`).
+- **bash** needs the `bash-completion` package, which most Linux distributions have on. On a Mac, `brew install bash-completion@2` and add the line Homebrew prints to `~/.bash_profile`. Without it, load the file from `~/.bashrc`: `source ~/.local/share/bash-completion/completions/beam` (or `$(brew --prefix)/etc/bash_completion.d/beam` for a Homebrew install).
+- **zsh** loads completions through `compinit`. Homebrew's and the AUR package's files are found once it runs. After `install.sh`, add their folder first; in `~/.zshrc`:
 
-Bash without `bash-completion` can load the file directly: `source ~/.local/share/bash-completion/completions/beam`.
+  ```sh
+  fpath=(~/.local/share/zsh/site-functions $fpath)
+  autoload -Uz compinit && compinit
+  ```
+
+  (If your `~/.zshrc` already runs `compinit`, as Oh My Zsh does, put the `fpath` line before it.)
 
 Coming from `omarchy-tv-remote`? The first `beam` command copies your settings, pairing keys and scenes from `~/.config/media`, `~/.config/lgtv` and `~/.config/samsungtv` into `~/.config/beam` (your TV is named after its kind, e.g. `lg`, and your Sonos `sonos`). The `media` command is now `beam`, and the plugin is `eyad.beam` (`omarchy plugin enable eyad.beam`).
 
@@ -369,7 +374,7 @@ The bar widget, remote and caster follow the language picked under *Setup > Regi
 python3 -B -m unittest discover -s tests -v
 ```
 
-CI also runs `shellcheck`, `ruff`, a QML syntax check, the checks `omarchy plugin validate` makes, a translation check, and an install/uninstall round-trip. The completion tests check every subcommand in each command's `--help` against the bash, fish and zsh completions, so a new subcommand needs adding to all three (they skip fish and zsh when those shells aren't installed).
+CI also runs `shellcheck`, `ruff`, a QML syntax check, the checks `omarchy plugin validate` makes, a translation check, and an install/uninstall round-trip. The completion tests check every subcommand in each command's `--help` against the bash, fish and zsh completions, so a new subcommand needs adding to all three (they skip fish and zsh when those shells aren't installed; `tests/zsh_complete.zsh` drives zsh's completion on a pty).
 
 ## Contributing
 

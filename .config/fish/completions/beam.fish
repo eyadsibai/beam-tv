@@ -8,11 +8,23 @@ function __beam_config
     end
 end
 
-# Names set up in the config: __beam_names BEAM_TV (TVs) or BEAM_SONOS (speakers)
-function __beam_names -a prefix
-    set -l f (__beam_config)
-    test -r $f; or return
-    string match -rg '^\s*(?:export\s+)?'$prefix'_([A-Za-z0-9_]+)=' <$f | string match -rv '^(KIND|HOST)$'
+# Beam's own settings tool, next to the beam on PATH, with the Python beam uses. It reads
+# the config and what the tools learned, the way beam does: __beam_settings tvs, ...
+function __beam_settings
+    set -l b (command -s beam); or return 1
+    set b (path resolve $b)
+    set -l py (string match -rg '^PYTHON=\$\{BEAM_PYTHON:-([^}]*)\}' <$b)
+    set -q BEAM_PYTHON; and set py $BEAM_PYTHON
+    test -n "$py"; or set py python3
+    $py -B (path dirname $b)/../share/beam/tvcommon.py $argv 2>/dev/null
+end
+
+function __beam_tvs
+    __beam_settings tvs | string replace -r '^\*' '' | string trim | string split -f1 ' '
+end
+
+function __beam_speakers
+    __beam_settings speakers | string trim | string split -f1 ' '
 end
 
 function __beam_scenes
@@ -21,12 +33,12 @@ function __beam_scenes
     end
 end
 
-# The words from the subcommand on, skipping -t TV and -s SONOS
+# The words from the subcommand on, skipping -t/--tv TV and -s/--sonos SONOS
 function __beam_args
     set -l t (commandline -opc)[2..-1]
     while set -q t[1]
         switch $t[1]
-            case -t -s
+            case -t -s --tv --sonos
                 set t $t[3..-1]
             case '-*'
                 set t $t[2..-1]
@@ -49,20 +61,28 @@ function __beam_at -a cmd n
     test -z "$n"; or test (count $a) -eq (math $n + 1)
 end
 
-# The command for the TV that `beam tv` talks to: lgtv, samsungtv or androidtv
+# The command for the TV `beam tv` talks to (by name, prefix or kind; the last -t counts,
+# as in beam): lgtv, samsungtv, androidtv, or beam_dlna for a TV set up for casting only
 function __beam_tv_tool
-    set -l t (commandline -opc)
+    set -l t (commandline -opc)[2..-1]
     set -l name
-    set -l i (contains -i -- -t $t)
-    and set -q t[(math $i + 1)]
-    and set name $t[(math $i + 1)]
-    test -n "$name"; or set name $BEAM_TV
-    set -l f (__beam_config)
-    set -l kind
-    if test -r $f
-        test -n "$name"; or set name (string match -rg '^\s*(?:export\s+)?BEAM_TV=["\']?(\w+)' <$f)[-1]
-        test -n "$name"; and set kind (string match -rg '^\s*(?:export\s+)?BEAM_TV_'$name'=["\']?([a-z]+)' <$f)[-1]
+    while set -q t[1]
+        switch $t[1]
+            case -t --tv
+                set -q t[2]; and set name $t[2]
+                set t $t[3..-1]
+            case '--tv=*'
+                set name (string replace -- --tv= '' $t[1])
+                set t $t[2..-1]
+            case -s --sonos
+                set t $t[3..-1]
+            case '-*'
+                set t $t[2..-1]
+            case '*'
+                break
+        end
     end
+    set -l kind (__beam_settings env --tv "$name" | string match -rg "^BEAM_TV_KIND='?([a-z]*)")
     switch "$kind"
         case lg ''
             echo lgtv
@@ -70,6 +90,8 @@ function __beam_tv_tool
             echo samsungtv
         case androidtv
             echo androidtv
+        case dlna
+            echo beam_dlna
     end
 end
 
@@ -77,14 +99,22 @@ end
 function __beam_delegate -a tool
     set -l a (__beam_args)[2..-1]
     test -n "$tool"; or return
+    if test $tool = beam_dlna # a casting-only TV: what beam's own wrapper takes
+        if not set -q a[1]
+            printf '%s\n' status host vol volume mute unmute cast
+        else if test "$a[1]" = cast
+            __fish_complete_path (commandline -ct)
+        end
+        return
+    end
     # Joined first, and the token quoted: an empty list would make the whole argument vanish
     set -l line (string join ' ' -- $tool (string escape -- $a))
     complete -C "$line $(commandline -ct)"
 end
 
 complete -c beam -f
-complete -c beam -s t -x -a '(__beam_names BEAM_TV)' -d 'The TV for this command'
-complete -c beam -s s -x -a '(__beam_names BEAM_SONOS)' -d 'The Sonos speaker for this command'
+complete -c beam -n __beam_needs_command -s t -l tv -x -a '(__beam_tvs)' -d 'The TV for this command'
+complete -c beam -n __beam_needs_command -s s -l sonos -x -a '(__beam_speakers)' -d 'The Sonos speaker for this command'
 
 complete -c beam -n __beam_needs_command -a setup -d 'Find, pair, name and save TVs and speakers'
 complete -c beam -n __beam_needs_command -a tvs -d "The TVs set up"
@@ -113,8 +143,8 @@ complete -c beam -n __beam_needs_command -a mpris -d 'The TV as a media player f
 complete -c beam -n __beam_needs_command -a menu -d 'The TV submenu in the Omarchy menu'
 complete -c beam -n __beam_needs_command -a '(__beam_scenes)' -d Scene
 
-complete -c beam -n '__beam_at use 0; or __beam_at forget 0' -a '(__beam_names BEAM_TV)'
-complete -c beam -n '__beam_at link 0' -a '(__beam_names BEAM_SONOS) none'
+complete -c beam -n '__beam_at use 0; or __beam_at forget 0' -a '(__beam_tvs)'
+complete -c beam -n '__beam_at link 0' -a '(__beam_speakers) none'
 complete -c beam -n '__beam_at discover; or __beam_at status' -l json -d 'As JSON'
 complete -c beam -n '__beam_at vol 0' -a 'up down'
 complete -c beam -n '__beam_at headless 0' -a 'on off toggle'

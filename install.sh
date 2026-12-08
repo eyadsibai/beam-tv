@@ -30,7 +30,7 @@ all_files() {
   if [[ $(git -C "$src" rev-parse --show-toplevel 2>/dev/null) == "$src" ]]; then
     git -C "$src" ls-files -- .local .config
   else
-    (cd "$src" && find .local .config -type f -not -path '*/__pycache__/*')
+    (cd "$src" && find .local .config \( -type f -o -type l \) -not -path '*/__pycache__/*')
   fi | LC_ALL=C sort
 }
 

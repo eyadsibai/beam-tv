@@ -7,38 +7,27 @@
 
 _beam_config() { print -r -- ${XDG_CONFIG_HOME:-$HOME/.config}/beam/config }
 
-# Names set up in the config: _beam_names BEAM_TV (TVs) or BEAM_SONOS (speakers)
-_beam_names() {
-  local f=$(_beam_config) line
-  local -a names
-  [[ -r $f ]] || return 0
-  while IFS= read -r line; do
-    if [[ $line =~ "^[[:space:]]*(export[[:space:]]+)?${1}_([A-Za-z0-9_]+)=" ]]; then
-      [[ $match[2] == (KIND|HOST) ]] || names+=($match[2])
-    fi
-  done <$f
-  print -rl -- $names
+# Beam's own settings tool, next to the beam on PATH, with the Python beam uses. It reads
+# the config and what the tools learned, the way beam does: _beam_settings tvs, ...
+_beam_settings() {
+  local b=${commands[beam]:A} py
+  [[ -f $b ]] || return 1
+  py=$(sed -n 's/^PYTHON=\${BEAM_PYTHON:-\([^}]*\)}.*/\1/p' $b 2>/dev/null)
+  ${BEAM_PYTHON:-${py:-python3}} -B ${b:h}/../share/beam/tvcommon.py "$@" 2>/dev/null
 }
 
-# The command for TV $1 (or the current one): lgtv, samsungtv or androidtv
+_beam_tvs() { _beam_settings tvs | awk '{ sub(/^\*/, ""); print $1 }' }
+_beam_speakers() { _beam_settings speakers | awk '{ print $1 }' }
+
+# The command for the TV `beam tv` talks to (by name, prefix or kind; or the current one):
+# lgtv, samsungtv, androidtv, or beam_dlna for a TV set up for casting only
 _beam_tv_tool() {
-  local name=${1:-$BEAM_TV} f=$(_beam_config) line kind=
-  if [[ -r $f ]]; then
-    while IFS= read -r line; do
-      if [[ -z $1 && -z $BEAM_TV && $line =~ "^[[:space:]]*(export[[:space:]]+)?BEAM_TV=[\"']?([A-Za-z0-9_]+)" ]]; then
-        name=$match[2]
-      fi
-    done <$f
-    if [[ -n $name ]]; then
-      while IFS= read -r line; do
-        [[ $line =~ "^[[:space:]]*(export[[:space:]]+)?BEAM_TV_${name}=[\"']?([a-z]+)" ]] && kind=$match[2]
-      done <$f
-    fi
-  fi
-  case ${kind:-lg} in
-    lg) print lgtv ;;
+  local kind=${${(M)${(f)"$(_beam_settings env --tv "$1")"}:#BEAM_TV_KIND=*}#BEAM_TV_KIND=}
+  case ${kind//\'/} in
+    lg|'') print lgtv ;;
     samsung) print samsungtv ;;
     androidtv) print androidtv ;;
+    dlna) print beam_dlna ;;
   esac
 }
 
@@ -101,6 +90,9 @@ _beam_tool() {
     dlna)
       cmds=('cast:serve a video file and play it on the TV' 'seek:jump to a point'
         "state:the TV's player state" 'volume:show or set the volume' 'mute:mute on or off') ;;
+    beam_dlna) # beam tv, on a TV set up for casting only
+      cmds=("status:the TV's player and volume" "host:the TV's address" 'vol:show or set the volume'
+        'volume:show or set the volume' mute unmute 'cast:play videos on the TV') ;;
   esac
 
   local -a screen_opts
@@ -125,7 +117,7 @@ _beam_tool() {
     lgtv:cast|samsungtv:cast|androidtv:cast|lgtv:shot) _files ;;
     lgtv:screen) (( n == 1 )) && compadd off on ;;
     lgtv:type|androidtv:type) compadd -- --enter ;;
-    lgtv:gridtype) compadd -- --replace ;;
+    lgtv:gridtype) (( n == 1 )) && compadd -- --replace ;;
     lgtv:devmode) (( n == 1 )) && compadd renew status fetch set gui ;;
     cast:(play|add))
       if [[ $PREFIX == -* ]]; then compadd -- --transcode --no-subs --folder; else _files; fi ;;
@@ -136,6 +128,7 @@ _beam_tool() {
     tv-screen:toggle) compadd -- --audio --no-audio ;;
     tv-screen:(on|extend|mirror|-*)) _arguments -s '*: :' $screen_opts ;;
     dlna:cast) (( n == 2 )) && _files ;;
+    beam_dlna:cast) _files ;;
     dlna:mute) (( n == 2 )) && compadd on off ;;
   esac
 }
@@ -154,24 +147,26 @@ _beam_main() {
     'firewall:let the TV reach this machine' 'scenes:list scenes'
     'mpris:the TV as a media player for media keys' 'menu:the TV submenu in the Omarchy menu')
 
-  # beam [-t TV] [-s SONOS] <command> ...
+  # beam [-t|--tv TV] [-s|--sonos SONOS] <command> ...; the last -t counts, as in beam
   local i=2 tv=
   while (( i < CURRENT )); do
     case $words[i] in
-      -t) tv=$words[i+1]; (( i += 2 )) ;;
-      -s) (( i += 2 )) ;;
+      -t|--tv) tv=$words[i+1]; (( i += 2 )) ;;
+      --tv=*) tv=${words[i]#*=}; (( i++ )) ;;
+      -s|--sonos) (( i += 2 )) ;;
       -*) (( i++ )) ;;
       *) break ;;
     esac
   done
   case $words[CURRENT-1] in
-    -t) (( CURRENT - 1 >= 2 )) && { compadd -- ${(f)"$(_beam_names BEAM_TV)"}; return; } ;;
-    -s) (( CURRENT - 1 >= 2 )) && { compadd -- ${(f)"$(_beam_names BEAM_SONOS)"}; return; } ;;
+    -t|--tv) (( CURRENT - 1 >= 2 )) && { compadd -- ${(f)"$(_beam_tvs)"}; return; } ;;
+    -s|--sonos) (( CURRENT - 1 >= 2 )) && { compadd -- ${(f)"$(_beam_speakers)"}; return; } ;;
   esac
   if (( i >= CURRENT )); then
     if [[ $PREFIX == -* ]]; then
       local -a opts
-      opts=('-t:the TV for this command' '-s:the Sonos speaker for this command' '--help:help')
+      opts=('-t:the TV for this command' '--tv:the TV for this command' '-s:the Sonos speaker for this command'
+        '--sonos:the Sonos speaker for this command' '--help:help')
       _describe -t options option opts
     else
       local -a scenes
@@ -185,8 +180,8 @@ _beam_main() {
 
   local sub=$words[i] n=$(( CURRENT - i ))
   case $sub in
-    use|forget) (( n == 1 )) && compadd -- ${(f)"$(_beam_names BEAM_TV)"} ;;
-    link) (( n == 1 )) && compadd -- ${(f)"$(_beam_names BEAM_SONOS)"} none ;;
+    use|forget) (( n == 1 )) && compadd -- ${(f)"$(_beam_tvs)"} ;;
+    link) (( n == 1 )) && compadd -- ${(f)"$(_beam_speakers)"} none ;;
     discover|status) compadd -- --json ;;
     vol) (( n == 1 )) && compadd up down ;;
     headless) (( n == 1 )) && compadd on off toggle ;;

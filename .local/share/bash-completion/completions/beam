@@ -23,23 +23,24 @@ _beam_cast_cmds="play add pause resume toggle seek next prev jump restart remove
 _beam_screen_cmds="on off toggle extend mirror audio headless status pair"
 _beam_screen_opts="--extend --mirror --audio --no-audio --mode --pos --scale"
 _beam_dlna_cmds="cast seek state volume mute"
+_beam_beam_dlna_cmds="status host vol volume mute unmute cast"  # beam tv, on a casting-only TV
 _beam_cmds="setup tvs speakers use link forget discover status tv sonos vol mute unmute cast seek
   videos gui screen headless devmode wait-tv firewall scenes mpris menu"
 
 _beam_config() { printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/beam/config"; }
 
-# Names set up in the config: _beam_names BEAM_TV (TVs) or BEAM_SONOS (speakers)
-_beam_names() {
-  local f
-  f=$(_beam_config)
-  [[ -r $f ]] || return 0
-  awk -v p="$1" '
-    { sub(/^[ \t]*(export[ \t]+)?/, "") }
-    index($0, p "_") == 1 && match($0, /^[A-Za-z0-9_]+=/) {
-      n = substr($0, length(p) + 2, RLENGTH - length(p) - 2)
-      if (n != "" && n != "KIND" && n != "HOST") print n
-    }' "$f"
+# Beam's own settings tool, next to the beam on PATH, with the Python beam uses. It reads
+# the config and what the tools learned, the way beam does: _beam_settings tvs, ...
+_beam_settings() {
+  local b py
+  b=$(command -v beam) || return 1
+  b=$(readlink -f "$b" 2>/dev/null || printf '%s' "$b")
+  py=$(sed -n 's/^PYTHON=\${BEAM_PYTHON:-\([^}]*\)}.*/\1/p' "$b" 2>/dev/null)
+  "${BEAM_PYTHON:-${py:-python3}}" -B "${b%/*}/../share/beam/tvcommon.py" "$@" 2>/dev/null
 }
+
+_beam_tvs() { _beam_settings tvs | awk '{ sub(/^\*/, ""); print $1 }'; }
+_beam_speakers() { _beam_settings speakers | awk '{ print $1 }'; }
 
 _beam_scenes() {
   local d f
@@ -47,20 +48,16 @@ _beam_scenes() {
   for f in "$d"/*; do [[ -f $f ]] && printf '%s\n' "${f##*/}"; done
 }
 
-# The command that controls TV $1 (or the current one): lgtv, samsungtv or androidtv
+# The command for the TV `beam tv` talks to (by name, prefix or kind; or the current one):
+# lgtv, samsungtv, androidtv, or beam_dlna for a TV set up for casting only
 _beam_tv_tool() {
-  local name="${1:-${BEAM_TV:-}}" f kind=""
-  f=$(_beam_config)
-  if [[ -z $name && -r $f ]]; then
-    name=$(sed -n 's/^[[:space:]]*\(export[[:space:]]*\)\{0,1\}BEAM_TV=["'\'']\{0,1\}\([A-Za-z0-9_]*\).*/\2/p' "$f" | tail -1)
-  fi
-  if [[ -n $name && -r $f ]]; then
-    kind=$(sed -n "s/^[[:space:]]*\(export[[:space:]]*\)\{0,1\}BEAM_TV_${name}=[\"']\{0,1\}\([a-z]*\).*/\2/p" "$f" | tail -1)
-  fi
-  case ${kind:-lg} in
-    lg) echo lgtv ;;
+  local kind
+  kind=$(_beam_settings env --tv "${1:-}" | sed -n "s/^BEAM_TV_KIND='\{0,1\}\([a-z]*\).*/\1/p")
+  case $kind in
+    lg|'') echo lgtv ;;
     samsung) echo samsungtv ;;
     androidtv) echo androidtv ;;
+    dlna) echo beam_dlna ;;
   esac
 }
 
@@ -68,6 +65,13 @@ _beam_reply() { # words to offer for the current word
   local w
   COMPREPLY=()
   while IFS= read -r w; do [[ -n $w ]] && COMPREPLY+=("$w"); done < <(compgen -W "$1" -- "$_beam_cur")
+}
+
+_beam_reply_lines() { # add the lines of $1 that start with the current word, spaces and all
+  local w cur=${_beam_cur//\\/}
+  while IFS= read -r w; do
+    [[ -n $w && $w == "$cur"* ]] && COMPREPLY+=("$(printf '%q' "$w")")
+  done <<<"$1"
 }
 
 # Complete tool $1 whose subcommand is at COMP_WORDS[$2]. An empty reply falls back to file names.
@@ -90,7 +94,7 @@ _beam_tool() {
         vol) ((n == 1)) && _beam_reply "up down" ;;
         screen) ((n == 1)) && _beam_reply "off on" ;;
         type) _beam_reply "--enter" ;;
-        gridtype) _beam_reply "--replace" ;;
+        gridtype) ((n == 1)) && _beam_reply "--replace" ;;
         devmode) ((n == 1)) && _beam_reply "renew status fetch set gui" ;;
       esac ;;
     cast)
@@ -111,10 +115,12 @@ _beam_tool() {
         toggle) _beam_reply "--audio --no-audio" ;;
         on|extend|mirror|-*) _beam_reply "$_beam_screen_opts" ;;
       esac ;;
-    dlna)
-      case $sub in
-        mute) ((n == 2)) && _beam_reply "on off" ;;
-      esac ;;
+    dlna) # dlna <command> <host> ...: no file names for the host
+      if ((n == 1)); then
+        compopt +o default +o bashdefault 2>/dev/null
+      elif [[ $sub == mute ]] && ((n == 2)); then
+        _beam_reply "on off"
+      fi ;;
   esac
 }
 
@@ -126,28 +132,34 @@ _beam() {
     lgtv|samsungtv|androidtv|cast|tv-screen|dlna) _beam_tool "$cmd" 1; return ;;
   esac
 
-  # beam [-t TV] [-s SONOS] <command> ...
+  # beam [-t|--tv TV] [-s|--sonos SONOS] <command> ...; the last -t counts, as in beam
   case ${COMP_WORDS[COMP_CWORD-1]} in
-    -t) ((COMP_CWORD > 1)) && { _beam_reply "$(_beam_names BEAM_TV)"; return; } ;;
-    -s) ((COMP_CWORD > 1)) && { _beam_reply "$(_beam_names BEAM_SONOS)"; return; } ;;
+    -t|--tv) ((COMP_CWORD > 1)) && { _beam_reply "$(_beam_tvs)"; return; } ;;
+    -s|--sonos) ((COMP_CWORD > 1)) && { _beam_reply "$(_beam_speakers)"; return; } ;;
   esac
   i=1
   while ((i < COMP_CWORD)); do
     case ${COMP_WORDS[i]} in
-      -t) tv=${COMP_WORDS[i+1]}; i=$((i + 2)) ;;
-      -s) i=$((i + 2)) ;;
+      -t|--tv) tv=${COMP_WORDS[i+1]}; i=$((i + 2)) ;;
+      --tv=*) tv=${COMP_WORDS[i]#*=}; i=$((i + 1)) ;;
+      -s|--sonos) i=$((i + 2)) ;;
       -*) i=$((i + 1)) ;;
       *) break ;;
     esac
   done
   if ((i >= COMP_CWORD)); then
-    if [[ $_beam_cur == -* ]]; then _beam_reply "-t -s --help"; else _beam_reply "$_beam_cmds $(_beam_scenes)"; fi
+    if [[ $_beam_cur == -* ]]; then
+      _beam_reply "-t -s --tv --sonos --help"
+    else
+      _beam_reply "$_beam_cmds"
+      _beam_reply_lines "$(_beam_scenes)"
+    fi
     return
   fi
   local n=$((COMP_CWORD - i))
   case ${COMP_WORDS[i]} in
-    use|forget) ((n == 1)) && _beam_reply "$(_beam_names BEAM_TV)" ;;
-    link) ((n == 1)) && _beam_reply "$(_beam_names BEAM_SONOS) none" ;;
+    use|forget) ((n == 1)) && _beam_reply "$(_beam_tvs)" ;;
+    link) ((n == 1)) && _beam_reply "$(_beam_speakers) none" ;;
     discover|status) _beam_reply "--json" ;;
     vol) ((n == 1)) && _beam_reply "up down" ;;
     headless) ((n == 1)) && _beam_reply "on off toggle" ;;
@@ -158,7 +170,7 @@ _beam() {
     tv)
       local tool
       tool=$(_beam_tv_tool "$tv")
-      [[ -n $tool ]] && _beam_tool "$tool" $((i + 1))
+      _beam_tool "$tool" $((i + 1))
       ;;
   esac
 }
