@@ -6,7 +6,8 @@
 
 <p align="center">
   <b>Your computer is the remote.</b><br>
-  Control the TV, cast videos to it, and use it as a wireless 4K screen, from the terminal, your Linux desktop's bar, or the Mac's menu bar.
+  Control the TV, cast videos to it, and use it as a wireless 4K screen, from the terminal, your Linux desktop's bar, or the Mac's menu bar.<br>
+  <a href="https://eyadsibai.github.io/beam-tv/">eyadsibai.github.io/beam-tv</a>
 </p>
 
 <p align="center">

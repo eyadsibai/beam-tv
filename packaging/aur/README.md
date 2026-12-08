@@ -16,3 +16,5 @@ cp PKGBUILD beam-tv.install /tmp/aur-pkg/
 cd /tmp/aur-pkg && makepkg --printsrcinfo > .SRCINFO
 git add PKGBUILD beam-tv.install .SRCINFO && git commit -m "Update" && git push
 ```
+
+On `main`, the [AUR workflow](../../.github/workflows/aur.yml) does this for you whenever this folder changes, once the `AUR_SSH_PRIVATE_KEY` secret is set. Pull requests that touch it check that the package builds.
