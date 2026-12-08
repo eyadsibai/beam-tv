@@ -2,6 +2,7 @@
 and speaker names from the config. bash is checked by running its completion function;
 fish and zsh when they're installed."""
 
+import ast
 import os
 import pathlib
 import re
@@ -25,10 +26,15 @@ BEAM_SONOS_arc=192.168.1.40
 
 def help_subcommands(tool):
     """The subcommands a tool's --help lists: `  lgtv on | off`, `  lgtv play|pause|stop`, ..."""
-    # check=False: some print their help on stderr with a non-zero status
-    out = subprocess.run([str(BIN / tool), "--help"], capture_output=True, text=True, timeout=120, check=False)
+    source = (BIN / tool).read_text(encoding="utf-8")
+    if source.startswith("#!/usr/bin/env bash"):
+        # check=False: the help may come on stderr with a non-zero status
+        out = subprocess.run([str(BIN / tool), "--help"], capture_output=True, text=True, timeout=60, check=False)
+        text = out.stdout + out.stderr
+    else:  # the Python tools' help is their docstring; running them would need uv and their libraries
+        text = ast.get_docstring(ast.parse(source))
     found = set()
-    for line in (out.stdout + out.stderr).splitlines():
+    for line in text.splitlines():
         words = line.split()
         if not line.startswith(f"  {tool} ") or len(words) < 2 or words[1][0] in "[<-":
             continue
@@ -126,7 +132,7 @@ class Completions(unittest.TestCase):
         text = f.read_text()
         for tool in TOOLS:
             with self.subTest(tool=tool):
-                block = (re.search(r"\n_beam_main\(\) \{(.*?)\n  \)", text, re.S) if tool == "beam"
+                block = (re.search(r"\n_beam_main\(\) \{.*?cmds=\((.*?)\)\n", text, re.S) if tool == "beam"
                          else re.search(rf"\n    {re.escape(tool)}\)(.*?);;", text, re.S)).group(1)
                 if tool in ("lgtv", "samsungtv", "androidtv"):
                     block += " play pause stop ff rew"  # from $media

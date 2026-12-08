@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # bash completion for Beam: beam, lgtv, samsungtv, androidtv, cast, tv-screen and dlna.
 #
 # bash-completion loads it by itself from ~/.local/share/bash-completion/completions/
@@ -75,7 +76,8 @@ _beam_tool() {
   n=$((COMP_CWORD - i)) # how far past the subcommand the cursor is
   if ((n == 0)); then
     case $tool in
-      tv-screen) [[ $_beam_cur == -* ]] && _beam_reply "$_beam_screen_opts" || _beam_reply "$_beam_screen_cmds" ;;
+      tv-screen)
+        if [[ $_beam_cur == -* ]]; then _beam_reply "$_beam_screen_opts"; else _beam_reply "$_beam_screen_cmds"; fi ;;
       *) var="_beam_${tool//-/_}_cmds"; _beam_reply "${!var}" ;;
     esac
     return
@@ -103,7 +105,8 @@ _beam_tool() {
       esac
       case $sub in
         audio) ((n == 1)) && _beam_reply "tv local toggle" ;;
-        headless) ((n == 1)) && [[ $_beam_cur != -* ]] && _beam_reply "on off toggle" || _beam_reply "--mode --pos --scale" ;;
+        headless)
+          if ((n == 1)) && [[ $_beam_cur != -* ]]; then _beam_reply "on off toggle"; else _beam_reply "--mode --pos --scale"; fi ;;
         status) _beam_reply "--json" ;;
         toggle) _beam_reply "--audio --no-audio" ;;
         on|extend|mirror|-*) _beam_reply "$_beam_screen_opts" ;;
