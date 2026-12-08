@@ -228,9 +228,12 @@ When `BEAM_SONOS` is unset, `beam vol` / `mute` / `unmute` control the TV's own 
 A scene is a file in `~/.config/beam/scenes/` with one `beam` command per line; run it with `beam <name>`. See [`examples/scenes/movie`](examples/scenes/movie):
 
 ```sh
-mkdir -p ~/.config/beam/scenes && cp ~/dev/beam-tv/examples/scenes/movie ~/.config/beam/scenes/
+mkdir -p ~/.config/beam/scenes
+cp ~/dev/beam-tv/examples/scenes/movie ~/.config/beam/scenes/   # from a source checkout
 beam movie
 ```
+
+The packages carry the examples too: `/usr/share/beam-tv/examples` from the AUR, `$(brew --prefix)/share/beam-tv/examples` from Homebrew.
 
 ### Keys, the menu and the media keys
 
@@ -255,9 +258,16 @@ Anything the widget does can be bound the same way, with `omarchy-shell eyad.bea
 
 The **TV** submenu in the Omarchy menu (Super+Space) has the remote, casting, power, the wireless screen, setup and, when they apply, LG Developer Mode and the firewall. `beam menu install` / `beam menu remove` add or take it away (it lives in `~/.config/omarchy/extensions/omarchy-menu.jsonc`, between marker comments).
 
-**Media keys.** While something plays on the TV (an app like YouTube or Netflix is open) or is being cast, it shows up as a media player named after your TV: play/pause, next and previous on the keyboard, and Omarchy's media widget, control it. When nothing plays on the TV it disappears, so the keys go back to the laptop. The bar widget runs this (`beam mpris`) for you; turn it off with the widget's *Media keys control the TV* setting. Without Omarchy, run it as a user service:
+**Media keys.** While something plays on the TV (an app like YouTube or Netflix is open) or is being cast, it shows up as a media player named after your TV: play/pause, next and previous on the keyboard, and Omarchy's media widget, control it. When nothing plays on the TV it disappears, so the keys go back to the laptop. The bar widget runs this (`beam mpris`) for you; turn it off with the widget's *Media keys control the TV* setting. Without Omarchy, run it as a user service. The AUR package installs one, so there just enable it:
 
 ```sh
+systemctl --user enable --now beam-mpris.service
+```
+
+From a source checkout, copy it in first:
+
+```sh
+mkdir -p ~/.config/systemd/user
 cp ~/dev/beam-tv/examples/systemd/beam-mpris.service ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now beam-mpris.service
 ```
@@ -287,7 +297,15 @@ LG, Samsung and Android TVs don't say whether an app is playing or paused, so fo
 
 ### Keeping LG Developer Mode alive
 
-Sideloaded apps on LG TVs stop working when the 1000-hour Developer Mode session expires. First save the TV's Developer Mode token, either with `lgtv devmode fetch` (reads it over SSH; set up webOS Dev Manager first, `lgtv devmode gui`) or `lgtv devmode set <token>`. When `lgtv devmode status` shows the session, install the weekly renewal timer:
+Sideloaded apps on LG TVs stop working when the 1000-hour Developer Mode session expires. First save the TV's Developer Mode token, either with `lgtv devmode fetch` (reads it over SSH; set up webOS Dev Manager first, `lgtv devmode gui`) or `lgtv devmode set <token>`. When `lgtv devmode status` shows the session, install the weekly renewal timer. The AUR package installs it, so there just enable it:
+
+```sh
+systemctl --user enable --now lgtv-devmode-renew.timer
+```
+
+(A copy in `~/.config/systemd/user/` from an earlier source install would override the package's and run a `beam` that's no longer there: remove it, `rm ~/.config/systemd/user/lgtv-devmode-renew.*`, then `systemctl --user daemon-reload`.)
+
+From a source checkout, copy the units in first:
 
 ```sh
 mkdir -p ~/.config/systemd/user
@@ -295,7 +313,7 @@ cp ~/dev/beam-tv/examples/systemd/lgtv-devmode-renew.* ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now lgtv-devmode-renew.timer
 ```
 
-On a Mac, the same with launchd:
+On a Mac, the same with launchd (with Homebrew, the file is in `$(brew --prefix)/share/beam-tv/examples/launchd/`):
 
 ```sh
 mkdir -p ~/Library/LaunchAgents
