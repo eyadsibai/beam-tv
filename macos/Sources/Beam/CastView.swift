@@ -74,6 +74,7 @@ struct CastView: View {
                     .font(.title3).foregroundStyle(.secondary)
             } else {
                 Thumbnail(path: playingVideo?.thumb ?? "", playing: false)
+                    .frame(maxWidth: .infinity)
                     .aspectRatio(16 / 9, contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                 Text(caster.title).font(.title3.bold()).lineLimit(2)
