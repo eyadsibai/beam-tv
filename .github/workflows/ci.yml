@@ -13,10 +13,10 @@ jobs:
       - uses: astral-sh/setup-uv@v6
 
       - name: Shellcheck
-        run: shellcheck .local/bin/media .local/bin/tv-screen install.sh
+        run: shellcheck .local/bin/beam .local/bin/tv-screen install.sh
 
       - name: Ruff
-        run: uvx ruff check .local/bin/cast .local/bin/dlna .local/bin/lgtv .local/bin/samsungtv .local/share/media/ tests/
+        run: uvx ruff check .local/bin/cast .local/bin/dlna .local/bin/lgtv .local/bin/samsungtv .local/share/beam/ tests/
 
       # Quickshell's modules aren't available here, so qmllint can't resolve types;
       # qmlformat still parses every file and fails on syntax errors.
@@ -34,16 +34,16 @@ jobs:
           home=$(mktemp -d)
           mkdir -p "$home/.config/omarchy"
           HOME=$home ./install.sh
-          test -L "$home/.local/bin/lgtv" && test -L "$home/.local/share/media/lggrid.py"
+          test -L "$home/.local/bin/lgtv" && test -L "$home/.local/share/beam/lggrid.py"
           # The plugin is a copy (omarchy plugin validate refuses symlinks), with the menu block
-          plugin="$home/.config/omarchy/plugins/eyad.media"
+          plugin="$home/.config/omarchy/plugins/eyad.beam"
           test -f "$plugin/manifest.json" && test -f "$plugin/i18n/en.json"
           test -z "$(find "$plugin" -type l)"
-          grep -q '>>> omarchy-tv-remote' "$home/.config/omarchy/extensions/omarchy-menu.jsonc"
+          grep -q '>>> beam-tv' "$home/.config/omarchy/extensions/omarchy-menu.jsonc"
           HOME=$home ./install.sh
           HOME=$home ./install.sh --uninstall
           test -z "$(find "$home" -type l)" && test ! -e "$plugin"
-          ! grep -q 'omarchy-tv-remote' "$home/.config/omarchy/extensions/omarchy-menu.jsonc"
+          ! grep -q 'beam-tv' "$home/.config/omarchy/extensions/omarchy-menu.jsonc"
 
       - name: Unit tests
         run: python3 -B -m unittest discover -s tests -v

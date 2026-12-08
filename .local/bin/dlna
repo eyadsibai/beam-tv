@@ -13,7 +13,7 @@
 
 The TV fetches the file from this machine on TCP port $DLNA_PORT (default 8765) and
 answers discovery on UDP to the same port, so a firewall must allow both:
-  sudo ufw allow from <tv-ip> to any port 8765      (or just: media firewall)
+  sudo ufw allow from <tv-ip> to any port 8765      (or just: beam firewall)
 """
 import glob
 import http.server
@@ -31,10 +31,10 @@ import urllib.request
 from xml.sax.saxutils import escape
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "share", "media"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "share", "beam"))
 import tvcommon  # noqa: E402
 
-PORT = int(os.environ.get("DLNA_PORT", "8765"))
+PORT = int(tvcommon.setting("DLNA_PORT", "8765"))
 FETCHED = threading.Event()  # set when the TV requests the file
 AVT = "urn:schemas-upnp-org:service:AVTransport:1"
 RC = "urn:schemas-upnp-org:service:RenderingControl:1"
@@ -60,7 +60,7 @@ def find_service(host, st):
     except TimeoutError:
         s.close()
         die(f"{host} didn't answer DLNA discovery. Is the TV on? If it is, the firewall is\n"
-            f"probably dropping the reply. Fix it once with:  media firewall")
+            f"probably dropping the reply. Fix it once with:  beam firewall")
     s.close()
     m = re.search(r"(?im)^location:\s*(\S+)", data)
     if not m:
@@ -203,7 +203,7 @@ def cast(host, path, subs=None):
             time.sleep(1)
         if not FETCHED.is_set():
             print(f"\nThe TV hasn't fetched the file after 60s. The firewall is probably blocking it.\n"
-                  f"Fix it once with:  media firewall   (or: sudo ufw allow from {host} to any port {PORT})\n"
+                  f"Fix it once with:  beam firewall   (or: sudo ufw allow from {host} to any port {PORT})\n"
                   f"Still waiting; Ctrl-C to stop.", flush=True)
         # Follow playback; once the TV has stopped (the video ended, or another app took over)
         # for a few seconds in a row, we're done.

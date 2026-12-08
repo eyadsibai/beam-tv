@@ -18,19 +18,24 @@
 #   tv-screen status [--json]  current state: off, extend or mirror, and whether Moonlight is connected
 #   tv-screen pair             open Sunshine's pairing UI (https://localhost:47990)
 #
-# Defaults (override in ~/.config/media/config or the environment):
+# Defaults (override in ~/.config/beam/config or the environment):
 #   TV_SCREEN_MODE=3840x2160@60   TV_SCREEN_POS=auto-right   TV_SCREEN_SCALE=2
 #   TV_SCREEN_AUDIO=tv            (tv streams audio to Moonlight/Sonos; local keeps laptop speakers)
 #   TV_SCREEN_LAYOUT=extend       (or mirror)
 set -euo pipefail
 
-CONF="${XDG_CONFIG_HOME:-$HOME/.config}/media/config"
-env_tv="${MEDIA_TV:-}"
+BEAM_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/beam"
+CONF="$BEAM_DIR/config"
+LEARNED="${XDG_STATE_HOME:-$HOME/.local/state}/beam/learned"
+[[ -d $BEAM_DIR ]] || python3 -B "$(dirname "$(readlink -f "$0")")/../share/beam/tvcommon.py" migrate
+env_tv="${BEAM_TV:-}"
 env_smode="${TV_SCREEN_MODE:-}" env_spos="${TV_SCREEN_POS:-}" env_sscale="${TV_SCREEN_SCALE:-}"
 env_saudio="${TV_SCREEN_AUDIO:-}" env_slayout="${TV_SCREEN_LAYOUT:-}"
 # shellcheck source=/dev/null
+if [[ -f $LEARNED ]]; then source "$LEARNED"; fi
+# shellcheck source=/dev/null
 if [[ -f $CONF ]]; then source "$CONF"; fi
-MEDIA_TV="${env_tv:-${MEDIA_TV:-lg}}"
+BEAM_TV="${env_tv:-${BEAM_TV:-lg}}"
 TV_SCREEN_MODE="${env_smode:-${TV_SCREEN_MODE:-3840x2160@60}}"
 TV_SCREEN_POS="${env_spos:-${TV_SCREEN_POS:-auto-right}}"
 TV_SCREEN_SCALE="${env_sscale:-${TV_SCREEN_SCALE:-2}}"
@@ -318,7 +323,7 @@ current_audio_mode() {
 }
 
 ensure_tv_awake() {
-  [[ $MEDIA_TV == lg || $MEDIA_TV == lgtv ]] || return 0
+  [[ $BEAM_TV == lg || $BEAM_TV == lgtv ]] || return 0
   command -v lgtv >/dev/null || return 0
   local st end=$((SECONDS + 35))
   st="$(lgtv status 2>/dev/null || true)"
@@ -336,7 +341,7 @@ ensure_tv_awake() {
   done
 }
 
-is_lg() { [[ $MEDIA_TV == lg || $MEDIA_TV == lgtv ]] && command -v lgtv >/dev/null; }
+is_lg() { [[ $BEAM_TV == lg || $BEAM_TV == lgtv ]] && command -v lgtv >/dev/null; }
 
 # Open Moonlight on the TV straight into the stream. Moonlight only reads its launch
 # parameters when it starts, so one left open (on its "Offline" page after the last
@@ -363,7 +368,7 @@ launch_tv_moonlight() {
   fi
   wait_sunshine_ready
   if ! lgtv app "$MOONLIGHT_APP" "${params[@]}" >/dev/null 2>&1; then
-    echo "Install Moonlight on the TV with 'media devmode gui', then pair once at https://localhost:47990"
+    echo "Install Moonlight on the TV with 'beam devmode gui', then pair once at https://localhost:47990"
     return 0
   fi
   if [[ -z $uuid ]]; then
@@ -378,7 +383,7 @@ launch_tv_moonlight() {
     fi
     sleep 0.5
   done
-  echo "Moonlight opened on the TV but hasn't connected yet; if it shows Offline, check the firewall (media firewall)"
+  echo "Moonlight opened on the TV but hasn't connected yet; if it shows Offline, check the firewall (beam firewall)"
 }
 
 # Put back what the TV showed before the stream, instead of leaving Moonlight's Offline page.
@@ -515,7 +520,7 @@ cmd_headless() {
   else
     local out
     out="$(ensure_headless "$mode" "$pos" "$scale")"
-    echo "virtual screen $out active ($mode, scale $scale) — run 'media headless' again or 'media screen off' to remove it"
+    echo "virtual screen $out active ($mode, scale $scale) — run 'beam headless' again or 'beam screen off' to remove it"
   fi
 }
 

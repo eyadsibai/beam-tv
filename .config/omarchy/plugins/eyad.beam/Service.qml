@@ -4,8 +4,8 @@ import Quickshell.Io
 import qs.Commons as Commons
 
 // State and actions for the living-room widget. Everything goes through the
-// `media` command (~/.local/bin/media), so the widget follows MEDIA_TV and the
-// Sonos address in ~/.config/media/config like the terminal does.
+// `beam` command (~/.local/bin/beam), so the widget follows BEAM_TV and the
+// Sonos address in ~/.config/beam/config like the terminal does.
 Item {
   id: root
 
@@ -20,9 +20,9 @@ Item {
   property var scenes: []
   property string lastError: ""
   property string actionStatus: ""
-  // The `media` command isn't on PATH (the plugin was installed without the CLI tools).
+  // The `beam` command isn't on PATH (the plugin was installed without the CLI tools).
   property bool missingCli: false
-  // No TV has been set up yet (`media setup` never ran).
+  // No TV has been set up yet (`beam setup` never ran).
   readonly property bool needsSetup: loaded && setup.configured === false
   property var setup: ({})
 
@@ -37,7 +37,7 @@ Item {
   readonly property bool sonosReachable: sonos.reachable === true
   readonly property bool sonosMuted: sonos.muted === true
   // Volume is the Sonos's when one is set up (MEDIA_SONOS), else the TV's own speakers,
-  // the same as `media vol`.
+  // the same as `beam vol`.
   readonly property bool hasSonos: !!sonos.host
   readonly property bool volumeReachable: hasSonos ? sonosReachable : tvOn
   readonly property bool muted: hasSonos ? sonosMuted : tv.muted === true
@@ -84,7 +84,7 @@ Item {
   }
   property bool fastPolling: false
 
-  // `media mpris`: TV playback and casting as a desktop media player, so the media keys
+  // `beam mpris`: TV playback and casting as a desktop media player, so the media keys
   // and Omarchy's player widget control them. It only shows up while something plays
   // on the TV. Off with the "Media keys" setting.
   readonly property bool mediaKeys: !(settings && settings.mediaKeys === false)
@@ -92,9 +92,9 @@ Item {
   property bool mprisWaiting: false
   Process {
     id: mprisProcess
-    command: ["media", "mpris"]
+    command: ["beam", "mpris"]
     running: root.mediaKeys && !root.missingCli && !root.mprisWaiting && root.mprisFailures < 6
-    stderr: SplitParser { onRead: function(line) { console.log("eyad.media: " + line) } }
+    stderr: SplitParser { onRead: function(line) { console.log("eyad.beam: " + line) } }
     onExited: function(code) {
       // 0: another copy already runs it, or it was told to stop. Otherwise try again,
       // waiting longer each time, and give up after 6 failures.
@@ -196,7 +196,7 @@ Item {
     actionKind = kind || ""
     actionStatus = strings.t("service.running").arg(runningLabel)
     lastError = ""
-    actionProcess.command = ["media"].concat(args)
+    actionProcess.command = ["beam"].concat(args)
     actionProcess.running = true
   }
 
@@ -239,7 +239,7 @@ Item {
   }
   function runVolume(args) {
     if (volumeProcess.running) { _pendingVolume = args; return }
-    volumeProcess.command = ["media"].concat(args)
+    volumeProcess.command = ["beam"].concat(args)
     volumeProcess.running = true
   }
   property var _pendingVolume: null
@@ -360,7 +360,7 @@ Item {
   Process {
     id: statusProcess
     property bool exited: false
-    command: ["media", "status", "--json"]
+    command: ["beam", "status", "--json"]
     stdout: StdioCollector { id: statusOut; waitForEnd: true }
     onRunningChanged: {
       if (running) exited = false

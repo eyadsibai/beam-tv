@@ -15,7 +15,7 @@ import qs.Ui
 // A floating window (Hyprland's rule puts it bottom-right and pins it): move it
 // with Super+drag or by dragging its header; Super+W closes it.
 //
-// It holds one `media tv pipe` connection open while shown, so pointer moves
+// It holds one `beam tv pipe` connection open while shown, so pointer moves
 // don't start a process each.
 FloatingWindow {
   id: win
@@ -86,7 +86,7 @@ FloatingWindow {
   function wakeTv() {
     waking = true
     wakeGiveUp.restart()
-    run(["media", "tv", "on"])
+    run(["beam", "tv", "on"])
     send("wake")
   }
   // If it isn't up in 40 s (Wake-on-LAN off in the TV's settings, say), stop
@@ -106,7 +106,7 @@ FloatingWindow {
   // (or why it failed). The title is passed as $1, never pasted into the script.
   function takeShot() {
     run(["sh", "-c",
-         'if out=$(media tv shot 2>&1); then p=$(printf "%s\\n" "$out" | tail -n1); '
+         'if out=$(beam tv shot 2>&1); then p=$(printf "%s\\n" "$out" | tail -n1); '
          + 'wl-copy --type image/png < "$p" 2>/dev/null; notify-send -i "$p" "$1" "$p"; '
          + 'else notify-send -u critical "$1" "$(printf "%s\\n" "$out" | tail -n1)"; fi',
          "sh", strings.t("remote.shot")])
@@ -135,7 +135,7 @@ FloatingWindow {
     ytIndex = 0
     ytFailed = false
     ytStatus = strings.t("remote.yt.searching")
-    ytSearch.command = ["media", "tv", "ytsearch", q]
+    ytSearch.command = ["beam", "tv", "ytsearch", q]
     ytSearch.running = true
     leaveTextBox()
   }
@@ -149,7 +149,7 @@ FloatingWindow {
     ytStatus = status
     ytStatusClear.stop()
     ytPlay.running = false
-    ytPlay.command = ["media", "tv", "youtube", video]
+    ytPlay.command = ["beam", "tv", "youtube", video]
     ytPlay.running = true
   }
   // Outside the results the line is only news: let it go once it's old
@@ -277,7 +277,7 @@ FloatingWindow {
 
   Process {
     id: pipe
-    command: ["media", "tv", "pipe"]
+    command: ["beam", "tv", "pipe"]
     running: win.visible
     stdinEnabled: true
     stdout: SplitParser {
@@ -473,7 +473,7 @@ FloatingWindow {
               tooltipText: strings.t("remote.peek")
               foreground: win.foreground
               fontFamily: win.fontFamily
-              onClicked: win.run(["media", "tv", "peek"])
+              onClicked: win.run(["beam", "tv", "peek"])
             }
             ToggleSwitch {
               id: powerSwitch
@@ -930,7 +930,7 @@ FloatingWindow {
                 bordered: true
                 foreground: win.foreground
                 fontFamily: win.fontFamily
-                onClicked: win.run(["media", "tv", "app", modelData.app])
+                onClicked: win.run(["beam", "tv", "app", modelData.app])
               }
             }
           }

@@ -42,7 +42,7 @@ repo_files() {
   if (( dev )); then all_files; else all_files | grep -v "^$PLUGINS/" || true; fi
 }
 
-# The repo's plugin folders, e.g. .config/omarchy/plugins/eyad.media
+# The repo's plugin folders, e.g. .config/omarchy/plugins/eyad.beam
 repo_plugins() {
   all_files | sed -n "s|^\($PLUGINS/[^/]*\)/.*|\1|p" | LC_ALL=C sort -u
 }
@@ -52,6 +52,7 @@ repo_plugins() {
 link_dirs() {
   {
     repo_files | sed 's|/[^/]*$||'
+    echo .local/share/media  # where the shared modules lived before the rename to Beam
     for d in "$HOME"/.config/omarchy/plugins/*/; do [[ -d $d ]] && d=${d%/} && echo "${d#"$HOME"/}"; done
   } | LC_ALL=C sort -ru
 }
@@ -104,7 +105,7 @@ copy_plugin() {
 omarchy_menu() {
   [[ -d $HOME/.config/omarchy || -n ${OMARCHY_PATH:-} ]] || return 0
   command -v jq >/dev/null || return 0
-  "$src/.local/bin/media" menu "$1" || echo "couldn't update the Omarchy menu (media menu $1)" >&2
+  "$src/.local/bin/beam" menu "$1" || echo "couldn't update the Omarchy menu (beam menu $1)" >&2
 }
 
 backup_name() { # first of <file>.bak, <file>.bak.1, ... that's free
@@ -126,7 +127,7 @@ prune() {
       fi
     done < <(find "$HOME/$dir" -maxdepth 1 -type l -print0)
     case $dir in # only folders that are ours alone, never ~/.local/bin or ~/.config
-      .local/share/media|.config/omarchy/plugins/*) rmdir --ignore-fail-on-non-empty -- "$HOME/$dir" 2>/dev/null || true ;;
+      .local/share/beam|.local/share/media|.config/omarchy/plugins/*) rmdir --ignore-fail-on-non-empty -- "$HOME/$dir" 2>/dev/null || true ;;
     esac
   done < <(link_dirs)
 }
@@ -138,7 +139,7 @@ if [[ $mode == uninstall ]]; then
     if [[ -f $d/$MARKER ]] && plugin_ours "$d"; then rm -rf -- "$d"; echo "removed ${d#"$HOME"/}"; fi
   done
   omarchy_menu remove
-  echo "Uninstalled omarchy-tv-remote from $HOME (your ~/.config/media, lgtv and samsungtv settings are kept)"
+  echo "Uninstalled Beam from $HOME (your settings in ~/.config/beam are kept)"
   exit 0
 fi
 
@@ -201,9 +202,9 @@ omarchy_menu install
 if command -v omarchy-restart-shell >/dev/null 2>&1; then
   omarchy-restart-shell
 fi
-echo "Installed omarchy-tv-remote into $HOME"
-if command -v omarchy >/dev/null 2>&1 && ! omarchy plugin list --json 2>/dev/null | jq -e 'any(.[]; .id == "eyad.media" and .state == "enabled")' >/dev/null 2>&1; then
-  echo "Put the remote on the bar: omarchy plugin enable eyad.media"
+echo "Installed Beam into $HOME"
+if command -v omarchy >/dev/null 2>&1 && ! omarchy plugin list --json 2>/dev/null | jq -e 'any(.[]; .id == "eyad.beam" and .state == "enabled")' >/dev/null 2>&1; then
+  echo "Put the remote on the bar: omarchy plugin enable eyad.beam"
 fi
 (( dev )) || echo "After a git pull, run ./install.sh again to update the bar plugin."
 exit "$skipped"

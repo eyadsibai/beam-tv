@@ -7,7 +7,7 @@ import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / ".config" / "omarchy" / "plugins" / "eyad.media"
+PLUGIN = ROOT / ".config" / "omarchy" / "plugins" / "eyad.beam"
 I18N = PLUGIN / "i18n"
 # Keys are "<file>.<name>": panel, service, remote, cast.
 KEY = re.compile(r'"((?:panel|service|remote|cast)\.[A-Za-z0-9_.]+)"')

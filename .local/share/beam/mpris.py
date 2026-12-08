@@ -14,13 +14,13 @@ control what's on the TV:
     next/previous, stop, all through the cast service;
   - otherwise, while the TV is on with a media app in front (not the home
     screen, an HDMI input, or Moonlight): play/pause/stop and fast-forward /
-    rewind (as next / previous) through `media tv`.
+    rewind (as next / previous) through `beam tv`.
 
-The player (org.mpris.MediaPlayer2.omarchy_tv) is only on the bus while there's
+The player (org.mpris.MediaPlayer2.beam_tv) is only on the bus while there's
 something on the TV to control, so the laptop's own players keep the media keys
-the rest of the time. A second copy exits quietly. Settings come from the
-environment `media` exports: MEDIA_TV (dlna: casting only), MEDIA_SONOS (when
-set, volume isn't offered here, since `media vol` would change the Sonos).
+the rest of the time. A second copy exits quietly. Settings come from
+~/.config/beam/config (or the environment): BEAM_TV (dlna: casting only), BEAM_SONOS
+(when set, volume isn't offered here, since `beam vol` would change the Sonos).
 """
 # dbus-fast reads D-Bus signatures ("s", "b", "a{sv}") from annotations, which ruff takes for names
 # ruff: noqa: F821, F722
@@ -35,9 +35,11 @@ import time
 import urllib.parse
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import tvcommon  # noqa: E402
 
-BUS_NAME = "org.mpris.MediaPlayer2.omarchy_tv"
-LOCK_NAME = "io.github.omarchytvremote.MprisBridge"  # held for life: one bridge per session
+BUS_NAME = "org.mpris.MediaPlayer2.beam_tv"
+LOCK_NAME = "io.github.beamtv.MprisBridge"  # held for life: one bridge per session
 OBJECT_PATH = "/org/mpris/MediaPlayer2"
 NO_TRACK = "/org/mpris/MediaPlayer2/TrackList/NoTrack"
 
@@ -100,7 +102,7 @@ def is_media_app(app_id):
 
 
 def parse_tv_status(text, rc):
-    """`media tv status` output ("power: Active", "app: netflix", "volume: 12 (muted)",
+    """`beam tv status` output ("power: Active", "app: netflix", "volume: 12 (muted)",
     "tv: Name") and exit code -> {reachable, on, app, name, volume, muted}."""
     fields = {}
     for line in str(text or "").splitlines():
@@ -113,7 +115,7 @@ def parse_tv_status(text, rc):
     reachable = rc == 0
     return {
         "reachable": reachable,
-        # same rule as `media status --json`: Quick Start+ standby still answers
+        # same rule as `beam status --json`: Quick Start+ standby still answers
         "on": reachable and not re.search(r"standby|suspend|off$", power, re.I),
         "app": fields.get("app", ""),
         "name": fields.get("tv", "").strip(),
@@ -147,7 +149,7 @@ def decide(cast, tv, backend="lg", assumed="Playing", sonos=False):
             "status": "Paused" if state == "paused" else "Playing",
             "title": str(cast.get("title") or os.path.basename(src) or "Casting"),
             "artist": tv.get("name") or "TV",
-            "track": f"/org/omarchy_tv/cast/{max(0, int(index))}",
+            "track": f"/org/beam_tv/cast/{max(0, int(index))}",
             "length": max(0, int(cast.get("duration") or 0)) * 1_000_000,
             "position": max(0, int(cast.get("position") or 0)) * 1_000_000,
             "url": url,
@@ -163,7 +165,7 @@ def decide(cast, tv, backend="lg", assumed="Playing", sonos=False):
         "status": assumed,
         "title": pretty_app(tv.get("app")) or "TV",
         "artist": tv.get("name") or "TV",
-        "track": "/org/omarchy_tv/tv",
+        "track": "/org/beam_tv/tv",
         "length": 0,
         "position": 0,
         "url": "",
@@ -186,7 +188,7 @@ def metadata_fields(view):
 
 
 def tv_command(action, assumed):
-    """MPRIS action -> (`media tv` verb, the playback status to assume after it)."""
+    """MPRIS action -> (`beam tv` verb, the playback status to assume after it)."""
     if action == "PlayPause":
         action = "Pause" if assumed == "Playing" else "Play"
     return {
@@ -216,7 +218,7 @@ class Backoff:
 
 
 def sibling(name):
-    """Our own copy of a command (bin/ next to share/media), else whatever's on PATH."""
+    """Our own copy of a command (bin/ next to share/beam), else whatever's on PATH."""
     path = os.path.normpath(os.path.join(HERE, "..", "..", "bin", name))
     return path if os.access(path, os.X_OK) else (shutil.which(name) or name)
 
@@ -224,7 +226,7 @@ def sibling(name):
 # ---------- the bridge ----------
 
 def log(*a):
-    print("media mpris:", *a, file=sys.stderr, flush=True)
+    print("beam mpris:", *a, file=sys.stderr, flush=True)
 
 
 async def run():
@@ -233,11 +235,11 @@ async def run():
     from dbus_fast.constants import NameFlag, PropertyAccess
     from dbus_fast.service import ServiceInterface, dbus_property, method, signal as dbus_signal
 
-    backend = (os.environ.get("MEDIA_TV") or "lg").lower()
+    backend = tvcommon.tv_brand()
     backend = {"lgtv": "lg", "samsungtv": "samsung", "other": "dlna"}.get(backend, backend)
-    sonos = bool(os.environ.get("MEDIA_SONOS"))
-    media, cast_bin = sibling("media"), sibling("cast")
-    fake_tv = os.environ.get("MEDIA_MPRIS_FAKE_TV")  # status text to use instead of asking the TV (testing)
+    sonos = bool(tvcommon.setting("BEAM_SONOS"))
+    beam, cast_bin = sibling("beam"), sibling("cast")
+    fake_tv = os.environ.get("BEAM_MPRIS_FAKE_TV")  # status text to use instead of asking the TV (testing)
 
     bus = await MessageBus(bus_type=BusType.SESSION).connect()
     if await bus.request_name(LOCK_NAME, NameFlag.DO_NOT_QUEUE) != RequestNameReply.PRIMARY_OWNER:
@@ -272,7 +274,7 @@ async def run():
             spawn(call(cast_bin, cast_command(action)))
         else:
             verb, st["assumed"] = tv_command(action, st["assumed"])
-            spawn(call(media, "tv", verb))
+            spawn(call(beam, "tv", verb))
             update()
             tv_wake.set()
 
@@ -283,7 +285,7 @@ async def run():
         @method()
         def Raise(self):
             if shutil.which("omarchy-shell"):
-                spawn(call("omarchy-shell", "eyad.media", "remote"))
+                spawn(call("omarchy-shell", "eyad.beam", "remote"))
 
         @method()
         def Quit(self):
@@ -393,7 +395,7 @@ async def run():
         def Volume(self, value: "d"):
             view = st["view"]
             if view and view["volume"] is not None:
-                spawn(call(media, "vol", str(round(max(0.0, min(1.0, value)) * 100))))
+                spawn(call(beam, "vol", str(round(max(0.0, min(1.0, value)) * 100))))
 
         @dbus_property(access=PropertyAccess.READ)
         def Position(self) -> "x":
@@ -532,7 +534,7 @@ async def run():
             else:
                 text, rc = "", 1
                 try:
-                    p = await asyncio.create_subprocess_exec(media, "tv", "status", stdin=asyncio.subprocess.DEVNULL,
+                    p = await asyncio.create_subprocess_exec(beam, "tv", "status", stdin=asyncio.subprocess.DEVNULL,
                                                              stdout=asyncio.subprocess.PIPE,
                                                              stderr=asyncio.subprocess.DEVNULL)
                     out, _ = await asyncio.wait_for(p.communicate(), 20)
@@ -540,7 +542,7 @@ async def run():
                 except TimeoutError:
                     p.kill()
                 except OSError as e:
-                    log("can't run media:", e)
+                    log("can't run beam:", e)
             st["tv"] = parse_tv_status(text, rc)
             update()
             if st["tv"]["on"]:

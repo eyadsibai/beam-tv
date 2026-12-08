@@ -22,7 +22,8 @@
   samsungtv cast <file>        play a local video file on the TV (DLNA)
   samsungtv host               print the TV's address
 
-Not available on Samsung: notify, screen. Config and token live in ~/.config/samsungtv/.
+Not available on Samsung: notify, screen. Settings live in ~/.config/beam/config, the pairing
+token beside it.
 SAMSUNGTV_HOST overrides the TV address.
 """
 import ipaddress
@@ -36,12 +37,11 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "share" / "media"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "share" / "beam"))
 import tvcommon  # noqa: E402
 
-CONF_DIR = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", pathlib.Path.home() / ".config")) / "samsungtv"
-CONFFILE = CONF_DIR / "config.json"
-TOKEN = CONF_DIR / "token"
+TOKEN = tvcommon.secret_file("samsung-token")
+CONF_DIR = TOKEN.parent
 
 # samsungtvws writes the pairing token with the process umask: keep everything we create private
 os.umask(0o077)
@@ -74,12 +74,11 @@ def die(msg):
 
 
 def load_conf():
-    return tvcommon.read_json(CONFFILE)
+    return tvcommon.tv_conf("samsung")
 
 
-def save_conf(**kw):
-    conf = load_conf() | {k: v for k, v in kw.items() if v}
-    tvcommon.write_json(CONFFILE, conf, indent=2)
+def save_conf(host=None, mac=None):
+    tvcommon.save_tv_conf("samsung", host=host, mac=mac)
 
 
 def host():
@@ -102,7 +101,7 @@ def connect():
     from samsungtvws import SamsungTVWS
     logging.disable(logging.WARNING)
     CONF_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return SamsungTVWS(host=host(), port=8002, token_file=str(TOKEN), name="media",
+    return SamsungTVWS(host=host(), port=8002, token_file=str(TOKEN), name="Beam",
                        timeout=10, key_press_delay=0.2)
 
 
@@ -141,7 +140,7 @@ def cmd_find(args):
 
 def cmd_pair(args):
     if args:
-        save_conf(host=args[0])
+        tvcommon.use_tv("samsung", args[0])
     info = device_info(host())
     if not info:
         die(f"{host()} doesn't look like a Samsung TV that's on")
@@ -331,6 +330,7 @@ def main():
         return print(__doc__.strip())
     if argv[0] not in COMMANDS:
         die(f"unknown command {argv[0]!r}; see: samsungtv --help")
+    tvcommon.migrate()
     tighten_saved_credentials()
     COMMANDS[argv[0]](argv[1:])
 

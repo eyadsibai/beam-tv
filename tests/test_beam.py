@@ -16,10 +16,14 @@ from importlib.machinery import SourceFileLoader
 from unittest import mock
 
 sys.dont_write_bytecode = True
+# Never read or migrate the real settings: every test sees an empty config and state.
+_SANDBOX = tempfile.mkdtemp(prefix="beam-tests-")
+os.environ["XDG_CONFIG_HOME"] = os.path.join(_SANDBOX, "config")
+os.environ["XDG_STATE_HOME"] = os.path.join(_SANDBOX, "state")
 
 MEDIA_ROOT = pathlib.Path(__file__).resolve().parents[1]
 BIN_DIR = MEDIA_ROOT / ".local" / "bin"
-SHARE_DIR = MEDIA_ROOT / ".local" / "share" / "media"
+SHARE_DIR = MEDIA_ROOT / ".local" / "share" / "beam"
 sys.path.insert(0, str(SHARE_DIR))
 
 import discover  # noqa: E402
@@ -295,12 +299,12 @@ class PrivateFileTests(unittest.TestCase):
 class LgtvSsapTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        conf = pathlib.Path(self.tmp.name) / "lgtv"
-        self.patches = [mock.patch.object(lgtv_mod, "CONF_DIR", conf),
-                        mock.patch.object(lgtv_mod, "KEYFILE", conf / "client-key")]
+        conf = pathlib.Path(self.tmp.name) / "beam"
+        self.patches = [mock.patch.object(lgtv_mod, "KEYFILE", conf / "lg-client-key"),
+                        mock.patch.object(tvcommon, "config_dir", lambda: conf)]
         for p in self.patches:
             p.start()
-        self.keyfile = conf / "client-key"
+        self.keyfile = conf / "lg-client-key"
 
     def tearDown(self):
         for p in self.patches:
@@ -498,9 +502,9 @@ class CastQueueTests(unittest.TestCase):
 
 
 class ExampleTests(unittest.TestCase):
-    def test_example_scenes_use_only_media_commands(self):
-        media = (BIN_DIR / "media").read_text()
-        body = media[media.index("\nmain() {"):]
+    def test_example_scenes_use_only_beam_commands(self):
+        beam = (BIN_DIR / "beam").read_text()
+        body = beam[beam.index("\nmain() {"):]
         commands = {c for label in re.findall(r"^    ([a-z|-]+)\)", body, re.M) for c in label.split("|")}
         self.assertIn("tv", commands)
         for scene in (MEDIA_ROOT / "examples" / "scenes").iterdir():
@@ -572,3 +576,128 @@ class DiscoverTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SettingsTests(unittest.TestCase):
+    """~/.config/beam/config: one file, shell syntax, and the move from the old layout."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = pathlib.Path(self.tmp.name)
+        self.cfg, self.state = root / "config", root / "state"
+        self.env = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.cfg), "XDG_STATE_HOME": str(self.state)})
+        self.env.start()
+        for k in ("BEAM_TV", "BEAM_TV_HOST", "BEAM_SONOS", "DLNA_PORT"):
+            os.environ.pop(k, None)
+
+    def tearDown(self):
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def write(self, rel, text):
+        p = self.cfg / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+        return p
+
+    def test_parse_reads_what_the_shell_reads(self):
+        got = tvcommon.parse_settings(
+            "# a comment\nBEAM_TV=lg\nexport BEAM_SONOS='192.168.1.5'  # the Arc\n"
+            'BEAM_VIDEO_DIRS="$HOME/Videos:/srv"\n#BEAM_TV_MAC=aa\nnot a setting\n')
+        self.assertEqual(got, {"BEAM_TV": "lg", "BEAM_SONOS": "192.168.1.5",
+                               "BEAM_VIDEO_DIRS": os.path.expanduser("~") + "/Videos:/srv"})
+
+    def test_save_replaces_uncomments_or_appends_and_keeps_comments(self):
+        self.write("beam/config", "# mine\n# BEAM_SONOS=1.2.3.4\nBEAM_TV=samsung\n")
+        tvcommon.save_setting("BEAM_SONOS", "10.0.0.9")
+        tvcommon.save_setting("BEAM_TV", "lg")
+        tvcommon.save_setting("BEAM_TV_HOST", "10.0.0.2")
+        self.assertEqual((self.cfg / "beam/config").read_text(),
+                         "# mine\nBEAM_SONOS=10.0.0.9\nBEAM_TV=lg\nBEAM_TV_HOST=10.0.0.2\n")
+        tvcommon.save_setting("BEAM_TV_HOST", None)
+        self.assertNotIn("BEAM_TV_HOST", tvcommon.settings())
+
+    def test_environment_wins(self):
+        self.write("beam/config", "DLNA_PORT=9000\n")
+        self.assertEqual(tvcommon.setting("DLNA_PORT"), "9000")
+        with mock.patch.dict(os.environ, {"DLNA_PORT": "9100"}):
+            self.assertEqual(tvcommon.setting("DLNA_PORT"), "9100")
+
+    def test_read_only_config_keeps_learned_values_beside_it(self):
+        real = pathlib.Path(self.tmp.name) / "store" / "config"
+        real.parent.mkdir()
+        real.write_text("BEAM_SONOS=10.0.0.9\n")
+        real.chmod(0o444)
+        (self.cfg / "beam").mkdir(parents=True)
+        (self.cfg / "beam" / "config").symlink_to(real)
+        where = tvcommon.save_setting("BEAM_TV_HOST", "10.0.0.2")
+        self.assertEqual(where, self.state / "beam" / "learned")
+        self.assertEqual(real.read_text(), "BEAM_SONOS=10.0.0.9\n")
+        self.assertEqual(tvcommon.settings(), {"BEAM_SONOS": "10.0.0.9", "BEAM_TV_HOST": "10.0.0.2"})
+
+    def test_tv_conf_only_for_the_tv_that_is_set_up(self):
+        tvcommon.save_tv_conf("lg", host="10.0.0.2", mac="aa:bb:cc:dd:ee:ff")
+        self.assertEqual(tvcommon.tv_conf("lg"), {"host": "10.0.0.2", "mac": "aa:bb:cc:dd:ee:ff"})
+        self.assertEqual(tvcommon.tv_conf("samsung"), {})
+        tvcommon.save_tv_conf("samsung", host="10.0.0.3")  # a different TV kind: ignored
+        self.assertEqual(tvcommon.settings()["BEAM_TV_HOST"], "10.0.0.2")
+        tvcommon.use_tv("samsung", "10.0.0.3")  # setup / pair switch, and forget the old MAC
+        self.assertEqual(tvcommon.tv_conf("samsung"), {"host": "10.0.0.3"})
+
+    def test_migrates_the_old_layout_once(self):
+        self.write("media/config", "# living room\nMEDIA_TV=lg\nMEDIA_SONOS=10.0.0.9\nTV_SCREEN_SCALE=1\n")
+        self.write("media/scenes/movie", "tv on\n")
+        self.write("lgtv/config.json", '{"host": "10.0.0.2", "mac": "aa:bb:cc:dd:ee:ff"}')
+        self.write("lgtv/client-key", "KEY")
+        self.write("lgtv/devmode-token", "TOK\n")
+        with mock.patch("sys.stderr"):
+            s = tvcommon.settings()
+        self.assertEqual(s, {"BEAM_TV": "lg", "BEAM_SONOS": "10.0.0.9", "TV_SCREEN_SCALE": "1",
+                             "BEAM_TV_HOST": "10.0.0.2", "BEAM_TV_MAC": "aa:bb:cc:dd:ee:ff"})
+        self.assertTrue((self.cfg / "beam/config").read_text().startswith("# living room\nBEAM_TV=lg\n"))
+        key = self.cfg / "beam/lg-client-key"
+        self.assertEqual(key.read_text(), "KEY")
+        self.assertEqual(stat.S_IMODE(key.stat().st_mode), 0o600)
+        self.assertEqual((self.cfg / "beam/lg-devmode-token").read_text(), "TOK\n")
+        self.assertEqual((self.cfg / "beam/scenes/movie").read_text(), "tv on\n")
+        # Once: later changes to the old files are not brought over again
+        self.write("media/config", "MEDIA_SONOS=10.0.0.99\n")
+        self.assertEqual(tvcommon.settings()["BEAM_SONOS"], "10.0.0.9")
+
+    def test_migrates_dlna_and_samsung(self):
+        self.write("media/config", "MEDIA_TV=dlna\nCAST_HOST=10.0.0.7\n")
+        with mock.patch("sys.stderr"):
+            self.assertEqual(tvcommon.settings(), {"BEAM_TV": "dlna", "BEAM_TV_HOST": "10.0.0.7"})
+        self.tearDown()
+        self.setUp()
+        self.write("samsungtv/config.json", '{"host": "10.0.0.4", "mac": "11:22:33:44:55:66"}')
+        self.write("samsungtv/token", "T")
+        self.write("media/config", "MEDIA_TV=samsung\n")
+        with mock.patch("sys.stderr"):
+            self.assertEqual(tvcommon.tv_conf("samsung"), {"host": "10.0.0.4", "mac": "11:22:33:44:55:66"})
+        self.assertEqual((self.cfg / "beam/samsung-token").read_text(), "T")
+
+    def test_migrating_a_managed_config_leaves_it_and_keeps_working(self):
+        real = pathlib.Path(self.tmp.name) / "store" / "config"
+        real.parent.mkdir()
+        real.write_text("MEDIA_SONOS=10.0.0.9\n")
+        real.chmod(0o444)
+        (self.cfg / "media").mkdir(parents=True)
+        (self.cfg / "media" / "config").symlink_to(real)
+        self.write("lgtv/config.json", '{"host": "10.0.0.2"}')
+        with mock.patch("sys.stderr") as err:
+            s = tvcommon.settings()
+        self.assertEqual(s, {"BEAM_SONOS": "10.0.0.9", "BEAM_TV_HOST": "10.0.0.2", "BEAM_TV": "lg"})
+        self.assertFalse((self.cfg / "beam" / "config").exists())
+        self.assertIn("managed by another tool", "".join(str(c) for c in err.write.call_args_list))
+
+    def test_cli(self):
+        script = str(SHARE_DIR / "tvcommon.py")
+        env = os.environ.copy()
+        run = lambda *a: __import__("subprocess").run(  # noqa: E731
+            [sys.executable, "-B", script, *a], capture_output=True, text=True, env=env, check=False)
+        self.assertEqual(run("set", "BEAM_SONOS", "10.0.0.9").stdout.strip(), str(self.cfg / "beam" / "config"))
+        self.assertEqual(run("get", "BEAM_SONOS").stdout, "10.0.0.9\n")
+        self.assertEqual(run("get", "NOPE").returncode, 1)
+        run("use", "googletv", "10.0.0.5")
+        self.assertEqual(run("get", "BEAM_TV").stdout, "androidtv\n")

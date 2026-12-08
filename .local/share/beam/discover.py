@@ -1,6 +1,6 @@
 """Find TVs and speakers on the local network: LG webOS, Samsung Tizen, any DLNA TV, Sonos.
 
-Used by `media discover` and `media setup`. Stdlib only.
+Used by `beam discover` and `beam setup`. Stdlib only.
 
 Two ways in, merged by address:
 - SSDP (UPnP discovery), asked of every address on the subnet one by one as well as by
@@ -68,7 +68,7 @@ def ssdp_sweep(nets, timeout=2.5):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
     # Some TVs (LG) answer from a random port, which a host firewall lets in only on a port
-    # it allows from the TV: the casting port, once `media firewall` has run.
+    # it allows from the TV: the casting port, once `beam firewall` has run.
     try:
         s.bind(("", int(os.environ.get("DLNA_PORT", "8765"))))
     except OSError:

@@ -1,7 +1,22 @@
-# ~/.config/media/config — copy here and uncomment what matches your setup.
-# MEDIA_TV=lg
-# MEDIA_SONOS=192.168.1.50
-# MEDIA_VIDEO_DIRS="$HOME/Videos:$HOME/Downloads:$HOME/Movies"
+# ~/.config/beam/config — Beam's one settings file (shell syntax).
+# `beam setup` fills in the TV lines; uncomment anything else that matches your setup.
+# Pairing keys are saved next to this file, readable only by you: keep them out of dotfiles.
+
+# The TV (written by `beam setup`)
+# BEAM_TV=lg                     # lg | samsung | androidtv | dlna (any other TV: casting only)
+# BEAM_TV_HOST=192.168.1.20
+# BEAM_TV_MAC=aa:bb:cc:dd:ee:ff  # for turning it on (Wake-on-LAN); learned automatically
+
+# A Sonos speaker for volume (optional)
+# BEAM_SONOS=192.168.1.50
+
+# Casting
+# BEAM_VIDEO_DIRS="$HOME/Videos:$HOME/Downloads:$HOME/Movies"
+# CAST_HWENC=auto                # auto | vaapi | nvenc | off
+# DLNA_PORT=8765
+
+# The TV as a wireless screen (tv-screen)
+# TV_SCREEN_LAYOUT=extend        # extend | mirror
 # TV_SCREEN_MODE=3840x2160@60
 # TV_SCREEN_SCALE=2
-# TV_SCREEN_AUDIO=tv
+# TV_SCREEN_AUDIO=tv             # tv | local

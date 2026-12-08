@@ -12,8 +12,8 @@ import qs.Ui
 // Sonos volume, middle-click mutes it, right-click refreshes.
 Panel {
   id: root
-  moduleName: "eyad.media"
-  ipcTarget: "eyad.media"
+  moduleName: "eyad.beam"
+  ipcTarget: "eyad.beam"
   manageIpc: false
 
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
@@ -45,11 +45,11 @@ Panel {
     settings: root.settings
   }
 
-  readonly property string projectUrl: "https://github.com/eyadsibai/omarchy-tv-remote#install"
-  // `media setup` needs a terminal: it lists the TVs found and asks which one.
+  readonly property string projectUrl: "https://github.com/eyadsibai/beam-tv#install"
+  // `beam setup` needs a terminal: it lists the TVs found and asks which one.
   function runSetup() {
     root.close()
-    Quickshell.execDetached(["omarchy-launch-floating-terminal-with-presentation", "media setup"])
+    Quickshell.execDetached(["omarchy-launch-floating-terminal-with-presentation", "beam setup"])
     setupDone.restart()
   }
   // Check again once setup has had time to finish.
@@ -75,7 +75,7 @@ Panel {
   // touchpad speed is kept in a small state file.
   FileView {
     id: remoteState
-    path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/eyad-media-remote.json"
+    path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/eyad-beam-remote.json"
     blockLoading: true
     printErrors: false
   }

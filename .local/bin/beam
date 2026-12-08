@@ -1,62 +1,74 @@
 #!/usr/bin/env bash
-# media — one command for the living-room TV (LG, Samsung or any DLNA TV), Sonos and casting.
+# beam — one command for the living-room TV (LG, Samsung or any DLNA TV), Sonos and casting.
 #
-#   media setup [ip]             find TVs and speakers on the network, pick one, pair, save
-#   media discover [--json]      just list the TVs and speakers found
-#   media status [--json]        TV power/app/volume + Sonos volume (--json: for the bar widget)
-#   media tv <args>              TV control         (see: lgtv --help / samsungtv --help)
-#   media sonos <soco-cli args>  Sonos control      e.g. media sonos volume 30
-#   media vol [N|up|down]        Sonos volume (the Arc does the sound)
-#   media mute | unmute          Sonos mute
-#   media cast <file|dir|url>... play videos on the TV (see: cast --help for the queue, seeking, ...)
-#   media seek <secs|H:MM:SS>    jump to a point in what's being cast
-#   media videos                 recent videos to cast, as JSON (for the bar widget)
-#   media gui                    open the caster window (library, queue, links)
-#   media screen [on|off|toggle|extend|mirror|audio|headless|status|pair]
+#   beam setup [ip]             find TVs and speakers on the network, pick one, pair, save
+#   beam discover [--json]      just list the TVs and speakers found
+#   beam status [--json]        TV power/app/volume + Sonos volume (--json: for the bar widget)
+#   beam tv <args>              TV control         (see: lgtv --help / samsungtv --help)
+#   beam sonos <soco-cli args>  Sonos control      e.g. beam sonos volume 30
+#   beam vol [N|up|down]        Sonos volume (the Arc does the sound)
+#   beam mute | unmute          Sonos mute
+#   beam cast <file|dir|url>... play videos on the TV (see: cast --help for the queue, seeking, ...)
+#   beam seek <secs|H:MM:SS>    jump to a point in what's being cast
+#   beam videos                 recent videos to cast, as JSON (for the bar widget)
+#   beam gui                    open the caster window (library, queue, links)
+#   beam screen [on|off|toggle|extend|mirror|audio|headless|status|pair]
 #                                the TV as a wireless 4K extra screen, or mirroring this one (Sunshine + Moonlight)
-#   media headless [on|off|toggle]
+#   beam headless [on|off|toggle]
 #                                toggle just the virtual Hyprland `TV` monitor
-#   media devmode [renew|status|fetch|set <tok>|gui]
+#   beam devmode [renew|status|fetch|set <tok>|gui]
 #                                LG Developer Mode session renewal & webOS Dev Manager
-#   media wait-tv [secs]         wait until the TV answers (default 40s)
-#   media firewall [remove]      let the TV reach this machine for casting (asks for sudo)
-#   media <scene>                run ~/.config/media/scenes/<scene> (one media command per line)
-#   media scenes                 list scenes
-#   media mpris                  show TV playback and casting as a media player (MPRIS), so
-#                                media keys and the desktop's player widget control the TV
-#   media menu [install|remove]  add a TV submenu to the Omarchy menu (Super+Space)
+#   beam wait-tv [secs]         wait until the TV answers (default 40s)
+#   beam firewall [remove]      let the TV reach this machine for casting (asks for sudo)
+#   beam <scene>                run ~/.config/beam/scenes/<scene> (one beam command per line)
+#   beam scenes                 list scenes
+#   beam mpris                  show TV playback and casting as a beam player (MPRIS), so
+#                                beam keys and the desktop's player widget control the TV
+#   beam menu [install|remove]  add a TV submenu to the Omarchy menu (Super+Space)
 #
-# Settings: ~/.config/media/config (shell syntax), or the same names in the environment:
-#   MEDIA_TV=lg|samsung|dlna  which TV backend (default lg; `media setup` sets it). dlna:
-#                         any other TV, for casting only (its address in CAST_HOST)
-#   MEDIA_VIDEO_DIRS=a:b  where `media videos` looks (default ~/Videos:~/Downloads:~/Movies)
-#   MEDIA_SONOS=<ip>      optional Sonos speaker IP (an IP skips SSDP discovery, which
-#                         host firewalls block; leave unset if you don't use Sonos)
-# TV addresses and pairing keys live in ~/.config/lgtv/ and ~/.config/samsungtv/.
+# Settings: ~/.config/beam/config (shell syntax), or the same names in the environment.
+# `beam setup` writes the TV ones; see examples/config for the rest:
+#   BEAM_TV=lg|samsung|androidtv|dlna   which kind of TV (dlna: any other TV, casting only)
+#   BEAM_TV_HOST=<ip>     the TV's address      BEAM_TV_MAC=<mac>  for turning it on
+#   BEAM_SONOS=<ip>       optional Sonos speaker for volume (an IP skips SSDP discovery,
+#                         which host firewalls block)
+#   BEAM_VIDEO_DIRS=a:b   where `beam videos` looks (default ~/Videos:~/Downloads:~/Movies)
+# Pairing keys sit beside the config, readable only by you.
 set -euo pipefail
 
-CONF="${XDG_CONFIG_HOME:-$HOME/.config}/media/config"
-env_tv="${MEDIA_TV:-}" env_sonos="${MEDIA_SONOS:-}"
+SHARE="$(dirname "$(readlink -f "$0")")/../share/beam"
+BEAM_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/beam"
+CONF="$BEAM_DIR/config"
+LEARNED="${XDG_STATE_HOME:-$HOME/.local/state}/beam/learned"
+[[ -d $BEAM_DIR ]] || python3 -B "$SHARE/tvcommon.py" migrate
+env_tv="${BEAM_TV:-}" env_sonos="${BEAM_SONOS:-}" env_host="${BEAM_TV_HOST:-}"
+# set -a exports what the files set (DLNA_PORT, CAST_HWENC, TV_SCREEN_*, ...) to cast, tv-screen
+# and the TV tools. What the tools learned comes first, so the config overrides it.
+set -a
 # shellcheck source=/dev/null
-# set -a exports what the file sets (DLNA_PORT, CAST_HWENC, TV_SCREEN_*, ...) to cast, tv-screen and lgtv
-if [[ -f $CONF ]]; then set -a; source "$CONF"; set +a; fi
-MEDIA_TV="${env_tv:-${MEDIA_TV:-lg}}"
-SONOS="${env_sonos:-${MEDIA_SONOS:-}}"
-case "$MEDIA_TV" in
+if [[ -f $LEARNED ]]; then source "$LEARNED"; fi
+# shellcheck source=/dev/null
+if [[ -f $CONF ]]; then source "$CONF"; fi
+set +a
+BEAM_TV_HOST="${env_host:-${BEAM_TV_HOST:-}}"
+CONFIGURED="$([[ -n ${env_tv:-${BEAM_TV:-}} ]] && echo 1 || true)"  # has `beam setup` run?
+BEAM_TV="${env_tv:-${BEAM_TV:-lg}}"
+SONOS="${env_sonos:-${BEAM_SONOS:-}}"
+case "$BEAM_TV" in
   lg|lgtv)              TV=lgtv ;;
   samsung|samsungtv)    TV=samsungtv ;;
+  android|androidtv|googletv) TV=androidtv ;;
   dlna|other)           TV=dlna_tv ;;
-  *) echo "media: MEDIA_TV must be lg, samsung or dlna, not '$MEDIA_TV'" >&2; exit 1 ;;
+  *) echo "beam: BEAM_TV must be lg, samsung, androidtv or dlna, not '$BEAM_TV'" >&2; exit 1 ;;
 esac
-SCENES="${XDG_CONFIG_HOME:-$HOME/.config}/media/scenes"
-SHARE="$(dirname "$(readlink -f "$0")")/../share/media"
+SCENES="$BEAM_DIR/scenes"
 
-die() { echo "media: $*" >&2; exit 1; }
+die() { echo "beam: $*" >&2; exit 1; }
 
 # A TV that isn't LG or Samsung: casting, volume and mute over DLNA; nothing else.
 dlna_tv() {
-  local host="${CAST_HOST:-}"
-  [[ -n $host ]] || die "set CAST_HOST=<tv ip> in $CONF (or run: media setup)"
+  local host="${CAST_HOST:-$BEAM_TV_HOST}"
+  [[ -n $host ]] || die "set BEAM_TV_HOST=<tv ip> in $CONF (or run: beam setup)"
   case "${1:-}" in
     host)   echo "$host" ;;
     # Many TVs only answer volume while playing, so being reachable is the player answering
@@ -68,7 +80,7 @@ dlna_tv() {
     mute)   dlna mute "$host" on ;;
     unmute) dlna mute "$host" off ;;
     cast)   shift; cast play "$@" ;;
-    *) die "this TV is set up for casting only (MEDIA_TV=dlna): media cast, vol, mute work; '${1:-}' doesn't" ;;
+    *) die "this TV is set up for casting only (BEAM_TV=dlna): beam cast, vol, mute work; '${1:-}' doesn't" ;;
   esac
 }
 usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0"; }
@@ -99,7 +111,7 @@ firewall() {
   fi
   local -a spec=(from "$tv" to any port "$cast_port")
   tuple="allow any $cast_port 0.0.0.0/0 any $tv in"
-  what="media cast (tcp+udp $cast_port)"
+  what="beam cast (tcp+udp $cast_port)"
   if grep -qF " $tuple" <<<"$rules"; then
     if [[ $action == remove ]]; then
       echo "removing: $what"; sudo ufw delete allow "${spec[@]}"
@@ -107,34 +119,19 @@ firewall() {
       echo "ok:       $what"
     fi
   elif [[ $action != remove ]]; then
-    echo "adding:   $what"; sudo ufw allow "${spec[@]}" comment "media: $what" >/dev/null && missing=1
+    echo "adding:   $what"; sudo ufw allow "${spec[@]}" comment "beam: $what" >/dev/null && missing=1
   fi
   [[ $action == remove || $missing == 0 ]] || echo "done. $tv can now reach this machine for casting."
 }
 
 # ---------- setup: find a TV, pair it, save the choice ----------
 
-PENDING_CONF=()
+SAVED_TO=()
 
-# Set KEY=value in the config file, replacing (or uncommenting) an existing line. A file
-# another tool manages (a read-only link, say from home-manager) is left alone and the
-# lines are printed at the end instead.
-set_conf() {
-  local key="$1" val="$2" line
-  line="$key=$(printf '%q' "$val")"
-  if [[ -e $CONF && ! -w $(readlink -f "$CONF") ]]; then
-    PENDING_CONF+=("$line"); return
-  fi
-  mkdir -p "$(dirname "$CONF")"
-  touch "$CONF"
-  if grep -qE "^#? *$key=" "$CONF"; then
-    local tmp; tmp="$(mktemp)"
-    awk -v key="$key" -v line="$line" 'done == 0 && $0 ~ "^#? *" key "=" { print line; done = 1; next } { print }' "$CONF" >"$tmp"
-    cat "$tmp" >"$CONF"; rm -f "$tmp"
-  else
-    echo "$line" >>"$CONF"
-  fi
-}
+# Save a setting in the config (or, when the config is read-only, where the tools keep
+# what they learn); one implementation, in tvcommon.py.
+set_conf() { SAVED_TO+=("$(python3 -B "$SHARE/tvcommon.py" set "$1" "$2")"); }
+use_tv() { python3 -B "$SHARE/tvcommon.py" use "$1" "$2"; SAVED_TO+=("$CONF"); }
 
 ask() { # ask "question" default(y|n) -> 0 for yes
   local reply def="${2:-n}"
@@ -153,7 +150,7 @@ cmd_discover() {
   echo "searching the network..." >&2
   json="$(discover_json)"
   if [[ ${1:-} == --json ]]; then echo "$json"; return; fi
-  [[ $(jq length <<<"$json") -gt 0 ]] || { echo "nothing found (see: media setup --help)"; return; }
+  [[ $(jq length <<<"$json") -gt 0 ]] || { echo "nothing found (see: beam setup --help)"; return; }
   jq -r '.[] | "\(.ip)\t\(.kind)\t\(.name)\t\(.manufacturer) \(.model)"' <<<"$json" | column -t -s $'\t'
 }
 
@@ -161,11 +158,12 @@ cmd_setup() {
   local want="${1:-}" json tvs n choice dev ip kind name
   if [[ $want == -h || $want == --help ]]; then
     cat <<'EOF2'
-media setup [ip]   find TVs and speakers on this network, pick the TV, pair it, and save it
+beam setup [ip]   find TVs and speakers on this network, pick the TV, pair it, and save it
 
-Finds LG webOS and Samsung Tizen TVs (full control) and any other DLNA TV (casting only),
+Finds LG webOS, Samsung Tizen and Android/Google TVs (full control) and any other DLNA TV
+(casting only),
 plus Sonos speakers for volume. Nothing found? The TV must be on and on the same network
-as this machine (not a guest network); you can also give its address: media setup 192.168.1.20
+as this machine (not a guest network); you can also give its address: beam setup 192.168.1.20
 EOF2
     return
   fi
@@ -180,17 +178,18 @@ EOF2
   tvs="$(jq '[.[] | select(.kind != "sonos")]' <<<"$json")"
   n="$(jq length <<<"$tvs")"
   if ((n == 0)); then
-    die "no TV found. Turn the TV on, make sure it's on the same network (not a guest one), then try again, or: media setup <tv ip>"
+    die "no TV found. Turn the TV on, make sure it's on the same network (not a guest one), then try again, or: beam setup <tv ip>"
   fi
   echo
   jq -r 'to_entries[] | "  \(.key + 1)) \(.value.name) — \(.value.ip)  (\(
       if .value.kind == "lg" then "LG webOS: full control"
       elif .value.kind == "samsung" then "Samsung: full control"
+      elif .value.kind == "androidtv" then "Android/Google TV: full control"
       else "casting only" end))"' <<<"$tvs"
   echo
   choice=1
   if ((n > 1)); then
-    [[ -t 0 ]] || die "found $n TVs; pick one: media setup <ip>"
+    [[ -t 0 ]] || die "found $n TVs; pick one: beam setup <ip>"
     read -r -p "Which TV? [1-$n] " choice
     if ! [[ $choice =~ ^[0-9]+$ ]] || ((choice < 1 || choice > n)); then die "no TV $choice"; fi
   fi
@@ -201,41 +200,48 @@ EOF2
     lg)
       # Connecting pairs when needed (the TV shows a prompt) and saves the TV as the one to use
       echo "connecting (if the TV asks whether to allow this machine, accept it)..."
-      LGTV_HOST="$ip" lgtv status >/dev/null || die "couldn't connect to the TV; run media setup again"
-      set_conf MEDIA_TV lg ;;
+      LGTV_HOST="$ip" lgtv status >/dev/null || die "couldn't connect to the TV; run beam setup again"
+      use_tv lg "$ip"
+      lgtv status >/dev/null 2>&1 || true ;;  # learns its MAC, for turning it on
     samsung)
-      if ! SAMSUNGTV_HOST="$ip" samsungtv status >/dev/null 2>&1 || [[ ! -s ${XDG_CONFIG_HOME:-$HOME/.config}/samsungtv/token ]]; then
+      if ! SAMSUNGTV_HOST="$ip" samsungtv status >/dev/null 2>&1 || [[ ! -s $BEAM_DIR/samsung-token ]]; then
         echo "accept the prompt on the TV to let this machine control it..."
-        samsungtv pair "$ip" || die "pairing didn't finish; run media setup again"
+        samsungtv pair "$ip" || die "pairing didn't finish; run beam setup again"
       fi
-      set_conf MEDIA_TV samsung ;;
+      use_tv samsung "$ip"
+      samsungtv status >/dev/null 2>&1 || true ;;
+    androidtv)
+      echo "pairing: the TV will show a code; type it here"
+      androidtv pair "$ip" || die "pairing didn't finish; run beam setup again"
+      use_tv androidtv "$ip"
+      androidtv status >/dev/null 2>&1 || true ;;
     *)
-      set_conf MEDIA_TV dlna
-      set_conf CAST_HOST "$ip"
-      echo "this TV can be cast to (media cast <file|url>) but not controlled" ;;
+      use_tv dlna "$ip"
+      echo "this TV can be cast to (beam cast <file|url>) but not controlled" ;;
   esac
 
   local sonos
   sonos="$(jq -r '[.[] | select(.kind == "sonos")][0] // empty | "\(.ip)\t\(.model)"' <<<"$json")"
   if [[ -n $sonos && -z ${SONOS:-} ]] && ask "use the ${sonos#*$'\t'} at ${sonos%%$'\t'*} for volume?" y; then
-    set_conf MEDIA_SONOS "${sonos%%$'\t'*}"
+    set_conf BEAM_SONOS "${sonos%%$'\t'*}"
   fi
 
   if command -v ufw >/dev/null && systemctl is-active -q ufw; then
     if [[ -t 0 ]] && ask "your firewall (ufw) would block casting; allow the TV to reach this machine? (asks for sudo)" y; then
-      MEDIA_TV="$kind" CAST_HOST="$ip" "$0" firewall || true
+      BEAM_TV="$kind" BEAM_TV_HOST="$ip" "$0" firewall || true
     else
-      echo "your firewall (ufw) may block casting; to let the TV in, run: media firewall"
+      echo "your firewall (ufw) may block casting; to let the TV in, run: beam firewall"
     fi
   fi
 
-  if ((${#PENDING_CONF[@]})); then
+  if [[ " ${SAVED_TO[*]} " == *" $LEARNED "* ]]; then
     echo
-    echo "$CONF is managed by another tool, so add these lines there yourself:"
-    printf '  %s\n' "${PENDING_CONF[@]}"
+    echo "$CONF is managed by another tool, so this was saved in $LEARNED."
+    echo "To keep it with your config, add these lines there:"
+    sed 's/^/  /' "$LEARNED"
   fi
   echo
-  echo "done. Try: media status"
+  echo "done. Try: beam status"
 }
 
 # "<scene>\t<its first comment>" per scene.
@@ -269,12 +275,12 @@ status_json() {
   screen_json="$(cat "$tmp/screen")"
   [[ -n $screen_json ]] || screen_json='{}'
   jq -n \
-    --arg backend "$MEDIA_TV" --arg rc "$(cat "$tmp/tv.rc")" \
+    --arg backend "$BEAM_TV" --arg rc "$(cat "$tmp/tv.rc")" \
     --arg power "$(field power)" --arg app "$(field app)" --arg name "$(field tv)" \
     --arg tvvol "${tvvol%% *}" --arg tvmuted "$([[ $tvvol == *muted* ]] && echo 1)" \
     --arg vol "$(tr -d '[:space:]' <"$tmp/vol")" --arg mute "$(tr -d '[:space:]' <"$tmp/mute")" \
     --arg play "$(tr -d '[:space:]' <"$tmp/play")" --arg sonos "$SONOS" \
-    --arg scenes "$(scene_list)" --argjson screen "$screen_json" '
+    --arg scenes "$(scene_list)" --argjson screen "$screen_json" --arg configured "$CONFIGURED" '
     def num: if test("^[0-9]+$") then tonumber else null end;
     {
       tv: {
@@ -287,15 +293,16 @@ status_json() {
         volume: ($vol | num), muted: ($mute == "on"), playback: $play
       },
       screen: $screen,
+      setup: {configured: ($configured == "1")},
       scenes: ($scenes | split("\n") | map(select(. != "") | split("\t") | {name: .[0], description: (.[1] // "")}))
     }'
 }
 
-# Videos under MEDIA_VIDEO_DIRS, newest first, as JSON rows for the bar widget.
+# Videos under BEAM_VIDEO_DIRS, newest first, as JSON rows for the bar widget.
 videos_json() {
   local -a dirs=()
   local d mtime size path
-  IFS=: read -ra want <<<"${MEDIA_VIDEO_DIRS:-$HOME/Videos:$HOME/Downloads:$HOME/Movies}"
+  IFS=: read -ra want <<<"${BEAM_VIDEO_DIRS:-$HOME/Videos:$HOME/Downloads:$HOME/Movies}"
   for d in "${want[@]}"; do [[ -d $d ]] && dirs+=("$d"); done
   ((${#dirs[@]})) || { echo '[]'; return; }
   find "${dirs[@]}" -maxdepth 4 -name '.*' -prune -o -type f \( -iname '*.mp4' -o -iname '*.mkv' \
@@ -322,7 +329,7 @@ run_scene() {
   while IFS= read -r line || [[ -n $line ]]; do
     line="${line%%#*}"
     [[ -z ${line// } ]] && continue
-    echo "> media $line"
+    echo "> beam $line"
     if [[ $line == *[\'\"]* ]]; then
       mapfile -d '' -t args < <(python3 -c 'import shlex, sys; sys.stdout.buffer.write(b"".join(a.encode() + b"\0" for a in shlex.split(sys.argv[1])))' "$line")
     else
@@ -336,13 +343,14 @@ run_scene() {
 
 # Omarchy reads these from ~/.config whatever XDG_CONFIG_HOME says, and so do we.
 MENU_FILE="$HOME/.config/omarchy/extensions/omarchy-menu.jsonc"
-MENU_BEGIN="  // >>> omarchy-tv-remote — managed by \`media menu\`, do not edit between the markers"
-MENU_END="  // <<< omarchy-tv-remote"
+MENU_BEGIN="  // >>> beam-tv — managed by \`beam menu\`, do not edit between the markers"
+MENU_END="  // <<< beam-tv"
+OLD_MENU_BEGIN="// >>> omarchy-tv-remote" OLD_MENU_END="// <<< omarchy-tv-remote"  # before the rename
 
 # The menu rows, one JSONC member per line. jq writes the JSON so quoting stays right.
 menu_rows() {
   # shellcheck disable=SC2016 # expanded later, by the menu
-  local plugin='[[ -f $HOME/.config/omarchy/plugins/eyad.media/manifest.json ]]'
+  local plugin='[[ -f $HOME/.config/omarchy/plugins/eyad.beam/manifest.json ]]'
   local term='omarchy-launch-floating-terminal-with-presentation'
   # Run quietly; on failure show the last line it printed as a notification.
   # shellcheck disable=SC2016
@@ -351,42 +359,42 @@ menu_rows() {
     def q(cmd): $quiet | sub("%s"; cmd);
     def screen(layout): "tv-screen status --json | jq -e \(".active and .layout == \"" + layout + "\"" | @sh) >/dev/null";
     [
-      ["tv", {icon: "󰔂", label: "TV", description: "Living-room TV, casting and the TV as a screen", when: "command -v media >/dev/null"}],
-      ["tv.remote", {icon: "󰑔", label: "Remote", when: $plugin, action: "omarchy-shell eyad.media remote"}],
-      ["tv.cast", {icon: "󰐊", label: "Cast a Video", when: $plugin, action: "omarchy-shell eyad.media caster"}],
-      ["tv.on", {icon: "󰐥", label: "Turn TV On", action: q("media tv on")}],
-      ["tv.off", {icon: "󰤂", label: "Turn TV Off", action: q("media tv off")}],
+      ["tv", {icon: "󰔂", label: "TV", description: "Living-room TV, casting and the TV as a screen", when: "command -v beam >/dev/null"}],
+      ["tv.remote", {icon: "󰑔", label: "Remote", when: $plugin, action: "omarchy-shell eyad.beam remote"}],
+      ["tv.cast", {icon: "󰐊", label: "Cast a Video", when: $plugin, action: "omarchy-shell eyad.beam caster"}],
+      ["tv.on", {icon: "󰐥", label: "Turn TV On", action: q("beam tv on")}],
+      ["tv.off", {icon: "󰤂", label: "Turn TV Off", action: q("beam tv off")}],
       ["tv.screen", {icon: "󰍹", label: "TV as a Screen", when: "command -v sunshine >/dev/null"}],
-      ["tv.screen.extend", {icon: "󰍹", label: "Extend to the TV", description: "The TV becomes an extra monitor", checked: screen("extend"), action: q("media screen extend")}],
-      ["tv.screen.mirror", {icon: "󰍺", label: "Mirror to the TV", description: "The TV shows this screen", checked: screen("mirror"), action: q("media screen mirror")}],
-      ["tv.screen.off", {icon: "󰶐", label: "Stop", when: "tv-screen status --json | jq -e .active >/dev/null", action: q("media screen off")}],
-      ["tv.setup", {icon: "󰐲", label: "Set Up a TV", description: "Find the TVs on this network and pair one", action: ($term + " media setup")}],
+      ["tv.screen.extend", {icon: "󰍹", label: "Extend to the TV", description: "The TV becomes an extra monitor", checked: screen("extend"), action: q("beam screen extend")}],
+      ["tv.screen.mirror", {icon: "󰍺", label: "Mirror to the TV", description: "The TV shows this screen", checked: screen("mirror"), action: q("beam screen mirror")}],
+      ["tv.screen.off", {icon: "󰶐", label: "Stop", when: "tv-screen status --json | jq -e .active >/dev/null", action: q("beam screen off")}],
+      ["tv.setup", {icon: "󰐲", label: "Set Up a TV", description: "Find the TVs on this network and pair one", action: ($term + " beam setup")}],
       ["tv.devmode", {icon: "󰅩", label: "LG Developer Mode", description: "Hours left before sideloaded apps stop",
-                      when: "[[ -s ${XDG_CONFIG_HOME:-$HOME/.config}/lgtv/devmode-token ]]", action: ($term + " media devmode status")}],
+                      when: "[[ -s ${XDG_CONFIG_HOME:-$HOME/.config}/beam/lg-devmode-token ]]", action: ($term + " beam devmode status")}],
       ["tv.firewall", {icon: "󰒃", label: "Let the TV Through the Firewall", description: "Casting needs the TV to reach this machine",
-                       when: "systemctl is-active -q ufw", action: ($term + " media firewall")}]
+                       when: "systemctl is-active -q ufw", action: ($term + " beam firewall")}]
     ][] | "  \(.[0] | tojson): \(.[1] | tojson),"'
 }
 
 # Print the menu file without our block (and without the file's closing brace when
 # asked), so the block can be put back at the end.
 menu_strip() {
-  awk -v b="${MENU_BEGIN# *}" -v e="${MENU_END# *}" '
-    index($0, b) { skip = 1; next }
-    skip && index($0, e) { skip = 0; next }
+  awk -v b="${MENU_BEGIN# *}" -v e="${MENU_END# *}" -v ob="$OLD_MENU_BEGIN" -v oe="$OLD_MENU_END" '
+    index($0, b) || index($0, ob) { skip = 1; next }
+    skip && (index($0, e) || index($0, oe)) { skip = 0; next }
     !skip { print }' "$MENU_FILE"
 }
 
 cmd_menu() {
   local action="${1:-install}" body tmp
-  case "$action" in install|remove) ;; *) die "usage: media menu [install|remove]" ;; esac
+  case "$action" in install|remove) ;; *) die "usage: beam menu [install|remove]" ;; esac
   if [[ $action == remove ]]; then
-    if [[ ! -f $MENU_FILE ]] || ! grep -qF "${MENU_BEGIN# *}" "$MENU_FILE"; then
+    if [[ ! -f $MENU_FILE ]] || ! grep -qF -e "${MENU_BEGIN# *}" -e "$OLD_MENU_BEGIN" "$MENU_FILE"; then
       echo "the Omarchy menu has no TV entries"; return
     fi
   fi
   if [[ -e $MENU_FILE && ! -w $(readlink -f "$MENU_FILE") ]]; then
-    die "$MENU_FILE isn't writable (managed by another tool?); add the rows from: media menu print"
+    die "$MENU_FILE isn't writable (managed by another tool?); add the rows from: beam menu print"
   fi
   mkdir -p "$(dirname "$MENU_FILE")"
   [[ -s $MENU_FILE ]] || printf '{\n}\n' >"$MENU_FILE"
@@ -408,7 +416,7 @@ cmd_menu() {
 }
 
 require_sonos() {
-  [[ -n $SONOS ]] || die "set MEDIA_SONOS=<speaker-ip> in $CONF (or use 'media tv vol' for TV speakers)"
+  [[ -n $SONOS ]] || die "set BEAM_SONOS=<speaker-ip> in $CONF (or use 'beam tv vol' for TV speakers)"
   command -v sonos >/dev/null 2>&1 || die "soco-cli ('sonos') isn't installed"
 }
 
@@ -437,22 +445,22 @@ main() {
       esac ;;
     mute)    if [[ -z $SONOS ]]; then "$TV" mute; return; fi; require_sonos; sonos "$SONOS" mute on ;;
     unmute)  if [[ -z $SONOS ]]; then "$TV" unmute; return; fi; require_sonos; sonos "$SONOS" mute off ;;
-    cast)    [[ $# -ge 1 ]] || die "usage: media cast <file|dir|url>..."
+    cast)    [[ $# -ge 1 ]] || die "usage: beam cast <file|dir|url>..."
              cast play "$@" ;;
-    seek)    [[ $# -eq 1 ]] || die "usage: media seek <secs|H:MM:SS>"
+    seek)    [[ $# -eq 1 ]] || die "usage: beam seek <secs|H:MM:SS>"
              cast seek "$1" ;;
     videos)  videos_json ;;
-    gui)     omarchy-shell eyad.media caster ;;
+    gui)     omarchy-shell eyad.beam caster ;;
     screen)  tv-screen "$@" ;;
     headless) tv-screen headless "$@" ;;
     devmode) [[ $TV == lgtv ]] || die "devmode is for LG webOS TVs only"
              lgtv devmode "$@" ;;
     wait-tv) wait_tv "$@" ;;
-    firewall) [[ ${1:-add} == @(add|remove) ]] || die "usage: media firewall [remove]"; firewall "${1:-add}" ;;
+    firewall) [[ ${1:-add} == @(add|remove) ]] || die "usage: beam firewall [remove]"; firewall "${1:-add}" ;;
     scenes)  [[ -d $SCENES ]] && ls "$SCENES" || true ;;
     mpris)   exec uv run -q --script "$SHARE/mpris.py" "$@" ;;
     menu)    if [[ ${1:-} == print ]]; then menu_rows; else cmd_menu "$@"; fi ;;
-    *)       [[ -f $SCENES/$cmd ]] || die "unknown command or scene '$cmd' (media --help, media scenes)"
+    *)       [[ -f $SCENES/$cmd ]] || die "unknown command or scene '$cmd' (beam --help, beam scenes)"
              run_scene "$cmd" ;;
   esac
 }

@@ -1,10 +1,16 @@
 """The MPRIS bridge's decisions (what to show, when to be on the bus). No D-Bus needed."""
+import os
 import pathlib
 import sys
+import tempfile
 import unittest
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / ".local" / "share" / "media"))
+# Never read or migrate the real settings
+_SANDBOX = tempfile.mkdtemp(prefix="beam-tests-")
+os.environ["XDG_CONFIG_HOME"] = os.path.join(_SANDBOX, "config")
+os.environ["XDG_STATE_HOME"] = os.path.join(_SANDBOX, "state")
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / ".local" / "share" / "beam"))
 
 import mpris  # noqa: E402
 
@@ -86,7 +92,7 @@ class Decide(unittest.TestCase):
         last = mpris.decide(casting(index=1, src="https://example.com/x"), {})
         self.assertFalse(last["can_next"])
         self.assertEqual(last["url"], "https://example.com/x")
-        self.assertEqual(last["track"], "/org/omarchy_tv/cast/1")
+        self.assertEqual(last["track"], "/org/beam_tv/cast/1")
 
     def test_tv_view(self):
         view = mpris.decide({}, TV_NETFLIX, assumed="Paused")
