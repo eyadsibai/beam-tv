@@ -6,6 +6,7 @@ and zsh by driving its line editor on a pty (tests/zsh_complete.zsh), when insta
 import ast
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -84,7 +85,7 @@ class Completions(unittest.TestCase):
         self.assertLessEqual({"move", "clear", "prev", "jump"}, self.subs["cast"])
 
     def check_shell(self, complete):
-        """The checks every shell passes. complete("beam -t ") -> the set of matches."""
+        """The checks every shell passes. complete("beam -t ", env=None) -> the set of matches."""
         for tool in TOOLS:
             with self.subTest(tool=tool):
                 self.assertLessEqual(self.subs[tool], complete(f"{tool} "))
@@ -109,20 +110,33 @@ class Completions(unittest.TestCase):
         self.assertEqual(complete("lgtv gridtype --"), {"--replace"})
         self.assertFalse(complete("lgtv gridtype hello --"))
         self.assertEqual(complete("dlna mute tv "), {"on", "off"})
+        self.assertLessEqual({"--mirror", "--mode"}, complete("tv-screen toggle --m"))  # toggle can mean on
+        self.assertEqual(complete("tv-screen headless --mode 1920x1080@60 "), {"on", "off", "toggle"})
+        self.assertEqual(complete("tv-screen headless --mode "), {"3840x2160@60", "2560x1440@60", "1920x1080@60"})
+        # A BEAM_TV or BEAM_SONOS naming something that's gone doesn't hide the rest
+        stale = {"BEAM_TV": "removed", "BEAM_SONOS": "missing"}
+        self.assertEqual(complete("beam -t ", stale), TVS)
+        got = complete("beam -s arc -t living_room tv ", stale)
+        self.assertIn(ONLY["lg"], got)
+        self.assertNotIn(ONLY["androidtv"], got)
 
     # bash
 
-    def bash(self, line):
-        words = line.split(" ")
+    def bash(self, line, env=None):
+        # The words bash's line editor makes: = and : are words of their own (COMP_WORDBREAKS)
+        words = [w for w in re.split(r"([=:])| ", line) if w is not None]
+        words = [w for i, w in enumerate(words) if w or i == len(words) - 1]
         script = (f'source "{BASH / "beam"}"; COMP_WORDS=("$@"); COMP_CWORD=$((${{#COMP_WORDS[@]}} - 1)); '
                   '_beam; printf "%s\\n" "${COMPREPLY[@]}"')
         out = subprocess.run(["bash", "-c", script, "_", *words], capture_output=True, text=True,
-                             env=self.env, check=True)
+                             env={**self.env, **(env or {})}, check=True)
         return set(out.stdout.split("\n")) - {""}
 
     def test_bash(self):
         self.check_shell(self.bash)
         self.assertIn("movie\\ night", self.bash("beam mov"))  # a scene with a space, escaped
+        self.assertEqual(self.bash("beam --tv="), TVS)
+        self.assertEqual(self.bash("beam --tv=of"), {"office"})
 
     def test_bash_each_command_has_a_file(self):
         for tool in TOOLS:
@@ -130,12 +144,12 @@ class Completions(unittest.TestCase):
 
     # fish
 
-    def fish(self, line):
+    def fish(self, line, env=None):
         # Sourced rather than autoloaded: older fish doesn't autoload under --no-config
         quoted = "'" + line.replace("\\", "\\\\").replace("'", "\\'") + "'"
         cmd = f"for f in {FISH}/*.fish; source $f; end; complete -C {quoted}"
         out = subprocess.run(["fish", "--no-config", "-c", cmd], capture_output=True, text=True,
-                             env=self.env, check=True)
+                             env={**self.env, **(env or {})}, check=True)
         return {row.split("\t")[0] for row in out.stdout.splitlines()}
 
     @unittest.skipUnless(shutil.which("fish"), "fish isn't installed")
@@ -148,9 +162,9 @@ class Completions(unittest.TestCase):
 
     # zsh
 
-    def zsh(self, line):
+    def zsh(self, line, env=None):
         out = subprocess.run([ZSH_BIN, "-f", str(ROOT / "tests" / "zsh_complete.zsh"), str(ZSH), line],
-                             capture_output=True, text=True, env=self.env, timeout=60, check=True)
+                             capture_output=True, text=True, env={**self.env, **(env or {})}, timeout=60, check=True)
         return set(out.stdout.splitlines()) - {""}
 
     @unittest.skipUnless(ZSH_BIN, "zsh isn't installed")

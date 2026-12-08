@@ -49,11 +49,12 @@ _beam_scenes() {
   for f in "$d"/*; do [[ -f $f ]] && printf '%s\n' "${f##*/}"; done
 }
 
-# The command for the TV `beam tv` talks to (by name, prefix or kind; or the current one):
-# lgtv, samsungtv, androidtv, or beam_dlna for a TV set up for casting only
+# The command for the TV `beam tv` talks to (by name, prefix or kind; or the current one),
+# given the -t and -s values: lgtv, samsungtv, androidtv, or beam_dlna for a TV set up for
+# casting only
 _beam_tv_tool() {
   local kind
-  kind=$(_beam_settings env --tv "${1:-}" | sed -n "s/^BEAM_TV_KIND='\{0,1\}\([a-z]*\).*/\1/p")
+  kind=$(_beam_settings env --tv "${1:-}" --sonos "${2:-}" | sed -n "s/^BEAM_TV_KIND='\{0,1\}\([a-z]*\).*/\1/p")
   case $kind in
     lg|'') echo lgtv ;;
     samsung) echo samsungtv ;;
@@ -110,11 +111,10 @@ _beam_tool() {
       esac
       case $sub in
         audio) ((n == 1)) && _beam_reply "tv local toggle" ;;
-        headless)
-          if ((n == 1)) && [[ $_beam_cur != -* ]]; then _beam_reply "on off toggle"; else _beam_reply "--mode --pos --scale"; fi ;;
+        headless) # [on|off|toggle] and --mode/--pos/--scale, in any order
+          if [[ $_beam_cur == -* ]]; then _beam_reply "--mode --pos --scale"; else _beam_reply "on off toggle"; fi ;;
         status) _beam_reply "--json" ;;
-        toggle) _beam_reply "--audio --no-audio" ;;
-        on|extend|mirror|-*) _beam_reply "$_beam_screen_opts" ;;
+        on|extend|mirror|toggle|-*) _beam_reply "$_beam_screen_opts" ;;
       esac ;;
     dlna) # dlna <command> <host> ...: no file names for the host
       if ((n == 1)); then
@@ -126,24 +126,34 @@ _beam_tool() {
 }
 
 _beam() {
-  local cmd=${COMP_WORDS[0]##*/} i tv=""
+  local cmd=${COMP_WORDS[0]##*/} i tv="" sonos="" opt val prev
   _beam_cur=${COMP_WORDS[COMP_CWORD]}
   COMPREPLY=()
   case $cmd in
     lgtv|samsungtv|androidtv|cast|tv-screen|dlna) _beam_tool "$cmd" 1; return ;;
   esac
 
-  # beam [-t|--tv TV] [-s|--sonos SONOS] <command> ...; the last -t counts, as in beam
-  case ${COMP_WORDS[COMP_CWORD-1]} in
-    -t|--tv) ((COMP_CWORD > 1)) && { _beam_reply "$(_beam_tvs)"; return; } ;;
-    -s|--sonos) ((COMP_CWORD > 1)) && { _beam_reply "$(_beam_speakers)"; return; } ;;
+  # beam [-t|--tv TV] [-s|--sonos SONOS] <command> ...; the last -t counts, as in beam.
+  # bash splits --tv=NAME into the words --tv, = and NAME.
+  prev=${COMP_WORDS[COMP_CWORD-1]}
+  [[ $prev == = && $COMP_CWORD -gt 2 ]] && prev=${COMP_WORDS[COMP_CWORD-2]}=
+  case $prev in
+    -t|--tv|--tv=) ((COMP_CWORD > 1)) && { _beam_reply "$(_beam_tvs)"; return; } ;;
+    -s|--sonos|--sonos=) ((COMP_CWORD > 1)) && { _beam_reply "$(_beam_speakers)"; return; } ;;
   esac
   i=1
   while ((i < COMP_CWORD)); do
-    case ${COMP_WORDS[i]} in
-      -t|--tv) tv=${COMP_WORDS[i+1]}; i=$((i + 2)) ;;
-      --tv=*) tv=${COMP_WORDS[i]#*=}; i=$((i + 1)) ;;
-      -s|--sonos) i=$((i + 2)) ;;
+    opt=${COMP_WORDS[i]}
+    case $opt in
+      -t|--tv|-s|--sonos|--tv=*|--sonos=*)
+        if [[ $opt == *=* ]]; then
+          val=${opt#*=} opt=${opt%%=*}; i=$((i + 1))
+        else
+          val=${COMP_WORDS[i+1]}; i=$((i + 2))
+          [[ $opt == --* && $val == = ]] && { val=${COMP_WORDS[i]}; i=$((i + 1)); }
+        fi
+        case $opt in -t|--tv) tv=$val ;; *) sonos=$val ;; esac
+        ;;
       -*) i=$((i + 1)) ;;
       *) break ;;
     esac
@@ -170,7 +180,7 @@ _beam() {
     screen) _beam_tool tv-screen $((i + 1)) ;;
     tv)
       local tool
-      tool=$(_beam_tv_tool "$tv")
+      tool=$(_beam_tv_tool "$tv" "$sonos")
       _beam_tool "$tool" $((i + 1))
       ;;
   esac

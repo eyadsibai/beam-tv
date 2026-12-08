@@ -718,7 +718,10 @@ def _main(argv):
                 return 1
             print(value)
         elif cmd == "tvs" and args in ([], ["--json"]):
-            current = (resolve_tv() or {}).get("name")
+            try:
+                current = (resolve_tv() or {}).get("name")
+            except LookupError:  # BEAM_TV names a TV that's gone: still list the ones there are
+                current = None
             rows = [t | {"current": t["name"] == current} for t in tvs().values()]
             if args:
                 print(json.dumps(rows))
