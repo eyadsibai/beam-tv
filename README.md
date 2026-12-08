@@ -280,7 +280,7 @@ The **TV** submenu in the Omarchy menu (Super+Space) has the remote, casting, po
 systemctl --user enable --now beam-mpris.service
 ```
 
-(A copy in `~/.config/systemd/user/` from an earlier source install would override the package's and run a `beam` that's no longer there: remove it, `rm ~/.config/systemd/user/beam-mpris.service`, then `systemctl --user daemon-reload`.)
+(A copy in `~/.config/systemd/user/` from an earlier source install would override the package's and run a `beam` that's no longer there: remove it, `rm ~/.config/systemd/user/beam-mpris.service`, then `systemctl --user daemon-reload && systemctl --user restart beam-mpris.service` so the running one is the package's.)
 
 From a source checkout, copy it in first:
 
@@ -331,12 +331,23 @@ cp ~/dev/beam-tv/examples/systemd/lgtv-devmode-renew.* ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now lgtv-devmode-renew.timer
 ```
 
-On a Mac, the same with launchd:
+On a Mac, the same with launchd. Copy the agent in, from Homebrew:
 
 ```sh
 mkdir -p ~/Library/LaunchAgents
-cp "$(brew --prefix)/share/beam-tv/examples/launchd/tv.beam.devmode-renew.plist" ~/Library/LaunchAgents/   # Homebrew
-# or, from a source checkout: cp ~/dev/beam-tv/examples/launchd/tv.beam.devmode-renew.plist ~/Library/LaunchAgents/
+cp "$(brew --prefix)/share/beam-tv/examples/launchd/tv.beam.devmode-renew.plist" ~/Library/LaunchAgents/
+```
+
+or from a source checkout:
+
+```sh
+mkdir -p ~/Library/LaunchAgents
+cp ~/dev/beam-tv/examples/launchd/tv.beam.devmode-renew.plist ~/Library/LaunchAgents/
+```
+
+then load it:
+
+```sh
 launchctl load ~/Library/LaunchAgents/tv.beam.devmode-renew.plist
 ```
 
