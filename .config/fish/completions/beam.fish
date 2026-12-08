@@ -101,8 +101,10 @@ function __beam_tv_tool
 end
 
 # beam tv ... and beam screen ...: what the TV's own command, or tv-screen, would offer
-function __beam_delegate -a tool
-    set -l a (__beam_args)[2..-1]
+function __beam_delegate -a tool keep
+    # keep: pass the subcommand on too (beam headless ... is tv-screen headless ...)
+    set -l a (__beam_args)
+    test -n "$keep"; or set a $a[2..-1]
     test -n "$tool"; or return
     if test $tool = beam_dlna # a casting-only TV: what beam's own wrapper takes
         if not set -q a[1]
@@ -152,7 +154,7 @@ complete -c beam -n '__beam_at use 0; or __beam_at forget 0' -a '(__beam_tvs)'
 complete -c beam -n '__beam_at link 0' -a '(__beam_speakers) none'
 complete -c beam -n '__beam_at discover; or __beam_at status' -l json -d 'As JSON'
 complete -c beam -n '__beam_at vol 0' -a 'up down'
-complete -c beam -n '__beam_at headless 0' -a 'on off toggle'
+complete -c beam -n '__beam_at headless' -a '(__beam_delegate tv-screen keep)'
 complete -c beam -n '__beam_at devmode 0' -a 'renew status fetch set gui'
 complete -c beam -n '__beam_at firewall 0' -a remove
 complete -c beam -n '__beam_at menu 0' -a 'install remove'
