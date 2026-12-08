@@ -379,6 +379,8 @@ FloatingWindow {
         win.backspaceDeletes = false
         if (event.text === "?") { win.helpShown = !win.helpShown; event.accepted = true; return }
         if (win.helpShown && k === Qt.Key_Escape) { win.helpShown = false; event.accepted = true; return }
+        // Any other key closes the help and does what it does, so / or t never type behind it
+        if (win.helpShown) win.helpShown = false
         if (k === Qt.Key_Tab) { win.tab = win.tab === "remote" ? "cast" : "remote"; event.accepted = true; return }
         if (k === Qt.Key_Escape) {
           if (win.ytShown) win.closeYouTube()

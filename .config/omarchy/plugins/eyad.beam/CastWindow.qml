@@ -40,7 +40,7 @@ FloatingWindow {
   property var videos: []
   // path -> thumbnail file, as `cast thumbs` makes them (in the background, once each)
   property var thumbs: ({})
-  function thumbFor(v) { return v ? (thumbs[v.path] || v.thumb || "") : "" }
+  function thumbFor(v) { return v ? (v.thumb || thumbs[v.path] || "") : "" }  // the listing knows the current one
   readonly property var playingVideo: {
     for (var i = 0; i < videos.length; i++) if (videos[i].path === cs.src) return videos[i]
     return null
