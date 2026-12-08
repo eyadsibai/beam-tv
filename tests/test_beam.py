@@ -11,6 +11,7 @@ import io
 import os
 import pathlib
 import sys
+import socket
 import subprocess
 import tempfile
 import threading
@@ -250,6 +251,12 @@ class CastPlanTests(unittest.TestCase):
             srv.server_close()
 
     def test_cast_handler_serves_only_this_machine_and_the_known_tv(self):
+        # Other machines are played by 127.0.0.2 and .3, which macOS's loopback doesn't have
+        try:
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.2", 0))
+        except OSError:
+            self.skipTest("loopback has only 127.0.0.1 here (macOS)")
         fake_player = mock.Mock()
         fake_player.host = None
         srv = cast_mod.HTTPServer(("127.0.0.1", 0), cast_mod.Handler)
@@ -587,7 +594,8 @@ class DiscoverTests(unittest.TestCase):
 
     def test_local_networks_skip_virtual_and_narrow_big_ones(self):
         out = mock.Mock(stdout=self.IP_JSON)
-        with mock.patch.object(discover.subprocess, "run", return_value=out):
+        with mock.patch.object(discover.subprocess, "run", return_value=out), \
+             mock.patch.object(discover.shutil, "which", return_value="/usr/sbin/ip"):
             nets = [(str(n), ip) for n, ip in discover.local_networks()]
         self.assertEqual(nets, [("192.168.8.0/24", "192.168.8.194"), ("10.1.2.0/24", "10.1.2.3")])
 
