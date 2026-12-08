@@ -43,6 +43,22 @@ FloatingWindow {
   readonly property string fontFamily: Style.font.family
 
   property string tab: "remote"   // "remote" or "cast"
+  property bool helpShown: false  // the ? overlay: every key, and the touchpad
+  onTabChanged: helpShown = false
+
+  // [key cap, what it does] for the ? overlay
+  readonly property var remoteKeys: [
+    ["← ↑ ↓ →", "remote.help.arrows"], ["⏎", "remote.help.ok"], ["⌫", "remote.help.back"],
+    ["h", "remote.help.home"], ["Space", "remote.help.playPause"], ["/  t", "remote.help.type"],
+    ["c", "remote.help.touchpad"], ["[  ]", "remote.help.speed"], ["+  −", "remote.help.volume"],
+    ["m", "remote.help.mute"], ["p", "remote.help.power"], ["Tab", "remote.help.toCast"],
+    ["Esc", "remote.help.close"]
+  ]
+  readonly property var castKeys: [
+    ["/  t", "remote.help.search"], ["⏎", "remote.help.castFirst"], ["+  −", "remote.help.volume"],
+    ["m", "remote.help.mute"], ["p", "remote.help.power"], ["Tab", "remote.help.toRemote"],
+    ["Esc", "remote.help.close"]
+  ]
 
   property bool connected: false
   property bool tvKeyboard: false
@@ -357,6 +373,8 @@ FloatingWindow {
           return
         }
         win.backspaceDeletes = false
+        if (event.text === "?") { win.helpShown = !win.helpShown; event.accepted = true; return }
+        if (win.helpShown && k === Qt.Key_Escape) { win.helpShown = false; event.accepted = true; return }
         if (k === Qt.Key_Tab) { win.tab = win.tab === "remote" ? "cast" : "remote"; event.accepted = true; return }
         if (k === Qt.Key_Escape) {
           if (win.ytShown) win.closeYouTube()
@@ -486,6 +504,13 @@ FloatingWindow {
                 text: win.tvUp ? strings.t("remote.powerOff") : strings.t("remote.powerOn")
                 fontFamily: win.fontFamily
               }
+            }
+            Button {
+              iconText: "\u{F0625}"
+              tooltipText: strings.t("remote.help.open")
+              foreground: win.foreground
+              fontFamily: win.fontFamily
+              onClicked: win.helpShown = !win.helpShown
             }
             Button {
               iconText: "󰅖"
@@ -826,13 +851,36 @@ FloatingWindow {
 
             Text {
               anchors.centerIn: parent
+              anchors.verticalCenterOffset: -Style.space(10)
+              textFormat: Text.PlainText
+              text: "\u{F0D76}"
+              color: win.padOn ? win.accent : win.foreground
+              opacity: win.padOn ? 0.55 : 0.14
+              font.family: win.fontFamily
+              font.pixelSize: Style.space(56)
+            }
+            Text {
+              anchors.horizontalCenter: parent.horizontalCenter
+              anchors.bottom: parent.bottom
+              anchors.bottomMargin: Style.space(12)
               width: parent.width - Style.space(24)
               horizontalAlignment: Text.AlignHCenter
-              wrapMode: Text.Wrap
+              elide: Text.ElideRight
               textFormat: Text.PlainText
-              text: strings.t(win.padOn ? "remote.pad.on" : "remote.pad.off") + "\n"
-                + strings.t("remote.pad.speed").arg(Commons.I18n.formatNumber(win.speed, win.speed % 1 ? 1 : 0))
+              text: strings.t(win.padOn ? "remote.pad.onShort" : "remote.pad.offShort")
               color: win.padOn ? win.accent : win.dim
+              font.family: win.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+            // The pointer speed; [ and ] change it
+            Text {
+              anchors.right: parent.right
+              anchors.top: parent.top
+              anchors.margins: Style.space(10)
+              textFormat: Text.PlainText
+              text: strings.t("remote.pad.speedShort").arg(Commons.I18n.formatNumber(win.speed, win.speed % 1 ? 1 : 0))
+              color: win.speed !== 1 ? win.accent : win.dim
+              opacity: win.speed !== 1 || win.padOn ? 1 : 0.6
               font.family: win.fontFamily
               font.pixelSize: Style.font.caption
             }
@@ -935,38 +983,75 @@ FloatingWindow {
             }
           }
 
-          // ---- buttons ----
-          GridLayout {
-            Layout.alignment: Qt.AlignHCenter
-            columns: 3
+          // ---- D-pad: arrows round a big OK; Back and Settings on one side, Home and Info on the other ----
+          RowLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: Style.space(4)
+            Layout.bottomMargin: Style.space(4)
             LayoutMirroring.enabled: false
             LayoutMirroring.childrenInherit: true
-            rowSpacing: Style.space(4)
-            columnSpacing: Style.space(4)
+            spacing: 0
 
-            Repeater {
-              model: [
-                { glyph: "󰁮", key: "BACK", tip: "remote.key.back" },
-                { glyph: "󰁝", key: "UP", tip: "remote.key.up" },
-                { glyph: "󰋜", key: "HOME", tip: "remote.key.home" },
-                { glyph: "󰁍", key: "LEFT", tip: "remote.key.left" },
-                { glyph: "󰄬", key: "ENTER", tip: "remote.key.ok" },
-                { glyph: "󰁔", key: "RIGHT", tip: "remote.key.right" },
-                { glyph: "󰒓", key: "MENU", tip: "remote.key.settings" },
-                { glyph: "󰁅", key: "DOWN", tip: "remote.key.down" },
-                { glyph: "󰋽", key: "INFO", tip: "remote.key.info" }
-              ]
-              Button {
-                required property var modelData
-                Layout.preferredWidth: Style.space(64)
-                iconText: modelData.glyph
-                iconSize: Style.font.title
-                tooltipText: strings.t(modelData.tip)
-                bordered: true
-                foreground: win.foreground
-                fontFamily: win.fontFamily
-                onClicked: win.key(modelData.key)
+            ColumnLayout {
+              Layout.fillWidth: true
+              Layout.preferredWidth: 1
+              Layout.maximumWidth: Number.POSITIVE_INFINITY  // else no wider than its keys
+              Layout.preferredHeight: dpad.height
+              RoundKey { Layout.alignment: Qt.AlignHCenter; glyph: "󰁮"; tip: strings.t("remote.key.back"); onClicked: win.key("BACK") }
+              Item { Layout.fillHeight: true }
+              RoundKey { Layout.alignment: Qt.AlignHCenter; glyph: "󰒓"; tip: strings.t("remote.key.settings"); onClicked: win.key("MENU") }
+            }
+
+            Item {
+              id: dpad
+              Layout.preferredWidth: implicitWidth
+              implicitWidth: Style.space(184)
+              implicitHeight: implicitWidth
+              Rectangle {
+                anchors.fill: parent
+                radius: width / 2
+                color: Qt.rgba(win.foreground.r, win.foreground.g, win.foreground.b, Style.normalFillAlpha)
+                border.width: 1
+                border.color: Qt.rgba(win.foreground.r, win.foreground.g, win.foreground.b, 0.18)
               }
+              RoundKey {
+                flat: true; size: Style.space(54)
+                anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top; anchors.topMargin: Style.space(4)
+                glyph: "󰁝"; tip: strings.t("remote.key.up"); onClicked: win.key("UP")
+              }
+              RoundKey {
+                flat: true; size: Style.space(54)
+                anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: Style.space(4)
+                glyph: "󰁅"; tip: strings.t("remote.key.down"); onClicked: win.key("DOWN")
+              }
+              RoundKey {
+                flat: true; size: Style.space(54)
+                anchors.verticalCenter: parent.verticalCenter; anchors.left: parent.left; anchors.leftMargin: Style.space(4)
+                glyph: "󰁍"; tip: strings.t("remote.key.left"); onClicked: win.key("LEFT")
+              }
+              RoundKey {
+                flat: true; size: Style.space(54)
+                anchors.verticalCenter: parent.verticalCenter; anchors.right: parent.right; anchors.rightMargin: Style.space(4)
+                glyph: "󰁔"; tip: strings.t("remote.key.right"); onClicked: win.key("RIGHT")
+              }
+              RoundKey {
+                anchors.centerIn: parent
+                size: Style.space(72)
+                emphasized: true
+                label: strings.t("remote.key.okLabel")
+                tip: strings.t("remote.key.ok")
+                onClicked: win.key("ENTER")
+              }
+            }
+
+            ColumnLayout {
+              Layout.fillWidth: true
+              Layout.preferredWidth: 1
+              Layout.maximumWidth: Number.POSITIVE_INFINITY  // else no wider than its keys
+              Layout.preferredHeight: dpad.height
+              RoundKey { Layout.alignment: Qt.AlignHCenter; glyph: "󰋜"; tip: strings.t("remote.key.home"); onClicked: win.key("HOME") }
+              Item { Layout.fillHeight: true }
+              RoundKey { Layout.alignment: Qt.AlignHCenter; glyph: "󰋽"; tip: strings.t("remote.key.info"); onClicked: win.key("INFO") }
             }
           }
 
@@ -1024,51 +1109,28 @@ FloatingWindow {
             }
           }
 
-          // TV volume together on the left, playback on the right; every
-          // button the same size.
+          // TV volume on the left, playback on the right, each a pill of keys
           RowLayout {
             Layout.fillWidth: true
-            spacing: Style.space(12)
             LayoutMirroring.enabled: false
             LayoutMirroring.childrenInherit: true
-            Repeater {
-              model: [
-                [
-                  { glyph: "󰝞", tip: "remote.key.volumeDown", key: "VOLUMEDOWN" },
-                  { glyph: "󰝟", tip: "remote.key.mute", key: "MUTE" },
-                  { glyph: "󰝝", tip: "remote.key.volumeUp", key: "VOLUMEUP" }
-                ],
-                [
-                  { glyph: "󰑟", tip: "remote.key.rewind", tv: "rew" },
-                  { glyph: "", tip: "", play: true },
-                  { glyph: "󰈑", tip: "remote.key.forward", tv: "ff" },
-                  { glyph: "󰓛", tip: "remote.key.stop", tv: "stop" }
-                ]
-              ]
-              RowLayout {
-                required property var modelData
-                Layout.fillWidth: true
-                Layout.preferredWidth: modelData.length
-                spacing: Style.space(4)
-                Repeater {
-                  model: parent.modelData
-                  Button {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    iconText: modelData.play ? (win.paused ? "󰐊" : "󰏤") : modelData.glyph
-                    tooltipText: modelData.play ? strings.t(win.paused ? "remote.key.play" : "remote.key.pause") : strings.t(modelData.tip)
-                    bordered: true
-                    foreground: win.foreground
-                    fontFamily: win.fontFamily
-                    onClicked: {
-                      if (modelData.play) win.playPause()
-                      else if (modelData.tv) win.svc.tvKey(modelData.tv)
-                      else win.key(modelData.key)
-                    }
-                  }
-                }
+            spacing: Style.space(8)
+            KeyGroup {
+              RoundKey { flat: true; glyph: "󰝞"; tip: strings.t("remote.key.volumeDown"); onClicked: win.key("VOLUMEDOWN") }
+              RoundKey { flat: true; glyph: "󰝟"; tip: strings.t("remote.key.mute"); onClicked: win.key("MUTE") }
+              RoundKey { flat: true; glyph: "󰝝"; tip: strings.t("remote.key.volumeUp"); onClicked: win.key("VOLUMEUP") }
+            }
+            Item { Layout.fillWidth: true }
+            KeyGroup {
+              RoundKey { flat: true; glyph: "󰑟"; tip: strings.t("remote.key.rewind"); onClicked: win.svc.tvKey("rew") }
+              RoundKey {
+                emphasized: true
+                glyph: win.paused ? "󰐊" : "󰏤"
+                tip: strings.t(win.paused ? "remote.key.play" : "remote.key.pause")
+                onClicked: win.playPause()
               }
+              RoundKey { flat: true; glyph: "󰈑"; tip: strings.t("remote.key.forward"); onClicked: win.svc.tvKey("ff") }
+              RoundKey { flat: true; glyph: "󰓛"; tip: strings.t("remote.key.stop"); onClicked: win.svc.tvKey("stop") }
             }
           }
         }
@@ -1261,18 +1323,107 @@ FloatingWindow {
             }
           }
         }
+      }
 
-        Text {
-          textFormat: Text.PlainText
-          Layout.fillWidth: true
-          horizontalAlignment: Text.AlignHCenter
-          wrapMode: Text.Wrap
-          text: win.tab === "remote"
-            ? strings.t("remote.footer.remote")
-            : strings.t("remote.footer.cast")
-          color: win.dim
-          font.family: win.fontFamily
-          font.pixelSize: Style.font.caption
+      // ---- ?: every key, and how the touchpad works ----
+      Rectangle {
+        id: help
+        anchors.fill: parent
+        visible: win.helpShown
+        color: win.background
+        MouseArea { anchors.fill: parent; onClicked: win.helpShown = false }
+
+        ColumnLayout {
+          anchors.fill: parent
+          anchors.margins: Style.space(18)
+          spacing: Style.space(14)
+          LayoutMirroring.enabled: Commons.I18n.rightToLeft
+          LayoutMirroring.childrenInherit: true
+
+          RowLayout {
+            Layout.fillWidth: true
+            Text {
+              Layout.fillWidth: true
+              textFormat: Text.PlainText
+              text: strings.t(win.tab === "remote" ? "remote.help.title" : "remote.help.titleCast")
+              color: win.foreground
+              font.family: win.fontFamily
+              font.pixelSize: Style.font.title
+              font.bold: true
+            }
+            Button {
+              iconText: "󰅖"
+              tooltipText: strings.t("remote.help.close")
+              foreground: win.foreground
+              fontFamily: win.fontFamily
+              onClicked: win.helpShown = false
+            }
+          }
+
+          GridLayout {
+            Layout.fillWidth: true
+            columns: 2
+            columnSpacing: Style.space(16)
+            rowSpacing: Style.space(8)
+            Repeater {
+              model: win.tab === "remote" ? win.remoteKeys : win.castKeys
+              delegate: Item {
+                required property var modelData
+                required property int index
+                Layout.row: index
+                Layout.column: 0
+                implicitWidth: keyCap.implicitWidth + Style.space(14)
+                implicitHeight: keyCap.implicitHeight + Style.space(6)
+                Layout.minimumWidth: Style.space(64)
+                Rectangle {
+                  anchors.fill: parent
+                  radius: Style.space(4)
+                  color: Qt.rgba(win.foreground.r, win.foreground.g, win.foreground.b, 0.08)
+                  border.width: 1
+                  border.color: Qt.rgba(win.foreground.r, win.foreground.g, win.foreground.b, 0.18)
+                }
+                Text {
+                  id: keyCap
+                  anchors.centerIn: parent
+                  textFormat: Text.PlainText
+                  text: modelData[0]
+                  color: win.foreground
+                  font.family: win.fontFamily
+                  font.pixelSize: Style.font.caption
+                  font.bold: true
+                }
+              }
+            }
+            Repeater {
+              model: win.tab === "remote" ? win.remoteKeys : win.castKeys
+              delegate: Text {
+                required property var modelData
+                required property int index
+                Layout.row: index
+                Layout.column: 1
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                text: strings.t(modelData[1])
+                color: win.foreground
+                font.family: win.fontFamily
+                font.pixelSize: Style.font.bodySmall
+              }
+            }
+          }
+
+          Text {
+            visible: win.tab === "remote"
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: strings.t("remote.help.touchpadAbout")
+            color: win.dim
+            font.family: win.fontFamily
+            font.pixelSize: Style.font.caption
+            lineHeight: 1.25
+          }
+          Item { Layout.fillHeight: true }
         }
       }
     }
@@ -1337,6 +1488,71 @@ FloatingWindow {
           elide: Text.ElideRight
         }
       }
+    }
+  }
+
+  // A round key: on its own ring, flat on a D-pad or in a KeyGroup, or filled (OK, play).
+  component RoundKey: Item {
+    id: rk
+    property string glyph: ""
+    property string label: ""
+    property string tip: ""
+    property bool flat: false
+    property bool emphasized: false
+    property real size: Style.space(42)
+    signal clicked()
+    implicitWidth: size
+    implicitHeight: size
+
+    Rectangle {
+      anchors.fill: parent
+      radius: width / 2
+      scale: rkMouse.pressed ? 0.93 : 1
+      Behavior on scale { NumberAnimation { duration: Style.duration(90); easing.type: Easing.OutCubic } }
+      color: rk.emphasized
+        ? Qt.rgba(win.accent.r, win.accent.g, win.accent.b, rkMouse.pressed ? 0.34 : rkMouse.containsMouse ? 0.26 : 0.18)
+        : Qt.rgba(win.foreground.r, win.foreground.g, win.foreground.b,
+                  rkMouse.pressed ? Style.pressedFillAlpha : rkMouse.containsMouse ? Style.hoverFillAlpha * 1.6
+                  : rk.flat ? 0 : Style.normalFillAlpha)
+      border.width: rk.flat ? 0 : 1
+      border.color: rk.emphasized ? win.accent : Qt.rgba(win.foreground.r, win.foreground.g, win.foreground.b, 0.18)
+    }
+    Text {
+      anchors.centerIn: parent
+      textFormat: Text.PlainText
+      text: rk.label !== "" ? rk.label : rk.glyph
+      color: rk.emphasized ? win.accent : win.foreground
+      font.family: win.fontFamily
+      font.pixelSize: rk.label !== "" ? Style.font.title : Math.round(rk.size * 0.42)
+      font.bold: rk.label !== ""
+    }
+    MouseArea {
+      id: rkMouse
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: rk.clicked()
+    }
+    PanelToolTip {
+      visible: rkMouse.containsMouse && rk.tip !== ""
+      text: rk.tip
+      fontFamily: win.fontFamily
+    }
+  }
+
+  // Keys that belong together, in one pill
+  component KeyGroup: Rectangle {
+    default property alias keys: groupRow.data
+    implicitWidth: groupRow.implicitWidth + Style.space(6)
+    implicitHeight: groupRow.implicitHeight + Style.space(6)
+    radius: height / 2
+    color: Qt.rgba(win.foreground.r, win.foreground.g, win.foreground.b, Style.normalFillAlpha)
+    border.width: 1
+    border.color: Qt.rgba(win.foreground.r, win.foreground.g, win.foreground.b, 0.18)
+    Row {
+      id: groupRow
+      anchors.centerIn: parent
+      spacing: Style.space(2)
     }
   }
 }

@@ -440,6 +440,21 @@ class LoungeTests(unittest.TestCase):
                 ytlounge.play_video("192.0.2.30", "C2Cq6MC0H5c", wait=30)
 
 
+class CastThumbTests(unittest.TestCase):
+    def test_thumb_path_is_in_the_cache_and_changes_when_the_file_does(self):
+        with tempfile.TemporaryDirectory() as d:
+            video = os.path.join(d, "movie.mkv")
+            with open(video, "wb") as f:
+                f.write(b"x")
+            with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": d}):
+                first = cast_mod.thumb_path(video)
+                self.assertTrue(first.startswith(os.path.join(d, "beam", "thumbs")))
+                self.assertEqual(first, cast_mod.thumb_path(video))
+                os.utime(video, (1, 1))
+                self.assertNotEqual(first, cast_mod.thumb_path(video))
+                self.assertEqual(cast_mod.thumb_path(os.path.join(d, "gone.mkv")), "")
+
+
 class CastQueueTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
