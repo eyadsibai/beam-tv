@@ -39,7 +39,12 @@ struct RemoteView: View {
             if showHelp { HelpOverlay { showHelp = false } }
         }
         .background(KeyMonitor(handle: handleKey))
-        .onAppear { session.start(); store.watching += 1 }
+        .onAppear {
+            session.start()
+            store.watching += 1
+            // Keys work the remote until the box is clicked, not the box that macOS focuses first
+            DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil); typing = false }
+        }
         .onDisappear { session.stop(); store.watching -= 1 }
     }
 

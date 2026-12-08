@@ -111,10 +111,10 @@ struct PanelView: View {
     private var actions: some View {
         VStack(spacing: 2) {
             PanelRow(symbol: "appletvremote.gen4", title: "Remote", detail: "Touchpad, keys, typing and YouTube") {
-                openWindow(id: "remote"); bringForward()
+                closePanel(); openWindow(id: "remote"); bringForward()
             }
             PanelRow(symbol: "play.rectangle.on.rectangle", title: "Cast", detail: "Your videos and links, on the TV") {
-                openWindow(id: "cast"); bringForward()
+                closePanel(); openWindow(id: "cast"); bringForward()
             }
         }
     }
