@@ -23,6 +23,7 @@ struct BeamApp: App {
         }
         .windowResizability(.contentSize)
         .defaultPosition(.topTrailing)
+        .handlesExternalEvents(matching: ["remote"])   // open beam://remote
 
         Window("Cast", id: "cast") {
             CastView()
@@ -31,6 +32,7 @@ struct BeamApp: App {
                 .frame(minWidth: 760, idealWidth: 960, minHeight: 480, idealHeight: 620)
         }
         .defaultPosition(.center)
+        .handlesExternalEvents(matching: ["cast"])     // open beam://cast
     }
 }
 
