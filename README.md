@@ -14,6 +14,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/TVs-LG%20%C2%B7%20Samsung%20%C2%B7%20Android%2FGoogle%20%C2%B7%20DLNA-8B5CF6" alt="TVs: LG, Samsung, Android/Google, DLNA">
   <img src="https://img.shields.io/badge/runs%20on-Linux%20%C2%B7%20macOS-0EA5E9" alt="Runs on Linux and macOS">
+  <a href="https://aur.archlinux.org/packages/beam-tv-git"><img src="https://img.shields.io/aur/version/beam-tv-git?label=AUR" alt="AUR: beam-tv-git"></a>
 </p>
 
 ```sh
@@ -117,6 +118,16 @@ beam setup
 ```
 
 `brew upgrade` keeps both current.
+
+### On Arch / Omarchy, from the AUR
+
+```sh
+yay -S beam-tv-git                          # or paru -S beam-tv-git
+beam setup
+omarchy plugin add https://github.com/eyadsibai/beam-tv-plugin --enable   # on Omarchy, the bar widget
+```
+
+[`beam-tv-git`](https://aur.archlinux.org/packages/beam-tv-git) builds the latest `main`. It installs the commands system-wide, a copy of the bar plugin and example settings under `/usr/share/beam-tv`, and the systemd user units; the install message lists the optional steps (the Omarchy menu entries, media keys, LG Developer Mode). Your AUR helper's upgrade (`yay -Syu --devel`) keeps it current.
 
 ### From source (Linux, or a Mac)
 
