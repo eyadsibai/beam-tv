@@ -1,0 +1,199 @@
+import Foundation
+import SwiftUI
+
+struct Scene: Identifiable, Hashable {
+    let name: String
+    let description: String
+    var id: String { name }
+    var title: String { name.prefix(1).uppercased() + name.dropFirst() }
+    var symbol: String {
+        switch name {
+        case "off": return "power"
+        case "night": return "moon.stars"
+        case "movie": return "film"
+        default: return "play.circle"
+        }
+    }
+}
+
+struct TVEntry: Identifiable, Hashable {
+    let id: String
+    let kind: String
+    let host: String
+    let current: Bool
+    var title: String { id.replacingOccurrences(of: "_", with: " ").capitalized }
+}
+
+/// What `beam status --json` says, and the actions the panel and windows take.
+/// The same commands the Omarchy bar widget runs.
+@MainActor
+final class Store: ObservableObject {
+    @Published var missingCLI = Shell.which("beam") == nil
+    @Published var configured = true
+    @Published var tvID = ""
+    @Published var tvKind = ""
+    @Published var reachable = false
+    @Published var tvOn = false
+    @Published var power = ""
+    @Published var app = ""
+    @Published var hasSonos = false
+    @Published var volume: Double = 0
+    @Published var muted = false
+    @Published var volumeReachable = false
+    @Published var scenes: [Scene] = []
+    @Published var tvs: [TVEntry] = []
+    @Published var busy = ""          // what's being done, shown under the TV's name
+    @Published var lastError = ""
+    @Published var loaded = false
+
+    /// Poll every 5 s while a window or the panel is open, else every minute.
+    var watching = 0 { didSet { schedule() } }
+    private var timer: Timer?
+    private var volumeTask: Task<Void, Never>?
+    private var powerHold: Date?    // after a power press, trust it over the TV for a while
+
+    init() {
+        schedule()
+        refresh()
+    }
+
+    var tvTitle: String {
+        tvID.isEmpty ? "TV" : tvID.replacingOccurrences(of: "_", with: " ").capitalized
+    }
+
+    var appName: String { Store.prettyApp(app) }
+
+    var statusLine: String {
+        if missingCLI { return "The beam command isn't installed" }
+        if !busy.isEmpty { return busy }
+        if !lastError.isEmpty { return lastError }
+        if !loaded { return "Looking for the TV…" }
+        if !reachable { return "Can't reach the TV" }
+        if !tvOn { return "Off" }
+        return appName.isEmpty ? "On" : "On · \(appName)"
+    }
+
+    private func schedule() {
+        timer?.invalidate()
+        let interval: TimeInterval = watching > 0 ? 5 : 60
+        timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refresh() }
+        }
+        if watching > 0 { refresh() }
+    }
+
+    private var refreshing = false
+    func refresh() {
+        missingCLI = Shell.which("beam") == nil
+        guard !missingCLI, !refreshing else { return }
+        refreshing = true
+        Task {
+            let r = await Shell.run("beam", ["status", "--json"], timeout: 20)
+            refreshing = false
+            guard r.ok, let s = JSON.object(r.out) else {
+                if !r.ok { lastError = r.reason }
+                return
+            }
+            apply(s)
+        }
+    }
+
+    private func apply(_ s: [String: Any]) {
+        loaded = true
+        lastError = ""
+        configured = s.obj("setup")["configured"] as? Bool ?? true
+        let tv = s.obj("tv")
+        tvID = tv.str("id")
+        tvKind = tv.str("backend")
+        reachable = tv.bool("reachable")
+        power = tv.str("power")
+        app = tv.str("app")
+        if let hold = powerHold, hold > Date() {
+            // keep the switch where the user put it until the TV catches up
+        } else {
+            powerHold = nil
+            tvOn = tv.bool("on")
+        }
+        let sonos = s.obj("sonos")
+        hasSonos = !sonos.str("host").isEmpty
+        if volumeTask == nil {
+            if hasSonos, sonos.bool("reachable") {
+                volume = sonos.num("volume"); muted = sonos.bool("muted"); volumeReachable = true
+            } else if reachable, tv["volume"] != nil {
+                volume = tv.num("volume"); muted = tv.bool("muted"); volumeReachable = true
+            } else {
+                volumeReachable = false
+            }
+        }
+        scenes = s.list("scenes").map { Scene(name: $0.str("name"), description: $0.str("description")) }
+        tvs = s.list("tvs").map { TVEntry(id: $0.str("id"), kind: $0.str("kind"), host: $0.str("host"), current: $0.bool("current")) }
+    }
+
+    // MARK: actions
+
+    /// Runs `beam args...`, saying what it does meanwhile and why it failed after.
+    func beam(_ args: [String], saying: String) {
+        busy = saying
+        lastError = ""
+        Task {
+            let r = await Shell.run("beam", args, timeout: 120)
+            busy = ""
+            if !r.ok { lastError = r.reason }
+            refresh()
+        }
+    }
+
+    func setPower(_ on: Bool) {
+        tvOn = on
+        powerHold = Date().addingTimeInterval(45)
+        beam(["tv", on ? "on" : "off"], saying: on ? "Turning the TV on…" : "Turning the TV off…")
+    }
+
+    func setVolume(_ value: Double) {
+        volume = value.rounded()
+        volumeTask?.cancel()
+        volumeTask = Task {
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            guard !Task.isCancelled else { return }
+            _ = await Shell.run("beam", ["vol", String(Int(volume))], timeout: 20)
+            volumeTask = nil
+        }
+    }
+
+    func nudgeVolume(_ delta: Double) { setVolume(min(100, max(0, volume + delta))) }
+
+    func toggleMute() {
+        muted.toggle()
+        Shell.fire("beam", [muted ? "mute" : "unmute"])
+    }
+
+    func runScene(_ scene: Scene) { beam([scene.name], saying: "\(scene.title)…") }
+    func useTV(_ tv: TVEntry) { beam(["use", tv.id], saying: "Switching to \(tv.title)…") }
+    func openApp(_ name: String) { Shell.fire("beam", ["tv", "app", name]) }
+    func tvKey(_ action: String) { Shell.fire("beam", ["tv", action]) }
+    func setup() { Shell.inTerminal("beam setup") }
+
+    // MARK: names
+
+    static func prettyApp(_ id: String) -> String {
+        if id.isEmpty || id == "?" { return "" }
+        let brands = [
+            "youtube.leanback.v4": "YouTube", "netflix": "Netflix", "amazon": "Prime Video",
+            "com.disney.disneyplus-prod": "Disney+", "com.apple.appletv": "Apple TV",
+            "spotify-beehive": "Spotify", "com.limelight.webos": "Moonlight",
+            "com.webos.app.livetv": "Live TV", "com.webos.app.home": "Home",
+            "com.webos.app.browser": "Browser", "com.webos.app.dlnadmr": "Casting",
+            "com.google.android.youtube.tv": "YouTube", "com.netflix.ninja": "Netflix",
+            "com.amazon.amazonvideo.livingroom": "Prime Video",
+        ]
+        if let name = brands[id] { return name }
+        if let r = id.range(of: #"hdmi(\d)"#, options: [.regularExpression, .caseInsensitive]) {
+            return "HDMI " + id[r].suffix(1)
+        }
+        var last = String(id.split(separator: ".").last ?? Substring(id))
+        last = last.replacingOccurrences(of: #"[-_](lg|webos|tv|app|lgapp|prod|android|androidtv)$"#,
+                                         with: "", options: [.regularExpression, .caseInsensitive])
+        last = last.replacingOccurrences(of: #"[-_]+"#, with: " ", options: .regularExpression)
+        return last.prefix(1).uppercased() + last.dropFirst()
+    }
+}

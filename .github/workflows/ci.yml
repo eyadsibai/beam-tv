@@ -83,3 +83,23 @@ jobs:
           HOME=$home ./install.sh --uninstall
           test -z "$(find "$home" -type l)"
 
+
+  # The menu-bar app: built here because SwiftUI only builds on a Mac. The
+  # zipped Beam.app is kept with the run, to download and try.
+  macos-app:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build Beam.app
+        run: macos/build-app.sh
+
+      - name: Zip it
+        run: cd macos/build && ditto -c -k --keepParent Beam.app Beam-macOS.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Beam-macOS
+          path: macos/build/Beam-macOS.zip

@@ -1,0 +1,217 @@
+import AppKit
+import SwiftUI
+
+/// The caster: your videos with thumbnails on the left; what's playing, the
+/// controls and the queue on the right.
+struct CastView: View {
+    @EnvironmentObject var store: Store
+    @EnvironmentObject var caster: Caster
+    @State private var query = ""
+    @State private var seeking: Double?
+
+    private var matches: [Video] {
+        let words = query.lowercased().split(separator: " ").map(String.init)
+        guard !words.isEmpty else { return caster.videos }
+        return caster.videos.filter { v in
+            let hay = (v.name + " " + v.folder).lowercased()
+            return words.allSatisfy { hay.contains($0) }
+        }
+    }
+
+    private var isLink: Bool { query.hasPrefix("http://") || query.hasPrefix("https://") }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            library
+                .frame(minWidth: 420)
+            Divider()
+            nowPlaying
+                .frame(width: 340)
+        }
+        .onAppear { caster.watch(true); caster.loadVideos(); store.watching += 1 }
+        .onDisappear { caster.watch(false); store.watching -= 1 }
+    }
+
+    // MARK: library
+
+    private var library: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                TextField(isLink ? "Press Return to play the link" : "Search \(caster.videos.count) videos, or paste a link",
+                          text: $query)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit {
+                        if isLink { caster.command(["play", query]); query = "" }
+                        else if let first = matches.first { caster.play(first) }
+                    }
+                Button { caster.openFiles() } label: { Image(systemName: "folder") }
+                    .help("Play files from Finder")
+            }
+            if caster.videos.isEmpty {
+                Text("No videos in ~/Videos, ~/Downloads or ~/Movies").foregroundStyle(.secondary).font(.callout)
+                Spacer()
+            } else {
+                List(matches) { video in
+                    VideoRow(video: video, playing: caster.active && video.path == caster.src,
+                             play: { caster.play(video) }, add: { caster.add(video) },
+                             folder: { caster.play(video, folder: true) })
+                }
+                .listStyle(.inset)
+            }
+        }
+        .padding(16)
+    }
+
+    // MARK: now playing
+
+    private var playingVideo: Video? { caster.videos.first { $0.path == caster.src } }
+
+    private var nowPlaying: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("NOW PLAYING").font(.caption.bold()).foregroundStyle(.secondary)
+            if caster.title.isEmpty {
+                Text("Nothing yet. Pick a video or paste a link.")
+                    .font(.title3).foregroundStyle(.secondary)
+            } else {
+                Thumbnail(path: playingVideo?.thumb ?? "", playing: false)
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                Text(caster.title).font(.title3.bold()).lineLimit(2)
+                Text(caster.error.isEmpty ? caster.state.capitalized : caster.error)
+                    .font(.caption)
+                    .foregroundStyle(caster.error.isEmpty ? Color.secondary : Color.red)
+            }
+            if caster.active && caster.duration > 0 {
+                HStack {
+                    Text(Caster.time(seeking ?? caster.position)).font(.caption.monospacedDigit())
+                    Slider(value: Binding(get: { seeking ?? caster.position }, set: { seeking = $0 }),
+                           in: 0...max(1, caster.duration),
+                           onEditingChanged: { editing in
+                               if !editing, let to = seeking {
+                                   caster.command(["seek", String(Int(to))])
+                                   seeking = nil
+                               }
+                           })
+                    Text(Caster.time(caster.duration)).font(.caption.monospacedDigit())
+                }
+                .foregroundStyle(.secondary)
+            }
+            if caster.active || !caster.queue.isEmpty {
+                HStack(spacing: 14) {
+                    Spacer()
+                    control("backward.end.fill", "Previous") { caster.command(["prev"]) }
+                    control("gobackward.10", "Back 10 seconds") { caster.command(["seek", "-10"]) }
+                    Button { caster.command(["toggle"]) } label: {
+                        Image(systemName: caster.playing ? "pause.circle.fill" : "play.circle.fill")
+                            .font(.system(size: 40))
+                    }
+                    .buttonStyle(.borderless)
+                    .help(caster.playing ? "Pause" : "Play")
+                    control("goforward.10", "Forward 10 seconds") { caster.command(["seek", "+10"]) }
+                    control("forward.end.fill", "Next") { caster.command(["next"]) }
+                    control("stop.fill", "Stop") { caster.command(["stop"]) }
+                    Spacer()
+                }
+            }
+            Divider()
+            HStack {
+                Text(caster.queue.isEmpty ? "QUEUE" : "QUEUE · \(caster.queue.count)")
+                    .font(.caption.bold()).foregroundStyle(.secondary)
+                Spacer()
+                if !caster.queue.isEmpty {
+                    Button("Clear") { caster.command(["clear"]) }.buttonStyle(.link)
+                }
+            }
+            if caster.queue.isEmpty {
+                Text("Queue videos with +, or play a whole folder.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(Array(caster.queue.enumerated()), id: \.offset) { i, title in
+                            HStack(spacing: 8) {
+                                Text(i == caster.index ? "▶" : "\(i + 1)")
+                                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 18)
+                                Text(title).lineLimit(1)
+                                Spacer()
+                            }
+                            .padding(.vertical, 5).padding(.horizontal, 6)
+                            .background(i == caster.index ? Color.primary.opacity(0.08) : .clear,
+                                        in: RoundedRectangle(cornerRadius: 5))
+                            .contentShape(Rectangle())
+                            .onTapGesture { caster.command(["jump", String(i + 1)]) }
+                        }
+                    }
+                }
+            }
+            Spacer()
+        }
+        .padding(16)
+    }
+
+    private func control(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).font(.title3) }
+            .buttonStyle(.borderless)
+            .help(help)
+    }
+}
+
+struct VideoRow: View {
+    let video: Video
+    let playing: Bool
+    let play: () -> Void
+    let add: () -> Void
+    let folder: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Thumbnail(path: video.thumb, playing: playing)
+                .frame(width: 96, height: 54)
+                .clipShape(RoundedRectangle(cornerRadius: 5))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(video.title).lineLimit(1).truncationMode(.middle)
+                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+            if hover {
+                Button(action: play) { Image(systemName: "play.fill") }.help("Play now")
+                Button(action: add) { Image(systemName: "plus") }.help("Add to the queue")
+                Button(action: folder) { Image(systemName: "folder") }.help("Play it, then the rest of its folder")
+            }
+        }
+        .buttonStyle(.borderless)
+        .padding(.vertical, 3)
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
+        .onTapGesture(count: 2, perform: play)
+    }
+
+    private var detail: String {
+        var bits = [video.folder, Caster.size(video.size)]
+        if video.position > 0 { bits.append("continue at \(Caster.time(video.position))") }
+        return bits.joined(separator: " · ")
+    }
+}
+
+/// A video's picture, or a film glyph until there is one.
+struct Thumbnail: View {
+    let path: String
+    let playing: Bool
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(Color.primary.opacity(0.06))
+            if let image = path.isEmpty ? nil : NSImage(contentsOfFile: path) {
+                Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+            } else {
+                Image(systemName: "film").font(.title2).foregroundStyle(.tertiary)
+            }
+            if playing {
+                Circle().fill(.black.opacity(0.55)).frame(width: 24, height: 24)
+                Image(systemName: "play.fill").font(.caption2).foregroundStyle(.white)
+            }
+        }
+        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(playing ? Color.accentColor : .clear, lineWidth: 2))
+    }
+}
