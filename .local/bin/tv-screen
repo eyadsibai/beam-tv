@@ -28,7 +28,6 @@ BEAM_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/beam"
 CONF="$BEAM_DIR/config"
 LEARNED="${XDG_STATE_HOME:-$HOME/.local/state}/beam/learned"
 SETTINGS=(python3 -B "$(dirname "$(readlink -f "$0")")/../share/beam/tvcommon.py")
-[[ -d $BEAM_DIR ]] || "${SETTINGS[@]}" migrate
 env_tv="${BEAM_TV:-}"
 env_smode="${TV_SCREEN_MODE:-}" env_spos="${TV_SCREEN_POS:-}" env_sscale="${TV_SCREEN_SCALE:-}"
 env_saudio="${TV_SCREEN_AUDIO:-}" env_slayout="${TV_SCREEN_LAYOUT:-}"

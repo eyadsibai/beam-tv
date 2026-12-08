@@ -48,7 +48,6 @@ BEAM_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/beam"
 CONF="$BEAM_DIR/config"
 LEARNED="${XDG_STATE_HOME:-$HOME/.local/state}/beam/learned"
 SETTINGS=(python3 -B "$SHARE/tvcommon.py")
-[[ -d $BEAM_DIR ]] || "${SETTINGS[@]}" migrate
 
 want_tv="${BEAM_TV:-}" want_sonos="${BEAM_SONOS:-}"
 while (($#)); do

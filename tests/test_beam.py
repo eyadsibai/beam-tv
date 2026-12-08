@@ -737,6 +737,19 @@ class SettingsTests(unittest.TestCase):
         self.write("media/config", "MEDIA_SONOS=10.0.0.99\n")  # once: not brought over again
         self.assertEqual(tvcommon.speakers(), {"sonos": "10.0.0.9"})
 
+    def test_migration_fills_in_around_a_config_dotfiles_put_there_first(self):
+        self.write("media/config", "MEDIA_SONOS=10.0.0.9\n")
+        self.write("lgtv/config.json", '{"host": "10.0.0.2"}')
+        self.write("lgtv/client-key", "KEY")
+        self.write("beam/config", 'BEAM_TV=living\nBEAM_TV_living="lg 10.0.0.2 sonos=arc"\nBEAM_SONOS_arc=10.0.0.9\n')
+        self.write("beam/scenes/mine", "tv off\n")
+        with mock.patch("sys.stderr"):
+            self.assertEqual(list(tvcommon.tvs()), ["living"])
+        self.assertEqual((self.cfg / "beam/keys/living.lg-client-key").read_text(), "KEY")  # the key, for its TV
+        self.assertEqual(tvcommon.speakers(), {"arc": "10.0.0.9"})  # no second copy of the speaker
+        self.assertFalse((self.cfg / "beam/scenes/movie").exists())
+        self.assertFalse((self.state / "beam" / "learned").exists())
+
     def test_migrates_dlna_and_samsung(self):
         self.write("media/config", "MEDIA_TV=dlna\nCAST_HOST=10.0.0.7\n")
         with mock.patch("sys.stderr"):

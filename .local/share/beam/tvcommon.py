@@ -375,45 +375,57 @@ def _old_dir(name):
     return pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / name
 
 
+def _migrated_marker():
+    return learned_file().parent / "migrated"
+
+
 def migrate():
-    """Bring settings over from the old layout, once: only while ~/.config/beam doesn't
-    exist yet. The old files are copied, not removed."""
-    new = config_dir()
+    """Bring settings over from the old layout, once, filling in only what Beam doesn't
+    have yet (a config, keys or scenes that dotfiles put in place first are kept). The
+    old files are copied, not removed."""
+    marker = _migrated_marker()
     old_media, old_lg, old_samsung = _old_dir("media"), _old_dir("lgtv"), _old_dir("samsungtv")
-    if new.exists() or not any(p.exists() for p in (old_media, old_lg, old_samsung)):
+    if marker.exists() or not any(p.exists() for p in (old_media, old_lg, old_samsung)):
         return
-    new.mkdir(mode=0o700, parents=True)
+    new = config_dir()
+    new.mkdir(mode=0o700, parents=True, exist_ok=True)
     old_conf = old_media / "config"
     old = read_settings(old_conf)
+    current = read_settings(learned_file()) | read_settings(config_file())
+    have_tvs = any(_is_tv_key(k) for k in current)
     kind = TV_KINDS.get((old.get("MEDIA_TV") or "lg").lower(), "lg")
-    name = {"dlna": "tv"}.get(kind, kind)
+    # The keys go to the TV of that kind the config names, if it already names one
+    name = next((k[len(TV_PREFIX):] for k, v in current.items() if _is_tv_key(k) and parse_tv(v).get("kind") == kind),
+                {"dlna": "tv"}.get(kind, kind))
     saved = read_json({"lg": old_lg, "samsung": old_samsung}.get(kind, old_lg) / "config.json")
     host = old.get("CAST_HOST") if kind == "dlna" else saved.get("host")
     entries = {}
-    if host:
+    if host and not have_tvs:
         tv = {"kind": kind, "host": host, "mac": saved.get("mac")}
         if old.get("MEDIA_SONOS"):
             tv["sonos"] = "sonos"
         entries = {"BEAM_TV": name, TV_PREFIX + name: format_tv(tv)}
-    if old.get("MEDIA_SONOS"):
+    if old.get("MEDIA_SONOS") and not speakers(current):
         entries[SONOS_PREFIX + "sonos"] = old["MEDIA_SONOS"]
-    if old.get("MEDIA_VIDEO_DIRS"):
+    if old.get("MEDIA_VIDEO_DIRS") and "BEAM_VIDEO_DIRS" not in current:
         entries["BEAM_VIDEO_DIRS"] = old["MEDIA_VIDEO_DIRS"]
 
     keys = {"lg": [(old_lg / "client-key", "lg-client-key"), (old_lg / "devmode-token", "lg-devmode-token")],
             "samsung": [(old_samsung / "token", "samsung-token")]}.get(kind, [])
     for src, dst in keys:
-        if src.is_file():
-            write_private(new / "keys" / f"{name}.{dst}", src.read_text())
+        target = new / "keys" / f"{name}.{dst}"
+        if src.is_file() and not target.exists():
+            write_private(target, src.read_text())
 
     managed = old_conf.is_symlink() and not os.access(old_conf.resolve(), os.W_OK)
-    target = learned_file() if managed else config_file()
-    if old_conf.exists() and not managed:
+    conf_exists = config_file().exists() or config_file().is_symlink()
+    target = config_file() if not conf_exists and not managed and config_writable() else learned_file()
+    if old_conf.exists() and not managed and not conf_exists:
         # Keep the user's comments and other settings; the old TV lines become the new ones
         kept = [ln for ln in old_conf.read_text().splitlines()
                 if not re.match(r"\s*#?\s*(?:export\s+)?(MEDIA_TV|MEDIA_SONOS|MEDIA_VIDEO_DIRS|CAST_HOST)=", ln)]
         config_file().write_text("\n".join(kept) + ("\n" if kept else ""))
-    elif managed:
+    elif managed and not conf_exists:
         for k, v in old.items():  # the rest of a managed file, so nothing stops working
             if not k.startswith("MEDIA_") and k != "CAST_HOST":
                 entries.setdefault(k, v)
@@ -423,8 +435,10 @@ def migrate():
         _write_setting(target, k, v)
 
     scenes = old_media / "scenes"
-    if scenes.is_dir():
-        shutil.copytree(scenes, new / "scenes", symlinks=True, dirs_exist_ok=True)
+    if scenes.is_dir() and not (new / "scenes").exists():
+        shutil.copytree(scenes, new / "scenes", symlinks=True)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("settings copied from ~/.config/media, lgtv and samsungtv\n")
     print(f"beam: settings are now in {new}; the old ~/.config/media, lgtv and samsungtv folders "
           "aren't used any more", file=sys.stderr)
 
