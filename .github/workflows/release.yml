@@ -1,12 +1,18 @@
 name: Release
 
 # Push a tag (git tag v0.3.0 && git push origin v0.3.0) to make a release: the
-# menu-bar app is built and attached, and, when the HOMEBREW_TAP_TOKEN secret
-# is set (a token that can push to eyadsibai/homebrew-tap), the tap's formula
-# and cask are updated to it.
+# menu-bar app is built and attached, and, when the HOMEBREW_TAP_DEPLOY_KEY
+# secret is set (the private half of a deploy key with write access to
+# eyadsibai/homebrew-tap), the tap's formula and cask are updated to it.
+# Actions > Release > Run workflow redoes a release that exists, by its tag.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to release again, e.g. v0.3.0"
+        required: true
 
 permissions:
   contents: write
@@ -17,6 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
 
       - name: Build Beam.app
@@ -27,22 +34,24 @@ jobs:
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Beam ${TAG#v}" --generate-notes
           gh release upload "$TAG" macos/build/Beam-macOS.zip --clobber
 
       - name: Update the Homebrew tap
         env:
-          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-          TAG: ${{ github.ref_name }}
+          TAP_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          if [ -z "$TAP_TOKEN" ]; then echo "no HOMEBREW_TAP_TOKEN secret; skipping the tap"; exit 0; fi
+          if [ -z "$TAP_KEY" ]; then echo "no HOMEBREW_TAP_DEPLOY_KEY secret; skipping the tap"; exit 0; fi
+          mkdir -p ~/.ssh && printf '%s\n' "$TAP_KEY" > ~/.ssh/tap && chmod 600 ~/.ssh/tap
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/tap -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
           version=${TAG#v}
           tarball="https://github.com/${GITHUB_REPOSITORY}/archive/refs/tags/$TAG.tar.gz"
           src_sha=$(curl -fsSL "$tarball" | shasum -a 256 | cut -d' ' -f1)
           app_sha=$(shasum -a 256 macos/build/Beam-macOS.zip | cut -d' ' -f1)
-          git clone "https://x-access-token:$TAP_TOKEN@github.com/eyadsibai/homebrew-tap.git" tap
+          git clone git@github.com:eyadsibai/homebrew-tap.git tap
           mkdir -p tap/Formula tap/Casks
           sed -e "s|refs/tags/v0.0.0.tar.gz|refs/tags/$TAG.tar.gz|" -e "s|sha256 \"0*\"|sha256 \"$src_sha\"|" \
             packaging/homebrew/beam-tv.rb > tap/Formula/beam-tv.rb
