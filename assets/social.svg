@@ -41,6 +41,7 @@
 
   </g>
   <text x="500" y="320" font-family="Noto Sans, Liberation Sans, sans-serif" font-size="150" font-weight="700" fill="url(#word)" letter-spacing="-4">Beam</text>
-  <text x="506" y="392" font-family="Noto Sans, Liberation Sans, sans-serif" font-size="38" fill="#CBD5E1">Your Linux machine is the remote.</text>
+  <text x="506" y="392" font-family="Noto Sans, Liberation Sans, sans-serif" font-size="38" fill="#CBD5E1">Your computer is the remote.</text>
   <text x="506" y="450" font-family="Noto Sans, Liberation Sans, sans-serif" font-size="26" fill="#7C86A2">LG · Samsung · Android/Google TV · any DLNA TV · Sonos</text>
+  <text x="506" y="492" font-family="Noto Sans, Liberation Sans, sans-serif" font-size="26" fill="#7C86A2">Linux · macOS</text>
 </svg>
