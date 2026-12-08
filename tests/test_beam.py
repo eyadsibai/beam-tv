@@ -641,14 +641,80 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(real.read_text(), "BEAM_SONOS=10.0.0.9\n")
         self.assertEqual(tvcommon.settings(), {"BEAM_SONOS": "10.0.0.9", "BEAM_TV_HOST": "10.0.0.2"})
 
-    def test_tv_conf_only_for_the_tv_that_is_set_up(self):
-        tvcommon.save_tv_conf("lg", host="10.0.0.2", mac="aa:bb:cc:dd:ee:ff")
-        self.assertEqual(tvcommon.tv_conf("lg"), {"host": "10.0.0.2", "mac": "aa:bb:cc:dd:ee:ff"})
-        self.assertEqual(tvcommon.tv_conf("samsung"), {})
-        tvcommon.save_tv_conf("samsung", host="10.0.0.3")  # a different TV kind: ignored
-        self.assertEqual(tvcommon.settings()["BEAM_TV_HOST"], "10.0.0.2")
-        tvcommon.use_tv("samsung", "10.0.0.3")  # setup / pair switch, and forget the old MAC
-        self.assertEqual(tvcommon.tv_conf("samsung"), {"host": "10.0.0.3"})
+    def test_many_tvs_and_speakers(self):
+        self.write("beam/config", "BEAM_TV=living\n"
+                   'BEAM_TV_living="lg 10.0.0.2 mac=aa:bb:cc:dd:ee:ff sonos=arc"\n'
+                   'BEAM_TV_bedroom="androidtv 10.0.0.3"\n'
+                   "BEAM_TV_HOST=not-a-tv\n"  # uppercase: not a TV name
+                   "BEAM_SONOS_arc=10.0.0.9\nBEAM_SONOS_kitchen=10.0.0.10\n")
+        self.assertEqual(list(tvcommon.tvs()), ["living", "bedroom"])
+        self.assertEqual(tvcommon.speakers(), {"arc": "10.0.0.9", "kitchen": "10.0.0.10"})
+        living = tvcommon.resolve_tv()
+        self.assertEqual((living["name"], living["kind"], living["host"], living["sonos"]),
+                         ("living", "lg", "10.0.0.2", "arc"))
+        self.assertEqual(tvcommon.resolve_tv("bed")["name"], "bedroom")  # a unique prefix
+        self.assertEqual(tvcommon.resolve_tv("androidtv")["name"], "bedroom")  # the only one of a kind
+        with self.assertRaises(LookupError):
+            tvcommon.resolve_tv("garage")
+        with mock.patch.dict(os.environ, {"BEAM_TV": "bedroom"}):
+            self.assertEqual(tvcommon.tv_brand(), "androidtv")
+            self.assertEqual(tvcommon.tv_conf("lg"), {})  # the current TV is another kind
+        self.assertEqual(tvcommon.resolve_sonos(tv=living), ("arc", "10.0.0.9"))
+        self.assertEqual(tvcommon.resolve_sonos("kit", tv=living), ("kitchen", "10.0.0.10"))
+        self.assertEqual(tvcommon.resolve_sonos("10.0.0.10"), ("kitchen", "10.0.0.10"))
+        self.assertEqual(tvcommon.resolve_sonos(tv=tvcommon.resolve_tv("bedroom")), (None, None))
+        # Each TV has its own pairing key
+        self.assertEqual(tvcommon.tv_secret("lg", "client-key").name, "living.lg-client-key")
+        with mock.patch.dict(os.environ, {"BEAM_TV": "bedroom"}):
+            self.assertEqual(tvcommon.tv_secret("lg", "client-key").name, "lg.lg-client-key")
+
+    def test_learning_updates_only_the_current_tv(self):
+        tvcommon.save_tv_conf("lg", host="10.0.0.2", mac="aa:bb:cc:dd:ee:ff")  # the first TV is added
+        self.assertEqual(tvcommon.tv_conf("lg"), {"name": "lg", "host": "10.0.0.2", "mac": "aa:bb:cc:dd:ee:ff"})
+        self.assertEqual(tvcommon.settings()["BEAM_TV"], "lg")
+        tvcommon.save_tv_conf("samsung", host="10.0.0.3")  # a different kind: ignored
+        self.assertEqual(list(tvcommon.tvs()), ["lg"])
+        tvcommon.save_tv_conf("lg", host="10.0.0.7")  # it moved
+        self.assertEqual(tvcommon.tvs()["lg"]["host"], "10.0.0.7")
+        name = tvcommon.adopt_tv("samsung", "10.0.0.3")  # `samsungtv pair <ip>`
+        self.assertEqual((name, tvcommon.settings()["BEAM_TV"]), ("samsung", "samsung"))
+        self.assertEqual(tvcommon.name_for("lg", "10.0.0.8"), "lg2")
+        self.assertEqual(tvcommon.name_for("lg", "10.0.0.7"), "lg")
+
+    def test_add_use_link_forget(self):
+        tvcommon.add_tv("living", "lg", "10.0.0.2")
+        tvcommon.add_tv("bedroom", "googletv", "10.0.0.3", make_default=False)
+        self.assertEqual(tvcommon.resolve_tv()["name"], "living")
+        self.assertEqual(tvcommon.tvs()["bedroom"]["kind"], "androidtv")
+        tvcommon.add_sonos("arc", "10.0.0.9")
+        tvcommon.link_sonos("living", "arc")
+        tvcommon.save_tv_conf("lg", mac="aa:bb:cc:dd:ee:ff")
+        tvcommon.add_tv("living", "lg", "10.0.0.2")  # set up again: keeps its MAC and speaker
+        self.assertEqual(tvcommon.tvs()["living"], {"name": "living", "kind": "lg", "host": "10.0.0.2",
+                                                    "mac": "aa:bb:cc:dd:ee:ff", "sonos": "arc"})
+        key = tvcommon.tv_secret("lg", "client-key")
+        tvcommon.write_private(key, "K")
+        tvcommon.use_tv("bed")
+        self.assertEqual(tvcommon.resolve_tv()["name"], "bedroom")
+        tvcommon.use_tv("living")
+        tvcommon.forget_tv("living")
+        self.assertFalse(key.exists())
+        self.assertEqual(tvcommon.settings()["BEAM_TV"], "bedroom")
+        with self.assertRaises(ValueError):
+            tvcommon.add_tv("Living Room", "lg", "10.0.0.2")
+        self.assertEqual(tvcommon.slug("Living Room"), "living_room")
+
+    def test_read_only_config_learns_beside_it_field_by_field(self):
+        real = pathlib.Path(self.tmp.name) / "store" / "config"
+        real.parent.mkdir()
+        real.write_text('BEAM_TV=living\nBEAM_TV_living="lg 10.0.0.2 sonos=arc"\n')
+        real.chmod(0o444)
+        (self.cfg / "beam").mkdir(parents=True)
+        (self.cfg / "beam" / "config").symlink_to(real)
+        tvcommon.save_tv_conf("lg", mac="aa:bb:cc:dd:ee:ff")
+        self.assertEqual(real.read_text(), 'BEAM_TV=living\nBEAM_TV_living="lg 10.0.0.2 sonos=arc"\n')
+        self.assertEqual(tvcommon.tvs()["living"]["mac"], "aa:bb:cc:dd:ee:ff")
+        self.assertEqual(tvcommon.tvs()["living"]["sonos"], "arc")  # the config's fields stay
 
     def test_migrates_the_old_layout_once(self):
         self.write("media/config", "# living room\nMEDIA_TV=lg\nMEDIA_SONOS=10.0.0.9\nTV_SCREEN_SCALE=1\n")
@@ -657,43 +723,46 @@ class SettingsTests(unittest.TestCase):
         self.write("lgtv/client-key", "KEY")
         self.write("lgtv/devmode-token", "TOK\n")
         with mock.patch("sys.stderr"):
-            s = tvcommon.settings()
-        self.assertEqual(s, {"BEAM_TV": "lg", "BEAM_SONOS": "10.0.0.9", "TV_SCREEN_SCALE": "1",
-                             "BEAM_TV_HOST": "10.0.0.2", "BEAM_TV_MAC": "aa:bb:cc:dd:ee:ff"})
-        self.assertTrue((self.cfg / "beam/config").read_text().startswith("# living room\nBEAM_TV=lg\n"))
-        key = self.cfg / "beam/lg-client-key"
+            tv = tvcommon.resolve_tv()
+        self.assertEqual(tv, {"name": "lg", "kind": "lg", "host": "10.0.0.2", "mac": "aa:bb:cc:dd:ee:ff", "sonos": "sonos"})
+        self.assertEqual(tvcommon.speakers(), {"sonos": "10.0.0.9"})
+        text = (self.cfg / "beam/config").read_text()
+        self.assertTrue(text.startswith("# living room\nTV_SCREEN_SCALE=1\n"), text)
+        self.assertNotIn("MEDIA_", text)
+        key = tvcommon.tv_secret("lg", "client-key")
         self.assertEqual(key.read_text(), "KEY")
         self.assertEqual(stat.S_IMODE(key.stat().st_mode), 0o600)
-        self.assertEqual((self.cfg / "beam/lg-devmode-token").read_text(), "TOK\n")
+        self.assertEqual(tvcommon.tv_secret("lg", "devmode-token").read_text(), "TOK\n")
         self.assertEqual((self.cfg / "beam/scenes/movie").read_text(), "tv on\n")
-        # Once: later changes to the old files are not brought over again
-        self.write("media/config", "MEDIA_SONOS=10.0.0.99\n")
-        self.assertEqual(tvcommon.settings()["BEAM_SONOS"], "10.0.0.9")
+        self.write("media/config", "MEDIA_SONOS=10.0.0.99\n")  # once: not brought over again
+        self.assertEqual(tvcommon.speakers(), {"sonos": "10.0.0.9"})
 
     def test_migrates_dlna_and_samsung(self):
         self.write("media/config", "MEDIA_TV=dlna\nCAST_HOST=10.0.0.7\n")
         with mock.patch("sys.stderr"):
-            self.assertEqual(tvcommon.settings(), {"BEAM_TV": "dlna", "BEAM_TV_HOST": "10.0.0.7"})
+            self.assertEqual(tvcommon.resolve_tv(), {"name": "tv", "kind": "dlna", "host": "10.0.0.7"})
         self.tearDown()
         self.setUp()
         self.write("samsungtv/config.json", '{"host": "10.0.0.4", "mac": "11:22:33:44:55:66"}')
         self.write("samsungtv/token", "T")
         self.write("media/config", "MEDIA_TV=samsung\n")
         with mock.patch("sys.stderr"):
-            self.assertEqual(tvcommon.tv_conf("samsung"), {"host": "10.0.0.4", "mac": "11:22:33:44:55:66"})
-        self.assertEqual((self.cfg / "beam/samsung-token").read_text(), "T")
+            self.assertEqual(tvcommon.tv_conf("samsung"), {"name": "samsung", "host": "10.0.0.4", "mac": "11:22:33:44:55:66"})
+        self.assertEqual(tvcommon.tv_secret("samsung", "token").read_text(), "T")
 
     def test_migrating_a_managed_config_leaves_it_and_keeps_working(self):
         real = pathlib.Path(self.tmp.name) / "store" / "config"
         real.parent.mkdir()
-        real.write_text("MEDIA_SONOS=10.0.0.9\n")
+        real.write_text("MEDIA_SONOS=10.0.0.9\nTV_SCREEN_SCALE=1\n")
         real.chmod(0o444)
         (self.cfg / "media").mkdir(parents=True)
         (self.cfg / "media" / "config").symlink_to(real)
         self.write("lgtv/config.json", '{"host": "10.0.0.2"}')
         with mock.patch("sys.stderr") as err:
             s = tvcommon.settings()
-        self.assertEqual(s, {"BEAM_SONOS": "10.0.0.9", "BEAM_TV_HOST": "10.0.0.2", "BEAM_TV": "lg"})
+        self.assertEqual(tvcommon.speakers(s), {"sonos": "10.0.0.9"})
+        self.assertEqual(tvcommon.resolve_tv(s=s)["host"], "10.0.0.2")
+        self.assertEqual(s["TV_SCREEN_SCALE"], "1")
         self.assertFalse((self.cfg / "beam" / "config").exists())
         self.assertIn("managed by another tool", "".join(str(c) for c in err.write.call_args_list))
 
@@ -702,11 +771,21 @@ class SettingsTests(unittest.TestCase):
         env = os.environ.copy()
         run = lambda *a: __import__("subprocess").run(  # noqa: E731
             [sys.executable, "-B", script, *a], capture_output=True, text=True, env=env, check=False)
-        self.assertEqual(run("set", "BEAM_SONOS", "10.0.0.9").stdout.strip(), str(self.cfg / "beam" / "config"))
-        self.assertEqual(run("get", "BEAM_SONOS").stdout, "10.0.0.9\n")
+        run("add-tv", "living", "lg", "10.0.0.2")
+        run("add-tv", "bedroom", "googletv", "10.0.0.3", "--keep-default")
+        run("add-sonos", "arc", "10.0.0.9")
+        run("link", "living", "arc")
+        out = run("env").stdout
+        self.assertIn("BEAM_TV=living\nBEAM_TV_KIND=lg\nBEAM_TV_HOST=10.0.0.2\nBEAM_SONOS_NAME=arc\n", out)
+        self.assertIn("BEAM_SONOS_HOST=10.0.0.9", run("env", "--tv", "living").stdout)
+        self.assertIn("BEAM_TV_KIND=androidtv", run("env", "--tv", "bed").stdout)
+        bad = run("env", "--tv", "garage")
+        self.assertEqual(bad.returncode, 2)
+        self.assertIn("no TV called", bad.stderr)
+        self.assertEqual(json.loads(run("tvs", "--json").stdout)[0]["current"], True)
+        self.assertEqual(run("use", "bed").stdout, "bedroom\n")
+        self.assertEqual(run("get", "BEAM_TV").stdout, "bedroom\n")
         self.assertEqual(run("get", "NOPE").returncode, 1)
-        run("use", "googletv", "10.0.0.5")
-        self.assertEqual(run("get", "BEAM_TV").stdout, "androidtv\n")
 
 
 class FakeAndroidRemote:

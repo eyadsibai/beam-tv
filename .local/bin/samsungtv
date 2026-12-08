@@ -22,8 +22,8 @@
   samsungtv cast <file>        play a local video file on the TV (DLNA)
   samsungtv host               print the TV's address
 
-Not available on Samsung: notify, screen. Settings live in ~/.config/beam/config, the pairing
-token beside it.
+Not available on Samsung: notify, screen. Works on the current TV in ~/.config/beam/config
+(BEAM_TV=<name> picks another); its pairing token is in ~/.config/beam/keys/.
 SAMSUNGTV_HOST overrides the TV address.
 """
 import ipaddress
@@ -40,7 +40,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "share" / "beam"))
 import tvcommon  # noqa: E402
 
-TOKEN = tvcommon.secret_file("samsung-token")
+TOKEN = tvcommon.tv_secret("samsung", "token")  # each TV pairs on its own
 CONF_DIR = TOKEN.parent
 
 # samsungtvws writes the pairing token with the process umask: keep everything we create private
@@ -139,8 +139,10 @@ def cmd_find(args):
 
 
 def cmd_pair(args):
+    global TOKEN
     if args:
-        tvcommon.use_tv("samsung", args[0])
+        tvcommon.adopt_tv("samsung", args[0])
+        TOKEN = tvcommon.tv_secret("samsung", "token")
     info = device_info(host())
     if not info:
         die(f"{host()} doesn't look like a Samsung TV that's on")

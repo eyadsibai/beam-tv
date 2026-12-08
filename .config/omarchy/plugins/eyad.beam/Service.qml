@@ -25,6 +25,8 @@ Item {
   // No TV has been set up yet (`beam setup` never ran).
   readonly property bool needsSetup: loaded && setup.configured === false
   property var setup: ({})
+  // Every TV set up (`beam tvs`), for switching between them when there's more than one
+  property var tvs: []
 
   // Optimistic values so controls react immediately; -1 / "" means "follow
   // the last status".
@@ -173,6 +175,7 @@ Item {
     }
     tv = parsed.tv || {}
     setup = parsed.setup || {}
+    tvs = parsed.tvs || []
     sonos = parsed.sonos || {}
     screen = parsed.screen || {}
     scenes = parsed.scenes || []
@@ -223,6 +226,8 @@ Item {
     screenSettle.restart()
     run(["headless", screenActive ? "off" : "on"], strings.t(screenActive ? "service.action.headlessOff" : "service.action.headlessOn"), "screen")
   }
+  // Make another TV the one the widget (and `beam`) controls
+  function useTv(id) { run(["use", id], strings.t("service.action.useTv").arg(id), "use") }
   function runScene(name) { run([name], strings.t("service.action.scene").arg(name), "scene") }
   function tvKey(action) { run(["tv", action], action.charAt(0).toUpperCase() + action.slice(1), "key") }
 

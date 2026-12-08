@@ -1,14 +1,16 @@
 # ~/.config/beam/config — Beam's one settings file (shell syntax).
-# `beam setup` fills in the TV lines; uncomment anything else that matches your setup.
-# Pairing keys are saved next to this file, readable only by you: keep them out of dotfiles.
+# `beam setup` writes the TV and speaker lines; uncomment anything else you want.
+# Pairing keys live in keys/ next to this file, readable only by you: keep them out of dotfiles.
 
-# The TV (written by `beam setup`)
-# BEAM_TV=lg                     # lg | samsung | androidtv | dlna (any other TV: casting only)
-# BEAM_TV_HOST=192.168.1.20
-# BEAM_TV_MAC=aa:bb:cc:dd:ee:ff  # for turning it on (Wake-on-LAN); learned automatically
+# Your TVs, each under a name you pick: "<kind> <address> [mac=...] [sonos=<speaker>]".
+# kind: lg | samsung | androidtv | dlna (any other TV: casting only).
+# BEAM_TV=living_room            # the TV commands go to; another: beam -t bedroom ...
+# BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"
+# BEAM_TV_bedroom="androidtv 192.168.1.31"
 
-# A Sonos speaker for volume (optional)
-# BEAM_SONOS=192.168.1.50
+# Sonos speakers; a TV's sonos= plays its volume there (beam vol)
+# BEAM_SONOS_arc=192.168.1.40
+# BEAM_SONOS_kitchen=192.168.1.41
 
 # Casting
 # BEAM_VIDEO_DIRS="$HOME/Videos:$HOME/Downloads:$HOME/Movies"

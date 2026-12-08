@@ -16,8 +16,9 @@
 </p>
 
 ```sh
-beam setup                       # find the TVs on your network, pick one, pair it
-beam tv on                       # wake it
+beam setup                       # find your TVs and Sonos speakers, pair and name them
+beam tv on                       # wake the TV
+beam -t bedroom tv on            # or another one, by name
 beam cast ~/Videos/movie.mkv     # play a file on it (subtitles, seeking, resume)
 beam tv youtube dQw4w9WgXcQ      # or a YouTube video
 beam vol 25                      # set the volume (on a Sonos too)
@@ -99,7 +100,7 @@ To update: `git pull && ./install.sh`. The commands update with the pull; runnin
 - `./install.sh --dev` links the plugin's files instead of copying them, so your edits show up on the bar as you save (for working on the plugin).
 - `./install.sh --uninstall` removes what it installed, menu entries included. Your settings in `~/.config/beam` are kept.
 
-Coming from `omarchy-tv-remote`? The first `beam` command copies your settings, pairing keys and scenes from `~/.config/media`, `~/.config/lgtv` and `~/.config/samsungtv` into `~/.config/beam`. The `media` command is now `beam`, and the plugin is `eyad.beam` (`omarchy plugin enable eyad.beam`).
+Coming from `omarchy-tv-remote`? The first `beam` command copies your settings, pairing keys and scenes from `~/.config/media`, `~/.config/lgtv` and `~/.config/samsungtv` into `~/.config/beam` (your TV is named after its kind, e.g. `lg`, and your Sonos `sonos`). The `media` command is now `beam`, and the plugin is `eyad.beam` (`omarchy plugin enable eyad.beam`).
 
 ### On the Omarchy bar
 
@@ -136,7 +137,7 @@ your firewall (ufw) would block casting; allow the TV to reach this machine? (as
 done. Try: beam status
 ```
 
-Accept the prompt on the TV the first time (an Android TV shows a code to type instead). Setup saves your choice in `~/.config/beam/config`, works with a host firewall on, and is safe to run again (after you get a new TV, say). Nothing found? See [Troubleshooting](#troubleshooting); you can also name the TV: `beam setup 192.168.1.20`. `beam discover` just lists what's on the network.
+Accept the prompt on the TV the first time (an Android TV shows a code to type instead). Setup gives each TV a short name (you can pick your own, like `living_room`), saves every Sonos speaker under its room name, asks which speaker plays each TV's sound, and writes it all to `~/.config/beam/config`. It works with a host firewall on and is safe to run again, to add another TV, say. Nothing found? See [Troubleshooting](#troubleshooting); you can also give the TV's address: `beam setup 192.168.1.20`. `beam discover` just lists what's on the network.
 
 Then try:
 
@@ -145,6 +146,21 @@ beam status
 beam tv vol 20
 beam cast ~/Videos/some-movie.mkv
 ```
+
+### Several TVs and speakers
+
+Set up as many TVs and Sonos speakers as you have; `beam setup` offers to do all the TVs it finds at once. Commands go to one TV, the current one, and its linked speaker:
+
+```sh
+beam tvs                         # what's set up; * marks the current TV
+beam -t bedroom tv on            # one command to another TV (a unique start of its name is enough)
+beam use bedroom                 # make it the current TV
+beam link kitchen                # play the current TV's sound through the kitchen Sonos (or: none)
+beam -s kitchen vol 20           # one command to another speaker
+beam forget bedroom              # remove a TV and its pairing key
+```
+
+On the Omarchy bar, the panel shows a switcher once there's more than one TV. Scenes can name TVs too: a line in a scene is any `beam` command, so `-t bedroom tv off` works there.
 
 To see what's on the TV from the laptop, `lgtv shot` saves a screenshot to `~/Pictures` (`lgtv shot - | wl-copy` copies it instead), and `lgtv peek` opens a window that follows the TV's screen at about two frames a second. The camera and eye buttons at the top of the Remote window do the same. The TV hides protected video (Netflix, Prime Video, live TV, HDMI inputs) from both, so those come out black.
 
@@ -224,22 +240,31 @@ systemctl --user daemon-reload && systemctl --user enable --now lgtv-devmode-ren
 
 ## Configuration
 
-Everything lives in one file, `~/.config/beam/config` (shell syntax; see [`examples/config`](examples/config)). `beam setup` writes the TV lines, and the tools update the TV's address and MAC there when they change. Any setting can also come from the environment, which wins. Pairing keys sit beside the config, readable only by you, so keep them out of your dotfiles and commit just `config`. If `config` is read-only (a link from home-manager, say), what the tools learn goes to `~/.local/state/beam/learned` instead, and your file still wins.
+Everything lives in one file, `~/.config/beam/config` (shell syntax; see [`examples/config`](examples/config)):
+
+```sh
+BEAM_TV=living_room                                          # the current TV
+BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"
+BEAM_TV_bedroom="androidtv 192.168.1.31"
+BEAM_SONOS_arc=192.168.1.40
+```
+
+`beam setup` writes the TV and speaker lines, and the tools update a TV's address and MAC there when they change. Pairing keys are in `~/.config/beam/keys/`, one per TV and readable only by you, so keep them out of your dotfiles and commit just `config`. If `config` is read-only (a link from home-manager, say), what the tools learn goes to `~/.local/state/beam/learned` instead, and your file still wins. Any setting can also come from the environment, which wins over both.
 
 The caster runs in the background, so after changing its settings stop it with `cast quit`; it restarts with them on the next cast.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `BEAM_TV` | `lg` | `lg`, `samsung`, `androidtv`, or `dlna` (any other TV, casting only); `beam setup` sets it |
-| `BEAM_TV_HOST` | set by `beam setup` | The TV's address. LG TVs are also found by mDNS (`LGwebOSTV.local`) if it changes; for others, reserve the TV's IP in your router or run `beam setup` again |
-| `BEAM_TV_MAC` | learned | The TV's MAC address, for turning it on (Wake-on-LAN) |
-| `BEAM_SONOS` | unset | Sonos speaker IP; unset means the TV's speakers |
+| `BEAM_TV` | the first TV | The current TV, by name. In the environment (or `beam -t NAME`), it picks a TV for one command |
+| `BEAM_TV_<name>` | set by `beam setup` | A TV: `<kind> <address> [mac=...] [sonos=<speaker>]`, kind `lg`, `samsung`, `androidtv` or `dlna` (casting only). LG TVs are also found by mDNS if their address changes; for others, reserve the TV's IP in your router or run `beam setup` again |
+| `BEAM_SONOS_<name>` | set by `beam setup` | A Sonos speaker's address |
+| `BEAM_SONOS` | the TV's `sonos=` | Environment only (or `beam -s NAME`): a speaker by name or address for one command |
 | `BEAM_VIDEO_DIRS` | `~/Videos:~/Downloads:~/Movies` | Where the caster looks for videos |
 | `CAST_HWENC` | `auto` | `auto`, `vaapi`, `nvenc`, or `off` (CPU `libx264`) |
 | `DLNA_PORT` | `8765` | Port the caster serves video on |
 | `TV_SCREEN_LAYOUT` | `extend` | What `tv-screen on` does: `extend` or `mirror` |
 | `TV_SCREEN_MODE` / `_SCALE` / `_POS` / `_AUDIO` | `3840x2160@60` / `2` / `auto-right` / `tv` | The extra screen's mode, scale and position, and where its audio plays |
-| `LGTV_HOST`, `SAMSUNGTV_HOST`, `ANDROIDTV_HOST`, `CAST_HOST` | — | Environment only: talk to another TV for one command |
+| `LGTV_HOST`, `SAMSUNGTV_HOST`, `ANDROIDTV_HOST`, `CAST_HOST` | — | Environment only: an address for one command, bypassing the config |
 | `CAST_DEBUG` | unset | `1` logs what the TV requests to `~/.local/state/cast/daemon.log` (restart with `cast quit`) |
 
 ## Languages
@@ -248,7 +273,7 @@ The bar widget, remote and caster follow the language picked under *Setup > Regi
 
 ## Security Notes
 
-- Pairing keys, tokens and the Android TV certificate are stored in `~/.config/beam/`, readable only by you (`0600`, folder `0700`). Anyone with them can control your TV.
+- Pairing keys, tokens and the Android TV certificate are stored in `~/.config/beam/keys/`, readable only by you (`0600`, folder `0700`). Anyone with them can control your TV.
 - TVs use self-signed certificates on the LAN, so TLS certificate checks are off for TV connections.
 - While casting, `cast` serves the current video on port 8765 at an unguessable URL, and answers only the TV it's casting to (and this machine).
 - `lgtv devmode` talks to LG's developer servers to renew the session; nothing else leaves your LAN except YouTube and `yt-dlp` requests you ask for.

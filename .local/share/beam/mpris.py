@@ -245,7 +245,10 @@ async def run():
 
     backend = tvcommon.tv_brand()
     backend = {"lgtv": "lg", "samsungtv": "samsung", "other": "dlna"}.get(backend, backend)
-    sonos = bool(tvcommon.setting("BEAM_SONOS"))
+    try:
+        sonos = bool(tvcommon.resolve_sonos(tv=tvcommon.resolve_tv())[1])
+    except LookupError:
+        sonos = False
     beam, cast_bin = sibling("beam"), sibling("cast")
     fake_tv = os.environ.get("BEAM_MPRIS_FAKE_TV")  # status text to use instead of asking the TV (testing)
 

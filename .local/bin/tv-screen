@@ -27,7 +27,8 @@ set -euo pipefail
 BEAM_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/beam"
 CONF="$BEAM_DIR/config"
 LEARNED="${XDG_STATE_HOME:-$HOME/.local/state}/beam/learned"
-[[ -d $BEAM_DIR ]] || python3 -B "$(dirname "$(readlink -f "$0")")/../share/beam/tvcommon.py" migrate
+SETTINGS=(python3 -B "$(dirname "$(readlink -f "$0")")/../share/beam/tvcommon.py")
+[[ -d $BEAM_DIR ]] || "${SETTINGS[@]}" migrate
 env_tv="${BEAM_TV:-}"
 env_smode="${TV_SCREEN_MODE:-}" env_spos="${TV_SCREEN_POS:-}" env_sscale="${TV_SCREEN_SCALE:-}"
 env_saudio="${TV_SCREEN_AUDIO:-}" env_slayout="${TV_SCREEN_LAYOUT:-}"
@@ -35,7 +36,10 @@ env_saudio="${TV_SCREEN_AUDIO:-}" env_slayout="${TV_SCREEN_LAYOUT:-}"
 if [[ -f $LEARNED ]]; then source "$LEARNED"; fi
 # shellcheck source=/dev/null
 if [[ -f $CONF ]]; then source "$CONF"; fi
-BEAM_TV="${env_tv:-${BEAM_TV:-lg}}"
+# The TV to stream to: BEAM_TV (a name, from `beam -t` or the environment), else the default
+resolved="$("${SETTINGS[@]}" env --tv "$env_tv")" || exit 2
+eval "$resolved"
+export BEAM_TV
 TV_SCREEN_MODE="${env_smode:-${TV_SCREEN_MODE:-3840x2160@60}}"
 TV_SCREEN_POS="${env_spos:-${TV_SCREEN_POS:-auto-right}}"
 TV_SCREEN_SCALE="${env_sscale:-${TV_SCREEN_SCALE:-2}}"
@@ -323,7 +327,7 @@ current_audio_mode() {
 }
 
 ensure_tv_awake() {
-  [[ $BEAM_TV == lg || $BEAM_TV == lgtv ]] || return 0
+  [[ ${BEAM_TV_KIND:-lg} == lg ]] || return 0
   command -v lgtv >/dev/null || return 0
   local st end=$((SECONDS + 35))
   st="$(lgtv status 2>/dev/null || true)"
@@ -341,7 +345,7 @@ ensure_tv_awake() {
   done
 }
 
-is_lg() { [[ $BEAM_TV == lg || $BEAM_TV == lgtv ]] && command -v lgtv >/dev/null; }
+is_lg() { [[ ${BEAM_TV_KIND:-lg} == lg ]] && command -v lgtv >/dev/null; }
 
 # Open Moonlight on the TV straight into the stream. Moonlight only reads its launch
 # parameters when it starts, so one left open (on its "Offline" page after the last

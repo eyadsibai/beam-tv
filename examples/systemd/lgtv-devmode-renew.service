@@ -1,8 +1,8 @@
 [Unit]
-Description=Renew the LG TV's Developer Mode session (for Moonlight)
+Description=Renew LG TVs' Developer Mode sessions (for Moonlight)
 
 [Service]
 Type=oneshot
 # uv (which runs lgtv) is often in ~/.local/bin or ~/.cargo/bin; add yours if it's elsewhere.
 Environment=PATH=%h/.local/bin:%h/.cargo/bin:/usr/local/bin:/usr/bin
-ExecStart=%h/.local/bin/lgtv devmode renew --quiet
+ExecStart=%h/.local/bin/beam devmode renew --quiet

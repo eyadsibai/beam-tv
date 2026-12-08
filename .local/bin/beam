@@ -1,47 +1,66 @@
 #!/usr/bin/env bash
-# beam — one command for the living-room TV (LG, Samsung or any DLNA TV), Sonos and casting.
+# beam — your TVs (LG, Samsung, Android/Google TV or any DLNA TV), Sonos speakers and casting.
 #
-#   beam setup [ip]             find TVs and speakers on the network, pick one, pair, save
-#   beam discover [--json]      just list the TVs and speakers found
+#   beam [-t TV] [-s SONOS] <command>
+#                               -t picks a TV and -s a Sonos speaker by name for this command
+#                               (or BEAM_TV= / BEAM_SONOS= in the environment)
+#
+#   beam setup [ip]             find the TVs and speakers on the network, pair, name and save them
+#   beam tvs | speakers         what's set up (* marks the TV commands go to)
+#   beam use <tv>               make this the TV commands go to
+#   beam link <sonos|none>      play the current TV's sound through this speaker (for beam vol)
+#   beam forget <tv>            remove a TV and its pairing key
+#   beam discover [--json]      just list the TVs and speakers found on the network
 #   beam status [--json]        TV power/app/volume + Sonos volume (--json: for the bar widget)
-#   beam tv <args>              TV control         (see: lgtv --help / samsungtv --help)
-#   beam sonos <soco-cli args>  Sonos control      e.g. beam sonos volume 30
-#   beam vol [N|up|down]        Sonos volume (the Arc does the sound)
-#   beam mute | unmute          Sonos mute
+#   beam tv <args>              TV control  (see: lgtv --help, samsungtv --help, androidtv --help)
+#   beam sonos <soco-cli args>  Sonos control, e.g. beam sonos volume 30
+#   beam vol [N|up|down]        volume: the TV's speaker, or the Sonos linked to it
+#   beam mute | unmute
 #   beam cast <file|dir|url>... play videos on the TV (see: cast --help for the queue, seeking, ...)
 #   beam seek <secs|H:MM:SS>    jump to a point in what's being cast
 #   beam videos                 recent videos to cast, as JSON (for the bar widget)
 #   beam gui                    open the caster window (library, queue, links)
 #   beam screen [on|off|toggle|extend|mirror|audio|headless|status|pair]
-#                                the TV as a wireless 4K extra screen, or mirroring this one (Sunshine + Moonlight)
+#                               the TV as a wireless 4K extra screen, or mirroring this one (Sunshine + Moonlight)
 #   beam headless [on|off|toggle]
-#                                toggle just the virtual Hyprland `TV` monitor
+#                               toggle just the virtual Hyprland `TV` monitor
 #   beam devmode [renew|status|fetch|set <tok>|gui]
-#                                LG Developer Mode session renewal & webOS Dev Manager
+#                               LG Developer Mode session renewal & webOS Dev Manager
 #   beam wait-tv [secs]         wait until the TV answers (default 40s)
 #   beam firewall [remove]      let the TV reach this machine for casting (asks for sudo)
 #   beam <scene>                run ~/.config/beam/scenes/<scene> (one beam command per line)
 #   beam scenes                 list scenes
-#   beam mpris                  show TV playback and casting as a beam player (MPRIS), so
-#                                beam keys and the desktop's player widget control the TV
+#   beam mpris                  show TV playback and casting as a media player (MPRIS), so
+#                               media keys and the desktop's player widget control the TV
 #   beam menu [install|remove]  add a TV submenu to the Omarchy menu (Super+Space)
 #
-# Settings: ~/.config/beam/config (shell syntax), or the same names in the environment.
-# `beam setup` writes the TV ones; see examples/config for the rest:
-#   BEAM_TV=lg|samsung|androidtv|dlna   which kind of TV (dlna: any other TV, casting only)
-#   BEAM_TV_HOST=<ip>     the TV's address      BEAM_TV_MAC=<mac>  for turning it on
-#   BEAM_SONOS=<ip>       optional Sonos speaker for volume (an IP skips SSDP discovery,
-#                         which host firewalls block)
+# Settings: ~/.config/beam/config (shell syntax; `beam setup` writes the TV and speaker lines):
+#   BEAM_TV=living_room                         the TV commands go to
+#   BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"
+#   BEAM_TV_bedroom="androidtv 192.168.1.31"   kinds: lg, samsung, androidtv, dlna (casting only)
+#   BEAM_SONOS_arc=192.168.1.40                 a Sonos speaker
 #   BEAM_VIDEO_DIRS=a:b   where `beam videos` looks (default ~/Videos:~/Downloads:~/Movies)
-# Pairing keys sit beside the config, readable only by you.
+# Pairing keys are in ~/.config/beam/keys/, readable only by you.
 set -euo pipefail
 
 SHARE="$(dirname "$(readlink -f "$0")")/../share/beam"
 BEAM_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/beam"
 CONF="$BEAM_DIR/config"
 LEARNED="${XDG_STATE_HOME:-$HOME/.local/state}/beam/learned"
-[[ -d $BEAM_DIR ]] || python3 -B "$SHARE/tvcommon.py" migrate
-env_tv="${BEAM_TV:-}" env_sonos="${BEAM_SONOS:-}" env_host="${BEAM_TV_HOST:-}"
+SETTINGS=(python3 -B "$SHARE/tvcommon.py")
+[[ -d $BEAM_DIR ]] || "${SETTINGS[@]}" migrate
+
+want_tv="${BEAM_TV:-}" want_sonos="${BEAM_SONOS:-}"
+while (($#)); do
+  case "$1" in
+    -t|--tv)       [[ $# -ge 2 ]] || { echo "beam: $1 needs a TV name" >&2; exit 2; }; want_tv="$2"; shift 2 ;;
+    --tv=*)        want_tv="${1#*=}"; shift ;;
+    -s|--sonos)    [[ $# -ge 2 ]] || { echo "beam: $1 needs a speaker name" >&2; exit 2; }; want_sonos="$2"; shift 2 ;;
+    --sonos=*)     want_sonos="${1#*=}"; shift ;;
+    *) break ;;
+  esac
+done
+
 # set -a exports what the files set (DLNA_PORT, CAST_HWENC, TV_SCREEN_*, ...) to cast, tv-screen
 # and the TV tools. What the tools learned comes first, so the config overrides it.
 set -a
@@ -50,16 +69,19 @@ if [[ -f $LEARNED ]]; then source "$LEARNED"; fi
 # shellcheck source=/dev/null
 if [[ -f $CONF ]]; then source "$CONF"; fi
 set +a
-BEAM_TV_HOST="${env_host:-${BEAM_TV_HOST:-}}"
-CONFIGURED="$([[ -n ${env_tv:-${BEAM_TV:-}} ]] && echo 1 || true)"  # has `beam setup` run?
-BEAM_TV="${env_tv:-${BEAM_TV:-lg}}"
-SONOS="${env_sonos:-${BEAM_SONOS:-}}"
-case "$BEAM_TV" in
-  lg|lgtv)              TV=lgtv ;;
-  samsung|samsungtv)    TV=samsungtv ;;
-  android|androidtv|googletv) TV=androidtv ;;
-  dlna|other)           TV=dlna_tv ;;
-  *) echo "beam: BEAM_TV must be lg, samsung, androidtv or dlna, not '$BEAM_TV'" >&2; exit 1 ;;
+# The TV and speaker to use, worked out once, in tvcommon.py. BEAM_TV (exported) makes
+# lgtv, samsungtv, androidtv, cast and tv-screen use the same TV.
+resolved="$("${SETTINGS[@]}" env --tv "$want_tv" --sonos "$want_sonos")" || exit 2
+eval "$resolved"
+export BEAM_TV BEAM_TV_KIND BEAM_TV_HOST
+CONFIGURED="$BEAM_CONFIGURED"   # has `beam setup` run?
+SONOS="$BEAM_SONOS_HOST"
+case "${BEAM_TV_KIND:-lg}" in
+  lg)        TV=lgtv ;;
+  samsung)   TV=samsungtv ;;
+  androidtv) TV=androidtv ;;
+  dlna)      TV=dlna_tv ;;
+  *) echo "beam: TV '$BEAM_TV' has an unknown kind '$BEAM_TV_KIND' (lg, samsung, androidtv or dlna)" >&2; exit 1 ;;
 esac
 SCENES="$BEAM_DIR/scenes"
 
@@ -80,7 +102,7 @@ dlna_tv() {
     mute)   dlna mute "$host" on ;;
     unmute) dlna mute "$host" off ;;
     cast)   shift; cast play "$@" ;;
-    *) die "this TV is set up for casting only (BEAM_TV=dlna): beam cast, vol, mute work; '${1:-}' doesn't" ;;
+    *) die "$BEAM_TV is set up for casting only (kind dlna): beam cast, vol, mute work; '${1:-}' doesn't" ;;
   esac
 }
 usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0"; }
@@ -124,14 +146,7 @@ firewall() {
   [[ $action == remove || $missing == 0 ]] || echo "done. $tv can now reach this machine for casting."
 }
 
-# ---------- setup: find a TV, pair it, save the choice ----------
-
-SAVED_TO=()
-
-# Save a setting in the config (or, when the config is read-only, where the tools keep
-# what they learn); one implementation, in tvcommon.py.
-set_conf() { SAVED_TO+=("$(python3 -B "$SHARE/tvcommon.py" set "$1" "$2")"); }
-use_tv() { python3 -B "$SHARE/tvcommon.py" use "$1" "$2"; SAVED_TO+=("$CONF"); }
+# ---------- setup: find TVs and speakers, pair them, name them, save them ----------
 
 ask() { # ask "question" default(y|n) -> 0 for yes
   local reply def="${2:-n}"
@@ -145,103 +160,182 @@ discover_json() {
   python3 -B "$SHARE/discover.py" --json
 }
 
+# The found devices, each with the name it's set up under ("" when new)
+with_names() {
+  jq --argjson tvs "$("${SETTINGS[@]}" tvs --json)" --argjson spk "$("${SETTINGS[@]}" speakers --json)" '
+    map(. as $d | . + {setup_as: (
+      if .kind == "sonos" then ([$spk[] | select(.host == $d.ip) | .name][0] // "")
+      else ([$tvs[] | select(.host == $d.ip) | .name][0] // "") end)})'
+}
+
 cmd_discover() {
   local json
   echo "searching the network..." >&2
-  json="$(discover_json)"
+  json="$(discover_json | with_names)"
   if [[ ${1:-} == --json ]]; then echo "$json"; return; fi
   [[ $(jq length <<<"$json") -gt 0 ]] || { echo "nothing found (see: beam setup --help)"; return; }
-  jq -r '.[] | "\(.ip)\t\(.kind)\t\(.name)\t\(.manufacturer) \(.model)"' <<<"$json" | column -t -s $'\t'
+  jq -r '.[] | "\(.ip)\t\(.kind)\t\(.name)\t\(.manufacturer) \(.model)\t\(if .setup_as != "" then "(set up as \(.setup_as))" else "" end)"' <<<"$json" |
+    column -t -s $'\t'
+}
+
+# A name nobody has yet, from what the device calls itself: "Living Room" -> living_room
+fresh_name() { # fresh_name <text> <default> <taken names...>
+  local base n=2 name
+  base="$("${SETTINGS[@]}" slug "$1" "$2")"
+  name="$base"
+  shift 2
+  while printf '%s\n' "$@" | grep -qx -- "$name"; do name="${base}$n"; n=$((n + 1)); done
+  echo "$name"
+}
+
+ask_name() { # ask_name <prompt> <suggestion> -> a valid name
+  local reply
+  if [[ -t 0 ]]; then
+    read -r -p "$1 [$2] " reply
+    reply="$("${SETTINGS[@]}" slug "${reply:-$2}" "$2")"
+  fi
+  echo "${reply:-$2}"
+}
+
+# Pair one TV and save it under a name. Prints the name.
+setup_tv() { # setup_tv <device json>
+  local dev="$1" ip kind label name new=0 tool
+  ip="$(jq -r .ip <<<"$dev")" kind="$(jq -r .kind <<<"$dev")" label="$(jq -r .name <<<"$dev")"
+  name="$(jq -r .setup_as <<<"$dev")"
+  if [[ -z $name ]]; then
+    new=1
+    local -a taken
+    mapfile -t taken < <("${SETTINGS[@]}" tvs --json | jq -r '.[].name')
+    # A model name ("LG webOS TV OLED83C1PVA") makes a poor name; the kind is short and clear
+    name="$(ask_name "name for $label ($ip)? (one word, like living_room)" "$(fresh_name "$kind" tv "${taken[@]}")")"
+  fi
+  "${SETTINGS[@]}" add-tv "$name" "$kind" "$ip" --keep-default
+  undo() { ((new)) && "${SETTINGS[@]}" forget "$name" >/dev/null; die "$*"; }
+  echo "setting up $label ($ip) as $name" >&2
+  case "$kind" in
+    lg) tool=lgtv
+        echo "connecting (if the TV asks whether to allow this machine, accept it)..." >&2
+        BEAM_TV="$name" lgtv status >/dev/null || undo "couldn't connect to $label; run beam setup again" ;;
+    samsung) tool=samsungtv
+        if ! BEAM_TV="$name" samsungtv status >/dev/null 2>&1 || [[ ! -s $BEAM_DIR/keys/$name.samsung-token ]]; then
+          echo "accept the prompt on the TV to let this machine control it..." >&2
+          BEAM_TV="$name" samsungtv pair "$ip" >&2 || undo "pairing didn't finish; run beam setup again"
+        fi ;;
+    androidtv) tool=androidtv
+        if ! BEAM_TV="$name" androidtv status >/dev/null 2>&1; then
+          echo "pairing: the TV shows a code; type it here" >&2
+          BEAM_TV="$name" androidtv pair "$ip" >&2 || undo "pairing didn't finish; run beam setup again"
+        fi ;;
+    *) tool=""
+       echo "$label can be cast to (beam cast <file|url>) but not controlled" >&2 ;;
+  esac
+  [[ -z $tool ]] || BEAM_TV="$name" "$tool" status >/dev/null 2>&1 || true  # learns its MAC, for turning it on
+  echo "$name"
 }
 
 cmd_setup() {
-  local want="${1:-}" json tvs n choice dev ip kind name
+  local want="${1:-}" json tvs n choice i
   if [[ $want == -h || $want == --help ]]; then
     cat <<'EOF2'
-beam setup [ip]   find TVs and speakers on this network, pick the TV, pair it, and save it
+beam setup [ip]   find the TVs and speakers on this network, pair them, name them, save them
 
-Finds LG webOS, Samsung Tizen and Android/Google TVs (full control) and any other DLNA TV
-(casting only),
-plus Sonos speakers for volume. Nothing found? The TV must be on and on the same network
-as this machine (not a guest network); you can also give its address: beam setup 192.168.1.20
+Finds LG webOS, Samsung Tizen and Android/Google TVs (full control), any other DLNA TV
+(casting only), and Sonos speakers. Set up one TV or all of them; run it again any time
+to add another. Nothing found? The TV must be on and on the same network as this machine
+(not a guest network); you can also give its address: beam setup 192.168.1.20
 EOF2
     return
   fi
   echo "searching the network for TVs and speakers..."
-  json="$(discover_json)"
+  json="$(discover_json | with_names)"
   if [[ -n $want ]]; then
     json="$(jq --arg ip "$want" '[.[] | select(.ip == $ip)]' <<<"$json")"
-    if [[ $(jq length <<<"$json") == 0 ]]; then
-      die "$want didn't answer as a TV. Is it on, and on this network?"
-    fi
+    [[ $(jq length <<<"$json") != 0 ]] || die "$want didn't answer as a TV or speaker. Is it on, and on this network?"
   fi
   tvs="$(jq '[.[] | select(.kind != "sonos")]' <<<"$json")"
   n="$(jq length <<<"$tvs")"
-  if ((n == 0)); then
-    die "no TV found. Turn the TV on, make sure it's on the same network (not a guest one), then try again, or: beam setup <tv ip>"
-  fi
+  ((n > 0)) || die "no TV found. Turn the TV on, make sure it's on the same network (not a guest one), then try again, or: beam setup <tv ip>"
   echo
   jq -r 'to_entries[] | "  \(.key + 1)) \(.value.name) — \(.value.ip)  (\(
       if .value.kind == "lg" then "LG webOS: full control"
       elif .value.kind == "samsung" then "Samsung: full control"
       elif .value.kind == "androidtv" then "Android/Google TV: full control"
-      else "casting only" end))"' <<<"$tvs"
+      else "casting only" end))\(if .value.setup_as != "" then "  [set up as \(.value.setup_as)]" else "" end)"' <<<"$tvs"
   echo
-  choice=1
+  local -a picks=(0)
   if ((n > 1)); then
     [[ -t 0 ]] || die "found $n TVs; pick one: beam setup <ip>"
-    read -r -p "Which TV? [1-$n] " choice
-    if ! [[ $choice =~ ^[0-9]+$ ]] || ((choice < 1 || choice > n)); then die "no TV $choice"; fi
+    read -r -p "Which TV? [1-$n, or a for all] " choice
+    if [[ ${choice,,} == a* ]]; then
+      mapfile -t picks < <(seq 0 $((n - 1)))
+    elif [[ $choice =~ ^[0-9]+$ ]] && ((choice >= 1 && choice <= n)); then
+      picks=($((choice - 1)))
+    else
+      die "no TV $choice"
+    fi
   fi
-  dev="$(jq ".[$((choice - 1))]" <<<"$tvs")"
-  ip="$(jq -r .ip <<<"$dev")" kind="$(jq -r .kind <<<"$dev")" name="$(jq -r .name <<<"$dev")"
-  echo "setting up $name ($ip)"
-  case "$kind" in
-    lg)
-      # Connecting pairs when needed (the TV shows a prompt) and saves the TV as the one to use
-      echo "connecting (if the TV asks whether to allow this machine, accept it)..."
-      LGTV_HOST="$ip" lgtv status >/dev/null || die "couldn't connect to the TV; run beam setup again"
-      use_tv lg "$ip"
-      lgtv status >/dev/null 2>&1 || true ;;  # learns its MAC, for turning it on
-    samsung)
-      if ! SAMSUNGTV_HOST="$ip" samsungtv status >/dev/null 2>&1 || [[ ! -s $BEAM_DIR/samsung-token ]]; then
-        echo "accept the prompt on the TV to let this machine control it..."
-        samsungtv pair "$ip" || die "pairing didn't finish; run beam setup again"
-      fi
-      use_tv samsung "$ip"
-      samsungtv status >/dev/null 2>&1 || true ;;
-    androidtv)
-      echo "pairing: the TV will show a code; type it here"
-      androidtv pair "$ip" || die "pairing didn't finish; run beam setup again"
-      use_tv androidtv "$ip"
-      androidtv status >/dev/null 2>&1 || true ;;
-    *)
-      use_tv dlna "$ip"
-      echo "this TV can be cast to (beam cast <file|url>) but not controlled" ;;
-  esac
+  local -a names=()
+  local nm
+  for i in "${picks[@]}"; do
+    nm="$(setup_tv "$(jq ".[$i]" <<<"$tvs")")" || exit 1
+    names+=("$nm")
+  done
+  "${SETTINGS[@]}" use "${names[0]}" >/dev/null
 
-  local sonos
-  sonos="$(jq -r '[.[] | select(.kind == "sonos")][0] // empty | "\(.ip)\t\(.model)"' <<<"$json")"
-  if [[ -n $sonos && -z ${SONOS:-} ]] && ask "use the ${sonos#*$'\t'} at ${sonos%%$'\t'*} for volume?" y; then
-    set_conf BEAM_SONOS "${sonos%%$'\t'*}"
+  # Sonos speakers: save every one found, named after its room, then ask which one plays
+  # each new TV's sound
+  local spk_new spk_all count
+  spk_new="$(jq -c '[.[] | select(.kind == "sonos" and .setup_as == "")]' <<<"$json")"
+  if [[ $(jq length <<<"$spk_new") -gt 0 ]] &&
+     ask "save the Sonos speakers found ($(jq -r 'map("\(.name) \(.ip)") | join(", ")' <<<"$spk_new"))?" y; then
+    local -a taken
+    while IFS=$'\t' read -r ip room; do
+      mapfile -t taken < <("${SETTINGS[@]}" speakers --json | jq -r '.[].name')
+      "${SETTINGS[@]}" add-sonos "$(fresh_name "$room" sonos "${taken[@]}")" "$ip"
+    done < <(jq -r '.[] | "\(.ip)\t\(.name)"' <<<"$spk_new")
+  fi
+  spk_all="$("${SETTINGS[@]}" speakers --json)"
+  count="$(jq length <<<"$spk_all")"
+  if ((count > 0)); then
+    local tv linked
+    for tv in "${names[@]}"; do
+      linked="$("${SETTINGS[@]}" tvs --json | jq -r --arg n "$tv" '.[] | select(.name == $n) | .sonos // ""')"
+      [[ -z $linked ]] || continue
+      if ((count == 1)); then
+        ask "play $tv's sound through the Sonos $(jq -r '.[0].name' <<<"$spk_all") (for beam vol)?" y &&
+          "${SETTINGS[@]}" link "$tv" "$(jq -r '.[0].name' <<<"$spk_all")"
+      elif [[ -t 0 ]]; then
+        jq -r 'to_entries[] | "  \(.key + 1)) \(.value.name) — \(.value.host)"' <<<"$spk_all"
+        read -r -p "Which speaker plays $tv's sound? [1-$count, Enter for the TV's own] " choice
+        if [[ $choice =~ ^[0-9]+$ ]] && ((choice >= 1 && choice <= count)); then
+          "${SETTINGS[@]}" link "$tv" "$(jq -r ".[$((choice - 1))].name" <<<"$spk_all")"
+        fi
+      fi
+    done
   fi
 
   if command -v ufw >/dev/null && systemctl is-active -q ufw; then
     if [[ -t 0 ]] && ask "your firewall (ufw) would block casting; allow the TV to reach this machine? (asks for sudo)" y; then
-      BEAM_TV="$kind" BEAM_TV_HOST="$ip" "$0" firewall || true
+      for tv in "${names[@]}"; do "$0" -t "$tv" firewall || true; done
     else
       echo "your firewall (ufw) may block casting; to let the TV in, run: beam firewall"
     fi
   fi
 
-  if [[ " ${SAVED_TO[*]} " == *" $LEARNED "* ]]; then
+  if [[ -e $CONF && ! -w $(readlink -f "$CONF") ]]; then
     echo
     echo "$CONF is managed by another tool, so this was saved in $LEARNED."
     echo "To keep it with your config, add these lines there:"
     sed 's/^/  /' "$LEARNED"
   fi
   echo
-  echo "done. Try: beam status"
+  "${SETTINGS[@]}" tvs
+  echo
+  if ((${#names[@]} > 1)); then
+    echo "done. Commands go to ${names[0]}; pick another with: beam -t <name> ..., or: beam use <name>"
+  else
+    echo "done. Try: beam status"
+  fi
 }
 
 # "<scene>\t<its first comment>" per scene.
@@ -275,7 +369,9 @@ status_json() {
   screen_json="$(cat "$tmp/screen")"
   [[ -n $screen_json ]] || screen_json='{}'
   jq -n \
-    --arg backend "$BEAM_TV" --arg rc "$(cat "$tmp/tv.rc")" \
+    --arg backend "${BEAM_TV_KIND:-lg}" --arg id "$BEAM_TV" --arg sonos_id "$BEAM_SONOS_NAME" \
+    --argjson tvs "$("${SETTINGS[@]}" tvs --json)" --argjson speakers "$("${SETTINGS[@]}" speakers --json)" \
+    --arg rc "$(cat "$tmp/tv.rc")" \
     --arg power "$(field power)" --arg app "$(field app)" --arg name "$(field tv)" \
     --arg tvvol "${tvvol%% *}" --arg tvmuted "$([[ $tvvol == *muted* ]] && echo 1)" \
     --arg vol "$(tr -d '[:space:]' <"$tmp/vol")" --arg mute "$(tr -d '[:space:]' <"$tmp/mute")" \
@@ -284,7 +380,7 @@ status_json() {
     def num: if test("^[0-9]+$") then tonumber else null end;
     {
       tv: {
-        backend: $backend, reachable: ($rc == "0"), power: $power, app: $app, name: $name,
+        id: $id, backend: $backend, reachable: ($rc == "0"), power: $power, app: $app, name: $name,
         on: ($rc == "0" and ($power | ascii_downcase | test("standby|suspend|off$") | not)),
         volume: ($tvvol | num), muted: ($tvmuted == "1")
       },
@@ -294,6 +390,8 @@ status_json() {
       },
       screen: $screen,
       setup: {configured: ($configured == "1")},
+      tvs: [$tvs[] | {id: .name, kind, host, sonos: (.sonos // ""), current: (.name == $id)}],
+      speakers: [$speakers[] | {id: .name, host, current: (.name == $sonos_id)}],
       scenes: ($scenes | split("\n") | map(select(. != "") | split("\t") | {name: .[0], description: (.[1] // "")}))
     }'
 }
@@ -335,7 +433,10 @@ run_scene() {
     else
       read -ra args <<<"$line"
     fi
-    main "${args[@]}"
+    case "${args[0]}" in
+      -t|--tv|--tv=*|-s|--sonos|--sonos=*) "$0" "${args[@]}" ;;  # another TV or speaker: its own run
+      *) main "${args[@]}" ;;
+    esac
   done <"$file"
 }
 
@@ -370,7 +471,7 @@ menu_rows() {
       ["tv.screen.off", {icon: "󰶐", label: "Stop", when: "tv-screen status --json | jq -e .active >/dev/null", action: q("beam screen off")}],
       ["tv.setup", {icon: "󰐲", label: "Set Up a TV", description: "Find the TVs on this network and pair one", action: ($term + " beam setup")}],
       ["tv.devmode", {icon: "󰅩", label: "LG Developer Mode", description: "Hours left before sideloaded apps stop",
-                      when: "[[ -s ${XDG_CONFIG_HOME:-$HOME/.config}/beam/lg-devmode-token ]]", action: ($term + " beam devmode status")}],
+                      when: "compgen -G \"${XDG_CONFIG_HOME:-$HOME/.config}/beam/keys/*.lg-devmode-token\" >/dev/null", action: ($term + " beam devmode status")}],
       ["tv.firewall", {icon: "󰒃", label: "Let the TV Through the Firewall", description: "Casting needs the TV to reach this machine",
                        when: "systemctl is-active -q ufw", action: ($term + " beam firewall")}]
     ][] | "  \(.[0] | tojson): \(.[1] | tojson),"'
@@ -415,8 +516,34 @@ cmd_menu() {
   if [[ $action == install ]]; then echo "added a TV submenu to the Omarchy menu"; else echo "removed the TV entries from the Omarchy menu"; fi
 }
 
+# For `beam sonos`: the chosen or linked speaker, else the only one there is
+# LG Developer Mode. `renew` without -t renews every LG TV that has a token, so one
+# timer keeps them all alive.
+devmode() {
+  if [[ ${1:-} == renew && -z $want_tv ]]; then
+    local name rc=0 any=0
+    while IFS= read -r name; do
+      [[ -s $BEAM_DIR/keys/$name.lg-devmode-token ]] || continue
+      any=1
+      BEAM_TV="$name" lgtv devmode "$@" || rc=1
+    done < <("${SETTINGS[@]}" tvs --json | jq -r '.[] | select(.kind == "lg") | .name')
+    ((any)) || BEAM_TV="$BEAM_TV" lgtv devmode "$@" || rc=1
+    return "$rc"
+  fi
+  [[ $TV == lgtv ]] || die "devmode is for LG webOS TVs only"
+  lgtv devmode "$@"
+}
+
 require_sonos() {
-  [[ -n $SONOS ]] || die "set BEAM_SONOS=<speaker-ip> in $CONF (or use 'beam tv vol' for TV speakers)"
+  if [[ -z $SONOS ]]; then
+    local spk
+    spk="$("${SETTINGS[@]}" speakers --json)"
+    case "$(jq length <<<"$spk")" in
+      0) die "no Sonos speaker set up (beam setup finds them)" ;;
+      1) SONOS="$(jq -r '.[0].host' <<<"$spk")" ;;
+      *) die "which speaker? beam -s <name> sonos ... ($(jq -r 'map(.name) | join(", ")' <<<"$spk"))" ;;
+    esac
+  fi
   command -v sonos >/dev/null 2>&1 || die "soco-cli ('sonos') isn't installed"
 }
 
@@ -427,6 +554,15 @@ main() {
     ""|-h|--help|help) usage ;;
     setup)    cmd_setup "$@" ;;
     discover) cmd_discover "$@" ;;
+    tvs)      "${SETTINGS[@]}" tvs "$@" ;;
+    speakers) "${SETTINGS[@]}" speakers "$@" ;;
+    use)      [[ $# -eq 1 ]] || die "usage: beam use <tv>   (see: beam tvs)"
+              echo "commands now go to $("${SETTINGS[@]}" use "$1")" ;;
+    link)     [[ $# -eq 1 ]] || die "usage: beam link <sonos|none>   (see: beam speakers)"
+              [[ -n $BEAM_TV ]] || die "no TV set up yet; run: beam setup"
+              "${SETTINGS[@]}" link "$BEAM_TV" "$1" ;;
+    forget)   [[ $# -eq 1 ]] || die "usage: beam forget <tv>"
+              echo "forgot $("${SETTINGS[@]}" forget "$1")" ;;
     status)  [[ ${1:-} == --json ]] && { status_json; return; }
              "$TV" status || true
              if [[ -n $SONOS ]] && command -v sonos >/dev/null 2>&1; then
@@ -453,8 +589,7 @@ main() {
     gui)     omarchy-shell eyad.beam caster ;;
     screen)  tv-screen "$@" ;;
     headless) tv-screen headless "$@" ;;
-    devmode) [[ $TV == lgtv ]] || die "devmode is for LG webOS TVs only"
-             lgtv devmode "$@" ;;
+    devmode) devmode "$@" ;;
     wait-tv) wait_tv "$@" ;;
     firewall) [[ ${1:-add} == @(add|remove) ]] || die "usage: beam firewall [remove]"; firewall "${1:-add}" ;;
     scenes)  [[ -d $SCENES ]] && ls "$SCENES" || true ;;

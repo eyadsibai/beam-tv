@@ -178,6 +178,7 @@
   "service.action.screenOn": "Starting wireless TV screen",
   "service.action.tvOff": "Turning the TV off",
   "service.action.tvOn": "Turning the TV on",
+  "service.action.useTv": "Switching to %1",
   "service.app.browser": "Browser",
   "service.app.casting": "Casting",
   "service.app.devMode": "Developer Mode",

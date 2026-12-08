@@ -251,6 +251,20 @@ Panel {
             wrapMode: Text.WordWrap
           }
 
+          // More than one TV: pick the one the widget controls
+          ButtonGroup {
+            visible: !media.missingCli && media.tvs.length > 1
+            width: parent.width
+            options: media.tvs.map(function(t) {
+              return { value: t.id, label: t.id.replace(/_/g, " "), tooltip: t.kind + " · " + t.host }
+            })
+            value: media.tv.id || ""
+            foreground: root.foreground
+            fontFamily: root.fontFamily
+            focusable: false
+            onChanged: function(v) { media.useTv(v) }
+          }
+
           // Without the CLI tools, or before a TV is set up, nothing below works yet.
           ActionRow {
             visible: media.missingCli

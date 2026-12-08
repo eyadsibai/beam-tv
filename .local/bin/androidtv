@@ -33,8 +33,9 @@ uses: no developer mode, no ADB. Pair once; the TV shows a code to type here.
   androidtv cast <file|url>... play videos on the TV (the cast service, DLNA)
   androidtv host               print the TV's address
 
-Not available on Android TV: notify, screen, shot, peek, gridtype. Settings live in
-~/.config/beam/config, the pairing certificate beside it. ANDROIDTV_HOST overrides the address.
+Not available on Android TV: notify, screen, shot, peek, gridtype. Works on the current TV in
+~/.config/beam/config (BEAM_TV=<name> picks another); the pairing certificate is in
+~/.config/beam/keys/. ANDROIDTV_HOST overrides the address.
 """
 import asyncio
 import json
@@ -156,7 +157,7 @@ class TV:
     async def __aenter__(self):
         from androidtvremote2 import CannotConnect, ConnectionClosed, InvalidAuth
         if not CERT.exists():
-            die("not paired yet. Run: androidtv pair")
+            die("not paired yet. Run: beam setup (or: androidtv pair <ip>)")
         self.r = remote(self.host)
         try:
             await asyncio.wait_for(self.r.async_connect(), 10)
@@ -220,7 +221,7 @@ async def cmd_pair(args):
             die("the TV closed the pairing; run androidtv pair again")
     else:
         die("pairing didn't finish")
-    tvcommon.use_tv("androidtv", h)
+    tvcommon.adopt_tv("androidtv", h)
     tvcommon.save_tv_conf("androidtv", mac=mac)
     print("paired.")
 

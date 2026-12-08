@@ -190,6 +190,7 @@
   "service.action.screenOn": "جارٍ تشغيل شاشة التلفاز اللاسلكية",
   "service.action.tvOff": "جارٍ إطفاء التلفاز",
   "service.action.tvOn": "جارٍ تشغيل التلفاز",
+  "service.action.useTv": "التبديل إلى %1",
   "service.app.browser": "المتصفح",
   "service.app.casting": "البث",
   "service.app.devMode": "وضع المطوّر",

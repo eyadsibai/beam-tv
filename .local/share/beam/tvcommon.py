@@ -4,11 +4,11 @@ Kept dependency-free (stdlib only) so both plain Python scripts (`dlna`, `cast`)
 and `uv run --script` tools (`lgtv`, `samsungtv`) can import it directly.
 
 Run as a script, it is the settings helper the shell tools use:
-  tvcommon.py migrate          move settings from the old layout (once)
-  tvcommon.py set KEY VALUE    save a setting; prints the file it went to
-  tvcommon.py unset KEY        remove a setting
-  tvcommon.py use BRAND HOST   make this the TV (BEAM_TV, BEAM_TV_HOST; forgets the old MAC)
-  tvcommon.py get KEY          print a setting (environment, then the config)
+  tvcommon.py env [--tv NAME] [--sonos NAME]   the chosen TV and speaker, as shell lines
+  tvcommon.py tvs [--json] | speakers [--json] list them
+  tvcommon.py add-tv NAME KIND HOST [--keep-default] | name-for KIND HOST
+  tvcommon.py add-sonos NAME HOST | link TV SONOS|none | use TV | forget TV
+  tvcommon.py set KEY VALUE | unset KEY | get KEY | slug TEXT [DEFAULT] | migrate
 """
 import contextlib
 import json
@@ -28,15 +28,25 @@ sys.dont_write_bytecode = True
 
 # ---------- settings: everything in one file, ~/.config/beam/config ----------
 #
-# The config is shell syntax (KEY=value lines), so `beam` and `tv-screen` source it as is.
-# Pairing keys sit beside it as private files the tools write themselves. When the config
-# is read-only (a link from home-manager, say), what the tools learn (the TV's address,
-# its MAC for Wake-on-LAN) goes to ~/.local/state/beam/learned instead, which the config
-# overrides.
+# Shell syntax (KEY=value lines), so `beam` and `tv-screen` can source it. Any number of
+# TVs and Sonos speakers, each under a name you pick:
+#
+#   BEAM_TV=living_room                         the TV commands go to (beam -t NAME for another)
+#   BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=living_room"
+#   BEAM_TV_bedroom="androidtv 192.168.1.31"
+#   BEAM_SONOS_living_room=192.168.1.40         a speaker; a TV's sonos= sends its volume there
+#
+# A TV is "<kind> <address> [mac=...] [sonos=<speaker>]", kind one of lg, samsung,
+# androidtv, dlna. Pairing keys sit beside the config in keys/, readable only by you,
+# one per TV. When the config is read-only (a link from home-manager, say), what the
+# tools learn (a TV's new address, its MAC) goes to ~/.local/state/beam/learned instead,
+# which the config overrides field by field.
 
-TV_BRANDS = {"lg": "lg", "lgtv": "lg", "samsung": "samsung", "samsungtv": "samsung",
-             "android": "androidtv", "androidtv": "androidtv", "googletv": "androidtv",
-             "dlna": "dlna", "other": "dlna"}
+TV_KINDS = {"lg": "lg", "lgtv": "lg", "webos": "lg", "samsung": "samsung", "samsungtv": "samsung",
+            "tizen": "samsung", "android": "androidtv", "androidtv": "androidtv", "googletv": "androidtv",
+            "dlna": "dlna", "other": "dlna"}
+NAME_RE = re.compile(r"[a-z0-9_]+")
+TV_PREFIX, SONOS_PREFIX = "BEAM_TV_", "BEAM_SONOS_"
 
 
 def config_dir():
@@ -52,8 +62,19 @@ def learned_file():
 
 
 def secret_file(name):
-    """A pairing key or token, e.g. secret_file("lg-client-key")."""
-    return config_dir() / name
+    """A key shared by every TV, e.g. secret_file("androidtv-cert.pem")."""
+    return config_dir() / "keys" / name
+
+
+def tv_secret(kind, name):
+    """The current `kind` TV's own pairing key or token, e.g. tv_secret("lg", "client-key")."""
+    return config_dir() / "keys" / f"{current_name(kind)}.{kind}-{name}"
+
+
+def slug(text, default="tv"):
+    """A TV or speaker name from free text: "Living Room" -> living_room."""
+    s = re.sub(r"[^a-z0-9]+", "_", (text or "").lower()).strip("_")[:24].strip("_")
+    return s or default
 
 
 def parse_settings(text):
@@ -78,10 +99,41 @@ def read_settings(path):
         return {}
 
 
+def parse_tv(value):
+    """"lg 192.168.1.20 mac=... sonos=..." -> {"kind", "host", "mac", "sonos", ...}."""
+    out, plain = {}, []
+    for word in (value or "").split():
+        k, eq, v = word.partition("=")
+        if eq:
+            out[k] = v
+        else:
+            plain.append(word)
+    if plain:
+        out["kind"] = TV_KINDS.get(plain[0].lower(), plain[0].lower())
+    if len(plain) > 1:
+        out["host"] = plain[1]
+    return out
+
+
+def format_tv(tv):
+    fields = [tv.get("kind") or "lg", tv.get("host") or ""]
+    fields += [f"{k}={v}" for k, v in tv.items() if k not in ("kind", "host", "name") and v]
+    return " ".join(f for f in fields if f)
+
+
+def _is_tv_key(key):
+    return key.startswith(TV_PREFIX) and NAME_RE.fullmatch(key[len(TV_PREFIX):]) is not None
+
+
 def settings():
-    """Every saved setting: what the tools learned, overridden by the config."""
+    """Every saved setting: what the tools learned, overridden by the config (TVs field by field)."""
     migrate()
-    return read_settings(learned_file()) | read_settings(config_file())
+    learned, conf = read_settings(learned_file()), read_settings(config_file())
+    out = learned | conf
+    for key in learned.keys() & conf.keys():
+        if _is_tv_key(key):
+            out[key] = format_tv(parse_tv(learned[key]) | parse_tv(conf[key]))
+    return out
 
 
 def setting(name, default=None):
@@ -89,10 +141,84 @@ def setting(name, default=None):
     return os.environ.get(name) or settings().get(name) or default
 
 
+def tvs(s=None):
+    """{name: {"name", "kind", "host", "mac", "sonos"}} in the order they were added."""
+    s = settings() if s is None else s
+    return {k[len(TV_PREFIX):]: {"name": k[len(TV_PREFIX):]} | parse_tv(v) for k, v in s.items() if _is_tv_key(k)}
+
+
+def speakers(s=None):
+    """{name: address} for the Sonos speakers."""
+    s = settings() if s is None else s
+    return {k[len(SONOS_PREFIX):]: v for k, v in s.items()
+            if k.startswith(SONOS_PREFIX) and NAME_RE.fullmatch(k[len(SONOS_PREFIX):])}
+
+
+def _pick(want, names, what):
+    """A name from `names` by exact name, then unique prefix; LookupError otherwise."""
+    if want in names:
+        return want
+    w = slug(want, "")
+    starts = [n for n in names if n.startswith(w)] if w else []
+    if len(starts) == 1:
+        return starts[0]
+    known = ", ".join(names) or "none yet; run: beam setup"
+    raise LookupError(f"no {what} called {want!r} ({'several match' if starts else 'known: ' + known})")
+
+
+def resolve_tv(want=None, s=None):
+    """The TV to use: `want`, else $BEAM_TV, else the config's BEAM_TV, else the only (or
+    first) one. None when no TV is set up. A kind (lg, samsung, ...) picks the only TV of
+    that kind. Raises LookupError for a name that isn't there."""
+    s = settings() if s is None else s
+    all_tvs = tvs(s)
+    want = want or os.environ.get("BEAM_TV") or s.get("BEAM_TV")
+    if not all_tvs:
+        return None
+    if not want:
+        return next(iter(all_tvs.values()))
+    if want not in all_tvs and want.lower() in TV_KINDS:
+        of_kind = [t for t in all_tvs.values() if t.get("kind") == TV_KINDS[want.lower()]]
+        if len(of_kind) == 1:
+            return of_kind[0]
+    return all_tvs[_pick(want, list(all_tvs), "TV")]
+
+
+def resolve_sonos(want=None, tv=None, s=None, only_if_one=False):
+    """(name, address) of the Sonos to use: `want` (a name or an address), else $BEAM_SONOS,
+    else the TV's sonos=, else, with only_if_one, the only speaker. (None, None) if none."""
+    s = settings() if s is None else s
+    spk = speakers(s)
+    want = want or os.environ.get("BEAM_SONOS")
+    if want:
+        if re.fullmatch(r"[\d.]+|[\w.-]+\.local", want):
+            return next((n for n, h in spk.items() if h == want), None), want
+        name = _pick(want, list(spk), "Sonos speaker")
+        return name, spk[name]
+    linked = (tv or {}).get("sonos")
+    if linked in spk:
+        return linked, spk[linked]
+    if only_if_one and len(spk) == 1:
+        return next(iter(spk.items()))
+    return None, None
+
+
 def tv_brand():
-    """Which kind of TV is set up: lg, samsung, androidtv or dlna (lg when nothing is)."""
-    raw = (setting("BEAM_TV") or "lg").lower()
-    return TV_BRANDS.get(raw, raw)
+    """The kind of the current TV: lg, samsung, androidtv or dlna (lg when none is set up)."""
+    try:
+        tv = resolve_tv()
+    except LookupError:
+        tv = None
+    return (tv or {}).get("kind") or "lg"
+
+
+def current_name(kind):
+    """The current TV's name when it is a `kind` TV, else the name one would get (its kind)."""
+    try:
+        tv = resolve_tv()
+    except LookupError:
+        tv = None
+    return tv["name"] if tv and tv.get("kind") == kind else kind
 
 
 def config_writable():
@@ -137,41 +263,113 @@ def save_setting(key, value):
     return target
 
 
-def tv_conf(brand):
-    """The saved TV's {"host", "mac"} when it is a `brand` TV (or none is set up yet)."""
+def save_tv(name, tv):
+    if not NAME_RE.fullmatch(name or ""):
+        raise ValueError(f"a TV's name is lowercase letters, digits and _, not {name!r}")
+    return save_setting(TV_PREFIX + name, format_tv(tv))
+
+
+def add_tv(name, kind, host, make_default=True):
+    """Add (or update) the TV `name`; keeps its MAC and speaker while the address is the same."""
+    old = tvs().get(name, {})
+    tv = {"kind": TV_KINDS.get(kind, kind), "host": host}
+    if old.get("host") == host:
+        tv |= {k: v for k, v in old.items() if k not in ("name", "kind", "host")}
+    elif old.get("sonos"):
+        tv["sonos"] = old["sonos"]
+    save_tv(name, tv)
+    if make_default or not settings().get("BEAM_TV"):
+        save_setting("BEAM_TV", name)
+    return name
+
+
+def name_for(kind, host):
+    """The name of the TV at `host`, or a new, unused one for a `kind` TV."""
+    all_tvs = tvs()
+    for t in all_tvs.values():
+        if t.get("host") == host:
+            return t["name"]
+    base = TV_KINDS.get(kind, kind)
+    if base not in all_tvs:
+        return base
+    n = 2
+    while f"{base}{n}" in all_tvs:
+        n += 1
+    return f"{base}{n}"
+
+
+def adopt_tv(kind, host):
+    """Make the TV at `host` the current one, adding it if new (for `lgtv pair` and friends)."""
+    return add_tv(name_for(kind, host), kind, host)
+
+
+def use_tv(name):
+    name = _pick(name, list(tvs()), "TV")
+    save_setting("BEAM_TV", name)
+    return name
+
+
+def forget_tv(name):
+    name = _pick(name, list(tvs()), "TV")
+    save_setting(TV_PREFIX + name, None)
+    for f in (config_dir() / "keys").glob(f"{name}.*"):
+        f.unlink()
     s = settings()
-    saved = TV_BRANDS.get((s.get("BEAM_TV") or brand).lower())
-    if saved != brand:
+    if s.get("BEAM_TV") == name:
+        rest = list(tvs(s))
+        save_setting("BEAM_TV", rest[0] if rest else None)
+    return name
+
+
+def add_sonos(name, host):
+    if not NAME_RE.fullmatch(name or ""):
+        raise ValueError(f"a speaker's name is lowercase letters, digits and _, not {name!r}")
+    return save_setting(SONOS_PREFIX + name, host)
+
+
+def link_sonos(tv_name, sonos_name):
+    """Send the TV's volume to this speaker (None: the TV's own speakers)."""
+    tv = tvs()[_pick(tv_name, list(tvs()), "TV")]
+    if sonos_name:
+        sonos_name = _pick(sonos_name, list(speakers()), "Sonos speaker")
+    tv["sonos"] = sonos_name
+    save_tv(tv["name"], tv)
+
+
+def tv_conf(kind):
+    """The current TV's {"name", "host", "mac"} when it is a `kind` TV, else {}."""
+    try:
+        tv = resolve_tv()
+    except LookupError:
         return {}
-    return {k: v for k, v in (("host", s.get("BEAM_TV_HOST")), ("mac", s.get("BEAM_TV_MAC"))) if v}
+    if not tv or tv.get("kind") != kind:
+        return {}
+    return {k: tv[k] for k in ("name", "host", "mac") if tv.get(k)}
 
 
-def use_tv(brand, host):
-    """Make this the TV: its kind and address, forgetting the last one's MAC."""
-    save_setting("BEAM_TV", brand)
-    save_setting("BEAM_TV_HOST", host)
-    save_setting("BEAM_TV_MAC", None)
-
-
-def save_tv_conf(brand, host=None, mac=None):
-    """Remember the TV's address and MAC, unless a different kind of TV is set up."""
-    current = TV_BRANDS.get((settings().get("BEAM_TV") or "").lower())
-    if current not in (None, brand):
+def save_tv_conf(kind, host=None, mac=None):
+    """Remember what a tool learned about the current TV (a new address, its MAC). With no
+    TV set up yet, this one becomes the first. Another kind of TV is left alone."""
+    try:
+        tv = resolve_tv()
+    except LookupError:
         return
-    if current is None:
-        save_setting("BEAM_TV", brand)
-    if host:
-        save_setting("BEAM_TV_HOST", host)
-    if mac:
-        save_setting("BEAM_TV_MAC", mac)
+    if tv is None:
+        if host:
+            name = add_tv(kind, kind, host)
+            if mac:
+                save_tv(name, tvs()[name] | {"mac": mac})
+        return
+    if tv.get("kind") != kind:
+        return
+    new = tv | {k: v for k, v in (("host", host), ("mac", mac)) if v}
+    if new != tv:
+        save_tv(tv["name"], new)
 
 
 # ---------- moving settings over from the old layout ----------
 # Before Beam: ~/.config/media/config (MEDIA_*), ~/.config/media/scenes/,
 # ~/.config/lgtv/{config.json,client-key,devmode-token}, ~/.config/samsungtv/{config.json,token}.
-
-OLD_NAMES = {"MEDIA_TV": "BEAM_TV", "MEDIA_SONOS": "BEAM_SONOS", "MEDIA_VIDEO_DIRS": "BEAM_VIDEO_DIRS"}
-
 
 def _old_dir(name):
     return pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / name
@@ -185,45 +383,51 @@ def migrate():
     if new.exists() or not any(p.exists() for p in (old_media, old_lg, old_samsung)):
         return
     new.mkdir(mode=0o700, parents=True)
-    for src, dst in ((old_lg / "client-key", "lg-client-key"), (old_lg / "devmode-token", "lg-devmode-token"),
-                     (old_samsung / "token", "samsung-token")):
-        if src.is_file():
-            write_private(secret_file(dst), src.read_text())
-
     old_conf = old_media / "config"
-    values = {OLD_NAMES.get(k, k): v for k, v in read_settings(old_conf).items()}
-    brand = TV_BRANDS.get((values.get("BEAM_TV") or "lg").lower(), "lg")
-    if brand == "dlna" and values.get("CAST_HOST"):
-        values["BEAM_TV_HOST"] = values.pop("CAST_HOST")
-    tv = read_json({"lg": old_lg, "samsung": old_samsung}.get(brand, old_lg) / "config.json")
-    learned = {"BEAM_TV_HOST": tv.get("host"), "BEAM_TV_MAC": tv.get("mac")}
-    if not values.get("BEAM_TV") and (tv.get("host") or brand != "lg"):
-        learned["BEAM_TV"] = brand
+    old = read_settings(old_conf)
+    kind = TV_KINDS.get((old.get("MEDIA_TV") or "lg").lower(), "lg")
+    name = {"dlna": "tv"}.get(kind, kind)
+    saved = read_json({"lg": old_lg, "samsung": old_samsung}.get(kind, old_lg) / "config.json")
+    host = old.get("CAST_HOST") if kind == "dlna" else saved.get("host")
+    entries = {}
+    if host:
+        tv = {"kind": kind, "host": host, "mac": saved.get("mac")}
+        if old.get("MEDIA_SONOS"):
+            tv["sonos"] = "sonos"
+        entries = {"BEAM_TV": name, TV_PREFIX + name: format_tv(tv)}
+    if old.get("MEDIA_SONOS"):
+        entries[SONOS_PREFIX + "sonos"] = old["MEDIA_SONOS"]
+    if old.get("MEDIA_VIDEO_DIRS"):
+        entries["BEAM_VIDEO_DIRS"] = old["MEDIA_VIDEO_DIRS"]
+
+    keys = {"lg": [(old_lg / "client-key", "lg-client-key"), (old_lg / "devmode-token", "lg-devmode-token")],
+            "samsung": [(old_samsung / "token", "samsung-token")]}.get(kind, [])
+    for src, dst in keys:
+        if src.is_file():
+            write_private(new / "keys" / f"{name}.{dst}", src.read_text())
 
     managed = old_conf.is_symlink() and not os.access(old_conf.resolve(), os.W_OK)
+    target = learned_file() if managed else config_file()
     if old_conf.exists() and not managed:
-        # Keep the user's comments and layout; just rename the settings
-        text = old_conf.read_text()
-        for old, newname in OLD_NAMES.items():
-            text = re.sub(rf"\b{old}=", f"{newname}=", text)
-        if brand == "dlna":
-            text = re.sub(r"\bCAST_HOST=", "BEAM_TV_HOST=", text)
-        config_file().write_text(text)
+        # Keep the user's comments and other settings; the old TV lines become the new ones
+        kept = [ln for ln in old_conf.read_text().splitlines()
+                if not re.match(r"\s*#?\s*(?:export\s+)?(MEDIA_TV|MEDIA_SONOS|MEDIA_VIDEO_DIRS|CAST_HOST)=", ln)]
+        config_file().write_text("\n".join(kept) + ("\n" if kept else ""))
     elif managed:
-        # A file another tool manages: carry its values in the learned file so nothing
-        # breaks, and say what to change where it comes from.
-        learned = values | {k: v for k, v in learned.items() if v}
-        print(f"beam: {old_conf} is managed by another tool; move it to {config_file()} there,\n"
-              f"      renaming {', '.join(f'{a} to {b}' for a, b in OLD_NAMES.items())}", file=sys.stderr)
-    for k, v in learned.items():
-        if v:
-            _write_setting(config_file() if config_writable() and not managed else learned_file(), k, v)
+        for k, v in old.items():  # the rest of a managed file, so nothing stops working
+            if not k.startswith("MEDIA_") and k != "CAST_HOST":
+                entries.setdefault(k, v)
+        print(f"beam: {old_conf} is managed by another tool; move it to {config_file()} there\n"
+              f"      (see `beam tvs` and {learned_file()} for the new lines)", file=sys.stderr)
+    for k, v in entries.items():
+        _write_setting(target, k, v)
 
     scenes = old_media / "scenes"
     if scenes.is_dir():
         shutil.copytree(scenes, new / "scenes", symlinks=True, dirs_exist_ok=True)
     print(f"beam: settings are now in {new}; the old ~/.config/media, lgtv and samsungtv folders "
           "aren't used any more", file=sys.stderr)
+
 
 DLNA_FLAGS = "01700000000000000000000000000000"
 YT_ID_RE = re.compile(r"(?:v=|youtu\.be/|/shorts/|/embed/|/live/)([\w-]{11})")
@@ -447,22 +651,70 @@ def serve_range_file(handler, path, mime, body=True, subs_url=None, op="01"):
             pass
 
 
+def _shell_env(argv):
+    """`env [--tv NAME] [--sonos NAME]`: the chosen TV and speaker as shell assignments."""
+    want_tv = want_sonos = None
+    while argv:
+        flag, value, argv = argv[0], (argv[1] if len(argv) > 1 else ""), argv[2:]
+        if flag == "--tv":
+            want_tv = value or None
+        elif flag == "--sonos":
+            want_sonos = value or None
+    s = settings()
+    tv = resolve_tv(want_tv, s) or {}
+    sonos_name, sonos_host = resolve_sonos(want_sonos, tv, s)
+    out = {"BEAM_TV": tv.get("name", ""), "BEAM_TV_KIND": tv.get("kind", ""), "BEAM_TV_HOST": tv.get("host", ""),
+           "BEAM_SONOS_NAME": sonos_name or "", "BEAM_SONOS_HOST": sonos_host or "",
+           "BEAM_CONFIGURED": "1" if tv else ""}
+    print("\n".join(f"{k}={shlex.quote(v)}" for k, v in out.items()))
+
+
 def _main(argv):
-    if argv[:1] == ["migrate"] and len(argv) == 1:
-        migrate()
-    elif argv[:1] == ["set"] and len(argv) == 3:
-        print(save_setting(argv[1], argv[2]))
-    elif argv[:1] == ["unset"] and len(argv) == 2:
-        print(save_setting(argv[1], None))
-    elif argv[:1] == ["use"] and len(argv) == 3:
-        use_tv(TV_BRANDS.get(argv[1].lower(), argv[1]), argv[2])
-    elif argv[:1] == ["get"] and len(argv) == 2:
-        value = setting(argv[1])
-        if value is None:
-            return 1
-        print(value)
-    else:
-        print(__doc__.split("Run as a script, ", 1)[1].split("\n", 1)[1].rstrip(), file=sys.stderr)
+    cmd, args = (argv[0], argv[1:]) if argv else ("", [])
+    try:
+        if cmd == "migrate" and not args:
+            migrate()
+        elif cmd == "env":
+            _shell_env(args)
+        elif cmd == "set" and len(args) == 2:
+            print(save_setting(*args))
+        elif cmd == "unset" and len(args) == 1:
+            print(save_setting(args[0], None))
+        elif cmd == "get" and len(args) == 1:
+            value = setting(args[0])
+            if value is None:
+                return 1
+            print(value)
+        elif cmd == "tvs" and args in ([], ["--json"]):
+            current = (resolve_tv() or {}).get("name")
+            rows = [t | {"current": t["name"] == current} for t in tvs().values()]
+            if args:
+                print(json.dumps(rows))
+            for t in [] if args else rows:
+                extra = "  ".join(f"{k}={t[k]}" for k in ("mac", "sonos") if t.get(k))
+                print(f"{'*' if t['current'] else ' '} {t['name']:<14} {t.get('kind', '?'):<10} {t.get('host', ''):<16} {extra}".rstrip())
+        elif cmd == "speakers" and args in ([], ["--json"]):
+            rows = [{"name": n, "host": h} for n, h in speakers().items()]
+            print(json.dumps(rows) if args else "\n".join(f"  {r['name']:<14} {r['host']}" for r in rows))
+        elif cmd == "add-tv" and len(args) in (3, 4):
+            add_tv(args[0], args[1], args[2], make_default=args[3:] != ["--keep-default"])
+        elif cmd == "name-for" and len(args) == 2:
+            print(name_for(*args))
+        elif cmd == "add-sonos" and len(args) == 2:
+            add_sonos(*args)
+        elif cmd == "link" and len(args) == 2:
+            link_sonos(args[0], None if args[1] in ("", "none", "-") else args[1])
+        elif cmd == "use" and len(args) == 1:
+            print(use_tv(args[0]))
+        elif cmd == "forget" and len(args) == 1:
+            print(forget_tv(args[0]))
+        elif cmd == "slug" and len(args) in (1, 2):
+            print(slug(*args))
+        else:
+            print(__doc__.split("Run as a script, ", 1)[1].split("\n", 1)[1].rstrip(), file=sys.stderr)
+            return 2
+    except (LookupError, ValueError) as e:
+        print(f"beam: {str(e).strip(chr(39))}", file=sys.stderr)
         return 2
     return 0
 

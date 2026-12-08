@@ -48,8 +48,8 @@
   lgtv pair                   (re)pair; accept the prompt on the TV
   lgtv host                   print the TV's address
 
-Settings live in ~/.config/beam/config (BEAM_TV_HOST, BEAM_TV_MAC), the pairing key beside it.
-LGTV_HOST overrides the TV address.
+Works on the current TV in ~/.config/beam/config (BEAM_TV=<name> picks another); its
+pairing key is in ~/.config/beam/keys/. LGTV_HOST overrides the TV address.
 """
 import asyncio
 import json
@@ -74,8 +74,8 @@ from ytlounge import (  # noqa: E402
     YOUTUBE_APP, YT_STATES, YouTubeError, YouTubeLink, dial_youtube, play_video, youtube_title,
 )
 
-KEYFILE = tvcommon.secret_file("lg-client-key")
-DEVMODE_FILE = tvcommon.secret_file("lg-devmode-token")
+KEYFILE = tvcommon.tv_secret("lg", "client-key")         # each TV pairs on its own
+DEVMODE_FILE = tvcommon.tv_secret("lg", "devmode-token")
 MDNS_NAME = "LGwebOSTV.local"
 DEVMODE_CHECK = "https://developer.lge.com/secure/CheckDevModeSession.dev"
 DEVMODE_RESET = "https://developer.lge.com/secure/ResetDevModeSession.dev"
