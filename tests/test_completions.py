@@ -113,6 +113,9 @@ class Completions(unittest.TestCase):
         self.assertLessEqual({"--mirror", "--mode"}, complete("tv-screen toggle --m"))  # toggle can mean on
         self.assertEqual(complete("tv-screen headless --mode 1920x1080@60 "), {"on", "off", "toggle"})
         self.assertEqual(complete("tv-screen headless --mode "), {"3840x2160@60", "2560x1440@60", "1920x1080@60"})
+        self.assertEqual(complete("beam headless --"), {"--mode", "--pos", "--scale"})
+        self.assertEqual(complete("beam headless on --mode 1920x1080@60 --s"), {"--scale"})
+        self.assertEqual(complete("beam headless "), {"on", "off", "toggle"})
         # A BEAM_TV or BEAM_SONOS naming something that's gone doesn't hide the rest
         stale = {"BEAM_TV": "removed", "BEAM_SONOS": "missing"}
         self.assertEqual(complete("beam -t ", stale), TVS)
@@ -126,6 +129,8 @@ class Completions(unittest.TestCase):
         # The words bash's line editor makes: = and : are words of their own (COMP_WORDBREAKS)
         words = [w for w in re.split(r"([=:])| ", line) if w is not None]
         words = [w for i, w in enumerate(words) if w or i == len(words) - 1]
+        if line.endswith("="):  # the cursor right after "=": that's the word being completed
+            words.pop()
         script = (f'source "{BASH / "beam"}"; COMP_WORDS=("$@"); COMP_CWORD=$((${{#COMP_WORDS[@]}} - 1)); '
                   '_beam; printf "%s\\n" "${COMPREPLY[@]}"')
         out = subprocess.run(["bash", "-c", script, "_", *words], capture_output=True, text=True,

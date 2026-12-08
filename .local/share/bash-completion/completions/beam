@@ -128,6 +128,7 @@ _beam_tool() {
 _beam() {
   local cmd=${COMP_WORDS[0]##*/} i tv="" sonos="" opt val prev
   _beam_cur=${COMP_WORDS[COMP_CWORD]}
+  [[ $_beam_cur == = ]] && _beam_cur= # the cursor right after --tv=: bash gives "=" as the word
   COMPREPLY=()
   case $cmd in
     lgtv|samsungtv|androidtv|cast|tv-screen|dlna) _beam_tool "$cmd" 1; return ;;
@@ -173,7 +174,7 @@ _beam() {
     link) ((n == 1)) && _beam_reply "$(_beam_speakers) none" ;;
     discover|status) _beam_reply "--json" ;;
     vol) ((n == 1)) && _beam_reply "up down" ;;
-    headless) ((n == 1)) && _beam_reply "on off toggle" ;;
+    headless) _beam_tool tv-screen "$i" ;; # beam headless ... is tv-screen headless ...
     devmode) ((n == 1)) && _beam_reply "renew status fetch set gui" ;;
     firewall) ((n == 1)) && _beam_reply "remove" ;;
     menu) ((n == 1)) && _beam_reply "install remove" ;;
