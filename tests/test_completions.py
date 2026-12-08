@@ -33,13 +33,14 @@ ONLY = {"lg": "notify", "samsung": "find", "androidtv": "next", "dlna": "volume"
 ZSH_BIN = shutil.which("zsh")
 
 
-def help_subcommands(tool):
+def help_subcommands(tool, env):
     """The subcommands a tool's --help lists: `  lgtv on | off`, `  lgtv play|pause|stop`,
     `  cast remove <n> | move <n> <m> | clear`, ..."""
     source = (BIN / tool).read_text(encoding="utf-8")
     if source.startswith("#!/usr/bin/env bash"):
         # check=False: the help may come on stderr with a non-zero status
-        out = subprocess.run([str(BIN / tool), "--help"], capture_output=True, text=True, timeout=60, check=False)
+        out = subprocess.run([str(BIN / tool), "--help"], capture_output=True, text=True, timeout=60, check=False,
+                             env=env)
         text = out.stdout + out.stderr
     else:  # the Python tools' help is their docstring; running them would need uv and their libraries
         text = ast.get_docstring(ast.parse(source))
@@ -58,7 +59,6 @@ def help_subcommands(tool):
 class Completions(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.subs = {t: help_subcommands(t) for t in TOOLS}
         cls.tmp = tempfile.TemporaryDirectory()
         home = pathlib.Path(cls.tmp.name)
         conf, state = home / "config" / "beam", home / "state" / "beam"
@@ -72,6 +72,8 @@ class Completions(unittest.TestCase):
                    "XDG_STATE_HOME": str(home / "state"), "PATH": f"{BIN}{os.pathsep}{os.environ['PATH']}"}
         cls.env.pop("BEAM_TV", None)
         cls.env.pop("BEAM_PYTHON", None)
+        cls.env.pop("BEAM_SONOS", None)
+        cls.subs = {t: help_subcommands(t, cls.env) for t in TOOLS}
 
     @classmethod
     def tearDownClass(cls):
@@ -92,6 +94,8 @@ class Completions(unittest.TestCase):
         self.assertEqual(complete("beam -t "), TVS)
         self.assertEqual(complete("beam --tv "), TVS)
         self.assertEqual(complete("beam link "), {"arc", "none"})
+        # bash and zsh complete what follows the =; fish completes the whole word
+        self.assertEqual({w.rsplit("=", 1)[-1] for w in complete("beam --tv=of")}, {"office"})
         self.assertIn("morning", complete("beam mo"))
         # beam tv follows the TV beam would pick: by name, prefix, kind or alias, the
         # learned file, the last -t, --tv and --tv=
@@ -151,9 +155,9 @@ class Completions(unittest.TestCase):
 
     def fish(self, line, env=None):
         # Sourced rather than autoloaded: older fish doesn't autoload under --no-config
-        quoted = "'" + line.replace("\\", "\\\\").replace("'", "\\'") + "'"
-        cmd = f"for f in {FISH}/*.fish; source $f; end; complete -C {quoted}"
-        out = subprocess.run(["fish", "--no-config", "-c", cmd], capture_output=True, text=True,
+        # The folder and the line come in as arguments, so spaces in either are safe
+        cmd = 'for f in "$argv[1]"/*.fish; source $f; end; complete -C "$argv[2]"'
+        out = subprocess.run(["fish", "--no-config", "-c", cmd, str(FISH), line], capture_output=True, text=True,
                              env={**self.env, **(env or {})}, check=True)
         return {row.split("\t")[0] for row in out.stdout.splitlines()}
 
