@@ -33,14 +33,14 @@ LG_PORT, SAMSUNG_PORT, ANDROID_PORT = 3001, 8001, 6466
 
 
 SKIP_IFACES = ("docker", "br-", "veth", "virbr", "tailscale", "wg", "tun", "zt",
-               "utun", "awdl", "llw", "bridge", "gif", "stf", "anpi", "ap")
+               "utun", "awdl", "llw", "gif", "stf", "anpi", "ap")
 
 
 def parse_ifconfig(text):
     """`ifconfig` (macOS, BSD) as the `ip -j -4 addr` structure local_networks reads."""
     links, cur = [], None
     for line in text.splitlines():
-        m = re.match(r"^(\S+?):? flags=\d+<([^>]*)>", line)
+        m = re.match(r"^(\S+?):? flags=[0-9a-fA-F]+<([^>]*)>", line)
         if m:
             cur = {"ifname": m.group(1), "flags": m.group(2).split(","), "addr_info": []}
             links.append(cur)

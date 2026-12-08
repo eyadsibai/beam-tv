@@ -43,6 +43,7 @@ import signal
 import socket
 import socketserver
 import subprocess
+import tempfile
 import sys
 import threading
 import time
@@ -1098,7 +1099,7 @@ def thumb_path(path):
         st = os.stat(path)
     except OSError:
         return ""
-    key = hashlib.sha1(f"{path}\0{st.st_size}\0{int(st.st_mtime)}".encode()).hexdigest()
+    key = hashlib.sha1(f"{path}\0{st.st_size}\0{st.st_mtime_ns}".encode()).hexdigest()
     base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
     return os.path.join(base, "beam", "thumbs", key + ".jpg")
 
@@ -1106,7 +1107,9 @@ def thumb_path(path):
 def make_thumb(path, out):
     """The most typical of 60 frames a little way in (not a black one), 320 px wide; False if ffmpeg can't."""
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    tmp = out + ".part.jpg"
+    fd, tmp = tempfile.mkstemp(suffix=".jpg", dir=os.path.dirname(out))  # one each, if two run at once
+    os.close(fd)
+    os.remove(tmp)
     for at in ("30", "3", "0"):
         try:
             subprocess.run(["nice", "-n", "19", "ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", at, "-i", path,
@@ -1122,7 +1125,7 @@ def make_thumb(path, out):
     return False
 
 
-def thumbs(limit=300):
+def thumbs(limit=500):  # as many as the window lists
     if not shutil.which("ffmpeg"):
         return
     r = run(["beam", "videos"], timeout=30)

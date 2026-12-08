@@ -41,11 +41,11 @@
 #   BEAM_SONOS_arc=192.168.1.40                 a Sonos speaker
 #   BEAM_VIDEO_DIRS=a:b   where `beam videos` looks (default ~/Videos:~/Downloads:~/Movies)
 # Pairing keys are in ~/.config/beam/keys/, readable only by you.
+set -euo pipefail
 if ((BASH_VERSINFO[0] < 4)); then
   echo "beam: needs bash 4 or newer (this is $BASH_VERSION). On a Mac: brew install bash" >&2
   exit 1
 fi
-set -euo pipefail
 
 SHARE="$(dirname "$(readlink -f "$0")")/../share/beam"
 BEAM_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/beam"

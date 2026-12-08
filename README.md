@@ -254,6 +254,7 @@ systemctl --user daemon-reload && systemctl --user enable --now lgtv-devmode-ren
 On a Mac, the same with launchd:
 
 ```sh
+mkdir -p ~/Library/LaunchAgents
 cp ~/dev/beam-tv/examples/launchd/tv.beam.devmode-renew.plist ~/Library/LaunchAgents/
 launchctl load ~/Library/LaunchAgents/tv.beam.devmode-renew.plist
 ```

@@ -451,7 +451,7 @@ class LoungeTests(unittest.TestCase):
 class MacTests(unittest.TestCase):
     IFCONFIG = """lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST> mtu 16384
 \tinet 127.0.0.1 netmask 0xff000000
-en0: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500
+en0: flags=8a63<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500
 \tether 3c:22:fb:00:11:22
 \tinet 192.168.8.20 netmask 0xffffff00 broadcast 192.168.8.255
 en5: flags=8822<BROADCAST,SMART,SIMPLEX,MULTICAST> mtu 1500
