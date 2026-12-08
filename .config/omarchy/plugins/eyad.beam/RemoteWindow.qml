@@ -249,13 +249,17 @@ FloatingWindow {
   function send(line) {
     if (pipe.running) pipe.write(line + "\n")
   }
-  function key(name) { send("key " + name) }
+  function key(name) { light(name); send("key " + name) }
+  // The on-screen key lights up for a moment when its keyboard key is pressed
+  property string lit: ""
+  function light(name) { lit = name; litOff.restart() }
+  Timer { id: litOff; interval: 160; onTriggered: win.lit = "" }
 
   // One play/pause button. Only YouTube says whether it's playing (`playing`
   // below), and then this follows it. For other apps it remembers the last one
   // sent; if it guesses wrong, a second press fixes it.
   property bool paused: false
-  function playPause() { key(paused ? "PLAY" : "PAUSE"); paused = !paused }
+  function playPause() { key(paused ? "PLAY" : "PAUSE"); light("PLAYPAUSE"); paused = !paused }
 
   // What the TV's YouTube app is playing, from the pipe, or null: { title,
   // channel, state, position, duration }, the last two in seconds. The TV
@@ -997,9 +1001,9 @@ FloatingWindow {
               Layout.preferredWidth: 1
               Layout.maximumWidth: Number.POSITIVE_INFINITY  // else no wider than its keys
               Layout.preferredHeight: dpad.height
-              RoundKey { Layout.alignment: Qt.AlignHCenter; glyph: "󰁮"; tip: strings.t("remote.key.back"); onClicked: win.key("BACK") }
+              RoundKey { Layout.alignment: Qt.AlignHCenter; glyph: "󰁮"; tip: strings.t("remote.key.back"); keyName: "BACK"; onClicked: win.key("BACK") }
               Item { Layout.fillHeight: true }
-              RoundKey { Layout.alignment: Qt.AlignHCenter; glyph: "󰒓"; tip: strings.t("remote.key.settings"); onClicked: win.key("MENU") }
+              RoundKey { Layout.alignment: Qt.AlignHCenter; glyph: "󰒓"; tip: strings.t("remote.key.settings"); keyName: "MENU"; onClicked: win.key("MENU") }
             }
 
             Item {
@@ -1017,22 +1021,22 @@ FloatingWindow {
               RoundKey {
                 flat: true; size: Style.space(54)
                 anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top; anchors.topMargin: Style.space(4)
-                glyph: "󰁝"; tip: strings.t("remote.key.up"); onClicked: win.key("UP")
+                glyph: "󰁝"; tip: strings.t("remote.key.up"); keyName: "UP"; onClicked: win.key("UP")
               }
               RoundKey {
                 flat: true; size: Style.space(54)
                 anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: Style.space(4)
-                glyph: "󰁅"; tip: strings.t("remote.key.down"); onClicked: win.key("DOWN")
+                glyph: "󰁅"; tip: strings.t("remote.key.down"); keyName: "DOWN"; onClicked: win.key("DOWN")
               }
               RoundKey {
                 flat: true; size: Style.space(54)
                 anchors.verticalCenter: parent.verticalCenter; anchors.left: parent.left; anchors.leftMargin: Style.space(4)
-                glyph: "󰁍"; tip: strings.t("remote.key.left"); onClicked: win.key("LEFT")
+                glyph: "󰁍"; tip: strings.t("remote.key.left"); keyName: "LEFT"; onClicked: win.key("LEFT")
               }
               RoundKey {
                 flat: true; size: Style.space(54)
                 anchors.verticalCenter: parent.verticalCenter; anchors.right: parent.right; anchors.rightMargin: Style.space(4)
-                glyph: "󰁔"; tip: strings.t("remote.key.right"); onClicked: win.key("RIGHT")
+                glyph: "󰁔"; tip: strings.t("remote.key.right"); keyName: "RIGHT"; onClicked: win.key("RIGHT")
               }
               RoundKey {
                 anchors.centerIn: parent
@@ -1040,7 +1044,7 @@ FloatingWindow {
                 emphasized: true
                 label: strings.t("remote.key.okLabel")
                 tip: strings.t("remote.key.ok")
-                onClicked: win.key("ENTER")
+                keyName: "ENTER"; onClicked: win.key("ENTER")
               }
             }
 
@@ -1049,9 +1053,9 @@ FloatingWindow {
               Layout.preferredWidth: 1
               Layout.maximumWidth: Number.POSITIVE_INFINITY  // else no wider than its keys
               Layout.preferredHeight: dpad.height
-              RoundKey { Layout.alignment: Qt.AlignHCenter; glyph: "󰋜"; tip: strings.t("remote.key.home"); onClicked: win.key("HOME") }
+              RoundKey { Layout.alignment: Qt.AlignHCenter; glyph: "󰋜"; tip: strings.t("remote.key.home"); keyName: "HOME"; onClicked: win.key("HOME") }
               Item { Layout.fillHeight: true }
-              RoundKey { Layout.alignment: Qt.AlignHCenter; glyph: "󰋽"; tip: strings.t("remote.key.info"); onClicked: win.key("INFO") }
+              RoundKey { Layout.alignment: Qt.AlignHCenter; glyph: "󰋽"; tip: strings.t("remote.key.info"); keyName: "INFO"; onClicked: win.key("INFO") }
             }
           }
 
@@ -1116,15 +1120,16 @@ FloatingWindow {
             LayoutMirroring.childrenInherit: true
             spacing: Style.space(8)
             KeyGroup {
-              RoundKey { flat: true; glyph: "󰝞"; tip: strings.t("remote.key.volumeDown"); onClicked: win.key("VOLUMEDOWN") }
-              RoundKey { flat: true; glyph: "󰝟"; tip: strings.t("remote.key.mute"); onClicked: win.key("MUTE") }
-              RoundKey { flat: true; glyph: "󰝝"; tip: strings.t("remote.key.volumeUp"); onClicked: win.key("VOLUMEUP") }
+              RoundKey { flat: true; glyph: "󰝞"; tip: strings.t("remote.key.volumeDown"); keyName: "VOLUMEDOWN"; onClicked: win.key("VOLUMEDOWN") }
+              RoundKey { flat: true; glyph: "󰝟"; tip: strings.t("remote.key.mute"); keyName: "MUTE"; onClicked: win.key("MUTE") }
+              RoundKey { flat: true; glyph: "󰝝"; tip: strings.t("remote.key.volumeUp"); keyName: "VOLUMEUP"; onClicked: win.key("VOLUMEUP") }
             }
             Item { Layout.fillWidth: true }
             KeyGroup {
               RoundKey { flat: true; glyph: "󰑟"; tip: strings.t("remote.key.rewind"); onClicked: win.svc.tvKey("rew") }
               RoundKey {
                 emphasized: true
+                keyName: "PLAYPAUSE"
                 glyph: win.paused ? "󰐊" : "󰏤"
                 tip: strings.t(win.paused ? "remote.key.play" : "remote.key.pause")
                 onClicked: win.playPause()
@@ -1500,6 +1505,8 @@ FloatingWindow {
     property bool flat: false
     property bool emphasized: false
     property real size: Style.space(42)
+    property string keyName: ""   // lights up when win.key() sends it
+    readonly property bool down: rkMouse.pressed || (keyName !== "" && win.lit === keyName)
     signal clicked()
     implicitWidth: size
     implicitHeight: size
@@ -1507,12 +1514,12 @@ FloatingWindow {
     Rectangle {
       anchors.fill: parent
       radius: width / 2
-      scale: rkMouse.pressed ? 0.93 : 1
+      scale: rk.down ? 0.93 : 1
       Behavior on scale { NumberAnimation { duration: Style.duration(90); easing.type: Easing.OutCubic } }
       color: rk.emphasized
-        ? Qt.rgba(win.accent.r, win.accent.g, win.accent.b, rkMouse.pressed ? 0.34 : rkMouse.containsMouse ? 0.26 : 0.18)
+        ? Qt.rgba(win.accent.r, win.accent.g, win.accent.b, rk.down ? 0.34 : rkMouse.containsMouse ? 0.26 : 0.18)
         : Qt.rgba(win.foreground.r, win.foreground.g, win.foreground.b,
-                  rkMouse.pressed ? Style.pressedFillAlpha : rkMouse.containsMouse ? Style.hoverFillAlpha * 1.6
+                  rk.down ? Style.pressedFillAlpha : rkMouse.containsMouse ? Style.hoverFillAlpha * 1.6
                   : rk.flat ? 0 : Style.normalFillAlpha)
       border.width: rk.flat ? 0 : 1
       border.color: rk.emphasized ? win.accent : Qt.rgba(win.foreground.r, win.foreground.g, win.foreground.b, 0.18)

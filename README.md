@@ -27,6 +27,10 @@ beam screen extend               # make it a wireless 4K monitor
 
 Beam works on any Linux. It covers **LG webOS**, **Samsung Tizen** and **Android TV / Google TV** sets (Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield, ...), can cast to any other **DLNA** TV, and sets the volume on a **Sonos** soundbar. On [Omarchy](https://omarchy.org) it also adds a bar widget with a full remote: a touchpad, typing, YouTube search, and a caster window.
 
+<p align="center">
+  <img src="assets/remote.gif" width="400" alt="The Beam remote: arrow keys light the round D-pad, the touchpad turns on, and ? lists every key">
+</p>
+
 ## What's Inside
 
 | Tool | What It Does |
