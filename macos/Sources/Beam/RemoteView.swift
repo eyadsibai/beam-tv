@@ -146,7 +146,7 @@ struct RemoteView: View {
         HStack(spacing: 6) {
             ForEach(apps, id: \.2) { app in
                 Button { store.openApp(app.2) } label: {
-                    Label(app.0, systemImage: app.1).frame(maxWidth: .infinity)
+                    Text(app.0).lineLimit(1).frame(maxWidth: .infinity)
                 }
                 .help("Open \(app.0)")
             }
