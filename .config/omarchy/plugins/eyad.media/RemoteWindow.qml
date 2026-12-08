@@ -113,7 +113,7 @@ FloatingWindow {
   }
   function playLink(add) {
     if (!typedIsLink) return
-    if (typedIsYouTube && !add) run(["media", "tv", "youtube", typed])
+    if (typedIsYouTube && !add) startYouTube(typed, strings.t("remote.yt.startingLink"))
     else run(["cast", add ? "add" : "play", typed])
     sentText = ""
     typeBox.text = ""
@@ -140,13 +140,20 @@ FloatingWindow {
     leaveTextBox()
   }
   function playYouTube(v) {
-    if (!v) return
+    if (v) startYouTube(v.id, strings.t("remote.yt.starting").arg(v.title))
+  }
+  // It waits until the app says the video plays: waking the TV and saying it
+  // again past "who's watching?" if need be. What holds it up shows meanwhile.
+  function startYouTube(video, status) {
     ytFailed = false
-    ytStatus = strings.t("remote.yt.starting").arg(v.title)
+    ytStatus = status
+    ytStatusClear.stop()
     ytPlay.running = false
-    ytPlay.command = ["media", "tv", "youtube", v.id]
+    ytPlay.command = ["media", "tv", "youtube", video]
     ytPlay.running = true
   }
+  // Outside the results the line is only news: let it go once it's old
+  Timer { id: ytStatusClear; interval: win.ytFailed ? 20000 : 5000; onTriggered: if (!win.ytShown) win.ytStatus = "" }
   // Focusing the scope alone would hand focus straight back to a text box,
   // its remembered focus child.
   function leaveTextBox() {
@@ -208,11 +215,18 @@ FloatingWindow {
   }
   Process {
     id: ytPlay
+    stdout: SplitParser {
+      onRead: function(line) {
+        if (/turning it on/.test(line)) win.ytStatus = strings.t("remote.yt.waking")
+        else if (/who's watching/.test(line)) win.ytStatus = strings.t("remote.yt.pickAccount")
+      }
+    }
     stderr: StdioCollector { id: ytPlayErr; waitForEnd: true }
     onExited: function(code) {
       var lines = String(ytPlayErr.text || "").trim().split("\n")
       win.ytFailed = code !== 0
       win.ytStatus = code !== 0 ? (lines[lines.length - 1] || strings.t("remote.yt.startFailed")) : strings.t("remote.yt.playing")
+      ytStatusClear.restart()
     }
   }
 
@@ -647,6 +661,17 @@ FloatingWindow {
               fontFamily: win.fontFamily
               onClicked: win.playLink(true)
             }
+          }
+          // How a pasted YouTube link is getting on (results show their own)
+          Text {
+            visible: !win.ytShown && !win.typedIsLink && win.ytStatus !== ""
+            textFormat: Text.PlainText
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: "󰗃  " + win.ytStatus
+            color: win.ytFailed ? win.urgent : win.accent
+            font.family: win.fontFamily
+            font.pixelSize: Style.font.caption
           }
           Text {
             visible: !win.typedIsLink && (typeBox.activeFocus || win.tvKeyboard || win.typingToGrid || win.backspaceDeletes)

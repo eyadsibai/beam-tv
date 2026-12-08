@@ -393,6 +393,45 @@ class LoungeTests(unittest.TestCase):
             with self.assertRaises(ytlounge.YouTubeError):
                 ytlounge.youtube_screen("192.0.2.30")
 
+    def test_play_video_says_it_again_until_the_app_plays_it(self):
+        # Asking "who's watching?", the app says nothing; then it plays another video;
+        # only the video asked for, playing, ends the wait.
+        def stream(*events):
+            def lines():
+                for n, name, data in events:
+                    piece = json.dumps([[n, [name, data]]])
+                    yield f"{len(piece)}\n".encode()
+                    yield (piece + "\n").encode()
+                raise TimeoutError  # a stream stays open; reading it times out
+            r = mock.MagicMock()
+            r.__enter__.return_value = lines()
+            return r
+
+        reads = [TimeoutError(),
+                 stream((6, "nowPlaying", {"videoId": "otherVideo1", "state": "1"})),
+                 stream((7, "nowPlaying", {"videoId": "C2Cq6MC0H5c", "state": "3"}),
+                        (8, "onStateChange", {"state": "1"}))]
+        said = []
+        with mock.patch.object(ytlounge, "youtube_screen", return_value="screen"), \
+                mock.patch.object(ytlounge, "lounge_bind", return_value=({}, [(5, "loungeStatus", {})])), \
+                mock.patch.object(ytlounge, "lounge_send") as send, \
+                mock.patch.object(ytlounge.urllib.request, "urlopen", side_effect=reads), \
+                mock.patch.object(ytlounge, "RESEND", 0):
+            ytlounge.play_video("192.0.2.30", "C2Cq6MC0H5c", wait=30, say=said.append)
+        self.assertGreaterEqual(send.call_count, 2)
+        self.assertTrue(all(c.args[3] == "setPlaylist" and c.kwargs["videoId"] == "C2Cq6MC0H5c"
+                            for c in send.call_args_list))
+        self.assertEqual(len(said), 1)
+        self.assertIn("who's watching", said[0])
+
+    def test_play_video_gives_up_with_a_reason(self):
+        with mock.patch.object(ytlounge, "youtube_screen", return_value="screen"), \
+                mock.patch.object(ytlounge, "lounge_bind", side_effect=OSError("refused")), \
+                mock.patch.object(ytlounge.time, "sleep"), \
+                mock.patch.object(ytlounge.time, "monotonic", side_effect=[0, 0, 5, 100]):
+            with self.assertRaisesRegex(ytlounge.YouTubeError, "who's watching"):
+                ytlounge.play_video("192.0.2.30", "C2Cq6MC0H5c", wait=30)
+
 
 class CastQueueTests(unittest.TestCase):
     def setUp(self):

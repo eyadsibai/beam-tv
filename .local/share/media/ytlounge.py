@@ -96,6 +96,90 @@ def lounge_send(q, n, aid, command, **args):
          {"count": "1", "ofs": str(n), "req0__sc": command, **{f"req0_{k}": v for k, v in args.items()}})
 
 
+# ---------- playing a video, and seeing that it plays ----------
+# Telling the app once isn't enough. Just after it starts, or while it asks
+# "who's watching?", it takes the video into its queue and plays nothing; or it
+# goes on with what it was playing. So say it again until the app itself reports
+# this video playing.
+
+RESEND = 10   # seconds without our video playing before saying it again
+PLAYING = {"1", "1081"}  # playing, or an ad before it
+
+
+def play_video(host, vid, wait=90, say=lambda msg: None):
+    """Play vid on the TV's YouTube app and wait until the app says it plays.
+    say(msg) hears what's taking long. Raises YouTubeError if it never does."""
+    deadline = time.monotonic() + wait
+    asked = False
+
+    def slow():
+        nonlocal asked
+        if not asked:
+            asked = True
+            say("waiting for the TV's YouTube app; if it asks who's watching, pick an account")
+
+    while time.monotonic() < deadline:
+        screen = youtube_screen(host)
+        try:
+            if _play_on(screen, vid, deadline, slow):
+                return
+        except (OSError, KeyError, IndexError, ValueError, AttributeError, TypeError):
+            pass
+        time.sleep(2)  # the link ended (the app restarting after an account is picked, say): link again
+    raise YouTubeError("the TV's YouTube app didn't start the video; if it asks who's watching, "
+                       "pick an account and try again")
+
+
+def _play_on(screen, vid, deadline, slow):
+    """One link's worth of play_video: True once vid plays, False when the link ends."""
+    q, events = lounge_bind(screen, "que,dsdtr,atp")
+    sent, aid = 0, 0
+    now = {"id": "", "state": ""}
+
+    def playing():
+        return now["id"] == vid and now["state"] in PLAYING
+
+    def take(evs):
+        """Note what the app says it plays; True as soon as it's vid."""
+        nonlocal aid
+        for n, name, data in evs:
+            aid = n
+            if name in ("nowPlaying", "onStateChange") and isinstance(data, dict):
+                if name == "nowPlaying" or data.get("videoId"):
+                    now["id"] = data.get("videoId", "")
+                now["state"] = data.get("state", "")
+                if playing():
+                    return True
+        return False
+
+    def tell():
+        nonlocal sent
+        lounge_send(q, sent, aid, "setPlaylist", videoId=vid, currentTime="0", currentIndex="0",
+                    videoIds=vid, listId="", audioOnly="false")
+        sent += 1
+        return time.monotonic()
+
+    take(events)
+    told = tell()
+    while time.monotonic() < deadline:
+        if time.monotonic() - told > RESEND:
+            slow()
+            told = tell()
+        began = time.monotonic()
+        url = f"{LOUNGE}/bc/bind?" + urllib.parse.urlencode(
+            {**q, "RID": "rpc", "AID": str(aid), "CI": "0", "TYPE": "xmlhttp"})
+        try:
+            with urllib.request.urlopen(url, timeout=3) as r:
+                lines = (line.decode(errors="ignore") for line in r)
+                if take(lounge_events(lines)):
+                    return True
+        except TimeoutError:
+            continue  # nothing new for a moment: see whether to say it again
+        if time.monotonic() - began < 1:
+            return False  # the link is gone
+    return False
+
+
 # ---------- what the YouTube app is playing ----------
 # The TV doesn't say how far into a video an app is. YouTube's lounge does, to
 # anything linked as a remote: the video, its length, and the position at each

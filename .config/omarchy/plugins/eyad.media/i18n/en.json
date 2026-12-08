@@ -154,11 +154,13 @@
   "remote.yt.back": "Back to the touchpad (Esc)",
   "remote.yt.live": "LIVE",
   "remote.yt.nothingFound": "Nothing found",
+  "remote.yt.pickAccount": "Waiting for YouTube on the TV: if it asks who's watching, pick an account",
   "remote.yt.playing": "Playing on the TV",
   "remote.yt.searchFailed": "YouTube search failed",
   "remote.yt.searching": "Searching YouTube…",
   "remote.yt.startFailed": "Couldn't start the video",
   "remote.yt.starting": "Starting “%1” on the TV… (a few seconds if YouTube wasn't open)",
+  "remote.yt.startingLink": "Starting the video on the TV… (a few seconds if YouTube wasn't open)",
   "remote.yt.views": {
     "one": "%1 view",
     "other": "%1 views"
@@ -166,6 +168,7 @@
   "remote.yt.viewsBillions": "%1B views",
   "remote.yt.viewsMillions": "%1M views",
   "remote.yt.viewsThousands": "%1K views",
+  "remote.yt.waking": "The TV is off: turning it on, then starting the video…",
   "service.action.extend": "Extending to the TV screen",
   "service.action.headlessOff": "Removing virtual screen",
   "service.action.headlessOn": "Creating virtual screen",

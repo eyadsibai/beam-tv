@@ -70,7 +70,7 @@ import tvcommon  # noqa: E402
 from lggrid import GRID_APPS, grid_type, grid_units, press, tv_screenshot  # noqa: E402
 from tvcommon import http, no_verify_ssl  # noqa: E402
 from ytlounge import (  # noqa: E402
-    YOUTUBE_APP, YT_STATES, YouTubeError, YouTubeLink, lounge_bind, lounge_send, youtube_screen, youtube_title,
+    YOUTUBE_APP, YT_STATES, YouTubeError, YouTubeLink, dial_youtube, play_video, youtube_title,
 )
 
 CONF_DIR = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", pathlib.Path.home() / ".config")) / "lgtv"
@@ -432,16 +432,38 @@ def cmd_youtube(args):
     if len(args) != 1:
         die("usage: lgtv youtube <url|id>")
     vid = youtube_id(args[0])
+    host = tv_host()
     try:
-        screen = youtube_screen(tv_host())
+        dial_youtube(host)
+    except (OSError, AttributeError):
+        wake_for_youtube(host)
+
+    def say(msg):
+        print(msg, flush=True)
+
+    try:
+        play_video(host, vid, say=say)
     except YouTubeError as e:
         die(str(e))
-    try:
-        q, _ = lounge_bind(screen, "que,dsdtr,atp")
-        lounge_send(q, 0, 5, "setPlaylist", videoId=vid, currentTime="0", currentIndex="0",
-                    videoIds=vid, listId="", audioOnly="false")
-    except (OSError, KeyError, IndexError, ValueError, AttributeError) as e:
-        die(f"YouTube's lounge service refused the video ({e})")
+
+
+def wake_for_youtube(host, wait=60):
+    """The TV doesn't answer (it's off): wake it and wait until its YouTube app can be asked."""
+    mac = load_conf().get("mac")
+    if not mac:
+        die("the TV doesn't answer; is it on?")
+    print("the TV is off: turning it on", flush=True)
+    tvcommon.send_wol(mac, host)
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        time.sleep(2)
+        try:
+            dial_youtube(host)
+            return
+        except (OSError, AttributeError):
+            tvcommon.send_wol(mac, host)
+    die("the TV didn't turn on; is Turn on via Wi-Fi on in its settings "
+        "(General > Devices > TV Management)?")
 
 
 def cmd_ytsearch(args):
