@@ -116,7 +116,8 @@ jobs:
           osascript -e 'tell application "System Events" to click menu bar item 1 of menu bar 2 of process "Beam"' || true
           sleep 3
           screencapture -x shots/2-panel.png
-          osascript -e 'tell application "System Events" to key code 53' || true
+          osascript -e 'tell application "System Events" to click menu bar item 1 of menu bar 2 of process "Beam"' || true
+          sleep 1
           open beam://remote
           sleep 4
           screencapture -x shots/3-remote.png

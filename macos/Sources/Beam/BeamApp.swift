@@ -19,8 +19,9 @@ struct BeamApp: App {
         Window("TV remote", id: "remote") {
             RemoteView()
                 .environmentObject(store)
-                .frame(minWidth: 380, idealWidth: 400, minHeight: 640, idealHeight: 700)
+                .frame(minWidth: 380, idealWidth: 400, maxWidth: 480, minHeight: 640, idealHeight: 720)
         }
+        .defaultSize(width: 400, height: 720)
         .windowResizability(.contentSize)
         .defaultPosition(.topTrailing)
         .handlesExternalEvents(matching: ["remote"])   // open beam://remote
@@ -39,4 +40,9 @@ struct BeamApp: App {
 /// A menu-bar app has no Dock icon, so a window it opens must bring the app forward.
 func bringForward() {
     NSApp.activate(ignoringOtherApps: true)
+}
+
+/// Closes the menu-bar panel (it's the key window while open).
+func closePanel() {
+    NSApp.windows.filter { $0.className.contains("MenuBarExtra") && $0.isVisible }.forEach { $0.orderOut(nil) }
 }
