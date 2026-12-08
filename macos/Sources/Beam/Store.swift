@@ -185,6 +185,8 @@ final class Store: ObservableObject {
             "com.webos.app.browser": "Browser", "com.webos.app.dlnadmr": "Casting",
             "com.google.android.youtube.tv": "YouTube", "com.netflix.ninja": "Netflix",
             "com.amazon.amazonvideo.livingroom": "Prime Video",
+            "cdp-30": "Plex", "plex": "Plex", "com.plexapp.android": "Plex", "shahid": "Shahid",
+            "com.disney.disneyplus": "Disney+", "com.spotify.tv.android": "Spotify",
         ]
         if let name = brands[id] { return name }
         if let r = id.range(of: #"hdmi(\d)"#, options: [.regularExpression, .caseInsensitive]) {
