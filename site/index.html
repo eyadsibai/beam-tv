@@ -115,7 +115,7 @@ h1 em{font-style:normal;color:var(--lilac)}
 .cmds button:hover{color:var(--ink)}
 .cmds button[aria-current]{background:var(--raise);color:var(--ink)}
 .cmds button[aria-current]::before{color:var(--cyan)}
-.cmds .c{position:absolute;left:16px;right:16px;bottom:9px;height:2.9em;padding-top:8px;border-top:1px solid var(--line);color:var(--dim);font-size:.78rem;line-height:1.4;white-space:normal;opacity:0}
+.cmds .c{position:absolute;left:16px;right:16px;bottom:9px;height:2.9em;padding-top:8px;border-top:1px solid var(--line);color:var(--dim);font-size:.78rem;line-height:1.4;white-space:normal;opacity:0;pointer-events:none}
 .cmds button[aria-current] .c{opacity:1}
 .stage-note{margin-top:14px;font:500 .74rem/1.5 var(--mono);color:var(--dim);text-wrap:balance}
 .scn{position:absolute;inset:0;opacity:0;transition:opacity .5s}
@@ -668,7 +668,7 @@ done. Try: beam status</pre>
     <div><dt>Keys</dt><dd>Pairing keys, tokens and the Android TV certificate are stored in <code>~/.config/beam/keys/</code>, readable only by you (<code>0600</code>, folder <code>0700</code>). Anyone with them can control your TV.</dd></div>
     <div><dt>TLS</dt><dd>TVs use self-signed certificates on the LAN, so TLS certificate checks are off for TV connections.</dd></div>
     <div><dt>Port 8765</dt><dd>While casting, <code>cast</code> serves the current video at an unguessable URL, and answers only the TV it's casting to and this machine.</dd></div>
-    <div><dt>The internet</dt><dd><code>lgtv devmode</code> talks to LG's developer servers to renew the session. Nothing else leaves your LAN except the YouTube and <code>yt-dlp</code> requests you ask for.</dd></div>
+    <div><dt>The internet</dt><dd><code>lgtv devmode</code> talks to LG's developer servers to renew the session. Besides installing, and the Python libraries <code>lgtv</code>, <code>samsungtv</code> and <code>androidtv</code> download on their first run, nothing else leaves your LAN except the YouTube and <code>yt-dlp</code> requests you ask for.</dd></div>
   </dl>
   <p class="after">CI runs the unit tests, <code>shellcheck</code>, <code>ruff</code>, a QML syntax check, a translation check, and an install and uninstall round-trip. <a href="https://github.com/eyadsibai/beam-tv#security-notes">Read the notes in full</a>, or <a href="https://github.com/eyadsibai/beam-tv">read the code</a>.</p>
 </div></section>
