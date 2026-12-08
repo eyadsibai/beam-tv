@@ -1,0 +1,16 @@
+# Groups the notes GitHub writes for a release (gh release create --generate-notes)
+# by the labels on each pull request.
+changelog:
+  exclude:
+    labels: [duplicate, invalid, wontfix]
+  categories:
+    - title: New
+      labels: [enhancement]
+    - title: Fixes
+      labels: [bug]
+    - title: Packaging and installing
+      labels: [packaging]
+    - title: Docs
+      labels: [documentation]
+    - title: Other changes
+      labels: ["*"]
