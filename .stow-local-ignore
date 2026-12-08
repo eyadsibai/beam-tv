@@ -10,3 +10,4 @@
 ^/\.stow-local-ignore$
 ^/\.ruff_cache
 ^/packaging
+^/assets

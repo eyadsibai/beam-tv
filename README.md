@@ -1,56 +1,81 @@
-# omarchy-tv-remote
+<p align="center">
+  <img src="assets/logo.svg" width="128" alt="Beam logo: a laptop beaming light onto a TV">
+</p>
 
-[![CI](https://github.com/eyadsibai/omarchy-tv-remote/actions/workflows/ci.yml/badge.svg)](https://github.com/eyadsibai/omarchy-tv-remote/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+<h1 align="center">Beam</h1>
 
-Control your living-room **LG webOS** or **Samsung Tizen** TV, **Sonos** soundbar, **DLNA queue/transcoding caster**, and **wireless 4K@60 second screen or mirror** (Sunshine + Moonlight) from Linux — both from the terminal and from a full [Omarchy](https://omarchy.org) Quickshell bar remote (`eyad.media`).
+<p align="center">
+  <b>Your Linux machine is the remote.</b><br>
+  Control the TV, cast videos to it, and use it as a wireless 4K screen, from the terminal or your desktop's bar.
+</p>
+
+<p align="center">
+  <a href="https://github.com/eyadsibai/beam-tv/actions/workflows/ci.yml"><img src="https://github.com/eyadsibai/beam-tv/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/TVs-LG%20%C2%B7%20Samsung%20%C2%B7%20Android%2FGoogle%20%C2%B7%20DLNA-8B5CF6" alt="TVs: LG, Samsung, Android/Google, DLNA">
+</p>
+
+```sh
+beam setup                       # find the TVs on your network, pick one, pair it
+beam tv on                       # wake it
+beam cast ~/Videos/movie.mkv     # play a file on it (subtitles, seeking, resume)
+beam tv youtube dQw4w9WgXcQ      # or a YouTube video
+beam vol 25                      # set the volume (on a Sonos too)
+beam screen extend               # make it a wireless 4K monitor
+```
+
+Beam works on any Linux. It covers **LG webOS**, **Samsung Tizen** and **Android TV / Google TV** sets (Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield, ...), can cast to any other **DLNA** TV, and sets the volume on a **Sonos** soundbar. On [Omarchy](https://omarchy.org) it also adds a bar widget with a full remote: a touchpad, typing, YouTube search, and a caster window.
 
 ## What's Inside
 
 | Tool | What It Does |
 |---|---|
-| `lgtv` | LG webOS SSAP CLI: Wake-on-LAN, volume/inputs/apps, YouTube DIAL + Lounge playback & live position tracking, interactive terminal remote (keyboard + mouse pointer), TV screenshots and a live view of the TV's screen (`shot`, `peek`), **computer-vision letter-grid typing** (`gridtype`) for Plex, Prime Video, and Shahid (English + Arabic), and automatic LG Developer Mode 1000h renewal (`devmode`) |
-| `samsungtv` | Matching CLI for Samsung Tizen TVs (2016+): subnet discovery, pairing, Wake-on-LAN, keys, apps, YouTube deep-linking, and interactive terminal remote |
-| `cast` | Background DLNA caster daemon with persistent queue, automatic position resume, sidecar/embedded SRT subtitle extraction, `yt-dlp` URL streaming, and **VA-API / NVENC 4K 10-bit HEVC hardware transcoding** (with automatic `libx264` CPU fallback) |
-| `dlna` | Standalone zero-dependency UPnP/DLNA AVTransport & RenderingControl client + HTTP Range server |
-| `tv-screen` | Puts your desktop on the TV wirelessly with Sunshine + Moonlight: **extend** (the TV becomes a 4K@60 extra Hyprland monitor with its own workspaces) or **mirror** (the TV shows your screen). Opens Moonlight on the TV straight into the stream, switches between the two live, routes audio (`tv-screen audio tv\|local`), and puts the TV back on what it was showing when you stop |
-| `media` | Unified entrypoint (`media status`, `media tv`, `media cast`, `media screen`, `media vol`, `media firewall`, and user-defined `~/.config/media/scenes/<name>`). `media mpris` makes the TV a desktop **media player** (media keys, Omarchy's player widget) |
-| `eyad.media` | Omarchy bar widget + floating **Remote Window** (endless touchpad, hardware buttons, live typing, YouTube search, scenes, a TV screenshot and a live view of the TV) + **Caster Window** (local video library, URLs, queue, resume), a **TV submenu** in the Omarchy menu, in English and Arabic |
+| `beam` | One command for all of it: `beam setup`, `status`, `tv`, `cast`, `vol`, `screen`, `firewall`, and scenes you write (`beam movie`). `beam mpris` puts the TV in your desktop's media keys and player widget |
+| `lgtv` | LG webOS: Wake-on-LAN, volume, inputs and apps, YouTube with live position and seeking, an interactive terminal remote (keyboard and mouse pointer), TV screenshots and a live view of the screen (`shot`, `peek`), **typing on Plex, Prime Video and Shahid's own letter grids** by computer vision (`gridtype`, English and Arabic), and automatic renewal of LG Developer Mode's 1000-hour timer (`devmode`) |
+| `samsungtv` | Samsung Tizen (2016+): discovery, pairing, Wake-on-LAN, keys, apps, YouTube, and a terminal remote |
+| `androidtv` | Android TV and Google TV: pairing with the code on the TV, power, volume, keys, apps by name, links, YouTube, typing into search boxes, and a terminal remote. Uses the protocol Google's phone remote uses, so no developer mode or ADB |
+| `cast` | A background DLNA caster: a queue that survives restarts, resume where you stopped, subtitles from `.srt` files or the video itself, web links through `yt-dlp`, and **hardware 4K 10-bit HEVC transcoding** (VA-API or NVENC, with a CPU fallback) |
+| `dlna` | A small UPnP/DLNA client and HTTP Range server, with no dependencies |
+| `tv-screen` | The TV as a wireless screen, with Sunshine and Moonlight: **extend** (a 4K@60 extra Hyprland monitor with its own workspaces) or **mirror** (the TV shows your screen). Opens Moonlight on the TV straight into the stream, switches layouts live, routes the audio, and puts the TV back on what it was showing when you stop |
+| `eyad.beam` | The Omarchy bar widget, a floating **remote** (touchpad, buttons, live typing, YouTube search, scenes, a TV screenshot and live view) and a **caster** (your video library, links, the queue, resume), plus a **TV** submenu in the Omarchy menu. In English and Arabic |
 
 ## Will It Work With My TV?
 
-`media setup` finds every TV on your network and tells you which of these it gets:
+`beam setup` finds every TV on your network and tells you which of these it gets:
 
-| Feature | LG webOS (2014+) | Samsung Tizen (2016+) | Other DLNA TVs (Sony, Philips, Hisense, …) | Needs |
-|---|---|---|---|---|
-| Found automatically by `media setup` | ✅ | ✅ | ✅ | TV on, same network (not a guest network) |
-| Power, inputs, apps, keys, terminal remote | ✅ | ✅ | — | Pair once (accept the prompt on the TV) |
-| Volume and mute | ✅ | ✅ | Most, while casting | — |
-| Turn on from the laptop | ✅ | ✅ | — | TV setting "Turn on via Wi-Fi / Wake-on-LAN" |
-| YouTube playback, live position and seeking | ✅ | Playback only | — | — |
-| Cast files and web links (`cast`) | ✅ | ✅ most models | ✅ most models | `ffmpeg`; `yt-dlp` for links |
-| Type on Plex / Prime Video / Shahid's own keyboards (`gridtype`) | ✅ | — | — | Layouts tuned to current app versions |
-| See the TV's screen on the laptop (`lgtv shot`, `lgtv peek`) | ✅ | — | — | `mpv` for `peek`; protected video (Netflix, live TV, HDMI) shows black |
-| The TV as a wireless screen (`tv-screen`) | ✅ | — | — | Sunshine on the laptop, Moonlight on the TV (LG Developer Mode, [setup below](#the-tv-as-a-wireless-screen)) |
+| Feature | LG webOS (2014+) | Samsung Tizen (2016+) | Android TV / Google TV | Other DLNA TVs | Needs |
+|---|---|---|---|---|---|
+| Found automatically by `beam setup` | ✅ | ✅ | ✅ | ✅ | TV on, same network (not a guest network) |
+| Power, inputs, apps, keys, terminal remote | ✅ | ✅ | ✅ | — | Pair once (accept the prompt, or type the code, on the TV) |
+| Volume and mute | ✅ | ✅ | ✅ | Most, while casting | — |
+| Turn on from the laptop | ✅ | ✅ | ✅ most models | — | The TV's "Turn on via Wi-Fi / network standby" setting |
+| Typing into the TV's search boxes | ✅ | — | ✅ | — | — |
+| Remote window on the Omarchy bar | ✅ (touchpad too) | — | ✅ (keys and typing) | — | Omarchy |
+| YouTube playback | ✅ with live position and seeking | ✅ | ✅ | — | — |
+| Cast files and web links (`cast`) | ✅ | ✅ most models | Many models (Sony, Philips, TCL) | ✅ most models | `ffmpeg`; `yt-dlp` for links |
+| Type on Plex / Prime Video / Shahid's own keyboards (`gridtype`) | ✅ | — | — | — | Layouts tuned to current app versions |
+| See the TV's screen on the laptop (`lgtv shot`, `lgtv peek`) | ✅ | — | — | — | `mpv` for `peek`; protected video shows black |
+| The TV as a wireless screen (`tv-screen`) | ✅ | — | — | — | Sunshine on the laptop, Moonlight on the TV ([setup below](#the-tv-as-a-wireless-screen)) |
 
-Tested on an LG webOS TV with an Intel Arc laptop on Omarchy. Tried another model? Please [report it](https://github.com/eyadsibai/omarchy-tv-remote/issues/new?template=tv_report.yml), working or not.
+Tested on an LG webOS TV with an Intel Arc laptop on Omarchy; the Android TV support is new. Tried another model? Please [report it](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml), working or not.
 
 ## What You Need
 
-Not everything needs Omarchy. Pick the parts that match your setup:
+Only the bar widget needs Omarchy. Pick the parts that match your setup:
 
 | You have | What works |
 |---|---|
-| Any Linux + an LG webOS or Samsung Tizen TV on your LAN | `lgtv` / `samsungtv`, `media`, scenes |
-| …plus `ffmpeg` | `cast` / `dlna` (DLNA-capable TVs — most LG and Samsung sets) |
+| Any Linux and an LG, Samsung or Android/Google TV on your network | `beam`, `lgtv` / `samsungtv` / `androidtv`, scenes |
+| …plus `ffmpeg` | `cast` / `dlna` (most smart TVs) |
 | …plus Sunshine, and Moonlight on an LG TV (needs LG Developer Mode) | `tv-screen mirror`; with Hyprland also `tv-screen extend` ([setup](#the-tv-as-a-wireless-screen)) |
-| …plus Omarchy (4.6 or newer) | The `eyad.media` bar widget, Remote and Caster windows, the TV submenu |
-| …plus any MPRIS desktop (GNOME, KDE, Hyprland + playerctl) | Media keys and the desktop's player widget control the TV (`media mpris`) |
+| …plus any desktop with MPRIS (GNOME, KDE, Hyprland with playerctl) | Media keys and the desktop's player widget control the TV (`beam mpris`) |
+| …plus Omarchy (4.6 or newer) | The `eyad.beam` bar widget, the remote and caster windows, the TV submenu |
 
 Packages:
 
-- **Required:** `python3` ≥ 3.11, [`uv`](https://docs.astral.sh/uv/) (`lgtv`/`samsungtv` fetch `websockets`, `pillow`, `samsungtvws` on first run via PEP 723 script headers), `jq`
-- **Casting:** `ffmpeg` (with `ffprobe`), `yt-dlp` for web links
-- **Optional:** `soco-cli` (`sonos`, for `MEDIA_SONOS`), `avahi` (`avahi-resolve`, finds `LGwebOSTV.local` automatically), `sunshine` + `moonlight-tv` (for `tv-screen`), `ufw` (only if you run a firewall; see `media firewall`)
+- **Required:** `python3` ≥ 3.11, [`uv`](https://docs.astral.sh/uv/) and `jq`. `lgtv`, `samsungtv` and `androidtv` fetch their few Python libraries on first run (PEP 723 script headers), so there is nothing to `pip install`
+- **Casting:** `ffmpeg` (with `ffprobe`); `yt-dlp` for web links and YouTube search
+- **Optional:** `soco-cli` (`sonos`, for `BEAM_SONOS`), `avahi` (finds `LGwebOSTV.local` by itself), `sunshine` and Moonlight (for `tv-screen`), `ufw` (only if you run a firewall; see `beam firewall`)
 
 On Arch / Omarchy:
 
@@ -61,37 +86,39 @@ sudo pacman -S --needed python uv jq ffmpeg yt-dlp avahi
 ## Install
 
 ```sh
-git clone https://github.com/eyadsibai/omarchy-tv-remote.git ~/dev/omarchy-tv-remote
-~/dev/omarchy-tv-remote/install.sh
+git clone https://github.com/eyadsibai/beam-tv.git ~/dev/beam-tv
+~/dev/beam-tv/install.sh
 ```
 
-`install.sh` links the commands into `~/.local/bin` and copies the bar plugin into `~/.config/omarchy/plugins/eyad.media` (Omarchy refuses to validate or update a plugin made of links). Make sure `~/.local/bin` is on your `PATH`. On Omarchy it also adds a **TV** submenu to the Omarchy menu.
+`install.sh` links the commands into `~/.local/bin` and copies the bar plugin into `~/.config/omarchy/plugins/eyad.beam` (Omarchy won't validate or update a plugin made of links). Make sure `~/.local/bin` is on your `PATH`. On Omarchy it also adds a **TV** submenu to the Omarchy menu.
 
 To update: `git pull && ./install.sh`. The commands update with the pull; running `install.sh` again refreshes the plugin.
 
 - It **never overwrites** a file that isn't already its own: it skips it and tells you. `./install.sh --force` replaces such files, keeping the old one as `<file>.bak`.
-- Re-running it removes files that were deleted from the repo.
+- Running it again removes files that were deleted from the repo.
 - `./install.sh --dev` links the plugin's files instead of copying them, so your edits show up on the bar as you save (for working on the plugin).
-- `./install.sh --uninstall` removes what it installed, menu entries included. Your settings in `~/.config/media`, `~/.config/lgtv`, and `~/.config/samsungtv` are kept.
+- `./install.sh --uninstall` removes what it installed, menu entries included. Your settings in `~/.config/beam` are kept.
+
+Coming from `omarchy-tv-remote`? The first `beam` command copies your settings, pairing keys and scenes from `~/.config/media`, `~/.config/lgtv` and `~/.config/samsungtv` into `~/.config/beam`. The `media` command is now `beam`, and the plugin is `eyad.beam` (`omarchy plugin enable eyad.beam`).
 
 ### On the Omarchy bar
 
 Put the widget on the bar once:
 
 ```sh
-omarchy plugin enable eyad.media
+omarchy plugin enable eyad.beam
 ```
 
-Until a TV is set up, its panel offers **Set up your TV**, which runs `media setup` for you.
+Until a TV is set up, its panel offers **Set up your TV**, which runs `beam setup` for you.
 
-Already have the commands (from the AUR package, say) and only want the widget? `omarchy plugin add https://github.com/eyadsibai/omarchy-tv-remote-plugin --enable` installs it from its own repo, and `omarchy plugin update eyad.media` keeps it current.
+Already have the commands (from the AUR package, say) and only want the widget? `omarchy plugin add https://github.com/eyadsibai/beam-tv-plugin --enable` installs it from its own repo, and `omarchy plugin update eyad.beam` keeps it current.
 
 ## First Run
 
 Turn the TV on, then:
 
 ```sh
-media setup
+beam setup
 ```
 
 It searches your network (about 3 seconds), lists the TVs and Sonos speakers it finds, and sets up the one you pick:
@@ -100,36 +127,36 @@ It searches your network (about 3 seconds), lists the TVs and Sonos speakers it 
 searching the network for TVs and speakers...
 
   1) LG webOS TV OLED83C1PVA — 192.168.1.20  (LG webOS: full control)
-  2) Bravia KD-55X85 — 192.168.1.31  (casting only)
+  2) BRAVIA 4K VH2 — 192.168.1.31  (Android/Google TV: full control)
 
 Which TV? [1-2] 1
 connecting (if the TV asks whether to allow this machine, accept it)...
 use the Sonos Arc Ultra at 192.168.1.40 for volume? [Y/n]
 your firewall (ufw) would block casting; allow the TV to reach this machine? (asks for sudo) [Y/n]
-done. Try: media status
+done. Try: beam status
 ```
 
-Accept the prompt on the TV the first time. Setup saves your choice in `~/.config/media/config`, works with a host firewall on, and is safe to run again (after you get a new TV, say). Nothing found? See [Troubleshooting](#troubleshooting); you can also name the TV: `media setup 192.168.1.20`. `media discover` just lists what's on the network.
+Accept the prompt on the TV the first time (an Android TV shows a code to type instead). Setup saves your choice in `~/.config/beam/config`, works with a host firewall on, and is safe to run again (after you get a new TV, say). Nothing found? See [Troubleshooting](#troubleshooting); you can also name the TV: `beam setup 192.168.1.20`. `beam discover` just lists what's on the network.
 
 Then try:
 
 ```sh
-media status
-media tv vol 20
-media cast ~/Videos/some-movie.mkv
+beam status
+beam tv vol 20
+beam cast ~/Videos/some-movie.mkv
 ```
 
 To see what's on the TV from the laptop, `lgtv shot` saves a screenshot to `~/Pictures` (`lgtv shot - | wl-copy` copies it instead), and `lgtv peek` opens a window that follows the TV's screen at about two frames a second. The camera and eye buttons at the top of the Remote window do the same. The TV hides protected video (Netflix, Prime Video, live TV, HDMI inputs) from both, so those come out black.
 
-When `MEDIA_SONOS` is unset, `media vol` / `mute` / `unmute` control the TV's own speakers.
+When `BEAM_SONOS` is unset, `beam vol` / `mute` / `unmute` control the TV's own speakers.
 
 ### Scenes
 
-A scene is a file in `~/.config/media/scenes/` with one `media` command per line; run it with `media <name>`. See [`examples/scenes/movie`](examples/scenes/movie):
+A scene is a file in `~/.config/beam/scenes/` with one `beam` command per line; run it with `beam <name>`. See [`examples/scenes/movie`](examples/scenes/movie):
 
 ```sh
-mkdir -p ~/.config/media/scenes && cp ~/dev/omarchy-tv-remote/examples/scenes/movie ~/.config/media/scenes/
-media movie
+mkdir -p ~/.config/beam/scenes && cp ~/dev/beam-tv/examples/scenes/movie ~/.config/beam/scenes/
+beam movie
 ```
 
 ### Keys, the menu and the media keys
@@ -137,10 +164,10 @@ media movie
 Bind the remote to a key in `~/.config/hypr/bindings.lua`:
 
 ```lua
-o.bind("SUPER + SHIFT + R", "TV remote", "omarchy-shell eyad.media remote")
+o.bind("SUPER + SHIFT + R", "TV remote", "omarchy-shell eyad.beam remote")
 ```
 
-Anything the widget does can be bound the same way, with `omarchy-shell eyad.media <command>`:
+Anything the widget does can be bound the same way, with `omarchy-shell eyad.beam <command>`:
 
 | Command | Does |
 |---|---|
@@ -150,19 +177,19 @@ Anything the widget does can be bound the same way, with `omarchy-shell eyad.med
 | `volumeUp` / `volumeDown` / `toggleMute` | Sonos volume (the TV's when no Sonos is set up) |
 | `toggleScreen` / `mirrorScreen` / `extendScreen` / `toggleHeadless` | The TV as a wireless screen |
 | `scene <name>` | Run a scene |
-| `setup` | Run `media setup` in a terminal |
+| `setup` | Run `beam setup` in a terminal |
 | `status` / `refresh` | Print the summary / ask the TV again |
 
-The **TV** submenu in the Omarchy menu (Super+Space) has the remote, casting, power, the wireless screen, setup and, when they apply, LG Developer Mode and the firewall. `media menu install` / `media menu remove` add or take it away (it lives in `~/.config/omarchy/extensions/omarchy-menu.jsonc`, between marker comments).
+The **TV** submenu in the Omarchy menu (Super+Space) has the remote, casting, power, the wireless screen, setup and, when they apply, LG Developer Mode and the firewall. `beam menu install` / `beam menu remove` add or take it away (it lives in `~/.config/omarchy/extensions/omarchy-menu.jsonc`, between marker comments).
 
-**Media keys.** While something plays on the TV (an app like YouTube or Netflix is open) or is being cast, it shows up as a media player named after your TV: play/pause, next and previous on the keyboard, and Omarchy's media widget, control it. When nothing plays on the TV it disappears, so the keys go back to the laptop. The bar widget runs this (`media mpris`) for you; turn it off with the widget's *Media keys control the TV* setting. Without Omarchy, run it as a user service:
+**Media keys.** While something plays on the TV (an app like YouTube or Netflix is open) or is being cast, it shows up as a media player named after your TV: play/pause, next and previous on the keyboard, and Omarchy's media widget, control it. When nothing plays on the TV it disappears, so the keys go back to the laptop. The bar widget runs this (`beam mpris`) for you; turn it off with the widget's *Media keys control the TV* setting. Without Omarchy, run it as a user service:
 
 ```sh
-cp ~/dev/omarchy-tv-remote/examples/systemd/media-mpris.service ~/.config/systemd/user/
-systemctl --user daemon-reload && systemctl --user enable --now media-mpris.service
+cp ~/dev/beam-tv/examples/systemd/beam-mpris.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now beam-mpris.service
 ```
 
-LG and Samsung TVs don't say whether an app is playing or paused, so for apps the player's state follows the keys you press; casting reports the real position, and seeking works.
+LG, Samsung and Android TVs don't say whether an app is playing or paused, so for apps the player's state follows the keys you press; casting reports the real position, and seeking works.
 
 ## The TV as a Wireless Screen
 
@@ -191,35 +218,37 @@ Sideloaded apps on LG TVs stop working when the 1000-hour Developer Mode session
 
 ```sh
 mkdir -p ~/.config/systemd/user
-cp ~/dev/omarchy-tv-remote/examples/systemd/lgtv-devmode-renew.* ~/.config/systemd/user/
+cp ~/dev/beam-tv/examples/systemd/lgtv-devmode-renew.* ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now lgtv-devmode-renew.timer
 ```
 
 ## Configuration
 
-Settings go in `~/.config/media/config` (shell syntax, see [`examples/config`](examples/config)) or the environment. `media` exports everything in that file to the tools it runs, so `media cast …` uses your `DLNA_PORT` and `CAST_HWENC`; running `cast` or `tv-screen` directly only sees the environment. The caster runs in the background, so after changing its settings stop it with `cast quit` and it restarts with them on the next cast.
+Everything lives in one file, `~/.config/beam/config` (shell syntax; see [`examples/config`](examples/config)). `beam setup` writes the TV lines, and the tools update the TV's address and MAC there when they change. Any setting can also come from the environment, which wins. Pairing keys sit beside the config, readable only by you, so keep them out of your dotfiles and commit just `config`. If `config` is read-only (a link from home-manager, say), what the tools learn goes to `~/.local/state/beam/learned` instead, and your file still wins.
 
-| Variable | Default | Meaning |
+The caster runs in the background, so after changing its settings stop it with `cast quit`; it restarts with them on the next cast.
+
+| Setting | Default | Meaning |
 |---|---|---|
-| `MEDIA_TV` | `lg` | `lg`, `samsung`, or `dlna` (any other TV, casting only); `media setup` sets it |
-| `MEDIA_SONOS` | unset | Sonos speaker IP; unset means TV speakers |
-| `MEDIA_VIDEO_DIRS` | `~/Videos:~/Downloads:~/Movies` | Where the caster looks for videos |
-| `LGTV_HOST` | auto | LG TV address (otherwise mDNS `LGwebOSTV.local`, then the last one connected) |
-| `SAMSUNGTV_HOST` | last paired | Samsung TV address; no mDNS, so if the TV's IP changes run `samsungtv pair <new-ip>` (or reserve its IP in your router) |
-| `CAST_HOST` | the paired TV | DLNA renderer to cast to (the TV itself when `MEDIA_TV=dlna`) |
+| `BEAM_TV` | `lg` | `lg`, `samsung`, `androidtv`, or `dlna` (any other TV, casting only); `beam setup` sets it |
+| `BEAM_TV_HOST` | set by `beam setup` | The TV's address. LG TVs are also found by mDNS (`LGwebOSTV.local`) if it changes; for others, reserve the TV's IP in your router or run `beam setup` again |
+| `BEAM_TV_MAC` | learned | The TV's MAC address, for turning it on (Wake-on-LAN) |
+| `BEAM_SONOS` | unset | Sonos speaker IP; unset means the TV's speakers |
+| `BEAM_VIDEO_DIRS` | `~/Videos:~/Downloads:~/Movies` | Where the caster looks for videos |
 | `CAST_HWENC` | `auto` | `auto`, `vaapi`, `nvenc`, or `off` (CPU `libx264`) |
 | `DLNA_PORT` | `8765` | Port the caster serves video on |
 | `TV_SCREEN_LAYOUT` | `extend` | What `tv-screen on` does: `extend` or `mirror` |
 | `TV_SCREEN_MODE` / `_SCALE` / `_POS` / `_AUDIO` | `3840x2160@60` / `2` / `auto-right` / `tv` | The extra screen's mode, scale and position, and where its audio plays |
+| `LGTV_HOST`, `SAMSUNGTV_HOST`, `ANDROIDTV_HOST`, `CAST_HOST` | — | Environment only: talk to another TV for one command |
 | `CAST_DEBUG` | unset | `1` logs what the TV requests to `~/.local/state/cast/daemon.log` (restart with `cast quit`) |
 
 ## Languages
 
-The bar widget, remote and caster follow the language picked under *Setup > Region > Language*, and are translated into **English** and **Arabic** (right-to-left, with the touchpad, arrows and seek bars kept the way the TV sees them). Adding a language is one file: copy [`i18n/en.json`](.config/omarchy/plugins/eyad.media/i18n/en.json) to `i18n/<code>.json` (codes as in Omarchy, e.g. `de`, `pt-BR`), translate the values, keep every `%1`, and run the tests; anything missing falls back to English.
+The bar widget, remote and caster follow the language picked under *Setup > Region > Language*, and are translated into **English** and **Arabic** (right-to-left, with the touchpad, arrows and seek bars kept the way the TV sees them). Adding a language is one file: copy [`i18n/en.json`](.config/omarchy/plugins/eyad.beam/i18n/en.json) to `i18n/<code>.json` (codes as in Omarchy, e.g. `de`, `pt-BR`), translate the values, keep every `%1`, and run the tests; anything missing falls back to English.
 
 ## Security Notes
 
-- Pairing keys and tokens are stored in `~/.config/lgtv/` and `~/.config/samsungtv/`, readable only by you (`0600`, folder `0700`). Anyone with the LG client key can control your TV.
+- Pairing keys, tokens and the Android TV certificate are stored in `~/.config/beam/`, readable only by you (`0600`, folder `0700`). Anyone with them can control your TV.
 - TVs use self-signed certificates on the LAN, so TLS certificate checks are off for TV connections.
 - While casting, `cast` serves the current video on port 8765 at an unguessable URL, and answers only the TV it's casting to (and this machine).
 - `lgtv devmode` talks to LG's developer servers to renew the session; nothing else leaves your LAN except YouTube and `yt-dlp` requests you ask for.
@@ -228,21 +257,21 @@ The bar widget, remote and caster follow the language picked under *Setup > Regi
 
 | Problem | Try |
 |---|---|
-| `media setup` finds no TV | The TV must be on (not in standby) and on the same network as this machine: not a guest network, and some mesh/"client isolation" settings hide devices from each other. Try `media setup <tv ip>` (the IP is in the TV's network settings) |
-| `media setup` finds the TV but pairing fails | Accept the prompt on the TV within 2 minutes; on LG, "LG Connect Apps" / "Mobile TV On" must be allowed in the TV's network settings |
-| `TV at … not reachable` | The TV is off or in deep standby: `lgtv on` (needs Wake-on-LAN enabled in the TV's network settings, and one successful connection so the MAC is known) |
-| `can't find the TV (LGwebOSTV.local)` | Install/start `avahi-daemon`, or `export LGTV_HOST=<tv-ip>` once and run `lgtv pair` |
+| `beam setup` finds no TV | The TV must be on (not in standby) and on the same network as this machine: not a guest network, and some mesh/"client isolation" settings hide devices from each other. Try `beam setup <tv ip>` (the IP is in the TV's network settings) |
+| `beam setup` finds the TV but pairing fails | Accept the prompt on the TV within 2 minutes; on LG, "LG Connect Apps" / "Mobile TV On" must be allowed in the TV's network settings. An Android TV shows a code instead: type it in the terminal |
+| `TV at … not reachable` | The TV is off or in deep standby: `beam tv on` (needs Wake-on-LAN enabled in the TV's network settings, and one successful connection so the MAC is known) |
+| `can't find the TV (LGwebOSTV.local)` | Install/start `avahi-daemon`, or run `beam setup <tv-ip>` |
 | Pairing prompt times out | Accept it on the TV within 2 minutes; `lgtv pair` asks again |
-| The TV can't load a cast video | Your firewall blocks the TV: `media firewall` (ufw), or allow TCP/UDP 8765 from the TV's IP |
+| The TV can't load a cast video | Your firewall blocks the TV: `beam firewall` (ufw), or allow TCP/UDP 8765 from the TV's IP |
 | Video stutters or won't play | `cast play --transcode <file>`; check `CAST_HWENC` and that `ffmpeg -encoders` lists `hevc_vaapi`/`hevc_nvenc` |
-| `gridtype` presses the wrong keys | The app's letter-grid layout changed; open an issue with a screenshot from `lgtv shot` (the layouts live in `.local/share/media/lggrid.py`) |
+| `gridtype` presses the wrong keys | The app's letter-grid layout changed; open an issue with a screenshot from `lgtv shot` (the layouts live in `.local/share/beam/lggrid.py`) |
 | Moonlight disappeared from the TV | Developer Mode expired: re-enable it in the LG Developer app, then set up the renewal timer above |
 | Moonlight shows "Offline" | Sunshine isn't running or is blocked: run `tv-screen on` again (it restarts the stream), check `journalctl --user -u tv-sunshine`, and allow Sunshine's ports (TCP 47984, 47989, 48010; UDP 47998–48000) if you run a firewall |
 | Moonlight opens on its app list instead of the desktop | It isn't paired yet (step 4 above), or your Moonlight version is too old to accept launch parameters; update it |
 | The TV is empty in `extend` | That's an extra screen: move a window or workspace onto the `TV` monitor, or use `tv-screen mirror` |
 | The TV screen looks blurry or runs at 1080p | `tv-screen status` and `hyprctl monitors` show the `TV` mode; a saved monitor profile (hyprmoncfg) for `TV` wins over `TV_SCREEN_MODE`. In Moonlight's settings on the TV, set the resolution to 4K and raise the bitrate |
 | A file was "skipped" by `install.sh` | It already exists (maybe managed by another dotfiles tool); remove it or use `--force` |
-| The widget says the media command isn't installed | The plugin is there but the commands aren't on the bar's `PATH`: run `install.sh` (or install the AUR package), check `~/.local/bin` is on your `PATH` at login, then right-click the widget |
+| The widget says the beam command isn't installed | The plugin is there but the commands aren't on the bar's `PATH`: run `install.sh` (or install the AUR package), check `~/.local/bin` is on your `PATH` at login, then right-click the widget |
 | Play/pause on the keyboard went to the TV, not the laptop | The TV had something playing first. Pause it from the TV's player in Omarchy's media widget, or turn off *Media keys control the TV* in the widget's settings |
 
 ## Tests
@@ -255,7 +284,7 @@ CI also runs `shellcheck`, `ruff`, a QML syntax check, the checks `omarchy plugi
 
 ## Contributing
 
-Issues and pull requests are welcome, especially letter-grid layouts for more apps, other TV brands, and reports of which TV models work. Please run the tests and `uvx ruff check .local/bin/{cast,dlna,lgtv,samsungtv} .local/share/media tests` before opening a PR.
+Issues and pull requests are welcome, especially reports of which TV models work (Android TV ones most of all), letter-grid layouts for more apps, and more TV brands (Roku and Fire TV are next). Please run the tests and `uvx ruff check .local/bin/{androidtv,cast,dlna,lgtv,samsungtv} .local/share/beam tests` before opening a PR.
 
 ## License
 
