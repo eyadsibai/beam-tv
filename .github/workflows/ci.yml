@@ -135,7 +135,7 @@ jobs:
           sed -e "s|head \"https://github.com/eyadsibai/beam-tv.git\", branch: \"main\"|head \"file://$PWD\", branch: \"ci-head\", using: :git|" \
             packaging/homebrew/beam-tv.rb > "$tap/Formula/beam-tv.rb"
           grep -n 'head ' "$tap/Formula/beam-tv.rb"
-          HOMEBREW_NO_INSTALL_FROM_API=1 brew install --HEAD beam/local/beam-tv
+          brew install --HEAD beam/local/beam-tv
           # the runner's preinstalled uv and yt-dlp are often behind, which brew test refuses
           deps=$(brew deps beam/local/beam-tv); [ -n "$deps" ] && brew upgrade $deps || true
           brew test beam/local/beam-tv
