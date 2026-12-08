@@ -142,7 +142,16 @@ Item {
       "com.disney.disneyplus-prod": "Disney+",
       "com.apple.appletv": "Apple TV",
       "spotify-beehive": "Spotify",
-      "com.limelight.webos": "Moonlight"
+      "com.limelight.webos": "Moonlight",
+      "cdp-30": "Plex",               // Plex on LG
+      "plex": "Plex",
+      "shahid": "Shahid",
+      "com.plexapp.android": "Plex",
+      "com.google.android.youtube.tv": "YouTube",
+      "com.netflix.ninja": "Netflix",
+      "com.amazon.amazonvideo.livingroom": "Prime Video",
+      "com.disney.disneyplus": "Disney+",
+      "com.spotify.tv.android": "Spotify"
     }
     if (brands[s]) return brands[s]
     var builtIn = {
