@@ -107,26 +107,34 @@ jobs:
       # A look at it, with a stand-in beam: the panel, the remote and the caster
       - name: Screenshots
         continue-on-error: true
-        run: |
-          mkdir -p ~/.local/bin shots
-          cp macos/ci-stub/beam macos/ci-stub/cast ~/.local/bin/
-          open macos/build/Beam.app
-          sleep 6
-          screencapture -x shots/1-launch.png
-          osascript -e 'tell application "System Events" to click menu bar item 1 of menu bar 2 of process "Beam"' || true
-          sleep 3
-          screencapture -x shots/2-panel.png
-          osascript -e 'tell application "System Events" to click menu bar item 1 of menu bar 2 of process "Beam"' || true
-          sleep 1
-          open beam://remote
-          sleep 4
-          screencapture -x shots/3-remote.png
-          open beam://cast
-          sleep 4
-          screencapture -x shots/4-cast.png
+        run: macos/ci-stub/screenshots.sh shots
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: Beam-macOS-screenshots
           path: shots/
+
+  # The Homebrew formula, installed from this checkout as `brew install --HEAD`
+  # would from GitHub, then its own test.
+  homebrew:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Style
+        run: brew style packaging/homebrew/beam-tv.rb packaging/homebrew/beam.rb
+
+      - name: Install and test the formula
+        run: |
+          git branch -f ci-head HEAD
+          brew tap-new --no-git beam/local
+          tap="$(brew --repository)/Library/Taps/beam/homebrew-local"
+          sed -e "s|head \"https://github.com/eyadsibai/beam-tv.git\", branch: \"main\"|head \"file://$PWD\", branch: \"ci-head\", using: :git|" \
+            packaging/homebrew/beam-tv.rb > "$tap/Formula/beam-tv.rb"
+          grep -n 'head ' "$tap/Formula/beam-tv.rb"
+          HOMEBREW_NO_INSTALL_FROM_API=1 brew install --HEAD beam/local/beam-tv
+          brew test beam/local/beam-tv
+          beam help | head -3
+          head -1 "$(brew --prefix beam-tv)/libexec/.local/bin/beam"
+

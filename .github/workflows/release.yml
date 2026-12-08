@@ -1,0 +1,56 @@
+name: Release
+
+# Push a tag (git tag v0.3.0 && git push origin v0.3.0) to make a release: the
+# menu-bar app is built and attached, and, when the HOMEBREW_TAP_TOKEN secret
+# is set (a token that can push to eyadsibai/homebrew-tap), the tap's formula
+# and cask are updated to it.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build Beam.app
+        run: |
+          macos/build-app.sh
+          cd macos/build && ditto -c -k --keepParent Beam.app Beam-macOS.zip
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Beam ${TAG#v}" --generate-notes
+          gh release upload "$TAG" macos/build/Beam-macOS.zip --clobber
+
+      - name: Update the Homebrew tap
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then echo "no HOMEBREW_TAP_TOKEN secret; skipping the tap"; exit 0; fi
+          version=${TAG#v}
+          tarball="https://github.com/${GITHUB_REPOSITORY}/archive/refs/tags/$TAG.tar.gz"
+          src_sha=$(curl -fsSL "$tarball" | shasum -a 256 | cut -d' ' -f1)
+          app_sha=$(shasum -a 256 macos/build/Beam-macOS.zip | cut -d' ' -f1)
+          git clone "https://x-access-token:$TAP_TOKEN@github.com/eyadsibai/homebrew-tap.git" tap
+          mkdir -p tap/Formula tap/Casks
+          sed -e "s|refs/tags/v0.0.0.tar.gz|refs/tags/$TAG.tar.gz|" -e "s|sha256 \"0*\"|sha256 \"$src_sha\"|" \
+            packaging/homebrew/beam-tv.rb > tap/Formula/beam-tv.rb
+          sed -e "s|version \"0.0.0\"|version \"$version\"|" -e "s|sha256 \"0*\"|sha256 \"$app_sha\"|" \
+            packaging/homebrew/beam.rb > tap/Casks/beam.rb
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "beam-tv $version" || exit 0
+          git push

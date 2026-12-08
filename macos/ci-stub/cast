@@ -1,6 +1,13 @@
 #!/bin/sh
+# A stand-in cast for CI screenshots of the app (thumbnails from shots.swift in /tmp/beamshots)
 case "$1" in
-  videos) echo '[{"path":"/tmp/a.mkv","name":"Big Buck Bunny.mkv","folder":"~/Movies","size":276134947,"position":0,"thumb":""},{"path":"/tmp/b.mp4","name":"Sintel.mp4","folder":"~/Movies","size":129241752,"position":512,"thumb":""}]' ;;
-  watch) echo '{"state":"playing","title":"Big Buck Bunny","src":"/tmp/a.mkv","position":312,"duration":596,"index":0,"queue":[{"title":"Big Buck Bunny"},{"title":"Sintel"}]}'; exec sleep 600 ;;
+  videos) cat <<'JSON'
+[{"path":"/tmp/v/lisbon.mkv","name":"Weekend in Lisbon.mkv","folder":"~/Movies","size":2876134947,"position":0,"thumb":"/tmp/beamshots/0.jpg"},
+ {"path":"/tmp/v/reef.mp4","name":"The Reef - nature documentary.mp4","folder":"~/Movies","size":1529241752,"position":1312,"thumb":"/tmp/beamshots/1.jpg"},
+ {"path":"/tmp/v/hike.mp4","name":"Mountain hike.mp4","folder":"~/Videos","size":829241752,"position":0,"thumb":"/tmp/beamshots/2.jpg"},
+ {"path":"/tmp/v/recital.mov","name":"Piano recital.mov","folder":"~/Videos","size":429241752,"position":0,"thumb":"/tmp/beamshots/3.jpg"}]
+JSON
+  ;;
+  watch) echo '{"state":"playing","title":"The Reef - nature documentary","src":"/tmp/v/reef.mp4","position":1312,"duration":3120,"index":0,"queue":[{"title":"The Reef - nature documentary"},{"title":"Mountain hike"},{"title":"Piano recital"}]}'; exec sleep 600 ;;
   *) exit 0 ;;
 esac
