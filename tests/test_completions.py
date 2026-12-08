@@ -106,7 +106,8 @@ class Completions(unittest.TestCase):
     # fish
 
     def fish(self, line):
-        cmd = f"set -p fish_complete_path {FISH}; complete -C {shlex_fish(line)}"
+        # Sourced rather than autoloaded: older fish doesn't autoload under --no-config
+        cmd = f"for f in {FISH}/*.fish; source $f; end; complete -C {shlex_fish(line)}"
         out = subprocess.run(["fish", "--no-config", "-c", cmd], capture_output=True, text=True,
                              env=self.env, check=True)
         return {row.split("\t")[0] for row in out.stdout.splitlines()}
@@ -130,12 +131,13 @@ class Completions(unittest.TestCase):
         f = ZSH / "_beam"
         subprocess.run(["zsh", "-n", str(f)], check=True)
         text = f.read_text()
+        tools = text[text.index("\n_beam_tool() {"):]  # each tool's own block in _beam_tool's case
         for tool in TOOLS:
             with self.subTest(tool=tool):
                 block = (re.search(r"\n_beam_main\(\) \{.*?cmds=\((.*?)\)\n", text, re.S) if tool == "beam"
-                         else re.search(rf"\n    {re.escape(tool)}\)(.*?);;", text, re.S)).group(1)
+                         else re.search(rf"\n    {re.escape(tool)}\)(.*?);;", tools, re.S)).group(1)
                 if tool in ("lgtv", "samsungtv", "androidtv"):
-                    block += " play pause stop ff rew"  # from $media
+                    block += " play pause stop ff rew "  # from $media
                 for sub in self.subs[tool]:
                     self.assertRegex(block, rf"['\"(\s]{re.escape(sub)}[:'\s)]", f"{tool} {sub}")
         load = (f"fpath=({ZSH} $fpath); autoload -Uz compinit; compinit -u -d {self.tmp.name}/zcomp; "
