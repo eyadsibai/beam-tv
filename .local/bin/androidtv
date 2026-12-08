@@ -1,0 +1,514 @@
+#!/usr/bin/env -S uv run -q --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["androidtvremote2>=0.2"]
+# ///
+"""androidtv — control an Android TV or Google TV from this machine. Same commands as lgtv.
+
+Works with Google TV and Android TV sets and boxes (Sony, Philips, TCL, Hisense, Sharp,
+Chromecast with Google TV, Nvidia Shield, ...) over the protocol Google's own phone remote
+uses: no developer mode, no ADB. Pair once; the TV shows a code to type here.
+
+  androidtv pair [ip]          pair; type the code the TV shows
+  androidtv status             power state, foreground app, volume
+  androidtv on | off           power on / standby
+  androidtv vol [N|up|down]    show or set volume
+  androidtv mute | unmute
+  androidtv play|pause|stop|ff|rew|next|prev
+  androidtv input [N]          open the input menu, or switch to HDMI N
+  androidtv apps               list the apps `app` knows by name
+  androidtv app <name|package|url>
+                               launch an app (e.g. androidtv app netflix), or open a link in
+                               the app that handles it
+  androidtv open <url>         open a link on the TV
+  androidtv youtube <url|id>   play a video in the YouTube app
+  androidtv ytsearch <query>   search YouTube; one JSON line per video (id, title, channel, ...)
+  androidtv key <KEY>...       press remote keys (UP DOWN LEFT RIGHT ENTER BACK HOME MENU ...
+                               or any Android key name, e.g. SETTINGS, CHANNEL_UP)
+  androidtv type [--enter] <text>
+                               type into the text field on screen (a search box, say)
+  androidtv remote             interactive remote in this terminal
+  androidtv pipe               one connection driven from stdin, for the bar widget:
+                               key NAME · text STR · enter · del [N] · wake
+  androidtv cast <file|url>... play videos on the TV (the cast service, DLNA)
+  androidtv host               print the TV's address
+
+Not available on Android TV: notify, screen, shot, peek, gridtype. Settings live in
+~/.config/beam/config, the pairing certificate beside it. ANDROIDTV_HOST overrides the address.
+"""
+import asyncio
+import json
+import logging
+import os
+import pathlib
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "share" / "beam"))
+import tvcommon  # noqa: E402
+
+CERT = tvcommon.secret_file("androidtv-cert.pem")
+KEY = tvcommon.secret_file("androidtv-key.pem")
+CLIENT_NAME = "Beam"
+
+# Names people know, for `app`. The protocol can't list what's installed.
+KNOWN_APPS = {
+    "YouTube": "com.google.android.youtube.tv",
+    "Netflix": "com.netflix.ninja",
+    "Prime Video": "com.amazon.amazonvideo.livingroom",
+    "Disney+": "com.disney.disneyplus",
+    "Max": "com.wbd.stream",
+    "Apple TV": "com.apple.atve.androidtv.appletv",
+    "Plex": "com.plexapp.android",
+    "Spotify": "com.spotify.tv.android",
+    "YouTube Music": "com.google.android.youtube.tvmusic",
+    "Twitch": "tv.twitch.android.app",
+    "Kodi": "org.xbmc.kodi",
+    "VLC": "org.videolan.vlc",
+    "Moonlight": "com.limelight",
+    "Settings": "com.android.tv.settings",
+}
+
+# The key names lgtv and samsungtv take (and the bar remote sends), as Android key codes
+KEYS = {
+    "UP": "DPAD_UP", "DOWN": "DPAD_DOWN", "LEFT": "DPAD_LEFT", "RIGHT": "DPAD_RIGHT",
+    "ENTER": "DPAD_CENTER", "OK": "DPAD_CENTER", "SELECT": "DPAD_CENTER",
+    "BACK": "BACK", "RETURN": "BACK", "EXIT": "BACK", "HOME": "HOME", "MENU": "MENU", "INFO": "INFO",
+    "VOLUMEUP": "VOLUME_UP", "VOLUMEDOWN": "VOLUME_DOWN", "MUTE": "VOLUME_MUTE",
+    "PLAY": "MEDIA_PLAY", "PAUSE": "MEDIA_PAUSE", "PLAYPAUSE": "MEDIA_PLAY_PAUSE", "STOP": "MEDIA_STOP",
+    "FF": "MEDIA_FAST_FORWARD", "FASTFORWARD": "MEDIA_FAST_FORWARD", "REW": "MEDIA_REWIND",
+    "REWIND": "MEDIA_REWIND", "NEXT": "MEDIA_NEXT", "PREV": "MEDIA_PREVIOUS", "PREVIOUS": "MEDIA_PREVIOUS",
+    "CHANNELUP": "CHANNEL_UP", "CHANNELDOWN": "CHANNEL_DOWN", "SOURCE": "TV_INPUT", "INPUT": "TV_INPUT",
+    "POWER": "POWER", "SEARCH": "SEARCH", "SETTINGS": "SETTINGS", "GUIDE": "GUIDE",
+    "RED": "PROG_RED", "GREEN": "PROG_GREEN", "YELLOW": "PROG_YELLOW", "BLUE": "PROG_BLUE",
+    **{str(n): str(n) for n in range(10)},
+}
+MEDIA_VERBS = {"play": "PLAY", "pause": "PAUSE", "stop": "STOP", "ff": "FF", "rew": "REW",
+               "next": "NEXT", "prev": "PREV"}
+
+REMOTE_HELP = """remote: arrows move · Enter OK · Backspace back · h home · u menu · i info · s source
+        + / - volume · m mute · space play/pause · t type text · q quit"""
+REMOTE_KEYS = {"\x1b[A": "UP", "\x1b[B": "DOWN", "\x1b[C": "RIGHT", "\x1b[D": "LEFT",
+               "\r": "ENTER", "\n": "ENTER", "\x7f": "BACK", "\x08": "BACK", "h": "HOME", "u": "MENU",
+               "i": "INFO", "s": "SOURCE", "+": "VOLUMEUP", "=": "VOLUMEUP", "-": "VOLUMEDOWN",
+               "m": "MUTE", " ": "PLAYPAUSE"}
+
+
+def die(msg):
+    sys.exit(f"androidtv: {msg}")
+
+
+def key_code(name):
+    """A key name from the shared vocabulary (or any Android KEYCODE_ name) as Android's."""
+    n = name.strip().upper().removeprefix("KEYCODE_")
+    return KEYS.get(n.replace("_", "")) or KEYS.get(n) or n
+
+
+def find_app(name):
+    """A known app's package by name (case and prefix tolerant), or a package name or link
+    as given. Anything else is an error: the TV would open the Play Store on it."""
+    want = name.lower().replace(" ", "")
+    for label, pkg in KNOWN_APPS.items():
+        if label.lower().replace(" ", "") == want:
+            return pkg
+    starts = [pkg for label, pkg in KNOWN_APPS.items() if label.lower().replace(" ", "").startswith(want)]
+    if len(starts) == 1:
+        return starts[0]
+    if "." in name or ":" in name:
+        return name
+    raise ValueError(f"no app called {name!r} that androidtv knows; give its package name "
+                     "(e.g. com.example.app; see: androidtv apps)")
+
+
+def youtube_link(arg):
+    return f"https://www.youtube.com/watch?v={tvcommon.parse_youtube_id(arg)}"
+
+
+def host():
+    h = os.environ.get("ANDROIDTV_HOST") or tvcommon.tv_conf("androidtv").get("host")
+    if not h:
+        die("no TV set up yet. Run: beam setup (or: androidtv pair <ip>)")
+    return h
+
+
+def remote(h=None):
+    from androidtvremote2 import AndroidTVRemote
+    logging.disable(logging.WARNING)
+    return AndroidTVRemote(CLIENT_NAME, str(CERT), str(KEY), h or host())
+
+
+async def make_cert(r):
+    old = os.umask(0o077)  # the private key: this user only
+    try:
+        CERT.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        await r.async_generate_cert_if_missing()
+    finally:
+        os.umask(old)
+
+
+class TV:
+    """One connection: `async with TV() as tv:` then tv.r is the AndroidTVRemote."""
+
+    def __init__(self, h=None):
+        self.host = h or host()
+        self.r = None
+
+    async def __aenter__(self):
+        from androidtvremote2 import CannotConnect, ConnectionClosed, InvalidAuth
+        if not CERT.exists():
+            die("not paired yet. Run: androidtv pair")
+        self.r = remote(self.host)
+        try:
+            await asyncio.wait_for(self.r.async_connect(), 10)
+        except InvalidAuth:
+            die("the TV doesn't know this machine any more; pair again: androidtv pair")
+        except (CannotConnect, ConnectionClosed, OSError, TimeoutError) as e:
+            die(f"TV at {self.host} not reachable ({str(e) or 'no answer'}). Is it on? Try: androidtv on")
+        return self
+
+    async def __aexit__(self, *exc):
+        await asyncio.sleep(0.15)  # let the last key presses go out
+        self.r.disconnect()
+
+    def key(self, name, direction="SHORT"):
+        try:
+            self.r.send_key_command(key_code(name), direction)
+        except ValueError:
+            die(f"unknown key {name!r}")
+
+    async def settle(self, what="volume", timeout=2.0):
+        """Wait for the TV's first report of `what` after connecting."""
+        prop = {"volume": "volume_info", "app": "current_app"}[what]
+        end = asyncio.get_running_loop().time() + timeout
+        while getattr(self.r, prop) is None and asyncio.get_running_loop().time() < end:
+            await asyncio.sleep(0.05)
+        return getattr(self.r, prop)
+
+
+def run(coro):
+    try:
+        return asyncio.run(coro)
+    except KeyboardInterrupt:
+        pass
+
+
+# ---------- commands ----------
+
+async def cmd_pair(args):
+    from androidtvremote2 import CannotConnect, ConnectionClosed, InvalidAuth
+    h = args[0] if args else host()
+    r = remote(h)
+    await make_cert(r)
+    try:
+        name, mac = await r.async_get_name_and_mac()
+        await r.async_start_pairing()
+    except (CannotConnect, ConnectionClosed, OSError) as e:
+        die(f"can't reach an Android TV at {h} ({str(e) or 'no answer'}). Is it on?")
+    print(f"pairing with {name or h}. The TV shows a 6-character code.")
+    for _attempt in range(3):
+        try:
+            code = input("code: ").strip()
+        except EOFError:
+            die("no code given")
+        try:
+            await r.async_finish_pairing(code)
+            break
+        except InvalidAuth:
+            print("that code didn't match; try again")
+            await r.async_start_pairing()
+        except ConnectionClosed:
+            die("the TV closed the pairing; run androidtv pair again")
+    else:
+        die("pairing didn't finish")
+    tvcommon.use_tv("androidtv", h)
+    tvcommon.save_tv_conf("androidtv", mac=mac)
+    print("paired.")
+
+
+async def cmd_status(args):
+    async with TV() as tv:
+        app, vol = await tv.settle("app"), await tv.settle("volume")
+        info = tv.r.device_info or {}
+        if tv.r.is_on is None:
+            await asyncio.sleep(0.3)
+        name = " ".join(v for v in (info.get("manufacturer"), info.get("model")) if v)
+        print("tv:     ", name or tv.host)
+        print("power:  ", "Active" if tv.r.is_on else "Standby")
+        print("app:    ", app or "?")
+        if vol:
+            print("volume: ", f"{vol['level']}{' (muted)' if vol.get('muted') else ''}")
+        tvcommon.save_tv_conf("androidtv", host=tv.host)
+        if not tv.r.is_on:
+            sys.exit(1)  # like lgtv/samsungtv: scripts waiting for the TV need it on
+
+
+async def cmd_on(args):
+    conf = tvcommon.tv_conf("androidtv")
+    try:
+        async with TV() as tv:
+            if not tv.r.is_on:
+                tv.key("WAKEUP")
+            print("on")
+            return
+    except SystemExit:
+        pass  # not answering at all: deep standby, try Wake-on-LAN
+    if not conf.get("mac"):
+        die("the TV doesn't answer and no MAC address is saved for Wake-on-LAN")
+    tvcommon.send_wol(conf["mac"], conf.get("host", ""))
+    print("wake packet sent (needs the TV's network standby / Wake-on-LAN setting)")
+
+
+async def cmd_off(args):
+    async with TV() as tv:
+        if tv.r.is_on:
+            tv.key("SLEEP")
+
+
+async def cmd_vol(args):
+    async with TV() as tv:
+        vol = await tv.settle("volume")
+        if not args:
+            print(vol["level"] if vol else "?")
+            return
+        if args[0] in ("up", "+"):
+            tv.key("VOLUME_UP")
+            return
+        if args[0] in ("down", "-"):
+            tv.key("VOLUME_DOWN")
+            return
+        if not args[0].isdigit():
+            die("usage: androidtv vol [N|up|down]")
+        if not vol:
+            die("the TV didn't say its volume, so it can't be set to a number; use vol up / down")
+        # The protocol only has volume up/down keys: step to the target, then check
+        want = max(0, min(int(args[0]), vol["max"]))
+        for _round in range(3):
+            level = tv.r.volume_info["level"]
+            if level == want:
+                break
+            k = "VOLUME_UP" if want > level else "VOLUME_DOWN"
+            for _ in range(abs(want - level)):
+                tv.key(k)
+                await asyncio.sleep(0.06)
+            await asyncio.sleep(0.6)
+        print(tv.r.volume_info["level"])
+
+
+async def cmd_mute(args, on):
+    async with TV() as tv:
+        vol = await tv.settle("volume")
+        if vol is None or bool(vol.get("muted")) != on:
+            tv.key("VOLUME_MUTE")
+
+
+async def cmd_input(args):
+    async with TV() as tv:
+        if not args:
+            tv.key("TV_INPUT")
+        elif args[0].isdigit() and 1 <= int(args[0]) <= 4:
+            tv.key(f"TV_INPUT_HDMI_{args[0]}")
+        else:
+            die("usage: androidtv input [1-4]")
+
+
+async def cmd_app(args):
+    if not args:
+        die("usage: androidtv app <name|package|url>   (see: androidtv apps)")
+    try:
+        app = find_app(" ".join(args))
+    except ValueError as e:
+        die(str(e))
+    async with TV() as tv:
+        tv.r.send_launch_app_command(app)
+
+
+async def cmd_open(args):
+    if not args:
+        die("usage: androidtv open <url>")
+    async with TV() as tv:
+        tv.r.send_launch_app_command(args[0])
+
+
+async def cmd_youtube(args):
+    if not args:
+        die("usage: androidtv youtube <url|id>")
+    try:
+        link = youtube_link(args[0])
+    except ValueError as e:
+        die(str(e))
+    async with TV() as tv:
+        tv.r.send_launch_app_command(link)
+
+
+async def cmd_key(args):
+    if not args:
+        die("usage: androidtv key UP|DOWN|ENTER|BACK|HOME|... (several allowed)")
+    async with TV() as tv:
+        for k in args:
+            tv.key(k)
+            await asyncio.sleep(0.12)
+
+
+async def cmd_type(args):
+    enter = "--enter" in args
+    text = " ".join(a for a in args if a != "--enter")
+    if not text:
+        die("usage: androidtv type [--enter] <text>")
+    async with TV() as tv:
+        tv.r.send_text(text)
+        if enter:
+            await asyncio.sleep(0.2)
+            tv.key("ENTER")
+
+
+async def cmd_remote(args):
+    if not sys.stdin.isatty():
+        die("remote needs a terminal")
+    print(REMOTE_HELP)
+    async with TV() as tv:
+        loop = asyncio.get_running_loop()
+        with tvcommon.raw_terminal() as fd:
+            while True:
+                s = (await loop.run_in_executor(None, os.read, fd, 8)).decode(errors="ignore")
+                if s in ("q", "\x03", "\x04"):
+                    break
+                if s == "t":
+                    break_out = await type_line(fd, tv, loop)
+                    if break_out:
+                        break
+                elif s in REMOTE_KEYS:
+                    tv.key(REMOTE_KEYS[s])
+
+
+async def type_line(fd, tv, loop):
+    """Read a line in the raw terminal and send it as text. True to quit the remote."""
+    sys.stdout.write("\r\ntype (Enter sends, Esc cancels): ")
+    sys.stdout.flush()
+    buf = ""
+    while True:
+        s = (await loop.run_in_executor(None, os.read, fd, 8)).decode(errors="ignore")
+        if s in ("\x03", "\x04"):
+            return True
+        if s == "\x1b":
+            break
+        if s in ("\r", "\n"):
+            if buf:
+                tv.r.send_text(buf)
+            break
+        if s in ("\x7f", "\x08"):
+            if buf:
+                buf = buf[:-1]
+                sys.stdout.write("\b \b")
+        elif s.isprintable():
+            buf += s
+            sys.stdout.write(s)
+        sys.stdout.flush()
+    sys.stdout.write("\r\n")
+    sys.stdout.flush()
+    return False
+
+
+async def cmd_pipe(args):
+    """Read commands from stdin, one per line; report power and the app as JSON."""
+    async with TV() as tv:
+        loop = asyncio.get_running_loop()
+        reader = asyncio.StreamReader()
+        await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)
+
+        def emit(**kw):
+            print(json.dumps(kw), flush=True)
+
+        state = {"power": "", "app": ""}
+
+        def on_power(is_on):
+            p = "Active" if is_on else "Standby"
+            if p != state["power"]:
+                state["power"] = p
+                emit(power=p)
+
+        def on_app(app):
+            if app and app != state["app"]:
+                state["app"] = app
+                emit(app=app, grid="")
+
+        tv.r.add_is_on_updated_callback(on_power)
+        tv.r.add_current_app_updated_callback(on_app)
+        # Text goes to whatever field has focus: the TV's own keyboard isn't reported
+        emit(ready=True, keyboard=True)
+        on_power(tv.r.is_on)
+        on_app(tv.r.current_app)
+        while True:
+            line = await reader.readline()
+            if not line:
+                break
+            cmd, _, rest = line.decode(errors="ignore").rstrip("\n").partition(" ")
+            try:
+                if cmd == "key" and rest:
+                    tv.key(rest)
+                elif cmd == "text" and rest:
+                    tv.r.send_text(rest)
+                elif cmd == "enter":
+                    tv.key("ENTER")
+                elif cmd == "del":
+                    for _ in range(max(1, int(rest or 1))):
+                        tv.key("DEL")
+                elif cmd == "wake" and not tv.r.is_on:
+                    tv.key("WAKEUP")
+                # move, click, scroll and seek: no pointer or playback position on Android TV
+            except Exception as e:  # one bad line mustn't end the session
+                print(f"androidtv pipe: {cmd}: {e}", file=sys.stderr, flush=True)
+
+
+def unsupported(name):
+    return lambda args: die(f"{name} isn't available on Android TV")
+
+
+def cmd_ytsearch(args):
+    if not args:
+        die("usage: androidtv ytsearch <query>")
+    try:
+        tvcommon.print_youtube_search(" ".join(args))
+    except RuntimeError as e:
+        die(str(e))
+
+
+def cmd_cast(args):
+    if not args:
+        die("usage: androidtv cast <file|dir|url>...   (see: cast --help)")
+    os.execvp("cast", ["cast", "play", *args])
+
+
+ASYNC = {
+    "pair": cmd_pair, "status": cmd_status, "on": cmd_on, "off": cmd_off,
+    "vol": cmd_vol, "volume": cmd_vol,
+    "mute": lambda a: cmd_mute(a, True), "unmute": lambda a: cmd_mute(a, False),
+    "input": cmd_input, "hdmi": cmd_input, "app": cmd_app, "launch": cmd_app, "open": cmd_open,
+    "youtube": cmd_youtube, "yt": cmd_youtube, "key": cmd_key, "type": cmd_type,
+    "remote": cmd_remote, "pipe": cmd_pipe,
+    **{verb: (lambda a, k=k: cmd_key([k])) for verb, k in MEDIA_VERBS.items()},
+}
+SYNC = {
+    "host": lambda a: print(host()),
+    "apps": lambda a: print("\n".join(f"{label:<14} {pkg}" for label, pkg in KNOWN_APPS.items())),
+    "cast": cmd_cast,
+    "notify": unsupported("notify"), "screen": unsupported("screen on/off"), "shot": unsupported("shot"),
+    "peek": unsupported("peek"), "gridtype": unsupported("gridtype"),
+    "ytsearch": cmd_ytsearch,
+}
+
+
+def main():
+    argv = sys.argv[1:]
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        return print(__doc__.strip())
+    cmd, args = argv[0], argv[1:]
+    tvcommon.migrate()
+    if cmd in SYNC:
+        return SYNC[cmd](args)
+    if cmd not in ASYNC:
+        die(f"unknown command {cmd!r}; see: androidtv --help")
+    run(ASYNC[cmd](args))
+
+
+if __name__ == "__main__":
+    main()

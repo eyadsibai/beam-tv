@@ -1,4 +1,5 @@
-"""Find TVs and speakers on the local network: LG webOS, Samsung Tizen, any DLNA TV, Sonos.
+"""Find TVs and speakers on the local network: LG webOS, Samsung Tizen, Android/Google TV,
+any DLNA TV, Sonos.
 
 Used by `beam discover` and `beam setup`. Stdlib only.
 
@@ -7,8 +8,8 @@ Two ways in, merged by address:
   multicast. A host firewall (ufw) drops replies to a multicast search, because they come
   from the TV's own address; a reply to a search sent to that address passes as related
   traffic, so the per-address sweep works with the firewall on.
-- The TCP ports LG (3001) and Samsung (8001) use for their remote control, for TVs that
-  don't answer SSDP.
+- The TCP ports LG (3001), Samsung (8001) and Android TV (6466) use for their remote
+  control, for TVs that don't answer SSDP.
 """
 import concurrent.futures
 import ipaddress
@@ -27,7 +28,7 @@ SEARCH_TARGETS = (
     "urn:lge-com:service:webos-second-screen:1",
     "urn:samsung.com:device:RemoteControlReceiver:1",
 )
-LG_PORT, SAMSUNG_PORT = 3001, 8001
+LG_PORT, SAMSUNG_PORT, ANDROID_PORT = 3001, 8001, 6466
 
 
 def local_networks(max_hosts=1024):
@@ -123,7 +124,7 @@ def port_open(ip, port, timeout=0.6):
         return False
 
 
-def port_sweep(nets, ports=(LG_PORT, SAMSUNG_PORT)):
+def port_sweep(nets, ports=(LG_PORT, SAMSUNG_PORT, ANDROID_PORT)):
     """{ip: {ports open}} across the subnets."""
     targets = [(str(h), p) for net, own in nets for h in net.hosts() if str(h) != own for p in ports]
     found = {}
@@ -163,7 +164,7 @@ def samsung_info(ip, timeout=2):
 
 
 def classify(ip, ssdp, ports, desc):
-    """kind: lg | samsung | dlna (cast only) | sonos (speaker), or None for anything else."""
+    """kind: lg | samsung | androidtv | dlna (cast only) | sonos (speaker), or None for anything else."""
     maker = (desc.get("manufacturer") or "").lower()
     sts = " ".join(ssdp.get("st", ())).lower()
     server = (ssdp.get("server") or "").lower()
@@ -175,6 +176,8 @@ def classify(ip, ssdp, ports, desc):
         return "samsung"
     if "sonos" in maker:
         return "sonos"
+    if ANDROID_PORT in ports:  # Android TV Remote service (Google TV, Sony, Philips, TCL, Hisense, Shield, ...)
+        return "androidtv"
     if desc.get("av_transport"):
         return "dlna"
     if LG_PORT in ports:  # webOS answers its remote port even when it skips SSDP
@@ -203,13 +206,15 @@ def discover(timeout=2.5):
             desc = {**desc, **samsung_info(ip)}
         if kind == "lg" and not desc.get("name"):
             desc = {**desc, "name": "LG webOS TV", "manufacturer": "LG"}
+        if kind == "androidtv" and not desc.get("name"):
+            desc = {**desc, "name": "Android/Google TV"}
         devices.append({
             "ip": ip, "kind": kind, "name": desc.get("name") or "", "manufacturer": desc.get("manufacturer") or "",
             "model": desc.get("model") or "",
             "can_cast": bool(desc.get("av_transport")) or kind in ("lg", "samsung"),
-            "can_control": kind in ("lg", "samsung"),
+            "can_control": kind in ("lg", "samsung", "androidtv"),
         })
-    order = {"lg": 0, "samsung": 0, "dlna": 1, "sonos": 2}
+    order = {"lg": 0, "samsung": 0, "androidtv": 0, "dlna": 1, "sonos": 2}
     return sorted(devices, key=lambda d: order[d["kind"]])
 
 

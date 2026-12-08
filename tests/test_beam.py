@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import http.client
 import ipaddress
 import json
@@ -6,6 +7,7 @@ import re
 import stat
 import http.server
 import importlib.util
+import io
 import os
 import pathlib
 import sys
@@ -44,6 +46,7 @@ cast_mod = load_script("cast")
 dlna_mod = load_script("dlna")
 lgtv_mod = load_script("lgtv")
 samsungtv_mod = load_script("samsungtv")
+androidtv_mod = load_script("androidtv")
 
 
 class LgScreenTests(unittest.TestCase):
@@ -535,6 +538,9 @@ class DiscoverTests(unittest.TestCase):
         self.assertEqual(discover.classify("a", lg_ssdp, set(), {}), "lg")
         self.assertEqual(discover.classify("a", {}, {3001}, {}), "lg")  # remote port only, no SSDP
         self.assertEqual(discover.classify("a", {}, {8001}, {}), "samsung")
+        bravia = {"manufacturer": "Sony Corporation", "av_transport": True}
+        self.assertEqual(discover.classify("a", {}, {6466}, bravia), "androidtv")  # not just casting
+        self.assertEqual(discover.classify("a", {}, {6466}, {}), "androidtv")
         self.assertEqual(discover.classify("a", {}, set(), {"manufacturer": "Sonos, Inc.", "av_transport": True}), "sonos")
         sony = {"manufacturer": "Sony Corporation", "av_transport": True}
         self.assertEqual(discover.classify("a", {}, set(), sony), "dlna")
@@ -701,3 +707,100 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(run("get", "NOPE").returncode, 1)
         run("use", "googletv", "10.0.0.5")
         self.assertEqual(run("get", "BEAM_TV").stdout, "androidtv\n")
+
+
+class FakeAndroidRemote:
+    """Stands in for androidtvremote2.AndroidTVRemote: a TV whose volume follows the keys."""
+
+    def __init__(self, level=10, maximum=100, muted=False, on=True, app="com.netflix.ninja"):
+        self.volume_info = {"level": level, "max": maximum, "muted": muted}
+        self.is_on, self.current_app = on, app
+        self.device_info = {"manufacturer": "Sony", "model": "BRAVIA 4K"}
+        self.keys, self.launched, self.texts = [], [], []
+
+    def send_key_command(self, code, direction="SHORT"):
+        self.keys.append(code)
+        v = self.volume_info
+        if code == "VOLUME_UP":
+            v["level"] = min(v["max"], v["level"] + 1)
+        elif code == "VOLUME_DOWN":
+            v["level"] = max(0, v["level"] - 1)
+        elif code == "VOLUME_MUTE":
+            v["muted"] = not v["muted"]
+
+    def send_launch_app_command(self, link):
+        self.launched.append(link)
+
+    def send_text(self, text):
+        self.texts.append(text)
+
+    def disconnect(self):
+        pass
+
+
+class AndroidTvTests(unittest.TestCase):
+    def run_cmd(self, fn, args, fake):
+        def init(self, h=None):
+            self.host, self.r = "192.0.2.30", fake
+
+        async def enter(self):
+            return self
+
+        out = io.StringIO()
+        with mock.patch.object(androidtv_mod.TV, "__init__", init), \
+                mock.patch.object(androidtv_mod.TV, "__aenter__", enter), \
+                mock.patch.object(androidtv_mod.asyncio, "sleep", mock.AsyncMock()), \
+                mock.patch.object(androidtv_mod.tvcommon, "save_tv_conf"), \
+                contextlib.redirect_stdout(out):
+            asyncio.run(fn(args))
+        return out.getvalue()
+
+    def test_key_names_shared_with_lgtv_and_the_bar(self):
+        for ours, android in {"UP": "DPAD_UP", "ENTER": "DPAD_CENTER", "BACK": "BACK", "RETURN": "BACK",
+                              "VOLUMEUP": "VOLUME_UP", "volume_up": "VOLUME_UP", "MUTE": "VOLUME_MUTE",
+                              "PAUSE": "MEDIA_PAUSE", "KEYCODE_SETTINGS": "SETTINGS", "TV_INPUT_HDMI_2": "TV_INPUT_HDMI_2",
+                              "7": "7", "DPAD_UP": "DPAD_UP"}.items():
+            self.assertEqual(androidtv_mod.key_code(ours), android, ours)
+
+    def test_find_app(self):
+        self.assertEqual(androidtv_mod.find_app("netflix"), "com.netflix.ninja")
+        self.assertEqual(androidtv_mod.find_app("Prime Video"), "com.amazon.amazonvideo.livingroom")
+        self.assertEqual(androidtv_mod.find_app("disney"), "com.disney.disneyplus")  # a unique prefix
+        self.assertEqual(androidtv_mod.find_app("youtube"), "com.google.android.youtube.tv")  # exact beats prefix
+        self.assertEqual(androidtv_mod.find_app("com.example.app"), "com.example.app")
+        with self.assertRaises(ValueError):
+            androidtv_mod.find_app("shahid")  # unknown: not sent to the Play Store
+        self.assertEqual(androidtv_mod.youtube_link("https://youtu.be/dQw4w9WgXcQ"),
+                         "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+
+    def test_volume_steps_to_a_number(self):
+        fake = FakeAndroidRemote(level=10)
+        self.assertEqual(self.run_cmd(androidtv_mod.cmd_vol, ["14"], fake).strip(), "14")
+        self.assertEqual(fake.keys, ["VOLUME_UP"] * 4)
+        fake.keys.clear()
+        self.run_cmd(androidtv_mod.cmd_vol, ["2"], fake)
+        self.assertEqual(fake.keys, ["VOLUME_DOWN"] * 12)
+        self.assertEqual(self.run_cmd(androidtv_mod.cmd_vol, ["500"], fake).strip(), "100")  # clamped to max
+
+    def test_mute_only_toggles_when_needed(self):
+        fake = FakeAndroidRemote(muted=True)
+        self.run_cmd(lambda a: androidtv_mod.cmd_mute(a, True), [], fake)
+        self.assertEqual(fake.keys, [])
+        self.run_cmd(lambda a: androidtv_mod.cmd_mute(a, False), [], fake)
+        self.assertEqual(fake.keys, ["VOLUME_MUTE"])
+
+    def test_status_in_the_shared_format(self):
+        out = self.run_cmd(androidtv_mod.cmd_status, [], FakeAndroidRemote(level=12, muted=True))
+        self.assertIn("power:   Active", out)
+        self.assertIn("app:     com.netflix.ninja", out)
+        self.assertIn("volume:  12 (muted)", out)
+        with self.assertRaises(SystemExit):  # off: scripts waiting for the TV need it on
+            self.run_cmd(androidtv_mod.cmd_status, [], FakeAndroidRemote(on=False))
+
+    def test_launching(self):
+        fake = FakeAndroidRemote()
+        self.run_cmd(androidtv_mod.cmd_app, ["netflix"], fake)
+        self.run_cmd(androidtv_mod.cmd_youtube, ["dQw4w9WgXcQ"], fake)
+        self.run_cmd(androidtv_mod.cmd_type, ["--enter", "hello", "world"], fake)
+        self.assertEqual(fake.launched, ["com.netflix.ninja", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"])
+        self.assertEqual((fake.texts, fake.keys), (["hello world"], ["DPAD_CENTER"]))

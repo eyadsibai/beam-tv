@@ -451,15 +451,10 @@ def wake_for_youtube(host, wait=60):
 def cmd_ytsearch(args):
     if not args:
         die("usage: lgtv ytsearch <query>")
-    r = subprocess.run(["yt-dlp", "--flat-playlist", "-J", "--no-warnings", "ytsearch15:" + " ".join(args)],
-                       capture_output=True, text=True, timeout=60, check=False)
-    if r.returncode != 0:
-        die((r.stderr.strip().splitlines() or ["yt-dlp failed"])[-1])
-    for e in json.loads(r.stdout).get("entries", []):
-        if e.get("id"):
-            print(json.dumps({"id": e["id"], "title": e.get("title") or "", "channel": e.get("channel") or "",
-                              "duration": e.get("duration"), "live": e.get("live_status") == "is_live",
-                              "views": e.get("view_count")}, ensure_ascii=False))
+    try:
+        tvcommon.print_youtube_search(" ".join(args))
+    except RuntimeError as e:
+        die(str(e))
 
 
 async def cmd_notify(tv, args):

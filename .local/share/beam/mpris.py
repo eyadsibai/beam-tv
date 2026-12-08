@@ -52,13 +52,21 @@ TV_ON_INTERVAL = 10          # seconds between TV checks while it's on
 TV_OFF_BACKOFF = (15, 120)   # first and longest wait while it's off or away
 CAST_SOCK_CHECK = 2          # how often to look for the cast service to appear
 
-# App ids (LG) where the media keys mean nothing, or belong to the laptop: the
-# home screen, settings, an HDMI input, the wireless screen (Moonlight).
+# App ids (LG, Android TV) where the media keys mean nothing, or belong to the laptop:
+# the home screen, settings, an HDMI input, the wireless screen (Moonlight).
 NON_MEDIA_APPS = {
     "com.webos.app.home", "com.webos.app.homeconnect", "com.webos.app.settings", "com.palm.app.settings",
     "com.palmdts.devmode", "com.limelight.webos", "com.webos.app.miracast", "com.webos.app.connectionwizard",
+    "com.google.android.apps.tv.launcherx", "com.google.android.tvlauncher", "com.google.android.leanbacklauncher",
+    "com.android.tv.settings", "com.limelight",
 }
 KNOWN_APPS = {
+    "com.google.android.youtube.tv": "YouTube",
+    "com.netflix.ninja": "Netflix",
+    "com.amazon.amazonvideo.livingroom": "Prime Video",
+    "com.disney.disneyplus": "Disney+",
+    "com.plexapp.android": "Plex",
+    "com.spotify.tv.android": "Spotify",
     "youtube.leanback.v4": "YouTube",
     "netflix": "Netflix",
     "amazon": "Prime Video",

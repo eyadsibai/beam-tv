@@ -312,6 +312,23 @@ def parse_youtube_id(s):
     raise ValueError(f"can't find a YouTube video id in {s!r}")
 
 
+def print_youtube_search(query, n=15):
+    """Search YouTube with yt-dlp; one JSON line per video (id, title, channel, ...)."""
+    import subprocess
+    try:
+        r = subprocess.run(["yt-dlp", "--flat-playlist", "-J", "--no-warnings", f"ytsearch{n}:{query}"],
+                           capture_output=True, text=True, timeout=60, check=False)
+    except FileNotFoundError:
+        raise RuntimeError("YouTube search needs yt-dlp") from None
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr.strip().splitlines() or ["yt-dlp failed"])[-1])
+    for e in json.loads(r.stdout).get("entries", []):
+        if e.get("id"):
+            print(json.dumps({"id": e["id"], "title": e.get("title") or "", "channel": e.get("channel") or "",
+                              "duration": e.get("duration"), "live": e.get("live_status") == "is_live",
+                              "views": e.get("view_count")}, ensure_ascii=False))
+
+
 @contextlib.contextmanager
 def raw_terminal():
     """Put stdin into raw mode and restore termios settings cleanly on exit."""
