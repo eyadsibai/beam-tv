@@ -13,7 +13,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
 
       - name: Shellcheck
-        run: shellcheck .local/bin/beam .local/bin/tv-screen install.sh
+        run: shellcheck .local/bin/beam .local/bin/tv-screen install.sh .local/share/bash-completion/completions/beam
 
       - name: Ruff
         run: uvx ruff check .local/bin/androidtv .local/bin/cast .local/bin/dlna .local/bin/lgtv .local/bin/samsungtv .local/share/beam/ tests/
@@ -35,6 +35,7 @@ jobs:
           mkdir -p "$home/.config/omarchy"
           HOME=$home ./install.sh
           test -L "$home/.local/bin/lgtv" && test -L "$home/.local/share/beam/lggrid.py"
+          test -L "$home/.local/share/bash-completion/completions/lgtv" && test -L "$home/.config/fish/completions/beam.fish"
           # The plugin is a copy (omarchy plugin validate refuses symlinks), with the menu block
           plugin="$home/.config/omarchy/plugins/eyad.beam"
           test -f "$plugin/manifest.json" && test -f "$plugin/i18n/en.json"
@@ -46,7 +47,9 @@ jobs:
           ! grep -q 'beam-tv' "$home/.config/omarchy/extensions/omarchy-menu.jsonc"
 
       - name: Unit tests
-        run: python3 -B -m unittest discover -s tests -v
+        run: |
+          sudo apt-get install -y -qq fish zsh  # so the completion tests cover them too
+          python3 -B -m unittest discover -s tests -v
 
   # The command-line tools on a Mac: Homebrew's bash (macOS ships 3.2), the
   # tests, beam itself, and the installer (no Omarchy there, so no plugin).

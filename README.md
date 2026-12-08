@@ -134,6 +134,16 @@ To update: `git pull && ./install.sh`. The commands update with the pull; runnin
 - `./install.sh --dev` links the plugin's files instead of copying them, so your edits show up on the bar as you save (for working on the plugin).
 - `./install.sh --uninstall` removes what it installed, menu entries included. Your settings in `~/.config/beam` are kept.
 
+### Tab completion
+
+Every command completes its subcommands, remote keys, and your TV, speaker and scene names on Tab (`beam -t <Tab>`, `beam tv key <Tab>`), in bash, zsh and fish. Homebrew and the AUR package set it up for you. From source, `install.sh` puts the files where bash (with the `bash-completion` package) and fish find them by themselves. zsh needs their folder on `fpath`, before `compinit` in `~/.zshrc`:
+
+```sh
+fpath=(~/.local/share/zsh/site-functions $fpath)
+```
+
+Bash without `bash-completion` can load the file directly: `source ~/.local/share/bash-completion/completions/beam`.
+
 Coming from `omarchy-tv-remote`? The first `beam` command copies your settings, pairing keys and scenes from `~/.config/media`, `~/.config/lgtv` and `~/.config/samsungtv` into `~/.config/beam` (your TV is named after its kind, e.g. `lg`, and your Sonos `sonos`). The `media` command is now `beam`, and the plugin is `eyad.beam` (`omarchy plugin enable eyad.beam`).
 
 ### On a Mac: the menu-bar app
@@ -359,7 +369,7 @@ The bar widget, remote and caster follow the language picked under *Setup > Regi
 python3 -B -m unittest discover -s tests -v
 ```
 
-CI also runs `shellcheck`, `ruff`, a QML syntax check, the checks `omarchy plugin validate` makes, a translation check, and an install/uninstall round-trip.
+CI also runs `shellcheck`, `ruff`, a QML syntax check, the checks `omarchy plugin validate` makes, a translation check, and an install/uninstall round-trip. The completion tests check every subcommand in each command's `--help` against the bash, fish and zsh completions, so a new subcommand needs adding to all three (they skip fish and zsh when those shells aren't installed).
 
 ## Contributing
 

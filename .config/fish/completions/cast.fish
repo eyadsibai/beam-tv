@@ -1,0 +1,27 @@
+# fish completion for cast (Beam: https://github.com/eyadsibai/beam-tv)
+complete -c cast -f
+complete -c cast -n __fish_use_subcommand -a play -d 'Replace the queue with these and play'
+complete -c cast -n __fish_use_subcommand -a add -d 'Add to the end of the queue'
+complete -c cast -n __fish_use_subcommand -a pause -d Pause
+complete -c cast -n __fish_use_subcommand -a resume -d Resume
+complete -c cast -n __fish_use_subcommand -a toggle -d 'Pause or resume'
+complete -c cast -n __fish_use_subcommand -a seek -d 'Jump to a point, or N seconds forward/back'
+complete -c cast -n __fish_use_subcommand -a next -d 'Next in the queue'
+complete -c cast -n __fish_use_subcommand -a prev -d 'Previous in the queue'
+complete -c cast -n __fish_use_subcommand -a jump -d 'Play the nth in the queue'
+complete -c cast -n __fish_use_subcommand -a restart -d 'Play the current video from the start'
+complete -c cast -n __fish_use_subcommand -a remove -d 'Remove the nth from the queue'
+complete -c cast -n __fish_use_subcommand -a move -d 'Move the nth to place m'
+complete -c cast -n __fish_use_subcommand -a clear -d 'Empty the queue'
+complete -c cast -n __fish_use_subcommand -a stop -d 'Stop the TV, keep the queue'
+complete -c cast -n __fish_use_subcommand -a status -d "What's playing"
+complete -c cast -n __fish_use_subcommand -a watch -d 'The state as JSON, one line per change'
+complete -c cast -n __fish_use_subcommand -a videos -d 'Local videos with saved positions'
+complete -c cast -n __fish_use_subcommand -a thumbs -d 'Make missing thumbnails'
+complete -c cast -n __fish_use_subcommand -a quit -d 'Stop playback and the background service'
+
+complete -c cast -n '__fish_seen_subcommand_from play add' -F
+complete -c cast -n '__fish_seen_subcommand_from play add' -l transcode -d 'Always convert with ffmpeg'
+complete -c cast -n '__fish_seen_subcommand_from play add' -l no-subs -d 'Skip subtitles'
+complete -c cast -n '__fish_seen_subcommand_from play' -l folder -d 'Then the rest of its folder'
+complete -c cast -n '__fish_seen_subcommand_from status' -l json -d 'As JSON'

@@ -1,0 +1,126 @@
+# fish completion for beam (Beam: https://github.com/eyadsibai/beam-tv)
+
+function __beam_config
+    if set -q XDG_CONFIG_HOME; and test -n "$XDG_CONFIG_HOME"
+        echo $XDG_CONFIG_HOME/beam/config
+    else
+        echo $HOME/.config/beam/config
+    end
+end
+
+# Names set up in the config: __beam_names BEAM_TV (TVs) or BEAM_SONOS (speakers)
+function __beam_names -a prefix
+    set -l f (__beam_config)
+    test -r $f; or return
+    string match -rg '^\s*(?:export\s+)?'$prefix'_([A-Za-z0-9_]+)=' <$f | string match -rv '^(KIND|HOST)$'
+end
+
+function __beam_scenes
+    for f in (path dirname (__beam_config))/scenes/*
+        test -f $f; and path basename $f
+    end
+end
+
+# The words from the subcommand on, skipping -t TV and -s SONOS
+function __beam_args
+    set -l t (commandline -opc)[2..-1]
+    while set -q t[1]
+        switch $t[1]
+            case -t -s
+                set t $t[3..-1]
+            case '-*'
+                set t $t[2..-1]
+            case '*'
+                printf '%s\n' $t
+                return 0
+        end
+    end
+    return 1
+end
+
+function __beam_needs_command
+    not __beam_args >/dev/null
+end
+
+# __beam_at CMD [N]: the subcommand is CMD (and N words follow it so far)
+function __beam_at -a cmd n
+    set -l a (__beam_args)
+    test "$a[1]" = $cmd; or return 1
+    test -z "$n"; or test (count $a) -eq (math $n + 1)
+end
+
+# The command for the TV that `beam tv` talks to: lgtv, samsungtv or androidtv
+function __beam_tv_tool
+    set -l t (commandline -opc)
+    set -l name
+    set -l i (contains -i -- -t $t)
+    and set -q t[(math $i + 1)]
+    and set name $t[(math $i + 1)]
+    test -n "$name"; or set name $BEAM_TV
+    set -l f (__beam_config)
+    set -l kind
+    if test -r $f
+        test -n "$name"; or set name (string match -rg '^\s*(?:export\s+)?BEAM_TV=["\']?(\w+)' <$f)[-1]
+        test -n "$name"; and set kind (string match -rg '^\s*(?:export\s+)?BEAM_TV_'$name'=["\']?([a-z]+)' <$f)[-1]
+    end
+    switch "$kind"
+        case lg ''
+            echo lgtv
+        case samsung
+            echo samsungtv
+        case androidtv
+            echo androidtv
+    end
+end
+
+# beam tv ... and beam screen ...: what the TV's own command, or tv-screen, would offer
+function __beam_delegate -a tool
+    set -l a (__beam_args)[2..-1]
+    test -n "$tool"; or return
+    # Joined first, and the token quoted: an empty list would make the whole argument vanish
+    set -l line (string join ' ' -- $tool (string escape -- $a))
+    complete -C "$line $(commandline -ct)"
+end
+
+complete -c beam -f
+complete -c beam -s t -x -a '(__beam_names BEAM_TV)' -d 'The TV for this command'
+complete -c beam -s s -x -a '(__beam_names BEAM_SONOS)' -d 'The Sonos speaker for this command'
+
+complete -c beam -n __beam_needs_command -a setup -d 'Find, pair, name and save TVs and speakers'
+complete -c beam -n __beam_needs_command -a tvs -d "The TVs set up"
+complete -c beam -n __beam_needs_command -a speakers -d 'The speakers set up'
+complete -c beam -n __beam_needs_command -a use -d 'Make this the TV commands go to'
+complete -c beam -n __beam_needs_command -a link -d "Play the TV's sound through this speaker"
+complete -c beam -n __beam_needs_command -a forget -d 'Remove a TV'
+complete -c beam -n __beam_needs_command -a discover -d 'List the TVs and speakers on the network'
+complete -c beam -n __beam_needs_command -a status -d 'TV power, app and volume'
+complete -c beam -n __beam_needs_command -a tv -d 'Control the TV'
+complete -c beam -n __beam_needs_command -a sonos -d 'Control the Sonos (soco-cli)'
+complete -c beam -n __beam_needs_command -a vol -d 'Volume: the TV, or its Sonos'
+complete -c beam -n __beam_needs_command -a mute -d Mute
+complete -c beam -n __beam_needs_command -a unmute -d Unmute
+complete -c beam -n __beam_needs_command -a cast -d 'Play videos on the TV'
+complete -c beam -n __beam_needs_command -a seek -d "Jump to a point in what's cast"
+complete -c beam -n __beam_needs_command -a videos -d 'Recent videos, as JSON'
+complete -c beam -n __beam_needs_command -a gui -d 'Open the caster window'
+complete -c beam -n __beam_needs_command -a screen -d 'The TV as a wireless screen'
+complete -c beam -n __beam_needs_command -a headless -d 'Just the virtual TV monitor'
+complete -c beam -n __beam_needs_command -a devmode -d 'LG Developer Mode'
+complete -c beam -n __beam_needs_command -a wait-tv -d 'Wait until the TV answers'
+complete -c beam -n __beam_needs_command -a firewall -d 'Let the TV reach this machine'
+complete -c beam -n __beam_needs_command -a scenes -d 'List scenes'
+complete -c beam -n __beam_needs_command -a mpris -d 'The TV as a media player for media keys'
+complete -c beam -n __beam_needs_command -a menu -d 'The TV submenu in the Omarchy menu'
+complete -c beam -n __beam_needs_command -a '(__beam_scenes)' -d Scene
+
+complete -c beam -n '__beam_at use 0; or __beam_at forget 0' -a '(__beam_names BEAM_TV)'
+complete -c beam -n '__beam_at link 0' -a '(__beam_names BEAM_SONOS) none'
+complete -c beam -n '__beam_at discover; or __beam_at status' -l json -d 'As JSON'
+complete -c beam -n '__beam_at vol 0' -a 'up down'
+complete -c beam -n '__beam_at headless 0' -a 'on off toggle'
+complete -c beam -n '__beam_at devmode 0' -a 'renew status fetch set gui'
+complete -c beam -n '__beam_at firewall 0' -a remove
+complete -c beam -n '__beam_at menu 0' -a 'install remove'
+complete -c beam -n '__beam_at cast' -F
+complete -c beam -n '__beam_at tv' -a '(__beam_delegate (__beam_tv_tool))'
+complete -c beam -n '__beam_at screen' -a '(__beam_delegate tv-screen)'
