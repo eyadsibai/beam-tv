@@ -59,7 +59,7 @@ MOONLIGHT_APP="com.limelight.webos"
 STREAM_APP="Desktop"   # the one app tv-screen gives Sunshine, which Moonlight opens by itself
 
 die() { echo "tv-screen: $*" >&2; exit 1; }
-usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0"; }
+usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; }
 
 # Allow running from an SSH session into the machine while Hyprland is up locally.
 ensure_hypr_env() {

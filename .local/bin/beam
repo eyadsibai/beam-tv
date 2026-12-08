@@ -108,7 +108,7 @@ dlna_tv() {
     *) die "$BEAM_TV is set up for casting only (kind dlna): beam cast, vol, mute work; '${1:-}' doesn't" ;;
   esac
 }
-usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0"; }
+usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; }
 
 wait_tv() {
   local secs="${1:-40}" end=$((SECONDS + ${1:-40}))
