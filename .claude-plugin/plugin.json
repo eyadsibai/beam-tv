@@ -1,0 +1,9 @@
+{
+  "name": "beam",
+  "description": "Control your LG, Samsung, Android TV / Google TV and DLNA TVs and Sonos speakers through Beam: power, volume, apps, YouTube, casting, scenes.",
+  "author": { "name": "Eyad Sibai" },
+  "homepage": "https://eyadsibai.github.io/beam-tv/",
+  "repository": "https://github.com/eyadsibai/beam-tv",
+  "license": "MIT",
+  "keywords": ["tv", "smart-tv", "lg", "samsung", "android-tv", "sonos", "casting"]
+}
