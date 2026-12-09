@@ -465,7 +465,7 @@ status_json() {
         volume: ($tvvol | num), muted: ($tvmuted == "1")
       },
       sonos: {
-        host: $sonos, reachable: ($vol | num) != null,
+        host: $sonos, reachable: (($vol | num) != null),
         volume: ($vol | num), muted: ($mute == "on"), playback: $play
       },
       screen: $screen,
