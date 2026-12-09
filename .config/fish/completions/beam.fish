@@ -158,6 +158,7 @@ complete -c beam -n __beam_needs_command -a firewall -d 'Let the TV reach this m
 complete -c beam -n __beam_needs_command -a scenes -d 'List scenes'
 complete -c beam -n __beam_needs_command -a mpris -d 'The TV as a media player for media keys'
 complete -c beam -n __beam_needs_command -a menu -d 'The TV submenu in the Omarchy menu'
+complete -c beam -n __beam_needs_command -a web -d 'A remote for phones on your network'
 complete -c beam -n __beam_needs_command -a '(__beam_scenes)' -d Scene
 
 complete -c beam -n '__beam_at use 0; or __beam_at forget 0' -a '(__beam_tvs)'
@@ -168,6 +169,9 @@ complete -c beam -n '__beam_at headless' -a '(__beam_delegate tv-screen keep)'
 complete -c beam -n '__beam_at devmode 0' -a 'renew status fetch set gui'
 complete -c beam -n '__beam_at firewall 0' -a remove
 complete -c beam -n '__beam_at menu 0' -a 'install remove'
+complete -c beam -n '__beam_at web' -l port -x -d 'Port to listen on'
+complete -c beam -n '__beam_at web' -l host -x -d 'Address to listen on'
+complete -c beam -n '__beam_at web' -l new-token -d 'A new link; phones open it again'
 complete -c beam -n '__beam_at cast 0' -a "$__beam_cast_cmds" -d 'Queue command'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -F
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l transcode -d 'Always convert with ffmpeg'

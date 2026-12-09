@@ -1,6 +1,6 @@
 # Using Beam
 
-Setting up, several TVs and speakers, scenes, media keys, AI agents, and every command.
+Setting up, several TVs and speakers, scenes, media keys, your phone as a remote, AI agents, and every command.
 
 ## First run
 
@@ -99,6 +99,19 @@ systemctl --user daemon-reload && systemctl --user enable --now beam-mpris.servi
 
 LG, Samsung and Android TVs don't say whether an app is playing or paused, so for apps the player's state follows the keys you press; casting reports the real position, and seeking works.
 
+### From your phone
+
+`beam web` turns any phone or tablet on your Wi-Fi into a remote, with nothing to install: power, the TV switcher, volume, scenes, the D-pad, play and pause, the app buttons, typing on the TV, YouTube search, links to cast, and what's casting. It prints a private link (and a QR code, if `qrencode` is installed); open it on the phone and add the page to the home screen. Ctrl+C stops it.
+
+<p align="center">
+  <img src="../assets/web-remote.png" width="260" alt="Beam's remote on a phone: the TV's power, two TVs, the speaker volume, scenes, what's casting and a round D-pad">
+</p>
+
+- Only the link opens it: it carries a key, kept in `~/.local/state/beam/web-token`. `beam web --new-token` makes a new one and signs every phone out, even while `beam web` is already running in another terminal: the running server takes the new key on the next request, and the command prints the new link. Open it and add the page to the home screen again.
+- It listens on this machine's address on your network, port 8770 (`--port` to change it, `--host` for another address; with `--host 0.0.0.0` it listens on every network and the link uses this machine's address on yours). If ufw is on, allow your network, e.g. `sudo ufw allow from 192.168.1.0/24 to any port 8770 proto tcp`. On a Mac, allow Python's incoming connections when macOS asks.
+- `beam -t bedroom web` keeps the page on one TV; otherwise it follows the current TV and can switch.
+- Typing and YouTube search need an LG or Android TV.
+
 ### From an AI agent
 
 Beam comes with an [agent skill](../skills/beam/SKILL.md), so you can ask an AI agent instead of typing: *"put the movie scene on"*, *"bedroom TV to 15"*, *"find the new Veritasium video and play it on the living room TV"*. The skill teaches the agent Beam's commands, how to find your TVs, speakers and scenes, and which commands to ask you about first (forgetting a TV, the firewall, the wireless screen). It doesn't give the agent anything new: it runs the same `beam` commands you would, on your machine.
@@ -125,6 +138,7 @@ For other agents that read `SKILL.md` files, `npx skills add eyadsibai/beam-tv`,
 | The wireless screen | `beam screen extend` or `mirror`, `beam screen off` (Linux and LG; [setup](wireless-screen.md#the-tv-as-a-wireless-screen)) |
 | Scenes | `beam movie` runs `~/.config/beam/scenes/movie`; `beam scenes` lists them |
 | Media keys | `beam mpris` puts the TV in your desktop's media keys and player widget (Linux) |
+| Phones | `beam web` serves a remote page to phones and tablets on your Wi-Fi ([more](#from-your-phone)) |
 | AI agents | Ask Claude Code or another agent to do any of this; [the skill](#from-an-ai-agent) teaches it the commands |
 | Windows | The [Omarchy bar widget](omarchy-and-mac.md#on-the-omarchy-bar) with a floating remote and caster, in English and Arabic, and the [Mac menu-bar app](omarchy-and-mac.md#on-a-mac-the-menu-bar-app) |
 
@@ -165,6 +179,9 @@ beam scenes                 list scenes
 beam mpris                  show TV playback and casting as a media player (MPRIS), so
                             media keys and the desktop's player widget control the TV
 beam menu [install|remove]  add a TV submenu to the Omarchy menu (Super+Space)
+beam web [--port N] [--host ADDR] [--new-token]
+                            a remote for phones and tablets on your network: prints a
+                            private link (and a QR code with qrencode); Ctrl+C stops it
 ```
 
 </details>

@@ -149,7 +149,8 @@ _beam_main() {
     'screen:the TV as a wireless screen' 'headless:just the virtual TV monitor'
     'devmode:LG Developer Mode' 'wait-tv:wait until the TV answers'
     'firewall:let the TV reach this machine' 'scenes:list scenes'
-    'mpris:the TV as a media player for media keys' 'menu:the TV submenu in the Omarchy menu')
+    'mpris:the TV as a media player for media keys' 'menu:the TV submenu in the Omarchy menu'
+    'web:a remote for phones on your network')
 
   # beam [-t|--tv TV] [-s|--sonos SONOS] <command> ...; the last -t counts, as in beam
   local i=2 tv= sonos=
@@ -202,6 +203,7 @@ _beam_main() {
     devmode) (( n == 1 )) && compadd renew status fetch set gui ;;
     firewall) (( n == 1 )) && compadd remove ;;
     menu) (( n == 1 )) && compadd install remove ;;
+    web) compadd -- --port --new-token --host ;;
     cast) # beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
       local -a queue names
       queue=('play:replace the queue with these and play' 'add:add to the end of the queue' pause resume

@@ -206,7 +206,7 @@ More in [Using Beam](docs/using-beam.md).
 
 - **[The website](https://eyadsibai.github.io/beam-tv/)**: the tour, with a demo
 - **[Installing Beam](docs/install.md)**: what it needs, tab completion, moving from `omarchy-tv-remote`
-- **[Using Beam](docs/using-beam.md)**: several TVs and speakers, scenes, media keys, AI agents, every command
+- **[Using Beam](docs/using-beam.md)**: several TVs and speakers, scenes, media keys, your phone as a remote, AI agents, every command
 - **[On Omarchy and on a Mac](docs/omarchy-and-mac.md)**: the bar widget, keys, languages, the menu-bar app
 - **[The TV as a wireless screen](docs/wireless-screen.md)**: the one-time LG setup
 - **[Configuration and security](docs/configuration.md)**: every setting, and what Beam does on your network

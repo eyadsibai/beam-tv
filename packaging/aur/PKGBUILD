@@ -40,7 +40,7 @@ package() {
   # so they live together under /usr/lib and /usr/bin holds links to them.
   local lib="$pkgdir/usr/lib/$_pkgname"
   install -Dm755 -t "$lib/bin" .local/bin/*
-  install -Dm644 -t "$lib/share/beam" .local/share/beam/*.py
+  install -Dm644 -t "$lib/share/beam" .local/share/beam/*.py .local/share/beam/*.html
   install -d "$pkgdir/usr/bin"
   for f in .local/bin/*; do
     ln -s "/usr/lib/$_pkgname/bin/${f##*/}" "$pkgdir/usr/bin/${f##*/}"
