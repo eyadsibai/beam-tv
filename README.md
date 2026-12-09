@@ -6,7 +6,8 @@
 
 <p align="center">
   <b>Your computer is the remote.</b><br>
-  Control LG, Samsung and Android TVs from the terminal, the Omarchy bar or the Mac menu bar.
+  Control LG, Samsung and Android TVs from the terminal, the Omarchy bar or the Mac menu bar.<br>
+  <b>Linux and macOS.</b>
 </p>
 
 <p align="center">
@@ -28,6 +29,8 @@
 <p align="center">
   <a href="https://github.com/eyadsibai/beam-tv/actions/workflows/ci.yml"><img src="https://github.com/eyadsibai/beam-tv/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
   <a href="https://github.com/eyadsibai/beam-tv/releases"><img src="https://img.shields.io/github/v/release/eyadsibai/beam-tv?label=release" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS-informational" alt="Platforms: Linux and macOS">
+  <a href="#on-a-mac-with-homebrew"><img src="https://img.shields.io/badge/Homebrew-eyadsibai%2Ftap-orange?logo=homebrew" alt="Homebrew: eyadsibai/tap"></a>
   <a href="https://aur.archlinux.org/packages/beam-tv-git"><img src="https://img.shields.io/aur/version/beam-tv-git?label=AUR" alt="AUR package: beam-tv-git"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
 </p>
