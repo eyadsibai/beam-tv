@@ -31,6 +31,7 @@ import json
 import logging
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -114,11 +115,27 @@ def device_info(h, timeout=3):
     return info | {"device": d if isinstance(d, dict) else {}, "_described": isinstance(d, dict)}
 
 
+def token_file():
+    """The pairing token to use. A SAMSUNGTV_HOST at another address than the configured
+    TV's is another TV: it gets a token file of its own, named from the address, so pairing
+    with it never overwrites the configured TV's token."""
+    def own(addr):
+        addr = re.sub(r"[^A-Za-z0-9.-]", "_", addr).strip(".") or "_"
+        return TOKEN.parent / f"override-{addr}.token"
+    override, saved = os.environ.get("SAMSUNGTV_HOST", ""), load_conf().get("host")
+    if override and override != saved:
+        return own(override)
+    # A TV paired through SAMSUNGTV_HOST and set up since keeps that pairing
+    if saved and not TOKEN.exists() and own(saved).exists():
+        tvcommon.write_private(TOKEN, own(saved).read_text())
+    return TOKEN
+
+
 def connect(token=None):
     from samsungtvws import SamsungTVWS
     logging.disable(logging.WARNING)
     CONF_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return SamsungTVWS(host=host(), port=8002, token_file=str(token or TOKEN), name="Beam",
+    return SamsungTVWS(host=host(), port=8002, token_file=str(token or token_file()), name="Beam",
                        timeout=10, key_press_delay=0.2)
 
 
@@ -171,10 +188,11 @@ def cmd_pair(args):
     info = device_info(host())
     if not info:
         die(f"{host()} doesn't look like a Samsung TV that's on")
+    token = token_file()  # under SAMSUNGTV_HOST at another TV, that TV's own
     # Pair into a new file of this attempt's own (private from the start, and no other
     # pairing run touches it): the old token stays until this pairing succeeds
-    TOKEN.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    fd, name = tempfile.mkstemp(prefix=TOKEN.name + ".", suffix=".new", dir=TOKEN.parent)
+    token.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(prefix=token.name + ".", suffix=".new", dir=token.parent)
     os.close(fd)
     new = pathlib.Path(name)
     try:
@@ -188,9 +206,9 @@ def cmd_pair(args):
             tv.close()
         paired = bool(new.read_text().strip())  # samsungtvws writes an issued token here
         if paired:
-            os.replace(new, TOKEN)
+            os.replace(new, token)
         else:
-            TOKEN.unlink(missing_ok=True)
+            token.unlink(missing_ok=True)
     finally:
         new.unlink(missing_ok=True)
     remember(info)

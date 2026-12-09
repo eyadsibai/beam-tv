@@ -15,6 +15,7 @@ import socket
 import subprocess
 import tempfile
 import threading
+import types
 import unittest
 from importlib.machinery import SourceFileLoader
 from unittest import mock
@@ -651,17 +652,24 @@ class DiscoverTests(unittest.TestCase):
             self.assertTrue(text.isprintable(), repr(text))
         self.assertEqual(d["manufacturer"], "Evil Co")
         bad = json.dumps({"device": {"name": "TV\x1b[31m", "modelName": "Q\x9b60"}})
-        with mock.patch.object(discover.urllib.request, "urlopen", return_value=self.reply(bad)):
+        with mock.patch.object(discover._opener, "open", return_value=self.reply(bad)):
             self.assertEqual(discover.samsung_info("192.0.2.5")["name"], "TV[31m")
 
     def test_samsung_info_ignores_odd_replies(self):
-        for body in ("[]", '"text"', "3", '{"device": "x"}', '{"device": null}'):
-            with mock.patch.object(discover.urllib.request, "urlopen", return_value=self.reply(body)):
-                self.assertEqual(discover.samsung_info("192.0.2.5"), {}, body)
+        deep = "[" * 100000 + "]" * 100000  # overflows json's recursion; well under the size cap
+        for body in ("[]", '"text"', "3", '{"device": "x"}', '{"device": null}', deep):
+            with mock.patch.object(discover._opener, "open", return_value=self.reply(body)):
+                self.assertEqual(discover.samsung_info("192.0.2.5"), {}, body[:20])
         good = '{"device": {"name": "Samsung Q60", "modelName": "QE55"}}'
-        with mock.patch.object(discover.urllib.request, "urlopen", return_value=self.reply(good)):
+        with mock.patch.object(discover._opener, "open", return_value=self.reply(good)) as opened, \
+                mock.patch.object(discover.urllib.request, "urlopen") as urlopen:
             self.assertEqual(discover.samsung_info("192.0.2.5"),
                              {"name": "Samsung Q60", "model": "QE55", "manufacturer": "Samsung"})
+        urlopen.assert_not_called()  # no redirect-following fetch
+        self.assertEqual(opened.call_args.args[0], "http://192.0.2.5:8001/api/v2/")
+
+    def test_opener_refuses_redirects(self):
+        self.assertTrue(any(isinstance(h, discover._NoRedirect) for h in discover._opener.handlers))
 
     def test_discover_merges_and_orders_tvs_first(self):
         nets = [(ipaddress.ip_network("192.168.8.0/24"), "192.168.8.194")]
@@ -1145,8 +1153,9 @@ class SamsungTvTests(unittest.TestCase):
             self.assertIn("isn't a device description", str(cm.exception.code), body)
             keys.assert_not_called()
 
-    def pair(self, d, opened):
-        """Run cmd_pair against a fake TV whose open() is `opened(token_file)`."""
+    def pair(self, d, opened, host="192.0.2.4"):
+        """Run cmd_pair against a fake TV whose open() is `opened(token_file)`; the
+        configured TV is at 192.0.2.4."""
         token = pathlib.Path(d) / "token"
 
         def connect(token=None):
@@ -1157,7 +1166,8 @@ class SamsungTvTests(unittest.TestCase):
                 mock.patch.object(samsungtv_mod, "connect", connect), \
                 mock.patch.object(samsungtv_mod, "device_info", return_value={"device": {}}), \
                 mock.patch.object(samsungtv_mod, "remember"), \
-                mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.4"}), \
+                mock.patch.object(samsungtv_mod, "load_conf", return_value={"host": "192.0.2.4"}), \
+                mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": host}), \
                 contextlib.redirect_stdout(io.StringIO()):
             samsungtv_mod.cmd_pair([])
         return token
@@ -1198,6 +1208,61 @@ class SamsungTvTests(unittest.TestCase):
             self.assertFalse(staged[1].exists())
             self.assertEqual(sorted(p.name for p in pathlib.Path(d).iterdir()),
                              ["token", "token.new", "token.other.new"])
+
+    def test_pairing_under_another_samsungtv_host_keeps_the_configured_token(self):
+        with tempfile.TemporaryDirectory() as d:
+            token = pathlib.Path(d) / "token"
+            tvcommon.write_private(token, "CONFIGURED")
+            other = pathlib.Path(d) / "override-192.0.2.9.token"
+            used = []
+
+            def issue(f):
+                used.append(f)
+                f.write_text("OTHER")
+
+            self.pair(d, issue, host="192.0.2.9")
+            self.assertEqual(token.read_text(), "CONFIGURED")
+            self.assertEqual(other.read_text(), "OTHER")
+            self.assertEqual(stat.S_IMODE(other.stat().st_mode), 0o600)
+            self.pair(d, lambda f: None, host="192.0.2.9")  # no token issued: only its own goes
+            self.assertFalse(other.exists())
+            self.assertEqual(token.read_text(), "CONFIGURED")
+            with mock.patch.object(samsungtv_mod, "TOKEN", token), \
+                    mock.patch.object(samsungtv_mod, "load_conf", return_value={"host": "192.0.2.4"}):
+                with mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.9"}):
+                    self.assertEqual(samsungtv_mod.token_file(), other)  # connections use it too
+                with mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.4"}):
+                    self.assertEqual(samsungtv_mod.token_file(), token)  # the configured TV's own address
+                with mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "fe80::1%en0/../x"}):
+                    self.assertEqual(samsungtv_mod.token_file().parent, token.parent)
+
+    def test_connect_uses_the_override_token(self):
+        fake = types.ModuleType("samsungtvws")
+        fake.SamsungTVWS = mock.Mock()
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.dict(sys.modules, {"samsungtvws": fake}), \
+                mock.patch.object(samsungtv_mod, "TOKEN", pathlib.Path(d) / "token"), \
+                mock.patch.object(samsungtv_mod, "CONF_DIR", pathlib.Path(d)), \
+                mock.patch.object(samsungtv_mod, "load_conf", return_value={"host": "192.0.2.4"}), \
+                mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.9"}):
+            samsungtv_mod.connect()
+            self.assertEqual(fake.SamsungTVWS.call_args.kwargs["token_file"],
+                             str(pathlib.Path(d) / "override-192.0.2.9.token"))
+
+    def test_tv_paired_through_samsungtv_host_keeps_its_token_once_configured(self):
+        with tempfile.TemporaryDirectory() as d:
+            token = pathlib.Path(d) / "token"
+            other = pathlib.Path(d) / "override-192.0.2.9.token"
+            tvcommon.write_private(other, "OTHER")
+            with mock.patch.object(samsungtv_mod, "TOKEN", token), \
+                    mock.patch.object(samsungtv_mod, "load_conf", return_value={"host": "192.0.2.9"}), \
+                    mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": ""}):
+                self.assertEqual(samsungtv_mod.token_file(), token)
+                self.assertEqual(token.read_text(), "OTHER")
+                self.assertEqual(stat.S_IMODE(token.stat().st_mode), 0o600)
+                tvcommon.write_private(other, "STALE")  # the configured token, once there, wins
+                samsungtv_mod.token_file()
+                self.assertEqual(token.read_text(), "OTHER")
 
     def test_shared_key_names(self):
         for ours, samsung in {"UP": "KEY_UP", "enter": "KEY_ENTER", "OK": "KEY_ENTER", "BACK": "KEY_RETURN",
