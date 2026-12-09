@@ -160,7 +160,7 @@ Homebrew brings the packages Beam needs, and `brew upgrade` keeps both current. 
 yay -S beam-tv-git                          # or paru -S beam-tv-git
 beam setup
 # on Omarchy, the bar widget:
-omarchy plugin add https://github.com/eyadsibai/beam-tv-plugin --enable
+omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable
 ```
 
 [`beam-tv-git`](https://aur.archlinux.org/packages/beam-tv-git) builds the latest `main`. It installs the commands system-wide, a copy of the bar plugin and example settings under `/usr/share/beam-tv`, and the systemd user units; the install message lists the optional steps (the Omarchy menu entries, media keys, LG Developer Mode). Your AUR helper's upgrade (`yay -Syu --devel`) keeps it current.
