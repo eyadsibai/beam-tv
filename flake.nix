@@ -30,6 +30,8 @@
           '';
 
           doCheck = true;
+          # The tests start HTTP servers on 127.0.0.1, which the macOS sandbox blocks otherwise
+          __darwinAllowLocalNetworking = true;
           nativeCheckInputs = [ python3 ];
           checkPhase = ''
             runHook preCheck
