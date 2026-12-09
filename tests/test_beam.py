@@ -582,6 +582,22 @@ class ExampleTests(unittest.TestCase):
                     self.assertIn(line.split()[0], commands, f"{scene.name}:{n}: {line!r}")
 
 
+class SpeakerPrecedenceTests(unittest.TestCase):
+    def test_a_named_speaker_reaches_scene_steps(self):
+        # Scene steps are child beams that read the config again; the speaker picked by
+        # -s or the environment must be exported after the config, or the config's wins.
+        with tempfile.TemporaryDirectory() as d:
+            conf = pathlib.Path(d, "beam")
+            conf.mkdir()
+            (conf / "config").write_text("BEAM_SONOS=arc\n")
+            script = ('want_sonos=bedroom; CONF="$1/beam/config"; LEARNED=/nonexistent\n'
+                      + re.search(r"^set -a\n.*?^if \[\[ -n \$want_sonos \]\].*?\n",
+                                  (BIN_DIR / "beam").read_text(), re.M | re.S).group(0)
+                      + 'bash -c \'echo "$BEAM_SONOS"\'\n')
+            out = subprocess.run(["bash", "-c", script, "bash", d], capture_output=True, text=True, check=True)
+            self.assertEqual(out.stdout.strip(), "bedroom")
+
+
 class DiscoverTests(unittest.TestCase):
     IP_JSON = json.dumps([
         {"ifname": "lo", "flags": ["UP"], "addr_info": [{"family": "inet", "local": "127.0.0.1", "prefixlen": 8}]},

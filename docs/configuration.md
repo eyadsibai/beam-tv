@@ -1,0 +1,41 @@
+# Configuration and security
+
+The settings file, every setting, and what Beam does on your network.
+
+## Configuration
+
+Everything lives in one file, `~/.config/beam/config` (shell syntax; see [`examples/config`](../examples/config)):
+
+```sh
+BEAM_TV=living_room                                          # the current TV
+BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"
+BEAM_TV_bedroom="androidtv 192.168.1.31"
+BEAM_SONOS_arc=192.168.1.40
+```
+
+- `beam setup` writes the TV and speaker lines, and the tools update a TV's address and MAC there when they change.
+- Pairing keys are in `~/.config/beam/keys/`, one per TV and readable only by you, so keep them out of your dotfiles and commit just `config`.
+- If `config` is read-only (a link from home-manager, say), what the tools learn goes to `~/.local/state/beam/learned` instead, and your file still wins.
+- Any setting can also come from the environment. Run on its own, a tool (`cast`, `lgtv`, ...) lets the environment win over both files. `beam` reads the files after the environment, so through `beam` a setting written in `config` wins. The exceptions are the TV and the speaker: `BEAM_TV` and `BEAM_SONOS` from the environment beat `config`, like `beam -t NAME` and `beam -s NAME`, for that command and the steps of any scene it runs.
+- The caster runs in the background, so after changing its settings stop it with `cast quit`; it restarts with them on the next cast.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `BEAM_TV` | the first TV | The current TV, by name. In the environment (or `beam -t NAME`), it picks a TV for one command |
+| `BEAM_TV_<name>` | set by `beam setup` | A TV: `<kind> <address> [mac=...] [sonos=<speaker>]`, kind `lg`, `samsung`, `androidtv` or `dlna` (casting only). LG TVs are also found by mDNS if their address changes; for others, reserve the TV's IP in your router or run `beam setup` again |
+| `BEAM_SONOS_<name>` | set by `beam setup` | A Sonos speaker's address |
+| `BEAM_SONOS` | the TV's `sonos=` | Environment only (or `beam -s NAME`): a speaker by name or address for one command |
+| `BEAM_VIDEO_DIRS` | `~/Videos:~/Downloads:~/Movies` | Where the caster looks for videos |
+| `CAST_HWENC` | `auto` | `auto`, `vaapi`, `nvenc`, `videotoolbox` (on a Mac), or `off` (CPU `libx264`) |
+| `DLNA_PORT` | `8765` | Port the caster serves video on |
+| `TV_SCREEN_LAYOUT` | `extend` | What `beam screen on` does: `extend` or `mirror` |
+| `TV_SCREEN_MODE` / `_SCALE` / `_POS` / `_AUDIO` | `3840x2160@60` / `2` / `auto-right` / `tv` | The extra screen's mode, scale and position, and where its audio plays |
+| `LGTV_HOST`, `SAMSUNGTV_HOST`, `ANDROIDTV_HOST`, `CAST_HOST` | — | Meant for the environment: an address for one command, bypassing the config. Don't put them in `config`: `beam` would then send every command to that address, whichever TV is picked |
+| `CAST_DEBUG` | unset | `1` logs what the TV requests to `~/.local/state/cast/daemon.log`. Stop the caster with `cast quit` first. Set in `config`, it applies to casts started with `beam cast`; for `cast` on its own, export it in the environment |
+
+## Security notes
+
+- Pairing keys, tokens and the Android TV certificate are stored in `~/.config/beam/keys/`, readable only by you (`0600`, folder `0700`). Anyone with them can control your TV.
+- TVs use self-signed certificates on the LAN, so TLS certificate checks are off for TV connections.
+- While casting, Beam shares only the video that's playing, on port 8765 at an unguessable URL, and answers only the TV it's casting to (and this machine).
+- `beam devmode` talks to LG's developer servers to renew the session. Besides installing, and the few Python libraries Beam downloads the first time it needs them, nothing else leaves your LAN except the YouTube and web-video requests you ask for. While the remote window is open and an LG TV is showing YouTube, Beam links to YouTube the way a phone's cast button does, to show what's playing and where.
