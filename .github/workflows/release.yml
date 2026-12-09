@@ -17,6 +17,8 @@ on:
 permissions:
   contents: write
 
+concurrency: release
+
 jobs:
   release:
     runs-on: macos-latest
@@ -41,12 +43,18 @@ jobs:
 
       - name: Update the Homebrew tap
         env:
+          GH_TOKEN: ${{ github.token }}
           TAP_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           if [ -z "$TAP_KEY" ]; then echo "no HOMEBREW_TAP_DEPLOY_KEY secret; skipping the tap"; exit 0; fi
+          # Redoing an older release, or two tags close together, mustn't move the tap back.
+          latest=$(gh release view --json tagName -q .tagName || true)
+          if [ "$latest" != "$TAG" ]; then echo "$TAG isn't the latest release ($latest); leaving the tap alone"; exit 0; fi
           mkdir -p ~/.ssh && printf '%s\n' "$TAP_KEY" > ~/.ssh/tap && chmod 600 ~/.ssh/tap
-          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/tap -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          # GitHub's host key, as published at https://api.github.com/meta (ssh_keys)
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/tap -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o StrictHostKeyChecking=yes"
           version=${TAG#v}
           tarball="https://github.com/${GITHUB_REPOSITORY}/archive/refs/tags/$TAG.tar.gz"
           src_sha=$(curl -fsSL "$tarball" | shasum -a 256 | cut -d' ' -f1)
