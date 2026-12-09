@@ -98,7 +98,7 @@ Casting works with most smart TVs, even ones Beam has no remote for, and plays i
 <p align="center">
   <img src="assets/omarchy-cast.png" width="640" alt="Beam's Cast window on Omarchy: a video library with thumbnails and keyboard hints, now playing with a seek bar, and the queue">
   <br>
-  <sub>The Cast window on Omarchy: your videos, now playing, the queue, every action on a key</sub>
+  <sub>The Cast window on Omarchy: your videos, now playing, the queue, with keyboard shortcuts</sub>
   <br><br>
   <img src="assets/mac-cast.png" width="640" alt="Beam's Cast window on a Mac: a video library with thumbnails, now playing and the queue">
   <br>
