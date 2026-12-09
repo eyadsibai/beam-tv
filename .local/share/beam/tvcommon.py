@@ -133,12 +133,14 @@ def _shell_words(text):
             word.append(text[i + 1:end])
             started, i = True, end + 1
         elif c == '"':
+            flush()  # the quotes end a variable name: "$HOME"x is $HOME then x
             i += 1
             while True:
                 if i >= n:
                     raise ValueError("no closing quotation")
                 c = text[i]
                 if c == '"':
+                    flush()
                     i += 1
                     break
                 if c == "\\" and i + 1 < n and text[i + 1] in '"\\$`':
@@ -362,7 +364,7 @@ def _write_setting(path, key, value):
         try:
             lines = path.read_text().splitlines()
             mode = path.stat().st_mode & 0o777
-        except OSError:
+        except FileNotFoundError:  # anything else (unreadable, say) must not wipe the file
             lines, mode = [], 0o644
         hits = [i for i, old in enumerate(lines) if real.match(old)]
         if line is None:

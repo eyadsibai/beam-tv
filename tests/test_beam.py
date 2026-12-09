@@ -1428,6 +1428,23 @@ class SettingsTests(unittest.TestCase):
         tvcommon.save_setting("BEAM_VIDEO_DIRS", "$HOME/odd dir")
         self.assertEqual((conf.read_text(), conf.stat().st_mtime_ns), before)
 
+    def test_double_quotes_end_a_variable_name(self):
+        home = os.path.expanduser("~")
+        got = tvcommon.parse_settings('A="$HOME"suffix\nB=$HOME"suffix"\nC="$HOME""$HOME"\nD="x$HOME"/y\n')
+        self.assertEqual(got, {"A": home + "suffix", "B": home + "suffix", "C": home + home, "D": "x" + home + "/y"})
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads any file")
+    def test_an_unreadable_config_is_never_overwritten(self):
+        conf = self.write("beam/config", "BEAM_TV=living\nBEAM_SONOS=10.0.0.9\n")
+        conf.chmod(0o200)  # writable, not readable
+        try:
+            with self.assertRaises(PermissionError):
+                tvcommon.save_setting("BEAM_TV_HOST", "10.0.0.2")
+        finally:
+            conf.chmod(0o600)
+        self.assertEqual(conf.read_text(), "BEAM_TV=living\nBEAM_SONOS=10.0.0.9\n")
+        self.assertEqual([p.name for p in conf.parent.iterdir()], ["config"])  # no temp file left
+
     def test_a_linked_config_stays_a_link(self):
         real = pathlib.Path(self.tmp.name) / "dotfiles" / "beam-config"
         real.parent.mkdir()
