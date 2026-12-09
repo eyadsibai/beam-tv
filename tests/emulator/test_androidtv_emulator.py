@@ -64,7 +64,8 @@ def env():
 
 def atv(env, *args, **kw):
     conf = (pathlib.Path(env["XDG_CONFIG_HOME"]) / "beam" / "config").read_text()
-    assert re.search(r'BEAM_TV_emulator="androidtv 127\.0\.0\.1[ "]', conf), "only the emulator, never a LAN TV"
+    tvs = re.findall(r"^BEAM_TV_\w+=[\"']?(.*?)[\"']?$", conf, re.M)
+    assert tvs and all(re.fullmatch(r"androidtv 127\.0\.0\.1( .*)?", t) for t in tvs), f"only the emulator: {conf}"
     return run([str(BIN / "androidtv"), *args], env, **kw)
 
 
@@ -253,7 +254,9 @@ def test_volume_and_mute(paired):
 def test_beam_status_json(paired):
     out = run([str(BIN / "beam"), "-t", "emulator", "status", "--json"], paired, timeout=90).stdout
     tv = json.loads(out)["tv"]
-    assert (tv["id"], tv["backend"], tv["reachable"], tv["on"]) == ("emulator", "androidtv", True, True), tv
+    st = atv(paired, "status", check=False)
+    assert (tv["id"], tv["backend"], tv["reachable"], tv["on"]) == ("emulator", "androidtv", True, True), \
+        (tv, st.returncode, st.stdout, st.stderr)
     assert isinstance(tv["volume"], int) and tv["app"], tv
 
 
