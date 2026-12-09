@@ -338,6 +338,29 @@ class LgtvSsapTests(unittest.TestCase):
         self.assertEqual(self.keyfile.read_text(), "abc123")
         self.assertEqual(stat.S_IMODE(self.keyfile.stat().st_mode), 0o600)
 
+    def test_pairing_under_another_lgtv_host_keeps_the_configured_key(self):
+        tvcommon.write_private(self.keyfile, "configured-key\n")
+        other = self.keyfile.parent / "override-10.0.0.9.lg-client-key"
+        with mock.patch.object(lgtv_mod, "load_conf", return_value={"host": "10.0.0.2"}), \
+                mock.patch.dict(os.environ, {"LGTV_HOST": "10.0.0.9"}), mock.patch("sys.stderr"):
+            tv = self.tv([{"type": "response", "payload": {"pairingType": "PROMPT"}},
+                          {"type": "registered", "payload": {"client-key": "other-key"}}])
+            asyncio.run(tv._register())
+            self.assertNotIn("client-key", json.loads(tv.ws.sent[0])["payload"])
+            self.assertEqual(self.keyfile.read_text(), "configured-key\n")
+            self.assertEqual(other.read_text(), "other-key")
+            self.assertEqual(stat.S_IMODE(other.stat().st_mode), 0o600)
+            # Next time that TV is asked with its own key
+            tv = self.tv([{"type": "registered", "payload": {"client-key": "other-key"}}])
+            asyncio.run(tv._register())
+            self.assertEqual(json.loads(tv.ws.sent[0])["payload"]["client-key"], "other-key")
+        with mock.patch.object(lgtv_mod, "load_conf", return_value={"host": "10.0.0.2"}), \
+                mock.patch.dict(os.environ, {"LGTV_HOST": "10.0.0.2"}):
+            self.assertEqual(lgtv_mod.key_file(), self.keyfile)  # the configured TV's own address
+        with mock.patch.object(lgtv_mod, "load_conf", return_value={}), \
+                mock.patch.dict(os.environ, {"LGTV_HOST": "fe80::1%en0/../x"}):
+            self.assertEqual(lgtv_mod.key_file().parent, self.keyfile.parent)
+
     def test_register_sends_saved_key(self):
         tvcommon.write_private(self.keyfile, "saved-key\n")
         tv = self.tv([{"type": "registered", "payload": {"client-key": "saved-key"}}])

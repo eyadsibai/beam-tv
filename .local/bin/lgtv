@@ -133,6 +133,17 @@ def host_overridden():
     return bool(os.environ.get("LGTV_HOST"))
 
 
+def key_file():
+    """The client key to pair with. An LGTV_HOST at another address than the configured
+    TV's is another TV: it gets a key file of its own, named from the address, so pairing
+    with it never overwrites the configured TV's key."""
+    override = os.environ.get("LGTV_HOST", "")
+    if not override or override == load_conf().get("host"):
+        return KEYFILE
+    addr = re.sub(r"[^A-Za-z0-9.-]", "_", override).strip(".") or "_"
+    return KEYFILE.parent / f"override-{addr}.lg-client-key"
+
+
 def tv_host():
     if host_overridden():
         return os.environ["LGTV_HOST"]
@@ -194,8 +205,9 @@ class TV:
     async def _register(self):
         payload = {"forcePairing": False, "pairingType": "PROMPT",
                    "manifest": {"manifestVersion": 1, "appVersion": "1.1", "permissions": PERMISSIONS}}
-        if KEYFILE.exists() and not self.force_pair:
-            payload["client-key"] = KEYFILE.read_text().strip()
+        keyfile = key_file()
+        if keyfile.exists() and not self.force_pair:
+            payload["client-key"] = keyfile.read_text().strip()
         await self.ws.send(json.dumps({"type": "register", "id": "register", "payload": payload}))
         while True:
             try:
@@ -203,7 +215,7 @@ class TV:
             except TimeoutError:
                 die("pairing prompt not accepted on the TV (timed out)")
             if msg.get("type") == "registered":
-                tvcommon.write_private(KEYFILE, msg["payload"]["client-key"])
+                tvcommon.write_private(keyfile, msg["payload"]["client-key"])
                 return
             if msg.get("type") == "error":
                 die(f"pairing refused: {msg.get('error')}")
