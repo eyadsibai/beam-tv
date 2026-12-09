@@ -7,7 +7,7 @@
 <p align="center">
   <b>Your computer is the remote.</b><br>
   Control LG, Samsung and Android TVs from the terminal, the Omarchy bar, the Mac menu bar, or an AI agent.<br>
-  <b>Linux and macOS. <a href="docs/using-beam.md#from-an-ai-agent">Ready for AI agents.</a></b>
+  <b>Linux and macOS. <a href="docs/using-beam.md#from-an-ai-agent">Ready for AI agents</a>: a skill, and an MCP server for Claude Desktop, Cursor and VS Code.</b>
 </p>
 
 <p align="center">

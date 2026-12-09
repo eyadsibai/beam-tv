@@ -27,7 +27,7 @@ _beam_screen_opts="--extend --mirror --audio --no-audio --mode --pos --scale"
 _beam_dlna_cmds="cast seek state volume mute"
 _beam_beam_dlna_cmds="status host vol volume mute unmute cast"  # beam tv, on a casting-only TV
 _beam_cmds="setup tvs speakers use link forget discover doctor status tv sonos vol mute unmute cast seek
-  videos gui screen headless devmode wait-tv firewall scenes mpris menu web"
+  videos gui screen headless devmode wait-tv firewall scenes mpris menu web mcp"
 
 _beam_config() { printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/beam/config"; }
 
@@ -181,6 +181,7 @@ _beam() {
     firewall) ((n == 1)) && _beam_reply "remove" ;;
     menu) ((n == 1)) && _beam_reply "install remove" ;;
     web) _beam_reply "--port --new-token --host" ;;
+    mcp) _beam_reply "--help" ;;
     cast) # beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
       if ((n == 1)); then
         if [[ $_beam_cur == -* ]]; then
