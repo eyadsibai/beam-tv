@@ -1048,7 +1048,8 @@ class AndroidTvTests(unittest.TestCase):
         with mock.patch.object(androidtv_mod.tvcommon, "tv_conf", return_value=conf), \
                 mock.patch.object(androidtv_mod.tvcommon, "send_wol") as wol, \
                 mock.patch.object(androidtv_mod.TV, "__init__", lambda self, h=None: None), \
-                contextlib.redirect_stdout(io.StringIO()):
+                mock.patch.dict(os.environ), contextlib.redirect_stdout(io.StringIO()):
+            os.environ.pop("ANDROIDTV_HOST", None)  # the configured TV, not an override
             with mock.patch.object(androidtv_mod.TV, "__aenter__", entering(androidtv_mod.Unreachable("x"))):
                 asyncio.run(androidtv_mod.cmd_on([]))
             wol.assert_called_once_with("aa:bb:cc:dd:ee:ff", "192.0.2.30")
@@ -1122,6 +1123,79 @@ class SamsungTvTests(unittest.TestCase):
             samsungtv_mod.cmd_status([])
         self.assertIn("power:   on", out.getvalue())
         dlna.assert_called_once_with("volume", "192.0.2.4")
+
+    def test_off_sends_the_toggle_only_for_a_confirmed_on(self):
+        for info, sent in (({"device": {"PowerState": "on"}}, True), ({"device": {"PowerState": "standby"}}, False),
+                           (None, False)):
+            with mock.patch.object(samsungtv_mod, "device_info", return_value=info), \
+                    mock.patch.object(samsungtv_mod, "keys") as keys, \
+                    mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.4"}), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                samsungtv_mod.cmd_off([])
+            self.assertEqual(keys.called, sent, info)
+        # {"device": null} and friends: no power report, so no toggle that could turn a standby TV on
+        for body in ('{"device": null}', '{"device": {}}', "{}"):
+            with mock.patch.object(samsungtv_mod.urllib.request, "urlopen", return_value=self.reply(body)), \
+                    mock.patch.object(samsungtv_mod, "keys") as keys, \
+                    mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.4"}), \
+                    self.assertRaises(SystemExit) as cm:
+                samsungtv_mod.cmd_off([])
+            self.assertIn("didn't say", str(cm.exception.code), body)
+            keys.assert_not_called()
+
+    def pair(self, d, opened):
+        """Run cmd_pair against a fake TV whose open() is `opened(token_file)`."""
+        token = pathlib.Path(d) / "token"
+
+        def connect(token=None):
+            return mock.Mock(open=lambda: opened(pathlib.Path(token)))
+
+        with mock.patch.object(samsungtv_mod, "TOKEN", token), \
+                mock.patch.object(samsungtv_mod, "CONF_DIR", pathlib.Path(d)), \
+                mock.patch.object(samsungtv_mod, "connect", connect), \
+                mock.patch.object(samsungtv_mod, "device_info", return_value={"device": {}}), \
+                mock.patch.object(samsungtv_mod, "remember"), \
+                mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.4"}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            samsungtv_mod.cmd_pair([])
+        return token
+
+    def test_pair_stages_the_token_in_a_private_file_of_its_own(self):
+        with tempfile.TemporaryDirectory() as d:
+            others = [pathlib.Path(d) / "token.new", pathlib.Path(d) / "token.other.new"]  # other attempts'
+            for f in others:
+                f.write_text("THEIRS")
+            staged = []
+
+            def issue(f):
+                staged.append(f)
+                self.assertEqual(f.parent, pathlib.Path(d))
+                self.assertNotIn(f, others)
+                self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o600)  # private before the token lands
+                f.write_text("T1")  # what samsungtvws 3.0.0 does with token_file
+
+            token = self.pair(d, issue)
+            self.assertEqual(token.read_text(), "T1")
+            self.assertEqual(stat.S_IMODE(token.stat().st_mode), 0o600)
+            self.assertFalse(staged[0].exists())
+            for f in others:  # another attempt's file is left alone
+                self.assertEqual(f.read_text(), "THEIRS")
+
+            self.pair(d, lambda f: None)  # connected, but no token issued: the old one goes
+            self.assertFalse(token.exists())
+
+            token.write_text("OLD")
+
+            def fail(f):
+                staged.append(f)
+                raise OSError("refused")
+
+            with self.assertRaises(SystemExit):
+                self.pair(d, fail)
+            self.assertEqual(token.read_text(), "OLD")  # a failed pairing keeps the saved token
+            self.assertFalse(staged[1].exists())
+            self.assertEqual(sorted(p.name for p in pathlib.Path(d).iterdir()),
+                             ["token", "token.new", "token.other.new"])
 
     def test_shared_key_names(self):
         for ours, samsung in {"UP": "KEY_UP", "enter": "KEY_ENTER", "OK": "KEY_ENTER", "BACK": "KEY_RETURN",

@@ -33,6 +33,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import tempfile
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
@@ -170,25 +171,28 @@ def cmd_pair(args):
     info = device_info(host())
     if not info:
         die(f"{host()} doesn't look like a Samsung TV that's on")
-    # Pair into a new file: the old token stays until this pairing succeeds
-    new = TOKEN.with_name(TOKEN.name + ".new")
-    new.unlink(missing_ok=True)
-    print("Accept the prompt on the TV...")
-    tv = connect(token=new)
+    # Pair into a new file of this attempt's own (private from the start, and no other
+    # pairing run touches it): the old token stays until this pairing succeeds
+    TOKEN.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(prefix=TOKEN.name + ".", suffix=".new", dir=TOKEN.parent)
+    os.close(fd)
+    new = pathlib.Path(name)
     try:
-        tv.open()
-    except Exception as e:
-        new.unlink(missing_ok=True)
-        die(f"pairing failed: {e}")
+        print("Accept the prompt on the TV...")
+        tv = connect(token=new)
+        try:
+            tv.open()
+        except Exception as e:
+            die(f"pairing failed: {e}")
+        finally:
+            tv.close()
+        paired = bool(new.read_text().strip())  # samsungtvws writes an issued token here
+        if paired:
+            os.replace(new, TOKEN)
+        else:
+            TOKEN.unlink(missing_ok=True)
     finally:
-        tv.close()
-    paired = new.exists() and new.read_text().strip()
-    if paired:
-        new.chmod(0o600)
-        os.replace(new, TOKEN)
-    else:
         new.unlink(missing_ok=True)
-        TOKEN.unlink(missing_ok=True)
     remember(info)
     print("paired." if paired else "connected (this TV didn't issue a token).")
 
@@ -233,7 +237,12 @@ def cmd_on(args):
 
 def cmd_off(args):
     info = device_info(host(), 2)
-    if not info or info.get("device", {}).get("PowerState", "on") != "on":
+    if not info:
+        return print("already off")
+    power = info["device"].get("PowerState")
+    if power is None:  # KEY_POWER is a toggle: without a report it could turn a standby TV on
+        die(f"the TV at {host()} didn't say whether it's on, so the power key wasn't sent")
+    if power != "on":
         return print("already off")
     keys("KEY_POWER")  # a toggle, so only send it when the TV is really on
 
