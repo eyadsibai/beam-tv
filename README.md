@@ -37,19 +37,19 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-FCBA43?labelColor=15120F" alt="License: MIT"></a>
 </p>
 
-Cast video files with their subtitles, play YouTube, set the volume on a Sonos, and on Linux use an LG TV as a wireless 4K monitor. Beam talks to the TV over your home network, with no phone app in between.
+Cast video files with their subtitles, play YouTube, set the volume on a Sonos, Denon, Marantz or Yamaha speaker, and on Linux use an LG TV as a wireless 4K monitor. Beam talks to the TV over your home network, with no phone app in between.
 
 ```sh
-beam setup                       # find your TVs and Sonos speakers, pair and name them
+beam setup                       # find your TVs and speakers, pair and name them
 beam tv on                       # wake the TV
 beam -t bedroom tv on            # or another one, by name
 beam cast ~/Videos/movie.mkv     # play a file on it (subtitles, seeking, resume)
 beam tv youtube dQw4w9WgXcQ      # or a YouTube video
-beam vol 25                      # set the volume (on a Sonos too)
+beam vol 25                      # set the volume (on a linked speaker too)
 beam screen extend               # make it a wireless 4K monitor
 ```
 
-Beam runs on any Linux and on macOS. It covers **LG webOS**, **Samsung Tizen** and **Android TV / Google TV** sets (Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield, ...), can cast to any other **DLNA** TV, and sets the volume on a **Sonos** soundbar. [What works on each TV](#will-it-work-with-my-tv).
+Beam runs on any Linux and on macOS. It covers **LG webOS**, **Samsung Tizen** and **Android TV / Google TV** sets (Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield, ...), can cast to any other **DLNA** TV, and sets the volume on a **Sonos**, **Denon / Marantz (HEOS)** or **Yamaha MusicCast** speaker. [What works on each TV](#will-it-work-with-my-tv).
 
 Install with `brew install eyadsibai/tap/beam-tv` on a Mac, `yay -S beam-tv-git` on Arch or `nix profile install github:eyadsibai/beam-tv` with Nix ([other ways](#install)), then `beam setup` finds your TVs in about 3 seconds.
 
@@ -138,6 +138,14 @@ tv app plex
 | See the TV's screen on the laptop (`beam tv shot`, `beam tv peek`) | ✅ | No | No | No | `mpv` for `peek`; protected video shows black |
 | The TV as a wireless screen (`beam screen`) | ✅ | No | No | No | Sunshine on the laptop, Moonlight on the TV ([setup below](docs/wireless-screen.md#the-tv-as-a-wireless-screen)) |
 
+And the speakers a TV's sound can play through, for `beam vol`, `beam mute`, the bar and the Mac app:
+
+| Speaker | Found by `beam setup` | Volume and mute | Needs |
+|---|---|---|---|
+| Sonos | ✅ | ✅ | `soco-cli` (the `sonos` command) |
+| Denon / Marantz (HEOS) | ✅ | ✅ | Nothing extra (the HEOS CLI, TCP port 1255) |
+| Yamaha MusicCast | ✅ | ✅ | Nothing extra (Yamaha Extended Control, HTTP) |
+
 Tested on an LG webOS TV with an Intel Arc laptop on Omarchy; the Android TV support is new. Tried another model? Please [report it](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml), working or not.
 
 ## Install
@@ -192,7 +200,7 @@ To update: `git pull && ./install.sh`. More in [Installing Beam](docs/install.md
 
 ## First run
 
-Turn the TV on and run `beam setup`. It finds your TVs and Sonos speakers in about 3 seconds, pairs the one you pick (accept the prompt on the TV, or type the code an Android TV shows) and names it. Then:
+Turn the TV on and run `beam setup`. It finds your TVs and speakers in about 3 seconds, pairs the one you pick (accept the prompt on the TV, or type the code an Android TV shows) and names it. Then:
 
 ```sh
 beam status

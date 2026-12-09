@@ -24,7 +24,7 @@
 <meta name="twitter:image" content="https://eyadsibai.github.io/beam-tv/assets/social.png">
 <meta name="twitter:image:alt" content="The Beam logo, a beam of light landing on a TV screen, with the line: Your computer is the remote.">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Beam","description":"Control LG, Samsung and Android TVs from the terminal, the Omarchy bar or the Mac menu bar: a remote, casting with subtitles, YouTube, Sonos volume, and an LG TV as a wireless 4K monitor.","url":"https://eyadsibai.github.io/beam-tv/","image":"https://eyadsibai.github.io/beam-tv/assets/social.png","applicationCategory":"MultimediaApplication","operatingSystem":"Linux, macOS 13 or newer","softwareRequirements":"python3 3.11 or newer, uv, jq","license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/eyadsibai/beam-tv/releases","sameAs":"https://github.com/eyadsibai/beam-tv"}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Beam","description":"Control LG, Samsung and Android TVs from the terminal, the Omarchy bar or the Mac menu bar: a remote, casting with subtitles, YouTube, speaker volume (Sonos, HEOS, MusicCast), and an LG TV as a wireless 4K monitor.","url":"https://eyadsibai.github.io/beam-tv/","image":"https://eyadsibai.github.io/beam-tv/assets/social.png","applicationCategory":"MultimediaApplication","operatingSystem":"Linux, macOS 13 or newer","softwareRequirements":"python3 3.11 or newer, uv, jq","license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/eyadsibai/beam-tv/releases","sameAs":"https://github.com/eyadsibai/beam-tv"}
 </script>
 <style>
 :root{
@@ -394,7 +394,7 @@ footer a{color:var(--soft)}
   <h1>Your computer is <span class="mark">the remote.<svg class="pen" viewBox="0 0 300 16" preserveAspectRatio="none" aria-hidden="true"><path d="M3 8.5C36 4.5 84 11 130 7S216 3.5 297 7.5"/><path d="M291 13.5C238 10.5 186 14.5 118 12"/></svg></span></h1>
   <div class="hero-grid">
     <div>
-      <p class="lead">Beam controls LG, Samsung and Android TVs from the terminal, the Omarchy bar, the Mac menu bar, or <a href="#agents">by asking an AI agent</a>. It casts video files with their subtitles, plays YouTube, sets the volume on a Sonos, and on Linux uses an LG TV as a wireless 4K monitor. It talks to the TV over your home network, with no phone app in between.</p>
+      <p class="lead">Beam controls LG, Samsung and Android TVs from the terminal, the Omarchy bar, the Mac menu bar, or <a href="#agents">by asking an AI agent</a>. It casts video files with their subtitles, plays YouTube, sets the volume on a Sonos, Denon, Marantz or Yamaha speaker, and on Linux uses an LG TV as a wireless 4K monitor. It talks to the TV over your home network, with no phone app in between.</p>
       <p class="maker">I build and test it on an LG webOS TV, with an Intel Arc laptop on Omarchy. The Android TV support is new, and Roku and Fire TV are next. It is free and open source, under the MIT license.</p>
     <div class="get">
       <div class="get-row">
@@ -438,7 +438,7 @@ footer a{color:var(--soft)}
           <li><button type="button" aria-current="true">beam tv on <span class="c"># wake the TV</span></button></li>
           <li><button type="button">beam cast ~/Videos/movie.mkv <span class="c"># play a file on it (subtitles, seeking, resume)</span></button></li>
           <li><button type="button">beam tv youtube dQw4w9WgXcQ <span class="c"># or a YouTube video</span></button></li>
-          <li><button type="button">beam vol 25 <span class="c"># set the volume (on a Sonos too)</span></button></li>
+          <li><button type="button">beam vol 25 <span class="c"># set the volume (on a linked speaker too)</span></button></li>
           <li><button type="button">beam screen extend <span class="c"># make it a wireless 4K monitor</span></button></li>
         </ol>
       </div>
@@ -449,7 +449,7 @@ footer a{color:var(--soft)}
 </div></section>
 
 <section class="works" aria-label="What Beam works with"><div class="wrap">
-  <p>It works with <b>LG webOS</b> TVs from 2014 on, <b>Samsung Tizen</b> from 2016 on, and <b>Android TV and Google TV</b>: Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield. It casts to <b>other DLNA TVs</b>, and sets the volume on a <b>Sonos</b>. <a href="#tvs">What works on each TV</a></p>
+  <p>It works with <b>LG webOS</b> TVs from 2014 on, <b>Samsung Tizen</b> from 2016 on, and <b>Android TV and Google TV</b>: Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield. It casts to <b>other DLNA TVs</b>, and sets the volume on a <b>Sonos</b>, a <b>Denon or Marantz (HEOS)</b> or a <b>Yamaha MusicCast</b> speaker. <a href="#tvs">What works on each TV</a></p>
 </div></section>
 
 <section class="sec" id="remote"><div class="wrap sess">
@@ -486,7 +486,7 @@ footer a{color:var(--soft)}
     <div class="desks">
       <div class="desk">
         <h3>On the Omarchy bar</h3>
-        <p>A bar widget: power, the TV switcher, the Sonos volume and the wireless screen, with a floating remote and a caster, plus a TV submenu in the Omarchy menu. While something plays on the TV, your keyboard's media keys control it. In English and Arabic, right to left.</p>
+        <p>A bar widget: power, the TV switcher, the speaker's volume and the wireless screen, with a floating remote and a caster, plus a TV submenu in the Omarchy menu. While something plays on the TV, your keyboard's media keys control it. In English and Arabic, right to left.</p>
         <div class="panels">
           <figure><img src="assets/omarchy-panel.png" width="607" height="478" loading="lazy" decoding="async" alt="Beam's panel on the Omarchy bar: the TV is on with Netflix, a switcher for two TVs, the Sonos volume, the TV as a wireless screen, and the way into the remote"><figcaption>The panel on the bar</figcaption></figure>
           <figure><img src="assets/omarchy-panel-ar.png" width="610" height="515" loading="lazy" decoding="async" alt="The same panel in Arabic, laid out right to left"><figcaption lang="ar" dir="rtl">بالعربية</figcaption></figure>
@@ -588,15 +588,16 @@ beam use bedroom
 beam link kitchen
 beam -s kitchen vol 20</pre>
       </div>
-      <p>List them, send one command or a cast to another TV, switch TVs, or play a TV's sound through a Sonos.</p>
+      <p>List them, send one command or a cast to another TV, switch TVs, or play a TV's sound through a Sonos, HEOS or MusicCast speaker.</p>
     </div>
     <div>
       <div class="code">
         <div class="code-top"><span>~/.config/beam/config</span></div>
 <pre>BEAM_TV=living_room
 BEAM_TV_living_room="lg 192.168.1.20 sonos=arc"
-BEAM_TV_bedroom="androidtv 192.168.1.31"
-BEAM_SONOS_arc=192.168.1.40</pre>
+BEAM_TV_bedroom="androidtv 192.168.1.31 speaker=den"
+BEAM_SONOS_arc=192.168.1.40
+BEAM_SPEAKER_den="heos 192.168.1.41"</pre>
       </div>
       <p><code>beam setup</code> writes it. Pairing keys live apart in <code>~/.config/beam/keys/</code>, so you can commit the config to your dotfiles.</p>
     </div>
@@ -606,7 +607,7 @@ BEAM_SONOS_arc=192.168.1.40</pre>
   <dl class="tools">
     <div><dt>beam tv</dt><dd>The remote, whatever the TV: power, volume, inputs, apps, keys, typing and YouTube. On LG also a mouse pointer and screenshots; Android TV needs no developer mode and no ADB.</dd></div>
     <div><dt>beam cast</dt><dd>Files, folders and web links, with subtitles, a queue and resume.</dd></div>
-    <div><dt>beam vol</dt><dd>The TV's volume, or the Sonos it's linked to.</dd></div>
+    <div><dt>beam vol</dt><dd>The TV's volume, or the speaker it's linked to: a Sonos, a Denon or Marantz (HEOS), or a Yamaha (MusicCast).</dd></div>
     <div><dt>beam screen</dt><dd>On Linux, the TV as a wireless extra monitor, or mirroring this one.</dd></div>
     <div><dt>beam setup</dt><dd>Finds your TVs and speakers, pairs them and names them. <code>beam tvs</code> lists them, and <code>beam doctor</code> checks the whole setup and says what to fix.</dd></div>
     <div><dt>beam mpris</dt><dd>On Linux, puts the TV in your desktop's media keys and player widget.</dd></div>
@@ -723,7 +724,7 @@ beam setup</pre>
       <dl>
       <div><dt>Homebrew, the AUR, Nix</dt><dd>Nothing more: they install what Beam needs, casting included.</dd></div>
       <div><dt>From source</dt><dd>Python 3.11 or newer and a few common packages, listed in <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/install.md#what-you-need">the installation guide</a>. There is nothing to <code>pip install</code>.</dd></div>
-      <div><dt>Optional</dt><dd>A Sonos, and the wireless screen, each need one more package; Beam tells you which the first time you use them.</dd></div>
+      <div><dt>Optional</dt><dd>A Sonos, and the wireless screen, each need one more package (HEOS and MusicCast speakers don't); Beam tells you which the first time you use them.</dd></div>
       <div><dt>Bar widget</dt><dd>Omarchy 4.6 or newer.</dd></div>
       </dl>
     </div>
@@ -743,7 +744,7 @@ use the Sonos Arc Ultra at 192.168.1.40 for volume? [Y/n]
 <span class="warn">your firewall (ufw) would block casting;</span> allow the TV to reach this machine? (asks for sudo) [Y/n]
 <span class="ok">done.</span> Try: beam status</pre>
     </div>
-    <p>Setup searches your network for about 3 seconds, lists the TVs and Sonos speakers it finds, and sets up the one you pick. Accept the prompt on the TV the first time; an Android TV shows a code to type instead. It is safe to run again, to add another TV, say.</p>
+    <p>Setup searches your network for about 3 seconds, lists the TVs and speakers it finds, and sets up the one you pick. Accept the prompt on the TV the first time; an Android TV shows a code to type instead. It is safe to run again, to add another TV, say.</p>
   </div>
   </div>
 </div></section>

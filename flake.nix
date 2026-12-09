@@ -1,5 +1,5 @@
 {
-  description = "Beam: control LG, Samsung, Android/Google and DLNA TVs, Sonos speakers and casting from the command line";
+  description = "Beam: control LG, Samsung, Android/Google and DLNA TVs, Sonos, HEOS and MusicCast speakers and casting from the command line";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -107,7 +107,7 @@
           '';
 
           meta = {
-            description = "Control LG, Samsung, Android/Google and DLNA TVs, Sonos speakers and casting";
+            description = "Control LG, Samsung, Android/Google and DLNA TVs, Sonos, HEOS and MusicCast speakers and casting";
             homepage = "https://github.com/eyadsibai/beam-tv";
             license = lib.licenses.mit;
             mainProgram = "beam";

@@ -2,15 +2,19 @@
 # `beam setup` writes the TV and speaker lines; uncomment anything else you want.
 # Pairing keys live in keys/ next to this file, readable only by you: keep them out of dotfiles.
 
-# Your TVs, each under a name you pick: "<kind> <address> [mac=...] [sonos=<speaker>]".
+# Your TVs, each under a name you pick: "<kind> <address> [mac=...] [speaker=<speaker>]".
 # kind: lg | samsung | androidtv | dlna (any other TV: casting only).
 # BEAM_TV=living_room            # the TV commands go to; another: beam -t bedroom ...
 # BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"
-# BEAM_TV_bedroom="androidtv 192.168.1.31"
+# BEAM_TV_bedroom="androidtv 192.168.1.31 speaker=den"
 
-# Sonos speakers; a TV's sonos= plays its volume there (beam vol)
+# Speakers; a TV's speaker= (or sonos=, the older spelling) plays its volume there (beam vol).
+# A Sonos is BEAM_SONOS_<name>=<address>, as it always was:
 # BEAM_SONOS_arc=192.168.1.40
 # BEAM_SONOS_kitchen=192.168.1.41
+# Any kind: "<kind> <address> [zone=...] [pid=...]", kind sonos | heos (Denon, Marantz) | musiccast (Yamaha)
+# BEAM_SPEAKER_den="heos 192.168.1.42"
+# BEAM_SPEAKER_study="musiccast 192.168.1.43 zone=main"   # zone: main, zone2, zone3 or zone4
 
 # Casting
 # BEAM_VIDEO_DIRS="$HOME/Videos:$HOME/Downloads:$HOME/Movies"

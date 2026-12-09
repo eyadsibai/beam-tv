@@ -36,7 +36,8 @@ final class Store: ObservableObject {
     @Published var tvOn = false
     @Published var power = ""
     @Published var app = ""
-    @Published var hasSonos = false
+    @Published var hasSonos = false   // a speaker (Sonos, HEOS or MusicCast) plays the TV's sound
+    @Published var speakerBrand = "Sonos"
     @Published var volume: Double = 0
     @Published var muted = false
     @Published var volumeReachable = false
@@ -114,8 +115,10 @@ final class Store: ObservableObject {
             powerHold = nil
             tvOn = tv.bool("on")
         }
-        let sonos = s.obj("sonos")
+        // "speaker" since HEOS and MusicCast came; "sonos" before (the same object)
+        let sonos = s["speaker"] != nil ? s.obj("speaker") : s.obj("sonos")
         hasSonos = !sonos.str("host").isEmpty
+        speakerBrand = ["heos": "HEOS", "musiccast": "MusicCast"][sonos.str("kind")] ?? "Sonos"
         if volumeTask == nil {
             if hasSonos, sonos.bool("reachable") {
                 volume = sonos.num("volume"); muted = sonos.bool("muted"); volumeReachable = true

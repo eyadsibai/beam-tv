@@ -12,7 +12,7 @@ makedepends=('git')
 checkdepends=()
 optdepends=(
   'avahi: find LG TVs automatically (LGwebOSTV.local)'
-  'soco-cli: Sonos volume control (BEAM_SONOS)'
+  'soco-cli: Sonos volume control (HEOS and MusicCast need nothing extra)'
   'sunshine: use the TV as a wireless Hyprland monitor (tv-screen)'
   'hyprland: wireless monitor (tv-screen)'
   'ufw: beam firewall'

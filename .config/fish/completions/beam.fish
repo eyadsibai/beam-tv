@@ -33,12 +33,12 @@ function __beam_scenes
     end
 end
 
-# The words from the subcommand on, skipping -t/--tv TV and -s/--sonos SONOS
+# The words from the subcommand on, skipping -t/--tv TV and -s/--speaker/--sonos SPEAKER
 function __beam_args
     set -l t (commandline -opc)[2..-1]
     while set -q t[1]
         switch $t[1]
-            case -t -s --tv --sonos
+            case -t -s --tv --speaker --sonos
                 set t $t[3..-1]
             case '-*'
                 set t $t[2..-1]
@@ -75,11 +75,11 @@ function __beam_tv_tool
             case '--tv=*'
                 set name (string replace -- --tv= '' $t[1])
                 set t $t[2..-1]
-            case -s --sonos
+            case -s --speaker --sonos
                 set -q t[2]; and set speaker $t[2]
                 set t $t[3..-1]
-            case '--sonos=*'
-                set speaker (string replace -- --sonos= '' $t[1])
+            case '--speaker=*' '--sonos=*'
+                set speaker (string replace -r -- '^--(speaker|sonos)=' '' $t[1])
                 set t $t[2..-1]
             case '-*'
                 set t $t[2..-1]
@@ -130,7 +130,8 @@ end
 
 complete -c beam -f
 complete -c beam -n __beam_needs_command -s t -l tv -x -a '(__beam_tvs)' -d 'The TV for this command'
-complete -c beam -n __beam_needs_command -s s -l sonos -x -a '(__beam_speakers)' -d 'The Sonos speaker for this command'
+complete -c beam -n __beam_needs_command -s s -l speaker -x -a '(__beam_speakers)' -d 'The speaker for this command'
+complete -c beam -n __beam_needs_command -l sonos -x -a '(__beam_speakers)' -d 'The speaker for this command (older name)'
 
 complete -c beam -n __beam_needs_command -a setup -d 'Find, pair, name and save TVs and speakers'
 complete -c beam -n __beam_needs_command -a tvs -d "The TVs set up"
@@ -143,7 +144,7 @@ complete -c beam -n __beam_needs_command -a doctor -d 'Check the setup and say w
 complete -c beam -n __beam_needs_command -a status -d 'TV power, app and volume'
 complete -c beam -n __beam_needs_command -a tv -d 'Control the TV'
 complete -c beam -n __beam_needs_command -a sonos -d 'Control the Sonos (soco-cli)'
-complete -c beam -n __beam_needs_command -a vol -d 'Volume: the TV, or its Sonos'
+complete -c beam -n __beam_needs_command -a vol -d 'Volume: the TV, or its speaker'
 complete -c beam -n __beam_needs_command -a mute -d Mute
 complete -c beam -n __beam_needs_command -a unmute -d Unmute
 complete -c beam -n __beam_needs_command -a cast -d 'Play videos on the TV'

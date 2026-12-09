@@ -1,5 +1,5 @@
 """Find TVs and speakers on the local network: LG webOS, Samsung Tizen, Android/Google TV,
-any DLNA TV, Sonos.
+any DLNA TV, and Sonos, Denon/Marantz (HEOS) and Yamaha (MusicCast) speakers.
 
 Used by `beam discover` and `beam setup`. Stdlib only.
 
@@ -10,6 +10,15 @@ Two ways in, merged by address:
   traffic, so the per-address sweep works with the firewall on.
 - The TCP ports LG (3001), Samsung (8001) and Android TV (6466) use for their remote
   control, for TVs that don't answer SSDP.
+
+How the speakers are told apart:
+- HEOS (Denon, Marantz) answers a search for urn:schemas-denon-com:device:ACT-Denon:1,
+  the search target Denon's "HEOS CLI Protocol Specification" (section 2, Connection)
+  gives; Home Assistant's heos integration finds them by the same ST (its manifest.json).
+- MusicCast (Yamaha) devices are MediaRenderers whose description carries Yamaha's
+  <yamaha:X_device> block with <yamaha:X_yxcControlURL>/YamahaExtendedControl/v1/: the
+  same check aiomusiccast's MusicCastDevice.check_yamaha_ssdp makes for Home Assistant's
+  yamaha_musiccast integration (whose manifest matches manufacturer "Yamaha Corporation").
 """
 import concurrent.futures
 import ipaddress
@@ -29,6 +38,7 @@ SEARCH_TARGETS = (
     "urn:schemas-upnp-org:device:MediaRenderer:1",
     "urn:lge-com:service:webos-second-screen:1",
     "urn:samsung.com:device:RemoteControlReceiver:1",
+    "urn:schemas-denon-com:device:ACT-Denon:1",   # HEOS
 )
 LG_PORT, SAMSUNG_PORT, ANDROID_PORT = 3001, 8001, 6466
 MAX_DESCRIPTION = 256 * 1024  # a device description is a few KiB
@@ -211,7 +221,10 @@ def describe(location, ip, timeout=3):
     name = re.sub(r"^\[(\w+)\]\s*", r"\1 ", name)  # "[LG] webOS TV OLED83C1PVA" -> "LG webOS TV ..."
     return {"name": name, "manufacturer": _tag(xml, "manufacturer"),
             "model": _tag(xml, "modelName") or _tag(xml, "modelDescription"),
-            "av_transport": "AVTransport" in xml, "rendering_control": "RenderingControl" in xml}
+            "av_transport": "AVTransport" in xml, "rendering_control": "RenderingControl" in xml,
+            "heos": "urn:schemas-denon-com:device:ACT-Denon:1" in xml,
+            "musiccast": bool(re.search(r"<yamaha:X_yxcControlURL>\s*/YamahaExtendedControl/v1/?\s*</yamaha:X_yxcControlURL>",
+                                        xml))}
 
 
 def samsung_info(ip, timeout=2):
@@ -227,7 +240,8 @@ def samsung_info(ip, timeout=2):
 
 
 def classify(ip, ssdp, ports, desc):
-    """kind: lg | samsung | androidtv | dlna (cast only) | sonos (speaker), or None for anything else."""
+    """kind: lg | samsung | androidtv | dlna (cast only), sonos | heos | musiccast (speakers),
+    or None for anything else."""
     maker = (desc.get("manufacturer") or "").lower()
     sts = " ".join(ssdp.get("st", ())).lower()
     server = (ssdp.get("server") or "").lower()
@@ -235,6 +249,11 @@ def classify(ip, ssdp, ports, desc):
         return "lg"
     if "lg electronics" in maker and desc.get("av_transport"):
         return "lg"
+    # A Denon or Yamaha receiver is a MediaRenderer too: a speaker, not a TV to cast to
+    if "urn:schemas-denon-com:device:act-denon:1" in sts or desc.get("heos"):
+        return "heos"
+    if desc.get("musiccast"):
+        return "musiccast"
     if "samsung" in maker or "samsung.com" in sts or SAMSUNG_PORT in ports:
         return "samsung"
     if "sonos" in maker:
@@ -277,7 +296,7 @@ def discover(timeout=2.5):
             "can_cast": bool(desc.get("av_transport")) or kind in ("lg", "samsung"),
             "can_control": kind in ("lg", "samsung", "androidtv"),
         })
-    order = {"lg": 0, "samsung": 0, "androidtv": 0, "dlna": 1, "sonos": 2}
+    order = {"lg": 0, "samsung": 0, "androidtv": 0, "dlna": 1, "sonos": 2, "heos": 2, "musiccast": 2}
     return sorted(devices, key=lambda d: order[d["kind"]])
 
 

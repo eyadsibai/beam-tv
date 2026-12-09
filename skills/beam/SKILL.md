@@ -1,6 +1,6 @@
 ---
 name: beam
-description: Control the user's TVs (LG webOS, Samsung Tizen, Android TV / Google TV, DLNA) and Sonos speakers with Beam's `beam` command, on Linux or macOS. Use when the user asks to turn a TV on or off, change its volume, input or app, play YouTube or a video file or link on the TV, run a scene, check what the TV is doing, or use the TV as a wireless screen.
+description: Control the user's TVs (LG webOS, Samsung Tizen, Android TV / Google TV, DLNA) and speakers (Sonos, Denon/Marantz HEOS, Yamaha MusicCast) with Beam's `beam` command, on Linux or macOS. Use when the user asks to turn a TV on or off, change its volume, input or app, play YouTube or a video file or link on the TV, run a scene, check what the TV is doing, or use the TV as a wireless screen.
 ---
 
 # Beam: drive the user's TVs
@@ -12,15 +12,15 @@ If `beam` isn't on `PATH`, Beam isn't installed: say so and point to https://git
 ## First, look
 
 ```sh
-beam tvs --json        # [{"name", "kind", "host", "mac", "sonos", "current"}]: the TVs set up
-beam speakers --json   # [{"name", "host"}]: the Sonos speakers
+beam tvs --json        # [{"name", "kind", "host", "mac", "speaker" or "sonos", "current"}]: the TVs set up
+beam speakers --json   # [{"name", "kind", "host"}]: the speakers; kind sonos, heos or musiccast
 beam scenes            # the user's scenes, one name per line
-beam status            # power, app on screen, volume (and the linked Sonos's)
+beam status            # power, app on screen, volume (and the linked speaker's)
 ```
 
 When a command fails, run `beam doctor --json` before trying anything else. It's read-only (it never wakes or shows anything on a TV) and returns `{"ok", "checks": [{"group", "status", "title", "detail", "fix"}]}`, where `status` is `ok`, `warn`, `fail` or `skip`. Tell the user what failed and its `fix`; ask before running a fix that changes something (`beam firewall`, `beam setup`). A `warn` that says it couldn't check something (LG's server didn't answer, or ufw's rules don't settle it) isn't a failure: say so, and run `beam doctor` again later rather than acting on it.
 
-- Commands go to the TV marked `"current": true`. To aim one command at another TV, put `-t NAME` before the command (`beam -t bedroom tv off`); a unique prefix of the name works. `-s NAME` picks a Sonos the same way.
+- Commands go to the TV marked `"current": true`. To aim one command at another TV, put `-t NAME` before the command (`beam -t bedroom tv off`); a unique prefix of the name works. `-s NAME` picks a speaker the same way. A TV's linked speaker is its `speaker` (or, written the older way, `sonos`) field.
 - If the user names a TV or speaker that isn't in the list, ask; don't guess.
 - Address overrides beat `-t`: if `CAST_HOST`, `LGTV_HOST`, `SAMSUNGTV_HOST` or `ANDROIDTV_HOST` is set (in the environment or `~/.config/beam/config`), commands for that kind of TV, and casting for `CAST_HOST`, go to that address, whichever TV is current and whatever `-t` says. Check for them once before you act, and if one points away from the TV the user means, tell them rather than reach the wrong TV.
 - If no TV is set up, the user has to run `beam setup` themselves: pairing needs someone at the TV to accept a prompt or read a code.
@@ -31,7 +31,7 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 |---|---|
 | Turn the TV on / off | `beam tv on` / `beam tv off` |
 | Wait until it's ready, then do more | `beam wait-tv` (up to 40 s), then the next command |
-| Volume to 20 / up / down | `beam vol 20` / `beam vol up` / `beam vol down` (the TV's speaker, or its linked Sonos) |
+| Volume to 20 / up / down | `beam vol 20` / `beam vol up` / `beam vol down` (the TV's speaker, or its linked speaker: Sonos, HEOS or MusicCast) |
 | Mute / unmute | `beam mute` / `beam unmute` |
 | Switch to HDMI 2 | `beam tv input 2` |
 | Open Netflix (any app) | `beam tv app netflix` (see the names with `beam tv apps`) |

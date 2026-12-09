@@ -1,0 +1,400 @@
+"""Volume and mute on Denon/Marantz (HEOS) and Yamaha (MusicCast) speakers. Stdlib only.
+
+`beam vol`, `beam mute` and `beam status` run this for a speaker whose kind is heos or
+musiccast (a Sonos goes through soco-cli's `sonos`, as it always has):
+
+    python3 speaker.py KIND HOST [zone=Z] [pid=P] [port=N] COMMAND
+      volume          print the volume, 0-100
+      volume N        set it (0-100)
+      up [N] | down [N]
+                      turn it up or down by N (default 5)
+      mute [on|off]   mute or unmute; with neither, print on or off
+      playback        PLAYING, PAUSED_PLAYBACK or STOPPED (as soco-cli says it), or nothing
+      status          {"volume", "muted", "playback"} as JSON
+
+HEOS speaks the HEOS CLI protocol, a line of text per command over TCP port 1255:
+  Denon/Sound United, "HEOS CLI Protocol Specification", version 1.10 (2017-11-20), the
+  latest kept at http://rn.dmglobal.com/euheos/HEOS_CLI_ProtocolSpecification.pdf
+  (sections 3.1-3.2 for the format, 4.2.1 get_players, 4.2.3 get_play_state, 4.2.6-4.2.11
+  for volume and mute).
+MusicCast speaks Yamaha's Extended Control API, JSON over HTTP on port 80:
+  Yamaha Corporation, "Yamaha Extended Control API Specification (Basic)", Rev. 1.10 (2016)
+  (section 3 for the base URL and response_code, 4.2 getFeatures, 5.1 getStatus,
+  5.5 setVolume, 5.6 setMute).
+
+Every network call has a timeout and a size limit, HTTP redirects aren't followed, and the
+address must be a plain host name or IP address.
+"""
+import ipaddress
+import json
+import re
+import socket
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+sys.dont_write_bytecode = True
+
+KINDS = ("heos", "musiccast")
+HEOS_PORT, MUSICCAST_PORT = 1255, 80
+TIMEOUT = 4          # seconds for a whole command, connecting included
+MAX_REPLY = 256 * 1024  # a reply is a few hundred bytes; get_players and getFeatures a few KiB
+STEP = 5             # what `up` and `down` move by, as soco-cli's relative_volume 5 does for a Sonos
+ZONE_RE = re.compile(r"main|zone[2-4]")  # MusicCast's zones (spec 5.1)
+PID_RE = re.compile(r"-?\d{1,12}")       # HEOS player ids are signed integers
+HOST_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,252})")
+# soco-cli's words for the transport state, which the bar and the Mac app already read
+PLAYBACK = {"play": "PLAYING", "pause": "PAUSED_PLAYBACK", "stop": "STOPPED"}
+
+
+class SpeakerError(Exception):
+    """The speaker couldn't be reached, didn't answer in time, or answered something odd."""
+
+
+def check_host(host):
+    """A plain host name or IP address: nothing that could change a URL or a command line."""
+    try:
+        return str(ipaddress.ip_address(host))
+    except ValueError:
+        pass
+    if not HOST_RE.fullmatch(host or "") or ".." in host:
+        raise SpeakerError(f"not a host name or IP address: {host!r}")
+    return host
+
+
+def _clamp(n):
+    return max(0, min(100, int(n)))
+
+
+# ---------- HEOS ----------
+
+class Heos:
+    """One connection to a HEOS speaker's CLI (TCP 1255). Commands are lines of
+    heos://group/command?attr=value&...; each answer is one JSON object per line, and
+    unrelated lines (change events, "command under process") are skipped (spec 3.2)."""
+
+    def __init__(self, host, port=HEOS_PORT, timeout=TIMEOUT):
+        self.host, self.deadline = check_host(host), time.monotonic() + timeout
+        try:
+            self.sock = socket.create_connection((self.host, port), timeout=timeout)
+        except TimeoutError:
+            raise SpeakerError(f"{host} didn't answer (HEOS, port {port})") from None
+        except OSError as e:
+            raise SpeakerError(f"can't reach {host} (HEOS, port {port}): {e.strerror or e}") from None
+        self.buf = b""
+
+    def close(self):
+        self.sock.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    def _line(self):
+        """The next \\r\\n-ended line, within the deadline and the size limit."""
+        while b"\r\n" not in self.buf:
+            left = self.deadline - time.monotonic()
+            if left <= 0:
+                raise SpeakerError(f"{self.host} didn't answer in time (HEOS)")
+            if len(self.buf) > MAX_REPLY:
+                raise SpeakerError(f"{self.host} sent an answer that's too long (HEOS)")
+            self.sock.settimeout(left)
+            try:
+                chunk = self.sock.recv(65536)
+            except TimeoutError:
+                raise SpeakerError(f"{self.host} didn't answer in time (HEOS)") from None
+            except OSError as e:
+                raise SpeakerError(f"lost {self.host} (HEOS): {e.strerror or e}") from None
+            if not chunk:
+                raise SpeakerError(f"{self.host} closed the connection (HEOS)")
+            self.buf += chunk
+        line, self.buf = self.buf.split(b"\r\n", 1)
+        if len(line) > MAX_REPLY:
+            raise SpeakerError(f"{self.host} sent an answer that's too long (HEOS)")
+        return line
+
+    def command(self, name, **attrs):
+        """Run `name` (e.g. "player/get_volume") and return (message fields, payload)."""
+        query = "&".join(f"{k}={_heos_quote(v)}" for k, v in attrs.items())
+        try:
+            self.sock.sendall(f"heos://{name}{'?' + query if query else ''}\r\n".encode())
+        except OSError as e:
+            raise SpeakerError(f"lost {self.host} (HEOS): {e.strerror or e}") from None
+        while True:
+            line = self._line()
+            if not line.strip():
+                continue
+            try:
+                reply = json.loads(line)
+            except (ValueError, RecursionError):
+                raise SpeakerError(f"{self.host} answered something that isn't HEOS") from None
+            head = reply.get("heos") if isinstance(reply, dict) else None
+            if not isinstance(head, dict):
+                raise SpeakerError(f"{self.host} answered something that isn't HEOS")
+            # The spec's own examples pad the command with spaces: " player/ get_volume "
+            said = re.sub(r"\s+", "", str(head.get("command", "")))
+            message = str(head.get("message", ""))
+            if said != name or message.startswith("command under process"):
+                continue  # an event, or the real answer is still to come
+            fields = _heos_fields(message)
+            if head.get("result") != "success":
+                why = fields.get("text") or (f"error {fields['eid']}" if fields.get("eid") else message) or "it failed"
+                raise SpeakerError(f"{self.host} refused {name}: {why}")
+            return fields, reply.get("payload")
+
+
+def _heos_quote(value):
+    """'&', '=' and '%' are encoded in attribute values (spec 3.1)."""
+    return str(value).replace("%", "%25").replace("&", "%26").replace("=", "%3D")
+
+
+def _heos_fields(message):
+    """"pid=1&level=30" -> {"pid": "1", "level": "30"}, with %26, %3D and %25 decoded."""
+    out = {}
+    for part in message.split("&"):
+        k, eq, v = part.partition("=")
+        if eq:
+            out[k.strip()] = urllib.parse.unquote(v.strip())
+    return out
+
+
+def heos_pid(conn, host, pid=None):
+    """The player id for the speaker at `host`: the one given, else the player whose ip
+    is `host` (get_players lists each player's ip), else the only player there is."""
+    if pid is not None:
+        return str(pid)
+    _, players = conn.command("player/get_players")
+    if not isinstance(players, list):
+        raise SpeakerError(f"{host} answered get_players with no list of players")
+    players = [p for p in players if isinstance(p, dict) and PID_RE.fullmatch(str(p.get("pid", "")))]
+    mine = [p for p in players if p.get("ip") == host]
+    if len(mine) == 1 or len(players) == 1:
+        return str((mine or players)[0]["pid"])
+    if not players:
+        raise SpeakerError(f"{host} has no HEOS players")
+    names = ", ".join(f"{_printable(p.get('name'))} (pid={p['pid']})" for p in players)
+    raise SpeakerError(f"several HEOS players and none at {host}: {names}; add pid=<id> to its BEAM_SPEAKER_ line")
+
+
+def _printable(text):
+    return "".join(c for c in re.sub(r"\s+", " ", str(text or "")) if c.isprintable()).strip()
+
+
+def _level(fields, host):
+    try:
+        level = int(fields["level"])
+    except (KeyError, ValueError):
+        raise SpeakerError(f"{host} answered get_volume without a volume") from None
+    if not 0 <= level <= 100:
+        raise SpeakerError(f"{host} answered a volume out of range: {level}")
+    return level
+
+
+def heos(host, cmd, args, pid=None, port=HEOS_PORT, timeout=TIMEOUT):
+    with Heos(host, port, timeout) as conn:
+        p = heos_pid(conn, host, pid)
+        if cmd == "volume" and not args:
+            return _level(conn.command("player/get_volume", pid=p)[0], host)
+        if cmd == "volume":
+            conn.command("player/set_volume", pid=p, level=_clamp(args[0]))
+            return None
+        if cmd in ("up", "down"):
+            step = int(args[0]) if args else STEP
+            if 1 <= step <= 10:  # volume_up/down take a step of 1 to 10 (4.2.8, 4.2.9)
+                conn.command(f"player/volume_{cmd}", pid=p, step=step)
+            else:
+                now = _level(conn.command("player/get_volume", pid=p)[0], host)
+                conn.command("player/set_volume", pid=p, level=_clamp(now + (step if cmd == "up" else -step)))
+            return None
+        if cmd == "mute" and args:
+            conn.command("player/set_mute", pid=p, state=args[0])
+            return None
+        if cmd == "mute":
+            state = conn.command("player/get_mute", pid=p)[0].get("state")
+            if state not in ("on", "off"):
+                raise SpeakerError(f"{host} answered get_mute without on or off")
+            return state
+        if cmd == "playback":
+            return PLAYBACK.get(conn.command("player/get_play_state", pid=p)[0].get("state"), "")
+        if cmd == "status":
+            volume = _level(conn.command("player/get_volume", pid=p)[0], host)
+            muted = conn.command("player/get_mute", pid=p)[0].get("state") == "on"
+            playback = PLAYBACK.get(conn.command("player/get_play_state", pid=p)[0].get("state"), "")
+            return {"volume": volume, "muted": muted, "playback": playback}
+    raise ValueError(cmd)
+
+
+# ---------- MusicCast ----------
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None  # a redirect could lead off the speaker
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
+
+
+def yxc(host, path, port=MUSICCAST_PORT, timeout=TIMEOUT):
+    """GET http://host/YamahaExtendedControl/v1/<path> and return its JSON object, which
+    must say response_code 0 (spec section 3)."""
+    host = check_host(host)
+    netloc = f"[{host}]" if ":" in host else host
+    url = f"http://{netloc}:{int(port)}/YamahaExtendedControl/v1/{path}"
+    try:
+        with _opener.open(url, timeout=timeout) as r:
+            body = r.read(MAX_REPLY + 1)
+    except urllib.error.HTTPError as e:
+        raise SpeakerError(f"{host} answered HTTP {e.code} (MusicCast)") from None
+    except TimeoutError:
+        raise SpeakerError(f"{host} didn't answer in time (MusicCast)") from None
+    except (OSError, ValueError) as e:
+        why = getattr(e, "reason", None) or getattr(e, "strerror", None) or e
+        raise SpeakerError(f"can't reach {host} (MusicCast): {why}") from None
+    if len(body) > MAX_REPLY:
+        raise SpeakerError(f"{host} sent an answer that's too long (MusicCast)")
+    try:
+        reply = json.loads(body)
+    except (ValueError, RecursionError):
+        raise SpeakerError(f"{host} answered something that isn't MusicCast") from None
+    if not isinstance(reply, dict) or not isinstance(reply.get("response_code"), int):
+        raise SpeakerError(f"{host} answered something that isn't MusicCast")
+    if reply["response_code"] != 0:
+        raise SpeakerError(f"{host} refused {path.split('?')[0]} (MusicCast response_code {reply['response_code']})")
+    return reply
+
+
+def musiccast_range(host, zone, status, **kw):
+    """(min, max, step) of the zone's volume, from getFeatures' range_step (spec 4.2); the
+    device's scale differs by model (0-60, 0-100, 0-161, ...)."""
+    features = yxc(host, "system/getFeatures", **kw)
+    for z in features.get("zone") or []:
+        if isinstance(z, dict) and z.get("id") == zone:
+            for r in z.get("range_step") or []:
+                if isinstance(r, dict) and r.get("id") == "volume":
+                    try:
+                        lo, hi, step = int(r.get("min", 0)), int(r["max"]), max(1, int(r.get("step", 1)))
+                    except (KeyError, TypeError, ValueError):
+                        break
+                    if hi > lo:
+                        return lo, hi, step
+    hi = status.get("max_volume")
+    if isinstance(hi, int) and hi > 0:
+        return 0, hi, 1
+    raise SpeakerError(f"{host} didn't say its volume range (MusicCast)")
+
+
+def _musiccast_volume(host, zone, **kw):
+    """(volume 0-100, muted, the status, the range)."""
+    status = yxc(host, f"{zone}/getStatus", **kw)
+    rng = musiccast_range(host, zone, status, **kw)
+    raw = status.get("volume")
+    if not isinstance(raw, int) or isinstance(raw, bool):
+        raise SpeakerError(f"{host} answered getStatus without a volume (MusicCast)")
+    lo, hi, _ = rng
+    return _clamp(round((raw - lo) * 100 / (hi - lo))), status.get("mute") is True, status, rng
+
+
+def _musiccast_set(host, zone, percent, rng, **kw):
+    lo, hi, step = rng
+    raw = lo + round((hi - lo) * _clamp(percent) / 100 / step) * step
+    yxc(host, f"{zone}/setVolume?volume={min(hi, max(lo, raw))}", **kw)
+
+
+def musiccast(host, cmd, args, zone="main", port=MUSICCAST_PORT, timeout=TIMEOUT):
+    if not ZONE_RE.fullmatch(zone):
+        raise SpeakerError(f"not a MusicCast zone: {zone!r} (main, zone2, zone3 or zone4)")
+    kw = {"port": port, "timeout": timeout}
+    if cmd == "volume" and not args:
+        return _musiccast_volume(host, zone, **kw)[0]
+    if cmd == "volume":
+        status = yxc(host, f"{zone}/getStatus", **kw)
+        _musiccast_set(host, zone, args[0], musiccast_range(host, zone, status, **kw), **kw)
+        return None
+    if cmd in ("up", "down"):
+        step = int(args[0]) if args else STEP
+        now, _, _, rng = _musiccast_volume(host, zone, **kw)
+        _musiccast_set(host, zone, now + (step if cmd == "up" else -step), rng, **kw)
+        return None
+    if cmd == "mute" and args:
+        yxc(host, f"{zone}/setMute?enable={'true' if args[0] == 'on' else 'false'}", **kw)
+        return None
+    if cmd == "mute":
+        status = yxc(host, f"{zone}/getStatus", **kw)
+        if not isinstance(status.get("mute"), bool):
+            raise SpeakerError(f"{host} answered getStatus without its mute (MusicCast)")
+        return "on" if status["mute"] else "off"
+    if cmd == "playback":
+        return ""  # what plays is per input (netusb, tuner, ...); the zone's status doesn't say
+    if cmd == "status":
+        volume, muted, _, _ = _musiccast_volume(host, zone, **kw)
+        return {"volume": volume, "muted": muted, "playback": ""}
+    raise ValueError(cmd)
+
+
+# ---------- command line ----------
+
+USAGE = __doc__.split("\n\n")[1]
+
+
+def run(kind, host, cmd, args, opts):
+    """What `speaker.py` prints for one command (None: nothing)."""
+    if cmd == "volume" and args:
+        if len(args) != 1 or not re.fullmatch(r"\d{1,3}", args[0]) or int(args[0]) > 100:
+            raise ValueError("the volume is a number from 0 to 100")
+    elif cmd in ("up", "down"):
+        if len(args) > 1 or args and not re.fullmatch(r"\d{1,3}", args[0]):
+            raise ValueError(f"{cmd} takes a step from 1 to 100")
+    elif cmd == "mute":
+        if len(args) > 1 or args and args[0] not in ("on", "off"):
+            raise ValueError("mute takes on or off")
+    elif cmd in ("playback", "status", "volume"):
+        if args:
+            raise ValueError(f"{cmd} takes nothing more")
+    else:
+        raise ValueError(f"unknown command {cmd!r}")
+    port = opts.get("port")
+    if port is not None and not (port.isdigit() and 0 < int(port) < 65536):
+        raise ValueError(f"not a port: {port!r}")
+    if kind == "heos":
+        pid = opts.get("pid")
+        if pid is not None and not PID_RE.fullmatch(pid):
+            raise ValueError(f"not a HEOS player id: {pid!r}")
+        return heos(host, cmd, args, pid=pid, port=int(port or HEOS_PORT))
+    if kind == "musiccast":
+        return musiccast(host, cmd, args, zone=opts.get("zone") or "main", port=int(port or MUSICCAST_PORT))
+    raise ValueError(f"unknown speaker kind {kind!r} ({' or '.join(KINDS)})")
+
+
+def main(argv):
+    if len(argv) < 3 or argv[0] in ("-h", "--help"):
+        print(USAGE, file=sys.stderr)
+        return 2
+    kind, host, rest = argv[0], argv[1], argv[2:]
+    opts = {}
+    while rest and re.fullmatch(r"(zone|pid|port)=\S*", rest[0]):
+        k, _, v = rest.pop(0).partition("=")
+        opts[k] = v
+    if not rest:
+        print(USAGE, file=sys.stderr)
+        return 2
+    try:
+        out = run(kind, host, rest[0], rest[1:], opts)
+    except ValueError as e:
+        print(f"speaker: {e}", file=sys.stderr)
+        return 2
+    except SpeakerError as e:
+        print(f"speaker: {e}", file=sys.stderr)
+        return 1
+    if isinstance(out, dict):
+        print(json.dumps(out))
+    elif out is not None and out != "":
+        print(out)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

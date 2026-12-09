@@ -150,6 +150,18 @@ class DoctorTests(unittest.TestCase):
         self.tools.discard("sonos")
         self.assertNotIn(("tools", "sonos (soco-cli)"), self.checks())
 
+    def test_heos_and_musiccast_speakers_are_asked_on_their_own_ports(self):
+        self.write('BEAM_TV_box="dlna 192.0.2.30 speaker=den"\nBEAM_SPEAKER_den="heos 192.0.2.21"\n'
+                   'BEAM_SPEAKER_study="musiccast 192.0.2.22"\nBEAM_SPEAKER_odd="bose 192.0.2.23"\n')
+        self.tools.discard("sonos")
+        self.open_ports |= {("192.0.2.21", 1255), ("192.0.2.22", 1400)}
+        checks = self.checks()
+        self.assertEqual(checks[("speaker den", "answers")]["status"], doctor.OK)
+        self.assertEqual(checks[("speaker study", "answers")]["status"], doctor.FAIL)  # MusicCast is port 80
+        self.assertEqual(checks[("config", "speaker odd")]["status"], doctor.FAIL)
+        self.assertNotIn(("tools", "sonos (soco-cli)"), checks)  # soco-cli is for a Sonos only
+        self.assertNotIn(("config", "box"), checks)  # its speaker= is set up
+
     def test_a_tv_linked_to_a_missing_speaker(self):
         self.write('BEAM_TV_tv="lg 192.0.2.10 sonos=gone"\n')
         c = self.checks()[("config", "tv")]

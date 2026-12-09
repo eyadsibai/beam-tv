@@ -42,7 +42,7 @@ Anything the widget does can be bound the same way, with `omarchy-shell eyad.bea
 | `remote` / `caster` | Open (or close) the remote / the caster window |
 | `toggle` / `open` / `close` | The bar panel |
 | `togglePower` | TV on or off |
-| `volumeUp` / `volumeDown` / `toggleMute` | Sonos volume (the TV's when no Sonos is set up) |
+| `volumeUp` / `volumeDown` / `toggleMute` | The linked speaker's volume: Sonos, HEOS or MusicCast (the TV's when no speaker is linked) |
 | `toggleScreen` / `mirrorScreen` / `extendScreen` / `toggleHeadless` | The TV as a wireless screen |
 | `scene <name>` | Run a scene |
 | `setup` | Run `beam setup` in a terminal |

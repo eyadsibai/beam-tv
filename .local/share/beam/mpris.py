@@ -19,8 +19,8 @@ control what's on the TV:
 The player (org.mpris.MediaPlayer2.beam_tv) is only on the bus while there's
 something on the TV to control, so the laptop's own players keep the media keys
 the rest of the time. A second copy exits quietly. Settings come from
-~/.config/beam/config (or the environment): BEAM_TV (dlna: casting only), BEAM_SONOS
-(when set, volume isn't offered here, since `beam vol` would change the Sonos).
+~/.config/beam/config (or the environment): BEAM_TV (dlna: casting only), BEAM_SPEAKER or BEAM_SONOS
+(when a speaker is linked, volume isn't offered here, since `beam vol` would change the speaker).
 """
 # dbus-fast reads D-Bus signatures ("s", "b", "a{sv}") from annotations, which ruff takes for names
 # ruff: noqa: F821, F722
