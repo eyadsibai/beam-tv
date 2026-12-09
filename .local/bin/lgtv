@@ -125,7 +125,10 @@ def same_tv(host, mac):
         socket.create_connection((host, 3001), timeout=0.7).close()
     except OSError:
         pass
-    return (tvcommon.mac_for(host) or "").lower() == mac.lower()
+    def digits(m):  # aa:bb:.., AA-BB-.. and aabb.. are the same MAC
+        return re.sub(r"[^0-9a-f]", "", (m or "").lower())
+    found = digits(tvcommon.mac_for(host))
+    return bool(found) and found == digits(mac)
 
 
 def host_overridden():
@@ -137,11 +140,16 @@ def key_file():
     """The client key to pair with. An LGTV_HOST at another address than the configured
     TV's is another TV: it gets a key file of its own, named from the address, so pairing
     with it never overwrites the configured TV's key."""
-    override = os.environ.get("LGTV_HOST", "")
-    if not override or override == load_conf().get("host"):
-        return KEYFILE
-    addr = re.sub(r"[^A-Za-z0-9.-]", "_", override).strip(".") or "_"
-    return KEYFILE.parent / f"override-{addr}.lg-client-key"
+    def own(addr):
+        addr = re.sub(r"[^A-Za-z0-9.-]", "_", addr).strip(".") or "_"
+        return KEYFILE.parent / f"override-{addr}.lg-client-key"
+    override, saved = os.environ.get("LGTV_HOST", ""), load_conf().get("host")
+    if override and override != saved:
+        return own(override)
+    # A TV paired through LGTV_HOST and set up since keeps that pairing
+    if saved and not KEYFILE.exists() and own(saved).exists():
+        tvcommon.write_private(KEYFILE, own(saved).read_text())
+    return KEYFILE
 
 
 def tv_host():

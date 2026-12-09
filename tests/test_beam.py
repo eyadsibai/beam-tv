@@ -361,6 +361,20 @@ class LgtvSsapTests(unittest.TestCase):
                 mock.patch.dict(os.environ, {"LGTV_HOST": "fe80::1%en0/../x"}):
             self.assertEqual(lgtv_mod.key_file().parent, self.keyfile.parent)
 
+    def test_tv_paired_through_lgtv_host_keeps_its_key_once_configured(self):
+        other = self.keyfile.parent / "override-10.0.0.9.lg-client-key"
+        tvcommon.write_private(other, "other-key")
+        with mock.patch.object(lgtv_mod, "load_conf", return_value={"host": "10.0.0.9"}), \
+                mock.patch.dict(os.environ, {"LGTV_HOST": ""}):
+            self.assertEqual(lgtv_mod.key_file(), self.keyfile)
+        self.assertEqual(self.keyfile.read_text(), "other-key")
+        self.assertEqual(stat.S_IMODE(self.keyfile.stat().st_mode), 0o600)
+        tvcommon.write_private(other, "stale")  # the configured key, once there, wins
+        with mock.patch.object(lgtv_mod, "load_conf", return_value={"host": "10.0.0.9"}), \
+                mock.patch.dict(os.environ, {"LGTV_HOST": ""}):
+            lgtv_mod.key_file()
+        self.assertEqual(self.keyfile.read_text(), "other-key")
+
     def test_register_sends_saved_key(self):
         tvcommon.write_private(self.keyfile, "saved-key\n")
         tv = self.tv([{"type": "registered", "payload": {"client-key": "saved-key"}}])
@@ -421,6 +435,13 @@ class LgtvHostTests(unittest.TestCase):
         conf = {"host": "10.0.0.2", "mac": "AA:BB:CC:DD:EE:FF"}
         host, _, _ = self.host(conf, "10.0.0.7", {"10.0.0.7": "aa:bb:cc:dd:ee:ff"})
         self.assertEqual(host, "10.0.0.7")
+
+    def test_mac_compared_whatever_its_separators(self):
+        conf = {"host": "10.0.0.2", "mac": "AA-BB-CC-DD-EE-FF"}
+        host, _, _ = self.host(conf, "10.0.0.7", {"10.0.0.7": "aa:bb:cc:dd:ee:ff"})
+        self.assertEqual(host, "10.0.0.7")
+        host, _, _ = self.host(conf, "10.0.0.7", {"10.0.0.7": "aa:bb:cc:dd:ee:00"})
+        self.assertEqual(host, "10.0.0.2")
 
     def test_saved_host_without_a_mac_is_kept(self):
         host, _, _ = self.host({"host": "10.0.0.2"}, "10.0.0.9", {"10.0.0.9": "11:22:33:44:55:66"})
