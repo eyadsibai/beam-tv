@@ -52,7 +52,9 @@ import tempfile
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 from importlib.machinery import SourceFileLoader
 from xml.sax.saxutils import escape
 
@@ -393,6 +395,16 @@ class Media:
         self.token = ""
         self.procs = []
         self.stream_done = False
+        # (key, url, headers): a library server's video, relayed to ffmpeg on this machine at
+        # /relay/<key>/ so the token stays in a header here, never in ffmpeg's command line
+        self.relay = None
+
+    def relay_url(self, url, headers):
+        """A loopback address ffmpeg reads `url` from; this process adds `headers` (the token)."""
+        key = secrets.token_urlsafe(24)
+        with self.lock:
+            self.relay = (key, url, dict(headers))
+        return f"http://127.0.0.1:{PORT}/relay/{key}/video"
 
     def kill_streams(self):
         with self.lock:
@@ -465,6 +477,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.client_address[0] not in allowed:
             self.send_error(403)
             return
+        if self.path.startswith("/relay/"):
+            return self.serve_relay(body)
         token, file_path, stream_cfg, subs_path = MEDIA.snapshot()
         kind, q = self.route(token)
         if kind == "file" and file_path:
@@ -478,6 +492,42 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if kind == "stream" and stream_cfg:
             return self.serve_stream(float((q.get("t") or ["0"])[0]), body, token, stream_cfg, subs_path)
         self.send_error(404)
+
+    def serve_relay(self, body):
+        """A library server's video for ffmpeg on this machine (only: not the TV), fetched with the
+        token in a header. Range requests pass through, so ffmpeg can seek."""
+        if self.client_address[0] not in ("127.0.0.1", "::1"):
+            return self.send_error(403)
+        with MEDIA.lock:
+            relay = MEDIA.relay
+        parts = urllib.parse.urlsplit(self.path).path.strip("/").split("/")
+        if not relay or len(parts) < 2 or not secrets.compare_digest(parts[1], relay[0]):
+            return self.send_error(404)
+        headers = dict(relay[2])
+        if self.headers.get("Range"):
+            headers["Range"] = self.headers["Range"]
+        req = urllib.request.Request(relay[1], headers=headers, method="GET" if body else "HEAD")
+        try:
+            upstream = urllib.request.urlopen(req, timeout=30)  # noqa: S310 - the library's http(s) address
+        except urllib.error.HTTPError as e:
+            return self.send_error(e.code if 400 <= e.code < 600 else 502)
+        except OSError:
+            return self.send_error(502)
+        with upstream:
+            self.send_response(upstream.status)
+            for h in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"):
+                if upstream.headers.get(h):
+                    self.send_header(h, upstream.headers[h])
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            if not body:
+                return
+            try:
+                while chunk := upstream.read(1 << 16):
+                    self.wfile.write(chunk)
+            except OSError:  # ffmpeg hung up (a seek, or the end), or the server did
+                pass
 
     def common_headers(self, mime, op, token, subs_path):
         self.send_header("Content-Type", mime)
@@ -836,8 +886,9 @@ class Player:
 
     def prepare_library(self, gen, item, tmpdir, from_start, resume):
         """A Jellyfin or Plex item. The TV fetches it from the server itself when it can play the
-        file as it is (and can reach the server: see tv_can_reach); otherwise ffmpeg fetches it,
-        with the token in a header, and converts it as for a link."""
+        file as it is (and can reach the server: see tv_can_reach); otherwise ffmpeg converts it as
+        for a link, reading it through this process (MEDIA.relay_url), which adds the token: no
+        other process's command line or environment ever holds it."""
         self.note(gen, "Asking the library…")
         p = library.playable(item["src"])
         if not from_start and not resume:
@@ -859,7 +910,8 @@ class Player:
         if ok and not item.get("transcode") and tv_can_reach(p["tv_url"]):
             return {"mode": "direct", "remote": (p["tv_url"], p["mime"]), **common}
         vp = video_plan(v, item.get("transcode"))
-        stream = {"inputs": [(p["url"], p["headers"])], "live": False, **vp, "aargs": audio_args(a, item.get("transcode"))}
+        stream = {"inputs": [(MEDIA.relay_url(p["url"], p["headers"]), {})], "live": False,
+                  **vp, "aargs": audio_args(a, item.get("transcode"))}
         return {"mode": "stream", "stream": stream, **common}
 
     def current(self, gen):

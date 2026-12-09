@@ -7,6 +7,7 @@
   "cast.empty.noMatches": "No video matches",
   "cast.empty.noVideos": "No videos in ~/Videos, ~/Downloads or ~/Movies",
   "cast.keysHint": "/ search · ↑↓ ⏎ play · a queue · f folder · space pause · ←→ seek · n/p next/prev",
+  "cast.keysHintLibrary": "/ search · ↑↓ ⏎ play · a queue · f folder · space pause · ←→ seek · n/p next/prev · l library",
   "cast.library.episode": "S%1 E%2",
   "cast.library.noMatches": "Nothing in this library matches",
   "cast.library.noRecent": "Nothing added to this library yet",

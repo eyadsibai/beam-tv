@@ -300,7 +300,7 @@ FloatingWindow {
         }
         Text {
           textFormat: Text.PlainText
-          text: strings.t("cast.keysHint")
+          text: win.libraries.length > 0 ? strings.t("cast.keysHintLibrary") : strings.t("cast.keysHint")
           color: win.dim
           font.family: win.fontFamily
           font.pixelSize: Style.font.caption

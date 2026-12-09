@@ -16,7 +16,9 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 import urllib.parse
+import urllib.request
 from importlib.machinery import SourceFileLoader
 from unittest import mock
 
@@ -177,6 +179,20 @@ def plex(h):
         return mc(Metadata=[plex_episode("32", 2)])
     if u.path == "/photo/:/transcode":
         return reply(h, JPEG, ctype="image/jpeg")
+    if u.path == "/library/parts/32/1/file.avi":
+        data, rng = b"AVIDATA", h.headers.get("Range")
+        if rng:
+            start, end = (int(x) for x in rng.split("=")[1].split("-"))
+            h.send_response(206)
+            h.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
+            data = data[start:end + 1]
+        else:
+            h.send_response(200)
+        h.send_header("Content-Type", "video/x-msvideo")
+        h.send_header("Content-Length", str(len(data)))
+        h.end_headers()
+        h.wfile.write(data)
+        return None
     if u.path == "/library/streams/5":
         return reply(h, SRT, ctype="text/plain")
     return reply(h, {}, 404)
@@ -495,15 +511,44 @@ class CastLibraryTests(LibraryTestCase):
         self.assertEqual(self.player.snapshot()["src"], "library:jf:m1")
         self.assertNotIn(TOKEN, pathlib.Path(cast_mod.QUEUE_FILE).read_text())
 
-    def test_a_file_the_tv_cant_play_is_converted_with_the_token_in_a_header(self):
-        prep = self.prepare("library:px:32")  # MPEG-4 Part 2 in AVI
-        self.assertEqual(prep["mode"], "stream")
-        (url, headers), = prep["stream"]["inputs"]
-        self.assertEqual(url, self.px.url + "/library/parts/32/1/file.avi")
-        self.assertEqual(headers["X-Plex-Token"], TOKEN)
-        cmd = cast_mod.MEDIA.ffmpeg(0, prep["stream"])
-        self.assertIn(url, cmd)
-        self.assertFalse(any(TOKEN in a for a in cmd if a != cmd[cmd.index("-headers") + 1]))
+    def test_ffmpeg_reads_through_cast_and_never_sees_the_token(self):
+        # cast's own HTTP server, and a stand-in ffmpeg that records its argv and environment
+        httpd = cast_mod.HTTPServer(("127.0.0.1", 0), cast_mod.Handler)
+        threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        fake = self.root / "fakebin"
+        fake.mkdir()
+        seen = self.root / "ffmpeg-seen"
+        (fake / "ffmpeg").write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" >"{seen}.argv"\nenv >"{seen}.env"\nprintf converted\n')
+        (fake / "ffmpeg").chmod(0o755)
+        with mock.patch.object(cast_mod, "PORT", httpd.server_address[1]), \
+                mock.patch.dict(os.environ, {"PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"}):
+            prep = self.prepare("library:px:32")  # MPEG-4 Part 2 in AVI: converted
+            self.assertEqual(prep["mode"], "stream")
+            (url, headers), = prep["stream"]["inputs"]
+            self.assertTrue(url.startswith(f"http://127.0.0.1:{httpd.server_address[1]}/relay/"), url)
+            self.assertEqual(headers, {})
+            cast_mod.MEDIA.set("tok", stream=prep["stream"])
+            with urllib.request.urlopen(f"http://127.0.0.1:{httpd.server_address[1]}/stream/tok/video.mkv", timeout=10) as r:
+                self.assertEqual(r.read(), b"converted")
+            argv = pathlib.Path(f"{seen}.argv").read_text()
+            self.assertIn(url, argv.splitlines())
+            self.assertNotIn(TOKEN, argv)
+            self.assertNotIn(TOKEN, pathlib.Path(f"{seen}.env").read_text())
+
+            # The relay fetches the video with the token in a header, ranges and all
+            req = urllib.request.Request(url, headers={"Range": "bytes=2-4"})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                self.assertEqual((r.status, r.read(), r.headers["Content-Range"]), (206, b"IDA", "bytes 2-4/7"))
+            sent = [rq for rq in self.px.requests if rq[1] == "/library/parts/32/1/file.avi"][-1]
+            self.assertEqual((sent[2]["X-Plex-Token"], sent[2]["Range"]), (TOKEN, "bytes=2-4"))
+            with urllib.request.urlopen(url, timeout=10) as r:
+                self.assertEqual(r.read(), b"AVIDATA")
+            bad = url.replace("/relay/", "/relay/x")
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(bad, timeout=10)
+            self.assertEqual(e.exception.code, 404)
 
     def test_transcode_https_and_localhost_go_through_ffmpeg(self):
         self.assertEqual(self.prepare("library:jf:m1")["mode"], "stream")  # the stub is on 127.0.0.1

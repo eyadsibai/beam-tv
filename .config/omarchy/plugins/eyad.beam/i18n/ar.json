@@ -7,6 +7,7 @@
   "cast.empty.noMatches": "لا يوجد فيديو مطابق",
   "cast.empty.noVideos": "لا توجد فيديوهات في ~/Videos أو ~/Downloads أو ~/Movies",
   "cast.keysHint": "/ بحث · ↑↓ ⏎ تشغيل · a إضافة للقائمة · f المجلد · مسافة إيقاف مؤقت · ←→ تقديم وترجيع · n/p التالي/السابق",
+  "cast.keysHintLibrary": "/ بحث · ↑↓ ⏎ تشغيل · a إضافة للقائمة · f المجلد · مسافة إيقاف مؤقت · ←→ تقديم وترجيع · n/p التالي/السابق · l المكتبة",
   "cast.library.episode": "الموسم %1، الحلقة %2",
   "cast.library.noMatches": "لا شيء في هذه المكتبة يطابق البحث",
   "cast.library.noRecent": "لم يُضف شيء إلى هذه المكتبة بعد",
