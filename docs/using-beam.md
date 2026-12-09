@@ -117,6 +117,7 @@ For other agents that read `SKILL.md` files, `npx skills add eyadsibai/beam-tv`,
 | Area | Commands |
 |---|---|
 | Setting up | `beam setup` finds, pairs and names your TVs and Sonos speakers; `beam tvs`, `beam use`, `beam link`, `beam forget` |
+| Checking | `beam doctor` checks the whole setup (tools, config, pairing, each TV and speaker, casting and the firewall, the wireless screen) and says what to fix; it changes nothing |
 | The remote | `beam tv on`, `off`, `vol`, `input`, `app`, `key`, `type`, `youtube`, and `beam tv remote`, a full remote in the terminal (with a mouse pointer on LG). `beam tv --help` lists what your TV can do |
 | Casting | `beam cast` plays files, folders and links with subtitles, in a queue that resumes; `beam cast pause`, `resume`, `next`, `prev`, `seek`, `status`, `stop` and `quit` control it (to cast a file with one of those names, write `./next`) |
 | Sound | `beam vol`, `beam mute`: the TV's speaker, or the Sonos linked to it |
@@ -142,6 +143,7 @@ beam link <sonos|none>      play the current TV's sound through this speaker (fo
 beam forget <tv>            remove a TV and its pairing key
 beam discover [--json]      just list the TVs and speakers found on the network
 beam status [--json]        TV power/app/volume + Sonos volume (--json: for the bar widget)
+beam doctor [--json]        check the whole setup and say what to fix (changes nothing)
 beam tv <args>              the remote: on, off, key, app, input, youtube, ... (beam tv --help)
 beam sonos <soco-cli args>  Sonos control, e.g. beam sonos volume 30
 beam vol [N|up|down]        volume: the TV's speaker, or the Sonos linked to it
