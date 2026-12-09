@@ -618,9 +618,19 @@ class CastTargetTests(unittest.TestCase):
         self.player.do("add", ["/v/d.mkv"], {"host": "192.168.1.31", "tv": "bedroom"})  # same TV: nothing moves
         self.do("next", [], {"host": "192.168.1.31", "tv": "bedroom"})
         self.assertEqual((self.player.ctrl, self.player.index), ("ctrl@192.168.1.31", 1))
-        self.do("prev", [], {"host": "192.168.1.20", "tv": "living_room"})
+        self.player.set_state("stopped")
+        self.do("prev", [], {"host": "192.168.1.20", "tv": "living_room"})  # nothing playing: it moves
         self.assertEqual((self.player.host, self.player.ctrl), ("192.168.1.20", "ctrl@192.168.1.20"))
         self.assertIn(("ctrl@192.168.1.31", "Stop"), self.soaps)
+
+    def test_stepping_through_a_playing_queue_stays_on_its_tv(self):
+        # The bar and the media keys mean the current TV; next must not move the queue off its TV.
+        self.do("play", ["/v/a.mkv", "/v/b.mkv", "/v/c.mkv"], {"host": "192.168.1.31", "tv": "bedroom"})
+        for cmd, args in (("next", []), ("jump", ["3"]), ("restart", [])):
+            self.do(cmd, args, {"host": "192.168.1.20", "tv": "living_room"})
+            self.assertEqual((self.player.host, self.player.tv, self.player.ctrl),
+                             ("192.168.1.31", "bedroom", "ctrl@192.168.1.31"), cmd)
+        self.assertFalse([x for x in self.soaps if x[0] == "ctrl@192.168.1.20"])  # never touched the other TV
 
     def test_client_sends_its_tv_with_commands_that_start_playing(self):
         video = os.path.join(self.tmp.name, "a.mkv")

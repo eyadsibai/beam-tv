@@ -573,16 +573,20 @@ class Player:
     # ----- commands (run on the player thread) -----
 
     def do(self, cmd, args, opts):
+        # What starts playing goes to the TV the command means. Stepping through a queue that's
+        # already going (next from the bar or the media keys, which mean the current TV) keeps it
+        # on its own TV.
+        to = opts if cmd in ("play", "add") or self.state in ("idle", "stopped", "error") else None
         if cmd in ("play", "add"):
             items = [self.make_item(a, opts) for a in args]
             if cmd == "play" or not self.items:
                 start = opts.get("start", 0)
                 self.items, self.index = items, -1
-                self.start(start, to=opts)
+                self.start(start, to=to)
             else:
                 self.items += items
                 if self.state in ("idle", "stopped", "error"):
-                    self.start(len(self.items) - len(items), to=opts)
+                    self.start(len(self.items) - len(items), to=to)
             self.save_queue()
         elif cmd == "pause":
             if self.state == "playing" and self.ctrl:
@@ -594,7 +598,7 @@ class Player:
                                  kwargs={"timeout": 30, "soft": True}, daemon=True).start()
                 self.set_state("playing")
             elif self.state in ("idle", "stopped", "error") and self.items:
-                self.start(max(0, self.index), to=opts)
+                self.start(max(0, self.index), to=to)
         elif cmd == "toggle":
             self.do("pause" if self.state == "playing" else "resume", [], opts)
         elif cmd == "seek":
@@ -602,22 +606,22 @@ class Player:
         elif cmd == "next":
             if self.index + 1 < len(self.items):
                 self.save_position()
-                self.start(self.index + 1, to=opts)
+                self.start(self.index + 1, to=to)
         elif cmd == "prev":
             if self.state in ("playing", "paused") and self.position > 10:
                 self.seek("0")
             elif self.index > 0:
                 self.save_position()
-                self.start(self.index - 1, to=opts)
+                self.start(self.index - 1, to=to)
         elif cmd == "jump":
             n = int(args[0]) - 1
             if 0 <= n < len(self.items):
                 self.save_position()
-                self.start(n, to=opts)
+                self.start(n, to=to)
         elif cmd == "restart":
             if 0 <= self.index < len(self.items):
                 remember_position(self.items[self.index]["src"], None, 0)
-                self.start(self.index, from_start=True, to=opts)
+                self.start(self.index, from_start=True, to=to)
         elif cmd == "remove":
             n = int(args[0]) - 1
             if 0 <= n < len(self.items):
