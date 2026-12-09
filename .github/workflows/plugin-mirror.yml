@@ -1,10 +1,10 @@
 name: Plugin mirror
 
 # Copies the bar plugin into its own repo, so Omarchy users can install it with
-#   omarchy plugin add https://github.com/eyadsibai/beam-tv-plugin
+#   omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin
 # (`omarchy plugin add` needs manifest.json at the top of the repo).
 #
-# One-time setup: create the empty repo eyadsibai/beam-tv-plugin, add a
+# One-time setup: create the empty repo eyadsibai/omarchy-beam-plugin, add a
 # deploy key with write access to it, and save the private key here as the secret
 # PLUGIN_MIRROR_DEPLOY_KEY. Without the secret this workflow does nothing.
 
@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       DEPLOY_KEY: ${{ secrets.PLUGIN_MIRROR_DEPLOY_KEY }}
-      MIRROR: git@github.com:eyadsibai/beam-tv-plugin.git
+      MIRROR: git@github.com:eyadsibai/omarchy-beam-plugin.git
     steps:
       - uses: actions/checkout@v4
         if: env.DEPLOY_KEY != ''
@@ -53,7 +53,7 @@ jobs:
           wireless screen, and media keys, for LG webOS, Samsung Tizen, Android/Google and DLNA TVs.
 
           ```sh
-          omarchy plugin add https://github.com/eyadsibai/beam-tv-plugin --enable
+          omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable
           ```
 
           It needs the `beam` command from beam-tv: see its

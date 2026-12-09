@@ -22,7 +22,7 @@ omarchy plugin enable eyad.beam
 Already have the commands (from the AUR package, say) and only want the widget? Install it from its own repo; `omarchy plugin update eyad.beam` keeps it current:
 
 ```sh
-omarchy plugin add https://github.com/eyadsibai/beam-tv-plugin --enable
+omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable
 ```
 
 Until a TV is set up, the widget's panel offers **Set up your TV**, which runs `beam setup` for you.
