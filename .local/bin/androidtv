@@ -99,6 +99,10 @@ def die(msg):
     sys.exit(f"androidtv: {msg}")
 
 
+class Unreachable(SystemExit):
+    """The TV didn't answer at all (deep standby, or off the network). Exits like die()."""
+
+
 def key_code(name):
     """A key name from the shared vocabulary (or any Android KEYCODE_ name) as Android's."""
     n = name.strip().upper().removeprefix("KEYCODE_")
@@ -123,6 +127,11 @@ def find_app(name):
 
 def youtube_link(arg):
     return f"https://www.youtube.com/watch?v={tvcommon.parse_youtube_id(arg)}"
+
+
+def host_overridden():
+    """True when ANDROIDTV_HOST points this run at a TV other than the configured one."""
+    return bool(os.environ.get("ANDROIDTV_HOST"))
 
 
 def host():
@@ -164,7 +173,8 @@ class TV:
         except InvalidAuth:
             die("the TV doesn't know this machine any more; pair again: androidtv pair")
         except (CannotConnect, ConnectionClosed, OSError, TimeoutError) as e:
-            die(f"TV at {self.host} not reachable ({str(e) or 'no answer'}). Is it on? Try: androidtv on")
+            raise Unreachable(f"androidtv: TV at {self.host} not reachable ({str(e) or 'no answer'}). "
+                              "Is it on? Try: androidtv on") from e
         return self
 
     async def __aexit__(self, *exc):
@@ -172,10 +182,11 @@ class TV:
         self.r.disconnect()
 
     def key(self, name, direction="SHORT"):
+        """Press a key; ValueError for a name Android doesn't know."""
         try:
             self.r.send_key_command(key_code(name), direction)
-        except ValueError:
-            die(f"unknown key {name!r}")
+        except ValueError as e:
+            raise ValueError(f"unknown key {name!r}") from e
 
     async def settle(self, what="volume", timeout=2.0):
         """Wait for the TV's first report of `what` after connecting."""
@@ -238,7 +249,8 @@ async def cmd_status(args):
         print("app:    ", app or "?")
         if vol:
             print("volume: ", f"{vol['level']}{' (muted)' if vol.get('muted') else ''}")
-        tvcommon.save_tv_conf("androidtv", host=tv.host)
+        if not host_overridden():  # ANDROIDTV_HOST is for one run, not a new configured TV
+            tvcommon.save_tv_conf("androidtv", host=tv.host)
         if not tv.r.is_on:
             sys.exit(1)  # like lgtv/samsungtv: scripts waiting for the TV need it on
 
@@ -251,7 +263,7 @@ async def cmd_on(args):
                 tv.key("WAKEUP")
             print("on")
             return
-    except SystemExit:
+    except Unreachable:
         pass  # not answering at all: deep standby, try Wake-on-LAN
     if not conf.get("mac"):
         die("the TV doesn't answer and no MAC address is saved for Wake-on-LAN")
@@ -346,7 +358,10 @@ async def cmd_key(args):
         die("usage: androidtv key UP|DOWN|ENTER|BACK|HOME|... (several allowed)")
     async with TV() as tv:
         for k in args:
-            tv.key(k)
+            try:
+                tv.key(k)
+            except ValueError as e:
+                die(str(e))
             await asyncio.sleep(0.12)
 
 

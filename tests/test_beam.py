@@ -613,20 +613,55 @@ class DiscoverTests(unittest.TestCase):
         printer = {"manufacturer": "HP", "av_transport": False}
         self.assertIsNone(discover.classify("a", {}, set(), printer))
 
+    @staticmethod
+    def reply(body):
+        r = mock.MagicMock()
+        r.__enter__.return_value = r
+        r.read.return_value = body.encode()
+        return r
+
     def test_describe_cleans_names(self):
-        def fake(xml):
-            r = mock.MagicMock()
-            r.read.return_value = xml.encode()
-            return r
+        fake = self.reply
         lg = ("<root><device><friendlyName>[LG] webOS TV OLED83C1PVA</friendlyName><manufacturer>LG Electronics."
               "</manufacturer><modelName>LG TV</modelName><serviceList><service>urn:schemas-upnp-org:service:"
               "AVTransport:1</service></serviceList></device></root>")
         sonos = ("<root><device><friendlyName>192.168.8.182 - Sonos Arc Ultra - RINCON_X</friendlyName>"
                  "<roomName>Living Room</roomName><manufacturer>Sonos, Inc.</manufacturer></device></root>")
-        with mock.patch.object(discover.urllib.request, "urlopen", side_effect=[fake(lg), fake(sonos)]):
-            d1, d2 = discover.describe("http://x/1"), discover.describe("http://x/2")
+        with mock.patch.object(discover._opener, "open", side_effect=[fake(lg), fake(sonos)]):
+            d1, d2 = discover.describe("http://x/1", "x"), discover.describe("http://x/2", "x")
         self.assertEqual((d1["name"], d1["av_transport"]), ("LG webOS TV OLED83C1PVA", True))
         self.assertEqual(d2["name"], "Living Room")
+
+    def test_describe_only_fetches_from_the_device_that_answered(self):
+        xml = "<root><friendlyName>TV</friendlyName></root>"
+        with mock.patch.object(discover._opener, "open", return_value=self.reply(xml)) as opened:
+            for bad in ("file:///etc/passwd", "ftp://192.0.2.5/d.xml", "http://192.0.2.99:80/d.xml",
+                        "http://192.0.2.5@203.0.113.1/d.xml", "gopher://192.0.2.5/", "not a url"):
+                self.assertEqual(discover.describe(bad, "192.0.2.5"), {}, bad)
+            opened.assert_not_called()
+            self.assertEqual(discover.describe("http://192.0.2.5:1400/d.xml", "192.0.2.5")["name"], "TV")
+            opened.return_value.read.assert_called_once_with(discover.MAX_DESCRIPTION)
+
+    def test_names_from_the_network_are_printable(self):
+        xml = ("<root><friendlyName>Living\x1b]0;pwned\x07 Room\x1b[2J</friendlyName>"
+               "<manufacturer>Evil\rCo\x00</manufacturer></root>")
+        with mock.patch.object(discover._opener, "open", return_value=self.reply(xml)):
+            d = discover.describe("http://192.0.2.5/d.xml", "192.0.2.5")
+        for text in (d["name"], d["manufacturer"]):
+            self.assertTrue(text.isprintable(), repr(text))
+        self.assertEqual(d["manufacturer"], "Evil Co")
+        bad = json.dumps({"device": {"name": "TV\x1b[31m", "modelName": "Q\x9b60"}})
+        with mock.patch.object(discover.urllib.request, "urlopen", return_value=self.reply(bad)):
+            self.assertEqual(discover.samsung_info("192.0.2.5")["name"], "TV[31m")
+
+    def test_samsung_info_ignores_odd_replies(self):
+        for body in ("[]", '"text"', "3", '{"device": "x"}', '{"device": null}', "{}"):
+            with mock.patch.object(discover.urllib.request, "urlopen", return_value=self.reply(body)):
+                self.assertEqual(discover.samsung_info("192.0.2.5"), {}, body)
+        good = '{"device": {"name": "Samsung Q60", "modelName": "QE55"}}'
+        with mock.patch.object(discover.urllib.request, "urlopen", return_value=self.reply(good)):
+            self.assertEqual(discover.samsung_info("192.0.2.5"),
+                             {"name": "Samsung Q60", "model": "QE55", "manufacturer": "Samsung"})
 
     def test_discover_merges_and_orders_tvs_first(self):
         nets = [(ipaddress.ip_network("192.168.8.0/24"), "192.168.8.194")]
@@ -637,7 +672,7 @@ class DiscoverTests(unittest.TestCase):
         with mock.patch.object(discover, "local_networks", return_value=nets), \
                 mock.patch.object(discover, "ssdp_sweep", return_value=ssdp), \
                 mock.patch.object(discover, "port_sweep", return_value={"192.168.8.6": {3001}}), \
-                mock.patch.object(discover, "describe", side_effect=lambda loc: descs[loc]):
+                mock.patch.object(discover, "describe", side_effect=lambda loc, ip: descs[loc]):
             found = discover.discover()
         self.assertEqual([(d["ip"], d["kind"]) for d in found],
                          [("192.168.8.6", "lg"), ("192.168.8.30", "dlna"), ("192.168.8.182", "sonos")])
@@ -877,6 +912,8 @@ class FakeAndroidRemote:
         self.keys, self.launched, self.texts = [], [], []
 
     def send_key_command(self, code, direction="SHORT"):
+        if code == "BOGUS":
+            raise ValueError(code)  # as androidtvremote2 does for a name it doesn't know
         self.keys.append(code)
         v = self.volume_info
         if code == "VOLUME_UP":
@@ -892,12 +929,18 @@ class FakeAndroidRemote:
     def send_text(self, text):
         self.texts.append(text)
 
+    def add_is_on_updated_callback(self, cb):
+        pass
+
+    def add_current_app_updated_callback(self, cb):
+        pass
+
     def disconnect(self):
         pass
 
 
 class AndroidTvTests(unittest.TestCase):
-    def run_cmd(self, fn, args, fake):
+    def run_cmd(self, fn, args, fake, save=None):
         def init(self, h=None):
             self.host, self.r = "192.0.2.30", fake
 
@@ -908,7 +951,7 @@ class AndroidTvTests(unittest.TestCase):
         with mock.patch.object(androidtv_mod.TV, "__init__", init), \
                 mock.patch.object(androidtv_mod.TV, "__aenter__", enter), \
                 mock.patch.object(androidtv_mod.asyncio, "sleep", mock.AsyncMock()), \
-                mock.patch.object(androidtv_mod.tvcommon, "save_tv_conf"), \
+                mock.patch.object(androidtv_mod.tvcommon, "save_tv_conf", save or mock.Mock()), \
                 contextlib.redirect_stdout(out):
             asyncio.run(fn(args))
         return out.getvalue()
@@ -962,3 +1005,82 @@ class AndroidTvTests(unittest.TestCase):
         self.run_cmd(androidtv_mod.cmd_type, ["--enter", "hello", "world"], fake)
         self.assertEqual(fake.launched, ["com.netflix.ninja", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"])
         self.assertEqual((fake.texts, fake.keys), (["hello world"], ["DPAD_CENTER"]))
+
+    def test_status_keeps_the_configured_tv_under_an_address_override(self):
+        save = mock.Mock()
+        with mock.patch.dict(os.environ, {"ANDROIDTV_HOST": "192.0.2.77"}):
+            self.run_cmd(androidtv_mod.cmd_status, [], FakeAndroidRemote(), save)
+        save.assert_not_called()
+        with mock.patch.dict(os.environ):
+            os.environ.pop("ANDROIDTV_HOST", None)
+            self.run_cmd(androidtv_mod.cmd_status, [], FakeAndroidRemote(), save)
+        save.assert_called_once_with("androidtv", host="192.0.2.30")
+
+    def test_unknown_key(self):
+        fake = FakeAndroidRemote()
+        with self.assertRaises(ValueError):
+            androidtv_mod.TV.key(mock.Mock(r=fake), "bogus")
+        with self.assertRaises(SystemExit) as cm:  # the command line still says so and stops
+            self.run_cmd(androidtv_mod.cmd_key, ["bogus"], fake)
+        self.assertIn("unknown key", str(cm.exception.code))
+
+    def test_pipe_skips_a_bad_line(self):
+        fake = FakeAndroidRemote()
+        r, w = os.pipe()
+        os.write(w, b"key bogus\nkey UP\nenter\n")
+        os.close(w)
+        err = io.StringIO()
+        with os.fdopen(r, "rb") as stdin, mock.patch.object(androidtv_mod.sys, "stdin", stdin), \
+                contextlib.redirect_stderr(err):
+            out = self.run_cmd(androidtv_mod.cmd_pipe, [], fake)
+        self.assertEqual(fake.keys, ["DPAD_UP", "DPAD_CENTER"])  # the session went on
+        self.assertIn("unknown key", err.getvalue())
+        self.assertIn('"ready": true', out)
+
+    def test_on_falls_back_to_wake_on_lan_only_when_unreachable(self):
+        conf = {"host": "192.0.2.30", "mac": "aa:bb:cc:dd:ee:ff"}
+
+        def entering(exc):
+            async def enter(self):
+                raise exc
+            return enter
+
+        with mock.patch.object(androidtv_mod.tvcommon, "tv_conf", return_value=conf), \
+                mock.patch.object(androidtv_mod.tvcommon, "send_wol") as wol, \
+                mock.patch.object(androidtv_mod.TV, "__init__", lambda self, h=None: None), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with mock.patch.object(androidtv_mod.TV, "__aenter__", entering(androidtv_mod.Unreachable("x"))):
+                asyncio.run(androidtv_mod.cmd_on([]))
+            wol.assert_called_once_with("aa:bb:cc:dd:ee:ff", "192.0.2.30")
+            wol.reset_mock()
+            with mock.patch.object(androidtv_mod.TV, "__aenter__", entering(SystemExit("androidtv: not paired yet"))), \
+                    self.assertRaises(SystemExit) as cm:
+                asyncio.run(androidtv_mod.cmd_on([]))
+            self.assertIn("not paired", str(cm.exception.code))
+            wol.assert_not_called()
+
+
+class SamsungTvTests(unittest.TestCase):
+    def test_shared_key_names(self):
+        for ours, samsung in {"UP": "KEY_UP", "enter": "KEY_ENTER", "OK": "KEY_ENTER", "BACK": "KEY_RETURN",
+                              "RETURN": "KEY_RETURN", "VOLUMEUP": "KEY_VOLUP", "volumedown": "KEY_VOLDOWN",
+                              "CHANNELUP": "KEY_CHUP", "CHANNELDOWN": "KEY_CHDOWN", "INPUT": "KEY_SOURCE",
+                              "REW": "KEY_REWIND", "BLUE": "KEY_CYAN", "MUTE": "KEY_MUTE", "7": "KEY_7",
+                              "VOLUP": "KEY_VOLUP", "KEY_VOLUP": "KEY_VOLUP", "key_hdmi2": "KEY_HDMI2"}.items():
+            self.assertEqual(samsungtv_mod.key_code(ours), samsung, ours)
+
+    def test_address_override_isnt_saved(self):
+        info = {"device": {"wifiMac": "aa:bb:cc:dd:ee:ff"}}
+        with mock.patch.object(samsungtv_mod, "save_conf") as save:
+            with mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.77"}):
+                samsungtv_mod.remember(info)
+            save.assert_not_called()
+            with mock.patch.dict(os.environ), mock.patch.object(samsungtv_mod, "load_conf",
+                                                                return_value={"host": "192.0.2.4"}):
+                os.environ.pop("SAMSUNGTV_HOST", None)
+                samsungtv_mod.remember(info)
+            save.assert_called_once_with(host="192.0.2.4", mac="aa:bb:cc:dd:ee:ff")
+
+
+if __name__ == "__main__":
+    unittest.main()
