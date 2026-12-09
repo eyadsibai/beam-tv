@@ -20,6 +20,9 @@ on:
       api:
         description: API level
         default: "36"
+      abi:
+        description: ABI (x86 or x86_64)
+        default: x86
 
 permissions:
   contents: read
@@ -37,6 +40,7 @@ jobs:
       BEAM_ATV_MEMORY: "3072"
       BEAM_ATV_TAG: ${{ inputs.tag || 'google-tv' }}
       BEAM_ATV_API_LEVEL: ${{ inputs.api || '36' }}
+      BEAM_ATV_ABI: ${{ inputs.abi || 'x86' }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6

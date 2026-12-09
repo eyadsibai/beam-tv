@@ -22,7 +22,7 @@ BEAM_SONOS_arc=192.168.1.40
 | Setting | Default | Meaning |
 |---|---|---|
 | `BEAM_TV` | the first TV | The current TV, by name. In the environment (or `beam -t NAME`), it picks a TV for one command |
-| `BEAM_TV_<name>` | set by `beam setup` | A TV: `<kind> <address> [mac=...] [sonos=<speaker>]`, kind `lg`, `samsung`, `androidtv` or `dlna` (casting only). LG TVs are also found by mDNS if their address changes (when the MAC matches, so another LG TV isn't taken for this one); for others, reserve the TV's IP in your router or run `beam setup` again |
+| `BEAM_TV_<name>` | set by `beam setup` | A TV: `<kind> <address> [mac=...] [sonos=<speaker>]`, kind `lg`, `samsung`, `androidtv` or `dlna` (casting only). LG TVs are also found by mDNS if their address changes (when the MAC matches, so another LG TV isn't taken for this one); for others, reserve the TV's IP in your router or run `beam setup` again. An Android TV also takes `api_port=` and `pair_port=` when its remote isn't on 6466 and 6467 (the [test emulator](../CONTRIBUTING.md#the-android-tv-emulator) behind other local ports, say) |
 | `BEAM_SONOS_<name>` | set by `beam setup` | A Sonos speaker's address |
 | `BEAM_SONOS` | the TV's `sonos=` | Environment only (or `beam -s NAME`): a speaker by name or address for one command |
 | `BEAM_VIDEO_DIRS` | `~/Videos:~/Downloads:~/Movies` | Where the caster looks for videos |

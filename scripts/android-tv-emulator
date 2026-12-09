@@ -15,13 +15,13 @@
 # system image always comes from dl.google.com (nixpkgs doesn't carry the Google TV images), about
 # 1 GB to download and 9 GB unpacked.
 #
-# The Google TV image (system-images;android-36;google-tv;x86_64) ships the Android TV Remote
-# Service (com.google.android.tv.remote.service, in /product/priv-app/AtvRemoteService), the app
-# that answers Google's phone remote and Beam on ports 6466 and 6467. So does the android-tv image
-# of the same API level (BEAM_ATV_TAG=android-tv); Beam's CI tests the google-tv one.
+# The Google TV image (system-images;android-36;google-tv;x86) ships the Android TV Remote Service
+# (com.google.android.tv.remote.service, in /product/priv-app/AtvRemoteService), the app that
+# answers Google's phone remote and Beam on ports 6466 and 6467. The android-tv images carry it too
+# (BEAM_ATV_TAG=android-tv); Beam's CI tests the google-tv one.
 #
 # Settings (environment):
-#   BEAM_ATV_API_LEVEL=36  BEAM_ATV_TAG=google-tv  BEAM_ATV_ABI=x86_64 (arm64-v8a on Arm)
+#   BEAM_ATV_API_LEVEL=36  BEAM_ATV_TAG=google-tv  BEAM_ATV_ABI=x86 (arm64-v8a on Arm)
 #   BEAM_ATV_MEMORY=2048   the emulator's RAM in MB
 #   BEAM_ATV_CONSOLE_PORT=5584   the emulator's console port; its adb serial is emulator-<port>
 #   BEAM_ATV_API_PORT=6466 BEAM_ATV_PAIR_PORT=6467   the 127.0.0.1 ports the remote's ports appear on
@@ -34,7 +34,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CACHE="${BEAM_ATV_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/beam-atv-emulator}"
 API="${BEAM_ATV_API_LEVEL:-36}"
 TAG="${BEAM_ATV_TAG:-google-tv}"
-case "$(uname -m)" in arm64|aarch64) default_abi=arm64-v8a ;; *) default_abi=x86_64 ;; esac
+# x86, not x86_64: the remote service's APK carries 32-bit ARM code only, which the x86 image runs
+# through its ARM translation and the x86_64 image (64-bit only) refuses (it skips the app at boot).
+case "$(uname -m)" in arm64|aarch64) default_abi=arm64-v8a ;; *) default_abi=x86 ;; esac
 ABI="${BEAM_ATV_ABI:-$default_abi}"
 MEMORY="${BEAM_ATV_MEMORY:-2048}"
 CONSOLE_PORT="${BEAM_ATV_CONSOLE_PORT:-5584}"
@@ -284,7 +286,8 @@ cmd_start() {
   wait_for "$BOOT_TIMEOUT" "finished boot" booted
   adb shell settings put global stay_on_while_plugged_in 7 >/dev/null 2>&1 || true
   if [[ -z "$(remote_version)" ]]; then
-    die "this image has no Android TV Remote Service ($REMOTE_PKG); use the google-tv image"
+    adb logcat -d -s PackageManager 2>/dev/null | grep -i AtvRemoteService >&2 || true
+    die "the Android TV Remote Service ($REMOTE_PKG) isn't installed in this image ($TAG API $API $ABI)"
   fi
   wait_for 300 "remote service on ports 6466/6467" sh -c "'$0' _listening 6466 && '$0' _listening 6467"
   forward

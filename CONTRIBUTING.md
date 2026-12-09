@@ -33,3 +33,19 @@ python3 -B -m unittest discover -s tests -v
 CI also runs `shellcheck`, `ruff`, a QML syntax check, the checks `omarchy plugin validate` makes, a translation check, and an install/uninstall round-trip. The completion tests check every subcommand in each command's `--help` against the bash, fish and zsh completions, so a new subcommand needs adding to all three (they skip fish and zsh when those shells aren't installed; `tests/zsh_complete.zsh` drives zsh's completion on a pty). The skill test checks that every command [the agent skill](skills/beam/SKILL.md) mentions is in its tool's `--help`.
 
 Before opening a PR, also run `uvx ruff check .local/bin/{androidtv,cast,dlna,lgtv,samsungtv} .local/share/beam tests`.
+
+## The Android TV emulator
+
+`androidtv` can be tested against a real Google TV: Google's own TV system image in the Android emulator, which ships the Android TV Remote Service that Beam talks to. `scripts/android-tv-emulator` sets it up in `~/.cache/beam-atv-emulator` (nothing is installed system-wide, and your own `~/.android` isn't touched): with Nix, the emulator and adb come from nixpkgs' `androidenv`; without it, from Google's packages on dl.google.com. The first start downloads about 1.3 GB (the system image is about 1 GB of it) and unpacks to about 10 GB. It needs KVM (`/dev/kvm`), and the emulator takes about 3.5 GB of memory.
+
+```sh
+scripts/android-tv-emulator start            # add --headless for no window; prints the config line
+BEAM_EMULATOR=1 python3 -m pytest -v tests/emulator
+scripts/android-tv-emulator stop
+```
+
+The suite pairs the real `androidtv` with the emulator (it reads the code off the TV's screen with `scripts/android-tv-emulator pair-code`), then checks each command from inside the TV with adb: keys through the focused view and the activity in front, `app`, typing into a text field, volume and mute through the audio service, `off` and `on` through the power manager, `beam status --json`, and the bar remote's `pipe`. It uses a scratch config whose only TV is the emulator at 127.0.0.1, so it never reaches a TV on your network. Without `BEAM_EMULATOR=1` it's skipped.
+
+To try Beam by hand against it, add the line `start` prints (`BEAM_TV_emulator="androidtv 127.0.0.1"`) to your config and run `beam -t emulator tv pair`; the emulator shows the code. The remote's ports appear on 127.0.0.1:6466 and 6467; if those are taken, set `BEAM_ATV_API_PORT` and `BEAM_ATV_PAIR_PORT`, and the line gets `api_port=` and `pair_port=`. `scripts/android-tv-emulator adb ...` runs adb against the emulator, and `--help` lists the other settings.
+
+CI runs the suite in its own workflow (`.github/workflows/android-tv-emulator.yml`) on pull requests that touch `androidtv`, `beam`, `tvcommon.py` or the suite, and on demand.
