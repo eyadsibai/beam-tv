@@ -124,7 +124,7 @@ beam cast --folder --library jellyfin:5c0e…   # an episode, then the rest of i
 
 `--json` gives each item's `id`, `src` (what `beam cast` and `cast play` take: `library:<name>:<id>`), `title`, `year`, `show`, `season`, `episode`, `duration`, `position` (where you stopped), `subtitles`, `thumb` (a thumbnail Beam saved in `~/.cache/beam/thumbs`) and `stream` (the server's direct-play address, without the token).
 
-When the TV can play the file as it is, it fetches it from the server itself, so seeking is as quick as with a file of your own; anything else, and anything on an `https://` server (TVs' players rarely speak HTTPS), streams through Beam and is converted as for a link. External subtitles come along. Playing an item again resumes where you stopped in Beam, or else where the server says you stopped (Beam doesn't report your position back to the server). In the Cast window on Omarchy and the Mac, the switch above the search box picks *This computer* or a library (`l` on Omarchy), and the search goes to the server.
+When the TV can play the file as it is, it fetches it from the server itself, so seeking is as quick as with a file of your own; anything else, and anything from an `https://` server (TVs' players rarely speak HTTPS) or one added as `localhost`, streams through Beam and is converted as for a link. External subtitles come along. Playing an item again resumes where you stopped in Beam, or else where the server says you stopped (Beam doesn't report your position back to the server). In the Cast window on Omarchy and the Mac, the switch above the search box picks *This computer* or a library (`l` on Omarchy), and the search goes to the server.
 
 ### From your phone
 

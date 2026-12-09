@@ -27,6 +27,7 @@ import os
 import re
 import socket
 import sys
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -42,12 +43,17 @@ ITEM_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 TIMEOUT = 10          # seconds for each request to a server
 THUMB_WIDTH = 320
 RESUME_MIN, RESUME_TAIL = 30, 60   # as cast: resume only past 30s and more than 60s before the end
+MAX_SHOWS = 5         # shows a search opens up into their episodes
 CLIENT = "Beam"
 VERSION = "1"
 
 
 class LibraryError(Exception):
-    """Something to tell the user; never holds a token."""
+    """Something to tell the user; never holds a token. `status` is the HTTP status, if any."""
+
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
 
 
 # ---------- settings ----------
@@ -141,10 +147,11 @@ def request(url, headers=None, data=None, method=None, timeout=None, raw=False):
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
             raise LibraryError(f"{where} refused Beam's sign-in (HTTP {e.code}); "
-                               "set the library up again: beam library add ...") from None
+                               "set the library up again: beam library add ...", e.code) from None
         if e.code == 404:
-            raise LibraryError(f"{where} has no such item (HTTP 404)") from None
-        raise LibraryError(f"{where} answered HTTP {e.code}") from None
+            raise LibraryError(f"{where} has nothing at that address (HTTP 404); is the address right, "
+                               "and is it that kind of server?", 404) from None
+        raise LibraryError(f"{where} answered HTTP {e.code}", e.code) from None
     except TimeoutError:
         raise LibraryError(f"{where} didn't answer within {t:g}s") from None
     except urllib.error.URLError as e:
@@ -255,11 +262,16 @@ class Server:
                 return
             if not data:
                 return
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            tmp = f"{path}.{os.getpid()}.tmp"
-            with open(tmp, "wb") as f:
-                f.write(data)
-            os.replace(tmp, path)
+            tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+            try:  # a thumbnail that can't be saved is a row without one
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(tmp, "wb") as f:
+                    f.write(data)
+                os.replace(tmp, path)
+            except OSError:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp)
+                return
             row["thumb"] = path
 
         if want:
@@ -320,9 +332,12 @@ class Jellyfin(Server):
 
     def search(self, query, limit):
         hits = self.items(searchTerm=query, Limit=str(limit), IncludeItemTypes=self.TYPES + ",Series")
-        out = []
+        out, shows = [], 0
         for it in hits:
             if it.get("Type") == "Series":  # a show: its episodes, in order
+                shows += 1
+                if shows > MAX_SHOWS:
+                    continue
                 out += self.items(ParentId=it["Id"], IncludeItemTypes="Episode",
                                   SortBy="ParentIndexNumber,IndexNumber,SortName", Limit=str(limit))
             else:
@@ -429,15 +444,16 @@ class Plex(Server):
     def search(self, query, limit):
         hubs = (self.get("/hubs/search", {"query": query, "limit": str(limit), "includeCollections": "0"})
                 .get("MediaContainer") or {}).get("Hub") or []
-        out = []
+        out, shows = [], 0
         for hub in hubs:
             for m in hub.get("Metadata") or []:
                 if m.get("type") in ("movie", "episode", "clip"):
                     out.append(m)
-                elif m.get("type") == "show":  # a show: its episodes, in order
-                    out += self.metadata(f"/library/metadata/{m['ratingKey']}/allLeaves")
-                elif m.get("type") == "season":
-                    out += self.metadata(f"/library/metadata/{m['ratingKey']}/children")
+                elif m.get("type") in ("show", "season"):  # its episodes, in order
+                    shows += 1
+                    if shows <= MAX_SHOWS:
+                        leaves = "allLeaves" if m["type"] == "show" else "children"
+                        out += self.metadata(f"/library/metadata/{m['ratingKey']}/{leaves}")
         seen, rows = set(), []
         for m in out:
             if m.get("ratingKey") not in seen:
@@ -458,7 +474,12 @@ class Plex(Server):
         return [self.row(m) for m in out[:limit]]
 
     def lookup(self, item_id):
-        hits = self.metadata(f"/library/metadata/{item_id}")
+        try:
+            hits = self.metadata(f"/library/metadata/{item_id}")
+        except LibraryError as e:
+            if e.status != 404:
+                raise
+            hits = []
         if not hits:
             raise LibraryError(f"{self.name} has no item {item_id}")
         return hits[0]
@@ -687,10 +708,10 @@ def cmd_remove(args):
     if len(args) != 1:
         raise LibraryError("usage: beam library remove NAME")
     lib = pick(args[0])
+    tvcommon._require_editable(PREFIX + lib["name"])
     if lib.get("user"):  # a password sign-in made this token: end the session on the server too
         with contextlib.suppress(LibraryError):
             server(lib).logout()
-    tvcommon._require_editable(PREFIX + lib["name"])
     tvcommon.save_setting(PREFIX + lib["name"], None)
     with contextlib.suppress(FileNotFoundError):
         token_file(lib["name"]).unlink()

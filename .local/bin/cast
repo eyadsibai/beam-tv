@@ -37,6 +37,7 @@ CAST_HWENC (auto|vaapi|nvenc|videotoolbox|off; default: auto).
 import hashlib
 import http.server
 import importlib.util
+import ipaddress
 import json
 import os
 import queue
@@ -107,6 +108,20 @@ def is_url(s):
 
 def is_library(s):
     return (s or "").startswith(library.SRC_PREFIX)
+
+
+def tv_can_reach(url):
+    """Can the TV fetch this server address itself? Not over HTTPS (TVs' players rarely speak it),
+    and not at an address that means this machine (localhost) rather than the server on the LAN."""
+    u = urllib.parse.urlsplit(url)
+    if u.scheme != "http" or not u.hostname:
+        return False
+    if u.hostname.lower() in ("localhost", "localhost.localdomain") or u.hostname.lower().endswith(".localhost"):
+        return False
+    try:
+        return not ipaddress.ip_address(u.hostname).is_loopback
+    except ValueError:
+        return True  # a name: the LAN's DNS or mDNS
 
 
 def is_video(path):
@@ -821,8 +836,8 @@ class Player:
 
     def prepare_library(self, gen, item, tmpdir, from_start, resume):
         """A Jellyfin or Plex item. The TV fetches it from the server itself when it can play the
-        file as it is (and the server talks plain HTTP, which TVs' players need); otherwise ffmpeg
-        fetches it, with the token in a header, and converts it as for a link."""
+        file as it is (and can reach the server: see tv_can_reach); otherwise ffmpeg fetches it,
+        with the token in a header, and converts it as for a link."""
         self.note(gen, "Asking the library…")
         p = library.playable(item["src"])
         if not from_start and not resume:
@@ -841,7 +856,7 @@ class Player:
         info = p["info"]
         ok, v, a = direct_ok(info) if info else (False, None, None)
         common = {"title": p["title"], "duration": p["duration"], "subs": subs, "resume": resume}
-        if ok and not item.get("transcode") and p["tv_url"].startswith("http://"):
+        if ok and not item.get("transcode") and tv_can_reach(p["tv_url"]):
             return {"mode": "direct", "remote": (p["tv_url"], p["mime"]), **common}
         vp = video_plan(v, item.get("transcode"))
         stream = {"inputs": [(p["url"], p["headers"])], "live": False, **vp, "aargs": audio_args(a, item.get("transcode"))}

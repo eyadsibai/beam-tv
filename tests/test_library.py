@@ -415,6 +415,11 @@ class PlayableTests(LibraryTestCase):
         self.assertTrue(cast_mod.direct_ok(p["info"])[0])
         self.assertEqual((p["subs"]["url"], p["subs"]["format"]), (self.px.url + "/library/streams/5", "srt"))
 
+    def test_an_item_the_server_doesnt_have(self):
+        for src, msg in (("px:999", "px has no item 999"), ("jf:gone", "jf has no item gone")):
+            with self.subTest(src=src), self.assertRaisesRegex(library.LibraryError, msg):
+                library.playable(src)
+
     def test_item_names(self):
         self.assertEqual(library.to_src("jf:m1"), "library:jf:m1")
         self.assertEqual(library.parse_src("library:px:100")[1], "100")
@@ -477,7 +482,8 @@ class CastLibraryTests(LibraryTestCase):
                 return kind, a, b
 
     def test_direct_play_hands_the_tv_the_servers_url(self):
-        prep = self.prepare("library:jf:m1")
+        with mock.patch.object(cast_mod, "tv_can_reach", return_value=True):  # the stub stands in for a LAN server
+            prep = self.prepare("library:jf:m1")
         self.assertEqual((prep["mode"], prep["resume"], prep["title"]), ("direct", 600, "Arrival (2016)"))
         self.assertTrue(prep["subs"].endswith(".srt"))
         self.player.prepared(self.player.gen, prep)
@@ -499,11 +505,19 @@ class CastLibraryTests(LibraryTestCase):
         self.assertIn(url, cmd)
         self.assertFalse(any(TOKEN in a for a in cmd if a != cmd[cmd.index("-headers") + 1]))
 
-    def test_transcode_and_https_go_through_ffmpeg(self):
-        self.assertEqual(self.prepare("library:jf:m1", transcode=True)["mode"], "stream")
+    def test_transcode_https_and_localhost_go_through_ffmpeg(self):
+        self.assertEqual(self.prepare("library:jf:m1")["mode"], "stream")  # the stub is on 127.0.0.1
+        with mock.patch.object(cast_mod, "tv_can_reach", return_value=True):
+            self.assertEqual(self.prepare("library:jf:m1", transcode=True)["mode"], "stream")
         p = library.playable("library:jf:m1") | {"tv_url": "https://jf.example/Videos/m1/stream.mkv?ApiKey=x"}
         with mock.patch.object(library, "playable", return_value=p):
             self.assertEqual(self.prepare("library:jf:m1")["mode"], "stream")
+
+    def test_the_tv_fetches_only_a_lan_address_over_http(self):
+        for url, ok in (("http://192.168.1.10:8096/x", True), ("http://media.lan/x", True), ("https://jf.example/x", False),
+                        ("http://localhost:8096/x", False), ("http://127.0.0.1:8096/x", False), ("http://[::1]:8096/x", False)):
+            with self.subTest(url=url):
+                self.assertEqual(cast_mod.tv_can_reach(url), ok)
 
     def test_a_server_error_is_the_players_message(self):
         item = self.player.make_item("library:jf:gone", {})
