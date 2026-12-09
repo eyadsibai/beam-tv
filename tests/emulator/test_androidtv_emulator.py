@@ -6,10 +6,10 @@ import json
 import os
 import pathlib
 import re
-import select
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 
 import pytest
@@ -122,22 +122,61 @@ def home():
     wait_until("the home screen", lambda: resumed() and resumed() != "com.android.tv.settings")
 
 
+class Live:
+    """A running command whose output is collected as it comes (a thread reads the pipe, so
+    nothing waits on Python's buffering)."""
+
+    def __init__(self, argv, env):
+        self.p = subprocess.Popen(argv, env=env | {"PYTHONUNBUFFERED": "1"}, stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.out, self.err = b"", b""
+        for name in ("out", "err"):
+            threading.Thread(target=self._read, args=(name,), daemon=True).start()
+
+    def _read(self, name):
+        pipe = self.p.stdout if name == "out" else self.p.stderr
+        while chunk := os.read(pipe.fileno(), 4096):
+            setattr(self, name, getattr(self, name) + chunk)
+
+    def text(self):
+        return self.out.decode(errors="replace")
+
+    def wait_for(self, what, pred, timeout=60):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if pred(self.text()):
+                return
+            if self.p.poll() is not None:
+                time.sleep(0.3)  # the last output
+                if pred(self.text()):
+                    return
+                break
+            time.sleep(0.2)
+        raise AssertionError(f"no {what}; stdout: {self.text()!r} stderr: {self.err.decode(errors='replace')!r}")
+
+    def send(self, line):
+        self.p.stdin.write(line.encode() + b"\n")
+        self.p.stdin.flush()
+
+    def finish(self, timeout=30):
+        self.p.stdin.close()
+        self.p.wait(timeout=timeout)
+        time.sleep(0.3)
+        return self.p.returncode
+
+
 @pytest.fixture(scope="session")
 def paired(env):
     """Pair once, reading the code off the emulator's screen as a person would."""
     if wakefulness() != "Awake":
         shell("input keyevent KEYCODE_WAKEUP")
-    p = subprocess.Popen([str(BIN / "androidtv"), "pair"], env=env, stdin=subprocess.PIPE,
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=0)
-    out, end = "", time.monotonic() + 60
-    while "code:" not in out:
-        assert time.monotonic() < end and p.poll() is None, f"no code prompt: {out} {p.stderr.read() if p.poll() is not None else ''}"
-        if select.select([p.stdout], [], [], 1)[0]:
-            out += p.stdout.read(1)
+    p = Live([str(BIN / "androidtv"), "pair"], env)
+    p.wait_for("code prompt", lambda o: "code:" in o, timeout=180)  # the first run fetches its libraries
     code = run([str(EMULATOR), "pair-code", "30"], os.environ.copy(), timeout=60).stdout.strip()
     assert re.fullmatch(r"[0-9A-F]{6}", code), code
-    rest, err = p.communicate(code + "\n", timeout=60)
-    assert p.returncode == 0 and "paired." in rest, f"{out}{rest}\n{err}"
+    p.send(code)
+    p.wait_for("paired.", lambda o: "paired." in o)
+    assert p.finish() == 0, p.text()
     conf = (pathlib.Path(env["XDG_CONFIG_HOME"]) / "beam" / "config").read_text()
     assert "BEAM_TV=emulator" in conf, conf  # pairing kept the emulator's entry
     return env
@@ -222,34 +261,24 @@ def test_pipe(paired):
     """The bar remote's session: ready, then the power and the app, then keys as they come."""
     atv(paired, "app", "Settings")
     wait_until("Settings in front", lambda: resumed() == "com.android.tv.settings")
-    p = subprocess.Popen([str(BIN / "androidtv"), "pipe"], env=paired, stdin=subprocess.PIPE,
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    events = []
+    p = Live([str(BIN / "androidtv"), "pipe"], paired)
 
-    def read_until(pred, timeout=20):
-        end = time.monotonic() + timeout
-        while time.monotonic() < end:
-            if select.select([p.stdout], [], [], 0.5)[0]:
-                line = p.stdout.readline()
-                if not line:
-                    break
-                events.append(json.loads(line))
-                if pred(events[-1]):
-                    return events[-1]
-        raise AssertionError(f"pipe: no such event; got {events}")
+    def events():
+        return [json.loads(line) for line in p.text().split("\n")[:-1] if line.strip()]
+
+    def seen(pred):
+        return lambda _out: any(pred(e) for e in events())
 
     try:
-        read_until(lambda e: e.get("ready"))
-        read_until(lambda e: e.get("power") == "Active")
-        read_until(lambda e: e.get("app") == "com.android.tv.settings")
-        p.stdin.write("key HOME\n")
-        p.stdin.flush()
-        read_until(lambda e: e.get("app") not in (None, "com.android.tv.settings"))
+        p.wait_for("ready", seen(lambda e: e.get("ready")))
+        p.wait_for("power Active", seen(lambda e: e.get("power") == "Active"))
+        p.wait_for("app Settings", seen(lambda e: e.get("app") == "com.android.tv.settings"))
+        p.send("key HOME")
+        p.wait_for("another app after HOME", seen(lambda e: e.get("app") not in (None, "com.android.tv.settings")))
         wait_until("HOME from the pipe", lambda: resumed() != "com.android.tv.settings")
     finally:
-        p.stdin.close()
-        p.wait(timeout=15)
-    assert p.returncode == 0, p.stderr.read()
+        rc = p.finish()
+    assert rc == 0, p.err
 
 
 def test_off_and_on(paired):

@@ -329,35 +329,39 @@ cmd_status() {
   config_line
 }
 
-# The pairing code the TV shows, read from the screen's view tree.
-cmd_pair_code() {
-  local end=$((SECONDS + ${1:-30})) xml code
-  while ((SECONDS < end)); do
-    if adb shell uiautomator dump /data/local/tmp/beam-ui.xml >/dev/null 2>&1 &&
-      xml="$(adb exec-out cat /data/local/tmp/beam-ui.xml 2>/dev/null)" && [[ $xml == *"<hierarchy"* ]]; then
-      if code="$(python3 -I -c '
-import re, sys, xml.etree.ElementTree as ET
-raw = sys.stdin.read()
-raw = raw[raw.index("<?xml"):raw.rindex("</hierarchy>") + len("</hierarchy>")]
-texts = [n.get("text", "").strip() for n in ET.fromstring(raw).iter("node")]
+# The pairing code the TV shows, read from the screen's view tree. The pairing dialog is a window
+# over the app in front, so every window is dumped (--windows, Android 13+), then the front one.
+code_in_dump() {
+  python3 -I -c '
+import html, re, sys
+texts = [html.unescape(t).strip() for t in re.findall(r"\btext=\"([^\"]*)\"", sys.stdin.read())]
 texts = [t for t in texts if t]
 for t in texts:  # the code in one view
-    if re.fullmatch(r"[0-9A-Fa-f]{6}", t.replace(" ", "")):
-        print(t.replace(" ", "").upper()); sys.exit()
+    if re.fullmatch(r"[0-9A-F]{6}", t.replace(" ", "")):
+        sys.exit(print(t.replace(" ", "")))
 run = ""  # or one character per view
 for t in texts:
-    run = run + t if re.fullmatch(r"[0-9A-Fa-f]", t) else ""
+    run = run + t if re.fullmatch(r"[0-9A-F]", t) else ""
     if len(run) == 6:
-        print(run.upper()); sys.exit()
+        sys.exit(print(run))
 sys.exit(1)
-' <<<"$xml")"; then
+'
+}
+
+cmd_pair_code() {
+  local end=$((SECONDS + ${1:-30})) code opt
+  while ((SECONDS < end)); do
+    for opt in --windows ""; do
+      # shellcheck disable=SC2086 # $opt is one flag or none
+      adb shell uiautomator dump $opt /data/local/tmp/beam-ui.xml >/dev/null 2>&1 || continue
+      if code="$(adb exec-out cat /data/local/tmp/beam-ui.xml 2>/dev/null | code_in_dump)"; then
         echo "$code"
         return 0
       fi
-    fi
+    done
     sleep 1
   done
-  die "no pairing code on the screen (is a pairing running? see: $0 adb shell uiautomator dump)"
+  die "no pairing code on the screen (is a pairing running? see: $0 adb shell uiautomator dump --windows)"
 }
 
 usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; }
