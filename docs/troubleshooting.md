@@ -9,7 +9,7 @@ Start with `beam doctor`: it checks everything once, without touching the TV, an
 | `TV at … not reachable` | The TV is off or in deep standby: `beam tv on` (needs Wake-on-LAN enabled in the TV's network settings, and one successful connection so the MAC is known) |
 | `can't find the TV (LGwebOSTV.local)` | Install/start `avahi-daemon`, or run `beam setup <tv-ip>` |
 | Pairing prompt times out | Accept it on the TV within 2 minutes; `beam tv pair` asks again |
-| The TV can't load a cast video | Your firewall blocks the TV: `beam firewall` (ufw), or allow TCP/UDP 8765 from the TV's IP |
+| The TV can't load a cast video | Your firewall blocks the TV: `beam firewall` (ufw), or allow TCP/UDP 8765 from the TV's IP. ufw uses the first rule that matches, so if `beam doctor` says an earlier rule blocks the TV, delete that rule (`sudo ufw status numbered`) or put the allow first: `sudo ufw insert 1 allow from <tv ip> to any port 8765` |
 | Video stutters or won't play | `beam cast --transcode <file>`; check `CAST_HWENC` and that `ffmpeg -encoders` lists `hevc_vaapi`/`hevc_nvenc` |
 | `gridtype` presses the wrong keys | The app's letter-grid layout changed; open an issue with a screenshot from `beam tv shot` (the layouts live in `.local/share/beam/lggrid.py`) |
 | Moonlight disappeared from the TV | Developer Mode expired, and the TV removed the apps installed through it: re-enable it in the LG Developer app, [install Moonlight again](wireless-screen.md#one-time-setup-lg) (step 3), then set up [the renewal timer](wireless-screen.md#keeping-lg-developer-mode-alive) |

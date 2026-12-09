@@ -11,10 +11,10 @@ the fix, and exits 1 when any check failed. --json prints {"ok", "checks": [...]
 """
 
 import concurrent.futures
+import ipaddress
 import json
 import os
 import pathlib
-import re
 import shutil
 import socket
 import subprocess
@@ -64,8 +64,9 @@ def is_linux():
 
 
 def cast_socket():
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/cast-{os.getuid()}"
-    return pathlib.Path(runtime) / "cast" / "control.sock"
+    """Where cast listens: the same folder cast itself uses. SystemExit when that folder
+    isn't safe to use (cast refuses it too)."""
+    return pathlib.Path(tvcommon.runtime_dir("cast")) / "control.sock"
 
 
 def ufw_rules():
@@ -124,7 +125,12 @@ def check_config(r):
     if conf.exists() and not os.access(conf, os.R_OK):
         r.add("config", FAIL, "config", f"{conf} isn't readable", f"chmod u+r {conf}")
         return {}, {}, {}
-    s = tvcommon.settings()
+    # Without migrating: that writes, and the doctor changes nothing
+    s = tvcommon.settings(migrate_first=False)
+    if tvcommon.needs_migration():
+        r.add("config", WARN, "old settings", "~/.config/media, lgtv or samsungtv haven't been brought over to "
+              f"{tvcommon.config_dir()} yet, so what's below may be missing TVs or keys",
+              "beam tvs   (copies them over once; the old files stay)")
     tvs, spk = tvcommon.tvs(s), tvcommon.speakers(s)
     if not tvs:
         r.add("config", FAIL, "a TV", f"no TV set up in {conf}", "beam setup")
@@ -213,10 +219,59 @@ def check_speakers(r, spk, answered):
                   "check it's on this network; beam setup finds a new address")
 
 
+def _ufw_field(value, want):
+    """Does a ufw rule's port or address field match `want`? True, False, or None when
+    this can't tell (an interface, an app profile, a name instead of an address)."""
+    if value in ("any", "0.0.0.0/0") or value == want:
+        return True
+    if isinstance(want, int):   # a port: 8765, 8000:9000 or 80,443,8000:9000
+        try:
+            return any(int(a) <= want <= int(b or a) for a, _, b in (part.partition(":") for part in value.split(",")))
+        except ValueError:
+            return None
+    try:
+        return ipaddress.ip_address(want) in ipaddress.ip_network(value, strict=False)
+    except ValueError:
+        return None
+
+
+def ufw_verdict(rules, host, port, allows_only=False):
+    """What ufw does with the TV fetching from our port, from /etc/ufw/user.rules: "allow",
+    "deny", or None when the rules can't settle it. ufw applies the first rule that
+    matches, so an earlier deny wins over a later allow; with none, its default (deny).
+    allows_only=True leaves the deny and reject rules out: is there an allow at all?"""
+    for line in rules.splitlines():
+        if not line.startswith("### tuple ### "):
+            continue
+        f = [w for w in line.split()[3:] if not w.startswith("comment=")]
+        if len(f) < 7 or f[0].startswith("route:"):
+            continue  # forwarding, not traffic to this machine
+        action, proto, dport, dst, sport, src, direction = f[0], f[1], f[2], f[3], f[4], f[5], f[-1]
+        action = action.split("_")[0]   # allow_log, deny_log-all: logging doesn't change the verdict
+        if allows_only and action not in ("allow", "limit"):
+            continue
+        if not direction.startswith("in") or proto not in ("any", "tcp"):
+            continue
+        matches = [_ufw_field(src, host), _ufw_field(dport, int(port)) if str(port).isdecimal() else None]
+        if False in matches:
+            continue
+        # Anything narrower than "from the TV to our port" (an interface, one of our
+        # addresses, the TV's source port, an app profile) may or may not apply
+        if None in matches or direction != "in" or len(f) != 7 or dst != "0.0.0.0/0" or sport != "any":
+            return None
+        return "allow" if action in ("allow", "limit") else "deny"
+    return "deny"
+
+
 def check_casting(r, s, tvs):
-    sock = cast_socket()
+    try:
+        sock = cast_socket()
+    except SystemExit as e:
+        r.add("casting", FAIL, "cast service", str(e).partition(": ")[2] or str(e),
+              "remove that folder, or set XDG_RUNTIME_DIR")
+        sock = None
     up = False
-    if sock.exists():
+    if sock and sock.exists():
         c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         c.settimeout(TIMEOUT)
         try:
@@ -226,7 +281,8 @@ def check_casting(r, s, tvs):
             pass
         finally:
             c.close()
-    r.add("casting", OK, "cast service", "running" if up else "not running; it starts with the next cast")
+    if sock:
+        r.add("casting", OK, "cast service", "running" if up else "not running; it starts with the next cast")
     if not is_linux():
         return
     rules = ufw_rules()
@@ -243,10 +299,18 @@ def check_casting(r, s, tvs):
         host = tv.get("host")
         if not host:
             continue
-        allowed = (f"allow any any 0.0.0.0/0 any {host} in" in rules
-                   or re.search(rf"### tuple ### allow any {re.escape(port)} 0\.0\.0\.0/0 any {re.escape(host)} in", rules))
-        if allowed:
+        verdict = ufw_verdict(rules, host, port)
+        allowing = ufw_verdict(rules, host, port, allows_only=True) == "allow"
+        if verdict == "allow":
             r.add("casting", OK, f"firewall lets {name} in")
+        elif verdict is None:
+            r.add("casting", WARN, f"firewall lets {name} in",
+                  f"can't tell from ufw's rules whether {host} may fetch what's cast (port {port})",
+                  "sudo ufw status numbered   (the first rule that matches wins)")
+        elif allowing:
+            r.add("casting", FAIL, f"firewall lets {name} in",
+                  f"an earlier ufw rule blocks {host} from fetching what's cast (port {port}), before the one that allows it",
+                  f"sudo ufw status numbered, then delete that rule or: sudo ufw insert 1 allow from {host} to any port {port}")
         else:
             r.add("casting", FAIL, f"firewall lets {name} in", f"ufw blocks {host} from fetching what's cast (port {port})",
                   f"beam -t {name} firewall")
@@ -274,7 +338,8 @@ def check_screen(r, s, tvs):
         name = tv["name"]
         if not (keys / f"{name}.lg-devmode-token").is_file():
             r.add("screen", WARN, f"developer mode on {name}",
-                  "no Developer Mode token saved, so the session (and Moonlight) expires after 50 hours",
+                  "no Developer Mode token saved, so Beam can't renew the session automatically; "
+                  "when it runs out, the TV removes Moonlight",
                   f"beam -t {name} devmode fetch")
             continue
         if not which("lgtv"):
@@ -282,11 +347,17 @@ def check_screen(r, s, tvs):
             continue
         # Asks LG's server, not the TV, how long the session has left
         rc, out = run(["lgtv", "devmode", "status"], timeout=20, env={"BEAM_TV": name})
+        last = (out.splitlines() or [""])[-1]
         if rc == 0:
-            r.add("screen", OK, f"developer mode on {name}", out.splitlines()[-1] if out else "")
-        else:
-            r.add("screen", FAIL, f"developer mode on {name}", (out.splitlines() or ["LG refused the token"])[-1],
+            r.add("screen", OK, f"developer mode on {name}", last)
+        elif rc is not None and "LG refused" in out:
+            # LG's server answered and turned the token down: the session is gone
+            r.add("screen", FAIL, f"developer mode on {name}", last,
                   f"turn Developer Mode on again on the TV, reinstall Moonlight, then: beam -t {name} devmode fetch")
+        else:
+            # Timed out, or couldn't reach LG: that says nothing about the session
+            r.add("screen", WARN, f"developer mode on {name}",
+                  f"couldn't check the session with LG ({last or 'no answer'})", "try again later: beam doctor")
     r.add("screen", SKIP, "moonlight on the TV", "can't be checked from here; beam screen says if it's missing")
 
 

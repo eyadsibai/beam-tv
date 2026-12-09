@@ -14,6 +14,7 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / ".local" / "share" / "beam"))
 import doctor  # noqa: E402
+import tvcommon  # noqa: E402
 
 CONFIG = """BEAM_TV=living_room
 BEAM_TV_living_room="lg 192.0.2.10 mac=aa:bb:cc:dd:ee:ff sonos=arc"
@@ -49,7 +50,9 @@ class DoctorTests(unittest.TestCase):
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
-        os.environ.pop("BEAM_TV", None)
+        # What the checks read from the environment: the developer's shell mustn't leak in
+        for name in ("BEAM_TV", "BEAM_SONOS", "DLNA_PORT"):
+            os.environ.pop(name, None)
 
     def fake_run(self, argv, timeout=10, env=None):
         self.calls.append((argv, env))
@@ -163,6 +166,47 @@ class DoctorTests(unittest.TestCase):
         self.rules = None
         self.assertEqual(self.status("casting", "firewall"), doctor.SKIP)
 
+    def test_firewall_first_matching_rule_wins(self):
+        self.write('BEAM_TV_tv="lg 192.0.2.10"\n')
+        allow = "### tuple ### allow any 8765 0.0.0.0/0 any 192.0.2.10 in\n"
+        # A deny that covers the TV, before the allow: blocked, and adding another allow won't help
+        self.rules = "### tuple ### deny any any 0.0.0.0/0 any 192.0.2.0/24 in\n" + allow
+        c = self.checks()[("casting", "firewall lets tv in")]
+        self.assertEqual(c["status"], doctor.FAIL)
+        self.assertIn("earlier", c["detail"])
+        self.assertIn("ufw insert 1 allow from 192.0.2.10 to any port 8765", c["fix"])
+        self.rules = "### tuple ### reject_log tcp 8000:9000 0.0.0.0/0 any 0.0.0.0/0 in\n" + allow
+        self.assertEqual(self.status("casting", "firewall lets tv in"), doctor.FAIL)
+        # After the allow, or for something else, a deny doesn't matter
+        for other in ("### tuple ### deny any 8765 0.0.0.0/0 any 192.0.2.99 in\n",
+                      "### tuple ### deny any 22 0.0.0.0/0 any 0.0.0.0/0 in\n",
+                      "### tuple ### deny udp 8765 0.0.0.0/0 any 192.0.2.10 in\n",
+                      "### tuple ### deny any 8765 0.0.0.0/0 any 192.0.2.10 out\n",
+                      "### tuple ### route:deny any 8765 0.0.0.0/0 any 192.0.2.10 in\n"):
+            self.rules = other + allow
+            self.assertEqual(self.status("casting", "firewall lets tv in"), doctor.OK, other)
+        self.rules = allow + "### tuple ### deny any any 0.0.0.0/0 any 192.0.2.10 in\n"
+        self.assertEqual(self.status("casting", "firewall lets tv in"), doctor.OK)
+        # Ranges, lists and subnets that cover the TV and port, with logging, allow it too
+        self.rules = "### tuple ### allow_log tcp 80,8000:9000 0.0.0.0/0 any 192.0.2.0/24 in\n"
+        self.assertEqual(self.status("casting", "firewall lets tv in"), doctor.OK)
+
+    def test_firewall_unverified_when_the_rules_cant_settle_it(self):
+        self.write('BEAM_TV_tv="lg 192.0.2.10"\n')
+        allow = "### tuple ### allow any 8765 0.0.0.0/0 any 192.0.2.10 in\n"
+        for first in ("### tuple ### deny any 8765 0.0.0.0/0 any 192.0.2.10 in_eth0\n",   # one interface
+                      "### tuple ### deny any 8765 192.0.2.5 any 192.0.2.10 in\n",        # one of our addresses
+                      "### tuple ### deny any 8765 0.0.0.0/0 5000 192.0.2.10 in\n",       # the TV's source port
+                      "### tuple ### deny tcp 8765 0.0.0.0/0 any 0.0.0.0/0 Beam - in\n"):  # an app profile
+            self.rules = first + allow
+            c = self.checks()[("casting", "firewall lets tv in")]
+            self.assertEqual(c["status"], doctor.WARN, first)
+            self.assertIn("can't tell", c["detail"])
+        # A TV saved by name, not address: a rule for an address may or may not be it
+        self.write('BEAM_TV_tv="lg LGwebOSTV.local"\n')
+        self.rules = allow
+        self.assertEqual(self.status("casting", "firewall lets tv in"), doctor.WARN)
+
     def test_firewall_follows_dlna_port(self):
         self.write('BEAM_TV_tv="lg 192.0.2.10"\nDLNA_PORT=9000\n')
         self.rules = "### tuple ### allow any 9000 0.0.0.0/0 any 192.0.2.10 in\n"
@@ -175,12 +219,39 @@ class DoctorTests(unittest.TestCase):
         self.write('BEAM_TV_tv="lg 192.0.2.10"\n')
         self.assertIn("not running", self.checks()[("casting", "cast service")]["detail"])
         sock = doctor.cast_socket()
-        sock.parent.mkdir(parents=True)
+        # Where cast itself listens
+        self.assertEqual(sock, pathlib.Path(tvcommon.runtime_dir("cast"), "control.sock"))
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.addCleanup(srv.close)
         srv.bind(str(sock))
         srv.listen(1)
         self.assertEqual(self.checks()[("casting", "cast service")]["detail"], "running")
+
+    def test_an_unsafe_cast_folder_is_reported(self):
+        self.write('BEAM_TV_tv="lg 192.0.2.10"\n')
+        run = pathlib.Path(self.tmp.name, "run")
+        run.mkdir()
+        (run / "cast").write_text("not a folder")
+        c = self.checks()[("casting", "cast service")]
+        self.assertEqual(c["status"], doctor.FAIL)
+        self.assertIn("isn't a directory", c["detail"])
+
+    def test_old_settings_are_reported_not_migrated(self):
+        # An old layout that any other beam command would copy over (and write a marker for)
+        old = pathlib.Path(self.tmp.name, "config", "media")
+        old.mkdir()
+        (old / "config").write_text("MEDIA_TV=lg\n")
+        self.write()
+        settings = sorted(pathlib.Path(self.tmp.name, d) for d in ("config", "state"))
+        before = sorted(p for d in settings for p in d.rglob("*"))
+        checks = self.checks()
+        self.assertEqual(sorted(p for d in settings for p in d.rglob("*")), before)
+        self.assertFalse(pathlib.Path(self.tmp.name, "state").exists())   # no migration marker
+        c = checks[("config", "old settings")]
+        self.assertEqual(c["status"], doctor.WARN)
+        self.assertIn("beam tvs", c["fix"])
+        # The config's own settings are still read, as before
+        self.assertEqual(checks[("config", "commands go to")]["detail"], "living_room")
 
     def test_screen_is_linux_and_lg_only(self):
         self.write('BEAM_TV_tv="lg 192.0.2.10"\n')
@@ -193,7 +264,10 @@ class DoctorTests(unittest.TestCase):
     def test_developer_mode(self):
         self.write('BEAM_TV_tv="lg 192.0.2.10"\n')
         self.tools |= {"sunshine", "hyprctl", "lgtv"}
-        self.assertEqual(self.status("screen", "developer mode on tv"), doctor.WARN)
+        c = self.checks()[("screen", "developer mode on tv")]
+        self.assertEqual(c["status"], doctor.WARN)
+        self.assertIn("can't renew", c["detail"])
+        self.assertNotIn("hours", c["detail"])  # how long a session lasts isn't ours to say
         self.assertEqual(self.calls, [])  # nothing asked without a token
         self.key("tv.lg-devmode-token")
         c = self.checks()[("screen", "developer mode on tv")]
@@ -204,6 +278,20 @@ class DoctorTests(unittest.TestCase):
         c = self.checks()[("screen", "developer mode on tv")]
         self.assertEqual(c["status"], doctor.FAIL)
         self.assertIn("reinstall Moonlight", c["fix"])
+
+    def test_developer_mode_unchecked_is_not_expired(self):
+        self.write('BEAM_TV_tv="lg 192.0.2.10"\n')
+        self.tools |= {"sunshine", "hyprctl", "lgtv"}
+        self.key("tv.lg-devmode-token")
+        for result in ((None, "Command '['lgtv']' timed out after 20 seconds"),
+                       (1, "lgtv: couldn't reach developer.lge.com (timed out)"),
+                       (1, "")):
+            self.devmode = result
+            c = self.checks()[("screen", "developer mode on tv")]
+            self.assertEqual(c["status"], doctor.WARN, result)
+            self.assertIn("couldn't check", c["detail"])
+            self.assertIn("try again", c["fix"])
+            self.assertNotIn("reinstall", c["fix"])
 
     def test_only_read_only_commands_run(self):
         self.write()
