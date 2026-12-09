@@ -91,7 +91,7 @@ Casting works with most smart TVs, even ones Beam has no remote for, and plays i
 - **A queue that survives restarts**, and it resumes where you stopped.
 - **Subtitles** from `.srt` files or the video itself.
 - **Web links**: YouTube and most video sites, not just files.
-- **Plays almost any video**: formats TVs commonly can't play are converted as they stream, up to 4K, on your graphics card when there is one. If a file still won't play, `beam cast --transcode` converts it anyway.
+- **Plays almost any video**: formats TVs commonly can't play are converted as they stream, up to 4K, on your graphics card when it can encode video, and on the processor otherwise. If a file still won't play, `beam cast --transcode` converts it anyway.
 
 <p align="center">
   <img src="assets/mac-cast.png" width="640" alt="Beam's Cast window on a Mac: a video library with thumbnails, now playing and the queue">
@@ -147,7 +147,7 @@ Only the bar widget needs Omarchy. Pick the parts that match your setup:
 | You have | What works |
 |---|---|
 | Any Linux and an LG, Samsung or Android/Google TV on your network | The remote, volume, apps, YouTube, scenes |
-| …plus `ffmpeg` | Casting files and links (most smart TVs) |
+| …plus `ffmpeg`, and `yt-dlp` for links | Casting files and links (most smart TVs) |
 | …plus Sunshine, and Moonlight on an LG TV (needs LG Developer Mode) | `beam screen mirror`; with Hyprland also `beam screen extend` ([setup](#the-tv-as-a-wireless-screen)) |
 | …plus any desktop with MPRIS (GNOME, KDE, Hyprland with playerctl) | Media keys and the desktop's player widget control the TV (`beam mpris`) |
 | …plus Omarchy (4.6 or newer) | The `eyad.beam` bar widget, the remote and caster windows, the TV submenu |
