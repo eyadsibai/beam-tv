@@ -81,6 +81,7 @@ DIRECT_AUDIO = {"aac", "ac3", "eac3", "mp3", "opus", "vorbis", "mp2"}
 TS_AUDIO = {"aac", "ac3", "eac3", "mp3", "mp2"}  # audio the TV plays when copied into the stream
 TEXT_SUBS = {"subrip", "ass", "ssa", "webvtt", "mov_text", "text"}
 RESUME_MIN, RESUME_TAIL = 30, 60  # resume only past 30s and more than 60s before the end
+WATCH_SEND_TIMEOUT = 2  # seconds a watcher may take to read a state line before it's dropped
 
 
 def die(msg):
@@ -186,6 +187,14 @@ def sw_video_args():
             "-pix_fmt", "yuv420p", "-profile:v", "high", "-vf", "scale='min(1920,iw)':-2"]
 
 
+def _encoder_works(cmd):
+    """One hardware encoder probe; a hung or missing ffmpeg counts as no encoder."""
+    try:
+        return run(cmd, timeout=5).returncode == 0
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+
+
 def hw_encoder():
     """Probe once for a working GPU encoder (VideoToolbox, NVENC or VA-API); None when software should be used."""
     global _hw_cached
@@ -199,14 +208,12 @@ def hw_encoder():
         src = ["-f", "lavfi", "-i", "color=c=black:s=128x128:d=0.1", "-frames:v", "1"]
         if pref in ("auto", "videotoolbox") and sys.platform == "darwin":
             for enc in ("hevc_videotoolbox", "h264_videotoolbox"):
-                r = run(["ffmpeg", "-hide_banner", "-loglevel", "error", *src, "-c:v", enc, "-f", "null", "-"], timeout=5)
-                if r.returncode == 0:
+                if _encoder_works(["ffmpeg", "-hide_banner", "-loglevel", "error", *src, "-c:v", enc, "-f", "null", "-"]):
                     found = ("videotoolbox", enc, None)
                     break
         if found is None and pref in ("auto", "nvenc") and os.path.exists("/dev/nvidia0"):
             for enc in ("hevc_nvenc", "h264_nvenc"):
-                r = run(["ffmpeg", "-hide_banner", "-loglevel", "error", *src, "-c:v", enc, "-f", "null", "-"], timeout=5)
-                if r.returncode == 0:
+                if _encoder_works(["ffmpeg", "-hide_banner", "-loglevel", "error", *src, "-c:v", enc, "-f", "null", "-"]):
                     found = ("nvenc", enc, None)
                     break
         if found is None and pref in ("auto", "vaapi"):
@@ -218,9 +225,8 @@ def hw_encoder():
                 nodes = []
             for dev in nodes:
                 for enc in ("hevc_vaapi", "h264_vaapi"):
-                    r = run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-vaapi_device", dev,
-                             *src, "-vf", "format=nv12,hwupload", "-c:v", enc, "-f", "null", "-"], timeout=5)
-                    if r.returncode == 0:
+                    if _encoder_works(["ffmpeg", "-hide_banner", "-loglevel", "error", "-vaapi_device", dev, *src,
+                                       "-vf", "format=nv12,hwupload", "-c:v", enc, "-f", "null", "-"]):
                         found = ("vaapi", enc, dev)
                         break
                 if found:
@@ -283,14 +289,20 @@ def find_subs(path, info, tmpdir):
         src = os.path.join(d, n)
         if n.lower().endswith(".srt"):
             return src
-        if run(["ffmpeg", "-v", "error", "-y", "-i", src, out], timeout=30).returncode == 0:
-            return out
+        try:
+            if run(["ffmpeg", "-v", "error", "-y", "-i", src, out], timeout=30).returncode == 0:
+                return out
+        except (subprocess.TimeoutExpired, OSError):
+            pass  # try the next one
     tracks = [s for s in info.get("streams", []) if s.get("codec_type") == "subtitle" and s.get("codec_name") in TEXT_SUBS]
     if not tracks:
         return None
     pick = next((s for s in tracks if s.get("disposition", {}).get("default")), tracks[0])
-    r = run(["ffmpeg", "-v", "error", "-y", "-i", path, "-map", f"0:{pick['index']}", "-f", "srt", out], timeout=120)
-    return out if r.returncode == 0 and os.path.getsize(out) > 0 else None
+    try:  # a slow or failed extraction plays the video without subtitles
+        r = run(["ffmpeg", "-v", "error", "-y", "-i", path, "-map", f"0:{pick['index']}", "-f", "srt", out], timeout=120)
+        return out if r.returncode == 0 and os.path.getsize(out) > 0 else None
+    except (subprocess.TimeoutExpired, OSError):
+        return None
 
 
 def resolve_link(url):
@@ -394,7 +406,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def serve(self, body):
         # Listening on all interfaces (the LAN address can change while the daemon runs),
         # so only the TV we're casting to, and this machine, may fetch anything.
-        allowed = {"127.0.0.1", "::1"} | ({PLAYER.host} if PLAYER and PLAYER.host else set())
+        allowed = {"127.0.0.1", "::1"} | ({PLAYER.host, *PLAYER.host_ips} if PLAYER and PLAYER.host else set())
         if self.client_address[0] not in allowed:
             self.send_error(403)
             return
@@ -491,6 +503,7 @@ class Player:
         self.lock = threading.RLock()
         self.actions = queue.Queue()
         self.watchers = []
+        self.watchers_lock = threading.Lock()  # the player thread sends, Control threads add and remove
         self.items = []           # {src, kind, title, transcode, subs}
         self.index = -1
         self.state = "idle"       # idle preparing starting playing paused stopped error
@@ -503,6 +516,7 @@ class Player:
         self.has_subs = False
         self.gen = 0
         self.host = None
+        self.host_ips = frozenset()  # the TV's addresses, when host is a name
         self.ctrl = None
         self.my_ip = None
         self.deadline = 0
@@ -539,10 +553,25 @@ class Player:
         if not force and line == self.last_broadcast:
             return
         self.last_broadcast = line
-        for w in list(self.watchers):
+        with self.watchers_lock:
+            watchers = list(self.watchers)
+        for w in watchers:
             try:
-                w.sendall(line)
+                w.sendall(line)  # watchers have a send timeout, so a stalled one can't freeze the player
             except OSError:
+                self.drop_watcher(w)
+                try:  # wakes its Control thread, and tells the client
+                    w.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+    def add_watcher(self, w):
+        with self.watchers_lock:
+            self.watchers.append(w)
+
+    def drop_watcher(self, w):
+        with self.watchers_lock:
+            if w in self.watchers:
                 self.watchers.remove(w)
 
     def save_queue(self):
@@ -732,6 +761,7 @@ class Player:
             if not self.host:
                 raise RuntimeError("can't find the TV; set CAST_HOST")
         if self.ctrl and dlna.soap(self.ctrl, AVT, "GetTransportInfo", {"InstanceID": 0}, timeout=4, soft=True):
+            self.learn_addresses()
             return
         self.note(gen, "Finding the TV…")
         try:
@@ -742,7 +772,12 @@ class Player:
             run(["beam", "wait-tv", "45"], timeout=60)
             time.sleep(3)
             self.ctrl = dlna.find_service(self.host, AVT)
+        self.learn_addresses()
+
+    def learn_addresses(self):
+        """On every item: this machine's LAN address can change while the daemon runs, and so can the TV's."""
         self.my_ip = tvcommon.local_ip_for(self.host)
+        self.host_ips = frozenset(dlna.host_addresses(self.host))
 
     def prepared(self, gen, prep):
         if gen != self.gen:
@@ -812,6 +847,8 @@ class Player:
             self.grace_until = time.time() + 4
         else:  # a converted stream starts over from the new point
             MEDIA.kill_streams()
+            with MEDIA.lock:  # the old stream ending isn't the video ending
+                MEDIA.stream_done = False
             self.offset = t
             if self.set_uri(self.items[self.index]):
                 self.set_state("starting", "Jumping…")
@@ -944,15 +981,22 @@ class Control(socketserver.StreamRequestHandler):
         if cmd == "status":
             return self.reply({"ok": True, "state": PLAYER.snapshot()})
         if cmd == "watch":
-            self.connection.sendall((json.dumps(PLAYER.snapshot()) + "\n").encode())
-            PLAYER.watchers.append(self.connection)
+            self.connection.settimeout(WATCH_SEND_TIMEOUT)
             try:
-                while self.connection.recv(1):
-                    pass
+                self.connection.sendall((json.dumps(PLAYER.snapshot()) + "\n").encode())
+            except OSError:
+                return
+            PLAYER.add_watcher(self.connection)
+            try:
+                while True:
+                    try:
+                        if not self.connection.recv(1):
+                            break
+                    except socket.timeout:  # the timeout is for sends; a quiet watcher is fine
+                        continue
             except OSError:
                 pass
-            if self.connection in PLAYER.watchers:
-                PLAYER.watchers.remove(self.connection)
+            PLAYER.drop_watcher(self.connection)
             return
         reply = {"done": threading.Event()}
         PLAYER.actions.put((cmd, args, (opts, reply)))
