@@ -1,11 +1,11 @@
 ---
 name: beam
-description: Control the user's TVs (LG webOS, Samsung Tizen, Android TV / Google TV, DLNA) and Sonos speakers with Beam's `beam` command, on Linux or macOS. Use when the user asks to turn a TV on or off, change its volume, input or app, play YouTube or a video file or link on the TV, run a scene, check what the TV is doing, or use the TV as a wireless screen.
+description: Control the user's TVs (LG webOS, Samsung Tizen, Android TV / Google TV, DLNA, or one plugged into the computer over HDMI-CEC) and Sonos speakers with Beam's `beam` command, on Linux or macOS. Use when the user asks to turn a TV on or off, change its volume, input or app, play YouTube or a video file or link on the TV, run a scene, check what the TV is doing, or use the TV as a wireless screen.
 ---
 
 # Beam: drive the user's TVs
 
-Beam is a set of command-line tools on the user's machine. `beam` is the front door; it hands TV commands to the tool for that TV's kind (`lgtv`, `samsungtv`, `androidtv`, `dlna`). Run everything through `beam`, so it works whichever TV is picked.
+Beam is a set of command-line tools on the user's machine. `beam` is the front door; it hands TV commands to the tool for that TV's kind (`lgtv`, `samsungtv`, `androidtv`, `cectv`, `dlna`). Run everything through `beam`, so it works whichever TV is picked.
 
 If `beam` isn't on `PATH`, Beam isn't installed: say so and point to https://github.com/eyadsibai/beam-tv#install. Don't install it yourself.
 
@@ -22,7 +22,7 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 
 - Commands go to the TV marked `"current": true`. To aim one command at another TV, put `-t NAME` before the command (`beam -t bedroom tv off`); a unique prefix of the name works. `-s NAME` picks a Sonos the same way.
 - If the user names a TV or speaker that isn't in the list, ask; don't guess.
-- Address overrides beat `-t`: if `CAST_HOST`, `LGTV_HOST`, `SAMSUNGTV_HOST` or `ANDROIDTV_HOST` is set (in the environment or `~/.config/beam/config`), commands for that kind of TV, and casting for `CAST_HOST`, go to that address, whichever TV is current and whatever `-t` says. Check for them once before you act, and if one points away from the TV the user means, tell them rather than reach the wrong TV.
+- Address overrides beat `-t`: if `CAST_HOST`, `LGTV_HOST`, `SAMSUNGTV_HOST`, `ANDROIDTV_HOST` or `CECTV_ADAPTER` is set (in the environment or `~/.config/beam/config`), commands for that kind of TV, and casting for `CAST_HOST`, go to that address, whichever TV is current and whatever `-t` says. Check for them once before you act, and if one points away from the TV the user means, tell them rather than reach the wrong TV.
 - If no TV is set up, the user has to run `beam setup` themselves: pairing needs someone at the TV to accept a prompt or read a code.
 
 ## Common requests
@@ -54,6 +54,7 @@ For more on any tool: `beam --help`, `beam tv --help`, `beam cast --help`, `tv-s
 - **Samsung** (`samsung`): no `notify`, `screen`, `type` or `ytsearch`.
 - **Android TV / Google TV** (`androidtv`): no `notify`, `screen`, `shot`; also `next` and `prev`; `app` also takes a package name or a link.
 - **DLNA** (`dlna`): casting and volume only.
+- **HDMI-CEC** (`cec`, Linux only): the TV this computer is plugged into, through the HDMI cable, with no network. `on`, `off`, `status`, `vol up` / `vol down`, `mute` / `unmute`, `key`, `play` / `pause` / `stop` / `ff` / `rew` / `next` / `prev`, and `input`, which takes no number and switches the TV to this computer. When the TV has a linked Sonos, `beam vol 20` sets the Sonos as usual. Without one, `beam vol 20` needs an audio system (a soundbar or receiver on the HDMI chain) that reports its level; otherwise use `vol up` and `vol down`. No `app`, `youtube`, `type`, `cast` or `screen`. TVs take the keys they choose: if one doesn't react, say so rather than retry. `beam tv find` lists the CEC adapters.
 
 If a command fails with "isn't available on ..." or "unknown command", tell the user that their TV can't do it. Don't try another tool.
 
@@ -76,7 +77,7 @@ They open a window or a terminal UI, or never return, so they're for the user, n
 
 ## Good to know
 
-- `beam tv on` needs Wake-on-LAN for LG and Samsung. If the TV doesn't wake, it may be fully off or on another network; `beam wait-tv` tells you when it answers.
+- `beam tv on` needs Wake-on-LAN for LG and Samsung (CEC switched on in the TV's settings, for an HDMI-CEC TV). If the TV doesn't wake, it may be fully off or on another network; `beam wait-tv` tells you when it answers.
 - Casting serves the file from this machine on port 8765. If the TV can't reach it, the fix is `beam firewall` (ask first).
 - The settings file is `~/.config/beam/config` (shell syntax). Pairing keys are in `~/.config/beam/keys/`: never print or copy them.
 - A scene is a text file in `~/.config/beam/scenes/`, one `beam` command per line (`tv on`, `wait-tv`, `vol 28`, `tv app plex`). If the user asks for a new scene, show them the file before you write it.
