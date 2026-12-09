@@ -11,6 +11,8 @@ the fix, and exits 1 when any check failed. --json prints {"ok", "checks": [...]
 """
 
 import concurrent.futures
+import glob
+import grp
 import ipaddress
 import json
 import os
@@ -53,6 +55,40 @@ def run(argv, timeout=10, env=None):
     except (OSError, subprocess.SubprocessError) as e:
         return None, str(e)
     return p.returncode, (p.stdout + p.stderr).strip()
+
+
+SYS_TTY = "/sys/class/tty"
+PULSE_EIGHT = "2548"   # CEC_VID in libcec's src/libcec/adapter/Pulse-Eight/USBCECAdapterDetection.cpp
+
+
+def usb_vendor(tty):
+    """The USB vendor id of the device behind /dev/<tty>, or "": its interface's parent in sysfs."""
+    try:
+        return pathlib.Path(SYS_TTY, tty, "device", "..", "idVendor").read_text().strip().lower()
+    except OSError:
+        return ""
+
+
+def cec_devices():
+    """The device files a CEC adapter shows up as: the kernel's /dev/cec*, and the serial
+    ports of Pulse-Eight USB adapters (not every /dev/ttyACM*: modems and boards are too)."""
+    acm = [d for d in glob.glob("/dev/ttyACM[0-9]*") if usb_vendor(os.path.basename(d)) == PULSE_EIGHT]
+    return sorted(glob.glob("/dev/cec[0-9]*") + acm)
+
+
+def present(path):
+    return os.path.exists(path)
+
+
+def can_use(path):
+    return os.access(path, os.R_OK | os.W_OK)
+
+
+def group_of(path):
+    try:
+        return grp.getgrgid(os.stat(path).st_gid).gr_name
+    except (OSError, KeyError):
+        return ""
 
 
 def python_version():
@@ -146,8 +182,8 @@ def check_config(r):
                 fix += "; BEAM_TV is set in the environment or by -t"
             r.add("config", FAIL, "commands go to", str(e).strip("'"), fix)
     for name, tv in tvs.items():
-        if tv.get("kind") not in ("lg", "samsung", "androidtv", "chromecast", "dlna"):
-            r.add("config", FAIL, name, f"unknown kind {tv.get('kind')!r}", "use lg, samsung, androidtv, chromecast or dlna")
+        if tv.get("kind") not in ("lg", "samsung", "androidtv", "chromecast", "dlna", "cec"):
+            r.add("config", FAIL, name, f"unknown kind {tv.get('kind')!r}", "use lg, samsung, androidtv, chromecast, dlna or cec")
         elif not tv.get("host"):
             r.add("config", FAIL, name, "no address", "beam setup")
         if tv.get("sonos") and tv["sonos"] not in spk:
@@ -183,9 +219,42 @@ def probe(targets):
         return dict(zip(targets, pool.map(lambda t: port_open(*t), targets), strict=True))
 
 
+def check_cec_tv(r, tv):
+    """A TV controlled over HDMI-CEC: cec-client, and an adapter this user may open.
+    Without asking the TV: that would put traffic on its cable."""
+    group, host = f"tv {tv['name']}", tv.get("host") or "auto"
+    if not is_linux():
+        r.add(group, FAIL, "HDMI-CEC", "needs Linux; it isn't supported on macOS", "control this TV from a Linux computer")
+        return
+    if which("cec-client"):
+        r.add(group, OK, "cec-client")
+    else:
+        r.add(group, FAIL, "cec-client", "not installed; HDMI-CEC needs it",
+              "install libcec (Arch: pacman -S libcec; Debian, Ubuntu: apt install cec-utils)")
+    if host != "auto" and not host.startswith("/dev/"):
+        r.add(group, SKIP, "adapter", f"{host}: checked when it's used")
+        return
+    paths = [host] if host != "auto" else cec_devices()
+    if not paths or not any(present(p) for p in paths):
+        r.add(group, FAIL if host != "auto" else WARN, "adapter",
+              f"{host} isn't there" if host != "auto" else "no /dev/cec* or USB-CEC adapter found",
+              "plug the adapter in (or the HDMI cable, for a graphics card with CEC); cectv find lists them")
+        return
+    usable = [p for p in paths if can_use(p)]
+    if usable:
+        r.add(group, OK, "adapter", ", ".join(usable))
+    else:
+        groups = sorted({g for g in map(group_of, paths) if g})
+        r.add(group, FAIL, "adapter", f"you can't open {', '.join(paths)}",
+              f"sudo usermod -aG {groups[0]} $USER, then log in again" if groups
+              else "give your user access to the adapter")
+
+
 def check_tv(r, tv, answered):
     name, kind, host = tv["name"], tv.get("kind"), tv.get("host")
     group = f"tv {name}"
+    if kind == "cec":
+        return check_cec_tv(r, tv)
     if not host or kind not in TV_PORTS and kind != "dlna":
         return
     paired = tv_paired(tv)
@@ -303,7 +372,7 @@ def check_casting(r, s, tvs):
     port = s.get("DLNA_PORT") or os.environ.get("DLNA_PORT") or "8765"
     for name, tv in tvs.items():
         host = tv.get("host")
-        if not host:
+        if not host or tv.get("kind") == "cec":   # no network to let through
             continue
         verdict = ufw_verdict(rules, host, port)
         allowing = ufw_verdict(rules, host, port, allows_only=True) == "allow"

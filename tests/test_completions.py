@@ -18,18 +18,20 @@ BIN = ROOT / ".local" / "bin"
 BASH = ROOT / ".local" / "share" / "bash-completion" / "completions"
 FISH = ROOT / ".config" / "fish" / "completions"
 ZSH = ROOT / ".local" / "share" / "zsh" / "site-functions"
-TOOLS = ["beam", "lgtv", "samsungtv", "androidtv", "cast", "tv-screen", "dlna"]
+TOOLS = ["beam", "lgtv", "samsungtv", "androidtv", "cectv", "cast", "tv-screen", "dlna"]
 # bedroom is the current TV (an Android TV, by an alias), living_room an LG, box casting
-# only, kitchen a Chromecast, and office a Samsung that only the learned file knows
+# only, kitchen a Chromecast, desk one over HDMI-CEC (by an alias), and office a Samsung that
+# only the learned file knows
 CONFIG = """BEAM_TV=bedroom
 BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"
 export BEAM_TV_bedroom="android 192.168.1.31"
 BEAM_TV_box="other 192.168.1.40"
 BEAM_TV_kitchen="chromecast 192.168.1.45"
+BEAM_TV_desk="hdmi auto"
 BEAM_SONOS_arc=192.168.1.50
 """
 LEARNED = 'BEAM_TV_office="tizen 192.168.1.60"\n'
-TVS = {"living_room", "bedroom", "box", "kitchen", "office"}
+TVS = {"living_room", "bedroom", "box", "kitchen", "desk", "office"}
 # beam tv on a Chromecast: beam's own wrapper
 CHROMECAST = {"status", "host", "on", "vol", "volume", "mute", "unmute", "play", "pause", "stop", "youtube", "cast"}
 # Where `beam tv <Tab>` lands: a command only that kind of TV has
@@ -123,6 +125,13 @@ class Completions(unittest.TestCase):
         self.assertEqual(complete("beam -t kitchen tv "), CHROMECAST)
         self.assertEqual(complete("beam -t kitchen tv vol "), {"up", "down"})
         self.assertLessEqual({"VOLUMEUP", "VOLUMEDOWN"}, complete("beam tv key VOL"))
+        # Over HDMI-CEC: cectv's commands and keys, and no apps
+        got = complete("beam -t desk tv ")
+        self.assertLessEqual(self.subs["cectv"], got)
+        self.assertFalse(got & {"app", "notify", "youtube", "type"}, got)
+        self.assertLessEqual({"PLAYPAUSE", "GUIDE"}, complete("beam -t desk tv key "))
+        self.assertEqual(complete("cectv find --"), {"--json"})
+        self.assertEqual(complete("samsungtv find --"), set())   # samsungtv find has no --json
         self.assertEqual(complete("beam screen audio "), {"tv", "local", "toggle"})
         self.assertEqual(complete("cast play --"), {"--transcode", "--no-subs", "--folder"})
         # beam cast offers cast's queue commands and files, and completes a queue command as cast does

@@ -685,7 +685,9 @@ async def run():
         loop.add_signal_handler(sig, stop.set)
     update()
     workers = [asyncio.create_task(watch_cast(), name="watch_cast")]
-    if backend not in CAST_ONLY:  # a DLNA TV or a Chromecast has nothing to ask
+    # A DLNA TV or a Chromecast has nothing to ask, and one over HDMI-CEC doesn't say what plays
+    # (and asking every 10 s would keep its adapter busy)
+    if backend not in (*CAST_ONLY, "cec"):
         workers.append(asyncio.create_task(watch_tv(), name="watch_tv"))
     bus_gone = asyncio.create_task(bus.wait_for_disconnect())
     rc = await supervise(stop, workers, bus_gone)

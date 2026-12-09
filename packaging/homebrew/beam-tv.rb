@@ -17,7 +17,7 @@ class BeamTv < Formula
   depends_on "yt-dlp"
 
   def install
-    tools = %w[beam lgtv samsungtv androidtv cast dlna]
+    tools = %w[beam lgtv samsungtv androidtv cectv cast dlna]
     # The same layout install.sh links: the tools find ../share/beam beside them (with
     # chromecast.py, a uv script: uv fetches pychromecast for Google Cast when first used)
     libexec.install ".local"
@@ -28,7 +28,7 @@ class BeamTv < Formula
       s.gsub! "#!/usr/bin/env bash", "#!#{Formula["bash"].opt_bin}/bash"
       s.gsub! "${BEAM_PYTHON:-python3}", "${BEAM_PYTHON:-#{python}}"
     end
-    %w[cast dlna].each do |t|
+    %w[cast cectv dlna].each do |t|
       inreplace bin_dir/t, "#!/usr/bin/env python3", "#!#{python}"
     end
     rm bin_dir/"tv-screen" # Linux only (Hyprland, Sunshine)
