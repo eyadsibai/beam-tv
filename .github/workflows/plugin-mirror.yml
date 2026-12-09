@@ -89,8 +89,18 @@ jobs:
           omarchy plugin remove eyad.beam
           ```
 
-          This removes only the widget. Beam itself and its settings in `~/.config/beam` stay until you
-          uninstall the package.
+          That disables the widget and deletes its folder. The widget keeps one small file of its own,
+          the remote's touchpad speed; delete it too if you like:
+
+          ```sh
+          rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/eyad-beam-remote.json"
+          ```
+
+          Beam itself, and its settings in `~/.config/beam`, stay until you uninstall the package
+          (`yay -R beam-tv-git`, or see beam-tv's README for the other installs).
+
+          The widget never changes your configuration: it reads `beam`'s status, and `beam setup` runs
+          only when you click Set up in the panel.
 
           ## License and issues
 
