@@ -179,7 +179,9 @@ FloatingWindow {
   // prints and how it ends are ignored, and the new run starts once it has exited, so a
   // stopped search can't fill in its results or turn the status into an error.
   function restartProc(proc, command) {
-    if (proc.running) {
+    if (proc.stale) {          // already stopping: this replaces what runs next (null: nothing)
+      proc.next = command
+    } else if (proc.running) {
       proc.stale = true
       proc.next = command
       proc.running = false
