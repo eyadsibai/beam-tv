@@ -6,6 +6,12 @@ struct BeamApp: App {
     @StateObject private var store = Store()
     @StateObject private var caster = Caster()
 
+    init() {
+        // A write to a command that has gone (the remote's `beam tv pipe`) must
+        // fail, not kill the app.
+        signal(SIGPIPE, SIG_IGN)
+    }
+
     var body: some SwiftUI.Scene {
         MenuBarExtra {
             PanelView()
