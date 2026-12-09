@@ -70,7 +70,8 @@ jobs:
           if [ -z "$latest" ]; then echo "couldn't look up the latest release"; exit 1; fi
           if [ "$latest" != "$TAG" ]; then
             echo "$TAG isn't the latest release; updating the tap to $latest"
-            git fetch --depth 1 origin tag "$latest" && git checkout -q "$latest"
+            git fetch --depth 1 origin tag "$latest" || { echo "couldn't fetch $latest"; exit 1; }
+            git checkout -q "$latest" || { echo "couldn't check out $latest"; exit 1; }
             TAG=$latest
           fi
           # The latest release's own job may still be uploading its app: wait for it a little.
