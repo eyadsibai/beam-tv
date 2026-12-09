@@ -345,6 +345,14 @@ class RuntimeDirTests(unittest.TestCase):
             tvcommon.private_dir(self.root / "cast")
         self.assertIn("isn't a directory", str(e.exception))
 
+    def test_refuses_a_dangling_link_or_a_file(self):
+        (self.root / "gone").symlink_to(self.root / "nowhere")
+        (self.root / "file").write_text("")
+        for p in ("gone", "file"):
+            with self.assertRaises(SystemExit) as e:
+                tvcommon.private_dir(self.root / p)
+            self.assertIn("isn't a directory", str(e.exception))
+
     def test_refuses_another_users_folder(self):
         d = self.root / "cast"
         d.mkdir(mode=0o700)

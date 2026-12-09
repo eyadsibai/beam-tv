@@ -474,7 +474,8 @@ def private_dir(path):
     symlink, a directory someone else owns, and one others can write to (they could have
     planted files or a socket in it); one of ours that others can only read becomes 0700."""
     path = os.fspath(path)
-    os.makedirs(path, mode=0o700, exist_ok=True)
+    with contextlib.suppress(FileExistsError):   # a file or dangling link there: refused below
+        os.makedirs(path, mode=0o700, exist_ok=True)
     st = os.lstat(path)
     why = ("it isn't a directory" if not stat.S_ISDIR(st.st_mode)
            else "another user owns it" if st.st_uid != os.getuid()
