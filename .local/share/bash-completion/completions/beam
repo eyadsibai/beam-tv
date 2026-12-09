@@ -102,7 +102,7 @@ _beam_tool() {
         key) var="_beam_${tool}_keys"; _beam_reply "${!var}" ;;
         vol) ((n == 1)) && _beam_reply "up down" ;;
         screen) ((n == 1)) && _beam_reply "off on" ;;
-        find) ((n == 1)) && _beam_reply "--json" ;;
+        find) [[ $tool == cectv ]] && ((n == 1)) && _beam_reply "--json" ;;
         type) _beam_reply "--enter" ;;
         gridtype) ((n == 1)) && _beam_reply "--replace" ;;
         devmode) ((n == 1)) && _beam_reply "renew status fetch set gui" ;;

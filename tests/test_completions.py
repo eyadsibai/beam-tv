@@ -126,6 +126,7 @@ class Completions(unittest.TestCase):
         self.assertFalse(got & {"app", "notify", "youtube", "type"}, got)
         self.assertLessEqual({"PLAYPAUSE", "GUIDE"}, complete("beam -t desk tv key "))
         self.assertEqual(complete("cectv find --"), {"--json"})
+        self.assertEqual(complete("samsungtv find --"), set())   # samsungtv find has no --json
         self.assertEqual(complete("beam screen audio "), {"tv", "local", "toggle"})
         self.assertEqual(complete("cast play --"), {"--transcode", "--no-subs", "--folder"})
         # beam cast offers cast's queue commands and files, and completes a queue command as cast does

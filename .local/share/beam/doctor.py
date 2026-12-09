@@ -57,10 +57,23 @@ def run(argv, timeout=10, env=None):
     return p.returncode, (p.stdout + p.stderr).strip()
 
 
+SYS_TTY = "/sys/class/tty"
+PULSE_EIGHT = "2548"   # CEC_VID in libcec's src/libcec/adapter/Pulse-Eight/USBCECAdapterDetection.cpp
+
+
+def usb_vendor(tty):
+    """The USB vendor id of the device behind /dev/<tty>, or "": its interface's parent in sysfs."""
+    try:
+        return pathlib.Path(SYS_TTY, tty, "device", "..", "idVendor").read_text().strip().lower()
+    except OSError:
+        return ""
+
+
 def cec_devices():
-    """The device files a CEC adapter shows up as: the kernel's /dev/cec*, and the
-    Pulse-Eight USB adapter's serial port."""
-    return sorted(glob.glob("/dev/cec[0-9]*") + glob.glob("/dev/ttyACM[0-9]*"))
+    """The device files a CEC adapter shows up as: the kernel's /dev/cec*, and the serial
+    ports of Pulse-Eight USB adapters (not every /dev/ttyACM*: modems and boards are too)."""
+    acm = [d for d in glob.glob("/dev/ttyACM[0-9]*") if usb_vendor(os.path.basename(d)) == PULSE_EIGHT]
+    return sorted(glob.glob("/dev/cec[0-9]*") + acm)
 
 
 def present(path):

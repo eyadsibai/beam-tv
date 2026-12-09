@@ -4,8 +4,10 @@ The tests run it as `cec-client` through a small wrapper (tests/test_cectv.py's 
 It prints what the real one prints, copied from libcec's src/cec-client/cec-client.cpp
 (https://github.com/Pulse-Eight/libcec/blob/master/src/cec-client/cec-client.cpp):
 ListDevices() for -l, main()'s autodetect and "opening a connection" lines, "waiting for
-input" after each command when not in single-command mode (-s), and each ProcessCommand*'s
-answer ("power status: %s", "Audio Status: %02x", "volume up: %2X", ...).
+input" once open and after a command only when it left part of its line unread (main() and
+ProcessConsoleCommand: the command and the arguments it takes are consumed from the line;
+not in single-command mode, -s), and each ProcessCommand*'s answer ("power status: %s",
+"Audio Status: %02x", "volume up: %2X", ...). An unknown command prints nothing.
 
 It records its arguments and every line it reads in $CEC_STUB_LOG, one JSON object per
 line: {"argv": [...]} when it starts, {"in": "..."} per command. The TV it pretends to
@@ -16,6 +18,7 @@ talk to is set by the environment:
   CEC_STUB_SELF      the logical address libcec claims; default 4 (playback device 1)
   CEC_STUB_OPEN      fail: the adapter can't be opened
   CEC_STUB_HANG      open, or a command (pow, tx, ...): hang there, as on a stuck bus
+  CEC_STUB_VERSION   libcec's version; default 7.1.1. Before 7.1.1 there's no `gas`
 """
 import json
 import os
@@ -27,6 +30,10 @@ ENV = os.environ
 LOG = ENV.get("CEC_STUB_LOG")
 ADAPTERS = [a for a in ENV.get("CEC_STUB_ADAPTERS", "/dev/ttyACM0").split(",") if a]
 HANG = ENV.get("CEC_STUB_HANG", "")
+VERSION = ENV.get("CEC_STUB_VERSION", "7.1.1")
+HAS_GAS = tuple(int(x) for x in VERSION.split(".")) >= (7, 1, 1)
+# How many words after the command each one reads from its line (its ProcessCommand*)
+ARGS = {"tx": 1, "on": 1, "standby": 1, "pow": 1, "name": 1}
 POWER = {"on": "on", "standby": "standby", "unknown": "unknown",
          "to-on": "in transition from standby to on", "to-standby": "in transition from on to standby"}
 
@@ -47,7 +54,7 @@ def hang():
 
 
 def list_devices():
-    say("libCEC version: 6.0.2, git revision: libcec-6.0.2, compiled on Tue Jan 01 2024 by builder, "
+    say(f"libCEC version: {VERSION}, git revision: libcec-{VERSION}, compiled on Tue Jan 01 2024 by builder, "
         "features: P8_USB, DRM, P8_detect, randr, Linux")
     if not ADAPTERS:
         return say("Found devices: NONE")
@@ -82,7 +89,7 @@ def main(argv):
     if not single:
         say("log level set to 1")
         say("== using device type 'playback device'")
-        say("CEC Parser created - libCEC version 6.0.2")
+        say(f"CEC Parser created - libCEC version {VERSION}")
     if not port:
         if not single:
             print("no serial port given. trying autodetect: ", end="", flush=True)
@@ -117,7 +124,7 @@ def main(argv):
             say(f"power status: {state['power']}")
         elif cmd == "name":
             say(f"OSD name of device {int(rest or '0', 16)} is 'TV'")
-        elif cmd == "gas":
+        elif cmd == "gas" and HAS_GAS:
             say(f"Audio Status: {audio:02x}")
         elif cmd in ("volup", "voldown"):
             if audio != 0x7F:
@@ -136,7 +143,8 @@ def main(argv):
             state["power"] = "standby"
         if single:
             return 0
-        say("waiting for input")
+        if len(line.split()) > 1 + ARGS.get(cmd, 0):
+            say("waiting for input")
     # the real one spins on an empty stdin until a signal stops it
     hang()
 

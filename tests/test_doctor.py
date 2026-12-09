@@ -186,6 +186,18 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(c["status"], doctor.FAIL)
         self.assertIn("macOS", c["detail"])
 
+    def test_only_pulse_eight_serial_ports_count_as_cec_adapters(self):
+        with tempfile.TemporaryDirectory() as d:
+            for tty, vendor in (("ttyACM0", "2548"), ("ttyACM1", "2341")):   # the adapter, an Arduino
+                usb = pathlib.Path(d, "usb", tty)
+                (usb / "intf").mkdir(parents=True)
+                (usb / "idVendor").write_text(vendor + "\n")
+                pathlib.Path(d, tty).mkdir()
+                pathlib.Path(d, tty, "device").symlink_to(usb / "intf")
+            with mock.patch.object(doctor, "SYS_TTY", d), \
+                    mock.patch.object(doctor.glob, "glob", lambda pat: ["/dev/ttyACM0", "/dev/ttyACM1"] if "ttyACM" in pat else []):
+                self.assertEqual(doctor.cec_devices(), ["/dev/ttyACM0"])
+
     def test_firewall(self):
         self.write('BEAM_TV_tv="lg 192.0.2.10"\n')
         self.rules = "### tuple ### allow any 8765 0.0.0.0/0 any 192.0.2.99 in\n"

@@ -3,6 +3,7 @@
 Nothing here opens a real adapter: every cec-client, TV tool and desktop tool on PATH is
 a stub."""
 
+import atexit
 import contextlib
 import importlib.util
 import io
@@ -43,6 +44,28 @@ FAILING = ["lgtv", "samsungtv", "androidtv", "dlna", "tv-screen", "sonos", "sudo
            "omarchy-shell", "notify-send"]
 
 
+_SYSTEM = []
+
+
+def system_tools():
+    """The system's tools, as links in a folder of our own (made once): every one but
+    cec-client and FAILING's, so a real cec-client, and the adapter it would open, is never
+    on a sandbox's PATH."""
+    if not _SYSTEM:
+        tmp = tempfile.TemporaryDirectory(prefix="beam-cec-system-")
+        atexit.register(tmp.cleanup)
+        system = pathlib.Path(tmp.name)
+        for tool in ("python3", "jq", "bash", "sed", "awk", "column", "mktemp", "cat", "seq"):
+            d = pathlib.Path(shutil.which(tool) or "/nonexistent").parent
+            for f in d.iterdir() if d.is_dir() else ():
+                if f.name == "cec-client" or f.name in FAILING or (system / f.name).exists():
+                    continue
+                if f.is_file() and os.access(f, os.X_OK):
+                    (system / f.name).symlink_to(f)
+        _SYSTEM.append(str(system))
+    return _SYSTEM[0]
+
+
 class Sandbox:
     """A scratch HOME with a config, a PATH of stubs, and the stand-in cec-client's log."""
 
@@ -64,12 +87,7 @@ class Sandbox:
         self.cec.mkdir()
         (self.cec / "cec-client").write_text(f'#!/bin/sh\nexec "{sys.executable}" -B "{STUB}" "$@"\n')
         (self.cec / "cec-client").chmod(0o755)
-        system = []
-        for tool in ("python3", "jq", "bash", "sed", "awk", "column", "mktemp", "cat", "seq"):
-            d = os.path.dirname(shutil.which(tool) or "")
-            if d and d not in system:
-                system.append(d)
-        self.path = os.pathsep.join([str(fail), *([str(self.cec)] if cec_client else []), *system])
+        self.path = os.pathsep.join([str(fail), *([str(self.cec)] if cec_client else []), system_tools()])
         self.env = {"HOME": str(self.root), "XDG_CONFIG_HOME": str(self.root / "config"),
                     "XDG_STATE_HOME": str(self.root / "state"), "XDG_RUNTIME_DIR": str(run),
                     "PATH": self.path, "CEC_STUB_LOG": str(self.log), "LANG": "C.UTF-8"}
@@ -84,8 +102,9 @@ class Sandbox:
             return []
         return [json.loads(line) for line in self.log.read_text().splitlines()]
 
-    def inputs(self):
-        return [e["in"] for e in self.entries() if "in" in e]
+    def inputs(self, raw=False):
+        """The commands cec-client was sent; without the `self` that follows each one, unless raw."""
+        return [e["in"] for e in self.entries() if "in" in e and (raw or e["in"] != "self")]
 
     def argvs(self):
         return [e["argv"] for e in self.entries() if "argv" in e]
@@ -126,6 +145,29 @@ class CectvTests(unittest.TestCase):
         self.assertEqual(self.box.argvs(), [["-d", "1", "-t", "p", "-o", "Beam"]])
         self.assertIn({"signal": 2}, self.box.entries())
         self.assertNotIn("q", self.box.inputs())
+
+    def test_each_answer_ends_at_the_answer_to_self_not_a_prompt(self):
+        # cec-client says "waiting for input" after a command only when it left part of the
+        # line unread, which `pow 0` and `gas` don't: so each command is followed by `self`
+        out = self.cectv("status")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(self.box.inputs(raw=True), ["pow 0", "self", "name 0", "self", "gas", "self"])
+
+    def test_an_older_libcec_without_gas(self):
+        # libcec before 7.1.1 (Ubuntu 24.04 has 6.0.2) has no `gas`: no level to report
+        old = {"CEC_STUB_VERSION": "6.0.2", "CEC_STUB_AUDIO": "14"}
+        out = self.cectv("status", **old)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertNotIn("volume", out.stdout)
+        out = self.cectv("vol", "20", **old)
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("use vol up and vol down", out.stderr)
+        self.box.clear()
+        self.assertEqual(self.cectv("vol", "up", **old).returncode, 0)
+        self.assertEqual(self.box.inputs(), ["volup"])   # the audio system answers volup itself
+        self.box.clear()
+        self.assertEqual(self.cectv("mute", **old).returncode, 0)
+        self.assertEqual(self.box.inputs(), ["gas", "tx 40:44:65", "tx 40:45"])
 
     def test_status_reports_the_audio_systems_volume(self):
         out = self.cectv("status", CEC_STUB_AUDIO="94")   # 0x80 muted, volume 0x14
@@ -170,7 +212,7 @@ class CectvTests(unittest.TestCase):
     def test_keys_are_pressed_and_released_from_our_own_address(self):
         out = self.cectv("key", "up", "OK", "back", CEC_STUB_SELF="8")
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertEqual(self.box.inputs(), ["self", "tx 80:44:01", "tx 80:45", "tx 80:44:00", "tx 80:45",
+        self.assertEqual(self.box.inputs(), ["tx 80:44:01", "tx 80:45", "tx 80:44:00", "tx 80:45",
                                              "tx 80:44:0D", "tx 80:45"])
 
     def test_media_verbs_are_keys(self):
@@ -179,7 +221,7 @@ class CectvTests(unittest.TestCase):
             self.box.clear()
             out = self.cectv(verb)
             self.assertEqual(out.returncode, 0, out.stderr)
-            self.assertEqual(self.box.inputs(), ["self", f"tx 40:44:{code}", "tx 40:45"], verb)
+            self.assertEqual(self.box.inputs(), [f"tx 40:44:{code}", "tx 40:45"], verb)
 
     def test_an_unknown_key_sends_nothing(self):
         out = self.cectv("key", "up", "netflix")
@@ -201,7 +243,7 @@ class CectvTests(unittest.TestCase):
         out = self.cectv("vol", "up")
         self.assertEqual(out.returncode, 0, out.stderr)
         # libcec answers 7F (no audio system), so the TV gets the key
-        self.assertEqual(self.box.inputs(), ["volup", "self", "tx 40:44:41", "tx 40:45"])
+        self.assertEqual(self.box.inputs(), ["volup", "tx 40:44:41", "tx 40:45"])
 
     def test_vol_shows_and_steps_to_a_level(self):
         out = self.cectv("vol", CEC_STUB_AUDIO="14")
@@ -231,10 +273,10 @@ class CectvTests(unittest.TestCase):
 
     def test_mute_without_an_audio_system_uses_the_tvs_mute_and_restore_keys(self):
         self.cectv("mute")
-        self.assertEqual(self.box.inputs(), ["gas", "self", "tx 40:44:65", "tx 40:45"])
+        self.assertEqual(self.box.inputs(), ["gas", "tx 40:44:65", "tx 40:45"])
         self.box.clear()
         self.cectv("unmute")
-        self.assertEqual(self.box.inputs(), ["gas", "self", "tx 40:44:66", "tx 40:45"])
+        self.assertEqual(self.box.inputs(), ["gas", "tx 40:44:66", "tx 40:45"])
 
     # what HDMI-CEC can't do
 
@@ -307,7 +349,7 @@ class CectvTests(unittest.TestCase):
         msgs = [json.loads(line) for line in out.stdout.splitlines()]
         self.assertEqual(msgs, [{"power": "Active"}, {"ready": True, "keyboard": False}])
         # text, del and move have nothing to do over HDMI-CEC; a bad key is said, not fatal
-        self.assertEqual(self.box.inputs(), ["pow 0", "self", "tx 40:44:01", "tx 40:45", "tx 40:44:00", "tx 40:45",
+        self.assertEqual(self.box.inputs(), ["pow 0", "tx 40:44:01", "tx 40:45", "tx 40:44:00", "tx 40:45",
                                              "on 0"])
         self.assertIn("no HDMI-CEC key 'nope'", out.stderr)
 
@@ -339,7 +381,7 @@ class CectvAddressTests(unittest.TestCase):
         self.assertEqual(self.box.argvs(), [["-s", "-d", "1", "-t", "p", "-o", "Beam", "/dev/cec0"]])
         self.box.clear()
         self.cectv("key", "up")
-        self.assertEqual(self.box.inputs(), ["self", "tx 45:44:01", "tx 45:45"])
+        self.assertEqual(self.box.inputs(), ["tx 45:44:01", "tx 45:45"])
 
     def test_a_bad_address(self):
         (self.box.root / "config" / "beam" / "config").write_text('BEAM_TV_desk="cec auto addr=20"\n')
@@ -475,7 +517,7 @@ class CectvTimeoutTests(unittest.TestCase):
             cectv.cmd_pipe([])
         self.assertIn("didn't answer (tx)", err.getvalue())
         # the stuck cec-client was stopped, and a new one took the next line
-        self.assertEqual([e["in"] for e in self.box.entries() if "in" in e][-1], "on 0")
+        self.assertEqual(self.box.inputs()[-1], "on 0")
         with cectv.adapter_lock(wait=0):
             pass
 
@@ -545,6 +587,11 @@ class BeamCecTests(unittest.TestCase):
         out = self.beam("setup", "/dev/ttyACM0", CEC_STUB_ADAPTERS="/dev/cec0,/dev/ttyACM0")
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(self.config().get("BEAM_TV_cec"), "cec /dev/ttyACM0")
+        # the other adapter unplugged: setup still knows the TV saved under this one's port
+        out = self.beam("setup", CEC_STUB_ADAPTERS="/dev/ttyACM0")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("[set up as cec]", out.stdout)
+        self.assertNotIn("BEAM_TV_cec2", self.config())
 
     def test_setup_says_when_the_tv_doesnt_answer_yet(self):
         out = self.beam("setup", CEC_STUB_POWER="unknown")
@@ -566,10 +613,10 @@ class BeamCecTests(unittest.TestCase):
         (self.box.root / "config" / "beam" / "config").write_text('BEAM_TV_desk="cec auto"\n')
         out = self.beam("tv", "key", "up")
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertEqual(self.box.inputs(), ["self", "tx 40:44:01", "tx 40:45"])
+        self.assertEqual(self.box.inputs(), ["tx 40:44:01", "tx 40:45"])
         self.box.clear()
         out = self.beam("vol", "up")
-        self.assertEqual(self.box.inputs(), ["volup", "self", "tx 40:44:41", "tx 40:45"], out.stderr)
+        self.assertEqual(self.box.inputs(), ["volup", "tx 40:44:41", "tx 40:45"], out.stderr)
         out = self.beam("status", "--json", CEC_STUB_AUDIO="1e")
         tv = json.loads(out.stdout)["tv"]
         self.assertEqual((tv["backend"], tv["reachable"], tv["on"], tv["volume"], tv["name"]),

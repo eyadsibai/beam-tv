@@ -214,12 +214,15 @@ discover_json() {
 
 # The HDMI-CEC adapters on this computer, as found devices: a TV plugged into one is
 # controlled through it, with no network. Linux only, and only with libcec's cec-client.
-# One adapter is saved as "auto", which keeps working if its device name changes.
+# One adapter is offered as "auto", which keeps working if its device name changes, unless
+# a TV is already saved under its port (so setup knows that TV again).
 cec_json() {
   local found
   if [[ $OSTYPE != linux* ]] || ! command -v cec-client >/dev/null; then echo '[]'; return; fi
   found="$(cectv find --json 2>/dev/null)" || found='[]'
-  jq 'if length == 1 then [.[0] | .com_port = "auto"] else . end
+  jq --argjson tvs "$("${SETTINGS[@]}" tvs --json)" '
+      ([$tvs[] | select(.kind == "cec") | .host]) as $saved
+      | if length == 1 and (.[0].com_port | IN($saved[]) | not) then [.[0] | .com_port = "auto"] else . end
       | map({ip: .com_port, kind: "cec", name: "HDMI-CEC",
              manufacturer: "", model: (.type // ""), can_control: true})' <<<"$found" 2>/dev/null || echo '[]'
 }

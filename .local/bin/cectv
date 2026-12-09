@@ -52,8 +52,11 @@ MAX_STEPS = 60      # vol N presses volume up or down at most this many times
 
 # What cec-client prints, from libcec's src/cec-client/cec-client.cpp
 # (https://github.com/Pulse-Eight/libcec/blob/master/src/cec-client/cec-client.cpp):
-# main() prints PROMPT once the adapter is open and again after every command when not in
-# single-command mode (-s), and a line OPEN_FAILED matches when it can't open the adapter
+# main() prints PROMPT once the adapter is open (when not in single-command mode, -s). After
+# a command it prints PROMPT again only when the command left part of its line unread, which
+# most don't (`pow 0`, `self`, `tx ...`), so the prompt can't mark where an answer ends: a
+# Session follows each command with `self`, which every version answers at once, from libcec
+# alone, with SELF_RE's line. A line OPEN_FAILED matches when it can't open the adapter
 # ("autodetect FAILED" with -s, "no serial port given. trying autodetect: FAILED" without).
 PROMPT = "waiting for input"
 OPEN_FAILED = re.compile(r"unable to open the device|autodetect.*FAILED|Cannot load libcec|Failed to reconnect")
@@ -61,7 +64,9 @@ OPEN_FAILED = re.compile(r"unable to open the device|autodetect.*FAILED|Cannot l
 # ToString(cec_power_status) in src/libcec/CECTypeUtils.h
 POWER = {"on": "on", "standby": "standby", "in transition from standby to on": "turning on",
          "in transition from on to standby": "turning off", "unknown": "unknown"}
-# ProcessCommandGAS: "Audio Status: %02x"; ProcessCommandVOLUP / VOLDOWN / MUTE:
+# ProcessCommandGAS: "Audio Status: %02x" (libcec 7.1.1 and newer: older ones, like Ubuntu
+# 24.04's 6.0.2, don't know `gas` and print nothing, which reads as no level to report);
+# ProcessCommandVOLUP / VOLDOWN / MUTE:
 # "volume up: %2X", "volume down: %2X", "mute: %2X". The byte is the audio system's
 # Report Audio Status: bit 7 muted, bits 0-6 the volume, 0x7F when there's no audio
 # system (CEC_AUDIO_MUTE_STATUS_MASK, CEC_AUDIO_VOLUME_STATUS_MASK and
@@ -235,8 +240,9 @@ def run_once(command, wait=None):
 
 class Session:
     """One cec-client held open, for commands that take several steps (a key is pressed,
-    then released) and for the remote. Each command is sent on stdin, and its answer is
-    what cec-client prints until it says PROMPT again. Holds the adapter lock while open."""
+    then released) and for the remote. Each command is sent on stdin followed by `self`, and
+    its answer is what cec-client prints before the answer to `self` (see PROMPT above).
+    Holds the adapter lock while open."""
 
     def __init__(self):
         self.me = None
@@ -252,7 +258,7 @@ class Session:
         self.lines = queue.Queue()
         threading.Thread(target=self._read, daemon=True).start()
         try:
-            self._answer(OPEN_WAIT, "opening the adapter")
+            self._answer(OPEN_WAIT, "opening the adapter", lambda line: line.strip() == PROMPT)
         except CecError:
             self.close()
             raise
@@ -262,7 +268,8 @@ class Session:
             self.lines.put(line.rstrip("\r\n"))
         self.lines.put(None)
 
-    def _answer(self, wait, what):
+    def _answer(self, wait, what, last):
+        """The lines up to the one `last` accepts (that one included); PROMPT lines left out."""
         out, end = [], time.monotonic() + wait
         while True:
             try:
@@ -271,8 +278,10 @@ class Session:
                 raise CecError(f"cec-client didn't answer ({what}) within {wait}s") from None
             if line is None:
                 raise CecError(open_failure(out) or f"cec-client stopped ({(out or ['no output'])[-1]})")
+            if last(line):
+                return out + [line]
             if line.strip() == PROMPT:
-                return out
+                continue
             out.append(line)
             why = open_failure([line])
             if why:
@@ -281,22 +290,20 @@ class Session:
     def run(self, command, wait=None):
         """Send one command; the lines it printed."""
         wait = COMMAND_WAIT if wait is None else wait
+        is_self = command.strip() == "self"
         try:
-            self.proc.stdin.write(command + "\n")
+            self.proc.stdin.write(command + "\n" + ("" if is_self else "self\n"))
             self.proc.stdin.flush()
         except OSError:
             raise CecError("cec-client stopped") from None
-        return self._answer(wait, command.split()[0])
+        out = self._answer(wait, command.split()[0], lambda line: SELF_RE.match(line.strip()))
+        self.me = int(SELF_RE.match(out[-1].strip()).group(1))   # our address, while we're here
+        return out if is_self else out[:-1]
 
     def own_address(self):
         """Our logical address on the bus, which libcec picked when it opened the adapter."""
         if self.me is None:
-            for line in self.run("self"):
-                m = SELF_RE.match(line.strip())
-                if m:
-                    self.me = int(m.group(1))
-            if self.me is None:
-                raise CecError("cec-client didn't say which address it has on the bus")
+            self.run("self")
         return self.me
 
     def close(self):

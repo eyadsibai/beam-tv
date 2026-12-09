@@ -254,6 +254,7 @@ Item {
   }
   function nudgeVolume(delta) {
     if (volumeLevel) setVolume(volume + delta)
+    else if (volumeProcess.running) _pendingSteps += delta > 0 ? 1 : -1   // every press counts
     else runVolume(["vol", delta > 0 ? "up" : "down"])
   }
   function toggleMute() {
@@ -267,6 +268,7 @@ Item {
     volumeProcess.running = true
   }
   property var _pendingVolume: null
+  property int _pendingSteps: 0   // vol up (+) and down (-) presses waiting, when there's no level to set
 
   function refreshVideos() {
     if (!videosProcess.running) videosProcess.running = true
@@ -442,6 +444,10 @@ Item {
         var next = root._pendingVolume
         root._pendingVolume = null
         root.runVolume(next)
+      } else if (root._pendingSteps !== 0) {
+        var up = root._pendingSteps > 0
+        root._pendingSteps += up ? -1 : 1
+        root.runVolume(["vol", up ? "up" : "down"])
       } else {
         delayedRefresh.restart()
       }

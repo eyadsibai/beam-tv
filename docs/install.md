@@ -45,12 +45,12 @@ HDMI-CEC is the channel in the HDMI cable that a TV's own remote uses to control
    - A Raspberry Pi, and other boards whose HDMI port has CEC (`/dev/cec0`).
    - A USB-C or DisplayPort to HDMI adapter that passes CEC through, which Linux shows as `/dev/cec0` too.
 2. **libcec**, for `cec-client`: `sudo pacman -S libcec` on Arch, `sudo apt install cec-utils` on Debian and Ubuntu, `pkgs.libcec` on NixOS.
-3. **Permission to use the adapter.** `ls -l /dev/cec* /dev/ttyACM*` shows the group that owns it (`video` for `/dev/cec*` on most distributions; `uucp` on Arch or `dialout` on Debian and Ubuntu for the USB adapter). Add yourself to it, then log out and in again: `sudo usermod -aG video $USER`.
+3. **Permission to use the adapter.** `ls -l /dev/cec* /dev/ttyACM*` shows the group that owns it (`video` for `/dev/cec*` on most distributions; `uucp` on Arch or `dialout` on Debian and Ubuntu for the USB adapter). Add yourself to that group, then log out and in again: `sudo usermod -aG <group> $USER` (`beam doctor` prints the command with the right group).
 4. **CEC on, in the TV's settings.** Each brand names it its own way: Anynet+ (Samsung), SimpLink (LG), Bravia Sync (Sony), EasyLink (Philips), CEC (Hisense, TCL).
 
 Then `beam setup` offers it, as "HDMI-CEC", next to the TVs on your network, and saves it as `BEAM_TV_<name>="cec auto"` ([Configuration](configuration.md#configuration)). `cectv find` lists the adapters, and `beam doctor` checks the adapter's permissions.
 
-What works depends on the TV: power, volume and switching the TV to this computer (`beam tv input`) work on most, the arrows, OK and Back on many. `beam vol 20` sets a level only through an audio system (a soundbar or receiver on the HDMI chain) that reports one; `beam vol up` and `beam vol down` work either way. One program at a time can use the adapter, so Kodi, say, has to let it go.
+What works depends on the TV: power, volume and switching the TV to this computer (`beam tv input`) work on most, the arrows, OK and Back on many. `beam vol 20` sets a level only through a linked Sonos, or an audio system (a soundbar or receiver on the HDMI chain) that reports one, with libcec 7.1.1 or newer; `beam vol up` and `beam vol down` work either way. One program at a time can use the adapter, so Kodi, say, has to let it go.
 
 This is new and hasn't been tried on real hardware yet. [Tell us how it went](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml) with your TV and adapter.
 
