@@ -2,7 +2,7 @@
 
 Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml), [letter-grid layouts for more apps](https://github.com/eyadsibai/beam-tv/issues/new?template=grid_layout.yml), and more TV brands.
 
-A change people will notice also updates the README, [the agent skill](skills/beam/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. Both describe what Beam does; how it does it belongs here.
+A change people will notice also updates the README or [the guides](docs/), [the agent skill](skills/beam/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. They describe what Beam does; how it does it belongs here.
 
 ## How Beam is put together
 
@@ -16,9 +16,9 @@ People only ever type `beam`. Underneath, it hands each job to a small tool, and
 | `androidtv` | Android TV and Google TV: pairing with the code on the TV, power, volume, keys, apps by name, links, YouTube, typing into search boxes, and a terminal remote. Uses the protocol Google's phone remote uses, so no developer mode or ADB |
 | `cast` | A background DLNA caster: a queue that survives restarts, resume where you stopped, subtitles from `.srt` files or the video itself, web links through `yt-dlp`, and hardware 4K 10-bit HEVC transcoding (VA-API or NVENC, VideoToolbox on a Mac, with a CPU fallback) |
 | `dlna` | A small UPnP/DLNA client and HTTP Range server, with no dependencies |
-| `tv-screen` | The TV as a wireless screen, with Sunshine and Moonlight: **extend** (a 4K@60 extra Hyprland monitor with its own workspaces) or **mirror** (the TV shows your screen). Opens Moonlight on the TV straight into the stream, switches layouts live, routes the audio, and puts the TV back on what it was showing when you stop. [Setup](README.md#the-tv-as-a-wireless-screen) |
-| `eyad.beam` | The [Omarchy bar widget](README.md#on-the-omarchy-bar), with a floating remote and a caster, plus a **TV** submenu in the Omarchy menu. In English and Arabic |
-| `Beam.app` | The [macOS menu-bar app](README.md#on-a-mac-the-menu-bar-app): power, volume, scenes and the TV picker in the menu bar, and the same remote and caster windows |
+| `tv-screen` | The TV as a wireless screen, with Sunshine and Moonlight: **extend** (a 4K@60 extra Hyprland monitor with its own workspaces) or **mirror** (the TV shows your screen). Opens Moonlight on the TV straight into the stream, switches layouts live, routes the audio, and puts the TV back on what it was showing when you stop. [Setup](docs/wireless-screen.md) |
+| `eyad.beam` | The [Omarchy bar widget](docs/omarchy-and-mac.md#on-the-omarchy-bar), with a floating remote and a caster, plus a **TV** submenu in the Omarchy menu. In English and Arabic |
+| `Beam.app` | The [macOS menu-bar app](docs/omarchy-and-mac.md#on-a-mac-the-menu-bar-app): power, volume, scenes and the TV picker in the menu bar, and the same remote and caster windows |
 
 `beam tv` picks the tool from the kind of the current TV (`BEAM_TV_<name>="lg ..."`, `samsung`, `androidtv` or `dlna`); `.local/share/beam/tvcommon.py` resolves names, kinds and settings for all of them. The Python tools declare their libraries in PEP 723 script headers, and `uv` fetches them on first run.
 

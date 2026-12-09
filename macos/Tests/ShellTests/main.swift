@@ -1,0 +1,96 @@
+// Runs Shell.run and LineProcess against real commands. Built together with
+// Sources/Beam/Shell.swift by macos/test-shell.sh (CI runs it on macOS).
+import Foundation
+
+var failures = 0
+
+func check(_ ok: Bool, _ what: String) {
+    print(ok ? "ok   \(what)" : "FAIL \(what)")
+    if !ok { failures += 1 }
+}
+
+/// Whether a process whose command line contains `pattern` is running.
+func running(_ pattern: String) -> Bool {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+    p.arguments = ["-f", pattern]
+    p.standardOutput = FileHandle.nullDevice
+    try? p.run()
+    p.waitUntilExit()
+    return p.terminationStatus == 0
+}
+
+/// Polls `cond` until it holds or `seconds` pass, letting the main queue run.
+func eventually(_ seconds: Double, _ cond: () -> Bool) async -> Bool {
+    let end = Date().addingTimeInterval(seconds)
+    while Date() < end {
+        if cond() { return true }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+    }
+    return cond()
+}
+
+// Shell.run
+var r = await Shell.run("echo", ["hello"])
+check(r.status == 0 && r.out == "hello\n", "echo: status 0, its output (got \(r.status), \(r.out.debugDescription))")
+
+r = await Shell.run("false", [])
+check(r.status == 1, "false: status 1 (got \(r.status))")
+
+r = await Shell.run("beam-no-such-tool", [])
+check(r.status == 127, "missing tool: status 127 (got \(r.status))")
+
+r = await Shell.run("sh", ["-c", "echo one >&2; echo two >&2; exit 3"])
+check(r.status == 3 && r.reason == "two", "stderr's last line is the reason (got \(r.status), \(r.reason.debugDescription))")
+
+var start = Date()
+r = await Shell.run("sleep", ["30"], timeout: 2)
+var took = Date().timeIntervalSince(start)
+check(r.status == 124 && took < 6, "sleep 30, timeout 2: 124 in \(String(format: "%.1f", took))s (got \(r.status))")
+check(r.err.contains("timed out after 2s"), "timeout note in stderr (got \(r.err.debugDescription))")
+
+start = Date()
+r = await Shell.run("sh", ["-c", "sleep 6121 & wait"], timeout: 2)
+took = Date().timeIntervalSince(start)
+check(r.status == 124 && took < 6, "sh with a background sleep, timeout 2: 124 in \(String(format: "%.1f", took))s (got \(r.status))")
+check(await eventually(5) { !running("sleep 6121") }, "the background sleep is killed with it")
+
+// LineProcess
+final class Seen {
+    var lines: [String] = []
+    var exit: (Int32, String)?
+}
+
+do {
+    let seen = Seen()
+    let p = LineProcess(onLine: { seen.lines.append($0) }, onExit: { seen.exit = ($0, $1) })
+    p.start("sh", ["-c", "echo a; echo b; echo warn >&2; printf 'last' >&2; exit 4"])
+    check(await eventually(5) { seen.exit != nil }, "LineProcess: onExit comes")
+    check(seen.lines == ["a", "b"], "LineProcess: its lines (got \(seen.lines))")
+    check(seen.exit?.0 == 4 && seen.exit?.1 == "last", "LineProcess: status and stderr's last line (got \(String(describing: seen.exit)))")
+}
+
+do {
+    let seen = Seen()
+    let p = LineProcess(onLine: { seen.lines.append($0) }, onExit: { seen.exit = ($0, $1) })
+    p.start("sh", ["-c", "echo started; sleep 6122 & exit 0"])
+    check(await eventually(5) { seen.lines == ["started"] && !p.running }, "left behind: the wrapper exits")
+    check(running("sleep 6122"), "left behind: its sleep is still running")
+    try? await Task.sleep(nanoseconds: 500_000_000)
+    check(seen.exit == nil, "left behind: no onExit while the sleep holds stdout")
+    p.end()
+    check(await eventually(5) { seen.exit != nil }, "left behind: onExit comes after end()")
+    check(await eventually(5) { !running("sleep 6122") }, "left behind: end() kills the sleep")
+    withExtendedLifetime(p) {}
+}
+
+do {
+    let seen = Seen()
+    let p = LineProcess(onLine: { seen.lines.append($0) }, onExit: { seen.exit = ($0, $1) })
+    p.start("beam-no-such-tool", [])
+    check(await eventually(5) { seen.exit != nil } && seen.exit?.0 == 127, "LineProcess: missing tool, 127 (got \(String(describing: seen.exit)))")
+    withExtendedLifetime(p) {}
+}
+
+print(failures == 0 ? "all passed" : "\(failures) failed")
+exit(failures == 0 ? 0 : 1)

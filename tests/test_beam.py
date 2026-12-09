@@ -4,18 +4,19 @@ import http.client
 import ipaddress
 import json
 import re
-import shutil
 import stat
 import http.server
 import importlib.util
 import io
 import os
 import pathlib
+import shutil
 import sys
 import socket
 import subprocess
 import tempfile
 import threading
+import types
 import unittest
 from importlib.machinery import SourceFileLoader
 from unittest import mock
@@ -234,6 +235,7 @@ class CastPlanTests(unittest.TestCase):
     def test_cast_handler_rejects_foreign_client_ip(self):
         fake_player = mock.Mock()
         fake_player.host = "192.0.2.10"
+        fake_player.host_ips = frozenset()
         srv = cast_mod.HTTPServer(("127.0.0.1", 0), cast_mod.Handler)
         port = srv.server_address[1]
         t = threading.Thread(target=srv.serve_forever, daemon=True)
@@ -260,6 +262,7 @@ class CastPlanTests(unittest.TestCase):
             self.skipTest("loopback has only 127.0.0.1 here (macOS)")
         fake_player = mock.Mock()
         fake_player.host = None
+        fake_player.host_ips = frozenset()
         srv = cast_mod.HTTPServer(("127.0.0.1", 0), cast_mod.Handler)
         port = srv.server_address[1]
         threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -293,6 +296,100 @@ class FakeWebSocket:
             raise AssertionError("TV was asked for more replies than the test queued")
         r = self.replies.pop(0)
         return r(self.sent) if callable(r) else json.dumps(r)
+
+
+class RuntimeDirTests(unittest.TestCase):
+    """cast's and tv-screen's runtime folder: never one another user made or can write to."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_uses_xdg_runtime_dir_and_makes_it_private(self):
+        with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.root)}):
+            d = tvcommon.runtime_dir("cast")
+        self.assertEqual(d, str(self.root / "cast"))
+        self.assertEqual(stat.S_IMODE(os.stat(d).st_mode), 0o700)
+
+    def test_without_xdg_it_is_a_private_folder_under_tmp(self):
+        env = {k: v for k, v in os.environ.items() if k != "XDG_RUNTIME_DIR"}
+        name = f"beamtest{os.getpid()}"
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(tvcommon.sys, "platform", "linux"):
+            try:
+                d = tvcommon.runtime_dir(name)
+                self.assertEqual(d, f"/tmp/{name}-{os.getuid()}/{name}")
+                for p in (d, os.path.dirname(d)):
+                    self.assertEqual(stat.S_IMODE(os.stat(p).st_mode), 0o700)
+            finally:
+                shutil.rmtree(f"/tmp/{name}-{os.getuid()}", ignore_errors=True)
+
+    def test_an_old_readable_folder_of_ours_is_tightened(self):
+        d = self.root / "cast"
+        d.mkdir(mode=0o755)
+        os.chmod(d, 0o755)
+        tvcommon.private_dir(d)
+        self.assertEqual(stat.S_IMODE(os.stat(d).st_mode), 0o700)
+
+    def test_refuses_a_folder_others_can_write_to(self):
+        d = self.root / "cast"
+        d.mkdir()
+        os.chmod(d, 0o777)
+        with self.assertRaises(SystemExit) as e:
+            tvcommon.private_dir(d)
+        self.assertIn("other users can write", str(e.exception))
+
+    def test_refuses_a_symlink(self):
+        (self.root / "real").mkdir(mode=0o700)
+        (self.root / "cast").symlink_to(self.root / "real")
+        with self.assertRaises(SystemExit) as e:
+            tvcommon.private_dir(self.root / "cast")
+        self.assertIn("isn't a directory", str(e.exception))
+
+    def test_refuses_a_dangling_link_or_a_file(self):
+        (self.root / "gone").symlink_to(self.root / "nowhere")
+        (self.root / "file").write_text("")
+        for p in ("gone", "file"):
+            with self.assertRaises(SystemExit) as e:
+                tvcommon.private_dir(self.root / p)
+            self.assertIn("isn't a directory", str(e.exception))
+
+    def test_refuses_another_users_folder(self):
+        d = self.root / "cast"
+        d.mkdir(mode=0o700)
+        with mock.patch.object(tvcommon.os, "getuid", return_value=os.getuid() + 1):
+            with self.assertRaises(SystemExit) as e:
+                tvcommon.private_dir(d)
+        self.assertIn("another user owns it", str(e.exception))
+
+    def tv_screen_private_dir(self, path):
+        """Run tv-screen's own private_dir function (only it, not the script) on `path`."""
+        src = (BIN_DIR / "tv-screen").read_text()
+        fn = re.search(r"^private_dir\(\) \{.*?^\}\n", src, re.M | re.S).group(0)
+        script = 'die() { echo "tv-screen: $*" >&2; exit 1; }\n' + fn + 'private_dir "$1"\n'
+        return subprocess.run(["bash", "-c", script, "bash", str(path)], capture_output=True, text=True, check=False)
+
+    def test_tv_screen_makes_its_folder_private(self):
+        d = self.root / "tv-screen"
+        r = self.tv_screen_private_dir(d)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(stat.S_IMODE(os.stat(d).st_mode), 0o700)
+        os.chmod(d, 0o755)
+        self.assertEqual(self.tv_screen_private_dir(d).returncode, 0)
+        self.assertEqual(stat.S_IMODE(os.stat(d).st_mode), 0o700)
+
+    def test_tv_screen_refuses_unsafe_folders(self):
+        open_dir = self.root / "open"
+        open_dir.mkdir()
+        os.chmod(open_dir, 0o777)
+        (self.root / "real").mkdir(mode=0o700)
+        (self.root / "link").symlink_to(self.root / "real")
+        for d, why in ((open_dir, "other users can write"), (self.root / "link", "isn't a folder of yours")):
+            r = self.tv_screen_private_dir(d)
+            self.assertEqual(r.returncode, 1, d)
+            self.assertIn(why, r.stderr)
 
 
 class PrivateFileTests(unittest.TestCase):
@@ -339,6 +436,44 @@ class LgtvSsapTests(unittest.TestCase):
         self.assertEqual(self.keyfile.read_text(), "abc123")
         self.assertEqual(stat.S_IMODE(self.keyfile.stat().st_mode), 0o600)
 
+    def test_pairing_under_another_lgtv_host_keeps_the_configured_key(self):
+        tvcommon.write_private(self.keyfile, "configured-key\n")
+        other = self.keyfile.parent / "override-10.0.0.9.lg-client-key"
+        with mock.patch.object(lgtv_mod, "load_conf", return_value={"host": "10.0.0.2"}), \
+                mock.patch.dict(os.environ, {"LGTV_HOST": "10.0.0.9"}), mock.patch("sys.stderr"):
+            tv = self.tv([{"type": "response", "payload": {"pairingType": "PROMPT"}},
+                          {"type": "registered", "payload": {"client-key": "other-key"}}])
+            asyncio.run(tv._register())
+            self.assertNotIn("client-key", json.loads(tv.ws.sent[0])["payload"])
+            self.assertEqual(self.keyfile.read_text(), "configured-key\n")
+            self.assertEqual(other.read_text(), "other-key")
+            self.assertEqual(stat.S_IMODE(other.stat().st_mode), 0o600)
+            # Next time that TV is asked with its own key
+            tv = self.tv([{"type": "registered", "payload": {"client-key": "other-key"}}])
+            asyncio.run(tv._register())
+            self.assertEqual(json.loads(tv.ws.sent[0])["payload"]["client-key"], "other-key")
+        with mock.patch.object(lgtv_mod, "load_conf", return_value={"host": "10.0.0.2"}), \
+                mock.patch.dict(os.environ, {"LGTV_HOST": "10.0.0.2"}):
+            self.assertEqual(lgtv_mod.key_file(), self.keyfile)  # the configured TV's own address
+        with mock.patch.object(lgtv_mod, "load_conf", return_value={}), \
+                mock.patch.dict(os.environ, {"LGTV_HOST": "fe80::1%en0/../x"}):
+            self.assertEqual(lgtv_mod.key_file().parent, self.keyfile.parent)
+
+    def test_tv_paired_through_lgtv_host_keeps_its_key_once_configured(self):
+        other = self.keyfile.parent / "override-10.0.0.9.lg-client-key"
+        tvcommon.write_private(other, "other-key")
+        with mock.patch.object(lgtv_mod, "load_conf", return_value={"host": "10.0.0.9"}), \
+                mock.patch.dict(os.environ, {"LGTV_HOST": ""}):
+            self.assertEqual(lgtv_mod.key_file(), self.keyfile)
+        self.assertEqual(self.keyfile.read_text(), "other-key")
+        self.assertEqual(stat.S_IMODE(self.keyfile.stat().st_mode), 0o600)
+        self.assertFalse(other.exists())  # moved, so a key removed later isn't brought back
+        tvcommon.write_private(other, "stale")  # the configured key, once there, wins
+        with mock.patch.object(lgtv_mod, "load_conf", return_value={"host": "10.0.0.9"}), \
+                mock.patch.dict(os.environ, {"LGTV_HOST": ""}):
+            lgtv_mod.key_file()
+        self.assertEqual(self.keyfile.read_text(), "other-key")
+
     def test_register_sends_saved_key(self):
         tvcommon.write_private(self.keyfile, "saved-key\n")
         tv = self.tv([{"type": "registered", "payload": {"client-key": "saved-key"}}])
@@ -373,6 +508,205 @@ class LgtvSsapTests(unittest.TestCase):
         self.assertEqual([json.loads(s)["uri"] for s in tv.ws.sent], ["ssap://old/uri", "ssap://new/uri"])
         with self.assertRaises(RuntimeError):
             asyncio.run(self.tv([answer(False)]).call("ssap://x"))
+
+
+class LgtvHostTests(unittest.TestCase):
+    """tv_host: the saved TV first; LGwebOSTV.local only if it's the same TV (by MAC)."""
+
+    def host(self, conf, found, macs=None, avahi=True):
+        out = subprocess.CompletedProcess([], 0, stdout=f"LGwebOSTV.local\t{found}\n" if found else "")
+        with mock.patch.dict(os.environ, {"LGTV_HOST": ""}), \
+                mock.patch.object(lgtv_mod, "load_conf", return_value=conf), \
+                mock.patch.object(lgtv_mod.socket, "create_connection", side_effect=OSError("asleep")), \
+                mock.patch.object(lgtv_mod.shutil, "which", return_value="/usr/bin/avahi-resolve" if avahi else None), \
+                mock.patch.object(lgtv_mod.subprocess, "run", return_value=out) as run, \
+                mock.patch.object(lgtv_mod.socket, "getaddrinfo",
+                                  return_value=[(socket.AF_INET, 1, 6, "", (found, 3001))]) as gai, \
+                mock.patch.object(tvcommon, "mac_for", side_effect=lambda h: (macs or {}).get(h)):
+            return lgtv_mod.tv_host(), run, gai
+
+    def test_another_lg_tv_on_mdns_keeps_the_saved_one(self):
+        conf = {"host": "10.0.0.2", "mac": "aa:bb:cc:dd:ee:ff"}
+        host, _, _ = self.host(conf, "10.0.0.9", {"10.0.0.9": "11:22:33:44:55:66"})
+        self.assertEqual(host, "10.0.0.2")
+
+    def test_same_tv_at_a_new_address_is_followed(self):
+        conf = {"host": "10.0.0.2", "mac": "AA:BB:CC:DD:EE:FF"}
+        host, _, _ = self.host(conf, "10.0.0.7", {"10.0.0.7": "aa:bb:cc:dd:ee:ff"})
+        self.assertEqual(host, "10.0.0.7")
+
+    def test_mac_compared_whatever_its_separators(self):
+        conf = {"host": "10.0.0.2", "mac": "AA-BB-CC-DD-EE-FF"}
+        host, _, _ = self.host(conf, "10.0.0.7", {"10.0.0.7": "aa:bb:cc:dd:ee:ff"})
+        self.assertEqual(host, "10.0.0.7")
+        host, _, _ = self.host(conf, "10.0.0.7", {"10.0.0.7": "aa:bb:cc:dd:ee:00"})
+        self.assertEqual(host, "10.0.0.2")
+
+    def test_saved_host_without_a_mac_is_kept(self):
+        host, _, _ = self.host({"host": "10.0.0.2"}, "10.0.0.9", {"10.0.0.9": "11:22:33:44:55:66"})
+        self.assertEqual(host, "10.0.0.2")
+
+    def test_nothing_saved_takes_mdns(self):
+        host, _, _ = self.host({}, "10.0.0.9")
+        self.assertEqual(host, "10.0.0.9")
+        with self.assertRaises(SystemExit):
+            self.host({}, None)
+
+    def test_without_avahi_the_system_resolver_is_asked(self):
+        host, run, gai = self.host({}, "10.0.0.9", avahi=False)
+        self.assertEqual(host, "10.0.0.9")
+        run.assert_not_called()
+        self.assertEqual(gai.call_args.args[:3], ("LGwebOSTV.local", 3001, socket.AF_INET))
+        conf = {"host": "10.0.0.2", "mac": "aa:bb:cc:dd:ee:ff"}
+        host, _, _ = self.host(conf, "10.0.0.9", {"10.0.0.9": "11:22:33:44:55:66"}, avahi=False)
+        self.assertEqual(host, "10.0.0.2")
+
+
+    def test_lgtv_host_override_is_not_saved(self):
+        with mock.patch.object(tvcommon, "save_tv_conf") as save, \
+                mock.patch.object(tvcommon, "mac_for", return_value="aa:bb:cc:dd:ee:ff"):
+            with mock.patch.dict(os.environ, {"LGTV_HOST": "10.0.0.9"}):
+                self.assertTrue(lgtv_mod.host_overridden())
+                self.assertEqual(lgtv_mod.tv_host(), "10.0.0.9")
+                lgtv_mod.remember("10.0.0.9")
+            save.assert_not_called()
+            with mock.patch.dict(os.environ, {"LGTV_HOST": ""}):
+                self.assertFalse(lgtv_mod.host_overridden())
+                lgtv_mod.remember("10.0.0.2")
+            save.assert_called_once_with("lg", host="10.0.0.2", mac="aa:bb:cc:dd:ee:ff")
+
+
+    def test_lgtv_on_with_an_override_wakes_only_the_configured_tv(self):
+        conf = {"host": "10.0.0.2", "mac": "aa:bb:cc:dd:ee:ff"}
+        with mock.patch.object(lgtv_mod, "load_conf", return_value=conf), \
+                mock.patch.object(tvcommon, "send_wol") as wol, mock.patch("sys.stdout"):
+            with mock.patch.dict(os.environ, {"LGTV_HOST": "10.0.0.9"}):
+                with self.assertRaises(SystemExit) as cm:
+                    lgtv_mod.cmd_on([])
+            self.assertIn("MAC address of the TV at 10.0.0.9", str(cm.exception.code))
+            wol.assert_not_called()
+            with mock.patch.dict(os.environ, {"LGTV_HOST": "10.0.0.2"}):
+                lgtv_mod.cmd_on([])
+            wol.assert_called_once_with("aa:bb:cc:dd:ee:ff", "10.0.0.2")
+
+
+class LgtvDevmodeTests(unittest.TestCase):
+    def test_ssh_ignores_options_older_openssh_doesnt_know(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = pathlib.Path(tmp)
+            key = home / "tv_key"
+            key.write_text("KEY")
+            (home / ".webos" / "ose").mkdir(parents=True)
+            (home / ".webos" / "ose" / "novacom-devices.json").write_text(
+                json.dumps([{"host": "192.0.2.20", "privateKey": {"openSsh": str(key)}}]))
+            done = subprocess.CompletedProcess([], 0, stdout="abcdef123456\n", stderr="")
+            with mock.patch.object(lgtv_mod.pathlib.Path, "home", return_value=home), \
+                    mock.patch.object(lgtv_mod, "DEVMODE_FILE", home / "token"), \
+                    mock.patch.object(lgtv_mod, "load_conf", return_value={}), \
+                    mock.patch.object(lgtv_mod.subprocess, "run", return_value=done) as run:
+                self.assertEqual(lgtv_mod.fetch_devmode_token(), "abcdef123456")
+        argv = run.call_args.args[0]
+        opts = [argv[i + 1] for i, a in enumerate(argv) if a == "-o"]
+        ignore = next(i for i, o in enumerate(opts) if o.startswith("IgnoreUnknown="))
+        ignored = set(opts[ignore].split("=", 1)[1].split(","))
+        for name in ("RequiredRSASize", "PubkeyAcceptedAlgorithms", "PubkeyAcceptedKeyTypes"):
+            self.assertIn(name, ignored)
+            self.assertGreater(next(i for i, o in enumerate(opts) if o.startswith(name + "=")), ignore)
+        self.assertIn("PubkeyAcceptedKeyTypes=+ssh-rsa", opts)
+
+
+class QueueWebSocket:
+    """A TV websocket for `lgtv pipe`: yields what the test queues; None ends the connection."""
+
+    def __init__(self):
+        self.sent, self.q = [], asyncio.Queue()
+
+    async def send(self, data):
+        self.sent.append(data)
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        msg = await self.q.get()
+        if msg is None:
+            raise StopAsyncIteration
+        return json.dumps(msg)
+
+
+class LgtvPipeTests(unittest.TestCase):
+    class Sock:
+        async def close(self):
+            pass
+
+    def pipe(self, drive):
+        """Run cmd_pipe on a fake TV with stdin a pipe; drive(tv, stdin_fd) plays the test."""
+        tv = mock.Mock(host="192.0.2.20")
+        out = io.StringIO()
+
+        async def buttons():
+            return self.Sock()
+
+        async def main():
+            tv.ws, tv.buttons = QueueWebSocket(), buttons
+            r, w = os.pipe()
+            with os.fdopen(r, "rb", buffering=0) as stdin, mock.patch.object(lgtv_mod.sys, "stdin", stdin):
+                task = asyncio.create_task(lgtv_mod.cmd_pipe(tv, []))
+                try:
+                    await drive(tv, w)
+                    await asyncio.wait_for(task, 5)
+                finally:
+                    with contextlib.suppress(OSError):
+                        os.close(w)
+
+        with contextlib.redirect_stdout(out):
+            try:
+                asyncio.run(main())
+            finally:
+                self.out = [json.loads(line) for line in out.getvalue().splitlines()]
+
+    def test_tv_dropping_while_stdin_is_idle_exits_non_zero(self):
+        async def drive(tv, w):
+            await asyncio.sleep(0.05)
+            tv.ws.q.put_nowait(None)  # the TV goes away; nothing comes on stdin
+
+        with self.assertRaises(SystemExit) as cm:
+            self.pipe(drive)
+        self.assertIn("lost the connection", str(cm.exception.code))
+        self.assertTrue(self.out[0]["ready"])
+
+    def test_closing_stdin_exits_cleanly(self):
+        async def drive(tv, w):
+            await asyncio.sleep(0.05)
+            os.close(w)
+
+        self.pipe(drive)
+
+    def test_reply_after_its_call_gave_up_doesnt_kill_the_watcher(self):
+        async def late_reply(call, sock, app, units, progress):
+            tv = self.tv
+            asked = asyncio.create_task(call("ssap://tv/getScreenshot"))
+            await asyncio.sleep(0)  # it sends the request and waits for the reply
+            mid = json.loads(tv.ws.sent[-1])["id"]
+            tv.ws.q.put_nowait({"type": "response", "id": mid, "payload": {}})
+            asked.cancel()  # gives up (its wait_for timed out) as the reply comes in
+            with contextlib.suppress(asyncio.CancelledError):
+                await asked
+            return ""
+
+        async def drive(tv, w):
+            self.tv = tv
+            tv.ws.q.put_nowait({"type": "response", "id": "fg", "payload": {"appId": "cdp-30"}})
+            await asyncio.sleep(0.05)
+            os.write(w, b"text a\n")
+            await asyncio.sleep(0.6)
+            tv.ws.q.put_nowait({"type": "response", "id": "fg", "payload": {"appId": "netflix"}})
+            await asyncio.sleep(0.05)
+            os.close(w)
+
+        with mock.patch.object(lgtv_mod, "grid_type", late_reply):
+            self.pipe(drive)
+        self.assertIn({"app": "netflix", "grid": ""}, self.out)
 
 
 class GridTests(unittest.TestCase):
@@ -439,6 +773,36 @@ class LoungeTests(unittest.TestCase):
                             for c in send.call_args_list))
         self.assertEqual(len(said), 1)
         self.assertIn("who's watching", said[0])
+
+    def test_link_params_are_cleared_under_the_lock_and_read_once(self):
+        class Link(ytlounge.YouTubeLink):
+            """Records whether the lock is held when q is set; a link that drops as it's read."""
+            locked_on_set = []
+            reads = 0
+
+            @property
+            def q(self):
+                Link.reads += 1
+                return {"SID": "s"} if Link.reads == 1 else None
+
+            @q.setter
+            def q(self, value):
+                if hasattr(self, "lock"):
+                    Link.locked_on_set.append(self.lock.locked())
+
+        link = Link("192.0.2.30", lambda *a: None)
+
+        def stop(_secs):
+            link.gone = True
+
+        with mock.patch.object(link, "follow", side_effect=OSError("dropped")), \
+                mock.patch.object(ytlounge.time, "sleep", side_effect=stop):
+            link.run()
+        self.assertEqual(Link.locked_on_set, [True])
+        Link.reads = 0
+        with mock.patch.object(ytlounge, "lounge_send") as send:
+            self.assertTrue(link.send("seekTo", newTime="5"))
+        self.assertEqual(send.call_args.args[0], {"SID": "s"})
 
     def test_play_video_gives_up_with_a_reason(self):
         with mock.patch.object(ytlounge, "youtube_screen", return_value="screen"), \
@@ -570,6 +934,292 @@ class CastQueueTests(unittest.TestCase):
             self.player.do("explode", [], {})
 
 
+def has_loopback_aliases():
+    """127.0.0.2 and .3 stand in for other machines; macOS's loopback has only 127.0.0.1."""
+    try:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.2", 0))
+        return True
+    except OSError:
+        return False
+
+
+class CastRobustnessTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.patches = [mock.patch.object(cast_mod, "QUEUE_FILE", os.path.join(self.tmp.name, "queue.json")),
+                        mock.patch.object(cast_mod, "POSITIONS", os.path.join(self.tmp.name, "positions.json"))]
+        for p in self.patches:
+            p.start()
+        self.player = cast_mod.Player()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        self.tmp.cleanup()
+
+    def get(self, port, source):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5, source_address=(source, 0))
+        try:
+            conn.request("GET", "/file/bad/v.mp4")
+            r = conn.getresponse()
+            r.read()
+            return r.status
+        finally:
+            conn.close()
+
+    def test_a_tv_named_by_hostname_is_served(self):
+        if not has_loopback_aliases():
+            self.skipTest("loopback has only 127.0.0.1 here (macOS)")
+        self.player.host, self.player.ctrl = "tv.lan", "http://tv/ctrl"
+        lookup = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.2", 0))]
+        with mock.patch("socket.getaddrinfo", return_value=lookup), \
+                mock.patch.object(cast_mod.dlna, "soap", return_value="<ok/>"), \
+                mock.patch.object(cast_mod.tvcommon, "local_ip_for", return_value="127.0.0.1"):
+            self.player.ensure_tv(0)
+        self.assertIn("127.0.0.2", self.player.host_ips)
+        srv = cast_mod.HTTPServer(("127.0.0.1", 0), cast_mod.Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            with mock.patch.object(cast_mod, "PLAYER", self.player):
+                self.assertEqual(self.get(srv.server_address[1], "127.0.0.2"), 404)  # the TV: on to the token check
+                self.assertEqual(self.get(srv.server_address[1], "127.0.0.3"), 403)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_every_item_learns_this_machines_address_again(self):
+        self.player.host, self.player.ctrl = "192.0.2.10", "http://192.0.2.10/ctrl"
+        with mock.patch.object(cast_mod.dlna, "soap", return_value="<ok/>"), \
+                mock.patch.object(cast_mod.tvcommon, "local_ip_for", side_effect=["10.0.0.5", "10.0.0.6"]):
+            self.player.ensure_tv(0)
+            self.assertEqual(self.player.my_ip, "10.0.0.5")
+            self.player.ensure_tv(0)  # the laptop moved to another address
+        self.assertEqual(self.player.my_ip, "10.0.0.6")
+        self.assertEqual(self.player.host_ips, {"192.0.2.10"})
+
+    def test_a_failed_name_lookup_keeps_the_tvs_learned_addresses(self):
+        self.player.host = "tv.lan"
+        lookup = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.10", 0))]
+        with mock.patch.object(cast_mod.tvcommon, "local_ip_for", return_value="10.0.0.5"):
+            with mock.patch("socket.getaddrinfo", return_value=lookup):
+                self.player.learn_addresses()
+            with mock.patch("socket.getaddrinfo", side_effect=OSError("no DNS")):
+                self.player.learn_addresses()
+            self.assertEqual(self.player.host_ips, {"tv.lan", "192.0.2.10"})
+            self.player.host = "other.lan"   # another TV: what was learned for tv.lan doesn't carry over
+            with mock.patch("socket.getaddrinfo", side_effect=OSError("no DNS")):
+                self.player.learn_addresses()
+        self.assertEqual(self.player.host_ips, {"other.lan"})
+
+    def test_a_tv_name_that_stops_resolving_keeps_playing_on_the_last_addresses(self):
+        self.player.host, self.player.ctrl = "tv.lan", "http://tv/ctrl"
+        lookup = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.10", 0))]
+        with mock.patch.object(cast_mod.dlna, "soap", return_value="<ok/>"):
+            with mock.patch("socket.getaddrinfo", return_value=lookup), \
+                    mock.patch.object(cast_mod.tvcommon, "local_ip_for", return_value="10.0.0.5"):
+                self.player.ensure_tv(0)
+            gone = socket.gaierror(socket.EAI_NONAME, "Name or service not known")
+            with mock.patch("socket.getaddrinfo", side_effect=gone), \
+                    mock.patch.object(cast_mod.tvcommon, "local_ip_for", side_effect=gone):
+                self.player.ensure_tv(0)  # the stored control URL answers: reuse it, no error
+        self.assertEqual(self.player.my_ip, "10.0.0.5")
+        self.assertEqual(self.player.host_ips, {"tv.lan", "192.0.2.10"})
+
+    def test_with_no_address_learned_yet_a_failed_lookup_still_fails_the_item(self):
+        self.player.host = "tv.lan"
+        gone = socket.gaierror(socket.EAI_NONAME, "Name or service not known")
+        with mock.patch.object(cast_mod.tvcommon, "local_ip_for", side_effect=gone), \
+                self.assertRaises(OSError):
+            self.player.learn_addresses()
+
+    def test_subtitle_extraction_that_times_out_plays_without_subtitles(self):
+        info = {"streams": [{"index": 2, "codec_type": "subtitle", "codec_name": "subrip"}]}
+        with tempfile.TemporaryDirectory() as d:
+            vid = os.path.join(d, "movie.mkv")
+            open(vid, "wb").close()
+            open(os.path.join(d, "movie.ass"), "wb").close()
+            with mock.patch.object(cast_mod, "run", side_effect=subprocess.TimeoutExpired("ffmpeg", 30)) as run:
+                self.assertIsNone(cast_mod.find_subs(vid, info, d))
+            self.assertEqual(run.call_count, 2)  # the .ass beside it, then the track inside
+            with mock.patch.object(cast_mod, "run", side_effect=FileNotFoundError("ffmpeg")):
+                self.assertIsNone(cast_mod.find_subs(vid, info, d))
+
+    def test_a_stalled_watcher_is_dropped_and_the_others_still_hear(self):
+        a, a_peer = socket.socketpair()
+        b, b_peer = socket.socketpair()
+        heard = []
+
+        def listen():  # b's client reads everything, as the window does
+            with contextlib.suppress(OSError):
+                while chunk := b_peer.recv(1 << 16):
+                    heard.append(chunk)
+
+        reader = threading.Thread(target=listen, daemon=True)
+        reader.start()
+        try:
+            a.settimeout(0.2)
+            b.settimeout(5)
+            a.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+            a_peer.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+            self.player.add_watcher(a)  # a_peer never reads
+            self.player.add_watcher(b)
+            self.player.items = [{"src": f"/v/{'x' * 200}{n}.mkv", "title": "t" * 200} for n in range(200)]
+            for n in range(20):  # each line differs, so each is sent; a's buffer fills and its send times out
+                self.player.position = n
+                self.player.broadcast()
+                if a not in self.player.watchers:
+                    break
+            self.assertNotIn(a, self.player.watchers)
+            self.assertIn(b, self.player.watchers)
+            self.player.drop_watcher(a)  # the Control thread's own remove, after the player's: no error
+            self.player.drop_watcher(b)
+            self.assertEqual(self.player.watchers, [])
+            b.shutdown(socket.SHUT_RDWR)
+            reader.join(5)
+            self.assertTrue(heard)
+        finally:
+            for s in (a, a_peer, b, b_peer):
+                s.close()
+
+    def test_seeking_a_finished_stream_isnt_the_end_of_the_video(self):
+        self.player.items, self.player.index = [{"src": "/v/a.mkv", "title": "a"}], 0
+        self.player.state, self.player.mode, self.player.duration = "playing", "stream", 600
+        cast_mod.MEDIA.stream_done = True  # ffmpeg had sent the whole stream from the old point
+        try:
+            with mock.patch.object(cast_mod.MEDIA, "kill_streams"), \
+                    mock.patch.object(cast_mod.Player, "set_uri", return_value=True):
+                self.player.seek("120")
+            self.assertFalse(cast_mod.MEDIA.stream_done)
+            self.assertEqual((self.player.offset, self.player.state), (120, "starting"))
+        finally:
+            cast_mod.MEDIA.stream_done = False
+
+    def test_the_old_streams_late_completion_doesnt_end_the_stream_after_a_seek(self):
+        self.player.items, self.player.index = [{"src": "/v/a.mkv", "title": "a"}], 0
+        self.player.state, self.player.mode, self.player.duration = "playing", "stream", 600
+        self.player.my_ip, self.player.ctrl = "10.0.0.5", "http://tv/ctrl"
+        saved = cast_mod.MEDIA.snapshot()
+        cast_mod.MEDIA.set("old-token", stream={"inputs": []})
+        sent = []
+
+        def soap(ctrl, svc, action, args, **kw):
+            if action == "SetAVTransportURI":
+                sent.append(args["CurrentURI"])
+            return "<ok/>"
+
+        try:
+            with mock.patch.object(cast_mod.MEDIA, "kill_streams"), \
+                    mock.patch.object(cast_mod.dlna, "soap", side_effect=soap), \
+                    mock.patch.object(cast_mod.threading, "Thread"):
+                self.player.seek("120")
+            new = cast_mod.MEDIA.token
+            self.assertNotEqual(new, "old-token")
+            self.assertEqual(len(sent), 1)
+            self.assertIn(f"/stream/{new}/video.mkv?t=120", sent[0])  # the restarted stream asks with the new token
+            cast_mod.MEDIA.mark_stream_done("old-token")  # the old stream's handler, finishing after the seek
+            self.assertFalse(cast_mod.MEDIA.stream_done)
+            cast_mod.MEDIA.mark_stream_done(new)  # the restarted stream reaching the end still counts
+            self.assertTrue(cast_mod.MEDIA.stream_done)
+        finally:
+            token, file, stream, subs = saved
+            cast_mod.MEDIA.set(token, file=file, stream=stream, subs=subs)
+
+    def test_hung_encoder_probes_mean_no_hardware_encoder_and_are_not_repeated(self):
+        with mock.patch.object(cast_mod, "_hw_cached", None), \
+                mock.patch.dict(os.environ, {"CAST_HWENC": "vaapi"}), \
+                mock.patch.object(cast_mod.os, "listdir", return_value=["renderD128"]), \
+                mock.patch.object(cast_mod, "run", side_effect=subprocess.TimeoutExpired("ffmpeg", 5)) as run:
+            self.assertIsNone(cast_mod.hw_encoder())
+            self.assertEqual(run.call_count, 2)  # hevc_vaapi, then h264_vaapi
+            self.assertIsNone(cast_mod.hw_encoder())
+            self.assertEqual(run.call_count, 2)
+
+
+class DlnaTvOnlyTests(unittest.TestCase):
+    def test_tv_url_takes_only_http_on_the_tv(self):
+        addrs = {"192.0.2.10", "TV.lan"}
+        self.assertEqual(dlna_mod.tv_url("http://192.0.2.10:1234/d.xml", addrs), "http://192.0.2.10:1234/d.xml")
+        self.assertEqual(dlna_mod.tv_url("https://tv.lan/d.xml", addrs), "https://tv.lan/d.xml")
+        self.assertIsNone(dlna_mod.tv_url("file:///etc/passwd", addrs))
+        self.assertIsNone(dlna_mod.tv_url("http://192.0.2.99/d.xml", addrs))
+        self.assertIsNone(dlna_mod.tv_url("ftp://192.0.2.10/d.xml", addrs))
+
+    def ssdp(self, *replies):
+        sock = mock.MagicMock()
+        sock.recvfrom.side_effect = list(replies)
+        return mock.patch.object(dlna_mod.socket, "socket", return_value=sock)
+
+    def test_find_service_ignores_other_senders_and_follows_only_the_tvs_url(self):
+        xml = (f"<root><service><serviceType>{dlna_mod.AVT}</serviceType>"
+               "<controlURL>/upnp/control/AVTransport1</controlURL></service></root>")
+        other = (b"HTTP/1.1 200 OK\r\nLOCATION: file:///etc/passwd\r\n\r\n", ("192.0.2.99", 1900))
+        tv = (b"HTTP/1.1 200 OK\r\nLOCATION: http://192.0.2.10:1234/desc.xml\r\n\r\n", ("192.0.2.10", 1900))
+        with self.ssdp(other, tv), mock.patch.object(dlna_mod, "fetch_description", return_value=xml) as get:
+            ctrl = dlna_mod.find_service("192.0.2.10", dlna_mod.AVT)
+        get.assert_called_once_with("http://192.0.2.10:1234/desc.xml")
+        self.assertEqual(ctrl, "http://192.0.2.10:1234/upnp/control/AVTransport1")
+
+    def test_find_service_refuses_a_description_off_the_tv(self):
+        for loc in (b"file:///etc/passwd", b"http://192.0.2.99/desc.xml"):
+            tv = (b"HTTP/1.1 200 OK\r\nLOCATION: " + loc + b"\r\n\r\n", ("192.0.2.10", 1900))
+            with self.ssdp(tv), mock.patch.object(dlna_mod, "fetch_description") as get, \
+                    self.assertRaises(SystemExit):
+                dlna_mod.find_service("192.0.2.10", dlna_mod.AVT)
+            get.assert_not_called()
+
+    def test_the_description_fetch_doesnt_follow_redirects(self):
+        class Redirect(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(302)
+                self.send_header("Location", "http://192.0.2.99/elsewhere.xml")
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            with mock.patch.object(dlna_mod.urllib.request.HTTPHandler, "http_open",
+                                   wraps=dlna_mod.urllib.request.HTTPHandler().http_open) as opened, \
+                    self.assertRaises(OSError):
+                dlna_mod.fetch_description(f"http://127.0.0.1:{srv.server_address[1]}/d.xml", timeout=2)
+            self.assertEqual(opened.call_count, 1)   # the redirect target was never fetched
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_find_service_times_out_when_only_others_answer(self):
+        other = (b"HTTP/1.1 200 OK\r\nLOCATION: http://192.0.2.99/d.xml\r\n\r\n", ("192.0.2.99", 1900))
+        with self.ssdp(other, TimeoutError()), self.assertRaises(SystemExit) as e:
+            dlna_mod.find_service("192.0.2.10", dlna_mod.AVT)
+        self.assertIn("didn't answer", str(e.exception.code))
+
+    def test_cast_server_serves_only_the_tv_and_this_machine(self):
+        if not has_loopback_aliases():
+            self.skipTest("loopback has only 127.0.0.1 here (macOS)")
+        with tempfile.TemporaryDirectory() as tmp:
+            vid = os.path.join(tmp, "clip.mp4")
+            with open(vid, "wb") as f:
+                f.write(b"0123456789")
+            srv = http.server.ThreadingHTTPServer(
+                ("127.0.0.1", 0), dlna_mod.make_handler(vid, "video/mp4", allowed={"127.0.0.2"}))
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            try:
+                for source, want in (("127.0.0.1", 200), ("127.0.0.2", 200), ("127.0.0.3", 403)):
+                    for method in ("GET", "HEAD"):
+                        conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5,
+                                                          source_address=(source, 0))
+                        conn.request(method, "/clip.mp4")
+                        r = conn.getresponse()
+                        r.read()
+                        conn.close()
+                        self.assertEqual(r.status, want, (source, method))
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+
 class ExampleTests(unittest.TestCase):
     def test_example_scenes_use_only_beam_commands(self):
         beam = (BIN_DIR / "beam").read_text()
@@ -581,6 +1231,22 @@ class ExampleTests(unittest.TestCase):
                 line = line.split("#", 1)[0].strip()
                 if line:
                     self.assertIn(line.split()[0], commands, f"{scene.name}:{n}: {line!r}")
+
+
+class SpeakerPrecedenceTests(unittest.TestCase):
+    def test_a_named_speaker_reaches_scene_steps(self):
+        # Scene steps are child beams that read the config again; the speaker picked by
+        # -s or the environment must be exported after the config, or the config's wins.
+        with tempfile.TemporaryDirectory() as d:
+            conf = pathlib.Path(d, "beam")
+            conf.mkdir()
+            (conf / "config").write_text("BEAM_SONOS=arc\n")
+            script = ('want_sonos=bedroom; CONF="$1/beam/config"; LEARNED=/nonexistent\n'
+                      + re.search(r"^set -a\n.*?^if \[\[ -n \$want_sonos \]\].*?\n",
+                                  (BIN_DIR / "beam").read_text(), re.M | re.S).group(0)
+                      + 'bash -c \'echo "$BEAM_SONOS"\'\n')
+            out = subprocess.run(["bash", "-c", script, "bash", d], capture_output=True, text=True, check=True)
+            self.assertEqual(out.stdout.strip(), "bedroom")
 
 
 class DiscoverTests(unittest.TestCase):
@@ -614,20 +1280,62 @@ class DiscoverTests(unittest.TestCase):
         printer = {"manufacturer": "HP", "av_transport": False}
         self.assertIsNone(discover.classify("a", {}, set(), printer))
 
+    @staticmethod
+    def reply(body):
+        r = mock.MagicMock()
+        r.__enter__.return_value = r
+        r.read.return_value = body.encode()
+        return r
+
     def test_describe_cleans_names(self):
-        def fake(xml):
-            r = mock.MagicMock()
-            r.read.return_value = xml.encode()
-            return r
+        fake = self.reply
         lg = ("<root><device><friendlyName>[LG] webOS TV OLED83C1PVA</friendlyName><manufacturer>LG Electronics."
               "</manufacturer><modelName>LG TV</modelName><serviceList><service>urn:schemas-upnp-org:service:"
               "AVTransport:1</service></serviceList></device></root>")
         sonos = ("<root><device><friendlyName>192.168.8.182 - Sonos Arc Ultra - RINCON_X</friendlyName>"
                  "<roomName>Living Room</roomName><manufacturer>Sonos, Inc.</manufacturer></device></root>")
-        with mock.patch.object(discover.urllib.request, "urlopen", side_effect=[fake(lg), fake(sonos)]):
-            d1, d2 = discover.describe("http://x/1"), discover.describe("http://x/2")
+        with mock.patch.object(discover._opener, "open", side_effect=[fake(lg), fake(sonos)]):
+            d1, d2 = discover.describe("http://x/1", "x"), discover.describe("http://x/2", "x")
         self.assertEqual((d1["name"], d1["av_transport"]), ("LG webOS TV OLED83C1PVA", True))
         self.assertEqual(d2["name"], "Living Room")
+
+    def test_describe_only_fetches_from_the_device_that_answered(self):
+        xml = "<root><friendlyName>TV</friendlyName></root>"
+        with mock.patch.object(discover._opener, "open", return_value=self.reply(xml)) as opened:
+            for bad in ("file:///etc/passwd", "ftp://192.0.2.5/d.xml", "http://192.0.2.99:80/d.xml",
+                        "http://192.0.2.5@203.0.113.1/d.xml", "gopher://192.0.2.5/", "not a url"):
+                self.assertEqual(discover.describe(bad, "192.0.2.5"), {}, bad)
+            opened.assert_not_called()
+            self.assertEqual(discover.describe("http://192.0.2.5:1400/d.xml", "192.0.2.5")["name"], "TV")
+            opened.return_value.read.assert_called_once_with(discover.MAX_DESCRIPTION)
+
+    def test_names_from_the_network_are_printable(self):
+        xml = ("<root><friendlyName>Living\x1b]0;pwned\x07 Room\x1b[2J</friendlyName>"
+               "<manufacturer>Evil\rCo\x00</manufacturer></root>")
+        with mock.patch.object(discover._opener, "open", return_value=self.reply(xml)):
+            d = discover.describe("http://192.0.2.5/d.xml", "192.0.2.5")
+        for text in (d["name"], d["manufacturer"]):
+            self.assertTrue(text.isprintable(), repr(text))
+        self.assertEqual(d["manufacturer"], "Evil Co")
+        bad = json.dumps({"device": {"name": "TV\x1b[31m", "modelName": "Q\x9b60"}})
+        with mock.patch.object(discover._opener, "open", return_value=self.reply(bad)):
+            self.assertEqual(discover.samsung_info("192.0.2.5")["name"], "TV[31m")
+
+    def test_samsung_info_ignores_odd_replies(self):
+        deep = "[" * 100000 + "]" * 100000  # overflows json's recursion; well under the size cap
+        for body in ("[]", '"text"', "3", '{"device": "x"}', '{"device": null}', deep):
+            with mock.patch.object(discover._opener, "open", return_value=self.reply(body)):
+                self.assertEqual(discover.samsung_info("192.0.2.5"), {}, body[:20])
+        good = '{"device": {"name": "Samsung Q60", "modelName": "QE55"}}'
+        with mock.patch.object(discover._opener, "open", return_value=self.reply(good)) as opened, \
+                mock.patch.object(discover.urllib.request, "urlopen") as urlopen:
+            self.assertEqual(discover.samsung_info("192.0.2.5"),
+                             {"name": "Samsung Q60", "model": "QE55", "manufacturer": "Samsung"})
+        urlopen.assert_not_called()  # no redirect-following fetch
+        self.assertEqual(opened.call_args.args[0], "http://192.0.2.5:8001/api/v2/")
+
+    def test_opener_refuses_redirects(self):
+        self.assertTrue(any(isinstance(h, discover._NoRedirect) for h in discover._opener.handlers))
 
     def test_discover_merges_and_orders_tvs_first(self):
         nets = [(ipaddress.ip_network("192.168.8.0/24"), "192.168.8.194")]
@@ -638,7 +1346,7 @@ class DiscoverTests(unittest.TestCase):
         with mock.patch.object(discover, "local_networks", return_value=nets), \
                 mock.patch.object(discover, "ssdp_sweep", return_value=ssdp), \
                 mock.patch.object(discover, "port_sweep", return_value={"192.168.8.6": {3001}}), \
-                mock.patch.object(discover, "describe", side_effect=lambda loc: descs[loc]):
+                mock.patch.object(discover, "describe", side_effect=lambda loc, ip: descs[loc]):
             found = discover.discover()
         self.assertEqual([(d["ip"], d["kind"]) for d in found],
                          [("192.168.8.6", "lg"), ("192.168.8.30", "dlna"), ("192.168.8.182", "sonos")])
@@ -878,6 +1586,8 @@ class FakeAndroidRemote:
         self.keys, self.launched, self.texts = [], [], []
 
     def send_key_command(self, code, direction="SHORT"):
+        if code == "BOGUS":
+            raise ValueError(code)  # as androidtvremote2 does for a name it doesn't know
         self.keys.append(code)
         v = self.volume_info
         if code == "VOLUME_UP":
@@ -893,12 +1603,18 @@ class FakeAndroidRemote:
     def send_text(self, text):
         self.texts.append(text)
 
+    def add_is_on_updated_callback(self, cb):
+        pass
+
+    def add_current_app_updated_callback(self, cb):
+        pass
+
     def disconnect(self):
         pass
 
 
 class AndroidTvTests(unittest.TestCase):
-    def run_cmd(self, fn, args, fake):
+    def run_cmd(self, fn, args, fake, save=None):
         def init(self, h=None):
             self.host, self.r = "192.0.2.30", fake
 
@@ -909,7 +1625,7 @@ class AndroidTvTests(unittest.TestCase):
         with mock.patch.object(androidtv_mod.TV, "__init__", init), \
                 mock.patch.object(androidtv_mod.TV, "__aenter__", enter), \
                 mock.patch.object(androidtv_mod.asyncio, "sleep", mock.AsyncMock()), \
-                mock.patch.object(androidtv_mod.tvcommon, "save_tv_conf"), \
+                mock.patch.object(androidtv_mod.tvcommon, "save_tv_conf", save or mock.Mock()), \
                 contextlib.redirect_stdout(out):
             asyncio.run(fn(args))
         return out.getvalue()
@@ -963,6 +1679,285 @@ class AndroidTvTests(unittest.TestCase):
         self.run_cmd(androidtv_mod.cmd_type, ["--enter", "hello", "world"], fake)
         self.assertEqual(fake.launched, ["com.netflix.ninja", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"])
         self.assertEqual((fake.texts, fake.keys), (["hello world"], ["DPAD_CENTER"]))
+
+    def test_status_keeps_the_configured_tv_under_an_address_override(self):
+        save = mock.Mock()
+        with mock.patch.dict(os.environ, {"ANDROIDTV_HOST": "192.0.2.77"}):
+            self.run_cmd(androidtv_mod.cmd_status, [], FakeAndroidRemote(), save)
+        save.assert_not_called()
+        with mock.patch.dict(os.environ):
+            os.environ.pop("ANDROIDTV_HOST", None)
+            self.run_cmd(androidtv_mod.cmd_status, [], FakeAndroidRemote(), save)
+        save.assert_called_once_with("androidtv", host="192.0.2.30")
+
+    def test_unknown_key(self):
+        fake = FakeAndroidRemote()
+        with self.assertRaises(ValueError):
+            androidtv_mod.TV.key(mock.Mock(r=fake), "bogus")
+        with self.assertRaises(SystemExit) as cm:  # the command line still says so and stops
+            self.run_cmd(androidtv_mod.cmd_key, ["bogus"], fake)
+        self.assertIn("unknown key", str(cm.exception.code))
+
+    def test_pipe_skips_a_bad_line(self):
+        fake = FakeAndroidRemote()
+        r, w = os.pipe()
+        os.write(w, b"key bogus\nkey UP\nenter\n")
+        os.close(w)
+        err = io.StringIO()
+        with os.fdopen(r, "rb") as stdin, mock.patch.object(androidtv_mod.sys, "stdin", stdin), \
+                contextlib.redirect_stderr(err):
+            out = self.run_cmd(androidtv_mod.cmd_pipe, [], fake)
+        self.assertEqual(fake.keys, ["DPAD_UP", "DPAD_CENTER"])  # the session went on
+        self.assertIn("unknown key", err.getvalue())
+        self.assertIn('"ready": true', out)
+
+    def test_on_falls_back_to_wake_on_lan_only_when_unreachable(self):
+        conf = {"host": "192.0.2.30", "mac": "aa:bb:cc:dd:ee:ff"}
+
+        def entering(exc):
+            async def enter(self):
+                raise exc
+            return enter
+
+        with mock.patch.object(androidtv_mod.tvcommon, "tv_conf", return_value=conf), \
+                mock.patch.object(androidtv_mod.tvcommon, "send_wol") as wol, \
+                mock.patch.object(androidtv_mod.TV, "__init__", lambda self, h=None: None), \
+                mock.patch.dict(os.environ), contextlib.redirect_stdout(io.StringIO()):
+            os.environ.pop("ANDROIDTV_HOST", None)  # the configured TV, not an override
+            with mock.patch.object(androidtv_mod.TV, "__aenter__", entering(androidtv_mod.Unreachable("x"))):
+                asyncio.run(androidtv_mod.cmd_on([]))
+            wol.assert_called_once_with("aa:bb:cc:dd:ee:ff", "192.0.2.30")
+            wol.reset_mock()
+            with mock.patch.object(androidtv_mod.TV, "__aenter__", entering(SystemExit("androidtv: not paired yet"))), \
+                    self.assertRaises(SystemExit) as cm:
+                asyncio.run(androidtv_mod.cmd_on([]))
+            self.assertIn("not paired", str(cm.exception.code))
+            wol.assert_not_called()
+
+    def test_on_doesnt_wake_the_configured_tv_for_an_address_override(self):
+        conf = {"host": "192.0.2.30", "mac": "aa:bb:cc:dd:ee:ff"}
+
+        async def unreachable(self):
+            raise androidtv_mod.Unreachable("x")
+
+        with mock.patch.object(androidtv_mod.tvcommon, "tv_conf", return_value=conf), \
+                mock.patch.object(androidtv_mod.tvcommon, "send_wol") as wol, \
+                mock.patch.object(androidtv_mod.TV, "__init__", lambda self, h=None: None), \
+                mock.patch.object(androidtv_mod.TV, "__aenter__", unreachable), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with mock.patch.dict(os.environ, {"ANDROIDTV_HOST": "192.0.2.77"}), \
+                    self.assertRaises(SystemExit) as cm:
+                asyncio.run(androidtv_mod.cmd_on([]))
+            self.assertIn("ANDROIDTV_HOST", str(cm.exception.code))
+            wol.assert_not_called()
+            with mock.patch.dict(os.environ, {"ANDROIDTV_HOST": "192.0.2.30"}):  # the same TV
+                asyncio.run(androidtv_mod.cmd_on([]))
+            wol.assert_called_once_with("aa:bb:cc:dd:ee:ff", "192.0.2.30")
+
+
+class SamsungTvTests(unittest.TestCase):
+    @staticmethod
+    def reply(body):
+        r = mock.MagicMock()
+        r.__enter__.return_value = r
+        r.read.return_value = body.encode()
+        return r
+
+    def test_on_doesnt_wake_the_configured_tv_for_an_address_override(self):
+        conf = {"host": "192.0.2.4", "mac": "aa:bb:cc:dd:ee:ff"}
+        with mock.patch.object(samsungtv_mod, "load_conf", return_value=conf), \
+                mock.patch.object(samsungtv_mod, "device_info", return_value=None), \
+                mock.patch.object(samsungtv_mod.tvcommon, "send_wol") as wol, \
+                contextlib.redirect_stdout(io.StringIO()):
+            with mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.77"}), \
+                    self.assertRaises(SystemExit) as cm:
+                samsungtv_mod.cmd_on([])
+            self.assertIn("SAMSUNGTV_HOST", str(cm.exception.code))
+            wol.assert_not_called()
+            with mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.4"}):  # the same TV
+                samsungtv_mod.cmd_on([])
+            wol.assert_called_once_with("aa:bb:cc:dd:ee:ff", "192.0.2.4")
+
+    def test_device_info_ignores_odd_replies(self):
+        for body in ("[]", '"text"', "3", "not json"):
+            with mock.patch.object(samsungtv_mod.urllib.request, "urlopen", return_value=self.reply(body)):
+                self.assertIsNone(samsungtv_mod.device_info("192.0.2.4"), body)
+        for body in ('{"device": "x"}', '{"device": null}', "{}"):
+            with mock.patch.object(samsungtv_mod.urllib.request, "urlopen", return_value=self.reply(body)):
+                self.assertEqual(samsungtv_mod.device_info("192.0.2.4")["device"], {}, body)
+        with mock.patch.object(samsungtv_mod.urllib.request, "urlopen", return_value=self.reply("[1]")), \
+                mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.4"}), \
+                self.assertRaises(SystemExit) as cm:  # says so, rather than an AttributeError
+            samsungtv_mod.cmd_status([])
+        self.assertIn("not reachable", str(cm.exception.code))
+        with mock.patch.object(samsungtv_mod.urllib.request, "urlopen", return_value=self.reply('{"device": 5}')), \
+                mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.4"}), \
+                mock.patch.object(samsungtv_mod, "dlna") as dlna, \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            samsungtv_mod.cmd_status([])
+        self.assertIn("power:   on", out.getvalue())
+        dlna.assert_called_once_with("volume", "192.0.2.4")
+
+    def test_off_sends_the_toggle_only_for_a_confirmed_on(self):
+        for info, sent in (({"device": {"PowerState": "on"}, "_described": True}, True),
+                           ({"device": {"PowerState": "standby"}, "_described": True}, False),
+                           ({"device": {"name": "older TV"}, "_described": True}, True),  # no PowerState: on if it answers
+                           (None, False)):
+            with mock.patch.object(samsungtv_mod, "device_info", return_value=info), \
+                    mock.patch.object(samsungtv_mod, "keys") as keys, \
+                    mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.4"}), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                samsungtv_mod.cmd_off([])
+            self.assertEqual(keys.called, sent, info)
+        # {"device": null} and friends: no device description, so no toggle that could turn a standby TV on
+        for body in ('{"device": null}', '{"device": "x"}', "{}"):
+            with mock.patch.object(samsungtv_mod.urllib.request, "urlopen", return_value=self.reply(body)), \
+                    mock.patch.object(samsungtv_mod, "keys") as keys, \
+                    mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.4"}), \
+                    self.assertRaises(SystemExit) as cm:
+                samsungtv_mod.cmd_off([])
+            self.assertIn("isn't a device description", str(cm.exception.code), body)
+            keys.assert_not_called()
+
+    def pair(self, d, opened, host="192.0.2.4"):
+        """Run cmd_pair against a fake TV whose open() is `opened(token_file)`; the
+        configured TV is at 192.0.2.4."""
+        token = pathlib.Path(d) / "token"
+
+        def connect(token=None):
+            return mock.Mock(open=lambda: opened(pathlib.Path(token)))
+
+        with mock.patch.object(samsungtv_mod, "TOKEN", token), \
+                mock.patch.object(samsungtv_mod, "CONF_DIR", pathlib.Path(d)), \
+                mock.patch.object(samsungtv_mod, "connect", connect), \
+                mock.patch.object(samsungtv_mod, "device_info", return_value={"device": {}}), \
+                mock.patch.object(samsungtv_mod, "remember"), \
+                mock.patch.object(samsungtv_mod, "load_conf", return_value={"host": "192.0.2.4"}), \
+                mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": host}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            samsungtv_mod.cmd_pair([])
+        return token
+
+    def test_pair_stages_the_token_in_a_private_file_of_its_own(self):
+        with tempfile.TemporaryDirectory() as d:
+            others = [pathlib.Path(d) / "token.new", pathlib.Path(d) / "token.other.new"]  # other attempts'
+            for f in others:
+                f.write_text("THEIRS")
+            staged = []
+
+            def issue(f):
+                staged.append(f)
+                self.assertEqual(f.parent, pathlib.Path(d))
+                self.assertNotIn(f, others)
+                self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o600)  # private before the token lands
+                f.write_text("T1")  # what samsungtvws 3.0.0 does with token_file
+
+            token = self.pair(d, issue)
+            self.assertEqual(token.read_text(), "T1")
+            self.assertEqual(stat.S_IMODE(token.stat().st_mode), 0o600)
+            self.assertFalse(staged[0].exists())
+            for f in others:  # another attempt's file is left alone
+                self.assertEqual(f.read_text(), "THEIRS")
+
+            self.pair(d, lambda f: None)  # connected, but no token issued: the old one goes
+            self.assertFalse(token.exists())
+
+            token.write_text("OLD")
+
+            def fail(f):
+                staged.append(f)
+                raise OSError("refused")
+
+            with self.assertRaises(SystemExit):
+                self.pair(d, fail)
+            self.assertEqual(token.read_text(), "OLD")  # a failed pairing keeps the saved token
+            self.assertFalse(staged[1].exists())
+            self.assertEqual(sorted(p.name for p in pathlib.Path(d).iterdir()),
+                             ["token", "token.new", "token.other.new"])
+
+    def test_pairing_under_another_samsungtv_host_keeps_the_configured_token(self):
+        with tempfile.TemporaryDirectory() as d:
+            token = pathlib.Path(d) / "token"
+            tvcommon.write_private(token, "CONFIGURED")
+            other = pathlib.Path(d) / "override-192.0.2.9.token"
+            used = []
+
+            def issue(f):
+                used.append(f)
+                f.write_text("OTHER")
+
+            self.pair(d, issue, host="192.0.2.9")
+            self.assertEqual(token.read_text(), "CONFIGURED")
+            self.assertEqual(other.read_text(), "OTHER")
+            self.assertEqual(stat.S_IMODE(other.stat().st_mode), 0o600)
+            self.pair(d, lambda f: None, host="192.0.2.9")  # no token issued: only its own goes
+            self.assertFalse(other.exists())
+            self.assertEqual(token.read_text(), "CONFIGURED")
+            with mock.patch.object(samsungtv_mod, "TOKEN", token), \
+                    mock.patch.object(samsungtv_mod, "load_conf", return_value={"host": "192.0.2.4"}):
+                with mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.9"}):
+                    self.assertEqual(samsungtv_mod.token_file(), other)  # connections use it too
+                with mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.4"}):
+                    self.assertEqual(samsungtv_mod.token_file(), token)  # the configured TV's own address
+                with mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "fe80::1%en0/../x"}):
+                    self.assertEqual(samsungtv_mod.token_file().parent, token.parent)
+
+    def test_connect_uses_the_override_token(self):
+        fake = types.ModuleType("samsungtvws")
+        fake.SamsungTVWS = mock.Mock()
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.dict(sys.modules, {"samsungtvws": fake}), \
+                mock.patch.object(samsungtv_mod, "TOKEN", pathlib.Path(d) / "token"), \
+                mock.patch.object(samsungtv_mod, "CONF_DIR", pathlib.Path(d)), \
+                mock.patch.object(samsungtv_mod, "load_conf", return_value={"host": "192.0.2.4"}), \
+                mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.9"}):
+            samsungtv_mod.connect()
+            self.assertEqual(fake.SamsungTVWS.call_args.kwargs["token_file"],
+                             str(pathlib.Path(d) / "override-192.0.2.9.token"))
+
+    def test_tv_paired_through_samsungtv_host_keeps_its_token_once_configured(self):
+        with tempfile.TemporaryDirectory() as d:
+            token = pathlib.Path(d) / "token"
+            other = pathlib.Path(d) / "override-192.0.2.9.token"
+            tvcommon.write_private(other, "OTHER")
+            with mock.patch.object(samsungtv_mod, "TOKEN", token), \
+                    mock.patch.object(samsungtv_mod, "load_conf", return_value={"host": "192.0.2.9"}), \
+                    mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": ""}):
+                self.assertEqual(samsungtv_mod.token_file(), token)
+                self.assertEqual(token.read_text(), "OTHER")
+                self.assertEqual(stat.S_IMODE(token.stat().st_mode), 0o600)
+                self.assertFalse(other.exists())  # moved: a pairing that removes the token can't get it back
+                token.unlink()
+                self.assertEqual(samsungtv_mod.token_file(), token)
+                self.assertFalse(token.exists())
+                tvcommon.write_private(token, "OTHER")
+                tvcommon.write_private(other, "STALE")  # the configured token, once there, wins
+                samsungtv_mod.token_file()
+                self.assertEqual(token.read_text(), "OTHER")
+
+    def test_shared_key_names(self):
+        for ours, samsung in {"UP": "KEY_UP", "enter": "KEY_ENTER", "OK": "KEY_ENTER", "BACK": "KEY_RETURN",
+                              "RETURN": "KEY_RETURN", "VOLUMEUP": "KEY_VOLUP", "volumedown": "KEY_VOLDOWN",
+                              "CHANNELUP": "KEY_CHUP", "CHANNELDOWN": "KEY_CHDOWN", "INPUT": "KEY_SOURCE",
+                              "REW": "KEY_REWIND", "BLUE": "KEY_CYAN", "MUTE": "KEY_MUTE", "7": "KEY_7",
+                              "VOLUP": "KEY_VOLUP", "KEY_VOLUP": "KEY_VOLUP", "key_hdmi2": "KEY_HDMI2"}.items():
+            self.assertEqual(samsungtv_mod.key_code(ours), samsung, ours)
+
+    def test_address_override_isnt_saved(self):
+        info = {"device": {"wifiMac": "aa:bb:cc:dd:ee:ff"}}
+        with mock.patch.object(samsungtv_mod, "save_conf") as save:
+            with mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.77"}):
+                samsungtv_mod.remember(info)
+            save.assert_not_called()
+            with mock.patch.dict(os.environ), mock.patch.object(samsungtv_mod, "load_conf",
+                                                                return_value={"host": "192.0.2.4"}):
+                os.environ.pop("SAMSUNGTV_HOST", None)
+                samsungtv_mod.remember(info)
+            save.assert_called_once_with(host="192.0.2.4", mac="aa:bb:cc:dd:ee:ff")
+
+
+if __name__ == "__main__":
+    unittest.main()
 
 
 class BeamShellTests(unittest.TestCase):
