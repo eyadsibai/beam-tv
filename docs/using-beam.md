@@ -118,7 +118,7 @@ For other agents that read `SKILL.md` files, `npx skills add eyadsibai/beam-tv`,
 |---|---|
 | Setting up | `beam setup` finds, pairs and names your TVs and Sonos speakers; `beam tvs`, `beam use`, `beam link`, `beam forget` |
 | The remote | `beam tv on`, `off`, `vol`, `input`, `app`, `key`, `type`, `youtube`, and `beam tv remote`, a full remote in the terminal (with a mouse pointer on LG). `beam tv --help` lists what your TV can do |
-| Casting | `beam cast` plays files, folders and links with subtitles, in a queue that resumes; `beam seek` jumps |
+| Casting | `beam cast` plays files, folders and links with subtitles, in a queue that resumes; `beam cast pause`, `resume`, `next`, `prev`, `seek`, `status`, `stop` and `quit` control it (to cast a file with one of those names, write `./next`) |
 | Sound | `beam vol`, `beam mute`: the TV's speaker, or the Sonos linked to it |
 | Seeing the TV | `beam tv shot` saves a screenshot, `beam tv peek` follows the screen in a window (LG) |
 | The wireless screen | `beam screen extend` or `mirror`, `beam screen off` (Linux and LG; [setup](wireless-screen.md#the-tv-as-a-wireless-screen)) |

@@ -17,6 +17,8 @@
 #   beam vol [N|up|down]        volume: the TV's speaker, or the Sonos linked to it
 #   beam mute | unmute
 #   beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
+#   beam cast pause|resume|toggle|next|prev|jump <n>|restart|stop|status|quit|...
+#                               control what's being cast and its queue (all: beam cast --help)
 #   beam seek <secs|H:MM:SS>    jump to a point in what's being cast
 #   beam videos                 recent videos to cast, as JSON (for the bar widget)
 #   beam gui                    open the caster window (library, queue, links)
@@ -108,9 +110,21 @@ dlna_tv() {
     vol|volume) shift; dlna volume "$host" "$@" ;;
     mute)   dlna mute "$host" on ;;
     unmute) dlna mute "$host" off ;;
-    cast)   shift; cast play "$@" ;;
+    cast)   shift; cast_cmd "$@" ;;
     *) die "$BEAM_TV is set up for casting only (kind dlna): beam cast, vol, mute work; '${1:-}' doesn't" ;;
   esac
+}
+
+# beam cast FILE... plays; beam cast pause, next, status, ... are cast's own commands for
+# what's playing and the queue. The command always wins, so a stray file called `pause`
+# can't replace the queue; cast a video called `next` as ./next.
+cast_cmd() {
+  [[ $# -ge 1 ]] || die "usage: beam cast <file|dir|url>...  or  beam cast pause|next|status|...  (beam cast --help)"
+  if [[ $1 == @(play|add|pause|resume|toggle|seek|next|prev|jump|restart|remove|move|clear|stop|status|quit|-h|--help|help) ]]; then
+    cast "$@"
+  else
+    cast play "$@"
+  fi
 }
 usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; }
 
@@ -627,8 +641,7 @@ main() {
       esac ;;
     mute)    if [[ -z $SONOS ]]; then "$TV" mute; return; fi; require_sonos; sonos "$SONOS" mute on ;;
     unmute)  if [[ -z $SONOS ]]; then "$TV" unmute; return; fi; require_sonos; sonos "$SONOS" mute off ;;
-    cast)    [[ $# -ge 1 ]] || die "usage: beam cast <file|dir|url>..."
-             cast play "$@" ;;
+    cast)    cast_cmd "$@" ;;
     seek)    [[ $# -eq 1 ]] || die "usage: beam seek <secs|H:MM:SS>"
              cast seek "$1" ;;
     videos)  videos_json ;;

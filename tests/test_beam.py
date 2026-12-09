@@ -1516,6 +1516,86 @@ class ExampleTests(unittest.TestCase):
                     self.assertIn(line.split()[0], commands, f"{scene.name}:{n}: {line!r}")
 
 
+class BeamCastTests(unittest.TestCase):
+    """beam cast FILE... plays; beam cast pause, next, ... go to cast as they are. Run with a
+    fake cast (and TV tools) on PATH that only records what it was asked."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = pathlib.Path(self.tmp.name)
+        fake = root / "bin"
+        fake.mkdir()
+        self.log = root / "calls"
+        for tool in ("cast", "lgtv", "samsungtv", "androidtv", "dlna", "tv-screen", "sonos"):
+            (fake / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >>"{self.log}"\n')
+            (fake / tool).chmod(0o755)
+        (root / "config" / "beam").mkdir(parents=True)
+        (root / "config" / "beam" / "config").write_text(
+            'BEAM_TV=living\nBEAM_TV_living="lg 192.0.2.20"\nBEAM_TV_bedroom="lg 192.0.2.30"\n'
+            'BEAM_TV_box="dlna 192.0.2.40"\n')
+        self.fake = fake
+        self.cwd = root / "videos"
+        self.cwd.mkdir()
+        self.env = {**os.environ, "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
+                    "XDG_STATE_HOME": str(root / "state"), "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"}
+        for var in ("BEAM_TV", "BEAM_SONOS", "CAST_HOST", "LGTV_HOST"):
+            self.env.pop(var, None)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def beam(self, *args):
+        """What `beam ARGS` ran, one line per command: 'cast play movie.mkv'."""
+        self.log.unlink(missing_ok=True)
+        r = subprocess.run([str(BIN_DIR / "beam"), *args], capture_output=True, text=True, env=self.env,
+                           cwd=self.cwd, timeout=60, check=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return self.log.read_text().splitlines() if self.log.exists() else []
+
+    def test_files_and_links_play(self):
+        self.assertEqual(self.beam("cast", "movie.mkv", "https://example.com/v"),
+                         ["cast play movie.mkv https://example.com/v"])
+        self.assertEqual(self.beam("cast", "--transcode", "movie.mkv"), ["cast play --transcode movie.mkv"])
+
+    def test_queue_commands_go_to_cast(self):
+        for args in (["pause"], ["resume"], ["toggle"], ["next"], ["prev"], ["jump", "3"], ["restart"],
+                     ["remove", "2"], ["move", "2", "1"], ["clear"], ["stop"], ["status", "--json"],
+                     ["quit"], ["add", "b.mkv"], ["seek", "+30"], ["--help"]):
+            with self.subTest(args=args):
+                self.assertEqual(self.beam("cast", *args), ["cast " + " ".join(args)])
+
+    def test_a_command_wins_over_a_file_of_its_name(self):
+        (self.cwd / "pause").write_text("")
+        self.assertEqual(self.beam("cast", "pause"), ["cast pause"])
+        self.assertEqual(self.beam("cast", "./pause"), ["cast play ./pause"])
+        self.assertEqual(self.beam("cast", "prev"), ["cast prev"])
+
+    def test_internal_commands_are_not_passed_on(self):
+        self.assertEqual(self.beam("cast", "watch"), ["cast play watch"])
+
+    def test_no_arguments_is_usage(self):
+        r = subprocess.run([str(BIN_DIR / "beam"), "cast"], capture_output=True, text=True, env=self.env,
+                           cwd=self.cwd, timeout=60, check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("usage: beam cast", r.stderr)
+
+    def test_casting_only_tv(self):
+        self.assertEqual(self.beam("-t", "box", "cast", "pause"), ["cast pause"])
+        self.assertEqual(self.beam("-t", "box", "tv", "cast", "next"), ["cast next"])
+        self.assertEqual(self.beam("-t", "box", "tv", "cast", "movie.mkv"), ["cast play movie.mkv"])
+
+    def test_a_named_tv_reaches_the_queue_commands(self):
+        # `beam -t NAME cast next` must reach the queue on NAME, not the current TV: cast reads BEAM_TV.
+        (self.fake / "cast").write_text(f'#!/bin/sh\necho "cast [$BEAM_TV] $*" >>"{self.log}"\n')
+        for args in (["next"], ["prev"], ["pause"], ["resume"], ["jump", "2"], ["restart"], ["status"],
+                     ["movie.mkv"]):
+            with self.subTest(args=args):
+                want = "cast [bedroom] " + " ".join(["play", *args] if args == ["movie.mkv"] else args)
+                self.assertEqual(self.beam("-t", "bedroom", "cast", *args), [want])
+        self.assertEqual(self.beam("cast", "next"), ["cast [living] next"])
+        self.assertEqual(self.beam("-t", "box", "cast", "next"), ["cast [box] next"])
+
+
 class SpeakerPrecedenceTests(unittest.TestCase):
     def test_a_named_speaker_reaches_scene_steps(self):
         # Scene steps are child beams that read the config again; the speaker picked by

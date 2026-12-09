@@ -39,12 +39,12 @@ beam status            # power, app on screen, volume (and the linked Sonos's)
 | Play a YouTube video | `beam tv youtube <url-or-id>` |
 | Find a YouTube video | `beam tv ytsearch "query"`: one JSON line per result; pick one, then `beam tv youtube <id>` |
 | Play a file, folder or link | `beam cast FILE-DIR-OR-URL...` (links go through yt-dlp) |
-| Pause / seek / next in what's cast | `cast pause`, `cast resume`, `beam seek 1:02:30`, `cast seek +30`, `cast next` |
-| What's playing | `beam status`, and `cast status --json` for a cast |
+| Pause / seek / next in what's cast | `beam cast pause`, `beam cast resume`, `beam seek 1:02:30`, `beam cast seek +30`, `beam cast next` |
+| What's playing | `beam status`, and `beam cast status --json` for a cast |
 | Movie night (a scene) | `beam <scene>` (names from `beam scenes`; read it first, see below) |
 | Use the TV as a second screen | `beam screen on` (Linux with Hyprland only; see below) |
 
-For more on any tool: `beam --help`, `beam tv --help`, `cast --help`, `tv-screen --help`. The `--help` text is the reference; read it rather than guessing a flag.
+For more on any tool: `beam --help`, `beam tv --help`, `beam cast --help`, `tv-screen --help`. The `--help` text is the reference; read it rather than guessing a flag.
 
 ## What each kind of TV can do
 
