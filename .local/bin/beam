@@ -113,10 +113,11 @@ dlna_tv() {
 }
 
 # beam cast FILE... plays; beam cast pause, next, status, ... are cast's own commands for
-# what's playing and the queue. A path that exists wins, so a video called `next` plays.
+# what's playing and the queue. The command always wins, so a stray file called `pause`
+# can't replace the queue; cast a video called `next` as ./next.
 cast_cmd() {
   [[ $# -ge 1 ]] || die "usage: beam cast <file|dir|url>...  or  beam cast pause|next|status|...  (beam cast --help)"
-  if [[ ! -e $1 && $1 == @(play|add|pause|resume|toggle|seek|next|prev|jump|restart|remove|move|clear|stop|status|quit|-h|--help|help) ]]; then
+  if [[ $1 == @(play|add|pause|resume|toggle|seek|next|prev|jump|restart|remove|move|clear|stop|status|quit|-h|--help|help) ]]; then
     cast "$@"
   else
     cast play "$@"

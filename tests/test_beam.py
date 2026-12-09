@@ -628,9 +628,10 @@ class BeamCastTests(unittest.TestCase):
             with self.subTest(args=args):
                 self.assertEqual(self.beam("cast", *args), ["cast " + " ".join(args)])
 
-    def test_a_file_wins_over_a_command_of_its_name(self):
-        (self.cwd / "next").write_text("")
-        self.assertEqual(self.beam("cast", "next"), ["cast play next"])
+    def test_a_command_wins_over_a_file_of_its_name(self):
+        (self.cwd / "pause").write_text("")
+        self.assertEqual(self.beam("cast", "pause"), ["cast pause"])
+        self.assertEqual(self.beam("cast", "./pause"), ["cast play ./pause"])
         self.assertEqual(self.beam("cast", "prev"), ["cast prev"])
 
     def test_internal_commands_are_not_passed_on(self):
