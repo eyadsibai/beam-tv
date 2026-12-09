@@ -71,7 +71,7 @@ These change more than the TV in front of the user, need a person, or can't be u
 
 ## Don't run these
 
-They open a window or a terminal UI, or never return, so they're for the user, not you: `beam tv remote`, `beam tv pipe`, `beam gui`, `beam mpris`, `beam tv peek`, `cast watch`, `beam devmode gui`.
+They open a window or a terminal UI, or never return, so they're for the user, not you: `beam tv remote`, `beam tv pipe`, `beam gui`, `beam mpris`, `beam tv peek`, `cast watch`, `beam devmode gui`, and `beam web`, which serves a remote to the whole network until stopped. If the user wants a remote on their phone, tell them to run `beam web` and open the link it prints.
 
 ## Good to know
 

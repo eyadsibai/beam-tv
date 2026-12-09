@@ -1,0 +1,485 @@
+#!/usr/bin/env python3
+"""beam web: a remote page for phones and tablets on the home network.
+
+`beam web` runs this. It serves one page (web.html) and a small JSON API; every API call
+runs a fixed `beam` (or `cast`) command, built from a whitelist, never through a shell.
+
+Only someone with the link can use it: the link carries a token, the page swaps it for a
+cookie, and every other request without that token gets 403. The token is kept in
+~/.local/state/beam/web-token (readable only by you) so a phone that saved the page keeps
+working; `beam web --new-token` makes a new one, which signs every phone out.
+"""
+import argparse
+import hmac
+import http.server
+import json
+import os
+import pathlib
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+
+HERE = pathlib.Path(__file__).resolve().parent
+PAGE = HERE / "web.html"
+STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local" / "state") / "beam"
+SCENES = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / "beam" / "scenes"
+COOKIE = "beam_web"
+DEFAULT_PORT = 8770
+
+# The same app buttons as the remote window on the bar and in the Mac app.
+APPS = {"plex": ("plex", "Plex"), "youtube": ("youtube", "YouTube"),
+        "prime": ("prime video", "Prime"), "shahid": ("shahid", "Shahid")}
+KEYS = {"up": "UP", "down": "DOWN", "left": "LEFT", "right": "RIGHT", "ok": "ENTER",
+        "back": "BACK", "home": "HOME", "menu": "MENU", "info": "INFO"}
+MEDIA = ("play", "pause", "stop", "ff", "rew")
+CAST = ("pause", "resume", "toggle", "next", "prev", "stop")
+# beam's own commands: a scene can't be called one of these (beam would run the command).
+BUILTINS = {"setup", "discover", "tvs", "speakers", "use", "link", "forget", "status", "tv", "sonos",
+            "vol", "volume", "mute", "unmute", "cast", "seek", "videos", "gui", "screen", "headless",
+            "devmode", "wait-tv", "firewall", "scenes", "mpris", "menu", "web", "help"}
+NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+PIPE_KINDS = ("lg", "androidtv")   # tools with `pipe`: one open connection, so keys are quick
+PIPE_IDLE = 60                     # seconds before an unused pipe is closed
+
+
+class BadRequest(Exception):
+    pass
+
+
+def text_arg(value, limit=300):
+    """Text from the page, for typing or a search: one line, no control characters."""
+    if not isinstance(value, str) or not value.strip() or len(value) > limit:
+        raise BadRequest(f"text must be 1 to {limit} characters")
+    if any(ord(c) < 32 or ord(c) == 127 for c in value):
+        raise BadRequest("text can't contain control characters")
+    return value
+
+
+def load_token(new=False):
+    path = STATE / "web-token"
+    if not new:
+        try:
+            token = path.read_text().strip()
+            if len(token) >= 20:
+                return token
+        except OSError:
+            pass
+    token = secrets.token_urlsafe(24)
+    STATE.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(token + "\n")
+    os.chmod(path, 0o600)
+    return token
+
+
+def lan_address():
+    """The address other devices on the network reach this machine at."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("192.0.2.1", 9))   # TEST-NET: nothing is sent, it only picks a route
+            return s.getsockname()[0]
+        except OSError:
+            return "127.0.0.1"
+
+
+class Beam:
+    """Runs beam and cast for the page. tv/sonos pin a TV or speaker (beam -t / -s);
+    otherwise commands follow the current TV, so switching TVs from the page works."""
+
+    def __init__(self, tv="", sonos="", run=subprocess.run, popen=subprocess.Popen):
+        self.tv, self.sonos = tv, sonos
+        self.run_, self.popen = run, popen
+        self.lock = threading.Lock()
+        self.status_cache, self.status_at = None, 0.0
+        self.kind = ""
+        self.pipe, self.pipe_used = None, 0.0
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("BEAM_TV", "BEAM_TV_KIND", "BEAM_TV_HOST", "BEAM_SONOS", "BEAM_SONOS_HOST")}
+        if tv:
+            env["BEAM_TV"] = tv
+        self.env = env
+
+    def beam_argv(self, *args):
+        pin = (["-t", self.tv] if self.tv else []) + (["-s", self.sonos] if self.sonos else [])
+        return ["beam", *pin, *args]
+
+    def call(self, argv, timeout=30):
+        try:
+            r = self.run_(argv, capture_output=True, text=True, timeout=timeout, env=self.env,
+                          stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            return False, "the TV took too long to answer"
+        except OSError as e:
+            return False, str(e)
+        out = (r.stdout or "").strip()
+        err = (r.stderr or "").strip().splitlines()
+        return r.returncode == 0, out if r.returncode == 0 else (err[-1] if err else f"exit {r.returncode}")
+
+    def beam(self, *args, timeout=30):
+        return self.call(self.beam_argv(*args), timeout)
+
+    # ---- state ----
+    def status(self):
+        with self.lock:
+            if self.status_cache and time.monotonic() - self.status_at < 2:
+                return self.status_cache
+        ok, out = self.beam("status", "--json", timeout=20)
+        try:
+            state = json.loads(out) if ok else {"error": out}
+        except ValueError:
+            state = {"error": "beam status didn't return JSON"}
+        ok, out = self.call(["cast", "status", "--json"], timeout=10)
+        try:
+            state["cast"] = json.loads(out) if ok else {}
+        except ValueError:
+            state["cast"] = {}
+        state["pinned"] = bool(self.tv)
+        state["apps"] = [{"id": k, "label": label} for k, (_, label) in APPS.items()]
+        kind = (state.get("tv") or {}).get("backend") or ""
+        with self.lock:
+            if kind != self.kind:
+                self.close_pipe_locked()
+                self.kind = kind
+            self.status_cache, self.status_at = state, time.monotonic()
+        return state
+
+    def forget_status(self):
+        with self.lock:
+            self.status_cache = None
+
+    def tv_ids(self):
+        ok, out = self.call(self.beam_argv("tvs", "--json"), timeout=10)
+        try:
+            return {t.get("name") for t in json.loads(out)} if ok else set()
+        except (ValueError, AttributeError):
+            return set()
+
+    # ---- the pipe: one connection to the TV for keys and typing ----
+    def close_pipe_locked(self):
+        if self.pipe:
+            try:
+                self.pipe.stdin.close()
+                self.pipe.terminate()
+            except (OSError, ValueError):
+                pass
+            self.pipe = None
+
+    def send_pipe(self, line):
+        """Write a line to `beam tv pipe`; False when this TV has no pipe or it's gone."""
+        with self.lock:
+            if self.kind not in PIPE_KINDS:
+                return False
+            if self.pipe and self.pipe.poll() is not None:
+                self.pipe = None
+            if not self.pipe:
+                try:
+                    self.pipe = self.popen(self.beam_argv("tv", "pipe"), stdin=subprocess.PIPE,
+                                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                           text=True, env=self.env)
+                except OSError:
+                    return False
+                threading.Thread(target=self.drain, args=(self.pipe,), daemon=True).start()
+            try:
+                self.pipe.stdin.write(line + "\n")
+                self.pipe.stdin.flush()
+            except (OSError, ValueError):
+                self.close_pipe_locked()
+                return False
+            self.pipe_used = time.monotonic()
+            return True
+
+    @staticmethod
+    def drain(proc):
+        for _ in proc.stdout:   # what the TV reports; the page asks for status instead
+            pass
+
+    def reap_idle_pipe(self):
+        with self.lock:
+            if self.pipe and time.monotonic() - self.pipe_used > PIPE_IDLE:
+                self.close_pipe_locked()
+
+    # ---- actions ----
+    def act(self, action, body):
+        """Run one action from the page. Returns (ok, message, data)."""
+        fn = getattr(self, "do_" + action, None) if re.fullmatch(r"[a-z]+", action or "") else None
+        if not fn:
+            raise BadRequest(f"unknown action {action!r}")
+        return fn(body)
+
+    def do_status(self, body):
+        return True, "", self.status()
+
+    def do_power(self, body):
+        on = body.get("on")
+        if not isinstance(on, bool):
+            raise BadRequest("power needs on: true or false")
+        self.forget_status()
+        ok, msg = self.beam("tv", "on" if on else "off", timeout=60)
+        return ok, msg, None
+
+    def do_key(self, body):
+        key = KEYS.get(body.get("key"))
+        if not key:
+            raise BadRequest("unknown key")
+        if self.send_pipe(f"key {key}"):
+            return True, "", None
+        ok, msg = self.beam("tv", "key", key)
+        return ok, msg, None
+
+    def do_media(self, body):
+        cmd = body.get("cmd")
+        if cmd not in MEDIA:
+            raise BadRequest("unknown media command")
+        ok, msg = self.beam("tv", cmd)
+        return ok, msg, None
+
+    def do_volume(self, body):
+        if "mute" in body:
+            if not isinstance(body["mute"], bool):
+                raise BadRequest("mute must be true or false")
+            args = ["mute" if body["mute"] else "unmute"]
+        elif body.get("step") in ("up", "down"):
+            args = ["vol", body["step"]]
+        else:
+            raise BadRequest("volume needs step: up|down or mute: true|false")
+        self.forget_status()
+        ok, msg = self.beam(*args)
+        return ok, msg, None
+
+    def do_app(self, body):
+        app = APPS.get(body.get("app"))
+        if not app:
+            raise BadRequest("unknown app")
+        ok, msg = self.beam("tv", "app", app[0])
+        return ok, msg, None
+
+    def do_scene(self, body):
+        name = body.get("name")
+        if not isinstance(name, str) or not NAME.match(name) or name in BUILTINS \
+                or not (SCENES / name).is_file():
+            raise BadRequest("unknown scene")
+        self.forget_status()
+        ok, msg = self.beam(name, timeout=120)
+        return ok, msg, None
+
+    def do_use(self, body):
+        if self.tv:
+            raise BadRequest(f"this page is pinned to {self.tv} (beam -t)")
+        tv = body.get("tv")
+        if not isinstance(tv, str) or not NAME.match(tv) or tv not in self.tv_ids():
+            raise BadRequest("unknown TV")
+        self.forget_status()
+        ok, msg = self.beam("use", tv)
+        return ok, msg, None
+
+    def do_type(self, body):
+        text = text_arg(body.get("text"))
+        enter = body.get("enter") is True
+        # Through the pipe, text also reaches Plex's, Prime Video's and Shahid's letter grids.
+        if self.send_pipe(f"text {text}") and (not enter or self.send_pipe("enter")):
+            return True, "", None
+        ok, msg = self.beam("tv", "type", *(["--enter"] if enter else []), text)
+        return ok, msg, None
+
+    def do_search(self, body):
+        q = text_arg(body.get("q"), 120)
+        ok, out = self.beam("tv", "ytsearch", q, timeout=40)
+        if not ok:
+            return False, out, None
+        results = []
+        for line in out.splitlines():
+            try:
+                v = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(v, dict) and YT_ID.match(str(v.get("id", ""))):
+                results.append({k: v.get(k) for k in ("id", "title", "channel", "duration")})
+            if len(results) >= 12:
+                break
+        return True, "", results
+
+    def do_youtube(self, body):
+        vid = body.get("id")
+        if not isinstance(vid, str) or not YT_ID.match(vid):
+            raise BadRequest("not a YouTube video id")
+        ok, msg = self.beam("tv", "youtube", vid)
+        return ok, msg, None
+
+    def do_link(self, body):
+        url = body.get("url")
+        if not isinstance(url, str) or len(url) > 2000 or not re.match(r"^https?://[^\s]+$", url):
+            raise BadRequest("not a web link")
+        ok, msg = self.beam("cast", url, timeout=60)
+        return ok, msg, None
+
+    def do_cast(self, body):
+        cmd = body.get("cmd")
+        if cmd not in CAST:
+            raise BadRequest("unknown cast command")
+        self.forget_status()
+        ok, msg = self.call(["cast", cmd])
+        return ok, msg, None
+
+
+def manifest():
+    return {"name": "Beam", "short_name": "Beam", "start_url": "/", "display": "standalone",
+            "background_color": "#080b17", "theme_color": "#080b17",
+            "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml"}]}
+
+
+ICON = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14"
+fill="#080b17"/><rect x="10" y="14" width="44" height="28" rx="4" fill="none" stroke="#a78bfa" stroke-width="4"/>
+<path d="M24 50h16" stroke="#22d3ee" stroke-width="4" stroke-linecap="round"/></svg>"""
+
+
+def make_handler(beam, token):
+    class Handler(http.server.BaseHTTPRequestHandler):
+        server_version = "beam-web"
+        sys_version = ""
+
+        def log_message(self, fmt, *args):
+            pass
+
+        def send(self, code, body=b"", ctype="text/plain; charset=utf-8", headers=()):
+            if isinstance(body, str):
+                body = body.encode()
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("X-Frame-Options", "DENY")
+            for k, v in headers:
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def json(self, code, obj):
+            self.send(code, json.dumps(obj), "application/json")
+
+        def authorized(self):
+            sent = self.headers.get("X-Beam-Token", "")
+            if not sent:
+                for part in self.headers.get("Cookie", "").split(";"):
+                    k, _, v = part.strip().partition("=")
+                    if k == COOKIE:
+                        sent = v
+            return hmac.compare_digest(sent.encode(), token.encode())
+
+        def do_GET(self):
+            url = urllib.parse.urlsplit(self.path)
+            if url.path == "/manifest.webmanifest":
+                return self.send(200, json.dumps(manifest()), "application/manifest+json")
+            if url.path == "/icon.svg":
+                return self.send(200, ICON, "image/svg+xml")
+            if url.path != "/":
+                return self.send(404, "not found")
+            given = urllib.parse.parse_qs(url.query).get("t", [""])[0]
+            if given:
+                if not hmac.compare_digest(given.encode(), token.encode()):
+                    return self.send(403, "That link is out of date. Run beam web and open the new one.")
+                # Swap the token for a cookie and drop it from the address bar and history.
+                cookie = f"{COOKIE}={token}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict"
+                return self.send(303, "", headers=(("Location", "/"), ("Set-Cookie", cookie)))
+            if not self.authorized():
+                return self.send(403, "Open the link that beam web printed (or scan its QR code).")
+            self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8",
+                      headers=(("Content-Security-Policy",
+                                "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+                                "connect-src 'self'; img-src 'self' https://i.ytimg.com; manifest-src 'self'"),))
+
+        def do_POST(self):
+            url = urllib.parse.urlsplit(self.path)
+            if not url.path.startswith("/api/"):
+                return self.send(404, "not found")
+            if not self.authorized():
+                return self.json(403, {"ok": False, "error": "not signed in"})
+            # Only the page itself: a JSON body (so another site's form can't post here).
+            if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
+                return self.json(415, {"ok": False, "error": "send JSON"})
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            if not 0 <= length <= 8192:
+                return self.json(413, {"ok": False, "error": "too large"})
+            try:
+                body = json.loads(self.rfile.read(length) or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError
+            except ValueError:
+                return self.json(400, {"ok": False, "error": "bad JSON"})
+            try:
+                ok, msg, data = beam.act(url.path[len("/api/"):], body)
+            except BadRequest as e:
+                return self.json(400, {"ok": False, "error": str(e)})
+            self.json(200, {"ok": ok, "error": "" if ok else msg, "data": data})
+
+    return Handler
+
+
+def firewall_hint(port):
+    if sys.platform != "linux" or not shutil.which("ufw"):
+        return ""
+    if subprocess.run(["systemctl", "is-active", "-q", "ufw"], check=False).returncode != 0:
+        return ""
+    return (f"The firewall (ufw) is on. If the phone can't open the page, allow your network, e.g.\n"
+            f"  sudo ufw allow from 192.168.1.0/24 to any port {port} proto tcp")
+
+
+def show_link(link):
+    print(f"\nOpen this on your phone (on the same Wi-Fi):\n\n  {link}\n", flush=True)
+    if shutil.which("qrencode"):
+        subprocess.run(["qrencode", "-t", "ANSIUTF8", "-m", "2", link], check=False)
+    print("Keep the link to yourself: it's the key to the remote. On the phone, add the page to")
+    print("the home screen. `beam web --new-token` signs every phone out. Ctrl+C stops it.\n")
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="beam web", description="A remote for phones and tablets on your network.")
+    p.add_argument("--host", default="", help="address to listen on (default: this machine's LAN address)")
+    p.add_argument("--port", type=int, default=int(os.environ.get("BEAM_WEB_PORT") or DEFAULT_PORT))
+    p.add_argument("--new-token", action="store_true", help="make a new link; phones must open it again")
+    p.add_argument("--tv", default="", help=argparse.SUPPRESS)      # from beam -t
+    p.add_argument("--sonos", default="", help=argparse.SUPPRESS)   # from beam -s
+    a = p.parse_args(argv)
+    host = a.host or lan_address()
+    token = load_token(new=a.new_token)
+    beam = Beam(tv=a.tv, sonos=a.sonos)
+    try:
+        server = http.server.ThreadingHTTPServer((host, a.port), make_handler(beam, token))
+    except OSError as e:
+        sys.exit(f"beam web: can't listen on {host}:{a.port} ({e.strerror}); try --port")
+    server.daemon_threads = True
+
+    def reaper():
+        while True:
+            time.sleep(10)
+            beam.reap_idle_pipe()
+    threading.Thread(target=reaper, daemon=True).start()
+
+    shown = f"[{host}]" if ":" in host else host
+    show_link(f"http://{shown}:{a.port}/?t={token}")
+    hint = firewall_hint(a.port)
+    if hint:
+        print(hint + "\n")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        with beam.lock:
+            beam.close_pipe_locked()
+
+
+if __name__ == "__main__":
+    main()

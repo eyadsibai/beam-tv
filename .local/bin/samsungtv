@@ -109,7 +109,7 @@ def keys(*names):
     tv = connect()
     try:
         for k in names:
-            k = k.upper()
+            k = {"BACK": "RETURN"}.get(k.upper(), k.upper())   # BACK, as on the other TVs
             tv.send_key(k if k.startswith("KEY_") else f"KEY_{k}")
     except Exception as e:
         die(f"TV at {host()} didn't take the key press ({e}). Is it on and paired?")
