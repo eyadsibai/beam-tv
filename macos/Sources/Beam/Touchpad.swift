@@ -3,6 +3,8 @@ import SwiftUI
 
 /// The TV's touchpad: drag to move its pointer, click to select, right-click to
 /// go back, scroll to scroll. With it on (c), plain movement moves the pointer.
+/// On a TV without a pointer (Android TV) the same gestures move the focus: a swipe
+/// is arrow keys, a click OK, scrolling a row at a time (`beam tv pipe` translates).
 struct Touchpad: View {
     @ObservedObject var session: RemoteSession
     @Binding var padOn: Bool
@@ -13,6 +15,13 @@ struct Touchpad: View {
         self.session = session
         self._padOn = padOn
         self.onUse = onUse
+    }
+
+    private var hint: String {
+        if session.padKind == "dpad" {
+            return padOn ? "Touchpad on · move for arrows · c or Esc stops" : "Touchpad · swipe for arrows, click for OK, scroll for rows"
+        }
+        return padOn ? "Touchpad on · just move · c or Esc stops" : "Touchpad · drag to move, click to select · c: no dragging"
     }
 
     var body: some View {
@@ -33,7 +42,7 @@ struct Touchpad: View {
                         .foregroundStyle(session.speed != 1 ? Color.accentColor : .secondary)
                 }
                 Spacer()
-                Text(padOn ? "Touchpad on · just move · c or Esc stops" : "Touchpad · drag to move, click to select · c: no dragging")
+                Text(hint)
                     .font(.caption)
                     .foregroundStyle(padOn ? Color.accentColor : .secondary)
             }

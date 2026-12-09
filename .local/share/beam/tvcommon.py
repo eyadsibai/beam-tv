@@ -475,14 +475,15 @@ def link_sonos(tv_name, sonos_name):
 
 
 def tv_conf(kind):
-    """The current TV's {"name", "host", "mac"} when it is a `kind` TV, else {}."""
+    """The current TV's {"name", "host", "mac"} when it is a `kind` TV, else {}. An Android
+    TV set up for network debugging also has "adb" (1) and maybe "adbport"."""
     try:
         tv = resolve_tv()
     except LookupError:
         return {}
     if not tv or tv.get("kind") != kind:
         return {}
-    return {k: tv[k] for k in ("name", "host", "mac") if tv.get(k)}
+    return {k: tv[k] for k in ("name", "host", "mac", "adb", "adbport") if tv.get(k)}
 
 
 def save_tv_conf(kind, host=None, mac=None):
@@ -503,6 +504,26 @@ def save_tv_conf(kind, host=None, mac=None):
     new = tv | {k: v for k, v in (("host", host), ("mac", mac)) if v}
     if new != tv:
         save_tv(tv["name"], new)
+
+
+def set_tv_fields(kind, **fields):
+    """Set fields on the current `kind` TV's line (adb=1, say); None or "" removes one.
+    False when the current TV isn't a `kind` TV."""
+    try:
+        tv = resolve_tv()
+    except LookupError:
+        return False
+    if not tv or tv.get("kind") != kind:
+        return False
+    for k, v in fields.items():
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", k) or k in ("name", "kind", "host"):
+            raise ValueError(f"not a field Beam keeps on a TV's line: {k!r}")
+        if v is not None and not re.fullmatch(r"[\w.:-]*", str(v)):
+            raise ValueError(f"not a value for {k}: {v!r}")
+    new = {k: v for k, v in (tv | {k: (str(v) if v else "") for k, v in fields.items()}).items() if v}
+    if new != tv:
+        save_tv(tv["name"], new)
+    return True
 
 
 # ---------- moving settings over from the old layout ----------

@@ -62,6 +62,8 @@ final class Store: ObservableObject {
     }
 
     var appName: String { Store.prettyApp(app) }
+    /// What plays, by its title, when the TV says (an Android TV with network debugging)
+    @Published var nowTitle = ""
 
     var statusLine: String {
         if missingCLI { return "The beam command isn't installed" }
@@ -70,7 +72,8 @@ final class Store: ObservableObject {
         if !loaded { return "Looking for the TV…" }
         if !reachable { return "Can't reach the TV" }
         if !tvOn { return "Off" }
-        return appName.isEmpty ? "On" : "On · \(appName)"
+        let what = nowTitle.isEmpty ? appName : nowTitle
+        return what.isEmpty ? "On" : "On · \(what)"
     }
 
     private func schedule() {
@@ -108,6 +111,7 @@ final class Store: ObservableObject {
         reachable = tv.bool("reachable")
         power = tv.str("power")
         app = tv.str("app")
+        nowTitle = tv.obj("playing").str("title")
         if let hold = powerHold, hold > Date() {
             // keep the switch where the user put it until the TV catches up
         } else {

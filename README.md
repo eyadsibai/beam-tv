@@ -37,7 +37,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-FCBA43?labelColor=15120F" alt="License: MIT"></a>
 </p>
 
-Cast video files with their subtitles, play YouTube, set the volume on a Sonos, and on Linux use an LG TV as a wireless 4K monitor. Beam talks to the TV over your home network, with no phone app in between.
+Cast video files with their subtitles, play YouTube, set the volume on a Sonos, and on Linux use an LG or Android TV as a wireless 4K monitor. Beam talks to the TV over your home network, with no phone app in between.
 
 ```sh
 beam setup                       # find your TVs and Sonos speakers, pair and name them
@@ -72,13 +72,15 @@ On [Omarchy](https://omarchy.org) Beam adds a bar widget, and on a Mac a menu-ba
 
 The same remote window on both desktops, and one in the terminal. Arrow keys drive the round D-pad, and <kbd>?</kbd> lists every key.
 
-- **A touchpad for the TV's pointer** (LG). Drag to move, click to select.
+- **A touchpad for the TV's pointer** (LG). Drag to move, click to select. On Android TV, which has no pointer, swipes move the focus and a click is OK.
 - **Type on the TV from a real keyboard** (LG, Android TV), into the TV's search boxes. On LG, `gridtype` also types on Plex's, Prime Video's and Shahid's own letter grids by computer vision, in English and Arabic.
-- **YouTube** (LG, Samsung, Android TV). Play any video on the TV. The remote window searches YouTube, and on LG you also get the live position and seeking.
-- **See the TV's screen from your desk** (LG). `beam tv shot` saves a screenshot of the TV, and `beam tv peek` opens a window that follows its screen.
+- **YouTube** (LG, Samsung, Android TV). Play any video on the TV. The remote window searches YouTube, and on LG you also get the live position and seeking. On an Android TV with network debugging, the position of whatever plays, in any app, and seeking.
+- **See the TV's screen from your desk** (LG, Android TV with network debugging). `beam tv shot` saves a screenshot of the TV, and `beam tv peek` opens a window that follows its screen.
 - **Media keys** (Linux). While something plays on the TV, your keyboard's play/pause, next and previous control it.
 
-Power, inputs, apps and keys work on LG, Samsung and Android TV, each with a remote in the terminal. On the Omarchy bar, the remote window works with LG (touchpad too) and Android TV (keys and typing). Over HDMI-CEC, power, volume and the keys the TV accepts work through the cable.
+Power, inputs, apps and keys work on LG, Samsung and Android TV, each with a remote in the terminal. On the Omarchy bar, the remote window works with LG and Android TV, touchpad included. Over HDMI-CEC, power, volume and the keys the TV accepts work through the cable.
+
+An Android TV does more with its **network debugging** (ADB) turned on, the way an LG does with Developer Mode: screenshots, every installed app, what's playing and where, and seeking. It's optional, and `beam setup` asks; see [Android TV: network debugging](docs/using-beam.md#android-tv-network-debugging-adb).
 
 ### Cast files and links, subtitles included
 
@@ -99,14 +101,14 @@ Casting works with most smart TVs, even ones Beam has no remote for, and plays i
   <sub>The same window in the Mac app</sub>
 </p>
 
-### An LG TV as a wireless 4K monitor
+### An LG or Android TV as a wireless 4K monitor
 
 `beam screen` streams your desktop to the TV over Wi-Fi.
 
 - **extend**: a separate 4K@60 monitor beside yours, with its own workspaces. Needs Hyprland.
 - **mirror**: the TV shows the same thing as your screen.
 
-It opens Moonlight straight into the stream, routes the audio, and puts the TV back on what it was showing when you stop. This part needs Linux and LG Developer Mode on the TV: see [the one-time setup](docs/wireless-screen.md#the-tv-as-a-wireless-screen).
+It opens Moonlight straight into the stream, routes the audio, and puts the TV back on what it was showing when you stop. This part needs Linux, and Moonlight on the TV: on LG through Developer Mode, on Android TV from Google Play. See [the one-time setup](docs/wireless-screen.md#the-tv-as-a-wireless-screen).
 
 ### Your TVs, your scenes, plain settings
 
@@ -131,12 +133,17 @@ tv app plex
 | Volume and mute | ✅ | ✅ | ✅ | Most, while casting | Up, down and mute; a level through an audio system | Nothing extra |
 | Turn on from the laptop | ✅ | ✅ | ✅ most models | No | ✅ | The TV's "Turn on via Wi-Fi / network standby" setting, or CEC on in its settings |
 | Typing into the TV's search boxes | ✅ | No | ✅ | No | No | Nothing extra |
-| Remote window on the Omarchy bar | ✅ (touchpad too) | No | ✅ (keys and typing) | No | ✅ (keys) | Omarchy |
+| Remote window on the Omarchy bar | ✅ (touchpad too) | No | ✅ (touchpad moves the focus) | No | ✅ (keys) | Omarchy |
 | YouTube playback | ✅ with live position and seeking | ✅ | ✅ | No | No | Nothing extra |
+| What's playing and where, in any app, and seeking (`beam tv playing`, `seek`) | YouTube only | No | ✅ with ADB (no length, so no seek bar; seeks in the app's steps) | No | No | Android TV: network debugging (ADB) |
+| List the installed apps, open any by name | ✅ | Some models | ✅ with ADB (without it, the apps Beam knows) | No | No | Android TV: network debugging (ADB) |
 | Cast files and web links (`beam cast`) | ✅ | ✅ most models | Many models (Sony, Philips, TCL) | ✅ most models | No | Comes with the Homebrew, AUR and Nix packages; from source, see [What you need](docs/install.md#what-you-need) |
-| Type on Plex / Prime Video / Shahid's own keyboards (`gridtype`) | ✅ | No | No | No | No | Layouts tuned to current app versions |
-| See the TV's screen on the laptop (`beam tv shot`, `beam tv peek`) | ✅ | No | No | No | No | `mpv` for `peek`; protected video shows black |
-| The TV as a wireless screen (`beam screen`) | ✅ | No | No | No | No | Sunshine on the laptop, Moonlight on the TV ([setup below](docs/wireless-screen.md#the-tv-as-a-wireless-screen)) |
+| Type on Plex / Prime Video / Shahid's own keyboards (`gridtype`) | ✅ | No | Not needed: typing reaches the apps' search fields | No | No | Layouts tuned to current app versions |
+| A message on the TV's screen (`beam tv notify`) | ✅ | No | No: Android TV shows no pop-up without an app on it | No | No | Nothing extra |
+| See the TV's screen on the laptop (`beam tv shot`, `beam tv peek`) | ✅ | No | ✅ with ADB | No | No | `mpv` for `peek`; protected video shows black. Android TV: network debugging (ADB) |
+| The TV as a wireless screen (`beam screen`) | ✅ | No | ✅ (with ADB, straight into the stream) | No | No | Linux, Sunshine on the laptop, Moonlight on the TV ([setup below](docs/wireless-screen.md#the-tv-as-a-wireless-screen)) |
+
+ADB is an Android TV's **network debugging**, in its Developer options: optional, and set up once with `beam tv adb setup` (it needs `adb`, from Android's platform-tools). [What it adds and how to turn it on](docs/using-beam.md#android-tv-network-debugging-adb).
 
 Tested on an LG webOS TV with an Intel Arc laptop on Omarchy; the Android TV support is new, and HDMI-CEC hasn't been tried on real hardware yet. Tried another model? Please [report it](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml), working or not.
 

@@ -60,6 +60,8 @@ Item {
       : strings.t(screenStreaming ? "service.screen.extended" : "service.screen.extendedConnecting")
   readonly property bool anyReachable: tvReachable || sonosReachable || screenActive
   readonly property string appName: prettyApp(tv.app)
+  // What plays, by its title, when the TV says (an Android TV with network debugging)
+  readonly property string nowTitle: tv.playing && tv.playing.title ? String(tv.playing.title) : ""
   readonly property bool busy: actionProcess.running
   readonly property bool playing: String(sonos.playback || "") === "PLAYING"
   property string runningLabel: ""
@@ -118,7 +120,7 @@ Item {
   // "TV on · YouTube", "TV off", ...: the TV's line in the panel and the tooltip.
   readonly property string tvSummary: !loaded ? strings.t("service.checking")
       : !tvReachable ? strings.t("service.tvOff")
-      : tvOn ? (appName ? strings.t("service.tvOnApp").arg(appName) : strings.t("service.tvOn"))
+      : tvOn ? (nowTitle || appName ? strings.t("service.tvOnApp").arg(nowTitle || appName) : strings.t("service.tvOn"))
       : strings.t("service.tvStandby")
 
   readonly property string summary: {
