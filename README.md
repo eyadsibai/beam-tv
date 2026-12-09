@@ -541,7 +541,7 @@ BEAM_SONOS_arc=192.168.1.40
 - Pairing keys, tokens and the Android TV certificate are stored in `~/.config/beam/keys/`, readable only by you (`0600`, folder `0700`). Anyone with them can control your TV.
 - TVs use self-signed certificates on the LAN, so TLS certificate checks are off for TV connections.
 - While casting, `cast` serves the current video on port 8765 at an unguessable URL, and answers only the TV it's casting to (and this machine).
-- `lgtv devmode` talks to LG's developer servers to renew the session. Besides installing, and the Python libraries `lgtv`, `samsungtv` and `androidtv` download on their first run, nothing else leaves your LAN except the YouTube and `yt-dlp` requests you ask for.
+- `lgtv devmode` talks to LG's developer servers to renew the session. Besides installing, and the Python libraries `lgtv`, `samsungtv` and `androidtv` download on their first run, nothing else leaves your LAN except the YouTube and `yt-dlp` requests you ask for. While the remote window is open and an LG TV is showing YouTube, Beam links to YouTube the way a phone's cast button does, to show what's playing and where.
 
 ## Troubleshooting
 
