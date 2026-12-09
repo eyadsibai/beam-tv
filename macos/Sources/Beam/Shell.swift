@@ -89,22 +89,18 @@ enum Shell {
         }
     }
 
-    /// Starts a command and forgets it. No timeout: some run until the user ends
-    /// them (`beam tv peek` keeps its window open), and run's would kill them.
-    static func fire(_ tool: String, _ args: [String]) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = [tool] + args
-        process.environment = environment
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        // The handler holds the process until it exits, then lets it go.
-        process.terminationHandler = { _ in process.terminationHandler = nil }
-        do {
-            try process.run()
-        } catch {
-            process.terminationHandler = nil
+    /// Starts a command and forgets it. After `timeout` seconds, if it is still
+    /// running, it and what it started are killed, so a stalled one-shot command
+    /// (`cast play` waiting on a stuck daemon) doesn't linger. Pass nil for one
+    /// that runs until the user ends it (`beam tv peek` keeps its window open).
+    static func fire(_ tool: String, _ args: [String], timeout: TimeInterval? = 300) {
+        guard let child = try? Child.spawn(tool, args, stdout: nil, stderr: nil) else { return }
+        // The waiting thread holds it until it exits, and reaps it.
+        child.wait { _ in }
+        if let timeout {
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+                if !child.exited { child.terminate() }
+            }
         }
     }
 
@@ -204,8 +200,8 @@ private final class Child: @unchecked Sendable {
     var exited: Bool { status != nil }
 
     /// Runs `tool args...` through env, on our PATH, with the given pipes (or
-    /// /dev/null for stdin). Our copies of the child's ends are closed after.
-    static func spawn(_ tool: String, _ args: [String], stdin: Pipe? = nil, stdout: Pipe, stderr: Pipe) throws -> Child {
+    /// /dev/null for any that is nil). Our copies of the child's ends are closed after.
+    static func spawn(_ tool: String, _ args: [String], stdin: Pipe? = nil, stdout: Pipe?, stderr: Pipe?) throws -> Child {
         var actions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&actions)
         defer { posix_spawn_file_actions_destroy(&actions) }
@@ -214,8 +210,13 @@ private final class Child: @unchecked Sendable {
         } else {
             posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
         }
-        posix_spawn_file_actions_adddup2(&actions, stdout.fileHandleForWriting.fileDescriptor, 1)
-        posix_spawn_file_actions_adddup2(&actions, stderr.fileHandleForWriting.fileDescriptor, 2)
+        for (pipe, fd) in [(stdout, Int32(1)), (stderr, Int32(2))] {
+            if let pipe {
+                posix_spawn_file_actions_adddup2(&actions, pipe.fileHandleForWriting.fileDescriptor, fd)
+            } else {
+                posix_spawn_file_actions_addopen(&actions, fd, "/dev/null", O_WRONLY, 0)
+            }
+        }
 
         var attr: posix_spawnattr_t?
         posix_spawnattr_init(&attr)
@@ -242,8 +243,8 @@ private final class Child: @unchecked Sendable {
         guard rc == 0 else { throw POSIXError(POSIXErrorCode(rawValue: rc) ?? .EIO) }
         // The child has its own copies; ours would keep the pipes from ending.
         try? stdin?.fileHandleForReading.close()
-        try? stdout.fileHandleForWriting.close()
-        try? stderr.fileHandleForWriting.close()
+        try? stdout?.fileHandleForWriting.close()
+        try? stderr?.fileHandleForWriting.close()
         return Child(pid: pid)
     }
 
@@ -262,14 +263,24 @@ private final class Child: @unchecked Sendable {
     /// moved to a group of its own); SIGKILL to whatever is left after `grace`
     /// seconds. Works after it has exited too: the group still reaches workers
     /// it left behind, which may be holding our pipes open.
+    ///
+    /// A descendant that started a session of its own has detached on purpose
+    /// (the cast daemon, which `cast watch` starts when none is running) and is
+    /// left alone, as it is when someone else started it.
     func terminate(grace: TimeInterval = 2) {
         // Listed now: once it dies they can't be found from it any more.
-        let pids = exited ? [] : [pid] + ProcessTree.descendants(of: pid)
+        let pids = exited ? [] : [pid] + attached(below: pid)
         signal(SIGTERM, to: pids)
         DispatchQueue.global().asyncAfter(deadline: .now() + grace) { [self] in
             let alive = pids.filter { kill($0, 0) == 0 }
-            signal(SIGKILL, to: alive + alive.flatMap { ProcessTree.descendants(of: $0) })
+            signal(SIGKILL, to: alive + alive.flatMap { attached(below: $0) })
         }
+    }
+
+    /// The descendants of `pid` still in our session (and so in its).
+    private func attached(below pid: pid_t) -> [pid_t] {
+        let session = getsid(0)
+        return ProcessTree.descendants(of: pid).filter { getsid($0) == session }
     }
 
     private func signal(_ sig: Int32, to pids: [pid_t]) {
@@ -402,7 +413,8 @@ final class LineProcess {
         buffer.removeAll()
     }
 
-    private func end() {
+    /// Ends it, and what it started, and the owner hears about it from onExit.
+    func end() {
         // Even once it has exited: a worker it started may still hold the pipes
         // open, and then onExit would never come.
         child?.terminate()
