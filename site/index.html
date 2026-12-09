@@ -107,11 +107,13 @@ h1{font-size:var(--t-h1);font-weight:700;line-height:1.08;letter-spacing:-.045em
 .lead{font-size:var(--t-lead)}
 .maker{margin-top:var(--s-4);font-size:var(--t-15)}
 .get{container-type:inline-size;margin-top:var(--s-6);border-block:1px solid var(--line-2)}
-.get-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 var(--s-3);padding:var(--s-3) 0}
+.get-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--s-1) var(--s-3);padding:var(--s-3) 0}
 .get-row+.get-row{border-top:1px solid var(--line)}
-.get .os{grid-column:1/-1;font:500 var(--t-12) var(--mono);color:var(--dim)}
+.get .os{grid-area:1/1;font:500 var(--t-12) var(--mono);color:var(--dim)}
 .get .os::before{content:"# "}
-.get code{font-size:min(var(--t-14),3.4cqw);white-space:nowrap;overflow-x:auto;scrollbar-width:none}
+/* the command has a line to itself, sized to fit it; on the narrowest phones a long one wraps under itself */
+.get code{grid-area:2/1/3/-1;padding-left:2ch;text-indent:-2ch;font-size:clamp(var(--t-12),3.5cqw,var(--t-14));overflow-wrap:anywhere}
+.get .copy{grid-area:1/2;min-height:28px}
 .get code::before{content:"$ ";color:var(--beam)}
 .copy{min-width:4.7rem;min-height:32px;padding:var(--s-1) var(--s-3);border:1px solid var(--line-2);border-radius:var(--r);background:var(--raise);color:var(--ink);font:600 var(--t-12) var(--mono);cursor:pointer}
 .copy:hover{border-color:var(--beam)}
@@ -119,11 +121,6 @@ h1{font-size:var(--t-h1);font-weight:700;line-height:1.08;letter-spacing:-.045em
 .more-links{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-5);margin-top:var(--s-2);font:500 var(--t-13) var(--mono)}
 .more-links a,.works a,.takes a,footer a{padding:var(--s-1) 0}
 @media(max-width:960px){.hero-grid{grid-template-columns:minmax(0,1fr)}}
-@container (max-width:22rem){
-  .get .os{grid-column:1}
-  .get .copy{grid-area:1/2}
-  .get code{grid-area:2/1/3/-1;padding-top:var(--s-2);font-size:min(var(--t-14),4.4cqw)}
-}
 
 /* the demo, the logo drawn large: your computer, the beam, your TV. All of it flat */
 .stage{position:relative;isolation:isolate;display:grid;grid-template-columns:var(--tv-x) minmax(0,1fr);grid-template-rows:auto var(--gap) auto;--tv-x:22%;--gap:84px;--src:9%;--bz:6px;--chin:11px;--stand:18px}

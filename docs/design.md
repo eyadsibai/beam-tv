@@ -116,7 +116,7 @@ The page is laid out like a terminal session, not as a stack of centred blocks a
 - **Some things break out** of that column to the page's full width: the compatibility table.
 - **No cards.** Nothing sits in a bordered, rounded box. Things are told apart by space, by a hairline above them, or by being a different kind of thing (a screenshot, a file, a terminal). Lists are rows between hairlines.
 - **Pictures may be staggered; words line up.** Two screenshots of the same window are staggered, and the Mac's Cast window lies over the corner of the Omarchy one. Text never is: see the next section.
-- **Install commands are shell lines**: a `# comment` saying where, then the command and a Copy button.
+- **Install commands are shell lines**: a `# comment` saying where, with the Copy button beside it, then the command on a line of its own, so a long one fits.
 
 ## Tables and lists
 
