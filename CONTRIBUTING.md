@@ -4,6 +4,8 @@ Issues and pull requests are welcome, especially [reports of which TV models wor
 
 A change people will notice also updates the README or [the guides](docs/), [the agent skill](skills/beam/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. They describe what Beam does; how it does it belongs here.
 
+A change to how the website, the logo or the README looks follows [the design system](docs/design.md): the colours, the type and the rules for using them.
+
 ## How Beam is put together
 
 People only ever type `beam`. Underneath, it hands each job to a small tool, and each of these also works on its own and lists its commands with `--help`:
