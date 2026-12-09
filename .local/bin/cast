@@ -776,7 +776,11 @@ class Player:
 
     def learn_addresses(self):
         """On every item: this machine's LAN address can change while the daemon runs, and so can the TV's."""
-        self.my_ip = tvcommon.local_ip_for(self.host)
+        try:
+            self.my_ip = tvcommon.local_ip_for(self.host)
+        except OSError:  # the TV's name doesn't resolve right now: the address used last time still serves
+            if not self.my_ip:
+                raise
         addrs = frozenset(dlna.host_addresses(self.host))
         # A failed lookup gives back just the name: keep what was learned for this TV then,
         # or the TV's own requests would be refused until the name resolves again.
@@ -851,8 +855,9 @@ class Player:
             self.grace_until = time.time() + 4
         else:  # a converted stream starts over from the new point
             MEDIA.kill_streams()
-            with MEDIA.lock:  # the old stream ending isn't the video ending
-                MEDIA.stream_done = False
+            with MEDIA.lock:  # the old stream ending isn't the video ending; a new token
+                MEDIA.stream_done = False  # turns away its late completion, and set_uri hands the TV the new one
+                MEDIA.token = secrets.token_urlsafe(12)
             self.offset = t
             if self.set_uri(self.items[self.index]):
                 self.set_state("starting", "Jumping…")

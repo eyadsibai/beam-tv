@@ -649,6 +649,27 @@ class CastRobustnessTests(unittest.TestCase):
                 self.player.learn_addresses()
         self.assertEqual(self.player.host_ips, {"other.lan"})
 
+    def test_a_tv_name_that_stops_resolving_keeps_playing_on_the_last_addresses(self):
+        self.player.host, self.player.ctrl = "tv.lan", "http://tv/ctrl"
+        lookup = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.10", 0))]
+        with mock.patch.object(cast_mod.dlna, "soap", return_value="<ok/>"):
+            with mock.patch("socket.getaddrinfo", return_value=lookup), \
+                    mock.patch.object(cast_mod.tvcommon, "local_ip_for", return_value="10.0.0.5"):
+                self.player.ensure_tv(0)
+            gone = socket.gaierror(socket.EAI_NONAME, "Name or service not known")
+            with mock.patch("socket.getaddrinfo", side_effect=gone), \
+                    mock.patch.object(cast_mod.tvcommon, "local_ip_for", side_effect=gone):
+                self.player.ensure_tv(0)  # the stored control URL answers: reuse it, no error
+        self.assertEqual(self.player.my_ip, "10.0.0.5")
+        self.assertEqual(self.player.host_ips, {"tv.lan", "192.0.2.10"})
+
+    def test_with_no_address_learned_yet_a_failed_lookup_still_fails_the_item(self):
+        self.player.host = "tv.lan"
+        gone = socket.gaierror(socket.EAI_NONAME, "Name or service not known")
+        with mock.patch.object(cast_mod.tvcommon, "local_ip_for", side_effect=gone), \
+                self.assertRaises(OSError):
+            self.player.learn_addresses()
+
     def test_subtitle_extraction_that_times_out_plays_without_subtitles(self):
         info = {"streams": [{"index": 2, "codec_type": "subtitle", "codec_name": "subrip"}]}
         with tempfile.TemporaryDirectory() as d:
@@ -710,6 +731,36 @@ class CastRobustnessTests(unittest.TestCase):
             self.assertEqual((self.player.offset, self.player.state), (120, "starting"))
         finally:
             cast_mod.MEDIA.stream_done = False
+
+    def test_the_old_streams_late_completion_doesnt_end_the_stream_after_a_seek(self):
+        self.player.items, self.player.index = [{"src": "/v/a.mkv", "title": "a"}], 0
+        self.player.state, self.player.mode, self.player.duration = "playing", "stream", 600
+        self.player.my_ip, self.player.ctrl = "10.0.0.5", "http://tv/ctrl"
+        saved = cast_mod.MEDIA.snapshot()
+        cast_mod.MEDIA.set("old-token", stream={"inputs": []})
+        sent = []
+
+        def soap(ctrl, svc, action, args, **kw):
+            if action == "SetAVTransportURI":
+                sent.append(args["CurrentURI"])
+            return "<ok/>"
+
+        try:
+            with mock.patch.object(cast_mod.MEDIA, "kill_streams"), \
+                    mock.patch.object(cast_mod.dlna, "soap", side_effect=soap), \
+                    mock.patch.object(cast_mod.threading, "Thread"):
+                self.player.seek("120")
+            new = cast_mod.MEDIA.token
+            self.assertNotEqual(new, "old-token")
+            self.assertEqual(len(sent), 1)
+            self.assertIn(f"/stream/{new}/video.mkv?t=120", sent[0])  # the restarted stream asks with the new token
+            cast_mod.MEDIA.mark_stream_done("old-token")  # the old stream's handler, finishing after the seek
+            self.assertFalse(cast_mod.MEDIA.stream_done)
+            cast_mod.MEDIA.mark_stream_done(new)  # the restarted stream reaching the end still counts
+            self.assertTrue(cast_mod.MEDIA.stream_done)
+        finally:
+            token, file, stream, subs = saved
+            cast_mod.MEDIA.set(token, file=file, stream=stream, subs=subs)
 
     def test_hung_encoder_probes_mean_no_hardware_encoder_and_are_not_repeated(self):
         with mock.patch.object(cast_mod, "_hw_cached", None), \
