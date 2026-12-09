@@ -41,8 +41,8 @@ jobs:
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Beam ${TAG#v}" --generate-notes
           gh release upload "$TAG" macos/build/Beam-macOS.zip --clobber
 
-  # The tap follows the latest release, one update at a time. A tap update still waiting
-  # when a newer tag's arrives can be replaced by it: only the newest matters there.
+  # The tap follows the latest release, one update at a time. A tap job still waiting can be
+  # replaced by another tag's, so whichever runs puts the latest release in, not its own tag.
   tap:
     needs: release
     runs-on: ubuntu-latest
@@ -59,7 +59,8 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           if [ -z "$TAP_KEY" ]; then echo "no HOMEBREW_TAP_DEPLOY_KEY secret; skipping the tap"; exit 0; fi
-          # Redoing an older release, or two tags close together, mustn't move the tap back.
+          # Whatever tag started this job, the tap gets the latest release: redoing an older one
+          # can't move it back, and a newer tag's replaced job isn't lost.
           # A failed lookup fails the job: it isn't taken to mean "not the latest".
           latest=
           for try in 1 2 3; do
@@ -67,8 +68,18 @@ jobs:
             latest=; sleep $((try * 10))
           done
           if [ -z "$latest" ]; then echo "couldn't look up the latest release"; exit 1; fi
-          if [ "$latest" != "$TAG" ]; then echo "$TAG isn't the latest release ($latest); leaving the tap alone"; exit 0; fi
-          mkdir -p macos/build && gh release download "$TAG" --pattern Beam-macOS.zip --dir macos/build --clobber
+          if [ "$latest" != "$TAG" ]; then
+            echo "$TAG isn't the latest release; updating the tap to $latest"
+            git fetch --depth 1 origin tag "$latest" && git checkout -q "$latest"
+            TAG=$latest
+          fi
+          # The latest release's own job may still be uploading its app: wait for it a little.
+          mkdir -p macos/build
+          for try in 1 2 3 4 5; do
+            gh release download "$TAG" --pattern Beam-macOS.zip --dir macos/build --clobber && break
+            [ "$try" = 5 ] && { echo "$TAG has no Beam-macOS.zip"; exit 1; }
+            sleep 60
+          done
           mkdir -p ~/.ssh && printf '%s\n' "$TAP_KEY" > ~/.ssh/tap && chmod 600 ~/.ssh/tap
           # GitHub's host key, as published at https://api.github.com/meta (ssh_keys)
           echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > ~/.ssh/known_hosts
