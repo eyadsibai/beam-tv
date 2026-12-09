@@ -282,6 +282,72 @@ class BusNameTest(unittest.TestCase):
         self.assertTrue(n.owned)
         self.assertIsNone(n.retry_at)
 
+    def test_release_while_the_request_is_pending(self):
+        self.free = True
+        answer = None
+
+        events = []
+
+        async def slow_request():
+            self.requests += 1
+            await answer.wait()
+            events.append("granted")
+            return True
+
+        async def release():
+            self.releases += 1
+            events.append("released")
+
+        n = mpris.BusName(slow_request, release, retry=(30, 600), clock=lambda: self.now)
+
+        async def go():
+            nonlocal answer
+            answer = asyncio.Event()
+            first = asyncio.create_task(n.want(True))
+            await asyncio.sleep(0)  # the request is out
+            second = asyncio.create_task(n.want(False))
+            await asyncio.sleep(0)
+            answer.set()
+            await asyncio.gather(first, second)
+        quiet(go())
+        self.assertEqual(events, ["granted", "released"])  # not released before it was ours
+        self.assertFalse(n.owned)
+
+    def test_a_request_that_raises_is_not_owned_and_backs_off(self):
+        async def broken():
+            self.requests += 1
+            raise OSError("bus gone")
+
+        n = mpris.BusName(broken, self.release, retry=(30, 600), clock=lambda: self.now)
+
+        async def go(times):
+            for _ in range(times):
+                await n.want(True, "org.example")
+        _, err = quiet(go(5))
+        self.assertFalse(n.owned)
+        self.assertEqual(self.requests, 1)
+        self.assertIn("org.example couldn't be requested (bus gone)", err)
+        self.now = 31
+        self.free = True
+        n.request = self.request
+        quiet(go(1))
+        self.assertTrue(n.owned)
+
+    def test_release_that_raises_is_logged(self):
+        self.free = True
+
+        async def broken():
+            raise OSError("bus gone")
+
+        n = mpris.BusName(self.request, broken, clock=lambda: self.now)
+
+        async def go():
+            await n.want(True)
+            await n.want(False)
+        _, err = quiet(go())
+        self.assertFalse(n.owned)
+        self.assertIn("couldn't release", err)
+
 
 if __name__ == "__main__":
     unittest.main()

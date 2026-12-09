@@ -253,31 +253,51 @@ async def communicate(p, timeout):
 
 class BusName:
     """Hold a bus name while there's something to control. When another program holds it,
-    say so once and ask again only after a wait that backs off, not on every update."""
+    say so once and ask again only after a wait that backs off, not on every update.
+    Calls are serialized and each one acts on the latest wish, so a release that arrives
+    while a request is pending is carried out once the request is answered."""
 
     def __init__(self, request, release, retry=NAME_RETRY, clock=time.monotonic):
         self.request, self.release, self.clock = request, release, clock  # request() -> bool
         self.backoff = Backoff(*retry)
-        self.owned = False
+        self.lock = asyncio.Lock()
+        self.owned = self.wanted = False
         self.retry_at = None
         self.warned = False
 
     async def want(self, want, name=""):
-        if want == self.owned or (want and self.retry_at is not None and self.clock() < self.retry_at):
+        self.wanted = want
+        async with self.lock:
+            await self._settle(name or "the player name")
+
+    async def _settle(self, name):
+        want = self.wanted
+        if want == self.owned:
             return
-        self.owned = want
         if not want:
-            await self.release()
+            self.owned = False
+            try:
+                await self.release()
+            except Exception as e:  # the bus went away, say
+                log(f"couldn't release {name}:", e)
             return
-        if await self.request():
+        if self.retry_at is not None and self.clock() < self.retry_at:
+            return
+        try:
+            ok, why = await self.request(), "is taken by something else"
+        except Exception as e:
+            ok, why = False, f"couldn't be requested ({e})"
+        if ok:
+            self.owned = True
             self.backoff.reset()
             self.retry_at, self.warned = None, False
+            if not self.wanted:  # released while we waited for the answer
+                await self._settle(name)
             return
-        self.owned = False
         self.retry_at = self.clock() + self.backoff.next()
         if not self.warned:
             self.warned = True
-            log(f"{name or 'the player name'} is taken by something else; trying again now and then")
+            log(f"{name} {why}; trying again now and then")
 
 
 async def supervise(stop, workers, bus_gone=None):
