@@ -20,6 +20,8 @@ _beam_androidtv_keys="UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO SEARCH SETTIN
   RED GREEN YELLOW BLUE"
 _beam_cast_cmds="play add pause resume toggle seek next prev jump restart remove move clear stop status
   watch videos thumbs quit"
+# beam cast takes these, or files
+_beam_beam_cast_cmds="play add pause resume toggle seek next prev jump restart remove move clear stop status quit"
 _beam_screen_cmds="on off toggle extend mirror audio headless status pair"
 _beam_screen_opts="--extend --mirror --audio --no-audio --mode --pos --scale"
 _beam_dlna_cmds="cast seek state volume mute"
@@ -178,6 +180,21 @@ _beam() {
     devmode) ((n == 1)) && _beam_reply "renew status fetch set gui" ;;
     firewall) ((n == 1)) && _beam_reply "remove" ;;
     menu) ((n == 1)) && _beam_reply "install remove" ;;
+    cast) # beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
+      if ((n == 1)); then
+        if [[ $_beam_cur == -* ]]; then
+          _beam_reply "--transcode --no-subs --folder"
+        else
+          _beam_reply "$_beam_beam_cast_cmds"
+          local f
+          while IFS= read -r f; do COMPREPLY+=("$f"); done < <(compgen -f -- "$_beam_cur")
+          compopt -o filenames 2>/dev/null
+        fi
+      elif [[ " $_beam_beam_cast_cmds " == *" ${COMP_WORDS[i+1]} "* ]]; then  # the command wins over a file
+        _beam_tool cast $((i + 1))
+      elif [[ $_beam_cur == -* ]]; then
+        _beam_reply "--transcode --no-subs --folder"
+      fi ;;
     screen) _beam_tool tv-screen $((i + 1)) ;;
     tv)
       local tool

@@ -459,7 +459,7 @@ footer a{color:var(--soft)}
     </div>
     <div>
       <ul class="facts">
-        <li><h3>A queue that survives restarts</h3><p>And it resumes where you stopped.</p></li>
+        <li><h3>A queue that survives restarts</h3><p>And it resumes where you stopped. <code>beam cast pause</code>, <code>next</code> and <code>status</code> control it from any terminal.</p></li>
         <li><h3>Subtitles</h3><p>From <code>.srt</code> files or the video itself.</p></li>
         <li><h3>Web links</h3><p>YouTube and most video sites, not just files.</p></li>
         <li><h3>Plays almost any video</h3><p>Formats TVs commonly can't play are converted as they stream, up to 4K, on your graphics card when it can encode video, and on the processor otherwise. <code>beam cast --transcode</code> converts anything else.</p></li>
@@ -493,7 +493,7 @@ footer a{color:var(--soft)}
         <li>An LG webOS TV and a Linux laptop. Not on macOS.</li>
         <li>Sunshine on the laptop and Moonlight on the TV.</li>
         <li>LG Developer Mode on the TV, with a free LG developer account.</li>
-        <li>Beam renews Developer Mode for you every week, so it doesn't lapse.</li>
+        <li>A weekly timer you turn on once renews Developer Mode, so it doesn't lapse.</li>
         <li><a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/wireless-screen.md">The one-time setup, step by step</a></li>
       </ul>
     </div>
@@ -522,11 +522,12 @@ tv app plex</pre>
         <div class="code-top"><span>Several TVs and speakers</span></div>
 <pre>beam tvs
 beam -t bedroom tv on
+beam -t bedroom cast movie.mkv
 beam use bedroom
 beam link kitchen
 beam -s kitchen vol 20</pre>
       </div>
-      <p>List them, send one command to another TV, switch TVs, or play a TV's sound through a Sonos.</p>
+      <p>List them, send one command or a cast to another TV, switch TVs, or play a TV's sound through a Sonos.</p>
     </div>
     <div>
       <div class="code">
