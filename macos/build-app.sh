@@ -5,9 +5,17 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 version=$(git describe --tags --always 2>/dev/null || echo 0.1)
-swift build -c release --arch arm64 --arch x86_64 2>/dev/null || swift build -c release
-bin=$(swift build -c release --show-bin-path 2>/dev/null)
-[[ -x $bin/Beam ]] || bin=.build/apple/Products/Release
+# Universal (Apple silicon and Intel) if it can; else for this Mac only. The
+# binary is taken from the build that worked, never a stale one from before.
+universal=(--arch arm64 --arch x86_64)
+if swift build -c release "${universal[@]}"; then
+  bin=$(swift build -c release "${universal[@]}" --show-bin-path)
+else
+  echo "build-app: the universal build failed (see above); building for this Mac only" >&2
+  swift build -c release
+  bin=$(swift build -c release --show-bin-path)
+fi
+[[ -x $bin/Beam ]] || { echo "build-app: no Beam binary in $bin" >&2; exit 1; }
 
 app=build/Beam.app
 rm -rf "$app"

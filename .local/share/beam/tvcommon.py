@@ -11,6 +11,7 @@ Run as a script, it is the settings helper the shell tools use:
   tvcommon.py set KEY VALUE | unset KEY | get KEY | slug TEXT [DEFAULT] | migrate
 """
 import contextlib
+import fcntl
 import json
 import os
 import pathlib
@@ -88,11 +89,80 @@ def parse_settings(text):
         if not m:
             continue
         try:
-            words = shlex.split(m.group(2), comments=True)
+            words = _shell_words(m.group(2))
         except ValueError:
             continue
-        out[m.group(1)] = os.path.expandvars(" ".join(words))
+        out[m.group(1)] = " ".join(words)
     return out
+
+
+_VAR = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
+
+
+def _expand(text):
+    """$VAR and ${VAR} as the shell expands them (unset is empty)."""
+    return _VAR.sub(lambda m: os.environ.get(m.group(1) or m.group(2), ""), text)
+
+
+def _shell_words(text):
+    """The words of a value the way bash reads it: '...' is literal, "..." and bare words
+    expand $VAR, backslashes escape, # at the start of a word starts a comment."""
+    words, word, started, i, n = [], [], False, 0, len(text)
+    lit = []  # characters waiting to be expanded (bare or in double quotes)
+
+    def flush():
+        if lit:
+            word.append(_expand("".join(lit)))
+            lit.clear()
+
+    while i < n:
+        c = text[i]
+        if c in " \t":
+            if started:
+                flush()
+                words.append("".join(word))
+                word, started = [], False
+            i += 1
+        elif c == "#" and not started:
+            break
+        elif c == "'":
+            end = text.find("'", i + 1)
+            if end < 0:
+                raise ValueError("no closing quotation")
+            flush()
+            word.append(text[i + 1:end])
+            started, i = True, end + 1
+        elif c == '"':
+            flush()  # the quotes end a variable name: "$HOME"x is $HOME then x
+            i += 1
+            while True:
+                if i >= n:
+                    raise ValueError("no closing quotation")
+                c = text[i]
+                if c == '"':
+                    flush()
+                    i += 1
+                    break
+                if c == "\\" and i + 1 < n and text[i + 1] in '"\\$`':
+                    flush()
+                    word.append(text[i + 1])
+                    i += 2
+                else:
+                    lit.append(c)
+                    i += 1
+            started = True
+        elif c == "\\":
+            if i + 1 < n:
+                flush()
+                word.append(text[i + 1])
+            started, i = True, i + 2
+        else:
+            lit.append(c)
+            started, i = True, i + 1
+    if started:
+        flush()
+        words.append("".join(word))
+    return words
 
 
 def read_settings(path):
@@ -225,35 +295,92 @@ def current_name(kind):
 
 
 def config_writable():
-    f = config_file()
-    if f.is_symlink() or f.exists():
-        return os.access(f.resolve(), os.W_OK)
-    return True
+    """Can the config be changed? A link (from home-manager or a dotfiles repo, say) is
+    written through, so this asks about the file it points to and its folder."""
+    f = config_file().resolve()
+    if f.exists():
+        return os.access(f, os.W_OK) and os.access(f.parent, os.W_OK)
+    d = f.parent
+    while not d.exists() and d != d.parent:
+        d = d.parent
+    return os.access(d, os.W_OK)
+
+
+class ReadOnlyConfig(ValueError):
+    pass
+
+
+def _require_editable(*keys):
+    """Fail, before changing anything, when the read-only config itself sets one of `keys`:
+    what's saved in the learned file instead can't override or remove it."""
+    if config_writable():
+        return
+    conf = config_file()
+    if any(k in read_settings(conf) for k in keys):
+        raise ReadOnlyConfig(f"your config ({conf}) is read-only (e.g. managed by home-manager) "
+                             "and sets this; edit it there")
+
+
+@contextlib.contextmanager
+def _locked():
+    """Hold Beam's settings lock while a file is read, changed and written back. It lives in
+    the state folder, not beside the config, which may be in someone's dotfiles."""
+    d = learned_file().parent
+    d.mkdir(parents=True, exist_ok=True)
+    with open(d / "settings.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def _replace_text(path, text, mode):
+    """Write `text` to a new file next to `path` and move it into place, so a reader never
+    sees half a file."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix="." + path.name + ".")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
 
 
 def _write_setting(path, key, value):
-    path = pathlib.Path(path)
+    """Set KEY=value (None removes it). Every real assignment of KEY is changed (the first
+    one replaced, the rest dropped); a commented-out one (an example) is left alone unless
+    there's no real one, when it's uncommented in place. A linked file is written through,
+    so the link stays a link."""
+    path = pathlib.Path(path).resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
     line = f"{key}={shlex.quote(str(value))}" if value is not None else None
-    try:
-        lines = path.read_text().splitlines()
-    except OSError:
-        lines = []
-    pat = re.compile(rf"\s*#?\s*(?:export\s+)?{re.escape(key)}=")
-    for i, old in enumerate(lines):
-        if pat.match(old):
-            if line is None:
-                del lines[i]
-            else:
-                lines[i] = line
-            break
-    else:
+    real = re.compile(rf"\s*(?:export\s+)?{re.escape(key)}=")
+    commented = re.compile(rf"\s*#\s*(?:export\s+)?{re.escape(key)}=")
+    with _locked():
+        try:
+            lines = path.read_text().splitlines()
+            mode = path.stat().st_mode & 0o777
+        except FileNotFoundError:  # anything else (unreadable, say) must not wipe the file
+            lines, mode = [], 0o644
+        hits = [i for i, old in enumerate(lines) if real.match(old)]
         if line is None:
-            return
-        lines.append(line)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text("\n".join(lines) + "\n")
-    os.replace(tmp, path)
+            if not hits:
+                return
+            lines = [old for i, old in enumerate(lines) if i not in hits]
+        elif hits:
+            lines[hits[0]] = line
+            lines = [old for i, old in enumerate(lines) if i not in hits[1:]]
+        else:
+            example = next((i for i, old in enumerate(lines) if commented.match(old)), None)
+            if example is None:
+                lines.append(line)
+            else:
+                lines[example] = line
+        _replace_text(path, "\n".join(lines) + "\n", mode)
 
 
 def save_setting(key, value):
@@ -308,12 +435,16 @@ def adopt_tv(kind, host):
 
 def use_tv(name):
     name = _pick(name, list(tvs()), "TV")
+    _require_editable("BEAM_TV")
     save_setting("BEAM_TV", name)
     return name
 
 
 def forget_tv(name):
     name = _pick(name, list(tvs()), "TV")
+    _require_editable(TV_PREFIX + name)
+    if settings().get("BEAM_TV") == name:
+        _require_editable("BEAM_TV")
     save_setting(TV_PREFIX + name, None)
     for f in (config_dir() / "keys").glob(f"{name}.*"):
         f.unlink()
@@ -511,10 +642,8 @@ def write_private(path, text):
     d = os.path.dirname(path)
     os.makedirs(d, mode=0o700, exist_ok=True)
     os.chmod(d, 0o700)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(text)
-    os.chmod(path, 0o600)  # O_CREAT's mode doesn't apply to a file that already existed
+    # A new 0600 file moved into place, so a reader never sees an empty or partial key
+    _replace_text(pathlib.Path(path), text, 0o600)
 
 
 def no_verify_ssl():

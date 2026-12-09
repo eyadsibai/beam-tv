@@ -84,7 +84,7 @@ Power, inputs, apps and keys work on LG, Samsung and Android TV, each with a rem
 
 Casting works with most smart TVs, even ones Beam has no remote for, and plays in the background while you work.
 
-- **A queue that survives restarts**, and it resumes where you stopped.
+- **A queue that survives restarts**, and it resumes where you stopped. Control it from any terminal: `beam cast pause`, `beam cast next`, `beam cast status`.
 - **Subtitles** from `.srt` files or the video itself.
 - **Web links**: YouTube and most video sites, not just files.
 - **Plays almost any video**: formats TVs commonly can't play are converted as they stream, up to 4K, on your graphics card when it can encode video, and on the processor otherwise. If a file still won't play, `beam cast --transcode` converts it anyway.
