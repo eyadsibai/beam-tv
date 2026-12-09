@@ -8,7 +8,7 @@ Ubuntu 24.04's isn't).
 
 Loading vivid needs root, so this never runs on a desktop: the CI job loads it and sets
 BEAM_CEC_VIVID=1 and CECTV_ADAPTER (the output's /dev/cecN). It also needs cectv, which
-comes with the HDMI-CEC pull request; until then it skips.
+comes with Beam since #73.
 """
 import os
 import sys

@@ -20,6 +20,7 @@ body:
         - label: Casting with transcoding (cast --transcode)
         - label: Letter-grid typing (lgtv gridtype) — say which apps below
         - label: Wireless monitor (tv-screen)
+        - label: HDMI-CEC (cectv) — say which adapter, and which of power, input, volume and keys work, below
   - type: textarea
     id: notes
     attributes:

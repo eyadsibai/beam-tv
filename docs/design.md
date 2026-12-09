@@ -123,7 +123,7 @@ The page is laid out like a terminal session, not as a stack of centred blocks a
 Words that belong together sit on the same lines and start at the same edges.
 
 - **One column gap.** `--g` (24 to 48px) is the gap between columns everywhere. A split layout is halves, thirds, or eight and four of twelve columns with that gap, so second columns start on the same two lines all the way down the page.
-- **The table is set like a printed one**: a heavy rule on top, hairlines between rows, no box. Its columns have fixed widths, and the four TV columns are equal.
+- **The table is set like a printed one**: a heavy rule on top, hairlines between rows, no box. Its columns have fixed widths, and the TV columns are equal.
 - **Every column starts at its cell's left edge**, the header included. Nothing is centred.
 - **A row's cells share a baseline** (`vertical-align:baseline`), so a cell that runs to three lines starts on the same first line as its neighbours.
 - **Every line in the table is 22px tall**, whatever its size, so rows come in whole lines. A row is at least two lines tall.
