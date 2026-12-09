@@ -55,7 +55,7 @@ Beam runs on any Linux and on macOS. It covers **LG webOS**, **Samsung Tizen** a
 |---|---|
 | macOS 13 or newer | `brew install eyadsibai/tap/beam-tv` |
 | Arch or Omarchy | `yay -S beam-tv-git` |
-| NixOS, or Nix anywhere | `nix profile install github:eyadsibai/beam-tv` |
+| NixOS, or Nix on Linux or macOS (x86_64, aarch64) | `nix profile install github:eyadsibai/beam-tv` |
 | Any other Linux | [`install.sh`, from a clone](#from-source-linux-or-a-mac) |
 
 Then `beam setup` finds your TVs in about 3 seconds. See [Install](#install) for the Mac app, the Omarchy widget and installing from source, and [What you need](#what-you-need) for the packages.
@@ -210,7 +210,7 @@ beam setup
 
 To try it without installing: `nix run github:eyadsibai/beam-tv -- setup`. In your own flake, `overlays.default` adds `pkgs.beam-tv`.
 
-The flake (Linux and macOS) brings Python, uv, jq, ffmpeg and yt-dlp, tab completion for bash, zsh and fish, and on Linux the systemd user units under `share/systemd/user`; examples, the agent skill and a copy of the bar plugin are under `share/beam-tv`. `lgtv`, `samsungtv` and `androidtv` download their few Python libraries with uv the first time each runs. The optional extras (soco-cli for a Sonos, avahi, Sunshine for `tv-screen`) aren't included: install them alongside if you want them.
+The flake (x86_64 and aarch64, Linux and macOS) brings Python, uv, jq, ffmpeg and yt-dlp, and tab completion for bash, zsh and fish. Examples and the agent skill are under `share/beam-tv`. On Linux it also has the systemd user units under `share/systemd/user` and a copy of the bar plugin under `share/beam-tv/omarchy-plugin`. `lgtv`, `samsungtv` and `androidtv` download their few Python libraries with uv the first time each runs. The optional extras (soco-cli for a Sonos, avahi, Sunshine for `tv-screen`) aren't included: install them alongside if you want them.
 
 ### From source (Linux, or a Mac)
 

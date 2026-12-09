@@ -14,7 +14,8 @@
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f (nixpkgsFor system).legacyPackages.${system});
       version = "0-unstable-${nixpkgs.lib.substring 0 8 (self.lastModifiedDate or "19700101")}";
 
-      package = { lib, stdenvNoCC, makeWrapper, bash, python3, uv, jq, ffmpeg, yt-dlp }:
+      package = { lib, stdenvNoCC, makeWrapper, bash, python3, uv, jq, ffmpeg, yt-dlp
+                , coreutils, findutils, gnugrep, gnused, gawk, iproute2 }:
         stdenvNoCC.mkDerivation {
           pname = "beam-tv";
           inherit version;
@@ -51,13 +52,19 @@
             # lgtv, samsungtv and androidtv are uv scripts: uv fetches their few
             # Python libraries the first time each runs. Point it at Nix's Python,
             # since the Pythons uv downloads don't run on NixOS.
+            # The basic tools come last on PATH, so they're there for the systemd
+            # units (whose PATH has no Nix profile) without replacing the user's.
             for f in $lib/bin/*; do
               makeWrapper "$f" "$out/bin/''${f##*/}" \
                 --prefix PATH : ${lib.makeBinPath [ bash python3 uv jq ffmpeg yt-dlp ]} \
+                --suffix PATH : ${lib.makeBinPath ([ coreutils findutils gnugrep gnused gawk ]
+                  ++ lib.optional stdenvNoCC.hostPlatform.isLinux iproute2)} \
                 --set-default UV_PYTHON ${python3}/bin/python3 \
                 --set-default UV_PYTHON_DOWNLOADS never
             done
             tools=$(cd $lib/bin && echo *)
+            # The bash and zsh completions read ../share/beam/tvcommon.py next to beam
+            mkdir -p $out/share && ln -s $lib/share/beam $out/share/beam
 
             # Tab completion (bash-completion loads a file per command, so each links to beam's)
             bashc=$out/share/bash-completion/completions
