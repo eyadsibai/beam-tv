@@ -7,8 +7,10 @@ libraries send, in the shapes those libraries expect, and keep just enough state
 (power, volume, the app on screen, what was pressed) for a test to check what happened.
 """
 import asyncio
+import atexit
 import os
 import re
+import shutil
 import signal
 import socket
 import struct
@@ -21,6 +23,7 @@ SSDP_GROUP, SSDP_PORT = "239.255.255.250", 1900
 def make_cert(common_name):
     """(certfile, keyfile) for a throwaway self-signed certificate, as TVs serve on the LAN."""
     d = tempfile.mkdtemp(prefix="beam-sim-cert-")
+    atexit.register(shutil.rmtree, d, ignore_errors=True)
     cert, key = os.path.join(d, "cert.pem"), os.path.join(d, "key.pem")
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
                     "-subj", f"/CN={common_name}", "-keyout", key, "-out", cert],
@@ -102,7 +105,7 @@ async def start_wol(mac, wake):
         s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         try:
             s.bind(("", port))
-        except OSError:  # outside the test network, ports under 1024 need root: no Wake-on-LAN then
+        except OSError:  # ports under 1024 need root outside tv-emulator's network: no Wake-on-LAN then
             s.close()
             continue
         await loop.create_datagram_endpoint(lambda: WakeOnLan(mac, wake), sock=s)

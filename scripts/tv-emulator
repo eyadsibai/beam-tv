@@ -38,9 +38,38 @@ die() { echo "tv-emulator: $*" >&2; exit 1; }
 
 usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0"; }
 
+# The state folder is ours alone: not a link, not someone else's (in /tmp, anyone could make it first)
+own_dir() {
+  [[ -L $DIR ]] && die "$DIR is a symbolic link; refusing to use it"
+  mkdir -p "$DIR" || die "can't create $DIR"
+  [[ -O $DIR && ! -L $DIR ]] || die "$DIR isn't owned by you; refusing to use it"
+  chmod 700 "$DIR"
+}
+
 alive() { [[ -f $1 ]] && kill -0 "$(cat "$1")" 2>/dev/null; }
 
-ns_pid() { alive "$DIR/ns.pid" && cat "$DIR/ns.pid"; }
+# A device's pid file, only while that pid is still in a network namespace other than
+# ours: a number reused by an unrelated process must never be stopped or reported
+dev_alive() { # dev_alive <kind>
+  local pid
+  alive "$DIR/$1.pid" || return 1
+  pid="$(cat "$DIR/$1.pid")"
+  [[ $pid =~ ^[0-9]+$ ]] || return 1
+  [[ "$(readlink "/proc/$pid/ns/net" 2>/dev/null)" != "$(readlink /proc/self/ns/net)" ]]
+}
+
+# The namespace's holder, only if that pid still is it: a `sleep infinity` in a network
+# namespace other than ours. A stale pid file whose number now belongs to some other
+# process would otherwise send `run` into that process's network, which may be the LAN.
+ns_pid() {
+  local pid
+  alive "$DIR/ns.pid" || return 1
+  pid="$(cat "$DIR/ns.pid")"
+  [[ $pid =~ ^[0-9]+$ ]] || return 1
+  [[ "$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)" == "sleep infinity " ]] || return 1
+  [[ "$(readlink "/proc/$pid/ns/net" 2>/dev/null)" != "$(readlink /proc/self/ns/net)" ]] || return 1
+  echo "$pid"
+}
 
 # A command inside the network, as this same user (the namespace maps our uid to itself)
 inside() {
@@ -54,7 +83,7 @@ ns_start() {
   [[ $(uname -s) == Linux ]] || die "needs Linux (network namespaces)"
   { command -v unshare && command -v nsenter; } >/dev/null || die "needs unshare and nsenter (util-linux)"
   command -v ip >/dev/null || die "needs ip (iproute2)"
-  mkdir -p "$DIR" && chmod 700 "$DIR"
+  own_dir
   # The setup runs with the namespace's capabilities (--keep-caps), then waits there for
   # good; its pid is how everything else finds the namespace.
   # shellcheck disable=SC2016 # the script runs in that sh, which expands it
@@ -75,7 +104,7 @@ ns_start() {
     exec sleep infinity' sh "$NET" > "$DIR/ns.log" 2>&1 &
   echo $! > "$DIR/ns.pid"
   for _ in $(seq 50); do
-    grep -q ready "$DIR/ns.log" 2>/dev/null && return
+    grep -q ready "$DIR/ns.log" 2>/dev/null && ns_pid >/dev/null && return
     alive "$DIR/ns.pid" || break
     sleep 0.1
   done
@@ -85,7 +114,8 @@ ns_start() {
 }
 
 ns_stop() {
-  if alive "$DIR/ns.pid"; then kill "$(cat "$DIR/ns.pid")" 2>/dev/null || true; fi
+  local pid
+  if pid="$(ns_pid)"; then kill "$pid" 2>/dev/null || true; fi
   rm -f "$DIR/ns.pid"
 }
 
@@ -113,7 +143,7 @@ wait_port() { # wait_port <ip> <tcp port>
   for i in $(seq 100); do
     if inside python3 -c 'import socket,sys; socket.create_connection((sys.argv[1], int(sys.argv[2])), 0.5).close()' \
          "$1" "$2" 2>/dev/null; then return 0; fi
-    ((i % 10)) || alive "$DIR/$3.pid" || return 1
+    ((i % 10)) || dev_alive "$3" || return 1
     sleep 0.2
   done
   return 1
@@ -121,7 +151,7 @@ wait_port() { # wait_port <ip> <tcp port>
 
 start() { # start <kind>
   local kind=$1 cmd
-  if alive "$DIR/$kind.pid"; then echo "$kind: already running"; return; fi
+  if dev_alive "$kind"; then echo "$kind: already running"; return; fi
   case $kind in
     dlna)
       local bin; bin="$(gmediarender_bin)"
@@ -133,13 +163,14 @@ start() { # start <kind>
     lg)
       warm_uv lgtv_sim.py lgtv
       ns_start
-      cmd=(env UV_OFFLINE=1 uv run -q --script "$ROOT/tests/sim/lgtv_sim.py" --host "$LG_IP" --join "$COMPUTER") ;;
+      cmd=(env UV_OFFLINE=1 uv run -q --script "$ROOT/tests/sim/lgtv_sim.py" --host "$LG_IP" --join "$COMPUTER" --wol) ;;
     samsung)
       warm_uv samsungtv_sim.py samsungtv
       ns_start
-      cmd=(env UV_OFFLINE=1 uv run -q --script "$ROOT/tests/sim/samsungtv_sim.py" --host "$SAMSUNG_IP" --join "$COMPUTER") ;;
+      cmd=(env UV_OFFLINE=1 uv run -q --script "$ROOT/tests/sim/samsungtv_sim.py" --host "$SAMSUNG_IP" --join "$COMPUTER" --wol) ;;
     *) die "no device called $kind (dlna, lg, samsung)" ;;
   esac
+  own_dir
   inside "${cmd[@]}" > "$DIR/$kind.log" 2>&1 &
   echo $! > "$DIR/$kind.pid"
   local ip port
@@ -154,11 +185,21 @@ start() { # start <kind>
 
 stop() { # stop <kind>
   local kind=$1 pid
-  if alive "$DIR/$kind.pid"; then
+  if dev_alive "$kind"; then
     pid="$(cat "$DIR/$kind.pid")"
-    pkill -TERM -P "$pid" 2>/dev/null || true   # nsenter's child: the device itself
-    kill -TERM "$pid" 2>/dev/null || true
-    for _ in $(seq 30); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+    # The device and what it started (uv runs the simulators as its child): TERM, then
+    # KILL whatever is left, so nothing outlives stop and keeps the namespace up
+    local -a procs
+    mapfile -t procs < <(echo "$pid"; pgrep -P "$pid")
+    kill -TERM "${procs[@]}" 2>/dev/null || true
+    local p left
+    for _ in $(seq 30); do
+      left=0
+      for p in "${procs[@]}"; do kill -0 "$p" 2>/dev/null && left=1; done
+      ((left)) || break
+      sleep 0.1
+    done
+    kill -KILL "${procs[@]}" 2>/dev/null || true
     echo "$kind: stopped"
   else
     echo "$kind: not running"
@@ -166,14 +207,14 @@ stop() { # stop <kind>
   rm -f "$DIR/$kind.pid"
   # The namespace goes with the last device
   local k
-  for k in "${KINDS[@]}"; do alive "$DIR/$k.pid" && return; done
+  for k in "${KINDS[@]}"; do dev_alive "$k" && return; done
   ns_stop
 }
 
 status() { # status <kind>
   local ip
   case $1 in dlna) ip=$DLNA_IP ;; lg) ip=$LG_IP ;; samsung) ip=$SAMSUNG_IP ;; *) die "no device called $1" ;; esac
-  if alive "$DIR/$1.pid"; then echo "$1: running at $ip"; else echo "$1: stopped"; return 1; fi
+  if dev_alive "$1"; then echo "$1: running at $ip"; else echo "$1: stopped"; return 1; fi
 }
 
 each() { # each <verb> <kind|all>

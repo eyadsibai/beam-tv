@@ -46,10 +46,28 @@ def answers(ip, port, timeout=1.0):
         return False
 
 
+def sealed():
+    """True if this process's network reaches nothing beyond the emulator's 192.0.2.0/24:
+    no route to a public address, nor to the private ranges a home network uses."""
+    for probe in ("1.1.1.1", "10.0.0.1", "172.16.0.1", "192.168.1.1"):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            try:
+                s.connect((probe, 9))  # picks a route; sends nothing
+            except OSError:
+                continue
+            return False
+    return True
+
+
 def need(ip):
-    """Skip unless we're in the emulator's network and the device at ip is up."""
+    """Skip unless we're in the emulator's network and the device at ip is up. Inside it,
+    refuse to go on if that network turns out to reach anywhere else: the tests run Beam's
+    real commands, and a real TV must never get them."""
     if not INSIDE:
         raise unittest.SkipTest("runs inside scripts/tv-emulator's network: scripts/tv-emulator run ...")
+    if not sealed():
+        raise AssertionError("BEAM_LIVINGROOM is set, but this network has a route out; "
+                             "run the tests only through scripts/tv-emulator run")
     if not answers(ip, PORTS[ip]):
         raise unittest.SkipTest(f"nothing at {ip}; start it with scripts/tv-emulator")
 

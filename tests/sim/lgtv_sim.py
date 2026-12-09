@@ -361,6 +361,8 @@ async def main():
     ap.add_argument("--host", default="127.0.0.1", help="the address to serve on (default 127.0.0.1)")
     ap.add_argument("--join", help="the interface address to hear SSDP multicast on")
     ap.add_argument("--mac", default="02:00:00:00:00:20", help="the MAC Wake-on-LAN wakes")
+    ap.add_argument("--wol", action="store_true",
+                    help="listen for Wake-on-LAN on UDP 9 and 7 on every address (tv-emulator's network only)")
     ap.add_argument("--pairing", choices=("accept", "deny"), default="accept",
                     help="what the person at the TV does with the pairing prompt")
     ap.add_argument("--name", default="[LG] webOS TV OLED55C1PVA")
@@ -385,7 +387,8 @@ async def main():
     usn = f"uuid:{uuid.uuid5(uuid.NAMESPACE_URL, 'lg-' + args.host)}"
     tv.ssdp = await start_ssdp(args.host, args.join, [(ST, f"http://{args.host}:{DESCRIPTION_PORT}/description.xml", usn)],
                                "WebOS/4.1.0 UPnP/1.0 webOSTV/1.0")
-    await start_wol(args.mac, tv.wake_soon)
+    if args.wol:
+        await start_wol(args.mac, tv.wake_soon)
     print(f"LG webOS simulator on {args.host}: SSAP 3000/3001, pointer socket, SSDP; state on :{DESCRIPTION_PORT}/_sim/state",
           flush=True)
     await until_stopped()

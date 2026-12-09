@@ -278,6 +278,8 @@ async def main():
     ap.add_argument("--host", default="127.0.0.1", help="the address to serve on (default 127.0.0.1)")
     ap.add_argument("--join", help="the interface address to hear SSDP multicast on")
     ap.add_argument("--mac", default="02:00:00:00:00:30", help="the MAC Wake-on-LAN wakes (the device info's wifiMac)")
+    ap.add_argument("--wol", action="store_true",
+                    help="listen for Wake-on-LAN on UDP 9 and 7 on every address (tv-emulator's network only)")
     ap.add_argument("--pairing", choices=("accept", "deny"), default="accept",
                     help="what the person at the TV does with the 'Allow?' prompt")
     ap.add_argument("--name", default="[TV] Samsung Q60 Series (55)")
@@ -310,7 +312,8 @@ async def main():
         (RC, location, tv.udn), (CM, location, tv.udn),
         ("urn:samsung.com:device:RemoteControlReceiver:1", location, tv.udn),
     ], "SHP, UPnP/1.0, Samsung UPnP SDK/1.0")
-    await start_wol(args.mac, tv.wake)
+    if args.wol:
+        await start_wol(args.mac, tv.wake)
     print(f"Samsung Tizen simulator on {args.host}: remote API 8001/8002, DLNA {DMR_PORT}, SSDP; "
           f"state on :{DMR_PORT}/_sim/state", flush=True)
     await until_stopped()
