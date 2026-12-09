@@ -158,6 +158,10 @@ def run(cmd, timeout=60, env=None):
     return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False, env=env)
 
 
+class Superseded(Exception):
+    """A newer command took over while an older one was getting ready."""
+
+
 def tv_host():
     """The TV to cast to: CAST_HOST, else the current TV (`beam -t NAME` picks another)."""
     if os.environ.get("CAST_HOST"):
@@ -736,26 +740,42 @@ class Player:
                               **vp, "aargs": audio_args(a, item.get("transcode"))}
                     prep = {"mode": "stream", "stream": stream, "duration": dur, "subs": subs, "resume": resume}
             self.actions.put(("_prepared", gen, prep))
+        except Superseded:
+            pass  # a newer command took over; it reports for itself
         except Exception as e:  # noqa: BLE001 - reported to the user
             msg = str(e) if not isinstance(e, subprocess.TimeoutExpired) else "timed out"
             self.actions.put(("_failed", gen, msg))
         except SystemExit as e:  # dlna's die()
             self.actions.put(("_failed", gen, str(e.code).replace("dlna: ", "")))
 
+    def current(self, gen):
+        """The TV that command `gen` means, or Superseded if a newer command took over."""
+        with self.lock:
+            if gen != self.gen:
+                raise Superseded
+            return self.host, self.tv, self.ctrl
+
     def ensure_tv(self, gen):
-        if not self.host:
-            self.host = tv_host()
-            if not self.host:
+        host, tv, ctrl = self.current(gen)
+        if not host:
+            found = tv_host()
+            with self.lock:  # only if no newer command (maybe for another TV) set one meanwhile
+                if gen != self.gen:
+                    raise Superseded
+                if not self.host:
+                    self.host = found
+            host, tv, ctrl = self.current(gen)
+            if not host:
                 raise RuntimeError("can't find the TV; set CAST_HOST")
-        host = self.host
-        if self.ctrl and dlna.soap(self.ctrl, AVT, "GetTransportInfo", {"InstanceID": 0}, timeout=4, soft=True):
+        if ctrl and dlna.soap(ctrl, AVT, "GetTransportInfo", {"InstanceID": 0}, timeout=4, soft=True):
             return
         self.note(gen, "Finding the TV…")
         try:
             ctrl = dlna.find_service(host, AVT)
         except SystemExit:
+            self.current(gen)  # don't wake a TV for a command that's been replaced
             self.note(gen, "Waking the TV…")
-            env = None if self.tv is None else {**os.environ, "BEAM_TV": self.tv}
+            env = None if tv is None else {**os.environ, "BEAM_TV": tv}
             run(["beam", "tv", "on"], timeout=15, env=env)
             run(["beam", "wait-tv", "45"], timeout=60, env=env)
             time.sleep(3)
@@ -1215,7 +1235,11 @@ def main():
         die(f"unknown command {cmd!r}; see: cast --help")
     if cmd in ("play", "add", "resume", "toggle", "next", "prev", "jump", "restart"):
         # The service may be casting to another TV; this command means ours (`beam -t NAME` sets BEAM_TV).
-        opts.update(host=tv_host(), tv=os.environ.get("BEAM_TV", ""))
+        host = tv_host()
+        if not host and os.environ.get("BEAM_TV"):
+            # Sending no host would play on whichever TV the service has now.
+            die(f"can't find the address of the TV {os.environ['BEAM_TV']!r}; is it on? (`beam tvs` lists them)")
+        opts.update(host=host, tv=os.environ.get("BEAM_TV", ""))
     as_json = "--json" in args
     if cmd == "status":
         args = []

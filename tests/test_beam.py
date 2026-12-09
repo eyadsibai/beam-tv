@@ -635,6 +635,58 @@ class CastTargetTests(unittest.TestCase):
         self.assertEqual(sent[1][1], {"host": "192.168.1.31", "tv": "bedroom"})
         self.assertEqual(sent[2], ("pause", {}))
 
+    def test_client_stops_when_the_named_tv_has_no_address(self):
+        sent = []
+        env = {k: v for k, v in os.environ.items() if k != "CAST_HOST"}
+        with mock.patch.object(cast_mod, "request", side_effect=lambda c, a, o: sent.append((c, o)) or {}), \
+                mock.patch.object(cast_mod, "run", return_value=mock.Mock(stdout="")), \
+                mock.patch.dict(os.environ, {**env, "BEAM_TV": "bedroom"}, clear=True):
+            for argv in (["next"], ["resume"], ["jump", "1"]):
+                with mock.patch.object(sys, "argv", ["cast", *argv]), self.assertRaises(SystemExit) as e:
+                    cast_mod.main()
+                self.assertNotEqual(e.exception.code, 0)
+        self.assertEqual(sent, [])  # nothing reached the service, which would have played on its own TV
+
+    def test_a_stale_lookup_does_not_overwrite_a_newer_tv(self):
+        looking, release = threading.Event(), threading.Event()
+
+        def slow_host():
+            looking.set()
+            release.wait(5)
+            return "192.168.1.20"  # the old command's TV, found too late
+        with mock.patch.object(cast_mod, "tv_host", side_effect=slow_host):
+            gen = self.player.gen
+            old = threading.Thread(target=self._expect_superseded, args=(gen,))
+            old.start()
+            self.assertTrue(looking.wait(5))
+            self.do("play", ["/v/c.mkv"], {"host": "192.168.1.31", "tv": "bedroom"})
+            release.set()
+            old.join(5)
+        self.assertTrue(self.superseded)
+        self.assertEqual((self.player.host, self.player.tv, self.player.ctrl),
+                         ("192.168.1.31", "bedroom", "ctrl@192.168.1.31"))
+
+    def _expect_superseded(self, gen):
+        try:
+            self.player.ensure_tv(gen)
+            self.superseded = False
+        except cast_mod.Superseded:
+            self.superseded = True
+
+    def test_a_replaced_command_does_not_wake_a_tv(self):
+        woke = []
+        self.player.host, self.player.tv = "192.168.1.31", "bedroom"
+        gen = self.player.gen
+
+        def lost(host, svc):  # the TV doesn't answer; meanwhile a newer command takes over
+            self.player.gen += 1
+            raise SystemExit("dlna: no TV")
+        with mock.patch.object(cast_mod.dlna, "find_service", side_effect=lost), \
+                mock.patch.object(cast_mod, "run", side_effect=lambda cmd, **kw: woke.append(cmd)):
+            with self.assertRaises(cast_mod.Superseded):
+                self.player.ensure_tv(gen)
+        self.assertEqual(woke, [])
+
 
 class ExampleTests(unittest.TestCase):
     def test_example_scenes_use_only_beam_commands(self):
