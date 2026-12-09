@@ -85,6 +85,12 @@ class DoctorTests(unittest.TestCase):
         # bedroom has no MAC: worth knowing, not a failure
         self.assertEqual(self.status("tv bedroom", "can be woken"), doctor.WARN)
 
+    def test_an_android_tv_on_other_ports(self):
+        # an emulator behind adb forwards: doctor knocks on its api_port, not 6466
+        self.write('BEAM_TV=emulator\nBEAM_TV_emulator="androidtv 127.0.0.1 api_port=16466 pair_port=16467"\n')
+        self.open_ports |= {("127.0.0.1", 16466)}
+        self.assertEqual(self.status("tv emulator", "answers"), doctor.OK)
+
     def test_no_tv_set_up(self):
         r = doctor.doctor()
         self.assertFalse(r.ok)

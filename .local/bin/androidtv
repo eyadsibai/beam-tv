@@ -35,7 +35,8 @@ uses: no developer mode, no ADB. Pair once; the TV shows a code to type here.
 
 Not available on Android TV: notify, screen, shot, peek, gridtype. Works on the current TV in
 ~/.config/beam/config (BEAM_TV=<name> picks another); the pairing certificate is in
-~/.config/beam/keys/. ANDROIDTV_HOST overrides the address.
+~/.config/beam/keys/. ANDROIDTV_HOST overrides the address. The remote's ports are 6466 and
+6467; a TV line's api_port= and pair_port= change them (for an emulator, say).
 """
 import asyncio
 import json
@@ -141,10 +142,28 @@ def host():
     return h
 
 
+def ports(h):
+    """The remote's ports for the TV at `h`: 6466 and 6467, unless the configured TV at that
+    address sets api_port= and pair_port= (an emulator behind adb forwards, say)."""
+    conf = tvcommon.tv_conf("androidtv")
+    out = {"api_port": 6466, "pair_port": 6467}
+    if conf.get("host") != h:
+        return out
+    for k in out:
+        v = conf.get(k)
+        if v is None:
+            continue
+        if not v.isdigit() or not 0 < int(v) < 65536:
+            die(f"{k}={v} in the config isn't a port number")
+        out[k] = int(v)
+    return out
+
+
 def remote(h=None):
     from androidtvremote2 import AndroidTVRemote
     logging.disable(logging.WARNING)
-    return AndroidTVRemote(CLIENT_NAME, str(CERT), str(KEY), h or host())
+    h = h or host()
+    return AndroidTVRemote(CLIENT_NAME, str(CERT), str(KEY), h, **ports(h))
 
 
 async def make_cert(r):

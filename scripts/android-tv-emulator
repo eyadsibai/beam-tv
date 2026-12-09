@@ -1,0 +1,371 @@
+#!/usr/bin/env bash
+# android-tv-emulator: a Google TV emulator to test Beam's `androidtv` against, locally and in CI.
+#
+#   scripts/android-tv-emulator start [--headless]   fetch what's missing, boot, forward the remote's ports
+#   scripts/android-tv-emulator stop                 shut the emulator down
+#   scripts/android-tv-emulator status               is it up, is the remote service listening
+#   scripts/android-tv-emulator config               the line for ~/.config/beam/config
+#   scripts/android-tv-emulator pair-code            the pairing code on the emulator's screen
+#   scripts/android-tv-emulator adb <args>...        adb, pointed at the emulator
+#   scripts/android-tv-emulator setup                only download (the SDK tools and the system image)
+#
+# Everything lives in ~/.cache/beam-atv-emulator (BEAM_ATV_CACHE): nothing is installed system-wide,
+# and your own ~/.android is left alone. With Nix, the emulator and adb come from nixpkgs' androidenv;
+# without it, from Google's own packages on dl.google.com, checked against Google's SHA-1 sums. The
+# system image always comes from dl.google.com (nixpkgs doesn't carry the Google TV images), about
+# 1 GB to download and 9 GB unpacked.
+#
+# The Google TV image (system-images;android-36;google-tv;x86_64) ships the Android TV Remote
+# Service (com.google.android.tv.remote.service), the app that answers Google's phone remote and
+# Beam on ports 6466 and 6467. The plain android-tv images don't.
+#
+# Settings (environment):
+#   BEAM_ATV_API_LEVEL=36  BEAM_ATV_TAG=google-tv  BEAM_ATV_ABI=x86_64 (arm64-v8a on Arm)
+#   BEAM_ATV_MEMORY=2048   the emulator's RAM in MB
+#   BEAM_ATV_CONSOLE_PORT=5584   the emulator's console port; its adb serial is emulator-<port>
+#   BEAM_ATV_API_PORT=6466 BEAM_ATV_PAIR_PORT=6467   the 127.0.0.1 ports the remote's ports appear on
+#   BEAM_ATV_BOOT_TIMEOUT=900    seconds to wait for the boot
+#   BEAM_ATV_NO_NIX=1      use Google's packages even when Nix is there
+#   BEAM_ATV_KEEP_DOWNLOADS=1    keep the zips in downloads/ (CI caches them: 1.3 GB, not 9)
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CACHE="${BEAM_ATV_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/beam-atv-emulator}"
+API="${BEAM_ATV_API_LEVEL:-36}"
+TAG="${BEAM_ATV_TAG:-google-tv}"
+case "$(uname -m)" in arm64|aarch64) default_abi=arm64-v8a ;; *) default_abi=x86_64 ;; esac
+ABI="${BEAM_ATV_ABI:-$default_abi}"
+MEMORY="${BEAM_ATV_MEMORY:-2048}"
+CONSOLE_PORT="${BEAM_ATV_CONSOLE_PORT:-5584}"
+SERIAL="emulator-$CONSOLE_PORT"
+API_PORT="${BEAM_ATV_API_PORT:-6466}"
+PAIR_PORT="${BEAM_ATV_PAIR_PORT:-6467}"
+BOOT_TIMEOUT="${BEAM_ATV_BOOT_TIMEOUT:-900}"
+AVD="beam-atv"
+REMOTE_PKG="com.google.android.tv.remote.service"
+REPO_URL="https://dl.google.com/android/repository"
+
+SDK="$CACHE/sdk"
+# The SDK, the AVD and the emulator's own files all stay under $CACHE.
+export ANDROID_SDK_ROOT="$SDK" ANDROID_HOME="$SDK"
+export ANDROID_AVD_HOME="$CACHE/avd" ANDROID_USER_HOME="$CACHE/android-home" ANDROID_EMULATOR_HOME="$CACHE/android-home"
+EMULATOR="$SDK/emulator/emulator"
+ADB="$SDK/platform-tools/adb"
+IMAGE_DIR="$SDK/system-images/android-$API/$TAG/$ABI"
+PIDFILE="$CACHE/emulator.pid"
+LOG="$CACHE/emulator.log"
+
+say() { echo "android-tv-emulator: $*" >&2; }
+die() { say "$*"; exit 1; }
+
+case "$API_PORT$PAIR_PORT$CONSOLE_PORT$MEMORY$BOOT_TIMEOUT" in
+  *[!0-9]*) die "BEAM_ATV_API_PORT, _PAIR_PORT, _CONSOLE_PORT, _MEMORY and _BOOT_TIMEOUT are numbers" ;;
+esac
+[[ $API =~ ^[0-9]+$ && $TAG =~ ^[a-z0-9-]+$ && $ABI =~ ^[a-z0-9_-]+$ ]] || die "odd BEAM_ATV_API_LEVEL, _TAG or _ABI"
+
+adb() { "$ADB" -s "$SERIAL" "$@"; }
+
+# ---------- downloads ----------
+
+# Google's package catalogue: "url sha1" of the newest stable package `path` for this machine.
+catalogue_pick() { # catalogue_pick <catalogue url> <package path>
+  local xml; xml="$(curl -fsSL --retry 3 --max-time 60 "$1")" || die "couldn't fetch $1"
+  python3 -I -c '
+import platform, sys, xml.etree.ElementTree as ET
+want, data = sys.argv[1], sys.stdin.read()
+host = {"Linux": "linux", "Darwin": "macosx"}.get(platform.system(), "")
+arch = {"x86_64": "x64", "AMD64": "x64", "arm64": "aarch64", "aarch64": "aarch64"}.get(platform.machine(), "")
+def local(tag):
+    return tag.rsplit("}", 1)[-1]
+best = None
+for pkg in ET.fromstring(data).iter():
+    if local(pkg.tag) != "remotePackage" or pkg.get("path") != want:
+        continue
+    kids = {local(k.tag): k for k in pkg}
+    if (kids.get("channelRef") is not None and kids["channelRef"].get("ref") != "channel-0"):
+        continue
+    rev = kids.get("revision")
+    ver = tuple(int(x.text) for x in rev if local(x.tag) in ("major", "minor", "micro")) if rev is not None else ()
+    for arc in kids["archives"]:
+        a = {local(k.tag): k for k in arc.iter()}
+        if "host-os" in a and a["host-os"].text != host:
+            continue
+        if "host-arch" in a and a["host-arch"].text != arch:
+            continue
+        cand = (ver, a["url"].text, a["checksum"].text, a["size"].text)
+        if best is None or cand[0] > best[0]:
+            best = cand
+if best is None:
+    sys.exit(f"no {want} for this machine in the catalogue")
+print(best[1], best[2], best[3])
+' "$2" <<<"$xml"
+}
+
+fetch_unzip() { # fetch_unzip <url> <sha1> <size> <into dir> <name, for messages>
+  local url="$1" sha="$2" size="$3" into="$4" name="$5" tmp
+  mkdir -p "$CACHE/downloads" "$into"
+  tmp="$CACHE/downloads/${url##*/}"
+  if [[ ! -f $tmp ]] || [[ "$(sha1sum "$tmp" | cut -d' ' -f1)" != "$sha" ]]; then
+    say "downloading $name ($((size / 1048576)) MB) from ${url%/*}/"
+    curl -fL --retry 3 --progress-bar -o "$tmp.part" "$url" || die "download failed: $url"
+    mv "$tmp.part" "$tmp"
+  fi
+  [[ "$(sha1sum "$tmp" | cut -d' ' -f1)" == "$sha" ]] || { rm -f "$tmp"; die "$name: checksum mismatch, deleted; try again"; }
+  unzip -q -o "$tmp" -d "$into"
+  [[ ${BEAM_ATV_KEEP_DOWNLOADS:-} == 1 ]] || rm -f "$tmp"  # CI keeps the zips, to cache them
+}
+
+# The emulator and adb from nixpkgs' androidenv, pinned to this repo's flake.lock. Unfree, so the
+# Android SDK licence is accepted for this build only.
+nix_tools() {
+  local rev expr out
+  rev="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["nodes"]["nixpkgs"]["locked"]["rev"])' "$ROOT/flake.lock")"
+  expr="let p = import (builtins.fetchTarball \"https://github.com/NixOS/nixpkgs/archive/$rev.tar.gz\") {
+      config = { allowUnfree = true; android_sdk.accept_license = true; }; };
+    in p.symlinkJoin { name = \"beam-atv-sdk-tools\"; paths = [ p.androidenv.androidPkgs.emulator p.androidenv.androidPkgs.platform-tools ]; }"
+  say "building the emulator and adb with Nix (nixpkgs $rev)"
+  out="$(nix --extra-experimental-features nix-command build --impure --no-warn-dirty \
+    --out-link "$CACHE/nix-tools" --print-out-paths --expr "$expr")" || return 1
+  local base="$out/libexec/android-sdk"
+  [[ -x $base/emulator/emulator && -x $base/platform-tools/adb ]] || { say "unexpected layout in $out"; return 1; }
+  ln -sfn "$base/emulator" "$SDK/emulator"
+  ln -sfn "$base/platform-tools" "$SDK/platform-tools"
+}
+
+ensure_tools() {
+  [[ -x $EMULATOR && -x $ADB ]] && return
+  mkdir -p "$SDK"
+  rm -rf "$SDK/emulator" "$SDK/platform-tools"
+  if command -v nix >/dev/null 2>&1 && [[ ${BEAM_ATV_NO_NIX:-} != 1 ]] && nix_tools; then
+    return
+  fi
+  local pick
+  for pkg in emulator platform-tools; do
+    pick="$(catalogue_pick "$REPO_URL/repository2-3.xml" "$pkg")" || exit 1
+    # shellcheck disable=SC2086 # url sha1 size
+    set -- $pick
+    fetch_unzip "$REPO_URL/$1" "$2" "$3" "$SDK" "$pkg"
+  done
+  [[ -x $EMULATOR && -x $ADB ]] || die "the SDK tools didn't unpack where expected ($SDK)"
+}
+
+ensure_image() {
+  [[ -f $IMAGE_DIR/system.img ]] && return
+  local pick parent
+  pick="$(catalogue_pick "$REPO_URL/sys-img/$TAG/sys-img2-3.xml" "system-images;android-$API;$TAG;$ABI")" || exit 1
+  # shellcheck disable=SC2086 # url sha1 size
+  set -- $pick
+  parent="$(dirname "$IMAGE_DIR")"
+  rm -rf "$IMAGE_DIR" "$parent/.unpack"
+  fetch_unzip "$REPO_URL/sys-img/$TAG/$1" "$2" "$3" "$parent/.unpack" "the $TAG system image (API $API, $ABI)"
+  mv "$parent/.unpack/$ABI" "$IMAGE_DIR"
+  rmdir "$parent/.unpack"
+}
+
+# An AVD written by hand (avdmanager would need Java): a 720p TV with a D-pad.
+ensure_avd() {
+  local dir="$ANDROID_AVD_HOME/$AVD.avd"
+  mkdir -p "$dir" "$ANDROID_USER_HOME"
+  printf 'avd.ini.encoding=UTF-8\npath=%s\npath.rel=avd/%s.avd\ntarget=android-%s\n' \
+    "$dir" "$AVD" "$API" >"$ANDROID_AVD_HOME/$AVD.ini"
+  cat >"$dir/config.ini" <<EOF
+AvdId=$AVD
+avd.ini.displayname=Beam Google TV
+avd.ini.encoding=UTF-8
+abi.type=$ABI
+hw.cpu.arch=${ABI%%-*}
+image.sysdir.1=system-images/android-$API/$TAG/$ABI/
+tag.id=$TAG
+tag.display=Google TV
+target=android-$API
+PlayStore.enabled=false
+hw.device.manufacturer=Google
+hw.device.name=tv_720p
+hw.lcd.width=1280
+hw.lcd.height=720
+hw.lcd.density=213
+hw.ramSize=$MEMORY
+hw.keyboard=yes
+hw.dPad=yes
+hw.mainKeys=no
+hw.audioOutput=yes
+hw.camera.back=none
+hw.camera.front=none
+hw.gps=no
+hw.sensors.orientation=no
+hw.sensors.proximity=no
+hw.gpu.enabled=yes
+hw.gpu.mode=swiftshader_indirect
+disk.dataPartition.size=6G
+fastboot.forceColdBoot=yes
+showDeviceFrame=no
+EOF
+  [[ ${ABI%%-*} == arm64 ]] && sed -i.bak 's/^hw.cpu.arch=.*/hw.cpu.arch=arm64/' "$dir/config.ini" && rm -f "$dir/config.ini.bak"
+  return 0
+}
+
+# ---------- the running emulator ----------
+
+emulator_pid() {
+  local pid
+  [[ -f $PIDFILE ]] || return 1
+  pid="$(<"$PIDFILE")"
+  [[ $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null && echo "$pid"
+}
+
+booted() { [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; }
+
+# Is something in the emulator listening on TCP port $1? (/proc/net/tcp*, state 0A = LISTEN)
+listening() {
+  local hex; hex="$(printf '%04X' "$1")"
+  adb shell cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk -v p=":$hex" '$2 ~ p"$" && $4 == "0A" {f=1} END {exit !f}'
+}
+
+remote_version() {
+  adb shell dumpsys package "$REMOTE_PKG" 2>/dev/null | tr -d '\r' | sed -n 's/^ *versionName=//p' | head -1
+}
+
+forward() {
+  adb forward "tcp:$API_PORT" tcp:6466 >/dev/null
+  adb forward "tcp:$PAIR_PORT" tcp:6467 >/dev/null
+}
+
+config_line() {
+  local extra=""
+  [[ $API_PORT == 6466 ]] || extra+=" api_port=$API_PORT"
+  [[ $PAIR_PORT == 6467 ]] || extra+=" pair_port=$PAIR_PORT"
+  echo "BEAM_TV_emulator=\"androidtv 127.0.0.1$extra\""
+}
+
+wait_for() { # wait_for <seconds> <what> <command>...
+  local secs="$1" what="$2" end; shift 2
+  end=$((SECONDS + secs))
+  until "$@"; do
+    emulator_pid >/dev/null || { tail -n 30 "$LOG" >&2 || true; die "the emulator exited while waiting for $what (log: $LOG)"; }
+    ((SECONDS < end)) || die "no $what after ${secs}s (log: $LOG)"
+    sleep 3
+  done
+}
+
+cmd_start() {
+  local headless=0
+  for a in "$@"; do
+    case "$a" in
+      --headless) headless=1 ;;
+      *) die "usage: android-tv-emulator start [--headless]" ;;
+    esac
+  done
+  if ! emulator_pid >/dev/null; then
+    if [[ $(uname -s) == Linux && ! -w /dev/kvm ]]; then
+      die "/dev/kvm isn't usable by you: the emulator needs KVM (add yourself to the kvm group)"
+    fi
+    local avail
+    avail="$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null || echo "")"
+    if [[ -n $avail ]] && ((avail < MEMORY + 1500)); then
+      say "warning: only ${avail} MB of memory available; the emulator takes about $((MEMORY + 1500)) MB"
+    fi
+    ensure_tools
+    ensure_image
+    ensure_avd
+    "$ADB" start-server >/dev/null 2>&1 || true
+    local args=(-avd "$AVD" -port "$CONSOLE_PORT" -memory "$MEMORY" -no-snapshot -no-boot-anim
+      -gpu swiftshader_indirect -camera-back none -camera-front none -netdelay none -netspeed full)
+    if ((headless)); then
+      args+=(-no-window)
+      export QEMU_AUDIO_DRV=none  # a sound card in the TV, no sound out of this machine
+    fi
+    say "booting $TAG API $API ($ABI); log in $LOG"
+    nohup "$EMULATOR" "${args[@]}" >"$LOG" 2>&1 </dev/null &
+    echo $! >"$PIDFILE"
+  fi
+  wait_for 300 "device" sh -c "'$ADB' -s '$SERIAL' get-state 2>/dev/null | grep -q device"
+  wait_for "$BOOT_TIMEOUT" "finished boot" booted
+  adb shell settings put global stay_on_while_plugged_in 7 >/dev/null 2>&1 || true
+  if [[ -z "$(remote_version)" ]]; then
+    die "this image has no Android TV Remote Service ($REMOTE_PKG); use the google-tv image"
+  fi
+  wait_for 300 "remote service on ports 6466/6467" sh -c "'$0' _listening 6466 && '$0' _listening 6467"
+  forward
+  say "ready: the Android TV Remote Service $(remote_version) answers on 127.0.0.1:$API_PORT and :$PAIR_PORT"
+  config_line
+}
+
+cmd_stop() {
+  local pid
+  if pid="$(emulator_pid)"; then
+    adb forward --remove "tcp:$API_PORT" >/dev/null 2>&1 || true
+    adb forward --remove "tcp:$PAIR_PORT" >/dev/null 2>&1 || true
+    adb emu kill >/dev/null 2>&1 || true
+    for _ in $(seq 30); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+    if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null || true; sleep 2; fi
+    if kill -0 "$pid" 2>/dev/null; then kill -9 "$pid" 2>/dev/null || true; fi
+    say "stopped"
+  else
+    say "not running"
+  fi
+  rm -f "$PIDFILE"
+}
+
+cmd_status() {
+  local pid
+  if ! pid="$(emulator_pid)"; then
+    echo "emulator: not running"
+    return 1
+  fi
+  echo "emulator: running (pid $pid, $SERIAL, $TAG API $API $ABI)"
+  if ! booted; then echo "boot:     not finished"; return 1; fi
+  echo "boot:     done"
+  echo "remote:   $REMOTE_PKG $(remote_version || true)"
+  local p
+  for p in 6466 6467; do
+    if listening "$p"; then echo "port $p: listening"; else echo "port $p: not listening"; fi
+  done
+  echo "forwards: $("$ADB" forward --list | awk -v s="$SERIAL" '$1 == s {printf "%s->%s ", $2, $3}')"
+  config_line
+}
+
+# The pairing code the TV shows, read from the screen's view tree.
+cmd_pair_code() {
+  local end=$((SECONDS + ${1:-30})) xml code
+  while ((SECONDS < end)); do
+    if adb shell uiautomator dump /data/local/tmp/beam-ui.xml >/dev/null 2>&1 &&
+      xml="$(adb exec-out cat /data/local/tmp/beam-ui.xml 2>/dev/null)" && [[ $xml == *"<hierarchy"* ]]; then
+      if code="$(python3 -I -c '
+import re, sys, xml.etree.ElementTree as ET
+raw = sys.stdin.read()
+raw = raw[raw.index("<?xml"):raw.rindex("</hierarchy>") + len("</hierarchy>")]
+texts = [n.get("text", "").strip() for n in ET.fromstring(raw).iter("node")]
+texts = [t for t in texts if t]
+for t in texts:  # the code in one view
+    if re.fullmatch(r"[0-9A-Fa-f]{6}", t.replace(" ", "")):
+        print(t.replace(" ", "").upper()); sys.exit()
+run = ""  # or one character per view
+for t in texts:
+    run = run + t if re.fullmatch(r"[0-9A-Fa-f]", t) else ""
+    if len(run) == 6:
+        print(run.upper()); sys.exit()
+sys.exit(1)
+' <<<"$xml")"; then
+        echo "$code"
+        return 0
+      fi
+    fi
+    sleep 1
+  done
+  die "no pairing code on the screen (is a pairing running? see: $0 adb shell uiautomator dump)"
+}
+
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; }
+
+case "${1:-}" in
+  start) shift; cmd_start "$@" ;;
+  stop) cmd_stop ;;
+  status) cmd_status ;;
+  config) config_line ;;
+  pair-code) shift; cmd_pair_code "$@" ;;
+  setup) ensure_tools; ensure_image; ensure_avd; say "ready in $CACHE" ;;
+  adb) shift; adb "$@" ;;
+  _listening) listening "$2" ;;
+  -h|--help|help|"") usage ;;
+  *) usage >&2; exit 2 ;;
+esac

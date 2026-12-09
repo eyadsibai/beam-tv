@@ -31,6 +31,14 @@ OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
 MARKS = {OK: "✓", WARN: "!", FAIL: "✗", SKIP: "-"}
 
 
+def tv_ports(tv):
+    """The ports that answer for this TV: its kind's, or an Android TV's api_port= (an emulator)."""
+    port = str(tv.get("api_port") or "")
+    if tv.get("kind") == "androidtv" and port.isdigit():
+        return (int(port),)
+    return TV_PORTS.get(tv.get("kind"), ())
+
+
 # ---------- what the checks look at; tests replace these ----------
 
 def which(name):
@@ -196,7 +204,7 @@ def check_tv(r, tv, answered):
     if kind == "dlna":
         r.add(group, SKIP, "answers", f"{host}: a casting-only TV is checked when you cast")
         return
-    if any(answered.get((host, p)) for p in TV_PORTS[kind]):
+    if any(answered.get((host, p)) for p in tv_ports(tv)):
         r.add(group, OK, "answers", host)
     elif tv.get("mac"):
         r.add(group, WARN, "answers", f"{host} doesn't answer: off, asleep or a new address",
@@ -365,7 +373,7 @@ def doctor():
     r = Report()
     s, tvs, spk = check_config(r)
     check_tools(r, need_sonos=bool(spk))
-    answered = probe([(t["host"], p) for t in tvs.values() if t.get("host") for p in TV_PORTS.get(t.get("kind"), ())]
+    answered = probe([(t["host"], p) for t in tvs.values() if t.get("host") for p in tv_ports(t)]
                      + [(h, SONOS_PORT) for h in spk.values()])
     for tv in tvs.values():
         check_tv(r, tv, answered)

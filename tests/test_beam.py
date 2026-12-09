@@ -2146,6 +2146,17 @@ class AndroidTvTests(unittest.TestCase):
             self.run_cmd(androidtv_mod.cmd_status, [], FakeAndroidRemote(), save)
         save.assert_called_once_with("androidtv", host="192.0.2.30")
 
+    def test_ports_from_the_config_line(self):
+        conf = {"host": "127.0.0.1", "api_port": "16466", "pair_port": "16467"}
+        with mock.patch.object(androidtv_mod.tvcommon, "tv_conf", return_value=conf):
+            self.assertEqual(androidtv_mod.ports("127.0.0.1"), {"api_port": 16466, "pair_port": 16467})
+            # another address (ANDROIDTV_HOST, androidtv pair <ip>) is a real TV on the usual ports
+            self.assertEqual(androidtv_mod.ports("192.0.2.30"), {"api_port": 6466, "pair_port": 6467})
+        with mock.patch.object(androidtv_mod.tvcommon, "tv_conf", return_value={"host": "h", "api_port": "x"}), \
+                self.assertRaises(SystemExit):
+            androidtv_mod.ports("h")
+        self.assertEqual(tvcommon.parse_tv("androidtv 127.0.0.1 api_port=16466")["api_port"], "16466")
+
     def test_unknown_key(self):
         fake = FakeAndroidRemote()
         with self.assertRaises(ValueError):
