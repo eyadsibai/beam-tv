@@ -136,12 +136,6 @@ _beam() {
 
   # beam [-t|--tv TV] [-s|--sonos SONOS] <command> ...; the last -t counts, as in beam.
   # bash splits --tv=NAME into the words --tv, = and NAME.
-  prev=${COMP_WORDS[COMP_CWORD-1]}
-  [[ $prev == = && $COMP_CWORD -gt 2 ]] && prev=${COMP_WORDS[COMP_CWORD-2]}=
-  case $prev in
-    -t|--tv|--tv=) ((COMP_CWORD > 1)) && { _beam_reply "$(_beam_tvs)"; return; } ;;
-    -s|--sonos|--sonos=) ((COMP_CWORD > 1)) && { _beam_reply "$(_beam_speakers)"; return; } ;;
-  esac
   i=1
   while ((i < COMP_CWORD)); do
     opt=${COMP_WORDS[i]}
@@ -159,7 +153,13 @@ _beam() {
       *) break ;;
     esac
   done
-  if ((i >= COMP_CWORD)); then
+  if ((i >= COMP_CWORD)); then # before the subcommand: beam's own -t/-s (after it they're the tool's)
+    prev=${COMP_WORDS[COMP_CWORD-1]}
+    [[ $prev == = && $COMP_CWORD -gt 2 ]] && prev=${COMP_WORDS[COMP_CWORD-2]}=
+    case $prev in
+      -t|--tv|--tv=) ((COMP_CWORD > 1)) && { _beam_reply "$(_beam_tvs)"; return; } ;;
+      -s|--sonos|--sonos=) ((COMP_CWORD > 1)) && { _beam_reply "$(_beam_speakers)"; return; } ;;
+    esac
     if [[ $_beam_cur == -* ]]; then
       _beam_reply "-t -s --tv --sonos --help"
     else

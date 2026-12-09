@@ -163,14 +163,16 @@ _beam_main() {
       *) break ;;
     esac
   done
-  case $PREFIX in # --tv=NAME, --sonos=NAME: complete the part after the =
-    --tv=*) compset -P '*='; compadd -- ${(f)"$(_beam_tvs)"}; return ;;
-    --sonos=*) compset -P '*='; compadd -- ${(f)"$(_beam_speakers)"}; return ;;
-  esac
-  case $words[CURRENT-1] in
-    -t|--tv) (( CURRENT - 1 >= 2 )) && { compadd -- ${(f)"$(_beam_tvs)"}; return; } ;;
-    -s|--sonos) (( CURRENT - 1 >= 2 )) && { compadd -- ${(f)"$(_beam_speakers)"}; return; } ;;
-  esac
+  if (( i >= CURRENT )); then # beam's own -t/-s come before the subcommand; after it they're the tool's
+    case $PREFIX in # --tv=NAME, --sonos=NAME: complete the part after the =
+      --tv=*) compset -P '*='; compadd -- ${(f)"$(_beam_tvs)"}; return ;;
+      --sonos=*) compset -P '*='; compadd -- ${(f)"$(_beam_speakers)"}; return ;;
+    esac
+    case $words[CURRENT-1] in
+      -t|--tv) (( CURRENT - 1 >= 2 )) && { compadd -- ${(f)"$(_beam_tvs)"}; return; } ;;
+      -s|--sonos) (( CURRENT - 1 >= 2 )) && { compadd -- ${(f)"$(_beam_speakers)"}; return; } ;;
+    esac
+  fi
   if (( i >= CURRENT )); then
     if [[ $PREFIX == -* ]]; then
       local -a opts
