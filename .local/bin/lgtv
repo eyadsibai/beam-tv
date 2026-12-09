@@ -52,6 +52,7 @@ Works on the current TV in ~/.config/beam/config (BEAM_TV=<name> picks another);
 pairing key is in ~/.config/beam/keys/. LGTV_HOST overrides the TV address.
 """
 import asyncio
+import contextlib
 import json
 import os
 import pathlib
@@ -102,33 +103,83 @@ def load_conf():
     return tvcommon.tv_conf("lg")
 
 
+def mdns_host():
+    """LGwebOSTV.local's IPv4 address, or None: avahi-resolve where it's installed (Linux),
+    else the system resolver, which answers .local names through Bonjour on macOS."""
+    if shutil.which("avahi-resolve"):
+        try:
+            out = subprocess.run(["avahi-resolve", "-4", "-n", MDNS_NAME],
+                                 capture_output=True, text=True, timeout=5, check=False).stdout.split()
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return out[1] if len(out) > 1 else None
+    try:
+        return socket.getaddrinfo(MDNS_NAME, 3001, socket.AF_INET)[0][4][0]
+    except (OSError, IndexError):
+        return None
+
+
+def same_tv(host, mac):
+    """Whether the TV at host has this MAC. Knocking on it first puts it in the ARP table."""
+    try:
+        socket.create_connection((host, 3001), timeout=0.7).close()
+    except OSError:
+        pass
+    def digits(m):  # aa:bb:.., AA-BB-.. and aabb.. are the same MAC
+        return re.sub(r"[^0-9a-f]", "", (m or "").lower())
+    found = digits(tvcommon.mac_for(host))
+    return bool(found) and found == digits(mac)
+
+
+def host_overridden():
+    """True when LGTV_HOST points this run at a TV other than the configured one."""
+    return bool(os.environ.get("LGTV_HOST"))
+
+
+def key_file():
+    """The client key to pair with. An LGTV_HOST at another address than the configured
+    TV's is another TV: it gets a key file of its own, named from the address, so pairing
+    with it never overwrites the configured TV's key."""
+    def own(addr):
+        addr = re.sub(r"[^A-Za-z0-9.-]", "_", addr).strip(".") or "_"
+        return KEYFILE.parent / f"override-{addr}.lg-client-key"
+    override, saved = os.environ.get("LGTV_HOST", ""), load_conf().get("host")
+    if override and override != saved:
+        return own(override)
+    # A TV paired through LGTV_HOST and set up since keeps that pairing
+    if saved and not KEYFILE.exists() and own(saved).exists():
+        tvcommon.write_private(KEYFILE, own(saved).read_text())
+    return KEYFILE
+
+
 def tv_host():
-    if os.environ.get("LGTV_HOST"):
+    if host_overridden():
         return os.environ["LGTV_HOST"]
-    # The TV set up last (beam setup / lgtv pair) comes first while it answers: with two LG
-    # TVs, LGwebOSTV.local may be the other one. mDNS covers it moving to a new address.
-    saved = load_conf().get("host")
+    # The TV set up last (beam setup / lgtv pair) comes first while it answers.
+    conf = load_conf()
+    saved, mac = conf.get("host"), conf.get("mac")
     if saved:
         try:
             socket.create_connection((saved, 3001), timeout=0.7).close()
             return saved
         except OSError:
             pass
-    try:
-        out = subprocess.run(["avahi-resolve", "-4", "-n", MDNS_NAME],
-                             capture_output=True, text=True, timeout=5, check=False).stdout.split()
-        if len(out) > 1:
-            return out[1]
-    except Exception:
-        pass
-    host = load_conf().get("host")
-    if not host:
+    # mDNS covers it moving to a new address. With two LG TVs, LGwebOSTV.local may be
+    # the other one: take it only if it's this TV, by its MAC. Otherwise keep the saved
+    # address, which may just be in standby (lgtv on wakes it there).
+    found = mdns_host()
+    if found and (not saved or (mac and same_tv(found, mac))):
+        return found
+    if not saved:
         die(f"can't find the TV ({MDNS_NAME}); set LGTV_HOST")
-    return host
+    return saved
 
 
 def remember(host):
-    """Store the TV's address and MAC (for Wake-on-LAN) after a successful connection."""
+    """Store the TV's address and MAC (for Wake-on-LAN) after a successful connection,
+    unless LGTV_HOST is in use: that one run mustn't replace or add to the configured TV."""
+    if host_overridden():
+        return
     tvcommon.save_tv_conf("lg", host=host, mac=tvcommon.mac_for(host))
 
 
@@ -162,8 +213,9 @@ class TV:
     async def _register(self):
         payload = {"forcePairing": False, "pairingType": "PROMPT",
                    "manifest": {"manifestVersion": 1, "appVersion": "1.1", "permissions": PERMISSIONS}}
-        if KEYFILE.exists() and not self.force_pair:
-            payload["client-key"] = KEYFILE.read_text().strip()
+        keyfile = key_file()
+        if keyfile.exists() and not self.force_pair:
+            payload["client-key"] = keyfile.read_text().strip()
         await self.ws.send(json.dumps({"type": "register", "id": "register", "payload": payload}))
         while True:
             try:
@@ -171,7 +223,7 @@ class TV:
             except TimeoutError:
                 die("pairing prompt not accepted on the TV (timed out)")
             if msg.get("type") == "registered":
-                tvcommon.write_private(KEYFILE, msg["payload"]["client-key"])
+                tvcommon.write_private(keyfile, msg["payload"]["client-key"])
                 return
             if msg.get("type") == "error":
                 die(f"pairing refused: {msg.get('error')}")
@@ -765,7 +817,8 @@ async def cmd_pipe(tv, args):
                 continue
             mid, payload = msg.get("id"), msg.get("payload", {})
             if mid in waiting:
-                waiting[mid].set_result(payload)
+                if not waiting[mid].done():  # call() may have timed out and cancelled it
+                    waiting[mid].set_result(payload)
             elif mid == "kbd":
                 widget = payload.get("currentWidget")
                 if isinstance(widget, dict) and "focus" in widget and bool(widget["focus"]) != state["keyboard"]:
@@ -914,9 +967,12 @@ async def cmd_pipe(tv, args):
     pending = None
     try:
         while True:
-            line, pending = pending or await reader.readline(), None
+            line, pending = pending, None
             if not line:
-                break
+                # Wait on the TV too: if it drops while stdin is idle, don't sit there "connected"
+                line = await next_line(reader, watcher)
+            if not line:
+                break  # stdin closed, or the TV went away (None)
             cmd, _, rest = line.decode(errors="ignore").rstrip("\n").partition(" ")
             on_grid = not state["keyboard"] and state["app"] in GRID_APPS
             try:
@@ -958,6 +1014,21 @@ async def cmd_pipe(tv, args):
         if yt["link"]:
             yt["link"].gone = True
         await sock.close()
+    if watcher.done() and not watcher.cancelled():
+        why = watcher.exception()
+        die(f"lost the connection to the TV{f' ({why})' if why else ''}")
+
+
+async def next_line(reader, watcher):
+    """The next line from reader (b"" at its end), or None once the watcher task ends first."""
+    line = asyncio.ensure_future(reader.readline())
+    await asyncio.wait({line, watcher}, return_when=asyncio.FIRST_COMPLETED)
+    if line.done():
+        return line.result()
+    line.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await line
+    return None
 
 
 async def cmd_pair(tv, args):
@@ -968,6 +1039,9 @@ async def cmd_pair(tv, args):
 
 def cmd_on(args):
     conf = load_conf()
+    if host_overridden() and os.environ["LGTV_HOST"] != conf.get("host"):
+        die(f"Wake-on-LAN needs the MAC address of the TV at {os.environ['LGTV_HOST']}, which is only "
+            "saved for the configured TV (LGTV_HOST points elsewhere)")
     mac = conf.get("mac")
     if not mac:
         die("no MAC address saved yet; run any lgtv command once while the TV is on")
@@ -1058,7 +1132,11 @@ def fetch_devmode_token():
         r = subprocess.run(
             ["ssh", "-p", port, "-i", str(tmp_key),
              "-o", "IdentitiesOnly=yes",
+             # Older OpenSSH (8.x, as on Ubuntu 22.04) refuses options it doesn't know:
+             # PubkeyAcceptedAlgorithms came in 8.5 (PubkeyAcceptedKeyTypes before), RequiredRSASize in 9.1
+             "-o", "IgnoreUnknown=RequiredRSASize,PubkeyAcceptedAlgorithms,PubkeyAcceptedKeyTypes",
              "-o", "HostKeyAlgorithms=+ssh-rsa",
+             "-o", "PubkeyAcceptedKeyTypes=+ssh-rsa",
              "-o", "PubkeyAcceptedAlgorithms=+ssh-rsa",
              "-o", "KexAlgorithms=+diffie-hellman-group14-sha1,diffie-hellman-group1-sha1",
              "-o", "RequiredRSASize=1024",
