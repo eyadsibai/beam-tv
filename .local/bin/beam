@@ -12,11 +12,11 @@
 #   beam forget <tv>            remove a TV and its pairing key
 #   beam discover [--json]      just list the TVs and speakers found on the network
 #   beam status [--json]        TV power/app/volume + Sonos volume (--json: for the bar widget)
-#   beam tv <args>              TV control  (see: lgtv --help, samsungtv --help, androidtv --help)
+#   beam tv <args>              the remote: on, off, key, app, input, youtube, ... (beam tv --help)
 #   beam sonos <soco-cli args>  Sonos control, e.g. beam sonos volume 30
 #   beam vol [N|up|down]        volume: the TV's speaker, or the Sonos linked to it
 #   beam mute | unmute
-#   beam cast <file|dir|url>... play videos on the TV (see: cast --help for the queue, seeking, ...)
+#   beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
 #   beam seek <secs|H:MM:SS>    jump to a point in what's being cast
 #   beam videos                 recent videos to cast, as JSON (for the bar widget)
 #   beam gui                    open the caster window (library, queue, links)

@@ -417,9 +417,9 @@ footer a{color:var(--soft)}
     <div>
       <ul class="facts">
         <li><h3>A touchpad for the TV's pointer <span class="tag"><span class="vh">Works with </span>LG</span></h3><p>Drag to move, click to select.</p></li>
-        <li><h3>Type on the TV from a real keyboard <span class="tag"><span class="vh">Works with </span>LG · Android TV</span></h3><p>Into the TV's search boxes. On LG, <code>gridtype</code> also types on Plex's, Prime Video's and Shahid's own letter grids by computer vision, in English and Arabic.</p></li>
+        <li><h3>Type on the TV from a real keyboard <span class="tag"><span class="vh">Works with </span>LG · Android TV</span></h3><p>Into the TV's search boxes. On LG it also types on Plex's, Prime Video's and Shahid's own on-screen letter grids, in English and Arabic.</p></li>
         <li><h3>YouTube <span class="tag"><span class="vh">Works with </span>LG · Samsung · Android TV</span></h3><p>Play any video on the TV. The remote window searches YouTube, and on LG you also get the live position and seeking.</p></li>
-        <li><h3>See the TV's screen from your desk <span class="tag"><span class="vh">Works with </span>LG</span></h3><p><code>lgtv shot</code> saves a screenshot of the TV. <code>lgtv peek</code> opens a window that follows it at about two frames a second. Protected video shows black.</p></li>
+        <li><h3>See the TV's screen from your desk <span class="tag"><span class="vh">Works with </span>LG</span></h3><p><code>beam tv shot</code> saves a screenshot of the TV. <code>beam tv peek</code> opens a window that follows it at about two frames a second. Protected video shows black.</p></li>
       </ul>
       <p class="scope">Power, inputs, apps and keys work on LG, Samsung and Android TV, each with a remote in the terminal. On the Omarchy bar, the remote window works with LG (touchpad too) and Android TV (keys and typing).</p>
     </div>
@@ -448,7 +448,7 @@ footer a{color:var(--soft)}
   <div class="head">
     <p class="cmd">beam cast ~/Videos/movie.mkv</p>
     <h2>Cast files and links, subtitles included</h2>
-    <p class="lede"><code>cast</code> is a background DLNA caster, so it reaches most smart TVs, including ones Beam has no remote for.</p>
+    <p class="lede">Casting works with most smart TVs, even ones Beam has no remote for. It plays in the background, so you can close the window and keep working.</p>
   </div>
   <div class="cols flip">
     <div class="shots one">
@@ -461,8 +461,8 @@ footer a{color:var(--soft)}
       <ul class="facts">
         <li><h3>A queue that survives restarts</h3><p>And it resumes where you stopped.</p></li>
         <li><h3>Subtitles</h3><p>From <code>.srt</code> files or the video itself.</p></li>
-        <li><h3>Web links</h3><p>Through <code>yt-dlp</code>.</p></li>
-        <li><h3>Hardware 4K 10-bit HEVC transcoding</h3><p>VA-API or NVENC on Linux, VideoToolbox on a Mac, with a CPU fallback.</p></li>
+        <li><h3>Web links</h3><p>YouTube and most video sites, not just files.</p></li>
+        <li><h3>Plays almost any video</h3><p>Formats TVs commonly can't play are converted as they stream, up to 4K, on your graphics card when it can encode video, and on the processor otherwise. <code>beam cast --transcode</code> converts anything else.</p></li>
       </ul>
     </div>
   </div>
@@ -472,7 +472,7 @@ footer a{color:var(--soft)}
   <div class="head">
     <p class="cmd">beam screen extend</p>
     <h2>An LG TV as a wireless 4K monitor</h2>
-    <p class="lede"><code>tv-screen</code> streams your desktop to the TV over Wi-Fi, with Sunshine on the laptop and Moonlight on the TV. It opens Moonlight straight into the stream, routes the audio, and puts the TV back on what it was showing when you stop.</p>
+    <p class="lede"><code>beam screen</code> streams your desktop to the TV over Wi-Fi. It starts the stream on the TV by itself, routes the audio, and puts the TV back on what it was showing when you stop.</p>
   </div>
   <div class="modes">
     <div class="mode">
@@ -493,7 +493,7 @@ footer a{color:var(--soft)}
         <li>An LG webOS TV and a Linux laptop. Not on macOS.</li>
         <li>Sunshine on the laptop and Moonlight on the TV.</li>
         <li>LG Developer Mode on the TV, with a free LG developer account.</li>
-        <li>A weekly timer that renews Developer Mode's 1000-hour session, so Moonlight stays installed.</li>
+        <li>Beam renews Developer Mode for you every week, so it doesn't lapse.</li>
         <li><a href="https://github.com/eyadsibai/beam-tv#the-tv-as-a-wireless-screen">The one-time setup, step by step</a></li>
       </ul>
     </div>
@@ -503,8 +503,8 @@ footer a{color:var(--soft)}
 <section class="sec" id="script"><div class="wrap">
   <div class="head">
     <p class="cmd">beam movie</p>
-    <h2>Small tools and plain files</h2>
-    <p class="lede">One command, <code>beam</code>, sits in front of a few small tools. Settings live in one shell file, a scene is a text file, and every TV and speaker has a name.</p>
+    <h2>Your TVs, your scenes, plain settings</h2>
+    <p class="lede">Every TV and speaker has a name, a scene is a few lines of commands, and your settings are one plain file you can keep with your dotfiles.</p>
   </div>
   <div class="trio">
     <div>
@@ -542,11 +542,11 @@ BEAM_SONOS_arc=192.168.1.40</pre>
   <p class="lede" style="margin-top:clamp(22px,3vw,32px)">Tab completes every command in bash, zsh and fish: subcommands, remote keys, and the names of your TVs, speakers and scenes. <code>beam tv &lt;Tab&gt;</code> offers the commands of the TV it would talk to. Fish needs nothing; for bash and zsh, see <a href="https://github.com/eyadsibai/beam-tv#tab-completion">turning it on</a>.</p>
   <p class="lede" id="agents">Or ask an AI agent. Beam comes with <a href="https://github.com/eyadsibai/beam-tv#from-an-ai-agent">a skill</a> that teaches Claude Code and other agents its commands, so <em>“put the movie scene on”</em> or <em>“bedroom TV to 15”</em> just works. It runs the same <code>beam</code> commands you would, and asks you before it changes your settings or does anything that can’t be undone.</p>
   <dl class="tools">
-    <div><dt>beam</dt><dd>One command for all of it: <code>setup</code>, <code>status</code>, <code>tv</code>, <code>cast</code>, <code>vol</code>, <code>screen</code>, <code>firewall</code>, and the scenes you write.</dd></div>
-    <div><dt>lgtv</dt><dd>LG webOS: Wake-on-LAN, volume, inputs and apps, YouTube, a terminal remote with a mouse pointer, screenshots.</dd></div>
-    <div><dt>samsungtv</dt><dd>Samsung Tizen: discovery, pairing, Wake-on-LAN, keys, apps, YouTube and a terminal remote.</dd></div>
-    <div><dt>androidtv</dt><dd>Android TV and Google TV, over the protocol Google's phone remote uses. No developer mode, no ADB.</dd></div>
-    <div><dt>dlna</dt><dd>A small UPnP/DLNA client and HTTP Range server, with no dependencies.</dd></div>
+    <div><dt>beam tv</dt><dd>The remote, whatever the TV: power, volume, inputs, apps, keys, typing and YouTube. On LG also a mouse pointer and screenshots; Android TV needs no developer mode and no ADB.</dd></div>
+    <div><dt>beam cast</dt><dd>Files, folders and web links, with subtitles, a queue and resume.</dd></div>
+    <div><dt>beam vol</dt><dd>The TV's volume, or the Sonos it's linked to.</dd></div>
+    <div><dt>beam screen</dt><dd>On Linux, the TV as a wireless extra monitor, or mirroring this one.</dd></div>
+    <div><dt>beam setup</dt><dd>Finds your TVs and speakers, pairs them and names them. <code>beam tvs</code> lists them.</dd></div>
     <div><dt>beam mpris</dt><dd>On Linux, puts the TV in your desktop's media keys and player widget.</dd></div>
   </dl>
 </div></section>
@@ -577,10 +577,10 @@ BEAM_SONOS_arc=192.168.1.40</pre>
           <tr><th scope="row">Typing into the TV's search boxes</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv y">Yes</td><td class="dlna n">No</td><td class="need">Nothing extra</td></tr>
           <tr><th scope="row">Remote window on the Omarchy bar</th><td class="lg y">Yes, touchpad too</td><td class="ss n">No</td><td class="atv y">Yes, keys and typing</td><td class="dlna n">No</td><td class="need">Omarchy</td></tr>
           <tr><th scope="row">YouTube playback</th><td class="lg y">Yes, with live position and seeking</td><td class="ss y">Yes</td><td class="atv y">Yes</td><td class="dlna n">No</td><td class="need">Nothing extra</td></tr>
-          <tr><th scope="row">Cast files and web links (<code>cast</code>)</th><td class="lg y">Yes</td><td class="ss y">Yes, most models</td><td class="atv p">Many models (Sony, Philips, TCL)</td><td class="dlna y">Yes, most models</td><td class="need"><code>ffmpeg</code>; <code>yt-dlp</code> for links</td></tr>
+          <tr><th scope="row">Cast files and web links (<code>beam cast</code>)</th><td class="lg y">Yes</td><td class="ss y">Yes, most models</td><td class="atv p">Many models (Sony, Philips, TCL)</td><td class="dlna y">Yes, most models</td><td class="need">Comes with the Homebrew and AUR packages</td></tr>
           <tr><th scope="row">Type on Plex, Prime Video and Shahid's own keyboards (<code>gridtype</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv n">No</td><td class="dlna n">No</td><td class="need">Layouts tuned to current app versions</td></tr>
-          <tr><th scope="row">See the TV's screen on the laptop (<code>lgtv shot</code>, <code>lgtv peek</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv n">No</td><td class="dlna n">No</td><td class="need"><code>mpv</code> for <code>peek</code>; protected video shows black</td></tr>
-          <tr><th scope="row">The TV as a wireless screen (<code>tv-screen</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv n">No</td><td class="dlna n">No</td><td class="need">Sunshine on the laptop, Moonlight on the TV</td></tr>
+          <tr><th scope="row">See the TV's screen on the laptop (<code>beam tv shot</code>, <code>beam tv peek</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv n">No</td><td class="dlna n">No</td><td class="need"><code>mpv</code> for <code>peek</code>; protected video shows black</td></tr>
+          <tr><th scope="row">The TV as a wireless screen (<code>beam screen</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv n">No</td><td class="dlna n">No</td><td class="need">Sunshine on the laptop, Moonlight on the TV</td></tr>
         </tbody>
       </table>
     </div>
@@ -607,7 +607,7 @@ BEAM_SONOS_arc=192.168.1.40</pre>
 brew install --cask eyadsibai/tap/beam    <span class="c"># and the menu-bar app</span>
 beam setup</pre>
         </div>
-        <p>Homebrew installs what Beam needs, and <code>brew upgrade</code> keeps both current. The first time <code>cast</code> serves a video, macOS asks whether <code>python3</code> may accept incoming connections: allow it, or the TV can't fetch the file.</p>
+        <p>Homebrew installs what Beam needs, and <code>brew upgrade</code> keeps both current. The first time Beam casts a video, macOS asks whether <code>python3</code> may accept incoming connections: allow it, or the TV can't fetch the file.</p>
       </div>
       <div class="way">
         <h3>Arch and Omarchy, from the AUR</h3>
@@ -634,11 +634,10 @@ beam setup</pre>
     <div class="needs-list">
       <h3>What it needs</h3>
       <dl>
-      <div><dt>Always</dt><dd><code>python3</code> 3.11 or newer, <code>uv</code> and <code>jq</code>. There is nothing to <code>pip install</code>: the Python tools fetch their few libraries on first run.</dd></div>
-      <div><dt>For casting</dt><dd><code>ffmpeg</code> with <code>ffprobe</code>, and <code>yt-dlp</code> for web links and YouTube search.</dd></div>
-      <div><dt>Optional</dt><dd><code>soco-cli</code> for a Sonos, <code>avahi</code> to find an LG TV by name, <code>sunshine</code> and Moonlight for the wireless screen, <code>ufw</code> only if you run a firewall.</dd></div>
+      <div><dt>Homebrew, the AUR</dt><dd>Nothing more: they install what Beam needs, casting included.</dd></div>
+      <div><dt>From source</dt><dd>Python 3.11 or newer and a few common packages, listed in <a href="https://github.com/eyadsibai/beam-tv#what-you-need">the README</a>. There is nothing to <code>pip install</code>.</dd></div>
+      <div><dt>Optional</dt><dd>A Sonos, and the wireless screen, each need one more package; Beam tells you which the first time you use them.</dd></div>
       <div><dt>Bar widget</dt><dd>Omarchy 4.6 or newer.</dd></div>
-      <div><dt>A Mac, from source</dt><dd>A newer bash than the 3.2 macOS ships: <code>brew install bash python uv jq ffmpeg yt-dlp</code>.</dd></div>
       </dl>
     </div>
   </div>
@@ -667,10 +666,10 @@ done. Try: beam status</pre>
     <p class="lede">The short version of the README's security notes, before you run someone else's code against your TV.</p>
   </div>
   <dl class="net">
-    <div><dt>Keys</dt><dd>Pairing keys, tokens and the Android TV certificate are stored in <code>~/.config/beam/keys/</code>, readable only by you (<code>0600</code>, folder <code>0700</code>). Anyone with them can control your TV.</dd></div>
-    <div><dt>TLS</dt><dd>TVs use self-signed certificates on the LAN, so TLS certificate checks are off for TV connections.</dd></div>
-    <div><dt>Port 8765</dt><dd>While casting, <code>cast</code> serves the current video at an unguessable URL, and answers only the TV it's casting to and this machine.</dd></div>
-    <div><dt>The internet</dt><dd><code>lgtv devmode</code> talks to LG's developer servers to renew the session. Besides installing, and the Python libraries <code>lgtv</code>, <code>samsungtv</code>, <code>androidtv</code> and (on Linux) <code>beam mpris</code> download on their first run, nothing else leaves your LAN except the YouTube and <code>yt-dlp</code> requests you ask for. While the remote window is open and an LG TV is showing YouTube, Beam links to YouTube the way a phone&#39;s cast button does, to show what&#39;s playing and where.</dd></div>
+    <div><dt>Keys</dt><dd>Pairing keys, tokens and the Android TV certificate are stored in <code>~/.config/beam/keys/</code>, readable only by you. Anyone with them can control your TV.</dd></div>
+    <div><dt>Your network</dt><dd>Beam talks to your TVs directly on your home network. TVs use self-signed certificates there, so Beam doesn't check them.</dd></div>
+    <div><dt>Casting</dt><dd>While casting, Beam shares only the video that's playing, at an unguessable address, and only with the TV it's casting to.</dd></div>
+    <div><dt>The internet</dt><dd><code>beam devmode</code> talks to LG's developer servers to renew the session. Besides installing, and the few Python libraries Beam downloads the first time you use it, nothing else leaves your LAN except the YouTube and web-video requests you ask for. While the remote window is open and an LG TV is showing YouTube, Beam links to YouTube the way a phone&#39;s cast button does, to show what&#39;s playing and where.</dd></div>
   </dl>
   <p class="after">CI runs the unit tests, <code>shellcheck</code>, <code>ruff</code>, a QML syntax check, a translation check, and an install and uninstall round-trip. <a href="https://github.com/eyadsibai/beam-tv#security-notes">Read the notes in full</a>, or <a href="https://github.com/eyadsibai/beam-tv">read the code</a>.</p>
 </div></section>
