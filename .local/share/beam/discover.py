@@ -218,7 +218,7 @@ def samsung_info(ip, timeout=2):
     try:
         with urllib.request.urlopen(f"http://{ip}:{SAMSUNG_PORT}/api/v2/", timeout=timeout) as r:
             info = json.loads(r.read(MAX_DESCRIPTION))
-        d = info.get("device") if isinstance(info, dict) else None
+        d = info.get("device", {}) if isinstance(info, dict) else None
         if not isinstance(d, dict):
             return {}
         return {"name": _clean(d.get("name")), "model": _clean(d.get("modelName")), "manufacturer": "Samsung"}

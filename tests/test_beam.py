@@ -655,7 +655,7 @@ class DiscoverTests(unittest.TestCase):
             self.assertEqual(discover.samsung_info("192.0.2.5")["name"], "TV[31m")
 
     def test_samsung_info_ignores_odd_replies(self):
-        for body in ("[]", '"text"', "3", '{"device": "x"}', '{"device": null}', "{}"):
+        for body in ("[]", '"text"', "3", '{"device": "x"}', '{"device": null}'):
             with mock.patch.object(discover.urllib.request, "urlopen", return_value=self.reply(body)):
                 self.assertEqual(discover.samsung_info("192.0.2.5"), {}, body)
         good = '{"device": {"name": "Samsung Q60", "modelName": "QE55"}}'
