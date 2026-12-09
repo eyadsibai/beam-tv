@@ -31,6 +31,8 @@ TVS = {"living_room", "bedroom", "box", "office"}
 # Where `beam tv <Tab>` lands: a command only that kind of TV has
 ONLY = {"lg": "notify", "samsung": "find", "androidtv": "next", "dlna": "volume"}
 ZSH_BIN = shutil.which("zsh")
+# What cast does that `beam cast` doesn't pass on: for the window, not for people
+CAST_INTERNAL = {"watch", "videos", "thumbs"}
 
 
 def help_subcommands(tool, env):
@@ -68,6 +70,9 @@ class Completions(unittest.TestCase):
         (state / "learned").write_text(LEARNED)
         (conf / "scenes" / "movie night").write_text("tv on\n")
         (conf / "scenes" / "morning").write_text("tv on\n")
+        (home / "videos").mkdir()
+        (home / "videos" / "movie.mkv").write_text("")
+        cls.videos = home / "videos"
         cls.env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home / "config"),
                    "XDG_STATE_HOME": str(home / "state"), "PATH": f"{BIN}{os.pathsep}{os.environ['PATH']}"}
         cls.env.pop("BEAM_TV", None)
@@ -85,6 +90,7 @@ class Completions(unittest.TestCase):
         self.assertIn("speakers", self.subs["beam"])
         self.assertIn("rew", self.subs["lgtv"])
         self.assertLessEqual({"move", "clear", "prev", "jump"}, self.subs["cast"])
+        self.assertLessEqual(CAST_INTERNAL, self.subs["cast"])
 
     def check_shell(self, complete):
         """The checks every shell passes. complete("beam -t ", env=None) -> the set of matches."""
@@ -112,6 +118,13 @@ class Completions(unittest.TestCase):
         self.assertLessEqual({"VOLUMEUP", "VOLUMEDOWN"}, complete("beam tv key VOL"))
         self.assertEqual(complete("beam screen audio "), {"tv", "local", "toggle"})
         self.assertEqual(complete("cast play --"), {"--transcode", "--no-subs", "--folder"})
+        # beam cast offers cast's queue commands and files, and completes a queue command as cast does
+        self.assertLessEqual(self.subs["cast"] - CAST_INTERNAL, complete("beam cast "))
+        self.assertFalse(CAST_INTERNAL & complete("beam cast "))
+        self.assertIn("movie.mkv", {pathlib.Path(w).name for w in complete(f"beam cast {self.videos}/mo")})
+        self.assertEqual(complete("beam cast --"), {"--transcode", "--no-subs", "--folder"})
+        self.assertEqual(complete("beam cast play --"), {"--transcode", "--no-subs", "--folder"})
+        self.assertEqual(complete("beam -t box cast status --"), {"--json"})
         self.assertEqual(complete("lgtv vol "), {"up", "down"})
         self.assertEqual(complete("lgtv gridtype --"), {"--replace"})
         self.assertFalse(complete("lgtv gridtype hello --"))

@@ -535,7 +535,7 @@ BEAM_SONOS_arc=192.168.1.40
 - Pairing keys are in `~/.config/beam/keys/`, one per TV and readable only by you, so keep them out of your dotfiles and commit just `config`.
 - If `config` is read-only (a link from home-manager, say), what the tools learn goes to `~/.local/state/beam/learned` instead, and your file still wins.
 - Any setting can also come from the environment, which wins over both.
-- The caster runs in the background, so after changing its settings stop it with `cast quit`; it restarts with them on the next cast.
+- The caster runs in the background, so after changing its settings stop it with `beam cast quit`; it restarts with them on the next cast.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -549,7 +549,7 @@ BEAM_SONOS_arc=192.168.1.40
 | `TV_SCREEN_LAYOUT` | `extend` | What `beam screen on` does: `extend` or `mirror` |
 | `TV_SCREEN_MODE` / `_SCALE` / `_POS` / `_AUDIO` | `3840x2160@60` / `2` / `auto-right` / `tv` | The extra screen's mode, scale and position, and where its audio plays |
 | `LGTV_HOST`, `SAMSUNGTV_HOST`, `ANDROIDTV_HOST`, `CAST_HOST` | — | Environment only: an address for one command, bypassing the config |
-| `CAST_DEBUG` | unset | `1` logs what the TV requests to `~/.local/state/cast/daemon.log` (restart with `cast quit`) |
+| `CAST_DEBUG` | unset | `1` logs what the TV requests to `~/.local/state/cast/daemon.log` (restart with `beam cast quit`) |
 
 ## Security notes
 

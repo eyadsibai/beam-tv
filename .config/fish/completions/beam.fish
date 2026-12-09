@@ -119,6 +119,15 @@ function __beam_delegate -a tool keep
     complete -C "$line $(commandline -ct)"
 end
 
+# beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
+set -g __beam_cast_cmds play add pause resume toggle seek next prev jump restart remove move clear stop status quit
+
+# beam cast <one of those> ... (and no file by that name, which would play)
+function __beam_cast_sub
+    set -l a (__beam_args)
+    test "$a[1]" = cast; and set -q a[2]; and contains -- $a[2] $__beam_cast_cmds; and not test -e $a[2]
+end
+
 complete -c beam -f
 complete -c beam -n __beam_needs_command -s t -l tv -x -a '(__beam_tvs)' -d 'The TV for this command'
 complete -c beam -n __beam_needs_command -s s -l sonos -x -a '(__beam_speakers)' -d 'The Sonos speaker for this command'
@@ -158,6 +167,11 @@ complete -c beam -n '__beam_at headless' -a '(__beam_delegate tv-screen keep)'
 complete -c beam -n '__beam_at devmode 0' -a 'renew status fetch set gui'
 complete -c beam -n '__beam_at firewall 0' -a remove
 complete -c beam -n '__beam_at menu 0' -a 'install remove'
-complete -c beam -n '__beam_at cast' -F
+complete -c beam -n '__beam_at cast 0' -a "$__beam_cast_cmds" -d 'Queue command'
+complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -F
+complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l transcode -d 'Always convert with ffmpeg'
+complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l no-subs -d 'No subtitles'
+complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l folder -d 'Then the rest of its folder'
+complete -c beam -n __beam_cast_sub -a '(__beam_delegate cast)'
 complete -c beam -n '__beam_at tv' -a '(__beam_delegate (__beam_tv_tool))'
 complete -c beam -n '__beam_at screen' -a '(__beam_delegate tv-screen)'
