@@ -650,8 +650,18 @@ class CastRobustnessTests(unittest.TestCase):
     def test_a_stalled_watcher_is_dropped_and_the_others_still_hear(self):
         a, a_peer = socket.socketpair()
         b, b_peer = socket.socketpair()
+        heard = []
+
+        def listen():  # b's client reads everything, as the window does
+            with contextlib.suppress(OSError):
+                while chunk := b_peer.recv(1 << 16):
+                    heard.append(chunk)
+
+        reader = threading.Thread(target=listen, daemon=True)
+        reader.start()
         try:
             a.settimeout(0.2)
+            b.settimeout(5)
             a.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
             a_peer.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
             self.player.add_watcher(a)  # a_peer never reads
@@ -664,11 +674,12 @@ class CastRobustnessTests(unittest.TestCase):
                     break
             self.assertNotIn(a, self.player.watchers)
             self.assertIn(b, self.player.watchers)
-            b_peer.settimeout(1)
-            self.assertTrue(b_peer.recv(1 << 16))
             self.player.drop_watcher(a)  # the Control thread's own remove, after the player's: no error
             self.player.drop_watcher(b)
             self.assertEqual(self.player.watchers, [])
+            b.shutdown(socket.SHUT_RDWR)
+            reader.join(5)
+            self.assertTrue(heard)
         finally:
             for s in (a, a_peer, b, b_peer):
                 s.close()
