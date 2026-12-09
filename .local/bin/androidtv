@@ -143,7 +143,7 @@ def host():
 
 def ports(h):
     """The remote's ports for the TV at `h`: 6466 and 6467, unless the configured TV at that
-    address sets api_port= and pair_port= (an emulator behind adb forwards, say)."""
+    address sets api_port= and pair_port= (an emulator on other local ports, say)."""
     conf = tvcommon.tv_conf("androidtv")
     out = {"api_port": 6466, "pair_port": 6467}
     if conf.get("host") != h:
