@@ -45,6 +45,9 @@ Item {
   readonly property bool muted: hasSonos ? sonosMuted : tv.muted === true
   readonly property var _reportedVolume: hasSonos ? sonos.volume : tv.volume
   readonly property int volume: _volume >= 0 ? _volume : (_reportedVolume === undefined || _reportedVolume === null ? 0 : _reportedVolume)
+  // A TV over HDMI-CEC reports a level only through an audio system (a soundbar or receiver);
+  // without one, the volume can only step up and down.
+  readonly property bool volumeLevel: hasSonos || tv.backend !== "cec" || (tv.volume !== undefined && tv.volume !== null)
   readonly property bool screenActive: _screenActive === -1 ? screen.active === true : _screenActive === 1
   readonly property string screenMode: String(screen.mode || "")
   readonly property string screenOutput: String(screen.output || "")
@@ -249,7 +252,10 @@ Item {
     _volume = Math.max(0, Math.min(100, Math.round(v)))
     volumeDebounce.restart()
   }
-  function nudgeVolume(delta) { setVolume(volume + delta) }
+  function nudgeVolume(delta) {
+    if (volumeLevel) setVolume(volume + delta)
+    else runVolume(["vol", delta > 0 ? "up" : "down"])
+  }
   function toggleMute() {
     if (hasSonos) sonos = Object.assign({}, sonos, { muted: !sonosMuted })
     else tv = Object.assign({}, tv, { muted: !muted })

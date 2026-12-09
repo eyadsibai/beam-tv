@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# beam — your TVs (LG, Samsung, Android/Google TV or any DLNA TV), Sonos speakers and casting.
+# beam — your TVs (LG, Samsung, Android/Google TV, any DLNA TV, or one plugged in over HDMI-CEC),
+# Sonos speakers and casting.
 #
 #   beam [-t TV] [-s SONOS] <command>
 #                               -t picks a TV and -s a Sonos speaker by name for this command
@@ -44,6 +45,7 @@
 #   BEAM_TV=living_room                         the TV commands go to
 #   BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"
 #   BEAM_TV_bedroom="androidtv 192.168.1.31"   kinds: lg, samsung, androidtv, dlna (casting only)
+#   BEAM_TV_desk="cec auto"                     a TV this computer is plugged into (HDMI-CEC, Linux)
 #   BEAM_SONOS_arc=192.168.1.40                 a Sonos speaker
 #   BEAM_VIDEO_DIRS=a:b   where `beam videos` looks (default ~/Videos:~/Downloads:~/Movies)
 # Pairing keys are in ~/.config/beam/keys/, readable only by you.
@@ -102,7 +104,8 @@ case "${BEAM_TV_KIND:-lg}" in
   samsung)   TV=samsungtv ;;
   androidtv) TV=androidtv ;;
   dlna)      TV=dlna_tv ;;
-  *) echo "beam: TV '$BEAM_TV' has an unknown kind '$BEAM_TV_KIND' (lg, samsung, androidtv or dlna)" >&2; exit 1 ;;
+  cec)       TV=cectv ;;
+  *) echo "beam: TV '$BEAM_TV' has an unknown kind '$BEAM_TV_KIND' (lg, samsung, androidtv, dlna or cec)" >&2; exit 1 ;;
 esac
 SCENES="$BEAM_DIR/scenes"
 
@@ -132,10 +135,13 @@ dlna_tv() {
 # can't replace the queue; cast a video called `next` as ./next.
 cast_cmd() {
   [[ $# -ge 1 ]] || die "usage: beam cast <file|dir|url>...  or  beam cast pause|next|status|...  (beam cast --help)"
-  if [[ $1 == @(play|add|pause|resume|toggle|seek|next|prev|jump|restart|remove|move|clear|stop|status|quit|-h|--help|help) ]]; then
+  if [[ $1 == @(pause|resume|toggle|seek|next|prev|jump|restart|remove|move|clear|stop|status|quit|-h|--help|help) ]]; then
     cast "$@"
   else
-    cast play "$@"
+    # HDMI-CEC carries keys, not video: what's cast goes over the network to a TV that plays it
+    [[ ${BEAM_TV_KIND:-} != cec || -n ${CAST_HOST:-} ]] ||
+      die "$BEAM_TV is controlled over HDMI-CEC, which can't cast; cast to another TV: beam -t <tv> cast ..."
+    if [[ $1 == @(play|add) ]]; then cast "$@"; else cast play "$@"; fi
   fi
 }
 usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; }
@@ -154,6 +160,10 @@ wait_tv() {
 # dlna and cast listen on one port for both.
 firewall() {
   local action="${1:-add}" tv cast_port="${DLNA_PORT:-8765}" tuple what missing=0
+  if [[ ${BEAM_TV_KIND:-} == cec ]]; then
+    echo "$BEAM_TV is controlled over HDMI-CEC, with no network, so there's nothing to let through."
+    return
+  fi
   if [[ $OSTYPE == darwin* ]]; then
     echo "On a Mac there's nothing to add: the first time cast serves a video, macOS asks"
     echo "whether python3 may accept incoming connections. Allow it."
@@ -200,6 +210,18 @@ ask() { # ask "question" default(y|n) -> 0 for yes
 
 discover_json() {
   "$PYTHON" -B "$SHARE/discover.py" --json
+}
+
+# The HDMI-CEC adapters on this computer, as found devices: a TV plugged into one is
+# controlled through it, with no network. Linux only, and only with libcec's cec-client.
+# One adapter is saved as "auto", which keeps working if its device name changes.
+cec_json() {
+  local found
+  if [[ $OSTYPE != linux* ]] || ! command -v cec-client >/dev/null; then echo '[]'; return; fi
+  found="$(cectv find --json 2>/dev/null)" || found='[]'
+  jq 'if length == 1 then [.[0] | .com_port = "auto"] else . end
+      | map({ip: .com_port, kind: "cec", name: "HDMI-CEC",
+             manufacturer: "", model: (.type // ""), can_control: true})' <<<"$found" 2>/dev/null || echo '[]'
 }
 
 # The found devices, each with the name it's set up under ("" when new)
@@ -268,6 +290,12 @@ setup_tv() { # setup_tv <device json>
           echo "pairing: the TV shows a code; type it here" >&2
           BEAM_TV="$name" androidtv pair "$ip" >&2 || undo "pairing didn't finish; run beam setup again"
         fi ;;
+    cec) tool=""   # nothing to pair; its status asks the TV over the cable
+        if BEAM_TV="$name" cectv status >/dev/null 2>&1; then
+          echo "the TV answers over HDMI-CEC" >&2
+        else
+          echo "the TV didn't answer over HDMI-CEC yet; turn on CEC in its settings (Anynet+, SimpLink, Bravia Sync, ...), then: beam -t $name tv status" >&2
+        fi ;;
     *) tool=""
        echo "$label can be cast to (beam cast <file|url>) but not controlled" >&2 ;;
   esac
@@ -282,14 +310,15 @@ cmd_setup() {
 beam setup [ip]   find the TVs and speakers on this network, pair them, name them, save them
 
 Finds LG webOS, Samsung Tizen and Android/Google TVs (full control), any other DLNA TV
-(casting only), and Sonos speakers. Set up one TV or all of them; run it again any time
-to add another. Nothing found? The TV must be on and on the same network as this machine
+(casting only), and Sonos speakers. On Linux with libcec's cec-client, it also offers the
+TV this computer is plugged into, over HDMI-CEC. Set up one TV or all of them; run it again
+any time to add another. Nothing found? The TV must be on and on the same network as this machine
 (not a guest network); you can also give its address: beam setup 192.168.1.20
 EOF2
     return
   fi
   echo "searching the network for TVs and speakers..."
-  json="$(discover_json | with_names)"
+  json="$({ discover_json; cec_json; } | jq -s 'add' | with_names)"
   if [[ -n $want ]]; then
     json="$(jq --arg ip "$want" '[.[] | select(.ip == $ip)]' <<<"$json")"
     [[ $(jq length <<<"$json") != 0 ]] || die "$want didn't answer as a TV or speaker. Is it on, and on this network?"
@@ -302,6 +331,7 @@ EOF2
       if .value.kind == "lg" then "LG webOS: full control"
       elif .value.kind == "samsung" then "Samsung: full control"
       elif .value.kind == "androidtv" then "Android/Google TV: full control"
+      elif .value.kind == "cec" then "the TV this computer is plugged into: power, input, volume, keys"
       else "casting only" end))\(if .value.setup_as != "" then "  [set up as \(.value.setup_as)]" else "" end)"' <<<"$tvs"
   echo
   local -a picks=(0)
@@ -356,9 +386,14 @@ EOF2
     done
   fi
 
-  if command -v ufw >/dev/null && systemctl is-active -q ufw; then
+  # The TVs cast to over the network (not one controlled over HDMI-CEC)
+  local tv; local -a net_names=()
+  for tv in "${names[@]}"; do
+    [[ $("${SETTINGS[@]}" tvs --json | jq -r --arg n "$tv" '.[] | select(.name == $n) | .kind') == cec ]] || net_names+=("$tv")
+  done
+  if ((${#net_names[@]})) && command -v ufw >/dev/null && systemctl is-active -q ufw; then
     if [[ -t 0 ]] && ask "your firewall (ufw) would block casting; allow the TV to reach this machine? (asks for sudo)" y; then
-      for tv in "${names[@]}"; do "$0" -t "$tv" firewall || true; done
+      for tv in "${net_names[@]}"; do "$0" -t "$tv" firewall || true; done
     else
       echo "your firewall (ufw) may block casting; to let the TV in, run: beam firewall"
     fi

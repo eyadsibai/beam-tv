@@ -317,6 +317,7 @@ Panel {
 
             PanelSlider {
               bar: root.bar
+              visible: media.volumeLevel
               Layout.fillWidth: true
               minimum: 0
               maximum: 100
@@ -328,9 +329,30 @@ Panel {
               onRightClicked: media.toggleMute()
             }
 
+            // No level to show (HDMI-CEC without an audio system): step it instead
+            PanelActionButton {
+              visible: !media.volumeLevel
+              iconText: "󰝞"
+              tooltipText: strings.t("remote.key.volumeDown")
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+              Layout.alignment: Qt.AlignVCenter
+              onClicked: media.nudgeVolume(-1)
+            }
+            PanelActionButton {
+              visible: !media.volumeLevel
+              iconText: "󰝝"
+              tooltipText: strings.t("remote.key.volumeUp")
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+              Layout.alignment: Qt.AlignVCenter
+              onClicked: media.nudgeVolume(1)
+            }
+            Item { visible: !media.volumeLevel; Layout.fillWidth: true }
+
             Text {
               textFormat: Text.PlainText
-              text: media.volumeReachable ? Commons.I18n.formatNumber(media.volume) : "—"
+              text: media.volumeReachable && media.volumeLevel ? Commons.I18n.formatNumber(media.volume) : "—"
               color: root.foreground
               font.family: root.fontFamily
               font.pixelSize: Style.font.bodySmall
@@ -343,7 +365,8 @@ Panel {
           PanelSeparator { visible: !media.missingCli && !media.needsSetup; foreground: root.foreground }
 
           ActionRow {
-            visible: !media.missingCli && !media.needsSetup
+            // The wireless screen streams over the network; a TV over HDMI-CEC is on the cable already
+            visible: !media.missingCli && !media.needsSetup && (media.tv.backend !== "cec" || media.screenActive)
             width: parent.width
             glyph: "󰍹"
             label: !media.screenActive ? strings.t("panel.screen.extend")
@@ -395,7 +418,7 @@ Panel {
             width: parent.width
             glyph: "󰑔"
             label: strings.t("panel.remote")
-            detail: strings.t("panel.remoteDetail")
+            detail: strings.t(media.tv.backend === "cec" ? "panel.remoteDetailCec" : "panel.remoteDetail")
             onActivated: root.openRemote()
           }
         }

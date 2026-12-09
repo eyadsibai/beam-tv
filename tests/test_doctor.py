@@ -155,6 +155,37 @@ class DoctorTests(unittest.TestCase):
         c = self.checks()[("config", "tv")]
         self.assertIn("gone", c["detail"])
 
+    def test_cec_tv(self):
+        self.write('BEAM_TV_desk="cec auto"\n')
+        self.tools.add("cec-client")
+        devices, usable = ["/dev/cec0"], set()
+        with mock.patch.object(doctor, "cec_devices", lambda: devices), \
+                mock.patch.object(doctor, "can_use", lambda p: p in usable), \
+                mock.patch.object(doctor, "group_of", lambda p: "video"), \
+                mock.patch.object(doctor, "present", lambda p: p in devices):
+            self.assertEqual(self.status("tv desk", "cec-client"), doctor.OK)
+            c = self.checks()[("tv desk", "adapter")]
+            self.assertEqual(c["status"], doctor.FAIL)
+            self.assertIn("usermod -aG video", c["fix"])
+            usable.add("/dev/cec0")
+            self.assertEqual(self.status("tv desk", "adapter"), doctor.OK)
+            devices.clear()
+            self.assertEqual(self.status("tv desk", "adapter"), doctor.WARN)
+            self.tools.discard("cec-client")
+            self.assertEqual(self.status("tv desk", "cec-client"), doctor.FAIL)
+            # A named adapter that isn't there
+            self.write('BEAM_TV_desk="cec /dev/cec1 addr=4"\n')
+            self.assertEqual(self.status("tv desk", "adapter"), doctor.FAIL)
+        # No network: nothing probed, and no firewall rule to look for
+        self.rules = "### tuple ### allow any 8765 0.0.0.0/0 any 192.0.2.99 in\n"
+        checks = self.checks()
+        self.assertNotIn(("casting", "firewall lets desk in"), checks)
+        self.assertFalse(any(c["status"] == doctor.FAIL and c["group"] == "config" for c in checks.values()))
+        with mock.patch.object(doctor, "is_linux", lambda: False):
+            c = self.checks()[("tv desk", "HDMI-CEC")]
+        self.assertEqual(c["status"], doctor.FAIL)
+        self.assertIn("macOS", c["detail"])
+
     def test_firewall(self):
         self.write('BEAM_TV_tv="lg 192.0.2.10"\n')
         self.rules = "### tuple ### allow any 8765 0.0.0.0/0 any 192.0.2.99 in\n"

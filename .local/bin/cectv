@@ -1,0 +1,639 @@
+#!/usr/bin/env python3
+"""cectv — control the TV this computer is plugged into, over HDMI-CEC. No network needed.
+
+  cectv find [--json]          list the CEC adapters on this computer
+  cectv status                 the TV's power, and the volume when an audio system reports it
+  cectv on | off               turn the TV on / put it in standby
+  cectv input                  switch the TV to this computer (make it the active source)
+  cectv vol [N|up|down]        show or set the volume (through the audio system, else the TV)
+  cectv mute | unmute
+  cectv play|pause|stop|ff|rew|next|prev
+  cectv key <KEY>...           press remote keys (UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO ...)
+  cectv remote                 interactive remote in this terminal
+  cectv pipe                   one connection driven from stdin, for the bar widget:
+                               key NAME · enter · wake
+  cectv host                   print the adapter ("auto": the first one found)
+
+Linux only: it drives libcec's cec-client. HDMI-CEC has no apps, casting or typing, so
+apps, app, open, youtube, ytsearch, type, cast, notify, screen, shot, peek and gridtype aren't
+available. A TV takes the keys it chooses to: power, volume and input work on most, the
+arrows and OK on many. Works on the current TV in ~/.config/beam/config (BEAM_TV=<name>
+picks another); CECTV_ADAPTER overrides its adapter (a port from `cectv find`, or auto).
+"""
+import contextlib
+import fcntl
+import json
+import os
+import pathlib
+import queue
+import re
+import select
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "share" / "beam"))
+import tvcommon  # noqa: E402
+
+# How long to wait, in seconds. Opening an adapter takes a second or two (a USB one) and
+# a command on the bus well under one, but a TV that doesn't answer makes libcec retry.
+LOCK_WAIT = 20      # for another cectv (the bar's status, the remote) to let the adapter go
+OPEN_WAIT = 15      # for cec-client to open the adapter
+COMMAND_WAIT = 10   # for one command's answer
+ACTIVE_WAIT = 25    # `as` in single-command mode waits up to 15 s for the switch itself
+LIST_WAIT = 15      # cec-client -l
+IDLE = 3            # the remote and the pipe let the adapter go after this long unused
+POLL = 15           # the pipe asks the TV's power this often
+MAX_STEPS = 60      # vol N presses volume up or down at most this many times
+
+# What cec-client prints, from libcec's src/cec-client/cec-client.cpp
+# (https://github.com/Pulse-Eight/libcec/blob/master/src/cec-client/cec-client.cpp):
+# main() prints PROMPT once the adapter is open and again after every command when not in
+# single-command mode (-s), and a line OPEN_FAILED matches when it can't open the adapter
+# ("autodetect FAILED" with -s, "no serial port given. trying autodetect: FAILED" without).
+PROMPT = "waiting for input"
+OPEN_FAILED = re.compile(r"unable to open the device|autodetect.*FAILED|Cannot load libcec|Failed to reconnect")
+# ProcessCommandPOW: "power status: %s", the strings of libcec's
+# ToString(cec_power_status) in src/libcec/CECTypeUtils.h
+POWER = {"on": "on", "standby": "standby", "in transition from standby to on": "turning on",
+         "in transition from on to standby": "turning off", "unknown": "unknown"}
+# ProcessCommandGAS: "Audio Status: %02x"; ProcessCommandVOLUP / VOLDOWN / MUTE:
+# "volume up: %2X", "volume down: %2X", "mute: %2X". The byte is the audio system's
+# Report Audio Status: bit 7 muted, bits 0-6 the volume, 0x7F when there's no audio
+# system (CEC_AUDIO_MUTE_STATUS_MASK, CEC_AUDIO_VOLUME_STATUS_MASK and
+# CEC_AUDIO_VOLUME_STATUS_UNKNOWN in include/cectypes.h).
+AUDIO_RE = re.compile(r"^(?:Audio Status|volume up|volume down|mute):\s*([0-9A-Fa-f]{1,2})\s*$")
+AUDIO_UNKNOWN = 0x7F
+# ProcessCommandSELF: "Addresses controlled by libCEC: 4*, 8" (* marks the active source)
+SELF_RE = re.compile(r"^Addresses controlled by libCEC:\s*(\d+)")
+# ProcessCommandNAME: "OSD name of device %d is '%s'"
+NAME_RE = re.compile(r"^OSD name of device \d+ is '(.*)'\s*$")
+# A port cec-client takes as its last argument: /dev/ttyACM0, /dev/cec0, RPI, Linux, ...
+# Never anything starting with "-", which cec-client would read as an option.
+ADAPTER_RE = re.compile(r"[A-Za-z0-9_./:][A-Za-z0-9_./:-]{0,63}")
+
+# CEC user control codes (CEC_USER_CONTROL_CODE_* in libcec's include/cectypes.h, from the
+# HDMI-CEC specification's <User Control Pressed> operands), for the key names the other
+# TV tools take.
+KEYS = {
+    "ENTER": 0x00, "OK": 0x00, "SELECT": 0x00,
+    "UP": 0x01, "DOWN": 0x02, "LEFT": 0x03, "RIGHT": 0x04,
+    "HOME": 0x09, "ROOTMENU": 0x09,                 # ROOT_MENU
+    "MENU": 0x0A, "SETTINGS": 0x0A,                 # SETUP_MENU
+    "CONTENTS": 0x0B,                               # CONTENTS_MENU
+    "BACK": 0x0D, "RETURN": 0x0D, "EXIT": 0x0D,     # EXIT
+    **{str(n): 0x20 + n for n in range(10)},        # NUMBER0 ... NUMBER9
+    "CHANNELUP": 0x30, "CHANNELDOWN": 0x31, "PREVIOUSCHANNEL": 0x32,
+    "INPUT": 0x34, "SOURCE": 0x34,                  # INPUT_SELECT
+    "INFO": 0x35,                                   # DISPLAY_INFORMATION
+    "PAGEUP": 0x37, "PAGEDOWN": 0x38,
+    "POWER": 0x40, "VOLUMEUP": 0x41, "VOLUMEDOWN": 0x42, "MUTE": 0x43,
+    "PLAY": 0x44, "STOP": 0x45, "PAUSE": 0x46, "RECORD": 0x47,
+    "REW": 0x48, "REWIND": 0x48, "FF": 0x49, "FASTFORWARD": 0x49,
+    "NEXT": 0x4B, "PREV": 0x4C, "PREVIOUS": 0x4C,  # FORWARD, BACKWARD
+    "GUIDE": 0x53,                                  # ELECTRONIC_PROGRAM_GUIDE
+    "PLAYPAUSE": 0x61,                              # PAUSE_PLAY_FUNCTION
+    "MUTEON": 0x65, "MUTEOFF": 0x66,                # MUTE_FUNCTION, RESTORE_VOLUME_FUNCTION
+    "BLUE": 0x71, "RED": 0x72, "GREEN": 0x73, "YELLOW": 0x74,  # F1_BLUE ... F4_YELLOW
+}
+# The keys the audio system takes, when there is one: cec-client's volup, voldown and mute
+AUDIO_KEYS = {"VOLUMEUP": "volup", "VOLUMEDOWN": "voldown", "MUTE": "mute"}
+MEDIA_VERBS = {"play": "PLAY", "pause": "PAUSE", "stop": "STOP", "ff": "FF", "rew": "REW",
+               "next": "NEXT", "prev": "PREV"}
+
+REMOTE_HELP = """remote: arrows move · Enter OK · Backspace back · h home · u menu · i info · s source
+        + / - volume · m mute · space play/pause · q quit"""
+REMOTE_KEYS = {"\x1b[A": "UP", "\x1b[B": "DOWN", "\x1b[C": "RIGHT", "\x1b[D": "LEFT",
+               "\r": "ENTER", "\n": "ENTER", "\x7f": "BACK", "\x08": "BACK", "h": "HOME", "u": "MENU",
+               "i": "INFO", "s": "SOURCE", "+": "VOLUMEUP", "=": "VOLUMEUP", "-": "VOLUMEDOWN",
+               "m": "MUTE", " ": "PLAYPAUSE"}
+
+
+class CecError(Exception):
+    """cec-client couldn't open the adapter, or didn't answer in time."""
+
+
+class Busy(CecError):
+    """Another cectv held the adapter for longer than we waited."""
+
+
+def die(msg):
+    sys.exit(f"cectv: {msg}")
+
+
+def key_code(name):
+    """A key name from the shared vocabulary (or a raw code, 0x00-0xFF) as a CEC user control code."""
+    n = name.strip().upper().replace("_", "")
+    if n in KEYS:
+        return KEYS[n]
+    if re.fullmatch(r"0X[0-9A-F]{1,2}", n):
+        return int(n, 16)
+    raise ValueError(f"no HDMI-CEC key {name!r} (keys: {', '.join(sorted(set(KEYS) - set('0123456789')))}, 0-9)")
+
+
+# ---------- the TV and its adapter ----------
+
+def tv():
+    """The current TV when it's an HDMI-CEC one, else {}."""
+    try:
+        t = tvcommon.resolve_tv()
+    except LookupError as e:
+        die(str(e).strip("'"))
+    return t if t and t.get("kind") == "cec" else {}
+
+
+def adapter():
+    """The port to open: CECTV_ADAPTER, else the TV's, else auto (the first one cec-client finds)."""
+    a = os.environ.get("CECTV_ADAPTER") or tv().get("host") or "auto"
+    if not ADAPTER_RE.fullmatch(a):
+        die(f"{a!r} isn't an adapter cec-client knows; see: cectv find")
+    return a
+
+
+def tv_address():
+    """The TV's CEC logical address (addr= in its config line): 0, the TV, unless set."""
+    a = tv().get("addr") or "0"
+    try:
+        n = int(a, 0)
+    except ValueError:
+        n = -1
+    if not 0 <= n <= 14:
+        die(f"addr={a} isn't a CEC logical address (0-14; the TV is 0)")
+    return n
+
+
+def cec_client():
+    path = shutil.which("cec-client")
+    if not path:
+        die("cec-client isn't installed. It comes with libcec: sudo pacman -S libcec "
+            "(Arch), sudo apt install cec-utils (Debian, Ubuntu), sudo dnf install libcec (Fedora)")
+    return path
+
+
+def cec_argv(single):
+    """cec-client as a playback device called Beam, logging only errors (-d 1). -s first:
+    it silences what the options after it would print."""
+    argv = [cec_client(), *(["-s"] if single else []), "-d", "1", "-t", "p", "-o", "Beam"]
+    a = adapter()
+    return argv if a == "auto" else [*argv, a]
+
+
+def open_failure(lines):
+    """Why cec-client couldn't open the adapter, said for people, or None."""
+    if not any(OPEN_FAILED.search(line) for line in lines):
+        return None
+    a = adapter()
+    where = "no HDMI-CEC adapter found" if a == "auto" else f"couldn't open the adapter {a}"
+    return (f"{where}. Is it plugged in, and can you use it? (your user needs to be in the group "
+            "that owns /dev/cec* or the USB adapter, often video, uucp or dialout); is another "
+            "program (Kodi, say) using it? See: cectv find")
+
+
+@contextlib.contextmanager
+def adapter_lock(wait=None):
+    """One cec-client at a time on this computer: two can't share an adapter."""
+    wait = LOCK_WAIT if wait is None else wait
+    path = pathlib.Path(tvcommon.runtime_dir("cectv")) / "adapter.lock"
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        end = time.monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= end:
+                    raise Busy("the adapter is busy (another Beam command is using it); try again") from None
+                time.sleep(0.1)
+        yield
+    finally:
+        os.close(fd)
+
+
+def run_once(command, wait=None):
+    """One command through `cec-client -s`, which opens the adapter, runs it and exits.
+    The lines it printed, without its log lines."""
+    wait = COMMAND_WAIT if wait is None else wait
+    with adapter_lock():
+        try:
+            p = subprocess.run(cec_argv(True), input=command + "\n", capture_output=True, text=True,
+                               timeout=OPEN_WAIT + wait, check=False)
+        except subprocess.TimeoutExpired:
+            raise CecError(f"cec-client didn't finish {command.split()[0]!r} within {OPEN_WAIT + wait}s") from None
+    lines = p.stdout.splitlines()
+    why = open_failure(lines)
+    if why:
+        raise CecError(why)
+    if p.returncode:
+        raise CecError(f"cec-client failed ({(lines or [p.stderr.strip() or '?'])[-1]})")
+    return [x for x in lines if not x.startswith(("opening a connection", "ERROR:", "WARNING:"))]
+
+
+class Session:
+    """One cec-client held open, for commands that take several steps (a key is pressed,
+    then released) and for the remote. Each command is sent on stdin, and its answer is
+    what cec-client prints until it says PROMPT again. Holds the adapter lock while open."""
+
+    def __init__(self):
+        self.me = None
+        self._lock = adapter_lock()
+        self._lock.__enter__()
+        try:
+            self.proc = subprocess.Popen(cec_argv(False), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                         stderr=subprocess.STDOUT, text=True, bufsize=1,
+                                         start_new_session=True)  # Ctrl+C in the remote is ours alone
+        except OSError as e:
+            self._lock.__exit__(None, None, None)
+            raise CecError(f"can't run cec-client: {e}") from None
+        self.lines = queue.Queue()
+        threading.Thread(target=self._read, daemon=True).start()
+        try:
+            self._answer(OPEN_WAIT, "opening the adapter")
+        except CecError:
+            self.close()
+            raise
+
+    def _read(self):
+        for line in self.proc.stdout:
+            self.lines.put(line.rstrip("\r\n"))
+        self.lines.put(None)
+
+    def _answer(self, wait, what):
+        out, end = [], time.monotonic() + wait
+        while True:
+            try:
+                line = self.lines.get(timeout=max(0.0, end - time.monotonic()))
+            except queue.Empty:
+                raise CecError(f"cec-client didn't answer ({what}) within {wait}s") from None
+            if line is None:
+                raise CecError(open_failure(out) or f"cec-client stopped ({(out or ['no output'])[-1]})")
+            if line.strip() == PROMPT:
+                return out
+            out.append(line)
+            why = open_failure([line])
+            if why:
+                raise CecError(why)
+
+    def run(self, command, wait=None):
+        """Send one command; the lines it printed."""
+        wait = COMMAND_WAIT if wait is None else wait
+        try:
+            self.proc.stdin.write(command + "\n")
+            self.proc.stdin.flush()
+        except OSError:
+            raise CecError("cec-client stopped") from None
+        return self._answer(wait, command.split()[0])
+
+    def own_address(self):
+        """Our logical address on the bus, which libcec picked when it opened the adapter."""
+        if self.me is None:
+            for line in self.run("self"):
+                m = SELF_RE.match(line.strip())
+                if m:
+                    self.me = int(m.group(1))
+            if self.me is None:
+                raise CecError("cec-client didn't say which address it has on the bus")
+        return self.me
+
+    def close(self):
+        """Stop cec-client the way Ctrl+C does (its signal handler closes the adapter), and
+        let the adapter go. Not with `q`: that may switch off the devices on the bus."""
+        try:
+            if self.proc.poll() is None:
+                with contextlib.suppress(OSError):
+                    self.proc.send_signal(signal.SIGINT)
+                try:
+                    self.proc.wait(5)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+                    self.proc.wait()
+            with contextlib.suppress(OSError):
+                self.proc.stdin.close()
+        finally:
+            self._lock.__exit__(None, None, None)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+
+class Link:
+    """A Session opened when needed and closed once IDLE seconds pass unused, so the bar's
+    status and other commands get the adapter between bursts of keys."""
+
+    def __init__(self):
+        self.session, self.used = None, 0.0
+
+    def get(self):
+        if self.session is None:
+            self.session = Session()
+        self.used = time.monotonic()
+        return self.session
+
+    def tick(self):
+        if self.session is not None and time.monotonic() - self.used > IDLE:
+            self.close()
+
+    def close(self):
+        if self.session is not None:
+            s, self.session = self.session, None
+            s.close()
+
+
+# ---------- reading what it says ----------
+
+def parse_power(lines):
+    """on, standby, turning on, turning off or unknown, from `pow`'s answer."""
+    for line in lines:
+        k, sep, v = line.strip().partition("power status:")
+        if sep and not k:
+            return POWER.get(v.strip(), "unknown")
+    return "unknown"
+
+
+def parse_audio(lines):
+    """(volume 0-100, muted) from an audio status byte, or None when no audio system reports it."""
+    for line in lines:
+        m = AUDIO_RE.match(line.strip())
+        if m:
+            b = int(m.group(1), 16)
+            if b & 0x7F == AUDIO_UNKNOWN:
+                return None
+            return min(b & 0x7F, 100), bool(b & 0x80)
+    return None
+
+
+def parse_name(lines):
+    for line in lines:
+        m = NAME_RE.match(line.strip())
+        if m:
+            return m.group(1).strip()
+    return ""
+
+
+def parse_adapters(text):
+    """The adapters in `cec-client -l` (ListDevices): a block of "key: value" lines each,
+    starting with "device:". Their com port is what cec-client takes as its port."""
+    found, cur = [], None
+    for line in text.splitlines():
+        k, sep, v = line.partition(":")
+        k, v = k.strip(), v.strip()
+        if not sep:
+            continue
+        if k == "device":
+            cur = {}
+            found.append(cur)
+        elif cur is not None and k in ("com port", "vendor id", "product id", "firmware version", "type"):
+            cur[k.replace(" ", "_")] = v
+    return [a for a in found if a.get("com_port") and ADAPTER_RE.fullmatch(a["com_port"])]
+
+
+# ---------- doing things ----------
+
+def press(s, names):
+    """Press and release each key on the TV, or volume and mute on the audio system when
+    there is one (libcec sends those only to an audio system, and says 7F without one)."""
+    codes = [(n.strip().upper(), key_code(n)) for n in names]
+    dst = tv_address()
+    for name, code in codes:
+        if name in AUDIO_KEYS and parse_audio(s.run(AUDIO_KEYS[name])) is not None:
+            continue
+        hdr = f"{s.own_address():X}{dst:X}"
+        s.run(f"tx {hdr}:44:{code:02X}")   # <User Control Pressed>
+        s.run(f"tx {hdr}:45")              # <User Control Released>
+
+
+def guarded(fn):
+    """Run fn, saying what went wrong instead of a traceback."""
+    def run(args):
+        try:
+            return fn(args)
+        except CecError as e:
+            die(str(e))
+        except ValueError as e:
+            die(str(e))
+    return run
+
+
+def cmd_find(args):
+    if args not in ([], ["--json"]):
+        die("usage: cectv find [--json]")
+    try:
+        with adapter_lock():
+            p = subprocess.run([cec_client(), "-l"], capture_output=True, text=True, timeout=LIST_WAIT, check=False)
+    except subprocess.TimeoutExpired:
+        die(f"cec-client -l didn't finish within {LIST_WAIT}s")
+    except CecError as e:
+        die(str(e))
+    found = parse_adapters(p.stdout)
+    if args:
+        return print(json.dumps(found))
+    if not found:
+        return print("no HDMI-CEC adapter found (cectv find lists /dev/cec* and USB-CEC adapters)")
+    for a in found:
+        print(f"{a['com_port']:<16} {a.get('type', '')}".rstrip())
+
+
+def cmd_status(args):
+    addr = tv_address()
+    with Session() as s:
+        power = parse_power(s.run(f"pow {addr:x}"))
+        if power == "unknown":
+            die("the TV didn't answer over HDMI-CEC. Is it plugged into this computer, with CEC "
+                "(Anynet+, SimpLink, Bravia Sync, ...) on in its settings?")
+        name = parse_name(s.run(f"name {addr:x}"))
+        audio = parse_audio(s.run("gas"))
+    print("tv:     ", f"{name or 'TV'} (HDMI-CEC, {adapter()})")
+    print("power:  ", power)
+    if audio:
+        print("volume: ", f"{audio[0]}{' (muted)' if audio[1] else ''}")
+    if power != "on":
+        sys.exit(1)  # like the other tools: scripts waiting for the TV need it on
+
+
+def cmd_on(args):
+    run_once(f"on {tv_address():x}")
+    print("asked the TV to turn on")
+
+
+def cmd_off(args):
+    run_once(f"standby {tv_address():x}")
+    print("asked the TV to go to standby")
+
+
+def cmd_input(args):
+    if args:
+        die("over HDMI-CEC, input switches the TV to this computer: cectv input")
+    run_once("as", wait=ACTIVE_WAIT)
+    print("the TV is showing this computer")
+
+
+def cmd_vol(args):
+    if args and args[0] in ("up", "+", "down", "-"):
+        with Session() as s:
+            press(s, ["VOLUMEUP" if args[0] in ("up", "+") else "VOLUMEDOWN"])
+        return
+    if args and not args[0].isdigit():
+        die("usage: cectv vol [N|up|down]")
+    with Session() as s:
+        audio = parse_audio(s.run("gas"))
+        if audio is None:
+            die("this TV doesn't report its volume over HDMI-CEC (only an audio system does); "
+                "use vol up and vol down")
+        if not args:
+            return print(audio[0])
+        want, now, steps, stuck = min(int(args[0]), 100), audio[0], 0, 0
+        while now != want and steps < MAX_STEPS and stuck < 3:
+            up = now < want
+            got = parse_audio(s.run("volup" if up else "voldown"))
+            steps += 1
+            if got is None or got[0] == now:
+                stuck += 1
+                continue
+            now, stuck = got[0], 0
+            if (now >= want) if up else (now <= want):
+                break
+    print(now)
+
+
+def cmd_mute(args, on):
+    with Session() as s:
+        audio = parse_audio(s.run("gas"))
+        if audio is None:
+            # No audio system: the TV's own Mute Function and Restore Volume Function keys,
+            # which say which way to go, unlike the mute toggle
+            press(s, ["MUTEON" if on else "MUTEOFF"])
+        elif audio[1] != on:
+            s.run("mute")
+
+
+def cmd_key(args):
+    if not args:
+        die("usage: cectv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|... (several allowed)")
+    for k in args:
+        key_code(k)   # every name checked before any is sent
+    with Session() as s:
+        press(s, args)
+
+
+def cmd_remote(args):
+    if not sys.stdin.isatty():
+        die("remote needs a terminal")
+    print(REMOTE_HELP)
+    link = Link()
+    try:
+        with tvcommon.raw_terminal() as fd:
+            while True:
+                link.tick()
+                if not select.select([fd], [], [], 1)[0]:
+                    continue
+                k = os.read(fd, 8).decode(errors="ignore")
+                if k in ("q", "\x03", "\x04"):
+                    break
+                if k in REMOTE_KEYS:
+                    try:
+                        press(link.get(), [REMOTE_KEYS[k]])
+                    except CecError as e:
+                        link.close()
+                        sys.stdout.write(f"\r\n{e}\r\n")
+                        sys.stdout.flush()
+    finally:
+        link.close()
+
+
+def cmd_pipe(args):
+    """Read commands from stdin, one per line; report the TV's power as JSON. Holds the
+    adapter only while keys come, so the bar's status gets it in between."""
+    def emit(**kw):
+        print(json.dumps(kw), flush=True)
+
+    lines = queue.Queue()
+
+    def read():
+        for line in sys.stdin:
+            lines.put(line.rstrip("\n"))
+        lines.put(None)
+
+    threading.Thread(target=read, daemon=True).start()
+    link, power, next_poll = Link(), "", 0.0
+    addr = tv_address()
+
+    def check_power():
+        nonlocal power, next_poll
+        p = "Active" if parse_power(link.get().run(f"pow {addr:x}")) == "on" else "Standby"
+        next_poll = time.monotonic() + POLL
+        if p != power:
+            power = p
+            emit(power=p)
+
+    try:
+        check_power()   # an adapter that can't be opened ends the pipe, with why on stderr
+        emit(ready=True, keyboard=False)
+        while True:
+            link.tick()
+            try:
+                line = lines.get(timeout=1)
+            except queue.Empty:
+                if time.monotonic() >= next_poll:
+                    try:
+                        check_power()
+                    except Busy:   # the bar's status has it: ask again later
+                        next_poll = time.monotonic() + POLL
+                continue
+            if line is None:
+                break
+            cmd, _, rest = line.partition(" ")
+            try:
+                if cmd == "key" and rest:
+                    press(link.get(), [rest])
+                elif cmd == "enter":
+                    press(link.get(), ["ENTER"])
+                elif cmd == "wake":
+                    link.get().run(f"on {addr:x}")
+                    next_poll = time.monotonic() + 5
+                # text, del, move, click, scroll and seek: HDMI-CEC has no keyboard or pointer
+            except (ValueError, Busy) as e:   # one bad line, or a busy moment, mustn't end the session
+                link.close()
+                print(f"cectv pipe: {cmd}: {e}", file=sys.stderr, flush=True)
+    except CecError as e:
+        die(str(e))
+    finally:
+        link.close()
+
+
+def unsupported(name):
+    return lambda args: die(f"{name} isn't available over HDMI-CEC (no apps, casting or typing)")
+
+
+COMMANDS = {
+    "find": cmd_find, "status": guarded(cmd_status), "on": guarded(cmd_on), "off": guarded(cmd_off),
+    "input": guarded(cmd_input), "hdmi": guarded(cmd_input),
+    "vol": guarded(cmd_vol), "volume": guarded(cmd_vol),
+    "mute": guarded(lambda a: cmd_mute(a, True)), "unmute": guarded(lambda a: cmd_mute(a, False)),
+    "key": guarded(cmd_key), "remote": guarded(cmd_remote), "pipe": cmd_pipe,
+    "host": lambda a: print(adapter()),
+    **{verb: guarded(lambda a, k=k: cmd_key([k])) for verb, k in MEDIA_VERBS.items()},
+    **{name: unsupported(name) for name in ("apps", "app", "launch", "open", "youtube", "yt", "ytsearch",
+                                            "type", "cast", "notify", "screen", "shot", "peek", "gridtype")},
+}
+
+
+def main():
+    argv = sys.argv[1:]
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        return print(__doc__.strip())
+    if not sys.platform.startswith("linux"):
+        die("HDMI-CEC needs Linux (libcec's cec-client); it isn't supported on macOS")
+    if argv[0] not in COMMANDS:
+        die(f"unknown command {argv[0]!r}; see: cectv --help")
+    COMMANDS[argv[0]](argv[1:])
+
+
+if __name__ == "__main__":
+    main()
