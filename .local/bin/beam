@@ -36,6 +36,9 @@
 #   beam mpris                  show TV playback and casting as a media player (MPRIS), so
 #                               media keys and the desktop's player widget control the TV
 #   beam menu [install|remove]  add a TV submenu to the Omarchy menu (Super+Space)
+#   beam web [--port N] [--host ADDR] [--new-token]
+#                               a remote for phones and tablets on your network: prints a
+#                               private link (and a QR code with qrencode); Ctrl+C stops it
 #
 # Settings: ~/.config/beam/config (shell syntax; `beam setup` writes the TV and speaker lines):
 #   BEAM_TV=living_room                         the TV commands go to
@@ -665,6 +668,7 @@ main() {
     mpris)   [[ $OSTYPE == linux* ]] || die "beam mpris needs Linux (MPRIS is a D-Bus interface)"
              exec uv run -q --script "$SHARE/mpris.py" "$@" ;;
     menu)    if [[ ${1:-} == print ]]; then menu_rows; else cmd_menu "$@"; fi ;;
+    web)     exec "$PYTHON" -B "$SHARE/web.py" --tv "$want_tv" --sonos "$want_sonos" "$@" ;;
     *)       [[ -f $SCENES/$cmd ]] || die "unknown command or scene '$cmd' (beam --help, beam scenes)"
              run_scene "$cmd" ;;
   esac
