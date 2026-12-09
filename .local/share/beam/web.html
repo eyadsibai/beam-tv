@@ -140,7 +140,7 @@ header p{margin:2px 0 0;font-size:.85rem;color:var(--dim);white-space:nowrap;ove
     </div>
   </section>
 
-  <section class="card" aria-label="Apps">
+  <section class="card" id="apps-card" aria-label="Apps">
     <span class="label">Apps</span>
     <div class="apps" id="apps"></div>
   </section>
@@ -217,7 +217,7 @@ function render(s) {
   $("tv-name").textContent = (tv.id || "TV").replace(/_/g, " ");
   const on = !!tv.on;
   $("dot").className = "dot" + (on ? " live" : "");
-  $("tv-state").textContent = s.error ? s.error : !tv.reachable ? "Not answering" : on ? ["On", tv.app].filter(Boolean).join(" · ") : "Off";
+  $("tv-state").textContent = s.error ? s.error : !tv.reachable ? "Not answering" : on ? ["On", tv.app_name || tv.app].filter(Boolean).join(" · ") : "Off";
   $("power").className = on ? "on" : "";
 
   // TVs: a switcher unless the page is pinned to one (beam -t TV web)
@@ -245,7 +245,9 @@ function render(s) {
     return b;
   });
 
+  // Your favourites (BEAM_APPS) that this TV can open
   const apps = s.apps || [];
+  $("apps-card").hidden = !apps.length;
   rebuild("apps", apps, (a) => [a.id, a.label], (a) => {
     const b = el("button", { type: "button" }, a.label);
     b.addEventListener("click", () => act("app", { app: a.id }));

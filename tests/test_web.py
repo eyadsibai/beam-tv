@@ -28,6 +28,10 @@ class FakeRun:
         self.calls = []
         self.current = "living_room"   # what `beam status` says is current (both are LGs)
         self.status_out = None          # replaces beam status's output when set
+        # beam apps --json: the favourites, two the TV can open
+        self.apps = [{"name": "Netflix", "label": "Netflix", "id": "netflix", "available": True},
+                     {"name": "Prime", "label": "Prime Video", "id": "amazon", "available": True},
+                     {"name": "Shahid", "label": "Shahid", "id": "", "available": False, "reason": "not installed"}]
 
     def __call__(self, argv, **kw):
         self.calls.append(argv)
@@ -35,6 +39,8 @@ class FakeRun:
         if argv[-2:] == ["status", "--json"] and argv[0] == "beam":
             out = self.status_out if self.status_out is not None else json.dumps(
                 {"tv": {"id": self.current, "backend": "lg", "on": True}, "tvs": [], "scenes": []})
+        elif argv[-2:] == ["apps", "--json"]:
+            out = json.dumps({"tv": self.current, "kind": "lg", "checked": True, "apps": self.apps})
         elif argv[-2:] == ["tvs", "--json"]:
             out = json.dumps([{"name": "living_room"}, {"name": "bedroom"}])
         elif argv[:2] == ["cast", "status"]:
@@ -65,7 +71,7 @@ class ActionTests(unittest.TestCase):
             ("volume", {"step": "up"}, ["beam", "vol", "up"]),
             ("volume", {"mute": True}, ["beam", "mute"]),
             ("volume", {"mute": False}, ["beam", "unmute"]),
-            ("app", {"app": "prime"}, ["beam", "tv", "app", "prime video"]),
+            ("app", {"app": "amazon"}, ["beam", "tv", "app", "amazon"]),
             ("type", {"text": "dune", "enter": True}, ["beam", "tv", "type", "--enter", "dune"]),
             ("type", {"text": "-x"}, ["beam", "tv", "type", "-x"]),
             ("youtube", {"id": "dQw4w9WgXcQ"}, ["beam", "tv", "youtube", "dQw4w9WgXcQ"]),
@@ -73,6 +79,7 @@ class ActionTests(unittest.TestCase):
             ("cast", {"cmd": "next"}, ["cast", "next"]),
             ("use", {"tv": "bedroom"}, ["beam", "use", "bedroom"]),
         ]
+        self.beam.act("status", {})   # the app buttons come with the status
         for action, body, argv in cases:
             with self.subTest(action=action, body=body):
                 ok, _, _ = self.beam.act(action, body)
@@ -86,7 +93,7 @@ class ActionTests(unittest.TestCase):
             ("key", {"key": "POWER"}), ("key", {}),
             ("media", {"cmd": "rm"}),
             ("volume", {"step": 50}), ("volume", {"mute": "1"}),
-            ("app", {"app": "prime video"}), ("app", {"app": "netflix; rm"}),
+            ("app", {"app": "prime video"}), ("app", {"app": "netflix; rm"}), ("app", {"app": ""}),
             ("type", {"text": ""}), ("type", {"text": "a\nb"}), ("type", {"text": "x" * 301}), ("type", {"text": 5}),
             ("search", {"q": "a\x1b"}),
             ("youtube", {"id": "not-an-id"}), ("youtube", {"id": "--help"}),
@@ -213,8 +220,31 @@ class ActionTests(unittest.TestCase):
     def test_status_adds_casting_and_the_apps(self):
         ok, _, s = self.beam.act("status", {})
         self.assertEqual(s["cast"], {"state": "idle"})
-        self.assertEqual([a["id"] for a in s["apps"]], ["plex", "youtube", "prime", "shahid"])
+        self.assertEqual(s["apps"], [{"id": "netflix", "label": "Netflix"}, {"id": "amazon", "label": "Prime Video"}])
         self.assertFalse(s["pinned"])
+
+    def test_apps_are_asked_again_when_the_tv_changes_or_after_a_minute(self):
+        def asks():
+            return sum(c[-2:] == ["apps", "--json"] for c in self.run.calls)
+        self.beam.act("status", {})
+        self.beam.forget_status()
+        self.beam.act("status", {})
+        self.assertEqual(asks(), 1)
+        self.run.current = "bedroom"
+        self.run.apps = []
+        self.beam.forget_status()
+        _, _, s = self.beam.act("status", {})
+        self.assertEqual((asks(), s["apps"]), (2, []))
+        with self.assertRaises(web.BadRequest):   # the other TV's button is gone
+            self.beam.act("app", {"app": "netflix"})
+        self.beam.apps_at -= web.APPS_EVERY + 1
+        self.beam.forget_status()
+        self.run.apps = [{"name": "Plex", "label": "Plex", "id": "plex", "available": True}]
+        with mock.patch.object(web.threading, "Thread") as thread:   # run the background refresh here
+            thread.side_effect = lambda target, args, daemon: mock.Mock(start=lambda: target(*args))
+            self.beam.act("status", {})
+        _, _, s = self.beam.act("status", {})
+        self.assertEqual((asks(), s["apps"]), (3, [{"id": "plex", "label": "Plex"}]))
 
 
 class TokenFileTests(unittest.TestCase):

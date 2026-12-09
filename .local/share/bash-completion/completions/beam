@@ -26,7 +26,7 @@ _beam_screen_cmds="on off toggle extend mirror audio headless status pair"
 _beam_screen_opts="--extend --mirror --audio --no-audio --mode --pos --scale"
 _beam_dlna_cmds="cast seek state volume mute"
 _beam_beam_dlna_cmds="status host vol volume mute unmute cast"  # beam tv, on a casting-only TV
-_beam_cmds="setup tvs speakers use link forget discover doctor status tv sonos vol mute unmute cast seek
+_beam_cmds="setup tvs speakers use link forget discover doctor status tv apps sonos vol mute unmute cast seek
   videos gui screen headless devmode wait-tv firewall scenes mpris menu web"
 
 _beam_config() { printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/beam/config"; }
@@ -175,6 +175,7 @@ _beam() {
     use|forget) ((n == 1)) && _beam_reply "$(_beam_tvs)" ;;
     link) ((n == 1)) && _beam_reply "$(_beam_speakers) none" ;;
     discover|doctor|status) _beam_reply "--json" ;;
+    apps) _beam_reply "--json --refresh" ;;
     vol) ((n == 1)) && _beam_reply "up down" ;;
     headless) _beam_tool tv-screen "$i" ;; # beam headless ... is tv-screen headless ...
     devmode) ((n == 1)) && _beam_reply "renew status fetch set gui" ;;

@@ -142,6 +142,7 @@ complete -c beam -n __beam_needs_command -a discover -d 'List the TVs and speake
 complete -c beam -n __beam_needs_command -a doctor -d 'Check the setup and say what to fix'
 complete -c beam -n __beam_needs_command -a status -d 'TV power, app and volume'
 complete -c beam -n __beam_needs_command -a tv -d 'Control the TV'
+complete -c beam -n __beam_needs_command -a apps -d 'Your favourite apps and which this TV can open'
 complete -c beam -n __beam_needs_command -a sonos -d 'Control the Sonos (soco-cli)'
 complete -c beam -n __beam_needs_command -a vol -d 'Volume: the TV, or its Sonos'
 complete -c beam -n __beam_needs_command -a mute -d Mute
@@ -164,6 +165,8 @@ complete -c beam -n __beam_needs_command -a '(__beam_scenes)' -d Scene
 complete -c beam -n '__beam_at use 0; or __beam_at forget 0' -a '(__beam_tvs)'
 complete -c beam -n '__beam_at link 0' -a '(__beam_speakers) none'
 complete -c beam -n '__beam_at discover; or __beam_at doctor; or __beam_at status' -l json -d 'As JSON'
+complete -c beam -n '__beam_at apps' -l json -d 'As JSON'
+complete -c beam -n '__beam_at apps' -l refresh -d 'Ask the TV again'
 complete -c beam -n '__beam_at vol 0' -a 'up down'
 complete -c beam -n '__beam_at headless' -a '(__beam_delegate tv-screen keep)'
 complete -c beam -n '__beam_at devmode 0' -a 'renew status fetch set gui'

@@ -35,6 +35,8 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 | Mute / unmute | `beam mute` / `beam unmute` |
 | Switch to HDMI 2 | `beam tv input 2` |
 | Open Netflix (any app) | `beam tv app netflix` (see the names with `beam tv apps`) |
+| Which of my apps can this TV open? | `beam apps` (`--json`: `{"tv", "kind", "checked", "apps": [{"name", "label", "id", "available", "reason"}]}`); open one with `beam tv app <id>` |
+| Change the app buttons on the remotes | The user's favourites are `BEAM_APPS="Netflix, YouTube, Shahid, Plex"` in `~/.config/beam/config`; show them the line to change rather than editing the file |
 | Pause / play / stop | `beam tv pause` / `beam tv play` / `beam tv stop` |
 | Press remote buttons | `beam tv key HOME`, `beam tv key DOWN DOWN ENTER` (`BACK`, `UP`, `LEFT`, `RIGHT`, ...) |
 | Type into a search box on the TV | `beam tv type --enter "the query"` (LG and Android TV) |
@@ -52,7 +54,7 @@ For more on any tool: `beam --help`, `beam tv --help`, `beam cast --help`, `tv-s
 
 - **LG** (`kind: lg`): everything above, plus `notify "text"` (a toast on the TV), `screen off|on` (blank the panel, keep the sound), `shot FILE` (screenshot to a PNG), `open URL` (the TV browser).
 - **Samsung** (`samsung`): no `notify`, `screen`, `type` or `ytsearch`.
-- **Android TV / Google TV** (`androidtv`): no `notify`, `screen`, `shot`; also `next` and `prev`; `app` also takes a package name or a link.
+- **Android TV / Google TV** (`androidtv`): no `notify`, `screen`, `shot`; also `next` and `prev`; `app` also takes a package name or a link. It can't list what's installed, so `app` knows only the names in `androidtv apps`, or a package name.
 - **DLNA** (`dlna`): casting and volume only.
 
 If a command fails with "isn't available on ..." or "unknown command", tell the user that their TV can't do it. Don't try another tool.

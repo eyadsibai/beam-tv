@@ -56,7 +56,10 @@ Item {
       : screenLayout === "mirror" ? strings.t(screenStreaming ? "service.screen.mirroring" : "service.screen.mirroringConnecting")
       : strings.t(screenStreaming ? "service.screen.extended" : "service.screen.extendedConnecting")
   readonly property bool anyReachable: tvReachable || sonosReachable || screenActive
-  readonly property string appName: prettyApp(tv.app)
+  // What to call the app on screen: beam names it (`beam status --json`), the same as on
+  // the Mac; a webOS screen that isn't an app (Live TV, Home, ...) comes translated.
+  readonly property string appName: tv.app_builtin ? strings.t("service.app." + tv.app_builtin)
+      : String(tv.app_name || (tv.app && tv.app !== "?" ? tv.app : ""))
   readonly property bool busy: actionProcess.running
   readonly property bool playing: String(sonos.playback || "") === "PLAYING"
   property string runningLabel: ""
@@ -132,50 +135,28 @@ Item {
     return parts.join(" · ")
   }
 
-  function prettyApp(id) {
-    var s = String(id || "")
-    if (s === "" || s === "?") return ""
-    var brands = {
-      "youtube.leanback.v4": "YouTube",
-      "netflix": "Netflix",
-      "amazon": "Prime Video",
-      "com.disney.disneyplus-prod": "Disney+",
-      "com.apple.appletv": "Apple TV",
-      "spotify-beehive": "Spotify",
-      "com.limelight.webos": "Moonlight",
-      "cdp-30": "Plex",               // Plex on LG
-      "plex": "Plex",
-      "shahid": "Shahid",
-      "com.plexapp.android": "Plex",
-      "com.google.android.youtube.tv": "YouTube",
-      "com.netflix.ninja": "Netflix",
-      "com.amazon.amazonvideo.livingroom": "Prime Video",
-      "com.disney.disneyplus": "Disney+",
-      "com.spotify.tv.android": "Spotify"
-    }
-    if (brands[s]) return brands[s]
-    var builtIn = {
-      "com.webos.app.miracast": "service.app.screenShare",
-      "com.palmdts.devmode": "service.app.devMode",
-      "com.webos.app.livetv": "service.app.liveTv",
-      "com.webos.app.home": "service.app.home",
-      "com.webos.app.browser": "service.app.browser",
-      "com.webos.app.photovideo": "service.app.photos",
-      "com.webos.app.mediadiscovery": "service.app.mediaPlayer",
-      "com.webos.app.dlnadmr": "service.app.casting"
-    }
-    if (builtIn[s]) return strings.t(builtIn[s])
-    var hdmi = s.match(/hdmi(\d)/i)
-    if (hdmi) return "HDMI " + hdmi[1]
-    // Store ids carry the platform: "net.mbc.shahid-lgapp" is Shahid
-    var last = s.split(".").pop().replace(/[-_](lg|webos|tv|app|lgapp|prod|android|androidtv)$/i, "")
-    last = last.replace(/[-_]+/g, " ")
-    return last.charAt(0).toUpperCase() + last.slice(1)
-  }
-
   function refresh() {
     if (statusProcess.running) return
     statusProcess.running = true
+  }
+
+  // The app buttons: your favourites (BEAM_APPS) the current TV can open, from `beam apps
+  // --json`. Asked again when the TV changes, when the remote opens, and while the panel
+  // or remote is open (fastPolling), when the TV answers after a list made without it or
+  // at most once a minute (beam keeps the TV's own list for 10 minutes).
+  property var apps: []
+  property string _appsFor: ""      // the TV the buttons are for
+  property bool _appsChecked: false
+  property double _appsAt: 0
+  readonly property var appButtons: apps.filter(function(a) { return a.available === true && a.id })
+  function refreshApps(force) {
+    if (appsProcess.running || missingCli) return
+    var key = String(tv.id || "") + "/" + String(tv.backend || "")
+    var stale = fastPolling && (Date.now() - _appsAt > 60000 || (!_appsChecked && tvReachable))
+    if (!force && key === _appsFor && !stale) return
+    if (key !== _appsFor) apps = []   // another TV: none of the old buttons may apply
+    appsProcess.forKey = key
+    appsProcess.running = true
   }
 
   function applyStatus(text) {
@@ -195,6 +176,7 @@ Item {
     if (_tvPower !== -1 && (tv.on === true) === (_tvPower === 1)) _tvPower = -1
     if (_screenActive !== -1 && (screen.active === true) === (_screenActive === 1)) _screenActive = -1
     if (!actionProcess.running && !volumeProcess.running) lastError = ""
+    refreshApps(false)
     // Nothing answered: ask less and less often (see the poll timer), from home or not.
     missedPolls = anyReachable ? 0 : Math.min(missedPolls + 1, 5)
   }
@@ -396,6 +378,23 @@ Item {
       root.missingCli = false
       if (code === 0) root.applyStatus(statusOut.text)
       else root.lastError = strings.t("service.statusFailed")
+    }
+  }
+
+  Process {
+    id: appsProcess
+    property string forKey: ""
+    command: ["beam", "apps", "--json"]
+    stdout: StdioCollector { id: appsOut; waitForEnd: true }
+    onExited: function(code) {
+      root._appsAt = Date.now()
+      root._appsFor = forKey
+      if (code !== 0) return
+      try {
+        var parsed = JSON.parse(appsOut.text)
+        root.apps = Array.isArray(parsed.apps) ? parsed.apps : []
+        root._appsChecked = parsed.checked === true
+      } catch (e) {}
     }
   }
 

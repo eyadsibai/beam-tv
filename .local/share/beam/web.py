@@ -34,16 +34,16 @@ SCENES = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() /
 COOKIE = "beam_web"
 DEFAULT_PORT = 8770
 
-# The same app buttons as the remote window on the bar and in the Mac app.
-APPS = {"plex": ("plex", "Plex"), "youtube": ("youtube", "YouTube"),
-        "prime": ("prime video", "Prime"), "shahid": ("shahid", "Shahid")}
+# The app buttons are your favourites the TV can open (`beam apps`), as on the bar and the
+# Mac. They're asked again this often, and at once when the TV changes.
+APPS_EVERY = 60
 KEYS = {"up": "UP", "down": "DOWN", "left": "LEFT", "right": "RIGHT", "ok": "ENTER",
         "back": "BACK", "home": "HOME", "menu": "MENU", "info": "INFO"}
 MEDIA = ("play", "pause", "stop", "ff", "rew")
 CAST = ("pause", "resume", "toggle", "next", "prev", "stop")
 # beam's own commands: a scene can't be called one of these (beam would run the command).
 BUILTINS = {"setup", "discover", "tvs", "speakers", "use", "link", "forget", "status", "tv", "sonos",
-            "vol", "volume", "mute", "unmute", "cast", "seek", "videos", "gui", "screen", "headless",
+            "vol", "volume", "mute", "unmute", "apps", "cast", "seek", "videos", "gui", "screen", "headless",
             "devmode", "wait-tv", "firewall", "scenes", "mpris", "menu", "web", "doctor", "help"}
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
@@ -143,6 +143,7 @@ class Beam:
         self.lock = threading.Lock()
         self.status_cache, self.status_at = None, 0.0
         self.kind, self.tv_id = "", ""   # the TV the last status was about
+        self.apps, self.apps_for, self.apps_at, self.apps_loading = [], None, 0.0, False
         self.pipe, self.pipe_used = None, 0.0
         env = {k: v for k, v in os.environ.items()
                if k not in ("BEAM_TV", "BEAM_TV_KIND", "BEAM_TV_HOST", "BEAM_SONOS", "BEAM_SONOS_HOST")}
@@ -187,9 +188,9 @@ class Beam:
         except ValueError:
             state["cast"] = {}
         state["pinned"] = bool(self.tv)
-        state["apps"] = [{"id": k, "label": label} for k, (_, label) in APPS.items()]
         tv = state.get("tv") if isinstance(state.get("tv"), dict) else {}
         kind, tv_id = tv.get("backend") or "", tv.get("id") or ""
+        state["apps"] = [{"id": a["id"], "label": a["label"]} for a in self.app_buttons((kind, tv_id))]
         with self.lock:
             # A different TV (switched here, on the bar or with beam use): the pipe still
             # talks to the old one, even when both are LGs, so open a new one on the next key.
@@ -198,6 +199,33 @@ class Beam:
                 self.kind, self.tv_id = kind, tv_id
             self.status_cache, self.status_at = state, time.monotonic()
         return state
+
+    def app_buttons(self, tv):
+        """The favourites the TV can open. The first time for a TV `beam apps` is asked now;
+        after that, when the answer is old, in the background while the old one is shown."""
+        with self.lock:
+            same = self.apps_for == tv
+            if same and (self.apps_loading or time.monotonic() - self.apps_at < APPS_EVERY):
+                return self.apps
+            self.apps_loading = True
+        if same:
+            threading.Thread(target=self.load_apps, args=(tv,), daemon=True).start()
+            return self.apps
+        return self.load_apps(tv)
+
+    def load_apps(self, tv):
+        ok, out = self.beam("apps", "--json", timeout=40)
+        try:
+            rows = json.loads(out).get("apps") if ok else None
+        except (ValueError, AttributeError):
+            rows = None
+        apps = [{"id": str(a["id"]), "label": str(a.get("label") or a.get("name") or a["id"])}
+                for a in rows or [] if isinstance(a, dict) and a.get("available") and a.get("id")]
+        with self.lock:
+            if rows is not None or self.apps_for != tv:
+                self.apps = apps
+            self.apps_for, self.apps_at, self.apps_loading = tv, time.monotonic(), False
+            return self.apps
 
     def forget_status(self):
         with self.lock:
@@ -311,10 +339,12 @@ class Beam:
         return ok, msg, None
 
     def do_app(self, body):
-        app = APPS.get(field(body, "app"))
+        want = field(body, "app")
+        with self.lock:
+            app = next((a["id"] for a in self.apps if a["id"] == want), None)
         if not app:
             raise BadRequest("unknown app")
-        ok, msg = self.beam("tv", "app", app[0])
+        ok, msg = self.beam("tv", "app", app)
         return ok, msg, None
 
     def do_scene(self, body):
