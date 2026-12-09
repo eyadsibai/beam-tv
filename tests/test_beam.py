@@ -433,6 +433,20 @@ class LgtvHostTests(unittest.TestCase):
             save.assert_called_once_with("lg", host="10.0.0.2", mac="aa:bb:cc:dd:ee:ff")
 
 
+    def test_lgtv_on_with_an_override_wakes_only_the_configured_tv(self):
+        conf = {"host": "10.0.0.2", "mac": "aa:bb:cc:dd:ee:ff"}
+        with mock.patch.object(lgtv_mod, "load_conf", return_value=conf), \
+                mock.patch.object(tvcommon, "send_wol") as wol, mock.patch("sys.stdout"):
+            with mock.patch.dict(os.environ, {"LGTV_HOST": "10.0.0.9"}):
+                with self.assertRaises(SystemExit) as cm:
+                    lgtv_mod.cmd_on([])
+            self.assertIn("MAC address of the TV at 10.0.0.9", str(cm.exception.code))
+            wol.assert_not_called()
+            with mock.patch.dict(os.environ, {"LGTV_HOST": "10.0.0.2"}):
+                lgtv_mod.cmd_on([])
+            wol.assert_called_once_with("aa:bb:cc:dd:ee:ff", "10.0.0.2")
+
+
 class LgtvDevmodeTests(unittest.TestCase):
     def test_ssh_ignores_options_older_openssh_doesnt_know(self):
         with tempfile.TemporaryDirectory() as tmp:

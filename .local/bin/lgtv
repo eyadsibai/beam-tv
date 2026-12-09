@@ -1019,6 +1019,9 @@ async def cmd_pair(tv, args):
 
 def cmd_on(args):
     conf = load_conf()
+    if host_overridden() and os.environ["LGTV_HOST"] != conf.get("host"):
+        die(f"Wake-on-LAN needs the MAC address of the TV at {os.environ['LGTV_HOST']}, which is only "
+            "saved for the configured TV (LGTV_HOST points elsewhere)")
     mac = conf.get("mac")
     if not mac:
         die("no MAC address saved yet; run any lgtv command once while the TV is on")
