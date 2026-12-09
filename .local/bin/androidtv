@@ -210,6 +210,7 @@ class TV:
     def __init__(self, h=None):
         self.host = h or host()
         self.r = None
+        self.pressed = False
 
     async def __aenter__(self):
         from androidtvremote2 import CannotConnect, ConnectionClosed, InvalidAuth
@@ -226,7 +227,11 @@ class TV:
         return self
 
     async def __aexit__(self, *exc):
-        await asyncio.sleep(0.15)  # let the last key presses go out
+        # The TV makes an input device for each connection and drops it when the connection
+        # closes, keys it hasn't handled yet included: on a busy TV that took over 0.15 s
+        # (keys and volume steps went missing on the Google TV emulator), so wait longer
+        # after keys. A connection that only asked something closes at once.
+        await asyncio.sleep(0.6 if self.pressed else 0.05)
         self.r.disconnect()
         for err in DEVICE_ERRORS.seen:
             print(f"androidtv: the TV reported an error: {err}", file=sys.stderr)
@@ -252,6 +257,7 @@ class TV:
 
     def key(self, name, direction="SHORT"):
         """Press a key; ValueError for a name Android doesn't know."""
+        self.pressed = True
         try:
             self.r.send_key_command(key_code(name), direction)
         except ValueError as e:
@@ -447,6 +453,7 @@ async def cmd_type(args):
         die("usage: androidtv type [--enter] <text>")
     async with TV() as tv:
         tv.r.send_text(text)
+        tv.pressed = True
         if enter:
             await asyncio.sleep(0.2)
             tv.key("ENTER")

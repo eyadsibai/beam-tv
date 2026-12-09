@@ -2072,7 +2072,7 @@ class FakeAndroidRemote:
 class AndroidTvTests(unittest.TestCase):
     def run_cmd(self, fn, args, fake, save=None):
         def init(self, h=None):
-            self.host, self.r = "192.0.2.30", fake
+            self.host, self.r, self.pressed = "192.0.2.30", fake, False
 
         async def enter(self):
             return self
@@ -2145,6 +2145,25 @@ class AndroidTvTests(unittest.TestCase):
             os.environ.pop("ANDROIDTV_HOST", None)
             self.run_cmd(androidtv_mod.cmd_status, [], FakeAndroidRemote(), save)
         save.assert_called_once_with("androidtv", host="192.0.2.30")
+
+    def test_waits_longer_before_closing_after_keys(self):
+        # the TV drops keys it hasn't handled when the connection closes (seen on the emulator)
+        for args, fn, want in (([], androidtv_mod.cmd_status, 0.05), (["UP"], androidtv_mod.cmd_key, 0.6)):
+            sleep = mock.AsyncMock()
+
+            def init(self, h=None):
+                self.host, self.r, self.pressed = "192.0.2.30", FakeAndroidRemote(), False
+
+            async def enter(self):
+                return self
+
+            with mock.patch.object(androidtv_mod.TV, "__init__", init), \
+                    mock.patch.object(androidtv_mod.TV, "__aenter__", enter), \
+                    mock.patch.object(androidtv_mod.asyncio, "sleep", sleep), \
+                    mock.patch.object(androidtv_mod.tvcommon, "save_tv_conf"), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                asyncio.run(fn(args))
+            self.assertEqual(sleep.await_args_list[-1].args, (want,), fn.__name__)
 
     def test_power_goes_through_the_power_key(self):
         # Google's remote service ignores SLEEP and WAKEUP from a phone remote (found on the
