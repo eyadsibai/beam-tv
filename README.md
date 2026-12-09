@@ -90,7 +90,7 @@ Power, inputs, apps and keys work on LG, Samsung and Android TV, each with a rem
 
 Casting works with most smart TVs, even ones Beam has no remote for, and plays in the background while you work.
 
-- **A queue that survives restarts**, and it resumes where you stopped.
+- **A queue that survives restarts**, and it resumes where you stopped. Control it from any terminal: `beam cast pause`, `beam cast next`, `beam cast status`.
 - **Subtitles** from `.srt` files or the video itself.
 - **Web links**: YouTube and most video sites, not just files.
 - **Plays almost any video**: formats TVs commonly can't play are converted as they stream, up to 4K, on your graphics card when it can encode video, and on the processor otherwise. If a file still won't play, `beam cast --transcode` converts it anyway.
@@ -353,7 +353,7 @@ For other agents that read `SKILL.md` files, `npx skills add eyadsibai/beam-tv`,
 |---|---|
 | Setting up | `beam setup` finds, pairs and names your TVs and Sonos speakers; `beam tvs`, `beam use`, `beam link`, `beam forget` |
 | The remote | `beam tv on`, `off`, `vol`, `input`, `app`, `key`, `type`, `youtube`, and `beam tv remote`, a full remote in the terminal (with a mouse pointer on LG). `beam tv --help` lists what your TV can do |
-| Casting | `beam cast` plays files, folders and links with subtitles, in a queue that resumes; `beam seek` jumps |
+| Casting | `beam cast` plays files, folders and links with subtitles, in a queue that resumes; `beam cast pause`, `resume`, `next`, `prev`, `seek`, `status`, `stop` and `quit` control it |
 | Sound | `beam vol`, `beam mute`: the TV's speaker, or the Sonos linked to it |
 | Seeing the TV | `beam tv shot` saves a screenshot, `beam tv peek` follows the screen in a window (LG) |
 | The wireless screen | `beam screen extend` or `mirror`, `beam screen off` (Linux and LG; [setup](#the-tv-as-a-wireless-screen)) |
