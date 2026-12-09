@@ -1,13 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <title>Beam</title>
-  <!-- Three flat shapes: the source (you), the beam, the lit screen. Colours and rules: docs/design.md -->
+  <!-- Flat shapes: the source (you), the beam, and a TV with a lit screen. Colours and rules: docs/design.md -->
+  <defs>
+    <!-- the TV's body: a thin bezel with a deeper lower edge, a neck and a foot -->
+    <g id="set">
+      <rect x="171" y="84" width="290" height="176" rx="15"/>
+      <rect x="303" y="258" width="26" height="19"/>
+      <rect x="276" y="275" width="80" height="11" rx="3"/>
+    </g>
+    <clipPath id="beam"><path d="M106 400 L181 95 L451 245 Z"/></clipPath>
+  </defs>
   <!-- the tile carries its own dark room, so the mark reads on light and dark pages -->
   <rect width="512" height="512" rx="116" fill="#15120F"/>
   <rect x="4" y="4" width="504" height="504" rx="112" fill="none" stroke="#F4F0E7" stroke-opacity=".1" stroke-width="8"/>
-  <!-- the beam: its edges touch the screen's top-left and bottom-right corners -->
-  <path d="M106 400 L180.9 108.5 L316 170 L434.4 251.3 Z" fill="#FCBA43"/>
-  <!-- the screen -->
-  <rect x="180" y="86" width="272" height="168" rx="30" fill="#FBE6B3"/>
+  <use href="#set" fill="#646059"/>
+  <!-- the beam, in front of the TV: its edges touch the screen's top-left and bottom-right corners -->
+  <path d="M106 400 L181 95 L451 245 Z" fill="#FCBA43"/>
+  <!-- the bezel and stand again where the beam crosses them: the amber printed over the grey -->
+  <use href="#set" fill="#634617" clip-path="url(#beam)"/>
+  <!-- the screen, 16:9, where the beam lands -->
+  <rect x="180" y="93" width="272" height="153" rx="6" fill="#FBE6B3"/>
+  <!-- the power light -->
+  <circle cx="316" cy="253" r="2.4" fill="#FBE6B3"/>
   <!-- the source -->
   <circle cx="106" cy="400" r="38" fill="#F4F0E7"/>
 </svg>

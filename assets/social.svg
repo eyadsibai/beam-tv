@@ -4,10 +4,22 @@
        Render it with the command in docs/design.md; the text needs JetBrains Mono installed. -->
   <rect width="1280" height="640" fill="#0E0C09"/>
 
-  <!-- the mark from logo.svg, without its tile -->
+  <!-- the mark from logo.svg, without its tile: the TV's body, the beam in front of it, the body again
+       where the beam crosses it, the screen and the source -->
+  <defs>
+    <g id="set">
+      <rect x="171" y="84" width="290" height="176" rx="15"/>
+      <rect x="303" y="258" width="26" height="19"/>
+      <rect x="276" y="275" width="80" height="11" rx="3"/>
+    </g>
+    <clipPath id="beam"><path d="M106 400 L181 95 L451 245 Z"/></clipPath>
+  </defs>
   <g transform="translate(611.6 -20.8) scale(1.3)">
-    <path d="M106 400 L180.9 108.5 L316 170 L434.4 251.3 Z" fill="#FCBA43"/>
-    <rect x="180" y="86" width="272" height="168" rx="30" fill="#FBE6B3"/>
+    <use href="#set" fill="#646059"/>
+    <path d="M106 400 L181 95 L451 245 Z" fill="#FCBA43"/>
+    <use href="#set" fill="#634617" clip-path="url(#beam)"/>
+    <rect x="180" y="93" width="272" height="153" rx="6" fill="#FBE6B3"/>
+    <circle cx="316" cy="253" r="2.4" fill="#FBE6B3"/>
     <circle cx="106" cy="400" r="38" fill="#F4F0E7"/>
   </g>
 
