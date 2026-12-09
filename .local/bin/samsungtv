@@ -125,9 +125,11 @@ def token_file():
     override, saved = os.environ.get("SAMSUNGTV_HOST", ""), load_conf().get("host")
     if override and override != saved:
         return own(override)
-    # A TV paired through SAMSUNGTV_HOST and set up since keeps that pairing
+    # A TV paired through SAMSUNGTV_HOST and set up since keeps that pairing. Moved, not
+    # copied: a later pairing that removes the token mustn't find the old one to restore.
     if saved and not TOKEN.exists() and own(saved).exists():
         tvcommon.write_private(TOKEN, own(saved).read_text())
+        own(saved).unlink(missing_ok=True)
     return TOKEN
 
 

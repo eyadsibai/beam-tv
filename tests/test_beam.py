@@ -467,6 +467,7 @@ class LgtvSsapTests(unittest.TestCase):
             self.assertEqual(lgtv_mod.key_file(), self.keyfile)
         self.assertEqual(self.keyfile.read_text(), "other-key")
         self.assertEqual(stat.S_IMODE(self.keyfile.stat().st_mode), 0o600)
+        self.assertFalse(other.exists())  # moved, so a key removed later isn't brought back
         tvcommon.write_private(other, "stale")  # the configured key, once there, wins
         with mock.patch.object(lgtv_mod, "load_conf", return_value={"host": "10.0.0.9"}), \
                 mock.patch.dict(os.environ, {"LGTV_HOST": ""}):
@@ -1925,6 +1926,11 @@ class SamsungTvTests(unittest.TestCase):
                 self.assertEqual(samsungtv_mod.token_file(), token)
                 self.assertEqual(token.read_text(), "OTHER")
                 self.assertEqual(stat.S_IMODE(token.stat().st_mode), 0o600)
+                self.assertFalse(other.exists())  # moved: a pairing that removes the token can't get it back
+                token.unlink()
+                self.assertEqual(samsungtv_mod.token_file(), token)
+                self.assertFalse(token.exists())
+                tvcommon.write_private(token, "OTHER")
                 tvcommon.write_private(other, "STALE")  # the configured token, once there, wins
                 samsungtv_mod.token_file()
                 self.assertEqual(token.read_text(), "OTHER")
