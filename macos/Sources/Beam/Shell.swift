@@ -94,9 +94,23 @@ enum Shell {
         }
     }
 
-    /// Starts a command and forgets it.
+    /// Starts a command and forgets it. No timeout: some run until the user ends
+    /// them (`beam tv peek` keeps its window open), and run's would kill them.
     static func fire(_ tool: String, _ args: [String]) {
-        Task.detached { _ = await run(tool, args, timeout: 300) }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = [tool] + args
+        process.environment = environment
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        // The handler holds the process until it exits, then lets it go.
+        process.terminationHandler = { _ in process.terminationHandler = nil }
+        do {
+            try process.run()
+        } catch {
+            process.terminationHandler = nil
+        }
     }
 
     /// Opens Terminal running a command (for `beam setup`, which asks questions).
@@ -202,9 +216,13 @@ enum ProcessTree {
 }
 
 /// A long-running command whose stdout arrives a line at a time (`beam tv pipe`,
-/// `cast watch`, `cast thumbs`), optionally with a stdin to write to.
+/// `cast watch`, `cast thumbs`), optionally with a stdin to write to. Once it is
+/// stopped or restarted, the old run's lines and onExit are dropped: the owner
+/// already knows it ended.
 final class LineProcess {
     private var process: Process?
+    /// Which run is current; stop() moves it on, so callbacks from an old run see a mismatch.
+    private var run = 0
     private var input: FileHandle?
     private var buffer = Data()
     private let onLine: (String) -> Void
@@ -219,6 +237,7 @@ final class LineProcess {
 
     func start(_ tool: String, _ args: [String], stdin: Bool = false) {
         stop()
+        let run = self.run
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.arguments = [tool] + args
@@ -241,13 +260,18 @@ final class LineProcess {
         let errBytes = Bytes()
         let ended = DispatchGroup()
         ended.enter(); ended.enter(); ended.enter()
-        out.stream({ [weak self] chunk in DispatchQueue.main.async { self?.take(chunk) } },
-                   eof: { ended.leave() })
+        out.stream({ [weak self] chunk in
+            DispatchQueue.main.async {
+                guard let self, self.run == run else { return }
+                self.take(chunk)
+            }
+        }, eof: { ended.leave() })
         err.stream({ errBytes.append($0) }, eof: { ended.leave() })
         process.terminationHandler = { _ in ended.leave() }
         ended.notify(queue: .main) { [weak self] in
+            guard let self, self.run == run else { return }
             let lastErr = errBytes.string.split(separator: "\n").last.map(String.init) ?? ""
-            self?.onExit(process.terminationStatus, lastErr)
+            self.onExit(process.terminationStatus, lastErr)
         }
         do {
             try process.run()
@@ -275,17 +299,24 @@ final class LineProcess {
         do {
             try input.write(contentsOf: Data((line + "\n").utf8))
         } catch {
-            // It stopped reading: treat it as gone. onExit follows.
-            stop()
+            // It stopped reading: treat it as gone. Unlike stop(), the owner
+            // hears about it, from onExit.
+            end()
         }
     }
 
+    /// Stops it without telling the owner, which asked for it.
     func stop() {
+        run += 1
+        end()
+        process = nil
+        buffer.removeAll()
+    }
+
+    private func end() {
         if let process, process.isRunning { ProcessTree.terminate(process.processIdentifier) }
         try? input?.close()
-        process = nil
         input = nil
-        buffer.removeAll()
     }
 
     deinit { stop() }
