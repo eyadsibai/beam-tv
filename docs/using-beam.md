@@ -107,8 +107,8 @@ LG, Samsung and Android TVs don't say whether an app is playing or paused, so fo
   <img src="../assets/web-remote.png" width="260" alt="Beam's remote on a phone: the TV's power, two TVs, the speaker volume, scenes, what's casting and a round D-pad">
 </p>
 
-- Only the link opens it: it carries a key, kept in `~/.local/state/beam/web-token`. `beam web --new-token` makes a new one and signs every phone out; open the new link and add the page to the home screen again.
-- It listens on this machine's address on your network, port 8770 (`--port` to change it). If ufw is on, allow your network, e.g. `sudo ufw allow from 192.168.1.0/24 to any port 8770 proto tcp`. On a Mac, allow Python's incoming connections when macOS asks.
+- Only the link opens it: it carries a key, kept in `~/.local/state/beam/web-token`. `beam web --new-token` makes a new one and signs every phone out, even while `beam web` is already running in another terminal: the running server takes the new key on the next request, and the command prints the new link. Open it and add the page to the home screen again.
+- It listens on this machine's address on your network, port 8770 (`--port` to change it, `--host` for another address; with `--host 0.0.0.0` it listens on every network and the link uses this machine's address on yours). If ufw is on, allow your network, e.g. `sudo ufw allow from 192.168.1.0/24 to any port 8770 proto tcp`. On a Mac, allow Python's incoming connections when macOS asks.
 - `beam -t bedroom web` keeps the page on one TV; otherwise it follows the current TV and can switch.
 - Typing and YouTube search need an LG or Android TV.
 
@@ -179,7 +179,7 @@ beam scenes                 list scenes
 beam mpris                  show TV playback and casting as a media player (MPRIS), so
                             media keys and the desktop's player widget control the TV
 beam menu [install|remove]  add a TV submenu to the Omarchy menu (Super+Space)
-beam web [--port N] [--new-token]
+beam web [--port N] [--host ADDR] [--new-token]
                             a remote for phones and tablets on your network: prints a
                             private link (and a QR code with qrencode); Ctrl+C stops it
 ```

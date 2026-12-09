@@ -7,10 +7,12 @@ runs a fixed `beam` (or `cast`) command, built from a whitelist, never through a
 Only someone with the link can use it: the link carries a token, the page swaps it for a
 cookie, and every other request without that token gets 403. The token is kept in
 ~/.local/state/beam/web-token (readable only by you) so a phone that saved the page keeps
-working; `beam web --new-token` makes a new one, which signs every phone out.
+working; `beam web --new-token` makes a new one, which signs every phone out. A server
+that's already running notices the new file and takes only the new token from then on.
 """
 import argparse
 import hmac
+import http.client
 import http.server
 import json
 import os
@@ -42,7 +44,7 @@ CAST = ("pause", "resume", "toggle", "next", "prev", "stop")
 # beam's own commands: a scene can't be called one of these (beam would run the command).
 BUILTINS = {"setup", "discover", "tvs", "speakers", "use", "link", "forget", "status", "tv", "sonos",
             "vol", "volume", "mute", "unmute", "cast", "seek", "videos", "gui", "screen", "headless",
-            "devmode", "wait-tv", "firewall", "scenes", "mpris", "menu", "web", "help"}
+            "devmode", "wait-tv", "firewall", "scenes", "mpris", "menu", "web", "doctor", "help"}
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 PIPE_KINDS = ("lg", "androidtv")   # tools with `pipe`: one open connection, so keys are quick
@@ -68,22 +70,57 @@ def field(body, name):
     return v if isinstance(v, str) else None
 
 
+def read_token(path):
+    try:
+        token = path.read_text().strip()
+    except OSError:
+        return None
+    return token if len(token) >= 20 else None
+
+
 def load_token(new=False):
     path = STATE / "web-token"
-    if not new:
-        try:
-            token = path.read_text().strip()
-            if len(token) >= 20:
-                return token
-        except OSError:
-            pass
+    token = None if new else read_token(path)
+    if token:
+        return token
     token = secrets.token_urlsafe(24)
     STATE.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    # Written beside it, then renamed over it: a running server never reads half a file.
+    tmp = path.with_name(f".web-token.{os.getpid()}")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         f.write(token + "\n")
-    os.chmod(path, 0o600)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
     return token
+
+
+class Token:
+    """The token a running server checks against. `beam web --new-token` replaces the file,
+    and the next request here reads the new one, so phones with the old link are signed out."""
+
+    def __init__(self, value, path=None):
+        self.path = path   # None: a fixed token
+        self.value, self.seen = value, self.stamp()
+        self.lock = threading.Lock()
+
+    def stamp(self):
+        if self.path is None:
+            return None
+        try:
+            st = os.stat(self.path)
+            return st.st_ino, st.st_mtime_ns, st.st_size
+        except OSError:
+            return None
+
+    def get(self):
+        stamp = self.stamp()
+        with self.lock:
+            if stamp and stamp != self.seen:
+                new = read_token(self.path)
+                if new:   # a missing or broken file keeps the token this server has
+                    self.value, self.seen = new, stamp
+            return self.value
 
 
 def lan_address():
@@ -367,9 +404,15 @@ fill="#080b17"/><rect x="10" y="14" width="44" height="28" rx="4" fill="none" st
 
 
 def make_handler(beam, token):
+    if isinstance(token, str):
+        token = Token(token)
+
     class Handler(http.server.BaseHTTPRequestHandler):
         server_version = "beam-web"
         sys_version = ""
+        # A connection that sends nothing, or less than it said, is dropped after this
+        # many seconds instead of holding a thread forever.
+        timeout = 10
 
         def log_message(self, fmt, *args):
             pass
@@ -399,13 +442,13 @@ def make_handler(beam, token):
                     k, _, v = part.strip().partition("=")
                     if k == COOKIE:
                         sent = v
-            return hmac.compare_digest(sent.encode(), token.encode())
+            return hmac.compare_digest(sent.encode(), token.get().encode())
 
         def do_GET(self):
             url = urllib.parse.urlsplit(self.path)
             if url.path == "/manifest.webmanifest":
                 # Only a phone that's signed in gets the link in it; anyone else gets "/".
-                start = token if self.authorized() else ""
+                start = token.get() if self.authorized() else ""
                 return self.send(200, json.dumps(manifest(start)), "application/manifest+json")
             if url.path == "/icon.svg":
                 return self.send(200, ICON, "image/svg+xml")
@@ -413,10 +456,11 @@ def make_handler(beam, token):
                 return self.send(404, "not found")
             given = urllib.parse.parse_qs(url.query).get("t", [""])[0]
             if given:
-                if not hmac.compare_digest(given.encode(), token.encode()):
+                current = token.get()
+                if not hmac.compare_digest(given.encode(), current.encode()):
                     return self.send(403, "That link is out of date. Run beam web and open the new one.")
                 # Swap the token for a cookie and drop it from the address bar and history.
-                cookie = f"{COOKIE}={token}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict"
+                cookie = f"{COOKIE}={current}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict"
                 return self.send(303, "", headers=(("Location", "/"), ("Set-Cookie", cookie)))
             if not self.authorized():
                 return self.send(403, "Open the link that beam web printed (or scan its QR code).")
@@ -464,12 +508,48 @@ def firewall_hint(port):
             f"  sudo ufw allow from 192.168.1.0/24 to any port {port} proto tcp")
 
 
-def show_link(link):
+WILDCARDS = ("0.0.0.0", "::")
+
+
+def make_server(host, port, handler):
+    """An HTTP server on host; an IPv6 address (with a colon) gets an IPv6 socket."""
+    cls = http.server.ThreadingHTTPServer
+    if ":" in host:
+        cls = type("ThreadingHTTPServer6", (cls,), {"address_family": socket.AF_INET6})
+    server = cls((host, port), handler)
+    server.daemon_threads = True
+    return server
+
+
+def link_for(host, port, token):
+    """The link a phone opens: a wildcard address (every interface) becomes the LAN address."""
+    if host in WILDCARDS:
+        host = lan_address()
+    shown = f"[{host}]" if ":" in host else host
+    return f"http://{shown}:{port}/?t={token}"
+
+
+def running_there(host, port):
+    """Whether a beam web answers at host:port (the one holding the port)."""
+    if host in WILDCARDS:
+        host = "::1" if ":" in host else "127.0.0.1"
+    try:
+        c = http.client.HTTPConnection(host, port, timeout=3)
+        c.request("GET", "/icon.svg")
+        found = (c.getresponse().getheader("Server") or "").startswith("beam-web")
+        c.close()
+        return found
+    except (OSError, http.client.HTTPException):
+        return False
+
+
+def show_link(link, serving=True):
     print(f"\nOpen this on your phone (on the same Wi-Fi):\n\n  {link}\n", flush=True)
     if shutil.which("qrencode"):
         subprocess.run(["qrencode", "-t", "ANSIUTF8", "-m", "2", link], check=False)
     print("Keep the link to yourself: it's the key to the remote. On the phone, add the page to")
-    print("the home screen. `beam web --new-token` signs every phone out. Ctrl+C stops it.\n")
+    print("the home screen. `beam web --new-token` signs every phone out." +
+          (" Ctrl+C stops it.\n" if serving else "\n"))
 
 
 def main(argv=None):
@@ -484,10 +564,16 @@ def main(argv=None):
     token = load_token(new=a.new_token)
     beam = Beam(tv=a.tv, sonos=a.sonos)
     try:
-        server = http.server.ThreadingHTTPServer((host, a.port), make_handler(beam, token))
+        server = make_server(host, a.port, make_handler(beam, Token(token, STATE / "web-token")))
     except OSError as e:
+        if running_there(host, a.port):
+            # The running server reads the token file on its next request, so a new token
+            # already signed the phones out.
+            print("beam web is already running" +
+                  (": it takes only this new link now, and every phone is signed out." if a.new_token else "."))
+            show_link(link_for(host, a.port, token), serving=False)
+            return
         sys.exit(f"beam web: can't listen on {host}:{a.port} ({e.strerror}); try --port")
-    server.daemon_threads = True
 
     def reaper():
         while True:
@@ -495,8 +581,7 @@ def main(argv=None):
             beam.reap_idle_pipe()
     threading.Thread(target=reaper, daemon=True).start()
 
-    shown = f"[{host}]" if ":" in host else host
-    show_link(f"http://{shown}:{a.port}/?t={token}")
+    show_link(link_for(host, a.port, token))
     hint = firewall_hint(a.port)
     if hint:
         print(hint + "\n")

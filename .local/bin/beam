@@ -36,7 +36,7 @@
 #   beam mpris                  show TV playback and casting as a media player (MPRIS), so
 #                               media keys and the desktop's player widget control the TV
 #   beam menu [install|remove]  add a TV submenu to the Omarchy menu (Super+Space)
-#   beam web [--port N] [--new-token]
+#   beam web [--port N] [--host ADDR] [--new-token]
 #                               a remote for phones and tablets on your network: prints a
 #                               private link (and a QR code with qrencode); Ctrl+C stops it
 #

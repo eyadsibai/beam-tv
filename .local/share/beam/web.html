@@ -201,6 +201,16 @@ function clock(s) {
   return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`;
 }
 
+// Replace a list's buttons only when what they show changes: render runs every few
+// seconds, and a button swapped out between press and release loses the tap.
+const built = {};
+function rebuild(id, items, key, make) {
+  const k = JSON.stringify(items.map(key));
+  if (built[id] === k) return;
+  built[id] = k;
+  $(id).replaceChildren(...items.map(make));
+}
+
 function render(s) {
   state = s;
   const tv = s.tv || {}, sonos = s.sonos || {};
@@ -213,11 +223,11 @@ function render(s) {
   // TVs: a switcher unless the page is pinned to one (beam -t TV web)
   const tvs = s.tvs || [], tvBox = $("tvs");
   tvBox.hidden = s.pinned || tvs.length < 2;
-  tvBox.replaceChildren(...tvs.map((t) => {
+  rebuild("tvs", tvs, (t) => [t.id, !!t.current], (t) => {
     const b = el("button", { type: "button", className: t.current ? "on" : "" }, t.id.replace(/_/g, " "));
     b.addEventListener("click", () => { if (!t.current) act("use", { tv: t.id }); });
     return b;
-  }));
+  });
 
   // Volume: the speaker linked to the TV, else the TV's own
   const useSonos = sonos.host && sonos.reachable;
@@ -229,20 +239,18 @@ function render(s) {
 
   const scenes = s.scenes || [];
   $("scenes-card").hidden = !scenes.length;
-  $("scenes").replaceChildren(...scenes.map((sc) => {
+  rebuild("scenes", scenes, (sc) => [sc.name, sc.description || ""], (sc) => {
     const b = el("button", { type: "button", title: sc.description || "" }, sc.description || sc.name);
     b.addEventListener("click", () => act("scene", { name: sc.name }));
     return b;
-  }));
+  });
 
   const apps = s.apps || [];
-  if ($("apps").childElementCount !== apps.length) {
-    $("apps").replaceChildren(...apps.map((a) => {
-      const b = el("button", { type: "button" }, a.label);
-      b.addEventListener("click", () => act("app", { app: a.id }));
-      return b;
-    }));
-  }
+  rebuild("apps", apps, (a) => [a.id, a.label], (a) => {
+    const b = el("button", { type: "button" }, a.label);
+    b.addEventListener("click", () => act("app", { app: a.id }));
+    return b;
+  });
 
   const c = s.cast || {}, casting = c.state === "playing" || c.state === "paused";
   $("now").hidden = !casting;

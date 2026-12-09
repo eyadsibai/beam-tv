@@ -4,7 +4,10 @@ import importlib.util
 import json
 import os
 import pathlib
+import shutil
+import socket
 import stat
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -101,12 +104,13 @@ class ActionTests(unittest.TestCase):
 
     def test_scenes_must_exist_and_not_shadow_a_command(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(web, "SCENES", pathlib.Path(d)):
-            for name in ("movie", "setup"):
+            for name in ("movie", "setup", "doctor"):
                 pathlib.Path(d, name).write_text("tv on\n")
             self.beam.act("scene", {"name": "movie"})
             self.assertEqual(self.last(), ["beam", "movie"])
-            with self.assertRaises(web.BadRequest):
-                self.beam.act("scene", {"name": "setup"})
+            for name in ("setup", "doctor"):
+                with self.assertRaises(web.BadRequest):
+                    self.beam.act("scene", {"name": name})
 
     def test_a_pinned_page_passes_the_tv_and_speaker_and_cannot_switch(self):
         beam = web.Beam(tv="bedroom", sonos="arc", run=self.run, popen=mock.Mock(side_effect=OSError))
@@ -221,6 +225,66 @@ class TokenFileTests(unittest.TestCase):
             self.assertGreaterEqual(len(a), 32)
             self.assertEqual(web.load_token(), a)
             self.assertNotEqual(web.load_token(new=True), a)
+            self.assertEqual(os.listdir(d), ["web-token"])   # no temporary file left
+            self.assertEqual(stat.S_IMODE(os.stat(pathlib.Path(d, "web-token")).st_mode), 0o600)
+
+    def test_a_running_server_takes_a_new_token(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(web, "STATE", pathlib.Path(d)):
+            old = web.load_token()
+            token = web.Token(old, pathlib.Path(d, "web-token"))
+            self.assertEqual(token.get(), old)
+            new = web.load_token(new=True)   # what a second `beam web --new-token` does
+            self.assertEqual(token.get(), new)
+            os.remove(pathlib.Path(d, "web-token"))   # a missing file keeps the token in use
+            self.assertEqual(token.get(), new)
+        self.assertEqual(web.Token("x" * 32).get(), "x" * 32)
+
+
+class LinkTests(unittest.TestCase):
+    def test_a_wildcard_address_prints_the_lan_address(self):
+        with mock.patch.object(web, "lan_address", return_value="192.168.1.5"):
+            for host in ("0.0.0.0", "::"):
+                self.assertEqual(web.link_for(host, 8770, "k"), "http://192.168.1.5:8770/?t=k")
+            self.assertEqual(web.link_for("10.0.0.2", 80, "k"), "http://10.0.0.2:80/?t=k")
+            self.assertEqual(web.link_for("fd00::5", 80, "k"), "http://[fd00::5]:80/?t=k")
+
+    def test_an_ipv6_address_listens_on_ipv6(self):
+        try:
+            server = web.make_server("::1", 0, web.make_handler(web.Beam(run=FakeRun()), TOKEN))
+        except OSError:
+            self.skipTest("no IPv6 here")
+        self.addCleanup(server.server_close)
+        self.assertEqual(server.socket.family, socket.AF_INET6)
+        self.assertTrue(server.daemon_threads)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        self.assertTrue(web.running_there("::1", server.server_address[1]))
+
+    def test_a_second_new_token_signs_the_running_servers_phones_out(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(web, "STATE", pathlib.Path(d)), \
+                mock.patch.object(web, "show_link") as show:
+            old = web.load_token()
+            handler = web.make_handler(web.Beam(run=FakeRun()), web.Token(old, pathlib.Path(d, "web-token")))
+            server = web.make_server("127.0.0.1", 0, handler)
+            self.addCleanup(server.server_close)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.shutdown)
+            port = server.server_address[1]
+
+            def status(t):
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                c.request("POST", "/api/status", "{}", {"Content-Type": "application/json", "X-Beam-Token": t})
+                code = c.getresponse().status
+                c.close()
+                return code
+
+            self.assertEqual(status(old), 200)
+            with mock.patch("builtins.print"):
+                web.main(["--host", "127.0.0.1", "--port", str(port), "--new-token"])
+            new = pathlib.Path(d, "web-token").read_text().strip()
+            self.assertNotEqual(new, old)
+            self.assertEqual(show.call_args.args[0], f"http://127.0.0.1:{port}/?t={new}")
+            self.assertEqual((status(old), status(new)), (403, 200))
 
 
 class ServerTests(unittest.TestCase):
@@ -293,11 +357,49 @@ class ServerTests(unittest.TestCase):
                 self.assertEqual(self.req("POST", path, body, h)[0].status, 400)
         self.assertEqual(self.req("POST", "/api/key", "x" * 9000, h)[0].status, 413)
 
+    def test_a_silent_or_short_request_is_dropped(self):
+        handler = web.make_handler(web.Beam(run=self.run), TOKEN)
+        self.assertEqual(handler.timeout, 10)
+        handler.timeout = 0.3
+        server = web.make_server("127.0.0.1", 0, handler)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        short = (f"POST /api/status HTTP/1.1\r\nContent-Type: application/json\r\nX-Beam-Token: {TOKEN}\r\n"
+                 "Content-Length: 100\r\n\r\n{}").encode()
+        for sent in (b"", b"GET / HT", short):
+            with self.subTest(sent=sent), socket.create_connection(server.server_address, timeout=5) as s:
+                s.sendall(sent)
+                self.assertEqual(s.recv(100), b"")   # closed by the server, not the 5s timeout here
+        self.assertEqual(self.run.calls, [])
+
     def test_a_failed_command_says_why(self):
         with mock.patch.object(web.Beam, "call", return_value=(False, "TV at 10.0.0.2 isn't answering")):
             r, data = self.req("POST", "/api/media", '{"cmd": "play"}',
                                {"Content-Type": "application/json", "X-Beam-Token": TOKEN})
         self.assertEqual(json.loads(data), {"ok": False, "error": "TV at 10.0.0.2 isn't answering", "data": None})
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node")
+class PageTests(unittest.TestCase):
+    def test_lists_are_rebuilt_only_when_they_change(self):
+        page = (ROOT / ".local" / "share" / "beam" / "web.html").read_text()
+        render = page[page.index("function render"):page.index("async function poll")]
+        self.assertNotIn("replaceChildren", render)   # the lists go through rebuild
+        start = page.index("const built = {};")
+        code = page[start:page.index("function render", start)]
+        script = code + """
+const box = { n: 0, replaceChildren(...k) { this.n++; this.kids = k; } };
+const $ = () => box;
+const make = (t) => t.id;
+rebuild("tvs", [{id: "a", current: true}, {id: "b"}], (t) => [t.id, !!t.current], make);
+rebuild("tvs", [{id: "a", current: true}, {id: "b"}], (t) => [t.id, !!t.current], make);
+const same = box.n;
+rebuild("tvs", [{id: "a"}, {id: "b", current: true}], (t) => [t.id, !!t.current], make);
+console.log(JSON.stringify([same, box.n, box.kids]));
+"""
+        out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(json.loads(out), [1, 2, ["a", "b"]])
 
 
 if __name__ == "__main__":

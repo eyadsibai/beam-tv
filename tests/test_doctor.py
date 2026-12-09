@@ -315,6 +315,9 @@ class DoctorTests(unittest.TestCase):
 
 class BeamDoctorTests(unittest.TestCase):
     def test_beam_runs_doctor_even_when_the_config_names_a_missing_tv(self):
+        # Only the basic tools, none of Beam's; where they are (Nix's build has no /usr/bin)
+        coreutils = os.path.dirname(shutil.which("readlink") or "/usr/bin/readlink")
+        plain_path = os.pathsep.join(dict.fromkeys([coreutils, "/usr/bin", "/bin"]))
         # Other commands stop on this config; doctor has to get past it to explain it.
         with tempfile.TemporaryDirectory() as d:
             conf = pathlib.Path(d, "config", "beam")
@@ -322,7 +325,7 @@ class BeamDoctorTests(unittest.TestCase):
             (conf / "config").write_text('BEAM_TV=kitchen\nBEAM_TV_box="dlna 192.0.2.30"\n')
             env = {"HOME": d, "XDG_CONFIG_HOME": str(pathlib.Path(d, "config")),
                    "XDG_STATE_HOME": str(pathlib.Path(d, "state")), "XDG_RUNTIME_DIR": str(pathlib.Path(d, "run")),
-                   "PATH": "/usr/bin:/bin", "BEAM_PYTHON": sys.executable}
+                   "PATH": plain_path, "BEAM_PYTHON": sys.executable}
             p = subprocess.run([shutil.which("bash"), str(ROOT / ".local" / "bin" / "beam"), "doctor", "--json"],
                                check=False, capture_output=True, text=True, env=env, timeout=60)
             self.assertEqual(p.returncode, 1, p.stderr)
