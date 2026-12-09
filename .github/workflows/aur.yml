@@ -47,7 +47,9 @@ jobs:
           su builder -c 'set -e
             git config --global --add safe.directory "*"
             cd ~/build && makepkg --nodeps --noconfirm && ls *.pkg.tar.zst
-            cd ~/pkg && makepkg --printsrcinfo > .SRCINFO'
+            # makepkg wrote the real pkgver into the build copy; publish it so the AUR shows the version
+            sed -i "s/^pkgver=.*/$(grep ^pkgver= ~/build/PKGBUILD)/" ~/pkg/PKGBUILD
+            cd ~/pkg && makepkg --printsrcinfo > .SRCINFO && grep -m1 pkgver .SRCINFO'
       - name: Push to the AUR
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
@@ -60,7 +62,7 @@ jobs:
           echo "aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN" > ~/.ssh/known_hosts
           export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o StrictHostKeyChecking=yes"
           git clone ssh://aur@aur.archlinux.org/beam-tv-git.git aur
-          cp packaging/aur/PKGBUILD packaging/aur/beam-tv.install /home/builder/pkg/.SRCINFO aur/
+          cp /home/builder/pkg/PKGBUILD packaging/aur/beam-tv.install /home/builder/pkg/.SRCINFO aur/
           cd aur
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
