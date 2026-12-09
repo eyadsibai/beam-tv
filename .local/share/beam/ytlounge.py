@@ -228,7 +228,8 @@ class YouTubeLink(threading.Thread):
                 self.follow()
             except (OSError, ValueError, KeyError, IndexError, AttributeError, TypeError):
                 pass
-            self.q = None
+            with self.lock:
+                self.q = None
             # The app may still be starting, or YouTube dropped the link. Each new link
             # shows a notice on the TV, so one that keeps failing is retried ever less often.
             if time.monotonic() - began > 60:
@@ -268,10 +269,11 @@ class YouTubeLink(threading.Thread):
     def send(self, command, **args):
         """Send the app a command; False if there's no link or YouTube refused it."""
         with self.lock:  # one at a time: each command says which one of the link's it is
-            if not self.q:
+            q = self.q
+            if not q:
                 return False
             try:
-                lounge_send(self.q, self.sent, self.aid, command, **args)
+                lounge_send(q, self.sent, self.aid, command, **args)
             except OSError:
                 return False
             self.sent += 1
