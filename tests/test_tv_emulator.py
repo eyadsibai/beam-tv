@@ -30,8 +30,10 @@ class TvEmulatorGuardTest(unittest.TestCase):
         subprocess.run(["rm", "-rf", str(self.tmp)], check=False)
 
     def run_script(self, *args, state=None):
+        # through bash, not the #!/usr/bin/env line, which a Nix build sandbox has no env for
         env = {**os.environ, "BEAM_EMULATOR_DIR": str(state or self.dir), "GMEDIARENDER": "/bin/true"}
-        return subprocess.run([str(SCRIPT), *args], capture_output=True, text=True, timeout=30, env=env, check=False)
+        return subprocess.run(["bash", str(SCRIPT), *args], capture_output=True, text=True, timeout=30,
+                              env=env, check=False)
 
     def test_run_refuses_a_holder_in_our_own_network(self):
         (self.dir / "ns.pid").write_text(f"{self.sleeper.pid}\n")

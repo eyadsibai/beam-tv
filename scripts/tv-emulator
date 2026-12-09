@@ -80,10 +80,10 @@ inside() {
 
 ns_start() {
   if ns_pid >/dev/null; then return; fi
+  own_dir
   [[ $(uname -s) == Linux ]] || die "needs Linux (network namespaces)"
   { command -v unshare && command -v nsenter; } >/dev/null || die "needs unshare and nsenter (util-linux)"
   command -v ip >/dev/null || die "needs ip (iproute2)"
-  own_dir
   # The setup runs with the namespace's capabilities (--keep-caps), then waits there for
   # good; its pid is how everything else finds the namespace.
   # shellcheck disable=SC2016 # the script runs in that sh, which expands it
