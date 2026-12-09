@@ -64,6 +64,9 @@ jobs:
       - name: Unit tests
         run: python3 -B -m unittest discover -s tests -v
 
+      - name: macOS app's Shell against real commands
+        run: macos/test-shell.sh
+
       - name: beam runs
         run: |
           export HOME=$(mktemp -d)

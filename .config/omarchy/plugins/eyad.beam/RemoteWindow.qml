@@ -98,6 +98,16 @@ FloatingWindow {
   readonly property bool tvOff: power !== "" && power !== "Active"
   property bool everConnected: false
   property bool waking: false     // a wake was sent since the remote opened
+  // Whether to wake the TV is decided once per opening, on the first thing the TV says
+  // (or the first failure to reach it). After that only the power switch wakes it, so
+  // turning it off with the remote open keeps it off, and an unplugged TV isn't woken
+  // again every time the remote retries.
+  property bool wakeDecided: false
+  function autoWake(needed) {
+    if (wakeDecided) return
+    wakeDecided = true
+    if (needed && !waking && visible) wakeTv()
+  }
   property bool restarting: false
   function wakeTv() {
     waking = true
@@ -151,8 +161,7 @@ FloatingWindow {
     ytIndex = 0
     ytFailed = false
     ytStatus = strings.t("remote.yt.searching")
-    ytSearch.command = ["beam", "tv", "ytsearch", q]
-    ytSearch.running = true
+    restartProc(ytSearch, ["beam", "tv", "ytsearch", q])
     leaveTextBox()
   }
   function playYouTube(v) {
@@ -164,9 +173,31 @@ FloatingWindow {
     ytFailed = false
     ytStatus = status
     ytStatusClear.stop()
-    ytPlay.running = false
-    ytPlay.command = ["beam", "tv", "youtube", video]
-    ytPlay.running = true
+    restartProc(ytPlay, ["beam", "tv", "youtube", video])
+  }
+  // Start a search or a play afresh. A run still going is stopped and marked stale: what it
+  // prints and how it ends are ignored, and the new run starts once it has exited, so a
+  // stopped search can't fill in its results or turn the status into an error.
+  function restartProc(proc, command) {
+    if (proc.stale) {          // already stopping: this replaces what runs next (null: nothing)
+      proc.next = command
+    } else if (proc.running) {
+      proc.stale = true
+      proc.next = command
+      proc.running = false
+    } else if (command) {
+      proc.command = command
+      proc.running = true
+    }
+  }
+  // Called first in a process's onExited: true when that run was stopped on purpose.
+  function staleExit(proc) {
+    if (!proc.stale) return false
+    proc.stale = false
+    var next = proc.next
+    proc.next = null
+    if (next) { proc.command = next; proc.running = true }
+    return true
   }
   // Outside the results the line is only news: let it go once it's old
   Timer { id: ytStatusClear; interval: win.ytFailed ? 20000 : 5000; onTriggered: if (!win.ytShown) win.ytStatus = "" }
@@ -178,7 +209,7 @@ FloatingWindow {
     scope.forceActiveFocus()
   }
   function closeYouTube() {
-    ytSearch.running = false
+    restartProc(ytSearch, null)
     ytQuery = ""
     ytResults = []
     ytStatus = ""
@@ -216,13 +247,17 @@ FloatingWindow {
 
   Process {
     id: ytSearch
+    property bool stale: false
+    property var next: null
     stdout: SplitParser {
       onRead: function(line) {
+        if (ytSearch.stale) return
         try { win.ytResults = win.ytResults.concat([JSON.parse(line)]) } catch (e) {}
       }
     }
     stderr: StdioCollector { id: ytSearchErr; waitForEnd: true }
     onExited: function(code) {
+      if (win.staleExit(ytSearch)) return
       var lines = String(ytSearchErr.text || "").trim().split("\n")
       win.ytFailed = code !== 0
       win.ytStatus = code !== 0 ? (lines[lines.length - 1] || strings.t("remote.yt.searchFailed"))
@@ -231,14 +266,18 @@ FloatingWindow {
   }
   Process {
     id: ytPlay
+    property bool stale: false
+    property var next: null
     stdout: SplitParser {
       onRead: function(line) {
+        if (ytPlay.stale) return
         if (/turning it on/.test(line)) win.ytStatus = strings.t("remote.yt.waking")
         else if (/who's watching/.test(line)) win.ytStatus = strings.t("remote.yt.pickAccount")
       }
     }
     stderr: StdioCollector { id: ytPlayErr; waitForEnd: true }
     onExited: function(code) {
+      if (win.staleExit(ytPlay)) return
       var lines = String(ytPlayErr.text || "").trim().split("\n")
       win.ytFailed = code !== 0
       win.ytStatus = code !== 0 ? (lines[lines.length - 1] || strings.t("remote.yt.startFailed")) : strings.t("remote.yt.playing")
@@ -308,7 +347,7 @@ FloatingWindow {
           if (m.power !== undefined) {
             var wasOff = win.tvOff
             win.power = m.power
-            if (win.tvOff && !win.waking) win.wakeTv()
+            win.autoWake(win.tvOff)
             // Back on: a pointer socket opened in standby is dead, so start afresh
             if (wasOff && !win.tvOff) { win.waking = false; wakeGiveUp.stop(); win.restarting = true; pipe.running = false }
           }
@@ -337,8 +376,8 @@ FloatingWindow {
       if (code !== 0) {
         var lines = String(pipeErr.text || "").trim().split("\n")
         win.error = lines[lines.length - 1] || strings.t("remote.lostTv")
-        // Unreachable from the start: most likely off, so wake it
-        if (!win.everConnected && !win.waking && win.visible) win.wakeTv()
+        // Unreachable from the start: most likely off, so wake it (once)
+        if (!win.everConnected) win.autoWake(true)
       }
       if (win.visible) reconnect.restart()
     }
@@ -957,6 +996,7 @@ FloatingWindow {
                 else win.send("click")
               }
               onWheel: function(wheel) {
+                if (wheel.angleDelta.y === 0) return   // sideways only: the TV has no sideways scroll
                 var steps = Math.round(-wheel.angleDelta.y / 120) || (wheel.angleDelta.y > 0 ? -1 : 1)
                 win.send("scroll " + steps)
               }

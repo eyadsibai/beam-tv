@@ -45,7 +45,7 @@ OBJECT_PATH = "/org/mpris/MediaPlayer2"
 NO_TRACK = "/org/mpris/MediaPlayer2/TrackList/NoTrack"
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-RUNTIME = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/cast-{os.getuid()}", "cast")
+RUNTIME = tvcommon.runtime_dir("cast")
 CAST_SOCK = os.path.join(RUNTIME, "control.sock")  # the cast service's; never started from here
 
 CAST_ACTIVE = {"preparing", "starting", "playing", "paused"}

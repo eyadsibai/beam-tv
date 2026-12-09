@@ -146,9 +146,11 @@ def key_file():
     override, saved = os.environ.get("LGTV_HOST", ""), load_conf().get("host")
     if override and override != saved:
         return own(override)
-    # A TV paired through LGTV_HOST and set up since keeps that pairing
+    # A TV paired through LGTV_HOST and set up since keeps that pairing. Moved, not copied,
+    # so a key removed later (beam forget) isn't brought back from the old file.
     if saved and not KEYFILE.exists() and own(saved).exists():
         tvcommon.write_private(KEYFILE, own(saved).read_text())
+        own(saved).unlink(missing_ok=True)
     return KEYFILE
 
 

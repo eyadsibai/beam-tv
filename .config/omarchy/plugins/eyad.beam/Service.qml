@@ -233,9 +233,11 @@ Item {
     run(["screen", layout], strings.t(layout === "mirror" ? "service.action.mirror" : "service.action.extend"), "screen")
   }
   function toggleHeadless() {
-    _screenActive = screenActive ? 0 : 1
+    // Decide before _screenActive changes: screenActive follows it at once.
+    var on = !screenActive
+    _screenActive = on ? 1 : 0
     screenSettle.restart()
-    run(["headless", screenActive ? "off" : "on"], strings.t(screenActive ? "service.action.headlessOff" : "service.action.headlessOn"), "screen")
+    run(["headless", on ? "on" : "off"], strings.t(on ? "service.action.headlessOn" : "service.action.headlessOff"), "screen")
   }
   // Make another TV the one the widget (and `beam`) controls
   function useTv(id) { run(["use", id], strings.t("service.action.useTv").arg(id), "use") }
@@ -346,7 +348,11 @@ Item {
         try { root.cs = JSON.parse(line) } catch (e) {}
       }
     }
+    // cast watch ends when the cast service quits (idle for an hour, `cast quit`);
+    // keep following it while someone's watching, as the cast window does.
+    onExited: if (root.watchCast) castWatchRestart.restart()
   }
+  Timer { id: castWatchRestart; interval: 2000; onTriggered: castWatch.running = Qt.binding(function() { return root.watchCast }) }
 
   // GTK file chooser for videos outside the usual folders.
   Process {
