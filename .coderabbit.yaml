@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# Pull requests start as drafts: CodeRabbit leaves drafts alone while the tests
+# run and the change settles, and reviews automatically once the pull request is
+# marked ready (and each push after that). Its free reviews for open-source repos
+# are limited per hour, so they aren't spent on work in progress.
+reviews:
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: true

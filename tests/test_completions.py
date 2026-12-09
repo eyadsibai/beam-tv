@@ -96,6 +96,8 @@ class Completions(unittest.TestCase):
         self.assertEqual(complete("beam link "), {"arc", "none"})
         # bash and zsh complete what follows the =; fish completes the whole word
         self.assertEqual({w.rsplit("=", 1)[-1] for w in complete("beam --tv=of")}, {"office"})
+        # After the subcommand, -t is the tool's own (lgtv type -t would be text), not a TV
+        self.assertFalse(complete("beam tv type -t ") & TVS)
         self.assertIn("morning", complete("beam mo"))
         # beam tv follows the TV beam would pick: by name, prefix, kind or alias, the
         # learned file, the last -t, --tv and --tv=
