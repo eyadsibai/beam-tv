@@ -2201,6 +2201,25 @@ class AndroidTvTests(unittest.TestCase):
             self.assertIn("not paired", str(cm.exception.code))
             wol.assert_not_called()
 
+    def test_on_sends_no_wake_packet_for_a_tv_on_this_machine(self):
+        # the test emulator answers on 127.0.0.1; a magic packet for it would go out on the LAN
+        conf = {"host": "127.0.0.1", "mac": "01:00:00:bb:bb:bb"}
+
+        async def unreachable(self):
+            raise androidtv_mod.Unreachable("x")
+
+        with mock.patch.object(androidtv_mod.tvcommon, "tv_conf", return_value=conf), \
+                mock.patch.object(androidtv_mod.tvcommon, "send_wol") as wol, \
+                mock.patch.object(androidtv_mod.TV, "__init__", lambda self, h=None: None), \
+                mock.patch.object(androidtv_mod.TV, "__aenter__", unreachable), \
+                mock.patch.dict(os.environ), self.assertRaises(SystemExit) as cm:
+            os.environ.pop("ANDROIDTV_HOST", None)
+            asyncio.run(androidtv_mod.cmd_on([]))
+        wol.assert_not_called()
+        self.assertIn("this machine", str(cm.exception.code))
+        self.assertTrue(androidtv_mod.is_loopback("::1"))
+        self.assertFalse(androidtv_mod.is_loopback("192.0.2.30"))
+
     def test_on_doesnt_wake_the_configured_tv_for_an_address_override(self):
         conf = {"host": "192.0.2.30", "mac": "aa:bb:cc:dd:ee:ff"}
 

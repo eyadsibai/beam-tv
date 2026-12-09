@@ -159,6 +159,17 @@ def ports(h):
     return out
 
 
+def is_loopback(h):
+    """Is `h` this machine (127.x, ::1, localhost)?"""
+    import ipaddress
+    if h == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(h).is_loopback
+    except ValueError:
+        return False
+
+
 def remote(h=None):
     from androidtvremote2 import AndroidTVRemote
     logging.disable(logging.WARNING)
@@ -289,6 +300,9 @@ async def cmd_on(args):
             "only saved for the configured TV (ANDROIDTV_HOST points elsewhere)")
     if not conf.get("mac"):
         die("the TV doesn't answer and no MAC address is saved for Wake-on-LAN")
+    if is_loopback(host()):
+        # an emulator (or a tunnel) on this machine: a wake packet would go out to the network
+        die(f"the TV at {host()} doesn't answer; it's on this machine, so there's nothing to wake over the network")
     tvcommon.send_wol(conf["mac"], conf.get("host", ""))
     print("wake packet sent (needs the TV's network standby / Wake-on-LAN setting)")
 
