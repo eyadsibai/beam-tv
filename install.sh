@@ -127,7 +127,7 @@ prune() {
       fi
     done < <(find "$HOME/$dir" -maxdepth 1 -type l -print0)
     case $dir in # only folders that are ours alone, never ~/.local/bin or ~/.config
-      .local/share/beam|.local/share/media|.config/omarchy/plugins/*) rmdir --ignore-fail-on-non-empty -- "$HOME/$dir" 2>/dev/null || true ;;
+      .local/share/beam|.local/share/media|.config/omarchy/plugins/*) rmdir -- "$HOME/$dir" 2>/dev/null || true ;;
     esac
   done < <(link_dirs)
 }
