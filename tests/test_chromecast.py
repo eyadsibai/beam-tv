@@ -228,6 +228,8 @@ class HelperSessionTests(unittest.TestCase):
         with mock.patch.object(chromecast, "youtube_controller", return_value=yt), \
                 self.assertRaisesRegex(chromecast.CastError, "YouTube app"):
             self.s.youtube("dQw4w9WgXcQ")
+        # The controller is registered once per connection, however many videos are sent
+        self.assertEqual(self.cc.calls, [("register_handler", yt)])
 
 
 class HelperPipeAndCliTests(unittest.TestCase):
@@ -805,6 +807,7 @@ class CastPlayerTests(unittest.TestCase):
                     raise cast_mod.CastError("can't reach the Cast device")
                 super().__init__(host)
         with mock.patch.object(cast_mod, "CastLink", Asleep), \
+                mock.patch.object(cast_mod, "tv_line", return_value={"kind": "androidtv", "cast": "yes"}), \
                 mock.patch.object(cast_mod, "run", side_effect=lambda cmd, **kw: woke.append(cmd[1:])), \
                 mock.patch.object(cast_mod.tvcommon, "local_ip_for", return_value="192.168.1.5"):
             p.ensure_tv(p.gen)
@@ -826,6 +829,21 @@ class CastPlayerTests(unittest.TestCase):
             p.ensure_tv(gen)
         self.assertTrue(newer[0].closed)
         self.assertIs(p.ctrl, old)
+
+    def test_a_chromecast_that_isnt_there_is_said_at_once(self):
+        """Nothing to wake: a Chromecast is on while its TV is, so there's no waiting for it."""
+        p = self.player
+        p.ctrl, woke = None, []
+
+        class Absent(FakeLink):
+            def __init__(self, host):
+                raise cast_mod.CastError("can't reach the Cast device at " + host)
+        with mock.patch.object(cast_mod, "CastLink", Absent), \
+                mock.patch.object(cast_mod, "tv_line", return_value={"kind": "chromecast"}), \
+                mock.patch.object(cast_mod, "run", side_effect=lambda cmd, **kw: woke.append(cmd[1:])), \
+                self.assertRaisesRegex(cast_mod.CastError, "can't reach"):
+            p.ensure_tv(p.gen)
+        self.assertEqual((woke, p.ctrl), ([], None))
 
     def test_moving_the_queue_off_google_cast_lets_the_device_go(self):
         with mock.patch.object(cast_mod.threading, "Thread") as thread:

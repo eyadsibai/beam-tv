@@ -203,13 +203,18 @@ def tv_target():
     return name, tv_host(name)
 
 
+def tv_line(name):
+    """The TV called `name` (or the current one) from the settings, or None."""
+    try:
+        return tvcommon.resolve_tv(name or None)
+    except (LookupError, OSError):
+        return None
+
+
 def tv_via(name):
     """How videos reach the TV called `name`: "chromecast" (Google Cast) for a Chromecast, or a TV
     whose line has cast= (an Android/Google TV with Chromecast built-in); else "dlna"."""
-    try:
-        tv = tvcommon.resolve_tv(name or None)
-    except (LookupError, OSError):
-        tv = None
+    tv = tv_line(name)
     if not tv:
         return "dlna"
     if tv.get("kind") == "chromecast" or (tv.get("cast") or "").lower() not in NO_CAST:
@@ -1110,6 +1115,8 @@ class Player:
         try:
             link = CastLink(host)
         except CastError:
+            if (tv_line(tv) or {}).get("kind") == "chromecast":
+                raise  # nothing to wake: a Chromecast is on while its TV is (CastError says it's not there)
             self.current(gen)  # don't wake a TV for a command that's been replaced
             self.note(gen, "Waking the TV…")
             env = None if tv is None else {**os.environ, "BEAM_TV": tv}

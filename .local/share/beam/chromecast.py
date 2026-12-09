@@ -123,6 +123,7 @@ class Session:
         self.expected = None   # what we loaded: another sender's media isn't ours to follow
         self.app = None        # the app we started (the receiver, or YouTube)
         self.last_refresh = 0.0
+        self.yt = None         # the YouTube app's controller, registered once
 
     # ----- state -----
 
@@ -181,9 +182,10 @@ class Session:
     def youtube(self, video):
         """Play a YouTube video in the device's own YouTube app."""
         try:
-            yt = youtube_controller(REQUEST_TIMEOUT)
-            self.cc.register_handler(yt)
-            yt.play_video(video)
+            if self.yt is None:  # one per connection: each registered one would follow the app
+                self.yt = youtube_controller(REQUEST_TIMEOUT)
+                self.cc.register_handler(self.yt)
+            self.yt.play_video(video)
         except Exception as e:  # noqa: BLE001 - the YouTube app's own protocol changes now and then
             raise CastError(f"the YouTube app didn't take the video ({e or type(e).__name__})") from None
         self.app, self.expected = YOUTUBE_APP, None
