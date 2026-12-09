@@ -136,9 +136,11 @@ firewall() {
   fi
   tv="$("$TV" host)" || die "can't tell the TV's address"
   # Debian and Ubuntu keep the rules readable only by root
-  local rules; local -a read_rules=(grep '^### tuple' /etc/ufw/user.rules)
-  [[ -r /etc/ufw/user.rules ]] || read_rules=(sudo "${read_rules[@]}")
-  rules="$("${read_rules[@]}")" || [[ $? == 1 ]] || die "can't read /etc/ufw/user.rules to check the rules"
+  local rules
+  if [[ -r /etc/ufw/user.rules ]]; then rules="$(</etc/ufw/user.rules)"
+  else rules="$(sudo cat /etc/ufw/user.rules)" || die "can't read /etc/ufw/user.rules to check the rules"
+  fi
+  rules="$(grep '^### tuple' <<<"$rules" || true)"
   if grep -qF "allow any any 0.0.0.0/0 any $tv in" <<<"$rules"; then
     echo "the firewall already allows everything from $tv"; return
   fi
