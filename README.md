@@ -96,9 +96,13 @@ Casting works with most smart TVs, even ones Beam has no remote for, and plays i
 - **Plays almost any video**: formats TVs commonly can't play are converted as they stream, up to 4K, on your graphics card when it can encode video, and on the processor otherwise. If a file still won't play, `beam cast --transcode` converts it anyway.
 
 <p align="center">
+  <img src="assets/omarchy-cast.png" width="640" alt="Beam's Cast window on Omarchy: a video library with thumbnails and keyboard hints, now playing with a seek bar, and the queue">
+  <br>
+  <sub>The Cast window on Omarchy: your videos, now playing, the queue, every action on a key</sub>
+  <br><br>
   <img src="assets/mac-cast.png" width="640" alt="Beam's Cast window on a Mac: a video library with thumbnails, now playing and the queue">
   <br>
-  <sub>The Cast window, here on a Mac: your videos, now playing, the queue</sub>
+  <sub>The same window in the Mac app</sub>
 </p>
 
 ### An LG TV as a wireless 4K monitor
@@ -405,6 +409,13 @@ beam menu [install|remove]  add a TV submenu to the Omarchy menu (Super+Space)
 ## On the Omarchy bar
 
 On [Omarchy](https://omarchy.org) (4.6 or newer), the `eyad.beam` plugin puts the TV on the bar: a widget with its panel, a floating **remote** (touchpad, buttons, live typing, YouTube search, scenes, a TV screenshot and live view) and a **caster** (your video library, links, the queue, resume), plus a **TV** submenu in the Omarchy menu.
+
+<p align="center">
+  <img src="assets/omarchy-panel.png" width="300" alt="Beam's panel on the Omarchy bar: the TV is on with Netflix, a switcher for two TVs, the Sonos volume, the TV as a wireless screen, and the way into the remote">
+  <img src="assets/omarchy-panel-ar.png" width="300" alt="The same panel in Arabic, laid out right to left">
+  <br>
+  <sub>The panel, in English and in Arabic</sub>
+</p>
 
 After `install.sh`, which copied the plugin in, put the widget on the bar once:
 
