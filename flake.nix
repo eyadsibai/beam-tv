@@ -44,7 +44,9 @@
             # real path, so they live together and $out/bin holds wrappers for them.
             lib=$out/lib/beam-tv
             install -Dm755 -t $lib/bin .local/bin/*
-            install -Dm644 -t $lib/share/beam .local/share/beam/*.py
+            # Every shared file (modules, and data such as beam web's page), not caches
+            find .local/share/beam -maxdepth 1 -type f ! -name '*.pyc' \
+              -exec install -Dm644 -t $lib/share/beam {} +
             ${lib.optionalString stdenvNoCC.hostPlatform.isDarwin ''
               rm $lib/bin/tv-screen # Linux only (Hyprland, Sunshine)
             ''}
@@ -52,11 +54,12 @@
             # lgtv, samsungtv and androidtv are uv scripts: uv fetches their few
             # Python libraries the first time each runs. Point it at Nix's Python,
             # since the Pythons uv downloads don't run on NixOS.
-            # The basic tools come last on PATH, so they're there for the systemd
-            # units (whose PATH has no Nix profile) without replacing the user's.
+            # beam runs its sibling tools (lgtv, cast, ...) by name, so this package's
+            # bin comes first. The basic tools come last on PATH, so they're there for
+            # the systemd units (whose PATH has no Nix profile) without replacing the user's.
             for f in $lib/bin/*; do
               makeWrapper "$f" "$out/bin/''${f##*/}" \
-                --prefix PATH : ${lib.makeBinPath [ bash python3 uv jq ffmpeg yt-dlp ]} \
+                --prefix PATH : $out/bin:${lib.makeBinPath [ bash python3 uv jq ffmpeg yt-dlp ]} \
                 --suffix PATH : ${lib.makeBinPath ([ coreutils findutils gnugrep gnused gawk ]
                   ++ lib.optional stdenvNoCC.hostPlatform.isLinux iproute2)} \
                 --set-default UV_PYTHON ${python3}/bin/python3 \
