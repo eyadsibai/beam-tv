@@ -55,6 +55,7 @@ Beam runs on any Linux and on macOS. It covers **LG webOS**, **Samsung Tizen** a
 |---|---|
 | macOS 13 or newer | `brew install eyadsibai/tap/beam-tv` |
 | Arch or Omarchy | `yay -S beam-tv-git` |
+| NixOS, or Nix anywhere | `nix profile install github:eyadsibai/beam-tv` |
 | Any other Linux | [`install.sh`, from a clone](#from-source-linux-or-a-mac) |
 
 Then `beam setup` finds your TVs in about 3 seconds. See [Install](#install) for the Mac app, the Omarchy widget and installing from source, and [What you need](#what-you-need) for the packages.
