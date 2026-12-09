@@ -707,6 +707,82 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(real.read_text(), "BEAM_SONOS=10.0.0.9\n")
         self.assertEqual(tvcommon.settings(), {"BEAM_SONOS": "10.0.0.9", "BEAM_TV_HOST": "10.0.0.2"})
 
+    def test_parse_keeps_single_quotes_literal(self):
+        got = tvcommon.parse_settings("A='$HOME/x'\nB=\"$HOME/x\"\nC=$HOME/x\nD=\"$BEAM_NOPE\"\nE=it\\'s\n")
+        home = os.path.expanduser("~")
+        self.assertEqual(got, {"A": "$HOME/x", "B": home + "/x", "C": home + "/x", "D": "", "E": "it's"})
+        # what save_setting writes reads back as itself, so saving it again changes nothing
+        tvcommon.save_setting("BEAM_VIDEO_DIRS", "$HOME/odd dir")
+        conf = self.cfg / "beam" / "config"
+        before = (conf.read_text(), conf.stat().st_mtime_ns)
+        self.assertEqual(tvcommon.settings()["BEAM_VIDEO_DIRS"], "$HOME/odd dir")
+        tvcommon.save_setting("BEAM_VIDEO_DIRS", "$HOME/odd dir")
+        self.assertEqual((conf.read_text(), conf.stat().st_mtime_ns), before)
+
+    def test_a_linked_config_stays_a_link(self):
+        real = pathlib.Path(self.tmp.name) / "dotfiles" / "beam-config"
+        real.parent.mkdir()
+        real.write_text("BEAM_TV=living\n")
+        real.chmod(0o640)
+        link = self.cfg / "beam" / "config"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(real)
+        self.assertEqual(tvcommon.save_setting("BEAM_TV", "bedroom"), link)
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(real.read_text(), "BEAM_TV=bedroom\n")
+        self.assertEqual(real.stat().st_mode & 0o777, 0o640)
+        self.assertEqual([p.name for p in real.parent.iterdir()], ["beam-config"])  # nothing left beside it
+
+    def test_every_real_line_changes_and_examples_stay(self):
+        conf = self.write("beam/config", "# BEAM_TV=bedroom   (an example)\nBEAM_TV=living\nexport BEAM_TV=old\n")
+        tvcommon.save_setting("BEAM_TV", "bedroom")
+        self.assertEqual(conf.read_text(), "# BEAM_TV=bedroom   (an example)\nBEAM_TV=bedroom\n")
+        self.assertEqual(tvcommon.settings()["BEAM_TV"], "bedroom")
+        tvcommon.save_setting("BEAM_TV", None)
+        self.assertEqual(conf.read_text(), "# BEAM_TV=bedroom   (an example)\n")
+        self.assertNotIn("BEAM_TV", tvcommon.settings())
+
+    def read_only_config(self, text):
+        real = pathlib.Path(self.tmp.name) / "store" / "config"
+        real.parent.mkdir()
+        real.write_text(text)
+        real.chmod(0o444)
+        (self.cfg / "beam").mkdir(parents=True)
+        (self.cfg / "beam" / "config").symlink_to(real)
+        return real
+
+    def test_forget_on_a_read_only_config_fails_before_deleting_keys(self):
+        self.read_only_config('BEAM_TV=living\nBEAM_TV_living="lg 10.0.0.2"\nBEAM_TV_bedroom="lg 10.0.0.3"\n')
+        key = self.cfg / "beam" / "keys" / "bedroom.lg-client-key"
+        tvcommon.write_private(key, "secret")
+        with self.assertRaisesRegex(ValueError, "read-only"):
+            tvcommon.forget_tv("bedroom")
+        self.assertTrue(key.exists())
+        with self.assertRaisesRegex(ValueError, "read-only"):
+            tvcommon.use_tv("bedroom")
+        self.assertEqual(tvcommon.settings()["BEAM_TV"], "living")
+        self.assertFalse((self.state / "beam" / "learned").exists())
+
+    def test_forget_and_use_still_work_for_what_was_learned(self):
+        self.read_only_config('BEAM_TV_living="lg 10.0.0.2"\n')
+        tvcommon.add_tv("bedroom", "lg", "10.0.0.3", make_default=False)
+        self.assertEqual(tvcommon.use_tv("bedroom"), "bedroom")
+        self.assertEqual(tvcommon.forget_tv("bedroom"), "bedroom")
+        self.assertEqual(list(tvcommon.tvs()), ["living"])
+
+    def test_write_private_never_leaves_a_partial_key(self):
+        key = self.cfg / "beam" / "keys" / "tv.lg-client-key"
+        tvcommon.write_private(key, "old")
+        key.chmod(0o644)
+        with mock.patch.object(tvcommon.os, "replace", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                tvcommon.write_private(key, "new")
+        self.assertEqual(key.read_text(), "old")       # the old key is whole
+        self.assertEqual([p.name for p in key.parent.iterdir()], [key.name])  # no temp file left
+        tvcommon.write_private(key, "new")
+        self.assertEqual((key.read_text(), key.stat().st_mode & 0o777, key.parent.stat().st_mode & 0o777),
+                         ("new", 0o600, 0o700))
+
     def test_many_tvs_and_speakers(self):
         self.write("beam/config", "BEAM_TV=living\n"
                    'BEAM_TV_living="lg 10.0.0.2 mac=aa:bb:cc:dd:ee:ff sonos=arc"\n'

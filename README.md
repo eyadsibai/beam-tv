@@ -533,7 +533,7 @@ BEAM_SONOS_arc=192.168.1.40
 
 - `beam setup` writes the TV and speaker lines, and the tools update a TV's address and MAC there when they change.
 - Pairing keys are in `~/.config/beam/keys/`, one per TV and readable only by you, so keep them out of your dotfiles and commit just `config`.
-- If `config` is read-only (a link from home-manager, say), what the tools learn goes to `~/.local/state/beam/learned` instead, and your file still wins.
+- If `config` is a link to a file you can write (in your dotfiles, say), Beam writes through the link and it stays a link. If it's read-only (a home-manager link into the Nix store, say), what the tools learn goes to `~/.local/state/beam/learned` instead, and your file still wins; `beam use` and `beam forget` then refuse to change what your file sets, so edit it there.
 - Any setting can also come from the environment, which wins over both.
 - The caster runs in the background, so after changing its settings stop it with `cast quit`; it restarts with them on the next cast.
 
