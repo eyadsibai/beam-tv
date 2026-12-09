@@ -44,51 +44,46 @@ enum Shell {
     static func run(_ tool: String, _ args: [String], timeout: TimeInterval = 60) async -> Result {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
-                let process = Process()
-                process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-                process.arguments = [tool] + args
-                process.environment = environment
                 let out = Pipe(), err = Pipe()
-                process.standardOutput = out
-                process.standardError = err
-                process.standardInput = FileHandle.nullDevice
+                let child: Child
+                do {
+                    child = try Child.spawn(tool, args, stdout: out, stderr: err)
+                } catch {
+                    continuation.resume(returning: Result(status: 127, out: "", err: "\(tool): \(error.localizedDescription)"))
+                    return
+                }
 
                 // Done when it has exited and both pipes are at their end, or
-                // when the timeout fires, whichever is first.
-                let resumed = Once()
-                func finish(_ result: Result) {
-                    if resumed.claim() { continuation.resume(returning: result) }
-                }
+                // when the timeout fires: whichever claims the result first.
+                let decided = Once()
                 let outBytes = Bytes(), errBytes = Bytes()
                 let done = DispatchGroup()
                 done.enter(); done.enter(); done.enter()
                 out.stream({ outBytes.append($0) }, eof: { done.leave() })
                 err.stream({ errBytes.append($0) }, eof: { done.leave() })
-                process.terminationHandler = { _ in done.leave() }
-                do {
-                    try process.run()
-                } catch {
-                    out.fileHandleForReading.readabilityHandler = nil
-                    err.fileHandleForReading.readabilityHandler = nil
-                    finish(Result(status: 127, out: "", err: "\(tool): \(error.localizedDescription)"))
-                    return
-                }
+                child.wait { _ in done.leave() }
 
                 // Not just the process we started: `beam` is a bash script, and
                 // what it runs (lgtv, via uv and python) holds our pipes open, so
                 // they would never reach their end.
-                let pid = process.processIdentifier
                 let killer = DispatchWorkItem {
-                    ProcessTree.terminate(pid)
+                    // Claim before signalling: a command that exits 0 on SIGTERM
+                    // would otherwise close its pipes and pass for a success.
+                    guard decided.claim() else { return }
+                    child.terminate()
                     let note = "\(([tool] + args.prefix(1)).joined(separator: " ")): timed out after \(Int(timeout))s"
                     let soFar = errBytes.string
-                    finish(Result(status: 124, out: outBytes.string,
-                                  err: soFar.isEmpty || soFar.hasSuffix("\n") ? soFar + note : soFar + "\n" + note))
+                    continuation.resume(returning: Result(
+                        status: 124, out: outBytes.string,
+                        err: soFar.isEmpty || soFar.hasSuffix("\n") ? soFar + note : soFar + "\n" + note))
                 }
                 DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
                 done.notify(queue: .global()) {
                     killer.cancel()
-                    finish(Result(status: process.terminationStatus, out: outBytes.string, err: errBytes.string))
+                    // The pipes are ours until both have ended.
+                    withExtendedLifetime((out, err)) {}
+                    guard decided.claim() else { return }
+                    continuation.resume(returning: Result(status: child.status ?? 0, out: outBytes.string, err: errBytes.string))
                 }
             }
         }
@@ -137,6 +132,31 @@ private final class Bytes: @unchecked Sendable {
     }
 }
 
+/// The last nonempty line of a stream, without keeping the rest: a watcher
+/// can print the same warning for as long as it runs.
+private final class LastLine: @unchecked Sendable {
+    private let lock = NSLock()
+    /// The last complete nonempty line, and what came after the last newline,
+    /// each cut to its last `cap` bytes.
+    private var last = Data(), partial = Data()
+    private let cap = 4096
+
+    func append(_ chunk: Data) {
+        lock.lock(); defer { lock.unlock() }
+        partial.append(chunk)
+        if let nl = partial.lastIndex(of: 0x0A) {
+            if let line = partial[..<nl].split(separator: 0x0A).last { last = Data(line.suffix(cap)) }
+            partial = Data(partial[partial.index(after: nl)...])
+        }
+        if partial.count > cap { partial = Data(partial.suffix(cap)) }
+    }
+
+    var line: String {
+        lock.lock(); defer { lock.unlock() }
+        return String(decoding: partial.isEmpty ? last : partial, as: UTF8.self)
+    }
+}
+
 /// True the first time `claim()` is called, from any thread; false after that.
 private final class Once: @unchecked Sendable {
     private let lock = NSLock()
@@ -164,27 +184,106 @@ private extension Pipe {
     }
 }
 
-/// Kills a process and everything it started.
-enum ProcessTree {
-    /// SIGTERM to `pid`, its process group if it leads one, and all its
-    /// descendants; SIGKILL to whatever is left after `grace` seconds. The
-    /// descendants are listed first, since once their parent dies they move to
-    /// launchd and can't be found from it any more.
-    static func terminate(_ pid: pid_t, grace: TimeInterval = 2) {
-        guard pid > 0 else { return }
-        let pids = [pid] + descendants(of: pid)
-        let leader = getpgid(pid) == pid && pid != getpgrp()
-        func send(_ sig: Int32, to pids: [pid_t]) {
-            if leader { kill(-pid, sig) }
-            for p in pids { kill(p, sig) }
+/// A command started as the leader of a process group of its own, so that it
+/// and everything it starts can be signalled together, even once it has exited
+/// and its workers have moved to launchd: they keep its group. It is spawned
+/// directly because Foundation's Process doesn't say which group its child joins.
+private final class Child: @unchecked Sendable {
+    let pid: pid_t
+    private let lock = NSLock()
+    private var exitStatus: Int32?
+
+    private init(pid: pid_t) { self.pid = pid }
+
+    /// Its exit code, or the signal that killed it (as Process has it); nil while it runs.
+    var status: Int32? {
+        lock.lock(); defer { lock.unlock() }
+        return exitStatus
+    }
+
+    var exited: Bool { status != nil }
+
+    /// Runs `tool args...` through env, on our PATH, with the given pipes (or
+    /// /dev/null for stdin). Our copies of the child's ends are closed after.
+    static func spawn(_ tool: String, _ args: [String], stdin: Pipe? = nil, stdout: Pipe, stderr: Pipe) throws -> Child {
+        var actions: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&actions)
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        if let stdin {
+            posix_spawn_file_actions_adddup2(&actions, stdin.fileHandleForReading.fileDescriptor, 0)
+        } else {
+            posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
         }
-        send(SIGTERM, to: pids)
-        DispatchQueue.global().asyncAfter(deadline: .now() + grace) {
+        posix_spawn_file_actions_adddup2(&actions, stdout.fileHandleForWriting.fileDescriptor, 1)
+        posix_spawn_file_actions_adddup2(&actions, stderr.fileHandleForWriting.fileDescriptor, 2)
+
+        var attr: posix_spawnattr_t?
+        posix_spawnattr_init(&attr)
+        defer { posix_spawnattr_destroy(&attr) }
+        // A new group led by the child (group 0 means its own pid). Only the
+        // three descriptors above stay open in it, so it can't hold another
+        // command's pipes open. No signals blocked, the usual ones at default.
+        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT
+                                               | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF))
+        posix_spawnattr_setpgroup(&attr, 0)
+        var none = sigset_t(), defaults = sigset_t()
+        sigemptyset(&none)
+        sigemptyset(&defaults)
+        for sig in [SIGPIPE, SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGCHLD] { sigaddset(&defaults, sig) }
+        posix_spawnattr_setsigmask(&attr, &none)
+        posix_spawnattr_setsigdefault(&attr, &defaults)
+
+        let argv: [UnsafeMutablePointer<CChar>?] = (["/usr/bin/env", tool] + args).map { strdup($0) } + [nil]
+        let envp: [UnsafeMutablePointer<CChar>?] = Shell.environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
+        defer { for p in argv + envp { free(p) } }
+
+        var pid: pid_t = 0
+        let rc = posix_spawn(&pid, "/usr/bin/env", &actions, &attr, argv, envp)
+        guard rc == 0 else { throw POSIXError(POSIXErrorCode(rawValue: rc) ?? .EIO) }
+        // The child has its own copies; ours would keep the pipes from ending.
+        try? stdin?.fileHandleForReading.close()
+        try? stdout.fileHandleForWriting.close()
+        try? stderr.fileHandleForWriting.close()
+        return Child(pid: pid)
+    }
+
+    /// Reaps it on a thread of its own and then calls `onExit` with its status.
+    func wait(_ onExit: @escaping (Int32) -> Void) {
+        Thread { [self] in
+            var raw: Int32 = 0
+            while waitpid(pid, &raw, 0) == -1 && errno == EINTR {}
+            let code = raw & 0x7f == 0 ? (raw >> 8) & 0xff : raw & 0x7f
+            lock.lock(); exitStatus = code; lock.unlock()
+            onExit(code)
+        }.start()
+    }
+
+    /// SIGTERM to its group and, while it runs, to its descendants (one may have
+    /// moved to a group of its own); SIGKILL to whatever is left after `grace`
+    /// seconds. Works after it has exited too: the group still reaches workers
+    /// it left behind, which may be holding our pipes open.
+    func terminate(grace: TimeInterval = 2) {
+        // Listed now: once it dies they can't be found from it any more.
+        let pids = exited ? [] : [pid] + ProcessTree.descendants(of: pid)
+        signal(SIGTERM, to: pids)
+        DispatchQueue.global().asyncAfter(deadline: .now() + grace) { [self] in
             let alive = pids.filter { kill($0, 0) == 0 }
-            send(SIGKILL, to: alive + alive.flatMap { ProcessTree.descendants(of: $0) })
+            signal(SIGKILL, to: alive + alive.flatMap { ProcessTree.descendants(of: $0) })
         }
     }
 
+    private func signal(_ sig: Int32, to pids: [pid_t]) {
+        // A group's id isn't handed out as a pid while the group has members. So
+        // once it is reaped, a live process with its pid means the group is gone
+        // and that process, and any group it leads, belong to someone else.
+        let reused = exited && (kill(pid, 0) == 0 || errno == EPERM)
+        if !reused { kill(-pid, sig) }
+        for p in pids { kill(p, sig) }
+    }
+}
+
+/// The process table, for finding what a command started.
+enum ProcessTree {
     /// Every process below `pid`: children, their children, and so on.
     static func descendants(of pid: pid_t) -> [pid_t] {
         var children: [pid_t: [pid_t]] = [:]
@@ -220,7 +319,7 @@ enum ProcessTree {
 /// stopped or restarted, the old run's lines and onExit are dropped: the owner
 /// already knows it ended.
 final class LineProcess {
-    private var process: Process?
+    private var child: Child?
     /// Which run is current; stop() moves it on, so callbacks from an old run see a mismatch.
     private var run = 0
     private var input: FileHandle?
@@ -233,31 +332,30 @@ final class LineProcess {
         self.onExit = onExit
     }
 
-    var running: Bool { process?.isRunning ?? false }
+    var running: Bool { child.map { !$0.exited } ?? false }
 
     func start(_ tool: String, _ args: [String], stdin: Bool = false) {
         stop()
         let run = self.run
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = [tool] + args
-        process.environment = Shell.environment
         let out = Pipe(), err = Pipe()
-        process.standardOutput = out
-        process.standardError = err
-        if stdin {
-            let inPipe = Pipe()
-            // A write after the command has gone fails (EPIPE) instead of
-            // raising SIGPIPE, which would kill the app.
-            _ = fcntl(inPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
-            process.standardInput = inPipe
-            input = inPipe.fileHandleForWriting
-        } else {
-            process.standardInput = FileHandle.nullDevice
+        let inPipe = stdin ? Pipe() : nil
+        // A write after the command has gone fails (EPIPE) instead of raising
+        // SIGPIPE, which would kill the app.
+        if let inPipe { _ = fcntl(inPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) }
+        let child: Child
+        do {
+            child = try Child.spawn(tool, args, stdin: inPipe, stdout: out, stderr: err)
+        } catch {
+            // Nothing started, so there is nothing to wait for.
+            onExit(127, "\(tool): \(error.localizedDescription)")
+            return
         }
+        self.child = child
+        input = inPipe?.fileHandleForWriting
+
         // onExit comes once it has exited and both pipes are at their end, so
-        // the last lines and all of stderr are in by then.
-        let errBytes = Bytes()
+        // the last lines and stderr's last line are in by then.
+        let lastErr = LastLine()
         let ended = DispatchGroup()
         ended.enter(); ended.enter(); ended.enter()
         out.stream({ [weak self] chunk in
@@ -266,22 +364,13 @@ final class LineProcess {
                 self.take(chunk)
             }
         }, eof: { ended.leave() })
-        err.stream({ errBytes.append($0) }, eof: { ended.leave() })
-        process.terminationHandler = { _ in ended.leave() }
+        err.stream({ lastErr.append($0) }, eof: { ended.leave() })
+        child.wait { _ in ended.leave() }
         ended.notify(queue: .main) { [weak self] in
+            // The pipes are ours until both have ended.
+            withExtendedLifetime((out, err)) {}
             guard let self, self.run == run else { return }
-            let lastErr = errBytes.string.split(separator: "\n").last.map(String.init) ?? ""
-            self.onExit(process.terminationStatus, lastErr)
-        }
-        do {
-            try process.run()
-            self.process = process
-        } catch {
-            out.fileHandleForReading.readabilityHandler = nil
-            err.fileHandleForReading.readabilityHandler = nil
-            process.terminationHandler = nil
-            input = nil
-            onExit(127, "\(tool): \(error.localizedDescription)")
+            self.onExit(child.status ?? 0, lastErr.line)
         }
     }
 
@@ -309,12 +398,14 @@ final class LineProcess {
     func stop() {
         run += 1
         end()
-        process = nil
+        child = nil
         buffer.removeAll()
     }
 
     private func end() {
-        if let process, process.isRunning { ProcessTree.terminate(process.processIdentifier) }
+        // Even once it has exited: a worker it started may still hold the pipes
+        // open, and then onExit would never come.
+        child?.terminate()
         try? input?.close()
         input = nil
     }
