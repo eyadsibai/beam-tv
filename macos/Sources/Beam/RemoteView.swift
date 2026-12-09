@@ -62,7 +62,7 @@ struct RemoteView: View {
                     .lineLimit(1)
             }
             Spacer()
-            Button { Shell.fire("beam", ["tv", "peek"]) } label: { Image(systemName: "eye") }
+            Button { Shell.fire("beam", ["tv", "peek"], timeout: nil) } label: { Image(systemName: "eye") }
                 .buttonStyle(.borderless).help("See the TV's screen")
             Toggle("", isOn: Binding(get: { store.tvOn }, set: { store.setPower($0) }))
                 .toggleStyle(.switch).labelsHidden()
