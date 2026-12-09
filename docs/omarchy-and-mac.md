@@ -1,0 +1,63 @@
+# On Omarchy and on a Mac
+
+The bar widget and its remote and caster windows on Omarchy, and the menu-bar app on a Mac.
+
+## On the Omarchy bar
+
+On [Omarchy](https://omarchy.org) (4.6 or newer), the `eyad.beam` plugin puts the TV on the bar: a widget with its panel, a floating **remote** (touchpad, buttons, live typing, YouTube search, scenes, a TV screenshot and live view) and a **caster** (your video library, links, the queue, resume), plus a **TV** submenu in the Omarchy menu.
+
+After `install.sh`, which copied the plugin in, put the widget on the bar once:
+
+```sh
+omarchy plugin enable eyad.beam
+```
+
+Already have the commands (from the AUR package, say) and only want the widget? Install it from its own repo; `omarchy plugin update eyad.beam` keeps it current:
+
+```sh
+omarchy plugin add https://github.com/eyadsibai/beam-tv-plugin --enable
+```
+
+Until a TV is set up, the widget's panel offers **Set up your TV**, which runs `beam setup` for you.
+
+### <a name="keys-the-menu-and-the-media-keys"></a>Keys and the menu
+
+Bind the remote to a key in `~/.config/hypr/bindings.lua`:
+
+```lua
+o.bind("SUPER + SHIFT + R", "TV remote", "omarchy-shell eyad.beam remote")
+```
+
+Anything the widget does can be bound the same way, with `omarchy-shell eyad.beam <command>`:
+
+| Command | Does |
+|---|---|
+| `remote` / `caster` | Open (or close) the remote / the caster window |
+| `toggle` / `open` / `close` | The bar panel |
+| `togglePower` | TV on or off |
+| `volumeUp` / `volumeDown` / `toggleMute` | Sonos volume (the TV's when no Sonos is set up) |
+| `toggleScreen` / `mirrorScreen` / `extendScreen` / `toggleHeadless` | The TV as a wireless screen |
+| `scene <name>` | Run a scene |
+| `setup` | Run `beam setup` in a terminal |
+| `status` / `refresh` | Print the summary / ask the TV again |
+
+The **TV** submenu in the Omarchy menu (Super+Space) has the remote, casting, power, the wireless screen, setup and, when they apply, LG Developer Mode and the firewall. `beam menu install` / `beam menu remove` add or take it away (it lives in `~/.config/omarchy/extensions/omarchy-menu.jsonc`, between marker comments).
+
+The widget also puts the TV in your [media keys](using-beam.md#media-keys).
+
+### Languages
+
+The bar widget, remote and caster follow the language picked under *Setup > Region > Language*, and are translated into **English** and **Arabic** (right-to-left, with the touchpad, arrows and seek bars kept the way the TV sees them). Adding a language is one file: copy [`i18n/en.json`](../.config/omarchy/plugins/eyad.beam/i18n/en.json) to `i18n/<code>.json` (codes as in Omarchy, e.g. `de`, `pt-BR`), translate the values, keep every `%1`, and run the tests; anything missing falls back to English.
+
+## On a Mac: the menu-bar app
+
+**Beam for macOS** is a native menu-bar app over the same commands. The menu bar has the TV's power, volume, scenes and a TV picker; from it open the same **Remote** (round D-pad, touchpad, typing, YouTube search, the same keys) and **Cast** (your videos with thumbnails, now playing, the queue) windows.
+
+<p align="center">
+  <img src="../assets/mac-panel.png" width="300" alt="Beam's menu-bar panel on a Mac: power, two TVs, volume, scenes, what's casting">
+  <img src="../assets/mac-remote.png" width="300" alt="The Remote window in the Mac app: scenes, a YouTube search box, the touchpad, app buttons and a round D-pad">
+  <br>
+  <img src="../assets/mac-cast.png" width="640" alt="The Cast window in the Mac app: a video library with thumbnails, now playing and the queue">
+</p>
+
+`brew install --cask eyadsibai/tap/beam` installs it (with the commands). From a source checkout, `macos/build-app.sh --install` builds `~/Applications/Beam.app` instead (needs Xcode's command-line tools); it isn't notarized, so the first time, right-click it and choose Open. `open beam://remote` and `open beam://cast` open its windows from scripts and Shortcuts.
