@@ -17,6 +17,9 @@ on:
       - ".github/workflows/plugin-mirror.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency: plugin-mirror
 
 jobs:
@@ -34,8 +37,9 @@ jobs:
         run: |
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/mirror && chmod 600 ~/.ssh/mirror
-          ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
-          export GIT_SSH_COMMAND="ssh -i ~/.ssh/mirror -o IdentitiesOnly=yes"
+          # GitHub's host key, as published at https://api.github.com/meta (ssh_keys)
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/mirror -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o StrictHostKeyChecking=yes"
 
           git clone "$MIRROR" mirror || { mkdir mirror && git -C mirror init -b main && git -C mirror remote add origin "$MIRROR"; }
           find mirror -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
