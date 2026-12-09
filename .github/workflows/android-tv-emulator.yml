@@ -84,18 +84,9 @@ jobs:
           a() { scripts/android-tv-emulator adb "$@"; }
           a shell getprop ro.build.fingerprint
           a shell dumpsys package com.google.android.tv.remote.service | grep -E 'versionName|enabled=' | head -5
-          a shell pm list packages | sort
+          a shell pm list packages | sort | tr '\n' ' '; echo
           a shell dumpsys power | grep -E 'mWakefulness='
           a shell dumpsys audio | sed -n '/- STREAM_MUSIC:/,/- STREAM_ALARM/p'
-          echo "--- network"
-          a shell ip -4 addr | grep -E 'inet|^[0-9]'
-          a shell 'cat /proc/net/tcp /proc/net/tcp6' | grep -iE ':194[23] '
-          a shell 'nc -z -w 2 127.0.0.1 6466; echo "guest loopback 6466: $?"; nc -z -w 2 127.0.0.1 6467; echo "guest loopback 6467: $?"'
-          a emu redir add tcp:16466:6466 && a emu redir list
-          ss -ltn | grep -E ':(6466|6467|16466) ' || true
-          timeout 5 openssl s_client -connect 127.0.0.1:16466 </dev/null 2>&1 | head -5 || true
-          timeout 5 openssl s_client -connect 127.0.0.1:6466 </dev/null 2>&1 | head -5 || true
-          a emu redir del tcp:16466
 
       - name: Emulator suite
         env:
