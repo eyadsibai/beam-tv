@@ -572,7 +572,6 @@ main() {
     ""|-h|--help|help) usage ;;
     setup)    cmd_setup "$@" ;;
     discover) cmd_discover "$@" ;;
-    doctor)   "$PYTHON" -B "$SHARE/doctor.py" "$@" ;;
     tvs)      "${SETTINGS[@]}" tvs "$@" ;;
     speakers) "${SETTINGS[@]}" speakers "$@" ;;
     use)      [[ $# -eq 1 ]] || die "usage: beam use <tv>   (see: beam tvs)"

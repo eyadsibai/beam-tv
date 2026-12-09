@@ -237,7 +237,8 @@ def check_casting(r, s, tvs):
         r.add("casting", SKIP, "firewall", "ufw is running but its rules can't be read without sudo",
               "beam firewall   (checks and adds what's missing)")
         return
-    port = os.environ.get("DLNA_PORT") or s.get("DLNA_PORT") or "8765"
+    # As through beam, which reads the config over the environment: the config wins.
+    port = s.get("DLNA_PORT") or os.environ.get("DLNA_PORT") or "8765"
     for name, tv in tvs.items():
         host = tv.get("host")
         if not host:

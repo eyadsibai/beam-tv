@@ -167,6 +167,9 @@ class DoctorTests(unittest.TestCase):
         self.write('BEAM_TV_tv="lg 192.0.2.10"\nDLNA_PORT=9000\n')
         self.rules = "### tuple ### allow any 9000 0.0.0.0/0 any 192.0.2.10 in\n"
         self.assertEqual(self.status("casting", "firewall lets tv in"), doctor.OK)
+        # Through beam the config wins over the environment, so the doctor checks its port.
+        with mock.patch.dict(os.environ, {"DLNA_PORT": "7000"}):
+            self.assertEqual(self.status("casting", "firewall lets tv in"), doctor.OK)
 
     def test_cast_service(self):
         self.write('BEAM_TV_tv="lg 192.0.2.10"\n')
