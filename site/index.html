@@ -28,18 +28,19 @@
 </script>
 <style>
 :root{
-  /* Beam's look: a dark room and one warm light.
-     The room is a warm near-black. The light is amber, the colour of a projector lamp and of an amber terminal.
-     Amber marks what you send: a command, the main button, a link's underline, focus. Everything is warm,
-     the pictures on the TV too: no blue anywhere. Display type is the reader's own terminal face; prose is their system sans.
-     No web fonts. The tokens, their contrast figures and the rules for using them are in docs/design.md. */
+  /* Beam's look: a dark room and one warm light, printed flat.
+     Two inks on a warm near-black page: amber for what you send, cream for what you read.
+     Flat fills only: no gradients, no glows, no shadows, no blue. The page is laid out like a terminal
+     session, with each command in the left margin and what it gives you beside it. Display type is the
+     reader's own terminal face; prose is their system sans. No web fonts.
+     The tokens, their contrast figures and the rules for using them are in docs/design.md. */
   /* the room: backgrounds, darkest first */
-  --pit:#060504; --room:#0E0C09; --wall:#15120F; --panel:#1C1915; --raise:#25221E;
+  --pit:#060504; --room:#0E0C09; --wall:#15120F; --raise:#25221E;
   --line:#322E2A; --line-2:#646059;
   /* text */
   --ink:#F4F0E7; --soft:#C6C0B7; --dim:#9D978F;
-  /* the light */
-  --beam:#FCBA43; --beam-hi:#FBE6B3; --beam-lo:#BB731B; --beam-rgb:252 186 67;
+  /* the light: the beam, the lit screen, and two more tones for flat pictures */
+  --beam:#FCBA43; --beam-hi:#FBE6B3; --beam-lo:#BB731B; --shade:#F0D08F;
   /* terminal output */
   --ok:#75D78D; --warn:#FB864D; --err:#F66D67;
   /* type */
@@ -48,177 +49,137 @@
   --t-12:.75rem; --t-13:.8125rem; --t-14:.875rem; --t-15:.9375rem; --t-16:1rem; --t-18:1.125rem;
   --t-lead:clamp(1.0625rem,.96rem + .4vw,1.1875rem);
   --t-h2:clamp(1.5rem,1.05rem + 1.7vw,2.125rem);
-  --t-h1:clamp(2.125rem,4.4vw + .2rem,3.625rem);
+  --t-h1:clamp(2.125rem,5.6vw,4.25rem);
   /* space: a 4px grid */
   --s-1:4px; --s-2:8px; --s-3:12px; --s-4:16px; --s-5:24px; --s-6:32px; --s-7:48px; --s-8:64px; --s-9:96px;
-  --max:1120px; --gut:clamp(16px,4vw,40px); --sec:clamp(48px,7.5vw,96px);
-  /* radius: controls, wells, cards */
-  --r-1:6px; --r-2:10px; --r-3:16px; --r-pill:999px;
-  /* shadow: what floats, and what the light lands on */
-  --float:0 24px 60px -24px rgb(0 0 0/.85);
-  --lit:0 0 84px -18px rgb(var(--beam-rgb)/.45);
+  --max:1120px; --gut:clamp(16px,4vw,40px); --sec:clamp(64px,9vw,128px); --rail:10.5rem;
+  /* corners: nearly square, and a pill for tags. Only the lit screen is round, as in the logo */
+  --r:3px; --r-pill:999px; --r-screen:clamp(12px,2.2vw,22px);
   color-scheme:dark;
 }
 *,*::before,*::after{box-sizing:border-box}
 html{scroll-behavior:smooth;scroll-padding-top:76px;-webkit-text-size-adjust:100%;text-size-adjust:100%}
-body{margin:0;background:radial-gradient(64rem 34rem at 84% -8rem,rgb(var(--beam-rgb)/.07),transparent 70%) no-repeat var(--room);color:var(--soft);font:var(--t-16)/1.6 var(--sans)}
+body{margin:0;background:var(--room);color:var(--soft);font:var(--t-16)/1.6 var(--sans)}
 h1,h2,h3{font-family:var(--mono);color:var(--ink);margin:0;text-wrap:balance}
 p,figure{margin:0}
 a{color:var(--ink);text-decoration-line:underline;text-decoration-color:var(--beam);text-decoration-thickness:1px;text-underline-offset:.22em}
 a:hover{color:var(--beam);text-decoration-thickness:2px}
 code,pre,kbd{font-family:var(--mono)}
 code{font-size:.88em;color:var(--ink)}
-kbd{font-size:.82em;color:var(--ink);border:1px solid var(--line-2);border-bottom-width:2px;border-radius:var(--r-1);padding:0 .4em}
+kbd{font-size:.82em;color:var(--ink);border:1px solid var(--line-2);border-bottom-width:2px;border-radius:var(--r);padding:0 .4em}
 img{display:block;max-width:100%;height:auto}
 ::selection{background:var(--beam);color:var(--room)}
-:focus-visible{outline:2px solid var(--beam);outline-offset:3px;border-radius:4px}
+:focus-visible{outline:2px solid var(--beam);outline-offset:3px;border-radius:2px}
 [hidden]{display:none!important}
 .wrap{max-width:calc(var(--max) + 2*var(--gut));margin-inline:auto;padding-inline:var(--gut)}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.skip{position:absolute;left:var(--s-3);top:-60px;z-index:30;background:var(--ink);color:var(--room);padding:var(--s-3) var(--s-4);border-radius:var(--r-1);font:600 var(--t-14) var(--mono)}
+.skip{position:absolute;left:var(--s-3);top:-60px;z-index:30;background:var(--ink);color:var(--room);padding:var(--s-3) var(--s-4);border-radius:var(--r);font:600 var(--t-14) var(--mono)}
 .skip:hover{color:var(--room)}
 .skip:focus{top:var(--s-3)}
+/* the pen: the few marks drawn by hand */
+.pen{fill:none;stroke:var(--beam);stroke-width:3;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
+.pen path{vector-effect:non-scaling-stroke}
 
 /* top bar */
-.top{position:sticky;top:0;z-index:20;background:var(--room);background:color-mix(in srgb,var(--room) 86%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.top{position:sticky;top:0;z-index:20;background:var(--room);border-bottom:1px solid var(--line)}
 .top .wrap{display:flex;align-items:center;gap:var(--s-1);height:56px}
 .brand{display:flex;align-items:center;gap:var(--s-3);margin-right:auto;color:var(--ink);text-decoration:none;font:700 1.0625rem var(--mono)}
 .brand:hover{color:var(--ink)}
 .brand img{width:28px;height:28px}
 .top nav{display:flex;gap:2px}
-.top nav a{padding:var(--s-2) var(--s-3);border-radius:var(--r-1);color:var(--soft);text-decoration:none;font:500 var(--t-13) var(--mono)}
+.top nav a{padding:var(--s-2) var(--s-3);border-radius:var(--r);color:var(--soft);text-decoration:none;font:500 var(--t-13) var(--mono)}
 .top nav a:hover{color:var(--ink);background:var(--raise)}
-.gh{display:inline-flex;align-items:center;gap:var(--s-2);margin-left:var(--s-2);padding:7px var(--s-3);border:1px solid var(--line-2);border-radius:var(--r-1);color:var(--ink);text-decoration:none;font:600 var(--t-13) var(--mono)}
+.gh{display:inline-flex;align-items:center;gap:var(--s-2);margin-left:var(--s-2);padding:7px var(--s-3);border:1px solid var(--line-2);border-radius:var(--r);color:var(--ink);text-decoration:none;font:600 var(--t-13) var(--mono)}
 .gh:hover{color:var(--ink);border-color:var(--beam)}
 @media(max-width:780px){.top nav a:not(.keep){display:none}}
 
-/* hero */
-.hero{padding:clamp(36px,6.5vw,84px) 0 clamp(44px,6.5vw,84px);overflow-x:clip}
-.hero .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:clamp(36px,5vw,72px);align-items:center}
-.eyebrow{font:500 var(--t-13) var(--mono);color:var(--dim);margin-bottom:var(--s-4)}
-h1{font-size:var(--t-h1);font-weight:700;line-height:1.04;letter-spacing:-.045em}
-h1 em{font-style:normal;color:var(--beam)}
-.lead{margin-top:var(--s-5);max-width:33em;font-size:var(--t-lead)}
-.get{container-type:inline-size;max-width:33rem;margin-top:var(--s-6);border:1px solid var(--line-2);border-radius:var(--r-2);background:var(--pit)}
-.get-row{display:grid;grid-template-columns:4.4rem minmax(0,1fr) auto;align-items:center;gap:var(--s-3);min-height:52px;padding:var(--s-2) var(--s-2) var(--s-2) var(--s-4)}
+/* the opening: the headline across the page, then what Beam is beside the logo drawn large */
+.hero{padding:clamp(40px,6vw,80px) 0 clamp(48px,7vw,88px);overflow-x:clip}
+h1{font-size:var(--t-h1);font-weight:700;line-height:1.08;letter-spacing:-.045em}
+.mark{position:relative;white-space:nowrap}
+.mark svg{position:absolute;left:-1%;bottom:-.2em;width:102%;height:.24em}
+.hero-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(32px,6vw,88px);align-items:start;margin-top:clamp(32px,4.5vw,56px)}
+.lead{font-size:var(--t-lead)}
+.maker{margin-top:var(--s-4);font-size:var(--t-15)}
+.get{container-type:inline-size;margin-top:var(--s-6);border-block:1px solid var(--line-2)}
+.get-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 var(--s-3);padding:var(--s-3) 0}
 .get-row+.get-row{border-top:1px solid var(--line)}
-.get .os{font:500 var(--t-12) var(--mono);color:var(--dim)}
-.get code{font-size:var(--t-14);white-space:nowrap;overflow-x:auto;scrollbar-width:none}
+.get .os{grid-column:1/-1;font:500 var(--t-12) var(--mono);color:var(--dim)}
+.get .os::before{content:"# "}
+.get code{font-size:min(var(--t-14),3.4cqw);white-space:nowrap;overflow-x:auto;scrollbar-width:none}
 .get code::before{content:"$ ";color:var(--beam)}
-.copy{min-width:4.7rem;min-height:32px;padding:var(--s-1) var(--s-3);border:1px solid var(--line-2);border-radius:var(--r-1);background:var(--raise);color:var(--ink);font:600 var(--t-12) var(--mono);cursor:pointer}
+.copy{min-width:4.7rem;min-height:32px;padding:var(--s-1) var(--s-3);border:1px solid var(--line-2);border-radius:var(--r);background:var(--raise);color:var(--ink);font:600 var(--t-12) var(--mono);cursor:pointer}
 .copy:hover{border-color:var(--beam)}
-.then{margin-top:var(--s-4);max-width:33rem;font-size:var(--t-15)}
+.then{margin-top:var(--s-4);font-size:var(--t-15)}
 .more-links{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-5);margin-top:var(--s-2);font:500 var(--t-13) var(--mono)}
-.more-links a,.works .more a,.takes a,footer a{padding:var(--s-1) 0}
-@media(max-width:960px){.hero .wrap{grid-template-columns:minmax(0,1fr)}}
-@container (max-width:27.5rem){
-  .get-row{grid-template-columns:minmax(0,1fr) auto;padding-left:var(--s-4)}
-  .get code{grid-column:1/-1;grid-row:2;padding-bottom:var(--s-1);font-size:min(var(--t-14),4cqw)}
+.more-links a,.works a,.takes a,footer a{padding:var(--s-1) 0}
+@media(max-width:960px){.hero-grid{grid-template-columns:minmax(0,1fr)}}
+@container (max-width:22rem){
+  .get .os{grid-column:1}
+  .get .copy{grid-area:1/2}
+  .get code{grid-area:2/1/3/-1;padding-top:var(--s-2);font-size:min(var(--t-14),4.4cqw)}
 }
 
-/* the demo, the logo drawn large: your computer, the beam, your TV */
-.stage{position:relative;isolation:isolate;display:grid;grid-template-columns:var(--tv-x) minmax(0,1fr);grid-template-rows:auto var(--gap) auto;--tv-x:27%;--gap:52px;--foot:34px;--src:9%}
-.stage::before{content:"";position:absolute;z-index:-1;inset:-18% -14% 20% 2%;background:radial-gradient(closest-side at 64% 42%,rgb(var(--beam-rgb)/.2),transparent);transition:opacity .6s;pointer-events:none}
-.beam{position:relative;grid-area:1/1/3/-1;z-index:1;filter:drop-shadow(0 0 26px rgb(var(--beam-rgb)/.28));opacity:.92;transition:opacity .6s;pointer-events:none}
-.beam::before{content:"";position:absolute;inset:0;background:linear-gradient(to top right,var(--beam) 4%,rgb(var(--beam-rgb)/.3) 72%);clip-path:polygon(var(--src) 100%,calc(var(--tv-x) + 9px) 8px,calc(100% - 9px) calc(100% - var(--gap) - var(--foot) - 8px))}
-.beam::after{content:"";position:absolute;left:var(--src);bottom:0;width:14px;height:14px;margin:0 0 -7px -7px;border-radius:50%;background:var(--ink);box-shadow:0 0 16px 3px rgb(var(--beam-rgb)/.7)}
+/* the demo, the logo drawn large: your computer, the beam, your TV. All of it flat */
+.stage{position:relative;isolation:isolate;display:grid;grid-template-columns:var(--tv-x) minmax(0,1fr);grid-template-rows:auto var(--gap) auto;--tv-x:22%;--gap:60px;--src:9%}
+.beam{position:relative;grid-area:1/1/3/-1;z-index:1;transition:opacity .5s;pointer-events:none}
+.beam::before{content:"";position:absolute;inset:0;background:var(--beam);clip-path:polygon(var(--src) 100%,calc(var(--tv-x) + 10px) 10px,calc(100% - 10px) calc(100% - var(--gap) - 10px))}
+.beam::after{content:"";position:absolute;left:var(--src);bottom:0;width:18px;height:18px;margin:0 0 -9px -9px;border-radius:50%;background:var(--ink)}
 .tv{position:relative;z-index:2;grid-area:1/2}
-.tv-frame{display:grid;aspect-ratio:16/9;padding:4px;border-radius:var(--r-3);background:linear-gradient(35deg,var(--beam),var(--beam-hi));box-shadow:var(--float),var(--lit);transition:filter .6s}
-.screen{position:relative;min-height:0;border-radius:calc(var(--r-3) - 4px);overflow:hidden;background:var(--pit);container-type:inline-size;
-  /* picture colours: used only inside the drawing of the TV */
-  --p-1:#2B2721; --p-2:#3A352E; --p-3:#5A5348; --p-dusk:#1C130C; --p-haze:#4A3020; --p-clay:#B98456; --p-sea:#3A2614; --p-hill:#2A1D10}
-.tv-foot{display:flex;justify-content:center;height:var(--foot)}
-.tv-foot i{width:20%;height:5px;margin-top:9px;border-radius:3px;background:var(--line-2)}
-.term{grid-area:3/1/4/-1;width:min(100%,27rem);border:1px solid var(--line-2);border-radius:var(--r-2);background:var(--pit);overflow:hidden;box-shadow:var(--float)}
+.screen{position:relative;aspect-ratio:16/9;border-radius:var(--r-screen);overflow:hidden;background:var(--beam-hi);transition:background-color .5s}
+.scn{position:absolute;inset:0;width:100%;height:100%;opacity:0;transition:opacity .4s}
+.scn .a{fill:var(--beam)} .scn .b{fill:var(--beam-lo)} .scn .h{fill:var(--beam-hi)} .scn .s{fill:var(--shade)} .scn .k{fill:var(--room)}
+.scn .o{fill:none;stroke:var(--room);stroke-width:2.5}
+.scn text{font:600 10px var(--mono)}
+.scn .sub{font:600 11px var(--sans)}
+.term{grid-area:3/1/4/-1;width:min(100%,27rem);border:1px solid var(--line-2);border-radius:var(--r);background:var(--pit);overflow:hidden}
 .term-bar{display:flex;align-items:center;justify-content:space-between;gap:var(--s-3);min-height:42px;padding:var(--s-1) 6px var(--s-1) var(--s-4);border-bottom:1px solid var(--line);font:500 var(--t-12) var(--mono);color:var(--dim)}
-.term-bar button{min-height:30px;padding:3px var(--s-3);border:1px solid var(--line-2);border-radius:var(--r-1);background:none;color:var(--soft);font:600 var(--t-12) var(--mono);cursor:pointer}
+.term-bar button{min-height:30px;padding:3px var(--s-3);border:1px solid var(--line-2);border-radius:var(--r);background:none;color:var(--soft);font:600 var(--t-12) var(--mono);cursor:pointer}
 .term-bar button:hover{color:var(--ink);border-color:var(--beam)}
 .cmds{position:relative;list-style:none;margin:0;padding:var(--s-2) var(--s-2) 3.5rem}
-.cmds button{display:block;width:100%;padding:var(--s-1) var(--s-2);border:0;border-radius:var(--r-1);background:none;color:var(--dim);font:500 var(--t-14)/1.5 var(--mono);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.cmds button{display:block;width:100%;padding:var(--s-1) var(--s-2);border:0;border-radius:var(--r);background:none;color:var(--dim);font:500 var(--t-14)/1.5 var(--mono);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 .cmds button::before{content:"$ ";color:var(--dim)}
 .cmds button:hover{color:var(--ink)}
 .cmds button[aria-current]{background:var(--raise);color:var(--ink)}
 .cmds button[aria-current]::before{color:var(--beam)}
 .cmds .c{position:absolute;left:var(--s-4);right:var(--s-4);bottom:9px;height:2.9em;padding-top:var(--s-2);border-top:1px solid var(--line);color:var(--dim);font-size:var(--t-12);line-height:1.4;white-space:normal;opacity:0;pointer-events:none}
 .cmds button[aria-current] .c{opacity:1}
-.stage-note{margin-top:var(--s-4);font:500 var(--t-12)/1.5 var(--mono);color:var(--dim);text-wrap:balance}
-.scn{position:absolute;inset:0;opacity:0;transition:opacity .5s}
+.stage-note{position:relative;margin-top:var(--s-5);padding-left:46px;max-width:27rem;font:500 var(--t-12)/1.5 var(--mono);color:var(--dim)}
+.stage-note svg{position:absolute;left:6px;top:-20px;width:30px;height:40px}
 .stage[data-step="0"] .s-home,.stage[data-step="1"] .s-cast,.stage[data-step="2"] .s-yt,.stage[data-step="3"] .s-yt,.stage[data-step="3"] .s-vol,.stage[data-step="4"] .s-ext{opacity:1}
-.stage[data-step="off"]::before{opacity:0}
-.stage[data-step="off"] .beam{opacity:.28}
-.stage[data-step="off"] .tv-frame{filter:grayscale(1) brightness(.42)}
-.stage.send .beam{animation:send .7s ease-out}
-@keyframes send{0%{opacity:.28}35%{opacity:1;filter:drop-shadow(0 0 30px rgb(var(--beam-rgb)/.5)) brightness(1.25)}100%{opacity:.92}}
-.s-home{padding:6cqw 6cqw 0;background:linear-gradient(160deg,var(--p-1),var(--room))}
-.s-home b{display:block;height:25cqw;border-radius:2cqw;background:linear-gradient(35deg,var(--beam-lo),var(--p-hill) 48%,var(--p-sea))}
-.s-home div{display:flex;gap:2.4cqw;margin-top:4.5cqw}
-.s-home i{flex:1;aspect-ratio:16/10;border-radius:1.6cqw;background:var(--p-2)}
-.s-home i:first-child{background:var(--p-3);outline:.6cqw solid var(--beam);outline-offset:.7cqw}
-.s-cast{background:linear-gradient(180deg,var(--p-dusk),var(--p-haze) 34%,var(--p-clay) 58%,var(--beam) 76%)}
-.s-cast b{position:absolute;left:60%;top:30%;width:15cqw;height:15cqw;border-radius:50%;background:var(--beam-hi);box-shadow:0 0 9cqw 2cqw rgb(var(--beam-rgb)/.35)}
-.s-cast i{position:absolute;left:-20%;right:10%;bottom:-20cqw;height:36cqw;border-radius:50%;background:var(--p-hill)}
-.s-cast i+i{left:25%;right:-30%;bottom:-25cqw;background:var(--wall)}
-.s-cast span{position:absolute;left:50%;bottom:8.5cqw;transform:translateX(-50%);padding:.8cqw 2.2cqw;border-radius:.8cqw;background:rgb(6 5 4/.82);color:#fff;font:600 3.5cqw/1.3 var(--sans);white-space:nowrap}
-.bar{position:absolute;left:5cqw;right:5cqw;bottom:4cqw;height:1cqw;border-radius:1cqw;background:rgb(255 255 255/.3)}
-.bar::before{content:"";display:block;width:42%;height:100%;border-radius:inherit;background:#fff}
-.s-yt{background:radial-gradient(circle at 50% 45%,var(--p-1),var(--pit) 72%)}
-.s-yt span{position:absolute;left:5cqw;top:4.5cqw;color:var(--ink);font:600 3.2cqw var(--mono)}
-.s-yt div{position:absolute;left:50%;top:47%;display:flex;align-items:flex-end;gap:2cqw;height:20cqw;transform:translate(-50%,-50%)}
-.s-yt div i{width:3.4cqw;border-radius:1cqw;background:linear-gradient(var(--beam-hi),var(--beam))}
-.s-yt .bar::before{width:28%}
-.s-yt .bar::after{content:"";position:absolute;left:28%;top:50%;width:2.8cqw;height:2.8cqw;border-radius:50%;background:#fff;transform:translate(-50%,-50%)}
-.s-vol{inset:auto 5cqw 8.5cqw auto;display:flex;align-items:center;gap:2.2cqw;padding:2cqw 3cqw;border-radius:2cqw;background:rgb(6 5 4/.86);color:#fff;font:600 3.2cqw var(--mono)}
-.s-vol i{position:relative;width:26cqw;height:1.2cqw;border-radius:1cqw;background:rgb(255 255 255/.28)}
-.s-vol i::before{content:"";position:absolute;inset:0 75% 0 0;border-radius:inherit;background:var(--beam)}
-.s-ext{display:grid;grid-template:2.8cqw 1fr/1.15fr 1fr;gap:1.6cqw;padding:2.2cqw;background:linear-gradient(140deg,var(--p-1),var(--room))}
-.s-ext b{grid-column:1/-1;border-radius:.8cqw;background:var(--p-2)}
-.s-ext div{border:.45cqw solid var(--line-2);border-radius:1.5cqw;background:var(--wall);padding:2.4cqw}
-.s-ext div:first-of-type{border-color:var(--beam)}
-.s-ext div i{display:block;height:1.3cqw;margin-bottom:1.9cqw;border-radius:1cqw;background:var(--p-3)}
-.s-ext div+div{background:linear-gradient(35deg,var(--p-sea),var(--p-clay))}
-.s-ext span{position:absolute;right:4.4cqw;bottom:4.2cqw;padding:.7cqw 1.8cqw;border-radius:.8cqw;background:rgb(6 5 4/.78);color:var(--ink);font:600 2.9cqw var(--mono)}
+.stage[data-step="off"] .screen{background:var(--raise)}
+.stage[data-step="off"] .beam{opacity:.2}
+.stage.send .beam{animation:send .6s ease-out}
+@keyframes send{0%{opacity:.2}45%{opacity:1}}
 @media(max-width:960px){.stage{max-width:34rem}}
-@media(max-width:520px){.stage{--tv-x:19%;--gap:40px;--src:8%}.beam::before{clip-path:polygon(var(--src) 100%,calc(var(--tv-x) + 8px) 8px,calc(100% - 8px) calc(100% - var(--gap) - var(--foot) - 8px))}.term{width:100%}}
+@media(max-width:520px){.stage{--tv-x:14%;--gap:44px;--src:8%}.term{width:100%}}
 
-/* what it works with */
-.works{border-top:1px solid var(--line);background:var(--wall)}
-.works ul{display:grid;grid-template-columns:1fr 1fr 1.7fr 1fr .8fr auto;margin:0;padding:0;list-style:none}
-.works .more{align-self:center;font:500 var(--t-13) var(--mono)}
-.works li{padding:var(--s-4) var(--s-4) var(--s-4) 0;font-size:var(--t-14);line-height:1.45;color:var(--dim)}
-.works li+li{padding-left:var(--s-4);border-left:1px solid var(--line)}
-.works b{display:block;margin-bottom:2px;color:var(--ink);font:700 var(--t-14)/1.4 var(--mono)}
-@media(max-width:900px){
-  .works ul{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .works li,.works li+li{padding:var(--s-3) var(--s-3) var(--s-3) 0;border-left:0;border-bottom:1px solid var(--line)}
-  .works li:nth-child(3){grid-column:1/-1}
-  .works li.more{grid-column:1/-1;border-bottom:0}
-}
+/* what it works with: a sentence, not a grid */
+.works p{padding:var(--s-5) 0;border-block:1px solid var(--line-2);font-size:var(--t-18)}
+.works b{color:var(--ink);font-weight:600}
+.works a{white-space:nowrap;font:500 var(--t-14) var(--mono)}
 
-/* sections */
-.sec{padding:var(--sec) 0;border-top:1px solid var(--line)}
-.head{max-width:43rem;margin-bottom:clamp(var(--s-6),4vw,var(--s-7))}
-.cmd{margin-bottom:var(--s-3);color:var(--beam);font:500 var(--t-13) var(--mono);overflow-wrap:anywhere}
+/* sections: the command in the left margin, what it gives you beside it */
+.sec{padding-top:var(--sec)}
+.sess{display:grid;grid-template-columns:var(--rail) minmax(0,1fr);column-gap:var(--s-6);align-items:baseline}
+.cmd{color:var(--beam);font:500 var(--t-13)/1.5 var(--mono);overflow-wrap:anywhere}
 .cmd::before{content:"$ ";color:var(--dim)}
+.out{grid-column:2;min-width:0}
+.wide{grid-column:1/-1;min-width:0}
 h2{font-size:var(--t-h2);font-weight:700;line-height:1.14;letter-spacing:-.035em}
-.lede{margin-top:var(--s-3);font-size:var(--t-18)}
+.lede{margin-top:var(--s-3);max-width:42rem;font-size:var(--t-18)}
 h3{font-size:var(--t-16);font-weight:700;line-height:1.35}
-.cols{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6.4fr);gap:clamp(var(--s-5),5vw,var(--s-8));align-items:start}
-.cols>.shots{order:2}
-.cols.flip{grid-template-columns:minmax(0,6.4fr) minmax(0,5fr)}
-.cols.flip>.shots{order:0}
-@media(max-width:900px){.cols,.cols.flip{grid-template-columns:minmax(0,1fr)}.cols>.shots{order:0}}
+@media(max-width:900px){.sess{grid-template-columns:minmax(0,1fr)}.out{grid-column:1}.cmd{margin-bottom:var(--s-3)}}
 .facts{margin:0;padding:0;list-style:none}
 .facts li{padding:var(--s-4) 0;border-top:1px solid var(--line)}
 .facts h3{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:var(--s-1) var(--s-3)}
 .facts p{margin-top:var(--s-1)}
-.tag{padding:1px var(--s-2);border:1px solid var(--line);border-radius:var(--r-pill);color:var(--dim);font:500 var(--t-12) var(--mono);letter-spacing:0;white-space:nowrap}
-.scope{padding-top:var(--s-4);border-top:1px solid var(--line);font-size:var(--t-15);color:var(--dim)}
+.tag{padding:1px var(--s-2);border:1px solid var(--line-2);border-radius:var(--r-pill);color:var(--dim);font:500 var(--t-12) var(--mono);letter-spacing:0;white-space:nowrap}
+.scope{margin-top:var(--s-5);max-width:46rem;font-size:var(--t-15);color:var(--dim)}
 
-/* screenshots */
-.shots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(var(--s-3),2vw,var(--s-5));padding:clamp(var(--s-3),2.4vw,var(--s-5));border:1px solid var(--line);border-radius:var(--r-3);background:var(--wall)}
-.shots.one{grid-template-columns:minmax(0,1fr)}
-figcaption{margin-top:var(--s-3);color:var(--dim);font:500 var(--t-12)/1.45 var(--mono);text-align:center}
-.shot{border-radius:var(--r-2);overflow:hidden}
+/* screenshots: the real windows, set on the page without a frame */
+figcaption{margin-top:var(--s-3);color:var(--dim);font:500 var(--t-12)/1.45 var(--mono)}
+.shot{border-radius:var(--r);overflow:hidden}
 .shot img{width:100%}
 .crop{overflow:hidden}
 .crop img{max-width:none}
@@ -226,70 +187,95 @@ figcaption{margin-top:var(--s-3);color:var(--dim);font:500 var(--t-12)/1.45 var(
 .crop.remote img{width:128%;margin:-9.5% 0 0 -14%}
 .crop.cast{aspect-ratio:900/512}
 .crop.cast img{width:112.444%;margin:-4.222% 0 0 -6.222%}
-.gif-toggle{display:block;min-height:26px;margin:var(--s-2) auto 0;padding:2px var(--s-2);border:1px solid var(--line-2);border-radius:var(--r-1);background:none;color:var(--soft);font:600 var(--t-12) var(--mono);cursor:pointer}
+.gif-toggle{display:block;min-height:26px;margin-top:var(--s-2);padding:2px var(--s-2);border:1px solid var(--line-2);border-radius:var(--r);background:none;color:var(--soft);font:600 var(--t-12) var(--mono);cursor:pointer}
 .gif-toggle:hover{color:var(--ink);border-color:var(--beam)}
-.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s-5);margin-top:clamp(var(--s-6),4vw,var(--s-7))}
-.box{padding:clamp(var(--s-4),2.6vw,var(--s-5));border:1px solid var(--line);border-radius:var(--r-3);background:var(--wall)}
-.box p{margin-top:var(--s-2)}
-.box .code{margin-top:var(--s-4)}
-.box.mac{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,210px);gap:var(--s-5);align-items:center}
-.box.mac img{border-radius:var(--r-2)}
-@media(max-width:900px){.pair{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:520px){.box.mac{grid-template-columns:minmax(0,1fr)}.box.mac figure{max-width:260px}}
+.remote-row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:clamp(var(--s-5),5vw,var(--s-8));align-items:start;margin-top:var(--s-7)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s-5);align-items:start}
+.two figure{position:relative}
+.two figure+figure{margin-top:var(--s-8)}
+.note{position:absolute;right:100%;top:0;width:7.5rem;margin:118% var(--s-5) 0 0;color:var(--ink);font:500 var(--t-12)/1.4 var(--mono);text-align:right}
+.note svg{position:absolute;left:100%;top:-10px;width:104px;height:40px;margin-left:var(--s-2)}
+.desks{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:clamp(var(--s-6),5vw,var(--s-8));align-items:start;margin-top:var(--s-8)}
+.desk p{margin-top:var(--s-2)}
+.desk figure{margin-top:var(--s-5)}
+.desk .code{margin-top:var(--s-5)}
+.panels{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--s-4);align-items:start}
+.panels figure+figure{margin-top:var(--s-7)}
+.desk.mac figure{max-width:15rem}
+.pile{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));align-items:start;margin-top:var(--s-7)}
+.pile .under{grid-column:1/10;grid-row:1}
+.pile .over{grid-column:7/13;grid-row:1;margin-top:42%}
+.facts.split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:clamp(var(--s-5),5vw,var(--s-8));margin-top:var(--s-7)}
+@media(max-width:900px){
+  .remote-row,.desks{grid-template-columns:minmax(0,1fr)}
+  .note{display:none}
+  .facts.split{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:600px){
+  .pile{display:block}
+  .pile .over{margin:var(--s-5) 0 0 12%}
+  .panels figure+figure{margin-top:var(--s-5)}
+}
 
-/* code */
-.code{border:1px solid var(--line);border-radius:var(--r-2);background:var(--pit);overflow:hidden}
-.code-top{display:flex;align-items:center;justify-content:space-between;gap:var(--s-3);min-height:44px;padding:var(--s-1) 6px var(--s-1) var(--s-4);border-bottom:1px solid var(--line);color:var(--dim);font:500 var(--t-12) var(--mono)}
-.code pre{margin:0;padding:var(--s-3) var(--s-4) var(--s-4);overflow-x:auto;color:var(--ink);font-size:var(--t-13);line-height:1.7}
+/* code: a file is a flat label; a terminal is a dark well with an edge */
+.code{border-radius:var(--r);background:var(--wall);overflow:hidden}
+.code-top{display:flex;align-items:center;justify-content:space-between;gap:var(--s-3);min-height:40px;padding:var(--s-1) var(--s-1) 0 var(--s-4);color:var(--dim);font:500 var(--t-12) var(--mono)}
+.code pre{margin:0;padding:var(--s-2) var(--s-4) var(--s-4);overflow-x:auto;color:var(--ink);font-size:var(--t-13);line-height:1.7}
+.code.session{border:1px solid var(--line-2);background:var(--pit)}
 .code .c{color:var(--dim)}
 .code .p{color:var(--beam);user-select:none}
 .code .ok{color:var(--ok)}
 .code .warn{color:var(--warn)}
 .code .err{color:var(--err)}
-.trio{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1fr) minmax(0,1.42fr);gap:var(--s-4)}
+.trio{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1fr) minmax(0,1.42fr);gap:var(--s-4);margin-top:var(--s-7)}
 .trio>div{display:grid;grid-row:span 2;grid-template-rows:subgrid;gap:var(--s-3)}
 .trio>div>p{font-size:var(--t-15)}
 @media(max-width:980px){.trio{grid-template-columns:minmax(0,1fr)}.trio>div+div{margin-top:var(--s-2)}}
-.tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 clamp(var(--s-5),4vw,var(--s-7));margin:clamp(var(--s-6),4vw,var(--s-7)) 0 0}
+.more{margin-top:var(--s-5);max-width:46rem}
+.tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 clamp(var(--s-5),4vw,var(--s-7));margin:var(--s-7) 0 0}
 .tools div{display:grid;grid-template-columns:6.6rem minmax(0,1fr);gap:var(--s-3);padding:var(--s-3) 0;border-top:1px solid var(--line)}
 .tools dt{color:var(--beam);font:600 var(--t-14)/1.85 var(--mono)}
 .tools dd{margin:0}
 @media(max-width:760px){.tools{grid-template-columns:minmax(0,1fr)}}
 
 /* wireless screen */
-.modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--s-5)}
-.mode{padding:var(--s-5);border:1px solid var(--line);border-radius:var(--r-3);background:var(--wall)}
+.modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--s-6);margin-top:var(--s-7)}
+.mode,.takes{padding-top:var(--s-5);border-top:1px solid var(--line-2)}
 .mode p{margin-top:var(--s-2)}
 .mode .needs{color:var(--dim);font-size:var(--t-14)}
 .mons{display:flex;align-items:flex-end;gap:var(--s-3);margin-bottom:var(--s-5);color:var(--dim);font:700 var(--t-18) var(--mono)}
 .mons span{align-self:center}
-.mon{display:flex;padding:5px;border:2px solid var(--line-2);border-radius:var(--r-1);background:var(--pit)}
-.mon.lap{flex:0 1 30%;max-width:96px;aspect-ratio:16/10}
-.mon.big{flex:0 1 55%;max-width:176px;aspect-ratio:16/9;border-color:var(--beam)}
-.mon i{flex:1;border-radius:3px;background:linear-gradient(35deg,var(--beam-lo),var(--beam))}
-.mon i.b{background:linear-gradient(35deg,var(--raise),var(--beam-lo))}
+.mon{position:relative;border-radius:var(--r);background:var(--beam)}
+.mon.lap{flex:0 1 30%;max-width:84px;aspect-ratio:16/10;margin:0 8px 6px}
+.mon.lap::after{content:"";position:absolute;inset:auto -8px -6px;height:3px;border-radius:2px;background:var(--ink)}
+.mon.big{flex:0 1 55%;max-width:168px;aspect-ratio:16/9;border-radius:8px}
+.mon.other{background:var(--beam-hi)}
 .takes ul{margin:0;padding:0;list-style:none}
 .takes li{padding:var(--s-3) 0;border-top:1px solid var(--line);font-size:var(--t-15)}
-.takes h3{margin-bottom:var(--s-3)}
+.takes li:first-child{border-top:0;padding-top:var(--s-2)}
 @media(max-width:900px){.modes{grid-template-columns:minmax(0,1fr)}}
 
-/* TVs */
+/* TVs: a table set like a printed one, with rules and no box */
 .pick{display:none}
-.tbl{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r-3);background:var(--wall)}
+.compat{margin-top:var(--s-7)}
+.tbl{overflow-x:auto;border-top:2px solid var(--ink);border-bottom:1px solid var(--line-2)}
 table{width:100%;min-width:940px;border-collapse:collapse;font-size:var(--t-15);line-height:1.45}
-th,td{padding:var(--s-3) var(--s-4);border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
-thead th{background:var(--panel);color:var(--soft);font:600 var(--t-12)/1.4 var(--mono)}
+th,td{padding:var(--s-3) var(--s-4) var(--s-3) 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+thead th{border-bottom-color:var(--line-2);color:var(--soft);font:600 var(--t-12)/1.4 var(--mono)}
 tbody th{width:27%;color:var(--ink);font-weight:500}
 tbody tr:last-child>*{border-bottom:0}
 td.y{color:var(--ok);font-weight:600}
 td.p{color:var(--ink)}
 td.n{color:var(--dim)}
-td.need{width:22%;color:var(--soft);font-size:var(--t-14)}
-.notes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s-3) clamp(var(--s-5),4vw,var(--s-7));margin-top:var(--s-5);font-size:var(--t-15)}
+td.need{width:22%;padding-right:0;color:var(--soft);font-size:var(--t-14)}
+.honest{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:clamp(var(--s-6),5vw,var(--s-8));align-items:start;margin-top:var(--s-7)}
+.nots{margin:var(--s-3) 0 0;padding:0;list-style:none}
+.nots li{padding:var(--s-3) 0;border-top:1px solid var(--line);font-size:var(--t-15)}
+.honest p{margin-top:var(--s-3);font-size:var(--t-15)}
 @media(max-width:900px){
-  .notes{grid-template-columns:minmax(0,1fr)}
-  tbody th,thead th:first-child{position:sticky;left:0;z-index:1;width:auto;min-width:9.5rem;max-width:42vw;background:var(--wall);box-shadow:1px 0 0 var(--line)}
-  thead th:first-child{background:var(--panel)}
+  .honest{grid-template-columns:minmax(0,1fr)}
+  tbody th,thead th:first-child{position:sticky;left:0;z-index:1;width:auto;min-width:9.5rem;max-width:42vw;background:var(--room)}
+  tbody th::after,thead th:first-child::after{content:"";position:absolute;inset:0 0 0 auto;width:1px;background:var(--line)}
   @supports selector(:has(a)){
     .pick{display:flex;flex-wrap:wrap;gap:var(--s-2);margin:0 0 var(--s-4);padding:0;border:0}
     .pick label{position:relative;cursor:pointer}
@@ -309,21 +295,22 @@ td.need{width:22%;color:var(--soft);font-size:var(--t-14)}
 }
 
 /* install */
-.install{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,4.4fr);gap:clamp(var(--s-6),4.5vw,var(--s-8));align-items:start}
-.ways{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s-5)}
+.install{display:grid;grid-template-columns:minmax(0,1fr) 15rem;gap:var(--s-7);align-items:start;margin-top:var(--s-7)}
+.ways{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s-6)}
 .way h3{margin-bottom:var(--s-3)}
 .way p{margin-top:var(--s-3);font-size:var(--t-15)}
+.needs-list{padding-top:var(--s-1)}
 .needs-list dl{margin:0}
 .needs-list h3{margin-bottom:var(--s-3)}
 .needs-list div{padding:var(--s-3) 0;border-top:1px solid var(--line)}
 .needs-list dt{color:var(--ink);font:600 var(--t-13) var(--mono)}
 .needs-list dd{margin:var(--s-1) 0 0;font-size:var(--t-15)}
-.first{margin-top:clamp(var(--s-6),4.5vw,var(--s-7))}
+.first{margin-top:var(--s-7)}
 .first>p{margin-top:var(--s-3);max-width:46rem;font-size:var(--t-15)}
 @media(max-width:900px){.install{grid-template-columns:minmax(0,1fr)}}
 
 /* network */
-.net{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 clamp(var(--s-5),4vw,var(--s-7));margin:0}
+.net{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 clamp(var(--s-5),4vw,var(--s-7));margin:var(--s-7) 0 0}
 .net div{padding:var(--s-4) 0;border-top:1px solid var(--line)}
 .net dt{color:var(--ink);font:600 var(--t-14) var(--mono)}
 .net dd{margin:var(--s-1) 0 0}
@@ -331,15 +318,14 @@ td.need{width:22%;color:var(--soft);font-size:var(--t-14)}
 @media(max-width:760px){.net{grid-template-columns:minmax(0,1fr)}}
 
 /* closing */
-.end{padding:clamp(var(--s-7),7vw,84px) 0;border-top:1px solid var(--line);background:radial-gradient(40rem 20rem at 50% 120%,rgb(var(--beam-rgb)/.1),transparent 70%) no-repeat var(--wall)}
-.end .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s-5) var(--s-7)}
-.end p{margin-top:var(--s-3);max-width:34rem;font-size:var(--t-18)}
-.btns{display:flex;flex-wrap:wrap;gap:var(--s-3)}
-.btn{display:inline-flex;align-items:center;gap:var(--s-2);min-height:46px;padding:0 var(--s-5);border:1px solid var(--line-2);border-radius:var(--r-1);color:var(--ink);text-decoration:none;font:600 var(--t-14) var(--mono)}
+.end{margin-top:var(--sec);padding:var(--s-8) 0 var(--s-9);border-top:1px solid var(--line-2)}
+.end p{margin-top:var(--s-3);max-width:38rem;font-size:var(--t-18)}
+.btns{display:flex;flex-wrap:wrap;gap:var(--s-3);margin-top:var(--s-6)}
+.btn{display:inline-flex;align-items:center;gap:var(--s-2);min-height:46px;padding:0 var(--s-5);border:1px solid var(--line-2);border-radius:var(--r);color:var(--ink);text-decoration:none;font:600 var(--t-14) var(--mono)}
 .btn:hover{color:var(--ink);border-color:var(--beam)}
 .btn.go{border-color:transparent;background:var(--beam);color:var(--room)}
 .btn.go:hover{background:var(--beam-hi);color:var(--room)}
-footer{padding:var(--s-6) 0;border-top:1px solid var(--line);color:var(--dim);font-size:var(--t-14)}
+footer{padding:var(--s-5) 0 var(--s-6);border-top:1px solid var(--line);color:var(--dim);font-size:var(--t-14)}
 footer .wrap{display:flex;flex-wrap:wrap;gap:var(--s-3) var(--s-5);align-items:center}
 footer span{margin-right:auto}
 footer a{color:var(--soft)}
@@ -362,10 +348,11 @@ footer a{color:var(--soft)}
 
 <main id="main">
 <section class="hero" id="top"><div class="wrap">
-  <div>
-    <p class="eyebrow">Open source · MIT · Linux and macOS · <a href="#agents">Ready for AI agents</a></p>
-    <h1>Your computer is <em>the remote.</em></h1>
-    <p class="lead">Control LG, Samsung and Android TVs from the terminal, the Omarchy bar, the Mac menu bar, or by asking an AI agent. Cast video files with subtitles, play YouTube, set the volume on a Sonos, and on Linux use an LG TV as a wireless 4K monitor. It talks to the TV over your home network, with no phone app in between.</p>
+  <h1>Your computer is <span class="mark">the remote.<svg class="pen" viewBox="0 0 300 16" preserveAspectRatio="none" aria-hidden="true"><path d="M3 8.5C36 4.5 84 11 130 7S216 3.5 297 7.5"/><path d="M291 13.5C238 10.5 186 14.5 118 12"/></svg></span></h1>
+  <div class="hero-grid">
+    <div>
+      <p class="lead">Beam controls LG, Samsung and Android TVs from the terminal, the Omarchy bar, the Mac menu bar, or <a href="#agents">by asking an AI agent</a>. It casts video files with their subtitles, plays YouTube, sets the volume on a Sonos, and on Linux uses an LG TV as a wireless 4K monitor. It talks to the TV over your home network, with no phone app in between.</p>
+      <p class="maker">I build and test it on an LG webOS TV, with an Intel Arc laptop on Omarchy. The Android TV support is new, and Roku and Fire TV are next. It is free and open source, under the MIT license.</p>
     <div class="get">
       <div class="get-row">
         <span class="os">macOS</span>
@@ -378,23 +365,22 @@ footer a{color:var(--soft)}
         <button class="copy" type="button" data-copy="get-aur" aria-label="Copy the AUR command" hidden>Copy</button>
       </div>
     </div>
-    <p class="then">Then <code>beam setup</code> finds your TVs in about 3 seconds.</p>
-    <p class="more-links"><a href="#install">Other Linux, the Mac app, what it needs</a><a href="https://github.com/eyadsibai/beam-tv">Source on GitHub</a></p>
-  </div>
+      <p class="then">Then <code>beam setup</code> finds your TVs in about 3 seconds.</p>
+      <p class="more-links"><a href="#install">Other Linux, the Mac app, what it needs</a><a href="https://github.com/eyadsibai/beam-tv">Source on GitHub</a></p>
+    </div>
 
-  <div>
-    <div class="stage" id="demo" data-step="0">
-      <div class="beam" aria-hidden="true"></div>
-      <div class="tv" aria-hidden="true">
-        <div class="tv-frame"><div class="screen">
-          <div class="scn s-home"><b></b><div><i></i><i></i><i></i><i></i><i></i></div></div>
-          <div class="scn s-cast"><b></b><i></i><i></i><span>Subtitles from movie.srt</span><div class="bar"></div></div>
-          <div class="scn s-yt"><span>YouTube · dQw4w9WgXcQ</span><div><i style="height:45%"></i><i style="height:80%"></i><i style="height:100%"></i><i style="height:60%"></i><i style="height:85%"></i><i style="height:35%"></i></div><p class="bar"></p></div>
-          <div class="scn s-vol">Volume<i></i>25</div>
-          <div class="scn s-ext"><b></b><div><i style="width:70%"></i><i style="width:92%"></i><i style="width:55%"></i><i style="width:80%"></i><i style="width:40%"></i></div><div></div><span>TV · 3840x2160@60</span></div>
-        </div></div>
-        <div class="tv-foot"><i></i></div>
-      </div>
+    <div>
+      <div class="stage" id="demo" data-step="0">
+        <div class="beam" aria-hidden="true"></div>
+        <div class="tv" aria-hidden="true">
+          <div class="screen">
+            <svg class="scn s-home" viewBox="0 0 320 180"><rect class="b" x="18" y="18" width="284" height="84" rx="5"/><rect class="h" x="30" y="72" width="96" height="7" rx="2"/><rect class="s" x="30" y="85" width="58" height="5" rx="2"/><rect class="o" x="14" y="112" width="58" height="42" rx="6"/><rect class="a" x="18" y="116" width="50" height="34" rx="3"/><rect class="s" x="76.5" y="116" width="50" height="34" rx="3"/><rect class="s" x="135" y="116" width="50" height="34" rx="3"/><rect class="s" x="193.5" y="116" width="50" height="34" rx="3"/><rect class="s" x="252" y="116" width="50" height="34" rx="3"/></svg>
+            <svg class="scn s-cast" viewBox="0 0 320 180"><circle class="a" cx="214" cy="68" r="28"/><ellipse class="s" cx="92" cy="180" rx="214" ry="64"/><ellipse class="b" cx="266" cy="198" rx="204" ry="62"/><rect class="k" x="88" y="110" width="144" height="21" rx="3"/><text class="h sub" x="160" y="124.5" text-anchor="middle">Subtitles from movie.srt</text><rect class="k" x="18" y="159" width="284" height="4" rx="2"/><circle class="k" cx="137" cy="161" r="7"/><circle class="h" cx="137" cy="161" r="3"/></svg>
+            <svg class="scn s-yt" viewBox="0 0 320 180"><text class="k" x="18" y="29">YouTube · dQw4w9WgXcQ</text><rect class="k" x="104" y="90.5" width="12" height="31.5" rx="3"/><rect class="k" x="124" y="66" width="12" height="56" rx="3"/><rect class="k" x="144" y="52" width="12" height="70" rx="3"/><rect class="k" x="164" y="80" width="12" height="42" rx="3"/><rect class="k" x="184" y="62.5" width="12" height="59.5" rx="3"/><rect class="k" x="204" y="97.5" width="12" height="24.5" rx="3"/><rect class="s" x="18" y="156" width="284" height="4" rx="2"/><rect class="k" x="18" y="156" width="80" height="4" rx="2"/><circle class="k" cx="98" cy="158" r="6"/></svg>
+            <svg class="scn s-vol" viewBox="0 0 320 180"><rect class="k" x="170" y="112" width="132" height="28" rx="4"/><text class="h" x="181" y="129.5">Volume</text><rect class="b" x="228" y="124" width="44" height="4" rx="2"/><rect class="a" x="228" y="124" width="11" height="4" rx="2"/><text class="h" x="280" y="129.5">25</text></svg>
+            <svg class="scn s-ext" viewBox="0 0 320 180"><rect class="s" x="10" y="10" width="300" height="10" rx="2"/><rect class="o" x="11.5" y="29.5" width="155" height="139" rx="5"/><rect class="b" x="24" y="44" width="91" height="5" rx="2"/><rect class="b" x="24" y="58" width="120" height="5" rx="2"/><rect class="b" x="24" y="72" width="72" height="5" rx="2"/><rect class="b" x="24" y="86" width="104" height="5" rx="2"/><rect class="b" x="24" y="100" width="52" height="5" rx="2"/><rect class="a" x="178" y="28" width="132" height="142" rx="5"/><circle class="h" cx="262" cy="70" r="15"/><rect class="k" x="196" y="144" width="106" height="18" rx="3"/><text class="h" x="249" y="156.5" text-anchor="middle">TV · 3840x2160@60</text></svg>
+          </div>
+        </div>
       <div class="term">
         <div class="term-bar"><span>your computer</span><button type="button" id="demo-toggle" hidden>Pause</button></div>
         <ol class="cmds" aria-label="Example commands. Pick one to see it on the drawing of a TV.">
@@ -405,136 +391,130 @@ footer a{color:var(--soft)}
           <li><button type="button">beam screen extend <span class="c"># make it a wireless 4K monitor</span></button></li>
         </ol>
       </div>
+      </div>
+      <p class="stage-note"><svg class="pen" viewBox="0 0 30 40" aria-hidden="true"><path d="M26 36C12 34 5 22 8 5"/><path d="M8 5L3 15M8 5L17 11"/></svg>The commands are real, the TV is a drawing. Pick one to see what it does.</p>
     </div>
-    <p class="stage-note">The commands are real, the TV is a drawing. Pick one to see what it does.</p>
   </div>
 </div></section>
 
 <section class="works" aria-label="What Beam works with"><div class="wrap">
-  <ul>
-    <li><b>LG webOS</b>2014 and newer</li>
-    <li><b>Samsung Tizen</b>2016 and newer</li>
-    <li><b>Android TV, Google TV</b>Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield</li>
-    <li><b>Other DLNA TVs</b>Casting</li>
-    <li><b>Sonos</b>Volume</li>
-    <li class="more"><a href="#tvs">What works on each TV</a></li>
-  </ul>
+  <p>It works with <b>LG webOS</b> TVs from 2014 on, <b>Samsung Tizen</b> from 2016 on, and <b>Android TV and Google TV</b>: Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield. It casts to <b>other DLNA TVs</b>, and sets the volume on a <b>Sonos</b>. <a href="#tvs">What works on each TV</a></p>
 </div></section>
 
-<section class="sec" id="remote"><div class="wrap">
-  <div class="head">
-    <p class="cmd">omarchy-shell eyad.beam remote</p>
+<section class="sec" id="remote"><div class="wrap sess">
+  <p class="cmd">omarchy-shell eyad.beam remote</p>
+  <div class="out">
     <h2>A full remote, driven by your keyboard</h2>
     <p class="lede">The same remote window on both desktops, and one in the terminal. Arrow keys drive the round D-pad, and <kbd>?</kbd> lists every key.</p>
-  </div>
-  <div class="cols">
-    <div class="shots">
-      <figure>
-        <div class="shot">
-          <picture>
-            <source media="(prefers-reduced-motion: reduce)" srcset="img/remote-still.png">
-            <img id="remote-gif" src="assets/remote.gif" data-anim="assets/remote.gif" data-still="img/remote-still.png" width="400" height="678" loading="lazy" decoding="async" alt="The remote on Omarchy: arrow keys light the round D-pad, the touchpad turns on, and ? lists every key">
-          </picture>
-        </div>
-        <figcaption>Linux: the Omarchy bar's remote <button class="gif-toggle" type="button" id="gif-toggle" hidden>Pause</button></figcaption>
-      </figure>
-      <figure>
-        <div class="shot crop remote"><img src="assets/mac-remote.png" width="512" height="786" loading="lazy" decoding="async" alt="The same remote in the Mac app: scenes, a YouTube search box, the touchpad, app buttons and a round D-pad"></div>
-        <figcaption>macOS: the menu-bar app's remote</figcaption>
-      </figure>
-    </div>
-    <div>
+    <div class="remote-row">
+      <div class="two">
+        <figure>
+          <div class="shot">
+            <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcset="img/remote-still.png">
+              <img id="remote-gif" src="assets/remote.gif" data-anim="assets/remote.gif" data-still="img/remote-still.png" width="400" height="678" loading="lazy" decoding="async" alt="The remote on Omarchy: arrow keys light the round D-pad, the touchpad turns on, and ? lists every key">
+            </picture>
+          </div>
+          <figcaption>Linux: the Omarchy bar's remote <button class="gif-toggle" type="button" id="gif-toggle" hidden>Pause</button></figcaption>
+          <p class="note" aria-hidden="true">the arrow keys drive this<svg class="pen" viewBox="0 0 104 40"><path d="M3 22C30 8 66 7 98 20"/><path d="M98 20L85 20.5M98 20L92 8.5"/></svg></p>
+        </figure>
+        <figure>
+          <div class="shot crop remote"><img src="assets/mac-remote.png" width="512" height="786" loading="lazy" decoding="async" alt="The same remote in the Mac app: scenes, a YouTube search box, the touchpad, app buttons and a round D-pad"></div>
+          <figcaption>macOS: the menu-bar app's remote</figcaption>
+        </figure>
+      </div>
       <ul class="facts">
         <li><h3>A touchpad for the TV's pointer <span class="tag"><span class="vh">Works with </span>LG</span></h3><p>Drag to move, click to select.</p></li>
         <li><h3>Type on the TV from a real keyboard <span class="tag"><span class="vh">Works with </span>LG · Android TV</span></h3><p>Into the TV's search boxes. On LG it also types on Plex's, Prime Video's and Shahid's own on-screen letter grids, in English and Arabic.</p></li>
         <li><h3>YouTube <span class="tag"><span class="vh">Works with </span>LG · Samsung · Android TV</span></h3><p>Play any video on the TV. The remote window searches YouTube, and on LG you also get the live position and seeking.</p></li>
         <li><h3>See the TV's screen from your desk <span class="tag"><span class="vh">Works with </span>LG</span></h3><p><code>beam tv shot</code> saves a screenshot of the TV. <code>beam tv peek</code> opens a window that follows it at about two frames a second. Protected video shows black.</p></li>
       </ul>
-      <p class="scope">Power, inputs, apps and keys work on LG, Samsung and Android TV, each with a remote in the terminal. On the Omarchy bar, the remote window works with LG (touchpad too) and Android TV (keys and typing).</p>
     </div>
-  </div>
-  <div class="pair">
-    <div class="box">
-      <h3>On the Omarchy bar</h3>
-      <p>A bar widget with a floating remote and a caster, plus a TV submenu in the Omarchy menu. While something plays on the TV, your keyboard's media keys control it. In English and Arabic.</p>
-      <div class="code">
-        <div class="code-top"><span>~/.config/hypr/bindings.lua</span></div>
-        <pre>o.bind("SUPER + SHIFT + R", "TV remote",
+    <p class="scope">Power, inputs, apps and keys work on LG, Samsung and Android TV, each with a remote in the terminal. On the Omarchy bar, the remote window works with LG (touchpad too) and Android TV (keys and typing).</p>
+    <div class="desks">
+      <div class="desk">
+        <h3>On the Omarchy bar</h3>
+        <p>A bar widget: power, the TV switcher, the Sonos volume and the wireless screen, with a floating remote and a caster, plus a TV submenu in the Omarchy menu. While something plays on the TV, your keyboard's media keys control it. In English and Arabic, right to left.</p>
+        <div class="panels">
+          <figure><img src="assets/omarchy-panel.png" width="607" height="478" loading="lazy" decoding="async" alt="Beam's panel on the Omarchy bar: the TV is on with Netflix, a switcher for two TVs, the Sonos volume, the TV as a wireless screen, and the way into the remote"><figcaption>The panel on the bar</figcaption></figure>
+          <figure><img src="assets/omarchy-panel-ar.png" width="610" height="515" loading="lazy" decoding="async" alt="The same panel in Arabic, laid out right to left"><figcaption lang="ar" dir="rtl">بالعربية</figcaption></figure>
+        </div>
+        <div class="code">
+          <div class="code-top"><span>~/.config/hypr/bindings.lua</span></div>
+          <pre>o.bind("SUPER + SHIFT + R", "TV remote",
        "omarchy-shell eyad.beam remote")</pre>
+        </div>
       </div>
-    </div>
-    <div class="box mac">
-      <div>
+      <div class="desk mac">
         <h3>In the Mac menu bar</h3>
         <p>A native menu-bar app over the same commands: power, volume, scenes and a TV picker, with the same Remote and Cast windows. <code>open beam://remote</code> and <code>open beam://cast</code> open them from scripts and Shortcuts.</p>
+        <figure><img src="assets/mac-panel.png" width="320" height="357" loading="lazy" decoding="async" alt="Beam's menu-bar panel on a Mac: power, two TVs, volume, scenes, what's casting"></figure>
       </div>
-      <figure><img src="assets/mac-panel.png" width="320" height="357" loading="lazy" decoding="async" alt="Beam's menu-bar panel on a Mac: power, two TVs, volume, scenes, what's casting"></figure>
     </div>
   </div>
 </div></section>
 
-<section class="sec" id="cast"><div class="wrap">
-  <div class="head">
-    <p class="cmd">beam cast ~/Videos/movie.mkv</p>
+<section class="sec" id="cast"><div class="wrap sess">
+  <p class="cmd">beam cast ~/Videos/movie.mkv</p>
+  <div class="out">
     <h2>Cast files and links, subtitles included</h2>
     <p class="lede">Casting works with most smart TVs, even ones Beam has no remote for. It plays in the background, so you can close the window and keep working.</p>
-  </div>
-  <div class="cols flip">
-    <div class="shots one">
-      <figure>
+    <div class="pile">
+      <figure class="under">
+        <div class="shot"><img src="assets/omarchy-cast.png" width="1600" height="1056" loading="lazy" decoding="async" alt="Beam's Cast window on Omarchy: a video library with thumbnails and keyboard hints, now playing with a seek bar, and the queue"></div>
+        <figcaption>Linux: the Cast window on Omarchy, with keyboard shortcuts</figcaption>
+      </figure>
+      <figure class="over">
         <div class="shot crop cast"><img src="assets/mac-cast.png" width="1012" height="624" loading="lazy" decoding="async" alt="Beam's Cast window on a Mac: a video library with thumbnails, now playing and the queue"></div>
-        <figcaption>The Cast window: your videos, now playing, the queue</figcaption>
+        <figcaption>macOS: the same window in the menu-bar app</figcaption>
       </figure>
     </div>
-    <div>
-      <ul class="facts">
-        <li><h3>A queue that survives restarts</h3><p>And it resumes where you stopped.</p></li>
-        <li><h3>Subtitles</h3><p>From <code>.srt</code> files or the video itself.</p></li>
-        <li><h3>Web links</h3><p>YouTube and most video sites, not just files.</p></li>
-        <li><h3>Plays almost any video</h3><p>Formats TVs commonly can't play are converted as they stream, up to 4K, on your graphics card when it can encode video, and on the processor otherwise. <code>beam cast --transcode</code> converts anything else.</p></li>
-      </ul>
-    </div>
+    <ul class="facts split">
+      <li><h3>A queue that survives restarts</h3><p>And it resumes where you stopped.</p></li>
+      <li><h3>Subtitles</h3><p>From <code>.srt</code> files or the video itself.</p></li>
+      <li><h3>Web links</h3><p>YouTube and most video sites, not just files.</p></li>
+      <li><h3>Plays almost any video</h3><p>Formats TVs commonly can't play are converted as they stream, up to 4K, on your graphics card when it can encode video, and on the processor otherwise. <code>beam cast --transcode</code> converts anything else.</p></li>
+    </ul>
   </div>
 </div></section>
 
-<section class="sec" id="screen"><div class="wrap">
-  <div class="head">
-    <p class="cmd">beam screen extend</p>
+<section class="sec" id="screen"><div class="wrap sess">
+  <p class="cmd">beam screen extend</p>
+  <div class="out">
     <h2>An LG TV as a wireless 4K monitor</h2>
     <p class="lede"><code>beam screen</code> streams your desktop to the TV over Wi-Fi. It starts the stream on the TV by itself, routes the audio, and puts the TV back on what it was showing when you stop.</p>
-  </div>
-  <div class="modes">
-    <div class="mode">
-      <div class="mons" aria-hidden="true"><div class="mon lap"><i></i></div><span>+</span><div class="mon big"><i class="b"></i></div></div>
-      <h3>extend: an extra monitor</h3>
-      <p>A separate 4K@60 monitor beside yours, with its own workspaces. Put a movie or a browser on the TV and keep working.</p>
-      <p class="needs">Needs Hyprland.</p>
-    </div>
-    <div class="mode">
-      <div class="mons" aria-hidden="true"><div class="mon lap"><i></i></div><span>=</span><div class="mon big"><i></i></div></div>
-      <h3>mirror: your screen on the TV</h3>
-      <p>The TV shows the same thing as your screen, for showing people what's on your laptop. Switch between the two at any time.</p>
-      <p class="needs">Needs Hyprland.</p>
-    </div>
-    <div class="takes">
-      <h3>What it takes</h3>
-      <ul>
-        <li>An LG webOS TV and a Linux laptop. Not on macOS.</li>
-        <li>Sunshine on the laptop and Moonlight on the TV.</li>
-        <li>LG Developer Mode on the TV, with a free LG developer account.</li>
-        <li>Beam renews Developer Mode for you every week, so it doesn't lapse.</li>
-        <li><a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/wireless-screen.md">The one-time setup, step by step</a></li>
-      </ul>
+    <div class="modes">
+      <div class="mode">
+        <div class="mons" aria-hidden="true"><div class="mon lap"></div><span>+</span><div class="mon big other"></div></div>
+        <h3>extend: an extra monitor</h3>
+        <p>A separate 4K@60 monitor beside yours, with its own workspaces. Put a movie or a browser on the TV and keep working.</p>
+        <p class="needs">Needs Hyprland.</p>
+      </div>
+      <div class="mode">
+        <div class="mons" aria-hidden="true"><div class="mon lap"></div><span>=</span><div class="mon big"></div></div>
+        <h3>mirror: your screen on the TV</h3>
+        <p>The TV shows the same thing as your screen, for showing people what's on your laptop. Switch between the two at any time.</p>
+        <p class="needs">Needs Hyprland.</p>
+      </div>
+      <div class="takes">
+        <h3>What it takes</h3>
+        <ul>
+          <li>An LG webOS TV and a Linux laptop. Not on macOS.</li>
+          <li>Sunshine on the laptop and Moonlight on the TV.</li>
+          <li>LG Developer Mode on the TV, with a free LG developer account.</li>
+          <li>Beam renews Developer Mode for you every week, so it doesn't lapse.</li>
+          <li><a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/wireless-screen.md">The one-time setup, step by step</a></li>
+        </ul>
+      </div>
     </div>
   </div>
 </div></section>
 
-<section class="sec" id="script"><div class="wrap">
-  <div class="head">
-    <p class="cmd">beam movie</p>
-    <h2>Your TVs, your scenes, plain settings</h2>
+<section class="sec" id="script"><div class="wrap sess">
+  <p class="cmd">beam movie</p>
+  <div class="out">
+    <h2>Scenes, several TVs, one plain settings file</h2>
     <p class="lede">Every TV and speaker has a name, a scene is a few lines of commands, and your settings are one plain file you can keep with your dotfiles.</p>
-  </div>
   <div class="trio">
     <div>
       <div class="code">
@@ -568,8 +548,8 @@ BEAM_SONOS_arc=192.168.1.40</pre>
       <p><code>beam setup</code> writes it. Pairing keys live apart in <code>~/.config/beam/keys/</code>, so you can commit the config to your dotfiles.</p>
     </div>
   </div>
-  <p class="lede" style="margin-top:clamp(22px,3vw,32px)">Tab completes every command in bash, zsh and fish: subcommands, remote keys, and the names of your TVs, speakers and scenes. <code>beam tv &lt;Tab&gt;</code> offers the commands of the TV it would talk to. Fish needs nothing; for bash and zsh, see <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/install.md#tab-completion">turning it on</a>.</p>
-  <p class="lede" id="agents">Or ask an AI agent. Beam comes with <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md#from-an-ai-agent">a skill</a> that teaches Claude Code and other agents its commands, so <em>“put the movie scene on”</em> or <em>“bedroom TV to 15”</em> just works. It runs the same <code>beam</code> commands you would, and asks you before it changes your settings or does anything that can’t be undone.</p>
+    <p class="more">Tab completes every command in bash, zsh and fish: subcommands, remote keys, and the names of your TVs, speakers and scenes. <code>beam tv &lt;Tab&gt;</code> offers the commands of the TV it would talk to. Fish needs nothing; for bash and zsh, see <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/install.md#tab-completion">turning it on</a>.</p>
+    <p class="more" id="agents">Or ask an AI agent. Beam comes with <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md#from-an-ai-agent">a skill</a> that teaches Claude Code and other agents its commands, so <em>“put the movie scene on”</em> or <em>“bedroom TV to 15”</em> just works. It runs the same <code>beam</code> commands you would, and asks you before it changes your settings or does anything that can’t be undone.</p>
   <dl class="tools">
     <div><dt>beam tv</dt><dd>The remote, whatever the TV: power, volume, inputs, apps, keys, typing and YouTube. On LG also a mouse pointer and screenshots; Android TV needs no developer mode and no ADB.</dd></div>
     <div><dt>beam cast</dt><dd>Files, folders and web links, with subtitles, a queue and resume.</dd></div>
@@ -578,14 +558,16 @@ BEAM_SONOS_arc=192.168.1.40</pre>
     <div><dt>beam setup</dt><dd>Finds your TVs and speakers, pairs them and names them. <code>beam tvs</code> lists them.</dd></div>
     <div><dt>beam mpris</dt><dd>On Linux, puts the TV in your desktop's media keys and player widget.</dd></div>
   </dl>
+  </div>
 </div></section>
 
-<section class="sec" id="tvs"><div class="wrap">
-  <div class="head">
-    <p class="cmd">beam discover</p>
+<section class="sec" id="tvs"><div class="wrap sess">
+  <p class="cmd">beam discover</p>
+  <div class="out">
     <h2>Will it work with my TV?</h2>
     <p class="lede"><code>beam setup</code> finds every TV on your network and tells you which of these it gets.</p>
   </div>
+  <div class="wide">
   <div class="compat">
     <fieldset class="pick">
       <legend class="vh">Show the column for</legend>
@@ -614,18 +596,32 @@ BEAM_SONOS_arc=192.168.1.40</pre>
       </table>
     </div>
   </div>
-  <div class="notes">
-    <p>Tested on an LG webOS TV with an Intel Arc laptop on Omarchy. The Android TV support is new. Roku and Fire TV are next.</p>
-    <p>Tried another model? <a href="https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml">Report how it went</a>, working or not.</p>
+  </div>
+  <div class="out">
+    <div class="honest">
+      <div>
+        <h3>What it doesn't do</h3>
+        <ul class="nots">
+          <li>Roku and Fire TV. They are next.</li>
+          <li>On a Samsung, it can't type into the TV's search boxes, and the remote window on the Omarchy bar doesn't work with it. The terminal remote does.</li>
+          <li>A TV that only speaks DLNA gets no remote. Casting works on most of them, and so does the volume while casting.</li>
+          <li>The wireless screen needs an LG TV and a Linux laptop. It doesn't run on macOS.</li>
+          <li>Screenshots of the TV, and typing on Plex's, Prime Video's and Shahid's own keyboards, are for LG only.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Tried another model?</h3>
+        <p>I test on one LG webOS TV. <a href="https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml">Report how it went</a> on yours, working or not.</p>
+      </div>
+    </div>
   </div>
 </div></section>
 
-<section class="sec" id="install"><div class="wrap">
-  <div class="head">
-    <p class="cmd">beam setup</p>
+<section class="sec" id="install"><div class="wrap sess">
+  <p class="cmd">beam setup</p>
+  <div class="out">
     <h2>Install</h2>
     <p class="lede">Then turn the TV on and run <code>beam setup</code>. Only the bar widget needs Omarchy.</p>
-  </div>
   <div class="install">
     <div class="ways">
       <div class="way">
@@ -671,7 +667,7 @@ beam setup</pre>
     </div>
   </div>
   <div class="first">
-    <div class="code">
+    <div class="code session">
       <div class="code-top"><span>First run</span></div>
 <pre><span class="p">$ </span>beam setup
 <span class="c">searching the network for TVs and speakers...</span>
@@ -687,38 +683,39 @@ use the Sonos Arc Ultra at 192.168.1.40 for volume? [Y/n]
     </div>
     <p>Setup searches your network for about 3 seconds, lists the TVs and Sonos speakers it finds, and sets up the one you pick. Accept the prompt on the TV the first time; an Android TV shows a code to type instead. It is safe to run again, to add another TV, say.</p>
   </div>
+  </div>
 </div></section>
 
-<section class="sec" id="network"><div class="wrap">
-  <div class="head">
+<section class="sec" id="network"><div class="wrap sess">
+  <div class="out">
     <h2>What it does on your network</h2>
     <p class="lede">The short version of the <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/configuration.md#security-notes">security notes</a>, before you run someone else's code against your TV.</p>
-  </div>
   <dl class="net">
     <div><dt>Keys</dt><dd>Pairing keys, tokens and the Android TV certificate are stored in <code>~/.config/beam/keys/</code>, readable only by you. Anyone with them can control your TV.</dd></div>
     <div><dt>Your network</dt><dd>Beam talks to your TVs directly on your home network. TVs use self-signed certificates there, so Beam doesn't check them.</dd></div>
     <div><dt>Casting</dt><dd>While casting, Beam shares only the video that's playing, at an unguessable address, and only with the TV it's casting to.</dd></div>
     <div><dt>The internet</dt><dd><code>beam devmode</code> talks to LG's developer servers to renew the session. Besides installing, and the few Python libraries Beam downloads the first time you use it, nothing else leaves your LAN except the YouTube and web-video requests you ask for. While the remote window is open and an LG TV is showing YouTube, Beam links to YouTube the way a phone&#39;s cast button does, to show what&#39;s playing and where.</dd></div>
   </dl>
-  <p class="after">CI runs the unit tests, <code>shellcheck</code>, <code>ruff</code>, a QML syntax check, a translation check, and an install and uninstall round-trip. <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/configuration.md#security-notes">Read the notes in full</a>, or <a href="https://github.com/eyadsibai/beam-tv">read the code</a>.</p>
+    <p class="after">CI runs the unit tests, <code>shellcheck</code>, <code>ruff</code>, a QML syntax check, a translation check, and an install and uninstall round-trip. <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/configuration.md#security-notes">Read the notes in full</a>, or <a href="https://github.com/eyadsibai/beam-tv">read the code</a>.</p>
+  </div>
 </div></section>
 
-<section class="end"><div class="wrap">
-  <div>
-    <h2>Point it at your TV</h2>
-    <p>Beam is free and open source under the MIT license. Reports of which TV models work are especially welcome, Android TV ones most of all.</p>
-  </div>
-  <div class="btns">
-    <a class="btn go" href="#install">Install Beam</a>
-    <a class="btn" href="https://github.com/eyadsibai/beam-tv">Source on GitHub</a>
+<section class="end"><div class="wrap sess">
+  <div class="out">
+    <h2>Try it on your TV</h2>
+    <p>Beam is free and open source, under the MIT license. Reports of which TV models work are especially welcome, Android TV ones most of all.</p>
+    <div class="btns">
+      <a class="btn go" href="#install">Install Beam</a>
+      <a class="btn" href="https://github.com/eyadsibai/beam-tv">Source on GitHub</a>
+    </div>
   </div>
 </div></section>
 </main>
 
 <footer><div class="wrap">
-  <span>Beam, MIT licensed.</span>
+  <span>Beam is made by <a href="https://github.com/eyadsibai">Eyad Sibai</a>, on Omarchy. MIT licensed, public since November 2026.</span>
   <a href="https://github.com/eyadsibai/beam-tv">GitHub</a>
-  <a href="https://github.com/eyadsibai/beam-tv/releases">Releases</a>
+  <a href="https://github.com/eyadsibai/beam-tv/releases">Releases and changes</a>
   <a href="https://aur.archlinux.org/packages/beam-tv-git">AUR</a>
   <a href="https://github.com/eyadsibai/beam-tv/issues">Issues and ideas</a>
   <a href="https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml">Report a TV</a>

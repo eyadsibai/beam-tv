@@ -1,17 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <title>Beam</title>
-  <!-- Three shapes: the source (you), the beam, the lit screen. Colours and rules: docs/design.md -->
-  <defs>
-    <linearGradient id="beam" gradientUnits="userSpaceOnUse" x1="106" y1="400" x2="330" y2="176">
-      <stop offset="0" stop-color="#FCBA43"/>
-      <stop offset="1" stop-color="#FCBA43" stop-opacity=".36"/>
-    </linearGradient>
-  </defs>
+  <!-- Three flat shapes: the source (you), the beam, the lit screen. Colours and rules: docs/design.md -->
   <!-- the tile carries its own dark room, so the mark reads on light and dark pages -->
   <rect width="512" height="512" rx="116" fill="#15120F"/>
   <rect x="4" y="4" width="504" height="504" rx="112" fill="none" stroke="#F4F0E7" stroke-opacity=".1" stroke-width="8"/>
   <!-- the beam: its edges touch the screen's top-left and bottom-right corners -->
-  <path d="M106 400 L180.9 108.5 L316 170 L434.4 251.3 Z" fill="url(#beam)"/>
+  <path d="M106 400 L180.9 108.5 L316 170 L434.4 251.3 Z" fill="#FCBA43"/>
   <!-- the screen -->
   <rect x="180" y="86" width="272" height="168" rx="30" fill="#FBE6B3"/>
   <!-- the source -->

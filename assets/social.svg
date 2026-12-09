@@ -2,22 +2,11 @@
   <title>Beam: your computer is the remote</title>
   <!-- The source of assets/social.png (GitHub's social preview and the site's og:image).
        Render it with the command in docs/design.md; the text needs JetBrains Mono installed. -->
-  <defs>
-    <radialGradient id="spill" gradientUnits="userSpaceOnUse" cx="1022" cy="200" r="460">
-      <stop offset="0" stop-color="#FCBA43" stop-opacity=".2"/>
-      <stop offset="1" stop-color="#FCBA43" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="beam" gradientUnits="userSpaceOnUse" x1="106" y1="400" x2="330" y2="176">
-      <stop offset="0" stop-color="#FCBA43"/>
-      <stop offset="1" stop-color="#FCBA43" stop-opacity=".36"/>
-    </linearGradient>
-  </defs>
   <rect width="1280" height="640" fill="#0E0C09"/>
-  <rect width="1280" height="640" fill="url(#spill)"/>
 
   <!-- the mark from logo.svg, without its tile -->
   <g transform="translate(611.6 -20.8) scale(1.3)">
-    <path d="M106 400 L180.9 108.5 L316 170 L434.4 251.3 Z" fill="url(#beam)"/>
+    <path d="M106 400 L180.9 108.5 L316 170 L434.4 251.3 Z" fill="#FCBA43"/>
     <rect x="180" y="86" width="272" height="168" rx="30" fill="#FBE6B3"/>
     <circle cx="106" cy="400" r="38" fill="#F4F0E7"/>
   </g>
@@ -26,11 +15,13 @@
     <text x="96" y="150" font-size="44" font-weight="700" fill="#F4F0E7" letter-spacing="-1">Beam</text>
     <text font-size="68" font-weight="700" fill="#F4F0E7" letter-spacing="-3">
       <tspan x="94" y="306">Your computer</tspan>
-      <tspan x="94" y="386">is <tspan fill="#FCBA43">the remote.</tspan></tspan>
+      <tspan x="94" y="386">is the remote.</tspan>
     </text>
+    <!-- the pen: the same underline as the site's headline -->
+    <path d="M208 408 C252 402 318 412 376 406 S492 400 606 405 M598 414 C532 410 462 416 372 413" fill="none" stroke="#FCBA43" stroke-width="6" stroke-linecap="round"/>
     <text font-size="22" font-weight="500" fill="#9D978F">
       <tspan x="96" y="488">LG · Samsung · Android TV · DLNA · Sonos</tspan>
-      <tspan x="96" y="524">From the terminal, on Linux and macOS</tspan>
+      <tspan x="96" y="524">Linux and macOS</tspan>
     </text>
   </g>
 </svg>
