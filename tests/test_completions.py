@@ -118,6 +118,12 @@ class Completions(unittest.TestCase):
                 self.assertIn(ONLY[kind], got)
                 self.assertFalse(got & (set(ONLY.values()) - {ONLY[kind]}), got)
         self.assertLessEqual({"VOLUMEUP", "VOLUMEDOWN"}, complete("beam tv key VOL"))
+        # The sleep timer: beam tv off --in <time> | --cancel, on a TV beam can turn off
+        self.assertEqual(complete("beam tv off --"), {"--in", "--cancel"})
+        self.assertEqual(complete("beam -t living_room tv off --"), {"--in", "--cancel"})
+        self.assertLessEqual({"45m", "1h30m"}, complete("beam tv off --in "))
+        self.assertFalse(complete("beam -t box tv off --"))
+        self.assertFalse(complete("lgtv off --"))
         self.assertEqual(complete("beam screen audio "), {"tv", "local", "toggle"})
         self.assertEqual(complete("cast play --"), {"--transcode", "--no-subs", "--folder"})
         # beam cast offers cast's queue commands and files, and completes a queue command as cast does

@@ -30,6 +30,7 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 | The user says | Run |
 |---|---|
 | Turn the TV on / off | `beam tv on` / `beam tv off` |
+| Turn it off later (a sleep timer) | `beam tv off --in 45m` (`90s`, `45m`, `1h30m`, or a number of minutes); a new one replaces the old. Stop it with `beam tv off --cancel`. `beam status --json` shows it as `sleep_at` and `sleep_in` (seconds) on the TV |
 | Wait until it's ready, then do more | `beam wait-tv` (up to 40 s), then the next command |
 | Volume to 20 / up / down | `beam vol 20` / `beam vol up` / `beam vol down` (the TV's speaker, or its linked Sonos) |
 | Mute / unmute | `beam mute` / `beam unmute` |

@@ -25,6 +25,8 @@ Already have the commands (from the AUR package, say) and only want the widget? 
 omarchy plugin add https://github.com/eyadsibai/beam-tv-plugin --enable
 ```
 
+While a [sleep timer](using-beam.md#a-sleep-timer) runs (`beam tv off --in 45m`), the panel says when the TV turns off, *Off in 32 min*, with a button to cancel it, and the widget's tooltip says so too.
+
 Until a TV is set up, the widget's panel offers **Set up your TV**, which runs `beam setup` for you.
 
 ### <a name="keys-the-menu-and-the-media-keys"></a>Keys and the menu
@@ -58,7 +60,7 @@ The bar widget, remote and caster follow the language picked under *Setup > Regi
 
 ## On a Mac: the menu-bar app
 
-**Beam for macOS** is a native menu-bar app over the same commands. The menu bar has the TV's power, volume, scenes and a TV picker; from it open the same **Remote** (round D-pad, touchpad, typing, YouTube search, the same keys) and **Cast** (your videos with thumbnails, now playing, the queue) windows.
+**Beam for macOS** is a native menu-bar app over the same commands. The menu bar has the TV's power, volume, scenes and a TV picker, and while a [sleep timer](using-beam.md#a-sleep-timer) runs, *Off in 32 min — Cancel*; from it open the same **Remote** (round D-pad, touchpad, typing, YouTube search, the same keys) and **Cast** (your videos with thumbnails, now playing, the queue) windows.
 
 <p align="center">
   <img src="../assets/mac-panel.png" width="300" alt="Beam's menu-bar panel on a Mac: power, two TVs, volume, scenes, what's casting">
