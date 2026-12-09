@@ -4,7 +4,7 @@ The bar widget and its remote and caster windows on Omarchy, and the menu-bar ap
 
 ## On the Omarchy bar
 
-On [Omarchy](https://omarchy.org) (4.6 or newer), the `eyad.beam` plugin puts the TV on the bar: a widget with its panel, a floating **remote** (touchpad, buttons, live typing, YouTube search, scenes, a TV screenshot and live view) and a **caster** (your video library, links, the queue, resume), plus a **TV** submenu in the Omarchy menu.
+On [Omarchy](https://omarchy.org) (4.6 or newer), the `eyad.beam` plugin puts the TV on the bar: a widget with its panel, a floating **remote** (touchpad, buttons, live typing, YouTube search, scenes, a TV screenshot and live view) and a **caster** (your video library or a Jellyfin or Plex one, links, the queue, resume), plus a **TV** submenu in the Omarchy menu.
 
 <p align="center">
   <img src="../assets/omarchy-panel.png" width="300" alt="Beam's panel on the Omarchy bar: the TV is on with Netflix, a switcher for two TVs, the Sonos volume, the TV as a wireless screen, and the way into the remote">
@@ -58,7 +58,7 @@ The bar widget, remote and caster follow the language picked under *Setup > Regi
 
 ## On a Mac: the menu-bar app
 
-**Beam for macOS** is a native menu-bar app over the same commands. The menu bar has the TV's power, volume, scenes and a TV picker; from it open the same **Remote** (round D-pad, touchpad, typing, YouTube search, the same keys) and **Cast** (your videos with thumbnails, now playing, the queue) windows.
+**Beam for macOS** is a native menu-bar app over the same commands. The menu bar has the TV's power, volume, scenes and a TV picker; from it open the same **Remote** (round D-pad, touchpad, typing, YouTube search, the same keys) and **Cast** (your videos with thumbnails, or a Jellyfin or Plex library's, now playing, the queue) windows.
 
 <p align="center">
   <img src="../assets/mac-panel.png" width="300" alt="Beam's menu-bar panel on a Mac: power, two TVs, volume, scenes, what's casting">

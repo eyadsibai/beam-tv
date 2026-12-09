@@ -26,8 +26,9 @@ BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"
 export BEAM_TV_bedroom="android 192.168.1.31"
 BEAM_TV_box="other 192.168.1.40"
 BEAM_SONOS_arc=192.168.1.50
+BEAM_LIBRARY_home="jellyfin http://192.168.1.70:8096 user=u1"
 """
-LEARNED = 'BEAM_TV_office="tizen 192.168.1.60"\n'
+LEARNED = 'BEAM_TV_office="tizen 192.168.1.60"\nexport BEAM_LIBRARY_plex="plex http://192.168.1.71:32400"\n'
 TVS = {"living_room", "bedroom", "box", "office"}
 # Where `beam tv <Tab>` lands: a command only that kind of TV has
 ONLY = {"lg": "notify", "samsung": "find", "androidtv": "next", "dlna": "volume"}
@@ -119,14 +120,20 @@ class Completions(unittest.TestCase):
                 self.assertFalse(got & (set(ONLY.values()) - {ONLY[kind]}), got)
         self.assertLessEqual({"VOLUMEUP", "VOLUMEDOWN"}, complete("beam tv key VOL"))
         self.assertEqual(complete("beam screen audio "), {"tv", "local", "toggle"})
-        self.assertEqual(complete("cast play --"), {"--transcode", "--no-subs", "--folder"})
+        self.assertEqual(complete("cast play --"), {"--transcode", "--no-subs", "--folder", "--library"})
         # beam cast offers cast's queue commands and files, and completes a queue command as cast does
         self.assertLessEqual(self.subs["cast"] - CAST_INTERNAL, complete("beam cast "))
         self.assertFalse(CAST_INTERNAL & complete("beam cast "))
         self.assertIn("movie.mkv", {pathlib.Path(w).name for w in complete(f"beam cast {self.videos}/mo")})
-        self.assertEqual(complete("beam cast --"), {"--transcode", "--no-subs", "--folder"})
-        self.assertEqual(complete("beam cast play --"), {"--transcode", "--no-subs", "--folder"})
+        self.assertEqual(complete("beam cast --"), {"--transcode", "--no-subs", "--folder", "--library"})
+        self.assertEqual(complete("beam cast play --"), {"--transcode", "--no-subs", "--folder", "--library"})
         self.assertEqual(complete("beam -t box cast status --"), {"--json"})
+        # beam library: its commands, the server kinds, and the libraries set up (config and learned)
+        self.assertEqual(complete("beam library "), {"add", "list", "remove", "search", "recent"})
+        self.assertEqual(complete("beam library add "), {"jellyfin", "plex"})
+        self.assertEqual(complete("beam library remove "), {"home", "plex"})
+        self.assertEqual(complete("beam library search news --library "), {"home", "plex"})
+        self.assertEqual(complete("beam library recent --"), {"--json", "--library", "--limit"})
         # A file named like a queue command doesn't change that: beam runs the command
         with contextlib.chdir(self.videos):
             self.assertEqual(complete("beam -t box cast status --"), {"--json"})

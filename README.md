@@ -87,6 +87,7 @@ Casting works with most smart TVs, even ones Beam has no remote for, and plays i
 - **A queue that survives restarts**, and it resumes where you stopped. Control it from any terminal: `beam cast pause`, `beam cast next`, `beam cast status`.
 - **Subtitles** from `.srt` files or the video itself.
 - **Web links**: YouTube and most video sites, not just files.
+- **Your Jellyfin or Plex library**: search it in the Cast window or with `beam library search`, and play movies and episodes with the same queue, resume and subtitles.
 - **Plays almost any video**: formats TVs commonly can't play are converted as they stream, up to 4K, on your graphics card when it can encode video, and on the processor otherwise. If a file still won't play, `beam cast --transcode` converts it anyway.
 
 <p align="center">

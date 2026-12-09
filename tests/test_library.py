@@ -1,0 +1,554 @@
+"""Jellyfin and Plex libraries (library.py) and casting from them, against stub servers on
+localhost that answer like each server's HTTP API. Nothing here reaches a real server or TV."""
+
+import contextlib
+import http.server
+import importlib.util
+import io
+import json
+import os
+import pathlib
+import socket
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.parse
+from importlib.machinery import SourceFileLoader
+from unittest import mock
+
+sys.dont_write_bytecode = True
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+BIN = ROOT / ".local" / "bin"
+sys.path.insert(0, str(ROOT / ".local" / "share" / "beam"))
+
+import library  # noqa: E402
+import tvcommon  # noqa: E402
+
+_spec = importlib.util.spec_from_loader("cast_for_library", SourceFileLoader("cast_for_library", str(BIN / "cast")))
+cast_mod = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(cast_mod)
+
+TOKEN = "tok-3f9a1c0d5e7b4a2f"
+PASSWORD = "pw-correct-horse"
+JPEG = b"\xff\xd8\xff\xe0fake-jpeg"
+SRT = b"1\n00:00:01,000 --> 00:00:02,000\nHello\n"
+
+
+def jf_movie(i="m1", container="mkv", vcodec="h264", acodec="aac", depth=8):
+    return {"Id": i, "Name": "Arrival", "Type": "Movie", "ProductionYear": 2016, "RunTimeTicks": 6960 * 10**7,
+            "ImageTags": {"Primary": "tag1"}, "UserData": {"PlaybackPositionTicks": 600 * 10**7},
+            "MediaSources": [{"Id": "src" + i, "Container": container, "MediaStreams": [
+                {"Type": "Video", "Codec": vcodec, "BitDepth": depth, "Index": 0},
+                {"Type": "Audio", "Codec": acodec, "Index": 1, "IsDefault": True},
+                {"Type": "Subtitle", "Codec": "subrip", "Index": 2, "IsExternal": False, "IsTextSubtitleStream": True},
+                {"Type": "Subtitle", "Codec": "srt", "Index": 3, "IsExternal": True, "IsTextSubtitleStream": True}]}]}
+
+
+def jf_episode(i, n):
+    return {"Id": i, "Name": f"Episode {n}", "Type": "Episode", "SeriesName": "Severance", "ParentIndexNumber": 1,
+            "IndexNumber": n, "SeasonId": "season1", "RunTimeTicks": 3000 * 10**7, "ImageTags": {},
+            "MediaSources": [{"Id": "src" + i, "Container": "mp4", "MediaStreams": [
+                {"Type": "Video", "Codec": "hevc", "Index": 0}, {"Type": "Audio", "Codec": "eac3", "Index": 1}]}]}
+
+
+class StubServer:
+    """A threaded HTTP server on localhost; `handle(handler)` answers each request."""
+
+    def __init__(self, handle):
+        stub = self
+        self.requests = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                stub.requests.append(("GET", self.path, dict(self.headers)))
+                handle(self)
+
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                stub.requests.append(("POST", self.path, dict(self.headers), body))
+                self.body = body
+                handle(self)
+
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.httpd.daemon_threads = True
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+def reply(h, obj, status=200, ctype="application/json"):
+    data = obj if isinstance(obj, bytes) else json.dumps(obj).encode()
+    h.send_response(status)
+    h.send_header("Content-Type", ctype)
+    h.send_header("Content-Length", str(len(data)))
+    h.end_headers()
+    h.wfile.write(data)
+
+
+def jellyfin(h):
+    u = urllib.parse.urlsplit(h.path)
+    q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+    if u.path == "/Users/AuthenticateByName":
+        body = json.loads(h.body)
+        if (body.get("Username"), body.get("Pw")) == ("alice", PASSWORD):
+            return reply(h, {"AccessToken": TOKEN, "User": {"Id": "u1"}})
+        return reply(h, {}, 401)
+    if f'Token="{TOKEN}"' not in (h.headers.get("Authorization") or ""):
+        return reply(h, {}, 401)
+    if u.path == "/System/Info":
+        return reply(h, {"ServerName": "Home"})
+    if u.path == "/Users":
+        return reply(h, [{"Name": "Alice", "Id": "u1"}])
+    if u.path == "/Sessions/Logout":
+        return reply(h, b"", 204)
+    if u.path == "/Items":
+        if q.get("Ids") == "m1":
+            items = [jf_movie()]
+        elif q.get("Ids") == "e2":
+            items = [jf_episode("e2", 2)]
+        elif q.get("Ids"):
+            items = []
+        elif q.get("ParentId") in ("series1", "season1"):
+            items = [jf_episode("e1", 1), jf_episode("e2", 2), jf_episode("e3", 3)]
+        elif "searchTerm" in q:
+            items = [jf_movie(), {"Id": "series1", "Name": "Severance", "Type": "Series"}]
+        else:
+            items = [jf_episode("e3", 3), jf_movie()]
+        return reply(h, {"Items": items, "TotalRecordCount": len(items)})
+    if u.path.startswith("/Items/") and u.path.endswith("/Images/Primary"):
+        return reply(h, JPEG, ctype="image/jpeg")
+    if u.path == "/Videos/m1/srcm1/Subtitles/3/0/Stream.srt":
+        return reply(h, SRT, ctype="text/plain")
+    return reply(h, {}, 404)
+
+
+def plex_movie(details=False):
+    part = {"key": "/library/parts/77/1600000000/file.mkv", "container": "mkv"}
+    if details:
+        part["Stream"] = [{"streamType": 1, "codec": "hevc", "bitDepth": 10},
+                          {"streamType": 2, "codec": "eac3"},
+                          {"streamType": 3, "codec": "srt", "key": "/library/streams/5", "selected": True}]
+    return {"ratingKey": "100", "type": "movie", "title": "Dune", "year": 2021, "duration": 9300000,
+            "viewOffset": 120000, "thumb": "/library/metadata/100/thumb/1650000000", "addedAt": 50,
+            "Media": [{"container": "mkv", "videoCodec": "hevc", "audioCodec": "eac3", "Part": [part]}]}
+
+
+def plex_episode(key, n):
+    return {"ratingKey": key, "type": "episode", "title": f"Chapter {n}", "grandparentTitle": "The Bear",
+            "parentIndex": 2, "index": n, "parentRatingKey": "20", "duration": 1800000, "addedAt": 100 + n,
+            "Media": [{"container": "avi", "videoCodec": "mpeg4", "audioCodec": "mp3",
+                       "Part": [{"key": f"/library/parts/{key}/1/file.avi"}]}]}
+
+
+def plex(h):
+    u = urllib.parse.urlsplit(h.path)
+    if h.headers.get("X-Plex-Token") != TOKEN:
+        return reply(h, b"<html>Unauthorized</html>", 401, "text/html")
+    mc = lambda **kw: reply(h, {"MediaContainer": kw})  # noqa: E731
+    if u.path == "/":
+        return mc(friendlyName="Plexy")
+    if u.path == "/library/sections":
+        return mc(Directory=[{"key": "1", "type": "movie"}, {"key": "2", "type": "show"}, {"key": "3", "type": "artist"}])
+    if u.path == "/library/sections/1/all":
+        return mc(Metadata=[plex_movie()])
+    if u.path == "/library/sections/2/all":
+        return mc(Metadata=[plex_episode("31", 1)])
+    if u.path == "/hubs/search":
+        return mc(Hub=[{"type": "movie", "Metadata": [plex_movie()]},
+                       {"type": "show", "Metadata": [{"ratingKey": "10", "type": "show", "title": "The Bear"}]},
+                       {"type": "artist", "Metadata": [{"ratingKey": "9", "type": "artist"}]}])
+    if u.path == "/library/metadata/10/allLeaves":
+        return mc(Metadata=[plex_episode("31", 1), plex_episode("32", 2)])
+    if u.path == "/library/metadata/20/children":
+        return mc(Metadata=[plex_episode("31", 1), plex_episode("32", 2), plex_episode("33", 3)])
+    if u.path == "/library/metadata/100":
+        return mc(Metadata=[plex_movie(details=True)])
+    if u.path == "/library/metadata/32":
+        return mc(Metadata=[plex_episode("32", 2)])
+    if u.path == "/photo/:/transcode":
+        return reply(h, JPEG, ctype="image/jpeg")
+    if u.path == "/library/streams/5":
+        return reply(h, SRT, ctype="text/plain")
+    return reply(h, {}, 404)
+
+
+class LibraryTestCase(unittest.TestCase):
+    """A scratch config, state and cache, and both stub servers."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = pathlib.Path(self.tmp.name)
+        self.root = root
+        self.env = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(root / "config"),
+                                                "XDG_STATE_HOME": str(root / "state"),
+                                                "XDG_CACHE_HOME": str(root / "cache")})
+        self.env.start()
+        self.jf, self.px = StubServer(jellyfin), StubServer(plex)
+
+    def tearDown(self):
+        self.jf.close()
+        self.px.close()
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def run_main(self, *args, stdin=""):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(sys, "stdin", io.StringIO(stdin)), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
+            rc = library.main(list(args))
+        text = out.getvalue() + err.getvalue()
+        for secret in (TOKEN, PASSWORD):
+            self.assertNotIn(secret, text)
+        return rc, out.getvalue(), err.getvalue()
+
+    def add_both(self):
+        self.assertEqual(self.run_main("add", "jellyfin", self.jf.url, "--name", "jf", stdin=f"alice\n{PASSWORD}\n")[0], 0)
+        self.assertEqual(self.run_main("add", "plex", self.px.url + "/", "--name", "px", stdin=TOKEN + "\n")[0], 0)
+
+
+class SetupTests(LibraryTestCase):
+    def test_jellyfin_password_sign_in_keeps_only_the_token(self):
+        rc, out, _ = self.run_main("add", "jellyfin", self.jf.url, stdin=f"alice\n{PASSWORD}\n")
+        self.assertEqual(rc, 0)
+        self.assertIn("added Home as the library jellyfin", out)
+        key = library.token_file("jellyfin")
+        self.assertEqual(key.read_text().strip(), TOKEN)
+        self.assertEqual(stat.S_IMODE(key.stat().st_mode), 0o600)
+        conf = tvcommon.config_file().read_text()
+        self.assertIn(f"BEAM_LIBRARY_jellyfin='jellyfin {self.jf.url} user=u1'", conf)
+        self.assertNotIn(TOKEN, conf)
+        saved = "".join(p.read_text(errors="ignore") for p in self.root.rglob("*") if p.is_file())
+        self.assertNotIn(PASSWORD, saved)
+        sent = [r for r in self.jf.requests if r[1] == "/Users/AuthenticateByName"][0]
+        self.assertEqual(json.loads(sent[3]), {"Username": "alice", "Pw": PASSWORD})
+
+    def test_jellyfin_wrong_password_saves_nothing(self):
+        rc, _, err = self.run_main("add", "jellyfin", self.jf.url, "--user", "alice", stdin="nope\n")
+        self.assertEqual(rc, 1)
+        self.assertIn("refused", err)
+        self.assertEqual(library.libraries(), {})
+        self.assertFalse(library.token_file("jellyfin").exists())
+
+    def test_jellyfin_api_key_with_a_user(self):
+        rc, _, _ = self.run_main("add", "jellyfin", self.jf.url, "--api-key", "--user", "alice", stdin=TOKEN + "\n")
+        self.assertEqual(rc, 0)
+        self.assertEqual(library.libraries()["jellyfin"]["user"], "u1")
+        rc, _, err = self.run_main("add", "jellyfin", self.jf.url, "--api-key", "--name", "two", stdin="wrong\n")
+        self.assertEqual(rc, 1)
+        self.assertIn("refused", err)
+
+    def test_plex_token_list_and_remove(self):
+        self.add_both()
+        rc, out, _ = self.run_main("list", "--json")
+        self.assertEqual(json.loads(out), [
+            {"name": "jf", "kind": "jellyfin", "url": self.jf.url, "signed_in": True},
+            {"name": "px", "kind": "plex", "url": self.px.url, "signed_in": True}])
+        rc, out, _ = self.run_main("remove", "jf")
+        self.assertEqual(rc, 0)
+        self.assertTrue(any(r[1] == "/Sessions/Logout" for r in self.jf.requests))  # the session ends too
+        self.assertEqual(list(library.libraries()), ["px"])
+        self.assertFalse(library.token_file("jf").exists())
+
+    def test_bad_input_is_refused(self):
+        for args in (["add", "emby", self.jf.url], ["add", "plex", "ftp://x"], ["add", "plex", "http://u:p@host"],
+                     ["add", "plex", self.px.url, "--name", "Bad Name"], ["add", "plex", self.px.url, "--api-key"]):
+            with self.subTest(args=args):
+                self.assertEqual(self.run_main(*args, stdin=TOKEN + "\n")[0], 1)
+        self.assertEqual(self.run_main("add", "plex", self.px.url, stdin="wrong\n")[0], 1)
+        self.assertEqual(library.libraries(), {})
+
+    def test_help(self):
+        rc, out, _ = self.run_main("--help")
+        self.assertEqual(rc, 0)
+        self.assertIn("beam library search QUERY", out)
+
+
+class BrowseTests(LibraryTestCase):
+    def setUp(self):
+        super().setUp()
+        self.add_both()
+
+    def rows(self, *args):
+        rc, out, err = self.run_main(*args, "--json")
+        self.assertEqual(rc, 0, err)
+        return json.loads(out)
+
+    def test_jellyfin_search_expands_a_show_and_fetches_thumbnails(self):
+        rows = self.rows("search", "sev", "--library", "jf")
+        self.assertEqual([r["id"] for r in rows], ["jf:m1", "jf:e1", "jf:e2", "jf:e3"])
+        movie, ep = rows[0], rows[2]
+        self.assertEqual({k: movie[k] for k in ("src", "type", "title", "year", "duration", "position", "subtitles")},
+                         {"src": "library:jf:m1", "type": "movie", "title": "Arrival", "year": 2016, "duration": 6960,
+                          "position": 600, "subtitles": True})
+        self.assertEqual(movie["stream"], f"{self.jf.url}/Videos/m1/stream.mkv?static=true&mediaSourceId=srcm1")
+        self.assertTrue(movie["thumb"].startswith(str(self.root / "cache" / "beam" / "thumbs")))
+        self.assertEqual(pathlib.Path(movie["thumb"]).read_bytes(), JPEG)
+        self.assertEqual((ep["type"], ep["show"], ep["season"], ep["episode"], ep["thumb"]), ("episode", "Severance", 1, 2, ""))
+        search = [r for r in self.jf.requests if r[1].startswith("/Items?") and "searchTerm" in r[1]][0]
+        self.assertIn("userId=u1", search[1])
+        self.assertNotIn(TOKEN, search[1])  # the token travels in a header, not the address
+
+    def test_thumbnails_are_cached(self):
+        self.rows("recent", "--library", "jf")
+        before = len(self.jf.requests)
+        self.rows("recent", "--library", "jf")
+        self.assertFalse(any("/Images/" in r[1] for r in self.jf.requests[before:]))
+
+    def test_plex_search_and_recent(self):
+        rows = self.rows("search", "bear", "--library", "px")
+        self.assertEqual([r["id"] for r in rows], ["px:100", "px:31", "px:32"])
+        self.assertEqual((rows[0]["title"], rows[0]["year"], rows[0]["duration"], rows[0]["position"]), ("Dune", 2021, 9300, 120))
+        self.assertEqual(rows[0]["stream"], self.px.url + "/library/parts/77/1600000000/file.mkv")
+        self.assertEqual(pathlib.Path(rows[0]["thumb"]).read_bytes(), JPEG)
+        self.assertEqual((rows[2]["show"], rows[2]["season"], rows[2]["episode"]), ("The Bear", 2, 2))
+        recent = self.rows("recent", "--library", "px")
+        self.assertEqual([r["id"] for r in recent], ["px:31", "px:100"])  # newest first, across sections
+
+    def test_every_library_at_once_and_plain_text(self):
+        rows = self.rows("recent")
+        self.assertEqual({r["library"] for r in rows}, {"jf", "px"})
+        rc, out, _ = self.run_main("recent")
+        self.assertIn("Severance · S1E3 · Episode 3", out)
+        self.assertIn("Arrival (2016)", out)
+
+    def test_beams_own_position_wins_over_the_servers(self):
+        tvcommon.write_json(self.root / "state" / "cast" / "positions.json", {"library:jf:m1": {"pos": 1234, "dur": 6960}})
+        self.assertEqual(self.rows("search", "x", "--library", "jf")[0]["position"], 1234)
+
+    def test_a_token_the_server_refuses(self):
+        tvcommon.write_private(library.token_file("px"), "revoked\n")
+        rc, _, err = self.run_main("recent", "--library", "px")
+        self.assertEqual(rc, 1)
+        self.assertIn("refused Beam's sign-in (HTTP 401)", err)
+
+    def test_one_library_down_still_lists_the_other(self):
+        self.px.close()
+        rc, out, err = self.run_main("recent", "--json")
+        self.assertEqual(rc, 0)
+        self.assertEqual({r["library"] for r in json.loads(out)}, {"jf"})
+        self.assertIn("px: can't reach", err)
+
+    def test_usage_errors(self):
+        self.assertEqual(self.run_main("search")[0], 1)
+        self.assertEqual(self.run_main("search", "x", "--library", "nope")[0], 1)
+        self.assertEqual(self.run_main("explode")[0], 1)
+
+
+class ErrorTests(unittest.TestCase):
+    def test_a_server_that_hangs_times_out(self):
+        def slow(h):
+            time.sleep(2)
+            reply(h, {})
+        srv = StubServer(slow)
+        try:
+            with mock.patch.object(library, "TIMEOUT", 0.3):
+                t = time.monotonic()
+                with self.assertRaisesRegex(library.LibraryError, r"didn't answer within 0.3s"):
+                    library.request(srv.url + "/System/Info", headers={"Authorization": TOKEN})
+                self.assertLess(time.monotonic() - t, 1.5)
+        finally:
+            srv.close()
+
+    def test_nothing_listening(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        with self.assertRaisesRegex(library.LibraryError, f"can't reach http://127.0.0.1:{port}"):
+            library.request(f"http://127.0.0.1:{port}/x?ApiKey={TOKEN}")
+
+    def test_not_a_media_server(self):
+        srv = StubServer(lambda h: reply(h, b"<html>hi</html>", ctype="text/html"))
+        try:
+            with self.assertRaisesRegex(library.LibraryError, "didn't answer like a media server"):
+                library.request(srv.url + "/")
+        finally:
+            srv.close()
+
+    def test_errors_never_carry_the_address_query(self):
+        srv = StubServer(lambda h: reply(h, {}, 500))
+        try:
+            with self.assertRaises(library.LibraryError) as e:
+                library.request(f"{srv.url}/x?X-Plex-Token={TOKEN}")
+            self.assertNotIn(TOKEN, str(e.exception))
+        finally:
+            srv.close()
+
+    def test_redact(self):
+        self.assertEqual(library.redact(f"GET /x?a={TOKEN}&b=a%2Fb", TOKEN, "a/b"), "GET /x?a=***&b=***")
+
+
+class PlayableTests(LibraryTestCase):
+    """What cast gets to play an item: URLs with the token for the TV, without for ffmpeg."""
+
+    def setUp(self):
+        super().setUp()
+        self.add_both()
+
+    def test_jellyfin_direct_url_subtitles_and_probe(self):
+        p = library.playable("library:jf:m1")
+        self.assertEqual(p["tv_url"], f"{self.jf.url}/Videos/m1/stream.mkv?static=true&mediaSourceId=srcm1"
+                                      f"&ApiKey={TOKEN}&api_key={TOKEN}")
+        self.assertNotIn(TOKEN, p["url"])
+        self.assertIn(TOKEN, p["headers"]["Authorization"])
+        self.assertEqual((p["title"], p["duration"], p["position"], p["mime"]), ("Arrival (2016)", 6960, 600, "video/x-matroska"))
+        self.assertEqual(cast_mod.direct_ok(p["info"])[0], True)
+        self.assertEqual(p["subs"]["url"], f"{self.jf.url}/Videos/m1/srcm1/Subtitles/3/0/Stream.srt")  # the external one
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(pathlib.Path(library.fetch_subs(p["subs"], d)).read_bytes(), SRT)
+
+    def test_plex_direct_url_and_subtitles(self):
+        p = library.playable("px:100")
+        self.assertEqual(p["tv_url"], f"{self.px.url}/library/parts/77/1600000000/file.mkv?X-Plex-Token={TOKEN}")
+        self.assertEqual(p["url"], f"{self.px.url}/library/parts/77/1600000000/file.mkv")
+        self.assertEqual(p["headers"]["X-Plex-Token"], TOKEN)
+        self.assertEqual(p["info"]["streams"][0], {"index": 0, "codec_type": "video", "codec_name": "hevc", "pix_fmt": "yuv420p10le"})
+        self.assertTrue(cast_mod.direct_ok(p["info"])[0])
+        self.assertEqual((p["subs"]["url"], p["subs"]["format"]), (self.px.url + "/library/streams/5", "srt"))
+
+    def test_item_names(self):
+        self.assertEqual(library.to_src("jf:m1"), "library:jf:m1")
+        self.assertEqual(library.parse_src("library:px:100")[1], "100")
+        for bad in ("jf:../etc", "nope:1", "jf:a/b", "jf:"):
+            with self.subTest(bad=bad), self.assertRaises(library.LibraryError):
+                library.parse_src(bad)
+        with self.assertRaisesRegex(library.LibraryError, "which library"):
+            library.parse_src("m1")  # two libraries: the name is needed
+
+    def test_describe_and_a_season_from_an_episode(self):
+        self.assertEqual(library.describe(["jf:m1"]), [("library:jf:m1", "Arrival (2016)")])
+        self.assertEqual(library.describe(["jf:e2"], folder=True),
+                         [("library:jf:e2", "Severance · S1E2 · Episode 2"), ("library:jf:e3", "Severance · S1E3 · Episode 3")])
+        self.assertEqual([s for s, _ in library.describe(["px:32"], folder=True)], ["library:px:32", "library:px:33"])
+        self.assertEqual(len(library.describe(["px:100"], folder=True)), 1)  # a movie is just itself
+
+
+class CastLibraryTests(LibraryTestCase):
+    """cast plays library items: the TV gets the server's URL with the token, and nothing the
+    user sees (status, the saved queue, the log) holds it."""
+
+    def setUp(self):
+        super().setUp()
+        self.add_both()
+        self.soaps = []
+        self.patches = [mock.patch.object(cast_mod, "QUEUE_FILE", str(self.root / "queue.json")),
+                        mock.patch.object(cast_mod, "POSITIONS", str(self.root / "state" / "cast" / "positions.json")),
+                        mock.patch.object(cast_mod, "RUNTIME", str(self.root / "run")),
+                        mock.patch.object(cast_mod.dlna, "soap", side_effect=lambda ctrl, svc, action, args, **kw:
+                                          self.soaps.append((action, args)) or {}),
+                        mock.patch.object(cast_mod.MEDIA, "kill_streams"),
+                        mock.patch.object(cast_mod, "hw_encoder", return_value=None),
+                        mock.patch.object(cast_mod, "log")]
+        for p in self.patches:
+            p.start()
+        os.makedirs(self.root / "run", exist_ok=True)
+        self.player = cast_mod.Player()
+        self.player.ctrl, self.player.my_ip = "ctrl", "192.168.1.5"
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        super().tearDown()
+
+    def prepare(self, src, transcode=False):
+        item = self.player.make_item(src, {"transcode": transcode, "titles": {src: "Queued title"}})
+        self.assertEqual(item["kind"], "library")
+        self.player.items, self.player.index = [item], 0
+        with mock.patch.object(cast_mod.Player, "ensure_tv"):
+            self.player.prepare(self.player.gen, item, from_start=False)
+        kind, _, prep = self.result()
+        self.assertEqual(kind, "_prepared", prep)
+        return prep
+
+    def result(self):
+        """The prepare thread's answer, past its progress notes."""
+        while True:
+            kind, a, b = self.player.actions.get_nowait()
+            if kind != "_call":
+                return kind, a, b
+
+    def test_direct_play_hands_the_tv_the_servers_url(self):
+        prep = self.prepare("library:jf:m1")
+        self.assertEqual((prep["mode"], prep["resume"], prep["title"]), ("direct", 600, "Arrival (2016)"))
+        self.assertTrue(prep["subs"].endswith(".srt"))
+        self.player.prepared(self.player.gen, prep)
+        uri = next(a for action, a in self.soaps if action == "SetAVTransportURI")["CurrentURI"]
+        self.assertIn(f"ApiKey={TOKEN}", uri)
+        self.assertTrue(uri.startswith(f"{self.jf.url}/Videos/m1/stream.mkv"))
+        snap = json.dumps(self.player.snapshot())
+        self.assertNotIn(TOKEN, snap)
+        self.assertEqual(self.player.snapshot()["src"], "library:jf:m1")
+        self.assertNotIn(TOKEN, pathlib.Path(cast_mod.QUEUE_FILE).read_text())
+
+    def test_a_file_the_tv_cant_play_is_converted_with_the_token_in_a_header(self):
+        prep = self.prepare("library:px:32")  # MPEG-4 Part 2 in AVI
+        self.assertEqual(prep["mode"], "stream")
+        (url, headers), = prep["stream"]["inputs"]
+        self.assertEqual(url, self.px.url + "/library/parts/32/1/file.avi")
+        self.assertEqual(headers["X-Plex-Token"], TOKEN)
+        cmd = cast_mod.MEDIA.ffmpeg(0, prep["stream"])
+        self.assertIn(url, cmd)
+        self.assertFalse(any(TOKEN in a for a in cmd if a != cmd[cmd.index("-headers") + 1]))
+
+    def test_transcode_and_https_go_through_ffmpeg(self):
+        self.assertEqual(self.prepare("library:jf:m1", transcode=True)["mode"], "stream")
+        p = library.playable("library:jf:m1") | {"tv_url": "https://jf.example/Videos/m1/stream.mkv?ApiKey=x"}
+        with mock.patch.object(library, "playable", return_value=p):
+            self.assertEqual(self.prepare("library:jf:m1")["mode"], "stream")
+
+    def test_a_server_error_is_the_players_message(self):
+        item = self.player.make_item("library:jf:gone", {})
+        self.player.items, self.player.index = [item], 0
+        with mock.patch.object(cast_mod.Player, "ensure_tv"):
+            self.player.prepare(self.player.gen, item, from_start=False)
+        kind, _, msg = self.result()
+        self.assertEqual((kind, msg), ("_failed", "jf has no item gone"))
+
+    def test_expand_resolves_ids_titles_and_seasons(self):
+        titles = {}
+        out, start = cast_mod.expand(["jf:m1"], from_library=True, titles=titles)
+        self.assertEqual((out, start, titles), (["library:jf:m1"], 0, {"library:jf:m1": "Arrival (2016)"}))
+        out, _ = cast_mod.expand(["library:jf:e2"], folder=True)
+        self.assertEqual(out, ["library:jf:e2", "library:jf:e3"])
+        with self.assertRaises(SystemExit) as e:
+            cast_mod.expand(["library:jf:gone"])
+        self.assertIn("jf has no item gone", str(e.exception.code))
+
+
+class BeamLibraryShellTests(unittest.TestCase):
+    """beam library ... reaches library.py, and beam cast --library reaches cast play."""
+
+    def test_dispatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            fake = root / "bin"
+            fake.mkdir()
+            log = root / "calls"
+            (fake / "cast").write_text(f'#!/bin/sh\necho "cast $*" >>"{log}"\n')
+            (fake / "cast").chmod(0o755)
+            env = {**os.environ, "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
+                   "XDG_STATE_HOME": str(root / "state"), "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"}
+            env.pop("BEAM_TV", None)
+            run = lambda *a: subprocess.run([str(BIN / "beam"), *a], capture_output=True, text=True,  # noqa: E731
+                                            env=env, timeout=60, check=False)
+            r = run("library", "list", "--json")
+            self.assertEqual((r.returncode, r.stdout.strip()), (0, "[]"), r.stderr)
+            r = run("library", "search", "x")
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("no library set up", r.stderr)
+            r = run("cast", "--library", "jf:m1")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(log.read_text().strip(), "cast play --library jf:m1")
+
+
+if __name__ == "__main__":
+    unittest.main()

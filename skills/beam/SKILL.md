@@ -41,6 +41,7 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 | Play a YouTube video | `beam tv youtube <url-or-id>` |
 | Find a YouTube video | `beam tv ytsearch "query"`: one JSON line per result; pick one, then `beam tv youtube <id>` |
 | Play a file, folder or link | `beam cast FILE-DIR-OR-URL...` (links go through yt-dlp) |
+| Play a movie or show from Jellyfin or Plex | `beam library search "title" --json`, pick an item, then `beam cast --library ID` (`--folder` too: the rest of that season). `beam library recent --json` lists what's new; `beam library list --json` the servers set up |
 | Pause / seek / next in what's cast | `beam cast pause`, `beam cast resume`, `beam seek 1:02:30`, `beam cast seek +30`, `beam cast next` |
 | What's playing | `beam status`, and `beam cast status --json` for a cast |
 | Movie night (a scene) | `beam <scene>` (names from `beam scenes`; read it first, see below) |
@@ -64,6 +65,7 @@ These change more than the TV in front of the user, need a person, or can't be u
 - `beam forget NAME`: removes a TV and its pairing key.
 - `beam firewall` and `beam firewall remove`: change the firewall, with sudo.
 - `beam setup`, `beam tv pair`: interactive pairing, so the user runs them.
+- `beam library add` asks for a password or token, so the user runs it; `beam library remove NAME` forgets a server and its token.
 - `beam use NAME`, `beam link NAME`: change the saved default TV or speaker. For a one-off, use `-t` / `-s` instead.
 - `beam screen on|off|extend|mirror`: adds or removes a monitor and moves audio on the user's desktop.
 - `beam menu install|remove`, `beam devmode set`: change the desktop or the TV's developer settings.
@@ -78,5 +80,5 @@ They open a window or a terminal UI, or never return, so they're for the user, n
 
 - `beam tv on` needs Wake-on-LAN for LG and Samsung. If the TV doesn't wake, it may be fully off or on another network; `beam wait-tv` tells you when it answers.
 - Casting serves the file from this machine on port 8765. If the TV can't reach it, the fix is `beam firewall` (ask first).
-- The settings file is `~/.config/beam/config` (shell syntax). Pairing keys are in `~/.config/beam/keys/`: never print or copy them.
+- The settings file is `~/.config/beam/config` (shell syntax). Pairing keys and media-server tokens are in `~/.config/beam/keys/`: never print or copy them, and never ask the user for their Jellyfin password or Plex token yourself.
 - A scene is a text file in `~/.config/beam/scenes/`, one `beam` command per line (`tv on`, `wait-tv`, `vol 28`, `tv app plex`). If the user asks for a new scene, show them the file before you write it.

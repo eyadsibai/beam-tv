@@ -1,0 +1,767 @@
+"""Jellyfin and Plex libraries for the caster: set them up, browse and search them, and
+hand their videos to `cast`.
+
+  beam library add jellyfin URL [--name NAME] [--user USER] [--api-key]
+                                 sign in once (the password is asked without echo and never
+                                 saved), or paste an API key; Beam keeps only the token
+  beam library add plex URL [--name NAME]
+                                 paste a Plex token (asked without echo)
+  beam library list [--json]     the libraries set up
+  beam library remove NAME       forget one, and its token
+  beam library search QUERY [--json] [--library NAME] [--limit N]
+  beam library recent [--json] [--library NAME] [--limit N]
+                                 videos to cast: movies and episodes (a matching show brings
+                                 its episodes), newest first for recent
+
+A library is a line in ~/.config/beam/config, `BEAM_LIBRARY_<name>="<kind> <url> [user=<id>]"`;
+its token is in ~/.config/beam/keys/<name>.library-token, readable only by you. Items are
+named `<library>:<id>`; `beam cast --library <library>:<id>` (or `beam cast library:<library>:<id>`)
+plays one. A URL that carries the token goes only to the TV: Beam never prints it.
+"""
+import concurrent.futures
+import contextlib
+import getpass
+import hashlib
+import json
+import os
+import re
+import socket
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import tvcommon  # noqa: E402
+
+PREFIX = "BEAM_LIBRARY_"
+KINDS = ("jellyfin", "plex")
+SRC_PREFIX = "library:"
+ITEM_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+TIMEOUT = 10          # seconds for each request to a server
+THUMB_WIDTH = 320
+RESUME_MIN, RESUME_TAIL = 30, 60   # as cast: resume only past 30s and more than 60s before the end
+CLIENT = "Beam"
+VERSION = "1"
+
+
+class LibraryError(Exception):
+    """Something to tell the user; never holds a token."""
+
+
+# ---------- settings ----------
+
+def libraries(s=None):
+    """{name: {"name", "kind", "url", "user"}} in the order they were added."""
+    s = tvcommon.settings() if s is None else s
+    out = {}
+    for key, value in s.items():
+        name = key[len(PREFIX):]
+        if not key.startswith(PREFIX) or not tvcommon.NAME_RE.fullmatch(name):
+            continue
+        words = value.split()
+        if len(words) < 2 or words[0] not in KINDS:
+            continue
+        lib = {"name": name, "kind": words[0], "url": words[1].rstrip("/"), "user": ""}
+        for w in words[2:]:
+            k, eq, v = w.partition("=")
+            if eq and k == "user":
+                lib["user"] = v
+        out[name] = lib
+    return out
+
+
+def token_file(name):
+    return tvcommon.secret_file(f"{name}.library-token")
+
+
+def read_token(name):
+    try:
+        return token_file(name).read_text().strip()
+    except OSError:
+        return ""
+
+
+def pick(want=None):
+    """The library called `want` (a unique prefix works), else the only one there is."""
+    libs = libraries()
+    if not libs:
+        raise LibraryError("no library set up; add one: beam library add jellyfin|plex URL")
+    if not want:
+        if len(libs) == 1:
+            return next(iter(libs.values()))
+        raise LibraryError(f"which library? --library NAME ({', '.join(libs)})")
+    try:
+        return libs[tvcommon._pick(want, list(libs), "library")]
+    except LookupError as e:
+        raise LibraryError(str(e).strip("'")) from None
+
+
+def check_url(url):
+    """A server's address: http(s)://host[:port][/path], no credentials, query or fragment."""
+    u = urllib.parse.urlsplit((url or "").strip())
+    if u.scheme not in ("http", "https") or not u.hostname:
+        raise LibraryError(f"not a server address: {url!r} (like http://192.168.1.10:8096)")
+    if u.username or u.password or u.query or u.fragment:
+        raise LibraryError("give the server's address alone, without a user, password or ?query")
+    try:
+        u.port  # noqa: B018 - raises on a bad port
+    except ValueError:
+        raise LibraryError(f"not a server address: {url!r}") from None
+    return urllib.parse.urlunsplit((u.scheme, u.netloc, u.path.rstrip("/"), "", ""))
+
+
+def redact(text, *secrets):
+    """`text` with every secret replaced, for messages that might quote a server's reply."""
+    text = str(text)
+    for s in secrets:
+        if s:
+            text = text.replace(s, "***")
+            text = text.replace(urllib.parse.quote(s, safe=""), "***")
+    return text
+
+
+# ---------- HTTP ----------
+
+def request(url, headers=None, data=None, method=None, timeout=None, raw=False):
+    """GET (or POST `data`, a dict sent as JSON) and parse the JSON reply. Errors become
+    LibraryError with the server's address, never the query or headers (they hold the token)."""
+    body = json.dumps(data).encode() if isinstance(data, dict) else data
+    hdrs = {"Accept": "application/json", **(headers or {})}
+    if isinstance(data, dict):
+        hdrs["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=body, headers=hdrs, method=method)
+    u = urllib.parse.urlsplit(url)
+    where = f"{u.scheme}://{u.netloc}"
+    t = timeout or TIMEOUT
+    try:
+        with urllib.request.urlopen(req, timeout=t) as r:  # noqa: S310 - http(s) only, checked on add
+            payload = r.read()
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            raise LibraryError(f"{where} refused Beam's sign-in (HTTP {e.code}); "
+                               "set the library up again: beam library add ...") from None
+        if e.code == 404:
+            raise LibraryError(f"{where} has no such item (HTTP 404)") from None
+        raise LibraryError(f"{where} answered HTTP {e.code}") from None
+    except TimeoutError:
+        raise LibraryError(f"{where} didn't answer within {t:g}s") from None
+    except urllib.error.URLError as e:
+        reason = e.reason
+        if isinstance(reason, TimeoutError):
+            raise LibraryError(f"{where} didn't answer within {t:g}s") from None
+        raise LibraryError(f"can't reach {where} ({getattr(reason, 'strerror', None) or reason})") from None
+    except OSError as e:
+        raise LibraryError(f"can't reach {where} ({e.strerror or e})") from None
+    if raw:
+        return payload
+    if not payload.strip():
+        return {}
+    try:
+        return json.loads(payload)
+    except ValueError:
+        raise LibraryError(f"{where} didn't answer like a media server (no JSON); is the address right?") from None
+
+
+def device_id():
+    """A stable, anonymous id for this machine, which servers list as Beam's device."""
+    return hashlib.sha256(f"beam\0{socket.gethostname()}".encode()).hexdigest()[:32]
+
+
+def mime_for(container):
+    c = (container or "").split(",")[0].lower()
+    return {"mkv": "video/x-matroska", "matroska": "video/x-matroska", "webm": "video/webm",
+            "mp4": "video/mp4", "m4v": "video/mp4", "mov": "video/quicktime", "ts": "video/mp2t",
+            "mpegts": "video/mp2t", "avi": "video/x-msvideo"}.get(c, "video/mp4")
+
+
+def format_name(container):
+    """A server's container name as ffprobe names it, for cast's check of what the TV plays."""
+    c = (container or "").split(",")[0].lower()
+    return {"mkv": "matroska,webm", "matroska": "matroska,webm", "webm": "matroska,webm",
+            "mp4": "mov,mp4,m4a", "m4v": "mov,mp4,m4a", "mov": "mov,mp4,m4a",
+            "ts": "mpegts", "mpegts": "mpegts", "m2ts": "mpegts"}.get(c, c)
+
+
+AUDIO_NAMES = {"dca": "dts"}  # Plex's name for DTS
+
+
+def thumb_cache(key):
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    return os.path.join(base, "beam", "thumbs", "lib-" + hashlib.sha1(key.encode()).hexdigest() + ".jpg")
+
+
+def local_position(src):
+    """What cast remembers for this item, by its rules; None if it remembers nothing."""
+    state = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    p = tvcommon.read_json(os.path.join(state, "cast", "positions.json"), {}).get(src)
+    if not p:
+        return None
+    pos, dur = p.get("pos", 0), p.get("dur", 0)
+    return pos if pos >= RESUME_MIN and (not dur or pos < dur - RESUME_TAIL) else 0
+
+
+def resume_at(pos, dur):
+    return int(pos) if pos and pos >= RESUME_MIN and (not dur or pos < dur - RESUME_TAIL) else 0
+
+
+# ---------- the servers ----------
+
+class Server:
+    kind = ""
+
+    def __init__(self, lib, token=None):
+        self.name, self.url, self.user = lib["name"], lib["url"], lib.get("user", "")
+        self.token = read_token(self.name) if token is None else token
+        if not self.token:
+            raise LibraryError(f"no token for the library {self.name}; add it again: beam library add {lib['kind']} {self.url}")
+
+    def get(self, path, params=None, **kw):
+        q = "?" + urllib.parse.urlencode(params) if params else ""
+        return request(self.url + path + q, headers=self.headers(), **kw)
+
+    def item(self, raw, **extra):
+        """The common shape of a row: what `--json` prints and the windows read."""
+        row = {"id": f"{self.name}:{raw['id']}", "src": f"{SRC_PREFIX}{self.name}:{raw['id']}",
+               "library": self.name, "server": self.kind, "type": raw.get("type", "video"),
+               "title": raw.get("title") or "", "year": raw.get("year"), "show": raw.get("show") or "",
+               "season": raw.get("season"), "episode": raw.get("episode"),
+               "duration": int(raw.get("duration") or 0), "subtitles": bool(raw.get("subtitles")),
+               "stream": raw.get("stream") or "", "thumb": ""}
+        local = local_position(row["src"])
+        row["position"] = local if local is not None else resume_at(raw.get("position"), row["duration"])
+        row["_thumb"] = raw.get("thumb")  # (url path, cache key), fetched later
+        return row | extra
+
+    def fetch_thumbs(self, rows):
+        """Download the missing thumbnails, a few at a time, into the cache; set row["thumb"]."""
+        want = []
+        for row in rows:
+            t = row.pop("_thumb", None)
+            if not t:
+                continue
+            path = thumb_cache(f"{self.kind}\0{self.url}\0{t[1]}")
+            if os.path.exists(path):
+                row["thumb"] = path
+            else:
+                want.append((row, t[0], path))
+
+        def one(job):
+            row, url_path, path = job
+            try:
+                data = self.get(url_path, raw=True)
+            except LibraryError:
+                return
+            if not data:
+                return
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            tmp = f"{path}.{os.getpid()}.tmp"
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.replace(tmp, path)
+            row["thumb"] = path
+
+        if want:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+                list(pool.map(one, want))
+        return rows
+
+
+class Jellyfin(Server):
+    kind = "jellyfin"
+    TYPES = "Movie,Episode,Video,MusicVideo"
+    FIELDS = "MediaSources,ProductionYear,ParentId"
+
+    @staticmethod
+    def auth(token=None):
+        parts = [f'Client="{CLIENT}"', f'Device="{CLIENT}"', f'DeviceId="{device_id()}"', f'Version="{VERSION}"']
+        if token:
+            parts.append(f'Token="{token}"')
+        return "MediaBrowser " + ", ".join(parts)
+
+    def headers(self):
+        return {"Authorization": self.auth(self.token)}
+
+    @classmethod
+    def sign_in(cls, url, username, password):
+        """User and password -> (token, user id). The password goes to the server only."""
+        r = request(url + "/Users/AuthenticateByName", data={"Username": username, "Pw": password},
+                    headers={"Authorization": cls.auth()})
+        token, user = r.get("AccessToken"), (r.get("User") or {}).get("Id")
+        if not token:
+            raise LibraryError("the server didn't hand out a token")
+        return token, user or ""
+
+    def check(self, username=None):
+        """The server's name; with `username`, that user's id (for an API key)."""
+        info = self.get("/System/Info")
+        user = ""
+        if username:
+            users = self.get("/Users")
+            user = next((u.get("Id") for u in users if str(u.get("Name", "")).lower() == username.lower()), "")
+            if not user:
+                raise LibraryError(f"no user called {username!r} on that server")
+        return info.get("ServerName") or "Jellyfin", user
+
+    def logout(self):
+        self.get("/Sessions/Logout", method="POST", data=b"", timeout=5)
+
+    def params(self, **kw):
+        p = {"Recursive": "true", "IncludeItemTypes": self.TYPES, "Fields": self.FIELDS,
+             "EnableImageTypes": "Primary,Thumb", "ImageTypeLimit": "1"}
+        if self.user:
+            p["userId"] = self.user
+        p |= kw
+        return {k: v for k, v in p.items() if v is not None}
+
+    def items(self, **kw):
+        return self.get("/Items", self.params(**kw)).get("Items") or []
+
+    def search(self, query, limit):
+        hits = self.items(searchTerm=query, Limit=str(limit), IncludeItemTypes=self.TYPES + ",Series")
+        out = []
+        for it in hits:
+            if it.get("Type") == "Series":  # a show: its episodes, in order
+                out += self.items(ParentId=it["Id"], IncludeItemTypes="Episode",
+                                  SortBy="ParentIndexNumber,IndexNumber,SortName", Limit=str(limit))
+            else:
+                out.append(it)
+        return [self.row(it) for it in out[:limit]]
+
+    def recent(self, limit):
+        return [self.row(it) for it in self.items(SortBy="DateCreated,SortName", SortOrder="Descending",
+                                                  IsFolder="false", Limit=str(limit))]
+
+    def season(self, item_id):
+        """This episode and the rest of its season, in order (just the item for a movie)."""
+        it = self.lookup(item_id)
+        parent = it.get("SeasonId") or (it.get("ParentId") if it.get("Type") == "Episode" else None)
+        if not parent:
+            return [self.row(it)]
+        eps = self.items(ParentId=parent, IncludeItemTypes="Episode", SortBy="ParentIndexNumber,IndexNumber,SortName")
+        ids = [e["Id"] for e in eps]
+        return [self.row(e) for e in eps[ids.index(item_id):]] if item_id in ids else [self.row(it)]
+
+    def lookup(self, item_id):
+        hits = self.get("/Items", self.params(Ids=item_id, IncludeItemTypes=None, Recursive=None)).get("Items") or []
+        if not hits:
+            raise LibraryError(f"{self.name} has no item {item_id}")
+        return hits[0]
+
+    @staticmethod
+    def source(it):
+        return (it.get("MediaSources") or [{}])[0]
+
+    def stream_path(self, it):
+        src = self.source(it)
+        container = (src.get("Container") or it.get("Container") or "").split(",")[0]
+        ext = f".{container}" if re.fullmatch(r"[a-z0-9]{2,8}", container or "") else ""
+        q = {"static": "true"}
+        if src.get("Id"):
+            q["mediaSourceId"] = src["Id"]
+        return f"/Videos/{it['Id']}/stream{ext}?" + urllib.parse.urlencode(q)
+
+    def row(self, it):
+        src = self.source(it)
+        streams = src.get("MediaStreams") or it.get("MediaStreams") or []
+        img = (it.get("ImageTags") or {}).get("Primary")
+        thumb = (f"/Items/{it['Id']}/Images/Primary?maxWidth={THUMB_WIDTH}&tag={img}", f"{it['Id']}\0{img}") if img else None
+        ticks = (it.get("UserData") or {}).get("PlaybackPositionTicks") or 0
+        typ = {"Movie": "movie", "Episode": "episode"}.get(it.get("Type"), "video")
+        return self.item({"id": it["Id"], "type": typ, "title": it.get("Name"), "year": it.get("ProductionYear"),
+                          "show": it.get("SeriesName") if typ == "episode" else "",
+                          "season": it.get("ParentIndexNumber") if typ == "episode" else None,
+                          "episode": it.get("IndexNumber") if typ == "episode" else None,
+                          "duration": (it.get("RunTimeTicks") or 0) / 1e7, "position": ticks / 1e7,
+                          "subtitles": any(s.get("Type") == "Subtitle" and s.get("IsTextSubtitleStream", True)
+                                           for s in streams),
+                          "stream": self.url + self.stream_path(it), "thumb": thumb})
+
+    def playable(self, item_id):
+        it = self.lookup(item_id)
+        src = self.source(it)
+        streams = src.get("MediaStreams") or []
+        v = next((s for s in streams if s.get("Type") == "Video"), {})
+        a = next((s for s in streams if s.get("Type") == "Audio" and s.get("IsDefault")), None) or \
+            next((s for s in streams if s.get("Type") == "Audio"), None)
+        bits = v.get("BitDepth") or (10 if "10" in (v.get("PixelFormat") or "") else 8)
+        subs = [s for s in streams if s.get("Type") == "Subtitle" and s.get("IsTextSubtitleStream")]
+        subs.sort(key=lambda s: (not s.get("IsExternal"), not s.get("IsDefault"), s.get("Index", 0)))
+        sub = None
+        if subs and src.get("Id"):
+            # Jellyfin converts any text subtitle to SRT on the way out
+            sub = {"url": f"{self.url}/Videos/{it['Id']}/{src['Id']}/Subtitles/{subs[0]['Index']}/0/Stream.srt",
+                   "headers": self.headers(), "format": "srt"}
+        path = self.stream_path(it)
+        row = self.row(it)
+        return {
+            "title": label(row), "duration": row["duration"],
+            "position": resume_at((it.get("UserData") or {}).get("PlaybackPositionTicks", 0) / 1e7, row["duration"]),
+            # ApiKey is today's name; api_key is what servers before 10.9 read (and later ones with legacy auth on)
+            "tv_url": f"{self.url}{path}&ApiKey={urllib.parse.quote(self.token)}&api_key={urllib.parse.quote(self.token)}",
+            "url": self.url + path, "headers": self.headers(),
+            "mime": mime_for(src.get("Container")),
+            "info": probe_like(src.get("Container"), v.get("Codec"), "yuv420p10le" if bits and bits > 8 else "yuv420p",
+                               (a or {}).get("Codec")) if v else None,
+            "subs": sub,
+        }
+
+
+class Plex(Server):
+    kind = "plex"
+
+    def headers(self):
+        return {"X-Plex-Token": self.token, "X-Plex-Client-Identifier": device_id(), "X-Plex-Product": CLIENT,
+                "X-Plex-Version": VERSION}
+
+    def check(self, username=None):
+        r = self.get("/").get("MediaContainer") or {}
+        self.get("/library/sections")  # the token must reach the libraries, not just the server
+        return r.get("friendlyName") or "Plex", ""
+
+    def logout(self):
+        pass  # a pasted token is the user's to revoke (plex.tv, Authorized Devices)
+
+    def metadata(self, path, params=None):
+        return (self.get(path, params).get("MediaContainer") or {}).get("Metadata") or []
+
+    def search(self, query, limit):
+        hubs = (self.get("/hubs/search", {"query": query, "limit": str(limit), "includeCollections": "0"})
+                .get("MediaContainer") or {}).get("Hub") or []
+        out = []
+        for hub in hubs:
+            for m in hub.get("Metadata") or []:
+                if m.get("type") in ("movie", "episode", "clip"):
+                    out.append(m)
+                elif m.get("type") == "show":  # a show: its episodes, in order
+                    out += self.metadata(f"/library/metadata/{m['ratingKey']}/allLeaves")
+                elif m.get("type") == "season":
+                    out += self.metadata(f"/library/metadata/{m['ratingKey']}/children")
+        seen, rows = set(), []
+        for m in out:
+            if m.get("ratingKey") not in seen:
+                seen.add(m.get("ratingKey"))
+                rows.append(self.row(m))
+        return rows[:limit]
+
+    def recent(self, limit):
+        sections = (self.get("/library/sections").get("MediaContainer") or {}).get("Directory") or []
+        out = []
+        for s in sections:
+            kind = {"movie": "1", "show": "4"}.get(s.get("type"))
+            if kind:
+                out += self.metadata(f"/library/sections/{s['key']}/all",
+                                     {"type": kind, "sort": "addedAt:desc", "X-Plex-Container-Start": "0",
+                                      "X-Plex-Container-Size": str(limit)})
+        out.sort(key=lambda m: m.get("addedAt") or 0, reverse=True)
+        return [self.row(m) for m in out[:limit]]
+
+    def lookup(self, item_id):
+        hits = self.metadata(f"/library/metadata/{item_id}")
+        if not hits:
+            raise LibraryError(f"{self.name} has no item {item_id}")
+        return hits[0]
+
+    def season(self, item_id):
+        m = self.lookup(item_id)
+        if m.get("type") != "episode" or not m.get("parentRatingKey"):
+            return [self.row(m)]
+        eps = self.metadata(f"/library/metadata/{m['parentRatingKey']}/children")
+        keys = [e.get("ratingKey") for e in eps]
+        return [self.row(e) for e in eps[keys.index(item_id):]] if item_id in keys else [self.row(m)]
+
+    @staticmethod
+    def part(m):
+        media = (m.get("Media") or [{}])[0]
+        return media, (media.get("Part") or [{}])[0]
+
+    def row(self, m):
+        media, part = self.part(m)
+        typ = {"movie": "movie", "episode": "episode"}.get(m.get("type"), "video")
+        thumb = None
+        if m.get("thumb"):
+            q = urllib.parse.urlencode({"width": THUMB_WIDTH, "height": THUMB_WIDTH * 9 // 16, "minSize": "1",
+                                        "upscale": "1", "url": m["thumb"]})
+            thumb = (f"/photo/:/transcode?{q}", m["thumb"])
+        streams = part.get("Stream") or []
+        return self.item({"id": m["ratingKey"], "type": typ, "title": m.get("title"), "year": m.get("year"),
+                          "show": m.get("grandparentTitle") if typ == "episode" else "",
+                          "season": m.get("parentIndex") if typ == "episode" else None,
+                          "episode": m.get("index") if typ == "episode" else None,
+                          "duration": (m.get("duration") or 0) / 1000, "position": (m.get("viewOffset") or 0) / 1000,
+                          "subtitles": any(s.get("streamType") == 3 for s in streams),
+                          "stream": self.url + part["key"] if part.get("key") else "", "thumb": thumb})
+
+    def playable(self, item_id):
+        m = self.lookup(item_id)
+        media, part = self.part(m)
+        if not part.get("key"):
+            raise LibraryError(f"{self.name} has no file for {m.get('title') or item_id}")
+        streams = part.get("Stream") or []
+        v = next((s for s in streams if s.get("streamType") == 1), {})
+        subs = [s for s in streams if s.get("streamType") == 3 and s.get("key")
+                and (s.get("codec") or "").lower() in ("srt", "ass", "ssa", "vtt", "webvtt", "subrip")]
+        subs.sort(key=lambda s: (not s.get("selected"), not s.get("default")))
+        sub = None
+        if subs:
+            fmt = {"subrip": "srt", "webvtt": "vtt"}.get(subs[0]["codec"].lower(), subs[0]["codec"].lower())
+            sub = {"url": self.url + subs[0]["key"], "headers": self.headers(), "format": fmt}
+        row = self.row(m)
+        bits = v.get("bitDepth") or 8
+        audio = AUDIO_NAMES.get(media.get("audioCodec"), media.get("audioCodec"))
+        return {
+            "title": label(row), "duration": row["duration"],
+            "position": resume_at((m.get("viewOffset") or 0) / 1000, row["duration"]),
+            "tv_url": f"{self.url}{part['key']}?X-Plex-Token={urllib.parse.quote(self.token)}",
+            "url": self.url + part["key"], "headers": self.headers(),
+            "mime": mime_for(media.get("container")),
+            "info": probe_like(media.get("container"), media.get("videoCodec"),
+                               "yuv420p10le" if bits > 8 else "yuv420p", audio) if media.get("videoCodec") else None,
+            "subs": sub,
+        }
+
+
+SERVERS = {"jellyfin": Jellyfin, "plex": Plex}
+
+
+def probe_like(container, vcodec, pix_fmt, acodec):
+    """What the server says about a file, shaped like ffprobe's answer for cast.direct_ok."""
+    streams = [{"index": 0, "codec_type": "video", "codec_name": (vcodec or "").lower(), "pix_fmt": pix_fmt}]
+    if acodec:
+        streams.append({"index": 1, "codec_type": "audio", "codec_name": acodec.lower()})
+    return {"format": {"format_name": format_name(container)}, "streams": streams}
+
+
+def label(row):
+    """How an item reads in a queue: "Show · S1E2 · Title", or "Title (2021)"."""
+    if row.get("type") == "episode" and row.get("show"):
+        se = f"S{row['season']}E{row['episode']}" if row.get("season") is not None and row.get("episode") is not None else ""
+        return " · ".join(b for b in (row["show"], se, row["title"]) if b)
+    return f"{row['title']} ({row['year']})" if row.get("year") else row["title"]
+
+
+def server(lib):
+    return SERVERS[lib["kind"]](lib)
+
+
+# ---------- items, for cast ----------
+
+def parse_src(src):
+    """"library:NAME:ID" or "NAME:ID" (or a bare ID with one library) -> (library, item id)."""
+    s = src[len(SRC_PREFIX):] if src.startswith(SRC_PREFIX) else src
+    name, sep, item = s.rpartition(":")
+    lib = pick(name if sep else None)
+    if not ITEM_ID_RE.fullmatch(item):
+        raise LibraryError(f"not a library item: {src!r} (see: beam library search)")
+    return lib, item
+
+
+def to_src(ref):
+    lib, item = parse_src(ref)
+    return f"{SRC_PREFIX}{lib['name']}:{item}"
+
+
+def playable(src):
+    """Everything cast needs to play an item. tv_url and headers hold the token: they go to
+    the TV and ffmpeg only, never to the screen, a log or the saved queue."""
+    lib, item = parse_src(src)
+    return server(lib).playable(item)
+
+
+def describe(srcs, folder=False):
+    """[(src, title)] for the items, in order; with folder, an episode brings the rest of its season."""
+    def one(src):
+        lib, item = parse_src(src)
+        srv = server(lib)
+        rows = srv.season(item) if folder else [srv.row(srv.lookup(item))]
+        for r in rows:
+            r.pop("_thumb", None)
+        return [(r["src"], label(r)) for r in rows]
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        return [pair for rows in pool.map(one, srcs) for pair in rows]
+
+
+def fetch_subs(sub, out_dir):
+    """Download a subtitle file; its path (SRT, or the format the server gave) or None."""
+    if not sub:
+        return None
+    try:
+        data = request(sub["url"], headers=sub["headers"], raw=True)
+    except LibraryError:
+        return None
+    if not data.strip():
+        return None
+    path = os.path.join(out_dir, "library-subs." + re.sub(r"[^a-z0-9]", "", sub.get("format") or "srt"))
+    with open(path, "wb") as f:
+        f.write(data)
+    return path
+
+
+# ---------- the command ----------
+
+def ask_secret(prompt):
+    """A password or token: typed without echo, or read from stdin when it isn't a terminal."""
+    if sys.stdin.isatty():
+        try:
+            return getpass.getpass(prompt).strip()
+        except (EOFError, KeyboardInterrupt):
+            raise LibraryError("cancelled") from None
+    return sys.stdin.readline().strip()
+
+
+def ask_line(prompt):
+    if sys.stdin.isatty():
+        try:
+            return input(prompt).strip()
+        except (EOFError, KeyboardInterrupt):
+            raise LibraryError("cancelled") from None
+    return sys.stdin.readline().strip()
+
+
+def cmd_add(args):
+    if len(args) < 2 or args[0] not in KINDS:
+        raise LibraryError("usage: beam library add jellyfin|plex URL [--name NAME] [--user USER] [--api-key]")
+    kind, url, rest = args[0], check_url(args[1]), args[2:]
+    name, user, api_key = kind, None, False
+    while rest:
+        flag = rest.pop(0)
+        if flag in ("--name", "--user") and rest:
+            if flag == "--name":
+                name = rest.pop(0)
+            else:
+                user = rest.pop(0)
+        elif flag == "--api-key" and kind == "jellyfin":
+            api_key = True
+        else:
+            raise LibraryError(f"unknown option {flag!r} (beam library --help)")
+    if not tvcommon.NAME_RE.fullmatch(name):
+        raise LibraryError(f"a library's name is lowercase letters, digits and _, not {name!r}")
+    user_id = ""
+    if kind == "plex":
+        print("Plex token (Plex Web: a video's ... menu, Get Info, View XML; the X-Plex-Token= part of the address).",
+              file=sys.stderr)
+        token = ask_secret("Plex token: ")
+        if not token:
+            raise LibraryError("no token given")
+        srv_name, _ = Plex({"name": name, "url": url}, token=token).check()
+    elif api_key:
+        print("A Jellyfin API key (Dashboard, API Keys, +).", file=sys.stderr)
+        token = ask_secret("API key: ")
+        if not token:
+            raise LibraryError("no API key given")
+        srv_name, user_id = Jellyfin({"name": name, "url": url}, token=token).check(user)
+    else:
+        user = user or ask_line("Jellyfin user: ")
+        if not user:
+            raise LibraryError("no user given")
+        password = ask_secret(f"Password for {user}: ")
+        token, user_id = Jellyfin.sign_in(url, user, password)
+        del password
+        srv_name, _ = Jellyfin({"name": name, "url": url, "user": user_id}, token=token).check()
+    tvcommon.write_private(token_file(name), token + "\n")
+    value = f"{kind} {url}" + (f" user={user_id}" if user_id else "")
+    try:
+        where = tvcommon.save_setting(PREFIX + name, value)
+    except OSError as e:
+        raise LibraryError(f"couldn't save the library: {e}") from None
+    print(f"added {srv_name} as the library {name} (saved in {where}); try: beam library recent")
+
+
+def cmd_list(args):
+    rows = [{"name": lib["name"], "kind": lib["kind"], "url": lib["url"], "signed_in": bool(read_token(lib["name"]))}
+            for lib in libraries().values()]
+    if args == ["--json"]:
+        print(json.dumps(rows))
+        return
+    if args:
+        raise LibraryError("usage: beam library list [--json]")
+    if not rows:
+        print("no library set up; add one: beam library add jellyfin|plex URL")
+    for r in rows:
+        print(f"  {r['name']:<14} {r['kind']:<9} {r['url']}{'' if r['signed_in'] else '  (no token: add it again)'}")
+
+
+def cmd_remove(args):
+    if len(args) != 1:
+        raise LibraryError("usage: beam library remove NAME")
+    lib = pick(args[0])
+    if lib.get("user"):  # a password sign-in made this token: end the session on the server too
+        with contextlib.suppress(LibraryError):
+            server(lib).logout()
+    tvcommon._require_editable(PREFIX + lib["name"])
+    tvcommon.save_setting(PREFIX + lib["name"], None)
+    with contextlib.suppress(FileNotFoundError):
+        token_file(lib["name"]).unlink()
+    print(f"removed the library {lib['name']}")
+
+
+def browse(cmd, args):
+    as_json, want, limit, words = False, None, 50, []
+    while args:
+        a = args.pop(0)
+        if a == "--json":
+            as_json = True
+        elif a == "--library" and args:
+            want = args.pop(0)
+        elif a == "--limit" and args:
+            try:
+                limit = max(1, min(200, int(args.pop(0))))
+            except ValueError:
+                raise LibraryError("--limit takes a number") from None
+        elif a.startswith("--"):
+            raise LibraryError(f"unknown option {a!r} (beam library --help)")
+        else:
+            words.append(a)
+    query = " ".join(words).strip()
+    if cmd == "search" and not query:
+        raise LibraryError("usage: beam library search QUERY [--json] [--library NAME]")
+    libs = [pick(want)] if want or len(libraries()) <= 1 else list(libraries().values())
+    rows, errors = [], []
+    for lib in libs:
+        try:
+            srv = server(lib)
+            found = srv.search(query, limit) if cmd == "search" else srv.recent(limit)
+            rows += srv.fetch_thumbs(found)
+        except LibraryError as e:
+            errors.append(f"{lib['name']}: {e}")
+    for e in errors:
+        print(f"beam: {e}", file=sys.stderr)
+    if errors and not rows:
+        return 1
+    if as_json:
+        print(json.dumps(rows, ensure_ascii=False))
+        return 0
+    if not rows:
+        print("nothing found")
+    for r in rows:
+        dur = f"{int(r['duration']) // 60} min" if r["duration"] else ""
+        print(f"{r['id']:<24} {label(r)}" + (f"  ({dur})" if dur else ""))
+    return 0
+
+
+def main(argv):
+    cmd, args = (argv[0], argv[1:]) if argv else ("", [])
+    try:
+        if cmd in ("", "-h", "--help", "help"):
+            print(__doc__.split("\n\n", 1)[1].split("\nA library is", 1)[0].rstrip())
+            return 0
+        if cmd == "add":
+            cmd_add(args)
+        elif cmd == "list":
+            cmd_list(args)
+        elif cmd in ("remove", "forget"):
+            cmd_remove(args)
+        elif cmd in ("search", "recent"):
+            return browse(cmd, list(args))
+        else:
+            raise LibraryError(f"unknown command {cmd!r} (beam library --help)")
+    except (LibraryError, tvcommon.ReadOnlyConfig) as e:
+        print(f"beam: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

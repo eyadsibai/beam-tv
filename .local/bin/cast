@@ -3,6 +3,9 @@
 
   cast play <file|dir|url>...     replace the queue with these and start playing
   cast play --folder <file>       play a file, then the rest of its folder in order
+  cast play --library <id>...     play from a Jellyfin or Plex library (`beam library search`);
+                                  library:<name>:<id> works anywhere a file does, and --folder
+                                  plays an episode and the rest of its season
   cast add <file|dir|url>...      add to the end of the queue (starts it when idle)
   cast pause | resume | toggle
   cast seek <secs|H:MM:SS|+N|-N>  jump to a point, or N seconds forward/back
@@ -56,6 +59,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.dont_write_bytecode = True  # no __pycache__ next to the scripts
 sys.path.insert(0, os.path.join(HERE, "..", "share", "beam"))
 import tvcommon  # noqa: E402
+import library  # noqa: E402
 
 _dlna_path = os.path.join(HERE, "dlna")
 _dlna_spec = importlib.util.spec_from_loader("dlna", SourceFileLoader("dlna", _dlna_path))
@@ -99,6 +103,10 @@ def natural(s):
 
 def is_url(s):
     return re.match(r"(?i)^https?://", s or "") is not None
+
+
+def is_library(s):
+    return (s or "").startswith(library.SRC_PREFIX)
 
 
 def is_video(path):
@@ -546,6 +554,7 @@ class Player:
         self.offset = 0           # stream start offset
         self.resumed_from = 0
         self.has_subs = False
+        self.remote = None        # (url, mime) the TV fetches from a library server; holds its token
         self.gen = 0
         self.host = None
         self.tv = None            # BEAM_TV for waking the TV, once a client switched to another one
@@ -711,6 +720,9 @@ class Player:
             raise ValueError(f"unknown command {cmd!r}")
 
     def make_item(self, src, opts):
+        if is_library(src):
+            return {"src": src, "kind": "library", "title": (opts.get("titles") or {}).get(src) or src,
+                    "transcode": opts.get("transcode", False), "subs": not opts.get("no_subs")}
         if is_url(src):
             return {"src": src, "kind": "url", "title": src, "transcode": opts.get("transcode", False),
                     "subs": not opts.get("no_subs")}
@@ -769,7 +781,9 @@ class Player:
             tmpdir = os.path.join(RUNTIME, f"item{gen}")
             os.makedirs(tmpdir, exist_ok=True)
             resume = 0 if from_start else saved_position(item["src"])
-            if item["kind"] == "url":
+            if item["kind"] == "library":
+                prep = self.prepare_library(gen, item, tmpdir, from_start, resume)
+            elif item["kind"] == "url":
                 self.note(gen, "Looking up the link…")
                 link = resolve_link(item["src"])
                 vp = video_plan(link["v"], item.get("transcode"))
@@ -797,11 +811,41 @@ class Player:
             self.actions.put(("_prepared", gen, prep))
         except Superseded:
             pass  # a newer command took over; it reports for itself
+        except library.LibraryError as e:
+            self.actions.put(("_failed", gen, str(e)))
         except Exception as e:  # noqa: BLE001 - reported to the user
             msg = str(e) if not isinstance(e, subprocess.TimeoutExpired) else "timed out"
             self.actions.put(("_failed", gen, msg))
         except SystemExit as e:  # dlna's die()
             self.actions.put(("_failed", gen, str(e.code).replace("dlna: ", "")))
+
+    def prepare_library(self, gen, item, tmpdir, from_start, resume):
+        """A Jellyfin or Plex item. The TV fetches it from the server itself when it can play the
+        file as it is (and the server talks plain HTTP, which TVs' players need); otherwise ffmpeg
+        fetches it, with the token in a header, and converts it as for a link."""
+        self.note(gen, "Asking the library…")
+        p = library.playable(item["src"])
+        if not from_start and not resume:
+            resume = p["position"]  # nothing remembered here: where the server says you stopped
+        subs = None
+        if item.get("subs", True) and p["subs"]:
+            self.note(gen, "Fetching subtitles…")
+            subs = library.fetch_subs(p["subs"], tmpdir)
+            if subs and not subs.endswith(".srt"):
+                out = os.path.join(tmpdir, "subs.srt")
+                try:
+                    ok = run(["ffmpeg", "-v", "error", "-y", "-i", subs, out], timeout=30).returncode == 0
+                except (subprocess.TimeoutExpired, OSError):
+                    ok = False
+                subs = out if ok else None
+        info = p["info"]
+        ok, v, a = direct_ok(info) if info else (False, None, None)
+        common = {"title": p["title"], "duration": p["duration"], "subs": subs, "resume": resume}
+        if ok and not item.get("transcode") and p["tv_url"].startswith("http://"):
+            return {"mode": "direct", "remote": (p["tv_url"], p["mime"]), **common}
+        vp = video_plan(v, item.get("transcode"))
+        stream = {"inputs": [(p["url"], p["headers"])], "live": False, **vp, "aargs": audio_args(a, item.get("transcode"))}
+        return {"mode": "stream", "stream": stream, **common}
 
     def current(self, gen):
         """The TV that command `gen` means, or Superseded if a newer command took over."""
@@ -872,7 +916,8 @@ class Player:
         self.mode = prep["mode"]
         self.has_subs = bool(prep["subs"])
         token = secrets.token_urlsafe(12)
-        MEDIA.set(token, file=item["src"] if self.mode == "direct" else None,
+        self.remote = prep.get("remote")
+        MEDIA.set(token, file=item["src"] if self.mode == "direct" and not self.remote else None,
                   stream=prep.get("stream"), subs=prep["subs"])
         resume = prep["resume"]
         self.resumed_from = resume
@@ -888,6 +933,8 @@ class Player:
 
     def media_url(self, item):
         base = f"http://{self.my_ip}:{PORT}"
+        if self.mode == "direct" and self.remote:
+            return self.remote
         if self.mode == "direct":
             return f"{base}/file/{MEDIA.token}/{urllib.parse.quote(os.path.basename(item['src']))}", \
                 MEDIA_MIME.get(os.path.splitext(item["src"])[1].lower(), "video/mp4")
@@ -1178,10 +1225,20 @@ def request(cmd, args=(), opts=None):
         return {"ok": True}
 
 
-def expand(targets, folder=False):
-    """Files, folders and links -> a flat list; --folder adds the rest of the file's folder after it."""
+def expand(targets, folder=False, from_library=False, titles=None):
+    """Files, folders, links and library items -> a flat list; --folder adds the rest of the file's
+    folder after it (an episode's season, for a library item). Library items' titles go in `titles`."""
     out, start = [], 0
     for t in targets:
+        if from_library or is_library(t) and not os.path.exists(t):
+            try:
+                found = library.describe([t], folder=folder)
+            except library.LibraryError as e:
+                die(str(e))
+            if titles is not None:
+                titles.update(found)
+            out += [src for src, _ in found]
+            continue
         if is_url(t):
             out.append(t)
             continue
@@ -1307,14 +1364,17 @@ def main():
     opts = {}
     if cmd in ("play", "add"):
         flags = {a for a in args if a.startswith("--")}
-        unknown = flags - {"--folder", "--transcode", "--no-subs"}
+        unknown = flags - {"--folder", "--transcode", "--no-subs", "--library"}
         if unknown:
             die(f"unknown option {sorted(unknown)[0]}")
         targets = [a for a in args if not a.startswith("--")]
         if not targets:
             die(f"usage: cast {cmd} <file|dir|url>...")
-        args, start = expand(targets, folder="--folder" in flags)
+        titles = {}
+        args, start = expand(targets, folder="--folder" in flags, from_library="--library" in flags, titles=titles)
         opts = {"transcode": "--transcode" in flags, "no_subs": "--no-subs" in flags, "start": start}
+        if titles:
+            opts["titles"] = titles
     elif cmd in ("seek", "jump", "remove") and len(args) != 1 or cmd == "move" and len(args) != 2:
         die("usage: see cast --help")
     elif cmd not in ("pause", "resume", "toggle", "seek", "next", "prev", "jump", "restart", "remove", "move",
