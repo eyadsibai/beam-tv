@@ -452,7 +452,7 @@ class Relay:
     """A link's media as ffmpeg on this machine reads it, at http://127.0.0.1:PORT/relay/<key>/v.
     Any program here can read a command line (ps, /proc), and a link (or the media address
     yt-dlp finds for it, or its headers) may carry a token, so ffmpeg is given only this
-    address; the key is random and dies with the item. Range requests pass through, so ffmpeg
+    address; the key is random, and forgotten a few links later (RELAYS_KEPT). Range requests pass through, so ffmpeg
     can seek. An HLS playlist's own addresses (variants, segments, keys) come back rewritten to
     /relay/<key>/<n>, so they and their headers go through here too."""
 
