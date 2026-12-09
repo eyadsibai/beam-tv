@@ -238,7 +238,7 @@ def parse_speaker(value):
     """"heos 192.168.1.41 pid=5" -> {"kind", "host", "pid"}; a bare address is a Sonos."""
     spk = parse_tv(value)
     words = (value or "").split()
-    if len(words) == 1 and "=" not in words[0]:
+    if len(words) == 1 and "=" not in words[0] and words[0].lower() not in SPEAKER_KINDS:
         return {"kind": "sonos", "host": words[0]}
     spk["kind"] = SPEAKER_KINDS.get(spk.get("kind", ""), spk.get("kind", ""))
     return spk

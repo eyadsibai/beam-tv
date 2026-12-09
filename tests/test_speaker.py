@@ -435,6 +435,11 @@ class SpeakerSettingsTests(unittest.TestCase):
         with self.assertRaises(LookupError):
             tvcommon.resolve_speaker("garage")
 
+    def test_a_kind_without_an_address_is_not_an_address(self):
+        self.write("BEAM_SPEAKER_den=heos\nBEAM_SPEAKER_arc=10.0.0.9\n")
+        self.assertEqual(tvcommon.all_speakers(), {"den": {"name": "den", "kind": "heos"},
+                                                   "arc": {"name": "arc", "kind": "sonos", "host": "10.0.0.9"}})
+
     def test_a_speaker_line_wins_over_a_sonos_line_of_the_same_name(self):
         self.write('BEAM_SONOS_den=10.0.0.9\nBEAM_SPEAKER_den="heos 10.0.0.11"\n')
         self.assertEqual(tvcommon.all_speakers(), {"den": {"name": "den", "kind": "heos", "host": "10.0.0.11"}})
