@@ -102,7 +102,7 @@ def host():
 
 def device_info(h, timeout=3):
     """The TV's unauthenticated REST info (port 8001); None if it doesn't answer with a JSON
-    object. Its "device" is always a dict."""
+    object. Its "device" is always a dict; "_described" says whether the TV sent one."""
     try:
         with urllib.request.urlopen(f"http://{h}:8001/api/v2/", timeout=timeout) as r:
             info = json.load(r)
@@ -111,7 +111,7 @@ def device_info(h, timeout=3):
     if not isinstance(info, dict):
         return None
     d = info.get("device")
-    return info | {"device": d if isinstance(d, dict) else {}}
+    return info | {"device": d if isinstance(d, dict) else {}, "_described": isinstance(d, dict)}
 
 
 def connect(token=None):
@@ -239,10 +239,10 @@ def cmd_off(args):
     info = device_info(host(), 2)
     if not info:
         return print("already off")
-    power = info["device"].get("PowerState")
-    if power is None:  # KEY_POWER is a toggle: without a report it could turn a standby TV on
-        die(f"the TV at {host()} didn't say whether it's on, so the power key wasn't sent")
-    if power != "on":
+    if not info["_described"]:  # KEY_POWER is a toggle: on a garbled reply it could turn a standby TV on
+        die(f"the TV at {host()} sent an answer that isn't a device description, so the power key wasn't sent")
+    # Older TVs leave PowerState out, but they only answer at all while they're on.
+    if info["device"].get("PowerState", "on") != "on":
         return print("already off")
     keys("KEY_POWER")  # a toggle, so only send it when the TV is really on
 

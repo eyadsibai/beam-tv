@@ -1125,7 +1125,9 @@ class SamsungTvTests(unittest.TestCase):
         dlna.assert_called_once_with("volume", "192.0.2.4")
 
     def test_off_sends_the_toggle_only_for_a_confirmed_on(self):
-        for info, sent in (({"device": {"PowerState": "on"}}, True), ({"device": {"PowerState": "standby"}}, False),
+        for info, sent in (({"device": {"PowerState": "on"}, "_described": True}, True),
+                           ({"device": {"PowerState": "standby"}, "_described": True}, False),
+                           ({"device": {"name": "older TV"}, "_described": True}, True),  # no PowerState: on if it answers
                            (None, False)):
             with mock.patch.object(samsungtv_mod, "device_info", return_value=info), \
                     mock.patch.object(samsungtv_mod, "keys") as keys, \
@@ -1133,14 +1135,14 @@ class SamsungTvTests(unittest.TestCase):
                     contextlib.redirect_stdout(io.StringIO()):
                 samsungtv_mod.cmd_off([])
             self.assertEqual(keys.called, sent, info)
-        # {"device": null} and friends: no power report, so no toggle that could turn a standby TV on
-        for body in ('{"device": null}', '{"device": {}}', "{}"):
+        # {"device": null} and friends: no device description, so no toggle that could turn a standby TV on
+        for body in ('{"device": null}', '{"device": "x"}', "{}"):
             with mock.patch.object(samsungtv_mod.urllib.request, "urlopen", return_value=self.reply(body)), \
                     mock.patch.object(samsungtv_mod, "keys") as keys, \
                     mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.4"}), \
                     self.assertRaises(SystemExit) as cm:
                 samsungtv_mod.cmd_off([])
-            self.assertIn("didn't say", str(cm.exception.code), body)
+            self.assertIn("isn't a device description", str(cm.exception.code), body)
             keys.assert_not_called()
 
     def pair(self, d, opened):
