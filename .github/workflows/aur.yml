@@ -49,7 +49,7 @@ jobs:
             cd ~/build && makepkg --nodeps --noconfirm && ls *.pkg.tar.zst
             # makepkg wrote the real pkgver into the build copy; publish it so the AUR shows the version
             sed -i "s/^pkgver=.*/$(grep ^pkgver= ~/build/PKGBUILD)/" ~/pkg/PKGBUILD
-            cd ~/pkg && makepkg --printsrcinfo > .SRCINFO'
+            cd ~/pkg && makepkg --printsrcinfo > .SRCINFO && grep -m1 pkgver .SRCINFO'
       - name: Push to the AUR
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
