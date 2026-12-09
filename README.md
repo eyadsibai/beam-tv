@@ -18,6 +18,7 @@
   <a href="#first-run">First run</a>
   <br>
   <a href="#using-beam">Using Beam</a> ·
+  <a href="#from-an-ai-agent">AI agents</a> ·
   <a href="#on-the-omarchy-bar">Omarchy bar</a> ·
   <a href="#on-a-mac-the-menu-bar-app">Mac app</a> ·
   <a href="#the-tv-as-a-wireless-screen">Wireless screen</a> ·
@@ -334,6 +335,19 @@ systemctl --user daemon-reload && systemctl --user enable --now beam-mpris.servi
 
 LG, Samsung and Android TVs don't say whether an app is playing or paused, so for apps the player's state follows the keys you press; casting reports the real position, and seeking works.
 
+### From an AI agent
+
+Beam comes with an [agent skill](skills/beam/SKILL.md), so you can ask an AI agent instead of typing: *"put the movie scene on"*, *"bedroom TV to 15"*, *"find the new Veritasium video and play it on the living room TV"*. The skill teaches the agent Beam's commands, how to find your TVs, speakers and scenes, and which commands to ask you about first (forgetting a TV, the firewall, the wireless screen). It doesn't give the agent anything new: it runs the same `beam` commands you would, on your machine.
+
+In Claude Code:
+
+```text
+/plugin marketplace add eyadsibai/beam-tv
+/plugin install beam@beam-tv
+```
+
+For other agents that read `SKILL.md` files, `npx skills add eyadsibai/beam-tv`, or copy the `skills/beam` folder into the agent's skills folder: it's in the repo, at `/usr/share/beam-tv/skills/beam` from the AUR, and at `$(brew --prefix)/share/beam-tv/skills/beam` from Homebrew. Beam itself has to be installed and set up (`beam setup`) first.
+
 ## What's inside
 
 `beam` sits in front of these tools. Each also works on its own, and lists its commands with `--help`.
@@ -575,11 +589,11 @@ Still stuck? [Open an issue](https://github.com/eyadsibai/beam-tv/issues/new/cho
 python3 -B -m unittest discover -s tests -v
 ```
 
-CI also runs `shellcheck`, `ruff`, a QML syntax check, the checks `omarchy plugin validate` makes, a translation check, and an install/uninstall round-trip. The completion tests check every subcommand in each command's `--help` against the bash, fish and zsh completions, so a new subcommand needs adding to all three (they skip fish and zsh when those shells aren't installed; `tests/zsh_complete.zsh` drives zsh's completion on a pty).
+CI also runs `shellcheck`, `ruff`, a QML syntax check, the checks `omarchy plugin validate` makes, a translation check, and an install/uninstall round-trip. The completion tests check every subcommand in each command's `--help` against the bash, fish and zsh completions, so a new subcommand needs adding to all three (they skip fish and zsh when those shells aren't installed; `tests/zsh_complete.zsh` drives zsh's completion on a pty). The skill test checks that every command [the agent skill](skills/beam/SKILL.md) mentions is in its tool's `--help`.
 
 ## Contributing
 
-Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml) (Android TV ones most of all), [letter-grid layouts for more apps](https://github.com/eyadsibai/beam-tv/issues/new?template=grid_layout.yml), and more TV brands (Roku and Fire TV are next). Please run the tests and `uvx ruff check .local/bin/{androidtv,cast,dlna,lgtv,samsungtv} .local/share/beam tests` before opening a PR.
+Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml) (Android TV ones most of all), [letter-grid layouts for more apps](https://github.com/eyadsibai/beam-tv/issues/new?template=grid_layout.yml), and more TV brands (Roku and Fire TV are next). Please run the tests and `uvx ruff check .local/bin/{androidtv,cast,dlna,lgtv,samsungtv} .local/share/beam tests` before opening a PR. A change people will notice also updates the README, [the agent skill](skills/beam/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR.
 
 ## License
 

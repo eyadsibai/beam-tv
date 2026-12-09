@@ -1,0 +1,11 @@
+{
+  "name": "beam-tv",
+  "owner": { "name": "Eyad Sibai" },
+  "plugins": [
+    {
+      "name": "beam",
+      "source": "./",
+      "description": "Control your TVs and Sonos speakers through Beam, from an AI agent."
+    }
+  ]
+}
