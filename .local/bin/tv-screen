@@ -254,7 +254,7 @@ tv_sunshine_gone() { [[ $(systemctl --user show "$SUNSHINE_UNIT.service" -p Load
 # starts them again). Fails if our transient unit is still loaded, since systemd-run can't
 # start it again until systemd collects it.
 stop_sunshine() {
-  local which="${1:-all}" unit i try
+  local which="${1:-all}" unit i
   # Sunshine takes ~10s to stop while a client is connected; disconnecting it first is instant
   if stream_connected && is_lg; then
     timeout 12 lgtv close "$MOONLIGHT_APP" >/dev/null 2>&1 || true
@@ -268,7 +268,7 @@ stop_sunshine() {
       systemctl --user stop "$unit" 2>/dev/null || true
     done
   fi
-  for try in 1 2; do
+  for _ in 1 2; do
     systemctl --user stop "$SUNSHINE_UNIT.service" 2>/dev/null || true
     systemctl --user reset-failed "$SUNSHINE_UNIT.service" 2>/dev/null || true
     # The transient unit is only gone once systemd collects it; systemd-run fails until then
