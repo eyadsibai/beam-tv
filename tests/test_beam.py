@@ -4,6 +4,7 @@ import http.client
 import ipaddress
 import json
 import re
+import shlex
 import stat
 import http.server
 import importlib.util
@@ -390,6 +391,65 @@ class RuntimeDirTests(unittest.TestCase):
             r = self.tv_screen_private_dir(d)
             self.assertEqual(r.returncode, 1, d)
             self.assertIn(why, r.stderr)
+
+
+class TvScreenUndoTests(unittest.TestCase):
+    """tv-screen's restart_user_sunshine and rollback_on, run alone with fake systemctl and friends."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self.tmp.name)
+        self.records = self.root / "user-sunshine"
+        self.log = self.root / "log"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_fns(self, names, body, env=None):
+        src = (BIN_DIR / "tv-screen").read_text()
+        fns = "".join(re.search(rf"^{n}\(\) \{{.*?^\}}\n", src, re.M | re.S).group(0) for n in names)
+        script = (f'USER_SUNSHINE_FILE={shlex.quote(str(self.records))}\nLOG={shlex.quote(str(self.log))}\n'
+                  f'RUNTIME={shlex.quote(str(self.root))}\n' + fns + body)
+        return subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False,
+                              env={**os.environ, **(env or {})})
+
+    def logged(self):
+        return self.log.read_text().split() if self.log.exists() else []
+
+    def test_user_services_that_fail_to_start_stay_recorded(self):
+        self.records.write_text("sunshine.service\napp-dev.lizardbyte.app.Sunshine.service\n")
+        fake = ('systemctl() { echo "$3" >>"$LOG"; [[ $3 == sunshine.service ]]; }\n'
+                'restart_user_sunshine\n')
+        r = self.run_fns(["restart_user_sunshine"], fake)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.logged(), ["sunshine.service", "app-dev.lizardbyte.app.Sunshine.service"])
+        self.assertIn("couldn't start app-dev.lizardbyte.app.Sunshine.service again", r.stderr)
+        self.assertEqual(self.records.read_text(), "app-dev.lizardbyte.app.Sunshine.service\n")
+
+    def test_user_services_record_goes_once_all_start(self):
+        self.records.write_text("sunshine.service\n\n")
+        r = self.run_fns(["restart_user_sunshine"], 'systemctl() { echo "$3" >>"$LOG"; }\nrestart_user_sunshine\n')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.logged(), ["sunshine.service"])
+        self.assertFalse(self.records.exists())
+
+    def rollback(self, running):
+        fakes = (f'sunshine_running() {{ {"true" if running else "false"}; }}\n'
+                 'remove_headless() { echo remove_headless >>"$LOG"; }\n'
+                 'restore_local_audio() { echo restore_local_audio >>"$LOG"; }\n'
+                 'restart_user_sunshine() { echo restart_user_sunshine >>"$LOG"; }\n'
+                 'ON_CREATES_OUT=true\ntrap rollback_on EXIT\nexit 143\n')
+        return self.run_fns(["rollback_on"], fakes)
+
+    def test_rollback_keeps_the_monitor_sunshine_is_streaming(self):
+        r = self.rollback(running=True)
+        self.assertEqual(r.returncode, 143, r.stderr)
+        self.assertEqual(self.logged(), [])  # left for `off`
+
+    def test_rollback_before_sunshine_runs_undoes_everything(self):
+        r = self.rollback(running=False)
+        self.assertEqual(r.returncode, 143, r.stderr)
+        self.assertEqual(self.logged(), ["remove_headless", "restore_local_audio", "restart_user_sunshine"])
 
 
 class PrivateFileTests(unittest.TestCase):
