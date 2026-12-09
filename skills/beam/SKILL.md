@@ -21,7 +21,7 @@ beam status            # power, app on screen, volume (and the linked Sonos's)
 - Commands go to the TV marked `"current": true`. To aim one command at another TV, put `-t NAME` before the command (`beam -t bedroom tv off`); a unique prefix of the name works. `-s NAME` picks a Sonos the same way.
 - Casting is the exception: a background service plays the queue, and it keeps casting to the TV it started with. So before casting to a TV other than the one the last cast went to (or when you don't know which that was), run `cast quit` first, even if nothing is playing, then cast with `-t NAME`. If `cast status --json` shows something playing, ask before you stop it.
 - If the user names a TV or speaker that isn't in the list, ask; don't guess.
-- Address overrides beat `-t`: if `CAST_HOST`, `LGTV_HOST`, `SAMSUNGTV_HOST` or `ANDROIDTV_HOST` is set (in the environment or `~/.config/beam/config`), commands for that kind of TV, and casting for `CAST_HOST`, go to that address whatever `-t` says. Check before aiming at a TV other than the current one, and tell the user rather than reach the wrong TV.
+- Address overrides beat `-t`: if `CAST_HOST`, `LGTV_HOST`, `SAMSUNGTV_HOST` or `ANDROIDTV_HOST` is set (in the environment or `~/.config/beam/config`), commands for that kind of TV, and casting for `CAST_HOST`, go to that address, whichever TV is current and whatever `-t` says. Check for them once before you act, and if one points away from the TV the user means, tell them rather than reach the wrong TV.
 - If no TV is set up, the user has to run `beam setup` themselves: pairing needs someone at the TV to accept a prompt or read a code.
 
 ## Common requests
