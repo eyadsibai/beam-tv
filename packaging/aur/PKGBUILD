@@ -7,12 +7,10 @@ pkgdesc="Beam: control LG, Samsung, Android/Google and DLNA TVs, Sonos, casting 
 arch=('any')
 url="https://github.com/eyadsibai/beam-tv"
 license=('MIT')
-depends=('python' 'uv' 'jq' 'bash')
+depends=('python' 'uv' 'jq' 'bash' 'ffmpeg' 'yt-dlp')
 makedepends=('git')
 checkdepends=()
 optdepends=(
-  'ffmpeg: cast videos to the TV (cast, dlna)'
-  'yt-dlp: cast web links and search YouTube'
   'avahi: find LG TVs automatically (LGwebOSTV.local)'
   'soco-cli: Sonos volume control (BEAM_SONOS)'
   'sunshine: use the TV as a wireless Hyprland monitor (tv-screen)'

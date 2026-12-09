@@ -91,7 +91,7 @@ Casting works with most smart TVs, even ones Beam has no remote for, and plays i
 - **A queue that survives restarts**, and it resumes where you stopped.
 - **Subtitles** from `.srt` files or the video itself.
 - **Web links**: YouTube and most video sites, not just files.
-- **Plays almost any video**: what the TV can't play is converted as it streams, up to 4K, on your graphics card when there is one.
+- **Plays almost any video**: formats TVs commonly can't play are converted as they stream, up to 4K, on your graphics card when there is one. If a file still won't play, `beam cast --transcode` converts it anyway.
 
 <p align="center">
   <img src="assets/mac-cast.png" width="640" alt="Beam's Cast window on a Mac: a video library with thumbnails, now playing and the queue">
@@ -133,7 +133,7 @@ tv app plex
 | Typing into the TV's search boxes | ✅ | No | ✅ | No | Nothing extra |
 | Remote window on the Omarchy bar | ✅ (touchpad too) | No | ✅ (keys and typing) | No | Omarchy |
 | YouTube playback | ✅ with live position and seeking | ✅ | ✅ | No | Nothing extra |
-| Cast files and web links (`beam cast`) | ✅ | ✅ most models | Many models (Sony, Philips, TCL) | ✅ most models | Nothing extra |
+| Cast files and web links (`beam cast`) | ✅ | ✅ most models | Many models (Sony, Philips, TCL) | ✅ most models | Comes with the Homebrew and AUR packages; from source, see [What you need](#what-you-need) |
 | Type on Plex / Prime Video / Shahid's own keyboards (`gridtype`) | ✅ | No | No | No | Layouts tuned to current app versions |
 | See the TV's screen on the laptop (`beam tv shot`, `beam tv peek`) | ✅ | No | No | No | `mpv` for `peek`; protected video shows black |
 | The TV as a wireless screen (`beam screen`) | ✅ | No | No | No | Sunshine on the laptop, Moonlight on the TV ([setup below](#the-tv-as-a-wireless-screen)) |
@@ -197,8 +197,6 @@ omarchy plugin add https://github.com/eyadsibai/beam-tv-plugin --enable
 ```
 
 [`beam-tv-git`](https://aur.archlinux.org/packages/beam-tv-git) builds the latest `main`. It installs the commands system-wide, a copy of the bar plugin and example settings under `/usr/share/beam-tv`, and the systemd user units; the install message lists the optional steps (the Omarchy menu entries, media keys, LG Developer Mode). Your AUR helper's upgrade (`yay -Syu --devel`) keeps it current.
-
-The casting packages (`ffmpeg`, `yt-dlp`) are optional dependencies of the package: install them with the `pacman` line under [What you need](#what-you-need).
 
 ### From source (Linux, or a Mac)
 

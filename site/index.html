@@ -462,7 +462,7 @@ footer a{color:var(--soft)}
         <li><h3>A queue that survives restarts</h3><p>And it resumes where you stopped.</p></li>
         <li><h3>Subtitles</h3><p>From <code>.srt</code> files or the video itself.</p></li>
         <li><h3>Web links</h3><p>YouTube and most video sites, not just files.</p></li>
-        <li><h3>Plays almost any video</h3><p>What the TV can't play is converted as it streams, up to 4K, on your graphics card when there is one.</p></li>
+        <li><h3>Plays almost any video</h3><p>Formats TVs commonly can't play are converted as they stream, up to 4K, on your graphics card when there is one. <code>beam cast --transcode</code> converts anything else.</p></li>
       </ul>
     </div>
   </div>
@@ -576,7 +576,7 @@ BEAM_SONOS_arc=192.168.1.40</pre>
           <tr><th scope="row">Typing into the TV's search boxes</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv y">Yes</td><td class="dlna n">No</td><td class="need">Nothing extra</td></tr>
           <tr><th scope="row">Remote window on the Omarchy bar</th><td class="lg y">Yes, touchpad too</td><td class="ss n">No</td><td class="atv y">Yes, keys and typing</td><td class="dlna n">No</td><td class="need">Omarchy</td></tr>
           <tr><th scope="row">YouTube playback</th><td class="lg y">Yes, with live position and seeking</td><td class="ss y">Yes</td><td class="atv y">Yes</td><td class="dlna n">No</td><td class="need">Nothing extra</td></tr>
-          <tr><th scope="row">Cast files and web links (<code>beam cast</code>)</th><td class="lg y">Yes</td><td class="ss y">Yes, most models</td><td class="atv p">Many models (Sony, Philips, TCL)</td><td class="dlna y">Yes, most models</td><td class="need">Nothing extra</td></tr>
+          <tr><th scope="row">Cast files and web links (<code>beam cast</code>)</th><td class="lg y">Yes</td><td class="ss y">Yes, most models</td><td class="atv p">Many models (Sony, Philips, TCL)</td><td class="dlna y">Yes, most models</td><td class="need">Comes with the Homebrew and AUR packages</td></tr>
           <tr><th scope="row">Type on Plex, Prime Video and Shahid's own keyboards (<code>gridtype</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv n">No</td><td class="dlna n">No</td><td class="need">Layouts tuned to current app versions</td></tr>
           <tr><th scope="row">See the TV's screen on the laptop (<code>beam tv shot</code>, <code>beam tv peek</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv n">No</td><td class="dlna n">No</td><td class="need"><code>mpv</code> for <code>peek</code>; protected video shows black</td></tr>
           <tr><th scope="row">The TV as a wireless screen (<code>beam screen</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv n">No</td><td class="dlna n">No</td><td class="need">Sunshine on the laptop, Moonlight on the TV</td></tr>
@@ -633,7 +633,7 @@ beam setup</pre>
     <div class="needs-list">
       <h3>What it needs</h3>
       <dl>
-      <div><dt>Homebrew, the AUR</dt><dd>Nothing more: they install what Beam needs.</dd></div>
+      <div><dt>Homebrew, the AUR</dt><dd>Nothing more: they install what Beam needs, casting included.</dd></div>
       <div><dt>From source</dt><dd>Python 3.11 or newer and a few common packages, listed in <a href="https://github.com/eyadsibai/beam-tv#what-you-need">the README</a>. There is nothing to <code>pip install</code>.</dd></div>
       <div><dt>Optional</dt><dd>A Sonos, and the wireless screen, each need one more package; Beam tells you which the first time you use them.</dd></div>
       <div><dt>Bar widget</dt><dd>Omarchy 4.6 or newer.</dd></div>
