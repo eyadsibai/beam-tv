@@ -234,6 +234,7 @@ class CastPlanTests(unittest.TestCase):
     def test_cast_handler_rejects_foreign_client_ip(self):
         fake_player = mock.Mock()
         fake_player.host = "192.0.2.10"
+        fake_player.host_ips = frozenset()
         srv = cast_mod.HTTPServer(("127.0.0.1", 0), cast_mod.Handler)
         port = srv.server_address[1]
         t = threading.Thread(target=srv.serve_forever, daemon=True)
@@ -260,6 +261,7 @@ class CastPlanTests(unittest.TestCase):
             self.skipTest("loopback has only 127.0.0.1 here (macOS)")
         fake_player = mock.Mock()
         fake_player.host = None
+        fake_player.host_ips = frozenset()
         srv = cast_mod.HTTPServer(("127.0.0.1", 0), cast_mod.Handler)
         port = srv.server_address[1]
         threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -928,6 +930,292 @@ class CastQueueTests(unittest.TestCase):
         self.assertEqual((self.srcs(), self.player.index), (["/v/a.mkv"], 0))
         with self.assertRaises(ValueError):
             self.player.do("explode", [], {})
+
+
+def has_loopback_aliases():
+    """127.0.0.2 and .3 stand in for other machines; macOS's loopback has only 127.0.0.1."""
+    try:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.2", 0))
+        return True
+    except OSError:
+        return False
+
+
+class CastRobustnessTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.patches = [mock.patch.object(cast_mod, "QUEUE_FILE", os.path.join(self.tmp.name, "queue.json")),
+                        mock.patch.object(cast_mod, "POSITIONS", os.path.join(self.tmp.name, "positions.json"))]
+        for p in self.patches:
+            p.start()
+        self.player = cast_mod.Player()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        self.tmp.cleanup()
+
+    def get(self, port, source):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5, source_address=(source, 0))
+        try:
+            conn.request("GET", "/file/bad/v.mp4")
+            r = conn.getresponse()
+            r.read()
+            return r.status
+        finally:
+            conn.close()
+
+    def test_a_tv_named_by_hostname_is_served(self):
+        if not has_loopback_aliases():
+            self.skipTest("loopback has only 127.0.0.1 here (macOS)")
+        self.player.host, self.player.ctrl = "tv.lan", "http://tv/ctrl"
+        lookup = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.2", 0))]
+        with mock.patch("socket.getaddrinfo", return_value=lookup), \
+                mock.patch.object(cast_mod.dlna, "soap", return_value="<ok/>"), \
+                mock.patch.object(cast_mod.tvcommon, "local_ip_for", return_value="127.0.0.1"):
+            self.player.ensure_tv(0)
+        self.assertIn("127.0.0.2", self.player.host_ips)
+        srv = cast_mod.HTTPServer(("127.0.0.1", 0), cast_mod.Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            with mock.patch.object(cast_mod, "PLAYER", self.player):
+                self.assertEqual(self.get(srv.server_address[1], "127.0.0.2"), 404)  # the TV: on to the token check
+                self.assertEqual(self.get(srv.server_address[1], "127.0.0.3"), 403)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_every_item_learns_this_machines_address_again(self):
+        self.player.host, self.player.ctrl = "192.0.2.10", "http://192.0.2.10/ctrl"
+        with mock.patch.object(cast_mod.dlna, "soap", return_value="<ok/>"), \
+                mock.patch.object(cast_mod.tvcommon, "local_ip_for", side_effect=["10.0.0.5", "10.0.0.6"]):
+            self.player.ensure_tv(0)
+            self.assertEqual(self.player.my_ip, "10.0.0.5")
+            self.player.ensure_tv(0)  # the laptop moved to another address
+        self.assertEqual(self.player.my_ip, "10.0.0.6")
+        self.assertEqual(self.player.host_ips, {"192.0.2.10"})
+
+    def test_a_failed_name_lookup_keeps_the_tvs_learned_addresses(self):
+        self.player.host = "tv.lan"
+        lookup = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.10", 0))]
+        with mock.patch.object(cast_mod.tvcommon, "local_ip_for", return_value="10.0.0.5"):
+            with mock.patch("socket.getaddrinfo", return_value=lookup):
+                self.player.learn_addresses()
+            with mock.patch("socket.getaddrinfo", side_effect=OSError("no DNS")):
+                self.player.learn_addresses()
+            self.assertEqual(self.player.host_ips, {"tv.lan", "192.0.2.10"})
+            self.player.host = "other.lan"   # another TV: what was learned for tv.lan doesn't carry over
+            with mock.patch("socket.getaddrinfo", side_effect=OSError("no DNS")):
+                self.player.learn_addresses()
+        self.assertEqual(self.player.host_ips, {"other.lan"})
+
+    def test_a_tv_name_that_stops_resolving_keeps_playing_on_the_last_addresses(self):
+        self.player.host, self.player.ctrl = "tv.lan", "http://tv/ctrl"
+        lookup = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.10", 0))]
+        with mock.patch.object(cast_mod.dlna, "soap", return_value="<ok/>"):
+            with mock.patch("socket.getaddrinfo", return_value=lookup), \
+                    mock.patch.object(cast_mod.tvcommon, "local_ip_for", return_value="10.0.0.5"):
+                self.player.ensure_tv(0)
+            gone = socket.gaierror(socket.EAI_NONAME, "Name or service not known")
+            with mock.patch("socket.getaddrinfo", side_effect=gone), \
+                    mock.patch.object(cast_mod.tvcommon, "local_ip_for", side_effect=gone):
+                self.player.ensure_tv(0)  # the stored control URL answers: reuse it, no error
+        self.assertEqual(self.player.my_ip, "10.0.0.5")
+        self.assertEqual(self.player.host_ips, {"tv.lan", "192.0.2.10"})
+
+    def test_with_no_address_learned_yet_a_failed_lookup_still_fails_the_item(self):
+        self.player.host = "tv.lan"
+        gone = socket.gaierror(socket.EAI_NONAME, "Name or service not known")
+        with mock.patch.object(cast_mod.tvcommon, "local_ip_for", side_effect=gone), \
+                self.assertRaises(OSError):
+            self.player.learn_addresses()
+
+    def test_subtitle_extraction_that_times_out_plays_without_subtitles(self):
+        info = {"streams": [{"index": 2, "codec_type": "subtitle", "codec_name": "subrip"}]}
+        with tempfile.TemporaryDirectory() as d:
+            vid = os.path.join(d, "movie.mkv")
+            open(vid, "wb").close()
+            open(os.path.join(d, "movie.ass"), "wb").close()
+            with mock.patch.object(cast_mod, "run", side_effect=subprocess.TimeoutExpired("ffmpeg", 30)) as run:
+                self.assertIsNone(cast_mod.find_subs(vid, info, d))
+            self.assertEqual(run.call_count, 2)  # the .ass beside it, then the track inside
+            with mock.patch.object(cast_mod, "run", side_effect=FileNotFoundError("ffmpeg")):
+                self.assertIsNone(cast_mod.find_subs(vid, info, d))
+
+    def test_a_stalled_watcher_is_dropped_and_the_others_still_hear(self):
+        a, a_peer = socket.socketpair()
+        b, b_peer = socket.socketpair()
+        heard = []
+
+        def listen():  # b's client reads everything, as the window does
+            with contextlib.suppress(OSError):
+                while chunk := b_peer.recv(1 << 16):
+                    heard.append(chunk)
+
+        reader = threading.Thread(target=listen, daemon=True)
+        reader.start()
+        try:
+            a.settimeout(0.2)
+            b.settimeout(5)
+            a.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+            a_peer.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+            self.player.add_watcher(a)  # a_peer never reads
+            self.player.add_watcher(b)
+            self.player.items = [{"src": f"/v/{'x' * 200}{n}.mkv", "title": "t" * 200} for n in range(200)]
+            for n in range(20):  # each line differs, so each is sent; a's buffer fills and its send times out
+                self.player.position = n
+                self.player.broadcast()
+                if a not in self.player.watchers:
+                    break
+            self.assertNotIn(a, self.player.watchers)
+            self.assertIn(b, self.player.watchers)
+            self.player.drop_watcher(a)  # the Control thread's own remove, after the player's: no error
+            self.player.drop_watcher(b)
+            self.assertEqual(self.player.watchers, [])
+            b.shutdown(socket.SHUT_RDWR)
+            reader.join(5)
+            self.assertTrue(heard)
+        finally:
+            for s in (a, a_peer, b, b_peer):
+                s.close()
+
+    def test_seeking_a_finished_stream_isnt_the_end_of_the_video(self):
+        self.player.items, self.player.index = [{"src": "/v/a.mkv", "title": "a"}], 0
+        self.player.state, self.player.mode, self.player.duration = "playing", "stream", 600
+        cast_mod.MEDIA.stream_done = True  # ffmpeg had sent the whole stream from the old point
+        try:
+            with mock.patch.object(cast_mod.MEDIA, "kill_streams"), \
+                    mock.patch.object(cast_mod.Player, "set_uri", return_value=True):
+                self.player.seek("120")
+            self.assertFalse(cast_mod.MEDIA.stream_done)
+            self.assertEqual((self.player.offset, self.player.state), (120, "starting"))
+        finally:
+            cast_mod.MEDIA.stream_done = False
+
+    def test_the_old_streams_late_completion_doesnt_end_the_stream_after_a_seek(self):
+        self.player.items, self.player.index = [{"src": "/v/a.mkv", "title": "a"}], 0
+        self.player.state, self.player.mode, self.player.duration = "playing", "stream", 600
+        self.player.my_ip, self.player.ctrl = "10.0.0.5", "http://tv/ctrl"
+        saved = cast_mod.MEDIA.snapshot()
+        cast_mod.MEDIA.set("old-token", stream={"inputs": []})
+        sent = []
+
+        def soap(ctrl, svc, action, args, **kw):
+            if action == "SetAVTransportURI":
+                sent.append(args["CurrentURI"])
+            return "<ok/>"
+
+        try:
+            with mock.patch.object(cast_mod.MEDIA, "kill_streams"), \
+                    mock.patch.object(cast_mod.dlna, "soap", side_effect=soap), \
+                    mock.patch.object(cast_mod.threading, "Thread"):
+                self.player.seek("120")
+            new = cast_mod.MEDIA.token
+            self.assertNotEqual(new, "old-token")
+            self.assertEqual(len(sent), 1)
+            self.assertIn(f"/stream/{new}/video.mkv?t=120", sent[0])  # the restarted stream asks with the new token
+            cast_mod.MEDIA.mark_stream_done("old-token")  # the old stream's handler, finishing after the seek
+            self.assertFalse(cast_mod.MEDIA.stream_done)
+            cast_mod.MEDIA.mark_stream_done(new)  # the restarted stream reaching the end still counts
+            self.assertTrue(cast_mod.MEDIA.stream_done)
+        finally:
+            token, file, stream, subs = saved
+            cast_mod.MEDIA.set(token, file=file, stream=stream, subs=subs)
+
+    def test_hung_encoder_probes_mean_no_hardware_encoder_and_are_not_repeated(self):
+        with mock.patch.object(cast_mod, "_hw_cached", None), \
+                mock.patch.dict(os.environ, {"CAST_HWENC": "vaapi"}), \
+                mock.patch.object(cast_mod.os, "listdir", return_value=["renderD128"]), \
+                mock.patch.object(cast_mod, "run", side_effect=subprocess.TimeoutExpired("ffmpeg", 5)) as run:
+            self.assertIsNone(cast_mod.hw_encoder())
+            self.assertEqual(run.call_count, 2)  # hevc_vaapi, then h264_vaapi
+            self.assertIsNone(cast_mod.hw_encoder())
+            self.assertEqual(run.call_count, 2)
+
+
+class DlnaTvOnlyTests(unittest.TestCase):
+    def test_tv_url_takes_only_http_on_the_tv(self):
+        addrs = {"192.0.2.10", "TV.lan"}
+        self.assertEqual(dlna_mod.tv_url("http://192.0.2.10:1234/d.xml", addrs), "http://192.0.2.10:1234/d.xml")
+        self.assertEqual(dlna_mod.tv_url("https://tv.lan/d.xml", addrs), "https://tv.lan/d.xml")
+        self.assertIsNone(dlna_mod.tv_url("file:///etc/passwd", addrs))
+        self.assertIsNone(dlna_mod.tv_url("http://192.0.2.99/d.xml", addrs))
+        self.assertIsNone(dlna_mod.tv_url("ftp://192.0.2.10/d.xml", addrs))
+
+    def ssdp(self, *replies):
+        sock = mock.MagicMock()
+        sock.recvfrom.side_effect = list(replies)
+        return mock.patch.object(dlna_mod.socket, "socket", return_value=sock)
+
+    def test_find_service_ignores_other_senders_and_follows_only_the_tvs_url(self):
+        xml = (f"<root><service><serviceType>{dlna_mod.AVT}</serviceType>"
+               "<controlURL>/upnp/control/AVTransport1</controlURL></service></root>")
+        other = (b"HTTP/1.1 200 OK\r\nLOCATION: file:///etc/passwd\r\n\r\n", ("192.0.2.99", 1900))
+        tv = (b"HTTP/1.1 200 OK\r\nLOCATION: http://192.0.2.10:1234/desc.xml\r\n\r\n", ("192.0.2.10", 1900))
+        with self.ssdp(other, tv), mock.patch.object(dlna_mod, "fetch_description", return_value=xml) as get:
+            ctrl = dlna_mod.find_service("192.0.2.10", dlna_mod.AVT)
+        get.assert_called_once_with("http://192.0.2.10:1234/desc.xml")
+        self.assertEqual(ctrl, "http://192.0.2.10:1234/upnp/control/AVTransport1")
+
+    def test_find_service_refuses_a_description_off_the_tv(self):
+        for loc in (b"file:///etc/passwd", b"http://192.0.2.99/desc.xml"):
+            tv = (b"HTTP/1.1 200 OK\r\nLOCATION: " + loc + b"\r\n\r\n", ("192.0.2.10", 1900))
+            with self.ssdp(tv), mock.patch.object(dlna_mod, "fetch_description") as get, \
+                    self.assertRaises(SystemExit):
+                dlna_mod.find_service("192.0.2.10", dlna_mod.AVT)
+            get.assert_not_called()
+
+    def test_the_description_fetch_doesnt_follow_redirects(self):
+        class Redirect(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(302)
+                self.send_header("Location", "http://192.0.2.99/elsewhere.xml")
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            with mock.patch.object(dlna_mod.urllib.request.HTTPHandler, "http_open",
+                                   wraps=dlna_mod.urllib.request.HTTPHandler().http_open) as opened, \
+                    self.assertRaises(OSError):
+                dlna_mod.fetch_description(f"http://127.0.0.1:{srv.server_address[1]}/d.xml", timeout=2)
+            self.assertEqual(opened.call_count, 1)   # the redirect target was never fetched
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_find_service_times_out_when_only_others_answer(self):
+        other = (b"HTTP/1.1 200 OK\r\nLOCATION: http://192.0.2.99/d.xml\r\n\r\n", ("192.0.2.99", 1900))
+        with self.ssdp(other, TimeoutError()), self.assertRaises(SystemExit) as e:
+            dlna_mod.find_service("192.0.2.10", dlna_mod.AVT)
+        self.assertIn("didn't answer", str(e.exception.code))
+
+    def test_cast_server_serves_only_the_tv_and_this_machine(self):
+        if not has_loopback_aliases():
+            self.skipTest("loopback has only 127.0.0.1 here (macOS)")
+        with tempfile.TemporaryDirectory() as tmp:
+            vid = os.path.join(tmp, "clip.mp4")
+            with open(vid, "wb") as f:
+                f.write(b"0123456789")
+            srv = http.server.ThreadingHTTPServer(
+                ("127.0.0.1", 0), dlna_mod.make_handler(vid, "video/mp4", allowed={"127.0.0.2"}))
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            try:
+                for source, want in (("127.0.0.1", 200), ("127.0.0.2", 200), ("127.0.0.3", 403)):
+                    for method in ("GET", "HEAD"):
+                        conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5,
+                                                          source_address=(source, 0))
+                        conn.request(method, "/clip.mp4")
+                        r = conn.getresponse()
+                        r.read()
+                        conn.close()
+                        self.assertEqual(r.status, want, (source, method))
+            finally:
+                srv.shutdown()
+                srv.server_close()
 
 
 class ExampleTests(unittest.TestCase):
