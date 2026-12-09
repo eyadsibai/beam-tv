@@ -470,6 +470,9 @@ def set_tv_field(name, key, value):
         raise ValueError(f"a TV has no setting {key!r} to change here ({', '.join(TV_FIELDS)})")
     if value and not TV_FIELDS[key].fullmatch(value):
         raise ValueError(f"{key}= takes letters, digits and -, not {value!r}")
+    if key == "cast" and value and tv.get("kind") != "androidtv":
+        raise ValueError(f"cast= is only for an Android/Google TV with Chromecast built-in; {tv['name']} is "
+                         f"{tv.get('kind')} (a chromecast TV is always cast to over Google Cast)")
     if tv.get(key) != (value or None):
         tv[key] = value or None
         save_tv(tv["name"], tv)

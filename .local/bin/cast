@@ -94,6 +94,11 @@ CAST_DIRECT = {".mp4": ({"h264"}, {"aac", "mp3"}), ".m4v": ({"h264"}, {"aac", "m
                ".mov": ({"h264"}, {"aac", "mp3"}), ".webm": ({"vp8", "vp9"}, {"opus", "vorbis"})}
 CAST_AUDIO = {"aac", "mp3"}  # audio copied into a converted MP4 stream as it is
 NO_CAST = ("", "0", "no", "off", "false", "dlna")  # cast= values that mean: use DLNA after all
+# What a Cast device plays, by the model it reports. The first Chromecasts and the Chromecast with
+# Google TV (4K) both say just "Chromecast", so that one is unknown: sent as it is, and converted
+# to 1080p if it can't play it. An Android/Google TV with Chromecast built-in plays 4K.
+CAST_UHD_MODELS = ("ultra", "4k", "google tv streamer")
+CAST_HD_MODELS = ("chromecast hd", "nest hub", "home hub")
 RESUME_MIN, RESUME_TAIL = 30, 60  # resume only past 30s and more than 60s before the end
 WATCH_SEND_TIMEOUT = 2  # seconds a watcher may take to read a state line before it's dropped
 
@@ -211,20 +216,46 @@ def tv_line(name):
         return None
 
 
+_warned_cast = set()
+
+
 def tv_via(name):
-    """How videos reach the TV called `name`: "chromecast" (Google Cast) for a Chromecast, or a TV
-    whose line has cast= (an Android/Google TV with Chromecast built-in); else "dlna"."""
+    """How videos reach the TV called `name`: "chromecast" (Google Cast) for a Chromecast, or an
+    Android/Google TV whose line has cast= (Chromecast built-in); else "dlna". cast= on any other
+    kind is ignored, with a warning."""
     tv = tv_line(name)
     if not tv:
         return "dlna"
-    if tv.get("kind") == "chromecast" or (tv.get("cast") or "").lower() not in NO_CAST:
+    kind, wants = tv.get("kind"), (tv.get("cast") or "").lower() not in NO_CAST
+    if kind == "chromecast" or kind == "androidtv" and wants:
         return "chromecast"
+    if wants and tv.get("name") not in _warned_cast:
+        _warned_cast.add(tv.get("name"))
+        print(f"cast: ignoring cast= on {tv.get('name') or 'the TV'} ({kind}): only an androidtv line takes it",
+              file=sys.stderr)
     return "dlna"
+
+
+def cast_max_height(model, kind):
+    """2160 or 1080: the tallest video a Cast device plays, when its model says; else None."""
+    m = (model or "").lower()
+    if kind == "androidtv" or any(k in m for k in CAST_UHD_MODELS):
+        return 2160
+    if any(k in m for k in CAST_HD_MODELS):
+        return 1080
+    return None
+
+
+def above_1080p(v):
+    try:
+        return int((v or {}).get("height") or 0) > 1080 or int((v or {}).get("width") or 0) > 1920
+    except (TypeError, ValueError):
+        return False
 
 
 def probe(path):
     r = run(["ffprobe", "-v", "error", "-show_entries",
-             "format=duration,format_name:stream=index,codec_type,codec_name,pix_fmt:stream_tags=language,title"
+             "format=duration,format_name:stream=index,codec_type,codec_name,pix_fmt,width,height:stream_tags=language,title"
              ":stream_disposition=default", "-of", "json", path])
     if r.returncode:
         raise RuntimeError(f"can't read {os.path.basename(path)}: {r.stderr.strip()[:200]}")
@@ -408,7 +439,9 @@ def resolve_link(url):
     inputs = [(f["url"], f.get("http_headers") or j.get("http_headers") or {}) for f in fmts]
     vcodec = next((f.get("vcodec") for f in fmts if f.get("vcodec") not in (None, "none")), "")
     acodec = next((f.get("acodec") for f in fmts if f.get("acodec") not in (None, "none")), "")
-    v = {"codec_name": "h264" if vcodec.startswith("avc1") else vcodec}
+    vf = next((f for f in fmts if f.get("vcodec") not in (None, "none")), {})
+    v = {"codec_name": "h264" if vcodec.startswith("avc1") else vcodec,
+         "width": vf.get("width"), "height": vf.get("height")}
     a = {"codec_name": "aac" if acodec.startswith("mp4a") else acodec} if acodec else None
     return {"title": j.get("title") or url, "duration": j.get("duration") or 0,
             "live": bool(j.get("is_live")), "inputs": inputs, "v": v, "a": a}
@@ -463,6 +496,7 @@ class CastLink:
             why = (first or {}).get("error") or f"the Cast device at {host} didn't answer"
             raise CastError(why)
         self.name = str(first.get("name") or "")
+        self.model = str(first.get("model") or "")
 
     def _read(self):
         try:
@@ -747,6 +781,7 @@ class Player:
         self.ctrl = None          # the TV's player: a DLNA control URL, or a CastLink
         self.cast_status = {}     # a Cast device's last status
         self.app_video = None     # in mode "app": the YouTube video its YouTube app plays
+        self.sent_uhd = False     # the video went to a Cast device as it is, above 1080p
         self.my_ip = None
         self.deadline = 0
         self.pending_seek = 0
@@ -1021,6 +1056,9 @@ class Player:
             cast = self.via == "chromecast"  # a Google Cast device: H.264 in MP4, YouTube in its app
             fmt = {"mime": CAST_STREAM_MIME} if cast else {}
             keep_audio = CAST_AUDIO if cast else TS_AUDIO
+            # Above 1080p for a device that doesn't play it (or didn't, last time): converted to 1080p
+            hd_only = cast and (item.get("hd") or cast_max_height(getattr(self.ctrl, "model", ""),
+                                                                  (tv_line(self.tv) or {}).get("kind")) == 1080)
             self.cleanup_item_dirs(gen)
             tmpdir = os.path.join(RUNTIME, f"item{gen}")
             os.makedirs(tmpdir, exist_ok=True)
@@ -1033,11 +1071,13 @@ class Player:
             elif item["kind"] == "url":
                 self.note(gen, "Looking up the link…")
                 link = resolve_link(item["src"])
-                vp = video_plan(link["v"], item.get("transcode"), h264=cast)
+                shrink = hd_only and above_1080p(link["v"])
+                vp = video_plan(link["v"], item.get("transcode") or shrink, h264=cast)
                 stream = {"inputs": link["inputs"], "live": link["live"], **fmt,
                           **vp, "aargs": audio_args(link["a"], item.get("transcode"), keep_audio)}
                 prep = {"mode": "stream", "stream": stream, "duration": link["duration"], "title": link["title"],
-                        "subs": None, "resume": 0 if link["live"] else resume}
+                        "subs": None, "resume": 0 if link["live"] else resume,
+                        "uhd": cast and not shrink and vp["vargs"][-1:] == ["copy"] and above_1080p(link["v"])}
             else:
                 if not os.path.isfile(item["src"]):
                     raise RuntimeError(f"file is gone: {item['src']}")
@@ -1048,13 +1088,16 @@ class Player:
                 if item.get("subs", True):
                     self.note(gen, "Looking for subtitles…")
                     subs = find_subs(item["src"], info, tmpdir)
-                if ok and not item.get("transcode"):
-                    prep = {"mode": "direct", "duration": dur, "subs": subs, "resume": resume}
+                shrink = hd_only and above_1080p(v)
+                if ok and not item.get("transcode") and not shrink:
+                    prep = {"mode": "direct", "duration": dur, "subs": subs, "resume": resume,
+                            "uhd": cast and above_1080p(v)}
                 else:
-                    vp = video_plan(v, item.get("transcode"), h264=cast)
+                    vp = video_plan(v, item.get("transcode") or shrink, h264=cast)
                     stream = {"inputs": [(item["src"], {})], "live": False, **fmt,
                               **vp, "aargs": audio_args(a, item.get("transcode"), keep_audio)}
-                    prep = {"mode": "stream", "stream": stream, "duration": dur, "subs": subs, "resume": resume}
+                    prep = {"mode": "stream", "stream": stream, "duration": dur, "subs": subs, "resume": resume,
+                            "uhd": cast and not shrink and vp["vargs"][-1:] == ["copy"] and above_1080p(v)}
             self.actions.put(("_prepared", gen, prep))
         except Superseded:
             pass  # a newer command took over; it reports for itself
@@ -1163,6 +1206,7 @@ class Player:
         self.duration = prep["duration"]
         self.mode = prep["mode"]
         self.app_video = prep.get("video")
+        self.sent_uhd = bool(prep.get("uhd"))
         self.has_subs = bool(prep["subs"])
         token = secrets.token_urlsafe(12)
         MEDIA.set(token, file=item["src"] if self.mode == "direct" else None,
@@ -1208,10 +1252,25 @@ class Player:
             self.ctrl.call("load", timeout=45, url=url, mime=mime, title=item.get("title") or "", subs=subs_url,
                            start=start, live=bool((MEDIA.stream or {}).get("live")))
         except CastError as e:
+            if self.retry_in_hd(item):
+                return False
             MEDIA.kill_streams()
             self.set_state("error", f"The Cast device refused the video: {e}")
             return False
         self.grace_until = time.time() + 8
+        return True
+
+    def retry_in_hd(self, item):
+        """A video sent as it is above 1080p that the Cast device didn't play: once more, converted to
+        1080p (and so from now on). False when there's nothing to retry."""
+        if not self.sent_uhd:
+            return False
+        self.sent_uhd = False
+        log("the Cast device didn't play it above 1080p; converting it to 1080p")
+        item["hd"] = True
+        self.halt()  # a newer command, so the old one's leftovers can't interfere
+        self.set_state("preparing", "Converting it to 1080p for this Cast device…")
+        threading.Thread(target=self.prepare, args=(self.gen, item, False), daemon=True).start()
         return True
 
     def set_uri(self, item):
@@ -1295,6 +1354,8 @@ class Player:
                     self.position = t
                     self.grace_until = now + 4
             elif self.casting() and ts == "STOPPED" and self.cast_status.get("idle_reason") == "ERROR":
+                if self.retry_in_hd(self.items[self.index]):
+                    return
                 self.halt()
                 self.set_state("error", "The Cast device couldn't play the video")
             elif now > self.deadline:

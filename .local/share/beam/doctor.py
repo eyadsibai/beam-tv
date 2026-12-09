@@ -186,6 +186,10 @@ def check_config(r):
             r.add("config", FAIL, name, f"unknown kind {tv.get('kind')!r}", "use lg, samsung, androidtv, chromecast, dlna or cec")
         elif not tv.get("host"):
             r.add("config", FAIL, name, "no address", "beam setup")
+        elif tv.get("cast") and tv["cast"].lower() not in ("0", "no", "off", "false", "dlna") \
+                and tv.get("kind") != "androidtv":
+            r.add("config", WARN, name, f"cast= is ignored on a {tv.get('kind')} TV (only androidtv takes it)",
+                  f"remove cast= from BEAM_TV_{name}")
         if tv.get("sonos") and tv["sonos"] not in spk:
             r.add("config", FAIL, name, f"linked to a speaker that isn't set up: {tv['sonos']}",
                   f"beam -t {name} link <speaker|none>")

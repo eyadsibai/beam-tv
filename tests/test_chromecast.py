@@ -493,6 +493,28 @@ class CastServicePieceTests(unittest.TestCase):
                               "": "dlna"})
             self.assertEqual(cast_mod.tv_via("nope"), "dlna")
 
+    def test_cast_is_honoured_only_on_an_android_tv_with_a_warning_otherwise(self):
+        conf = {"BEAM_TV_living": "lg 192.168.1.20 cast=yes", "BEAM_TV_box": "dlna 192.168.1.30 cast=no"}
+        err = io.StringIO()
+        with mock.patch.object(cast_mod.tvcommon, "settings", return_value=conf), \
+                mock.patch.object(cast_mod, "_warned_cast", set()), contextlib.redirect_stderr(err):
+            self.assertEqual([cast_mod.tv_via(n) for n in ("living", "living", "box")], ["dlna"] * 3)
+        self.assertEqual(err.getvalue().count("\n"), 1)  # one line, once
+        self.assertIn("ignoring cast= on living (lg)", err.getvalue())
+
+    def test_what_resolution_a_cast_device_plays(self):
+        for model, kind, want in (("Chromecast Ultra", "chromecast", 2160), ("Google TV Streamer", "chromecast", 2160),
+                                  ("Chromecast with Google TV (4K)", "chromecast", 2160),
+                                  ("BRAVIA 4K VH2", "androidtv", 2160), ("SHIELD Android TV", "androidtv", 2160),
+                                  ("Chromecast HD", "chromecast", 1080), ("Google Nest Hub", "chromecast", 1080),
+                                  ("Chromecast", "chromecast", None), ("", "chromecast", None)):
+            with self.subTest(model=model):
+                self.assertEqual(cast_mod.cast_max_height(model, kind), want)
+        self.assertTrue(cast_mod.above_1080p({"width": 3840, "height": 2160}))
+        self.assertTrue(cast_mod.above_1080p({"width": 2560, "height": 1080}))
+        self.assertFalse(cast_mod.above_1080p({"width": 1920, "height": 1080}))
+        self.assertFalse(cast_mod.above_1080p({"codec_name": "h264"}))
+
     def test_the_client_says_when_its_tv_takes_google_cast(self):
         conf = {"BEAM_TV_kitchen": "chromecast 192.168.1.40", "BEAM_TV_living": "lg 192.168.1.20"}
         sent = []
@@ -627,6 +649,7 @@ class FakeLink:
 
     def __init__(self, host="192.168.1.40"):
         self.host, self.calls, self.status = host, [], {"state": "PLAYING", "position": 0, "duration": 0}
+        self.model = "Chromecast"  # as the first ones and the Chromecast with Google TV say: unknown
         self.fail = set()   # commands that fail
         self.closed = False
 
@@ -664,6 +687,7 @@ class CastPlayerTests(unittest.TestCase):
                    mock.patch.object(cast_mod, "POSITIONS", os.path.join(self.tmp.name, "positions.json")),
                    mock.patch.object(cast_mod, "CastLink", FakeLink),
                    mock.patch.object(cast_mod.MEDIA, "kill_streams"),
+                   mock.patch.object(cast_mod, "tv_line", return_value={"name": "kitchen", "kind": "chromecast"}),
                    mock.patch.object(cast_mod, "log")]
         for p in patches:
             p.start()
@@ -830,6 +854,62 @@ class CastPlayerTests(unittest.TestCase):
         self.assertTrue(newer[0].closed)
         self.assertIs(p.ctrl, old)
 
+    def prepare_4k(self, item=None):
+        """Prepare a 4K H.264 MP4 for the device; the preparation's result."""
+        item = item or {"src": "/v/a.mp4", "kind": "file", "title": "a.mp4"}
+        info = {"format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2", "duration": "100"},
+                "streams": [{"codec_type": "video", "codec_name": "h264", "pix_fmt": "yuv420p",
+                             "width": 3840, "height": 2160},
+                            {"codec_type": "audio", "codec_name": "aac"}]}
+        with mock.patch.object(cast_mod.Player, "ensure_tv"), mock.patch.object(cast_mod, "probe", return_value=info), \
+                mock.patch.object(cast_mod.os.path, "isfile", return_value=True), \
+                mock.patch.object(cast_mod, "find_subs", return_value=None), \
+                mock.patch.object(cast_mod, "hw_encoder", return_value=None):
+            self.player.prepare(self.player.gen, item, False)
+        return self.next_prepared()[2]
+
+    def test_4k_goes_as_it_is_to_a_4k_device_and_converted_to_1080p_for_others(self):
+        self.link.model = "Chromecast Ultra"
+        prep = self.prepare_4k()
+        self.assertEqual((prep["mode"], prep["uhd"]), ("direct", True))
+        self.link.model = "Chromecast HD"
+        prep = self.prepare_4k()
+        self.assertEqual((prep["mode"], prep["uhd"]), ("stream", False))
+        self.assertIn("libx264", prep["stream"]["vargs"])
+        self.assertIn("scale='min(1920,iw)':-2", prep["stream"]["vargs"])
+
+    def test_an_unknown_device_that_cant_play_4k_gets_it_again_in_1080p(self):
+        item = self.player.items[0]
+        prep = self.prepare_4k(item)
+        self.assertEqual((prep["mode"], prep["uhd"]), ("direct", True))  # "Chromecast": unknown, so tried as it is
+        started = []
+        with mock.patch.object(cast_mod.Player, "prepare", autospec=True,
+                               side_effect=lambda p, g, it, fs: started.append(it)):
+            # It takes the video, then fails to play it
+            self.player.prepared(self.player.gen, prep)
+            self.link.status = {"state": "STOPPED", "idle_reason": "ERROR"}
+            self.player.poll()
+            time.sleep(0.1)
+        self.assertEqual(self.player.state, "preparing")
+        self.assertIn("1080p", self.player.message)
+        self.assertTrue(started and started[0]["hd"] and item["hd"])  # and so from now on
+        prep = self.prepare_4k(started[0])
+        self.assertEqual((prep["mode"], prep["uhd"]), ("stream", False))
+        self.assertIn("libx264", prep["stream"]["vargs"])
+        # Only once: the 1080p stream failing too is an error
+        self.player.prepared(self.player.gen, prep)
+        self.player.poll()
+        self.assertEqual(self.player.state, "error")
+        # A load the device refuses outright is retried the same way
+        del item["hd"]
+        prep = self.prepare_4k(item)
+        self.link.fail.add("load")
+        with mock.patch.object(cast_mod.Player, "prepare", autospec=True,
+                               side_effect=lambda p, g, it, fs: started.append(it)):
+            self.player.prepared(self.player.gen, prep)
+            time.sleep(0.1)
+        self.assertEqual((self.player.state, len(started)), ("preparing", 2))
+
     def test_a_chromecast_that_isnt_there_is_said_at_once(self):
         """Nothing to wake: a Chromecast is on while its TV is, so there's no waiting for it."""
         p = self.player
@@ -968,6 +1048,17 @@ class TvSetTests(unittest.TestCase):
         self.assertEqual(tc._main(["tv-set", "bedroom", "cast", ""]), 0)
         self.assertNotIn("cast", tc.tvs()["bedroom"])
         self.assertEqual(tc.TV_KINDS["googlecast"], "chromecast")
+
+    def test_cast_is_only_for_an_android_tv(self):
+        tc = self.tvcommon
+        self.conf.write_text('BEAM_TV_living="lg 192.0.2.20"\nBEAM_TV_kitchen="chromecast 192.0.2.40"\n')
+        for name in ("living", "kitchen"):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(tc._main(["tv-set", name, "cast", "yes"]), 2)
+            self.assertIn("only for an Android/Google TV", err.getvalue())
+            self.assertNotIn("cast", tc.tvs()[name])
+        self.assertEqual(tc._main(["tv-set", "living", "cast", ""]), 0)  # clearing it is fine
 
 
 if __name__ == "__main__":
