@@ -522,7 +522,7 @@ class CastQueueTests(unittest.TestCase):
         self.tmp.cleanup()
 
     @staticmethod
-    def fake_start(player, i, from_start=False):
+    def fake_start(player, i, from_start=False, to=None):
         player.index = i
         player.set_state("playing")
 
@@ -567,6 +567,73 @@ class CastQueueTests(unittest.TestCase):
         self.assertEqual((self.srcs(), self.player.index), (["/v/a.mkv"], 0))
         with self.assertRaises(ValueError):
             self.player.do("explode", [], {})
+
+
+class CastTargetTests(unittest.TestCase):
+    """A running cast service follows the TV each command means (`beam -t NAME cast`), not the one it began with."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.soaps, self.ready = [], threading.Event()
+
+        def prepare(player, gen, item, from_start):  # just the part that finds the TV
+            player.ensure_tv(gen)
+            self.ready.set()
+
+        def soap(ctrl, svc, action, args, **kw):
+            self.soaps.append((ctrl, action))
+            return {}
+
+        self.patches = [mock.patch.object(cast_mod, "QUEUE_FILE", os.path.join(self.tmp.name, "queue.json")),
+                        mock.patch.object(cast_mod, "POSITIONS", os.path.join(self.tmp.name, "positions.json")),
+                        mock.patch.object(cast_mod.Player, "prepare", autospec=True, side_effect=prepare),
+                        mock.patch.object(cast_mod.dlna, "soap", side_effect=soap),
+                        mock.patch.object(cast_mod.dlna, "find_service", side_effect=lambda host, svc: f"ctrl@{host}"),
+                        mock.patch.object(cast_mod.tvcommon, "local_ip_for", return_value="192.168.1.5"),
+                        mock.patch.object(cast_mod.MEDIA, "kill_streams"),
+                        mock.patch.object(cast_mod, "log"),
+                        mock.patch.dict(os.environ, {"CAST_HOST": "192.168.1.20"})]
+        for p in self.patches:
+            p.start()
+        self.player = cast_mod.Player()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        self.tmp.cleanup()
+
+    def do(self, cmd, args, opts):
+        self.ready.clear()
+        self.player.do(cmd, args, opts)
+        self.assertTrue(self.ready.wait(5))
+        self.player.set_state("playing")
+
+    def test_switches_between_two_tvs(self):
+        self.do("play", ["/v/a.mkv", "/v/b.mkv"], {})  # an old client: the service's own TV
+        self.assertEqual((self.player.host, self.player.ctrl), ("192.168.1.20", "ctrl@192.168.1.20"))
+        self.do("play", ["/v/c.mkv"], {"host": "192.168.1.31", "tv": "bedroom"})
+        self.assertIn(("ctrl@192.168.1.20", "Stop"), self.soaps)  # stopped on the old TV
+        self.assertEqual((self.player.host, self.player.tv, self.player.ctrl),
+                         ("192.168.1.31", "bedroom", "ctrl@192.168.1.31"))
+        self.player.do("add", ["/v/d.mkv"], {"host": "192.168.1.31", "tv": "bedroom"})  # same TV: nothing moves
+        self.do("next", [], {"host": "192.168.1.31", "tv": "bedroom"})
+        self.assertEqual((self.player.ctrl, self.player.index), ("ctrl@192.168.1.31", 1))
+        self.do("prev", [], {"host": "192.168.1.20", "tv": "living_room"})
+        self.assertEqual((self.player.host, self.player.ctrl), ("192.168.1.20", "ctrl@192.168.1.20"))
+        self.assertIn(("ctrl@192.168.1.31", "Stop"), self.soaps)
+
+    def test_client_sends_its_tv_with_commands_that_start_playing(self):
+        video = os.path.join(self.tmp.name, "a.mkv")
+        pathlib.Path(video).touch()
+        sent = []
+        with mock.patch.object(cast_mod, "request", side_effect=lambda c, a, o: sent.append((c, o)) or {}), \
+                mock.patch.dict(os.environ, {"CAST_HOST": "192.168.1.31", "BEAM_TV": "bedroom"}):
+            for argv in (["play", video], ["next"], ["pause"]):
+                with mock.patch.object(sys, "argv", ["cast", *argv]):
+                    cast_mod.main()
+        self.assertEqual(sent[0][1]["host"], "192.168.1.31")
+        self.assertEqual(sent[1][1], {"host": "192.168.1.31", "tv": "bedroom"})
+        self.assertEqual(sent[2], ("pause", {}))
 
 
 class ExampleTests(unittest.TestCase):

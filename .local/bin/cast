@@ -25,7 +25,8 @@ through yt-dlp. A subtitle file next to a video (movie.srt, movie.en.srt, .ass, 
 a text subtitle track inside it, is sent along. The position of every video is remembered,
 and playing it again continues from there.
 
-A background service (`cast daemon`) owns the TV; any command starts it. It listens on
+A background service (`cast daemon`) owns the TV; any command starts it, and one that
+starts playing moves it to the TV that command means (`beam -t NAME cast ...`). It listens on
 TCP $DLNA_PORT (default 8765), the port `beam firewall` opens for the TV.
 Settings: CAST_HOST (the TV's address; default: `beam tv host`),
 CAST_HWENC (auto|vaapi|nvenc|videotoolbox|off; default: auto).
@@ -153,8 +154,18 @@ def remember_position(src, pos, dur):
 
 # ---------- preparing an item: probe, subtitles, links ----------
 
-def run(cmd, timeout=60):
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+def run(cmd, timeout=60, env=None):
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False, env=env)
+
+
+def tv_host():
+    """The TV to cast to: CAST_HOST, else the current TV (`beam -t NAME` picks another)."""
+    if os.environ.get("CAST_HOST"):
+        return os.environ["CAST_HOST"]
+    try:
+        return run(["beam", "tv", "host"], timeout=15).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
 
 
 def probe(path):
@@ -503,6 +514,7 @@ class Player:
         self.has_subs = False
         self.gen = 0
         self.host = None
+        self.tv = None            # BEAM_TV for waking the TV, once a client switched to another one
         self.ctrl = None
         self.my_ip = None
         self.deadline = 0
@@ -562,11 +574,11 @@ class Player:
             if cmd == "play" or not self.items:
                 start = opts.get("start", 0)
                 self.items, self.index = items, -1
-                self.start(start)
+                self.start(start, to=opts)
             else:
                 self.items += items
                 if self.state in ("idle", "stopped", "error"):
-                    self.start(len(self.items) - len(items))
+                    self.start(len(self.items) - len(items), to=opts)
             self.save_queue()
         elif cmd == "pause":
             if self.state == "playing" and self.ctrl:
@@ -578,30 +590,30 @@ class Player:
                                  kwargs={"timeout": 30, "soft": True}, daemon=True).start()
                 self.set_state("playing")
             elif self.state in ("idle", "stopped", "error") and self.items:
-                self.start(max(0, self.index))
+                self.start(max(0, self.index), to=opts)
         elif cmd == "toggle":
-            self.do("pause" if self.state == "playing" else "resume", [], {})
+            self.do("pause" if self.state == "playing" else "resume", [], opts)
         elif cmd == "seek":
             self.seek(args[0])
         elif cmd == "next":
             if self.index + 1 < len(self.items):
                 self.save_position()
-                self.start(self.index + 1)
+                self.start(self.index + 1, to=opts)
         elif cmd == "prev":
             if self.state in ("playing", "paused") and self.position > 10:
                 self.seek("0")
             elif self.index > 0:
                 self.save_position()
-                self.start(self.index - 1)
+                self.start(self.index - 1, to=opts)
         elif cmd == "jump":
             n = int(args[0]) - 1
             if 0 <= n < len(self.items):
                 self.save_position()
-                self.start(n)
+                self.start(n, to=opts)
         elif cmd == "restart":
             if 0 <= self.index < len(self.items):
                 remember_position(self.items[self.index]["src"], None, 0)
-                self.start(self.index, from_start=True)
+                self.start(self.index, from_start=True, to=opts)
         elif cmd == "remove":
             n = int(args[0]) - 1
             if 0 <= n < len(self.items):
@@ -658,8 +670,12 @@ class Player:
             dlna.soap(self.ctrl, AVT, "Stop", {"InstanceID": 0}, timeout=5, soft=True)
         MEDIA.kill_streams()
 
-    def start(self, i, from_start=False):
+    def start(self, i, from_start=False, to=None):
+        """Play item i; `to` is the client's opts, which name the TV it means (host, and tv for beam)."""
         self.halt()
+        if to and to.get("host") and to["host"] != self.host:  # another TV: halt() stopped the old one
+            log(f"switching to the TV at {to['host']}")
+            self.host, self.tv, self.ctrl, self.my_ip = to["host"], to.get("tv"), None, None
         self.index = i
         self.position, self.duration, self.mode, self.offset = 0, 0, "", 0
         self.resumed_from, self.has_subs, self.seen_playing = 0, False, False
@@ -728,21 +744,26 @@ class Player:
 
     def ensure_tv(self, gen):
         if not self.host:
-            self.host = os.environ.get("CAST_HOST") or run(["beam", "tv", "host"], timeout=15).stdout.strip()
+            self.host = tv_host()
             if not self.host:
                 raise RuntimeError("can't find the TV; set CAST_HOST")
+        host = self.host
         if self.ctrl and dlna.soap(self.ctrl, AVT, "GetTransportInfo", {"InstanceID": 0}, timeout=4, soft=True):
             return
         self.note(gen, "Finding the TV…")
         try:
-            self.ctrl = dlna.find_service(self.host, AVT)
+            ctrl = dlna.find_service(host, AVT)
         except SystemExit:
             self.note(gen, "Waking the TV…")
-            run(["beam", "tv", "on"], timeout=15)
-            run(["beam", "wait-tv", "45"], timeout=60)
+            env = None if self.tv is None else {**os.environ, "BEAM_TV": self.tv}
+            run(["beam", "tv", "on"], timeout=15, env=env)
+            run(["beam", "wait-tv", "45"], timeout=60, env=env)
             time.sleep(3)
-            self.ctrl = dlna.find_service(self.host, AVT)
-        self.my_ip = tvcommon.local_ip_for(self.host)
+            ctrl = dlna.find_service(host, AVT)
+        my_ip = tvcommon.local_ip_for(host)
+        with self.lock:
+            if gen == self.gen:  # not if a newer command (maybe for another TV) took over meanwhile
+                self.ctrl, self.my_ip = ctrl, my_ip
 
     def prepared(self, gen, prep):
         if gen != self.gen:
@@ -1192,6 +1213,9 @@ def main():
     elif cmd not in ("pause", "resume", "toggle", "seek", "next", "prev", "jump", "restart", "remove", "move",
                      "clear", "stop", "status", "quit"):
         die(f"unknown command {cmd!r}; see: cast --help")
+    if cmd in ("play", "add", "resume", "toggle", "next", "prev", "jump", "restart"):
+        # The service may be casting to another TV; this command means ours (`beam -t NAME` sets BEAM_TV).
+        opts.update(host=tv_host(), tv=os.environ.get("BEAM_TV", ""))
     as_json = "--json" in args
     if cmd == "status":
         args = []
