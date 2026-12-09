@@ -2051,3 +2051,118 @@ class SamsungTvTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BeamShellTests(unittest.TestCase):
+    """Runs beam and install.sh in a scratch HOME. Every TV, cast and desktop tool on PATH
+    is a stub that fails, so nothing here reaches a real TV or the desktop."""
+
+    STUBS = ["lgtv", "samsungtv", "androidtv", "cast", "dlna", "tv-screen", "sonos", "sudo",
+             "omarchy", "omarchy-shell", "omarchy-restart-shell", "notify-send"]
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = pathlib.Path(self.tmp.name)
+        stubs = self.home / "stubs"
+        stubs.mkdir()
+        for name in self.STUBS:
+            (stubs / name).write_text(f"#!/bin/sh\nexit {int(name != 'omarchy-restart-shell')}\n")
+            (stubs / name).chmod(0o755)
+        self.stubs = stubs
+        self.env = {**os.environ, "HOME": str(self.home), "XDG_CONFIG_HOME": str(self.home / ".config"),
+                    "XDG_STATE_HOME": str(self.home / ".local" / "state"),
+                    "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}"}
+        for var in ("BEAM_TV", "BEAM_SONOS", "BEAM_PYTHON", "BEAM_VIDEO_DIRS", "OMARCHY_PATH"):
+            self.env.pop(var, None)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_beam(self, *args, **env):
+        return subprocess.run([str(BIN_DIR / "beam"), *args], capture_output=True, text=True, timeout=60,
+                              env={**self.env, **env}, check=False)
+
+    def test_scene_skips_blank_and_comment_lines_and_keeps_a_hash_inside_a_word(self):
+        scenes = self.home / ".config" / "beam" / "scenes"
+        scenes.mkdir(parents=True)
+        (scenes / "night").write_text("# a comment\n\t\n  \t# an indented comment\n"
+                                      "scenes   # which ones\nuse living#room\n")
+        out = self.run_beam("night")
+        lines = out.stdout.splitlines()
+        self.assertEqual([x.rstrip() for x in lines if x.startswith("> beam")], ["> beam scenes", "> beam use living#room"])
+        self.assertIn("night", lines)
+        self.assertIn("living#room", out.stderr)
+
+    def test_videos_lists_newest_first_with_subtitles(self):
+        vids = self.home / "Videos"
+        (vids / "show").mkdir(parents=True)
+        (vids / ".hidden").mkdir()
+        (vids / "a" / "b" / "c" / "d").mkdir(parents=True)
+        for rel, mtime in [("old.mp4", 1000), ("show/ep1.MKV", 3000), (".hidden/x.mp4", 4000),
+                           ("a/b/c/deep.mp4", 2000), ("a/b/c/d/too-deep.mp4", 5000), ("notes.txt", 6000)]:
+            (vids / rel).write_bytes(b"12345")
+            os.utime(vids / rel, (mtime, mtime))
+        (vids / "old.srt").write_text("")
+        (vids / "show" / "ep1.en.srt").write_text("")
+        out = self.run_beam("videos")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        rows = json.loads(out.stdout)
+        self.assertEqual([r["name"] for r in rows], ["ep1.MKV", "deep.mp4", "old.mp4"])
+        self.assertEqual(rows[0], {"mtime": 3000, "size": 5, "subtitles": True, "path": str(vids / "show" / "ep1.MKV"),
+                                   "name": "ep1.MKV", "folder": "~/Videos/show"})
+        self.assertEqual([r["subtitles"] for r in rows], [True, False, True])
+
+    def test_videos_stops_at_500_without_failing(self):
+        vids = self.home / "Videos"
+        vids.mkdir()
+        pad = "x" * 230  # past the 500th, more than a pipe holds: head exiting once failed the command
+        for n in range(900):
+            (vids / f"{n:03}{pad}.mp4").write_bytes(b"")
+            os.utime(vids / f"{n:03}{pad}.mp4", (n, n))
+        out = self.run_beam("videos")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        rows = json.loads(out.stdout)
+        self.assertEqual((len(rows), rows[0]["name"]), (500, f"899{pad}.mp4"))
+
+    def test_videos_without_folders_is_empty(self):
+        out = self.run_beam("videos")
+        self.assertEqual((out.returncode, json.loads(out.stdout)), (0, []))
+
+    def test_menu_writes_through_a_link_and_keeps_its_mode(self):
+        dotfiles = self.home / "dotfiles"
+        dotfiles.mkdir()
+        real = dotfiles / "omarchy-menu.jsonc"
+        real.write_text("{\n}\n")
+        real.chmod(0o644)
+        link = self.home / ".config" / "omarchy" / "extensions" / "omarchy-menu.jsonc"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(real)
+        for action, present in [("install", True), ("remove", False)]:
+            out = self.run_beam("menu", action)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(stat.S_IMODE(real.stat().st_mode), 0o644)
+            self.assertEqual("beam-tv" in real.read_text(), present)
+        self.assertEqual(real.read_text(), "{\n}\n")
+        self.assertEqual(sorted(p.name for p in dotfiles.iterdir()), ["omarchy-menu.jsonc"])
+
+    def test_install_and_uninstall_prune_our_folders(self):
+        # rmdir as on macOS: no GNU options
+        (self.stubs / "rmdir").write_text(f'#!/bin/sh\n[ "$1" = -- ] || exit 64\nexec {shutil.which("rmdir")} "$@"\n')
+        (self.stubs / "rmdir").chmod(0o755)
+        run = lambda *a: subprocess.run(["bash", str(MEDIA_ROOT / "install.sh"), *a], capture_output=True,  # noqa: E731
+                                        text=True, timeout=120, env=self.env, check=False)
+        out = run()
+        self.assertEqual(out.returncode, 0, out.stderr)
+        share = self.home / ".local" / "share" / "beam"
+        self.assertTrue((share / "tvcommon.py").is_symlink())
+        out = run("--uninstall")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertFalse(share.exists())
+        self.assertFalse((self.home / ".config" / "omarchy" / "plugins" / "eyad.beam").exists())
+        # a folder with something of the user's in it stays
+        run()
+        (share / "mine.txt").write_text("keep")
+        out = run("--uninstall")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(os.listdir(share), ["mine.txt"])
