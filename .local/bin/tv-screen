@@ -59,6 +59,19 @@ MOONLIGHT_APP="com.limelight.webos"
 STREAM_APP="Desktop"   # the one app tv-screen gives Sunshine, which Moonlight opens by itself
 
 die() { echo "tv-screen: $*" >&2; exit 1; }
+# The runtime folder holds what `off` acts on (the output to remove, the sink and TV app to
+# go back to), so it must be this user's alone. Without XDG_RUNTIME_DIR it's under /tmp,
+# where another user could have made it first: refuse a link, someone else's folder, or
+# one others can write to.
+private_dir() {
+  mkdir -p -m 700 "$1" 2>/dev/null || true
+  [[ -d $1 && ! -L $1 && -O $1 ]] || die "won't use $1: it isn't a folder of yours. Remove it, or set XDG_RUNTIME_DIR."
+  local mode; mode=$(stat -c %a "$1")
+  (( (8#$mode & 8#022) == 0 )) || die "won't use $1: other users can write to it. Remove it, or set XDG_RUNTIME_DIR."
+  (( (8#$mode & 8#077) == 0 )) || chmod 700 "$1"
+}
+if [[ -z ${XDG_RUNTIME_DIR:-} ]]; then private_dir "/tmp/tv-screen-$UID"; fi
+private_dir "$RUNTIME"
 usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; }
 
 # Allow running from an SSH session into the machine while Hyprland is up locally.

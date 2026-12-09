@@ -19,8 +19,10 @@ import shlex
 import shutil
 import socket
 import ssl
+import stat
 import subprocess
 import sys
+import tempfile
 import urllib.parse
 import urllib.request
 from xml.sax.saxutils import escape
@@ -465,6 +467,41 @@ def write_json(path, data, indent=None):
         if indent is not None:
             f.write("\n")
     os.replace(tmp, path)
+
+
+def private_dir(path):
+    """Make sure `path` is a directory only this user can use, creating it 0700. Refuses a
+    symlink, a directory someone else owns, and one others can write to (they could have
+    planted files or a socket in it); one of ours that others can only read becomes 0700."""
+    path = os.fspath(path)
+    os.makedirs(path, mode=0o700, exist_ok=True)
+    st = os.lstat(path)
+    why = ("it isn't a directory" if not stat.S_ISDIR(st.st_mode)
+           else "another user owns it" if st.st_uid != os.getuid()
+           else "other users can write to it" if st.st_mode & 0o022
+           else None)
+    if why:
+        prog = os.path.basename(sys.argv[0]) or "beam"
+        raise SystemExit(f"{prog}: won't use {path}: {why}. Remove it, or set XDG_RUNTIME_DIR.")
+    if st.st_mode & 0o077:
+        os.chmod(path, 0o700)
+    return path
+
+
+def runtime_dir(name):
+    """A private folder for a tool's sockets and scratch files: $XDG_RUNTIME_DIR/<name>.
+    Without XDG_RUNTIME_DIR (always on macOS; ssh and cron on Linux) it's under the per-user
+    temp folder on macOS, and /tmp/<name>-<uid> on Linux, checked so another user can't
+    have made it first."""
+    base = os.environ.get("XDG_RUNTIME_DIR")
+    if not base and sys.platform == "darwin":
+        tmp = tempfile.gettempdir()   # $TMPDIR: /var/folders/.../T, this user's own
+        st = os.stat(tmp)
+        if st.st_uid == os.getuid() and not st.st_mode & 0o022:
+            base = tmp
+    if not base:
+        base = private_dir(f"/tmp/{name}-{os.getuid()}")
+    return private_dir(os.path.join(base, name))
 
 
 def write_private(path, text):
