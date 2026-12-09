@@ -399,7 +399,7 @@ def parse_adapters(text):
 def press(s, names):
     """Press and release each key on the TV, or volume and mute on the audio system when
     there is one (libcec sends those only to an audio system, and says 7F without one)."""
-    codes = [(n.strip().upper(), key_code(n)) for n in names]
+    codes = [(n.strip().upper().replace("_", ""), key_code(n)) for n in names]
     dst = tv_address()
     for name, code in codes:
         if name in AUDIO_KEYS and parse_audio(s.run(AUDIO_KEYS[name])) is not None:
@@ -598,10 +598,10 @@ def cmd_pipe(args):
                     link.get().run(f"on {addr:x}")
                     next_poll = time.monotonic() + 5
                 # text, del, move, click, scroll and seek: HDMI-CEC has no keyboard or pointer
-            except (ValueError, Busy) as e:   # one bad line, or a busy moment, mustn't end the session
-                link.close()
+            except (ValueError, CecError) as e:   # one bad line, or a stuck moment, mustn't end the session:
+                link.close()                        # the next line opens the adapter again
                 print(f"cectv pipe: {cmd}: {e}", file=sys.stderr, flush=True)
-    except CecError as e:
+    except CecError as e:   # the first look at the TV: can't open the adapter
         die(str(e))
     finally:
         link.close()

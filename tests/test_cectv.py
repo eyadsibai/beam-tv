@@ -3,7 +3,9 @@
 Nothing here opens a real adapter: every cec-client, TV tool and desktop tool on PATH is
 a stub."""
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import pathlib
@@ -192,8 +194,8 @@ class CectvTests(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(self.box.inputs(), ["volup"])
         self.box.clear()
-        self.cectv("key", "VOLUMEDOWN", CEC_STUB_AUDIO="14")
-        self.assertEqual(self.box.inputs(), ["voldown"])
+        self.cectv("key", "VOLUMEDOWN", "volume_up", CEC_STUB_AUDIO="14")
+        self.assertEqual(self.box.inputs(), ["voldown", "volup"])
 
     def test_volume_keys_go_to_the_tv_without_an_audio_system(self):
         out = self.cectv("vol", "up")
@@ -464,6 +466,18 @@ class CectvTimeoutTests(unittest.TestCase):
             with self.assertRaises(cectv.Busy):
                 cectv.run_once("on 0")
         self.assertEqual(self.box.entries(), [])   # nothing ran while the adapter was held
+
+    def test_the_pipe_outlives_a_key_the_bus_never_answers(self):
+        os.environ["CEC_STUB_HANG"] = "tx"
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(sys, "stdin", io.StringIO("key up\nwake\n")), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            cectv.cmd_pipe([])
+        self.assertIn("didn't answer (tx)", err.getvalue())
+        # the stuck cec-client was stopped, and a new one took the next line
+        self.assertEqual([e["in"] for e in self.box.entries() if "in" in e][-1], "on 0")
+        with cectv.adapter_lock(wait=0):
+            pass
 
     def test_link_lets_the_adapter_go_when_idle(self):
         link = cectv.Link()
