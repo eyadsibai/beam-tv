@@ -1194,6 +1194,7 @@ class Player:
             self.grace_until = time.time() + 8
             return True
         url, mime = self.media_url(item)
+        mime = "video/mp4" if mime == "video/quicktime" else mime  # the receiver takes a .mov's H.264 as MP4
         subs_url = f"http://{self.my_ip}:{PORT}/subs/{MEDIA.token}/subtitles.vtt" if MEDIA.subs else None
         start, self.pending_seek = (self.pending_seek, 0) if self.mode == "direct" else (0, self.pending_seek)
         try:
