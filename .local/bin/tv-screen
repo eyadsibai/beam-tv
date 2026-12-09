@@ -294,14 +294,23 @@ stop_sunshine() {
   return 1
 }
 
-# Start again the user's own Sunshine services that stop_sunshine stopped
+# Start again the user's own Sunshine services that stop_sunshine stopped. One that won't
+# start stays on the list, so the next `off` tries it again.
 restart_user_sunshine() {
-  local unit
+  local unit failed=()
   [[ -f $USER_SUNSHINE_FILE ]] || return 0
   while read -r unit; do
-    [[ -n $unit ]] && { systemctl --user start "$unit" 2>/dev/null || echo "tv-screen: couldn't start $unit again" >&2; }
+    [[ -n $unit ]] || continue
+    if ! systemctl --user start "$unit" 2>/dev/null </dev/null; then
+      echo "tv-screen: couldn't start $unit again" >&2
+      failed+=("$unit")
+    fi
   done <"$USER_SUNSHINE_FILE"
-  rm -f "$USER_SUNSHINE_FILE"
+  if ((${#failed[@]})); then
+    printf '%s\n' "${failed[@]}" >"$USER_SUNSHINE_FILE"
+  else
+    rm -f "$USER_SUNSHINE_FILE"
+  fi
 }
 
 start_sunshine() {
@@ -466,8 +475,10 @@ rollback_on() {
   set +e
   ((rc)) || exit 0
   echo "tv-screen: couldn't start the wireless screen; undoing" >&2
-  if [[ $ON_CREATES_OUT == true ]]; then remove_headless; fi
+  # A Sunshine that started before the signal came is streaming the new monitor: keep it,
+  # and the files that say what to undo, for `off`
   if ! sunshine_running; then
+    if [[ $ON_CREATES_OUT == true ]]; then remove_headless; fi
     rm -f "$RUNTIME/sunshine.conf.running" "$LAYOUT_FILE" "$STREAM_OUT_FILE"
     restore_local_audio false
     restart_user_sunshine

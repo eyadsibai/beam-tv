@@ -4,9 +4,12 @@ import contextlib
 import io
 import os
 import pathlib
+import signal
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 # Never read or migrate the real settings
@@ -183,6 +186,41 @@ class Communicate(unittest.TestCase):
                 await mpris.communicate(p, 0.05)
         asyncio.run(go())
 
+    def test_timeout_kills_children_that_hold_the_pipe(self):
+        """A shell whose child keeps stdout open: killing only the shell would never end the wait."""
+        async def go():
+            p = await mpris.start("sh", "-c", "sleep 60 & echo $!; wait", stdout=asyncio.subprocess.PIPE)
+            pid = int((await p.stdout.readline()).decode())
+            t0 = asyncio.get_running_loop().time()
+            with self.assertRaises(TimeoutError):
+                await mpris.communicate(p, 0.2)
+            return pid, asyncio.get_running_loop().time() - t0
+        pid, took = asyncio.run(go())
+        self.assertLess(took, 5)
+        with self.assertRaises(ProcessLookupError):
+            for _ in range(50):  # the kill lands at once; give the reaper a moment
+                os.kill(pid, 0)
+                time.sleep(0.05)
+
+    def test_timeout_gives_up_on_a_child_that_left_the_group(self):
+        """A child in a session of its own can keep the pipe open: don't wait for it forever."""
+        script = ("import os, subprocess, sys, time\n"
+                  "c = subprocess.Popen(['sleep', '60'], start_new_session=True)\n"
+                  "print(c.pid, flush=True)\n"
+                  "time.sleep(60)\n")
+
+        async def go():
+            p = await mpris.start(sys.executable, "-c", script, stdout=asyncio.subprocess.PIPE)
+            pid = int((await p.stdout.readline()).decode())
+            t0 = asyncio.get_running_loop().time()
+            try:
+                with mock.patch.object(mpris, "REAP_WAIT", 0.3), self.assertRaises(TimeoutError):
+                    await mpris.communicate(p, 0.2)
+                return asyncio.get_running_loop().time() - t0
+            finally:
+                os.kill(pid, signal.SIGKILL)
+        self.assertLess(asyncio.run(go()), 5)
+
     def test_quick_child(self):
         async def go():
             p = await asyncio.create_subprocess_exec(sys.executable, "-c", "print('hi')", stdout=asyncio.subprocess.PIPE)
@@ -332,6 +370,42 @@ class BusNameTest(unittest.TestCase):
         n.request = self.request
         quiet(go(1))
         self.assertTrue(n.owned)
+
+    def test_a_taken_name_is_asked_for_again_without_another_update(self):
+        """A paused cast sends nothing new: the retry can't wait for the next update."""
+        slept = []
+
+        async def sleep(delay):
+            slept.append(delay)
+            self.now += delay
+            self.free = len(slept) >= 2  # free by the second retry
+
+        n = mpris.BusName(self.request, self.release, retry=(30, 600), clock=lambda: self.now, sleep=sleep)
+
+        async def go():
+            await n.want(True, "org.example")
+            for _ in range(10):
+                await asyncio.sleep(0)
+            return n.retry_task
+        task, _ = quiet(go())
+        self.assertEqual(slept, [30, 60])
+        self.assertEqual(self.requests, 3)
+        self.assertTrue(n.owned)
+        self.assertIsNone(task)
+
+    def test_close_cancels_the_pending_retry(self):
+        n = self.name()
+
+        async def go():
+            await n.want(True, "org.example")
+            t = n.retry_task
+            n.close()
+            await asyncio.sleep(0)
+            return t
+        t, _ = quiet(go())
+        self.assertTrue(t.cancelled())
+        self.assertIsNone(n.retry_task)
+        self.assertEqual(self.requests, 1)
 
     def test_release_that_raises_is_logged(self):
         self.free = True

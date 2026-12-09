@@ -239,15 +239,35 @@ def log(*a):
     print("beam mpris:", *a, file=sys.stderr, flush=True)
 
 
+REAP_WAIT = 2  # seconds to wait for a killed command's pipes to close
+
+
+async def start(*argv, **kw):
+    """Run a command in a session of its own, so communicate() can kill all of it."""
+    return await asyncio.create_subprocess_exec(*argv, stdin=asyncio.subprocess.DEVNULL,
+                                                start_new_session=True, **kw)
+
+
+def kill_tree(p):
+    """Kill p and everything in its process group (see start()), else just p."""
+    try:
+        os.killpg(p.pid, signal.SIGKILL)  # only p can lead a group with its pid
+    except (ProcessLookupError, PermissionError):  # not a group leader, or all gone
+        with contextlib.suppress(ProcessLookupError):  # it ended just now
+            p.kill()
+
+
 async def communicate(p, timeout):
-    """p.communicate(), but a child that runs past `timeout`, or outlives a cancelled
-    caller, is killed and reaped rather than left behind."""
+    """p.communicate(), but a command that runs past `timeout`, or outlives a cancelled
+    caller, is killed with its children rather than left behind. Waiting for it ends
+    once its pipes close, which a child that left the group can delay: give up after
+    REAP_WAIT rather than block the caller."""
     try:
         return await asyncio.wait_for(p.communicate(), timeout)
     except (TimeoutError, asyncio.CancelledError):
-        with contextlib.suppress(ProcessLookupError):  # it ended just now
-            p.kill()
-        await asyncio.shield(p.wait())
+        kill_tree(p)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(asyncio.shield(p.wait()), REAP_WAIT)
         raise
 
 
@@ -257,13 +277,27 @@ class BusName:
     Calls are serialized and each one acts on the latest wish, so a release that arrives
     while a request is pending is carried out once the request is answered."""
 
-    def __init__(self, request, release, retry=NAME_RETRY, clock=time.monotonic):
-        self.request, self.release, self.clock = request, release, clock  # request() -> bool
+    def __init__(self, request, release, retry=NAME_RETRY, clock=time.monotonic, sleep=asyncio.sleep):
+        self.request, self.release, self.clock, self.sleep = request, release, clock, sleep  # request() -> bool
         self.backoff = Backoff(*retry)
         self.lock = asyncio.Lock()
         self.owned = self.wanted = False
         self.retry_at = None
+        self.retry_task = None
         self.warned = False
+
+    def close(self):
+        """Drop a pending retry (at shutdown)."""
+        t, self.retry_task = self.retry_task, None
+        if t is not None and t is not asyncio.current_task():
+            t.cancel()
+
+    async def _retry(self, delay, name):
+        """Ask again once the wait is over, even if nothing else calls want() by then."""
+        await self.sleep(delay)
+        async with self.lock:
+            self.retry_at = None  # this is the retry, however the clocks line up
+            await self._settle(name)
 
     async def want(self, want, name=""):
         self.wanted = want
@@ -291,10 +325,14 @@ class BusName:
             self.owned = True
             self.backoff.reset()
             self.retry_at, self.warned = None, False
+            self.close()
             if not self.wanted:  # released while we waited for the answer
                 await self._settle(name)
             return
-        self.retry_at = self.clock() + self.backoff.next()
+        wait = self.backoff.next()
+        self.retry_at = self.clock() + wait
+        self.close()
+        self.retry_task = asyncio.create_task(self._retry(wait, name))
         if not self.warned:
             self.warned = True
             log(f"{name} {why}; trying again now and then")
@@ -348,8 +386,7 @@ async def run():
 
     async def call(*argv):
         try:
-            p = await asyncio.create_subprocess_exec(*argv, stdin=asyncio.subprocess.DEVNULL,
-                                                     stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+            p = await start(*argv, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
             _, err = await communicate(p, 30)
             if p.returncode:
                 log(" ".join(argv[1:]), "failed:", err.decode(errors="replace").strip().splitlines()[-1:] or "")
@@ -619,9 +656,8 @@ async def run():
             else:
                 text, rc = "", 1
                 try:
-                    p = await asyncio.create_subprocess_exec(beam, "tv", "status", stdin=asyncio.subprocess.DEVNULL,
-                                                             stdout=asyncio.subprocess.PIPE,
-                                                             stderr=asyncio.subprocess.DEVNULL)
+                    p = await start(beam, "tv", "status", stdout=asyncio.subprocess.PIPE,
+                                    stderr=asyncio.subprocess.DEVNULL)
                     out, _ = await communicate(p, 20)
                     text, rc = out.decode(errors="replace"), p.returncode
                 except TimeoutError:
@@ -652,6 +688,7 @@ async def run():
         workers.append(asyncio.create_task(watch_tv(), name="watch_tv"))
     bus_gone = asyncio.create_task(bus.wait_for_disconnect())
     rc = await supervise(stop, workers, bus_gone)
+    player_name.close()
     for t in [*workers, bus_gone, *tasks]:
         t.cancel()
     if bus.connected:
