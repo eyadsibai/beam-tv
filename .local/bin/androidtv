@@ -265,6 +265,9 @@ async def cmd_on(args):
             return
     except Unreachable:
         pass  # not answering at all: deep standby, try Wake-on-LAN
+    if host_overridden() and host() != conf.get("host"):
+        die(f"the TV at {host()} doesn't answer, and Wake-on-LAN needs its MAC address, which is "
+            "only saved for the configured TV (ANDROIDTV_HOST points elsewhere)")
     if not conf.get("mac"):
         die("the TV doesn't answer and no MAC address is saved for Wake-on-LAN")
     tvcommon.send_wol(conf["mac"], conf.get("host", ""))

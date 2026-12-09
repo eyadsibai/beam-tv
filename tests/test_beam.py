@@ -1059,8 +1059,70 @@ class AndroidTvTests(unittest.TestCase):
             self.assertIn("not paired", str(cm.exception.code))
             wol.assert_not_called()
 
+    def test_on_doesnt_wake_the_configured_tv_for_an_address_override(self):
+        conf = {"host": "192.0.2.30", "mac": "aa:bb:cc:dd:ee:ff"}
+
+        async def unreachable(self):
+            raise androidtv_mod.Unreachable("x")
+
+        with mock.patch.object(androidtv_mod.tvcommon, "tv_conf", return_value=conf), \
+                mock.patch.object(androidtv_mod.tvcommon, "send_wol") as wol, \
+                mock.patch.object(androidtv_mod.TV, "__init__", lambda self, h=None: None), \
+                mock.patch.object(androidtv_mod.TV, "__aenter__", unreachable), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with mock.patch.dict(os.environ, {"ANDROIDTV_HOST": "192.0.2.77"}), \
+                    self.assertRaises(SystemExit) as cm:
+                asyncio.run(androidtv_mod.cmd_on([]))
+            self.assertIn("ANDROIDTV_HOST", str(cm.exception.code))
+            wol.assert_not_called()
+            with mock.patch.dict(os.environ, {"ANDROIDTV_HOST": "192.0.2.30"}):  # the same TV
+                asyncio.run(androidtv_mod.cmd_on([]))
+            wol.assert_called_once_with("aa:bb:cc:dd:ee:ff", "192.0.2.30")
+
 
 class SamsungTvTests(unittest.TestCase):
+    @staticmethod
+    def reply(body):
+        r = mock.MagicMock()
+        r.__enter__.return_value = r
+        r.read.return_value = body.encode()
+        return r
+
+    def test_on_doesnt_wake_the_configured_tv_for_an_address_override(self):
+        conf = {"host": "192.0.2.4", "mac": "aa:bb:cc:dd:ee:ff"}
+        with mock.patch.object(samsungtv_mod, "load_conf", return_value=conf), \
+                mock.patch.object(samsungtv_mod, "device_info", return_value=None), \
+                mock.patch.object(samsungtv_mod.tvcommon, "send_wol") as wol, \
+                contextlib.redirect_stdout(io.StringIO()):
+            with mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.77"}), \
+                    self.assertRaises(SystemExit) as cm:
+                samsungtv_mod.cmd_on([])
+            self.assertIn("SAMSUNGTV_HOST", str(cm.exception.code))
+            wol.assert_not_called()
+            with mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.4"}):  # the same TV
+                samsungtv_mod.cmd_on([])
+            wol.assert_called_once_with("aa:bb:cc:dd:ee:ff", "192.0.2.4")
+
+    def test_device_info_ignores_odd_replies(self):
+        for body in ("[]", '"text"', "3", "not json"):
+            with mock.patch.object(samsungtv_mod.urllib.request, "urlopen", return_value=self.reply(body)):
+                self.assertIsNone(samsungtv_mod.device_info("192.0.2.4"), body)
+        for body in ('{"device": "x"}', '{"device": null}', "{}"):
+            with mock.patch.object(samsungtv_mod.urllib.request, "urlopen", return_value=self.reply(body)):
+                self.assertEqual(samsungtv_mod.device_info("192.0.2.4")["device"], {}, body)
+        with mock.patch.object(samsungtv_mod.urllib.request, "urlopen", return_value=self.reply("[1]")), \
+                mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.4"}), \
+                self.assertRaises(SystemExit) as cm:  # says so, rather than an AttributeError
+            samsungtv_mod.cmd_status([])
+        self.assertIn("not reachable", str(cm.exception.code))
+        with mock.patch.object(samsungtv_mod.urllib.request, "urlopen", return_value=self.reply('{"device": 5}')), \
+                mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.4"}), \
+                mock.patch.object(samsungtv_mod, "dlna") as dlna, \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            samsungtv_mod.cmd_status([])
+        self.assertIn("power:   on", out.getvalue())
+        dlna.assert_called_once_with("volume", "192.0.2.4")
+
     def test_shared_key_names(self):
         for ours, samsung in {"UP": "KEY_UP", "enter": "KEY_ENTER", "OK": "KEY_ENTER", "BACK": "KEY_RETURN",
                               "RETURN": "KEY_RETURN", "VOLUMEUP": "KEY_VOLUP", "volumedown": "KEY_VOLDOWN",

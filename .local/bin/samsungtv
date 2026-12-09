@@ -100,12 +100,17 @@ def host():
 
 
 def device_info(h, timeout=3):
-    """The TV's unauthenticated REST info (port 8001); None if it doesn't answer."""
+    """The TV's unauthenticated REST info (port 8001); None if it doesn't answer with a JSON
+    object. Its "device" is always a dict."""
     try:
         with urllib.request.urlopen(f"http://{h}:8001/api/v2/", timeout=timeout) as r:
-            return json.load(r)
+            info = json.load(r)
     except Exception:
         return None
+    if not isinstance(info, dict):
+        return None
+    d = info.get("device")
+    return info | {"device": d if isinstance(d, dict) else {}}
 
 
 def connect(token=None):
@@ -216,6 +221,9 @@ def cmd_on(args):
     h = host()
     if (device_info(h, 2) or {}).get("device", {}).get("PowerState") == "on":
         return print("already on")
+    if host_overridden() and h != load_conf().get("host"):
+        die(f"the TV at {h} isn't on, and Wake-on-LAN needs its MAC address, which is only "
+            "saved for the configured TV (SAMSUNGTV_HOST points elsewhere)")
     mac = load_conf().get("mac")
     if not mac:
         die("no MAC address saved yet; run samsungtv status once while the TV is on")
