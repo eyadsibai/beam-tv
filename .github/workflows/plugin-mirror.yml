@@ -14,6 +14,7 @@ on:
     paths:
       - ".config/omarchy/plugins/eyad.beam/**"
       - "LICENSE"
+      - "assets/omarchy-panel.png"
       - ".github/workflows/plugin-mirror.yml"
   workflow_dispatch:
 
@@ -45,23 +46,56 @@ jobs:
           find mirror -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
           cp -r .config/omarchy/plugins/eyad.beam/. mirror/
           cp LICENSE mirror/
+          cp assets/omarchy-panel.png mirror/preview.png
           cat > mirror/README.md <<'MD'
-          # Beam — Omarchy bar remote for your TV
+          # Beam TV: Omarchy bar remote for your TV
+
+          ![The Beam panel](preview.png)
 
           The Omarchy bar widget from [beam-tv](https://github.com/eyadsibai/beam-tv):
           TV power and volume, a full remote with a touchpad and typing, casting videos, the TV as a
           wireless screen, and media keys, for LG webOS, Samsung Tizen, Android/Google and DLNA TVs.
 
+          ## Dependencies
+
+          The widget drives the `beam` command, so install Beam first, then set up your TV:
+
+          ```sh
+          yay -S beam-tv-git        # Arch / Omarchy (AUR); Homebrew and Nix work too
+          beam setup
+          ```
+
+          Other ways to install are in beam-tv's [install steps](https://github.com/eyadsibai/beam-tv#install).
+          If `beam` is missing, the widget says so and links there. Optional extras, such as Moonlight for
+          the TV as a screen or soco-cli for a Sonos, are listed in the same place.
+
+          ## Install
+
           ```sh
           omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable
           ```
 
-          It needs the `beam` command from beam-tv: see its
-          [install steps](https://github.com/eyadsibai/beam-tv#install). The widget tells
-          you if it's missing, and offers to set up your TV.
+          ## Usage
 
-          This repo is a copy made automatically from beam-tv; send issues and pull
-          requests [there](https://github.com/eyadsibai/beam-tv/issues).
+          - Click the TV icon for the panel: power, volume, TVs, the TV as a screen, and the remote.
+          - Scroll on the icon for volume, middle-click to mute, right-click to refresh.
+          - Press Enter in the panel for the remote: touchpad, keys, typing, app buttons and casting.
+          - The widget's settings (title, refresh interval, hide when away, media keys) are in
+            Omarchy's bar settings.
+
+          ## Remove
+
+          ```sh
+          omarchy plugin remove eyad.beam
+          ```
+
+          This removes only the widget. Beam itself and its settings in `~/.config/beam` stay until you
+          uninstall the package.
+
+          ## License and issues
+
+          MIT, see [LICENSE](LICENSE). This repo is a copy made automatically from beam-tv; send issues
+          and pull requests [there](https://github.com/eyadsibai/beam-tv/issues).
           MD
 
           cd mirror
