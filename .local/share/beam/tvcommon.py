@@ -1,4 +1,4 @@
-"""Shared helpers for Beam's tools (beam, lgtv, samsungtv, androidtv, dlna, cast).
+"""Shared helpers for Beam's tools (beam, lgtv, samsungtv, androidtv, cectv, dlna, cast).
 
 Kept dependency-free (stdlib only) so both plain Python scripts (`dlna`, `cast`)
 and `uv run --script` tools (`lgtv`, `samsungtv`) can import it directly.
@@ -42,14 +42,16 @@ sys.dont_write_bytecode = True
 #   BEAM_SONOS_living_room=192.168.1.40         a speaker; a TV's sonos= sends its volume there
 #
 # A TV is "<kind> <address> [mac=...] [sonos=<speaker>]", kind one of lg, samsung,
-# androidtv, dlna. Pairing keys sit beside the config in keys/, readable only by you,
+# androidtv, dlna, or cec: a TV this computer is plugged into, controlled over HDMI-CEC,
+# whose address is its CEC adapter ("auto" for the first one) and which may have addr=<n>,
+# its CEC logical address when it isn't 0. Pairing keys sit beside the config in keys/, readable only by you,
 # one per TV. When the config is read-only (a link from home-manager, say), what the
 # tools learn (a TV's new address, its MAC) goes to ~/.local/state/beam/learned instead,
 # which the config overrides field by field.
 
 TV_KINDS = {"lg": "lg", "lgtv": "lg", "webos": "lg", "samsung": "samsung", "samsungtv": "samsung",
             "tizen": "samsung", "android": "androidtv", "androidtv": "androidtv", "googletv": "androidtv",
-            "dlna": "dlna", "other": "dlna"}
+            "dlna": "dlna", "other": "dlna", "cec": "cec", "hdmi": "cec", "hdmicec": "cec"}
 NAME_RE = re.compile(r"[a-z0-9_]+")
 TV_PREFIX, SONOS_PREFIX = "BEAM_TV_", "BEAM_SONOS_"
 
@@ -280,7 +282,7 @@ def resolve_sonos(want=None, tv=None, s=None, only_if_one=False):
 
 
 def tv_brand():
-    """The kind of the current TV: lg, samsung, androidtv or dlna (lg when none is set up)."""
+    """The kind of the current TV: lg, samsung, androidtv, dlna or cec (lg when none is set up)."""
     try:
         tv = resolve_tv()
     except LookupError:

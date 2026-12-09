@@ -10,6 +10,7 @@ Everything lives in one file, `~/.config/beam/config` (shell syntax; see [`examp
 BEAM_TV=living_room                                          # the current TV
 BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"
 BEAM_TV_bedroom="androidtv 192.168.1.31"
+BEAM_TV_desk="cec auto"                                      # plugged into this computer (HDMI-CEC)
 BEAM_SONOS_arc=192.168.1.40
 ```
 
@@ -22,7 +23,7 @@ BEAM_SONOS_arc=192.168.1.40
 | Setting | Default | Meaning |
 |---|---|---|
 | `BEAM_TV` | the first TV | The current TV, by name. In the environment (or `beam -t NAME`), it picks a TV for one command |
-| `BEAM_TV_<name>` | set by `beam setup` | A TV: `<kind> <address> [mac=...] [sonos=<speaker>]`, kind `lg`, `samsung`, `androidtv` or `dlna` (casting only). LG TVs are also found by mDNS if their address changes (when the MAC matches, so another LG TV isn't taken for this one); for others, reserve the TV's IP in your router or run `beam setup` again. An Android TV also takes `api_port=` and `pair_port=` when its remote isn't on 6466 and 6467 (the [test emulator](../CONTRIBUTING.md#the-android-tv-emulator) behind other local ports, say) |
+| `BEAM_TV_<name>` | set by `beam setup` | A TV: `<kind> <address> [mac=...] [sonos=<speaker>]`, kind `lg`, `samsung`, `androidtv`, `dlna` (casting only) or `cec`. A `cec` TV is the one this computer is plugged into, controlled over HDMI-CEC (Linux): its address is the CEC adapter (`auto` for the first one found, or a port from `cectv find`, like `/dev/cec0` or `/dev/ttyACM0`), and `addr=<n>` gives its CEC logical address when it isn't 0, the TV's usual one (`"cec /dev/cec0 addr=4"`). LG TVs are also found by mDNS if their address changes (when the MAC matches, so another LG TV isn't taken for this one); for others, reserve the TV's IP in your router or run `beam setup` again. An Android TV also takes `api_port=` and `pair_port=` when its remote isn't on 6466 and 6467 (the [test emulator](../CONTRIBUTING.md#the-android-tv-emulator) behind other local ports, say) |
 | `BEAM_SONOS_<name>` | set by `beam setup` | A Sonos speaker's address |
 | `BEAM_SONOS` | the TV's `sonos=` | Environment only (or `beam -s NAME`): a speaker by name or address for one command |
 | `BEAM_VIDEO_DIRS` | `~/Videos:~/Downloads:~/Movies` | Where the caster looks for videos |
@@ -30,13 +31,14 @@ BEAM_SONOS_arc=192.168.1.40
 | `DLNA_PORT` | `8765` | Port the caster serves video on |
 | `TV_SCREEN_LAYOUT` | `extend` | What `beam screen on` does: `extend` or `mirror` |
 | `TV_SCREEN_MODE` / `_SCALE` / `_POS` / `_AUDIO` | `3840x2160@60` / `2` / `auto-right` / `tv` | The extra screen's mode, scale and position, and where its audio plays |
-| `LGTV_HOST`, `SAMSUNGTV_HOST`, `ANDROIDTV_HOST`, `CAST_HOST` | — | Meant for the environment: an address for one command, bypassing the config. Don't put them in `config`: `beam` would then send every command to that address, whichever TV is picked |
+| `LGTV_HOST`, `SAMSUNGTV_HOST`, `ANDROIDTV_HOST`, `CECTV_ADAPTER`, `CAST_HOST` | — | Meant for the environment: an address (for `CECTV_ADAPTER`, a CEC adapter) for one command, bypassing the config. Don't put them in `config`: `beam` would then send every command to that address, whichever TV is picked |
 | `CAST_DEBUG` | unset | `1` logs what the TV requests to `~/.local/state/cast/daemon.log`. Stop the caster with `beam cast quit` first. Set in `config`, it applies to casts started with `beam cast`; for `cast` on its own, export it in the environment |
 
 ## Security notes
 
 - Pairing keys, tokens and the Android TV certificate are stored in `~/.config/beam/keys/`, readable only by you (`0600`, folder `0700`). Anyone with them can control your TV.
 - TVs use self-signed certificates on the LAN, so TLS certificate checks are off for TV connections.
+- A TV over HDMI-CEC needs no network and no pairing: anything on the HDMI cable can send it commands, so Beam keeps nothing for it in `keys/`.
 - While casting, Beam shares only the video that's playing, on port 8765 at an unguessable URL, and answers only the TV it's casting to (and this machine).
 - `beam web` answers only requests that carry its key (from the link it prints, then a cookie on the phone), runs only a fixed list of Beam commands, and can't open or list files on this machine. It's plain HTTP, so anyone who can watch your Wi-Fi traffic could see the key; use it on a network you trust, and `beam web --new-token` if the link leaks: it signs every phone out at once, even from a `beam web` that's already running. A connection that sends nothing, or a partial request, is dropped after 10 seconds.
 - `beam devmode` talks to LG's developer servers to renew the session. Besides installing, and the few Python libraries Beam downloads the first time it needs them, nothing else leaves your LAN except the YouTube and web-video requests you ask for. While the remote window is open and an LG TV is showing YouTube, Beam links to YouTube the way a phone's cast button does, to show what's playing and where.

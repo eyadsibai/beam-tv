@@ -217,6 +217,14 @@ class ActionTests(unittest.TestCase):
         self.assertFalse(s["pinned"])
 
 
+    def test_a_tv_over_hdmi_cec_has_no_apps_and_keys_go_through_its_pipe(self):
+        self.run.status_out = json.dumps({"tv": {"id": "desk", "backend": "cec", "on": True}, "tvs": [], "scenes": []})
+        beam, procs = self.pipe_beam()
+        ok, _, s = beam.act("status", {})
+        self.assertEqual(s["apps"], [])
+        beam.act("key", {"key": "ok"})
+        self.assertEqual([c.args[0] for c in procs[0].stdin.write.call_args_list], ["key ENTER\n"])
+
 class TokenFileTests(unittest.TestCase):
     def test_kept_private_and_reused_until_renewed(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(web, "STATE", pathlib.Path(d)):

@@ -1526,7 +1526,7 @@ class BeamCastTests(unittest.TestCase):
         fake = root / "bin"
         fake.mkdir()
         self.log = root / "calls"
-        for tool in ("cast", "lgtv", "samsungtv", "androidtv", "dlna", "tv-screen", "sonos"):
+        for tool in ("cast", "lgtv", "samsungtv", "androidtv", "cectv", "dlna", "tv-screen", "sonos"):
             (fake / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >>"{self.log}"\n')
             (fake / tool).chmod(0o755)
         (root / "config" / "beam").mkdir(parents=True)
@@ -2431,7 +2431,7 @@ class BeamShellTests(unittest.TestCase):
     """Runs beam and install.sh in a scratch HOME. Every TV, cast and desktop tool on PATH
     is a stub that fails, so nothing here reaches a real TV or the desktop."""
 
-    STUBS = ["lgtv", "samsungtv", "androidtv", "cast", "dlna", "tv-screen", "sonos", "sudo",
+    STUBS = ["lgtv", "samsungtv", "androidtv", "cectv", "cec-client", "cast", "dlna", "tv-screen", "sonos", "sudo",
              "omarchy", "omarchy-shell", "omarchy-restart-shell", "notify-send"]
 
     def setUp(self):
