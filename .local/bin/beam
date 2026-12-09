@@ -12,6 +12,7 @@
 #   beam forget <tv>            remove a TV and its pairing key
 #   beam discover [--json]      just list the TVs and speakers found on the network
 #   beam status [--json]        TV power/app/volume + Sonos volume (--json: for the bar widget)
+#   beam doctor [--json]        check the whole setup and say what to fix (changes nothing)
 #   beam tv <args>              the remote: on, off, key, app, input, youtube, ... (beam tv --help)
 #   beam sonos <soco-cli args>  Sonos control, e.g. beam sonos volume 30
 #   beam vol [N|up|down]        volume: the TV's speaker, or the Sonos linked to it
@@ -66,6 +67,14 @@ while (($#)); do
     *) break ;;
   esac
 done
+
+# doctor reads the config itself, and runs before it's resolved so it can say what's wrong
+# with a config that stops every other command.
+if [[ ${1:-} == doctor ]]; then
+  shift
+  [[ -z $want_tv ]] || export BEAM_TV="$want_tv"
+  exec "$PYTHON" -B "$SHARE/doctor.py" "$@"
+fi
 
 # set -a exports what the files set (DLNA_PORT, CAST_HWENC, TV_SCREEN_*, ...) to cast, tv-screen
 # and the TV tools. What the tools learned comes first, so the config overrides it.

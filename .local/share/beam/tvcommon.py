@@ -198,9 +198,11 @@ def _is_tv_key(key):
     return key.startswith(TV_PREFIX) and NAME_RE.fullmatch(key[len(TV_PREFIX):]) is not None
 
 
-def settings():
-    """Every saved setting: what the tools learned, overridden by the config (TVs field by field)."""
-    migrate()
+def settings(migrate_first=True):
+    """Every saved setting: what the tools learned, overridden by the config (TVs field by field).
+    migrate_first=False only reads: it leaves an old layout where it is (see needs_migration)."""
+    if migrate_first:
+        migrate()
     learned, conf = read_settings(learned_file()), read_settings(config_file())
     out = learned | conf
     for key in learned.keys() & conf.keys():
@@ -513,14 +515,19 @@ def _migrated_marker():
     return learned_file().parent / "migrated"
 
 
+def needs_migration():
+    """Is there an old layout that migrate() hasn't brought over yet?"""
+    return not _migrated_marker().exists() and any(_old_dir(n).exists() for n in ("media", "lgtv", "samsungtv"))
+
+
 def migrate():
     """Bring settings over from the old layout, once, filling in only what Beam doesn't
     have yet (a config, keys or scenes that dotfiles put in place first are kept). The
     old files are copied, not removed."""
+    if not needs_migration():
+        return
     marker = _migrated_marker()
     old_media, old_lg, old_samsung = _old_dir("media"), _old_dir("lgtv"), _old_dir("samsungtv")
-    if marker.exists() or not any(p.exists() for p in (old_media, old_lg, old_samsung)):
-        return
     new = config_dir()
     new.mkdir(mode=0o700, parents=True, exist_ok=True)
     old_conf = old_media / "config"

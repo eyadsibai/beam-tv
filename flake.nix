@@ -1,0 +1,140 @@
+{
+  description = "Beam: control LG, Samsung, Android/Google and DLNA TVs, Sonos speakers and casting from the command line";
+
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    # nixpkgs dropped Intel Macs after 26.05: they get that release's last branch
+    nixpkgs-x86_64-darwin.url = "github:NixOS/nixpkgs/nixpkgs-26.05-darwin";
+  };
+
+  outputs = { self, nixpkgs, nixpkgs-x86_64-darwin }:
+    let
+      systems = [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ];
+      nixpkgsFor = system: if system == "x86_64-darwin" then nixpkgs-x86_64-darwin else nixpkgs;
+      forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f (nixpkgsFor system).legacyPackages.${system});
+      version = "0-unstable-${nixpkgs.lib.substring 0 8 (self.lastModifiedDate or "19700101")}";
+
+      package = { lib, stdenvNoCC, makeWrapper, bash, python3, uv, jq, ffmpeg, yt-dlp
+                , coreutils, findutils, gnugrep, gnused, gawk, iproute2 }:
+        stdenvNoCC.mkDerivation {
+          pname = "beam-tv";
+          inherit version;
+          src = lib.cleanSource ./.;
+
+          nativeBuildInputs = [ makeWrapper ];
+          # patchShebangs points the scripts at these (env -S uv run ... included)
+          buildInputs = [ bash python3 uv ];
+
+          postPatch = ''
+            patchShebangs --host .local/bin
+          '';
+
+          doCheck = true;
+          # The tests start HTTP servers on 127.0.0.1, which the macOS sandbox blocks otherwise
+          __darwinAllowLocalNetworking = true;
+          nativeCheckInputs = [ python3 jq ];
+          checkPhase = ''
+            runHook preCheck
+            python3 -B -m unittest discover -s tests
+            runHook postCheck
+          '';
+
+          installPhase = ''
+            runHook preInstall
+
+            # The scripts find their shared modules at ../share/beam next to their
+            # real path, so they live together and $out/bin holds wrappers for them.
+            lib=$out/lib/beam-tv
+            install -Dm755 -t $lib/bin .local/bin/*
+            # Every shared file (modules, and data such as beam web's page), not caches
+            find .local/share/beam -maxdepth 1 -type f ! -name '*.pyc' \
+              -exec install -Dm644 -t $lib/share/beam {} +
+            ${lib.optionalString stdenvNoCC.hostPlatform.isDarwin ''
+              rm $lib/bin/tv-screen # Linux only (Hyprland, Sunshine)
+            ''}
+
+            # lgtv, samsungtv and androidtv are uv scripts: uv fetches their few
+            # Python libraries the first time each runs. Point it at Nix's Python,
+            # since the Pythons uv downloads don't run on NixOS.
+            # beam runs its sibling tools (lgtv, cast, ...) by name, so this package's
+            # bin comes first. The basic tools come last on PATH, so they're there for
+            # the systemd units (whose PATH has no Nix profile) without replacing the user's.
+            for f in $lib/bin/*; do
+              makeWrapper "$f" "$out/bin/''${f##*/}" \
+                --prefix PATH : $out/bin:${lib.makeBinPath [ bash python3 uv jq ffmpeg yt-dlp ]} \
+                --suffix PATH : ${lib.makeBinPath ([ coreutils findutils gnugrep gnused gawk ]
+                  ++ lib.optional stdenvNoCC.hostPlatform.isLinux iproute2)} \
+                --set-default UV_PYTHON ${python3}/bin/python3 \
+                --set-default UV_PYTHON_DOWNLOADS never
+            done
+            tools=$(cd $lib/bin && echo *)
+            # The bash and zsh completions read ../share/beam/tvcommon.py next to beam
+            mkdir -p $out/share && ln -s $lib/share/beam $out/share/beam
+
+            # Tab completion (bash-completion loads a file per command, so each links to beam's)
+            bashc=$out/share/bash-completion/completions
+            install -Dm644 .local/share/bash-completion/completions/beam $bashc/beam
+            for t in $tools; do [ $t = beam ] || ln -s beam $bashc/$t; done
+            install -Dm644 .local/share/zsh/site-functions/_beam $out/share/zsh/site-functions/_beam
+            for t in $tools; do
+              install -Dm644 .config/fish/completions/$t.fish $out/share/fish/vendor_completions.d/$t.fish
+            done
+            # The completions read beam's Python from its PYTHON= line, but $out/bin/beam is a
+            # wrapper without one: default them to this package's Python (BEAM_PYTHON still wins).
+            sed -i 's|''${py:-python3}|''${py:-${python3}/bin/python3}|' $bashc/beam $out/share/zsh/site-functions/_beam
+            sed -i 's|or set py python3$|or set py ${python3}/bin/python3|' $out/share/fish/vendor_completions.d/*.fish
+            grep -q '${python3}/bin/python3' $bashc/beam $out/share/zsh/site-functions/_beam \
+              $out/share/fish/vendor_completions.d/beam.fish
+
+            share=$out/share/beam-tv
+            install -Dm644 -t $share/examples examples/config
+            install -Dm644 -t $share/examples/scenes examples/scenes/*
+            # The agent skill, for AI agents to drive Beam (copy it into the agent's skills folder)
+            install -Dm644 -t $share/skills/beam skills/beam/SKILL.md
+            install -Dm644 -t $share/doc README.md LICENSE
+
+            ${lib.optionalString stdenvNoCC.hostPlatform.isLinux ''
+              # Omarchy bar plugin: per user, copied in by the user
+              mkdir -p $share/omarchy-plugin
+              cp -r .config/omarchy/plugins/eyad.beam/. $share/omarchy-plugin/
+              # systemd user units
+              install -Dm644 -t $out/share/systemd/user \
+                examples/systemd/lgtv-devmode-renew.{service,timer} examples/systemd/beam-mpris.service
+              substituteInPlace $out/share/systemd/user/*.service --replace-fail '%h/.local/bin/beam' "$out/bin/beam"
+            ''}
+
+            runHook postInstall
+          '';
+
+          meta = {
+            description = "Control LG, Samsung, Android/Google and DLNA TVs, Sonos speakers and casting";
+            homepage = "https://github.com/eyadsibai/beam-tv";
+            license = lib.licenses.mit;
+            mainProgram = "beam";
+            platforms = systems;
+          };
+        };
+    in
+    {
+      overlays.default = final: _prev: { beam-tv = final.callPackage package { }; };
+
+      packages = forAllSystems (pkgs: rec {
+        beam-tv = pkgs.callPackage package { };
+        default = beam-tv;
+      });
+
+      apps = forAllSystems (pkgs: {
+        default = {
+          type = "app";
+          program = "${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/bin/beam";
+          meta.description = "Beam's command line";
+        };
+      });
+
+      checks = forAllSystems (pkgs: {
+        beam-tv = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+      });
+
+      formatter = forAllSystems (pkgs: pkgs.nixpkgs-fmt);
+    };
+}
