@@ -23,6 +23,7 @@ import os
 import pathlib
 import re
 import shlex
+import shutil
 import struct
 import subprocess
 import sys
@@ -853,6 +854,7 @@ class BeamStatusJson(unittest.TestCase):
             self.assertIsNone(status_json()["playing"])
 
 
+@unittest.skipUnless(shutil.which("timeout"), "tv-screen is for Linux (it needs coreutils timeout)")
 class TvScreenOnAndroidTv(unittest.TestCase):
     """tv-screen's Moonlight steps for an Android TV, run alone with a fake androidtv."""
 
