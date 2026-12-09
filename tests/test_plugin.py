@@ -62,6 +62,23 @@ class TranslationTest(unittest.TestCase):
                         # The same %1, %2 ... as English, so .arg() fills them all
                         self.assertEqual(placeholders(value), want)
 
+    def test_the_remote_wakes_the_tv_only_from_the_switch_or_once_on_opening(self):
+        # Waking on every "off" report turned the TV back on when it was switched off
+        # with the remote open, and kept waking an unplugged TV.
+        qml = (PLUGIN / "RemoteWindow.qml").read_text(encoding="utf-8")
+        callers = [line.strip() for line in qml.splitlines()
+                   if "wakeTv()" in line and "function wakeTv" not in line]
+        self.assertEqual(len(callers), 2, callers)
+        self.assertTrue(any("function togglePower" in c for c in callers), callers)
+        self.assertTrue(any("needed && !waking" in c for c in callers), callers)
+
+    def test_toggle_headless_decides_before_changing_state(self):
+        qml = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
+        body = qml[qml.index("function toggleHeadless()"):]
+        body = body[:body.index("\n  }")]
+        after = body[body.index("_screenActive ="):]
+        self.assertNotIn("screenActive ?", after.replace("_screenActive", ""))
+
     def test_english_plurals_have_one_and_other(self):
         for key, value in catalog("en").items():
             if isinstance(value, dict):

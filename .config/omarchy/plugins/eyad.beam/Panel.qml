@@ -50,10 +50,16 @@ Panel {
   function runSetup() {
     root.close()
     Quickshell.execDetached(["omarchy-launch-floating-terminal-with-presentation", "beam setup"])
+    setupDone.tries = 0
     setupDone.restart()
   }
-  // Check again once setup has had time to finish.
-  Timer { id: setupDone; interval: 20000; repeat: true; onTriggered: { media.refresh(); if (!media.needsSetup) stop() } }
+  // Check again once setup has had time to finish, for up to 5 minutes.
+  Timer {
+    id: setupDone
+    property int tries: 0
+    interval: 20000; repeat: true
+    onTriggered: { media.refresh(); if (!media.needsSetup || ++tries >= 15) stop() }
+  }
 
   // The caster window (CastWindow.qml): library, links, now playing and the queue.
   function openCaster() {
