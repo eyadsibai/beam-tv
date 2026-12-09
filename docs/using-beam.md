@@ -1,0 +1,168 @@
+# Using Beam
+
+Setting up, several TVs and speakers, scenes, media keys, AI agents, and every command.
+
+## First run
+
+Turn the TV on, then:
+
+```sh
+beam setup
+```
+
+It searches your network (about 3 seconds), lists the TVs and Sonos speakers it finds, and sets up the one you pick:
+
+```text
+searching the network for TVs and speakers...
+
+  1) LG webOS TV OLED83C1PVA — 192.168.1.20  (LG webOS: full control)
+  2) BRAVIA 4K VH2 — 192.168.1.31  (Android/Google TV: full control)
+
+Which TV? [1-2] 1
+connecting (if the TV asks whether to allow this machine, accept it)...
+use the Sonos Arc Ultra at 192.168.1.40 for volume? [Y/n]
+your firewall (ufw) would block casting; allow the TV to reach this machine? (asks for sudo) [Y/n]
+done. Try: beam status
+```
+
+- **Accept the prompt on the TV** the first time. An Android TV shows a code to type instead.
+- Setup gives each TV a short name (you can pick your own, like `living_room`), saves every Sonos speaker under its room name, and asks which speaker plays each TV's sound.
+- It writes it all to `~/.config/beam/config` ([Configuration](configuration.md#configuration)).
+- It works with a host firewall on, and it is safe to run again, to add another TV, say.
+- Nothing found? See [Troubleshooting](troubleshooting.md#troubleshooting); you can also give the TV's address: `beam setup 192.168.1.20`. `beam discover` just lists what's on the network.
+
+Then try:
+
+```sh
+beam status
+beam tv vol 20
+beam cast ~/Videos/some-movie.mkv
+```
+
+## Using Beam
+
+### Several TVs and speakers
+
+Set up as many TVs and Sonos speakers as you have; `beam setup` offers to do all the TVs it finds at once. Commands go to one TV, the current one, and its linked speaker:
+
+```sh
+beam tvs                   # what's set up; * marks the current TV
+beam -t bedroom tv on      # one command to another TV (a unique start of its name is enough)
+beam -t bedroom cast a.mkv # cast to it: what was playing on the other TV stops
+beam use bedroom           # make it the current TV
+beam link kitchen          # play the current TV's sound through the kitchen Sonos (or: none)
+beam -s kitchen vol 20     # one command to another speaker
+beam forget bedroom        # remove a TV and its pairing key
+```
+
+When `BEAM_SONOS` is unset (no speaker is linked or picked), `beam vol` / `mute` / `unmute` control the TV's own speakers.
+
+On the Omarchy bar, the panel shows a switcher once there's more than one TV. Scenes can name TVs too: a line in a scene is any `beam` command, so `-t bedroom tv off` works there.
+
+### Scenes
+
+A scene is a file in `~/.config/beam/scenes/` with one `beam` command per line; run it with `beam <name>`. See [`examples/scenes/movie`](../examples/scenes/movie):
+
+```sh
+mkdir -p ~/.config/beam/scenes
+cp ~/dev/beam-tv/examples/scenes/movie ~/.config/beam/scenes/   # from a source checkout
+beam movie
+```
+
+The packages carry the examples too: `/usr/share/beam-tv/examples` from the AUR, `$(brew --prefix)/share/beam-tv/examples` from Homebrew.
+
+### See the TV's screen from the laptop
+
+On an LG TV, `beam tv shot` saves a screenshot to `~/Pictures` (`beam tv shot - | wl-copy` copies it instead), and `beam tv peek` opens a window that follows the TV's screen at about two frames a second (it needs `mpv`). The camera and eye buttons at the top of the Remote window do the same. The TV hides protected video (Netflix, Prime Video, live TV, HDMI inputs) from both, so those come out black.
+
+### Media keys
+
+On Linux, while something plays on the TV (an app like YouTube or Netflix is open) or is being cast, it shows up as a media player named after your TV: play/pause, next and previous on the keyboard, and your desktop's player widget (Omarchy's media widget, for one), control it. When nothing plays on the TV it disappears, so the keys go back to the laptop.
+
+This is `beam mpris`. On Omarchy, the bar widget runs it for you; turn it off with the widget's *Media keys control the TV* setting. Without Omarchy, run it as a user service.
+
+**From the AUR package**, which installs the service, just enable it:
+
+```sh
+systemctl --user enable --now beam-mpris.service
+```
+
+(A copy in `~/.config/systemd/user/` from an earlier source install would override the package's and run a `beam` that's no longer there: remove it, `rm ~/.config/systemd/user/beam-mpris.service`, then `systemctl --user daemon-reload && systemctl --user restart beam-mpris.service` so the running one is the package's.)
+
+**From a source checkout**, copy it in first:
+
+```sh
+mkdir -p ~/.config/systemd/user
+cp ~/dev/beam-tv/examples/systemd/beam-mpris.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now beam-mpris.service
+```
+
+LG, Samsung and Android TVs don't say whether an app is playing or paused, so for apps the player's state follows the keys you press; casting reports the real position, and seeking works.
+
+### From an AI agent
+
+Beam comes with an [agent skill](../skills/beam/SKILL.md), so you can ask an AI agent instead of typing: *"put the movie scene on"*, *"bedroom TV to 15"*, *"find the new Veritasium video and play it on the living room TV"*. The skill teaches the agent Beam's commands, how to find your TVs, speakers and scenes, and which commands to ask you about first (forgetting a TV, the firewall, the wireless screen). It doesn't give the agent anything new: it runs the same `beam` commands you would, on your machine.
+
+In Claude Code:
+
+```text
+/plugin marketplace add eyadsibai/beam-tv
+/plugin install beam@beam-tv
+```
+
+For other agents that read `SKILL.md` files, `npx skills add eyadsibai/beam-tv`, or copy the `skills/beam` folder into the agent's skills folder: it's in the repo, at `/usr/share/beam-tv/skills/beam` from the AUR, and at `$(brew --prefix)/share/beam-tv/skills/beam` from Homebrew. Beam itself has to be installed and set up (`beam setup`) first.
+
+## Everything Beam does
+
+| Area | Commands |
+|---|---|
+| Setting up | `beam setup` finds, pairs and names your TVs and Sonos speakers; `beam tvs`, `beam use`, `beam link`, `beam forget` |
+| The remote | `beam tv on`, `off`, `vol`, `input`, `app`, `key`, `type`, `youtube`, and `beam tv remote`, a full remote in the terminal (with a mouse pointer on LG). `beam tv --help` lists what your TV can do |
+| Casting | `beam cast` plays files, folders and links with subtitles, in a queue that resumes; `beam seek` jumps |
+| Sound | `beam vol`, `beam mute`: the TV's speaker, or the Sonos linked to it |
+| Seeing the TV | `beam tv shot` saves a screenshot, `beam tv peek` follows the screen in a window (LG) |
+| The wireless screen | `beam screen extend` or `mirror`, `beam screen off` (Linux and LG; [setup](wireless-screen.md#the-tv-as-a-wireless-screen)) |
+| Scenes | `beam movie` runs `~/.config/beam/scenes/movie`; `beam scenes` lists them |
+| Media keys | `beam mpris` puts the TV in your desktop's media keys and player widget (Linux) |
+| AI agents | Ask Claude Code or another agent to do any of this; [the skill](#from-an-ai-agent) teaches it the commands |
+| Windows | The [Omarchy bar widget](omarchy-and-mac.md#on-the-omarchy-bar) with a floating remote and caster, in English and Arabic, and the [Mac menu-bar app](omarchy-and-mac.md#on-a-mac-the-menu-bar-app) |
+
+<details>
+<summary>Every <code>beam</code> command, as <code>beam --help</code> prints them</summary>
+
+```text
+beam [-t TV] [-s SONOS] <command>
+                            -t picks a TV and -s a Sonos speaker by name for this command
+                            (or BEAM_TV= / BEAM_SONOS= in the environment)
+
+beam setup [ip]             find the TVs and speakers on the network, pair, name and save them
+beam tvs | speakers         what's set up (* marks the TV commands go to)
+beam use <tv>               make this the TV commands go to
+beam link <sonos|none>      play the current TV's sound through this speaker (for beam vol)
+beam forget <tv>            remove a TV and its pairing key
+beam discover [--json]      just list the TVs and speakers found on the network
+beam status [--json]        TV power/app/volume + Sonos volume (--json: for the bar widget)
+beam tv <args>              the remote: on, off, key, app, input, youtube, ... (beam tv --help)
+beam sonos <soco-cli args>  Sonos control, e.g. beam sonos volume 30
+beam vol [N|up|down]        volume: the TV's speaker, or the Sonos linked to it
+beam mute | unmute
+beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
+beam seek <secs|H:MM:SS>    jump to a point in what's being cast
+beam videos                 recent videos to cast, as JSON (for the bar widget)
+beam gui                    open the caster window (library, queue, links)
+beam screen [on|off|toggle|extend|mirror|audio|headless|status|pair]
+                            the TV as a wireless 4K extra screen, or mirroring this one (Sunshine + Moonlight)
+beam headless [on|off|toggle]
+                            toggle just the virtual Hyprland `TV` monitor
+beam devmode [renew|status|fetch|set <tok>|gui]
+                            LG Developer Mode session renewal & webOS Dev Manager
+beam wait-tv [secs]         wait until the TV answers (default 40s)
+beam firewall [remove]      let the TV reach this machine for casting (asks for sudo)
+beam <scene>                run ~/.config/beam/scenes/<scene> (one beam command per line)
+beam scenes                 list scenes
+beam mpris                  show TV playback and casting as a media player (MPRIS), so
+                            media keys and the desktop's player widget control the TV
+beam menu [install|remove]  add a TV submenu to the Omarchy menu (Super+Space)
+```
+
+</details>
