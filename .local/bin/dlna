@@ -17,6 +17,7 @@ answers discovery on UDP to the same port, so a firewall must allow both:
 """
 import glob
 import http.server
+import ipaddress
 import mimetypes
 import os
 import re
@@ -51,6 +52,25 @@ def host_addresses(host):
     except (OSError, UnicodeError):
         infos = []
     return {host} | {info[4][0] for info in infos}
+
+
+def is_ip(host):
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The description must come from the TV itself, so a redirect elsewhere isn't followed."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def fetch_description(url, timeout=5, limit=256 * 1024):
+    with urllib.request.build_opener(_NoRedirect).open(url, timeout=timeout) as r:
+        return r.read(limit).decode(errors="ignore")
 
 
 def tv_url(url, addrs):
@@ -95,7 +115,10 @@ def find_service(host, st):
     loc = tv_url(m.group(1), addrs)
     if not loc:
         die(f"the TV's description URL isn't on {host}: {m.group(1)[:200]}")
-    xml = urllib.request.urlopen(loc, timeout=5).read().decode(errors="ignore")
+    try:
+        xml = fetch_description(loc)
+    except (OSError, ValueError) as e:
+        die(f"couldn't read the TV's description at {loc[:200]} ({e})")
     for svc in re.findall(r"<service>(.*?)</service>", xml, re.S):
         if st in svc:
             ctrl = re.search(r"<controlURL>(.*?)</controlURL>", svc).group(1).strip()

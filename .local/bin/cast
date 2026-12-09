@@ -777,7 +777,11 @@ class Player:
     def learn_addresses(self):
         """On every item: this machine's LAN address can change while the daemon runs, and so can the TV's."""
         self.my_ip = tvcommon.local_ip_for(self.host)
-        self.host_ips = frozenset(dlna.host_addresses(self.host))
+        addrs = frozenset(dlna.host_addresses(self.host))
+        # A failed lookup gives back just the name: keep what was learned for this TV then,
+        # or the TV's own requests would be refused until the name resolves again.
+        if len(addrs) > 1 or dlna.is_ip(self.host) or self.host not in self.host_ips:
+            self.host_ips = addrs
 
     def prepared(self, gen, prep):
         if gen != self.gen:

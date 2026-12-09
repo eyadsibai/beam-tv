@@ -635,6 +635,20 @@ class CastRobustnessTests(unittest.TestCase):
         self.assertEqual(self.player.my_ip, "10.0.0.6")
         self.assertEqual(self.player.host_ips, {"192.0.2.10"})
 
+    def test_a_failed_name_lookup_keeps_the_tvs_learned_addresses(self):
+        self.player.host = "tv.lan"
+        lookup = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.10", 0))]
+        with mock.patch.object(cast_mod.tvcommon, "local_ip_for", return_value="10.0.0.5"):
+            with mock.patch("socket.getaddrinfo", return_value=lookup):
+                self.player.learn_addresses()
+            with mock.patch("socket.getaddrinfo", side_effect=OSError("no DNS")):
+                self.player.learn_addresses()
+            self.assertEqual(self.player.host_ips, {"tv.lan", "192.0.2.10"})
+            self.player.host = "other.lan"   # another TV: what was learned for tv.lan doesn't carry over
+            with mock.patch("socket.getaddrinfo", side_effect=OSError("no DNS")):
+                self.player.learn_addresses()
+        self.assertEqual(self.player.host_ips, {"other.lan"})
+
     def test_subtitle_extraction_that_times_out_plays_without_subtitles(self):
         info = {"streams": [{"index": 2, "codec_type": "subtitle", "codec_name": "subrip"}]}
         with tempfile.TemporaryDirectory() as d:
@@ -725,22 +739,41 @@ class DlnaTvOnlyTests(unittest.TestCase):
     def test_find_service_ignores_other_senders_and_follows_only_the_tvs_url(self):
         xml = (f"<root><service><serviceType>{dlna_mod.AVT}</serviceType>"
                "<controlURL>/upnp/control/AVTransport1</controlURL></service></root>")
-        reply = mock.MagicMock()
-        reply.read.return_value = xml.encode()
         other = (b"HTTP/1.1 200 OK\r\nLOCATION: file:///etc/passwd\r\n\r\n", ("192.0.2.99", 1900))
         tv = (b"HTTP/1.1 200 OK\r\nLOCATION: http://192.0.2.10:1234/desc.xml\r\n\r\n", ("192.0.2.10", 1900))
-        with self.ssdp(other, tv), mock.patch.object(dlna_mod.urllib.request, "urlopen", return_value=reply) as get:
+        with self.ssdp(other, tv), mock.patch.object(dlna_mod, "fetch_description", return_value=xml) as get:
             ctrl = dlna_mod.find_service("192.0.2.10", dlna_mod.AVT)
-        get.assert_called_once_with("http://192.0.2.10:1234/desc.xml", timeout=5)
+        get.assert_called_once_with("http://192.0.2.10:1234/desc.xml")
         self.assertEqual(ctrl, "http://192.0.2.10:1234/upnp/control/AVTransport1")
 
     def test_find_service_refuses_a_description_off_the_tv(self):
         for loc in (b"file:///etc/passwd", b"http://192.0.2.99/desc.xml"):
             tv = (b"HTTP/1.1 200 OK\r\nLOCATION: " + loc + b"\r\n\r\n", ("192.0.2.10", 1900))
-            with self.ssdp(tv), mock.patch.object(dlna_mod.urllib.request, "urlopen") as get, \
+            with self.ssdp(tv), mock.patch.object(dlna_mod, "fetch_description") as get, \
                     self.assertRaises(SystemExit):
                 dlna_mod.find_service("192.0.2.10", dlna_mod.AVT)
             get.assert_not_called()
+
+    def test_the_description_fetch_doesnt_follow_redirects(self):
+        class Redirect(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(302)
+                self.send_header("Location", "http://192.0.2.99/elsewhere.xml")
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            with mock.patch.object(dlna_mod.urllib.request.HTTPHandler, "http_open",
+                                   wraps=dlna_mod.urllib.request.HTTPHandler().http_open) as opened, \
+                    self.assertRaises(OSError):
+                dlna_mod.fetch_description(f"http://127.0.0.1:{srv.server_address[1]}/d.xml", timeout=2)
+            self.assertEqual(opened.call_count, 1)   # the redirect target was never fetched
+        finally:
+            srv.shutdown()
+            srv.server_close()
 
     def test_find_service_times_out_when_only_others_answer(self):
         other = (b"HTTP/1.1 200 OK\r\nLOCATION: http://192.0.2.99/d.xml\r\n\r\n", ("192.0.2.99", 1900))
