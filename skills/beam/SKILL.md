@@ -19,7 +19,7 @@ beam status            # power, app on screen, volume (and the linked Sonos's)
 ```
 
 - Commands go to the TV marked `"current": true`. To aim one command at another TV, put `-t NAME` before the command (`beam -t bedroom tv off`); a unique prefix of the name works. `-s NAME` picks a Sonos the same way.
-- Casting is the exception: a background service plays the queue, and it keeps casting to the TV it started with. Before casting to a different TV, check `cast status --json`; if something is playing, ask whether to stop it, then `cast quit` and cast with `-t NAME`.
+- Casting is the exception: a background service plays the queue, and it keeps casting to the TV it started with. So before casting to a TV other than the one the last cast went to (or when you don't know which that was), run `cast quit` first, even if nothing is playing, then cast with `-t NAME`. If `cast status --json` shows something playing, ask before you stop it.
 - If the user names a TV or speaker that isn't in the list, ask; don't guess.
 - If no TV is set up, the user has to run `beam setup` themselves: pairing needs someone at the TV to accept a prompt or read a code.
 
@@ -66,7 +66,7 @@ These change more than the TV in front of the user, need a person, or can't be u
 - `beam screen on|off|extend|mirror`: adds or removes a monitor and moves audio on the user's desktop.
 - `beam menu install|remove`, `beam devmode set`: change the desktop or the TV's developer settings.
 - `beam tv off` when the user didn't ask for it, e.g. while tidying up after a scene.
-- A scene you haven't read. A scene is a file of `beam` commands (`~/.config/beam/scenes/NAME`): read it before running it, and if it holds any command on this list, ask first.
+- A scene you haven't read. A scene is a file of `beam` commands (`~/.config/beam/scenes/NAME`): read it before running it, and any scene it runs in turn (a line that's just a scene's name), and if any of them holds a command on this list, ask first.
 
 ## Don't run these
 
