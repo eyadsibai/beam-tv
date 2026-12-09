@@ -13,7 +13,7 @@ Amber was chosen for three reasons. It is the colour of a projector lamp. It is 
 Three rules follow from the idea:
 
 1. **Amber marks what you send.** A command you type, the main button, a link's underline, the focus ring, the selected item. If it isn't something the reader types, clicks or has selected, it isn't amber. The one exception is the end of the headline, "the remote."
-2. **Blue belongs to the screen.** It is the TV's own glow, and it appears only in drawings, to show a picture that is different from yours (the second monitor in `extend`). It is never text, a link or a button.
+2. **No blue.** Everything is warm, the pictures on the TV too: a sunset, not a blue sky. A picture that must differ from yours (the second monitor in `extend`) uses the warm screen tones or a dimmer amber, never a cool colour.
 3. **One light per view.** A glow or a gradient is light, so it is kept for the beam and for what it lands on: the TV in the hero, the faint spill on the page behind it, and the one behind the closing buttons. A picture on a screen may use gradients, since a screen is lit. Cards, buttons and text are flat.
 
 The site is dark only. The idea needs a dark room, so there is no light theme, and the page declares `color-scheme: dark` so the browser's own controls match.
@@ -49,8 +49,6 @@ The tokens are CSS custom properties at the top of `site/index.html`. The same h
 | `--beam` | `#FCBA43` | The accent. Rule 1 above |
 | `--beam-hi` | `#FBE6B3` | The lit end of the light: the logo's screen, the main button when hovered, the bright end of a gradient |
 | `--beam-lo` | `#BB731B` | The dark end of an amber gradient. Fills only, never text on a card (4.2:1 on `--raise`) |
-| `--glow` | `#79C0F1` | The secondary. Rule 2 above |
-| `--glow-lo` | `#27709C` | The dark end of a blue gradient. Fills only |
 
 `--beam-rgb` holds the accent as `252 186 67`, for the few places that need it at part strength: `rgb(var(--beam-rgb)/.3)`.
 
@@ -77,12 +75,11 @@ WCAG 2 contrast ratios of each text colour on each background. AA needs 4.5:1 fo
 | `--dim` | 7.0 | 6.8 | 6.5 | 6.1 | 5.5 |
 | `--beam` | 11.9 | 11.4 | 10.9 | 10.2 | 9.2 |
 | `--beam-hi` | 16.6 | 15.9 | 15.2 | 14.2 | 12.9 |
-| `--glow` | 10.3 | 9.9 | 9.4 | 8.9 | 8.0 |
 | `--ok` | 11.5 | 11.0 | 10.5 | 9.9 | 8.9 |
 | `--warn` | 8.4 | 8.0 | 7.7 | 7.2 | 6.5 |
 | `--err` | 7.1 | 6.8 | 6.5 | 6.1 | 5.5 |
 
-Every pair passes AA. `--ink`, `--soft`, `--beam`, `--beam-hi`, `--glow` and `--ok` pass AAA on every background; `--dim`, `--warn` and `--err` are for short labels and single words, not paragraphs. Dark text on the accent, as on the main button, is `--room` on `--beam` at 11.4:1.
+Every pair passes AA. `--ink`, `--soft`, `--beam`, `--beam-hi` and `--ok` pass AAA on every background; `--dim`, `--warn` and `--err` are for short labels and single words, not paragraphs. Dark text on the accent, as on the main button, is `--room` on `--beam` at 11.4:1.
 
 The values were picked in OKLCH so the steps are even: the backgrounds run from lightness 0.115 to 0.255 at hue 75 with almost no chroma, and the accent is `oklch(0.83 0.15 78)`. If you add a colour, check it the same way before using it for text.
 

@@ -30,17 +30,16 @@
 :root{
   /* Beam's look: a dark room and one warm light.
      The room is a warm near-black. The light is amber, the colour of a projector lamp and of an amber terminal.
-     Amber marks what you send: a command, the main button, a link's underline, focus. Blue is the screen's own
-     glow and appears only in drawings. Display type is the reader's own terminal face; prose is their system sans.
+     Amber marks what you send: a command, the main button, a link's underline, focus. Everything is warm,
+     the pictures on the TV too: no blue anywhere. Display type is the reader's own terminal face; prose is their system sans.
      No web fonts. The tokens, their contrast figures and the rules for using them are in docs/design.md. */
   /* the room: backgrounds, darkest first */
   --pit:#060504; --room:#0E0C09; --wall:#15120F; --panel:#1C1915; --raise:#25221E;
   --line:#322E2A; --line-2:#646059;
   /* text */
   --ink:#F4F0E7; --soft:#C6C0B7; --dim:#9D978F;
-  /* the light, and the screen's glow */
+  /* the light */
   --beam:#FCBA43; --beam-hi:#FBE6B3; --beam-lo:#BB731B; --beam-rgb:252 186 67;
-  --glow:#79C0F1; --glow-lo:#27709C;
   /* terminal output */
   --ok:#75D78D; --warn:#FB864D; --err:#F66D67;
   /* type */
@@ -127,7 +126,7 @@ h1 em{font-style:normal;color:var(--beam)}
 .tv-frame{display:grid;aspect-ratio:16/9;padding:4px;border-radius:var(--r-3);background:linear-gradient(35deg,var(--beam),var(--beam-hi));box-shadow:var(--float),var(--lit);transition:filter .6s}
 .screen{position:relative;min-height:0;border-radius:calc(var(--r-3) - 4px);overflow:hidden;background:var(--pit);container-type:inline-size;
   /* picture colours: used only inside the drawing of the TV */
-  --p-1:#2B2721; --p-2:#3A352E; --p-3:#5A5348; --p-dusk:#13233C; --p-haze:#3A5168; --p-clay:#B98456; --p-sea:#1D3F58; --p-hill:#2A1D10}
+  --p-1:#2B2721; --p-2:#3A352E; --p-3:#5A5348; --p-dusk:#1C130C; --p-haze:#4A3020; --p-clay:#B98456; --p-sea:#3A2614; --p-hill:#2A1D10}
 .tv-foot{display:flex;justify-content:center;height:var(--foot)}
 .tv-foot i{width:20%;height:5px;margin-top:9px;border-radius:3px;background:var(--line-2)}
 .term{grid-area:3/1/4/-1;width:min(100%,27rem);border:1px solid var(--line-2);border-radius:var(--r-2);background:var(--pit);overflow:hidden;box-shadow:var(--float)}
@@ -176,7 +175,7 @@ h1 em{font-style:normal;color:var(--beam)}
 .s-ext div{border:.45cqw solid var(--line-2);border-radius:1.5cqw;background:var(--wall);padding:2.4cqw}
 .s-ext div:first-of-type{border-color:var(--beam)}
 .s-ext div i{display:block;height:1.3cqw;margin-bottom:1.9cqw;border-radius:1cqw;background:var(--p-3)}
-.s-ext div+div{background:linear-gradient(35deg,var(--p-sea),var(--glow))}
+.s-ext div+div{background:linear-gradient(35deg,var(--p-sea),var(--p-clay))}
 .s-ext span{position:absolute;right:4.4cqw;bottom:4.2cqw;padding:.7cqw 1.8cqw;border-radius:.8cqw;background:rgb(6 5 4/.78);color:var(--ink);font:600 2.9cqw var(--mono)}
 @media(max-width:960px){.stage{max-width:34rem}}
 @media(max-width:520px){.stage{--tv-x:19%;--gap:40px;--src:8%}.beam::before{clip-path:polygon(var(--src) 100%,calc(var(--tv-x) + 8px) 8px,calc(100% - 8px) calc(100% - var(--gap) - var(--foot) - 8px))}.term{width:100%}}
@@ -268,7 +267,7 @@ figcaption{margin-top:var(--s-3);color:var(--dim);font:500 var(--t-12)/1.45 var(
 .mon.lap{flex:0 1 30%;max-width:96px;aspect-ratio:16/10}
 .mon.big{flex:0 1 55%;max-width:176px;aspect-ratio:16/9;border-color:var(--beam)}
 .mon i{flex:1;border-radius:3px;background:linear-gradient(35deg,var(--beam-lo),var(--beam))}
-.mon i.b{background:linear-gradient(35deg,var(--glow-lo),var(--glow))}
+.mon i.b{background:linear-gradient(35deg,var(--raise),var(--beam-lo))}
 .takes ul{margin:0;padding:0;list-style:none}
 .takes li{padding:var(--s-3) 0;border-top:1px solid var(--line);font-size:var(--t-15)}
 .takes h3{margin-bottom:var(--s-3)}
