@@ -62,6 +62,12 @@ def text_arg(value, limit=300):
     return value
 
 
+def field(body, name):
+    """A string field from the page's JSON, or None (a list or number never reaches a lookup)."""
+    v = body.get(name)
+    return v if isinstance(v, str) else None
+
+
 def load_token(new=False):
     path = STATE / "web-token"
     if not new:
@@ -99,7 +105,7 @@ class Beam:
         self.run_, self.popen = run, popen
         self.lock = threading.Lock()
         self.status_cache, self.status_at = None, 0.0
-        self.kind = ""
+        self.kind, self.tv_id = "", ""   # the TV the last status was about
         self.pipe, self.pipe_used = None, 0.0
         env = {k: v for k, v in os.environ.items()
                if k not in ("BEAM_TV", "BEAM_TV_KIND", "BEAM_TV_HOST", "BEAM_SONOS", "BEAM_SONOS_HOST")}
@@ -135,7 +141,9 @@ class Beam:
         try:
             state = json.loads(out) if ok else {"error": out}
         except ValueError:
-            state = {"error": "beam status didn't return JSON"}
+            state = None
+        if not isinstance(state, dict):
+            state = {"error": "beam status didn't return its usual JSON"}
         ok, out = self.call(["cast", "status", "--json"], timeout=10)
         try:
             state["cast"] = json.loads(out) if ok else {}
@@ -143,17 +151,28 @@ class Beam:
             state["cast"] = {}
         state["pinned"] = bool(self.tv)
         state["apps"] = [{"id": k, "label": label} for k, (_, label) in APPS.items()]
-        kind = (state.get("tv") or {}).get("backend") or ""
+        tv = state.get("tv") if isinstance(state.get("tv"), dict) else {}
+        kind, tv_id = tv.get("backend") or "", tv.get("id") or ""
         with self.lock:
-            if kind != self.kind:
+            # A different TV (switched here, on the bar or with beam use): the pipe still
+            # talks to the old one, even when both are LGs, so open a new one on the next key.
+            if (kind, tv_id) != (self.kind, self.tv_id):
                 self.close_pipe_locked()
-                self.kind = kind
+                self.kind, self.tv_id = kind, tv_id
             self.status_cache, self.status_at = state, time.monotonic()
         return state
 
     def forget_status(self):
         with self.lock:
             self.status_cache = None
+
+    def forget_tv(self):
+        """After switching TVs: close the pipe to the old one, and use plain commands
+        until the next status says which TV (and kind) is current."""
+        with self.lock:
+            self.status_cache = None
+            self.close_pipe_locked()
+            self.kind = self.tv_id = ""
 
     def tv_ids(self):
         ok, out = self.call(self.beam_argv("tvs", "--json"), timeout=10)
@@ -226,7 +245,7 @@ class Beam:
         return ok, msg, None
 
     def do_key(self, body):
-        key = KEYS.get(body.get("key"))
+        key = KEYS.get(field(body, "key"))
         if not key:
             raise BadRequest("unknown key")
         if self.send_pipe(f"key {key}"):
@@ -235,7 +254,7 @@ class Beam:
         return ok, msg, None
 
     def do_media(self, body):
-        cmd = body.get("cmd")
+        cmd = field(body, "cmd")
         if cmd not in MEDIA:
             raise BadRequest("unknown media command")
         ok, msg = self.beam("tv", cmd)
@@ -246,7 +265,7 @@ class Beam:
             if not isinstance(body["mute"], bool):
                 raise BadRequest("mute must be true or false")
             args = ["mute" if body["mute"] else "unmute"]
-        elif body.get("step") in ("up", "down"):
+        elif field(body, "step") in ("up", "down"):
             args = ["vol", body["step"]]
         else:
             raise BadRequest("volume needs step: up|down or mute: true|false")
@@ -255,7 +274,7 @@ class Beam:
         return ok, msg, None
 
     def do_app(self, body):
-        app = APPS.get(body.get("app"))
+        app = APPS.get(field(body, "app"))
         if not app:
             raise BadRequest("unknown app")
         ok, msg = self.beam("tv", "app", app[0])
@@ -276,7 +295,7 @@ class Beam:
         tv = body.get("tv")
         if not isinstance(tv, str) or not NAME.match(tv) or tv not in self.tv_ids():
             raise BadRequest("unknown TV")
-        self.forget_status()
+        self.forget_tv()
         ok, msg = self.beam("use", tv)
         return ok, msg, None
 
@@ -284,8 +303,12 @@ class Beam:
         text = text_arg(body.get("text"))
         enter = body.get("enter") is True
         # Through the pipe, text also reaches Plex's, Prime Video's and Shahid's letter grids.
-        if self.send_pipe(f"text {text}") and (not enter or self.send_pipe("enter")):
-            return True, "", None
+        if self.send_pipe(f"text {text}"):
+            if not enter or self.send_pipe("enter"):
+                return True, "", None
+            # The text is on the TV already: only the Enter is left, never the text again.
+            ok, msg = self.beam("tv", "key", "ENTER")
+            return ok, msg, None
         ok, msg = self.beam("tv", "type", *(["--enter"] if enter else []), text)
         return ok, msg, None
 
@@ -321,7 +344,7 @@ class Beam:
         return ok, msg, None
 
     def do_cast(self, body):
-        cmd = body.get("cmd")
+        cmd = field(body, "cmd")
         if cmd not in CAST:
             raise BadRequest("unknown cast command")
         self.forget_status()
@@ -329,8 +352,11 @@ class Beam:
         return ok, msg, None
 
 
-def manifest():
-    return {"name": "Beam", "short_name": "Beam", "start_url": "/", "display": "standalone",
+def manifest(token=""):
+    # A home-screen app on an iPhone keeps its own cookies, apart from Safari's, so the
+    # saved app starts from the link itself; it signs in once, then the cookie is used.
+    start = f"/?t={token}" if token else "/"
+    return {"name": "Beam", "short_name": "Beam", "start_url": start, "display": "standalone",
             "background_color": "#080b17", "theme_color": "#080b17",
             "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml"}]}
 
@@ -378,7 +404,9 @@ def make_handler(beam, token):
         def do_GET(self):
             url = urllib.parse.urlsplit(self.path)
             if url.path == "/manifest.webmanifest":
-                return self.send(200, json.dumps(manifest()), "application/manifest+json")
+                # Only a phone that's signed in gets the link in it; anyone else gets "/".
+                start = token if self.authorized() else ""
+                return self.send(200, json.dumps(manifest(start)), "application/manifest+json")
             if url.path == "/icon.svg":
                 return self.send(200, ICON, "image/svg+xml")
             if url.path != "/":

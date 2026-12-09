@@ -23,12 +23,15 @@ class FakeRun:
 
     def __init__(self):
         self.calls = []
+        self.current = "living_room"   # what `beam status` says is current (both are LGs)
+        self.status_out = None          # replaces beam status's output when set
 
     def __call__(self, argv, **kw):
         self.calls.append(argv)
         out = ""
         if argv[-2:] == ["status", "--json"] and argv[0] == "beam":
-            out = json.dumps({"tv": {"id": "living_room", "backend": "lg", "on": True}, "tvs": [], "scenes": []})
+            out = self.status_out if self.status_out is not None else json.dumps(
+                {"tv": {"id": self.current, "backend": "lg", "on": True}, "tvs": [], "scenes": []})
         elif argv[-2:] == ["tvs", "--json"]:
             out = json.dumps([{"name": "living_room"}, {"name": "bedroom"}])
         elif argv[:2] == ["cast", "status"]:
@@ -134,6 +137,67 @@ class ActionTests(unittest.TestCase):
         self.assertEqual([c.args[0] for c in proc.stdin.write.call_args_list], ["key LEFT\n", "text dune\n", "enter\n"])
         self.assertEqual(len(self.run.calls), n)
 
+    def pipe_beam(self):
+        procs = []
+
+        def popen(*a, **kw):
+            proc = mock.Mock()
+            proc.poll.return_value = None
+            proc.stdout = iter(())
+            procs.append(proc)
+            return proc
+        return web.Beam(run=self.run, popen=mock.Mock(side_effect=popen)), procs
+
+    def test_switching_between_two_lgs_opens_a_new_pipe(self):
+        beam, procs = self.pipe_beam()
+        beam.status()
+        beam.act("key", {"key": "up"})
+        beam.act("use", {"tv": "bedroom"})
+        self.assertTrue(procs[0].terminate.called)       # the pipe to the living room is closed
+        self.run.current = "bedroom"
+        beam.status()
+        beam.act("key", {"key": "down"})
+        self.assertEqual(len(procs), 2)
+        self.assertEqual([c.args[0] for c in procs[1].stdin.write.call_args_list], ["key DOWN\n"])
+
+    def test_a_switch_made_elsewhere_closes_the_pipe(self):
+        beam, procs = self.pipe_beam()
+        beam.status()
+        beam.act("key", {"key": "up"})
+        self.run.current = "bedroom"                    # switched on the bar or with beam use
+        beam.forget_status()
+        beam.status()
+        self.assertTrue(procs[0].terminate.called)
+        beam.act("key", {"key": "up"})
+        self.assertEqual(len(procs), 2)
+
+    def test_when_only_the_enter_fails_the_text_is_not_typed_again(self):
+        beam, procs = self.pipe_beam()
+        beam.status()
+        beam.act("key", {"key": "up"})                  # opens the pipe
+
+        def write(line):
+            if line == "enter\n":
+                raise BrokenPipeError
+        procs[0].stdin.write.side_effect = write
+        n = len(self.run.calls)
+        ok, _, _ = beam.act("type", {"text": "dune", "enter": True})
+        self.assertTrue(ok)
+        self.assertEqual(self.run.calls[n:], [["beam", "tv", "key", "ENTER"]])
+
+    def test_values_that_are_not_strings_are_refused(self):
+        for action, body in (("key", {"key": []}), ("app", {"app": {}}), ("media", {"cmd": ["play"]}),
+                             ("cast", {"cmd": 1}), ("volume", {"step": ["up"]})):
+            with self.subTest(action=action):
+                with self.assertRaises(web.BadRequest):
+                    self.beam.act(action, body)
+
+    def test_status_that_is_not_an_object_is_an_error(self):
+        self.run.status_out = "[1, 2]"
+        s = self.beam.status()
+        self.assertIn("error", s)
+        self.assertEqual(s["cast"], {"state": "idle"})
+
     def test_search_keeps_only_videos(self):
         lines = "\n".join([json.dumps({"id": "dQw4w9WgXcQ", "title": "a", "channel": "c", "duration": 212}),
                            "not json", json.dumps({"id": "x"})])
@@ -195,6 +259,12 @@ class ServerTests(unittest.TestCase):
     def test_the_manifest_and_icon_are_public(self):
         r, data = self.req("GET", "/manifest.webmanifest")
         self.assertEqual((r.status, json.loads(data)["start_url"]), (200, "/"))
+        self.assertEqual(r.getheader("Cache-Control"), "no-store")
+        # A signed-in phone's home-screen app starts from the link (iPhones keep its cookies apart)
+        r, data = self.req("GET", "/manifest.webmanifest", headers={"Cookie": f"beam_web={TOKEN}"})
+        self.assertEqual(json.loads(data)["start_url"], f"/?t={TOKEN}")
+        r, data = self.req("GET", "/manifest.webmanifest", headers={"Cookie": "beam_web=nope"})
+        self.assertEqual(json.loads(data)["start_url"], "/")
         self.assertEqual(self.req("GET", "/icon.svg")[0].status, 200)
         self.assertEqual(self.req("GET", "/web.py")[0].status, 404)
 
@@ -218,7 +288,7 @@ class ServerTests(unittest.TestCase):
     def test_bad_requests_are_400(self):
         h = {"Content-Type": "application/json", "X-Beam-Token": TOKEN}
         for path, body in (("/api/key", '{"key": "POWER"}'), ("/api/nope", "{}"), ("/api/key", "[1]"),
-                           ("/api/key", "{")):
+                           ("/api/key", "{"), ("/api/key", '{"key": []}'), ("/api/app", '{"app": {}}')):
             with self.subTest(path=path, body=body):
                 self.assertEqual(self.req("POST", path, body, h)[0].status, 400)
         self.assertEqual(self.req("POST", "/api/key", "x" * 9000, h)[0].status, 413)
