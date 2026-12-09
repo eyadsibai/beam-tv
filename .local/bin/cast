@@ -992,7 +992,7 @@ class Control(socketserver.StreamRequestHandler):
                     try:
                         if not self.connection.recv(1):
                             break
-                    except socket.timeout:  # the timeout is for sends; a quiet watcher is fine
+                    except TimeoutError:  # the timeout is for sends; a quiet watcher is fine
                         continue
             except OSError:
                 pass
