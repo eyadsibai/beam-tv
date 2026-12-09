@@ -58,7 +58,7 @@ SECRET = "s3cret-t0ken"
 LINK = f"https://example.com/watch?v=dQw4w9WgXcQ&token={SECRET}"
 
 # Stand-ins that record their arguments (and stdin) as a JSON line in $ARGV_LOG.
-YTDLP = r'''#!/usr/bin/env python3
+YTDLP = r'''#!PYTHON
 import json, os, sys
 data = sys.stdin.read() if "-" in sys.argv else ""
 with open(os.environ["ARGV_LOG"], "a") as f:
@@ -71,7 +71,7 @@ else:
     print(os.environ.get("YTDLP_JSON", "{}"))
 '''
 # ffmpeg: fetches each input over HTTP, as the real one does, and writes it to stdout
-FFMPEG = r'''#!/usr/bin/env python3
+FFMPEG = r'''#!PYTHON
 import json, os, sys, urllib.request
 with open(os.environ["ARGV_LOG"], "a") as f:
     f.write(json.dumps({"argv": sys.argv, "stdin": ""}) + "\n")
@@ -93,7 +93,7 @@ class Recorder:
         self.log = self.dir / "argv.log"
         for name, text in scripts.items():
             path = self.dir / name.replace("_", "-")
-            path.write_text(text)
+            path.write_text(text.replace("PYTHON", sys.executable, 1))  # no /usr/bin/env in nix's sandbox
             path.chmod(0o755)
         env = {"PATH": f"{self.dir}{os.pathsep}{os.environ['PATH']}", "ARGV_LOG": str(self.log)}
         patcher = mock.patch.dict(os.environ, env)
