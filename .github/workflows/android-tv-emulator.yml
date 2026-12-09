@@ -13,6 +13,13 @@ on:
       - tests/emulator/**
       - .github/workflows/android-tv-emulator.yml
   workflow_dispatch:
+    inputs:
+      tag:
+        description: System image (google-tv or android-tv)
+        default: google-tv
+      api:
+        description: API level
+        default: "36"
 
 permissions:
   contents: read
@@ -28,6 +35,8 @@ jobs:
     env:
       BEAM_ATV_KEEP_DOWNLOADS: "1"
       BEAM_ATV_MEMORY: "3072"
+      BEAM_ATV_TAG: ${{ inputs.tag || 'google-tv' }}
+      BEAM_ATV_API_LEVEL: ${{ inputs.api || '36' }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6

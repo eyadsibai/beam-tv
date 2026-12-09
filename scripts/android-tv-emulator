@@ -16,8 +16,9 @@
 # 1 GB to download and 9 GB unpacked.
 #
 # The Google TV image (system-images;android-36;google-tv;x86_64) ships the Android TV Remote
-# Service (com.google.android.tv.remote.service), the app that answers Google's phone remote and
-# Beam on ports 6466 and 6467. The plain android-tv images don't.
+# Service (com.google.android.tv.remote.service, in /product/priv-app/AtvRemoteService), the app
+# that answers Google's phone remote and Beam on ports 6466 and 6467. So does the android-tv image
+# of the same API level (BEAM_ATV_TAG=android-tv); Beam's CI tests the google-tv one.
 #
 # Settings (environment):
 #   BEAM_ATV_API_LEVEL=36  BEAM_ATV_TAG=google-tv  BEAM_ATV_ABI=x86_64 (arm64-v8a on Arm)
@@ -104,7 +105,8 @@ print(best[1], best[2], best[3])
 fetch_unzip() { # fetch_unzip <url> <sha1> <size> <into dir> <name, for messages>
   local url="$1" sha="$2" size="$3" into="$4" name="$5" tmp
   mkdir -p "$CACHE/downloads" "$into"
-  tmp="$CACHE/downloads/${url##*/}"
+  tmp="${url%/*}"
+  tmp="$CACHE/downloads/${tmp##*/}-${url##*/}"  # google-tv-x86_64-36_r04.zip, repository-emulator-...zip
   if [[ ! -f $tmp ]] || [[ "$(sha1sum "$tmp" | cut -d' ' -f1)" != "$sha" ]]; then
     say "downloading $name ($((size / 1048576)) MB) from ${url%/*}/"
     curl -fL --retry 3 --progress-bar -o "$tmp.part" "$url" || die "download failed: $url"
