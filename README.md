@@ -200,6 +200,17 @@ omarchy plugin add https://github.com/eyadsibai/beam-tv-plugin --enable
 
 [`beam-tv-git`](https://aur.archlinux.org/packages/beam-tv-git) builds the latest `main`. It installs the commands system-wide, a copy of the bar plugin and example settings under `/usr/share/beam-tv`, and the systemd user units; the install message lists the optional steps (the Omarchy menu entries, media keys, LG Developer Mode). Your AUR helper's upgrade (`yay -Syu --devel`) keeps it current.
 
+### With Nix
+
+```sh
+nix profile install github:eyadsibai/beam-tv
+beam setup
+```
+
+To try it without installing: `nix run github:eyadsibai/beam-tv -- setup`. In your own flake, `overlays.default` adds `pkgs.beam-tv`.
+
+The flake (Linux and macOS) brings Python, uv, jq, ffmpeg and yt-dlp, tab completion for bash, zsh and fish, and on Linux the systemd user units under `share/systemd/user`; examples, the agent skill and a copy of the bar plugin are under `share/beam-tv`. `lgtv`, `samsungtv` and `androidtv` download their few Python libraries with uv the first time each runs. The optional extras (soco-cli for a Sonos, avahi, Sunshine for `tv-screen`) aren't included: install them alongside if you want them.
+
 ### From source (Linux, or a Mac)
 
 Install the packages under [What you need](#what-you-need) first, then:

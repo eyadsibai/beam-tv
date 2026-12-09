@@ -621,6 +621,15 @@ omarchy plugin add https://github.com/eyadsibai/beam-tv-plugin --enable</pre>
         <p><a href="https://aur.archlinux.org/packages/beam-tv-git"><code>beam-tv-git</code></a> builds the latest <code>main</code>. <code>yay -Syu --devel</code> keeps it current.</p>
       </div>
       <div class="way">
+        <h3>Any Linux, or a Mac, with Nix</h3>
+        <div class="code">
+          <div class="code-top"><span>flake</span><button class="copy" type="button" data-copy="in-nix" aria-label="Copy the Nix commands" hidden>Copy</button></div>
+<pre id="in-nix">nix profile install github:eyadsibai/beam-tv
+beam setup</pre>
+        </div>
+        <p>The flake brings what Beam needs and tab completion, and <code>overlays.default</code> adds <code>pkgs.beam-tv</code> to your own config. To try it without installing: <code>nix run github:eyadsibai/beam-tv -- setup</code>.</p>
+      </div>
+      <div class="way">
         <h3>Any Linux, or a Mac, from source</h3>
         <div class="code">
           <div class="code-top"><span>git</span><button class="copy" type="button" data-copy="in-src" aria-label="Copy the source install commands" hidden>Copy</button></div>
@@ -634,7 +643,7 @@ beam setup</pre>
     <div class="needs-list">
       <h3>What it needs</h3>
       <dl>
-      <div><dt>Homebrew, the AUR</dt><dd>Nothing more: they install what Beam needs, casting included.</dd></div>
+      <div><dt>Homebrew, the AUR, Nix</dt><dd>Nothing more: they install what Beam needs, casting included.</dd></div>
       <div><dt>From source</dt><dd>Python 3.11 or newer and a few common packages, listed in <a href="https://github.com/eyadsibai/beam-tv#what-you-need">the README</a>. There is nothing to <code>pip install</code>.</dd></div>
       <div><dt>Optional</dt><dd>A Sonos, and the wireless screen, each need one more package; Beam tells you which the first time you use them.</dd></div>
       <div><dt>Bar widget</dt><dd>Omarchy 4.6 or newer.</dd></div>
