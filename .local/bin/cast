@@ -25,7 +25,8 @@ through yt-dlp. A subtitle file next to a video (movie.srt, movie.en.srt, .ass, 
 a text subtitle track inside it, is sent along. The position of every video is remembered,
 and playing it again continues from there.
 
-A background service (`cast daemon`) owns the TV; any command starts it. It listens on
+A background service (`cast daemon`) owns the TV; any command starts it, and one that
+starts playing moves it to the TV that command means (`beam -t NAME cast ...`). It listens on
 TCP $DLNA_PORT (default 8765), the port `beam firewall` opens for the TV.
 Settings: CAST_HOST (the TV's address; default: `beam tv host`),
 CAST_HWENC (auto|vaapi|nvenc|videotoolbox|off; default: auto).
@@ -154,8 +155,39 @@ def remember_position(src, pos, dur):
 
 # ---------- preparing an item: probe, subtitles, links ----------
 
-def run(cmd, timeout=60):
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+def run(cmd, timeout=60, env=None):
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False, env=env)
+
+
+class Superseded(Exception):
+    """A newer command took over while an older one was getting ready."""
+
+
+def tv_name():
+    """The name of the TV this command means: $BEAM_TV (`beam -t NAME` sets it), else the current one.
+    Named now, so a later `beam use` can't change which TV waking this one turns on."""
+    try:
+        tv = tvcommon.resolve_tv()
+    except (LookupError, OSError):  # a name that isn't set up: beam says so when it's used
+        tv = None
+    return tv["name"] if tv else os.environ.get("BEAM_TV", "")
+
+
+def tv_host(name=""):
+    """The TV to cast to: CAST_HOST, else the TV called `name`, else the current TV."""
+    if os.environ.get("CAST_HOST"):
+        return os.environ["CAST_HOST"]
+    env = {**os.environ, "BEAM_TV": name} if name else None
+    try:
+        return run(["beam", "tv", "host"], timeout=15, env=env).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def tv_target():
+    """(name, host) of the TV this command means, resolved together."""
+    name = tv_name()
+    return name, tv_host(name)
 
 
 def probe(path):
@@ -516,6 +548,7 @@ class Player:
         self.has_subs = False
         self.gen = 0
         self.host = None
+        self.tv = None            # BEAM_TV for waking the TV, once a client switched to another one
         self.host_ips = frozenset()  # the TV's addresses, when host is a name
         self.ctrl = None
         self.my_ip = None
@@ -586,16 +619,20 @@ class Player:
     # ----- commands (run on the player thread) -----
 
     def do(self, cmd, args, opts):
+        # What starts playing goes to the TV the command means. Stepping through a queue that's
+        # already going (next from the bar or the media keys, which mean the current TV) keeps it
+        # on its own TV.
+        to = opts if cmd in ("play", "add") or self.state in ("idle", "stopped", "error") else None
         if cmd in ("play", "add"):
             items = [self.make_item(a, opts) for a in args]
             if cmd == "play" or not self.items:
                 start = opts.get("start", 0)
                 self.items, self.index = items, -1
-                self.start(start)
+                self.start(start, to=to)
             else:
                 self.items += items
                 if self.state in ("idle", "stopped", "error"):
-                    self.start(len(self.items) - len(items))
+                    self.start(len(self.items) - len(items), to=to)
             self.save_queue()
         elif cmd == "pause":
             if self.state == "playing" and self.ctrl:
@@ -607,30 +644,30 @@ class Player:
                                  kwargs={"timeout": 30, "soft": True}, daemon=True).start()
                 self.set_state("playing")
             elif self.state in ("idle", "stopped", "error") and self.items:
-                self.start(max(0, self.index))
+                self.start(max(0, self.index), to=to)
         elif cmd == "toggle":
-            self.do("pause" if self.state == "playing" else "resume", [], {})
+            self.do("pause" if self.state == "playing" else "resume", [], opts)
         elif cmd == "seek":
             self.seek(args[0])
         elif cmd == "next":
             if self.index + 1 < len(self.items):
                 self.save_position()
-                self.start(self.index + 1)
+                self.start(self.index + 1, to=to)
         elif cmd == "prev":
             if self.state in ("playing", "paused") and self.position > 10:
                 self.seek("0")
             elif self.index > 0:
                 self.save_position()
-                self.start(self.index - 1)
+                self.start(self.index - 1, to=to)
         elif cmd == "jump":
             n = int(args[0]) - 1
             if 0 <= n < len(self.items):
                 self.save_position()
-                self.start(n)
+                self.start(n, to=to)
         elif cmd == "restart":
             if 0 <= self.index < len(self.items):
                 remember_position(self.items[self.index]["src"], None, 0)
-                self.start(self.index, from_start=True)
+                self.start(self.index, from_start=True, to=to)
         elif cmd == "remove":
             n = int(args[0]) - 1
             if 0 <= n < len(self.items):
@@ -687,8 +724,14 @@ class Player:
             dlna.soap(self.ctrl, AVT, "Stop", {"InstanceID": 0}, timeout=5, soft=True)
         MEDIA.kill_streams()
 
-    def start(self, i, from_start=False):
+    def start(self, i, from_start=False, to=None):
+        """Play item i; `to` is the client's opts, which name the TV it means (host, and tv for beam)."""
         self.halt()
+        if to and to.get("host") and to["host"] != self.host:  # another TV: halt() stopped the old one
+            log(f"switching to the TV at {to['host']}")
+            # Nothing learned about the old TV carries over: its addresses mustn't fetch from us any more.
+            self.host, self.tv, self.ctrl, self.my_ip = to["host"], to.get("tv"), None, None
+            self.host_ips = frozenset()
         self.index = i
         self.position, self.duration, self.mode, self.offset = 0, 0, "", 0
         self.resumed_from, self.has_subs, self.seen_playing = 0, False, False
@@ -706,21 +749,24 @@ class Player:
                 self.message = message
         self.actions.put(("_call", apply, None))
 
-    def cleanup_item_dirs(self, keep=None):
+    def cleanup_item_dirs(self, gen=None):
+        """Removes the item directories of commands older than `gen` (all of them without one): a newer
+        command's directory stays, even when an older command that hasn't noticed yet cleans up."""
         try:
             entries = os.listdir(RUNTIME)
         except OSError:
             return
         for name in entries:
-            if name.startswith("item") and name != keep:
-                shutil.rmtree(os.path.join(RUNTIME, name), ignore_errors=True)
+            m = re.fullmatch(r"item(\d+)", name)
+            if not name.startswith("item") or gen is not None and m and int(m.group(1)) >= gen:
+                continue
+            shutil.rmtree(os.path.join(RUNTIME, name), ignore_errors=True)
 
     def prepare(self, gen, item, from_start):
         try:
             self.ensure_tv(gen)
-            dir_name = f"item{gen}"
-            self.cleanup_item_dirs(keep=dir_name)
-            tmpdir = os.path.join(RUNTIME, dir_name)
+            self.cleanup_item_dirs(gen)
+            tmpdir = os.path.join(RUNTIME, f"item{gen}")
             os.makedirs(tmpdir, exist_ok=True)
             resume = 0 if from_start else saved_position(item["src"])
             if item["kind"] == "url":
@@ -749,43 +795,71 @@ class Player:
                               **vp, "aargs": audio_args(a, item.get("transcode"))}
                     prep = {"mode": "stream", "stream": stream, "duration": dur, "subs": subs, "resume": resume}
             self.actions.put(("_prepared", gen, prep))
+        except Superseded:
+            pass  # a newer command took over; it reports for itself
         except Exception as e:  # noqa: BLE001 - reported to the user
             msg = str(e) if not isinstance(e, subprocess.TimeoutExpired) else "timed out"
             self.actions.put(("_failed", gen, msg))
         except SystemExit as e:  # dlna's die()
             self.actions.put(("_failed", gen, str(e.code).replace("dlna: ", "")))
 
+    def current(self, gen):
+        """The TV that command `gen` means, or Superseded if a newer command took over."""
+        with self.lock:
+            if gen != self.gen:
+                raise Superseded
+            return self.host, self.tv, self.ctrl
+
     def ensure_tv(self, gen):
-        if not self.host:
-            self.host = os.environ.get("CAST_HOST") or run(["beam", "tv", "host"], timeout=15).stdout.strip()
-            if not self.host:
+        host, tv, ctrl = self.current(gen)
+        if not host:
+            name, found = tv_target()
+            with self.lock:  # only if no newer command (maybe for another TV) set one meanwhile
+                if gen != self.gen:
+                    raise Superseded
+                if not self.host:
+                    self.host = found
+                    if self.tv is None:
+                        self.tv = name
+            host, tv, ctrl = self.current(gen)
+            if not host:
                 raise RuntimeError("can't find the TV; set CAST_HOST")
-        if self.ctrl and dlna.soap(self.ctrl, AVT, "GetTransportInfo", {"InstanceID": 0}, timeout=4, soft=True):
-            self.learn_addresses()
+        if ctrl and dlna.soap(ctrl, AVT, "GetTransportInfo", {"InstanceID": 0}, timeout=4, soft=True):
+            self.learn_addresses(gen, host, ctrl)  # Superseded if a newer command took over meanwhile
             return
         self.note(gen, "Finding the TV…")
         try:
-            self.ctrl = dlna.find_service(self.host, AVT)
+            ctrl = dlna.find_service(host, AVT)
         except SystemExit:
+            self.current(gen)  # don't wake a TV for a command that's been replaced
             self.note(gen, "Waking the TV…")
-            run(["beam", "tv", "on"], timeout=15)
-            run(["beam", "wait-tv", "45"], timeout=60)
+            env = None if tv is None else {**os.environ, "BEAM_TV": tv}
+            run(["beam", "tv", "on"], timeout=15, env=env)
+            run(["beam", "wait-tv", "45"], timeout=60, env=env)
             time.sleep(3)
-            self.ctrl = dlna.find_service(self.host, AVT)
-        self.learn_addresses()
+            ctrl = dlna.find_service(host, AVT)
+        self.learn_addresses(gen, host, ctrl)
 
-    def learn_addresses(self):
-        """On every item: this machine's LAN address can change while the daemon runs, and so can the TV's."""
+    def learn_addresses(self, gen, host, ctrl):
+        """On every item: this machine's LAN address can change while the daemon runs, and so can the TV's.
+        Keeps them, and the TV's controller, only while command `gen` is the newest; Superseded otherwise,
+        so an older command stops before it cleans up after the newer one."""
         try:
-            self.my_ip = tvcommon.local_ip_for(self.host)
-        except OSError:  # the TV's name doesn't resolve right now: the address used last time still serves
-            if not self.my_ip:
-                raise
-        addrs = frozenset(dlna.host_addresses(self.host))
-        # A failed lookup gives back just the name: keep what was learned for this TV then,
-        # or the TV's own requests would be refused until the name resolves again.
-        if len(addrs) > 1 or dlna.is_ip(self.host) or self.host not in self.host_ips:
-            self.host_ips = addrs
+            my_ip, err = tvcommon.local_ip_for(host), None
+        except OSError as e:  # the TV's name doesn't resolve right now: the address used last time still serves
+            my_ip, err = None, e
+        addrs = frozenset(dlna.host_addresses(host))
+        with self.lock:
+            if gen != self.gen:  # a newer command (maybe for another TV) took over meanwhile
+                raise Superseded
+            if err is not None and not self.my_ip:
+                raise err
+            self.ctrl = ctrl
+            self.my_ip = my_ip or self.my_ip
+            # A failed lookup gives back just the name: keep what was learned for this TV then,
+            # or the TV's own requests would be refused until the name resolves again.
+            if len(addrs) > 1 or dlna.is_ip(host) or host not in self.host_ips:
+                self.host_ips = addrs
 
     def prepared(self, gen, prep):
         if gen != self.gen:
@@ -1047,6 +1121,7 @@ def daemon():
     ctl = UnixServer(SOCK, Control)
     os.chmod(SOCK, 0o600)
     PLAYER = Player()
+    PLAYER.cleanup_item_dirs()  # a daemon that died left its own; numbering starts over
 
     def bye(*_):
         PLAYER.actions.put(("quit", [], ({}, {"done": threading.Event()})))
@@ -1245,6 +1320,13 @@ def main():
     elif cmd not in ("pause", "resume", "toggle", "seek", "next", "prev", "jump", "restart", "remove", "move",
                      "clear", "stop", "status", "quit"):
         die(f"unknown command {cmd!r}; see: cast --help")
+    if cmd in ("play", "add", "resume", "toggle", "next", "prev", "jump", "restart"):
+        # The service may be casting to another TV; this command means ours (`beam -t NAME` sets BEAM_TV).
+        name, host = tv_target()
+        if not host and os.environ.get("BEAM_TV"):
+            # Sending no host would play on whichever TV the service has now.
+            die(f"can't find the address of the TV {os.environ['BEAM_TV']!r}; is it on? (`beam tvs` lists them)")
+        opts.update(host=host, tv=name)
     as_json = "--json" in args
     if cmd == "status":
         args = []
