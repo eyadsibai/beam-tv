@@ -171,7 +171,7 @@ The site is `site/index.html` with `assets/` beside it, which is how [the Pages 
 out=$(mktemp -d) && cp -R site/. "$out/" && cp -R assets "$out/assets" && xdg-open "$out/index.html"   # `open` on a Mac
 ```
 
-Look at it at 1440px and at 390px wide, step through the five commands in the opening, and turn on "reduce motion" once. Search the file for `gradient`, `shadow` and `blur`: there should be none. For the logo, render it at 16, 32 and 128px on white and on `#0d1117`:
+Look at it at 1440px and at 390px wide, step through the five commands in the opening, and turn on "reduce motion" once. Search the file for `gradient`, `shadow` and `blur`: the only match should be the comment at the top that states the rule. For the logo, render it at 16, 32 and 128px on white and on `#0d1117`:
 
 ```sh
 for s in 16 32 128; do rsvg-convert -w $s -h $s assets/logo.svg -o /tmp/logo-$s.png; done
