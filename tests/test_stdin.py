@@ -1,0 +1,583 @@
+"""Links, paths and search text reach Beam's tools on stdin, never on a command line.
+
+Any program on the computer can read another's command line (ps, /proc/PID/cmdline), and a
+pasted link may carry an access token. So the plugin, the Mac app and the web remote hand
+them over with --stdin, the tools pass them on to yt-dlp the same way (--batch-file -), and
+ffmpeg reads a link through cast's relay. The stand-ins for yt-dlp and ffmpeg here record
+their arguments, and no secret may be in any of them."""
+
+import asyncio
+import contextlib
+import http.server
+import importlib.util
+import io
+import json
+import os
+import pathlib
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from importlib.machinery import SourceFileLoader
+from unittest import mock
+
+sys.dont_write_bytecode = True
+# Never read or migrate the real settings: every test sees an empty config and state.
+_SANDBOX = tempfile.mkdtemp(prefix="beam-stdin-tests-")
+os.environ["XDG_CONFIG_HOME"] = os.path.join(_SANDBOX, "config")
+os.environ["XDG_STATE_HOME"] = os.path.join(_SANDBOX, "state")
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+BIN_DIR = ROOT / ".local" / "bin"
+SHARE_DIR = ROOT / ".local" / "share" / "beam"
+PLUGIN = ROOT / ".config" / "omarchy" / "plugins" / "eyad.beam"
+MAC = ROOT / "macos" / "Sources" / "Beam"
+sys.path.insert(0, str(SHARE_DIR))
+
+import tvcommon  # noqa: E402
+
+
+def load_script(name):
+    spec = importlib.util.spec_from_loader(name, SourceFileLoader(name, str(BIN_DIR / name)))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+cast_mod = load_script("cast")
+lgtv_mod = load_script("lgtv")
+samsungtv_mod = load_script("samsungtv")
+androidtv_mod = load_script("androidtv")
+
+SECRET = "s3cret-t0ken"
+LINK = f"https://example.com/watch?v=dQw4w9WgXcQ&token={SECRET}"
+
+# Stand-ins that record their arguments (and stdin) as a JSON line in $ARGV_LOG.
+YTDLP = r'''#!/usr/bin/env python3
+import json, os, sys
+data = sys.stdin.read() if "-" in sys.argv else ""
+with open(os.environ["ARGV_LOG"], "a") as f:
+    f.write(json.dumps({"argv": sys.argv, "stdin": data}) + "\n")
+if os.environ.get("YTDLP_FAIL"):
+    sys.exit(print("ERROR: Unsupported URL: " + data.strip(), file=sys.stderr) or 1)
+if "--flat-playlist" in sys.argv:
+    print(json.dumps({"entries": [{"id": "dQw4w9WgXcQ", "title": "found"}]}))
+else:
+    print(os.environ.get("YTDLP_JSON", "{}"))
+'''
+# ffmpeg: fetches each input over HTTP, as the real one does, and writes it to stdout
+FFMPEG = r'''#!/usr/bin/env python3
+import json, os, sys, urllib.request
+with open(os.environ["ARGV_LOG"], "a") as f:
+    f.write(json.dumps({"argv": sys.argv, "stdin": ""}) + "\n")
+args = sys.argv[1:]
+for i, a in enumerate(args):
+    if a == "-i":
+        with urllib.request.urlopen(args[i + 1], timeout=10) as r:
+            sys.stdout.buffer.write(r.read())
+'''
+
+
+class Recorder:
+    """A bin folder of stand-ins put first on PATH, and what they recorded."""
+
+    def __init__(self, test, **scripts):
+        tmp = tempfile.TemporaryDirectory()
+        test.addCleanup(tmp.cleanup)
+        self.dir = pathlib.Path(tmp.name)
+        self.log = self.dir / "argv.log"
+        for name, text in scripts.items():
+            path = self.dir / name.replace("_", "-")
+            path.write_text(text)
+            path.chmod(0o755)
+        env = {"PATH": f"{self.dir}{os.pathsep}{os.environ['PATH']}", "ARGV_LOG": str(self.log)}
+        patcher = mock.patch.dict(os.environ, env)
+        patcher.start()
+        test.addCleanup(patcher.stop)
+
+    def calls(self):
+        if not self.log.exists():
+            return []
+        return [json.loads(line) for line in self.log.read_text().splitlines()]
+
+    def argvs(self):
+        return [c["argv"] for c in self.calls()]
+
+
+def fake_stdin(data):
+    if isinstance(data, str):
+        data = data.encode()
+    return io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
+
+
+def assert_nowhere(test, argvs, *secrets):
+    for argv in argvs:
+        for s in secrets:
+            test.assertFalse(any(s in a for a in argv), f"{s!r} in {argv}")
+
+
+class StdinReadingTests(unittest.TestCase):
+    def test_one_line(self):
+        self.assertEqual(tvcommon.stdin_line(stream=io.BytesIO(b"  https://a/b  \nignored\n")), "https://a/b")
+        self.assertEqual(tvcommon.stdin_line(stream=io.BytesIO(b"no newline")), "no newline")
+        self.assertEqual(tvcommon.stdin_line(stream=io.BytesIO(b"crlf\r\n")), "crlf")
+
+    def test_the_size_limit(self):
+        limit = tvcommon.STDIN_LINE_MAX
+        self.assertEqual(len(tvcommon.stdin_line(stream=io.BytesIO(b"x" * limit + b"\n"))), limit)
+        self.assertEqual(len(tvcommon.stdin_line(stream=io.BytesIO(b"x" * limit))), limit)
+        for data in (b"x" * (limit + 1), b"x" * (limit + 1) + b"\n", b"x" * (limit * 4)):
+            with self.subTest(size=len(data)), self.assertRaises(tvcommon.StdinError) as e:
+                tvcommon.stdin_line(stream=io.BytesIO(data))
+            self.assertIn("16 KB", str(e.exception))
+
+    def test_lines_and_their_limits(self):
+        self.assertEqual(tvcommon.stdin_lines(stream=io.BytesIO(b"a\n\n  b \r\nc")), ["a", "b", "c"])
+        with self.assertRaises(tvcommon.StdinError):
+            tvcommon.stdin_lines(stream=io.BytesIO(b"a\n" * (tvcommon.STDIN_MAX // 2 + 1)))
+        with self.assertRaises(tvcommon.StdinError):
+            tvcommon.stdin_lines(stream=io.BytesIO(b"x" * (tvcommon.STDIN_LINE_MAX + 1)))
+        self.assertEqual(len(tvcommon.stdin_lines(stream=io.BytesIO(b"x\n" * 1000))), 1000)
+
+    def test_nothing_or_not_text_is_refused_without_quoting_it(self):
+        for data in (b"", b"\n\n", b"  \n"):
+            with self.subTest(data=data), self.assertRaises(tvcommon.StdinError):
+                tvcommon.stdin_line(stream=io.BytesIO(data))
+            with self.subTest(data=data), self.assertRaises(tvcommon.StdinError):
+                tvcommon.stdin_lines(stream=io.BytesIO(data))
+        with self.assertRaises(tvcommon.StdinError) as e:
+            tvcommon.stdin_line(stream=io.BytesIO(SECRET.encode() + b"\xff\n"))
+        self.assertNotIn(SECRET, str(e.exception))
+
+    def test_arguments_or_stdin(self):
+        self.assertEqual(tvcommon.arg_or_stdin(["dQw4w9WgXcQ"], "usage"), "dQw4w9WgXcQ")
+        self.assertEqual(tvcommon.arg_or_stdin(["two", "words"], "usage", join=True), "two words")
+        with mock.patch.object(sys, "stdin", fake_stdin("from stdin\n")):
+            self.assertEqual(tvcommon.arg_or_stdin(["--stdin"], "usage"), "from stdin")
+        for args in ([], ["a", "b"], ["--stdin", "x"]):
+            with self.subTest(args=args), self.assertRaises(tvcommon.StdinError) as e:
+                tvcommon.arg_or_stdin(args, "usage: x")
+            self.assertEqual(str(e.exception), "usage: x")
+
+    def test_errors_never_quote_a_link(self):
+        self.assertEqual(tvcommon.redact_links(f"Unsupported URL: {LINK} (oops)"), "Unsupported URL: the link (oops)")
+        with self.assertRaises(ValueError) as e:
+            tvcommon.parse_youtube_id(LINK.replace("dQw4w9WgXcQ", "short"))
+        self.assertNotIn(SECRET, str(e.exception))
+
+
+class YouTubeSearchTests(unittest.TestCase):
+    def setUp(self):
+        self.rec = Recorder(self, yt_dlp=YTDLP)
+
+    def search(self, mod, args, stdin=""):
+        out = io.StringIO()
+        with mock.patch.object(sys, "stdin", fake_stdin(stdin)), contextlib.redirect_stdout(out):
+            mod.cmd_ytsearch(args)
+        return [json.loads(line) for line in out.getvalue().splitlines()]
+
+    def test_the_search_goes_to_ytdlp_on_stdin(self):
+        for mod in (lgtv_mod, androidtv_mod):
+            with self.subTest(tool=mod.__name__):
+                self.rec.log.unlink(missing_ok=True)
+                found = self.search(mod, ["--stdin"], f"cats {SECRET}\n")
+                self.assertEqual(found[0]["id"], "dQw4w9WgXcQ")
+                (call,) = self.rec.calls()
+                self.assertEqual(call["stdin"], f"ytsearch15:cats {SECRET}\n")
+                self.assertEqual(call["argv"][-2:], ["--batch-file", "-"])
+                assert_nowhere(self, self.rec.argvs(), SECRET, "cats")
+
+    def test_the_old_argument_form_still_works_and_stays_off_ytdlps_command_line(self):
+        found = self.search(lgtv_mod, ["cats", SECRET])
+        self.assertEqual(found[0]["title"], "found")
+        self.assertEqual(self.rec.calls()[0]["stdin"], f"ytsearch15:cats {SECRET}\n")
+        assert_nowhere(self, self.rec.argvs(), SECRET)
+
+    def test_a_newline_cant_start_another_ytdlp_entry(self):
+        self.search(lgtv_mod, ["cats\nhttps://evil.example/x"])
+        self.assertEqual(self.rec.calls()[0]["stdin"].count("\n"), 1)
+
+    def test_a_failed_search_says_why_without_the_link(self):
+        with mock.patch.dict(os.environ, {"YTDLP_FAIL": "1"}), self.assertRaises(SystemExit) as e:
+            self.search(lgtv_mod, ["--stdin"], LINK + "\n")
+        self.assertNotIn(SECRET, str(e.exception.code))
+        self.assertIn("the link", str(e.exception.code))
+
+    def test_too_much_on_stdin_is_refused(self):
+        with self.assertRaises(SystemExit) as e:
+            self.search(androidtv_mod, ["--stdin"], "x" * (tvcommon.STDIN_LINE_MAX + 10))
+        self.assertIn("16 KB", str(e.exception.code))
+        self.assertEqual(self.rec.calls(), [])
+
+
+class YouTubePlayTests(unittest.TestCase):
+    def test_lgtv(self):
+        for args, stdin in ((["--stdin"], LINK + "\n"), ([LINK], "")):
+            with self.subTest(args=args), mock.patch.object(sys, "stdin", fake_stdin(stdin)), \
+                    mock.patch.object(lgtv_mod, "tv_host", return_value="192.0.2.20"), \
+                    mock.patch.object(lgtv_mod, "dial_youtube"), \
+                    mock.patch.object(lgtv_mod, "play_video") as play, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                lgtv_mod.cmd_youtube(args)
+            self.assertEqual(play.call_args.args[:2], ("192.0.2.20", "dQw4w9WgXcQ"))
+
+    def test_samsung(self):
+        for args, stdin in ((["--stdin"], LINK + "\n"), ([LINK], "")):
+            with self.subTest(args=args), mock.patch.object(sys, "stdin", fake_stdin(stdin)), \
+                    mock.patch.object(samsungtv_mod, "run_app") as run_app:
+                samsungtv_mod.cmd_youtube(args)
+            run_app.assert_called_once_with(samsungtv_mod.YOUTUBE, "DEEP_LINK", "v=dQw4w9WgXcQ")
+
+    def test_android(self):
+        launched = []
+
+        class FakeTV:
+            def __init__(self, *a):
+                self.r = mock.Mock(send_launch_app_command=launched.append)
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                return False
+
+        for args, stdin in ((["--stdin"], LINK + "\n"), ([LINK], "")):
+            with self.subTest(args=args), mock.patch.object(sys, "stdin", fake_stdin(stdin)), \
+                    mock.patch.object(androidtv_mod, "TV", FakeTV):
+                asyncio.run(androidtv_mod.cmd_youtube(args))
+        self.assertEqual(launched, ["https://www.youtube.com/watch?v=dQw4w9WgXcQ"] * 2)
+
+    def test_a_link_without_a_video_isnt_quoted_back(self):
+        with mock.patch.object(sys, "stdin", fake_stdin(f"https://example.com/?t={SECRET}\n")), \
+                self.assertRaises(SystemExit) as e:
+            samsungtv_mod.cmd_youtube(["--stdin"])
+        self.assertNotIn(SECRET, str(e.exception.code))
+
+
+class Upstream(http.server.BaseHTTPRequestHandler):
+    """A media server that wants its token (in the query) and a header, like a signed CDN link."""
+    seen = []      # (path, X-Auth) of every request
+    BODY = bytes(range(256)) * 64
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        Upstream.seen.append((self.path, self.headers.get("X-Auth")))
+        if self.headers.get("X-Auth") != "hdr-" + SECRET:
+            return self.send_error(401)
+        path = self.path.split("?")[0]
+        if path == "/media.mp4" and SECRET in self.path:
+            data, status, extra = self.BODY, 200, {}
+            m = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
+            if m:
+                a, b = int(m.group(1)), int(m.group(2) or len(data) - 1)
+                data, status = data[a:b + 1], 206
+                extra = {"Content-Range": f"bytes {a}-{b}/{len(self.BODY)}"}
+            ctype = "video/mp4"
+        elif path == "/live/index.m3u8" and SECRET in self.path:
+            data, status, extra, ctype = (
+                "#EXTM3U\n#EXT-X-TARGETDURATION:2\n"
+                '#EXT-X-KEY:METHOD=AES-128,URI="key.bin"\n'
+                "#EXTINF:2,\nseg1.ts\n"
+                "#EXTINF:2,\n/abs/seg2.ts?sig=" + SECRET + "\n"
+                "#EXTINF:2,\n../up/seg3.ts\n").encode(), 200, {}, "application/vnd.apple.mpegurl"
+        elif path in ("/live/seg1.ts", "/abs/seg2.ts", "/up/seg3.ts", "/live/key.bin"):
+            data, status, extra, ctype = path.encode(), 200, {}, "video/mp2t"
+        else:
+            return self.send_error(404)
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        for k, v in extra.items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def serve(test, handler):
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    test.addCleanup(srv.server_close)
+    test.addCleanup(srv.shutdown)
+    return srv.server_address[1]
+
+
+class CastRelayTests(unittest.TestCase):
+    """cast hands yt-dlp the link on stdin, and ffmpeg reads the media through its relay."""
+
+    def setUp(self):
+        Upstream.seen = []
+        self.up = f"http://127.0.0.1:{serve(self, Upstream)}"
+        srv = cast_mod.HTTPServer(("127.0.0.1", 0), cast_mod.Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        self.port = srv.server_address[1]
+        for p in (mock.patch.object(cast_mod, "PORT", self.port), mock.patch.object(cast_mod, "PLAYER", None),
+                  mock.patch.object(cast_mod.MEDIA, "relays", {})):
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(cast_mod.MEDIA.set, "")
+        self.rec = Recorder(self, yt_dlp=YTDLP, ffmpeg=FFMPEG)
+
+    def get(self, url, headers=None):
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers or {}), timeout=10) as r:
+            return r.status, r.read()
+
+    def test_a_link_reaches_ytdlp_on_stdin_and_ffmpeg_through_the_relay(self):
+        media = f"{self.up}/media.mp4?token={SECRET}"
+        os.environ["YTDLP_JSON"] = json.dumps({
+            "title": "Video", "duration": 10, "vcodec": "avc1.64", "acodec": "mp4a.40",
+            "url": media, "http_headers": {"X-Auth": "hdr-" + SECRET}})
+        self.addCleanup(os.environ.pop, "YTDLP_JSON", None)
+        player = cast_mod.Player()
+        item = player.make_item(LINK, {})
+        self.assertNotIn(SECRET, item["title"])
+        with mock.patch.object(cast_mod, "hw_encoder", return_value=None), \
+                mock.patch.object(player, "ensure_tv"), mock.patch.object(player, "cleanup_item_dirs"), \
+                mock.patch.object(cast_mod, "RUNTIME", self.rec.dir):
+            player.prepare(player.gen, item, from_start=True)
+        kind, prep = "_call", None
+        while kind == "_call":  # progress notes first
+            kind, _, prep = player.actions.get_nowait()
+        self.assertEqual(kind, "_prepared", prep)
+        cast_mod.MEDIA.set("tok", stream=prep["stream"])
+        # The TV asks for the stream: ffmpeg starts, and reads the media through the relay
+        status, body = self.get(f"http://127.0.0.1:{self.port}/stream/tok/video.mkv?t=0")
+        self.assertEqual((status, body), (200, Upstream.BODY))
+        argvs = self.rec.argvs()
+        self.assertEqual([a[0].rsplit("/", 1)[-1] for a in argvs], ["yt-dlp", "ffmpeg"])
+        self.assertEqual(self.rec.calls()[0]["stdin"], LINK + "\n")
+        assert_nowhere(self, argvs, SECRET, "example.com", "media.mp4", "hdr-")
+        self.assertTrue(all(h == "hdr-" + SECRET for _, h in Upstream.seen), Upstream.seen)
+
+    def test_a_failed_lookup_never_quotes_the_link(self):
+        os.environ["YTDLP_FAIL"] = "1"
+        self.addCleanup(os.environ.pop, "YTDLP_FAIL", None)
+        with mock.patch.object(cast_mod, "hw_encoder", return_value=None), \
+                self.assertRaises(RuntimeError) as e:
+            cast_mod.resolve_link(LINK)
+        self.assertNotIn(SECRET, str(e.exception))
+        self.assertIn("the link", str(e.exception))
+        assert_nowhere(self, self.rec.argvs(), SECRET, "example.com")
+
+    def test_the_relay_passes_ranges_through(self):
+        url = cast_mod.MEDIA.relay_url(f"{self.up}/media.mp4?token={SECRET}", {"X-Auth": "hdr-" + SECRET})
+        self.assertNotIn(SECRET, url)
+        self.assertTrue(url.endswith(".mp4"), url)
+        status, body = self.get(url, {"Range": "bytes=10-19"})
+        self.assertEqual((status, body), (206, Upstream.BODY[10:20]))
+
+    def test_hls_playlists_are_rewritten_to_go_through_the_relay(self):
+        url = cast_mod.MEDIA.relay_url(f"{self.up}/live/index.m3u8?token={SECRET}", {"X-Auth": "hdr-" + SECRET})
+        self.assertTrue(url.endswith(".m3u8"), url)  # ffmpeg reads HLS only from a .m3u8 address
+        _, body = self.get(url)
+        text = body.decode()
+        self.assertNotIn(SECRET, text)
+        self.assertNotIn(self.up, text)
+        refs = [line for line in text.splitlines() if line and not line.startswith("#")]
+        key = re.search(r'URI="([^"]+)"', text).group(1)
+        got = [self.get(r)[1] for r in [key, *refs]]
+        self.assertEqual(got, [b"/live/key.bin", b"/live/seg1.ts", b"/abs/seg2.ts", b"/up/seg3.ts"])
+        self.assertTrue(all(r.startswith(f"http://127.0.0.1:{self.port}/relay/") for r in [key, *refs]))
+        self.assertTrue(all(h == "hdr-" + SECRET for _, h in Upstream.seen), Upstream.seen)
+        self.assertIn(("/abs/seg2.ts?sig=" + SECRET, "hdr-" + SECRET), Upstream.seen)
+
+    def test_only_what_was_registered_is_served(self):
+        url = cast_mod.MEDIA.relay_url(f"{self.up}/media.mp4?token={SECRET}", {"X-Auth": "hdr-" + SECRET})
+        base = url.rsplit("/", 2)[0]
+        for bad in (base + "/nokey/v.mp4", url.replace("/v.mp4", "/7.mp4"), url + "/x",
+                    f"http://127.0.0.1:{self.port}/relay/"):
+            with self.subTest(url=bad), self.assertRaises(urllib.error.HTTPError) as e:
+                self.get(bad)
+            self.assertEqual(e.exception.code, 404)
+        self.assertEqual(Upstream.seen, [])
+
+
+class CastClientTests(unittest.TestCase):
+    def run_main(self, args, stdin=""):
+        with mock.patch.object(sys, "argv", ["cast", *args]), \
+                mock.patch.object(sys, "stdin", fake_stdin(stdin)), \
+                mock.patch.object(cast_mod, "tv_target", return_value=("living", "192.0.2.20")), \
+                mock.patch.object(cast_mod, "request", return_value={"ok": True}) as request, \
+                mock.patch.object(sys.stdout, "isatty", return_value=False):
+            cast_mod.main()
+        return request.call_args.args
+
+    def test_play_and_add_take_targets_on_stdin(self):
+        with tempfile.TemporaryDirectory() as d:
+            video = os.path.join(d, "--odd name.mkv")
+            pathlib.Path(video).write_bytes(b"x")
+            for cmd in ("play", "add"):
+                with self.subTest(cmd=cmd):
+                    got, args, opts = self.run_main([cmd, "--stdin"], f"{LINK}\n\n{video}\n")
+                    self.assertEqual((got, args), (cmd, [LINK, video]))
+            got, args, opts = self.run_main(["play", "--folder", "--transcode", "--stdin"], video + "\n")
+            self.assertEqual((args, opts["transcode"]), ([video], True))
+
+    def test_the_argument_form_still_works(self):
+        self.assertEqual(self.run_main(["play", LINK])[:2], ("play", [LINK]))
+        self.assertEqual(self.run_main(["add", "https://a.example/v", "--stdin"], LINK)[:2],
+                         ("add", ["https://a.example/v", LINK]))
+
+    def test_errors_name_the_line_not_what_is_on_it(self):
+        for stdin, want in ((f"/nowhere/{SECRET}.mkv\n", "no such file: line 1 of stdin"),
+                            ("", "nothing came on stdin"),
+                            ("x" * (tvcommon.STDIN_MAX + 1), "more than 1024 KB")):
+            with self.subTest(want=want), self.assertRaises(SystemExit) as e:
+                self.run_main(["play", "--stdin"], stdin)
+            self.assertIn(want, str(e.exception.code))
+            self.assertNotIn(SECRET, str(e.exception.code))
+
+    def test_the_queue_and_positions_are_private(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "cast", "queue.json")
+            cast_mod.save_json(path, {"items": [{"src": LINK}]})
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+            self.assertEqual(cast_mod.load_json(path)["items"][0]["src"], LINK)
+
+
+class EndToEndTests(unittest.TestCase):
+    """`beam cast --stdin` and `beam tv ... --stdin`, run for real, against a fake cast service
+    and fake TV tools; while they run, no process's command line holds the link."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        (self.root / "config" / "beam").mkdir(parents=True)
+        (self.root / "config" / "beam" / "config").write_text('BEAM_TV=living\nBEAM_TV_living="lg 192.0.2.20"\n')
+        self.fake = self.root / "bin"
+        self.fake.mkdir()
+        self.env = {**os.environ, "HOME": str(self.root), "XDG_CONFIG_HOME": str(self.root / "config"),
+                    "XDG_STATE_HOME": str(self.root / "state"), "XDG_RUNTIME_DIR": str(self.root / "run"),
+                    "CAST_HOST": "192.0.2.20", "PATH": f"{self.fake}{os.pathsep}{os.environ['PATH']}"}
+        for var in ("BEAM_TV", "BEAM_SONOS"):
+            self.env.pop(var, None)
+        (self.root / "run").mkdir(mode=0o700)
+
+    def cmdlines_holding(self, text):
+        found = []
+        for pid in os.listdir("/proc"):
+            if pid.isdigit():
+                try:
+                    cmd = pathlib.Path(f"/proc/{pid}/cmdline").read_bytes()
+                except OSError:
+                    continue
+                if text.encode() in cmd:
+                    found.append(cmd.replace(b"\0", b" ").decode(errors="replace"))
+        return found
+
+    def test_beam_cast_stdin_reaches_the_service_and_no_command_line(self):
+        if not os.path.isdir("/proc/self"):
+            self.skipTest("no /proc here")
+        (self.fake / "cast").symlink_to(BIN_DIR / "cast")
+        sock_dir = self.root / "run" / "cast"
+        sock_dir.mkdir(mode=0o700)
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        srv.bind(str(sock_dir / "control.sock"))
+        srv.listen(1)
+        self.addCleanup(srv.close)
+        got = {}
+
+        def service():
+            conn, _ = srv.accept()
+            with conn:
+                data = b""
+                while not data.endswith(b"\n"):
+                    data += conn.recv(65536)
+                got["request"] = json.loads(data)
+                got["holding"] = self.cmdlines_holding(SECRET)  # beam and cast are both still running
+                conn.sendall(b'{"ok": true}\n')
+
+        t = threading.Thread(target=service, daemon=True)
+        t.start()
+        r = subprocess.run([str(BIN_DIR / "beam"), "cast", "--stdin"], input=LINK + "\n", capture_output=True,
+                           text=True, env=self.env, timeout=60, check=False)
+        t.join(10)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(got["request"]["cmd"], "play")
+        self.assertEqual(got["request"]["args"], [LINK])
+        self.assertEqual(got["holding"], [])
+
+    def test_beam_passes_stdin_on_to_the_tv_tools_and_cast(self):
+        log = self.root / "calls"
+        for tool in ("cast", "lgtv"):
+            (self.fake / tool).write_text(f'#!/bin/sh\nprintf "%s %s|%s\\n" "{tool}" "$*" "$(cat)" >>"{log}"\n')
+            (self.fake / tool).chmod(0o755)
+        for args, want in ((["tv", "youtube", "--stdin"], f"lgtv youtube --stdin|{LINK}"),
+                           (["tv", "ytsearch", "--stdin"], f"lgtv ytsearch --stdin|{LINK}"),
+                           (["cast", "--stdin"], f"cast play --stdin|{LINK}"),
+                           (["cast", "add", "--stdin"], f"cast add --stdin|{LINK}")):
+            with self.subTest(args=args):
+                log.unlink(missing_ok=True)
+                r = subprocess.run([str(BIN_DIR / "beam"), *args], input=LINK + "\n", capture_output=True,
+                                   text=True, env=self.env, timeout=60, check=False)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(log.read_text().splitlines(), [want])
+
+
+def strip_comments(qml):
+    return re.sub(r"//[^\n]*", "", qml)
+
+
+class FrontEndTests(unittest.TestCase):
+    """The plugin and the Mac app, read: no pasted link, path or search in a command line."""
+
+    # What a link, path or search is called in the QML and the Swift
+    VALUES = re.compile(r"\b(typed|query|q|video|path|urls)\b")
+
+    def commands(self, text, starts):
+        """The argument text of each call to one of `starts`, brackets balanced."""
+        out = []
+        for m in re.finditer("|".join(re.escape(s) for s in starts), text):
+            depth, i = 0, m.end()
+            while i < len(text):
+                c = text[i]
+                depth += c in "([{"
+                depth -= c in ")]}"
+                if depth < 0 or depth == 0 and c in ",\n":
+                    break
+                i += 1
+            out.append(text[m.end():i])
+        return out
+
+    def test_the_plugin(self):
+        for qml in PLUGIN.glob("*.qml"):
+            text = strip_comments(qml.read_text(encoding="utf-8"))
+            for cmd in self.commands(text, ["execDetached(", "command: ", ".command = ", "restartProc(ytSearch, ",
+                                            "restartProc(ytPlay, ", "castCmd(", "win.cast(", "run(["]):
+                with self.subTest(file=qml.name, cmd=cmd):
+                    self.assertIsNone(self.VALUES.search(re.sub(r'"[^"]*"', "", cmd)), cmd)
+            for word in ("ytsearch", "youtube"):
+                for m in re.finditer(rf'"tv", "{word}"', text):
+                    self.assertTrue(text[m.end():].startswith(', "--stdin"]'), (qml.name, word))
+            self.assertNotRegex(text, r'\["cast", (add \? )?"(play|add)"', qml.name)
+            self.assertNotRegex(text, r'(castCmd|cast)\(\[[^\]]*"(play|add)"', qml.name)
+        service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
+        self.assertIn('command: ["cast"].concat(args, ["--stdin"])', service)
+        for name in ("Service", "RemoteWindow"):
+            self.assertIn("stdinEnabled = false", (PLUGIN / f"{name}.qml").read_text(encoding="utf-8"))
+
+    def test_the_mac_app(self):
+        for swift in MAC.glob("*.swift"):
+            text = swift.read_text(encoding="utf-8")
+            for call in self.commands(text, ['Shell.run("', 'Shell.fire("', '.start("']):
+                args = call.split("input:")[0]
+                with self.subTest(file=swift.name, call=call):
+                    self.assertIsNone(self.VALUES.search(re.sub(r'"[^"]*"', "", args)), call)
+                    if re.search(r'"(ytsearch|youtube)"|"cast", \["(play|add)"', call):
+                        self.assertIn('"--stdin"', call)
+                        self.assertIn("input:", call)
+        caster = (MAC / "Caster.swift").read_text(encoding="utf-8")
+        self.assertIn('command(args + ["--stdin"], input:', caster)
+
+
+if __name__ == "__main__":
+    unittest.main()

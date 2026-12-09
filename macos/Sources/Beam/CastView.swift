@@ -41,7 +41,7 @@ struct CastView: View {
                           text: $query)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit {
-                        if isLink { caster.command(["play", query]); query = "" }
+                        if isLink { caster.cast(["play"], [query]); query = "" }
                         else if let first = matches.first { caster.play(first) }
                     }
                 Button { caster.openFiles() } label: { Image(systemName: "folder") }

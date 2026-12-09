@@ -179,6 +179,7 @@ complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -F
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l transcode -d 'Always convert with ffmpeg'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l no-subs -d 'No subtitles'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l folder -d 'Then the rest of its folder'
+complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l stdin -d 'Files and links from stdin, one a line'
 complete -c beam -n __beam_cast_sub -a '(__beam_delegate cast)'
 complete -c beam -n '__beam_at tv' -a '(__beam_delegate (__beam_tv_tool))'
 complete -c beam -n '__beam_at screen' -a '(__beam_delegate tv-screen)'

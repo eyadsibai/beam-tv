@@ -20,6 +20,9 @@ FloatingWindow {
   minimumSize: Qt.size(760, 480)
 
   signal closeRequested()
+  // The Service (Service.qml): cast commands that carry files or links run there, so
+  // closing this window doesn't cut one off
+  property var svc
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -69,11 +72,12 @@ FloatingWindow {
   onMatchesChanged: libIndex = Math.max(0, Math.min(libIndex, matches.length - 1))
 
   function cast(args) { Quickshell.execDetached(["cast"].concat(args)) }
-  function playVideo(v, folder) { cast(folder ? ["play", "--folder", v.path] : ["play", v.path]) }
-  function queueVideo(v) { cast(["add", v.path]) }
+  // Files and links go on cast's stdin (Service.castInput), never in its arguments
+  function playVideo(v, folder) { svc.castInput(folder ? ["play", "--folder"] : ["play"], [v.path]) }
+  function queueVideo(v) { svc.castInput(["add"], [v.path]) }
   function playLink(add) {
     if (!queryIsLink) return
-    cast([add ? "add" : "play", query])
+    svc.castInput([add ? "add" : "play"], [query])
     search.text = ""
   }
 

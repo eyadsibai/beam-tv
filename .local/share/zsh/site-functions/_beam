@@ -128,10 +128,12 @@ _beam_tool() {
     lgtv:cast|samsungtv:cast|androidtv:cast|lgtv:shot) _files ;;
     lgtv:screen) (( n == 1 )) && compadd off on ;;
     lgtv:type|androidtv:type) compadd -- --enter ;;
+    lgtv:open|lgtv:youtube|lgtv:ytsearch|samsungtv:open|samsungtv:youtube|androidtv:open|androidtv:youtube|androidtv:ytsearch)
+      (( n == 1 )) && [[ $PREFIX == -* ]] && compadd -- --stdin ;;
     lgtv:gridtype) (( n == 1 )) && compadd -- --replace ;;
     lgtv:devmode) (( n == 1 )) && compadd renew status fetch set gui ;;
     cast:(play|add))
-      if [[ $PREFIX == -* ]]; then compadd -- --transcode --no-subs --folder; else _files; fi ;;
+      if [[ $PREFIX == -* ]]; then compadd -- --transcode --no-subs --folder --stdin; else _files; fi ;;
     cast:status|tv-screen:status) compadd -- --json ;;
     tv-screen:audio) (( n == 1 )) && compadd tv local toggle ;;
     tv-screen:headless) # [on|off|toggle] and --mode/--pos/--scale, in any order
@@ -224,7 +226,7 @@ _beam_main() {
         "status:what's playing" 'quit:stop playback and the background service')
       names=(${queue%%:*})
       if [[ $PREFIX == -* ]] && (( n == 1 )); then
-        compadd -- --transcode --no-subs --folder
+        compadd -- --transcode --no-subs --folder --stdin
       elif (( n == 1 )); then
         _describe -t commands 'cast command' queue
         _files
@@ -233,7 +235,7 @@ _beam_main() {
         (( CURRENT -= i - 1 ))
         _beam_tool cast
       elif [[ $PREFIX == -* ]]; then
-        compadd -- --transcode --no-subs --folder
+        compadd -- --transcode --no-subs --folder --stdin
       else
         _files
       fi ;;

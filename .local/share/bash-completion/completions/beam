@@ -104,12 +104,13 @@ _beam_tool() {
         screen) ((n == 1)) && _beam_reply "off on" ;;
         find) [[ $tool == cectv ]] && ((n == 1)) && _beam_reply "--json" ;;
         type) _beam_reply "--enter" ;;
+        open|youtube|ytsearch) [[ $tool != cectv ]] && ((n == 1)) && [[ $_beam_cur == -* ]] && _beam_reply "--stdin" ;;
         gridtype) ((n == 1)) && _beam_reply "--replace" ;;
         devmode) ((n == 1)) && _beam_reply "renew status fetch set gui" ;;
       esac ;;
     cast)
       case $sub in
-        play|add) [[ $_beam_cur == -* ]] && _beam_reply "--transcode --no-subs --folder" ;;
+        play|add) [[ $_beam_cur == -* ]] && _beam_reply "--transcode --no-subs --folder --stdin" ;;
         status) _beam_reply "--json" ;;
       esac ;;
     tv-screen)
@@ -190,7 +191,7 @@ _beam() {
     cast) # beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
       if ((n == 1)); then
         if [[ $_beam_cur == -* ]]; then
-          _beam_reply "--transcode --no-subs --folder"
+          _beam_reply "--transcode --no-subs --folder --stdin"
         else
           _beam_reply "$_beam_beam_cast_cmds"
           local f
@@ -200,7 +201,7 @@ _beam() {
       elif [[ " $_beam_beam_cast_cmds " == *" ${COMP_WORDS[i+1]} "* ]]; then  # the command wins over a file
         _beam_tool cast $((i + 1))
       elif [[ $_beam_cur == -* ]]; then
-        _beam_reply "--transcode --no-subs --folder"
+        _beam_reply "--transcode --no-subs --folder --stdin"
       fi ;;
     screen) _beam_tool tv-screen $((i + 1)) ;;
     tv)

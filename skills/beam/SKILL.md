@@ -41,6 +41,7 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 | Play a YouTube video | `beam tv youtube <url-or-id>` |
 | Find a YouTube video | `beam tv ytsearch "query"`: one JSON line per result; pick one, then `beam tv youtube <id>` |
 | Play a file, folder or link | `beam cast FILE-DIR-OR-URL...` (links go through yt-dlp) |
+| A link with a token in it (`?token=`, `?sig=`, a signed address) | Pipe it instead, so it stays out of the process list: `printf '%s\n' "$URL" \| beam cast --stdin`; `beam tv youtube --stdin` and `beam tv ytsearch --stdin` read one line the same way |
 | Pause / seek / next in what's cast | `beam cast pause`, `beam cast resume`, `beam seek 1:02:30`, `beam cast seek +30`, `beam cast next` |
 | What's playing | `beam status`, and `beam cast status --json` for a cast |
 | Movie night (a scene) | `beam <scene>` (names from `beam scenes`; read it first, see below) |

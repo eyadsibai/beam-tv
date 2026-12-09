@@ -117,7 +117,8 @@ struct RemoteView: View {
                 if session.tvKeyboard {
                     session.send("enter")
                 } else if typed.hasPrefix("http") {
-                    Shell.fire("cast", ["play", typed])
+                    // On stdin, never in the arguments: a link may carry a token
+                    Shell.fire("cast", ["play", "--stdin"], input: typed + "\n")
                 } else {
                     session.searchYouTube(typed)
                 }

@@ -154,10 +154,12 @@ class Beam:
         pin = (["-t", self.tv] if self.tv else []) + (["-s", self.sonos] if self.sonos else [])
         return ["beam", *pin, *args]
 
-    def call(self, argv, timeout=30):
+    def call(self, argv, timeout=30, input=None):
+        """Runs argv; `input` (a link or a search) goes on its stdin, never in argv, which any
+        program on this computer can read."""
+        stdin = {"input": input} if input is not None else {"stdin": subprocess.DEVNULL}
         try:
-            r = self.run_(argv, capture_output=True, text=True, timeout=timeout, env=self.env,
-                          stdin=subprocess.DEVNULL)
+            r = self.run_(argv, capture_output=True, text=True, timeout=timeout, env=self.env, **stdin)
         except subprocess.TimeoutExpired:
             return False, "the TV took too long to answer"
         except OSError as e:
@@ -166,8 +168,8 @@ class Beam:
         err = (r.stderr or "").strip().splitlines()
         return r.returncode == 0, out if r.returncode == 0 else (err[-1] if err else f"exit {r.returncode}")
 
-    def beam(self, *args, timeout=30):
-        return self.call(self.beam_argv(*args), timeout)
+    def beam(self, *args, timeout=30, input=None):
+        return self.call(self.beam_argv(*args), timeout, input=input)
 
     # ---- state ----
     def status(self):
@@ -352,7 +354,7 @@ class Beam:
 
     def do_search(self, body):
         q = text_arg(body.get("q"), 120)
-        ok, out = self.beam("tv", "ytsearch", q, timeout=40)
+        ok, out = self.beam("tv", "ytsearch", "--stdin", timeout=40, input=q + "\n")
         if not ok:
             return False, out, None
         results = []
@@ -371,14 +373,14 @@ class Beam:
         vid = body.get("id")
         if not isinstance(vid, str) or not YT_ID.match(vid):
             raise BadRequest("not a YouTube video id")
-        ok, msg = self.beam("tv", "youtube", vid)
+        ok, msg = self.beam("tv", "youtube", "--stdin", input=vid + "\n")
         return ok, msg, None
 
     def do_link(self, body):
         url = body.get("url")
         if not isinstance(url, str) or len(url) > 2000 or not re.match(r"^https?://[^\s]+$", url):
             raise BadRequest("not a web link")
-        ok, msg = self.beam("cast", url, timeout=60)
+        ok, msg = self.beam("cast", "--stdin", timeout=60, input=url + "\n")
         return ok, msg, None
 
     def do_cast(self, body):
