@@ -490,7 +490,7 @@ footer a{color:var(--soft)}
       <div class="mons" aria-hidden="true"><div class="mon lap"><i></i></div><span>=</span><div class="mon big"><i></i></div></div>
       <h3>mirror: your screen on the TV</h3>
       <p>The TV shows the same thing as your screen, for showing people what's on your laptop. Switch between the two at any time.</p>
-      <p class="needs">Any Wayland desktop Sunshine can capture.</p>
+      <p class="needs">Needs Hyprland.</p>
     </div>
     <div class="takes">
       <h3>What it takes</h3>
@@ -499,7 +499,7 @@ footer a{color:var(--soft)}
         <li>Sunshine on the laptop and Moonlight on the TV.</li>
         <li>LG Developer Mode on the TV, with a free LG developer account.</li>
         <li>Beam renews Developer Mode for you every week, so it doesn't lapse.</li>
-        <li><a href="https://github.com/eyadsibai/beam-tv#the-tv-as-a-wireless-screen">The one-time setup, step by step</a></li>
+        <li><a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/wireless-screen.md">The one-time setup, step by step</a></li>
       </ul>
     </div>
   </div>
@@ -544,8 +544,8 @@ BEAM_SONOS_arc=192.168.1.40</pre>
       <p><code>beam setup</code> writes it. Pairing keys live apart in <code>~/.config/beam/keys/</code>, so you can commit the config to your dotfiles.</p>
     </div>
   </div>
-  <p class="lede" style="margin-top:clamp(22px,3vw,32px)">Tab completes every command in bash, zsh and fish: subcommands, remote keys, and the names of your TVs, speakers and scenes. <code>beam tv &lt;Tab&gt;</code> offers the commands of the TV it would talk to. Fish needs nothing; for bash and zsh, see <a href="https://github.com/eyadsibai/beam-tv#tab-completion">turning it on</a>.</p>
-  <p class="lede" id="agents">Or ask an AI agent. Beam comes with <a href="https://github.com/eyadsibai/beam-tv#from-an-ai-agent">a skill</a> that teaches Claude Code and other agents its commands, so <em>“put the movie scene on”</em> or <em>“bedroom TV to 15”</em> just works. It runs the same <code>beam</code> commands you would, and asks you before it changes your settings or does anything that can’t be undone.</p>
+  <p class="lede" style="margin-top:clamp(22px,3vw,32px)">Tab completes every command in bash, zsh and fish: subcommands, remote keys, and the names of your TVs, speakers and scenes. <code>beam tv &lt;Tab&gt;</code> offers the commands of the TV it would talk to. Fish needs nothing; for bash and zsh, see <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/install.md#tab-completion">turning it on</a>.</p>
+  <p class="lede" id="agents">Or ask an AI agent. Beam comes with <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md#from-an-ai-agent">a skill</a> that teaches Claude Code and other agents its commands, so <em>“put the movie scene on”</em> or <em>“bedroom TV to 15”</em> just works. It runs the same <code>beam</code> commands you would, and asks you before it changes your settings or does anything that can’t be undone.</p>
   <dl class="tools">
     <div><dt>beam tv</dt><dd>The remote, whatever the TV: power, volume, inputs, apps, keys, typing and YouTube. On LG also a mouse pointer and screenshots; Android TV needs no developer mode and no ADB.</dd></div>
     <div><dt>beam cast</dt><dd>Files, folders and web links, with subtitles, a queue and resume.</dd></div>
@@ -649,7 +649,7 @@ beam setup</pre>
       <h3>What it needs</h3>
       <dl>
       <div><dt>Homebrew, the AUR, Nix</dt><dd>Nothing more: they install what Beam needs, casting included.</dd></div>
-      <div><dt>From source</dt><dd>Python 3.11 or newer and a few common packages, listed in <a href="https://github.com/eyadsibai/beam-tv#what-you-need">the README</a>. There is nothing to <code>pip install</code>.</dd></div>
+      <div><dt>From source</dt><dd>Python 3.11 or newer and a few common packages, listed in <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/install.md#what-you-need">the installation guide</a>. There is nothing to <code>pip install</code>.</dd></div>
       <div><dt>Optional</dt><dd>A Sonos, and the wireless screen, each need one more package; Beam tells you which the first time you use them.</dd></div>
       <div><dt>Bar widget</dt><dd>Omarchy 4.6 or newer.</dd></div>
       </dl>
@@ -677,7 +677,7 @@ done. Try: beam status</pre>
 <section class="sec" id="network"><div class="wrap">
   <div class="head">
     <h2>What it does on your network</h2>
-    <p class="lede">The short version of the README's security notes, before you run someone else's code against your TV.</p>
+    <p class="lede">The short version of the <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/configuration.md#security-notes">security notes</a>, before you run someone else's code against your TV.</p>
   </div>
   <dl class="net">
     <div><dt>Keys</dt><dd>Pairing keys, tokens and the Android TV certificate are stored in <code>~/.config/beam/keys/</code>, readable only by you. Anyone with them can control your TV.</dd></div>
@@ -685,7 +685,7 @@ done. Try: beam status</pre>
     <div><dt>Casting</dt><dd>While casting, Beam shares only the video that's playing, at an unguessable address, and only with the TV it's casting to.</dd></div>
     <div><dt>The internet</dt><dd><code>beam devmode</code> talks to LG's developer servers to renew the session. Besides installing, and the few Python libraries Beam downloads the first time you use it, nothing else leaves your LAN except the YouTube and web-video requests you ask for. While the remote window is open and an LG TV is showing YouTube, Beam links to YouTube the way a phone&#39;s cast button does, to show what&#39;s playing and where.</dd></div>
   </dl>
-  <p class="after">CI runs the unit tests, <code>shellcheck</code>, <code>ruff</code>, a QML syntax check, a translation check, and an install and uninstall round-trip. <a href="https://github.com/eyadsibai/beam-tv#security-notes">Read the notes in full</a>, or <a href="https://github.com/eyadsibai/beam-tv">read the code</a>.</p>
+  <p class="after">CI runs the unit tests, <code>shellcheck</code>, <code>ruff</code>, a QML syntax check, a translation check, and an install and uninstall round-trip. <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/configuration.md#security-notes">Read the notes in full</a>, or <a href="https://github.com/eyadsibai/beam-tv">read the code</a>.</p>
 </div></section>
 
 <section class="end"><div class="wrap">
