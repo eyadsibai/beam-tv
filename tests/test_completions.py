@@ -20,15 +20,18 @@ FISH = ROOT / ".config" / "fish" / "completions"
 ZSH = ROOT / ".local" / "share" / "zsh" / "site-functions"
 TOOLS = ["beam", "lgtv", "samsungtv", "androidtv", "cast", "tv-screen", "dlna"]
 # bedroom is the current TV (an Android TV, by an alias), living_room an LG, box casting
-# only, and office a Samsung that only the learned file knows
+# only, kitchen a Chromecast, and office a Samsung that only the learned file knows
 CONFIG = """BEAM_TV=bedroom
 BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"
 export BEAM_TV_bedroom="android 192.168.1.31"
 BEAM_TV_box="other 192.168.1.40"
+BEAM_TV_kitchen="chromecast 192.168.1.45"
 BEAM_SONOS_arc=192.168.1.50
 """
 LEARNED = 'BEAM_TV_office="tizen 192.168.1.60"\n'
-TVS = {"living_room", "bedroom", "box", "office"}
+TVS = {"living_room", "bedroom", "box", "kitchen", "office"}
+# beam tv on a Chromecast: beam's own wrapper
+CHROMECAST = {"status", "host", "on", "vol", "volume", "mute", "unmute", "play", "pause", "stop", "youtube", "cast"}
 # Where `beam tv <Tab>` lands: a command only that kind of TV has
 ONLY = {"lg": "notify", "samsung": "find", "androidtv": "next", "dlna": "volume"}
 ZSH_BIN = shutil.which("zsh")
@@ -117,6 +120,8 @@ class Completions(unittest.TestCase):
                 got = complete(line)
                 self.assertIn(ONLY[kind], got)
                 self.assertFalse(got & (set(ONLY.values()) - {ONLY[kind]}), got)
+        self.assertEqual(complete("beam -t kitchen tv "), CHROMECAST)
+        self.assertEqual(complete("beam -t kitchen tv vol "), {"up", "down"})
         self.assertLessEqual({"VOLUMEUP", "VOLUMEDOWN"}, complete("beam tv key VOL"))
         self.assertEqual(complete("beam screen audio "), {"tv", "local", "toggle"})
         self.assertEqual(complete("cast play --"), {"--transcode", "--no-subs", "--folder"})

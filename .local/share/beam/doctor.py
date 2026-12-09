@@ -25,7 +25,7 @@ import tvcommon  # noqa: E402
 
 TIMEOUT = 1.5  # seconds per network check
 # The ports each kind of TV answers on while it's on (the first that answers wins)
-TV_PORTS = {"lg": (3001, 3000), "samsung": (8002, 8001), "androidtv": (6466,)}
+TV_PORTS = {"lg": (3001, 3000), "samsung": (8002, 8001), "androidtv": (6466,), "chromecast": (8009,)}
 SONOS_PORT = 1400
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
 MARKS = {OK: "✓", WARN: "!", FAIL: "✗", SKIP: "-"}
@@ -146,8 +146,8 @@ def check_config(r):
                 fix += "; BEAM_TV is set in the environment or by -t"
             r.add("config", FAIL, "commands go to", str(e).strip("'"), fix)
     for name, tv in tvs.items():
-        if tv.get("kind") not in ("lg", "samsung", "androidtv", "dlna"):
-            r.add("config", FAIL, name, f"unknown kind {tv.get('kind')!r}", "use lg, samsung, androidtv or dlna")
+        if tv.get("kind") not in ("lg", "samsung", "androidtv", "chromecast", "dlna"):
+            r.add("config", FAIL, name, f"unknown kind {tv.get('kind')!r}", "use lg, samsung, androidtv, chromecast or dlna")
         elif not tv.get("host"):
             r.add("config", FAIL, name, "no address", "beam setup")
         if tv.get("sonos") and tv["sonos"] not in spk:
@@ -198,12 +198,18 @@ def check_tv(r, tv, answered):
         return
     if any(answered.get((host, p)) for p in TV_PORTS[kind]):
         r.add(group, OK, "answers", host)
+    elif kind == "chromecast":  # no standby to wake it from: it's off with its TV
+        r.add(group, WARN, "answers", f"{host} doesn't answer: its TV is off, or it has a new address",
+              "turn its TV on; if it is, beam setup finds its new address")
+        return
     elif tv.get("mac"):
         r.add(group, WARN, "answers", f"{host} doesn't answer: off, asleep or a new address",
               f"beam -t {name} tv on   (wakes it); if it's on, beam setup finds its new address")
     else:
         r.add(group, FAIL, "answers", f"{host} doesn't answer, and with no MAC address Beam can't wake it",
               "turn the TV on, then: beam setup   (saves its address and MAC)")
+        return
+    if kind == "chromecast":
         return
     if not tv.get("mac"):
         r.add(group, WARN, "can be woken", "no MAC address saved, so `beam tv on` can't wake it from standby",

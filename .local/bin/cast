@@ -25,6 +25,11 @@ through yt-dlp. A subtitle file next to a video (movie.srt, movie.en.srt, .ass, 
 a text subtitle track inside it, is sent along. The position of every video is remembered,
 and playing it again continues from there.
 
+TVs are sent videos over DLNA, or over Google Cast when the TV is a Chromecast (kind chromecast)
+or its line says cast= (an Android/Google TV with Chromecast built-in; `beam setup` adds it).
+Cast devices get MP4 (H.264, AAC) or WebM as they are and the rest converted into an MP4
+stream, subtitles as WebVTT, and YouTube links in their own YouTube app.
+
 A background service (`cast daemon`) owns the TV; any command starts it, and one that
 starts playing moves it to the TV that command means (`beam -t NAME cast ...`). It listens on
 TCP $DLNA_PORT (default 8765), the port `beam firewall` opens for the TV.
@@ -49,6 +54,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
 from importlib.machinery import SourceFileLoader
 from xml.sax.saxutils import escape
 
@@ -66,6 +72,8 @@ AVT = dlna.AVT
 PORT = int(tvcommon.setting("DLNA_PORT", "8765"))
 DEBUG = os.environ.get("CAST_DEBUG", "") not in ("", "0")
 STREAM_MIME = "video/x-matroska"  # what transcoded streams are sent as
+CAST_STREAM_MIME = "video/mp4"    # ... and to a Google Cast device: fragmented MP4, which it plays as it arrives
+CHROMECAST = os.path.join(HERE, "..", "share", "beam", "chromecast.py")  # the Google Cast side (pychromecast)
 RUNTIME = tvcommon.runtime_dir("cast")
 SOCK = os.path.join(RUNTIME, "control.sock")
 STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "cast")
@@ -81,6 +89,11 @@ DIRECT_VIDEO = {"h264", "hevc", "vp9"}
 DIRECT_AUDIO = {"aac", "ac3", "eac3", "mp3", "opus", "vorbis", "mp2"}
 TS_AUDIO = {"aac", "ac3", "eac3", "mp3", "mp2"}  # audio the TV plays when copied into the stream
 TEXT_SUBS = {"subrip", "ass", "ssa", "webvtt", "mov_text", "text"}
+# What Google's Default Media Receiver plays as it is (every Chromecast; newer ones play more).
+CAST_DIRECT = {".mp4": ({"h264"}, {"aac", "mp3"}), ".m4v": ({"h264"}, {"aac", "mp3"}),
+               ".mov": ({"h264"}, {"aac", "mp3"}), ".webm": ({"vp8", "vp9"}, {"opus", "vorbis"})}
+CAST_AUDIO = {"aac", "mp3"}  # audio copied into a converted MP4 stream as it is
+NO_CAST = ("", "0", "no", "off", "false", "dlna")  # cast= values that mean: use DLNA after all
 RESUME_MIN, RESUME_TAIL = 30, 60  # resume only past 30s and more than 60s before the end
 WATCH_SEND_TIMEOUT = 2  # seconds a watcher may take to read a state line before it's dropped
 
@@ -190,6 +203,20 @@ def tv_target():
     return name, tv_host(name)
 
 
+def tv_via(name):
+    """How videos reach the TV called `name`: "chromecast" (Google Cast) for a Chromecast, or a TV
+    whose line has cast= (an Android/Google TV with Chromecast built-in); else "dlna"."""
+    try:
+        tv = tvcommon.resolve_tv(name or None)
+    except (LookupError, OSError):
+        tv = None
+    if not tv:
+        return "dlna"
+    if tv.get("kind") == "chromecast" or (tv.get("cast") or "").lower() not in NO_CAST:
+        return "chromecast"
+    return "dlna"
+
+
 def probe(path):
     r = run(["ffprobe", "-v", "error", "-show_entries",
              "format=duration,format_name:stream=index,codec_type,codec_name,pix_fmt:stream_tags=language,title"
@@ -208,6 +235,19 @@ def direct_ok(info):
         not (v.get("codec_name") == "h264" and "10" in (v.get("pix_fmt") or ""))
     audio_ok = a is None or a.get("codec_name") in DIRECT_AUDIO
     return any(fmt.startswith(c) for c in DIRECT_CONTAINERS) and video_ok and audio_ok, v, a
+
+
+def cast_direct_ok(info, path):
+    """(plays as it is on a Cast device, video stream, audio stream). By the file's extension as well:
+    ffprobe calls WebM and Matroska both "matroska,webm"."""
+    _, v, a = direct_ok(info)
+    rule = CAST_DIRECT.get(os.path.splitext(path)[1].lower())
+    if not rule or v is None:
+        return False, v, a
+    fmt = info.get("format", {}).get("format_name", "")
+    ok = (fmt.startswith("mov,mp4") or fmt.startswith("matroska")) and v.get("codec_name") in rule[0] and \
+        "10" not in (v.get("pix_fmt") or "") and (a is None or a.get("codec_name") in rule[1])
+    return ok, v, a
 
 
 _hw_lock = threading.Lock()
@@ -269,16 +309,19 @@ def hw_encoder():
         return found
 
 
-def video_plan(v, force=False):
-    """ffmpeg input/output video flags for the stream: copy H.264/HEVC as is, else GPU encode (with CPU fallback)."""
+def video_plan(v, force=False, h264=False):
+    """ffmpeg input/output video flags for the stream: copy H.264/HEVC as is, else GPU encode (with CPU fallback).
+    h264: H.264 only (for a Google Cast device: not every one plays HEVC), 8-bit, up to 1080p."""
     codec, pix = (v or {}).get("codec_name"), (v or {}).get("pix_fmt") or ""
-    if not force and (codec == "hevc" or codec == "h264" and "10" not in pix):
+    if not force and (codec == "hevc" and not h264 or codec == "h264" and "10" not in pix):
         return {"pre": [], "vargs": ["-c:v", "copy"], "fallback": None}
     sw = sw_video_args()
     hw = hw_encoder()
     if not hw:
         return {"pre": [], "vargs": sw, "fallback": None}
     kind, enc, dev = hw
+    if h264:
+        enc, pix = enc.replace("hevc_", "h264_"), ""
     is_hevc = enc.startswith("hevc_")
     ten_bit = is_hevc and ("10" in pix or "12" in pix)
     max_w = 3840 if is_hevc else 1920
@@ -300,10 +343,19 @@ def video_plan(v, force=False):
     return {"pre": [], "vargs": vargs, "fallback": sw}
 
 
-def audio_args(a, force=False):
-    if a and not force and a.get("codec_name") in TS_AUDIO:
+def audio_args(a, force=False, keep=TS_AUDIO):
+    if a and not force and a.get("codec_name") in keep:
         return ["-c:a", "copy"]
     return ["-c:a", "aac", "-b:a", "320k"]
+
+
+def srt_to_vtt(data):
+    """SubRip -> WebVTT, which Google Cast devices take: a header and dots for the milliseconds' commas."""
+    text = data.decode("utf-8-sig", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+    if text.lstrip().startswith("WEBVTT"):
+        return text.encode()
+    text = re.sub(r"(\d{1,2}:\d\d:\d\d),(\d{1,3})", r"\1.\2", text)
+    return ("WEBVTT\n\n" + text).encode()
 
 
 def find_subs(path, info, tmpdir):
@@ -357,6 +409,136 @@ def resolve_link(url):
             "live": bool(j.get("is_live")), "inputs": inputs, "v": v, "a": a}
 
 
+def youtube_video(src):
+    """The YouTube video id in a link, or None for any other link."""
+    try:
+        return tvcommon.parse_youtube_id(src) if re.search(r"(?i)^https?://([\w-]+\.)*(youtube\.com|youtu\.be)/", src) \
+            else None
+    except ValueError:
+        return None
+
+
+def youtube_title(video_id):
+    """A YouTube video's title from its oEmbed page, or "" (it's only for showing)."""
+    url = "https://www.youtube.com/oembed?format=json&url=" + urllib.parse.quote(f"https://www.youtube.com/watch?v={video_id}")
+    try:
+        with urllib.request.urlopen(url, timeout=5) as r:  # noqa: S310 - a fixed https address
+            return str(json.loads(r.read(64 * 1024)).get("title") or "")[:300]
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+# ---------- Google Cast: a helper process that holds the connection ----------
+
+class CastError(Exception):
+    """The Cast device didn't do something; the message says what."""
+
+
+class CastLink:
+    """One Google Cast device, through chromecast.py (pychromecast, run by uv) in a process of its
+    own: the cast service stays plain Python. Requests are JSON lines; each waits for its reply."""
+
+    def __init__(self, host, cmd=None, ready_timeout=120):
+        self.host = host
+        self.lock = threading.Lock()
+        self.replies = queue.Queue()
+        self.seq = 0
+        cmd = cmd or ["uv", "run", "-q", "--script", CHROMECAST, "pipe", host]
+        try:
+            self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                         text=True, bufsize=1)
+        except OSError as e:
+            raise CastError(f"can't start the Google Cast helper ({e}); is uv installed?") from None
+        threading.Thread(target=self._read, daemon=True).start()
+        threading.Thread(target=self._drain, daemon=True).start()
+        # The first run fetches pychromecast, so this may take a while once
+        first = self._next(ready_timeout)
+        if not first or not first.get("ready"):
+            self.close()
+            why = (first or {}).get("error") or f"the Cast device at {host} didn't answer"
+            raise CastError(why)
+        self.name = str(first.get("name") or "")
+
+    def _read(self):
+        try:
+            for line in self.proc.stdout:
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(msg, dict):
+                    self.replies.put(msg)
+        except (OSError, ValueError):
+            pass
+        self.replies.put(None)  # the helper is gone
+
+    def _drain(self):
+        """The helper's own messages (pychromecast logs there), into the service's log."""
+        try:
+            for line in self.proc.stderr:
+                if line.strip() and (DEBUG or "Error" in line or "error" in line):
+                    log("chromecast:", line.strip()[:300])
+        except (OSError, ValueError):
+            pass
+
+    def _next(self, timeout):
+        try:
+            msg = self.replies.get(timeout=timeout)
+        except queue.Empty:
+            return None
+        if msg is None:
+            self.replies.put(None)  # stays gone for later calls too
+        return msg
+
+    def alive(self):
+        return self.proc.poll() is None
+
+    def call(self, cmd, timeout=30, **args):
+        """The helper's reply to one request; CastError when it refuses, is silent, or is gone."""
+        with self.lock:
+            if not self.alive():
+                raise CastError("lost the Cast device")
+            self.seq += 1
+            n = self.seq
+            try:
+                self.proc.stdin.write(json.dumps({"id": n, "cmd": cmd, **args}) + "\n")
+                self.proc.stdin.flush()
+            except (OSError, ValueError):
+                raise CastError("lost the Cast device") from None
+            end = time.monotonic() + timeout
+            while True:
+                msg = self._next(max(0.0, end - time.monotonic()))
+                if msg is None:
+                    if self.alive():  # silent: it's stuck, so a later command starts a fresh one
+                        self.close()
+                        raise CastError(f"the Cast device didn't answer {cmd} in {timeout}s")
+                    raise CastError("lost the Cast device")
+                if msg.get("id") == n:  # an earlier request's late reply is skipped
+                    break
+        if msg.get("error"):
+            raise CastError(str(msg["error"]))
+        return msg
+
+    def soft(self, cmd, timeout=30, **args):
+        """call(), but None instead of an exception (like dlna.soap's soft=True)."""
+        try:
+            return self.call(cmd, timeout=timeout, **args)
+        except CastError as e:
+            log(f"cast {cmd}: {e}")
+            return None
+
+    def close(self):
+        if self.proc.poll() is None:
+            try:
+                self.proc.stdin.close()
+            except OSError:
+                pass
+            try:
+                self.proc.wait(3)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+
+
 # ---------- the HTTP side: what the TV fetches ----------
 
 class Media:
@@ -406,6 +588,9 @@ class Media:
                 cmd += ["-ss", str(offset)]
             cmd += ["-i", src]
         cmd += ["-map", "0:v:0", "-map", ("1" if len(s["inputs"]) > 1 else "0") + ":a:0?"]
+        if s.get("mime") == CAST_STREAM_MIME:  # a Google Cast device: MP4 in fragments, playable as they arrive
+            return cmd + vargs + s["aargs"] + ["-f", "mp4", "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+                                               "pipe:1"]
         # Matroska, not MPEG-TS: LG's DLNA player reads a live TS stream but sits in
         # LG_TRANSITIONING and never plays it, while a live Matroska stream starts at once.
         cmd += vargs + s["aargs"] + ["-f", "matroska", "-live", "1", "pipe:1"]
@@ -451,6 +636,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if kind == "subs" and subs_path:
             with open(subs_path, "rb") as f:
                 data = f.read()
+            if self.path.split("?")[0].endswith(".vtt"):  # a Cast device's: WebVTT, fetched by its web player
+                return tvcommon.serve_bytes(self, srt_to_vtt(data), "text/vtt", body=body,
+                                            headers={"Access-Control-Allow-Origin": "*"})
             return tvcommon.serve_bytes(self, data, "text/srt", body=body)
         if kind == "stream" and stream_cfg:
             return self.serve_stream(float((q.get("t") or ["0"])[0]), body, token, stream_cfg, subs_path)
@@ -465,7 +653,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def serve_stream(self, offset, body, token, stream_cfg, subs_path):
         self.send_response(200)
-        self.common_headers(STREAM_MIME, "00", token, subs_path)
+        self.common_headers(stream_cfg.get("mime") or STREAM_MIME, "00", token, subs_path)
         self.send_header("Connection", "close")
         self.end_headers()
         self.close_connection = True
@@ -550,7 +738,10 @@ class Player:
         self.host = None
         self.tv = None            # BEAM_TV for waking the TV, once a client switched to another one
         self.host_ips = frozenset()  # the TV's addresses, when host is a name
-        self.ctrl = None
+        self.via = "dlna"         # how videos reach the TV: dlna, or chromecast (Google Cast)
+        self.ctrl = None          # the TV's player: a DLNA control URL, or a CastLink
+        self.cast_status = {}     # a Cast device's last status
+        self.app_video = None     # in mode "app": the YouTube video its YouTube app plays
         self.my_ip = None
         self.deadline = 0
         self.pending_seek = 0
@@ -576,6 +767,7 @@ class Player:
                 "kind": (cur or {}).get("kind", ""),
                 "position": int(self.position), "duration": int(self.duration or 0),
                 "mode": self.mode, "subtitles": self.has_subs, "resumed_from": int(self.resumed_from),
+                "via": self.via,
                 "queue": [{"title": i.get("title", ""), "src": i["src"], "kind": i.get("kind", "file"),
                            "duration": int(i.get("duration") or 0)} for i in self.items],
             }
@@ -636,12 +828,11 @@ class Player:
             self.save_queue()
         elif cmd == "pause":
             if self.state == "playing" and self.ctrl:
-                dlna.soap(self.ctrl, AVT, "Pause", {"InstanceID": 0}, soft=True)
+                self.tv_pause()
                 self.set_state("paused")
         elif cmd == "resume":
             if self.state == "paused" and self.ctrl:
-                threading.Thread(target=dlna.soap, args=(self.ctrl, AVT, "Play", {"InstanceID": 0, "Speed": 1}),
-                                 kwargs={"timeout": 30, "soft": True}, daemon=True).start()
+                self.tv_play(timeout=30)
                 self.set_state("playing")
             elif self.state in ("idle", "stopped", "error") and self.items:
                 self.start(max(0, self.index), to=to)
@@ -717,21 +908,78 @@ class Player:
         return {"src": src, "kind": "file", "title": os.path.basename(src), "transcode": opts.get("transcode", False),
                 "subs": not opts.get("no_subs")}
 
+    # ----- the TV's player, over DLNA or Google Cast -----
+
+    def casting(self):
+        """Is the TV's player a Google Cast device (else DLNA)?"""
+        return isinstance(self.ctrl, CastLink)
+
+    def tv_stop(self):
+        if self.casting():
+            self.ctrl.soft("stop", timeout=10)
+        else:
+            dlna.soap(self.ctrl, AVT, "Stop", {"InstanceID": 0}, timeout=5, soft=True)
+
+    def tv_pause(self):
+        if self.casting():
+            self.ctrl.soft("pause", timeout=15)
+        else:
+            dlna.soap(self.ctrl, AVT, "Pause", {"InstanceID": 0}, soft=True)
+
+    def tv_play(self, timeout):
+        """Not waited for: LG holds Play ~30s while its player opens, then answers 500 and plays anyway."""
+        if self.casting():
+            target, args, kw = self.ctrl.soft, ("play",), {"timeout": timeout}
+        else:
+            target, args, kw = dlna.soap, (self.ctrl, AVT, "Play", {"InstanceID": 0, "Speed": 1}), \
+                {"timeout": timeout, "soft": True}
+        threading.Thread(target=target, args=args, kwargs=kw, daemon=True).start()
+
+    def tv_seek(self, t):
+        """True when the TV took the seek."""
+        if self.casting():
+            return self.ctrl.soft("seek", timeout=15, t=t) is not None
+        return dlna.soap(self.ctrl, AVT, "Seek", {"InstanceID": 0, "Unit": "REL_TIME", "Target": hms(t)},
+                         soft=True) is not None
+
+    def tv_state(self):
+        """The player's state, in DLNA's words: PLAYING, PAUSED_PLAYBACK, TRANSITIONING, STOPPED, or ? (no answer)."""
+        if not self.casting():
+            return dlna.transport_state(self.ctrl)
+        try:
+            self.cast_status = self.ctrl.call("status", timeout=10)
+        except CastError:
+            self.cast_status = {}
+        return self.cast_status.get("state") or "?"
+
+    def tv_position(self):
+        """(elapsed, total) in seconds, either None when unknown."""
+        if not self.casting():
+            return dlna.position(self.ctrl)
+        st = self.cast_status
+        return st.get("position"), st.get("duration") or None
+
     def halt(self):
         """Stop the TV and whatever we're preparing or streaming."""
         self.gen += 1
         if self.ctrl and self.state in ("starting", "playing", "paused"):
-            dlna.soap(self.ctrl, AVT, "Stop", {"InstanceID": 0}, timeout=5, soft=True)
+            self.tv_stop()
         MEDIA.kill_streams()
 
     def start(self, i, from_start=False, to=None):
-        """Play item i; `to` is the client's opts, which name the TV it means (host, and tv for beam)."""
+        """Play item i; `to` is the client's opts, which name the TV it means (host, and tv for beam;
+        via, when it's sent videos over Google Cast)."""
         self.halt()
-        if to and to.get("host") and to["host"] != self.host:  # another TV: halt() stopped the old one
-            log(f"switching to the TV at {to['host']}")
+        if to and to.get("host") and (to["host"] != self.host or to.get("via", "dlna") != self.via):
+            # another TV (or the same one, now over Google Cast): halt() stopped the old one
+            log(f"switching to the TV at {to['host']}" + (" (Google Cast)" if to.get("via") == "chromecast" else ""))
+            old = self.ctrl
             # Nothing learned about the old TV carries over: its addresses mustn't fetch from us any more.
             self.host, self.tv, self.ctrl, self.my_ip = to["host"], to.get("tv"), None, None
+            self.via = to.get("via", "dlna")
             self.host_ips = frozenset()
+            if isinstance(old, CastLink):
+                threading.Thread(target=old.close, daemon=True).start()
         self.index = i
         self.position, self.duration, self.mode, self.offset = 0, 0, "", 0
         self.resumed_from, self.has_subs, self.seen_playing = 0, False, False
@@ -765,23 +1013,31 @@ class Player:
     def prepare(self, gen, item, from_start):
         try:
             self.ensure_tv(gen)
+            cast = self.via == "chromecast"  # a Google Cast device: H.264 in MP4, YouTube in its app
+            fmt = {"mime": CAST_STREAM_MIME} if cast else {}
+            keep_audio = CAST_AUDIO if cast else TS_AUDIO
             self.cleanup_item_dirs(gen)
             tmpdir = os.path.join(RUNTIME, f"item{gen}")
             os.makedirs(tmpdir, exist_ok=True)
             resume = 0 if from_start else saved_position(item["src"])
-            if item["kind"] == "url":
+            video = youtube_video(item["src"]) if cast and item["kind"] == "url" and not item.get("no_app") \
+                and not item.get("transcode") else None
+            if video:
+                prep = {"mode": "app", "video": video, "duration": 0, "title": youtube_title(video),
+                        "subs": None, "resume": resume}
+            elif item["kind"] == "url":
                 self.note(gen, "Looking up the link…")
                 link = resolve_link(item["src"])
-                vp = video_plan(link["v"], item.get("transcode"))
-                stream = {"inputs": link["inputs"], "live": link["live"],
-                          **vp, "aargs": audio_args(link["a"], item.get("transcode"))}
+                vp = video_plan(link["v"], item.get("transcode"), h264=cast)
+                stream = {"inputs": link["inputs"], "live": link["live"], **fmt,
+                          **vp, "aargs": audio_args(link["a"], item.get("transcode"), keep_audio)}
                 prep = {"mode": "stream", "stream": stream, "duration": link["duration"], "title": link["title"],
                         "subs": None, "resume": 0 if link["live"] else resume}
             else:
                 if not os.path.isfile(item["src"]):
                     raise RuntimeError(f"file is gone: {item['src']}")
                 info = probe(item["src"])
-                ok, v, a = direct_ok(info)
+                ok, v, a = cast_direct_ok(info, item["src"]) if cast else direct_ok(info)
                 dur = float(info.get("format", {}).get("duration") or 0)
                 subs = None
                 if item.get("subs", True):
@@ -790,9 +1046,9 @@ class Player:
                 if ok and not item.get("transcode"):
                     prep = {"mode": "direct", "duration": dur, "subs": subs, "resume": resume}
                 else:
-                    vp = video_plan(v, item.get("transcode"))
-                    stream = {"inputs": [(item["src"], {})], "live": False,
-                              **vp, "aargs": audio_args(a, item.get("transcode"))}
+                    vp = video_plan(v, item.get("transcode"), h264=cast)
+                    stream = {"inputs": [(item["src"], {})], "live": False, **fmt,
+                              **vp, "aargs": audio_args(a, item.get("transcode"), keep_audio)}
                     prep = {"mode": "stream", "stream": stream, "duration": dur, "subs": subs, "resume": resume}
             self.actions.put(("_prepared", gen, prep))
         except Superseded:
@@ -814,16 +1070,21 @@ class Player:
         host, tv, ctrl = self.current(gen)
         if not host:
             name, found = tv_target()
+            via = tv_via(name)
             with self.lock:  # only if no newer command (maybe for another TV) set one meanwhile
                 if gen != self.gen:
                     raise Superseded
                 if not self.host:
-                    self.host = found
+                    self.host, self.via = found, via
                     if self.tv is None:
                         self.tv = name
             host, tv, ctrl = self.current(gen)
             if not host:
                 raise RuntimeError("can't find the TV; set CAST_HOST")
+        if self.via == "chromecast":
+            return self.ensure_cast(gen, host, tv, ctrl)
+        if isinstance(ctrl, CastLink):  # the same TV, no longer over Google Cast
+            ctrl = None
         if ctrl and dlna.soap(ctrl, AVT, "GetTransportInfo", {"InstanceID": 0}, timeout=4, soft=True):
             self.learn_addresses(gen, host, ctrl)  # Superseded if a newer command took over meanwhile
             return
@@ -839,6 +1100,30 @@ class Player:
             time.sleep(3)
             ctrl = dlna.find_service(host, AVT)
         self.learn_addresses(gen, host, ctrl)
+
+    def ensure_cast(self, gen, host, tv, ctrl):
+        """ensure_tv for a Google Cast device: a live connection to it (through the helper)."""
+        if isinstance(ctrl, CastLink) and ctrl.alive() and ctrl.host == host:
+            self.learn_addresses(gen, host, ctrl)
+            return
+        self.note(gen, "Connecting to the Cast device…")
+        try:
+            link = CastLink(host)
+        except CastError:
+            self.current(gen)  # don't wake a TV for a command that's been replaced
+            self.note(gen, "Waking the TV…")
+            env = None if tv is None else {**os.environ, "BEAM_TV": tv}
+            run(["beam", "tv", "on"], timeout=15, env=env)
+            run(["beam", "wait-tv", "45"], timeout=60, env=env)
+            self.current(gen)
+            link = CastLink(host)  # CastError says why, to the person casting
+        try:
+            self.learn_addresses(gen, host, link)
+        except BaseException:
+            link.close()
+            raise
+        if isinstance(ctrl, CastLink) and ctrl is not link:
+            ctrl.close()
 
     def learn_addresses(self, gen, host, ctrl):
         """On every item: this machine's LAN address can change while the daemon runs, and so can the TV's.
@@ -870,6 +1155,7 @@ class Player:
         item["duration"] = int(prep["duration"] or 0)
         self.duration = prep["duration"]
         self.mode = prep["mode"]
+        self.app_video = prep.get("video")
         self.has_subs = bool(prep["subs"])
         token = secrets.token_urlsafe(12)
         MEDIA.set(token, file=item["src"] if self.mode == "direct" else None,
@@ -891,9 +1177,38 @@ class Player:
         if self.mode == "direct":
             return f"{base}/file/{MEDIA.token}/{urllib.parse.quote(os.path.basename(item['src']))}", \
                 MEDIA_MIME.get(os.path.splitext(item["src"])[1].lower(), "video/mp4")
-        return f"{base}/stream/{MEDIA.token}/video.mkv?t={int(self.offset)}&n={time.time_ns() % 10**9}", STREAM_MIME
+        mime = (MEDIA.stream or {}).get("mime") or STREAM_MIME
+        ext = "mp4" if mime == CAST_STREAM_MIME else "mkv"
+        return f"{base}/stream/{MEDIA.token}/video.{ext}?t={int(self.offset)}&n={time.time_ns() % 10**9}", mime
+
+    def cast_load(self, item):
+        """set_uri for a Google Cast device: the video (or a YouTube link, to its YouTube app) and its subtitles."""
+        if self.mode == "app":
+            if self.ctrl.soft("youtube", timeout=30, video=self.app_video) is None:
+                # The YouTube app didn't take it: stream the link as any other
+                MEDIA.kill_streams()
+                self.set_state("preparing", "Streaming the link instead…")
+                threading.Thread(target=self.prepare, args=(self.gen, {**item, "no_app": True}, False),
+                                 daemon=True).start()
+                return False
+            self.grace_until = time.time() + 8
+            return True
+        url, mime = self.media_url(item)
+        subs_url = f"http://{self.my_ip}:{PORT}/subs/{MEDIA.token}/subtitles.vtt" if MEDIA.subs else None
+        start, self.pending_seek = (self.pending_seek, 0) if self.mode == "direct" else (0, self.pending_seek)
+        try:
+            self.ctrl.call("load", timeout=45, url=url, mime=mime, title=item.get("title") or "", subs=subs_url,
+                           start=start, live=bool((MEDIA.stream or {}).get("live")))
+        except CastError as e:
+            MEDIA.kill_streams()
+            self.set_state("error", f"The Cast device refused the video: {e}")
+            return False
+        self.grace_until = time.time() + 8
+        return True
 
     def set_uri(self, item):
+        if self.casting():
+            return self.cast_load(item)
         url, mime = self.media_url(item)
         subs_url = f"http://{self.my_ip}:{PORT}/subs/{MEDIA.token}/subtitles.srt" if MEDIA.subs else None
         pinfo = (f"http-get:*:{mime}:DLNA.ORG_OP={'01' if self.mode == 'direct' else '00'};"
@@ -924,8 +1239,8 @@ class Player:
                 raise ValueError(f"can't read {arg!r} as a time")
         t = max(0, min(t, (self.duration or t + 1) - 3))
         self.position = t
-        if self.mode == "direct":
-            dlna.soap(self.ctrl, AVT, "Seek", {"InstanceID": 0, "Unit": "REL_TIME", "Target": hms(t)}, soft=True)
+        if self.mode in ("direct", "app"):
+            self.tv_seek(t)
             self.grace_until = time.time() + 4
         else:  # a converted stream starts over from the new point
             MEDIA.kill_streams()
@@ -950,7 +1265,7 @@ class Player:
         if self.state not in ("starting", "playing", "paused") or not self.ctrl:
             return
         now = time.time()
-        ts = dlna.transport_state(self.ctrl)
+        ts = self.tv_state()
         if ts == "?":
             self.unknown_polls += 1
             if self.unknown_polls > 30:
@@ -966,12 +1281,14 @@ class Player:
                 if self.pending_seek:
                     t, self.pending_seek = self.pending_seek, 0
                     for _ in range(3):
-                        if dlna.soap(self.ctrl, AVT, "Seek", {"InstanceID": 0, "Unit": "REL_TIME", "Target": hms(t)},
-                                     soft=True) is not None:
+                        if self.tv_seek(t):
                             break
                         time.sleep(1)
                     self.position = t
                     self.grace_until = now + 4
+            elif self.casting() and ts == "STOPPED" and self.cast_status.get("idle_reason") == "ERROR":
+                self.halt()
+                self.set_state("error", "The Cast device couldn't play the video")
             elif now > self.deadline:
                 self.halt()
                 self.set_state("error", "The TV didn't start playing. If it never fetched the video, run: beam firewall")
@@ -983,10 +1300,10 @@ class Player:
             elif ts == "PAUSED_PLAYBACK" and self.state == "playing" and now > self.grace_until:
                 self.set_state("paused")
             if now > self.grace_until:
-                pos, total = dlna.position(self.ctrl)
+                pos, total = self.tv_position()
                 if pos is not None:
                     self.position = self.offset + pos
-                if total and self.mode == "direct":
+                if total and self.mode in ("direct", "app"):
                     self.duration = total
             if now - self.last_save > 10:
                 self.last_save = now
@@ -997,7 +1314,8 @@ class Player:
             if self.idle_polls < 3:
                 return
             near_end = self.duration and self.position >= self.duration - 30
-            if near_end or (self.mode == "stream" and MEDIA.stream_done):
+            finished = self.casting() and self.cast_status.get("idle_reason") == "FINISHED"
+            if near_end or finished or (self.mode == "stream" and MEDIA.stream_done):
                 remember_position(self.items[self.index]["src"], None, 0)
                 if self.index + 1 < len(self.items):
                     self.start(self.index + 1)
@@ -1327,6 +1645,8 @@ def main():
             # Sending no host would play on whichever TV the service has now.
             die(f"can't find the address of the TV {os.environ['BEAM_TV']!r}; is it on? (`beam tvs` lists them)")
         opts.update(host=host, tv=name)
+        if tv_via(name) == "chromecast":
+            opts["via"] = "chromecast"
     as_json = "--json" in args
     if cmd == "status":
         args = []

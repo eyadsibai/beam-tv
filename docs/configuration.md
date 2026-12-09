@@ -9,7 +9,8 @@ Everything lives in one file, `~/.config/beam/config` (shell syntax; see [`examp
 ```sh
 BEAM_TV=living_room                                          # the current TV
 BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"
-BEAM_TV_bedroom="androidtv 192.168.1.31"
+BEAM_TV_bedroom="androidtv 192.168.1.31 cast=01234567-89ab-cdef-0123-456789abcdef"
+BEAM_TV_kitchen="chromecast 192.168.1.32"
 BEAM_SONOS_arc=192.168.1.40
 ```
 
@@ -22,7 +23,7 @@ BEAM_SONOS_arc=192.168.1.40
 | Setting | Default | Meaning |
 |---|---|---|
 | `BEAM_TV` | the first TV | The current TV, by name. In the environment (or `beam -t NAME`), it picks a TV for one command |
-| `BEAM_TV_<name>` | set by `beam setup` | A TV: `<kind> <address> [mac=...] [sonos=<speaker>]`, kind `lg`, `samsung`, `androidtv` or `dlna` (casting only). LG TVs are also found by mDNS if their address changes (when the MAC matches, so another LG TV isn't taken for this one); for others, reserve the TV's IP in your router or run `beam setup` again |
+| `BEAM_TV_<name>` | set by `beam setup` | A TV: `<kind> <address> [mac=...] [sonos=<speaker>] [cast=<id>]`, kind `lg`, `samsung`, `androidtv`, `chromecast` (a Chromecast or Nest display: casting, volume, YouTube) or `dlna` (casting only). `cast=` sends `beam cast` to the TV over Google Cast instead of DLNA; `beam setup` adds it to an Android/Google TV with Chromecast built-in, and `cast=no` goes back to DLNA. LG TVs are also found by mDNS if their address changes (when the MAC matches, so another LG TV isn't taken for this one); for others, reserve the TV's IP in your router or run `beam setup` again |
 | `BEAM_SONOS_<name>` | set by `beam setup` | A Sonos speaker's address |
 | `BEAM_SONOS` | the TV's `sonos=` | Environment only (or `beam -s NAME`): a speaker by name or address for one command |
 | `BEAM_VIDEO_DIRS` | `~/Videos:~/Downloads:~/Movies` | Where the caster looks for videos |
@@ -38,5 +39,6 @@ BEAM_SONOS_arc=192.168.1.40
 - Pairing keys, tokens and the Android TV certificate are stored in `~/.config/beam/keys/`, readable only by you (`0600`, folder `0700`). Anyone with them can control your TV.
 - TVs use self-signed certificates on the LAN, so TLS certificate checks are off for TV connections.
 - While casting, Beam shares only the video that's playing, on port 8765 at an unguessable URL, and answers only the TV it's casting to (and this machine).
+- To a Google Cast device, Beam connects on the device's own port (8009), with [pychromecast](https://github.com/home-assistant-libs/pychromecast), which uv fetches the first time. `beam setup` finds Cast devices with an mDNS question (`_googlecast._tcp`) to each address on your network, and trusts only the address an answer comes from. Subtitles for a Cast device are served as WebVTT that any web page may read (its player needs that), at the same unguessable URL, to the TV only.
 - `beam web` answers only requests that carry its key (from the link it prints, then a cookie on the phone), runs only a fixed list of Beam commands, and can't open or list files on this machine. It's plain HTTP, so anyone who can watch your Wi-Fi traffic could see the key; use it on a network you trust, and `beam web --new-token` if the link leaks: it signs every phone out at once, even from a `beam web` that's already running. A connection that sends nothing, or a partial request, is dropped after 10 seconds.
 - `beam devmode` talks to LG's developer servers to renew the session. Besides installing, and the few Python libraries Beam downloads the first time it needs them, nothing else leaves your LAN except the YouTube and web-video requests you ask for. While the remote window is open and an LG TV is showing YouTube, Beam links to YouTube the way a phone's cast button does, to show what's playing and where.

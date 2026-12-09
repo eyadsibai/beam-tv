@@ -1,11 +1,11 @@
 ---
 name: beam
-description: Control the user's TVs (LG webOS, Samsung Tizen, Android TV / Google TV, DLNA) and Sonos speakers with Beam's `beam` command, on Linux or macOS. Use when the user asks to turn a TV on or off, change its volume, input or app, play YouTube or a video file or link on the TV, run a scene, check what the TV is doing, or use the TV as a wireless screen.
+description: Control the user's TVs (LG webOS, Samsung Tizen, Android TV / Google TV, Chromecast, DLNA) and Sonos speakers with Beam's `beam` command, on Linux or macOS. Use when the user asks to turn a TV on or off, change its volume, input or app, play YouTube or a video file or link on the TV, run a scene, check what the TV is doing, or use the TV as a wireless screen.
 ---
 
 # Beam: drive the user's TVs
 
-Beam is a set of command-line tools on the user's machine. `beam` is the front door; it hands TV commands to the tool for that TV's kind (`lgtv`, `samsungtv`, `androidtv`, `dlna`). Run everything through `beam`, so it works whichever TV is picked.
+Beam is a set of command-line tools on the user's machine. `beam` is the front door; it hands TV commands to the tool for that TV's kind (`lgtv`, `samsungtv`, `androidtv`, `dlna`, or Google Cast for `chromecast`). Run everything through `beam`, so it works whichever TV is picked.
 
 If `beam` isn't on `PATH`, Beam isn't installed: say so and point to https://github.com/eyadsibai/beam-tv#install. Don't install it yourself.
 
@@ -53,7 +53,9 @@ For more on any tool: `beam --help`, `beam tv --help`, `beam cast --help`, `tv-s
 - **LG** (`kind: lg`): everything above, plus `notify "text"` (a toast on the TV), `screen off|on` (blank the panel, keep the sound), `shot FILE` (screenshot to a PNG), `open URL` (the TV browser).
 - **Samsung** (`samsung`): no `notify`, `screen`, `type` or `ytsearch`.
 - **Android TV / Google TV** (`androidtv`): no `notify`, `screen`, `shot`; also `next` and `prev`; `app` also takes a package name or a link.
+- **Chromecast / Nest display** (`chromecast`): casting, volume, mute, `youtube`, and `play`, `pause`, `stop` for whatever plays on it; no power, apps, keys or typing. `beam tv on` only checks that it answers (casting turns its TV on).
 - **DLNA** (`dlna`): casting and volume only.
+- `beam cast` goes over Google Cast to a `chromecast` TV and to an Android TV whose `beam tvs --json` entry has `cast` (an id); otherwise over DLNA. It's the same queue, status and seeking either way.
 
 If a command fails with "isn't available on ..." or "unknown command", tell the user that their TV can't do it. Don't try another tool.
 

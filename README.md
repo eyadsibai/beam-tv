@@ -49,7 +49,7 @@ beam vol 25                      # set the volume (on a Sonos too)
 beam screen extend               # make it a wireless 4K monitor
 ```
 
-Beam runs on any Linux and on macOS. It covers **LG webOS**, **Samsung Tizen** and **Android TV / Google TV** sets (Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield, ...), can cast to any other **DLNA** TV, and sets the volume on a **Sonos** soundbar. [What works on each TV](#will-it-work-with-my-tv).
+Beam runs on any Linux and on macOS. It covers **LG webOS**, **Samsung Tizen** and **Android TV / Google TV** sets (Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield, ...), casts to a **Chromecast**, a Nest display or any other **DLNA** TV, and sets the volume on a **Sonos** soundbar. [What works on each TV](#will-it-work-with-my-tv).
 
 Install with `brew install eyadsibai/tap/beam-tv` on a Mac, `yay -S beam-tv-git` on Arch or `nix profile install github:eyadsibai/beam-tv` with Nix ([other ways](#install)), then `beam setup` finds your TVs in about 3 seconds.
 
@@ -82,11 +82,11 @@ Power, inputs, apps and keys work on LG, Samsung and Android TV, each with a rem
 
 ### Cast files and links, subtitles included
 
-Casting works with most smart TVs, even ones Beam has no remote for, and plays in the background while you work.
+Casting works with most smart TVs, even ones Beam has no remote for, and plays in the background while you work. It speaks DLNA, and Google Cast to a Chromecast, a Nest display, or a Google TV / Android TV with Chromecast built-in.
 
 - **A queue that survives restarts**, and it resumes where you stopped. Control it from any terminal: `beam cast pause`, `beam cast next`, `beam cast status`.
 - **Subtitles** from `.srt` files or the video itself.
-- **Web links**: YouTube and most video sites, not just files.
+- **Web links**: YouTube and most video sites, not just files. On a Google Cast device, YouTube links open in its own YouTube app.
 - **Plays almost any video**: formats TVs commonly can't play are converted as they stream, up to 4K, on your graphics card when it can encode video, and on the processor otherwise. If a file still won't play, `beam cast --transcode` converts it anyway.
 
 <p align="center">
@@ -124,21 +124,21 @@ tv app plex
 
 `beam setup` finds every TV on your network and tells you which of these it gets:
 
-| Feature | LG webOS (2014+) | Samsung Tizen (2016+) | Android TV / Google TV | Other DLNA TVs | Needs |
-|---|---|---|---|---|---|
-| Found automatically by `beam setup` | ✅ | ✅ | ✅ | ✅ | TV on, same network (not a guest network) |
-| Power, inputs, apps, keys, terminal remote | ✅ | ✅ | ✅ | No | Pair once (accept the prompt, or type the code, on the TV) |
-| Volume and mute | ✅ | ✅ | ✅ | Most, while casting | Nothing extra |
-| Turn on from the laptop | ✅ | ✅ | ✅ most models | No | The TV's "Turn on via Wi-Fi / network standby" setting |
-| Typing into the TV's search boxes | ✅ | No | ✅ | No | Nothing extra |
-| Remote window on the Omarchy bar | ✅ (touchpad too) | No | ✅ (keys and typing) | No | Omarchy |
-| YouTube playback | ✅ with live position and seeking | ✅ | ✅ | No | Nothing extra |
-| Cast files and web links (`beam cast`) | ✅ | ✅ most models | Many models (Sony, Philips, TCL) | ✅ most models | Comes with the Homebrew, AUR and Nix packages; from source, see [What you need](docs/install.md#what-you-need) |
-| Type on Plex / Prime Video / Shahid's own keyboards (`gridtype`) | ✅ | No | No | No | Layouts tuned to current app versions |
-| See the TV's screen on the laptop (`beam tv shot`, `beam tv peek`) | ✅ | No | No | No | `mpv` for `peek`; protected video shows black |
-| The TV as a wireless screen (`beam screen`) | ✅ | No | No | No | Sunshine on the laptop, Moonlight on the TV ([setup below](docs/wireless-screen.md#the-tv-as-a-wireless-screen)) |
+| Feature | LG webOS (2014+) | Samsung Tizen (2016+) | Android TV / Google TV | Chromecast, Nest displays | Other DLNA TVs | Needs |
+|---|---|---|---|---|---|---|
+| Found automatically by `beam setup` | ✅ | ✅ | ✅ | ✅ | ✅ | TV on, same network (not a guest network) |
+| Power, inputs, apps, keys, terminal remote | ✅ | ✅ | ✅ | No | No | Pair once (accept the prompt, or type the code, on the TV) |
+| Volume and mute | ✅ | ✅ | ✅ | ✅ | Most, while casting | Nothing extra |
+| Turn on from the laptop | ✅ | ✅ | ✅ most models | Casting turns the TV on (HDMI-CEC) | No | The TV's "Turn on via Wi-Fi / network standby" setting |
+| Typing into the TV's search boxes | ✅ | No | ✅ | No | No | Nothing extra |
+| Remote window on the Omarchy bar | ✅ (touchpad too) | No | ✅ (keys and typing) | No | No | Omarchy |
+| YouTube playback | ✅ with live position and seeking | ✅ | ✅ | ✅ in its YouTube app, with position and seeking | No | Nothing extra |
+| Cast files and web links (`beam cast`) | ✅ | ✅ most models | ✅ over Google Cast with Chromecast built-in (most); else DLNA on some (Sony, Philips, TCL) | ✅ over Google Cast | ✅ most models | Comes with the Homebrew, AUR and Nix packages; from source, see [What you need](docs/install.md#what-you-need) |
+| Type on Plex / Prime Video / Shahid's own keyboards (`gridtype`) | ✅ | No | No | No | No | Layouts tuned to current app versions |
+| See the TV's screen on the laptop (`beam tv shot`, `beam tv peek`) | ✅ | No | No | No | No | `mpv` for `peek`; protected video shows black |
+| The TV as a wireless screen (`beam screen`) | ✅ | No | No | No | No | Sunshine on the laptop, Moonlight on the TV ([setup below](docs/wireless-screen.md#the-tv-as-a-wireless-screen)) |
 
-Tested on an LG webOS TV with an Intel Arc laptop on Omarchy; the Android TV support is new. Tried another model? Please [report it](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml), working or not.
+Tested on an LG webOS TV with an Intel Arc laptop on Omarchy; the Android TV and Google Cast support is new. Tried another model? Please [report it](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml), working or not.
 
 ## Install
 

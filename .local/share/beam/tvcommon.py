@@ -6,7 +6,7 @@ and `uv run --script` tools (`lgtv`, `samsungtv`) can import it directly.
 Run as a script, it is the settings helper the shell tools use:
   tvcommon.py env [--tv NAME] [--sonos NAME]   the chosen TV and speaker, as shell lines
   tvcommon.py tvs [--json] | speakers [--json] list them
-  tvcommon.py add-tv NAME KIND HOST [--keep-default] | name-for KIND HOST
+  tvcommon.py add-tv NAME KIND HOST [--keep-default] | name-for KIND HOST | tv-set NAME cast ID
   tvcommon.py add-sonos NAME HOST | link TV SONOS|none | use TV | forget TV
   tvcommon.py set KEY VALUE | unset KEY | get KEY | slug TEXT [DEFAULT] | migrate
 """
@@ -37,18 +37,21 @@ sys.dont_write_bytecode = True
 #
 #   BEAM_TV=living_room                         the TV commands go to (beam -t NAME for another)
 #   BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=living_room"
-#   BEAM_TV_bedroom="androidtv 192.168.1.31"
+#   BEAM_TV_bedroom="androidtv 192.168.1.31 cast=<id>"
 #   BEAM_SONOS_living_room=192.168.1.40         a speaker; a TV's sonos= sends its volume there
 #
-# A TV is "<kind> <address> [mac=...] [sonos=<speaker>]", kind one of lg, samsung,
-# androidtv, dlna. Pairing keys sit beside the config in keys/, readable only by you,
+# A TV is "<kind> <address> [mac=...] [sonos=<speaker>] [cast=<id>]", kind one of lg, samsung,
+# androidtv, chromecast, dlna. cast= (on an Android/Google TV with Chromecast built-in) sends
+# `beam cast` over Google Cast; cast=no goes back to DLNA. Pairing keys sit beside the config in keys/, readable only by you,
 # one per TV. When the config is read-only (a link from home-manager, say), what the
 # tools learn (a TV's new address, its MAC) goes to ~/.local/state/beam/learned instead,
 # which the config overrides field by field.
 
 TV_KINDS = {"lg": "lg", "lgtv": "lg", "webos": "lg", "samsung": "samsung", "samsungtv": "samsung",
             "tizen": "samsung", "android": "androidtv", "androidtv": "androidtv", "googletv": "androidtv",
-            "dlna": "dlna", "other": "dlna"}
+            "dlna": "dlna", "other": "dlna", "chromecast": "chromecast", "googlecast": "chromecast",
+            "nest": "chromecast"}
+TV_FIELDS = {"cast": re.compile(r"[A-Za-z0-9-]{1,64}")}  # what tv-set may change, and what it takes
 NAME_RE = re.compile(r"[a-z0-9_]+")
 TV_PREFIX, SONOS_PREFIX = "BEAM_TV_", "BEAM_SONOS_"
 
@@ -279,7 +282,7 @@ def resolve_sonos(want=None, tv=None, s=None, only_if_one=False):
 
 
 def tv_brand():
-    """The kind of the current TV: lg, samsung, androidtv or dlna (lg when none is set up)."""
+    """The kind of the current TV: lg, samsung, androidtv, chromecast or dlna (lg when none is set up)."""
     try:
         tv = resolve_tv()
     except LookupError:
@@ -455,6 +458,18 @@ def forget_tv(name):
         rest = list(tvs(s))
         save_setting("BEAM_TV", rest[0] if rest else None)
     return name
+
+
+def set_tv_field(name, key, value):
+    """Set one field of a TV's line (tv-set): only those in TV_FIELDS, with values they take."""
+    tv = tvs()[_pick(name, list(tvs()), "TV")]
+    if key not in TV_FIELDS:
+        raise ValueError(f"a TV has no setting {key!r} to change here ({', '.join(TV_FIELDS)})")
+    if value and not TV_FIELDS[key].fullmatch(value):
+        raise ValueError(f"{key}= takes letters, digits and -, not {value!r}")
+    if tv.get(key) != (value or None):
+        tv[key] = value or None
+        save_tv(tv["name"], tv)
 
 
 def add_sonos(name, host):
@@ -808,10 +823,12 @@ def parse_byte_range(header, size):
     return "partial", start, end
 
 
-def serve_bytes(handler, data, content_type, body=True):
+def serve_bytes(handler, data, content_type, body=True, headers=None):
     handler.send_response(200)
     handler.send_header("Content-Type", content_type)
     handler.send_header("Content-Length", str(len(data)))
+    for k, v in (headers or {}).items():
+        handler.send_header(k, v)
     handler.end_headers()
     if body:
         try:
@@ -900,7 +917,7 @@ def _main(argv):
             if args:
                 print(json.dumps(rows))
             for t in [] if args else rows:
-                extra = "  ".join(f"{k}={t[k]}" for k in ("mac", "sonos") if t.get(k))
+                extra = "  ".join(f"{k}={t[k]}" for k in ("mac", "sonos", "cast") if t.get(k))
                 print(f"{'*' if t['current'] else ' '} {t['name']:<14} {t.get('kind', '?'):<10} {t.get('host', ''):<16} {extra}".rstrip())
         elif cmd == "speakers" and args in ([], ["--json"]):
             rows = [{"name": n, "host": h} for n, h in speakers().items()]
@@ -909,6 +926,8 @@ def _main(argv):
             add_tv(args[0], args[1], args[2], make_default=args[3:] != ["--keep-default"])
         elif cmd == "name-for" and len(args) == 2:
             print(name_for(*args))
+        elif cmd == "tv-set" and len(args) == 3:
+            set_tv_field(*args)
         elif cmd == "add-sonos" and len(args) == 2:
             add_sonos(*args)
         elif cmd == "link" and len(args) == 2:

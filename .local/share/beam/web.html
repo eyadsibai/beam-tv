@@ -265,7 +265,7 @@ function render(s) {
   $("do-search").hidden = !(kind === "lg" || kind === "androidtv");
   $("do-type").hidden = !(kind === "lg" || kind === "androidtv");
   $("foot").textContent = kind === "samsung" ? "Typing and search aren't available on Samsung TVs." :
-    kind === "dlna" ? "This TV takes casting only." : "";
+    kind === "dlna" || kind === "chromecast" ? "This TV takes casting only." : "";
 }
 
 async function poll() {

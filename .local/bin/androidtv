@@ -30,7 +30,8 @@ uses: no developer mode, no ADB. Pair once; the TV shows a code to type here.
   androidtv remote             interactive remote in this terminal
   androidtv pipe               one connection driven from stdin, for the bar widget:
                                key NAME · text STR · enter · del [N] · wake
-  androidtv cast <file|url>... play videos on the TV (the cast service, DLNA)
+  androidtv cast <file|url>... play videos on the TV (the cast service: Google Cast when the
+                               TV's line has cast=, which beam setup adds; else DLNA)
   androidtv host               print the TV's address
 
 Not available on Android TV: notify, screen, shot, peek, gridtype. Works on the current TV in
