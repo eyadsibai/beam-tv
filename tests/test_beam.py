@@ -2146,6 +2146,42 @@ class AndroidTvTests(unittest.TestCase):
             self.run_cmd(androidtv_mod.cmd_status, [], FakeAndroidRemote(), save)
         save.assert_called_once_with("androidtv", host="192.0.2.30")
 
+    def test_power_goes_through_the_power_key(self):
+        # Google's remote service ignores SLEEP and WAKEUP from a phone remote (found on the
+        # Google TV emulator); POWER toggles, so it's only sent when the state needs changing
+        on, off = FakeAndroidRemote(on=True), FakeAndroidRemote(on=False)
+        self.run_cmd(androidtv_mod.cmd_off, [], on)
+        self.run_cmd(androidtv_mod.cmd_off, [], off)
+        self.assertEqual((on.keys, off.keys), (["POWER"], []))
+        on.keys.clear()
+        with mock.patch.dict(os.environ):
+            os.environ.pop("ANDROIDTV_HOST", None)
+            self.run_cmd(androidtv_mod.cmd_on, [], on)
+            self.run_cmd(androidtv_mod.cmd_on, [], off)
+        self.assertEqual((on.keys, off.keys), ([], ["POWER"]))
+
+    def test_a_link_the_tv_refuses_fails(self):
+        # the TV answers a launch it can't do with an error message, which androidtvremote2 logs
+        class Refusing(FakeAndroidRemote):
+            def send_launch_app_command(self, link):
+                super().send_launch_app_command(link)
+                androidtv_mod.logging.getLogger("androidtvremote2").error(
+                    "Received an error from the device: %s", f'remote_app_link_launch_request {{ app_link: "{link}" }}')
+
+        fake = Refusing()
+        lib = androidtv_mod.logging.getLogger("androidtvremote2")
+        with mock.patch.object(lib, "handlers", [androidtv_mod.DEVICE_ERRORS]), \
+                mock.patch.object(lib, "propagate", False), self.assertRaises(SystemExit) as cm:
+            self.run_cmd(androidtv_mod.cmd_app, ["netflix"], fake)
+        self.assertIn("couldn't open com.netflix.ninja", str(cm.exception.code))
+        self.assertIn("Play Store", str(cm.exception.code))
+        self.assertEqual(androidtv_mod.DEVICE_ERRORS.seen, [])
+
+    def test_settings_opens_with_its_key(self):
+        fake = FakeAndroidRemote()
+        self.run_cmd(androidtv_mod.cmd_app, ["settings"], fake)
+        self.assertEqual((fake.keys, fake.launched), (["SETTINGS"], []))
+
     def test_ports_from_the_config_line(self):
         conf = {"host": "127.0.0.1", "api_port": "16466", "pair_port": "16467"}
         with mock.patch.object(androidtv_mod.tvcommon, "tv_conf", return_value=conf):

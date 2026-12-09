@@ -71,6 +71,9 @@ KNOWN_APPS = {
     "Settings": "com.android.tv.settings",
 }
 
+# Apps a remote key opens: Settings isn't a Play Store app, so a launch link for it fails
+KEY_APPS = {"com.android.tv.settings": "SETTINGS"}
+
 # The key names lgtv and samsungtv take (and the bar remote sends), as Android key codes
 KEYS = {
     "UP": "DPAD_UP", "DOWN": "DPAD_DOWN", "LEFT": "DPAD_LEFT", "RIGHT": "DPAD_RIGHT",
@@ -170,9 +173,28 @@ def is_loopback(h):
         return False
 
 
+class DeviceErrors(logging.Handler):
+    """What the TV refuses (a link it can't open, say). androidtvremote2 only logs these, so
+    they're collected here, to say so in our own words instead of printing its log line."""
+
+    def __init__(self):
+        super().__init__(logging.ERROR)
+        self.seen = []
+
+    def emit(self, record):
+        self.seen.append(record.getMessage())
+
+
+DEVICE_ERRORS = DeviceErrors()
+
+
 def remote(h=None):
     from androidtvremote2 import AndroidTVRemote
     logging.disable(logging.WARNING)
+    lib = logging.getLogger("androidtvremote2")
+    if DEVICE_ERRORS not in lib.handlers:
+        lib.addHandler(DEVICE_ERRORS)
+        lib.propagate = False
     h = h or host()
     return AndroidTVRemote(CLIENT_NAME, str(CERT), str(KEY), h, **ports(h))
 
@@ -210,6 +232,27 @@ class TV:
     async def __aexit__(self, *exc):
         await asyncio.sleep(0.15)  # let the last key presses go out
         self.r.disconnect()
+        for err in DEVICE_ERRORS.seen:
+            print(f"androidtv: the TV reported an error: {err}", file=sys.stderr)
+        DEVICE_ERRORS.seen.clear()
+
+    async def launch(self, link, what=None):
+        """Open an app or link, and fail like the other commands if the TV says it can't. The
+        TV only answers when it can't, so this waits a moment for that."""
+        DEVICE_ERRORS.seen.clear()
+        self.r.send_launch_app_command(link)
+        for _ in range(20):  # a second
+            if any("app_link_launch" in e for e in DEVICE_ERRORS.seen):
+                DEVICE_ERRORS.seen.clear()
+                hint = ("; Android TV opens apps by package through the Play Store, so it has to be "
+                        "there and know the app" if "://" not in link or link.startswith("market:") else "")
+                die(f"the TV couldn't open {what or link}{hint}")
+            await asyncio.sleep(0.05)
+
+    def power_toggle(self):
+        """Standby or wake. The TV's remote service ignores SLEEP and WAKEUP from a phone remote
+        (checked on Google's Google TV emulator); POWER is what Google's own remote sends."""
+        self.key("POWER")
 
     def key(self, name, direction="SHORT"):
         """Press a key; ValueError for a name Android doesn't know."""
@@ -290,7 +333,7 @@ async def cmd_on(args):
     try:
         async with TV() as tv:
             if not tv.r.is_on:
-                tv.key("WAKEUP")
+                tv.power_toggle()
             print("on")
             return
     except Unreachable:
@@ -310,7 +353,7 @@ async def cmd_on(args):
 async def cmd_off(args):
     async with TV() as tv:
         if tv.r.is_on:
-            tv.key("SLEEP")
+            tv.power_toggle()
 
 
 async def cmd_vol(args):
@@ -368,14 +411,17 @@ async def cmd_app(args):
     except ValueError as e:
         die(str(e))
     async with TV() as tv:
-        tv.r.send_launch_app_command(app)
+        if app in KEY_APPS:
+            tv.key(KEY_APPS[app])
+        else:
+            await tv.launch(app)
 
 
 async def cmd_open(args):
     if not args:
         die("usage: androidtv open <url>")
     async with TV() as tv:
-        tv.r.send_launch_app_command(args[0])
+        await tv.launch(args[0])
 
 
 async def cmd_youtube(args):
@@ -386,7 +432,7 @@ async def cmd_youtube(args):
     except ValueError as e:
         die(str(e))
     async with TV() as tv:
-        tv.r.send_launch_app_command(link)
+        await tv.launch(link, "the YouTube link")
 
 
 async def cmd_key(args):
@@ -505,7 +551,7 @@ async def cmd_pipe(args):
                     for _ in range(max(1, int(rest or 1))):
                         tv.key("DEL")
                 elif cmd == "wake" and not tv.r.is_on:
-                    tv.key("WAKEUP")
+                    tv.power_toggle()
                 # move, click, scroll and seek: no pointer or playback position on Android TV
             except Exception as e:  # one bad line mustn't end the session
                 print(f"androidtv pipe: {cmd}: {e}", file=sys.stderr, flush=True)

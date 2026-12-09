@@ -20,6 +20,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 BIN = ROOT / ".local" / "bin"
 EMULATOR = ROOT / "scripts" / "android-tv-emulator"
 LOCAL = {"127.0.0.1", "localhost", "::1"}
+SETTINGS = "com.android.tv.settings"
+YOUTUBE = "com.google.android.youtube.tv"
 
 
 def run(argv, env, timeout=60, input=None, check=True):
@@ -77,11 +79,22 @@ def shell(cmd, timeout=30):
     return adb("shell", cmd, timeout=timeout)
 
 
-def resumed():
-    """The package of the activity in front, from the activity manager."""
+def front():
+    """The activity in front ("package/.Activity"), from the activity manager."""
     out = shell("dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity|ResumedActivity:'")
-    m = re.search(r"\{\S+ \S+ ([\w.]+)/", out)
+    m = re.search(r"\{\S+ \S+ ([\w.]+/[\w.$]+)", out)
     return m.group(1) if m else ""
+
+
+def resumed():
+    """The package of the activity in front."""
+    return front().partition("/")[0]
+
+
+def open_settings():
+    """Settings in front, opened over adb (a setup step, not what's tested)."""
+    shell("am start -a android.settings.SETTINGS")
+    wait_until("Settings in front", lambda: resumed() == SETTINGS)
 
 
 def installed(pkg):
@@ -120,7 +133,7 @@ def wakefulness():
 
 def home():
     shell("input keyevent KEYCODE_HOME")
-    wait_until("the home screen", lambda: resumed() and resumed() != "com.android.tv.settings")
+    wait_until("the home screen", lambda: "launcher" in front().lower() or "home" in front().lower())
 
 
 class Live:
@@ -184,35 +197,72 @@ def paired(env):
 
 
 def test_status(paired):
-    out = atv(paired, "status").stdout
+    # Right after pairing the TV can take a moment to say which app is in front
+    out = wait_until("status with the app in front",
+                     lambda: not re.search(r"^app: +\?$", o := atv(paired, "status").stdout, re.M) and o)
+    assert re.search(r"^tv: +.+$", out, re.M), out
     assert re.search(r"^power: +Active$", out, re.M), out
     assert re.search(r"^app: +[\w.]+$", out, re.M), out
     assert re.search(r"^volume: +\d+", out, re.M), out
 
 
 def test_keys_move_focus_and_change_activity(paired):
-    atv(paired, "app", "Settings")
-    wait_until("Settings in front", lambda: resumed() == "com.android.tv.settings")
+    open_settings()
     before = wait_until("a focused view in Settings", focused)
     atv(paired, "key", "DOWN")
-    wait_until("the focus to move down", lambda: (f := focused()) and f != before)
+    wait_until("DOWN to move the focus", lambda: (f := focused()) and f != before)
+    atv(paired, "key", "UP")
+    wait_until("UP to move it back", lambda: focused() == before)
     atv(paired, "key", "BACK")
-    wait_until("BACK to leave Settings", lambda: resumed() != "com.android.tv.settings")
-    atv(paired, "app", "Settings")
-    wait_until("Settings in front again", lambda: resumed() == "com.android.tv.settings")
+    wait_until("BACK to leave Settings", lambda: resumed() not in ("", SETTINGS))
+    open_settings()
     atv(paired, "key", "HOME")
-    wait_until("HOME to leave Settings", lambda: resumed() not in ("", "com.android.tv.settings"))
+    wait_until("HOME to leave Settings", lambda: resumed() not in ("", SETTINGS))
+
+
+def play_store_launches():
+    """Can the TV open an app by package? It hands market://launch links to the Play Store."""
+    out = shell("pm resolve-activity --brief -a android.intent.action.VIEW -d 'market://launch?id=" + YOUTUBE + "'")
+    return "com.android.vending/" in out
 
 
 def test_app_by_name(paired):
-    name, pkg = ("YouTube", "com.google.android.youtube.tv") if installed("com.google.android.youtube.tv") \
-        else ("Settings", "com.android.tv.settings")
+    if not installed(YOUTUBE):
+        pytest.skip("YouTube isn't installed in this image")
+    if not wait_until_or_none(play_store_launches, timeout=120):
+        pytest.skip("the Play Store doesn't take market://launch links on this emulator yet")
     home()
-    atv(paired, "app", name.lower())
-    wait_until(f"{pkg} in front", lambda: resumed() == pkg, timeout=30)
-    out = wait_until("status to report it", lambda: pkg in (o := atv(paired, "status").stdout) and o)
-    assert pkg in out
+    atv(paired, "app", "youtube")
+    wait_until("YouTube in front", lambda: resumed() == YOUTUBE, timeout=30)
+    wait_until("status to report it", lambda: YOUTUBE in atv(paired, "status").stdout)
     home()
+
+
+def test_app_settings_opens_the_settings(paired):
+    home()
+    atv(paired, "app", "settings")
+    # Google TV's settings panel (the launcher's dashboard), or the full Settings app
+    wait_until("the settings", lambda: "dashboard" in front().lower() or resumed() == SETTINGS)
+    home()
+
+
+def test_an_app_the_tv_cant_open(paired):
+    """An app that isn't there: the Play Store's page for it, or, with no Play Store to take
+    the link, a failure that says so (it used to print the library's log line and exit 0)."""
+    home()
+    r = atv(paired, "app", "com.example.not.installed", check=False)
+    if r.returncode == 0:
+        wait_until("the Play Store", lambda: resumed() == "com.android.vending")
+    else:
+        assert "couldn't open com.example.not.installed" in r.stderr, (r.stdout, r.stderr)
+    home()
+
+
+def wait_until_or_none(fn, timeout=20, every=2):
+    try:
+        return wait_until("it", fn, timeout=timeout, every=every)
+    except AssertionError:
+        return None
 
 
 def test_type_into_a_search_field(paired):
@@ -262,8 +312,7 @@ def test_beam_status_json(paired):
 
 def test_pipe(paired):
     """The bar remote's session: ready, then the power and the app, then keys as they come."""
-    atv(paired, "app", "Settings")
-    wait_until("Settings in front", lambda: resumed() == "com.android.tv.settings")
+    open_settings()
     p = Live([str(BIN / "androidtv"), "pipe"], paired)
 
     def events():
@@ -275,10 +324,10 @@ def test_pipe(paired):
     try:
         p.wait_for("ready", seen(lambda e: e.get("ready")))
         p.wait_for("power Active", seen(lambda e: e.get("power") == "Active"))
-        p.wait_for("app Settings", seen(lambda e: e.get("app") == "com.android.tv.settings"))
+        p.wait_for("app Settings", seen(lambda e: e.get("app") == SETTINGS))
         p.send("key HOME")
-        p.wait_for("another app after HOME", seen(lambda e: e.get("app") not in (None, "com.android.tv.settings")))
-        wait_until("HOME from the pipe", lambda: resumed() != "com.android.tv.settings")
+        p.wait_for("another app after HOME", seen(lambda e: e.get("app") not in (None, SETTINGS)))
+        wait_until("HOME from the pipe", lambda: resumed() != SETTINGS)
     finally:
         rc = p.finish()
     assert rc == 0, p.err
