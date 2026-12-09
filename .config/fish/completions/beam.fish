@@ -122,10 +122,10 @@ end
 # beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
 set -g __beam_cast_cmds play add pause resume toggle seek next prev jump restart remove move clear stop status quit
 
-# beam cast <one of those> ... (and no file by that name, which would play)
+# beam cast <one of those> ...: the command wins even over a file of that name (./name plays it)
 function __beam_cast_sub
     set -l a (__beam_args)
-    test "$a[1]" = cast; and set -q a[2]; and contains -- $a[2] $__beam_cast_cmds; and not test -e $a[2]
+    test "$a[1]" = cast; and set -q a[2]; and contains -- $a[2] $__beam_cast_cmds
 end
 
 complete -c beam -f

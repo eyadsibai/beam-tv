@@ -190,7 +190,7 @@ _beam() {
           while IFS= read -r f; do COMPREPLY+=("$f"); done < <(compgen -f -- "$_beam_cur")
           compopt -o filenames 2>/dev/null
         fi
-      elif [[ " $_beam_beam_cast_cmds " == *" ${COMP_WORDS[i+1]} "* && ! -e ${COMP_WORDS[i+1]} ]]; then
+      elif [[ " $_beam_beam_cast_cmds " == *" ${COMP_WORDS[i+1]} "* ]]; then  # the command wins over a file
         _beam_tool cast $((i + 1))
       elif [[ $_beam_cur == -* ]]; then
         _beam_reply "--transcode --no-subs --folder"

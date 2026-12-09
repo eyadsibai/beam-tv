@@ -4,6 +4,7 @@ talk to. bash is checked by running its completion function, fish with `complete
 and zsh by driving its line editor on a pty (tests/zsh_complete.zsh), when installed."""
 
 import ast
+import contextlib
 import os
 import pathlib
 import re
@@ -72,6 +73,7 @@ class Completions(unittest.TestCase):
         (conf / "scenes" / "morning").write_text("tv on\n")
         (home / "videos").mkdir()
         (home / "videos" / "movie.mkv").write_text("")
+        (home / "videos" / "status").write_text("")
         cls.videos = home / "videos"
         cls.env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home / "config"),
                    "XDG_STATE_HOME": str(home / "state"), "PATH": f"{BIN}{os.pathsep}{os.environ['PATH']}"}
@@ -125,6 +127,9 @@ class Completions(unittest.TestCase):
         self.assertEqual(complete("beam cast --"), {"--transcode", "--no-subs", "--folder"})
         self.assertEqual(complete("beam cast play --"), {"--transcode", "--no-subs", "--folder"})
         self.assertEqual(complete("beam -t box cast status --"), {"--json"})
+        # A file named like a queue command doesn't change that: beam runs the command
+        with contextlib.chdir(self.videos):
+            self.assertEqual(complete("beam -t box cast status --"), {"--json"})
         self.assertEqual(complete("lgtv vol "), {"up", "down"})
         self.assertEqual(complete("lgtv gridtype --"), {"--replace"})
         self.assertFalse(complete("lgtv gridtype hello --"))

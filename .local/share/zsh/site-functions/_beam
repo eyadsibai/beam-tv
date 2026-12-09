@@ -216,7 +216,7 @@ _beam_main() {
       elif (( n == 1 )); then
         _describe -t commands 'cast command' queue
         _files
-      elif (( ${names[(Ie)$words[i+1]]} )) && [[ ! -e $words[i+1] ]]; then
+      elif (( ${names[(Ie)$words[i+1]]} )); then  # the command wins over a file of its name
         words=(cast ${words[i+1,-1]})
         (( CURRENT -= i - 1 ))
         _beam_tool cast
