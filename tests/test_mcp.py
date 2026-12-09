@@ -266,7 +266,7 @@ class StubBeamTests(Scratch):
     # ---- tools/list ----
     def test_tools_list_names_schemas_and_annotations(self):
         tools = {t["name"]: t for t in self.c.request("tools/list")["result"]["tools"]}
-        self.assertEqual(list(tools), ["status", "list_tvs", "list_speakers", "power", "volume", "open_app",
+        self.assertEqual(list(tools), ["status", "list_tvs", "list_speakers", "power_on", "power_off", "volume", "open_app",
                                        "press_key", "type_text", "run_scene", "cast", "cast_control",
                                        "youtube_search", "youtube_play"])
         for name, t in tools.items():
@@ -282,10 +282,17 @@ class StubBeamTests(Scratch):
         ann = {n: t["annotations"] for n, t in tools.items()}
         for name in ("status", "list_tvs", "list_speakers", "youtube_search"):
             self.assertIs(ann[name]["readOnlyHint"], True, name)
-        for name in ("power", "run_scene"):   # what the skill asks about first: clients confirm
+        for name in ("power_off", "run_scene"):   # what the skill asks about first: clients confirm
             self.assertIs(ann[name]["readOnlyHint"], False)
             self.assertIs(ann[name]["destructiveHint"], True, name)
-        self.assertIs(ann["power"]["idempotentHint"], True)
+        # everything else that changes something doesn't make clients ask
+        for name in ("power_on", "volume", "open_app", "press_key", "type_text", "cast", "cast_control",
+                     "youtube_play"):
+            self.assertIs(ann[name]["readOnlyHint"], False)
+            self.assertIs(ann[name]["destructiveHint"], False, name)
+        self.assertIs(ann["power_on"]["idempotentHint"], True)
+        self.assertIs(ann["power_off"]["idempotentHint"], True)
+        self.assertIs(ann["cast"]["openWorldHint"], True)
         self.assertIs(ann["volume"]["destructiveHint"], False)
         self.assertIs(ann["youtube_search"]["openWorldHint"], True)
         self.assertNotIn("POWER", tools["press_key"]["inputSchema"]["properties"]["keys"]["items"]["enum"])
@@ -302,9 +309,10 @@ class StubBeamTests(Scratch):
             ("status", {}, [b, "status", "--json"]),
             ("list_tvs", {}, [b, "tvs", "--json"]),
             ("list_speakers", {}, [b, "speakers", "--json"]),
-            ("power", {"state": "on"}, [b, "tv", "on"]),
-            ("power", {"state": "off", "tv": "bedroom"}, [b, "-t", "bedroom", "tv", "off"]),
-            ("power", {"state": "on", "wait": True}, [b, "wait-tv", "40"]),
+            ("power_on", {}, [b, "tv", "on"]),
+            ("power_on", {"wait": False}, [b, "tv", "on"]),
+            ("power_off", {"tv": "bedroom"}, [b, "-t", "bedroom", "tv", "off"]),
+            ("power_on", {"wait": True}, [b, "wait-tv", "40"]),
             ("volume", {"action": "set", "level": 0}, [b, "vol", "0"]),
             ("volume", {"action": "set", "level": 100}, [b, "vol", "100"]),
             ("volume", {"action": "up"}, [b, "vol", "up"]),
@@ -371,10 +379,9 @@ class StubBeamTests(Scratch):
         cases = [
             ("status", {"nope": 1}, "unknown argument"),
             ("list_tvs", {"tv": "bedroom"}, "unknown argument"),
-            ("power", {}, "state is required"),
-            ("power", {"state": "standby"}, "state must be one of"),
-            ("power", {"state": "on", "wait": "yes"}, "wait must be true or false"),
-            ("power", {"state": "off", "wait": True}, "wait is only for turning on"),
+            ("power_on", {"wait": "yes"}, "wait must be true or false"),
+            ("power_on", {"state": "on"}, "unknown argument 'state'"),
+            ("power_off", {"wait": True}, "unknown argument 'wait'"),
             ("volume", {"action": "set"}, "level goes with action set"),
             ("volume", {"action": "up", "level": 5}, "level goes with action set"),
             ("volume", {"action": "set", "level": 101}, "level must be 0 to 100"),
@@ -462,7 +469,7 @@ class StubBeamTests(Scratch):
         self.stub("beam", STUB_BEAM.replace("{python}", sys.executable).replace(
             'else:\n    print("ok: "', 'elif args == ["tv", "on"]:\n    import time; time.sleep(60)\nelse:\n    print("ok: "'))
         self.c.send({"jsonrpc": "2.0", "id": 77, "method": "tools/call",
-                     "params": {"name": "power", "arguments": {"state": "on", "wait": True}}})
+                     "params": {"name": "power_on", "arguments": {"wait": True}}})
         deadline = time.monotonic() + 20
         while ["tv", "on"] not in self.calls():
             self.assertLess(time.monotonic(), deadline)
@@ -535,7 +542,7 @@ class RealBeamTests(Scratch):
         self.assertEqual(set(tvs), {"living_room", "bedroom"})
         self.assertTrue(tvs["living_room"]["current"])
 
-        r = c.call("power", {"state": "on", "tv": "bedroom"})
+        r = c.call("power_on", {"tv": "bedroom"})
         self.assertFalse(r["isError"], r)
         r = c.call("cast", {"source": str(video), "tv": "bedroom"})
         self.assertFalse(r["isError"], r)

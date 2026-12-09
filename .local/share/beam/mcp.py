@@ -48,7 +48,7 @@ BUILTINS = {"setup", "discover", "tvs", "speakers", "use", "link", "forget", "st
             "vol", "volume", "mute", "unmute", "cast", "seek", "videos", "gui", "screen", "headless",
             "devmode", "wait-tv", "firewall", "scenes", "mpris", "menu", "web", "mcp", "doctor", "help"}
 # Remote keys every kind of TV takes (each tool maps them to its own names). No POWER:
-# turning a TV off goes through the power tool, which clients confirm.
+# turning a TV off goes through power_off, which clients confirm.
 KEYS = ["UP", "DOWN", "LEFT", "RIGHT", "ENTER", "BACK", "HOME", "EXIT", "MENU", "INFO",
         "VOLUMEUP", "VOLUMEDOWN", "MUTE", "CHANNELUP", "CHANNELDOWN", "PLAY", "PAUSE", "STOP",
         "FASTFORWARD", "REWIND", "RED", "GREEN", "YELLOW", "BLUE", *"0123456789"]
@@ -94,12 +94,15 @@ TOOLS = [
     {"name": "list_speakers", "title": "List speakers",
      "description": "The Sonos speakers set up, as JSON: name and host.",
      "inputSchema": NO_ARGS, "annotations": hints(read_only=True)},
-    {"name": "power", "title": "Turn the TV on or off",
-     "description": "Turn the TV on or off. Confirm with the user before turning it off unless they asked for that.",
+    {"name": "power_on", "title": "Turn the TV on",
+     "description": "Turn the TV on, and optionally wait until it answers.",
      "inputSchema": schema({
-         "state": {"type": "string", "enum": ["on", "off"]},
-         "wait": {"type": "boolean", "description": "After turning on, wait (up to 40 s) until the TV answers. Default false."},
-     }, ["state"]),
+         "wait": {"type": "boolean", "description": "Wait (up to 40 s) until the TV answers. Default false."},
+     }),
+     "annotations": hints(idempotent=True)},
+    {"name": "power_off", "title": "Turn the TV off",
+     "description": "Turn the TV off. Confirm with the user first unless they asked for that.",
+     "inputSchema": schema({}),
      "annotations": hints(destructive=True, idempotent=True)},
     {"name": "volume", "title": "Volume",
      "description": "Set the volume (0-100), step it up or down, mute or unmute: the TV's speaker, or the Sonos linked to it.",
@@ -133,7 +136,7 @@ TOOLS = [
      "inputSchema": schema({"source": {"type": "string", "minLength": 1, "maxLength": 4096,
                                        "description": "An absolute path to a video file, or an http(s) link."}},
                            ["source"]),
-     "annotations": hints(destructive=True, open_world=True)},
+     "annotations": hints(open_world=True)},
     {"name": "cast_control", "title": "Control the cast",
      "description": "Control what's being cast and its queue: pause, resume, next, prev, stop, or status (JSON).",
      "inputSchema": schema({"action": {"type": "string",
@@ -152,7 +155,7 @@ TOOLS = [
      "annotations": hints(idempotent=True, open_world=True)},
 ]
 TOOLS_BY_NAME = {t["name"]: t for t in TOOLS}
-TIMEOUTS = {"status": 30, "list_tvs": 15, "list_speakers": 15, "power": 60, "volume": 30, "open_app": 30,
+TIMEOUTS = {"status": 30, "list_tvs": 15, "list_speakers": 15, "power_on": 60, "power_off": 60, "volume": 30, "open_app": 30,
             "press_key": 30, "type_text": 30, "run_scene": 180, "cast": 90, "cast_control": 30,
             "youtube_search": 45, "youtube_play": 60}
 
@@ -357,10 +360,10 @@ def call_tool(beam, name, args, key=None):
         return run("tvs", "--json")
     if name == "list_speakers":
         return run("speakers", "--json")
-    if name == "power":
-        if args.get("wait") and args["state"] == "off":
-            raise BadArgs("wait is only for turning on")
-        r = run("tv", args["state"])
+    if name == "power_off":
+        return run("tv", "off")
+    if name == "power_on":
+        r = run("tv", "on")
         if r.error or not args.get("wait"):
             return r
         w = run("wait-tv", "40", t=50)
