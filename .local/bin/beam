@@ -82,6 +82,9 @@ if [[ -f $LEARNED ]]; then source "$LEARNED"; fi
 # shellcheck source=/dev/null
 if [[ -f $CONF ]]; then source "$CONF"; fi
 set +a
+# The speaker picked by -s or the environment beats the config's, in the beam commands
+# a scene runs too (they read the config again).
+if [[ -n $want_sonos ]]; then export BEAM_SONOS="$want_sonos"; fi
 # The TV and speaker to use, worked out once, in tvcommon.py. BEAM_TV (exported) makes
 # lgtv, samsungtv, androidtv, cast and tv-screen use the same TV.
 resolved="$("${SETTINGS[@]}" env --tv "$want_tv" --sonos "$want_sonos")" || exit 2

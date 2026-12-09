@@ -1,0 +1,24 @@
+# Troubleshooting
+
+Start with `beam doctor`: it checks everything once, without touching the TV, and prints the fix for anything wrong.
+
+| Problem | Try |
+|---|---|
+| `beam setup` finds no TV | The TV must be on (not in standby) and on the same network as this machine: not a guest network, and some mesh/"client isolation" settings hide devices from each other. Try `beam setup <tv ip>` (the IP is in the TV's network settings) |
+| `beam setup` finds the TV but pairing fails | Accept the prompt on the TV within 2 minutes; on LG, "LG Connect Apps" / "Mobile TV On" must be allowed in the TV's network settings. An Android TV shows a code instead: type it in the terminal |
+| `TV at … not reachable` | The TV is off or in deep standby: `beam tv on` (needs Wake-on-LAN enabled in the TV's network settings, and one successful connection so the MAC is known) |
+| `can't find the TV (LGwebOSTV.local)` | Install/start `avahi-daemon`, or run `beam setup <tv-ip>` |
+| Pairing prompt times out | Accept it on the TV within 2 minutes; `beam tv pair` asks again |
+| The TV can't load a cast video | Your firewall blocks the TV: `beam firewall` (ufw), or allow TCP/UDP 8765 from the TV's IP |
+| Video stutters or won't play | `beam cast --transcode <file>`; check `CAST_HWENC` and that `ffmpeg -encoders` lists `hevc_vaapi`/`hevc_nvenc` |
+| `gridtype` presses the wrong keys | The app's letter-grid layout changed; open an issue with a screenshot from `beam tv shot` (the layouts live in `.local/share/beam/lggrid.py`) |
+| Moonlight disappeared from the TV | Developer Mode expired, and the TV removed the apps installed through it: re-enable it in the LG Developer app, [install Moonlight again](wireless-screen.md#one-time-setup-lg) (step 3), then set up [the renewal timer](wireless-screen.md#keeping-lg-developer-mode-alive) |
+| Moonlight shows "Offline" | Sunshine isn't running or is blocked: run `beam screen on` again (it restarts the stream), check `journalctl --user -u tv-sunshine`, and allow Sunshine's ports (TCP 47984, 47989, 48010; UDP 47998–48000) if you run a firewall |
+| Moonlight opens on its app list instead of the desktop | It isn't paired yet ([step 4 of the setup](wireless-screen.md#one-time-setup-lg)), or your Moonlight version is too old to accept launch parameters; update it |
+| The TV is empty in `extend` | That's an extra screen: move a window or workspace onto the `TV` monitor, or use `beam screen mirror` |
+| The TV screen looks blurry or runs at 1080p | `hyprctl monitors` shows the `TV` monitor's mode; a saved monitor profile (hyprmoncfg) for `TV` wins over `TV_SCREEN_MODE`. In Moonlight's settings on the TV, set the resolution to 4K and raise the bitrate |
+| A file was "skipped" by `install.sh` | It already exists (maybe managed by another dotfiles tool); remove it or use `--force` |
+| The widget says the beam command isn't installed | The plugin is there but the commands aren't on the bar's `PATH`: run `install.sh` (or install the AUR package), check `~/.local/bin` is on your `PATH` at login, then right-click the widget |
+| Play/pause on the keyboard went to the TV, not the laptop | The TV had something playing first. Pause it from the TV's player in Omarchy's media widget, or turn off *Media keys control the TV* in the widget's settings |
+
+Still stuck? [Open an issue](https://github.com/eyadsibai/beam-tv/issues/new/choose), or ask in the [discussions](https://github.com/eyadsibai/beam-tv/discussions).
