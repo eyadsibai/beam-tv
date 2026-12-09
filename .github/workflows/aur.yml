@@ -19,7 +19,14 @@ on:
       - ".github/workflows/aur.yml"
   workflow_dispatch:
 
-concurrency: aur
+permissions:
+  contents: read
+
+# Pull requests get a group each, and a newer push cancels the older run. Publishing
+# runs share one group that never cancels, so a queued run can't drop a pending publish.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('aur-pr-{0}', github.event.pull_request.number) || 'aur-publish' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   aur:

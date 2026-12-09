@@ -28,7 +28,6 @@
     "allowMultiple": false,
     "defaultSection": "right",
     "defaults": {
-      "title": "Beam",
       "refreshIntervalSec": 30,
       "hideWhenUnreachable": false,
       "mediaKeys": true

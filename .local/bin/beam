@@ -17,6 +17,8 @@
 #   beam vol [N|up|down]        volume: the TV's speaker, or the Sonos linked to it
 #   beam mute | unmute
 #   beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
+#   beam cast pause|resume|toggle|next|prev|jump <n>|restart|stop|status|quit|...
+#                               control what's being cast and its queue (all: beam cast --help)
 #   beam seek <secs|H:MM:SS>    jump to a point in what's being cast
 #   beam videos                 recent videos to cast, as JSON (for the bar widget)
 #   beam gui                    open the caster window (library, queue, links)
@@ -108,9 +110,21 @@ dlna_tv() {
     vol|volume) shift; dlna volume "$host" "$@" ;;
     mute)   dlna mute "$host" on ;;
     unmute) dlna mute "$host" off ;;
-    cast)   shift; cast play "$@" ;;
+    cast)   shift; cast_cmd "$@" ;;
     *) die "$BEAM_TV is set up for casting only (kind dlna): beam cast, vol, mute work; '${1:-}' doesn't" ;;
   esac
+}
+
+# beam cast FILE... plays; beam cast pause, next, status, ... are cast's own commands for
+# what's playing and the queue. The command always wins, so a stray file called `pause`
+# can't replace the queue; cast a video called `next` as ./next.
+cast_cmd() {
+  [[ $# -ge 1 ]] || die "usage: beam cast <file|dir|url>...  or  beam cast pause|next|status|...  (beam cast --help)"
+  if [[ $1 == @(play|add|pause|resume|toggle|seek|next|prev|jump|restart|remove|move|clear|stop|status|quit|-h|--help|help) ]]; then
+    cast "$@"
+  else
+    cast play "$@"
+  fi
 }
 usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; }
 
@@ -138,8 +152,12 @@ firewall() {
     return
   fi
   tv="$("$TV" host)" || die "can't tell the TV's address"
-  [[ -r /etc/ufw/user.rules ]] || die "can't read /etc/ufw/user.rules to check the rules"
-  local rules; rules="$(grep '^### tuple' /etc/ufw/user.rules)"
+  # Debian and Ubuntu keep the rules readable only by root
+  local rules
+  if [[ -r /etc/ufw/user.rules ]]; then rules="$(</etc/ufw/user.rules)"
+  else rules="$(sudo cat /etc/ufw/user.rules)" || die "can't read /etc/ufw/user.rules to check the rules"
+  fi
+  rules="$(grep '^### tuple' <<<"$rules" || true)"
   if grep -qF "allow any any 0.0.0.0/0 any $tv in" <<<"$rules"; then
     echo "the firewall already allows everything from $tv"; return
   fi
@@ -411,34 +429,61 @@ status_json() {
 # Videos under BEAM_VIDEO_DIRS, newest first, as JSON rows for the bar widget.
 videos_json() {
   local -a dirs=()
-  local d mtime size path
+  local d
+  local -a want
   IFS=: read -ra want <<<"${BEAM_VIDEO_DIRS:-$HOME/Videos:$HOME/Downloads:$HOME/Movies}"
   for d in "${want[@]}"; do [[ -d $d ]] && dirs+=("$d"); done
   ((${#dirs[@]})) || { echo '[]'; return; }
-  find "${dirs[@]}" -maxdepth 4 -name '.*' -prune -o -type f \( -iname '*.mp4' -o -iname '*.mkv' \
-      -o -iname '*.webm' -o -iname '*.mov' -o -iname '*.m4v' -o -iname '*.avi' -o -iname '*.ts' \) \
-      -printf '%T@\t%s\t%p\n' 2>/dev/null |
-    sort -rn | head -500 |
-    while IFS=$'\t' read -r mtime size path; do
-      local base="${path%.*}" subs=0
-      local -a langs=("$base".*.srt)  # stays the literal pattern when nothing matches
-      [[ -f $base.srt || -f ${langs[0]} ]] && subs=1
-      printf '%s\t%s\t%s\t%s\n' "${mtime%.*}" "$size" "$subs" "$path"
-    done |
-    jq -R -s --arg home "$HOME" '
-      split("\n") | map(select(. != "") | split("\t") | {
-        mtime: (.[0] | tonumber), size: (.[1] | tonumber), subtitles: (.[2] == "1"),
-        path: .[3], name: (.[3] | split("/") | last),
-        folder: (.[3] | split("/") | .[:-1] | join("/") | sub("^" + ($home | gsub("[.]"; "[.]")); "~"))
-      })'
+  # Python, not find -printf (GNU only) and sort | head (head closing the pipe fails it)
+  "$PYTHON" -I -B - "$HOME" "${dirs[@]}" <<'PY'
+import glob, json, os, sys
+
+EXTS = (".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".ts")
+home, roots = sys.argv[1], sys.argv[2:]
+
+def walk(d, depth):  # like find -maxdepth 4: skip dot names, don't follow links
+    try:
+        entries = list(os.scandir(d))
+    except OSError:
+        return
+    for e in entries:
+        if e.name.startswith("."):
+            continue
+        try:
+            if e.is_dir(follow_symlinks=False):
+                if depth < 3:
+                    yield from walk(e.path, depth + 1)
+            elif e.is_file(follow_symlinks=False) and e.name.lower().endswith(EXTS):
+                st = e.stat(follow_symlinks=False)
+                yield st.st_mtime, st.st_size, e.path
+        except OSError:
+            pass
+
+def tilde(folder):
+    if folder == home or folder.startswith(home.rstrip("/") + "/"):
+        return "~" + folder[len(home.rstrip("/")):]
+    return folder
+
+files = sorted((f for r in roots for f in walk(r, 0)), key=lambda f: f[0], reverse=True)[:500]
+rows = []
+for mtime, size, path in files:
+    base = os.path.splitext(path)[0]
+    subs = os.path.isfile(base + ".srt") or any(os.path.isfile(s) for s in glob.glob(glob.escape(base) + ".*.srt"))
+    folder, name = os.path.split(path)
+    rows.append({"mtime": int(mtime), "size": size, "subtitles": subs, "path": path, "name": name,
+                 "folder": tilde(folder)})
+print(json.dumps(rows, indent=2, ensure_ascii=False))
+PY
 }
 
 run_scene() {
   local file="$SCENES/$1" line
   local -a args
   while IFS= read -r line || [[ -n $line ]]; do
-    line="${line%%#*}"
-    [[ -z ${line// } ]] && continue
+    # A comment starts the line or follows a space, so a # inside a word (a URL's) stays
+    [[ $line == \#* ]] && continue
+    line="${line%%[[:space:]]#*}"
+    [[ -z ${line//[[:space:]]} ]] && continue
     echo "> beam $line"
     if [[ $line == *[\'\"]* ]]; then
       mapfile -d '' -t args < <("$PYTHON" -c 'import shlex, sys; sys.stdout.buffer.write(b"".join(a.encode() + b"\0" for a in shlex.split(sys.argv[1])))' "$line")
@@ -499,7 +544,7 @@ menu_strip() {
 }
 
 cmd_menu() {
-  local action="${1:-install}" body tmp
+  local action="${1:-install}" body tmp target
   case "$action" in install|remove) ;; *) die "usage: beam menu [install|remove]" ;; esac
   if [[ $action == remove ]]; then
     if [[ ! -f $MENU_FILE ]] || ! grep -qF -e "${MENU_BEGIN# *}" -e "$OLD_MENU_BEGIN" "$MENU_FILE"; then
@@ -513,7 +558,10 @@ cmd_menu() {
   [[ -s $MENU_FILE ]] || printf '{\n}\n' >"$MENU_FILE"
   body="$(menu_strip)"
   grep -q '}[[:space:]]*$' <<<"$body" || die "$MENU_FILE doesn't end with a closing } — fix it, then try again"
-  tmp="$(mktemp "$MENU_FILE.XXXXXX")"
+  # Write the file a link points to (dotfiles often link it), keeping its mode
+  target="$(readlink -f "$MENU_FILE")"
+  tmp="$(mktemp "$target.XXXXXX")"
+  cp -p -- "$target" "$tmp"
   {
     # Everything before the file's last closing brace, then our block, then the brace
     awk '{ lines[NR] = $0 } /}[[:space:]]*$/ { last = NR } END { for (i = 1; i < last; i++) print lines[i] }' <<<"$body"
@@ -524,11 +572,10 @@ cmd_menu() {
     fi
     awk '{ lines[NR] = $0 } /}[[:space:]]*$/ { last = NR } END { for (i = last; i <= NR; i++) print lines[i] }' <<<"$body"
   } >"$tmp"
-  mv -f -- "$tmp" "$MENU_FILE"
+  mv -f -- "$tmp" "$target"
   if [[ $action == install ]]; then echo "added a TV submenu to the Omarchy menu"; else echo "removed the TV entries from the Omarchy menu"; fi
 }
 
-# For `beam sonos`: the chosen or linked speaker, else the only one there is
 # LG Developer Mode. `renew` without -t renews every LG TV that has a token, so one
 # timer keeps them all alive.
 devmode() {
@@ -546,6 +593,7 @@ devmode() {
   lgtv devmode "$@"
 }
 
+# For `beam sonos`: the chosen or linked speaker, else the only one there is
 require_sonos() {
   if [[ -z $SONOS ]]; then
     local spk
@@ -593,8 +641,7 @@ main() {
       esac ;;
     mute)    if [[ -z $SONOS ]]; then "$TV" mute; return; fi; require_sonos; sonos "$SONOS" mute on ;;
     unmute)  if [[ -z $SONOS ]]; then "$TV" unmute; return; fi; require_sonos; sonos "$SONOS" mute off ;;
-    cast)    [[ $# -ge 1 ]] || die "usage: beam cast <file|dir|url>..."
-             cast play "$@" ;;
+    cast)    cast_cmd "$@" ;;
     seek)    [[ $# -eq 1 ]] || die "usage: beam seek <secs|H:MM:SS>"
              cast seek "$1" ;;
     videos)  videos_json ;;

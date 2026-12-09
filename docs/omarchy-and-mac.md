@@ -6,6 +6,13 @@ The bar widget and its remote and caster windows on Omarchy, and the menu-bar ap
 
 On [Omarchy](https://omarchy.org) (4.6 or newer), the `eyad.beam` plugin puts the TV on the bar: a widget with its panel, a floating **remote** (touchpad, buttons, live typing, YouTube search, scenes, a TV screenshot and live view) and a **caster** (your video library, links, the queue, resume), plus a **TV** submenu in the Omarchy menu.
 
+<p align="center">
+  <img src="../assets/omarchy-panel.png" width="300" alt="Beam's panel on the Omarchy bar: the TV is on with Netflix, a switcher for two TVs, the Sonos volume, the TV as a wireless screen, and the way into the remote">
+  <img src="../assets/omarchy-panel-ar.png" width="300" alt="The same panel in Arabic, laid out right to left">
+  <br>
+  <sub>The panel, in English and in Arabic</sub>
+</p>
+
 After `install.sh`, which copied the plugin in, put the widget on the bar once:
 
 ```sh

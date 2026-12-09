@@ -1,5 +1,6 @@
 """The agent skill (skills/beam/SKILL.md) only tells agents to run commands that exist:
-every `beam X`, `beam tv X`, `cast X` and `tv-screen X` in it is one the tools' --help lists.
+every `beam X`, `beam tv X`, `beam cast X`, `cast X` and `tv-screen X` in it is one the tools'
+--help lists.
 The plugin manifests that install it are valid JSON and name the skill's folder."""
 
 import json
@@ -26,6 +27,8 @@ class Skill(unittest.TestCase):
         env.pop("BEAM_TV", None)
         cls.subs = {t: help_subcommands(t, env) for t in ["beam", "cast", "tv-screen", *TV_TOOLS]}
         cls.subs["tv"] = set().union(*(cls.subs[t] for t in TV_TOOLS))
+        # what beam cast passes on to cast (the rest of cast is for the caster window)
+        cls.subs["beam cast"] = cls.subs["cast"] - {"watch", "videos", "thumbs"}
         cls.text = SKILL.read_text(encoding="utf-8")
 
     @classmethod
@@ -54,17 +57,22 @@ class Skill(unittest.TestCase):
                     rest = rest[2:]
                 if tool == "beam" and rest[:1] == ["tv"] and len(rest) > 1:
                     tool, rest = "tv", rest[1:]
+                # beam cast pause, next, ... are cast's own; a file, folder or link plays
+                if tool == "beam" and rest[:1] == ["cast"] and len(rest) > 1 and re.fullmatch(r"[a-z|]+", rest[1]):
+                    tool, rest = "beam cast", rest[1:]
                 if rest and not rest[0].startswith(("<", "-", "NAME")):
                     yield tool, rest[0], span
 
     def test_commands_exist(self):
-        seen = 0
+        seen, tools = 0, set()
         for tool, sub, span in self.commands():
             seen += 1
+            tools.add(tool)
             for word in sub.split("|"):
                 with self.subTest(span=span):
                     self.assertIn(word, self.subs[tool], f"{tool} {word} is not in its --help")
         self.assertGreater(seen, 30)
+        self.assertIn("beam cast", tools)
 
     def test_plugin_manifests(self):
         plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))

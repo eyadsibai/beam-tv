@@ -209,6 +209,9 @@ figcaption{margin-top:10px;color:var(--dim);font:500 .76rem/1.45 var(--mono);tex
 .box .code{margin-top:16px}
 .box.mac{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,210px);gap:20px;align-items:center}
 .box.mac img{border-radius:10px}
+.views{display:grid;gap:12px}
+.box .code.wide{grid-column:1/-1;margin-top:0}
+.views figcaption{margin-top:6px;font-size:.85rem;color:var(--dim);text-align:center}
 @media(max-width:900px){.pair{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:520px){.box.mac{grid-template-columns:minmax(0,1fr)}.box.mac figure{max-width:260px}}
 
@@ -430,10 +433,16 @@ footer a{color:var(--soft)}
     </div>
   </div>
   <div class="pair">
-    <div class="box">
-      <h3>On the Omarchy bar</h3>
-      <p>A bar widget with a floating remote and a caster, plus a TV submenu in the Omarchy menu. While something plays on the TV, your keyboard's media keys control it. In English and Arabic.</p>
-      <div class="code">
+    <div class="box mac">
+      <div>
+        <h3>On the Omarchy bar</h3>
+        <p>A bar widget: power, the TV switcher, the Sonos volume and the wireless screen, with a floating remote and a caster, plus a TV submenu in the Omarchy menu. While something plays on the TV, your keyboard's media keys control it. In English and Arabic, right to left.</p>
+      </div>
+      <div class="views">
+        <figure><img src="assets/omarchy-panel.png" width="607" height="478" loading="lazy" decoding="async" alt="Beam's panel on the Omarchy bar: the TV is on with Netflix, a switcher for two TVs, the Sonos volume, the TV as a wireless screen, and the way into the remote"></figure>
+        <figure><img src="assets/omarchy-panel-ar.png" width="610" height="515" loading="lazy" decoding="async" alt="The same panel in Arabic, laid out right to left"><figcaption lang="ar" dir="rtl">بالعربية</figcaption></figure>
+      </div>
+      <div class="code wide">
         <div class="code-top"><span>~/.config/hypr/bindings.lua</span></div>
         <pre>o.bind("SUPER + SHIFT + R", "TV remote",
        "omarchy-shell eyad.beam remote")</pre>
@@ -458,13 +467,17 @@ footer a{color:var(--soft)}
   <div class="cols flip">
     <div class="shots one">
       <figure>
+        <div class="shot"><img src="assets/omarchy-cast.png" width="1600" height="1056" loading="lazy" decoding="async" alt="Beam's Cast window on Omarchy: a video library with thumbnails and keyboard hints, now playing with a seek bar, and the queue"></div>
+        <figcaption>Linux: the Cast window on Omarchy, with keyboard shortcuts</figcaption>
+      </figure>
+      <figure>
         <div class="shot crop cast"><img src="assets/mac-cast.png" width="1012" height="624" loading="lazy" decoding="async" alt="Beam's Cast window on a Mac: a video library with thumbnails, now playing and the queue"></div>
-        <figcaption>The Cast window: your videos, now playing, the queue</figcaption>
+        <figcaption>macOS: the same window in the menu-bar app</figcaption>
       </figure>
     </div>
     <div>
       <ul class="facts">
-        <li><h3>A queue that survives restarts</h3><p>And it resumes where you stopped.</p></li>
+        <li><h3>A queue that survives restarts</h3><p>And it resumes where you stopped. <code>beam cast pause</code>, <code>next</code> and <code>status</code> control it from any terminal.</p></li>
         <li><h3>Subtitles</h3><p>From <code>.srt</code> files or the video itself.</p></li>
         <li><h3>Web links</h3><p>YouTube and most video sites, not just files.</p></li>
         <li><h3>Plays almost any video</h3><p>Formats TVs commonly can't play are converted as they stream, up to 4K, on your graphics card when it can encode video, and on the processor otherwise. <code>beam cast --transcode</code> converts anything else.</p></li>
@@ -498,7 +511,7 @@ footer a{color:var(--soft)}
         <li>An LG webOS TV and a Linux laptop. Not on macOS.</li>
         <li>Sunshine on the laptop and Moonlight on the TV.</li>
         <li>LG Developer Mode on the TV, with a free LG developer account.</li>
-        <li>Beam renews Developer Mode for you every week, so it doesn't lapse.</li>
+        <li>A weekly timer you turn on once renews Developer Mode, so it doesn't lapse.</li>
         <li><a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/wireless-screen.md">The one-time setup, step by step</a></li>
       </ul>
     </div>
@@ -527,11 +540,12 @@ tv app plex</pre>
         <div class="code-top"><span>Several TVs and speakers</span></div>
 <pre>beam tvs
 beam -t bedroom tv on
+beam -t bedroom cast movie.mkv
 beam use bedroom
 beam link kitchen
 beam -s kitchen vol 20</pre>
       </div>
-      <p>List them, send one command to another TV, switch TVs, or play a TV's sound through a Sonos.</p>
+      <p>List them, send one command or a cast to another TV, switch TVs, or play a TV's sound through a Sonos.</p>
     </div>
     <div>
       <div class="code">
