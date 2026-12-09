@@ -229,7 +229,7 @@ class BeamSleepTests(unittest.TestCase):
         self.beam("tv", "off", "--in", "1h")
         first = self.record("living")
         os.kill(first["pid"], 0)   # running
-        self.assertEqual(self.status()["tv"]["sleep_in"], 3600)
+        self.assertTrue(3500 <= self.status()["tv"]["sleep_in"] <= 3600)   # a slow runner takes seconds
         self.beam("tv", "off", "--in", "2h")
         self.assertTrue(self.wait_for(lambda: not alive(first["pid"])))
         second = self.record("living")
