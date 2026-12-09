@@ -48,6 +48,7 @@ Set up as many TVs and Sonos speakers as you have; `beam setup` offers to do all
 ```sh
 beam tvs                   # what's set up; * marks the current TV
 beam -t bedroom tv on      # one command to another TV (a unique start of its name is enough)
+beam -t bedroom cast a.mkv # cast to it: what was playing on the other TV stops
 beam use bedroom           # make it the current TV
 beam link kitchen          # play the current TV's sound through the kitchen Sonos (or: none)
 beam -s kitchen vol 20     # one command to another speaker

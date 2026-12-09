@@ -31,8 +31,10 @@ import json
 import logging
 import os
 import pathlib
+import re
 import subprocess
 import sys
+import tempfile
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
@@ -67,6 +69,12 @@ KNOWN_APPS = {
 }
 YOUTUBE = KNOWN_APPS["YouTube"]
 MEDIA_KEYS = {"play": "KEY_PLAY", "pause": "KEY_PAUSE", "stop": "KEY_STOP", "ff": "KEY_FF", "rew": "KEY_REWIND"}
+# The key names lgtv and androidtv take (and the bar remote sends) where Samsung's differ
+ALIASES = {
+    "BACK": "RETURN", "OK": "ENTER", "SELECT": "ENTER",
+    "VOLUMEUP": "VOLUP", "VOLUMEDOWN": "VOLDOWN", "CHANNELUP": "CHUP", "CHANNELDOWN": "CHDOWN",
+    "INPUT": "SOURCE", "FASTFORWARD": "FF", "REW": "REWIND", "BLUE": "CYAN",
+}
 
 
 def die(msg):
@@ -81,6 +89,11 @@ def save_conf(host=None, mac=None):
     tvcommon.save_tv_conf("samsung", host=host, mac=mac)
 
 
+def host_overridden():
+    """True when SAMSUNGTV_HOST points this run at a TV other than the configured one."""
+    return bool(os.environ.get("SAMSUNGTV_HOST"))
+
+
 def host():
     h = os.environ.get("SAMSUNGTV_HOST") or load_conf().get("host")
     if not h:
@@ -89,28 +102,59 @@ def host():
 
 
 def device_info(h, timeout=3):
-    """The TV's unauthenticated REST info (port 8001); None if it doesn't answer."""
+    """The TV's unauthenticated REST info (port 8001); None if it doesn't answer with a JSON
+    object. Its "device" is always a dict; "_described" says whether the TV sent one."""
     try:
         with urllib.request.urlopen(f"http://{h}:8001/api/v2/", timeout=timeout) as r:
-            return json.load(r)
+            info = json.load(r)
     except Exception:
         return None
+    if not isinstance(info, dict):
+        return None
+    d = info.get("device")
+    return info | {"device": d if isinstance(d, dict) else {}, "_described": isinstance(d, dict)}
 
 
-def connect():
+def token_file():
+    """The pairing token to use. A SAMSUNGTV_HOST at another address than the configured
+    TV's is another TV: it gets a token file of its own, named from the address, so pairing
+    with it never overwrites the configured TV's token."""
+    def own(addr):
+        addr = re.sub(r"[^A-Za-z0-9.-]", "_", addr).strip(".") or "_"
+        return TOKEN.parent / f"override-{addr}.token"
+    override, saved = os.environ.get("SAMSUNGTV_HOST", ""), load_conf().get("host")
+    if override and override != saved:
+        return own(override)
+    # A TV paired through SAMSUNGTV_HOST and set up since keeps that pairing. Moved, not
+    # copied: a later pairing that removes the token mustn't find the old one to restore.
+    if saved and not TOKEN.exists() and own(saved).exists():
+        tvcommon.write_private(TOKEN, own(saved).read_text())
+        own(saved).unlink(missing_ok=True)
+    return TOKEN
+
+
+def connect(token=None):
     from samsungtvws import SamsungTVWS
     logging.disable(logging.WARNING)
     CONF_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return SamsungTVWS(host=host(), port=8002, token_file=str(TOKEN), name="Beam",
+    return SamsungTVWS(host=host(), port=8002, token_file=str(token or token_file()), name="Beam",
                        timeout=10, key_press_delay=0.2)
+
+
+def key_code(name):
+    """A key name from the shared vocabulary (or a raw KEY_ code) as Samsung's."""
+    k = name.upper()
+    if k.startswith("KEY_"):
+        return k
+    k = ALIASES.get(k, k)
+    return f"KEY_{k}"
 
 
 def keys(*names):
     tv = connect()
     try:
         for k in names:
-            k = k.upper()
-            tv.send_key(k if k.startswith("KEY_") else f"KEY_{k}")
+            tv.send_key(key_code(k))
     except Exception as e:
         die(f"TV at {host()} didn't take the key press ({e}). Is it on and paired?")
     finally:
@@ -146,20 +190,38 @@ def cmd_pair(args):
     info = device_info(host())
     if not info:
         die(f"{host()} doesn't look like a Samsung TV that's on")
-    TOKEN.unlink(missing_ok=True)
-    print("Accept the prompt on the TV...")
-    tv = connect()
+    token = token_file()  # under SAMSUNGTV_HOST at another TV, that TV's own
+    # Pair into a new file of this attempt's own (private from the start, and no other
+    # pairing run touches it): the old token stays until this pairing succeeds
+    token.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(prefix=token.name + ".", suffix=".new", dir=token.parent)
+    os.close(fd)
+    new = pathlib.Path(name)
     try:
-        tv.open()
-    except Exception as e:
-        die(f"pairing failed: {e}")
+        print("Accept the prompt on the TV...")
+        tv = connect(token=new)
+        try:
+            tv.open()
+        except Exception as e:
+            die(f"pairing failed: {e}")
+        finally:
+            tv.close()
+        paired = bool(new.read_text().strip())  # samsungtvws writes an issued token here
+        if paired:
+            os.replace(new, token)
+        else:
+            token.unlink(missing_ok=True)
     finally:
-        tv.close()
+        new.unlink(missing_ok=True)
     remember(info)
-    print("paired." if TOKEN.exists() and TOKEN.read_text().strip() else "connected (this TV didn't issue a token).")
+    print("paired." if paired else "connected (this TV didn't issue a token).")
 
 
 def remember(info):
+    """Save the TV's address and MAC, unless SAMSUNGTV_HOST is in use: that one run is
+    about another TV, which mustn't replace or add to the configured one."""
+    if host_overridden():
+        return
     d = info.get("device", {})
     save_conf(host=host(), mac=d.get("wifiMac"))
 
@@ -183,6 +245,9 @@ def cmd_on(args):
     h = host()
     if (device_info(h, 2) or {}).get("device", {}).get("PowerState") == "on":
         return print("already on")
+    if host_overridden() and h != load_conf().get("host"):
+        die(f"the TV at {h} isn't on, and Wake-on-LAN needs its MAC address, which is only "
+            "saved for the configured TV (SAMSUNGTV_HOST points elsewhere)")
     mac = load_conf().get("mac")
     if not mac:
         die("no MAC address saved yet; run samsungtv status once while the TV is on")
@@ -192,7 +257,12 @@ def cmd_on(args):
 
 def cmd_off(args):
     info = device_info(host(), 2)
-    if not info or info.get("device", {}).get("PowerState", "on") != "on":
+    if not info:
+        return print("already off")
+    if not info["_described"]:  # KEY_POWER is a toggle: on a garbled reply it could turn a standby TV on
+        die(f"the TV at {host()} sent an answer that isn't a device description, so the power key wasn't sent")
+    # Older TVs leave PowerState out, but they only answer at all while they're on.
+    if info["device"].get("PowerState", "on") != "on":
         return print("already off")
     keys("KEY_POWER")  # a toggle, so only send it when the TV is really on
 

@@ -25,6 +25,7 @@ the rest of the time. A second copy exits quietly. Settings come from
 # dbus-fast reads D-Bus signatures ("s", "b", "a{sv}") from annotations, which ruff takes for names
 # ruff: noqa: F821, F722
 import asyncio
+import contextlib
 import json
 import os
 import re
@@ -44,13 +45,14 @@ OBJECT_PATH = "/org/mpris/MediaPlayer2"
 NO_TRACK = "/org/mpris/MediaPlayer2/TrackList/NoTrack"
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-RUNTIME = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/cast-{os.getuid()}", "cast")
+RUNTIME = tvcommon.runtime_dir("cast")
 CAST_SOCK = os.path.join(RUNTIME, "control.sock")  # the cast service's; never started from here
 
 CAST_ACTIVE = {"preparing", "starting", "playing", "paused"}
 TV_ON_INTERVAL = 10          # seconds between TV checks while it's on
 TV_OFF_BACKOFF = (15, 120)   # first and longest wait while it's off or away
 CAST_SOCK_CHECK = 2          # how often to look for the cast service to appear
+NAME_RETRY = (30, 600)       # first and longest wait before asking again for a player name someone else holds
 
 # App ids (LG, Android TV) where the media keys mean nothing, or belong to the laptop:
 # the home screen, settings, an HDMI input, the wireless screen (Moonlight).
@@ -237,6 +239,122 @@ def log(*a):
     print("beam mpris:", *a, file=sys.stderr, flush=True)
 
 
+REAP_WAIT = 2  # seconds to wait for a killed command's pipes to close
+
+
+async def start(*argv, **kw):
+    """Run a command in a session of its own, so communicate() can kill all of it."""
+    return await asyncio.create_subprocess_exec(*argv, stdin=asyncio.subprocess.DEVNULL,
+                                                start_new_session=True, **kw)
+
+
+def kill_tree(p):
+    """Kill p and everything in its process group (see start()), else just p."""
+    try:
+        os.killpg(p.pid, signal.SIGKILL)  # only p can lead a group with its pid
+    except (ProcessLookupError, PermissionError):  # not a group leader, or all gone
+        with contextlib.suppress(ProcessLookupError):  # it ended just now
+            p.kill()
+
+
+async def communicate(p, timeout):
+    """p.communicate(), but a command that runs past `timeout`, or outlives a cancelled
+    caller, is killed with its children rather than left behind. Waiting for it ends
+    once its pipes close, which a child that left the group can delay: give up after
+    REAP_WAIT rather than block the caller."""
+    try:
+        return await asyncio.wait_for(p.communicate(), timeout)
+    except (TimeoutError, asyncio.CancelledError):
+        kill_tree(p)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(asyncio.shield(p.wait()), REAP_WAIT)
+        raise
+
+
+class BusName:
+    """Hold a bus name while there's something to control. When another program holds it,
+    say so once and ask again only after a wait that backs off, not on every update.
+    Calls are serialized and each one acts on the latest wish, so a release that arrives
+    while a request is pending is carried out once the request is answered."""
+
+    def __init__(self, request, release, retry=NAME_RETRY, clock=time.monotonic, sleep=asyncio.sleep):
+        self.request, self.release, self.clock, self.sleep = request, release, clock, sleep  # request() -> bool
+        self.backoff = Backoff(*retry)
+        self.lock = asyncio.Lock()
+        self.owned = self.wanted = False
+        self.retry_at = None
+        self.retry_task = None
+        self.warned = False
+
+    def close(self):
+        """Drop a pending retry (at shutdown)."""
+        t, self.retry_task = self.retry_task, None
+        if t is not None and t is not asyncio.current_task():
+            t.cancel()
+
+    async def _retry(self, delay, name):
+        """Ask again once the wait is over, even if nothing else calls want() by then."""
+        await self.sleep(delay)
+        async with self.lock:
+            self.retry_at = None  # this is the retry, however the clocks line up
+            await self._settle(name)
+
+    async def want(self, want, name=""):
+        self.wanted = want
+        async with self.lock:
+            await self._settle(name or "the player name")
+
+    async def _settle(self, name):
+        want = self.wanted
+        if want == self.owned:
+            return
+        if not want:
+            self.owned = False
+            try:
+                await self.release()
+            except Exception as e:  # the bus went away, say
+                log(f"couldn't release {name}:", e)
+            return
+        if self.retry_at is not None and self.clock() < self.retry_at:
+            return
+        try:
+            ok, why = await self.request(), "is taken by something else"
+        except Exception as e:
+            ok, why = False, f"couldn't be requested ({e})"
+        if ok:
+            self.owned = True
+            self.backoff.reset()
+            self.retry_at, self.warned = None, False
+            self.close()
+            if not self.wanted:  # released while we waited for the answer
+                await self._settle(name)
+            return
+        wait = self.backoff.next()
+        self.retry_at = self.clock() + wait
+        self.close()
+        self.retry_task = asyncio.create_task(self._retry(wait, name))
+        if not self.warned:
+            self.warned = True
+            log(f"{name} {why}; trying again now and then")
+
+
+async def supervise(stop, workers, bus_gone=None):
+    """Wait for `stop`, the bus going away, or a worker ending. A worker that ends (it
+    should run forever) leaves the bridge half-working: return 1, so systemd restarts it."""
+    waiter = asyncio.ensure_future(stop.wait())
+    watched = [waiter, *workers] + ([bus_gone] if bus_gone else [])
+    try:
+        done, _ = await asyncio.wait(watched, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        waiter.cancel()
+    if waiter in done or (bus_gone is not None and bus_gone in done):
+        return 0
+    for t in done:
+        exc = None if t.cancelled() else t.exception()
+        log(f"{t.get_name()} stopped" + (f": {exc!r}" if exc else ""))
+    return 1
+
+
 async def run():
     from dbus_fast import BusType, RequestNameReply, Variant
     from dbus_fast.aio import MessageBus
@@ -257,8 +375,7 @@ async def run():
         bus.disconnect()
         return 0  # another bridge is running
 
-    st = {"cast": {}, "tv": {}, "assumed": "Playing", "app": None, "view": None, "owned": False,
-          "pos_at": time.monotonic()}
+    st = {"cast": {}, "tv": {}, "assumed": "Playing", "app": None, "view": None, "pos_at": time.monotonic()}
     tv_wake = asyncio.Event()
     tasks = set()
 
@@ -269,9 +386,8 @@ async def run():
 
     async def call(*argv):
         try:
-            p = await asyncio.create_subprocess_exec(*argv, stdin=asyncio.subprocess.DEVNULL,
-                                                     stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
-            _, err = await asyncio.wait_for(p.communicate(), 30)
+            p = await start(*argv, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+            _, err = await communicate(p, 30)
             if p.returncode:
                 log(" ".join(argv[1:]), "failed:", err.decode(errors="replace").strip().splitlines()[-1:] or "")
         except (OSError, TimeoutError) as e:
@@ -490,17 +606,14 @@ async def run():
             player.Seeked(view["position"])
         spawn(own(view is not None))
 
+    async def request_player_name():
+        reply = await bus.request_name(BUS_NAME, NameFlag.DO_NOT_QUEUE)
+        return reply in (RequestNameReply.PRIMARY_OWNER, RequestNameReply.ALREADY_OWNER)
+
+    player_name = BusName(request_player_name, lambda: bus.release_name(BUS_NAME))
+
     async def own(want):
-        if want == st["owned"]:
-            return
-        st["owned"] = want
-        if want:
-            reply = await bus.request_name(BUS_NAME, NameFlag.DO_NOT_QUEUE)
-            if reply not in (RequestNameReply.PRIMARY_OWNER, RequestNameReply.ALREADY_OWNER):
-                log(f"{BUS_NAME} is taken by something else")
-                st["owned"] = False
-        else:
-            await bus.release_name(BUS_NAME)
+        await player_name.want(want, BUS_NAME)
 
     async def watch_cast():
         """Follow the cast service while it runs; never start it (that's `cast watch`'s job)."""
@@ -536,8 +649,6 @@ async def run():
 
     async def watch_tv():
         """Ask the TV now and then: every 10s while it's on, backing off to 2 min while it isn't."""
-        if backend == "dlna":
-            return
         backoff = Backoff(*TV_OFF_BACKOFF)
         while True:
             if fake_tv is not None:
@@ -545,13 +656,12 @@ async def run():
             else:
                 text, rc = "", 1
                 try:
-                    p = await asyncio.create_subprocess_exec(beam, "tv", "status", stdin=asyncio.subprocess.DEVNULL,
-                                                             stdout=asyncio.subprocess.PIPE,
-                                                             stderr=asyncio.subprocess.DEVNULL)
-                    out, _ = await asyncio.wait_for(p.communicate(), 20)
+                    p = await start(beam, "tv", "status", stdout=asyncio.subprocess.PIPE,
+                                    stderr=asyncio.subprocess.DEVNULL)
+                    out, _ = await communicate(p, 20)
                     text, rc = out.decode(errors="replace"), p.returncode
                 except TimeoutError:
-                    p.kill()
+                    pass
                 except OSError as e:
                     log("can't run beam:", e)
             st["tv"] = parse_tv_status(text, rc)
@@ -573,15 +683,17 @@ async def run():
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         loop.add_signal_handler(sig, stop.set)
     update()
-    workers = [asyncio.create_task(watch_cast()), asyncio.create_task(watch_tv()),
-               asyncio.create_task(bus.wait_for_disconnect())]
-    waiter = asyncio.create_task(stop.wait())
-    await asyncio.wait([waiter, workers[2]], return_when=asyncio.FIRST_COMPLETED)
-    for t in [*workers, waiter, *tasks]:
+    workers = [asyncio.create_task(watch_cast(), name="watch_cast")]
+    if backend != "dlna":  # a DLNA TV has nothing to ask
+        workers.append(asyncio.create_task(watch_tv(), name="watch_tv"))
+    bus_gone = asyncio.create_task(bus.wait_for_disconnect())
+    rc = await supervise(stop, workers, bus_gone)
+    player_name.close()
+    for t in [*workers, bus_gone, *tasks]:
         t.cancel()
     if bus.connected:
         bus.disconnect()
-    return 0
+    return rc
 
 
 def main():
