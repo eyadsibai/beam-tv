@@ -1,0 +1,137 @@
+"""Helpers for the tests that run Beam against the emulated TVs of scripts/tv-emulator.
+
+Those tests are opt-in: they run only inside the emulator's private network, which
+`scripts/tv-emulator run` enters (it sets BEAM_LIVINGROOM=1), and skip everywhere else,
+so the ordinary test run never touches a network. Run them with:
+
+    scripts/tv-emulator all start
+    scripts/tv-emulator run python3 -B -m unittest discover -s tests/emulator -v
+    scripts/tv-emulator stop
+"""
+import json
+import os
+import pathlib
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
+import unittest
+import urllib.request
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+BIN = ROOT / ".local" / "bin"
+INSIDE = os.environ.get("BEAM_LIVINGROOM") == "1"
+COMPUTER = os.environ.get("BEAM_EMU_COMPUTER", "192.0.2.1")
+DLNA = os.environ.get("BEAM_EMU_DLNA", "192.0.2.10")
+LG = os.environ.get("BEAM_EMU_LG", "192.0.2.20")
+SAMSUNG = os.environ.get("BEAM_EMU_SAMSUNG", "192.0.2.30")
+PORTS = {DLNA: 49494, LG: 3001, SAMSUNG: 8002}
+
+try:  # an `emulator` mark for pytest users; unittest ignores it
+    import pytest
+    mark = pytest.mark.emulator
+except ImportError:
+    def mark(cls):
+        return cls
+
+
+def answers(ip, port, timeout=1.0):
+    try:
+        socket.create_connection((ip, port), timeout).close()
+        return True
+    except OSError:
+        return False
+
+
+def need(ip):
+    """Skip unless we're in the emulator's network and the device at ip is up."""
+    if not INSIDE:
+        raise unittest.SkipTest("runs inside scripts/tv-emulator's network: scripts/tv-emulator run ...")
+    if not answers(ip, PORTS[ip]):
+        raise unittest.SkipTest(f"nothing at {ip}; start it with scripts/tv-emulator")
+
+
+def load_tool(name):
+    """One of Beam's Python tools (dlna, cast) as a module."""
+    loader = SourceFileLoader(name, str(BIN / name))
+    mod = module_from_spec(spec_from_loader(name, loader))
+    loader.exec_module(mod)
+    return mod
+
+
+class Home:
+    """A scratch HOME with its own Beam config, keys and state, and Beam's tools first on PATH."""
+
+    def __init__(self):
+        self.dir = pathlib.Path(tempfile.mkdtemp(prefix="beam-emu-"))
+        self.config = self.dir / ".config"
+        self.env = {
+            **os.environ,
+            "HOME": str(self.dir), "XDG_CONFIG_HOME": str(self.config),
+            "XDG_STATE_HOME": str(self.dir / ".state"), "XDG_RUNTIME_DIR": str(self.dir / "run"),
+            "PATH": f"{BIN}{os.pathsep}{os.environ.get('PATH', '')}",
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
+        # uv keeps the libraries tv-emulator fetched in the real cache; there's no internet in here
+        if "UV_CACHE_DIR" not in self.env:
+            real = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+            self.env["UV_CACHE_DIR"] = os.path.join(real, "uv")
+        (self.dir / "run").mkdir(mode=0o700)
+
+    def run(self, *argv, timeout=60, input=None, check=False, env=None):
+        p = subprocess.run([str(a) for a in argv], capture_output=True, text=True, timeout=timeout,
+                           input=input, env={**self.env, **(env or {})}, cwd=self.dir, check=False)
+        if check and p.returncode:
+            raise AssertionError(f"{argv} failed ({p.returncode}):\n{p.stdout}\n{p.stderr}")
+        return p
+
+    def beam(self, *args, **kw):
+        return self.run("beam", *args, **kw)
+
+    def add_tv(self, name, kind, host, *extra):
+        settings = ("python3", "-B", ROOT / ".local/share/beam/tvcommon.py")
+        self.run(*settings, "add-tv", name, kind, host, check=True)
+        if extra:  # e.g. mac=..., as a TV tool saves it once it has seen the TV
+            self.run(*settings, "set", f"BEAM_TV_{name}", " ".join((kind, host, *extra)), check=True)
+
+    def cleanup(self):
+        if list((self.dir / "run").rglob("control.sock")):  # a cast service of this home's
+            self.run("cast", "quit", timeout=20)
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+def sim_state(ip, port):
+    with urllib.request.urlopen(f"http://{ip}:{port}/_sim/state", timeout=5) as r:
+        return json.load(r)
+
+
+def sim_set(ip, port, **changes):
+    req = urllib.request.Request(f"http://{ip}:{port}/_sim/set", data=json.dumps(changes).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        return json.load(r)
+
+
+def wait_for(fn, timeout=20, every=0.3, what="the condition"):
+    end = time.monotonic() + timeout
+    last = None
+    while time.monotonic() < end:
+        last = fn()
+        if last:
+            return last
+        time.sleep(every)
+    raise AssertionError(f"timed out after {timeout}s waiting for {what} (last: {last!r})")
+
+
+def make_clip(path, seconds, tone=440):
+    """A small H.264/AAC MP4 that a TV (and gmrender) plays as it is."""
+    if not shutil.which("ffmpeg"):
+        raise unittest.SkipTest("needs ffmpeg")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25",
+                    "-f", "lavfi", "-i", f"sine=frequency={tone}", "-t", str(seconds), "-c:v", "libx264",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(path)],
+                   check=True, capture_output=True, timeout=120)
+    return path

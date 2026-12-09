@@ -1,0 +1,187 @@
+"""Beam against a real UPnP MediaRenderer: gmrender-resurrect, run by scripts/tv-emulator.
+
+The renderer is real software playing into GStreamer fakesinks at real speed, so this
+covers what Beam does on the wire to any DLNA TV: discovery by SSDP and the device
+description, AVTransport (set the video, play, pause, seek, stop, follow the position,
+the queue moving on) and RenderingControl (volume, mute). Opt-in: see livingroom.py.
+"""
+import os
+import signal
+import subprocess
+import sys
+import time
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import livingroom as lr  # noqa: E402
+
+AVT = "urn:schemas-upnp-org:service:AVTransport:1"
+RC = "urn:schemas-upnp-org:service:RenderingControl:1"
+
+
+@lr.mark
+class DLNARendererTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        lr.need(lr.DLNA)
+        cls.home = lr.Home()
+        cls.long = lr.make_clip(cls.home.dir / "long clip.mp4", 40)
+        cls.short = lr.make_clip(cls.home.dir / "short.mp4", 6, tone=660)
+        cls.dlna = lr.load_tool("dlna")
+        cls.avt = cls.dlna.find_service(lr.DLNA, AVT)
+        cls.rc = cls.dlna.find_service(lr.DLNA, RC)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.home.cleanup()
+
+    def setUp(self):
+        self.dlna.soap(self.avt, AVT, "Stop", {"InstanceID": 0}, soft=True)
+
+    # ----- what the renderer says, asked directly -----
+
+    def renderer_state(self):
+        return self.dlna.transport_state(self.avt)
+
+    def renderer_position(self):
+        return self.dlna.position(self.avt)[0] or 0
+
+    def renderer_uri(self):
+        xml = self.dlna.soap(self.avt, AVT, "GetMediaInfo", {"InstanceID": 0}, soft=True) or ""
+        start = xml.find("<CurrentURI>")
+        return xml[start + 12:xml.find("</CurrentURI>")] if start >= 0 else ""
+
+    def renderer_mute(self):
+        xml = self.dlna.soap(self.rc, RC, "GetMute", {"InstanceID": 0, "Channel": "Master"})
+        return "<CurrentMute>1</CurrentMute>" in xml or "<CurrentMute>true</CurrentMute>" in xml
+
+    # ----- discovery and setup -----
+
+    def test_discover_finds_the_renderer(self):
+        import json
+        p = self.home.beam("discover", "--json", check=True)
+        found = {d["ip"]: d for d in json.loads(p.stdout)}
+        self.assertIn(lr.DLNA, found, p.stdout)
+        self.assertEqual(found[lr.DLNA]["kind"], "dlna")
+        self.assertEqual(found[lr.DLNA]["name"], "Beam Test Renderer")
+        self.assertTrue(found[lr.DLNA]["can_cast"])
+        self.assertFalse(found[lr.DLNA]["can_control"])
+
+    def test_setup_saves_it_for_casting(self):
+        home = lr.Home()
+        try:
+            p = home.beam("setup", lr.DLNA, check=True)
+            self.assertIn("casting only", p.stdout)
+            self.assertIn(f"BEAM_TV_dlna='dlna {lr.DLNA}'", (home.config / "beam" / "config").read_text())
+        finally:
+            home.cleanup()
+
+    # ----- the dlna tool -----
+
+    def test_state_volume_and_mute(self):
+        self.assertIn(self.home.run("dlna", "state", lr.DLNA, check=True).stdout.strip(),
+                      ("STOPPED", "NO_MEDIA_PRESENT"))
+        self.home.run("dlna", "volume", lr.DLNA, "37", check=True)
+        self.assertEqual(self.home.run("dlna", "volume", lr.DLNA, check=True).stdout.strip(), "37")
+        self.home.run("dlna", "mute", lr.DLNA, "on", check=True)
+        self.assertTrue(self.renderer_mute())
+        self.home.run("dlna", "mute", lr.DLNA, "off", check=True)
+        self.assertFalse(self.renderer_mute())
+
+    def test_dlna_cast_plays_seeks_and_stops(self):
+        p = subprocess.Popen(["dlna", "cast", lr.DLNA, str(self.long)], stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True, env=self.home.env, cwd=self.home.dir)
+        try:
+            lines = []
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                line = p.stdout.readline()
+                lines.append(line)
+                if line.startswith("position ") and int(line.split()[1]) >= 2:
+                    break
+            out = "".join(lines)
+            self.assertIn("playing on the TV.", out)
+            self.assertRegex(out, r"position \d+ 40 PLAYING")
+            self.assertEqual(self.renderer_state(), "PLAYING")
+            self.assertIn("long%20clip.mp4", self.renderer_uri())  # the name, quoted for the URL
+
+            self.home.run("dlna", "seek", lr.DLNA, "0:00:25", check=True)
+            lr.wait_for(lambda: self.renderer_position() >= 25, what="the renderer to be past 0:25")
+        finally:
+            p.send_signal(signal.SIGINT)
+            rest = p.communicate(timeout=20)[0]
+        self.assertIn("stopped.", rest)
+        lr.wait_for(lambda: self.renderer_state() == "STOPPED", what="the renderer to stop")
+
+    def test_dlna_cast_ends_with_the_video(self):
+        p = self.home.run("dlna", "cast", lr.DLNA, self.short, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("playing on the TV.", p.stdout)
+        self.assertIn("finished.", p.stdout)
+
+    # ----- beam, with the renderer set up as a casting-only TV -----
+
+    def test_beam_status_volume_and_mute(self):
+        home = lr.Home()
+        try:
+            home.add_tv("box", "dlna", lr.DLNA)
+            home.beam("vol", "21", check=True)
+            st = home.beam("status", check=True).stdout
+            self.assertIn("power:   Active", st)
+            self.assertIn("volume:  21", st)
+            home.beam("mute", check=True)
+            self.assertTrue(self.renderer_mute())
+            home.beam("unmute", check=True)
+            self.assertFalse(self.renderer_mute())
+            import json
+            tv = json.loads(home.beam("status", "--json", check=True).stdout)["tv"]
+            self.assertEqual((tv["backend"], tv["reachable"], tv["volume"]), ("dlna", True, 21))
+            refused = home.beam("tv", "apps")
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn("casting only", refused.stderr)
+        finally:
+            home.cleanup()
+
+    def test_cast_queue_pause_seek_next_stop(self):
+        import json
+        home = lr.Home()
+        try:
+            home.add_tv("box", "dlna", lr.DLNA)
+
+            def status():
+                return json.loads(home.beam("cast", "status", "--json", check=True).stdout)
+
+            home.beam("cast", self.long, self.short, check=True)
+            lr.wait_for(lambda: status()["state"] == "playing", timeout=45, what="the cast to play")
+            self.assertEqual(self.renderer_state(), "PLAYING")
+            self.assertEqual([q["title"] for q in status()["queue"]], ["long clip.mp4", "short.mp4"])
+
+            home.beam("cast", "pause", check=True)
+            lr.wait_for(lambda: self.renderer_state() == "PAUSED_PLAYBACK", what="the renderer to pause")
+            lr.wait_for(lambda: status()["state"] == "paused", what="cast to see the pause")
+            home.beam("cast", "resume", check=True)
+            lr.wait_for(lambda: self.renderer_state() == "PLAYING", what="the renderer to play again")
+
+            home.beam("seek", "30", check=True)
+            lr.wait_for(lambda: self.renderer_position() >= 30, what="the renderer to be past 0:30")
+            lr.wait_for(lambda: status()["position"] >= 30, what="cast to follow the position")
+
+            home.beam("cast", "next", check=True)
+            lr.wait_for(lambda: status()["index"] == 1 and status()["state"] == "playing", timeout=45,
+                        what="the second video to play")
+            self.assertIn("/file/", self.renderer_uri())
+
+            # The second video runs to its end, and the queue with it
+            lr.wait_for(lambda: status()["state"] == "idle", timeout=45, what="the queue to finish")
+            self.assertEqual(status()["message"], "Finished")
+
+            home.beam("cast", "restart", check=True)
+            lr.wait_for(lambda: self.renderer_state() == "PLAYING", timeout=45, what="the restart")
+            home.beam("cast", "stop", check=True)
+            lr.wait_for(lambda: self.renderer_state() in ("STOPPED", "NO_MEDIA_PRESENT"), what="the stop")
+        finally:
+            home.cleanup()
+
+
+if __name__ == "__main__":
+    unittest.main()

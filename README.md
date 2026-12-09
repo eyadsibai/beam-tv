@@ -138,7 +138,7 @@ tv app plex
 | See the TV's screen on the laptop (`beam tv shot`, `beam tv peek`) | ✅ | No | No | No | `mpv` for `peek`; protected video shows black |
 | The TV as a wireless screen (`beam screen`) | ✅ | No | No | No | Sunshine on the laptop, Moonlight on the TV ([setup below](docs/wireless-screen.md#the-tv-as-a-wireless-screen)) |
 
-Tested on an LG webOS TV with an Intel Arc laptop on Omarchy; the Android TV support is new. Tried another model? Please [report it](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml), working or not.
+Tested on an LG webOS TV with an Intel Arc laptop on Omarchy; the Android TV support is new. Every change is also tested in CI against a real DLNA renderer (casting, the queue, volume) and against simulators of LG's and Samsung's control APIs, which check Beam's side of those protocols but not the TVs' own software ([how](CONTRIBUTING.md#testing-against-emulators-and-simulators)). Tried another model? Please [report it](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml), working or not.
 
 ## Install
 
