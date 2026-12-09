@@ -20,6 +20,7 @@ import shutil
 import socket
 import subprocess
 import time
+import urllib.parse
 import urllib.request
 
 SSDP_ADDR = ("239.255.255.250", 1900)
@@ -30,6 +31,7 @@ SEARCH_TARGETS = (
     "urn:samsung.com:device:RemoteControlReceiver:1",
 )
 LG_PORT, SAMSUNG_PORT, ANDROID_PORT = 3001, 8001, 6466
+MAX_DESCRIPTION = 256 * 1024  # a device description is a few KiB
 
 
 SKIP_IFACES = ("docker", "br-", "veth", "virbr", "tailscale", "wg", "tun", "zt",
@@ -166,15 +168,42 @@ def port_sweep(nets, ports=(LG_PORT, SAMSUNG_PORT, ANDROID_PORT)):
     return found
 
 
+def _clean(text):
+    """Text from the network, safe to print: one line, no control or escape characters."""
+    text = re.sub(r"\s+", " ", str(text or ""))
+    return "".join(c for c in text if c.isprintable()).strip()
+
+
 def _tag(xml, name):
     m = re.search(rf"<{name}>\s*(.*?)\s*</{name}>", xml, re.S)
-    return re.sub(r"\s+", " ", m.group(1)).strip() if m else ""
+    return _clean(m.group(1)) if m else ""
 
 
-def describe(location, timeout=3):
-    """Name, maker, model and services from a UPnP device description."""
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None  # a redirect could lead off the device that answered
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
+
+
+def description_url_ok(location, ip):
+    """Only fetch a description from the device that answered, over http(s)."""
     try:
-        xml = urllib.request.urlopen(location, timeout=timeout).read().decode(errors="ignore")
+        u = urllib.parse.urlsplit(location)
+        return u.scheme in ("http", "https") and u.hostname == ip
+    except ValueError:
+        return False
+
+
+def describe(location, ip, timeout=3):
+    """Name, maker, model and services from a UPnP device description at `location`, which
+    must be on `ip`, the address whose SSDP reply gave it."""
+    if not description_url_ok(location, ip):
+        return {}
+    try:
+        with _opener.open(location, timeout=timeout) as r:
+            xml = r.read(MAX_DESCRIPTION).decode(errors="ignore")
     except (OSError, ValueError):
         return {}
     # Sonos names itself "<ip> - <model> - RINCON_..."; its room name is what people know
@@ -187,10 +216,13 @@ def describe(location, timeout=3):
 
 def samsung_info(ip, timeout=2):
     try:
-        with urllib.request.urlopen(f"http://{ip}:{SAMSUNG_PORT}/api/v2/", timeout=timeout) as r:
-            d = json.loads(r.read()).get("device", {})
-        return {"name": d.get("name", ""), "model": d.get("modelName", ""), "manufacturer": "Samsung"}
-    except (OSError, ValueError):
+        with _opener.open(f"http://{ip}:{SAMSUNG_PORT}/api/v2/", timeout=timeout) as r:
+            info = json.loads(r.read(MAX_DESCRIPTION))
+        d = info.get("device", {}) if isinstance(info, dict) else None
+        if not isinstance(d, dict):
+            return {}
+        return {"name": _clean(d.get("name")), "model": _clean(d.get("modelName")), "manufacturer": "Samsung"}
+    except (OSError, ValueError, RecursionError):  # RecursionError: a deeply nested body
         return {}
 
 
@@ -229,7 +261,7 @@ def discover(timeout=2.5):
     devices = []
     for ip in sorted(set(ssdp) | set(ports), key=lambda a: ipaddress.ip_address(a)):
         s, p = ssdp.get(ip, {}), ports.get(ip, set())
-        desc = describe(s["location"]) if s.get("location") else {}
+        desc = describe(s["location"], ip) if s.get("location") else {}
         kind = classify(ip, s, p, desc)
         if kind is None:
             continue
