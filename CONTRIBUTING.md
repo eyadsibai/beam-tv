@@ -2,7 +2,7 @@
 
 Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml), [letter-grid layouts for more apps](https://github.com/eyadsibai/beam-tv/issues/new?template=grid_layout.yml), and more TV brands.
 
-A change people will notice also updates the README and, if it shows there, [the website](site/index.html), in the same PR. Both describe what Beam does; how it does it belongs here.
+A change people will notice also updates the README, [the agent skill](skills/beam/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. Both describe what Beam does; how it does it belongs here.
 
 ## How Beam is put together
 
@@ -28,6 +28,6 @@ People only ever type `beam`. Underneath, it hands each job to a small tool, and
 python3 -B -m unittest discover -s tests -v
 ```
 
-CI also runs `shellcheck`, `ruff`, a QML syntax check, the checks `omarchy plugin validate` makes, a translation check, and an install/uninstall round-trip. The completion tests check every subcommand in each command's `--help` against the bash, fish and zsh completions, so a new subcommand needs adding to all three (they skip fish and zsh when those shells aren't installed; `tests/zsh_complete.zsh` drives zsh's completion on a pty).
+CI also runs `shellcheck`, `ruff`, a QML syntax check, the checks `omarchy plugin validate` makes, a translation check, and an install/uninstall round-trip. The completion tests check every subcommand in each command's `--help` against the bash, fish and zsh completions, so a new subcommand needs adding to all three (they skip fish and zsh when those shells aren't installed; `tests/zsh_complete.zsh` drives zsh's completion on a pty). The skill test checks that every command [the agent skill](skills/beam/SKILL.md) mentions is in its tool's `--help`.
 
 Before opening a PR, also run `uvx ruff check .local/bin/{androidtv,cast,dlna,lgtv,samsungtv} .local/share/beam tests`.

@@ -1,0 +1,81 @@
+---
+name: beam
+description: Control the user's TVs (LG webOS, Samsung Tizen, Android TV / Google TV, DLNA) and Sonos speakers with Beam's `beam` command, on Linux or macOS. Use when the user asks to turn a TV on or off, change its volume, input or app, play YouTube or a video file or link on the TV, run a scene, check what the TV is doing, or use the TV as a wireless screen.
+---
+
+# Beam: drive the user's TVs
+
+Beam is a set of command-line tools on the user's machine. `beam` is the front door; it hands TV commands to the tool for that TV's kind (`lgtv`, `samsungtv`, `androidtv`, `dlna`). Run everything through `beam`, so it works whichever TV is picked.
+
+If `beam` isn't on `PATH`, Beam isn't installed: say so and point to https://github.com/eyadsibai/beam-tv#install. Don't install it yourself.
+
+## First, look
+
+```sh
+beam tvs --json        # [{"name", "kind", "host", "mac", "sonos", "current"}]: the TVs set up
+beam speakers --json   # [{"name", "host"}]: the Sonos speakers
+beam scenes            # the user's scenes, one name per line
+beam status            # power, app on screen, volume (and the linked Sonos's)
+```
+
+- Commands go to the TV marked `"current": true`. To aim one command at another TV, put `-t NAME` before the command (`beam -t bedroom tv off`); a unique prefix of the name works. `-s NAME` picks a Sonos the same way.
+- Casting is the exception: a background service plays the queue, and it keeps casting to the TV it started with. So before casting to a TV other than the one the last cast went to (or when you don't know which that was), run `cast quit` first, even if nothing is playing, then cast with `-t NAME`. If `cast status --json` shows something playing, ask before you stop it.
+- If the user names a TV or speaker that isn't in the list, ask; don't guess.
+- Address overrides beat `-t`: if `CAST_HOST`, `LGTV_HOST`, `SAMSUNGTV_HOST` or `ANDROIDTV_HOST` is set (in the environment or `~/.config/beam/config`), commands for that kind of TV, and casting for `CAST_HOST`, go to that address, whichever TV is current and whatever `-t` says. Check for them once before you act, and if one points away from the TV the user means, tell them rather than reach the wrong TV.
+- If no TV is set up, the user has to run `beam setup` themselves: pairing needs someone at the TV to accept a prompt or read a code.
+
+## Common requests
+
+| The user says | Run |
+|---|---|
+| Turn the TV on / off | `beam tv on` / `beam tv off` |
+| Wait until it's ready, then do more | `beam wait-tv` (up to 40 s), then the next command |
+| Volume to 20 / up / down | `beam vol 20` / `beam vol up` / `beam vol down` (the TV's speaker, or its linked Sonos) |
+| Mute / unmute | `beam mute` / `beam unmute` |
+| Switch to HDMI 2 | `beam tv input 2` |
+| Open Netflix (any app) | `beam tv app netflix` (see the names with `beam tv apps`) |
+| Pause / play / stop | `beam tv pause` / `beam tv play` / `beam tv stop` |
+| Press remote buttons | `beam tv key HOME`, `beam tv key DOWN DOWN ENTER` (`BACK`, `UP`, `LEFT`, `RIGHT`, ...) |
+| Type into a search box on the TV | `beam tv type --enter "the query"` (LG and Android TV) |
+| Play a YouTube video | `beam tv youtube <url-or-id>` |
+| Find a YouTube video | `beam tv ytsearch "query"`: one JSON line per result; pick one, then `beam tv youtube <id>` |
+| Play a file, folder or link | `beam cast FILE-DIR-OR-URL...` (links go through yt-dlp) |
+| Pause / seek / next in what's cast | `cast pause`, `cast resume`, `beam seek 1:02:30`, `cast seek +30`, `cast next` |
+| What's playing | `beam status`, and `cast status --json` for a cast |
+| Movie night (a scene) | `beam <scene>` (names from `beam scenes`; read it first, see below) |
+| Use the TV as a second screen | `beam screen on` (Linux with Hyprland only; see below) |
+
+For more on any tool: `beam --help`, `beam tv --help`, `cast --help`, `tv-screen --help`. The `--help` text is the reference; read it rather than guessing a flag.
+
+## What each kind of TV can do
+
+- **LG** (`kind: lg`): everything above, plus `notify "text"` (a toast on the TV), `screen off|on` (blank the panel, keep the sound), `shot FILE` (screenshot to a PNG), `open URL` (the TV browser).
+- **Samsung** (`samsung`): no `notify`, `screen`, `type` or `ytsearch`.
+- **Android TV / Google TV** (`androidtv`): no `notify`, `screen`, `shot`; also `next` and `prev`; `app` also takes a package name or a link.
+- **DLNA** (`dlna`): casting and volume only.
+
+If a command fails with "isn't available on ..." or "unknown command", tell the user that their TV can't do it. Don't try another tool.
+
+## Ask before you run these
+
+These change more than the TV in front of the user, need a person, or can't be undone:
+
+- `beam forget NAME`: removes a TV and its pairing key.
+- `beam firewall` and `beam firewall remove`: change the firewall, with sudo.
+- `beam setup`, `beam tv pair`: interactive pairing, so the user runs them.
+- `beam use NAME`, `beam link NAME`: change the saved default TV or speaker. For a one-off, use `-t` / `-s` instead.
+- `beam screen on|off|extend|mirror`: adds or removes a monitor and moves audio on the user's desktop.
+- `beam menu install|remove`, `beam devmode set`: change the desktop or the TV's developer settings.
+- `beam tv off` when the user didn't ask for it, e.g. while tidying up after a scene.
+- A scene you haven't read. A scene is a file of `beam` commands (`~/.config/beam/scenes/NAME`): read it before running it, and any scene it runs in turn (a line that's just a scene's name), and if any of them holds a command on this list, ask first.
+
+## Don't run these
+
+They open a window or a terminal UI, or never return, so they're for the user, not you: `beam tv remote`, `beam tv pipe`, `beam gui`, `beam mpris`, `beam tv peek`, `cast watch`, `beam devmode gui`.
+
+## Good to know
+
+- `beam tv on` needs Wake-on-LAN for LG and Samsung. If the TV doesn't wake, it may be fully off or on another network; `beam wait-tv` tells you when it answers.
+- Casting serves the file from this machine on port 8765. If the TV can't reach it, the fix is `beam firewall` (ask first).
+- The settings file is `~/.config/beam/config` (shell syntax). Pairing keys are in `~/.config/beam/keys/`: never print or copy them.
+- A scene is a text file in `~/.config/beam/scenes/`, one `beam` command per line (`tv on`, `wait-tv`, `vol 28`, `tv app plex`). If the user asks for a new scene, show them the file before you write it.

@@ -40,7 +40,7 @@ class BeamTv < Formula
     zsh_completion.install completions/"zsh/site-functions/_beam"
     fish_completion.install tools.map { |t| ".config/fish/completions/#{t}.fish" }
     rm_r [completions/"bash-completion", completions/"zsh"] # the links left there point at nothing now
-    pkgshare.install "examples"
+    pkgshare.install "examples", "skills"
   end
 
   def caveats
@@ -52,6 +52,10 @@ class BeamTv < Formula
       incoming connections: allow it, or the TV can't fetch the file.
 
       The menu-bar app: brew install --cask eyadsibai/tap/beam
+
+      Let an AI agent drive Beam: in Claude Code, /plugin marketplace add eyadsibai/beam-tv
+      then /plugin install beam@beam-tv (or copy #{opt_pkgshare}/skills/beam
+      into your agent's skills folder).
     EOS
   end
 
