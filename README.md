@@ -51,7 +51,7 @@ beam screen extend               # make it a wireless 4K monitor
 
 Beam runs on any Linux and on macOS. It covers **LG webOS**, **Samsung Tizen** and **Android TV / Google TV** sets (Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield, ...), can cast to any other **DLNA** TV, and sets the volume on a **Sonos** soundbar. [What works on each TV](#will-it-work-with-my-tv).
 
-Install with `brew install eyadsibai/tap/beam-tv` on a Mac or `yay -S beam-tv-git` on Arch ([other ways](#install)), then `beam setup` finds your TVs in about 3 seconds.
+Install with `brew install eyadsibai/tap/beam-tv` on a Mac, `yay -S beam-tv-git` on Arch or `nix profile install github:eyadsibai/beam-tv` with Nix ([other ways](#install)), then `beam setup` finds your TVs in about 3 seconds.
 
 On [Omarchy](https://omarchy.org) Beam adds a bar widget, and on a Mac a menu-bar app, each with a full remote (a touchpad, typing, YouTube search) and a caster window:
 
@@ -84,15 +84,19 @@ Power, inputs, apps and keys work on LG, Samsung and Android TV, each with a rem
 
 Casting works with most smart TVs, even ones Beam has no remote for, and plays in the background while you work.
 
-- **A queue that survives restarts**, and it resumes where you stopped.
+- **A queue that survives restarts**, and it resumes where you stopped. Control it from any terminal: `beam cast pause`, `beam cast next`, `beam cast status`.
 - **Subtitles** from `.srt` files or the video itself.
 - **Web links**: YouTube and most video sites, not just files.
 - **Plays almost any video**: formats TVs commonly can't play are converted as they stream, up to 4K, on your graphics card when it can encode video, and on the processor otherwise. If a file still won't play, `beam cast --transcode` converts it anyway.
 
 <p align="center">
+  <img src="assets/omarchy-cast.png" width="640" alt="Beam's Cast window on Omarchy: a video library with thumbnails and keyboard hints, now playing with a seek bar, and the queue">
+  <br>
+  <sub>The Cast window on Omarchy: your videos, now playing, the queue, with keyboard shortcuts</sub>
+  <br><br>
   <img src="assets/mac-cast.png" width="640" alt="Beam's Cast window on a Mac: a video library with thumbnails, now playing and the queue">
   <br>
-  <sub>The Cast window, here on a Mac: your videos, now playing, the queue</sub>
+  <sub>The same window in the Mac app</sub>
 </p>
 
 ### An LG TV as a wireless 4K monitor
@@ -129,7 +133,7 @@ tv app plex
 | Typing into the TV's search boxes | ✅ | No | ✅ | No | Nothing extra |
 | Remote window on the Omarchy bar | ✅ (touchpad too) | No | ✅ (keys and typing) | No | Omarchy |
 | YouTube playback | ✅ with live position and seeking | ✅ | ✅ | No | Nothing extra |
-| Cast files and web links (`beam cast`) | ✅ | ✅ most models | Many models (Sony, Philips, TCL) | ✅ most models | Comes with the Homebrew and AUR packages; from source, see [What you need](docs/install.md#what-you-need) |
+| Cast files and web links (`beam cast`) | ✅ | ✅ most models | Many models (Sony, Philips, TCL) | ✅ most models | Comes with the Homebrew, AUR and Nix packages; from source, see [What you need](docs/install.md#what-you-need) |
 | Type on Plex / Prime Video / Shahid's own keyboards (`gridtype`) | ✅ | No | No | No | Layouts tuned to current app versions |
 | See the TV's screen on the laptop (`beam tv shot`, `beam tv peek`) | ✅ | No | No | No | `mpv` for `peek`; protected video shows black |
 | The TV as a wireless screen (`beam screen`) | ✅ | No | No | No | Sunshine on the laptop, Moonlight on the TV ([setup below](docs/wireless-screen.md#the-tv-as-a-wireless-screen)) |
@@ -160,6 +164,17 @@ omarchy plugin add https://github.com/eyadsibai/beam-tv-plugin --enable
 ```
 
 [`beam-tv-git`](https://aur.archlinux.org/packages/beam-tv-git) builds the latest `main`. It installs the commands system-wide, a copy of the bar plugin and example settings under `/usr/share/beam-tv`, and the systemd user units; the install message lists the optional steps (the Omarchy menu entries, media keys, LG Developer Mode). Your AUR helper's upgrade (`yay -Syu --devel`) keeps it current.
+
+### With Nix
+
+```sh
+nix profile install github:eyadsibai/beam-tv
+beam setup
+```
+
+To try it without installing: `nix run github:eyadsibai/beam-tv -- setup`. In your own flake, `overlays.default` adds `pkgs.beam-tv`.
+
+The flake (x86_64 and aarch64, Linux and macOS) brings Python, uv, jq, ffmpeg and yt-dlp, and tab completion for bash, zsh and fish. Examples and the agent skill are under `share/beam-tv`. On Linux it also has the systemd user units under `share/systemd/user` and a copy of the bar plugin under `share/beam-tv/omarchy-plugin`. `lgtv`, `samsungtv` and `androidtv` download their few Python libraries with uv the first time each runs. The optional extras (soco-cli for a Sonos, avahi, Sunshine for `tv-screen`) aren't included: install them alongside if you want them.
 
 ### From source (Linux, or a Mac)
 

@@ -48,6 +48,7 @@ Set up as many TVs and Sonos speakers as you have; `beam setup` offers to do all
 ```sh
 beam tvs                   # what's set up; * marks the current TV
 beam -t bedroom tv on      # one command to another TV (a unique start of its name is enough)
+beam -t bedroom cast a.mkv # cast to it: what was playing on the other TV stops
 beam use bedroom           # make it the current TV
 beam link kitchen          # play the current TV's sound through the kitchen Sonos (or: none)
 beam -s kitchen vol 20     # one command to another speaker
@@ -129,8 +130,9 @@ For other agents that read `SKILL.md` files, `npx skills add eyadsibai/beam-tv`,
 | Area | Commands |
 |---|---|
 | Setting up | `beam setup` finds, pairs and names your TVs and Sonos speakers; `beam tvs`, `beam use`, `beam link`, `beam forget` |
+| Checking | `beam doctor` checks the whole setup (tools, config, pairing, each TV and speaker, casting and the firewall, the wireless screen) and says what to fix; it changes nothing |
 | The remote | `beam tv on`, `off`, `vol`, `input`, `app`, `key`, `type`, `youtube`, and `beam tv remote`, a full remote in the terminal (with a mouse pointer on LG). `beam tv --help` lists what your TV can do |
-| Casting | `beam cast` plays files, folders and links with subtitles, in a queue that resumes; `beam seek` jumps |
+| Casting | `beam cast` plays files, folders and links with subtitles, in a queue that resumes; `beam cast pause`, `resume`, `next`, `prev`, `seek`, `status`, `stop` and `quit` control it (to cast a file with one of those names, write `./next`) |
 | Sound | `beam vol`, `beam mute`: the TV's speaker, or the Sonos linked to it |
 | Seeing the TV | `beam tv shot` saves a screenshot, `beam tv peek` follows the screen in a window (LG) |
 | The wireless screen | `beam screen extend` or `mirror`, `beam screen off` (Linux and LG; [setup](wireless-screen.md#the-tv-as-a-wireless-screen)) |
@@ -155,6 +157,7 @@ beam link <sonos|none>      play the current TV's sound through this speaker (fo
 beam forget <tv>            remove a TV and its pairing key
 beam discover [--json]      just list the TVs and speakers found on the network
 beam status [--json]        TV power/app/volume + Sonos volume (--json: for the bar widget)
+beam doctor [--json]        check the whole setup and say what to fix (changes nothing)
 beam tv <args>              the remote: on, off, key, app, input, youtube, ... (beam tv --help)
 beam sonos <soco-cli args>  Sonos control, e.g. beam sonos volume 30
 beam vol [N|up|down]        volume: the TV's speaker, or the Sonos linked to it

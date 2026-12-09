@@ -11,3 +11,6 @@
 ^/\.ruff_cache
 ^/packaging
 ^/assets
+^/flake\.nix$
+^/flake\.lock$
+^/result

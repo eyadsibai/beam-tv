@@ -29,6 +29,9 @@ final class RemoteSession: ObservableObject {
     private var flush: Timer?
     private var sentText = ""
     private var wanted = false
+    // Whether to wake the TV is decided once per opening, on its first power report. After
+    // that a TV turned off with the remote open stays off, and isn't woken again and again.
+    private var wakeDecided = false
 
     func start() {
         wanted = true
@@ -48,6 +51,7 @@ final class RemoteSession: ObservableObject {
         flush = nil
         pipe?.stop()
         pipe = nil
+        wakeDecided = false
         search?.stop()
         connected = false
     }
@@ -55,10 +59,13 @@ final class RemoteSession: ObservableObject {
     private func take(_ line: String) {
         guard let m = JSON.object(line) else { return }
         if m["ready"] != nil { connected = true; error = "" }
-        if let power = m["power"] as? String, power != "Active" {
+        if let power = m["power"] as? String, !wakeDecided {
+            wakeDecided = true
             // With Quick Start+ an off TV still answers; opening the remote wakes it
-            Shell.fire("beam", ["tv", "on"])
-            send("wake")
+            if power != "Active" {
+                Shell.fire("beam", ["tv", "on"])
+                send("wake")
+            }
         }
         if let k = m["keyboard"] as? Bool { tvKeyboard = k }
         if let playing = m["playing"] as? [String: Any] {
