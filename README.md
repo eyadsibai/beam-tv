@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.svg" width="112" alt="Beam logo: a laptop beaming light onto a TV">
+  <img src="assets/logo.svg" width="112" alt="Beam logo: a beam of light landing on a TV screen">
 </p>
 
 <h1 align="center">Beam</h1>
@@ -28,13 +28,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/eyadsibai/beam-tv/actions/workflows/ci.yml"><img src="https://github.com/eyadsibai/beam-tv/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
-  <a href="https://github.com/eyadsibai/beam-tv/releases"><img src="https://img.shields.io/github/v/release/eyadsibai/beam-tv?label=release" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS-informational" alt="Platforms: Linux and macOS">
-  <a href="docs/using-beam.md#from-an-ai-agent"><img src="https://img.shields.io/badge/AI%20agents-skill%20included-8A2BE2" alt="AI agents: skill included"></a>
-  <a href="#on-a-mac-with-homebrew"><img src="https://img.shields.io/badge/Homebrew-eyadsibai%2Ftap-orange?logo=homebrew" alt="Homebrew: eyadsibai/tap"></a>
-  <a href="https://aur.archlinux.org/packages/beam-tv-git"><img src="https://img.shields.io/aur/version/beam-tv-git?label=AUR" alt="AUR package: beam-tv-git"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+  <a href="https://github.com/eyadsibai/beam-tv/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/eyadsibai/beam-tv/ci.yml?branch=main&label=CI&labelColor=15120F" alt="CI status"></a>
+  <a href="https://github.com/eyadsibai/beam-tv/releases"><img src="https://img.shields.io/github/v/release/eyadsibai/beam-tv?label=release&labelColor=15120F&color=FCBA43" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS-FCBA43?labelColor=15120F" alt="Platforms: Linux and macOS">
+  <a href="docs/using-beam.md#from-an-ai-agent"><img src="https://img.shields.io/badge/AI%20agents-skill%20included-FCBA43?labelColor=15120F" alt="AI agents: skill included"></a>
+  <a href="#on-a-mac-with-homebrew"><img src="https://img.shields.io/badge/Homebrew-eyadsibai%2Ftap-FCBA43?logo=homebrew&logoColor=F4F0E7&labelColor=15120F" alt="Homebrew: eyadsibai/tap"></a>
+  <a href="https://aur.archlinux.org/packages/beam-tv-git"><img src="https://img.shields.io/aur/version/beam-tv-git?label=AUR&labelColor=15120F&color=FCBA43" alt="AUR package: beam-tv-git"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-FCBA43?labelColor=15120F" alt="License: MIT"></a>
 </p>
 
 Cast video files with their subtitles, play YouTube, set the volume on a Sonos, and on Linux use an LG TV as a wireless 4K monitor. Beam talks to the TV over your home network, with no phone app in between.

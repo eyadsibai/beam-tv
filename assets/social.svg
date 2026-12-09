@@ -1,47 +1,36 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640">
+  <title>Beam: your computer is the remote</title>
+  <!-- The source of assets/social.png (GitHub's social preview and the site's og:image).
+       Render it with the command in docs/design.md; the text needs JetBrains Mono installed. -->
   <defs>
-    <linearGradient id="page" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0F1328"/>
-      <stop offset="1" stop-color="#05070F"/>
-    </linearGradient>
-    <linearGradient id="word" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#C4B5FD"/>
-      <stop offset="1" stop-color="#67E8F9"/>
+    <radialGradient id="spill" gradientUnits="userSpaceOnUse" cx="1022" cy="200" r="460">
+      <stop offset="0" stop-color="#FCBA43" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#FCBA43" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="beam" gradientUnits="userSpaceOnUse" x1="106" y1="400" x2="330" y2="176">
+      <stop offset="0" stop-color="#FCBA43"/>
+      <stop offset="1" stop-color="#FCBA43" stop-opacity=".36"/>
     </linearGradient>
   </defs>
-  <rect width="1280" height="640" fill="url(#page)"/>
-  <g transform="translate(120 160) scale(0.625)">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#171C3A"/>
-      <stop offset="1" stop-color="#080B17"/>
-    </linearGradient>
-    <linearGradient id="beam" gradientUnits="userSpaceOnUse" x1="140" y1="330" x2="330" y2="180">
-      <stop offset="0" stop-color="#8B5CF6" stop-opacity="1"/>
-      <stop offset="1" stop-color="#22D3EE" stop-opacity="0.45"/>
-    </linearGradient>
-    <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="196" y1="270" x2="448" y2="100">
-      <stop offset="0" stop-color="#A78BFA"/>
-      <stop offset="1" stop-color="#22D3EE"/>
-    </linearGradient>
-    <linearGradient id="screen" gradientUnits="userSpaceOnUse" x1="196" y1="270" x2="448" y2="100">
-      <stop offset="0" stop-color="#3B2A8C"/>
-      <stop offset="1" stop-color="#0E4A63"/>
-    </linearGradient>
-  </defs>
-  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
-  <!-- the beam: from the laptop's screen to the TV's corners -->
-  <path d="M138 330 L198 108 L444 262 Z" fill="url(#beam)"/>
-  <!-- TV -->
-  <rect x="196" y="104" width="252" height="160" rx="20" fill="url(#screen)" stroke="url(#edge)" stroke-width="16"/>
-  <path d="M292 304 H352" stroke="#5EC8F0" stroke-width="14" stroke-linecap="round"/>
-  <!-- laptop -->
-  <rect x="76" y="322" width="100" height="68" rx="11" fill="#0A0D1C" stroke="#F8FAFC" stroke-width="13"/>
-  <path d="M58 416 H194" stroke="#F8FAFC" stroke-width="15" stroke-linecap="round"/>
+  <rect width="1280" height="640" fill="#0E0C09"/>
+  <rect width="1280" height="640" fill="url(#spill)"/>
 
+  <!-- the mark from logo.svg, without its tile -->
+  <g transform="translate(611.6 -20.8) scale(1.3)">
+    <path d="M106 400 L180.9 108.5 L316 170 L434.4 251.3 Z" fill="url(#beam)"/>
+    <rect x="180" y="86" width="272" height="168" rx="30" fill="#FBE6B3"/>
+    <circle cx="106" cy="400" r="38" fill="#F4F0E7"/>
   </g>
-  <text x="500" y="320" font-family="Noto Sans, Liberation Sans, sans-serif" font-size="150" font-weight="700" fill="url(#word)" letter-spacing="-4">Beam</text>
-  <text x="506" y="392" font-family="Noto Sans, Liberation Sans, sans-serif" font-size="38" fill="#CBD5E1">Your computer is the remote.</text>
-  <text x="506" y="450" font-family="Noto Sans, Liberation Sans, sans-serif" font-size="26" fill="#7C86A2">LG · Samsung · Android/Google TV · any DLNA TV · Sonos</text>
-  <text x="506" y="492" font-family="Noto Sans, Liberation Sans, sans-serif" font-size="26" fill="#7C86A2">Linux · macOS</text>
+
+  <g font-family="JetBrains Mono, JetBrainsMono Nerd Font, DejaVu Sans Mono, monospace">
+    <text x="96" y="150" font-size="44" font-weight="700" fill="#F4F0E7" letter-spacing="-1">Beam</text>
+    <text font-size="68" font-weight="700" fill="#F4F0E7" letter-spacing="-3">
+      <tspan x="94" y="306">Your computer</tspan>
+      <tspan x="94" y="386">is <tspan fill="#FCBA43">the remote.</tspan></tspan>
+    </text>
+    <text font-size="22" font-weight="500" fill="#9D978F">
+      <tspan x="96" y="488">LG · Samsung · Android TV · DLNA · Sonos</tspan>
+      <tspan x="96" y="524">From the terminal, on Linux and macOS</tspan>
+    </text>
+  </g>
 </svg>
