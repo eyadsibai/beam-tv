@@ -10,6 +10,7 @@ import importlib.util
 import io
 import os
 import pathlib
+import shutil
 import sys
 import socket
 import subprocess
@@ -292,6 +293,100 @@ class FakeWebSocket:
             raise AssertionError("TV was asked for more replies than the test queued")
         r = self.replies.pop(0)
         return r(self.sent) if callable(r) else json.dumps(r)
+
+
+class RuntimeDirTests(unittest.TestCase):
+    """cast's and tv-screen's runtime folder: never one another user made or can write to."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_uses_xdg_runtime_dir_and_makes_it_private(self):
+        with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.root)}):
+            d = tvcommon.runtime_dir("cast")
+        self.assertEqual(d, str(self.root / "cast"))
+        self.assertEqual(stat.S_IMODE(os.stat(d).st_mode), 0o700)
+
+    def test_without_xdg_it_is_a_private_folder_under_tmp(self):
+        env = {k: v for k, v in os.environ.items() if k != "XDG_RUNTIME_DIR"}
+        name = f"beamtest{os.getpid()}"
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(tvcommon.sys, "platform", "linux"):
+            try:
+                d = tvcommon.runtime_dir(name)
+                self.assertEqual(d, f"/tmp/{name}-{os.getuid()}/{name}")
+                for p in (d, os.path.dirname(d)):
+                    self.assertEqual(stat.S_IMODE(os.stat(p).st_mode), 0o700)
+            finally:
+                shutil.rmtree(f"/tmp/{name}-{os.getuid()}", ignore_errors=True)
+
+    def test_an_old_readable_folder_of_ours_is_tightened(self):
+        d = self.root / "cast"
+        d.mkdir(mode=0o755)
+        os.chmod(d, 0o755)
+        tvcommon.private_dir(d)
+        self.assertEqual(stat.S_IMODE(os.stat(d).st_mode), 0o700)
+
+    def test_refuses_a_folder_others_can_write_to(self):
+        d = self.root / "cast"
+        d.mkdir()
+        os.chmod(d, 0o777)
+        with self.assertRaises(SystemExit) as e:
+            tvcommon.private_dir(d)
+        self.assertIn("other users can write", str(e.exception))
+
+    def test_refuses_a_symlink(self):
+        (self.root / "real").mkdir(mode=0o700)
+        (self.root / "cast").symlink_to(self.root / "real")
+        with self.assertRaises(SystemExit) as e:
+            tvcommon.private_dir(self.root / "cast")
+        self.assertIn("isn't a directory", str(e.exception))
+
+    def test_refuses_a_dangling_link_or_a_file(self):
+        (self.root / "gone").symlink_to(self.root / "nowhere")
+        (self.root / "file").write_text("")
+        for p in ("gone", "file"):
+            with self.assertRaises(SystemExit) as e:
+                tvcommon.private_dir(self.root / p)
+            self.assertIn("isn't a directory", str(e.exception))
+
+    def test_refuses_another_users_folder(self):
+        d = self.root / "cast"
+        d.mkdir(mode=0o700)
+        with mock.patch.object(tvcommon.os, "getuid", return_value=os.getuid() + 1):
+            with self.assertRaises(SystemExit) as e:
+                tvcommon.private_dir(d)
+        self.assertIn("another user owns it", str(e.exception))
+
+    def tv_screen_private_dir(self, path):
+        """Run tv-screen's own private_dir function (only it, not the script) on `path`."""
+        src = (BIN_DIR / "tv-screen").read_text()
+        fn = re.search(r"^private_dir\(\) \{.*?^\}\n", src, re.M | re.S).group(0)
+        script = 'die() { echo "tv-screen: $*" >&2; exit 1; }\n' + fn + 'private_dir "$1"\n'
+        return subprocess.run(["bash", "-c", script, "bash", str(path)], capture_output=True, text=True, check=False)
+
+    def test_tv_screen_makes_its_folder_private(self):
+        d = self.root / "tv-screen"
+        r = self.tv_screen_private_dir(d)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(stat.S_IMODE(os.stat(d).st_mode), 0o700)
+        os.chmod(d, 0o755)
+        self.assertEqual(self.tv_screen_private_dir(d).returncode, 0)
+        self.assertEqual(stat.S_IMODE(os.stat(d).st_mode), 0o700)
+
+    def test_tv_screen_refuses_unsafe_folders(self):
+        open_dir = self.root / "open"
+        open_dir.mkdir()
+        os.chmod(open_dir, 0o777)
+        (self.root / "real").mkdir(mode=0o700)
+        (self.root / "link").symlink_to(self.root / "real")
+        for d, why in ((open_dir, "other users can write"), (self.root / "link", "isn't a folder of yours")):
+            r = self.tv_screen_private_dir(d)
+            self.assertEqual(r.returncode, 1, d)
+            self.assertIn(why, r.stderr)
 
 
 class PrivateFileTests(unittest.TestCase):
