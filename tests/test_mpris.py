@@ -1,4 +1,7 @@
 """The MPRIS bridge's decisions (what to show, when to be on the bus). No D-Bus needed."""
+import asyncio
+import contextlib
+import io
 import os
 import pathlib
 import sys
@@ -134,6 +137,150 @@ class BackoffTest(unittest.TestCase):
         self.assertEqual([b.next() for _ in range(6)], [15, 30, 60, 120, 120, 120])
         b.reset()
         self.assertEqual(b.next(), 15)
+
+
+def quiet(coro):
+    """Run a coroutine, returning (its result, what it logged)."""
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        return asyncio.run(coro), err.getvalue()
+
+
+class Communicate(unittest.TestCase):
+    """A `beam tv ...` that hangs is killed, not left to pile up."""
+
+    async def start(self):
+        return await asyncio.create_subprocess_exec(sys.executable, "-c", "import time; time.sleep(60)",
+                                                    stdout=asyncio.subprocess.DEVNULL)
+
+    def test_timeout_kills_the_child(self):
+        async def go():
+            p = await self.start()
+            with self.assertRaises(TimeoutError):
+                await mpris.communicate(p, 0.2)
+            return p.returncode
+        self.assertIsNotNone(asyncio.run(go()))  # reaped, so it has an exit status
+
+    def test_cancelling_the_caller_kills_the_child(self):
+        async def go():
+            p = await self.start()
+            t = asyncio.create_task(mpris.communicate(p, 30))
+            await asyncio.sleep(0.2)
+            t.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await t
+            return p.returncode
+        self.assertIsNotNone(asyncio.run(go()))
+
+    def test_child_that_already_ended(self):
+        async def go():
+            p = await self.start()
+            p.kill()
+            await p.wait()
+            p.kill = lambda: (_ for _ in ()).throw(ProcessLookupError())
+            p.communicate = lambda: asyncio.sleep(1)
+            with self.assertRaises(TimeoutError):
+                await mpris.communicate(p, 0.05)
+        asyncio.run(go())
+
+    def test_quick_child(self):
+        async def go():
+            p = await asyncio.create_subprocess_exec(sys.executable, "-c", "print('hi')", stdout=asyncio.subprocess.PIPE)
+            return (await mpris.communicate(p, 30))[0]
+        self.assertEqual(asyncio.run(go()).strip(), b"hi")
+
+
+class Supervise(unittest.TestCase):
+    async def forever(self):
+        await asyncio.Event().wait()
+
+    def test_stop_is_a_clean_exit(self):
+        async def go():
+            stop = asyncio.Event()
+            workers = [asyncio.create_task(self.forever())]
+            asyncio.get_running_loop().call_later(0.05, stop.set)
+            rc = await mpris.supervise(stop, workers)
+            workers[0].cancel()
+            return rc
+        self.assertEqual(quiet(go())[0], 0)
+
+    def test_bus_gone_is_a_clean_exit(self):
+        async def go():
+            workers = [asyncio.create_task(self.forever())]
+            rc = await mpris.supervise(asyncio.Event(), workers, asyncio.create_task(asyncio.sleep(0.05)))
+            workers[0].cancel()
+            return rc
+        self.assertEqual(quiet(go())[0], 0)
+
+    def test_a_worker_that_dies_fails_the_bridge(self):
+        async def crash():
+            raise RuntimeError("boom")
+
+        async def go():
+            workers = [asyncio.create_task(self.forever()), asyncio.create_task(crash(), name="watch_tv")]
+            rc = await mpris.supervise(asyncio.Event(), workers, asyncio.create_task(self.forever()))
+            for t in workers:
+                t.cancel()
+            return rc
+        rc, err = quiet(go())
+        self.assertEqual(rc, 1)
+        self.assertIn("watch_tv", err)
+        self.assertIn("boom", err)
+
+    def test_a_worker_that_returns_fails_the_bridge(self):
+        async def go():
+            return await mpris.supervise(asyncio.Event(), [asyncio.create_task(asyncio.sleep(0.01))])
+        self.assertEqual(quiet(go())[0], 1)
+
+
+class BusNameTest(unittest.TestCase):
+    def setUp(self):
+        self.now = 0.0
+        self.free = False
+        self.requests = self.releases = 0
+
+    async def request(self):
+        self.requests += 1
+        return self.free
+
+    async def release(self):
+        self.releases += 1
+
+    def name(self):
+        return mpris.BusName(self.request, self.release, retry=(30, 600), clock=lambda: self.now)
+
+    def test_owns_and_releases(self):
+        self.free = True
+        n = self.name()
+
+        async def go():
+            await n.want(True)
+            await n.want(True)
+            await n.want(False)
+        quiet(go())
+        self.assertEqual((self.requests, self.releases), (1, 1))
+
+    def test_taken_name_is_logged_once_and_retried_with_backoff(self):
+        n = self.name()
+
+        async def updates(times):
+            for _ in range(times):
+                await n.want(True, "org.example")
+        _, err = quiet(updates(20))
+        self.assertEqual(self.requests, 1)  # not on every update
+        self.assertEqual(err.count("org.example is taken"), 1)
+        self.now = 31
+        _, err = quiet(updates(5))
+        self.assertEqual(self.requests, 2)
+        self.assertEqual(err, "")  # said once already
+        self.now = 31 + 59  # the next wait is 60s
+        quiet(updates(1))
+        self.assertEqual(self.requests, 2)
+        self.free, self.now = True, 31 + 61
+        quiet(updates(1))
+        self.assertEqual(self.requests, 3)
+        self.assertTrue(n.owned)
+        self.assertIsNone(n.retry_at)
 
 
 if __name__ == "__main__":

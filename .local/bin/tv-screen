@@ -48,10 +48,11 @@ TV_SCREEN_LAYOUT="${env_slayout:-${TV_SCREEN_LAYOUT:-extend}}"
 RUNTIME="${XDG_RUNTIME_DIR:-/tmp/tv-screen-$UID}/tv-screen"
 OUT_FILE="$RUNTIME/output"
 PREV_SINK_FILE="$RUNTIME/prev-sink"
-AUDIO_FILE="$RUNTIME/audio"
-PREV_APP_FILE="$RUNTIME/tv-app"
+AUDIO_FILE="$RUNTIME/audio"       # tv | local: while streaming, and the default for the next `on`
+PREV_APP_FILE="$RUNTIME/tv-app"   # what the TV showed before Moonlight, to go back to on `off`
 LAYOUT_FILE="$RUNTIME/layout"     # extend | mirror, while streaming
-STREAM_OUT_FILE="$RUNTIME/stream-output"  # the monitor Sunshine captures   # what the TV showed before Moonlight, to go back to on `off`
+STREAM_OUT_FILE="$RUNTIME/stream-output"  # the monitor Sunshine captures
+USER_SUNSHINE_FILE="$RUNTIME/user-sunshine"  # the user's own Sunshine units we stopped, to start again on `off`
 SUNSHINE_UNIT="tv-sunshine"
 SUNSHINE_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/sunshine"
 SUNSHINE_LOG="$SUNSHINE_DIR/sunshine.log"
@@ -62,15 +63,21 @@ die() { echo "tv-screen: $*" >&2; exit 1; }
 usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; }
 
 # Allow running from an SSH session into the machine while Hyprland is up locally.
+# A crashed Hyprland leaves its instance dir and socket behind, so take the newest
+# instance that answers, else the newest with a socket.
 ensure_hypr_env() {
   if [[ -z ${HYPRLAND_INSTANCE_SIGNATURE:-} && -n ${XDG_RUNTIME_DIR:-} && -d $XDG_RUNTIME_DIR/hypr ]]; then
-    local sig
-    for sig in "$XDG_RUNTIME_DIR"/hypr/*/; do
-      [[ -S ${sig}.socket.sock ]] || continue
-      export HYPRLAND_INSTANCE_SIGNATURE="${sig%/}"
-      export HYPRLAND_INSTANCE_SIGNATURE="${HYPRLAND_INSTANCE_SIGNATURE##*/}"
-      break
-    done
+    local sig fallback=""
+    while read -r _ sig; do
+      [[ -S $XDG_RUNTIME_DIR/hypr/$sig/.socket.sock ]] || continue
+      [[ -n $fallback ]] || fallback="$sig"
+      if command -v hyprctl >/dev/null &&
+        HYPRLAND_INSTANCE_SIGNATURE="$sig" timeout 2 hyprctl version >/dev/null 2>&1; then
+        fallback="$sig"
+        break
+      fi
+    done < <(find "$XDG_RUNTIME_DIR/hypr" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %f\n' 2>/dev/null | sort -rn)
+    if [[ -n $fallback ]]; then export HYPRLAND_INSTANCE_SIGNATURE="$fallback"; fi
   fi
   if [[ -z ${WAYLAND_DISPLAY:-} && -n ${XDG_RUNTIME_DIR:-} ]]; then
     local wl
@@ -149,9 +156,14 @@ monitor_size() { # "WxH" of a monitor as Hyprland runs it
 # hyprctl keyword only works with a hyprlang config; Hyprland run from a Lua config
 # (Omarchy's default since Hyprland 0.55) takes monitor rules through eval instead.
 set_monitor_rule() {
-  local out="$1" mode="$2" pos="$3" scale="$4" reply
+  local out="$1" mode="$2" pos="$3" scale="$4" reply v
+  for v in "$out" "$mode" "$pos"; do
+    [[ $v =~ ^[A-Za-z0-9x@.,-]+$ ]] || die "not a valid monitor name, mode or position: '$v'"
+  done
   reply="$(hyprctl keyword monitor "$out,$mode,$pos,$scale" 2>&1)" || true
   if [[ $reply != ok ]]; then
+    [[ $scale =~ ^[0-9]+(\.[0-9]+)?$ ]] ||
+      die "--scale must be a number (like 2 or 1.5) with a Lua Hyprland config, not '$scale'"
     reply="$(hyprctl eval "hl.monitor({ output = \"$out\", mode = \"$mode\", position = \"$pos\", scale = $scale })" 2>&1)" || true
   fi
   [[ $reply == ok ]]
@@ -233,27 +245,55 @@ wait_sunshine_ready() {
   echo "tv-screen: Sunshine isn't listening yet (see: journalctl --user -u $SUNSHINE_UNIT)" >&2
 }
 
+# The user's own Sunshine services, which hold the ports ours needs
+USER_SUNSHINE_UNITS=(sunshine.service app-dev.lizardbyte.app.Sunshine.service)
+
+tv_sunshine_gone() { [[ $(systemctl --user show "$SUNSHINE_UNIT.service" -p LoadState --value 2>/dev/null) == not-found ]]; }
+
+# Stop our Sunshine (and, unless given "ours", the user's own, noting which ran so `off`
+# starts them again). Fails if our transient unit is still loaded, since systemd-run can't
+# start it again until systemd collects it.
 stop_sunshine() {
-  local unit i
+  local which="${1:-all}" unit i try
   # Sunshine takes ~10s to stop while a client is connected; disconnecting it first is instant
   if stream_connected && is_lg; then
     timeout 12 lgtv close "$MOONLIGHT_APP" >/dev/null 2>&1 || true
   fi
-  # One at a time: systemctl stops nothing when any unit named doesn't exist
-  for unit in "$SUNSHINE_UNIT.service" sunshine.service app-dev.lizardbyte.app.Sunshine.service; do
-    systemctl --user stop "$unit" 2>/dev/null || true
+  if [[ $which != ours ]]; then
+    for unit in "${USER_SUNSHINE_UNITS[@]}"; do
+      systemctl --user is-active -q "$unit" 2>/dev/null || continue
+      mkdir -p "$RUNTIME"
+      grep -qxF "$unit" "$USER_SUNSHINE_FILE" 2>/dev/null || echo "$unit" >>"$USER_SUNSHINE_FILE"
+      # One at a time: systemctl stops nothing when any unit named doesn't exist
+      systemctl --user stop "$unit" 2>/dev/null || true
+    done
+  fi
+  for try in 1 2; do
+    systemctl --user stop "$SUNSHINE_UNIT.service" 2>/dev/null || true
+    systemctl --user reset-failed "$SUNSHINE_UNIT.service" 2>/dev/null || true
+    # The transient unit is only gone once systemd collects it; systemd-run fails until then
+    for ((i = 0; i < 40; i++)); do
+      tv_sunshine_gone && return 0
+      sleep 0.1
+    done
   done
-  systemctl --user reset-failed "$SUNSHINE_UNIT.service" 2>/dev/null || true
-  # The transient unit is only gone once systemd collects it; systemd-run fails until then
-  for ((i = 0; i < 40; i++)); do
-    [[ $(systemctl --user show "$SUNSHINE_UNIT.service" -p LoadState --value 2>/dev/null) == not-found ]] && return 0
-    sleep 0.1
-  done
+  echo "tv-screen: $SUNSHINE_UNIT.service didn't stop (see: systemctl --user status $SUNSHINE_UNIT)" >&2
+  return 1
+}
+
+# Start again the user's own Sunshine services that stop_sunshine stopped
+restart_user_sunshine() {
+  local unit
+  [[ -f $USER_SUNSHINE_FILE ]] || return 0
+  while read -r unit; do
+    [[ -n $unit ]] && { systemctl --user start "$unit" 2>/dev/null || echo "tv-screen: couldn't start $unit again" >&2; }
+  done <"$USER_SUNSHINE_FILE"
+  rm -f "$USER_SUNSHINE_FILE"
 }
 
 start_sunshine() {
   local conf="$1"
-  stop_sunshine
+  stop_sunshine || return 1
   systemd-run --user --unit="$SUNSHINE_UNIT" --collect \
     --property=Restart=on-failure --property=RestartSec=2 \
     sunshine "$conf" >/dev/null
@@ -404,8 +444,30 @@ restore_tv_app() {
 
 sunshine_running() { systemctl --user is-active -q "$SUNSHINE_UNIT.service" 2>/dev/null; }
 
+# Undo a half-done `on`: an error or Ctrl-C after the virtual TV monitor appeared but
+# before Sunshine runs would leave an invisible 4K monitor and the audio moved.
+ON_CREATES_OUT=false
+rollback_on() {
+  local rc=$?
+  trap - EXIT INT TERM
+  set +e
+  ((rc)) || exit 0
+  echo "tv-screen: couldn't start the wireless screen; undoing" >&2
+  if [[ $ON_CREATES_OUT == true ]]; then remove_headless; fi
+  if ! sunshine_running; then
+    rm -f "$RUNTIME/sunshine.conf.running" "$LAYOUT_FILE" "$STREAM_OUT_FILE"
+    restore_local_audio false
+    restart_user_sunshine
+  fi
+  exit "$rc"
+}
+
 cmd_on() {
   local mode="$TV_SCREEN_MODE" pos="$TV_SCREEN_POS" scale="$TV_SCREEN_SCALE" audio="$TV_SCREEN_AUDIO" layout="$TV_SCREEN_LAYOUT"
+  # `tv-screen audio tv|local` while off sets the audio for this `on`; the flags still win
+  if [[ -f $AUDIO_FILE ]]; then
+    case "$(<"$AUDIO_FILE")" in tv) audio="tv" ;; local) audio="local" ;; esac
+  fi
   while (($#)); do
     case "$1" in
       --extend)   layout="extend"; shift ;;
@@ -422,6 +484,11 @@ cmd_on() {
   [[ $layout == extend || $layout == mirror ]] || die "TV_SCREEN_LAYOUT must be extend or mirror, not '$layout'"
   command -v sunshine >/dev/null || die "sunshine isn't installed"
   local out conf
+  # EXIT covers both set -e and die (ERR isn't seen inside functions or $(...)); INT and TERM exit into it
+  if [[ $layout == extend && -z $(active_output) ]]; then ON_CREATES_OUT=true; fi
+  trap rollback_on EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   save_local_sink
   if [[ $layout == mirror ]]; then
     require_hypr
@@ -444,6 +511,7 @@ cmd_on() {
     start_sunshine "$conf"
     cp "$conf" "$RUNTIME/sunshine.conf.running"
   fi
+  trap - EXIT INT TERM  # Sunshine runs: from here on, `off` is the way back
   if [[ $layout == mirror ]]; then
     echo "mirroring $out ($(monitor_size "$out")) to the TV, audio: $audio"
   else
@@ -456,10 +524,11 @@ cmd_off() {
   # Close Moonlight first: Sunshine takes ~10s to stop while a client is still connected
   restore_tv_app
   rm -f "$PREV_APP_FILE"
-  stop_sunshine
+  stop_sunshine ours || true
   rm -f "$RUNTIME/sunshine.conf.running" "$LAYOUT_FILE" "$STREAM_OUT_FILE"
   restore_local_audio true
   remove_headless
+  restart_user_sunshine
   echo "wireless screen off"
 }
 
