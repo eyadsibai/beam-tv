@@ -238,6 +238,7 @@ Item {
 
   function setTvPower(on) {
     _tvPower = on ? 1 : 0
+    if (!on) sleepEnd = 0   // beam tv off cancels the sleep timer
     powerSettle.restart()
     run(["tv", on ? "on" : "off"], strings.t(on ? "service.action.tvOn" : "service.action.tvOff"), "power")
   }

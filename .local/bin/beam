@@ -666,6 +666,12 @@ main() {
                printf 'sonos:   volume %s, %s\n' "$(sonos "$SONOS" volume 2>/dev/null || echo '?')" "$(sonos "$SONOS" playback 2>/dev/null || echo '?')"
              fi ;;
     tv)      if [[ ${1:-} == off && ${2:-} == @(--in|--in=*|--cancel) ]]; then sleep_timer "${@:2}"
+             elif [[ ${1:-} == off && -n $BEAM_TV && $TV != dlna_tv ]]; then
+               # Turned off by hand (or a scene, or the panel): its sleep timer has done its
+               # job, and mustn't turn the TV off again after it's back on. The timer's own
+               # beam tv off (BEAM_SLEEP_FIRING) leaves it to sleep.py.
+               "$TV" "$@"
+               [[ -n ${BEAM_SLEEP_FIRING:-} ]] || "$PYTHON" -B "$SHARE/sleep.py" cancel "$BEAM_TV" >/dev/null 2>&1 || true
              else "$TV" "$@"; fi ;;
     sonos)   require_sonos; sonos "$SONOS" "$@" ;;
     vol|volume)

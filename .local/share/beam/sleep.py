@@ -259,8 +259,9 @@ def fire(tv, token, beam):
             return 0
         _remove(tv, rec)
     try:
+        # BEAM_SLEEP_FIRING: beam's plain `tv off` cancels the TV's timer; this is the timer
         return subprocess.run([beam, "-t", tv, "tv", "off"], stdin=subprocess.DEVNULL, timeout=180,
-                              check=False).returncode
+                              env={**os.environ, "BEAM_SLEEP_FIRING": "1"}, check=False).returncode
     except (OSError, subprocess.SubprocessError) as e:
         print(f"beam: couldn't turn {tv} off: {e}", file=sys.stderr)
         return 1

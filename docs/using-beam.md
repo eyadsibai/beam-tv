@@ -73,7 +73,7 @@ The packages carry the examples too: `/usr/share/beam-tv/examples` from the AUR,
 
 ### A sleep timer
 
-`beam tv off --in 45m` turns the TV off in 45 minutes. The time is `90s`, `45m`, `1h30m`, or a plain number of minutes (up to a day). `beam tv off --cancel` stops it, and setting a new one replaces it.
+`beam tv off --in 45m` turns the TV off in 45 minutes. The time is `90s`, `45m`, `1h30m`, or a plain number of minutes (up to a day). `beam tv off --cancel` stops it, and setting a new one replaces it. Turning the TV off through Beam in any other way (`beam tv off`, a scene, the Off switch on the bar, the Mac app or the phone remote) cancels its timer too, so a TV you turn back on later isn't switched off in the middle of a show.
 
 ```sh
 beam tv off --in 45m             # off in 45 minutes

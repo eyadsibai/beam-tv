@@ -154,6 +154,7 @@ final class Store: ObservableObject {
 
     func setPower(_ on: Bool) {
         tvOn = on
+        if !on { sleepEnd = nil }   // beam tv off cancels the sleep timer
         powerHold = Date().addingTimeInterval(45)
         beam(["tv", on ? "on" : "off"], saying: on ? "Turning the TV on…" : "Turning the TV off…")
     }

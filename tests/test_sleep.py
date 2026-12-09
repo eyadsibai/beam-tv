@@ -172,6 +172,49 @@ class BeamSleepTests(unittest.TestCase):
         self.beam("tv", "off")
         self.assertEqual(self.calls(), ["lgtv [living] off"])
 
+    def test_turning_the_tv_off_cancels_its_timer(self):
+        # Off by hand, then on again later: the old timer mustn't switch it off mid-show
+        self.beam("tv", "off", "--in", "45m")
+        self.beam("-t", "bedroom", "tv", "off", "--in", "1h")
+        unit = self.record("living")["unit"]
+        self.log.unlink(missing_ok=True)
+        self.beam("tv", "off")
+        self.assertEqual(self.calls(), ["lgtv [living] off", f"systemctl [living] --user stop {unit}.timer"])
+        self.assertIsNone(self.record("living"))
+        self.assertIsNotNone(self.record("bedroom"))   # another TV's timer stays
+        self.beam("-t", "bedroom", "tv", "off")
+        self.assertIsNone(self.record("bedroom"))
+
+    def test_a_scene_turning_the_tv_off_cancels_its_timer(self):
+        scenes = pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "beam" / "scenes"
+        scenes.mkdir()
+        (scenes / "bedtime").write_text("vol 10\ntv off\n")
+        self.beam("tv", "off", "--in", "45m")
+        self.beam("bedtime")
+        self.assertIn("lgtv [living] off", self.calls())
+        self.assertIsNone(self.record("living"))
+
+    def test_an_off_that_fails_keeps_the_timer(self):
+        self.beam("tv", "off", "--in", "45m")
+        self.stub("lgtv", "exit 1")
+        self.assertNotEqual(self.beam("tv", "off", check=False).returncode, 0)
+        self.assertIsNotNone(self.record("living"))
+
+    def test_the_timers_own_off_leaves_the_timers_alone(self):
+        self.stub("lgtv", f'echo "lgtv [$BEAM_TV] $* firing=$BEAM_SLEEP_FIRING" >>"{self.log}"')
+        self.beam("tv", "off", "--in", "45m")
+        rec = self.record("living")
+        r = subprocess.run([sys.executable, "-B", str(SHARE / "sleep.py"), "fire", "living", rec["token"], str(BEAM)],
+                           capture_output=True, text=True, env=self.env, timeout=60, check=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.calls(), ["lgtv [living] off firing=1"])
+        # and a beam tv off run that way doesn't cancel a timer set meanwhile
+        self.beam("tv", "off", "--in", "1h")
+        self.env["BEAM_SLEEP_FIRING"] = "1"
+        self.beam("tv", "off")
+        self.assertIsNotNone(self.record("living"))
+        del self.env["BEAM_SLEEP_FIRING"]
+
     def test_without_systemd_a_background_process_turns_off_the_recorded_tv(self):
         self.systemd(ok=False)
         self.beam("-t", "bedroom", "tv", "off", "--in", "2s")
