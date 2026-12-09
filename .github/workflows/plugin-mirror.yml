@@ -96,11 +96,16 @@ jobs:
           rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/eyad-beam-remote.json"
           ```
 
-          Beam itself, and its settings in `~/.config/beam`, stay until you uninstall the package
-          (`yay -R beam-tv-git`, or see beam-tv's README for the other installs).
+          Beam itself stays until you uninstall the package (`yay -R beam-tv-git`, or see beam-tv's
+          README for the other installs). Uninstalling keeps your settings in `~/.config/beam`; to
+          remove those too:
 
-          The widget never changes your configuration: it reads `beam`'s status, and `beam setup` runs
-          only when you click Set up in the panel.
+          ```sh
+          rm -rf ~/.config/beam
+          ```
+
+          The widget changes your settings only when you ask it to: picking a TV in the panel makes it
+          your default TV (the same as `beam use`), and `beam setup` runs only when you click Set up.
 
           ## License and issues
 
