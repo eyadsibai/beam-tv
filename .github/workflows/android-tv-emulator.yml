@@ -52,12 +52,6 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      # The image unpacks to 9 GB; the runner's own Android SDK and .NET make room for it
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
-          df -h /
-
       # The zips (the emulator, adb and the system image, about 1.3 GB), not the unpacked SDK
       - uses: actions/cache/restore@v4
         id: cache

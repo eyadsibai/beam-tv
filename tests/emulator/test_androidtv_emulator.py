@@ -238,14 +238,6 @@ def test_app_by_name(paired):
     home()
 
 
-def test_app_settings_opens_the_settings(paired):
-    home()
-    atv(paired, "app", "settings")
-    # Google TV's settings panel (the launcher's dashboard), or the full Settings app
-    wait_until("the settings", lambda: "dashboard" in front().lower() or resumed() == SETTINGS)
-    home()
-
-
 def test_an_app_the_tv_cant_open(paired):
     """An app that isn't there: the Play Store's page for it, or, with no Play Store to take
     the link, a failure that says so (it used to print the library's log line and exit 0)."""

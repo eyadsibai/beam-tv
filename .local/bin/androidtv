@@ -68,11 +68,7 @@ KNOWN_APPS = {
     "Kodi": "org.xbmc.kodi",
     "VLC": "org.videolan.vlc",
     "Moonlight": "com.limelight",
-    "Settings": "com.android.tv.settings",
 }
-
-# Apps a remote key opens: Settings isn't a Play Store app, so a launch link for it fails
-KEY_APPS = {"com.android.tv.settings": "SETTINGS"}
 
 # The key names lgtv and samsungtv take (and the bar remote sends), as Android key codes
 KEYS = {
@@ -411,10 +407,7 @@ async def cmd_app(args):
     except ValueError as e:
         die(str(e))
     async with TV() as tv:
-        if app in KEY_APPS:
-            tv.key(KEY_APPS[app])
-        else:
-            await tv.launch(app)
+        await tv.launch(app)
 
 
 async def cmd_open(args):

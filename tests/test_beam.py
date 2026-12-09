@@ -2177,11 +2177,6 @@ class AndroidTvTests(unittest.TestCase):
         self.assertIn("Play Store", str(cm.exception.code))
         self.assertEqual(androidtv_mod.DEVICE_ERRORS.seen, [])
 
-    def test_settings_opens_with_its_key(self):
-        fake = FakeAndroidRemote()
-        self.run_cmd(androidtv_mod.cmd_app, ["settings"], fake)
-        self.assertEqual((fake.keys, fake.launched), (["SETTINGS"], []))
-
     def test_ports_from_the_config_line(self):
         conf = {"host": "127.0.0.1", "api_port": "16466", "pair_port": "16467"}
         with mock.patch.object(androidtv_mod.tvcommon, "tv_conf", return_value=conf):
