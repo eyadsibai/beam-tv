@@ -986,7 +986,10 @@ def cmd_shot(args):
     else:
         out = pictures_dir() / time.strftime("tv-%Y%m%d-%H%M%S.png")
         out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_bytes(png)
+    try:
+        out.write_bytes(png)
+    except OSError as e:
+        die(f"can't save the screenshot to {out}: {e.strerror or e}")
     print(out)
 
 

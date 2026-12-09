@@ -609,6 +609,13 @@ class Commands(StubAdb):
         self.assertEqual(out.read_bytes(), shot)
         self.assertIn("protected video", err.getvalue())
 
+    def test_shot_into_a_missing_folder_says_so(self):
+        self.configure()
+        self.put("screen.png", png(8, 8, (200, 10, 10, 255)))
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as cm:
+            self.run_sync(androidtv.cmd_shot, [str(self.dir / "nowhere" / "shot.png")])
+        self.assertIn("can't save the screenshot", str(cm.exception.code))
+
     def test_apps_list_what_is_installed_as_beam_apps_wants(self):
         self.configure()
         self.put("components", COMPONENTS)
