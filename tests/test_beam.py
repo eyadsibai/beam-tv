@@ -419,6 +419,20 @@ class LgtvHostTests(unittest.TestCase):
         self.assertEqual(host, "10.0.0.2")
 
 
+    def test_lgtv_host_override_is_not_saved(self):
+        with mock.patch.object(tvcommon, "save_tv_conf") as save, \
+                mock.patch.object(tvcommon, "mac_for", return_value="aa:bb:cc:dd:ee:ff"):
+            with mock.patch.dict(os.environ, {"LGTV_HOST": "10.0.0.9"}):
+                self.assertTrue(lgtv_mod.host_overridden())
+                self.assertEqual(lgtv_mod.tv_host(), "10.0.0.9")
+                lgtv_mod.remember("10.0.0.9")
+            save.assert_not_called()
+            with mock.patch.dict(os.environ, {"LGTV_HOST": ""}):
+                self.assertFalse(lgtv_mod.host_overridden())
+                lgtv_mod.remember("10.0.0.2")
+            save.assert_called_once_with("lg", host="10.0.0.2", mac="aa:bb:cc:dd:ee:ff")
+
+
 class LgtvDevmodeTests(unittest.TestCase):
     def test_ssh_ignores_options_older_openssh_doesnt_know(self):
         with tempfile.TemporaryDirectory() as tmp:

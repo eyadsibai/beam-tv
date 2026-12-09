@@ -128,8 +128,13 @@ def same_tv(host, mac):
     return (tvcommon.mac_for(host) or "").lower() == mac.lower()
 
 
+def host_overridden():
+    """True when LGTV_HOST points this run at a TV other than the configured one."""
+    return bool(os.environ.get("LGTV_HOST"))
+
+
 def tv_host():
-    if os.environ.get("LGTV_HOST"):
+    if host_overridden():
         return os.environ["LGTV_HOST"]
     # The TV set up last (beam setup / lgtv pair) comes first while it answers.
     conf = load_conf()
@@ -152,7 +157,10 @@ def tv_host():
 
 
 def remember(host):
-    """Store the TV's address and MAC (for Wake-on-LAN) after a successful connection."""
+    """Store the TV's address and MAC (for Wake-on-LAN) after a successful connection,
+    unless LGTV_HOST is in use: that one run mustn't replace or add to the configured TV."""
+    if host_overridden():
+        return
     tvcommon.save_tv_conf("lg", host=host, mac=tvcommon.mac_for(host))
 
 
