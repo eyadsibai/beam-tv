@@ -76,7 +76,10 @@ def find_service(host, st):
     deadline = time.monotonic() + 3
     try:
         while True:  # only the TV's reply counts; anything else on the LAN can send to this port
-            s.settimeout(max(0.01, deadline - time.monotonic()))
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError
+            s.settimeout(left)
             raw, src = s.recvfrom(4096)
             if src[0] in addrs:
                 break
