@@ -465,7 +465,7 @@ status_json() {
         volume: ($tvvol | num), muted: ($tvmuted == "1")
       },
       sonos: {
-        host: $sonos, reachable: ($vol | num) != null,
+        host: $sonos, reachable: (($vol | num) != null),
         volume: ($vol | num), muted: ($mute == "on"), playback: $play
       },
       screen: $screen,
@@ -702,7 +702,7 @@ main() {
     devmode) devmode "$@" ;;
     wait-tv) wait_tv "$@" ;;
     firewall) [[ ${1:-add} == @(add|remove) ]] || die "usage: beam firewall [remove]"; firewall "${1:-add}" ;;
-    scenes)  [[ -d $SCENES ]] && ls "$SCENES" || true ;;
+    scenes)  if [[ -d $SCENES ]]; then ls "$SCENES"; fi ;;
     mpris)   [[ $OSTYPE == linux* ]] || die "beam mpris needs Linux (MPRIS is a D-Bus interface)"
              exec uv run -q --script "$SHARE/mpris.py" "$@" ;;
     menu)    if [[ ${1:-} == print ]]; then menu_rows; else cmd_menu "$@"; fi ;;
