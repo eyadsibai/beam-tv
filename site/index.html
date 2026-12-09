@@ -485,7 +485,7 @@ footer a{color:var(--soft)}
       <div class="mons" aria-hidden="true"><div class="mon lap"><i></i></div><span>=</span><div class="mon big"><i></i></div></div>
       <h3>mirror: your screen on the TV</h3>
       <p>The TV shows the same thing as your screen, for showing people what's on your laptop. Switch between the two at any time.</p>
-      <p class="needs">Any Wayland desktop Sunshine can capture.</p>
+      <p class="needs">Needs Hyprland.</p>
     </div>
     <div class="takes">
       <h3>What it takes</h3>
@@ -635,7 +635,7 @@ beam setup</pre>
       <h3>What it needs</h3>
       <dl>
       <div><dt>Homebrew, the AUR</dt><dd>Nothing more: they install what Beam needs, casting included.</dd></div>
-      <div><dt>From source</dt><dd>Python 3.11 or newer and a few common packages, listed in <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/install.md#what-you-need">the README</a>. There is nothing to <code>pip install</code>.</dd></div>
+      <div><dt>From source</dt><dd>Python 3.11 or newer and a few common packages, listed in <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/install.md#what-you-need">the installation guide</a>. There is nothing to <code>pip install</code>.</dd></div>
       <div><dt>Optional</dt><dd>A Sonos, and the wireless screen, each need one more package; Beam tells you which the first time you use them.</dd></div>
       <div><dt>Bar widget</dt><dd>Omarchy 4.6 or newer.</dd></div>
       </dl>
@@ -663,7 +663,7 @@ done. Try: beam status</pre>
 <section class="sec" id="network"><div class="wrap">
   <div class="head">
     <h2>What it does on your network</h2>
-    <p class="lede">The short version of the README's security notes, before you run someone else's code against your TV.</p>
+    <p class="lede">The short version of the <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/configuration.md#security-notes">security notes</a>, before you run someone else's code against your TV.</p>
   </div>
   <dl class="net">
     <div><dt>Keys</dt><dd>Pairing keys, tokens and the Android TV certificate are stored in <code>~/.config/beam/keys/</code>, readable only by you. Anyone with them can control your TV.</dd></div>

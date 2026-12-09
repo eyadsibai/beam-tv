@@ -9,7 +9,7 @@ Use an LG TV as a wireless 4K monitor, or mirror your screen on it (Linux).
 | What the TV shows | A **separate, extra monitor** beside yours (4K, scale 2), with its own workspaces | **The same thing as your screen** |
 | Good for | Movies or a browser on the TV while you keep working | Showing people what's on your laptop |
 | Windows | Move a window or workspace to the `TV` monitor to put it on the TV | Everything on your screen appears on the TV |
-| Needs | Hyprland | Any Wayland desktop Sunshine can capture |
+| Needs | Hyprland | Hyprland |
 
 `beam screen status` (and the bar) always says which one is on: `extra screen TV, streaming` or `mirroring eDP-1, streaming`. Switch at any time with `beam screen mirror` / `beam screen extend`, or the bar's screen row (`x` key); `beam screen off` stops streaming and puts the TV back on what it was showing.
 

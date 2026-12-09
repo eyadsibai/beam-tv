@@ -16,7 +16,7 @@ BEAM_SONOS_arc=192.168.1.40
 - `beam setup` writes the TV and speaker lines, and the tools update a TV's address and MAC there when they change.
 - Pairing keys are in `~/.config/beam/keys/`, one per TV and readable only by you, so keep them out of your dotfiles and commit just `config`.
 - If `config` is read-only (a link from home-manager, say), what the tools learn goes to `~/.local/state/beam/learned` instead, and your file still wins.
-- Any setting can also come from the environment, which wins over both.
+- Any setting can also come from the environment. Run on its own, a tool (`cast`, `lgtv`, ...) lets the environment win over both files. `beam` reads the files after the environment, so through `beam` a setting written in `config` wins; `beam -t NAME` and `beam -s NAME` still pick the TV and speaker for one command.
 - The caster runs in the background, so after changing its settings stop it with `cast quit`; it restarts with them on the next cast.
 
 | Setting | Default | Meaning |
@@ -30,8 +30,8 @@ BEAM_SONOS_arc=192.168.1.40
 | `DLNA_PORT` | `8765` | Port the caster serves video on |
 | `TV_SCREEN_LAYOUT` | `extend` | What `beam screen on` does: `extend` or `mirror` |
 | `TV_SCREEN_MODE` / `_SCALE` / `_POS` / `_AUDIO` | `3840x2160@60` / `2` / `auto-right` / `tv` | The extra screen's mode, scale and position, and where its audio plays |
-| `LGTV_HOST`, `SAMSUNGTV_HOST`, `ANDROIDTV_HOST`, `CAST_HOST` | — | Environment only: an address for one command, bypassing the config |
-| `CAST_DEBUG` | unset | `1` logs what the TV requests to `~/.local/state/cast/daemon.log` (restart with `cast quit`) |
+| `LGTV_HOST`, `SAMSUNGTV_HOST`, `ANDROIDTV_HOST`, `CAST_HOST` | — | Meant for the environment: an address for one command, bypassing the config. Don't put them in `config`: `beam` would then send every command to that address, whichever TV is picked |
+| `CAST_DEBUG` | unset | `1` logs what the TV requests to `~/.local/state/cast/daemon.log`. Stop the caster with `cast quit` first. Set in `config`, it applies to casts started with `beam cast`; for `cast` on its own, export it in the environment |
 
 ## Security notes
 
