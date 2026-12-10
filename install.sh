@@ -30,7 +30,9 @@ all_files() {
   if [[ $(git -C "$src" rev-parse --show-toplevel 2>/dev/null) == "$src" ]]; then
     git -C "$src" ls-files -- .local .config
   else
-    (cd "$src" && find .local .config \( -type f -o -type l \) -not -path '*/__pycache__/*')
+    # (not beam-core, which build_core makes here: it's run beside dlna, never linked)
+    (cd "$src" && find .local .config \( -type f -o -type l \) -not -path '*/__pycache__/*' \
+      -not -path '.local/bin/beam-core*')
   fi | LC_ALL=C sort
 }
 
@@ -113,7 +115,10 @@ omarchy_menu() {
 # BEAM_NO_CORE=1 skips it.
 CORE="$src/.local/bin/beam-core"
 build_core() {
-  [[ -z ${BEAM_NO_CORE:-} ]] || return 0
+  if [[ -n ${BEAM_NO_CORE:-} ]]; then
+    [[ ! -e $CORE ]] || echo "BEAM_NO_CORE is set, so beam-core wasn't rebuilt; remove $CORE to use the Python dlna" >&2
+    return 0
+  fi
   if ! command -v go >/dev/null 2>&1; then
     if [[ -e $CORE ]]; then
       echo "Go isn't installed, so beam-core wasn't rebuilt; remove $CORE to use the Python dlna" >&2

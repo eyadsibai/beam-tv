@@ -112,3 +112,28 @@ class BuildCore(unittest.TestCase):
         self.assertEqual(p.returncode, 0)
         self.assertIn("Go isn't installed, so beam-core wasn't rebuilt", p.stderr)
         self.assertEqual(self.core.read_text(), "old")
+
+    def test_beam_no_core_skips_the_build_and_says_an_old_one_stays(self):
+        self.go('echo should not run >&2; exit 1\n')
+        env = {"PATH": f"{self.stubs}{os.pathsep}/usr/bin{os.pathsep}/bin", "src": str(self.src), "BEAM_NO_CORE": "1"}
+        run = lambda: subprocess.run([BASH, "-c", self.func + "build_core"], capture_output=True,  # noqa: E731
+                                     text=True, env=env, timeout=30, check=False)
+        self.assertEqual((run().stdout, run().stderr), ("", ""))   # nothing built before: nothing to say
+        self.core.write_text("old")
+        p = run()
+        self.assertEqual((p.returncode, p.stdout), (0, ""))
+        self.assertIn("BEAM_NO_CORE is set, so beam-core wasn't rebuilt", p.stderr)
+        self.assertEqual(self.core.read_text(), "old")
+
+    def test_a_copy_without_git_doesnt_link_beam_core(self):
+        # install.sh links what all_files lists; in a copy without .git that's what find sees
+        (self.src / ".local" / "bin" / "dlna").write_text("")
+        (self.src / ".config").mkdir()
+        self.core.write_text("built")
+        self.core.with_name("beam-core.new").write_text("half built")
+        text = (ROOT / "install.sh").read_text()
+        start = text.index("all_files() {\n")
+        func = text[start:text.index("\n}\n", start) + 3]
+        p = subprocess.run([BASH, "-c", func + "all_files"], capture_output=True, text=True, timeout=30,
+                           env={"PATH": f"/usr/bin{os.pathsep}/bin", "src": str(self.src)}, check=False)
+        self.assertEqual((p.stdout, p.stderr), (".local/bin/dlna\n", ""))

@@ -29,9 +29,10 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	}
 	code, err := run(cmd, args, stdout)
 	var lookup LookupError
+	var notUTF8 NotUTF8
 	switch {
-	case errors.As(err, &lookup):
-		fmt.Fprintf(stderr, "beam: %s\n", strings.Trim(lookup.Error(), "'"))
+	case errors.As(err, &lookup), errors.As(err, &notUTF8): // Python's LookupError and ValueError
+		fmt.Fprintf(stderr, "beam: %s\n", strings.Trim(err.Error(), "'"))
 		return 2
 	case err != nil:
 		fmt.Fprintf(stderr, "beam: %v\n", err)
@@ -103,19 +104,29 @@ func listTVs(asJSON bool, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	current := ""
+	current, hasCurrent := "", false
 	if tv, err := ResolveTV("", s); err == nil && tv != nil {
-		current = tv.Value("name")
+		current, hasCurrent = tv.Value("name"), true
 	}
 	names, tvs := TVs(s)
+	// A TV's own name= field wins over its key, as in Python's {"name": key} | parse_tv(v)
+	isCurrent := func(n string) bool { return hasCurrent && tvs[n].Value("name") == current }
 	if asJSON {
 		rows := make([][]py.Item, 0, len(names))
 		for _, n := range names {
 			var row []py.Item
+			seen := false
 			for _, k := range tvs[n].Keys() {
-				row = append(row, py.Item{Key: k, Val: tvs[n].Value(k)})
+				var v any = tvs[n].Value(k)
+				if k == "current" { // t | {"current": ...} keeps the key where it was
+					v, seen = isCurrent(n), true
+				}
+				row = append(row, py.Item{Key: k, Val: v})
 			}
-			rows = append(rows, append(row, py.Item{Key: "current", Val: n == current}))
+			if !seen {
+				row = append(row, py.Item{Key: "current", Val: isCurrent(n)})
+			}
+			rows = append(rows, row)
 		}
 		fmt.Fprintln(out, py.DumpsObjects(rows))
 		return nil
@@ -129,14 +140,14 @@ func listTVs(asJSON bool, out io.Writer) error {
 			}
 		}
 		mark := " "
-		if n == current {
+		if isCurrent(n) {
 			mark = "*"
 		}
 		kind, ok := t.Get("kind")
 		if !ok {
 			kind = "?"
 		}
-		line := fmt.Sprintf("%s %s %s %s %s", mark, pad(n, 14), pad(kind, 10), pad(t.Value("host"), 16),
+		line := fmt.Sprintf("%s %s %s %s %s", mark, pad(t.Value("name"), 14), pad(kind, 10), pad(t.Value("host"), 16),
 			strings.Join(extra, "  "))
 		fmt.Fprintln(out, py.RStrip(line))
 	}

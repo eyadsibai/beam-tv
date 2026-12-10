@@ -15,10 +15,8 @@ import (
 // ok is false when err isn't one Python would raise as an OSError with that text; the
 // caller then shows Go's own message.
 func OSError(err error) (text string, ok bool) {
-	var ne net.Error
-	if errors.As(err, &ne) && ne.Timeout() || errors.Is(err, os.ErrDeadlineExceeded) {
-		return "timed out", true
-	}
+	// A failed lookup and an errno (ETIMEDOUT among them) before the timeouts: both say
+	// Timeout() too, but Python names them
 	var dns *net.DNSError
 	if errors.As(err, &dns) {
 		if runtime.GOOS == "darwin" {
@@ -32,6 +30,11 @@ func OSError(err error) (text string, ok bool) {
 	var errno syscall.Errno
 	if errors.As(err, &errno) {
 		return fmt.Sprintf("[Errno %d] %s", int(errno), Strerror(errno)), true
+	}
+	// a deadline (Python's socket timeout)
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() || errors.Is(err, os.ErrDeadlineExceeded) {
+		return "timed out", true
 	}
 	return "", false
 }

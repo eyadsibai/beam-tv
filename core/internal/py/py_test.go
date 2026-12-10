@@ -2,9 +2,14 @@ package py
 
 import (
 	"encoding/json"
+	"fmt"
+	"net"
+	"os"
 	"os/exec"
 	"reflect"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -133,6 +138,32 @@ func TestDigitValue(t *testing.T) {
 	for r, want := range map[rune]int{'0': 0, '9': 9, '\u0665': 5, '\u0966': 0, '\U0001D7D9': 1, 'a': -1, '\u00b2': -1} {
 		if got := DigitValue(r); got != want {
 			t.Errorf("DigitValue(%q) = %d, want %d", r, got, want)
+		}
+	}
+}
+
+// An errno, even ETIMEDOUT, and a failed lookup, even one that timed out, are named as
+// Python names them; only a deadline is "timed out".
+func TestOSErrorTimeouts(t *testing.T) {
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{&net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.ETIMEDOUT)},
+			fmt.Sprintf("[Errno %d] %s", int(syscall.ETIMEDOUT), Strerror(syscall.ETIMEDOUT))},
+		{&net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)},
+			fmt.Sprintf("[Errno %d] %s", int(syscall.ECONNREFUSED), Strerror(syscall.ECONNREFUSED))},
+		{&net.OpError{Op: "read", Err: os.ErrDeadlineExceeded}, "timed out"},
+	}
+	if runtime.GOOS != "darwin" {
+		cases = append(cases, struct {
+			err  error
+			want string
+		}{&net.DNSError{IsTimeout: true}, "[Errno -3] Temporary failure in name resolution"})
+	}
+	for _, c := range cases {
+		if got, ok := OSError(c.err); !ok || got != c.want {
+			t.Errorf("%v: %q, %v; want %q", c.err, got, ok, c.want)
 		}
 	}
 }

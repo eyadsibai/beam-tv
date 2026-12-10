@@ -7,6 +7,20 @@ import (
 	"testing"
 )
 
+// The Range header is read as Python's http.server reads it, ISO-8859-1: a UTF-8 digit's
+// bytes aren't digits there, so that header asks for the whole file.
+func TestRangeHeaderIsLatin1(t *testing.T) {
+	if kind, _, _ := parseByteRange(latin1("bytes=\u0663-"), 100); kind != "full" {
+		t.Errorf("a UTF-8 digit in the Range header: %s, want full", kind)
+	}
+	if kind, start, end := parseByteRange(latin1("bytes=3-"), 100); kind != "partial" || start != 3 || end != 99 {
+		t.Errorf("bytes=3-: %s %d %d", kind, start, end)
+	}
+	if got := latin1("a\xe9"); got != "a\u00e9" {
+		t.Errorf("latin1 = %q", got)
+	}
+}
+
 func TestParseByteRange(t *testing.T) {
 	cases := []struct {
 		header string

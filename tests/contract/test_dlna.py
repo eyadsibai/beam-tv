@@ -445,6 +445,8 @@ class DlnaContract(unittest.TestCase):
         self.assertEqual(get("GET", path, Range="bytes=0-1,4-5"),
                          (206, video_headers(2, [("Content-Range", "bytes 0-1/16")]), payload[:2]))
         self.assertEqual(get("GET", path, Range="pages=1-2"), (200, video_headers(16), payload))
+        # a header is ISO-8859-1 to Python's http.server: a UTF-8 digit's bytes aren't a digit
+        self.assertEqual(get("GET", path, Range="bytes=\u0663-".encode()), (200, video_headers(16), payload))
         self.assertEqual(get("HEAD", path, Range="bytes=2-3"),
                          (206, video_headers(2, [("Content-Range", "bytes 2-3/16")]), b""))
         for bad in ("bytes=50-60", "bytes=9-3", "bytes=-0"):

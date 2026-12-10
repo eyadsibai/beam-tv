@@ -204,6 +204,16 @@ func parseByteRange(header string, size int64) (kind string, start, end int64) {
 	return "partial", start, end
 }
 
+// latin1 is a header's bytes as Python's http.server reads them (ISO-8859-1): one
+// character per byte, so a UTF-8 digit like "٣" isn't a digit there.
+func latin1(s string) string {
+	r := make([]rune, len(s))
+	for i := 0; i < len(s); i++ {
+		r[i] = rune(s[i])
+	}
+	return string(r)
+}
+
 func leadingDigits(s string) string {
 	for i, r := range s {
 		if py.DigitValue(r) < 0 {
@@ -221,7 +231,7 @@ func serveRangeFile(w http.ResponseWriter, r *http.Request, path, mime string, b
 		panic(http.ErrAbortHandler)
 	}
 	size := st.Size()
-	kind, start, end := parseByteRange(r.Header.Get("Range"), size)
+	kind, start, end := parseByteRange(latin1(r.Header.Get("Range")), size)
 	if kind == "invalid" {
 		sendError(w, r, 416, "")
 		return

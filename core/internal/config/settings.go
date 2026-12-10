@@ -226,9 +226,63 @@ func identLen(s string) int {
 }
 
 // NotUTF8 is the error for a settings file Python couldn't decode (it stops there too).
-type NotUTF8 struct{ Path string }
+// Its text is Python's UnicodeDecodeError's, and like that error (a ValueError) it ends
+// tvcommon with status 2.
+type NotUTF8 struct {
+	Path string
+	data []byte
+}
 
-func (e NotUTF8) Error() string { return fmt.Sprintf("%s isn't UTF-8 text", e.Path) }
+func (e NotUTF8) Error() string {
+	start, end, reason := utf8Error(e.data)
+	if end == start+1 {
+		return fmt.Sprintf("'utf-8' codec can't decode byte 0x%02x in position %d: %s", e.data[start], start, reason)
+	}
+	return fmt.Sprintf("'utf-8' codec can't decode bytes in position %d-%d: %s", start, end-1, reason)
+}
+
+// utf8Error finds the first bytes of data that aren't UTF-8 the way CPython's decoder
+// does: the bad sequence is [start, end), its longest valid beginning (at least one byte).
+func utf8Error(data []byte) (start, end int, reason string) {
+	for i := 0; i < len(data); {
+		c := data[i]
+		if c < 0x80 {
+			i++
+			continue
+		}
+		n, lo, hi := 0, byte(0x80), byte(0xbf) // continuation bytes, and the first one's range
+		switch {
+		case c >= 0xc2 && c <= 0xdf:
+			n = 1
+		case c == 0xe0:
+			n, lo = 2, 0xa0
+		case c == 0xed:
+			n, hi = 2, 0x9f
+		case c >= 0xe1 && c <= 0xef:
+			n = 2
+		case c == 0xf0:
+			n, lo = 3, 0x90
+		case c == 0xf4:
+			n, hi = 3, 0x8f
+		case c >= 0xf1 && c <= 0xf3:
+			n = 3
+		default:
+			return i, i + 1, "invalid start byte"
+		}
+		j := i + 1
+		for k := 0; k < n; k, j = k+1, j+1 {
+			if j >= len(data) {
+				return i, j, "unexpected end of data"
+			}
+			if b := data[j]; b < lo || b > hi {
+				return i, j, "invalid continuation byte"
+			}
+			lo, hi = 0x80, 0xbf
+		}
+		i = j
+	}
+	return len(data), len(data), ""
+}
 
 // ReadSettings parses the file at path; a file that can't be read gives no settings.
 // Like Python's read_text, \r\n and \r become \n.
@@ -238,7 +292,7 @@ func ReadSettings(path string) (*Dict, error) {
 		return NewDict(), nil
 	}
 	if !utf8.Valid(data) {
-		return nil, NotUTF8{path}
+		return nil, NotUTF8{path, data}
 	}
 	return ParseSettings(string(data)), nil
 }

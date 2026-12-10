@@ -170,6 +170,23 @@ class ConfigContract(unittest.TestCase):
         self.assertRan(self.tv("speakers", "--json"),
                        '[{"name": "extra", "host": "10.0.0.50"}, {"name": "arc", "host": "192.168.1.40"}]\n')
 
+    def test_a_tvs_own_name_field_wins(self):
+        # {"name": key} | parse_tv(value): name= in the value is the TV's name, and current
+        # is matched on it; a current= field keeps its place in the JSON
+        self.write('BEAM_TV=foo\nBEAM_TV_foo="lg 1.2.3.4 name=bar current=x"\nBEAM_TV_baz="dlna 1.2.3.5"\n')
+        self.assertRan(self.tv("tvs"), "* bar            lg         1.2.3.4\n  baz            dlna       1.2.3.5\n")
+        self.assertRan(self.tv("tvs", "--json"),
+                       '[{"name": "bar", "current": true, "kind": "lg", "host": "1.2.3.4"}, '
+                       '{"name": "baz", "kind": "dlna", "host": "1.2.3.5", "current": false}]\n')
+
+    def test_a_config_that_isnt_utf8(self):
+        # Python's UnicodeDecodeError is a ValueError: status 2, its own text
+        self.home.config.write_bytes(b"# ok\nA=\xff\n")
+        err = "beam: utf-8' codec can't decode byte 0xff in position 7: invalid start byte\n"
+        for args in (["tvs"], ["tvs", "--json"], ["speakers"], ["get", "A"], ["env"]):
+            with self.subTest(args=args):
+                self.assertRan(self.tv(*args), stderr=err, code=2)
+
     def test_picking_a_tv_and_a_speaker(self):
         self.write(CONFIG, LEARNED)
         cases = [
