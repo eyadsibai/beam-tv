@@ -83,7 +83,7 @@ exit 0
 """
 
 
-@unittest.skipUnless(shutil.which("bash"), "needs bash")
+@unittest.skipUnless(shutil.which("bash") and shutil.which("ps"), "needs bash and ps (Nix's build sandbox has no ps)")
 class StartTests(unittest.TestCase):
     """`start` with a stand-in emulator and adb: nothing boots, nothing listens."""
 
