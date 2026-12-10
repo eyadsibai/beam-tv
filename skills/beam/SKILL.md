@@ -38,7 +38,7 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 | Mute / unmute | `beam mute` / `beam unmute` |
 | Switch to HDMI 2 | `beam tv input 2` |
 | Open Netflix (any app) | `beam tv app netflix` (see the names with `beam tv apps`) |
-| Close it | `beam tv close netflix`. On LG, if it was on screen and Beam opened it over another app or input, the TV goes back to that one; otherwise it shows its Home screen (`--home` skips going back). One closed in the background leaves the screen as it is |
+| Close it | `beam tv close netflix`. On LG, if it was on screen and Beam opened it over another app or input in the last 12 hours, the TV goes back to that one, best effort (if the TV didn't say what was on, or won't reopen it, it stays at Home); otherwise it shows its Home screen (`--home` skips going back). One closed in the background leaves the screen as it is |
 | Which of my apps can this TV open? | `beam apps` (`--json`: `{"tv", "kind", "checked", "apps": [{"name", "label", "id", "available", "reason"}]}`); open one with `beam tv app <id>` |
 | Change the app buttons on the remotes | The user's favourites are `BEAM_APPS="Netflix, YouTube, Shahid, Plex"` in `~/.config/beam/config`; show them the line to change rather than editing the file |
 | Pause / play / stop | `beam tv pause` / `beam tv play` / `beam tv stop` |

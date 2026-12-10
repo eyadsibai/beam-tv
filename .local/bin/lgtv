@@ -18,10 +18,12 @@
                               launch parameters (an app that's already open may ignore them)
   lgtv close [--home] <name|id>
                               close an app. When it was on screen and lgtv app, open or
-                              youtube opened it over another app or input, the TV goes back
-                              to that one; otherwise (or with --home) the TV does what it
-                              does itself: Home for the app on screen, nothing visible for
-                              one in the background
+                              youtube opened it over another app or input in the last 12
+                              hours, the TV goes back to that one (best effort: when the
+                              TV didn't say what was on, or won't reopen it, it stays at
+                              Home); otherwise (or with --home) the TV does what it does
+                              itself: Home for the app on screen, nothing visible for one
+                              in the background
   lgtv foreground             print the id of the app on screen
   lgtv open <url>             open a URL in the TV browser
   lgtv youtube <url|id>       play a video in the YouTube app (as the phone's cast button does)
