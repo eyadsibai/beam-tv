@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run -q --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["websockets>=13", "pillow"]
+# dependencies = ["websockets>=13,<18", "pillow>=10,<14"]
 # ///
 """lgtv — control the LG webOS TV from this machine.
 
@@ -31,8 +31,8 @@
                               open, youtube and ytsearch take --stdin instead: the link or search
                               on stdin's first line, kept out of the process list
   lgtv notify <message>       show a toast on the TV
-  lgtv shot [file|-]          save a screenshot of the TV (PNG; default ~/Pictures/tv-<time>.png,
-                              - writes it to stdout, e.g. lgtv shot - | wl-copy)
+  lgtv shot [file|-]          save a screenshot of the TV (PNG, or JPEG for a .jpg file; default
+                              ~/Pictures/tv-<time>.png, - writes a PNG to stdout, e.g. lgtv shot - | wl-copy)
   lgtv peek [secs]            watch the TV's screen in a window (mpv), a new frame
                               every secs (default 1). Protected video (Netflix, live TV) is black
   lgtv key <KEY>...           press remote keys (UP DOWN LEFT RIGHT ENTER BACK HOME ...)
@@ -80,7 +80,7 @@ import urllib.request
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "share" / "beam"))
 import tvcommon  # noqa: E402
-from lggrid import GRID_APPS, grid_type, grid_units, press, tv_screenshot  # noqa: E402
+from lggrid import GRID_APPS, can_decode, grid_type, grid_units, press, tv_screenshot  # noqa: E402
 from tvcommon import http, no_verify_ssl  # noqa: E402
 from ytlounge import (  # noqa: E402
     YOUTUBE_APP, YT_STATES, YouTubeError, YouTubeLink, dial_youtube, play_video, youtube_title,
@@ -487,6 +487,7 @@ async def cmd_gridtype(tv, args):
     replace = args[0] == "--replace"
     if replace:
         args = args[1:]
+    need_decoder("lgtv gridtype")
     app = await foreground_app(tv)
     if app not in GRID_APPS:
         die(f"the app on screen ({app or 'none'}) isn't one whose letter grid I know: "
@@ -760,29 +761,46 @@ def pictures_dir():
 
 def looks_black(img):
     """True if the image is (nearly) all black, as protected video comes back."""
-    return all(hi < 16 for _, hi in img.getextrema())
+    return img.brightest() < 16
 
 
 BLACK_NOTE = ("the screenshot is black: the TV hides protected video (Netflix, Prime Video, "
               "live TV, HDMI inputs) from screenshots")
 
 
+def need_decoder(what):
+    """Pillow (or, without it, ffmpeg) reads the TV's screenshots: say so up front, not partway through."""
+    if not can_decode():
+        die(f"{what} needs Pillow to read the TV's screenshots: run lgtv with uv (which installs it), "
+            "or install ffmpeg")
+
+
+def is_jpeg(data):
+    return data[:3] == b"\xff\xd8\xff"
+
+
 async def cmd_shot(tv, args):
-    import io
+    out = None
+    if args and args[0] != "-":
+        out = pathlib.Path(args[0]).expanduser()
+        if out.suffix.lower() not in (".png", ".jpg", ".jpeg"):
+            die("lgtv shot saves a .png or a .jpg")
+    need_decoder("lgtv shot")
     img = await tv_screenshot(tv.call)
     if looks_black(img):
         print(f"note: {BLACK_NOTE}", file=sys.stderr)
-    if args and args[0] == "-":
-        buf = io.BytesIO()
-        img.save(buf, "PNG")
-        sys.stdout.buffer.write(buf.getvalue())
-        return
-    if args:
-        out = pathlib.Path(args[0]).expanduser()
+    # The TV sends a JPEG: a .jpg gets that file as it came, anything else a PNG of it
+    if out is not None and out.suffix.lower() in (".jpg", ".jpeg"):
+        data = img.data if is_jpeg(img.data) else img.encode("jpeg")
     else:
+        data = img.encode("png")
+    if args and args[0] == "-":
+        sys.stdout.buffer.write(data)
+        return
+    if out is None:
         out = pictures_dir() / time.strftime("tv-%Y%m%d-%H%M%S.png")
         out.parent.mkdir(parents=True, exist_ok=True)
-    img.save(out)
+    out.write_bytes(data)
     print(out)
 
 
@@ -802,6 +820,7 @@ async def cmd_peek(tv, args):
         every = max(0.3, float(args[0])) if args else 1.0
     except ValueError:
         die("usage: lgtv peek [seconds between frames]")
+    need_decoder("lgtv peek")
     import signal
     signal.signal(signal.SIGTERM, signal.default_int_handler)  # killed: still close mpv and tidy up
     with tempfile.TemporaryDirectory(prefix="lgtv-peek-") as tmp:
@@ -836,7 +855,8 @@ async def cmd_peek(tv, args):
                 # Two files in turn, so mpv never reads one while the next is written
                 path = os.path.join(tmp, f"frame{n % 2}.jpg")
                 n += 1
-                img.save(path + ".part", "JPEG", quality=90)
+                with open(path + ".part", "wb") as f:  # the TV's own JPEG, as it came
+                    f.write(img.data)
                 os.replace(path + ".part", path)
                 try:
                     writer.write((json.dumps({"command": ["loadfile", path, "replace"]}) + "\n").encode())

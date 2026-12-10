@@ -161,7 +161,7 @@ complete -c beam -n __beam_needs_command -a doctor -d 'Check the setup and say w
 complete -c beam -n __beam_needs_command -a status -d 'TV power, app and volume'
 complete -c beam -n __beam_needs_command -a tv -d 'Control the TV'
 complete -c beam -n __beam_needs_command -a apps -d 'Your favourite apps and which this TV can open'
-complete -c beam -n __beam_needs_command -a sonos -d 'Control the Sonos (soco-cli)'
+complete -c beam -n __beam_needs_command -a sonos -d 'Control the Sonos speaker'
 complete -c beam -n __beam_needs_command -a vol -d 'Volume: the TV, or its Sonos'
 complete -c beam -n __beam_needs_command -a mute -d Mute
 complete -c beam -n __beam_needs_command -a unmute -d Unmute

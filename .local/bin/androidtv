@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run -q --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["androidtvremote2>=0.3.2"]  # 0.3.2 logs what the TV refuses
+# dependencies = ["androidtvremote2>=0.3.2,<0.4"]  # 0.3.2 logs what the TV refuses
 # ///
 """androidtv — control an Android TV or Google TV from this machine. Same commands as lgtv.
 
