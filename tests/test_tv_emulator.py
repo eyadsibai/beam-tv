@@ -221,6 +221,7 @@ class TvEmulatorStepsTest(unittest.TestCase):
         # "ready" is printed a moment before the exec, while the holder is still sh
         self.fake("unshare", "echo ready\nsleep 0.5\nexec sleep infinity\n")
         self.fake("ip", "")
+        self.fake("nsenter", "")  # only looked for here (a Nix build sandbox has no util-linux)
         p = self.bash("""
             net_of() { if [[ $1 == self ]]; then echo "net:[self]"; else echo "net:[other]"; fi; }
             ns_start
