@@ -169,6 +169,7 @@ complete -c beam -n __beam_needs_command -a scenes -d 'List scenes'
 complete -c beam -n __beam_needs_command -a mpris -d 'The TV as a media player for media keys'
 complete -c beam -n __beam_needs_command -a menu -d 'The TV submenu in the Omarchy menu'
 complete -c beam -n __beam_needs_command -a web -d 'A remote for phones on your network'
+complete -c beam -n __beam_needs_command -a mcp -d 'An MCP server, for AI apps to control the TV'
 complete -c beam -n __beam_needs_command -a '(__beam_scenes)' -d Scene
 
 complete -c beam -n '__beam_at use 0; or __beam_at forget 0' -a '(__beam_tvs)'
@@ -184,6 +185,7 @@ complete -c beam -n '__beam_at menu 0' -a 'install remove'
 complete -c beam -n '__beam_at web' -l port -x -d 'Port to listen on'
 complete -c beam -n '__beam_at web' -l host -x -d 'Address to listen on'
 complete -c beam -n '__beam_at web' -l new-token -d 'A new link; phones open it again'
+complete -c beam -n '__beam_at mcp' -l help -d 'What it does and how to add it'
 complete -c beam -n '__beam_at cast 0' -a "$__beam_cast_cmds" -d 'Queue command'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -F
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l transcode -d 'Always convert with ffmpeg'
