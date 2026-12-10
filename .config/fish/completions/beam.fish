@@ -27,6 +27,15 @@ function __beam_speakers
     __beam_settings speakers | string trim | string split -f1 ' '
 end
 
+# The Jellyfin and Plex libraries set up (BEAM_LIBRARY_<name> lines)
+function __beam_libraries
+    set -l state $HOME/.local/state
+    set -q XDG_STATE_HOME; and test -n "$XDG_STATE_HOME"; and set state $XDG_STATE_HOME
+    for f in (__beam_config) $state/beam/learned
+        test -f $f; and string match -rg '^\s*(?:export\s+)?BEAM_LIBRARY_([a-z0-9_]+)=["\']?(?:jellyfin|plex)\s' <$f
+    end
+end
+
 function __beam_scenes
     for f in (path dirname (__beam_config))/scenes/*
         test -f $f; and path basename $f
@@ -151,6 +160,7 @@ complete -c beam -n __beam_needs_command -a discover -d 'List the TVs and speake
 complete -c beam -n __beam_needs_command -a doctor -d 'Check the setup and say what to fix'
 complete -c beam -n __beam_needs_command -a status -d 'TV power, app and volume'
 complete -c beam -n __beam_needs_command -a tv -d 'Control the TV'
+complete -c beam -n __beam_needs_command -a apps -d 'Your favourite apps and which this TV can open'
 complete -c beam -n __beam_needs_command -a sonos -d 'Control the Sonos speaker'
 complete -c beam -n __beam_needs_command -a vol -d 'Volume: the TV, or its Sonos'
 complete -c beam -n __beam_needs_command -a mute -d Mute
@@ -159,6 +169,7 @@ complete -c beam -n __beam_needs_command -a cast -d 'Play videos on the TV'
 complete -c beam -n __beam_needs_command -a seek -d "Jump to a point in what's cast"
 complete -c beam -n __beam_needs_command -a videos -d 'Recent videos, as JSON'
 complete -c beam -n __beam_needs_command -a gui -d 'Open the caster window'
+complete -c beam -n __beam_needs_command -a library -d 'A Jellyfin or Plex library to cast from'
 complete -c beam -n __beam_needs_command -a screen -d 'The TV as a wireless screen'
 complete -c beam -n __beam_needs_command -a headless -d 'Just the virtual TV monitor'
 complete -c beam -n __beam_needs_command -a devmode -d 'LG Developer Mode'
@@ -174,6 +185,8 @@ complete -c beam -n __beam_needs_command -a '(__beam_scenes)' -d Scene
 complete -c beam -n '__beam_at use 0; or __beam_at forget 0' -a '(__beam_tvs)'
 complete -c beam -n '__beam_at link 0' -a '(__beam_speakers) none'
 complete -c beam -n '__beam_at discover; or __beam_at doctor; or __beam_at status' -l json -d 'As JSON'
+complete -c beam -n '__beam_at apps' -l json -d 'As JSON'
+complete -c beam -n '__beam_at apps' -l refresh -d 'Ask the TV again'
 complete -c beam -n '__beam_at vol 0' -a 'up down'
 complete -c beam -n '__beam_at headless' -a '(__beam_delegate tv-screen keep)'
 complete -c beam -n '__beam_at devmode 0' -a 'renew status fetch set gui'
@@ -188,6 +201,20 @@ complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -F
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l transcode -d 'Always convert with ffmpeg'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l no-subs -d 'No subtitles'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l folder -d 'Then the rest of its folder'
+complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l library -d 'Items from a Jellyfin or Plex library'
+complete -c beam -n '__beam_at library 0' -a add -d 'Set up a Jellyfin or Plex server'
+complete -c beam -n '__beam_at library 0' -a list -d 'The libraries set up'
+complete -c beam -n '__beam_at library 0' -a remove -d 'Forget a library'
+complete -c beam -n '__beam_at library 0' -a search -d 'Find movies and episodes'
+complete -c beam -n '__beam_at library 0' -a recent -d 'What was added last'
+complete -c beam -n '__beam_at library 1; and contains -- (__beam_args)[2] add' -a 'jellyfin plex'
+complete -c beam -n '__beam_at library 1; and contains -- (__beam_args)[2] remove' -a '(__beam_libraries)'
+complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] add' -l name -x -d 'Name it'
+complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] add; and contains -- jellyfin (__beam_args)[3]' -l user -x -d 'Jellyfin user'
+complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] add; and contains -- jellyfin (__beam_args)[3]' -l api-key -d 'Paste a Jellyfin API key'
+complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] list search recent' -l json -d 'As JSON'
+complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] search recent' -l library -x -a '(__beam_libraries)' -d 'Just this library'
+complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] search recent' -l limit -x -d 'At most N'
 complete -c beam -n __beam_cast_sub -a '(__beam_delegate cast)'
 complete -c beam -n '__beam_at tv; and not __beam_sleep_args' -a '(__beam_delegate (__beam_tv_tool))'
 # beam tv off --in <time> | --cancel: the sleep timer

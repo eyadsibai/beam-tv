@@ -54,3 +54,19 @@ Each kind of dependency is declared in one place:
 | Dev tools (uv for CI, ruff, ShellCheck) | `requirements-dev.txt` | contributors and CI only |
 
 After changing a script's `dependencies`, lock it again and commit the lock: `uv lock --script .local/bin/lgtv` (CI fails on a stale lock; `tests/test_locks.py` checks it offline). To move a lock to newer versions within the header's bounds, `uv lock --script FILE --upgrade`. Every packaging channel installs the locks beside the scripts, since uv reads a script's lock from beside the path it runs.
+
+## The Android TV emulator
+
+`androidtv` can be tested against a real Google TV: Google's own TV system image in the Android emulator, which ships the Android TV Remote Service that Beam talks to. `scripts/android-tv-emulator` sets it up in `~/.cache/beam-atv-emulator` (nothing is installed system-wide, and your own `~/.android` isn't touched): with Nix, the emulator and adb come from nixpkgs' `androidenv`; without it, from Google's packages on dl.google.com. The image is `system-images;android-36;google-tv;x86`: the remote service carries 32-bit ARM code, which the x86 image runs through its ARM translation and the x86_64 image refuses (the service isn't installed there). The first start downloads about 1.3 GB (the system image is about 1 GB of it) and unpacks to about 9 GB. On Linux it needs KVM (`/dev/kvm`); the emulator takes about 3.5 GB of memory. On an Arm machine (an Apple Silicon Mac, an Arm Linux box) the script takes the `arm64-v8a` image instead, which is untested: CI runs the x86 one on Linux.
+
+```sh
+scripts/android-tv-emulator start            # add --headless for no window; prints the config line
+BEAM_EMULATOR=1 uvx --with pytest pytest -v tests/emulator
+scripts/android-tv-emulator stop
+```
+
+The suite pairs the real `androidtv` with the emulator (it reads the code off the TV's screen with `scripts/android-tv-emulator pair-code`), then checks each command from inside the TV with adb: keys through the focused view and the activity in front, `app`, typing into a text field, volume and mute through the audio service, `off` and `on` through the power manager, `beam status --json`, and the bar remote's `pipe`. It uses a scratch config whose only TV is the emulator at 127.0.0.1, so it never reaches a TV on your network. Without `BEAM_EMULATOR=1` it's skipped.
+
+To try Beam by hand against it, add the line `start` prints (`BEAM_TV_emulator="androidtv 127.0.0.1"`) to your config and run `beam -t emulator tv pair`; the emulator shows the code. The remote's ports appear on 127.0.0.1:6466 and 6467, through the emulator's own port redirection (not `adb forward`: the remote service hangs up on connections that reach it from the TV's own loopback); if those are taken, export `BEAM_ATV_API_PORT` and `BEAM_ATV_PAIR_PORT` (different ports) for both `start` and the suite, which asks the script for the config line, and the line gets `api_port=` and `pair_port=`. `scripts/android-tv-emulator adb ...` runs adb against the emulator, and `--help` lists the other settings.
+
+CI runs the suite in its own workflow (`.github/workflows/android-tv-emulator.yml`) on pull requests that touch `androidtv`, `beam`, `tvcommon.py` or the suite, and on demand.
