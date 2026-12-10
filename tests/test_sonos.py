@@ -6,6 +6,7 @@ import json
 import os
 import pathlib
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -131,6 +132,27 @@ class SonosClientTests(unittest.TestCase):
         with self.assertRaises(sonos.SonosError):
             sonos.volume("127.0.0.1")
         self.assertIsNone(sonos.run("127.0.0.1", "status", []))  # nothing it could read
+
+    def test_what_the_speaker_says_reaches_the_terminal_without_escapes(self):
+        self.fake.state = "PLAY\x1b]0;owned\x07ING"
+        self.assertEqual(self.run_cli("playback"), "PLAY]0;ownedING")
+        # A reply with a broken status line: http.client's error quotes it, escapes and all
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(1)
+        self.addCleanup(srv.close)
+
+        def answer():
+            conn, _ = srv.accept()
+            with conn:
+                conn.recv(65536)
+                conn.sendall(b"\x1b[2J\x1b]0;owned\x07 nonsense\r\n\r\n")
+
+        threading.Thread(target=answer, daemon=True).start()
+        with mock.patch.object(sonos, "PORT", srv.getsockname()[1]), self.assertRaises(sonos.SonosError) as cm:
+            sonos.volume("127.0.0.1")
+        self.assertIn("no answer", str(cm.exception))
+        self.assertFalse(any(not c.isprintable() for c in str(cm.exception)), str(cm.exception))
 
     def test_no_speaker_is_an_error_not_a_hang(self):
         self.fake.close()

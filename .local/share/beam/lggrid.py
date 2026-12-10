@@ -354,14 +354,26 @@ def grid_units(ops):
     return units
 
 
+# The most a screenshot file may be: a 4K JPEG is a few MB, a 4K PNG under 30
+MAX_FILE = 64 << 20
+
+
+def fetch_screenshot(uri, limit=MAX_FILE):
+    """The picture file at the TV's uri, refused if it's bigger than limit."""
+    with urllib.request.urlopen(uri, context=no_verify_ssl(), timeout=5) as r:
+        data = r.read(limit + 1)
+    if len(data) > limit:
+        raise OSError("the TV's screenshot is too big to read")
+    return data
+
+
 async def tv_screenshot(call):
     """The TV's screen as a Screenshot; call(uri) makes the request on the TV's socket."""
     # A TV busy loading an app's artwork can time out one capture; the next usually works
     for attempt in (1, 2):
         try:
             uri = (await call("ssap://tv/executeOneShot"))["imageUri"]
-            data = await asyncio.to_thread(
-                lambda u=uri: urllib.request.urlopen(u, context=no_verify_ssl(), timeout=5).read())
+            data = await asyncio.to_thread(fetch_screenshot, uri)
             shot = Screenshot(data)
             await asyncio.to_thread(shot._decode)  # here, so a bad picture is retried like a failed fetch
             return shot

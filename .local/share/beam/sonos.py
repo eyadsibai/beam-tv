@@ -30,6 +30,12 @@ class SonosError(Exception):
     pass
 
 
+def printable(text):
+    """text with control characters (a terminal's escapes among them) dropped: what the
+    speaker says, or what its broken reply made Python say, is printed to a terminal."""
+    return "".join(c for c in str(text) if c.isprintable())
+
+
 def soap(host, service, action, args, timeout=5):
     """One UPnP action on the speaker; returns the reply's body as text."""
     name, urn = service
@@ -51,14 +57,14 @@ def soap(host, service, action, args, timeout=5):
         code = re.search(r"<errorCode>(\d+)</errorCode>", reply)
         raise SonosError(f"the speaker refused {action}" + (f" (UPnP error {code[1]})" if code else f" (HTTP {e.code})")) from e
     except (OSError, ValueError, http.client.HTTPException) as e:
-        raise SonosError(f"no answer from the Sonos at {host} ({e})") from e
+        raise SonosError(f"no answer from the Sonos at {host} ({printable(e)})") from e
 
 
 def field(xml, tag, number=False):
     m = re.search(rf"<{tag}>([^<]*)</{tag}>", xml)
     if not m or (number and not m[1].strip().isdigit()):
         raise SonosError(f"the speaker's reply had no {tag}")
-    return int(m[1]) if number else m[1]
+    return int(m[1]) if number else printable(m[1])
 
 
 def volume(host):

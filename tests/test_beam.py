@@ -163,6 +163,28 @@ class LgScreenTests(unittest.TestCase):
                 self.assertRaises(TimeoutError):
             lggrid._ffmpeg(b"x", "ppm", timeout=0.5)
 
+    def test_a_screenshot_file_over_the_limit_is_refused(self):
+        body = b"\xff\xd8\xff" + b"x" * 2000
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        uri = f"http://127.0.0.1:{srv.server_address[1]}/shot.jpg"
+        self.assertEqual(lggrid.fetch_screenshot(uri, limit=len(body)), body)
+        with self.assertRaisesRegex(OSError, "too big"):
+            lggrid.fetch_screenshot(uri, limit=1000)
+
     def test_without_pillow_or_ffmpeg_it_says_so(self):
         with mock.patch.object(lggrid, "_pillow", return_value=None), \
                 mock.patch.object(lggrid.shutil, "which", return_value=None), \
