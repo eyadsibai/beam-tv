@@ -1,4 +1,4 @@
-#compdef beam lgtv samsungtv androidtv cast tv-screen dlna
+#compdef beam lgtv samsungtv androidtv cectv cast tv-screen dlna
 # zsh completion for Beam: https://github.com/eyadsibai/beam-tv
 #
 # Put this folder on fpath before compinit, e.g. in ~/.zshrc:
@@ -27,8 +27,8 @@ _beam_libraries() {
 }
 
 # The command for the TV `beam tv` talks to (by name, prefix or kind; or the current one),
-# given the -t and -s values: lgtv, samsungtv, androidtv, or beam_dlna for a TV set up for
-# casting only
+# given the -t and -s values: lgtv, samsungtv, androidtv, cectv, or beam_dlna for a TV set up
+# for casting only
 _beam_tv_tool() {
   local kind=${${(M)${(f)"$(_beam_settings env --tv "$1" --sonos "$2")"}:#BEAM_TV_KIND=*}#BEAM_TV_KIND=}
   case ${kind//\'/} in
@@ -36,6 +36,7 @@ _beam_tv_tool() {
     samsung) print samsungtv ;;
     androidtv) print androidtv ;;
     dlna) print beam_dlna ;;
+    cec) print cectv ;;
   esac
 }
 
@@ -80,6 +81,14 @@ _beam_tool() {
       keys=(UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO SEARCH SETTINGS GUIDE INPUT POWER VOLUMEUP
         VOLUMEDOWN MUTE PLAY PAUSE PLAYPAUSE STOP FF REW NEXT PREV CHANNELUP CHANNELDOWN RED GREEN
         YELLOW BLUE) ;;
+    cectv)
+      cmds=('find:list the CEC adapters on this computer' 'status:power state and volume'
+        'on:turn the TV on' 'off:standby' 'input:switch the TV to this computer'
+        'vol:show or set the volume' mute unmute $media 'next:next' 'prev:previous'
+        'key:press remote keys' 'remote:interactive remote in this terminal'
+        'pipe:drive one connection from stdin' "host:the TV's adapter")
+      keys=(UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO INPUT POWER VOLUMEUP VOLUMEDOWN MUTE PLAY
+        PAUSE PLAYPAUSE STOP FF REW NEXT PREV CHANNELUP CHANNELDOWN GUIDE RED GREEN YELLOW BLUE) ;;
     cast)
       cmds=('play:replace the queue with these and play' 'add:add to the end of the queue' pause
         resume 'toggle:pause or resume' 'seek:jump to a point, or N seconds forward/back'
@@ -120,8 +129,9 @@ _beam_tool() {
 
   local sub=$words[2] n=$(( CURRENT - 2 ))
   case $tool:$sub in
-    lgtv:key|samsungtv:key|androidtv:key) _describe -t keys 'remote key' keys ;;
-    lgtv:vol|samsungtv:vol|androidtv:vol) (( n == 1 )) && compadd up down ;;
+    lgtv:key|samsungtv:key|androidtv:key|cectv:key) _describe -t keys 'remote key' keys ;;
+    lgtv:vol|samsungtv:vol|androidtv:vol|cectv:vol) (( n == 1 )) && compadd up down ;;
+    cectv:find) (( n == 1 )) && compadd -- --json ;;
     lgtv:cast|samsungtv:cast|androidtv:cast|lgtv:shot) _files ;;
     lgtv:screen) (( n == 1 )) && compadd off on ;;
     lgtv:type|androidtv:type) compadd -- --enter ;;

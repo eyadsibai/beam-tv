@@ -49,7 +49,7 @@ beam vol 25                      # set the volume (on a Sonos too)
 beam screen extend               # make it a wireless 4K monitor
 ```
 
-Beam runs on any Linux and on macOS. It covers **LG webOS**, **Samsung Tizen** and **Android TV / Google TV** sets (Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield, ...), can cast to any other **DLNA** TV, and sets the volume on a **Sonos** soundbar. [What works on each TV](#will-it-work-with-my-tv).
+Beam runs on any Linux and on macOS. It covers **LG webOS**, **Samsung Tizen** and **Android TV / Google TV** sets (Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield, ...), can cast to any other **DLNA** TV, and sets the volume on a **Sonos** soundbar. On Linux it can also control the TV your computer is plugged into, over **HDMI-CEC**, with no network. [What works on each TV](#will-it-work-with-my-tv).
 
 Install with `brew install eyadsibai/tap/beam-tv` on a Mac, `yay -S beam-tv-git` on Arch or `nix profile install github:eyadsibai/beam-tv` with Nix ([other ways](#install)), then `beam setup` finds your TVs in about 3 seconds.
 
@@ -78,7 +78,7 @@ The same remote window on both desktops, and one in the terminal. Arrow keys dri
 - **See the TV's screen from your desk** (LG). `beam tv shot` saves a screenshot of the TV, and `beam tv peek` opens a window that follows its screen.
 - **Media keys** (Linux). While something plays on the TV, your keyboard's play/pause, next and previous control it.
 
-Power, inputs, apps and keys work on LG, Samsung and Android TV, each with a remote in the terminal. On the Omarchy bar, the remote window works with LG (touchpad too) and Android TV (keys and typing).
+Power, inputs, apps and keys work on LG, Samsung and Android TV, each with a remote in the terminal. On the Omarchy bar, the remote window works with LG (touchpad too) and Android TV (keys and typing). Over HDMI-CEC, power, volume and the keys the TV accepts work through the cable.
 
 ### Cast files and links, subtitles included
 
@@ -125,21 +125,21 @@ tv app plex
 
 `beam setup` finds every TV on your network and tells you which of these it gets:
 
-| Feature | LG webOS (2014+) | Samsung Tizen (2016+) | Android TV / Google TV | Other DLNA TVs | Needs |
-|---|---|---|---|---|---|
-| Found automatically by `beam setup` | ✅ | ✅ | ✅ | ✅ | TV on, same network (not a guest network) |
-| Power, inputs, apps, keys, terminal remote | ✅ | ✅ | ✅ | No | Pair once (accept the prompt, or type the code, on the TV) |
-| Volume and mute | ✅ | ✅ | ✅ | Most, while casting | Nothing extra |
-| Turn on from the laptop | ✅ | ✅ | ✅ most models | No | The TV's "Turn on via Wi-Fi / network standby" setting |
-| Typing into the TV's search boxes | ✅ | No | ✅ | No | Nothing extra |
-| Remote window on the Omarchy bar | ✅ (touchpad too) | No | ✅ (keys and typing) | No | Omarchy |
-| YouTube playback | ✅ with live position and seeking | ✅ | ✅ | No | Nothing extra |
-| Cast files and web links (`beam cast`) | ✅ | ✅ most models | Many models (Sony, Philips, TCL) | ✅ most models | Comes with the Homebrew, AUR and Nix packages; from source, see [What you need](docs/install.md#what-you-need) |
-| Type on Plex / Prime Video / Shahid's own keyboards (`gridtype`) | ✅ | No | No | No | Layouts tuned to current app versions |
-| See the TV's screen on the laptop (`beam tv shot`, `beam tv peek`) | ✅ | No | No | No | `mpv` for `peek`; protected video shows black |
-| The TV as a wireless screen (`beam screen`) | ✅ | No | No | No | Sunshine on the laptop, Moonlight on the TV ([setup below](docs/wireless-screen.md#the-tv-as-a-wireless-screen)) |
+| Feature | LG webOS (2014+) | Samsung Tizen (2016+) | Android TV / Google TV | Other DLNA TVs | Plugged in, over HDMI-CEC (Linux) | Needs |
+|---|---|---|---|---|---|---|
+| Found automatically by `beam setup` | ✅ | ✅ | ✅ | ✅ | ✅ with a CEC adapter | TV on, same network (not a guest network); for HDMI-CEC, `libcec` and an adapter ([setup](docs/install.md#a-tv-over-hdmi-cec)) |
+| Power, inputs, apps, keys, terminal remote | ✅ | ✅ | ✅ | No | Power, keys, and switching to this computer; no apps | Pair once (accept the prompt, or type the code, on the TV); HDMI-CEC needs no pairing |
+| Volume and mute | ✅ | ✅ | ✅ | Most, while casting | Up, down and mute; a level through an audio system | Nothing extra |
+| Turn on from the laptop | ✅ | ✅ | ✅ most models | No | ✅ | The TV's "Turn on via Wi-Fi / network standby" setting, or CEC on in its settings |
+| Typing into the TV's search boxes | ✅ | No | ✅ | No | No | Nothing extra |
+| Remote window on the Omarchy bar | ✅ (touchpad too) | No | ✅ (keys and typing) | No | ✅ (keys) | Omarchy |
+| YouTube playback | ✅ with live position and seeking | ✅ | ✅ | No | No | Nothing extra |
+| Cast files and web links (`beam cast`) | ✅ | ✅ most models | Many models (Sony, Philips, TCL) | ✅ most models | No | Comes with the Homebrew, AUR and Nix packages; from source, see [What you need](docs/install.md#what-you-need) |
+| Type on Plex / Prime Video / Shahid's own keyboards (`gridtype`) | ✅ | No | No | No | No | Layouts tuned to current app versions |
+| See the TV's screen on the laptop (`beam tv shot`, `beam tv peek`) | ✅ | No | No | No | No | `mpv` for `peek`; protected video shows black |
+| The TV as a wireless screen (`beam screen`) | ✅ | No | No | No | No | Sunshine on the laptop, Moonlight on the TV ([setup below](docs/wireless-screen.md#the-tv-as-a-wireless-screen)) |
 
-Tested on an LG webOS TV with an Intel Arc laptop on Omarchy; the Android TV support is new. Tried another model? Please [report it](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml), working or not.
+Tested on an LG webOS TV with an Intel Arc laptop on Omarchy; the Android TV support is new, and HDMI-CEC hasn't been tried on real hardware yet. Tried another model? Please [report it](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml), working or not.
 
 ## Install
 
@@ -161,7 +161,7 @@ Homebrew brings the packages Beam needs, and `brew upgrade` keeps both current. 
 yay -S beam-tv-git                          # or paru -S beam-tv-git
 beam setup
 # on Omarchy, the bar widget:
-omarchy plugin add https://github.com/eyadsibai/beam-tv-plugin --enable
+omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable
 ```
 
 [`beam-tv-git`](https://aur.archlinux.org/packages/beam-tv-git) builds the latest `main`. It installs the commands system-wide, a copy of the bar plugin and example settings under `/usr/share/beam-tv`, and the systemd user units; the install message lists the optional steps (the Omarchy menu entries, media keys, LG Developer Mode). Your AUR helper's upgrade (`yay -Syu --devel`) keeps it current.
@@ -175,7 +175,7 @@ beam setup
 
 To try it without installing: `nix run github:eyadsibai/beam-tv -- setup`. In your own flake, `overlays.default` adds `pkgs.beam-tv`.
 
-The flake (x86_64 and aarch64, Linux and macOS) brings Python, uv, jq, ffmpeg and yt-dlp, and tab completion for bash, zsh and fish. Examples and the agent skill are under `share/beam-tv`. On Linux it also has the systemd user units under `share/systemd/user` and a copy of the bar plugin under `share/beam-tv/omarchy-plugin`. `lgtv`, `samsungtv` and `androidtv` download their few Python libraries with uv the first time each runs. The optional extras (soco-cli for a Sonos, avahi, Sunshine for `tv-screen`) aren't included: install them alongside if you want them.
+The flake (x86_64 and aarch64, Linux and macOS) brings Python, uv, jq, ffmpeg and yt-dlp, and tab completion for bash, zsh and fish. Examples and the agent skill are under `share/beam-tv`. On Linux it also has the systemd user units under `share/systemd/user` and a copy of the bar plugin under `share/beam-tv/omarchy-plugin`. `lgtv`, `samsungtv` and `androidtv` download their few Python libraries with uv the first time each runs. The optional extras (soco-cli for a Sonos, avahi, Sunshine for `tv-screen`, libcec for HDMI-CEC) aren't included: install them alongside if you want them.
 
 ### From source (Linux, or a Mac)
 
@@ -215,7 +215,7 @@ More in [Using Beam](docs/using-beam.md).
 
 ## Contributing
 
-Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml) (Android TV ones most of all), [letter-grid layouts for more apps](https://github.com/eyadsibai/beam-tv/issues/new?template=grid_layout.yml), and more TV brands (Roku and Fire TV are next). Please run the tests and `uvx ruff check .local/bin/{androidtv,cast,dlna,lgtv,samsungtv} .local/share/beam tests` before opening a PR. A change people will notice also updates the README or [the guides](docs/), [the agent skill](skills/beam/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. [CONTRIBUTING.md](CONTRIBUTING.md) explains how Beam is put together and how it's tested.
+Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml) (Android TV ones most of all), [letter-grid layouts for more apps](https://github.com/eyadsibai/beam-tv/issues/new?template=grid_layout.yml), and more TV brands (Roku and Fire TV are next). Please run the tests and `uvx ruff check .local/bin/{androidtv,cast,cectv,dlna,lgtv,samsungtv} .local/share/beam tests` before opening a PR. A change people will notice also updates the README or [the guides](docs/), [the agent skill](skills/beam/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. [CONTRIBUTING.md](CONTRIBUTING.md) explains how Beam is put together and how it's tested.
 
 ## License
 
