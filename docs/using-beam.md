@@ -51,12 +51,12 @@ beam tvs                   # what's set up; * marks the current TV
 beam -t bedroom tv on      # one command to another TV (a unique start of its name is enough)
 beam -t bedroom cast a.mkv # cast to it: what was playing on the other TV stops
 beam use bedroom           # make it the current TV
-beam link kitchen          # play the current TV's sound through the kitchen speaker (or: none)
+beam link kitchen          # send the current TV's volume and mute to the kitchen speaker (or: none)
 beam -s kitchen vol 20     # one command to another speaker
 beam forget bedroom        # remove a TV and its pairing key
 ```
 
-When no speaker is linked or picked, `beam vol` / `mute` / `unmute` control the TV's own speakers. A linked Sonos goes through `soco-cli`, as always; a Denon or Marantz (HEOS) or a Yamaha (MusicCast) needs nothing extra. `beam speakers` lists them with their kind, and `beam sonos ...` passes anything else to `soco-cli` for a Sonos.
+Linking doesn't move the TV's sound: the speaker must already play it (an HDMI ARC soundbar or receiver, or a TV that streams to it); `beam link` only sends `beam vol` / `mute` / `unmute` there. When no speaker is linked or picked, `beam vol` / `mute` / `unmute` control the TV's own speakers. A linked Sonos goes through `soco-cli`, as always; a Denon or Marantz (HEOS) or a Yamaha (MusicCast) needs nothing extra. `beam speakers` lists them with their kind, and `beam sonos ...` passes anything else to `soco-cli` for a Sonos.
 
 On the Omarchy bar, the panel shows a switcher once there's more than one TV. Scenes can name TVs too: a line in a scene is any `beam` command, so `-t bedroom tv off` works there.
 
@@ -169,7 +169,7 @@ beam [-t TV] [-s SPEAKER] <command>
 beam setup [ip]             find the TVs and speakers on the network, pair, name and save them
 beam tvs | speakers         what's set up (* marks the TV commands go to)
 beam use <tv>               make this the TV commands go to
-beam link <speaker|none>    play the current TV's sound through this speaker (for beam vol)
+beam link <speaker|none>    send the current TV's volume and mute to this speaker
 beam forget <tv>            remove a TV and its pairing key
 beam discover [--json]      just list the TVs and speakers found on the network
 beam status [--json]        TV power/app/volume + speaker volume (--json: for the bar widget)

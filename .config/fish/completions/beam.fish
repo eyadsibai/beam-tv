@@ -146,7 +146,7 @@ complete -c beam -n __beam_needs_command -a setup -d 'Find, pair, name and save 
 complete -c beam -n __beam_needs_command -a tvs -d "The TVs set up"
 complete -c beam -n __beam_needs_command -a speakers -d 'The speakers set up'
 complete -c beam -n __beam_needs_command -a use -d 'Make this the TV commands go to'
-complete -c beam -n __beam_needs_command -a link -d "Play the TV's sound through this speaker"
+complete -c beam -n __beam_needs_command -a link -d "Send the TV's volume and mute to this speaker"
 complete -c beam -n __beam_needs_command -a forget -d 'Remove a TV'
 complete -c beam -n __beam_needs_command -a discover -d 'List the TVs and speakers on the network'
 complete -c beam -n __beam_needs_command -a doctor -d 'Check the setup and say what to fix'

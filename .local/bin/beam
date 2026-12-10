@@ -9,7 +9,7 @@
 #   beam setup [ip]             find the TVs and speakers on the network, pair, name and save them
 #   beam tvs | speakers         what's set up (* marks the TV commands go to)
 #   beam use <tv>               make this the TV commands go to
-#   beam link <speaker|none>    play the current TV's sound through this speaker (for beam vol)
+#   beam link <speaker|none>    send the current TV's volume and mute to this speaker
 #   beam forget <tv>            remove a TV and its pairing key
 #   beam discover [--json]      just list the TVs and speakers found on the network
 #   beam status [--json]        TV power/app/volume + speaker volume (--json: for the bar widget)
@@ -420,7 +420,7 @@ EOF2
       linked="$("${SETTINGS[@]}" tvs --json | jq -r --arg n "$tv" '.[] | select(.name == $n) | .speaker // .sonos // ""')"
       [[ -z $linked ]] || continue
       if ((count == 1)); then
-        ask "play $tv's sound through the speaker $(jq -r '.[0].name' <<<"$spk_all") (for beam vol)?" y &&
+        ask "send $tv's volume and mute to the speaker $(jq -r '.[0].name' <<<"$spk_all")?" y &&
           "${SETTINGS[@]}" link "$tv" "$(jq -r '.[0].name' <<<"$spk_all")"
       elif [[ -t 0 ]]; then
         jq -r 'to_entries[] | "  \(.key + 1)) \(.value.name) — \(.value.host)  (\(.value.kind))"' <<<"$spk_all"
