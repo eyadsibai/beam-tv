@@ -14,6 +14,7 @@ Three ways in, merged by address:
   control, for TVs that don't answer SSDP.
 """
 import concurrent.futures
+import html
 import ipaddress
 import json
 import os
@@ -325,8 +326,9 @@ def _clean(text):
 
 
 def _tag(xml, name):
+    """The text of the first <name> element, its XML escapes undone ("Tom &amp; Jerry" is "Tom & Jerry")."""
     m = re.search(rf"<{name}>\s*(.*?)\s*</{name}>", xml, re.S)
-    return _clean(m.group(1)) if m else ""
+    return _clean(html.unescape(m.group(1))) if m else ""
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
