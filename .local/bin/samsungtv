@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run -q --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["samsungtvws>=3"]
+# dependencies = ["samsungtvws>=3,<4"]
 # ///
 """samsungtv — control a Samsung Tizen TV (2016+) from this machine. Same commands as lgtv.
 
@@ -17,6 +17,8 @@
   samsungtv app <name|id>      launch an app (e.g. samsungtv app netflix)
   samsungtv open <url>         open a URL in the TV browser
   samsungtv youtube <url|id>   play a video in the YouTube app
+                               open and youtube take --stdin instead: the link on stdin's
+                               first line, kept out of the process list
   samsungtv key <KEY>...       press remote keys (UP DOWN LEFT RIGHT ENTER RETURN HOME ...)
   samsungtv remote             interactive remote in this terminal
   samsungtv cast <file>        play a local video file on the TV (DLNA)
@@ -127,6 +129,9 @@ def token_file():
     return TOKEN
 
 
+KEY_GAP = 0.2  # seconds between key presses, which the TV needs to take them all
+
+
 def connect(token=None):
     from samsungtvws import SamsungTVWS
     logging.disable(logging.WARNING)
@@ -135,7 +140,7 @@ def connect(token=None):
     warnings.filterwarnings("ignore", message="Unverified HTTPS request")
     CONF_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     return SamsungTVWS(host=host(), port=8002, token_file=str(token or token_file()), name="Beam",
-                       timeout=10, key_press_delay=0.2)
+                       timeout=10, key_press_delay=KEY_GAP)
 
 
 def key_code(name):
@@ -150,8 +155,10 @@ def key_code(name):
 def keys(*names):
     tv = connect()
     try:
-        for k in names:
-            tv.send_key(key_code(k))
+        # samsungtvws waits key_press_delay after every key, so the TV takes one before
+        # the next: not after the last, which only kept the command from returning
+        for i, k in enumerate(names):
+            tv.send_key(key_code(k), key_press_delay=KEY_GAP if i < len(names) - 1 else 0)
     except Exception as e:
         die(f"TV at {host()} didn't take the key press ({e}). Is it on and paired?")
     finally:
@@ -368,16 +375,20 @@ def run_app(app_id, kind, meta=""):
         tv.close()
 
 
+def value_arg(args, usage):
+    """The link a command takes: its argument, or from stdin with --stdin."""
+    try:
+        return tvcommon.arg_or_stdin(args, usage)
+    except ValueError as e:
+        die(str(e))
+
+
 def cmd_open(args):
-    if len(args) != 1:
-        die("usage: samsungtv open <url>")
-    run_app("org.tizen.browser", "NATIVE_LAUNCH", args[0])
+    run_app("org.tizen.browser", "NATIVE_LAUNCH", value_arg(args, "usage: samsungtv open <url> | --stdin"))
 
 
 def cmd_youtube(args):
-    if len(args) != 1:
-        die("usage: samsungtv youtube <url|id>")
-    run_app(YOUTUBE, "DEEP_LINK", f"v={youtube_id(args[0])}")
+    run_app(YOUTUBE, "DEEP_LINK", f"v={youtube_id(value_arg(args, 'usage: samsungtv youtube <url|id> | --stdin'))}")
 
 
 REMOTE_HELP = """remote: arrows move · Enter OK · Backspace back · h home · s source · i info

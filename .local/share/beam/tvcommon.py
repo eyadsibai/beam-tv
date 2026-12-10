@@ -886,19 +886,102 @@ def parse_youtube_id(s):
         return m.group(1)
     if re.fullmatch(r"[\w-]{11}", s or ""):
         return s
-    raise ValueError(f"can't find a YouTube video id in {s!r}")
+    # Not echoed: the link may carry a token, and this message ends up on screen and in logs
+    raise ValueError("can't find a YouTube video id in the link")
+
+
+# ---------- links and search text on stdin ----------
+#
+# Any program on this computer can read another's command line (ps, /proc/PID/cmdline), and
+# a pasted link may carry an access token. So the bar plugin, the Mac app and the web remote
+# hand links, paths and search text to the tools on stdin (`--stdin`), and the tools pass them
+# on to yt-dlp the same way. What comes on stdin is never echoed in an error.
+
+STDIN_LINE_MAX = 16 * 1024      # one link or search
+STDIN_MAX = 1024 * 1024         # a list of links and paths (cast play --stdin)
+
+
+class StdinError(ValueError):
+    """What came on stdin can't be used; the message never quotes it."""
+
+
+def _stdin_text(data):
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise StdinError("what came on stdin isn't UTF-8 text") from None
+
+
+def stdin_line(limit=STDIN_LINE_MAX, stream=None):
+    """The first line of stdin, trimmed: one link or search. At most `limit` bytes."""
+    stream = stream if stream is not None else getattr(sys.stdin, "buffer", None)
+    if stream is None:
+        raise StdinError("--stdin needs something on stdin")
+    data = stream.readline(limit + 2)  # room for the line ending
+    line = data.rstrip(b"\r\n")
+    if len(line) > limit:
+        raise StdinError(f"the line on stdin is longer than {limit // 1024} KB")
+    text = _stdin_text(line).strip()
+    if not text:
+        raise StdinError("nothing came on stdin")
+    return text
+
+
+def stdin_lines(limit=STDIN_MAX, stream=None):
+    """Every line of stdin that isn't blank, as it is (links and paths, one each), up to its end.
+    At most `limit` bytes in all, and STDIN_LINE_MAX a line."""
+    stream = stream if stream is not None else getattr(sys.stdin, "buffer", None)
+    if stream is None:
+        raise StdinError("--stdin needs something on stdin")
+    data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise StdinError(f"more than {limit // 1024} KB came on stdin")
+    # Lines end at LF (and a CR before it) only: a path may hold any other character, such as
+    # U+2028 or spaces at its ends, which splitlines() and strip() would cut at or drop
+    lines = [line.removesuffix("\r") for line in _stdin_text(data).split("\n")]
+    if any(len(line.encode()) > STDIN_LINE_MAX for line in lines):
+        raise StdinError(f"a line on stdin is longer than {STDIN_LINE_MAX // 1024} KB")
+    lines = [line for line in lines if line.strip()]
+    if not lines:
+        raise StdinError("nothing came on stdin")
+    return lines
+
+
+def arg_or_stdin(args, usage, join=False):
+    """The value of a command that takes a link or a search: its arguments (joined with spaces
+    when `join`, else exactly one), or with --stdin alone, the first line of stdin. StdinError
+    (a ValueError) saying `usage` when the arguments don't fit, or why stdin doesn't."""
+    if "--stdin" in args:
+        if args != ["--stdin"]:
+            raise StdinError(usage)
+        return stdin_line()
+    if not args or not join and len(args) != 1:
+        raise StdinError(usage)
+    return " ".join(args) if join else args[0]
+
+
+def redact_links(text):
+    """`text` with every web address in it replaced by "the link": for errors from yt-dlp,
+    which may quote the link it was given, before they're shown or logged."""
+    return re.sub(r"(?i)\b[a-z][a-z0-9+.-]*://\S+", "the link", text or "")
 
 
 def print_youtube_search(query, n=15):
-    """Search YouTube with yt-dlp; one JSON line per video (id, title, channel, ...)."""
-    import subprocess
+    """Search YouTube with yt-dlp; one JSON line per video (id, title, channel, ...). The search
+    goes to yt-dlp on stdin, never on its command line: as a quoted word of an options file
+    (--config-locations -), not a batch file, where everything after a space and a "#" (as in
+    "cats #shorts") would be cut off as a comment."""
+    query = " ".join(str(query).split())  # one line
     try:
-        r = subprocess.run(["yt-dlp", "--flat-playlist", "-J", "--no-warnings", f"ytsearch{n}:{query}"],
-                           capture_output=True, text=True, timeout=60, check=False)
+        r = subprocess.run(["yt-dlp", "--flat-playlist", "-J", "--no-warnings", "--config-locations", "-"],
+                           input=shlex.quote(f"ytsearch{n}:{query}") + "\n", capture_output=True, text=True,
+                           timeout=60, check=False)
     except FileNotFoundError:
         raise RuntimeError("YouTube search needs yt-dlp") from None
     if r.returncode != 0:
-        raise RuntimeError((r.stderr.strip().splitlines() or ["yt-dlp failed"])[-1])
+        # yt-dlp may quote the search ('query "..." page 1'): never shown, as a link isn't
+        why = redact_links((r.stderr.strip().splitlines() or ["yt-dlp failed"])[-1])
+        raise RuntimeError(why.replace(query, "the search") if query else why)
     for e in json.loads(r.stdout).get("entries", []):
         if e.get("id"):
             print(json.dumps({"id": e["id"], "title": e.get("title") or "", "channel": e.get("channel") or "",

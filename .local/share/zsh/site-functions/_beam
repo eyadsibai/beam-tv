@@ -140,12 +140,14 @@ _beam_tool() {
     lgtv:screen) (( n == 1 )) && compadd off on ;;
     lgtv:type) compadd -- --enter ;;
     androidtv:type) compadd -- --enter --adb ;;
+    lgtv:open|lgtv:youtube|lgtv:ytsearch|samsungtv:open|samsungtv:youtube|androidtv:open|androidtv:youtube|androidtv:ytsearch)
+      (( n == 1 )) && [[ $PREFIX == -* ]] && compadd -- --stdin ;;
     androidtv:adb) (( n == 1 )) && compadd status setup pair connect off ;;
     androidtv:apps|androidtv:playing) compadd -- --json ;;
     lgtv:gridtype) (( n == 1 )) && compadd -- --replace ;;
     lgtv:devmode) (( n == 1 )) && compadd renew status fetch set gui ;;
     cast:(play|add))
-      if [[ $PREFIX == -* ]]; then compadd -- --transcode --no-subs --folder --library; else _files; fi ;;
+      if [[ $PREFIX == -* ]]; then compadd -- --transcode --no-subs --folder --library --stdin; else _files; fi ;;
     cast:status|tv-screen:status) compadd -- --json ;;
     tv-screen:audio) (( n == 1 )) && compadd tv local toggle ;;
     tv-screen:headless) # [on|off|toggle] and --mode/--pos/--scale, in any order
@@ -167,7 +169,7 @@ _beam_main() {
     'speakers:the speakers set up' 'use:make this the TV commands go to'
     "link:play the TV's sound through this speaker" 'forget:remove a TV'
     'discover:list the TVs and speakers on the network' 'doctor:check the setup and say what to fix' 'status:TV power, app and volume'
-    'tv:control the TV' "apps:your favourite apps and which this TV can open" 'sonos:control the Sonos (soco-cli)' 'vol:volume: the TV, or its Sonos'
+    'tv:control the TV' "apps:your favourite apps and which this TV can open" 'sonos:control the Sonos speaker' 'vol:volume: the TV, or its Sonos'
     mute unmute 'cast:play videos on the TV' "seek:jump to a point in what's cast"
     'videos:recent videos, as JSON' 'gui:open the caster window'
     'library:a Jellyfin or Plex library to cast from'
@@ -241,7 +243,7 @@ _beam_main() {
         "status:what's playing" 'quit:stop playback and the background service')
       names=(${queue%%:*})
       if [[ $PREFIX == -* ]] && (( n == 1 )); then
-        compadd -- --transcode --no-subs --folder --library
+        compadd -- --transcode --no-subs --folder --library --stdin
       elif (( n == 1 )); then
         _describe -t commands 'cast command' queue
         _files
@@ -250,7 +252,7 @@ _beam_main() {
         (( CURRENT -= i - 1 ))
         _beam_tool cast
       elif [[ $PREFIX == -* ]]; then
-        compadd -- --transcode --no-subs --folder --library
+        compadd -- --transcode --no-subs --folder --library --stdin
       else
         _files
       fi ;;
@@ -269,7 +271,8 @@ _beam_main() {
                    if [[ $words[i+2] == jellyfin ]]; then compadd -- --name --user --api-key; else compadd -- --name; fi
                  fi ;;
           list:*) compadd -- --json ;;
-          search:*|recent:*) [[ $PREFIX == -* ]] && compadd -- --json --library --limit ;;
+          search:*) [[ $PREFIX == -* ]] && compadd -- --json --library --limit --stdin ;;
+          recent:*) [[ $PREFIX == -* ]] && compadd -- --json --library --limit ;;
         esac
       fi ;;
     screen|tv)

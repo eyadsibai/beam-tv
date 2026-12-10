@@ -72,6 +72,7 @@ Panel {
     active: false
     CastWindow {
       visible: true
+      svc: media
       onCloseRequested: casterLoader.active = false
     }
   }
