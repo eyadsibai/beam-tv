@@ -9,6 +9,7 @@ class BeamTv < Formula
   license "MIT"
   head "https://github.com/eyadsibai/beam-tv.git", branch: "main"
 
+  # The same programs as the AUR package and the Nix flake; docs/install.md says what each is for
   depends_on "bash"
   depends_on "ffmpeg"
   depends_on "jq"
@@ -31,7 +32,15 @@ class BeamTv < Formula
       inreplace bin_dir/t, "#!/usr/bin/env python3", "#!#{python}"
     end
     rm bin_dir/"tv-screen" # Linux only (Hyprland, Sunshine)
-    tools.each { |t| bin.install_symlink bin_dir/t }
+    tools.each do |t|
+      # A uv script reads its lock (the versions CI tested) beside the path uv is given, so
+      # those run the real file through a small script, not a link
+      if (bin_dir/"#{t}.lock").exist?
+        bin.write_exec_script bin_dir/t
+      else
+        bin.install_symlink bin_dir/t
+      end
+    end
 
     # Tab completion: bash-completion loads a file per command, so each links to beam's
     completions = libexec/".local/share"
@@ -66,5 +75,7 @@ class BeamTv < Formula
     system bin/"beam", "tvs"
     assert_match "_beam", (bash_completion/"lgtv").read
     assert_path_exists fish_completion/"beam.fish"
+    assert_path_exists libexec/".local/bin/lgtv.lock"
+    assert_path_exists libexec/".local/share/beam/mpris.py.lock"
   end
 end

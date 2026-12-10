@@ -18,7 +18,8 @@
 #   beam tv off --in <time>     a sleep timer: turn the TV off in 90s, 45m, 1h30m or N minutes,
 #                               even after the terminal closes (a new one replaces it)
 #   beam tv off --cancel        stop the TV's sleep timer
-#   beam sonos <soco-cli args>  Sonos control, e.g. beam sonos volume 30
+#   beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
+#                               playback; with soco-cli installed, any of its commands too
 #   beam vol [N|up|down]        volume: the TV's speaker, or the Sonos linked to it
 #   beam mute | unmute
 #   beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
@@ -462,17 +463,16 @@ status_json() {
   # shellcheck disable=SC2064
   trap "rm -rf $(printf '%q' "$tmp")" EXIT
   { rc=0; "$TV" status >"$tmp/tv" 2>/dev/null || rc=$?; echo "$rc" >"$tmp/tv.rc"; } &
-  if [[ -n $SONOS ]] && command -v sonos >/dev/null 2>&1; then
-    { sonos "$SONOS" volume >"$tmp/vol" 2>/dev/null || true; } &
-    { sonos "$SONOS" mute >"$tmp/mute" 2>/dev/null || true; } &
-    { sonos "$SONOS" playback >"$tmp/play" 2>/dev/null || true; } &
+  if [[ -n $SONOS ]]; then
+    { sonos_cmd status >"$tmp/sonos" 2>/dev/null || true; } &
   else
-    : >"$tmp/vol"; : >"$tmp/mute"; : >"$tmp/play"
+    : >"$tmp/sonos"
   fi
   { tv-screen status --json >"$tmp/screen" 2>/dev/null || echo '{}' >"$tmp/screen"; } &
   { "$PYTHON" -B "$SHARE/sleep.py" status --json >"$tmp/sleep" 2>/dev/null || echo '{}' >"$tmp/sleep"; } &
   wait
   field() { sed -n "s/^$1: *//p" "$tmp/tv" | head -1 | sed 's/ *$//'; }
+  sonos_field() { sed -n "s/^$1 //p" "$tmp/sonos" | head -1 | tr -d '[:space:]'; }
   local tvvol screen_json sleep_json; tvvol="$(field volume)"
   screen_json="$(cat "$tmp/screen")"
   [[ -n $screen_json ]] || screen_json='{}'
@@ -484,8 +484,8 @@ status_json() {
     --arg rc "$(cat "$tmp/tv.rc")" \
     --arg power "$(field power)" --arg app "$(field app)" --arg name "$(field tv)" \
     --arg tvvol "${tvvol%% *}" --arg tvmuted "$([[ $tvvol == *muted* ]] && echo 1)" \
-    --arg vol "$(tr -d '[:space:]' <"$tmp/vol")" --arg mute "$(tr -d '[:space:]' <"$tmp/mute")" \
-    --arg play "$(tr -d '[:space:]' <"$tmp/play")" --arg sonos "$SONOS" \
+    --arg vol "$(sonos_field volume)" --arg mute "$(sonos_field mute)" \
+    --arg play "$(sonos_field playback)" --arg sonos "$SONOS" \
     --arg scenes "$(scene_list)" --argjson screen "$screen_json" --argjson sleep "$sleep_json" --arg configured "$CONFIGURED" '
     def num: if test("^[0-9]+$") then tonumber else null end;
     {
@@ -675,6 +675,9 @@ devmode() {
   lgtv devmode "$@"
 }
 
+# Beam's own Sonos client (stdlib UPnP): sonos_cmd volume|relative_volume|mute|playback|status ...
+sonos_cmd() { "$PYTHON" -B "$SHARE/sonos.py" "$SONOS" "$@"; }
+
 # For `beam sonos`: the chosen or linked speaker, else the only one there is
 require_sonos() {
   if [[ -z $SONOS ]]; then
@@ -686,7 +689,6 @@ require_sonos() {
       *) die "which speaker? beam -s <name> sonos ... ($(jq -r 'map(.name) | join(", ")' <<<"$spk"))" ;;
     esac
   fi
-  command -v sonos >/dev/null 2>&1 || die "soco-cli ('sonos') isn't installed"
 }
 
 main() {
@@ -708,8 +710,8 @@ main() {
     status)  [[ ${1:-} == --json ]] && { status_json; return; }
              "$TV" status || true
              "$PYTHON" -B "$SHARE/sleep.py" status | sed -n "s/^$BEAM_TV turns off in /sleep:   off in /p" || true
-             if [[ -n $SONOS ]] && command -v sonos >/dev/null 2>&1; then
-               printf 'sonos:   volume %s, %s\n' "$(sonos "$SONOS" volume 2>/dev/null || echo '?')" "$(sonos "$SONOS" playback 2>/dev/null || echo '?')"
+             if [[ -n $SONOS ]]; then
+               printf 'sonos:   volume %s, %s\n' "$(sonos_cmd volume 2>/dev/null || echo '?')" "$(sonos_cmd playback 2>/dev/null || echo '?')"
              fi ;;
     tv)      if [[ ${1:-} == off && ${2:-} == @(--in|--in=*|--cancel) ]]; then sleep_timer "${@:2}"
              elif [[ ${1:-} == off && -n $BEAM_TV && $TV != dlna_tv ]]; then
@@ -719,18 +721,25 @@ main() {
                "$TV" "$@"
                [[ -n ${BEAM_SLEEP_FIRING:-} ]] || "$PYTHON" -B "$SHARE/sleep.py" cancel "$BEAM_TV" >/dev/null 2>&1 || true
              else "$TV" "$@"; fi ;;
-    sonos)   require_sonos; sonos "$SONOS" "$@" ;;
+    sonos)   require_sonos
+             case "${1:-}" in
+               "") die "usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback" ;;
+               volume|relative_volume|mute|playback) sonos_cmd "$@" ;;
+               *) command -v sonos >/dev/null 2>&1 ||
+                    die "beam sonos knows volume, relative_volume, mute and playback; for '${1:-}', install soco-cli"
+                  sonos "$SONOS" "$@" ;;
+             esac ;;
     vol|volume)
       if [[ -z $SONOS ]]; then "$TV" vol "$@"; return; fi
       require_sonos
       case "${1:-}" in
-        "")   sonos "$SONOS" volume ;;
-        up)   sonos "$SONOS" relative_volume 5 ;;
-        down) sonos "$SONOS" relative_volume -5 ;;
-        *)    sonos "$SONOS" volume "$1" ;;
+        "")   sonos_cmd volume ;;
+        up)   sonos_cmd relative_volume 5 ;;
+        down) sonos_cmd relative_volume -5 ;;
+        *)    sonos_cmd volume "$1" ;;
       esac ;;
-    mute)    if [[ -z $SONOS ]]; then "$TV" mute; return; fi; require_sonos; sonos "$SONOS" mute on ;;
-    unmute)  if [[ -z $SONOS ]]; then "$TV" unmute; return; fi; require_sonos; sonos "$SONOS" mute off ;;
+    mute)    if [[ -z $SONOS ]]; then "$TV" mute; return; fi; require_sonos; sonos_cmd mute on ;;
+    unmute)  if [[ -z $SONOS ]]; then "$TV" unmute; return; fi; require_sonos; sonos_cmd mute off ;;
     cast)    cast_cmd "$@" ;;
     seek)    [[ $# -eq 1 ]] || die "usage: beam seek <secs|H:MM:SS>"
              cast seek "$1" ;;

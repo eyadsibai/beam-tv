@@ -216,7 +216,8 @@ beam tv <args>              the remote: on, off, key, app, input, youtube, ... (
 beam tv off --in <time>     a sleep timer: turn the TV off in 90s, 45m, 1h30m or N minutes,
                             even after the terminal closes (a new one replaces it)
 beam tv off --cancel        stop the TV's sleep timer
-beam sonos <soco-cli args>  Sonos control, e.g. beam sonos volume 30
+beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
+                            playback; with soco-cli installed, any of its commands too
 beam vol [N|up|down]        volume: the TV's speaker, or the Sonos linked to it
 beam mute | unmute
 beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes

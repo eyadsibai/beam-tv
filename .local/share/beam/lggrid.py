@@ -1,9 +1,12 @@
 """Typing on the letter grids Plex, Prime Video and Shahid draw on LG webOS TVs.
 
-Imported by `lgtv`. Pillow is only imported when a screenshot is taken, so the
-pure layout/path-planning code here is testable with the stdlib alone.
+Imported by `lgtv`. Screenshots are decoded with ffmpeg (which casting already
+needs), so this module, and lgtv, need nothing beyond the stdlib for it.
 """
 import asyncio
+import re
+import shutil
+import subprocess
 import time
 import urllib.request
 
@@ -72,8 +75,77 @@ GRID_APPS = {
 ARABIC_FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي"})
 
 
+def _ffmpeg(data, codec):
+    """ffmpeg turning one picture (data, a JPEG or PNG) into codec's format, on stdout.
+    Its failures are OSErrors, as an unreadable picture is to the callers."""
+    if not shutil.which("ffmpeg"):
+        raise OSError("reading the TV's screenshot needs ffmpeg; install it")
+    try:
+        # These scaler flags turn the JPEG's colours into RGB as Pillow (libjpeg) does, within
+        # 1 or 2 of 255, so the grid's brightness thresholds hold as they were tuned
+        return subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", "pipe:0", "-frames:v", "1",
+                               "-sws_flags", "bilinear+accurate_rnd+full_chroma_int",
+                               "-f", "image2pipe", "-c:v", codec, "pipe:1"],
+                              input=data, capture_output=True, timeout=10, check=False)
+    except subprocess.TimeoutExpired as e:
+        raise TimeoutError("ffmpeg took too long to read the TV's screenshot") from e
+
+
+class Screenshot:
+    """A picture of the TV's screen: the image file the TV sent (a JPEG), and its pixels
+    as RGB, decoded by ffmpeg the first time they're needed."""
+
+    def __init__(self, data, size=None, rgb=None):
+        self.data = data
+        self._size, self._rgb = size, rgb
+
+    def _decode(self):
+        if self._rgb is not None:
+            return
+        # A PPM: a short text header with the size, then the RGB bytes
+        r = _ffmpeg(self.data, "ppm")
+        # (exactly one whitespace byte after the 255: the first pixel's bytes may look like more)
+        m = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\s", r.stdout)
+        if r.returncode or not m:
+            raise OSError(f"couldn't decode the TV's screenshot: {r.stderr.decode(errors='replace').strip()[:200]}")
+        w, h = int(m[1]), int(m[2])
+        rgb = r.stdout[m.end():m.end() + w * h * 3]
+        if len(rgb) != w * h * 3:
+            raise OSError("the TV's screenshot was cut short")
+        self._size, self._rgb = (w, h), rgb
+
+    @property
+    def size(self):
+        self._decode()
+        return self._size
+
+    def rgb(self, x, y):
+        """The (r, g, b) at x, y; clamped to the picture's edges."""
+        self._decode()
+        w, h = self._size
+        i = (min(max(y, 0), h - 1) * w + min(max(x, 0), w - 1)) * 3
+        return self._rgb[i], self._rgb[i + 1], self._rgb[i + 2]
+
+    def gray(self, x, y):
+        """Brightness 0-255 at x, y, weighted as Pillow's convert("L") does (ITU-R 601-2)."""
+        r, g, b = self.rgb(x, y)
+        return (r * 19595 + g * 38470 + b * 7471 + 0x8000) >> 16
+
+    def brightest(self):
+        """The largest channel value anywhere in the picture."""
+        self._decode()
+        return max(self._rgb) if self._rgb else 0
+
+    def encode(self, codec):
+        """The picture as a file in ffmpeg's codec ("png", "mjpeg" for a JPEG), as bytes."""
+        r = _ffmpeg(self.data, codec)
+        if r.returncode or not r.stdout:
+            raise OSError(f"couldn't convert the TV's screenshot: {r.stderr.decode(errors='replace').strip()[:200]}")
+        return r.stdout
+
+
 def _lum(img, x, y):
-    return sum(sum(img.getpixel((x + i, y + j))[:3]) / 3 for i in (-1, 0, 1) for j in (-1, 0, 1)) / 9
+    return sum(sum(img.rgb(x + i, y + j)) / 3 for i in (-1, 0, 1) for j in (-1, 0, 1)) / 9
 
 
 def _cell_bg(img, x, y, h):
@@ -102,22 +174,20 @@ def grid_locate(img, layouts):
 def field_changed(a, b, box):
     """True if the typed text in box differs between screenshots a and b. A blinking
     caret changes a column or two; a letter typed or deleted, ten or more."""
-    from PIL import ImageChops
-    d = ImageChops.difference(a.convert("L").crop(box), b.convert("L").crop(box))
-    w, h = d.size
-    cols = sum(1 for x in range(w) if sum(d.getpixel((x, y)) > 60 for y in range(h)) >= 2)
+    x0, y0, x1, y1 = box
+    cols = sum(1 for x in range(x0, x1)
+               if sum(abs(a.gray(x, y) - b.gray(x, y)) > 60 for y in range(y0, y1)) >= 2)
     return cols >= 3
 
 
 def grid_visible(img, layouts):
     """True if one of the layouts' letters are drawn, even with nothing highlighted on them:
     most keys show the app's plain key background with a bright letter on it."""
-    gray = img.convert("L")
     for g in layouts.values():
         good = 0
         for y in g.ys:
             for x in g.xs:
-                px = sorted(gray.getpixel((x + dx, y + dy)) for dx in range(-7, 8) for dy in range(-7, 8))
+                px = sorted(img.gray(x + dx, y + dy) for dx in range(-7, 8) for dy in range(-7, 8))
                 good += abs(px[len(px) // 2] - g.key_bg) <= 15 and px[-1] > 140
         if good >= len(g.ys) * len(g.xs) * 0.8:
             return True
@@ -192,16 +262,16 @@ def grid_units(ops):
 
 
 async def tv_screenshot(call):
-    """The TV's screen as a PIL image; call(uri) makes the request on the TV's socket."""
-    from PIL import Image
-    import io
+    """The TV's screen as a Screenshot; call(uri) makes the request on the TV's socket."""
     # A TV busy loading an app's artwork can time out one capture; the next usually works
     for attempt in (1, 2):
         try:
             uri = (await call("ssap://tv/executeOneShot"))["imageUri"]
             data = await asyncio.to_thread(
                 lambda u=uri: urllib.request.urlopen(u, context=no_verify_ssl(), timeout=5).read())
-            return Image.open(io.BytesIO(data)).convert("RGB")
+            shot = Screenshot(data)
+            await asyncio.to_thread(shot._decode)  # here, so a bad picture is retried like a failed fetch
+            return shot
         except (OSError, TimeoutError):
             if attempt == 2:
                 raise

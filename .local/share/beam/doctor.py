@@ -130,7 +130,7 @@ class Report:
         return all(c["status"] != FAIL for c in self.checks)
 
 
-def check_tools(r, need_sonos):
+def check_tools(r):
     v = python_version()
     if v >= (3, 11):
         r.add("tools", OK, f"python {v[0]}.{v[1]}")
@@ -142,17 +142,12 @@ def check_tools(r, need_sonos):
             r.add("tools", OK, name)
         else:
             r.add("tools", FAIL, name, f"not installed; it {why}", f"install {name}")
-    for name, why in (("ffmpeg", "casting needs it"), ("yt-dlp", "casting web links and YouTube search need it")):
+    for name, why in (("ffmpeg", "casting, and LG screenshots and grid typing, need it"),
+                      ("yt-dlp", "casting web links and YouTube search need it")):
         if which(name):
             r.add("tools", OK, name)
         else:
             r.add("tools", WARN, name, f"not installed; {why}", f"install {name}")
-    if need_sonos:
-        if which("sonos"):
-            r.add("tools", OK, "sonos (soco-cli)")
-        else:
-            r.add("tools", FAIL, "sonos (soco-cli)", "a speaker is set up but soco-cli isn't installed",
-                  "install soco-cli (e.g. uv tool install soco-cli)")
 
 
 def check_config(r):
@@ -433,7 +428,7 @@ def check_screen(r, s, tvs):
 def doctor():
     r = Report()
     s, tvs, spk = check_config(r)
-    check_tools(r, need_sonos=bool(spk))
+    check_tools(r)  # Sonos speakers need no tool: Beam speaks their UPnP itself (sonos.py)
     answered = probe([(t["host"], p) for t in tvs.values() if t.get("host") for p in TV_PORTS.get(t.get("kind"), ())]
                      + [(h, SONOS_PORT) for h in spk.values()])
     for tv in tvs.values():

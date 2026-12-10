@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run -q --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["samsungtvws>=3"]
+# dependencies = ["samsungtvws>=3,<4"]
 # ///
 """samsungtv — control a Samsung Tizen TV (2016+) from this machine. Same commands as lgtv.
 
@@ -133,12 +133,15 @@ def token_file():
     return TOKEN
 
 
+KEY_GAP = 0.2  # seconds between key presses, which the TV needs to take them all
+
+
 def connect(token=None):
     from samsungtvws import SamsungTVWS
     logging.disable(logging.WARNING)
     CONF_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     return SamsungTVWS(host=host(), port=8002, token_file=str(token or token_file()), name="Beam",
-                       timeout=10, key_press_delay=0.2)
+                       timeout=10, key_press_delay=KEY_GAP)
 
 
 def key_code(name):
@@ -153,8 +156,10 @@ def key_code(name):
 def keys(*names):
     tv = connect()
     try:
-        for k in names:
-            tv.send_key(key_code(k))
+        # samsungtvws waits key_press_delay after every key, so the TV takes one before
+        # the next: not after the last, which only kept the command from returning
+        for i, k in enumerate(names):
+            tv.send_key(key_code(k), key_press_delay=KEY_GAP if i < len(names) - 1 else 0)
     except Exception as e:
         die(f"TV at {host()} didn't take the key press ({e}). Is it on and paired?")
     finally:

@@ -14,3 +14,4 @@
 ^/flake\.nix$
 ^/flake\.lock$
 ^/result
+^/requirements-dev\.txt$

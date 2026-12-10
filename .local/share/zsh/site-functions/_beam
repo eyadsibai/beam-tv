@@ -153,7 +153,7 @@ _beam_main() {
     'speakers:the speakers set up' 'use:make this the TV commands go to'
     "link:play the TV's sound through this speaker" 'forget:remove a TV'
     'discover:list the TVs and speakers on the network' 'doctor:check the setup and say what to fix' 'status:TV power, app and volume'
-    'tv:control the TV' 'sonos:control the Sonos (soco-cli)' 'vol:volume: the TV, or its Sonos'
+    'tv:control the TV' 'sonos:control the Sonos speaker' 'vol:volume: the TV, or its Sonos'
     mute unmute 'cast:play videos on the TV' "seek:jump to a point in what's cast"
     'videos:recent videos, as JSON' 'gui:open the caster window'
     'screen:the TV as a wireless screen' 'headless:just the virtual TV monitor'
