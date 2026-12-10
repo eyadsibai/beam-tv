@@ -315,6 +315,15 @@ class SetupTests(LibraryTestCase):
         self.assertEqual(rc, 1)
         self.assertIn("refused", err)
 
+    def test_removing_an_api_key_library_never_revokes_the_key(self):
+        # An API key is the user's (other apps may use it): remove forgets it here only
+        rc, _, _ = self.run_main("add", "jellyfin", self.jf.url, "--api-key", "--user", "alice", stdin=TOKEN + "\n")
+        self.assertEqual(rc, 0)
+        self.assertFalse(library.signed_in_session("jellyfin"))
+        self.assertEqual(self.run_main("remove", "jellyfin")[0], 0)
+        self.assertFalse(any(r[1] == "/Sessions/Logout" for r in self.jf.requests))
+        self.assertEqual(library.libraries(), {})
+
     def test_plex_token_list_and_remove(self):
         self.add_both()
         rc, out, _ = self.run_main("list", "--json")
@@ -502,6 +511,14 @@ class BrowseTests(LibraryTestCase):
     def test_beams_own_position_wins_over_the_servers(self):
         tvcommon.write_json(self.root / "state" / "cast" / "positions.json", {"library:jf:m1": {"pos": 1234, "dur": 6960}})
         self.assertEqual(self.rows("search", "x", "--library", "jf")[0]["position"], 1234)
+
+    def test_a_damaged_positions_file_falls_back_to_the_server(self):
+        positions = self.root / "state" / "cast" / "positions.json"
+        for bad in ({"library:jf:m1": 5}, {"library:jf:m1": {"pos": "x"}}, ["library:jf:m1"]):
+            with self.subTest(bad=bad):
+                tvcommon.write_json(positions, bad)
+                self.assertIsNone(library.local_position("library:jf:m1"))
+                self.rows("search", "x", "--library", "jf")  # still lists
 
     def test_a_token_the_server_refuses(self):
         library.save_token("px", self.px.url, "revoked")

@@ -88,10 +88,22 @@ def token_file(name):
     return tvcommon.secret_file(os.path.join("library", f"{name}.token"))
 
 
-def save_token(name, url, token):
+def save_token(name, url, token, session=False):
     """The token, with the address it's for: written as one file, so a reader never pairs
-    one server's address with another's token while a library is replaced."""
-    tvcommon.write_private(token_file(name), json.dumps({"url": url, "token": token}) + "\n")
+    one server's address with another's token while a library is replaced. `session`: Beam
+    signed in with a password to get it, so removing the library may end that session (an
+    API key or a pasted token is the user's own, and Beam never revokes it)."""
+    saved = {"url": url, "token": token} | ({"session": True} if session else {})
+    tvcommon.write_private(token_file(name), json.dumps(saved) + "\n")
+
+
+def signed_in_session(name):
+    """Did Beam's own password sign-in make this library's token?"""
+    try:
+        saved = json.loads(token_file(name).read_text())
+    except (OSError, ValueError):
+        return False
+    return isinstance(saved, dict) and saved.get("session") is True
 
 
 def read_token(name, url):
@@ -282,10 +294,13 @@ def positions_file():
 
 def local_position(src):
     """What cast remembers for this item, by its rules; None if it remembers nothing."""
-    p = tvcommon.read_json(positions_file(), {}).get(src)
-    if not p:
+    data = tvcommon.read_json(positions_file(), {})
+    p = data.get(src) if isinstance(data, dict) else None
+    if not isinstance(p, dict):
         return None
     pos, dur = p.get("pos", 0), p.get("dur", 0)
+    if not isinstance(pos, (int, float)) or not isinstance(dur, (int, float)):
+        return None  # not one cast wrote
     return pos if pos >= RESUME_MIN and (not dur or pos < dur - RESUME_TAIL) else 0
 
 
@@ -813,7 +828,7 @@ def cmd_add(args):
         old_saved = token_file(name).read_text()
     except OSError:
         old_saved = None
-    save_token(name, url, token)
+    save_token(name, url, token, session=kind == "jellyfin" and not api_key)
     value = f"{kind} {url}" + (f" user={user_id}" if user_id else "") + (f" server={srv.server_id}" if srv.server_id else "")
     try:
         where = tvcommon.save_setting(PREFIX + name, value)
@@ -850,8 +865,10 @@ def cmd_remove(args):
     key = PREFIX + lib["name"]
     tvcommon._require_editable(key)
     srv = None
-    if lib.get("user"):  # a password sign-in made this token: end the session on the server too,
-        with contextlib.suppress(LibraryError):  # once it's forgotten here
+    if lib["kind"] == "jellyfin" and signed_in_session(lib["name"]):
+        # a password sign-in made this token: end the session on the server too, once it's
+        # forgotten here (never an API key: that's the user's, and other apps may use it)
+        with contextlib.suppress(LibraryError):
             srv = server(lib)
     # The token first: if it can't go, the library stays, so remove can be run again
     try:
