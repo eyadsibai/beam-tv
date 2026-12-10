@@ -1988,7 +1988,7 @@ class Control(socketserver.StreamRequestHandler):
             return self.reply({"error": "bad request"})
         if cmd == "hello":  # who this service is; answered here, so a busy player can't hold it up
             return self.reply({"ok": True, "script": SCRIPT, "build": BUILD, "pid": os.getpid(),
-                               "state": PLAYER.state, "host": PLAYER.host, "tv": PLAYER.tv})
+                               "state": PLAYER.state, "host": PLAYER.host, "tv": PLAYER.tv, "via": PLAYER.via})
         if cmd == "status":
             return self.reply({"ok": True, "state": PLAYER.snapshot()})
         if cmd == "watch":
@@ -2238,6 +2238,11 @@ def request(cmd, args=(), opts=None):
         # was on, not the one this add names, then add. A service from before hello didn't say
         # which; then it's the usual TV.
         on = {k: replaced[k] for k in ("host", "tv") if isinstance(replaced.get(k), str) and replaced[k]}
+        # ... and the same way (Google Cast or DLNA): a service from before via is asked of the TV's line
+        via = replaced.get("via") if replaced.get("via") in ("dlna", "chromecast") else \
+            tv_via(on["tv"]) if on.get("tv") else None
+        if on.get("host") and via == "chromecast":
+            on["via"] = via
         send(s, "resume", (), on)
         s = connect(cmd=cmd)
     return send(s, cmd, args, opts)
