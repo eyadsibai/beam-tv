@@ -1664,7 +1664,7 @@ class Player:
                 # Only the YouTube app's session, which may give none, falls back on the position.
                 reason = self.cast_status.get("idle_reason")
                 finished = reason == "FINISHED" or (reason is None and self.mode == "app" and near_end)
-                if reason == "ERROR" and not finished:
+                if reason == "ERROR":
                     self.save_position()
                     MEDIA.kill_streams()
                     self.set_state("error", "The Cast device stopped playing the video")
