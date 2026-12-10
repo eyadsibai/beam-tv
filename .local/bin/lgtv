@@ -405,6 +405,8 @@ async def cmd_apps(tv, args):
 async def find_app(tv, args):
     """The (id, title) of the installed app best matching args."""
     q = " ".join(args).lower()
+    if not q.strip():
+        die("no app named; see: lgtv apps")
     apps = await list_apps(tv)
     match = ([a for a in apps if a[0].lower() == q or a[1].lower() == q]
              or [a for a in apps if q in a[1].lower() or q in a[0].lower()])
@@ -426,6 +428,8 @@ async def cmd_app(tv, args):
         except (IndexError, ValueError):
             die("--params needs a JSON object, e.g. --params '{\"key\": 1}'")
         args = args[:i] + args[i + 2:]
+    if not args:  # an empty name would match the first app installed
+        die("usage: lgtv app <name|id> [--params JSON]")
     aid, title = await find_app(tv, args)
     await tv.call("ssap://system.launcher/launch", {"id": aid, **({"params": params} if params else {})})
     print(f"launched {title}")
@@ -435,7 +439,7 @@ async def cmd_close(tv, args):
     if not args:
         die("usage: lgtv close <name|id>")
     aid, title = await find_app(tv, args)
-    await tv.call("ssap://system.launcher/close", {"id": aid}, check=False)
+    await tv.call("ssap://system.launcher/close", {"id": aid})
     print(f"closed {title}")
 
 
