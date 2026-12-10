@@ -233,9 +233,35 @@ class CheckTests(unittest.TestCase):
         self.assertFalse(rows["Shahid"]["available"])
         self.assertTrue(rows["3201234567890"]["available"])
 
+    def test_samsung_keeps_an_id_given_by_itself(self):
+        sam = {"name": "sam", "kind": "samsung", "host": "192.0.2.40"}
+        self.answer = [("3201907018807", "Netflix"), ("11101200001", "Netflix")]
+        self.assertEqual(self.rows(["11101200001"], sam)["11101200001"]["id"], "11101200001")
+        tvapps.cache_file("sam").unlink()
+        self.answer = None   # a Samsung that won't list: that ID, not the app's name
+        self.assertEqual(self.rows(["11101200001"], sam)["11101200001"]["id"], "11101200001")
+
+    def test_a_host_override_gets_its_own_list(self):
+        self.rows(["Netflix"], self.LG)
+        with mock.patch.dict(os.environ, {"LGTV_HOST": "192.0.2.99"}):
+            self.answer = [("youtube.leanback.v4", "YouTube")]
+            self.assertFalse(self.rows(["Netflix"], self.LG)["Netflix"]["available"])
+        self.assertEqual(self.asked, ["lg", "lg"])   # the other TV was asked, not given the cache
+        self.answer = None
+        self.assertTrue(self.rows(["Netflix"], self.LG)["Netflix"]["available"])
+        self.assertEqual(self.asked, ["lg", "lg", "lg"])   # its list replaced the configured TV's
+
+    def test_a_cache_file_that_isnt_ours_is_ignored(self):
+        f = tvapps.cache_file("living")
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("[1, 2]")
+        self.assertTrue(self.rows(["Netflix"], self.LG)["Netflix"]["available"])
+        self.assertEqual(self.asked, ["lg"])
+
     def test_android_tv_knows_names_and_packages_and_never_asks(self):
         tv = {"name": "bed", "kind": "androidtv", "host": "192.0.2.30"}
-        rows = self.rows(["Shahid", "com.example.app", "Foo", "Peacock"], tv)
+        rows = self.rows(["Shahid", "com.example.app", "Foo", "Peacock", "3201234567890"], tv)
+        self.assertFalse(rows["3201234567890"]["available"])   # a Samsung ID: androidtv can't open it
         self.assertEqual(rows["Shahid"]["id"], "net.mbc.shahidTV")
         self.assertEqual(rows["com.example.app"]["id"], "com.example.app")
         self.assertFalse(rows["Foo"]["available"])

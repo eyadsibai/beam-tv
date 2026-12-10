@@ -7,6 +7,7 @@ Run as a script (`beam apps` runs it):
   tvapps.py name <app id>               the display name of the app on screen, as JSON
 """
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -159,7 +160,7 @@ def read_cache(tv, max_age=CACHE_SECONDS):
     """The apps saved for this TV, if saved for the same kind and address within max_age
     seconds (None: any age). None when there's nothing that fits."""
     c = tvcommon.read_json(cache_file(tv.get("name")))
-    if not c or c.get("kind") != tv.get("kind") or c.get("host") != tv.get("host"):
+    if not isinstance(c, dict) or c.get("kind") != tv.get("kind") or c.get("host") != tv.get("host"):
         return None
     at = c.get("at")
     if not isinstance(at, (int, float)) or (max_age is not None and not 0 <= time.time() - at < max_age):
@@ -194,9 +195,16 @@ def ask_tv(kind):
     return [(a["id"], a.get("name", "")) for a in data if isinstance(a, dict) and a.get("id")]
 
 
+# The address override each tool takes (lgtv, samsungtv): the TV it then asks is that one
+HOST_OVERRIDE = {"lg": "LGTV_HOST", "samsung": "SAMSUNGTV_HOST"}
+
+
 def installed(tv, refresh=False):
     """(apps, source) for an LG or Samsung TV: source "cache", "tv", "stale" (an old list,
     the TV didn't answer) or "" (no list: apps is None)."""
+    # Saved under the address actually asked, so an override's TV and the configured one
+    # never get each other's list
+    tv = dict(tv, host=os.environ.get(HOST_OVERRIDE.get(tv.get("kind"), ""), "") or tv.get("host"))
     if not refresh:
         apps = read_cache(tv)
         if apps is not None:
@@ -218,9 +226,10 @@ def match_installed(name, apps, ids=()):
     another app Beam knows when `name` is one too (YouTube Music for YouTube). None if none."""
     app = find(name)
     wants = ({norm(n) for n in (app.names() if app else ())} | {norm(name)}) - {""}
-    for aid, title in apps:
-        if aid in ids:
-            return aid, title
+    by_id = {aid: (aid, title) for aid, title in reversed(apps)}
+    for i in ids:   # in the order given: newest first, or the one asked for by itself
+        if i in by_id:
+            return by_id[i]
     for aid, title in apps:
         if norm(title) in wants or aid.lower() == name.lower():
             return aid, title
@@ -233,9 +242,14 @@ def match_installed(name, apps, ids=()):
     return None
 
 
+def looks_like_package(name):
+    """An Android package (or a dotted Tizen ID like org.tizen.browser) written out."""
+    return bool(re.fullmatch(r"[A-Za-z]\w*(\.[\w-]+)+", name))
+
+
 def looks_like_id(name):
-    """An Android package or Tizen app ID written out, rather than an app's name."""
-    return bool(re.fullmatch(r"[A-Za-z][\w]*(\.[\w-]+)+|\d{9,}", name))
+    """A Tizen app ID written out (a number, or dotted), rather than an app's name."""
+    return looks_like_package(name) or bool(re.fullmatch(r"\d{9,}", name))
 
 
 # ---------- which favourites the TV can open ----------
@@ -264,12 +278,15 @@ def check(names, tv, refresh=False):
         elif kind == "androidtv":
             if app and app.androidtv:
                 row |= {"id": app.androidtv, "available": True}
-            elif looks_like_id(name):
+            elif looks_like_package(name):
                 row |= {"id": name, "available": True}
             else:
                 row["reason"] = "not an app androidtv knows; put its package name in BEAM_APPS"
         elif listed is not None:
-            hit = match_installed(name, listed, (app.lg if kind == "lg" else app.samsung) if app else ())
+            ids = (app.lg if kind == "lg" else app.samsung) if app else ()
+            if name in ids:   # one of its IDs, asked for by itself: that one first
+                ids = (name, *ids)
+            hit = match_installed(name, listed, ids)
             if hit:
                 row |= {"id": hit[0], "available": True}
                 if not app and hit[1]:
@@ -277,7 +294,9 @@ def check(names, tv, refresh=False):
             else:
                 row["reason"] = "not installed on the TV"
         elif kind == "samsung":   # the TV won't list its apps: the IDs Beam knows
-            if app and app.samsung:
+            if app and name in app.samsung:   # one of its IDs, asked for by itself: that one
+                row |= {"id": name, "available": True}
+            elif app and app.samsung:
                 row |= {"id": app.label, "available": True}   # samsungtv tries each of its IDs
             elif looks_like_id(name):
                 row |= {"id": name, "available": True}

@@ -57,6 +57,7 @@ class ActionTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.run = FakeRun()
         self.beam = web.Beam(run=self.run, popen=mock.Mock(side_effect=OSError))
+        self.beam.spawn = lambda fn, *args: fn(*args)   # the app lookup runs here, not in a thread
 
     def last(self):
         return self.run.calls[-1]
@@ -275,11 +276,62 @@ class ActionTests(unittest.TestCase):
         self.beam.apps_at -= web.APPS_EVERY + 1
         self.beam.forget_status()
         self.run.apps = [{"name": "Plex", "label": "Plex", "id": "plex", "available": True}]
-        with mock.patch.object(web.threading, "Thread") as thread:   # run the background refresh here
-            thread.side_effect = lambda target, args, daemon: mock.Mock(start=lambda: target(*args))
-            self.beam.act("status", {})
+        self.beam.act("status", {})
         _, _, s = self.beam.act("status", {})
         self.assertEqual((asks(), s["apps"]), (3, [{"id": "plex", "label": "Plex"}]))
+
+    def test_the_first_lookup_doesnt_hold_up_the_status(self):
+        started = []
+        self.beam.spawn = lambda fn, *args: started.append((fn, args))
+        _, _, s = self.beam.act("status", {})
+        self.assertEqual((s["apps"], len(started)), ([], 1))   # the status comes back at once
+        self.assertFalse(any(c[-2:] == ["apps", "--json"] for c in self.run.calls))
+        fn, args = started[0]
+        fn(*args)
+        self.beam.forget_status()
+        _, _, s = self.beam.act("status", {})
+        self.assertEqual([a["id"] for a in s["apps"]], ["netflix", "amazon"])
+
+    def test_an_unchecked_list_is_asked_again_once_the_tv_answers(self):
+        def asks():
+            return sum(c[-2:] == ["apps", "--json"] for c in self.run.calls)
+        real = self.run.__call__
+
+        def unchecked(argv, **kw):
+            r = real(argv, **kw)
+            if argv[-2:] == ["apps", "--json"]:
+                r.stdout = json.dumps({"tv": self.run.current, "checked": False, "apps": []})
+            return r
+        self.beam.run_ = unchecked
+        self.run.status_out = json.dumps({"tv": {"id": "living_room", "backend": "lg", "reachable": False},
+                                          "tvs": [], "scenes": []})
+        self.beam.act("status", {})
+        self.beam.forget_status()
+        self.beam.act("status", {})
+        self.assertEqual(asks(), 1)   # still away: not asked again within the minute
+        self.run.status_out = json.dumps({"tv": {"id": "living_room", "backend": "lg", "reachable": True},
+                                          "tvs": [], "scenes": []})
+        self.beam.forget_status()
+        self.beam.act("status", {})
+        self.assertEqual(asks(), 2)   # it answers now: asked at once
+        self.beam.forget_status()
+        self.beam.act("status", {})
+        self.assertEqual(asks(), 2)   # answers but can't list: not again within the minute
+
+    def test_odd_output_from_beam_apps_is_no_buttons_and_asked_again_later(self):
+        real = self.run.__call__
+        for odd in ('{"tv": "living_room", "apps": 5}', '[1, 2]', 'nonsense', '{"apps": [5, "x", {"id": 3}]}'):
+            with self.subTest(odd=odd):
+                def run(argv, **kw):
+                    r = real(argv, **kw)
+                    if argv[-2:] == ["apps", "--json"]:
+                        r.stdout = odd
+                    return r
+                beam = web.Beam(run=run, popen=mock.Mock(side_effect=OSError))
+                beam.spawn = lambda fn, *args: fn(*args)
+                _, _, s = beam.act("status", {})
+                self.assertFalse(beam.apps_loading)
+                self.assertEqual(s["apps"], [])
 
 
     def test_a_tv_over_hdmi_cec_has_no_apps_and_keys_go_through_its_pipe(self):
