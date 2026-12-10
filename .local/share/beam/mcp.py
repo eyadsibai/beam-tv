@@ -37,7 +37,7 @@ MAX_LINE = 1 << 20      # bytes in one message
 MAX_OUTPUT = 64 * 1024  # characters of a command's output in a result
 
 INSTRUCTIONS = (
-    "Controls the user's TVs (LG, Samsung, Android TV, DLNA) and Sonos speakers through Beam. "
+    "Controls the user's TVs (LG, Samsung, Android TV, DLNA, or one plugged in over HDMI-CEC) and Sonos speakers through Beam. "
     "Look first: status and list_tvs. Commands go to the current TV unless `tv` names another "
     "from list_tvs; if the user names a TV that isn't there, ask rather than guess. Ask the "
     "user before turning a TV off when they didn't ask for it, and before running a scene. "
