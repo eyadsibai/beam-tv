@@ -283,6 +283,37 @@ class CastPlanTests(unittest.TestCase):
             srv.server_close()
 
 
+    def test_debug_log_leaves_the_media_token_out(self):
+        handler = cast_mod.Handler.__new__(cast_mod.Handler)
+        handler.client_address, handler.headers = ("192.0.2.10", 0), None
+        lines = []
+        with mock.patch.object(cast_mod, "DEBUG", True), \
+                mock.patch.object(cast_mod, "log", lambda *a: lines.append(" ".join(a))):
+            for path in ("/file/s3cr3t-T0k_en/movie.mkv", "/stream/s3cr3t-T0k_en/video.mkv?t=0&n=1",
+                         "/subs/s3cr3t-T0k_en/subtitles.srt", "/file/s3cr3t-T0k_en"):
+                handler.log_message('"%s" %s %s', f"GET {path} HTTP/1.1", "200", "-")
+        self.assertEqual(len(lines), 4)
+        for line in lines:
+            self.assertNotIn("s3cr3t", line)
+        self.assertIn('"GET /file/-/movie.mkv HTTP/1.1" 200', lines[0])
+        self.assertIn("/stream/-/video.mkv?t=0", lines[1])
+
+    def test_daemon_log_is_owner_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            state = os.path.join(d, "cast")
+            log = os.path.join(state, "daemon.log")
+            os.makedirs(state)
+            pathlib.Path(log).write_text("old\n")
+            os.chmod(log, 0o644)  # as an older version left it
+            with mock.patch.object(cast_mod, "STATE_DIR", state), mock.patch.object(cast_mod, "LOG", log), \
+                    mock.patch.object(cast_mod, "SOCK", os.path.join(d, "none.sock")), \
+                    mock.patch.object(cast_mod.subprocess, "Popen") as popen, \
+                    mock.patch.object(cast_mod.time, "sleep"), self.assertRaises(SystemExit):
+                cast_mod.connect()
+            popen.assert_called_once()
+            self.assertEqual(stat.S_IMODE(os.stat(log).st_mode), 0o600)
+            self.assertEqual(pathlib.Path(log).read_text(), "old\n")  # appended to, not replaced
+
 class FakeWebSocket:
     """Stands in for a websockets connection: records sends, replays queued replies."""
 
@@ -433,6 +464,19 @@ class TvScreenUndoTests(unittest.TestCase):
         self.assertEqual(self.logged(), ["sunshine.service"])
         self.assertFalse(self.records.exists())
 
+    def test_sunshine_logs_where_stream_connected_reads(self):
+        sun = self.root / "sunshine"
+        sun.mkdir()
+        (sun / "sunshine.conf").write_text("log_path = /elsewhere/sunshine.log\nmin_log_level = 2\n")
+        body = (f'SUNSHINE_DIR={shlex.quote(str(sun))}\nSUNSHINE_LOG="$SUNSHINE_DIR/sunshine.log"\n'
+                'STREAM_APP=Desktop\nhostname() { echo pc; }\nwrite_sunshine_conf HEADLESS-2 tv\n')
+        r = self.run_fns(["write_sunshine_conf"], body)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        conf = (sun / "tv-screen.conf").read_text().splitlines()
+        self.assertEqual([c for c in conf if c.startswith("log_path")], [f"log_path = {sun}/sunshine.log"])
+        self.assertIn("min_log_level = 2", conf)  # the user's other settings stay
+        self.assertIn("output_name = HEADLESS-2", conf)
+
     def rollback(self, running):
         fakes = (f'sunshine_running() {{ {"true" if running else "false"}; }}\n'
                  'remove_headless() { echo remove_headless >>"$LOG"; }\n'
@@ -569,6 +613,39 @@ class LgtvSsapTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             asyncio.run(self.tv([answer(False)]).call("ssap://x"))
 
+
+    def answers(self, *payloads):
+        """Replies, in order, to the requests the code sends next."""
+        def answer(payload):
+            def reply(sent):
+                return json.dumps({"type": "response", "id": json.loads(sent[-1])["id"], "payload": payload})
+            return reply
+        return self.tv([answer(p) for p in payloads])
+
+    APPS = {"returnValue": True, "launchPoints": [{"id": "netflix", "title": "Netflix"},
+                                                  {"id": "amazon", "title": "Prime Video"}]}
+
+    def test_app_with_only_launch_options_names_no_app(self):
+        tv = self.answers(self.APPS, {"returnValue": True})
+        with self.assertRaises(SystemExit) as cm:
+            asyncio.run(lgtv_mod.cmd_app(tv, ["--params", "{}"]))
+        self.assertIn("usage: lgtv app", str(cm.exception.code))
+        self.assertEqual(tv.ws.sent, [])  # nothing launched, not even the app list asked for
+        with self.assertRaises(SystemExit):
+            asyncio.run(lgtv_mod.find_app(self.answers(self.APPS), ["  "]))
+
+    def test_close_reports_the_tv_refusing(self):
+        tv = self.answers(self.APPS, {"returnValue": False, "errorText": "app is not running"})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(RuntimeError) as cm:
+            asyncio.run(lgtv_mod.cmd_close(tv, ["netflix"]))
+        self.assertIn("not running", str(cm.exception))
+        self.assertNotIn("closed", out.getvalue())
+        tv = self.answers(self.APPS, {"returnValue": True})
+        with contextlib.redirect_stdout(out):
+            asyncio.run(lgtv_mod.cmd_close(tv, ["netflix"]))
+        self.assertEqual(json.loads(tv.ws.sent[-1])["payload"], {"id": "netflix"})
+        self.assertIn("closed Netflix", out.getvalue())
 
 class LgtvHostTests(unittest.TestCase):
     """tv_host: the saved TV first; LGwebOSTV.local only if it's the same TV (by MAC)."""
@@ -790,6 +867,70 @@ class GridTests(unittest.TestCase):
         keys, _, _ = lggrid.grid_walk(shahid_ar, (0, 0), None, (0, 2))
         self.assertEqual(keys, ["LEFT", "LEFT"])
 
+
+    class Sock:
+        def __init__(self):
+            self.sent = []
+
+        async def send(self, msg):
+            self.sent.append(msg.split("name:")[1].strip())
+
+    def type_on(self, app, units, screens, located):
+        """grid_type with screenshots and highlight finding faked: screens are what each
+        screenshot gives (an exception is raised), located what grid_locate sees, in turn
+        (the last one repeats). Returns the error, the presses and what's left to type."""
+        sock, located = self.Sock(), list(located)
+
+        async def shot(call):
+            item = screens.pop(0) if screens else object()
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+        def locate(img, layouts):
+            return located.pop(0) if len(located) > 1 else located[0]
+
+        real_sleep = asyncio.sleep
+
+        async def no_wait(_):
+            await real_sleep(0)
+
+        with mock.patch.object(lggrid, "tv_screenshot", shot), mock.patch.object(lggrid, "grid_locate", locate), \
+                mock.patch.object(lggrid, "field_changed", lambda a, b, box: True), \
+                mock.patch.object(lggrid.asyncio, "sleep", no_wait):
+            err = asyncio.run(lggrid.grid_type(None, sock, app, units))
+        return err, sock.sent, units
+
+    def test_a_letter_sent_but_not_seen_is_not_typed_again(self):
+        # The screenshot after OK fails: the letter went out, so a retry mustn't send it again
+        units = [("char", "a")]
+        err, sent, left = self.type_on("cdp-30", units, [object(), OSError("timed out")], [("en", (0, 0))])
+        self.assertIsNone(err)
+        self.assertEqual(sent, ["ENTER"])
+        self.assertEqual(left, [])
+        # Deletes grouped into one unit go out once each, unwatched once seeing fails
+        units = [("char", "a"), ("bksp", 3)]
+        screens = [object(), object(), object(), KeyError("imageUri")]  # the last after the first delete
+        err, sent, left = self.type_on("cdp-30", units, screens, [("en", (0, 0)), ("en", (6, 0))])
+        self.assertIsNone(err)
+        self.assertEqual(sent.count("ENTER"), 4)
+        self.assertEqual(left, [])
+
+    def test_a_dropped_alphabet_switch_leaves_the_letter_to_type(self):
+        shahid = "net.mbc.shahid-lgapp"
+        toggle = (len(lggrid.GRID_APPS[shahid][1]["en"].rows), 0)
+        # The app never switches: the Arabic letter isn't typed on an English key
+        units = [("char", "ا")]
+        err, sent, left = self.type_on(shahid, units, [], [("en", toggle)])
+        self.assertIn("didn't switch", err)
+        self.assertEqual(left, [("char", "ا")])
+        self.assertEqual(sent, ["ENTER"] * 4)  # only ever the toggle
+        # It switches, late: the letter is typed once the screen shows the Arabic keys
+        units = [("char", "ا")]
+        err, sent, left = self.type_on(shahid, units, [], [("en", toggle), ("en", toggle), ("ar", (0, 0))])
+        self.assertIsNone(err)
+        self.assertEqual(left, [])
+        self.assertEqual(sent, ["ENTER", "ENTER"])
 
 class LoungeTests(unittest.TestCase):
     def test_lounge_events_joins_pieces_split_over_lines(self):
@@ -2070,9 +2211,9 @@ class FakeAndroidRemote:
 
 
 class AndroidTvTests(unittest.TestCase):
-    def run_cmd(self, fn, args, fake, save=None):
+    def run_cmd(self, fn, args, fake, save=None, sleep=None):
         def init(self, h=None):
-            self.host, self.r = "192.0.2.30", fake
+            self.host, self.r, self.pressed, self.launched = "192.0.2.30", fake, False, None
 
         async def enter(self):
             return self
@@ -2080,7 +2221,7 @@ class AndroidTvTests(unittest.TestCase):
         out = io.StringIO()
         with mock.patch.object(androidtv_mod.TV, "__init__", init), \
                 mock.patch.object(androidtv_mod.TV, "__aenter__", enter), \
-                mock.patch.object(androidtv_mod.asyncio, "sleep", mock.AsyncMock()), \
+                mock.patch.object(androidtv_mod.asyncio, "sleep", sleep or mock.AsyncMock()), \
                 mock.patch.object(androidtv_mod.tvcommon, "save_tv_conf", save or mock.Mock()), \
                 contextlib.redirect_stdout(out):
             asyncio.run(fn(args))
@@ -2100,7 +2241,7 @@ class AndroidTvTests(unittest.TestCase):
         self.assertEqual(androidtv_mod.find_app("youtube"), "com.google.android.youtube.tv")  # exact beats prefix
         self.assertEqual(androidtv_mod.find_app("com.example.app"), "com.example.app")
         with self.assertRaises(ValueError):
-            androidtv_mod.find_app("shahid")  # unknown: not sent to the Play Store
+            androidtv_mod.find_app("no such app")  # unknown: not sent to the Play Store
         self.assertEqual(androidtv_mod.youtube_link("https://youtu.be/dQw4w9WgXcQ"),
                          "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
 
@@ -2146,6 +2287,187 @@ class AndroidTvTests(unittest.TestCase):
             self.run_cmd(androidtv_mod.cmd_status, [], FakeAndroidRemote(), save)
         save.assert_called_once_with("androidtv", host="192.0.2.30")
 
+    def test_waits_longer_before_closing_after_keys(self):
+        # the TV drops keys it hasn't handled when the connection closes (seen on the emulator)
+        for args, fn, want in (([], androidtv_mod.cmd_status, 0.05), (["UP"], androidtv_mod.cmd_key, 0.6)):
+            sleep = mock.AsyncMock()
+
+            def init(self, h=None):
+                self.host, self.r, self.pressed, self.launched = "192.0.2.30", FakeAndroidRemote(), False, None
+
+            async def enter(self):
+                return self
+
+            with mock.patch.object(androidtv_mod.TV, "__init__", init), \
+                    mock.patch.object(androidtv_mod.TV, "__aenter__", enter), \
+                    mock.patch.object(androidtv_mod.asyncio, "sleep", sleep), \
+                    mock.patch.object(androidtv_mod.tvcommon, "save_tv_conf"), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                asyncio.run(fn(args))
+            self.assertEqual(sleep.await_args_list[-1].args, (want,), fn.__name__)
+
+    def test_pipe_wakes_only_a_tv_known_to_be_off(self):
+        for on, want in ((False, ["POWER"]), (None, []), (True, [])):
+            fake = FakeAndroidRemote(on=on)
+            r, w = os.pipe()
+            os.write(w, b"wake\n")
+            os.close(w)
+            with os.fdopen(r, "rb") as stdin, mock.patch.object(androidtv_mod.sys, "stdin", stdin):
+                self.run_cmd(androidtv_mod.cmd_pipe, [], fake)
+            self.assertEqual(fake.keys, want, on)
+
+    def pipe(self, fake, lines, sleep=None):
+        r, w = os.pipe()
+        os.write(w, lines)
+        os.close(w)
+        with os.fdopen(r, "rb") as stdin, mock.patch.object(androidtv_mod.sys, "stdin", stdin):
+            self.run_cmd(androidtv_mod.cmd_pipe, [], fake, sleep=sleep)
+
+    def test_pipe_wakes_once_until_the_tv_says_it_is_on(self):
+        # POWER toggles, and is_on only changes when the TV reports it: a second wake before
+        # that report would put the TV back to sleep
+        fake = FakeAndroidRemote(on=False)
+        self.pipe(fake, b"wake\nwake\nwake\n")
+        self.assertEqual(fake.keys, ["POWER"])
+
+        class Reporting(FakeAndroidRemote):  # says it's on, then goes back to standby
+            def add_is_on_updated_callback(self, cb):
+                self.report = cb
+
+            def send_key_command(self, code, direction="SHORT"):
+                super().send_key_command(code, direction)
+                self.report(True)
+                self.is_on = False
+                self.report(False)
+
+        fake = Reporting(on=False)
+        self.pipe(fake, b"wake\nwake\n")
+        self.assertEqual(fake.keys, ["POWER", "POWER"])  # answered, so the next wake is a new one
+
+    def test_text_waits_like_keys_before_closing(self):
+        sleep = mock.AsyncMock()
+        self.pipe(FakeAndroidRemote(), b"text hello\n", sleep=sleep)
+        self.assertEqual(sleep.await_args_list[-1].args, (0.6,))
+
+    def test_power_goes_through_the_power_key(self):
+        # Google's remote service ignores SLEEP and WAKEUP from a phone remote (found on the
+        # Google TV emulator); POWER toggles, so it's only sent when the state needs changing
+        on, off = FakeAndroidRemote(on=True), FakeAndroidRemote(on=False)
+        self.run_cmd(androidtv_mod.cmd_off, [], on)
+        self.run_cmd(androidtv_mod.cmd_off, [], off)
+        self.assertEqual((on.keys, off.keys), (["POWER"], []))
+        on.keys.clear()
+        with mock.patch.dict(os.environ):
+            os.environ.pop("ANDROIDTV_HOST", None)
+            self.run_cmd(androidtv_mod.cmd_on, [], on)
+            self.run_cmd(androidtv_mod.cmd_on, [], off)
+        self.assertEqual((on.keys, off.keys), ([], ["POWER"]))
+        # a TV that hasn't said whether it's on: POWER could turn it off, so nothing is pressed
+        unknown = FakeAndroidRemote(on=None)
+        self.run_cmd(androidtv_mod.cmd_off, [], unknown)
+        with mock.patch.dict(os.environ), self.assertRaises(SystemExit):
+            os.environ.pop("ANDROIDTV_HOST", None)
+            self.run_cmd(androidtv_mod.cmd_on, [], unknown)
+        self.assertEqual(unknown.keys, [])
+
+    def test_a_link_the_tv_refuses_fails(self):
+        # the TV answers a launch it can't do with an error message, which androidtvremote2 logs
+        class Refusing(FakeAndroidRemote):
+            def send_launch_app_command(self, link):
+                super().send_launch_app_command(link)
+                androidtv_mod.logging.getLogger("androidtvremote2").error(
+                    "Received an error from the device: %s", f'remote_app_link_launch_request {{ app_link: "{link}" }}')
+
+        fake = Refusing()
+        lib = androidtv_mod.logging.getLogger("androidtvremote2")
+        with mock.patch.object(lib, "handlers", [androidtv_mod.DEVICE_ERRORS]), \
+                mock.patch.object(lib, "propagate", False), self.assertRaises(SystemExit) as cm:
+            self.run_cmd(androidtv_mod.cmd_app, ["netflix"], fake)
+        self.assertIn("couldn't open com.netflix.ninja", str(cm.exception.code))
+        self.assertIn("Play Store", str(cm.exception.code))
+        self.assertEqual(androidtv_mod.DEVICE_ERRORS.seen, [])
+
+    def test_pipe_says_device_errors_as_they_come(self):
+        # a bar remote session can last hours: an error the TV reports is said at once, not
+        # kept until the session ends
+        class Erring(FakeAndroidRemote):
+            def send_key_command(self, code, direction="SHORT"):
+                super().send_key_command(code, direction)
+                androidtv_mod.logging.getLogger("androidtvremote2").error("Received an error from the device: %s", "x")
+
+        lib = androidtv_mod.logging.getLogger("androidtvremote2")
+        err = io.StringIO()
+        with mock.patch.object(lib, "handlers", [androidtv_mod.DEVICE_ERRORS]), \
+                mock.patch.object(lib, "propagate", False), mock.patch.object(androidtv_mod.sys, "stderr", err):
+            self.pipe(Erring(), b"key UP\n")
+        self.assertIn("the TV reported an error: Received an error from the device: x", err.getvalue())
+        self.assertEqual(androidtv_mod.DEVICE_ERRORS.seen, [])
+        self.assertFalse(androidtv_mod.DEVICE_ERRORS.live)
+
+    def test_a_refusal_in_the_last_wait_still_fails(self):
+        lib = androidtv_mod.logging.getLogger("androidtvremote2")
+        waits = []
+
+        async def sleep(t):
+            waits.append(t)
+            if len(waits) == 20:  # the TV answers during the last of launch's waits
+                lib.error("Received an error from the device: %s", "remote_app_link_launch_request {}")
+
+        with mock.patch.object(lib, "handlers", [androidtv_mod.DEVICE_ERRORS]), \
+                mock.patch.object(lib, "propagate", False), self.assertRaises(SystemExit) as cm:
+            self.run_cmd(androidtv_mod.cmd_app, ["netflix"], FakeAndroidRemote(), sleep=sleep)
+        self.assertIn("couldn't open", str(cm.exception.code))
+
+    def test_a_refusal_while_closing_still_fails(self):
+        # the TV's refusal can arrive after launch() stopped waiting, while the connection closes
+        lib = androidtv_mod.logging.getLogger("androidtvremote2")
+        waits = []
+
+        async def sleep(t):
+            waits.append(t)
+            if len(waits) == 21:  # the close's wait, after launch's twenty
+                lib.error("Received an error from the device: %s", "remote_app_link_launch_request {}")
+
+        err = io.StringIO()
+        with mock.patch.object(lib, "handlers", [androidtv_mod.DEVICE_ERRORS]), \
+                mock.patch.object(lib, "propagate", False), mock.patch.object(androidtv_mod.sys, "stderr", err), \
+                self.assertRaises(SystemExit) as cm:
+            self.run_cmd(androidtv_mod.cmd_app, ["netflix"], FakeAndroidRemote(), sleep=sleep)
+        self.assertEqual(len(waits), 21)
+        self.assertIn("couldn't open com.netflix.ninja", str(cm.exception.code))
+        self.assertNotIn("reported an error", err.getvalue())  # said once, as the failure
+        self.assertEqual(androidtv_mod.DEVICE_ERRORS.seen, [])
+
+    def test_a_late_refusal_keeps_an_earlier_failure(self):
+        # an exception already on its way out of the `async with` is not replaced
+        lib = androidtv_mod.logging.getLogger("androidtvremote2")
+
+        async def body(args):
+            async with androidtv_mod.TV() as tv:
+                await tv.launch("com.netflix.ninja")
+                lib.error("Received an error from the device: %s", "remote_app_link_launch_request {}")
+                raise RuntimeError("first")
+
+        with mock.patch.object(lib, "handlers", [androidtv_mod.DEVICE_ERRORS]), \
+                mock.patch.object(lib, "propagate", False), mock.patch.object(androidtv_mod.sys, "stderr", io.StringIO()), \
+                self.assertRaisesRegex(RuntimeError, "first"):
+            self.run_cmd(body, [], FakeAndroidRemote())
+        self.assertEqual(androidtv_mod.DEVICE_ERRORS.seen, [])
+
+    def test_ports_from_the_config_line(self):
+        conf = {"host": "127.0.0.1", "api_port": "16466", "pair_port": "16467"}
+        with mock.patch.object(androidtv_mod.tvcommon, "tv_conf", return_value=conf):
+            self.assertEqual(androidtv_mod.ports("127.0.0.1"), {"api_port": 16466, "pair_port": 16467})
+            # another address (ANDROIDTV_HOST, androidtv pair <ip>) is a real TV on the usual ports
+            self.assertEqual(androidtv_mod.ports("192.0.2.30"), {"api_port": 6466, "pair_port": 6467})
+        for bad in ("x", "0", "65536", "²", "６４６６", "-1", ""):
+            if bad == "":
+                continue  # an empty field is just not set
+            with mock.patch.object(androidtv_mod.tvcommon, "tv_conf", return_value={"host": "h", "api_port": bad}), \
+                    self.assertRaises(SystemExit, msg=bad):
+                androidtv_mod.ports("h")
+        self.assertEqual(tvcommon.parse_tv("androidtv 127.0.0.1 api_port=16466")["api_port"], "16466")
+
     def test_unknown_key(self):
         fake = FakeAndroidRemote()
         with self.assertRaises(ValueError):
@@ -2189,6 +2511,25 @@ class AndroidTvTests(unittest.TestCase):
                 asyncio.run(androidtv_mod.cmd_on([]))
             self.assertIn("not paired", str(cm.exception.code))
             wol.assert_not_called()
+
+    def test_on_sends_no_wake_packet_for_a_tv_on_this_machine(self):
+        # the test emulator answers on 127.0.0.1; a magic packet for it would go out on the LAN
+        conf = {"host": "127.0.0.1", "mac": "01:00:00:bb:bb:bb"}
+
+        async def unreachable(self):
+            raise androidtv_mod.Unreachable("x")
+
+        with mock.patch.object(androidtv_mod.tvcommon, "tv_conf", return_value=conf), \
+                mock.patch.object(androidtv_mod.tvcommon, "send_wol") as wol, \
+                mock.patch.object(androidtv_mod.TV, "__init__", lambda self, h=None: None), \
+                mock.patch.object(androidtv_mod.TV, "__aenter__", unreachable), \
+                mock.patch.dict(os.environ), self.assertRaises(SystemExit) as cm:
+            os.environ.pop("ANDROIDTV_HOST", None)
+            asyncio.run(androidtv_mod.cmd_on([]))
+        wol.assert_not_called()
+        self.assertIn("this machine", str(cm.exception.code))
+        self.assertTrue(androidtv_mod.is_loopback("::1"))
+        self.assertFalse(androidtv_mod.is_loopback("192.0.2.30"))
 
     def test_on_doesnt_wake_the_configured_tv_for_an_address_override(self):
         conf = {"host": "192.0.2.30", "mac": "aa:bb:cc:dd:ee:ff"}

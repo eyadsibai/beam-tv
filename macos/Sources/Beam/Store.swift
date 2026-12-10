@@ -16,6 +16,12 @@ struct Scene: Identifiable, Hashable {
     }
 }
 
+/// A favourite app (BEAM_APPS) the current TV can open, from `beam apps --json`.
+struct AppButton: Identifiable, Hashable {
+    let id: String      // what `beam tv app` takes to open it
+    let label: String
+}
+
 struct TVEntry: Identifiable, Hashable {
     let id: String
     let kind: String
@@ -36,6 +42,8 @@ final class Store: ObservableObject {
     @Published var tvOn = false
     @Published var power = ""
     @Published var app = ""
+    @Published var appName = ""     // what beam calls the app on screen
+    @Published var apps: [AppButton] = []
     @Published var hasSonos = false   // a speaker (Sonos, HEOS or MusicCast) plays the TV's sound
     @Published var speakerBrand = "Sonos"
     @Published var volume: Double = 0
@@ -63,8 +71,6 @@ final class Store: ObservableObject {
     var tvTitle: String {
         tvID.isEmpty ? "TV" : tvID.replacingOccurrences(of: "_", with: " ").capitalized
     }
-
-    var appName: String { Store.prettyApp(app) }
 
     /// Whole minutes until the sleep timer turns the TV off (at least 1), or nil without one
     var sleepMinutes: Int? {
@@ -120,6 +126,8 @@ final class Store: ObservableObject {
         sleepEnd = ISO8601DateFormatter().date(from: tv.str("sleep_at"))
             ?? (tv["sleep_in"] as? NSNumber).map { Date().addingTimeInterval($0.doubleValue) }
         app = tv.str("app")
+        // beam names the app on screen, the same as on Omarchy; the bare id if it doesn't
+        appName = tv.str("app_name").isEmpty ? (app == "?" ? "" : app) : tv.str("app_name")
         if let hold = powerHold, hold > Date() {
             // keep the switch where the user put it until the TV catches up
         } else {
@@ -141,6 +149,54 @@ final class Store: ObservableObject {
         }
         scenes = s.list("scenes").map { Scene(name: $0.str("name"), description: $0.str("description")) }
         tvs = s.list("tvs").map { TVEntry(id: $0.str("id"), kind: $0.str("kind"), host: $0.str("host"), current: $0.bool("current")) }
+        refreshApps()
+    }
+
+    // MARK: app buttons
+
+    private var appsFor = ""           // the TV the buttons are for
+    private var appsAt = Date.distantPast
+    private var appsChecked = false
+    private var loadingApps = false
+    private var appsMadeReachable = false   // the TV answered when the list was made
+    private var forcePending = false        // asked for while one ran (BEAM_APPS may have changed)
+
+    /// Your favourites (BEAM_APPS) the TV can open. Asked again when the TV changes, and while
+    /// a window or the panel is open, when the TV answers after a list made without it or at
+    /// most once a minute (beam keeps the TV's own list for 10 minutes). force: now, e.g.
+    /// when the remote opens.
+    func refreshApps(force: Bool = false) {
+        let key = tvID + "/" + tvKind
+        if key != appsFor { apps = [] }   // another TV: none of the old buttons may apply
+        guard !missingCLI else { return }
+        guard !loadingApps else { if force { forcePending = true }; return }
+        // Once a minute; at once when a list made while the TV was away can now be checked
+        // (not again and again for a TV that answers but won't list its apps)
+        let stale = watching > 0 && (Date().timeIntervalSince(appsAt) > 60
+                                     || (!appsChecked && reachable && !appsMadeReachable))
+        guard force || key != appsFor || stale else { return }
+        loadingApps = true
+        let madeReachable = reachable
+        // Pinned to the TV the status named, so a switch in the meantime can't answer for another
+        let pin = tvID.isEmpty ? [] : ["-t", tvID]
+        Task {
+            let r = await Shell.run("beam", pin + ["apps", "--json"], timeout: 40)
+            loadingApps = false
+            let again = forcePending
+            forcePending = false
+            // The TV changed while this ran: its buttons are for the old one. Ask for the new one.
+            guard key == tvID + "/" + tvKind else { refreshApps(force: true); return }
+            defer { if again { refreshApps(force: true) } }
+            appsFor = key
+            appsAt = Date()
+            appsMadeReachable = madeReachable
+            guard r.ok, let s = JSON.object(r.out) else { return }
+            appsChecked = s.bool("checked")
+            apps = s.list("apps").compactMap { a in
+                guard a.bool("available"), !a.str("id").isEmpty else { return nil }
+                return AppButton(id: a.str("id"), label: a.str("label").isEmpty ? a.str("name") : a.str("label"))
+            }
+        }
     }
 
     // MARK: actions
@@ -192,30 +248,4 @@ final class Store: ObservableObject {
     func openApp(_ name: String) { Shell.fire("beam", ["tv", "app", name]) }
     func tvKey(_ action: String) { Shell.fire("beam", ["tv", action]) }
     func setup() { Shell.inTerminal("beam setup") }
-
-    // MARK: names
-
-    static func prettyApp(_ id: String) -> String {
-        if id.isEmpty || id == "?" { return "" }
-        let brands = [
-            "youtube.leanback.v4": "YouTube", "netflix": "Netflix", "amazon": "Prime Video",
-            "com.disney.disneyplus-prod": "Disney+", "com.apple.appletv": "Apple TV",
-            "spotify-beehive": "Spotify", "com.limelight.webos": "Moonlight",
-            "com.webos.app.livetv": "Live TV", "com.webos.app.home": "Home",
-            "com.webos.app.browser": "Browser", "com.webos.app.dlnadmr": "Casting",
-            "com.google.android.youtube.tv": "YouTube", "com.netflix.ninja": "Netflix",
-            "com.amazon.amazonvideo.livingroom": "Prime Video",
-            "cdp-30": "Plex", "plex": "Plex", "com.plexapp.android": "Plex", "shahid": "Shahid",
-            "com.disney.disneyplus": "Disney+", "com.spotify.tv.android": "Spotify",
-        ]
-        if let name = brands[id] { return name }
-        if let r = id.range(of: #"hdmi(\d)"#, options: [.regularExpression, .caseInsensitive]) {
-            return "HDMI " + id[r].suffix(1)
-        }
-        var last = String(id.split(separator: ".").last ?? Substring(id))
-        last = last.replacingOccurrences(of: #"[-_](lg|webos|tv|app|lgapp|prod|android|androidtv)$"#,
-                                         with: "", options: [.regularExpression, .caseInsensitive])
-        last = last.replacingOccurrences(of: #"[-_]+"#, with: " ", options: .regularExpression)
-        return last.prefix(1).uppercased() + last.dropFirst()
-    }
 }

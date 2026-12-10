@@ -339,6 +339,7 @@ FloatingWindow {
 
   Component.onCompleted: {
     svc.refreshVideos()
+    svc.refreshApps(true)   // picks up a changed BEAM_APPS
     Qt.callLater(function() { scope.forceActiveFocus() })
   }
 
@@ -1047,29 +1048,27 @@ FloatingWindow {
             }
           }
 
-          // ---- apps: equal widths across the card ----
-          RowLayout {
-            visible: !win.cec
+          // ---- apps: your favourites (BEAM_APPS) this TV can open, equal widths, four a row ----
+          GridLayout {
             Layout.fillWidth: true
-            spacing: Style.space(4)
+            visible: !win.cec && appRepeater.count > 0   // CEC can't open apps
+            columns: Math.max(1, Math.min(4, appRepeater.count))
+            columnSpacing: Style.space(4)
+            rowSpacing: Style.space(4)
             Repeater {
-              model: [
-                { label: "Plex", glyph: "󰚺", app: "plex" },
-                { label: "YouTube", glyph: "󰗃", app: "youtube" },
-                { label: "Prime", glyph: "", app: "prime video" },
-                { label: "Shahid", glyph: "󰕼", app: "shahid" }
-              ]
+              id: appRepeater
+              model: win.svc.appButtons
               Button {
                 required property var modelData
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 text: modelData.label
-                iconText: modelData.glyph
+                iconText: modelData.icon || "󰻏"   // a TV with a play button when beam has no icon
                 tooltipText: strings.t("remote.app.open").arg(modelData.label)
                 bordered: true
                 foreground: win.foreground
                 fontFamily: win.fontFamily
-                onClicked: win.run(["beam", "tv", "app", modelData.app])
+                onClicked: win.run(["beam", "tv", "app", modelData.id])
               }
             }
           }

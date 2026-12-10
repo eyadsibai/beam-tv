@@ -40,6 +40,7 @@ sys.dont_write_bytecode = True
 #   BEAM_TV=living_room                         the TV commands go to (beam -t NAME for another)
 #   BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=living_room"
 #   BEAM_TV_bedroom="androidtv 192.168.1.31 speaker=den"
+#   BEAM_TV_emulator="androidtv 127.0.0.1 api_port=16466 pair_port=16467"   other ports than 6466/6467
 #   BEAM_SONOS_living_room=192.168.1.40         a Sonos; a TV's sonos= sends its volume there
 #   BEAM_SPEAKER_den="heos 192.168.1.41"        any kind of speaker: sonos, heos (Denon and
 #   BEAM_SPEAKER_study="musiccast 192.168.1.42 zone=main"   Marantz) or musiccast (Yamaha)
@@ -578,14 +579,15 @@ link_speaker = link_sonos
 
 
 def tv_conf(kind):
-    """The current TV's {"name", "host", "mac"} when it is a `kind` TV, else {}."""
+    """The current TV's {"name", "host", "mac"} (and an Android TV's "api_port" and
+    "pair_port", when set) when it is a `kind` TV, else {}."""
     try:
         tv = resolve_tv()
     except LookupError:
         return {}
     if not tv or tv.get("kind") != kind:
         return {}
-    return {k: tv[k] for k in ("name", "host", "mac") if tv.get(k)}
+    return {k: tv[k] for k in ("name", "host", "mac", "api_port", "pair_port") if tv.get(k)}
 
 
 def save_tv_conf(kind, host=None, mac=None):

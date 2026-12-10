@@ -9,8 +9,9 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / ".config" / "omarchy" / "plugins" / "eyad.beam"
 I18N = PLUGIN / "i18n"
-# Keys are "<file>.<name>": panel, service, remote, cast.
-KEY = re.compile(r'"((?:panel|service|remote|cast)\.[A-Za-z0-9_.]+)"')
+# Keys are "<file>.<name>": panel, service, remote, cast. One ending in a dot is the start of
+# a key made at run time ("service.app." + the name beam gives; tests/test_apps.py checks those).
+KEY = re.compile(r'"((?:panel|service|remote|cast)\.[A-Za-z0-9_.]*[A-Za-z0-9_])"')
 PLACEHOLDER = re.compile(r"%\d")
 # Plural forms each language needs (CLDR); English needs one and other.
 PLURALS = {"en": {"one", "other"}, "ar": {"zero", "one", "two", "few", "many", "other"}}
@@ -78,6 +79,24 @@ class TranslationTest(unittest.TestCase):
         body = body[:body.index("\n  }")]
         after = body[body.index("_screenActive ="):]
         self.assertNotIn("screenActive ?", after.replace("_screenActive", ""))
+
+    def test_optimistic_state_waits_for_the_action_to_start(self):
+        # run() turns an action away while another runs; state set before it would
+        # show, say, an active screen for the settle time with no command run
+        qml = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
+        run = qml[qml.index("function run(args"):]
+        run = run[:run.index("\n  }")]
+        self.assertIn("return false", run)
+        self.assertIn("return true", run)
+        for name in ("setTvPower", "setScreen", "setScreenLayout", "toggleHeadless", "cancelSleep"):
+            with self.subTest(name):
+                body = qml[qml.index(f"function {name}("):]
+                body = body[:body.index("\n  }")]
+                call = re.search(r"if \(!?run\(", body)
+                self.assertIsNotNone(call, "run() must be checked")
+                for state in ("_screenActive =", "_tvPower =", "sleepEnd =", "Settle.restart()"):
+                    if state in body:
+                        self.assertGreater(body.index(state), call.start(), state)
 
     def test_english_plurals_have_one_and_other(self):
         for key, value in catalog("en").items():

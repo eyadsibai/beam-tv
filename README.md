@@ -7,7 +7,7 @@
 <p align="center">
   <b>Your computer is the remote.</b><br>
   Control LG, Samsung and Android TVs from the terminal, the Omarchy bar, the Mac menu bar, or an AI agent.<br>
-  <b>Linux and macOS. <a href="docs/using-beam.md#from-an-ai-agent">Ready for AI agents.</a></b>
+  <b>Linux and macOS. <a href="docs/using-beam.md#from-an-ai-agent">Ready for AI agents</a>: a skill, and an MCP server for Claude Desktop, Cursor and VS Code.</b>
 </p>
 
 <p align="center">
@@ -74,6 +74,7 @@ The same remote window on both desktops, and one in the terminal. Arrow keys dri
 
 - **A touchpad for the TV's pointer** (LG). Drag to move, click to select.
 - **Type on the TV from a real keyboard** (LG, Android TV), into the TV's search boxes. On LG, `gridtype` also types on Plex's, Prime Video's and Shahid's own letter grids by computer vision, in English and Arabic.
+- **Your favourite apps, one tap away** (LG, Samsung, Android TV). Pick them once (`BEAM_APPS="Netflix, YouTube, Shahid, Plex"`) and the Omarchy remote, the Mac app and `beam web` show the same buttons, only for the apps the current TV can open. [More](docs/using-beam.md#app-buttons-your-favourites).
 - **YouTube** (LG, Samsung, Android TV). Play any video on the TV. The remote window searches YouTube, and on LG you also get the live position and seeking.
 - **See the TV's screen from your desk** (LG). `beam tv shot` saves a screenshot of the TV, and `beam tv peek` opens a window that follows its screen.
 - **A sleep timer**. `beam tv off --in 45m` turns the TV off later, even after you close the terminal; the bar widget, the Mac app and the phone remote show it and can cancel it.
@@ -88,7 +89,8 @@ Casting works with most smart TVs, even ones Beam has no remote for, and plays i
 - **A queue that survives restarts**, and it resumes where you stopped. Control it from any terminal: `beam cast pause`, `beam cast next`, `beam cast status`.
 - **Subtitles** from `.srt` files or the video itself.
 - **Web links**: YouTube and most video sites, not just files.
-- **Plays almost any video**: formats TVs commonly can't play are converted as they stream, up to 4K, on your graphics card when it can encode video, and on the processor otherwise. If a file still won't play, `beam cast --transcode` converts it anyway.
+- **Your Jellyfin or Plex library**: search it in the Cast window or with `beam library search`, and play movies and episodes with the same queue, resume and subtitles.
+- **Plays almost any video**: formats TVs commonly can't play are converted as they stream: up to 4K on a graphics card that can encode HEVC, and up to 1080p on other graphics cards or the processor. If a file still won't play, `beam cast --transcode <file>` converts it anyway.
 
 <p align="center">
   <img src="assets/omarchy-cast.png" width="640" alt="Beam's Cast window on Omarchy: a video library with thumbnails and keyboard hints, now playing with a seek bar, and the queue">
@@ -104,10 +106,10 @@ Casting works with most smart TVs, even ones Beam has no remote for, and plays i
 
 `beam screen` streams your desktop to the TV over Wi-Fi.
 
-- **extend**: a separate 4K@60 monitor beside yours, with its own workspaces. Needs Hyprland.
+- **extend**: a separate 4K@60 monitor beside yours, with its own workspaces.
 - **mirror**: the TV shows the same thing as your screen.
 
-It opens Moonlight straight into the stream, routes the audio, and puts the TV back on what it was showing when you stop. This part needs Linux and LG Developer Mode on the TV: see [the one-time setup](docs/wireless-screen.md#the-tv-as-a-wireless-screen).
+It opens Moonlight straight into the stream, routes the audio, and puts the TV back on what it was showing when you stop. Either way it needs Linux with Hyprland, and LG Developer Mode on the TV: see [the one-time setup](docs/wireless-screen.md#the-tv-as-a-wireless-screen).
 
 ### Your TVs, your scenes, plain settings
 
@@ -147,7 +149,7 @@ And the speakers a TV's sound can play through, for `beam vol`, `beam mute`, the
 | Denon / Marantz (HEOS) | ✅ | ✅ | Nothing extra (the HEOS CLI, TCP port 1255) |
 | Yamaha MusicCast | ✅ | ✅ | Nothing extra (Yamaha Extended Control, HTTP) |
 
-Tested on an LG webOS TV with an Intel Arc laptop on Omarchy; the Android TV support is new, and HDMI-CEC and the HEOS and MusicCast speakers haven't been tried on real hardware yet. Tried another model? Please [report it](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml), working or not.
+Tested on an LG webOS TV with an Intel Arc laptop on Omarchy. The Android TV support is tested on every change against Google's own Google TV emulator (pairing, status, keys, apps, typing, volume and mute, standby and back, and the bar remote), but not yet on a real Android TV set, and HDMI-CEC and the HEOS and MusicCast speakers haven't been tried on real hardware yet. Tried another model? Please [report it](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml), working or not.
 
 ## Install
 

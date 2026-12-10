@@ -17,6 +17,7 @@ import ipaddress
 import json
 import os
 import pathlib
+import re
 import shutil
 import socket
 import subprocess
@@ -33,6 +34,33 @@ SONOS_PORT = 1400
 SPEAKER_PORTS = {"sonos": SONOS_PORT, "heos": 1255, "musiccast": 80}
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
 MARKS = {OK: "✓", WARN: "!", FAIL: "✗", SKIP: "-"}
+
+
+ANDROIDTV_PORT_FIELDS = ("api_port", "pair_port")
+
+
+def port_field(tv, key):
+    """An Android TV's api_port= or pair_port=: the number, None when unset, ValueError when
+    it isn't a port (androidtv refuses to connect then, so the doctor says so)."""
+    v = str(tv.get(key) or "")
+    if not v:
+        return None
+    if not re.fullmatch(r"[0-9]{1,5}", v) or not 0 < int(v) < 65536:
+        raise ValueError(f"{key}={v} isn't a port number")
+    return int(v)
+
+
+def tv_ports(tv):
+    """The ports that answer for this TV: its kind's, or an Android TV's api_port= (an emulator).
+    None for an Android TV whose configured port isn't one: there's nothing right to knock on."""
+    if tv.get("kind") == "androidtv":
+        try:
+            port = port_field(tv, "api_port")
+        except ValueError:
+            return None
+        if port:
+            return (port,)
+    return TV_PORTS.get(tv.get("kind"), ())
 
 
 # ---------- what the checks look at; tests replace these ----------
@@ -188,6 +216,13 @@ def check_config(r):
             r.add("config", FAIL, name, f"unknown kind {tv.get('kind')!r}", "use lg, samsung, androidtv, dlna or cec")
         elif not tv.get("host"):
             r.add("config", FAIL, name, "no address", "beam setup")
+        if tv.get("kind") == "androidtv":
+            for key in ANDROIDTV_PORT_FIELDS:
+                try:
+                    port_field(tv, key)
+                except ValueError as e:
+                    r.add("config", FAIL, name, f"{e}, so androidtv won't connect",
+                          f"set {key}= to a port from 1 to 65535 in {conf}, or remove it for the usual one")
         linked = tvcommon.linked_speaker(tv)
         if linked and linked not in spk:
             r.add("config", FAIL, name, f"linked to a speaker that isn't set up: {linked}",
@@ -276,7 +311,11 @@ def check_tv(r, tv, answered):
     if kind == "dlna":
         r.add(group, SKIP, "answers", f"{host}: a casting-only TV is checked when you cast")
         return
-    if any(answered.get((host, p)) for p in TV_PORTS[kind]):
+    ports = tv_ports(tv)
+    if ports is None:
+        r.add(group, SKIP, "answers", "its api_port= isn't a port number (see config)")
+        return
+    if any(answered.get((host, p)) for p in ports):
         r.add(group, OK, "answers", host)
     elif tv.get("mac"):
         r.add(group, WARN, "answers", f"{host} doesn't answer: off, asleep or a new address",
@@ -458,7 +497,7 @@ def doctor():
     r = Report()
     s, tvs, spk = check_config(r)
     check_tools(r, need_sonos=any(sp.get("kind") == "sonos" for sp in spk.values()))
-    answered = probe([(t["host"], p) for t in tvs.values() if t.get("host") for p in TV_PORTS.get(t.get("kind"), ())]
+    answered = probe([(t["host"], p) for t in tvs.values() if t.get("host") for p in tv_ports(t) or ()]
                      + [(sp["host"], speaker_port(sp)) for sp in spk.values() if sp.get("host") and speaker_port(sp)])
     for tv in tvs.values():
         check_tv(r, tv, answered)
