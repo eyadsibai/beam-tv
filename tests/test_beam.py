@@ -943,6 +943,26 @@ class StaggeredConnectTests(unittest.TestCase):
         self.assertEqual(asyncio.run(tie()), "c1")
         self.assertEqual(closed, ["c2"])
 
+    def test_a_loser_slow_to_clean_up_doesnt_hold_up_the_winner(self):
+        started = []
+
+        async def open_one(timeout):
+            started.append(1)
+            if len(started) == 2:
+                return "conn2"
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                await asyncio.sleep(30)   # a cleanup that takes its time, until cancelled again
+                raise
+
+        async def main():
+            return await tvcommon.staggered_connect(open_one, None, stagger=0.05, deadline=5)
+
+        start = time.monotonic()
+        self.assertEqual(asyncio.run(main()), "conn2")
+        self.assertLess(time.monotonic() - start, 1.5)
+
     def test_gives_up_at_the_deadline_and_a_quick_failure_retries_at_once(self):
         async def never(timeout):
             await asyncio.sleep(timeout + 5)

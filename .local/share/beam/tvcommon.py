@@ -728,10 +728,15 @@ async def staggered_connect(open_one, close_one, stagger=1.5, deadline=14.0, inf
         others = [t for t in tries if t is not winner]
         for t in others:
             t.cancel()
-        for result in await asyncio.gather(*others, return_exceptions=True):
-            if not isinstance(result, BaseException):   # it opened as well: not needed
+        # An attempt's own cleanup can be slow (a TLS shutdown the TV never answers), and
+        # mustn't hold up the winner: half a second, then a second cancel cuts it short.
+        done, stuck = await asyncio.wait(others, timeout=0.5) if others else (set(), set())
+        for t in stuck:
+            t.cancel()
+        for t in done:
+            if not t.cancelled() and t.exception() is None:   # it opened as well: not needed
                 with contextlib.suppress(Exception):
-                    await asyncio.wait_for(close_one(result), 2)
+                    await asyncio.wait_for(close_one(t.result()), 2)
 
 
 def http(url, data=None, headers=None, timeout=10):
