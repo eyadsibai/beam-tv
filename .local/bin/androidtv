@@ -48,28 +48,16 @@ import sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "share" / "beam"))
+import tvapps  # noqa: E402
 import tvcommon  # noqa: E402
 
 CERT = tvcommon.secret_file("androidtv-cert.pem")
 KEY = tvcommon.secret_file("androidtv-key.pem")
 CLIENT_NAME = "Beam"
 
-# Names people know, for `app`. The protocol can't list what's installed.
-KNOWN_APPS = {
-    "YouTube": "com.google.android.youtube.tv",
-    "Netflix": "com.netflix.ninja",
-    "Prime Video": "com.amazon.amazonvideo.livingroom",
-    "Disney+": "com.disney.disneyplus",
-    "Max": "com.wbd.stream",
-    "Apple TV": "com.apple.atve.androidtv.appletv",
-    "Plex": "com.plexapp.android",
-    "Spotify": "com.spotify.tv.android",
-    "YouTube Music": "com.google.android.youtube.tvmusic",
-    "Twitch": "tv.twitch.android.app",
-    "Kodi": "org.xbmc.kodi",
-    "VLC": "org.videolan.vlc",
-    "Moonlight": "com.limelight",
-}
+# Names people know, for `app`: {name: package}, from the list in tvapps.py. The protocol
+# can't list what's installed.
+KNOWN_APPS = tvapps.known("androidtv")
 
 # The key names lgtv and samsungtv take (and the bar remote sends), as Android key codes
 KEYS = {
@@ -114,9 +102,9 @@ def find_app(name):
     """A known app's package by name (case and prefix tolerant), or a package name or link
     as given. Anything else is an error: the TV would open the Play Store on it."""
     want = name.lower().replace(" ", "")
-    for label, pkg in KNOWN_APPS.items():
-        if label.lower().replace(" ", "") == want:
-            return pkg
+    app = tvapps.find(name)
+    if app and app.androidtv:
+        return app.androidtv
     starts = [pkg for label, pkg in KNOWN_APPS.items() if label.lower().replace(" ", "").startswith(want)]
     if len(starts) == 1:
         return starts[0]

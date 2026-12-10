@@ -155,6 +155,8 @@ class Completions(unittest.TestCase):
         # A file named like a queue command doesn't change that: beam runs the command
         with contextlib.chdir(self.videos):
             self.assertEqual(complete("beam -t box cast status --"), {"--json"})
+        self.assertEqual(complete("beam apps --"), {"--json", "--refresh"})
+        self.assertEqual(complete("beam -t box apps --r"), {"--refresh"})
         self.assertEqual(complete("lgtv vol "), {"up", "down"})
         self.assertEqual(complete("lgtv gridtype --"), {"--replace"})
         self.assertFalse(complete("lgtv gridtype hello --"))

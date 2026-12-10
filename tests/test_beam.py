@@ -2241,7 +2241,7 @@ class AndroidTvTests(unittest.TestCase):
         self.assertEqual(androidtv_mod.find_app("youtube"), "com.google.android.youtube.tv")  # exact beats prefix
         self.assertEqual(androidtv_mod.find_app("com.example.app"), "com.example.app")
         with self.assertRaises(ValueError):
-            androidtv_mod.find_app("shahid")  # unknown: not sent to the Play Store
+            androidtv_mod.find_app("no such app")  # unknown: not sent to the Play Store
         self.assertEqual(androidtv_mod.youtube_link("https://youtu.be/dQw4w9WgXcQ"),
                          "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
 

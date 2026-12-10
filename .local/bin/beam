@@ -18,6 +18,8 @@
 #   beam tv off --in <time>     a sleep timer: turn the TV off in 90s, 45m, 1h30m or N minutes,
 #                               even after the terminal closes (a new one replaces it)
 #   beam tv off --cancel        stop the TV's sleep timer
+#   beam apps [--json] [--refresh]
+#                               your favourite apps (BEAM_APPS) and which of them this TV can open
 #   beam sonos <soco-cli args>  Sonos control, e.g. beam sonos volume 30
 #   beam vol [N|up|down]        volume: the TV's speaker, or the Sonos linked to it
 #   beam mute | unmute
@@ -59,6 +61,7 @@
 #   BEAM_TV_desk="cec auto"                     a TV this computer is plugged into (HDMI-CEC, Linux)
 #   BEAM_SONOS_arc=192.168.1.40                 a Sonos speaker
 #   BEAM_VIDEO_DIRS=a:b   where `beam videos` looks (default ~/Videos:~/Downloads:~/Movies)
+#   BEAM_APPS="Netflix, YouTube, Shahid, Plex"   the remotes' app buttons (beam apps)
 # Pairing keys are in ~/.config/beam/keys/, readable only by you.
 set -euo pipefail
 if ((BASH_VERSINFO[0] < 4)); then
@@ -494,7 +497,10 @@ status_json() {
   { "$PYTHON" -B "$SHARE/sleep.py" status --json >"$tmp/sleep" 2>/dev/null || echo '{}' >"$tmp/sleep"; } &
   wait
   field() { sed -n "s/^$1: *//p" "$tmp/tv" | head -1 | sed 's/ *$//'; }
-  local tvvol screen_json sleep_json; tvvol="$(field volume)"
+  local tvvol screen_json sleep_json app_name; tvvol="$(field volume)"
+  # What to call the app on screen, the same in every remote
+  app_name="$("$PYTHON" -B "$SHARE/tvapps.py" name "$(field app)" 2>/dev/null)" || app_name='{}'
+  [[ -n $app_name ]] || app_name='{}'
   screen_json="$(cat "$tmp/screen")"
   [[ -n $screen_json ]] || screen_json='{}'
   sleep_json="$(cat "$tmp/sleep")"
@@ -507,11 +513,13 @@ status_json() {
     --arg tvvol "${tvvol%% *}" --arg tvmuted "$([[ $tvvol == *muted* ]] && echo 1)" \
     --arg vol "$(tr -d '[:space:]' <"$tmp/vol")" --arg mute "$(tr -d '[:space:]' <"$tmp/mute")" \
     --arg play "$(tr -d '[:space:]' <"$tmp/play")" --arg sonos "$SONOS" \
-    --arg scenes "$(scene_list)" --argjson screen "$screen_json" --argjson sleep "$sleep_json" --arg configured "$CONFIGURED" '
+    --arg scenes "$(scene_list)" --argjson screen "$screen_json" --argjson sleep "$sleep_json" --arg configured "$CONFIGURED" \
+    --argjson appname "$app_name" '
     def num: if test("^[0-9]+$") then tonumber else null end;
     {
       tv: {
         id: $id, backend: $backend, reachable: ($rc == "0"), power: $power, app: $app, name: $name,
+        app_name: ($appname.name // ""), app_builtin: ($appname.builtin // ""),
         on: ($rc == "0" and ($power | ascii_downcase | test("standby|suspend|off$") | not)),
         volume: ($tvvol | num), muted: ($tvmuted == "1"),
         sleep_at: ($sleep[$id].sleep_at // null), sleep_in: ($sleep[$id].sleep_in // null)
@@ -739,6 +747,7 @@ main() {
                "$TV" "$@"
                [[ -n ${BEAM_SLEEP_FIRING:-} ]] || "$PYTHON" -B "$SHARE/sleep.py" cancel "$BEAM_TV" >/dev/null 2>&1 || true
              else "$TV" "$@"; fi ;;
+    apps)    "$PYTHON" -B "$SHARE/tvapps.py" apps "$@" ;;
     sonos)   require_sonos; sonos "$SONOS" "$@" ;;
     vol|volume)
       if [[ -z $SONOS ]]; then "$TV" vol "$@"; return; fi

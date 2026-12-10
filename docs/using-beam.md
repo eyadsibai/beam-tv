@@ -60,6 +60,36 @@ When `BEAM_SONOS` is unset (no speaker is linked or picked), `beam vol` / `mute`
 
 On the Omarchy bar, the panel shows a switcher once there's more than one TV. Scenes can name TVs too: a line in a scene is any `beam` command, so `-t bedroom tv off` works there.
 
+### App buttons: your favourites
+
+The remotes (on the Omarchy bar, in the Mac app and `beam web`) have a button for each of your favourite apps, the same list everywhere. Pick them in `~/.config/beam/config`, comma-separated, in any case:
+
+```sh
+BEAM_APPS="Netflix, YouTube, Shahid, Plex"
+```
+
+Without it you get Netflix, YouTube, Prime Video and Plex. A remote shows only the buttons the current TV can open, and changes them when you switch TVs:
+
+| TV | Which favourites it can open |
+|---|---|
+| LG | Any app installed on it. Beam asks the TV, and remembers the answer for 10 minutes |
+| Samsung | What the TV lists. Many 2020 and newer models won't list their apps; then the apps Beam knows the IDs of |
+| Android TV | The apps Beam knows by name, and any package name you put in the list (`com.example.app`), since the protocol can't list what's installed |
+| DLNA (casting only) | None |
+
+Beam knows Netflix, YouTube, Prime Video, Plex, Shahid, OSN+, Disney+, Max, Apple TV, Crunchyroll, Paramount+, Hulu, DAZN, Pluto TV, MUBI, Twitch, Spotify, Anghami, YouTube Music, Jellyfin, Kodi, VLC and Moonlight, among others; not every one on every kind of TV. `beam apps` shows what the current TV can open, and why not when it can't (`beam -t bedroom apps` for another TV; `--refresh` asks the TV again; `--json` is what the remotes read):
+
+```text
+$ beam apps
+favourites (BEAM_APPS) on living_room (lg)
+  ok  Netflix          netflix
+  ok  YouTube          youtube.leanback.v4
+  ok  Shahid           net.mbc.shahid-lgapp
+  --  Plex             not installed on the TV
+```
+
+`beam tv app NAME` opens any app the same way, favourite or not.
+
 ### Scenes
 
 A scene is a file in `~/.config/beam/scenes/` with one `beam` command per line; run it with `beam <name>`. Give it a name that isn't one of beam's commands (`status`, `web`, `mcp`, ...): the command would run instead. See [`examples/scenes/movie`](../examples/scenes/movie):
@@ -212,6 +242,7 @@ claude mcp add beam -- beam mcp
 | Setting up | `beam setup` finds, pairs and names your TVs and Sonos speakers; `beam tvs`, `beam use`, `beam link`, `beam forget` |
 | Checking | `beam doctor` checks the whole setup (tools, config, pairing, each TV and speaker, casting and the firewall, the wireless screen) and says what to fix; it changes nothing |
 | The remote | `beam tv on`, `off`, `vol`, `input`, `app`, `key`, `type`, `youtube`, and `beam tv remote`, a full remote in the terminal (with a mouse pointer on LG). `beam tv --help` lists what your TV can do. Over HDMI-CEC (Linux): power, volume, keys and `beam tv input`, which switches the TV to this computer |
+| App buttons | `beam apps` lists your favourite apps (`BEAM_APPS`) and which of them the current TV can open ([more](#app-buttons-your-favourites)) |
 | Casting | `beam cast` plays files, folders and links with subtitles, in a queue that resumes; `beam cast pause`, `resume`, `next`, `prev`, `seek`, `status`, `stop` and `quit` control it (to cast a file with one of those names, write `./next`) |
 | Media servers | `beam library add jellyfin URL` or `beam library add plex URL` once, then `beam library search`, `beam library recent` and `beam cast --library ID` ([more](#from-jellyfin-or-plex)) |
 | Sleep timer | `beam tv off --in 45m` turns the TV off later (`90s`, `45m`, `1h30m`, or a number of minutes), even after the terminal closes; `beam tv off --cancel` stops it ([more](#a-sleep-timer)) |
@@ -244,6 +275,8 @@ beam tv <args>              the remote: on, off, key, app, input, youtube, ... (
 beam tv off --in <time>     a sleep timer: turn the TV off in 90s, 45m, 1h30m or N minutes,
                             even after the terminal closes (a new one replaces it)
 beam tv off --cancel        stop the TV's sleep timer
+beam apps [--json] [--refresh]
+                            your favourite apps (BEAM_APPS) and which of them this TV can open
 beam sonos <soco-cli args>  Sonos control, e.g. beam sonos volume 30
 beam vol [N|up|down]        volume: the TV's speaker, or the Sonos linked to it
 beam mute | unmute

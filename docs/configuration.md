@@ -28,6 +28,7 @@ BEAM_SONOS_arc=192.168.1.40
 | `BEAM_SONOS` | the TV's `sonos=` | Environment only (or `beam -s NAME`): a speaker by name or address for one command |
 | `BEAM_LIBRARY_<name>` | set by `beam library add` | A Jellyfin or Plex server to cast from: `<jellyfin\|plex> <url> [user=<id>] [server=<id>]`. Its token is in `keys/library/<name>.token`, with the address it's for. `server=<id>` is the server's own id: an item queued from one server isn't played from another one later given the same name |
 | `BEAM_VIDEO_DIRS` | `~/Videos:~/Downloads:~/Movies` | Where the caster looks for videos |
+| `BEAM_APPS` | `Netflix, YouTube, Prime Video, Plex` | Your favourite apps, comma-separated, any case: the app buttons on the Omarchy remote, the Mac app and `beam web`. Each remote shows only the ones the current TV can open; `beam apps` says which and why ([more](using-beam.md#app-buttons-your-favourites)) |
 | `CAST_HWENC` | `auto` | `auto`, `vaapi`, `nvenc`, `videotoolbox` (on a Mac), or `off` (CPU `libx264`) |
 | `DLNA_PORT` | `8765` | Port the caster serves video on |
 | `TV_SCREEN_LAYOUT` | `extend` | What `beam screen on` does: `extend` or `mirror` |
