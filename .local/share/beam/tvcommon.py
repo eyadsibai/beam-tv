@@ -13,6 +13,7 @@ Run as a script, it is the settings helper the shell tools use:
 """
 import contextlib
 import fcntl
+import ipaddress
 import json
 import os
 import pathlib
@@ -65,7 +66,23 @@ NAME_RE = re.compile(r"[a-z0-9_]+")
 TV_PREFIX, SONOS_PREFIX, SPEAKER_PREFIX = "BEAM_TV_", "BEAM_SONOS_", "BEAM_SPEAKER_"
 SPEAKER_KINDS = {"sonos": "sonos", "heos": "heos", "denon": "heos", "marantz": "heos",
                  "musiccast": "musiccast", "yamaha": "musiccast"}
-SPEAKER_RE = re.compile(r"(?:(sonos|heos|musiccast):)?([\d.]+|[\w.-]+\.local)")  # -s [kind:]address
+SPEAKER_RE = re.compile(r"[\d.]+|[\w.-]+\.local")  # -s address: what isn't a speaker's name
+HOSTNAME_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,252})")  # -s kind:address takes any host name
+
+
+def speaker_address(want):
+    """(kind or None, address) when `want` is an address (-s 192.168.1.41, -s den.local)
+    or kind:address (-s heos:192.168.1.41, -s musiccast:receiver); else None."""
+    kind, colon, host = (want or "").partition(":")
+    if colon and kind in ("sonos", "heos", "musiccast"):
+        try:
+            return kind, str(ipaddress.ip_address(host))
+        except ValueError:
+            pass
+        if HOSTNAME_RE.fullmatch(host) and ".." not in host:
+            return kind, host
+        raise LookupError(f"not a host name or IP address: {host!r}")
+    return (None, want) if SPEAKER_RE.fullmatch(want or "") else None
 
 
 def config_dir():
@@ -312,9 +329,11 @@ def resolve_speaker(want=None, tv=None, s=None, only_if_one=False):
     spk = all_speakers(s)
     want = want or os.environ.get("BEAM_SPEAKER") or os.environ.get("BEAM_SONOS")
     if want:
-        m = SPEAKER_RE.fullmatch(want)
+        if want in spk:  # a name first, even one that looks like an address
+            return spk[want]
+        m = speaker_address(want)
         if m:
-            kind, host = m.groups()
+            kind, host = m
             known = next((d for d in spk.values() if d.get("host") == host and (not kind or d["kind"] == kind)), None)
             return known or {"name": None, "kind": kind or "sonos", "host": host}
         return spk[_pick(want, list(spk), "speaker")]
@@ -543,7 +562,15 @@ def link_sonos(tv_name, speaker_name):
         spk = all_speakers()
         speaker_name = _pick(speaker_name, list(spk), "speaker")
         tv["sonos" if spk[speaker_name]["kind"] == "sonos" else "speaker"] = speaker_name
-    save_tv(tv["name"], {k: v for k, v in tv.items() if v})
+    tv = {k: v for k, v in tv.items() if v}
+    if not config_writable():
+        # The learned file loses to the read-only config field by field: a speaker= or sonos=
+        # there would still pick the speaker, whatever is saved here
+        conf_tv = parse_tv(read_settings(config_file()).get(TV_PREFIX + tv["name"]))
+        if linked_speaker(tv | conf_tv) != linked_speaker(tv):
+            raise ReadOnlyConfig(f"your config ({config_file()}) is read-only (e.g. managed by home-manager) "
+                                 f"and links {tv['name']} to {linked_speaker(conf_tv)}; edit it there")
+    save_tv(tv["name"], tv)
 
 
 link_speaker = link_sonos

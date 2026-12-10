@@ -25,15 +25,15 @@ MusicCast speaks Yamaha's Extended Control API, JSON over HTTP on port 80:
 Every network call has a timeout and a size limit, HTTP redirects aren't followed, and the
 address must be a plain host name or IP address.
 """
+import http.client
 import ipaddress
 import json
 import re
 import socket
 import sys
+import threading
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 sys.dont_write_bytecode = True
 
@@ -84,6 +84,10 @@ class Heos:
         except OSError as e:
             raise SpeakerError(f"can't reach {host} (HEOS, port {port}): {e.strerror or e}") from None
         self.buf = b""
+        try:  # the address this reached, which get_players lists when `host` is a name
+            self.peer = self.sock.getpeername()[0]
+        except OSError:
+            self.peer = self.host
 
     def close(self):
         self.sock.close()
@@ -164,14 +168,16 @@ def _heos_fields(message):
 
 def heos_pid(conn, host, pid=None):
     """The player id for the speaker at `host`: the one given, else the player whose ip
-    is `host` (get_players lists each player's ip), else the only player there is."""
+    is `host` or the address the connection reached (get_players lists each player's ip),
+    else the only player there is."""
     if pid is not None:
         return str(pid)
     _, players = conn.command("player/get_players")
     if not isinstance(players, list):
         raise SpeakerError(f"{host} answered get_players with no list of players")
     players = [p for p in players if isinstance(p, dict) and PID_RE.fullmatch(str(p.get("pid", "")))]
-    mine = [p for p in players if p.get("ip") == host]
+    here = {host, getattr(conn, "peer", host)}
+    mine = [p for p in players if p.get("ip") in here]
     if len(mine) == 1 or len(players) == 1:
         return str((mine or players)[0]["pid"])
     if not players:
@@ -194,6 +200,13 @@ def _level(fields, host):
     return level
 
 
+def _heos_mute(conn, pid, host):
+    state = conn.command("player/get_mute", pid=pid)[0].get("state")
+    if state not in ("on", "off"):
+        raise SpeakerError(f"{host} answered get_mute without on or off")
+    return state
+
+
 def heos(host, cmd, args, pid=None, port=HEOS_PORT, timeout=TIMEOUT):
     with Heos(host, port, timeout) as conn:
         p = heos_pid(conn, host, pid)
@@ -214,15 +227,12 @@ def heos(host, cmd, args, pid=None, port=HEOS_PORT, timeout=TIMEOUT):
             conn.command("player/set_mute", pid=p, state=args[0])
             return None
         if cmd == "mute":
-            state = conn.command("player/get_mute", pid=p)[0].get("state")
-            if state not in ("on", "off"):
-                raise SpeakerError(f"{host} answered get_mute without on or off")
-            return state
+            return _heos_mute(conn, p, host)
         if cmd == "playback":
             return PLAYBACK.get(conn.command("player/get_play_state", pid=p)[0].get("state"), "")
         if cmd == "status":
             volume = _level(conn.command("player/get_volume", pid=p)[0], host)
-            muted = conn.command("player/get_mute", pid=p)[0].get("state") == "on"
+            muted = _heos_mute(conn, p, host) == "on"
             playback = PLAYBACK.get(conn.command("player/get_play_state", pid=p)[0].get("state"), "")
             return {"volume": volume, "muted": muted, "playback": playback}
     raise ValueError(cmd)
@@ -230,32 +240,54 @@ def heos(host, cmd, args, pid=None, port=HEOS_PORT, timeout=TIMEOUT):
 
 # ---------- MusicCast ----------
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None  # a redirect could lead off the speaker
-
-
-# Straight to the speaker: an empty ProxyHandler, so http_proxy in the environment can't send
-# a request for a LAN address off to a proxy
-_opener = urllib.request.build_opener(_NoRedirect, urllib.request.ProxyHandler({}))
-
-
-def yxc(host, path, port=MUSICCAST_PORT, timeout=TIMEOUT):
-    """GET http://host/YamahaExtendedControl/v1/<path> and return its JSON object, which
-    must say response_code 0 (spec section 3)."""
-    host = check_host(host)
-    netloc = f"[{host}]" if ":" in host else host
-    url = f"http://{netloc}:{int(port)}/YamahaExtendedControl/v1/{path}"
+def _shut(sock):
+    """At the deadline: end whatever wait the socket is in (connect, send or recv)."""
     try:
-        with _opener.open(url, timeout=timeout) as r:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+
+
+def yxc(host, path, port=MUSICCAST_PORT, deadline=None):
+    """GET http://host/YamahaExtendedControl/v1/<path> and return its JSON object, which
+    must say response_code 0 (spec section 3). `deadline` (time.monotonic()) bounds the
+    whole exchange, so the requests of one command share it. Plain http.client: no proxy
+    from the environment (a LAN address mustn't go off to one) and no redirects followed."""
+    host = check_host(host)
+    deadline = time.monotonic() + TIMEOUT if deadline is None else deadline
+    late = SpeakerError(f"{host} didn't answer in time (MusicCast)")
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise late
+    conn = http.client.HTTPConnection(host, int(port), timeout=left)
+    try:
+        conn.connect()
+        # The socket timeout bounds each wait; this bounds them all together, so a reply
+        # that trickles in a byte at a time can't outlast the deadline either
+        timer = threading.Timer(max(0.0, deadline - time.monotonic()), _shut, (conn.sock,))
+        timer.daemon = True
+        timer.start()
+        try:
+            conn.request("GET", f"/YamahaExtendedControl/v1/{path}")
+            r = conn.getresponse()
+            if r.status != 200:
+                raise SpeakerError(f"{host} answered HTTP {r.status} (MusicCast)")
             body = r.read(MAX_REPLY + 1)
-    except urllib.error.HTTPError as e:
-        raise SpeakerError(f"{host} answered HTTP {e.code} (MusicCast)") from None
+        finally:
+            timer.cancel()
+    except SpeakerError:
+        raise
     except TimeoutError:
-        raise SpeakerError(f"{host} didn't answer in time (MusicCast)") from None
-    except (OSError, ValueError) as e:
-        why = getattr(e, "reason", None) or getattr(e, "strerror", None) or e
+        raise late from None
+    except (OSError, http.client.HTTPException, ValueError) as e:
+        if time.monotonic() >= deadline:
+            raise late from None
+        why = getattr(e, "strerror", None) or e
         raise SpeakerError(f"can't reach {host} (MusicCast): {why}") from None
+    finally:
+        conn.close()
+    if time.monotonic() >= deadline:  # cut off: what came may be only part of it
+        raise late
     if len(body) > MAX_REPLY:
         raise SpeakerError(f"{host} sent an answer that's too long (MusicCast)")
     try:
@@ -269,13 +301,22 @@ def yxc(host, path, port=MUSICCAST_PORT, timeout=TIMEOUT):
     return reply
 
 
+def _list(value, host, what):
+    """A JSON list (missing or null: empty), else a malformed answer."""
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise SpeakerError(f"{host} answered getFeatures with a {what} that isn't a list (MusicCast)")
+    return value
+
+
 def musiccast_range(host, zone, status, **kw):
     """(min, max, step) of the zone's volume, from getFeatures' range_step (spec 4.2); the
     device's scale differs by model (0-60, 0-100, 0-161, ...)."""
     features = yxc(host, "system/getFeatures", **kw)
-    for z in features.get("zone") or []:
+    for z in _list(features.get("zone"), host, "zone"):
         if isinstance(z, dict) and z.get("id") == zone:
-            for r in z.get("range_step") or []:
+            for r in _list(z.get("range_step"), host, "range_step"):
                 if isinstance(r, dict) and r.get("id") == "volume":
                     try:
                         lo, hi, step = int(r.get("min", 0)), int(r["max"]), max(1, int(r.get("step", 1)))
@@ -300,6 +341,12 @@ def _musiccast_volume(host, zone, **kw):
     return _clamp(round((raw - lo) * 100 / (hi - lo))), status.get("mute") is True, status, rng
 
 
+def _musiccast_mute(status, host):
+    if not isinstance(status.get("mute"), bool):
+        raise SpeakerError(f"{host} answered getStatus without its mute (MusicCast)")
+    return status["mute"]
+
+
 def _musiccast_set(host, zone, percent, rng, **kw):
     lo, hi, step = rng
     raw = lo + round((hi - lo) * _clamp(percent) / 100 / step) * step
@@ -309,7 +356,7 @@ def _musiccast_set(host, zone, percent, rng, **kw):
 def musiccast(host, cmd, args, zone="main", port=MUSICCAST_PORT, timeout=TIMEOUT):
     if not ZONE_RE.fullmatch(zone):
         raise SpeakerError(f"not a MusicCast zone: {zone!r} (main, zone2, zone3 or zone4)")
-    kw = {"port": port, "timeout": timeout}
+    kw = {"port": port, "deadline": time.monotonic() + timeout}  # one deadline for the whole command
     if cmd == "volume" and not args:
         return _musiccast_volume(host, zone, **kw)[0]
     if cmd == "volume":
@@ -325,15 +372,12 @@ def musiccast(host, cmd, args, zone="main", port=MUSICCAST_PORT, timeout=TIMEOUT
         yxc(host, f"{zone}/setMute?enable={'true' if args[0] == 'on' else 'false'}", **kw)
         return None
     if cmd == "mute":
-        status = yxc(host, f"{zone}/getStatus", **kw)
-        if not isinstance(status.get("mute"), bool):
-            raise SpeakerError(f"{host} answered getStatus without its mute (MusicCast)")
-        return "on" if status["mute"] else "off"
+        return "on" if _musiccast_mute(yxc(host, f"{zone}/getStatus", **kw), host) else "off"
     if cmd == "playback":
         return ""  # what plays is per input (netusb, tuner, ...); the zone's status doesn't say
     if cmd == "status":
-        volume, muted, _, _ = _musiccast_volume(host, zone, **kw)
-        return {"volume": volume, "muted": muted, "playback": ""}
+        volume, _, status, _ = _musiccast_volume(host, zone, **kw)
+        return {"volume": volume, "muted": _musiccast_mute(status, host), "playback": ""}
     raise ValueError(cmd)
 
 

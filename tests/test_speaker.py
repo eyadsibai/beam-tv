@@ -107,7 +107,7 @@ class FakeHeos:
             self.level[pid] = max(0, min(100, self.level[pid] + (step if name.endswith("up") else -step)))
             return pre + reply(f"pid={pid}&step={step}")
         if name == "player/get_mute":
-            return pre + reply(f"pid={pid}&state={self.mute[pid]}")
+            return pre + reply(f"pid={pid}" if self.mode == "no-mute" else f"pid={pid}&state={self.mute[pid]}")
         if name == "player/set_mute":
             self.mute[pid] = q["state"]
             return pre + reply(f"pid={pid}&state={q['state']}")
@@ -161,6 +161,20 @@ class HeosTests(unittest.TestCase):
         self.assertIn("pid=", str(e.exception))
         self.assertTrue(str(e.exception).isprintable())
 
+    def test_a_host_name_finds_the_player_at_the_address_it_reached(self):
+        # get_players lists addresses; the config may name the speaker (den.local, say)
+        self.assertEqual(speaker.heos("localhost", "volume", [], port=self.fake.port, timeout=2), 30)
+        self.fake.players[0]["ip"] = "192.0.2.9"  # neither the name nor the address: ask for a pid
+        with self.assertRaises(speaker.SpeakerError) as e:
+            speaker.heos("localhost", "volume", [], port=self.fake.port, timeout=2)
+        self.assertIn("pid=", str(e.exception))
+
+    def test_status_without_a_mute_state_is_malformed(self):
+        self.fake.mode = "no-mute"
+        for cmd in ("mute", "status"):
+            with self.subTest(cmd=cmd), self.assertRaises(speaker.SpeakerError):
+                self.run_heos(cmd)
+
     def test_events_and_command_under_process_are_skipped(self):
         self.fake.mode = "chatty"
         self.assertEqual(self.run_heos("volume"), 30)
@@ -212,6 +226,18 @@ class FakeMusicCast:
 
             def do_GET(self):
                 fake.paths.append(self.path)
+                if fake.mode == "drip":  # a reply a byte at a time, each well within the timeout
+                    body = json.dumps({"response_code": 0, "volume": 80, "mute": False, "pad": "x" * 30}).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    try:
+                        for i in range(len(body)):
+                            self.wfile.write(body[i:i + 1])
+                            time.sleep(0.05)
+                    except OSError:
+                        pass
+                    return
                 code, body, headers = fake.answer(self.path)
                 self.send_response(code)
                 for k, v in headers.items():
@@ -237,6 +263,8 @@ class FakeMusicCast:
             return 302, b"", {"Location": "http://192.0.2.1/elsewhere"}
         if self.mode == "slow":
             time.sleep(2)
+        if self.mode == "each-slow":  # every request in time, the command as a whole not
+            time.sleep(0.3)
         if self.mode == "garbage":
             return 200, b"<html>", {}
         if self.mode == "huge":
@@ -249,9 +277,16 @@ class FakeMusicCast:
         if u.path == base + "system/getFeatures":
             if self.mode == "no-features":
                 return ok({"zone": []})
+            if self.mode == "zone-not-a-list":
+                return ok({"zone": 1})
+            if self.mode == "range-not-a-list":
+                return ok({"zone": [{"id": "main", "range_step": 1}]})
             return ok({"zone": [{"id": "main", "range_step": [{"id": "volume", "min": 0, "max": 160, "step": 1}]}]})
         if u.path == base + "main/getStatus":
-            return ok({"power": "on", "volume": self.volume, "mute": self.mute, "max_volume": 160})
+            status = {"power": "on", "volume": self.volume, "mute": self.mute, "max_volume": 160}
+            if self.mode == "no-mute":
+                del status["mute"]
+            return ok(status)
         if u.path == base + "main/setVolume":
             self.volume = int(q["volume"])
             return ok()
@@ -294,6 +329,21 @@ class MusicCastTests(unittest.TestCase):
         self.run_mc("mute", "off")
         self.assertFalse(self.fake.mute)
 
+    def test_status_without_a_mute_is_malformed(self):
+        self.fake.mode = "no-mute"
+        self.assertEqual(self.run_mc("volume"), 50)  # the volume doesn't need it
+        for cmd in ("mute", "status"):
+            with self.subTest(cmd=cmd), self.assertRaises(speaker.SpeakerError):
+                self.run_mc(cmd)
+
+    def test_features_that_arent_lists_are_malformed(self):
+        for mode in ("zone-not-a-list", "range-not-a-list"):
+            with self.subTest(mode=mode):
+                self.fake.mode = mode
+                with self.assertRaises(speaker.SpeakerError) as e:
+                    self.run_mc("volume")
+                self.assertIn("isn't a list", str(e.exception))
+
     def test_bad_zone_is_refused_before_asking(self):
         with self.assertRaises(speaker.SpeakerError):
             self.run_mc("volume", zone="main/../system")
@@ -322,9 +372,6 @@ class MusicCastTests(unittest.TestCase):
                             f"port={self.fake.port}", "volume"], capture_output=True, text=True, env=env, timeout=30,
                            check=False)
         self.assertEqual((r.returncode, r.stdout), (0, "50\n"), r.stderr)
-        # build_opener adds a ProxyHandler that reads http_proxy unless given one; an empty one
-        # opens nothing, so the opener keeps none at all
-        self.assertFalse([h for h in speaker._opener.handlers if isinstance(h, speaker.urllib.request.ProxyHandler)])
 
     def test_no_answer_times_out(self):
         self.fake.mode = "slow"
@@ -332,6 +379,16 @@ class MusicCastTests(unittest.TestCase):
         with self.assertRaises(speaker.SpeakerError):
             self.run_mc("volume", timeout=0.5)
         self.assertLess(time.monotonic() - start, 1.5)
+
+    def test_one_deadline_for_the_whole_command(self):
+        for mode in ("drip", "each-slow"):  # 2 s of trickle; two requests of 0.3 s each
+            with self.subTest(mode=mode):
+                self.fake.mode = mode
+                start = time.monotonic()
+                with self.assertRaises(speaker.SpeakerError) as e:
+                    self.run_mc("volume", timeout=0.5)
+                self.assertLess(time.monotonic() - start, 0.9)
+                self.assertIn("in time", str(e.exception))
 
 
 class SpeakerCliTests(unittest.TestCase):
@@ -344,7 +401,7 @@ class SpeakerCliTests(unittest.TestCase):
 
     def test_bad_input_is_refused_before_any_connection(self):
         with mock.patch.object(speaker.socket, "create_connection") as connect, \
-                mock.patch.object(speaker._opener, "open") as fetch, mock.patch("sys.stderr"):
+                mock.patch.object(speaker.http.client, "HTTPConnection") as fetch, mock.patch("sys.stderr"):
             for argv in (["heos", "192.0.2.5", "volume", "101"], ["heos", "192.0.2.5", "volume", "-1"],
                          ["heos", "192.0.2.5", "mute", "maybe"], ["heos", "192.0.2.5", "pid=x", "volume"],
                          ["heos", "192.0.2.5", "dance"], ["sonos", "192.0.2.5", "volume"],
@@ -455,6 +512,36 @@ class SpeakerSettingsTests(unittest.TestCase):
             self.assertEqual(tvcommon.resolve_speaker()["name"], "study")
         with self.assertRaises(LookupError):
             tvcommon.resolve_speaker("garage")
+
+    def test_a_kind_takes_any_host_name(self):
+        self.write("")
+        self.assertEqual(tvcommon.resolve_speaker("musiccast:receiver"),
+                         {"name": None, "kind": "musiccast", "host": "receiver"})
+        self.assertEqual(tvcommon.resolve_speaker("heos:fe80::1")["host"], "fe80::1")
+        for bad in ("heos:a b", "heos:-x", "heos:a..b", "heos:"):
+            with self.subTest(bad=bad), self.assertRaises(LookupError):
+                tvcommon.resolve_speaker(bad)
+        with self.assertRaises(LookupError):  # without a kind, a plain word is still a name
+            tvcommon.resolve_speaker("receiver")
+
+    def test_a_name_wins_over_an_address(self):
+        self.write("")
+        tvcommon.add_speaker("100", "heos", "192.0.2.41")
+        self.assertEqual(tvcommon.resolve_speaker("100"), {"name": "100", "kind": "heos", "host": "192.0.2.41"})
+        self.assertEqual(tvcommon.resolve_speaker("192.0.2.50"), {"name": None, "kind": "sonos", "host": "192.0.2.50"})
+
+    def test_a_link_the_read_only_config_would_override_is_refused(self):
+        self.write('BEAM_TV_living="lg 10.0.0.2 speaker=den"\nBEAM_TV_bed="lg 10.0.0.3"\n'
+                   'BEAM_SONOS_arc=10.0.0.9\nBEAM_SPEAKER_den="heos 10.0.0.11"\n')
+        learned = pathlib.Path(self.tmp.name) / "state" / "beam" / "learned"
+        with mock.patch.object(tvcommon, "config_writable", return_value=False):
+            for want in ("arc", None):
+                with self.subTest(want=want), self.assertRaises(tvcommon.ReadOnlyConfig):
+                    tvcommon.link_speaker("living", want)
+            self.assertFalse(learned.exists() and "living" in learned.read_text())
+            tvcommon.link_speaker("living", "den")  # what the config says already: fine
+            tvcommon.link_speaker("bed", "arc")  # the config doesn't link it: the learned file does
+            self.assertEqual(tvcommon.linked_speaker(tvcommon.tvs()["bed"]), "arc")
 
     def test_a_kind_without_an_address_is_not_an_address(self):
         self.write("BEAM_SPEAKER_den=heos\nBEAM_SPEAKER_arc=10.0.0.9\n")
