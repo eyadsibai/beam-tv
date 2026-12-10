@@ -760,6 +760,23 @@ class CastLinkTests(unittest.TestCase):
             cast_mod.CastLink("192.0.2.40", cmd=["/nonexistent/uv"])
 
 
+class CastTimeoutTests(unittest.TestCase):
+    def test_cast_waits_longer_than_the_helper_does(self):
+        """A play/pause/stop/seek the helper is still waiting on mustn't end the link: cast's wait
+        covers the helper's ask for the media session (3s) and its own wait for the device."""
+        self.assertGreater(cast_mod.CAST_CONTROL_TIMEOUT, chromecast.REQUEST_TIMEOUT + 3)
+        link = FakeLink()
+        timeouts = []
+        link.soft = lambda cmd, timeout=30, **a: timeouts.append((cmd, timeout)) or {"ok": True}
+        p = cast_mod.Player.__new__(cast_mod.Player)
+        p.ctrl = link
+        with mock.patch.object(cast_mod, "CastLink", FakeLink):
+            p.tv_stop()
+            p.tv_pause()
+            p.tv_seek(10)
+        self.assertEqual(timeouts, [(c, cast_mod.CAST_CONTROL_TIMEOUT) for c in ("stop", "pause", "seek")])
+
+
 class FakeLink:
     """A CastLink without a process: records requests, answers from a script."""
 

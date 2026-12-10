@@ -72,6 +72,9 @@ AVT = dlna.AVT
 PORT = int(tvcommon.setting("DLNA_PORT", "8765"))
 DEBUG = os.environ.get("CAST_DEBUG", "") not in ("", "0")
 STREAM_MIME = "video/x-matroska"  # what transcoded streams are sent as
+# How long a play/pause/stop/seek may take the helper: its own wait for the device (15s), after
+# up to 3s asking for the media session. Less, and a slow answer would end the link mid-video.
+CAST_CONTROL_TIMEOUT = 25
 CAST_STREAM_MIME = "video/mp4"    # ... and to a Google Cast device: fragmented MP4, which it plays as it arrives
 CHROMECAST = os.path.join(HERE, "..", "share", "beam", "chromecast.py")  # the Google Cast side (pychromecast)
 RUNTIME = tvcommon.runtime_dir("cast")
@@ -1009,13 +1012,13 @@ class Player:
 
     def tv_stop(self):
         if self.casting():
-            self.ctrl.soft("stop", timeout=10)
+            self.ctrl.soft("stop", timeout=CAST_CONTROL_TIMEOUT)
         else:
             dlna.soap(self.ctrl, AVT, "Stop", {"InstanceID": 0}, timeout=5, soft=True)
 
     def tv_pause(self):
         if self.casting():
-            self.ctrl.soft("pause", timeout=15)
+            self.ctrl.soft("pause", timeout=CAST_CONTROL_TIMEOUT)
         else:
             dlna.soap(self.ctrl, AVT, "Pause", {"InstanceID": 0}, soft=True)
 
@@ -1031,7 +1034,7 @@ class Player:
     def tv_seek(self, t):
         """True when the TV took the seek."""
         if self.casting():
-            return self.ctrl.soft("seek", timeout=15, t=t) is not None
+            return self.ctrl.soft("seek", timeout=CAST_CONTROL_TIMEOUT, t=t) is not None
         return dlna.soap(self.ctrl, AVT, "Seek", {"InstanceID": 0, "Unit": "REL_TIME", "Target": hms(t)},
                          soft=True) is not None
 
