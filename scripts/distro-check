@@ -82,7 +82,8 @@ echo "::endgroup::"
 test ! -e "/home/$user/.config/omarchy/extensions/omarchy-menu.jsonc"
 # A new terminal: what the guide installed is on PATH there
 as_user 'command -v beam uv yt-dlp ffmpeg jq
-beam --help | grep -q "beam setup"
+beam --help >/tmp/help.txt  # not piped into grep -q, whose early exit fails it under pipefail
+grep -q "beam setup" /tmp/help.txt
 yt-dlp --version'
 
 echo "::group::beam doctor"
