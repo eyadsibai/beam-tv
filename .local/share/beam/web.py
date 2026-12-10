@@ -34,16 +34,16 @@ SCENES = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() /
 COOKIE = "beam_web"
 DEFAULT_PORT = 8770
 
-# The same app buttons as the remote window on the bar and in the Mac app.
-APPS = {"plex": ("plex", "Plex"), "youtube": ("youtube", "YouTube"),
-        "prime": ("prime video", "Prime"), "shahid": ("shahid", "Shahid")}
+# The app buttons are your favourites the TV can open (`beam apps`), as on the bar and the
+# Mac. They're asked again this often, and at once when the TV changes.
+APPS_EVERY = 60
 KEYS = {"up": "UP", "down": "DOWN", "left": "LEFT", "right": "RIGHT", "ok": "ENTER",
         "back": "BACK", "home": "HOME", "menu": "MENU", "info": "INFO"}
 MEDIA = ("play", "pause", "stop", "ff", "rew")
 CAST = ("pause", "resume", "toggle", "next", "prev", "stop")
 # beam's own commands: a scene can't be called one of these (beam would run the command).
 BUILTINS = {"setup", "discover", "tvs", "speakers", "use", "link", "forget", "status", "tv", "sonos",
-            "vol", "volume", "mute", "unmute", "cast", "seek", "videos", "gui", "screen", "headless",
+            "vol", "volume", "mute", "unmute", "apps", "cast", "seek", "videos", "gui", "screen", "headless",
             "devmode", "wait-tv", "firewall", "scenes", "mpris", "menu", "web", "mcp", "doctor", "help"}
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
@@ -143,6 +143,10 @@ class Beam:
         self.lock = threading.Lock()
         self.status_cache, self.status_at = None, 0.0
         self.kind, self.tv_id = "", ""   # the TV the last status was about
+        self.apps, self.apps_for, self.apps_at, self.apps_loading = [], None, 0.0, False
+        self.apps_gen = 0   # bumped when the TV changes; only that lookup's answer is kept
+        self.apps_checked = False     # the list came from the TV's own (beam apps' "checked")
+        self.apps_reachable = False   # the TV answered the status the list was asked for
         self.pipe, self.pipe_used = None, 0.0
         env = {k: v for k, v in os.environ.items()
                if k not in ("BEAM_TV", "BEAM_TV_KIND", "BEAM_TV_HOST", "BEAM_SONOS", "BEAM_SONOS_HOST")}
@@ -191,8 +195,12 @@ class Beam:
         state["pinned"] = bool(self.tv)
         tv = state.get("tv") if isinstance(state.get("tv"), dict) else {}
         kind, tv_id = tv.get("backend") or "", tv.get("id") or ""
-        # HDMI-CEC has no apps to open
-        state["apps"] = [] if kind == "cec" else [{"id": k, "label": label} for k, (_, label) in APPS.items()]
+        # A scene called like one of beam's commands can't run (the command wins): no button for it
+        if isinstance(state.get("scenes"), list):
+            state["scenes"] = [s for s in state["scenes"]
+                               if not (isinstance(s, dict) and isinstance(s.get("name"), str) and s["name"] in BUILTINS)]
+        # The favourites this TV can open (a cec TV has none: CEC can't open apps)
+        state["apps"] = [{"id": a["id"], "label": a["label"]} for a in self.app_buttons((kind, tv_id), tv.get("reachable") is not False)]
         with self.lock:
             # A different TV (switched here, on the bar or with beam use): the pipe still
             # talks to the old one, even when both are LGs, so open a new one on the next key.
@@ -201,6 +209,60 @@ class Beam:
                 self.kind, self.tv_id = kind, tv_id
             self.status_cache, self.status_at = state, time.monotonic()
         return state
+
+    def app_buttons(self, tv, reachable=True):
+        """The favourites the TV (kind, id) can open, asked of `beam apps` in the background
+        (the TV can take a while to list its apps) while the last answer is shown: at once
+        for another TV, once a minute after that, and when a TV that wasn't answering when
+        its list was made answers again. A cec TV has none: HDMI-CEC can't open apps."""
+        with self.lock:
+            if self.apps_for != tv:
+                # Another TV: a lookup still running for the one before mustn't land here
+                self.apps_gen += 1
+                self.apps, self.apps_for, self.apps_at, self.apps_loading = [], tv, 0.0, False
+                self.apps_checked, self.apps_reachable = False, False
+            if tv[0] == "cec" or self.apps_loading:
+                return self.apps
+            due = (not self.apps_at or time.monotonic() - self.apps_at >= APPS_EVERY
+                   or (reachable and not self.apps_checked and not self.apps_reachable))
+            if not due:
+                return self.apps
+            self.apps_loading, gen = True, self.apps_gen
+        try:
+            self.spawn(self.load_apps, tv, gen, reachable)
+        except Exception:   # no thread to be had: try again on a later status
+            with self.lock:
+                if gen == self.apps_gen:
+                    self.apps_loading = False
+        return self.apps
+
+    @staticmethod
+    def spawn(fn, *args):
+        threading.Thread(target=fn, args=args, daemon=True).start()
+
+    def load_apps(self, tv, gen, reachable=True):
+        """Ask `beam apps` about the TV the status named (pinned with -t, so a switch in the
+        meantime can't give another TV's apps), and keep the answer if it's still wanted."""
+        rows, checked = None, False
+        try:
+            argv = ["beam", "-t", tv[1]] if tv[1] else ["beam"]
+            argv += ["-s", self.sonos] if self.sonos else []
+            ok, out = self.call([*argv, "apps", "--json"], timeout=40)
+            data = json.loads(out) if ok else None
+            if isinstance(data, dict) and data.get("tv", tv[1]) == tv[1] and isinstance(data.get("apps"), list):
+                rows, checked = data["apps"], data.get("checked") is True
+        except Exception:   # whatever went wrong, the lookup is over: a later status asks again
+            rows = None
+        apps = [{"id": str(a["id"]), "label": str(a.get("label") or a.get("name") or a["id"])}
+                for a in rows or [] if isinstance(a, dict) and a.get("available") and a.get("id")]
+        with self.lock:
+            if gen != self.apps_gen:   # the TV changed while this ran: these are for no TV shown
+                return []
+            if rows is not None or not self.apps_at:   # a failed refresh keeps the last list
+                self.apps, self.apps_checked = apps, checked
+            self.apps_reachable = reachable
+            self.apps_at, self.apps_loading = time.monotonic(), False
+            return self.apps
 
     def forget_status(self):
         with self.lock:
@@ -322,10 +384,12 @@ class Beam:
         return ok, msg, None
 
     def do_app(self, body):
-        app = APPS.get(field(body, "app"))
+        want = field(body, "app")
+        with self.lock:
+            app = next((a["id"] for a in self.apps if a["id"] == want), None)
         if not app:
             raise BadRequest("unknown app")
-        ok, msg = self.beam("tv", "app", app[0])
+        ok, msg = self.beam("tv", "app", app)
         return ok, msg, None
 
     def do_scene(self, body):

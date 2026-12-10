@@ -35,6 +35,7 @@ PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL = -3270
 UNSUPPORTED_VERSION = -32022
 MAX_LINE = 1 << 20      # bytes in one message
 MAX_OUTPUT = 64 * 1024  # characters of a command's output in a result
+MAX_CALLS = 4           # tool calls running at once; more are answered "busy"
 
 INSTRUCTIONS = (
     "Controls the user's TVs (LG, Samsung, Android TV, DLNA, or one plugged in over HDMI-CEC) and Sonos speakers through Beam. "
@@ -45,14 +46,14 @@ INSTRUCTIONS = (
 
 # beam's own commands: a scene can't be called one of these (beam would run the command).
 BUILTINS = {"setup", "discover", "tvs", "speakers", "use", "link", "forget", "status", "tv", "sonos",
-            "vol", "volume", "mute", "unmute", "cast", "seek", "videos", "gui", "screen", "headless",
+            "vol", "volume", "mute", "unmute", "apps", "cast", "seek", "videos", "gui", "screen", "headless",
             "devmode", "wait-tv", "firewall", "scenes", "mpris", "menu", "web", "mcp", "doctor", "help"}
 # Remote keys every kind of TV takes (each tool maps them to its own names). No POWER:
 # turning a TV off goes through power_off, which clients confirm.
 KEYS = ["UP", "DOWN", "LEFT", "RIGHT", "ENTER", "BACK", "HOME", "EXIT", "MENU", "INFO",
         "VOLUMEUP", "VOLUMEDOWN", "MUTE", "CHANNELUP", "CHANNELDOWN", "PLAY", "PAUSE", "STOP",
         "FASTFORWARD", "REWIND", "RED", "GREEN", "YELLOW", "BLUE", *"0123456789"]
-NAME = re.compile(r"^[a-z0-9_]{1,64}$")
+NAME = re.compile(r"^[a-z0-9_]+$")   # tvcommon's NAME_RE: any name beam tvs lists
 SCENE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 URL = re.compile(r"^https?://[^\s]+$", re.IGNORECASE)
 YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
@@ -67,7 +68,7 @@ def log(*parts):
 
 # ---------- the tools ----------
 
-TV = {"type": "string", "pattern": NAME.pattern,
+TV = {"type": "string", "pattern": NAME.pattern, "maxLength": 256,
       "description": "A TV's name from list_tvs. Default: the current TV."}
 NO_ARGS = {"type": "object", "properties": {}, "additionalProperties": False}
 
@@ -137,11 +138,17 @@ TOOLS = [
                                        "description": "An absolute path to a video file, or an http(s) link."}},
                            ["source"]),
      "annotations": hints(open_world=True)},
+    # No `tv`: there's one cast queue, whichever TV it plays on, and pause and stop act on it
+    # wherever it is. As in `beam cast`, a queue that's playing or paused stays on its TV;
+    # resume, next and prev start one on the current TV only when it had stopped.
     {"name": "cast_control", "title": "Control the cast",
-     "description": "Control what's being cast and its queue: pause, resume, next, prev, stop, or status (JSON).",
-     "inputSchema": schema({"action": {"type": "string",
-                                       "enum": ["pause", "resume", "next", "prev", "stop", "status"]}},
-                           ["action"]),
+     "description": "Control the cast queue (there's one, whichever TV it plays on): pause, resume, next, prev, "
+                    "stop, or status (JSON). A queue that's playing or paused stays on its own TV, whichever "
+                    "TV is current; resume, next and prev move it to the current TV only when it had "
+                    "stopped, finished or failed.",
+     "inputSchema": {"type": "object", "properties": {
+         "action": {"type": "string", "enum": ["pause", "resume", "next", "prev", "stop", "status"]}},
+         "required": ["action"], "additionalProperties": False},
      "annotations": hints()},
     {"name": "youtube_search", "title": "Search YouTube",
      "description": "Search YouTube; returns a JSON list of videos (id, title, channel, duration) to play with youtube_play.",
@@ -226,6 +233,8 @@ def cast_source(src):
     path = os.path.expanduser(src)
     if not os.path.isabs(path):
         raise BadArgs("source must be an absolute path to a file, or an http(s) link")
+    # The file itself, links and .. resolved: what's checked here is what cast gets.
+    path = os.path.realpath(path)
     try:
         st = os.stat(path)
     except OSError:
@@ -234,14 +243,16 @@ def cast_source(src):
         raise BadArgs(f"not a regular file: {src}")
     if os.path.splitext(path)[1].lower() not in VIDEO_EXTS:
         raise BadArgs(f"not a video file ({', '.join(sorted(VIDEO_EXTS))}): {src}")
-    return os.path.normpath(path)
+    return path
 
 
 def youtube_video(v):
-    if not v.startswith("-") and (YT_ID.match(v) or YT_URL.match(v)):
+    if YT_ID.match(v):
+        # An id can start with '-', which a TV tool could take for an option: send it as a link.
+        return f"https://www.youtube.com/watch?v={v}" if v.startswith("-") else v
+    if YT_URL.match(v):
         return v
-    raise BadArgs("video must be an 11-character YouTube id (not starting with '-': give the link instead) "
-                  "or a https://youtube.com / youtu.be link")
+    raise BadArgs("video must be an 11-character YouTube id or a https://youtube.com / youtu.be link")
 
 
 # ---------- running beam ----------
@@ -301,8 +312,12 @@ class Beam:
         self.cancelled.add(key)
         return self.procs.get(key)
 
-    def names(self, args, field):
-        code, out, _ = self.run(self.argv(args), 15)
+    def names(self, args, field, key=None):
+        """A lookup (beam tvs --json, beam scenes) for checking arguments. Without the startup
+        pin, so a pinned TV that's gone doesn't stop a call that names one that's there (beam
+        lists these without picking a TV, so a default that's gone doesn't either); under the
+        call's key, so a cancel stops it too."""
+        code, out, _ = self.run([self.beam, *args], 15, key)
         if code != 0:
             return None
         try:
@@ -345,7 +360,7 @@ def call_tool(beam, name, args, key=None):
     check(args, tool["inputSchema"])
     tv = args.get("tv")
     if tv is not None:
-        known = beam.names(["tvs", "--json"], "name")
+        known = beam.names(["tvs", "--json"], "name", key)
         if known is None:
             return Result("couldn't list the TVs (beam tvs --json failed)", error=True)
         if tv not in known:
@@ -386,7 +401,7 @@ def call_tool(beam, name, args, key=None):
         return run("tv", "type", *(["--enter"] if args.get("enter") else []), text)
     if name == "run_scene":
         scene = args["name"]
-        scenes = beam.names(["scenes"], None)
+        scenes = beam.names(["scenes"], None, key)
         if scene in BUILTINS or scenes is None or scene not in scenes:
             raise BadArgs(f"no scene called {scene!r}; the scenes are: {', '.join(sorted(scenes or ())) or 'none'}")
         return run(scene)
@@ -426,13 +441,17 @@ class Server:
         self.beam, self.out = beam, out
         self.write_lock = threading.Lock()
         self.inflight = set()   # tools/call ids running
-        self.workers = []
+        self.idle = threading.Condition(beam.lock)   # signalled when a call ends
 
     def send(self, msg):
         line = json.dumps(msg, ensure_ascii=False, separators=(",", ":")) + "\n"
+        try:
+            data = line.encode()
+        except UnicodeEncodeError:   # a lone surrogate (in an id, say): \u escapes are still valid JSON
+            data = (json.dumps(msg, separators=(",", ":")) + "\n").encode()
         with self.write_lock:
             try:
-                self.out.write(line.encode())
+                self.out.write(data)
                 self.out.flush()
             except (BrokenPipeError, ValueError, OSError):
                 pass
@@ -449,7 +468,7 @@ class Server:
     def handle_line(self, raw):
         try:
             msg = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
+        except (UnicodeDecodeError, ValueError, RecursionError):   # nested deeper than the decoder goes
             return self.reply(None, error=RpcError(PARSE_ERROR, "Parse error: not JSON"))
         if not isinstance(msg, dict):
             return self.reply(None, error=RpcError(INVALID_REQUEST, "Invalid request: send one JSON-RPC object per line"))
@@ -481,16 +500,20 @@ class Server:
 
     @staticmethod
     def era(params):
-        """The modern version this request names in _meta, or None for the legacy era."""
+        """The modern version this request names in _meta, or None for the legacy era. A request
+        that names a legacy version in _meta is served as a legacy one: the error lists those
+        versions too, so a client that picks one from it isn't turned away again."""
         meta = params.get("_meta")
         if not isinstance(meta, dict) or META_VERSION not in meta:
             return None
         version = meta[META_VERSION]
         if not isinstance(version, str):
             raise RpcError(INVALID_PARAMS, f"_meta {META_VERSION} must be a string")
+        if version in LEGACY:
+            return None
         if version not in MODERN:
             raise RpcError(UNSUPPORTED_VERSION, "Unsupported protocol version",
-                           {"supported": MODERN, "requested": version})
+                           {"supported": MODERN + LEGACY, "requested": version})
         if not isinstance(meta.get(META_CAPS), dict):
             raise RpcError(INVALID_PARAMS, f"_meta {META_CAPS} is required")
         return version
@@ -546,10 +569,19 @@ class Server:
         with self.beam.lock:
             if mid in self.inflight:
                 raise RpcError(INVALID_REQUEST, f"request id {mid!r} is already in use")
-            self.inflight.add(mid)
-        t = threading.Thread(target=self.do_call, args=(mid, name, args, modern), daemon=True)
-        self.workers = [w for w in self.workers if w.is_alive()] + [t]
-        t.start()
+            busy = len(self.inflight) >= MAX_CALLS
+            if not busy:
+                self.inflight.add(mid)
+        if busy:   # answered now, without blocking the reader (so cancels still get through)
+            text = f"{name}: busy, {MAX_CALLS} calls are already running; try again when one finishes"
+            return self.reply(mid, self.finish({"content": [{"type": "text", "text": text}], "isError": True}, modern))
+        try:
+            threading.Thread(target=self.do_call, args=(mid, name, args, modern), daemon=True).start()
+        except RuntimeError:   # no thread to be had: free the slot rather than hold it forever
+            with self.beam.lock:
+                self.inflight.discard(mid)
+                self.idle.notify_all()
+            raise RpcError(INTERNAL, "Internal error: can't start the call") from None
 
     def do_call(self, mid, name, args, modern):
         try:
@@ -559,13 +591,19 @@ class Server:
         except Exception as e:
             log(f"error in {name}: {e!r}")
             r = Result(f"{name}: internal error", error=True)
-        with self.beam.lock:
-            self.inflight.discard(mid)
-            cancelled = mid in self.beam.cancelled
-            self.beam.cancelled.discard(mid)
-        if cancelled:
-            return   # the client gave up on it: no reply
-        self.reply(mid, self.finish({"content": [{"type": "text", "text": r.text}], "isError": r.error}, modern))
+        # The call stays in flight until its reply is written, so serve() can't return (and the
+        # process exit) between the two.
+        try:
+            with self.beam.lock:
+                cancelled = mid in self.beam.cancelled
+            if not cancelled:   # the client gave up on it: no reply
+                self.reply(mid, self.finish({"content": [{"type": "text", "text": r.text}], "isError": r.error},
+                                            modern))
+        finally:
+            with self.beam.lock:
+                self.inflight.discard(mid)
+                self.beam.cancelled.discard(mid)   # a cancel that came in while replying, too
+                self.idle.notify_all()
 
     def serve(self, stdin):
         while True:
@@ -582,8 +620,9 @@ class Server:
             if raw.strip():
                 self.handle_line(raw.strip())
         # stdin closed: the client is done. Let calls in flight finish (each has a timeout).
-        for w in self.workers:
-            w.join()
+        with self.idle:
+            while self.inflight:
+                self.idle.wait()
 
 
 def main(argv=None):

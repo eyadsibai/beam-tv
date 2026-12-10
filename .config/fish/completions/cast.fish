@@ -25,4 +25,5 @@ complete -c cast -n '__fish_seen_subcommand_from play add' -l transcode -d 'Alwa
 complete -c cast -n '__fish_seen_subcommand_from play add' -l no-subs -d 'Skip subtitles'
 complete -c cast -n '__fish_seen_subcommand_from play add' -l stdin -d 'Files and links from stdin, one a line'
 complete -c cast -n '__fish_seen_subcommand_from play' -l folder -d 'Then the rest of its folder'
+complete -c cast -n '__fish_seen_subcommand_from play add' -l library -d 'Items from a Jellyfin or Plex library'
 complete -c cast -n '__fish_seen_subcommand_from status' -l json -d 'As JSON'

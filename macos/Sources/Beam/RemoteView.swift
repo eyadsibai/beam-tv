@@ -14,11 +14,6 @@ struct RemoteView: View {
     /// pointer, typing, apps or screen to watch, so those are hidden.
     private var cec: Bool { store.tvKind == "cec" }
 
-    private let apps: [(String, String, String)] = [
-        ("Netflix", "n.square", "netflix"), ("YouTube", "play.rectangle", "youtube"),
-        ("Prime", "a.square", "prime video"), ("Plex", "chevron.right.square", "plex"),
-    ]
-
     var body: some View {
         ZStack {
             VStack(spacing: 12) {
@@ -35,7 +30,7 @@ struct RemoteView: View {
                         Touchpad(session: session, padOn: $padOn) { typing = false }
                             .frame(minHeight: 140)
                     }
-                    appsRow
+                    if !store.apps.isEmpty { appsRow }
                 }
                 dpad
                 if !session.playingTitle.isEmpty {
@@ -50,6 +45,7 @@ struct RemoteView: View {
         .onAppear {
             session.start()
             store.watching += 1
+            store.refreshApps(force: true)   // picks up a changed BEAM_APPS
             // Keys work the remote until the box is clicked, not the box that macOS focuses first
             DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil); typing = false }
         }
@@ -165,13 +161,19 @@ struct RemoteView: View {
         .frame(maxWidth: .infinity, minHeight: 140)
     }
 
+    /// Your favourites (BEAM_APPS) this TV can open, four a row.
     private var appsRow: some View {
-        HStack(spacing: 6) {
-            ForEach(apps, id: \.2) { app in
-                Button { store.openApp(app.2) } label: {
-                    Text(app.0).lineLimit(1).frame(maxWidth: .infinity)
+        let rows = stride(from: 0, to: store.apps.count, by: 4).map { Array(store.apps[$0..<min($0 + 4, store.apps.count)]) }
+        return VStack(spacing: 6) {
+            ForEach(rows, id: \.self) { row in
+                HStack(spacing: 6) {
+                    ForEach(row) { app in
+                        Button { store.openApp(app.id) } label: {
+                            Text(app.label).lineLimit(1).frame(maxWidth: .infinity)
+                        }
+                        .help("Open \(app.label)")
+                    }
                 }
-                .help("Open \(app.0)")
             }
         }
     }

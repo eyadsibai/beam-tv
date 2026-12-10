@@ -264,11 +264,34 @@ class YouTubePlayTests(unittest.TestCase):
             async def __aexit__(self, *exc):
                 return False
 
+            async def launch(self, link, what=None):
+                self.r.send_launch_app_command(link)
+
         for args, stdin in ((["--stdin"], LINK + "\n"), ([LINK], "")):
             with self.subTest(args=args), mock.patch.object(sys, "stdin", fake_stdin(stdin)), \
                     mock.patch.object(androidtv_mod, "TV", FakeTV):
                 asyncio.run(androidtv_mod.cmd_youtube(args))
         self.assertEqual(launched, ["https://www.youtube.com/watch?v=dQw4w9WgXcQ"] * 2)
+
+    def test_a_link_android_tv_refuses_isnt_quoted_back(self):
+        fail_launch = androidtv_mod.TV.fail_launch
+
+        class Refusing:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                return False
+
+            async def launch(self, link, what=None):
+                fail_launch(link, what)  # as when the TV reports it can't open it
+
+        link = f"https://example.com/v?t={SECRET}"
+        with mock.patch.object(sys, "stdin", fake_stdin(link + "\n")), \
+                mock.patch.object(androidtv_mod, "TV", Refusing), self.assertRaises(SystemExit) as e:
+            asyncio.run(androidtv_mod.cmd_open(["--stdin"]))
+        self.assertNotIn(SECRET, str(e.exception.code))
+        self.assertIn("couldn't open the link", str(e.exception.code))
 
     def test_a_link_without_a_video_isnt_quoted_back(self):
         with mock.patch.object(sys, "stdin", fake_stdin(f"https://example.com/?t={SECRET}\n")), \
@@ -697,6 +720,9 @@ class FrontEndTests(unittest.TestCase):
             self.assertNotRegex(text, r'(castCmd|cast)\(\[[^\]]*"(play|add)"', qml.name)
         service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
         self.assertIn('command: ["cast"].concat(args, ["--stdin"])', service)
+        # A library search too goes on stdin
+        self.assertIn('"library", "search", "--json", "--library", source, "--stdin"]',
+                      (PLUGIN / "CastWindow.qml").read_text(encoding="utf-8"))
         for name in ("Service", "RemoteWindow"):
             self.assertIn("stdinEnabled = false", (PLUGIN / f"{name}.qml").read_text(encoding="utf-8"))
 
@@ -706,6 +732,7 @@ class FrontEndTests(unittest.TestCase):
                 self.assertEqual(self.swift_leaks(swift.read_text(encoding="utf-8")), [])
         caster = (MAC / "Caster.swift").read_text(encoding="utf-8")
         self.assertIn('command(args + ["--stdin"], input:', caster)
+        self.assertIn('["library", "search", "--json", "--library", name, "--stdin"]', caster)
         # A name with a line break would become two targets: refused before cast runs
         body = caster[caster.index("func cast(_ args"):caster.index("func play(")]
         self.assertLess(body.index('$0 == "\\n" || $0 == "\\r"'), body.index("command("))
