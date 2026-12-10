@@ -39,13 +39,19 @@ class CecVividTest(unittest.TestCase):
     def test_find_lists_the_adapter(self):
         self.assertIn(os.environ["CECTV_ADAPTER"], self.cectv("find"))
 
+    def power(self):
+        """The power line of cectv status, which exits 1 whenever the TV isn't on: polls
+        read the line and keep waiting instead of failing on that."""
+        out = self.home.run("cectv", "status", timeout=90).stdout
+        return next((line.split(":", 1)[1].strip() for line in out.splitlines() if line.startswith("power:")), "")
+
     def test_standby_and_on(self):
         self.cectv("on")
-        lr.wait_for(lambda: "power:   on" in self.cectv("status"), timeout=60, what="the TV to be on")
+        lr.wait_for(lambda: self.power() == "on", timeout=60, what="the TV to be on")
         self.cectv("off")
-        lr.wait_for(lambda: "standby" in self.cectv("status"), timeout=60, what="the TV to be in standby")
+        lr.wait_for(lambda: "standby" in self.power(), timeout=60, what="the TV to be in standby")
         self.cectv("on")
-        lr.wait_for(lambda: "power:   on" in self.cectv("status"), timeout=60, what="the TV to wake")
+        lr.wait_for(lambda: self.power() == "on", timeout=60, what="the TV to wake")
 
     def test_input_makes_this_computer_the_source(self):
         self.assertIn("showing this computer", self.cectv("input"))

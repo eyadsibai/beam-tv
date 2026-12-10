@@ -46,29 +46,52 @@ own_dir() {
   chmod 700 "$DIR"
 }
 
-alive() { [[ -f $1 ]] && kill -0 "$(cat "$1")" 2>/dev/null; }
-
-# A device's pid file, only while that pid is still in a network namespace other than
-# ours: a number reused by an unrelated process must never be stopped or reported
-dev_alive() { # dev_alive <kind>
-  local pid
-  alive "$DIR/$1.pid" || return 1
-  pid="$(cat "$DIR/$1.pid")"
-  [[ $pid =~ ^[0-9]+$ ]] || return 1
-  [[ "$(readlink "/proc/$pid/ns/net" 2>/dev/null)" != "$(readlink /proc/self/ns/net)" ]]
+# Pid files record who a process is, not just its number: "PID START NETNS", its start
+# time (field 22 of /proc/PID/stat, which a reused number doesn't share) and the network
+# namespace it's in. A process counts only while all three still match and that namespace
+# isn't ours, so a stale file never makes `run` enter, or `stop` kill, anything else.
+start_time() { # start_time <pid>
+  local stat
+  stat="$(cat "/proc/$1/stat" 2>/dev/null)" || return 1
+  local -a f
+  read -ra f <<<"${stat##*) }"   # after the command name, which may hold spaces
+  [[ -n ${f[19]:-} ]] && echo "${f[19]}"
 }
 
-# The namespace's holder, only if that pid still is it: a `sleep infinity` in a network
-# namespace other than ours. A stale pid file whose number now belongs to some other
-# process would otherwise send `run` into that process's network, which may be the LAN.
+net_of() { readlink "/proc/$1/ns/net" 2>/dev/null; }
+
+record() { # record <file> <pid> <netns>
+  local t
+  t="$(start_time "$2")" || return 1
+  printf '%s %s %s\n' "$2" "$t" "$3" > "$1"
+}
+
+recorded() { # recorded <file>: prints the pid while it's still the process recorded there
+  local pid t ns now
+  [[ -f $1 ]] || return 1
+  read -r pid t ns < "$1" || return 1
+  [[ $pid =~ ^[0-9]+$ && -n $t && -n $ns ]] || return 1
+  now="$(start_time "$pid")" || return 1
+  [[ $now == "$t" && "$(net_of "$pid")" == "$ns" && $ns != "$(net_of self)" ]] || return 1
+  echo "$pid"
+}
+
+dev_alive() { recorded "$DIR/$1.pid" >/dev/null; }
+
+# The namespace's holder: the recorded `sleep infinity`
 ns_pid() {
   local pid
-  alive "$DIR/ns.pid" || return 1
-  pid="$(cat "$DIR/ns.pid")"
-  [[ $pid =~ ^[0-9]+$ ]] || return 1
+  pid="$(recorded "$DIR/ns.pid")" || return 1
   [[ "$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)" == "sleep infinity " ]] || return 1
-  [[ "$(readlink "/proc/$pid/ns/net" 2>/dev/null)" != "$(readlink /proc/self/ns/net)" ]] || return 1
   echo "$pid"
+}
+
+# One start or stop at a time: two at once would each make a namespace and overwrite
+# the other's pid files. The devices and the holder don't inherit the lock (9>&-).
+lock() {
+  own_dir
+  exec 9>>"$DIR/lock"
+  flock -w "${TV_EMULATOR_LOCK_WAIT:-300}" 9 || die "another tv-emulator start or stop is running"
 }
 
 # A command inside the network, as this same user (the namespace maps our uid to itself)
@@ -101,14 +124,18 @@ ns_start() {
     done
     echo 0 > /proc/sys/net/ipv4/ip_unprivileged_port_start   # this namespace only: WoL is port 9
     echo ready
-    exec sleep infinity' sh "$NET" > "$DIR/ns.log" 2>&1 &
-  echo $! > "$DIR/ns.pid"
+    exec sleep infinity' sh "$NET" > "$DIR/ns.log" 2>&1 9>&- &
+  local holder=$!
   for _ in $(seq 50); do
-    grep -q ready "$DIR/ns.log" 2>/dev/null && ns_pid >/dev/null && return
-    alive "$DIR/ns.pid" || break
+    if grep -q ready "$DIR/ns.log" 2>/dev/null; then
+      record "$DIR/ns.pid" "$holder" "$(net_of "$holder")" && ns_pid >/dev/null && return
+      break
+    fi
+    kill -0 "$holder" 2>/dev/null || break
     sleep 0.1
   done
   cat "$DIR/ns.log" >&2
+  kill "$holder" 2>/dev/null || true
   rm -f "$DIR/ns.pid"
   die "couldn't create the network namespace (on Ubuntu: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0)"
 }
@@ -175,8 +202,8 @@ start() { # start <kind>
   # nsenter, which execs the device, so $! is that process whatever bash optimizes
   local holder
   holder="$(ns_pid)" || die "the network namespace went away"
-  (exec nsenter --target "$holder" --user --net --preserve-credentials -- "${cmd[@]}") > "$DIR/$kind.log" 2>&1 &
-  echo $! > "$DIR/$kind.pid"
+  (exec nsenter --target "$holder" --user --net --preserve-credentials -- "${cmd[@]}") > "$DIR/$kind.log" 2>&1 9>&- &
+  record "$DIR/$kind.pid" $! "$(net_of "$holder")" || die "$kind exited at once (log: $DIR/$kind.log)"
   local ip port
   case $kind in dlna) ip=$DLNA_IP port=49494 ;; lg) ip=$LG_IP port=3001 ;; samsung) ip=$SAMSUNG_IP port=8002 ;; esac
   if ! wait_port "$ip" "$port" "$kind"; then
@@ -189,8 +216,7 @@ start() { # start <kind>
 
 stop() { # stop <kind>
   local kind=$1 pid
-  if dev_alive "$kind"; then
-    pid="$(cat "$DIR/$kind.pid")"
+  if pid="$(recorded "$DIR/$kind.pid")"; then
     # The device and what it started (uv runs the simulators as its child): TERM, then
     # KILL whatever is left, so nothing outlives stop and keeps the namespace up
     local -a procs
@@ -249,11 +275,13 @@ case "${1:-}" in
     if (($# == 1)); then each status all || true; exit 0; fi
     each status "$2" ;;
   stop)
+    lock
     if (($# == 1)); then each stop all; ns_stop; exit 0; fi
     each stop "$2" ;;
   dlna|lg|samsung|all)
     case "${2:-}" in
-      start|stop|status) each "$2" "$1" ;;
+      start|stop) lock; each "$2" "$1" ;;
+      status) each status "$1" ;;
       *) die "usage: scripts/tv-emulator $1 start|stop|status" ;;
     esac ;;
   *) die "unknown command ${1}; see: scripts/tv-emulator --help" ;;

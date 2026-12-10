@@ -68,8 +68,19 @@ class DLNARendererTest(unittest.TestCase):
             if not os.path.exists(path):
                 continue
             with open(path) as f:
-                pid = f.read().strip()
+                pid = f.read().split()[0]  # "PID START NETNS"
             self.assertEqual(os.readlink(f"/proc/{pid}/ns/net"), here, f"{kind}'s pid {pid} isn't in here")
+
+    def test_running_devices_dont_hold_the_lifecycle_lock(self):
+        """start holds a lock while it works; the devices it leaves running mustn't keep it,
+        or the next start or stop would wait for them."""
+        import fcntl
+        state_dir = os.environ.get("BEAM_EMULATOR_DIR")
+        if not state_dir or not os.path.exists(os.path.join(state_dir, "lock")):
+            self.skipTest("no tv-emulator lock file")
+        with open(os.path.join(state_dir, "lock"), "a") as f:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)  # BlockingIOError if a device holds it
+            fcntl.flock(f, fcntl.LOCK_UN)
 
     # ----- discovery and setup -----
 

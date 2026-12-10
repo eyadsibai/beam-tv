@@ -49,6 +49,57 @@ class TvEmulatorGuardTest(unittest.TestCase):
         self.assertIsNone(self.sleeper.poll(), "stop killed an unrelated process")
         self.assertIn("lg: stopped", self.run_script("lg", "status").stdout)
 
+    def other_namespace_sleeper(self):
+        """A sleep in a network namespace of its own: what a device looks like from outside."""
+        p = subprocess.Popen(["unshare", "--user", "--map-current-user", "--net", "sleep", "infinity"])
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        here = os.readlink("/proc/self/ns/net")
+        for _ in range(50):
+            try:
+                if os.readlink(f"/proc/{p.pid}/ns/net") != here:
+                    return p
+            except OSError:
+                pass
+            if p.poll() is not None:
+                break
+            time.sleep(0.05)
+        self.skipTest("unprivileged user namespaces aren't allowed here")
+
+    @staticmethod
+    def identity(pid):
+        stat = pathlib.Path(f"/proc/{pid}/stat").read_text()
+        return stat.rsplit(") ", 1)[1].split()[19], os.readlink(f"/proc/{pid}/ns/net")
+
+    def test_stop_checks_who_the_process_is_not_just_its_namespace(self):
+        other = self.other_namespace_sleeper()
+        start, net = self.identity(other.pid)
+        # The same number in another namespace, but started at another time: a reused pid
+        (self.dir / "lg.pid").write_text(f"{other.pid} {int(start) + 1} {net}\n")
+        self.assertIn("lg: not running", self.run_script("lg", "stop").stdout)
+        self.assertIsNone(other.poll(), "stop killed a process whose start time didn't match")
+        # A namespace other than the one recorded
+        (self.dir / "lg.pid").write_text(f"{other.pid} {start} net:[1]\n")
+        self.assertIn("lg: not running", self.run_script("lg", "stop").stdout)
+        self.assertIsNone(other.poll())
+        # Who it was recorded as: that one is the device, and stop stops it
+        (self.dir / "lg.pid").write_text(f"{other.pid} {start} {net}\n")
+        self.assertIn("lg: running", self.run_script("lg", "status").stdout)
+        self.assertIn("lg: stopped", self.run_script("lg", "stop").stdout)
+        other.wait(timeout=10)
+
+    def test_start_and_stop_wait_for_each_other(self):
+        import fcntl
+        with open(self.dir / "lock", "a") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            env = {**os.environ, "TV_EMULATOR_LOCK_WAIT": "1"}
+            p = subprocess.run(["bash", str(SCRIPT), "lg", "stop"], capture_output=True, text=True, timeout=30,
+                               env={**env, "BEAM_EMULATOR_DIR": str(self.dir)}, check=False)
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn("another tv-emulator start or stop is running", p.stderr)
+            self.assertIn("lg: stopped", self.run_script("lg", "status").stdout)  # status doesn't wait
+        self.assertIn("lg: not running", self.run_script("lg", "stop").stdout)
+
     def test_state_folder_must_not_be_a_link(self):
         link = self.tmp / "link"
         link.symlink_to(self.dir)
@@ -73,6 +124,7 @@ class LinesTest(unittest.TestCase):
 
     def child(self, script):
         p = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(p.stdout.close)  # cleanups run last first: kill, wait, then close
         self.addCleanup(p.wait)
         self.addCleanup(p.kill)
         return p
