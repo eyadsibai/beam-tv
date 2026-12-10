@@ -17,9 +17,11 @@
                               launch an app (e.g. lgtv app shahid); --params passes
                               launch parameters (an app that's already open may ignore them)
   lgtv close [--home] <name|id>
-                              close an app. When lgtv app, open or youtube opened it over
-                              another app or input, the TV goes back to that one; otherwise
-                              (or with --home) it shows its Home screen
+                              close an app. When it was on screen and lgtv app, open or
+                              youtube opened it over another app or input, the TV goes back
+                              to that one; otherwise (or with --home) the TV does what it
+                              does itself: Home for the app on screen, nothing visible for
+                              one in the background
   lgtv foreground             print the id of the app on screen
   lgtv open <url>             open a URL in the TV browser
   lgtv youtube <url|id>       play a video in the YouTube app (as the phone's cast button does)
@@ -57,6 +59,7 @@ LGTV_DEBUG=1 prints how long connecting, pairing and the command took, to stderr
 """
 import asyncio
 import contextlib
+import fcntl
 import json
 import os
 import pathlib
@@ -328,27 +331,40 @@ async def foreground_app(tv):
     return (await tv.call("ssap://com.webos.applicationManager/getForegroundAppInfo")).get("appId", "")
 
 
-async def foreground_or_blank(tv):
-    """The app on screen, or "" when the TV won't say."""
+async def foreground_or_blank(tv, wait=2.0):
+    """The app on screen, or "" when the TV won't say, or doesn't answer within `wait`
+    seconds: commands ask it on the side, and mustn't stall or fail over it."""
     try:
-        return await foreground_app(tv)
-    except RuntimeError:
+        async with asyncio.timeout(wait):
+            return await foreground_app(tv)
+    except (RuntimeError, TimeoutError):
         return ""
 
 
 async def peek_foreground(host, wait=3.0):
     """The app on screen, asked quietly: "" when the TV isn't paired yet or doesn't answer
     within `wait` seconds. For commands that don't otherwise open the SSAP connection."""
-    with contextlib.suppress(Exception):
+    tv = TV(host)
+    try:
         async with asyncio.timeout(wait):
-            tv = TV(host)
             await tv.connect(deadline=wait)
-            try:
-                await tv._register(quiet=True)
-                return await foreground_app(tv)
-            finally:
-                await tv.ws.close()
-    return ""
+            await tv._register(quiet=True)
+            return await foreground_app(tv)
+    except Exception:
+        return ""
+    finally:   # closing is bounded too: past half a second the socket is just dropped
+        if tv.ws is not None:
+            await close_quickly(tv.ws)
+
+
+async def close_quickly(ws, wait=0.5):
+    """Close a websocket politely if the other end answers within `wait` seconds, else drop it."""
+    try:
+        await asyncio.wait_for(ws.close(), wait)
+    except Exception:
+        transport = getattr(ws, "transport", None)
+        if transport is not None:
+            transport.abort()
 
 
 # ---------- what was on before: lgtv close goes back to it ----------
@@ -365,6 +381,23 @@ def previous_key():
     """Which TV the records are for: the configured one by name, an LGTV_HOST by address."""
     override, saved = os.environ.get("LGTV_HOST", ""), load_conf().get("host")
     return f"@{override}" if override and override != saved else tvcommon.current_name("lg")
+
+
+@contextlib.contextmanager
+def previous_locked():
+    """Hold lg-previous.lock while the records are read, changed and written back, so two
+    lgtv commands at once can't lose each other's changes. Without the lock (the state
+    folder can't be written), it goes ahead unlocked: the records are only a convenience."""
+    lock = None
+    try:
+        d = previous_file().parent
+        d.mkdir(parents=True, exist_ok=True)
+        lock = open(d / "lg-previous.lock", "a")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+    except OSError as e:
+        debug(f"couldn't lock {previous_file()}: {e}")
+    with lock or contextlib.nullcontext():   # closing the file lets the lock go
+        yield
 
 
 def load_previous():
@@ -392,28 +425,30 @@ def note_launch(app, before):
     already on screen keeps what was noted for it."""
     if not app or not before or before == app:
         return
-    data, mine = load_previous()
-    mine.pop(app, None)
-    mine[app] = {"prev": before, "at": int(time.time())}
-    save_previous(data, mine)
+    with previous_locked():
+        data, mine = load_previous()
+        mine.pop(app, None)
+        mine[app] = {"prev": before, "at": int(time.time())}
+        save_previous(data, mine)
 
 
 def take_previous(app):
     """Forget what was on before `app` (it has closed) and return it, or None when there's
     no record or it is over PREVIOUS_FOR old. Apps opened over `app` now go back to that."""
-    data, mine = load_previous()
-    if not mine:
-        return None
-    rec = mine.pop(app, None)
-    prev = rec["prev"] if rec and 0 <= time.time() - rec["at"] < PREVIOUS_FOR else None
-    for other, r in list(mine.items()):
-        if r["prev"] == app:
-            if prev and prev != other:
-                r["prev"] = prev
-            else:
-                del mine[other]
-    save_previous(data, mine)
-    return prev
+    with previous_locked():
+        data, mine = load_previous()
+        if not mine:
+            return None
+        rec = mine.pop(app, None)
+        prev = rec["prev"] if rec and 0 <= time.time() - rec["at"] < PREVIOUS_FOR else None
+        for other, r in list(mine.items()):
+            if r["prev"] == app:
+                if prev and prev != other:
+                    r["prev"] = prev
+                else:
+                    del mine[other]
+        save_previous(data, mine)
+        return prev
 
 
 def app_label(aid, apps):

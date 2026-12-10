@@ -655,12 +655,13 @@ class FakeLgTv(socketserver.ThreadingTCPServer):
     """An LG TV on 127.0.0.1 for lgtv's whole path: connect, register, commands. It speaks
     SSAP as JSON lines after a one-line handshake, through the stand-in websockets module
     below. drop: how many handshakes to swallow without a word, as the real TV now and
-    then does. refuse: app ids whose launch fails."""
+    then does. refuse: app ids whose launch fails. silent: methods (the URI's last part) it
+    never answers."""
 
     daemon_threads = allow_reuse_address = True
 
-    def __init__(self, fg="com.webos.app.hdmi1", drop=0, refuse=()):
-        self.fg, self.drop, self.refuse = fg, drop, set(refuse)
+    def __init__(self, fg="com.webos.app.hdmi1", drop=0, refuse=(), silent=()):
+        self.fg, self.drop, self.refuse, self.silent = fg, drop, set(refuse), set(silent)
         self.lock, self.connections, self.dropped_closed = threading.Lock(), 0, threading.Event()
         self.apps = [{"id": "netflix", "title": "Netflix"}, {"id": "youtube.leanback.v4", "title": "YouTube"}]
         super().__init__(("127.0.0.1", 0), self.Handler)
@@ -675,6 +676,8 @@ class FakeLgTv(socketserver.ThreadingTCPServer):
         if msg.get("type") == "register":
             return {"type": "registered", "id": msg["id"], "payload": {"client-key": "key"}}
         ok = {"returnValue": True}
+        if uri.rsplit("/", 1)[-1] in self.silent:
+            return None
         if uri.endswith("/getForegroundAppInfo"):
             ok["appId"] = self.fg
         elif uri.endswith("/listLaunchPoints"):
@@ -707,7 +710,9 @@ class FakeLgTv(socketserver.ThreadingTCPServer):
                 return
             self.wfile.write(b"OK\n")
             for line in self.rfile:
-                self.wfile.write(json.dumps(tv.answer(json.loads(line))).encode() + b"\n")
+                resp = tv.answer(json.loads(line))
+                if resp is not None:
+                    self.wfile.write(json.dumps(resp).encode() + b"\n")
 
 
 class FakeWebsockets(types.ModuleType):
@@ -875,6 +880,55 @@ class LgtvConnectTests(unittest.TestCase):
         self.assertEqual(self.lgtv(tv, "close", "netflix")[0].splitlines(), ["closed Netflix", "back to HDMI 1"])
         self.assertEqual(tv.fg, "com.webos.app.hdmi1")
 
+    def test_a_tv_that_wont_say_whats_on_still_gets_the_command(self):
+        tv = self.tv(fg="com.webos.app.hdmi1", silent={"getForegroundAppInfo"})
+        out, _, secs = self.lgtv(tv, "app", "netflix")
+        self.assertEqual((out.strip(), tv.fg), ("launched Netflix", "netflix"))
+        self.assertLess(secs, 4)   # the side question gives up after 2 s, not 15
+        out, _, secs = self.lgtv(tv, "close", "netflix")
+        self.assertEqual(out.splitlines(), ["closed Netflix"])
+        self.assertLess(secs, 4)
+
+    def test_overlapping_commands_dont_lose_each_others_records(self):
+        done = threading.Event()
+
+        def other_command():
+            lgtv_mod.note_launch("netflix", "com.webos.app.hdmi2")
+            done.set()
+
+        with lgtv_mod.previous_locked():   # one command is mid-way through its update
+            t = threading.Thread(target=other_command)
+            t.start()
+            self.assertFalse(done.wait(0.3))   # the other waits its turn
+            data, mine = lgtv_mod.load_previous()
+            mine["youtube.leanback.v4"] = {"prev": "com.webos.app.hdmi1", "at": int(time.time())}
+            lgtv_mod.save_previous(data, mine)
+        t.join(5)
+        self.assertEqual(set(json.loads(self.state.read_text())["lg"]), {"netflix", "youtube.leanback.v4"})
+        self.assertEqual(lgtv_mod.take_previous("netflix"), "com.webos.app.hdmi2")
+
+    def test_peek_foreground_keeps_to_its_limit_when_closing_stalls(self):
+        aborted = []
+
+        class StuckWs:
+            transport = types.SimpleNamespace(abort=lambda: aborted.append(1))
+
+            async def close(self):
+                await asyncio.sleep(30)   # a TLS shutdown the TV never answers
+
+        async def connect(tv, deadline=14.0):
+            tv.ws = StuckWs()
+
+        async def register(tv, quiet=False):
+            await asyncio.sleep(30)       # and it doesn't answer the pairing either
+
+        start = time.monotonic()
+        with mock.patch.object(lgtv_mod.TV, "connect", connect), \
+                mock.patch.object(lgtv_mod.TV, "_register", register):
+            self.assertEqual(asyncio.run(lgtv_mod.peek_foreground("127.0.0.1", wait=0.3)), "")
+        self.assertLess(time.monotonic() - start, 1.5)
+        self.assertEqual(aborted, [1])
+
     def test_each_tv_has_its_own_records(self):
         tv = self.tv(fg="com.webos.app.hdmi1")
         self.lgtv(tv, "app", "netflix")
@@ -939,9 +993,46 @@ class StaggeredConnectTests(unittest.TestCase):
                 return f"c{n}"
             return await tvcommon.staggered_connect(opened, close_one, stagger=0.0, deadline=2)
 
+        async def tie_then_idle():
+            conn = await tie()
+            await asyncio.sleep(0.05)   # the loser is closed in the background
+            return conn
+
         started.clear()
-        self.assertEqual(asyncio.run(tie()), "c1")
+        self.assertEqual(asyncio.run(tie_then_idle()), "c1")
         self.assertEqual(closed, ["c2"])
+
+    def test_a_loser_slow_to_close_doesnt_hold_up_the_winner(self):
+        started, closing = [], []
+
+        async def opened(timeout):
+            started.append(1)
+            return f"c{len(started)}"
+
+        async def slow_close(conn):
+            closing.append(conn)
+            await asyncio.sleep(30)   # the TV never answers the close
+
+        async def main():
+            ready = asyncio.Event()
+
+            async def open_one(timeout):
+                conn = await opened(timeout)
+                if conn == "c1":
+                    await ready.wait()
+                else:
+                    ready.set()
+                return conn
+            t0 = time.monotonic()
+            conn = await tvcommon.staggered_connect(open_one, slow_close, stagger=0.0, deadline=2)
+            secs = time.monotonic() - t0
+            await asyncio.sleep(0.05)
+            return conn, secs
+
+        conn, secs = asyncio.run(main())
+        self.assertEqual(conn, "c1")
+        self.assertLess(secs, 0.3)
+        self.assertEqual(closing, ["c2"])
 
     def test_a_loser_slow_to_clean_up_doesnt_hold_up_the_winner(self):
         started = []

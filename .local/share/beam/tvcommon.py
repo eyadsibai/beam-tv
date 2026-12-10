@@ -730,15 +730,27 @@ async def staggered_connect(open_one, close_one, stagger=1.5, deadline=14.0, inf
         others = [t for t in tries if t is not winner]
         for t in others:
             t.cancel()
-        # An attempt's own cleanup can be slow (a TLS shutdown the TV never answers), and
-        # mustn't hold up the winner: half a second, then a second cancel cuts it short.
-        done, stuck = await asyncio.wait(others, timeout=0.5) if others else (set(), set())
-        for t in stuck:
-            t.cancel()
-        for t in done:
-            if not t.cancelled() and t.exception() is None:   # it opened as well: not needed
-                with contextlib.suppress(Exception):
-                    await asyncio.wait_for(close_one(t.result()), 2)
+        if others:   # tidied up in the background: a slow loser mustn't hold up the winner
+            task = asyncio.ensure_future(_tidy_losers(others, close_one))
+            _TIDYING.add(task)
+            task.add_done_callback(_TIDYING.discard)
+
+
+_TIDYING = set()   # strong references, so a tidy-up task isn't garbage-collected mid-way
+
+
+async def _tidy_losers(others, close_one):
+    """Let staggered_connect's cancelled attempts finish, and close any that opened as well.
+    An attempt's own cleanup can be slow (a TLS shutdown the TV never answers): half a
+    second, then a second cancel cuts it short."""
+    import asyncio
+    done, stuck = await asyncio.wait(others, timeout=0.5)
+    for t in stuck:
+        t.cancel()
+    for t in done:
+        if not t.cancelled() and t.exception() is None:   # it opened as well: not needed
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(close_one(t.result()), 2)
 
 
 def http(url, data=None, headers=None, timeout=10):

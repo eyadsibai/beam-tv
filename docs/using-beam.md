@@ -122,7 +122,7 @@ On an LG TV, `beam tv shot` saves a screenshot to `~/Pictures` (`beam tv shot - 
 
 ### Closing an app (LG)
 
-`beam tv close netflix` closes an app. If Beam opened it (`beam tv app`, `beam tv youtube`, or a link with `beam tv open`) over another app or an HDMI input, the TV goes back to that one, as long as that was in the last 12 hours; otherwise the TV shows its Home screen, as it does when you close an app with the remote. `beam tv close --home netflix` always goes to Home. Beam keeps what was on before in `~/.local/state/beam/lg-previous.json`, readable only by you.
+`beam tv close netflix` closes an app. If it was on screen and Beam opened it (`beam tv app`, `beam tv youtube`, or a link with `beam tv open`) over another app or an HDMI input, the TV goes back to that one, as long as that was in the last 12 hours; otherwise the TV shows its Home screen, as it does when you close an app with the remote. `beam tv close --home netflix` doesn't go back, so the TV stays on Home. Closing an app that runs in the background leaves what's on screen as it is, with or without `--home`. Beam keeps what was on before in `~/.local/state/beam/lg-previous.json`, readable only by you.
 
 ### Media keys
 
