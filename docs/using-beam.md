@@ -62,7 +62,7 @@ On the Omarchy bar, the panel shows a switcher once there's more than one TV. Sc
 
 ### Scenes
 
-A scene is a file in `~/.config/beam/scenes/` with one `beam` command per line; run it with `beam <name>`. See [`examples/scenes/movie`](../examples/scenes/movie):
+A scene is a file in `~/.config/beam/scenes/` with one `beam` command per line; run it with `beam <name>`. Give it a name that isn't one of beam's commands (`status`, `web`, `mcp`, ...): the command would run instead. See [`examples/scenes/movie`](../examples/scenes/movie):
 
 ```sh
 mkdir -p ~/.config/beam/scenes
@@ -142,9 +142,9 @@ For other agents that read `SKILL.md` files, `npx skills add eyadsibai/beam-tv`,
 
 #### Any MCP app: `beam mcp`
 
-Apps that don't load skills, such as Claude Desktop, Cursor and VS Code, can use Beam through MCP instead. `beam mcp` is a small MCP server that the app starts itself; you don't run it. It gives the app these tools: `status`, `list_tvs`, `list_speakers`, `power_on`, `power_off`, `volume`, `open_app`, `press_key`, `type_text`, `run_scene`, `cast`, `cast_control` (pause, resume, next, prev, stop, status), `youtube_search` and `youtube_play`. Each takes an optional `tv`, the name of one of your TVs. Each one runs the matching `beam` command and checks its arguments first: only your own TVs and scenes, keys from the remote's list, volume 0 to 100, and a video file to cast that exists (or a web link).
+Apps that don't load skills, such as Claude Desktop, Cursor and VS Code, can use Beam through MCP instead. `beam mcp` is a small MCP server that the app starts itself; you don't run it. It gives the app these tools: `status`, `list_tvs`, `list_speakers`, `power_on`, `power_off`, `volume`, `open_app`, `press_key`, `type_text`, `run_scene`, `cast`, `cast_control` (pause, resume, next, prev, stop, status), `youtube_search` and `youtube_play`. `list_tvs` and `list_speakers` take no arguments, and `cast_control` acts on the one cast queue wherever it plays; the others take an optional `tv`, the name of one of your TVs. Each one runs the matching `beam` command and checks its arguments first: only your own TVs and scenes, keys from the remote's list, volume 0 to 100, and a video file to cast that exists (or a web link).
 
-Turning a TV off (`power_off`) and running a scene are marked as changes to confirm, so the app asks you before it does them; turning it on, the volume and casting are not. There are no tools for the wireless screen, Developer Mode, setup or the firewall.
+Turning a TV off (`power_off`) and running a scene carry MCP's hint that they change things, which apps use to decide when to ask you first; whether yours asks depends on the app and its settings. Turning the TV on, the volume and casting don't carry it. There are no tools for the wireless screen, Developer Mode, setup or the firewall.
 
 Use the full path to `beam` (`command -v beam` prints it) when the app doesn't start from a terminal, as Claude Desktop and Cursor don't: their `PATH` may not have it.
 
