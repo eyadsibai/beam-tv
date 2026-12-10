@@ -76,6 +76,7 @@ The same remote window on both desktops, and one in the terminal. Arrow keys dri
 - **Type on the TV from a real keyboard** (LG, Android TV), into the TV's search boxes. On LG, `gridtype` also types on Plex's, Prime Video's and Shahid's own letter grids by computer vision, in English and Arabic.
 - **YouTube** (LG, Samsung, Android TV). Play any video on the TV. The remote window searches YouTube, and on LG you also get the live position and seeking.
 - **See the TV's screen from your desk** (LG). `beam tv shot` saves a screenshot of the TV, and `beam tv peek` opens a window that follows its screen.
+- **A sleep timer**. `beam tv off --in 45m` turns the TV off later, even after you close the terminal; the bar widget, the Mac app and the phone remote show it and can cancel it.
 - **Media keys** (Linux). While something plays on the TV, your keyboard's play/pause, next and previous control it.
 
 Power, inputs, apps and keys work on LG, Samsung and Android TV, each with a remote in the terminal. On the Omarchy bar, the remote window works with LG (touchpad too) and Android TV (keys and typing). Over HDMI-CEC, power, volume and the keys the TV accepts work through the cable.

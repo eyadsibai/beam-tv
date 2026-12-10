@@ -14,6 +14,7 @@ struct PanelView: View {
                 setup
             } else {
                 header
+                if let minutes = store.sleepMinutes { sleepTimer(minutes) }
                 if store.tvs.count > 1 { tvPicker }
                 volume
                 if !store.scenes.isEmpty { scenes }
@@ -55,6 +56,19 @@ struct PanelView: View {
                 .toggleStyle(.switch)
                 .labelsHidden()
                 .help(store.tvOn ? "Turn the TV off" : "Turn the TV on")
+        }
+    }
+
+    /// The sleep timer (beam tv off --in 45m): "Off in 32 min — Cancel"
+    private func sleepTimer(_ minutes: Int) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "moon.zzz").foregroundStyle(.secondary)
+            Text("Off in \(minutes) min —").font(.callout)
+            Button("Cancel") { store.cancelSleep() }
+                .buttonStyle(.link)
+                .font(.callout)
+                .help("Cancel the sleep timer")
+            Spacer()
         }
     }
 

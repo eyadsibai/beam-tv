@@ -282,6 +282,14 @@ class Beam:
         ok, msg = self.beam("tv", "on" if on else "off", timeout=60)
         return ok, msg, None
 
+    def do_sleep(self, body):
+        """The sleep timer: the page shows it and can cancel it (beam tv off --cancel)."""
+        if body.get("cancel") is not True:
+            raise BadRequest("sleep takes cancel: true")
+        self.forget_status()
+        ok, msg = self.beam("tv", "off", "--cancel")
+        return ok, msg, None
+
     def do_key(self, body):
         key = KEYS.get(field(body, "key"))
         if not key:
