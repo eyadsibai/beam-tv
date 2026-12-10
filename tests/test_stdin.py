@@ -262,6 +262,7 @@ class YouTubePlayTests(unittest.TestCase):
 class Upstream(http.server.BaseHTTPRequestHandler):
     """A media server that wants its token (in the query) and a header, like a signed CDN link."""
     seen = []      # (path, X-Auth) of every request
+    ranges = []    # (path, Range) of every request
     BODY = bytes(range(256)) * 64
 
     def log_message(self, *a):
@@ -269,9 +270,17 @@ class Upstream(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         Upstream.seen.append((self.path, self.headers.get("X-Auth")))
+        Upstream.ranges.append((self.path, self.headers.get("Range")))
         if self.headers.get("X-Auth") != "hdr-" + SECRET:
             return self.send_error(401)
         path = self.path.split("?")[0]
+        if path in ("/redirect", "/redirect-ftp"):
+            self.send_response(302)
+            self.send_header("Location", "/media.mp4?token=" + SECRET if path == "/redirect"
+                             else "ftp://127.0.0.1:1/x")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if path == "/media.mp4" and SECRET in self.path:
             data, status, extra = self.BODY, 200, {}
             m = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
@@ -312,7 +321,7 @@ class CastRelayTests(unittest.TestCase):
     """cast hands yt-dlp the link on stdin, and ffmpeg reads the media through its relay."""
 
     def setUp(self):
-        Upstream.seen = []
+        Upstream.seen, Upstream.ranges = [], []
         self.up = f"http://127.0.0.1:{serve(self, Upstream)}"
         srv = cast_mod.HTTPServer(("127.0.0.1", 0), cast_mod.Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -388,6 +397,23 @@ class CastRelayTests(unittest.TestCase):
         self.assertTrue(all(r.startswith(f"http://127.0.0.1:{self.port}/relay/") for r in [key, *refs]))
         self.assertTrue(all(h == "hdr-" + SECRET for _, h in Upstream.seen), Upstream.seen)
         self.assertIn(("/abs/seg2.ts?sig=" + SECRET, "hdr-" + SECRET), Upstream.seen)
+
+    def test_a_playlist_is_fetched_and_sent_whole_even_when_a_range_is_asked(self):
+        url = cast_mod.MEDIA.relay_url(f"{self.up}/live/index.m3u8?token={SECRET}", {"X-Auth": "hdr-" + SECRET})
+        status, body = self.get(url, {"Range": "bytes=5-"})
+        self.assertEqual(status, 200)
+        self.assertTrue(body.startswith(b"#EXTM3U"), body)
+        self.assertEqual(Upstream.ranges, [(f"/live/index.m3u8?token={SECRET}", None)])
+
+    def test_redirects_are_followed_only_on_the_web(self):
+        headers = {"X-Auth": "hdr-" + SECRET}
+        _, body = self.get(cast_mod.MEDIA.relay_url(f"{self.up}/redirect", headers))
+        self.assertEqual(body, Upstream.BODY)
+        with mock.patch.object(urllib.request.FTPHandler, "ftp_open") as ftp, \
+                self.assertRaises(urllib.error.HTTPError) as e:
+            self.get(cast_mod.MEDIA.relay_url(f"{self.up}/redirect-ftp", headers))
+        self.assertEqual(e.exception.code, 502)
+        ftp.assert_not_called()
 
     def test_only_what_was_registered_is_served(self):
         url = cast_mod.MEDIA.relay_url(f"{self.up}/media.mp4?token={SECRET}", {"X-Auth": "hdr-" + SECRET})

@@ -507,11 +507,30 @@ class Relay:
         return "\n".join(out) + "\n"
 
     @staticmethod
+    def fetch(url, headers, want_range, body):
+        """GET (or HEAD) `url` with the link's headers, following redirects only to http(s)."""
+        headers = dict(headers)
+        if want_range:
+            headers["Range"] = want_range
+        req = urllib.request.Request(url, headers=headers, method="GET" if body else "HEAD")
+        return _RELAY_OPENER.open(req, timeout=30)
+
+    @staticmethod
     def is_playlist(content_type, url):
         ct = (content_type or "").lower()
         return "mpegurl" in ct or urllib.parse.urlsplit(url).path.lower().endswith((".m3u8", ".m3u"))
 
 
+class _WebOnlyRedirects(urllib.request.HTTPRedirectHandler):
+    """Redirects to http(s) only: never ftp:// or anything else urllib would follow."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not is_url(urllib.parse.urljoin(req.full_url, newurl)):
+            raise urllib.error.HTTPError(req.full_url, 502, "redirect off the web", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_RELAY_OPENER = urllib.request.build_opener(_WebOnlyRedirects)
 MEDIA = Media()
 
 
@@ -569,12 +588,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         url = relay.address(parts[2]) if relay else None
         if not url:
             return self.send_error(404)
-        headers = dict(relay.headers)
-        if self.headers.get("Range"):
-            headers["Range"] = self.headers["Range"]
-        req = urllib.request.Request(url, headers=headers, method="GET" if body else "HEAD")
+        # A playlist is rewritten whole, so a range of one is never asked for
+        want = self.headers.get("Range") if not Relay.is_playlist("", url) else None
         try:
-            upstream = urllib.request.urlopen(req, timeout=30)  # noqa: S310 - an http(s) link, checked by is_url
+            upstream = Relay.fetch(url, relay.headers, want, body)
+            if want and upstream.status == 206 and Relay.is_playlist(upstream.headers.get("Content-Type"), url):
+                upstream.close()  # a playlist after all (by its type): the whole of it
+                upstream = Relay.fetch(url, relay.headers, None, body)
         except urllib.error.HTTPError as e:
             return self.send_error(e.code if 400 <= e.code < 600 else 502)
         except (OSError, ValueError):
@@ -594,8 +614,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     data = relay.rewrite(parts[1], data.decode("utf-8", "replace"), upstream.geturl()).encode()
             # A playlist is sent whole, as rewritten: never a part of one
             self.send_response(200 if data is not None else upstream.status)
+            whole = data is not None or Relay.is_playlist(ctype, upstream.geturl())  # a HEAD's length would be wrong
             for h in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"):
-                if data is not None and h != "Content-Type":
+                if whole and h != "Content-Type":
                     continue
                 if upstream.headers.get(h):
                     self.send_header(h, upstream.headers[h])
