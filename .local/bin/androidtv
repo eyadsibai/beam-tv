@@ -224,13 +224,16 @@ class TV:
         except (CannotConnect, ConnectionClosed, OSError, TimeoutError) as e:
             raise Unreachable(f"androidtv: TV at {self.host} not reachable ({str(e) or 'no answer'}). "
                               "Is it on? Try: androidtv on") from e
+        # The TV makes an input device for each connection as it starts: a key sent at once can
+        # beat it and be lost (the emulator lost `on`'s POWER that way), so give it a moment
+        await asyncio.sleep(0.25)
         return self
 
     async def __aexit__(self, *exc):
-        # The TV makes an input device for each connection and drops it when the connection
-        # closes, keys it hasn't handled yet included: on a busy TV that took over 0.15 s
-        # (keys and volume steps went missing on the Google TV emulator), so wait longer
-        # after keys. A connection that only asked something closes at once.
+        # The TV drops a connection's input device when it closes, keys it hasn't handled yet
+        # included: on a busy TV that took over 0.15 s (keys and volume steps went missing on
+        # the Google TV emulator), so wait longer after keys. A connection that only asked
+        # something closes at once.
         await asyncio.sleep(0.6 if self.pressed else 0.05)
         self.r.disconnect()
         for err in DEVICE_ERRORS.seen:
