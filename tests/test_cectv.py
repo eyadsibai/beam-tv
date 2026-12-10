@@ -618,6 +618,7 @@ class BeamCecTests(unittest.TestCase):
         out = self.beam("vol", "up")
         self.assertEqual(self.box.inputs(), ["volup", "tx 40:44:41", "tx 40:45"], out.stderr)
         out = self.beam("status", "--json", CEC_STUB_AUDIO="1e")
+        self.assertTrue(out.stdout.strip(), f"no status JSON; rc={out.returncode} stderr={out.stderr!r}")
         tv = json.loads(out.stdout)["tv"]
         self.assertEqual((tv["backend"], tv["reachable"], tv["on"], tv["volume"], tv["name"]),
                          ("cec", True, True, 30, "TV (HDMI-CEC, auto)"))
