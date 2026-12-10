@@ -108,8 +108,8 @@ jobs:
           your default TV (the same as `beam use`), and `beam setup` runs only when you click Set up.
 
           Links, paths and searches you paste into the remote or the cast window reach `beam` and
-          `cast` on stdin, never on a command line, so other processes on the machine can't read them
-          from the process list.
+          `cast` on stdin, not in their command-line arguments. Child programs such as `ffprobe`
+          and `ffmpeg` may still show local file paths in the process list.
 
           ## License and issues
 
