@@ -69,7 +69,7 @@ import urllib.request
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "share" / "beam"))
 import tvcommon  # noqa: E402
-from lggrid import GRID_APPS, grid_type, grid_units, press, tv_screenshot  # noqa: E402
+from lggrid import GRID_APPS, FrameDecoder, grid_type, grid_units, press, tv_screenshot  # noqa: E402
 from tvcommon import http, no_verify_ssl  # noqa: E402
 from ytlounge import (  # noqa: E402
     YOUTUBE_APP, YT_STATES, YouTubeError, YouTubeLink, dial_youtube, play_video, youtube_title,
@@ -590,7 +590,8 @@ async def cmd_peek(tv, args):
     need_ffmpeg("lgtv peek")
     import signal
     signal.signal(signal.SIGTERM, signal.default_int_handler)  # killed: still close mpv and tidy up
-    with tempfile.TemporaryDirectory(prefix="lgtv-peek-") as tmp:
+    # One ffmpeg decodes every frame (to see if it's black), rather than one per frame
+    with tempfile.TemporaryDirectory(prefix="lgtv-peek-") as tmp, FrameDecoder() as decoder:
         sock = os.path.join(tmp, "mpv.sock")
         viewer = subprocess.Popen(peek_viewer(sock), stdin=subprocess.DEVNULL)
         try:
@@ -612,7 +613,7 @@ async def cmd_peek(tv, args):
             while viewer.poll() is None and not drainer.done():
                 start = time.monotonic()
                 try:
-                    img = await tv_screenshot(tv.call)
+                    img = await tv_screenshot(tv.call, decoder)
                 except (OSError, TimeoutError):
                     await asyncio.sleep(every)  # a busy TV misses one now and then; keep going
                     continue

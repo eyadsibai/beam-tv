@@ -17,6 +17,7 @@ import socket
 import subprocess
 import tempfile
 import threading
+import time
 import types
 import unittest
 from importlib.machinery import SourceFileLoader
@@ -111,6 +112,190 @@ class LgScreenTests(unittest.TestCase):
         self.assertEqual(cmd[0], "mpv")
         self.assertIn("--input-ipc-server=/run/x.sock", cmd)
         self.assertIn("--idle=yes", cmd)
+
+
+# A stand-in ffmpeg for FrameDecoder: it reads pictures (made by fake_jpeg) on stdin and
+# writes each as a PPM filled with the picture's id, only once LAG more have come in
+# after it, as the real one does. FAKE_FFMPEG: "lagN", "crash", "complain" or "hang".
+FAKE_FFMPEG = r'''
+import os, re, sys, time
+mode = os.environ.get("FAKE_FFMPEG", "lag2")
+with open(os.environ["FAKE_FFMPEG_LOG"], "a") as log:
+    log.write("start\n")
+if mode == "crash":
+    sys.exit(1)
+if mode == "complain":
+    sys.stderr.write("[mjpeg] damaged picture\n")
+    sys.stderr.flush()
+lag = int(mode[3:]) if mode.startswith("lag") else 10 ** 9
+data, done = b"", 0
+while True:
+    chunk = os.read(0, 65536)
+    if not chunk:
+        break
+    data += chunk
+    starts = [m.start() for m in re.finditer(rb"\xff\xd8", data)]
+    while done + lag < len(starts):
+        pic = data[starts[done]:]
+        h, w = int.from_bytes(pic[7:9], "big"), int.from_bytes(pic[9:11], "big")
+        sys.stdout.buffer.write(b"P6\n%d %d\n255\n" % (w, h) + bytes([pic[15]]) * (w * h * 3))
+        sys.stdout.buffer.flush()
+        done += 1
+time.sleep(60 if mode == "hang" else 0)
+'''
+
+
+def fake_jpeg(ident, w=2, h=1):
+    """Enough of a JPEG for FrameDecoder and the stand-in ffmpeg: a frame header and an id."""
+    return (b"\xff\xd8\xff\xc0\x00\x0b\x08" + h.to_bytes(2, "big") + w.to_bytes(2, "big")
+            + b"\x01\x01\x11\x00" + bytes([ident]) + b"\xff\xd9")
+
+
+class FrameDecoderTests(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.mkdtemp(prefix="beam-ffmpeg-")
+        self.addCleanup(shutil.rmtree, d, True)
+        exe = pathlib.Path(d, "ffmpeg")
+        exe.write_text(f"#!{sys.executable}\n{FAKE_FFMPEG}")
+        exe.chmod(0o755)
+        self.log = pathlib.Path(d, "log")
+        self.log.write_text("")
+        env = mock.patch.dict(os.environ, {"PATH": d, "FAKE_FFMPEG_LOG": str(self.log), "FAKE_FFMPEG": "lag2"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def starts(self):
+        return self.log.read_text().count("start")
+
+    def test_jpeg_size(self):
+        self.assertEqual(lggrid.jpeg_size(fake_jpeg(1, 960, 540)), (960, 540))
+        # An APP0 segment and fill bytes before the frame header are stepped over
+        app0 = b"\xff\xd8\xff\xe0\x00\x04ab\xff" + fake_jpeg(1, 3, 4)[2:]
+        self.assertEqual(lggrid.jpeg_size(app0), (3, 4))
+        for bad in (b"", b"\x89PNG\r\n", b"\xff\xd8\xff\xda\x00\x02", b"\xff\xd8\xff\xc0\x00\x0b", b"\xff\xd8junk"):
+            self.assertIsNone(lggrid.jpeg_size(bad), bad)
+
+    def test_read_ppms(self):
+        frames = lggrid.queue.Queue()
+        # The first pixel's bytes look like whitespace: only one byte after 255 is the header's
+        stream = io.BytesIO(b"P6\n2 1\n255\n\n \t\n \t" + b"P6 1 1 255\n\x01\x02\x03" + b"P6\n9 9\n255\nshort")
+        lggrid._read_ppms(stream, frames)
+        self.assertEqual(frames.get_nowait(), ((2, 1), b"\n \t\n \t"))
+        self.assertEqual(frames.get_nowait(), ((1, 1), b"\x01\x02\x03"))
+        self.assertIsNone(frames.get_nowait())  # cut short: the end
+        lggrid._read_ppms(io.BytesIO(b"GIF89a and so on"), frames)
+        self.assertIsNone(frames.get_nowait())
+
+    def test_one_ffmpeg_decodes_a_run_of_pictures(self):
+        with lggrid.FrameDecoder() as dec:
+            for i in range(1, 6):
+                self.assertEqual(dec.decode(fake_jpeg(i)), ((2, 1), bytes([i]) * 6))
+            self.assertEqual(dec._copies, 2)
+            proc = dec._proc
+        self.assertEqual(self.starts(), 1)
+        self.assertIsNotNone(proc.poll())  # stopped at the end
+        with self.assertRaises(OSError):
+            dec.decode(fake_jpeg(7))
+
+    def test_an_ffmpeg_that_holds_more_back_gets_more_copies(self):
+        os.environ["FAKE_FFMPEG"] = "lag4"
+        with lggrid.FrameDecoder() as dec:
+            for i in range(1, 4):
+                self.assertEqual(dec.decode(fake_jpeg(i)), ((2, 1), bytes([i]) * 6))
+            self.assertEqual(dec._copies, 4)
+        self.assertEqual(self.starts(), 1)
+
+    def test_a_picture_of_another_size_starts_a_new_ffmpeg(self):
+        with lggrid.FrameDecoder() as dec:
+            self.assertEqual(dec.decode(fake_jpeg(1)), ((2, 1), b"\x01" * 6))
+            self.assertEqual(dec.decode(fake_jpeg(2, 1, 2)), ((1, 2), b"\x02" * 6))
+            self.assertEqual(dec.decode(fake_jpeg(3, 1, 2)), ((1, 2), b"\x03" * 6))
+        self.assertEqual(self.starts(), 2)
+
+    def test_what_it_cant_decode_goes_the_one_shot_way(self):
+        one_shot = subprocess.CompletedProcess([], 0, b"P6\n1 1\n255\n\x07\x08\x09", b"")
+        for mode in ("crash", "complain"):
+            os.environ["FAKE_FFMPEG"] = mode
+            self.log.write_text("")
+            with lggrid.FrameDecoder() as dec, mock.patch.object(lggrid, "_ffmpeg", return_value=one_shot) as ffmpeg:
+                for i in range(1, 5):
+                    shot = lggrid.Screenshot(fake_jpeg(i))
+                    shot._decode(dec)
+                    self.assertEqual(shot.rgb(0, 0), (7, 8, 9))
+                self.assertEqual(ffmpeg.call_count, 4)
+            # Two tries (the first started up front), then it stops starting ffmpegs
+            self.assertEqual(self.starts(), 2, mode)
+        # Not a JPEG (a PNG, say): one-shot, without touching the running ffmpeg
+        os.environ["FAKE_FFMPEG"] = "lag2"
+        with lggrid.FrameDecoder() as dec:
+            self.assertIsNone(dec.decode(b"\x89PNG\r\n\x1a\n"))
+            self.assertEqual(dec.decode(fake_jpeg(5)), ((2, 1), b"\x05" * 6))
+
+    def test_a_stuck_ffmpeg_is_stopped(self):
+        os.environ["FAKE_FFMPEG"] = "hang"
+        with lggrid.FrameDecoder() as dec:
+            dec.TIMEOUT, dec.MAX_COPIES = 0.5, 99
+            start = time.monotonic()
+            self.assertIsNone(dec.decode(fake_jpeg(1)))
+            self.assertLess(time.monotonic() - start, 3)
+            self.assertIsNone(dec._proc)
+
+    def test_no_ffmpeg_says_so(self):
+        os.environ["PATH"] = tempfile.gettempdir() + "/no-such-dir"
+        with lggrid.FrameDecoder() as dec:
+            self.assertIsNone(dec.decode(fake_jpeg(1)))
+            with self.assertRaisesRegex(OSError, "needs ffmpeg"):
+                lggrid.Screenshot(fake_jpeg(1))._decode(dec)
+
+    def test_cancelling_the_typing_stops_ffmpeg(self):
+        os.environ["FAKE_FFMPEG"] = "hang"
+        decoders = []
+        real = lggrid.FrameDecoder
+
+        class Kept(real):
+            def __enter__(self):
+                decoders.append(self)
+                return super().__enter__()
+
+        async def call(uri):
+            return {"imageUri": "http://127.0.0.1/shot.jpg"}
+
+        async def run():
+            task = asyncio.create_task(lggrid.grid_type(call, None, "cdp-30", [("char", "a")]))
+            for _ in range(200):  # until it's waiting on ffmpeg
+                await asyncio.sleep(0.01)
+                if decoders and decoders[0]._sent:
+                    break
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        fetch = mock.Mock(return_value=mock.Mock(read=lambda: fake_jpeg(1)))
+        with mock.patch.object(lggrid, "FrameDecoder", Kept), mock.patch.object(lggrid.urllib.request, "urlopen", fetch):
+            asyncio.run(asyncio.wait_for(run(), 10))
+        proc = decoders[0]
+        self.assertTrue(proc._closed)
+        self.assertIsNone(proc._proc)
+        self.assertEqual(fetch.call_args[0][0], "http://127.0.0.1/shot.jpg")
+
+
+@unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
+class RealFrameDecoderTests(unittest.TestCase):
+    def test_the_running_ffmpeg_decodes_as_the_one_shot_does(self):
+        def jpeg(src, size):
+            return subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"{src}=size={size}", "-frames:v", "1",
+                                   "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"],
+                                  capture_output=True, check=True, timeout=30).stdout
+        pictures = [jpeg("testsrc", "320x180"), jpeg("testsrc2", "320x180"), jpeg("testsrc", "160x90"),
+                    jpeg("testsrc", "320x180")]
+        with lggrid.FrameDecoder() as dec:
+            for data in pictures:
+                one, run = lggrid.Screenshot(data), lggrid.Screenshot(data)
+                one._decode()
+                with mock.patch.object(lggrid, "_ffmpeg", side_effect=AssertionError("the one-shot way")):
+                    run._decode(dec)
+                self.assertEqual((run.size, run._rgb), (one.size, one._rgb))
+            self.assertEqual(dec._stalls, 0)
 
 
 class TvCommonTests(unittest.TestCase):
@@ -933,8 +1118,21 @@ class GridTests(unittest.TestCase):
         screenshot gives (an exception is raised), located what grid_locate sees, in turn
         (the last one repeats). Returns the error, the presses and what's left to type."""
         sock, located = self.Sock(), list(located)
+        decoders = []
 
-        async def shot(call):
+        class Decoder:  # one for the whole run, closed at its end
+            def __init__(self):
+                self.closed = False
+                decoders.append(self)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.closed = True
+
+        async def shot(call, decoder=None):
+            assert decoder is decoders[0] and not decoder.closed, "screenshots share the run's decoder"
             item = screens.pop(0) if screens else object()
             if isinstance(item, Exception):
                 raise item
@@ -950,8 +1148,9 @@ class GridTests(unittest.TestCase):
 
         with mock.patch.object(lggrid, "tv_screenshot", shot), mock.patch.object(lggrid, "grid_locate", locate), \
                 mock.patch.object(lggrid, "field_changed", lambda a, b, box: True), \
-                mock.patch.object(lggrid.asyncio, "sleep", no_wait):
+                mock.patch.object(lggrid.asyncio, "sleep", no_wait), mock.patch.object(lggrid, "FrameDecoder", Decoder):
             err = asyncio.run(lggrid.grid_type(None, sock, app, units))
+        self.assertEqual([d.closed for d in decoders], [True])
         return err, sock.sent, units
 
     def test_a_letter_sent_but_not_seen_is_not_typed_again(self):
