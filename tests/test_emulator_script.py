@@ -144,6 +144,9 @@ class StartTests(unittest.TestCase):
             path.write_text(f"#!{shutil.which('bash')}\n{body}\n")
             path.chmod(0o755)
         tool(cache / "sdk/emulator/emulator", emulator)
+        # A native program whose name says emulator, as the real one's does. A shebang script won't do:
+        # macOS's ps names a script by its interpreter (bash), where Linux's names it by the script.
+        os.symlink(shutil.which("sleep"), cache / "sdk/emulator/emulator-stand-in")
         tool(cache / "sdk/platform-tools/adb", FAKE_ADB)
         image = cache / "sdk/system-images/android-36/google-tv/x86"
         image.mkdir(parents=True)
@@ -176,7 +179,8 @@ class StartTests(unittest.TestCase):
     def stop_sleep(pid):
         """End the stand-in emulator: only while that pid is still the stand-in, not a reused one."""
         comm = subprocess.run(["ps", "-p", pid, "-o", "comm="], capture_output=True, text=True, check=False)
-        if comm.stdout.strip() in ("sleep", "emulator"):
+        # Linux's ps gives the name (at most 15 characters), macOS's the path it was started by
+        if os.path.basename(comm.stdout.strip()) in ("sleep", "emulator", "emulator-stand-in", "emulator-stand-"):
             subprocess.run(["kill", "-9", pid], capture_output=True, check=False)
 
     def test_the_one_it_started_counts_whatever_ps_calls_it(self):
@@ -194,8 +198,8 @@ class StartTests(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "AB12CD"), r.stderr)
 
     def test_later_commands_use_the_serial_it_was_started_with(self):
-        # a stand-in that ps calls "emulator", like the real one, so a later run takes its pid as running
-        r = self.start("while :; do sleep 1; done", BEAM_ATV_CONSOLE_PORT="5586")
+        # a stand-in that ps calls an emulator, like the real one, so a later run takes its pid as running
+        r = self.start('exec "${0%/*}/emulator-stand-in" 600', BEAM_ATV_CONSOLE_PORT="5586")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(self.adb_calls())
         self.assertTrue(all(c.startswith("emulator-5586 ") for c in self.adb_calls()), self.adb_calls())
