@@ -240,6 +240,8 @@ class CheckTests(unittest.TestCase):
         tvapps.cache_file("sam").unlink()
         self.answer = None   # a Samsung that won't list: that ID, not the app's name
         self.assertEqual(self.rows(["11101200001"], sam)["11101200001"]["id"], "11101200001")
+        rows = self.rows(["Netflix", "11101200001"], sam)   # still one Netflix button
+        self.assertEqual([r["available"] for r in rows.values()], [True, False])
 
     def test_a_host_override_gets_its_own_list(self):
         self.rows(["Netflix"], self.LG)

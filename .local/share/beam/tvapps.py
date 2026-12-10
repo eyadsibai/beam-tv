@@ -259,7 +259,7 @@ def check(names, tv, refresh=False):
     to open it, its label, and whether the current TV can. checked is False when the TV's
     own list wasn't available, so what's known about apps stands in for it."""
     kind = (tv or {}).get("kind") or ""
-    rows, checked = [], True
+    rows, apps, checked = [], [], True   # apps: the catalog's app for each row (or None)
     listed = None
     if kind in ("lg", "samsung"):
         listed, source = installed(tv, refresh)
@@ -309,10 +309,13 @@ def check(names, tv, refresh=False):
                 row["reason"] = "the TV didn't answer, so its apps couldn't be checked"
         else:
             row["reason"] = f"unknown kind of TV {kind!r}"
-        twin = next((r for r in rows if row["available"] and r["available"] and r["id"] == row["id"]), None)
+        # One button an app: the same ID, or the same app Beam knows under two of its IDs
+        twin = next((r for r, a in zip(rows, apps) if row["available"] and r["available"]
+                     and (r["id"] == row["id"] or (app is not None and a is app))), None)
         if twin:
             row |= {"id": "", "available": False, "reason": f"the same app as {twin['name']}"}
         rows.append(row)
+        apps.append(app)
     return {"tv": (tv or {}).get("name", ""), "kind": kind, "checked": checked, "apps": rows}
 
 
