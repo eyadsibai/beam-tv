@@ -44,7 +44,7 @@ beam cast ~/Videos/some-movie.mkv
 
 ### Several TVs and speakers
 
-Set up as many TVs and speakers as you have; `beam setup` offers to do all the TVs it finds at once. Commands go to one TV, the current one, and its linked speaker:
+Set up as many TVs and speakers as you have; `beam setup` offers to do all the TVs it finds at once. A speaker is set up the same way, even with the TV off (`beam setup <speaker ip>` works too): it's saved, and the current TV is offered the link. Commands go to one TV, the current one, and its linked speaker:
 
 ```sh
 beam tvs                   # what's set up; * marks the current TV

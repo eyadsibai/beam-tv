@@ -242,8 +242,20 @@ def settings(migrate_first=True):
     out = learned | conf
     for key in learned.keys() & conf.keys():
         if _is_tv_key(key):
-            out[key] = format_tv(parse_tv(learned[key]) | parse_tv(conf[key]))
+            out[key] = format_tv(merge_tv(parse_tv(learned[key]), parse_tv(conf[key])))
     return out
+
+
+LINK_FIELDS = ("speaker", "sonos")
+
+
+def merge_tv(learned, conf):
+    """A TV's fields from the learned file, overridden by the config's field by field; but
+    speaker= and sonos= are one setting (the link, spelled for the speaker's kind), so a
+    link in the config replaces the learned one whichever way either is written."""
+    if any(conf.get(k) for k in LINK_FIELDS):
+        learned = {k: v for k, v in learned.items() if k not in LINK_FIELDS}
+    return learned | conf
 
 
 def setting(name, default=None):
@@ -584,7 +596,7 @@ def link_sonos(tv_name, speaker_name):
         # The learned file loses to the read-only config field by field: a speaker= or sonos=
         # there would still pick the speaker, whatever is saved here
         conf_tv = parse_tv(read_settings(config_file()).get(TV_PREFIX + tv["name"]))
-        if linked_speaker(tv | conf_tv) != linked_speaker(tv):
+        if linked_speaker(merge_tv(tv, conf_tv)) != linked_speaker(tv):
             raise ReadOnlyConfig(f"your config ({config_file()}) is read-only (e.g. managed by home-manager) "
                                  f"and links {tv['name']} to {linked_speaker(conf_tv)}; edit it there")
     save_tv(tv["name"], tv)

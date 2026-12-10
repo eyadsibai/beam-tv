@@ -189,6 +189,8 @@ def heos_pid(conn, host, pid=None):
 
 
 def _printable(text):
+    """text on one line, without control characters (a terminal's escapes among them):
+    for what a speaker sent, or an error quoting it, on its way to the terminal."""
     return "".join(c for c in re.sub(r"\s+", " ", str(text or "")) if c.isprintable()).strip()
 
 
@@ -284,7 +286,8 @@ def yxc(host, path, port=MUSICCAST_PORT, deadline=None):
     except (OSError, http.client.HTTPException, ValueError) as e:
         if time.monotonic() >= deadline:
             raise late from None
-        why = getattr(e, "strerror", None) or e
+        # http.client's errors quote what the device sent (BadStatusLine: its raw line)
+        why = _printable(getattr(e, "strerror", None) or e)[:200] or type(e).__name__
         raise SpeakerError(f"can't reach {host} (MusicCast): {why}") from None
     finally:
         conn.close()
@@ -437,12 +440,12 @@ def main(argv):
         print(f"speaker: {e}", file=sys.stderr)
         return 2
     except SpeakerError as e:
-        print(f"speaker: {e}", file=sys.stderr)
+        print(f"speaker: {_printable(e)}", file=sys.stderr)  # what a device said is never a terminal escape
         return 1
     if isinstance(out, dict):
-        print(json.dumps(out))
+        print(json.dumps(out))  # (JSON escapes control characters)
     elif out is not None and out != "":
-        print(out)
+        print(_printable(out))
     return 0
 
 

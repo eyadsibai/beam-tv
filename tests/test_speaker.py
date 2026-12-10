@@ -9,6 +9,7 @@ import io
 import json
 import os
 import pathlib
+import shutil
 import socket
 import socketserver
 import subprocess
@@ -337,6 +338,32 @@ class MusicCastTests(unittest.TestCase):
         self.assertEqual(self.fake.volume, 0)
         self.assertIn("/YamahaExtendedControl/v1/main/setVolume?volume=40", self.fake.paths)
 
+    def test_a_broken_reply_never_puts_escapes_on_the_terminal(self):
+        # http.client's BadStatusLine quotes the line the device sent, escapes and all
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(1)
+        self.addCleanup(srv.close)
+
+        def answer():
+            conn, _ = srv.accept()
+            with conn:
+                conn.recv(65536)
+                conn.sendall(b"\x1b[2J\x1b]0;owned\x07\x9b6n nonsense\r\n\r\n")
+
+        threading.Thread(target=answer, daemon=True).start()
+        err = io.StringIO()
+        with mock.patch.object(sys, "stderr", err):
+            rc = speaker.main(["musiccast", "127.0.0.1", f"port={srv.getsockname()[1]}", "volume"])
+        self.assertEqual(rc, 1)
+        self.assertIn("can't reach 127.0.0.1 (MusicCast)", err.getvalue())
+        self.assertTrue(all(c.isprintable() for c in err.getvalue().rstrip("\n")), repr(err.getvalue()))
+        # and what main prints itself, whatever a command returns
+        out = io.StringIO()
+        with mock.patch.object(speaker, "run", return_value="PLAY\x1b]0;owned\x07ING"), mock.patch.object(sys, "stdout", out):
+            speaker.main(["musiccast", "127.0.0.1", "playback"])
+        self.assertEqual(out.getvalue(), "PLAY]0;ownedING\n")
+
     def test_without_features_the_max_volume_is_the_scale(self):
         self.fake.mode = "no-features"
         self.assertEqual(self.run_mc("volume"), 50)
@@ -572,6 +599,26 @@ class SpeakerSettingsTests(unittest.TestCase):
             tvcommon.link_speaker("bed", "arc")  # the config doesn't link it: the learned file does
             self.assertEqual(tvcommon.linked_speaker(tvcommon.tvs()["bed"]), "arc")
 
+    def test_the_configs_link_wins_whichever_way_either_is_written(self):
+        # Linked to a HEOS speaker with the config read-only: the learned file says speaker=den
+        self.write('BEAM_TV_living="lg 10.0.0.2"\nBEAM_SONOS_arc=10.0.0.9\nBEAM_SPEAKER_den="heos 10.0.0.11"\n')
+        with mock.patch.object(tvcommon, "config_writable", return_value=False):
+            tvcommon.link_speaker("living", "den")
+        self.assertEqual(tvcommon.linked_speaker(tvcommon.tvs()["living"]), "den")
+        # Then the config links the Sonos, written sonos=: that wins, and the learned mac stays
+        learned = pathlib.Path(self.tmp.name) / "state" / "beam" / "learned"
+        learned.write_text(learned.read_text().replace("speaker=den", "speaker=den mac=aa:bb:cc:dd:ee:ff"))
+        self.write('BEAM_TV_living="lg 10.0.0.2 sonos=arc"\nBEAM_SONOS_arc=10.0.0.9\nBEAM_SPEAKER_den="heos 10.0.0.11"\n')
+        tv = tvcommon.tvs()["living"]
+        self.assertEqual(tvcommon.linked_speaker(tv), "arc")
+        self.assertNotIn("speaker", tv)
+        self.assertEqual(tv["mac"], "aa:bb:cc:dd:ee:ff")
+        # and the other way round: a learned sonos= loses to the config's speaker=
+        self.assertEqual(tvcommon.merge_tv({"sonos": "arc", "mac": "m"}, {"speaker": "den"}), {"mac": "m", "speaker": "den"})
+        self.assertEqual(tvcommon.merge_tv({"sonos": "arc"}, {"host": "h"}), {"sonos": "arc", "host": "h"})
+        with mock.patch.object(tvcommon, "config_writable", return_value=False), self.assertRaises(tvcommon.ReadOnlyConfig):
+            tvcommon.link_speaker("living", "den")  # the config's sonos=arc would win
+
     def test_a_kind_without_an_address_is_not_an_address(self):
         self.write("BEAM_SPEAKER_den=heos\nBEAM_SPEAKER_arc=10.0.0.9\n")
         self.assertEqual(tvcommon.all_speakers(), {"den": {"name": "den", "kind": "heos"},
@@ -665,6 +712,57 @@ class BeamSpeakerTests(unittest.TestCase):
                 self.beam(*args)
                 self.assertEqual(self.calls(), [want])
         self.assertEqual(self.heos.calls, [])
+
+    def setup_with(self, found, *args):
+        """beam setup in a copy of the tree whose network discovery finds only `found`."""
+        tree = self.root / "tree"
+        if not tree.exists():
+            (tree / "bin").mkdir(parents=True)
+            shutil.copytree(SHARE, tree / "share" / "beam", ignore=shutil.ignore_patterns("__pycache__"))
+            shutil.copy2(BIN / "beam", tree / "bin" / "beam")
+        (tree / "share" / "beam" / "discover.py").write_text(f"print({json.dumps(json.dumps(found))})\n")
+        env = {**self.env, "PATH": f"{tree / 'bin'}{os.pathsep}{self.env['PATH']}"}
+        env["PATH"] = os.pathsep.join(p for p in env["PATH"].split(os.pathsep) if not (pathlib.Path(p) / "cec-client").exists())
+        return subprocess.run([str(tree / "bin" / "beam"), "setup", *args], capture_output=True, text=True, env=env,
+                              stdin=subprocess.DEVNULL, timeout=60, check=False)
+
+    def test_setup_saves_speakers_when_no_tv_answers(self):
+        self.conf.write_text('BEAM_TV=living\nBEAM_TV_living="lg 192.0.2.20"\n')
+        found = [{"ip": "192.0.2.50", "kind": "heos", "name": "Den"},
+                 {"ip": "192.0.2.51", "kind": "musiccast", "name": "Study"}]
+        r = self.setup_with(found, "192.0.2.50")  # a speaker's address
+        self.assertEqual(r.returncode, 0, r.stderr)
+        conf = tvcommon.parse_settings(self.conf.read_text())
+        self.assertEqual(conf.get("BEAM_SPEAKER_den"), "heos 192.0.2.50")
+        self.assertNotIn("BEAM_SPEAKER_study", conf)
+        # the TV already set up gets the link (the only speaker; ask's default is yes)
+        self.assertEqual(conf["BEAM_TV_living"], "lg 192.0.2.20 speaker=den")
+        # the TV off, only the speakers answer: the new one is saved too
+        r = self.setup_with(found)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(tvcommon.parse_settings(self.conf.read_text()).get("BEAM_SPEAKER_study"), "musiccast 192.0.2.51")
+        # no speaker and no TV answers: still an error
+        r = self.setup_with([])
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("no TV found", r.stderr)
+
+    def test_setup_with_speakers_and_no_tv_set_up(self):
+        self.conf.write_text("")
+        r = self.setup_with([{"ip": "192.0.2.50", "kind": "heos", "name": "Den"}])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(tvcommon.parse_settings(self.conf.read_text()).get("BEAM_SPEAKER_den"), "heos 192.0.2.50")
+        self.assertIn("No TV is set up yet", r.stdout)
+
+    def test_what_soco_cli_prints_reaches_the_terminal_without_escapes(self):
+        stub = pathlib.Path(self.env["PATH"].split(os.pathsep)[0]) / "sonos"
+        stub.write_text('#!/bin/sh\nprintf \'PLAY\\033]0;owned\\007ING\\n\'\nprintf \'oops\\033[2J\\n\' >&2\nexit 3\n')
+        r = self.beam("sonos", "playback", ok=False)
+        self.assertEqual(r.returncode, 3)  # soco-cli's status still comes through
+        self.assertEqual(r.stdout, "PLAY]0;ownedING\n")
+        self.assertEqual(r.stderr, "oops[2J\n")
+        r = self.beam("status", ok=False)
+        self.assertIn("PLAY]0;ownedING", r.stdout)
+        self.assertNotIn("\x1b", r.stdout + r.stderr)
 
     def test_heos_volume_and_mute(self):
         self.assertEqual(self.beam("-t", "den", "vol").stdout, "30\n")
