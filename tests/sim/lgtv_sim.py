@@ -193,6 +193,9 @@ class LGTV:
 
     async def set(self, changes):
         # the ones a bad value refuses (ValueError: /_sim/set answers 400), before anything changes
+        inputs = changes.get("inputs") or {}  # {"HDMI_1": {"connected": true}}
+        if not isinstance(inputs, dict) or not all(isinstance(f, dict) for f in inputs.values()):
+            raise TypeError('inputs is {"HDMI_1": {"connected": true, "hdmiPlugIn": true}, ...}')
         stall = max(0, int(changes["stall_handshakes"])) if "stall_handshakes" in changes else None
         screen = self.screen_from(changes["screenshot"]) if "screenshot" in changes else None
         if stall is not None:
@@ -205,7 +208,7 @@ class LGTV:
         for k in ("name", "model"):  # text in the description XML
             if k in changes:
                 setattr(self, k, str(changes[k]))
-        for i, flags in (changes.get("inputs") or {}).items():  # {"HDMI_1": {"connected": true}}
+        for i, flags in inputs.items():
             if i in self.inputs:
                 self.inputs[i].update({k: bool(v) for k, v in flags.items() if k in ("connected", "hdmiPlugIn")})
         if "sound_output" in changes:

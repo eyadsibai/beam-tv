@@ -15,6 +15,7 @@ import sys
 import time
 import unittest
 import urllib.error
+import urllib.request
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -73,7 +74,7 @@ class Ssap:
                            "Sec-WebSocket-Version: 13\r\n\r\n").encode())
         head = b""
         while b"\r\n\r\n" not in head:
-            head += self.sock.recv(1)
+            head += self.read(1)  # raises when the simulator hangs up, instead of spinning
         assert head.startswith(b"HTTP/1.1 101"), head
         self.n = 0
         self.send({"type": "register", "id": "reg", "payload": {"pairingType": "PROMPT"}})
@@ -289,6 +290,17 @@ class LGSimTest(unittest.TestCase):
             sim(screenshot="not an image")
         bad.exception.close()
         self.assertEqual(bad.exception.code, 400)
+
+    def test_settings_the_sim_cant_take_get_a_400(self):
+        # A body that isn't an object, and inputs of the wrong shape, are refused whole
+        for body in ([], "on", {"inputs": True}, {"inputs": {"HDMI_1": True}}):
+            with self.subTest(body=body):
+                req = urllib.request.Request(f"http://{lr.LG}:{PORT}/_sim/set", data=json.dumps(body).encode(),
+                                             headers={"Content-Type": "application/json"})
+                with self.assertRaises(urllib.error.HTTPError) as bad:
+                    urllib.request.urlopen(req, timeout=5).close()
+                bad.exception.close()
+                self.assertEqual(bad.exception.code, 400)
 
     def test_grid_typing_reads_the_screenshot(self):
         # Plex on screen, but no letter grid in its screenshot: lggrid fetches and reads the
