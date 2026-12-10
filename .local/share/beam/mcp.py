@@ -585,14 +585,19 @@ class Server:
         except Exception as e:
             log(f"error in {name}: {e!r}")
             r = Result(f"{name}: internal error", error=True)
-        with self.beam.lock:
-            self.inflight.discard(mid)
-            cancelled = mid in self.beam.cancelled
-            self.beam.cancelled.discard(mid)
-            self.idle.notify_all()
-        if cancelled:
-            return   # the client gave up on it: no reply
-        self.reply(mid, self.finish({"content": [{"type": "text", "text": r.text}], "isError": r.error}, modern))
+        # The call stays in flight until its reply is written, so serve() can't return (and the
+        # process exit) between the two.
+        try:
+            with self.beam.lock:
+                cancelled = mid in self.beam.cancelled
+            if not cancelled:   # the client gave up on it: no reply
+                self.reply(mid, self.finish({"content": [{"type": "text", "text": r.text}], "isError": r.error},
+                                            modern))
+        finally:
+            with self.beam.lock:
+                self.inflight.discard(mid)
+                self.beam.cancelled.discard(mid)   # a cancel that came in while replying, too
+                self.idle.notify_all()
 
     def serve(self, stdin):
         while True:

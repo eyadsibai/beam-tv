@@ -617,6 +617,35 @@ class StubBeamTests(Scratch):
                 server.start_call(1, {"name": "status", "arguments": {}}, None)
         self.assertEqual(server.inflight, set())
 
+    def test_a_call_is_in_flight_until_its_reply_is_written(self):
+        class Out:   # records whether serve() would still be waiting while the reply goes out
+            def __init__(self):
+                self.seen = []
+
+            def write(self, data):
+                self.seen.append((json.loads(data)["id"], set(server.inflight)))
+
+            def flush(self):
+                pass
+        server = mcp.Server(mcp.Beam(beam=str(self.beam)), Out())
+        server.inflight.add(9)
+        server.do_call(9, "list_tvs", {}, None)
+        self.assertEqual(server.out.seen, [(9, {9})])
+        self.assertEqual(server.inflight, set())
+        # a cancelled call: no reply, and nothing left behind
+        server.inflight.add(10)
+        server.beam.cancelled.add(10)
+        server.do_call(10, "list_tvs", {}, None)
+        self.assertEqual(len(server.out.seen), 1)
+        self.assertEqual((server.inflight, server.beam.cancelled), (set(), set()))
+
+    def test_one_request_then_eof_still_gets_its_reply(self):
+        for _ in range(20):
+            p = subprocess.run([sys.executable, "-B", str(MCP), "--beam", str(self.beam)], input=json.dumps(
+                {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "list_tvs"}}).encode() + b"\n",
+                capture_output=True, timeout=60, env=self.env, check=True)
+            self.assertEqual(json.loads(p.stdout)["id"], 1)
+
     def test_the_server_exits_when_stdin_closes(self):
         self.c.close()
         self.assertEqual(self.c.p.returncode, 0)
