@@ -3576,13 +3576,17 @@ class BeamShellTests(unittest.TestCase):
         return subprocess.run(["bash", str(MEDIA_ROOT / "install.sh"), *args], capture_output=True,
                               text=True, timeout=120, env=self.env, check=False)
 
-    def test_install_without_omarchy_adds_no_menu_and_restarts_nothing(self):
-        # Ubuntu, Debian, Fedora. This takes the omarchy stubs away, so it runs only where no
-        # real omarchy command is on PATH: never on an Omarchy machine, whose bar it would restart.
+    def skip_on_omarchy(self):
+        """These take omarchy stubs away, so they run only where no real omarchy command is
+        on PATH: never on an Omarchy machine, whose bar install.sh would restart."""
         real = [n for n in ("omarchy", "omarchy-shell", "omarchy-restart-shell")
                 if shutil.which(n, path=os.environ.get("PATH", ""))]
         if real or os.environ.get("OMARCHY_PATH"):
             self.skipTest(f"Omarchy is installed here ({', '.join(real) or 'OMARCHY_PATH'})")
+
+    def test_install_without_omarchy_adds_no_menu_and_restarts_nothing(self):
+        # Ubuntu, Debian, Fedora
+        self.skip_on_omarchy()
         for name in ("omarchy", "omarchy-shell", "omarchy-restart-shell"):
             (self.stubs / name).unlink()
         menu = self.home / ".config" / "omarchy" / "extensions" / "omarchy-menu.jsonc"
@@ -3601,9 +3605,12 @@ class BeamShellTests(unittest.TestCase):
         self.assertNotIn("Omarchy menu", out.stdout + out.stderr)
 
     def test_install_on_omarchy_adds_the_menu_and_restarts_the_bar(self):
-        # Omarchy's own folders in ~/.config/omarchy; omarchy-restart-shell is the stub, first on PATH
+        # Found by Omarchy's own folders in ~/.config/omarchy alone: no omarchy command, no
+        # OMARCHY_PATH. omarchy-restart-shell stays the stub, first on PATH.
+        self.skip_on_omarchy()
         if not shutil.which("jq"):
             self.skipTest("the menu needs jq")
+        (self.stubs / "omarchy").unlink()
         (self.home / ".config" / "omarchy" / "themes").mkdir(parents=True)
         restarted = self.home / "restarted"
         (self.stubs / "omarchy-restart-shell").write_text(f"#!/bin/sh\ntouch '{restarted}'\n")
