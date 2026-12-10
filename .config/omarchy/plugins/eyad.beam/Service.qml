@@ -48,6 +48,9 @@ Item {
   readonly property bool muted: hasSonos ? sonosMuted : tv.muted === true
   readonly property var _reportedVolume: hasSonos ? sonos.volume : tv.volume
   readonly property int volume: _volume >= 0 ? _volume : (_reportedVolume === undefined || _reportedVolume === null ? 0 : _reportedVolume)
+  // A TV over HDMI-CEC reports a level only through an audio system (a soundbar or receiver);
+  // without one, the volume can only step up and down.
+  readonly property bool volumeLevel: hasSonos || tv.backend !== "cec" || (tv.volume !== undefined && tv.volume !== null)
   readonly property bool screenActive: _screenActive === -1 ? screen.active === true : _screenActive === 1
   readonly property string screenMode: String(screen.mode || "")
   readonly property string screenOutput: String(screen.output || "")
@@ -58,6 +61,25 @@ Item {
       : screenMode === "headless" ? strings.t("service.screen.virtual")
       : screenLayout === "mirror" ? strings.t(screenStreaming ? "service.screen.mirroring" : "service.screen.mirroringConnecting")
       : strings.t(screenStreaming ? "service.screen.extended" : "service.screen.extendedConnecting")
+  // The sleep timer (`beam tv off --in 45m`): when the TV turns off, in ms since the epoch,
+  // or 0. A clock ticks while one runs, so the minutes left stay right between polls.
+  property real sleepEnd: 0
+  property real now: Date.now()
+  readonly property bool sleeping: sleepEnd > now
+  readonly property int sleepMinutes: sleeping ? Math.max(1, Math.ceil((sleepEnd - now) / 60000)) : 0
+  readonly property string sleepSummary: sleepMinutes > 0
+      ? strings.tn("service.sleep", sleepMinutes).arg(Commons.I18n.formatNumber(sleepMinutes)) : ""
+  readonly property string sleepClock: {
+    if (!sleeping) return ""
+    var d = new Date(sleepEnd), m = d.getMinutes()
+    return Commons.I18n.formatNumber(d.getHours()) + ":" + (m < 10 ? Commons.I18n.formatNumber(0) : "") + Commons.I18n.formatNumber(m)
+  }
+  Timer {
+    interval: 15000
+    repeat: true
+    running: root.sleepEnd > 0
+    onTriggered: root.now = Date.now()
+  }
   readonly property bool anyReachable: tvReachable || sonosReachable || screenActive
   readonly property string appName: prettyApp(tv.app)
   readonly property bool busy: actionProcess.running
@@ -132,6 +154,7 @@ Item {
       else parts.push(strings.t("service.speakerNotFound").arg(speakerBrand))
     }
     if (screenActive) parts.push(strings.t("service.screen").arg(screenSummary))
+    if (sleeping) parts.push(sleepSummary)
     return parts.join(" · ")
   }
 
@@ -193,6 +216,10 @@ Item {
     sonos = parsed.speaker || parsed.sonos || {}
     screen = parsed.screen || {}
     scenes = parsed.scenes || []
+    now = Date.now()
+    // sleep_at is the deadline itself; sleep_in was sampled before the TV answered
+    var at = tv.sleep_at ? Date.parse(tv.sleep_at) : NaN
+    sleepEnd = !isNaN(at) ? at : typeof tv.sleep_in === "number" ? now + tv.sleep_in * 1000 : 0
     loaded = true
     if (_volume >= 0 && !volumeProcess.running && !volumeDebounce.running) _volume = -1
     if (_tvPower !== -1 && (tv.on === true) === (_tvPower === 1)) _tvPower = -1
@@ -219,6 +246,7 @@ Item {
 
   function setTvPower(on) {
     _tvPower = on ? 1 : 0
+    if (!on) sleepEnd = 0   // beam tv off cancels the sleep timer
     powerSettle.restart()
     run(["tv", on ? "on" : "off"], strings.t(on ? "service.action.tvOn" : "service.action.tvOff"), "power")
   }
@@ -245,6 +273,10 @@ Item {
   // Make another TV the one the widget (and `beam`) controls
   function useTv(id) { run(["use", id], strings.t("service.action.useTv").arg(id), "use") }
   function runScene(name) { run([name], strings.t("service.action.scene").arg(name), "scene") }
+  function cancelSleep() {
+    sleepEnd = 0
+    run(["tv", "off", "--cancel"], strings.t("service.action.cancelSleep"), "sleep")
+  }
   function tvKey(action) { run(["tv", action], action.charAt(0).toUpperCase() + action.slice(1), "key") }
 
   // Volume/mute have their own process so they work while a scene runs.
@@ -252,7 +284,11 @@ Item {
     _volume = Math.max(0, Math.min(100, Math.round(v)))
     volumeDebounce.restart()
   }
-  function nudgeVolume(delta) { setVolume(volume + delta) }
+  function nudgeVolume(delta) {
+    if (volumeLevel) setVolume(volume + delta)
+    else if (volumeProcess.running) _pendingSteps += delta > 0 ? 1 : -1   // every press counts
+    else runVolume(["vol", delta > 0 ? "up" : "down"])
+  }
   function toggleMute() {
     if (hasSonos) sonos = Object.assign({}, sonos, { muted: !sonosMuted })
     else tv = Object.assign({}, tv, { muted: !muted })
@@ -264,6 +300,7 @@ Item {
     volumeProcess.running = true
   }
   property var _pendingVolume: null
+  property int _pendingSteps: 0   // vol up (+) and down (-) presses waiting, when there's no level to set
 
   function refreshVideos() {
     if (!videosProcess.running) videosProcess.running = true
@@ -439,6 +476,10 @@ Item {
         var next = root._pendingVolume
         root._pendingVolume = null
         root.runVolume(next)
+      } else if (root._pendingSteps !== 0) {
+        var up = root._pendingSteps > 0
+        root._pendingSteps += up ? -1 : 1
+        root.runVolume(["vol", up ? "up" : "down"])
       } else {
         delayedRefresh.restart()
       }

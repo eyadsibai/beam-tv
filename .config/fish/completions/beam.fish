@@ -62,7 +62,7 @@ function __beam_at -a cmd n
 end
 
 # The command for the TV `beam tv` talks to (by name, prefix or kind; the last -t counts,
-# as in beam): lgtv, samsungtv, androidtv, or beam_dlna for a TV set up for casting only
+# as in beam): lgtv, samsungtv, androidtv, cectv, or beam_dlna for a TV set up for casting only
 function __beam_tv_tool
     set -l t (commandline -opc)[2..-1]
     set -l name
@@ -97,6 +97,8 @@ function __beam_tv_tool
             echo androidtv
         case dlna
             echo beam_dlna
+        case cec
+            echo cectv
     end
 end
 
@@ -117,6 +119,13 @@ function __beam_delegate -a tool keep
     # Joined first, and the token quoted: an empty list would make the whole argument vanish
     set -l line (string join ' ' -- $tool (string escape -- $a))
     complete -C "$line $(commandline -ct)"
+end
+
+# __beam_sleep_args: at beam tv off, or its --in, on a TV beam can turn off
+function __beam_sleep_args
+    set -l a (__beam_args)
+    test "$a[1]" = tv; and test "$a[2]" = off; and test (count $a) -le 3; or return 1
+    test (__beam_tv_tool) != beam_dlna
 end
 
 # beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
@@ -179,5 +188,8 @@ complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l transcode -d 'A
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l no-subs -d 'No subtitles'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l folder -d 'Then the rest of its folder'
 complete -c beam -n __beam_cast_sub -a '(__beam_delegate cast)'
-complete -c beam -n '__beam_at tv' -a '(__beam_delegate (__beam_tv_tool))'
+complete -c beam -n '__beam_at tv; and not __beam_sleep_args' -a '(__beam_delegate (__beam_tv_tool))'
+# beam tv off --in <time> | --cancel: the sleep timer
+complete -c beam -n '__beam_sleep_args' -l in -x -a '15m 30m 45m 1h 1h30m 2h' -d 'Turn the TV off after this long'
+complete -c beam -n '__beam_sleep_args' -l cancel -d "Stop the TV's sleep timer"
 complete -c beam -n '__beam_at screen' -a '(__beam_delegate tv-screen)'

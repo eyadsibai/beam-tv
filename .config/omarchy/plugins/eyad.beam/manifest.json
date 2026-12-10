@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "eyad.beam",
-  "name": "Beam",
+  "name": "Beam TV",
   "version": "0.3.0",
   "author": "Eyad Sibai",
   "license": "MIT",
@@ -13,7 +13,7 @@
     "barWidget": "Panel.qml"
   },
   "barWidget": {
-    "displayName": "Beam",
+    "displayName": "Beam TV",
     "description": "TV power, volume and the remote. Scroll for volume, middle-click to mute, right-click to refresh.",
     "category": "Audio",
     "aliases": [

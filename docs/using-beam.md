@@ -30,6 +30,7 @@ done. Try: beam status
 - It writes it all to `~/.config/beam/config` ([Configuration](configuration.md#configuration)).
 - It works with a host firewall on, and it is safe to run again, to add another TV, say.
 - Nothing found? See [Troubleshooting](troubleshooting.md#troubleshooting); you can also give the TV's address: `beam setup 192.168.1.20`. `beam discover` just lists what's on the network.
+- On Linux with `libcec` installed, it also offers the TV this computer is plugged into, over HDMI-CEC, with no network ([what that needs](install.md#a-tv-over-hdmi-cec)).
 
 Then try:
 
@@ -71,6 +72,20 @@ beam movie
 
 The packages carry the examples too: `/usr/share/beam-tv/examples` from the AUR, `$(brew --prefix)/share/beam-tv/examples` from Homebrew.
 
+### A sleep timer
+
+`beam tv off --in 45m` turns the TV off in 45 minutes. The time is `90s`, `45m`, `1h30m`, or a plain number of minutes (up to a day). `beam tv off --cancel` stops it, and setting a new one replaces it. Turning the TV off through Beam in any other way (`beam tv off`, a scene, the Off switch on the bar, the Mac app or the phone remote) cancels its timer too, so a TV you turn back on later isn't switched off in the middle of a show.
+
+```sh
+beam tv off --in 45m             # off in 45 minutes
+beam -t bedroom tv off --in 1h   # the bedroom TV, in an hour
+beam tv off --cancel             # never mind
+```
+
+The timer keeps running after you close the terminal. On Linux it's a systemd user timer (`systemctl --user list-timers 'beam-sleep-*'` shows it), set for a clock time so it still fires when the laptop wakes from sleep. On a Mac, or without systemd, a small background process waits instead. Each TV has its own timer, and it turns off the TV it was set for, even if you switch the default TV with `beam use` meanwhile. It stops when you log out or restart.
+
+`beam status` shows it (`sleep:   off in 32 min`), and so does `beam status --json`, as `sleep_at` (when, with the time zone) and `sleep_in` (seconds left) on the TV. While it runs, the Omarchy panel, the Mac menu-bar app and the phone remote say *Off in 32 min* and can cancel it.
+
 ### See the TV's screen from the laptop
 
 On an LG TV, `beam tv shot` saves a screenshot to `~/Pictures` (`beam tv shot - | wl-copy` copies it instead), and `beam tv peek` opens a window that follows the TV's screen at about two frames a second (it needs `mpv`). The camera and eye buttons at the top of the Remote window do the same. The TV hides protected video (Netflix, Prime Video, live TV, HDMI inputs) from both, so those come out black.
@@ -101,7 +116,7 @@ LG, Samsung and Android TVs don't say whether an app is playing or paused, so fo
 
 ### From your phone
 
-`beam web` turns any phone or tablet on your Wi-Fi into a remote, with nothing to install: power, the TV switcher, volume, scenes, the D-pad, play and pause, the app buttons, typing on the TV, YouTube search, links to cast, and what's casting. It prints a private link (and a QR code, if `qrencode` is installed); open it on the phone and add the page to the home screen. Ctrl+C stops it.
+`beam web` turns any phone or tablet on your Wi-Fi into a remote, with nothing to install: power, the TV switcher, volume, scenes, the D-pad, play and pause, the app buttons, typing on the TV, YouTube search, links to cast, what's casting, and the sleep timer, if one runs (with a button to cancel it). It prints a private link (and a QR code, if `qrencode` is installed); open it on the phone and add the page to the home screen. Ctrl+C stops it.
 
 <p align="center">
   <img src="../assets/web-remote.png" width="260" alt="Beam's remote on a phone: the TV's power, two TVs, the speaker volume, scenes, what's casting and a round D-pad">
@@ -110,7 +125,7 @@ LG, Samsung and Android TVs don't say whether an app is playing or paused, so fo
 - Only the link opens it: it carries a key, kept in `~/.local/state/beam/web-token`. `beam web --new-token` makes a new one and signs every phone out, even while `beam web` is already running in another terminal: the running server takes the new key on the next request, and the command prints the new link. Open it and add the page to the home screen again.
 - It listens on this machine's address on your network, port 8770 (`--port` to change it, `--host` for another address; with `--host 0.0.0.0` it listens on every network and the link uses this machine's address on yours). If ufw is on, allow your network, e.g. `sudo ufw allow from 192.168.1.0/24 to any port 8770 proto tcp`. On a Mac, allow Python's incoming connections when macOS asks.
 - `beam -t bedroom web` keeps the page on one TV; otherwise it follows the current TV and can switch.
-- Typing and YouTube search need an LG or Android TV.
+- Typing and YouTube search need an LG or Android TV. A TV over HDMI-CEC gets the D-pad, power, volume and play/pause, without the app buttons.
 
 ### From an AI agent
 
@@ -131,8 +146,9 @@ For other agents that read `SKILL.md` files, `npx skills add eyadsibai/beam-tv`,
 |---|---|
 | Setting up | `beam setup` finds, pairs and names your TVs and speakers; `beam tvs`, `beam use`, `beam link`, `beam forget` |
 | Checking | `beam doctor` checks the whole setup (tools, config, pairing, each TV and speaker, casting and the firewall, the wireless screen) and says what to fix; it changes nothing |
-| The remote | `beam tv on`, `off`, `vol`, `input`, `app`, `key`, `type`, `youtube`, and `beam tv remote`, a full remote in the terminal (with a mouse pointer on LG). `beam tv --help` lists what your TV can do |
+| The remote | `beam tv on`, `off`, `vol`, `input`, `app`, `key`, `type`, `youtube`, and `beam tv remote`, a full remote in the terminal (with a mouse pointer on LG). `beam tv --help` lists what your TV can do. Over HDMI-CEC (Linux): power, volume, keys and `beam tv input`, which switches the TV to this computer |
 | Casting | `beam cast` plays files, folders and links with subtitles, in a queue that resumes; `beam cast pause`, `resume`, `next`, `prev`, `seek`, `status`, `stop` and `quit` control it (to cast a file with one of those names, write `./next`) |
+| Sleep timer | `beam tv off --in 45m` turns the TV off later (`90s`, `45m`, `1h30m`, or a number of minutes), even after the terminal closes; `beam tv off --cancel` stops it ([more](#a-sleep-timer)) |
 | Sound | `beam vol`, `beam mute`: the TV's speaker, or the speaker linked to it (Sonos, HEOS, MusicCast) |
 | Seeing the TV | `beam tv shot` saves a screenshot, `beam tv peek` follows the screen in a window (LG) |
 | The wireless screen | `beam screen extend` or `mirror`, `beam screen off` (Linux and LG; [setup](wireless-screen.md#the-tv-as-a-wireless-screen)) |
@@ -159,6 +175,9 @@ beam discover [--json]      just list the TVs and speakers found on the network
 beam status [--json]        TV power/app/volume + speaker volume (--json: for the bar widget)
 beam doctor [--json]        check the whole setup and say what to fix (changes nothing)
 beam tv <args>              the remote: on, off, key, app, input, youtube, ... (beam tv --help)
+beam tv off --in <time>     a sleep timer: turn the TV off in 90s, 45m, 1h30m or N minutes,
+                            even after the terminal closes (a new one replaces it)
+beam tv off --cancel        stop the TV's sleep timer
 beam sonos <soco-cli args>  Sonos control, e.g. beam sonos volume 30
 beam vol [N|up|down]        volume: the TV's own, or the speaker linked to it
                             (Sonos, Denon/Marantz HEOS or Yamaha MusicCast)

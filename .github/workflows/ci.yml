@@ -10,7 +10,9 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Pinned: the QML check needs Qt 6's qmlformat from apt (qt6-declarative-dev-tools), which
+    # the newer runner image doesn't have.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -19,7 +21,7 @@ jobs:
         run: shellcheck .local/bin/beam .local/bin/tv-screen install.sh .local/share/bash-completion/completions/beam
 
       - name: Ruff
-        run: uvx ruff check .local/bin/androidtv .local/bin/cast .local/bin/dlna .local/bin/lgtv .local/bin/samsungtv .local/share/beam/ tests/
+        run: uvx ruff check .local/bin/androidtv .local/bin/cast .local/bin/cectv .local/bin/dlna .local/bin/lgtv .local/bin/samsungtv .local/share/beam/ tests/
 
       # Quickshell's modules aren't available here, so qmllint can't resolve types;
       # qmlformat still parses every file and fails on syntax errors.

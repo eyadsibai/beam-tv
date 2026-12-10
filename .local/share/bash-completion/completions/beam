@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# bash completion for Beam: beam, lgtv, samsungtv, androidtv, cast, tv-screen and dlna.
+# bash completion for Beam: beam, lgtv, samsungtv, androidtv, cectv, cast, tv-screen and dlna.
 #
 # bash-completion loads it by itself from ~/.local/share/bash-completion/completions/
 # (the other commands' files there link to this one). Without bash-completion, source it
@@ -11,6 +11,8 @@ _beam_samsungtv_cmds="find pair status on off vol mute unmute play pause stop ff
   open youtube key remote cast host"
 _beam_androidtv_cmds="pair status on off vol mute unmute play pause stop ff rew next prev input apps
   app open youtube ytsearch key type remote pipe cast host"
+_beam_cectv_cmds="find status on off input vol mute unmute play pause stop ff rew next prev key remote
+  pipe host"
 _beam_lgtv_keys="UP DOWN LEFT RIGHT ENTER BACK HOME EXIT MENU INFO VOLUMEUP VOLUMEDOWN MUTE CHANNELUP
   CHANNELDOWN RED GREEN YELLOW BLUE"
 _beam_samsungtv_keys="UP DOWN LEFT RIGHT ENTER RETURN HOME EXIT MENU INFO SOURCE VOLUP VOLDOWN MUTE
@@ -18,6 +20,8 @@ _beam_samsungtv_keys="UP DOWN LEFT RIGHT ENTER RETURN HOME EXIT MENU INFO SOURCE
 _beam_androidtv_keys="UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO SEARCH SETTINGS GUIDE INPUT POWER
   VOLUMEUP VOLUMEDOWN MUTE PLAY PAUSE PLAYPAUSE STOP FF REW NEXT PREV CHANNELUP CHANNELDOWN
   RED GREEN YELLOW BLUE"
+_beam_cectv_keys="UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO INPUT POWER VOLUMEUP VOLUMEDOWN MUTE
+  PLAY PAUSE PLAYPAUSE STOP FF REW NEXT PREV CHANNELUP CHANNELDOWN GUIDE RED GREEN YELLOW BLUE"
 _beam_cast_cmds="play add pause resume toggle seek next prev jump restart remove move clear stop status
   watch videos thumbs quit"
 # beam cast takes these, or files
@@ -52,8 +56,8 @@ _beam_scenes() {
 }
 
 # The command for the TV `beam tv` talks to (by name, prefix or kind; or the current one),
-# given the -t and -s values: lgtv, samsungtv, androidtv, or beam_dlna for a TV set up for
-# casting only
+# given the -t and -s values: lgtv, samsungtv, androidtv, cectv, or beam_dlna for a TV set up
+# for casting only
 _beam_tv_tool() {
   local kind
   kind=$(_beam_settings env --tv "${1:-}" --sonos "${2:-}" | sed -n "s/^BEAM_TV_KIND='\{0,1\}\([a-z]*\).*/\1/p")
@@ -62,6 +66,7 @@ _beam_tv_tool() {
     samsung) echo samsungtv ;;
     androidtv) echo androidtv ;;
     dlna) echo beam_dlna ;;
+    cec) echo cectv ;;
   esac
 }
 
@@ -92,11 +97,12 @@ _beam_tool() {
   fi
   sub=${COMP_WORDS[i]}
   case $tool in
-    lgtv|samsungtv|androidtv)
+    lgtv|samsungtv|androidtv|cectv)
       case $sub in
         key) var="_beam_${tool}_keys"; _beam_reply "${!var}" ;;
         vol) ((n == 1)) && _beam_reply "up down" ;;
         screen) ((n == 1)) && _beam_reply "off on" ;;
+        find) [[ $tool == cectv ]] && ((n == 1)) && _beam_reply "--json" ;;
         type) _beam_reply "--enter" ;;
         gridtype) ((n == 1)) && _beam_reply "--replace" ;;
         devmode) ((n == 1)) && _beam_reply "renew status fetch set gui" ;;
@@ -133,7 +139,7 @@ _beam() {
   [[ $_beam_cur == = ]] && _beam_cur= # the cursor right after --tv=: bash gives "=" as the word
   COMPREPLY=()
   case $cmd in
-    lgtv|samsungtv|androidtv|cast|tv-screen|dlna) _beam_tool "$cmd" 1; return ;;
+    lgtv|samsungtv|androidtv|cectv|cast|tv-screen|dlna) _beam_tool "$cmd" 1; return ;;
   esac
 
   # beam [-t|--tv TV] [-s|--speaker|--sonos SPEAKER] <command> ...; the last -t counts, as in beam.
@@ -200,9 +206,15 @@ _beam() {
     tv)
       local tool
       tool=$(_beam_tv_tool "$tv" "$sonos")
-      _beam_tool "$tool" $((i + 1))
+      if [[ ${COMP_WORDS[i+1]} == off && $tool != beam_dlna ]] && ((n == 2)); then
+        _beam_reply "--in --cancel"   # beam tv off --in <time>: the sleep timer
+      elif [[ ${COMP_WORDS[i+1]} == off && ${COMP_WORDS[i+2]} == --in ]] && ((n == 3)); then
+        _beam_reply "15m 30m 45m 1h 1h30m 2h"
+      else
+        _beam_tool "$tool" $((i + 1))
+      fi
       ;;
   esac
 }
 
-complete -o bashdefault -o default -F _beam beam lgtv samsungtv androidtv cast tv-screen dlna
+complete -o bashdefault -o default -F _beam beam lgtv samsungtv androidtv cectv cast tv-screen dlna

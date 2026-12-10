@@ -12,6 +12,7 @@ Only the bar widget needs Omarchy. Pick the parts that match your setup:
 | …plus `ffmpeg`, and `yt-dlp` for links | Casting files and links (most smart TVs) |
 | …plus Hyprland, Sunshine, and Moonlight on an LG TV (needs LG Developer Mode) | `beam screen extend` and `beam screen mirror` ([setup](wireless-screen.md#the-tv-as-a-wireless-screen)) |
 | …plus any desktop with MPRIS (GNOME, KDE, Hyprland with playerctl) | Media keys and the desktop's player widget control the TV (`beam mpris`) |
+| Linux, and a TV plugged into this computer by HDMI, with a CEC adapter (below) and `libcec` | The TV's power, volume and keys, and switching it to this computer, with no network (HDMI-CEC). No apps, YouTube, typing or casting |
 | …plus Omarchy (4.6 or newer) | The `eyad.beam` bar widget, the remote and caster windows, the TV submenu |
 | A Mac instead (macOS 13 or newer) | The remote, casting (with hardware encoding), scenes, and the [menu-bar app](omarchy-and-mac.md#on-a-mac-the-menu-bar-app). Not the wireless screen or media keys |
 
@@ -19,7 +20,7 @@ Packages:
 
 - **Required:** `python3` ≥ 3.11, [`uv`](https://docs.astral.sh/uv/) and `jq`. Beam fetches its few Python libraries itself the first time it needs them, so there is nothing to `pip install`
 - **Casting:** `ffmpeg`, and `yt-dlp` for web links and YouTube search
-- **Optional:** `soco-cli` (`sonos`, for a Sonos speaker; Denon/Marantz HEOS and Yamaha MusicCast speakers need nothing extra), `avahi` (finds an LG TV by itself; macOS does this with Bonjour), `sunshine` and Moonlight (for `beam screen`), `ufw` (only if you run a firewall; see `beam firewall`)
+- **Optional:** `soco-cli` (`sonos`, for a Sonos speaker; Denon/Marantz HEOS and Yamaha MusicCast speakers need nothing extra), `avahi` (finds an LG TV by itself; macOS does this with Bonjour), `sunshine` and Moonlight (for `beam screen`), `ufw` (only if you run a firewall; see `beam firewall`), `libcec` (`cec-client`, for [a TV over HDMI-CEC](#a-tv-over-hdmi-cec), Linux only)
 
 On Arch / Omarchy:
 
@@ -34,6 +35,24 @@ brew install bash python uv jq ffmpeg yt-dlp
 ```
 
 On a Mac, however you install, the first time Beam casts a video, macOS asks whether `python3` may accept incoming connections: allow it, or the TV can't fetch the file.
+
+## A TV over HDMI-CEC
+
+HDMI-CEC is the channel in the HDMI cable that a TV's own remote uses to control a soundbar or a games console. Beam can use it to control the TV this computer is plugged into, with no network: on Linux only, through libcec's `cec-client`.
+
+1. **A CEC adapter.** Most PC graphics cards don't wire CEC to their HDMI port. What works:
+   - [Pulse-Eight's USB-CEC adapter](https://www.pulse-eight.com/p/104/usb-hdmi-cec-adapter), between the computer and the TV (it shows up as `/dev/ttyACM0`).
+   - A Raspberry Pi, and other boards whose HDMI port has CEC (`/dev/cec0`).
+   - A USB-C or DisplayPort to HDMI adapter that passes CEC through, which Linux shows as `/dev/cec0` too.
+2. **libcec**, for `cec-client`: `sudo pacman -S libcec` on Arch, `sudo apt install cec-utils` on Debian and Ubuntu, `pkgs.libcec` on NixOS.
+3. **Permission to use the adapter.** `ls -l /dev/cec* /dev/ttyACM*` shows the group that owns it (`video` for `/dev/cec*` on most distributions; `uucp` on Arch or `dialout` on Debian and Ubuntu for the USB adapter). Add yourself to that group, then log out and in again: `sudo usermod -aG <group> $USER` (`beam doctor` prints the command with the right group).
+4. **CEC on, in the TV's settings.** Each brand names it its own way: Anynet+ (Samsung), SimpLink (LG), Bravia Sync (Sony), EasyLink (Philips), CEC (Hisense, TCL).
+
+Then `beam setup` offers it, as "HDMI-CEC", next to the TVs on your network, and saves it as `BEAM_TV_<name>="cec auto"` ([Configuration](configuration.md#configuration)). `cectv find` lists the adapters, and `beam doctor` checks the adapter's permissions.
+
+What works depends on the TV: power, volume and switching the TV to this computer (`beam tv input`) work on most, the arrows, OK and Back on many. `beam vol 20` sets a level only through a linked Sonos, or an audio system (a soundbar or receiver on the HDMI chain) that reports one, with libcec 7.1.1 or newer; `beam vol up` and `beam vol down` work either way. One program at a time can use the adapter, so Kodi, say, has to let it go.
+
+This is new and hasn't been tried on real hardware yet. [Tell us how it went](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml) with your TV and adapter.
 
 ## install.sh
 

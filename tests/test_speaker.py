@@ -491,7 +491,7 @@ class BeamSpeakerTests(unittest.TestCase):
         stubs = self.root / "stubs"
         stubs.mkdir()
         self.log = self.root / "calls"
-        for tool in ("lgtv", "samsungtv", "androidtv", "cast", "dlna", "tv-screen", "sonos"):
+        for tool in ("lgtv", "samsungtv", "androidtv", "cectv", "cast", "dlna", "tv-screen", "sonos"):
             (stubs / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >>"{self.log}"\n'
                                       + ('[ "$2" = volume ] && [ -z "$3" ] && echo 34\n' if tool == "sonos" else "")
                                       + ("exit 1\n" if tool in ("lgtv", "tv-screen") else "exit 0\n"))
@@ -508,6 +508,7 @@ class BeamSpeakerTests(unittest.TestCase):
         self.conf.write_text(
             'BEAM_TV=living\nBEAM_TV_living="lg 192.0.2.20 sonos=arc"\n'
             'BEAM_TV_den="lg 192.0.2.21 speaker=den"\nBEAM_TV_study="lg 192.0.2.22 speaker=study"\n'
+            'BEAM_TV_desk="cec auto speaker=den"\n'
             "BEAM_SONOS_arc=192.0.2.40\n"
             f'BEAM_SPEAKER_den="heos 127.0.0.1 port={self.heos.port}"\n'
             f'BEAM_SPEAKER_study="musiccast 127.0.0.1 port={self.mc.port}"\n')
@@ -564,12 +565,22 @@ class BeamSpeakerTests(unittest.TestCase):
                                          "volume": 30, "muted": False, "playback": "PLAYING"})
         self.assertEqual(st["sonos"], st["speaker"])
         self.assertEqual({s["id"]: s["kind"] for s in st["speakers"]}, {"arc": "sonos", "den": "heos", "study": "musiccast"})
-        self.assertEqual({t["id"]: t["speaker"] for t in st["tvs"]}, {"living": "arc", "den": "den", "study": "study"})
+        self.assertEqual({t["id"]: t["speaker"] for t in st["tvs"]},
+                         {"living": "arc", "den": "den", "study": "study", "desk": "den"})
+        self.assertIn("sleep_in", st["tv"])  # the sleep timer's fields stay
+        self.assertTrue(all("sleep_at" in t for t in st["tvs"]))
         st = json.loads(self.beam("status", "--json").stdout)  # the Sonos, through soco-cli as before
         self.assertEqual((st["sonos"]["kind"], st["sonos"]["volume"]), ("sonos", 34))
         self.heos.mode = "silent"
         st = json.loads(self.beam("-t", "den", "status", "--json").stdout)
         self.assertEqual((st["speaker"]["reachable"], st["speaker"]["volume"]), (False, None))
+
+    def test_a_tv_over_hdmi_cec_can_link_a_speaker(self):
+        self.beam("-t", "desk", "vol", "12")
+        self.assertEqual(self.heos.level["-1234"], 12)
+        self.assertEqual(self.calls(), [])  # not the TV's own volume over CEC
+        st = json.loads(self.beam("-t", "desk", "status", "--json").stdout)
+        self.assertEqual((st["tv"]["backend"], st["speaker"]["id"], st["speaker"]["volume"]), ("cec", "den", 12))
 
     def test_a_speaker_that_doesnt_answer_fails_cleanly(self):
         self.mc.mode = "garbage"

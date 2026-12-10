@@ -46,6 +46,14 @@ FloatingWindow {
   property bool helpShown: false  // the ? overlay: every key, and the touchpad
   onTabChanged: helpShown = false
 
+  // A TV controlled over HDMI-CEC, through the cable: power, volume and its keys, but no
+  // pointer, typing, apps, screenshots or casting, so those are hidden.
+  readonly property bool cec: svc.tv.backend === "cec"
+  onCecChanged: if (cec) { tab = "remote"; padOn = false }
+  readonly property var cecHidden: ["remote.help.type", "remote.help.touchpad", "remote.help.speed", "remote.help.toCast"]
+  readonly property var helpKeys: tab !== "remote" ? castKeys
+      : cec ? remoteKeys.filter(function(k) { return cecHidden.indexOf(k[1]) < 0 }) : remoteKeys
+
   // [key cap, what it does] for the ? overlay
   readonly property var remoteKeys: [
     ["← ↑ ↓ →", "remote.help.arrows"], ["⏎", "remote.help.ok"], ["⌫", "remote.help.back"],
@@ -420,7 +428,7 @@ FloatingWindow {
         if (win.helpShown && k === Qt.Key_Escape) { win.helpShown = false; event.accepted = true; return }
         // Any other key closes the help and does what it does, so / or t never type behind it
         if (win.helpShown) win.helpShown = false
-        if (k === Qt.Key_Tab) { win.tab = win.tab === "remote" ? "cast" : "remote"; event.accepted = true; return }
+        if (k === Qt.Key_Tab) { if (!win.cec) win.tab = win.tab === "remote" ? "cast" : "remote"; event.accepted = true; return }
         if (k === Qt.Key_Escape) {
           if (win.ytShown) win.closeYouTube()
           else if (win.padOn) win.padOn = false
@@ -447,6 +455,7 @@ FloatingWindow {
           if ((k === Qt.Key_Return || k === Qt.Key_Enter) && n) { win.playYouTube(win.ytResults[win.ytIndex]); event.accepted = true; return }
         }
         if (k === Qt.Key_Space) { win.playPause(); event.accepted = true }
+        else if (win.cec && ["c", "/", "t", "[", "]"].indexOf(event.text) >= 0) { event.accepted = true }  // no pointer or typing
         else if (event.text === "c") { win.padOn = !win.padOn; event.accepted = true }
         else if (map[k] !== undefined) { win.key(map[k]); event.accepted = true }
         else if (event.text === "/" || event.text === "t") { typeBox.forceActiveFocus(); event.accepted = true }
@@ -523,7 +532,7 @@ FloatingWindow {
             }
             // What's on the TV, seen from here: a screenshot, or a window that follows it
             Button {
-              visible: win.tvUp
+              visible: win.tvUp && !win.cec
               iconText: "\u{F0100}"
               tooltipText: strings.t("remote.shot")
               foreground: win.foreground
@@ -531,7 +540,7 @@ FloatingWindow {
               onClicked: win.takeShot()
             }
             Button {
-              visible: win.tvUp
+              visible: win.tvUp && !win.cec
               iconText: "\u{F0208}"
               tooltipText: strings.t("remote.peek")
               foreground: win.foreground
@@ -582,6 +591,7 @@ FloatingWindow {
             onClicked: win.svc.toggleMute()
           }
           PanelSlider {
+            visible: win.svc.volumeLevel
             Layout.fillWidth: true
             minimum: 0
             maximum: 100
@@ -592,9 +602,11 @@ FloatingWindow {
             onReleased: function(v) { win.svc.setVolume(v) }
             onRightClicked: win.svc.toggleMute()
           }
+          // No level to show (HDMI-CEC without an audio system): the keys below step it
+          Item { visible: !win.svc.volumeLevel; Layout.fillWidth: true }
           Text {
             textFormat: Text.PlainText
-            text: win.svc.volumeReachable ? Commons.I18n.formatNumber(win.svc.volume) : "—"
+            text: win.svc.volumeReachable && win.svc.volumeLevel ? Commons.I18n.formatNumber(win.svc.volume) : "—"
             color: win.foreground
             font.family: win.fontFamily
             font.pixelSize: Style.font.bodySmall
@@ -628,6 +640,7 @@ FloatingWindow {
 
         // ---- tabs ----
         RowLayout {
+          visible: !win.cec
           Layout.fillWidth: true
           spacing: Style.space(4)
           Repeater {
@@ -659,6 +672,7 @@ FloatingWindow {
 
           TextField {
             id: typeBox
+            visible: !win.cec
             Layout.fillWidth: true
             foreground: win.foreground
             font.family: win.fontFamily
@@ -744,7 +758,7 @@ FloatingWindow {
             font.pixelSize: Style.font.caption
           }
           Text {
-            visible: !win.typedIsLink && (typeBox.activeFocus || win.tvKeyboard || win.typingToGrid || win.backspaceDeletes)
+            visible: !win.cec && !win.typedIsLink && (typeBox.activeFocus || win.tvKeyboard || win.typingToGrid || win.backspaceDeletes)
             textFormat: Text.PlainText
             Layout.fillWidth: true
             wrapMode: Text.Wrap
@@ -880,9 +894,39 @@ FloatingWindow {
             }
           }
 
+          // ---- over HDMI-CEC, in the touchpad's place: what works, and the TV's input ----
+          ColumnLayout {
+            visible: win.cec
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: Style.space(10)
+            Item { Layout.fillHeight: true }
+            Text {
+              Layout.fillWidth: true
+              textFormat: Text.PlainText
+              wrapMode: Text.Wrap
+              horizontalAlignment: Text.AlignHCenter
+              text: strings.t("remote.cec.hint")   // no glyph in front: it would set the line left to right
+              color: win.dim
+              font.family: win.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+            Button {
+              Layout.alignment: Qt.AlignHCenter
+              text: strings.t("remote.cec.input")
+              iconText: "\u{F0379}"
+              tooltipText: strings.t("remote.cec.inputTip")
+              bordered: true
+              foreground: win.foreground
+              fontFamily: win.fontFamily
+              onClicked: win.run(["beam", "tv", "input"])
+            }
+            Item { Layout.fillHeight: true }
+          }
+
           // ---- touchpad ----
           Rectangle {
-            visible: !win.ytShown
+            visible: !win.ytShown && !win.cec
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: Style.space(140)
@@ -1005,6 +1049,7 @@ FloatingWindow {
 
           // ---- apps: equal widths across the card ----
           RowLayout {
+            visible: !win.cec
             Layout.fillWidth: true
             spacing: Style.space(4)
             Repeater {
@@ -1413,7 +1458,7 @@ FloatingWindow {
             columnSpacing: Style.space(16)
             rowSpacing: Style.space(8)
             Repeater {
-              model: win.tab === "remote" ? win.remoteKeys : win.castKeys
+              model: win.helpKeys
               delegate: Item {
                 required property var modelData
                 required property int index
@@ -1442,7 +1487,7 @@ FloatingWindow {
               }
             }
             Repeater {
-              model: win.tab === "remote" ? win.remoteKeys : win.castKeys
+              model: win.helpKeys
               delegate: Text {
                 required property var modelData
                 required property int index
@@ -1460,7 +1505,7 @@ FloatingWindow {
           }
 
           Text {
-            visible: win.tab === "remote"
+            visible: win.tab === "remote" && !win.cec
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             textFormat: Text.PlainText

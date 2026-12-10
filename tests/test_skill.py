@@ -14,7 +14,7 @@ from test_completions import help_subcommands
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "beam" / "SKILL.md"
-TV_TOOLS = ["lgtv", "samsungtv", "androidtv", "dlna"]
+TV_TOOLS = ["lgtv", "samsungtv", "androidtv", "cectv", "dlna"]
 
 
 class Skill(unittest.TestCase):
