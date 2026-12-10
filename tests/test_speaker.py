@@ -766,9 +766,19 @@ class BeamSpeakerTests(unittest.TestCase):
         stub = pathlib.Path(self.env["PATH"].split(os.pathsep)[0]) / "sonos"
         stub.write_text('#!/bin/sh\nprintf \'PLAY\\033]0;owned\\007ING\\n\'\nprintf \'oops\\033[2J\\n\' >&2\nexit 3\n')
         r = self.beam("sonos", "list_queue", ok=False)
+        self.assertNotIn("\x1b", r.stdout + r.stderr)
         self.assertEqual(r.returncode, 3)  # soco-cli's status still comes through
         self.assertEqual(r.stdout, "PLAY]0;ownedING\n")
         self.assertEqual(r.stderr, "oops[2J\n")
+
+    def test_soco_cli_runs_unbuffered_so_a_following_command_streams(self):
+        # Through sanitize's pipe Python would buffer stdout (track_follow prints for minutes)
+        stub = pathlib.Path(self.env["PATH"].split(os.pathsep)[0]) / "sonos"
+        stub.write_text('#!/bin/sh\necho "unbuffered=$PYTHONUNBUFFERED"\n')
+        env = {k: v for k, v in self.env.items() if k != "PYTHONUNBUFFERED"}
+        r = subprocess.run([str(BIN / "beam"), "sonos", "track_follow"], capture_output=True, text=True, env=env,
+                           timeout=60, check=False)
+        self.assertEqual(r.stdout, "unbuffered=1\n", r.stderr)
 
     def test_heos_volume_and_mute(self):
         self.assertEqual(self.beam("-t", "den", "vol").stdout, "30\n")

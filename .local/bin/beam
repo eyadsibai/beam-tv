@@ -161,9 +161,10 @@ die() { echo "beam: $*" >&2; exit 1; }
 
 # soco-cli's `sonos` (for `beam sonos` commands sonos.py doesn't know), its output and errors
 # without control characters: they carry what the speaker says, which mustn't reach the
-# terminal as escapes
+# terminal as escapes. Unbuffered, so a command that keeps printing (track_follow) still
+# shows each line as it comes through the pipe.
 sanitize() { tr -d '\000-\010\013-\037\177'; }
-sonos_safe() { { sonos "$@" 2>&1 1>&3 3>&- | sanitize >&2; } 3>&1 | sanitize; }
+sonos_safe() { { PYTHONUNBUFFERED=1 sonos "$@" 2>&1 1>&3 3>&- | sanitize >&2; } 3>&1 | sanitize; }
 
 # The speaker linked to the TV (or picked by -s): a Sonos through Beam's own sonos.py;
 # Denon/Marantz (HEOS) and Yamaha (MusicCast) through speaker.py.
