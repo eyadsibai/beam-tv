@@ -527,7 +527,7 @@ footer a{color:var(--soft)}
       <li><h3>A queue that survives restarts</h3><p>And it resumes where you stopped. <code>beam cast pause</code>, <code>next</code> and <code>status</code> control it from any terminal.</p></li>
       <li><h3>Subtitles</h3><p>From <code>.srt</code> files or the video itself.</p></li>
       <li><h3>Web links</h3><p>YouTube and most video sites, not just files.</p></li>
-      <li><h3>Plays almost any video</h3><p>Formats TVs commonly can't play are converted as they stream, up to 4K, on your graphics card when it can encode video, and on the processor otherwise. <code>beam cast --transcode</code> converts anything else.</p></li>
+      <li><h3>Plays almost any video</h3><p>Formats TVs commonly can't play are converted as they stream: up to 4K on a graphics card that can encode HEVC, and up to 1080p on other graphics cards or the processor. <code>beam cast --transcode &lt;file&gt;</code> converts anything else.</p></li>
     </ul>
   </div>
 </div></section>
@@ -606,7 +606,7 @@ BEAM_SONOS_arc=192.168.1.40</pre>
     <p class="more">Tab completes every command in bash, zsh and fish: subcommands, remote keys, and the names of your TVs, speakers and scenes. <code>beam tv &lt;Tab&gt;</code> offers the commands of the TV it would talk to. Fish needs nothing; for bash and zsh, see <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/install.md#tab-completion">turning it on</a>.</p>
     <p class="more" id="agents">Or ask an AI agent. Beam comes with <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md#from-an-ai-agent">a skill</a> that teaches Claude Code and other agents its commands, so <em>“put the movie scene on”</em> or <em>“bedroom TV to 15”</em> just works. It runs the same <code>beam</code> commands you would, and asks you before it changes your settings or does anything that can’t be undone. For Claude Desktop, Cursor and VS Code, <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md#any-mcp-app-beam-mcp"><code>beam mcp</code></a> serves the same commands over MCP.</p>
   <dl class="tools">
-    <div><dt>beam tv</dt><dd>The remote, whatever the TV: power, volume, inputs, apps, keys, typing and YouTube, and a sleep timer (<code>beam tv off --in 45m</code>). On LG also a mouse pointer and screenshots; Android TV needs no developer mode and no ADB.</dd></div>
+    <div><dt>beam tv</dt><dd>The remote, whatever the TV: power, volume, inputs, apps, keys and YouTube, and a sleep timer (<code>beam tv off --in 45m</code>). On LG and Android TV also typing, and on LG a mouse pointer and screenshots; Android TV needs no developer mode and no ADB.</dd></div>
     <div><dt>beam cast</dt><dd>Files, folders and web links, with subtitles, a queue and resume.</dd></div>
     <div><dt>beam vol</dt><dd>The TV's volume, or the Sonos it's linked to.</dd></div>
     <div><dt>beam screen</dt><dd>On Linux, the TV as a wireless extra monitor, or mirroring this one.</dd></div>
