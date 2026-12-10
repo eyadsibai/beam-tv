@@ -45,6 +45,7 @@ import argparse
 import asyncio
 import json
 import re
+import socketserver
 import struct
 import sys
 import threading
@@ -410,6 +411,16 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_POST = do_HEAD = do_PUT = do_DELETE = handle_any
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def server_bind(self):
+        # HTTPServer's own looks the address up with socket.getfqdn, which can stall for
+        # many seconds where DNS is slow (macOS CI runners): nothing here needs the name
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 async def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--host", default="127.0.0.1", help="the address to serve on (default 127.0.0.1)")
@@ -422,8 +433,7 @@ async def main():
     args = ap.parse_args()
     roku = Roku(args)
     handler = type("RokuHandler", (Handler,), {"roku": roku})
-    httpd = ThreadingHTTPServer((args.host, args.port), handler)
-    httpd.daemon_threads = True
+    httpd = Server((args.host, args.port), handler)
     roku.port = httpd.server_address[1]
     location = f"http://{args.host}:{roku.port}/"
     roku.ssdp = await start_ssdp(args.host, args.join, [("roku:ecp", location, f"uuid:roku:ecp:{SERIAL}")],

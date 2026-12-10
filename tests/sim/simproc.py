@@ -25,11 +25,13 @@ class SimProcess:
         first = []
         reader = threading.Thread(target=lambda: first.append(self.proc.stdout.readline()), daemon=True)
         reader.start()
-        reader.join(15)
-        m = re.search(r"ECP (\d+), SSDP (\d+)", first[0] if first else "")
+        reader.join(60)
+        line = first[0] if first else None   # before stop(), whose EOF would land in `first`
+        m = re.search(r"ECP (\d+), SSDP (\d+)", line or "")
         if not m:
             self.stop()
-            raise RuntimeError(f"{script} didn't start: {first[0] if first else 'no output'!r}")
+            raise RuntimeError(f"{script} didn't start (exit status {self.proc.returncode}): "
+                               f"{'no output in 60 s' if line is None else repr(line)}")
         self.port, self.ssdp_port = int(m.group(1)), int(m.group(2))
         # Keep draining its output, so a chatty simulator never blocks on a full pipe
         self.drain = threading.Thread(target=self.proc.stdout.read, daemon=True)
