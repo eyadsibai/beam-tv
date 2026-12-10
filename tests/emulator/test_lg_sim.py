@@ -311,7 +311,7 @@ class LGSimTest(unittest.TestCase):
         took = time.monotonic() - t
         self.assertIn("power:   Active", p.stdout)
         self.assertIn("attempt 2 of 2 won", p.stderr)
-        self.assertLess(took, 4.0, p.stderr)
+        self.assertLess(took, 4.5, p.stderr)  # 1.5 s stagger, uv and pairing included; 6+ without it
         s = state()
         self.assertEqual((s["stalled"], s["stall_handshakes"]), (1, 0))
 
