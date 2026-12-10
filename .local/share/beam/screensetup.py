@@ -545,9 +545,18 @@ def check_timer(st, term, name):
         return st.add(SKIP, title, "no systemd here", "renew by hand before 1000 hours: beam devmode renew")
     rc, out = doctor.run(["systemctl", "--user", "is-enabled", RENEW_TIMER])
     state = (out.splitlines() or [""])[-1].strip()
-    if rc == 0 and state in ("enabled", "enabled-runtime", "static", "linked", "alias"):
-        return st.add(OK, title, f"{RENEW_TIMER} renews Developer Mode weekly")
     enable = f"systemctl --user enable --now {RENEW_TIMER}"
+    if rc == 0 and state in ("enabled", "enabled-runtime", "static", "linked", "alias"):
+        # Enabled isn't running: one enabled without --now, or stopped since, renews nothing
+        if doctor.run(["systemctl", "--user", "is-active", "-q", RENEW_TIMER])[0] == 0:
+            return st.add(OK, title, f"{RENEW_TIMER} renews Developer Mode weekly")
+        start = f"systemctl --user start {RENEW_TIMER}"
+        if term.yes(f"the renewal timer is enabled but stopped; start it ({start})?"):
+            rc, out = doctor.run(["systemctl", "--user", "start", RENEW_TIMER])
+            if rc == 0:
+                return st.add(OK, title, f"started (to stop it: systemctl --user disable --now {RENEW_TIMER})")
+            return st.add(FAIL, title, f"couldn't start it ({(out.splitlines() or ['?'])[-1]})", start)
+        return st.add(WARN, title, "enabled but stopped, so it renews nothing until the next login", start)
     has_token = (tvcommon.config_dir() / "keys" / f"{name}.lg-devmode-token").is_file()
     if state not in ("disabled", "masked"):   # not installed (not-found): copy the units in first
         src = EXAMPLES if EXAMPLES.is_dir() else "<beam-tv>/examples/systemd"
@@ -643,13 +652,28 @@ def setup(term, pair_fn=None):
                 if st.status("sunshine login") == FAIL and login_set(conf):
                     st.add(OK, "sunshine login", "made just now")
     if st.fails == 0 and term.yes("try it: turn the screen on, then off?"):
-        if tool(["tv-screen", "on"]) == 0:
+        run_test(st, term)
+    return finish(st, term)
+
+
+def run_test(st, term):
+    """The screen on, then off: off even when on failed, or Enter is never pressed (Ctrl-C)."""
+    on = 1
+    try:
+        on = tool(["tv-screen", "on"])
+        if on == 0:
             try:
                 term.ask("the TV should show this computer's extra screen; press Enter to turn it off ")
             except EOFError:
                 pass
-        tool(["tv-screen", "off"])
-    return finish(st, term)
+    finally:
+        off = tool(["tv-screen", "off"])
+    if on != 0:
+        st.add(FAIL, "test", "beam screen on failed (see what it said above)", "beam screen on, then: beam screen setup")
+    elif off != 0:
+        st.add(FAIL, "test", "beam screen off failed (see what it said above)", "beam screen off")
+    else:
+        st.add(OK, "test", "on, then off")
 
 
 def finish(st, term):

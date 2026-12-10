@@ -95,13 +95,15 @@ class SetupTests(Home):
     def setUp(self):
         super().setUp()
         self.tools = {"hyprctl", "sunshine", "lgtv", "androidtv", "systemctl", "tv-screen"}
-        self.calls, self.ran = [], []
+        self.calls, self.ran, self.tool_rc = [], [], {}
         self.answers = {
             ("lgtv", "devmode", "status"): (0, "Developer Mode session: 900:00:00 remaining"),
             ("lgtv", "apps", "--json"): (0, json.dumps([{"id": "netflix", "name": "Netflix"},
                                                         {"id": "com.limelight.webos", "name": "Moonlight"}])),
             ("androidtv", "apps", "--json"): (0, json.dumps([{"id": "com.limelight", "name": "Moonlight"}])),
             ("systemctl", "--user", "is-enabled", screensetup.RENEW_TIMER): (0, "enabled"),
+            ("systemctl", "--user", "is-active", "-q", screensetup.RENEW_TIMER): (0, ""),
+            ("systemctl", "--user", "start", screensetup.RENEW_TIMER): (0, ""),
             ("systemctl", "--user", "enable", "--now", screensetup.RENEW_TIMER): (0, ""),
         }
         for p in (mock.patch.object(doctor, "which", lambda n: f"/usr/bin/{n}" if n in self.tools else None),
@@ -120,7 +122,7 @@ class SetupTests(Home):
 
     def fake_tool(self, argv, env=None):
         self.ran.append(argv)
-        return 0
+        return self.tool_rc.get(argv[-1], 0)
 
     def checks(self, term=None, pair_fn=None):
         term = term or FakeTerm(interactive=False)
@@ -162,6 +164,36 @@ class SetupTests(Home):
         rc, _, _ = self.checks(term)
         self.assertEqual(rc, 0)
         self.assertEqual(self.ran, [["tv-screen", "on"], ["tv-screen", "off"]])
+
+    def test_a_failed_test_isnt_all_set(self):
+        self.tool_rc["on"] = 1
+        rc, c, term = self.checks(FakeTerm(["y"]))
+        self.assertEqual(rc, 1)
+        self.assertEqual(c["test"]["status"], "fail")
+        self.assertEqual(self.ran, [["tv-screen", "on"], ["tv-screen", "off"]])   # off all the same
+        self.assertNotIn("all set", term.text)
+
+    def test_ctrl_c_in_the_test_still_turns_it_off(self):
+        term = FakeTerm(["y"])
+        term.ask_real = term.ask
+
+        def ask(prompt):
+            if "press Enter" in prompt:
+                raise KeyboardInterrupt
+            return term.ask_real(prompt)
+        term.ask = ask
+        with self.assertRaises(KeyboardInterrupt):
+            self.checks(term)
+        self.assertEqual(self.ran, [["tv-screen", "on"], ["tv-screen", "off"]])
+
+    def test_enabled_but_stopped_timer(self):
+        self.answers[("systemctl", "--user", "is-active", "-q", screensetup.RENEW_TIMER)] = (3, "")
+        rc, c, _ = self.checks()
+        self.assertEqual(c["renewal timer"]["status"], "warn")
+        self.assertIn("systemctl --user start", c["renewal timer"]["fix"])
+        rc, c, _ = self.checks(FakeTerm(["y", "n"]))
+        self.assertEqual(c["renewal timer"]["status"], "ok")
+        self.assertIn(("systemctl", "--user", "start", screensetup.RENEW_TIMER), [a for a, _ in self.calls])
 
     def test_not_linux_stops_there(self):
         with mock.patch.object(doctor, "is_linux", lambda: False):
@@ -410,7 +442,11 @@ class FakeSunshine:
             def do_POST(self):
                 self.handle_one("POST")
 
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        class Server(http.server.ThreadingHTTPServer):
+            def handle_error(self, request, client_address):
+                pass   # a client that hangs up (the certificate and timeout tests) isn't news
+
+        self.server = Server(("127.0.0.1", 0), Handler)
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.load_cert_chain(cert, key)
         self.server.socket = ctx.wrap_socket(self.server.socket, server_side=True)
