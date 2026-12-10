@@ -363,11 +363,13 @@ def cast_direct_ok(info, path):
     """(plays as it is on a Cast device, video stream, audio stream). By the file's extension as well:
     ffprobe calls WebM and Matroska both "matroska,webm"."""
     _, v, a = direct_ok(info)
-    rule = CAST_DIRECT.get(os.path.splitext(path)[1].lower())
+    ext = os.path.splitext(path)[1].lower()
+    rule = CAST_DIRECT.get(ext)
     if not rule or v is None:
         return False, v, a
+    # The container must be the one the extension (and so the MIME type sent) says
     fmt = info.get("format", {}).get("format_name", "")
-    ok = (fmt.startswith("mov,mp4") or fmt.startswith("matroska")) and v.get("codec_name") in rule[0] and \
+    ok = fmt.startswith("matroska" if ext == ".webm" else "mov,mp4") and v.get("codec_name") in rule[0] and \
         (v.get("pix_fmt") or "") in CAST_PIX and (a is None or a.get("codec_name") in rule[1])
     return ok, v, a
 
@@ -621,6 +623,7 @@ class CastLink:
         self.lock = threading.Lock()
         self.replies = queue.Queue()
         self.seq = 0
+        self.closed = False
         cmd = cmd or ["uv", "run", "-q", "--script", CHROMECAST, "pipe", host]
         try:
             self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -670,7 +673,7 @@ class CastLink:
         return msg
 
     def alive(self):
-        return self.proc.poll() is None
+        return not self.closed and self.proc.poll() is None
 
     def call(self, cmd, timeout=30, **args):
         """The helper's reply to one request; CastError when it refuses, is silent, or is gone."""
@@ -707,6 +710,7 @@ class CastLink:
             return None
 
     def close(self):
+        self.closed = True  # at once: a helper that's being stopped isn't reused
         if self.proc.poll() is None:
             try:
                 self.proc.stdin.close()
@@ -716,6 +720,10 @@ class CastLink:
                 self.proc.wait(3)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
+                try:
+                    self.proc.wait(3)
+                except subprocess.TimeoutExpired:
+                    pass
 
 
 # ---------- the HTTP side: what the TV fetches ----------
@@ -829,7 +837,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if kind == "file" and file_path:
             mime = MEDIA_MIME.get(os.path.splitext(file_path)[1].lower(), "video/mp4")
             subs = subs_url(f"http://{self.headers.get('Host')}", token, "srt") if subs_path else None
-            return tvcommon.serve_range_file(self, file_path, mime, body=body, subs_url=subs, op="01")
+            # CORS: a Cast device's web player needs it on the video too when it has subtitles
+            return tvcommon.serve_range_file(self, file_path, mime, body=body, subs_url=subs, op="01",
+                                             headers={"Access-Control-Allow-Origin": "*"})
         if kind == "subs" and subs_path:
             with open(subs_path, "rb") as f:
                 data = f.read()
@@ -882,6 +892,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def common_headers(self, mime, op, token, subs_path, offset=0):
         self.send_header("Content-Type", mime)
+        self.send_header("Access-Control-Allow-Origin", "*")  # for a Cast device, as on the file
         self.send_header("transferMode.dlna.org", "Streaming")
         self.send_header("contentFeatures.dlna.org", f"DLNA.ORG_OP={op};DLNA.ORG_FLAGS={tvcommon.DLNA_FLAGS}")
         if subs_path:
@@ -1633,6 +1644,9 @@ class Player:
                     return
                 self.halt()
                 self.set_state("error", "The Cast device couldn't play the video")
+            elif self.casting() and ts == "STOPPED" and self.cast_status.get("idle_reason") == "FINISHED" \
+                    and self.mode != "app" and now > self.grace_until:
+                self.finished()  # a short video, over between two looks: ours (it's what we loaded)
             elif now > self.deadline:
                 self.halt()
                 self.set_state("error", "The TV didn't start playing. If it never fetched the video, run: beam firewall")
@@ -1663,7 +1677,8 @@ class Player:
                 # sender's video) and CANCELLED (stopped) are not, nor is no reason (another app took over).
                 # Only the YouTube app's session, which may give none, falls back on the position.
                 reason = self.cast_status.get("idle_reason")
-                finished = reason == "FINISHED" or (reason is None and self.mode == "app" and near_end)
+                finished = reason == "FINISHED" or (reason is None and self.mode == "app" and near_end
+                                                    and not self.cast_status.get("other_app"))
                 if reason == "ERROR":
                     self.save_position()
                     MEDIA.kill_streams()
@@ -1672,16 +1687,20 @@ class Player:
             else:  # a DLNA TV doesn't say: near the end, or the converted stream ran out
                 finished = near_end or (self.mode == "stream" and MEDIA.stream_done)
             if finished:
-                forget_position(self.items[self.index]["src"])
-                if self.index + 1 < len(self.items):
-                    self.start(self.index + 1)
-                else:
-                    MEDIA.kill_streams()
-                    self.set_state("idle", "Finished")
+                self.finished()
             else:  # stopped from the TV remote, or another app took over
                 self.save_position()
                 MEDIA.kill_streams()
                 self.set_state("stopped", "Stopped on the TV")
+
+    def finished(self):
+        """The video played to its end: on to the next one."""
+        forget_position(self.items[self.index]["src"])
+        if self.index + 1 < len(self.items):
+            self.start(self.index + 1)
+        else:
+            MEDIA.kill_streams()
+            self.set_state("idle", "Finished")
 
     def loop(self):
         while True:
@@ -1758,9 +1777,10 @@ class Control(socketserver.StreamRequestHandler):
         reply = {"done": threading.Event()}
         PLAYER.actions.put((cmd, args, (opts, reply)))
         reply["done"].wait(20)
-        reply.pop("done")
-        reply["state"] = PLAYER.snapshot()
-        self.reply(reply)
+        # A copy: the player may still finish this command (and set "done") after the wait
+        out = {k: v for k, v in reply.items() if k != "done"}
+        out["state"] = PLAYER.snapshot()
+        self.reply(out)
 
     def reply(self, obj):
         try:

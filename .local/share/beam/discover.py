@@ -425,7 +425,7 @@ def discover(timeout=2.5):
         if kind is None:
             continue
         if c and c["video"] and (kind == "chromecast" or not desc.get("name")):
-            desc = {**desc, "name": c["name"], "model": desc.get("model") or c["model"],
+            desc = {**desc, "name": c["name"] or desc.get("name") or "", "model": desc.get("model") or c["model"],
                     "manufacturer": desc.get("manufacturer") or ("Google" if kind == "chromecast" else "")}
         if kind == "samsung" and not desc.get("name"):
             desc = {**desc, **samsung_info(ip)}

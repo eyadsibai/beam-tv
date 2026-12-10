@@ -36,6 +36,9 @@ MEDIA_RECEIVER = "CC1AD845"  # Google's Default Media Receiver
 YOUTUBE_APP = "233637DE"
 IDLE_APPS = {None, "", "E8C28D3C"}  # nothing, or the backdrop
 PORT = 8009
+# Replies that mean the device didn't do it (the media namespace's error messages)
+REFUSALS = {"LOAD_FAILED", "LOAD_CANCELLED", "INVALID_REQUEST", "INVALID_PLAYER_STATE"}
+DEVICE_INFO_TIMEOUT = 4
 CONNECT_TIMEOUT = 10
 REQUEST_TIMEOUT = 15
 # The Cast player's states, as the DLNA ones `cast` already follows
@@ -67,8 +70,9 @@ def connect(host, timeout=CONNECT_TIMEOUT):
     pc = pychromecast()
     if not os.environ.get("CAST_DEBUG"):  # its warnings would land in `beam tv status`; we say what failed
         logging.getLogger("pychromecast").setLevel(logging.CRITICAL)
+    model, name = device_info(pc, host)
     try:
-        cc = pc.get_chromecast_from_host((host, PORT, None, None, None), tries=1, retry_wait=1, timeout=timeout)
+        cc = pc.get_chromecast_from_host((host, PORT, None, model, name), tries=1, retry_wait=1, timeout=timeout)
         with _quiet():  # starts its connection; waited for below
             cc.wait(timeout=0.2)
         end = time.monotonic() + timeout
@@ -82,6 +86,17 @@ def connect(host, timeout=CONNECT_TIMEOUT):
             cc.disconnect(timeout=2)
         raise CastError(f"can't reach the Cast device at {host}")
     return cc
+
+
+def device_info(pc, host):
+    """(model, name) from the device's own description, or (None, None): pychromecast takes them
+    from discovery, which a connection by address skips, and doesn't ask for them itself."""
+    try:
+        info = pc.dial.get_device_info(host, timeout=DEVICE_INFO_TIMEOUT)
+    except Exception:  # noqa: BLE001 - only for showing, and for what the device can play
+        info = None
+    model = getattr(info, "model_name", None)
+    return (None if model == "Unknown model name" else model), getattr(info, "friendly_name", None)
 
 
 class _quiet:
@@ -109,11 +124,12 @@ def _wait(send, what, timeout=None):
         raise CastError(f"the Cast device didn't take {what} ({e or type(e).__name__})") from None
     if not done.wait(timeout):
         raise CastError(f"the Cast device didn't answer {what} in {timeout}s")
-    if not result["ok"]:
-        resp = result.get("response") or {}
-        reason = resp.get("reason") or resp.get("type") or "refused"
+    resp = result.get("response") or {}
+    # pychromecast answers True for any reply to the request, a LOAD_FAILED one too
+    if not result["ok"] or (isinstance(resp, dict) and resp.get("type") in REFUSALS):
+        reason = (resp.get("reason") or resp.get("type") or "refused") if isinstance(resp, dict) else "refused"
         raise CastError(f"the Cast device refused {what} ({reason})")
-    return result.get("response") or {}
+    return resp
 
 
 class Session:
@@ -163,7 +179,9 @@ class Session:
         # (pychromecast keeps the content id when an idle update leaves it out, so ours stays ours)
         return out | {"state": state, "position": round(pos or 0, 1), "duration": round(ms.duration or 0, 1),
                       "idle_reason": ms.idle_reason if state == "STOPPED" and not foreign else None,
-                      "content": ms.content_id or ""}
+                      "content": ms.content_id or "",
+                      # another app (not the backdrop) took over: not our video ending
+                      "other_app": foreign and app_id not in IDLE_APPS}
 
     # ----- playing -----
 

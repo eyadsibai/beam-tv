@@ -10,6 +10,7 @@ import ipaddress
 import json
 import os
 import pathlib
+import queue
 import struct
 import subprocess
 import sys
@@ -26,6 +27,8 @@ sys.dont_write_bytecode = True
 _SANDBOX = tempfile.mkdtemp(prefix="beam-cc-tests-")
 os.environ["XDG_CONFIG_HOME"] = os.path.join(_SANDBOX, "config")
 os.environ["XDG_STATE_HOME"] = os.path.join(_SANDBOX, "state")
+os.environ["XDG_RUNTIME_DIR"] = os.path.join(_SANDBOX, "run")  # never a running cast service's
+os.makedirs(os.environ["XDG_RUNTIME_DIR"], mode=0o700)
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BIN_DIR = ROOT / ".local" / "bin"
@@ -73,7 +76,7 @@ class FakeMediaController:
         if self.answer is None:
             return
         ok, resp = self.answer
-        if ok:
+        if ok and resp.get("type") == "MEDIA_STATUS":
             self.status.player_state, self.status.content_id, self.status.media_session_id = "BUFFERING", url, 1
         callback_function(ok, resp)
 
@@ -166,6 +169,10 @@ class HelperSessionTests(unittest.TestCase):
         self.mc.answer = (False, {"type": "LOAD_FAILED"})
         with self.assertRaisesRegex(chromecast.CastError, "LOAD_FAILED"):
             self.s.load("http://192.168.1.5:8765/file/t/a.mp4", "video/mp4")
+        # pychromecast calls back with True for any reply to the request, LOAD_FAILED too
+        self.mc.answer = (True, {"type": "LOAD_FAILED"})
+        with self.assertRaisesRegex(chromecast.CastError, "LOAD_FAILED"):
+            self.s.load("http://192.168.1.5:8765/file/t/a.mp4", "video/mp4")
         self.mc.answer = None
         with mock.patch.object(chromecast, "REQUEST_TIMEOUT", 0.2), \
                 self.assertRaisesRegex(chromecast.CastError, "didn't answer"):
@@ -200,8 +207,12 @@ class HelperSessionTests(unittest.TestCase):
         self.cc.status.app_id = "Netflix"
         ms.content_id = url
         self.assertIsNone(self.s.status()["idle_reason"])
+        self.assertTrue(self.s.status()["other_app"])
+        self.cc.status.app_id = "E8C28D3C"  # the backdrop: the app closed, nothing else opened
+        self.assertFalse(self.s.status()["other_app"])
         self.cc.status.app_id = "CC1AD845"
         self.assertEqual(self.s.status()["idle_reason"], "FINISHED")  # ours, idle with its id kept
+        self.assertFalse(self.s.status()["other_app"])
         self.cc.socket_client.is_connected = False
         self.assertEqual(self.s.status()["state"], "?")
 
@@ -331,6 +342,20 @@ class HelperPipeAndCliTests(unittest.TestCase):
         self.assertLess(time.monotonic() - t, 2)
         self.assertIn(("disconnect",), cc.calls)
         self.assertEqual(fake.get_chromecast_from_host.call_args.args[0], ("192.168.1.40", 8009, None, None, None))
+        # Its model and name come from the device's own description: a connection by address has neither
+        info = types.SimpleNamespace(model_name="Google Nest Hub Max", friendly_name="Kitchen display")
+        fake.dial = types.SimpleNamespace(get_device_info=mock.Mock(return_value=info))
+        with mock.patch.object(chromecast, "_pychromecast", fake), self.assertRaises(chromecast.CastError):
+            chromecast.connect("192.168.1.40")
+        self.assertEqual(fake.get_chromecast_from_host.call_args.args[0],
+                         ("192.168.1.40", 8009, None, "Google Nest Hub Max", "Kitchen display"))
+        self.assertEqual(fake.dial.get_device_info.call_args.args[0], "192.168.1.40")
+        fake.dial.get_device_info = mock.Mock(return_value=types.SimpleNamespace(
+            model_name="Unknown model name", friendly_name="Kitchen"))
+        self.assertEqual(chromecast.device_info(fake, "192.168.1.40"), (None, "Kitchen"))
+        fake.dial.get_device_info = mock.Mock(side_effect=OSError)
+        self.assertEqual(chromecast.device_info(fake, "192.168.1.40"), (None, None))
+        del fake.dial
         # Answers: the first status arrives while waiting
         cc = FakeChromecast()
         cc.socket_client.is_alive = lambda: True
@@ -524,6 +549,19 @@ class CastDiscoveryTests(unittest.TestCase):
         self.assertTrue(kitchen["can_cast"])
         self.assertFalse(kitchen["can_control"])
 
+    def test_a_cast_answer_without_a_name_keeps_the_ssdp_one(self):
+        nets = [(ipaddress.ip_network("192.168.8.0/24"), "192.168.8.194")]
+        casts = {"192.168.8.40": {"id": UUID, "name": "", "model": "Chromecast", "video": True}}
+        ssdp = {"192.168.8.40": {"location": "http://192.168.8.40:1/d.xml", "st": [], "server": ""}}
+        desc = {"name": "Living room TV", "av_transport": "http://192.168.8.40:1/avt"}
+        with mock.patch.object(discover, "local_networks", return_value=nets), \
+                mock.patch.object(discover, "ssdp_sweep", return_value=ssdp), \
+                mock.patch.object(discover, "port_sweep", return_value={}), \
+                mock.patch.object(discover, "describe", return_value=desc), \
+                mock.patch.object(discover, "mdns_sweep", return_value=casts):
+            (tv,) = discover.discover()
+        self.assertEqual((tv["kind"], tv["name"]), ("chromecast", "Living room TV"))
+
 
 # ---------- the cast service ----------
 
@@ -566,7 +604,9 @@ class CastServicePieceTests(unittest.TestCase):
                                            (mp4, "a.mp4", "h264", "aac", "yuv420p10le", False),
                                            (mp4, "a.mp4", "h264", "aac", "yuv444p", False),  # High 4:4:4
                                            (mp4, "a.mp4", "h264", "aac", "yuv422p", False),
-                                           (mp4, "a.mp4", "h264", "aac", "yuvj420p", True)):
+                                           (mp4, "a.mp4", "h264", "aac", "yuvj420p", True),
+                                           (mkv, "a.mp4", "h264", "aac", "yuv420p", False),  # Matroska named .mp4
+                                           (mp4, "a.webm", "vp9", "opus", "yuv420p", False)):
             with self.subTest(path=path, v=v, a=a, pix=pix):
                 self.assertEqual(cast_mod.cast_direct_ok(info(fmt, v, a, pix), path)[0], want)
 
@@ -662,6 +702,27 @@ class CastServicePieceTests(unittest.TestCase):
         self.assertIsNone(cast_mod.youtube_video("https://vimeo.com/123?v=dQw4w9WgXcQ"))
         self.assertIsNone(cast_mod.youtube_video("https://www.youtube.com/feed/trending"))
 
+    def test_the_video_has_cors_too_for_a_cast_device_with_subtitles(self):
+        with tempfile.TemporaryDirectory() as d:
+            video = os.path.join(d, "a.mp4")
+            pathlib.Path(video).write_bytes(b"0123456789")
+            player = mock.Mock(host="127.0.0.1", host_ips=frozenset())
+            srv = cast_mod.HTTPServer(("127.0.0.1", 0), cast_mod.Handler)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            try:
+                with mock.patch.object(cast_mod, "PLAYER", player), \
+                        mock.patch.object(cast_mod.MEDIA, "snapshot", return_value=("tok", video, None, None)):
+                    conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)
+                    for rng, status in ((None, 200), ("bytes=2-", 206)):
+                        conn.request("GET", "/file/tok/a.mp4", headers={"Range": rng} if rng else {})
+                        r = conn.getresponse()
+                        r.read()
+                        self.assertEqual((r.status, r.getheader("Access-Control-Allow-Origin")), (status, "*"))
+                    conn.close()
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
     def test_subtitles_go_to_a_cast_device_as_webvtt_anyone_may_read(self):
         with tempfile.TemporaryDirectory() as d:
             srt = os.path.join(d, "s.srt")
@@ -702,6 +763,9 @@ FAKE_HELPER = textwrap.dedent('''
         print(json.dumps({"ready": False, "error": "can't reach the Cast device at 192.0.2.40"}), flush=True)
         sys.exit(1)
     print(json.dumps({"ready": True, "name": "Kitchen"}), flush=True)
+    if mode == "stubborn":  # silent, and stays when its stdin closes
+        sys.stdin.read()
+        time.sleep(60)
     for line in sys.stdin:
         req = json.loads(line)
         if mode == "dies":
@@ -771,6 +835,13 @@ class CastLinkTests(unittest.TestCase):
             link.call("status", timeout=0.3)
         self.assertFalse(link.alive())
 
+    def test_a_helper_that_has_to_be_killed_isnt_used_again(self):
+        link = self.link("stubborn")
+        with self.assertRaisesRegex(cast_mod.CastError, "didn't answer"):
+            link.call("status", timeout=0.3)
+        self.assertFalse(link.alive())
+        self.assertIsNotNone(link.proc.returncode)  # killed and reaped
+
     def test_no_uv_says_so(self):
         with self.assertRaisesRegex(cast_mod.CastError, "uv"):
             cast_mod.CastLink("192.0.2.40", cmd=["/nonexistent/uv"])
@@ -791,6 +862,25 @@ class CastTimeoutTests(unittest.TestCase):
             p.tv_pause()
             p.tv_seek(10)
         self.assertEqual(timeouts, [(c, cast_mod.CAST_CONTROL_TIMEOUT) for c in ("stop", "pause", "seek")])
+
+
+class ControlTests(unittest.TestCase):
+    def test_a_command_that_outlasts_the_wait_can_still_finish(self):
+        """The player finishing a command after the client gave up on it mustn't break its loop."""
+        class Quick(threading.Event):
+            def wait(self, timeout=None):
+                return False
+        player = mock.Mock(actions=queue.Queue())
+        player.snapshot.return_value = {"state": "playing"}
+        handler = object.__new__(cast_mod.Control)
+        handler.rfile, handler.wfile = io.BytesIO(b'{"cmd": "pause"}\n'), io.BytesIO()
+        with mock.patch.object(cast_mod, "PLAYER", player), mock.patch.object(cast_mod.threading, "Event", Quick):
+            handler.handle()
+        cmd, _, (_, reply) = player.actions.get_nowait()
+        self.assertEqual(cmd, "pause")
+        reply["ok"] = True
+        reply["done"].set()  # later, by the player: still there
+        self.assertEqual(json.loads(handler.wfile.getvalue()), {"state": {"state": "playing"}})
 
 
 class FakeLink:
@@ -834,6 +924,7 @@ class CastPlayerTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         patches = [mock.patch.object(cast_mod, "QUEUE_FILE", os.path.join(self.tmp.name, "queue.json")),
                    mock.patch.object(cast_mod, "POSITIONS", os.path.join(self.tmp.name, "positions.json")),
+                   mock.patch.object(cast_mod, "RUNTIME", self.tmp.name),
                    mock.patch.object(cast_mod, "CastLink", FakeLink),
                    mock.patch.object(cast_mod.MEDIA, "kill_streams"),
                    mock.patch.object(cast_mod, "tv_line", return_value={"name": "kitchen", "kind": "chromecast"}),
@@ -941,7 +1032,18 @@ class CastPlayerTests(unittest.TestCase):
         self.player.poll()
         self.assertEqual((self.player.state, self.player.message), ("error", "The Cast device couldn't play the video"))
 
-    def stop_with(self, reason, mode="stream", position=200, stream_done=True):
+    def test_a_short_video_over_before_it_was_seen_playing_is_finished(self):
+        self.prepared()
+        self.assertEqual(self.player.state, "starting")
+        self.link.status = {"state": "STOPPED", "position": 0, "duration": 3, "idle_reason": "FINISHED"}
+        with mock.patch.object(cast_mod.Player, "start", autospec=True) as start:
+            self.player.poll()  # not in the moments after the load: it may be the last video's
+            start.assert_not_called()
+            self.player.grace_until = 0
+            self.player.poll()
+        start.assert_called_once_with(self.player, 1)
+
+    def stop_with(self, reason, mode="stream", position=200, stream_done=True, **status):
         """Playing, then the device goes idle for `reason`: whether the next item started."""
         stream = {"inputs": [("/v/a.mp4", {})], "live": False, "mime": cast_mod.CAST_STREAM_MIME,
                   "vargs": [], "aargs": [], "pre": [], "fallback": None}
@@ -949,7 +1051,7 @@ class CastPlayerTests(unittest.TestCase):
         self.player.set_state("playing")
         self.player.seen_playing = True
         self.player.position = position
-        self.link.status = {"state": "STOPPED", "position": 0, "duration": 600, "idle_reason": reason}
+        self.link.status = {"state": "STOPPED", "position": 0, "duration": 600, "idle_reason": reason, **status}
         with mock.patch.object(cast_mod.Player, "start", autospec=True) as start, \
                 mock.patch.object(cast_mod.MEDIA, "stream_done", stream_done), \
                 mock.patch.object(cast_mod, "remember_position") as remember, \
@@ -975,6 +1077,9 @@ class CastPlayerTests(unittest.TestCase):
         self.assertEqual(self.stop_with("FINISHED", position=10, stream_done=False), (True, False, True))
         self.assertEqual(self.stop_with(None, mode="app", position=590), (True, False, True))
         self.assertEqual(self.stop_with(None, mode="app", position=200)[0], False)
+        # Another app opened near the end of a YouTube video: not its end
+        self.assertFalse(self.stop_with(None, mode="app", position=590, other_app=True)[0])
+        self.assertEqual((self.player.state, self.player.message), ("stopped", "Stopped on the TV"))
 
     def test_a_device_that_stops_answering_is_lost(self):
         self.prepared()
@@ -1179,6 +1284,10 @@ class BeamChromecastTests(unittest.TestCase):
         for tool in ("cast", "lgtv", "samsungtv", "androidtv", "dlna", "tv-screen", "sonos", "uv"):
             (fake / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >>"{self.log}"\n')
             (fake / tool).chmod(0o755)
+        # This machine's own: no CEC adapter, no firewall, whatever is installed here
+        for tool, out in (("cec-client", ""), ("cectv", "echo '[]'"), ("ufw", ""), ("systemctl", "exit 3")):
+            (fake / tool).write_text(f"#!/bin/sh\n{out}\n")
+            (fake / tool).chmod(0o755)
         self.conf = root / "config" / "beam" / "config"
         self.conf.parent.mkdir(parents=True)
         self.conf.write_text('BEAM_TV=kitchen\nBEAM_TV_kitchen="chromecast 192.0.2.40"\n')
@@ -1188,7 +1297,7 @@ class BeamChromecastTests(unittest.TestCase):
         for var in ("BEAM_TV", "BEAM_SONOS", "CAST_HOST", "BEAM_PYTHON"):
             self.env.pop(var, None)
 
-    def beam(self, *args, ok=True, stdin=None):
+    def beam(self, *args, ok=True, stdin=""):  # never the terminal's: setup would ask
         self.log.unlink(missing_ok=True)
         r = subprocess.run([str(BIN_DIR / "beam"), *args], capture_output=True, text=True, env=self.env,
                            timeout=60, check=False, input=stdin)
@@ -1248,6 +1357,10 @@ class BeamChromecastTests(unittest.TestCase):
         text = self.conf.read_text()
         self.assertEqual(text.count("192.0.2.31"), 1)
         self.assertIn(f"cast={UUID}", text)
+        # Sent back to DLNA: setting it up again keeps that
+        self.conf.write_text(text.replace(f"cast={UUID}", "cast=no"))
+        self.beam("setup", "192.0.2.31")
+        self.assertIn("BEAM_TV_androidtv='androidtv 192.0.2.31 cast=no'", self.conf.read_text())
 
 
 class TvSetTests(unittest.TestCase):
@@ -1292,6 +1405,16 @@ class TvSetTests(unittest.TestCase):
             self.assertEqual(tc._main(["tv-set", "den", "cast", "yes"]), 0)
             self.assertEqual(tc.tvs()["den"]["cast"], "yes")
         self.assertNotIn("cast=yes", self.conf.read_text())
+
+    def test_clearing_a_learned_field_in_a_writable_config_clears_it(self):
+        tc = self.tvcommon
+        self.conf.write_text('BEAM_TV_den="androidtv 192.0.2.32"\n')
+        with mock.patch.object(tc, "config_writable", return_value=False):
+            self.assertEqual(tc._main(["tv-set", "den", "cast", "yes"]), 0)  # learned, the config read-only
+        self.assertEqual(tc.tvs()["den"]["cast"], "yes")
+        self.assertEqual(tc._main(["tv-set", "den", "cast", ""]), 0)  # writable again
+        self.assertNotIn("cast", tc.tvs()["den"])
+        self.assertNotIn("cast=", tc.learned_file().read_text())
 
     def test_cast_is_only_for_an_android_tv(self):
         tc = self.tvcommon

@@ -668,6 +668,15 @@ class PlayableTests(LibraryTestCase):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(pathlib.Path(library.fetch_subs(p["subs"], d)).read_bytes(), SRT)
 
+    def test_jellyfin_pixel_format_wins_over_bit_depth(self):
+        """8-bit 4:2:2 H.264 in an MP4: a Cast device can't decode it, so it isn't sent as it is."""
+        item = jf_movie(container="mp4")
+        item["MediaSources"][0]["MediaStreams"][0]["PixelFormat"] = "yuv422p"
+        with mock.patch.object(library.Jellyfin, "lookup", return_value=item):
+            p = library.playable("library:jf:m1")
+        self.assertEqual(p["info"]["streams"][0]["pix_fmt"], "yuv422p")
+        self.assertFalse(cast_mod.cast_direct_ok(p["info"], "video.mp4")[0])
+
     def test_plex_direct_url_and_subtitles(self):
         p = library.playable("px:100")
         self.assertEqual(p["tv_url"], f"{self.px.url}/library/parts/77/1600000000/file.mkv?X-Plex-Token={TOKEN}")

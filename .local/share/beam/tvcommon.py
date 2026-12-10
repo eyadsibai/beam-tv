@@ -482,7 +482,11 @@ def set_tv_field(name, key, value):
             raise ValueError(f"{key}= for {tv['name']} is set in {config_file()}, which is read-only here; "
                              f"change it there")
         tv[key] = value or None
-        save_tv(tv["name"], tv)
+        if save_tv(tv["name"], tv) == config_file() and not value:
+            # Cleared in the config: the learned file's copy would come back through the merge
+            learned = parse_tv(read_settings(learned_file()).get(TV_PREFIX + tv["name"], ""))
+            if learned.pop(key, None) is not None:
+                _write_setting(learned_file(), TV_PREFIX + tv["name"], format_tv(learned))
 
 
 def add_sonos(name, host):
@@ -851,7 +855,7 @@ def serve_bytes(handler, data, content_type, body=True, headers=None):
             pass
 
 
-def serve_range_file(handler, path, mime, body=True, subs_url=None, op="01"):
+def serve_range_file(handler, path, mime, body=True, subs_url=None, op="01", headers=None):
     """Serve `path` with HTTP Range seeking and DLNA streaming/subtitle headers."""
     size = os.path.getsize(path)
     kind, start, end = parse_byte_range(handler.headers.get("Range"), size)
@@ -871,6 +875,8 @@ def serve_range_file(handler, path, mime, body=True, subs_url=None, op="01"):
     handler.send_header("contentFeatures.dlna.org", f"DLNA.ORG_OP={op};DLNA.ORG_FLAGS={DLNA_FLAGS}")
     if subs_url:
         handler.send_header("CaptionInfo.sec", subs_url)
+    for k, v in (headers or {}).items():
+        handler.send_header(k, v)
     handler.end_headers()
     if not body or length == 0:
         return
