@@ -36,7 +36,8 @@
 #                               find movies and episodes there, to play with beam cast --library
 #   beam library recent [--json]  what was added last; beam library list, remove <name>
 #   beam screen [on|off|toggle|extend|mirror|audio|headless|status|pair]
-#                               the TV as a wireless 4K extra screen, or mirroring this one (Sunshine + Moonlight)
+#                               an LG or Android TV as a wireless 4K extra screen, or mirroring
+#                               this one (Sunshine + Moonlight)
 #   beam headless [on|off|toggle]
 #                               toggle just the virtual Hyprland `TV` monitor
 #   beam devmode [renew|status|fetch|set <tok>|gui]
@@ -58,6 +59,7 @@
 #   BEAM_TV=living_room                         the TV commands go to
 #   BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"
 #   BEAM_TV_bedroom="androidtv 192.168.1.31"   kinds: lg, samsung, androidtv, dlna (casting only)
+#                                               (adb=1: network debugging, beam tv adb setup)
 #   BEAM_TV_desk="cec auto"                     a TV this computer is plugged into (HDMI-CEC, Linux)
 #   BEAM_SONOS_arc=192.168.1.40                 a Sonos speaker
 #   BEAM_VIDEO_DIRS=a:b   where `beam videos` looks (default ~/Videos:~/Downloads:~/Movies)
@@ -343,6 +345,11 @@ setup_tv() { # setup_tv <device json>
         if ! BEAM_TV="$name" androidtv status >/dev/null 2>&1; then
           echo "pairing: the TV shows a code; type it here" >&2
           BEAM_TV="$name" androidtv pair "$ip" >&2 || undo "pairing didn't finish; run beam setup again"
+        fi
+        # Optional, like LG's Developer Mode: the TV's network debugging (ADB)
+        if [[ -t 0 ]] && ! "${SETTINGS[@]}" tvs --json | jq -e --arg n "$name" '.[] | select(.name == $n) | .adb' >/dev/null &&
+           ask "also turn on network debugging (ADB) on $label? Optional: it adds screenshots, the installed apps, what's playing and seeking" n; then
+          BEAM_TV="$name" androidtv adb setup >&2 || echo "skipped; any time later: beam -t $name tv adb setup" >&2
         fi ;;
     cec) tool=""   # nothing to pair; its status asks the TV over the cable
         if BEAM_TV="$name" cectv status >/dev/null 2>&1; then
@@ -514,15 +521,21 @@ status_json() {
     --arg vol "$(tr -d '[:space:]' <"$tmp/vol")" --arg mute "$(tr -d '[:space:]' <"$tmp/mute")" \
     --arg play "$(tr -d '[:space:]' <"$tmp/play")" --arg sonos "$SONOS" \
     --arg scenes "$(scene_list)" --argjson screen "$screen_json" --argjson sleep "$sleep_json" --arg configured "$CONFIGURED" \
+    --arg ptitle "$(field title)" --arg pchannel "$(field channel)" --arg pstate "$(field state)" \
+    --arg ppos "$(field position)" \
     --argjson appname "$app_name" '
     def num: if test("^[0-9]+$") then tonumber else null end;
+    def secs: if test("^[0-9]+(:[0-9]+){0,2}$") then (split(":") | map(tonumber) | reduce .[] as $x (0; . * 60 + $x)) else null end;
     {
       tv: {
         id: $id, backend: $backend, reachable: ($rc == "0"), power: $power, app: $app, name: $name,
         app_name: ($appname.name // ""), app_builtin: ($appname.builtin // ""),
         on: ($rc == "0" and ($power | ascii_downcase | test("standby|suspend|off$") | not)),
         volume: ($tvvol | num), muted: ($tvmuted == "1"),
-        sleep_at: ($sleep[$id].sleep_at // null), sleep_in: ($sleep[$id].sleep_in // null)
+        sleep_at: ($sleep[$id].sleep_at // null), sleep_in: ($sleep[$id].sleep_in // null),
+        # What plays and where (an Android TV with network debugging); null otherwise
+        playing: (if $pstate != "" then {app: $app, title: $ptitle, channel: $pchannel, state: $pstate,
+                                         position: ($ppos | secs), duration: null} else null end)
       },
       sonos: {
         host: $sonos, reachable: (($vol | num) != null),

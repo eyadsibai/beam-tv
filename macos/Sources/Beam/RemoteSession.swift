@@ -15,6 +15,9 @@ final class RemoteSession: ObservableObject {
     @Published var tvKeyboard = false
     @Published var error = ""
     @Published var playingTitle = ""
+    /// "pointer": the touchpad moves the TV's pointer (LG). "dpad": a TV without one (Android
+    /// TV), where `beam tv pipe` turns swipes into arrow keys, a click into OK, scrolling into rows.
+    @Published var padKind = "pointer"
     @Published var paused = false
     @Published var lit = ""                 // the key that lights up for a moment
     @Published var speed: Double = 1
@@ -58,7 +61,11 @@ final class RemoteSession: ObservableObject {
 
     private func take(_ line: String) {
         guard let m = JSON.object(line) else { return }
-        if m["ready"] != nil { connected = true; error = "" }
+        if m["ready"] != nil {
+            connected = true
+            error = ""
+            padKind = m.str("pad").isEmpty ? "pointer" : m.str("pad")
+        }
         if let power = m["power"] as? String, !wakeDecided {
             wakeDecided = true
             // With Quick Start+ an off TV still answers; opening the remote wakes it
@@ -69,11 +76,21 @@ final class RemoteSession: ObservableObject {
         }
         if let k = m["keyboard"] as? Bool { tvKeyboard = k }
         if let playing = m["playing"] as? [String: Any] {
-            playingTitle = [playing.str("title"), playing.str("channel")].filter { !$0.isEmpty }.joined(separator: " · ")
+            var parts = [playing.str("title").isEmpty ? playing.str("app") : playing.str("title"), playing.str("channel")]
+            // No length to draw a bar against (Android TV's media sessions don't say): where it is
+            let position = (playing["position"] as? NSNumber)?.intValue ?? 0
+            let duration = (playing["duration"] as? NSNumber)?.intValue ?? 0
+            if duration == 0 && position > 0 { parts.append(RemoteSession.clock(position)) }
+            playingTitle = parts.filter { !$0.isEmpty }.joined(separator: " · ")
             paused = playing.str("state") == "paused"
         } else if m.keys.contains("playing") {
             playingTitle = ""
         }
+    }
+
+    static func clock(_ secs: Int) -> String {
+        let h = secs / 3600, m = secs / 60 % 60, s = secs % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
     }
 
     private func ended(_ code: Int32, _ reason: String) {

@@ -56,7 +56,14 @@ USER_SUNSHINE_FILE="$RUNTIME/user-sunshine"  # the user's own Sunshine units we 
 SUNSHINE_UNIT="tv-sunshine"
 SUNSHINE_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/sunshine"
 SUNSHINE_LOG="$SUNSHINE_DIR/sunshine.log"
-MOONLIGHT_APP="com.limelight.webos"
+# The TV's own tool, and Moonlight there: the webOS port on LG, Moonlight for Android TV
+case "${BEAM_TV_KIND:-lg}" in
+  androidtv) TV_TOOL=androidtv MOONLIGHT_APP="com.limelight" ;;
+  *)         TV_TOOL=lgtv MOONLIGHT_APP="com.limelight.webos" ;;
+esac
+# lgtv close goes back to what Beam opened Moonlight over; tv-screen puts that back itself
+CLOSE_HOME=()
+[[ $TV_TOOL == lgtv ]] && CLOSE_HOME=(--home)
 STREAM_APP="Desktop"   # the one app tv-screen gives Sunshine, which Moonlight opens by itself
 
 die() { echo "tv-screen: $*" >&2; exit 1; }
@@ -270,8 +277,8 @@ tv_sunshine_gone() { [[ $(systemctl --user show "$SUNSHINE_UNIT.service" -p Load
 stop_sunshine() {
   local which="${1:-all}" unit i
   # Sunshine takes ~10s to stop while a client is connected; disconnecting it first is instant
-  if stream_connected && is_lg; then
-    timeout 12 lgtv close --home "$MOONLIGHT_APP" >/dev/null 2>&1 || true
+  if stream_connected && tv_controllable; then
+    timeout 12 "$TV_TOOL" close "${CLOSE_HOME[@]}" "$MOONLIGHT_APP" >/dev/null 2>&1 || true
   fi
   if [[ $which != ours ]]; then
     for unit in "${USER_SUNSHINE_UNITS[@]}"; do
@@ -388,17 +395,26 @@ current_audio_mode() {
   fi
 }
 
+# Whether the TV's `status` output says it's on. Only its power line counts: an Android TV
+# also says what plays, and a title like "Standby Me" mustn't read as standby.
+status_says_on() {
+  local st="$1" power
+  [[ -n $st ]] || return 1
+  power="$(sed -n 's/^power:[[:space:]]*//p' <<<"$st" | head -n 1)"
+  [[ -n $power ]] || power="$st"
+  [[ ! $power =~ [Ss]tandby|[Ss]uspend|[Oo]ff$ ]]
+}
+
 ensure_tv_awake() {
-  [[ ${BEAM_TV_KIND:-lg} == lg ]] || return 0
-  command -v lgtv >/dev/null || return 0
+  tv_controllable || return 0
   local st end=$((SECONDS + 35))
-  st="$(lgtv status 2>/dev/null || true)"
-  if [[ -n $st && ! ($st =~ [Ss]tandby|[Ss]uspend|[Oo]ff$) ]]; then
+  st="$("$TV_TOOL" status 2>/dev/null || true)"
+  if status_says_on "$st"; then
     return 0
   fi
-  lgtv on >/dev/null 2>&1 || true
+  "$TV_TOOL" on >/dev/null 2>&1 || true
   echo "waiting for the TV..."
-  until st="$(lgtv status 2>/dev/null)" && [[ -n $st && ! ($st =~ [Ss]tandby|[Ss]uspend|[Oo]ff$) ]]; do
+  until st="$("$TV_TOOL" status 2>/dev/null)" && status_says_on "$st"; do
     if ((SECONDS >= end)); then
       echo "tv-screen: TV didn't answer yet; trying anyway" >&2
       return 0
@@ -407,16 +423,39 @@ ensure_tv_awake() {
   done
 }
 
-is_lg() { [[ ${BEAM_TV_KIND:-lg} == lg ]] && command -v lgtv >/dev/null; }
+# An LG or Android TV, whose tool can wake it and open Moonlight on it
+tv_controllable() {
+  case "${BEAM_TV_KIND:-lg}" in lg|androidtv) ;; *) return 1 ;; esac
+  command -v "$TV_TOOL" >/dev/null
+}
+
+# Moonlight on an Android TV. With network debugging it opens straight into the stream (its
+# launcher-shortcut activity, given Sunshine's ID); without, it opens and you pick the
+# computer. 0 when it's on its way into the stream, 1 when it's left to you (said why), 2
+# when it didn't open.
+open_android_moonlight() {
+  local uuid="$1" out
+  local -a host=()
+  if [[ -n $uuid ]]; then host=("$uuid" "$(stream_app_id)"); fi
+  if ! out="$(androidtv moonlight "${host[@]}" 2>&1)"; then
+    echo "${out##*$'\n'}"
+    echo "Install Moonlight on the TV from Google Play (Moonlight Game Streaming), then pair once at https://localhost:47990"
+    return 2
+  fi
+  [[ $out == *"into the stream"* ]] && return 0
+  echo "Moonlight opened on the TV: pick this computer, then Desktop (the first time, pair at https://localhost:47990)."
+  echo "With network debugging (beam tv adb setup) it goes straight into the stream."
+  return 1
+}
 
 # Open Moonlight on the TV straight into the stream. Moonlight only reads its launch
 # parameters when it starts, so one left open (on its "Offline" page after the last
 # stream, say) is closed first; one already streaming is left alone.
 launch_tv_moonlight() {
-  is_lg || return 0
+  tv_controllable || return 0
   ensure_tv_awake
   local fg uuid params=()
-  fg="$(lgtv foreground 2>/dev/null || true)"
+  fg="$("$TV_TOOL" foreground 2>/dev/null || true)"
   if [[ $fg == "$MOONLIGHT_APP" ]] && stream_connected; then
     echo "Moonlight is already streaming"
     return 0
@@ -424,18 +463,23 @@ launch_tv_moonlight() {
   if [[ -n $fg && $fg != "$MOONLIGHT_APP" ]]; then
     echo "$fg" >"$PREV_APP_FILE"
   fi
-  # webOS keeps apps running in the background after you switch away, so close Moonlight
-  # even when it isn't on screen; otherwise it comes back where it was, ignoring the params.
-  lgtv close --home "$MOONLIGHT_APP" >/dev/null 2>&1 || true
-  sleep 1
   uuid="$(sunshine_uuid)"
-  if [[ -n $uuid ]]; then
-    params=(--params "{\"host_uuid\": \"$uuid\", \"host_app_id\": $(stream_app_id)}")
-  fi
-  wait_sunshine_ready
-  if ! lgtv app "$MOONLIGHT_APP" "${params[@]}" >/dev/null 2>&1; then
-    echo "Install Moonlight on the TV with 'beam devmode gui', then pair once at https://localhost:47990"
-    return 0
+  if [[ $TV_TOOL == androidtv ]]; then
+    wait_sunshine_ready
+    open_android_moonlight "$uuid" || return 0
+  else
+    # webOS keeps apps running in the background after you switch away, so close Moonlight
+    # even when it isn't on screen; otherwise it comes back where it was, ignoring the params.
+    lgtv close --home "$MOONLIGHT_APP" >/dev/null 2>&1 || true
+    sleep 1
+    if [[ -n $uuid ]]; then
+      params=(--params "{\"host_uuid\": \"$uuid\", \"host_app_id\": $(stream_app_id)}")
+    fi
+    wait_sunshine_ready
+    if ! lgtv app "$MOONLIGHT_APP" "${params[@]}" >/dev/null 2>&1; then
+      echo "Install Moonlight on the TV with 'beam devmode gui', then pair once at https://localhost:47990"
+      return 0
+    fi
   fi
   if [[ -z $uuid ]]; then
     echo "Moonlight opened on the TV; pair it once at https://localhost:47990 and it will connect by itself after that"
@@ -454,14 +498,16 @@ launch_tv_moonlight() {
 
 # Put back what the TV showed before the stream, instead of leaving Moonlight's Offline page.
 restore_tv_app() {
-  is_lg || return 0
+  tv_controllable || return 0
   local fg prev=""
-  fg="$(timeout 12 lgtv foreground 2>/dev/null || true)"
+  fg="$(timeout 12 "$TV_TOOL" foreground 2>/dev/null || true)"
   [[ $fg == "$MOONLIGHT_APP" ]] || return 0
   [[ -f $PREV_APP_FILE ]] && prev="$(<"$PREV_APP_FILE")"
-  timeout 12 lgtv close --home "$MOONLIGHT_APP" >/dev/null 2>&1 || true
+  timeout 12 "$TV_TOOL" close "${CLOSE_HOME[@]}" "$MOONLIGHT_APP" >/dev/null 2>&1 || true
   if [[ -n $prev && $prev != "$MOONLIGHT_APP" ]]; then
-    timeout 12 lgtv app "$prev" >/dev/null 2>&1 || true
+    timeout 12 "$TV_TOOL" app "$prev" >/dev/null 2>&1 || true
+  elif [[ $TV_TOOL == androidtv ]]; then
+    timeout 12 androidtv key HOME >/dev/null 2>&1 || true
   fi
 }
 

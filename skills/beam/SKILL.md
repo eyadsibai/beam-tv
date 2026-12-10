@@ -49,9 +49,11 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 | Play a file, folder or link | `beam cast FILE-DIR-OR-URL...` (links go through yt-dlp) |
 | Play a movie or show from Jellyfin or Plex | `beam library search "title" --json`, pick an item, then `beam cast --library ID` (`--folder` too: the rest of that season). `beam library recent --json` lists what's new; `beam library list --json` the servers set up |
 | Pause / seek / next in what's cast | `beam cast pause`, `beam cast resume`, `beam seek 1:02:30`, `beam cast seek +30`, `beam cast next` |
-| What's playing | `beam status`, and `beam cast status --json` for a cast |
+| What's playing | `beam status`, and `beam cast status --json` for a cast; on an Android TV with network debugging, `beam tv playing --json` (title, state, position) |
+| Jump to 42:00 in what the TV app plays | `beam tv seek 42:00` (Android TV with network debugging; best effort, by fast-forward steps: if it says it fell short, tell the user where it got to) |
+| Screenshot of the TV | `beam tv shot FILE.png` (LG, or Android TV with network debugging) |
 | Movie night (a scene) | `beam <scene>` (names from `beam scenes`; read it first, see below) |
-| Use the TV as a second screen | `beam screen on` (Linux with Hyprland only; see below) |
+| Use the TV as a second screen | `beam screen on` (Linux with Hyprland, an LG or Android TV; see below) |
 
 For more on any tool: `beam --help`, `beam tv --help`, `beam cast --help`, `tv-screen --help`. The `--help` text is the reference; read it rather than guessing a flag.
 
@@ -59,7 +61,7 @@ For more on any tool: `beam --help`, `beam tv --help`, `beam cast --help`, `tv-s
 
 - **LG** (`kind: lg`): everything above, plus `notify "text"` (a toast on the TV), `screen off|on` (blank the panel, keep the sound), `shot FILE` (screenshot to a PNG), `open URL` (the TV browser).
 - **Samsung** (`samsung`): no `notify`, `screen`, `type` or `ytsearch`.
-- **Android TV / Google TV** (`androidtv`): no `notify`, `screen`, `shot`; also `next` and `prev`; `app` also takes a package name or a link. It can't list what's installed, so `app` knows only the names in `androidtv apps`, or a package name.
+- **Android TV / Google TV** (`androidtv`): no `notify` or `screen`; also `next` and `prev`; `app` also takes a package name or a link. With the TV's network debugging set up (`adb=1` on its line in `beam tvs --json`) it also has `shot FILE`, `apps` listing the apps on the TV's home screen (`app` then opens any of them by name), `playing --json`, `seek`, `close APP` and `type --adb`. Without it, plain `beam tv apps` still works and lists the apps Beam knows by name (Netflix, YouTube, ...), but `apps --json`, `shot`, `playing`, `seek`, `close` and `type --adb` say they need network debugging: tell the user it's optional and set up with `beam tv adb setup` (they run that: it needs someone at the TV).
 - **DLNA** (`dlna`): casting and volume only.
 - **HDMI-CEC** (`cec`, Linux only): the TV this computer is plugged into, through the HDMI cable, with no network. `on`, `off`, `status`, `vol up` / `vol down`, `mute` / `unmute`, `key`, `play` / `pause` / `stop` / `ff` / `rew` / `next` / `prev`, and `input`, which takes no number and switches the TV to this computer. When the TV has a linked Sonos, `beam vol 20` sets the Sonos as usual. Without one, `beam vol 20` needs an audio system (a soundbar or receiver on the HDMI chain) that reports its level; otherwise use `vol up` and `vol down`. No `app`, `youtube`, `type`, `cast` or `screen`. TVs take the keys they choose: if one doesn't react, say so rather than retry. `beam tv find` lists the CEC adapters.
 
@@ -71,10 +73,11 @@ These change more than the TV in front of the user, need a person, or can't be u
 
 - `beam forget NAME`: removes a TV and its pairing key.
 - `beam firewall` and `beam firewall remove`: change the firewall, with sudo.
-- `beam setup`, `beam tv pair`: interactive pairing, so the user runs them.
+- `beam setup`, `beam tv pair`, `beam tv adb setup|pair|connect|off`: pairing and the TV's developer settings, so the user runs them.
 - `beam library add` asks for a password or token, so the user runs it; `beam library remove NAME` forgets a server and its token.
 - `beam use NAME`, `beam link NAME`: change the saved default TV or speaker. For a one-off, use `-t` / `-s` instead.
 - `beam screen on|off|extend|mirror`: adds or removes a monitor and moves audio on the user's desktop.
+- `beam tv close APP`: stops an app on an Android TV, losing its place.
 - `beam menu install|remove`, `beam devmode set`: change the desktop or the TV's developer settings.
 - `beam tv off` when the user didn't ask for it, e.g. while tidying up after a scene.
 - A scene you haven't read. A scene is a file of `beam` commands (`~/.config/beam/scenes/NAME`): read it before running it, and any scene it runs in turn (a line that's just a scene's name), and if any of them holds a command on this list, ask first.

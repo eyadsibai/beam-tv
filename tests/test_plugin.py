@@ -80,6 +80,11 @@ class TranslationTest(unittest.TestCase):
         after = body[body.index("_screenActive ="):]
         self.assertNotIn("screenActive ?", after.replace("_screenActive", ""))
 
+    def test_the_tvs_title_carries_no_markup(self):
+        # Any app on the TV sets it, and it reaches the bar's tooltip, which reads rich text
+        qml = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
+        line = next(ln for ln in qml.splitlines() if "property string nowTitle" in ln)
+        self.assertIn('.replace(/</g, "‹").replace(/>/g, "›")', line)
     def test_optimistic_state_waits_for_the_action_to_start(self):
         # run() turns an action away while another runs; state set before it would
         # show, say, an active screen for the settle time with no command run
