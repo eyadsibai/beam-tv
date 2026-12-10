@@ -333,8 +333,10 @@ cmd_stop() {
     if kill -0 "$pid" 2>/dev/null; then kill -9 "$pid" 2>/dev/null || true; fi
     # what it started (netsimd, crash handlers): its session, when setsid gave it one
     pkill -s "$pid" 2>/dev/null || true
-    # and the watchdog it leaves to kill it later ("emulator -kill <pid> -sleep 20"), in its own session
-    pkill -f "emulator -kill $pid( |\$)" 2>/dev/null || true
+    # and the watchdog it leaves behind in its own session ("$EMULATOR -kill <qemu pid> -sleep 20"):
+    # only this cache's emulator binary, so another emulator on the machine is left alone
+    local re="^${EMULATOR//[^a-zA-Z0-9\/_-]/.} -kill [0-9]+ -sleep"
+    for _ in 1 2 3 4 5; do pkill -f "$re" 2>/dev/null || true; sleep 1; done
     say "stopped"
   else
     say "not running"
