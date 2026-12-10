@@ -81,6 +81,8 @@ header p{margin:2px 0 0;font-size:.85rem;color:var(--dim);white-space:nowrap;ove
   background:var(--raise);border:1px solid var(--red);color:var(--ink);padding:10px 14px;border-radius:12px;font-size:.9rem;
   box-shadow:0 8px 30px rgba(0,0,0,.5)}
 .muted{color:var(--dim);font-size:.9rem;text-align:center;margin:0}
+.sleep{display:flex;align-items:center;gap:10px;margin:0;font-size:.9rem}
+.sleep button{min-height:30px;font-size:.8rem;border-radius:999px;padding:0 12px}
 </style>
 </head>
 <body>
@@ -92,6 +94,9 @@ header p{margin:2px 0 0;font-size:.85rem;color:var(--dim);white-space:nowrap;ove
     </div>
     <button id="power" type="button" aria-label="Power">⏻</button>
   </header>
+
+  <p class="sleep" id="sleep" hidden><span id="sleep-text"></span>
+    <button type="button" id="sleep-cancel">Cancel</button></p>
 
   <div class="chips" id="tvs" hidden aria-label="TVs"></div>
 
@@ -219,6 +224,12 @@ function render(s) {
   $("dot").className = "dot" + (on ? " live" : "");
   $("tv-state").textContent = s.error ? s.error : !tv.reachable ? "Not answering" : on ? ["On", tv.app].filter(Boolean).join(" · ") : "Off";
   $("power").className = on ? "on" : "";
+  // The sleep timer (beam tv off --in 45m), while one runs
+  // (from sleep_at, the deadline itself: sleep_in was sampled before the TV answered)
+  const sleepAt = tv.sleep_at ? Date.parse(tv.sleep_at) : NaN;
+  const sleepIn = !isNaN(sleepAt) ? (sleepAt - Date.now()) / 1000 : typeof tv.sleep_in === "number" ? tv.sleep_in : null;
+  $("sleep").hidden = sleepIn === null;
+  if (sleepIn !== null) $("sleep-text").textContent = `☾ Off in ${Math.max(1, Math.ceil(sleepIn / 60))} min`;
 
   // TVs: a switcher unless the page is pinned to one (beam -t TV web)
   const tvs = s.tvs || [], tvBox = $("tvs");
@@ -291,6 +302,7 @@ $("power").addEventListener("click", () => {
   $("tv-state").textContent = on ? "Turning on…" : "Turning off…";
   act("power", { on });
 });
+$("sleep-cancel").addEventListener("click", () => { $("sleep").hidden = true; act("sleep", { cancel: true }); });
 $("mute").addEventListener("click", () => {
   const tv = (state && state.tv) || {}, sonos = (state && state.sonos) || {};
   const muted = sonos.host && sonos.reachable ? sonos.muted : tv.muted;

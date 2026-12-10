@@ -125,6 +125,12 @@ class Completions(unittest.TestCase):
         self.assertEqual(complete("beam -t kitchen tv "), CHROMECAST)
         self.assertEqual(complete("beam -t kitchen tv vol "), {"up", "down"})
         self.assertLessEqual({"VOLUMEUP", "VOLUMEDOWN"}, complete("beam tv key VOL"))
+        # The sleep timer: beam tv off --in <time> | --cancel, on a TV beam can turn off
+        self.assertEqual(complete("beam tv off --"), {"--in", "--cancel"})
+        self.assertEqual(complete("beam -t living_room tv off --"), {"--in", "--cancel"})
+        self.assertLessEqual({"45m", "1h30m"}, complete("beam tv off --in "))
+        self.assertFalse(complete("beam -t box tv off --"))
+        self.assertFalse(complete("lgtv off --"))
         # Over HDMI-CEC: cectv's commands and keys, and no apps
         got = complete("beam -t desk tv ")
         self.assertLessEqual(self.subs["cectv"], got)
