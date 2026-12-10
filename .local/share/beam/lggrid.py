@@ -153,14 +153,22 @@ def _read_ppms(out, frames):
     except (OSError, ValueError):
         return
     finally:
+        with contextlib.suppress(OSError):
+            out.close()
         frames.put(None)
+
+
+def _read_errors(err, errors):
+    """Gather one ffmpeg's stderr lines on errors, till it ends."""
+    with contextlib.suppress(OSError, ValueError), err:
+        errors.extend(err)
 
 
 class FrameDecoder:
     """One ffmpeg kept running for a run of screenshots (typing on a grid, peek), so its
     start-up (about 65 ms) is paid once rather than for every picture.
 
-    ffmpeg holds a JPEG back until a few more have come in after it (two, with ffmpeg 9):
+    ffmpeg holds a JPEG back until a few more have come in after it (two, with 6.1 to 9.1):
     each picture is sent with copies of itself behind it, and the copies' frames are
     skipped. How many copies are needed is learned as it goes. All of a run's pictures
     must be one size, as ffmpeg scales them all to the first one's: a picture of another
@@ -208,8 +216,9 @@ class FrameDecoder:
         self._sent = self._got = 0
         self._frames = queue.Queue()
         self._errors = []
+        # Read as ffmpeg writes, so it never stalls on a full pipe while it's being written to
         threading.Thread(target=_read_ppms, args=(proc.stdout, self._frames), daemon=True).start()
-        threading.Thread(target=lambda: self._errors.extend(proc.stderr), daemon=True).start()
+        threading.Thread(target=_read_errors, args=(proc.stderr, self._errors), daemon=True).start()
 
     def _stop(self):
         proc, self._proc = self._proc, None
@@ -220,9 +229,8 @@ class FrameDecoder:
             proc.wait(2)
         except subprocess.TimeoutExpired:
             pass
-        for f in (proc.stdin, proc.stdout, proc.stderr):
-            with contextlib.suppress(OSError, ValueError):
-                f.close()
+        with contextlib.suppress(OSError, ValueError):
+            proc.stdin.close()  # (its stdout and stderr are closed by their readers, at their end)
 
     def decode(self, data):
         if self._closed:
