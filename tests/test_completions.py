@@ -130,6 +130,7 @@ class Completions(unittest.TestCase):
         self.assertEqual(complete("beam -t living_room tv off --"), {"--in", "--cancel"})
         self.assertLessEqual({"45m", "1h30m"}, complete("beam tv off --in "))
         self.assertFalse(complete("beam -t box tv off --"))
+        self.assertFalse(complete("beam -t kitchen tv off --"))  # a Chromecast can't be turned off either
         self.assertFalse(complete("lgtv off --"))
         # Over HDMI-CEC: cectv's commands and keys, and no apps
         got = complete("beam -t desk tv ")
