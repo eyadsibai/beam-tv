@@ -391,16 +391,26 @@ current_audio_mode() {
   fi
 }
 
+# Whether the TV's `status` output says it's on. Only its power line counts: an Android TV
+# also says what plays, and a title like "Standby Me" mustn't read as standby.
+status_says_on() {
+  local st="$1" power
+  [[ -n $st ]] || return 1
+  power="$(sed -n 's/^power:[[:space:]]*//p' <<<"$st" | head -n 1)"
+  [[ -n $power ]] || power="$st"
+  [[ ! $power =~ [Ss]tandby|[Ss]uspend|[Oo]ff$ ]]
+}
+
 ensure_tv_awake() {
   tv_controllable || return 0
   local st end=$((SECONDS + 35))
   st="$("$TV_TOOL" status 2>/dev/null || true)"
-  if [[ -n $st && ! ($st =~ [Ss]tandby|[Ss]uspend|[Oo]ff$) ]]; then
+  if status_says_on "$st"; then
     return 0
   fi
   "$TV_TOOL" on >/dev/null 2>&1 || true
   echo "waiting for the TV..."
-  until st="$("$TV_TOOL" status 2>/dev/null)" && [[ -n $st && ! ($st =~ [Ss]tandby|[Ss]uspend|[Oo]ff$) ]]; do
+  until st="$("$TV_TOOL" status 2>/dev/null)" && status_says_on "$st"; do
     if ((SECONDS >= end)); then
       echo "tv-screen: TV didn't answer yet; trying anyway" >&2
       return 0

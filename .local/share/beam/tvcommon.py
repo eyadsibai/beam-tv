@@ -508,7 +508,8 @@ def save_tv_conf(kind, host=None, mac=None):
 
 def set_tv_fields(kind, **fields):
     """Set fields on the current `kind` TV's line (adb=1, say); None or "" removes one.
-    False when the current TV isn't a `kind` TV."""
+    False when the current TV isn't a `kind` TV; ReadOnlyConfig when a read-only config
+    itself sets one of them otherwise."""
     try:
         tv = resolve_tv()
     except LookupError:
@@ -520,9 +521,24 @@ def set_tv_fields(kind, **fields):
             raise ValueError(f"not a field Beam keeps on a TV's line: {k!r}")
         if v is not None and not re.fullmatch(r"[\w.:-]*", str(v)):
             raise ValueError(f"not a value for {k}: {v!r}")
+    key = TV_PREFIX + tv["name"]
+    if not config_writable():
+        # The learned file can't take away (or change) what the read-only config says
+        fixed = parse_tv(read_settings(config_file()).get(key, ""))
+        clash = [k for k, v in fields.items() if k in fixed and fixed[k] != (str(v) if v else "")]
+        if clash:
+            raise ReadOnlyConfig(f"your config ({config_file()}) is read-only (e.g. managed by home-manager) and "
+                                 f"sets {', '.join(c + '=' + fixed[c] for c in clash)} on {key}; edit it there")
     new = {k: v for k, v in (tv | {k: (str(v) if v else "") for k, v in fields.items()}).items() if v}
     if new != tv:
         save_tv(tv["name"], new)
+    if config_writable():
+        # settings() adds a learned copy of the line's fields under the config's, so a field
+        # removed here must go from there too, or it comes back
+        old = read_settings(learned_file()).get(key)
+        gone = [k for k, v in fields.items() if not v]
+        if old and any(k in parse_tv(old) for k in gone):
+            _write_setting(learned_file(), key, format_tv({k: v for k, v in parse_tv(old).items() if k not in gone}))
     return True
 
 

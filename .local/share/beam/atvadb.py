@@ -212,6 +212,11 @@ class Device:
         """Run one command in the TV's shell, each word quoted; its output as text."""
         return text_of(self._adb(["shell", quote(words)], timeout).stdout)
 
+    def shell_both(self, *words, timeout=None):
+        """shell(), but (stdout, stderr): some commands report failure only on stderr."""
+        r = self._adb(["shell", quote(words)], timeout)
+        return text_of(r.stdout), text_of(r.stderr)
+
     def exec_out(self, *words, timeout=None):
         """A command's raw bytes (exec-out: no terminal, so binary output comes through as is)."""
         return self._adb(["exec-out", quote(words)], timeout, binary_out=True).stdout or b""
@@ -289,7 +294,9 @@ def label_for(pkg, known):
 
 # ---------- what's playing ----------
 
-_RECORD = re.compile(r"^(\s*)(\S+) (\S+)/(.*) \(userId=(-?\d+)\)\s*$")
+# MediaSessionRecord.dump: "<tag> <package>/<tag> (userId=N)". An app picks the tag, and it
+# may hold spaces ("My Player"), so the same tag on both sides marks where the package is.
+_RECORD = re.compile(r"^(\s*)(.+?) ([A-Za-z][\w.]*)/\2 \(userId=(-?\d+)\)\s*$")
 
 
 def _num(text, key, cast=float):
@@ -333,8 +340,8 @@ def parse_media_sessions(text):
     sessions, cur = [], None
     for line in text_of(text).splitlines():
         m = _RECORD.match(line)
-        if m and "=" not in m.group(2):
-            cur = {"package": m.group(3), "tag": m.group(4), "active": False, "state": 0, "position": 0,
+        if m:
+            cur = {"package": m.group(3), "tag": m.group(2).strip(), "active": False, "state": 0, "position": 0,
                    "speed": 0.0, "updated": 0, "title": "", "subtitle": ""}
             if PACKAGE_RE.fullmatch(cur["package"]):
                 sessions.append(cur)
@@ -400,10 +407,15 @@ def media_key(dev, key):
         dev.shell("input", "keyevent", "KEYCODE_" + code)
 
 
-def seek(dev, target, tolerance=6, rounds=4, max_steps=40, sleep=time.sleep):
+SEEK_TOLERANCE = 6  # seconds: close enough
+
+
+def seek(dev, target, tolerance=SEEK_TOLERANCE, rounds=4, max_steps=40, sleep=time.sleep):
     """Step the app that plays toward target seconds with fast-forward and rewind, checking
-    where it lands after each round (apps jump 10 to 30 seconds a step). The position it
-    ended at; AdbError if nothing plays or the app doesn't move."""
+    where it lands after each round (apps jump 10 to 30 seconds a step). Best effort and
+    bounded: at most `rounds` rounds of at most `max_steps` presses, so a long way with small
+    steps can end short; the caller compares. The position it ended at; AdbError if nothing
+    plays or the app doesn't move."""
     playing = now_playing(dev)
     if not playing:
         raise AdbError("nothing is playing that says where it is")
@@ -473,10 +485,12 @@ def is_installed(dev, pkg):
 
 def input_text(dev, text):
     """Type into the field with focus, as key presses (`input text`). It types ASCII only,
-    and reads %s as a space (so that's how spaces go, and a typed "%s" can't)."""
+    and reads %s as a space, so that's how spaces go; a "%s" the user typed is split
+    between two calls ("%", then "s..."), so it can't turn into a space."""
     if not text or not all(" " <= c <= "~" for c in text):
         raise AdbError("typing over adb takes plain ASCII letters, digits and punctuation only")
-    dev.shell("input", "text", text.replace(" ", "%s"))
+    for part in re.split(r"(?<=%)(?=s)", text):
+        dev.shell("input", "text", part.replace(" ", "%s"))
 
 
 def press(dev, keycode):
@@ -496,7 +510,10 @@ def open_moonlight(dev, host_uuid, app_id, app_name="Desktop"):
     (ShortcutTrampoline, extras UUID, AppId and AppName: moonlight-android's AppView and Game)."""
     if not re.fullmatch(r"[0-9A-Fa-f-]{8,64}", host_uuid or "") or not re.fullmatch(r"\d{1,10}", str(app_id)):
         raise AdbError("Moonlight needs the host's ID and the app's number")
-    out = dev.shell("am", "start", "-n", f"{MOONLIGHT}/.ShortcutTrampoline", "--es", "UUID", host_uuid,
-                    "--es", "AppId", str(app_id), "--es", "AppName", app_name)
-    if re.search(r"^Error", out, re.M):
-        raise AdbError(f"Moonlight didn't open: {out.strip().splitlines()[-1]}")
+    out, err = dev.shell_both("am", "start", "-n", f"{MOONLIGHT}/.ShortcutTrampoline", "--es", "UUID", host_uuid,
+                              "--es", "AppId", str(app_id), "--es", "AppName", app_name)
+    # am start writes a refused launch ("Error: Activity class ... does not exist") to stderr,
+    # and still exits 0 on some versions
+    said = "\n".join(x for x in (out, err) if x.strip())
+    if re.search(r"^(Error|Exception|java\.lang\.)", said, re.M):
+        raise AdbError(f"Moonlight didn't open: {said.strip().splitlines()[-1]}")

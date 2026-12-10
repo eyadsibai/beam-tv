@@ -265,6 +265,9 @@ if args[:1] == ["-s"]:
     if cmd == "pm list packages -3":
         print(read("packages"), end="")
         sys.exit(0)
+    if cmd.startswith("am start "):
+        sys.stderr.write(read("am_start_err"))
+        sys.exit(0)                     # am start exits 0 even when it refuses
     if cmd.startswith("pm path "):
         if read("installed"):
             print("package:/data/app/com.limelight-1/base.apk")
@@ -374,6 +377,14 @@ class Parsing(unittest.TestCase):
         self.assertEqual(now["position"], 1834)  # paused: not counted on
         self.assertEqual((now["title"], now["subtitle"]), ("Stranger Things, Chapter One: The Vanishing", "Season 1"))
 
+    def test_a_session_tag_with_spaces(self):
+        # The app names its session; "My Player com.example.player/My Player (userId=0)"
+        dump = DUMP_13.replace("NetflixMediaSession", "My Player")
+        sessions = atvadb.parse_media_sessions(dump)
+        self.assertEqual([(s["package"], s["tag"], s["active"]) for s in sessions],
+                         [("com.netflix.ninja", "My Player", True)])
+        self.assertEqual(atvadb.now_playing_from(UPTIME + dump)["position"], 1834)
+
     def test_titles_lose_control_characters(self):
         # An app sets its own title: an escape sequence in it mustn't reach a terminal
         self.assertEqual(atvadb.parse_description("\x1b]0;pwned\x07Evil\x1b[2J, Artist\r, null"),
@@ -461,6 +472,13 @@ class Calls(StubAdb):
             atvadb.Device(TV, timeout=0.5).connect()
         self.assertIn("didn't finish", str(cm.exception))
 
+    def test_a_typed_percent_s_stays_itself(self):
+        # input text reads %s as a space; a literal one goes in two calls so it can't
+        dev = self.dev()
+        atvadb.input_text(dev, "50%s off% now")
+        self.assertEqual([c[-1] for c in self.calls() if c[-1].startswith("input")],
+                         ["input text 50%", "input text s%soff%%snow"])  # Android: "50%" + "s off% now"
+
     def test_every_call_is_an_argv_with_one_quoted_shell_command(self):
         dev = self.dev()
         atvadb.input_text(dev, "a b; reboot")
@@ -530,6 +548,14 @@ class Calls(StubAdb):
         for uuid, app in (("x; reboot", 1), ("8D2F5E6A-1B2C", "1; reboot")):
             with self.assertRaises(atvadb.AdbError):
                 atvadb.open_moonlight(dev, uuid, app)
+
+    def test_moonlight_refused_on_stderr(self):
+        # Android 13's am start: the refusal on stderr, exit status 0
+        self.put("am_start_err", "Starting: Intent { cmp=com.limelight/.ShortcutTrampoline }\n"
+                                 "Error: Activity class {com.limelight/com.limelight.ShortcutTrampoline} does not exist.\n")
+        with self.assertRaises(atvadb.AdbError) as cm:
+            atvadb.open_moonlight(self.dev(), "8D2F5E6A-1B2C-4D3E-9F00-112233445566", 1234)
+        self.assertIn("does not exist", str(cm.exception))
 
 
 class FakeRemote:
@@ -689,6 +715,11 @@ class Commands(StubAdb):
             self.assertEqual(self.run_sync(androidtv.cmd_seek, ["+60"]).strip(), "2:40")
         with self.assertRaises(SystemExit):
             self.run_sync(androidtv.cmd_seek, ["soon"])
+        # 10-second steps, an hour away: the bounded stepping falls short, and says so
+        self.put("position", "0")
+        with mock.patch.object(androidtv.atvadb.time, "sleep"), self.assertRaises(SystemExit) as cm:
+            self.run_sync(androidtv.cmd_seek, ["1:20:00"])
+        self.assertIn("not 1:20:00", str(cm.exception.code))
         self.assertEqual(androidtv.parse_clock("1:02:03"), 3723)
         self.assertEqual(androidtv.parse_clock("-30"), "-30")
 
@@ -826,6 +857,33 @@ class Fields(unittest.TestCase):
             with self.assertRaises(ValueError):
                 tvcommon.set_tv_fields("androidtv", **bad)
 
+    def test_a_removed_field_doesnt_come_back_from_the_learned_file(self):
+        # The line was learned while the config was read-only; now the config takes it
+        learned = pathlib.Path(self.tmp.name, "s", "beam", "learned")
+        learned.parent.mkdir(parents=True)
+        learned.write_text(f'BEAM_TV_bedroom="androidtv {TV} adb=1 adbport=41234"\n')
+        self.assertEqual(tvcommon.tv_conf("androidtv").get("adb"), "1")
+        tvcommon.set_tv_fields("androidtv", adb=None, adbport=None)
+        self.assertNotIn("adb", tvcommon.tv_conf("androidtv"))
+        self.assertNotIn("adbport", tvcommon.tv_conf("androidtv"))
+        self.assertEqual(tvcommon.tvs()["bedroom"]["sonos"], "arc")
+
+    def test_a_read_only_config_that_sets_it_says_so(self):
+        conf = pathlib.Path(self.tmp.name, "c", "beam", "config")
+        conf.write_text(f'BEAM_TV_bedroom="androidtv {TV} adb=1"\n')
+        with mock.patch.object(tvcommon, "config_writable", return_value=False):
+            with self.assertRaises(tvcommon.ReadOnlyConfig) as cm:
+                tvcommon.set_tv_fields("androidtv", adb=None)
+            self.assertIn("adb=1 on BEAM_TV_bedroom", str(cm.exception))
+            self.assertTrue(tvcommon.set_tv_fields("androidtv", adb="1", adbport=41234))  # adds, changes nothing set
+            self.assertEqual(tvcommon.tv_conf("androidtv")["adbport"], "41234")
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+                androidtv.cmd_adb(["off"])
+        self.assertIn("read-only", str(cm.exception.code))
+        self.assertNotIn("no longer", out.getvalue())
+        self.assertEqual(tvcommon.tv_conf("androidtv").get("adb"), "1")
+
 
 class BeamStatusJson(unittest.TestCase):
     """beam status --json carries what plays when the TV's status says (androidtv with ADB)."""
@@ -864,7 +922,7 @@ class BeamStatusJson(unittest.TestCase):
 class TvScreenOnAndroidTv(unittest.TestCase):
     """tv-screen's Moonlight steps for an Android TV, run alone with a fake androidtv."""
 
-    FNS = ["tv_controllable", "ensure_tv_awake", "open_android_moonlight", "launch_tv_moonlight", "restore_tv_app"]
+    FNS = ["tv_controllable", "status_says_on", "ensure_tv_awake", "open_android_moonlight", "launch_tv_moonlight", "restore_tv_app"]
 
     def run_fns(self, body, androidtv_sh, connected=True):
         with tempfile.TemporaryDirectory() as tmp:
@@ -907,6 +965,14 @@ class TvScreenOnAndroidTv(unittest.TestCase):
         r, _, _ = self.run_fns("launch_tv_moonlight\n", sh, connected=False)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("Google Play", r.stdout)
+
+    def test_a_title_doesnt_read_as_standby(self):
+        sh = ('case $1 in status) printf "power:   Active\\ntitle:   Standby Me\\nstate:   playing\\n" ;; esac\n')
+        r, log, _ = self.run_fns("ensure_tv_awake\n", sh)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("on", log)                    # it's on: no wake, no 35-second wait
+        r, log, _ = self.run_fns("status_says_on \"$(printf 'power:   Standby\\ntitle: x')\" || echo off\n", "")
+        self.assertIn("off", r.stdout)
 
     def test_off_puts_back_the_app(self):
         sh = self.TV_SH.replace("echo com.netflix.ninja", "echo com.limelight")

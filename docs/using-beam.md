@@ -99,7 +99,7 @@ An Android TV works without anything extra: power, keys, apps, typing and YouTub
 | Screenshots, and a window that follows the screen | `beam tv shot`, `beam tv peek` |
 | Every app installed, and any of them by name | `beam tv apps`, `beam tv app jellyfin` |
 | What's playing in any app that says (YouTube, Netflix, Plex, Spotify, ...): title, state and position | `beam tv playing`, `beam status`, the remote's playbar |
-| Jumping in what's playing | `beam tv seek 1:20:00`, `beam tv seek +60` |
+| Jumping in what's playing | `beam tv seek +60`, `beam tv seek 42:00` |
 | Typing into a field the remote's keyboard misses | `beam tv type --adb "text"` (it falls back by itself) |
 | Moonlight straight into the stream | `beam screen` ([wireless screen](wireless-screen.md#android-tv)) |
 | Stopping an app | `beam tv close netflix` |
@@ -108,14 +108,14 @@ To turn it on:
 
 1. On the TV, open **Settings > System > About** (on some TVs, *Device Preferences > About*) and press OK on **Android TV OS build** (or *Build*) seven times, until it says you're a developer.
 2. In **Settings > System > Developer options**, turn on **USB debugging**, then **Wireless debugging** if it's there (Android 11 and newer: Google TV Streamer, recent Sony and TCL sets) or **Network debugging** (Android 9 and 10, Nvidia Shield). A Chromecast with Google TV needs only USB debugging.
-3. Run `beam tv adb setup`. With Wireless debugging, choose *Pair device with pairing code* on the TV and type the port and the 6-digit code it shows (`beam tv adb pair <port> <code>` does the same without questions). Otherwise Beam connects on port 5555 and the TV asks **Allow USB debugging?**: tick *Always allow from this computer* and choose OK.
+3. Run `beam tv adb setup`. With Wireless debugging, choose *Pair device with pairing code* on the TV and type the port and the 6-digit code it shows. Then Beam needs the *connection* port, which is another one: the one after the address under *IP address & Port* on the Wireless debugging screen. It finds it by itself on most networks, and asks when it can't. `beam tv adb pair <pairing port> <code>` does the pairing without questions; if it then says to connect, run `beam tv adb connect <connection port>`. Otherwise Beam connects on port 5555 and the TV asks **Allow USB debugging?**: tick *Always allow from this computer* and choose OK.
 
 It needs `adb`, from Android's platform-tools ([install](install.md#what-you-need)). Beam saves `adb=1` on the TV's line in the config; adb keeps its own key in `~/.android`, and nothing else is stored. `beam tv adb status` checks it, and `beam tv adb off` stops Beam using it (turn it off on the TV too if nothing else needs it: anyone on your network who gets the TV to accept their computer can control it this way).
 
 What to expect:
 
 - **Positions without a length.** Android tells which app plays what and where, but not how long it is, so the remote shows the title and the position, without a seek bar.
-- **Seeking steps.** Android has no command to jump to a time, so `beam tv seek` presses fast-forward or rewind, checks where the app landed, and repeats; it gets within a few seconds. An app that doesn't skip with those keys can't be sought this way, and Beam says so.
+- **Seeking steps.** Android has no command to jump to a time, so `beam tv seek` presses fast-forward or rewind, checks where the app landed, and repeats, a few rounds at most. That's best effort: it gets within a few seconds of a nearby time, but an app that jumps 10 seconds a press can't cross an hour this way, so a long jump may end short; Beam then says where it got to (run it again, or seek in the app). An app that doesn't skip with those keys can't be sought this way, and Beam says so.
 - **App names.** Android only gives app names to programs on the TV, so Beam names the apps it knows (Netflix, Plex, ...) and makes the rest from the package (`com.hbo.hbonow` is "Hbonow"); `beam tv apps` lists both.
 - **Typing over adb** takes plain ASCII; other text goes through the remote's keyboard path.
 - **Notifications** (`notify`) stay LG's: Android TV shows no pop-up for a notification posted from outside an app, and Beam installs nothing on the TV.

@@ -67,6 +67,7 @@ from outside an app), screen on/off, gridtype. Works on the current TV in ~/.con
 ANDROIDTV_HOST overrides the address (ADB stays with the configured TV).
 """
 import asyncio
+import contextlib
 import json
 import logging
 import math
@@ -216,7 +217,8 @@ def adb_device(what="this", need=True):
             if not port or port == dev.port:
                 raise
             dev = atvadb.Device(conf["host"], port).connect()
-            tvcommon.set_tv_fields("androidtv", adbport=None if port == atvadb.DEFAULT_PORT else port)
+            with contextlib.suppress(tvcommon.ReadOnlyConfig):  # found again next time, then
+                tvcommon.set_tv_fields("androidtv", adbport=None if port == atvadb.DEFAULT_PORT else port)
             return dev
     except atvadb.AdbError as e:
         if need:
@@ -814,6 +816,8 @@ ADB_HELP = """androidtv adb [status|setup|pair|connect|off]   network debugging 
   androidtv adb pair [<ip>:]<port> <code>
                                   Android 11+ Wireless debugging: pair with the port and the
                                   6-digit code "Pair device with pairing code" shows, then connect
+                                  (on the connection port, found by itself or asked for; without
+                                  a terminal to ask, run adb connect <port> next)
   androidtv adb connect [port]    connect (5555 for Network debugging; Wireless debugging shows
                                   its own port under "IP address & Port") and save adb=1
   androidtv adb off               stop using it for this TV (turn it off on the TV too)
@@ -863,7 +867,10 @@ def finish_adb(host, port, wait=60):
             time.sleep(2)
         except atvadb.AdbError as e:
             die(str(e))
-    tvcommon.set_tv_fields("androidtv", adb="1", adbport=None if port == atvadb.DEFAULT_PORT else port)
+    try:
+        tvcommon.set_tv_fields("androidtv", adb="1", adbport=None if port == atvadb.DEFAULT_PORT else port)
+    except tvcommon.ReadOnlyConfig as e:
+        die(f"adb answers, but Beam can't save it: {e}")
     print(f"network debugging is set up ({dev.serial}). Now: beam tv shot, beam tv peek, beam tv apps, "
           "beam tv playing, beam tv seek")
     return dev
@@ -896,12 +903,15 @@ def cmd_adb(args):
         return
     if sub == "off":
         conf = adb_conf()
+        try:
+            tvcommon.set_tv_fields("androidtv", adb=None, adbport=None)
+        except tvcommon.ReadOnlyConfig as e:
+            die(str(e))
         if conf and atvadb.binary():
             try:
                 atvadb.Device(conf["host"], conf.get("adbport") or atvadb.DEFAULT_PORT).disconnect()
             except atvadb.AdbError:
                 pass
-        tvcommon.set_tv_fields("androidtv", adb=None, adbport=None)
         print("Beam no longer uses network debugging on this TV; turn it off on the TV too "
               "(Developer options), if nothing else uses it")
         return
@@ -1121,7 +1131,12 @@ def cmd_seek(args):
             if not p:
                 die("nothing is playing that says where it is")
             target = max(0, p["position"] + int(target))
-        print(clock(atvadb.seek(dev, target)))
+        landed = atvadb.seek(dev, target)
+        print(clock(landed))
+        if abs(landed - target) > atvadb.SEEK_TOLERANCE:
+            # Stepping is bounded (a few rounds of fast-forward or rewind), so a long way can fall short
+            sys.exit(f"androidtv: got to {clock(landed)}, not {clock(target)}: the app jumps too little "
+                     "for that distance; seek again, or seek in the app")
     except atvadb.AdbError as e:
         die(str(e))
 

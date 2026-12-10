@@ -46,7 +46,7 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 | Play a file, folder or link | `beam cast FILE-DIR-OR-URL...` (links go through yt-dlp) |
 | Pause / seek / next in what's cast | `beam cast pause`, `beam cast resume`, `beam seek 1:02:30`, `beam cast seek +30`, `beam cast next` |
 | What's playing | `beam status`, and `beam cast status --json` for a cast; on an Android TV with network debugging, `beam tv playing --json` (title, state, position) |
-| Jump to 1:20:00 in what the TV app plays | `beam tv seek 1:20:00` (Android TV with network debugging) |
+| Jump to 42:00 in what the TV app plays | `beam tv seek 42:00` (Android TV with network debugging; best effort, by fast-forward steps: if it says it fell short, tell the user where it got to) |
 | Screenshot of the TV | `beam tv shot FILE.png` (LG, or Android TV with network debugging) |
 | Movie night (a scene) | `beam <scene>` (names from `beam scenes`; read it first, see below) |
 | Use the TV as a second screen | `beam screen on` (Linux with Hyprland, an LG or Android TV; see below) |
