@@ -405,7 +405,7 @@ cmd_pair_code() {
   die "no pairing code on the screen (is a pairing running? see: $0 adb shell uiautomator dump --windows)"
 }
 
-usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,11p;/^# Settings/,/^[^#]/{/^#/p;}' "$0" | sed 's/^# \{0,1\}//'; }
 
 case "${1:-}" in
   start) shift; cmd_start "$@" ;;

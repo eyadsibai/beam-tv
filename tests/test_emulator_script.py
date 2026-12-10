@@ -42,5 +42,19 @@ class ChecksumTests(unittest.TestCase):
         self.assertIn("no sha1sum or shasum", r.stderr)
 
 
+@unittest.skipUnless(shutil.which("bash"), "needs bash")
+class HelpTests(unittest.TestCase):
+    def test_help_lists_the_commands_and_the_settings(self):
+        out = subprocess.run([shutil.which("bash"), str(SCRIPT), "--help"], capture_output=True, text=True,
+                             check=True, env={**os.environ, "HOME": tempfile.gettempdir()}).stdout
+        self.assertIn("android-tv-emulator pair-code", out)
+        names = [ln.split("=")[0].strip("# ") for ln in SCRIPT.read_text().splitlines()
+                 if ln.startswith("#   BEAM_ATV_")]
+        self.assertGreater(len(names), 5)
+        for name in names:
+            self.assertIn(name, out)
+        self.assertNotIn("set -euo", out)
+
+
 if __name__ == "__main__":
     unittest.main()

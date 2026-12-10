@@ -41,7 +41,7 @@ Before opening a PR, also run `uvx ruff check .local/bin/{androidtv,cast,cectv,d
 
 ```sh
 scripts/android-tv-emulator start            # add --headless for no window; prints the config line
-BEAM_EMULATOR=1 python3 -m pytest -v tests/emulator
+BEAM_EMULATOR=1 uvx --with pytest pytest -v tests/emulator
 scripts/android-tv-emulator stop
 ```
 

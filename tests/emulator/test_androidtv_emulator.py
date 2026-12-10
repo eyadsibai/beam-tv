@@ -31,6 +31,11 @@ def run(argv, env, timeout=60, input=None, check=True):
     return p
 
 
+class PollTimeout(AssertionError):
+    """wait_until ran out of time: what wait_until_or_none turns into None. A command that
+    fails on the way (run's AssertionError) isn't one, and still fails the test."""
+
+
 def wait_until(what, fn, timeout=20, every=0.5):
     """Poll fn() until it returns something truthy; fail naming `what` and the last value."""
     end, last = time.monotonic() + timeout, None
@@ -39,7 +44,7 @@ def wait_until(what, fn, timeout=20, every=0.5):
         if last:
             return last
         time.sleep(every)
-    raise AssertionError(f"timed out waiting for {what} (last: {last!r})")
+    raise PollTimeout(f"timed out waiting for {what} (last: {last!r})")
 
 
 @pytest.fixture(scope="session")
@@ -53,13 +58,14 @@ def env():
     (base / "config" / "beam" / "config").write_text(f"BEAM_TV=emulator\n{line}\n")
     stubs = base / "stubs"
     stubs.mkdir()
-    # beam status asks tv-screen too; it mustn't touch this machine's displays
+    # beam status asks tv-screen too; it mustn't touch this machine's displays, so the stub
+    # comes before BIN (which has the real tv-screen) on PATH
     (stubs / "tv-screen").write_text("#!/bin/sh\necho '{}'\n")
     (stubs / "tv-screen").chmod(0o755)
     e = {k: v for k, v in os.environ.items()
          if k not in ("BEAM_TV", "ANDROIDTV_HOST", "BEAM_SONOS", "CAST_HOST")}
     e |= {"XDG_CONFIG_HOME": str(base / "config"), "XDG_STATE_HOME": str(base / "state"),
-          "PATH": f"{BIN}:{stubs}:{os.environ['PATH']}"}
+          "PATH": f"{stubs}:{BIN}:{os.environ['PATH']}"}
     yield e
     shutil.rmtree(base, ignore_errors=True)
 
@@ -262,7 +268,7 @@ def test_an_app_the_tv_cant_open(paired):
 def wait_until_or_none(fn, timeout=20, every=2):
     try:
         return wait_until("it", fn, timeout=timeout, every=every)
-    except AssertionError:
+    except PollTimeout:
         return None
 
 

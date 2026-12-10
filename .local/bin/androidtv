@@ -216,6 +216,7 @@ class TV:
         self.host = h or host()
         self.r = None
         self.pressed = False
+        self.launched = None  # (link, what) of the last launch, to fail on a refusal that comes late
 
     async def __aenter__(self):
         from androidtvremote2 import CannotConnect, ConnectionClosed, InvalidAuth
@@ -241,22 +242,40 @@ class TV:
         # something closes at once.
         await asyncio.sleep(0.6 if self.pressed else 0.05)
         self.r.disconnect()
+        # a launch refusal that came after launch() stopped waiting still fails the command,
+        # unless something else is already failing it
+        refused = self.launched and exc[0] is None and self.refused()
         for err in DEVICE_ERRORS.seen:
             print(f"androidtv: the TV reported an error: {err}", file=sys.stderr)
         DEVICE_ERRORS.seen.clear()
+        if refused:
+            self.fail_launch(*self.launched)
+
+    @staticmethod
+    def refused():
+        """Has the TV said it couldn't open a link? Takes that report out of the errors seen."""
+        hit = [e for e in DEVICE_ERRORS.seen if "app_link_launch" in e]
+        for e in hit:
+            DEVICE_ERRORS.seen.remove(e)
+        return bool(hit)
+
+    @staticmethod
+    def fail_launch(link, what):
+        hint = ("; Android TV opens apps by package through the Play Store, so it has to be "
+                "there and know the app" if "://" not in link or link.startswith("market:") else "")
+        die(f"the TV couldn't open {what or link}{hint}")
 
     async def launch(self, link, what=None):
         """Open an app or link, and fail like the other commands if the TV says it can't. The
         TV only answers when it can't, so this waits a moment for that."""
         DEVICE_ERRORS.seen.clear()
+        self.launched = (link, what)
         self.r.send_launch_app_command(link)
         for _ in range(20):  # a second; the check comes after each wait, the last one included
             await asyncio.sleep(0.05)
-            if any("app_link_launch" in e for e in DEVICE_ERRORS.seen):
+            if self.refused():
                 DEVICE_ERRORS.seen.clear()
-                hint = ("; Android TV opens apps by package through the Play Store, so it has to be "
-                        "there and know the app" if "://" not in link or link.startswith("market:") else "")
-                die(f"the TV couldn't open {what or link}{hint}")
+                self.fail_launch(link, what)
 
     def power_toggle(self):
         """Standby or wake. The TV's remote service ignores SLEEP and WAKEUP from a phone remote

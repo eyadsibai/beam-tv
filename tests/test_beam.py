@@ -2213,7 +2213,7 @@ class FakeAndroidRemote:
 class AndroidTvTests(unittest.TestCase):
     def run_cmd(self, fn, args, fake, save=None, sleep=None):
         def init(self, h=None):
-            self.host, self.r, self.pressed = "192.0.2.30", fake, False
+            self.host, self.r, self.pressed, self.launched = "192.0.2.30", fake, False, None
 
         async def enter(self):
             return self
@@ -2293,7 +2293,7 @@ class AndroidTvTests(unittest.TestCase):
             sleep = mock.AsyncMock()
 
             def init(self, h=None):
-                self.host, self.r, self.pressed = "192.0.2.30", FakeAndroidRemote(), False
+                self.host, self.r, self.pressed, self.launched = "192.0.2.30", FakeAndroidRemote(), False, None
 
             async def enter(self):
                 return self
@@ -2417,6 +2417,42 @@ class AndroidTvTests(unittest.TestCase):
                 mock.patch.object(lib, "propagate", False), self.assertRaises(SystemExit) as cm:
             self.run_cmd(androidtv_mod.cmd_app, ["netflix"], FakeAndroidRemote(), sleep=sleep)
         self.assertIn("couldn't open", str(cm.exception.code))
+
+    def test_a_refusal_while_closing_still_fails(self):
+        # the TV's refusal can arrive after launch() stopped waiting, while the connection closes
+        lib = androidtv_mod.logging.getLogger("androidtvremote2")
+        waits = []
+
+        async def sleep(t):
+            waits.append(t)
+            if len(waits) == 21:  # the close's wait, after launch's twenty
+                lib.error("Received an error from the device: %s", "remote_app_link_launch_request {}")
+
+        err = io.StringIO()
+        with mock.patch.object(lib, "handlers", [androidtv_mod.DEVICE_ERRORS]), \
+                mock.patch.object(lib, "propagate", False), mock.patch.object(androidtv_mod.sys, "stderr", err), \
+                self.assertRaises(SystemExit) as cm:
+            self.run_cmd(androidtv_mod.cmd_app, ["netflix"], FakeAndroidRemote(), sleep=sleep)
+        self.assertEqual(len(waits), 21)
+        self.assertIn("couldn't open com.netflix.ninja", str(cm.exception.code))
+        self.assertNotIn("reported an error", err.getvalue())  # said once, as the failure
+        self.assertEqual(androidtv_mod.DEVICE_ERRORS.seen, [])
+
+    def test_a_late_refusal_keeps_an_earlier_failure(self):
+        # an exception already on its way out of the `async with` is not replaced
+        lib = androidtv_mod.logging.getLogger("androidtvremote2")
+
+        async def body(args):
+            async with androidtv_mod.TV() as tv:
+                await tv.launch("com.netflix.ninja")
+                lib.error("Received an error from the device: %s", "remote_app_link_launch_request {}")
+                raise RuntimeError("first")
+
+        with mock.patch.object(lib, "handlers", [androidtv_mod.DEVICE_ERRORS]), \
+                mock.patch.object(lib, "propagate", False), mock.patch.object(androidtv_mod.sys, "stderr", io.StringIO()), \
+                self.assertRaisesRegex(RuntimeError, "first"):
+            self.run_cmd(body, [], FakeAndroidRemote())
+        self.assertEqual(androidtv_mod.DEVICE_ERRORS.seen, [])
 
     def test_ports_from_the_config_line(self):
         conf = {"host": "127.0.0.1", "api_port": "16466", "pair_port": "16467"}

@@ -90,9 +90,25 @@ class DoctorTests(unittest.TestCase):
         self.write('BEAM_TV=emulator\nBEAM_TV_emulator="androidtv 127.0.0.1 api_port=16466 pair_port=16467"\n')
         self.open_ports |= {("127.0.0.1", 16466)}
         self.assertEqual(self.status("tv emulator", "answers"), doctor.OK)
-        # a port that isn't one falls back to the usual 6466 instead of crashing
-        self.assertEqual(doctor.tv_ports({"kind": "androidtv", "api_port": "²"}), (6466,))
-        self.assertEqual(doctor.tv_ports({"kind": "androidtv", "api_port": "70000"}), (6466,))
+        self.assertNotIn(("config", "emulator"), self.checks())  # valid ports: no config complaint
+        # unset: the usual 6466
+        self.assertEqual(doctor.tv_ports({"kind": "androidtv"}), (6466,))
+        self.assertEqual(doctor.tv_ports({"kind": "androidtv", "api_port": ""}), (6466,))
+
+    def test_an_android_tv_port_that_isnt_one_fails(self):
+        # androidtv refuses such a config before connecting, so the doctor mustn't knock on 6466
+        # and call it fine
+        for key, bad in (("api_port", "70000"), ("api_port", "²"), ("pair_port", "0"), ("pair_port", "x")):
+            with self.subTest(key=key, bad=bad):
+                self.write(f'BEAM_TV=emulator\nBEAM_TV_emulator="androidtv 127.0.0.1 {key}={bad}"\n')
+                self.open_ports |= {("127.0.0.1", 6466)}
+                checks = self.checks()
+                c = checks[("config", "emulator")]
+                self.assertEqual(c["status"], doctor.FAIL)
+                self.assertIn(f"{key}={bad}", c["detail"])
+                self.assertFalse(doctor.doctor().ok)
+                want = doctor.SKIP if key == "api_port" else doctor.OK
+                self.assertEqual(checks[("tv emulator", "answers")]["status"], want)
 
     def test_no_tv_set_up(self):
         r = doctor.doctor()

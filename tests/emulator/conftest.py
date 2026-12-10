@@ -3,7 +3,7 @@
 Opt in with BEAM_EMULATOR=1, with the emulator started first:
 
     scripts/android-tv-emulator start --headless
-    BEAM_EMULATOR=1 python3 -m pytest -v tests/emulator
+    BEAM_EMULATOR=1 uvx --with pytest pytest -v tests/emulator
     scripts/android-tv-emulator stop
 
 Every command runs with a scratch config whose only TV is the emulator at 127.0.0.1, so
