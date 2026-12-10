@@ -52,6 +52,7 @@ func TestLocation(t *testing.T) {
 		"HTTP/1.1 200 OK\r\nlocation:http://b/\r\n":           "http://b/",
 		"HTTP/1.1 200 OK\r\nLocatİon: http://c/\r\n":          "http://c/",
 		"HTTP/1.1 200 OK\r\nX-Location: http://no/\r\n":       "",
+		"HTTP/1.1 200 OK\r\nlocation\x1a http://no/\r\n":      "",
 		"HTTP/1.1 200 OK\r\nLocation:\r\n  http://next/\r\n":  "http://next/",
 	} {
 		got, _ := location(in)

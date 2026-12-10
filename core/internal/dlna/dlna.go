@@ -194,7 +194,7 @@ func location(data string) (string, bool) {
 		ok := true
 		for k, w := range word {
 			c := rs[start+k]
-			if !(c == w || c < 0x80 && c|0x20 == w || w == 'i' && (c == 0x130 || c == 0x131)) {
+			if !(c == w || c >= 'A' && c <= 'Z' && c|0x20 == w || w == 'i' && (c == 0x130 || c == 0x131)) {
 				ok = false
 				break
 			}

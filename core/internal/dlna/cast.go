@@ -337,7 +337,7 @@ func cast(host, path, subs string) int {
 		}
 		die(fmt.Sprintf("can't listen on port %d: %s", port, why))
 	}
-	go (&http.Server{Handler: srv, ErrorLog: log.New(io.Discard, "", 0)}).Serve(ln)
+	go (&http.Server{Handler: srv, ReadHeaderTimeout: time.Minute, ErrorLog: log.New(io.Discard, "", 0)}).Serve(ln)
 
 	didl := didlVideoMetadata(name, url, mime, subsURL)
 	ctrl := findService(host, AVT)
