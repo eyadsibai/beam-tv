@@ -96,6 +96,8 @@ class FakeHeos:
             return pre + reply(payload=self.players)
         pid = q.get("pid", "")
         if pid not in self.level:
+            if self.mode == "nasty-refusal":  # escape codes and a newline in the device's text
+                return pre + reply("eid=2&text=Bad\x1b]0;pwned\x07 ID\nNot Valid" + "x" * 500, result="fail")
             return pre + reply("eid=2&text=ID Not Valid&pid=" + pid, result="fail")
         if name == "player/get_volume":
             return pre + reply(f"pid={pid}&level={'loud' if self.mode == 'bad-level' else self.level[pid]}")
@@ -191,6 +193,15 @@ class HeosTests(unittest.TestCase):
         with self.assertRaises(speaker.SpeakerError) as e:
             self.run_heos("volume", pid="5")
         self.assertIn("ID Not Valid", str(e.exception))
+
+    def test_a_refusal_shows_only_printable_text(self):
+        self.fake.mode = "nasty-refusal"
+        with self.assertRaises(speaker.SpeakerError) as e:
+            self.run_heos("volume", pid="5")
+        text = str(e.exception)
+        self.assertTrue(text.isprintable(), repr(text))
+        self.assertIn("ID Not Valid", text)
+        self.assertLess(len(text), 300)
 
     def test_malformed_replies(self):
         for mode in ("garbage", "not-an-object", "bad-level", "huge"):

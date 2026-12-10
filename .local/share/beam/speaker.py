@@ -146,7 +146,9 @@ class Heos:
                 continue  # an event, or the real answer is still to come
             fields = _heos_fields(message)
             if head.get("result") != "success":
-                why = fields.get("text") or (f"error {fields['eid']}" if fields.get("eid") else message) or "it failed"
+                why = fields.get("text") or (f"error {fields['eid']}" if fields.get("eid") else message)
+                # The speaker wrote this text; keep its control bytes out of the user's terminal.
+                why = _printable(why)[:200] or "it failed"
                 raise SpeakerError(f"{self.host} refused {name}: {why}")
             return fields, reply.get("payload")
 
