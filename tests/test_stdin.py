@@ -810,19 +810,32 @@ class EndToEndTests(unittest.TestCase):
         sock_dir.mkdir(mode=0o700)
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         srv.bind(str(sock_dir / "control.sock"))
-        srv.listen(1)
+        srv.listen(8)
         self.addCleanup(srv.close)
         got = {}
+        # This install's service: the client says hello first (#104), and only a service of its own
+        # build is kept; any other would be stopped and replaced.
+        me = {"ok": True, "script": cast_mod.SCRIPT, "build": cast_mod.build_id(), "state": "idle"}
 
         def service():
-            conn, _ = srv.accept()
-            with conn:
-                data = b""
-                while not data.endswith(b"\n"):
-                    data += conn.recv(65536)
-                got["request"] = json.loads(data)
-                got["holding"] = self.cmdlines_holding(SECRET)  # beam and cast are both still running
-                conn.sendall(b'{"ok": true}\n')
+            while "request" not in got:
+                conn, _ = srv.accept()
+                with conn:
+                    data = b""
+                    while not data.endswith(b"\n"):
+                        chunk = conn.recv(65536)
+                        if not chunk:
+                            break
+                        data += chunk
+                    if not data:
+                        continue  # a connection made and dropped
+                    req = json.loads(data)
+                    if req.get("cmd") == "hello":
+                        conn.sendall((json.dumps(me) + "\n").encode())
+                        continue
+                    got["request"] = req
+                    got["holding"] = self.cmdlines_holding(SECRET)  # beam and cast are both still running
+                    conn.sendall(b'{"ok": true}\n')
 
         t = threading.Thread(target=service, daemon=True)
         t.start()

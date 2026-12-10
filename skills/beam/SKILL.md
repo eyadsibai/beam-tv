@@ -38,6 +38,7 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 | Mute / unmute | `beam mute` / `beam unmute` |
 | Switch to HDMI 2 | `beam tv input 2` |
 | Open Netflix (any app) | `beam tv app netflix` (see the names with `beam tv apps`) |
+| Close it | `beam tv close netflix`. On LG, if it was on screen and Beam opened it over another app or input in the last 12 hours, the TV goes back to that one, best effort (if the TV didn't say what was on, or won't reopen it, it stays at Home); otherwise it shows its Home screen (`--home` skips going back). One closed in the background leaves the screen as it is |
 | Which of my apps can this TV open? | `beam apps` (`--json`: `{"tv", "kind", "checked", "apps": [{"name", "label", "id", "available", "reason"}]}`); open one with `beam tv app <id>` |
 | Change the app buttons on the remotes | The user's favourites are `BEAM_APPS="Netflix, YouTube, Shahid, Plex"` in `~/.config/beam/config`; show them the line to change rather than editing the file |
 | Pause / play / stop | `beam tv pause` / `beam tv play` / `beam tv stop` |
@@ -90,5 +91,7 @@ They open a window or a terminal UI, or never return, so they're for the user, n
 
 - `beam tv on` needs Wake-on-LAN for LG and Samsung (CEC switched on in the TV's settings, for an HDMI-CEC TV). If the TV doesn't wake, it may be fully off or on another network; `beam wait-tv` tells you when it answers.
 - Casting serves the file from this machine on port 8765. If the TV can't reach it, the fix is `beam firewall` (ask first).
+- After Beam is upgraded or moved, `cast` restarts its background service by itself (at the next cast, if one is playing; until then it warns "the background service is out of date"). Don't kill it by hand; `beam cast quit` stops it if the user wants.
+- On LG, `beam tv input` without a number lists the inputs; "(nothing connected)" marks one with nothing plugged in.
 - The settings file is `~/.config/beam/config` (shell syntax). Pairing keys and media-server tokens are in `~/.config/beam/keys/`: never print or copy them, and never ask the user for their Jellyfin password or Plex token yourself.
 - A scene is a text file in `~/.config/beam/scenes/`, one `beam` command per line (`tv on`, `wait-tv`, `vol 28`, `tv app plex`). If the user asks for a new scene, show them the file before you write it.

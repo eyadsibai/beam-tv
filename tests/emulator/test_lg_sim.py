@@ -95,8 +95,12 @@ class LGSimTest(unittest.TestCase):
         self.assertEqual(self.lgtv("foreground", check=True).stdout.strip(), "netflix")
         self.lgtv("app", "plex", "--params", '{"contentTarget": "x"}', check=True)
         self.assertEqual(state()["launches"][-1], {"id": "cdp-30", "params": {"contentTarget": "x"}})
-        self.lgtv("close", "plex", check=True)
-        self.assertEqual(state()["app"], "com.webos.app.home")  # webOS shows Home, not Netflix again
+        # webOS itself shows Home; Beam opened Plex over Netflix, so lgtv close goes back there
+        self.assertIn("back to Netflix", self.lgtv("close", "plex", check=True).stdout)
+        self.assertEqual(state()["app"], "netflix")
+        self.lgtv("app", "plex", check=True)
+        self.lgtv("close", "--home", "plex", check=True)
+        self.assertEqual(state()["app"], "com.webos.app.home")   # --home: what webOS does
         bad = self.lgtv("app", "com.example.nothere")
         self.assertNotEqual(bad.returncode, 0)
         self.assertIn("app failed", bad.stderr)
@@ -118,16 +122,16 @@ class LGSimTest(unittest.TestCase):
         listed = dict(line.split(None, 1) for line in self.lgtv("input", check=True).stdout.splitlines())
         self.assertIn("(nothing connected)", listed["HDMI_3"])
         self.assertNotIn("(nothing connected)", listed["HDMI_2"])
-        # Plugged in but connected: false, as real firmware reports an input in use; lgtv
-        # reads only `connected` today (#91), so it says nothing is there
+        # Plugged in but connected: false, as real firmware reports an input in use: something
+        # is there (hdmiPlugIn), so lgtv doesn't say nothing is (#92)
         self.assertIn("Game Console", listed["HDMI_1"])
-        self.assertIn("(nothing connected)", listed["HDMI_1"])
+        self.assertNotIn("(nothing connected)", listed["HDMI_1"])
         try:
-            sim(inputs={"HDMI_1": {"connected": True}})
+            sim(inputs={"HDMI_1": {"hdmiPlugIn": False}})  # unplugged
             listed = self.lgtv("input", check=True).stdout
-            self.assertNotIn("(nothing connected)", next(x for x in listed.splitlines() if x.startswith("HDMI_1")))
+            self.assertIn("(nothing connected)", next(x for x in listed.splitlines() if x.startswith("HDMI_1")))
         finally:
-            sim(inputs={"HDMI_1": {"connected": False}})
+            sim(inputs={"HDMI_1": {"hdmiPlugIn": True}})
         self.assertIn("switched to HDMI_2 (PC)", self.lgtv("input", "2", check=True).stdout)
         self.assertEqual(state()["app"], "com.webos.app.hdmi2")
 
