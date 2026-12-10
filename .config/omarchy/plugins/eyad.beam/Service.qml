@@ -171,15 +171,21 @@ Item {
   property string _appsFor: ""      // the TV the buttons are for
   property bool _appsChecked: false
   property double _appsAt: 0
+  property bool _appsMadeReachable: false   // the TV answered when the list was made
+  property bool _appsForcePending: false    // asked for while one ran (BEAM_APPS may have changed)
   readonly property var appButtons: apps.filter(function(a) { return a.available === true && a.id })
   readonly property string _appsKey: String(tv.id || "") + "/" + String(tv.backend || "")
   function refreshApps(force) {
     var key = _appsKey
     if (key !== _appsFor) apps = []   // another TV: none of the old buttons may apply
-    if (appsProcess.running || missingCli) return
-    var stale = fastPolling && (Date.now() - _appsAt > 60000 || (!_appsChecked && tvReachable))
+    if (missingCli) return
+    if (appsProcess.running) { if (force) _appsForcePending = true; return }
+    // Once a minute; at once when a list made while the TV was away can now be checked
+    // (not again and again for a TV that answers but won't list its apps)
+    var stale = fastPolling && (Date.now() - _appsAt > 60000 || (!_appsChecked && tvReachable && !_appsMadeReachable))
     if (!force && key === _appsFor && !stale) return
     appsProcess.forKey = key
+    appsProcess.madeReachable = tvReachable
     // Pinned to the TV the status named, so a switch in the meantime can't answer for another
     appsProcess.command = tv.id ? ["beam", "-t", String(tv.id), "apps", "--json"] : ["beam", "apps", "--json"]
     appsProcess.running = true
@@ -424,12 +430,17 @@ Item {
   Process {
     id: appsProcess
     property string forKey: ""
+    property bool madeReachable: false
     stdout: StdioCollector { id: appsOut; waitForEnd: true }
     onExited: function(code) {
+      var again = root._appsForcePending
+      root._appsForcePending = false
       // The TV changed while this ran: its buttons are for the old one. Ask for the new one.
       if (forKey !== root._appsKey) { Qt.callLater(function() { root.refreshApps(true) }); return }
+      if (again) Qt.callLater(function() { root.refreshApps(true) })
       root._appsAt = Date.now()
       root._appsFor = forKey
+      root._appsMadeReachable = madeReachable
       if (code !== 0) return
       try {
         var parsed = JSON.parse(appsOut.text)

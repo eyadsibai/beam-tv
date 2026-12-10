@@ -155,6 +155,8 @@ final class Store: ObservableObject {
     private var appsAt = Date.distantPast
     private var appsChecked = false
     private var loadingApps = false
+    private var appsMadeReachable = false   // the TV answered when the list was made
+    private var forcePending = false        // asked for while one ran (BEAM_APPS may have changed)
 
     /// Your favourites (BEAM_APPS) the TV can open. Asked again when the TV changes, and while
     /// a window or the panel is open, when the TV answers after a list made without it or at
@@ -163,19 +165,28 @@ final class Store: ObservableObject {
     func refreshApps(force: Bool = false) {
         let key = tvID + "/" + tvKind
         if key != appsFor { apps = [] }   // another TV: none of the old buttons may apply
-        guard !missingCLI, !loadingApps else { return }
-        let stale = watching > 0 && (Date().timeIntervalSince(appsAt) > 60 || (!appsChecked && reachable))
+        guard !missingCLI else { return }
+        guard !loadingApps else { if force { forcePending = true }; return }
+        // Once a minute; at once when a list made while the TV was away can now be checked
+        // (not again and again for a TV that answers but won't list its apps)
+        let stale = watching > 0 && (Date().timeIntervalSince(appsAt) > 60
+                                     || (!appsChecked && reachable && !appsMadeReachable))
         guard force || key != appsFor || stale else { return }
         loadingApps = true
+        let madeReachable = reachable
         // Pinned to the TV the status named, so a switch in the meantime can't answer for another
         let pin = tvID.isEmpty ? [] : ["-t", tvID]
         Task {
             let r = await Shell.run("beam", pin + ["apps", "--json"], timeout: 40)
             loadingApps = false
+            let again = forcePending
+            forcePending = false
             // The TV changed while this ran: its buttons are for the old one. Ask for the new one.
             guard key == tvID + "/" + tvKind else { refreshApps(force: true); return }
+            defer { if again { refreshApps(force: true) } }
             appsFor = key
             appsAt = Date()
+            appsMadeReachable = madeReachable
             guard r.ok, let s = JSON.object(r.out) else { return }
             appsChecked = s.bool("checked")
             apps = s.list("apps").compactMap { a in

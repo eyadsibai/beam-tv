@@ -234,8 +234,8 @@ class Beam:
         apps = [{"id": str(a["id"]), "label": str(a.get("label") or a.get("name") or a["id"])}
                 for a in rows or [] if isinstance(a, dict) and a.get("available") and a.get("id")]
         with self.lock:
-            if gen != self.apps_gen:   # the TV changed while this ran
-                return self.apps
+            if gen != self.apps_gen:   # the TV changed while this ran: these are for no TV shown
+                return []
             if rows is not None or not self.apps_at:   # a failed refresh keeps the last list
                 self.apps = apps
             self.apps_at, self.apps_loading = time.monotonic(), False

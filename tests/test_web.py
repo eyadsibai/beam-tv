@@ -250,8 +250,13 @@ class ActionTests(unittest.TestCase):
         self.beam.act("status", {})
         self.run.current = "living_room"   # what the old lookup was answered with
         self.run.apps = [{"name": "Plex", "label": "Plex", "id": "plex", "available": True}]
-        self.beam.load_apps(("lg", "living_room"), gen)   # the old TV's lookup finishing late
+        # the old TV's lookup finishing late: neither it nor the new TV gets the other's buttons
+        self.assertEqual(self.beam.load_apps(("lg", "living_room"), gen), [])
         self.assertEqual(self.beam.apps, [])
+        self.run.current, self.run.apps = "bedroom", [{"name": "Plex", "label": "Plex", "id": "plex", "available": True}]
+        self.beam.apps_at = 0.0
+        self.assertEqual(self.beam.load_apps(("lg", "bedroom"), self.beam.apps_gen)[0]["id"], "plex")
+        self.assertEqual(self.beam.load_apps(("lg", "living_room"), gen), [])   # not bedroom's
 
     def test_apps_are_asked_again_when_the_tv_changes_or_after_a_minute(self):
         def asks():

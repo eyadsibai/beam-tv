@@ -285,6 +285,38 @@ class ScreenNameTests(unittest.TestCase):
             self.assertNotIn("com.netflix.ninja", text)
 
 
+class RemoteRefreshTests(unittest.TestCase):
+    """How the Omarchy widget and the Mac app ask `beam apps` again. They can't run here, so
+    this reads their source for the rules: a TV that answers but won't list its apps (a
+    Samsung, say) isn't asked on every status poll, and a refresh asked for while one runs
+    (the remote opening after BEAM_APPS changed) isn't dropped."""
+
+    QML = (ROOT / ".config" / "omarchy" / "plugins" / "eyad.beam" / "Service.qml").read_text()
+    SWIFT = (ROOT / "macos" / "Sources" / "Beam" / "Store.swift").read_text()
+
+    def body(self, text, start, end):
+        i = text.index(start)
+        return text[i:text.index(end, i)]
+
+    def test_an_unchecked_list_is_asked_again_only_once_the_tv_answers(self):
+        qml = self.body(self.QML, "function refreshApps", "\n  }")
+        self.assertIn("!_appsChecked && tvReachable && !_appsMadeReachable", qml)
+        self.assertIn("appsProcess.madeReachable = tvReachable", qml)
+        self.assertIn("root._appsMadeReachable = madeReachable", self.QML)
+        swift = self.body(self.SWIFT, "func refreshApps", "\n    }\n")
+        self.assertIn("!appsChecked && reachable && !appsMadeReachable", swift)
+        self.assertIn("appsMadeReachable = madeReachable", swift)
+
+    def test_a_forced_refresh_while_one_runs_runs_after_it(self):
+        qml = self.body(self.QML, "function refreshApps", "\n  }")
+        self.assertIn("if (appsProcess.running) { if (force) _appsForcePending = true; return }", qml)
+        exited = self.body(self.QML, "id: appsProcess", "\n  }")
+        self.assertIn("if (again) Qt.callLater(function() { root.refreshApps(true) })", exited)
+        swift = self.body(self.SWIFT, "func refreshApps", "\n    }\n")
+        self.assertIn("guard !loadingApps else { if force { forcePending = true }; return }", swift)
+        self.assertIn("defer { if again { refreshApps(force: true) } }", swift)
+
+
 class BeamAppsCommandTests(unittest.TestCase):
     """`beam apps` and `beam status --json`, with stub TV tools on PATH."""
 
