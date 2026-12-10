@@ -360,11 +360,13 @@ MAX_FILE = 64 << 20
 
 def fetch_screenshot(uri, limit=MAX_FILE):
     """The picture file at the TV's uri, refused if it's bigger than limit."""
+    data = bytearray()
     with urllib.request.urlopen(uri, context=no_verify_ssl(), timeout=5) as r:
-        data = r.read(limit + 1)
-    if len(data) > limit:
-        raise OSError("the TV's screenshot is too big to read")
-    return data
+        while chunk := r.read(1 << 20):  # in pieces: read(limit) could set aside all of it
+            data += chunk
+            if len(data) > limit:
+                raise OSError("the TV's screenshot is too big to read")
+    return bytes(data)
 
 
 async def tv_screenshot(call):
