@@ -145,12 +145,12 @@ header p{margin:2px 0 0;font-size:.85rem;color:var(--dim);white-space:nowrap;ove
     </div>
   </section>
 
-  <section class="card" aria-label="Apps">
+  <section class="card" id="apps-card" aria-label="Apps">
     <span class="label">Apps</span>
     <div class="apps" id="apps"></div>
   </section>
 
-  <section class="card" aria-label="Type, search or cast a link">
+  <section class="card" id="type-card" aria-label="Type, search or cast a link">
     <form class="type" id="type-form" autocomplete="off">
       <input id="text" type="text" enterkeyhint="send" placeholder="Type, search, or paste a link" aria-label="Text">
     </form>
@@ -275,8 +275,12 @@ function render(s) {
   const kind = tv.backend || "";
   $("do-search").hidden = !(kind === "lg" || kind === "androidtv");
   $("do-type").hidden = !(kind === "lg" || kind === "androidtv");
+  // HDMI-CEC: keys, power and volume; no apps, typing or casting
+  $("apps-card").hidden = kind === "cec";
+  $("type-card").hidden = kind === "cec";
   $("foot").textContent = kind === "samsung" ? "Typing and search aren't available on Samsung TVs." :
-    kind === "dlna" ? "This TV takes casting only." : "";
+    kind === "dlna" ? "This TV takes casting only." :
+    kind === "cec" ? "This TV is controlled over HDMI-CEC: power, volume and the keys it accepts." : "";
 }
 
 async function poll() {

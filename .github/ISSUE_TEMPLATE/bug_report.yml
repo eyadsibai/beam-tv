@@ -6,7 +6,7 @@ body:
     id: tool
     attributes:
       label: Which part?
-      options: [lgtv, samsungtv, androidtv, cast / dlna, tv-screen, beam / scenes, Omarchy bar remote, install.sh]
+      options: [lgtv, samsungtv, androidtv, cectv (HDMI-CEC), cast / dlna, tv-screen, beam / scenes, Omarchy bar remote, install.sh]
     validations:
       required: true
   - type: input
