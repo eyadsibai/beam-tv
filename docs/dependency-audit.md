@@ -2,7 +2,7 @@
 
 This is the plan for [#81](https://github.com/eyadsibai/beam-tv/issues/81). It changes no code. It lists every package and program Beam depends on, measures what they cost, gives a verdict for each, and recommends whether and how to move the control path to a compiled language. The user decides before any rewrite starts.
 
-Measured on 2026-12-10 against `origin/main` at `50cc1d4`, on an x86_64 laptop with 4 cores running Arch (Omarchy), Python 3.14.10, uv 0.13.12, Go 1.27.4 and hyperfine 2.0.0. Every command ran with a scratch `HOME` and `XDG_*` directories and talked only to the simulators from #76 on 127.0.0.1. Nothing touched a real TV, speaker or the user's config. Section 2 has the method. Anything not verified is marked **(unverified)**.
+Measured on 2026-12-10 against `origin/main` at `3fa4adf`, on an x86_64 laptop with 4 cores running Arch (Omarchy), Python 3.14.10, uv 0.13.12, Go 1.27.4 and hyperfine 2.0.0. Every command ran with a scratch `HOME` and `XDG_*` directories and talked only to the simulators from #76 on 127.0.0.1. Nothing touched a real TV, speaker or the user's config. Section 2 has the method. Anything not verified is marked **(unverified)**.
 
 ## Summary
 
