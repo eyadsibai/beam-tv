@@ -763,7 +763,7 @@ def stdin_line(limit=STDIN_LINE_MAX, stream=None):
 
 
 def stdin_lines(limit=STDIN_MAX, stream=None):
-    """Every nonempty line of stdin, trimmed (links and paths, one each), up to its end.
+    """Every line of stdin that isn't blank, as it is (links and paths, one each), up to its end.
     At most `limit` bytes in all, and STDIN_LINE_MAX a line."""
     stream = stream if stream is not None else getattr(sys.stdin, "buffer", None)
     if stream is None:
@@ -771,10 +771,12 @@ def stdin_lines(limit=STDIN_MAX, stream=None):
     data = stream.read(limit + 1)
     if len(data) > limit:
         raise StdinError(f"more than {limit // 1024} KB came on stdin")
-    lines = [line.strip() for line in _stdin_text(data).splitlines()]
+    # Lines end at LF (and a CR before it) only: a path may hold any other character, such as
+    # U+2028 or spaces at its ends, which splitlines() and strip() would cut at or drop
+    lines = [line.removesuffix("\r") for line in _stdin_text(data).split("\n")]
     if any(len(line.encode()) > STDIN_LINE_MAX for line in lines):
         raise StdinError(f"a line on stdin is longer than {STDIN_LINE_MAX // 1024} KB")
-    lines = [line for line in lines if line]
+    lines = [line for line in lines if line.strip()]
     if not lines:
         raise StdinError("nothing came on stdin")
     return lines

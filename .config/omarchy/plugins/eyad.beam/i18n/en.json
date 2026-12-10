@@ -246,5 +246,6 @@
   "remote.help.toRemote": "Go to Remote",
   "remote.help.search": "Search your videos",
   "remote.help.castFirst": "Cast the first match",
-  "remote.help.touchpadAbout": "Drag on the touchpad to move the TV's pointer; click to select, right-click to go back, scroll to scroll. The edges wrap to the middle, so one long swipe can cross the whole screen."
+  "remote.help.touchpadAbout": "Drag on the touchpad to move the TV's pointer; click to select, right-click to go back, scroll to scroll. The edges wrap to the middle, so one long swipe can cross the whole screen.",
+  "service.castLineBreak": "A file name with a line break in it can't be cast from here; use beam cast in a terminal"
 }

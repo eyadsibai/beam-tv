@@ -97,6 +97,12 @@ final class Caster: ObservableObject {
     /// line, never in its arguments, which any program on the Mac can read.
     func cast(_ args: [String], _ targets: [String]) {
         guard !targets.isEmpty else { return }
+        // One a line: a name with a line break in it would become two
+        // (by scalar: "\r\n" is one Character, which contains("\n") wouldn't find)
+        if targets.contains(where: { path in path.unicodeScalars.contains { $0 == "\n" || $0 == "\r" } }) {
+            error = "A file name with a line break in it can't be cast from here; use beam cast in Terminal"
+            return
+        }
         command(args + ["--stdin"], input: targets.joined(separator: "\n") + "\n")
     }
 

@@ -8,6 +8,7 @@ their arguments, and no secret may be in any of them."""
 
 import asyncio
 import contextlib
+import gzip
 import http.server
 import importlib.util
 import io
@@ -137,7 +138,10 @@ class StdinReadingTests(unittest.TestCase):
             self.assertIn("16 KB", str(e.exception))
 
     def test_lines_and_their_limits(self):
-        self.assertEqual(tvcommon.stdin_lines(stream=io.BytesIO(b"a\n\n  b \r\nc")), ["a", "b", "c"])
+        self.assertEqual(tvcommon.stdin_lines(stream=io.BytesIO(b"a\n\n  b \r\nc\n \n")), ["a", "  b ", "c"])
+        # Only LF ends a line: a path may hold U+2028 (which splitlines() would cut at) or a form feed
+        odd = "part\u2028one \x0c.mkv"
+        self.assertEqual(tvcommon.stdin_lines(stream=io.BytesIO(f"{odd}\r\n/b.mkv".encode())), [odd, "/b.mkv"])
         with self.assertRaises(tvcommon.StdinError):
             tvcommon.stdin_lines(stream=io.BytesIO(b"a\n" * (tvcommon.STDIN_MAX // 2 + 1)))
         with self.assertRaises(tvcommon.StdinError):
@@ -263,6 +267,7 @@ class Upstream(http.server.BaseHTTPRequestHandler):
     """A media server that wants its token (in the query) and a header, like a signed CDN link."""
     seen = []      # (path, X-Auth) of every request
     ranges = []    # (path, Range) of every request
+    encodings = []  # Accept-Encoding of every request
     BODY = bytes(range(256)) * 64
 
     def log_message(self, *a):
@@ -271,6 +276,7 @@ class Upstream(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         Upstream.seen.append((self.path, self.headers.get("X-Auth")))
         Upstream.ranges.append((self.path, self.headers.get("Range")))
+        Upstream.encodings.append(self.headers.get("Accept-Encoding"))
         if self.headers.get("X-Auth") != "hdr-" + SECRET:
             return self.send_error(401)
         path = self.path.split("?")[0]
@@ -300,6 +306,8 @@ class Upstream(http.server.BaseHTTPRequestHandler):
             data, status, extra, ctype = path.encode(), 200, {}, "video/mp2t"
         else:
             return self.send_error(404)
+        if "gzip" in (self.headers.get("Accept-Encoding") or ""):
+            data, extra = gzip.compress(data), {**extra, "Content-Encoding": "gzip"}
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
@@ -321,7 +329,7 @@ class CastRelayTests(unittest.TestCase):
     """cast hands yt-dlp the link on stdin, and ffmpeg reads the media through its relay."""
 
     def setUp(self):
-        Upstream.seen, Upstream.ranges = [], []
+        Upstream.seen, Upstream.ranges, Upstream.encodings = [], [], []
         self.up = f"http://127.0.0.1:{serve(self, Upstream)}"
         srv = cast_mod.HTTPServer(("127.0.0.1", 0), cast_mod.Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -405,6 +413,39 @@ class CastRelayTests(unittest.TestCase):
         self.assertTrue(body.startswith(b"#EXTM3U"), body)
         self.assertEqual(Upstream.ranges, [(f"/live/index.m3u8?token={SECRET}", None)])
 
+    def test_a_compressed_answer_is_never_asked_for(self):
+        # The relay doesn't decode: a gzip playlist would be neither rewritten nor readable by ffmpeg
+        headers = {"X-Auth": "hdr-" + SECRET, "accept-encoding": "gzip, deflate"}
+        _, body = self.get(cast_mod.MEDIA.relay_url(f"{self.up}/live/index.m3u8?token={SECRET}", headers))
+        self.assertTrue(body.startswith(b"#EXTM3U"), body[:20])
+        self.assertNotIn(SECRET, body.decode())
+        _, body = self.get(cast_mod.MEDIA.relay_url(f"{self.up}/media.mp4?token={SECRET}", headers))
+        self.assertEqual(body, Upstream.BODY)
+        self.assertTrue(all("gzip" not in (e or "") for e in Upstream.encodings), Upstream.encodings)
+
+    def test_a_superseded_lookup_takes_no_relay_slots(self):
+        # A link looked up for an item that a newer command replaced meanwhile must not push the
+        # playing item's relays out of the table
+        player = cast_mod.Player()
+        item = player.make_item(LINK, {})
+        link = {"title": "t", "duration": 1, "live": False, "inputs": [(f"{self.up}/media.mp4", {})],
+                "v": {"codec_name": "h264"}, "a": {"codec_name": "aac"}}
+
+        def lookup(_url):
+            player.gen += 1   # a newer command came while yt-dlp ran
+            return link
+
+        with mock.patch.object(cast_mod, "resolve_link", side_effect=lookup), \
+                mock.patch.object(player, "ensure_tv"), mock.patch.object(player, "cleanup_item_dirs"), \
+                mock.patch.object(cast_mod, "RUNTIME", self.rec.dir):
+            player.prepare(player.gen, item, from_start=True)
+        self.assertEqual(cast_mod.MEDIA.relays, {})
+        kinds = []
+        while not player.actions.empty():
+            kinds.append(player.actions.get_nowait()[0])
+        self.assertNotIn("_prepared", kinds)
+        self.assertNotIn("_failed", kinds)
+
     def test_redirects_are_followed_only_on_the_web(self):
         headers = {"X-Auth": "hdr-" + SECRET}
         _, body = self.get(cast_mod.MEDIA.relay_url(f"{self.up}/redirect", headers))
@@ -438,7 +479,7 @@ class CastClientTests(unittest.TestCase):
 
     def test_play_and_add_take_targets_on_stdin(self):
         with tempfile.TemporaryDirectory() as d:
-            video = os.path.join(d, "--odd name.mkv")
+            video = os.path.join(d, "--odd\u2028name .mkv")
             pathlib.Path(video).write_bytes(b"x")
             for cmd in ("play", "add"):
                 with self.subTest(cmd=cmd):
@@ -574,6 +615,40 @@ class FrontEndTests(unittest.TestCase):
             out.append(text[m.end():i])
         return out
 
+    def calls(self, text, names):
+        """The whole argument list of each call to one of `names` (each ending in "("), to its
+        closing parenthesis."""
+        out = []
+        for m in re.finditer("|".join(re.escape(n) for n in names), text):
+            depth, i = 1, m.end()
+            while i < len(text) and depth:
+                depth += text[i] in "([{"
+                depth -= text[i] in ")]}"
+                i += 1
+            out.append(text[m.end():i - 1])
+        return out
+
+    def swift_leaks(self, text):
+        """The Swift command calls whose arguments hold a link, path or search, or that run
+        youtube, ytsearch, cast play or cast add without --stdin and an input."""
+        bad = []
+        for call in self.calls(text, ["Shell.run(", "Shell.fire(", ".start("]):
+            args = call.split("input:")[0]
+            if self.VALUES.search(re.sub(r'"[^"]*"', "", args)):
+                bad.append(call)
+            elif re.search(r'"(ytsearch|youtube)"|"cast", \[[^\]]*"(play|add)"', call) and \
+                    ('"--stdin"' not in args or "input:" not in call):
+                bad.append(call)
+        return bad
+
+    def test_the_swift_scanner_sees_the_arguments(self):
+        self.assertEqual(self.swift_leaks('Shell.fire("cast", ["play", typed])'), ['"cast", ["play", typed]'])
+        self.assertEqual(self.swift_leaks('s.start("beam", ["tv", "ytsearch", q])'), ['"beam", ["tv", "ytsearch", q]'])
+        self.assertEqual(len(self.swift_leaks('Shell.run("cast", ["add", "/x.mkv"], timeout: 9)')), 1)
+        self.assertEqual(self.swift_leaks('Shell.fire("cast", ["play", "--stdin"], input: typed + "\\n")'), [])
+        self.assertEqual(self.swift_leaks('Shell.run("beam", ["tv", "youtube", "--stdin"], timeout: 120, '
+                                          'input: id + "\\n")'), [])
+
     def test_the_plugin(self):
         for qml in PLUGIN.glob("*.qml"):
             text = strip_comments(qml.read_text(encoding="utf-8"))
@@ -593,16 +668,22 @@ class FrontEndTests(unittest.TestCase):
 
     def test_the_mac_app(self):
         for swift in MAC.glob("*.swift"):
-            text = swift.read_text(encoding="utf-8")
-            for call in self.commands(text, ['Shell.run("', 'Shell.fire("', '.start("']):
-                args = call.split("input:")[0]
-                with self.subTest(file=swift.name, call=call):
-                    self.assertIsNone(self.VALUES.search(re.sub(r'"[^"]*"', "", args)), call)
-                    if re.search(r'"(ytsearch|youtube)"|"cast", \["(play|add)"', call):
-                        self.assertIn('"--stdin"', call)
-                        self.assertIn("input:", call)
+            with self.subTest(file=swift.name):
+                self.assertEqual(self.swift_leaks(swift.read_text(encoding="utf-8")), [])
         caster = (MAC / "Caster.swift").read_text(encoding="utf-8")
         self.assertIn('command(args + ["--stdin"], input:', caster)
+        # A name with a line break would become two targets: refused before cast runs
+        body = caster[caster.index("func cast(_ args"):caster.index("func play(")]
+        self.assertLess(body.index('$0 == "\\n" || $0 == "\\r"'), body.index("command("))
+
+    def test_the_plugin_refuses_line_breaks_and_cleans_up_failed_starts(self):
+        service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
+        body = service[service.index("function castInput"):service.index("function cast(path)")]
+        self.assertLess(body.index("/[\\r\\n]/.test(t)"), body.index("createObject"))
+        job = service[service.index("id: stdinJob"):]
+        job = job[:job.index("\n  }")]
+        self.assertIn("onExited: destroy()", job)
+        self.assertIn("onRunningChanged: if (!running && !began) destroy()", job)  # cast missing: no exited
 
 
 if __name__ == "__main__":

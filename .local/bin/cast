@@ -509,7 +509,9 @@ class Relay:
     @staticmethod
     def fetch(url, headers, want_range, body):
         """GET (or HEAD) `url` with the link's headers, following redirects only to http(s)."""
-        headers = dict(headers)
+        # Never a compressed answer: this process doesn't decode it, and neither the playlist
+        # rewrite nor ffmpeg (told nothing of the encoding) could read it
+        headers = {k: v for k, v in headers.items() if k.lower() != "accept-encoding"}
         if want_range:
             headers["Range"] = want_range
         req = urllib.request.Request(url, headers=headers, method="GET" if body else "HEAD")
@@ -952,6 +954,7 @@ class Player:
             if item["kind"] == "url":
                 self.note(gen, "Looking up the link…")
                 link = resolve_link(item["src"])
+                self.current(gen)  # superseded meanwhile: stop before taking relay slots from the newer item
                 vp = video_plan(link["v"], item.get("transcode"))
                 # ffmpeg reads the media through this process: its address and headers stay here
                 inputs = [(MEDIA.relay_url(u, h), {}) for u, h in link["inputs"]]

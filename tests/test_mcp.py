@@ -27,8 +27,9 @@ MODERN_META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
 STUB_BEAM = r'''#!{python}
 import json, os, sys
 args = sys.argv[1:]
+logged = args + (["<stdin>", sys.stdin.read()] if "--stdin" in args else [])
 with open(os.environ["STUB_LOG"], "a") as f:
-    f.write(json.dumps(args) + "\n")
+    f.write(json.dumps(logged) + "\n")
 while args[:1] in (["-t"], ["-s"]):
     args = args[2:]
 if args == ["tvs", "--json"]:
@@ -332,15 +333,18 @@ class StubBeamTests(Scratch):
             ("type_text", {"text": "dune part two"}, [b, "tv", "type", "dune part two"]),
             ("type_text", {"text": "dune", "enter": True}, [b, "tv", "type", "--enter", "dune"]),
             ("run_scene", {"name": "movie"}, [b, "movie"]),
-            ("cast", {"source": str(video)}, [b, "cast", str(video)]),
-            ("cast", {"source": "https://example.com/v?a=1&b=2"}, [b, "cast", "https://example.com/v?a=1&b=2"]),
+            ("cast", {"source": str(video)}, [b, "cast", "--stdin", "<stdin>", f"{video}\n"]),
+            ("cast", {"source": "https://example.com/v?a=1&b=2"},
+             [b, "cast", "--stdin", "<stdin>", "https://example.com/v?a=1&b=2\n"]),
             ("cast_control", {"action": "pause"}, [b, "cast", "pause"]),
             ("cast_control", {"action": "next"}, [b, "cast", "next"]),
             ("cast_control", {"action": "stop"}, [b, "cast", "stop"]),
             ("cast_control", {"action": "status"}, [b, "cast", "status", "--json"]),
-            ("youtube_search", {"query": "lofi"}, [b, "tv", "ytsearch", "lofi"]),
-            ("youtube_play", {"video": "dQw4w9WgXcQ"}, [b, "tv", "youtube", "dQw4w9WgXcQ"]),
-            ("youtube_play", {"video": "https://youtu.be/dQw4w9WgXcQ"}, [b, "tv", "youtube", "https://youtu.be/dQw4w9WgXcQ"]),
+            # Links, paths and searches go on stdin, never in a command line (any program can read those)
+            ("youtube_search", {"query": "lofi"}, [b, "tv", "ytsearch", "--stdin", "<stdin>", "lofi\n"]),
+            ("youtube_play", {"video": "dQw4w9WgXcQ"}, [b, "tv", "youtube", "--stdin", "<stdin>", "dQw4w9WgXcQ\n"]),
+            ("youtube_play", {"video": "https://youtu.be/dQw4w9WgXcQ"},
+             [b, "tv", "youtube", "--stdin", "<stdin>", "https://youtu.be/dQw4w9WgXcQ\n"]),
         ]
         for name, args, argv in cases:
             with self.subTest(tool=name, args=args):
@@ -440,7 +444,7 @@ class StubBeamTests(Scratch):
                 self.rejected(name, args, says)
         # a link to a regular file is fine: it's cast by the path given
         self.ok("cast", {"source": str(self.root / "link.mkv")})
-        self.assertEqual(self.last_call(), ["cast", str(self.root / "link.mkv")])
+        self.assertEqual(self.last_call(), ["cast", "--stdin", "<stdin>", f"{self.root / 'link.mkv'}\n"])
 
     def test_only_json_rpc_goes_to_stdout(self):
         self.ok("status")
@@ -526,7 +530,7 @@ class RealBeamTests(Scratch):
         self.beam = tree / "bin" / "beam"
         self.tool_log = self.root / "tool-calls"
         for tool in TV_TOOLS:
-            self.stub(tool, f'#!/bin/sh\necho "$BEAM_TV {tool} $*" >>"{self.tool_log}"\n')
+            self.stub(tool, f'#!/bin/sh\necho "$BEAM_TV {tool} $* $(cat)" >>"{self.tool_log}"\n')
         conf = self.root / "config" / "beam"
         conf.mkdir(parents=True)
         (conf / "config").write_text('BEAM_TV=living_room\nBEAM_TV_living_room="lg 192.0.2.20"\n'
@@ -555,7 +559,7 @@ class RealBeamTests(Scratch):
         r = c.call("cast", {"source": str(video), "tv": "bedroom"})
         self.assertFalse(r["isError"], r)
         self.assertEqual(self.tool_log.read_text().splitlines(),
-                         ["bedroom lgtv on", f"bedroom cast play {video}"])
+                         ["bedroom lgtv on ", f"bedroom cast play --stdin {video}"])
 
     def test_beam_mcp_help_and_dispatch(self):
         out = subprocess.run([str(self.beam), "mcp", "--help"], capture_output=True, text=True, timeout=60,
