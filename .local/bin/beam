@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# beam — your TVs (LG, Samsung, Android/Google TV, any DLNA TV, or one plugged in over HDMI-CEC),
-# Sonos speakers and casting.
+# beam — your TVs (LG, Samsung, Android/Google TV, Chromecast, any DLNA TV, or one plugged in over
+# HDMI-CEC), Sonos speakers and casting.
 #
 #   beam [-t TV] [-s SONOS] <command>
 #                               -t picks a TV and -s a Sonos speaker by name for this command
@@ -60,8 +60,11 @@
 # Settings: ~/.config/beam/config (shell syntax; `beam setup` writes the TV and speaker lines):
 #   BEAM_TV=living_room                         the TV commands go to
 #   BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"
-#   BEAM_TV_bedroom="androidtv 192.168.1.31"   kinds: lg, samsung, androidtv, dlna (casting only)
+#   BEAM_TV_bedroom="androidtv 192.168.1.31 cast=<id>"
+#                                               kinds: lg, samsung, androidtv, chromecast and dlna (casting
+#                                               only); cast= sends `beam cast` over Google Cast
 #                                               (adb=1: network debugging, beam tv adb setup)
+#   BEAM_TV_kitchen="chromecast 192.168.1.32"   a Chromecast or Nest display
 #   BEAM_TV_desk="cec auto"                     a TV this computer is plugged into (HDMI-CEC, Linux)
 #   BEAM_SONOS_arc=192.168.1.40                 a Sonos speaker
 #   BEAM_VIDEO_DIRS=a:b   where `beam videos` looks (default ~/Videos:~/Downloads:~/Movies)
@@ -143,8 +146,9 @@ case "${BEAM_TV_KIND:-lg}" in
   samsung)   TV=samsungtv ;;
   androidtv) TV=androidtv ;;
   dlna)      TV=dlna_tv ;;
+  chromecast) TV=chromecast_tv ;;
   cec)       TV=cectv ;;
-  *) echo "beam: TV '$BEAM_TV' has an unknown kind '$BEAM_TV_KIND' (lg, samsung, androidtv, dlna or cec)" >&2; exit 1 ;;
+  *) echo "beam: TV '$BEAM_TV' has an unknown kind '$BEAM_TV_KIND' (lg, samsung, androidtv, chromecast, dlna or cec)" >&2; exit 1 ;;
 esac
 SCENES="$BEAM_DIR/scenes"
 
@@ -166,6 +170,28 @@ dlna_tv() {
     unmute) dlna mute "$host" off ;;
     cast)   shift; cast_cmd "$@" ;;
     *) die "$BEAM_TV is set up for casting only (kind dlna): beam cast, vol, mute work; '${1:-}' doesn't" ;;
+  esac
+}
+
+# A Google Cast device (Chromecast, Nest display): casting, volume, mute, play/pause and YouTube,
+# over the Cast protocol (chromecast.py, a uv script: pychromecast).
+chromecast() { uv run -q --script "$SHARE/chromecast.py" "$@"; }
+chromecast_tv() {
+  local host="${CAST_HOST:-$BEAM_TV_HOST}"
+  [[ -n $host ]] || die "set BEAM_TV_HOST=<ip> in $CONF (or run: beam setup)"
+  case "${1:-}" in
+    host)   echo "$host" ;;
+    status) chromecast status "$host" ;;
+    # No power switch: a Chromecast is on while its TV is, and turns the TV on (HDMI-CEC) when cast to
+    on)     chromecast status "$host" >/dev/null || die "the Chromecast at $host doesn't answer; is its TV on?" ;;
+    vol|volume) shift; chromecast volume "$host" "$@" ;;
+    mute)   chromecast mute "$host" on ;;
+    unmute) chromecast mute "$host" off ;;
+    play|pause|stop) chromecast "$1" "$host" ;;
+    youtube) [[ $# -eq 2 ]] || die "usage: beam tv youtube <url|id>"
+            chromecast youtube "$host" "$2" ;;
+    cast)   shift; cast_cmd "$@" ;;
+    *) die "$BEAM_TV is a Google Cast device (kind chromecast): beam cast, vol, mute, and beam tv play, pause, stop, youtube work; '${1:-}' doesn't" ;;
   esac
 }
 
@@ -196,6 +222,7 @@ sleep_timer() {
               dur="$2" ;;
   esac
   [[ $TV != dlna_tv ]] || die "$BEAM_TV is set up for casting only, so beam can't turn it off"
+  [[ $TV != chromecast_tv ]] || die "$BEAM_TV is a Google Cast device, which beam can't turn off"
   "$PYTHON" -B "$SHARE/sleep.py" set "$BEAM_TV" "$dur" "$(readlink -f "$0")"
 }
 
@@ -353,6 +380,8 @@ setup_tv() { # setup_tv <device json>
            ask "also turn on network debugging (ADB) on $label? Optional: it adds screenshots, the installed apps, what's playing and seeking" n; then
           BEAM_TV="$name" androidtv adb setup >&2 || echo "skipped; any time later: beam -t $name tv adb setup" >&2
         fi ;;
+    chromecast) tool=""
+       echo "$label is a Google Cast device: beam cast, vol and mute work" >&2 ;;
     cec) tool=""   # nothing to pair; its status asks the TV over the cable
         if BEAM_TV="$name" cectv status >/dev/null 2>&1; then
           echo "the TV answers over HDMI-CEC" >&2
@@ -362,6 +391,18 @@ setup_tv() { # setup_tv <device json>
     *) tool=""
        echo "$label can be cast to (beam cast <file|url>) but not controlled" >&2 ;;
   esac
+  # An Android TV with Chromecast built-in: beam cast goes over Google Cast (most don't do DLNA)
+  local cast_id
+  cast_id="$(jq -r '.cast // ""' <<<"$dev")"
+  if [[ $kind == androidtv && -n $cast_id ]]; then
+    # ...unless it was set to go over DLNA (cast=no): setup again keeps that choice
+    local saved_cast
+    saved_cast="$("${SETTINGS[@]}" tvs --json | jq -r --arg n "$name" '.[] | select(.name == $n) | .cast // ""')"
+    case "${saved_cast,,}" in
+      0|no|off|false|dlna) ;;
+      *) "${SETTINGS[@]}" tv-set "$name" cast "$cast_id" || echo "beam: couldn't note that $name takes Google Cast" >&2 ;;
+    esac
+  fi
   [[ -z $tool ]] || BEAM_TV="$name" "$tool" status >/dev/null 2>&1 || true  # learns its MAC, for turning it on
   echo "$name"
 }
@@ -372,10 +413,11 @@ cmd_setup() {
     cat <<'EOF2'
 beam setup [ip]   find the TVs and speakers on this network, pair them, name them, save them
 
-Finds LG webOS, Samsung Tizen and Android/Google TVs (full control), any other DLNA TV
-(casting only), and Sonos speakers. On Linux with libcec's cec-client, it also offers the
-TV this computer is plugged into, over HDMI-CEC. Set up one TV or all of them; run it again
-any time to add another. Nothing found? The TV must be on and on the same network as this machine
+Finds LG webOS, Samsung Tizen and Android/Google TVs (full control), Chromecasts and Nest
+displays (Google Cast), any other DLNA TV (casting only), and Sonos speakers. An Android TV
+with Chromecast built-in is cast to over Google Cast. On Linux with libcec's cec-client, it
+also offers the TV this computer is plugged into, over HDMI-CEC. Set up one TV or all of them;
+run it again any time to add another. Nothing found? The TV must be on and on the same network as this machine
 (not a guest network); you can also give its address: beam setup 192.168.1.20
 EOF2
     return
@@ -393,7 +435,8 @@ EOF2
   jq -r 'to_entries[] | "  \(.key + 1)) \(.value.name) — \(.value.ip)  (\(
       if .value.kind == "lg" then "LG webOS: full control"
       elif .value.kind == "samsung" then "Samsung: full control"
-      elif .value.kind == "androidtv" then "Android/Google TV: full control"
+      elif .value.kind == "androidtv" then "Android/Google TV: full control\(if .value.cast != "" then ", Google Cast" else "" end)"
+      elif .value.kind == "chromecast" then "Google Cast: casting, volume"
       elif .value.kind == "cec" then "the TV this computer is plugged into: power, input, volume, keys"
       else "casting only" end))\(if .value.setup_as != "" then "  [set up as \(.value.setup_as)]" else "" end)"' <<<"$tvs"
   echo

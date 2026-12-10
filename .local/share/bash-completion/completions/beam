@@ -31,6 +31,7 @@ _beam_screen_cmds="on off toggle extend mirror audio headless status pair"
 _beam_screen_opts="--extend --mirror --audio --no-audio --mode --pos --scale"
 _beam_dlna_cmds="cast seek state volume mute"
 _beam_beam_dlna_cmds="status host vol volume mute unmute cast"  # beam tv, on a casting-only TV
+_beam_beam_chromecast_cmds="status host on vol volume mute unmute play pause stop youtube cast"  # beam tv, on a Chromecast
 _beam_cmds="setup tvs speakers use link forget discover doctor status tv apps sonos vol mute unmute cast seek
   videos gui library screen headless devmode wait-tv firewall scenes mpris menu web mcp"
 
@@ -65,8 +66,8 @@ _beam_scenes() {
 }
 
 # The command for the TV `beam tv` talks to (by name, prefix or kind; or the current one),
-# given the -t and -s values: lgtv, samsungtv, androidtv, cectv, or beam_dlna for a TV set up
-# for casting only
+# given the -t and -s values: lgtv, samsungtv, androidtv, cectv, or beam_dlna / beam_chromecast
+# for a TV set up for casting only
 _beam_tv_tool() {
   local kind
   kind=$(_beam_settings env --tv "${1:-}" --sonos "${2:-}" | sed -n "s/^BEAM_TV_KIND='\{0,1\}\([a-z]*\).*/\1/p")
@@ -75,6 +76,7 @@ _beam_tv_tool() {
     samsung) echo samsungtv ;;
     androidtv) echo androidtv ;;
     dlna) echo beam_dlna ;;
+    chromecast) echo beam_chromecast ;;
     cec) echo cectv ;;
   esac
 }
@@ -135,6 +137,11 @@ _beam_tool() {
           if [[ $_beam_cur == -* ]]; then _beam_reply "--mode --pos --scale"; else _beam_reply "on off toggle"; fi ;;
         status) _beam_reply "--json" ;;
         on|extend|mirror|toggle|-*) _beam_reply "$_beam_screen_opts" ;;
+      esac ;;
+    beam_chromecast)
+      case $sub in
+        vol|volume) ((n == 1)) && _beam_reply "up down" ;;
+        play|pause|stop|status|host|on|mute|unmute|youtube) compopt +o default +o bashdefault 2>/dev/null ;;
       esac ;;
     dlna) # dlna <command> <host> ...: no file names for the host
       if ((n == 1)); then
@@ -237,7 +244,7 @@ _beam() {
     tv)
       local tool
       tool=$(_beam_tv_tool "$tv" "$sonos")
-      if [[ ${COMP_WORDS[i+1]} == off && $tool != beam_dlna ]] && ((n == 2)); then
+      if [[ ${COMP_WORDS[i+1]} == off && $tool != beam_dlna && $tool != beam_chromecast ]] && ((n == 2)); then
         _beam_reply "--in --cancel"   # beam tv off --in <time>: the sleep timer
       elif [[ ${COMP_WORDS[i+1]} == off && ${COMP_WORDS[i+2]} == --in ]] && ((n == 3)); then
         _beam_reply "15m 30m 45m 1h 1h30m 2h"

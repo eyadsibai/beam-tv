@@ -53,7 +53,7 @@ class BeamSleepTests(unittest.TestCase):
         (root / "config" / "beam").mkdir(parents=True)
         (root / "config" / "beam" / "config").write_text(
             'BEAM_TV=living\nBEAM_TV_living="lg 192.0.2.20"\nBEAM_TV_bedroom="samsung 192.0.2.30"\n'
-            'BEAM_TV_box="dlna 192.0.2.40"\n')
+            'BEAM_TV_box="dlna 192.0.2.40"\nBEAM_TV_kitchen="chromecast 192.0.2.45"\n')
         self.runtime = root / "run"
         self.runtime.mkdir(mode=0o700)
         self.env = {**os.environ, "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
@@ -167,6 +167,8 @@ class BeamSleepTests(unittest.TestCase):
                 self.assertIn("beam:", r.stderr)
         r = self.beam("-t", "box", "tv", "off", "--in", "5", check=False)
         self.assertIn("casting only", r.stderr)
+        r = self.beam("-t", "kitchen", "tv", "off", "--in", "5", check=False)
+        self.assertIn("Google Cast device, which beam can't turn off", r.stderr)
         self.assertFalse((self.runtime / "beam-sleep" / "living.json").exists())
 
     def test_plain_off_still_goes_to_the_tv(self):

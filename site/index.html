@@ -311,7 +311,7 @@ td.need{color:var(--soft)}
   .honest{row-gap:var(--s-7)}
   .honest>div,.honest>div+div{grid-column:1/-1}
   /* all TVs: the table scrolls sideways under a first column that stays put */
-  table{width:60.75rem;min-width:100%}
+  table{width:68.75rem;min-width:100%}
   thead th{width:7.75rem}
   thead th:first-child{width:9.5rem}
   thead th:last-child{width:12.5rem}
@@ -324,11 +324,12 @@ td.need{color:var(--soft)}
     .pick span{display:block;padding:7px var(--s-3);border:1px solid var(--line-2);border-radius:var(--r-pill);color:var(--soft);font:600 var(--t-12) var(--mono)}
     .pick input:checked+span{border-color:transparent;background:var(--beam);color:var(--room)}
     .pick input:focus-visible+span{outline:2px solid var(--beam);outline-offset:3px}
-    .compat:has(#tv-lg:checked) :is(.ss,.atv,.dlna,.cec),
-    .compat:has(#tv-ss:checked) :is(.lg,.atv,.dlna,.cec),
-    .compat:has(#tv-atv:checked) :is(.lg,.ss,.dlna,.cec),
-    .compat:has(#tv-dlna:checked) :is(.lg,.ss,.atv,.cec),
-    .compat:has(#tv-cec:checked) :is(.lg,.ss,.atv,.dlna){display:none}
+    .compat:has(#tv-lg:checked) :is(.ss,.atv,.cc,.dlna,.cec),
+    .compat:has(#tv-ss:checked) :is(.lg,.atv,.cc,.dlna,.cec),
+    .compat:has(#tv-atv:checked) :is(.lg,.ss,.cc,.dlna,.cec),
+    .compat:has(#tv-cc:checked) :is(.lg,.ss,.atv,.dlna,.cec),
+    .compat:has(#tv-dlna:checked) :is(.lg,.ss,.atv,.cc,.cec),
+    .compat:has(#tv-cec:checked) :is(.lg,.ss,.atv,.cc,.dlna){display:none}
     /* one TV: three columns that fit the screen */
     .compat:has(.pick input:not(#tv-all):checked) table{width:100%}
     .compat:has(.pick input:not(#tv-all):checked) thead th{width:31%}
@@ -450,7 +451,7 @@ footer a{color:var(--soft)}
 </div></section>
 
 <section class="works" aria-label="What Beam works with"><div class="wrap">
-  <p>It works with <b>LG webOS</b> TVs from 2014 on, <b>Samsung Tizen</b> from 2016 on, and <b>Android TV and Google TV</b>: Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield. It casts to <b>other DLNA TVs</b>, sets the volume on a <b>Sonos</b>, and on Linux controls the TV your computer is plugged into, over <b>HDMI-CEC</b>. <a href="#tvs">What works on each TV</a></p>
+  <p>It works with <b>LG webOS</b> TVs from 2014 on, <b>Samsung Tizen</b> from 2016 on, and <b>Android TV and Google TV</b>: Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield. It casts to a <b>Chromecast</b> or a Nest display over Google Cast, and to <b>other DLNA TVs</b>, sets the volume on a <b>Sonos</b>, and on Linux controls the TV your computer is plugged into, over <b>HDMI-CEC</b>. <a href="#tvs">What works on each TV</a></p>
 </div></section>
 
 <section class="sec" id="remote"><div class="wrap sess">
@@ -630,26 +631,27 @@ BEAM_SONOS_arc=192.168.1.40</pre>
       <label><input type="radio" name="tv" id="tv-lg"><span>LG</span></label>
       <label><input type="radio" name="tv" id="tv-ss"><span>Samsung</span></label>
       <label><input type="radio" name="tv" id="tv-atv"><span>Android / Google TV</span></label>
+      <label><input type="radio" name="tv" id="tv-cc"><span>Chromecast</span></label>
       <label><input type="radio" name="tv" id="tv-dlna"><span>Other DLNA</span></label>
       <label><input type="radio" name="tv" id="tv-cec"><span>HDMI-CEC</span></label>
     </fieldset>
     <div class="tbl" role="region" aria-label="What works on each TV">
       <table>
-        <thead><tr><th scope="col">Feature</th><th scope="col" class="lg">LG webOS <small>2014 and newer</small></th><th scope="col" class="ss">Samsung Tizen <small>2016 and newer</small></th><th scope="col" class="atv">Android TV <small>and Google TV</small></th><th scope="col" class="dlna">Other TVs <small>with DLNA</small></th><th scope="col" class="cec">HDMI-CEC <small>on Linux</small></th><th scope="col">Needs</th></tr></thead>
+        <thead><tr><th scope="col">Feature</th><th scope="col" class="lg">LG webOS <small>2014 and newer</small></th><th scope="col" class="ss">Samsung Tizen <small>2016 and newer</small></th><th scope="col" class="atv">Android TV <small>and Google TV</small></th><th scope="col" class="cc">Chromecast <small>and Nest displays</small></th><th scope="col" class="dlna">Other TVs <small>with DLNA</small></th><th scope="col" class="cec">HDMI-CEC <small>on Linux</small></th><th scope="col">Needs</th></tr></thead>
         <tbody>
-          <tr><th scope="row">Found automatically by <code>beam setup</code></th><td class="lg y">Yes</td><td class="ss y">Yes</td><td class="atv y">Yes</td><td class="dlna y">Yes</td><td class="cec y">Yes<small><span class="vh">, </span>with a CEC adapter</small></td><td class="need">TV on, same network (not a guest network). For HDMI-CEC, <code>libcec</code></td></tr>
-          <tr><th scope="row">Power, inputs, apps, keys, terminal remote</th><td class="lg y">Yes</td><td class="ss y">Yes</td><td class="atv y">Yes</td><td class="dlna n">No</td><td class="cec p">Some<small><span class="vh">, </span>power, keys, input; no apps</small></td><td class="need">Pair once: accept the prompt, or type the code, on the TV. HDMI-CEC needs no pairing</td></tr>
-          <tr><th scope="row">Volume and mute</th><td class="lg y">Yes</td><td class="ss y">Yes</td><td class="atv y">Yes</td><td class="dlna p">Most<small><span class="vh">, </span>while casting</small></td><td class="cec y">Yes<small><span class="vh">, </span>up, down, mute</small></td><td class="need">Nothing extra</td></tr>
-          <tr><th scope="row">Turn on from the laptop</th><td class="lg y">Yes</td><td class="ss y">Yes</td><td class="atv y">Yes<small><span class="vh">, </span>most models</small></td><td class="dlna n">No</td><td class="cec y">Yes</td><td class="need">The TV's "Turn on via Wi-Fi / network standby" setting, or CEC on</td></tr>
-          <tr><th scope="row">Typing into the TV's search boxes</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv y">Yes</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Nothing extra</td></tr>
-          <tr><th scope="row">Remote window on the Omarchy bar</th><td class="lg y">Yes<small><span class="vh">, </span>touchpad too</small></td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>the touchpad moves the focus</small></td><td class="dlna n">No</td><td class="cec y">Yes<small><span class="vh">, </span>keys</small></td><td class="need">Omarchy</td></tr>
-          <tr><th scope="row">YouTube playback</th><td class="lg y">Yes<small><span class="vh">, </span>with live position and seeking</small></td><td class="ss y">Yes</td><td class="atv y">Yes</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Nothing extra</td></tr>
-          <tr><th scope="row">What's playing and where, in any app, and seeking</th><td class="lg p">YouTube only</td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>with ADB; no seek bar</small></td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Android TV: network debugging (ADB)</td></tr>
-          <tr><th scope="row">List the installed apps, open any by name</th><td class="lg y">Yes</td><td class="ss p">Some models</td><td class="atv y">Yes<small><span class="vh">, </span>with ADB</small></td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Android TV: network debugging (ADB)</td></tr>
-          <tr><th scope="row">Cast files and web links (<code>beam cast</code>)</th><td class="lg y">Yes</td><td class="ss y">Yes<small><span class="vh">, </span>most models</small></td><td class="atv p">Many models<small><span class="vh"> (</span>Sony, Philips, TCL<span class="vh">)</span></small></td><td class="dlna y">Yes<small><span class="vh">, </span>most models</small></td><td class="cec n">No</td><td class="need">Comes with the Homebrew and AUR packages</td></tr>
-          <tr><th scope="row">Type on Plex, Prime Video and Shahid's own keyboards (<code>gridtype</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv n">Not needed<small><span class="vh">: </span>typing reaches the apps' search fields</small></td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Layouts tuned to current app versions</td></tr>
-          <tr><th scope="row">See the TV's screen on the laptop (<code>beam tv shot</code>, <code>beam tv peek</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>with ADB</small></td><td class="dlna n">No</td><td class="cec n">No</td><td class="need"><code>mpv</code> for <code>peek</code>; protected video shows black. Android TV: network debugging (ADB)</td></tr>
-          <tr><th scope="row">The TV as a wireless screen (<code>beam screen</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>straight into the stream with ADB</small></td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Linux, Sunshine on the laptop, Moonlight on the TV</td></tr>
+          <tr><th scope="row">Found automatically by <code>beam setup</code></th><td class="lg y">Yes</td><td class="ss y">Yes</td><td class="atv y">Yes</td><td class="cc y">Yes</td><td class="dlna y">Yes</td><td class="cec y">Yes<small><span class="vh">, </span>with a CEC adapter</small></td><td class="need">TV on, same network (not a guest network). For HDMI-CEC, <code>libcec</code></td></tr>
+          <tr><th scope="row">Power, inputs, apps, keys, terminal remote</th><td class="lg y">Yes</td><td class="ss y">Yes</td><td class="atv y">Yes</td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec p">Some<small><span class="vh">, </span>power, keys, input; no apps</small></td><td class="need">Pair once: accept the prompt, or type the code, on the TV. HDMI-CEC needs no pairing</td></tr>
+          <tr><th scope="row">Volume and mute</th><td class="lg y">Yes</td><td class="ss y">Yes</td><td class="atv y">Yes</td><td class="cc y">Yes</td><td class="dlna p">Most<small><span class="vh">, </span>while casting</small></td><td class="cec y">Yes<small><span class="vh">, </span>up, down, mute</small></td><td class="need">Nothing extra</td></tr>
+          <tr><th scope="row">Turn on from the laptop</th><td class="lg y">Yes</td><td class="ss y">Yes</td><td class="atv y">Yes<small><span class="vh">, </span>most models</small></td><td class="cc p">Casting turns<small><span class="vh"> </span>its TV on</small></td><td class="dlna n">No</td><td class="cec y">Yes</td><td class="need">The TV's "Turn on via Wi-Fi / network standby" setting, or CEC on</td></tr>
+          <tr><th scope="row">Typing into the TV's search boxes</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv y">Yes</td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Nothing extra</td></tr>
+          <tr><th scope="row">Remote window on the Omarchy bar</th><td class="lg y">Yes<small><span class="vh">, </span>touchpad too</small></td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>the touchpad moves the focus</small></td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec y">Yes<small><span class="vh">, </span>keys</small></td><td class="need">Omarchy</td></tr>
+          <tr><th scope="row">YouTube playback</th><td class="lg y">Yes<small><span class="vh">, </span>with live position and seeking</small></td><td class="ss y">Yes</td><td class="atv y">Yes</td><td class="cc y">Yes<small><span class="vh">, </span>in its YouTube app</small></td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Nothing extra</td></tr>
+          <tr><th scope="row">What's playing and where, in any app, and seeking</th><td class="lg p">YouTube only</td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>with ADB; no seek bar</small></td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Android TV: network debugging (ADB)</td></tr>
+          <tr><th scope="row">List the installed apps, open any by name</th><td class="lg y">Yes</td><td class="ss p">Some models</td><td class="atv y">Yes<small><span class="vh">, </span>with ADB</small></td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Android TV: network debugging (ADB)</td></tr>
+          <tr><th scope="row">Cast files and web links (<code>beam cast</code>)</th><td class="lg y">Yes</td><td class="ss y">Yes<small><span class="vh">, </span>most models</small></td><td class="atv p">Many models<small><span class="vh"> (</span>Sony, Philips, TCL<span class="vh">)</span></small></td><td class="cc y">Yes<small><span class="vh">, </span>over Google Cast</small></td><td class="dlna y">Yes<small><span class="vh">, </span>most models</small></td><td class="cec n">No</td><td class="need">Comes with the Homebrew and AUR packages</td></tr>
+          <tr><th scope="row">Type on Plex, Prime Video and Shahid's own keyboards (<code>gridtype</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv n">Not needed<small><span class="vh">: </span>typing reaches the apps' search fields</small></td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Layouts tuned to current app versions</td></tr>
+          <tr><th scope="row">See the TV's screen on the laptop (<code>beam tv shot</code>, <code>beam tv peek</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>with ADB</small></td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need"><code>mpv</code> for <code>peek</code>; protected video shows black. Android TV: network debugging (ADB)</td></tr>
+          <tr><th scope="row">The TV as a wireless screen (<code>beam screen</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>straight into the stream with ADB</small></td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Linux, Sunshine on the laptop, Moonlight on the TV</td></tr>
         </tbody>
       </table>
     </div>
@@ -663,6 +665,8 @@ BEAM_SONOS_arc=192.168.1.40</pre>
           <li>Roku and Fire TV. They are next.</li>
           <li>On a Samsung, it can't type into the TV's search boxes, and the remote window on the Omarchy bar doesn't work with it. The terminal remote does.</li>
           <li>A TV that only speaks DLNA gets no remote. Casting works on most of them, and so does the volume while casting.</li>
+          <li>A Chromecast or a Nest display gets casting, YouTube and the volume, but no remote: it has no keys of its own to press.</li>
+          <li>When a YouTube link plays in a Cast device's YouTube app and the app goes on to the next video by itself, Beam doesn't notice: the TV plays the new video while Beam still shows the queued one.</li>
           <li>The wireless screen needs an LG or Android TV and a Linux laptop. It doesn't run on macOS.</li>
           <li>Typing on Plex's, Prime Video's and Shahid's own keyboards, and messages on the TV's screen, are for LG only. On Android TV, screenshots, the installed apps and what's playing need its network debugging (ADB).</li>
           <li>Over HDMI-CEC there are no apps, typing or casting, and each TV takes the keys it chooses. It needs Linux and a CEC adapter, and it hasn't been tried on a real TV yet.</li>

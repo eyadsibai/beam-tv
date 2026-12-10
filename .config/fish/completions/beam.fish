@@ -71,7 +71,8 @@ function __beam_at -a cmd n
 end
 
 # The command for the TV `beam tv` talks to (by name, prefix or kind; the last -t counts,
-# as in beam): lgtv, samsungtv, androidtv, cectv, or beam_dlna for a TV set up for casting only
+# as in beam): lgtv, samsungtv, androidtv, cectv, or beam_dlna / beam_chromecast for a TV set
+# up for casting only
 function __beam_tv_tool
     set -l t (commandline -opc)[2..-1]
     set -l name
@@ -106,6 +107,8 @@ function __beam_tv_tool
             echo androidtv
         case dlna
             echo beam_dlna
+        case chromecast
+            echo beam_chromecast
         case cec
             echo cectv
     end
@@ -125,6 +128,16 @@ function __beam_delegate -a tool keep
         end
         return
     end
+    if test $tool = beam_chromecast # a Google Cast device: what beam's own wrapper takes
+        if not set -q a[1]
+            printf '%s\n' status host on vol volume mute unmute play pause stop youtube cast
+        else if test "$a[1]" = cast
+            __fish_complete_path (commandline -ct)
+        else if contains -- "$a[1]" vol volume; and not set -q a[2]
+            printf '%s\n' up down
+        end
+        return
+    end
     # Joined first, and the token quoted: an empty list would make the whole argument vanish
     set -l line (string join ' ' -- $tool (string escape -- $a))
     complete -C "$line $(commandline -ct)"
@@ -134,7 +147,7 @@ end
 function __beam_sleep_args
     set -l a (__beam_args)
     test "$a[1]" = tv; and test "$a[2]" = off; and test (count $a) -le 3; or return 1
-    test (__beam_tv_tool) != beam_dlna
+    not contains -- (__beam_tv_tool) beam_dlna beam_chromecast
 end
 
 # beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
