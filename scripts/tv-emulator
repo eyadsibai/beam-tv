@@ -90,6 +90,7 @@ ns_pid() {
 # the other's pid files. The devices and the holder don't inherit the lock (9>&-).
 lock() {
   own_dir
+  command -v flock >/dev/null || die "start and stop need flock (util-linux)"
   exec 9>>"$DIR/lock"
   flock -w "${TV_EMULATOR_LOCK_WAIT:-300}" 9 || die "another tv-emulator start or stop is running"
 }

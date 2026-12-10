@@ -6,6 +6,7 @@ that isn't the emulator's, and that the state folder must be the user's own.
 """
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,6 +15,8 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "tv-emulator"
+# start and stop take a lock with flock (util-linux), which a Nix build sandbox lacks
+needs_flock = unittest.skipUnless(shutil.which("flock"), "no flock here")
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "tv-emulator is Linux only")
@@ -42,6 +45,7 @@ class TvEmulatorGuardTest(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("not running", p.stderr)
 
+    @needs_flock
     def test_stop_leaves_a_process_that_isnt_a_device(self):
         (self.dir / "lg.pid").write_text(f"{self.sleeper.pid}\n")
         p = self.run_script("lg", "stop")
@@ -51,6 +55,8 @@ class TvEmulatorGuardTest(unittest.TestCase):
 
     def other_namespace_sleeper(self):
         """A sleep in a network namespace of its own: what a device looks like from outside."""
+        if not shutil.which("unshare"):
+            self.skipTest("no unshare here")
         p = subprocess.Popen(["unshare", "--user", "--map-current-user", "--net", "sleep", "infinity"])
         self.addCleanup(p.wait)
         self.addCleanup(p.kill)
@@ -71,6 +77,7 @@ class TvEmulatorGuardTest(unittest.TestCase):
         stat = pathlib.Path(f"/proc/{pid}/stat").read_text()
         return stat.rsplit(") ", 1)[1].split()[19], os.readlink(f"/proc/{pid}/ns/net")
 
+    @needs_flock
     def test_stop_checks_who_the_process_is_not_just_its_namespace(self):
         other = self.other_namespace_sleeper()
         start, net = self.identity(other.pid)
@@ -88,6 +95,7 @@ class TvEmulatorGuardTest(unittest.TestCase):
         self.assertIn("lg: stopped", self.run_script("lg", "stop").stdout)
         other.wait(timeout=10)
 
+    @needs_flock
     def test_start_and_stop_wait_for_each_other(self):
         import fcntl
         with open(self.dir / "lock", "a") as held:
