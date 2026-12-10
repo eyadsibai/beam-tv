@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run -q --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["dbus-fast>=2.21"]
+# dependencies = ["dbus-fast>=2.21,<6"]
 # ///
 """mpris — show the living-room TV as a media player (MPRIS) on the session bus.
 
@@ -19,8 +19,8 @@ control what's on the TV:
 The player (org.mpris.MediaPlayer2.beam_tv) is only on the bus while there's
 something on the TV to control, so the laptop's own players keep the media keys
 the rest of the time. A second copy exits quietly. Settings come from
-~/.config/beam/config (or the environment): BEAM_TV (dlna: casting only), BEAM_SPEAKER or BEAM_SONOS
-(when a speaker is linked, volume isn't offered here, since `beam vol` would change the speaker).
+~/.config/beam/config (or the environment): BEAM_TV (dlna, chromecast: casting only), BEAM_SPEAKER or
+BEAM_SONOS (when a speaker is linked, volume isn't offered here, since `beam vol` would change the speaker).
 """
 # dbus-fast reads D-Bus signatures ("s", "b", "a{sv}") from annotations, which ruff takes for names
 # ruff: noqa: F821, F722
@@ -49,6 +49,7 @@ RUNTIME = tvcommon.runtime_dir("cast")
 CAST_SOCK = os.path.join(RUNTIME, "control.sock")  # the cast service's; never started from here
 
 CAST_ACTIVE = {"preparing", "starting", "playing", "paused"}
+CAST_ONLY = ("dlna", "chromecast")  # TV kinds with no remote: only what cast plays is shown
 TV_ON_INTERVAL = 10          # seconds between TV checks while it's on
 TV_OFF_BACKOFF = (15, 120)   # first and longest wait while it's off or away
 CAST_SOCK_CHECK = 2          # how often to look for the cast service to appear
@@ -168,7 +169,7 @@ def decide(cast, tv, backend="lg", assumed="Playing", sonos=False):
             "can_prev": index > 0 or int(cast.get("position") or 0) > 10,
             "volume": None,
         }
-    if backend == "dlna" or not tv.get("on") or not is_media_app(tv.get("app")):
+    if backend in CAST_ONLY or not tv.get("on") or not is_media_app(tv.get("app")):
         return None
     return {
         "source": "tv",
@@ -684,9 +685,9 @@ async def run():
         loop.add_signal_handler(sig, stop.set)
     update()
     workers = [asyncio.create_task(watch_cast(), name="watch_cast")]
-    # A DLNA TV has nothing to ask, and one over HDMI-CEC doesn't say what plays (and
-    # asking every 10 s would keep its adapter busy)
-    if backend not in ("dlna", "cec"):
+    # A DLNA TV or a Chromecast has nothing to ask, and one over HDMI-CEC doesn't say what plays
+    # (and asking every 10 s would keep its adapter busy)
+    if backend not in (*CAST_ONLY, "cec"):
         workers.append(asyncio.create_task(watch_tv(), name="watch_tv"))
     bus_gone = asyncio.create_task(bus.wait_for_disconnect())
     rc = await supervise(stop, workers, bus_gone)

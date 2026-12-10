@@ -26,3 +26,4 @@ complete -c samsungtv -n __fish_use_subcommand -a host -d 'The TV\'s address'
 complete -c samsungtv -n '__fish_seen_subcommand_from key' -a 'UP DOWN LEFT RIGHT ENTER RETURN HOME EXIT MENU INFO SOURCE VOLUP VOLDOWN MUTE CHUP CHDOWN PLAY PAUSE STOP FF REWIND POWER RED GREEN YELLOW CYAN'
 complete -c samsungtv -n '__fish_seen_subcommand_from vol' -a 'up down'
 complete -c samsungtv -n '__fish_seen_subcommand_from cast' -F
+complete -c samsungtv -n '__fish_seen_subcommand_from open youtube' -l stdin -d 'Read it from stdin'

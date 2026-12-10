@@ -1,13 +1,16 @@
 """Find TVs and speakers on the local network: LG webOS, Samsung Tizen, Android/Google TV,
-any DLNA TV, and Sonos, Denon/Marantz (HEOS) and Yamaha (MusicCast) speakers.
+Google Cast devices (Chromecast, Nest displays), any DLNA TV, and Sonos, Denon/Marantz (HEOS)
+and Yamaha (MusicCast) speakers.
 
 Used by `beam discover` and `beam setup`. Stdlib only.
 
-Two ways in, merged by address:
+Three ways in, merged by address:
 - SSDP (UPnP discovery), asked of every address on the subnet one by one as well as by
   multicast. A host firewall (ufw) drops replies to a multicast search, because they come
   from the TV's own address; a reply to a search sent to that address passes as related
   traffic, so the per-address sweep works with the firewall on.
+- mDNS for Google Cast (_googlecast._tcp), asked the same two ways, from an ordinary port so
+  devices answer straight back to it ("legacy unicast", RFC 6762 6.7).
 - The TCP ports LG (3001), Samsung (8001) and Android TV (6466) use for their remote
   control, for TVs that don't answer SSDP.
 
@@ -28,6 +31,7 @@ import os
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import time
 import urllib.parse
@@ -43,6 +47,10 @@ SEARCH_TARGETS = (
 )
 LG_PORT, SAMSUNG_PORT, ANDROID_PORT = 3001, 8001, 6466
 MAX_DESCRIPTION = 256 * 1024  # a device description is a few KiB
+MDNS_ADDR = ("224.0.0.251", 5353)
+CAST_SERVICE = "_googlecast._tcp.local"
+CAST_PORT = 8009  # a Cast device's own port; groups of speakers are announced on others
+CAST_VIDEO = 1    # the "video out" bit of a Cast device's capabilities (ca=)
 
 
 SKIP_IFACES = ("docker", "br-", "veth", "virbr", "tailscale", "wg", "tun", "zt",
@@ -160,6 +168,149 @@ def ssdp_sweep(nets, timeout=2.5):
     return found
 
 
+def mdns_query(name=CAST_SERVICE):
+    """A DNS question for the PTR records of `name`, asking for a direct (unicast) answer."""
+    q = b"".join(bytes([len(part)]) + part.encode() for part in name.split(".")) + b"\0"
+    return struct.pack(">6H", 0, 0, 1, 0, 0, 0) + q + struct.pack(">2H", 12, 0x8001)
+
+
+def _dns_name(data, off, depth=0):
+    """(name, offset after it) of the name at `off`, following compression pointers (a few)."""
+    labels, end = [], None
+    for _ in range(64):
+        if off >= len(data):
+            raise ValueError("name runs off the packet")
+        n = data[off]
+        if n == 0:
+            return ".".join(labels), (end if end is not None else off + 1)
+        if n & 0xC0 == 0xC0:
+            if off + 1 >= len(data) or depth > 10:
+                raise ValueError("bad pointer")
+            if end is None:
+                end = off + 2
+            off, depth = ((n & 0x3F) << 8) | data[off + 1], depth + 1
+            continue
+        if n > 63 or off + 1 + n > len(data):
+            raise ValueError("bad label")
+        labels.append(data[off + 1:off + 1 + n].decode(errors="replace"))
+        off += 1 + n
+    raise ValueError("name too long")
+
+
+def parse_dns(data):
+    """The answer, authority and additional records of a DNS message, as (name, type, rdata,
+    offset of rdata). ValueError for anything malformed."""
+    if len(data) < 12:
+        raise ValueError("short packet")
+    _, flags, qd, an, ns, ar = struct.unpack(">6H", data[:12])
+    if not flags & 0x8000:
+        raise ValueError("not a response")
+    off = 12
+    for _ in range(qd):
+        _, off = _dns_name(data, off)
+        off += 4
+    records = []
+    for _ in range(min(an + ns + ar, 200)):
+        name, off = _dns_name(data, off)
+        if off + 10 > len(data):
+            raise ValueError("short record")
+        rtype, _, _, rdlen = struct.unpack(">HHIH", data[off:off + 10])
+        off += 10
+        if off + rdlen > len(data):
+            raise ValueError("short rdata")
+        records.append((name.lower(), rtype, data[off:off + rdlen], off))
+        off += rdlen
+    return records
+
+
+def parse_txt(rdata):
+    """TXT key=value strings -> dict (keys lowercased; values cleaned and kept short)."""
+    out, i = {}, 0
+    while i < len(rdata):
+        n = rdata[i]
+        item = rdata[i + 1:i + 1 + n].decode(errors="replace")
+        i += 1 + n
+        k, _, v = item.partition("=")
+        if k and k.lower() not in out:
+            out[k.lower()] = _clean(v)[:128]
+    return out
+
+
+def _cast_caps(txt):
+    try:
+        return int(txt.get("ca") or 0)
+    except ValueError:
+        return 0
+
+
+def cast_info(data):
+    """What a Cast device's mDNS answer says about it: {"id", "name", "model", "video"}, or None
+    when it isn't one (or is a group of speakers, which lives on another port)."""
+    try:
+        records = parse_dns(data)
+    except (ValueError, struct.error):
+        return None
+    instances = set()
+    for name, rtype, _rdata, off in records:
+        if rtype == 12 and name == CAST_SERVICE:
+            try:
+                instances.add(_dns_name(data, off)[0].lower())
+            except ValueError:
+                pass
+    # Each instance's own TXT and port: a device and its speaker group can answer together,
+    # and the group (on another port) mustn't lend the device its port, or the device its TXT
+    txts, ports = {}, {}
+    for name, rtype, rdata, _off in records:
+        if name not in instances:
+            continue
+        if rtype == 16:
+            txts.setdefault(name, parse_txt(rdata))
+        elif rtype == 33 and len(rdata) >= 6:
+            ports[name] = struct.unpack(">H", rdata[4:6])[0]
+    devices = [txts[n] for n in sorted(instances) if txts.get(n) and ports.get(n) in (None, CAST_PORT)]
+    if not devices:
+        return None
+    txt = next((t for t in devices if _cast_caps(t) & CAST_VIDEO), devices[0])
+    caps = _cast_caps(txt)
+    uid = (txt.get("id") or "").lower()
+    if not re.fullmatch(r"[0-9a-f]{32}", uid):
+        uid = ""
+    if uid:
+        uid = f"{uid[:8]}-{uid[8:12]}-{uid[12:16]}-{uid[16:20]}-{uid[20:]}"
+    return {"id": uid, "name": txt.get("fn", ""), "model": txt.get("md", ""), "video": bool(caps & CAST_VIDEO)}
+
+
+def mdns_sweep(nets, timeout=2.5):
+    """{ip: cast_info} for every Google Cast device that answered, keyed by the address the
+    answer came from (never an address the answer names)."""
+    found = {}
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
+    s.setblocking(False)
+    query = mdns_query()
+    try:
+        for dest in [MDNS_ADDR] + [(str(h), 5353) for net, own in nets for h in net.hosts() if str(h) != own]:
+            try:
+                s.sendto(query, dest)
+            except OSError:
+                pass
+        s.settimeout(0.2)
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            try:
+                data, (ip, _) = s.recvfrom(9000)
+            except (TimeoutError, BlockingIOError):
+                continue
+            except OSError:
+                continue
+            info = cast_info(data)
+            if info and (ip not in found or info["video"] and not found[ip]["video"]):
+                found[ip] = info
+    finally:
+        s.close()
+    return found
+
+
 def port_open(ip, port, timeout=0.6):
     try:
         with socket.create_connection((ip, port), timeout=timeout):
@@ -241,9 +392,11 @@ def samsung_info(ip, timeout=2):
         return {}
 
 
-def classify(ip, ssdp, ports, desc):
-    """kind: lg | samsung | androidtv | dlna (cast only), sonos | heos | musiccast (speakers),
-    or None for anything else."""
+def classify(ip, ssdp, ports, desc, cast=None):
+    """kind: lg | samsung | androidtv | chromecast or dlna (cast only), sonos | heos | musiccast
+    (speakers), or None for anything else. `cast` is the device's Google Cast answer: an Android TV
+    that has one is still an Android TV (its line gets cast=), and a speaker with one (a Google
+    Home) isn't a TV."""
     maker = (desc.get("manufacturer") or "").lower()
     sts = " ".join(ssdp.get("st", ())).lower()
     server = (ssdp.get("server") or "").lower()
@@ -262,6 +415,10 @@ def classify(ip, ssdp, ports, desc):
         return "sonos"
     if ANDROID_PORT in ports:  # Android TV Remote service (Google TV, Sony, Philips, TCL, Hisense, Shield, ...)
         return "androidtv"
+    if LG_PORT in ports and not desc.get("av_transport"):  # webOS, with Cast built-in or not: LG's remote wins
+        return "lg"
+    if cast and cast.get("video"):  # a Chromecast, a Nest display, a TV with Chromecast built-in
+        return "chromecast"
     if desc.get("av_transport"):
         return "dlna"
     if LG_PORT in ports:  # webOS answers its remote port even when it skips SSDP
@@ -275,30 +432,37 @@ def discover(timeout=2.5):
     nets = local_networks()
     if not nets:
         return []
-    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
         ssdp_f = pool.submit(ssdp_sweep, nets, timeout)
         ports_f = pool.submit(port_sweep, nets)
-        ssdp, ports = ssdp_f.result(), ports_f.result()
+        casts_f = pool.submit(mdns_sweep, nets, timeout)
+        ssdp, ports, casts = ssdp_f.result(), ports_f.result(), casts_f.result()
     devices = []
-    for ip in sorted(set(ssdp) | set(ports), key=lambda a: ipaddress.ip_address(a)):
-        s, p = ssdp.get(ip, {}), ports.get(ip, set())
+    for ip in sorted(set(ssdp) | set(ports) | set(casts), key=lambda a: ipaddress.ip_address(a)):
+        s, p, c = ssdp.get(ip, {}), ports.get(ip, set()), casts.get(ip)
         desc = describe(s["location"], ip) if s.get("location") else {}
-        kind = classify(ip, s, p, desc)
+        kind = classify(ip, s, p, desc, c)
         if kind is None:
             continue
+        if c and c["video"] and (kind == "chromecast" or not desc.get("name")):
+            desc = {**desc, "name": c["name"] or desc.get("name") or "", "model": desc.get("model") or c["model"],
+                    "manufacturer": desc.get("manufacturer") or ("Google" if kind == "chromecast" else "")}
         if kind == "samsung" and not desc.get("name"):
             desc = {**desc, **samsung_info(ip)}
         if kind == "lg" and not desc.get("name"):
             desc = {**desc, "name": "LG webOS TV", "manufacturer": "LG"}
         if kind == "androidtv" and not desc.get("name"):
             desc = {**desc, "name": "Android/Google TV"}
+        # The Cast id goes on an Android TV's line (cast=), so `beam cast` uses Google Cast for it
+        cast_id = (c["id"] or "yes") if c and c["video"] and kind in ("androidtv", "chromecast") else ""
         devices.append({
             "ip": ip, "kind": kind, "name": desc.get("name") or "", "manufacturer": desc.get("manufacturer") or "",
             "model": desc.get("model") or "",
-            "can_cast": bool(desc.get("av_transport")) or kind in ("lg", "samsung"),
+            "can_cast": bool(desc.get("av_transport") or cast_id) or kind in ("lg", "samsung"),
             "can_control": kind in ("lg", "samsung", "androidtv"),
+            "cast": cast_id,
         })
-    order = {"lg": 0, "samsung": 0, "androidtv": 0, "dlna": 1, "sonos": 2, "heos": 2, "musiccast": 2}
+    order = {"lg": 0, "samsung": 0, "androidtv": 0, "chromecast": 1, "dlna": 1, "sonos": 2, "heos": 2, "musiccast": 2}
     return sorted(devices, key=lambda d: order[d["kind"]])
 
 

@@ -23,7 +23,7 @@ People only ever type `beam`. Underneath, it hands each job to a small tool, and
 | `eyad.beam` | The [Omarchy bar widget](docs/omarchy-and-mac.md#on-the-omarchy-bar), with a floating remote and a caster, plus a **TV** submenu in the Omarchy menu. In English and Arabic |
 | `Beam.app` | The [macOS menu-bar app](docs/omarchy-and-mac.md#on-a-mac-the-menu-bar-app): power, volume, scenes and the TV picker in the menu bar, and the same remote and caster windows |
 
-`beam tv` picks the tool from the kind of the current TV (`BEAM_TV_<name>="lg ..."`, `samsung`, `androidtv`, `dlna` or `cec`); `.local/share/beam/tvcommon.py` resolves names, kinds and settings for all of them. The Python tools declare their libraries in PEP 723 script headers, and `uv` fetches them on first run.
+`beam tv` picks the tool from the kind of the current TV (`BEAM_TV_<name>="lg ..."`, `samsung`, `androidtv`, `dlna` or `cec`); `.local/share/beam/tvcommon.py` resolves names, kinds and settings for all of them. Sonos speakers are `.local/share/beam/sonos.py`, which speaks their UPnP with the standard library.
 
 ## Tests
 
@@ -33,7 +33,27 @@ python3 -B -m unittest discover -s tests -v
 
 CI also runs `shellcheck`, `ruff`, a QML syntax check, the checks `omarchy plugin validate` makes, a translation check, and an install/uninstall round-trip. The completion tests check every subcommand in each command's `--help` against the bash, fish and zsh completions, so a new subcommand needs adding to all three (they skip fish and zsh when those shells aren't installed; `tests/zsh_complete.zsh` drives zsh's completion on a pty). `cectv`'s tests run it against a stand-in `cec-client` (`tests/stubs/cec_client.py`) that prints what libcec's does and records what it's sent. The skill test checks that every command [the agent skill](skills/beam/SKILL.md) mentions is in its tool's `--help`.
 
-Before opening a PR, also run `uvx ruff check .local/bin/{androidtv,cast,cectv,dlna,lgtv,samsungtv} .local/share/beam tests`.
+Before opening a PR, also run the linters CI runs, at the versions it runs them, which [`requirements-dev.txt`](requirements-dev.txt) pins (the one place they're pinned; the tests need nothing from it):
+
+```sh
+pin() { sed -n "s/^\($1==[^ ]*\).*/\1/p" requirements-dev.txt; }
+uvx "$(pin ruff)" check .local/bin/{androidtv,cast,cectv,dlna,lgtv,samsungtv} .local/share/beam tests
+uvx --from "$(pin shellcheck-py)" shellcheck .local/bin/beam .local/bin/tv-screen install.sh .local/share/bash-completion/completions/beam
+```
+
+CI also has Qt's `qmlformat` (from apt) for the QML check, and fish and zsh for the completion tests; without them those checks are skipped locally.
+
+## Dependencies
+
+Each kind of dependency is declared in one place:
+
+| What | Where | Who gets it |
+|---|---|---|
+| Python libraries of the uv scripts (`lgtv`, `samsungtv`, `androidtv`, `mpris.py`) | each script's PEP 723 header, with an upper bound, and its lock beside it (`lgtv.lock`, `mpris.py.lock`, ...) | users: uv installs the locked versions on a tool's first run |
+| Programs (python, uv, jq, ffmpeg, yt-dlp, ...) | `packaging/aur/PKGBUILD`, `packaging/homebrew/beam-tv.rb` and `flake.nix`, kept the same; [docs/install.md](docs/install.md#what-each-program-is-for) says what each is for | users |
+| Dev tools (uv for CI, ruff, ShellCheck) | `requirements-dev.txt` | contributors and CI only |
+
+After changing a script's `dependencies`, lock it again and commit the lock: `uv lock --script .local/bin/lgtv` (CI fails on a stale lock; `tests/test_locks.py` checks it offline). To move a lock to newer versions within the header's bounds, `uv lock --script FILE --upgrade`. Every packaging channel installs the locks beside the scripts, since uv reads a script's lock from beside the path it runs.
 
 ### Testing against emulators and simulators
 
@@ -48,12 +68,12 @@ scripts/tv-emulator stop
 | Device | What it is | What it checks | Address |
 |---|---|---|---|
 | `dlna` | [gmrender-resurrect](https://github.com/hzeller/gmrender-resurrect), a real UPnP MediaRenderer, playing into GStreamer at real speed with no picture or sound | Discovery, setup, `dlna`, and `cast`'s queue: play, pause, seek, next, the end of a video, stop, volume and mute | 192.0.2.10 |
-| `lg` | [tests/sim/lgtv_sim.py](tests/sim/lgtv_sim.py), a simulator of webOS's SSAP API | Pairing and the client key, volume, power, apps, inputs, keys on the pointer socket, typing, toasts, `lgtv pipe`'s subscriptions, turning off and Wake-on-LAN | 192.0.2.20 |
+| `lg` | [tests/sim/lgtv_sim.py](tests/sim/lgtv_sim.py), a simulator of webOS's SSAP API | Pairing and the client key, volume, power, apps, inputs, keys on the pointer socket, typing, toasts, screenshots (`lgtv shot`, grid typing), a dropped connect handshake, `lgtv pipe`'s subscriptions, turning off and Wake-on-LAN, and the read-only calls a real TV answers | 192.0.2.20 |
 | `samsung` | [tests/sim/samsungtv_sim.py](tests/sim/samsungtv_sim.py), a simulator of Tizen's remote WebSocket and REST API, with the DLNA volume Samsung TVs answer | Pairing and the token, keys, apps (listed or not), deep links, `samsungtv find`, standby and Wake-on-LAN | 192.0.2.30 |
 
 The simulators test Beam's side of each protocol, not the TVs' firmware: they answer in the shapes the client libraries expect ([aiowebostv](https://github.com/home-assistant-libs/aiowebostv), [PyWebOSTV](https://github.com/supersaiyanmode/PyWebOSTV), [samsungtvws](https://github.com/xchwarze/samsung-tv-ws-api)), so a change in a real TV's behaviour still needs a real TV. LG's own emulator (a 1.3 GB VirtualBox image behind a licence click, discontinued after webOS 6) and Samsung's Tizen Studio emulator aren't documented to run the control API Beam uses, and webOS OSE doesn't include it.
 
-Everything runs in a network namespace of its own (`unshare`, no root) that holds only dummy interfaces on 192.0.2.0/24, a range no real network uses; this computer is 192.0.2.1 there. Nothing in it can reach your network or the internet, so a test can't touch a real TV, while discovery, SSDP and Wake-on-LAN behave as at home. The tests run only inside it (`scripts/tv-emulator run` enters it) and skip everywhere else. You need util-linux, iproute2, python3, uv and openssl, and ffmpeg with H.264 and AAC encoders (libx264) for the test videos, without which the `dlna` tests skip; for `dlna`, `gmediarender` on your PATH or Nix (which builds it from the flake's nixpkgs, about 880 MB with GStreamer the first time). Ubuntu 24.04 confines unprivileged namespaces: allow them with `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. `GET http://<address>:<port>/_sim/state` shows a simulator's state (port 1817 for LG, 9197 for Samsung).
+Everything runs in a network namespace of its own (`unshare`, no root) that holds only dummy interfaces on 192.0.2.0/24, a range no real network uses; this computer is 192.0.2.1 there. Nothing in it can reach your network or the internet, so a test can't touch a real TV, while discovery, SSDP and Wake-on-LAN behave as at home. The tests run only inside it (`scripts/tv-emulator run` enters it) and skip everywhere else. You need util-linux, iproute2, python3, uv and openssl, and ffmpeg with H.264 and AAC encoders (libx264) for the test videos, without which the `dlna` tests skip; for `dlna`, `gmediarender` on your PATH or Nix (which builds it from the flake's nixpkgs, about 880 MB with GStreamer the first time). Ubuntu 24.04 confines unprivileged namespaces: allow them with `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. `GET http://<address>:<port>/_sim/state` shows a simulator's state (port 1817 for LG, 9197 for Samsung). `POST` a JSON object to `/_sim/set` on the same port to change it, as the tests do: for the LG simulator, for example, `{"screenshot": [r, g, b]}` (or a base64 JPEG or PNG) sets what `executeOneShot` captures, `{"stall_handshakes": N}` leaves the next N WebSocket handshakes unanswered, as a real TV now and then does, and `{"sound_output": "external_arc"}` sends the sound to a soundbar. [lgtv_sim.py](tests/sim/lgtv_sim.py)'s docstring lists them all.
 
 CI also tests HDMI-CEC on a virtual bus: the kernel's `vivid` driver with `cec-follower` playing the TV ([test_cec_vivid.py](tests/emulator/test_cec_vivid.py)). Loading `vivid` needs root, so that runs only in CI, never through `tv-emulator`. Sonos, HEOS, MusicCast and Google Cast have no emulator to test against.
 
@@ -66,6 +86,8 @@ scripts/android-tv-emulator start            # add --headless for no window; pri
 BEAM_EMULATOR=1 uvx --with pytest pytest -v tests/emulator
 scripts/android-tv-emulator stop
 ```
+
+`start` returns once the TV is really ready, not only booted: the package manager answers, the remote service is installed and listening, the home screen is in front, and the Play Store has updated itself. A first boot with a network updates the Play Store about half a minute in, which kills whatever it was showing; tests that ran into that failed now and then. An image whose Play Store doesn't update (no network, or already current) waits `BEAM_ATV_SETTLE_TIMEOUT` (150 s) for it, then goes on.
 
 The suite pairs the real `androidtv` with the emulator (it reads the code off the TV's screen with `scripts/android-tv-emulator pair-code`), then checks each command from inside the TV with adb: keys through the focused view and the activity in front, `app`, typing into a text field, volume and mute through the audio service, `off` and `on` through the power manager, `beam status --json`, and the bar remote's `pipe`. It uses a scratch config whose only TV is the emulator at 127.0.0.1, so it never reaches a TV on your network. Without `BEAM_EMULATOR=1` it's skipped.
 

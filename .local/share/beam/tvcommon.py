@@ -6,7 +6,7 @@ and `uv run --script` tools (`lgtv`, `samsungtv`) can import it directly.
 Run as a script, it is the settings helper the shell tools use:
   tvcommon.py env [--tv NAME] [--sonos NAME]   the chosen TV and speaker, as shell lines
   tvcommon.py tvs [--json] | speakers [--json] list them
-  tvcommon.py add-tv NAME KIND HOST [--keep-default] | name-for KIND HOST
+  tvcommon.py add-tv NAME KIND HOST [--keep-default] | name-for KIND HOST | tv-set NAME cast ID
   tvcommon.py add-speaker NAME KIND HOST | add-sonos NAME HOST
   tvcommon.py link TV SPEAKER|none | use TV | forget TV
   tvcommon.py set KEY VALUE | unset KEY | get KEY | slug TEXT [DEFAULT] | migrate
@@ -40,17 +40,18 @@ sys.dont_write_bytecode = True
 #
 #   BEAM_TV=living_room                         the TV commands go to (beam -t NAME for another)
 #   BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=living_room"
-#   BEAM_TV_bedroom="androidtv 192.168.1.31 speaker=den"
+#   BEAM_TV_bedroom="androidtv 192.168.1.31 cast=<id> speaker=den"
 #   BEAM_TV_emulator="androidtv 127.0.0.1 api_port=16466 pair_port=16467"   other ports than 6466/6467
 #   BEAM_SONOS_living_room=192.168.1.40         a Sonos; a TV's sonos= sends its volume there
 #   BEAM_SPEAKER_den="heos 192.168.1.41"        any kind of speaker: sonos, heos (Denon and
 #   BEAM_SPEAKER_study="musiccast 192.168.1.42 zone=main"   Marantz) or musiccast (Yamaha)
 #
-# A TV is "<kind> <address> [mac=...] [speaker=<speaker>]", kind one of lg, samsung,
-# androidtv, dlna, or cec: a TV this computer is plugged into, controlled over HDMI-CEC,
-# whose address is its CEC adapter ("auto" for the first one) and which may have addr=<n>,
-# its CEC logical address when it isn't 0. sonos=<speaker> is the older spelling of
-# speaker=, and both work.
+# A TV is "<kind> <address> [mac=...] [speaker=<speaker>] [cast=<id>]", kind one of lg, samsung,
+# androidtv, chromecast, dlna, or cec: a TV this computer is plugged into, controlled over
+# HDMI-CEC, whose address is its CEC adapter ("auto" for the first one) and which may have
+# addr=<n>, its CEC logical address when it isn't 0. sonos=<speaker> is the older spelling of
+# speaker=, and both work. cast= (on an Android/Google TV with Chromecast built-in) sends
+# `beam cast` over Google Cast; cast=no goes back to DLNA.
 # A speaker is "<kind> <address> [zone=...] [pid=...]" (zone: a MusicCast zone, main by
 # default; pid: the HEOS player, found by its address when not given). BEAM_SONOS_<name>
 # is the same as BEAM_SPEAKER_<name>="sonos <address>"; BEAM_SPEAKER_ wins a tie.
@@ -63,7 +64,9 @@ sys.dont_write_bytecode = True
 
 TV_KINDS = {"lg": "lg", "lgtv": "lg", "webos": "lg", "samsung": "samsung", "samsungtv": "samsung",
             "tizen": "samsung", "android": "androidtv", "androidtv": "androidtv", "googletv": "androidtv",
-            "dlna": "dlna", "other": "dlna", "cec": "cec", "hdmi": "cec", "hdmicec": "cec"}
+            "dlna": "dlna", "other": "dlna", "chromecast": "chromecast", "googlecast": "chromecast",
+            "nest": "chromecast", "cec": "cec", "hdmi": "cec", "hdmicec": "cec"}
+TV_FIELDS = {"cast": re.compile(r"[A-Za-z0-9-]{1,64}")}  # what tv-set may change, and what it takes
 NAME_RE = re.compile(r"[a-z0-9_]+")
 TV_PREFIX, SONOS_PREFIX, SPEAKER_PREFIX = "BEAM_TV_", "BEAM_SONOS_", "BEAM_SPEAKER_"
 SPEAKER_KINDS = {"sonos": "sonos", "heos": "heos", "denon": "heos", "marantz": "heos",
@@ -96,8 +99,13 @@ def config_file():
     return config_dir() / "config"
 
 
+def state_dir():
+    """~/.local/state/beam: what the tools learn and remember between runs."""
+    return pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local" / "state") / "beam"
+
+
 def learned_file():
-    return pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local" / "state") / "beam" / "learned"
+    return state_dir() / "learned"
 
 
 def secret_file(name):
@@ -368,7 +376,7 @@ def resolve_sonos(want=None, tv=None, s=None, only_if_one=False):
 
 
 def tv_brand():
-    """The kind of the current TV: lg, samsung, androidtv, dlna or cec (lg when none is set up)."""
+    """The kind of the current TV: lg, samsung, androidtv, chromecast, dlna or cec (lg when none is set up)."""
     try:
         tv = resolve_tv()
     except LookupError:
@@ -563,6 +571,31 @@ def forget_tv(name):
 HOST_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9.:-]*")
 
 
+def set_tv_field(name, key, value):
+    """Set one field of a TV's line (tv-set): only those in TV_FIELDS, with values they take."""
+    tv = tvs()[_pick(name, list(tvs()), "TV")]
+    if key not in TV_FIELDS:
+        raise ValueError(f"a TV has no setting {key!r} to change here ({', '.join(TV_FIELDS)})")
+    if value and not TV_FIELDS[key].fullmatch(value):
+        raise ValueError(f"{key}= takes letters, digits and -, not {value!r}")
+    if key == "cast" and value and tv.get("kind") != "androidtv":
+        raise ValueError(f"cast= is only for an Android/Google TV with Chromecast built-in; {tv['name']} is "
+                         f"{tv.get('kind')} (a chromecast TV is always cast to over Google Cast)")
+    if tv.get(key) != (value or None):
+        # A read-only config (home-manager, say) wins field by field over the learned file, so a
+        # change there would be saved and never used
+        managed = parse_tv(read_settings(config_file()).get(TV_PREFIX + tv["name"], ""))
+        if not config_writable() and key in managed:
+            raise ValueError(f"{key}= for {tv['name']} is set in {config_file()}, which is read-only here; "
+                             f"change it there")
+        tv[key] = value or None
+        if save_tv(tv["name"], tv) == config_file() and not value:
+            # Cleared in the config: the learned file's copy would come back through the merge
+            learned = parse_tv(read_settings(learned_file()).get(TV_PREFIX + tv["name"], ""))
+            if learned.pop(key, None) is not None:
+                _write_setting(learned_file(), TV_PREFIX + tv["name"], format_tv(learned))
+
+
 def add_sonos(name, host):
     return add_speaker(name, "sonos", host)
 
@@ -742,7 +775,7 @@ def migrate():
     for src, dst in keys:
         target = new / "keys" / f"{name}.{dst}"
         if src.is_file() and not target.exists():
-            write_private(target, src.read_text())
+            copy_private(src, target)
 
     managed = old_conf.is_symlink() and not os.access(old_conf.resolve(), os.W_OK)
     conf_exists = config_file().exists() or config_file().is_symlink()
@@ -839,12 +872,103 @@ def write_private(path, text):
     _replace_text(pathlib.Path(path), text, 0o600)
 
 
+def copy_private(src, dst):
+    """Copy a secret with write_private, keeping its times: lgtv takes a key's mtime as when
+    the TV last accepted it, and a copy hasn't been accepted by anything."""
+    st = os.stat(src)
+    write_private(dst, pathlib.Path(src).read_text())
+    os.utime(dst, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+
 def no_verify_ssl():
     """TVs serve self-signed certificates on the LAN."""
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
     return ctx
+
+
+def retry_worth_it(e):
+    """Whether another connection attempt could get past error e. A timeout, a reset, or a
+    handshake the other end dropped (TLS or HTTP) can; a refused connection, no route to the
+    host or a name that doesn't resolve won't."""
+    if isinstance(e, (TimeoutError, ConnectionResetError, ConnectionAbortedError, ssl.SSLError)):
+        return True
+    return not isinstance(e, OSError) or "timed out" in str(e)
+
+
+async def staggered_connect(open_one, close_one, stagger=1.5, deadline=14.0, info=None):
+    """Open a connection with `await open_one(timeout)`, racing a second attempt when the
+    first hasn't answered after `stagger` seconds, without giving up on the first. A device
+    that now and then drops a handshake (LG TVs do, right after an app switch or a quick
+    reconnect) costs `stagger` seconds instead of a full timeout.
+
+    Returns the connection that opens first, at once; the other attempt is cancelled, or
+    closed with `await close_one(conn)` if it opened too, in the background. A refused connection (see retry_worth_it)
+    raises at once. With nothing open after `deadline` seconds in all, raises TimeoutError,
+    or the last attempt's error when both failed sooner. `info`, a dict, gets "attempts"
+    (how many started), "won" (which one opened, from 1) and "secs" (the time it took)."""
+    import asyncio
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    end = start + deadline
+    tries, err, winner = [], None, None
+
+    def launch():
+        tries.append(asyncio.ensure_future(open_one(max(end - loop.time(), 0.1))))
+
+    launch()
+    try:
+        while winner is None:
+            pending = [t for t in tries if not t.done()]
+            if len(tries) < 2 and (not pending or loop.time() >= start + stagger):
+                launch()   # the first stalled or failed: race a fresh one
+                continue
+            if not pending:
+                raise err
+            until = start + stagger if len(tries) < 2 else end
+            done, _ = await asyncio.wait(pending, timeout=max(until - loop.time(), 0),
+                                         return_when=asyncio.FIRST_COMPLETED)
+            if not done and len(tries) == 2 and loop.time() >= end:
+                raise TimeoutError(f"no answer in {deadline:g} s")
+            for t in tries:   # in order, so the first attempt wins a tie
+                if t not in done:
+                    continue
+                e = t.exception()
+                if e is None:
+                    winner = t
+                    break
+                if not retry_worth_it(e):
+                    raise e
+                err = e
+        if info is not None:
+            info.update(attempts=len(tries), won=tries.index(winner) + 1, secs=loop.time() - start)
+        return winner.result()
+    finally:
+        others = [t for t in tries if t is not winner]
+        for t in others:
+            t.cancel()
+        if others:   # tidied up in the background: a slow loser mustn't hold up the winner
+            task = asyncio.ensure_future(_tidy_losers(others, close_one))
+            _TIDYING.add(task)
+            task.add_done_callback(_TIDYING.discard)
+
+
+_TIDYING = set()   # strong references, so a tidy-up task isn't garbage-collected mid-way
+
+
+async def _tidy_losers(others, close_one):
+    """Let staggered_connect's cancelled attempts finish, and close any that opened as well.
+    An attempt's own cleanup can be slow (a TLS shutdown the TV never answers): half a
+    second, then a second cancel cuts it short."""
+    import asyncio
+    done, stuck = await asyncio.wait(others, timeout=0.5)
+    for t in stuck:
+        t.cancel()
+    for t in done:
+        if not t.cancelled() and t.exception() is None:   # it opened as well: not needed
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(close_one(t.result()), 2)
 
 
 def http(url, data=None, headers=None, timeout=10):
@@ -905,19 +1029,102 @@ def parse_youtube_id(s):
         return m.group(1)
     if re.fullmatch(r"[\w-]{11}", s or ""):
         return s
-    raise ValueError(f"can't find a YouTube video id in {s!r}")
+    # Not echoed: the link may carry a token, and this message ends up on screen and in logs
+    raise ValueError("can't find a YouTube video id in the link")
+
+
+# ---------- links and search text on stdin ----------
+#
+# Any program on this computer can read another's command line (ps, /proc/PID/cmdline), and
+# a pasted link may carry an access token. So the bar plugin, the Mac app and the web remote
+# hand links, paths and search text to the tools on stdin (`--stdin`), and the tools pass them
+# on to yt-dlp the same way. What comes on stdin is never echoed in an error.
+
+STDIN_LINE_MAX = 16 * 1024      # one link or search
+STDIN_MAX = 1024 * 1024         # a list of links and paths (cast play --stdin)
+
+
+class StdinError(ValueError):
+    """What came on stdin can't be used; the message never quotes it."""
+
+
+def _stdin_text(data):
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise StdinError("what came on stdin isn't UTF-8 text") from None
+
+
+def stdin_line(limit=STDIN_LINE_MAX, stream=None):
+    """The first line of stdin, trimmed: one link or search. At most `limit` bytes."""
+    stream = stream if stream is not None else getattr(sys.stdin, "buffer", None)
+    if stream is None:
+        raise StdinError("--stdin needs something on stdin")
+    data = stream.readline(limit + 2)  # room for the line ending
+    line = data.rstrip(b"\r\n")
+    if len(line) > limit:
+        raise StdinError(f"the line on stdin is longer than {limit // 1024} KB")
+    text = _stdin_text(line).strip()
+    if not text:
+        raise StdinError("nothing came on stdin")
+    return text
+
+
+def stdin_lines(limit=STDIN_MAX, stream=None):
+    """Every line of stdin that isn't blank, as it is (links and paths, one each), up to its end.
+    At most `limit` bytes in all, and STDIN_LINE_MAX a line."""
+    stream = stream if stream is not None else getattr(sys.stdin, "buffer", None)
+    if stream is None:
+        raise StdinError("--stdin needs something on stdin")
+    data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise StdinError(f"more than {limit // 1024} KB came on stdin")
+    # Lines end at LF (and a CR before it) only: a path may hold any other character, such as
+    # U+2028 or spaces at its ends, which splitlines() and strip() would cut at or drop
+    lines = [line.removesuffix("\r") for line in _stdin_text(data).split("\n")]
+    if any(len(line.encode()) > STDIN_LINE_MAX for line in lines):
+        raise StdinError(f"a line on stdin is longer than {STDIN_LINE_MAX // 1024} KB")
+    lines = [line for line in lines if line.strip()]
+    if not lines:
+        raise StdinError("nothing came on stdin")
+    return lines
+
+
+def arg_or_stdin(args, usage, join=False):
+    """The value of a command that takes a link or a search: its arguments (joined with spaces
+    when `join`, else exactly one), or with --stdin alone, the first line of stdin. StdinError
+    (a ValueError) saying `usage` when the arguments don't fit, or why stdin doesn't."""
+    if "--stdin" in args:
+        if args != ["--stdin"]:
+            raise StdinError(usage)
+        return stdin_line()
+    if not args or not join and len(args) != 1:
+        raise StdinError(usage)
+    return " ".join(args) if join else args[0]
+
+
+def redact_links(text):
+    """`text` with every web address in it replaced by "the link": for errors from yt-dlp,
+    which may quote the link it was given, before they're shown or logged."""
+    return re.sub(r"(?i)\b[a-z][a-z0-9+.-]*://\S+", "the link", text or "")
 
 
 def print_youtube_search(query, n=15):
-    """Search YouTube with yt-dlp; one JSON line per video (id, title, channel, ...)."""
-    import subprocess
+    """Search YouTube with yt-dlp; one JSON line per video (id, title, channel, ...). The search
+    goes to yt-dlp on stdin, never on its command line: as a quoted word of an options file
+    (--config-locations -), not a batch file, where everything after a space and a "#" (as in
+    "cats #shorts") would be cut off as a comment."""
+    query = " ".join(str(query).split())  # one line
     try:
-        r = subprocess.run(["yt-dlp", "--flat-playlist", "-J", "--no-warnings", f"ytsearch{n}:{query}"],
-                           capture_output=True, text=True, timeout=60, check=False)
+        r = subprocess.run(["yt-dlp", "--flat-playlist", "-J", "--no-warnings", "--config-locations", "-"],
+                           input=shlex.quote(f"ytsearch{n}:{query}") + "\n", capture_output=True, text=True,
+                           timeout=60, check=False)
     except FileNotFoundError:
         raise RuntimeError("YouTube search needs yt-dlp") from None
     if r.returncode != 0:
-        raise RuntimeError((r.stderr.strip().splitlines() or ["yt-dlp failed"])[-1])
+        # yt-dlp may quote the search ('query "..." page 1'): never shown, as a link isn't
+        why = redact_links((r.stderr.strip().splitlines() or ["yt-dlp failed"])[-1])
+        raise RuntimeError(why.replace(query, "the search") if query else why)
     for e in json.loads(r.stdout).get("entries", []):
         if e.get("id"):
             print(json.dumps({"id": e["id"], "title": e.get("title") or "", "channel": e.get("channel") or "",
@@ -994,10 +1201,12 @@ def parse_byte_range(header, size):
     return "partial", start, end
 
 
-def serve_bytes(handler, data, content_type, body=True):
+def serve_bytes(handler, data, content_type, body=True, headers=None):
     handler.send_response(200)
     handler.send_header("Content-Type", content_type)
     handler.send_header("Content-Length", str(len(data)))
+    for k, v in (headers or {}).items():
+        handler.send_header(k, v)
     handler.end_headers()
     if body:
         try:
@@ -1006,7 +1215,7 @@ def serve_bytes(handler, data, content_type, body=True):
             pass
 
 
-def serve_range_file(handler, path, mime, body=True, subs_url=None, op="01"):
+def serve_range_file(handler, path, mime, body=True, subs_url=None, op="01", headers=None):
     """Serve `path` with HTTP Range seeking and DLNA streaming/subtitle headers."""
     size = os.path.getsize(path)
     kind, start, end = parse_byte_range(handler.headers.get("Range"), size)
@@ -1026,6 +1235,8 @@ def serve_range_file(handler, path, mime, body=True, subs_url=None, op="01"):
     handler.send_header("contentFeatures.dlna.org", f"DLNA.ORG_OP={op};DLNA.ORG_FLAGS={DLNA_FLAGS}")
     if subs_url:
         handler.send_header("CaptionInfo.sec", subs_url)
+    for k, v in (headers or {}).items():
+        handler.send_header(k, v)
     handler.end_headers()
     if not body or length == 0:
         return
@@ -1088,7 +1299,7 @@ def _main(argv):
             if args:
                 print(json.dumps(rows))
             for t in [] if args else rows:
-                extra = "  ".join(f"{k}={t[k]}" for k in ("mac", "sonos", "speaker") if t.get(k))
+                extra = "  ".join(f"{k}={t[k]}" for k in ("mac", "sonos", "speaker", "cast") if t.get(k))
                 print(f"{'*' if t['current'] else ' '} {t['name']:<14} {t.get('kind', '?'):<10} {t.get('host', ''):<16} {extra}".rstrip())
         elif cmd == "speakers" and args in ([], ["--json"]):
             rows = list(all_speakers().values())
@@ -1098,6 +1309,8 @@ def _main(argv):
             add_tv(args[0], args[1], args[2], make_default=args[3:] != ["--keep-default"])
         elif cmd == "name-for" and len(args) == 2:
             print(name_for(*args))
+        elif cmd == "tv-set" and len(args) == 3:
+            set_tv_field(*args)
         elif cmd == "add-sonos" and len(args) == 2:
             add_sonos(*args)
         elif cmd == "add-speaker" and len(args) == 3:

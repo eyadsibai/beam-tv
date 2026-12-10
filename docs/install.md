@@ -9,7 +9,8 @@ Only the bar widget needs Omarchy. Pick the parts that match your setup:
 | You have | What works |
 |---|---|
 | Any Linux and an LG, Samsung or Android/Google TV on your network | The remote, volume, apps, YouTube, scenes |
-| …plus `ffmpeg`, and `yt-dlp` for links | Casting files and links (most smart TVs) |
+| A Chromecast or Nest display | Casting, volume, YouTube (Google Cast) |
+| …plus `ffmpeg`, and `yt-dlp` for links | Casting files and links (most smart TVs, and Google Cast devices) |
 | …plus Hyprland, Sunshine, and Moonlight on an LG TV (needs LG Developer Mode) or an Android TV | `beam screen extend` and `beam screen mirror` ([setup](wireless-screen.md#the-tv-as-a-wireless-screen)) |
 | …plus `adb`, and network debugging on an Android TV | Screenshots, every app on the TV's home screen, what's playing and seeking ([network debugging](using-beam.md#android-tv-network-debugging-adb)) |
 | …plus any desktop with MPRIS (GNOME, KDE, Hyprland with playerctl) | Media keys and the desktop's player widget control the TV (`beam mpris`) |
@@ -19,9 +20,34 @@ Only the bar widget needs Omarchy. Pick the parts that match your setup:
 
 Packages:
 
-- **Required:** `python3` ≥ 3.11, [`uv`](https://docs.astral.sh/uv/) and `jq`. Beam fetches its few Python libraries itself the first time it needs them, so there is nothing to `pip install`
+- **Required:** `python3` ≥ 3.11, [`uv`](https://docs.astral.sh/uv/) and `jq`. Beam fetches its few Python libraries itself the first time it needs them, at the versions locked in the repo (the `.lock` file beside each tool), so there is nothing to `pip install`
 - **Casting:** `ffmpeg`, and `yt-dlp` for web links and YouTube search
-- **Optional:** `soco-cli` (`sonos`, for a Sonos speaker; Denon/Marantz HEOS and Yamaha MusicCast speakers need nothing extra), `avahi` (finds an LG TV by itself; macOS does this with Bonjour), `sunshine` and Moonlight (for `beam screen`), `ufw` (only if you run a firewall; see `beam firewall`), `libcec` (`cec-client`, for [a TV over HDMI-CEC](#a-tv-over-hdmi-cec), Linux only), `adb` (an Android TV's [network debugging](using-beam.md#android-tv-network-debugging-adb), from Android's platform-tools: `sudo pacman -S android-tools` on Arch, `brew install android-platform-tools` on a Mac, `nix profile install nixpkgs#android-tools`, `sudo apt install adb` on Debian and Ubuntu)
+- **Optional:** `avahi` (finds an LG TV by itself; macOS does this with Bonjour), `sunshine` and Moonlight (for `beam screen`), `ufw` (only if you run a firewall; see `beam firewall`), `libcec` (`cec-client`, for [a TV over HDMI-CEC](#a-tv-over-hdmi-cec), Linux only), `adb` (an Android TV's [network debugging](using-beam.md#android-tv-network-debugging-adb), from Android's platform-tools: `sudo pacman -S android-tools` on Arch, `brew install android-platform-tools` on a Mac, `nix profile install nixpkgs#android-tools`, `sudo apt install adb` on Debian and Ubuntu). A Sonos, a Denon/Marantz (HEOS) or a Yamaha MusicCast speaker needs nothing extra: Beam speaks to it itself
+
+The Homebrew formula, the AUR package and the Nix flake install the same required programs. What each one is for:
+
+### What each program is for
+
+| Program | Needed for | Arch (`pacman`) | Homebrew | Nix flake |
+|---|---|---|---|---|
+| `python3` ≥ 3.11 | every tool but the bash dispatcher | `python` | `python@3.13` | `python3` |
+| `uv` | runs `lgtv`, `samsungtv`, `androidtv` and `beam mpris`, and installs their locked Python libraries on first use | `uv` | `uv` | `uv` |
+| `jq` | JSON in `beam` and `tv-screen` | `jq` | `jq` | `jq` |
+| `bash` ≥ 4 | `beam` (macOS ships 3.2) | `bash` | `bash` | `bash` |
+| `ffmpeg`, `ffprobe` | casting (probing, transcoding, subtitles, thumbnails) | `ffmpeg` | `ffmpeg` | `ffmpeg-headless` |
+| `yt-dlp` | casting web links, YouTube search | `yt-dlp` | `yt-dlp` | `yt-dlp` |
+| `ip` | finding the local network, and a TV's MAC for Wake-on-LAN (Linux; macOS uses its own `ifconfig` and `arp`) | `iproute2` | built in | `iproute2` |
+| `avahi-resolve` | optional: finding an LG TV as `LGwebOSTV.local` | `avahi` | Bonjour, built in | — |
+| `cec-client` | optional: [a TV over HDMI-CEC](#a-tv-over-hdmi-cec) (Linux) | `libcec` | — | — |
+| `adb` | optional: an Android TV's [network debugging](using-beam.md#android-tv-network-debugging-adb) (installed apps, what's playing) | `android-tools` | `android-platform-tools` | — |
+| `sunshine`, `hyprctl`, `pactl` | optional: the TV as a wireless screen (Linux) | `sunshine`, `hyprland` | — | — |
+| `ufw` | optional: `beam firewall` | `ufw` | — | — |
+| `mpv` | optional: `lgtv peek`, watching the TV's screen | `mpv` | `mpv` | — |
+| `ssh` | optional: `lgtv devmode` reads LG Developer Mode's token | `openssh` | built in | — |
+| `qrencode` | optional: the QR code `beam web` shows | `qrencode` | `qrencode` | — |
+| `sonos` (soco-cli) | optional: `beam sonos` commands beyond volume, mute and playback | `soco-cli` | — | — |
+
+The AUR package lists the optional ones as optional dependencies; with Homebrew or Nix, install the ones you want alongside.
 
 On Arch / Omarchy:
 
@@ -57,7 +83,7 @@ This is new and hasn't been tried on real hardware yet. [Tell us how it went](ht
 
 ## install.sh
 
-To update: `git pull && ./install.sh`. The commands update with the pull; running `install.sh` again refreshes the plugin.
+To update: `git pull && ./install.sh`. The commands update with the pull; running `install.sh` again refreshes the plugin. However Beam was installed, the caster's background service restarts on its own after an update, so a cast never runs on the old version (while something is playing, it waits for the next cast).
 
 - It **never overwrites** a file that isn't already its own: it skips it and tells you. `./install.sh --force` replaces such files, keeping the old one as `<file>.bak`.
 - Running it again removes files that were deleted from the repo.

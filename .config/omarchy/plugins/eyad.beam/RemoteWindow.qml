@@ -152,7 +152,7 @@ FloatingWindow {
   function playLink(add) {
     if (!typedIsLink) return
     if (typedIsYouTube && !add) startYouTube(typed, strings.t("remote.yt.startingLink"))
-    else run(["cast", add ? "add" : "play", typed])
+    else svc.castInput([add ? "add" : "play"], [typed])
     sentText = ""
     typeBox.text = ""
   }
@@ -173,7 +173,7 @@ FloatingWindow {
     ytIndex = 0
     ytFailed = false
     ytStatus = strings.t("remote.yt.searching")
-    restartProc(ytSearch, ["beam", "tv", "ytsearch", q])
+    restartProc(ytSearch, ["beam", "tv", "ytsearch", "--stdin"], q)
     leaveTextBox()
   }
   function playYouTube(v) {
@@ -185,22 +185,30 @@ FloatingWindow {
     ytFailed = false
     ytStatus = status
     ytStatusClear.stop()
-    restartProc(ytPlay, ["beam", "tv", "youtube", video])
+    restartProc(ytPlay, ["beam", "tv", "youtube", "--stdin"], video)
   }
   // Start a search or a play afresh. A run still going is stopped and marked stale: what it
   // prints and how it ends are ignored, and the new run starts once it has exited, so a
   // stopped search can't fill in its results or turn the status into an error.
-  function restartProc(proc, command) {
+  // The search or link goes on the command's stdin (its `input`), never in its arguments,
+  // which any program on this computer can read.
+  function restartProc(proc, command, input) {
+    var job = command ? { command: command, input: input || "" } : null
     if (proc.stale) {          // already stopping: this replaces what runs next (null: nothing)
-      proc.next = command
+      proc.next = job
     } else if (proc.running) {
       proc.stale = true
-      proc.next = command
+      proc.next = job
       proc.running = false
-    } else if (command) {
-      proc.command = command
-      proc.running = true
+    } else if (job) {
+      startProc(proc, job)
     }
+  }
+  function startProc(proc, job) {
+    proc.input = job.input
+    proc.command = job.command
+    proc.stdinEnabled = true
+    proc.running = true
   }
   // Called first in a process's onExited: true when that run was stopped on purpose.
   function staleExit(proc) {
@@ -208,7 +216,7 @@ FloatingWindow {
     proc.stale = false
     var next = proc.next
     proc.next = null
-    if (next) { proc.command = next; proc.running = true }
+    if (next) startProc(proc, next)
     return true
   }
   // Outside the results the line is only news: let it go once it's old
@@ -261,6 +269,9 @@ FloatingWindow {
     id: ytSearch
     property bool stale: false
     property var next: null
+    property string input: ""
+    // The input, then the end of stdin
+    onStarted: { write(input + "\n"); stdinEnabled = false }
     stdout: SplitParser {
       onRead: function(line) {
         if (ytSearch.stale) return
@@ -280,6 +291,9 @@ FloatingWindow {
     id: ytPlay
     property bool stale: false
     property var next: null
+    property string input: ""
+    // The input, then the end of stdin
+    onStarted: { write(input + "\n"); stdinEnabled = false }
     stdout: SplitParser {
       onRead: function(line) {
         if (ytPlay.stale) return

@@ -1,7 +1,7 @@
 """Volume and mute on Denon/Marantz (HEOS) and Yamaha (MusicCast) speakers. Stdlib only.
 
 `beam vol`, `beam mute` and `beam status` run this for a speaker whose kind is heos or
-musiccast (a Sonos goes through soco-cli's `sonos`, as it always has):
+musiccast (a Sonos goes through sonos.py):
 
     python3 speaker.py KIND HOST [zone=Z] [pid=P] [port=N] COMMAND
       volume          print the volume, 0-100

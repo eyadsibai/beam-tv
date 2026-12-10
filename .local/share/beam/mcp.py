@@ -236,6 +236,8 @@ def cast_source(src):
         raise BadArgs("source must be an absolute path to a file, or an http(s) link")
     # The file itself, links and .. resolved: what's checked here is what cast gets.
     path = os.path.realpath(path)
+    if any(ord(c) < 32 or ord(c) == 127 for c in path):  # a link to such a name: cast reads one path a line
+        raise BadArgs("source can't lead to a file name with control characters")
     try:
         st = os.stat(path)
     except OSError:
@@ -282,20 +284,22 @@ class Beam:
         pin = tv or self.tv
         return [self.beam, *(["-t", pin] if pin else []), *(["-s", self.sonos] if self.sonos else []), *args]
 
-    def run(self, argv, timeout, key=None):
-        """(returncode, stdout, stderr); returncode None on a timeout or cancel."""
+    def run(self, argv, timeout, key=None, input=None):
+        """(returncode, stdout, stderr); returncode None on a timeout or cancel. `input` (a link,
+        a path or a search) goes on its stdin, never in argv, which any program here can read."""
         with self.lock:   # started and registered together, so a cancel either stops it or comes first
             if key is not None and key in self.cancelled:
                 return None, "", "cancelled"
             try:
-                p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                p = subprocess.Popen(argv, stdin=subprocess.DEVNULL if input is None else subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                      text=True, errors="replace", env=self.env, start_new_session=True)
             except OSError as e:
                 return 127, "", f"can't run {argv[0]}: {e.strerror}"
             if key is not None:
                 self.procs[key] = p
         try:
-            out, err = p.communicate(timeout=timeout)
+            out, err = p.communicate(input=input, timeout=timeout)
             return p.returncode, out, err
         except subprocess.TimeoutExpired:
             kill(p)
@@ -366,9 +370,9 @@ def call_tool(beam, name, args, key=None):
             raise BadArgs(f"no TV called {tv!r}; the TVs are: {', '.join(sorted(known)) or 'none (run beam setup)'}")
     timeout = TIMEOUTS[name]
 
-    def run(*cmd, t=timeout):
+    def run(*cmd, t=timeout, input=None):
         argv = beam.argv(list(cmd), tv)
-        return outcome(*beam.run(argv, t, key), "beam " + " ".join(cmd[:2]))
+        return outcome(*beam.run(argv, t, key, input=input), "beam " + " ".join(cmd[:2]))
 
     if name == "status":
         return run("status", "--json")
@@ -405,12 +409,12 @@ def call_tool(beam, name, args, key=None):
             raise BadArgs(f"no scene called {scene!r}; the scenes are: {', '.join(sorted(scenes or ())) or 'none'}")
         return run(scene)
     if name == "cast":
-        return run("cast", cast_source(args["source"]))
+        return run("cast", "--stdin", input=cast_source(args["source"]) + "\n")
     if name == "cast_control":
         action = args["action"]
         return run("cast", "status", "--json") if action == "status" else run("cast", action)
     if name == "youtube_search":
-        r = run("tv", "ytsearch", plain(args["query"], "query"))
+        r = run("tv", "ytsearch", "--stdin", input=plain(args["query"], "query") + "\n")
         if r.error:
             return r
         rows = []
@@ -423,7 +427,7 @@ def call_tool(beam, name, args, key=None):
                 rows.append({k: v.get(k) for k in ("id", "title", "channel", "duration")})
         return Result(json.dumps(rows[:args.get("limit", 10)], ensure_ascii=False))
     if name == "youtube_play":
-        return run("tv", "youtube", youtube_video(args["video"]))
+        return run("tv", "youtube", "--stdin", input=youtube_video(args["video"]) + "\n")
     raise AssertionError(name)
 
 

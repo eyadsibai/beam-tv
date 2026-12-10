@@ -76,7 +76,7 @@ struct CastView: View {
                           text: $query)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit {
-                        if isLink { caster.command(["play", query]); query = "" }
+                        if isLink { caster.cast(["play"], [query]); query = "" }
                         else if !caster.source.isEmpty && (caster.libBusy || !libCurrent || !caster.libError.isEmpty) {
                             // the list is for another query, or the search failed: search (again), play nothing yet
                             caster.searchLibrary(query)
@@ -120,6 +120,10 @@ struct CastView: View {
             if caster.title.isEmpty {
                 Text("Nothing yet. Pick a video or paste a link.")
                     .font(.title3).foregroundStyle(.secondary)
+                // Why a pick didn't start (a refused file name, say) shows here too
+                if !caster.error.isEmpty {
+                    Text(caster.error).font(.caption).foregroundStyle(Color.red)
+                }
             } else {
                 Thumbnail(path: playingVideo?.thumb ?? "", playing: false)
                     .frame(maxWidth: .infinity)

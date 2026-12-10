@@ -32,6 +32,8 @@ os.environ["XDG_CONFIG_HOME"] = os.path.join(_SANDBOX, "config")
 os.environ["XDG_STATE_HOME"] = os.path.join(_SANDBOX, "state")
 
 import discover  # noqa: E402
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from test_sonos import FakeSonos  # noqa: E402 - the Sonos stand-in sonos.py talks to
 import speaker  # noqa: E402
 import tvcommon  # noqa: E402
 
@@ -669,7 +671,6 @@ class BeamSpeakerTests(unittest.TestCase):
         self.log = self.root / "calls"
         for tool in ("lgtv", "samsungtv", "androidtv", "cectv", "cast", "dlna", "tv-screen", "sonos"):
             (stubs / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >>"{self.log}"\n'
-                                      + ('[ "$2" = volume ] && [ -z "$3" ] && echo 34\n' if tool == "sonos" else "")
                                       + ("exit 1\n" if tool in ("lgtv", "tv-screen") else "exit 0\n"))
             (stubs / tool).chmod(0o755)
         self.conf = self.root / "config" / "beam" / "config"
@@ -678,14 +679,16 @@ class BeamSpeakerTests(unittest.TestCase):
                     "XDG_STATE_HOME": str(self.root / "state"), "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}"}
         for var in ("BEAM_TV", "BEAM_SONOS", "BEAM_SPEAKER", "BEAM_PYTHON"):
             self.env.pop(var, None)
-        self.heos, self.mc = FakeHeos(), FakeMusicCast()
+        self.heos, self.mc, self.sonos = FakeHeos(), FakeMusicCast(), FakeSonos()
         self.addCleanup(self.heos.close)
         self.addCleanup(self.mc.close)
+        self.addCleanup(self.sonos.close)
+        self.env["BEAM_SONOS_PORT"] = str(self.sonos.port)  # where sonos.py finds the Sonos
         self.conf.write_text(
             'BEAM_TV=living\nBEAM_TV_living="lg 192.0.2.20 sonos=arc"\n'
             'BEAM_TV_den="lg 192.0.2.21 speaker=den"\nBEAM_TV_study="lg 192.0.2.22 speaker=study"\n'
             'BEAM_TV_desk="cec auto speaker=den"\n'
-            "BEAM_SONOS_arc=192.0.2.40\n"
+            "BEAM_SONOS_arc=127.0.0.1\n"
             f'BEAM_SPEAKER_den="heos 127.0.0.1 port={self.heos.port}"\n'
             f'BEAM_SPEAKER_study="musiccast 127.0.0.1 port={self.mc.port}"\n')
 
@@ -704,13 +707,18 @@ class BeamSpeakerTests(unittest.TestCase):
         return self.log.read_text().splitlines() if self.log.exists() else []
 
     def test_the_old_sonos_config_still_goes_to_sonos(self):
-        for args, want in [(["vol", "30"], "sonos 192.0.2.40 volume 30"), (["vol", "up"], "sonos 192.0.2.40 relative_volume 5"),
-                           (["vol", "down"], "sonos 192.0.2.40 relative_volume -5"), (["mute"], "sonos 192.0.2.40 mute on"),
-                           (["unmute"], "sonos 192.0.2.40 mute off"), (["sonos", "playback"], "sonos 192.0.2.40 playback"),
-                           (["--sonos", "arc", "vol"], "sonos 192.0.2.40 volume")]:
+        # through Beam's own sonos.py (no soco-cli), to the Sonos the TV's sonos= names
+        for args, want in [(["vol", "30"], ("SetVolume", {"DesiredVolume": "30"})),
+                           (["vol", "up"], ("SetRelativeVolume", {"Adjustment": "5"})),
+                           (["vol", "down"], ("SetRelativeVolume", {"Adjustment": "-5"})),
+                           (["mute"], ("SetMute", {"DesiredMute": "1"})), (["unmute"], ("SetMute", {"DesiredMute": "0"})),
+                           (["sonos", "playback"], ("GetTransportInfo", {})), (["--sonos", "arc", "vol"], ("GetVolume", {}))]:
             with self.subTest(args=args):
+                self.sonos.calls.clear()
                 self.beam(*args)
-                self.assertEqual(self.calls(), [want])
+                self.assertEqual(self.calls(), [])
+                action, got = self.sonos.calls[-1][1:]
+                self.assertEqual((action, {k: got.get(k) for k in want[1]}), want)
         self.assertEqual(self.heos.calls, [])
 
     def setup_with(self, found, *args):
@@ -754,15 +762,13 @@ class BeamSpeakerTests(unittest.TestCase):
         self.assertIn("No TV is set up yet", r.stdout)
 
     def test_what_soco_cli_prints_reaches_the_terminal_without_escapes(self):
+        # beam sonos passes a command sonos.py doesn't know on to soco-cli, when it's installed
         stub = pathlib.Path(self.env["PATH"].split(os.pathsep)[0]) / "sonos"
         stub.write_text('#!/bin/sh\nprintf \'PLAY\\033]0;owned\\007ING\\n\'\nprintf \'oops\\033[2J\\n\' >&2\nexit 3\n')
-        r = self.beam("sonos", "playback", ok=False)
+        r = self.beam("sonos", "list_queue", ok=False)
         self.assertEqual(r.returncode, 3)  # soco-cli's status still comes through
         self.assertEqual(r.stdout, "PLAY]0;ownedING\n")
         self.assertEqual(r.stderr, "oops[2J\n")
-        r = self.beam("status", ok=False)
-        self.assertIn("PLAY]0;ownedING", r.stdout)
-        self.assertNotIn("\x1b", r.stdout + r.stderr)
 
     def test_heos_volume_and_mute(self):
         self.assertEqual(self.beam("-t", "den", "vol").stdout, "30\n")
@@ -796,8 +802,8 @@ class BeamSpeakerTests(unittest.TestCase):
                          {"living": "arc", "den": "den", "study": "study", "desk": "den"})
         self.assertIn("sleep_in", st["tv"])  # the sleep timer's fields stay
         self.assertTrue(all("sleep_at" in t for t in st["tvs"]))
-        st = json.loads(self.beam("status", "--json").stdout)  # the Sonos, through soco-cli as before
-        self.assertEqual((st["sonos"]["kind"], st["sonos"]["volume"]), ("sonos", 34))
+        st = json.loads(self.beam("status", "--json").stdout)  # the Sonos, through sonos.py
+        self.assertEqual((st["sonos"]["kind"], st["sonos"]["volume"]), ("sonos", 30))
         self.heos.mode = "silent"
         st = json.loads(self.beam("-t", "den", "status", "--json").stdout)
         self.assertEqual((st["speaker"]["reachable"], st["speaker"]["volume"]), (False, None))
@@ -818,7 +824,7 @@ class BeamSpeakerTests(unittest.TestCase):
     def test_speakers_lists_the_kinds(self):
         out = self.beam("speakers").stdout
         self.assertRegex(out, r"den\s+heos\s+127\.0\.0\.1")
-        self.assertRegex(out, r"arc\s+sonos\s+192\.0\.2\.40")
+        self.assertRegex(out, r"arc\s+sonos\s+127\.0\.0\.1")
 
 
 if __name__ == "__main__":
