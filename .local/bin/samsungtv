@@ -13,7 +13,7 @@
   samsungtv mute | unmute
   samsungtv play|pause|stop|ff|rew
   samsungtv input [N]          open the source menu, or jump to HDMI N (not every model)
-  samsungtv apps               list apps (or common app IDs if the TV won't list them)
+  samsungtv apps [--json]      list apps (or the IDs Beam knows if the TV won't list them)
   samsungtv app <name|id>      launch an app (e.g. samsungtv app netflix)
   samsungtv open <url>         open a URL in the TV browser
   samsungtv youtube <url|id>   play a video in the YouTube app
@@ -40,6 +40,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "share" / "beam"))
+import tvapps  # noqa: E402
 import tvcommon  # noqa: E402
 
 TOKEN = tvcommon.tv_secret("samsung", "token")  # each TV pairs on its own
@@ -56,18 +57,10 @@ def tighten_saved_credentials():
     if TOKEN.exists() and TOKEN.stat().st_mode & 0o077:
         TOKEN.chmod(0o600)
 
-# Used when the TV refuses to list its apps (common on 2020+ firmware). IDs can differ by model.
-KNOWN_APPS = {
-    "YouTube": "111299001912",
-    "Netflix": "3201907018807",
-    "Prime Video": "3201910019365",
-    "Disney+": "3201901017640",
-    "Apple TV": "3201807016597",
-    "Spotify": "3201606009684",
-    "Plex": "3201512006963",
-    "Internet (browser)": "org.tizen.browser",
-}
-YOUTUBE = KNOWN_APPS["YouTube"]
+# Used when the TV refuses to list its apps (common on 2020+ firmware): {name: IDs}, newest
+# first, from the list in tvapps.py. IDs can differ by model and year, so `app` tries each.
+KNOWN_APPS = tvapps.known("samsung")
+YOUTUBE = KNOWN_APPS["YouTube"][0]
 MEDIA_KEYS = {"play": "KEY_PLAY", "pause": "KEY_PAUSE", "stop": "KEY_STOP", "ff": "KEY_FF", "rew": "KEY_REWIND"}
 # The key names lgtv and androidtv take (and the bar remote sends) where Samsung's differ
 ALIASES = {
@@ -288,6 +281,7 @@ def cmd_input(args):
 
 
 def app_list():
+    """([(id, name)], listed): the TV's own list, or the IDs Beam knows when it won't list them."""
     tv = connect()
     try:
         apps = tv.app_list()
@@ -296,26 +290,56 @@ def app_list():
     finally:
         tv.close()
     if apps:
-        return sorted(((a["appId"], a.get("name", "")) for a in apps), key=lambda a: a[1].lower())
-    return [(i, n) for n, i in KNOWN_APPS.items()]
+        return sorted(((a["appId"], a.get("name", "")) for a in apps), key=lambda a: a[1].lower()), True
+    return [(i, n) for n, ids in KNOWN_APPS.items() for i in ids], False
 
 
 def cmd_apps(args):
-    for aid, name in app_list():
+    apps, listed = app_list()
+    if args == ["--json"]:
+        return print(json.dumps({"listed": listed, "apps": [{"id": i, "name": n} for i, n in apps]}))
+    for aid, name in apps:
         print(f"{name:<28} {aid}")
+
+
+def app_ids(q, apps, listed):
+    """(IDs to try in turn, name) for what `app` was given: an app the TV lists, an app Beam
+    knows (each of its IDs), or else the words as a raw app ID."""
+    low = q.lower()
+    match = ([a for a in apps if a[0].lower() == low or a[1].lower() == low]
+             or [a for a in apps if low in a[1].lower() or low in a[0].lower()])
+    if listed and match:
+        return [match[0][0]], match[0][1]
+    known = tvapps.find(q)
+    if known and q in known.samsung:   # one of its IDs, asked for by itself: that one
+        return [q], known.label
+    if known and known.samsung:
+        return list(known.samsung), known.label
+    if match:
+        return [match[0][0]], match[0][1]
+    return [q], q
+
+
+def first_installed(tv, ids):
+    """The first of `ids` the TV says it has (it answers an app's status with its id and
+    name); the first one when it confirms none."""
+    for aid in ids if len(ids) > 1 else ():
+        try:
+            st = tv.rest_app_status(aid)
+        except Exception:
+            continue
+        if isinstance(st, dict) and ("running" in st or "visible" in st or st.get("id") == aid):
+            return aid
+    return ids[0]
 
 
 def cmd_app(args):
     if not args:
         return cmd_apps(args)
-    q = " ".join(args).lower()
-    apps = app_list()
-    match = ([a for a in apps if a[0].lower() == q or a[1].lower() == q]
-             or [a for a in apps if q in a[1].lower() or q in a[0].lower()])
-    aid, name = match[0] if match else (args[0], args[0])  # unknown: try it as a raw app id
+    ids, name = app_ids(" ".join(args), *app_list())
     tv = connect()
     try:
-        tv.rest_app_run(aid)
+        tv.rest_app_run(first_installed(tv, ids))
     except Exception as e:
         die(f"couldn't launch {name}: {e}")
     finally:

@@ -60,6 +60,36 @@ When `BEAM_SONOS` is unset (no speaker is linked or picked), `beam vol` / `mute`
 
 On the Omarchy bar, the panel shows a switcher once there's more than one TV. Scenes can name TVs too: a line in a scene is any `beam` command, so `-t bedroom tv off` works there.
 
+### App buttons: your favourites
+
+The remotes (on the Omarchy bar, in the Mac app and `beam web`) have a button for each of your favourite apps, the same list everywhere. Pick them in `~/.config/beam/config`, comma-separated, in any case:
+
+```sh
+BEAM_APPS="Netflix, YouTube, Shahid, Plex"
+```
+
+Without it you get Netflix, YouTube, Prime Video and Plex. A remote shows only the buttons the current TV can open, and changes them when you switch TVs:
+
+| TV | Which favourites it can open |
+|---|---|
+| LG | Any app installed on it. Beam asks the TV, and remembers the answer for 10 minutes |
+| Samsung | What the TV lists. Many 2020 and newer models won't list their apps; then the apps Beam knows the IDs of |
+| Android TV | The apps Beam knows by name, and any package name you put in the list (`com.example.app`), since the protocol can't list what's installed |
+| DLNA (casting only) | None |
+
+Beam knows Netflix, YouTube, Prime Video, Plex, Shahid, OSN+, Disney+, Max, Apple TV, Crunchyroll, Paramount+, Hulu, DAZN, Pluto TV, MUBI, Twitch, Spotify, Anghami, YouTube Music, Jellyfin, Kodi, VLC and Moonlight, among others; not every one on every kind of TV. `beam apps` shows what the current TV can open, and why not when it can't (`beam -t bedroom apps` for another TV; `--refresh` asks the TV again; `--json` is what the remotes read):
+
+```text
+$ beam apps
+favourites (BEAM_APPS) on living_room (lg)
+  ok  Netflix          netflix
+  ok  YouTube          youtube.leanback.v4
+  ok  Shahid           net.mbc.shahid-lgapp
+  --  Plex             not installed on the TV
+```
+
+`beam tv app NAME` opens any app the same way, favourite or not.
+
 ### Scenes
 
 A scene is a file in `~/.config/beam/scenes/` with one `beam` command per line; run it with `beam <name>`. Give it a name that isn't one of beam's commands (`status`, `web`, `mcp`, ...): the command would run instead. See [`examples/scenes/movie`](../examples/scenes/movie):
@@ -117,6 +147,33 @@ systemctl --user daemon-reload && systemctl --user enable --now beam-mpris.servi
 ```
 
 LG, Samsung and Android TVs don't say whether an app is playing or paused, so for apps the player's state follows the keys you press; casting reports the real position, and seeking works.
+
+### From Jellyfin or Plex
+
+Beam casts from a Jellyfin or Plex server as well as from your own files. Set the server up once:
+
+```sh
+beam library add jellyfin http://192.168.1.10:8096   # asks for your user and password, once
+beam library add jellyfin http://192.168.1.10:8096 --api-key   # or paste an API key (Dashboard > API Keys)
+beam library add plex http://192.168.1.11:32400      # asks for a Plex token
+```
+
+- **Jellyfin**: the password is typed without echo, sent to the server only, and never saved; Beam keeps the token the server hands back. With `--api-key`, add `--user NAME` to see that user's resume points.
+- **Plex**: Beam needs a Plex token. In Plex Web, open any movie, pick *Get Info* from its `...` menu, then *View XML*: the address that opens ends in `X-Plex-Token=...`, and that's the token ([Plex's own guide](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/)). Plex calls a token found this way temporary: if the library stops answering (*refused Beam's sign-in*), run `beam library add plex URL` again with a fresh one. To revoke it, sign the device out under *Authorized Devices* on plex.tv.
+- `--name NAME` names the library (it defaults to `jellyfin` or `plex`), so you can add more than one. `beam library list` shows them, `beam library remove NAME` forgets one and its token (and signs a password sign-in out of Jellyfin).
+
+Then:
+
+```sh
+beam library search arrival        # movies and episodes; a show brings its episodes
+beam library recent                # what was added last
+beam cast --library jellyfin:5c0e…  # play one (the id from the first column)
+beam cast --folder --library jellyfin:5c0e…   # an episode, then the rest of its season
+```
+
+`--json` gives each item's `id`, `src` (what `beam cast` and `cast play` take: `library:<name>:<id>`), `title`, `year`, `show`, `season`, `episode`, `duration`, `position` (where you stopped), `subtitles`, `thumb` (a thumbnail Beam saved in `~/.cache/beam/thumbs`), `added` (when it was added to the server, in Unix seconds) and `stream` (the server's direct-play address, without the token). A query that starts with `-` goes after `--`: `beam library search -- -30-`.
+
+When the TV can play the file as it is, it fetches it from the server itself, so seeking is as quick as with a file of your own; anything else, and anything from an `https://` server (TVs' players rarely speak HTTPS) or one added as `localhost`, streams through Beam and is converted as for a link. External subtitles come along. Playing an item again resumes where you stopped in Beam, or else where the server says you stopped (Beam doesn't report your position back to the server). In the Cast window on Omarchy and the Mac, the switch above the search box picks *This computer* or a library (`l` on Omarchy), and the search goes to the server. If the caster was running when you updated Beam to a version with libraries, run `beam cast quit` once, so the new one takes over.
 
 ### From your phone
 
@@ -189,7 +246,9 @@ claude mcp add beam -- beam mcp
 | Setting up | `beam setup` finds, pairs and names your TVs and Sonos speakers; `beam tvs`, `beam use`, `beam link`, `beam forget` |
 | Checking | `beam doctor` checks the whole setup (tools, config, pairing, each TV and speaker, casting and the firewall, the wireless screen) and says what to fix; it changes nothing |
 | The remote | `beam tv on`, `off`, `vol`, `input`, `app`, `key`, `type`, `youtube`, and `beam tv remote`, a full remote in the terminal (with a mouse pointer on LG). `beam tv --help` lists what your TV can do. Over HDMI-CEC (Linux): power, volume, keys and `beam tv input`, which switches the TV to this computer |
+| App buttons | `beam apps` lists your favourite apps (`BEAM_APPS`) and which of them the current TV can open ([more](#app-buttons-your-favourites)) |
 | Casting | `beam cast` plays files, folders and links with subtitles, in a queue that resumes; `beam cast pause`, `resume`, `next`, `prev`, `seek`, `status`, `stop` and `quit` control it (to cast a file with one of those names, write `./next`) |
+| Media servers | `beam library add jellyfin URL` or `beam library add plex URL` once, then `beam library search`, `beam library recent` and `beam cast --library ID` ([more](#from-jellyfin-or-plex)) |
 | Sleep timer | `beam tv off --in 45m` turns the TV off later (`90s`, `45m`, `1h30m`, or a number of minutes), even after the terminal closes; `beam tv off --cancel` stops it ([more](#a-sleep-timer)) |
 | Sound | `beam vol`, `beam mute`: the TV's speaker, or the Sonos linked to it |
 | Seeing the TV | `beam tv shot` saves a screenshot, `beam tv peek` follows the screen in a window (LG) |
@@ -220,13 +279,21 @@ beam tv <args>              the remote: on, off, key, app, input, youtube, ... (
 beam tv off --in <time>     a sleep timer: turn the TV off in 90s, 45m, 1h30m or N minutes,
                             even after the terminal closes (a new one replaces it)
 beam tv off --cancel        stop the TV's sleep timer
+beam apps [--json] [--refresh]
+                            your favourite apps (BEAM_APPS) and which of them this TV can open
 beam sonos <soco-cli args>  Sonos control, e.g. beam sonos volume 30
 beam vol [N|up|down]        volume: the TV's speaker, or the Sonos linked to it
 beam mute | unmute
 beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
+beam cast --library <id>... play from a Jellyfin or Plex library (ids from beam library)
 beam seek <secs|H:MM:SS>    jump to a point in what's being cast
 beam videos                 recent videos to cast, as JSON (for the bar widget)
 beam gui                    open the caster window (library, queue, links)
+beam library add <jellyfin|plex> <url>
+                            set up a Jellyfin or Plex server to cast from (signs in once)
+beam library search <query> [--json]
+                            find movies and episodes there, to play with beam cast --library
+beam library recent [--json]  what was added last; beam library list, remove <name>
 beam screen [on|off|toggle|extend|mirror|audio|headless|status|pair]
                             the TV as a wireless 4K extra screen, or mirroring this one (Sunshine + Moonlight)
 beam headless [on|off|toggle]

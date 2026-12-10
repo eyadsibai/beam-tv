@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The caster: your videos with thumbnails on the left; what's playing, the
-/// controls and the queue on the right.
+/// The caster: your videos with thumbnails on the left (this Mac's, or a Jellyfin or
+/// Plex library's); what's playing, the controls and the queue on the right.
 struct CastView: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var caster: Caster
@@ -10,6 +10,8 @@ struct CastView: View {
     @State private var seeking: Double?
 
     private var matches: [Video] {
+        // The server searched; rows for an older query aren't shown (or played) while it does
+        if !caster.source.isEmpty { return isLink || !libCurrent ? [] : caster.libItems }
         let words = query.lowercased().split(separator: " ").map(String.init)
         guard !words.isEmpty else { return caster.videos }
         return caster.videos.filter { v in
@@ -19,6 +21,9 @@ struct CastView: View {
     }
 
     private var isLink: Bool { query.hasPrefix("http://") || query.hasPrefix("https://") }
+    private var trimmedQuery: String { query.trimmingCharacters(in: .whitespaces) }
+    /// The library's answer is for what's in the search box now
+    private var libCurrent: Bool { caster.libQuery == trimmedQuery }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -28,7 +33,16 @@ struct CastView: View {
             nowPlaying
                 .frame(width: 340)
         }
-        .onAppear { caster.watch(true); caster.loadVideos(); store.watching += 1 }
+        .onAppear { caster.watch(true); caster.loadVideos(); caster.loadLibraries(); store.watching += 1 }
+        // A library search once typing pauses (a new keystroke cancels the wait)
+        .task(id: "\(caster.source)\n\(query)") {
+            guard !caster.source.isEmpty, !isLink else { return }
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            // Return may have asked already, and had its answer
+            if !Task.isCancelled && !(libCurrent && caster.libError.isEmpty && !caster.libBusy) {
+                caster.searchLibrary(query)
+            }
+        }
         .onDisappear { caster.watch(false); store.watching -= 1 }
     }
 
@@ -36,18 +50,50 @@ struct CastView: View {
 
     private var library: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if !caster.libListError.isEmpty {
+                HStack {
+                    Text("Couldn't list the libraries: \(caster.libListError)")
+                        .foregroundStyle(.red).font(.callout).lineLimit(2)
+                    Button("Retry") { caster.loadLibraries() }
+                }
+            }
+            if !caster.libraries.isEmpty {
+                Picker("Videos from", selection: $caster.source) {
+                    Label("This Mac", systemImage: "laptopcomputer").tag("")
+                    ForEach(caster.libraries, id: \.self) { name in
+                        Label(name, systemImage: "server.rack").tag(name)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .help("Videos on this Mac, or a Jellyfin or Plex library")
+            }
             HStack {
-                TextField(isLink ? "Press Return to play the link" : "Search \(caster.videos.count) videos, or paste a link",
+                TextField(isLink ? "Press Return to play the link"
+                          : caster.source.isEmpty ? "Search \(caster.videos.count) videos, or paste a link"
+                          : "Search \(caster.source), or paste a link",
                           text: $query)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit {
                         if isLink { caster.command(["play", query]); query = "" }
+                        else if !caster.source.isEmpty && (caster.libBusy || !libCurrent || !caster.libError.isEmpty) {
+                            // the list is for another query, or the search failed: search (again), play nothing yet
+                            caster.searchLibrary(query)
+                        }
                         else if let first = matches.first { caster.play(first) }
                     }
                 Button { caster.openFiles() } label: { Image(systemName: "folder") }
                     .help("Play files from Finder")
             }
-            if caster.videos.isEmpty {
+            if !caster.source.isEmpty && matches.isEmpty && !isLink {
+                Text(caster.libBusy || !libCurrent ? "Asking \(caster.source)…"
+                     : !caster.libError.isEmpty ? caster.libError
+                     : query.isEmpty ? "Nothing added to this library yet" : "Nothing in this library matches")
+                    .foregroundStyle(caster.libError.isEmpty || caster.libBusy || !libCurrent ? Color.secondary : Color.red)
+                    .font(.callout)
+                Spacer()
+            } else if caster.source.isEmpty && caster.videos.isEmpty {
                 Text("No videos in ~/Videos, ~/Downloads or ~/Movies").foregroundStyle(.secondary).font(.callout)
                 Spacer()
             } else {
@@ -64,7 +110,9 @@ struct CastView: View {
 
     // MARK: now playing
 
-    private var playingVideo: Video? { caster.videos.first { $0.path == caster.src } }
+    private var playingVideo: Video? {
+        caster.videos.first { $0.path == caster.src } ?? caster.libSeen[caster.src]
+    }
 
     private var nowPlaying: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -178,7 +226,10 @@ struct VideoRow: View {
             if hover {
                 Button(action: play) { Image(systemName: "play.fill") }.help("Play now")
                 Button(action: add) { Image(systemName: "plus") }.help("Add to the queue")
-                Button(action: folder) { Image(systemName: "folder") }.help("Play it, then the rest of its folder")
+                if !video.library || video.episode {
+                    Button(action: folder) { Image(systemName: "folder") }
+                        .help(video.library ? "Play it, then the rest of its season" : "Play it, then the rest of its folder")
+                }
             }
         }
         .buttonStyle(.borderless)
@@ -189,7 +240,9 @@ struct VideoRow: View {
     }
 
     private var detail: String {
-        var bits = [video.folder, Caster.size(video.size)]
+        var bits = video.library ? [video.folder] + (video.duration > 0 ? [Caster.time(video.duration)] : [])
+                                 : [video.folder, Caster.size(video.size)]
+        bits.removeAll { $0.isEmpty }
         if video.position > 0 { bits.append("continue at \(Caster.time(video.position))") }
         return bits.joined(separator: " · ")
     }
