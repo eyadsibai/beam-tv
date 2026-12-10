@@ -35,6 +35,7 @@ Settings: CAST_HOST (the TV's address; default: `beam tv host`),
 CAST_HWENC (auto|vaapi|nvenc|videotoolbox|off; default: auto).
 """
 import hashlib
+import http.client
 import http.server
 import importlib.util
 import ipaddress
@@ -395,16 +396,20 @@ class Media:
         self.token = ""
         self.procs = []
         self.stream_done = False
-        # (key, url, headers): a library server's video, relayed to ffmpeg on this machine at
-        # /relay/<key>/ so the token stays in a header here, never in ffmpeg's command line
-        self.relay = None
+        # key -> (url, headers): what ffmpeg on this machine reads at /relay/<key>/v<ext>, a library
+        # server's video, so the token stays in a header here, never in ffmpeg's command line
+        self.relays = {}
 
     def relay_url(self, url, headers):
-        """A loopback address ffmpeg reads `url` from; this process adds `headers` (the token)."""
+        """A loopback address ffmpeg reads `url` from; this process adds `headers` (the token).
+        The key is random, and forgotten a few videos later (RELAYS_KEPT)."""
         key = secrets.token_urlsafe(24)
         with self.lock:
-            self.relay = (key, url, dict(headers))
-        return f"http://127.0.0.1:{PORT}/relay/{key}/video"
+            self.relays[key] = (url, dict(headers or {}))
+            while len(self.relays) > RELAYS_KEPT:  # the oldest: items long gone
+                self.relays.pop(next(iter(self.relays)))
+        ext = os.path.splitext(urllib.parse.urlsplit(url).path)[1]
+        return f"http://127.0.0.1:{PORT}/relay/{key}/v{ext if re.fullmatch(r'[.][A-Za-z0-9]{1,8}', ext) else ''}"
 
     def kill_streams(self):
         with self.lock:
@@ -498,20 +503,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
         token in a header. Range requests pass through, so ffmpeg can seek."""
         if self.client_address[0] not in ("127.0.0.1", "::1"):
             return self.send_error(403)
-        with MEDIA.lock:
-            relay = MEDIA.relay
         parts = urllib.parse.urlsplit(self.path).path.strip("/").split("/")
-        if not relay or len(parts) < 2 or not secrets.compare_digest(parts[1], relay[0]):
+        with MEDIA.lock:  # a dict lookup by the random key: no key, no video
+            relay = MEDIA.relays.get(parts[1]) if len(parts) == 3 and parts[2].split(".", 1)[0] == "v" else None
+        if not relay:
             return self.send_error(404)
-        headers = dict(relay[2])
+        url, headers = relay[0], dict(relay[1])
         if self.headers.get("Range"):
             headers["Range"] = self.headers["Range"]
-        req = urllib.request.Request(relay[1], headers=headers, method="GET" if body else "HEAD")
-        try:
-            upstream = urllib.request.urlopen(req, timeout=30)  # noqa: S310 - the library's http(s) address
+        req = urllib.request.Request(url, headers=headers, method="GET" if body else "HEAD")
+        try:  # redirects keep the token to the library's own server
+            upstream = library.urlopen(req, timeout=30)
         except urllib.error.HTTPError as e:
             return self.send_error(e.code if 400 <= e.code < 600 else 502)
-        except OSError:
+        except (OSError, ValueError, http.client.HTTPException):
             return self.send_error(502)
         with upstream:
             self.send_response(upstream.status)
@@ -526,7 +531,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 while chunk := upstream.read(1 << 16):
                     self.wfile.write(chunk)
-            except OSError:  # ffmpeg hung up (a seek, or the end), or the server did
+            except (OSError, http.client.HTTPException):  # ffmpeg hung up (a seek, or the end), or the server did
                 pass
 
     def common_headers(self, mime, op, token, subs_path):
@@ -596,6 +601,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 break
             log("hardware encode produced no output; falling back to libx264")
 
+
+RELAYS_KEPT = 8  # videos the relay still serves (a newer command's, and a few before it)
 
 MEDIA_MIME = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".mkv": "video/x-matroska",
               ".webm": "video/webm", ".ts": "video/mp2t", ".avi": "video/x-msvideo"}
@@ -910,6 +917,7 @@ class Player:
         if ok and not item.get("transcode") and tv_can_reach(p["tv_url"]):
             return {"mode": "direct", "remote": (p["tv_url"], p["mime"]), **common}
         vp = video_plan(v, item.get("transcode"))
+        self.current(gen)  # Superseded if a newer command took over: it registers its own relay
         stream = {"inputs": [(MEDIA.relay_url(p["url"], p["headers"]), {})], "live": False,
                   **vp, "aargs": audio_args(a, item.get("transcode"))}
         return {"mode": "stream", "stream": stream, **common}

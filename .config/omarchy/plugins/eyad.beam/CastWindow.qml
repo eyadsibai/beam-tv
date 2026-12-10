@@ -56,6 +56,7 @@ FloatingWindow {
   property bool libBusy: false
   property bool libPending: false
   property string libError: ""
+  property string libAskedFor: ""   // the source the running search is for
   function useSource(name) {
     if (name === source) return
     source = name
@@ -71,6 +72,7 @@ FloatingWindow {
     libTimer.stop()
     if (!fromLibrary || queryIsLink) return
     if (libProc.running) { libPending = true; libProc.running = false; return }
+    libAskedFor = source
     libProc.command = query === "" ? ["beam", "library", "recent", "--json", "--library", source]
                                    : ["beam", "library", "search", query, "--json", "--library", source]
     libBusy = true
@@ -218,6 +220,7 @@ FloatingWindow {
     onExited: function(code) {
       if (win.libPending) { win.libPending = false; win.loadLibrary(); return }
       win.libBusy = false
+      if (win.libAskedFor !== win.source) return  // the answer for a source no longer shown
       var rows = null
       try { rows = JSON.parse(libOut.text) } catch (e) {}
       win.libItems = Array.isArray(rows) ? rows.map(win.libraryRow) : []

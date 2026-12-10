@@ -123,7 +123,8 @@ def jellyfin(h):
         elif q.get("ParentId") in ("series1", "season1"):
             items = [jf_episode("e1", 1), jf_episode("e2", 2), jf_episode("e3", 3)]
         elif "searchTerm" in q:
-            items = [jf_movie(), {"Id": "series1", "Name": "Severance", "Type": "Series"}]
+            # the show, and one of its episodes by name too
+            items = [jf_movie(), {"Id": "series1", "Name": "Severance", "Type": "Series"}, jf_episode("e2", 2)]
         else:
             items = [jf_episode("e3", 3), jf_movie()]
         return reply(h, {"Items": items, "TotalRecordCount": len(items)})
@@ -275,6 +276,22 @@ class SetupTests(LibraryTestCase):
         self.assertEqual(list(library.libraries()), ["px"])
         self.assertFalse(library.token_file("jf").exists())
 
+    def test_a_read_only_config_is_refused_before_asking_and_keeps_the_token(self):
+        self.assertEqual(self.run_main("add", "plex", self.px.url, "--name", "px", stdin=TOKEN + "\n")[0], 0)
+        conf = tvcommon.config_file()
+        conf.chmod(0o444)
+        conf.parent.chmod(0o555)
+        stdin = io.StringIO("other-token\n")
+        try:
+            with mock.patch.object(sys, "stdin", stdin), contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(library.main(["add", "plex", self.px.url, "--name", "px"]), 1)
+        finally:
+            conf.parent.chmod(0o755)
+        self.assertIn("read-only", err.getvalue())
+        self.assertEqual(stdin.read(), "other-token\n")  # nothing was asked
+        self.assertEqual(library.token_file("px").read_text().strip(), TOKEN)
+
     def test_bad_input_is_refused(self):
         for args in (["add", "emby", self.jf.url], ["add", "plex", "ftp://x"], ["add", "plex", "http://u:p@host"],
                      ["add", "plex", self.px.url, "--name", "Bad Name"], ["add", "plex", self.px.url, "--api-key"]):
@@ -361,6 +378,50 @@ class BrowseTests(LibraryTestCase):
 
 
 class ErrorTests(unittest.TestCase):
+    def test_redirects_keep_the_token_to_its_own_server(self):
+        seen = []
+        other = StubServer(lambda h: (seen.append(dict(h.headers)), reply(h, {"ok": 1})))
+        same_path = []
+
+        def redirecting(h):
+            if h.path == "/away":
+                h.send_response(302)
+                h.send_header("Location", other.url + "/landed")
+                h.send_header("Content-Length", "0")
+                h.end_headers()
+            elif h.path == "/here":
+                h.send_response(302)
+                h.send_header("Location", "/landed")
+                h.send_header("Content-Length", "0")
+                h.end_headers()
+            else:
+                same_path.append(dict(h.headers))
+                reply(h, {"ok": 1})
+        srv = StubServer(redirecting)
+        try:
+            hdrs = {"X-Plex-Token": TOKEN, "Authorization": f'MediaBrowser Token="{TOKEN}"'}
+            self.assertEqual(library.request(srv.url + "/away", headers=hdrs), {"ok": 1})
+            self.assertFalse(any(TOKEN in v for v in seen[0].values()), seen[0])
+            self.assertEqual(library.request(srv.url + "/here", headers=hdrs), {"ok": 1})
+            self.assertEqual(same_path[0]["X-Plex-Token"], TOKEN)  # the same server keeps it
+        finally:
+            srv.close()
+            other.close()
+
+    def test_a_cut_off_reply(self):
+        def short(h):
+            h.send_response(200)
+            h.send_header("Content-Length", "1000")
+            h.end_headers()
+            h.wfile.write(b'{"partial"')
+            h.close_connection = True
+        srv = StubServer(short)
+        try:
+            with self.assertRaisesRegex(library.LibraryError, "broken reply"):
+                library.request(srv.url + "/")
+        finally:
+            srv.close()
+
     def test_a_server_that_hangs_times_out(self):
         def slow(h):
             time.sleep(2)
@@ -549,6 +610,23 @@ class CastLibraryTests(LibraryTestCase):
             with self.assertRaises(urllib.error.HTTPError) as e:
                 urllib.request.urlopen(bad, timeout=10)
             self.assertEqual(e.exception.code, 404)
+
+    def test_a_superseded_command_registers_no_relay(self):
+        before = dict(cast_mod.MEDIA.relays)
+        item = self.player.make_item("library:px:32", {})
+        self.player.items, self.player.index = [item], 0
+        with mock.patch.object(cast_mod.Player, "ensure_tv"):
+            self.player.prepare(self.player.gen - 1, item, from_start=False)  # a newer command took over
+        self.assertEqual(cast_mod.MEDIA.relays, before)
+        with self.assertRaises(cast_mod.queue.Empty):
+            self.result()  # nothing reported: the newer command reports for itself
+
+    def test_relays_keep_a_few_videos(self):
+        urls = [cast_mod.MEDIA.relay_url(f"http://h/{n}.mkv", {"X-Plex-Token": TOKEN}) for n in range(cast_mod.RELAYS_KEPT + 2)]
+        self.assertTrue(all(u.endswith("/v.mkv") for u in urls))
+        keys = [u.split("/")[4] for u in urls]
+        self.assertEqual(list(cast_mod.MEDIA.relays)[-cast_mod.RELAYS_KEPT:], keys[-cast_mod.RELAYS_KEPT:])
+        self.assertNotIn(keys[0], cast_mod.MEDIA.relays)
 
     def test_transcode_https_and_localhost_go_through_ffmpeg(self):
         self.assertEqual(self.prepare("library:jf:m1")["mode"], "stream")  # the stub is on 127.0.0.1

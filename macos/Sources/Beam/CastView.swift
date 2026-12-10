@@ -54,7 +54,6 @@ struct CastView: View {
                 .labelsHidden()
                 .fixedSize()
                 .help("Videos on this Mac, or a Jellyfin or Plex library")
-                .onChange(of: caster.source) { _ in caster.libItems = []; caster.libError = "" }
             }
             HStack {
                 TextField(isLink ? "Press Return to play the link"
@@ -64,6 +63,10 @@ struct CastView: View {
                     .textFieldStyle(.roundedBorder)
                     .onSubmit {
                         if isLink { caster.command(["play", query]); query = "" }
+                        else if !caster.source.isEmpty && (caster.libBusy
+                                    || caster.libQuery != query.trimmingCharacters(in: .whitespaces)) {
+                            caster.searchLibrary(query)  // the list is for another query: search, play nothing yet
+                        }
                         else if let first = matches.first { caster.play(first) }
                     }
                 Button { caster.openFiles() } label: { Image(systemName: "folder") }

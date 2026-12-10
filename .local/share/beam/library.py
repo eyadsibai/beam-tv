@@ -22,6 +22,7 @@ import concurrent.futures
 import contextlib
 import getpass
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -130,6 +131,36 @@ def redact(text, *secrets):
 
 # ---------- HTTP ----------
 
+SECRET_HEADERS = {"authorization", "x-plex-token", "x-emby-token", "x-mediabrowser-token", "cookie"}
+
+
+class KeepSecretsHome(urllib.request.HTTPRedirectHandler):
+    """Follows redirects, but sends the token (and cookies) on only to the same server: a
+    redirect to another host or port, or from https down to http, goes without them. The
+    usual handler copies every header to wherever the redirect points."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is None:
+            return None
+        old, to = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
+        upgrade = old.scheme == "http" and to.scheme == "https"
+        if old.netloc.lower() != to.netloc.lower() or (old.scheme != to.scheme and not upgrade):
+            for k in [k for k in new.headers if k.lower() in SECRET_HEADERS]:
+                del new.headers[k]
+            for k in [k for k in new.unredirected_hdrs if k.lower() in SECRET_HEADERS]:
+                del new.unredirected_hdrs[k]
+        return new
+
+
+_OPENER = urllib.request.build_opener(KeepSecretsHome)
+
+
+def urlopen(req, timeout):
+    """urllib's urlopen, with redirects that keep the token to its own server (KeepSecretsHome)."""
+    return _OPENER.open(req, timeout=timeout)
+
+
 def request(url, headers=None, data=None, method=None, timeout=None, raw=False):
     """GET (or POST `data`, a dict sent as JSON) and parse the JSON reply. Errors become
     LibraryError with the server's address, never the query or headers (they hold the token)."""
@@ -142,7 +173,7 @@ def request(url, headers=None, data=None, method=None, timeout=None, raw=False):
     where = f"{u.scheme}://{u.netloc}"
     t = timeout or TIMEOUT
     try:
-        with urllib.request.urlopen(req, timeout=t) as r:  # noqa: S310 - http(s) only, checked on add
+        with urlopen(req, timeout=t) as r:
             payload = r.read()
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
@@ -161,6 +192,8 @@ def request(url, headers=None, data=None, method=None, timeout=None, raw=False):
         raise LibraryError(f"can't reach {where} ({getattr(reason, 'strerror', None) or reason})") from None
     except OSError as e:
         raise LibraryError(f"can't reach {where} ({e.strerror or e})") from None
+    except http.client.HTTPException as e:  # a cut-off reply, or one that isn't HTTP
+        raise LibraryError(f"{where} sent a broken reply ({type(e).__name__})") from None
     if raw:
         return payload
     if not payload.strip():
@@ -332,7 +365,7 @@ class Jellyfin(Server):
 
     def search(self, query, limit):
         hits = self.items(searchTerm=query, Limit=str(limit), IncludeItemTypes=self.TYPES + ",Series")
-        out, shows = [], 0
+        out, shows, seen = [], 0, set()
         for it in hits:
             if it.get("Type") == "Series":  # a show: its episodes, in order
                 shows += 1
@@ -342,6 +375,8 @@ class Jellyfin(Server):
                                   SortBy="ParentIndexNumber,IndexNumber,SortName", Limit=str(limit))
             else:
                 out.append(it)
+        # An episode can come both by name and with its show
+        out = [it for it in out if not (it["Id"] in seen or seen.add(it["Id"]))]
         return [self.row(it) for it in out[:limit]]
 
     def recent(self, limit):
@@ -659,6 +694,7 @@ def cmd_add(args):
             raise LibraryError(f"unknown option {flag!r} (beam library --help)")
     if not tvcommon.NAME_RE.fullmatch(name):
         raise LibraryError(f"a library's name is lowercase letters, digits and _, not {name!r}")
+    tvcommon._require_editable(PREFIX + name)  # before asking for anything
     user_id = ""
     if kind == "plex":
         print("Plex token (Plex Web: a video's ... menu, Get Info, View XML; the X-Plex-Token= part of the address).",
@@ -681,11 +717,17 @@ def cmd_add(args):
         token, user_id = Jellyfin.sign_in(url, user, password)
         del password
         srv_name, _ = Jellyfin({"name": name, "url": url, "user": user_id}, token=token).check()
+    old_token = read_token(name)
     tvcommon.write_private(token_file(name), token + "\n")
     value = f"{kind} {url}" + (f" user={user_id}" if user_id else "")
     try:
         where = tvcommon.save_setting(PREFIX + name, value)
-    except OSError as e:
+    except (OSError, tvcommon.ReadOnlyConfig) as e:
+        if old_token:  # the library as it was: its own token back
+            tvcommon.write_private(token_file(name), old_token + "\n")
+        else:
+            with contextlib.suppress(OSError):
+                token_file(name).unlink()
         raise LibraryError(f"couldn't save the library: {e}") from None
     print(f"added {srv_name} as the library {name} (saved in {where}); try: beam library recent")
 
@@ -738,7 +780,8 @@ def browse(cmd, args):
     query = " ".join(words).strip()
     if cmd == "search" and not query:
         raise LibraryError("usage: beam library search QUERY [--json] [--library NAME]")
-    libs = [pick(want)] if want or len(libraries()) <= 1 else list(libraries().values())
+    every = libraries()
+    libs = [pick(want)] if want or len(every) <= 1 else list(every.values())  # pick says when there's none
     rows, errors = [], []
     for lib in libs:
         try:

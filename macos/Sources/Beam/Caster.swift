@@ -65,10 +65,21 @@ final class Caster: ObservableObject {
     /// Jellyfin and Plex libraries (`beam library`): their names, the one shown ("" for this
     /// Mac's videos), and what it last answered
     @Published var libraries: [String] = []
-    @Published var source = ""
+    @Published var source = "" {
+        didSet {  // a search still running for the last source mustn't fill this one
+            guard source != oldValue else { return }
+            libAsked += 1
+            libItems = []
+            libError = ""
+            libBusy = false
+            libQuery = nil
+        }
+    }
     @Published var libItems: [Video] = []
     @Published var libBusy = false
     @Published var libError = ""
+    /// The query libItems answer ("" for what's recent); nil until one has
+    @Published var libQuery: String?
     private var libAsked = 0
 
     var active: Bool { ["preparing", "starting", "playing", "paused"].contains(state) }
@@ -136,8 +147,9 @@ final class Caster: ObservableObject {
         libBusy = true
         Task {
             let r = await Shell.run("beam", args, timeout: 60)
-            guard asked == libAsked else { return }  // a newer search took over
+            guard asked == libAsked, name == source else { return }  // a newer search took over
             libBusy = false
+            libQuery = q
             if r.ok {
                 libItems = JSON.array(r.out).map { Video(libraryRow: $0) }
                 libError = ""
