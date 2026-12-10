@@ -45,7 +45,7 @@ class App:
 #   https://github.com/xchwarze/samsung-tv-ws-api/blob/master/APPLICATIONS.md
 # (the same table as https://tavicu.github.io/homebridge-samsung-tizen/extra/applications.html).
 # Android packages: each one's Google Play page, https://play.google.com/store/apps/details?id=PACKAGE
-# (checked to exist and to be the app named; Settings is a system app, not on the store).
+# (checked to exist and to be the app named).
 # An app missing an ID here can still open where the TV lists its apps (LG; Samsung when it
 # answers), and on Android TV by its package name in BEAM_APPS.
 CATALOG = (
@@ -86,7 +86,6 @@ CATALOG = (
     App("Moonlight", lg=("com.limelight.webos",), androidtv="com.limelight"),
     App("Steam Link", samsung=("3201702011851",)),
     App("Internet", aliases=("Browser", "Internet (browser)"), samsung=("org.tizen.browser",)),
-    App("Settings", androidtv="com.android.tv.settings"),
 )
 
 # The webOS screens that aren't apps, as {id: (translation key, English name)}. The Omarchy

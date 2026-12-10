@@ -26,9 +26,15 @@
 #   beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
 #   beam cast pause|resume|toggle|next|prev|jump <n>|restart|stop|status|quit|...
 #                               control what's being cast and its queue (all: beam cast --help)
+#   beam cast --library <id>... play from a Jellyfin or Plex library (ids from beam library)
 #   beam seek <secs|H:MM:SS>    jump to a point in what's being cast
 #   beam videos                 recent videos to cast, as JSON (for the bar widget)
 #   beam gui                    open the caster window (library, queue, links)
+#   beam library add <jellyfin|plex> <url>
+#                               set up a Jellyfin or Plex server to cast from (signs in once)
+#   beam library search <query> [--json]
+#                               find movies and episodes there, to play with beam cast --library
+#   beam library recent [--json]  what was added last; beam library list, remove <name>
 #   beam screen [on|off|toggle|extend|mirror|audio|headless|status|pair]
 #                               the TV as a wireless 4K extra screen, or mirroring this one (Sunshine + Moonlight)
 #   beam headless [on|off|toggle]
@@ -163,7 +169,7 @@ dlna_tv() {
 # what's playing and the queue. The command always wins, so a stray file called `pause`
 # can't replace the queue; cast a video called `next` as ./next.
 cast_cmd() {
-  [[ $# -ge 1 ]] || die "usage: beam cast <file|dir|url>...  or  beam cast pause|next|status|...  (beam cast --help)"
+  [[ $# -ge 1 ]] || die "usage: beam cast <file|dir|url>... | --library <id>...  or  beam cast pause|next|status|...  (beam cast --help)"
   if [[ $1 == @(pause|resume|toggle|seek|next|prev|jump|restart|remove|move|clear|stop|status|quit|-h|--help|help) ]]; then
     cast "$@"
   else
@@ -758,6 +764,7 @@ main() {
     seek)    [[ $# -eq 1 ]] || die "usage: beam seek <secs|H:MM:SS>"
              cast seek "$1" ;;
     videos)  videos_json ;;
+    library) exec "$PYTHON" -B "$SHARE/library.py" "$@" ;;
     gui)     omarchy-shell eyad.beam caster ;;
     screen)  [[ $OSTYPE == linux* ]] || die "beam screen needs Linux (Hyprland, Sunshine and Moonlight)"
              tv-screen "$@" ;;

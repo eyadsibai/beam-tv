@@ -17,6 +17,12 @@ JSON
          {"name":"Plex","label":"Plex","id":"cdp-30","available":true}]}
 JSON
   ;;
+  "library list --json") echo '[{"name":"home","kind":"jellyfin","url":"http://192.168.1.70:8096","signed_in":true}]' ;;
+  "library recent --json"*|"library search "*) cat <<'JSON'
+[{"id":"home:a1","src":"library:home:a1","library":"home","server":"jellyfin","type":"movie","title":"Arrival","year":2016,"show":"","season":null,"episode":null,"duration":6960,"subtitles":true,"stream":"","thumb":"/tmp/beamshots/0.jpg","position":0},
+ {"id":"home:s1","src":"library:home:s1","library":"home","server":"jellyfin","type":"episode","title":"Good News About Hell","year":2022,"show":"Severance","season":1,"episode":1,"duration":3420,"subtitles":true,"stream":"","thumb":"/tmp/beamshots/1.jpg","position":1312}]
+JSON
+  ;;
   "tv pipe") echo '{"ready":true,"power":"Active"}'; exec cat >/dev/null ;;
   *) exit 0 ;;
 esac

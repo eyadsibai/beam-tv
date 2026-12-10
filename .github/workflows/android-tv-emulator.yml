@@ -1,0 +1,122 @@
+# androidtv against a real Google TV: an emulator (Google's google-tv system image, which ships
+# the Android TV Remote Service), paired and driven by the real androidtv and beam commands,
+# with each result checked inside the TV over adb. See CONTRIBUTING.md to run it locally.
+name: Android TV emulator
+
+on:
+  pull_request:
+    paths:
+      - .local/bin/androidtv
+      - .local/bin/beam
+      - .local/share/beam/tvcommon.py
+      - scripts/android-tv-emulator
+      - tests/emulator/**
+      - .github/workflows/android-tv-emulator.yml
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: System image (google-tv or android-tv)
+        default: google-tv
+      api:
+        description: API level
+        default: "36"
+      abi:
+        description: ABI (x86 or x86_64)
+        default: x86
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-tv-emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      BEAM_ATV_KEEP_DOWNLOADS: "1"
+      BEAM_ATV_MEMORY: "3072"
+      BEAM_ATV_TAG: ${{ inputs.tag || 'google-tv' }}
+      BEAM_ATV_API_LEVEL: ${{ inputs.api || '36' }}
+      BEAM_ATV_ABI: ${{ inputs.abi || 'x86' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+
+      # GitHub's documented way to let the runner use KVM, which the emulator needs
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # The zips (the emulator, adb and the system image, about 1.3 GB), not the unpacked SDK
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: ~/.cache/beam-atv-emulator/downloads
+          key: atv-emulator-downloads-${{ hashFiles('scripts/android-tv-emulator') }}
+          restore-keys: atv-emulator-downloads-
+
+      - name: Start the emulator
+        id: start
+        run: |
+          scripts/android-tv-emulator start --headless
+          # the TV's ports are reachable from this machine only
+          ss -Htln 'sport = :6466 or sport = :6467 or sport = :5584 or sport = :5585'
+          ! ss -Htln 'sport = :6466 or sport = :6467 or sport = :5584 or sport = :5585' | awk '{print $4}' | grep -vE '^(127\.0\.0\.1|\[::1\]):' || { echo "listening beyond loopback"; exit 1; }
+
+      # The emulator's own log, here in the job's output when the start fails (and uploaded below)
+      - name: Emulator log on a failed start
+        if: failure() && steps.start.outcome == 'failure'
+        run: tail -n 150 ~/.cache/beam-atv-emulator/emulator.log || echo "no emulator.log"
+
+      # Saved as soon as the downloads are there, so a failing test doesn't lose them
+      - uses: actions/cache/save@v4
+        if: always() && steps.cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        with:
+          path: ~/.cache/beam-atv-emulator/downloads
+          key: atv-emulator-downloads-${{ hashFiles('scripts/android-tv-emulator') }}
+
+      - name: What's on the TV
+        continue-on-error: true
+        run: |
+          scripts/android-tv-emulator status
+          a() { scripts/android-tv-emulator adb "$@"; }
+          a shell getprop ro.build.fingerprint
+          a shell dumpsys package com.google.android.tv.remote.service | grep -E 'versionName|enabled=' | head -5
+          a shell pm list packages | sort | tr '\n' ' '; echo
+          a shell dumpsys power | grep -E 'mWakefulness='
+          a shell dumpsys audio | sed -n '/- STREAM_MUSIC:/,/- STREAM_ALARM/p'
+
+      - name: Emulator suite
+        env:
+          BEAM_EMULATOR: "1"
+        run: uvx --with pytest pytest -v -rs tests/emulator
+
+      - name: Logs and a screenshot on failure
+        if: failure()
+        run: |
+          mkdir -p emulator-logs
+          a() { scripts/android-tv-emulator adb "$@"; }
+          a exec-out screencap -p > emulator-logs/screen.png || true
+          a shell uiautomator dump /data/local/tmp/ui.xml && a exec-out cat /data/local/tmp/ui.xml > emulator-logs/ui.xml || true
+          a logcat -d > emulator-logs/logcat.txt || true
+          cp ~/.cache/beam-atv-emulator/emulator.log emulator-logs/ || true
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: emulator-logs
+          path: emulator-logs/
+
+      - name: Stop the emulator
+        if: always()
+        run: |
+          scripts/android-tv-emulator stop
+          # stop leaves nothing behind: no qemu, and nothing listening on the forwarded ports
+          ! pgrep -a -f 'qemu-system|emulator/(emulator|netsimd)' || { echo "left running"; exit 1; }
+          ! ss -Htln 'sport = :6466 or sport = :6467' | grep . || { echo "a port still open"; exit 1; }

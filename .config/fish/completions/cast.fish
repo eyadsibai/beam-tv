@@ -24,4 +24,5 @@ complete -c cast -n '__fish_seen_subcommand_from play add' -F
 complete -c cast -n '__fish_seen_subcommand_from play add' -l transcode -d 'Always convert with ffmpeg'
 complete -c cast -n '__fish_seen_subcommand_from play add' -l no-subs -d 'Skip subtitles'
 complete -c cast -n '__fish_seen_subcommand_from play' -l folder -d 'Then the rest of its folder'
+complete -c cast -n '__fish_seen_subcommand_from play add' -l library -d 'Items from a Jellyfin or Plex library'
 complete -c cast -n '__fish_seen_subcommand_from status' -l json -d 'As JSON'
