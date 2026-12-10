@@ -72,7 +72,9 @@ class LgScreenTests(unittest.TestCase):
         async def take(call):
             return shot
 
+        # The shot is faked, so no decoder is needed (CI has neither Pillow nor ffmpeg)
         with tempfile.TemporaryDirectory() as d, mock.patch.object(lgtv_mod, "tv_screenshot", take), \
+                mock.patch.object(lgtv_mod, "can_decode", return_value=True), \
                 mock.patch.object(lggrid.Screenshot, "encode", lambda self, codec: f"<{codec}>".encode()), \
                 contextlib.redirect_stdout(io.StringIO()):
             asyncio.run(lgtv_mod.cmd_shot(mock.Mock(), [f"{d}/a.jpg"]))
