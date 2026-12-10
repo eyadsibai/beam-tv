@@ -83,7 +83,7 @@ Power, inputs, apps and keys work on LG, Samsung and Android TV, each with a rem
 
 ### Cast files and links, subtitles included
 
-Casting works with most smart TVs, even ones Beam has no remote for, and plays in the background while you work. It speaks DLNA, and Google Cast to a Chromecast, a Nest display, or a Google TV / Android TV with Chromecast built-in. A Cast device that can't play 4K gets it converted to 1080p (720p for a Nest Hub). When a YouTube link plays in a Cast device's YouTube app and the app goes on to the next video by itself, Beam doesn't notice and follows that one as if it were yours.
+Casting works with most smart TVs, even ones Beam has no remote for, and plays in the background while you work. It speaks DLNA, and Google Cast to a Chromecast, a Nest display, or a Google TV / Android TV with Chromecast built-in. A Cast device that can't play 4K gets it converted to 1080p (720p for a Nest Hub, and 30 frames a second for a Hub Max). When a YouTube link plays in a Cast device's YouTube app and the app goes on to the next video by itself, Beam doesn't notice and follows that one as if it were yours.
 
 - **A queue that survives restarts**, and it resumes where you stopped. Control it from any terminal: `beam cast pause`, `beam cast next`, `beam cast status`.
 - **Subtitles** from `.srt` files or the video itself.

@@ -101,6 +101,7 @@ NO_CAST = ("", "0", "no", "off", "false", "dlna")  # cast= values that mean: use
 CAST_UHD_MODELS = ("ultra", "4k", "google tv streamer")
 CAST_HD_MODELS = ("chromecast hd",)
 CAST_720_MODELS = ("nest hub", "home hub")
+CAST_30FPS_MODELS = ("nest hub max",)  # ... and the Hub Max only up to 30 frames a second
 RESUME_MIN, RESUME_TAIL = 30, 60  # resume only past 30s and more than 60s before the end
 WATCH_SEND_TIMEOUT = 2  # seconds a watcher may take to read a state line before it's dropped
 
@@ -250,6 +251,28 @@ def cast_max_height(model, kind):
     return None
 
 
+def cast_max_fps(model):
+    """30 for a Cast device that plays no faster (a Nest Hub Max), else None."""
+    return 30 if any(k in (model or "").lower() for k in CAST_30FPS_MODELS) else None
+
+
+def frame_rate(v):
+    """Video v's frames a second (ffprobe's "60000/1001", or yt-dlp's number), or 0 when unknown."""
+    r = (v or {}).get("r_frame_rate") or (v or {}).get("avg_frame_rate") or (v or {}).get("fps") or 0
+    try:
+        if isinstance(r, str) and "/" in r:
+            n, d = r.split("/", 1)
+            return float(n) / float(d) if float(d) else 0.0
+        return float(r)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def too_fast(v, max_fps):
+    """Faster than max_fps (29.97 counts as 30)?"""
+    return bool(max_fps) and frame_rate(v) > max_fps + 0.5
+
+
 def fits(v, height):
     """Does video v fit a 16:9 frame `height` tall (1920x1080 for 1080)? Unknown sizes do."""
     try:
@@ -268,7 +291,8 @@ def scale_into(height):
 
 def probe(path):
     r = run(["ffprobe", "-v", "error", "-show_entries",
-             "format=duration,format_name:stream=index,codec_type,codec_name,pix_fmt,width,height:stream_tags=language,title"
+             "format=duration,format_name:stream=index,codec_type,codec_name,pix_fmt,width,height,r_frame_rate"
+             ":stream_tags=language,title"
              ":stream_disposition=default", "-of", "json", path])
     if r.returncode:
         raise RuntimeError(f"can't read {os.path.basename(path)}: {r.stderr.strip()[:200]}")
@@ -358,14 +382,16 @@ def hw_encoder():
         return found
 
 
-def video_plan(v, force=False, h264=False, max_h=None):
+def video_plan(v, force=False, h264=False, max_h=None, fps=None):
     """ffmpeg input/output video flags for the stream: copy H.264/HEVC as is, else GPU encode (with CPU fallback).
     h264: H.264 only (for a Google Cast device: not every one plays HEVC), 8-bit, fit into 1920x1080
-    (or a 16:9 frame max_h tall), portrait videos too."""
+    (or a 16:9 frame max_h tall), portrait videos too. fps: cut the frame rate to that."""
     codec, pix = (v or {}).get("codec_name"), (v or {}).get("pix_fmt") or ""
     if not force and (codec == "hevc" and not h264 or codec == "h264" and "10" not in pix):
         return {"pre": [], "vargs": ["-c:v", "copy"], "fallback": None}
     box = scale_into(min(max_h or 1080, 1080)) if h264 else None
+    if box and fps:
+        box += f",fps={fps}"
     sw = sw_video_args(box) if box else sw_video_args()
     hw = hw_encoder()
     if not hw:
@@ -457,7 +483,7 @@ def resolve_link(url):
     acodec = next((f.get("acodec") for f in fmts if f.get("acodec") not in (None, "none")), "")
     vf = next((f for f in fmts if f.get("vcodec") not in (None, "none")), {})
     v = {"codec_name": "h264" if vcodec.startswith("avc1") else vcodec,
-         "width": vf.get("width"), "height": vf.get("height")}
+         "width": vf.get("width"), "height": vf.get("height"), "fps": vf.get("fps")}
     a = {"codec_name": "aac" if acodec.startswith("mp4a") else acodec} if acodec else None
     return {"title": j.get("title") or url, "duration": j.get("duration") or 0,
             "live": bool(j.get("is_live")), "inputs": inputs, "v": v, "a": a}
@@ -1078,6 +1104,7 @@ class Player:
                 limit = cast_max_height(getattr(self.ctrl, "model", ""), (tv_line(self.tv) or {}).get("kind"))
                 caps = [c for c in (1080 if item.get("hd") else None, limit if limit and limit < 2160 else None) if c]
                 cap = min(caps) if caps else None
+            max_fps = cast_max_fps(getattr(self.ctrl, "model", "")) if cast else None
             self.cleanup_item_dirs(gen)
             tmpdir = os.path.join(RUNTIME, f"item{gen}")
             os.makedirs(tmpdir, exist_ok=True)
@@ -1090,8 +1117,10 @@ class Player:
             elif item["kind"] == "url":
                 self.note(gen, "Looking up the link…")
                 link = resolve_link(item["src"])
-                shrink = bool(cap) and not fits(link["v"], cap)
-                vp = video_plan(link["v"], item.get("transcode") or shrink, h264=cast, max_h=cap)
+                fast = too_fast(link["v"], max_fps)
+                shrink = bool(cap) and not fits(link["v"], cap) or fast
+                vp = video_plan(link["v"], item.get("transcode") or shrink, h264=cast, max_h=cap,
+                                fps=max_fps if fast else None)
                 stream = {"inputs": link["inputs"], "live": link["live"], **fmt,
                           **vp, "aargs": audio_args(link["a"], item.get("transcode"), keep_audio)}
                 prep = {"mode": "stream", "stream": stream, "duration": link["duration"], "title": link["title"],
@@ -1107,12 +1136,14 @@ class Player:
                 if item.get("subs", True):
                     self.note(gen, "Looking for subtitles…")
                     subs = find_subs(item["src"], info, tmpdir)
-                shrink = bool(cap) and not fits(v, cap)
+                fast = too_fast(v, max_fps)
+                shrink = bool(cap) and not fits(v, cap) or fast
                 if ok and not item.get("transcode") and not shrink:
                     prep = {"mode": "direct", "duration": dur, "subs": subs, "resume": resume,
                             "uhd": cast and not fits(v, 1080)}
                 else:
-                    vp = video_plan(v, item.get("transcode") or shrink, h264=cast, max_h=cap)
+                    vp = video_plan(v, item.get("transcode") or shrink, h264=cast, max_h=cap,
+                                    fps=max_fps if fast else None)
                     stream = {"inputs": [(item["src"], {})], "live": False, **fmt,
                               **vp, "aargs": audio_args(a, item.get("transcode"), keep_audio)}
                     prep = {"mode": "stream", "stream": stream, "duration": dur, "subs": subs, "resume": resume,

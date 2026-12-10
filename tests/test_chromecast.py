@@ -937,12 +937,12 @@ class CastPlayerTests(unittest.TestCase):
         self.assertTrue(newer[0].closed)
         self.assertIs(p.ctrl, old)
 
-    def prepare_4k(self, item=None, size=(3840, 2160)):
+    def prepare_4k(self, item=None, size=(3840, 2160), rate="24000/1001"):
         """Prepare a 4K (or `size`) H.264 MP4 for the device; the preparation's result."""
         item = item or {"src": "/v/a.mp4", "kind": "file", "title": "a.mp4"}
         info = {"format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2", "duration": "100"},
                 "streams": [{"codec_type": "video", "codec_name": "h264", "pix_fmt": "yuv420p",
-                             "width": size[0], "height": size[1]},
+                             "width": size[0], "height": size[1], "r_frame_rate": rate},
                             {"codec_type": "audio", "codec_name": "aac"}]}
         with mock.patch.object(cast_mod.Player, "ensure_tv"), mock.patch.object(cast_mod, "probe", return_value=info), \
                 mock.patch.object(cast_mod.os.path, "isfile", return_value=True), \
@@ -967,6 +967,24 @@ class CastPlayerTests(unittest.TestCase):
         self.assertIn(cast_mod.scale_into(720), prep["stream"]["vargs"])
         prep = self.prepare_4k(size=(1280, 720))
         self.assertEqual(prep["mode"], "direct")
+
+    def test_a_nest_hub_max_gets_no_more_than_30_frames_a_second(self):
+        self.link.model = "Google Nest Hub Max"
+        prep = self.prepare_4k(size=(1280, 720), rate="60000/1001")
+        self.assertEqual(prep["mode"], "stream")  # a 720p60 file isn't sent as it is
+        self.assertIn(cast_mod.scale_into(720) + ",fps=30", prep["stream"]["vargs"])
+        for rate in ("30000/1001", "30/1", "24000/1001"):  # 29.97 and slower go as they are
+            with self.subTest(rate=rate):
+                self.assertEqual(self.prepare_4k(size=(1280, 720), rate=rate)["mode"], "direct")
+        # Converted for another reason (too big), it's slowed down only when it needs to be
+        prep = self.prepare_4k(size=(1920, 1080), rate="25/1")
+        self.assertNotIn("fps=", " ".join(prep["stream"]["vargs"]))
+        # A plain Nest Hub plays 60
+        self.link.model = "Google Nest Hub"
+        self.assertEqual(self.prepare_4k(size=(1280, 720), rate="60/1")["mode"], "direct")
+        self.assertEqual((cast_mod.frame_rate({"r_frame_rate": "60000/1001"}) > 59.9,
+                          cast_mod.frame_rate({"fps": 50}), cast_mod.frame_rate({"r_frame_rate": "0/0"}),
+                          cast_mod.frame_rate({})), (True, 50.0, 0.0, 0.0))
 
     def test_an_unknown_device_that_cant_play_4k_gets_it_again_in_1080p(self):
         item = self.player.items[0]
