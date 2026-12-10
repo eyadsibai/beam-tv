@@ -73,7 +73,7 @@ FloatingWindow {
   }
   function loadLibrary() {
     libTimer.stop()
-    if (!fromLibrary || queryIsLink) return
+    if (!fromLibrary || queryIsLink) { if (!libProc.running) libBusy = false; return }  // nothing to ask
     if (libProc.running) { libPending = true; libProc.running = false; return }
     libAskedFor = source
     libProc.command = query === "" ? ["beam", "library", "recent", "--json", "--library", source]
