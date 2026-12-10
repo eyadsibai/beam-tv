@@ -156,6 +156,8 @@ class Roku:
             self.custom_apps = changes["apps"]
         if self.kind == "stick":
             self.power = "PowerOn"   # a player has no power of its own to turn off
+            if self.app.startswith("tvinput."):
+                self.app = ""        # nor inputs
         if "ssdp" in changes and self.ssdp:
             self.ssdp.enabled = bool(changes["ssdp"])
         if "app" in changes:
