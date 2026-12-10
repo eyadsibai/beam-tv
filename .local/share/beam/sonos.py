@@ -44,7 +44,11 @@ def soap(host, service, action, args, timeout=5):
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.read(64 * 1024).decode(errors="replace")
     except urllib.error.HTTPError as e:
-        code = re.search(r"<errorCode>(\d+)</errorCode>", e.read(4096).decode(errors="replace"))
+        try:
+            reply = e.read(4096).decode(errors="replace")
+        except (OSError, http.client.HTTPException):
+            reply = ""
+        code = re.search(r"<errorCode>(\d+)</errorCode>", reply)
         raise SonosError(f"the speaker refused {action}" + (f" (UPnP error {code[1]})" if code else f" (HTTP {e.code})")) from e
     except (OSError, ValueError, http.client.HTTPException) as e:
         raise SonosError(f"no answer from the Sonos at {host} ({e})") from e
