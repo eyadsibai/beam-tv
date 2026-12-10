@@ -678,6 +678,11 @@ class FrontEndTests(unittest.TestCase):
         # A name with a line break would become two targets: refused before cast runs
         body = caster[caster.index("func cast(_ args"):caster.index("func play(")]
         self.assertLess(body.index('$0 == "\\n" || $0 == "\\r"'), body.index("command("))
+        # ... and the window says so even with nothing playing yet
+        view = (MAC / "CastView.swift").read_text(encoding="utf-8")
+        empty = view[view.index("if caster.title.isEmpty {"):]
+        empty = empty[:empty.index("} else {")]
+        self.assertIn("Text(caster.error)", empty)
 
     def test_the_plugin_refuses_line_breaks_and_cleans_up_failed_starts(self):
         service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
