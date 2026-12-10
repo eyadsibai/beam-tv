@@ -95,8 +95,12 @@ class LGSimTest(unittest.TestCase):
         self.assertEqual(self.lgtv("foreground", check=True).stdout.strip(), "netflix")
         self.lgtv("app", "plex", "--params", '{"contentTarget": "x"}', check=True)
         self.assertEqual(state()["launches"][-1], {"id": "cdp-30", "params": {"contentTarget": "x"}})
-        self.lgtv("close", "plex", check=True)
-        self.assertEqual(state()["app"], "com.webos.app.home")  # webOS shows Home, not Netflix again
+        # webOS itself shows Home; Beam opened Plex over Netflix, so lgtv close goes back there
+        self.assertIn("back to Netflix", self.lgtv("close", "plex", check=True).stdout)
+        self.assertEqual(state()["app"], "netflix")
+        self.lgtv("app", "plex", check=True)
+        self.lgtv("close", "--home", "plex", check=True)
+        self.assertEqual(state()["app"], "com.webos.app.home")   # --home: what webOS does
         bad = self.lgtv("app", "com.example.nothere")
         self.assertNotEqual(bad.returncode, 0)
         self.assertIn("app failed", bad.stderr)
