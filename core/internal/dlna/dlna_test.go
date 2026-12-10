@@ -83,12 +83,14 @@ func TestGuessTypeMatchesPython(t *testing.T) {
 		"/v/a.mpg", "/v/a.wmv", "/v/a.flv", "/v/a.ogv", "/v/a.3gp", "/v/a.m2ts", "/v/a.mp4.gz", "/v/a.tgz",
 		"/v/.hidden", "/v/noext", "/v/a.beamtest", "/v/a.srt", "/v/a.mp3", "/v/a.flac", "/v/a.jpg"}
 	in, _ := json.Marshal(names)
-	// beam-core carries Python 3.14's own table; older Pythons' differ a little.
+	// beam-core carries Python 3.14's own table, and reads the files CPython's list names.
+	// Older Pythons' tables differ a little, and some builds (Nix's) read other files.
+	known, _ := json.Marshal(knownFiles)
 	cmd := exec.Command(py, "-I", "-c", `import json, sys, mimetypes
-if sys.version_info < (3, 14):
+if sys.version_info < (3, 14) or mimetypes.knownfiles != json.loads(sys.argv[1]):
     print("null")
     sys.exit()
-print(json.dumps([mimetypes.guess_type(n)[0] or "" for n in json.load(sys.stdin)]))`)
+print(json.dumps([mimetypes.guess_type(n)[0] or "" for n in json.load(sys.stdin)]))`, string(known))
 	cmd.Stdin = strings.NewReader(string(in))
 	out, err := cmd.Output()
 	if err != nil {
@@ -97,7 +99,7 @@ print(json.dumps([mimetypes.guess_type(n)[0] or "" for n in json.load(sys.stdin)
 	var want []string
 	json.Unmarshal(out, &want)
 	if want == nil {
-		t.Skip("python3 is older than 3.14, whose mimetypes table beam-core carries")
+		t.Skip("this python3 isn't 3.14 with its usual mime.types files, which beam-core follows")
 	}
 	for i, n := range names {
 		if got := guessType(n); got != want[i] {
