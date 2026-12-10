@@ -28,6 +28,7 @@
 #   BEAM_ATV_BOOT_TIMEOUT=900    seconds to wait for the boot
 #   BEAM_ATV_NO_NIX=1      use Google's packages even when Nix is there
 #   BEAM_ATV_KEEP_DOWNLOADS=1    keep the zips in downloads/ (CI caches them: 1.3 GB, not 9)
+#   BEAM_ATV_CACHE=~/.cache/beam-atv-emulator   where all of it lives
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -40,7 +41,6 @@ case "$(uname -m)" in arm64|aarch64) default_abi=arm64-v8a ;; *) default_abi=x86
 ABI="${BEAM_ATV_ABI:-$default_abi}"
 MEMORY="${BEAM_ATV_MEMORY:-2048}"
 CONSOLE_PORT="${BEAM_ATV_CONSOLE_PORT:-5584}"
-SERIAL="emulator-$CONSOLE_PORT"
 API_PORT="${BEAM_ATV_API_PORT:-6466}"
 PAIR_PORT="${BEAM_ATV_PAIR_PORT:-6467}"
 BOOT_TIMEOUT="${BEAM_ATV_BOOT_TIMEOUT:-900}"
@@ -64,6 +64,11 @@ die() { say "$*"; exit 1; }
 case "$API_PORT$PAIR_PORT$CONSOLE_PORT$MEMORY$BOOT_TIMEOUT" in
   *[!0-9]*) die "BEAM_ATV_API_PORT, _PAIR_PORT, _CONSOLE_PORT, _MEMORY and _BOOT_TIMEOUT are numbers" ;;
 esac
+for port in "$API_PORT" "$PAIR_PORT" "$CONSOLE_PORT"; do
+  ((${#port} <= 5 && 10#$port > 0 && 10#$port < 65536)) || die "BEAM_ATV_API_PORT, _PAIR_PORT and _CONSOLE_PORT are ports, 1 to 65535"
+done
+API_PORT=$((10#$API_PORT)) PAIR_PORT=$((10#$PAIR_PORT)) CONSOLE_PORT=$((10#$CONSOLE_PORT))
+SERIAL="emulator-$CONSOLE_PORT"
 [[ $API =~ ^[0-9]+$ && $TAG =~ ^[a-z0-9-]+$ && $ABI =~ ^[a-z0-9_-]+$ ]] || die "odd BEAM_ATV_API_LEVEL, _TAG or _ABI"
 
 adb() { "$ADB" -s "$SERIAL" "$@"; }

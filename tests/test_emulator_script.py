@@ -55,6 +55,17 @@ class HelpTests(unittest.TestCase):
             self.assertIn(name, out)
         self.assertNotIn("set -euo", out)
 
+    def test_ports_out_of_range_are_refused(self):
+        def config(**env):
+            return subprocess.run([shutil.which("bash"), str(SCRIPT), "config"], capture_output=True, text=True,
+                                  check=False, env={**os.environ, "HOME": tempfile.gettempdir(), **env})
+        for bad in ("0", "65536", "99999999999999999999", "x"):
+            r = config(BEAM_ATV_API_PORT=bad)
+            self.assertNotEqual(r.returncode, 0, bad)
+            self.assertEqual(r.stdout, "", bad)
+        r = config(BEAM_ATV_API_PORT="09000", BEAM_ATV_PAIR_PORT="6467")
+        self.assertEqual(r.stdout.strip(), 'BEAM_TV_emulator="androidtv 127.0.0.1 api_port=9000"')
+
 
 if __name__ == "__main__":
     unittest.main()
