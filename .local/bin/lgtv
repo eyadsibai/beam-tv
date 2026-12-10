@@ -439,13 +439,16 @@ def save_previous(data, mine):
 
 def note_launch(app, before):
     """Remember that `before` was on screen when `app` was opened. Opening the app that is
-    already on screen keeps what was noted for it."""
-    if not app or not before or before == app:
+    already on screen keeps what was noted for it; with `before` unknown (""), an older
+    record for `app` is dropped, so a later close goes Home rather than somewhere stale."""
+    if not app or before == app:
         return
     with previous_locked():
         data, mine = load_previous()
-        mine.pop(app, None)
-        mine[app] = {"prev": before, "at": int(time.time())}
+        if mine.pop(app, None) is None and not before:
+            return                 # nothing to forget, nothing to note: leave the file alone
+        if before:
+            mine[app] = {"prev": before, "at": int(time.time())}
         save_previous(data, mine)
 
 

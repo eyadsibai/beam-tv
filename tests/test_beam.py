@@ -884,6 +884,24 @@ class LgtvConnectTests(unittest.TestCase):
         self.assertEqual(self.lgtv(tv, "close", "netflix")[0].splitlines(), ["closed Netflix", "back to HDMI 1"])
         self.assertEqual(tv.fg, "com.webos.app.hdmi1")
 
+    def test_a_launch_over_an_unknown_screen_drops_the_older_record(self):
+        tv = self.tv(fg="com.webos.app.hdmi1")
+        self.lgtv(tv, "app", "netflix")          # Netflix over HDMI 1: noted
+        tv.fg = "com.webos.app.hdmi2"            # the viewer switches to HDMI 2 by hand
+        tv.silent = {"getForegroundAppInfo"}     # and this time the TV won't say what's on
+        self.lgtv(tv, "app", "netflix")
+        self.assertEqual(json.loads(self.state.read_text()), {})   # HDMI 1 is stale: forgotten
+        tv.silent = set()
+        self.assertEqual(self.lgtv(tv, "close", "netflix")[0].splitlines(), ["closed Netflix"])
+        self.assertEqual(tv.fg, "com.webos.app.home")
+
+    def test_relaunching_the_app_on_screen_keeps_its_record(self):
+        lgtv_mod.note_launch("netflix", "com.webos.app.hdmi1")
+        lgtv_mod.note_launch("netflix", "netflix")
+        self.assertEqual(lgtv_mod.take_previous("netflix"), "com.webos.app.hdmi1")
+        lgtv_mod.note_launch("netflix", "")      # nothing noted and nothing to forget
+        self.assertEqual(json.loads(self.state.read_text()), {})
+
     def test_a_tv_that_wont_say_whats_on_still_gets_the_command(self):
         tv = self.tv(fg="com.webos.app.hdmi1", silent={"getForegroundAppInfo"})
         out, _, secs = self.lgtv(tv, "app", "netflix")
