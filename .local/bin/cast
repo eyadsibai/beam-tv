@@ -561,8 +561,8 @@ class Relay:
                 url = urllib.parse.urljoin(base, ref.strip())
             except ValueError:  # a malformed address ("http://[x"): left for ffmpeg to fail on
                 return ref
-            if len(url) > self.REF_MAX:   # not kept, so a playlist can't fill memory with them
-                return ref
+            if len(url) > self.REF_MAX:   # refused whole: not kept (memory), and not left for ffmpeg
+                raise ValueError("a playlist entry is too long")   # to fetch without the relay
             return self.ref(key, url) if is_url(url) else ref  # data:, skd: ... stay as they are
         out = []
         for line in text.splitlines():
@@ -685,7 +685,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if len(data) > PLAYLIST_MAX:
                     return self.send_error(502)
                 if data.lstrip(b"\xef\xbb\xbf \r\n\t").startswith(b"#EXTM3U"):
-                    data = relay.rewrite(parts[1], data.decode("utf-8", "replace"), upstream.geturl()).encode()
+                    try:
+                        data = relay.rewrite(parts[1], data.decode("utf-8", "replace"), upstream.geturl()).encode()
+                    except ValueError:   # an entry too long to relay: the playlist fails as a whole
+                        return self.send_error(502)
             # A playlist is sent whole, as rewritten: never a part of one
             self.send_response(200 if data is not None else upstream.status)
             whole = data is not None or Relay.is_playlist(ctype, upstream.geturl())  # a HEAD's length would be wrong
