@@ -16,7 +16,14 @@
   lgtv app <name|id> [--params JSON]
                               launch an app (e.g. lgtv app shahid); --params passes
                               launch parameters (an app that's already open may ignore them)
-  lgtv close <name|id>        close an app (the TV goes back to what was on before)
+  lgtv close [--home] <name|id>
+                              close an app. When it was on screen and lgtv app, open or
+                              youtube opened it over another app or input in the last 12
+                              hours, the TV goes back to that one (best effort: when the
+                              TV didn't say what was on, or won't reopen it, it stays at
+                              Home); otherwise (or with --home) the TV does what it does
+                              itself: Home for the app on screen, nothing visible for one
+                              in the background
   lgtv foreground             print the id of the app on screen
   lgtv open <url>             open a URL in the TV browser
   lgtv youtube <url|id>       play a video in the YouTube app (as the phone's cast button does)
@@ -50,9 +57,11 @@
 
 Works on the current TV in ~/.config/beam/config (BEAM_TV=<name> picks another); its
 pairing key is in ~/.config/beam/keys/. LGTV_HOST overrides the TV address.
+LGTV_DEBUG=1 prints how long connecting, pairing and the command took, to stderr.
 """
 import asyncio
 import contextlib
+import fcntl
 import json
 import os
 import pathlib
@@ -78,6 +87,8 @@ from ytlounge import (  # noqa: E402
 KEYFILE = tvcommon.tv_secret("lg", "client-key")         # each TV pairs on its own
 DEVMODE_FILE = tvcommon.tv_secret("lg", "devmode-token")
 MDNS_NAME = "LGwebOSTV.local"
+HOME_APP = "com.webos.app.home"
+PREVIOUS_FOR = 12 * 3600   # how long a "what was on before" record stays good
 DEVMODE_CHECK = "https://developer.lge.com/secure/CheckDevModeSession.dev"
 DEVMODE_RESET = "https://developer.lge.com/secure/ResetDevModeSession.dev"
 
@@ -97,6 +108,31 @@ PERMISSIONS = [
 
 def die(msg):
     sys.exit(f"lgtv: {msg}")
+
+
+def debug(msg):
+    """A timing line on stderr, with LGTV_DEBUG=1 (to see which step stalls on a real TV)."""
+    if os.environ.get("LGTV_DEBUG", "") not in ("", "0"):
+        print(f"lgtv debug: {msg}", file=sys.stderr, flush=True)
+
+
+async def open_ws(url, deadline=14.0, what="connect", **kw):
+    """websockets.connect(url), with a second attempt racing the first if that one hasn't
+    answered after 1.5 s (tvcommon.staggered_connect): the TV now and then drops a handshake,
+    right after an app switch or a quick reconnect, and then answers the next one at once."""
+    import websockets
+    tls = no_verify_ssl() if url.startswith("wss") else None
+
+    async def one(timeout):
+        return await websockets.connect(url, ssl=tls, open_timeout=timeout, **kw)
+
+    async def close(ws):
+        await ws.close()
+
+    info = {}
+    ws = await tvcommon.staggered_connect(one, close, deadline=deadline, info=info)
+    debug(f"{what} {info['secs']:.2f}s (attempt {info['won']} of {info['attempts']} won)")
+    return ws
 
 
 def load_conf():
@@ -149,7 +185,7 @@ def key_file():
     # A TV paired through LGTV_HOST and set up since keeps that pairing. Moved, not copied,
     # so a key removed later (beam forget) isn't brought back from the old file.
     if saved and not KEYFILE.exists() and own(saved).exists():
-        tvcommon.write_private(KEYFILE, own(saved).read_text())
+        tvcommon.copy_private(own(saved), KEYFILE)   # keeps when the TV last took it
         own(saved).unlink(missing_ok=True)
     return KEYFILE
 
@@ -193,31 +229,38 @@ class TV:
         self.ws = None
         self.n = 0
 
+    async def connect(self, deadline=14.0):
+        self.ws = await open_ws(f"wss://{self.host}:3001", deadline=deadline, max_size=None)
+
     async def __aenter__(self):
-        import websockets
-        # The TV now and then stalls a handshake (right after switching apps, say); one more
-        # try almost always gets through, where giving up would fail the command for nothing.
-        for attempt in (1, 2):
-            try:
-                self.ws = await websockets.connect(f"wss://{self.host}:3001", ssl=no_verify_ssl(),
-                                                   open_timeout=6 if attempt == 1 else 8, max_size=None)
-                break
-            except (OSError, TimeoutError) as e:
-                if attempt == 2 or isinstance(e, OSError) and not isinstance(e, TimeoutError) and "timed out" not in str(e):
-                    die(f"TV at {self.host} not reachable ({e}). Is it on? Try: lgtv on")
+        t0 = time.monotonic()
+        try:
+            await self.connect()
+        except Exception as e:  # refused, timed out, or a handshake gone wrong twice
+            debug(f"connect failed after {time.monotonic() - t0:.2f}s: {e!r}")
+            die(f"TV at {self.host} not reachable ({e or type(e).__name__}). Is it on? Try: lgtv on")
+        t1 = time.monotonic()
         await self._register()
         remember(self.host)
+        self.times = (t0, t1, time.monotonic())
         return self
 
     async def __aexit__(self, *exc):
         await self.ws.close()
+        t0, t1, t2 = self.times
+        end = time.monotonic()
+        debug(f"connect {t1 - t0:.2f}s, register {t2 - t1:.2f}s, command {end - t2:.2f}s, total {end - t0:.2f}s")
 
-    async def _register(self):
+    async def _register(self, quiet=False):
+        """Pair (or show the saved key). quiet: only with a saved key, and raise LookupError
+        rather than prompt on the TV or exit."""
         payload = {"forcePairing": False, "pairingType": "PROMPT",
                    "manifest": {"manifestVersion": 1, "appVersion": "1.1", "permissions": PERMISSIONS}}
         keyfile = key_file()
         if keyfile.exists() and not self.force_pair:
             payload["client-key"] = keyfile.read_text().strip()
+        elif quiet:
+            raise LookupError("not paired")
         await self.ws.send(json.dumps({"type": "register", "id": "register", "payload": payload}))
         while True:
             try:
@@ -227,6 +270,8 @@ class TV:
             if msg.get("type") == "registered":
                 tvcommon.write_private(keyfile, msg["payload"]["client-key"])
                 return
+            if quiet:
+                raise LookupError("the TV didn't take the saved key")
             if msg.get("type") == "error":
                 die(f"pairing refused: {msg.get('error')}")
             if msg.get("payload", {}).get("pairingType") == "PROMPT":
@@ -259,11 +304,10 @@ class TV:
 
     async def buttons(self):
         """Open the pointer/button socket for remote-key presses."""
-        import websockets
         path = (await self.call("ssap://com.webos.service.networkinput/getPointerInputSocket"))["socketPath"]
         if path.startswith("ws://"):  # newer firmware only serves TLS on 3001
             path = "wss://" + path[5:].replace(":3000/", ":3001/", 1)
-        return await websockets.connect(path, ssl=no_verify_ssl() if path.startswith("wss") else None)
+        return await open_ws(path, deadline=10.0, what="pointer socket")
 
 
 
@@ -287,6 +331,152 @@ NO_KEYBOARD = ("the TV's system keyboard isn't open. Apps like Plex, YouTube, Pr
 
 async def foreground_app(tv):
     return (await tv.call("ssap://com.webos.applicationManager/getForegroundAppInfo")).get("appId", "")
+
+
+async def foreground_or_blank(tv, wait=2.0):
+    """The app on screen, or "" when the TV won't say, or doesn't answer within `wait`
+    seconds: commands ask it on the side, and mustn't stall or fail over it."""
+    try:
+        async with asyncio.timeout(wait):
+            return await foreground_app(tv)
+    except (RuntimeError, TimeoutError):
+        return ""
+
+
+# webOS has no registration that can't show a pairing prompt: a TV that has forgotten our key
+# asks the viewer. So the quiet lookup only runs with a key the TV took recently (every
+# successful registration rewrites the key file; moving or migrating one keeps its mtime),
+# and never without one.
+KEY_FRESH = 7 * 24 * 3600
+
+
+def key_recently_taken():
+    try:
+        return time.time() - key_file().stat().st_mtime < KEY_FRESH
+    except OSError:
+        return False
+
+
+async def peek_foreground(host, wait=3.0):
+    """The app on screen, asked quietly: "" when the TV isn't paired (or its key hasn't been
+    used lately) or doesn't answer within `wait` seconds. For commands that don't otherwise
+    open the SSAP connection."""
+    if not key_recently_taken():
+        return ""          # skip before connecting: no wait, and no chance of a prompt
+    tv = TV(host)
+    try:
+        async with asyncio.timeout(wait):
+            await tv.connect(deadline=wait)
+            await tv._register(quiet=True)
+            return await foreground_app(tv)
+    except Exception:
+        return ""
+    finally:   # closing is bounded too: past half a second the socket is just dropped
+        if tv.ws is not None:
+            await close_quickly(tv.ws)
+
+
+async def close_quickly(ws, wait=0.5):
+    """Close a websocket politely if the other end answers within `wait` seconds, else drop it."""
+    try:
+        await asyncio.wait_for(ws.close(), wait)
+    except Exception:
+        transport = getattr(ws, "transport", None)
+        if transport is not None:
+            transport.abort()
+
+
+# ---------- what was on before: lgtv close goes back to it ----------
+# lgtv app, open and youtube note the app (or input: com.webos.app.hdmi1, ...) that was on
+# screen before the one they opened. ~/.local/state/beam/lg-previous.json, readable only by
+# you: {"<tv>": {"<app opened>": {"prev": "<app or input>", "at": <unix time>}}}. webOS goes
+# to its Home screen when the app on screen closes; lgtv close then opens the noted one.
+
+def previous_file():
+    return tvcommon.state_dir() / "lg-previous.json"
+
+
+def previous_key():
+    """Which TV the records are for: the configured one by name, an LGTV_HOST by address."""
+    override, saved = os.environ.get("LGTV_HOST", ""), load_conf().get("host")
+    return f"@{override}" if override and override != saved else tvcommon.current_name("lg")
+
+
+@contextlib.contextmanager
+def previous_locked():
+    """Hold lg-previous.lock while the records are read, changed and written back, so two
+    lgtv commands at once can't lose each other's changes. Without the lock (the state
+    folder can't be written), it goes ahead unlocked: the records are only a convenience."""
+    lock = None
+    try:
+        d = previous_file().parent
+        d.mkdir(parents=True, exist_ok=True)
+        lock = open(d / "lg-previous.lock", "a")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+    except OSError as e:
+        debug(f"couldn't lock {previous_file()}: {e}")
+    with lock or contextlib.nullcontext():   # closing the file lets the lock go
+        yield
+
+
+def load_previous():
+    """(all records, this TV's records), tolerating a missing or mangled file."""
+    data = tvcommon.read_json(previous_file())
+    data = data if isinstance(data, dict) else {}
+    mine = data.get(previous_key())
+    mine = {a: r for a, r in mine.items() if isinstance(r, dict) and isinstance(r.get("prev"), str)
+            and isinstance(r.get("at"), (int, float))} if isinstance(mine, dict) else {}
+    return data, mine
+
+
+def save_previous(data, mine):
+    data[previous_key()] = dict(list(mine.items())[-20:])   # the newest 20 are plenty
+    if not data[previous_key()]:
+        del data[previous_key()]
+    try:
+        tvcommon.write_private(previous_file(), json.dumps(data))
+    except OSError as e:   # a note for later; never worth failing the command over
+        debug(f"couldn't save {previous_file()}: {e}")
+
+
+def note_launch(app, before):
+    """Remember that `before` was on screen when `app` was opened. Opening the app that is
+    already on screen keeps what was noted for it; with `before` unknown (""), an older
+    record for `app` is dropped, so a later close goes Home rather than somewhere stale."""
+    if not app or before == app:
+        return
+    with previous_locked():
+        data, mine = load_previous()
+        if mine.pop(app, None) is None and not before:
+            return                 # nothing to forget, nothing to note: leave the file alone
+        if before:
+            mine[app] = {"prev": before, "at": int(time.time())}
+        save_previous(data, mine)
+
+
+def take_previous(app):
+    """Forget what was on before `app` (it has closed) and return it, or None when there's
+    no record or it is over PREVIOUS_FOR old. Apps opened over `app` now go back to that."""
+    with previous_locked():
+        data, mine = load_previous()
+        if not mine:
+            return None
+        rec = mine.pop(app, None)
+        prev = rec["prev"] if rec and 0 <= time.time() - rec["at"] < PREVIOUS_FOR else None
+        for other, r in list(mine.items()):
+            if r["prev"] == app:
+                if prev and prev != other:
+                    r["prev"] = prev
+                else:
+                    del mine[other]
+        save_previous(data, mine)
+        return prev
+
+
+def app_label(aid, apps):
+    """How to name an app or input to the user: its title, or HDMI N."""
+    m = re.fullmatch(r"com\.webos\.app\.hdmi(\d+)", aid)
+    return f"HDMI {m.group(1)}" if m else dict(apps).get(aid) or aid
 
 
 async def cmd_gridtype(tv, args):
@@ -376,11 +566,17 @@ async def cmd_media(tv, args, action):
     await tv.call(f"ssap://media.controls/{MEDIA[action]}")
 
 
+def input_connected(d):
+    """Is something plugged into this input? `connected` follows the signal, not the cable: a real LG
+    reports the input you're watching as connected: false with hdmiPlugIn: true (#92)."""
+    return bool(d.get("connected") or d.get("hdmiPlugIn"))
+
+
 async def cmd_input(tv, args):
     devices = (await tv.call("ssap://tv/getExternalInputList")).get("devices", [])
     if not args:
         for d in devices:
-            mark = "" if d.get("connected") else "   (nothing connected)"
+            mark = "" if input_connected(d) else "   (nothing connected)"
             print(f"{d['id']:<12} {d.get('label', '')}{mark}")
         return
     q = args[0]
@@ -405,12 +601,12 @@ async def cmd_apps(tv, args):
         print(f"{title:<28} {aid}")
 
 
-async def find_app(tv, args):
-    """The (id, title) of the installed app best matching args."""
+async def find_app(tv, args, apps=None):
+    """The (id, title) of the installed app best matching args (apps: list_apps, if asked already)."""
     q = " ".join(args).lower()
     if not q.strip():
         die("no app named; see: lgtv apps")
-    apps = await list_apps(tv)
+    apps = apps if apps is not None else await list_apps(tv)
     match = ([a for a in apps if a[0].lower() == q or a[1].lower() == q]
              or [a for a in apps if q in a[1].lower() or q in a[0].lower()])
     if not match:
@@ -434,16 +630,38 @@ async def cmd_app(tv, args):
     if not args:  # an empty name would match the first app installed
         die("usage: lgtv app <name|id> [--params JSON]")
     aid, title = await find_app(tv, args)
-    await tv.call("ssap://system.launcher/launch", {"id": aid, **({"params": params} if params else {})})
+    before = await foreground_or_blank(tv)
+    r = await tv.call("ssap://system.launcher/launch", {"id": aid, **({"params": params} if params else {})})
+    note_launch(r.get("id") or aid, before)
     print(f"launched {title}")
 
 
 async def cmd_close(tv, args):
+    home = "--home" in args
+    args = [a for a in args if a != "--home"]
     if not args:
-        die("usage: lgtv close <name|id>")
-    aid, title = await find_app(tv, args)
+        die("usage: lgtv close [--home] <name|id>")
+    apps = await list_apps(tv)
+    aid, title = await find_app(tv, args, apps)
+    on_screen = await foreground_or_blank(tv)
     await tv.call("ssap://system.launcher/close", {"id": aid})
     print(f"closed {title}")
+    prev = take_previous(aid)
+    # webOS shows Home when the app on screen closes; one closed in the background changes nothing
+    if home or on_screen != aid or not prev or prev in (aid, HOME_APP):
+        return
+    label = app_label(prev, apps)
+    try:
+        for _ in range(12):   # let the close land first (about 2 s at most)
+            if await foreground_or_blank(tv) != aid:
+                break
+            await asyncio.sleep(0.15)
+        await tv.call("ssap://system.launcher/launch", {"id": prev})
+    except Exception as e:   # the close worked; going back is a bonus
+        print(f"lgtv: couldn't go back to {label} ({e or type(e).__name__}); the TV stays where it went",
+              file=sys.stderr)
+        return
+    print(f"back to {label}")
 
 
 async def cmd_foreground(tv, args):
@@ -453,7 +671,9 @@ async def cmd_foreground(tv, args):
 async def cmd_open(tv, args):
     if len(args) != 1:
         die("usage: lgtv open <url>")
-    await tv.call("ssap://system.launcher/open", {"target": args[0]})
+    before = await foreground_or_blank(tv)
+    r = await tv.call("ssap://system.launcher/open", {"target": args[0]})
+    note_launch(r.get("id"), before)   # the browser, usually
 
 
 def youtube_id(s):
@@ -468,10 +688,13 @@ def cmd_youtube(args):
         die("usage: lgtv youtube <url|id>")
     vid = youtube_id(args[0])
     host = tv_host()
+    before = ""
     try:
         dial_youtube(host)
     except (OSError, AttributeError):
         wake_for_youtube(host)
+    else:   # it's on: note what's on screen, for lgtv close youtube
+        before = asyncio.run(peek_foreground(host))
 
     def say(msg):
         print(msg, flush=True)
@@ -480,6 +703,7 @@ def cmd_youtube(args):
         play_video(host, vid, say=say)
     except YouTubeError as e:
         die(str(e))
+    note_launch(YOUTUBE_APP, before)
 
 
 def wake_for_youtube(host, wait=60):

@@ -48,6 +48,7 @@ import shutil
 import signal
 import socket
 import socketserver
+import struct
 import subprocess
 import tempfile
 import sys
@@ -90,6 +91,16 @@ DIRECT_VIDEO = {"h264", "hevc", "vp9"}
 DIRECT_AUDIO = {"aac", "ac3", "eac3", "mp3", "opus", "vorbis", "mp2"}
 TS_AUDIO = {"aac", "ac3", "eac3", "mp3", "mp2"}  # audio the TV plays when copied into the stream
 TEXT_SUBS = {"subrip", "ass", "ssa", "webvtt", "mov_text", "text"}
+SCRIPT = os.path.realpath(__file__)
+# The files a service runs from: a service from another install (an upgrade, a moved checkout, a
+# new Nix store path) is a different build, and a client replaces it (see same_service).
+BUILD_FILES = (SCRIPT, os.path.realpath(_dlna_path), os.path.realpath(tvcommon.__file__),
+               os.path.realpath(library.__file__))
+BUILD = ""                # the service's own build, fixed when it starts
+BUILD_CHECK = 5           # seconds between an idle service's looks at its own files
+HELLO_TIMEOUT = 8         # an older service answers hello from its player thread, which can be busy
+STOP_WAIT = 5             # seconds a service has to quit before it's terminated
+ACTIVE = ("preparing", "starting", "playing", "paused")
 RESUME_MIN, RESUME_TAIL = 30, 60  # resume only past 30s and more than 60s before the end
 WATCH_SEND_TIMEOUT = 2  # seconds a watcher may take to read a state line before it's dropped
 
@@ -100,6 +111,18 @@ def die(msg):
 
 def log(*a):
     print(time.strftime("%H:%M:%S"), *a, file=sys.stderr, flush=True)
+
+
+def build_id(files=None):
+    """This install's identity: where its files are, their sizes and times (a few stats, no reading)."""
+    h = hashlib.sha1()
+    for f in files or BUILD_FILES:
+        try:
+            st = os.stat(f)
+            h.update(f"{f}\0{st.st_size}\0{st.st_mtime_ns}\n".encode())
+        except OSError:
+            h.update(f"{f}\0gone\n".encode())
+    return h.hexdigest()[:16]
 
 
 def natural(s):
@@ -659,12 +682,18 @@ class Player:
         self.last_save = 0
         self.last_broadcast = None
         self.idle_since = time.time()
+        self.last_build_check = time.time()
         saved = load_json(QUEUE_FILE, {})
         self.items = [i for i in saved.get("items", []) if isinstance(i, dict) and i.get("src")]
         for i in self.items:  # queued by a caster from before libraries, which took them for files
             if is_library(i["src"]) and i.get("kind", "file") == "file":
                 i["kind"] = "library"
         self.index = min(saved.get("index", -1), len(self.items) - 1)
+
+    @staticmethod
+    def outdated():
+        """Is the install this service runs from gone, or a different build now?"""
+        return not os.path.exists(SCRIPT) or build_id() != BUILD
 
     # ----- state out -----
 
@@ -1177,6 +1206,14 @@ class Player:
                         and time.time() - self.idle_since > 3600:
                     log("idle for an hour; exiting")
                     os._exit(0)
+                if self.state not in ACTIVE and time.time() - self.last_build_check >= BUILD_CHECK:
+                    self.last_build_check = time.time()
+                    if self.outdated():
+                        # Our files were moved, removed or upgraded: the next client starts the new
+                        # build (a watcher, like the bar's, reconnects and does that).
+                        log("this install of cast is gone or was upgraded; exiting")
+                        self.cleanup_item_dirs()
+                        os._exit(0)
                 continue
             with self.lock:
                 try:
@@ -1214,6 +1251,9 @@ class Control(socketserver.StreamRequestHandler):
             cmd, args, opts = req["cmd"], req.get("args", []), req.get("opts", {})
         except (ValueError, KeyError):
             return self.reply({"error": "bad request"})
+        if cmd == "hello":  # who this service is; answered here, so a busy player can't hold it up
+            return self.reply({"ok": True, "script": SCRIPT, "build": BUILD, "pid": os.getpid(),
+                               "state": PLAYER.state, "host": PLAYER.host, "tv": PLAYER.tv})
         if cmd == "status":
             return self.reply({"ok": True, "state": PLAYER.snapshot()})
         if cmd == "watch":
@@ -1262,7 +1302,8 @@ class HTTPServer(http.server.ThreadingHTTPServer):
 
 
 def daemon():
-    global PLAYER
+    global PLAYER, BUILD
+    BUILD = build_id()
     os.makedirs(RUNTIME, exist_ok=True)
     os.makedirs(STATE_DIR, exist_ok=True)
     try:
@@ -1288,50 +1329,180 @@ def daemon():
 
 # ---------- the client ----------
 
-def connect(start=True):
+def open_socket():
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         s.connect(SOCK)
         return s
     except OSError:
         s.close()
-        if not start:
-            return None
-    os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
-    # The log is this user's alone, even one an older version made with the umask's mode
-    fd = os.open(LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-    os.fchmod(fd, 0o600)
-    with os.fdopen(fd, "a") as logf:
-        subprocess.Popen([sys.executable, os.path.realpath(__file__), "daemon"], stdin=subprocess.DEVNULL,
-                         stdout=logf, stderr=logf, start_new_session=True)
-    for _ in range(50):
-        time.sleep(0.1)
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        try:
-            s.connect(SOCK)
-            return s
-        except OSError:
-            s.close()
-    die(f"the background service didn't start; see {LOG}")
+        return None
 
 
-def request(cmd, args=(), opts=None):
-    s = connect(start=cmd not in ("quit", "status"))
-    if s is None:
-        return {"ok": True, "state": {"state": "idle", "message": "", "index": -1, "title": "", "queue": [],
-                                      "position": 0, "duration": 0}}
-    s.sendall((json.dumps({"cmd": cmd, "args": list(args), "opts": opts or {}}) + "\n").encode())
+def read_reply(s):
     data = b""
     while not data.endswith(b"\n"):
         chunk = s.recv(65536)
         if not chunk:
             break
         data += chunk
+    return data
+
+
+def peer_pid(s):
+    """The process at the other end of a Unix socket, from the kernel; None where we can't ask."""
+    try:
+        if hasattr(socket, "SO_PEERCRED"):  # Linux
+            return struct.unpack("3i", s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED,
+                                                    struct.calcsize("3i")))[0] or None
+        if sys.platform == "darwin":
+            return s.getsockopt(0, 0x002) or None  # SOL_LOCAL, LOCAL_PEERPID
+    except OSError:
+        pass
+    return None
+
+
+def hello(s):
+    """Ask the service on `s` who it is, and close `s`. A service from before hello answers with
+    an error (and its state); one that doesn't answer gives {}. Either way it's another build."""
+    pid = peer_pid(s)
+    s.settimeout(HELLO_TIMEOUT)
+    try:
+        s.sendall(b'{"cmd": "hello"}\n')
+        r = json.loads(read_reply(s) or b"{}")
+    except (OSError, ValueError):
+        r = {}
+    finally:
+        s.close()
+    if not isinstance(r, dict):
+        r = {}
+    st = r.get("state")
+    r["state"] = st.get("state", "") if isinstance(st, dict) else st if isinstance(st, str) else ""
+    r["pid"] = pid or (r.get("pid") if isinstance(r.get("pid"), int) else None)
+    return r
+
+
+def gone(pid, deadline):
+    """Wait until the service has exited (its socket refuses us, or its process is gone)."""
+    while time.time() < deadline:
+        s = open_socket()
+        if s is None:
+            return True
+        s.close()
+        if pid:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return True
+            except OSError:
+                pass
+        time.sleep(0.1)
+    return False
+
+
+def stop_service(pid):
+    """Stop a service the way `cast quit` does; terminate it if it doesn't go."""
+    s = open_socket()
+    if s is not None and pid and peer_pid(s) not in (pid, None):
+        s.close()  # another client already replaced it: this is the fresh one, leave it be
+        return
+    if s is not None:
+        s.settimeout(HELLO_TIMEOUT)
+        try:
+            s.sendall(b'{"cmd": "quit", "args": [], "opts": {}}\n')
+            read_reply(s)
+        except OSError:
+            pass
+        finally:
+            s.close()
+    if gone(pid, time.time() + STOP_WAIT) or not pid:
+        return
+    for sig, wait in ((signal.SIGTERM, 3), (signal.SIGKILL, 2)):
+        try:
+            os.kill(pid, sig)
+        except OSError:
+            return
+        if gone(pid, time.time() + wait):
+            return
+
+
+def same_service(s, cmd):
+    """(keep, hello): is the service on `s` this install's? `s` is closed. One from another install
+    (an upgrade, a moved or deleted checkout) is stopped and keep is False: the caller starts ours.
+    While it's playing, only play and add replace it; other commands keep it, with a warning."""
+    r = hello(s)
+    script = r.get("script") if isinstance(r.get("script"), str) else ""
+    if r.get("build") == build_id() and script == SCRIPT:
+        return True, r
+    why = "its install is gone" if script and not os.path.exists(script) else "it's from another install of cast"
+    if r["state"] in ACTIVE:
+        if cmd not in ("play", "add"):
+            print(f"cast: the background service is out of date ({why}); "
+                  "it restarts at the next `cast play` or `cast add`", file=sys.stderr)
+            return True, r
+        print(f"cast: restarting the background service ({why})", file=sys.stderr)
+    stop_service(r["pid"])
+    return False, r
+
+
+def start_service():
+    os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+    # The log is this user's alone, even one an older version made with the umask's mode
+    fd = os.open(LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "a") as logf:
+        subprocess.Popen([sys.executable, SCRIPT, "daemon"], stdin=subprocess.DEVNULL,
+                         stdout=logf, stderr=logf, start_new_session=True)
+    for _ in range(50):
+        time.sleep(0.1)
+        s = open_socket()
+        if s is not None:
+            return s
+    die(f"the background service didn't start; see {LOG}")
+
+
+def reach(start=True, cmd=""):
+    """(socket, replaced): a connection to this install's service for `cmd`, started if `start`, or
+    if one from another install was just stopped; then `replaced` is what that one said of itself
+    (its state, and the TV it was on when it knew hello), else {}."""
+    s = open_socket()
+    if s is not None and cmd != "quit":  # quit goes to whichever service it is
+        keep, old = same_service(s, cmd)
+        if not keep:
+            return start_service(), {**old, "state": old["state"] or "unknown"}
+        s = open_socket()
+    if s is not None:
+        return s, {}
+    return (start_service() if start else None), {}
+
+
+def connect(start=True, cmd=""):
+    return reach(start, cmd)[0]
+
+
+def send(s, cmd, args=(), opts=None):
+    s.sendall((json.dumps({"cmd": cmd, "args": list(args), "opts": opts or {}}) + "\n").encode())
+    data = read_reply(s)
     s.close()
     try:
         return json.loads(data or b"{}")
     except ValueError:
         return {"ok": True}
+
+
+def request(cmd, args=(), opts=None):
+    s, replaced = reach(start=cmd not in ("quit", "status"), cmd=cmd)
+    if s is None:
+        return {"ok": True, "state": {"state": "idle", "message": "", "index": -1, "title": "", "queue": [],
+                                      "position": 0, "duration": 0}}
+    if replaced.get("state") in ACTIVE and cmd == "add":
+        # The old service was playing: carry on with that video (from where it stopped) on the TV it
+        # was on, not the one this add names, then add. A service from before hello didn't say
+        # which; then it's the usual TV.
+        on = {k: replaced[k] for k in ("host", "tv") if isinstance(replaced.get(k), str) and replaced[k]}
+        send(s, "resume", (), on)
+        s = connect(cmd=cmd)
+    return send(s, cmd, args, opts)
 
 
 def expand(targets, folder=False, from_library=False, titles=None):
@@ -1460,7 +1631,7 @@ def main():
             os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
             return
     if cmd == "watch":
-        s = connect()
+        s = connect(cmd="watch")
         s.sendall(b'{"cmd": "watch"}\n')
         f = s.makefile("rb")
         try:
