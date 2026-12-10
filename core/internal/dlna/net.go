@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	neturl "net/url"
 	"strings"
 	"time"
 
@@ -35,26 +36,25 @@ func (c deadlineConn) Write(b []byte) (int, error) {
 // far more than a real TV sends, so a reply that never ends can't fill the memory.
 const replyLimit = 256 * 1024
 
-// client is an HTTP client that behaves like urllib.request.urlopen with this timeout:
-// no proxy (a TV is on the LAN), no compression, one connection per request. No redirect
-// is followed (Python's _NoRedirect): every request goes to the TV itself, so a 3xx comes
-// back as the reply it is, and fetch makes it an *httpError.
-func client(timeout time.Duration) *http.Client {
+// transport sends one request the way urllib.request.urlopen does with this timeout: no
+// proxy (a TV is on the LAN), no compression, one connection per request. It's used
+// without an http.Client, so no redirect is followed (Python's _NoRedirect): every
+// request goes to the TV itself, and a 3xx comes back as the reply it is, which fetch
+// makes an *httpError, even when its Location doesn't parse (http.Client would fail on
+// that before asking whether to follow).
+func transport(timeout time.Duration) *http.Transport {
 	dialer := &net.Dialer{Timeout: timeout}
-	return &http.Client{
-		Transport: &http.Transport{
-			Proxy: nil,
-			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-				c, err := dialer.DialContext(ctx, network, addr)
-				if err != nil {
-					return nil, err
-				}
-				return deadlineConn{c, timeout}, nil
-			},
-			DisableCompression: true,
-			DisableKeepAlives:  true,
+	return &http.Transport{
+		Proxy: nil,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			c, err := dialer.DialContext(ctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
+			return deadlineConn{c, timeout}, nil
 		},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		DisableCompression: true,
+		DisableKeepAlives:  true,
 	}
 }
 
@@ -105,9 +105,10 @@ func fetch(method, url string, body []byte, headers map[string]string, timeout t
 	for k, v := range headers {
 		req.Header[k] = []string{v}
 	}
-	resp, err := client(timeout).Do(req)
+	resp, err := transport(timeout).RoundTrip(req)
 	if err != nil {
-		return nil, &urlError{reasonFor(err)}
+		// wrapped as http.Client.Do wraps it, for reasonFor
+		return nil, &urlError{reasonFor(&neturl.Error{Op: method, URL: url, Err: err})}
 	}
 	defer resp.Body.Close()
 	var r io.Reader = resp.Body

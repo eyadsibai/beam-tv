@@ -280,6 +280,11 @@ class DlnaContract(unittest.TestCase):
                 self.assertRan(self.dlna("volume", TV), code=1, stderr=b"dlna: TV rejected GetVolume: moved\n")
                 self.tv.fail["GetTransportInfo"] = (code, "moved", {"Location": f"{self.tv.base}/elsewhere"})
                 self.assertRan(self.dlna("state", TV), b"?\n")   # state is soft
+        # even when the Location doesn't parse
+        for loc in ("http://a b/x", "%zz"):
+            with self.subTest(loc=loc):
+                self.tv.fail["GetVolume"] = (302, "moved", {"Location": loc})
+                self.assertRan(self.dlna("volume", TV), code=1, stderr=b"dlna: TV rejected GetVolume: moved\n")
         self.assertEqual(self.tv.other_gets, [])
 
     def test_a_reply_is_read_up_to_256_kb(self):

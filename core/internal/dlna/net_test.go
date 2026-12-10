@@ -35,6 +35,19 @@ func TestFetchNeverFollowsARedirect(t *testing.T) {
 		}
 		tv.Close()
 	}
+	// a Location that doesn't parse is the same 3xx, not a failure to answer
+	for _, loc := range []string{"http://a b/x", "%zz"} {
+		bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Location", loc)
+			w.WriteHeader(302)
+			io.WriteString(w, "moved")
+		}))
+		if _, err := soap(bad.URL, "urn:x", "GetVolume", nil, 5*time.Second); err == nil ||
+			err.Error() != "TV rejected GetVolume: moved" {
+			t.Errorf("Location %q: %v", loc, err)
+		}
+		bad.Close()
+	}
 	if n := elsewhere.Load(); n != 0 {
 		t.Errorf("a redirect was followed %d times", n)
 	}
