@@ -97,7 +97,7 @@ An Android TV works without anything extra: power, keys, apps, typing and YouTub
 | With network debugging | Command |
 |---|---|
 | Screenshots, and a window that follows the screen | `beam tv shot`, `beam tv peek` |
-| Every app installed, and any of them by name | `beam tv apps`, `beam tv app jellyfin` |
+| The apps on the TV's home screen (its launcher; an app without a TV launcher entry isn't listed), and any of them by name | `beam tv apps`, `beam tv app jellyfin` |
 | What's playing in any app that says (YouTube, Netflix, Plex, Spotify, ...): title, state and position | `beam tv playing`, `beam status`, the remote's playbar |
 | Jumping in what's playing | `beam tv seek +60`, `beam tv seek 42:00` |
 | Typing into a field the remote's keyboard misses | `beam tv type --adb "text"` (it falls back by itself) |

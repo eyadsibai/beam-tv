@@ -11,7 +11,7 @@ Only the bar widget needs Omarchy. Pick the parts that match your setup:
 | Any Linux and an LG, Samsung or Android/Google TV on your network | The remote, volume, apps, YouTube, scenes |
 | …plus `ffmpeg`, and `yt-dlp` for links | Casting files and links (most smart TVs) |
 | …plus Hyprland, Sunshine, and Moonlight on an LG TV (needs LG Developer Mode) or an Android TV | `beam screen extend` and `beam screen mirror` ([setup](wireless-screen.md#the-tv-as-a-wireless-screen)) |
-| …plus `adb`, and network debugging on an Android TV | Screenshots, every installed app, what's playing and seeking ([network debugging](using-beam.md#android-tv-network-debugging-adb)) |
+| …plus `adb`, and network debugging on an Android TV | Screenshots, every app on the TV's home screen, what's playing and seeking ([network debugging](using-beam.md#android-tv-network-debugging-adb)) |
 | …plus any desktop with MPRIS (GNOME, KDE, Hyprland with playerctl) | Media keys and the desktop's player widget control the TV (`beam mpris`) |
 | Linux, and a TV plugged into this computer by HDMI, with a CEC adapter (below) and `libcec` | The TV's power, volume and keys, and switching it to this computer, with no network (HDMI-CEC). No apps, YouTube, typing or casting |
 | …plus Omarchy (4.6 or newer) | The `eyad.beam` bar widget, the remote and caster windows, the TV submenu |

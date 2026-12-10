@@ -81,7 +81,7 @@ The same remote window on both desktops, and one in the terminal. Arrow keys dri
 
 Power, inputs, apps and keys work on LG, Samsung and Android TV, each with a remote in the terminal. On the Omarchy bar, the remote window works with LG and Android TV, touchpad included. Over HDMI-CEC, power, volume and the keys the TV accepts work through the cable.
 
-An Android TV does more with its **network debugging** (ADB) turned on, the way an LG does with Developer Mode: screenshots, every installed app, what's playing and where, and seeking. It's optional, and `beam setup` asks; see [Android TV: network debugging](docs/using-beam.md#android-tv-network-debugging-adb).
+An Android TV does more with its **network debugging** (ADB) turned on, the way an LG does with Developer Mode: screenshots, every app on the TV's home screen, what's playing and where, and seeking. It's optional, and `beam setup` asks; see [Android TV: network debugging](docs/using-beam.md#android-tv-network-debugging-adb).
 
 ### Cast files and links, subtitles included
 

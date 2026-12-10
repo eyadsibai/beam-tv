@@ -28,6 +28,8 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 import zlib
 from importlib.machinery import SourceFileLoader
@@ -253,6 +255,9 @@ if args[:1] == ["-s"]:
             print(read("dump"), end="")
         sys.exit(0)
     if cmd.startswith("cmd media_session dispatch "):
+        if read("dispatch_err"):         # Android 9: no such command, said on stderr, status 0
+            sys.stderr.write(read("dispatch_err"))
+            sys.exit(0)
         key = cmd.rsplit(" ", 1)[1]
         step = float(read("step", "10"))
         if read("position"):
@@ -549,6 +554,14 @@ class Calls(StubAdb):
             with self.assertRaises(atvadb.AdbError):
                 atvadb.open_moonlight(dev, uuid, app)
 
+    def test_media_keys_fall_back_on_android_9(self):
+        dev = self.dev()
+        atvadb.media_key(dev, "fast-forward")
+        self.assertEqual(self.calls()[-1][-1], "cmd media_session dispatch fast-forward")  # newer Android: that's all
+        self.put("dispatch_err", "No shell command implementation.\n")
+        atvadb.media_key(dev, "fast-forward")
+        self.assertEqual(self.calls()[-1][-1], "input keyevent KEYCODE_MEDIA_FAST_FORWARD")
+
     def test_moonlight_refused_on_stderr(self):
         # Android 13's am start: the refusal on stderr, exit status 0
         self.put("am_start_err", "Starting: Intent { cmp=com.limelight/.ShortcutTrampoline }\n"
@@ -678,6 +691,14 @@ class Commands(StubAdb):
         with self.assertRaises(ValueError) as cm:
             androidtv.find_installed("netflix", [("com.netflix.a", "A"), ("com.netflix.b", "B")])
         self.assertIn("could be", str(cm.exception))
+        # Two apps both named "Player": neither is taken for the other
+        twins = [("com.example.player", "Player"), ("org.example.player", "Player")]
+        with self.assertRaises(ValueError) as cm:
+            androidtv.find_installed("player", twins)
+        self.assertIn("com.example.player, org.example.player", str(cm.exception))
+        self.assertEqual(androidtv.find_installed("org.example.player", twins), "org.example.player")
+        # An exact name wins over names that merely contain it
+        self.assertEqual(androidtv.find_installed("kids", apps + [("tv.kidsplus", "Kidsplus")]), "com.netflix.kids")
 
     def test_status_and_playing_say_what_plays(self):
         self.configure()
@@ -831,6 +852,67 @@ class Touchpad(unittest.TestCase):
         self.assertEqual(json.loads(out.getvalue().splitlines()[0]), {"ready": True, "keyboard": True, "pad": "dpad"})
         self.assertIn("move", err.getvalue())  # the bad line, and the session went on
 
+    def pipe(self, data, fake, **patches):
+        r, w = os.pipe()
+        os.write(w, data)
+        os.close(w)
+        out, err = io.StringIO(), io.StringIO()
+
+        def init(self, h=None):
+            self.host, self.r = TV, fake
+
+        async def enter(self):
+            return self
+        with os.fdopen(r, "rb") as stdin, mock.patch.object(androidtv.sys, "stdin", stdin), \
+                mock.patch.object(androidtv.TV, "__init__", init), mock.patch.object(androidtv.TV, "__aenter__", enter), \
+                contextlib.ExitStack() as stack, contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            for name, value in patches.items():
+                stack.enter_context(mock.patch.object(androidtv, name, value))
+            asyncio.run(androidtv.cmd_pipe([]))
+        return out.getvalue(), err.getvalue()
+
+    def test_a_long_swipe_cant_queue_up_ahead_of_a_click(self):
+        fake = FakeRemote()
+        self.pipe(b"move 1000 0\n" * 50 + b"click\nkey BACK\n", fake, adb_conf=mock.Mock(return_value={}))
+        arrows = [k for k in fake.keys if k == "DPAD_RIGHT"]
+        self.assertLessEqual(len(arrows), androidtv.DpadGestures.BACKLOG + 1)  # not 50 batches of 8
+        self.assertEqual(fake.keys[-2:], ["DPAD_CENTER", "BACK"])              # in order, after them
+
+    def test_keys_dont_wait_for_adb(self):
+        # A saved adb port that no longer answers: the remote's keys go out meanwhile
+        fake, seen = FakeRemote(), []
+
+        def slow_adb(*args):
+            time.sleep(1.0)
+            seen.append(list(fake.keys))
+            return None
+        self.pipe(b"key UP\nkey DOWN\n", fake, adb_conf=mock.Mock(return_value={"adb": "1"}), adb_device=slow_adb)
+        self.assertEqual(seen, [["DPAD_UP", "DPAD_DOWN"]])  # sent before adb had even answered
+
+    def test_a_poll_from_before_a_seek_doesnt_undo_it(self):
+        calls, said = [], []
+
+        def playing_now(dev, timeout=None):
+            calls.append(1)
+            if len(calls) == 1:      # the poll, slow: it saw the old place
+                time.sleep(0.4)
+                return {"position": 10, "state": "paused"}
+            return {"position": 100, "state": "paused"}   # after the seek
+
+        async def scenario():
+            watch = androidtv.PlayingWatch(None, lambda **kw: said.append(kw["playing"]))
+            poll = asyncio.ensure_future(watch.run())
+            await asyncio.sleep(0.1)
+            watch.seek(100)
+            await asyncio.sleep(0.8)
+            poll.cancel()
+            return watch.now
+        with mock.patch.object(androidtv, "playing_now", playing_now), \
+                mock.patch.object(androidtv.atvadb, "seek", lambda dev, secs: secs):
+            now = asyncio.run(scenario())
+        self.assertEqual(now["position"], 100)
+        self.assertNotIn(10, [p["position"] for p in said if p])
+
 
 class Fields(unittest.TestCase):
     def setUp(self):
@@ -867,6 +949,22 @@ class Fields(unittest.TestCase):
         self.assertNotIn("adb", tvcommon.tv_conf("androidtv"))
         self.assertNotIn("adbport", tvcommon.tv_conf("androidtv"))
         self.assertEqual(tvcommon.tvs()["bedroom"]["sonos"], "arc")
+
+    def test_a_port_update_waits_for_adb_off_and_doesnt_undo_it(self):
+        conf = pathlib.Path(self.tmp.name, "c", "beam", "config")
+        conf.write_text(f'BEAM_TV_bedroom="androidtv {TV} adb=1"\n')
+        done = []
+        with tvcommon._locked():   # `adb off` in the middle of its update
+            worker = threading.Thread(target=lambda: done.append(
+                tvcommon.set_tv_fields("androidtv", requires=("adb",), adbport=41234)))
+            worker.start()
+            worker.join(0.3)
+            self.assertTrue(worker.is_alive())   # it waits rather than read a line about to change
+            tvcommon.set_tv_fields("androidtv", adb=None)  # the same thread: the lock lets it in
+        worker.join(5)
+        self.assertEqual(done, [False])          # adb is gone, so no port is saved either
+        self.assertNotIn("adb", tvcommon.tv_conf("androidtv"))
+        self.assertNotIn("adbport", tvcommon.tv_conf("androidtv"))
 
     def test_a_read_only_config_that_sets_it_says_so(self):
         conf = pathlib.Path(self.tmp.name, "c", "beam", "config")

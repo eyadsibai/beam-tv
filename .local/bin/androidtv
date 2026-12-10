@@ -19,7 +19,7 @@ uses: no developer mode, no ADB. Pair once; the TV shows a code to type here.
   androidtv apps [--json]      the apps installed (with ADB), or the ones `app` knows by name
   androidtv app <name|package|url>
                                launch an app (e.g. androidtv app netflix), or open a link in
-                               the app that handles it; with ADB, any installed app by name
+                               the app that handles it; with ADB, any app on the home screen by name
   androidtv foreground         the app on screen (its package)
   androidtv open <url>         open a link on the TV
   androidtv youtube <url|id>   play a video in the YouTube app
@@ -218,7 +218,9 @@ def adb_device(what="this", need=True):
                 raise
             dev = atvadb.Device(conf["host"], port).connect()
             with contextlib.suppress(tvcommon.ReadOnlyConfig):  # found again next time, then
-                tvcommon.set_tv_fields("androidtv", adbport=None if port == atvadb.DEFAULT_PORT else port)
+                # only while it's still set up: `adb off` may have run meanwhile
+                tvcommon.set_tv_fields("androidtv", requires=("adb",),
+                                       adbport=None if port == atvadb.DEFAULT_PORT else port)
             return dev
     except atvadb.AdbError as e:
         if need:
@@ -242,13 +244,17 @@ def _squash(text):
 
 
 def find_installed(name, apps):
-    """The package in [(package, name)] that `name` means: the same package or name, then
-    the only one whose name or package contains it. ValueError if none, or several."""
+    """The package in [(package, name)] that `name` means: the same package, else the only
+    app with that name, else the only one whose name or package contains it. ValueError if
+    none, or several."""
     want = _squash(name)
-    for pkg, label in apps:
-        if pkg == name or _squash(label) == want:
-            return pkg
-    hits = [pkg for pkg, label in apps if want and (want in _squash(label) or want in _squash(pkg))]
+    if any(pkg == name for pkg, _ in apps):
+        return name
+    # Names made from packages can repeat (com.a.player and org.b.player are both "Player"),
+    # so a name counts only when it's one app's
+    hits = [pkg for pkg, label in apps if want and _squash(label) == want]
+    if not hits:
+        hits = [pkg for pkg, label in apps if want and (want in _squash(label) or want in _squash(pkg))]
     if len(hits) == 1:
         return hits[0]
     if hits:
@@ -265,6 +271,7 @@ class DpadGestures:
     STEP = 90       # pointer units an arrow (the remote's speed setting scales what it sends)
     PAUSE = 0.35
     MOST = 8        # arrows from one batch of movement, so a wild flick doesn't run away
+    BACKLOG = 4     # arrows waiting to go out (40 ms apart); more are dropped
 
     def __init__(self, clock=time.monotonic):
         self.clock, self.x, self.y, self.at = clock, 0.0, 0.0, -math.inf
@@ -649,6 +656,7 @@ class PlayingWatch:
         self.dev, self.emit = dev, emit
         self.now, self.said, self.at = None, False, 0.0
         self.seeking = None
+        self.gen = 0  # bumped by each seek: a poll that started before one is out of date
 
     def current(self):
         p = self.now
@@ -665,14 +673,17 @@ class PlayingWatch:
     async def run(self):
         failures = 0
         while True:
+            gen = self.gen
             try:
-                self.now = await asyncio.to_thread(playing_now, self.dev, 6)
-                self.at, failures = time.monotonic(), 0
+                now = await asyncio.to_thread(playing_now, self.dev, 6)
+                if gen == self.gen:  # else a seek moved it meanwhile and said where it is now
+                    self.now, self.at, failures = now, time.monotonic(), 0
             except atvadb.AdbError as e:
                 failures += 1
                 if failures == 3:  # say it once, then keep trying more slowly
                     print(f"androidtv pipe: what's playing: {e}", file=sys.stderr, flush=True)
-                self.now = None
+                if gen == self.gen:
+                    self.now = None
             for _ in range(int(self.POLL) * (1 if failures < 3 else 5)):
                 self.say()
                 await asyncio.sleep(1)
@@ -683,10 +694,12 @@ class PlayingWatch:
         self.seeking = asyncio.ensure_future(self._seek(secs))
 
     async def _seek(self, secs):
+        self.gen += 1
         try:
             await asyncio.to_thread(atvadb.seek, self.dev, secs)
-            self.now = await asyncio.to_thread(playing_now, self.dev, 6)
-            self.at = time.monotonic()
+            now = await asyncio.to_thread(playing_now, self.dev, 6)
+            self.gen += 1  # and polls that started during the seek are out of date too
+            self.now, self.at = now, time.monotonic()
             self.say()
         except atvadb.AdbError as e:
             print(f"androidtv pipe: seek: {e}", file=sys.stderr, flush=True)
@@ -724,20 +737,45 @@ async def cmd_pipe(args):
         on_power(tv.r.is_on)
         on_app(tv.r.current_app)
         pad = DpadGestures()
-        watch, tasks = None, []
-        if adb_conf():
+        tasks, playbar = [], {}
+
+        async def start_playbar():
+            # In the background: a saved adb port that no longer answers takes seconds to
+            # give up on, and keys mustn't wait for that
             dev = await asyncio.to_thread(adb_device, "what's playing", False)
-            if dev:
-                watch = PlayingWatch(dev, emit)
-                tasks.append(asyncio.ensure_future(watch.run()))
-            else:
+            if not dev:
                 print("androidtv pipe: network debugging is set up but adb can't reach the TV; "
                       "no playbar (see: androidtv adb status)", file=sys.stderr, flush=True)
+                return
+            playbar["watch"] = PlayingWatch(dev, emit)
+            tasks.append(asyncio.ensure_future(playbar["watch"].run()))
 
-        async def press(keys):
+        if adb_conf():
+            tasks.append(asyncio.ensure_future(start_playbar()))
+
+        # Arrows from the touchpad go out paced, from a short queue; what doesn't fit is
+        # dropped, so a long swipe can't build up seconds of arrows ahead of the next click.
+        arrows = asyncio.Queue(maxsize=DpadGestures.BACKLOG)
+
+        async def send_arrows():
+            while True:
+                k = await arrows.get()
+                try:
+                    tv.key(k)
+                    await asyncio.sleep(0.04)
+                except Exception as e:
+                    print(f"androidtv pipe: {k}: {e}", file=sys.stderr, flush=True)
+                finally:
+                    arrows.task_done()
+
+        def queue(keys):
             for k in keys:
-                tv.key(k)
-                await asyncio.sleep(0.04)
+                try:
+                    arrows.put_nowait(k)
+                except asyncio.QueueFull:
+                    break
+
+        tasks.append(asyncio.ensure_future(send_arrows()))
 
         try:
             while True:
@@ -746,6 +784,15 @@ async def cmd_pipe(args):
                     break
                 cmd, _, rest = line.decode(errors="ignore").rstrip("\n").partition(" ")
                 try:
+                    if cmd == "move":
+                        dx, dy = (float(v) for v in rest.split())
+                        if math.isfinite(dx) and math.isfinite(dy):  # "nan" would stall the pad
+                            queue(pad.move(dx, dy))
+                        continue
+                    if cmd == "scroll":
+                        queue(pad.scroll(int(float(rest))))
+                        continue
+                    await arrows.join()  # anything else comes after the (few) arrows queued
                     if cmd == "key" and rest:
                         tv.key(rest)
                     elif cmd == "text" and rest:
@@ -757,16 +804,11 @@ async def cmd_pipe(args):
                             tv.key("DEL")
                     elif cmd == "wake" and not tv.r.is_on:
                         tv.key("WAKEUP")
-                    elif cmd == "move":
-                        dx, dy = (float(v) for v in rest.split())
-                        if math.isfinite(dx) and math.isfinite(dy):  # "nan" would stall the pad
-                            await press(pad.move(dx, dy))
                     elif cmd == "click":
-                        await press(pad.click())
-                    elif cmd == "scroll":
-                        await press(pad.scroll(int(float(rest))))
-                    elif cmd == "seek" and watch:
-                        watch.seek(max(0, int(float(rest))))
+                        for k in pad.click():
+                            tv.key(k)
+                    elif cmd == "seek" and playbar.get("watch"):
+                        playbar["watch"].seek(max(0, int(float(rest))))
                 except Exception as e:  # one bad line mustn't end the session
                     print(f"androidtv pipe: {cmd}: {e}", file=sys.stderr, flush=True)
         finally:

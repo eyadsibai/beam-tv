@@ -400,8 +400,9 @@ def media_key(dev, key):
     """Send a media key to the app that plays (its media session), not the screen's focus."""
     if key not in MEDIA_KEYS:
         raise AdbError(f"not a media key: {key!r}")
-    out = dev.shell("cmd", "media_session", "dispatch", key)
-    if re.search(r"error|unknown|can't find|no shell command", out, re.I):  # Android 9: no media_session command
+    out, err = dev.shell_both("cmd", "media_session", "dispatch", key)
+    # Android 9 has no media_session command: "No shell command implementation." on stderr, status 0
+    if re.search(r"error|unknown|can't find|no shell command", out + "\n" + err, re.I):
         code = {"fast-forward": "MEDIA_FAST_FORWARD", "rewind": "MEDIA_REWIND", "play-pause": "MEDIA_PLAY_PAUSE",
                 "previous": "MEDIA_PREVIOUS"}.get(key, "MEDIA_" + key.upper())
         dev.shell("input", "keyevent", "KEYCODE_" + code)
