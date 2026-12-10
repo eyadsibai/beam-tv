@@ -559,6 +559,14 @@ class CastClientTests(unittest.TestCase):
             self.assertIn(want, str(e.exception.code))
             self.assertNotIn(SECRET, str(e.exception.code))
 
+    def test_a_library_error_names_the_line_not_what_is_on_it(self):
+        def refuse(srcs, folder=False):
+            raise cast_mod.library.LibraryError(f"not a library item: {srcs[0]!r} (see: beam library search)")
+        with mock.patch.object(cast_mod.library, "describe", refuse), self.assertRaises(SystemExit) as e:
+            self.run_main(["play", "--library", "--stdin"], f"{LINK}\n")
+        self.assertIn("not a library item: line 1 of stdin", str(e.exception.code))
+        self.assertNotIn(SECRET, str(e.exception.code))
+
     def test_the_queue_and_positions_are_private(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "cast", "queue.json")

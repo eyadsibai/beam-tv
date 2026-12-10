@@ -1489,7 +1489,7 @@ def expand(targets, folder=False, from_library=False, titles=None, piped_from=No
             try:
                 found = library.describe([t], folder=folder)
             except library.LibraryError as e:
-                die(str(e))
+                die(str(e).replace(repr(t), what).replace(t, what))  # a line from stdin isn't quoted back
             if titles is not None:
                 titles.update(found)
             out += [src for src, _ in found]
