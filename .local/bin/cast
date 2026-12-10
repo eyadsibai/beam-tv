@@ -119,7 +119,8 @@ def tv_can_reach(url):
     u = urllib.parse.urlsplit(url)
     if u.scheme != "http" or not u.hostname:
         return False
-    if u.hostname.lower() in ("localhost", "localhost.localdomain") or u.hostname.lower().endswith(".localhost"):
+    host = u.hostname.lower().rstrip(".")  # localhost. is localhost too
+    if host in ("localhost", "localhost.localdomain") or host.endswith(".localhost"):
         return False
     try:
         return not ipaddress.ip_address(u.hostname).is_loopback
@@ -165,6 +166,13 @@ def saved_position(src):
         return 0
     pos, dur = p.get("pos", 0), p.get("dur", 0)
     return pos if pos >= RESUME_MIN and (not dur or pos < dur - RESUME_TAIL) else 0
+
+
+def has_saved_position(src):
+    """Whether this machine remembers anything for `src`, even a place too near the start or
+    end to resume from (which means: start over, not where the server says)."""
+    with _pos_lock:
+        return bool(load_json(POSITIONS, {}).get(src))
 
 
 def remember_position(src, pos, dur):
@@ -644,6 +652,9 @@ class Player:
         self.idle_since = time.time()
         saved = load_json(QUEUE_FILE, {})
         self.items = [i for i in saved.get("items", []) if isinstance(i, dict) and i.get("src")]
+        for i in self.items:  # queued by a caster from before libraries, which took them for files
+            if is_library(i["src"]) and i.get("kind", "file") == "file":
+                i["kind"] = "library"
         self.index = min(saved.get("index", -1), len(self.items) - 1)
 
     # ----- state out -----
@@ -803,7 +814,8 @@ class Player:
 
     def halt(self):
         """Stop the TV and whatever we're preparing or streaming."""
-        self.gen += 1
+        with self.lock:
+            self.gen += 1
         if self.ctrl and self.state in ("starting", "playing", "paused"):
             dlna.soap(self.ctrl, AVT, "Stop", {"InstanceID": 0}, timeout=5, soft=True)
         MEDIA.kill_streams()
@@ -898,7 +910,7 @@ class Player:
         other process's command line or environment ever holds it."""
         self.note(gen, "Asking the library…")
         p = library.playable(item["src"])
-        if not from_start and not resume:
+        if not from_start and not has_saved_position(item["src"]):
             resume = p["position"]  # nothing remembered here: where the server says you stopped
         subs = None
         if item.get("subs", True) and p["subs"]:
@@ -917,8 +929,10 @@ class Player:
         if ok and not item.get("transcode") and tv_can_reach(p["tv_url"]):
             return {"mode": "direct", "remote": (p["tv_url"], p["mime"]), **common}
         vp = video_plan(v, item.get("transcode"))
-        self.current(gen)  # Superseded if a newer command took over: it registers its own relay
-        stream = {"inputs": [(MEDIA.relay_url(p["url"], p["headers"]), {})], "live": False,
+        with self.lock:  # with the check, so a newer command (halt) can't start in between
+            self.current(gen)  # Superseded if it did: it registers its own relay
+            relay = MEDIA.relay_url(p["url"], p["headers"])
+        stream = {"inputs": [(relay, {})], "live": False,
                   **vp, "aargs": audio_args(a, item.get("transcode"))}
         return {"mode": "stream", "stream": stream, **common}
 

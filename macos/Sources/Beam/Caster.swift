@@ -75,7 +75,11 @@ final class Caster: ObservableObject {
             libQuery = nil
         }
     }
-    @Published var libItems: [Video] = []
+    @Published var libItems: [Video] = [] {
+        didSet { for v in libItems { libSeen[v.path] = v } }
+    }
+    /// Every library row shown, by path: what's playing keeps its thumbnail after it leaves the results
+    private(set) var libSeen: [String: Video] = [:]
     @Published var libBusy = false
     @Published var libError = ""
     /// The query libItems answer ("" for what's recent); nil until one has
@@ -143,7 +147,7 @@ final class Caster: ObservableObject {
         let asked = libAsked, name = source
         let q = query.trimmingCharacters(in: .whitespaces)
         let args = q.isEmpty ? ["library", "recent", "--json", "--library", name]
-                             : ["library", "search", q, "--json", "--library", name]
+                             : ["library", "search", "--json", "--library", name, "--", q]  // q may start with -
         libBusy = true
         Task {
             let r = await Shell.run("beam", args, timeout: 60)

@@ -8,18 +8,20 @@ hand their videos to `cast`.
                                  paste a Plex token (asked without echo)
   beam library list [--json]     the libraries set up
   beam library remove NAME       forget one, and its token
-  beam library search QUERY [--json] [--library NAME] [--limit N]
+  beam library search [--json] [--library NAME] [--limit N] [--] QUERY
   beam library recent [--json] [--library NAME] [--limit N]
                                  videos to cast: movies and episodes (a matching show brings
-                                 its episodes), newest first for recent
+                                 its episodes), newest first for recent; after --, the
+                                 query is all words, even ones that start with -
 
 A library is a line in ~/.config/beam/config, `BEAM_LIBRARY_<name>="<kind> <url> [user=<id>]"`;
-its token is in ~/.config/beam/keys/<name>.library-token, readable only by you. Items are
+its token is in ~/.config/beam/keys/library/<name>.token, readable only by you. Items are
 named `<library>:<id>`; `beam cast --library <library>:<id>` (or `beam cast library:<library>:<id>`)
 plays one. A URL that carries the token goes only to the TV: Beam never prints it.
 """
 import concurrent.futures
 import contextlib
+import datetime
 import getpass
 import hashlib
 import http.client
@@ -80,7 +82,9 @@ def libraries(s=None):
 
 
 def token_file(name):
-    return tvcommon.secret_file(f"{name}.library-token")
+    """Not beside the TVs' keys: `beam forget NAME` removes keys/NAME.*, and a TV and a
+    library may share a name."""
+    return tvcommon.secret_file(os.path.join("library", f"{name}.token"))
 
 
 def read_token(name):
@@ -107,8 +111,12 @@ def pick(want=None):
 
 def check_url(url):
     """A server's address: http(s)://host[:port][/path], no credentials, query or fragment."""
-    u = urllib.parse.urlsplit((url or "").strip())
-    if u.scheme not in ("http", "https") or not u.hostname:
+    try:
+        u = urllib.parse.urlsplit((url or "").strip())
+        host = u.hostname
+    except ValueError:  # e.g. an unclosed [ of an IPv6 address
+        raise LibraryError("not a server address (like http://192.168.1.10:8096)") from None
+    if u.scheme not in ("http", "https") or not host:
         raise LibraryError(f"not a server address: {url!r} (like http://192.168.1.10:8096)")
     if u.username or u.password or u.query or u.fragment:
         raise LibraryError("give the server's address alone, without a user, password or ?query")
@@ -143,6 +151,8 @@ class KeepSecretsHome(urllib.request.HTTPRedirectHandler):
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
         if new is None:
             return None
+        if req.get_method() == "HEAD":  # urllib turns a redirected HEAD into a GET
+            new.method = "HEAD"
         old, to = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
         upgrade = old.scheme == "http" and to.scheme == "https"
         if old.netloc.lower() != to.netloc.lower() or (old.scheme != to.scheme and not upgrade):
@@ -242,6 +252,15 @@ def local_position(src):
     return pos if pos >= RESUME_MIN and (not dur or pos < dur - RESUME_TAIL) else 0
 
 
+def iso_seconds(text):
+    """Jellyfin's "2024-05-01T12:34:56.1234567Z" as Unix seconds; 0 if it isn't one."""
+    try:
+        t = datetime.datetime.fromisoformat((text or "")[:19])
+    except ValueError:
+        return 0
+    return int(t.replace(tzinfo=datetime.timezone.utc).timestamp())
+
+
 def resume_at(pos, dur):
     return int(pos) if pos and pos >= RESUME_MIN and (not dur or pos < dur - RESUME_TAIL) else 0
 
@@ -268,7 +287,7 @@ class Server:
                "title": raw.get("title") or "", "year": raw.get("year"), "show": raw.get("show") or "",
                "season": raw.get("season"), "episode": raw.get("episode"),
                "duration": int(raw.get("duration") or 0), "subtitles": bool(raw.get("subtitles")),
-               "stream": raw.get("stream") or "", "thumb": ""}
+               "stream": raw.get("stream") or "", "thumb": "", "added": raw.get("added") or 0}
         local = local_position(row["src"])
         row["position"] = local if local is not None else resume_at(raw.get("position"), row["duration"])
         row["_thumb"] = raw.get("thumb")  # (url path, cache key), fetched later
@@ -316,7 +335,7 @@ class Server:
 class Jellyfin(Server):
     kind = "jellyfin"
     TYPES = "Movie,Episode,Video,MusicVideo"
-    FIELDS = "MediaSources,ProductionYear,ParentId"
+    FIELDS = "MediaSources,ProductionYear,ParentId,DateCreated"
 
     @staticmethod
     def auth(token=None):
@@ -426,7 +445,8 @@ class Jellyfin(Server):
                           "duration": (it.get("RunTimeTicks") or 0) / 1e7, "position": ticks / 1e7,
                           "subtitles": any(s.get("Type") == "Subtitle" and s.get("IsTextSubtitleStream", True)
                                            for s in streams),
-                          "stream": self.url + self.stream_path(it), "thumb": thumb})
+                          "stream": self.url + self.stream_path(it), "thumb": thumb,
+                          "added": iso_seconds(it.get("DateCreated"))})
 
     def playable(self, item_id):
         it = self.lookup(item_id)
@@ -488,13 +508,16 @@ class Plex(Server):
                     shows += 1
                     if shows <= MAX_SHOWS:
                         leaves = "allLeaves" if m["type"] == "show" else "children"
-                        out += self.metadata(f"/library/metadata/{m['ratingKey']}/{leaves}")
+                        out += self.metadata(f"/library/metadata/{m['ratingKey']}/{leaves}",
+                                             {"X-Plex-Container-Start": "0", "X-Plex-Container-Size": str(limit)})
         seen, rows = set(), []
         for m in out:
+            if len(rows) >= limit:
+                break
             if m.get("ratingKey") not in seen:
                 seen.add(m.get("ratingKey"))
                 rows.append(self.row(m))
-        return rows[:limit]
+        return rows
 
     def recent(self, limit):
         sections = (self.get("/library/sections").get("MediaContainer") or {}).get("Directory") or []
@@ -547,7 +570,8 @@ class Plex(Server):
                           "episode": m.get("index") if typ == "episode" else None,
                           "duration": (m.get("duration") or 0) / 1000, "position": (m.get("viewOffset") or 0) / 1000,
                           "subtitles": any(s.get("streamType") == 3 for s in streams),
-                          "stream": self.url + part["key"] if part.get("key") else "", "thumb": thumb})
+                          "stream": self.url + part["key"] if part.get("key") else "", "thumb": thumb,
+                          "added": int(m.get("addedAt") or 0)})
 
     def playable(self, item_id):
         m = self.lookup(item_id)
@@ -604,8 +628,9 @@ def server(lib):
 # ---------- items, for cast ----------
 
 def parse_src(src):
-    """"library:NAME:ID" or "NAME:ID" (or a bare ID with one library) -> (library, item id)."""
-    s = src[len(SRC_PREFIX):] if src.startswith(SRC_PREFIX) else src
+    """"library:NAME:ID" or "NAME:ID" (or a bare ID with one library) -> (library, item id).
+    "library:ID" is NAME:ID for a library called library."""
+    s = src[len(SRC_PREFIX):] if src.startswith(SRC_PREFIX) and ":" in src[len(SRC_PREFIX):] else src
     name, sep, item = s.rpartition(":")
     lib = pick(name if sep else None)
     if not ITEM_ID_RE.fullmatch(item):
@@ -750,13 +775,25 @@ def cmd_remove(args):
     if len(args) != 1:
         raise LibraryError("usage: beam library remove NAME")
     lib = pick(args[0])
-    tvcommon._require_editable(PREFIX + lib["name"])
-    if lib.get("user"):  # a password sign-in made this token: end the session on the server too
-        with contextlib.suppress(LibraryError):
-            server(lib).logout()
-    tvcommon.save_setting(PREFIX + lib["name"], None)
+    key = PREFIX + lib["name"]
+    tvcommon._require_editable(key)
+    srv = None
+    if lib.get("user"):  # a password sign-in made this token: end the session on the server too,
+        with contextlib.suppress(LibraryError):  # once it's forgotten here
+            srv = server(lib)
+    try:
+        tvcommon.save_setting(key, None)
+        # Added while the config was read-only, it's in the learned file, which save_setting
+        # doesn't touch once the config is writable again
+        if key in tvcommon.read_settings(tvcommon.learned_file()):
+            tvcommon._write_setting(tvcommon.learned_file(), key, None)
+    except (OSError, tvcommon.ReadOnlyConfig) as e:
+        raise LibraryError(f"couldn't remove the library: {e}") from None
     with contextlib.suppress(FileNotFoundError):
         token_file(lib["name"]).unlink()
+    if srv:
+        with contextlib.suppress(LibraryError):
+            srv.logout()
     print(f"removed the library {lib['name']}")
 
 
@@ -764,6 +801,9 @@ def browse(cmd, args):
     as_json, want, limit, words = False, None, 50, []
     while args:
         a = args.pop(0)
+        if a == "--":  # the rest is the query, even words that start with -
+            words += args
+            break
         if a == "--json":
             as_json = True
         elif a == "--library" and args:
@@ -779,7 +819,7 @@ def browse(cmd, args):
             words.append(a)
     query = " ".join(words).strip()
     if cmd == "search" and not query:
-        raise LibraryError("usage: beam library search QUERY [--json] [--library NAME]")
+        raise LibraryError("usage: beam library search [--json] [--library NAME] [--] QUERY")
     every = libraries()
     libs = [pick(want)] if want or len(every) <= 1 else list(every.values())  # pick says when there's none
     rows, errors = [], []
@@ -790,6 +830,8 @@ def browse(cmd, args):
             rows += srv.fetch_thumbs(found)
         except LibraryError as e:
             errors.append(f"{lib['name']}: {e}")
+    if cmd == "recent" and len(libs) > 1:  # newest first across the libraries too
+        rows = sorted(rows, key=lambda r: r["added"], reverse=True)[:limit]
     for e in errors:
         print(f"beam: {e}", file=sys.stderr)
     if errors and not rows:

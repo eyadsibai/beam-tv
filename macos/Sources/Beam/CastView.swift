@@ -97,7 +97,7 @@ struct CastView: View {
     // MARK: now playing
 
     private var playingVideo: Video? {
-        caster.videos.first { $0.path == caster.src } ?? caster.libItems.first { $0.path == caster.src }
+        caster.videos.first { $0.path == caster.src } ?? caster.libSeen[caster.src]
     }
 
     private var nowPlaying: some View {

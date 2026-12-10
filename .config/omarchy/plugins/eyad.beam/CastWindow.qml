@@ -44,8 +44,7 @@ FloatingWindow {
   function thumbFor(v) { return v ? (v.thumb || thumbs[v.path] || "") : "" }  // the listing knows the current one
   readonly property var playingVideo: {
     for (var i = 0; i < videos.length; i++) if (videos[i].path === cs.src) return videos[i]
-    for (var j = 0; j < libItems.length; j++) if (libItems[j].path === cs.src) return libItems[j]
-    return null
+    return libSeen[cs.src] || null  // a library item, even after it's left the results
   }
 
   // ---- Jellyfin and Plex libraries (`beam library`); the server does the searching ----
@@ -53,6 +52,10 @@ FloatingWindow {
   property string source: ""      // "" for this computer's videos, else a library's name
   readonly property bool fromLibrary: source !== ""
   property var libItems: []       // rows shaped like `cast videos` rows, path being the item's library:... name
+  property var libSeen: ({})      // path -> row, every library row shown, for what's playing
+  // The results on screen are for an older query (or source) until the running search answers:
+  // keys act on them only once they're current
+  readonly property bool libStale: fromLibrary && (libBusy || libPending || libTimer.running)
   property bool libBusy: false
   property bool libPending: false
   property string libError: ""
@@ -74,7 +77,7 @@ FloatingWindow {
     if (libProc.running) { libPending = true; libProc.running = false; return }
     libAskedFor = source
     libProc.command = query === "" ? ["beam", "library", "recent", "--json", "--library", source]
-                                   : ["beam", "library", "search", query, "--json", "--library", source]
+                                   : ["beam", "library", "search", "--json", "--library", source, "--", query]
     libBusy = true
     libProc.running = true
   }
@@ -224,6 +227,9 @@ FloatingWindow {
       var rows = null
       try { rows = JSON.parse(libOut.text) } catch (e) {}
       win.libItems = Array.isArray(rows) ? rows.map(win.libraryRow) : []
+      var seen = Object.assign({}, win.libSeen)  // a new object, so playingVideo updates
+      for (var i = 0; i < win.libItems.length; i++) seen[win.libItems[i].path] = win.libItems[i]
+      win.libSeen = seen
       // beam's message (the server's address and what went wrong) stays as it sends it
       var lines = String(libErr.text).trim().split("\n")
       win.libError = Array.isArray(rows) ? "" : (lines[lines.length - 1].replace(/^beam: /, "") || strings.t("cast.state.error"))
@@ -255,11 +261,11 @@ FloatingWindow {
         event.accepted = true
       }
       else if (k === Qt.Key_Return || k === Qt.Key_Enter) {
-        if (win.matches.length) win.playVideo(win.matches[win.libIndex], false)
+        if (win.matches.length && !win.libStale) win.playVideo(win.matches[win.libIndex], false)
         event.accepted = true
       }
-      else if (event.text === "a") { if (win.matches.length) win.queueVideo(win.matches[win.libIndex]); event.accepted = true }
-      else if (event.text === "f") { if (win.matches.length) win.playVideo(win.matches[win.libIndex], true); event.accepted = true }
+      else if (event.text === "a") { if (win.matches.length && !win.libStale) win.queueVideo(win.matches[win.libIndex]); event.accepted = true }
+      else if (event.text === "f") { if (win.matches.length && !win.libStale) win.playVideo(win.matches[win.libIndex], true); event.accepted = true }
       else if (event.text === "l") { if (win.libraries.length) win.nextSource(); event.accepted = true }
     }
 
@@ -366,7 +372,7 @@ FloatingWindow {
             }
             onAccepted: {
               if (win.queryIsLink) win.playLink(false)
-              else if (win.fromLibrary && (libTimer.running || win.libBusy)) return  // still searching
+              else if (win.libStale) return  // still searching
               else if (win.matches.length) win.playVideo(win.matches[0], false)
             }
           }

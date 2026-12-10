@@ -42,6 +42,7 @@ SRT = b"1\n00:00:01,000 --> 00:00:02,000\nHello\n"
 
 def jf_movie(i="m1", container="mkv", vcodec="h264", acodec="aac", depth=8):
     return {"Id": i, "Name": "Arrival", "Type": "Movie", "ProductionYear": 2016, "RunTimeTicks": 6960 * 10**7,
+            "DateCreated": "1970-01-01T00:02:00.0000000Z",
             "ImageTags": {"Primary": "tag1"}, "UserData": {"PlaybackPositionTicks": 600 * 10**7},
             "MediaSources": [{"Id": "src" + i, "Container": container, "MediaStreams": [
                 {"Type": "Video", "Codec": vcodec, "BitDepth": depth, "Index": 0},
@@ -70,6 +71,10 @@ class StubServer:
 
             def do_GET(self):
                 stub.requests.append(("GET", self.path, dict(self.headers)))
+                handle(self)
+
+            def do_HEAD(self):
+                stub.requests.append(("HEAD", self.path, dict(self.headers)))
                 handle(self)
 
             def do_POST(self):
@@ -292,9 +297,40 @@ class SetupTests(LibraryTestCase):
         self.assertEqual(stdin.read(), "other-token\n")  # nothing was asked
         self.assertEqual(library.token_file("px").read_text().strip(), TOKEN)
 
+    def test_library_tokens_live_apart_from_the_tvs_keys(self):
+        # beam forget home removes keys/home.*: a TV called home mustn't take the library's token
+        self.assertEqual(self.run_main("add", "plex", self.px.url, "--name", "home", stdin=TOKEN + "\n")[0], 0)
+        tvcommon.add_tv("home", "lg", "192.168.1.9")
+        tvcommon.forget_tv("home")
+        self.assertEqual(library.token_file("home").read_text().strip(), TOKEN)
+        self.assertEqual(library.token_file("home").parent.name, "library")
+        self.assertEqual(stat.S_IMODE(library.token_file("home").stat().st_mode), 0o600)
+
+    def test_remove_forgets_it_here_before_signing_out(self):
+        self.add_both()
+        with mock.patch.object(tvcommon, "save_setting", side_effect=OSError("disk full")):
+            rc, _, err = self.run_main("remove", "jf")
+        self.assertEqual(rc, 1)
+        self.assertIn("disk full", err)
+        self.assertFalse(any(r[1] == "/Sessions/Logout" for r in self.jf.requests))  # the token still works
+        self.assertTrue(library.token_file("jf").exists())
+        self.assertEqual(self.run_main("remove", "jf")[0], 0)
+        self.assertTrue(any(r[1] == "/Sessions/Logout" for r in self.jf.requests))
+
+    def test_remove_one_added_while_the_config_was_read_only(self):
+        tvcommon.config_file().parent.mkdir(parents=True)
+        tvcommon.config_file().write_text("")
+        with mock.patch.object(tvcommon, "config_writable", return_value=False):
+            self.assertEqual(self.run_main("add", "plex", self.px.url, "--name", "px", stdin=TOKEN + "\n")[0], 0)
+        self.assertIn("BEAM_LIBRARY_px", tvcommon.read_settings(tvcommon.learned_file()))
+        self.assertEqual(self.run_main("remove", "px")[0], 0)  # the config is writable again
+        self.assertEqual(library.libraries(), {})
+        self.assertNotIn("BEAM_LIBRARY_px", tvcommon.read_settings(tvcommon.learned_file()))
+
     def test_bad_input_is_refused(self):
         for args in (["add", "emby", self.jf.url], ["add", "plex", "ftp://x"], ["add", "plex", "http://u:p@host"],
-                     ["add", "plex", self.px.url, "--name", "Bad Name"], ["add", "plex", self.px.url, "--api-key"]):
+                     ["add", "plex", self.px.url, "--name", "Bad Name"], ["add", "plex", self.px.url, "--api-key"],
+                     ["add", "plex", "http://["], ["add", "plex", "http://[::1"]):
             with self.subTest(args=args):
                 self.assertEqual(self.run_main(*args, stdin=TOKEN + "\n")[0], 1)
         self.assertEqual(self.run_main("add", "plex", self.px.url, stdin="wrong\n")[0], 1)
@@ -303,7 +339,7 @@ class SetupTests(LibraryTestCase):
     def test_help(self):
         rc, out, _ = self.run_main("--help")
         self.assertEqual(rc, 0)
-        self.assertIn("beam library search QUERY", out)
+        self.assertIn("beam library search [--json] [--library NAME] [--limit N] [--] QUERY", out)
 
 
 class BrowseTests(LibraryTestCase):
@@ -353,6 +389,31 @@ class BrowseTests(LibraryTestCase):
         rc, out, _ = self.run_main("recent")
         self.assertIn("Severance · S1E3 · Episode 3", out)
         self.assertIn("Arrival (2016)", out)
+
+    def test_recent_is_newest_first_across_libraries(self):
+        rows = self.rows("recent")
+        self.assertEqual([(r["id"], r["added"]) for r in rows],
+                         [("jf:m1", 120), ("px:31", 101), ("px:100", 50), ("jf:e3", 0)])
+
+    def test_plex_search_stops_at_the_limit(self):
+        rows = self.rows("search", "bear", "--library", "px", "--limit", "2")
+        self.assertEqual([r["id"] for r in rows], ["px:100", "px:31"])
+        leaves = [r for r in self.px.requests if r[1].startswith("/library/metadata/10/allLeaves")][-1]
+        self.assertIn("X-Plex-Container-Size=2", leaves[1])
+
+    def test_a_query_after_double_dash(self):
+        rc, out, err = self.run_main("search", "--json", "--library", "jf", "--", "-30-", "--limit")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(json.loads(out)[0]["id"], "jf:m1")
+        search = [r for r in self.jf.requests if "searchTerm" in r[1]][-1]
+        self.assertIn("searchTerm=-30-+--limit", search[1])  # after --, every word is the query
+
+    def test_a_library_called_library(self):
+        self.assertEqual(self.run_main("add", "plex", self.px.url, "--name", "library", stdin=TOKEN + "\n")[0], 0)
+        for ref in ("library:32", "library:library:32"):
+            with self.subTest(ref=ref):
+                self.assertEqual(library.to_src(ref), "library:library:32")
+        self.assertEqual(library.to_src("library:jf:m1"), "library:jf:m1")
 
     def test_beams_own_position_wins_over_the_servers(self):
         tvcommon.write_json(self.root / "state" / "cast" / "positions.json", {"library:jf:m1": {"pos": 1234, "dur": 6960}})
@@ -407,6 +468,27 @@ class ErrorTests(unittest.TestCase):
         finally:
             srv.close()
             other.close()
+
+    def test_a_redirected_head_stays_a_head(self):
+        methods = []
+
+        def redirecting(h):
+            methods.append((h.command, h.path))
+            if h.path == "/v":
+                h.send_response(302)
+                h.send_header("Location", "/w")
+            else:
+                h.send_response(200)
+            h.send_header("Content-Length", "0")
+            h.end_headers()
+        srv = StubServer(redirecting)
+        try:
+            req = urllib.request.Request(srv.url + "/v", headers={"X-Plex-Token": TOKEN}, method="HEAD")
+            with library.urlopen(req, timeout=5) as r:
+                self.assertEqual(r.status, 200)
+            self.assertEqual(methods, [("HEAD", "/v"), ("HEAD", "/w")])
+        finally:
+            srv.close()
 
     def test_a_cut_off_reply(self):
         def short(h):
@@ -638,9 +720,47 @@ class CastLibraryTests(LibraryTestCase):
 
     def test_the_tv_fetches_only_a_lan_address_over_http(self):
         for url, ok in (("http://192.168.1.10:8096/x", True), ("http://media.lan/x", True), ("https://jf.example/x", False),
-                        ("http://localhost:8096/x", False), ("http://127.0.0.1:8096/x", False), ("http://[::1]:8096/x", False)):
+                        ("http://localhost:8096/x", False), ("http://localhost.:8096/x", False),
+                        ("http://LocalHost.:8096/x", False), ("http://media.localhost./x", False),
+                        ("http://127.0.0.1:8096/x", False), ("http://[::1]:8096/x", False)):
             with self.subTest(url=url):
                 self.assertEqual(cast_mod.tv_can_reach(url), ok)
+
+    def test_a_place_remembered_here_beats_the_servers_even_the_start(self):
+        with mock.patch.object(cast_mod, "tv_can_reach", return_value=True):
+            self.assertEqual(self.prepare("library:jf:m1")["resume"], 600)  # nothing here: the server's
+            cast_mod.remember_position("library:jf:m1", 20, 6960)  # stopped near the start, in Beam
+            self.assertEqual(self.prepare("library:jf:m1")["resume"], 0)
+            cast_mod.remember_position("library:jf:m1", 1234, 6960)
+            self.assertEqual(self.prepare("library:jf:m1")["resume"], 1234)
+
+    def test_halt_waits_for_a_relay_being_registered(self):
+        # prepare_library checks its command is current and registers its relay under the
+        # player's lock; a newer command (halt) can't slip in between
+        held, release = threading.Event(), threading.Event()
+
+        def hold():
+            with self.player.lock:
+                held.set()
+                release.wait(5)
+        t = threading.Thread(target=hold)
+        t.start()
+        held.wait(5)
+        gen = self.player.gen
+        h = threading.Thread(target=self.player.halt)
+        h.start()
+        time.sleep(0.1)
+        self.assertEqual(self.player.gen, gen)
+        release.set()
+        t.join(5)
+        h.join(5)
+        self.assertEqual(self.player.gen, gen + 1)
+
+    def test_library_items_queued_by_an_older_caster_are_library_items(self):
+        pathlib.Path(cast_mod.QUEUE_FILE).write_text(json.dumps({"items": [
+            {"src": "library:jf:m1", "kind": "file", "title": "library:jf:m1"},
+            {"src": "/videos/a.mkv", "kind": "file", "title": "a.mkv"}], "index": 0}))
+        self.assertEqual([i["kind"] for i in cast_mod.Player().items], ["library", "file"])
 
     def test_a_server_error_is_the_players_message(self):
         item = self.player.make_item("library:jf:gone", {})

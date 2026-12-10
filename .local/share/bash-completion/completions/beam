@@ -219,7 +219,9 @@ _beam() {
           *:--library|remove:remove) _beam_reply "$(_beam_libraries)" ;;
           add:add) _beam_reply "jellyfin plex" ;;
           *:--name|*:--user|*:--limit) ;;
-          add:*) ((n > 3)) && _beam_reply "--name --user --api-key" ;;
+          add:*) if ((n > 3)); then  # --user and --api-key are Jellyfin's
+                   if [[ ${COMP_WORDS[i+2]} == jellyfin ]]; then _beam_reply "--name --user --api-key"; else _beam_reply "--name"; fi
+                 fi ;;
           list:*) _beam_reply "--json" ;;
           search:*|recent:*) [[ $_beam_cur == -* ]] && _beam_reply "--json --library --limit" ;;
         esac

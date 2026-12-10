@@ -257,7 +257,9 @@ _beam_main() {
           *:--library|remove:remove) compadd -- ${(f)"$(_beam_libraries)"} ;;
           add:add) compadd jellyfin plex ;;
           *:--name|*:--user|*:--limit) ;;
-          add:*) (( n > 3 )) && compadd -- --name --user --api-key ;;
+          add:*) if (( n > 3 )); then  # --user and --api-key are Jellyfin's
+                   if [[ $words[i+2] == jellyfin ]]; then compadd -- --name --user --api-key; else compadd -- --name; fi
+                 fi ;;
           list:*) compadd -- --json ;;
           search:*|recent:*) [[ $PREFIX == -* ]] && compadd -- --json --library --limit ;;
         esac

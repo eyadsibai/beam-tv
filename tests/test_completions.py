@@ -146,6 +146,8 @@ class Completions(unittest.TestCase):
         # beam library: its commands, the server kinds, and the libraries set up (config and learned)
         self.assertEqual(complete("beam library "), {"add", "list", "remove", "search", "recent"})
         self.assertEqual(complete("beam library add "), {"jellyfin", "plex"})
+        self.assertEqual(complete("beam library add jellyfin http://jf:8096 --"), {"--name", "--user", "--api-key"})
+        self.assertEqual(complete("beam library add plex http://px:32400 --"), {"--name"})  # the rest are Jellyfin's
         self.assertEqual(complete("beam library remove "), {"home", "plex"})
         self.assertEqual(complete("beam library search news --library "), {"home", "plex"})
         self.assertEqual(complete("beam library recent --"), {"--json", "--library", "--limit"})
