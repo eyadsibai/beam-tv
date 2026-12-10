@@ -8,7 +8,8 @@ import qs.Commons as Commons
 import qs.Ui
 
 // The caster: a window for the `cast` service (~/.local/bin/cast). Library on the
-// left (search, or paste a link), what's playing and the queue on the right.
+// left (search, or paste a link), what's playing and the queue on the right. The
+// library is this computer's videos, or a Jellyfin or Plex server (`beam library`).
 // Everything goes through the cast command; the window only shows its state, so
 // closing it never stops playback.
 FloatingWindow {
@@ -43,7 +44,50 @@ FloatingWindow {
   function thumbFor(v) { return v ? (v.thumb || thumbs[v.path] || "") : "" }  // the listing knows the current one
   readonly property var playingVideo: {
     for (var i = 0; i < videos.length; i++) if (videos[i].path === cs.src) return videos[i]
-    return null
+    return libSeen[cs.src] || null  // a library item, even after it's left the results
+  }
+
+  // ---- Jellyfin and Plex libraries (`beam library`); the server does the searching ----
+  property var libraries: []      // [{name, kind, url}]
+  property string source: ""      // "" for this computer's videos, else a library's name
+  readonly property bool fromLibrary: source !== ""
+  property var libItems: []       // rows shaped like `cast videos` rows, path being the item's library:... name
+  property var libSeen: ({})      // path -> row, every library row shown, for what's playing
+  // The results on screen are for an older query (or source) until the running search answers:
+  // keys act on them only once they're current
+  readonly property bool libStale: fromLibrary && (libBusy || libPending || libTimer.running)
+  property bool libBusy: false
+  property bool libPending: false
+  property string libError: ""
+  property string libAskedFor: ""   // the source the running search is for
+  function useSource(name) {
+    if (name === source) return
+    source = name
+    libItems = []
+    libError = ""
+    if (name !== "") loadLibrary()
+  }
+  function nextSource() {
+    var names = [""].concat(libraries.map(function(l) { return l.name }))
+    useSource(names[(names.indexOf(source) + 1) % names.length])
+  }
+  function loadLibrary() {
+    libTimer.stop()
+    if (!fromLibrary || queryIsLink) { if (!libProc.running) libBusy = false; return }  // nothing to ask
+    if (libProc.running) { libPending = true; libProc.running = false; return }
+    libAskedFor = source
+    libProc.command = query === "" ? ["beam", "library", "recent", "--json", "--library", source]
+                                   : ["beam", "library", "search", "--json", "--library", source, "--", query]
+    libBusy = true
+    libProc.running = true
+  }
+  function libraryRow(r) {
+    var episode = r.type === "episode"
+    var where = episode ? (r.season !== null && r.episode !== null ? strings.t("cast.library.episode").arg(Commons.I18n.formatNumber(r.season)).arg(Commons.I18n.formatNumber(r.episode)) : "")
+                        : (r.year ? String(r.year) : "")
+    return { path: r.src, name: episode && r.show ? r.show + " · " + r.title : r.title, folder: where,
+             size: 0, subtitles: r.subtitles, position: r.position || 0, thumb: r.thumb || "",
+             duration: r.duration || 0, library: true, episode: episode }
   }
   // "Holiday.mkv" shows as "Holiday": the extension says little, and in a
   // right-to-left name it lands at the start
@@ -57,6 +101,7 @@ FloatingWindow {
 
   readonly property var matches: {
     if (queryIsLink) return []
+    if (fromLibrary) return libItems
     var words = query.toLowerCase().split(/\s+/).filter(function(w) { return w !== "" })
     var out = []
     for (var i = 0; i < videos.length && out.length < 300; i++) {
@@ -103,6 +148,8 @@ FloatingWindow {
   onVisibleChanged: {
     if (visible) {
       videosProc.running = true
+      librariesProc.running = true
+      if (fromLibrary) loadLibrary()
       Qt.callLater(function() { search.forceActiveFocus() })
     } else {
       closeRequested()
@@ -152,7 +199,42 @@ FloatingWindow {
     }
   }
   // Positions change as things play; refresh the library when playback stops.
-  onActiveChanged: if (!active && visible) videosProc.running = true
+  onActiveChanged: if (!active && visible) { videosProc.running = true; if (fromLibrary) loadLibrary() }
+
+  Process {
+    id: librariesProc
+    command: ["beam", "library", "list", "--json"]
+    stdout: StdioCollector { id: librariesOut; waitForEnd: true }
+    onExited: function(code) {
+      var rows = []
+      try { if (code === 0) rows = JSON.parse(librariesOut.text) } catch (e) {}
+      win.libraries = Array.isArray(rows) ? rows : []
+      if (win.fromLibrary && !win.libraries.some(function(l) { return l.name === win.source })) win.useSource("")
+    }
+  }
+
+  // A search once typing pauses, not on every key
+  Timer { id: libTimer; interval: 350; onTriggered: win.loadLibrary() }
+
+  Process {
+    id: libProc
+    stdout: StdioCollector { id: libOut; waitForEnd: true }
+    stderr: StdioCollector { id: libErr; waitForEnd: true }
+    onExited: function(code) {
+      if (win.libPending) { win.libPending = false; win.loadLibrary(); return }
+      win.libBusy = false
+      if (win.libAskedFor !== win.source) return  // the answer for a source no longer shown
+      var rows = null
+      try { rows = JSON.parse(libOut.text) } catch (e) {}
+      win.libItems = Array.isArray(rows) ? rows.map(win.libraryRow) : []
+      var seen = Object.assign({}, win.libSeen)  // a new object, so playingVideo updates
+      for (var i = 0; i < win.libItems.length; i++) seen[win.libItems[i].path] = win.libItems[i]
+      win.libSeen = seen
+      // beam's message (the server's address and what went wrong) stays as it sends it
+      var lines = String(libErr.text).trim().split("\n")
+      win.libError = Array.isArray(rows) ? "" : (lines[lines.length - 1].replace(/^beam: /, "") || strings.t("cast.state.error"))
+    }
+  }
 
   FocusScope {
     id: scope
@@ -179,11 +261,12 @@ FloatingWindow {
         event.accepted = true
       }
       else if (k === Qt.Key_Return || k === Qt.Key_Enter) {
-        if (win.matches.length) win.playVideo(win.matches[win.libIndex], false)
+        if (win.matches.length && !win.libStale) win.playVideo(win.matches[win.libIndex], false)
         event.accepted = true
       }
-      else if (event.text === "a") { if (win.matches.length) win.queueVideo(win.matches[win.libIndex]); event.accepted = true }
-      else if (event.text === "f") { if (win.matches.length) win.playVideo(win.matches[win.libIndex], true); event.accepted = true }
+      else if (event.text === "a") { if (win.matches.length && !win.libStale) win.queueVideo(win.matches[win.libIndex]); event.accepted = true }
+      else if (event.text === "f") { if (win.matches.length && !win.libStale) win.playVideo(win.matches[win.libIndex], true); event.accepted = true }
+      else if (event.text === "l") { if (win.libraries.length) win.nextSource(); event.accepted = true }
     }
 
     ColumnLayout {
@@ -226,7 +309,7 @@ FloatingWindow {
         }
         Text {
           textFormat: Text.PlainText
-          text: strings.t("cast.keysHint")
+          text: win.libraries.length > 0 ? strings.t("cast.keysHintLibrary") : strings.t("cast.keysHint")
           color: win.dim
           font.family: win.fontFamily
           font.pixelSize: Style.font.caption
@@ -245,13 +328,37 @@ FloatingWindow {
           Layout.fillHeight: true
           spacing: Style.space(10)
 
+          // Where the videos come from: this computer, or a Jellyfin or Plex library
+          RowLayout {
+            visible: win.libraries.length > 0
+            Layout.fillWidth: true
+            spacing: Style.space(4)
+            Repeater {
+              model: [{ id: "", label: strings.t("cast.source.files"), glyph: "󰉋" }].concat(
+                       win.libraries.map(function(l) { return { id: l.name, label: l.name, glyph: "󰒋" } }))
+              Button {
+                required property var modelData
+                text: modelData.label
+                iconText: modelData.glyph
+                tooltipText: strings.t("cast.source.tooltip")
+                selected: win.source === modelData.id
+                foreground: win.foreground
+                fontFamily: win.fontFamily
+                onClicked: win.useSource(modelData.id)
+              }
+            }
+            Item { Layout.fillWidth: true }
+          }
+
           TextField {
             id: search
             Layout.fillWidth: true
             foreground: win.foreground
             font.family: win.fontFamily
             font.pixelSize: Style.font.body
-            placeholderText: strings.tn("cast.searchPlaceholder", win.videos.length).arg(Commons.I18n.formatNumber(win.videos.length))
+            placeholderText: win.fromLibrary ? strings.t("cast.library.searchPlaceholder").arg(win.source)
+                                             : strings.tn("cast.searchPlaceholder", win.videos.length).arg(Commons.I18n.formatNumber(win.videos.length))
+            onTextChanged: if (win.fromLibrary) libTimer.restart()
             Keys.onPressed: function(event) {
               if (event.key === Qt.Key_Escape) {
                 if (text !== "") text = ""
@@ -265,6 +372,7 @@ FloatingWindow {
             }
             onAccepted: {
               if (win.queryIsLink) win.playLink(false)
+              else if (win.libStale) return  // still searching
               else if (win.matches.length) win.playVideo(win.matches[0], false)
             }
           }
@@ -357,7 +465,7 @@ FloatingWindow {
                   Text {
                     textFormat: Text.PlainText
                     Layout.fillWidth: true
-                    text: win.displayName(libRow.modelData.name)
+                    text: libRow.modelData.library ? libRow.modelData.name : win.displayName(libRow.modelData.name)
                     color: win.foreground
                     font.family: win.fontFamily
                     font.pixelSize: Style.font.body
@@ -369,7 +477,8 @@ FloatingWindow {
                     Layout.fillWidth: true
                     text: {
                       var v = libRow.modelData
-                      var bits = [v.folder, win.formatSize(v.size)]
+                      var bits = v.library ? [v.folder, v.duration > 0 ? win.formatTime(v.duration) : ""].filter(function(b) { return b !== "" })
+                                           : [v.folder, win.formatSize(v.size)]
                       if (v.subtitles) bits.push(strings.t("cast.subtitles"))
                       if (v.position > 0) bits.push(strings.t("cast.continueAt").arg(win.formatTime(v.position)))
                       return bits.join(" · ")
@@ -398,8 +507,9 @@ FloatingWindow {
                     onClicked: win.queueVideo(libRow.modelData)
                   }
                   PanelActionButton {
+                    visible: !libRow.modelData.library || libRow.modelData.episode
                     iconText: "󰉋"
-                    tooltipText: strings.t("cast.tip.playFolder")
+                    tooltipText: libRow.modelData.library ? strings.t("cast.tip.playSeason") : strings.t("cast.tip.playFolder")
                     foreground: win.foreground
                     fontFamily: win.fontFamily
                     onClicked: win.playVideo(libRow.modelData, true)
@@ -412,8 +522,15 @@ FloatingWindow {
           Text {
             textFormat: Text.PlainText
             visible: !win.queryIsLink && win.matches.length === 0
-            text: win.videos.length === 0 ? strings.t("cast.empty.noVideos") : strings.t("cast.empty.noMatches")
-            color: win.dim
+            text: {
+              if (!win.fromLibrary) return win.videos.length === 0 ? strings.t("cast.empty.noVideos") : strings.t("cast.empty.noMatches")
+              if (win.libBusy || libTimer.running) return strings.t("cast.library.searching").arg(win.source)
+              if (win.libError !== "") return win.libError
+              return win.query === "" ? strings.t("cast.library.noRecent") : strings.t("cast.library.noMatches")
+            }
+            color: win.fromLibrary && win.libError !== "" && !win.libBusy ? win.urgent : win.dim
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
             font.family: win.fontFamily
             font.pixelSize: Style.font.bodySmall
           }
@@ -647,7 +764,7 @@ FloatingWindow {
                 }
                 Text {
                   textFormat: Text.PlainText
-                  text: (qRow.modelData.kind === "url" ? "󰌹 " : "") + qRow.modelData.title
+                  text: (qRow.modelData.kind === "url" ? "󰌹 " : qRow.modelData.kind === "library" ? "󰒋 " : "") + qRow.modelData.title
                   color: win.foreground
                   font.family: win.fontFamily
                   font.pixelSize: Style.font.bodySmall

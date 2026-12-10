@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run -q --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["androidtvremote2>=0.2"]
+# dependencies = ["androidtvremote2>=0.3.2"]  # 0.3.2 logs what the TV refuses
 # ///
 """androidtv — control an Android TV or Google TV from this machine. Same commands as lgtv.
 
@@ -36,40 +36,29 @@ uses: no developer mode, no ADB. Pair once; the TV shows a code to type here.
 
 Not available on Android TV: notify, screen, shot, peek, gridtype. Works on the current TV in
 ~/.config/beam/config (BEAM_TV=<name> picks another); the pairing certificate is in
-~/.config/beam/keys/. ANDROIDTV_HOST overrides the address.
+~/.config/beam/keys/. ANDROIDTV_HOST overrides the address. The remote's ports are 6466 and
+6467; a TV line's api_port= and pair_port= change them (for an emulator, say).
 """
 import asyncio
 import json
 import logging
 import os
 import pathlib
+import re
 import sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "share" / "beam"))
+import tvapps  # noqa: E402
 import tvcommon  # noqa: E402
 
 CERT = tvcommon.secret_file("androidtv-cert.pem")
 KEY = tvcommon.secret_file("androidtv-key.pem")
 CLIENT_NAME = "Beam"
 
-# Names people know, for `app`. The protocol can't list what's installed.
-KNOWN_APPS = {
-    "YouTube": "com.google.android.youtube.tv",
-    "Netflix": "com.netflix.ninja",
-    "Prime Video": "com.amazon.amazonvideo.livingroom",
-    "Disney+": "com.disney.disneyplus",
-    "Max": "com.wbd.stream",
-    "Apple TV": "com.apple.atve.androidtv.appletv",
-    "Plex": "com.plexapp.android",
-    "Spotify": "com.spotify.tv.android",
-    "YouTube Music": "com.google.android.youtube.tvmusic",
-    "Twitch": "tv.twitch.android.app",
-    "Kodi": "org.xbmc.kodi",
-    "VLC": "org.videolan.vlc",
-    "Moonlight": "com.limelight",
-    "Settings": "com.android.tv.settings",
-}
+# Names people know, for `app`: {name: package}, from the list in tvapps.py. The protocol
+# can't list what's installed.
+KNOWN_APPS = tvapps.known("androidtv")
 
 # The key names lgtv and samsungtv take (and the bar remote sends), as Android key codes
 KEYS = {
@@ -114,9 +103,9 @@ def find_app(name):
     """A known app's package by name (case and prefix tolerant), or a package name or link
     as given. Anything else is an error: the TV would open the Play Store on it."""
     want = name.lower().replace(" ", "")
-    for label, pkg in KNOWN_APPS.items():
-        if label.lower().replace(" ", "") == want:
-            return pkg
+    app = tvapps.find(name)
+    if app and app.androidtv:
+        return app.androidtv
     starts = [pkg for label, pkg in KNOWN_APPS.items() if label.lower().replace(" ", "").startswith(want)]
     if len(starts) == 1:
         return starts[0]
@@ -142,10 +131,62 @@ def host():
     return h
 
 
+def ports(h):
+    """The remote's ports for the TV at `h`: 6466 and 6467, unless the configured TV at that
+    address sets api_port= and pair_port= (an emulator on other local ports, say)."""
+    conf = tvcommon.tv_conf("androidtv")
+    out = {"api_port": 6466, "pair_port": 6467}
+    if conf.get("host") != h:
+        return out
+    for k in out:
+        v = conf.get(k)
+        if v is None:
+            continue
+        if not re.fullmatch(r"[0-9]{1,5}", v) or not 0 < int(v) < 65536:
+            die(f"{k}={v} in the config isn't a port number")
+        out[k] = int(v)
+    return out
+
+
+def is_loopback(h):
+    """Is `h` this machine (127.x, ::1, localhost)?"""
+    import ipaddress
+    if h == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(h).is_loopback
+    except ValueError:
+        return False
+
+
+class DeviceErrors(logging.Handler):
+    """What the TV refuses (a link it can't open, say). androidtvremote2 only logs these, so
+    they're collected here, to say so in our own words instead of printing its log line."""
+
+    def __init__(self):
+        super().__init__(logging.ERROR)
+        self.seen = []
+        self.live = False  # pipe: say each one as it comes, not at the end of a long session
+
+    def emit(self, record):
+        if self.live:
+            print(f"androidtv: the TV reported an error: {record.getMessage()}", file=sys.stderr, flush=True)
+        else:
+            self.seen.append(record.getMessage())
+
+
+DEVICE_ERRORS = DeviceErrors()
+
+
 def remote(h=None):
     from androidtvremote2 import AndroidTVRemote
     logging.disable(logging.WARNING)
-    return AndroidTVRemote(CLIENT_NAME, str(CERT), str(KEY), h or host())
+    lib = logging.getLogger("androidtvremote2")
+    if DEVICE_ERRORS not in lib.handlers:
+        lib.addHandler(DEVICE_ERRORS)
+        lib.propagate = False
+    h = h or host()
+    return AndroidTVRemote(CLIENT_NAME, str(CERT), str(KEY), h, **ports(h))
 
 
 async def make_cert(r):
@@ -163,6 +204,8 @@ class TV:
     def __init__(self, h=None):
         self.host = h or host()
         self.r = None
+        self.pressed = False
+        self.launched = None  # (link, what) of the last launch, to fail on a refusal that comes late
 
     async def __aenter__(self):
         from androidtvremote2 import CannotConnect, ConnectionClosed, InvalidAuth
@@ -176,14 +219,61 @@ class TV:
         except (CannotConnect, ConnectionClosed, OSError, TimeoutError) as e:
             raise Unreachable(f"androidtv: TV at {self.host} not reachable ({str(e) or 'no answer'}). "
                               "Is it on? Try: androidtv on") from e
+        # The TV makes an input device for each connection as it starts: a key sent at once can
+        # beat it and be lost (the emulator lost `on`'s POWER that way), so give it a moment
+        await asyncio.sleep(0.25)
         return self
 
     async def __aexit__(self, *exc):
-        await asyncio.sleep(0.15)  # let the last key presses go out
+        # The TV drops a connection's input device when it closes, keys it hasn't handled yet
+        # included: on a busy TV that took over 0.15 s (keys and volume steps went missing on
+        # the Google TV emulator), so wait longer after keys. A connection that only asked
+        # something closes at once.
+        await asyncio.sleep(0.6 if self.pressed else 0.05)
         self.r.disconnect()
+        # a launch refusal that came after launch() stopped waiting still fails the command,
+        # unless something else is already failing it
+        refused = self.launched and exc[0] is None and self.refused()
+        for err in DEVICE_ERRORS.seen:
+            print(f"androidtv: the TV reported an error: {err}", file=sys.stderr)
+        DEVICE_ERRORS.seen.clear()
+        if refused:
+            self.fail_launch(*self.launched)
+
+    @staticmethod
+    def refused():
+        """Has the TV said it couldn't open a link? Takes that report out of the errors seen."""
+        hit = [e for e in DEVICE_ERRORS.seen if "app_link_launch" in e]
+        for e in hit:
+            DEVICE_ERRORS.seen.remove(e)
+        return bool(hit)
+
+    @staticmethod
+    def fail_launch(link, what):
+        hint = ("; Android TV opens apps by package through the Play Store, so it has to be "
+                "there and know the app" if "://" not in link or link.startswith("market:") else "")
+        die(f"the TV couldn't open {what or link}{hint}")
+
+    async def launch(self, link, what=None):
+        """Open an app or link, and fail like the other commands if the TV says it can't. The
+        TV only answers when it can't, so this waits a moment for that."""
+        DEVICE_ERRORS.seen.clear()
+        self.launched = (link, what)
+        self.r.send_launch_app_command(link)
+        for _ in range(20):  # a second; the check comes after each wait, the last one included
+            await asyncio.sleep(0.05)
+            if self.refused():
+                DEVICE_ERRORS.seen.clear()
+                self.fail_launch(link, what)
+
+    def power_toggle(self):
+        """Standby or wake. The TV's remote service ignores SLEEP and WAKEUP from a phone remote
+        (checked on Google's Google TV emulator); POWER is what Google's own remote sends."""
+        self.key("POWER")
 
     def key(self, name, direction="SHORT"):
         """Press a key; ValueError for a name Android doesn't know."""
+        self.pressed = True
         try:
             self.r.send_key_command(key_code(name), direction)
         except ValueError as e:
@@ -260,8 +350,10 @@ async def cmd_on(args):
     conf = tvcommon.tv_conf("androidtv")
     try:
         async with TV() as tv:
+            if tv.r.is_on is None:  # POWER toggles: only press it knowing the TV is off
+                die("the TV didn't say whether it's on; try again")
             if not tv.r.is_on:
-                tv.key("WAKEUP")
+                tv.power_toggle()
             print("on")
             return
     except Unreachable:
@@ -271,14 +363,17 @@ async def cmd_on(args):
             "only saved for the configured TV (ANDROIDTV_HOST points elsewhere)")
     if not conf.get("mac"):
         die("the TV doesn't answer and no MAC address is saved for Wake-on-LAN")
+    if is_loopback(host()):
+        # an emulator (or a tunnel) on this machine: a wake packet would go out to the network
+        die(f"the TV at {host()} doesn't answer; it's on this machine, so there's nothing to wake over the network")
     tvcommon.send_wol(conf["mac"], conf.get("host", ""))
     print("wake packet sent (needs the TV's network standby / Wake-on-LAN setting)")
 
 
 async def cmd_off(args):
     async with TV() as tv:
-        if tv.r.is_on:
-            tv.key("SLEEP")
+        if tv.r.is_on:  # True, not None: POWER toggles
+            tv.power_toggle()
 
 
 async def cmd_vol(args):
@@ -336,14 +431,14 @@ async def cmd_app(args):
     except ValueError as e:
         die(str(e))
     async with TV() as tv:
-        tv.r.send_launch_app_command(app)
+        await tv.launch(app)
 
 
 async def cmd_open(args):
     if not args:
         die("usage: androidtv open <url>")
     async with TV() as tv:
-        tv.r.send_launch_app_command(args[0])
+        await tv.launch(args[0])
 
 
 async def cmd_youtube(args):
@@ -354,7 +449,7 @@ async def cmd_youtube(args):
     except ValueError as e:
         die(str(e))
     async with TV() as tv:
-        tv.r.send_launch_app_command(link)
+        await tv.launch(link, "the YouTube link")
 
 
 async def cmd_key(args):
@@ -376,6 +471,7 @@ async def cmd_type(args):
         die("usage: androidtv type [--enter] <text>")
     async with TV() as tv:
         tv.r.send_text(text)
+        tv.pressed = True
         if enter:
             await asyncio.sleep(0.2)
             tv.key("ENTER")
@@ -414,6 +510,7 @@ async def type_line(fd, tv, loop):
         if s in ("\r", "\n"):
             if buf:
                 tv.r.send_text(buf)
+                tv.pressed = True  # text too is input the TV drops if the connection closes first
             break
         if s in ("\x7f", "\x08"):
             if buf:
@@ -430,6 +527,14 @@ async def type_line(fd, tv, loop):
 
 async def cmd_pipe(args):
     """Read commands from stdin, one per line; report power and the app as JSON."""
+    DEVICE_ERRORS.live = True
+    try:
+        await pipe_session()
+    finally:
+        DEVICE_ERRORS.live = False
+
+
+async def pipe_session():
     async with TV() as tv:
         loop = asyncio.get_running_loop()
         reader = asyncio.StreamReader()
@@ -438,9 +543,13 @@ async def cmd_pipe(args):
         def emit(**kw):
             print(json.dumps(kw), flush=True)
 
-        state = {"power": "", "app": ""}
+        # waking: when POWER was last sent to wake the TV. POWER toggles, and is_on only changes
+        # when the TV reports it, so a second wake before that report would put it back to sleep
+        state = {"power": "", "app": "", "waking": None}
 
         def on_power(is_on):
+            if is_on:
+                state["waking"] = None
             p = "Active" if is_on else "Standby"
             if p != state["power"]:
                 state["power"] = p
@@ -450,6 +559,9 @@ async def cmd_pipe(args):
             if app and app != state["app"]:
                 state["app"] = app
                 emit(app=app, grid="")
+
+        def waking():  # a wake sent in the last 10 s that the TV hasn't answered yet
+            return state["waking"] is not None and loop.time() - state["waking"] < 10
 
         tv.r.add_is_on_updated_callback(on_power)
         tv.r.add_current_app_updated_callback(on_app)
@@ -467,13 +579,15 @@ async def cmd_pipe(args):
                     tv.key(rest)
                 elif cmd == "text" and rest:
                     tv.r.send_text(rest)
+                    tv.pressed = True
                 elif cmd == "enter":
                     tv.key("ENTER")
                 elif cmd == "del":
                     for _ in range(max(1, int(rest or 1))):
                         tv.key("DEL")
-                elif cmd == "wake" and not tv.r.is_on:
-                    tv.key("WAKEUP")
+                elif cmd == "wake" and tv.r.is_on is False and not waking():  # POWER toggles
+                    state["waking"] = loop.time()
+                    tv.power_toggle()
                 # move, click, scroll and seek: no pointer or playback position on Android TV
             except Exception as e:  # one bad line mustn't end the session
                 print(f"androidtv pipe: {cmd}: {e}", file=sys.stderr, flush=True)

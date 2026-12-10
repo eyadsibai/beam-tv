@@ -12,7 +12,7 @@
   lgtv mute | unmute
   lgtv play|pause|stop|ff|rew media controls
   lgtv input [N|name]         list inputs, or switch (lgtv input 2 = HDMI 2)
-  lgtv apps                   list installed apps
+  lgtv apps [--json]          list installed apps
   lgtv app <name|id> [--params JSON]
                               launch an app (e.g. lgtv app shahid); --params passes
                               launch parameters (an app that's already open may ignore them)
@@ -398,6 +398,8 @@ async def list_apps(tv):
 
 
 async def cmd_apps(tv, args):
+    if args == ["--json"]:
+        return print(json.dumps([{"id": i, "name": t} for i, t in await list_apps(tv)], ensure_ascii=False))
     for aid, title in await list_apps(tv):
         print(f"{title:<28} {aid}")
 
