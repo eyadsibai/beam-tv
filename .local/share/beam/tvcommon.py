@@ -474,6 +474,12 @@ def set_tv_field(name, key, value):
         raise ValueError(f"cast= is only for an Android/Google TV with Chromecast built-in; {tv['name']} is "
                          f"{tv.get('kind')} (a chromecast TV is always cast to over Google Cast)")
     if tv.get(key) != (value or None):
+        # A read-only config (home-manager, say) wins field by field over the learned file, so a
+        # change there would be saved and never used
+        managed = parse_tv(read_settings(config_file()).get(TV_PREFIX + tv["name"], ""))
+        if not config_writable() and key in managed:
+            raise ValueError(f"{key}= for {tv['name']} is set in {config_file()}, which is read-only here; "
+                             f"change it there")
         tv[key] = value or None
         save_tv(tv["name"], tv)
 

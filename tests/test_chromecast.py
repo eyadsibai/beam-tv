@@ -66,6 +66,7 @@ class FakeMediaController:
         self.calls = []
         self.answer = (True, {"type": "MEDIA_STATUS"})  # None: the device never answers
         self.fail = None  # an exception for play/pause/stop/seek
+        self.playing_unseen = False
 
     def play_media(self, url, mime, callback_function=None, **kw):
         self.calls.append(("play_media", url, mime, kw))
@@ -78,6 +79,8 @@ class FakeMediaController:
 
     def update_status(self):
         self.calls.append(("update_status",))
+        if self.playing_unseen:  # a session that was playing before we connected, now reported
+            self.status.media_session_id, self.playing_unseen = 7, False
 
     def block_until_active(self, timeout=None):
         pass
@@ -126,6 +129,9 @@ class FakeChromecast:
 
     def register_handler(self, h):
         self.calls.append(("register_handler", h))
+
+    def unregister_handler(self, h):
+        self.calls.append(("unregister_handler", h))
 
     def disconnect(self, timeout=None):
         self.calls.append(("disconnect",))
@@ -187,6 +193,15 @@ class HelperSessionTests(unittest.TestCase):
         self.assertEqual(self.s.status()["state"], "STOPPED")
         ms.content_id, self.cc.status.app_id = url, "Netflix"
         self.assertEqual(self.s.status()["state"], "STOPPED")
+        # ... and someone else's video finishing isn't ours finishing
+        self.cc.status.app_id = "CC1AD845"
+        ms.player_state, ms.idle_reason, ms.content_id = "IDLE", "FINISHED", "http://elsewhere/b.mp4"
+        self.assertEqual((self.s.status()["state"], self.s.status()["idle_reason"]), ("STOPPED", None))
+        self.cc.status.app_id = "Netflix"
+        ms.content_id = url
+        self.assertIsNone(self.s.status()["idle_reason"])
+        self.cc.status.app_id = "CC1AD845"
+        self.assertEqual(self.s.status()["idle_reason"], "FINISHED")  # ours, idle with its id kept
         self.cc.socket_client.is_connected = False
         self.assertEqual(self.s.status()["state"], "?")
 
@@ -212,8 +227,13 @@ class HelperSessionTests(unittest.TestCase):
         self.mc.fail = TimeoutError("seek")
         with self.assertRaisesRegex(chromecast.CastError, "didn't seek"):
             self.s.seek(10)
-        self.mc.status.media_session_id = None
-        self.assertEqual(self.s.stop(), {})  # nothing playing: nothing to stop
+        self.mc.status.media_session_id, self.mc.fail = None, None
+        self.assertEqual(self.s.stop(), {})  # nothing playing, after asking: nothing to stop
+        self.assertNotIn(("stop",), self.mc.calls)
+        # Something was playing before we connected: asked for, then stopped
+        self.mc.playing_unseen = True
+        self.s.stop()
+        self.assertEqual(self.mc.calls[-2:], [("update_status",), ("stop",)])
 
     def test_youtube_goes_to_the_youtube_app(self):
         yt = mock.Mock()
@@ -230,6 +250,14 @@ class HelperSessionTests(unittest.TestCase):
             self.s.youtube("dQw4w9WgXcQ")
         # The controller is registered once per connection, however many videos are sent
         self.assertEqual(self.cc.calls, [("register_handler", yt)])
+        # ... until a video replaces the YouTube app: the next link starts it again, with a new one
+        self.s.load("http://192.168.1.5:8765/file/t/a.mp4", "video/mp4")
+        self.assertIn(("unregister_handler", yt), self.cc.calls)
+        yt2 = mock.Mock()
+        with mock.patch.object(chromecast, "youtube_controller", return_value=yt2):
+            self.s.youtube("dQw4w9WgXcQ")
+        self.assertEqual(self.cc.calls[-1], ("register_handler", yt2))
+        yt2.play_video.assert_called_once_with("dQw4w9WgXcQ")
 
 
 class HelperPipeAndCliTests(unittest.TestCase):
@@ -351,7 +379,33 @@ def cast_answer(uid=UUID_HEX, fn="Living Room TV", md="Chromecast", ca="4101", p
     return head + body
 
 
+def cast_answer_with_group(group_first=False):
+    """One mDNS answer from a Cast device and its speaker group (on another port)."""
+    dev = ("Chromecast-" + UUID_HEX, "id=" + UUID_HEX, "ca=4101", "fn=Living Room TV", 8009)
+    grp = ("Group-" + "f" * 32, "id=" + "f" * 32, "ca=2084", "fn=Downstairs", 42000)
+    items = [grp, dev] if group_first else [dev, grp]
+    q = dns_name("_googlecast._tcp.local")
+    head = struct.pack(">6H", 0, 0x8400, 1, 2, 0, 4)
+    body = q + struct.pack(">2H", 12, 1)
+    for inst, *_ in items:
+        rd = dns_name(f"{inst}._googlecast._tcp.local")
+        body += b"\xc0\x0c" + struct.pack(">HHIH", 12, 1, 120, len(rd)) + rd
+    for inst, uid, ca, fn, _port in items:
+        txt = b"".join(bytes([len(x)]) + x for x in [uid.encode(), ca.encode(), fn.encode(), b"md=Chromecast"])
+        body += dns_name(f"{inst}._googlecast._tcp.local") + struct.pack(">HHIH", 16, 0x8001, 4500, len(txt)) + txt
+    for inst, *_, port in items:
+        srv = struct.pack(">3H", 0, 0, port) + dns_name("host.local")
+        body += dns_name(f"{inst}._googlecast._tcp.local") + struct.pack(">HHIH", 33, 0x8001, 120, len(srv)) + srv
+    return head + body
+
+
 class CastDiscoveryTests(unittest.TestCase):
+    def test_a_device_answering_with_its_speaker_group_is_still_found(self):
+        for group_first in (False, True):
+            with self.subTest(group_first=group_first):
+                info = discover.cast_info(cast_answer_with_group(group_first))
+                self.assertEqual((info["id"], info["name"], info["video"]), (UUID, "Living Room TV", True))
+
     def test_a_cast_answer_names_the_device(self):
         info = discover.cast_info(cast_answer())
         self.assertEqual(info, {"id": UUID, "name": "Living Room TV", "model": "Chromecast", "video": True})
@@ -387,6 +441,10 @@ class CastDiscoveryTests(unittest.TestCase):
         self.assertEqual(discover.classify("a", {}, set(), vizio, tv), "chromecast")  # Cast over its DLNA
         lg = {"st": {"urn:lge-com:service:webos-second-screen:1"}}
         self.assertEqual(discover.classify("a", lg, {3001}, {}, tv), "lg")
+        # An LG with Cast built-in that skips SSDP keeps its LG remote
+        self.assertEqual(discover.classify("a", {}, {3001}, {}, tv), "lg")
+        self.assertEqual(discover.classify("a", {}, {3001}, {}, None), "lg")
+        self.assertEqual(discover.classify("a", {}, {3001}, vizio, tv), "chromecast")  # a DLNA description wins
 
     def test_sweep_keys_devices_by_who_answered(self):
         class FakeSocket:
@@ -506,14 +564,37 @@ class CastServicePieceTests(unittest.TestCase):
         for model, kind, want in (("Chromecast Ultra", "chromecast", 2160), ("Google TV Streamer", "chromecast", 2160),
                                   ("Chromecast with Google TV (4K)", "chromecast", 2160),
                                   ("BRAVIA 4K VH2", "androidtv", 2160), ("SHIELD Android TV", "androidtv", 2160),
-                                  ("Chromecast HD", "chromecast", 1080), ("Google Nest Hub", "chromecast", 1080),
+                                  ("Chromecast HD", "chromecast", 1080), ("Google Nest Hub", "chromecast", 720),
+                                  ("Google Nest Hub Max", "chromecast", 720), ("Google Home Hub", "chromecast", 720),
                                   ("Chromecast", "chromecast", None), ("", "chromecast", None)):
             with self.subTest(model=model):
                 self.assertEqual(cast_mod.cast_max_height(model, kind), want)
-        self.assertTrue(cast_mod.above_1080p({"width": 3840, "height": 2160}))
-        self.assertTrue(cast_mod.above_1080p({"width": 2560, "height": 1080}))
-        self.assertFalse(cast_mod.above_1080p({"width": 1920, "height": 1080}))
-        self.assertFalse(cast_mod.above_1080p({"codec_name": "h264"}))
+        self.assertFalse(cast_mod.fits({"width": 3840, "height": 2160}, 1080))
+        self.assertFalse(cast_mod.fits({"width": 2560, "height": 1080}, 1080))
+        self.assertFalse(cast_mod.fits({"width": 1080, "height": 1920}, 1080))  # portrait
+        self.assertTrue(cast_mod.fits({"width": 1920, "height": 1080}, 1080))
+        self.assertFalse(cast_mod.fits({"width": 1920, "height": 1080}, 720))
+        self.assertTrue(cast_mod.fits({"codec_name": "h264"}, 720))
+
+    def test_a_cast_stream_fits_both_sides_into_the_frame(self):
+        """A portrait video is bounded by its height too, with its shape kept and even sizes."""
+        box = cast_mod.scale_into(1080)
+        self.assertEqual(box, "scale=w='min(1920,iw)':h='min(1080,ih)'"
+                              ":force_original_aspect_ratio=decrease:force_divisible_by=2")
+        portrait = {"codec_name": "hevc", "pix_fmt": "yuv420p", "width": 1080, "height": 1920}
+        for hw in (None, ("vaapi", "hevc_vaapi", "/dev/dri/renderD128"), ("nvenc", "hevc_nvenc", None),
+                   ("videotoolbox", "hevc_videotoolbox", None)):
+            with self.subTest(hw=hw), mock.patch.object(cast_mod, "hw_encoder", return_value=hw):
+                plan = cast_mod.video_plan(portrait, h264=True)
+                vf = plan["vargs"][plan["vargs"].index("-vf") + 1]
+                self.assertTrue(vf.startswith(box), vf)
+                if plan["fallback"]:
+                    self.assertIn(box, plan["fallback"])
+                small = cast_mod.video_plan(portrait, h264=True, max_h=720)
+                self.assertIn("h='min(720,ih)'", " ".join(small["vargs"]))
+        # A DLNA TV's stream is as before
+        with mock.patch.object(cast_mod, "hw_encoder", return_value=None):
+            self.assertIn("scale='min(1920,iw)':-2", cast_mod.video_plan({"codec_name": "vp9"})["vargs"])
 
     def test_the_client_says_when_its_tv_takes_google_cast(self):
         conf = {"BEAM_TV_kitchen": "chromecast 192.168.1.40", "BEAM_TV_living": "lg 192.168.1.20"}
@@ -750,8 +831,10 @@ class CastPlayerTests(unittest.TestCase):
         self.player.set_state("playing")
         self.player.do("pause", [], {})
         self.player.do("resume", [], {})
+        end = time.monotonic() + 5  # play is sent from a thread: wait for it before seeking
+        while not self.link.sent("play") and time.monotonic() < end:
+            time.sleep(0.01)
         self.player.do("seek", ["+30"], {})
-        time.sleep(0.1)  # play is sent from a thread
         self.player.do("stop", [], {})
         self.assertEqual([c for c, _ in self.link.calls if c != "load"], ["pause", "play", "seek", "stop"])
         self.assertEqual(self.link.sent("seek"), [{"t": 30}])
@@ -854,12 +937,12 @@ class CastPlayerTests(unittest.TestCase):
         self.assertTrue(newer[0].closed)
         self.assertIs(p.ctrl, old)
 
-    def prepare_4k(self, item=None):
-        """Prepare a 4K H.264 MP4 for the device; the preparation's result."""
+    def prepare_4k(self, item=None, size=(3840, 2160)):
+        """Prepare a 4K (or `size`) H.264 MP4 for the device; the preparation's result."""
         item = item or {"src": "/v/a.mp4", "kind": "file", "title": "a.mp4"}
         info = {"format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2", "duration": "100"},
                 "streams": [{"codec_type": "video", "codec_name": "h264", "pix_fmt": "yuv420p",
-                             "width": 3840, "height": 2160},
+                             "width": size[0], "height": size[1]},
                             {"codec_type": "audio", "codec_name": "aac"}]}
         with mock.patch.object(cast_mod.Player, "ensure_tv"), mock.patch.object(cast_mod, "probe", return_value=info), \
                 mock.patch.object(cast_mod.os.path, "isfile", return_value=True), \
@@ -876,7 +959,14 @@ class CastPlayerTests(unittest.TestCase):
         prep = self.prepare_4k()
         self.assertEqual((prep["mode"], prep["uhd"]), ("stream", False))
         self.assertIn("libx264", prep["stream"]["vargs"])
-        self.assertIn("scale='min(1920,iw)':-2", prep["stream"]["vargs"])
+        self.assertIn(cast_mod.scale_into(1080), prep["stream"]["vargs"])
+        # A Nest Hub plays up to 720p: a 1080p file is converted, into 1280x720
+        self.link.model = "Google Nest Hub"
+        prep = self.prepare_4k(size=(1920, 1080))
+        self.assertEqual((prep["mode"], prep["uhd"]), ("stream", False))
+        self.assertIn(cast_mod.scale_into(720), prep["stream"]["vargs"])
+        prep = self.prepare_4k(size=(1280, 720))
+        self.assertEqual(prep["mode"], "direct")
 
     def test_an_unknown_device_that_cant_play_4k_gets_it_again_in_1080p(self):
         item = self.player.items[0]
@@ -926,13 +1016,14 @@ class CastPlayerTests(unittest.TestCase):
         self.assertEqual((woke, p.ctrl), ([], None))
 
     def test_moving_the_queue_off_google_cast_lets_the_device_go(self):
+        # No preparation really starts (it would look for the TV): both moves stay inside the mock
         with mock.patch.object(cast_mod.threading, "Thread") as thread:
             self.player.do("play", ["/v/c.mp4"], {"host": "192.168.1.20", "tv": "living"})
-        self.assertEqual((self.player.host, self.player.via, self.player.ctrl), ("192.168.1.20", "dlna", None))
-        self.assertTrue(any(c.kwargs.get("target") == self.link.close for c in thread.call_args_list))
-        # The same TV, now over Google Cast: a fresh start too
-        self.player.do("play", ["/v/c.mp4"], {"host": "192.168.1.20", "tv": "living", "via": "chromecast"})
-        self.assertEqual(self.player.via, "chromecast")
+            self.assertEqual((self.player.host, self.player.via, self.player.ctrl), ("192.168.1.20", "dlna", None))
+            self.assertTrue(any(c.kwargs.get("target") == self.link.close for c in thread.call_args_list))
+            # The same TV, now over Google Cast: a fresh start too
+            self.player.do("play", ["/v/c.mp4"], {"host": "192.168.1.20", "tv": "living", "via": "chromecast"})
+            self.assertEqual(self.player.via, "chromecast")
 
 
 # ---------- beam with a Chromecast TV ----------
@@ -1048,6 +1139,21 @@ class TvSetTests(unittest.TestCase):
         self.assertEqual(tc._main(["tv-set", "bedroom", "cast", ""]), 0)
         self.assertNotIn("cast", tc.tvs()["bedroom"])
         self.assertEqual(tc.TV_KINDS["googlecast"], "chromecast")
+
+    def test_a_field_a_read_only_config_sets_isnt_changed_behind_its_back(self):
+        tc = self.tvcommon
+        self.conf.write_text(f'BEAM_TV_bedroom="androidtv 192.0.2.31 cast={UUID}"\nBEAM_TV_den="androidtv 192.0.2.32"\n')
+        with mock.patch.object(tc, "config_writable", return_value=False):
+            for value in ("0000", ""):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    self.assertEqual(tc._main(["tv-set", "bedroom", "cast", value]), 2)
+                self.assertIn("read-only", err.getvalue())
+            self.assertEqual(tc.tvs()["bedroom"]["cast"], UUID)
+            # A field it doesn't set goes to the learned file, and counts
+            self.assertEqual(tc._main(["tv-set", "den", "cast", "yes"]), 0)
+            self.assertEqual(tc.tvs()["den"]["cast"], "yes")
+        self.assertNotIn("cast=yes", self.conf.read_text())
 
     def test_cast_is_only_for_an_android_tv(self):
         tc = self.tvcommon

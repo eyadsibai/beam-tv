@@ -224,6 +224,13 @@ def parse_txt(rdata):
     return out
 
 
+def _cast_caps(txt):
+    try:
+        return int(txt.get("ca") or 0)
+    except ValueError:
+        return 0
+
+
 def cast_info(data):
     """What a Cast device's mDNS answer says about it: {"id", "name", "model", "video"}, or None
     when it isn't one (or is a group of speakers, which lives on another port)."""
@@ -238,20 +245,21 @@ def cast_info(data):
                 instances.add(_dns_name(data, off)[0].lower())
             except ValueError:
                 pass
-    txt = port = None
+    # Each instance's own TXT and port: a device and its speaker group can answer together,
+    # and the group (on another port) mustn't lend the device its port, or the device its TXT
+    txts, ports = {}, {}
     for name, rtype, rdata, _off in records:
         if name not in instances:
             continue
-        if rtype == 16 and txt is None:
-            txt = parse_txt(rdata)
+        if rtype == 16:
+            txts.setdefault(name, parse_txt(rdata))
         elif rtype == 33 and len(rdata) >= 6:
-            port = struct.unpack(">H", rdata[4:6])[0]
-    if not txt or port not in (None, CAST_PORT):
+            ports[name] = struct.unpack(">H", rdata[4:6])[0]
+    devices = [txts[n] for n in sorted(instances) if txts.get(n) and ports.get(n) in (None, CAST_PORT)]
+    if not devices:
         return None
-    try:
-        caps = int(txt.get("ca") or 0)
-    except ValueError:
-        caps = 0
+    txt = next((t for t in devices if _cast_caps(t) & CAST_VIDEO), devices[0])
+    caps = _cast_caps(txt)
     uid = (txt.get("id") or "").lower()
     if not re.fullmatch(r"[0-9a-f]{32}", uid):
         uid = ""
@@ -385,6 +393,8 @@ def classify(ip, ssdp, ports, desc, cast=None):
         return "sonos"
     if ANDROID_PORT in ports:  # Android TV Remote service (Google TV, Sony, Philips, TCL, Hisense, Shield, ...)
         return "androidtv"
+    if LG_PORT in ports and not desc.get("av_transport"):  # webOS, with Cast built-in or not: LG's remote wins
+        return "lg"
     if cast and cast.get("video"):  # a Chromecast, a Nest display, a TV with Chromecast built-in
         return "chromecast"
     if desc.get("av_transport"):

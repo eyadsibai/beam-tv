@@ -150,13 +150,16 @@ class Session:
         if state is None:  # no media session (yet)
             ours = self.app is not None and app_id == self.app
             state = "TRANSITIONING" if ours else "STOPPED"
+        foreign = False
         if self.app and app_id and app_id != self.app:
-            state = "STOPPED"  # another app took over the device
+            state, foreign = "STOPPED", True  # another app took over the device
         elif self.expected and ms.content_id and ms.content_id != self.expected:
-            state = "STOPPED"  # another sender cast something else
+            state, foreign = "STOPPED", True  # another sender cast something else
         pos = ms.adjusted_current_time if state == "PLAYING" else ms.current_time
+        # Why it stopped, only for what we loaded: someone else's video finishing isn't ours finishing
+        # (pychromecast keeps the content id when an idle update leaves it out, so ours stays ours)
         return out | {"state": state, "position": round(pos or 0, 1), "duration": round(ms.duration or 0, 1),
-                      "idle_reason": ms.idle_reason if state == "STOPPED" else None,
+                      "idle_reason": ms.idle_reason if state == "STOPPED" and not foreign else None,
                       "content": ms.content_id or ""}
 
     # ----- playing -----
@@ -171,6 +174,10 @@ class Session:
             except Exception as e:  # noqa: BLE001
                 raise CastError(f"the Cast device didn't open its media player ({e or type(e).__name__})") from None
         self.app, self.expected = MEDIA_RECEIVER, url
+        if self.yt is not None:  # the YouTube app is gone now: the next YouTube link starts it again
+            with _quiet():
+                self.cc.unregister_handler(self.yt)
+            self.yt = None
         kw = {"title": title or None, "stream_type": "LIVE" if live else "BUFFERED", "autoplay": True}
         if start:
             kw["current_time"] = float(start)
@@ -191,11 +198,16 @@ class Session:
         self.app, self.expected = YOUTUBE_APP, None
         return {}
 
-    def _media(self, what, call):
+    def _refresh_session(self):
+        """Ask for the media status when there's no session yet: connecting waits for the device's
+        status, not its media's, so a session that's playing may not be known yet."""
         if self.mc.status is None or self.mc.status.media_session_id is None:
             with _quiet():
                 self.mc.update_status()
                 self.mc.block_until_active(timeout=3)
+
+    def _media(self, what, call):
+        self._refresh_session()
         try:
             call()
         except Exception as e:  # noqa: BLE001 - a RequestTimeout or a lost session
@@ -209,8 +221,9 @@ class Session:
         return self._media("pause", lambda: self.mc.pause(timeout=REQUEST_TIMEOUT))
 
     def stop(self):
+        self._refresh_session()
         if self.mc.status is None or self.mc.status.media_session_id is None:
-            return {}  # nothing to stop
+            return {}  # nothing to stop, now that we've asked
         return self._media("stop", lambda: self.mc.stop(timeout=REQUEST_TIMEOUT))
 
     def seek(self, t):

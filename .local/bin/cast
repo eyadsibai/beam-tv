@@ -96,9 +96,11 @@ CAST_AUDIO = {"aac", "mp3"}  # audio copied into a converted MP4 stream as it is
 NO_CAST = ("", "0", "no", "off", "false", "dlna")  # cast= values that mean: use DLNA after all
 # What a Cast device plays, by the model it reports. The first Chromecasts and the Chromecast with
 # Google TV (4K) both say just "Chromecast", so that one is unknown: sent as it is, and converted
-# to 1080p if it can't play it. An Android/Google TV with Chromecast built-in plays 4K.
+# to 1080p if it can't play it. An Android/Google TV with Chromecast built-in plays 4K. Google
+# lists the Nest Hub (once Home Hub) and Nest Hub Max as decoding H.264 up to 720p.
 CAST_UHD_MODELS = ("ultra", "4k", "google tv streamer")
-CAST_HD_MODELS = ("chromecast hd", "nest hub", "home hub")
+CAST_HD_MODELS = ("chromecast hd",)
+CAST_720_MODELS = ("nest hub", "home hub")
 RESUME_MIN, RESUME_TAIL = 30, 60  # resume only past 30s and more than 60s before the end
 WATCH_SEND_TIMEOUT = 2  # seconds a watcher may take to read a state line before it's dropped
 
@@ -237,20 +239,31 @@ def tv_via(name):
 
 
 def cast_max_height(model, kind):
-    """2160 or 1080: the tallest video a Cast device plays, when its model says; else None."""
+    """2160, 1080 or 720: the tallest video a Cast device plays, when its model says; else None."""
     m = (model or "").lower()
     if kind == "androidtv" or any(k in m for k in CAST_UHD_MODELS):
         return 2160
+    if any(k in m for k in CAST_720_MODELS):
+        return 720
     if any(k in m for k in CAST_HD_MODELS):
         return 1080
     return None
 
 
-def above_1080p(v):
+def fits(v, height):
+    """Does video v fit a 16:9 frame `height` tall (1920x1080 for 1080)? Unknown sizes do."""
     try:
-        return int((v or {}).get("height") or 0) > 1080 or int((v or {}).get("width") or 0) > 1920
+        w, h = int((v or {}).get("width") or 0), int((v or {}).get("height") or 0)
     except (TypeError, ValueError):
-        return False
+        return True
+    return w <= height * 16 // 9 and h <= height
+
+
+def scale_into(height):
+    """ffmpeg's scale filter into a 16:9 frame `height` tall: both sides bounded (a portrait
+    video too), the aspect ratio kept, even sizes, and never enlarged."""
+    return (f"scale=w='min({height * 16 // 9},iw)':h='min({height},ih)'"
+            ":force_original_aspect_ratio=decrease:force_divisible_by=2")
 
 
 def probe(path):
@@ -290,9 +303,9 @@ _hw_lock = threading.Lock()
 _hw_cached = None  # False once probed and unavailable, else (kind, encoder, device_or_none)
 
 
-def sw_video_args():
+def sw_video_args(scale="scale='min(1920,iw)':-2"):
     return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-maxrate", "20M", "-bufsize", "40M",
-            "-pix_fmt", "yuv420p", "-profile:v", "high", "-vf", "scale='min(1920,iw)':-2"]
+            "-pix_fmt", "yuv420p", "-profile:v", "high", "-vf", scale]
 
 
 def _encoder_works(cmd):
@@ -345,13 +358,15 @@ def hw_encoder():
         return found
 
 
-def video_plan(v, force=False, h264=False):
+def video_plan(v, force=False, h264=False, max_h=None):
     """ffmpeg input/output video flags for the stream: copy H.264/HEVC as is, else GPU encode (with CPU fallback).
-    h264: H.264 only (for a Google Cast device: not every one plays HEVC), 8-bit, up to 1080p."""
+    h264: H.264 only (for a Google Cast device: not every one plays HEVC), 8-bit, fit into 1920x1080
+    (or a 16:9 frame max_h tall), portrait videos too."""
     codec, pix = (v or {}).get("codec_name"), (v or {}).get("pix_fmt") or ""
     if not force and (codec == "hevc" and not h264 or codec == "h264" and "10" not in pix):
         return {"pre": [], "vargs": ["-c:v", "copy"], "fallback": None}
-    sw = sw_video_args()
+    box = scale_into(min(max_h or 1080, 1080)) if h264 else None
+    sw = sw_video_args(box) if box else sw_video_args()
     hw = hw_encoder()
     if not hw:
         return {"pre": [], "vargs": sw, "fallback": None}
@@ -361,20 +376,21 @@ def video_plan(v, force=False, h264=False):
     is_hevc = enc.startswith("hevc_")
     ten_bit = is_hevc and ("10" in pix or "12" in pix)
     max_w = 3840 if is_hevc else 1920
+    scale = box or f"scale='min({max_w},iw)':-2"
     if kind == "vaapi":
         fmt = "p010" if ten_bit else "nv12"
         prof = ["-profile:v", "main10"] if ten_bit else (["-profile:v", "high"] if not is_hevc else [])
-        vargs = ["-vf", f"scale='min({max_w},iw)':-2,format={fmt},hwupload", "-c:v", enc, *prof, "-qp", "20"]
+        vargs = ["-vf", f"{scale},format={fmt},hwupload", "-c:v", enc, *prof, "-qp", "20"]
         return {"pre": ["-vaapi_device", dev], "vargs": vargs, "fallback": sw}
     if kind == "videotoolbox":
         fmt = "p010le" if ten_bit else "yuv420p"
         prof = ["-profile:v", "main10"] if ten_bit else []
-        vargs = ["-vf", f"scale='min({max_w},iw)':-2", "-pix_fmt", fmt, "-c:v", enc, *prof,
+        vargs = ["-vf", scale, "-pix_fmt", fmt, "-c:v", enc, *prof,
                  "-b:v", "25M", "-maxrate", "35M", "-bufsize", "70M", "-allow_sw", "1"]
         return {"pre": [], "vargs": vargs, "fallback": sw}
     fmt = "p010le" if ten_bit else "yuv420p"
     prof = ["-profile:v", "main10"] if ten_bit else []
-    vargs = ["-vf", f"scale='min({max_w},iw)':-2", "-pix_fmt", fmt, "-c:v", enc, *prof,
+    vargs = ["-vf", scale, "-pix_fmt", fmt, "-c:v", enc, *prof,
              "-preset", "p4", "-cq", "21", "-maxrate", "35M", "-bufsize", "70M"]
     return {"pre": [], "vargs": vargs, "fallback": sw}
 
@@ -781,7 +797,7 @@ class Player:
         self.ctrl = None          # the TV's player: a DLNA control URL, or a CastLink
         self.cast_status = {}     # a Cast device's last status
         self.app_video = None     # in mode "app": the YouTube video its YouTube app plays
-        self.sent_uhd = False     # the video went to a Cast device as it is, above 1080p
+        self.sent_uhd = False     # the video went to a Cast device as it is, bigger than 1920x1080
         self.my_ip = None
         self.deadline = 0
         self.pending_seek = 0
@@ -1056,9 +1072,12 @@ class Player:
             cast = self.via == "chromecast"  # a Google Cast device: H.264 in MP4, YouTube in its app
             fmt = {"mime": CAST_STREAM_MIME} if cast else {}
             keep_audio = CAST_AUDIO if cast else TS_AUDIO
-            # Above 1080p for a device that doesn't play it (or didn't, last time): converted to 1080p
-            hd_only = cast and (item.get("hd") or cast_max_height(getattr(self.ctrl, "model", ""),
-                                                                  (tv_line(self.tv) or {}).get("kind")) == 1080)
+            # Too big for the device (as its model says, or as it showed last time): converted to fit
+            cap = None
+            if cast:
+                limit = cast_max_height(getattr(self.ctrl, "model", ""), (tv_line(self.tv) or {}).get("kind"))
+                caps = [c for c in (1080 if item.get("hd") else None, limit if limit and limit < 2160 else None) if c]
+                cap = min(caps) if caps else None
             self.cleanup_item_dirs(gen)
             tmpdir = os.path.join(RUNTIME, f"item{gen}")
             os.makedirs(tmpdir, exist_ok=True)
@@ -1071,13 +1090,13 @@ class Player:
             elif item["kind"] == "url":
                 self.note(gen, "Looking up the link…")
                 link = resolve_link(item["src"])
-                shrink = hd_only and above_1080p(link["v"])
-                vp = video_plan(link["v"], item.get("transcode") or shrink, h264=cast)
+                shrink = bool(cap) and not fits(link["v"], cap)
+                vp = video_plan(link["v"], item.get("transcode") or shrink, h264=cast, max_h=cap)
                 stream = {"inputs": link["inputs"], "live": link["live"], **fmt,
                           **vp, "aargs": audio_args(link["a"], item.get("transcode"), keep_audio)}
                 prep = {"mode": "stream", "stream": stream, "duration": link["duration"], "title": link["title"],
                         "subs": None, "resume": 0 if link["live"] else resume,
-                        "uhd": cast and not shrink and vp["vargs"][-1:] == ["copy"] and above_1080p(link["v"])}
+                        "uhd": cast and vp["vargs"][-1:] == ["copy"] and not fits(link["v"], 1080)}
             else:
                 if not os.path.isfile(item["src"]):
                     raise RuntimeError(f"file is gone: {item['src']}")
@@ -1088,16 +1107,16 @@ class Player:
                 if item.get("subs", True):
                     self.note(gen, "Looking for subtitles…")
                     subs = find_subs(item["src"], info, tmpdir)
-                shrink = hd_only and above_1080p(v)
+                shrink = bool(cap) and not fits(v, cap)
                 if ok and not item.get("transcode") and not shrink:
                     prep = {"mode": "direct", "duration": dur, "subs": subs, "resume": resume,
-                            "uhd": cast and above_1080p(v)}
+                            "uhd": cast and not fits(v, 1080)}
                 else:
-                    vp = video_plan(v, item.get("transcode") or shrink, h264=cast)
+                    vp = video_plan(v, item.get("transcode") or shrink, h264=cast, max_h=cap)
                     stream = {"inputs": [(item["src"], {})], "live": False, **fmt,
                               **vp, "aargs": audio_args(a, item.get("transcode"), keep_audio)}
                     prep = {"mode": "stream", "stream": stream, "duration": dur, "subs": subs, "resume": resume,
-                            "uhd": cast and not shrink and vp["vargs"][-1:] == ["copy"] and above_1080p(v)}
+                            "uhd": cast and vp["vargs"][-1:] == ["copy"] and not fits(v, 1080)}
             self.actions.put(("_prepared", gen, prep))
         except Superseded:
             pass  # a newer command took over; it reports for itself
