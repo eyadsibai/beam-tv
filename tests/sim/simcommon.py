@@ -37,10 +37,11 @@ class SSDP(asyncio.DatagramProtocol):
     device's own address, which is what Beam checks them against.
 
     answers: [(st, location, usn)]; a search for one of them, ssdp:all or upnp:rootdevice
-    gets those that match."""
+    gets those that match. A UPnP device's USN is "<usn>::<st>"; with usn_suffix=False it's
+    <usn> as given (Roku answers "uuid:roku:ecp:<serial>")."""
 
-    def __init__(self, host, answers, server):
-        self.host, self.answers, self.server = host, answers, server
+    def __init__(self, host, answers, server, usn_suffix=True):
+        self.host, self.answers, self.server, self.usn_suffix = host, answers, server, usn_suffix
         self.transport = None
         self.enabled = True
 
@@ -57,24 +58,28 @@ class SSDP(asyncio.DatagramProtocol):
         st = m.group(1) if m else ""
         for want, location, usn in self.answers:
             if st in (want, "ssdp:all") or (st == "upnp:rootdevice" and want == self.answers[0][0]):
+                if self.usn_suffix:
+                    usn = f"{usn}::{want}"
                 reply = ("HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\n"
                          f"LOCATION: {location}\r\nSERVER: {self.server}\r\nST: {want}\r\n"
-                         f"USN: {usn}::{want}\r\n\r\n")
+                         f"USN: {usn}\r\n\r\n")
                 self.transport.sendto(reply.encode(), addr)
 
 
-async def start_ssdp(host, join, answers, server):
-    """The SSDP responder: on host:1900, and on the multicast group via `join` if given."""
+async def start_ssdp(host, join, answers, server, port=SSDP_PORT, usn_suffix=True):
+    """The SSDP responder: on host:port (1900; 0 picks a free one, which proto.port then
+    says), and on the multicast group via `join` if given."""
     loop = asyncio.get_running_loop()
-    proto = SSDP(host, answers, server)
+    proto = SSDP(host, answers, server, usn_suffix)
     uni = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     uni.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    uni.bind((host, SSDP_PORT))
+    uni.bind((host, port))
+    proto.port = uni.getsockname()[1]
     transport, _ = await loop.create_datagram_endpoint(lambda: proto, sock=uni)
     if join:
         multi = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         multi.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        multi.bind((SSDP_GROUP, SSDP_PORT))
+        multi.bind((SSDP_GROUP, proto.port))
         multi.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,
                          struct.pack("4s4s", socket.inet_aton(SSDP_GROUP), socket.inet_aton(join)))
 
