@@ -67,5 +67,73 @@ class HelpTests(unittest.TestCase):
         self.assertEqual(r.stdout.strip(), 'BEAM_TV_emulator="androidtv 127.0.0.1 api_port=9000"')
 
 
+FAKE_ADB = r"""
+[ "$1" = -s ] && shift 2
+case "$*" in
+  get-state)  # no device on the first ask, so start looks at the emulator's pid at least once
+    [ -n "$NO_DEVICE" ] && exit 1
+    [ -f "$0.asked" ] && echo device && exit 0
+    touch "$0.asked"; exit 1 ;;
+  "shell getprop sys.boot_completed") echo 1 ;;
+  "shell dumpsys package "*) echo "    versionName=1.0" ;;
+  "shell cat /proc/net/tcp /proc/net/tcp6") printf '  0: 00000000:1942 00000000:0000 0A\n  1: 00000000:1943 00000000:0000 0A\n' ;;
+  "emu redir add"*) echo OK ;;
+esac
+exit 0
+"""
+
+
+@unittest.skipUnless(shutil.which("bash"), "needs bash")
+class StartTests(unittest.TestCase):
+    """`start` with a stand-in emulator and adb: nothing boots, nothing listens."""
+
+    def start(self, emulator, **env):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        cache = pathlib.Path(d, "cache")
+
+        def tool(path, body):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"#!{shutil.which('bash')}\n{body}\n")
+            path.chmod(0o755)
+        tool(cache / "sdk/emulator/emulator", emulator)
+        tool(cache / "sdk/platform-tools/adb", FAKE_ADB)
+        image = cache / "sdk/system-images/android-36/google-tv/x86"
+        image.mkdir(parents=True)
+        (image / "system.img").write_text("")
+        # not Linux, so no /dev/kvm is needed
+        tool(pathlib.Path(d, "bin/uname"), '[ "$1" = -m ] && echo x86_64 || echo Darwin')
+        env = {**os.environ, "PATH": f"{d}/bin:{os.environ['PATH']}", "HOME": d, "BEAM_ATV_CACHE": str(cache),
+               "BEAM_ATV_MEMORY": "1", "BEAM_ATV_ABI": "x86", "BEAM_ATV_API_LEVEL": "36",
+               "BEAM_ATV_TAG": "google-tv", **env}
+        for name in ("BEAM_ATV_CONSOLE_PORT", "BEAM_ATV_API_PORT", "BEAM_ATV_PAIR_PORT"):
+            env.pop(name, None)
+        r = subprocess.run([shutil.which("bash"), str(SCRIPT), "start", "--headless"], capture_output=True,
+                           text=True, check=False, timeout=60, env=env)
+        pidfile = cache / "emulator.pid"
+        pid = pidfile.read_text().strip() if pidfile.exists() else ""
+        if pid.isdigit():
+            self.addCleanup(self.stop_sleep, pid)
+        return r
+
+    @staticmethod
+    def stop_sleep(pid):
+        """End the stand-in emulator: only while that pid is still its `sleep`, not a reused one."""
+        comm = subprocess.run(["ps", "-p", pid, "-o", "comm="], capture_output=True, text=True, check=False)
+        if comm.stdout.strip() == "sleep":
+            subprocess.run(["kill", "-9", pid], capture_output=True, check=False)
+
+    def test_the_one_it_started_counts_whatever_ps_calls_it(self):
+        # CI: ps named the new pid something else for a moment, and start said the emulator had exited
+        r = self.start("exec sleep 60")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("ready", r.stderr)
+
+    def test_an_emulator_that_exits_is_still_noticed(self):
+        r = self.start("exit 1", NO_DEVICE="1")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("the emulator exited while waiting for device", r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

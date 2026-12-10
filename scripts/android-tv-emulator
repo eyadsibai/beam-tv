@@ -232,14 +232,21 @@ EOF
 
 # ---------- the running emulator ----------
 
+STARTED_PID=""  # the emulator this run started, if it did
+
 emulator_pid() {
-  local pid
+  local pid comm
   [[ -f $PIDFILE ]] || return 1
   pid="$(<"$PIDFILE")"
-  # a pid the system reused for something else isn't ours to stop
-  [[ $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null &&
-    [[ "$(ps -p "$pid" -o comm= 2>/dev/null)" == *emulator* || "$(ps -p "$pid" -o comm= 2>/dev/null)" == *qemu* ]] &&
-    echo "$pid"
+  [[ $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null || return 1
+  # The one this run started is ours whatever ps calls it: right after the launch it can still be
+  # bash, setsid or nohup on the way to the emulator, which CI caught as "the emulator exited".
+  # An older pidfile's pid may have been reused for something else, which isn't ours to stop.
+  if [[ $pid != "$STARTED_PID" ]]; then
+    comm="$(ps -p "$pid" -o comm= 2>/dev/null)" || return 1
+    [[ $comm == *emulator* || $comm == *qemu* ]] || return 1
+  fi
+  echo "$pid"
 }
 
 booted() { [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; }
@@ -321,7 +328,8 @@ cmd_start() {
     else
       nohup "$EMULATOR" "${args[@]}" >"$LOG" 2>&1 </dev/null &
     fi
-    echo $! >"$PIDFILE"
+    STARTED_PID=$!
+    echo "$STARTED_PID" >"$PIDFILE"
   fi
   wait_for 300 "device" device_up
   wait_for "$BOOT_TIMEOUT" "finished boot" booted
