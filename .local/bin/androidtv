@@ -177,9 +177,13 @@ class DeviceErrors(logging.Handler):
     def __init__(self):
         super().__init__(logging.ERROR)
         self.seen = []
+        self.live = False  # pipe: say each one as it comes, not at the end of a long session
 
     def emit(self, record):
-        self.seen.append(record.getMessage())
+        if self.live:
+            print(f"androidtv: the TV reported an error: {record.getMessage()}", file=sys.stderr, flush=True)
+        else:
+            self.seen.append(record.getMessage())
 
 
 DEVICE_ERRORS = DeviceErrors()
@@ -515,6 +519,14 @@ async def type_line(fd, tv, loop):
 
 async def cmd_pipe(args):
     """Read commands from stdin, one per line; report power and the app as JSON."""
+    DEVICE_ERRORS.live = True
+    try:
+        await pipe_session()
+    finally:
+        DEVICE_ERRORS.live = False
+
+
+async def pipe_session():
     async with TV() as tv:
         loop = asyncio.get_running_loop()
         reader = asyncio.StreamReader()

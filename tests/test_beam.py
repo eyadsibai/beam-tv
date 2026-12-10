@@ -2246,6 +2246,23 @@ class AndroidTvTests(unittest.TestCase):
         self.assertIn("Play Store", str(cm.exception.code))
         self.assertEqual(androidtv_mod.DEVICE_ERRORS.seen, [])
 
+    def test_pipe_says_device_errors_as_they_come(self):
+        # a bar remote session can last hours: an error the TV reports is said at once, not
+        # kept until the session ends
+        class Erring(FakeAndroidRemote):
+            def send_key_command(self, code, direction="SHORT"):
+                super().send_key_command(code, direction)
+                androidtv_mod.logging.getLogger("androidtvremote2").error("Received an error from the device: %s", "x")
+
+        lib = androidtv_mod.logging.getLogger("androidtvremote2")
+        err = io.StringIO()
+        with mock.patch.object(lib, "handlers", [androidtv_mod.DEVICE_ERRORS]), \
+                mock.patch.object(lib, "propagate", False), mock.patch.object(androidtv_mod.sys, "stderr", err):
+            self.pipe(Erring(), b"key UP\n")
+        self.assertIn("the TV reported an error: Received an error from the device: x", err.getvalue())
+        self.assertEqual(androidtv_mod.DEVICE_ERRORS.seen, [])
+        self.assertFalse(androidtv_mod.DEVICE_ERRORS.live)
+
     def test_a_refusal_in_the_last_wait_still_fails(self):
         lib = androidtv_mod.logging.getLogger("androidtvremote2")
         waits = []

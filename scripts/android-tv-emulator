@@ -223,8 +223,6 @@ disk.dataPartition.size=6G
 fastboot.forceColdBoot=yes
 showDeviceFrame=no
 EOF
-  [[ ${ABI%%-*} == arm64 ]] && sed -i.bak 's/^hw.cpu.arch=.*/hw.cpu.arch=arm64/' "$dir/config.ini" && rm -f "$dir/config.ini.bak"
-  return 0
 }
 
 # ---------- the running emulator ----------
