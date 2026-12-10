@@ -258,5 +258,6 @@
   "remote.help.search": "Search your videos",
   "remote.help.castFirst": "Cast the first match",
   "remote.help.touchpadAbout": "Drag on the touchpad to move the TV's pointer; click to select, right-click to go back, scroll to scroll. The edges wrap to the middle, so one long swipe can cross the whole screen.",
-  "remote.help.touchpadAboutDpad": "This TV has no pointer, so the touchpad moves the focus: swipe for arrow keys, click for OK, right-click to go back, scroll a row at a time. The speed sets how far a swipe goes for each arrow."
+  "remote.help.touchpadAboutDpad": "This TV has no pointer, so the touchpad moves the focus: swipe for arrow keys, click for OK, right-click to go back, scroll a row at a time. The speed sets how far a swipe goes for each arrow.",
+  "service.castLineBreak": "A file name with a line break in it can't be cast from here; use beam cast in a terminal"
 }

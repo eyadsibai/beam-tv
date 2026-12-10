@@ -1,0 +1,63 @@
+# Roku: the plan for `rokutv`
+
+Roku support is [#13](https://github.com/eyadsibai/beam-tv/issues/13). Under the Go plan ([#81](https://github.com/eyadsibai/beam-tv/issues/81), [dependency-audit.md](../dependency-audit.md#44-migration-order)), new TV kinds go straight into `beam-core`, so there is never a Python `rokutv`. The order is:
+
+1. **Groundwork (this step):** a simulator, [tests/sim/roku_sim.py](../../tests/sim/roku_sim.py), and the contract tests, [tests/contract/test_roku.py](../../tests/contract/test_roku.py). The tests describe the command below and skip until it exists.
+2. **The Go port:** `core/internal/roku`, with `rokutv` as one more name of `beam-core`. It's done when the contract suite passes with `BEAM_IMPL=go`. The Go core's skeleton and the contract harness arrive with PR #90.
+3. **Beam around it:** the `roku` kind in `tvcommon.py` and `beam`, discovery and `beam setup`, the app IDs in `tvapps.py`, completions, the bar remote and the Mac app, and the docs, skill and website.
+
+## The protocol
+
+Roku's [External Control Protocol](https://developer.roku.com/docs/developer-program/dev-tools/external-control-api.md) (ECP) is plain HTTP on port 8060. It has no pairing and no keys, and it needs nothing beyond Go's standard library.
+
+| What | ECP |
+|---|---|
+| Find it | SSDP `M-SEARCH` with `ST: roku:ecp`. The answer's `LOCATION` is `http://<ip>:8060/` and its `USN` is `uuid:roku:ecp:<serial>` |
+| Who and what it is | `GET /query/device-info`: `user-device-name`, `model-name`, `is-tv`, `is-stick`, `power-mode`, `wifi-mac` and `ethernet-mac` |
+| What's on screen | `GET /query/active-app`: `<app>Roku</app>` with no `id` on the home screen; `tvinput.hdmi1`, `tvinput.dtv` and so on for a TV's inputs |
+| What's playing | `GET /query/media-player`: `state` is `play`, `pause`, `close` and so on, with a position and duration in ms. It gives no title |
+| Apps | `GET /query/apps` (a TV's inputs are listed as `type="tvin"`), `GET /query/icon/<id>`, `POST /launch/<id>[?contentId=&mediaType=]` |
+| Keys | `POST /keypress/<key>`, `/keydown/<key>`, `/keyup/<key>`. Text is `Lit_<char>`, URL-encoded |
+
+## The command
+
+`rokutv` takes the same verbs as `samsungtv` and `androidtv`, so `beam tv …`, the remotes and `beam status` work unchanged. `beam` picks it with one more line, `roku) TV=rokutv ;;`.
+
+| Command | What it does over ECP | Used by |
+|---|---|---|
+| `rokutv find [--json]` | SSDP `roku:ecp`, then `device-info` for each answer | `beam setup` (through discover.py) |
+| `rokutv status` | `device-info` and `active-app`. It prints `tv:` (name and model), `power:` (`on`, or `standby` for `DisplayOff` and the rest), `app:` (the app ID) and `input:` on a TV showing an input. There's no `volume:` line, because Roku can't report its volume | `beam status [--json]`, the bar, the Mac app |
+| `rokutv on` / `off` | `keypress/PowerOn` / `PowerOff`, never the `Power` toggle. On a stick, `off` is an error and `on` does nothing. A TV in deep sleep doesn't answer, so `on` falls back to Wake-on-LAN to the saved `mac=` | `beam tv on/off`, the sleep timer, `cast` |
+| `rokutv vol up` / `down` | `VolumeUp` / `VolumeDown`, one step each. `vol N` is refused with a hint to use up and down, because Roku has no volume level | `beam vol up/down` |
+| `rokutv mute` / `unmute` | `mute` sends `VolumeMute`, which is a toggle. `unmute` sends `VolumeUp` then `VolumeDown`, which unmutes whatever the state was | `beam mute/unmute` |
+| `rokutv play` / `pause` / `ff` / `rew` | `Play` only when `media-player` shows that it's needed (Play is a toggle); `Fwd`, `Rev` | the remotes, MPRIS |
+| `rokutv input <1-4\|tuner\|av>` | `InputHDMI<n>`, `InputTuner`, `InputAV1`. Only on a TV | `beam tv input` |
+| `rokutv apps [--json]` | `query/apps` without the `tvin` entries | `beam apps`, the app buttons |
+| `rokutv app <name\|id>` | Matches an exact name, then a prefix, then an ID, against the TV's own list (so any installed channel works), then `launch/<id>` | `beam tv app` |
+| `rokutv youtube <url\|id>` | `launch/837?contentId=<video id>&mediaType=live` (`tvcommon.parse_youtube_id`) | `beam tv youtube`, the MCP server |
+| `rokutv key <KEY>...` | Beam's shared key names (`UP`, `OK`, `BACK`, `HOME`, `VOLUMEUP`, …) mapped to Roku's (`Up`, `Select`, …), or Roku's own names. Every key is checked before any is sent | `beam tv key`, the remotes |
+| `rokutv type [--enter] <text>` | One `Lit_<char>` per character, then `Enter` | `beam tv type`, the remotes |
+| `rokutv remote`, `rokutv pipe` | The terminal remote, and the bar's stdin protocol (`key`, `text`, `enter`, `del`, `wake`). `keydown`/`keyup` give held arrows | the Omarchy remote |
+| `rokutv host` | The address | `cast`, `tv-screen` |
+| `rokutv cast <file>` | Not offered, because Roku isn't a DLNA renderer. `beam cast` says so | |
+
+Errors go to stderr as `rokutv: …` and exit with 1, and usage errors exit with 2, as in `dlna`. A 403 names the setting to change: *Settings > System > Advanced system settings > Control by mobile apps*.
+
+## Config, discovery and setup
+
+- **Config:** `BEAM_TV_<name>="roku <ip> [mac=…] [port=8060]"`. `port=` exists for the simulator and the contract tests. No key file is needed. `tvcommon.TV_KINDS` gets `"roku": "roku"`, and `ROKUTV_HOST` overrides the address, like `SAMSUNGTV_HOST`.
+- **Discovery:** `discover.py` adds `roku:ecp` to `SEARCH_TARGETS`. Any answer with that ST, or with a `Server: Roku/…` header, is classified `roku` and named from `device-info`. A Roku isn't offered for casting (`can_cast` is false) but is offered for control (`can_control` is true).
+- **Setup:** there's no pairing. `beam setup` saves the line, then runs `rokutv status`, which saves the MAC for Wake-on-LAN. If the Roku answers 403, setup still saves it, but says which setting to change and how to check again (`beam -t <name> tv status`).
+
+## Testing
+
+- `tests/test_roku_sim.py` checks the simulator itself on 127.0.0.1 in the ordinary run.
+- `tests/contract/test_roku.py` holds the contract. It runs against `BEAM_IMPL=go` or `BEAM_ROKUTV=path`, and skips without either. Once PR #90's `tests/contract/harness.py` is on main, its local `Home` and `implementation()` give way to `harness.Home` and `harness.core()`. The test bodies stay as they are, and the messages get pinned byte for byte once the Go wording settles.
+- `tests/emulator/test_roku_sim.py` (in the tvs job) covers multicast discovery in `scripts/tv-emulator`'s network, with the simulator at 192.0.2.40. `rokutv find` and `beam setup` against it are added there with the port.
+
+## Open questions (for a real Roku)
+
+- **Control by mobile apps:** what exactly each setting (Enabled, Permissive, Default, Limited, Disabled, depending on the Roku OS version) lets through. The simulator lets device-info through in `limited` and refuses everything in `disabled`, and the `limited_allow` knob changes that. A real Roku decides how much `status` can show when it's limited.
+- **YouTube's `mediaType`:** `live`, `movie` and `shortFormVideo` are all seen in the wild. The contract accepts any documented value.
+- **Power:** whether `PowerOn` is accepted on every Roku TV, whether a key or a launch wakes a TV in `DisplayOff`, and how Wake-on-LAN behaves with Fast TV start off.
+- **Volume on a stick:** a stick sends volume to the TV over HDMI-CEC or its remote's IR, so `VolumeUp` over ECP may do nothing on some setups.

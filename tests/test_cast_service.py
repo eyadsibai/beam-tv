@@ -202,6 +202,18 @@ class ServiceFromAnotherInstall(unittest.TestCase):
         self.assertEqual(sent, [("resume", {"host": "192.0.2.40", "tv": "living"}),
                                 ("add", {"host": "192.0.2.50", "tv": "bedroom"})])
 
+    def test_a_service_casting_over_google_cast_carries_on_over_google_cast(self):
+        # Greptile on #75: without via, the resume would pick DLNA for a Chromecast
+        sent = self.add_after_replacing({"state": "playing", "host": "192.0.2.40", "tv": "living", "via": "chromecast"})
+        self.assertEqual(sent[0], ("resume", {"host": "192.0.2.40", "tv": "living", "via": "chromecast"}))
+        # One from before via said only its TV: that TV's line says how
+        with mock.patch.object(cast, "tv_via", return_value="chromecast") as tv_via:
+            sent = self.add_after_replacing({"state": "playing", "host": "192.0.2.40", "tv": "living"})
+        tv_via.assert_called_once_with("living")
+        self.assertEqual(sent[0], ("resume", {"host": "192.0.2.40", "tv": "living", "via": "chromecast"}))
+        sent = self.add_after_replacing({"state": "playing", "host": "192.0.2.40", "tv": "living", "via": "dlna"})
+        self.assertEqual(sent[0], ("resume", {"host": "192.0.2.40", "tv": "living"}))
+
     def test_an_old_service_that_didnt_say_its_tv_resumes_on_the_usual_one(self):
         sent = self.add_after_replacing({"state": "playing"})  # from before hello: no host
         self.assertEqual(sent[0], ("resume", {}))

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tv-emulator — TVs to test Beam against, in a private network of their own (Linux only).
 #
-#   scripts/tv-emulator <dlna|lg|samsung|all> start|stop|status
+#   scripts/tv-emulator <dlna|lg|samsung|roku|all> start|stop|status
 #   scripts/tv-emulator status              what's running
 #   scripts/tv-emulator stop                stop everything and remove the network
 #   scripts/tv-emulator run [--] CMD...     run a command inside that network (the tests do)
@@ -13,6 +13,8 @@
 #   lg       a simulator of LG webOS's SSAP WebSocket API (tests/sim/lgtv_sim.py)  192.0.2.20
 #   samsung  a simulator of Samsung Tizen's remote WebSocket and REST API, with the
 #            DLNA volume Samsung TVs answer (tests/sim/samsungtv_sim.py)          192.0.2.30
+#   roku     a simulator of Roku's External Control Protocol on port 8060, a Roku TV
+#            by default (tests/sim/roku_sim.py; standard library only)         192.0.2.40
 #
 # The network: an unprivileged user and network namespace (`unshare`, no root), holding
 # only loopback and dummy interfaces on 192.0.2.0/24 (TEST-NET-1, which no real network
@@ -32,8 +34,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 DIR="${BEAM_EMULATOR_DIR:-${XDG_RUNTIME_DIR:-/tmp}/beam-tv-emulator-$(id -u)}"
 NET=192.0.2
-COMPUTER=$NET.1 DLNA_IP=$NET.10 LG_IP=$NET.20 SAMSUNG_IP=$NET.30
-KINDS=(dlna lg samsung)
+COMPUTER=$NET.1 DLNA_IP=$NET.10 LG_IP=$NET.20 SAMSUNG_IP=$NET.30 ROKU_IP=$NET.40
+KINDS=(dlna lg samsung roku)
 
 die() { echo "tv-emulator: $*" >&2; exit 1; }
 
@@ -121,7 +123,7 @@ ns_start() {
     ip link set lan0 up multicast on
     ip route add 239.0.0.0/8 dev lan0             # SSDP multicast
     ip route add 255.255.255.255/32 dev lan0      # Wake-on-LAN broadcast
-    for dev in dlna0:10 lg0:20 sam0:30; do
+    for dev in dlna0:10 lg0:20 sam0:30 roku0:40; do
       ip link add "${dev%:*}" type dummy
       ip addr add "$1.${dev#*:}/32" dev "${dev%:*}"
       ip link set "${dev%:*}" up multicast on
@@ -203,7 +205,12 @@ start() { # start <kind>
       warm_uv samsungtv_sim.py samsungtv
       ns_start
       cmd=(env UV_OFFLINE=1 uv run -q --script "$ROOT/tests/sim/samsungtv_sim.py" --host "$SAMSUNG_IP" --join "$COMPUTER" --wol) ;;
-    *) die "no device called $kind (dlna, lg, samsung)" ;;
+    roku)
+      # Standard library only: nothing for uv to fetch (rokutv itself will be beam-core, in Go)
+      command -v python3 >/dev/null || die "roku needs python3"
+      ns_start
+      cmd=(python3 -B "$ROOT/tests/sim/roku_sim.py" --host "$ROKU_IP" --join "$COMPUTER") ;;
+    *) die "no device called $kind (dlna, lg, samsung, roku)" ;;
   esac
   own_dir
   # The pid file must name the device itself, inside the namespace: the subshell execs
@@ -221,7 +228,9 @@ start() { # start <kind>
     die "couldn't start $kind or record its pid (log: $DIR/$kind.log)"
   fi
   local ip port
-  case $kind in dlna) ip=$DLNA_IP port=49494 ;; lg) ip=$LG_IP port=3001 ;; samsung) ip=$SAMSUNG_IP port=8002 ;; esac
+  case $kind in
+    dlna) ip=$DLNA_IP port=49494 ;; lg) ip=$LG_IP port=3001 ;; samsung) ip=$SAMSUNG_IP port=8002 ;; roku) ip=$ROKU_IP port=8060 ;;
+  esac
   if ! wait_port "$ip" "$port" "$kind"; then
     tail -20 "$DIR/$kind.log" >&2
     stop "$kind" >/dev/null
@@ -248,7 +257,7 @@ kill_tree() { # kill_tree <pid>
 
 stop() { # stop <kind>
   local kind=$1 pid
-  case $kind in dlna|lg|samsung) ;; *) die "no device called $kind (dlna, lg, samsung)" ;; esac
+  case $kind in dlna|lg|samsung|roku) ;; *) die "no device called $kind (dlna, lg, samsung, roku)" ;; esac
   if pid="$(recorded "$DIR/$kind.pid")"; then
     kill_tree "$pid"
     echo "$kind: stopped"
@@ -264,7 +273,7 @@ stop() { # stop <kind>
 
 status() { # status <kind>
   local ip
-  case $1 in dlna) ip=$DLNA_IP ;; lg) ip=$LG_IP ;; samsung) ip=$SAMSUNG_IP ;; *) die "no device called $1" ;; esac
+  case $1 in dlna) ip=$DLNA_IP ;; lg) ip=$LG_IP ;; samsung) ip=$SAMSUNG_IP ;; roku) ip=$ROKU_IP ;; *) die "no device called $1" ;; esac
   if dev_alive "$1"; then echo "$1: running at $ip"; else echo "$1: stopped"; return 1; fi
 }
 
@@ -302,8 +311,8 @@ start_all() {
 }
 
 env_lines() {
-  printf 'BEAM_EMU_COMPUTER=%s\nBEAM_EMU_DLNA=%s\nBEAM_EMU_LG=%s\nBEAM_EMU_SAMSUNG=%s\n' \
-    "$COMPUTER" "$DLNA_IP" "$LG_IP" "$SAMSUNG_IP"
+  printf 'BEAM_EMU_COMPUTER=%s\nBEAM_EMU_DLNA=%s\nBEAM_EMU_LG=%s\nBEAM_EMU_SAMSUNG=%s\nBEAM_EMU_ROKU=%s\n' \
+    "$COMPUTER" "$DLNA_IP" "$LG_IP" "$SAMSUNG_IP" "$ROKU_IP"
 }
 
 case "${1:-}" in
@@ -323,7 +332,7 @@ case "${1:-}" in
     lock
     if (($# == 1)); then each stop all; ns_stop; exit 0; fi
     each stop "$2" ;;
-  dlna|lg|samsung|all)
+  dlna|lg|samsung|roku|all)
     case "${2:-}" in
       start|stop) lock; each "$2" "$1" ;;
       status) each status "$1" ;;

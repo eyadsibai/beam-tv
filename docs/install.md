@@ -9,7 +9,8 @@ Only the bar widget needs Omarchy. Pick the parts that match your setup:
 | You have | What works |
 |---|---|
 | Any Linux and an LG, Samsung or Android/Google TV on your network | The remote, volume, apps, YouTube, scenes |
-| …plus `ffmpeg`, and `yt-dlp` for links | Casting files and links (most smart TVs) |
+| A Chromecast or Nest display | Casting, volume, YouTube (Google Cast) |
+| …plus `ffmpeg`, and `yt-dlp` for links | Casting files and links (most smart TVs, and Google Cast devices) |
 | …plus Hyprland, Sunshine, and Moonlight on an LG TV (needs LG Developer Mode) or an Android TV | `beam screen extend` and `beam screen mirror` ([setup](wireless-screen.md#the-tv-as-a-wireless-screen)) |
 | …plus `adb`, and network debugging on an Android TV | Screenshots, every app on the TV's home screen, what's playing and seeking ([network debugging](using-beam.md#android-tv-network-debugging-adb)) |
 | …plus any desktop with MPRIS (GNOME, KDE, Hyprland with playerctl) | Media keys and the desktop's player widget control the TV (`beam mpris`) |

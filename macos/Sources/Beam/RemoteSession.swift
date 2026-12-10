@@ -176,14 +176,14 @@ final class RemoteSession: ObservableObject {
             else if self.ytResults.isEmpty { self.ytStatus = "Nothing found" }
         })
         search = s
-        s.start("beam", ["tv", "ytsearch", q])
+        s.start("beam", ["tv", "ytsearch", "--stdin"], input: q + "\n")  // not in the arguments: see Shell.run
     }
 
     func playYouTube(_ id: String) {
         ytResults = []
         ytStatus = "Starting it on the TV…"
         Task {
-            let r = await Shell.run("beam", ["tv", "youtube", id], timeout: 120)
+            let r = await Shell.run("beam", ["tv", "youtube", "--stdin"], timeout: 120, input: id + "\n")
             ytStatus = r.ok ? "" : r.reason
         }
     }

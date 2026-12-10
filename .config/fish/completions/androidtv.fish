@@ -39,6 +39,7 @@ complete -c androidtv -n '__fish_seen_subcommand_from key' -a 'UP DOWN LEFT RIGH
 complete -c androidtv -n '__fish_seen_subcommand_from vol' -a 'up down'
 complete -c androidtv -n '__fish_seen_subcommand_from cast' -F
 complete -c androidtv -n '__fish_seen_subcommand_from type' -l enter -d 'Press Enter after typing'
+complete -c androidtv -n '__fish_seen_subcommand_from open youtube ytsearch' -l stdin -d 'Read it from stdin'
 complete -c androidtv -n '__fish_seen_subcommand_from type' -l adb -d 'Type as key presses over ADB'
 complete -c androidtv -n '__fish_seen_subcommand_from adb' -a 'status setup pair connect off'
 complete -c androidtv -n '__fish_seen_subcommand_from apps playing' -l json -d 'As JSON'

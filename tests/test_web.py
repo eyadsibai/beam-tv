@@ -26,6 +26,7 @@ class FakeRun:
 
     def __init__(self):
         self.calls = []
+        self.inputs = []                # what each call got on stdin (None: nothing)
         self.current = "living_room"   # what `beam status` says is current (both are LGs)
         self.status_out = None          # replaces beam status's output when set
         # beam apps --json: the favourites, two the TV can open
@@ -35,6 +36,7 @@ class FakeRun:
 
     def __call__(self, argv, **kw):
         self.calls.append(argv)
+        self.inputs.append(kw.get("input"))
         out = ""
         if argv[-2:] == ["status", "--json"] and argv[0] == "beam":
             out = self.status_out if self.status_out is not None else json.dumps(
@@ -76,8 +78,8 @@ class ActionTests(unittest.TestCase):
             ("app", {"app": "amazon"}, ["beam", "tv", "app", "amazon"]),
             ("type", {"text": "dune", "enter": True}, ["beam", "tv", "type", "--enter", "dune"]),
             ("type", {"text": "-x"}, ["beam", "tv", "type", "-x"]),
-            ("youtube", {"id": "dQw4w9WgXcQ"}, ["beam", "tv", "youtube", "dQw4w9WgXcQ"]),
-            ("link", {"url": "https://example.com/v"}, ["beam", "cast", "https://example.com/v"]),
+            ("youtube", {"id": "dQw4w9WgXcQ"}, ["beam", "tv", "youtube", "--stdin"]),
+            ("link", {"url": "https://example.com/v"}, ["beam", "cast", "--stdin"]),
             ("cast", {"cmd": "next"}, ["cast", "next"]),
             ("use", {"tv": "bedroom"}, ["beam", "use", "bedroom"]),
         ]
@@ -87,6 +89,19 @@ class ActionTests(unittest.TestCase):
                 ok, _, _ = self.beam.act(action, body)
                 self.assertTrue(ok)
                 self.assertEqual(self.last(), argv)
+
+    def test_links_and_searches_go_on_stdin_never_in_argv(self):
+        # Any program on the computer can read a command line; a link may carry a token.
+        cases = [("link", {"url": "https://example.com/v?token=s3cret"}, "https://example.com/v?token=s3cret\n"),
+                 ("search", {"q": "s3cret search"}, "s3cret search\n"),
+                 ("youtube", {"id": "dQw4w9WgXcQ"}, "dQw4w9WgXcQ\n")]
+        for action, body, sent in cases:
+            with self.subTest(action=action):
+                self.beam.act(action, body)
+                self.assertEqual(self.run.inputs[-1], sent)
+                self.assertIn("--stdin", self.last())
+                for argv in self.run.calls:
+                    self.assertFalse(any("s3cret" in a or "dQw4w9WgXcQ" in a for a in argv), argv)
 
     def test_bad_arguments_are_refused_and_run_nothing(self):
         cases = [

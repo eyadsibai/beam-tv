@@ -301,7 +301,22 @@ Item {
   }
 
   function castCmd(args) { Quickshell.execDetached(["cast"].concat(args)) }
-  function cast(path) { if (path) castCmd(["play", path]) }
+  // `cast play|add` with files, folders or links. They go on its stdin, one a line, never in
+  // its arguments: any program on this computer can read those, and a link may carry a token.
+  function castInput(args, targets) {
+    if (!targets || targets.length === 0) return
+    // One a line: a name with a line break in it would become two (beam cast in a terminal can)
+    if (targets.some(function(t) { return /[\r\n]/.test(t) })) {
+      lastError = strings.t("service.castLineBreak")
+      return
+    }
+    var job = stdinJob.createObject(root, {
+      command: ["cast"].concat(args, ["--stdin"]),
+      input: targets.join("\n") + "\n"
+    })
+    if (job) job.running = true
+  }
+  function cast(path) { if (path) castInput(["play"], [path]) }
   function stopCast() { castCmd(["stop"]) }
   function seekCast(secs) { castCmd(["seek", String(Math.max(0, Math.round(secs)))]) }
   function toggleCast() { castCmd(["toggle"]) }
@@ -387,6 +402,20 @@ Item {
     onExited: if (root.watchCast) castWatchRestart.restart()
   }
   Timer { id: castWatchRestart; interval: 2000; onTriggered: castWatch.running = Qt.binding(function() { return root.watchCast }) }
+
+  // One castInput command: it writes its input, closes stdin and goes once it has exited,
+  // or once it has failed to start (cast missing), which never emits exited.
+  Component {
+    id: stdinJob
+    Process {
+      property string input: ""
+      property bool began: false
+      stdinEnabled: true
+      onStarted: { began = true; write(input); stdinEnabled = false }
+      onExited: destroy()
+      onRunningChanged: if (!running && !began) destroy()
+    }
+  }
 
   // GTK file chooser for videos outside the usual folders.
   Process {
