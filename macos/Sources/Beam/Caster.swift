@@ -2,16 +2,51 @@ import AppKit
 import Foundation
 
 struct Video: Identifiable, Hashable {
+    /// A file's path, or a library item's `library:<name>:<id>`: what `cast play` takes
     let path: String
     let name: String
     let folder: String
     let size: Double
     let position: Double
     var thumb: String
+    /// From a Jellyfin or Plex library (`beam library`), not a file here
+    var library = false
+    var episode = false
+    var duration: Double = 0
     var id: String { path }
 
-    /// "Holiday.mkv" shows as "Holiday"
-    var title: String { name.replacingOccurrences(of: #"\.[A-Za-z0-9]{2,4}$"#, with: "", options: .regularExpression) }
+    /// "Holiday.mkv" shows as "Holiday"; a library item's title stays as it is
+    var title: String {
+        library ? name : name.replacingOccurrences(of: #"\.[A-Za-z0-9]{2,4}$"#, with: "", options: .regularExpression)
+    }
+
+    /// A `beam library search --json` row
+    init(libraryRow r: [String: Any]) {
+        let isEpisode = r.str("type") == "episode"
+        var place = ""
+        if isEpisode, r["season"] is NSNumber, r["episode"] is NSNumber {
+            place = "S\(Int(r.num("season"))) E\(Int(r.num("episode")))"
+        } else if r.num("year") > 0 {
+            place = String(Int(r.num("year")))
+        }
+        let show = r.str("show")
+        self.init(path: r.str("src"), name: isEpisode && !show.isEmpty ? "\(show) · \(r.str("title"))" : r.str("title"),
+                  folder: place, size: 0, position: r.num("position"), thumb: r.str("thumb"),
+                  library: true, episode: isEpisode, duration: r.num("duration"))
+    }
+
+    init(path: String, name: String, folder: String, size: Double, position: Double, thumb: String,
+         library: Bool = false, episode: Bool = false, duration: Double = 0) {
+        self.path = path
+        self.name = name
+        self.folder = folder
+        self.size = size
+        self.position = position
+        self.thumb = thumb
+        self.library = library
+        self.episode = episode
+        self.duration = duration
+    }
 }
 
 /// The caster's state (`cast watch`), the video library (`cast videos`) and its
@@ -27,6 +62,34 @@ final class Caster: ObservableObject {
     @Published var index = -1
     @Published var videos: [Video] = []
     @Published var error = ""
+    /// Jellyfin and Plex libraries (`beam library`): their names, the one shown ("" for this
+    /// Mac's videos), and what it last answered
+    @Published var libraries: [String] = []
+    @Published var source = "" {
+        didSet {  // a search still running for the last source mustn't fill this one
+            guard source != oldValue else { return }
+            libAsked += 1
+            libItems = []
+            libError = ""
+            libBusy = false
+            libQuery = nil
+            libPending = nil
+        }
+    }
+    @Published var libItems: [Video] = [] {
+        didSet { for v in libItems { libSeen[v.path] = v } }
+    }
+    /// Every library row shown, by path: what's playing keeps its thumbnail after it leaves the results
+    private(set) var libSeen: [String: Video] = [:]
+    @Published var libBusy = false
+    @Published var libError = ""
+    /// The query libItems answer ("" for what's recent); nil until one has
+    @Published var libQuery: String?
+    /// Why `beam library list` failed, last time; the list it had before stays
+    @Published var libListError = ""
+    private var libAsked = 0
+    /// The source and query of the search running, so asking again for the same one waits for it
+    private var libPending: String?
 
     var active: Bool { ["preparing", "starting", "playing", "paused"].contains(state) }
     var playing: Bool { state == "playing" }
@@ -71,6 +134,47 @@ final class Caster: ObservableObject {
                       size: $0.num("size"), position: $0.num("position"), thumb: $0.str("thumb"))
             }
             if videos.contains(where: { $0.thumb.isEmpty }) { makeThumbs() }
+        }
+    }
+
+    func loadLibraries() {
+        Task {
+            let r = await Shell.run("beam", ["library", "list", "--json"], timeout: 30)
+            guard r.ok else {  // not an empty list: keep what we had, and say so
+                libListError = r.reason.replacingOccurrences(of: "beam: ", with: "")
+                return
+            }
+            libListError = ""
+            libraries = JSON.array(r.out).map { $0.str("name") }.filter { !$0.isEmpty }
+            if !source.isEmpty, !libraries.contains(source) { source = "" }
+        }
+    }
+
+    /// What was added last to the library shown, or what matches `query` there; the server searches.
+    func searchLibrary(_ query: String) {
+        guard !source.isEmpty else { return }
+        let q = query.trimmingCharacters(in: .whitespaces)
+        let key = "\(source)\n\(q)"
+        if libBusy, libPending == key { return }  // already asking for just this: its answer will do
+        libPending = key
+        libAsked += 1
+        let asked = libAsked, name = source
+        let args = q.isEmpty ? ["library", "recent", "--json", "--library", name]
+                             : ["library", "search", "--json", "--library", name, "--", q]  // q may start with -
+        libBusy = true
+        Task {
+            let r = await Shell.run("beam", args, timeout: 60)
+            guard asked == libAsked, name == source else { return }  // a newer search took over
+            libBusy = false
+            libPending = nil
+            libQuery = q
+            if r.ok {
+                libItems = JSON.array(r.out).map { Video(libraryRow: $0) }
+                libError = ""
+            } else {
+                libItems = []
+                libError = r.reason.replacingOccurrences(of: "beam: ", with: "")
+            }
         }
     }
 

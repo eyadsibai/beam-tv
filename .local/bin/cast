@@ -3,6 +3,9 @@
 
   cast play <file|dir|url>...     replace the queue with these and start playing
   cast play --folder <file>       play a file, then the rest of its folder in order
+  cast play --library <id>...     play from a Jellyfin or Plex library (`beam library search`);
+                                  library:<name>:<id> works anywhere a file does, and --folder
+                                  plays an episode and the rest of its season
   cast add <file|dir|url>...      add to the end of the queue (starts it when idle)
   cast pause | resume | toggle
   cast seek <secs|H:MM:SS|+N|-N>  jump to a point, or N seconds forward/back
@@ -32,7 +35,9 @@ Settings: CAST_HOST (the TV's address; default: `beam tv host`),
 CAST_HWENC (auto|vaapi|nvenc|videotoolbox|off; default: auto).
 """
 import hashlib
+import http.client
 import http.server
+import ipaddress
 import json
 import os
 import queue
@@ -47,7 +52,9 @@ import tempfile
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 from xml.sax.saxutils import escape
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -55,6 +62,7 @@ sys.dont_write_bytecode = True  # no __pycache__ next to the scripts
 sys.path.insert(0, os.path.join(HERE, "..", "share", "beam"))
 import tvcommon  # noqa: E402
 import dlna  # noqa: E402  (the Python dlna, in ../share/beam; cast uses its functions)
+import library  # noqa: E402
 
 AVT = dlna.AVT
 
@@ -97,6 +105,25 @@ def is_url(s):
     return re.match(r"(?i)^https?://", s or "") is not None
 
 
+def is_library(s):
+    return (s or "").startswith(library.SRC_PREFIX)
+
+
+def tv_can_reach(url):
+    """Can the TV fetch this server address itself? Not over HTTPS (TVs' players rarely speak it),
+    and not at an address that means this machine (localhost) rather than the server on the LAN."""
+    u = urllib.parse.urlsplit(url)
+    if u.scheme != "http" or not u.hostname:
+        return False
+    host = u.hostname.lower().rstrip(".")  # localhost. is localhost too
+    if host in ("localhost", "localhost.localdomain") or host.endswith(".localhost"):
+        return False
+    try:
+        return not ipaddress.ip_address(u.hostname).is_loopback
+    except ValueError:
+        return True  # a name: the LAN's DNS or mDNS
+
+
 def is_video(path):
     return os.path.splitext(path)[1].lower() in VIDEO_EXTS
 
@@ -135,6 +162,19 @@ def saved_position(src):
         return 0
     pos, dur = p.get("pos", 0), p.get("dur", 0)
     return pos if pos >= RESUME_MIN and (not dur or pos < dur - RESUME_TAIL) else 0
+
+
+def has_saved_position(src):
+    """Whether this machine remembers anything for `src`, even a place too near the start or
+    end to resume from (which means: start over, not where the server says)."""
+    with _pos_lock:
+        return bool(load_json(POSITIONS, {}).get(src))
+
+
+def forget_position(src):
+    """Done with it (or starting over). A library item keeps a 0, so its row and the next play
+    start at the beginning rather than where the server says you stopped."""
+    remember_position(src, 0 if is_library(src) else None, 0)
 
 
 def remember_position(src, pos, dur):
@@ -366,6 +406,20 @@ class Media:
         self.token = ""
         self.procs = []
         self.stream_done = False
+        # key -> (url, headers): what ffmpeg on this machine reads at /relay/<key>/v<ext>, a library
+        # server's video, so the token stays in a header here, never in ffmpeg's command line
+        self.relays = {}
+
+    def relay_url(self, url, headers):
+        """A loopback address ffmpeg reads `url` from; this process adds `headers` (the token).
+        The key is random, and forgotten a few videos later (RELAYS_KEPT)."""
+        key = secrets.token_urlsafe(24)
+        with self.lock:
+            self.relays[key] = (url, dict(headers or {}))
+            while len(self.relays) > RELAYS_KEPT:  # the oldest: items long gone
+                self.relays.pop(next(iter(self.relays)))
+        ext = os.path.splitext(urllib.parse.urlsplit(url).path)[1]
+        return f"http://127.0.0.1:{PORT}/relay/{key}/v{ext if re.fullmatch(r'[.][A-Za-z0-9]{1,8}', ext) else ''}"
 
     def kill_streams(self):
         with self.lock:
@@ -440,6 +494,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.client_address[0] not in allowed:
             self.send_error(403)
             return
+        if self.path.startswith("/relay/"):
+            return self.serve_relay(body)
         token, file_path, stream_cfg, subs_path = MEDIA.snapshot()
         kind, q = self.route(token)
         if kind == "file" and file_path:
@@ -453,6 +509,42 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if kind == "stream" and stream_cfg:
             return self.serve_stream(float((q.get("t") or ["0"])[0]), body, token, stream_cfg, subs_path)
         self.send_error(404)
+
+    def serve_relay(self, body):
+        """A library server's video for ffmpeg on this machine (only: not the TV), fetched with the
+        token in a header. Range requests pass through, so ffmpeg can seek."""
+        if self.client_address[0] not in ("127.0.0.1", "::1"):
+            return self.send_error(403)
+        parts = urllib.parse.urlsplit(self.path).path.strip("/").split("/")
+        with MEDIA.lock:  # a dict lookup by the random key: no key, no video
+            relay = MEDIA.relays.get(parts[1]) if len(parts) == 3 and parts[2].split(".", 1)[0] == "v" else None
+        if not relay:
+            return self.send_error(404)
+        url, headers = relay[0], dict(relay[1])
+        if self.headers.get("Range"):
+            headers["Range"] = self.headers["Range"]
+        req = urllib.request.Request(url, headers=headers, method="GET" if body else "HEAD")
+        try:  # redirects keep the token to the library's own server
+            upstream = library.urlopen(req, timeout=30)
+        except urllib.error.HTTPError as e:
+            return self.send_error(e.code if 400 <= e.code < 600 else 502)
+        except (OSError, ValueError, http.client.HTTPException):
+            return self.send_error(502)
+        with upstream:
+            self.send_response(upstream.status)
+            for h in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"):
+                if upstream.headers.get(h):
+                    self.send_header(h, upstream.headers[h])
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            if not body:
+                return
+            try:
+                while chunk := upstream.read(1 << 16):
+                    self.wfile.write(chunk)
+            except (OSError, http.client.HTTPException):  # ffmpeg hung up (a seek, or the end), or the server did
+                pass
 
     def common_headers(self, mime, op, token, subs_path):
         self.send_header("Content-Type", mime)
@@ -522,6 +614,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             log("hardware encode produced no output; falling back to libx264")
 
 
+RELAYS_KEPT = 8  # videos the relay still serves (a newer command's, and a few before it)
+
 MEDIA_MIME = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".mkv": "video/x-matroska",
               ".webm": "video/webm", ".ts": "video/mp2t", ".avi": "video/x-msvideo"}
 
@@ -544,6 +638,7 @@ class Player:
         self.offset = 0           # stream start offset
         self.resumed_from = 0
         self.has_subs = False
+        self.remote = None        # (url, mime) the TV fetches from a library server; holds its token
         self.gen = 0
         self.host = None
         self.tv = None            # BEAM_TV for waking the TV, once a client switched to another one
@@ -561,6 +656,9 @@ class Player:
         self.idle_since = time.time()
         saved = load_json(QUEUE_FILE, {})
         self.items = [i for i in saved.get("items", []) if isinstance(i, dict) and i.get("src")]
+        for i in self.items:  # queued by a caster from before libraries, which took them for files
+            if is_library(i["src"]) and i.get("kind", "file") == "file":
+                i["kind"] = "library"
         self.index = min(saved.get("index", -1), len(self.items) - 1)
 
     # ----- state out -----
@@ -664,7 +762,7 @@ class Player:
                 self.start(n, to=to)
         elif cmd == "restart":
             if 0 <= self.index < len(self.items):
-                remember_position(self.items[self.index]["src"], None, 0)
+                forget_position(self.items[self.index]["src"])
                 self.start(self.index, from_start=True, to=to)
         elif cmd == "remove":
             n = int(args[0]) - 1
@@ -709,6 +807,13 @@ class Player:
             raise ValueError(f"unknown command {cmd!r}")
 
     def make_item(self, src, opts):
+        if is_library(src):
+            try:  # which server it's from: the library's name may later mean another
+                server = library.identity(library.parse_src(src)[0])
+            except library.LibraryError:
+                server = ""
+            return {"src": src, "kind": "library", "title": (opts.get("titles") or {}).get(src) or src,
+                    "server": server, "transcode": opts.get("transcode", False), "subs": not opts.get("no_subs")}
         if is_url(src):
             return {"src": src, "kind": "url", "title": src, "transcode": opts.get("transcode", False),
                     "subs": not opts.get("no_subs")}
@@ -717,7 +822,8 @@ class Player:
 
     def halt(self):
         """Stop the TV and whatever we're preparing or streaming."""
-        self.gen += 1
+        with self.lock:
+            self.gen += 1
         if self.ctrl and self.state in ("starting", "playing", "paused"):
             dlna.soap(self.ctrl, AVT, "Stop", {"InstanceID": 0}, timeout=5, soft=True)
         MEDIA.kill_streams()
@@ -767,7 +873,9 @@ class Player:
             tmpdir = os.path.join(RUNTIME, f"item{gen}")
             os.makedirs(tmpdir, exist_ok=True)
             resume = 0 if from_start else saved_position(item["src"])
-            if item["kind"] == "url":
+            if item["kind"] == "library":
+                prep = self.prepare_library(gen, item, tmpdir, from_start, resume)
+            elif item["kind"] == "url":
                 self.note(gen, "Looking up the link…")
                 link = resolve_link(item["src"])
                 vp = video_plan(link["v"], item.get("transcode"))
@@ -795,11 +903,50 @@ class Player:
             self.actions.put(("_prepared", gen, prep))
         except Superseded:
             pass  # a newer command took over; it reports for itself
+        except library.LibraryError as e:
+            self.actions.put(("_failed", gen, str(e)))
         except Exception as e:  # noqa: BLE001 - reported to the user
             msg = str(e) if not isinstance(e, subprocess.TimeoutExpired) else "timed out"
             self.actions.put(("_failed", gen, msg))
         except SystemExit as e:  # dlna's die()
             self.actions.put(("_failed", gen, str(e.code).replace("dlna: ", "")))
+
+    def prepare_library(self, gen, item, tmpdir, from_start, resume):
+        """A Jellyfin or Plex item. The TV fetches it from the server itself when it can play the
+        file as it is (and can reach the server: see tv_can_reach); otherwise ffmpeg converts it as
+        for a link, reading it through this process (MEDIA.relay_url), which adds the token: no
+        other process's command line or environment ever holds it."""
+        self.note(gen, "Asking the library…")
+        lib = library.parse_src(item["src"])[0]
+        if item.get("server") and not library.same_server(lib, item["server"]):
+            raise library.LibraryError(f"the library {lib['name']} is another server now; "
+                                       "find this video there again")
+        p = library.playable(item["src"])
+        if not from_start and not has_saved_position(item["src"]):
+            resume = p["position"]  # nothing remembered here: where the server says you stopped
+        subs = None
+        if item.get("subs", True) and p["subs"]:
+            self.note(gen, "Fetching subtitles…")
+            subs = library.fetch_subs(p["subs"], tmpdir)
+            if subs and not subs.endswith(".srt"):
+                out = os.path.join(tmpdir, "subs.srt")
+                try:
+                    ok = run(["ffmpeg", "-v", "error", "-y", "-i", subs, out], timeout=30).returncode == 0
+                except (subprocess.TimeoutExpired, OSError):
+                    ok = False
+                subs = out if ok else None
+        info = p["info"]
+        ok, v, a = direct_ok(info) if info else (False, None, None)
+        common = {"title": p["title"], "duration": p["duration"], "subs": subs, "resume": resume}
+        if ok and not item.get("transcode") and tv_can_reach(p["tv_url"]):
+            return {"mode": "direct", "remote": (p["tv_url"], p["mime"]), **common}
+        vp = video_plan(v, item.get("transcode"))
+        with self.lock:  # with the check, so a newer command (halt) can't start in between
+            self.current(gen)  # Superseded if it did: it registers its own relay
+            relay = MEDIA.relay_url(p["url"], p["headers"])
+        stream = {"inputs": [(relay, {})], "live": False,
+                  **vp, "aargs": audio_args(a, item.get("transcode"))}
+        return {"mode": "stream", "stream": stream, **common}
 
     def current(self, gen):
         """The TV that command `gen` means, or Superseded if a newer command took over."""
@@ -870,7 +1017,8 @@ class Player:
         self.mode = prep["mode"]
         self.has_subs = bool(prep["subs"])
         token = secrets.token_urlsafe(12)
-        MEDIA.set(token, file=item["src"] if self.mode == "direct" else None,
+        self.remote = prep.get("remote")
+        MEDIA.set(token, file=item["src"] if self.mode == "direct" and not self.remote else None,
                   stream=prep.get("stream"), subs=prep["subs"])
         resume = prep["resume"]
         self.resumed_from = resume
@@ -886,6 +1034,8 @@ class Player:
 
     def media_url(self, item):
         base = f"http://{self.my_ip}:{PORT}"
+        if self.mode == "direct" and self.remote:
+            return self.remote
         if self.mode == "direct":
             return f"{base}/file/{MEDIA.token}/{urllib.parse.quote(os.path.basename(item['src']))}", \
                 MEDIA_MIME.get(os.path.splitext(item["src"])[1].lower(), "video/mp4")
@@ -938,7 +1088,7 @@ class Player:
     def save_position(self):
         if 0 <= self.index < len(self.items) and self.state in ("playing", "paused") and self.seen_playing:
             if self.duration and self.position > self.duration - RESUME_TAIL:
-                remember_position(self.items[self.index]["src"], None, 0)
+                forget_position(self.items[self.index]["src"])
             else:
                 remember_position(self.items[self.index]["src"], self.position, self.duration)
 
@@ -996,7 +1146,7 @@ class Player:
                 return
             near_end = self.duration and self.position >= self.duration - 30
             if near_end or (self.mode == "stream" and MEDIA.stream_done):
-                remember_position(self.items[self.index]["src"], None, 0)
+                forget_position(self.items[self.index]["src"])
                 if self.index + 1 < len(self.items):
                     self.start(self.index + 1)
                 else:
@@ -1179,10 +1329,20 @@ def request(cmd, args=(), opts=None):
         return {"ok": True}
 
 
-def expand(targets, folder=False):
-    """Files, folders and links -> a flat list; --folder adds the rest of the file's folder after it."""
+def expand(targets, folder=False, from_library=False, titles=None):
+    """Files, folders, links and library items -> a flat list; --folder adds the rest of the file's
+    folder after it (an episode's season, for a library item). Library items' titles go in `titles`."""
     out, start = [], 0
     for t in targets:
+        if from_library or is_library(t) and not os.path.exists(t):
+            try:
+                found = library.describe([t], folder=folder)
+            except library.LibraryError as e:
+                die(str(e))
+            if titles is not None:
+                titles.update(found)
+            out += [src for src, _ in found]
+            continue
         if is_url(t):
             out.append(t)
             continue
@@ -1308,14 +1468,17 @@ def main():
     opts = {}
     if cmd in ("play", "add"):
         flags = {a for a in args if a.startswith("--")}
-        unknown = flags - {"--folder", "--transcode", "--no-subs"}
+        unknown = flags - {"--folder", "--transcode", "--no-subs", "--library"}
         if unknown:
             die(f"unknown option {sorted(unknown)[0]}")
         targets = [a for a in args if not a.startswith("--")]
         if not targets:
             die(f"usage: cast {cmd} <file|dir|url>...")
-        args, start = expand(targets, folder="--folder" in flags)
+        titles = {}
+        args, start = expand(targets, folder="--folder" in flags, from_library="--library" in flags, titles=titles)
         opts = {"transcode": "--transcode" in flags, "no_subs": "--no-subs" in flags, "start": start}
+        if titles:
+            opts["titles"] = titles
     elif cmd in ("seek", "jump", "remove") and len(args) != 1 or cmd == "move" and len(args) != 2:
         die("usage: see cast --help")
     elif cmd not in ("pause", "resume", "toggle", "seek", "next", "prev", "jump", "restart", "remove", "move",
