@@ -1,0 +1,456 @@
+#!/usr/bin/env -S uv run -q --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["aiohttp>=3.9"]
+# ///
+"""A simulated LG webOS TV: the server side of the SSAP second-screen API, for testing lgtv.
+
+  lgtv_sim.py [--host 127.0.0.1] [--join ADDR] [--mac MAC] [--pairing accept|deny]
+
+It serves what LG's phone apps and lgtv talk to:
+- SSAP over WebSocket on 3000 (ws) and 3001 (wss, self-signed): the register handshake
+  with a pairing PROMPT that issues a client-key, then requests and subscriptions to
+  ssap:// URIs (volume, power, apps, inputs, toasts, the keyboard, media keys);
+- the pointer input socket getPointerInputSocket hands out (button, move, click, scroll);
+- SSDP answers for urn:lge-com:service:webos-second-screen:1 and a device description;
+- Wake-on-LAN: off (ssap://system/turnOff) closes 3000/3001 until a magic packet for --mac.
+And for tests, on port 1817: GET /_sim/state and POST /_sim/set (see simcommon.py).
+
+The message shapes follow the client libraries that implement this protocol against real
+TVs, and their captured responses: aiowebostv (github.com/home-assistant-libs/aiowebostv),
+pywebostv (github.com/supersaiyanmode/PyWebOSTV) and LGWebOSRemote
+(github.com/klattimer/LGWebOSRemote). This tests Beam's side of the protocol; it isn't
+LG's firmware.
+"""
+import argparse
+import asyncio
+import json
+import secrets
+import ssl
+import sys
+import uuid
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+from aiohttp import WSMsgType, web
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from simcommon import add_sim_routes, make_cert, start_ssdp, start_wol, until_stopped  # noqa: E402
+
+ST = "urn:lge-com:service:webos-second-screen:1"
+DESCRIPTION_PORT = 1817
+
+LAUNCH_POINTS = [  # id, title (a few real webOS app ids): what the user sees in the launcher
+    ("youtube.leanback.v4", "YouTube"), ("netflix", "Netflix"), ("amazon", "Prime Video"),
+    ("cdp-30", "Plex"), ("com.webos.app.browser", "Web Browser"),
+]
+# Apps a real TV launches and lists in listApps but leaves out of its launch points: Home,
+# Live TV, the inputs and the built-in media player
+SYSTEM_APPS = [
+    ("com.webos.app.home", "Home"), ("com.webos.app.livetv", "Live TV"),
+    *[(f"com.webos.app.hdmi{n}", f"HDMI {n}") for n in range(1, 5)],
+    ("com.webos.app.mediadiscovery", "Media Player"),
+]
+HOME = "com.webos.app.home"
+# id, label, connected, hdmiPlugIn, CEC devices on it. As on real firmware, `connected`
+# isn't "a cable is in": HDMI_1 has a device plugged in and its label renamed, yet reports
+# connected: false (it follows the signal, not the cable)
+INPUTS = [
+    ("HDMI_1", "Game Console", False, True, 1), ("HDMI_2", "PC", True, True, 0),
+    ("HDMI_3", "HDMI 3", False, False, 0), ("HDMI_4", "HDMI 4", False, False, 0),
+]
+
+
+def response(mid, payload):
+    return {"type": "response", "id": mid, "payload": {"returnValue": True, **payload}}
+
+
+def error(mid, text):
+    return {"type": "error", "id": mid, "error": text, "payload": {}}
+
+
+class LGTV:
+    def __init__(self, args):
+        self.host, self.mac, self.pairing = args.host, args.mac, args.pairing
+        self.name, self.model = args.name, args.model
+        self.power = "Active"           # Active | Screen Off | off (ports closed)
+        self.volume, self.muted = 12, False
+        self.app = "com.webos.app.livetv"
+        self.inputs = {i: {"connected": c, "hdmiPlugIn": plugged} for i, _, c, plugged, _ in INPUTS}
+        self.power_lock = asyncio.Lock()  # turning off and waking never overlap
+        self.keyboard = False           # the webOS system keyboard has focus
+        self.text = ""                  # what insertText typed there
+        self.keys, self.pointer, self.toasts, self.launches, self.media = [], [], [], [], []
+        self.client_keys = set()        # issued by accepted pairings
+        self.registrations = 0
+        self.prompts = 0
+        self.pointer_path = f"/resources/{secrets.token_hex(20)}/netinput.pointer.sock"
+        self.sockets = set()            # open WebSockets, closed when the TV turns off
+        self.subscriptions = []         # (ws, id, uri)
+        self.sites = []
+        self.runner = None
+        self.ssdp = None
+        self.cert = make_cert(self.host)
+
+    def state(self):
+        return {"power": self.power, "volume": self.volume, "muted": self.muted, "app": self.app,
+                "keyboard": self.keyboard, "text": self.text, "keys": self.keys, "pointer": self.pointer,
+                "toasts": self.toasts, "launches": self.launches, "media": self.media,
+                "paired": len(self.client_keys), "prompts": self.prompts, "registrations": self.registrations,
+                "pairing": self.pairing, "mac": self.mac, "inputs": self.inputs}
+
+    async def set(self, changes):
+        for k in ("pairing", "volume", "muted", "text"):
+            if k in changes:
+                setattr(self, k, changes[k])
+        for k in ("name", "model"):  # text in the description XML
+            if k in changes:
+                setattr(self, k, str(changes[k]))
+        for i, flags in (changes.get("inputs") or {}).items():  # {"HDMI_1": {"connected": true}}
+            if i in self.inputs:
+                self.inputs[i].update({k: bool(v) for k, v in flags.items() if k in ("connected", "hdmiPlugIn")})
+        if "keyboard" in changes:
+            self.keyboard = bool(changes["keyboard"])
+            await self.notify("ssap://com.webos.service.ime/registerRemoteKeyboard")
+        if "app" in changes:
+            await self.foreground(changes["app"])
+        if changes.get("power") == "off":
+            await self.turn_off()
+        elif changes.get("power") == "on":
+            await self.wake()
+        if changes.get("forget"):
+            self.client_keys.clear()
+        if changes.get("clear"):
+            self.keys, self.pointer, self.toasts, self.launches, self.media = [], [], [], [], []
+
+    # ----- what subscribers hear -----
+
+    def payload_for(self, uri):
+        if uri.endswith("getForegroundAppInfo"):
+            return {"appId": self.app, "processId": "", "windowId": ""}
+        if uri.endswith("getPowerState"):
+            return {"state": self.power}
+        if uri.endswith("registerRemoteKeyboard"):
+            return {"currentWidget": {"focus": self.keyboard, "contentType": "text", "cursorPosition": len(self.text),
+                                      "hasSurroundingText": bool(self.text), "isHiddenText": False,
+                                      "surroundingTextLength": len(self.text)}}
+        if uri == "ssap://audio/getVolume":
+            return self.volume_status()
+        return None
+
+    def volume_status(self):
+        # webOS 5 and later; older TVs answered {"volume", "muted"} at the top level
+        return {"callerId": "secondscreen.client", "volumeStatus": {
+            "activeStatus": True, "adjustVolume": True, "maxVolume": 100, "muteStatus": self.muted,
+            "volume": self.volume, "mode": "normal", "soundOutput": "tv_speaker"}}
+
+    async def notify(self, uri):
+        payload = self.payload_for(uri)
+        for ws, mid, sub_uri in list(self.subscriptions):
+            if sub_uri == uri and not ws.closed:
+                await ws.send_json(response(mid, {"subscribed": True, **payload}))
+
+    async def foreground(self, app):
+        if app != self.app:
+            self.app = app
+            await self.notify("ssap://com.webos.applicationManager/getForegroundAppInfo")
+
+    async def set_volume(self, v):
+        self.volume = max(0, min(100, int(v)))
+        await self.notify("ssap://audio/getVolume")
+
+    # ----- power -----
+
+    async def turn_off(self):
+        async with self.power_lock:
+            self.power = "off"
+            if self.ssdp:
+                self.ssdp.enabled = False
+            for ws in list(self.sockets):
+                await ws.close()
+            await self.unserve()
+
+    def wake_soon(self):
+        asyncio.get_running_loop().create_task(self.wake())
+
+    async def wake(self):
+        async with self.power_lock:
+            if self.power != "off":
+                return
+            try:
+                await self.serve()
+            except OSError as e:  # still off; the next magic packet tries again
+                print(f"couldn't wake: {e}", file=sys.stderr, flush=True)
+                return
+            self.power = "Active"
+            if self.ssdp:
+                self.ssdp.enabled = True
+
+    async def serve(self):
+        """Listen on 3000 and 3001, or on neither."""
+        ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+        ctx.load_cert_chain(*self.cert)
+        self.sites = []
+        try:
+            for site in (web.TCPSite(self.runner, self.host, 3000),
+                         web.TCPSite(self.runner, self.host, 3001, ssl_context=ctx)):
+                # listed before start: start registers the site with the runner before it
+                # binds, so one that fails to bind still needs its stop; one never started mustn't
+                self.sites.append(site)
+                await site.start()
+        except BaseException:
+            await self.unserve()
+            raise
+
+    async def unserve(self):
+        sites, self.sites = self.sites, []
+        for site in sites:
+            await site.stop()
+
+    # ----- SSAP -----
+
+    async def ssap(self, request):
+        if self.power == "off":
+            raise web.HTTPServiceUnavailable()
+        ws = web.WebSocketResponse(max_msg_size=0)
+        await ws.prepare(request)
+        self.sockets.add(ws)
+        registered = False
+        try:
+            async for msg in ws:
+                if msg.type != WSMsgType.TEXT:
+                    continue
+                try:
+                    req = json.loads(msg.data)
+                except ValueError:
+                    await ws.send_json(error("", "500 invalid json"))
+                    continue
+                mid, kind = req.get("id", ""), req.get("type")
+                if kind == "register":
+                    registered = await self.register(ws, mid, req.get("payload") or {})
+                elif not registered:
+                    await ws.send_json(error(mid, "401 insufficient permissions (not registered)"))
+                elif kind == "subscribe":
+                    payload = self.payload_for(req.get("uri", ""))
+                    if payload is None:
+                        await ws.send_json(error(mid, "404 no such service or method"))
+                        continue
+                    self.subscriptions.append((ws, mid, req["uri"]))
+                    await ws.send_json(response(mid, {"subscribed": True, **payload}))
+                elif kind == "unsubscribe":
+                    self.subscriptions = [s for s in self.subscriptions if not (s[0] is ws and s[1] == mid)]
+                elif kind == "request":
+                    await self.request(ws, mid, req.get("uri", ""), req.get("payload") or {})
+                else:
+                    await ws.send_json(error(mid, f"500 unknown message type {kind}"))
+        finally:
+            self.sockets.discard(ws)
+            self.subscriptions = [s for s in self.subscriptions if s[0] is not ws]
+        return ws
+
+    async def register(self, ws, mid, payload):
+        self.registrations += 1
+        key = payload.get("client-key")
+        if key and key in self.client_keys and not payload.get("forcePairing"):
+            await ws.send_json({"type": "registered", "id": mid, "payload": {"client-key": key}})
+            return True
+        # A new client: the TV asks on screen, and says so first
+        self.prompts += 1
+        await ws.send_json(response(mid, {"pairingType": "PROMPT"}))
+        await asyncio.sleep(0.3)  # someone reaching for the remote
+        if self.pairing != "accept":
+            await ws.send_json(error(mid, "403 User denied access"))
+            return False
+        key = secrets.token_hex(16)
+        self.client_keys.add(key)
+        await ws.send_json({"type": "registered", "id": mid, "payload": {"client-key": key}})
+        return True
+
+    async def request(self, ws, mid, uri, p):
+        async def ok(**payload):
+            await ws.send_json(response(mid, payload))
+
+        async def refuse(code, text):
+            await ws.send_json({"type": "response", "id": mid,
+                                "payload": {"returnValue": False, "errorCode": code, "errorText": text}})
+
+        app_ids = {a for a, _ in LAUNCH_POINTS + SYSTEM_APPS}
+        if uri == "ssap://audio/getVolume":
+            return await ok(**self.volume_status())
+        if uri == "ssap://audio/setVolume":
+            await self.set_volume(p.get("volume", self.volume))
+            return await ok()
+        if uri in ("ssap://audio/volumeUp", "ssap://audio/volumeDown"):
+            await self.set_volume(self.volume + (1 if uri.endswith("Up") else -1))
+            return await ok()
+        if uri == "ssap://audio/setMute":
+            self.muted = bool(p.get("mute"))
+            await self.notify("ssap://audio/getVolume")
+            return await ok()
+        if uri == "ssap://com.webos.service.tvpower/power/getPowerState":
+            return await ok(state=self.power)
+        if uri in ("ssap://com.webos.service.tvpower/power/turnOffScreen",
+                   "ssap://com.webos.service.tvpower/power/turnOnScreen"):
+            self.power = "Screen Off" if uri.endswith("OffScreen") else "Active"
+            await self.notify("ssap://com.webos.service.tvpower/power/getPowerState")
+            return await ok()
+        if uri == "ssap://system/turnOff":
+            await ok()
+            asyncio.get_running_loop().create_task(self.turn_off())
+            return None
+        if uri == "ssap://com.webos.applicationManager/getForegroundAppInfo":
+            return await ok(appId=self.app, processId="", windowId="")
+        if uri == "ssap://com.webos.applicationManager/listLaunchPoints":
+            return await ok(subscribed=False, launchPoints=[
+                {"id": a, "title": t, "launchPointId": f"{a}_default", "removable": a.startswith(("you", "net", "ama", "cdp"))}
+                for a, t in LAUNCH_POINTS])
+        if uri == "ssap://com.webos.applicationManager/listApps":
+            system = {a for a, _ in SYSTEM_APPS} | {"com.webos.app.browser"}
+            return await ok(subscribed=False, apps=[
+                {"id": a, "title": t, "version": "1.0.0", "vendor": "LGE" if a in system else "Example",
+                 "type": "web", "systemApp": a in system, "visible": a not in system or a == "com.webos.app.browser",
+                 "removable": a not in system}
+                for a, t in LAUNCH_POINTS + SYSTEM_APPS])
+        if uri == "ssap://system.launcher/launch":
+            app = p.get("id", "")
+            if app not in app_ids:
+                return await refuse(-101, f'"{app}" was not found OR Unsupported Application Type')
+            self.launches.append({"id": app, "params": p.get("params")})
+            await self.foreground(app)
+            return await ok(id=app, sessionId=secrets.token_urlsafe(12))
+        if uri == "ssap://system.launcher/close":
+            if p.get("id") == self.app:  # webOS shows its launcher, not what was on before
+                await self.foreground(HOME)
+            return await ok()
+        if uri == "ssap://system.launcher/open":
+            self.launches.append({"id": "com.webos.app.browser", "params": {"target": p.get("target")}})
+            await self.foreground("com.webos.app.browser")
+            return await ok(id="com.webos.app.browser", sessionId=secrets.token_urlsafe(12))
+        if uri == "ssap://tv/getExternalInputList":
+            return await ok(devices=[self.input_device(n, i, label, cec) for n, (i, label, _, _, cec) in enumerate(INPUTS)])
+        if uri == "ssap://tv/switchInput":
+            ids = {i for i, *_ in INPUTS}
+            if p.get("inputId") not in ids:
+                return await refuse(-1, "Invalid inputId")
+            await self.foreground(f"com.webos.app.{p['inputId'].lower().replace('_', '')}")
+            return await ok()
+        if uri == "ssap://system.notifications/createToast":
+            self.toasts.append(p.get("message", ""))
+            return await ok(toastId=f"com.webos.service.apiadapter-{len(self.toasts)}")
+        if uri.startswith("ssap://media.controls/"):
+            self.media.append(uri.rsplit("/", 1)[1])
+            return await ok()
+        if uri == "ssap://com.webos.service.ime/insertText":
+            self.text = (p.get("text", "") if p.get("replace") else self.text + p.get("text", ""))
+            return await ok()
+        if uri == "ssap://com.webos.service.ime/deleteCharacters":
+            self.text = self.text[:max(0, len(self.text) - int(p.get("count", 1)))]
+            return await ok()
+        if uri == "ssap://com.webos.service.ime/sendEnterKey":
+            self.keys.append("ENTER")
+            return await ok()
+        if uri == "ssap://com.webos.service.networkinput/getPointerInputSocket":
+            return await ok(socketPath=f"ws://{self.host}:3000{self.pointer_path}")
+        await ws.send_json(error(mid, "404 no such service or method"))
+        return None
+
+    def input_device(self, n, i, label, cec):
+        """One getExternalInputList device, with the fields real firmware sends."""
+        state = self.inputs[i]
+        subs = [{"id": f"CEC_{i}_{k}", "serviceType": "cec", "connectedInput": i, "brandName": "",
+                 "labelName": "Playback device", "detectedMethod": "cec", "isMainSTB": False,
+                 "priorityOverCEC": False, "hasPowerKey": True}
+                for k in range(cec if state["hdmiPlugIn"] else 0)]
+        return {"id": i, "label": label, "port": n + 1, "connected": state["connected"],
+                "appId": f"com.webos.app.{i.lower().replace('_', '')}",
+                "icon": f"http://{self.host}:3000/resources/{i.lower()}.png", "modified": label != f"HDMI {n + 1}",
+                "favorite": False, "forceIcon": False, "lastUniqueId": -1, "hdmiPlugIn": state["hdmiPlugIn"],
+                "subCount": len(subs), "subList": subs}
+
+    # ----- the pointer input socket -----
+
+    async def pointer_socket(self, request):
+        if self.power == "off":
+            raise web.HTTPServiceUnavailable()
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        self.sockets.add(ws)
+        try:
+            async for msg in ws:
+                if msg.type != WSMsgType.TEXT:
+                    continue
+                # "type:button\nname:UP\n\n", "type:move\ndx:3\ndy:0\ndown:0\n\n", "type:click\n\n", ...
+                fields = dict(line.split(":", 1) for line in msg.data.split("\n") if ":" in line)
+                if fields.get("type") == "button":
+                    name = fields.get("name", "")
+                    self.keys.append(name)
+                    if name in ("VOLUMEUP", "VOLUMEDOWN"):
+                        await self.set_volume(self.volume + (1 if name == "VOLUMEUP" else -1))
+                    elif name == "MUTE":
+                        self.muted = not self.muted
+                    elif name == "HOME":
+                        await self.foreground("com.webos.app.home")
+                else:
+                    self.pointer.append(fields)
+        finally:
+            self.sockets.discard(ws)
+        return ws
+
+    # ----- discovery -----
+
+    async def description(self, request):
+        udn = f"uuid:{uuid.uuid5(uuid.NAMESPACE_URL, 'lg-' + self.host)}"
+        xml = f"""<?xml version="1.0" encoding="utf-8"?>
+<root xmlns="urn:schemas-upnp-org:device-1-0"><specVersion><major>1</major><minor>0</minor></specVersion>
+<device><deviceType>urn:schemas-upnp-org:device:Basic:1</deviceType>
+<friendlyName>{escape(self.name)}</friendlyName><manufacturer>LG Electronics</manufacturer>
+<modelName>{escape(self.model)}</modelName><UDN>{udn}</UDN>
+<serviceList><service><serviceType>{ST}</serviceType><serviceId>urn:lge-com:serviceId:webos-second-screen-3000-3001</serviceId>
+<SCPDURL>/webos-second-screen.xml</SCPDURL><controlURL>/</controlURL><eventSubURL></eventSubURL></service></serviceList>
+</device></root>"""
+        return web.Response(text=xml, content_type="text/xml")
+
+
+async def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--host", default="127.0.0.1", help="the address to serve on (default 127.0.0.1)")
+    ap.add_argument("--join", help="the interface address to hear SSDP multicast on")
+    ap.add_argument("--mac", default="02:00:00:00:00:20", help="the MAC Wake-on-LAN wakes")
+    ap.add_argument("--wol", action="store_true",
+                    help="listen for Wake-on-LAN on UDP 9 and 7 on every address (tv-emulator's network only)")
+    ap.add_argument("--pairing", choices=("accept", "deny"), default="accept",
+                    help="what the person at the TV does with the pairing prompt")
+    ap.add_argument("--name", default="[LG] webOS TV OLED55C1PVA")
+    ap.add_argument("--model", default="OLED55C1PVA")
+    args = ap.parse_args()
+    tv = LGTV(args)
+
+    app = web.Application()
+    app.router.add_get("/", tv.ssap)
+    app.router.add_get(tv.pointer_path, tv.pointer_socket)
+    tv.runner = web.AppRunner(app)
+    await tv.runner.setup()
+    await tv.serve()
+
+    control = web.Application()
+    control.router.add_get("/description.xml", tv.description)
+    add_sim_routes(control, tv, web)
+    control_runner = web.AppRunner(control)
+    await control_runner.setup()
+    await web.TCPSite(control_runner, args.host, DESCRIPTION_PORT).start()
+
+    usn = f"uuid:{uuid.uuid5(uuid.NAMESPACE_URL, 'lg-' + args.host)}"
+    tv.ssdp = await start_ssdp(args.host, args.join, [(ST, f"http://{args.host}:{DESCRIPTION_PORT}/description.xml", usn)],
+                               "WebOS/4.1.0 UPnP/1.0 webOSTV/1.0")
+    if args.wol:
+        await start_wol(args.mac, tv.wake_soon)
+    print(f"LG webOS simulator on {args.host}: SSAP 3000/3001, pointer socket, SSDP; state on :{DESCRIPTION_PORT}/_sim/state",
+          flush=True)
+    await until_stopped()
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass
