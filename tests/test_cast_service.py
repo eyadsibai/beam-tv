@@ -20,7 +20,8 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-_SANDBOX = tempfile.mkdtemp(prefix="beam-tests-")
+# Short: a Unix socket's path has room for 104 bytes on macOS, where $TMPDIR alone takes 50
+_SANDBOX = tempfile.mkdtemp(prefix="bcs-", dir="/tmp" if os.path.isdir("/tmp") else None)
 SANDBOX_ENV = {"XDG_CONFIG_HOME": os.path.join(_SANDBOX, "config"), "XDG_STATE_HOME": os.path.join(_SANDBOX, "state"),
                "XDG_RUNTIME_DIR": os.path.join(_SANDBOX, "run"), "XDG_CACHE_HOME": os.path.join(_SANDBOX, "cache")}
 os.makedirs(SANDBOX_ENV["XDG_RUNTIME_DIR"], mode=0o700)
@@ -82,7 +83,7 @@ class ServiceFromAnotherInstall(unittest.TestCase):
     """The client's side, against stand-in services."""
 
     def setUp(self):
-        self.dir = tempfile.mkdtemp(prefix="cast-sock-", dir=_SANDBOX)
+        self.dir = tempfile.mkdtemp(prefix="s-", dir=_SANDBOX)
         self.sock = os.path.join(self.dir, "control.sock")
         self.fake = os.path.join(self.dir, "fake.py")
         pathlib.Path(self.fake).write_text(FAKE)
@@ -208,7 +209,7 @@ class RealService(unittest.TestCase):
     """The real `cast daemon`, run from a copy of the install in a temporary folder, on a free port."""
 
     def setUp(self):
-        self.dir = tempfile.mkdtemp(prefix="cast-install-", dir=_SANDBOX)
+        self.dir = tempfile.mkdtemp(prefix="i-", dir=_SANDBOX)
         self.bin = os.path.join(self.dir, "inst", ".local", "bin")
         os.makedirs(self.bin)
         for tool in ("cast", "dlna"):
@@ -234,7 +235,9 @@ class RealService(unittest.TestCase):
     def cast(self, *args):
         r = subprocess.run([sys.executable, "-B", os.path.join(self.bin, "cast"), *args], env=self.env, check=False,
                            capture_output=True, text=True, timeout=60)
-        self.assertEqual(r.returncode, 0, r.stderr)
+        if r.returncode:
+            log = pathlib.Path(self.env["XDG_STATE_HOME"], "cast", "daemon.log")
+            self.fail(f"{r.stderr}\n{log.read_text() if log.exists() else 'no daemon.log'}")
         return r
 
     def pid(self):
