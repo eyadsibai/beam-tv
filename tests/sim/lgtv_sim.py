@@ -190,9 +190,13 @@ class LGTV:
         """Listen on 3000 and 3001, or on neither."""
         ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
         ctx.load_cert_chain(*self.cert)
-        self.sites = [web.TCPSite(self.runner, self.host, 3000), web.TCPSite(self.runner, self.host, 3001, ssl_context=ctx)]
+        self.sites = []
         try:
-            for site in self.sites:
+            for site in (web.TCPSite(self.runner, self.host, 3000),
+                         web.TCPSite(self.runner, self.host, 3001, ssl_context=ctx)):
+                # listed before start: start registers the site with the runner before it
+                # binds, so one that fails to bind still needs its stop; one never started mustn't
+                self.sites.append(site)
                 await site.start()
         except BaseException:
             await self.unserve()
