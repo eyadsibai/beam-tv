@@ -103,7 +103,10 @@ def _wait(send, what, timeout=None):
         result["ok"], result["response"] = ok, response
         done.set()
 
-    send(callback)
+    try:
+        send(callback)
+    except Exception as e:  # noqa: BLE001 - not connected (reconnecting), the controller gone, ...
+        raise CastError(f"the Cast device didn't take {what} ({e or type(e).__name__})") from None
     if not done.wait(timeout):
         raise CastError(f"the Cast device didn't answer {what} in {timeout}s")
     if not result["ok"]:
@@ -271,6 +274,8 @@ def handle(session, req):
         out = {"error": f"bad request ({e})"}
     except CastError as e:
         out = {"error": str(e)}
+    except Exception as e:  # noqa: BLE001 - pychromecast's own errors: answered, so the pipe lives on
+        out = {"error": f"the Cast device didn't {cmd} ({e or type(e).__name__})"}
     return {"id": req.get("id"), **({"ok": True} | out if "error" not in out else out)}
 
 

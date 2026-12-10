@@ -282,6 +282,30 @@ class HelperPipeAndCliTests(unittest.TestCase):
         self.assertEqual(replies[6], {"id": 5, "ok": True, "volume": 40, "muted": False})
         self.assertIn(("disconnect",), cc.calls)  # stdin closed: let go of the device
 
+    def test_pipe_lives_on_when_pychromecast_raises(self):
+        """A dropped connection makes pychromecast raise at once (NotConnected) rather than answer:
+        the request gets an error, and the pipe keeps the session for the next one."""
+        class NotConnected(Exception):
+            pass
+        cc = FakeChromecast()
+
+        def refuse(*a, **kw):
+            raise NotConnected("Chromecast is connecting...")
+        cc.media_controller.play_media = refuse
+        cc.media_controller.status = None  # and an unexpected shape where status is read
+        lines = [json.dumps({"id": 1, "cmd": "load", "url": "http://192.168.1.5:8765/file/t/a.mp4"}),
+                 json.dumps({"id": 2, "cmd": "status"}),
+                 json.dumps({"id": 3, "cmd": "volume", "level": 20})]
+        out = io.StringIO()
+        rc = chromecast.pipe("192.168.1.40", stdin=io.StringIO("\n".join(lines) + "\n"), stdout=out,
+                             connect_fn=lambda host: cc)
+        replies = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual(rc, 0)
+        self.assertIn("connecting", replies[1]["error"])
+        self.assertEqual(replies[1]["id"], 1)
+        self.assertEqual((replies[2]["id"], "error" in replies[2]), (2, True))
+        self.assertEqual(replies[3], {"id": 3, "ok": True, "volume": 20, "muted": False})
+
     def test_pipe_to_a_device_that_isnt_there(self):
         def gone(host):
             raise chromecast.CastError(f"can't reach the Cast device at {host}")
@@ -507,6 +531,10 @@ class CastServicePieceTests(unittest.TestCase):
     def test_srt_becomes_webvtt(self):
         srt = b"\xef\xbb\xbf1\r\n00:00:01,000 --> 00:00:02,500\r\nHello, there\r\n"
         self.assertEqual(cast_mod.srt_to_vtt(srt), b"WEBVTT\n\n1\n00:00:01.000 --> 00:00:02.500\nHello, there\n")
+        # A time with a comma in the dialogue is left as it is
+        line = b"1\n00:00:01,000 --> 00:00:02,500\nAt 10:30:00,5 of them\n"
+        self.assertEqual(cast_mod.srt_to_vtt(line),
+                         b"WEBVTT\n\n1\n00:00:01.000 --> 00:00:02.500\nAt 10:30:00,5 of them\n")
         self.assertEqual(cast_mod.srt_to_vtt(b"WEBVTT\n\nx"), b"WEBVTT\n\nx")
 
     def test_what_a_cast_device_plays_as_it_is(self):
@@ -522,7 +550,10 @@ class CastServicePieceTests(unittest.TestCase):
                                            (mkv, "a.mkv", "h264", "aac", "yuv420p", False),  # remuxed, not sent
                                            (mp4, "a.mp4", "hevc", "aac", "yuv420p", False),
                                            (mp4, "a.mp4", "h264", "ac3", "yuv420p", False),
-                                           (mp4, "a.mp4", "h264", "aac", "yuv420p10le", False)):
+                                           (mp4, "a.mp4", "h264", "aac", "yuv420p10le", False),
+                                           (mp4, "a.mp4", "h264", "aac", "yuv444p", False),  # High 4:4:4
+                                           (mp4, "a.mp4", "h264", "aac", "yuv422p", False),
+                                           (mp4, "a.mp4", "h264", "aac", "yuvj420p", True)):
             with self.subTest(path=path, v=v, a=a, pix=pix):
                 self.assertEqual(cast_mod.cast_direct_ok(info(fmt, v, a, pix), path)[0], want)
 
@@ -535,6 +566,10 @@ class CastServicePieceTests(unittest.TestCase):
         self.assertFalse(any("p010" in a or "main10" in a for a in plan["vargs"]))
         self.assertEqual(cast_mod.video_plan({"codec_name": "h264", "pix_fmt": "yuv420p"}, h264=True)["vargs"],
                          ["-c:v", "copy"])
+        with mock.patch.object(cast_mod, "hw_encoder", return_value=None):
+            h444 = {"codec_name": "h264", "pix_fmt": "yuv444p"}
+            self.assertIn("libx264", cast_mod.video_plan(h444, h264=True)["vargs"])  # a Cast device can't decode it
+            self.assertEqual(cast_mod.video_plan(h444)["vargs"], ["-c:v", "copy"])  # a DLNA TV: as before
         self.assertEqual(cast_mod.audio_args({"codec_name": "ac3"}, keep=cast_mod.CAST_AUDIO)[:2], ["-c:a", "aac"])
         cfg = {"inputs": [("/v/a.mkv", {})], "live": False, "mime": cast_mod.CAST_STREAM_MIME, **plan,
                "aargs": ["-c:a", "copy"]}

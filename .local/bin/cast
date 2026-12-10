@@ -93,6 +93,8 @@ TEXT_SUBS = {"subrip", "ass", "ssa", "webvtt", "mov_text", "text"}
 # What Google's Default Media Receiver plays as it is (every Chromecast; newer ones play more).
 CAST_DIRECT = {".mp4": ({"h264"}, {"aac", "mp3"}), ".m4v": ({"h264"}, {"aac", "mp3"}),
                ".mov": ({"h264"}, {"aac", "mp3"}), ".webm": ({"vp8", "vp9"}, {"opus", "vorbis"})}
+# The pixel formats a Cast device decodes: 8-bit 4:2:0 (not High 4:2:2 or 4:4:4, nor 10-bit)
+CAST_PIX = {"", "yuv420p", "yuvj420p", "nv12"}
 CAST_AUDIO = {"aac", "mp3"}  # audio copied into a converted MP4 stream as it is
 NO_CAST = ("", "0", "no", "off", "false", "dlna")  # cast= values that mean: use DLNA after all
 # What a Cast device plays, by the model it reports. The first Chromecasts and the Chromecast with
@@ -324,7 +326,7 @@ def cast_direct_ok(info, path):
         return False, v, a
     fmt = info.get("format", {}).get("format_name", "")
     ok = (fmt.startswith("mov,mp4") or fmt.startswith("matroska")) and v.get("codec_name") in rule[0] and \
-        "10" not in (v.get("pix_fmt") or "") and (a is None or a.get("codec_name") in rule[1])
+        (v.get("pix_fmt") or "") in CAST_PIX and (a is None or a.get("codec_name") in rule[1])
     return ok, v, a
 
 
@@ -389,10 +391,11 @@ def hw_encoder():
 
 def video_plan(v, force=False, h264=False, max_h=None, fps=None):
     """ffmpeg input/output video flags for the stream: copy H.264/HEVC as is, else GPU encode (with CPU fallback).
-    h264: H.264 only (for a Google Cast device: not every one plays HEVC), 8-bit, fit into 1920x1080
+    h264: H.264 only (for a Google Cast device: not every one plays HEVC), 8-bit 4:2:0, fit into 1920x1080
     (or a 16:9 frame max_h tall), portrait videos too. fps: cut the frame rate to that."""
     codec, pix = (v or {}).get("codec_name"), (v or {}).get("pix_fmt") or ""
-    if not force and (codec == "hevc" and not h264 or codec == "h264" and "10" not in pix):
+    if not force and (codec == "hevc" and not h264 or codec == "h264" and "10" not in pix
+                      and (not h264 or pix in CAST_PIX)):
         return {"pre": [], "vargs": ["-c:v", "copy"], "fallback": None}
     box = scale_into(min(max_h or 1080, 1080)) if h264 else None
     if box and fps:
@@ -437,7 +440,8 @@ def srt_to_vtt(data):
     text = data.decode("utf-8-sig", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
     if text.lstrip().startswith("WEBVTT"):
         return text.encode()
-    text = re.sub(r"(\d{1,2}:\d\d:\d\d),(\d{1,3})", r"\1.\2", text)
+    # Only on the timing lines: a comma in the dialogue ("at 10:30:00,5 of them") stays
+    text = re.sub(r"(?m)^.*-->.*$", lambda m: re.sub(r"(\d{1,2}:\d\d:\d\d),(\d{1,3})", r"\1.\2", m[0]), text)
     return ("WEBVTT\n\n" + text).encode()
 
 
