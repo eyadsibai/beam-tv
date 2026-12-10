@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MCP = ROOT / ".local" / "share" / "beam" / "mcp.py"
@@ -29,11 +30,17 @@ import json, os, sys
 args = sys.argv[1:]
 with open(os.environ["STUB_LOG"], "a") as f:
     f.write(json.dumps(args) + "\n")
+if args[:2] == ["-t", "gone"]:
+    print("beam: no TV called 'gone' (known: living_room, bedroom)", file=sys.stderr)
+    sys.exit(2)
+if args == ["tvs", "--json"] and os.path.exists(os.environ["STUB_LOG"] + ".slow"):
+    import time; time.sleep(60)
 while args[:1] in (["-t"], ["-s"]):
     args = args[2:]
 if args == ["tvs", "--json"]:
     print(json.dumps([{"name": "living_room", "kind": "lg", "host": "192.0.2.20", "current": True},
-                      {"name": "bedroom", "kind": "androidtv", "host": "192.0.2.30", "current": False}]))
+                      {"name": "bedroom", "kind": "androidtv", "host": "192.0.2.30", "current": False},
+                      {"name": "a" * 65, "kind": "dlna", "host": "192.0.2.40", "current": False}]))
 elif args == ["speakers", "--json"]:
     print(json.dumps([{"name": "arc", "host": "192.0.2.50"}]))
 elif args == ["scenes"]:
@@ -221,7 +228,15 @@ class StubBeamTests(Scratch):
                      "params": {"_meta": {**MODERN_META, "io.modelcontextprotocol/protocolVersion": "1900-01-01"}}})
         err = self.c.recv()["error"]
         self.assertEqual(err["code"], -32022)
-        self.assertEqual(err["data"], {"supported": ["2026-07-28"], "requested": "1900-01-01"})
+        self.assertEqual(err["data"], {"supported": ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26",
+                                                     "2024-11-05"], "requested": "1900-01-01"})
+        # a client that picks a legacy version from that list and sends it in _meta is served
+        self.c.next_id += 1
+        self.c.send({"jsonrpc": "2.0", "id": self.c.next_id, "method": "tools/list",
+                     "params": {"_meta": {**MODERN_META, "io.modelcontextprotocol/protocolVersion": "2025-11-25"}}})
+        r = self.c.recv()["result"]
+        self.assertIn("tools", r)
+        self.assertNotIn("resultType", r)
 
     def test_a_modern_request_without_capabilities_is_invalid_params(self):
         self.c.next_id += 1
@@ -283,7 +298,7 @@ class StubBeamTests(Scratch):
                 s = t["inputSchema"]
                 self.assertEqual(s["type"], "object")
                 self.assertIs(s["additionalProperties"], False)
-                if name not in ("list_tvs", "list_speakers"):
+                if name not in ("list_tvs", "list_speakers", "cast_control"):
                     self.assertEqual(s["properties"]["tv"]["type"], "string")
                 for req in s.get("required", []):
                     self.assertIn(req, s["properties"])
@@ -332,7 +347,7 @@ class StubBeamTests(Scratch):
             ("type_text", {"text": "dune part two"}, [b, "tv", "type", "dune part two"]),
             ("type_text", {"text": "dune", "enter": True}, [b, "tv", "type", "--enter", "dune"]),
             ("run_scene", {"name": "movie"}, [b, "movie"]),
-            ("cast", {"source": str(video)}, [b, "cast", str(video)]),
+            ("cast", {"source": str(video)}, [b, "cast", os.path.realpath(video)]),
             ("cast", {"source": "https://example.com/v?a=1&b=2"}, [b, "cast", "https://example.com/v?a=1&b=2"]),
             ("cast_control", {"action": "pause"}, [b, "cast", "pause"]),
             ("cast_control", {"action": "next"}, [b, "cast", "next"]),
@@ -414,6 +429,8 @@ class StubBeamTests(Scratch):
             ("type_text", {"text": "x" * 301}, "text must be"),
             ("run_scene", {"name": "party"}, "no scene called 'party'"),
             ("run_scene", {"name": "status"}, "no scene called 'status'"),
+            ("run_scene", {"name": "mcp"}, "no scene called 'mcp'"),
+            ("cast_control", {"action": "pause", "tv": "bedroom"}, "unknown argument 'tv'"),
             ("run_scene", {"name": "../movie"}, "name isn't a valid value"),
             ("run_scene", {"name": "-t"}, "name isn't a valid value"),
             ("cast", {"source": "film.mkv"}, "absolute path"),
@@ -431,7 +448,8 @@ class StubBeamTests(Scratch):
             ("youtube_search", {"query": "--exec"}, "can't start with '-'"),
             ("youtube_search", {"query": "a", "limit": 0}, "limit must be 1 to 15"),
             ("youtube_play", {"video": "short"}, "11-character"),
-            ("youtube_play", {"video": "-dQw4w9WgXc"}, "11-character"),
+            ("youtube_play", {"video": "--help"}, "11-character"),
+            ("youtube_play", {"video": "-dQw4w9WgXcQ"}, "11-character"),
             ("youtube_play", {"video": "https://evil.example/watch?v=dQw4w9WgXcQ"}, "11-character"),
             ("youtube_play", {"video": "http://youtube.com/watch?v=dQw4w9WgXcQ"}, "11-character"),
         ]
@@ -440,7 +458,7 @@ class StubBeamTests(Scratch):
                 self.rejected(name, args, says)
         # a link to a regular file is fine: it's cast by the path given
         self.ok("cast", {"source": str(self.root / "link.mkv")})
-        self.assertEqual(self.last_call(), ["cast", str(self.root / "link.mkv")])
+        self.assertEqual(self.last_call(), ["cast", os.path.realpath(video)])
 
     def test_only_json_rpc_goes_to_stdout(self):
         self.ok("status")
@@ -493,6 +511,110 @@ class StubBeamTests(Scratch):
         self.c.send({"jsonrpc": "2.0", "id": 77, "method": "tools/call", "params": {"name": "status"}})
         self.assertFalse(self.c.recv()["result"]["isError"])
 
+    def test_cast_gets_the_file_that_was_checked(self):
+        # media -> real/sub, so media/../clip.mkv is real/clip.mkv, not the clip.mkv beside media
+        real = self.root / "real"
+        (real / "sub").mkdir(parents=True)
+        (real / "clip.mkv").write_bytes(b"x")
+        (self.root / "clip.mkv").write_bytes(b"decoy")
+        os.symlink(real / "sub", self.root / "media")
+        self.ok("cast", {"source": f"{self.root}/media/../clip.mkv"})
+        self.assertEqual(self.last_call(), ["cast", os.path.realpath(real / "clip.mkv")])
+        # a link to something that isn't a video is checked as what it points to
+        (self.root / "key").write_text("secret")
+        os.symlink(self.root / "key", self.root / "key.mkv")
+        self.rejected("cast", {"source": str(self.root / "key.mkv")}, "not a video file")
+
+    def test_a_youtube_id_starting_with_a_dash_goes_as_a_link(self):
+        self.ok("youtube_play", {"video": "-dQw4w9WgXc"})
+        self.assertEqual(self.last_call(), ["tv", "youtube", "https://www.youtube.com/watch?v=-dQw4w9WgXc"])
+
+    def test_tv_names_list_tvs_returns_are_accepted(self):
+        self.ok("status", {"tv": "a" * 65})
+        self.assertEqual(self.last_call(), ["-t", "a" * 65, "status", "--json"])
+
+    def test_cast_control_has_no_tv(self):
+        tools = {t["name"]: t for t in self.c.request("tools/list")["result"]["tools"]}
+        self.assertNotIn("tv", tools["cast_control"]["inputSchema"]["properties"])
+        self.ok("cast_control", {"action": "pause"})
+        self.assertEqual(self.last_call(), ["cast", "pause"])
+
+    def test_json_nested_too_deep_is_a_parse_error_and_the_session_goes_on(self):
+        self.c.write(b"[" * 200000 + b"]" * 200000 + b"\n")
+        msg = self.c.recv()
+        self.assertEqual(msg["error"]["code"], -32700)
+        self.assertIsNone(msg["id"])
+        self.assertEqual(self.c.request("ping")["result"], {})
+
+    def test_an_id_with_a_lone_surrogate_still_gets_its_reply(self):
+        self.c.write(b'{"jsonrpc":"2.0","id":"a\\ud800b","method":"ping"}\n')
+        msg = self.c.recv()
+        self.assertEqual(msg["id"], "a\ud800b")
+        self.assertEqual(msg["result"], {})
+        # and ordinary Unicode ids come back as they were
+        self.c.send({"jsonrpc": "2.0", "id": "télé 📺", "method": "ping"})
+        self.assertEqual(self.c.recv()["id"], "télé 📺")
+
+    def wait_for(self, argv, count=1):
+        deadline = time.monotonic() + 20
+        while self.calls().count(argv) < count:
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.05)
+
+    def slow_scenes(self):
+        self.stub("beam", STUB_BEAM.replace("{python}", sys.executable).replace(
+            'else:\n    print("ok: "', 'elif args == ["movie"]:\n    import time; time.sleep(60)\nelse:\n    print("ok: "'))
+
+    def test_at_most_four_calls_run_at_once(self):
+        self.slow_scenes()
+        for i in range(mcp.MAX_CALLS):
+            self.c.send({"jsonrpc": "2.0", "id": f"s{i}", "method": "tools/call",
+                         "params": {"name": "run_scene", "arguments": {"name": "movie"}}})
+        self.wait_for(["movie"], mcp.MAX_CALLS)
+        r = self.c.call("status")
+        self.assertTrue(r["isError"])
+        self.assertIn("busy", r["content"][0]["text"])
+        self.assertEqual(self.c.request("ping")["result"], {})   # the reader isn't blocked
+        for i in range(mcp.MAX_CALLS):
+            self.c.send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": f"s{i}"}})
+        deadline = time.monotonic() + 20
+        while True:   # once the cancelled ones have ended, calls run again
+            r = self.c.call("status")
+            if not r["isError"]:
+                break
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.2)
+
+    def test_a_cancel_stops_the_tv_lookup_too(self):
+        flag = pathlib.Path(str(self.log) + ".slow")
+        flag.touch()
+        self.c.send({"jsonrpc": "2.0", "id": 5, "method": "tools/call",
+                     "params": {"name": "status", "arguments": {"tv": "bedroom"}}})
+        self.wait_for(["tvs", "--json"])
+        self.c.send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 5}})
+        flag.unlink()
+        # the lookup was stopped, so the call is over well before the lookup's 15 s timeout:
+        # the same id can be used again
+        deadline = time.monotonic() + 8
+        while True:
+            self.c.send({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "status"}})
+            msg = self.c.recv()
+            if "result" in msg:
+                self.assertFalse(msg["result"]["isError"])
+                break
+            self.assertEqual(msg["error"]["code"], -32600)   # still in use
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.2)
+        self.assertNotIn(["-t", "bedroom", "status", "--json"], self.calls())
+
+    def test_a_call_that_cant_get_a_thread_frees_its_slot(self):
+        server = mcp.Server(mcp.Beam(beam=str(self.beam)), open(os.devnull, "wb"))
+        self.addCleanup(server.out.close)
+        with unittest.mock.patch.object(mcp.threading.Thread, "start", side_effect=RuntimeError):
+            with self.assertRaises(mcp.RpcError):
+                server.start_call(1, {"name": "status", "arguments": {}}, None)
+        self.assertEqual(server.inflight, set())
+
     def test_the_server_exits_when_stdin_closes(self):
         self.c.close()
         self.assertEqual(self.c.p.returncode, 0)
@@ -509,6 +631,19 @@ class BeamPinTests(Scratch):
         self.assertEqual(json.loads(log.read_text().splitlines()[-1]), ["-t", "bedroom", "-s", "arc", "vol", "up"])
         self.assertFalse(c.call("volume", {"action": "up", "tv": "living_room"})["isError"])
         self.assertEqual(json.loads(log.read_text().splitlines()[-1]), ["-t", "living_room", "-s", "arc", "vol", "up"])
+
+    def test_a_tv_named_in_the_call_beats_a_pin_that_is_gone(self):
+        log = self.root / "beam-calls"
+        self.env["STUB_LOG"] = str(log)
+        self.beam = self.stub("beam", STUB_BEAM.replace("{python}", sys.executable))
+        c = self.client("--tv", "gone")
+        self.addCleanup(c.close)
+        r = c.call("status")   # the pin alone: beam says what's wrong
+        self.assertTrue(r["isError"])
+        self.assertIn("no TV called 'gone'", r["content"][0]["text"])
+        r = c.call("status", {"tv": "bedroom"})
+        self.assertFalse(r["isError"], r)
+        self.assertEqual(json.loads(log.read_text().splitlines()[-1]), ["-t", "bedroom", "status", "--json"])
 
 
 class RealBeamTests(Scratch):
