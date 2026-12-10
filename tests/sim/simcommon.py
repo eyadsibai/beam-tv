@@ -122,7 +122,10 @@ def add_sim_routes(app, sim, web):
             changes = await request.json()
         except ValueError:
             return web.json_response({"error": "send a JSON object"}, status=400)
-        await sim.set(changes)
+        try:
+            await sim.set(changes)
+        except (ValueError, TypeError) as e:  # a value the simulator can't take
+            return web.json_response({"error": str(e)}, status=400)
         return web.json_response(sim.state())
 
     app.router.add_get("/_sim/state", state)

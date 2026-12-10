@@ -10,23 +10,37 @@
 It serves what LG's phone apps and lgtv talk to:
 - SSAP over WebSocket on 3000 (ws) and 3001 (wss, self-signed): the register handshake
   with a pairing PROMPT that issues a client-key, then requests and subscriptions to
-  ssap:// URIs (volume, power, apps, inputs, toasts, the keyboard, media keys);
+  ssap:// URIs (volume, power, apps, inputs, toasts, the keyboard, media keys), and the
+  read-only ones a real TV answers (audio/getStatus, getSoundOutput, system/getSystemInfo,
+  api/getServiceList; getCurrentSWInformation is refused with a 401, as current firmware does);
 - the pointer input socket getPointerInputSocket hands out (button, move, click, scroll);
 - SSDP answers for urn:lge-com:service:webos-second-screen:1 and a device description;
+- screenshots: ssap://tv/executeOneShot answers an imageUri on port 3000, a 960x540 JPEG;
 - Wake-on-LAN: off (ssap://system/turnOff) closes 3000/3001 until a magic packet for --mac.
-And for tests, on port 1817: GET /_sim/state and POST /_sim/set (see simcommon.py).
+And for tests, on port 1817: GET /_sim/state and POST /_sim/set (see simcommon.py). Besides
+the state it shows, /_sim/set takes:
+  {"screenshot": [r, g, b]}       the screen, a 960x540 JPEG of that colour
+  {"screenshot": "<base64>"}      the screen, an image file of your own (JPEG or PNG)
+  {"stall_handshakes": N}         the next N WebSocket handshakes (SSAP or the pointer
+                                  socket) are accepted but never answered, as a real TV
+                                  now and then drops one
+  {"sound_output": "external_arc"}  where the sound goes (getSoundOutput, volumeStatus)
 
 The message shapes follow the client libraries that implement this protocol against real
 TVs, and their captured responses: aiowebostv (github.com/home-assistant-libs/aiowebostv),
 pywebostv (github.com/supersaiyanmode/PyWebOSTV) and LGWebOSRemote
-(github.com/klattimer/LGWebOSRemote). This tests Beam's side of the protocol; it isn't
+(github.com/klattimer/LGWebOSRemote), and were checked against a real webOS TV's replies
+(#91; the values here are generic). This tests Beam's side of the protocol; it isn't
 LG's firmware.
 """
 import argparse
 import asyncio
+import base64
+import binascii
 import json
 import secrets
 import ssl
+import struct
 import sys
 import uuid
 from pathlib import Path
@@ -52,6 +66,10 @@ SYSTEM_APPS = [
     ("com.webos.app.mediadiscovery", "Media Player"),
 ]
 HOME = "com.webos.app.home"
+SCREEN = (24, 32, 48)  # the default screenshot's colour: a dark launcher, not black (black is protected video)
+# What ssap://api/getServiceList names on a real TV, each at version 1
+SERVICES = ["api", "audio", "config", "externalpq", "media.controls", "media.viewer", "pairing", "settings",
+            "system", "system.launcher", "system.notifications", "timer", "tv", "user", "webapp"]
 # id, label, connected, hdmiPlugIn, CEC devices on it. As on real firmware, `connected`
 # isn't "a cable is in": HDMI_1 has a device plugged in and its label renamed, yet reports
 # connected: false (it follows the signal, not the cable)
@@ -59,6 +77,72 @@ INPUTS = [
     ("HDMI_1", "Game Console", False, True, 1), ("HDMI_2", "PC", True, True, 0),
     ("HDMI_3", "HDMI 3", False, False, 0), ("HDMI_4", "HDMI 4", False, False, 0),
 ]
+
+
+def solid_jpeg(rgb, width=960, height=540):
+    """A baseline JPEG of one colour, made without an image library: every 8x8 block of each
+    YCbCr component is flat, so it's a DC value and an end-of-block, and after the first
+    block each DC difference is 0."""
+    r, g, b = (max(0, min(255, int(c))) for c in rgb)
+    ycc = (0.299 * r + 0.587 * g + 0.114 * b,
+           -0.168736 * r - 0.331264 * g + 0.5 * b + 128,
+           0.5 * r - 0.418688 * g - 0.081312 * b + 128)
+    dcs = [round(8 * (v - 128)) for v in ycc]   # a flat block's DC coefficient, quantised by 1
+    # Huffman tables: DC categories 0-11 (the standard luminance table), AC only end-of-block
+    dc_bits = [0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0]
+    dc_vals = list(range(12))
+    codes, code, k = {}, 0, 0
+    for length, n in enumerate(dc_bits, 1):
+        for _ in range(n):
+            codes[dc_vals[k]] = (code, length)
+            code, k = code + 1, k + 1
+        code <<= 1
+    out, acc, nbits = bytearray(), 0, 0
+
+    def put(value, length):
+        nonlocal acc, nbits
+        acc, nbits = (acc << length) | (value & ((1 << length) - 1)), nbits + length
+        while nbits >= 8:
+            nbits -= 8
+            byte = (acc >> nbits) & 0xFF
+            out.append(byte)
+            if byte == 0xFF:
+                out.append(0)   # byte stuffing
+        acc &= (1 << nbits) - 1
+
+    prev = [0, 0, 0]
+    for _ in range(((width + 7) // 8) * ((height + 7) // 8)):
+        for c in range(3):
+            diff, prev[c] = dcs[c] - prev[c], dcs[c]
+            cat = abs(diff).bit_length()
+            put(*codes[cat])
+            if cat:
+                put(diff if diff > 0 else diff + (1 << cat) - 1, cat)
+            put(0, 1)   # end of block: the AC table's only code, "0"
+    if nbits:
+        put(0x7F, 8 - nbits)   # pad with 1s
+
+    def seg(marker, body):
+        return struct.pack(">BBH", 0xFF, marker, len(body) + 2) + body
+
+    comps = b"".join(bytes((i, 0x11, 0)) for i in (1, 2, 3))
+    return (b"\xff\xd8"
+            + seg(0xE0, b"JFIF\0\x01\x01\0\0\x01\0\x01\0\0")
+            + seg(0xDB, b"\0" + b"\x01" * 64)
+            + seg(0xC0, struct.pack(">BHHB", 8, height, width, 3) + comps)
+            + seg(0xC4, b"\x00" + bytes(dc_bits) + bytes(dc_vals))
+            + seg(0xC4, b"\x10" + bytes([1] + [0] * 15) + b"\x00")
+            + seg(0xDA, b"\x03" + b"".join(bytes((i, 0x00)) for i in (1, 2, 3)) + b"\x00\x3f\x00")
+            + bytes(out) + b"\xff\xd9")
+
+
+def image_type(data):
+    """The content type of a JPEG or PNG, or None."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    return None
 
 
 def response(mid, payload):
@@ -75,6 +159,7 @@ class LGTV:
         self.name, self.model = args.name, args.model
         self.power = "Active"           # Active | Screen Off | off (ports closed)
         self.volume, self.muted = 12, False
+        self.sound_output = "tv_speaker"  # or external_arc, external_optical, bt_soundbar, ...
         self.app = "com.webos.app.livetv"
         self.inputs = {i: {"connected": c, "hdmiPlugIn": plugged} for i, _, c, plugged, _ in INPUTS}
         self.power_lock = asyncio.Lock()  # turning off and waking never overlap
@@ -85,6 +170,11 @@ class LGTV:
         self.registrations = 0
         self.prompts = 0
         self.pointer_path = f"/resources/{secrets.token_hex(20)}/netinput.pointer.sock"
+        self.screen = solid_jpeg(SCREEN)  # what executeOneShot captures
+        self.captures = []              # the imageUri paths handed out, newest last
+        self.shots, self.fetches = 0, 0  # executeOneShot calls; images fetched from imageUri
+        self.stall_handshakes = 0       # how many WebSocket handshakes to leave unanswered
+        self.stalled = 0                # how many were
         self.sockets = set()            # open WebSockets, closed when the TV turns off
         self.subscriptions = []         # (ws, id, uri)
         self.sites = []
@@ -97,9 +187,18 @@ class LGTV:
                 "keyboard": self.keyboard, "text": self.text, "keys": self.keys, "pointer": self.pointer,
                 "toasts": self.toasts, "launches": self.launches, "media": self.media,
                 "paired": len(self.client_keys), "prompts": self.prompts, "registrations": self.registrations,
-                "pairing": self.pairing, "mac": self.mac, "inputs": self.inputs}
+                "pairing": self.pairing, "mac": self.mac, "inputs": self.inputs, "sound_output": self.sound_output,
+                "shots": self.shots, "fetches": self.fetches, "stall_handshakes": self.stall_handshakes,
+                "stalled": self.stalled}
 
     async def set(self, changes):
+        # the ones a bad value refuses (ValueError: /_sim/set answers 400), before anything changes
+        stall = max(0, int(changes["stall_handshakes"])) if "stall_handshakes" in changes else None
+        screen = self.screen_from(changes["screenshot"]) if "screenshot" in changes else None
+        if stall is not None:
+            self.stall_handshakes = stall
+        if screen is not None:
+            self.screen = screen
         for k in ("pairing", "volume", "muted", "text"):
             if k in changes:
                 setattr(self, k, changes[k])
@@ -109,6 +208,9 @@ class LGTV:
         for i, flags in (changes.get("inputs") or {}).items():  # {"HDMI_1": {"connected": true}}
             if i in self.inputs:
                 self.inputs[i].update({k: bool(v) for k, v in flags.items() if k in ("connected", "hdmiPlugIn")})
+        if "sound_output" in changes:
+            self.sound_output = str(changes["sound_output"])
+            await self.notify_volume()
         if "keyboard" in changes:
             self.keyboard = bool(changes["keyboard"])
             await self.notify("ssap://com.webos.service.ime/registerRemoteKeyboard")
@@ -122,6 +224,21 @@ class LGTV:
             self.client_keys.clear()
         if changes.get("clear"):
             self.keys, self.pointer, self.toasts, self.launches, self.media = [], [], [], [], []
+            self.shots = self.fetches = self.stalled = 0
+
+    @staticmethod
+    def screen_from(value):
+        """The screenshot /_sim/set asked for: [r, g, b], or a base64 JPEG or PNG."""
+        if isinstance(value, list) and len(value) == 3:
+            return solid_jpeg(value)
+        if isinstance(value, str):
+            try:
+                data = base64.b64decode(value, validate=True)
+            except (binascii.Error, ValueError):
+                data = b""
+            if image_type(data):
+                return data
+        raise ValueError('screenshot: [r, g, b] or a base64 JPEG or PNG')
 
     # ----- what subscribers hear -----
 
@@ -136,16 +253,27 @@ class LGTV:
                                       "surroundingTextLength": len(self.text)}}
         if uri == "ssap://audio/getVolume":
             return self.volume_status()
+        if uri == "ssap://audio/getStatus":
+            # the older call: the same volumeStatus, and also volume and mute (not muted) on top
+            return {**self.volume_status(), "callerId": "com.webos.service.apiadapter",
+                    "volume": self.volume, "mute": self.muted}
+        if uri == "ssap://com.webos.service.apiadapter/audio/getSoundOutput":
+            return {"soundOutput": self.sound_output}
         return None
 
     def volume_status(self):
         # webOS 5 and later; older TVs answered {"volume", "muted"} at the top level
         return {"callerId": "secondscreen.client", "volumeStatus": {
             "activeStatus": True, "adjustVolume": True, "maxVolume": 100, "muteStatus": self.muted,
-            "volume": self.volume, "mode": "normal", "soundOutput": "tv_speaker"}}
+            "volume": self.volume, "mode": "normal", "soundOutput": self.sound_output}}
 
-    async def notify(self, uri):
-        payload = self.payload_for(uri)
+    async def notify_volume(self):
+        for uri in ("ssap://audio/getVolume", "ssap://audio/getStatus",
+                    "ssap://com.webos.service.apiadapter/audio/getSoundOutput"):
+            await self.notify(uri)
+
+    async def notify(self, uri, payload=None):
+        payload = payload or self.payload_for(uri)
         for ws, mid, sub_uri in list(self.subscriptions):
             if sub_uri == uri and not ws.closed:
                 await ws.send_json(response(mid, {"subscribed": True, **payload}))
@@ -157,12 +285,18 @@ class LGTV:
 
     async def set_volume(self, v):
         self.volume = max(0, min(100, int(v)))
-        await self.notify("ssap://audio/getVolume")
+        await self.notify_volume()
 
     # ----- power -----
 
     async def turn_off(self):
         async with self.power_lock:
+            if self.power == "off":
+                return
+            # What a real TV's power subscribers hear on the way down
+            power = "ssap://com.webos.service.tvpower/power/getPowerState"
+            await self.notify(power, {"state": "Active", "processing": "Request Power Off"})
+            await self.notify(power, {"state": "Active Standby"})
             self.power = "off"
             if self.ssdp:
                 self.ssdp.enabled = False
@@ -209,9 +343,29 @@ class LGTV:
 
     # ----- SSAP -----
 
+    async def stall(self, request):
+        """If a stall is asked for, take this handshake and never answer it: wait until the
+        client gives up and hangs up (or a minute passes), then drop the connection."""
+        if self.stall_handshakes <= 0:
+            return False
+        self.stall_handshakes -= 1
+        self.stalled += 1
+        loop = asyncio.get_running_loop()
+        end = loop.time() + 60
+        while loop.time() < end and self.power != "off":
+            transport = request.transport
+            if transport is None or transport.is_closing():
+                break
+            await asyncio.sleep(0.1)
+        if request.transport is not None:
+            request.transport.abort()
+        return True
+
     async def ssap(self, request):
         if self.power == "off":
             raise web.HTTPServiceUnavailable()
+        if await self.stall(request):
+            return web.Response(status=408)
         ws = web.WebSocketResponse(max_msg_size=0)
         await ws.prepare(request)
         self.sockets.add(ws)
@@ -275,8 +429,9 @@ class LGTV:
                                 "payload": {"returnValue": False, "errorCode": code, "errorText": text}})
 
         app_ids = {a for a, _ in LAUNCH_POINTS + SYSTEM_APPS}
-        if uri == "ssap://audio/getVolume":
-            return await ok(**self.volume_status())
+        if uri in ("ssap://audio/getVolume", "ssap://audio/getStatus",
+                   "ssap://com.webos.service.apiadapter/audio/getSoundOutput"):
+            return await ok(**self.payload_for(uri))
         if uri == "ssap://audio/setVolume":
             await self.set_volume(p.get("volume", self.volume))
             return await ok()
@@ -285,7 +440,7 @@ class LGTV:
             return await ok()
         if uri == "ssap://audio/setMute":
             self.muted = bool(p.get("mute"))
-            await self.notify("ssap://audio/getVolume")
+            await self.notify_volume()
             return await ok()
         if uri == "ssap://com.webos.service.tvpower/power/getPowerState":
             return await ok(state=self.power)
@@ -301,9 +456,8 @@ class LGTV:
         if uri == "ssap://com.webos.applicationManager/getForegroundAppInfo":
             return await ok(appId=self.app, processId="", windowId="")
         if uri == "ssap://com.webos.applicationManager/listLaunchPoints":
-            return await ok(subscribed=False, launchPoints=[
-                {"id": a, "title": t, "launchPointId": f"{a}_default", "removable": a.startswith(("you", "net", "ama", "cdp"))}
-                for a, t in LAUNCH_POINTS])
+            return await ok(subscribed=False, caseDetail={"change": []},
+                            launchPoints=[self.launch_point(n, a, t) for n, (a, t) in enumerate(LAUNCH_POINTS)])
         if uri == "ssap://com.webos.applicationManager/listApps":
             system = {a for a, _ in SYSTEM_APPS} | {"com.webos.app.browser"}
             return await ok(subscribed=False, apps=[
@@ -326,6 +480,20 @@ class LGTV:
             self.launches.append({"id": "com.webos.app.browser", "params": {"target": p.get("target")}})
             await self.foreground("com.webos.app.browser")
             return await ok(id="com.webos.app.browser", sessionId=secrets.token_urlsafe(12))
+        if uri == "ssap://tv/executeOneShot":
+            self.shots += 1
+            path = f"/resources/{secrets.token_hex(20)}/capture.jpg"
+            self.captures = [*self.captures[-9:], path]
+            return await ok(imageUri=f"http://{self.host}:3000{path}")
+        if uri == "ssap://system/getSystemInfo":
+            return await ok(features={"dvr": False}, receiverType="dvb", modelName=self.model,
+                            serialNumber="SIM000000000", programMode=False)
+        if uri == "ssap://api/getServiceList":
+            return await ok(services=[{"name": n, "version": 1} for n in SERVICES])
+        if uri == "ssap://com.webos.service.update/getCurrentSWInformation":
+            # Firmware now refuses this to third-party clients, READ_UPDATE_INFO or not
+            await ws.send_json(error(mid, "401 insufficient permissions"))
+            return None
         if uri == "ssap://tv/getExternalInputList":
             return await ok(devices=[self.input_device(n, i, label, cec) for n, (i, label, _, _, cec) in enumerate(INPUTS)])
         if uri == "ssap://tv/switchInput":
@@ -354,6 +522,25 @@ class LGTV:
         await ws.send_json(error(mid, "404 no such service or method"))
         return None
 
+    def launch_point(self, n, a, title):
+        """One listLaunchPoints entry, with the fields real firmware sends (generic values)."""
+        res = f"http://{self.host}:3000/resources/apps/{a}"
+        system = a.startswith("com.webos.")
+        return {"id": a, "title": title, "launchPointId": f"{a}_default", "removable": not system,
+                "systemApp": system, "relaunch": False, "unmovable": False, "lptype": "default", "params": {},
+                "icon": f"{res}/icon.png", "largeIcon": f"{res}/largeIcon.png",
+                "mediumLargeIcon": f"{res}/mediumLargeIcon.png", "extraLargeIcon": f"{res}/extraLargeIcon.png",
+                "bgImage": f"{res}/bg.png", "bgImages": [], "bgColor": "#202020", "iconColor": "#202020",
+                "miniicon": f"{res}/miniicon.png", "favicon": "", "imageForRecents": "", "userData": "",
+                "appDescription": "", "tileSize": "normal", "installTime": 1700000000 + n * 86400}
+
+    async def capture(self, request):
+        """The image an executeOneShot imageUri points at."""
+        if self.power == "off" or request.path not in self.captures:
+            raise web.HTTPNotFound()
+        self.fetches += 1
+        return web.Response(body=self.screen, content_type=image_type(self.screen))
+
     def input_device(self, n, i, label, cec):
         """One getExternalInputList device, with the fields real firmware sends."""
         state = self.inputs[i]
@@ -372,6 +559,8 @@ class LGTV:
     async def pointer_socket(self, request):
         if self.power == "off":
             raise web.HTTPServiceUnavailable()
+        if await self.stall(request):
+            return web.Response(status=408)
         ws = web.WebSocketResponse()
         await ws.prepare(request)
         self.sockets.add(ws)
@@ -388,6 +577,7 @@ class LGTV:
                         await self.set_volume(self.volume + (1 if name == "VOLUMEUP" else -1))
                     elif name == "MUTE":
                         self.muted = not self.muted
+                        await self.notify_volume()
                     elif name == "HOME":
                         await self.foreground("com.webos.app.home")
                 else:
@@ -428,6 +618,7 @@ async def main():
     app = web.Application()
     app.router.add_get("/", tv.ssap)
     app.router.add_get(tv.pointer_path, tv.pointer_socket)
+    app.router.add_get("/resources/{token}/capture.jpg", tv.capture)
     tv.runner = web.AppRunner(app)
     await tv.runner.setup()
     await tv.serve()
