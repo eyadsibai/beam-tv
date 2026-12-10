@@ -87,9 +87,12 @@ class LGTV:
                 "pairing": self.pairing, "mac": self.mac}
 
     async def set(self, changes):
-        for k in ("pairing", "volume", "muted", "text", "name", "model"):
+        for k in ("pairing", "volume", "muted", "text"):
             if k in changes:
                 setattr(self, k, changes[k])
+        for k in ("name", "model"):  # text in the description XML
+            if k in changes:
+                setattr(self, k, str(changes[k]))
         if "keyboard" in changes:
             self.keyboard = bool(changes["keyboard"])
             await self.notify("ssap://com.webos.service.ime/registerRemoteKeyboard")
