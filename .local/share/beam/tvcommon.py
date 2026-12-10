@@ -24,6 +24,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import urllib.parse
 import urllib.request
 from xml.sax.saxutils import escape
@@ -326,17 +327,31 @@ def _require_editable(*keys):
                              "and sets this; edit it there")
 
 
+_lock_held = threading.local()
+
+
 @contextlib.contextmanager
 def _locked():
     """Hold Beam's settings lock while a file is read, changed and written back. It lives in
-    the state folder, not beside the config, which may be in someone's dotfiles."""
+    the state folder, not beside the config, which may be in someone's dotfiles. A thread
+    that holds it already just goes on (flock would wait on itself), so a whole update can
+    hold it around the writes inside."""
+    if getattr(_lock_held, "depth", 0):
+        _lock_held.depth += 1
+        try:
+            yield
+        finally:
+            _lock_held.depth -= 1
+        return
     d = learned_file().parent
     d.mkdir(parents=True, exist_ok=True)
     with open(d / "settings.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        _lock_held.depth = 1
         try:
             yield
         finally:
+            _lock_held.depth = 0
             fcntl.flock(lock, fcntl.LOCK_UN)
 
 
@@ -476,15 +491,24 @@ def link_sonos(tv_name, sonos_name):
 
 
 def tv_conf(kind):
-    """The current TV's {"name", "host", "mac"} (and an Android TV's "api_port" and
-    "pair_port", when set) when it is a `kind` TV, else {}."""
+    """The current TV's {"name", "host", "mac"} when it is a `kind` TV, else {}. An Android
+    TV also has "api_port" and "pair_port" when set, and, set up for network debugging,
+    "adb" (1) and maybe "adbport"."""
     try:
         tv = resolve_tv()
     except LookupError:
         return {}
     if not tv or tv.get("kind") != kind:
         return {}
-    return {k: tv[k] for k in ("name", "host", "mac", "api_port", "pair_port") if tv.get(k)}
+    out = {k: tv[k] for k in ("name", "host", "mac", "api_port", "pair_port", "adb", "adbport") if tv.get(k)}
+    if not flag_on(out.get("adb")):  # adb=0 (or no, off) written by hand turns it off
+        out.pop("adb", None)
+    return out
+
+
+def flag_on(value):
+    """Whether a yes/no field on a TV's line (adb=1) is on: set, and not 0, no, false or off."""
+    return bool(value) and str(value).strip().lower() not in ("0", "no", "false", "off")
 
 
 def save_tv_conf(kind, host=None, mac=None):
@@ -505,6 +529,49 @@ def save_tv_conf(kind, host=None, mac=None):
     new = tv | {k: v for k, v in (("host", host), ("mac", mac)) if v}
     if new != tv:
         save_tv(tv["name"], new)
+
+
+def set_tv_fields(kind, requires=(), **fields):
+    """Set fields on the current `kind` TV's line (adb=1, say); None or "" removes one.
+    False when the current TV isn't a `kind` TV; ReadOnlyConfig when a read-only config
+    itself sets one of them otherwise. The read, the merge and the writes happen under one
+    lock, so two updates at once (a port found again while `adb off` runs) can't undo
+    each other. `requires`: fields the line must still have, or nothing changes (False)."""
+    for k, v in fields.items():
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", k) or k in ("name", "kind", "host"):
+            raise ValueError(f"not a field Beam keeps on a TV's line: {k!r}")
+        if v is not None and not re.fullmatch(r"[\w.:-]*", str(v)):
+            raise ValueError(f"not a value for {k}: {v!r}")
+    with _locked():
+        return _set_tv_fields(kind, fields, requires)
+
+
+def _set_tv_fields(kind, fields, requires):
+    try:
+        tv = resolve_tv()
+    except LookupError:
+        return False
+    if not tv or tv.get("kind") != kind or not all(flag_on(tv.get(r)) for r in requires):
+        return False
+    key = TV_PREFIX + tv["name"]
+    if not config_writable():
+        # The learned file can't take away (or change) what the read-only config says
+        fixed = parse_tv(read_settings(config_file()).get(key, ""))
+        clash = [k for k, v in fields.items() if k in fixed and fixed[k] != (str(v) if v else "")]
+        if clash:
+            raise ReadOnlyConfig(f"your config ({config_file()}) is read-only (e.g. managed by home-manager) and "
+                                 f"sets {', '.join(c + '=' + fixed[c] for c in clash)} on {key}; edit it there")
+    new = {k: v for k, v in (tv | {k: (str(v) if v else "") for k, v in fields.items()}).items() if v}
+    if new != tv:
+        save_tv(tv["name"], new)
+    if config_writable():
+        # settings() adds a learned copy of the line's fields under the config's, so a field
+        # removed here must go from there too, or it comes back
+        old = read_settings(learned_file()).get(key)
+        gone = [k for k, v in fields.items() if not v]
+        if old and any(k in parse_tv(old) for k in gone):
+            _write_setting(learned_file(), key, format_tv({k: v for k, v in parse_tv(old).items() if k not in gone}))
+    return True
 
 
 # ---------- moving settings over from the old layout ----------
