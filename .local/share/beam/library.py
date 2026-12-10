@@ -193,10 +193,16 @@ def same_origin(frm, to):
     same host and port, and the same scheme (or http going up to https), never another."""
     try:
         old, new = urllib.parse.urlsplit(frm), urllib.parse.urlsplit(to)
+        ports = old.port, new.port
     except ValueError:
         return False
     upgrade = old.scheme == "http" and new.scheme == "https"
-    return bool(old.netloc) and old.netloc.lower() == new.netloc.lower() and (old.scheme == new.scheme or upgrade)
+    default = {"http": 80, "https": 443}
+    # An explicit default port is the same server as none: https://h and https://h:443
+    same_port = ports[0] == ports[1] or (ports[0] or default.get(old.scheme)) == (ports[1] or default.get(new.scheme))
+    return (bool(old.hostname) and old.hostname == new.hostname and same_port
+            and (old.username, old.password) == (new.username, new.password)
+            and (old.scheme == new.scheme or upgrade))
 
 
 def without_secrets(headers):

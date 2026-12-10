@@ -235,6 +235,8 @@ def cast_source(src):
         raise BadArgs("source must be an absolute path to a file, or an http(s) link")
     # The file itself, links and .. resolved: what's checked here is what cast gets.
     path = os.path.realpath(path)
+    if any(ord(c) < 32 or ord(c) == 127 for c in path):  # a link to such a name: cast reads one path a line
+        raise BadArgs("source can't lead to a file name with control characters")
     try:
         st = os.stat(path)
     except OSError:

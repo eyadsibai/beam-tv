@@ -9,6 +9,7 @@ their arguments, and no secret may be in any of them. The relay hands a token on
 server it came from, and the real ffmpeg plays an HLS playlist through it (RelaySecretsTests)."""
 
 import asyncio
+import atexit
 import contextlib
 import gzip
 import http.server
@@ -34,8 +35,12 @@ from unittest import mock
 sys.dont_write_bytecode = True
 # Never read or migrate the real settings: every test sees an empty config and state.
 _SANDBOX = tempfile.mkdtemp(prefix="beam-stdin-tests-")
+atexit.register(shutil.rmtree, _SANDBOX, True)
 os.environ["XDG_CONFIG_HOME"] = os.path.join(_SANDBOX, "config")
 os.environ["XDG_STATE_HOME"] = os.path.join(_SANDBOX, "state")
+# nor the real runtime directory: cast makes its own there (and sets its mode) on import
+os.environ["XDG_RUNTIME_DIR"] = os.path.join(_SANDBOX, "run")
+os.makedirs(os.environ["XDG_RUNTIME_DIR"], mode=0o700)
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BIN_DIR = ROOT / ".local" / "bin"
@@ -69,6 +74,9 @@ import json, os, sys
 data = sys.stdin.read() if "-" in sys.argv else ""
 with open(os.environ["ARGV_LOG"], "a") as f:
     f.write(json.dumps({"argv": sys.argv, "stdin": data}) + "\n")
+if os.environ.get("YTDLP_FAIL") == "query":   # as yt-dlp does when YouTube's answer is malformed
+    q = data.strip().strip("'").split(":", 1)[1]
+    sys.exit(print(f'ERROR: [youtube:search] query "{q}" page 1: Failed to parse JSON', file=sys.stderr) or 1)
 if os.environ.get("YTDLP_FAIL"):
     sys.exit(print("ERROR: Unsupported URL: " + data.strip(), file=sys.stderr) or 1)
 if "--flat-playlist" in sys.argv:
@@ -229,6 +237,14 @@ class YouTubeSearchTests(unittest.TestCase):
         self.assertNotIn(SECRET, str(e.exception.code))
         self.assertIn("the link", str(e.exception.code))
 
+    def test_a_failed_search_never_quotes_the_search(self):
+        for mod in (lgtv_mod, androidtv_mod):
+            with self.subTest(tool=mod.__name__), mock.patch.dict(os.environ, {"YTDLP_FAIL": "query"}), \
+                    self.assertRaises(SystemExit) as e:
+                self.search(mod, ["--stdin"], f"cats {SECRET}\n")
+            self.assertNotIn(SECRET, str(e.exception.code))
+            self.assertIn("the search", str(e.exception.code))
+
     def test_too_much_on_stdin_is_refused(self):
         with self.assertRaises(SystemExit) as e:
             self.search(androidtv_mod, ["--stdin"], "x" * (tvcommon.STDIN_LINE_MAX + 10))
@@ -346,6 +362,28 @@ class Upstream(http.server.BaseHTTPRequestHandler):
             data, status, extra, ctype = (
                 "#EXTM3U\n#EXTINF:2,\nseg1.ts\n#EXTINF:2,\nseg" + "x" * 5000 + ".ts\n"
             ).encode(), 200, {}, "application/vnd.apple.mpegurl"
+        elif path == "/noext":   # an address without an extension that leads to a playlist
+            self.send_response(302)
+            self.send_header("Location", "/live/plain.m3u8")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        elif path == "/live/plain.m3u8":   # a playlist served as anything, which answers a range
+            data, status, extra, ctype = b"#EXTM3U\n#EXTINF:2,\nseg1.ts\n", 200, {}, "application/octet-stream"
+            m = re.fullmatch(r"bytes=(\d+)-", self.headers.get("Range") or "")
+            if m:
+                a = int(m.group(1))
+                data, status = data[a:], 206
+                extra = {"Content-Range": f"bytes {a}-{a + len(data) - 1}/{a + len(data)}"}
+        elif path == "/live/short.m3u8":   # says it's longer than it is: the connection ends early
+            data = b"#EXTM3U\n#EXTINF:2,\nseg1.ts\n"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/vnd.apple.mpegurl")
+            self.send_header("Content-Length", str(len(data) + 100))
+            self.end_headers()
+            self.wfile.write(data)
+            self.close_connection = True
+            return
         elif path in ("/live/seg1.ts", "/abs/seg2.ts", "/up/seg3.ts", "/live/key.bin"):
             data, status, extra, ctype = path.encode(), 200, {}, "video/mp2t"
         else:
@@ -460,6 +498,39 @@ class CastRelayTests(unittest.TestCase):
 
     def test_a_playlist_with_an_entry_too_long_to_relay_fails_whole(self):
         url = cast_mod.MEDIA.relay_url(f"{self.up}/live/long.m3u8?token={SECRET}", {"X-Auth": "hdr-" + SECRET})
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self.get(url)
+        self.assertEqual(e.exception.code, 502)
+
+    def test_a_playlist_naming_more_than_the_relay_keeps_fails_whole(self):
+        relay = cast_mod.Relay("https://a.example/i.m3u8", {})
+        kept = relay.ref("k", "https://a.example/old.ts")   # from a playlist ffmpeg already has
+        with mock.patch.object(cast_mod.Relay, "REFS_KEPT", 3):
+            with self.assertRaises(ValueError):
+                relay.rewrite("k", "#EXTM3U\na.ts\nb.ts\nc.ts\nd.ts\n", "https://a.example/i.m3u8")
+            # nothing was kept from it, nor pushed out for it
+            self.assertEqual(list(relay.refs.values()), ["https://a.example/old.ts"])
+            # one that fits is served whole: none of its own addresses pushed out by the others
+            out = relay.rewrite("k", "#EXTM3U\na.ts\nb.ts\nold.ts\n", "https://a.example/i.m3u8")
+            names = [line.rsplit("/", 1)[1].split(".")[0] for line in out.splitlines()[1:]]
+            self.assertEqual([relay.address(n) for n in names],
+                             ["https://a.example/a.ts", "https://a.example/b.ts", "https://a.example/old.ts"])
+            self.assertEqual(out.splitlines()[3], kept)
+        # an entry too long fails it before any other is kept
+        relay = cast_mod.Relay("https://a.example/i.m3u8", {})
+        huge = "https://a.example/" + "x" * (cast_mod.Relay.REF_MAX + 10)
+        with self.assertRaises(ValueError):
+            relay.rewrite("k", f"#EXTM3U\nfirst.ts\n{huge}\n", "https://a.example/i.m3u8")
+        self.assertEqual(relay.refs, {})
+
+    def test_a_playlist_found_only_after_a_redirect_is_still_sent_whole(self):
+        url = cast_mod.MEDIA.relay_url(f"{self.up}/noext", {"X-Auth": "hdr-" + SECRET})
+        status, body = self.get(url, {"Range": "bytes=5-"})
+        self.assertEqual(status, 200)
+        self.assertTrue(body.startswith(b"#EXTM3U"), body)
+
+    def test_a_playlist_cut_short_fails(self):
+        url = cast_mod.MEDIA.relay_url(f"{self.up}/live/short.m3u8", {"X-Auth": "hdr-" + SECRET})
         with self.assertRaises(urllib.error.HTTPError) as e:
             self.get(url)
         self.assertEqual(e.exception.code, 502)
@@ -672,6 +743,14 @@ class RelaySecretsTests(unittest.TestCase):
         self.assertEqual([p for p, _ in lib_seen], ["/lib/stream.m3u8", "/lib/seg.ts"])
         self.assertTrue(all(h.get("Authorization") == LIB_HEADERS["Authorization"] for _, h in lib_seen), lib_seen)
 
+    def test_a_redirect_to_another_server_never_gets_the_token_in_its_address(self):
+        to_cdn = {}
+        lib, _ = recording_server(self, self.lib_files, redirects=to_cdn, needs=LIB_HEADERS["Authorization"])
+        to_cdn["/lib/r.ts"] = f"{self.other}/cdn/seg.ts?api_key={LIB_TOKEN}&sig=1"
+        self.assertEqual(self.play(f"{lib}/lib/r.ts"), b"other-seg")
+        self.assert_no_secrets(self.other_seen)
+        self.assertEqual([p for p, _ in self.other_seen], ["/cdn/seg.ts?sig=1"])
+
     def test_another_port_or_scheme_is_another_server(self):
         same, other = library.same_origin, lambda a, b: not library.same_origin(a, b)
         self.assertTrue(same("http://h:8096/a", "http://H:8096/b?x"))
@@ -681,6 +760,10 @@ class RelaySecretsTests(unittest.TestCase):
         self.assertTrue(other("http://h/a", "http://h.evil/a"))
         self.assertTrue(other("http://h/a", "http://x@h/a"))
         self.assertTrue(other("http://h/a", "http://[bad/a"))
+        self.assertTrue(same("https://h/a", "https://h:443/b"))   # the default port, said or not
+        self.assertTrue(same("http://h:80/a", "http://h/b"))
+        self.assertTrue(other("http://h:80/a", "https://h/a"))
+        self.assertTrue(other("http://h/a", "http://h:bad/a"))
         self.assertEqual(library.without_secret_params(f"http://o/s.ts?a=1&api_key={LIB_TOKEN}&X-Plex-Token=t&b=2"),
                          "http://o/s.ts?a=1&b=2")
 

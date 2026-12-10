@@ -321,7 +321,8 @@ beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [
 beam vol [N|up|down]        volume: the TV's speaker, or the Sonos linked to it
 beam mute | unmute
 beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
-                            (--stdin: one a line on stdin, kept out of the process list)
+                            (--stdin: one a line on stdin, kept out of beam's and cast's
+                            command lines; ffprobe and ffmpeg still get a file's path)
 beam cast --library <id>... play from a Jellyfin or Plex library (ids from beam library)
 beam seek <secs|H:MM:SS>    jump to a point in what's being cast
 beam videos                 recent videos to cast, as JSON (for the bar widget)

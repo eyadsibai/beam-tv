@@ -979,7 +979,9 @@ def print_youtube_search(query, n=15):
     except FileNotFoundError:
         raise RuntimeError("YouTube search needs yt-dlp") from None
     if r.returncode != 0:
-        raise RuntimeError(redact_links((r.stderr.strip().splitlines() or ["yt-dlp failed"])[-1]))
+        # yt-dlp may quote the search ('query "..." page 1'): never shown, as a link isn't
+        why = redact_links((r.stderr.strip().splitlines() or ["yt-dlp failed"])[-1])
+        raise RuntimeError(why.replace(query, "the search") if query else why)
     for e in json.loads(r.stdout).get("entries", []):
         if e.get("id"):
             print(json.dumps({"id": e["id"], "title": e.get("title") or "", "channel": e.get("channel") or "",

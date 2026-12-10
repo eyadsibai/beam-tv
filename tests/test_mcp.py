@@ -530,6 +530,10 @@ class StubBeamTests(Scratch):
         (self.root / "key").write_text("secret")
         os.symlink(self.root / "key", self.root / "key.mkv")
         self.rejected("cast", {"source": str(self.root / "key.mkv")}, "not a video file")
+        # a link to a name with a line break: cast reads one path a line, so it would be two
+        (self.root / "two\nlines.mkv").write_bytes(b"x")
+        os.symlink(self.root / "two\nlines.mkv", self.root / "link.mkv")
+        self.rejected("cast", {"source": str(self.root / "link.mkv")}, "control characters")
 
     def test_a_youtube_id_starting_with_a_dash_goes_as_a_link(self):
         self.ok("youtube_play", {"video": "-dQw4w9WgXc"})

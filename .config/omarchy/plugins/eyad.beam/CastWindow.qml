@@ -309,8 +309,9 @@ FloatingWindow {
           }
           Text {
             textFormat: Text.PlainText
-            text: strings.t("cast.subtitle").arg(win.stateText())
-            color: win.cs.state === "error" ? win.urgent : win.dim
+            // A play or add the service refused (a file name with a line break) says why here too
+            text: strings.t("cast.subtitle").arg(win.svc && win.svc.lastError !== "" ? win.svc.lastError : win.stateText())
+            color: win.cs.state === "error" || (win.svc && win.svc.lastError !== "") ? win.urgent : win.dim
             font.family: win.fontFamily
             font.pixelSize: Style.font.bodySmall
             elide: Text.ElideRight
