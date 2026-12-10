@@ -90,6 +90,10 @@ The timer keeps running after you close the terminal. On Linux it's a systemd us
 
 On an LG TV, `beam tv shot` saves a screenshot to `~/Pictures` (`beam tv shot - | wl-copy` copies it instead), and `beam tv peek` opens a window that follows the TV's screen at about two frames a second (it needs `mpv`). The camera and eye buttons at the top of the Remote window do the same. The TV hides protected video (Netflix, Prime Video, live TV, HDMI inputs) from both, so those come out black.
 
+### Closing an app (LG)
+
+`beam tv close netflix` closes an app. If Beam opened it (`beam tv app`, `beam tv youtube`, or a link with `beam tv open`) over another app or an HDMI input, the TV goes back to that one, as long as that was in the last 12 hours; otherwise the TV shows its Home screen, as it does when you close an app with the remote. `beam tv close --home netflix` always goes to Home. Beam keeps what was on before in `~/.local/state/beam/lg-previous.json`, readable only by you.
+
 ### Media keys
 
 On Linux, while something plays on the TV (an app like YouTube or Netflix is open) or is being cast, it shows up as a media player named after your TV: play/pause, next and previous on the keyboard, and your desktop's player widget (Omarchy's media widget, for one), control it. When nothing plays on the TV it disappears, so the keys go back to the laptop.

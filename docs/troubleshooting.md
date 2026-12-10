@@ -8,6 +8,7 @@ Start with `beam doctor`: it checks everything once, without touching the TV, an
 | `beam setup` finds the TV but pairing fails | Accept the prompt on the TV within 2 minutes; on LG, "LG Connect Apps" / "Mobile TV On" must be allowed in the TV's network settings. An Android TV shows a code instead: type it in the terminal |
 | `TV at … not reachable` | The TV is off or in deep standby: `beam tv on` (needs Wake-on-LAN enabled in the TV's network settings, and one successful connection so the MAC is known) |
 | `can't find the TV (LGwebOSTV.local)` | Install/start `avahi-daemon`, or run `beam setup <tv-ip>` |
+| An LG command now and then takes a second or two longer | The TV sometimes ignores a connection; `lgtv` tries a second one after 1.5 s. `LGTV_DEBUG=1 beam tv status` shows where the time goes |
 | Pairing prompt times out | Accept it on the TV within 2 minutes; `beam tv pair` asks again |
 | The TV can't load a cast video | Your firewall blocks the TV: `beam firewall` (ufw), or allow TCP/UDP 8765 from the TV's IP. ufw uses the first rule that matches, so if `beam doctor` says an earlier rule blocks the TV, delete that rule (`sudo ufw status numbered`) or put the allow first: `sudo ufw insert 1 allow from <tv ip> to any port 8765` |
 | Video stutters or won't play | `beam cast --transcode <file>`; check `CAST_HWENC` and that `ffmpeg -encoders` lists `hevc_vaapi`/`hevc_nvenc` |

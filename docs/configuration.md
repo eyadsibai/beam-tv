@@ -32,6 +32,7 @@ BEAM_SONOS_arc=192.168.1.40
 | `TV_SCREEN_LAYOUT` | `extend` | What `beam screen on` does: `extend` or `mirror` |
 | `TV_SCREEN_MODE` / `_SCALE` / `_POS` / `_AUDIO` | `3840x2160@60` / `2` / `auto-right` / `tv` | The extra screen's mode, scale and position, and where its audio plays |
 | `LGTV_HOST`, `SAMSUNGTV_HOST`, `ANDROIDTV_HOST`, `CECTV_ADAPTER`, `CAST_HOST` | — | Meant for the environment: an address (for `CECTV_ADAPTER`, a CEC adapter) for one command, bypassing the config. Don't put them in `config`: `beam` would then send every command to that address, whichever TV is picked |
+| `LGTV_DEBUG` | unset | `1` makes `lgtv` (and `beam tv` on an LG TV) print how long connecting, pairing and the command took to stderr, and which connection attempt got through. Meant for the environment, for one command |
 | `CAST_DEBUG` | unset | `1` logs what the TV requests to `~/.local/state/cast/daemon.log`. Stop the caster with `beam cast quit` first. Set in `config`, it applies to casts started with `beam cast`; for `cast` on its own, export it in the environment |
 
 ## Security notes

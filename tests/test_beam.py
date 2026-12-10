@@ -14,9 +14,12 @@ import pathlib
 import shutil
 import sys
 import socket
+import socketserver
+import ssl
 import subprocess
 import tempfile
 import threading
+import time
 import types
 import unittest
 from importlib.machinery import SourceFileLoader
@@ -635,17 +638,344 @@ class LgtvSsapTests(unittest.TestCase):
             asyncio.run(lgtv_mod.find_app(self.answers(self.APPS), ["  "]))
 
     def test_close_reports_the_tv_refusing(self):
-        tv = self.answers(self.APPS, {"returnValue": False, "errorText": "app is not running"})
+        on_screen = {"returnValue": True, "appId": "netflix"}
+        tv = self.answers(self.APPS, on_screen, {"returnValue": False, "errorText": "app is not running"})
         out = io.StringIO()
         with contextlib.redirect_stdout(out), self.assertRaises(RuntimeError) as cm:
             asyncio.run(lgtv_mod.cmd_close(tv, ["netflix"]))
         self.assertIn("not running", str(cm.exception))
         self.assertNotIn("closed", out.getvalue())
-        tv = self.answers(self.APPS, {"returnValue": True})
+        tv = self.answers(self.APPS, on_screen, {"returnValue": True})
         with contextlib.redirect_stdout(out):
             asyncio.run(lgtv_mod.cmd_close(tv, ["netflix"]))
         self.assertEqual(json.loads(tv.ws.sent[-1])["payload"], {"id": "netflix"})
         self.assertIn("closed Netflix", out.getvalue())
+
+class FakeLgTv(socketserver.ThreadingTCPServer):
+    """An LG TV on 127.0.0.1 for lgtv's whole path: connect, register, commands. It speaks
+    SSAP as JSON lines after a one-line handshake, through the stand-in websockets module
+    below. drop: how many handshakes to swallow without a word, as the real TV now and
+    then does. refuse: app ids whose launch fails."""
+
+    daemon_threads = allow_reuse_address = True
+
+    def __init__(self, fg="com.webos.app.hdmi1", drop=0, refuse=()):
+        self.fg, self.drop, self.refuse = fg, drop, set(refuse)
+        self.lock, self.connections, self.dropped_closed = threading.Lock(), 0, threading.Event()
+        self.apps = [{"id": "netflix", "title": "Netflix"}, {"id": "youtube.leanback.v4", "title": "YouTube"}]
+        super().__init__(("127.0.0.1", 0), self.Handler)
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+    def stop(self):
+        self.shutdown()
+        self.server_close()
+
+    def answer(self, msg):
+        uri, payload = msg.get("uri", ""), msg.get("payload") or {}
+        if msg.get("type") == "register":
+            return {"type": "registered", "id": msg["id"], "payload": {"client-key": "key"}}
+        ok = {"returnValue": True}
+        if uri.endswith("/getForegroundAppInfo"):
+            ok["appId"] = self.fg
+        elif uri.endswith("/listLaunchPoints"):
+            ok["launchPoints"] = self.apps
+        elif uri.endswith("system.launcher/launch"):
+            if payload["id"] in self.refuse:
+                return {"type": "error", "id": msg["id"], "error": "404 no such app", "payload": {}}
+            self.fg = ok["id"] = payload["id"]
+        elif uri.endswith("system.launcher/open"):
+            self.fg = ok["id"] = "com.webos.app.browser"
+        elif uri.endswith("system.launcher/close"):
+            if payload["id"] == self.fg:
+                self.fg = "com.webos.app.home"   # as a real one does: Home, not what was on
+        else:
+            return {"type": "error", "id": msg["id"], "error": "404 no such service or method", "payload": {}}
+        return {"type": "response", "id": msg["id"], "payload": ok}
+
+    class Handler(socketserver.StreamRequestHandler):
+        def handle(self):
+            tv = self.server
+            if self.rfile.readline() != b"HELLO\n":
+                return
+            with tv.lock:
+                tv.connections += 1
+                drop, tv.drop = tv.drop > 0, max(tv.drop - 1, 0)
+            if drop:   # say nothing; wait for the client to give up on this one
+                while self.rfile.read(1):
+                    pass
+                tv.dropped_closed.set()
+                return
+            self.wfile.write(b"OK\n")
+            for line in self.rfile:
+                self.wfile.write(json.dumps(tv.answer(json.loads(line))).encode() + b"\n")
+
+
+class FakeWebsockets(types.ModuleType):
+    """`import websockets` for lgtv: connect() opens a TCP connection to a FakeLgTv's port
+    (whatever the URL says) and does its handshake within open_timeout."""
+
+    def __init__(self, port):
+        super().__init__("websockets")
+        self.port, self.calls = port, []
+
+    async def connect(self, url, ssl=None, open_timeout=10, max_size=2 ** 20):
+        self.calls.append({"url": url, "ssl": ssl, "open_timeout": open_timeout, "max_size": max_size})
+        reader, writer = await asyncio.open_connection("127.0.0.1", self.port)
+        try:
+            writer.write(b"HELLO\n")
+            async with asyncio.timeout(open_timeout):
+                if await reader.readline() != b"OK\n":
+                    raise EOFError("handshake cut short")
+        except BaseException:
+            writer.close()
+            raise
+        return self.Conn(reader, writer)
+
+    class Conn:
+        def __init__(self, reader, writer):
+            self.reader, self.writer = reader, writer
+
+        async def send(self, data):
+            self.writer.write(data.encode() + b"\n")
+
+        async def recv(self):
+            line = await self.reader.readline()
+            if not line:
+                raise ConnectionError("TV went away")
+            return line.decode()
+
+        async def close(self):
+            self.writer.close()
+
+
+class LgtvConnectTests(unittest.TestCase):
+    """lgtv against a FakeLgTv on 127.0.0.1: the connection race, timings, and close."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = pathlib.Path(self.tmp.name)
+        self.patches = [mock.patch.object(lgtv_mod, "KEYFILE", root / "keys" / "lg-client-key"),
+                        mock.patch.object(tvcommon, "config_dir", lambda: root / "config"),
+                        mock.patch.object(tvcommon, "state_dir", lambda: root / "state"),
+                        mock.patch.object(lgtv_mod, "tv_host", return_value="127.0.0.1"),
+                        mock.patch.object(lgtv_mod, "remember"),
+                        mock.patch.dict(os.environ, {"LGTV_HOST": "", "LGTV_DEBUG": ""})]
+        for p in self.patches:
+            p.start()
+        self.state = root / "state" / "lg-previous.json"
+
+    def tearDown(self):
+        for p in reversed(self.patches):
+            p.stop()
+        self.tmp.cleanup()
+
+    def tv(self, **kw):
+        tv = FakeLgTv(**kw)
+        self.addCleanup(tv.stop)
+        return tv
+
+    def lgtv(self, tv_or_port, *argv):
+        """Run `lgtv argv...` to the end; (stdout, stderr, seconds). SystemExit propagates."""
+        port = tv_or_port if isinstance(tv_or_port, int) else tv_or_port.server_address[1]
+        self.ws = FakeWebsockets(port)
+        out, err = io.StringIO(), io.StringIO()
+        start = time.monotonic()
+        with mock.patch.dict(sys.modules, {"websockets": self.ws}), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                asyncio.run(lgtv_mod.run(argv[0], list(argv[1:])))
+            finally:
+                self.err = err.getvalue()
+        return out.getvalue(), err.getvalue(), time.monotonic() - start
+
+    def test_a_dropped_handshake_costs_the_stagger_not_a_timeout(self):
+        tv = self.tv(drop=1)
+        with mock.patch.dict(os.environ, {"LGTV_DEBUG": "1"}):
+            out, err, secs = self.lgtv(tv, "foreground")
+        self.assertEqual(out.strip(), "com.webos.app.hdmi1")
+        self.assertLess(secs, 3)            # was 6 s and more: a full open_timeout, then a retry
+        self.assertGreater(secs, 1.2)       # the second attempt waited its turn
+        self.assertEqual(tv.connections, 2)
+        self.assertIn("connect", err)
+        self.assertIn("(attempt 2 of 2 won)", err)
+        self.assertRegex(err, r"register [\d.]+s, command [\d.]+s, total [\d.]+s")
+        self.assertTrue(tv.dropped_closed.wait(2))   # the stalled attempt is let go, not left open
+        call = self.ws.calls[0]                         # what the connection asks for is as before
+        self.assertEqual((call["url"], call["max_size"]), ("wss://127.0.0.1:3001", None))
+        self.assertIsInstance(call["ssl"], ssl.SSLContext)
+        self.assertLessEqual(call["open_timeout"], 14)
+
+    def test_a_quick_tv_needs_one_attempt_and_no_debug_line_by_default(self):
+        tv = self.tv()
+        out, err, secs = self.lgtv(tv, "foreground")
+        self.assertEqual(out.strip(), "com.webos.app.hdmi1")
+        self.assertLess(secs, 1)
+        self.assertEqual((tv.connections, err), (1, ""))
+
+    def test_a_refused_connection_fails_at_once(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]   # closed when the block ends: nothing listens there
+        with self.assertRaises(SystemExit) as cm:
+            _, _, secs = self.lgtv(port, "foreground")
+        self.assertIn("not reachable", str(cm.exception.code))
+        self.assertIn("lgtv on", str(cm.exception.code))
+        self.assertEqual(len(self.ws.calls), 1)   # no second attempt for a refusal
+
+    def test_close_goes_back_to_what_the_app_opened_over(self):
+        tv = self.tv(fg="com.webos.app.hdmi1")
+        self.assertIn("launched Netflix", self.lgtv(tv, "app", "netflix")[0])
+        self.assertEqual(tv.fg, "netflix")
+        self.assertEqual(stat.S_IMODE(self.state.stat().st_mode), 0o600)
+        out, err, _ = self.lgtv(tv, "close", "netflix")
+        self.assertEqual(out.splitlines(), ["closed Netflix", "back to HDMI 1"])
+        self.assertEqual((tv.fg, err), ("com.webos.app.hdmi1", ""))
+        self.assertEqual(json.loads(self.state.read_text()), {})   # used up
+        # closed again, with nothing noted now: the TV stays on Home
+        tv.fg = "netflix"
+        self.assertEqual(self.lgtv(tv, "close", "netflix")[0].splitlines(), ["closed Netflix"])
+        self.assertEqual(tv.fg, "com.webos.app.home")
+
+    def test_close_with_no_record_leaves_the_tv_at_home(self):
+        tv = self.tv(fg="netflix")
+        out, err, _ = self.lgtv(tv, "close", "netflix")
+        self.assertEqual((out.splitlines(), err), (["closed Netflix"], ""))
+        self.assertEqual(tv.fg, "com.webos.app.home")
+
+    def test_close_home_flag_and_stale_or_mangled_records_go_home(self):
+        tv = self.tv(fg="com.webos.app.hdmi2")
+        self.lgtv(tv, "app", "netflix")
+        self.assertEqual(self.lgtv(tv, "close", "--home", "netflix")[0].splitlines(), ["closed Netflix"])
+        self.assertEqual(tv.fg, "com.webos.app.home")
+        tv.fg = "netflix"   # a record from yesterday is stale
+        self.state.write_text(json.dumps({"lg": {"netflix": {"prev": "com.webos.app.hdmi2", "at": time.time() - 86400}}}))
+        self.assertEqual(self.lgtv(tv, "close", "netflix")[0].splitlines(), ["closed Netflix"])
+        self.assertEqual(tv.fg, "com.webos.app.home")
+        tv.fg = "netflix"
+        self.state.write_text("{not json")
+        self.assertEqual(self.lgtv(tv, "close", "netflix")[0].splitlines(), ["closed Netflix"])
+        self.state.write_text(json.dumps({"lg": {"netflix": "hdmi2", "x": {"prev": 3}}}))
+        tv.fg = "netflix"
+        self.assertEqual(self.lgtv(tv, "close", "netflix")[0].splitlines(), ["closed Netflix"])
+
+    def test_a_failed_return_still_reports_the_close_with_a_note(self):
+        tv = self.tv(fg="com.webos.app.hdmi1", refuse={"com.webos.app.hdmi1"})
+        self.lgtv(tv, "app", "netflix")
+        out, err, _ = self.lgtv(tv, "close", "netflix")   # no SystemExit: exit status 0
+        self.assertEqual(out.splitlines(), ["closed Netflix"])
+        self.assertIn("couldn't go back to HDMI 1", err)
+        self.assertEqual(tv.fg, "com.webos.app.home")
+
+    def test_closing_an_app_in_the_background_changes_nothing_on_screen(self):
+        tv = self.tv(fg="com.webos.app.hdmi1")
+        self.lgtv(tv, "app", "youtube")          # YouTube over HDMI 1
+        self.lgtv(tv, "app", "netflix")          # then Netflix over YouTube
+        self.lgtv(tv, "close", "youtube")        # YouTube, behind Netflix, closes
+        self.assertEqual(tv.fg, "netflix")
+        self.assertEqual(self.lgtv(tv, "close", "netflix")[0].splitlines(), ["closed Netflix", "back to HDMI 1"])
+        self.assertEqual(tv.fg, "com.webos.app.hdmi1")
+
+    def test_each_tv_has_its_own_records(self):
+        tv = self.tv(fg="com.webos.app.hdmi1")
+        self.lgtv(tv, "app", "netflix")
+        with mock.patch.dict(os.environ, {"LGTV_HOST": "192.0.2.7"}):
+            tv.fg = "netflix"
+            self.assertEqual(self.lgtv(tv, "close", "netflix")[0].splitlines(), ["closed Netflix"])
+        self.assertEqual(list(json.loads(self.state.read_text())), ["lg"])
+
+
+    def test_open_and_youtube_note_what_was_on_too(self):
+        tv = self.tv(fg="com.webos.app.hdmi3")
+        self.lgtv(tv, "open", "https://example.com/")
+        self.assertEqual(self.lgtv(tv, "close", "com.webos.app.browser")[0].splitlines(),
+                         ["closed com.webos.app.browser", "back to HDMI 3"])
+        # lgtv youtube goes through DIAL; it asks what's on screen quietly beforehand
+        self.ws = FakeWebsockets(tv.server_address[1])
+        lgtv_mod.KEYFILE.unlink()   # saved by the runs above
+        with mock.patch.dict(sys.modules, {"websockets": self.ws}):
+            self.assertEqual(asyncio.run(lgtv_mod.peek_foreground("127.0.0.1")), "")   # not paired: no prompt
+            tvcommon.write_private(lgtv_mod.KEYFILE, "key")
+            self.assertEqual(asyncio.run(lgtv_mod.peek_foreground("127.0.0.1")), "com.webos.app.hdmi3")
+        with mock.patch.object(lgtv_mod, "dial_youtube"), mock.patch.object(lgtv_mod, "play_video"), \
+                mock.patch.object(lgtv_mod, "peek_foreground", mock.AsyncMock(return_value="com.webos.app.hdmi3")):
+            lgtv_mod.cmd_youtube(["dQw4w9WgXcQ"])
+        tv.fg = "youtube.leanback.v4"
+        self.assertEqual(self.lgtv(tv, "close", "youtube")[0].splitlines(), ["closed YouTube", "back to HDMI 3"])
+
+
+class StaggeredConnectTests(unittest.TestCase):
+    def test_both_opening_keeps_the_first_and_closes_the_other(self):
+        closed, started = [], []
+
+        async def open_one(timeout):
+            n = len(started) + 1
+            started.append(n)
+            await asyncio.sleep(0.2 if n == 1 else 0.05)
+            return f"conn{n}"
+
+        async def close_one(conn):
+            closed.append(conn)
+
+        async def main():
+            info = {}
+            conn = await tvcommon.staggered_connect(open_one, close_one, stagger=0.1, deadline=2, info=info)
+            return conn, info
+
+        conn, info = asyncio.run(main())
+        self.assertEqual((conn, info["won"], info["attempts"]), ("conn2", 2, 2))
+        self.assertEqual(closed, [])   # the first was still opening: cancelled, nothing to close
+
+        # Both open together: the first wins the tie and the second is closed, not leaked
+        async def tie():
+            ready = asyncio.Event()
+
+            async def opened(timeout):
+                n = len(started) + 1
+                started.append(n)
+                if n == 1:
+                    await ready.wait()
+                else:
+                    ready.set()
+                return f"c{n}"
+            return await tvcommon.staggered_connect(opened, close_one, stagger=0.0, deadline=2)
+
+        started.clear()
+        self.assertEqual(asyncio.run(tie()), "c1")
+        self.assertEqual(closed, ["c2"])
+
+    def test_gives_up_at_the_deadline_and_a_quick_failure_retries_at_once(self):
+        async def never(timeout):
+            await asyncio.sleep(timeout + 5)
+
+        async def main():
+            return await tvcommon.staggered_connect(never, None, stagger=0.05, deadline=0.3)
+
+        start = time.monotonic()
+        with self.assertRaises(TimeoutError):
+            asyncio.run(main())
+        self.assertLess(time.monotonic() - start, 1)
+
+        tries = []
+
+        async def reset_then_ok(timeout):
+            tries.append(time.monotonic())
+            if len(tries) == 1:
+                raise ConnectionResetError("dropped mid-handshake")
+            return "ok"
+
+        async def main2():
+            return await tvcommon.staggered_connect(reset_then_ok, None, stagger=5, deadline=10)
+
+        start = time.monotonic()
+        self.assertEqual(asyncio.run(main2()), "ok")
+        self.assertLess(time.monotonic() - start, 1)   # didn't wait out the stagger
+
+    def test_retry_worth_it(self):
+        self.assertFalse(tvcommon.retry_worth_it(ConnectionRefusedError(111, "refused")))
+        self.assertFalse(tvcommon.retry_worth_it(OSError(113, "No route to host")))
+        for e in (TimeoutError(), ConnectionResetError(), ssl.SSLError(), EOFError(), OSError("timed out")):
+            self.assertTrue(tvcommon.retry_worth_it(e), e)
+
 
 class LgtvHostTests(unittest.TestCase):
     """tv_host: the saved TV first; LGwebOSTV.local only if it's the same TV (by MAC)."""

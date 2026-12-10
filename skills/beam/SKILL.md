@@ -38,6 +38,7 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 | Mute / unmute | `beam mute` / `beam unmute` |
 | Switch to HDMI 2 | `beam tv input 2` |
 | Open Netflix (any app) | `beam tv app netflix` (see the names with `beam tv apps`) |
+| Close it | `beam tv close netflix`. On LG, if Beam opened it over another app or input, the TV goes back to that one; otherwise it shows its Home screen |
 | Pause / play / stop | `beam tv pause` / `beam tv play` / `beam tv stop` |
 | Press remote buttons | `beam tv key HOME`, `beam tv key DOWN DOWN ENTER` (`BACK`, `UP`, `LEFT`, `RIGHT`, ...) |
 | Type into a search box on the TV | `beam tv type --enter "the query"` (LG and Android TV) |

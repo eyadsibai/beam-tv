@@ -63,8 +63,13 @@ def config_file():
     return config_dir() / "config"
 
 
+def state_dir():
+    """~/.local/state/beam: what the tools learn and remember between runs."""
+    return pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local" / "state") / "beam"
+
+
 def learned_file():
-    return pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local" / "state") / "beam" / "learned"
+    return state_dir() / "learned"
 
 
 def secret_file(name):
@@ -661,6 +666,72 @@ def no_verify_ssl():
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
     return ctx
+
+
+def retry_worth_it(e):
+    """Whether another connection attempt could get past error e. A timeout, a reset, or a
+    handshake the other end dropped (TLS or HTTP) can; a refused connection, no route to the
+    host or a name that doesn't resolve won't."""
+    if isinstance(e, (TimeoutError, ConnectionResetError, ConnectionAbortedError, ssl.SSLError)):
+        return True
+    return not isinstance(e, OSError) or "timed out" in str(e)
+
+
+async def staggered_connect(open_one, close_one, stagger=1.5, deadline=14.0, info=None):
+    """Open a connection with `await open_one(timeout)`, racing a second attempt when the
+    first hasn't answered after `stagger` seconds, without giving up on the first. A device
+    that now and then drops a handshake (LG TVs do, right after an app switch or a quick
+    reconnect) costs `stagger` seconds instead of a full timeout.
+
+    Returns the connection that opens first; the other attempt is cancelled, or closed with
+    `await close_one(conn)` if it opened too. A refused connection (see retry_worth_it)
+    raises at once. With nothing open after `deadline` seconds in all, raises TimeoutError,
+    or the last attempt's error when both failed sooner. `info`, a dict, gets "attempts"
+    (how many started), "won" (which one opened, from 1) and "secs" (the time it took)."""
+    import asyncio
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    end = start + deadline
+    tries, err, winner = [], None, None
+
+    def launch():
+        tries.append(asyncio.ensure_future(open_one(max(end - loop.time(), 0.1))))
+
+    launch()
+    try:
+        while winner is None:
+            pending = [t for t in tries if not t.done()]
+            if len(tries) < 2 and (not pending or loop.time() >= start + stagger):
+                launch()   # the first stalled or failed: race a fresh one
+                continue
+            if not pending:
+                raise err
+            until = start + stagger if len(tries) < 2 else end
+            done, _ = await asyncio.wait(pending, timeout=max(until - loop.time(), 0),
+                                         return_when=asyncio.FIRST_COMPLETED)
+            if not done and len(tries) == 2 and loop.time() >= end:
+                raise TimeoutError(f"no answer in {deadline:g} s")
+            for t in tries:   # in order, so the first attempt wins a tie
+                if t not in done:
+                    continue
+                e = t.exception()
+                if e is None:
+                    winner = t
+                    break
+                if not retry_worth_it(e):
+                    raise e
+                err = e
+        if info is not None:
+            info.update(attempts=len(tries), won=tries.index(winner) + 1, secs=loop.time() - start)
+        return winner.result()
+    finally:
+        others = [t for t in tries if t is not winner]
+        for t in others:
+            t.cancel()
+        for result in await asyncio.gather(*others, return_exceptions=True):
+            if not isinstance(result, BaseException):   # it opened as well: not needed
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(close_one(result), 2)
 
 
 def http(url, data=None, headers=None, timeout=10):
