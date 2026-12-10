@@ -199,24 +199,24 @@ def needs_adb(what):
             "(or: beam tv adb setup)")
 
 
-def adb_device(what="this", need=True):
+def adb_device(what="this", need=True, timeout=atvadb.TIMEOUT):
     """The TV over adb, connected; None (need=False), or an error and exit, when it can't be.
     Wireless debugging (Android 11+) picks a new port each time it's turned on, so when the
-    saved one doesn't answer, adb's mDNS is asked for the new one."""
+    saved one doesn't answer, adb's mDNS is asked for the new one. timeout: for each adb call."""
     conf = adb_conf()
     if not conf:
         if need:
             die(needs_adb(what))
         return None
     try:
-        dev = atvadb.Device(conf["host"], conf.get("adbport") or atvadb.DEFAULT_PORT)
+        dev = atvadb.Device(conf["host"], conf.get("adbport") or atvadb.DEFAULT_PORT, timeout)
         try:
             return dev.connect()
         except atvadb.Unreachable:
-            port = atvadb.mdns_port(conf["host"]) if conf.get("adbport") else None
+            port = atvadb.mdns_port(conf["host"], min(5, timeout)) if conf.get("adbport") else None
             if not port or port == dev.port:
                 raise
-            dev = atvadb.Device(conf["host"], port).connect()
+            dev = atvadb.Device(conf["host"], port, timeout).connect()
             with contextlib.suppress(tvcommon.ReadOnlyConfig):  # found again next time, then
                 # only while it's still set up: `adb off` may have run meanwhile
                 tvcommon.set_tv_fields("androidtv", requires=("adb",),
@@ -585,9 +585,11 @@ async def cmd_type(args):
         if not use_adb and adb_conf() and typeable_over_adb(text):
             await asyncio.sleep(0.3)  # the TV reports a focused field just after connecting
             use_adb = not ime_field_seen(tv.r)
-        if use_adb:
-            # Key presses through adb reach any field with focus, even one the keyboard path misses
-            dev = await asyncio.to_thread(adb_device, "typing with --adb")
+        # Key presses through adb reach any field with focus, even one the keyboard path misses.
+        # Chosen for --adb, it must work; chosen because no field was seen yet, an adb that
+        # can't be reached leaves the remote's keyboard path to try
+        dev = await asyncio.to_thread(adb_device, "typing with --adb", force_adb) if use_adb else None
+        if dev:
             try:
                 await asyncio.to_thread(atvadb.input_text, dev, text)
             except atvadb.AdbError as e:
@@ -838,9 +840,13 @@ def parse_clock(text):
     return secs
 
 
+STATUS_ADB_TIMEOUT = 3  # seconds for each adb call status makes
+
+
 def status_playing():
-    """What plays, for status: None when adb can't say (it never fails status)."""
-    dev = adb_device(need=False)
+    """What plays, for status: None when adb can't say (it never fails status, and doesn't
+    hold it up long: the bar and beam screen wait on status)."""
+    dev = adb_device(need=False, timeout=STATUS_ADB_TIMEOUT)
     if not dev:
         return None
     try:

@@ -33,6 +33,7 @@ import zlib
 
 DEFAULT_PORT = 5555     # "Network debugging" (Android 9/10, Shield), and adb tcpip
 TIMEOUT = 10            # seconds for one adb call
+CONNECT_SETTLE = 8      # looks (0.3 s apart) at a TV adb lists as offline just after connecting
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 MOONLIGHT = "com.limelight"
 
@@ -182,7 +183,7 @@ class Device:
         """device, unauthorized, offline, ... or None when adb isn't connected to it."""
         return parse_devices(run(["devices"], self.timeout).stdout).get(self.serial)
 
-    def connect(self):
+    def connect(self, sleep=time.sleep):
         """Make sure adb talks to the TV, connecting if it doesn't; AdbError if it can't."""
         state = self.state()
         if state is None:
@@ -194,7 +195,14 @@ class Device:
                                        "wireless debugging): androidtv adb setup")
                 raise Unreachable(f"couldn't connect to adb at {self.serial}: {msg or 'no answer'}. Is network "
                                   "debugging on? (androidtv adb setup)")
+            # Just connected, adb lists the TV as offline (or not yet) for a moment while the
+            # two sides shake hands; give it that moment before calling it offline
             state = self.state()
+            for _ in range(CONNECT_SETTLE):
+                if state not in (None, "offline"):
+                    break
+                sleep(0.3)
+                state = self.state()
         if state == "device":
             return self
         if state is None:
@@ -238,10 +246,10 @@ def pair(host, port, code, timeout=30):
     return parse_pair((r.stdout or "") + (r.stderr or ""))
 
 
-def mdns_port(host):
+def mdns_port(host, timeout=5):
     """The TV's wireless-debugging port, found over mDNS by the adb server (None if not)."""
     try:
-        return parse_mdns(run(["mdns", "services"], 5).stdout, host)
+        return parse_mdns(run(["mdns", "services"], timeout).stdout, host)
     except AdbError:
         return None
 

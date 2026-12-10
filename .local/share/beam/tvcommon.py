@@ -498,7 +498,15 @@ def tv_conf(kind):
         return {}
     if not tv or tv.get("kind") != kind:
         return {}
-    return {k: tv[k] for k in ("name", "host", "mac", "adb", "adbport") if tv.get(k)}
+    out = {k: tv[k] for k in ("name", "host", "mac", "adb", "adbport") if tv.get(k)}
+    if not flag_on(out.get("adb")):  # adb=0 (or no, off) written by hand turns it off
+        out.pop("adb", None)
+    return out
+
+
+def flag_on(value):
+    """Whether a yes/no field on a TV's line (adb=1) is on: set, and not 0, no, false or off."""
+    return bool(value) and str(value).strip().lower() not in ("0", "no", "false", "off")
 
 
 def save_tv_conf(kind, host=None, mac=None):
@@ -541,7 +549,7 @@ def _set_tv_fields(kind, fields, requires):
         tv = resolve_tv()
     except LookupError:
         return False
-    if not tv or tv.get("kind") != kind or not all(tv.get(r) for r in requires):
+    if not tv or tv.get("kind") != kind or not all(flag_on(tv.get(r)) for r in requires):
         return False
     key = TV_PREFIX + tv["name"]
     if not config_writable():

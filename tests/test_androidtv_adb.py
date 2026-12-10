@@ -211,6 +211,9 @@ if (d / "hang").exists():
 state = read("devstate").strip()            # "", device, unauthorized, offline
 serial = read("serial", "192.0.2.31:5555").strip()
 if args == ["devices"]:
+    if ">" in state:                    # "offline>device": offline this once, then device
+        state, rest = state.split(">", 1)
+        (d / "devstate").write_text(rest)
     print("List of devices attached")
     if state:
         print(f"{serial}\t{state}")
@@ -458,6 +461,21 @@ class Calls(StubAdb):
         with self.assertRaises(atvadb.Offline):
             atvadb.Device(TV).connect()
 
+    def test_a_tv_offline_for_a_moment_after_connecting_is_waited_for(self):
+        # adb lists a TV it has just connected to as offline while they shake hands
+        self.put("after_connect", "offline>offline>device")
+        naps = []
+        dev = atvadb.Device(TV).connect(sleep=naps.append)
+        self.assertEqual(dev.serial, "192.0.2.31:5555")
+        self.assertEqual(len(naps), 2)
+        # One that stays offline is said so, after a bounded wait
+        self.put("devstate", "")
+        self.put("after_connect", "offline")
+        naps.clear()
+        with self.assertRaises(atvadb.Offline):
+            atvadb.Device(TV).connect(sleep=naps.append)
+        self.assertEqual(len(naps), atvadb.CONNECT_SETTLE)
+
     def test_a_command_on_an_unauthorized_or_gone_tv(self):
         dev = atvadb.Device(TV)
         for state, err in (("unauthorized", atvadb.Unauthorized), ("offline", atvadb.Offline), ("", atvadb.Unreachable)):
@@ -635,6 +653,32 @@ class Commands(StubAdb):
         self.assertIn("Netflix", self.run_sync(androidtv.cmd_apps, []))  # the names it knows
         self.assertNotIn("playing", self.run_async(androidtv.cmd_status, [], FakeRemote()))
         self.assertEqual(self.calls(), [])
+
+    def test_adb_0_written_by_hand_is_off(self):
+        for off in ("0", "no", "off", "False"):
+            self.configure(f"androidtv {TV} adb={off}")
+            self.assertEqual(androidtv.adb_conf(), {}, off)
+            self.assertNotIn("adb", tvcommon.tv_conf("androidtv"))
+        self.configure()
+        self.assertTrue(androidtv.adb_conf())
+
+    def test_status_gives_adb_only_a_short_while(self):
+        self.configure()
+        self.put("dump", UPTIME + DUMP_14)
+        with mock.patch.object(androidtv.atvadb, "Device", wraps=atvadb.Device) as made:
+            self.run_async(androidtv.cmd_status, [], FakeRemote())
+        self.assertTrue(made.call_args_list)
+        for call in made.call_args_list:
+            self.assertEqual(call.args[2], androidtv.STATUS_ADB_TIMEOUT)
+
+    def test_type_keeps_the_keyboard_path_when_adb_cant_be_reached(self):
+        self.configure()
+        self.put("connect", "failed to connect to '192.0.2.31:5555': Connection refused")
+        fake = FakeRemote(ime_field=False)
+        self.run_async(androidtv.cmd_type, ["find"], fake)
+        self.assertEqual(fake.texts, ["find"])   # not a dead end: the remote's keyboard path
+        with self.assertRaises(SystemExit):     # asked for by name, adb must work
+            self.run_async(androidtv.cmd_type, ["--adb", "find"], FakeRemote(ime_field=False))
 
     def test_an_address_override_doesnt_use_the_configured_tvs_adb(self):
         self.configure()

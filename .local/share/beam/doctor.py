@@ -262,7 +262,7 @@ def check_tv(r, tv, answered):
         r.add(group, FAIL, "paired", "no pairing key", "beam setup   (pairs it; accept the prompt on the TV)")
     elif paired:
         r.add(group, OK, "paired")
-    if kind == "androidtv" and tv.get("adb"):
+    if kind == "androidtv" and tvcommon.flag_on(tv.get("adb")):
         # Network debugging: optional, so a missing adb only loses its extras
         if which("adb"):
             r.add(group, OK, "network debugging", f"adb installed; beam -t {name} tv adb status checks the TV")
