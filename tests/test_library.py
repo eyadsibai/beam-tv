@@ -48,7 +48,8 @@ def jf_movie(i="m1", container="mkv", vcodec="h264", acodec="aac", depth=8):
             "DateCreated": "1970-01-01T00:02:00.0000000Z",
             "ImageTags": {"Primary": "tag1"}, "UserData": {"PlaybackPositionTicks": 600 * 10**7},
             "MediaSources": [{"Id": "src" + i, "Container": container, "MediaStreams": [
-                {"Type": "Video", "Codec": vcodec, "BitDepth": depth, "Index": 0},
+                {"Type": "Video", "Codec": vcodec, "BitDepth": depth, "Index": 0, "Width": 3840, "Height": 1600,
+                 "AverageFrameRate": 23.976},
                 {"Type": "Audio", "Codec": acodec, "Index": 1, "IsDefault": True},
                 {"Type": "Subtitle", "Codec": "subrip", "Index": 2, "IsExternal": False, "IsTextSubtitleStream": True},
                 {"Type": "Subtitle", "Codec": "srt", "Index": 3, "IsExternal": True, "IsTextSubtitleStream": True}]}]}
@@ -147,12 +148,13 @@ def jellyfin(h):
 def plex_movie(details=False):
     part = {"key": "/library/parts/77/1600000000/file.mkv", "container": "mkv"}
     if details:
-        part["Stream"] = [{"streamType": 1, "codec": "hevc", "bitDepth": 10},
+        part["Stream"] = [{"streamType": 1, "codec": "hevc", "bitDepth": 10, "frameRate": 23.976},
                           {"streamType": 2, "codec": "eac3"},
                           {"streamType": 3, "codec": "srt", "key": "/library/streams/5", "selected": True}]
     return {"ratingKey": "100", "type": "movie", "title": "Dune", "year": 2021, "duration": 9300000,
             "viewOffset": 120000, "thumb": "/library/metadata/100/thumb/1650000000", "addedAt": 50,
-            "Media": [{"container": "mkv", "videoCodec": "hevc", "audioCodec": "eac3", "Part": [part]}]}
+            "Media": [{"container": "mkv", "videoCodec": "hevc", "audioCodec": "eac3", "width": 1920, "height": 1080,
+                       "Part": [part]}]}
 
 
 def plex_episode(key, n):
@@ -680,12 +682,22 @@ class PlayableTests(LibraryTestCase):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(pathlib.Path(library.fetch_subs(p["subs"], d)).read_bytes(), SRT)
 
+    def test_jellyfin_pixel_format_wins_over_bit_depth(self):
+        """8-bit 4:2:2 H.264 in an MP4: a Cast device can't decode it, so it isn't sent as it is."""
+        item = jf_movie(container="mp4")
+        item["MediaSources"][0]["MediaStreams"][0]["PixelFormat"] = "yuv422p"
+        with mock.patch.object(library.Jellyfin, "lookup", return_value=item):
+            p = library.playable("library:jf:m1")
+        self.assertEqual(p["info"]["streams"][0]["pix_fmt"], "yuv422p")
+        self.assertFalse(cast_mod.cast_direct_ok(p["info"], "video.mp4")[0])
+
     def test_plex_direct_url_and_subtitles(self):
         p = library.playable("px:100")
         self.assertEqual(p["tv_url"], f"{self.px.url}/library/parts/77/1600000000/file.mkv?X-Plex-Token={TOKEN}")
         self.assertEqual(p["url"], f"{self.px.url}/library/parts/77/1600000000/file.mkv")
         self.assertEqual(p["headers"]["X-Plex-Token"], TOKEN)
-        self.assertEqual(p["info"]["streams"][0], {"index": 0, "codec_type": "video", "codec_name": "hevc", "pix_fmt": "yuv420p10le"})
+        self.assertEqual(p["info"]["streams"][0], {"index": 0, "codec_type": "video", "codec_name": "hevc", "pix_fmt": "yuv420p10le",
+                                                    "width": 1920, "height": 1080, "fps": 23.976})
         self.assertTrue(cast_mod.direct_ok(p["info"])[0])
         self.assertEqual((p["subs"]["url"], p["subs"]["format"]), (self.px.url + "/library/streams/5", "srt"))
 
@@ -837,6 +849,30 @@ class CastLibraryTests(LibraryTestCase):
         p = library.playable("library:jf:m1") | {"tv_url": "https://jf.example/Videos/m1/stream.mkv?ApiKey=x"}
         with mock.patch.object(library, "playable", return_value=p):
             self.assertEqual(self.prepare("library:jf:m1")["mode"], "stream")
+
+    def test_on_a_google_cast_device_by_its_rules(self):
+        # m1 is H.264 and AAC in Matroska: a DLNA TV fetches it as it is, a Cast device can't play
+        # Matroska, so it gets the video copied into an MP4 stream
+        with mock.patch.object(cast_mod, "tv_can_reach", return_value=True):
+            self.assertEqual(self.prepare("library:jf:m1")["mode"], "direct")
+            self.player.via = "chromecast"
+            try:
+                prep = self.prepare("library:jf:m1")
+            finally:
+                self.player.via = "dlna"
+        self.assertEqual(prep["mode"], "stream")
+        self.assertEqual(prep["stream"]["mime"], cast_mod.CAST_STREAM_MIME)
+        self.assertEqual(prep["stream"]["vargs"][-1:], ["copy"])
+        self.assertEqual(prep["stream"]["aargs"], ["-c:a", "copy"])
+        self.assertTrue(prep["uhd"])  # 3840x1600: converted to 1080p if the device can't play it
+        # A Nest Hub plays 720p at most: the server's size says this one is bigger, so it's scaled
+        self.player.via, self.player.ctrl = "chromecast", mock.Mock(model="Google Nest Hub")
+        try:
+            with mock.patch.object(cast_mod, "hw_encoder", return_value=None):
+                prep = self.prepare("library:jf:m1")
+        finally:
+            self.player.via, self.player.ctrl = "dlna", None
+        self.assertEqual(prep["stream"]["vargs"][-2:], ["-vf", cast_mod.scale_into(720)])
 
     def test_the_tv_fetches_only_a_lan_address_over_http(self):
         for url, ok in (("http://192.168.1.10:8096/x", True), ("http://media.lan/x", True), ("https://jf.example/x", False),

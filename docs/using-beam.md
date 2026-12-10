@@ -281,7 +281,7 @@ claude mcp add beam -- beam mcp
 | Checking | `beam doctor` checks the whole setup (tools, config, pairing, each TV and speaker, casting and the firewall, the wireless screen) and says what to fix; it changes nothing |
 | The remote | `beam tv on`, `off`, `vol`, `input`, `app`, `key`, `type`, `youtube`, and `beam tv remote`, a full remote in the terminal (with a mouse pointer on LG). `beam tv --help` lists what your TV can do. Over HDMI-CEC (Linux): power, volume, keys and `beam tv input`, which switches the TV to this computer |
 | App buttons | `beam apps` lists your favourite apps (`BEAM_APPS`) and which of them the current TV can open ([more](#app-buttons-your-favourites)) |
-| Casting | `beam cast` plays files, folders and links with subtitles, in a queue that resumes; `beam cast pause`, `resume`, `next`, `prev`, `seek`, `status`, `stop` and `quit` control it (to cast a file with one of those names, write `./next`) |
+| Casting | `beam cast` plays files, folders and links with subtitles, in a queue that resumes, over DLNA or Google Cast; `beam cast pause`, `resume`, `next`, `prev`, `seek`, `status`, `stop` and `quit` control it (to cast a file with one of those names, write `./next`) |
 | Media servers | `beam library add jellyfin URL` or `beam library add plex URL` once, then `beam library search`, `beam library recent` and `beam cast --library ID` ([more](#from-jellyfin-or-plex)) |
 | Sleep timer | `beam tv off --in 45m` turns the TV off later (`90s`, `45m`, `1h30m`, or a number of minutes), even after the terminal closes; `beam tv off --cancel` stops it ([more](#a-sleep-timer)) |
 | Sound | `beam vol`, `beam mute`: the TV's speaker, or the Sonos linked to it |

@@ -37,7 +37,8 @@ uses: no developer mode, no ADB. Pair once; the TV shows a code to type here.
                                click · scroll N (the touchpad, as arrows and OK) · seek SECS
                                (ADB); prints {"ready", "pad": "dpad"}, {"power"}, {"app"} and,
                                with ADB, {"playing"} each second something plays
-  androidtv cast <file|url>... play videos on the TV (the cast service, DLNA)
+  androidtv cast <file|url>... play videos on the TV (the cast service: Google Cast when the
+                               TV's line has cast=, which beam setup adds; else DLNA)
   androidtv host               print the TV's address
 
 With network debugging (ADB) on the TV, set up once with `androidtv adb setup`:

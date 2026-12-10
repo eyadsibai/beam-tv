@@ -563,8 +563,10 @@ class Jellyfin(Server):
             "tv_url": f"{self.url}{path}&ApiKey={urllib.parse.quote(self.token)}&api_key={urllib.parse.quote(self.token)}",
             "url": self.url + path, "headers": self.headers(),
             "mime": mime_for(src.get("Container")),
-            "info": probe_like(src.get("Container"), v.get("Codec"), "yuv420p10le" if bits and bits > 8 else "yuv420p",
-                               (a or {}).get("Codec")) if v else None,
+            "info": probe_like(src.get("Container"), v.get("Codec"),
+                               v.get("PixelFormat") or ("yuv420p10le" if bits and bits > 8 else "yuv420p"),
+                               (a or {}).get("Codec"), v.get("Width"), v.get("Height"),
+                               v.get("AverageFrameRate") or v.get("RealFrameRate")) if v else None,
             "subs": sub,
         }
 
@@ -703,7 +705,8 @@ class Plex(Server):
             "url": self.url + part["key"], "headers": self.headers(),
             "mime": mime_for(media.get("container")),
             "info": probe_like(media.get("container"), media.get("videoCodec"),
-                               "yuv420p10le" if bits > 8 else "yuv420p", audio) if media.get("videoCodec") else None,
+                               "yuv420p10le" if bits > 8 else "yuv420p", audio, media.get("width"),
+                               media.get("height"), v.get("frameRate")) if media.get("videoCodec") else None,
             "subs": sub,
         }
 
@@ -711,9 +714,11 @@ class Plex(Server):
 SERVERS = {"jellyfin": Jellyfin, "plex": Plex}
 
 
-def probe_like(container, vcodec, pix_fmt, acodec):
-    """What the server says about a file, shaped like ffprobe's answer for cast.direct_ok."""
-    streams = [{"index": 0, "codec_type": "video", "codec_name": (vcodec or "").lower(), "pix_fmt": pix_fmt}]
+def probe_like(container, vcodec, pix_fmt, acodec, width=None, height=None, fps=None):
+    """What the server says about a file, shaped like ffprobe's answer for cast.direct_ok (and,
+    with its size and frame rate, for what a Google Cast device can take)."""
+    streams = [{"index": 0, "codec_type": "video", "codec_name": (vcodec or "").lower(), "pix_fmt": pix_fmt,
+                "width": width, "height": height, "fps": fps}]
     if acodec:
         streams.append({"index": 1, "codec_type": "audio", "codec_name": acodec.lower()})
     return {"format": {"format_name": format_name(container)}, "streams": streams}

@@ -144,7 +144,7 @@ class TvEmulatorGuardTest(unittest.TestCase):
         self.assertEqual(p.stderr.count("tv-emulator:"), 1, p.stderr)  # it said why, and went no further
 
     def test_usage_and_unknown_commands(self):
-        self.assertIn("scripts/tv-emulator <dlna|lg|samsung|all>", self.run_script("--help").stdout)
+        self.assertIn("scripts/tv-emulator <dlna|lg|samsung|roku|all>", self.run_script("--help").stdout)
         self.assertNotEqual(self.run_script("tivo", "start").returncode, 0)
         self.assertNotEqual(self.run_script("lg", "restart").returncode, 0)
 
