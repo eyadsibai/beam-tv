@@ -33,7 +33,7 @@ struct Touchpad: View {
                         .foregroundStyle(session.speed != 1 ? Color.accentColor : .secondary)
                 }
                 Spacer()
-                Text(padOn ? "Touchpad on · just move · Esc stops" : "Touchpad · drag to move, click to select")
+                Text(padOn ? "Touchpad on · just move · c or Esc stops" : "Touchpad · drag to move, click to select · c: no dragging")
                     .font(.caption)
                     .foregroundStyle(padOn ? Color.accentColor : .secondary)
             }

@@ -47,7 +47,7 @@ BUILTINS = {"setup", "discover", "tvs", "speakers", "use", "link", "forget", "st
             "devmode", "wait-tv", "firewall", "scenes", "mpris", "menu", "web", "mcp", "doctor", "help"}
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
-PIPE_KINDS = ("lg", "androidtv")   # tools with `pipe`: one open connection, so keys are quick
+PIPE_KINDS = ("lg", "androidtv", "cec")   # tools with `pipe`: one open connection, so keys are quick
 PIPE_IDLE = 60                     # seconds before an unused pipe is closed
 
 
@@ -187,9 +187,10 @@ class Beam:
         except ValueError:
             state["cast"] = {}
         state["pinned"] = bool(self.tv)
-        state["apps"] = [{"id": k, "label": label} for k, (_, label) in APPS.items()]
         tv = state.get("tv") if isinstance(state.get("tv"), dict) else {}
         kind, tv_id = tv.get("backend") or "", tv.get("id") or ""
+        # HDMI-CEC has no apps to open
+        state["apps"] = [] if kind == "cec" else [{"id": k, "label": label} for k, (_, label) in APPS.items()]
         with self.lock:
             # A different TV (switched here, on the bar or with beam use): the pipe still
             # talks to the old one, even when both are LGs, so open a new one on the next key.
