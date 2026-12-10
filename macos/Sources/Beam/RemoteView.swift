@@ -10,20 +10,28 @@ struct RemoteView: View {
     @State private var padOn = false
     @FocusState private var typing: Bool
 
+    /// A TV controlled over HDMI-CEC, through the cable: power, volume and its keys, but no
+    /// pointer, typing, apps or screen to watch, so those are hidden.
+    private var cec: Bool { store.tvKind == "cec" }
+
     var body: some View {
         ZStack {
             VStack(spacing: 12) {
                 header
                 volume
                 if !store.scenes.isEmpty { scenes }
-                typeBox
-                if !session.ytResults.isEmpty || !session.ytStatus.isEmpty {
-                    youtube
+                if cec {
+                    cecPanel
                 } else {
-                    Touchpad(session: session, padOn: $padOn) { typing = false }
-                        .frame(minHeight: 140)
+                    typeBox
+                    if !session.ytResults.isEmpty || !session.ytStatus.isEmpty {
+                        youtube
+                    } else {
+                        Touchpad(session: session, padOn: $padOn) { typing = false }
+                            .frame(minHeight: 140)
+                    }
+                    if !store.apps.isEmpty { appsRow }
                 }
-                if !store.apps.isEmpty { appsRow }
                 dpad
                 if !session.playingTitle.isEmpty {
                     Text(session.playingTitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -31,7 +39,7 @@ struct RemoteView: View {
                 transport
             }
             .padding(18)
-            if showHelp { HelpOverlay { showHelp = false } }
+            if showHelp { HelpOverlay(cec: cec) { showHelp = false } }
         }
         .background(KeyMonitor(handle: handleKey))
         .onAppear {
@@ -58,8 +66,10 @@ struct RemoteView: View {
                     .lineLimit(1)
             }
             Spacer()
-            Button { Shell.fire("beam", ["tv", "peek"], timeout: nil) } label: { Image(systemName: "eye") }
-                .buttonStyle(.borderless).help("See the TV's screen")
+            if !cec {
+                Button { Shell.fire("beam", ["tv", "peek"], timeout: nil) } label: { Image(systemName: "eye") }
+                    .buttonStyle(.borderless).help("See the TV's screen")
+            }
             Toggle("", isOn: Binding(get: { store.tvOn }, set: { store.setPower($0) }))
                 .toggleStyle(.switch).labelsHidden()
                 .help(store.tvOn ? "Turn the TV off" : "Turn the TV on")
@@ -136,6 +146,18 @@ struct RemoteView: View {
             .listStyle(.plain)
         }
         .frame(minHeight: 140)
+    }
+
+    private var cecPanel: some View {
+        VStack(spacing: 10) {
+            Spacer(minLength: 0)
+            Text("This TV is controlled over HDMI-CEC, through the cable: power, volume, and the keys it accepts. No apps, typing or casting.")
+                .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Button { store.tvKey("input") } label: { Label("Show this computer", systemImage: "display") }
+                .help("Switch the TV to this computer's input")
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, minHeight: 140)
     }
 
     /// Your favourites (BEAM_APPS) this TV can open, four a row.
@@ -232,6 +254,8 @@ struct RemoteView: View {
         case 53:
             if padOn { padOn = false } else { NSApp.keyWindow?.close() }
         default:
+            // No pointer or typing over HDMI-CEC
+            if cec && ["c", "/", "t", "[", "]"].contains(chars) { return true }
             switch chars {
             case "h": session.key("HOME")
             case "c": padOn.toggle()
@@ -314,13 +338,18 @@ struct KeyPill<Content: View>: View {
 
 /// Every key, and how the touchpad works.
 struct HelpOverlay: View {
+    var cec = false
     let close: () -> Void
-    private let keys: [(String, String)] = [
+    private static let allKeys: [(String, String)] = [
         ("← ↑ ↓ →", "Move on the TV"), ("⏎", "OK"), ("⌫", "Back"), ("h", "Home"),
         ("Space", "Play or pause"), ("/  t", "Type, or search YouTube"),
         ("c", "Touchpad without holding a button"), ("[  ]", "Pointer speed"),
         ("+  −", "Volume"), ("m", "Mute"), ("p", "TV on or off"), ("Esc", "Close"),
     ]
+    /// Over HDMI-CEC there's no pointer or typing
+    private var keys: [(String, String)] {
+        cec ? Self.allKeys.filter { !["/  t", "c", "[  ]"].contains($0.0) } : Self.allKeys
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -342,8 +371,10 @@ struct HelpOverlay: View {
                     }
                 }
             }
-            Text("Drag on the touchpad to move the TV's pointer; click to select, right-click to go back, scroll to scroll.")
-                .font(.caption).foregroundStyle(.secondary)
+            if !cec {
+                Text("Drag on the touchpad to move the TV's pointer; click to select, right-click to go back, scroll to scroll.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Spacer()
         }
         .padding(18)

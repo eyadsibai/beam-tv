@@ -47,7 +47,7 @@ BUILTINS = {"setup", "discover", "tvs", "speakers", "use", "link", "forget", "st
             "devmode", "wait-tv", "firewall", "scenes", "mpris", "menu", "web", "doctor", "help"}
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
-PIPE_KINDS = ("lg", "androidtv")   # tools with `pipe`: one open connection, so keys are quick
+PIPE_KINDS = ("lg", "androidtv", "cec")   # tools with `pipe`: one open connection, so keys are quick
 PIPE_IDLE = 60                     # seconds before an unused pipe is closed
 
 
@@ -190,6 +190,7 @@ class Beam:
         state["pinned"] = bool(self.tv)
         tv = state.get("tv") if isinstance(state.get("tv"), dict) else {}
         kind, tv_id = tv.get("backend") or "", tv.get("id") or ""
+        # The favourites this TV can open (a cec TV has none: CEC can't open apps)
         state["apps"] = [{"id": a["id"], "label": a["label"]} for a in self.app_buttons((kind, tv_id))]
         with self.lock:
             # A different TV (switched here, on the bar or with beam use): the pipe still
