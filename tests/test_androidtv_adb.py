@@ -277,6 +277,9 @@ if args[:1] == ["-s"]:
     if cmd.startswith("am start "):
         sys.stderr.write(read("am_start_err"))
         sys.exit(0)                     # am start exits 0 even when it refuses
+    if cmd.startswith("monkey "):
+        print(read("monkey", "Events injected: 1"))
+        sys.exit(0)
     if cmd.startswith("pm path "):
         if read("installed"):
             print("package:/data/app/com.limelight-1/base.apk")
@@ -720,9 +723,17 @@ class Commands(StubAdb):
         self.configure()
         self.put("components", COMPONENTS + "com.example.radio/.Main\n")
         fake = FakeRemote()
-        # Not a name Beam knows: found among the installed apps
+        # Not a name Beam knows: found among the installed apps, opened at its launcher entry
+        # over adb (the remote's Play Store route may not know a system or sideloaded app)
         self.run_async(androidtv.cmd_app, ["radio"], fake)
-        self.assertEqual(fake.launched, ["com.example.radio"])
+        self.assertEqual(fake.launched, [])
+        self.assertEqual(self.calls()[-1], ["-s", "192.0.2.31:5555", "shell",
+                                            "monkey -p com.example.radio -c android.intent.category.LEANBACK_LAUNCHER 1"])
+        # one with no TV launcher entry says so
+        self.put("monkey", "** No activities found to run, monkey aborted.")
+        with self.assertRaises(SystemExit) as cm:
+            self.run_async(androidtv.cmd_app, ["radio"], fake)
+        self.assertIn("no TV launcher entry", str(cm.exception.code))
         # a name Beam doesn't know (Shahid is in tvapps now) and that isn't installed
         with self.assertRaises(SystemExit) as cm:
             self.run_async(androidtv.cmd_app, ["hotstar"], fake)
@@ -730,7 +741,37 @@ class Commands(StubAdb):
         # A label never becomes a command: a name that matches nothing, with shell in it
         with self.assertRaises(SystemExit):
             self.run_async(androidtv.cmd_app, ["x; reboot"], fake)
-        self.assertEqual(fake.launched, ["com.example.radio"])
+        self.assertEqual(fake.launched, [])
+        with self.assertRaises(atvadb.AdbError):
+            atvadb.launch(self.dev(), "x; reboot")
+
+    def test_a_package_the_remote_refuses_opens_over_adb(self):
+        self.configure()
+        self.put("devstate", "device")
+
+        class Refusing(FakeRemote):
+            def send_launch_app_command(self, link):
+                super().send_launch_app_command(link)
+                androidtv.logging.getLogger("androidtvremote2").error(
+                    "Received an error from the device: %s", "remote_app_link_launch_request {}")
+
+        lib = androidtv.logging.getLogger("androidtvremote2")
+        with mock.patch.object(lib, "handlers", [androidtv.DEVICE_ERRORS]), mock.patch.object(lib, "propagate", False):
+            fake = Refusing()
+            self.run_async(androidtv.cmd_app, ["com.example.sideloaded"], fake)
+            self.assertEqual(fake.launched, ["com.example.sideloaded"])
+            self.assertIn("monkey -p com.example.sideloaded", self.calls()[-1][-1])
+            # adb can't open it either: the remote's refusal is what's said
+            self.put("monkey", "** No activities found to run, monkey aborted.")
+            with self.assertRaises(SystemExit) as cm:
+                self.run_async(androidtv.cmd_app, ["com.example.sideloaded"], Refusing())
+            self.assertIn("Play Store", str(cm.exception.code))
+            # without adb set up, there's nothing to fall back on
+            self.configure(f"androidtv {TV}")
+            n = len(self.calls())
+            with self.assertRaises(SystemExit):
+                self.run_async(androidtv.cmd_app, ["com.example.sideloaded"], Refusing())
+            self.assertEqual(len(self.calls()), n)
 
     def test_find_installed(self):
         apps = [("com.hbo.hbonow", "Hbonow"), ("com.netflix.ninja", "Netflix"), ("com.netflix.kids", "Kids")]
@@ -830,6 +871,31 @@ class Commands(StubAdb):
         with mock.patch.object(atvadb.Device, "connect", connect_new_port):
             self.assertEqual(androidtv.adb_device().port, 41234)
         self.assertEqual(tvcommon.tvs()["bedroom"]["adbport"], "41234")
+
+    def test_a_stale_offline_connection_finds_the_new_port_too(self):
+        self.configure(f"androidtv {TV} adb=1 adbport=40000")
+        self.put("mdns", "adb-ABC\t_adb-tls-connect._tcp\t192.0.2.31:41234\n")
+        made = []
+
+        def connect(self_dev):
+            made.append((self_dev.port, self_dev.timeout))
+            if self_dev.port == 41234:
+                return self_dev
+            raise atvadb.Offline("offline")
+        with mock.patch.object(atvadb.Device, "connect", connect):
+            self.assertEqual(androidtv.adb_device(timeout=3).port, 41234)
+        self.assertEqual(made, [(40000, 3), (41234, 3)])  # the caller's timeout, on the new port too
+        self.assertIn(["disconnect", "192.0.2.31:40000"], self.calls())
+        self.assertEqual(tvcommon.tvs()["bedroom"]["adbport"], "41234")
+
+    def test_unauthorized_is_not_a_port_change(self):
+        self.configure(f"androidtv {TV} adb=1 adbport=40000")
+        self.put("mdns", "adb-ABC\t_adb-tls-connect._tcp\t192.0.2.31:41234\n")
+        with mock.patch.object(atvadb.Device, "connect", side_effect=atvadb.Unauthorized("allow it")), \
+                self.assertRaises(SystemExit) as cm:
+            androidtv.adb_device()
+        self.assertIn("allow it", str(cm.exception.code))
+        self.assertNotIn(["mdns", "services"], self.calls())
 
     def test_unauthorized_says_what_to_do(self):
         self.configure()

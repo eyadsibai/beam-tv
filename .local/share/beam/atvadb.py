@@ -516,6 +516,18 @@ def force_stop(dev, pkg):
     dev.shell("am", "force-stop", pkg)
 
 
+def launch(dev, pkg):
+    """Open an installed app at its TV launcher entry: monkey sends it the LEANBACK_LAUNCHER
+    intent, so no activity name is needed. AdbError when the app has no such entry."""
+    if not PACKAGE_RE.fullmatch(pkg or ""):
+        raise AdbError(f"not a package name: {pkg!r}")
+    out, err = dev.shell_both("monkey", "-p", pkg, "-c", "android.intent.category.LEANBACK_LAUNCHER", "1")
+    said = f"{out}\n{err}"
+    # "** No activities found to run, monkey aborted." when there's nothing to open (exit 0 or not)
+    if "No activities found" in said or "monkey aborted" in said:
+        raise AdbError(f"the TV couldn't open {pkg}: it has no TV launcher entry (see: androidtv apps)")
+
+
 def open_moonlight(dev, host_uuid, app_id, app_name="Desktop"):
     """Moonlight straight into a host's app, through its launcher-shortcut activity
     (ShortcutTrampoline, extras UUID, AppId and AppName: moonlight-android's AppView and Game)."""

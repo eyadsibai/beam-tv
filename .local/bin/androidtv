@@ -200,10 +200,12 @@ def adb_device(what="this", need=True, timeout=atvadb.TIMEOUT):
         dev = atvadb.Device(conf["host"], conf.get("adbport") or atvadb.DEFAULT_PORT, timeout)
         try:
             return dev.connect()
-        except atvadb.Unreachable:
+        except (atvadb.Unreachable, atvadb.Offline):  # gone, or a stale connection adb still lists
             port = atvadb.mdns_port(conf["host"], min(5, timeout)) if conf.get("adbport") else None
             if not port or port == dev.port:
                 raise
+            with contextlib.suppress(atvadb.AdbError):  # adb's list shouldn't keep the old one
+                dev.disconnect()
             dev = atvadb.Device(conf["host"], port, timeout).connect()
             with contextlib.suppress(tvcommon.ReadOnlyConfig):  # found again next time, then
                 # only while it's still set up: `adb off` may have run meanwhile
@@ -381,7 +383,7 @@ class TV:
         self.host = h or host()
         self.r = None
         self.pressed = False
-        self.launched = None  # (link, what) of the last launch, to fail on a refusal that comes late
+        self.launched = None  # (link, what, fallback) of the last launch, for a refusal that comes late
 
     async def __aenter__(self):
         from androidtvremote2 import CannotConnect, ConnectionClosed, InvalidAuth
@@ -414,7 +416,7 @@ class TV:
             print(f"androidtv: the TV reported an error: {err}", file=sys.stderr)
         DEVICE_ERRORS.seen.clear()
         if refused:
-            self.fail_launch(*self.launched)
+            await self.launch_refused(*self.launched)
 
     @staticmethod
     def refused():
@@ -430,17 +432,28 @@ class TV:
                 "there and know the app" if "://" not in link or link.startswith("market:") else "")
         die(f"the TV couldn't open {what or link}{hint}")
 
-    async def launch(self, link, what=None):
+    async def launch(self, link, what=None, fallback=None):
         """Open an app or link, and fail like the other commands if the TV says it can't. The
-        TV only answers when it can't, so this waits a moment for that."""
+        TV only answers when it can't, so this waits a moment for that. fallback: tried (in a
+        thread) when the TV refuses, before failing; it raises AdbError when it can't either."""
         DEVICE_ERRORS.seen.clear()
-        self.launched = (link, what)
+        self.launched = (link, what, fallback)
         self.r.send_launch_app_command(link)
         for _ in range(20):  # a second; the check comes after each wait, the last one included
             await asyncio.sleep(0.05)
             if self.refused():
                 DEVICE_ERRORS.seen.clear()
-                self.fail_launch(link, what)
+                return await self.launch_refused(link, what, fallback)
+
+    async def launch_refused(self, link, what, fallback):
+        """The TV refused to open `link`: the fallback, else fail."""
+        self.launched = None
+        if fallback:
+            try:
+                return await asyncio.to_thread(fallback)
+            except atvadb.AdbError:
+                pass
+        self.fail_launch(link, what)
 
     def power_toggle(self):
         """Standby or wake. The TV's remote service ignores SLEEP and WAKEUP from a phone remote
@@ -607,6 +620,15 @@ async def cmd_input(args):
             die("usage: androidtv input [1-4]")
 
 
+def adb_launch(pkg):
+    """Open an installed app over adb (its TV launcher entry), for an app the remote can't open:
+    the remote opens apps through the Play Store, which doesn't know a system or sideloaded one."""
+    dev = adb_device("opening an app", need=False)
+    if dev is None:
+        raise atvadb.AdbError("adb isn't reachable")
+    atvadb.launch(dev, pkg)
+
+
 async def cmd_app(args):
     if not args:
         die("usage: androidtv app <name|package|url>   (see: androidtv apps)")
@@ -616,14 +638,19 @@ async def cmd_app(args):
     except ValueError as e:
         if not adb_conf():
             die(str(e))
-        # Not a name Beam knows: any app installed on the TV, by its name or package
+        # Not a name Beam knows: any app installed on the TV, by its name or package, opened
+        # at its launcher entry over adb (the remote's Play Store route may not know it)
         dev = await asyncio.to_thread(adb_device, "opening an app by name")
         try:
-            app = find_installed(name, await asyncio.to_thread(installed_apps, dev))
+            pkg = find_installed(name, await asyncio.to_thread(installed_apps, dev))
+            await asyncio.to_thread(atvadb.launch, dev, pkg)
         except (ValueError, atvadb.AdbError) as e2:
             die(str(e2))
+        return
+    # A package the remote refuses is tried over adb too, when it's set up
+    fallback = (lambda: adb_launch(app)) if adb_conf() and atvadb.PACKAGE_RE.fullmatch(app) else None
     async with TV() as tv:
-        await tv.launch(app)
+        await tv.launch(app, fallback=fallback)
 
 
 async def cmd_open(args):
