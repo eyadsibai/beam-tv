@@ -341,9 +341,25 @@ async def foreground_or_blank(tv, wait=2.0):
         return ""
 
 
+# webOS has no registration that can't show a pairing prompt: a TV that has forgotten our key
+# asks the viewer. So the quiet lookup only runs with a key the TV took recently (every
+# successful registration rewrites the key file), and never without one.
+KEY_FRESH = 7 * 24 * 3600
+
+
+def key_recently_taken():
+    try:
+        return time.time() - key_file().stat().st_mtime < KEY_FRESH
+    except OSError:
+        return False
+
+
 async def peek_foreground(host, wait=3.0):
-    """The app on screen, asked quietly: "" when the TV isn't paired yet or doesn't answer
-    within `wait` seconds. For commands that don't otherwise open the SSAP connection."""
+    """The app on screen, asked quietly: "" when the TV isn't paired (or its key hasn't been
+    used lately) or doesn't answer within `wait` seconds. For commands that don't otherwise
+    open the SSAP connection."""
+    if not key_recently_taken():
+        return ""          # skip before connecting: no wait, and no chance of a prompt
     tv = TV(host)
     try:
         async with asyncio.timeout(wait):

@@ -922,12 +922,29 @@ class LgtvConnectTests(unittest.TestCase):
         async def register(tv, quiet=False):
             await asyncio.sleep(30)       # and it doesn't answer the pairing either
 
+        tvcommon.write_private(lgtv_mod.KEYFILE, "key")   # a fresh key, so it does connect
         start = time.monotonic()
         with mock.patch.object(lgtv_mod.TV, "connect", connect), \
                 mock.patch.object(lgtv_mod.TV, "_register", register):
             self.assertEqual(asyncio.run(lgtv_mod.peek_foreground("127.0.0.1", wait=0.3)), "")
         self.assertLess(time.monotonic() - start, 1.5)
         self.assertEqual(aborted, [1])
+
+    def test_peek_foreground_never_connects_without_a_fresh_key(self):
+        connects = []
+
+        async def connect(tv, deadline=14.0):
+            connects.append(1)
+            raise AssertionError("should not connect")
+
+        with mock.patch.object(lgtv_mod.TV, "connect", connect):
+            lgtv_mod.KEYFILE.unlink(missing_ok=True)
+            self.assertEqual(asyncio.run(lgtv_mod.peek_foreground("127.0.0.1")), "")   # not paired
+            tvcommon.write_private(lgtv_mod.KEYFILE, "key")
+            old = time.time() - lgtv_mod.KEY_FRESH - 60
+            os.utime(lgtv_mod.KEYFILE, (old, old))
+            self.assertEqual(asyncio.run(lgtv_mod.peek_foreground("127.0.0.1")), "")   # key not used lately
+        self.assertEqual(connects, [])
 
     def test_each_tv_has_its_own_records(self):
         tv = self.tv(fg="com.webos.app.hdmi1")
