@@ -293,14 +293,36 @@ class LGSimTest(unittest.TestCase):
 
     def test_settings_the_sim_cant_take_get_a_400(self):
         # A body that isn't an object, and inputs of the wrong shape, are refused whole
-        for body in ([], "on", {"inputs": True}, {"inputs": {"HDMI_1": True}}):
+        # (1e309 parses as infinity, which no count or colour can be)
+        for body in ("[]", '"on"', '{"inputs": true}', '{"inputs": {"HDMI_1": true}}',
+                     '{"stall_handshakes": 1e309}', '{"screenshot": [1e309, 0, 0]}'):
             with self.subTest(body=body):
-                req = urllib.request.Request(f"http://{lr.LG}:{PORT}/_sim/set", data=json.dumps(body).encode(),
+                req = urllib.request.Request(f"http://{lr.LG}:{PORT}/_sim/set", data=body.encode(),
                                              headers={"Content-Type": "application/json"})
                 with self.assertRaises(urllib.error.HTTPError) as bad:
                     urllib.request.urlopen(req, timeout=5).close()
                 bad.exception.close()
                 self.assertEqual(bad.exception.code, 400)
+
+    def test_a_screenshot_keeps_the_screen_it_captured(self):
+        # Capture red, then set the screen to blue: the first imageUri is still red
+        sim(screenshot=[255, 0, 0])
+        tv = Ssap()
+        try:
+            uri = tv.request("ssap://tv/executeOneShot")["payload"]["imageUri"]
+        finally:
+            tv.close()
+        sim(screenshot=[0, 0, 255])
+        with urllib.request.urlopen(uri, timeout=5) as r:
+            red = r.read()
+        sim(screenshot=[255, 0, 0])
+        tv = Ssap()
+        try:
+            again = tv.request("ssap://tv/executeOneShot")["payload"]["imageUri"]
+        finally:
+            tv.close()
+        with urllib.request.urlopen(again, timeout=5) as r:
+            self.assertEqual(r.read(), red)
 
     def test_grid_typing_reads_the_screenshot(self):
         # Plex on screen, but no letter grid in its screenshot: lggrid fetches and reads the

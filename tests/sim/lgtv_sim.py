@@ -171,7 +171,7 @@ class LGTV:
         self.prompts = 0
         self.pointer_path = f"/resources/{secrets.token_hex(20)}/netinput.pointer.sock"
         self.screen = solid_jpeg(SCREEN)  # what executeOneShot captures
-        self.captures = []              # the imageUri paths handed out, newest last
+        self.captures = {}              # imageUri path -> the image captured then, the last 10
         self.shots, self.fetches = 0, 0  # executeOneShot calls; images fetched from imageUri
         self.stall_handshakes = 0       # how many WebSocket handshakes to leave unanswered
         self.stalled = 0                # how many were
@@ -279,7 +279,10 @@ class LGTV:
         payload = payload or self.payload_for(uri)
         for ws, mid, sub_uri in list(self.subscriptions):
             if sub_uri == uri and not ws.closed:
-                await ws.send_json(response(mid, {"subscribed": True, **payload}))
+                try:
+                    await ws.send_json(response(mid, {"subscribed": True, **payload}))
+                except (ConnectionError, RuntimeError):  # a subscriber that just hung up
+                    pass
 
     async def foreground(self, app):
         if app != self.app:
@@ -486,7 +489,9 @@ class LGTV:
         if uri == "ssap://tv/executeOneShot":
             self.shots += 1
             path = f"/resources/{secrets.token_hex(20)}/capture.jpg"
-            self.captures = [*self.captures[-9:], path]
+            self.captures[path] = self.screen  # a later screenshot setting doesn't change this one
+            for old in list(self.captures)[:-10]:
+                del self.captures[old]
             return await ok(imageUri=f"http://{self.host}:3000{path}")
         if uri == "ssap://system/getSystemInfo":
             return await ok(features={"dvr": False}, receiverType="dvb", modelName=self.model,
@@ -539,10 +544,11 @@ class LGTV:
 
     async def capture(self, request):
         """The image an executeOneShot imageUri points at."""
-        if self.power == "off" or request.path not in self.captures:
+        image = self.captures.get(request.path)
+        if self.power == "off" or image is None:
             raise web.HTTPNotFound()
         self.fetches += 1
-        return web.Response(body=self.screen, content_type=image_type(self.screen))
+        return web.Response(body=image, content_type=image_type(image))
 
     def input_device(self, n, i, label, cec):
         """One getExternalInputList device, with the fields real firmware sends."""
