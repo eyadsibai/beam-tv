@@ -159,11 +159,12 @@ final class Caster: ObservableObject {
         libPending = key
         libAsked += 1
         let asked = libAsked, name = source
+        // A search goes on stdin, never in the arguments, which any program on the Mac can read
         let args = q.isEmpty ? ["library", "recent", "--json", "--library", name]
-                             : ["library", "search", "--json", "--library", name, "--", q]  // q may start with -
+                             : ["library", "search", "--json", "--library", name, "--stdin"]
         libBusy = true
         Task {
-            let r = await Shell.run("beam", args, timeout: 60)
+            let r = await Shell.run("beam", args, timeout: 60, input: q.isEmpty ? nil : q + "\n")
             guard asked == libAsked, name == source else { return }  // a newer search took over
             libBusy = false
             libPending = nil
@@ -190,18 +191,31 @@ final class Caster: ObservableObject {
         t.start("cast", ["thumbs"])
     }
 
-    func command(_ args: [String]) {
+    func command(_ args: [String], input: String? = nil) {
         Task {
-            let r = await Shell.run("cast", args, timeout: 120)
+            let r = await Shell.run("cast", args, timeout: 120, input: input)
             if !r.ok { error = r.reason }
         }
     }
 
-    func play(_ video: Video, folder: Bool = false) {
-        command(folder ? ["play", "--folder", video.path] : ["play", video.path])
+    /// `cast play|add` with files, folders or links: they go on its stdin, one a
+    /// line, never in its arguments, which any program on the Mac can read.
+    func cast(_ args: [String], _ targets: [String]) {
+        guard !targets.isEmpty else { return }
+        // One a line: a name with a line break in it would become two
+        // (by scalar: "\r\n" is one Character, which contains("\n") wouldn't find)
+        if targets.contains(where: { path in path.unicodeScalars.contains { $0 == "\n" || $0 == "\r" } }) {
+            error = "A file name with a line break in it can't be cast from here; use beam cast in Terminal"
+            return
+        }
+        command(args + ["--stdin"], input: targets.joined(separator: "\n") + "\n")
     }
 
-    func add(_ video: Video) { command(["add", video.path]) }
+    func play(_ video: Video, folder: Bool = false) {
+        cast(folder ? ["play", "--folder"] : ["play"], [video.path])
+    }
+
+    func add(_ video: Video) { cast(["add"], [video.path]) }
 
     func openFiles() {
         let panel = NSOpenPanel()
@@ -210,7 +224,7 @@ final class Caster: ObservableObject {
         panel.message = "Choose videos to play on the TV"
         bringForward()
         if panel.runModal() == .OK {
-            command(["play"] + panel.urls.map(\.path))
+            cast(["play"], panel.urls.map(\.path))
         }
     }
 

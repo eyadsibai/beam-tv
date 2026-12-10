@@ -154,6 +154,10 @@ What to expect:
 
 Android TV has no pointer, so in the Remote window (on Omarchy and the Mac) the touchpad moves the focus instead: swipe for arrow keys, click for OK, right-click for Back, and scroll a row at a time. The speed (`[` and `]`) sets how far a swipe goes for each arrow. It needs nothing extra.
 
+### Closing an app (LG)
+
+`beam tv close netflix` closes an app. If it was on screen and Beam opened it (`beam tv app`, `beam tv youtube`, or a link with `beam tv open`) over another app or an HDMI input, the TV goes back to that one, as long as that was in the last 12 hours. That is best effort: if the TV didn't say what was on when the app opened, or won't reopen it, it stays at Home. Otherwise the TV shows its Home screen, as it does when you close an app with the remote. `beam tv close --home netflix` doesn't go back, so the TV stays on Home. Closing an app that runs in the background leaves what's on screen as it is, with or without `--home`. Beam keeps what was on before in `~/.local/state/beam/lg-previous.json`, readable only by you.
+
 ### Media keys
 
 On Linux, while something plays on the TV (an app like YouTube or Netflix is open) or is being cast, it shows up as a media player named after your TV: play/pause, next and previous on the keyboard, and your desktop's player widget (Omarchy's media widget, for one), control it. When nothing plays on the TV it disappears, so the keys go back to the laptop.
@@ -201,7 +205,7 @@ beam cast --library jellyfin:5c0e…  # play one (the id from the first column)
 beam cast --folder --library jellyfin:5c0e…   # an episode, then the rest of its season
 ```
 
-`--json` gives each item's `id`, `src` (what `beam cast` and `cast play` take: `library:<name>:<id>`), `title`, `year`, `show`, `season`, `episode`, `duration`, `position` (where you stopped), `subtitles`, `thumb` (a thumbnail Beam saved in `~/.cache/beam/thumbs`), `added` (when it was added to the server, in Unix seconds) and `stream` (the server's direct-play address, without the token). A query that starts with `-` goes after `--`: `beam library search -- -30-`.
+`--json` gives each item's `id`, `src` (what `beam cast` and `cast play` take: `library:<name>:<id>`), `title`, `year`, `show`, `season`, `episode`, `duration`, `position` (where you stopped), `subtitles`, `thumb` (a thumbnail Beam saved in `~/.cache/beam/thumbs`), `added` (when it was added to the server, in Unix seconds) and `stream` (the server's direct-play address, without the token). A query that starts with `-` goes after `--`: `beam library search -- -30-`. With `--stdin`, the query is the first line of stdin instead, kept out of the process list (the Omarchy caster and the Mac app search that way).
 
 When the TV can play the file as it is, it fetches it from the server itself, so seeking is as quick as with a file of your own; anything else, and anything from an `https://` server (TVs' players rarely speak HTTPS) or one added as `localhost`, streams through Beam and is converted as for a link. External subtitles come along. Playing an item again resumes where you stopped in Beam, or else where the server says you stopped (Beam doesn't report your position back to the server). In the Cast window on Omarchy and the Mac, the switch above the search box picks *This computer* or a library (`l` on Omarchy), and the search goes to the server. If the caster was running when you updated Beam to a version with libraries, run `beam cast quit` once, so the new one takes over.
 
@@ -312,10 +316,13 @@ beam tv off --in <time>     a sleep timer: turn the TV off in 90s, 45m, 1h30m or
 beam tv off --cancel        stop the TV's sleep timer
 beam apps [--json] [--refresh]
                             your favourite apps (BEAM_APPS) and which of them this TV can open
-beam sonos <soco-cli args>  Sonos control, e.g. beam sonos volume 30
+beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
+                            playback; with soco-cli installed, any of its commands too
 beam vol [N|up|down]        volume: the TV's speaker, or the Sonos linked to it
 beam mute | unmute
 beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
+                            (--stdin: one a line on stdin, kept out of beam's and cast's
+                            command lines; ffprobe and ffmpeg still get a file's path)
 beam cast --library <id>... play from a Jellyfin or Plex library (ids from beam library)
 beam seek <secs|H:MM:SS>    jump to a point in what's being cast
 beam videos                 recent videos to cast, as JSON (for the bar widget)

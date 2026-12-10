@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run -q --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["androidtvremote2>=0.3.2"]  # 0.3.2 logs what the TV refuses
+# dependencies = ["androidtvremote2>=0.3.2,<0.4"]  # 0.3.2 logs what the TV refuses
 # ///
 """androidtv — control an Android TV or Google TV from this machine. Same commands as lgtv.
 
@@ -24,6 +24,8 @@ uses: no developer mode, no ADB. Pair once; the TV shows a code to type here.
   androidtv open <url>         open a link on the TV
   androidtv youtube <url|id>   play a video in the YouTube app
   androidtv ytsearch <query>   search YouTube; one JSON line per video (id, title, channel, ...)
+                               open, youtube and ytsearch take --stdin instead: the link or
+                               search on stdin's first line, kept out of the process list
   androidtv key <KEY>...       press remote keys (UP DOWN LEFT RIGHT ENTER BACK HOME MENU ...
                                or any Android key name, e.g. SETTINGS, CHANNEL_UP)
   androidtv type [--enter] [--adb] <text>
@@ -654,18 +656,24 @@ async def cmd_app(args):
         await tv.launch(app, fallback=fallback)
 
 
+def value_arg(args, usage, join=False):
+    """The link or search a command takes: from its arguments, or from stdin with --stdin."""
+    try:
+        return tvcommon.arg_or_stdin(args, usage, join=join)
+    except ValueError as e:
+        die(str(e))
+
+
 async def cmd_open(args):
-    if not args:
-        die("usage: androidtv open <url>")
+    link = value_arg(args, "usage: androidtv open <url> | --stdin")
     async with TV() as tv:
-        await tv.launch(args[0])
+        await tv.launch(link, "the link")  # never quoted: it may carry a token
 
 
 async def cmd_youtube(args):
-    if not args:
-        die("usage: androidtv youtube <url|id>")
+    arg = value_arg(args, "usage: androidtv youtube <url|id> | --stdin")
     try:
-        link = youtube_link(args[0])
+        link = youtube_link(arg)
     except ValueError as e:
         die(str(e))
     async with TV() as tv:
@@ -1372,10 +1380,9 @@ async def cmd_moonlight(args):
 
 
 def cmd_ytsearch(args):
-    if not args:
-        die("usage: androidtv ytsearch <query>")
+    query = value_arg(args, "usage: androidtv ytsearch <query> | --stdin", join=True)
     try:
-        tvcommon.print_youtube_search(" ".join(args))
+        tvcommon.print_youtube_search(query)
     except RuntimeError as e:
         die(str(e))
 

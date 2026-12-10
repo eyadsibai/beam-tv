@@ -38,20 +38,42 @@ enum Shell {
         }
     }
 
+    /// A pipe for a command's stdin. A write after the command has gone fails
+    /// (EPIPE) instead of raising SIGPIPE, which would kill the app.
+    static func inputPipe() -> Pipe {
+        let pipe = Pipe()
+        _ = fcntl(pipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        return pipe
+    }
+
+    /// Writes `text` to a command's stdin, off the calling thread, and then closes it.
+    static func feed(_ pipe: Pipe, _ text: String) {
+        let handle = pipe.fileHandleForWriting
+        DispatchQueue.global(qos: .userInitiated).async {
+            try? handle.write(contentsOf: Data(text.utf8))
+            try? handle.close()
+        }
+    }
+
     /// Runs `tool args...` off the main thread and returns what it printed. After
     /// `timeout` seconds it gives up: the command and everything it started are
     /// killed, and the result is status 124 (as timeout(1) has it).
-    static func run(_ tool: String, _ args: [String], timeout: TimeInterval = 60) async -> Result {
+    ///
+    /// `input` goes to its stdin: a link, a path or a search goes there (with
+    /// `--stdin`), never in `args`, which any program on the Mac can read (ps).
+    static func run(_ tool: String, _ args: [String], timeout: TimeInterval = 60, input: String? = nil) async -> Result {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let out = Pipe(), err = Pipe()
+                let inPipe = input == nil ? nil : Shell.inputPipe()
                 let child: Child
                 do {
-                    child = try Child.spawn(tool, args, stdout: out, stderr: err)
+                    child = try Child.spawn(tool, args, stdin: inPipe, stdout: out, stderr: err)
                 } catch {
                     continuation.resume(returning: Result(status: 127, out: "", err: "\(tool): \(error.localizedDescription)"))
                     return
                 }
+                if let inPipe, let input { Shell.feed(inPipe, input) }
 
                 // Done when it has exited and both pipes are at their end, or
                 // when the timeout fires: whichever claims the result first.
@@ -93,8 +115,11 @@ enum Shell {
     /// running, it and what it started are killed, so a stalled one-shot command
     /// (`cast play` waiting on a stuck daemon) doesn't linger. Pass nil for one
     /// that runs until the user ends it (`beam tv peek` keeps its window open).
-    static func fire(_ tool: String, _ args: [String], timeout: TimeInterval? = 300) {
-        guard let child = try? Child.spawn(tool, args, stdout: nil, stderr: nil) else { return }
+    /// `input` goes to its stdin, as for run.
+    static func fire(_ tool: String, _ args: [String], timeout: TimeInterval? = 300, input: String? = nil) {
+        let inPipe = input == nil ? nil : inputPipe()
+        guard let child = try? Child.spawn(tool, args, stdin: inPipe, stdout: nil, stderr: nil) else { return }
+        if let inPipe, let input { feed(inPipe, input) }
         // The waiting thread holds it until it exits, and reaps it.
         child.wait { _ in }
         if let timeout {
@@ -345,14 +370,13 @@ final class LineProcess {
 
     var running: Bool { child.map { !$0.exited } ?? false }
 
-    func start(_ tool: String, _ args: [String], stdin: Bool = false) {
+    /// With `stdin`, write() sends it lines; with `input`, that goes to its stdin,
+    /// which is then closed (a search, kept out of `args`: see Shell.run).
+    func start(_ tool: String, _ args: [String], stdin: Bool = false, input: String? = nil) {
         stop()
         let run = self.run
         let out = Pipe(), err = Pipe()
-        let inPipe = stdin ? Pipe() : nil
-        // A write after the command has gone fails (EPIPE) instead of raising
-        // SIGPIPE, which would kill the app.
-        if let inPipe { _ = fcntl(inPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) }
+        let inPipe = stdin || input != nil ? Shell.inputPipe() : nil
         let child: Child
         do {
             child = try Child.spawn(tool, args, stdin: inPipe, stdout: out, stderr: err)
@@ -362,7 +386,11 @@ final class LineProcess {
             return
         }
         self.child = child
-        input = inPipe?.fileHandleForWriting
+        if let inPipe, let input {
+            Shell.feed(inPipe, input)
+        } else {
+            self.input = inPipe?.fileHandleForWriting
+        }
 
         // onExit comes once it has exited and both pipes are at their end, so
         // the last lines and stderr's last line are in by then.

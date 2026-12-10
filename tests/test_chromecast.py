@@ -387,6 +387,17 @@ class HelperPipeAndCliTests(unittest.TestCase):
         self.assertEqual(cc.calls[0], ("set_volume_muted", True))
         rc, _, err, _ = self.run_main("youtube", "192.168.1.40", "https://example.com/nope")
         self.assertEqual(rc, 2)
+        # beam tv youtube --stdin (the web remote, beam mcp): the link comes on stdin, never in argv
+        link = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&si=s3cret"
+        with mock.patch.object(chromecast.Session, "youtube") as yt, \
+                mock.patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO((link + "\n").encode()))):
+            rc, _, err, _ = self.run_main("youtube", "192.168.1.40", "--stdin")
+        self.assertEqual(rc, 0, err)
+        yt.assert_called_once_with("dQw4w9WgXcQ")
+        with mock.patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"\n"))):
+            rc, _, err, _ = self.run_main("youtube", "192.168.1.40", "--stdin")
+        self.assertEqual(rc, 2)
+        self.assertIn("nothing came on stdin", err)
         self.assertEqual(self.run_main("dance", "192.168.1.40")[0], 2)
 
     def test_an_unreachable_device_fails_with_a_reason(self):

@@ -7,6 +7,8 @@
                                   library:<name>:<id> works anywhere a file does, and --folder
                                   plays an episode and the rest of its season
   cast add <file|dir|url>...      add to the end of the queue (starts it when idle)
+  cast play|add --stdin           the same, one file, folder or link a line on stdin: keeps
+                                  links (and the tokens some carry) out of the process list
   cast pause | resume | toggle
   cast seek <secs|H:MM:SS|+N|-N>  jump to a point, or N seconds forward/back
   cast next | prev | jump <n>     move through the queue (n counts from 1)
@@ -24,8 +26,10 @@ Options for play/add: --transcode always converts with ffmpeg; --no-subs skips s
 Files the TV plays as they are go to it directly, so it can seek in them. Others are
 converted on the fly with ffmpeg into a Matroska stream — using VA-API, NVENC or (on a Mac) VideoToolbox hardware HEVC/H.264
 (up to 4K 10-bit with HEVC, 1080p with H.264), or software libx264 (1080p) otherwise. Links go
-through yt-dlp. A subtitle file next to a video (movie.srt, movie.en.srt, .ass, .vtt), or
-a text subtitle track inside it, is sent along. The position of every video is remembered,
+through yt-dlp, handed to it on stdin, and ffmpeg reads them through this service (a
+loopback address with a random key), so a link never sits on a command line. A subtitle
+file next to a video (movie.srt, movie.en.srt, .ass, .vtt), or a text subtitle track
+inside it, is sent along. The position of every video is remembered,
 and playing it again continues from there.
 
 TVs are sent videos over DLNA, or over Google Cast when the TV is a Chromecast (kind chromecast)
@@ -53,6 +57,7 @@ import shutil
 import signal
 import socket
 import socketserver
+import struct
 import subprocess
 import tempfile
 import sys
@@ -115,6 +120,16 @@ CAST_UHD_MODELS = ("ultra", "4k", "google tv streamer")
 CAST_HD_MODELS = ("chromecast hd",)
 CAST_720_MODELS = ("nest hub", "home hub")
 CAST_30FPS_MODELS = ("nest hub max",)  # ... and the Hub Max only up to 30 frames a second
+SCRIPT = os.path.realpath(__file__)
+# The files a service runs from: a service from another install (an upgrade, a moved checkout, a
+# new Nix store path) is a different build, and a client replaces it (see same_service).
+BUILD_FILES = (SCRIPT, os.path.realpath(_dlna_path), os.path.realpath(tvcommon.__file__),
+               os.path.realpath(library.__file__))
+BUILD = ""                # the service's own build, fixed when it starts
+BUILD_CHECK = 5           # seconds between an idle service's looks at its own files
+HELLO_TIMEOUT = 8         # an older service answers hello from its player thread, which can be busy
+STOP_WAIT = 5             # seconds a service has to quit before it's terminated
+ACTIVE = ("preparing", "starting", "playing", "paused")
 RESUME_MIN, RESUME_TAIL = 30, 60  # resume only past 30s and more than 60s before the end
 WATCH_SEND_TIMEOUT = 2  # seconds a watcher may take to read a state line before it's dropped
 
@@ -127,12 +142,35 @@ def log(*a):
     print(time.strftime("%H:%M:%S"), *a, file=sys.stderr, flush=True)
 
 
+def build_id(files=None):
+    """This install's identity: where its files are, their sizes and times (a few stats, no reading)."""
+    h = hashlib.sha1()
+    for f in files or BUILD_FILES:
+        try:
+            st = os.stat(f)
+            h.update(f"{f}\0{st.st_size}\0{st.st_mtime_ns}\n".encode())
+        except OSError:
+            h.update(f"{f}\0gone\n".encode())
+    return h.hexdigest()[:16]
+
+
 def natural(s):
     return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", s)]
 
 
 def is_url(s):
     return re.match(r"(?i)^https?://", s or "") is not None
+
+
+def link_title(url):
+    """What a link is called until yt-dlp says: its site and path, without the query (where
+    tokens usually are)."""
+    try:
+        u = urllib.parse.urlsplit(url)
+        name = f"{u.hostname or ''}{u.path}"
+    except ValueError:  # a malformed host ("http://[x/"): yt-dlp will say what's wrong with it
+        name = ""
+    return tvcommon.truncate_utf8(name.rstrip("/") or "link", 80)
 
 
 def is_library(s):
@@ -182,7 +220,11 @@ _pos_lock = threading.Lock()
 
 
 load_json = tvcommon.read_json
-save_json = tvcommon.write_json
+
+
+def save_json(path, data):
+    # Readable only by you: the queue and the positions hold the links, which may carry tokens
+    tvcommon.write_private(path, json.dumps(data))
 
 
 def saved_position(src):
@@ -221,8 +263,9 @@ def remember_position(src, pos, dur):
 
 # ---------- preparing an item: probe, subtitles, links ----------
 
-def run(cmd, timeout=60, env=None):
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False, env=env)
+def run(cmd, timeout=60, env=None, input=None):
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False, env=env,
+                          input=input, stdin=None if input is not None else subprocess.DEVNULL)
 
 
 class Superseded(Exception):
@@ -569,13 +612,19 @@ def find_subs(path, info, tmpdir):
 
 def resolve_link(url):
     """yt-dlp -> title, duration and ffmpeg inputs (url, headers) for the best streams."""
+    # A line break in it (only from a command line: stdin's lines are split at them) would
+    # make two entries of yt-dlp's batch file
+    if "\n" in url or "\r" in url:
+        raise RuntimeError("a link can't have a line break in it")
     max_h = 2160 if (hw_encoder() or (None, ""))[1].startswith("hevc_") else 1080
     sel = (f"bv*[vcodec^=avc1][height<=1080]+ba[acodec^=mp4a]/b[vcodec^=avc1][height<=1080]"
            f"/bv*[height<={max_h}]+ba/b")
-    r = run(["yt-dlp", "-j", "--no-playlist", "--no-warnings", "-f", sel, url], timeout=90)
+    # The link goes on stdin (a batch file of one), never on yt-dlp's command line
+    r = run(["yt-dlp", "-j", "--no-playlist", "--no-warnings", "-f", sel, "--batch-file", "-"],
+            timeout=90, input=url + "\n")
     if r.returncode:
         err = (r.stderr.strip().splitlines() or ["yt-dlp failed"])[-1]
-        raise RuntimeError(err.replace("ERROR: ", "")[:200])
+        raise RuntimeError(tvcommon.redact_links(err.replace("ERROR: ", ""))[:200])
     j = json.loads(r.stdout.splitlines()[-1])
     fmts = j.get("requested_formats") or [j]
     inputs = [(f["url"], f.get("http_headers") or j.get("http_headers") or {}) for f in fmts]
@@ -585,7 +634,7 @@ def resolve_link(url):
     v = {"codec_name": "h264" if vcodec.startswith("avc1") else vcodec,
          "width": vf.get("width"), "height": vf.get("height"), "fps": vf.get("fps")}
     a = {"codec_name": "aac" if acodec.startswith("mp4a") else acodec} if acodec else None
-    return {"title": j.get("title") or url, "duration": j.get("duration") or 0,
+    return {"title": j.get("title") or link_title(url), "duration": j.get("duration") or 0,
             "live": bool(j.get("is_live")), "inputs": inputs, "v": v, "a": a}
 
 
@@ -739,20 +788,18 @@ class Media:
         self.token = ""
         self.procs = []
         self.stream_done = False
-        # key -> (url, headers): what ffmpeg on this machine reads at /relay/<key>/v<ext>, a library
-        # server's video, so the token stays in a header here, never in ffmpeg's command line
+        # key -> what ffmpeg on this machine reads at /relay/<key>/: a link's address and the
+        # headers to send, so neither is ever on ffmpeg's command line (see Relay)
         self.relays = {}
 
     def relay_url(self, url, headers):
-        """A loopback address ffmpeg reads `url` from; this process adds `headers` (the token).
-        The key is random, and forgotten a few videos later (RELAYS_KEPT)."""
+        """A loopback address ffmpeg reads `url` from; this process fetches it, with `headers`."""
         key = secrets.token_urlsafe(24)
         with self.lock:
-            self.relays[key] = (url, dict(headers or {}))
+            self.relays[key] = Relay(url, headers)
             while len(self.relays) > RELAYS_KEPT:  # the oldest: items long gone
                 self.relays.pop(next(iter(self.relays)))
-        ext = os.path.splitext(urllib.parse.urlsplit(url).path)[1]
-        return f"http://127.0.0.1:{PORT}/relay/{key}/v{ext if re.fullmatch(r'[.][A-Za-z0-9]{1,8}', ext) else ''}"
+        return f"http://127.0.0.1:{PORT}/relay/{key}/v{Relay.ext(url)}"
 
     def kill_streams(self):
         with self.lock:
@@ -798,6 +845,144 @@ class Media:
         return cmd
 
 
+RELAYS_KEPT = 8          # links (each video and its audio is one) the relay still serves
+PLAYLIST_MAX = 8 << 20   # bytes of an HLS playlist the relay rewrites
+
+
+class Relay:
+    """A link's media as ffmpeg on this machine reads it, at http://127.0.0.1:PORT/relay/<key>/v.
+    Any program here can read a command line (ps, /proc), and a link (or the media address
+    yt-dlp finds for it, or its headers) may carry a token, so ffmpeg is given only this
+    address; the key is random, and forgotten a few links later (RELAYS_KEPT). Range requests pass through, so ffmpeg
+    can seek. An HLS playlist's own addresses (variants, segments, keys) come back rewritten to
+    /relay/<key>/<n>, so they go through here too: with the link's headers when they are on the
+    link's own server, and without its secrets (a library's token, cookies, Authorization) when
+    not (see secrets_for)."""
+
+    REFS_KEPT = 20000    # a live stream's playlist names new segments for as long as it plays
+    REF_MAX = 4096       # longest address taken from a playlist (a hostile one could be MBs)
+    REFS_BYTES = 16 << 20  # and all the addresses kept, together
+
+    def __init__(self, url, headers):
+        self.url, self.headers = url, dict(headers or {})
+        self.lock = threading.Lock()
+        self.refs, self.ids = {}, {}   # n -> address, and back
+        self.next = 0
+        self.ref_bytes = 0
+
+    @staticmethod
+    def ext(url):
+        """The address's extension (.m3u8, .ts, ...): ffmpeg goes by it to read HLS at all."""
+        e = os.path.splitext(urllib.parse.urlsplit(url).path)[1]
+        return e if re.fullmatch(r"\.[A-Za-z0-9]{1,8}", e) else ""
+
+    def address(self, name):
+        """The address that /relay/<key>/<name> stands for, or None."""
+        n = name.split(".", 1)[0]
+        if n == "v":
+            return self.url
+        with self.lock:
+            return self.refs.get(n)
+
+    def secrets_for(self, url):
+        """The address to fetch for `url` and the headers to send. The link's own server gets
+        them all; any other (a playlist's entry elsewhere, or after a redirect to a CDN) gets
+        neither the token nor cookies nor Authorization, in a header or in its address: what a
+        playlist names is the server's to choose, and a token may go only where it came from."""
+        if url == self.url or library.same_origin(self.url, url):
+            return url, self.headers
+        return library.without_secret_params(url), library.without_secrets(self.headers)
+
+    def ref(self, key, url):
+        """The relay address standing for `url`, a playlist's entry."""
+        return self.refs_for(key, [url])[url]
+
+    def refs_for(self, key, urls):
+        """The relay addresses standing for `urls` (a playlist's entries), all kept until
+        newer ones push them out: a playlist naming more than the relay keeps (REFS_KEPT,
+        REFS_BYTES) is refused whole (ValueError), never served with addresses already gone."""
+        urls = list(dict.fromkeys(urls))
+        if len(urls) > self.REFS_KEPT or sum(map(len, urls)) > self.REFS_BYTES:
+            raise ValueError("a playlist names more addresses than the relay keeps")
+        names = {}
+        with self.lock:
+            for url in urls:
+                n = self.ids.get(url)
+                if n is None:
+                    n = self.ids[url] = str(self.next)
+                    self.ref_bytes += len(url)
+                    self.next += 1
+                else:
+                    del self.refs[n]   # named again: now among the newest, kept the longest
+                self.refs[n] = url
+                names[url] = f"http://127.0.0.1:{PORT}/relay/{key}/{n}{self.ext(url)}"
+            while len(self.refs) > self.REFS_KEPT or (self.ref_bytes > self.REFS_BYTES and len(self.refs) > 1):
+                old = self.refs.pop(next(iter(self.refs)))   # the oldest: never one of these
+                self.ids.pop(old, None)
+                self.ref_bytes -= len(old)
+        return names
+
+    def rewrite(self, key, text, base):
+        """An HLS playlist with each address in it (a line, or a tag's URI="...") made absolute
+        against `base` and pointed at this relay. Every entry is checked before any is kept, so
+        a playlist refused (ValueError) leaves the relay's addresses as they were."""
+        def resolve(ref):
+            """The absolute address `ref` stands for, or None to leave it as it is."""
+            try:
+                url = urllib.parse.urljoin(base, ref.strip())
+            except ValueError:  # a malformed address ("http://[x"): left for ffmpeg to fail on
+                return None
+            if len(url) > self.REF_MAX:   # refused whole: not kept (memory), and not left for ffmpeg
+                raise ValueError("a playlist entry is too long")   # to fetch without the relay
+            return url if is_url(url) else None  # data:, skd: ... stay as they are
+
+        def each(via):
+            out = []
+            for line in text.splitlines():
+                t = line.strip()
+                if t and not t.startswith("#"):
+                    line = via(t)
+                elif t.startswith("#") and 'URI="' in t:
+                    line = re.sub(r'URI="([^"]*)"', lambda m: f'URI="{via(m.group(1))}"', line)
+                out.append(line)
+            return out
+
+        found = []
+        each(lambda ref: found.append(resolve(ref)) or ref)
+        names = self.refs_for(key, [u for u in found if u])
+        return "\n".join(each(lambda ref: names.get(resolve(ref)) or ref)) + "\n"
+
+    @staticmethod
+    def fetch(url, headers, want_range, body):
+        """GET (or HEAD) `url` with the link's headers, following redirects only to http(s)."""
+        # Never a compressed answer: this process doesn't decode it, and neither the playlist
+        # rewrite nor ffmpeg (told nothing of the encoding) could read it
+        headers = {k: v for k, v in headers.items() if k.lower() != "accept-encoding"}
+        if want_range:
+            headers["Range"] = want_range
+        req = urllib.request.Request(url, headers=headers, method="GET" if body else "HEAD")
+        return _RELAY_OPENER.open(req, timeout=30)
+
+    @staticmethod
+    def is_playlist(content_type, url):
+        ct = (content_type or "").lower()
+        return "mpegurl" in ct or urllib.parse.urlsplit(url).path.lower().endswith((".m3u8", ".m3u"))
+
+
+class _WebOnlyRedirects(library.KeepSecretsHome):
+    """Redirects to http(s) only: never ftp:// or anything else urllib would follow. A library
+    server's token (and a link's cookies) go on only to the same server (KeepSecretsHome)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        newurl = urllib.parse.urljoin(req.full_url, newurl)
+        if not is_url(newurl):
+            raise urllib.error.HTTPError(req.full_url, 502, "redirect off the web", headers, fp)
+        if not library.same_origin(req.full_url, newurl):  # nor a token in the address (as in Relay)
+            newurl = library.without_secret_params(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_RELAY_OPENER = urllib.request.build_opener(_WebOnlyRedirects)
 MEDIA = Media()
 
 
@@ -855,36 +1040,65 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_error(404)
 
     def serve_relay(self, body):
-        """A library server's video for ffmpeg on this machine (only: not the TV), fetched with the
-        token in a header. Range requests pass through, so ffmpeg can seek."""
+        """A link's media for ffmpeg on this machine (only: not the TV), fetched by this process
+        with the link's headers. See Relay."""
         if self.client_address[0] not in ("127.0.0.1", "::1"):
             return self.send_error(403)
         parts = urllib.parse.urlsplit(self.path).path.strip("/").split("/")
-        with MEDIA.lock:  # a dict lookup by the random key: no key, no video
-            relay = MEDIA.relays.get(parts[1]) if len(parts) == 3 and parts[2].split(".", 1)[0] == "v" else None
-        if not relay:
+        with MEDIA.lock:
+            relay = MEDIA.relays.get(parts[1]) if len(parts) == 3 else None
+        url = relay.address(parts[2]) if relay else None
+        if not url:
             return self.send_error(404)
-        url, headers = relay[0], dict(relay[1])
-        if self.headers.get("Range"):
-            headers["Range"] = self.headers["Range"]
-        req = urllib.request.Request(url, headers=headers, method="GET" if body else "HEAD")
-        try:  # redirects keep the token to the library's own server
-            upstream = library.urlopen(req, timeout=30)
+        # A playlist is rewritten whole, so a range of one is never asked for
+        want = self.headers.get("Range") if not Relay.is_playlist("", url) else None
+        target, headers = relay.secrets_for(url)
+        try:
+            upstream = Relay.fetch(target, headers, want, body)
+            if want and upstream.status == 206 and Relay.is_playlist(upstream.headers.get("Content-Type"),
+                                                                        upstream.geturl()):
+                upstream.close()  # a playlist after all (by its type): the whole of it
+                upstream = Relay.fetch(target, headers, None, body)
         except urllib.error.HTTPError as e:
             return self.send_error(e.code if 400 <= e.code < 600 else 502)
         except (OSError, ValueError, http.client.HTTPException):
             return self.send_error(502)
         with upstream:
-            self.send_response(upstream.status)
+            ctype = upstream.headers.get("Content-Type", "")
+            playlist = body and Relay.is_playlist(ctype, upstream.geturl())
+            data = None
+            if playlist:
+                try:
+                    data = upstream.read(PLAYLIST_MAX + 1)
+                except (OSError, http.client.HTTPException):
+                    return self.send_error(502)
+                # Too long, or cut short (ended before the length it said): never sent as whole
+                if len(data) > PLAYLIST_MAX or getattr(upstream, "length", None):
+                    return self.send_error(502)
+                if data.lstrip(b"\xef\xbb\xbf \r\n\t").startswith(b"#EXTM3U"):
+                    try:
+                        data = relay.rewrite(parts[1], data.decode("utf-8", "replace"), upstream.geturl()).encode()
+                    except ValueError:   # an entry too long to relay: the playlist fails as a whole
+                        return self.send_error(502)
+            # A playlist is sent whole, as rewritten: never a part of one
+            self.send_response(200 if data is not None else upstream.status)
+            whole = data is not None or Relay.is_playlist(ctype, upstream.geturl())  # a HEAD's length would be wrong
             for h in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"):
+                if whole and h != "Content-Type":
+                    continue
                 if upstream.headers.get(h):
                     self.send_header(h, upstream.headers[h])
+            if data is not None:
+                self.send_header("Content-Length", str(len(data)))
             self.send_header("Connection", "close")
             self.end_headers()
             self.close_connection = True
             if not body:
                 return
             try:
+                if data is not None:
+                    self.wfile.write(data)
+                    return
                 while chunk := upstream.read(1 << 16):
                     self.wfile.write(chunk)
             except (OSError, http.client.HTTPException):  # ffmpeg hung up (a seek, or the end), or the server did
@@ -1003,12 +1217,18 @@ class Player:
         self.last_save = 0
         self.last_broadcast = None
         self.idle_since = time.time()
+        self.last_build_check = time.time()
         saved = load_json(QUEUE_FILE, {})
         self.items = [i for i in saved.get("items", []) if isinstance(i, dict) and i.get("src")]
         for i in self.items:  # queued by a caster from before libraries, which took them for files
             if is_library(i["src"]) and i.get("kind", "file") == "file":
                 i["kind"] = "library"
         self.index = min(saved.get("index", -1), len(self.items) - 1)
+
+    @staticmethod
+    def outdated():
+        """Is the install this service runs from gone, or a different build now?"""
+        return not os.path.exists(SCRIPT) or build_id() != BUILD
 
     # ----- state out -----
 
@@ -1164,7 +1384,7 @@ class Player:
             return {"src": src, "kind": "library", "title": (opts.get("titles") or {}).get(src) or src,
                     "server": server, "transcode": opts.get("transcode", False), "subs": not opts.get("no_subs")}
         if is_url(src):
-            return {"src": src, "kind": "url", "title": src, "transcode": opts.get("transcode", False),
+            return {"src": src, "kind": "url", "title": link_title(src), "transcode": opts.get("transcode", False),
                     "subs": not opts.get("no_subs")}
         return {"src": src, "kind": "file", "title": os.path.basename(src), "transcode": opts.get("transcode", False),
                 "subs": not opts.get("no_subs")}
@@ -1300,11 +1520,14 @@ class Player:
             elif item["kind"] == "url":
                 self.note(gen, "Looking up the link…")
                 link = resolve_link(item["src"])
+                self.current(gen)  # superseded meanwhile: stop before taking relay slots from the newer item
                 fast = too_fast(link["v"], max_fps)
                 shrink = bool(cap) and not fits(link["v"], cap) or fast
                 vp = video_plan(link["v"], item.get("transcode") or shrink, h264=cast, max_h=cap,
                                 fps=max_fps if fast else None)
-                stream = {"inputs": link["inputs"], "live": link["live"], **fmt,
+                # ffmpeg reads the media through this process: its address and headers stay here
+                inputs = [(MEDIA.relay_url(u, h), {}) for u, h in link["inputs"]]
+                stream = {"inputs": inputs, "live": link["live"], **fmt,
                           **vp, "aargs": audio_args(link["a"], item.get("transcode"), keep_audio)}
                 prep = {"mode": "stream", "stream": stream, "duration": link["duration"], "title": link["title"],
                         "subs": None, "resume": 0 if link["live"] else resume,
@@ -1337,7 +1560,8 @@ class Player:
         except library.LibraryError as e:
             self.actions.put(("_failed", gen, str(e)))
         except Exception as e:  # noqa: BLE001 - reported to the user
-            msg = str(e) if not isinstance(e, subprocess.TimeoutExpired) else "timed out"
+            # A timeout's message is its command line; any other may quote a link
+            msg = tvcommon.redact_links(str(e)) if not isinstance(e, subprocess.TimeoutExpired) else "timed out"
             self.actions.put(("_failed", gen, msg))
         except SystemExit as e:  # dlna's die()
             self.actions.put(("_failed", gen, str(e.code).replace("dlna: ", "")))
@@ -1717,6 +1941,14 @@ class Player:
                         and time.time() - self.idle_since > 3600:
                     log("idle for an hour; exiting")
                     os._exit(0)
+                if self.state not in ACTIVE and time.time() - self.last_build_check >= BUILD_CHECK:
+                    self.last_build_check = time.time()
+                    if self.outdated():
+                        # Our files were moved, removed or upgraded: the next client starts the new
+                        # build (a watcher, like the bar's, reconnects and does that).
+                        log("this install of cast is gone or was upgraded; exiting")
+                        self.cleanup_item_dirs()
+                        os._exit(0)
                 continue
             with self.lock:
                 try:
@@ -1754,6 +1986,9 @@ class Control(socketserver.StreamRequestHandler):
             cmd, args, opts = req["cmd"], req.get("args", []), req.get("opts", {})
         except (ValueError, KeyError):
             return self.reply({"error": "bad request"})
+        if cmd == "hello":  # who this service is; answered here, so a busy player can't hold it up
+            return self.reply({"ok": True, "script": SCRIPT, "build": BUILD, "pid": os.getpid(),
+                               "state": PLAYER.state, "host": PLAYER.host, "tv": PLAYER.tv})
         if cmd == "status":
             return self.reply({"ok": True, "state": PLAYER.snapshot()})
         if cmd == "watch":
@@ -1805,7 +2040,8 @@ class HTTPServer(http.server.ThreadingHTTPServer):
 
 
 def daemon():
-    global PLAYER
+    global PLAYER, BUILD
+    BUILD = build_id()
     os.makedirs(RUNTIME, exist_ok=True)
     os.makedirs(STATE_DIR, exist_ok=True)
     try:
@@ -1831,45 +2067,160 @@ def daemon():
 
 # ---------- the client ----------
 
-def connect(start=True):
+def open_socket():
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         s.connect(SOCK)
         return s
     except OSError:
         s.close()
-        if not start:
-            return None
-    os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
-    # The log is this user's alone, even one an older version made with the umask's mode
-    fd = os.open(LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-    os.fchmod(fd, 0o600)
-    with os.fdopen(fd, "a") as logf:
-        subprocess.Popen([sys.executable, os.path.realpath(__file__), "daemon"], stdin=subprocess.DEVNULL,
-                         stdout=logf, stderr=logf, start_new_session=True)
-    for _ in range(50):
-        time.sleep(0.1)
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        try:
-            s.connect(SOCK)
-            return s
-        except OSError:
-            s.close()
-    die(f"the background service didn't start; see {LOG}")
+        return None
 
 
-def request(cmd, args=(), opts=None):
-    s = connect(start=cmd not in ("quit", "status"))
-    if s is None:
-        return {"ok": True, "state": {"state": "idle", "message": "", "index": -1, "title": "", "queue": [],
-                                      "position": 0, "duration": 0}}
-    s.sendall((json.dumps({"cmd": cmd, "args": list(args), "opts": opts or {}}) + "\n").encode())
+def read_reply(s):
     data = b""
     while not data.endswith(b"\n"):
         chunk = s.recv(65536)
         if not chunk:
             break
         data += chunk
+    return data
+
+
+def peer_pid(s):
+    """The process at the other end of a Unix socket, from the kernel; None where we can't ask."""
+    try:
+        if hasattr(socket, "SO_PEERCRED"):  # Linux
+            return struct.unpack("3i", s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED,
+                                                    struct.calcsize("3i")))[0] or None
+        if sys.platform == "darwin":
+            return s.getsockopt(0, 0x002) or None  # SOL_LOCAL, LOCAL_PEERPID
+    except OSError:
+        pass
+    return None
+
+
+def hello(s):
+    """Ask the service on `s` who it is, and close `s`. A service from before hello answers with
+    an error (and its state); one that doesn't answer gives {}. Either way it's another build."""
+    pid = peer_pid(s)
+    s.settimeout(HELLO_TIMEOUT)
+    try:
+        s.sendall(b'{"cmd": "hello"}\n')
+        r = json.loads(read_reply(s) or b"{}")
+    except (OSError, ValueError):
+        r = {}
+    finally:
+        s.close()
+    if not isinstance(r, dict):
+        r = {}
+    st = r.get("state")
+    r["state"] = st.get("state", "") if isinstance(st, dict) else st if isinstance(st, str) else ""
+    r["pid"] = pid or (r.get("pid") if isinstance(r.get("pid"), int) else None)
+    return r
+
+
+def gone(pid, deadline):
+    """Wait until the service has exited (its socket refuses us, or its process is gone)."""
+    while time.time() < deadline:
+        s = open_socket()
+        if s is None:
+            return True
+        s.close()
+        if pid:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return True
+            except OSError:
+                pass
+        time.sleep(0.1)
+    return False
+
+
+def stop_service(pid):
+    """Stop a service the way `cast quit` does; terminate it if it doesn't go."""
+    s = open_socket()
+    if s is not None and pid and peer_pid(s) not in (pid, None):
+        s.close()  # another client already replaced it: this is the fresh one, leave it be
+        return
+    if s is not None:
+        s.settimeout(HELLO_TIMEOUT)
+        try:
+            s.sendall(b'{"cmd": "quit", "args": [], "opts": {}}\n')
+            read_reply(s)
+        except OSError:
+            pass
+        finally:
+            s.close()
+    if gone(pid, time.time() + STOP_WAIT) or not pid:
+        return
+    for sig, wait in ((signal.SIGTERM, 3), (signal.SIGKILL, 2)):
+        try:
+            os.kill(pid, sig)
+        except OSError:
+            return
+        if gone(pid, time.time() + wait):
+            return
+
+
+def same_service(s, cmd):
+    """(keep, hello): is the service on `s` this install's? `s` is closed. One from another install
+    (an upgrade, a moved or deleted checkout) is stopped and keep is False: the caller starts ours.
+    While it's playing, only play and add replace it; other commands keep it, with a warning."""
+    r = hello(s)
+    script = r.get("script") if isinstance(r.get("script"), str) else ""
+    if r.get("build") == build_id() and script == SCRIPT:
+        return True, r
+    why = "its install is gone" if script and not os.path.exists(script) else "it's from another install of cast"
+    if r["state"] in ACTIVE:
+        if cmd not in ("play", "add"):
+            print(f"cast: the background service is out of date ({why}); "
+                  "it restarts at the next `cast play` or `cast add`", file=sys.stderr)
+            return True, r
+        print(f"cast: restarting the background service ({why})", file=sys.stderr)
+    stop_service(r["pid"])
+    return False, r
+
+
+def start_service():
+    os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+    # The log is this user's alone, even one an older version made with the umask's mode
+    fd = os.open(LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "a") as logf:
+        subprocess.Popen([sys.executable, SCRIPT, "daemon"], stdin=subprocess.DEVNULL,
+                         stdout=logf, stderr=logf, start_new_session=True)
+    for _ in range(50):
+        time.sleep(0.1)
+        s = open_socket()
+        if s is not None:
+            return s
+    die(f"the background service didn't start; see {LOG}")
+
+
+def reach(start=True, cmd=""):
+    """(socket, replaced): a connection to this install's service for `cmd`, started if `start`, or
+    if one from another install was just stopped; then `replaced` is what that one said of itself
+    (its state, and the TV it was on when it knew hello), else {}."""
+    s = open_socket()
+    if s is not None and cmd != "quit":  # quit goes to whichever service it is
+        keep, old = same_service(s, cmd)
+        if not keep:
+            return start_service(), {**old, "state": old["state"] or "unknown"}
+        s = open_socket()
+    if s is not None:
+        return s, {}
+    return (start_service() if start else None), {}
+
+
+def connect(start=True, cmd=""):
+    return reach(start, cmd)[0]
+
+
+def send(s, cmd, args=(), opts=None):
+    s.sendall((json.dumps({"cmd": cmd, "args": list(args), "opts": opts or {}}) + "\n").encode())
+    data = read_reply(s)
     s.close()
     try:
         return json.loads(data or b"{}")
@@ -1877,16 +2228,33 @@ def request(cmd, args=(), opts=None):
         return {"ok": True}
 
 
-def expand(targets, folder=False, from_library=False, titles=None):
+def request(cmd, args=(), opts=None):
+    s, replaced = reach(start=cmd not in ("quit", "status"), cmd=cmd)
+    if s is None:
+        return {"ok": True, "state": {"state": "idle", "message": "", "index": -1, "title": "", "queue": [],
+                                      "position": 0, "duration": 0}}
+    if replaced.get("state") in ACTIVE and cmd == "add":
+        # The old service was playing: carry on with that video (from where it stopped) on the TV it
+        # was on, not the one this add names, then add. A service from before hello didn't say
+        # which; then it's the usual TV.
+        on = {k: replaced[k] for k in ("host", "tv") if isinstance(replaced.get(k), str) and replaced[k]}
+        send(s, "resume", (), on)
+        s = connect(cmd=cmd)
+    return send(s, cmd, args, opts)
+
+
+def expand(targets, folder=False, from_library=False, titles=None, piped_from=None):
     """Files, folders, links and library items -> a flat list; --folder adds the rest of the file's
-    folder after it (an episode's season, for a library item). Library items' titles go in `titles`."""
+    folder after it (an episode's season, for a library item). Library items' titles go in `titles`.
+    Targets from `piped_from` on came on stdin: an error names their line, never quotes them."""
     out, start = [], 0
-    for t in targets:
+    for i, t in enumerate(targets):
+        what = t if piped_from is None or i < piped_from else f"line {i - piped_from + 1} of stdin"
         if from_library or is_library(t) and not os.path.exists(t):
             try:
                 found = library.describe([t], folder=folder)
             except library.LibraryError as e:
-                die(str(e))
+                die(str(e).replace(repr(t), what).replace(t, what))  # a line from stdin isn't quoted back
             if titles is not None:
                 titles.update(found)
             out += [src for src, _ in found]
@@ -1898,7 +2266,7 @@ def expand(targets, folder=False, from_library=False, titles=None):
         if os.path.isdir(p):
             vids = folder_videos(p)
             if not vids:
-                die(f"no videos in {t}")
+                die(f"no videos in {what}")
             out += vids
         elif os.path.isfile(p):
             if folder:
@@ -1909,7 +2277,7 @@ def expand(targets, folder=False, from_library=False, titles=None):
                     continue
             out.append(p)
         else:
-            die(f"no such file: {t}")
+            die(f"no such file: {what}")
     if not out:
         die("nothing to play")
     return out, start
@@ -2003,7 +2371,7 @@ def main():
             os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
             return
     if cmd == "watch":
-        s = connect()
+        s = connect(cmd="watch")
         s.sendall(b'{"cmd": "watch"}\n')
         f = s.makefile("rb")
         try:
@@ -2016,14 +2384,23 @@ def main():
     opts = {}
     if cmd in ("play", "add"):
         flags = {a for a in args if a.startswith("--")}
-        unknown = flags - {"--folder", "--transcode", "--no-subs", "--library"}
+        unknown = flags - {"--folder", "--transcode", "--no-subs", "--library", "--stdin"}
         if unknown:
             die(f"unknown option {sorted(unknown)[0]}")
         targets = [a for a in args if not a.startswith("--")]
-        if not targets:
-            die(f"usage: cast {cmd} <file|dir|url>...")
+        piped = []
+        if "--stdin" in flags:  # one a line: kept off this command line and the service's
+            try:
+                piped = tvcommon.stdin_lines()
+            except ValueError as e:
+                die(str(e))
+            # Lines come as they are (a path may end in a space); a link pasted with spaces around it is still a link
+            piped = [line.strip() if is_url(line.strip()) else line for line in piped]
+        if not targets and not piped:
+            die(f"usage: cast {cmd} <file|dir|url>...  (or --stdin: one a line on stdin)")
         titles = {}
-        args, start = expand(targets, folder="--folder" in flags, from_library="--library" in flags, titles=titles)
+        args, start = expand(targets + piped, folder="--folder" in flags, from_library="--library" in flags,
+                             titles=titles, piped_from=len(targets))
         opts = {"transcode": "--transcode" in flags, "no_subs": "--no-subs" in flags, "start": start}
         if titles:
             opts["titles"] = titles

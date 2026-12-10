@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run -q --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["dbus-fast>=2.21"]
+# dependencies = ["dbus-fast>=2.21,<6"]
 # ///
 """mpris — show the living-room TV as a media player (MPRIS) on the session bus.
 

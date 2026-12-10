@@ -21,6 +21,9 @@ FloatingWindow {
   minimumSize: Qt.size(760, 480)
 
   signal closeRequested()
+  // The Service (Service.qml): cast commands that carry files or links run there, so
+  // closing this window doesn't cut one off
+  property var svc
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -76,8 +79,11 @@ FloatingWindow {
     if (!fromLibrary || queryIsLink) { if (!libProc.running) libBusy = false; return }  // nothing to ask
     if (libProc.running) { libPending = true; libProc.running = false; return }
     libAskedFor = source
-    libProc.command = query === "" ? ["beam", "library", "recent", "--json", "--library", source]
-                                   : ["beam", "library", "search", "--json", "--library", source, "--", query]
+    // A search goes on stdin, as the remote's YouTube search does: never in a command line
+    libProc.input = query
+    libProc.stdinEnabled = query !== ""
+    libProc.command = libProc.stdinEnabled ? ["beam", "library", "search", "--json", "--library", source, "--stdin"]
+                                           : ["beam", "library", "recent", "--json", "--library", source]
     libBusy = true
     libProc.running = true
   }
@@ -114,11 +120,12 @@ FloatingWindow {
   onMatchesChanged: libIndex = Math.max(0, Math.min(libIndex, matches.length - 1))
 
   function cast(args) { Quickshell.execDetached(["cast"].concat(args)) }
-  function playVideo(v, folder) { cast(folder ? ["play", "--folder", v.path] : ["play", v.path]) }
-  function queueVideo(v) { cast(["add", v.path]) }
+  // Files and links go on cast's stdin (Service.castInput), never in its arguments
+  function playVideo(v, folder) { svc.castInput(folder ? ["play", "--folder"] : ["play"], [v.path]) }
+  function queueVideo(v) { svc.castInput(["add"], [v.path]) }
   function playLink(add) {
     if (!queryIsLink) return
-    cast([add ? "add" : "play", query])
+    svc.castInput([add ? "add" : "play"], [query])
     search.text = ""
   }
 
@@ -218,6 +225,9 @@ FloatingWindow {
 
   Process {
     id: libProc
+    property string input: ""
+    // The search, then the end of stdin
+    onStarted: if (stdinEnabled) { write(input + "\n"); stdinEnabled = false }
     stdout: StdioCollector { id: libOut; waitForEnd: true }
     stderr: StdioCollector { id: libErr; waitForEnd: true }
     onExited: function(code) {
@@ -299,8 +309,9 @@ FloatingWindow {
           }
           Text {
             textFormat: Text.PlainText
-            text: strings.t("cast.subtitle").arg(win.stateText())
-            color: win.cs.state === "error" ? win.urgent : win.dim
+            // A play or add the service refused (a file name with a line break) says why here too
+            text: strings.t("cast.subtitle").arg(win.svc && win.svc.lastError !== "" ? win.svc.lastError : win.stateText())
+            color: win.cs.state === "error" || (win.svc && win.svc.lastError !== "") ? win.urgent : win.dim
             font.family: win.fontFamily
             font.pixelSize: Style.font.bodySmall
             elide: Text.ElideRight

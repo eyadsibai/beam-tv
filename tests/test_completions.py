@@ -142,13 +142,13 @@ class Completions(unittest.TestCase):
         self.assertEqual(complete("cectv find --"), {"--json"})
         self.assertEqual(complete("samsungtv find --"), set())   # samsungtv find has no --json
         self.assertEqual(complete("beam screen audio "), {"tv", "local", "toggle"})
-        self.assertEqual(complete("cast play --"), {"--transcode", "--no-subs", "--folder", "--library"})
+        self.assertEqual(complete("cast play --"), {"--transcode", "--no-subs", "--folder", "--library", "--stdin"})
         # beam cast offers cast's queue commands and files, and completes a queue command as cast does
         self.assertLessEqual(self.subs["cast"] - CAST_INTERNAL, complete("beam cast "))
         self.assertFalse(CAST_INTERNAL & complete("beam cast "))
         self.assertIn("movie.mkv", {pathlib.Path(w).name for w in complete(f"beam cast {self.videos}/mo")})
-        self.assertEqual(complete("beam cast --"), {"--transcode", "--no-subs", "--folder", "--library"})
-        self.assertEqual(complete("beam cast play --"), {"--transcode", "--no-subs", "--folder", "--library"})
+        self.assertEqual(complete("beam cast --"), {"--transcode", "--no-subs", "--folder", "--library", "--stdin"})
+        self.assertEqual(complete("beam cast play --"), {"--transcode", "--no-subs", "--folder", "--library", "--stdin"})
         self.assertEqual(complete("beam -t box cast status --"), {"--json"})
         # beam library: its commands, the server kinds, and the libraries set up (config and learned)
         self.assertEqual(complete("beam library "), {"add", "list", "remove", "search", "recent"})
@@ -158,12 +158,18 @@ class Completions(unittest.TestCase):
         self.assertEqual(complete("beam library remove "), {"home", "plex"})
         self.assertEqual(complete("beam library search news --library "), {"home", "plex"})
         self.assertEqual(complete("beam library recent --"), {"--json", "--library", "--limit"})
+        self.assertEqual(complete("beam library search --"), {"--json", "--library", "--limit", "--stdin"})
         # A file named like a queue command doesn't change that: beam runs the command
         with contextlib.chdir(self.videos):
             self.assertEqual(complete("beam -t box cast status --"), {"--json"})
         self.assertEqual(complete("beam apps --"), {"--json", "--refresh"})
         self.assertEqual(complete("beam -t box apps --r"), {"--refresh"})
         self.assertEqual(complete("lgtv vol "), {"up", "down"})
+        # A link or a search may come on stdin instead
+        for line in ("lgtv youtube --", "lgtv ytsearch --", "androidtv open --", "samsungtv youtube --",
+                     "beam tv youtube --"):
+            self.assertEqual(complete(line), {"--stdin"}, line)
+        self.assertEqual(complete("cectv youtube --"), set())
         self.assertEqual(complete("lgtv gridtype --"), {"--replace"})
         self.assertFalse(complete("lgtv gridtype hello --"))
         self.assertEqual(complete("dlna mute tv "), {"on", "off"})

@@ -14,7 +14,9 @@
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f (nixpkgsFor system).legacyPackages.${system});
       version = "0-unstable-${nixpkgs.lib.substring 0 8 (self.lastModifiedDate or "19700101")}";
 
-      package = { lib, stdenvNoCC, makeWrapper, bash, python3, uv, jq, ffmpeg, yt-dlp
+      # ffmpeg-headless: every encoder and filter cast uses (VA-API, NVENC, x264, x265,
+      # subtitles) without ffplay's GUI libraries, and the build yt-dlp already pulls in.
+      package = { lib, stdenvNoCC, makeWrapper, bash, python3, uv, jq, ffmpeg-headless, yt-dlp
                 , coreutils, findutils, gnugrep, gnused, gawk, iproute2 }:
         stdenvNoCC.mkDerivation {
           pname = "beam-tv";
@@ -45,8 +47,12 @@
             # The scripts find their shared modules at ../share/beam next to their
             # real path, so they live together and $out/bin holds wrappers for them.
             lib=$out/lib/beam-tv
-            install -Dm755 -t $lib/bin .local/bin/*
-            # Every shared file (modules, and data such as beam web's page), not caches
+            # The uv scripts' locks sit beside them: uv runs a script with the versions in
+            # <script>.lock next to the path it's given, which here is $lib/bin's
+            for f in .local/bin/*; do
+              case $f in *.lock) install -Dm644 -t $lib/bin "$f" ;; *) install -Dm755 -t $lib/bin "$f" ;; esac
+            done
+            # Every shared file (modules, mpris.py's lock, and data such as beam web's page), not caches
             find .local/share/beam -maxdepth 1 -type f ! -name '*.pyc' \
               -exec install -Dm644 -t $lib/share/beam {} +
             ${lib.optionalString stdenvNoCC.hostPlatform.isDarwin ''
@@ -54,21 +60,22 @@
             ''}
 
             # lgtv, samsungtv, androidtv and share/beam/chromecast.py (pychromecast, for
-            # Google Cast) are uv scripts: uv fetches their few Python libraries the first
-            # time each runs. Point it at Nix's Python,
+            # Google Cast) are uv scripts: uv fetches their few Python libraries, at the
+            # versions in their locks, the first time each runs. Point it at Nix's Python,
             # since the Pythons uv downloads don't run on NixOS.
             # beam runs its sibling tools (lgtv, cast, ...) by name, so this package's
             # bin comes first. The basic tools come last on PATH, so they're there for
             # the systemd units (whose PATH has no Nix profile) without replacing the user's.
-            for f in $lib/bin/*; do
+            tools=$(cd $lib/bin && ls | grep -v '\.lock$')
+            for t in $tools; do
+              f=$lib/bin/$t
               makeWrapper "$f" "$out/bin/''${f##*/}" \
-                --prefix PATH : $out/bin:${lib.makeBinPath [ bash python3 uv jq ffmpeg yt-dlp ]} \
+                --prefix PATH : $out/bin:${lib.makeBinPath [ bash python3 uv jq ffmpeg-headless yt-dlp ]} \
                 --suffix PATH : ${lib.makeBinPath ([ coreutils findutils gnugrep gnused gawk ]
                   ++ lib.optional stdenvNoCC.hostPlatform.isLinux iproute2)} \
                 --set-default UV_PYTHON ${python3}/bin/python3 \
                 --set-default UV_PYTHON_DOWNLOADS never
             done
-            tools=$(cd $lib/bin && echo *)
             # The bash and zsh completions read ../share/beam/tvcommon.py next to beam
             mkdir -p $out/share && ln -s $lib/share/beam $out/share/beam
 

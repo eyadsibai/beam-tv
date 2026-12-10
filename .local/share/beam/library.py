@@ -8,7 +8,7 @@ hand their videos to `cast`.
                                  paste a Plex token (asked without echo)
   beam library list [--json]     the libraries set up
   beam library remove NAME       forget one, and its token
-  beam library search [--json] [--library NAME] [--limit N] [--] QUERY
+  beam library search [--json] [--library NAME] [--limit N] [--] QUERY | --stdin
   beam library recent [--json] [--library NAME] [--limit N]
                                  videos to cast: movies and episodes (a matching show brings
                                  its episodes), newest first for recent; after --, the
@@ -184,6 +184,40 @@ def redact(text, *secrets):
 # ---------- HTTP ----------
 
 SECRET_HEADERS = {"authorization", "x-plex-token", "x-emby-token", "x-mediabrowser-token", "cookie"}
+# A token in an address: Jellyfin's (both spellings) and Plex's
+SECRET_PARAMS = {"apikey", "api_key", "x-plex-token", "x-emby-token", "x-mediabrowser-token"}
+
+
+def same_origin(frm, to):
+    """Whether a request to address `to` may carry the secrets meant for address `frm`: the
+    same host and port, and the same scheme (or http going up to https), never another."""
+    try:
+        old, new = urllib.parse.urlsplit(frm), urllib.parse.urlsplit(to)
+        ports = old.port, new.port
+    except ValueError:
+        return False
+    upgrade = old.scheme == "http" and new.scheme == "https"
+    default = {"http": 80, "https": 443}
+    # An explicit default port is the same server as none: https://h and https://h:443
+    same_port = ports[0] == ports[1] or (ports[0] or default.get(old.scheme)) == (ports[1] or default.get(new.scheme))
+    return (bool(old.hostname) and old.hostname == new.hostname and same_port
+            and (old.username, old.password) == (new.username, new.password)
+            and (old.scheme == new.scheme or upgrade))
+
+
+def without_secrets(headers):
+    """`headers` without the token, the cookies and any Authorization (SECRET_HEADERS)."""
+    return {k: v for k, v in headers.items() if k.lower() not in SECRET_HEADERS}
+
+
+def without_secret_params(url):
+    """`url` without a token in its query (SECRET_PARAMS); the rest of it as it was."""
+    u = urllib.parse.urlsplit(url)
+    if not u.query:
+        return url
+    keep = [p for p in u.query.split("&")
+            if urllib.parse.unquote_plus(p.split("=", 1)[0]).lower() not in SECRET_PARAMS]
+    return urllib.parse.urlunsplit(u._replace(query="&".join(keep)))
 
 
 class KeepSecretsHome(urllib.request.HTTPRedirectHandler):
@@ -197,9 +231,7 @@ class KeepSecretsHome(urllib.request.HTTPRedirectHandler):
             return None
         if req.get_method() == "HEAD":  # urllib turns a redirected HEAD into a GET
             new.method = "HEAD"
-        old, to = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
-        upgrade = old.scheme == "http" and to.scheme == "https"
-        if old.netloc.lower() != to.netloc.lower() or (old.scheme != to.scheme and not upgrade):
+        if not same_origin(req.full_url, new.full_url):
             for k in [k for k in new.headers if k.lower() in SECRET_HEADERS]:
                 del new.headers[k]
             for k in [k for k in new.unredirected_hdrs if k.lower() in SECRET_HEADERS]:
@@ -904,7 +936,7 @@ def cmd_remove(args):
 
 
 def browse(cmd, args):
-    as_json, want, limit, words = False, None, 50, []
+    as_json, want, limit, words, from_stdin = False, None, 50, [], False
     while args:
         a = args.pop(0)
         if a == "--":  # the rest is the query, even words that start with -
@@ -912,6 +944,8 @@ def browse(cmd, args):
             break
         if a == "--json":
             as_json = True
+        elif a == "--stdin" and cmd == "search":  # the query on stdin, kept out of the process list
+            from_stdin = True
         elif a == "--library" and args:
             want = args.pop(0)
         elif a == "--limit" and args:
@@ -923,9 +957,17 @@ def browse(cmd, args):
             raise LibraryError(f"unknown option {a!r} (beam library --help)")
         else:
             words.append(a)
+    usage = "usage: beam library search [--json] [--library NAME] [--] QUERY | --stdin"
+    if from_stdin:
+        if words:
+            raise LibraryError(usage)
+        try:
+            words = [tvcommon.stdin_line()]
+        except ValueError as e:
+            raise LibraryError(str(e)) from None
     query = " ".join(words).strip()
     if cmd == "search" and not query:
-        raise LibraryError("usage: beam library search [--json] [--library NAME] [--] QUERY")
+        raise LibraryError(usage)
     every = libraries()
     libs = [pick(want)] if want or len(every) <= 1 else list(every.values())  # pick says when there's none
     rows, errors = [], []

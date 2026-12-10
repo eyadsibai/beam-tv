@@ -10,7 +10,7 @@ Chromecast built-in, a Nest display. Used by `cast` (the queue's player) and `be
   chromecast.py volume <host> [N|up|down]
   chromecast.py mute <host> on|off
   chromecast.py play|pause|stop <host>  control what's playing on it (from any app)
-  chromecast.py youtube <host> <url|id> play a video in its YouTube app
+  chromecast.py youtube <host> <url|id> play a video in its YouTube app (--stdin: the link on stdin)
   chromecast.py pipe <host>             one connection driven by JSON lines on stdin (for cast):
       {"id": 1, "cmd": "load", "url": ..., "mime": ..., "title": ..., "subs": <vtt url>, "start": secs}
       {"id": 2, "cmd": "status"}  -> {"id": 2, "ok": true, "state": "PLAYING", "position": ..., ...}
@@ -383,8 +383,9 @@ def main(argv=None, connect_fn=None):
             one(host, lambda s: getattr(s, cmd)(), connect_fn)
             return 0
         if cmd == "youtube" and len(rest) == 1:
-            try:
-                video = tvcommon.parse_youtube_id(rest[0])
+            try:  # --stdin: the link on stdin, never in this command line (see tvcommon)
+                video = tvcommon.parse_youtube_id(
+                    tvcommon.arg_or_stdin(rest, "usage: chromecast.py youtube <host> <url|id|--stdin>"))
             except ValueError as e:
                 print(f"chromecast: {e}", file=sys.stderr)
                 return 2

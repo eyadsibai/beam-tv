@@ -41,3 +41,4 @@ complete -c lgtv -n '__fish_seen_subcommand_from type' -l enter -d 'Press Enter 
 complete -c lgtv -n 'test (count (commandline -opc)) -eq 2; and __fish_seen_subcommand_from gridtype' -l replace -d 'Clear the search box first'
 complete -c lgtv -n '__fish_seen_subcommand_from devmode' -a 'renew status fetch set gui'
 complete -c lgtv -n '__fish_seen_subcommand_from shot' -F
+complete -c lgtv -n '__fish_seen_subcommand_from open youtube ytsearch' -l stdin -d 'Read it from stdin'

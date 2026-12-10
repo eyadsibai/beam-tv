@@ -465,6 +465,20 @@ class BrowseTests(LibraryTestCase):
         recent = self.rows("recent", "--library", "px")
         self.assertEqual([r["id"] for r in recent], ["px:31", "px:100"])  # newest first, across sections
 
+    def test_search_takes_its_query_on_stdin(self):
+        def search(*args, stdin=b""):
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(stdin))), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                return library.main(["search", *args]), out.getvalue(), err.getvalue()
+        rc, out, _ = search("--json", "--library", "px", "--stdin", stdin=b"bear\n")
+        self.assertEqual(rc, 0)
+        self.assertEqual([r["id"] for r in json.loads(out)], ["px:100", "px:31", "px:32"])
+        self.assertEqual(search("--stdin", "bear", stdin=b"bear\n")[0], 1)   # not both
+        rc, _, err = search("--stdin", stdin=b"")
+        self.assertEqual(rc, 1)
+        self.assertIn("nothing came on stdin", err)
+
     def test_every_library_at_once_and_plain_text(self):
         rows = self.rows("recent")
         self.assertEqual({r["library"] for r in rows}, {"jf", "px"})

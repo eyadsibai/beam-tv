@@ -115,6 +115,7 @@ _beam_tool() {
         screen) ((n == 1)) && _beam_reply "off on" ;;
         find) [[ $tool == cectv ]] && ((n == 1)) && _beam_reply "--json" ;;
         type) if [[ $tool == androidtv ]]; then _beam_reply "--enter --adb"; else _beam_reply "--enter"; fi ;;
+        open|youtube|ytsearch) [[ $tool != cectv ]] && ((n == 1)) && [[ $_beam_cur == -* ]] && _beam_reply "--stdin" ;;
         adb) [[ $tool == androidtv ]] && ((n == 1)) && _beam_reply "status setup pair connect off" ;;
         apps|playing) [[ $tool == androidtv ]] && _beam_reply "--json" ;;
         gridtype) ((n == 1)) && _beam_reply "--replace" ;;
@@ -122,7 +123,7 @@ _beam_tool() {
       esac ;;
     cast)
       case $sub in
-        play|add) [[ $_beam_cur == -* ]] && _beam_reply "--transcode --no-subs --folder --library" ;;
+        play|add) [[ $_beam_cur == -* ]] && _beam_reply "--transcode --no-subs --folder --library --stdin" ;;
         status) _beam_reply "--json" ;;
       esac ;;
     tv-screen)
@@ -210,7 +211,7 @@ _beam() {
     cast) # beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
       if ((n == 1)); then
         if [[ $_beam_cur == -* ]]; then
-          _beam_reply "--transcode --no-subs --folder --library"
+          _beam_reply "--transcode --no-subs --folder --library --stdin"
         else
           _beam_reply "$_beam_beam_cast_cmds"
           local f
@@ -220,7 +221,7 @@ _beam() {
       elif [[ " $_beam_beam_cast_cmds " == *" ${COMP_WORDS[i+1]} "* ]]; then  # the command wins over a file
         _beam_tool cast $((i + 1))
       elif [[ $_beam_cur == -* ]]; then
-        _beam_reply "--transcode --no-subs --folder --library"
+        _beam_reply "--transcode --no-subs --folder --library --stdin"
       fi ;;
     library)
       if ((n == 1)); then
@@ -234,7 +235,8 @@ _beam() {
                    if [[ ${COMP_WORDS[i+2]} == jellyfin ]]; then _beam_reply "--name --user --api-key"; else _beam_reply "--name"; fi
                  fi ;;
           list:*) _beam_reply "--json" ;;
-          search:*|recent:*) [[ $_beam_cur == -* ]] && _beam_reply "--json --library --limit" ;;
+          search:*) [[ $_beam_cur == -* ]] && _beam_reply "--json --library --limit --stdin" ;;
+          recent:*) [[ $_beam_cur == -* ]] && _beam_reply "--json --library --limit" ;;
         esac
       fi
       compopt +o default +o bashdefault 2>/dev/null ;;
