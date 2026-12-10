@@ -295,6 +295,7 @@ async def cmd_gridtype(tv, args):
     replace = args[0] == "--replace"
     if replace:
         args = args[1:]
+    need_ffmpeg("lgtv gridtype")
     app = await foreground_app(tv)
     if app not in GRID_APPS:
         die(f"the app on screen ({app or 'none'}) isn't one whose letter grid I know: "
@@ -535,6 +536,12 @@ BLACK_NOTE = ("the screenshot is black: the TV hides protected video (Netflix, P
               "live TV, HDMI inputs) from screenshots")
 
 
+def need_ffmpeg(what):
+    """ffmpeg reads the TV's screenshots: say so up front, not partway through."""
+    if not shutil.which("ffmpeg"):
+        die(f"{what} needs ffmpeg, to read the TV's screenshots; install it (it's what casting uses)")
+
+
 def is_jpeg(data):
     return data[:3] == b"\xff\xd8\xff"
 
@@ -545,6 +552,7 @@ async def cmd_shot(tv, args):
         out = pathlib.Path(args[0]).expanduser()
         if out.suffix.lower() not in (".png", ".jpg", ".jpeg"):
             die("lgtv shot saves a .png or a .jpg")
+    need_ffmpeg("lgtv shot")
     img = await tv_screenshot(tv.call)
     if looks_black(img):
         print(f"note: {BLACK_NOTE}", file=sys.stderr)
@@ -579,6 +587,7 @@ async def cmd_peek(tv, args):
         every = max(0.3, float(args[0])) if args else 1.0
     except ValueError:
         die("usage: lgtv peek [seconds between frames]")
+    need_ffmpeg("lgtv peek")
     import signal
     signal.signal(signal.SIGTERM, signal.default_int_handler)  # killed: still close mpv and tidy up
     with tempfile.TemporaryDirectory(prefix="lgtv-peek-") as tmp:

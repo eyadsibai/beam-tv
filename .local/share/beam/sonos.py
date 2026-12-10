@@ -11,6 +11,7 @@ The same commands, and output, as soco-cli's `sonos`, which Beam used before. Th
 the one speaker at HOST, as soco-cli's do (not its whole group). Used by `beam vol`,
 `beam mute`, `beam status` and `beam sonos`.
 """
+import http.client
 import os
 import re
 import sys
@@ -45,19 +46,19 @@ def soap(host, service, action, args, timeout=5):
     except urllib.error.HTTPError as e:
         code = re.search(r"<errorCode>(\d+)</errorCode>", e.read(4096).decode(errors="replace"))
         raise SonosError(f"the speaker refused {action}" + (f" (UPnP error {code[1]})" if code else f" (HTTP {e.code})")) from e
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:
         raise SonosError(f"no answer from the Sonos at {host} ({e})") from e
 
 
-def field(xml, tag):
+def field(xml, tag, number=False):
     m = re.search(rf"<{tag}>([^<]*)</{tag}>", xml)
-    if not m:
+    if not m or (number and not m[1].strip().isdigit()):
         raise SonosError(f"the speaker's reply had no {tag}")
-    return m[1]
+    return int(m[1]) if number else m[1]
 
 
 def volume(host):
-    return int(field(soap(host, RC, "GetVolume", {"InstanceID": 0, "Channel": "Master"}), "CurrentVolume"))
+    return field(soap(host, RC, "GetVolume", {"InstanceID": 0, "Channel": "Master"}), "CurrentVolume", number=True)
 
 
 def set_volume(host, level):
@@ -65,8 +66,8 @@ def set_volume(host, level):
 
 
 def relative_volume(host, step):
-    return int(field(soap(host, RC, "SetRelativeVolume", {"InstanceID": 0, "Channel": "Master", "Adjustment": step}),
-                     "NewVolume"))
+    return field(soap(host, RC, "SetRelativeVolume", {"InstanceID": 0, "Channel": "Master", "Adjustment": step}),
+                 "NewVolume", number=True)
 
 
 def muted(host):
@@ -96,11 +97,12 @@ def status(host):
     return out
 
 
-def number(s, usage):
-    try:
+def number(s, usage, signed=False):
+    """s as an int: digits only, or with signed an optional + or - first (so a level
+    can't be taken for a step: volume -5 is an error, not 0)."""
+    if re.fullmatch(r"[+-]?\d+" if signed else r"\d+", s.strip()):
         return int(s)
-    except ValueError:
-        raise SystemExit(f"sonos: {usage}") from None
+    raise SystemExit(f"sonos: {usage}")
 
 
 def run(host, cmd, args):
@@ -111,7 +113,7 @@ def run(host, cmd, args):
         set_volume(host, number(args[0], "usage: volume [0-100]"))
         return None
     if cmd == "relative_volume" and len(args) == 1:
-        relative_volume(host, number(args[0], "usage: relative_volume <+/-N>"))
+        relative_volume(host, number(args[0], "usage: relative_volume <+/-N>", signed=True))
         return None
     if cmd == "mute" and not args:
         return "on" if muted(host) else "off"

@@ -119,10 +119,18 @@ class SonosClientTests(unittest.TestCase):
         with self.assertRaises(sonos.SonosError) as cm:
             self.run_cli("volume")
         self.assertIn("UPnP error 701", str(cm.exception))
-        for bad in (("volume", "loud"), ("mute", "maybe"), ("relative_volume",), ("playback", "x")):
+        # volume takes a level, not a step: -5 isn't 0, +5 isn't 5
+        for bad in (("volume", "loud"), ("volume", "-5"), ("volume", "+5"), ("mute", "maybe"),
+                    ("relative_volume",), ("relative_volume", "x"), ("playback", "x")):
             with self.subTest(args=bad), self.assertRaises(SystemExit):
                 self.run_cli(*bad)
         self.assertEqual(sonos.main(["127.0.0.1", "party"]), 2)
+
+    def test_an_odd_reply_is_an_error(self):
+        self.fake.answer = lambda action, args: "<CurrentVolume>loud</CurrentVolume>"
+        with self.assertRaises(sonos.SonosError):
+            sonos.volume("127.0.0.1")
+        self.assertIsNone(sonos.run("127.0.0.1", "status", []))  # nothing it could read
 
     def test_no_speaker_is_an_error_not_a_hang(self):
         self.fake.close()
@@ -191,6 +199,13 @@ class BeamSonosTests(unittest.TestCase):
         r = self.beam("status", "--json")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.loads(r.stdout)["sonos"]["reachable"], False)
+
+    def test_status_text_asks_once(self):
+        r = self.beam("status")
+        self.assertIn("sonos:   volume 30, PLAYING", r.stdout)
+        self.fake.close()
+        r = self.beam("status")
+        self.assertIn("sonos:   volume ?, ?", r.stdout)
 
     def test_beam_sonos(self):
         r = self.beam("sonos", "playback")

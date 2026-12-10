@@ -711,7 +711,9 @@ main() {
              "$TV" status || true
              "$PYTHON" -B "$SHARE/sleep.py" status | sed -n "s/^$BEAM_TV turns off in /sleep:   off in /p" || true
              if [[ -n $SONOS ]]; then
-               printf 'sonos:   volume %s, %s\n' "$(sonos_cmd volume 2>/dev/null || echo '?')" "$(sonos_cmd playback 2>/dev/null || echo '?')"
+               spk="$(sonos_cmd status 2>/dev/null || true)"
+               printf 'sonos:   volume %s, %s\n' "$(sed -n 's/^volume //p' <<<"$spk" | grep . || echo '?')" \
+                 "$(sed -n 's/^playback //p' <<<"$spk" | grep . || echo '?')"
              fi ;;
     tv)      if [[ ${1:-} == off && ${2:-} == @(--in|--in=*|--cancel) ]]; then sleep_timer "${@:2}"
              elif [[ ${1:-} == off && -n $BEAM_TV && $TV != dlna_tv ]]; then
