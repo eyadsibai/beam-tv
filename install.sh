@@ -125,7 +125,8 @@ build_core() {
   if (cd "$src/core" && go build -trimpath -o "$CORE.new" ./cmd/beam-core) && mv -f -- "$CORE.new" "$CORE"; then
     echo "built beam-core"
   else
-    rm -f -- "$CORE.new"
+    # and the one an earlier install built: it's older than this checkout, and dlna would run it
+    rm -f -- "$CORE.new" "$CORE"
     echo "couldn't build beam-core; dlna runs its Python version" >&2
   fi
 }

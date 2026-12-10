@@ -58,7 +58,7 @@ This is new and hasn't been tried on real hardware yet. [Tell us how it went](ht
 
 ## install.sh
 
-To update: `git pull && ./install.sh`. The commands update with the pull; running `install.sh` again refreshes the plugin and rebuilds `beam-core`.
+To update: `git pull && ./install.sh`. The commands update with the pull; running `install.sh` again refreshes the plugin and rebuilds `beam-core` (if that build fails, it removes the old one and `dlna` runs its Python version).
 
 - With Go installed, it builds `beam-core` (Beam's Go core, in `core/`) into the checkout's `.local/bin`, where `dlna` finds it. Without Go it says so, and `dlna` runs its Python version. `BEAM_NO_CORE=1` skips the build, and makes `dlna` use Python even when `beam-core` is there.
 - It **never overwrites** a file that isn't already its own: it skips it and tells you. `./install.sh --force` replaces such files, keeping the old one as `<file>.bak`.

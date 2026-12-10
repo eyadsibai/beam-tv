@@ -271,6 +271,25 @@ class DlnaContract(unittest.TestCase):
         self.tv.fail["SetVolume"] = (401, "nope")
         self.assertRan(self.dlna("volume", TV, "3"), code=1, stderr=b"dlna: TV rejected SetVolume: nope\n")
 
+    def test_a_redirect_from_the_tv_isnt_followed(self):
+        # The TV's control URL answers a SOAP action with a redirect: dlna doesn't go there
+        # (with a GET, where the TV itself couldn't reach); the 3xx is the TV rejecting it
+        for code in (301, 302, 303, 307, 308):
+            with self.subTest(code=code):
+                self.tv.fail["GetVolume"] = (code, "moved", {"Location": f"{self.tv.base}/elsewhere"})
+                self.assertRan(self.dlna("volume", TV), code=1, stderr=b"dlna: TV rejected GetVolume: moved\n")
+                self.tv.fail["GetTransportInfo"] = (code, "moved", {"Location": f"{self.tv.base}/elsewhere"})
+                self.assertRan(self.dlna("state", TV), b"?\n")   # state is soft
+        self.assertEqual(self.tv.other_gets, [])
+
+    def test_a_reply_is_read_up_to_256_kb(self):
+        # a reply that never ends can't fill the memory: what's past 256 KiB isn't read
+        tag = "<CurrentVolume>42</CurrentVolume>"
+        self.tv.fail["GetVolume"] = (200, " " * (256 * 1024 - len(tag)) + tag)
+        self.assertRan(self.dlna("volume", TV), b"42\n")
+        self.tv.fail["GetVolume"] = (200, " " * (256 * 1024 - len(tag) + 1) + tag)
+        self.assertRan(self.dlna("volume", TV), b"?\n")
+
     def test_mute(self):
         self.assertRan(self.dlna("mute", TV, "on"))
         self.assertSent("SetMute", RC, [("InstanceID", 0), ("Channel", "Master"), ("DesiredMute", 1)])

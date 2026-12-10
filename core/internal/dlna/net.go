@@ -31,11 +31,15 @@ func (c deadlineConn) Write(b []byte) (int, error) {
 	return c.Conn.Write(b)
 }
 
+// replyLimit is the most of any reply from the TV that dlna reads (Python's REPLY_LIMIT):
+// far more than a real TV sends, so a reply that never ends can't fill the memory.
+const replyLimit = 256 * 1024
+
 // client is an HTTP client that behaves like urllib.request.urlopen with this timeout:
-// no proxy (a TV is on the LAN), no compression, one connection per request. With
-// follow false no redirect is followed; with it, a POST follows 301, 302 and 303 as a
-// GET, and 307 and 308 come back as errors, as urllib does.
-func client(timeout time.Duration, follow bool) *http.Client {
+// no proxy (a TV is on the LAN), no compression, one connection per request. No redirect
+// is followed (Python's _NoRedirect): every request goes to the TV itself, so a 3xx comes
+// back as the reply it is, and fetch makes it an *httpError.
+func client(timeout time.Duration) *http.Client {
 	dialer := &net.Dialer{Timeout: timeout}
 	return &http.Client{
 		Transport: &http.Transport{
@@ -50,18 +54,7 @@ func client(timeout time.Duration, follow bool) *http.Client {
 			DisableCompression: true,
 			DisableKeepAlives:  true,
 		},
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if !follow {
-				return http.ErrUseLastResponse
-			}
-			if code := req.Response.StatusCode; code == 307 || code == 308 {
-				return http.ErrUseLastResponse
-			}
-			if len(via) >= 10 {
-				return errors.New("redirect loop")
-			}
-			return nil
-		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }
 
@@ -97,7 +90,7 @@ func reasonFor(err error) string {
 // fetch does one request the way urlopen does: the body of a 2xx reply (at most limit
 // bytes when limit > 0), an *httpError for any other status, an *urlError when there's
 // no reply, or the bare OSError text when the body breaks off.
-func fetch(method, url string, body []byte, headers map[string]string, timeout time.Duration, follow bool,
+func fetch(method, url string, body []byte, headers map[string]string, timeout time.Duration,
 	limit int64) ([]byte, error) {
 	var rd io.Reader
 	if body != nil {
@@ -112,7 +105,7 @@ func fetch(method, url string, body []byte, headers map[string]string, timeout t
 	for k, v := range headers {
 		req.Header[k] = []string{v}
 	}
-	resp, err := client(timeout, follow).Do(req)
+	resp, err := client(timeout).Do(req)
 	if err != nil {
 		return nil, &urlError{reasonFor(err)}
 	}

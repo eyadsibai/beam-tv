@@ -292,7 +292,7 @@ func findService(host, st string) string {
 	if loc == "" {
 		die(fmt.Sprintf("the TV's description URL isn't on %s: %s", host, py.Head(loc0, 200)))
 	}
-	data, err := fetch("GET", loc, nil, nil, 5*time.Second, false, 256*1024)
+	data, err := fetch("GET", loc, nil, nil, 5*time.Second, replyLimit)
 	if err != nil {
 		die(fmt.Sprintf("couldn't read the TV's description at %s (%v)", py.Head(loc, 200), err))
 	}
@@ -341,7 +341,7 @@ func soap(ctrl, service, action string, args []arg, timeout time.Duration) (stri
 		"<u:" + action + ` xmlns:u="` + service + `">` + body.String() + "</u:" + action + "></s:Body></s:Envelope>"
 	data, err := fetch("POST", ctrl, []byte(env), map[string]string{
 		"Content-Type": `text/xml; charset="utf-8"`, "Soapaction": `"` + service + "#" + action + `"`,
-	}, timeout, true, 0)
+	}, timeout, replyLimit)
 	if err != nil {
 		var he *httpError
 		if errors.As(err, &he) {

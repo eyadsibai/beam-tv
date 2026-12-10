@@ -62,13 +62,18 @@ def is_ip(host):
         return False
 
 
+# The most of any reply from the TV that dlna reads: far more than a real TV sends, so a
+# reply that never ends can't fill the memory
+REPLY_LIMIT = 256 * 1024
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """The description must come from the TV itself, so a redirect elsewhere isn't followed."""
+    """Every request goes to the TV itself, so a redirect elsewhere isn't followed: it fails as the 3xx it is."""
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
 
 
-def fetch_description(url, timeout=5, limit=256 * 1024):
+def fetch_description(url, timeout=5, limit=REPLY_LIMIT):
     with urllib.request.build_opener(_NoRedirect).open(url, timeout=timeout) as r:
         return r.read(limit).decode(errors="ignore")
 
@@ -138,11 +143,12 @@ def soap(ctrl, service, action, args, timeout=10, soft=False):
     req = urllib.request.Request(ctrl, data=env, headers={
         "Content-Type": 'text/xml; charset="utf-8"', "SOAPAction": f'"{service}#{action}"'})
     try:
-        return urllib.request.urlopen(req, timeout=timeout).read().decode(errors="ignore")
+        with urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout) as r:
+            return r.read(REPLY_LIMIT).decode(errors="ignore")
     except urllib.error.HTTPError as e:
         if soft:
             return None
-        die(f"TV rejected {action}: {e.read().decode(errors='ignore')[:300]}")
+        die(f"TV rejected {action}: {e.read(REPLY_LIMIT).decode(errors='ignore')[:300]}")
     except OSError as e:
         if soft:
             return None

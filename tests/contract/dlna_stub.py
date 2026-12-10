@@ -60,7 +60,8 @@ class Renderer:
         self.desc_status = 200
         self.desc_headers = {}
         self.desc = None              # None: both services at /ctl/avt and /ctl/rc
-        self.fail = {}                # action -> (status, body)
+        self.fail = {}                # action -> (status, body) or (status, body, headers)
+        self.other_gets = []          # paths GET asked for other than the description
         self.state = "STOPPED"
         self.volume = 21
         self.mute = 0
@@ -189,12 +190,14 @@ class Renderer:
                     desc = rend.desc if rend.desc is not None else description(
                         [(AVT, "/ctl/avt"), (RC, "/ctl/rc")])
                     return self._send(rend.desc_status, desc, extra=rend.desc_headers)
+                with rend.lock:
+                    rend.other_gets.append(self.path)
                 self._send(404, "not here", "text/plain")
 
             def do_POST(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
-                status, out = rend._soap(self.path, self.headers, body)
-                self._send(status, out)
+                status, out, *extra = rend._soap(self.path, self.headers, body)
+                self._send(status, out, extra=extra[0] if extra else None)
 
         return H
 

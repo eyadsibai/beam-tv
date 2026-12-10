@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+BASH = shutil.which("bash")
 
 
 class DlnaWrapper(unittest.TestCase):
@@ -57,3 +58,57 @@ class DlnaWrapper(unittest.TestCase):
         p = subprocess.run(["sh", "dlna", "x"], capture_output=True, text=True, env=self.env, cwd=self.bin,
                            timeout=30, check=False)
         self.assertEqual((p.stdout, p.stderr), ("core dlna x\n", ""))
+
+
+class BuildCore(unittest.TestCase):
+    """install.sh's build_core, alone: its lines are read out of install.sh and run in bash
+    with a stand-in `go` and a scratch checkout. install.sh itself isn't run."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        self.src = self.root / "src"
+        (self.src / "core").mkdir(parents=True)
+        (self.src / ".local" / "bin").mkdir(parents=True)
+        self.core = self.src / ".local" / "bin" / "beam-core"
+        self.stubs = self.root / "stubs"
+        self.stubs.mkdir()
+        text = (ROOT / "install.sh").read_text()
+        start = text.index('CORE="$src/.local/bin/beam-core"\n')
+        self.func = text[start:text.index("\n}\n", start) + 3]
+
+    def go(self, script):
+        go = self.stubs / "go"
+        go.write_text("#!/bin/sh\n" + script)
+        go.chmod(0o755)
+
+    def build(self):
+        env = {"PATH": f"{self.stubs}{os.pathsep}/usr/bin{os.pathsep}/bin", "src": str(self.src)}
+        return subprocess.run([BASH, "-c", self.func + "build_core"], capture_output=True, text=True, env=env,
+                              timeout=30, check=False)
+
+    def test_a_build_replaces_the_old_one(self):
+        self.core.write_text("old")
+        self.go('[ "$1" = build ] && [ "$3" = -o ] && echo new > "$4"\n')
+        p = self.build()
+        self.assertEqual((p.returncode, p.stdout, p.stderr), (0, "built beam-core\n", ""))
+        self.assertEqual(self.core.read_text(), "new\n")
+        self.assertFalse(self.core.with_name("beam-core.new").exists())
+
+    def test_a_failed_build_removes_the_old_one_so_dlna_runs_python(self):
+        self.core.write_text("old")
+        self.go('echo half > "$4"; exit 1\n')
+        p = self.build()
+        self.assertEqual((p.returncode, p.stdout), (0, ""))
+        self.assertEqual(p.stderr, "couldn't build beam-core; dlna runs its Python version\n")
+        self.assertFalse(self.core.exists())
+        self.assertFalse(self.core.with_name("beam-core.new").exists())
+
+    def test_without_go_the_old_one_stays_and_it_says_so(self):
+        self.core.write_text("old")
+        p = subprocess.run([BASH, "-c", self.func + "build_core"], capture_output=True, text=True, timeout=30,
+                           env={"PATH": str(self.stubs), "src": str(self.src)}, check=False)
+        self.assertEqual(p.returncode, 0)
+        self.assertIn("Go isn't installed, so beam-core wasn't rebuilt", p.stderr)
+        self.assertEqual(self.core.read_text(), "old")
