@@ -1403,6 +1403,9 @@ def gone(pid, deadline):
 def stop_service(pid):
     """Stop a service the way `cast quit` does; terminate it if it doesn't go."""
     s = open_socket()
+    if s is not None and pid and peer_pid(s) not in (pid, None):
+        s.close()  # another client already replaced it: this is the fresh one, leave it be
+        return
     if s is not None:
         s.settimeout(HELLO_TIMEOUT)
         try:

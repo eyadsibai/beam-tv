@@ -169,6 +169,12 @@ class ServiceFromAnotherInstall(unittest.TestCase):
         self.assertIn("restarting the background service (its install is gone)", err)
         self.assertEqual(playing.wait(5), 0)
 
+    def test_a_service_another_client_just_started_isnt_stopped(self):
+        # Two clients found the old one; the other stopped it and started ours first
+        fresh = self.serve(self.same())
+        cast.stop_service(fresh.pid + 100000)  # the old service's pid, gone now
+        self.assertIsNone(fresh.poll())
+
     def test_quit_goes_to_whichever_service_it_is(self):
         self.serve(self.other(), state="idle")
         s, replaced, _ = self.reach("quit")
