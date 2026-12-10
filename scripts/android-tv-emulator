@@ -333,6 +333,8 @@ cmd_stop() {
     if kill -0 "$pid" 2>/dev/null; then kill -9 "$pid" 2>/dev/null || true; fi
     # what it started (netsimd, crash handlers): its session, when setsid gave it one
     pkill -s "$pid" 2>/dev/null || true
+    # and the watchdog it leaves to kill it later ("emulator -kill <pid> -sleep 20"), in its own session
+    pkill -f "emulator -kill $pid( |\$)" 2>/dev/null || true
     say "stopped"
   else
     say "not running"
