@@ -685,8 +685,8 @@ async def staggered_connect(open_one, close_one, stagger=1.5, deadline=14.0, inf
     that now and then drops a handshake (LG TVs do, right after an app switch or a quick
     reconnect) costs `stagger` seconds instead of a full timeout.
 
-    Returns the connection that opens first; the other attempt is cancelled, or closed with
-    `await close_one(conn)` if it opened too. A refused connection (see retry_worth_it)
+    Returns the connection that opens first, at once; the other attempt is cancelled, or
+    closed with `await close_one(conn)` if it opened too, in the background. A refused connection (see retry_worth_it)
     raises at once. With nothing open after `deadline` seconds in all, raises TimeoutError,
     or the last attempt's error when both failed sooner. `info`, a dict, gets "attempts"
     (how many started), "won" (which one opened, from 1) and "secs" (the time it took)."""
