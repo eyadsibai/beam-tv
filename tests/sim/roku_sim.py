@@ -143,12 +143,30 @@ class Roku:
     def set(self, changes):
         if not isinstance(changes, dict):
             raise ValueError("send a JSON object")
-        if changes.get("kind", self.kind) not in MODELS:
-            raise ValueError("kind is tv or stick")
-        if changes.get("control", self.control) not in ("enabled", "limited", "disabled"):
-            raise ValueError("control is enabled, limited or disabled")
-        if changes.get("power", self.power) not in ("PowerOn", "DisplayOff"):
-            raise ValueError("power is PowerOn or DisplayOff")
+        # Checked before anything changes, so a bad knob leaves the state as it was
+        choices = {"kind": tuple(MODELS), "control": ("enabled", "limited", "disabled"),
+                   "power": ("PowerOn", "DisplayOff")}
+        for k, allowed in choices.items():
+            if k in changes and changes[k] not in allowed:
+                raise ValueError(f"{k} is one of {', '.join(allowed)}")
+        for k in ("app", "text"):
+            if k in changes and not isinstance(changes[k], str):
+                raise ValueError(f"{k} is a string")
+        if changes.get("name") is not None and not isinstance(changes["name"], str):
+            raise ValueError("name is a string, or null for the model's")
+        if "volume" in changes and (type(changes["volume"]) is not int or not 0 <= changes["volume"] <= 100):
+            raise ValueError("volume is a whole number from 0 to 100")
+        for k in ("screensaver", "muted"):
+            if k in changes and not isinstance(changes[k], bool):
+                raise ValueError(f"{k} is true or false")
+        if "limited_allow" in changes and not (isinstance(changes["limited_allow"], list)
+                                               and all(isinstance(x, str) for x in changes["limited_allow"])):
+            raise ValueError("limited_allow is a list of paths")
+        apps = changes.get("apps")
+        if apps is not None and not (isinstance(apps, list) and all(
+                isinstance(a, dict) and isinstance(a.get("id"), (str, int)) and isinstance(a.get("name"), str)
+                for a in apps)):
+            raise ValueError('apps is a list of {"id", "name"}, or null for the default list')
         for k in ("kind", "control", "limited_allow", "app", "screensaver", "volume", "muted", "text", "name",
                   "power"):
             if k in changes:
@@ -360,7 +378,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/_sim/set" and method == "POST":
                 try:
                     roku.set(json.loads(data or b"null"))
-                except ValueError as e:
+                except (ValueError, TypeError, OverflowError) as e:  # a value the simulator can't take
                     return self.send(400, json.dumps({"error": str(e)}), "application/json")
                 return self.send(200, json.dumps(roku.state()), "application/json")
             roku.requests.append(f"{method} {self.path}")

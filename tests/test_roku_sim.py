@@ -224,6 +224,10 @@ class RokuSimTest(unittest.TestCase):
         self.post("/keypress/Home")
         self.assertEqual(self.sim.state()["requests"], ["GET /query/device-info", "POST /keypress/Home"])
         self.assertEqual(self.sim.request("POST", "/_sim/set", b"[1]")[0], 400)
+        for bad in ('{"kind": []}', '{"volume": "x"}', '{"volume": 1e999}', '{"apps": [1]}', '{"app": 5}',
+                    '{"muted": "yes"}', '{"limited_allow": "/"}', "{bad json"):
+            self.assertEqual(self.sim.request("POST", "/_sim/set", bad.encode())[0], 400, bad)
+        self.assertEqual(self.sim.state()["volume"], 20)   # nothing changed
 
 
 if __name__ == "__main__":
