@@ -565,11 +565,17 @@ async def cmd_media(tv, args, action):
     await tv.call(f"ssap://media.controls/{MEDIA[action]}")
 
 
+def input_connected(d):
+    """Is something plugged into this input? `connected` follows the signal, not the cable: a real LG
+    reports the input you're watching as connected: false with hdmiPlugIn: true (#92)."""
+    return bool(d.get("connected") or d.get("hdmiPlugIn"))
+
+
 async def cmd_input(tv, args):
     devices = (await tv.call("ssap://tv/getExternalInputList")).get("devices", [])
     if not args:
         for d in devices:
-            mark = "" if d.get("connected") else "   (nothing connected)"
+            mark = "" if input_connected(d) else "   (nothing connected)"
             print(f"{d['id']:<12} {d.get('label', '')}{mark}")
         return
     q = args[0]
