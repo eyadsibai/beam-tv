@@ -69,8 +69,7 @@ func guessType(path string) string {
 		base, ext = py.Splitext(base + s)
 	}
 	if encodingsMap[ext] {
-		base, ext = py.Splitext(base)
+		_, ext = py.Splitext(base)
 	}
-	_ = base
 	return types[py.Lower(ext)]
 }

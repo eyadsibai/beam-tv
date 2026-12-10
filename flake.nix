@@ -23,7 +23,6 @@
           src = lib.cleanSource ./.;
           modRoot = "core";
           vendorHash = null;
-          subPackages = [ "cmd/beam-core" ];
           ldflags = [ "-s" "-w" ];
           # go test compares the Python-compatible helpers with python3 itself
           nativeCheckInputs = [ python3 ];

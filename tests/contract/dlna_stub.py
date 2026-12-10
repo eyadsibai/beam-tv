@@ -157,7 +157,8 @@ class Renderer:
     def _fetch(self, uri):
         try:
             req = urllib.request.Request(uri, headers={"Range": "bytes=0-"})
-            with urllib.request.urlopen(req, timeout=10) as r:
+            direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # never through a proxy
+            with direct.open(req, timeout=10) as r:
                 r.read()
                 status = r.status
         except OSError as e:

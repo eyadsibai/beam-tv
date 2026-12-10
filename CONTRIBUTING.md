@@ -60,4 +60,4 @@ BEAM_IMPL=go python3 -B -m unittest discover -s tests/contract -v     # beam-cor
 BEAM_IMPL=go BEAM_CORE=path/to/beam-core python3 -B -m unittest discover -s tests/contract -v
 ```
 
-CI runs both.
+CI runs both, with `BEAM_CONTRACT_STRICT=1` so a taken port 1900 fails the run instead of skipping the dlna tests.

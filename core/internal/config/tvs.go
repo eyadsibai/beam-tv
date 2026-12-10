@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
@@ -232,5 +231,5 @@ func looksLikeAddress(s string) bool {
 			return false
 		}
 	}
-	return utf8.ValidString(s)
+	return true
 }

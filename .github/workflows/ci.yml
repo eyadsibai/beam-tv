@@ -63,7 +63,7 @@ jobs:
           python3 -B -m unittest discover -s tests -v
 
       - name: Contract tests against beam-core
-        run: BEAM_IMPL=go BEAM_CORE=$PWD/.local/bin/beam-core python3 -B -m unittest discover -s tests/contract -v
+        run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go BEAM_CORE=$PWD/.local/bin/beam-core python3 -B -m unittest discover -s tests/contract -v
 
   # The Go core (core/): format, vet, tests, and a build for every platform Beam ships on.
   # Release binaries are a later step; this only checks they build.
@@ -129,7 +129,7 @@ jobs:
         run: python3 -B -m unittest discover -s tests -v
 
       - name: Contract tests against beam-core
-        run: BEAM_IMPL=go python3 -B -m unittest discover -s tests/contract -v
+        run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go python3 -B -m unittest discover -s tests/contract -v
 
       - name: macOS app's Shell against real commands
         run: macos/test-shell.sh

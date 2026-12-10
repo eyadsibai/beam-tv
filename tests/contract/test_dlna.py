@@ -107,6 +107,8 @@ class DlnaContract(unittest.TestCase):
         try:
             cls.tv = dlna_stub.Renderer()
         except dlna_stub.NoSSDPPort as e:
+            if os.environ.get("BEAM_CONTRACT_STRICT"):   # CI: a skip mustn't pass for a pass
+                raise
             raise unittest.SkipTest(str(e)) from None
         cls.home = harness.Home()
 

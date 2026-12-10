@@ -3,6 +3,7 @@ package py
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 // Item is one key and value of a JSON object, in the order Python's dict kept it.
@@ -50,7 +51,13 @@ func DumpsObjects(rows [][]Item) string {
 func DumpsString(s string) string {
 	var b strings.Builder
 	b.WriteByte('"')
-	for _, r := range s {
+	for i, r := range s {
+		if r == utf8.RuneError {
+			if _, size := utf8.DecodeRuneInString(s[i:]); size == 1 { // not UTF-8: Python's surrogateescape
+				fmt.Fprintf(&b, `\udc%02x`, s[i])
+				continue
+			}
+		}
 		switch r {
 		case '"':
 			b.WriteString(`\"`)

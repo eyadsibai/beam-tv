@@ -9,6 +9,8 @@ the same suite runs against each implementation:
   BEAM_IMPL=go                    beam-core: $BEAM_CORE if set, else built here with `go build`
 
   BEAM_IMPL=go python3 -B -m unittest discover -s tests/contract -v
+
+The dlna tests skip when 127.0.0.1:1900 is taken; BEAM_CONTRACT_STRICT=1 (CI) fails instead.
 """
 import os
 import pathlib
