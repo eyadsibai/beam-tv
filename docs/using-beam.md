@@ -167,6 +167,44 @@ In Claude Code:
 
 For other agents that read `SKILL.md` files, `npx skills add eyadsibai/beam-tv`, or copy the `skills/beam` folder into the agent's skills folder: it's in the repo, at `/usr/share/beam-tv/skills/beam` from the AUR, and at `$(brew --prefix)/share/beam-tv/skills/beam` from Homebrew. Beam itself has to be installed and set up (`beam setup`) first.
 
+#### Any MCP app: `beam mcp`
+
+Apps that don't load skills, such as Claude Desktop, Cursor and VS Code, can use Beam through MCP instead. `beam mcp` is a small MCP server that the app starts itself; you don't run it. It gives the app these tools: `status`, `list_tvs`, `list_speakers`, `power_on`, `power_off`, `volume`, `open_app`, `press_key`, `type_text`, `run_scene`, `cast`, `cast_control` (pause, resume, next, prev, stop, status), `youtube_search` and `youtube_play`. Each takes an optional `tv`, the name of one of your TVs. Each one runs the matching `beam` command and checks its arguments first: only your own TVs and scenes, keys from the remote's list, volume 0 to 100, and a video file to cast that exists (or a web link).
+
+Turning a TV off (`power_off`) and running a scene are marked as changes to confirm, so the app asks you before it does them; turning it on, the volume and casting are not. There are no tools for the wireless screen, Developer Mode, setup or the firewall.
+
+Use the full path to `beam` (`command -v beam` prints it) when the app doesn't start from a terminal, as Claude Desktop and Cursor don't: their `PATH` may not have it.
+
+Claude Desktop, in `claude_desktop_config.json` (Settings > Developer > Edit Config):
+
+```json
+{
+  "mcpServers": {
+    "beam": { "command": "/full/path/to/beam", "args": ["mcp"] }
+  }
+}
+```
+
+Cursor, in `~/.cursor/mcp.json` (or `.cursor/mcp.json` in a project): the same `mcpServers` block.
+
+VS Code, in `.vscode/mcp.json`:
+
+```json
+{
+  "servers": {
+    "beam": { "type": "stdio", "command": "/full/path/to/beam", "args": ["mcp"] }
+  }
+}
+```
+
+Claude Code (the skill above does more there, but MCP works too):
+
+```sh
+claude mcp add beam -- beam mcp
+```
+
+`beam -t bedroom mcp` makes the bedroom TV the default for every tool. The server speaks MCP 2026-07-28, and the earlier versions that start with `initialize` (2024-11-05 to 2025-11-25).
+
 ## Everything Beam does
 
 | Area | Commands |
@@ -183,7 +221,7 @@ For other agents that read `SKILL.md` files, `npx skills add eyadsibai/beam-tv`,
 | Scenes | `beam movie` runs `~/.config/beam/scenes/movie`; `beam scenes` lists them |
 | Media keys | `beam mpris` puts the TV in your desktop's media keys and player widget (Linux) |
 | Phones | `beam web` serves a remote page to phones and tablets on your Wi-Fi ([more](#from-your-phone)) |
-| AI agents | Ask Claude Code or another agent to do any of this; [the skill](#from-an-ai-agent) teaches it the commands |
+| AI agents | Ask Claude Code or another agent to do any of this; [the skill](#from-an-ai-agent) teaches it the commands, and `beam mcp` serves them to MCP apps such as Claude Desktop and Cursor |
 | Windows | The [Omarchy bar widget](omarchy-and-mac.md#on-the-omarchy-bar) with a floating remote and caster, in English and Arabic, and the [Mac menu-bar app](omarchy-and-mac.md#on-a-mac-the-menu-bar-app) |
 
 <details>
@@ -235,6 +273,8 @@ beam menu [install|remove]  add a TV submenu to the Omarchy menu (Super+Space)
 beam web [--port N] [--host ADDR] [--new-token]
                             a remote for phones and tablets on your network: prints a
                             private link (and a QR code with qrencode); Ctrl+C stops it
+beam mcp                    an MCP server on stdin/stdout, so AI apps (Claude Desktop,
+                            Cursor, VS Code, ...) can control the TV; the app starts it
 ```
 
 </details>
