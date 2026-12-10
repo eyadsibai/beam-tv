@@ -284,9 +284,10 @@ device_up() { [[ "$("$ADB" -s "$SERIAL" get-state 2>/dev/null)" == device ]]; }
 # Readiness after the boot: sys.boot_completed comes before the package manager answers every
 # query, before the home screen is up, and well before the Play Store has updated itself (it
 # does, about half a minute after a first boot with a network, killing whatever it was showing:
-# that failed app launches in CI). Each is waited for, with a deadline.
-pm_ready() { adb shell pm path android 2>/dev/null | grep -q '^package:'; }
-installed() { adb shell pm path "$1" 2>/dev/null | grep -q '^package:'; }
+# that failed app launches in CI). Each is waited for, with a deadline. (grep reads all its
+# input here, not -q: with pipefail, adb killed by SIGPIPE would fail a match.)
+pm_ready() { adb shell pm path android 2>/dev/null | grep '^package:' >/dev/null; }
+installed() { adb shell pm path "$1" 2>/dev/null | grep '^package:' >/dev/null; }
 
 # The home screen in front: the activity HOME resolves to is the resumed one (not Settings'
 # FallbackHome, which stands in while the boot finishes)
@@ -297,12 +298,12 @@ home_activity() {
 launcher_up() {
   local home; home="$(home_activity)"
   [[ -n $home && $home != */.FallbackHome && $home != *FallbackHome ]] || return 1
-  adb shell dumpsys activity activities 2>/dev/null | grep -E 'ResumedActivity' | grep -qF "${home%%/*}/"
+  adb shell dumpsys activity activities 2>/dev/null | grep -E 'ResumedActivity' | grep -F "${home%%/*}/" >/dev/null
 }
 
 # The Play Store runs from the system image until its self-update lands in /data/app
 play_store_updated() {
-  adb shell pm path com.android.vending 2>/dev/null | grep -q '^package:/data/app/'
+  adb shell pm path com.android.vending 2>/dev/null | grep '^package:/data/app/' >/dev/null
 }
 
 # Wait up to SETTLE_TIMEOUT seconds for the Play Store's self-update after a first boot. An image
@@ -330,7 +331,7 @@ play_store_settled() {
 
 play_store_resolves() {
   adb shell "cmd package resolve-activity --brief -a android.intent.action.VIEW -d 'market://details?id=com.android.vending'" \
-    2>/dev/null | grep -q 'com.android.vending/'
+    2>/dev/null | grep 'com.android.vending/' >/dev/null
 }
 
 remote_version() {
