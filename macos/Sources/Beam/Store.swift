@@ -53,6 +53,8 @@ final class Store: ObservableObject {
     @Published var busy = ""          // what's being done, shown under the TV's name
     @Published var lastError = ""
     @Published var loaded = false
+    /// When the sleep timer (`beam tv off --in 45m`) turns the TV off, or nil
+    @Published var sleepEnd: Date?
 
     /// Poll every 5 s while a window or the panel is open, else every minute.
     var watching = 0 { didSet { schedule() } }
@@ -67,6 +69,12 @@ final class Store: ObservableObject {
 
     var tvTitle: String {
         tvID.isEmpty ? "TV" : tvID.replacingOccurrences(of: "_", with: " ").capitalized
+    }
+
+    /// Whole minutes until the sleep timer turns the TV off (at least 1), or nil without one
+    var sleepMinutes: Int? {
+        guard let end = sleepEnd, end > Date() else { return nil }
+        return max(1, Int((end.timeIntervalSinceNow / 60).rounded(.up)))
     }
 
     var statusLine: String {
@@ -113,6 +121,9 @@ final class Store: ObservableObject {
         tvKind = tv.str("backend")
         reachable = tv.bool("reachable")
         power = tv.str("power")
+        // sleep_at is the deadline itself; sleep_in was sampled before the TV answered
+        sleepEnd = ISO8601DateFormatter().date(from: tv.str("sleep_at"))
+            ?? (tv["sleep_in"] as? NSNumber).map { Date().addingTimeInterval($0.doubleValue) }
         app = tv.str("app")
         // beam names the app on screen, the same as on Omarchy; the bare id if it doesn't
         appName = tv.str("app_name").isEmpty ? (app == "?" ? "" : app) : tv.str("app_name")
@@ -190,6 +201,7 @@ final class Store: ObservableObject {
 
     func setPower(_ on: Bool) {
         tvOn = on
+        if !on { sleepEnd = nil }   // beam tv off cancels the sleep timer
         powerHold = Date().addingTimeInterval(45)
         beam(["tv", on ? "on" : "off"], saying: on ? "Turning the TV on…" : "Turning the TV off…")
     }
@@ -210,6 +222,11 @@ final class Store: ObservableObject {
     func toggleMute() {
         muted.toggle()
         Shell.fire("beam", [muted ? "mute" : "unmute"])
+    }
+
+    func cancelSleep() {
+        sleepEnd = nil
+        beam(["tv", "off", "--cancel"], saying: "Cancelling the sleep timer…")
     }
 
     func runScene(_ scene: Scene) { beam([scene.name], saying: "\(scene.title)…") }

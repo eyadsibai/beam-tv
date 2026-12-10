@@ -246,6 +246,25 @@ Panel {
             }
           }
 
+          // The sleep timer, while one runs: when the TV turns off, and a way to stop it
+          ActionRow {
+            visible: media.sleeping && !media.missingCli && !media.needsSetup
+            width: parent.width
+            glyph: "󰒲"
+            label: media.sleepSummary
+            detail: strings.t("panel.sleep.detail").arg(media.sleepClock)
+            onActivated: media.cancelSleep()
+            trailing: Component {
+              PanelActionButton {
+                iconText: "󰅖"
+                tooltipText: strings.t("panel.sleep.cancel")
+                foreground: root.foreground
+                fontFamily: root.fontFamily
+                onClicked: media.cancelSleep()
+              }
+            }
+          }
+
           Text {
             textFormat: Text.PlainText
             visible: text !== ""
