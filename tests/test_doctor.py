@@ -346,6 +346,24 @@ class DoctorTests(unittest.TestCase):
         self.write('BEAM_TV_tv="samsung 192.0.2.10"\n')
         self.assertEqual(self.status("screen", "wireless screen"), doctor.SKIP)
 
+    def test_screen_on_an_android_tv(self):
+        self.write('BEAM_TV_tv="androidtv 192.0.2.10"\n')
+        self.tools |= {"sunshine", "hyprctl"}
+        self.assertEqual(self.status("screen", "sunshine"), doctor.OK)
+        self.assertNotIn(("screen", "developer mode on tv"), self.checks())   # LG's alone
+        self.assertEqual(self.calls, [])
+
+    def test_network_debugging_needs_adb(self):
+        self.write('BEAM_TV_tv="androidtv 192.0.2.10"\n')
+        self.assertNotIn(("tv tv", "network debugging"), self.checks())       # not set up: not mentioned
+        self.write('BEAM_TV_tv="androidtv 192.0.2.10 adb=1"\n')
+        c = self.checks()[("tv tv", "network debugging")]
+        self.assertEqual(c["status"], doctor.WARN)
+        self.assertIn("android-tools", c["fix"])
+        self.tools.add("adb")
+        self.assertEqual(self.status("tv tv", "network debugging"), doctor.OK)
+        self.assertEqual(self.calls, [])                                        # adb isn't run
+
     def test_developer_mode(self):
         self.write('BEAM_TV_tv="lg 192.0.2.10"\n')
         self.tools |= {"sunshine", "hyprctl", "lgtv"}

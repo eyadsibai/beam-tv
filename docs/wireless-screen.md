@@ -1,8 +1,8 @@
 # The TV as a wireless screen
 
-Use an LG TV as a wireless 4K monitor, or mirror your screen on it (Linux).
+Use an LG or Android TV as a wireless 4K monitor, or mirror your screen on it (Linux).
 
-`beam screen` streams your desktop to the TV over Wi-Fi with [Sunshine](https://github.com/LizardByte/Sunshine) on the laptop and [Moonlight](https://github.com/mariotaku/moonlight-tv) on the TV. It needs Linux and an LG webOS TV; it is not on macOS. There are two layouts:
+`beam screen` streams your desktop to the TV over Wi-Fi with [Sunshine](https://github.com/LizardByte/Sunshine) on the laptop and Moonlight on the TV ([moonlight-tv](https://github.com/mariotaku/moonlight-tv) on LG, [Moonlight Game Streaming](https://play.google.com/store/apps/details?id=com.limelight) on Android TV). It needs Linux and an LG webOS or Android TV; it is not on macOS. There are two layouts:
 
 | Layout | `beam screen extend` (default) | `beam screen mirror` |
 |---|---|---|
@@ -20,6 +20,16 @@ Use an LG TV as a wireless 4K monitor, or mirror your screen on it (Linux).
 3. **Moonlight on the TV.** Install it from the [Homebrew Channel](https://repo.webosbrew.org/apps/com.limelight.webos/), or with webOS Dev Manager (`beam devmode gui` opens it).
 4. **Pair once.** Run `beam screen on`. Moonlight shows a PIN on the TV; open <https://localhost:47990> on the laptop, accept its self-signed certificate, and enter the PIN under *PIN*. From then on, `beam screen on` opens Moonlight straight into the stream, with nothing to click on the TV.
 5. **Keep Developer Mode alive** with the timer below; otherwise Moonlight disappears after 1000 hours.
+
+### Android TV
+
+No developer mode is needed: Moonlight is in Google Play.
+
+1. **Sunshine on the laptop**, as for LG above.
+2. **Moonlight on the TV**: install *Moonlight Game Streaming* from Google Play on the TV.
+3. **Pair once.** Run `beam screen on`. Beam opens Moonlight on the TV; pick this computer there, and Moonlight shows a PIN: open <https://localhost:47990> on the laptop, accept its self-signed certificate, and enter the PIN under *PIN*.
+
+After that, `beam screen on` opens Moonlight and you pick this computer and *Desktop* on the TV. With the TV's [network debugging](using-beam.md#android-tv-network-debugging-adb) on, it goes straight into the stream, with nothing to pick: Beam opens Moonlight's shortcut to this computer's Desktop over ADB. `beam screen off` closes Moonlight (with network debugging) and puts back the app the TV showed before, or the home screen.
 
 ### Keeping LG Developer Mode alive
 

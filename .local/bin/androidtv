@@ -10,45 +10,83 @@ Chromecast with Google TV, Nvidia Shield, ...) over the protocol Google's own ph
 uses: no developer mode, no ADB. Pair once; the TV shows a code to type here.
 
   androidtv pair [ip]          pair; type the code the TV shows
-  androidtv status             power state, foreground app, volume
+  androidtv status             power state, foreground app, volume (with ADB: what's playing)
   androidtv on | off           power on / standby
   androidtv vol [N|up|down]    show or set volume
   androidtv mute | unmute
   androidtv play|pause|stop|ff|rew|next|prev
   androidtv input [N]          open the input menu, or switch to HDMI N
-  androidtv apps               list the apps `app` knows by name
+  androidtv apps [--json]      the apps installed (with ADB), or the ones `app` knows by name
   androidtv app <name|package|url>
                                launch an app (e.g. androidtv app netflix), or open a link in
-                               the app that handles it
+                               the app that handles it; with ADB, any app on the home screen by name
+  androidtv foreground         the app on screen (its package)
   androidtv open <url>         open a link on the TV
   androidtv youtube <url|id>   play a video in the YouTube app
   androidtv ytsearch <query>   search YouTube; one JSON line per video (id, title, channel, ...)
   androidtv key <KEY>...       press remote keys (UP DOWN LEFT RIGHT ENTER BACK HOME MENU ...
                                or any Android key name, e.g. SETTINGS, CHANNEL_UP)
-  androidtv type [--enter] <text>
-                               type into the text field on screen (a search box, say)
+  androidtv type [--enter] [--adb] <text>
+                               type into the text field on screen (a search box, say); with
+                               ADB, a field the remote's keyboard can't reach gets key presses
   androidtv remote             interactive remote in this terminal
   androidtv pipe               one connection driven from stdin, for the bar widget:
-                               key NAME · text STR · enter · del [N] · wake
+                               key NAME · text STR · enter · del [N] · wake · move DX DY ·
+                               click · scroll N (the touchpad, as arrows and OK) · seek SECS
+                               (ADB); prints {"ready", "pad": "dpad"}, {"power"}, {"app"} and,
+                               with ADB, {"playing"} each second something plays
   androidtv cast <file|url>... play videos on the TV (the cast service: Google Cast when the
                                TV's line has cast=, which beam setup adds; else DLNA)
   androidtv host               print the TV's address
 
-Not available on Android TV: notify, screen, shot, peek, gridtype. Works on the current TV in
-~/.config/beam/config (BEAM_TV=<name> picks another); the pairing certificate is in
-~/.config/beam/keys/. ANDROIDTV_HOST overrides the address. The remote's ports are 6466 and
-6467; a TV line's api_port= and pair_port= change them (for an emulator, say).
+With network debugging (ADB) on the TV, set up once with `androidtv adb setup`:
+  androidtv adb [status|setup|pair|connect|off]
+                               set up, check or stop using network debugging (see below)
+  androidtv shot [file|-]      save a screenshot of the TV (PNG; default ~/Pictures/tv-<time>.png,
+                               - writes it to stdout). Protected video (Netflix, live TV) is black
+  androidtv peek [secs]        watch the TV's screen in a window (mpv), a new frame every
+                               secs (default 1)
+  androidtv playing [--json]   what's playing in any app that says so: title, state, position
+  androidtv seek <secs|H:MM:SS>
+                               jump there in what's playing, in the app's fast-forward and
+                               rewind steps (Android has no seek command)
+  androidtv close <app>        stop an app (force-stop)
+  androidtv moonlight [<host-uuid> <app-id>]
+                               open Moonlight (beam screen uses it): with ADB and a host,
+                               straight into that host's app
+
+Network debugging is Android's developer interface over Wi-Fi. Turn on Developer options
+(Settings > System > About: press OK on "Build" 7 times), then in Developer options
+"USB debugging" and "Network debugging" (Android 9/10, Shield) or "Wireless debugging"
+(Android 11+). `androidtv adb setup` walks through it: Android 11+ pairs with a code
+(adb pair), older TVs connect on port 5555 and show "Allow USB debugging?", which you accept.
+It needs adb (platform-tools). Beam keeps adb=1 on the TV's line; adb keeps its key in ~/.android.
+
+Not available on Android TV: notify (Android TV shows no pop-up for a notification posted
+from outside an app), screen on/off, gridtype. Works on the current TV in ~/.config/beam/config
+(BEAM_TV=<name> picks another); the pairing certificate is in ~/.config/beam/keys/.
+ANDROIDTV_HOST overrides the address (ADB stays with the configured TV). The remote's ports
+are 6466 and 6467; a TV line's api_port= and pair_port= change them (for an emulator, say).
 """
 import asyncio
+import contextlib
 import json
 import logging
+import math
 import os
 import pathlib
 import re
+import shutil
+import socket
+import subprocess
 import sys
+import tempfile
+import threading
+import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "share" / "beam"))
+import atvadb  # noqa: E402
 import tvapps  # noqa: E402
 import tvcommon  # noqa: E402
 
@@ -112,7 +150,8 @@ def find_app(name):
     if "." in name or ":" in name:
         return name
     raise ValueError(f"no app called {name!r} that androidtv knows; give its package name "
-                     "(e.g. com.example.app; see: androidtv apps)")
+                     "(e.g. com.example.app; see: androidtv apps), or set up network debugging "
+                     "(androidtv adb setup) so any installed app opens by name")
 
 
 def youtube_link(arg):
@@ -129,6 +168,146 @@ def host():
     if not h:
         die("no TV set up yet. Run: beam setup (or: androidtv pair <ip>)")
     return h
+
+
+# ---------- network debugging (ADB): optional ----------
+
+def adb_conf():
+    """The current TV's {"host", "adb", "adbport"?} when network debugging is set up for it,
+    else {}. An ANDROIDTV_HOST pointing elsewhere has none: adb=1 is the configured TV's."""
+    conf = tvcommon.tv_conf("androidtv")
+    if not conf.get("adb") or not conf.get("host"):
+        return {}
+    if host_overridden() and os.environ["ANDROIDTV_HOST"] != conf["host"]:
+        return {}
+    return conf
+
+
+def needs_adb(what):
+    return (f"{what} needs network debugging (ADB) on the TV. Set it up once with: androidtv adb setup "
+            "(or: beam tv adb setup)")
+
+
+def adb_device(what="this", need=True, timeout=atvadb.TIMEOUT):
+    """The TV over adb, connected; None (need=False), or an error and exit, when it can't be.
+    Wireless debugging (Android 11+) picks a new port each time it's turned on, so when the
+    saved one doesn't answer, adb's mDNS is asked for the new one. timeout: for each adb call."""
+    conf = adb_conf()
+    if not conf:
+        if need:
+            die(needs_adb(what))
+        return None
+    try:
+        dev = atvadb.Device(conf["host"], conf.get("adbport") or atvadb.DEFAULT_PORT, timeout)
+        try:
+            return dev.connect()
+        except (atvadb.Unreachable, atvadb.Offline):  # gone, or a stale connection adb still lists
+            port = atvadb.mdns_port(conf["host"], min(5, timeout)) if conf.get("adbport") else None
+            if not port or port == dev.port:
+                raise
+            with contextlib.suppress(atvadb.AdbError):  # adb's list shouldn't keep the old one
+                dev.disconnect()
+            dev = atvadb.Device(conf["host"], port, timeout).connect()
+            with contextlib.suppress(tvcommon.ReadOnlyConfig):  # found again next time, then
+                # only while it's still set up: `adb off` may have run meanwhile
+                tvcommon.set_tv_fields("androidtv", requires=("adb",),
+                                       adbport=None if port == atvadb.DEFAULT_PORT else port)
+            return dev
+    except atvadb.AdbError as e:
+        if need:
+            die(str(e))
+        return None
+
+
+def known_labels():
+    """{package: name} of the apps Beam knows by name."""
+    return {pkg: label for label, pkg in KNOWN_APPS.items()}
+
+
+def installed_apps(dev):
+    """[(package, name)] of the apps the TV's launcher shows."""
+    labels = known_labels()
+    return [(pkg, atvadb.label_for(pkg, labels)) for pkg in atvadb.launchable(dev)]
+
+
+def _squash(text):
+    return re.sub(r"[^a-z0-9+]", "", text.lower())
+
+
+def find_installed(name, apps):
+    """The package in [(package, name)] that `name` means: the same package, else the only
+    app with that name, else the only one whose name or package contains it. ValueError if
+    none, or several."""
+    want = _squash(name)
+    if any(pkg == name for pkg, _ in apps):
+        return name
+    # Names made from packages can repeat (com.a.player and org.b.player are both "Player"),
+    # so a name counts only when it's one app's
+    hits = [pkg for pkg, label in apps if want and _squash(label) == want]
+    if not hits:
+        hits = [pkg for pkg, label in apps if want and (want in _squash(label) or want in _squash(pkg))]
+    if len(hits) == 1:
+        return hits[0]
+    if hits:
+        raise ValueError(f"{name!r} could be {', '.join(hits[:6])}; give the package name")
+    raise ValueError(f"no app called {name!r} is installed on the TV (see: androidtv apps)")
+
+
+class DpadGestures:
+    """The remote window's touchpad on a TV that has no pointer: movement becomes arrow keys,
+    one for each STEP of travel along the stronger direction; a click is OK, and each step of
+    scrolling moves a row. TV launchers ignore touch, so these work everywhere. A pause of
+    PAUSE seconds ends a swipe, so leftover travel doesn't carry into the next one."""
+
+    STEP = 90       # pointer units an arrow (the remote's speed setting scales what it sends)
+    PAUSE = 0.35
+    MOST = 8        # arrows from one batch of movement, so a wild flick doesn't run away
+    BACKLOG = 4     # arrows waiting to go out (40 ms apart); more are dropped
+
+    def __init__(self, clock=time.monotonic):
+        self.clock, self.x, self.y, self.at = clock, 0.0, 0.0, -math.inf
+
+    def move(self, dx, dy):
+        now = self.clock()
+        if now - self.at > self.PAUSE:
+            self.x = self.y = 0.0
+        self.at = now
+        self.x += dx
+        self.y += dy
+        keys = []
+        while len(keys) < self.MOST:
+            if abs(self.x) >= self.STEP and abs(self.x) >= abs(self.y):
+                keys.append("RIGHT" if self.x > 0 else "LEFT")
+                self.x -= math.copysign(self.STEP, self.x)
+                self.y = 0.0
+            elif abs(self.y) >= self.STEP:
+                keys.append("DOWN" if self.y > 0 else "UP")
+                self.y -= math.copysign(self.STEP, self.y)
+                self.x = 0.0
+            else:
+                break
+        if len(keys) == self.MOST:
+            self.x = self.y = 0.0
+        return keys
+
+    def click(self):
+        self.x = self.y = 0.0
+        return ["ENTER"]
+
+    @staticmethod
+    def scroll(steps):
+        return (["DOWN"] if steps > 0 else ["UP"]) * min(abs(steps), 5)
+
+
+def playing_now(dev, timeout=None):
+    """What plays, the way the remotes' playbar takes it: {app, package, title, channel,
+    state, position, duration}, or None. Media sessions don't say how long it is: duration 0."""
+    p = atvadb.now_playing(dev, timeout)
+    if not p:
+        return None
+    return {"app": atvadb.label_for(p["package"], known_labels()), "package": p["package"], "id": "",
+            "title": p["title"], "channel": p["subtitle"], "state": p["state"], "position": p["position"],
+            "duration": 0}
 
 
 def ports(h):
@@ -205,7 +384,7 @@ class TV:
         self.host = h or host()
         self.r = None
         self.pressed = False
-        self.launched = None  # (link, what) of the last launch, to fail on a refusal that comes late
+        self.launched = None  # (link, what, fallback) of the last launch, for a refusal that comes late
 
     async def __aenter__(self):
         from androidtvremote2 import CannotConnect, ConnectionClosed, InvalidAuth
@@ -238,7 +417,7 @@ class TV:
             print(f"androidtv: the TV reported an error: {err}", file=sys.stderr)
         DEVICE_ERRORS.seen.clear()
         if refused:
-            self.fail_launch(*self.launched)
+            await self.launch_refused(*self.launched)
 
     @staticmethod
     def refused():
@@ -254,17 +433,28 @@ class TV:
                 "there and know the app" if "://" not in link or link.startswith("market:") else "")
         die(f"the TV couldn't open {what or link}{hint}")
 
-    async def launch(self, link, what=None):
+    async def launch(self, link, what=None, fallback=None):
         """Open an app or link, and fail like the other commands if the TV says it can't. The
-        TV only answers when it can't, so this waits a moment for that."""
+        TV only answers when it can't, so this waits a moment for that. fallback: tried (in a
+        thread) when the TV refuses, before failing; it raises AdbError when it can't either."""
         DEVICE_ERRORS.seen.clear()
-        self.launched = (link, what)
+        self.launched = (link, what, fallback)
         self.r.send_launch_app_command(link)
         for _ in range(20):  # a second; the check comes after each wait, the last one included
             await asyncio.sleep(0.05)
             if self.refused():
                 DEVICE_ERRORS.seen.clear()
-                self.fail_launch(link, what)
+                return await self.launch_refused(link, what, fallback)
+
+    async def launch_refused(self, link, what, fallback):
+        """The TV refused to open `link`: the fallback, else fail."""
+        self.launched = None
+        if fallback:
+            try:
+                return await asyncio.to_thread(fallback)
+            except atvadb.AdbError:
+                pass
+        self.fail_launch(link, what)
 
     def power_toggle(self):
         """Standby or wake. The TV's remote service ignores SLEEP and WAKEUP from a phone remote
@@ -340,6 +530,14 @@ async def cmd_status(args):
         print("app:    ", app or "?")
         if vol:
             print("volume: ", f"{vol['level']}{' (muted)' if vol.get('muted') else ''}")
+        if tv.r.is_on and adb_conf():
+            playing = await asyncio.to_thread(status_playing)
+            if playing:
+                print("title:  ", playing["title"] or playing["app"])
+                if playing["channel"]:
+                    print("channel:", playing["channel"])
+                print("state:  ", playing["state"])
+                print("position:", clock(playing["position"]))
         if not host_overridden():  # ANDROIDTV_HOST is for one run, not a new configured TV
             tvcommon.save_tv_conf("androidtv", host=tv.host)
         if not tv.r.is_on:
@@ -423,15 +621,37 @@ async def cmd_input(args):
             die("usage: androidtv input [1-4]")
 
 
+def adb_launch(pkg):
+    """Open an installed app over adb (its TV launcher entry), for an app the remote can't open:
+    the remote opens apps through the Play Store, which doesn't know a system or sideloaded one."""
+    dev = adb_device("opening an app", need=False)
+    if dev is None:
+        raise atvadb.AdbError("adb isn't reachable")
+    atvadb.launch(dev, pkg)
+
+
 async def cmd_app(args):
     if not args:
         die("usage: androidtv app <name|package|url>   (see: androidtv apps)")
+    name = " ".join(args)
     try:
-        app = find_app(" ".join(args))
+        app = find_app(name)
     except ValueError as e:
-        die(str(e))
+        if not adb_conf():
+            die(str(e))
+        # Not a name Beam knows: any app installed on the TV, by its name or package, opened
+        # at its launcher entry over adb (the remote's Play Store route may not know it)
+        dev = await asyncio.to_thread(adb_device, "opening an app by name")
+        try:
+            pkg = find_installed(name, await asyncio.to_thread(installed_apps, dev))
+            await asyncio.to_thread(atvadb.launch, dev, pkg)
+        except (ValueError, atvadb.AdbError) as e2:
+            die(str(e2))
+        return
+    # A package the remote refuses is tried over adb too, when it's set up
+    fallback = (lambda: adb_launch(app)) if adb_conf() and atvadb.PACKAGE_RE.fullmatch(app) else None
     async with TV() as tv:
-        await tv.launch(app)
+        await tv.launch(app, fallback=fallback)
 
 
 async def cmd_open(args):
@@ -464,14 +684,41 @@ async def cmd_key(args):
             await asyncio.sleep(0.12)
 
 
+def ime_field_seen(r):
+    """Whether the TV has told the remote protocol about a text field (its keyboard path
+    only reaches one it announced). True when the library doesn't say, so nothing changes."""
+    proto = getattr(r, "_remote_message_protocol", None)
+    return bool(getattr(proto, "_has_ime_field_counter", True)) if proto is not None else True
+
+
+def typeable_over_adb(text):
+    return bool(text) and all(" " <= c <= "~" for c in text)
+
+
 async def cmd_type(args):
-    enter = "--enter" in args
-    text = " ".join(a for a in args if a != "--enter")
+    enter, force_adb = "--enter" in args, "--adb" in args
+    text = " ".join(a for a in args if a not in ("--enter", "--adb"))
     if not text:
-        die("usage: androidtv type [--enter] <text>")
+        die("usage: androidtv type [--enter] [--adb] <text>")
+    if force_adb and not typeable_over_adb(text):
+        die("typing over adb takes plain ASCII letters, digits and punctuation only")
     async with TV() as tv:
-        tv.r.send_text(text)
-        tv.pressed = True
+        use_adb = force_adb
+        if not use_adb and adb_conf() and typeable_over_adb(text):
+            await asyncio.sleep(0.3)  # the TV reports a focused field just after connecting
+            use_adb = not ime_field_seen(tv.r)
+        # Key presses through adb reach any field with focus, even one the keyboard path misses.
+        # Chosen for --adb, it must work; chosen because no field was seen yet, an adb that
+        # can't be reached leaves the remote's keyboard path to try
+        dev = await asyncio.to_thread(adb_device, "typing with --adb", force_adb) if use_adb else None
+        if dev:
+            try:
+                await asyncio.to_thread(atvadb.input_text, dev, text)
+            except atvadb.AdbError as e:
+                die(str(e))
+        else:
+            tv.r.send_text(text)
+            tv.pressed = True
         if enter:
             await asyncio.sleep(0.2)
             tv.key("ENTER")
@@ -525,8 +772,68 @@ async def type_line(fd, tv, loop):
     return False
 
 
+class PlayingWatch:
+    """For the pipe: what plays, asked over adb every POLL seconds and counted on each second
+    in between, emitted as {"playing": {...} or null} when it changes. seek() steps there."""
+
+    POLL = 3.0
+
+    def __init__(self, dev, emit):
+        self.dev, self.emit = dev, emit
+        self.now, self.said, self.at = None, False, 0.0
+        self.seeking = None
+        self.gen = 0  # bumped by each seek: a poll that started before one is out of date
+
+    def current(self):
+        p = self.now
+        if p and p["state"] == "playing":
+            p = p | {"position": int(p["position"] + time.monotonic() - self.at)}
+        return p
+
+    def say(self):
+        p = self.current()
+        if p != self.said:
+            self.said = p
+            self.emit(playing=p)
+
+    async def run(self):
+        failures = 0
+        while True:
+            gen = self.gen
+            try:
+                now = await asyncio.to_thread(playing_now, self.dev, 6)
+                if gen == self.gen:  # else a seek moved it meanwhile and said where it is now
+                    self.now, self.at, failures = now, time.monotonic(), 0
+            except atvadb.AdbError as e:
+                failures += 1
+                if failures == 3:  # say it once, then keep trying more slowly
+                    print(f"androidtv pipe: what's playing: {e}", file=sys.stderr, flush=True)
+                if gen == self.gen:
+                    self.now = None
+            for _ in range(int(self.POLL) * (1 if failures < 3 else 5)):
+                self.say()
+                await asyncio.sleep(1)
+
+    def seek(self, secs):
+        if self.seeking and not self.seeking.done():
+            return  # one at a time; the playbar sends the next once this one's reported
+        self.seeking = asyncio.ensure_future(self._seek(secs))
+
+    async def _seek(self, secs):
+        self.gen += 1
+        try:
+            await asyncio.to_thread(atvadb.seek, self.dev, secs)
+            now = await asyncio.to_thread(playing_now, self.dev, 6)
+            self.gen += 1  # and polls that started during the seek are out of date too
+            self.now, self.at = now, time.monotonic()
+            self.say()
+        except atvadb.AdbError as e:
+            print(f"androidtv pipe: seek: {e}", file=sys.stderr, flush=True)
+
+
 async def cmd_pipe(args):
-    """Read commands from stdin, one per line; report power and the app as JSON."""
+    """Read commands from stdin, one per line; report power, the app and (with ADB) what
+    plays as JSON."""
     DEVICE_ERRORS.live = True
     try:
         await pipe_session()
@@ -565,36 +872,503 @@ async def pipe_session():
 
         tv.r.add_is_on_updated_callback(on_power)
         tv.r.add_current_app_updated_callback(on_app)
-        # Text goes to whatever field has focus: the TV's own keyboard isn't reported
-        emit(ready=True, keyboard=True)
+        # Text goes to whatever field has focus: the TV's own keyboard isn't reported.
+        # pad: the touchpad moves focus with arrows (no pointer on Android TV).
+        emit(ready=True, keyboard=True, pad="dpad")
         on_power(tv.r.is_on)
         on_app(tv.r.current_app)
-        while True:
-            line = await reader.readline()
-            if not line:
-                break
-            cmd, _, rest = line.decode(errors="ignore").rstrip("\n").partition(" ")
+        pad = DpadGestures()
+        tasks, playbar = [], {}
+
+        async def start_playbar():
+            # In the background: a saved adb port that no longer answers takes seconds to
+            # give up on, and keys mustn't wait for that
+            dev = await asyncio.to_thread(adb_device, "what's playing", False)
+            if not dev:
+                print("androidtv pipe: network debugging is set up but adb can't reach the TV; "
+                      "no playbar (see: androidtv adb status)", file=sys.stderr, flush=True)
+                return
+            playbar["watch"] = PlayingWatch(dev, emit)
+            tasks.append(asyncio.ensure_future(playbar["watch"].run()))
+
+        if adb_conf():
+            tasks.append(asyncio.ensure_future(start_playbar()))
+
+        # Arrows from the touchpad go out paced, from a short queue; what doesn't fit is
+        # dropped, so a long swipe can't build up seconds of arrows ahead of the next click.
+        arrows = asyncio.Queue(maxsize=DpadGestures.BACKLOG)
+
+        async def send_arrows():
+            while True:
+                k = await arrows.get()
+                try:
+                    tv.key(k)
+                    await asyncio.sleep(0.04)
+                except Exception as e:
+                    print(f"androidtv pipe: {k}: {e}", file=sys.stderr, flush=True)
+                finally:
+                    arrows.task_done()
+
+        def queue(keys):
+            for k in keys:
+                try:
+                    arrows.put_nowait(k)
+                except asyncio.QueueFull:
+                    break
+
+        tasks.append(asyncio.ensure_future(send_arrows()))
+
+        try:
+            while True:
+                line = await reader.readline()
+                if not line:
+                    break
+                cmd, _, rest = line.decode(errors="ignore").rstrip("\n").partition(" ")
+                try:
+                    if cmd == "move":
+                        dx, dy = (float(v) for v in rest.split())
+                        if math.isfinite(dx) and math.isfinite(dy):  # "nan" would stall the pad
+                            queue(pad.move(dx, dy))
+                        continue
+                    if cmd == "scroll":
+                        queue(pad.scroll(int(float(rest))))
+                        continue
+                    await arrows.join()  # anything else comes after the (few) arrows queued
+                    if cmd == "key" and rest:
+                        tv.key(rest)
+                    elif cmd == "text" and rest:
+                        tv.r.send_text(rest)
+                        tv.pressed = True
+                    elif cmd == "enter":
+                        tv.key("ENTER")
+                    elif cmd == "del":
+                        for _ in range(max(1, int(rest or 1))):
+                            tv.key("DEL")
+                    elif cmd == "wake" and tv.r.is_on is False and not waking():  # POWER toggles
+                        state["waking"] = loop.time()
+                        tv.power_toggle()
+                    elif cmd == "click":
+                        for k in pad.click():
+                            tv.key(k)
+                    elif cmd == "seek" and playbar.get("watch"):
+                        playbar["watch"].seek(max(0, int(float(rest))))
+                except Exception as e:  # one bad line mustn't end the session
+                    print(f"androidtv pipe: {cmd}: {e}", file=sys.stderr, flush=True)
+        finally:
+            for t in tasks:
+                t.cancel()
+
+
+def unsupported(name, why=""):
+    return lambda args: die(f"{name} isn't available on Android TV" + (f": {why}" if why else ""))
+
+
+def clock(secs):
+    h, m, s = secs // 3600, secs // 60 % 60, secs % 60
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def parse_clock(text):
+    """Seconds from 90, 1:30 or 1:02:03; +N / -N are relative (returned as a string)."""
+    t = text.strip()
+    if re.fullmatch(r"[+-]\d+", t):
+        return t
+    if not re.fullmatch(r"\d+(:\d{1,2}){0,2}", t):
+        raise ValueError(f"not a time: {text!r} (seconds, M:SS or H:MM:SS)")
+    secs = 0
+    for part in t.split(":"):
+        secs = secs * 60 + int(part)
+    return secs
+
+
+STATUS_ADB_TIMEOUT = 3  # seconds for each adb call status makes
+
+
+def status_playing():
+    """What plays, for status: None when adb can't say (it never fails status, and doesn't
+    hold it up long: the bar and beam screen wait on status)."""
+    dev = adb_device(need=False, timeout=STATUS_ADB_TIMEOUT)
+    if not dev:
+        return None
+    try:
+        return playing_now(dev, 4)
+    except atvadb.AdbError:
+        return None
+
+
+# ---------- commands that need network debugging ----------
+
+ADB_HELP = """androidtv adb [status|setup|pair|connect|off]   network debugging (ADB) on the TV
+
+  androidtv adb [status]          whether it's set up and the TV answers
+  androidtv adb setup             walk through turning it on and connecting (asks questions)
+  androidtv adb pair [<ip>:]<port> <code>
+                                  Android 11+ Wireless debugging: pair with the port and the
+                                  6-digit code "Pair device with pairing code" shows, then connect
+                                  (on the connection port, found by itself or asked for; without
+                                  a terminal to ask, run adb connect <port> next)
+  androidtv adb connect [port]    connect (5555 for Network debugging; Wireless debugging shows
+                                  its own port under "IP address & Port") and save adb=1
+  androidtv adb off               stop using it for this TV (turn it off on the TV too)
+
+Optional. It adds screenshots (shot, peek), the installed apps, what's playing and where,
+seeking, typing into any field, and Moonlight opening straight into beam screen.
+It needs adb, from Android's platform-tools; adb keeps its key in ~/.android."""
+
+ADB_STEPS = """Network debugging (ADB) is optional. It adds screenshots of the TV (beam tv shot, peek),
+the list of installed apps, what's playing and where, seeking, and Moonlight opening
+straight into beam screen. On the TV:
+
+  1. Settings > System > About (some TVs: Settings > Device Preferences > About). Press OK
+     on "Android TV OS build" (or "Build") 7 times, until it says you're a developer.
+  2. Settings > System (or Device Preferences) > Developer options: turn on "USB debugging",
+     then "Wireless debugging" if it's there (Android 11 and newer, Google TV Streamer),
+     or "Network debugging" (Android 9 and 10, Nvidia Shield). A Chromecast with Google TV
+     needs only USB debugging.
+"""
+
+
+def adb_host():
+    conf = tvcommon.tv_conf("androidtv")
+    if not conf.get("host"):
+        die("no Android TV set up yet. Run: beam setup (or: androidtv pair <ip>)")
+    if host_overridden() and os.environ["ANDROIDTV_HOST"] != conf["host"]:
+        die("network debugging is set up for the configured TV; pick it with beam -t <name>, not ANDROIDTV_HOST")
+    return conf["host"]
+
+
+def finish_adb(host, port, wait=60):
+    """Connect, wait for "Allow USB debugging?" to be accepted, and save adb=1 (and the port)."""
+    dev = atvadb.Device(host, port)
+    told, end = False, time.monotonic() + wait
+    while True:
+        try:
+            dev.connect()
+            break
+        except atvadb.Unauthorized as e:
+            if "pairing" in str(e):
+                die(str(e))
+            if not told:
+                print('On the TV: "Allow USB debugging?" Tick "Always allow from this computer" and choose OK.')
+                told = True
+            if time.monotonic() > end:
+                die("the TV didn't allow this computer in time; run: androidtv adb connect")
+            time.sleep(2)
+        except atvadb.AdbError as e:
+            die(str(e))
+    try:
+        tvcommon.set_tv_fields("androidtv", adb="1", adbport=None if port == atvadb.DEFAULT_PORT else port)
+    except tvcommon.ReadOnlyConfig as e:
+        die(f"adb answers, but Beam can't save it: {e}")
+    print(f"network debugging is set up ({dev.serial}). Now: beam tv shot, beam tv peek, beam tv apps, "
+          "beam tv playing, beam tv seek")
+    return dev
+
+
+def ask(prompt):
+    try:
+        return input(prompt).strip()
+    except EOFError:
+        die("no answer given")
+
+
+def cmd_adb(args):
+    sub = args[0] if args else "status"
+    rest = args[1:]
+    if sub in ("-h", "--help", "help"):
+        return print(ADB_HELP)
+    if sub == "status":
+        exe = atvadb.binary()
+        print("adb:     ", exe or "not installed: " + atvadb.INSTALL_HINT.split(". ", 1)[1])
+        conf = adb_conf()
+        if not conf:
+            print("set up:   no (androidtv adb setup)")
+            sys.exit(1)
+        print("set up:  ", f"yes, {conf['host']}:{conf.get('adbport') or atvadb.DEFAULT_PORT}")
+        if not exe:
+            sys.exit(1)
+        dev = adb_device()
+        print("TV:       answers" + (f" (now on port {dev.port})" if dev.port != int(conf.get("adbport") or 5555) else ""))
+        return
+    if sub == "off":
+        conf = adb_conf()
+        try:
+            tvcommon.set_tv_fields("androidtv", adb=None, adbport=None)
+        except tvcommon.ReadOnlyConfig as e:
+            die(str(e))
+        if conf and atvadb.binary():
             try:
-                if cmd == "key" and rest:
-                    tv.key(rest)
-                elif cmd == "text" and rest:
-                    tv.r.send_text(rest)
-                    tv.pressed = True
-                elif cmd == "enter":
-                    tv.key("ENTER")
-                elif cmd == "del":
-                    for _ in range(max(1, int(rest or 1))):
-                        tv.key("DEL")
-                elif cmd == "wake" and tv.r.is_on is False and not waking():  # POWER toggles
-                    state["waking"] = loop.time()
-                    tv.power_toggle()
-                # move, click, scroll and seek: no pointer or playback position on Android TV
-            except Exception as e:  # one bad line mustn't end the session
-                print(f"androidtv pipe: {cmd}: {e}", file=sys.stderr, flush=True)
+                atvadb.Device(conf["host"], conf.get("adbport") or atvadb.DEFAULT_PORT).disconnect()
+            except atvadb.AdbError:
+                pass
+        print("Beam no longer uses network debugging on this TV; turn it off on the TV too "
+              "(Developer options), if nothing else uses it")
+        return
+    if not atvadb.binary():
+        die(atvadb.INSTALL_HINT)
+    host = adb_host()
+    try:
+        if sub == "connect":
+            port = atvadb.check_port(rest[0]) if rest else atvadb.DEFAULT_PORT
+            finish_adb(host, port)
+        elif sub == "pair":
+            if len(rest) != 2:
+                die("usage: androidtv adb pair [<ip>:]<port> <code>   (from \"Pair device with pairing code\")")
+            where, code = rest
+            phost, _, pport = where.rpartition(":")
+            if phost and phost != host:
+                die(f"that's {phost}, not this TV ({host})")
+            ok, msg = atvadb.pair(host, atvadb.check_port(pport), code)
+            if not ok:
+                die(f"pairing didn't work: {msg or 'no answer'} (the code changes each time the TV shows it)")
+            print("paired.")
+            port = atvadb.mdns_port(host)
+            if not port:
+                if not sys.stdin.isatty():
+                    die('now connect with the port under "IP address & Port": androidtv adb connect <port>')
+                port = atvadb.check_port(ask('The port under Wireless debugging\'s "IP address & Port": '))
+            finish_adb(host, port)
+        elif sub == "setup":
+            if not sys.stdin.isatty():
+                die("setup asks questions; without a terminal use: androidtv adb pair ... / androidtv adb connect")
+            print(ADB_STEPS)
+            if ask('Does the TV have "Wireless debugging"? [y/N] ').lower().startswith("y"):
+                print('\nIn Wireless debugging, choose "Pair device with pairing code". It shows an address\n'
+                      "with a port (like 192.168.1.31:37099) and a 6-digit code.")
+                pport = atvadb.check_port(ask("the port after the address: ").rpartition(":")[2])
+                ok, msg = atvadb.pair(host, pport, ask("the code: "))
+                if not ok:
+                    die(f"pairing didn't work: {msg or 'no answer'}; run androidtv adb setup again")
+                port = atvadb.mdns_port(host)
+                if not port:
+                    port = atvadb.check_port(ask('\nNow the port under "IP address & Port" on the Wireless '
+                                                 "debugging screen: ").rpartition(":")[2])
+                finish_adb(host, port)
+            else:
+                ask(f"\nWith Network debugging (or USB debugging) on, press Enter to connect to {host}...")
+                finish_adb(host, atvadb.DEFAULT_PORT)
+        else:
+            die(f"unknown adb command {sub!r}\n{ADB_HELP}")
+    except atvadb.AdbError as e:
+        die(str(e))
 
 
-def unsupported(name):
-    return lambda args: die(f"{name} isn't available on Android TV")
+def pictures_dir():
+    """Where screenshots go: the XDG pictures folder, as the desktop's own screenshots do."""
+    d = os.environ.get("XDG_PICTURES_DIR")
+    if not d and shutil.which("xdg-user-dir"):
+        try:
+            d = subprocess.run(["xdg-user-dir", "PICTURES"], capture_output=True, text=True,
+                               timeout=2, check=False).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            d = ""
+    return pathlib.Path(d) if d and d != str(pathlib.Path.home()) else pathlib.Path.home() / "Pictures"
+
+
+BLACK_NOTE = ("the screenshot is black: the TV hides protected video (Netflix, Prime Video, "
+              "live TV, HDMI inputs) from screenshots")
+
+
+def cmd_shot(args):
+    dev = adb_device("shot")
+    try:
+        png = atvadb.screencap(dev)
+    except atvadb.AdbError as e:
+        die(str(e))
+    if atvadb.looks_black(png):
+        print(f"note: {BLACK_NOTE}", file=sys.stderr)
+    if args and args[0] == "-":
+        sys.stdout.buffer.write(png)
+        sys.stdout.flush()
+        return
+    if args:
+        out = pathlib.Path(args[0]).expanduser()
+    else:
+        out = pictures_dir() / time.strftime("tv-%Y%m%d-%H%M%S.png")
+        out.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        out.write_bytes(png)
+    except OSError as e:
+        die(f"can't save the screenshot to {out}: {e.strerror or e}")
+    print(out)
+
+
+def peek_viewer(sock):
+    """mpv, idle in its own window, taking pictures to show over its control socket."""
+    return ["mpv", "--really-quiet", "--title=Android TV", "--idle=yes", "--force-window=yes",
+            "--image-display-duration=inf", "--keep-open=yes", "--no-osc", "--osd-level=0",
+            f"--input-ipc-server={sock}"]
+
+
+def cmd_peek(args):
+    # Each screenshot is a file mpv is told to load (as lgtv peek does)
+    try:
+        every = max(0.3, float(args[0])) if args else 1.0
+    except ValueError:
+        die("usage: androidtv peek [seconds between frames]")
+    if not shutil.which("mpv"):
+        die("peek needs mpv to show the TV's screen (install mpv)")
+    dev = adb_device("peek")
+    import signal
+    signal.signal(signal.SIGTERM, signal.default_int_handler)  # killed: still close mpv and tidy up
+    with tempfile.TemporaryDirectory(prefix="androidtv-peek-") as tmp:
+        sock = os.path.join(tmp, "mpv.sock")
+        viewer = subprocess.Popen(peek_viewer(sock), stdin=subprocess.DEVNULL)
+        ipc = socket.socket(socket.AF_UNIX)
+        try:
+            for _ in range(100):  # mpv makes its socket as it starts
+                if os.path.exists(sock) or viewer.poll() is not None:
+                    break
+                time.sleep(0.05)
+            try:
+                ipc.connect(sock)
+            except OSError:
+                die("mpv didn't start")
+
+            def drain():  # mpv's replies and events; unread, they would stall it
+                try:
+                    while ipc.recv(65536):
+                        pass
+                except OSError:
+                    pass
+            threading.Thread(target=drain, daemon=True).start()
+            print("watching the TV; close the window or press Ctrl+C to stop", file=sys.stderr)
+            warned, n = False, 0
+            while viewer.poll() is None:
+                start = time.monotonic()
+                try:
+                    png = atvadb.screencap(dev)
+                except (atvadb.Unauthorized, atvadb.Offline, atvadb.AdbMissing) as e:
+                    die(str(e))
+                except atvadb.AdbError:
+                    time.sleep(every)  # a busy TV misses one now and then; keep going
+                    continue
+                if not warned and atvadb.looks_black(png):
+                    print(f"note: {BLACK_NOTE}", file=sys.stderr)
+                    warned = True
+                # Two files in turn, so mpv never reads one while the next is written
+                path = os.path.join(tmp, f"frame{n % 2}.png")
+                n += 1
+                with open(path + ".part", "wb") as f:
+                    f.write(png)
+                os.replace(path + ".part", path)
+                try:
+                    ipc.sendall((json.dumps({"command": ["loadfile", path, "replace"]}) + "\n").encode())
+                except OSError:
+                    break
+                time.sleep(max(0.0, every - (time.monotonic() - start)))
+        except KeyboardInterrupt:
+            pass
+        finally:
+            ipc.close()
+            viewer.terminate()
+            viewer.wait()
+
+
+def cmd_apps(args):
+    if set(args) - {"--json"}:
+        die("usage: androidtv apps [--json]")
+    as_json = "--json" in args
+    if adb_conf():
+        dev = adb_device("listing the installed apps")
+        try:
+            apps = installed_apps(dev)
+        except atvadb.AdbError as e:
+            die(str(e))
+        if as_json:
+            return print(json.dumps([{"id": pkg, "name": label} for pkg, label in apps], ensure_ascii=False))
+        for pkg, label in sorted(apps, key=lambda a: a[1].lower()):
+            print(f"{label:<24} {pkg}")
+        return
+    if as_json:  # beam apps then checks favourites against the names Beam knows
+        die(needs_adb("listing the installed apps"))
+    print("\n".join(f"{label:<14} {pkg}" for label, pkg in KNOWN_APPS.items()))
+    print("(the apps androidtv knows by name; with network debugging it lists what's installed: "
+          "androidtv adb setup)", file=sys.stderr)
+
+
+def cmd_playing(args):
+    dev = adb_device("what's playing")
+    try:
+        p = playing_now(dev)
+    except atvadb.AdbError as e:
+        die(str(e))
+    if "--json" in args:
+        return print(json.dumps(p, ensure_ascii=False))
+    if not p:
+        print("nothing is playing (or the app doesn't say)")
+        sys.exit(1)
+    print("app:     ", p["app"], f"({p['package']})")
+    print("title:   ", p["title"] or "?")
+    if p["channel"]:
+        print("channel: ", p["channel"])
+    print("state:   ", p["state"])
+    print("position:", clock(p["position"]))
+
+
+def cmd_seek(args):
+    if len(args) != 1:
+        die("usage: androidtv seek <secs|M:SS|H:MM:SS|+N|-N>")
+    try:
+        target = parse_clock(args[0])
+    except ValueError as e:
+        die(str(e))
+    dev = adb_device("seek")
+    try:
+        if isinstance(target, str):
+            p = playing_now(dev)
+            if not p:
+                die("nothing is playing that says where it is")
+            target = max(0, p["position"] + int(target))
+        landed = atvadb.seek(dev, target)
+        print(clock(landed))
+        if abs(landed - target) > atvadb.SEEK_TOLERANCE:
+            # Stepping is bounded (a few rounds of fast-forward or rewind), so a long way can fall short
+            sys.exit(f"androidtv: got to {clock(landed)}, not {clock(target)}: the app jumps too little "
+                     "for that distance; seek again, or seek in the app")
+    except atvadb.AdbError as e:
+        die(str(e))
+
+
+def cmd_close(args):
+    if not args:
+        die("usage: androidtv close <name|package>")
+    dev = adb_device("close")
+    name = " ".join(args)
+    try:
+        try:
+            pkg = find_app(name)
+        except ValueError:
+            pkg = find_installed(name, installed_apps(dev))
+        atvadb.force_stop(dev, pkg)
+    except (ValueError, atvadb.AdbError) as e:
+        die(str(e))
+    print(f"closed {pkg}")
+
+
+async def cmd_foreground(args):
+    async with TV() as tv:
+        print(await tv.settle("app") or "")
+
+
+async def cmd_moonlight(args):
+    if args and len(args) != 2:
+        die("usage: androidtv moonlight [<host-uuid> <app-id>]")
+    dev = await asyncio.to_thread(adb_device, "moonlight", False) if adb_conf() else None
+    if dev:
+        try:
+            if not await asyncio.to_thread(atvadb.is_installed, dev, atvadb.MOONLIGHT):
+                die("Moonlight isn't installed on the TV; install it from Google Play (Moonlight Game Streaming)")
+            if args:
+                # Moonlight reads where to go only as it starts, so one left open is stopped first
+                await asyncio.to_thread(atvadb.force_stop, dev, atvadb.MOONLIGHT)
+                await asyncio.to_thread(atvadb.open_moonlight, dev, *args)
+                return print("opened Moonlight into the stream")
+        except atvadb.AdbError as e:
+            die(str(e))
+    async with TV() as tv:
+        await tv.launch(atvadb.MOONLIGHT, "Moonlight")
+    print("opened Moonlight" + ("; on the TV, pick this computer, then Desktop" if args else ""))
 
 
 def cmd_ytsearch(args):
@@ -618,15 +1392,17 @@ ASYNC = {
     "mute": lambda a: cmd_mute(a, True), "unmute": lambda a: cmd_mute(a, False),
     "input": cmd_input, "hdmi": cmd_input, "app": cmd_app, "launch": cmd_app, "open": cmd_open,
     "youtube": cmd_youtube, "yt": cmd_youtube, "key": cmd_key, "type": cmd_type,
-    "remote": cmd_remote, "pipe": cmd_pipe,
+    "remote": cmd_remote, "pipe": cmd_pipe, "foreground": cmd_foreground, "moonlight": cmd_moonlight,
     **{verb: (lambda a, k=k: cmd_key([k])) for verb, k in MEDIA_VERBS.items()},
 }
 SYNC = {
     "host": lambda a: print(host()),
-    "apps": lambda a: print("\n".join(f"{label:<14} {pkg}" for label, pkg in KNOWN_APPS.items())),
-    "cast": cmd_cast,
-    "notify": unsupported("notify"), "screen": unsupported("screen on/off"), "shot": unsupported("shot"),
-    "peek": unsupported("peek"), "gridtype": unsupported("gridtype"),
+    "apps": cmd_apps, "cast": cmd_cast, "adb": cmd_adb,
+    "shot": cmd_shot, "peek": cmd_peek, "playing": cmd_playing, "seek": cmd_seek, "close": cmd_close,
+    "notify": unsupported("notify", "Android TV shows no pop-up for a notification posted from outside "
+                                    "an app, and Beam installs nothing on the TV"),
+    "screen": unsupported("screen on/off"),
+    "gridtype": unsupported("gridtype", "Android TV apps take typing directly (androidtv type)"),
     "ytsearch": cmd_ytsearch,
 }
 
