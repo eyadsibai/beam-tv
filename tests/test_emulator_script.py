@@ -122,6 +122,19 @@ case "$*" in
     touch "$0.asked"; exit 1 ;;
   "shell getprop sys.boot_completed") echo 1 ;;
   "shell dumpsys package "*) echo "    versionName=1.0" ;;
+  "shell pm path android") echo "package:/system/framework/framework-res.apk" ;;
+  "shell pm path com.google.android.tv.remote.service")  # REMOTE_LATE: still being scanned at first
+    [ -n "$REMOTE_LATE" ] && [ ! -f "$0.scanned" ] && touch "$0.scanned" && exit 0
+    echo "package:/product/priv-app/AtvRemoteService/AtvRemoteService.apk" ;;
+  "shell pm path com.android.vending")  # VENDING_STALE: its self-update never comes
+    if [ -n "$VENDING_STALE" ]; then echo "package:/product/priv-app/Phonesky/Phonesky.apk"
+    else echo "package:/data/app/~~x==/com.android.vending-y==/base.apk"; fi ;;
+  *"resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME")
+    printf 'priority=2 preferredOrder=0\ncom.google.android.apps.tv.launcherx/.home.HomeActivity\n' ;;
+  "shell dumpsys activity activities")
+    echo "  ResumedActivity: ActivityRecord{1 u0 com.google.android.apps.tv.launcherx/.home.HomeActivity t11}" ;;
+  *"resolve-activity --brief -a android.intent.action.VIEW -d 'market://details"*)
+    echo "com.android.vending/com.google.android.finsky.Deep" ;;
   "shell cat /proc/net/tcp /proc/net/tcp6") printf '  0: 00000000:1942 00000000:0000 0A\n  1: 00000000:1943 00000000:0000 0A\n' ;;
   "emu redir add"*) echo OK ;;
   "exec-out cat "*) echo '<node text="AB12CD" />' ;;
@@ -192,6 +205,28 @@ class StartTests(unittest.TestCase):
     def test_a_boot_timeout_with_a_leading_zero_is_decimal(self):
         r = self.start("exec sleep 60", BEAM_ATV_BOOT_TIMEOUT="0900")
         self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_it_waits_for_the_package_manager_to_find_the_remote_service(self):
+        # CI: just after the boot, the package manager was still scanning /product, and start
+        # said the remote service wasn't installed
+        r = self.start("exec sleep 60", REMOTE_LATE="1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        asked = [c for c in self.adb_calls() if c.endswith("pm path com.google.android.tv.remote.service")]
+        self.assertGreaterEqual(len(asked), 2, self.adb_calls())
+
+    def test_it_waits_for_the_home_screen_and_the_play_store(self):
+        r = self.start("exec sleep 60")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        calls = " | ".join(self.adb_calls())
+        self.assertIn("dumpsys activity activities", calls)
+        self.assertIn("pm path com.android.vending", calls)
+        self.assertNotIn("didn't update itself", r.stderr)
+
+    def test_a_play_store_that_never_updates_doesnt_hold_it_up(self):
+        r = self.start("exec sleep 60", VENDING_STALE="1", BEAM_ATV_SETTLE_TIMEOUT="0")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("the Play Store didn't update itself within 0s", r.stderr)
+        self.assertIn("ready", r.stderr)
 
     def test_pair_code_seconds_with_a_leading_zero(self):
         r = self.start("exec sleep 60", command=("pair-code", "08"))
