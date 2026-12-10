@@ -33,7 +33,6 @@ CAST_HWENC (auto|vaapi|nvenc|videotoolbox|off; default: auto).
 """
 import hashlib
 import http.server
-import importlib.util
 import json
 import os
 import queue
@@ -49,18 +48,14 @@ import sys
 import threading
 import time
 import urllib.parse
-from importlib.machinery import SourceFileLoader
 from xml.sax.saxutils import escape
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.dont_write_bytecode = True  # no __pycache__ next to the scripts
 sys.path.insert(0, os.path.join(HERE, "..", "share", "beam"))
 import tvcommon  # noqa: E402
+import dlna  # noqa: E402  (the Python dlna, in ../share/beam; cast uses its functions)
 
-_dlna_path = os.path.join(HERE, "dlna")
-_dlna_spec = importlib.util.spec_from_loader("dlna", SourceFileLoader("dlna", _dlna_path))
-dlna = importlib.util.module_from_spec(_dlna_spec)
-_dlna_spec.loader.exec_module(dlna)
 AVT = dlna.AVT
 
 PORT = int(tvcommon.setting("DLNA_PORT", "8765"))

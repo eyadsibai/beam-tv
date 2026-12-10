@@ -9,6 +9,7 @@ class BeamTv < Formula
   license "MIT"
   head "https://github.com/eyadsibai/beam-tv.git", branch: "main"
 
+  depends_on "go" => :build
   depends_on "bash"
   depends_on "ffmpeg"
   depends_on "jq"
@@ -27,8 +28,14 @@ class BeamTv < Formula
       s.gsub! "#!/usr/bin/env bash", "#!#{Formula["bash"].opt_bin}/bash"
       s.gsub! "${BEAM_PYTHON:-python3}", "${BEAM_PYTHON:-#{python}}"
     end
-    %w[cast cectv dlna].each do |t|
+    %w[cast cectv].each do |t|
       inreplace bin_dir/t, "#!/usr/bin/env python3", "#!#{python}"
+    end
+    # dlna is a small sh script that runs the Go beam-core beside it (its Python version
+    # is the fallback when there's none)
+    inreplace bin_dir/"dlna", "${BEAM_PYTHON:-python3}", "${BEAM_PYTHON:-#{python}}"
+    cd "core" do
+      system "go", "build", *std_go_args(output: bin_dir/"beam-core", ldflags: "-s -w"), "./cmd/beam-core"
     end
     rm bin_dir/"tv-screen" # Linux only (Hyprland, Sunshine)
     tools.each { |t| bin.install_symlink bin_dir/t }
@@ -62,6 +69,9 @@ class BeamTv < Formula
   test do
     assert_match "beam setup", shell_output("#{bin}/beam help")
     assert_match "cast play", shell_output("#{bin}/cast --help")
+    # dlna is the Go beam-core's
+    assert_match "dlna seek", shell_output("#{libexec}/.local/bin/beam-core dlna --help")
+    assert_match "dlna seek", shell_output("#{bin}/dlna --help")
     ENV["HOME"] = testpath
     system bin/"beam", "tvs"
     assert_match "_beam", (bash_completion/"lgtv").read

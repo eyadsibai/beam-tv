@@ -14,8 +14,31 @@
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f (nixpkgsFor system).legacyPackages.${system});
       version = "0-unstable-${nixpkgs.lib.substring 0 8 (self.lastModifiedDate or "19700101")}";
 
+      # The Go core (core/): one program, beam-core, that dlna runs. Standard library only,
+      # so there's nothing to vendor.
+      beamCore = { lib, buildGoModule, python3 }:
+        buildGoModule {
+          pname = "beam-core";
+          inherit version;
+          src = lib.cleanSource ./.;
+          modRoot = "core";
+          vendorHash = null;
+          subPackages = [ "cmd/beam-core" ];
+          ldflags = [ "-s" "-w" ];
+          # go test compares the Python-compatible helpers with python3 itself
+          nativeCheckInputs = [ python3 ];
+          __darwinAllowLocalNetworking = true;
+          meta = {
+            description = "Beam's Go core (dlna)";
+            homepage = "https://github.com/eyadsibai/beam-tv";
+            license = lib.licenses.mit;
+            mainProgram = "beam-core";
+            platforms = systems;
+          };
+        };
+
       package = { lib, stdenvNoCC, makeWrapper, bash, python3, uv, jq, ffmpeg, yt-dlp
-                , coreutils, findutils, gnugrep, gnused, gawk, iproute2 }:
+                , coreutils, findutils, gnugrep, gnused, gawk, iproute2, beam-core }:
         stdenvNoCC.mkDerivation {
           pname = "beam-tv";
           inherit version;
@@ -36,6 +59,8 @@
           checkPhase = ''
             runHook preCheck
             python3 -B -m unittest discover -s tests
+            # The same contract tests, against the Go beam-core
+            BEAM_IMPL=go BEAM_CORE=${beam-core}/bin/beam-core python3 -B -m unittest discover -s tests/contract
             runHook postCheck
           '';
 
@@ -68,6 +93,8 @@
                 --set-default UV_PYTHON_DOWNLOADS never
             done
             tools=$(cd $lib/bin && echo *)
+            # dlna runs beam-core when it's beside it (not a command of its own, so after the loops)
+            ln -s ${beam-core}/bin/beam-core $lib/bin/beam-core
             # The bash and zsh completions read ../share/beam/tvcommon.py next to beam
             mkdir -p $out/share && ln -s $lib/share/beam $out/share/beam
 
@@ -116,10 +143,14 @@
         };
     in
     {
-      overlays.default = final: _prev: { beam-tv = final.callPackage package { }; };
+      overlays.default = final: _prev: {
+        beam-core = final.callPackage beamCore { };
+        beam-tv = final.callPackage package { beam-core = final.callPackage beamCore { }; };
+      };
 
       packages = forAllSystems (pkgs: rec {
-        beam-tv = pkgs.callPackage package { };
+        beam-core = pkgs.callPackage beamCore { };
+        beam-tv = pkgs.callPackage package { inherit beam-core; };
         default = beam-tv;
       });
 

@@ -50,7 +50,7 @@ func TestLocation(t *testing.T) {
 	for in, want := range map[string]string{
 		"HTTP/1.1 200 OK\r\nLOCATION: http://a/d.xml\r\n\r\n": "http://a/d.xml",
 		"HTTP/1.1 200 OK\r\nlocation:http://b/\r\n":           "http://b/",
-		"HTTP/1.1 200 OK\r\nLocatİon: http://c/\r\n":     "http://c/",
+		"HTTP/1.1 200 OK\r\nLocatİon: http://c/\r\n":          "http://c/",
 		"HTTP/1.1 200 OK\r\nX-Location: http://no/\r\n":       "",
 		"HTTP/1.1 200 OK\r\nLocation:\r\n  http://next/\r\n":  "http://next/",
 	} {
@@ -82,7 +82,11 @@ func TestGuessTypeMatchesPython(t *testing.T) {
 		"/v/a.mpg", "/v/a.wmv", "/v/a.flv", "/v/a.ogv", "/v/a.3gp", "/v/a.m2ts", "/v/a.mp4.gz", "/v/a.tgz",
 		"/v/.hidden", "/v/noext", "/v/a.beamtest", "/v/a.srt", "/v/a.mp3", "/v/a.flac", "/v/a.jpg"}
 	in, _ := json.Marshal(names)
+	// beam-core carries Python 3.14's own table; older Pythons' differ a little.
 	cmd := exec.Command(py, "-I", "-c", `import json, sys, mimetypes
+if sys.version_info < (3, 14):
+    print("null")
+    sys.exit()
 print(json.dumps([mimetypes.guess_type(n)[0] or "" for n in json.load(sys.stdin)]))`)
 	cmd.Stdin = strings.NewReader(string(in))
 	out, err := cmd.Output()
@@ -91,6 +95,9 @@ print(json.dumps([mimetypes.guess_type(n)[0] or "" for n in json.load(sys.stdin)
 	}
 	var want []string
 	json.Unmarshal(out, &want)
+	if want == nil {
+		t.Skip("python3 is older than 3.14, whose mimetypes table beam-core carries")
+	}
 	for i, n := range names {
 		if got := guessType(n); got != want[i] {
 			t.Errorf("guessType(%q) = %q, python says %q", n, got, want[i])
