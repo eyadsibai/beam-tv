@@ -107,6 +107,10 @@ jobs:
           The widget changes your settings only when you ask it to: picking a TV in the panel makes it
           your default TV (the same as `beam use`), and `beam setup` runs only when you click Set up.
 
+          Links, paths and searches you paste into the remote or the cast window reach `beam` and
+          `cast` on stdin, never on a command line, so other processes on the machine can't read them
+          from the process list.
+
           ## License and issues
 
           MIT, see [LICENSE](LICENSE). This repo is a copy made automatically from beam-tv; send issues
