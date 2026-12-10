@@ -487,6 +487,53 @@ def srt_to_vtt(data):
     return ("WEBVTT\n\n" + text).encode()
 
 
+SUB_TIME = re.compile(r"(?:(\d+):)?(\d{1,2}):(\d\d)[,.](\d{1,3})")
+
+
+def shift_subs(data, offset):
+    """Subtitles (SRT or WebVTT) for a stream that starts `offset` seconds into the video: every cue
+    moved back by that much, and the cues that ended before it left out."""
+    if offset <= 0:
+        return data
+    text = data.decode("utf-8-sig", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+
+    def secs(m):
+        frac = m[4].ljust(3, "0")
+        return int(m[1] or 0) * 3600 + int(m[2]) * 60 + int(m[3]) + int(frac) / 1000
+
+    def stamp(t, sep):
+        ms = round(t * 1000)
+        return f"{ms // 3600000:02}:{ms // 60000 % 60:02}:{ms // 1000 % 60:02}{sep}{ms % 1000:03}"
+
+    out = []
+    for block in re.split(r"\n{2,}", text):
+        lines = block.split("\n")
+        i = next((k for k, ln in enumerate(lines) if "-->" in ln), None)
+        if i is None:  # the WEBVTT header, a NOTE or a STYLE block: kept as it is
+            out.append(block)
+            continue
+        a, _, b = lines[i].partition("-->")
+        ma, mb = SUB_TIME.search(a), SUB_TIME.search(b)
+        if not (ma and mb):
+            out.append(block)
+            continue
+        start, end = secs(ma) - offset, secs(mb) - offset
+        if end <= 0:
+            continue  # over before the stream starts
+        sep = "," if "," in ma[0] else "."
+        rest = b[mb.end():]  # a WebVTT cue's settings ("line:90%")
+        lines[i] = f"{stamp(max(start, 0), sep)} --> {stamp(end, sep)}{rest}"
+        out.append("\n".join(lines))
+    return "\n\n".join(out).encode()
+
+
+def subs_url(base, token, ext, offset=0):
+    """Where the TV fetches the subtitles: a converted stream's offset is in the path, so the file's
+    name still ends in .srt or .vtt for TVs that look at it."""
+    at = f"/t{int(offset)}" if offset and int(offset) > 0 else ""
+    return f"{base}/subs/{token}{at}/subtitles.{ext}"
+
+
 def find_subs(path, info, tmpdir):
     """A subtitle file for the TV (SRT), or None: a file next to the video, else a text track inside."""
     base = os.path.splitext(path)[0]
@@ -781,11 +828,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         kind, q = self.route(token)
         if kind == "file" and file_path:
             mime = MEDIA_MIME.get(os.path.splitext(file_path)[1].lower(), "video/mp4")
-            subs_url = f"http://{self.headers.get('Host')}/subs/{token}/subtitles.srt" if subs_path else None
-            return tvcommon.serve_range_file(self, file_path, mime, body=body, subs_url=subs_url, op="01")
+            subs = subs_url(f"http://{self.headers.get('Host')}", token, "srt") if subs_path else None
+            return tvcommon.serve_range_file(self, file_path, mime, body=body, subs_url=subs, op="01")
         if kind == "subs" and subs_path:
             with open(subs_path, "rb") as f:
                 data = f.read()
+            parts = urllib.parse.urlsplit(self.path).path.strip("/").split("/")
+            at = re.fullmatch(r"t(\d+)", parts[2]) if len(parts) > 3 else None  # /subs/TOKEN/tSECS/subtitles.vtt
+            data = shift_subs(data, int(at[1])) if at else data
             if self.path.split("?")[0].endswith(".vtt"):  # a Cast device's: WebVTT, fetched by its web player
                 return tvcommon.serve_bytes(self, srt_to_vtt(data), "text/vtt", body=body,
                                             headers={"Access-Control-Allow-Origin": "*"})
@@ -830,16 +880,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except (OSError, http.client.HTTPException):  # ffmpeg hung up (a seek, or the end), or the server did
                 pass
 
-    def common_headers(self, mime, op, token, subs_path):
+    def common_headers(self, mime, op, token, subs_path, offset=0):
         self.send_header("Content-Type", mime)
         self.send_header("transferMode.dlna.org", "Streaming")
         self.send_header("contentFeatures.dlna.org", f"DLNA.ORG_OP={op};DLNA.ORG_FLAGS={tvcommon.DLNA_FLAGS}")
         if subs_path:
-            self.send_header("CaptionInfo.sec", f"http://{self.headers.get('Host')}/subs/{token}/subtitles.srt")
+            self.send_header("CaptionInfo.sec", subs_url(f"http://{self.headers.get('Host')}", token, "srt", offset))
 
     def serve_stream(self, offset, body, token, stream_cfg, subs_path):
         self.send_response(200)
-        self.common_headers(stream_cfg.get("mime") or STREAM_MIME, "00", token, subs_path)
+        self.common_headers(stream_cfg.get("mime") or STREAM_MIME, "00", token, subs_path, offset)
         self.send_header("Connection", "close")
         self.end_headers()
         self.close_connection = True
@@ -1471,10 +1521,10 @@ class Player:
             return True
         url, mime = self.media_url(item)
         mime = "video/mp4" if mime == "video/quicktime" else mime  # the receiver takes a .mov's H.264 as MP4
-        subs_url = f"http://{self.my_ip}:{PORT}/subs/{MEDIA.token}/subtitles.vtt" if MEDIA.subs else None
+        subs = subs_url(f"http://{self.my_ip}:{PORT}", MEDIA.token, "vtt", self.offset) if MEDIA.subs else None
         start, self.pending_seek = (self.pending_seek, 0) if self.mode == "direct" else (0, self.pending_seek)
         try:
-            self.ctrl.call("load", timeout=45, url=url, mime=mime, title=item.get("title") or "", subs=subs_url,
+            self.ctrl.call("load", timeout=45, url=url, mime=mime, title=item.get("title") or "", subs=subs,
                            start=start, live=bool((MEDIA.stream or {}).get("live")))
         except CastError as e:
             if self.retry_in_hd(item):
@@ -1502,10 +1552,10 @@ class Player:
         if self.casting():
             return self.cast_load(item)
         url, mime = self.media_url(item)
-        subs_url = f"http://{self.my_ip}:{PORT}/subs/{MEDIA.token}/subtitles.srt" if MEDIA.subs else None
+        subs = subs_url(f"http://{self.my_ip}:{PORT}", MEDIA.token, "srt", self.offset) if MEDIA.subs else None
         pinfo = (f"http-get:*:{mime}:DLNA.ORG_OP={'01' if self.mode == 'direct' else '00'};"
                  f"DLNA.ORG_CI={'0' if self.mode == 'direct' else '1'};DLNA.ORG_FLAGS={tvcommon.DLNA_FLAGS}")
-        didl = tvcommon.didl_video_metadata(item["title"], url, mime, subs_url=subs_url, pinfo=pinfo)
+        didl = tvcommon.didl_video_metadata(item["title"], url, mime, subs_url=subs, pinfo=pinfo)
         dlna.soap(self.ctrl, AVT, "Stop", {"InstanceID": 0}, timeout=5, soft=True)
         if dlna.soap(self.ctrl, AVT, "SetAVTransportURI",
                      {"InstanceID": 0, "CurrentURI": escape(url), "CurrentURIMetaData": escape(didl)},
@@ -1608,8 +1658,20 @@ class Player:
             if self.idle_polls < 3:
                 return
             near_end = self.duration and self.position >= self.duration - 30
-            finished = self.casting() and self.cast_status.get("idle_reason") == "FINISHED"
-            if near_end or finished or (self.mode == "stream" and MEDIA.stream_done):
+            if self.casting():
+                # A Cast device says why it stopped: FINISHED is the end; ERROR, INTERRUPTED (another
+                # sender's video) and CANCELLED (stopped) are not, nor is no reason (another app took over).
+                # Only the YouTube app's session, which may give none, falls back on the position.
+                reason = self.cast_status.get("idle_reason")
+                finished = reason == "FINISHED" or (reason is None and self.mode == "app" and near_end)
+                if reason == "ERROR" and not finished:
+                    self.save_position()
+                    MEDIA.kill_streams()
+                    self.set_state("error", "The Cast device stopped playing the video")
+                    return
+            else:  # a DLNA TV doesn't say: near the end, or the converted stream ran out
+                finished = near_end or (self.mode == "stream" and MEDIA.stream_done)
+            if finished:
                 forget_position(self.items[self.index]["src"])
                 if self.index + 1 < len(self.items):
                     self.start(self.index + 1)

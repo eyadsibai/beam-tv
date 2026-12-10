@@ -537,6 +537,19 @@ class CastServicePieceTests(unittest.TestCase):
                          b"WEBVTT\n\n1\n00:00:01.000 --> 00:00:02.500\nAt 10:30:00,5 of them\n")
         self.assertEqual(cast_mod.srt_to_vtt(b"WEBVTT\n\nx"), b"WEBVTT\n\nx")
 
+    def test_subtitles_move_with_a_converted_stream_that_starts_later(self):
+        srt = (b"1\n00:00:05,000 --> 00:00:08,000\nGone\n\n2\n00:09:58,000 --> 00:10:03,500\nStraddles\n\n"
+               b"3\n01:00:00,250 --> 01:00:02,000\nLater\n")
+        self.assertEqual(cast_mod.shift_subs(srt, 600),
+                         b"2\n00:00:00,000 --> 00:00:03,500\nStraddles\n\n3\n00:50:00,250 --> 00:50:02,000\nLater\n")
+        vtt = b"WEBVTT\n\n00:10:01.000 --> 00:10:02.000 line:90%\nHi\n"
+        self.assertEqual(cast_mod.shift_subs(vtt, 600), b"WEBVTT\n\n00:00:01.000 --> 00:00:02.000 line:90%\nHi\n")
+        self.assertEqual(cast_mod.shift_subs(cast_mod.srt_to_vtt(srt), 600)[:52],
+                         b"WEBVTT\n\n2\n00:00:00.000 --> 00:00:03.500\nStraddles\n\n3")
+        self.assertIs(cast_mod.shift_subs(srt, 0), srt)
+        self.assertEqual(cast_mod.subs_url("http://h:1", "tok", "vtt"), "http://h:1/subs/tok/subtitles.vtt")
+        self.assertEqual(cast_mod.subs_url("http://h:1", "tok", "srt", 600.7), "http://h:1/subs/tok/t600/subtitles.srt")
+
     def test_what_a_cast_device_plays_as_it_is(self):
         def info(fmt, v, a=None, pix="yuv420p"):
             streams = [{"codec_type": "video", "codec_name": v, "pix_fmt": pix}]
@@ -669,6 +682,9 @@ class CastServicePieceTests(unittest.TestCase):
                     conn.request("GET", "/subs/tok/subtitles.srt")  # a DLNA TV's, as before
                     r = conn.getresponse()
                     self.assertEqual((r.getheader("Content-Type"), r.read()[:1]), ("text/srt", b"1"))
+                    conn.request("GET", "/subs/tok/t1/subtitles.vtt")  # a stream that starts a second in
+                    r = conn.getresponse()
+                    self.assertTrue(r.read().startswith(b"WEBVTT\n\n1\n00:00:00.000 --> 00:00:01.000"))
                     conn.request("GET", "/subs/other/subtitles.vtt")
                     r = conn.getresponse()
                     r.read()
@@ -860,6 +876,16 @@ class CastPlayerTests(unittest.TestCase):
         self.assertRegex(load["url"], r"/stream/[\w-]+/video\.mp4\?t=300&n=\d+$")
         self.assertEqual((load["mime"], load["start"], load["subs"]), ("video/mp4", 0, None))
 
+    def test_a_converted_streams_subtitles_start_where_it_does(self):
+        stream = {"inputs": [("/v/b.mkv", {})], "live": False, "mime": cast_mod.CAST_STREAM_MIME,
+                  "vargs": [], "aargs": [], "pre": [], "fallback": None}
+        self.player.index = 1
+        self.prepared(mode="stream", stream=stream, subs="/tmp/s.srt", resume=300, duration=600)
+        self.assertRegex(self.link.sent("load")[-1]["subs"], r"/subs/[\w-]+/t300/subtitles\.vtt$")
+        self.player.set_state("playing")
+        self.player.do("seek", ["450"], {})
+        self.assertRegex(self.link.sent("load")[-1]["subs"], r"/subs/[\w-]+/t450/subtitles\.vtt$")
+
     def test_a_refused_video_is_an_error(self):
         self.link.fail.add("load")
         self.prepared()
@@ -914,6 +940,41 @@ class CastPlayerTests(unittest.TestCase):
         self.link.status = {"state": "STOPPED", "position": 0, "duration": 0, "idle_reason": "ERROR"}
         self.player.poll()
         self.assertEqual((self.player.state, self.player.message), ("error", "The Cast device couldn't play the video"))
+
+    def stop_with(self, reason, mode="stream", position=200, stream_done=True):
+        """Playing, then the device goes idle for `reason`: whether the next item started."""
+        stream = {"inputs": [("/v/a.mp4", {})], "live": False, "mime": cast_mod.CAST_STREAM_MIME,
+                  "vargs": [], "aargs": [], "pre": [], "fallback": None}
+        self.prepared(mode=mode, stream=stream if mode == "stream" else None, duration=600)
+        self.player.set_state("playing")
+        self.player.seen_playing = True
+        self.player.position = position
+        self.link.status = {"state": "STOPPED", "position": 0, "duration": 600, "idle_reason": reason}
+        with mock.patch.object(cast_mod.Player, "start", autospec=True) as start, \
+                mock.patch.object(cast_mod.MEDIA, "stream_done", stream_done), \
+                mock.patch.object(cast_mod, "remember_position") as remember, \
+                mock.patch.object(cast_mod, "forget_position") as forget:
+            for _ in range(3):
+                self.player.grace_until = 0
+                self.player.poll()
+        return start.called, remember.called, forget.called
+
+    def test_another_sender_or_a_stop_isnt_the_end(self):
+        # The converted stream ran out (the receiver buffered it), but the reason says it was replaced
+        for reason in ("INTERRUPTED", "CANCELLED", None):
+            with self.subTest(reason=reason):
+                self.assertEqual(self.stop_with(reason), (False, True, False))
+                self.assertEqual((self.player.state, self.player.message), ("stopped", "Stopped on the TV"))
+
+    def test_an_error_after_playing_keeps_the_position(self):
+        self.assertEqual(self.stop_with("ERROR"), (False, True, False))
+        self.assertEqual((self.player.state, self.player.message),
+                         ("error", "The Cast device stopped playing the video"))
+
+    def test_finished_is_the_end_and_youtube_falls_back_on_the_position(self):
+        self.assertEqual(self.stop_with("FINISHED", position=10, stream_done=False), (True, False, True))
+        self.assertEqual(self.stop_with(None, mode="app", position=590), (True, False, True))
+        self.assertEqual(self.stop_with(None, mode="app", position=200)[0], False)
 
     def test_a_device_that_stops_answering_is_lost(self):
         self.prepared()
