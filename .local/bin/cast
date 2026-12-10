@@ -920,7 +920,7 @@ class Player:
         other process's command line or environment ever holds it."""
         self.note(gen, "Asking the library…")
         lib = library.parse_src(item["src"])[0]
-        if item.get("server") and item["server"] != library.identity(lib):
+        if item.get("server") and not library.same_server(lib, item["server"]):
             raise library.LibraryError(f"the library {lib['name']} is another server now; "
                                        "find this video there again")
         p = library.playable(item["src"])

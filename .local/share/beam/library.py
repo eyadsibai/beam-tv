@@ -111,6 +111,12 @@ def identity(lib):
     return lib.get("server") or lib["url"]
 
 
+def same_server(lib, recorded):
+    """Is `recorded` (an identity() from before) still this library's server? One recorded
+    as an address, before the id was known, matches that address."""
+    return recorded in {identity(lib), lib["url"]}
+
+
 def forget_positions(name):
     """Drop the places cast remembers for this library's items: its name now means another server."""
     path = positions_file()
@@ -818,7 +824,7 @@ def cmd_add(args):
             with contextlib.suppress(OSError):
                 token_file(name).unlink()
         raise LibraryError(f"couldn't save the library: {e}") from None
-    if old and identity(old) != identity({"server": srv.server_id, "url": url}):
+    if old and not same_server({"server": srv.server_id, "url": url}, identity(old)):
         forget_positions(name)  # places in the old server's videos, by ids that mean others here
     print(f"added {srv_name} as the library {name} (saved in {where}); try: beam library recent")
 

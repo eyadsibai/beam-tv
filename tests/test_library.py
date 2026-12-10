@@ -295,6 +295,10 @@ class SetupTests(LibraryTestCase):
         self.assertEqual(self.run_main("add", "plex", self.px.url, "--name", "px", stdin=TOKEN + "\n")[0], 0)
         self.assertEqual(tvcommon.read_json(positions), {"/v/a.mkv": {"pos": 60, "dur": 0}})
         self.assertEqual(library.libraries()["px"]["server"], "px-2")
+        lib = library.libraries()["px"]
+        self.assertTrue(library.same_server(lib, "px-2"))
+        self.assertTrue(library.same_server(lib, self.px.url))  # recorded before the id was known
+        self.assertFalse(library.same_server(lib, "px-1"))
 
     def test_jellyfin_wrong_password_saves_nothing(self):
         rc, _, err = self.run_main("add", "jellyfin", self.jf.url, "--user", "alice", stdin="nope\n")

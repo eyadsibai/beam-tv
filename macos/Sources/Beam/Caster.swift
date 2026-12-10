@@ -153,12 +153,12 @@ final class Caster: ObservableObject {
     /// What was added last to the library shown, or what matches `query` there; the server searches.
     func searchLibrary(_ query: String) {
         guard !source.isEmpty else { return }
+        let q = query.trimmingCharacters(in: .whitespaces)
+        let key = "\(source)\n\(q)"
+        if libBusy, libPending == key { return }  // already asking for just this: its answer will do
+        libPending = key
         libAsked += 1
         let asked = libAsked, name = source
-        let q = query.trimmingCharacters(in: .whitespaces)
-        let key = "\(name)\n\(q)"
-        if libBusy, libPending == key { return }  // already asking for just this
-        libPending = key
         let args = q.isEmpty ? ["library", "recent", "--json", "--library", name]
                              : ["library", "search", "--json", "--library", name, "--", q]  // q may start with -
         libBusy = true
