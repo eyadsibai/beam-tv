@@ -121,6 +121,13 @@ function __beam_delegate -a tool keep
     complete -C "$line $(commandline -ct)"
 end
 
+# __beam_sleep_args: at beam tv off, or its --in, on a TV beam can turn off
+function __beam_sleep_args
+    set -l a (__beam_args)
+    test "$a[1]" = tv; and test "$a[2]" = off; and test (count $a) -le 3; or return 1
+    test (__beam_tv_tool) != beam_dlna
+end
+
 # beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
 set -g __beam_cast_cmds play add pause resume toggle seek next prev jump restart remove move clear stop status quit
 
@@ -161,6 +168,7 @@ complete -c beam -n __beam_needs_command -a scenes -d 'List scenes'
 complete -c beam -n __beam_needs_command -a mpris -d 'The TV as a media player for media keys'
 complete -c beam -n __beam_needs_command -a menu -d 'The TV submenu in the Omarchy menu'
 complete -c beam -n __beam_needs_command -a web -d 'A remote for phones on your network'
+complete -c beam -n __beam_needs_command -a mcp -d 'An MCP server, for AI apps to control the TV'
 complete -c beam -n __beam_needs_command -a '(__beam_scenes)' -d Scene
 
 complete -c beam -n '__beam_at use 0; or __beam_at forget 0' -a '(__beam_tvs)'
@@ -174,6 +182,7 @@ complete -c beam -n '__beam_at menu 0' -a 'install remove'
 complete -c beam -n '__beam_at web' -l port -x -d 'Port to listen on'
 complete -c beam -n '__beam_at web' -l host -x -d 'Address to listen on'
 complete -c beam -n '__beam_at web' -l new-token -d 'A new link; phones open it again'
+complete -c beam -n '__beam_at mcp' -l help -d 'What it does and how to add it'
 complete -c beam -n '__beam_at cast 0' -a "$__beam_cast_cmds" -d 'Queue command'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -F
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l transcode -d 'Always convert with ffmpeg'
@@ -181,5 +190,8 @@ complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l no-subs -d 'No 
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l folder -d 'Then the rest of its folder'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l stdin -d 'Files and links from stdin, one a line'
 complete -c beam -n __beam_cast_sub -a '(__beam_delegate cast)'
-complete -c beam -n '__beam_at tv' -a '(__beam_delegate (__beam_tv_tool))'
+complete -c beam -n '__beam_at tv; and not __beam_sleep_args' -a '(__beam_delegate (__beam_tv_tool))'
+# beam tv off --in <time> | --cancel: the sleep timer
+complete -c beam -n '__beam_sleep_args' -l in -x -a '15m 30m 45m 1h 1h30m 2h' -d 'Turn the TV off after this long'
+complete -c beam -n '__beam_sleep_args' -l cancel -d "Stop the TV's sleep timer"
 complete -c beam -n '__beam_at screen' -a '(__beam_delegate tv-screen)'
