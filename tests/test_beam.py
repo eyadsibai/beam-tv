@@ -6,6 +6,7 @@ import json
 import re
 import shlex
 import stat
+import struct
 import http.server
 import importlib.util
 import io
@@ -22,6 +23,7 @@ import threading
 import time
 import types
 import unittest
+import zlib
 from importlib.machinery import SourceFileLoader
 from unittest import mock
 
@@ -57,17 +59,178 @@ samsungtv_mod = load_script("samsungtv")
 androidtv_mod = load_script("androidtv")
 
 
+def picture(w, h, pixels):
+    """A Screenshot already decoded: pixels(x, y) -> (r, g, b)."""
+    rgb = bytes(c for y in range(h) for x in range(w) for c in pixels(x, y))
+    return lggrid.Screenshot(b"", (w, h), rgb)
+
+
 class LgScreenTests(unittest.TestCase):
-    class Img:
-        def __init__(self, extrema):
-            self.extrema = extrema
-
-        def getextrema(self):
-            return self.extrema
-
     def test_looks_black(self):
-        self.assertTrue(lgtv_mod.looks_black(self.Img([(0, 3), (0, 0), (0, 9)])))
-        self.assertFalse(lgtv_mod.looks_black(self.Img([(0, 3), (0, 200), (0, 9)])))
+        self.assertTrue(lgtv_mod.looks_black(picture(4, 3, lambda x, y: (3, 0, 9))))
+        self.assertFalse(lgtv_mod.looks_black(picture(4, 3, lambda x, y: (3, 200, 9) if x == 2 else (0, 0, 0))))
+
+    def test_shot_saves_the_tvs_jpeg_or_a_png(self):
+        jpeg = b"\xff\xd8\xff\xe0 a JPEG"
+        shot = lggrid.Screenshot(jpeg, (1, 1), b"\x80\x80\x80")
+
+        async def take(call):
+            return shot
+
+        # The shot is faked, so no decoder is needed (CI has neither Pillow nor ffmpeg)
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(lgtv_mod, "tv_screenshot", take), \
+                mock.patch.object(lgtv_mod, "can_decode", return_value=True), \
+                mock.patch.object(lggrid.Screenshot, "encode", lambda self, codec: f"<{codec}>".encode()), \
+                contextlib.redirect_stdout(io.StringIO()):
+            asyncio.run(lgtv_mod.cmd_shot(mock.Mock(), [f"{d}/a.jpg"]))
+            asyncio.run(lgtv_mod.cmd_shot(mock.Mock(), [f"{d}/b.png"]))
+            self.assertEqual(pathlib.Path(d, "a.jpg").read_bytes(), jpeg)  # as the TV sent it
+            self.assertEqual(pathlib.Path(d, "b.png").read_bytes(), b"<png>")
+            with self.assertRaises(SystemExit):
+                asyncio.run(lgtv_mod.cmd_shot(mock.Mock(), [f"{d}/c.gif"]))
+
+    def check_decoded(self, shot):
+        self.assertEqual(shot.size, (5, 3))
+        self.assertEqual(shot.rgb(4, 2), (10, 32, 9))
+        self.assertEqual(shot.rgb(99, -5), (10, 32, 9))  # clamped to the edges
+        self.assertEqual(shot.gray(0, 0), round(10 * 0.299 + 32 * 0.587 + 9 * 0.114))
+        self.assertEqual(shot.brightest(), 32)
+        self.assertTrue(shot.encode("png").startswith(b"\x89PNG"))
+        self.assertTrue(shot.encode("jpeg").startswith(b"\xff\xd8\xff"))
+        with self.assertRaises(OSError):
+            lggrid.Screenshot(b"not a picture").brightest()
+
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "needs Pillow")
+    def test_screenshots_are_decoded_with_pillow(self):
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.new("RGB", (5, 3), (10, 32, 9)).save(buf, "PNG")  # lossless, so the colours are exact
+        with mock.patch.object(lggrid, "_ffmpeg", side_effect=AssertionError("ffmpeg, with Pillow here")):
+            self.check_decoded(lggrid.Screenshot(buf.getvalue()))
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
+    def test_without_pillow_ffmpeg_decodes_them(self):
+        # A lossless PNG, so the colours are exact; 0x0a2009 starts with bytes that look like
+        # whitespace, which mustn't be taken for part of the header
+        png = subprocess.run(["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "5x3",
+                              "-i", "pipe:0", "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "pipe:1"],
+                             input=bytes([10, 32, 9]) * 15, capture_output=True, check=True, timeout=30).stdout
+        with mock.patch.object(lggrid, "_pillow", return_value=None):
+            self.check_decoded(lggrid.Screenshot(png))
+
+    @staticmethod
+    def png_declaring(w, h):
+        """A tiny PNG whose header claims w x h pixels: one row of its data, then nothing."""
+        def chunk(kind, body):
+            return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(b"\0" * (1 + 3 * min(w, 64)))) + chunk(b"IEND", b""))
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
+    def test_without_pillow_a_huge_screenshot_is_refused(self):
+        # 65535 x 65535 would be 12.9 GB of RGB: ffmpeg refuses it (-max_pixels) at once
+        start = time.monotonic()
+        with mock.patch.object(lggrid, "_pillow", return_value=None), self.assertRaises(OSError):
+            lggrid.Screenshot(self.png_declaring(65535, 65535)).brightest()
+        self.assertLess(time.monotonic() - start, 5)
+        # The limit is ffmpeg's own: a picture just over it is refused by ffmpeg, not cut short
+        with mock.patch.object(lggrid, "_pillow", return_value=None), mock.patch.object(lggrid, "MAX_PIXELS", 99), \
+                self.assertRaisesRegex(OSError, "couldn't decode"):
+            lggrid.Screenshot(self.png_declaring(10, 10)).brightest()
+
+    def test_ffmpegs_output_is_read_only_up_to_the_limit(self):
+        # A stand-in ffmpeg that writes a PPM header claiming 2x2, then pixels without end:
+        # no more than a MAX_PIXELS picture is read before it is stopped
+        endless = "import sys\nsys.stdout.buffer.write(b'P6 2 2 255\\n')\nwhile True: sys.stdout.buffer.write(b'x' * 65536)\n"
+        real = subprocess.Popen
+        seen = []
+
+        def fake(cmd, **kw):
+            seen.append(cmd)
+            return real([sys.executable, "-c", endless], **kw)
+
+        with mock.patch.object(lggrid, "_pillow", return_value=None), \
+                mock.patch.object(lggrid.shutil, "which", return_value="/usr/bin/ffmpeg"), \
+                mock.patch.object(lggrid.subprocess, "Popen", fake), mock.patch.object(lggrid, "MAX_PIXELS", 4), \
+                self.assertRaisesRegex(OSError, "too big"):
+            lggrid.Screenshot(b"\xff\xd8\xff a JPEG").brightest()
+        self.assertIn("-max_pixels", seen[0])
+        self.assertLess(seen[0].index("-max_pixels"), seen[0].index("-i"))  # an input (decoder) option
+
+    def test_ffmpeg_that_hangs_times_out(self):
+        real = subprocess.Popen
+        with mock.patch.object(lggrid.shutil, "which", return_value="/usr/bin/ffmpeg"), \
+                mock.patch.object(lggrid.subprocess, "Popen",
+                                  lambda cmd, **kw: real([sys.executable, "-c", "import time; time.sleep(60)"], **kw)), \
+                self.assertRaises(TimeoutError):
+            lggrid._ffmpeg(b"x", "ppm", timeout=0.5)
+
+    def test_a_screenshot_file_over_the_limit_is_refused(self):
+        body = b"\xff\xd8\xff" + b"x" * 2000
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        uri = f"http://127.0.0.1:{srv.server_address[1]}/shot.jpg"
+        self.assertEqual(lggrid.fetch_screenshot(uri, limit=len(body)), body)
+        with self.assertRaisesRegex(OSError, "too big"):
+            lggrid.fetch_screenshot(uri, limit=1000)
+
+    def test_without_pillow_or_ffmpeg_it_says_so(self):
+        with mock.patch.object(lggrid, "_pillow", return_value=None), \
+                mock.patch.object(lggrid.shutil, "which", return_value=None), \
+                self.assertRaisesRegex(OSError, "needs Pillow"):
+            lggrid.Screenshot(b"\xff\xd8\xff a JPEG").brightest()
+        with mock.patch.object(lgtv_mod, "can_decode", return_value=False), self.assertRaises(SystemExit), \
+                contextlib.redirect_stderr(io.StringIO()):
+            asyncio.run(lgtv_mod.cmd_shot(mock.Mock(), ["-"]))
+
+    def test_pillow_is_only_imported_to_read_a_screenshot(self):
+        # In a fresh interpreter: loading lgtv (and lggrid) and running ordinary commands
+        # never imports PIL; reading a screenshot does (or tries to, where it isn't installed)
+        code = r"""
+import asyncio, contextlib, importlib.util, io, sys
+from importlib.machinery import SourceFileLoader
+sys.dont_write_bytecode = True
+tried = []
+class Watch:
+    def find_spec(self, name, path=None, target=None):
+        if name.split(".")[0] == "PIL":
+            tried.append(name)
+        return None
+sys.meta_path.insert(0, Watch())
+spec = importlib.util.spec_from_loader("lgtv", SourceFileLoader("lgtv", sys.argv[1]))
+lgtv = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(lgtv)
+class TV:
+    async def call(self, uri, payload=None):
+        return {"volume": 7, "muteStatus": False, "appId": "com.webos.app.home"}
+with contextlib.redirect_stdout(io.StringIO()):
+    for cmd, args in (("vol", []), ("vol", ["up"]), ("mute", []), ("foreground", []), ("status", [])):
+        asyncio.run(lgtv.COMMANDS[cmd](TV(), args))
+before = bool(tried) or any(m.split(".")[0] == "PIL" for m in sys.modules)
+import lggrid
+try:
+    lggrid.Screenshot(b"not a picture")._decode()
+except OSError:
+    pass
+print(before, bool(tried) or "PIL" in sys.modules)
+"""
+        r = subprocess.run([sys.executable, "-c", code, str(BIN_DIR / "lgtv")], capture_output=True, text=True,
+                           timeout=60, check=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.split(), ["False", "True"])
 
     def test_pictures_dir(self):
         with mock.patch.dict(os.environ, {"XDG_PICTURES_DIR": "/srv/pics"}):
@@ -1343,6 +1506,26 @@ class LgtvPipeTests(unittest.TestCase):
 
 
 class GridTests(unittest.TestCase):
+    def test_grid_locate_finds_the_one_white_key(self):
+        plex = lggrid.GRID_APPS["cdp-30"][1]
+        g = plex["en"]
+        hx, hy = g.xs[2], g.ys[1]  # "i", highlighted
+
+        def pixels(x, y):
+            return (240, 240, 240) if abs(x - hx) <= 16 and abs(y - hy) <= 16 else (30, 30, 30)
+        self.assertEqual(lggrid.grid_locate(picture(400, 340, pixels), plex), ("en", (1, 2)))
+        self.assertIsNone(lggrid.grid_locate(picture(400, 340, lambda x, y: (30, 30, 30)), plex))
+
+    def test_field_changed_ignores_a_caret(self):
+        box = (10, 0, 40, 10)
+        blank = picture(50, 10, lambda x, y: (0, 0, 0))
+        caret = picture(50, 10, lambda x, y: (255, 255, 255) if x == 20 else (0, 0, 0))
+        letter = picture(50, 10, lambda x, y: (255, 255, 255) if 20 <= x < 26 else (0, 0, 0))
+        self.assertFalse(lggrid.field_changed(blank, caret, box))
+        self.assertTrue(lggrid.field_changed(blank, letter, box))
+        outside = picture(50, 10, lambda x, y: (255, 255, 255) if x >= 40 else (0, 0, 0))
+        self.assertFalse(lggrid.field_changed(blank, outside, box))
+
     def test_grid_units_fold_arabic_merge_deletes_and_spaces(self):
         units = lggrid.grid_units([("clear", None), ("text", "Ab أ"), ("del", 1), ("del", 2)])
         self.assertEqual(units, [("clear",), ("char", "a"), ("char", "b"), ("space",), ("char", "ا"), ("bksp", 3)])
@@ -3080,6 +3263,18 @@ class SamsungTvTests(unittest.TestCase):
             with mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.4"}):  # the same TV
                 samsungtv_mod.cmd_on([])
             wol.assert_called_once_with("aa:bb:cc:dd:ee:ff", "192.0.2.4")
+
+    def test_keys_wait_between_presses_not_after_the_last(self):
+        tv = mock.Mock()
+        with mock.patch.object(samsungtv_mod, "connect", return_value=tv):
+            samsungtv_mod.keys("UP", "OK", "home")
+            samsungtv_mod.keys("BACK")
+        self.assertEqual(tv.send_key.call_args_list, [
+            mock.call("KEY_UP", key_press_delay=samsungtv_mod.KEY_GAP),
+            mock.call("KEY_ENTER", key_press_delay=samsungtv_mod.KEY_GAP),
+            mock.call("KEY_HOME", key_press_delay=0),
+            mock.call("KEY_RETURN", key_press_delay=0)])
+        self.assertEqual(tv.close.call_count, 2)
 
     def test_device_info_ignores_odd_replies(self):
         for body in ("[]", '"text"', "3", "not json"):

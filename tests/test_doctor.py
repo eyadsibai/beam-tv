@@ -168,12 +168,8 @@ class DoctorTests(unittest.TestCase):
         checks = self.checks()
         self.assertEqual(checks[("tools", "jq")]["status"], doctor.FAIL)
         self.assertEqual(checks[("tools", "ffmpeg")]["status"], doctor.WARN)
-        self.assertEqual(checks[("tools", "sonos (soco-cli)")]["status"], doctor.FAIL)
-
-    def test_sonos_cli_not_needed_without_a_speaker(self):
-        self.write('BEAM_TV_box="dlna 192.0.2.30"\n')
-        self.tools.discard("sonos")
-        self.assertNotIn(("tools", "sonos (soco-cli)"), self.checks())
+        # A Sonos is set up, but needs no soco-cli: Beam speaks to it itself
+        self.assertNotIn(("tools", "sonos (soco-cli)"), checks)
 
     def test_a_tv_linked_to_a_missing_speaker(self):
         self.write('BEAM_TV_tv="lg 192.0.2.10 sonos=gone"\n')
