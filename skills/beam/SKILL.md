@@ -9,6 +9,8 @@ Beam is a set of command-line tools on the user's machine. `beam` is the front d
 
 If `beam` isn't on `PATH`, Beam isn't installed: say so and point to https://github.com/eyadsibai/beam-tv#install. Don't install it yourself.
 
+Apps that can't load this skill (Claude Desktop, Cursor, VS Code) can use `beam mcp`, an MCP server with the same commands as tools: https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md#any-mcp-app-beam-mcp. It's for the user to add to their app; don't run it yourself, since it waits on stdin for a client.
+
 ## First, look
 
 ```sh

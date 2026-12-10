@@ -43,6 +43,8 @@
 #   beam web [--port N] [--host ADDR] [--new-token]
 #                               a remote for phones and tablets on your network: prints a
 #                               private link (and a QR code with qrencode); Ctrl+C stops it
+#   beam mcp                    an MCP server on stdin/stdout, so AI apps (Claude Desktop,
+#                               Cursor, VS Code, ...) can control the TV; the app starts it
 #
 # Settings: ~/.config/beam/config (shell syntax; `beam setup` writes the TV and speaker lines):
 #   BEAM_TV=living_room                         the TV commands go to
@@ -82,6 +84,12 @@ if [[ ${1:-} == doctor ]]; then
   shift
   [[ -z $want_tv ]] || export BEAM_TV="$want_tv"
   exec "$PYTHON" -B "$SHARE/doctor.py" "$@"
+fi
+# The MCP server too: it starts even when the config is broken, and each tool runs beam
+# (this beam, by its path: an AI app's PATH may not have it) and reports what that says.
+if [[ ${1:-} == mcp ]]; then
+  shift
+  exec "$PYTHON" -B "$SHARE/mcp.py" --beam "$(readlink -f "$0")" --tv "$want_tv" --sonos "$want_sonos" "$@"
 fi
 
 # set -a exports what the files set (DLNA_PORT, CAST_HWENC, TV_SCREEN_*, ...) to cast, tv-screen
