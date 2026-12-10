@@ -2,11 +2,25 @@
 # A stand-in beam for CI screenshots of the app: a living-room LG TV and a Sonos.
 case "$*" in
   "status --json") cat <<'JSON'
-{"tv":{"id":"living_room","backend":"lg","reachable":true,"power":"Active","app":"netflix","on":true,"volume":18,"muted":false},
+{"tv":{"id":"living_room","backend":"lg","reachable":true,"power":"Active","app":"netflix","app_name":"Netflix","app_builtin":"","on":true,"volume":18,"muted":false},
  "sonos":{"host":"192.168.1.20","reachable":true,"volume":34,"muted":false,"playback":"PLAYING"},
  "setup":{"configured":true},
  "tvs":[{"id":"living_room","kind":"lg","host":"192.168.1.10","current":true},{"id":"bedroom","kind":"androidtv","host":"192.168.1.11","current":false}],
  "scenes":[{"name":"movie","description":"Movie night"},{"name":"night","description":"Late night"},{"name":"off","description":"Everything off"}]}
+JSON
+  ;;
+  *"apps --json") cat <<'JSON'
+{"tv":"living_room","kind":"lg","checked":true,
+ "apps":[{"name":"Netflix","label":"Netflix","id":"netflix","available":true},
+         {"name":"YouTube","label":"YouTube","id":"youtube.leanback.v4","available":true},
+         {"name":"Prime Video","label":"Prime Video","id":"amazon","available":true},
+         {"name":"Plex","label":"Plex","id":"cdp-30","available":true}]}
+JSON
+  ;;
+  "library list --json") echo '[{"name":"home","kind":"jellyfin","url":"http://192.168.1.70:8096","signed_in":true}]' ;;
+  "library recent --json"*|"library search "*) cat <<'JSON'
+[{"id":"home:a1","src":"library:home:a1","library":"home","server":"jellyfin","type":"movie","title":"Arrival","year":2016,"show":"","season":null,"episode":null,"duration":6960,"subtitles":true,"stream":"","thumb":"/tmp/beamshots/0.jpg","position":0},
+ {"id":"home:s1","src":"library:home:s1","library":"home","server":"jellyfin","type":"episode","title":"Good News About Hell","year":2022,"show":"Severance","season":1,"episode":1,"duration":3420,"subtitles":true,"stream":"","thumb":"/tmp/beamshots/1.jpg","position":1312}]
 JSON
   ;;
   "tv pipe") echo '{"ready":true,"power":"Active"}'; exec cat >/dev/null ;;

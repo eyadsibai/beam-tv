@@ -28,6 +28,10 @@ class FakeRun:
         self.calls = []
         self.current = "living_room"   # what `beam status` says is current (both are LGs)
         self.status_out = None          # replaces beam status's output when set
+        # beam apps --json: the favourites, two the TV can open
+        self.apps = [{"name": "Netflix", "label": "Netflix", "id": "netflix", "available": True},
+                     {"name": "Prime", "label": "Prime Video", "id": "amazon", "available": True},
+                     {"name": "Shahid", "label": "Shahid", "id": "", "available": False, "reason": "not installed"}]
 
     def __call__(self, argv, **kw):
         self.calls.append(argv)
@@ -35,6 +39,8 @@ class FakeRun:
         if argv[-2:] == ["status", "--json"] and argv[0] == "beam":
             out = self.status_out if self.status_out is not None else json.dumps(
                 {"tv": {"id": self.current, "backend": "lg", "on": True}, "tvs": [], "scenes": []})
+        elif argv[-2:] == ["apps", "--json"]:
+            out = json.dumps({"tv": self.current, "kind": "lg", "checked": True, "apps": self.apps})
         elif argv[-2:] == ["tvs", "--json"]:
             out = json.dumps([{"name": "living_room"}, {"name": "bedroom"}])
         elif argv[:2] == ["cast", "status"]:
@@ -51,6 +57,7 @@ class ActionTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.run = FakeRun()
         self.beam = web.Beam(run=self.run, popen=mock.Mock(side_effect=OSError))
+        self.beam.spawn = lambda fn, *args: fn(*args)   # the app lookup runs here, not in a thread
 
     def last(self):
         return self.run.calls[-1]
@@ -66,7 +73,7 @@ class ActionTests(unittest.TestCase):
             ("volume", {"step": "up"}, ["beam", "vol", "up"]),
             ("volume", {"mute": True}, ["beam", "mute"]),
             ("volume", {"mute": False}, ["beam", "unmute"]),
-            ("app", {"app": "prime"}, ["beam", "tv", "app", "prime video"]),
+            ("app", {"app": "amazon"}, ["beam", "tv", "app", "amazon"]),
             ("type", {"text": "dune", "enter": True}, ["beam", "tv", "type", "--enter", "dune"]),
             ("type", {"text": "-x"}, ["beam", "tv", "type", "-x"]),
             ("youtube", {"id": "dQw4w9WgXcQ"}, ["beam", "tv", "youtube", "dQw4w9WgXcQ"]),
@@ -74,6 +81,7 @@ class ActionTests(unittest.TestCase):
             ("cast", {"cmd": "next"}, ["cast", "next"]),
             ("use", {"tv": "bedroom"}, ["beam", "use", "bedroom"]),
         ]
+        self.beam.act("status", {})   # the app buttons come with the status
         for action, body, argv in cases:
             with self.subTest(action=action, body=body):
                 ok, _, _ = self.beam.act(action, body)
@@ -88,7 +96,7 @@ class ActionTests(unittest.TestCase):
             ("key", {"key": "POWER"}), ("key", {}),
             ("media", {"cmd": "rm"}),
             ("volume", {"step": 50}), ("volume", {"mute": "1"}),
-            ("app", {"app": "prime video"}), ("app", {"app": "netflix; rm"}),
+            ("app", {"app": "prime video"}), ("app", {"app": "netflix; rm"}), ("app", {"app": ""}),
             ("type", {"text": ""}), ("type", {"text": "a\nb"}), ("type", {"text": "x" * 301}), ("type", {"text": 5}),
             ("search", {"q": "a\x1b"}),
             ("youtube", {"id": "not-an-id"}), ("youtube", {"id": "--help"}),
@@ -221,8 +229,115 @@ class ActionTests(unittest.TestCase):
     def test_status_adds_casting_and_the_apps(self):
         ok, _, s = self.beam.act("status", {})
         self.assertEqual(s["cast"], {"state": "idle"})
-        self.assertEqual([a["id"] for a in s["apps"]], ["plex", "youtube", "prime", "shahid"])
+        self.assertEqual(s["apps"], [{"id": "netflix", "label": "Netflix"}, {"id": "amazon", "label": "Prime Video"}])
         self.assertFalse(s["pinned"])
+
+    def test_apps_are_asked_for_the_tv_the_status_named(self):
+        self.beam.act("status", {})
+        self.assertIn(["beam", "-t", "living_room", "apps", "--json"], self.run.calls)
+        # beam answering for another TV (it changed in between): those buttons aren't shown
+        self.beam.forget_status()
+        self.run.current = "bedroom"
+        real = self.run.__call__
+
+        def other_tv(argv, **kw):
+            r = real(argv, **kw)
+            if argv[-2:] == ["apps", "--json"]:
+                r.stdout = json.dumps({"tv": "living_room", "apps": self.run.apps})
+            return r
+        self.beam.run_ = other_tv
+        _, _, s = self.beam.act("status", {})
+        self.assertEqual(s["apps"], [])
+
+    def test_an_old_tvs_late_answer_is_dropped(self):
+        self.beam.act("status", {})
+        gen = self.beam.apps_gen
+        self.beam.forget_status()
+        self.run.current, self.run.apps = "bedroom", []
+        self.beam.act("status", {})
+        self.run.current = "living_room"   # what the old lookup was answered with
+        self.run.apps = [{"name": "Plex", "label": "Plex", "id": "plex", "available": True}]
+        # the old TV's lookup finishing late: neither it nor the new TV gets the other's buttons
+        self.assertEqual(self.beam.load_apps(("lg", "living_room"), gen), [])
+        self.assertEqual(self.beam.apps, [])
+        self.run.current, self.run.apps = "bedroom", [{"name": "Plex", "label": "Plex", "id": "plex", "available": True}]
+        self.beam.apps_at = 0.0
+        self.assertEqual(self.beam.load_apps(("lg", "bedroom"), self.beam.apps_gen)[0]["id"], "plex")
+        self.assertEqual(self.beam.load_apps(("lg", "living_room"), gen), [])   # not bedroom's
+
+    def test_apps_are_asked_again_when_the_tv_changes_or_after_a_minute(self):
+        def asks():
+            return sum(c[-2:] == ["apps", "--json"] for c in self.run.calls)
+        self.beam.act("status", {})
+        self.beam.forget_status()
+        self.beam.act("status", {})
+        self.assertEqual(asks(), 1)
+        self.run.current = "bedroom"
+        self.run.apps = []
+        self.beam.forget_status()
+        _, _, s = self.beam.act("status", {})
+        self.assertEqual((asks(), s["apps"]), (2, []))
+        with self.assertRaises(web.BadRequest):   # the other TV's button is gone
+            self.beam.act("app", {"app": "netflix"})
+        self.beam.apps_at -= web.APPS_EVERY + 1
+        self.beam.forget_status()
+        self.run.apps = [{"name": "Plex", "label": "Plex", "id": "plex", "available": True}]
+        self.beam.act("status", {})
+        _, _, s = self.beam.act("status", {})
+        self.assertEqual((asks(), s["apps"]), (3, [{"id": "plex", "label": "Plex"}]))
+
+    def test_the_first_lookup_doesnt_hold_up_the_status(self):
+        started = []
+        self.beam.spawn = lambda fn, *args: started.append((fn, args))
+        _, _, s = self.beam.act("status", {})
+        self.assertEqual((s["apps"], len(started)), ([], 1))   # the status comes back at once
+        self.assertFalse(any(c[-2:] == ["apps", "--json"] for c in self.run.calls))
+        fn, args = started[0]
+        fn(*args)
+        self.beam.forget_status()
+        _, _, s = self.beam.act("status", {})
+        self.assertEqual([a["id"] for a in s["apps"]], ["netflix", "amazon"])
+
+    def test_an_unchecked_list_is_asked_again_once_the_tv_answers(self):
+        def asks():
+            return sum(c[-2:] == ["apps", "--json"] for c in self.run.calls)
+        real = self.run.__call__
+
+        def unchecked(argv, **kw):
+            r = real(argv, **kw)
+            if argv[-2:] == ["apps", "--json"]:
+                r.stdout = json.dumps({"tv": self.run.current, "checked": False, "apps": []})
+            return r
+        self.beam.run_ = unchecked
+        self.run.status_out = json.dumps({"tv": {"id": "living_room", "backend": "lg", "reachable": False},
+                                          "tvs": [], "scenes": []})
+        self.beam.act("status", {})
+        self.beam.forget_status()
+        self.beam.act("status", {})
+        self.assertEqual(asks(), 1)   # still away: not asked again within the minute
+        self.run.status_out = json.dumps({"tv": {"id": "living_room", "backend": "lg", "reachable": True},
+                                          "tvs": [], "scenes": []})
+        self.beam.forget_status()
+        self.beam.act("status", {})
+        self.assertEqual(asks(), 2)   # it answers now: asked at once
+        self.beam.forget_status()
+        self.beam.act("status", {})
+        self.assertEqual(asks(), 2)   # answers but can't list: not again within the minute
+
+    def test_odd_output_from_beam_apps_is_no_buttons_and_asked_again_later(self):
+        real = self.run.__call__
+        for odd in ('{"tv": "living_room", "apps": 5}', '[1, 2]', 'nonsense', '{"apps": [5, "x", {"id": 3}]}'):
+            with self.subTest(odd=odd):
+                def run(argv, odd=odd, **kw):
+                    r = real(argv, **kw)
+                    if argv[-2:] == ["apps", "--json"]:
+                        r.stdout = odd
+                    return r
+                beam = web.Beam(run=run, popen=mock.Mock(side_effect=OSError))
+                beam.spawn = lambda fn, *args: fn(*args)
+                _, _, s = beam.act("status", {})
+                self.assertFalse(beam.apps_loading)
+                self.assertEqual(s["apps"], [])
 
 
     def test_a_tv_over_hdmi_cec_has_no_apps_and_keys_go_through_its_pipe(self):

@@ -5,7 +5,8 @@ Those tests are opt-in: they run only inside the emulator's private network, whi
 so the ordinary test run never touches a network. Run them with:
 
     scripts/tv-emulator all start
-    scripts/tv-emulator run python3 -B -m unittest discover -s tests/emulator -v
+    scripts/tv-emulator run python3 -B -m unittest -v tests/emulator/test_dlna_renderer.py \
+        tests/emulator/test_lg_sim.py tests/emulator/test_samsung_sim.py
     scripts/tv-emulator stop
 """
 import json
@@ -35,9 +36,10 @@ PORTS = {DLNA: 49494, LG: 3001, SAMSUNG: 8002}
 # of skipping them (and so does a missing ffmpeg). Local runs of some devices still skip.
 REQUIRED = os.environ.get("BEAM_EMU_REQUIRE") == "1"
 
-try:  # an `emulator` mark for pytest users; unittest ignores it
+try:  # a `tv_emulator` mark for pytest users; unittest ignores it. (Not `emulator`: that's
+    # the Android TV emulator suite's, which conftest.py skips without BEAM_EMULATOR=1.)
     import pytest
-    mark = pytest.mark.emulator
+    mark = pytest.mark.tv_emulator
 except ImportError:
     def mark(cls):
         return cls

@@ -18,15 +18,23 @@
 #   beam tv off --in <time>     a sleep timer: turn the TV off in 90s, 45m, 1h30m or N minutes,
 #                               even after the terminal closes (a new one replaces it)
 #   beam tv off --cancel        stop the TV's sleep timer
+#   beam apps [--json] [--refresh]
+#                               your favourite apps (BEAM_APPS) and which of them this TV can open
 #   beam sonos <soco-cli args>  Sonos control, e.g. beam sonos volume 30
 #   beam vol [N|up|down]        volume: the TV's speaker, or the Sonos linked to it
 #   beam mute | unmute
 #   beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
 #   beam cast pause|resume|toggle|next|prev|jump <n>|restart|stop|status|quit|...
 #                               control what's being cast and its queue (all: beam cast --help)
+#   beam cast --library <id>... play from a Jellyfin or Plex library (ids from beam library)
 #   beam seek <secs|H:MM:SS>    jump to a point in what's being cast
 #   beam videos                 recent videos to cast, as JSON (for the bar widget)
 #   beam gui                    open the caster window (library, queue, links)
+#   beam library add <jellyfin|plex> <url>
+#                               set up a Jellyfin or Plex server to cast from (signs in once)
+#   beam library search <query> [--json]
+#                               find movies and episodes there, to play with beam cast --library
+#   beam library recent [--json]  what was added last; beam library list, remove <name>
 #   beam screen [on|off|toggle|extend|mirror|audio|headless|status|pair]
 #                               the TV as a wireless 4K extra screen, or mirroring this one (Sunshine + Moonlight)
 #   beam headless [on|off|toggle]
@@ -53,6 +61,7 @@
 #   BEAM_TV_desk="cec auto"                     a TV this computer is plugged into (HDMI-CEC, Linux)
 #   BEAM_SONOS_arc=192.168.1.40                 a Sonos speaker
 #   BEAM_VIDEO_DIRS=a:b   where `beam videos` looks (default ~/Videos:~/Downloads:~/Movies)
+#   BEAM_APPS="Netflix, YouTube, Shahid, Plex"   the remotes' app buttons (beam apps)
 # Pairing keys are in ~/.config/beam/keys/, readable only by you.
 set -euo pipefail
 if ((BASH_VERSINFO[0] < 4)); then
@@ -160,7 +169,7 @@ dlna_tv() {
 # what's playing and the queue. The command always wins, so a stray file called `pause`
 # can't replace the queue; cast a video called `next` as ./next.
 cast_cmd() {
-  [[ $# -ge 1 ]] || die "usage: beam cast <file|dir|url>...  or  beam cast pause|next|status|...  (beam cast --help)"
+  [[ $# -ge 1 ]] || die "usage: beam cast <file|dir|url>... | --library <id>...  or  beam cast pause|next|status|...  (beam cast --help)"
   if [[ $1 == @(pause|resume|toggle|seek|next|prev|jump|restart|remove|move|clear|stop|status|quit|-h|--help|help) ]]; then
     cast "$@"
   else
@@ -488,7 +497,10 @@ status_json() {
   { "$PYTHON" -B "$SHARE/sleep.py" status --json >"$tmp/sleep" 2>/dev/null || echo '{}' >"$tmp/sleep"; } &
   wait
   field() { sed -n "s/^$1: *//p" "$tmp/tv" | head -1 | sed 's/ *$//'; }
-  local tvvol screen_json sleep_json; tvvol="$(field volume)"
+  local tvvol screen_json sleep_json app_name; tvvol="$(field volume)"
+  # What to call the app on screen, the same in every remote
+  app_name="$("$PYTHON" -B "$SHARE/tvapps.py" name "$(field app)" 2>/dev/null)" || app_name='{}'
+  [[ -n $app_name ]] || app_name='{}'
   screen_json="$(cat "$tmp/screen")"
   [[ -n $screen_json ]] || screen_json='{}'
   sleep_json="$(cat "$tmp/sleep")"
@@ -501,11 +513,13 @@ status_json() {
     --arg tvvol "${tvvol%% *}" --arg tvmuted "$([[ $tvvol == *muted* ]] && echo 1)" \
     --arg vol "$(tr -d '[:space:]' <"$tmp/vol")" --arg mute "$(tr -d '[:space:]' <"$tmp/mute")" \
     --arg play "$(tr -d '[:space:]' <"$tmp/play")" --arg sonos "$SONOS" \
-    --arg scenes "$(scene_list)" --argjson screen "$screen_json" --argjson sleep "$sleep_json" --arg configured "$CONFIGURED" '
+    --arg scenes "$(scene_list)" --argjson screen "$screen_json" --argjson sleep "$sleep_json" --arg configured "$CONFIGURED" \
+    --argjson appname "$app_name" '
     def num: if test("^[0-9]+$") then tonumber else null end;
     {
       tv: {
         id: $id, backend: $backend, reachable: ($rc == "0"), power: $power, app: $app, name: $name,
+        app_name: ($appname.name // ""), app_builtin: ($appname.builtin // ""),
         on: ($rc == "0" and ($power | ascii_downcase | test("standby|suspend|off$") | not)),
         volume: ($tvvol | num), muted: ($tvmuted == "1"),
         sleep_at: ($sleep[$id].sleep_at // null), sleep_in: ($sleep[$id].sleep_in // null)
@@ -733,6 +747,7 @@ main() {
                "$TV" "$@"
                [[ -n ${BEAM_SLEEP_FIRING:-} ]] || "$PYTHON" -B "$SHARE/sleep.py" cancel "$BEAM_TV" >/dev/null 2>&1 || true
              else "$TV" "$@"; fi ;;
+    apps)    "$PYTHON" -B "$SHARE/tvapps.py" apps "$@" ;;
     sonos)   require_sonos; sonos "$SONOS" "$@" ;;
     vol|volume)
       if [[ -z $SONOS ]]; then "$TV" vol "$@"; return; fi
@@ -749,6 +764,7 @@ main() {
     seek)    [[ $# -eq 1 ]] || die "usage: beam seek <secs|H:MM:SS>"
              cast seek "$1" ;;
     videos)  videos_json ;;
+    library) exec "$PYTHON" -B "$SHARE/library.py" "$@" ;;
     gui)     omarchy-shell eyad.beam caster ;;
     screen)  [[ $OSTYPE == linux* ]] || die "beam screen needs Linux (Hyprland, Sunshine and Moonlight)"
              tv-screen "$@" ;;

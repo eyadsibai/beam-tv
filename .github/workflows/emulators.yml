@@ -38,7 +38,7 @@ jobs:
       - name: Beam against them
         env:
           BEAM_EMU_REQUIRE: "1"
-        run: scripts/tv-emulator run python3 -B -m unittest discover -s tests/emulator -v
+        run: scripts/tv-emulator run python3 -B -m unittest -v tests/emulator/test_dlna_renderer.py tests/emulator/test_lg_sim.py tests/emulator/test_samsung_sim.py
 
       - name: Logs
         if: failure()
