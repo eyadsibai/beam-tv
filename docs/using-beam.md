@@ -131,7 +131,7 @@ An Android TV works without anything extra: power, keys, apps, typing and YouTub
 | What's playing in any app that says (YouTube, Netflix, Plex, Spotify, ...): title, state and position | `beam tv playing`, `beam status`, the remote's playbar |
 | Jumping in what's playing | `beam tv seek +60`, `beam tv seek 42:00` |
 | Typing into a field the remote's keyboard misses | `beam tv type --adb "text"` (it falls back by itself) |
-| Moonlight straight into the stream | `beam screen` ([wireless screen](wireless-screen.md#android-tv)) |
+| Moonlight straight into the stream | `beam screen` ([wireless screen](wireless-screen.md#by-hand-android-tv)) |
 | Stopping an app | `beam tv close netflix` |
 
 To turn it on:
@@ -287,7 +287,7 @@ claude mcp add beam -- beam mcp
 | Sound | `beam vol`, `beam mute`: the TV's speaker, or the Sonos linked to it |
 | Seeing the TV | `beam tv shot` saves a screenshot, `beam tv peek` follows the screen in a window (LG, and Android TV with [network debugging](#android-tv-network-debugging-adb)) |
 | What's playing | `beam tv playing`, `beam tv seek` (Android TV with network debugging; on LG, YouTube's position shows in the remote) |
-| The wireless screen | `beam screen extend` or `mirror`, `beam screen off` (Linux, and an LG or Android TV; [setup](wireless-screen.md#the-tv-as-a-wireless-screen)) |
+| The wireless screen | `beam screen extend` or `mirror`, `beam screen off` (Linux, and an LG or Android TV; `beam screen setup` checks and pairs; [setup](wireless-screen.md#the-tv-as-a-wireless-screen)) |
 | Scenes | `beam movie` runs `~/.config/beam/scenes/movie`; `beam scenes` lists them |
 | Media keys | `beam mpris` puts the TV in your desktop's media keys and player widget (Linux) |
 | Phones | `beam web` serves a remote page to phones and tablets on your Wi-Fi ([more](#from-your-phone)) |

@@ -37,9 +37,11 @@
 #   beam library search <query> [--json]
 #                               find movies and episodes there, to play with beam cast --library
 #   beam library recent [--json]  what was added last; beam library list, remove <name>
-#   beam screen [on|off|toggle|extend|mirror|audio|headless|status|pair]
+#   beam screen [on|off|toggle|extend|mirror|audio|headless|status|setup|pair]
 #                               an LG or Android TV as a wireless 4K extra screen, or mirroring
 #                               this one (Sunshine + Moonlight)
+#   beam screen setup           the screen's one-time setup, guided: checks each piece, says
+#                               what's next, pairs (beam screen pair: type the TV's PIN here)
 #   beam headless [on|off|toggle]
 #                               toggle just the virtual Hyprland `TV` monitor
 #   beam devmode [renew|status|fetch|set <tok>|gui]

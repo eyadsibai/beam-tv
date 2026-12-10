@@ -27,7 +27,7 @@ _beam_cast_cmds="play add pause resume toggle seek next prev jump restart remove
   watch videos thumbs quit"
 # beam cast takes these, or files
 _beam_beam_cast_cmds="play add pause resume toggle seek next prev jump restart remove move clear stop status quit"
-_beam_screen_cmds="on off toggle extend mirror audio headless status pair"
+_beam_screen_cmds="on off toggle extend mirror audio headless status setup pair"
 _beam_screen_opts="--extend --mirror --audio --no-audio --mode --pos --scale"
 _beam_dlna_cmds="cast seek state volume mute"
 _beam_beam_dlna_cmds="status host vol volume mute unmute cast"  # beam tv, on a casting-only TV
@@ -134,6 +134,7 @@ _beam_tool() {
         headless) # [on|off|toggle] and --mode/--pos/--scale, in any order
           if [[ $_beam_cur == -* ]]; then _beam_reply "--mode --pos --scale"; else _beam_reply "on off toggle"; fi ;;
         status) _beam_reply "--json" ;;
+        pair) ((n == 1)) && _beam_reply "--web" ;;
         on|extend|mirror|toggle|-*) _beam_reply "$_beam_screen_opts" ;;
       esac ;;
     dlna) # dlna <command> <host> ...: no file names for the host

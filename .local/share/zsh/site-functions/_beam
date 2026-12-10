@@ -107,7 +107,7 @@ _beam_tool() {
         'mirror:the TV shows this screen' 'off:stop and put the TV back'
         'toggle:off when active, on otherwise' 'audio:audio on the TV or this machine'
         'headless:just the virtual TV monitor' 'status:off, extend or mirror'
-        "pair:open Sunshine's pairing page") ;;
+        'setup:the one-time setup, guided' "pair:pair Moonlight: type the TV's PIN here") ;;
     dlna)
       cmds=('cast:serve a video file and play it on the TV' 'seek:jump to a point'
         "state:the TV's player state" 'volume:show or set the volume' 'mute:mute on or off') ;;
@@ -150,6 +150,7 @@ _beam_tool() {
       if [[ $PREFIX == -* ]]; then compadd -- --transcode --no-subs --folder --library --stdin; else _files; fi ;;
     cast:status|tv-screen:status) compadd -- --json ;;
     tv-screen:audio) (( n == 1 )) && compadd tv local toggle ;;
+    tv-screen:pair) (( n == 1 )) && compadd -- --web ;;
     tv-screen:headless) # [on|off|toggle] and --mode/--pos/--scale, in any order
       if [[ $PREFIX == -* || $words[CURRENT-1] == --(mode|pos|scale) ]]; then
         _arguments -s '*: :' ${screen_opts[5,7]}
