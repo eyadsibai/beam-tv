@@ -127,6 +127,8 @@ class Client:
             self.err_reader.join(timeout=5)
             self.stderr = b"".join(self.err).decode(errors="replace")
             self.p.stdout.close()
+            if not self.err_reader.is_alive():
+                self.p.stderr.close()
 
 
 class Scratch(unittest.TestCase):
@@ -690,7 +692,7 @@ class RealBeamTests(Scratch):
         r = c.call("cast", {"source": str(video), "tv": "bedroom"})
         self.assertFalse(r["isError"], r)
         self.assertEqual(self.tool_log.read_text().splitlines(),
-                         ["bedroom lgtv on", f"bedroom cast play {video}"])
+                         ["bedroom lgtv on", f"bedroom cast play {os.path.realpath(video)}"])
 
     def test_beam_mcp_help_and_dispatch(self):
         out = subprocess.run([str(self.beam), "mcp", "--help"], capture_output=True, text=True, timeout=60,
