@@ -2153,6 +2153,13 @@ class DiscoverTests(unittest.TestCase):
         self.assertEqual((d1["name"], d1["av_transport"]), ("LG webOS TV OLED83C1PVA", True))
         self.assertEqual(d2["name"], "Living Room")
 
+    def test_describe_undoes_xml_escapes(self):
+        xml = ("<root><device><friendlyName>Tom &amp; Jerry&#39;s &lt;Den&gt; TV</friendlyName>"
+               "<manufacturer>A &amp; B</manufacturer><modelName>X&lt;1&gt;</modelName></device></root>")
+        with mock.patch.object(discover._opener, "open", side_effect=[self.reply(xml)]):
+            d = discover.describe("http://x/1", "x")
+        self.assertEqual((d["name"], d["manufacturer"], d["model"]), ("Tom & Jerry's <Den> TV", "A & B", "X<1>"))
+
     def test_describe_only_fetches_from_the_device_that_answered(self):
         xml = "<root><friendlyName>TV</friendlyName></root>"
         with mock.patch.object(discover._opener, "open", return_value=self.reply(xml)) as opened:

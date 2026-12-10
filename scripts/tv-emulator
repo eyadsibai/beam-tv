@@ -1,0 +1,333 @@
+#!/usr/bin/env bash
+# tv-emulator — TVs to test Beam against, in a private network of their own (Linux only).
+#
+#   scripts/tv-emulator <dlna|lg|samsung|all> start|stop|status
+#   scripts/tv-emulator status              what's running
+#   scripts/tv-emulator stop                stop everything and remove the network
+#   scripts/tv-emulator run [--] CMD...     run a command inside that network (the tests do)
+#   scripts/tv-emulator env                 the addresses, as shell assignments
+#
+# The devices:
+#   dlna     a real UPnP MediaRenderer, gmrender-resurrect, playing into GStreamer fakesinks
+#            at real speed (so positions, pause and seek behave as on a TV)        192.0.2.10
+#   lg       a simulator of LG webOS's SSAP WebSocket API (tests/sim/lgtv_sim.py)  192.0.2.20
+#   samsung  a simulator of Samsung Tizen's remote WebSocket and REST API, with the
+#            DLNA volume Samsung TVs answer (tests/sim/samsungtv_sim.py)          192.0.2.30
+#
+# The network: an unprivileged user and network namespace (`unshare`, no root), holding
+# only loopback and dummy interfaces on 192.0.2.0/24 (TEST-NET-1, which no real network
+# uses). This computer is 192.0.2.1 there. Nothing in it can reach your LAN or the
+# internet, so a test can't touch a real TV, and discovery, SSDP and Wake-on-LAN work as
+# on a home network. gmrender-resurrect (libupnp) refuses the loopback interface, which
+# is why this isn't just 127.0.0.1.
+#
+# Needs: unshare, nsenter and flock (util-linux 2.38+), ip (iproute2), python3; uv and
+# openssl for the simulators; and for dlna gmediarender on PATH, or Nix (it's built from
+# nixpkgs then; ~880 MB with GStreamer). Ubuntu 24.04 restricts unprivileged user
+# namespaces; allow them with
+#   sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+# State and logs: $BEAM_EMULATOR_DIR (default $XDG_RUNTIME_DIR/beam-tv-emulator-UID).
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+DIR="${BEAM_EMULATOR_DIR:-${XDG_RUNTIME_DIR:-/tmp}/beam-tv-emulator-$(id -u)}"
+NET=192.0.2
+COMPUTER=$NET.1 DLNA_IP=$NET.10 LG_IP=$NET.20 SAMSUNG_IP=$NET.30
+KINDS=(dlna lg samsung)
+
+die() { echo "tv-emulator: $*" >&2; exit 1; }
+
+usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0"; }
+
+# The state folder is ours alone: not a link, not someone else's (in /tmp, anyone could make it first)
+own_dir() {
+  [[ -L $DIR ]] && die "$DIR is a symbolic link; refusing to use it"
+  mkdir -p "$DIR" || die "can't create $DIR"
+  [[ -O $DIR && ! -L $DIR ]] || die "$DIR isn't owned by you; refusing to use it"
+  chmod 700 "$DIR"
+}
+
+# Pid files record who a process is, not just its number: "PID START NETNS", its start
+# time (field 22 of /proc/PID/stat, which a reused number doesn't share) and the network
+# namespace it's in. A process counts only while all three still match and that namespace
+# isn't ours, so a stale file never makes `run` enter, or `stop` kill, anything else.
+start_time() { # start_time <pid>
+  local stat
+  stat="$(cat "/proc/$1/stat" 2>/dev/null)" || return 1
+  local -a f
+  read -ra f <<<"${stat##*) }"   # after the command name, which may hold spaces
+  [[ -n ${f[19]:-} ]] && echo "${f[19]}"
+}
+
+net_of() { readlink "/proc/$1/ns/net" 2>/dev/null; }
+
+record() { # record <file> <pid> <netns>
+  local t
+  t="$(start_time "$2")" || return 1
+  printf '%s %s %s\n' "$2" "$t" "$3" > "$1"
+}
+
+recorded() { # recorded <file>: prints the pid while it's still the process recorded there
+  local pid t ns now
+  [[ -f $1 ]] || return 1
+  read -r pid t ns < "$1" || return 1
+  [[ $pid =~ ^[0-9]+$ && -n $t && -n $ns ]] || return 1
+  now="$(start_time "$pid")" || return 1
+  [[ $now == "$t" && "$(net_of "$pid")" == "$ns" && $ns != "$(net_of self)" ]] || return 1
+  echo "$pid"
+}
+
+dev_alive() { recorded "$DIR/$1.pid" >/dev/null; }
+
+# The namespace's holder: the recorded `sleep infinity`
+ns_pid() {
+  local pid
+  pid="$(recorded "$DIR/ns.pid")" || return 1
+  [[ "$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)" == "sleep infinity " ]] || return 1
+  echo "$pid"
+}
+
+# One start or stop at a time: two at once would each make a namespace and overwrite
+# the other's pid files. The devices and the holder don't inherit the lock (9>&-).
+lock() {
+  own_dir
+  command -v flock >/dev/null || die "start and stop need flock (util-linux)"
+  exec 9>>"$DIR/lock"
+  flock -w "${TV_EMULATOR_LOCK_WAIT:-300}" 9 || die "another tv-emulator start or stop is running"
+}
+
+# A command inside the network, as this same user (the namespace maps our uid to itself)
+inside() {
+  local pid
+  pid="$(ns_pid)" || die "not running; start a device first (scripts/tv-emulator dlna start)"
+  nsenter --target "$pid" --user --net --preserve-credentials -- "$@"
+}
+
+ns_start() {
+  if ns_pid >/dev/null; then return; fi
+  own_dir
+  [[ $(uname -s) == Linux ]] || die "needs Linux (network namespaces)"
+  { command -v unshare && command -v nsenter; } >/dev/null || die "needs unshare and nsenter (util-linux)"
+  command -v ip >/dev/null || die "needs ip (iproute2)"
+  # A previous run's log says "ready" too: gone, so the wait below can't read it as this one's
+  rm -f "$DIR/ns.log"
+  # The setup runs with the namespace's capabilities (--keep-caps), then waits there for
+  # good; its pid is how everything else finds the namespace.
+  # shellcheck disable=SC2016 # the script runs in that sh, which expands it
+  unshare --user --map-current-user --keep-caps --net -- sh -euc '
+    ip link set lo up
+    ip link add lan0 type dummy
+    ip addr add "$1.1/24" dev lan0
+    ip link set lan0 up multicast on
+    ip route add 239.0.0.0/8 dev lan0             # SSDP multicast
+    ip route add 255.255.255.255/32 dev lan0      # Wake-on-LAN broadcast
+    for dev in dlna0:10 lg0:20 sam0:30; do
+      ip link add "${dev%:*}" type dummy
+      ip addr add "$1.${dev#*:}/32" dev "${dev%:*}"
+      ip link set "${dev%:*}" up multicast on
+    done
+    echo 0 > /proc/sys/net/ipv4/ip_unprivileged_port_start   # this namespace only: WoL is port 9
+    echo ready
+    exec sleep infinity' sh "$NET" > "$DIR/ns.log" 2>&1 9>&- &
+  local holder=$!
+  # "ready" comes just before the exec, so the holder may still be sh for a moment:
+  # keep polling until it's the sleep, it exits, or time runs out
+  for _ in $(seq 50); do
+    if grep -q ready "$DIR/ns.log" 2>/dev/null \
+       && record "$DIR/ns.pid" "$holder" "$(net_of "$holder")" && ns_pid >/dev/null; then
+      return
+    fi
+    kill -0 "$holder" 2>/dev/null || break
+    sleep 0.1
+  done
+  cat "$DIR/ns.log" >&2
+  kill "$holder" 2>/dev/null || true
+  rm -f "$DIR/ns.pid"
+  die "couldn't create the network namespace (on Ubuntu: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0)"
+}
+
+ns_stop() {
+  local pid
+  if pid="$(ns_pid)"; then kill "$pid" 2>/dev/null || true; fi
+  rm -f "$DIR/ns.pid"
+}
+
+gmediarender_bin() {
+  if [[ -n ${GMEDIARENDER:-} ]]; then echo "$GMEDIARENDER"; return; fi
+  if command -v gmediarender >/dev/null; then command -v gmediarender; return; fi
+  command -v nix >/dev/null || die "dlna needs gmediarender (gmrender-resurrect: apt install gmediarender) or Nix"
+  echo "building gmrender-resurrect from nixpkgs (the first time downloads ~880 MB with GStreamer)..." >&2
+  local out
+  out="$(nix --extra-experimental-features 'nix-command flakes' build --no-link --print-out-paths \
+           --inputs-from "$ROOT" nixpkgs#gmrender-resurrect)" || die "couldn't build gmrender-resurrect"
+  echo "$out/bin/gmediarender"
+}
+
+# The simulators are uv scripts; fetch their libraries (and those of lgtv and samsungtv,
+# which the tests run) out here, since nothing inside the namespace reaches the internet.
+warm_uv() {
+  command -v uv >/dev/null || die "needs uv (https://docs.astral.sh/uv/)"
+  uv run -q --script "$ROOT/tests/sim/$1" --help >/dev/null || die "couldn't fetch $1's libraries"
+  uv run -q --script "$ROOT/.local/bin/$2" --help >/dev/null || die "couldn't fetch $2's libraries"
+}
+
+wait_port() { # wait_port <ip> <tcp port>
+  local i
+  for i in $(seq 100); do
+    if inside python3 -c 'import socket,sys; socket.create_connection((sys.argv[1], int(sys.argv[2])), 0.5).close()' \
+         "$1" "$2" 2>/dev/null; then return 0; fi
+    ((i % 10)) || dev_alive "$3" || return 1
+    sleep 0.2
+  done
+  return 1
+}
+
+# start and stop run as `each`'s `"$verb" "$kind" || rc=1`, where bash ignores set -e:
+# every step that can fail there says so itself (|| die, || exit).
+start() { # start <kind>
+  local kind=$1 cmd
+  if dev_alive "$kind"; then echo "$kind: already running"; return; fi
+  case $kind in
+    dlna)
+      local bin; bin="$(gmediarender_bin)" || exit 1   # it has said why
+      ns_start
+      # fakesink sync=true plays at real speed (a plain fakesink finishes a video at once)
+      cmd=("$bin" -I dlna0 -p 49494 -f "Beam Test Renderer" -u "beam-test-renderer-0001"
+           --gstout-audiopipe "fakesink sync=true" --gstout-videopipe "fakesink sync=true"
+           --logfile stdout) ;;
+    lg)
+      warm_uv lgtv_sim.py lgtv
+      ns_start
+      cmd=(env UV_OFFLINE=1 uv run -q --script "$ROOT/tests/sim/lgtv_sim.py" --host "$LG_IP" --join "$COMPUTER" --wol) ;;
+    samsung)
+      warm_uv samsungtv_sim.py samsungtv
+      ns_start
+      cmd=(env UV_OFFLINE=1 uv run -q --script "$ROOT/tests/sim/samsungtv_sim.py" --host "$SAMSUNG_IP" --join "$COMPUTER" --wol) ;;
+    *) die "no device called $kind (dlna, lg, samsung)" ;;
+  esac
+  own_dir
+  # The pid file must name the device itself, inside the namespace: the subshell execs
+  # nsenter, which execs the device, so $! is that process whatever bash optimizes
+  local holder
+  holder="$(ns_pid)" || die "the network namespace went away"
+  (exec nsenter --target "$holder" --user --net --preserve-credentials -- "${cmd[@]}") > "$DIR/$kind.log" 2>&1 9>&- &
+  local dev=$!
+  if ! record "$DIR/$kind.pid" "$dev" "$(net_of "$holder")"; then
+    # It exited, or its pid file couldn't be written (a full disk): then nothing could
+    # find it to stop it later, so it goes now, with what uv started
+    kill_tree "$dev"
+    wait "$dev" 2>/dev/null || true
+    rm -f "$DIR/$kind.pid"
+    die "couldn't start $kind or record its pid (log: $DIR/$kind.log)"
+  fi
+  local ip port
+  case $kind in dlna) ip=$DLNA_IP port=49494 ;; lg) ip=$LG_IP port=3001 ;; samsung) ip=$SAMSUNG_IP port=8002 ;; esac
+  if ! wait_port "$ip" "$port" "$kind"; then
+    tail -20 "$DIR/$kind.log" >&2
+    stop "$kind" >/dev/null
+    die "$kind didn't start (log above)"
+  fi
+  echo "$kind: running at $ip (log: $DIR/$kind.log)"
+}
+
+# A device and what it started (uv runs the simulators as its child): TERM, then KILL
+# whatever is left, so nothing outlives it and keeps the namespace up
+kill_tree() { # kill_tree <pid>
+  local -a procs
+  mapfile -t procs < <(echo "$1"; pgrep -P "$1")
+  kill -TERM "${procs[@]}" 2>/dev/null || true
+  local p left
+  for _ in $(seq 30); do
+    left=0
+    for p in "${procs[@]}"; do kill -0 "$p" 2>/dev/null && left=1; done
+    ((left)) || break
+    sleep 0.1
+  done
+  kill -KILL "${procs[@]}" 2>/dev/null || true
+}
+
+stop() { # stop <kind>
+  local kind=$1 pid
+  case $kind in dlna|lg|samsung) ;; *) die "no device called $kind (dlna, lg, samsung)" ;; esac
+  if pid="$(recorded "$DIR/$kind.pid")"; then
+    kill_tree "$pid"
+    echo "$kind: stopped"
+  else
+    echo "$kind: not running"
+  fi
+  rm -f "$DIR/$kind.pid"
+  # The namespace goes with the last device
+  local k
+  for k in "${KINDS[@]}"; do dev_alive "$k" && return; done
+  ns_stop
+}
+
+status() { # status <kind>
+  local ip
+  case $1 in dlna) ip=$DLNA_IP ;; lg) ip=$LG_IP ;; samsung) ip=$SAMSUNG_IP ;; *) die "no device called $1" ;; esac
+  if dev_alive "$1"; then echo "$1: running at $ip"; else echo "$1: stopped"; return 1; fi
+}
+
+each() { # each <verb> <kind|all>
+  local verb=$1 kind=$2 rc=0
+  if [[ $kind == all && $verb == start ]]; then
+    start_all
+    return
+  fi
+  if [[ $kind == all ]]; then
+    for kind in "${KINDS[@]}"; do "$verb" "$kind" || rc=1; done
+    return $rc
+  fi
+  "$verb" "$kind"
+}
+
+# All or nothing: each start runs in a subshell, since a failing step exits (die), and if
+# one fails, the devices this call started stop again. Ones already running stay.
+start_all() {
+  local kind k
+  local -a started=()
+  for kind in "${KINDS[@]}"; do
+    if dev_alive "$kind"; then echo "$kind: already running"; continue; fi
+    if (start "$kind"); then
+      started+=("$kind")
+    else
+      for k in "${started[@]}"; do stop "$k" >/dev/null; done
+      ((${#started[@]})) && echo "tv-emulator: stopped what this start began: ${started[*]}" >&2
+      # and the namespace, once nothing is left in it
+      for k in "${KINDS[@]}"; do dev_alive "$k" && return 1; done
+      if ns_pid >/dev/null; then ns_stop; fi
+      return 1
+    fi
+  done
+}
+
+env_lines() {
+  printf 'BEAM_EMU_COMPUTER=%s\nBEAM_EMU_DLNA=%s\nBEAM_EMU_LG=%s\nBEAM_EMU_SAMSUNG=%s\n' \
+    "$COMPUTER" "$DLNA_IP" "$LG_IP" "$SAMSUNG_IP"
+}
+
+case "${1:-}" in
+  ""|-h|--help|help) usage ;;
+  env) env_lines ;;
+  run)
+    shift
+    [[ ${1:-} != -- ]] || shift
+    (($#)) || die "usage: scripts/tv-emulator run [--] CMD..."
+    # UV_OFFLINE: uv finds the libraries warm_uv fetched instead of trying the internet
+    mapfile -t vars < <(env_lines)
+    inside env BEAM_LIVINGROOM=1 BEAM_EMULATOR_DIR="$DIR" UV_OFFLINE=1 "${vars[@]}" "$@" ;;
+  status)
+    if (($# == 1)); then each status all || true; exit 0; fi
+    each status "$2" ;;
+  stop)
+    lock
+    if (($# == 1)); then each stop all; ns_stop; exit 0; fi
+    each stop "$2" ;;
+  dlna|lg|samsung|all)
+    case "${2:-}" in
+      start|stop) lock; each "$2" "$1" ;;
+      status) each status "$1" ;;
+      *) die "usage: scripts/tv-emulator $1 start|stop|status" ;;
+    esac ;;
+  *) die "unknown command ${1}; see: scripts/tv-emulator --help" ;;
+esac
