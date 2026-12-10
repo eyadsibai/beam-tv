@@ -90,6 +90,9 @@ class DoctorTests(unittest.TestCase):
         self.write('BEAM_TV=emulator\nBEAM_TV_emulator="androidtv 127.0.0.1 api_port=16466 pair_port=16467"\n')
         self.open_ports |= {("127.0.0.1", 16466)}
         self.assertEqual(self.status("tv emulator", "answers"), doctor.OK)
+        # a port that isn't one falls back to the usual 6466 instead of crashing
+        self.assertEqual(doctor.tv_ports({"kind": "androidtv", "api_port": "²"}), (6466,))
+        self.assertEqual(doctor.tv_ports({"kind": "androidtv", "api_port": "70000"}), (6466,))
 
     def test_no_tv_set_up(self):
         r = doctor.doctor()

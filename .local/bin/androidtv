@@ -43,6 +43,7 @@ import json
 import logging
 import os
 import pathlib
+import re
 import sys
 
 sys.dont_write_bytecode = True
@@ -152,7 +153,7 @@ def ports(h):
         v = conf.get(k)
         if v is None:
             continue
-        if not v.isdigit() or not 0 < int(v) < 65536:
+        if not re.fullmatch(r"[0-9]{1,5}", v) or not 0 < int(v) < 65536:
             die(f"{k}={v} in the config isn't a port number")
         out[k] = int(v)
     return out
@@ -337,6 +338,8 @@ async def cmd_on(args):
     conf = tvcommon.tv_conf("androidtv")
     try:
         async with TV() as tv:
+            if tv.r.is_on is None:  # POWER toggles: only press it knowing the TV is off
+                die("the TV didn't say whether it's on; try again")
             if not tv.r.is_on:
                 tv.power_toggle()
             print("on")
@@ -357,7 +360,7 @@ async def cmd_on(args):
 
 async def cmd_off(args):
     async with TV() as tv:
-        if tv.r.is_on:
+        if tv.r.is_on:  # True, not None: POWER toggles
             tv.power_toggle()
 
 
@@ -553,7 +556,7 @@ async def cmd_pipe(args):
                 elif cmd == "del":
                     for _ in range(max(1, int(rest or 1))):
                         tv.key("DEL")
-                elif cmd == "wake" and not tv.r.is_on:
+                elif cmd == "wake" and tv.r.is_on is False:  # POWER toggles
                     tv.power_toggle()
                 # move, click, scroll and seek: no pointer or playback position on Android TV
             except Exception as e:  # one bad line mustn't end the session

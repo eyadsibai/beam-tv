@@ -17,6 +17,7 @@ import ipaddress
 import json
 import os
 import pathlib
+import re
 import shutil
 import socket
 import subprocess
@@ -36,7 +37,7 @@ MARKS = {OK: "✓", WARN: "!", FAIL: "✗", SKIP: "-"}
 def tv_ports(tv):
     """The ports that answer for this TV: its kind's, or an Android TV's api_port= (an emulator)."""
     port = str(tv.get("api_port") or "")
-    if tv.get("kind") == "androidtv" and port.isdigit():
+    if tv.get("kind") == "androidtv" and re.fullmatch(r"[0-9]{1,5}", port) and 0 < int(port) < 65536:
         return (int(port),)
     return TV_PORTS.get(tv.get("kind"), ())
 

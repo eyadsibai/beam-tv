@@ -72,9 +72,9 @@ adb() { "$ADB" -s "$SERIAL" "$@"; }
 
 # Google's package catalogue: "url sha1" of the newest stable package `path` for this machine.
 catalogue_pick() { # catalogue_pick <catalogue url> <package path>
-  local xml; xml="$(curl -fsSL --retry 3 --max-time 60 "$1")" || die "couldn't fetch $1"
+  local xml; xml="$(curl -fsSL --proto =https --retry 3 --max-time 60 "$1")" || die "couldn't fetch $1"
   python3 -I -c '
-import platform, sys, xml.etree.ElementTree as ET
+import platform, re, sys, xml.etree.ElementTree as ET
 want, data = sys.argv[1], sys.stdin.read()
 host = {"Linux": "linux", "Darwin": "macosx"}.get(platform.system(), "")
 arch = {"x86_64": "x64", "AMD64": "x64", "arm64": "aarch64", "aarch64": "aarch64"}.get(platform.machine(), "")
@@ -95,7 +95,11 @@ for pkg in ET.fromstring(data).iter():
             continue
         if "host-arch" in a and a["host-arch"].text != arch:
             continue
-        cand = (ver, a["url"].text, a["checksum"].text, a["size"].text)
+        url, sha, size = a["url"].text.strip(), a["checksum"].text.strip(), a["size"].text.strip()
+        # a bare file name under dl.google.com, a SHA-1 and a size: nothing else is fetched
+        if not (re.fullmatch(r"[A-Za-z0-9._-]+\.zip", url) and re.fullmatch(r"[0-9a-f]{40}", sha) and size.isdigit()):
+            continue
+        cand = (ver, url, sha, size)
         if best is None or cand[0] > best[0]:
             best = cand
 if best is None:
@@ -111,7 +115,8 @@ fetch_unzip() { # fetch_unzip <url> <sha1> <size> <into dir> <name, for messages
   tmp="$CACHE/downloads/${tmp##*/}-${url##*/}"  # google-tv-x86_64-36_r04.zip, repository-emulator-...zip
   if [[ ! -f $tmp ]] || [[ "$(sha1sum "$tmp" | cut -d' ' -f1)" != "$sha" ]]; then
     say "downloading $name ($((size / 1048576)) MB) from ${url%/*}/"
-    curl -fL --retry 3 --progress-bar -o "$tmp.part" "$url" || die "download failed: $url"
+    curl -fL --proto =https --retry 3 --connect-timeout 30 --speed-limit 10000 --speed-time 120 \
+      --progress-bar -o "$tmp.part" "$url" || die "download failed: $url"
     mv "$tmp.part" "$tmp"
   fi
   [[ "$(sha1sum "$tmp" | cut -d' ' -f1)" == "$sha" ]] || { rm -f "$tmp"; die "$name: checksum mismatch, deleted; try again"; }
@@ -122,9 +127,11 @@ fetch_unzip() { # fetch_unzip <url> <sha1> <size> <into dir> <name, for messages
 # The emulator and adb from nixpkgs' androidenv, pinned to this repo's flake.lock. Unfree, so the
 # Android SDK licence is accepted for this build only.
 nix_tools() {
-  local rev expr out
-  rev="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["nodes"]["nixpkgs"]["locked"]["rev"])' "$ROOT/flake.lock")"
-  expr="let p = import (builtins.fetchTarball \"https://github.com/NixOS/nixpkgs/archive/$rev.tar.gz\") {
+  local rev hash expr out
+  read -r rev hash < <(python3 -I -c 'import json,sys; n = json.load(open(sys.argv[1]))["nodes"]["nixpkgs"]["locked"]; print(n["rev"], n["narHash"])' "$ROOT/flake.lock")
+  [[ $rev =~ ^[0-9a-f]{40}$ && $hash =~ ^sha256-[A-Za-z0-9+/=]+$ ]] || { say "odd nixpkgs entry in flake.lock"; return 1; }
+  # the tarball is checked against flake.lock's hash, like the flake's own nixpkgs
+  expr="let p = import (builtins.fetchTarball { url = \"https://github.com/NixOS/nixpkgs/archive/$rev.tar.gz\"; sha256 = \"$hash\"; }) {
       config = { allowUnfree = true; android_sdk.accept_license = true; }; };
       # only the emulator and adb: androidenv's ready-made androidPkgs pulls in 18 GB of system images
       sdk = p.androidenv.composeAndroidPackages { includeEmulator = true; includeSystemImages = false;
@@ -217,7 +224,10 @@ emulator_pid() {
   local pid
   [[ -f $PIDFILE ]] || return 1
   pid="$(<"$PIDFILE")"
-  [[ $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null && echo "$pid"
+  # a pid the system reused for something else isn't ours to stop
+  [[ $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null &&
+    [[ "$(ps -p "$pid" -o comm= 2>/dev/null)" == *emulator* || "$(ps -p "$pid" -o comm= 2>/dev/null)" == *qemu* ]] &&
+    echo "$pid"
 }
 
 booted() { [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; }
@@ -227,6 +237,10 @@ listening() {
   local hex; hex="$(printf '%04X' "$1")"
   adb shell cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk -v p=":$hex" '$2 ~ p"$" && $4 == "0A" {f=1} END {exit !f}'
 }
+
+remote_listening() { listening 6466 && listening 6467; }
+
+device_up() { [[ "$("$ADB" -s "$SERIAL" get-state 2>/dev/null)" == device ]]; }
 
 remote_version() {
   adb shell dumpsys package "$REMOTE_PKG" 2>/dev/null | tr -d '\r' | sed -n 's/^ *versionName=//p' | head -1
@@ -289,17 +303,22 @@ cmd_start() {
       export QEMU_AUDIO_DRV=none  # a sound card in the TV, no sound out of this machine
     fi
     say "booting $TAG API $API ($ABI); log in $LOG"
-    nohup "$EMULATOR" "${args[@]}" >"$LOG" 2>&1 </dev/null &
+    # its own session where there's setsid, so stop can end qemu and its helpers together
+    if command -v setsid >/dev/null 2>&1; then
+      setsid "$EMULATOR" "${args[@]}" >"$LOG" 2>&1 </dev/null &
+    else
+      nohup "$EMULATOR" "${args[@]}" >"$LOG" 2>&1 </dev/null &
+    fi
     echo $! >"$PIDFILE"
   fi
-  wait_for 300 "device" sh -c "'$ADB' -s '$SERIAL' get-state 2>/dev/null | grep -q device"
+  wait_for 300 "device" device_up
   wait_for "$BOOT_TIMEOUT" "finished boot" booted
   adb shell settings put global stay_on_while_plugged_in 7 >/dev/null 2>&1 || true
   if [[ -z "$(remote_version)" ]]; then
     adb logcat -d -s PackageManager 2>/dev/null | grep -i AtvRemoteService >&2 || true
     die "the Android TV Remote Service ($REMOTE_PKG) isn't installed in this image ($TAG API $API $ABI)"
   fi
-  wait_for 300 "remote service on ports 6466/6467" sh -c "'$0' _listening 6466 && '$0' _listening 6467"
+  wait_for 300 "remote service on ports 6466/6467" remote_listening
   forward
   say "ready: the Android TV Remote Service $(remote_version) answers on 127.0.0.1:$API_PORT and :$PAIR_PORT"
   config_line
@@ -312,6 +331,8 @@ cmd_stop() {
     for _ in $(seq 30); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
     if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null || true; sleep 2; fi
     if kill -0 "$pid" 2>/dev/null; then kill -9 "$pid" 2>/dev/null || true; fi
+    # what it started (netsimd, crash handlers): its session, when setsid gave it one
+    pkill -s "$pid" 2>/dev/null || true
     say "stopped"
   else
     say "not running"
@@ -357,6 +378,7 @@ sys.exit(1)
 }
 
 cmd_pair_code() {
+  [[ ${1:-30} =~ ^[0-9]{1,4}$ ]] || die "usage: android-tv-emulator pair-code [seconds]"
   local end=$((SECONDS + ${1:-30})) code opt
   while ((SECONDS < end)); do
     for opt in --windows ""; do
@@ -382,7 +404,6 @@ case "${1:-}" in
   pair-code) shift; cmd_pair_code "$@" ;;
   setup) ensure_tools; ensure_image; ensure_avd; say "ready in $CACHE" ;;
   adb) shift; adb "$@" ;;
-  _listening) listening "$2" ;;
   -h|--help|help|"") usage ;;
   *) usage >&2; exit 2 ;;
 esac

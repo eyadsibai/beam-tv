@@ -2165,6 +2165,16 @@ class AndroidTvTests(unittest.TestCase):
                 asyncio.run(fn(args))
             self.assertEqual(sleep.await_args_list[-1].args, (want,), fn.__name__)
 
+    def test_pipe_wakes_only_a_tv_known_to_be_off(self):
+        for on, want in ((False, ["POWER"]), (None, []), (True, [])):
+            fake = FakeAndroidRemote(on=on)
+            r, w = os.pipe()
+            os.write(w, b"wake\n")
+            os.close(w)
+            with os.fdopen(r, "rb") as stdin, mock.patch.object(androidtv_mod.sys, "stdin", stdin):
+                self.run_cmd(androidtv_mod.cmd_pipe, [], fake)
+            self.assertEqual(fake.keys, want, on)
+
     def test_power_goes_through_the_power_key(self):
         # Google's remote service ignores SLEEP and WAKEUP from a phone remote (found on the
         # Google TV emulator); POWER toggles, so it's only sent when the state needs changing
@@ -2178,6 +2188,13 @@ class AndroidTvTests(unittest.TestCase):
             self.run_cmd(androidtv_mod.cmd_on, [], on)
             self.run_cmd(androidtv_mod.cmd_on, [], off)
         self.assertEqual((on.keys, off.keys), ([], ["POWER"]))
+        # a TV that hasn't said whether it's on: POWER could turn it off, so nothing is pressed
+        unknown = FakeAndroidRemote(on=None)
+        self.run_cmd(androidtv_mod.cmd_off, [], unknown)
+        with mock.patch.dict(os.environ), self.assertRaises(SystemExit):
+            os.environ.pop("ANDROIDTV_HOST", None)
+            self.run_cmd(androidtv_mod.cmd_on, [], unknown)
+        self.assertEqual(unknown.keys, [])
 
     def test_a_link_the_tv_refuses_fails(self):
         # the TV answers a launch it can't do with an error message, which androidtvremote2 logs
@@ -2202,9 +2219,12 @@ class AndroidTvTests(unittest.TestCase):
             self.assertEqual(androidtv_mod.ports("127.0.0.1"), {"api_port": 16466, "pair_port": 16467})
             # another address (ANDROIDTV_HOST, androidtv pair <ip>) is a real TV on the usual ports
             self.assertEqual(androidtv_mod.ports("192.0.2.30"), {"api_port": 6466, "pair_port": 6467})
-        with mock.patch.object(androidtv_mod.tvcommon, "tv_conf", return_value={"host": "h", "api_port": "x"}), \
-                self.assertRaises(SystemExit):
-            androidtv_mod.ports("h")
+        for bad in ("x", "0", "65536", "²", "６４６６", "-1", ""):
+            if bad == "":
+                continue  # an empty field is just not set
+            with mock.patch.object(androidtv_mod.tvcommon, "tv_conf", return_value={"host": "h", "api_port": bad}), \
+                    self.assertRaises(SystemExit, msg=bad):
+                androidtv_mod.ports("h")
         self.assertEqual(tvcommon.parse_tv("androidtv 127.0.0.1 api_port=16466")["api_port"], "16466")
 
     def test_unknown_key(self):

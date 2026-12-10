@@ -61,7 +61,11 @@ jobs:
           restore-keys: atv-emulator-downloads-
 
       - name: Start the emulator
-        run: scripts/android-tv-emulator start --headless
+        run: |
+          scripts/android-tv-emulator start --headless
+          # the TV's ports are reachable from this machine only
+          ss -Htln 'sport = :6466 or sport = :6467 or sport = :5584 or sport = :5585'
+          ! ss -Htln 'sport = :6466 or sport = :6467 or sport = :5584 or sport = :5585' | awk '{print $4}' | grep -vE '^(127\.0\.0\.1|\[::1\]):' || { echo "listening beyond loopback"; exit 1; }
 
       # Saved as soon as the downloads are there, so a failing test doesn't lose them
       - uses: actions/cache/save@v4
@@ -105,4 +109,8 @@ jobs:
 
       - name: Stop the emulator
         if: always()
-        run: scripts/android-tv-emulator stop
+        run: |
+          scripts/android-tv-emulator stop
+          # stop leaves nothing behind: no qemu, and nothing listening on the forwarded ports
+          ! pgrep -a -f 'qemu-system|emulator/(emulator|netsimd)' || { echo "left running"; exit 1; }
+          ! ss -Htln 'sport = :6466 or sport = :6467' | grep . || { echo "a port still open"; exit 1; }
