@@ -18,12 +18,25 @@ People only ever type `beam`. Underneath, it hands each job to a small tool, and
 | `androidtv` | Android TV and Google TV: pairing with the code on the TV, power, volume, keys, apps by name, links, YouTube, typing into search boxes, and a terminal remote. Uses the protocol Google's phone remote uses, so no developer mode or ADB |
 | `cectv` | HDMI-CEC, for the TV this computer is plugged into (Linux): power, volume, keys and switching the TV to this computer, through libcec's `cec-client`, with no network. One `cec-client` at a time holds the adapter (a lock in the runtime folder), and the remote lets it go between bursts of keys |
 | `cast` | A background DLNA caster: a queue that survives restarts, resume where you stopped, subtitles from `.srt` files or the video itself, web links through `yt-dlp`, and hardware 4K 10-bit HEVC transcoding (VA-API or NVENC, VideoToolbox on a Mac, with a CPU fallback) |
-| `dlna` | A small UPnP/DLNA client and HTTP Range server, with no dependencies |
+| `dlna` | A small UPnP/DLNA client and HTTP Range server, with no dependencies. Written in Go, in `beam-core`; its Python version (`.local/share/beam/dlna.py`) is the fallback without Go, and `cast` uses its functions |
 | `tv-screen` | The TV as a wireless screen, with Sunshine and Moonlight: **extend** (a 4K@60 extra Hyprland monitor with its own workspaces) or **mirror** (the TV shows your screen). Opens Moonlight on the TV straight into the stream, switches layouts live, routes the audio, and puts the TV back on what it was showing when you stop. [Setup](docs/wireless-screen.md) |
 | `eyad.beam` | The [Omarchy bar widget](docs/omarchy-and-mac.md#on-the-omarchy-bar), with a floating remote and a caster, plus a **TV** submenu in the Omarchy menu. In English and Arabic |
 | `Beam.app` | The [macOS menu-bar app](docs/omarchy-and-mac.md#on-a-mac-the-menu-bar-app): power, volume, scenes and the TV picker in the menu bar, and the same remote and caster windows |
 
 `beam tv` picks the tool from the kind of the current TV (`BEAM_TV_<name>="lg ..."`, `samsung`, `androidtv`, `dlna` or `cec`); `.local/share/beam/tvcommon.py` resolves names, kinds and settings for all of them. The Python tools declare their libraries in PEP 723 script headers, and `uv` fetches them on first run.
+
+## The Go core
+
+Beam is moving its TV tools to Go, one at a time ([the plan](https://github.com/eyadsibai/beam-tv/issues/81)), for fast starts and no Python libraries to fetch. `core/` is one Go module, standard library only:
+
+| Path | What it is |
+|---|---|
+| `core/cmd/beam-core` | One program for every ported tool, BusyBox style: run as `dlna` (a link, or `beam-core dlna ...`) it is `dlna`. A tool that isn't ported yet says so |
+| `core/internal/dlna` | `dlna` |
+| `core/internal/config` | Reads `~/.config/beam/config` and the learned file exactly as `tvcommon.py` does, the keys folder, and a `tvcommon` tool with `tvcommon.py`'s read-only commands |
+| `core/internal/py` | The bits of Python's behaviour the output depends on (`repr`, `str.lower`, `shlex.quote`, `json.dumps`, `urljoin`, how an `OSError` prints, ...), so the Go tools print the same bytes |
+
+`.local/bin/dlna` is a small sh script: it runs `beam-core` when it's built beside its real file, and the Python `dlna` otherwise (or with `BEAM_NO_CORE=1`). `install.sh` builds `beam-core` when Go (1.22 or newer) is installed; the Homebrew, AUR and Nix packages always do. To build it by hand: `cd core && go build -o ../.local/bin/beam-core ./cmd/beam-core`.
 
 ## Tests
 
@@ -33,4 +46,18 @@ python3 -B -m unittest discover -s tests -v
 
 CI also runs `shellcheck`, `ruff`, a QML syntax check, the checks `omarchy plugin validate` makes, a translation check, and an install/uninstall round-trip. The completion tests check every subcommand in each command's `--help` against the bash, fish and zsh completions, so a new subcommand needs adding to all three (they skip fish and zsh when those shells aren't installed; `tests/zsh_complete.zsh` drives zsh's completion on a pty). `cectv`'s tests run it against a stand-in `cec-client` (`tests/stubs/cec_client.py`) that prints what libcec's does and records what it's sent. The skill test checks that every command [the agent skill](skills/beam/SKILL.md) mentions is in its tool's `--help`.
 
-Before opening a PR, also run `uvx ruff check .local/bin/{androidtv,cast,cectv,dlna,lgtv,samsungtv} .local/share/beam tests`.
+Before opening a PR, also run `uvx ruff check .local/bin/{androidtv,cast,cectv,lgtv,samsungtv} .local/share/beam tests`, and for the Go core `cd core && gofmt -l . && go vet ./... && go test ./...` (`go test` checks the Python-compatible helpers against `python3` itself when it's installed).
+
+### Contract tests
+
+`tests/contract` holds the tests a tool must pass whatever language it's written in. Each runs the real command as a subprocess, in a scratch home (never your `~/.config/beam`), against a stub on 127.0.0.1, and checks stdout and stderr byte for byte, the exit code, and what the stub received. `dlna`'s stub renderer answers SSDP on 127.0.0.1:1900, so nothing reaches the LAN. The settings tests run `tvcommon.py`'s read-only commands over tricky config files.
+
+A tool moves to Go in two steps: first its contract tests, passing against the Python tool; then the Go port, which must pass the same suite unchanged. The suite runs against either:
+
+```sh
+python3 -B -m unittest discover -s tests/contract -v                  # the Python tools (also part of the full run)
+BEAM_IMPL=go python3 -B -m unittest discover -s tests/contract -v     # beam-core, built from core/ with go build
+BEAM_IMPL=go BEAM_CORE=path/to/beam-core python3 -B -m unittest discover -s tests/contract -v
+```
+
+CI runs both.

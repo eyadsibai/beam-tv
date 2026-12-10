@@ -20,18 +20,19 @@ Packages:
 
 - **Required:** `python3` ≥ 3.11, [`uv`](https://docs.astral.sh/uv/) and `jq`. Beam fetches its few Python libraries itself the first time it needs them, so there is nothing to `pip install`
 - **Casting:** `ffmpeg`, and `yt-dlp` for web links and YouTube search
+- **Building from source:** [Go](https://go.dev/dl/) 1.22 or newer, optional. `install.sh` uses it to build `beam-core`, the faster Go version of `dlna`; without Go, `dlna` runs its Python version. The packages (Homebrew, the AUR, Nix) build it for you
 - **Optional:** `soco-cli` (`sonos`, for `BEAM_SONOS`), `avahi` (finds an LG TV by itself; macOS does this with Bonjour), `sunshine` and Moonlight (for `beam screen`), `ufw` (only if you run a firewall; see `beam firewall`), `libcec` (`cec-client`, for [a TV over HDMI-CEC](#a-tv-over-hdmi-cec), Linux only)
 
 On Arch / Omarchy:
 
 ```sh
-sudo pacman -S --needed python uv jq ffmpeg yt-dlp avahi
+sudo pacman -S --needed python uv jq ffmpeg yt-dlp avahi go
 ```
 
 On macOS, [Homebrew](https://brew.sh) installs the required and casting packages for you (see [Install](../README.md#install)). Installing from source instead, `beam` needs a newer bash than the 3.2 macOS ships:
 
 ```sh
-brew install bash python uv jq ffmpeg yt-dlp
+brew install bash python uv jq ffmpeg yt-dlp go
 ```
 
 On a Mac, however you install, the first time Beam casts a video, macOS asks whether `python3` may accept incoming connections: allow it, or the TV can't fetch the file.
@@ -56,8 +57,9 @@ This is new and hasn't been tried on real hardware yet. [Tell us how it went](ht
 
 ## install.sh
 
-To update: `git pull && ./install.sh`. The commands update with the pull; running `install.sh` again refreshes the plugin.
+To update: `git pull && ./install.sh`. The commands update with the pull; running `install.sh` again refreshes the plugin and rebuilds `beam-core`.
 
+- With Go installed, it builds `beam-core` (Beam's Go core, in `core/`) into the checkout's `.local/bin`, where `dlna` finds it. Without Go it says so, and `dlna` runs its Python version. `BEAM_NO_CORE=1` skips the build, and makes `dlna` use Python even when `beam-core` is there.
 - It **never overwrites** a file that isn't already its own: it skips it and tells you. `./install.sh --force` replaces such files, keeping the old one as `<file>.bak`.
 - Running it again removes files that were deleted from the repo.
 - `./install.sh --dev` links the plugin's files instead of copying them, so your edits show up on the bar as you save (for working on the plugin).
