@@ -5,6 +5,7 @@ speaker.py is checked against a fake HEOS CLI (TCP) and a fake MusicCast (HTTP) 
 BEAM_SONOS config, so nothing here reaches a real speaker."""
 
 import http.server
+import io
 import json
 import os
 import pathlib
@@ -321,6 +322,13 @@ class MusicCastTests(unittest.TestCase):
 
 
 class SpeakerCliTests(unittest.TestCase):
+    def test_help_shows_the_command_syntax(self):
+        for argv in ([], ["--help"], ["heos", "192.0.2.5"], ["heos", "192.0.2.5", "zone=main"]):
+            with self.subTest(argv=argv), mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                self.assertEqual(speaker.main(argv), 2)
+                self.assertIn("python3 speaker.py KIND HOST", err.getvalue())
+                self.assertIn("mute [on|off]", err.getvalue())
+
     def test_bad_input_is_refused_before_any_connection(self):
         with mock.patch.object(speaker.socket, "create_connection") as connect, \
                 mock.patch.object(speaker._opener, "open") as fetch, mock.patch("sys.stderr"):
