@@ -171,7 +171,11 @@ start() { # start <kind>
     *) die "no device called $kind (dlna, lg, samsung)" ;;
   esac
   own_dir
-  inside "${cmd[@]}" > "$DIR/$kind.log" 2>&1 &
+  # The pid file must name the device itself, inside the namespace: the subshell execs
+  # nsenter, which execs the device, so $! is that process whatever bash optimizes
+  local holder
+  holder="$(ns_pid)" || die "the network namespace went away"
+  (exec nsenter --target "$holder" --user --net --preserve-credentials -- "${cmd[@]}") > "$DIR/$kind.log" 2>&1 &
   echo $! > "$DIR/$kind.pid"
   local ip port
   case $kind in dlna) ip=$DLNA_IP port=49494 ;; lg) ip=$LG_IP port=3001 ;; samsung) ip=$SAMSUNG_IP port=8002 ;; esac

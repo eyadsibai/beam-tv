@@ -9,12 +9,14 @@ so the ordinary test run never touches a network. Run them with:
     scripts/tv-emulator stop
 """
 import json
+import queue
 import os
 import pathlib
 import shutil
 import socket
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 import urllib.request
@@ -142,6 +144,37 @@ def wait_for(fn, timeout=20, every=0.3, what="the condition"):
             return last
         time.sleep(every)
     raise AssertionError(f"timed out after {timeout}s waiting for {what} (last: {last!r})")
+
+
+class Lines:
+    """A child's stdout, line by line, with a deadline: a reader thread feeds a queue, so a
+    child that goes quiet can't block a test past it. EOF ends the lines."""
+
+    def __init__(self, stream):
+        self.queue = queue.Queue()
+        self.seen = []
+        threading.Thread(target=self._read, args=(stream,), daemon=True).start()
+
+    def _read(self, stream):
+        for line in stream:
+            self.queue.put(line)
+        self.queue.put(None)
+
+    def until(self, pred, timeout):
+        """The first line pred accepts, or None at EOF or once timeout seconds have passed."""
+        end = time.monotonic() + timeout
+        while (left := end - time.monotonic()) > 0:
+            try:
+                line = self.queue.get(timeout=left)
+            except queue.Empty:
+                return None
+            if line is None:
+                self.queue.put(None)  # EOF stays EOF for the next call
+                return None
+            self.seen.append(line)
+            if pred(line):
+                return line
+        return None
 
 
 def make_clip(path, seconds, tone=440):

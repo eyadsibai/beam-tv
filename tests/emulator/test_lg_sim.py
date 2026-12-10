@@ -9,7 +9,6 @@ import json
 import os
 import subprocess
 import sys
-import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -146,22 +145,32 @@ class LGSimTest(unittest.TestCase):
         lr.wait_for(lambda: self.home.beam("wait-tv", "10").returncode == 0, what="beam wait-tv")
         self.lgtv("status", check=True)
 
+    def test_description_is_xml_whatever_the_name(self):
+        import urllib.request
+        import xml.etree.ElementTree as ET
+        try:
+            sim(name="Tom & Jerry's <Den> TV", model="OLED<55>&C1")
+            with urllib.request.urlopen(f"http://{lr.LG}:{PORT}/description.xml", timeout=5) as r:
+                root = ET.fromstring(r.read())
+            ns = {"u": "urn:schemas-upnp-org:device-1-0"}
+            self.assertEqual(root.find("u:device/u:friendlyName", ns).text, "Tom & Jerry's <Den> TV")
+            self.assertEqual(root.find("u:device/u:modelName", ns).text, "OLED<55>&C1")
+            found = json.loads(self.home.beam("discover", "--json", check=True).stdout)
+            self.assertIn("Tom & Jerry's <Den> TV", [d["name"] for d in found if d["ip"] == lr.LG])
+        finally:
+            sim(name="[LG] webOS TV OLED55C1PVA", model="OLED55C1PVA")
+
     def test_pipe_follows_the_tv_and_sends_input(self):
         p = subprocess.Popen(["lgtv", "pipe"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              text=True, env=self.home.env, cwd=self.home.dir)
         try:
-            seen = []
+            lines = lr.Lines(p.stdout)
 
             def until(pred):
-                deadline = time.monotonic() + 20
-                while time.monotonic() < deadline:
-                    line = p.stdout.readline()
-                    if not line:
-                        break
-                    seen.append(json.loads(line))
-                    if pred(seen[-1]):
-                        return seen[-1]
-                raise AssertionError(f"pipe said only {seen}; stderr: {p.stderr.read() if p.poll() is not None else ''}")
+                line = lines.until(lambda raw: pred(json.loads(raw)), 20)
+                if line is None:
+                    raise AssertionError(f"pipe said only {lines.seen} (exit status {p.poll()})")
+                return json.loads(line)
 
             until(lambda m: m.get("ready"))
             until(lambda m: m.get("app") == "com.webos.app.livetv")
@@ -180,7 +189,11 @@ class LGSimTest(unittest.TestCase):
             self.assertEqual(s["text"], "ab")
         finally:
             p.stdin.close()
-            p.wait(timeout=20)
+            try:
+                p.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
             p.stdout.close()
             p.stderr.close()
 

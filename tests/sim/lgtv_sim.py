@@ -30,6 +30,7 @@ import ssl
 import sys
 import uuid
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 from aiohttp import WSMsgType, web
 
@@ -86,7 +87,7 @@ class LGTV:
                 "pairing": self.pairing, "mac": self.mac}
 
     async def set(self, changes):
-        for k in ("pairing", "volume", "muted", "text"):
+        for k in ("pairing", "volume", "muted", "text", "name", "model"):
             if k in changes:
                 setattr(self, k, changes[k])
         if "keyboard" in changes:
@@ -348,8 +349,8 @@ class LGTV:
         xml = f"""<?xml version="1.0" encoding="utf-8"?>
 <root xmlns="urn:schemas-upnp-org:device-1-0"><specVersion><major>1</major><minor>0</minor></specVersion>
 <device><deviceType>urn:schemas-upnp-org:device:Basic:1</deviceType>
-<friendlyName>{self.name}</friendlyName><manufacturer>LG Electronics</manufacturer>
-<modelName>{self.model}</modelName><UDN>{udn}</UDN>
+<friendlyName>{escape(self.name)}</friendlyName><manufacturer>LG Electronics</manufacturer>
+<modelName>{escape(self.model)}</modelName><UDN>{udn}</UDN>
 <serviceList><service><serviceType>{ST}</serviceType><serviceId>urn:lge-com:serviceId:webos-second-screen-3000-3001</serviceId>
 <SCPDURL>/webos-second-screen.xml</SCPDURL><controlURL>/</controlURL><eventSubURL></eventSubURL></service></serviceList>
 </device></root>"""

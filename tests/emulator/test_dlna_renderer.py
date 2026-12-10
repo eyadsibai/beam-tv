@@ -9,7 +9,6 @@ import os
 import signal
 import subprocess
 import sys
-import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -55,6 +54,23 @@ class DLNARendererTest(unittest.TestCase):
         xml = self.dlna.soap(self.rc, RC, "GetMute", {"InstanceID": 0, "Channel": "Master"})
         return "<CurrentMute>1</CurrentMute>" in xml or "<CurrentMute>true</CurrentMute>" in xml
 
+    # ----- tv-emulator itself -----
+
+    def test_pid_files_name_the_devices_in_here(self):
+        """tv-emulator status and stop find a device by its pid file: it must name the
+        device's own process, in this network, not a wrapper left outside it."""
+        state_dir = os.environ.get("BEAM_EMULATOR_DIR")
+        if not state_dir:
+            self.skipTest("BEAM_EMULATOR_DIR isn't set")
+        here = os.readlink("/proc/self/ns/net")
+        for kind in ("dlna", "lg", "samsung"):
+            path = os.path.join(state_dir, f"{kind}.pid")
+            if not os.path.exists(path):
+                continue
+            with open(path) as f:
+                pid = f.read().strip()
+            self.assertEqual(os.readlink(f"/proc/{pid}/ns/net"), here, f"{kind}'s pid {pid} isn't in here")
+
     # ----- discovery and setup -----
 
     def test_discover_finds_the_renderer(self):
@@ -92,14 +108,9 @@ class DLNARendererTest(unittest.TestCase):
         p = subprocess.Popen(["dlna", "cast", lr.DLNA, str(self.long)], stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, text=True, env=self.home.env, cwd=self.home.dir)
         try:
-            lines = []
-            deadline = time.monotonic() + 30
-            while time.monotonic() < deadline:
-                line = p.stdout.readline()
-                lines.append(line)
-                if line.startswith("position ") and int(line.split()[1]) >= 2:
-                    break
-            out = "".join(lines)
+            lines = lr.Lines(p.stdout)
+            lines.until(lambda line: line.startswith("position ") and int(line.split()[1]) >= 2, 30)
+            out = "".join(lines.seen)
             self.assertIn("playing on the TV.", out)
             self.assertRegex(out, r"position \d+ 40 PLAYING")
             self.assertEqual(self.renderer_state(), "PLAYING")
@@ -109,8 +120,13 @@ class DLNARendererTest(unittest.TestCase):
             lr.wait_for(lambda: self.renderer_position() >= 25, what="the renderer to be past 0:25")
         finally:
             p.send_signal(signal.SIGINT)
-            rest = p.communicate(timeout=20)[0]
-        self.assertIn("stopped.", rest)
+            try:
+                p.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+        lines.until(lambda line: line.startswith("stopped."), 5)
+        self.assertIn("stopped.", "".join(lines.seen))
         lr.wait_for(lambda: self.renderer_state() == "STOPPED", what="the renderer to stop")
 
     def test_dlna_cast_ends_with_the_video(self):

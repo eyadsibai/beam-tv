@@ -9,6 +9,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -60,6 +61,40 @@ class TvEmulatorGuardTest(unittest.TestCase):
         self.assertIn("scripts/tv-emulator <dlna|lg|samsung|all>", self.run_script("--help").stdout)
         self.assertNotEqual(self.run_script("tivo", "start").returncode, 0)
         self.assertNotEqual(self.run_script("lg", "restart").returncode, 0)
+
+
+class LinesTest(unittest.TestCase):
+    """The emulator tests' line reader keeps its deadline, whatever the child does."""
+
+    def setUp(self):
+        sys.path.insert(0, str(ROOT / "tests" / "emulator"))
+        import livingroom
+        self.Lines = livingroom.Lines
+
+    def child(self, script):
+        p = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        return p
+
+    def test_a_quiet_child_doesnt_block_past_the_deadline(self):
+        lines = self.Lines(self.child("import time; print('hello', flush=True); time.sleep(60)").stdout)
+        start = time.monotonic()
+        self.assertIsNone(lines.until(lambda line: line.startswith("never"), 1))
+        self.assertLess(time.monotonic() - start, 5)
+        self.assertEqual(lines.seen, ["hello\n"])
+
+    def test_eof_ends_the_wait_at_once(self):
+        lines = self.Lines(self.child("print('a'); print('b')").stdout)
+        start = time.monotonic()
+        self.assertIsNone(lines.until(lambda line: False, 30))
+        self.assertLess(time.monotonic() - start, 10)
+        self.assertEqual(lines.seen, ["a\n", "b\n"])
+        self.assertIsNone(lines.until(lambda line: True, 1))  # still at its end
+
+    def test_finds_the_line(self):
+        lines = self.Lines(self.child("print('x'); print('position 3')").stdout)
+        self.assertEqual(lines.until(lambda line: line.startswith("position"), 10), "position 3\n")
 
 
 if __name__ == "__main__":
