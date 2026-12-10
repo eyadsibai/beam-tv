@@ -183,7 +183,7 @@ def key_file():
     # A TV paired through LGTV_HOST and set up since keeps that pairing. Moved, not copied,
     # so a key removed later (beam forget) isn't brought back from the old file.
     if saved and not KEYFILE.exists() and own(saved).exists():
-        tvcommon.write_private(KEYFILE, own(saved).read_text())
+        tvcommon.copy_private(own(saved), KEYFILE)   # keeps when the TV last took it
         own(saved).unlink(missing_ok=True)
     return KEYFILE
 
@@ -343,7 +343,8 @@ async def foreground_or_blank(tv, wait=2.0):
 
 # webOS has no registration that can't show a pairing prompt: a TV that has forgotten our key
 # asks the viewer. So the quiet lookup only runs with a key the TV took recently (every
-# successful registration rewrites the key file), and never without one.
+# successful registration rewrites the key file; moving or migrating one keeps its mtime),
+# and never without one.
 KEY_FRESH = 7 * 24 * 3600
 
 

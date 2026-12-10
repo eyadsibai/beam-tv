@@ -632,7 +632,7 @@ def migrate():
     for src, dst in keys:
         target = new / "keys" / f"{name}.{dst}"
         if src.is_file() and not target.exists():
-            write_private(target, src.read_text())
+            copy_private(src, target)
 
     managed = old_conf.is_symlink() and not os.access(old_conf.resolve(), os.W_OK)
     conf_exists = config_file().exists() or config_file().is_symlink()
@@ -727,6 +727,14 @@ def write_private(path, text):
     os.chmod(d, 0o700)
     # A new 0600 file moved into place, so a reader never sees an empty or partial key
     _replace_text(pathlib.Path(path), text, 0o600)
+
+
+def copy_private(src, dst):
+    """Copy a secret with write_private, keeping its times: lgtv takes a key's mtime as when
+    the TV last accepted it, and a copy hasn't been accepted by anything."""
+    st = os.stat(src)
+    write_private(dst, pathlib.Path(src).read_text())
+    os.utime(dst, ns=(st.st_atime_ns, st.st_mtime_ns))
 
 
 def no_verify_ssl():

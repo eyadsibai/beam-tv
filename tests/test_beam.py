@@ -569,10 +569,14 @@ class LgtvSsapTests(unittest.TestCase):
     def test_tv_paired_through_lgtv_host_keeps_its_key_once_configured(self):
         other = self.keyfile.parent / "override-10.0.0.9.lg-client-key"
         tvcommon.write_private(other, "other-key")
+        old = time.time() - lgtv_mod.KEY_FRESH - 60   # last taken by the TV long ago
+        os.utime(other, (old, old))
         with mock.patch.object(lgtv_mod, "load_conf", return_value={"host": "10.0.0.9"}), \
                 mock.patch.dict(os.environ, {"LGTV_HOST": ""}):
             self.assertEqual(lgtv_mod.key_file(), self.keyfile)
+            self.assertFalse(lgtv_mod.key_recently_taken())   # moving it isn't the TV taking it
         self.assertEqual(self.keyfile.read_text(), "other-key")
+        self.assertAlmostEqual(self.keyfile.stat().st_mtime, old, delta=1)
         self.assertEqual(stat.S_IMODE(self.keyfile.stat().st_mode), 0o600)
         self.assertFalse(other.exists())  # moved, so a key removed later isn't brought back
         tvcommon.write_private(other, "stale")  # the configured key, once there, wins
@@ -2559,6 +2563,8 @@ class SettingsTests(unittest.TestCase):
         self.write("lgtv/config.json", '{"host": "10.0.0.2", "mac": "aa:bb:cc:dd:ee:ff"}')
         self.write("lgtv/client-key", "KEY")
         self.write("lgtv/devmode-token", "TOK\n")
+        long_ago = time.time() - 30 * 86400   # the TV last took this key a month ago
+        os.utime(self.cfg / "lgtv/client-key", (long_ago, long_ago))
         with mock.patch("sys.stderr"):
             tv = tvcommon.resolve_tv()
         self.assertEqual(tv, {"name": "lg", "kind": "lg", "host": "10.0.0.2", "mac": "aa:bb:cc:dd:ee:ff", "sonos": "sonos"})
@@ -2569,6 +2575,7 @@ class SettingsTests(unittest.TestCase):
         key = tvcommon.tv_secret("lg", "client-key")
         self.assertEqual(key.read_text(), "KEY")
         self.assertEqual(stat.S_IMODE(key.stat().st_mode), 0o600)
+        self.assertAlmostEqual(key.stat().st_mtime, long_ago, delta=1)   # copying isn't taking
         self.assertEqual(tvcommon.tv_secret("lg", "devmode-token").read_text(), "TOK\n")
         self.assertEqual((self.cfg / "beam/scenes/movie").read_text(), "tv on\n")
         self.write("media/config", "MEDIA_SONOS=10.0.0.99\n")  # once: not brought over again
