@@ -501,7 +501,9 @@ class Relay:
     yt-dlp finds for it, or its headers) may carry a token, so ffmpeg is given only this
     address; the key is random, and forgotten a few links later (RELAYS_KEPT). Range requests pass through, so ffmpeg
     can seek. An HLS playlist's own addresses (variants, segments, keys) come back rewritten to
-    /relay/<key>/<n>, so they and their headers go through here too."""
+    /relay/<key>/<n>, so they go through here too: with the link's headers when they are on the
+    link's own server, and without its secrets (a library's token, cookies, Authorization) when
+    not (see secrets_for)."""
 
     REFS_KEPT = 20000    # a live stream's playlist names new segments for as long as it plays
 
@@ -524,6 +526,15 @@ class Relay:
             return self.url
         with self.lock:
             return self.refs.get(n)
+
+    def secrets_for(self, url):
+        """The address to fetch for `url` and the headers to send. The link's own server gets
+        them all; any other (a playlist's entry elsewhere, or after a redirect to a CDN) gets
+        neither the token nor cookies nor Authorization, in a header or in its address: what a
+        playlist names is the server's to choose, and a token may go only where it came from."""
+        if url == self.url or library.same_origin(self.url, url):
+            return url, self.headers
+        return library.without_secret_params(url), library.without_secrets(self.headers)
 
     def ref(self, key, url):
         """The relay address standing for `url`, a playlist's entry."""
@@ -645,11 +656,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_error(404)
         # A playlist is rewritten whole, so a range of one is never asked for
         want = self.headers.get("Range") if not Relay.is_playlist("", url) else None
+        target, headers = relay.secrets_for(url)
         try:
-            upstream = Relay.fetch(url, relay.headers, want, body)
+            upstream = Relay.fetch(target, headers, want, body)
             if want and upstream.status == 206 and Relay.is_playlist(upstream.headers.get("Content-Type"), url):
                 upstream.close()  # a playlist after all (by its type): the whole of it
-                upstream = Relay.fetch(url, relay.headers, None, body)
+                upstream = Relay.fetch(target, headers, None, body)
         except urllib.error.HTTPError as e:
             return self.send_error(e.code if 400 <= e.code < 600 else 502)
         except (OSError, ValueError, http.client.HTTPException):

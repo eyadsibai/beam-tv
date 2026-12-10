@@ -184,6 +184,34 @@ def redact(text, *secrets):
 # ---------- HTTP ----------
 
 SECRET_HEADERS = {"authorization", "x-plex-token", "x-emby-token", "x-mediabrowser-token", "cookie"}
+# A token in an address: Jellyfin's (both spellings) and Plex's
+SECRET_PARAMS = {"apikey", "api_key", "x-plex-token", "x-emby-token", "x-mediabrowser-token"}
+
+
+def same_origin(frm, to):
+    """Whether a request to address `to` may carry the secrets meant for address `frm`: the
+    same host and port, and the same scheme (or http going up to https), never another."""
+    try:
+        old, new = urllib.parse.urlsplit(frm), urllib.parse.urlsplit(to)
+    except ValueError:
+        return False
+    upgrade = old.scheme == "http" and new.scheme == "https"
+    return bool(old.netloc) and old.netloc.lower() == new.netloc.lower() and (old.scheme == new.scheme or upgrade)
+
+
+def without_secrets(headers):
+    """`headers` without the token, the cookies and any Authorization (SECRET_HEADERS)."""
+    return {k: v for k, v in headers.items() if k.lower() not in SECRET_HEADERS}
+
+
+def without_secret_params(url):
+    """`url` without a token in its query (SECRET_PARAMS); the rest of it as it was."""
+    u = urllib.parse.urlsplit(url)
+    if not u.query:
+        return url
+    keep = [p for p in u.query.split("&")
+            if urllib.parse.unquote_plus(p.split("=", 1)[0]).lower() not in SECRET_PARAMS]
+    return urllib.parse.urlunsplit(u._replace(query="&".join(keep)))
 
 
 class KeepSecretsHome(urllib.request.HTTPRedirectHandler):
@@ -197,9 +225,7 @@ class KeepSecretsHome(urllib.request.HTTPRedirectHandler):
             return None
         if req.get_method() == "HEAD":  # urllib turns a redirected HEAD into a GET
             new.method = "HEAD"
-        old, to = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
-        upgrade = old.scheme == "http" and to.scheme == "https"
-        if old.netloc.lower() != to.netloc.lower() or (old.scheme != to.scheme and not upgrade):
+        if not same_origin(req.full_url, new.full_url):
             for k in [k for k in new.headers if k.lower() in SECRET_HEADERS]:
                 del new.headers[k]
             for k in [k for k in new.unredirected_hdrs if k.lower() in SECRET_HEADERS]:

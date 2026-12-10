@@ -5,7 +5,8 @@ pasted link may carry an access token. So the plugin, the Mac app and the web re
 them over with --stdin, the tools pass them on to yt-dlp the same way (--batch-file - for a
 link, --config-locations - for a search), and
 ffmpeg reads a link through cast's relay. The stand-ins for yt-dlp and ffmpeg here record
-their arguments, and no secret may be in any of them."""
+their arguments, and no secret may be in any of them. The relay hands a token only to the
+server it came from, and the real ffmpeg plays an HLS playlist through it (RelaySecretsTests)."""
 
 import asyncio
 import contextlib
@@ -18,6 +19,7 @@ import os
 import pathlib
 import re
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
@@ -42,6 +44,7 @@ PLUGIN = ROOT / ".config" / "omarchy" / "plugins" / "eyad.beam"
 MAC = ROOT / "macos" / "Sources" / "Beam"
 sys.path.insert(0, str(SHARE_DIR))
 
+import library  # noqa: E402
 import tvcommon  # noqa: E402
 
 
@@ -519,6 +522,176 @@ class CastRelayTests(unittest.TestCase):
                 self.get(bad)
             self.assertEqual(e.exception.code, 404)
         self.assertEqual(Upstream.seen, [])
+
+
+LIB_TOKEN = "lib-t0ken-9f2c"
+LIB_HEADERS = {"Authorization": f'MediaBrowser Client="Beam", Token="{LIB_TOKEN}"', "X-Plex-Token": LIB_TOKEN,
+               "Cookie": f"session={LIB_TOKEN}", "User-Agent": "beam-test"}
+REAL_FFMPEG = shutil.which("ffmpeg")  # before any Recorder puts a stand-in first on PATH
+
+
+class Recording(http.server.BaseHTTPRequestHandler):
+    """A server that records each request (path and headers) and answers from `files`, a dict
+    of path -> (content type, bytes), or a redirect for a path in `redirects`. With `needs`,
+    a request without that Authorization is refused, like a library server's."""
+    files, redirects, needs = {}, {}, None
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        self.seen.append((self.path, dict(self.headers.items())))
+        path = self.path.split("?")[0]
+        if self.needs and self.headers.get("Authorization") != self.needs:
+            return self.send_error(401)
+        if path in self.redirects:
+            self.send_response(302)
+            self.send_header("Location", self.redirects[path])
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if path not in self.files:
+            return self.send_error(404)
+        ctype, data = self.files[path]
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def recording_server(test, files, redirects=None, needs=None):
+    """A Recording server on 127.0.0.1: its address, and the list of what it was asked."""
+    seen = []
+    handler = type("Server", (Recording,), {"seen": seen, "files": files, "redirects": {} if redirects is None else redirects,
+                                            "needs": needs})
+    return f"http://127.0.0.1:{serve(test, handler)}", seen
+
+
+class RelaySecretsTests(unittest.TestCase):
+    """A library's token (or a link's cookies and Authorization) goes only to the server it
+    came from: same scheme, host and port. A playlist that names another server, for its
+    segments, keys or variants, or a redirect to one, never hands it on."""
+
+    def setUp(self):
+        srv = cast_mod.HTTPServer(("127.0.0.1", 0), cast_mod.Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        self.port = srv.server_address[1]
+        for p in (mock.patch.object(cast_mod, "PORT", self.port), mock.patch.object(cast_mod, "PLAYER", None),
+                  mock.patch.object(cast_mod.MEDIA, "relays", {})):
+            p.start()
+            self.addCleanup(p.stop)
+        # Another host: the same address on another port, so another server
+        self.other, self.other_seen = recording_server(self, {
+            "/cdn/seg.ts": ("video/mp2t", b"other-seg"), "/cdn/key.bin": ("application/octet-stream", b"other-key")})
+        self.lib_files = {"/lib/seg.ts": ("video/mp2t", b"lib-seg")}
+        self.lib, self.lib_seen = recording_server(self, self.lib_files, needs=LIB_HEADERS["Authorization"])
+
+    def get(self, url):
+        with urllib.request.urlopen(url, timeout=10) as r:
+            return r.read()
+
+    def play(self, url):
+        """What ffmpeg would read: the playlist through the relay, then each address it names
+        (a variant's playlist, in turn: a list of what it names)."""
+        return self.read(cast_mod.MEDIA.relay_url(url, LIB_HEADERS))
+
+    def read(self, relayed):
+        data = self.get(relayed)
+        if not data.startswith(b"#EXTM3U"):
+            return data
+        text = data.decode()
+        refs = re.findall(r'URI="([^"]+)"', text) + [x for x in text.splitlines() if x and not x.startswith("#")]
+        self.assertTrue(refs and all(r.startswith(f"http://127.0.0.1:{self.port}/relay/") for r in refs), text)
+        return [self.read(r) for r in refs]
+
+    def assert_no_secrets(self, seen):
+        self.assertTrue(seen)
+        for path, headers in seen:
+            self.assertNotIn(LIB_TOKEN, path)
+            self.assertNotIn(LIB_TOKEN, json.dumps(headers))
+            self.assertFalse({"authorization", "x-plex-token", "cookie"} & {k.lower() for k in headers}, headers)
+            self.assertEqual(headers.get("User-Agent"), "beam-test")  # what isn't a secret still goes
+
+    def test_a_playlist_naming_another_server_never_hands_it_the_token(self):
+        self.lib_files["/lib/index.m3u8"] = ("application/vnd.apple.mpegurl", (
+            "#EXTM3U\n"
+            f'#EXT-X-KEY:METHOD=AES-128,URI="{self.other}/cdn/key.bin?api_key={LIB_TOKEN}"\n'
+            "#EXTINF:2,\nseg.ts\n"
+            f"#EXTINF:2,\n{self.other}/cdn/seg.ts?ApiKey={LIB_TOKEN}&X-Plex-Token={LIB_TOKEN}&sig=1\n"
+            f"#EXTINF:2,\n{self.lib}/lib/seg.ts?again=1\n").encode())
+        got = self.play(f"{self.lib}/lib/index.m3u8")
+        self.assertEqual(got, [b"other-key", b"lib-seg", b"other-seg", b"lib-seg"])
+        self.assert_no_secrets(self.other_seen)
+        self.assertIn("/cdn/seg.ts?sig=1", [p for p, _ in self.other_seen])  # the rest of the address is kept
+        # The library itself got its token every time (it refuses any request without it)
+        self.assertEqual(len(self.lib_seen), 3)
+        self.assertTrue(all(h.get("X-Plex-Token") == LIB_TOKEN for _, h in self.lib_seen), self.lib_seen)
+
+    def test_a_redirect_to_another_server_and_its_playlists_never_get_the_token(self):
+        # The library sends the player on to a CDN's playlist: a variant there, and a segment
+        # back on the library
+        to_cdn = {}
+        lib, lib_seen = recording_server(self, self.lib_files, redirects=to_cdn, needs=LIB_HEADERS["Authorization"])
+        cdn, cdn_seen = recording_server(self, {
+            "/cdn/master.m3u8": ("application/vnd.apple.mpegurl",
+                                 f"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow.m3u8\n{lib}/lib/seg.ts\n".encode()),
+            "/cdn/low.m3u8": ("application/vnd.apple.mpegurl", b"#EXTM3U\n#EXTINF:2,\nlow-seg.ts\n"),
+            "/cdn/low-seg.ts": ("video/mp2t", b"low-seg")})
+        to_cdn["/lib/stream.m3u8"] = f"{cdn}/cdn/master.m3u8"
+        got = self.play(f"{lib}/lib/stream.m3u8")
+        self.assertEqual(got, [[b"low-seg"], b"lib-seg"])
+        self.assertEqual([p for p, _ in cdn_seen], ["/cdn/master.m3u8", "/cdn/low.m3u8", "/cdn/low-seg.ts"])
+        self.assert_no_secrets(cdn_seen)
+        # The library's own address, named by the CDN's playlist, still gets the token
+        self.assertEqual([p for p, _ in lib_seen], ["/lib/stream.m3u8", "/lib/seg.ts"])
+        self.assertTrue(all(h.get("Authorization") == LIB_HEADERS["Authorization"] for _, h in lib_seen), lib_seen)
+
+    def test_another_port_or_scheme_is_another_server(self):
+        same, other = library.same_origin, lambda a, b: not library.same_origin(a, b)
+        self.assertTrue(same("http://h:8096/a", "http://H:8096/b?x"))
+        self.assertTrue(same("http://h:8096/a", "https://h:8096/b"))  # going up to https
+        self.assertTrue(other("http://h:8096/a", "http://h:8097/a"))
+        self.assertTrue(other("https://h/a", "http://h/a"))            # never down to http
+        self.assertTrue(other("http://h/a", "http://h.evil/a"))
+        self.assertTrue(other("http://h/a", "http://x@h/a"))
+        self.assertTrue(other("http://h/a", "http://[bad/a"))
+        self.assertEqual(library.without_secret_params(f"http://o/s.ts?a=1&api_key={LIB_TOKEN}&X-Plex-Token=t&b=2"),
+                         "http://o/s.ts?a=1&b=2")
+
+    @unittest.skipUnless(REAL_FFMPEG, "needs ffmpeg")
+    def test_real_ffmpeg_plays_an_encrypted_playlist_through_the_relay(self):
+        """ffmpeg itself reads the rewritten playlist, its segments and its key, all through the
+        relay; the key is on another server, which never sees the library's token."""
+        tmp = pathlib.Path(tempfile.mkdtemp(prefix="beam-hls-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        key_files = {}
+        keyhost, key_seen = recording_server(self, key_files)
+        (tmp / "enc.key").write_bytes(bytes(range(16)))
+        key_files["/k/enc.key"] = ("application/octet-stream", bytes(range(16)))
+        (tmp / "keyinfo").write_text(f"{keyhost}/k/enc.key\n{tmp / 'enc.key'}\n")
+        subprocess.run([REAL_FFMPEG, "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x48:rate=10",
+                        "-t", "3", "-c:v", "mpeg2video", "-f", "hls", "-hls_time", "1", "-hls_list_size", "0",
+                        "-hls_playlist_type", "vod", "-hls_key_info_file", str(tmp / "keyinfo"),
+                        "-hls_segment_filename", str(tmp / "seg%d.ts"), str(tmp / "index.m3u8")],
+                       check=True, timeout=60, capture_output=True)
+        for f in tmp.iterdir():
+            if f.suffix in (".ts", ".m3u8"):
+                self.lib_files[f"/lib/{f.name}"] = ("application/vnd.apple.mpegurl" if f.suffix == ".m3u8"
+                                                    else "video/mp2t", f.read_bytes())
+        url = cast_mod.MEDIA.relay_url(f"{self.lib}/lib/index.m3u8", LIB_HEADERS)
+        out = subprocess.run([REAL_FFMPEG, "-v", "error", "-i", url, "-map", "0:v", "-f", "framemd5", "-"],
+                             check=False, capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        frames = [x for x in out.stdout.splitlines() if x and not x.startswith("#")]
+        self.assertGreaterEqual(len(frames), 25, out.stdout)
+        segs = sorted(p for p, _ in self.lib_seen if p.endswith(".ts"))
+        self.assertGreaterEqual(len(segs), 3, self.lib_seen)
+        self.assertTrue(all(h.get("X-Plex-Token") == LIB_TOKEN for _, h in self.lib_seen), self.lib_seen)
+        self.assertEqual({p for p, _ in key_seen}, {"/k/enc.key"})
+        self.assert_no_secrets(key_seen)
 
 
 class CastClientTests(unittest.TestCase):
