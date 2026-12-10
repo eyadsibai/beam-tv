@@ -211,7 +211,9 @@ Item {
     screen = parsed.screen || {}
     scenes = parsed.scenes || []
     now = Date.now()
-    sleepEnd = typeof tv.sleep_in === "number" ? now + tv.sleep_in * 1000 : 0
+    // sleep_at is the deadline itself; sleep_in was sampled before the TV answered
+    var at = tv.sleep_at ? Date.parse(tv.sleep_at) : NaN
+    sleepEnd = !isNaN(at) ? at : typeof tv.sleep_in === "number" ? now + tv.sleep_in * 1000 : 0
     loaded = true
     if (_volume >= 0 && !volumeProcess.running && !volumeDebounce.running) _volume = -1
     if (_tvPower !== -1 && (tv.on === true) === (_tvPower === 1)) _tvPower = -1

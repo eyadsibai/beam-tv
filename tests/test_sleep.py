@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BEAM = ROOT / ".local" / "bin" / "beam"
@@ -210,10 +211,39 @@ class BeamSleepTests(unittest.TestCase):
         self.assertEqual(self.calls(), ["lgtv [living] off firing=1"])
         # and a beam tv off run that way doesn't cancel a timer set meanwhile
         self.beam("tv", "off", "--in", "1h")
-        self.env["BEAM_SLEEP_FIRING"] = "1"
-        self.beam("tv", "off")
+        with mock.patch.dict(self.env, {"BEAM_SLEEP_FIRING": "1"}):
+            self.beam("tv", "off")
         self.assertIsNotNone(self.record("living"))
-        del self.env["BEAM_SLEEP_FIRING"]
+
+    def fire_with(self, codes, new_timer_after=None):
+        """sleep.fire, with `beam tv off` answering these codes in turn: the commands run."""
+        ran, real_run = [], subprocess.run
+
+        def run(argv, **kw):
+            if argv[0] != str(BEAM) or argv[-1] != "off":   # beam itself, setting a timer
+                return real_run(argv, **kw)
+            ran.append(argv)
+            if len(ran) == new_timer_after:
+                self.beam("tv", "off", "--in", "1h")
+            return subprocess.CompletedProcess(argv, codes[len(ran) - 1])
+        self.beam("tv", "off", "--in", "45m")
+        token = self.record("living")["token"]
+        with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.runtime)}), \
+                mock.patch.object(sleep.subprocess, "run", side_effect=run), \
+                mock.patch.object(sleep.time, "sleep") as pause:
+            rc = sleep.fire("living", token, str(BEAM))
+        return rc, ran, pause.call_count
+
+    def test_an_off_that_fails_when_firing_is_tried_again(self):
+        # Just after waking, the network may not be back: try again, a few times
+        rc, ran, pauses = self.fire_with([1, 0])
+        self.assertEqual((rc, len(ran), pauses), (0, 2, 1))
+        self.assertEqual(ran[0], [str(BEAM), "-t", "living", "tv", "off"])
+        rc, ran, _ = self.fire_with([1, 1, 1, 1])
+        self.assertEqual((rc, len(ran)), (1, sleep.OFF_TRIES))
+        # A timer set meanwhile takes over: no more tries
+        rc, ran, _ = self.fire_with([1, 1, 1], new_timer_after=1)
+        self.assertEqual(len(ran), 1)
 
     def test_without_systemd_a_background_process_turns_off_the_recorded_tv(self):
         self.systemd(ok=False)

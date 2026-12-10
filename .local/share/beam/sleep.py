@@ -40,6 +40,9 @@ PASS_ENV = ("PATH", "HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME
 DURATION = re.compile(r"(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?")
 # A systemd timer past its time is left alone this long, while it fires
 GRACE = 120
+# Turning the TV off is tried this many times, this many seconds apart: just after the
+# computer wakes, the network may not be back yet
+OFF_TRIES, OFF_RETRY_SECS = 3, 30
 
 
 def parse_duration(text):
@@ -258,13 +261,23 @@ def fire(tv, token, beam):
         if not rec or rec["token"] != token:
             return 0
         _remove(tv, rec)
-    try:
-        # BEAM_SLEEP_FIRING: beam's plain `tv off` cancels the TV's timer; this is the timer
-        return subprocess.run([beam, "-t", tv, "tv", "off"], stdin=subprocess.DEVNULL, timeout=180,
-                              env={**os.environ, "BEAM_SLEEP_FIRING": "1"}, check=False).returncode
-    except (OSError, subprocess.SubprocessError) as e:
-        print(f"beam: couldn't turn {tv} off: {e}", file=sys.stderr)
-        return 1
+    rc = 1
+    for attempt in range(OFF_TRIES):
+        if attempt:
+            time.sleep(OFF_RETRY_SECS)
+            with locked():
+                if read_record(tv):   # a new timer was set meanwhile: it decides now
+                    return rc
+        try:
+            # BEAM_SLEEP_FIRING: beam's plain `tv off` cancels the TV's timer; this is the timer
+            rc = subprocess.run([beam, "-t", tv, "tv", "off"], stdin=subprocess.DEVNULL, timeout=180,
+                                env={**os.environ, "BEAM_SLEEP_FIRING": "1"}, check=False).returncode
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"beam: couldn't turn {tv} off: {e}", file=sys.stderr)
+            rc = 1
+        if rc == 0:
+            break
+    return rc
 
 
 def wait(tv, token, beam, fd):

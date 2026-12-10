@@ -225,7 +225,9 @@ function render(s) {
   $("tv-state").textContent = s.error ? s.error : !tv.reachable ? "Not answering" : on ? ["On", tv.app].filter(Boolean).join(" · ") : "Off";
   $("power").className = on ? "on" : "";
   // The sleep timer (beam tv off --in 45m), while one runs
-  const sleepIn = typeof tv.sleep_in === "number" ? tv.sleep_in : null;
+  // (from sleep_at, the deadline itself: sleep_in was sampled before the TV answered)
+  const sleepAt = tv.sleep_at ? Date.parse(tv.sleep_at) : NaN;
+  const sleepIn = !isNaN(sleepAt) ? (sleepAt - Date.now()) / 1000 : typeof tv.sleep_in === "number" ? tv.sleep_in : null;
   $("sleep").hidden = sleepIn === null;
   if (sleepIn !== null) $("sleep-text").textContent = `☾ Off in ${Math.max(1, Math.ceil(sleepIn / 60))} min`;
 

@@ -115,7 +115,9 @@ final class Store: ObservableObject {
         tvKind = tv.str("backend")
         reachable = tv.bool("reachable")
         power = tv.str("power")
-        sleepEnd = (tv["sleep_in"] as? NSNumber).map { Date().addingTimeInterval($0.doubleValue) }
+        // sleep_at is the deadline itself; sleep_in was sampled before the TV answered
+        sleepEnd = ISO8601DateFormatter().date(from: tv.str("sleep_at"))
+            ?? (tv["sleep_in"] as? NSNumber).map { Date().addingTimeInterval($0.doubleValue) }
         app = tv.str("app")
         if let hold = powerHold, hold > Date() {
             // keep the switch where the user put it until the TV catches up
