@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- macOS: renew the LG TV's Developer Mode session every Sunday at noon, and at login.
+     mkdir -p ~/Library/LaunchAgents
      cp examples/launchd/tv.beam.devmode-renew.plist ~/Library/LaunchAgents/
      launchctl load ~/Library/LaunchAgents/tv.beam.devmode-renew.plist -->
 <plist version="1.0">
