@@ -39,6 +39,7 @@ sys.dont_write_bytecode = True
 #   BEAM_TV=living_room                         the TV commands go to (beam -t NAME for another)
 #   BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=living_room"
 #   BEAM_TV_bedroom="androidtv 192.168.1.31"
+#   BEAM_TV_emulator="androidtv 127.0.0.1 api_port=16466 pair_port=16467"   other ports than 6466/6467
 #   BEAM_SONOS_living_room=192.168.1.40         a speaker; a TV's sonos= sends its volume there
 #
 # A TV is "<kind> <address> [mac=...] [sonos=<speaker>]", kind one of lg, samsung,
@@ -491,14 +492,15 @@ def link_sonos(tv_name, sonos_name):
 
 def tv_conf(kind):
     """The current TV's {"name", "host", "mac"} when it is a `kind` TV, else {}. An Android
-    TV set up for network debugging also has "adb" (1) and maybe "adbport"."""
+    TV also has "api_port" and "pair_port" when set, and, set up for network debugging,
+    "adb" (1) and maybe "adbport"."""
     try:
         tv = resolve_tv()
     except LookupError:
         return {}
     if not tv or tv.get("kind") != kind:
         return {}
-    out = {k: tv[k] for k in ("name", "host", "mac", "adb", "adbport") if tv.get(k)}
+    out = {k: tv[k] for k in ("name", "host", "mac", "api_port", "pair_port", "adb", "adbport") if tv.get(k)}
     if not flag_on(out.get("adb")):  # adb=0 (or no, off) written by hand turns it off
         out.pop("adb", None)
     return out

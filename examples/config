@@ -16,6 +16,10 @@
 # BEAM_SONOS_arc=192.168.1.40
 # BEAM_SONOS_kitchen=192.168.1.41
 
+# The app buttons on the remotes (Omarchy, the Mac app, beam web); each shows the ones the
+# current TV can open (see: beam apps). Android TV also takes package names (com.example.app).
+# BEAM_APPS="Netflix, YouTube, Prime Video, Plex"
+
 # Casting
 # BEAM_VIDEO_DIRS="$HOME/Videos:$HOME/Downloads:$HOME/Movies"
 # CAST_HWENC=auto                # auto | vaapi | nvenc | off

@@ -623,7 +623,7 @@ class FakeRemote:
 class Commands(StubAdb):
     def run_async(self, fn, args, fake, stdin=None):
         def init(self, h=None):
-            self.host, self.r = TV, fake
+            self.host, self.r, self.pressed, self.launched = TV, fake, False, None
 
         async def enter(self):
             return self
@@ -718,17 +718,19 @@ class Commands(StubAdb):
 
     def test_any_installed_app_opens_by_name(self):
         self.configure()
-        self.put("components", COMPONENTS)
+        self.put("components", COMPONENTS + "com.example.radio/.Main\n")
         fake = FakeRemote()
-        self.run_async(androidtv.cmd_app, ["jellyfin"], fake)
-        self.assertEqual(fake.launched, ["org.jellyfin.androidtv"])
+        # Not a name Beam knows: found among the installed apps
+        self.run_async(androidtv.cmd_app, ["radio"], fake)
+        self.assertEqual(fake.launched, ["com.example.radio"])
+        # a name Beam doesn't know (Shahid is in tvapps now) and that isn't installed
         with self.assertRaises(SystemExit) as cm:
-            self.run_async(androidtv.cmd_app, ["shahid"], fake)
+            self.run_async(androidtv.cmd_app, ["hotstar"], fake)
         self.assertIn("is installed on the TV", str(cm.exception.code))
         # A label never becomes a command: a name that matches nothing, with shell in it
         with self.assertRaises(SystemExit):
             self.run_async(androidtv.cmd_app, ["x; reboot"], fake)
-        self.assertEqual(fake.launched, ["org.jellyfin.androidtv"])
+        self.assertEqual(fake.launched, ["com.example.radio"])
 
     def test_find_installed(self):
         apps = [("com.hbo.hbonow", "Hbonow"), ("com.netflix.ninja", "Netflix"), ("com.netflix.kids", "Kids")]
@@ -885,7 +887,7 @@ class Touchpad(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
 
         def init(self, h=None):
-            self.host, self.r = TV, fake
+            self.host, self.r, self.pressed, self.launched = TV, fake, False, None
 
         async def enter(self):
             return self
@@ -905,7 +907,7 @@ class Touchpad(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
 
         def init(self, h=None):
-            self.host, self.r = TV, fake
+            self.host, self.r, self.pressed, self.launched = TV, fake, False, None
 
         async def enter(self):
             return self
