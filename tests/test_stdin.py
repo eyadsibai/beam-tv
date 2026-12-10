@@ -441,6 +441,19 @@ class CastRelayTests(unittest.TestCase):
         self.assertEqual(lines[1], "http://[bad/seg.ts")
         self.assertTrue(lines[2].startswith(f"http://127.0.0.1:{self.port}/relay/k/"), lines[2])
 
+    def test_a_hostile_playlist_cant_fill_memory_with_addresses(self):
+        relay = cast_mod.Relay("https://a.example/i.m3u8", {})
+        huge = "https://a.example/" + "x" * (cast_mod.Relay.REF_MAX + 10)
+        out = relay.rewrite("k", f"#EXTM3U\n{huge}\nseg.ts\n", "https://a.example/i.m3u8")
+        self.assertEqual(out.splitlines()[1], huge)          # left as it is, not kept
+        self.assertNotIn(huge, relay.ids)
+        with mock.patch.object(cast_mod.Relay, "REFS_BYTES", 10_000):
+            for i in range(200):                              # ~100 bytes each: 20 KB named
+                relay.ref("k", f"https://a.example/{i:04d}/" + "y" * 80)
+            self.assertLessEqual(relay.ref_bytes, 10_000)
+            self.assertEqual(sum(map(len, relay.refs.values())), relay.ref_bytes)
+            self.assertIn("https://a.example/0199/" + "y" * 80, relay.ids)   # the newest stay
+
     def test_the_relay_passes_ranges_through(self):
         url = cast_mod.MEDIA.relay_url(f"{self.up}/media.mp4?token={SECRET}", {"X-Auth": "hdr-" + SECRET})
         self.assertNotIn(SECRET, url)

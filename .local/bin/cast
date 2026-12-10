@@ -506,6 +506,8 @@ class Relay:
     not (see secrets_for)."""
 
     REFS_KEPT = 20000    # a live stream's playlist names new segments for as long as it plays
+    REF_MAX = 4096       # longest address taken from a playlist (a hostile one could be MBs)
+    REFS_BYTES = 16 << 20  # and all the addresses kept, together
 
     def __init__(self, url, headers):
         self.url, self.headers = url, dict(headers or {})
@@ -543,9 +545,12 @@ class Relay:
             if n is None:
                 n = self.ids[url] = str(self.next)
                 self.refs[n] = url
+                self.ref_bytes = getattr(self, "ref_bytes", 0) + len(url)
                 self.next += 1
-                if len(self.refs) > self.REFS_KEPT:
-                    self.ids.pop(self.refs.pop(next(iter(self.refs))), None)
+                while len(self.refs) > self.REFS_KEPT or (self.ref_bytes > self.REFS_BYTES and len(self.refs) > 1):
+                    old = self.refs.pop(next(iter(self.refs)))
+                    self.ids.pop(old, None)
+                    self.ref_bytes -= len(old)
         return f"http://127.0.0.1:{PORT}/relay/{key}/{n}{self.ext(url)}"
 
     def rewrite(self, key, text, base):
@@ -555,6 +560,8 @@ class Relay:
             try:
                 url = urllib.parse.urljoin(base, ref.strip())
             except ValueError:  # a malformed address ("http://[x"): left for ffmpeg to fail on
+                return ref
+            if len(url) > self.REF_MAX:   # not kept, so a playlist can't fill memory with them
                 return ref
             return self.ref(key, url) if is_url(url) else ref  # data:, skd: ... stay as they are
         out = []
