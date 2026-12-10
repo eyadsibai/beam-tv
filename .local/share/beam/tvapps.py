@@ -310,7 +310,7 @@ def check(names, tv, refresh=False):
         else:
             row["reason"] = f"unknown kind of TV {kind!r}"
         # One button an app: the same ID, or the same app Beam knows under two of its IDs
-        twin = next((r for r, a in zip(rows, apps) if row["available"] and r["available"]
+        twin = next((r for r, a in zip(rows, apps, strict=True) if row["available"] and r["available"]
                      and (r["id"] == row["id"] or (app is not None and a is app))), None)
         if twin:
             row |= {"id": "", "available": False, "reason": f"the same app as {twin['name']}"}

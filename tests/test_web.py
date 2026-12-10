@@ -122,6 +122,12 @@ class ActionTests(unittest.TestCase):
                 with self.assertRaises(web.BadRequest):
                     self.beam.act("scene", {"name": name})
 
+    def test_a_scene_named_like_a_command_gets_no_button(self):
+        self.run.status_out = json.dumps({"tv": {"id": "living_room", "backend": "lg"},
+                                          "scenes": [{"name": "mcp", "description": ""},
+                                                     {"name": "movie", "description": "lights down"}]})
+        self.assertEqual([s["name"] for s in self.beam.status()["scenes"]], ["movie"])
+
     def test_a_pinned_page_passes_the_tv_and_speaker_and_cannot_switch(self):
         beam = web.Beam(tv="bedroom", sonos="arc", run=self.run, popen=mock.Mock(side_effect=OSError))
         beam.act("key", {"key": "up"})
@@ -322,7 +328,7 @@ class ActionTests(unittest.TestCase):
         real = self.run.__call__
         for odd in ('{"tv": "living_room", "apps": 5}', '[1, 2]', 'nonsense', '{"apps": [5, "x", {"id": 3}]}'):
             with self.subTest(odd=odd):
-                def run(argv, **kw):
+                def run(argv, odd=odd, **kw):
                     r = real(argv, **kw)
                     if argv[-2:] == ["apps", "--json"]:
                         r.stdout = odd

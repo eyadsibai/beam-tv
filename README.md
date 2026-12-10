@@ -89,7 +89,7 @@ Casting works with most smart TVs, even ones Beam has no remote for, and plays i
 - **A queue that survives restarts**, and it resumes where you stopped. Control it from any terminal: `beam cast pause`, `beam cast next`, `beam cast status`.
 - **Subtitles** from `.srt` files or the video itself.
 - **Web links**: YouTube and most video sites, not just files.
-- **Plays almost any video**: formats TVs commonly can't play are converted as they stream, up to 4K, on your graphics card when it can encode video, and on the processor otherwise. If a file still won't play, `beam cast --transcode` converts it anyway.
+- **Plays almost any video**: formats TVs commonly can't play are converted as they stream: up to 4K on a graphics card that can encode HEVC, and up to 1080p on other graphics cards or the processor. If a file still won't play, `beam cast --transcode <file>` converts it anyway.
 
 <p align="center">
   <img src="assets/omarchy-cast.png" width="640" alt="Beam's Cast window on Omarchy: a video library with thumbnails and keyboard hints, now playing with a seek bar, and the queue">
@@ -105,10 +105,10 @@ Casting works with most smart TVs, even ones Beam has no remote for, and plays i
 
 `beam screen` streams your desktop to the TV over Wi-Fi.
 
-- **extend**: a separate 4K@60 monitor beside yours, with its own workspaces. Needs Hyprland.
+- **extend**: a separate 4K@60 monitor beside yours, with its own workspaces.
 - **mirror**: the TV shows the same thing as your screen.
 
-It opens Moonlight straight into the stream, routes the audio, and puts the TV back on what it was showing when you stop. This part needs Linux and LG Developer Mode on the TV: see [the one-time setup](docs/wireless-screen.md#the-tv-as-a-wireless-screen).
+It opens Moonlight straight into the stream, routes the audio, and puts the TV back on what it was showing when you stop. Either way it needs Linux with Hyprland, and LG Developer Mode on the TV: see [the one-time setup](docs/wireless-screen.md#the-tv-as-a-wireless-screen).
 
 ### Your TVs, your scenes, plain settings
 

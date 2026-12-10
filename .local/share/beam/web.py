@@ -193,6 +193,10 @@ class Beam:
         state["pinned"] = bool(self.tv)
         tv = state.get("tv") if isinstance(state.get("tv"), dict) else {}
         kind, tv_id = tv.get("backend") or "", tv.get("id") or ""
+        # A scene called like one of beam's commands can't run (the command wins): no button for it
+        if isinstance(state.get("scenes"), list):
+            state["scenes"] = [s for s in state["scenes"]
+                               if not (isinstance(s, dict) and isinstance(s.get("name"), str) and s["name"] in BUILTINS)]
         # The favourites this TV can open (a cec TV has none: CEC can't open apps)
         state["apps"] = [{"id": a["id"], "label": a["label"]} for a in self.app_buttons((kind, tv_id), tv.get("reachable") is not False)]
         with self.lock:

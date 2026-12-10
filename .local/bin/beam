@@ -106,6 +106,21 @@ set +a
 # The speaker picked by -s or the environment beats the config's, in the beam commands
 # a scene runs too (they read the config again).
 if [[ -n $want_sonos ]]; then export BEAM_SONOS="$want_sonos"; fi
+# What's set up: the TVs, the speakers or the scenes. It needs no TV picked.
+list_setup() {
+  case "$1" in
+    scenes) if [[ -d $BEAM_DIR/scenes ]]; then ls "$BEAM_DIR/scenes"; fi ;;
+    *)      "${SETTINGS[@]}" "$@" ;;
+  esac
+}
+# So beam lists them before working out the TV, and they work when the default or -t names
+# a TV that's gone (beam mcp checks a call's TV and scene against these lists). A scene's
+# lines come back through main, below.
+if [[ ${1:-} == @(tvs|speakers|scenes) ]]; then
+  [[ -z $want_tv ]] || export BEAM_TV="$want_tv"
+  list_setup "$@"
+  exit
+fi
 # The TV and speaker to use, worked out once, in tvcommon.py. BEAM_TV (exported) makes
 # lgtv, samsungtv, androidtv, cast and tv-screen use the same TV.
 resolved="$("${SETTINGS[@]}" env --tv "$want_tv" --sonos "$want_sonos")" || exit 2
@@ -704,8 +719,7 @@ main() {
     ""|-h|--help|help) usage ;;
     setup)    cmd_setup "$@" ;;
     discover) cmd_discover "$@" ;;
-    tvs)      "${SETTINGS[@]}" tvs "$@" ;;
-    speakers) "${SETTINGS[@]}" speakers "$@" ;;
+    tvs|speakers|scenes) list_setup "$cmd" "$@" ;;
     use)      [[ $# -eq 1 ]] || die "usage: beam use <tv>   (see: beam tvs)"
               echo "commands now go to $("${SETTINGS[@]}" use "$1")" ;;
     link)     [[ $# -eq 1 ]] || die "usage: beam link <sonos|none>   (see: beam speakers)"
@@ -751,7 +765,6 @@ main() {
     devmode) devmode "$@" ;;
     wait-tv) wait_tv "$@" ;;
     firewall) [[ ${1:-add} == @(add|remove) ]] || die "usage: beam firewall [remove]"; firewall "${1:-add}" ;;
-    scenes)  if [[ -d $SCENES ]]; then ls "$SCENES"; fi ;;
     mpris)   [[ $OSTYPE == linux* ]] || die "beam mpris needs Linux (MPRIS is a D-Bus interface)"
              exec uv run -q --script "$SHARE/mpris.py" "$@" ;;
     menu)    if [[ ${1:-} == print ]]; then menu_rows; else cmd_menu "$@"; fi ;;

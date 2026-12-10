@@ -283,6 +283,37 @@ class CastPlanTests(unittest.TestCase):
             srv.server_close()
 
 
+    def test_debug_log_leaves_the_media_token_out(self):
+        handler = cast_mod.Handler.__new__(cast_mod.Handler)
+        handler.client_address, handler.headers = ("192.0.2.10", 0), None
+        lines = []
+        with mock.patch.object(cast_mod, "DEBUG", True), \
+                mock.patch.object(cast_mod, "log", lambda *a: lines.append(" ".join(a))):
+            for path in ("/file/s3cr3t-T0k_en/movie.mkv", "/stream/s3cr3t-T0k_en/video.mkv?t=0&n=1",
+                         "/subs/s3cr3t-T0k_en/subtitles.srt", "/file/s3cr3t-T0k_en"):
+                handler.log_message('"%s" %s %s', f"GET {path} HTTP/1.1", "200", "-")
+        self.assertEqual(len(lines), 4)
+        for line in lines:
+            self.assertNotIn("s3cr3t", line)
+        self.assertIn('"GET /file/-/movie.mkv HTTP/1.1" 200', lines[0])
+        self.assertIn("/stream/-/video.mkv?t=0", lines[1])
+
+    def test_daemon_log_is_owner_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            state = os.path.join(d, "cast")
+            log = os.path.join(state, "daemon.log")
+            os.makedirs(state)
+            pathlib.Path(log).write_text("old\n")
+            os.chmod(log, 0o644)  # as an older version left it
+            with mock.patch.object(cast_mod, "STATE_DIR", state), mock.patch.object(cast_mod, "LOG", log), \
+                    mock.patch.object(cast_mod, "SOCK", os.path.join(d, "none.sock")), \
+                    mock.patch.object(cast_mod.subprocess, "Popen") as popen, \
+                    mock.patch.object(cast_mod.time, "sleep"), self.assertRaises(SystemExit):
+                cast_mod.connect()
+            popen.assert_called_once()
+            self.assertEqual(stat.S_IMODE(os.stat(log).st_mode), 0o600)
+            self.assertEqual(pathlib.Path(log).read_text(), "old\n")  # appended to, not replaced
+
 class FakeWebSocket:
     """Stands in for a websockets connection: records sends, replays queued replies."""
 
@@ -433,6 +464,19 @@ class TvScreenUndoTests(unittest.TestCase):
         self.assertEqual(self.logged(), ["sunshine.service"])
         self.assertFalse(self.records.exists())
 
+    def test_sunshine_logs_where_stream_connected_reads(self):
+        sun = self.root / "sunshine"
+        sun.mkdir()
+        (sun / "sunshine.conf").write_text("log_path = /elsewhere/sunshine.log\nmin_log_level = 2\n")
+        body = (f'SUNSHINE_DIR={shlex.quote(str(sun))}\nSUNSHINE_LOG="$SUNSHINE_DIR/sunshine.log"\n'
+                'STREAM_APP=Desktop\nhostname() { echo pc; }\nwrite_sunshine_conf HEADLESS-2 tv\n')
+        r = self.run_fns(["write_sunshine_conf"], body)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        conf = (sun / "tv-screen.conf").read_text().splitlines()
+        self.assertEqual([c for c in conf if c.startswith("log_path")], [f"log_path = {sun}/sunshine.log"])
+        self.assertIn("min_log_level = 2", conf)  # the user's other settings stay
+        self.assertIn("output_name = HEADLESS-2", conf)
+
     def rollback(self, running):
         fakes = (f'sunshine_running() {{ {"true" if running else "false"}; }}\n'
                  'remove_headless() { echo remove_headless >>"$LOG"; }\n'
@@ -569,6 +613,39 @@ class LgtvSsapTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             asyncio.run(self.tv([answer(False)]).call("ssap://x"))
 
+
+    def answers(self, *payloads):
+        """Replies, in order, to the requests the code sends next."""
+        def answer(payload):
+            def reply(sent):
+                return json.dumps({"type": "response", "id": json.loads(sent[-1])["id"], "payload": payload})
+            return reply
+        return self.tv([answer(p) for p in payloads])
+
+    APPS = {"returnValue": True, "launchPoints": [{"id": "netflix", "title": "Netflix"},
+                                                  {"id": "amazon", "title": "Prime Video"}]}
+
+    def test_app_with_only_launch_options_names_no_app(self):
+        tv = self.answers(self.APPS, {"returnValue": True})
+        with self.assertRaises(SystemExit) as cm:
+            asyncio.run(lgtv_mod.cmd_app(tv, ["--params", "{}"]))
+        self.assertIn("usage: lgtv app", str(cm.exception.code))
+        self.assertEqual(tv.ws.sent, [])  # nothing launched, not even the app list asked for
+        with self.assertRaises(SystemExit):
+            asyncio.run(lgtv_mod.find_app(self.answers(self.APPS), ["  "]))
+
+    def test_close_reports_the_tv_refusing(self):
+        tv = self.answers(self.APPS, {"returnValue": False, "errorText": "app is not running"})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(RuntimeError) as cm:
+            asyncio.run(lgtv_mod.cmd_close(tv, ["netflix"]))
+        self.assertIn("not running", str(cm.exception))
+        self.assertNotIn("closed", out.getvalue())
+        tv = self.answers(self.APPS, {"returnValue": True})
+        with contextlib.redirect_stdout(out):
+            asyncio.run(lgtv_mod.cmd_close(tv, ["netflix"]))
+        self.assertEqual(json.loads(tv.ws.sent[-1])["payload"], {"id": "netflix"})
+        self.assertIn("closed Netflix", out.getvalue())
 
 class LgtvHostTests(unittest.TestCase):
     """tv_host: the saved TV first; LGwebOSTV.local only if it's the same TV (by MAC)."""
@@ -790,6 +867,70 @@ class GridTests(unittest.TestCase):
         keys, _, _ = lggrid.grid_walk(shahid_ar, (0, 0), None, (0, 2))
         self.assertEqual(keys, ["LEFT", "LEFT"])
 
+
+    class Sock:
+        def __init__(self):
+            self.sent = []
+
+        async def send(self, msg):
+            self.sent.append(msg.split("name:")[1].strip())
+
+    def type_on(self, app, units, screens, located):
+        """grid_type with screenshots and highlight finding faked: screens are what each
+        screenshot gives (an exception is raised), located what grid_locate sees, in turn
+        (the last one repeats). Returns the error, the presses and what's left to type."""
+        sock, located = self.Sock(), list(located)
+
+        async def shot(call):
+            item = screens.pop(0) if screens else object()
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+        def locate(img, layouts):
+            return located.pop(0) if len(located) > 1 else located[0]
+
+        real_sleep = asyncio.sleep
+
+        async def no_wait(_):
+            await real_sleep(0)
+
+        with mock.patch.object(lggrid, "tv_screenshot", shot), mock.patch.object(lggrid, "grid_locate", locate), \
+                mock.patch.object(lggrid, "field_changed", lambda a, b, box: True), \
+                mock.patch.object(lggrid.asyncio, "sleep", no_wait):
+            err = asyncio.run(lggrid.grid_type(None, sock, app, units))
+        return err, sock.sent, units
+
+    def test_a_letter_sent_but_not_seen_is_not_typed_again(self):
+        # The screenshot after OK fails: the letter went out, so a retry mustn't send it again
+        units = [("char", "a")]
+        err, sent, left = self.type_on("cdp-30", units, [object(), OSError("timed out")], [("en", (0, 0))])
+        self.assertIsNone(err)
+        self.assertEqual(sent, ["ENTER"])
+        self.assertEqual(left, [])
+        # Deletes grouped into one unit go out once each, unwatched once seeing fails
+        units = [("char", "a"), ("bksp", 3)]
+        screens = [object(), object(), object(), KeyError("imageUri")]  # the last after the first delete
+        err, sent, left = self.type_on("cdp-30", units, screens, [("en", (0, 0)), ("en", (6, 0))])
+        self.assertIsNone(err)
+        self.assertEqual(sent.count("ENTER"), 4)
+        self.assertEqual(left, [])
+
+    def test_a_dropped_alphabet_switch_leaves_the_letter_to_type(self):
+        shahid = "net.mbc.shahid-lgapp"
+        toggle = (len(lggrid.GRID_APPS[shahid][1]["en"].rows), 0)
+        # The app never switches: the Arabic letter isn't typed on an English key
+        units = [("char", "ا")]
+        err, sent, left = self.type_on(shahid, units, [], [("en", toggle)])
+        self.assertIn("didn't switch", err)
+        self.assertEqual(left, [("char", "ا")])
+        self.assertEqual(sent, ["ENTER"] * 4)  # only ever the toggle
+        # It switches, late: the letter is typed once the screen shows the Arabic keys
+        units = [("char", "ا")]
+        err, sent, left = self.type_on(shahid, units, [], [("en", toggle), ("en", toggle), ("ar", (0, 0))])
+        self.assertIsNone(err)
+        self.assertEqual(left, [])
+        self.assertEqual(sent, ["ENTER", "ENTER"])
 
 class LoungeTests(unittest.TestCase):
     def test_lounge_events_joins_pieces_split_over_lines(self):
