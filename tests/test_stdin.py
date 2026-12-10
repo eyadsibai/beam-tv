@@ -2,7 +2,8 @@
 
 Any program on the computer can read another's command line (ps, /proc/PID/cmdline), and a
 pasted link may carry an access token. So the plugin, the Mac app and the web remote hand
-them over with --stdin, the tools pass them on to yt-dlp the same way (--batch-file -), and
+them over with --stdin, the tools pass them on to yt-dlp the same way (--batch-file - for a
+link, --config-locations - for a search), and
 ffmpeg reads a link through cast's relay. The stand-ins for yt-dlp and ffmpeg here record
 their arguments, and no secret may be in any of them."""
 
@@ -16,6 +17,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import socket
 import subprocess
 import sys
@@ -192,19 +194,31 @@ class YouTubeSearchTests(unittest.TestCase):
                 found = self.search(mod, ["--stdin"], f"cats {SECRET}\n")
                 self.assertEqual(found[0]["id"], "dQw4w9WgXcQ")
                 (call,) = self.rec.calls()
-                self.assertEqual(call["stdin"], f"ytsearch15:cats {SECRET}\n")
-                self.assertEqual(call["argv"][-2:], ["--batch-file", "-"])
+                self.assertEqual(shlex.split(call["stdin"], comments=True), [f"ytsearch15:cats {SECRET}"])
+                self.assertEqual(call["argv"][-2:], ["--config-locations", "-"])
                 assert_nowhere(self, self.rec.argvs(), SECRET, "cats")
 
     def test_the_old_argument_form_still_works_and_stays_off_ytdlps_command_line(self):
         found = self.search(lgtv_mod, ["cats", SECRET])
         self.assertEqual(found[0]["title"], "found")
-        self.assertEqual(self.rec.calls()[0]["stdin"], f"ytsearch15:cats {SECRET}\n")
+        self.assertEqual(shlex.split(self.rec.calls()[0]["stdin"], comments=True), [f"ytsearch15:cats {SECRET}"])
         assert_nowhere(self, self.rec.argvs(), SECRET)
 
     def test_a_newline_cant_start_another_ytdlp_entry(self):
         self.search(lgtv_mod, ["cats\nhttps://evil.example/x"])
         self.assertEqual(self.rec.calls()[0]["stdin"].count("\n"), 1)
+        self.assertEqual(shlex.split(self.rec.calls()[0]["stdin"], comments=True),
+                         ["ytsearch15:cats https://evil.example/x"])
+
+    def test_a_hashtag_or_quote_in_a_search_is_kept_whole(self):
+        # yt-dlp reads its options file with shlex (comments on); in a batch file, " #shorts"
+        # would have been cut off as a comment
+        for query in ("cats #shorts", "it's \"quoted\" -- --flag ;x ]y"):
+            with self.subTest(query=query):
+                self.rec.log.unlink(missing_ok=True)
+                self.search(lgtv_mod, ["--stdin"], query + "\n")
+                (call,) = self.rec.calls()
+                self.assertEqual(shlex.split(call["stdin"], comments=True), [f"ytsearch15:{query}"])
 
     def test_a_failed_search_says_why_without_the_link(self):
         with mock.patch.dict(os.environ, {"YTDLP_FAIL": "1"}), self.assertRaises(SystemExit) as e:
@@ -383,6 +397,23 @@ class CastRelayTests(unittest.TestCase):
         self.assertNotIn(SECRET, str(e.exception))
         self.assertIn("the link", str(e.exception))
         assert_nowhere(self, self.rec.argvs(), SECRET, "example.com")
+
+    def test_a_link_with_a_line_break_never_reaches_ytdlp(self):
+        with self.assertRaises(RuntimeError) as e:
+            cast_mod.resolve_link("https://a.example/v\nhttps://b.example/w")
+        self.assertIn("line break", str(e.exception))
+        self.assertEqual(self.rec.calls(), [])
+
+    def test_a_malformed_link_still_gets_a_title(self):
+        self.assertEqual(cast_mod.link_title("http://[oops/x"), "link")
+        self.assertEqual(cast_mod.link_title(LINK), "example.com/watch")
+
+    def test_a_malformed_playlist_entry_is_left_as_it_is(self):
+        relay = cast_mod.Relay("https://a.example/i.m3u8", {})
+        out = relay.rewrite("k", "#EXTM3U\nhttp://[bad/seg.ts\nseg2.ts\n", "https://a.example/i.m3u8")
+        lines = out.splitlines()
+        self.assertEqual(lines[1], "http://[bad/seg.ts")
+        self.assertTrue(lines[2].startswith(f"http://127.0.0.1:{self.port}/relay/k/"), lines[2])
 
     def test_the_relay_passes_ranges_through(self):
         url = cast_mod.MEDIA.relay_url(f"{self.up}/media.mp4?token={SECRET}", {"X-Auth": "hdr-" + SECRET})

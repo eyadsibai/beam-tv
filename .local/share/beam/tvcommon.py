@@ -803,13 +803,14 @@ def redact_links(text):
 
 def print_youtube_search(query, n=15):
     """Search YouTube with yt-dlp; one JSON line per video (id, title, channel, ...). The search
-    goes to yt-dlp on stdin (--batch-file -), never on its command line."""
-    import subprocess
-    query = " ".join(str(query).split())  # one line: a newline would start another batch entry
+    goes to yt-dlp on stdin, never on its command line: as a quoted word of an options file
+    (--config-locations -), not a batch file, where everything after a space and a "#" (as in
+    "cats #shorts") would be cut off as a comment."""
+    query = " ".join(str(query).split())  # one line
     try:
-        r = subprocess.run(["yt-dlp", "--flat-playlist", "-J", "--no-warnings", "--batch-file", "-"],
-                           input=f"ytsearch{n}:{query}\n", capture_output=True, text=True, timeout=60,
-                           check=False)
+        r = subprocess.run(["yt-dlp", "--flat-playlist", "-J", "--no-warnings", "--config-locations", "-"],
+                           input=shlex.quote(f"ytsearch{n}:{query}") + "\n", capture_output=True, text=True,
+                           timeout=60, check=False)
     except FileNotFoundError:
         raise RuntimeError("YouTube search needs yt-dlp") from None
     if r.returncode != 0:

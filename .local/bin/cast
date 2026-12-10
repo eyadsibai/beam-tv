@@ -110,8 +110,12 @@ def is_url(s):
 def link_title(url):
     """What a link is called until yt-dlp says: its site and path, without the query (where
     tokens usually are)."""
-    u = urllib.parse.urlsplit(url)
-    return tvcommon.truncate_utf8(f"{u.hostname or ''}{u.path}".rstrip("/") or "link", 80)
+    try:
+        u = urllib.parse.urlsplit(url)
+        name = f"{u.hostname or ''}{u.path}"
+    except ValueError:  # a malformed host ("http://[x/"): yt-dlp will say what's wrong with it
+        name = ""
+    return tvcommon.truncate_utf8(name.rstrip("/") or "link", 80)
 
 
 def is_video(path):
@@ -357,6 +361,10 @@ def find_subs(path, info, tmpdir):
 
 def resolve_link(url):
     """yt-dlp -> title, duration and ffmpeg inputs (url, headers) for the best streams."""
+    # A line break in it (only from a command line: stdin's lines are split at them) would
+    # make two entries of yt-dlp's batch file
+    if "\n" in url or "\r" in url:
+        raise RuntimeError("a link can't have a line break in it")
     max_h = 2160 if (hw_encoder() or (None, ""))[1].startswith("hevc_") else 1080
     sel = (f"bv*[vcodec^=avc1][height<=1080]+ba[acodec^=mp4a]/b[vcodec^=avc1][height<=1080]"
            f"/bv*[height<={max_h}]+ba/b")
@@ -494,7 +502,10 @@ class Relay:
         """An HLS playlist with each address in it (a line, or a tag's URI="...") made absolute
         against `base` and pointed at this relay."""
         def via(ref):
-            url = urllib.parse.urljoin(base, ref.strip())
+            try:
+                url = urllib.parse.urljoin(base, ref.strip())
+            except ValueError:  # a malformed address ("http://[x"): left for ffmpeg to fail on
+                return ref
             return self.ref(key, url) if is_url(url) else ref  # data:, skd: ... stay as they are
         out = []
         for line in text.splitlines():
