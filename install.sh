@@ -101,9 +101,26 @@ copy_plugin() {
   fi
 }
 
-# Omarchy only: the TV submenu in the Omarchy menu
+# Is this Omarchy? Its OMARCHY_PATH or its command, or a ~/.config/omarchy holding more than
+# the plugins and extensions folders, which this script and `beam menu` make themselves
+# (on any Linux, the plugin copy below creates ~/.config/omarchy/plugins)
+is_omarchy() {
+  [[ -n ${OMARCHY_PATH:-} ]] && return 0
+  command -v omarchy >/dev/null 2>&1 && return 0
+  local d
+  for d in "$HOME"/.config/omarchy/*; do
+    [[ -e $d && ${d##*/} != plugins && ${d##*/} != extensions ]] && return 0
+  done
+  return 1
+}
+
+# Omarchy only: the TV submenu in the Omarchy menu (taken out wherever it was put in)
 omarchy_menu() {
-  [[ -d $HOME/.config/omarchy || -n ${OMARCHY_PATH:-} ]] || return 0
+  if [[ $1 == install ]]; then
+    is_omarchy || return 0
+  else
+    [[ -e $HOME/.config/omarchy/extensions/omarchy-menu.jsonc ]] || return 0
+  fi
   command -v jq >/dev/null || return 0
   "$src/.local/bin/beam" menu "$1" || echo "couldn't update the Omarchy menu (beam menu $1)" >&2
 }

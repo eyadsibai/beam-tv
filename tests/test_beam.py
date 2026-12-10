@@ -3571,3 +3571,47 @@ class BeamShellTests(unittest.TestCase):
         out = run("--uninstall")
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(os.listdir(share), ["mine.txt"])
+
+    def run_install(self, *args):
+        return subprocess.run(["bash", str(MEDIA_ROOT / "install.sh"), *args], capture_output=True,
+                              text=True, timeout=120, env=self.env, check=False)
+
+    def test_install_without_omarchy_adds_no_menu_and_restarts_nothing(self):
+        # Ubuntu, Debian, Fedora. This takes the omarchy stubs away, so it runs only where no
+        # real omarchy command is on PATH: never on an Omarchy machine, whose bar it would restart.
+        real = [n for n in ("omarchy", "omarchy-shell", "omarchy-restart-shell")
+                if shutil.which(n, path=os.environ.get("PATH", ""))]
+        if real or os.environ.get("OMARCHY_PATH"):
+            self.skipTest(f"Omarchy is installed here ({', '.join(real) or 'OMARCHY_PATH'})")
+        for name in ("omarchy", "omarchy-shell", "omarchy-restart-shell"):
+            (self.stubs / name).unlink()
+        menu = self.home / ".config" / "omarchy" / "extensions" / "omarchy-menu.jsonc"
+        # Twice: the plugin copy creates ~/.config/omarchy/plugins, which mustn't make the
+        # second run take this for Omarchy
+        for _ in range(2):
+            out = self.run_install()
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertIn("Installed Beam", out.stdout)
+            self.assertNotIn("Omarchy menu", out.stdout + out.stderr)
+            self.assertNotIn("omarchy plugin enable", out.stdout)
+            self.assertFalse(menu.exists())
+        self.assertTrue((self.home / ".local" / "bin" / "beam").is_symlink())
+        out = self.run_install("--uninstall")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertNotIn("Omarchy menu", out.stdout + out.stderr)
+
+    def test_install_on_omarchy_adds_the_menu_and_restarts_the_bar(self):
+        # Omarchy's own folders in ~/.config/omarchy; omarchy-restart-shell is the stub, first on PATH
+        if not shutil.which("jq"):
+            self.skipTest("the menu needs jq")
+        (self.home / ".config" / "omarchy" / "themes").mkdir(parents=True)
+        restarted = self.home / "restarted"
+        (self.stubs / "omarchy-restart-shell").write_text(f"#!/bin/sh\ntouch '{restarted}'\n")
+        menu = self.home / ".config" / "omarchy" / "extensions" / "omarchy-menu.jsonc"
+        out = self.run_install()
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("beam-tv", menu.read_text())
+        self.assertTrue(restarted.exists())
+        out = self.run_install("--uninstall")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertNotIn("beam-tv", menu.read_text())

@@ -729,6 +729,7 @@ beam setup</pre>
       <dl>
       <div><dt>Homebrew, the AUR, Nix</dt><dd>Nothing more: they install what Beam needs, casting included.</dd></div>
       <div><dt>From source</dt><dd>Python 3.11 or newer and a few common packages, listed in <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/install.md#what-you-need">the installation guide</a>. There is nothing to <code>pip install</code>.</dd></div>
+      <div><dt>Ubuntu, Debian, Fedora</dt><dd>No <code>.deb</code> or <code>.rpm</code> yet: use Nix, Homebrew on Linux, or the source with <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/install.md#ubuntu-debian-fedora">these exact commands</a> for uv and a current yt-dlp. CI runs them in fresh containers of each.</dd></div>
       <div><dt>Optional</dt><dd>The wireless screen and HDMI-CEC each need one more package; Beam tells you which the first time you use them. A Sonos needs nothing extra.</dd></div>
       <div><dt>Bar widget</dt><dd>Omarchy 4.6 or newer.</dd></div>
       </dl>
@@ -765,7 +766,7 @@ use the Sonos Arc Ultra at 192.168.1.40 for volume? [Y/n]
     <div><dt>The phone remote</dt><dd><code>beam web</code> answers only phones that opened its private link, runs a fixed list of Beam commands, and can't open or list your files. It's plain HTTP, so use it on a Wi-Fi you trust; <code>beam web --new-token</code> signs every phone out, even while it's running.</dd></div>
     <div><dt>The internet</dt><dd><code>beam devmode</code> talks to LG's developer servers to renew the session. Besides installing, and the few Python libraries Beam downloads the first time you use it, nothing else leaves your LAN except the YouTube and web-video requests you ask for. While the remote window is open and an LG TV is showing YouTube, Beam links to YouTube the way a phone&#39;s cast button does, to show what&#39;s playing and where.</dd></div>
   </dl>
-    <p class="after">CI runs the unit tests, <code>shellcheck</code>, <code>ruff</code>, a QML syntax check, a translation check, and an install and uninstall round-trip. <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/configuration.md#security-notes">Read the notes in full</a>, or <a href="https://github.com/eyadsibai/beam-tv">read the code</a>.</p>
+    <p class="after">CI runs the unit tests, <code>shellcheck</code>, <code>ruff</code>, a QML syntax check, a translation check, an install and uninstall round-trip, and the install on fresh Ubuntu, Debian and Fedora. <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/configuration.md#security-notes">Read the notes in full</a>, or <a href="https://github.com/eyadsibai/beam-tv">read the code</a>.</p>
   </div>
 </div></section>
 
