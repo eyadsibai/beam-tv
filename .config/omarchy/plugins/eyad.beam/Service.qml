@@ -82,6 +82,9 @@ Item {
   // the Mac; a webOS screen that isn't an app (Live TV, Home, ...) comes translated.
   readonly property string appName: tv.app_builtin ? strings.t("service.app." + tv.app_builtin)
       : String(tv.app_name || (tv.app && tv.app !== "?" ? tv.app : ""))
+  // What plays, by its title, when the TV says (an Android TV with network debugging)
+  // Any app on the TV sets it, and the bar's tooltip reads markup: no angle brackets
+  readonly property string nowTitle: tv.playing && tv.playing.title ? String(tv.playing.title).replace(/</g, "‹").replace(/>/g, "›") : ""
   readonly property bool busy: actionProcess.running
   readonly property bool playing: String(sonos.playback || "") === "PLAYING"
   property string runningLabel: ""
@@ -140,7 +143,7 @@ Item {
   // "TV on · YouTube", "TV off", ...: the TV's line in the panel and the tooltip.
   readonly property string tvSummary: !loaded ? strings.t("service.checking")
       : !tvReachable ? strings.t("service.tvOff")
-      : tvOn ? (appName ? strings.t("service.tvOnApp").arg(appName) : strings.t("service.tvOn"))
+      : tvOn ? (nowTitle || appName ? strings.t("service.tvOnApp").arg(nowTitle || appName) : strings.t("service.tvOn"))
       : strings.t("service.tvStandby")
 
   readonly property string summary: {

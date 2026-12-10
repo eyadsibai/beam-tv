@@ -10,7 +10,8 @@ _beam_lgtv_cmds="status on off screen vol mute unmute play pause stop ff rew inp
 _beam_samsungtv_cmds="find pair status on off vol mute unmute play pause stop ff rew input apps app
   open youtube key remote cast host"
 _beam_androidtv_cmds="pair status on off vol mute unmute play pause stop ff rew next prev input apps
-  app open youtube ytsearch key type remote pipe cast host"
+  app foreground open youtube ytsearch key type remote pipe cast host adb shot peek playing seek close
+  moonlight"
 _beam_cectv_cmds="find status on off input vol mute unmute play pause stop ff rew next prev key remote
   pipe host"
 _beam_lgtv_keys="UP DOWN LEFT RIGHT ENTER BACK HOME EXIT MENU INFO VOLUMEUP VOLUMEDOWN MUTE CHANNELUP
@@ -111,8 +112,10 @@ _beam_tool() {
         vol) ((n == 1)) && _beam_reply "up down" ;;
         screen) ((n == 1)) && _beam_reply "off on" ;;
         find) [[ $tool == cectv ]] && ((n == 1)) && _beam_reply "--json" ;;
-        type) _beam_reply "--enter" ;;
+        type) if [[ $tool == androidtv ]]; then _beam_reply "--enter --adb"; else _beam_reply "--enter"; fi ;;
         open|youtube|ytsearch) [[ $tool != cectv ]] && ((n == 1)) && [[ $_beam_cur == -* ]] && _beam_reply "--stdin" ;;
+        adb) [[ $tool == androidtv ]] && ((n == 1)) && _beam_reply "status setup pair connect off" ;;
+        apps|playing) [[ $tool == androidtv ]] && _beam_reply "--json" ;;
         gridtype) ((n == 1)) && _beam_reply "--replace" ;;
         devmode) ((n == 1)) && _beam_reply "renew status fetch set gui" ;;
       esac ;;

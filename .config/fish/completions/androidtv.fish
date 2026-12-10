@@ -26,9 +26,21 @@ complete -c androidtv -n __fish_use_subcommand -a remote -d 'Interactive remote 
 complete -c androidtv -n __fish_use_subcommand -a pipe -d 'Drive one connection from stdin'
 complete -c androidtv -n __fish_use_subcommand -a cast -d 'Play videos on the TV'
 complete -c androidtv -n __fish_use_subcommand -a host -d 'The TV\'s address'
+complete -c androidtv -n __fish_use_subcommand -a foreground -d 'The app on screen'
+complete -c androidtv -n __fish_use_subcommand -a adb -d 'Network debugging (ADB): set up, check, stop'
+complete -c androidtv -n __fish_use_subcommand -a shot -d 'Save a screenshot of the TV (ADB)'
+complete -c androidtv -n __fish_use_subcommand -a peek -d 'Watch the TV\'s screen in a window (ADB)'
+complete -c androidtv -n __fish_use_subcommand -a playing -d 'What\'s playing and where (ADB)'
+complete -c androidtv -n __fish_use_subcommand -a seek -d 'Jump in what\'s playing (ADB)'
+complete -c androidtv -n __fish_use_subcommand -a close -d 'Stop an app (ADB)'
+complete -c androidtv -n __fish_use_subcommand -a moonlight -d 'Open Moonlight (beam screen uses it)'
 
 complete -c androidtv -n '__fish_seen_subcommand_from key' -a 'UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO SEARCH SETTINGS GUIDE INPUT POWER VOLUMEUP VOLUMEDOWN MUTE PLAY PAUSE PLAYPAUSE STOP FF REW NEXT PREV CHANNELUP CHANNELDOWN RED GREEN YELLOW BLUE'
 complete -c androidtv -n '__fish_seen_subcommand_from vol' -a 'up down'
 complete -c androidtv -n '__fish_seen_subcommand_from cast' -F
 complete -c androidtv -n '__fish_seen_subcommand_from type' -l enter -d 'Press Enter after typing'
 complete -c androidtv -n '__fish_seen_subcommand_from open youtube ytsearch' -l stdin -d 'Read it from stdin'
+complete -c androidtv -n '__fish_seen_subcommand_from type' -l adb -d 'Type as key presses over ADB'
+complete -c androidtv -n '__fish_seen_subcommand_from adb' -a 'status setup pair connect off'
+complete -c androidtv -n '__fish_seen_subcommand_from apps playing' -l json -d 'As JSON'
+complete -c androidtv -n '__fish_seen_subcommand_from shot' -F

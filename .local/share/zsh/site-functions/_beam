@@ -77,7 +77,11 @@ _beam_tool() {
         'app:launch an app or open a link' 'open:open a link on the TV'
         'youtube:play a YouTube video' 'ytsearch:search YouTube' 'key:press remote keys'
         'type:type into the text field on screen' 'remote:interactive remote in this terminal'
-        'pipe:drive one connection from stdin' 'cast:play videos on the TV' "host:the TV's address")
+        'pipe:drive one connection from stdin' 'cast:play videos on the TV' "host:the TV's address"
+        'foreground:the app on screen' 'adb:network debugging (ADB): set up, check, stop'
+        "shot:save a screenshot of the TV (ADB)" "peek:watch the TV's screen in a window (ADB)"
+        "playing:what's playing and where (ADB)" 'seek:jump in what is playing (ADB)'
+        'close:stop an app (ADB)' 'moonlight:open Moonlight (beam screen uses it)')
       keys=(UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO SEARCH SETTINGS GUIDE INPUT POWER VOLUMEUP
         VOLUMEDOWN MUTE PLAY PAUSE PLAYPAUSE STOP FF REW NEXT PREV CHANNELUP CHANNELDOWN RED GREEN
         YELLOW BLUE) ;;
@@ -132,11 +136,14 @@ _beam_tool() {
     lgtv:key|samsungtv:key|androidtv:key|cectv:key) _describe -t keys 'remote key' keys ;;
     lgtv:vol|samsungtv:vol|androidtv:vol|cectv:vol) (( n == 1 )) && compadd up down ;;
     cectv:find) (( n == 1 )) && compadd -- --json ;;
-    lgtv:cast|samsungtv:cast|androidtv:cast|lgtv:shot) _files ;;
+    lgtv:cast|samsungtv:cast|androidtv:cast|lgtv:shot|androidtv:shot) _files ;;
     lgtv:screen) (( n == 1 )) && compadd off on ;;
-    lgtv:type|androidtv:type) compadd -- --enter ;;
+    lgtv:type) compadd -- --enter ;;
+    androidtv:type) compadd -- --enter --adb ;;
     lgtv:open|lgtv:youtube|lgtv:ytsearch|samsungtv:open|samsungtv:youtube|androidtv:open|androidtv:youtube|androidtv:ytsearch)
       (( n == 1 )) && [[ $PREFIX == -* ]] && compadd -- --stdin ;;
+    androidtv:adb) (( n == 1 )) && compadd status setup pair connect off ;;
+    androidtv:apps|androidtv:playing) compadd -- --json ;;
     lgtv:gridtype) (( n == 1 )) && compadd -- --replace ;;
     lgtv:devmode) (( n == 1 )) && compadd renew status fetch set gui ;;
     cast:(play|add))
