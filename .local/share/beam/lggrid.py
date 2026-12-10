@@ -11,6 +11,7 @@ import io
 import re
 import shutil
 import subprocess
+import threading
 import time
 import urllib.request
 
@@ -99,17 +100,71 @@ def can_decode():
 SWS_FLAGS = "bilinear+accurate_rnd+full_chroma_int"
 
 
-def _ffmpeg(data, codec):
+# The most pixels a screenshot may have: Pillow's own limit (Image.MAX_IMAGE_PIXELS, about
+# 89 million; a 4K screen is 8.3 million). The TV's picture comes over the network, and a tiny
+# file can declare a huge size, so without Pillow ffmpeg is told to refuse anything bigger
+# (-max_pixels), and no more than a picture this size is read from it.
+MAX_PIXELS = 89478485
+# Room for ffmpeg's output beyond the raw pixels: the PPM header, or a PNG's chunks
+OUTPUT_SLACK = 1 << 16
+
+
+def _ffmpeg(data, codec, timeout=10):
     """ffmpeg turning one picture (data, a JPEG or PNG) into codec's format, on stdout.
-    Its failures are OSErrors, as an unreadable picture is to the callers."""
+    Its failures are OSErrors, as an unreadable picture is to the callers; output past
+    a MAX_PIXELS picture's is one too, and ffmpeg is stopped there."""
     if not shutil.which("ffmpeg"):
         raise OSError("reading the TV's screenshot needs Pillow (run lgtv with uv, which installs it) or ffmpeg")
-    try:
-        return subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", "pipe:0", "-frames:v", "1",
-                               "-sws_flags", SWS_FLAGS, "-f", "image2pipe", "-c:v", codec, "pipe:1"],
-                              input=data, capture_output=True, timeout=10, check=False)
-    except subprocess.TimeoutExpired as e:
-        raise TimeoutError("ffmpeg took too long to read the TV's screenshot") from e
+    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-max_pixels", str(MAX_PIXELS), "-i", "pipe:0", "-frames:v", "1",
+           "-sws_flags", SWS_FLAGS, "-f", "image2pipe", "-c:v", codec, "pipe:1"]
+    limit = MAX_PIXELS * 3 + OUTPUT_SLACK
+    timed_out = threading.Event()
+    err = []
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
+
+        def feed():
+            try:
+                p.stdin.write(data)
+            except OSError:  # ffmpeg stopped reading: its exit status says why
+                pass
+            finally:
+                try:
+                    p.stdin.close()
+                except OSError:
+                    pass
+
+        def drain():  # keep the start of stderr; read the rest, so ffmpeg never blocks on it
+            err.append(p.stderr.read(4096))
+            while p.stderr.read(65536):
+                pass
+
+        def stop():
+            timed_out.set()
+            p.kill()
+
+        timer = threading.Timer(timeout, stop)
+        threads = [threading.Thread(target=feed, daemon=True), threading.Thread(target=drain, daemon=True)]
+        timer.start()
+        for t in threads:
+            t.start()
+        try:
+            out, n = [], 0
+            while chunk := p.stdout.read1(1 << 20):  # in pieces: read(limit) would set aside all of it
+                out.append(chunk)
+                n += len(chunk)
+                if n > limit:
+                    raise OSError("the TV's screenshot is too big to read")
+            p.wait()
+        finally:
+            timer.cancel()
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+            for t in threads:
+                t.join()
+    if timed_out.is_set():
+        raise TimeoutError("ffmpeg took too long to read the TV's screenshot")
+    return subprocess.CompletedProcess(cmd, p.returncode, b"".join(out), b"".join(err))
 
 
 class Screenshot:
@@ -139,6 +194,8 @@ class Screenshot:
         if r.returncode or not m:
             raise OSError(f"couldn't decode the TV's screenshot: {r.stderr.decode(errors='replace').strip()[:200]}")
         w, h = int(m[1]), int(m[2])
+        if w * h > MAX_PIXELS:
+            raise OSError("the TV's screenshot is too big to read")
         rgb = r.stdout[m.end():m.end() + w * h * 3]
         if len(rgb) != w * h * 3:
             raise OSError("the TV's screenshot was cut short")

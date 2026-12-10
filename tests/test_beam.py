@@ -6,6 +6,7 @@ import json
 import re
 import shlex
 import stat
+import struct
 import http.server
 import importlib.util
 import io
@@ -17,8 +18,10 @@ import socket
 import subprocess
 import tempfile
 import threading
+import time
 import types
 import unittest
+import zlib
 from importlib.machinery import SourceFileLoader
 from unittest import mock
 
@@ -112,6 +115,53 @@ class LgScreenTests(unittest.TestCase):
                              input=bytes([10, 32, 9]) * 15, capture_output=True, check=True, timeout=30).stdout
         with mock.patch.object(lggrid, "_pillow", return_value=None):
             self.check_decoded(lggrid.Screenshot(png))
+
+    @staticmethod
+    def png_declaring(w, h):
+        """A tiny PNG whose header claims w x h pixels: one row of its data, then nothing."""
+        def chunk(kind, body):
+            return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(b"\0" * (1 + 3 * min(w, 64)))) + chunk(b"IEND", b""))
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
+    def test_without_pillow_a_huge_screenshot_is_refused(self):
+        # 65535 x 65535 would be 12.9 GB of RGB: ffmpeg refuses it (-max_pixels) at once
+        start = time.monotonic()
+        with mock.patch.object(lggrid, "_pillow", return_value=None), self.assertRaises(OSError):
+            lggrid.Screenshot(self.png_declaring(65535, 65535)).brightest()
+        self.assertLess(time.monotonic() - start, 5)
+        # The limit is ffmpeg's own: a picture just over it is refused by ffmpeg, not cut short
+        with mock.patch.object(lggrid, "_pillow", return_value=None), mock.patch.object(lggrid, "MAX_PIXELS", 99), \
+                self.assertRaisesRegex(OSError, "couldn't decode"):
+            lggrid.Screenshot(self.png_declaring(10, 10)).brightest()
+
+    def test_ffmpegs_output_is_read_only_up_to_the_limit(self):
+        # A stand-in ffmpeg that writes a PPM header claiming 2x2, then pixels without end:
+        # no more than a MAX_PIXELS picture is read before it is stopped
+        endless = "import sys\nsys.stdout.buffer.write(b'P6 2 2 255\\n')\nwhile True: sys.stdout.buffer.write(b'x' * 65536)\n"
+        real = subprocess.Popen
+        seen = []
+
+        def fake(cmd, **kw):
+            seen.append(cmd)
+            return real([sys.executable, "-c", endless], **kw)
+
+        with mock.patch.object(lggrid, "_pillow", return_value=None), \
+                mock.patch.object(lggrid.shutil, "which", return_value="/usr/bin/ffmpeg"), \
+                mock.patch.object(lggrid.subprocess, "Popen", fake), mock.patch.object(lggrid, "MAX_PIXELS", 4), \
+                self.assertRaisesRegex(OSError, "too big"):
+            lggrid.Screenshot(b"\xff\xd8\xff a JPEG").brightest()
+        self.assertIn("-max_pixels", seen[0])
+        self.assertLess(seen[0].index("-max_pixels"), seen[0].index("-i"))  # an input (decoder) option
+
+    def test_ffmpeg_that_hangs_times_out(self):
+        real = subprocess.Popen
+        with mock.patch.object(lggrid.shutil, "which", return_value="/usr/bin/ffmpeg"), \
+                mock.patch.object(lggrid.subprocess, "Popen",
+                                  lambda cmd, **kw: real([sys.executable, "-c", "import time; time.sleep(60)"], **kw)), \
+                self.assertRaises(TimeoutError):
+            lggrid._ffmpeg(b"x", "ppm", timeout=0.5)
 
     def test_without_pillow_or_ffmpeg_it_says_so(self):
         with mock.patch.object(lggrid, "_pillow", return_value=None), \
