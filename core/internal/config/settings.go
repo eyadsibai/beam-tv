@@ -1,0 +1,301 @@
+// Package config reads Beam's settings exactly as .local/share/beam/tvcommon.py does:
+// ~/.config/beam/config (shell syntax) over ~/.local/state/beam/learned, TVs merged field
+// by field, and the keys folder beside the config. The contract tests in tests/contract
+// hold both to the same output.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/user"
+	"path/filepath"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+)
+
+// Prefixes of the TV and speaker settings.
+const (
+	TVPrefix    = "BEAM_TV_"
+	SonosPrefix = "BEAM_SONOS_"
+)
+
+// TVKinds maps the kinds a config may name to Beam's own.
+var TVKinds = map[string]string{"lg": "lg", "lgtv": "lg", "webos": "lg", "samsung": "samsung",
+	"samsungtv": "samsung", "tizen": "samsung", "android": "androidtv", "androidtv": "androidtv",
+	"googletv": "androidtv", "dlna": "dlna", "other": "dlna", "cec": "cec", "hdmi": "cec", "hdmicec": "cec"}
+
+func home() string {
+	if h := os.Getenv("HOME"); h != "" {
+		return h
+	}
+	if u, err := user.Current(); err == nil {
+		return u.HomeDir
+	}
+	return "/"
+}
+
+// ConfigDir is $XDG_CONFIG_HOME/beam, or ~/.config/beam.
+func ConfigDir() string {
+	base := os.Getenv("XDG_CONFIG_HOME")
+	if base == "" {
+		base = filepath.Join(home(), ".config")
+	}
+	return filepath.Join(base, "beam")
+}
+
+// ConfigFile is the settings file, ~/.config/beam/config.
+func ConfigFile() string { return filepath.Join(ConfigDir(), "config") }
+
+// LearnedFile is where what the tools learn goes when the config is read-only.
+func LearnedFile() string {
+	base := os.Getenv("XDG_STATE_HOME")
+	if base == "" {
+		base = filepath.Join(home(), ".local", "state")
+	}
+	return filepath.Join(base, "beam", "learned")
+}
+
+// ParseSettings reads KEY=value lines as the shell reads them (quotes, export, $VAR),
+// skipping comments and lines that don't parse.
+func ParseSettings(text string) *Dict {
+	out := NewDict()
+	for _, line := range py.SplitLines(text) {
+		key, value, ok := assignment([]rune(line))
+		if !ok {
+			continue
+		}
+		words, err := shellWords(value)
+		if err != nil {
+			continue
+		}
+		out.Set(key, strings.Join(words, " "))
+	}
+	return out
+}
+
+// assignment matches `\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$`.
+func assignment(line []rune) (key string, value []rune, ok bool) {
+	i := 0
+	for i < len(line) && py.IsSpace(line[i]) {
+		i++
+	}
+	if j := i + 6; j < len(line) && string(line[i:j]) == "export" && py.IsSpace(line[j]) {
+		for j < len(line) && py.IsSpace(line[j]) {
+			j++
+		}
+		if key, value, ok = name(line, j); ok {
+			return
+		}
+	}
+	return name(line, i)
+}
+
+func name(line []rune, i int) (string, []rune, bool) {
+	start := i
+	for i < len(line) && (line[i] == '_' || line[i] < 0x80 && (isAlpha(byte(line[i])) || i > start && line[i] >= '0' && line[i] <= '9')) {
+		i++
+	}
+	if i == start || i >= len(line) || line[i] != '=' {
+		return "", nil, false
+	}
+	return string(line[start:i]), line[i+1:], true
+}
+
+func isAlpha(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+
+var errUnclosed = errors.New("no closing quotation")
+
+// shellWords splits a value the way bash reads it: '...' is literal, "..." and bare words
+// expand $VAR, backslashes escape, # at the start of a word starts a comment.
+func shellWords(text []rune) ([]string, error) {
+	var words []string
+	var word strings.Builder
+	var lit []rune // characters waiting to be expanded (bare or in double quotes)
+	started := false
+	flush := func() {
+		if len(lit) > 0 {
+			word.WriteString(expand(string(lit)))
+			lit = lit[:0]
+		}
+	}
+	n := len(text)
+	for i := 0; i < n; {
+		c := text[i]
+		switch {
+		case c == ' ' || c == '\t':
+			if started {
+				flush()
+				words = append(words, word.String())
+				word.Reset()
+				started = false
+			}
+			i++
+		case c == '#' && !started:
+			i = n
+		case c == '\'':
+			end := -1
+			for j := i + 1; j < n; j++ {
+				if text[j] == '\'' {
+					end = j
+					break
+				}
+			}
+			if end < 0 {
+				return nil, errUnclosed
+			}
+			flush()
+			word.WriteString(string(text[i+1 : end]))
+			started, i = true, end+1
+		case c == '"':
+			flush() // the quotes end a variable name: "$HOME"x is $HOME then x
+			i++
+			for {
+				if i >= n {
+					return nil, errUnclosed
+				}
+				c = text[i]
+				if c == '"' {
+					flush()
+					i++
+					break
+				}
+				if c == '\\' && i+1 < n && strings.ContainsRune("\"\\$`", text[i+1]) {
+					flush()
+					word.WriteRune(text[i+1])
+					i += 2
+				} else {
+					lit = append(lit, c)
+					i++
+				}
+			}
+			started = true
+		case c == '\\':
+			if i+1 < n {
+				flush()
+				word.WriteRune(text[i+1])
+			}
+			started, i = true, i+2
+		default:
+			lit = append(lit, c)
+			started, i = true, i+1
+		}
+	}
+	if started {
+		flush()
+		words = append(words, word.String())
+	}
+	return words, nil
+}
+
+// expand replaces $VAR and ${VAR} with the environment's value (unset is empty).
+func expand(text string) string {
+	var b strings.Builder
+	for i := 0; i < len(text); {
+		if text[i] != '$' {
+			b.WriteByte(text[i])
+			i++
+			continue
+		}
+		if i+1 < len(text) && text[i+1] == '{' {
+			if n := identLen(text[i+2:]); n > 0 && i+2+n < len(text) && text[i+2+n] == '}' {
+				b.WriteString(os.Getenv(text[i+2 : i+2+n]))
+				i += n + 3
+				continue
+			}
+		}
+		if n := identLen(text[i+1:]); n > 0 {
+			b.WriteString(os.Getenv(text[i+1 : i+1+n]))
+			i += n + 1
+			continue
+		}
+		b.WriteByte('$')
+		i++
+	}
+	return b.String()
+}
+
+func identLen(s string) int {
+	i := 0
+	for i < len(s) && (s[i] == '_' || isAlpha(s[i]) || i > 0 && s[i] >= '0' && s[i] <= '9') {
+		i++
+	}
+	return i
+}
+
+// NotUTF8 is the error for a settings file Python couldn't decode (it stops there too).
+type NotUTF8 struct{ Path string }
+
+func (e NotUTF8) Error() string { return fmt.Sprintf("%s isn't UTF-8 text", e.Path) }
+
+// ReadSettings parses the file at path; a file that can't be read gives no settings.
+// Like Python's read_text, \r\n and \r become \n.
+func ReadSettings(path string) (*Dict, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return NewDict(), nil
+	}
+	if !utf8.Valid(data) {
+		return nil, NotUTF8{path}
+	}
+	return ParseSettings(string(data)), nil
+}
+
+// IsTVKey: BEAM_TV_<name>, name lowercase letters, digits and _.
+func IsTVKey(key string) bool {
+	return strings.HasPrefix(key, TVPrefix) && isName(key[len(TVPrefix):])
+}
+
+func isName(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// Settings is every saved setting: the learned file overridden by the config, TVs field
+// by field. Unlike tvcommon.settings() it never migrates an old layout: beam does that.
+func Settings() (*Dict, error) {
+	learned, err := ReadSettings(LearnedFile())
+	if err != nil {
+		return nil, err
+	}
+	conf, err := ReadSettings(ConfigFile())
+	if err != nil {
+		return nil, err
+	}
+	out := learned.Copy()
+	out.Update(conf)
+	for _, key := range learned.Keys() {
+		if conf.Has(key) && IsTVKey(key) {
+			tv := ParseTV(learned.Value(key))
+			tv.Update(ParseTV(conf.Value(key)))
+			out.Set(key, FormatTV(tv))
+		}
+	}
+	return out, nil
+}
+
+// Setting is a setting from the environment first, then the saved settings; def when
+// neither has a non-empty value.
+func Setting(name, def string) (string, error) {
+	if v := os.Getenv(name); v != "" {
+		return v, nil
+	}
+	s, err := Settings()
+	if err != nil {
+		return "", err
+	}
+	if v := s.Value(name); v != "" {
+		return v, nil
+	}
+	return def, nil
+}

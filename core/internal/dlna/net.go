@@ -1,0 +1,137 @@
+package dlna
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+)
+
+// deadlineConn gives every read and write its own timeout, as a Python socket's
+// settimeout does (urllib's timeout is per operation, not for the whole request).
+type deadlineConn struct {
+	net.Conn
+	timeout time.Duration
+}
+
+func (c deadlineConn) Read(b []byte) (int, error) {
+	c.Conn.SetReadDeadline(time.Now().Add(c.timeout))
+	return c.Conn.Read(b)
+}
+
+func (c deadlineConn) Write(b []byte) (int, error) {
+	c.Conn.SetWriteDeadline(time.Now().Add(c.timeout))
+	return c.Conn.Write(b)
+}
+
+// client is an HTTP client that behaves like urllib.request.urlopen with this timeout:
+// no proxy (a TV is on the LAN), no compression, one connection per request. With
+// follow false no redirect is followed; with it, a POST follows 301, 302 and 303 as a
+// GET, and 307 and 308 come back as errors, as urllib does.
+func client(timeout time.Duration, follow bool) *http.Client {
+	dialer := &net.Dialer{Timeout: timeout}
+	return &http.Client{
+		Transport: &http.Transport{
+			Proxy: nil,
+			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				c, err := dialer.DialContext(ctx, network, addr)
+				if err != nil {
+					return nil, err
+				}
+				return deadlineConn{c, timeout}, nil
+			},
+			DisableCompression: true,
+			DisableKeepAlives:  true,
+		},
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if !follow {
+				return http.ErrUseLastResponse
+			}
+			if code := req.Response.StatusCode; code == 307 || code == 308 {
+				return http.ErrUseLastResponse
+			}
+			if len(via) >= 10 {
+				return errors.New("redirect loop")
+			}
+			return nil
+		},
+	}
+}
+
+// httpError is urllib's HTTPError: the server answered, but not with 2xx.
+type httpError struct {
+	code   int
+	reason string
+	body   []byte
+}
+
+func (e *httpError) Error() string { return fmt.Sprintf("HTTP Error %d: %s", e.code, e.reason) }
+
+// urlError is how urllib reports a failure before the reply's headers: "<urlopen error ...>".
+type urlError struct{ reason string }
+
+func (e *urlError) Error() string { return "<urlopen error " + e.reason + ">" }
+
+// reasonFor is the text Python gives the OSError behind err.
+func reasonFor(err error) string {
+	if s, ok := py.OSError(err); ok {
+		return s
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return "Remote end closed connection without response"
+	}
+	var ue interface{ Unwrap() error }
+	if errors.As(err, &ue) && ue.Unwrap() != nil {
+		return ue.Unwrap().Error()
+	}
+	return err.Error()
+}
+
+// fetch does one request the way urlopen does: the body of a 2xx reply (at most limit
+// bytes when limit > 0), an *httpError for any other status, an *urlError when there's
+// no reply, or the bare OSError text when the body breaks off.
+func fetch(method, url string, body []byte, headers map[string]string, timeout time.Duration, follow bool,
+	limit int64) ([]byte, error) {
+	var rd io.Reader
+	if body != nil {
+		rd = bytes.NewReader(body)
+	}
+	req, err := http.NewRequest(method, url, rd)
+	if err != nil {
+		return nil, err
+	}
+	req.Header["User-Agent"] = []string{"beam-core"}
+	req.Header["Accept-Encoding"] = []string{"identity"}
+	for k, v := range headers {
+		req.Header[k] = []string{v}
+	}
+	resp, err := client(timeout, follow).Do(req)
+	if err != nil {
+		return nil, &urlError{reasonFor(err)}
+	}
+	defer resp.Body.Close()
+	var r io.Reader = resp.Body
+	if limit > 0 {
+		r = io.LimitReader(r, limit)
+	}
+	data, rerr := io.ReadAll(r)
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		reason := strings.TrimSpace(strings.TrimPrefix(resp.Status, fmt.Sprint(resp.StatusCode)))
+		return nil, &httpError{resp.StatusCode, reason, data}
+	}
+	if rerr != nil {
+		return nil, plainError{reasonFor(rerr)}
+	}
+	return data, nil
+}
+
+type plainError struct{ s string }
+
+func (e plainError) Error() string { return e.s }
