@@ -59,6 +59,7 @@ class ActionTests(unittest.TestCase):
         cases = [
             ("power", {"on": True}, ["beam", "tv", "on"]),
             ("power", {"on": False}, ["beam", "tv", "off"]),
+            ("sleep", {"cancel": True}, ["beam", "tv", "off", "--cancel"]),
             ("key", {"key": "ok"}, ["beam", "tv", "key", "ENTER"]),
             ("key", {"key": "back"}, ["beam", "tv", "key", "BACK"]),
             ("media", {"cmd": "pause"}, ["beam", "tv", "pause"]),
@@ -83,6 +84,7 @@ class ActionTests(unittest.TestCase):
         cases = [
             ("nope", {}), ("do_key", {}), ("../status", {}), ("", {}),
             ("power", {"on": "yes"}),
+            ("sleep", {}), ("sleep", {"cancel": "yes"}), ("sleep", {"in": "45m"}),
             ("key", {"key": "POWER"}), ("key", {}),
             ("media", {"cmd": "rm"}),
             ("volume", {"step": 50}), ("volume", {"mute": "1"}),

@@ -68,6 +68,8 @@
   "panel.screen.virtual": "TV virtual monitor",
   "panel.screen.virtualDetail": "Not streaming · click to remove",
   "panel.screen.virtualOnly": "Virtual monitor only (h)",
+  "panel.sleep.cancel": "Cancel the sleep timer",
+  "panel.sleep.detail": "Sleep timer · at %1 · click to cancel",
   "panel.setup": "Set up your TV (Enter)",
   "panel.setupDetail": "Finds the TVs on this network and pairs the one you pick",
   "panel.title": "Living room",
@@ -168,6 +170,7 @@
   "remote.yt.viewsMillions": "%1M views",
   "remote.yt.viewsThousands": "%1K views",
   "remote.yt.waking": "The TV is off: turning it on, then starting the video…",
+  "service.action.cancelSleep": "Cancelling the sleep timer",
   "service.action.extend": "Extending to the TV screen",
   "service.action.headlessOff": "Removing virtual screen",
   "service.action.headlessOn": "Creating virtual screen",
@@ -204,6 +207,10 @@
   "service.size.gb": "%1 GB",
   "service.size.kb": "%1 KB",
   "service.size.mb": "%1 MB",
+  "service.sleep": {
+    "one": "Off in %1 min",
+    "other": "Off in %1 min"
+  },
   "service.sonosMuted": "Sonos muted",
   "service.sonosNoAnswer": "Sonos didn't answer",
   "service.sonosNotFound": "Sonos not found",

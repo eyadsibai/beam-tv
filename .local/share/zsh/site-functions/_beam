@@ -167,7 +167,7 @@ _beam_main() {
     'devmode:LG Developer Mode' 'wait-tv:wait until the TV answers'
     'firewall:let the TV reach this machine' 'scenes:list scenes'
     'mpris:the TV as a media player for media keys' 'menu:the TV submenu in the Omarchy menu'
-    'web:a remote for phones on your network')
+    'web:a remote for phones on your network' 'mcp:an MCP server, for AI apps to control the TV')
 
   # beam [-t|--tv TV] [-s|--sonos SONOS] <command> ...; the last -t counts, as in beam
   local i=2 tv= sonos=
@@ -221,6 +221,7 @@ _beam_main() {
     firewall) (( n == 1 )) && compadd remove ;;
     menu) (( n == 1 )) && compadd install remove ;;
     web) compadd -- --port --new-token --host ;;
+    mcp) compadd -- --help ;;
     cast) # beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
       local -a queue names
       queue=('play:replace the queue with these and play' 'add:add to the end of the queue' pause resume
@@ -248,6 +249,13 @@ _beam_main() {
       local tool=tv-screen
       [[ $sub == tv ]] && tool=$(_beam_tv_tool "$tv" "$sonos")
       [[ -n $tool ]] || return
+      if [[ $sub == tv && $tool != beam_dlna && $words[i+1] == off ]]; then  # the sleep timer
+        if (( n == 2 )); then
+          compadd -- --in --cancel; return
+        elif (( n == 3 )) && [[ $words[i+2] == --in ]]; then
+          compadd 15m 30m 45m 1h 1h30m 2h; return
+        fi
+      fi
       words=($tool ${words[i+1,-1]})
       (( CURRENT -= i - 1 ))
       _beam_tool $tool ;;

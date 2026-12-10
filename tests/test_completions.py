@@ -120,6 +120,12 @@ class Completions(unittest.TestCase):
                 self.assertIn(ONLY[kind], got)
                 self.assertFalse(got & (set(ONLY.values()) - {ONLY[kind]}), got)
         self.assertLessEqual({"VOLUMEUP", "VOLUMEDOWN"}, complete("beam tv key VOL"))
+        # The sleep timer: beam tv off --in <time> | --cancel, on a TV beam can turn off
+        self.assertEqual(complete("beam tv off --"), {"--in", "--cancel"})
+        self.assertEqual(complete("beam -t living_room tv off --"), {"--in", "--cancel"})
+        self.assertLessEqual({"45m", "1h30m"}, complete("beam tv off --in "))
+        self.assertFalse(complete("beam -t box tv off --"))
+        self.assertFalse(complete("lgtv off --"))
         # Over HDMI-CEC: cectv's commands and keys, and no apps
         got = complete("beam -t desk tv ")
         self.assertLessEqual(self.subs["cectv"], got)

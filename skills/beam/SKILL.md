@@ -9,6 +9,8 @@ Beam is a set of command-line tools on the user's machine. `beam` is the front d
 
 If `beam` isn't on `PATH`, Beam isn't installed: say so and point to https://github.com/eyadsibai/beam-tv#install. Don't install it yourself.
 
+Apps that can't load this skill (Claude Desktop, Cursor, VS Code) can use `beam mcp`, an MCP server with the same commands as tools: https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md#any-mcp-app-beam-mcp. It's for the user to add to their app; don't run it yourself, since it waits on stdin for a client.
+
 ## First, look
 
 ```sh
@@ -30,6 +32,7 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 | The user says | Run |
 |---|---|
 | Turn the TV on / off | `beam tv on` / `beam tv off` |
+| Turn it off later (a sleep timer) | `beam tv off --in 45m` (`90s`, `45m`, `1h30m`, or a number of minutes); a new one replaces the old. Stop it with `beam tv off --cancel`; a plain `beam tv off` also cancels it. `beam status --json` shows it as `sleep_at` and `sleep_in` (seconds) on the TV |
 | Wait until it's ready, then do more | `beam wait-tv` (up to 40 s), then the next command |
 | Volume to 20 / up / down | `beam vol 20` / `beam vol up` / `beam vol down` (the TV's speaker, or its linked Sonos) |
 | Mute / unmute | `beam mute` / `beam unmute` |
