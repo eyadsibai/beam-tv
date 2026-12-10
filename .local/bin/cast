@@ -257,15 +257,19 @@ def cast_max_fps(model):
 
 
 def frame_rate(v):
-    """Video v's frames a second (ffprobe's "60000/1001", or yt-dlp's number), or 0 when unknown."""
-    r = (v or {}).get("r_frame_rate") or (v or {}).get("avg_frame_rate") or (v or {}).get("fps") or 0
-    try:
-        if isinstance(r, str) and "/" in r:
-            n, d = r.split("/", 1)
-            return float(n) / float(d) if float(d) else 0.0
-        return float(r)
-    except (TypeError, ValueError):
-        return 0.0
+    """Video v's frames a second (ffprobe's "60000/1001", or yt-dlp's number), or 0 when unknown.
+    The average first: a variable-rate file's r_frame_rate can be its time base (1000/1)."""
+    for key in ("avg_frame_rate", "r_frame_rate", "fps"):
+        r = (v or {}).get(key)
+        try:
+            if isinstance(r, str) and "/" in r:
+                n, d = r.split("/", 1)
+                r = float(n) / float(d) if float(d) else 0
+            if r and float(r) > 0:
+                return float(r)
+        except (TypeError, ValueError):
+            continue
+    return 0.0
 
 
 def too_fast(v, max_fps):
@@ -291,7 +295,7 @@ def scale_into(height):
 
 def probe(path):
     r = run(["ffprobe", "-v", "error", "-show_entries",
-             "format=duration,format_name:stream=index,codec_type,codec_name,pix_fmt,width,height,r_frame_rate"
+             "format=duration,format_name:stream=index,codec_type,codec_name,pix_fmt,width,height,avg_frame_rate,r_frame_rate"
              ":stream_tags=language,title"
              ":stream_disposition=default", "-of", "json", path])
     if r.returncode:
