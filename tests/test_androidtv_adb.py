@@ -237,7 +237,8 @@ if args[:1] == ["disconnect"]:
     sys.exit(0)
 if args[:1] == ["-s"]:
     if state != "device":
-        sys.stderr.write({"unauthorized": "error: device unauthorized.\n", "offline": "error: device offline\n"}
+        sys.stderr.write({"unauthorized": "error: device unauthorized.\n", "offline": "error: device offline\n",
+                          "gone": "adb: error: failed to get feature set: device offline\n"}
                          .get(state, f"error: device '{args[1]}' not found\n"))
         sys.exit(1)
     kind, cmd = args[2], args[3]
@@ -478,7 +479,8 @@ class Calls(StubAdb):
 
     def test_a_command_on_an_unauthorized_or_gone_tv(self):
         dev = atvadb.Device(TV)
-        for state, err in (("unauthorized", atvadb.Unauthorized), ("offline", atvadb.Offline), ("", atvadb.Unreachable)):
+        for state, err in (("unauthorized", atvadb.Unauthorized), ("offline", atvadb.Offline), ("", atvadb.Unreachable),
+                           ("gone", atvadb.Offline)):  # newer adb: "adb: error: ..."
             self.put("devstate", state)
             with self.assertRaises(err):
                 dev.shell("pm", "list", "packages")

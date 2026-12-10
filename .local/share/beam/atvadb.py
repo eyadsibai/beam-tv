@@ -212,7 +212,9 @@ class Device:
     def _adb(self, argv, timeout=None, binary_out=False):
         r = run(["-s", self.serial, *argv], timeout or self.timeout, binary_out)
         err = text_of(r.stderr)
-        if r.returncode != 0 and re.search(r"^error:", err, re.M):
+        # adb's own failures: "error: device offline", or in newer adb "adb: error: failed to
+        # get feature set: device offline" (the TV's commands write "Error:", capitalised)
+        if r.returncode != 0 and re.search(r"^(?:adb: )?error:", err, re.M):
             raise error_for(err, self.serial)
         return r
 
