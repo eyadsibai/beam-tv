@@ -9,7 +9,7 @@ case "$*" in
  "scenes":[{"name":"movie","description":"Movie night"},{"name":"night","description":"Late night"},{"name":"off","description":"Everything off"}]}
 JSON
   ;;
-  "apps --json") cat <<'JSON'
+  *"apps --json") cat <<'JSON'
 {"tv":"living_room","kind":"lg","checked":true,
  "apps":[{"name":"Netflix","label":"Netflix","id":"netflix","available":true},
          {"name":"YouTube","label":"YouTube","id":"youtube.leanback.v4","available":true},

@@ -103,8 +103,8 @@ BUILT_IN = {
 
 
 def norm(text):
-    """What's compared when matching names: lowercase letters, digits and +."""
-    return re.sub(r"[^a-z0-9+]", "", (text or "").lower())
+    """What's compared when matching names: letters (any script, any case), digits and +."""
+    return "".join(c for c in (text or "").casefold() if c.isalnum() or c == "+")
 
 
 def find(name):
@@ -214,9 +214,10 @@ def installed(tv, refresh=False):
 
 def match_installed(name, apps, ids=()):
     """The (id, title) in a TV's list of installed apps that `name` means: a known ID of the
-    app, then the same title or ID, then a title or ID containing it. None if none."""
+    app, then the same title or ID, then a title or ID containing it, as long as that isn't
+    another app Beam knows when `name` is one too (YouTube Music for YouTube). None if none."""
     app = find(name)
-    wants = {norm(n) for n in (app.names() if app else ())} | {norm(name)}
+    wants = ({norm(n) for n in (app.names() if app else ())} | {norm(name)}) - {""}
     for aid, title in apps:
         if aid in ids:
             return aid, title
@@ -226,7 +227,9 @@ def match_installed(name, apps, ids=()):
     q = norm(name)
     for aid, title in apps:
         if q and (q in norm(title) or q in norm(aid)):
-            return aid, title
+            other = find(title) or find(aid)
+            if app is None or other is None or other is app:
+                return aid, title
     return None
 
 
@@ -256,6 +259,8 @@ def check(names, tv, refresh=False):
             row["reason"] = "no TV set up (beam setup)"
         elif kind == "dlna":
             row["reason"] = "this TV is for casting only"
+        elif kind == "cec":
+            row["reason"] = "HDMI-CEC can't open apps"
         elif kind == "androidtv":
             if app and app.androidtv:
                 row |= {"id": app.androidtv, "available": True}

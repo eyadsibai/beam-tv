@@ -104,6 +104,21 @@ class MatchingTests(unittest.TestCase):
         self.assertEqual(samsungtv.app_ids("Prime", [], False)[0][0], "3201910019365")
         self.assertEqual(samsungtv.app_ids("3201234567890", [], False), (["3201234567890"], "3201234567890"))
 
+    def test_samsung_keeps_an_id_asked_for_by_itself(self):
+        self.assertEqual(samsungtv.app_ids("11101200001", [], False), (["11101200001"], "Netflix"))
+
+    def test_a_known_app_isnt_swapped_for_another_one(self):
+        m = tvapps.match_installed
+        self.assertIsNone(m("YouTube", [("com.google.ytm", "YouTube Music")], ("youtube.leanback.v4",)))
+        self.assertEqual(m("music", [("com.google.ytm", "YouTube Music")])[0], "com.google.ytm")   # not a known app
+
+    def test_names_in_other_scripts_stay_apart(self):
+        self.assertEqual(tvapps.norm("شاهد"), "شاهد")
+        self.assertEqual(tvapps.norm("Prime Video"), "primevideo")
+        apps = [("a", "العربية"), ("b", "شاهد")]
+        self.assertEqual(tvapps.match_installed("شاهد", apps)[0], "b")
+        self.assertIsNone(tvapps.match_installed("!!", apps))
+
     def test_samsung_prefers_what_the_tv_lists(self):
         listed = [("3201907018807", "Netflix"), ("9999", "Shahid")]
         self.assertEqual(samsungtv.app_ids("shahid", listed, True), (["9999"], "Shahid"))
@@ -227,9 +242,13 @@ class CheckTests(unittest.TestCase):
         self.assertFalse(rows["Peacock"]["available"])   # no Android TV package Beam could check
         self.assertEqual(self.asked, [])
 
-    def test_casting_only_and_no_tv(self):
+    def test_casting_only_cec_and_no_tv(self):
         rows = self.rows(["Netflix"], {"name": "box", "kind": "dlna", "host": "192.0.2.50"})
         self.assertEqual(rows["Netflix"]["reason"], "this TV is for casting only")
+        rows = self.rows(["Netflix", "com.example.app"], {"name": "desk", "kind": "cec", "host": "auto"})
+        self.assertEqual([r["available"] for r in rows.values()], [False, False])
+        self.assertEqual(rows["Netflix"]["reason"], "HDMI-CEC can't open apps")
+        self.assertEqual(self.asked, [])
         self.assertFalse(self.rows(["Netflix"], None)["Netflix"]["available"])
 
     def test_the_same_app_twice_is_one_button(self):

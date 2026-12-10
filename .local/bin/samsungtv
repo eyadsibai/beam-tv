@@ -311,6 +311,8 @@ def app_ids(q, apps, listed):
     if listed and match:
         return [match[0][0]], match[0][1]
     known = tvapps.find(q)
+    if known and q in known.samsung:   # one of its IDs, asked for by itself: that one
+        return [q], known.label
     if known and known.samsung:
         return list(known.samsung), known.label
     if match:

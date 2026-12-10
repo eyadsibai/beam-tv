@@ -150,15 +150,19 @@ final class Store: ObservableObject {
     /// most once a minute (beam keeps the TV's own list for 10 minutes). force: now, e.g.
     /// when the remote opens.
     func refreshApps(force: Bool = false) {
-        guard !missingCLI, !loadingApps else { return }
         let key = tvID + "/" + tvKind
+        if key != appsFor { apps = [] }   // another TV: none of the old buttons may apply
+        guard !missingCLI, !loadingApps else { return }
         let stale = watching > 0 && (Date().timeIntervalSince(appsAt) > 60 || (!appsChecked && reachable))
         guard force || key != appsFor || stale else { return }
-        if key != appsFor { apps = [] }   // another TV: none of the old buttons may apply
         loadingApps = true
+        // Pinned to the TV the status named, so a switch in the meantime can't answer for another
+        let pin = tvID.isEmpty ? [] : ["-t", tvID]
         Task {
-            let r = await Shell.run("beam", ["apps", "--json"], timeout: 40)
+            let r = await Shell.run("beam", pin + ["apps", "--json"], timeout: 40)
             loadingApps = false
+            // The TV changed while this ran: its buttons are for the old one. Ask for the new one.
+            guard key == tvID + "/" + tvKind else { refreshApps(force: true); return }
             appsFor = key
             appsAt = Date()
             guard r.ok, let s = JSON.object(r.out) else { return }

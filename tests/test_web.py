@@ -223,6 +223,34 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(s["apps"], [{"id": "netflix", "label": "Netflix"}, {"id": "amazon", "label": "Prime Video"}])
         self.assertFalse(s["pinned"])
 
+    def test_apps_are_asked_for_the_tv_the_status_named(self):
+        self.beam.act("status", {})
+        self.assertIn(["beam", "-t", "living_room", "apps", "--json"], self.run.calls)
+        # beam answering for another TV (it changed in between): those buttons aren't shown
+        self.beam.forget_status()
+        self.run.current = "bedroom"
+        real = self.run.__call__
+
+        def other_tv(argv, **kw):
+            r = real(argv, **kw)
+            if argv[-2:] == ["apps", "--json"]:
+                r.stdout = json.dumps({"tv": "living_room", "apps": self.run.apps})
+            return r
+        self.beam.run_ = other_tv
+        _, _, s = self.beam.act("status", {})
+        self.assertEqual(s["apps"], [])
+
+    def test_an_old_tvs_late_answer_is_dropped(self):
+        self.beam.act("status", {})
+        gen = self.beam.apps_gen
+        self.beam.forget_status()
+        self.run.current, self.run.apps = "bedroom", []
+        self.beam.act("status", {})
+        self.run.current = "living_room"   # what the old lookup was answered with
+        self.run.apps = [{"name": "Plex", "label": "Plex", "id": "plex", "available": True}]
+        self.beam.load_apps(("lg", "living_room"), gen)   # the old TV's lookup finishing late
+        self.assertEqual(self.beam.apps, [])
+
     def test_apps_are_asked_again_when_the_tv_changes_or_after_a_minute(self):
         def asks():
             return sum(c[-2:] == ["apps", "--json"] for c in self.run.calls)

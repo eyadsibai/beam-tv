@@ -152,13 +152,16 @@ Item {
   property bool _appsChecked: false
   property double _appsAt: 0
   readonly property var appButtons: apps.filter(function(a) { return a.available === true && a.id })
+  readonly property string _appsKey: String(tv.id || "") + "/" + String(tv.backend || "")
   function refreshApps(force) {
+    var key = _appsKey
+    if (key !== _appsFor) apps = []   // another TV: none of the old buttons may apply
     if (appsProcess.running || missingCli) return
-    var key = String(tv.id || "") + "/" + String(tv.backend || "")
     var stale = fastPolling && (Date.now() - _appsAt > 60000 || (!_appsChecked && tvReachable))
     if (!force && key === _appsFor && !stale) return
-    if (key !== _appsFor) apps = []   // another TV: none of the old buttons may apply
     appsProcess.forKey = key
+    // Pinned to the TV the status named, so a switch in the meantime can't answer for another
+    appsProcess.command = tv.id ? ["beam", "-t", String(tv.id), "apps", "--json"] : ["beam", "apps", "--json"]
     appsProcess.running = true
   }
 
@@ -392,9 +395,10 @@ Item {
   Process {
     id: appsProcess
     property string forKey: ""
-    command: ["beam", "apps", "--json"]
     stdout: StdioCollector { id: appsOut; waitForEnd: true }
     onExited: function(code) {
+      // The TV changed while this ran: its buttons are for the old one. Ask for the new one.
+      if (forKey !== root._appsKey) { Qt.callLater(function() { root.refreshApps(true) }); return }
       root._appsAt = Date.now()
       root._appsFor = forKey
       if (code !== 0) return

@@ -144,6 +144,7 @@ class Beam:
         self.status_cache, self.status_at = None, 0.0
         self.kind, self.tv_id = "", ""   # the TV the last status was about
         self.apps, self.apps_for, self.apps_at, self.apps_loading = [], None, 0.0, False
+        self.apps_gen = 0   # bumped when the TV changes; only that lookup's answer is kept
         self.pipe, self.pipe_used = None, 0.0
         env = {k: v for k, v in os.environ.items()
                if k not in ("BEAM_TV", "BEAM_TV_KIND", "BEAM_TV_HOST", "BEAM_SONOS", "BEAM_SONOS_HOST")}
@@ -202,30 +203,42 @@ class Beam:
         return state
 
     def app_buttons(self, tv):
-        """The favourites the TV can open. The first time for a TV `beam apps` is asked now;
-        after that, when the answer is old, in the background while the old one is shown."""
+        """The favourites the TV (kind, id) can open. The first time for a TV `beam apps` is
+        asked now; after that, when the answer is old, in the background while the old one
+        is shown. A cec TV has none: HDMI-CEC can't open apps."""
         with self.lock:
             same = self.apps_for == tv
-            if same and (self.apps_loading or time.monotonic() - self.apps_at < APPS_EVERY):
+            if not same:
+                # Another TV: a lookup still running for the one before mustn't land here
+                self.apps_gen += 1
+                self.apps, self.apps_for, self.apps_at, self.apps_loading = [], tv, 0.0, False
+            if tv[0] == "cec" or self.apps_loading or (same and time.monotonic() - self.apps_at < APPS_EVERY):
                 return self.apps
-            self.apps_loading = True
+            self.apps_loading, gen = True, self.apps_gen
         if same:
-            threading.Thread(target=self.load_apps, args=(tv,), daemon=True).start()
+            threading.Thread(target=self.load_apps, args=(tv, gen), daemon=True).start()
             return self.apps
-        return self.load_apps(tv)
+        return self.load_apps(tv, gen)
 
-    def load_apps(self, tv):
-        ok, out = self.beam("apps", "--json", timeout=40)
+    def load_apps(self, tv, gen):
+        """Ask `beam apps` about the TV the status named (pinned with -t, so a switch in the
+        meantime can't give another TV's apps), and keep the answer if it's still wanted."""
+        argv = ["beam", "-t", tv[1]] if tv[1] else ["beam"]
+        argv += ["-s", self.sonos] if self.sonos else []
+        ok, out = self.call([*argv, "apps", "--json"], timeout=40)
         try:
-            rows = json.loads(out).get("apps") if ok else None
+            data = json.loads(out) if ok else None
+            rows = data.get("apps") if data.get("tv", tv[1]) == tv[1] else None
         except (ValueError, AttributeError):
             rows = None
         apps = [{"id": str(a["id"]), "label": str(a.get("label") or a.get("name") or a["id"])}
                 for a in rows or [] if isinstance(a, dict) and a.get("available") and a.get("id")]
         with self.lock:
-            if rows is not None or self.apps_for != tv:
+            if gen != self.apps_gen:   # the TV changed while this ran
+                return self.apps
+            if rows is not None or not self.apps_at:   # a failed refresh keeps the last list
                 self.apps = apps
-            self.apps_for, self.apps_at, self.apps_loading = tv, time.monotonic(), False
+            self.apps_at, self.apps_loading = time.monotonic(), False
             return self.apps
 
     def forget_status(self):
