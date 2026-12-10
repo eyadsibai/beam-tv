@@ -258,7 +258,7 @@ def iso_seconds(text):
         t = datetime.datetime.fromisoformat((text or "")[:19])
     except ValueError:
         return 0
-    return int(t.replace(tzinfo=datetime.timezone.utc).timestamp())
+    return int(t.replace(tzinfo=datetime.UTC).timestamp())
 
 
 def resume_at(pos, dur):
