@@ -142,8 +142,7 @@ def check_tools(r):
             r.add("tools", OK, name)
         else:
             r.add("tools", FAIL, name, f"not installed; it {why}", f"install {name}")
-    for name, why in (("ffmpeg", "casting, and LG screenshots and grid typing, need it"),
-                      ("yt-dlp", "casting web links and YouTube search need it")):
+    for name, why in (("ffmpeg", "casting needs it"), ("yt-dlp", "casting web links and YouTube search need it")):
         if which(name):
             r.add("tools", OK, name)
         else:

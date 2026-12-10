@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run -q --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["websockets>=13,<18"]
+# dependencies = ["websockets>=13,<18", "pillow>=10,<14"]
 # ///
 """lgtv — control the LG webOS TV from this machine.
 
@@ -69,7 +69,7 @@ import urllib.request
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "share" / "beam"))
 import tvcommon  # noqa: E402
-from lggrid import GRID_APPS, FrameDecoder, grid_type, grid_units, press, tv_screenshot  # noqa: E402
+from lggrid import GRID_APPS, can_decode, grid_type, grid_units, press, tv_screenshot  # noqa: E402
 from tvcommon import http, no_verify_ssl  # noqa: E402
 from ytlounge import (  # noqa: E402
     YOUTUBE_APP, YT_STATES, YouTubeError, YouTubeLink, dial_youtube, play_video, youtube_title,
@@ -295,7 +295,7 @@ async def cmd_gridtype(tv, args):
     replace = args[0] == "--replace"
     if replace:
         args = args[1:]
-    need_ffmpeg("lgtv gridtype")
+    need_decoder("lgtv gridtype")
     app = await foreground_app(tv)
     if app not in GRID_APPS:
         die(f"the app on screen ({app or 'none'}) isn't one whose letter grid I know: "
@@ -536,10 +536,11 @@ BLACK_NOTE = ("the screenshot is black: the TV hides protected video (Netflix, P
               "live TV, HDMI inputs) from screenshots")
 
 
-def need_ffmpeg(what):
-    """ffmpeg reads the TV's screenshots: say so up front, not partway through."""
-    if not shutil.which("ffmpeg"):
-        die(f"{what} needs ffmpeg, to read the TV's screenshots; install it (it's what casting uses)")
+def need_decoder(what):
+    """Pillow (or, without it, ffmpeg) reads the TV's screenshots: say so up front, not partway through."""
+    if not can_decode():
+        die(f"{what} needs Pillow to read the TV's screenshots: run lgtv with uv (which installs it), "
+            "or install ffmpeg")
 
 
 def is_jpeg(data):
@@ -552,13 +553,13 @@ async def cmd_shot(tv, args):
         out = pathlib.Path(args[0]).expanduser()
         if out.suffix.lower() not in (".png", ".jpg", ".jpeg"):
             die("lgtv shot saves a .png or a .jpg")
-    need_ffmpeg("lgtv shot")
+    need_decoder("lgtv shot")
     img = await tv_screenshot(tv.call)
     if looks_black(img):
         print(f"note: {BLACK_NOTE}", file=sys.stderr)
     # The TV sends a JPEG: a .jpg gets that file as it came, anything else a PNG of it
     if out is not None and out.suffix.lower() in (".jpg", ".jpeg"):
-        data = img.data if is_jpeg(img.data) else img.encode("mjpeg")
+        data = img.data if is_jpeg(img.data) else img.encode("jpeg")
     else:
         data = img.encode("png")
     if args and args[0] == "-":
@@ -587,11 +588,10 @@ async def cmd_peek(tv, args):
         every = max(0.3, float(args[0])) if args else 1.0
     except ValueError:
         die("usage: lgtv peek [seconds between frames]")
-    need_ffmpeg("lgtv peek")
+    need_decoder("lgtv peek")
     import signal
     signal.signal(signal.SIGTERM, signal.default_int_handler)  # killed: still close mpv and tidy up
-    # One ffmpeg decodes every frame (to see if it's black), rather than one per frame
-    with tempfile.TemporaryDirectory(prefix="lgtv-peek-") as tmp, FrameDecoder() as decoder:
+    with tempfile.TemporaryDirectory(prefix="lgtv-peek-") as tmp:
         sock = os.path.join(tmp, "mpv.sock")
         viewer = subprocess.Popen(peek_viewer(sock), stdin=subprocess.DEVNULL)
         try:
@@ -613,7 +613,7 @@ async def cmd_peek(tv, args):
             while viewer.poll() is None and not drainer.done():
                 start = time.monotonic()
                 try:
-                    img = await tv_screenshot(tv.call, decoder)
+                    img = await tv_screenshot(tv.call)
                 except (OSError, TimeoutError):
                     await asyncio.sleep(every)  # a busy TV misses one now and then; keep going
                     continue

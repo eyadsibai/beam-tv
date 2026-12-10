@@ -1,15 +1,16 @@
 """Typing on the letter grids Plex, Prime Video and Shahid draw on LG webOS TVs.
 
-Imported by `lgtv`. Screenshots are decoded with ffmpeg (which casting already
-needs), so this module, and lgtv, need nothing beyond the stdlib for it.
+Imported by `lgtv`. Screenshots are decoded with Pillow, imported only when a
+screenshot is read, so lgtv's other commands never load it and the pure
+layout/path-planning code here is testable with the stdlib alone. Without Pillow
+(the script run outside uv, say) ffmpeg decodes them instead.
 """
 import asyncio
-import contextlib
-import queue
+import importlib.util
+import io
 import re
 import shutil
 import subprocess
-import threading
 import time
 import urllib.request
 
@@ -78,8 +79,23 @@ GRID_APPS = {
 ARABIC_FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي"})
 
 
-# These scaler flags turn the JPEG's colours into RGB as Pillow (libjpeg) does, within
-# 1 or 2 of 255, so the grid's brightness thresholds hold as they were tuned
+def _pillow():
+    """Pillow's Image module, or None if it isn't installed. Imported here, when a screenshot
+    is read, never at import time: lgtv's other commands don't load it."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return None
+    return Image
+
+
+def can_decode():
+    """True if screenshots can be read here: Pillow is installed (found, not imported), or ffmpeg."""
+    return importlib.util.find_spec("PIL") is not None or shutil.which("ffmpeg") is not None
+
+
+# Without Pillow: these scaler flags turn the JPEG's colours into RGB as Pillow (libjpeg)
+# does, within 1 or 2 of 255, so the grid's brightness thresholds hold as they were tuned
 SWS_FLAGS = "bilinear+accurate_rnd+full_chroma_int"
 
 
@@ -87,7 +103,7 @@ def _ffmpeg(data, codec):
     """ffmpeg turning one picture (data, a JPEG or PNG) into codec's format, on stdout.
     Its failures are OSErrors, as an unreadable picture is to the callers."""
     if not shutil.which("ffmpeg"):
-        raise OSError("reading the TV's screenshot needs ffmpeg; install it")
+        raise OSError("reading the TV's screenshot needs Pillow (run lgtv with uv, which installs it) or ffmpeg")
     try:
         return subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", "pipe:0", "-frames:v", "1",
                                "-sws_flags", SWS_FLAGS, "-f", "image2pipe", "-c:v", codec, "pipe:1"],
@@ -96,224 +112,25 @@ def _ffmpeg(data, codec):
         raise TimeoutError("ffmpeg took too long to read the TV's screenshot") from e
 
 
-def jpeg_size(data):
-    """A JPEG's (width, height), read from its frame header, or None if data isn't one."""
-    if data[:2] != b"\xff\xd8":
-        return None
-    i = 2
-    while i + 4 <= len(data):
-        if data[i] != 0xFF:
-            return None
-        m = data[i + 1]
-        if m == 0xFF:  # fill byte before a marker
-            i += 1
-            continue
-        if m == 0x01 or 0xD0 <= m <= 0xD7:  # markers without a length
-            i += 2
-            continue
-        if m in (0xD8, 0xD9, 0xDA):  # a picture, its end or its data before any frame header
-            return None
-        if 0xC0 <= m <= 0xCF and m not in (0xC4, 0xC8, 0xCC):  # a frame header (SOFn)
-            if i + 9 > len(data):
-                return None
-            h, w = int.from_bytes(data[i + 5:i + 7], "big"), int.from_bytes(data[i + 7:i + 9], "big")
-            return (w, h) if w and h else None
-        i += 2 + int.from_bytes(data[i + 2:i + 4], "big")
-    return None
-
-
-class _Stalled(Exception):
-    """The running ffmpeg can't be trusted for this picture: decode it the one-shot way."""
-
-
-def _read_ppms(out, frames):
-    """Put each PPM on out (one ffmpeg's stdout) on frames as ((w, h), rgb); None at the end."""
-    try:
-        while True:
-            tokens, tok = [], b""
-            while len(tokens) < 4:  # "P6", width, height, 255, each ended by one whitespace byte
-                c = out.read(1)
-                if not c:
-                    return
-                if c.isspace():
-                    if tok:
-                        tokens.append(tok)
-                        tok = b""
-                elif len(tok) > 8:
-                    return  # not a PPM header
-                else:
-                    tok += c
-            if tokens[0] != b"P6" or tokens[3] != b"255" or not (tokens[1].isdigit() and tokens[2].isdigit()):
-                return
-            w, h = int(tokens[1]), int(tokens[2])
-            rgb = out.read(w * h * 3)
-            if len(rgb) != w * h * 3:
-                return
-            frames.put(((w, h), rgb))
-    except (OSError, ValueError):
-        return
-    finally:
-        with contextlib.suppress(OSError):
-            out.close()
-        frames.put(None)
-
-
-def _read_errors(err, errors):
-    """Gather one ffmpeg's stderr lines on errors, till it ends."""
-    with contextlib.suppress(OSError, ValueError), err:
-        errors.extend(err)
-
-
-class FrameDecoder:
-    """One ffmpeg kept running for a run of screenshots (typing on a grid, peek), so its
-    start-up (about 65 ms) is paid once rather than for every picture.
-
-    ffmpeg holds a JPEG back until a few more have come in after it (two, with 6.1 to 9.1):
-    each picture is sent with copies of itself behind it, and the copies' frames are
-    skipped. How many copies are needed is learned as it goes. All of a run's pictures
-    must be one size, as ffmpeg scales them all to the first one's: a picture of another
-    size starts a new ffmpeg. Use it as a context manager, so ffmpeg is always stopped.
-
-    decode() returns ((w, h), rgb), or None when this picture is best decoded on its own
-    (Screenshot does so): no ffmpeg, not a JPEG, or ffmpeg stalled or complained."""
-
-    TIMEOUT = 5  # seconds for one picture, before ffmpeg is stopped
-    MAX_COPIES = 8
-    MAX_RESTARTS = 2  # after this many stalls, the rest go the one-shot way
-
-    def __init__(self):
-        self._lock = threading.Lock()
-        self._proc = self._size = None
-        self._copies = 2
-        self._stalls = 0
-        self._closed = False
-
-    def __enter__(self):
-        # Started now, ffmpeg gets going while the TV takes the first picture
-        with contextlib.suppress(_Stalled, OSError):
-            self._start(None)
-        return self
-
-    def __exit__(self, *exc):
-        self.close()
-
-    def close(self):
-        """Stop ffmpeg; safe from any thread, and while a decode is waiting on it."""
-        self._closed = True
-        self._stop()
-
-    def _start(self, size):
-        if not shutil.which("ffmpeg"):
-            raise _Stalled("no ffmpeg")
-        # A small probe, so ffmpeg starts on the first picture rather than waiting for
-        # megabytes more; passthrough, so no frame is dropped or repeated
-        proc = subprocess.Popen(
-            ["ffmpeg", "-v", "error", "-nostdin", "-probesize", "32", "-analyzeduration", "0",
-             "-f", "image2pipe", "-c:v", "mjpeg", "-i", "pipe:0", "-fps_mode", "passthrough",
-             "-sws_flags", SWS_FLAGS, "-f", "image2pipe", "-c:v", "ppm", "-flush_packets", "1", "pipe:1"],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        self._proc, self._size = proc, size
-        self._sent = self._got = 0
-        self._frames = queue.Queue()
-        self._errors = []
-        # Read as ffmpeg writes, so it never stalls on a full pipe while it's being written to
-        threading.Thread(target=_read_ppms, args=(proc.stdout, self._frames), daemon=True).start()
-        threading.Thread(target=_read_errors, args=(proc.stderr, self._errors), daemon=True).start()
-
-    def _stop(self):
-        proc, self._proc = self._proc, None
-        if proc is None:
-            return
-        proc.kill()
-        try:
-            proc.wait(2)
-        except subprocess.TimeoutExpired:
-            pass
-        with contextlib.suppress(OSError, ValueError):
-            proc.stdin.close()  # (its stdout and stderr are closed by their readers, at their end)
-
-    def decode(self, data):
-        if self._closed:
-            raise OSError("the screenshot decoder was closed")
-        size = jpeg_size(data)
-        if size is None or self._stalls >= self.MAX_RESTARTS:
-            return None
-        with self._lock:
-            try:
-                if self._proc is not None and self._size is None and not self._sent:
-                    self._size = size  # started ahead of the first picture
-                if self._proc is not None and size != self._size:
-                    self._stop()
-                if self._proc is None:
-                    self._start(size)
-                return self._decode(data)
-            except _Stalled:
-                self._stop()
-                if self._closed:
-                    raise OSError("the screenshot decoder was closed") from None
-                self._stalls += 1
-                return None
-            finally:
-                if self._closed:
-                    self._stop()
-
-    def _decode(self, data):
-        proc, frames = self._proc, self._frames
-        # If ffmpeg stops reading, writing would block: stop it then, which ends the write
-        watchdog = threading.Timer(self.TIMEOUT, proc.kill)
-        watchdog.start()
-        try:
-            want = self._sent
-            copies = self._copies
-            self._send(proc, data, 1 + copies)
-            deadline = time.monotonic() + self.TIMEOUT
-            while True:
-                try:
-                    # (a new ffmpeg is given time to start before it's thought to hold back)
-                    frame = frames.get(timeout=0.2 if self._got else 0.6)
-                except queue.Empty:
-                    # Still held back: one more copy behind it, and one more from now on
-                    if time.monotonic() > deadline or copies >= self.MAX_COPIES:
-                        raise _Stalled("ffmpeg kept the picture") from None
-                    self._send(proc, data, 1)
-                    copies += 1
-                    self._copies = max(self._copies, copies)
-                    continue
-                if frame is None:
-                    raise _Stalled("ffmpeg stopped")
-                got, self._got = self._got, self._got + 1
-                if got == want:
-                    if self._errors:  # a damaged picture, say: frames may be missing
-                        raise _Stalled("ffmpeg complained")
-                    return frame
-        finally:
-            watchdog.cancel()
-
-    def _send(self, proc, data, times):
-        """Write data, a picture, times over."""
-        try:
-            proc.stdin.write(data * times)
-            proc.stdin.flush()
-        except (OSError, ValueError) as e:
-            raise _Stalled("ffmpeg stopped") from e
-        self._sent += times
-
-
 class Screenshot:
     """A picture of the TV's screen: the image file the TV sent (a JPEG), and its pixels
-    as RGB, decoded by ffmpeg the first time they're needed."""
+    as RGB, decoded (by Pillow, or ffmpeg without it) the first time they're needed."""
 
     def __init__(self, data, size=None, rgb=None):
         self.data = data
         self._size, self._rgb = size, rgb
 
-    def _decode(self, decoder=None):
-        """Decode the picture, with decoder (a FrameDecoder) when given and able."""
+    def _decode(self):
         if self._rgb is not None:
             return
-        got = decoder.decode(self.data) if decoder else None
-        if got:
-            self._size, self._rgb = got
+        Image = _pillow()
+        if Image is not None:
+            try:
+                with Image.open(io.BytesIO(self.data)) as im:
+                    im = im.convert("RGB")
+            except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as e:
+                raise OSError(f"couldn't decode the TV's screenshot: {e}") from e
+            self._size, self._rgb = im.size, im.tobytes()
             return
         # A PPM: a short text header with the size, then the RGB bytes
         r = _ffmpeg(self.data, "ppm")
@@ -349,9 +166,15 @@ class Screenshot:
         self._decode()
         return max(self._rgb) if self._rgb else 0
 
-    def encode(self, codec):
-        """The picture as a file in ffmpeg's codec ("png", "mjpeg" for a JPEG), as bytes."""
-        r = _ffmpeg(self.data, codec)
+    def encode(self, fmt):
+        """The picture as a "png" or "jpeg" file, as bytes."""
+        self._decode()
+        Image = _pillow()
+        if Image is not None:
+            buf = io.BytesIO()
+            Image.frombytes("RGB", self._size, self._rgb).save(buf, fmt.upper(), **({"quality": 90} if fmt == "jpeg" else {}))
+            return buf.getvalue()
+        r = _ffmpeg(self.data, {"png": "png", "jpeg": "mjpeg"}[fmt])
         if r.returncode or not r.stdout:
             raise OSError(f"couldn't convert the TV's screenshot: {r.stderr.decode(errors='replace').strip()[:200]}")
         return r.stdout
@@ -474,9 +297,8 @@ def grid_units(ops):
     return units
 
 
-async def tv_screenshot(call, decoder=None):
-    """The TV's screen as a Screenshot; call(uri) makes the request on the TV's socket.
-    decoder, a FrameDecoder, decodes it when taking several in a row."""
+async def tv_screenshot(call):
+    """The TV's screen as a Screenshot; call(uri) makes the request on the TV's socket."""
     # A TV busy loading an app's artwork can time out one capture; the next usually works
     for attempt in (1, 2):
         try:
@@ -484,7 +306,7 @@ async def tv_screenshot(call, decoder=None):
             data = await asyncio.to_thread(
                 lambda u=uri: urllib.request.urlopen(u, context=no_verify_ssl(), timeout=5).read())
             shot = Screenshot(data)
-            await asyncio.to_thread(shot._decode, decoder)  # here, so a bad picture is retried like a failed fetch
+            await asyncio.to_thread(shot._decode)  # here, so a bad picture is retried like a failed fetch
             return shot
         except (OSError, TimeoutError):
             if attempt == 2:
@@ -500,12 +322,6 @@ async def grid_type(call, sock, app, units, progress=lambda left: None):
     Before each OK it checks, on a fresh screenshot, that the intended key is
     highlighted, and walks again from wherever the highlight really is if not:
     an app busy loading results can drop or delay a press."""
-    # It takes a screenshot before and after every press: one ffmpeg decodes them all
-    with FrameDecoder() as decoder:
-        return await _grid_type(lambda: tv_screenshot(call, decoder), sock, app, units, progress)
-
-
-async def _grid_type(screenshot, sock, app, units, progress):
     title, layouts = GRID_APPS[app]
     lost = f"open {title}'s search first: its letter grid isn't on the screen"
 
@@ -524,7 +340,7 @@ async def _grid_type(screenshot, sock, app, units, progress):
         seen = None
         for _ in range(12):
             await asyncio.sleep(settle)  # let the highlight settle
-            img = last = await screenshot()
+            img = last = await tv_screenshot(call)
             found = grid_locate(img, layouts)
             if found and found[1][0] != "via":
                 if expect is None or found in (expect, seen):
@@ -558,7 +374,7 @@ async def _grid_type(screenshot, sock, app, units, progress):
         for _ in range(times):
             before = last if field else None
             if field and before is None:
-                before = await screenshot()  # before the press: failing here sends nothing
+                before = await tv_screenshot(call)  # before the press: failing here sends nothing
             await press(sock, "ENTER")
             if not field:
                 await asyncio.sleep(0.15)
@@ -567,7 +383,7 @@ async def _grid_type(screenshot, sock, app, units, progress):
             while True:
                 await asyncio.sleep(0.2)
                 try:
-                    last = await screenshot()
+                    last = await tv_screenshot(call)
                 except (OSError, TimeoutError, KeyError, ValueError):  # what lgtv pipe retries on
                     last = field = None  # can't watch: the presses left go out unwatched
                     break
@@ -623,7 +439,7 @@ async def _grid_type(screenshot, sock, app, units, progress):
         if unit[0] == "clear" and presses == 0:
             await keys(["DOWN"] * g.clear_below)
             await asyncio.sleep(0.25)
-            hit = grid_locate(await screenshot(), layouts)
+            hit = grid_locate(await tv_screenshot(call), layouts)
             if hit and hit[1][0] == "via" and hit[1][2] == "clear":
                 await ok(1, g.field)
                 units.pop(0)
