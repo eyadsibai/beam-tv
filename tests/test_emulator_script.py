@@ -66,9 +66,55 @@ class HelpTests(unittest.TestCase):
         r = config(BEAM_ATV_API_PORT="09000", BEAM_ATV_PAIR_PORT="6467")
         self.assertEqual(r.stdout.strip(), 'BEAM_TV_emulator="androidtv 127.0.0.1 api_port=9000"')
 
+    def test_the_two_ports_must_differ(self):
+        def config(**env):
+            return subprocess.run([shutil.which("bash"), str(SCRIPT), "config"], capture_output=True, text=True,
+                                  check=False, env={**os.environ, "HOME": tempfile.gettempdir(), **env})
+        r = config(BEAM_ATV_API_PORT="9000", BEAM_ATV_PAIR_PORT="09000")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("must differ", r.stderr)
+        r = config(BEAM_ATV_API_PORT="9000", BEAM_ATV_PAIR_PORT="9001")
+        self.assertIn("api_port=9000 pair_port=9001", r.stdout)
+
+
+CATALOGUE = """<sdk:sdk-repository xmlns:sdk="http://schemas.android.com/sdk/android/repo/repository2/03">
+<remotePackage path="emulator"><revision><major>1</major></revision><archives><archive><complete>
+<size>4</size><checksum>{sha}</checksum><url>emulator.zip</url></complete></archive></archives></remotePackage>
+<remotePackage path="platform-tools"><revision><major>1</major></revision><archives><archive><complete>
+<size>4</size><checksum>{sha}</checksum><url>platform-tools.zip</url></complete></archive></archives></remotePackage>
+</sdk:sdk-repository>"""
+
+
+@unittest.skipUnless(shutil.which("bash"), "needs bash")
+class ToolsTests(unittest.TestCase):
+    def test_an_unzip_cut_short_leaves_no_tool_behind(self):
+        # unzip on a full disk exits 50 with a truncated, executable adb in place
+        import hashlib
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        bin_, cache = pathlib.Path(d, "bin"), pathlib.Path(d, "cache")
+        bin_.mkdir()
+        pathlib.Path(d, "catalogue.xml").write_text(CATALOGUE.format(sha=hashlib.sha1(b"zip\n").hexdigest()))
+        stubs = {
+            "curl": f'for a; do [ "$prev" = -o ] && {{ echo zip >"$a"; exit 0; }}; prev=$a; done; cat {d}/catalogue.xml',
+            "unzip": 'case "$3" in *platform-tools*) mkdir -p "$5/platform-tools"; echo trunc >"$5/platform-tools/adb";'
+                     ' chmod +x "$5/platform-tools/adb"; exit 50 ;;'
+                     ' *) mkdir -p "$5/emulator"; printf "#!/bin/sh\\n" >"$5/emulator/emulator";'
+                     ' chmod +x "$5/emulator/emulator" ;; esac',
+        }
+        for name, body in stubs.items():
+            (bin_ / name).write_text(f"#!{shutil.which('bash')}\n{body}\n")
+            (bin_ / name).chmod(0o755)
+        r = subprocess.run([shutil.which("bash"), str(SCRIPT), "setup"], capture_output=True, text=True, check=False,
+                           timeout=60, env={**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "HOME": d,
+                                            "BEAM_ATV_CACHE": str(cache), "BEAM_ATV_NO_NIX": "1"})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertTrue((cache / "sdk/emulator/emulator").exists(), r.stderr)
+        self.assertFalse((cache / "sdk/platform-tools/adb").exists(), r.stderr)
+
 
 FAKE_ADB = r"""
-[ "$1" = -s ] && shift 2
+[ "$1" = -s ] && echo "$2 ${*:3}" >>"$0.calls" && shift 2
 case "$*" in
   get-state)  # no device on the first ask, so start looks at the emulator's pid at least once
     [ -n "$NO_DEVICE" ] && exit 1
@@ -78,6 +124,7 @@ case "$*" in
   "shell dumpsys package "*) echo "    versionName=1.0" ;;
   "shell cat /proc/net/tcp /proc/net/tcp6") printf '  0: 00000000:1942 00000000:0000 0A\n  1: 00000000:1943 00000000:0000 0A\n' ;;
   "emu redir add"*) echo OK ;;
+  "exec-out cat "*) echo '<node text="AB12CD" />' ;;
 esac
 exit 0
 """
@@ -87,7 +134,7 @@ exit 0
 class StartTests(unittest.TestCase):
     """`start` with a stand-in emulator and adb: nothing boots, nothing listens."""
 
-    def start(self, emulator, **env):
+    def start(self, emulator, command=("start", "--headless"), **env):
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
         cache = pathlib.Path(d, "cache")
@@ -107,20 +154,29 @@ class StartTests(unittest.TestCase):
                "BEAM_ATV_MEMORY": "1", "BEAM_ATV_ABI": "x86", "BEAM_ATV_API_LEVEL": "36",
                "BEAM_ATV_TAG": "google-tv", **env}
         for name in ("BEAM_ATV_CONSOLE_PORT", "BEAM_ATV_API_PORT", "BEAM_ATV_PAIR_PORT"):
-            env.pop(name, None)
-        r = subprocess.run([shutil.which("bash"), str(SCRIPT), "start", "--headless"], capture_output=True,
-                           text=True, check=False, timeout=60, env=env)
+            if name not in env or env[name] is None:
+                env.pop(name, None)
+        self.env = env
+        r = self.run_script(*command)
         pidfile = cache / "emulator.pid"
-        pid = pidfile.read_text().strip() if pidfile.exists() else ""
+        pid = (pidfile.read_text().split() or [""])[0] if pidfile.exists() else ""
         if pid.isdigit():
             self.addCleanup(self.stop_sleep, pid)
         return r
 
+    def run_script(self, *args, **env):
+        return subprocess.run([shutil.which("bash"), str(SCRIPT), *args], capture_output=True, text=True,
+                              check=False, timeout=60, env={**self.env, **env})
+
+    def adb_calls(self):
+        calls = pathlib.Path(self.env["BEAM_ATV_CACHE"], "sdk/platform-tools/adb.calls")
+        return calls.read_text().splitlines() if calls.exists() else []
+
     @staticmethod
     def stop_sleep(pid):
-        """End the stand-in emulator: only while that pid is still its `sleep`, not a reused one."""
+        """End the stand-in emulator: only while that pid is still the stand-in, not a reused one."""
         comm = subprocess.run(["ps", "-p", pid, "-o", "comm="], capture_output=True, text=True, check=False)
-        if comm.stdout.strip() == "sleep":
+        if comm.stdout.strip() in ("sleep", "emulator"):
             subprocess.run(["kill", "-9", pid], capture_output=True, check=False)
 
     def test_the_one_it_started_counts_whatever_ps_calls_it(self):
@@ -128,6 +184,24 @@ class StartTests(unittest.TestCase):
         r = self.start("exec sleep 60")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("ready", r.stderr)
+
+    def test_a_boot_timeout_with_a_leading_zero_is_decimal(self):
+        r = self.start("exec sleep 60", BEAM_ATV_BOOT_TIMEOUT="0900")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_pair_code_seconds_with_a_leading_zero(self):
+        r = self.start("exec sleep 60", command=("pair-code", "08"))
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "AB12CD"), r.stderr)
+
+    def test_later_commands_use_the_serial_it_was_started_with(self):
+        # a stand-in that ps calls "emulator", like the real one, so a later run takes its pid as running
+        r = self.start("while :; do sleep 1; done", BEAM_ATV_CONSOLE_PORT="5586")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(self.adb_calls())
+        self.assertTrue(all(c.startswith("emulator-5586 ") for c in self.adb_calls()), self.adb_calls())
+        r = self.run_script("adb", "get-state", BEAM_ATV_CONSOLE_PORT="5554")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.adb_calls()[-1], "emulator-5586 get-state")
 
     def test_an_emulator_that_exits_is_still_noticed(self):
         r = self.start("exit 1", NO_DEVICE="1")

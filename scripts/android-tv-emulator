@@ -61,13 +61,16 @@ LOG="$CACHE/emulator.log"
 say() { echo "android-tv-emulator: $*" >&2; }
 die() { say "$*"; exit 1; }
 
-case "$API_PORT$PAIR_PORT$CONSOLE_PORT$MEMORY$BOOT_TIMEOUT" in
-  *[!0-9]*) die "BEAM_ATV_API_PORT, _PAIR_PORT, _CONSOLE_PORT, _MEMORY and _BOOT_TIMEOUT are numbers" ;;
-esac
+for n in "$API_PORT" "$PAIR_PORT" "$CONSOLE_PORT" "$MEMORY" "$BOOT_TIMEOUT"; do
+  [[ $n =~ ^[0-9]{1,9}$ ]] || die "BEAM_ATV_API_PORT, _PAIR_PORT, _CONSOLE_PORT, _MEMORY and _BOOT_TIMEOUT are numbers"
+done
 for port in "$API_PORT" "$PAIR_PORT" "$CONSOLE_PORT"; do
   ((${#port} <= 5 && 10#$port > 0 && 10#$port < 65536)) || die "BEAM_ATV_API_PORT, _PAIR_PORT and _CONSOLE_PORT are ports, 1 to 65535"
 done
+# decimal, whatever the leading zeros (bash would read 0900 as octal, and fail)
 API_PORT=$((10#$API_PORT)) PAIR_PORT=$((10#$PAIR_PORT)) CONSOLE_PORT=$((10#$CONSOLE_PORT))
+MEMORY=$((10#$MEMORY)) BOOT_TIMEOUT=$((10#$BOOT_TIMEOUT))
+((API_PORT != PAIR_PORT)) || die "BEAM_ATV_API_PORT and BEAM_ATV_PAIR_PORT must differ"
 SERIAL="emulator-$CONSOLE_PORT"
 [[ $API =~ ^[0-9]+$ && $TAG =~ ^[a-z0-9-]+$ && $ABI =~ ^[a-z0-9_-]+$ ]] || die "odd BEAM_ATV_API_LEVEL, _TAG or _ABI"
 
@@ -172,7 +175,13 @@ ensure_tools() {
     pick="$(catalogue_pick "$REPO_URL/repository2-3.xml" "$pkg")" || exit 1
     # shellcheck disable=SC2086 # url sha1 size
     set -- $pick
-    fetch_unzip "$REPO_URL/$1" "$2" "$3" "$SDK" "$pkg"
+    # unpacked aside and moved in whole, so an unzip cut short (a full disk) leaves no half-written
+    # adb that the -x check above would take for a finished one
+    rm -rf "$SDK/.unpack"
+    fetch_unzip "$REPO_URL/$1" "$2" "$3" "$SDK/.unpack" "$pkg"
+    [[ -d $SDK/.unpack/$pkg ]] || die "$pkg didn't unpack where expected ($SDK/.unpack/$pkg)"
+    mv "$SDK/.unpack/$pkg" "$SDK/$pkg"
+    rm -rf "$SDK/.unpack"
   done
   [[ -x $EMULATOR && -x $ADB ]] || die "the SDK tools didn't unpack where expected ($SDK)"
 }
@@ -237,7 +246,7 @@ STARTED_PID=""  # the emulator this run started, if it did
 emulator_pid() {
   local pid comm
   [[ -f $PIDFILE ]] || return 1
-  pid="$(<"$PIDFILE")"
+  read -r pid _ <"$PIDFILE" || [[ -n ${pid:-} ]] || return 1
   [[ $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null || return 1
   # The one this run started is ours whatever ps calls it: right after the launch it can still be
   # bash, setsid or nohup on the way to the emulator, which CI caught as "the emulator exited".
@@ -247,6 +256,15 @@ emulator_pid() {
     [[ $comm == *emulator* || $comm == *qemu* ]] || return 1
   fi
   echo "$pid"
+}
+
+# The running emulator's serial is the one it was started with (saved next to its pid), not the one
+# BEAM_ATV_CONSOLE_PORT names now: stop must never reach some other emulator on that port.
+use_saved_serial() {
+  local pid port
+  emulator_pid >/dev/null || return 0
+  read -r pid port <"$PIDFILE" || true
+  if [[ ${port:-} =~ ^[0-9]{1,5}$ ]]; then SERIAL="emulator-$((10#$port))"; fi
 }
 
 booted() { [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; }
@@ -329,7 +347,8 @@ cmd_start() {
       nohup "$EMULATOR" "${args[@]}" >"$LOG" 2>&1 </dev/null &
     fi
     STARTED_PID=$!
-    echo "$STARTED_PID" >"$PIDFILE"
+    SERIAL="emulator-$CONSOLE_PORT"
+    echo "$STARTED_PID $CONSOLE_PORT" >"$PIDFILE"
   fi
   wait_for 300 "device" device_up
   wait_for "$BOOT_TIMEOUT" "finished boot" booted
@@ -403,7 +422,7 @@ sys.exit(1)
 
 cmd_pair_code() {
   [[ ${1:-30} =~ ^[0-9]{1,4}$ ]] || die "usage: android-tv-emulator pair-code [seconds]"
-  local end=$((SECONDS + ${1:-30})) code opt
+  local end=$((SECONDS + 10#${1:-30})) code opt
   while ((SECONDS < end)); do
     for opt in --windows ""; do
       # shellcheck disable=SC2086 # $opt is one flag or none
@@ -420,6 +439,9 @@ cmd_pair_code() {
 
 usage() { sed -n '2,11p;/^# Settings/,/^[^#]/{/^#/p;}' "$0" | sed 's/^# \{0,1\}//'; }
 
+case "${1:-}" in
+  start|stop|status|pair-code|adb) use_saved_serial ;;
+esac
 case "${1:-}" in
   start) shift; cmd_start "$@" ;;
   stop) cmd_stop ;;
