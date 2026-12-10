@@ -15,6 +15,9 @@
 #   beam status [--json]        TV power/app/volume + Sonos volume (--json: for the bar widget)
 #   beam doctor [--json]        check the whole setup and say what to fix (changes nothing)
 #   beam tv <args>              the remote: on, off, key, app, input, youtube, ... (beam tv --help)
+#   beam tv off --in <time>     a sleep timer: turn the TV off in 90s, 45m, 1h30m or N minutes,
+#                               even after the terminal closes (a new one replaces it)
+#   beam tv off --cancel        stop the TV's sleep timer
 #   beam sonos <soco-cli args>  Sonos control, e.g. beam sonos volume 30
 #   beam vol [N|up|down]        volume: the TV's speaker, or the Sonos linked to it
 #   beam mute | unmute
@@ -40,6 +43,8 @@
 #   beam web [--port N] [--host ADDR] [--new-token]
 #                               a remote for phones and tablets on your network: prints a
 #                               private link (and a QR code with qrencode); Ctrl+C stops it
+#   beam mcp                    an MCP server on stdin/stdout, so AI apps (Claude Desktop,
+#                               Cursor, VS Code, ...) can control the TV; the app starts it
 #
 # Settings: ~/.config/beam/config (shell syntax; `beam setup` writes the TV and speaker lines):
 #   BEAM_TV=living_room                         the TV commands go to
@@ -79,6 +84,12 @@ if [[ ${1:-} == doctor ]]; then
   shift
   [[ -z $want_tv ]] || export BEAM_TV="$want_tv"
   exec "$PYTHON" -B "$SHARE/doctor.py" "$@"
+fi
+# The MCP server too: it starts even when the config is broken, and each tool runs beam
+# (this beam, by its path: an AI app's PATH may not have it) and reports what that says.
+if [[ ${1:-} == mcp ]]; then
+  shift
+  exec "$PYTHON" -B "$SHARE/mcp.py" --beam "$(readlink -f "$0")" --tv "$want_tv" --sonos "$want_sonos" "$@"
 fi
 
 # set -a exports what the files set (DLNA_PORT, CAST_HWENC, TV_SCREEN_*, ...) to cast, tv-screen
@@ -144,6 +155,22 @@ cast_cmd() {
     if [[ $1 == @(play|add) ]]; then cast "$@"; else cast play "$@"; fi
   fi
 }
+# beam tv off --in <time> | --cancel: the sleep timer, in sleep.py. It records the TV, so
+# it turns off the TV it was set for even if the default changes.
+sleep_timer() {
+  local dur
+  [[ -n $BEAM_TV ]] || die "no TV set up yet; run: beam setup"
+  case "$1" in
+    --cancel) [[ $# -eq 1 ]] || die "usage: beam tv off --cancel"
+              "$PYTHON" -B "$SHARE/sleep.py" cancel "$BEAM_TV"; return ;;
+    --in=*)   [[ $# -eq 1 ]] || die "usage: beam tv off --in <time>"; dur="${1#--in=}" ;;
+    *)        [[ $# -eq 2 ]] || die "usage: beam tv off --in <time>   (90s, 45m, 1h30m, or a number of minutes)"
+              dur="$2" ;;
+  esac
+  [[ $TV != dlna_tv ]] || die "$BEAM_TV is set up for casting only, so beam can't turn it off"
+  "$PYTHON" -B "$SHARE/sleep.py" set "$BEAM_TV" "$dur" "$(readlink -f "$0")"
+}
+
 usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; }
 
 wait_tv() {
@@ -443,11 +470,14 @@ status_json() {
     : >"$tmp/vol"; : >"$tmp/mute"; : >"$tmp/play"
   fi
   { tv-screen status --json >"$tmp/screen" 2>/dev/null || echo '{}' >"$tmp/screen"; } &
+  { "$PYTHON" -B "$SHARE/sleep.py" status --json >"$tmp/sleep" 2>/dev/null || echo '{}' >"$tmp/sleep"; } &
   wait
   field() { sed -n "s/^$1: *//p" "$tmp/tv" | head -1 | sed 's/ *$//'; }
-  local tvvol screen_json; tvvol="$(field volume)"
+  local tvvol screen_json sleep_json; tvvol="$(field volume)"
   screen_json="$(cat "$tmp/screen")"
   [[ -n $screen_json ]] || screen_json='{}'
+  sleep_json="$(cat "$tmp/sleep")"
+  [[ -n $sleep_json ]] || sleep_json='{}'
   jq -n \
     --arg backend "${BEAM_TV_KIND:-lg}" --arg id "$BEAM_TV" --arg sonos_id "$BEAM_SONOS_NAME" \
     --argjson tvs "$("${SETTINGS[@]}" tvs --json)" --argjson speakers "$("${SETTINGS[@]}" speakers --json)" \
@@ -456,21 +486,23 @@ status_json() {
     --arg tvvol "${tvvol%% *}" --arg tvmuted "$([[ $tvvol == *muted* ]] && echo 1)" \
     --arg vol "$(tr -d '[:space:]' <"$tmp/vol")" --arg mute "$(tr -d '[:space:]' <"$tmp/mute")" \
     --arg play "$(tr -d '[:space:]' <"$tmp/play")" --arg sonos "$SONOS" \
-    --arg scenes "$(scene_list)" --argjson screen "$screen_json" --arg configured "$CONFIGURED" '
+    --arg scenes "$(scene_list)" --argjson screen "$screen_json" --argjson sleep "$sleep_json" --arg configured "$CONFIGURED" '
     def num: if test("^[0-9]+$") then tonumber else null end;
     {
       tv: {
         id: $id, backend: $backend, reachable: ($rc == "0"), power: $power, app: $app, name: $name,
         on: ($rc == "0" and ($power | ascii_downcase | test("standby|suspend|off$") | not)),
-        volume: ($tvvol | num), muted: ($tvmuted == "1")
+        volume: ($tvvol | num), muted: ($tvmuted == "1"),
+        sleep_at: ($sleep[$id].sleep_at // null), sleep_in: ($sleep[$id].sleep_in // null)
       },
       sonos: {
-        host: $sonos, reachable: ($vol | num) != null,
+        host: $sonos, reachable: (($vol | num) != null),
         volume: ($vol | num), muted: ($mute == "on"), playback: $play
       },
       screen: $screen,
       setup: {configured: ($configured == "1")},
-      tvs: [$tvs[] | {id: .name, kind, host, sonos: (.sonos // ""), current: (.name == $id)}],
+      tvs: [$tvs[] | {id: .name, kind, host, sonos: (.sonos // ""), current: (.name == $id),
+                      sleep_at: ($sleep[.name].sleep_at // null), sleep_in: ($sleep[.name].sleep_in // null)}],
       speakers: [$speakers[] | {id: .name, host, current: (.name == $sonos_id)}],
       scenes: ($scenes | split("\n") | map(select(. != "") | split("\t") | {name: .[0], description: (.[1] // "")}))
     }'
@@ -675,10 +707,18 @@ main() {
               echo "forgot $("${SETTINGS[@]}" forget "$1")" ;;
     status)  [[ ${1:-} == --json ]] && { status_json; return; }
              "$TV" status || true
+             "$PYTHON" -B "$SHARE/sleep.py" status | sed -n "s/^$BEAM_TV turns off in /sleep:   off in /p" || true
              if [[ -n $SONOS ]] && command -v sonos >/dev/null 2>&1; then
                printf 'sonos:   volume %s, %s\n' "$(sonos "$SONOS" volume 2>/dev/null || echo '?')" "$(sonos "$SONOS" playback 2>/dev/null || echo '?')"
              fi ;;
-    tv)      "$TV" "$@" ;;
+    tv)      if [[ ${1:-} == off && ${2:-} == @(--in|--in=*|--cancel) ]]; then sleep_timer "${@:2}"
+             elif [[ ${1:-} == off && -n $BEAM_TV && $TV != dlna_tv ]]; then
+               # Turned off by hand (or a scene, or the panel): its sleep timer has done its
+               # job, and mustn't turn the TV off again after it's back on. The timer's own
+               # beam tv off (BEAM_SLEEP_FIRING) leaves it to sleep.py.
+               "$TV" "$@"
+               [[ -n ${BEAM_SLEEP_FIRING:-} ]] || "$PYTHON" -B "$SHARE/sleep.py" cancel "$BEAM_TV" >/dev/null 2>&1 || true
+             else "$TV" "$@"; fi ;;
     sonos)   require_sonos; sonos "$SONOS" "$@" ;;
     vol|volume)
       if [[ -z $SONOS ]]; then "$TV" vol "$@"; return; fi
@@ -702,7 +742,7 @@ main() {
     devmode) devmode "$@" ;;
     wait-tv) wait_tv "$@" ;;
     firewall) [[ ${1:-add} == @(add|remove) ]] || die "usage: beam firewall [remove]"; firewall "${1:-add}" ;;
-    scenes)  [[ -d $SCENES ]] && ls "$SCENES" || true ;;
+    scenes)  if [[ -d $SCENES ]]; then ls "$SCENES"; fi ;;
     mpris)   [[ $OSTYPE == linux* ]] || die "beam mpris needs Linux (MPRIS is a D-Bus interface)"
              exec uv run -q --script "$SHARE/mpris.py" "$@" ;;
     menu)    if [[ ${1:-} == print ]]; then menu_rows; else cmd_menu "$@"; fi ;;
