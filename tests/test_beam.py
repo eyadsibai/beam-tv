@@ -646,6 +646,22 @@ class LgtvSsapTests(unittest.TestCase):
             asyncio.run(lgtv_mod.cmd_close(tv, ["netflix"]))
         self.assertEqual(json.loads(tv.ws.sent[-1])["payload"], {"id": "netflix"})
         self.assertIn("closed Netflix", out.getvalue())
+    def test_an_input_plugged_in_counts_as_connected(self):
+        # As a real LG reported the input being watched (#92): connected: false, hdmiPlugIn: true
+        tv = self.answers({"returnValue": True, "devices": [
+            {"id": "HDMI_1", "label": "Game Console", "connected": False, "hdmiPlugIn": True, "subCount": 1},
+            {"id": "HDMI_2", "label": "PC", "connected": True, "hdmiPlugIn": True},
+            {"id": "HDMI_3", "label": "HDMI 3", "connected": False, "hdmiPlugIn": False},
+            {"id": "AV_1", "label": "AV", "connected": False}]})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            asyncio.run(lgtv_mod.cmd_input(tv, []))
+        lines = dict(line.split(None, 1) for line in out.getvalue().splitlines())
+        self.assertEqual(lines["HDMI_1"], "Game Console")
+        self.assertEqual(lines["HDMI_2"], "PC")
+        self.assertIn("(nothing connected)", lines["HDMI_3"])
+        self.assertIn("(nothing connected)", lines["AV_1"])
+
 
 class LgtvHostTests(unittest.TestCase):
     """tv_host: the saved TV first; LGwebOSTV.local only if it's the same TV (by MAC)."""
