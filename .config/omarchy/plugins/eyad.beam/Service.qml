@@ -226,12 +226,13 @@ Item {
     missedPolls = anyReachable ? 0 : Math.min(missedPolls + 1, 5)
   }
 
-  // Long-running actions (power, scenes, playback): one at a time.
+  // Long-running actions (power, scenes, playback): one at a time. Returns whether it
+  // started, so a caller shows its result early only for an action that's really running.
   function run(args, label, kind) {
     if (actionProcess.running) {
       actionStatus = strings.t("service.stillRunning").arg(runningLabel)
       statusClear.restart()
-      return
+      return false
     }
     runningLabel = label || args.join(" ")
     actionKind = kind || ""
@@ -239,40 +240,42 @@ Item {
     lastError = ""
     actionProcess.command = ["beam"].concat(args)
     actionProcess.running = true
+    return true
   }
 
+  // The optimistic state below is set only once run() has started the action: while
+  // another one runs, run() turns this one away, and nothing would ever undo it.
   function setTvPower(on) {
+    if (!run(["tv", on ? "on" : "off"], strings.t(on ? "service.action.tvOn" : "service.action.tvOff"), "power")) return
     _tvPower = on ? 1 : 0
     if (!on) sleepEnd = 0   // beam tv off cancels the sleep timer
     powerSettle.restart()
-    run(["tv", on ? "on" : "off"], strings.t(on ? "service.action.tvOn" : "service.action.tvOff"), "power")
   }
   function toggleTvPower() { setTvPower(!tvOn) }
   function setScreen(on) {
+    if (!run(["screen", on ? "on" : "off"], strings.t(on ? "service.action.screenOn" : "service.action.screenOff"), "screen")) return
     _screenActive = on ? 1 : 0
     screenSettle.restart()
-    run(["screen", on ? "on" : "off"], strings.t(on ? "service.action.screenOn" : "service.action.screenOff"), "screen")
   }
   function toggleScreen() { setScreen(!screenActive) }
   // Start in, or switch a running stream to, "extend" or "mirror"
   function setScreenLayout(layout) {
+    if (!run(["screen", layout], strings.t(layout === "mirror" ? "service.action.mirror" : "service.action.extend"), "screen")) return
     _screenActive = 1
     screenSettle.restart()
-    run(["screen", layout], strings.t(layout === "mirror" ? "service.action.mirror" : "service.action.extend"), "screen")
   }
   function toggleHeadless() {
     // Decide before _screenActive changes: screenActive follows it at once.
     var on = !screenActive
+    if (!run(["headless", on ? "on" : "off"], strings.t(on ? "service.action.headlessOn" : "service.action.headlessOff"), "screen")) return
     _screenActive = on ? 1 : 0
     screenSettle.restart()
-    run(["headless", on ? "on" : "off"], strings.t(on ? "service.action.headlessOn" : "service.action.headlessOff"), "screen")
   }
   // Make another TV the one the widget (and `beam`) controls
   function useTv(id) { run(["use", id], strings.t("service.action.useTv").arg(id), "use") }
   function runScene(name) { run([name], strings.t("service.action.scene").arg(name), "scene") }
   function cancelSleep() {
-    sleepEnd = 0
-    run(["tv", "off", "--cancel"], strings.t("service.action.cancelSleep"), "sleep")
+    if (run(["tv", "off", "--cancel"], strings.t("service.action.cancelSleep"), "sleep")) sleepEnd = 0
   }
   function tvKey(action) { run(["tv", action], action.charAt(0).toUpperCase() + action.slice(1), "key") }
 

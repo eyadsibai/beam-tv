@@ -22,7 +22,7 @@ Options for play/add: --transcode always converts with ffmpeg; --no-subs skips s
 
 Files the TV plays as they are go to it directly, so it can seek in them. Others are
 converted on the fly with ffmpeg into a Matroska stream — using VA-API, NVENC or (on a Mac) VideoToolbox hardware HEVC/H.264
-up to 4K 10-bit when a GPU encoder is available, or software libx264 otherwise. Links go
+(up to 4K 10-bit with HEVC, 1080p with H.264), or software libx264 (1080p) otherwise. Links go
 through yt-dlp, handed to it on stdin, and ffmpeg reads them through this service (a
 loopback address with a random key), so a link never sits on a command line. A subtitle
 file next to a video (movie.srt, movie.en.srt, .ass, .vtt), or a text subtitle track
@@ -78,6 +78,7 @@ STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
 POSITIONS = os.path.join(STATE_DIR, "positions.json")
 QUEUE_FILE = os.path.join(STATE_DIR, "queue.json")
 LOG = os.path.join(STATE_DIR, "daemon.log")
+TOKEN_IN_PATH = re.compile(r"(\s/[^/\s?]+/)[^/\s?]+")  # the token in "GET /file/<token>/..."
 
 VIDEO_EXTS = {".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".ts", ".mpg", ".mpeg", ".wmv", ".flv"}
 SUB_EXTS = (".srt", ".ass", ".ssa", ".vtt")
@@ -552,7 +553,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, fmt, *a):
         if DEBUG:  # CAST_DEBUG=1: log what the TV asks for, to see why it won't play something
-            log(f"{self.client_address[0]} {fmt % a} [{self.headers.get('Range', '') if self.headers else ''}]")
+            # Without the token: anyone who read it could fetch the file while it plays
+            line = TOKEN_IN_PATH.sub(r"\1-", fmt % a)
+            log(f"{self.client_address[0]} {line} [{self.headers.get('Range', '') if self.headers else ''}]")
 
     def route(self, token):
         u = urllib.parse.urlsplit(self.path)
@@ -1341,8 +1344,11 @@ def connect(start=True):
         s.close()
         if not start:
             return None
-    os.makedirs(STATE_DIR, exist_ok=True)
-    with open(LOG, "a") as logf:
+    os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+    # The log is this user's alone, even one an older version made with the umask's mode
+    fd = os.open(LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "a") as logf:
         subprocess.Popen([sys.executable, os.path.realpath(__file__), "daemon"], stdin=subprocess.DEVNULL,
                          stdout=logf, stderr=logf, start_new_session=True)
     for _ in range(50):
