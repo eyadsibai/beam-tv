@@ -201,6 +201,7 @@ complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -F
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l transcode -d 'Always convert with ffmpeg'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l no-subs -d 'No subtitles'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l folder -d 'Then the rest of its folder'
+complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l stdin -d 'Files and links from stdin, one a line'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l library -d 'Items from a Jellyfin or Plex library'
 complete -c beam -n '__beam_at library 0' -a add -d 'Set up a Jellyfin or Plex server'
 complete -c beam -n '__beam_at library 0' -a list -d 'The libraries set up'
@@ -215,6 +216,7 @@ complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] add; an
 complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] list search recent' -l json -d 'As JSON'
 complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] search recent' -l library -x -a '(__beam_libraries)' -d 'Just this library'
 complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] search recent' -l limit -x -d 'At most N'
+complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] search' -l stdin -d 'The query from stdin'
 complete -c beam -n __beam_cast_sub -a '(__beam_delegate cast)'
 complete -c beam -n '__beam_at tv; and not __beam_sleep_args' -a '(__beam_delegate (__beam_tv_tool))'
 # beam tv off --in <time> | --cancel: the sleep timer
