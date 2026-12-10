@@ -229,7 +229,7 @@ def play_store_launches():
 def test_app_by_name(paired):
     if not installed(YOUTUBE):
         pytest.skip("YouTube isn't installed in this image")
-    if not wait_until_or_none(play_store_launches, timeout=120):
+    if not wait_until_or_none(play_store_launches, timeout=45):
         pytest.skip("the Play Store doesn't take market://launch links on this emulator yet")
     home()
     atv(paired, "app", "youtube")
