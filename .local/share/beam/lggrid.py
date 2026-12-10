@@ -262,12 +262,13 @@ async def grid_type(call, sock, app, units, progress=lambda left: None):
         """Press OK; with field, wait after each for the typed text to change. The app
         freezes for a moment as it reloads its results, and drops arrows sent meanwhile.
         A press that shows no change isn't repeated: a thin letter can look unchanged,
-        and pressing again would type it twice."""
+        and pressing again would type it twice. Nor is one whose screenshot fails: it
+        was sent, so it counts as typed, and a retry of what's left won't send it again."""
         nonlocal last
         for _ in range(times):
             before = last if field else None
             if field and before is None:
-                before = await tv_screenshot(call)
+                before = await tv_screenshot(call)  # before the press: failing here sends nothing
             await press(sock, "ENTER")
             if not field:
                 await asyncio.sleep(0.15)
@@ -275,7 +276,11 @@ async def grid_type(call, sock, app, units, progress=lambda left: None):
             deadline = time.monotonic() + 2.5
             while True:
                 await asyncio.sleep(0.2)
-                last = await tv_screenshot(call)
+                try:
+                    last = await tv_screenshot(call)
+                except (OSError, TimeoutError, KeyError, ValueError):  # what lgtv pipe retries on
+                    last = field = None  # can't watch: the presses left go out unwatched
+                    break
                 if field_changed(before, last, field):
                     break
                 if time.monotonic() > deadline:
@@ -286,7 +291,7 @@ async def grid_type(call, sock, app, units, progress=lambda left: None):
     if not found:
         return lost
     lname, pos = found
-    memo, tries = None, 0
+    memo, tries, switches = None, 0, 0
     while units:
         progress(len(units))
         unit, g, switch_to = units[0], layouts[lname], None
@@ -342,9 +347,19 @@ async def grid_type(call, sock, app, units, progress=lambda left: None):
         # A space can't be seen at the end of the text, and the layout toggle types nothing
         watch = g.field if unit[0] in ("char", "bksp", "clear") and not switch_to else None
         await ok(presses, watch)
-        if switch_to:  # the other layout opens on its first key; type the letter there next
-            lname, pos, memo = switch_to, (0, 0), None
+        if switch_to:
+            # The other layout opens on its first key, but a busy app can drop or delay the
+            # switch: plan the letter from what the screen shows, and keep it till it's typed
+            found = await where(0.4, expect=(switch_to, (0, 0)))
+            if not found:
+                return lost
+            lname, pos, memo = found[0], found[1], None
+            if lname != switch_to:
+                switches += 1
+                if switches > 3:
+                    return f"{title}'s letters didn't switch to the other alphabet; try again"
         else:
+            switches = 0
             pos, memo = expect, new_memo
             units.pop(0)
     progress(0)
