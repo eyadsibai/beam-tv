@@ -177,7 +177,7 @@ def heos_pid(conn, host, pid=None):
         raise SpeakerError(f"{host} answered get_players with no list of players")
     players = [p for p in players if isinstance(p, dict) and PID_RE.fullmatch(str(p.get("pid", "")))]
     here = {host, getattr(conn, "peer", host)}
-    mine = [p for p in players if p.get("ip") in here]
+    mine = [p for p in players if isinstance(p.get("ip"), str) and p["ip"] in here]
     if len(mine) == 1 or len(players) == 1:
         return str((mine or players)[0]["pid"])
     if not players:
@@ -320,7 +320,7 @@ def musiccast_range(host, zone, status, **kw):
                 if isinstance(r, dict) and r.get("id") == "volume":
                     try:
                         lo, hi, step = int(r.get("min", 0)), int(r["max"]), max(1, int(r.get("step", 1)))
-                    except (KeyError, TypeError, ValueError):
+                    except (KeyError, TypeError, ValueError, OverflowError):  # OverflowError: 1e400
                         break
                     if hi > lo:
                         return lo, hi, step
@@ -394,7 +394,7 @@ def run(kind, host, cmd, args, opts):
         if len(args) != 1 or not re.fullmatch(r"\d{1,3}", args[0]) or int(args[0]) > 100:
             raise ValueError("the volume is a number from 0 to 100")
     elif cmd in ("up", "down"):
-        if len(args) > 1 or args and not re.fullmatch(r"\d{1,3}", args[0]):
+        if len(args) > 1 or args and not (re.fullmatch(r"\d{1,3}", args[0]) and 1 <= int(args[0]) <= 100):
             raise ValueError(f"{cmd} takes a step from 1 to 100")
     elif cmd == "mute":
         if len(args) > 1 or args and args[0] not in ("on", "off"):

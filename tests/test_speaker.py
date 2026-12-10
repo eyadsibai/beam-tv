@@ -169,6 +169,14 @@ class HeosTests(unittest.TestCase):
             speaker.heos("localhost", "volume", [], port=self.fake.port, timeout=2)
         self.assertIn("pid=", str(e.exception))
 
+    def test_a_player_list_with_odd_addresses_is_not_a_crash(self):
+        # ip as a list or an object can't be looked up in a set: it just doesn't match
+        self.fake.players = [{"name": "A", "pid": "-1234", "ip": ["127.0.0.1"]},
+                             {"name": "B", "pid": "77", "ip": {"a": 1}}]
+        with self.assertRaises(speaker.SpeakerError) as e:
+            self.run_heos("volume")
+        self.assertIn("pid=", str(e.exception))
+
     def test_status_without_a_mute_state_is_malformed(self):
         self.fake.mode = "no-mute"
         for cmd in ("mute", "status"):
@@ -279,6 +287,8 @@ class FakeMusicCast:
                 return ok({"zone": []})
             if self.mode == "zone-not-a-list":
                 return ok({"zone": 1})
+            if self.mode == "infinite-range":  # json reads 1e400 as inf, which int() can't take
+                return 200, b'{"response_code": 0, "zone": [{"id": "main", "range_step": [{"id": "volume", "max": 1e400}]}]}', {}
             if self.mode == "range-not-a-list":
                 return ok({"zone": [{"id": "main", "range_step": 1}]})
             return ok({"zone": [{"id": "main", "range_step": [{"id": "volume", "min": 0, "max": 160, "step": 1}]}]})
@@ -344,6 +354,10 @@ class MusicCastTests(unittest.TestCase):
                     self.run_mc("volume")
                 self.assertIn("isn't a list", str(e.exception))
 
+    def test_an_infinite_range_falls_back_to_the_max_volume(self):
+        self.fake.mode = "infinite-range"
+        self.assertEqual(self.run_mc("volume"), 50)  # 80 of getStatus's max_volume 160
+
     def test_bad_zone_is_refused_before_asking(self):
         with self.assertRaises(speaker.SpeakerError):
             self.run_mc("volume", zone="main/../system")
@@ -403,7 +417,8 @@ class SpeakerCliTests(unittest.TestCase):
         with mock.patch.object(speaker.socket, "create_connection") as connect, \
                 mock.patch.object(speaker.http.client, "HTTPConnection") as fetch, mock.patch("sys.stderr"):
             for argv in (["heos", "192.0.2.5", "volume", "101"], ["heos", "192.0.2.5", "volume", "-1"],
-                         ["heos", "192.0.2.5", "mute", "maybe"], ["heos", "192.0.2.5", "pid=x", "volume"],
+                         ["heos", "192.0.2.5", "mute", "maybe"], ["heos", "192.0.2.5", "up", "0"],
+                         ["musiccast", "192.0.2.5", "down", "101"], ["heos", "192.0.2.5", "pid=x", "volume"],
                          ["heos", "192.0.2.5", "dance"], ["sonos", "192.0.2.5", "volume"],
                          ["musiccast", "192.0.2.5", "port=99999", "volume"], ["heos", "192.0.2.5"]):
                 with self.subTest(argv=argv):
@@ -521,6 +536,9 @@ class SpeakerSettingsTests(unittest.TestCase):
         for bad in ("heos:a b", "heos:-x", "heos:a..b", "heos:"):
             with self.subTest(bad=bad), self.assertRaises(LookupError):
                 tvcommon.resolve_speaker(bad)
+        # the kinds' other names, in any case, as in BEAM_SPEAKER_ lines
+        self.assertEqual(tvcommon.resolve_speaker("Denon:192.0.2.7")["kind"], "heos")
+        self.assertEqual(tvcommon.resolve_speaker("yamaha:receiver")["kind"], "musiccast")
         with self.assertRaises(LookupError):  # without a kind, a plain word is still a name
             tvcommon.resolve_speaker("receiver")
 

@@ -74,7 +74,8 @@ def speaker_address(want):
     """(kind or None, address) when `want` is an address (-s 192.168.1.41, -s den.local)
     or kind:address (-s heos:192.168.1.41, -s musiccast:receiver); else None."""
     kind, colon, host = (want or "").partition(":")
-    if colon and kind in ("sonos", "heos", "musiccast"):
+    kind = SPEAKER_KINDS.get(kind.lower()) if colon else None  # heos:, denon:, Yamaha:, ...
+    if kind:
         try:
             return kind, str(ipaddress.ip_address(host))
         except ValueError:
