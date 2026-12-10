@@ -383,6 +383,7 @@ class FakeSunshine:
         self.pin = PIN
         self.tv_id = self.pending[0]["id"]   # the TV's pairing: the one Moonlight on the TV asked for
         self.pin_delay = 0
+        self.boost = False   # older Sunshine: every value a string ("true"), as Boost writes JSON
         self.requests = []
         self.client_pid = None
         self.cmdlines = []
@@ -418,7 +419,7 @@ class FakeSunshine:
                     if fake.login:
                         return self.reply(401, {"status": False})
                     fake.login = (body["newUsername"], body["newPassword"])
-                    return self.reply(200, {"status": True})
+                    return self.reply(200, {"status": "true" if fake.boost else True})
                 if not fake.login:
                     return self.reply(307, headers=[("Location", "/welcome")])
                 want = "Basic " + base64.b64encode(f"{fake.login[0]}:{fake.login[1]}".encode()).decode()
@@ -433,7 +434,7 @@ class FakeSunshine:
                         return self.reply(200, {"pairings": fake.pending})
                     time.sleep(fake.pin_delay)
                     ok = body.get("pin") == fake.pin and (not fake.new_api or body.get("pairing_id") == fake.tv_id)
-                    return self.reply(200, {"status": ok})
+                    return self.reply(200, {"status": (str(ok).lower() if fake.boost else ok)})
                 return self.reply(404)
 
             def do_GET(self):
@@ -521,6 +522,14 @@ class PairTests(Home):
         rc, term = self.pair([USER, PASSWORD, PIN])
         self.assertEqual(rc, 0, term.text)
         self.assertEqual(self.pins()[0][3], {"pin": PIN, "name": "living_room"})
+
+    def test_an_older_sunshines_string_status_is_read(self):
+        self.fake = self.serve(new_api=False)
+        self.fake.boost = True
+        rc, term = self.pair([USER, PASSWORD, "1111", PIN])   # "false", then "true"
+        self.assertEqual(rc, 0, term.text)
+        self.assertIn("the PIN was wrong", term.text)
+        self.assertEqual(len(self.pins()), 2)
 
     def test_asks_again_for_a_pin_that_isnt_one(self):
         rc, term = self.pair([USER, PASSWORD, "12", "abcd", PIN])

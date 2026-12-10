@@ -244,12 +244,19 @@ class Sunshine:
         body = {"pin": pin, "name": name}
         if pairing_id:
             body["pairing_id"] = pairing_id
-        return self.call("POST", "/api/pin", body, timeout=PIN_TIMEOUT)[1].get("status") is True
+        return said_yes(self.call("POST", "/api/pin", body, timeout=PIN_TIMEOUT)[1])
 
     def create_login(self, user, password):
         """Make Sunshine's first login (it only takes this without one when it has none)."""
         body = {"newUsername": user, "newPassword": password, "confirmNewPassword": password}
-        return self.call("POST", "/api/password", body, auth=False)[1].get("status") is True
+        return said_yes(self.call("POST", "/api/password", body, auth=False)[1])
+
+
+def said_yes(reply):
+    """Whether a Sunshine reply's status is true: a JSON true, or the string "true" that
+    older Sunshine (Boost's property_tree writer, 0.23 and before) writes every value as."""
+    st = reply.get("status")
+    return st is True or isinstance(st, str) and st.lower() == "true"
 
 
 # ---------- the terminal ----------
