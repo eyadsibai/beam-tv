@@ -222,7 +222,7 @@ start() { # start <kind>
 
 stop() { # stop <kind>
   local kind=$1 pid
-  [[ " ${KINDS[*]} " == *" $kind "* ]] || die "no device called $kind (dlna, lg, samsung)"
+  case $kind in dlna|lg|samsung) ;; *) die "no device called $kind (dlna, lg, samsung)" ;; esac
   if pid="$(recorded "$DIR/$kind.pid")"; then
     # The device and what it started (uv runs the simulators as its child): TERM, then
     # KILL whatever is left, so nothing outlives stop and keeps the namespace up

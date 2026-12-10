@@ -124,6 +124,7 @@ class TvEmulatorGuardTest(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("no device called ../outside", p.stderr)
         self.assertTrue(outside.exists(), "stop removed a file outside its state folder")
+        self.assertNotEqual(self.run_script("stop", "dlna lg").returncode, 0)  # one name, not a list
 
     @needs_flock
     def test_all_start_stops_at_a_step_that_fails(self):
