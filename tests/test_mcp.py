@@ -65,7 +65,10 @@ class Client:
                                   env=env)
         self.lines = queue.Queue()
         self.raw = []   # every line the server wrote to stdout
+        self.err = []   # and to stderr, drained as it comes so the pipe never fills
         threading.Thread(target=self._read, daemon=True).start()
+        self.err_reader = threading.Thread(target=lambda: self.err.extend(self.p.stderr), daemon=True)
+        self.err_reader.start()
         self.next_id = 0
 
     def _read(self):
@@ -107,11 +110,16 @@ class Client:
         if not self.p.stdin.closed:
             self.p.stdin.close()
         try:
-            self.p.wait(timeout=30)
+            self.p.wait(timeout=30)   # it should exit on EOF; if not, the TimeoutExpired fails the test
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            self.p.wait(timeout=10)
+            raise
         finally:
-            self.stderr = self.p.stderr.read().decode()
+            # A child that inherited stderr can keep it open after the server is gone: don't wait on it for long.
+            self.err_reader.join(timeout=5)
+            self.stderr = b"".join(self.err).decode(errors="replace")
             self.p.stdout.close()
-            self.p.stderr.close()
 
 
 class Scratch(unittest.TestCase):
