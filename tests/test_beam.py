@@ -910,7 +910,7 @@ class GridTests(unittest.TestCase):
         self.assertEqual(left, [])
         # Deletes grouped into one unit go out once each, unwatched once seeing fails
         units = [("char", "a"), ("bksp", 3)]
-        screens = [object(), object(), object(), OSError("timed out")]  # the last after the first delete
+        screens = [object(), object(), object(), KeyError("imageUri")]  # the last after the first delete
         err, sent, left = self.type_on("cdp-30", units, screens, [("en", (0, 0)), ("en", (6, 0))])
         self.assertIsNone(err)
         self.assertEqual(sent.count("ENTER"), 4)

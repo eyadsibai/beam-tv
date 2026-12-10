@@ -278,7 +278,7 @@ async def grid_type(call, sock, app, units, progress=lambda left: None):
                 await asyncio.sleep(0.2)
                 try:
                     last = await tv_screenshot(call)
-                except (OSError, TimeoutError):
+                except (OSError, TimeoutError, KeyError, ValueError):  # what lgtv pipe retries on
                     last = field = None  # can't watch: the presses left go out unwatched
                     break
                 if field_changed(before, last, field):
