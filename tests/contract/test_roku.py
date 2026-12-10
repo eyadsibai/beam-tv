@@ -48,10 +48,18 @@ MEDIA_TYPES = {"season", "episode", "movie", "shortFormVideo", "tvSpecial", "spe
 REFUSED = "Control by mobile apps"   # the Roku setting a refusal must name
 
 
+def absolute(path):
+    """A command given in the environment, as an absolute path: the tests run it from the
+    scratch home, and link to it from a temporary folder. A bare name is looked up on PATH."""
+    if os.sep not in path:
+        path = shutil.which(path) or path
+    return os.path.abspath(path)
+
+
 def implementation():
     """The argv that runs rokutv, or raises SkipTest saying why there's none."""
     if os.environ.get("BEAM_ROKUTV"):
-        return [os.environ["BEAM_ROKUTV"]]
+        return [absolute(os.environ["BEAM_ROKUTV"])]
     if os.environ.get("BEAM_IMPL") == "go":
         if harness:
             core = harness.core()
@@ -62,7 +70,7 @@ def implementation():
         tmp = tempfile.mkdtemp(prefix="beam-rokutv-")
         atexit.register(shutil.rmtree, tmp, ignore_errors=True)
         link = pathlib.Path(tmp) / "rokutv"
-        link.symlink_to(core)   # beam-core picks the tool from its name
+        link.symlink_to(absolute(core))   # beam-core picks the tool from its name
         p = subprocess.run([str(link), "--help"], capture_output=True, timeout=30, check=False)
         if p.returncode == 127:
             raise unittest.SkipTest("beam-core has no rokutv yet (issue #13)")
@@ -134,6 +142,7 @@ class RokuContract(unittest.TestCase):
         """rokutv <args> fails, says why on stderr, and prints nothing on stdout."""
         p = self.rokutv(*args, ok=False)
         self.assertNotEqual(p.returncode, 0, p.stdout)
+        self.assertEqual(p.stdout, "")
         self.assertTrue(p.stderr.strip(), "a failure must say why")
         self.assertTrue(p.stderr.startswith("rokutv: "), p.stderr)
         return p
