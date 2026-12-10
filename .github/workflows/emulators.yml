@@ -34,7 +34,10 @@ jobs:
       - name: Start the TVs
         run: scripts/tv-emulator all start
 
+      # All three must answer here: a device that died fails its tests instead of skipping them
       - name: Beam against them
+        env:
+          BEAM_EMU_REQUIRE: "1"
         run: scripts/tv-emulator run python3 -B -m unittest discover -s tests/emulator -v
 
       - name: Logs
@@ -62,11 +65,13 @@ jobs:
         id: vivid
         run: |
           sudo apt-get update -qq
-          if ! sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"; then
-            echo "::notice::no linux-modules-extra for kernel $(uname -r); skipping the HDMI-CEC tests"
+          # Skip only when the archive has no such package; any other install failure fails
+          pkg="linux-modules-extra-$(uname -r)"
+          if ! apt-cache show "$pkg" >/dev/null 2>&1; then
+            echo "::notice::no $pkg in the archive; skipping the HDMI-CEC tests"
             exit 0
           fi
-          sudo apt-get install -y -qq v4l-utils
+          sudo apt-get install -y -qq "$pkg" v4l-utils
           # one HDMI input (the TV's side) and one HDMI output (this computer's)
           sudo modprobe vivid n_devs=1 num_inputs=1 input_types=0x03 num_outputs=1 output_types=0x01
           sudo chmod a+rw /dev/cec*

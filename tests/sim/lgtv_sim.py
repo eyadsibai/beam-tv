@@ -40,13 +40,24 @@ from simcommon import add_sim_routes, make_cert, start_ssdp, start_wol, until_st
 ST = "urn:lge-com:service:webos-second-screen:1"
 DESCRIPTION_PORT = 1817
 
-LAUNCH_POINTS = [  # id, title (a few real webOS app ids)
+LAUNCH_POINTS = [  # id, title (a few real webOS app ids): what the user sees in the launcher
     ("youtube.leanback.v4", "YouTube"), ("netflix", "Netflix"), ("amazon", "Prime Video"),
-    ("cdp-30", "Plex"), ("com.webos.app.browser", "Web Browser"), ("com.webos.app.livetv", "Live TV"),
-    ("com.webos.app.home", "Home"), ("com.webos.app.hdmi1", "HDMI 1"), ("com.webos.app.hdmi2", "HDMI 2"),
+    ("cdp-30", "Plex"), ("com.webos.app.browser", "Web Browser"),
 ]
-INPUTS = [  # id, label, connected
-    ("HDMI_1", "HDMI 1", True), ("HDMI_2", "PC", True), ("HDMI_3", "HDMI 3", False), ("HDMI_4", "HDMI 4", False),
+# Apps a real TV launches and lists in listApps but leaves out of its launch points: Home,
+# Live TV, the inputs and the built-in media player
+SYSTEM_APPS = [
+    ("com.webos.app.home", "Home"), ("com.webos.app.livetv", "Live TV"),
+    *[(f"com.webos.app.hdmi{n}", f"HDMI {n}") for n in range(1, 5)],
+    ("com.webos.app.mediadiscovery", "Media Player"),
+]
+HOME = "com.webos.app.home"
+# id, label, connected, hdmiPlugIn, CEC devices on it. As on real firmware, `connected`
+# isn't "a cable is in": HDMI_1 has a device plugged in and its label renamed, yet reports
+# connected: false (it follows the signal, not the cable)
+INPUTS = [
+    ("HDMI_1", "Game Console", False, True, 1), ("HDMI_2", "PC", True, True, 0),
+    ("HDMI_3", "HDMI 3", False, False, 0), ("HDMI_4", "HDMI 4", False, False, 0),
 ]
 
 
@@ -64,7 +75,9 @@ class LGTV:
         self.name, self.model = args.name, args.model
         self.power = "Active"           # Active | Screen Off | off (ports closed)
         self.volume, self.muted = 12, False
-        self.app, self.previous_app = "com.webos.app.livetv", "com.webos.app.home"
+        self.app = "com.webos.app.livetv"
+        self.inputs = {i: {"connected": c, "hdmiPlugIn": plugged} for i, _, c, plugged, _ in INPUTS}
+        self.power_lock = asyncio.Lock()  # turning off and waking never overlap
         self.keyboard = False           # the webOS system keyboard has focus
         self.text = ""                  # what insertText typed there
         self.keys, self.pointer, self.toasts, self.launches, self.media = [], [], [], [], []
@@ -84,7 +97,7 @@ class LGTV:
                 "keyboard": self.keyboard, "text": self.text, "keys": self.keys, "pointer": self.pointer,
                 "toasts": self.toasts, "launches": self.launches, "media": self.media,
                 "paired": len(self.client_keys), "prompts": self.prompts, "registrations": self.registrations,
-                "pairing": self.pairing, "mac": self.mac}
+                "pairing": self.pairing, "mac": self.mac, "inputs": self.inputs}
 
     async def set(self, changes):
         for k in ("pairing", "volume", "muted", "text"):
@@ -93,6 +106,9 @@ class LGTV:
         for k in ("name", "model"):  # text in the description XML
             if k in changes:
                 setattr(self, k, str(changes[k]))
+        for i, flags in (changes.get("inputs") or {}).items():  # {"HDMI_1": {"connected": true}}
+            if i in self.inputs:
+                self.inputs[i].update({k: bool(v) for k, v in flags.items() if k in ("connected", "hdmiPlugIn")})
         if "keyboard" in changes:
             self.keyboard = bool(changes["keyboard"])
             await self.notify("ssap://com.webos.service.ime/registerRemoteKeyboard")
@@ -136,7 +152,7 @@ class LGTV:
 
     async def foreground(self, app):
         if app != self.app:
-            self.previous_app, self.app = self.app, app
+            self.app = app
             await self.notify("ssap://com.webos.applicationManager/getForegroundAppInfo")
 
     async def set_volume(self, v):
@@ -146,32 +162,46 @@ class LGTV:
     # ----- power -----
 
     async def turn_off(self):
-        self.power = "off"
-        if self.ssdp:
-            self.ssdp.enabled = False
-        for ws in list(self.sockets):
-            await ws.close()
-        for site in self.sites:
-            await site.stop()
-        self.sites = []
+        async with self.power_lock:
+            self.power = "off"
+            if self.ssdp:
+                self.ssdp.enabled = False
+            for ws in list(self.sockets):
+                await ws.close()
+            await self.unserve()
 
     def wake_soon(self):
         asyncio.get_running_loop().create_task(self.wake())
 
     async def wake(self):
-        if self.power != "off":
-            return
-        self.power = "Active"
-        await self.serve()
-        if self.ssdp:
-            self.ssdp.enabled = True
+        async with self.power_lock:
+            if self.power != "off":
+                return
+            try:
+                await self.serve()
+            except OSError as e:  # still off; the next magic packet tries again
+                print(f"couldn't wake: {e}", file=sys.stderr, flush=True)
+                return
+            self.power = "Active"
+            if self.ssdp:
+                self.ssdp.enabled = True
 
     async def serve(self):
+        """Listen on 3000 and 3001, or on neither."""
         ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
         ctx.load_cert_chain(*self.cert)
         self.sites = [web.TCPSite(self.runner, self.host, 3000), web.TCPSite(self.runner, self.host, 3001, ssl_context=ctx)]
-        for site in self.sites:
-            await site.start()
+        try:
+            for site in self.sites:
+                await site.start()
+        except BaseException:
+            await self.unserve()
+            raise
+
+    async def unserve(self):
+        sites, self.sites = self.sites, []
+        for site in sites:
+            await site.stop()
 
     # ----- SSAP -----
 
@@ -240,7 +270,7 @@ class LGTV:
             await ws.send_json({"type": "response", "id": mid,
                                 "payload": {"returnValue": False, "errorCode": code, "errorText": text}})
 
-        app_ids = {a for a, _ in LAUNCH_POINTS}
+        app_ids = {a for a, _ in LAUNCH_POINTS + SYSTEM_APPS}
         if uri == "ssap://audio/getVolume":
             return await ok(**self.volume_status())
         if uri == "ssap://audio/setVolume":
@@ -270,6 +300,13 @@ class LGTV:
             return await ok(subscribed=False, launchPoints=[
                 {"id": a, "title": t, "launchPointId": f"{a}_default", "removable": a.startswith(("you", "net", "ama", "cdp"))}
                 for a, t in LAUNCH_POINTS])
+        if uri == "ssap://com.webos.applicationManager/listApps":
+            system = {a for a, _ in SYSTEM_APPS} | {"com.webos.app.browser"}
+            return await ok(subscribed=False, apps=[
+                {"id": a, "title": t, "version": "1.0.0", "vendor": "LGE" if a in system else "Example",
+                 "type": "web", "systemApp": a in system, "visible": a not in system or a == "com.webos.app.browser",
+                 "removable": a not in system}
+                for a, t in LAUNCH_POINTS + SYSTEM_APPS])
         if uri == "ssap://system.launcher/launch":
             app = p.get("id", "")
             if app not in app_ids:
@@ -278,20 +315,17 @@ class LGTV:
             await self.foreground(app)
             return await ok(id=app, sessionId=secrets.token_urlsafe(12))
         if uri == "ssap://system.launcher/close":
-            if p.get("id") == self.app:
-                await self.foreground(self.previous_app)
+            if p.get("id") == self.app:  # webOS shows its launcher, not what was on before
+                await self.foreground(HOME)
             return await ok()
         if uri == "ssap://system.launcher/open":
             self.launches.append({"id": "com.webos.app.browser", "params": {"target": p.get("target")}})
             await self.foreground("com.webos.app.browser")
             return await ok(id="com.webos.app.browser", sessionId=secrets.token_urlsafe(12))
         if uri == "ssap://tv/getExternalInputList":
-            return await ok(devices=[
-                {"id": i, "label": label, "port": n + 1, "connected": c, "appId": f"com.webos.app.{i.lower().replace('_', '')}",
-                 "icon": f"http://{self.host}:3000/resources/{i.lower()}.png", "modified": False, "favorite": False}
-                for n, (i, label, c) in enumerate(INPUTS)])
+            return await ok(devices=[self.input_device(n, i, label, cec) for n, (i, label, _, _, cec) in enumerate(INPUTS)])
         if uri == "ssap://tv/switchInput":
-            ids = {i for i, _, _ in INPUTS}
+            ids = {i for i, *_ in INPUTS}
             if p.get("inputId") not in ids:
                 return await refuse(-1, "Invalid inputId")
             await self.foreground(f"com.webos.app.{p['inputId'].lower().replace('_', '')}")
@@ -315,6 +349,19 @@ class LGTV:
             return await ok(socketPath=f"ws://{self.host}:3000{self.pointer_path}")
         await ws.send_json(error(mid, "404 no such service or method"))
         return None
+
+    def input_device(self, n, i, label, cec):
+        """One getExternalInputList device, with the fields real firmware sends."""
+        state = self.inputs[i]
+        subs = [{"id": f"CEC_{i}_{k}", "serviceType": "cec", "connectedInput": i, "brandName": "",
+                 "labelName": "Playback device", "detectedMethod": "cec", "isMainSTB": False,
+                 "priorityOverCEC": False, "hasPowerKey": True}
+                for k in range(cec if state["hdmiPlugIn"] else 0)]
+        return {"id": i, "label": label, "port": n + 1, "connected": state["connected"],
+                "appId": f"com.webos.app.{i.lower().replace('_', '')}",
+                "icon": f"http://{self.host}:3000/resources/{i.lower()}.png", "modified": label != f"HDMI {n + 1}",
+                "favorite": False, "forceIcon": False, "lastUniqueId": -1, "hdmiPlugIn": state["hdmiPlugIn"],
+                "subCount": len(subs), "subList": subs}
 
     # ----- the pointer input socket -----
 

@@ -31,6 +31,9 @@ DLNA = os.environ.get("BEAM_EMU_DLNA", "192.0.2.10")
 LG = os.environ.get("BEAM_EMU_LG", "192.0.2.20")
 SAMSUNG = os.environ.get("BEAM_EMU_SAMSUNG", "192.0.2.30")
 PORTS = {DLNA: 49494, LG: 3001, SAMSUNG: 8002}
+# CI sets this: there every device must be up, so one that isn't fails its tests instead
+# of skipping them (and so does a missing ffmpeg). Local runs of some devices still skip.
+REQUIRED = os.environ.get("BEAM_EMU_REQUIRE") == "1"
 
 try:  # an `emulator` mark for pytest users; unittest ignores it
     import pytest
@@ -71,6 +74,8 @@ def need(ip):
         raise AssertionError("BEAM_LIVINGROOM is set, but this network has a route out; "
                              "run the tests only through scripts/tv-emulator run")
     if not answers(ip, PORTS[ip]):
+        if REQUIRED:
+            raise AssertionError(f"nothing at {ip}, and BEAM_EMU_REQUIRE=1 says every device must be up")
         raise unittest.SkipTest(f"nothing at {ip}; start it with scripts/tv-emulator")
 
 
@@ -82,14 +87,27 @@ def load_tool(name):
     return mod
 
 
+# Variables that pick a TV, a speaker or its credentials ahead of the config: one left over
+# in the developer's shell would point the tests at that TV instead of the emulator.
+# (CECTV_ADAPTER stays: CI sets it to the virtual bus's adapter.)
+SELECTORS = ("LGTV_HOST", "SAMSUNGTV_HOST", "ANDROIDTV_HOST", "CAST_HOST", "LGTV_DEVMODE_TOKEN", "LGTV_SSH_PASS")
+
+
+def clean_environ():
+    """os.environ without SELECTORS and the BEAM_TV* and BEAM_SONOS* choices."""
+    return {k: v for k, v in os.environ.items()
+            if k not in SELECTORS and not k.startswith(("BEAM_TV", "BEAM_SONOS"))}
+
+
 class Home:
-    """A scratch HOME with its own Beam config, keys and state, and Beam's tools first on PATH."""
+    """A scratch HOME with its own Beam config, keys and state, and Beam's tools first on PATH.
+    Run with env= to set a selector on purpose."""
 
     def __init__(self):
         self.dir = pathlib.Path(tempfile.mkdtemp(prefix="beam-emu-"))
         self.config = self.dir / ".config"
         self.env = {
-            **os.environ,
+            **clean_environ(),
             "HOME": str(self.dir), "XDG_CONFIG_HOME": str(self.config),
             "XDG_STATE_HOME": str(self.dir / ".state"), "XDG_RUNTIME_DIR": str(self.dir / "run"),
             "PATH": f"{BIN}{os.pathsep}{os.environ.get('PATH', '')}",
@@ -180,6 +198,8 @@ class Lines:
 def make_clip(path, seconds, tone=440):
     """A small H.264/AAC MP4 that a TV (and gmrender) plays as it is."""
     if not shutil.which("ffmpeg"):
+        if REQUIRED:
+            raise AssertionError("needs ffmpeg, and BEAM_EMU_REQUIRE=1 says not to skip")
         raise unittest.SkipTest("needs ffmpeg")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25",
                     "-f", "lavfi", "-i", f"sine=frequency={tone}", "-t", str(seconds), "-c:v", "libx264",

@@ -130,10 +130,12 @@ ns_start() {
     echo ready
     exec sleep infinity' sh "$NET" > "$DIR/ns.log" 2>&1 9>&- &
   local holder=$!
+  # "ready" comes just before the exec, so the holder may still be sh for a moment:
+  # keep polling until it's the sleep, it exits, or time runs out
   for _ in $(seq 50); do
-    if grep -q ready "$DIR/ns.log" 2>/dev/null; then
-      record "$DIR/ns.pid" "$holder" "$(net_of "$holder")" && ns_pid >/dev/null && return
-      break
+    if grep -q ready "$DIR/ns.log" 2>/dev/null \
+       && record "$DIR/ns.pid" "$holder" "$(net_of "$holder")" && ns_pid >/dev/null; then
+      return
     fi
     kill -0 "$holder" 2>/dev/null || break
     sleep 0.1
@@ -209,7 +211,15 @@ start() { # start <kind>
   local holder
   holder="$(ns_pid)" || die "the network namespace went away"
   (exec nsenter --target "$holder" --user --net --preserve-credentials -- "${cmd[@]}") > "$DIR/$kind.log" 2>&1 9>&- &
-  record "$DIR/$kind.pid" $! "$(net_of "$holder")" || die "$kind exited at once (log: $DIR/$kind.log)"
+  local dev=$!
+  if ! record "$DIR/$kind.pid" "$dev" "$(net_of "$holder")"; then
+    # It exited, or its pid file couldn't be written (a full disk): then nothing could
+    # find it to stop it later, so it goes now, with what uv started
+    kill_tree "$dev"
+    wait "$dev" 2>/dev/null || true
+    rm -f "$DIR/$kind.pid"
+    die "couldn't start $kind or record its pid (log: $DIR/$kind.log)"
+  fi
   local ip port
   case $kind in dlna) ip=$DLNA_IP port=49494 ;; lg) ip=$LG_IP port=3001 ;; samsung) ip=$SAMSUNG_IP port=8002 ;; esac
   if ! wait_port "$ip" "$port" "$kind"; then
@@ -220,23 +230,27 @@ start() { # start <kind>
   echo "$kind: running at $ip (log: $DIR/$kind.log)"
 }
 
+# A device and what it started (uv runs the simulators as its child): TERM, then KILL
+# whatever is left, so nothing outlives it and keeps the namespace up
+kill_tree() { # kill_tree <pid>
+  local -a procs
+  mapfile -t procs < <(echo "$1"; pgrep -P "$1")
+  kill -TERM "${procs[@]}" 2>/dev/null || true
+  local p left
+  for _ in $(seq 30); do
+    left=0
+    for p in "${procs[@]}"; do kill -0 "$p" 2>/dev/null && left=1; done
+    ((left)) || break
+    sleep 0.1
+  done
+  kill -KILL "${procs[@]}" 2>/dev/null || true
+}
+
 stop() { # stop <kind>
   local kind=$1 pid
   case $kind in dlna|lg|samsung) ;; *) die "no device called $kind (dlna, lg, samsung)" ;; esac
   if pid="$(recorded "$DIR/$kind.pid")"; then
-    # The device and what it started (uv runs the simulators as its child): TERM, then
-    # KILL whatever is left, so nothing outlives stop and keeps the namespace up
-    local -a procs
-    mapfile -t procs < <(echo "$pid"; pgrep -P "$pid")
-    kill -TERM "${procs[@]}" 2>/dev/null || true
-    local p left
-    for _ in $(seq 30); do
-      left=0
-      for p in "${procs[@]}"; do kill -0 "$p" 2>/dev/null && left=1; done
-      ((left)) || break
-      sleep 0.1
-    done
-    kill -KILL "${procs[@]}" 2>/dev/null || true
+    kill_tree "$pid"
     echo "$kind: stopped"
   else
     echo "$kind: not running"
@@ -256,11 +270,35 @@ status() { # status <kind>
 
 each() { # each <verb> <kind|all>
   local verb=$1 kind=$2 rc=0
+  if [[ $kind == all && $verb == start ]]; then
+    start_all
+    return
+  fi
   if [[ $kind == all ]]; then
     for kind in "${KINDS[@]}"; do "$verb" "$kind" || rc=1; done
     return $rc
   fi
   "$verb" "$kind"
+}
+
+# All or nothing: each start runs in a subshell, since a failing step exits (die), and if
+# one fails, the devices this call started stop again. Ones already running stay.
+start_all() {
+  local kind k
+  local -a started=()
+  for kind in "${KINDS[@]}"; do
+    if dev_alive "$kind"; then echo "$kind: already running"; continue; fi
+    if (start "$kind"); then
+      started+=("$kind")
+    else
+      for k in "${started[@]}"; do stop "$k" >/dev/null; done
+      ((${#started[@]})) && echo "tv-emulator: stopped what this start began: ${started[*]}" >&2
+      # the namespace, if this call made it and nothing else is left in it
+      for k in "${KINDS[@]}"; do dev_alive "$k" && return 1; done
+      if ns_pid >/dev/null; then ns_stop; fi
+      return 1
+    fi
+  done
 }
 
 env_lines() {

@@ -149,6 +149,122 @@ class TvEmulatorGuardTest(unittest.TestCase):
         self.assertNotEqual(self.run_script("lg", "restart").returncode, 0)
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "tv-emulator is Linux only")
+class TvEmulatorStepsTest(unittest.TestCase):
+    """start's failure paths, with the steps that would make a namespace or a device
+    replaced by stubs: the script is sourced and its functions called one by one."""
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="beam-tvemu-steps-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.dir = self.tmp / "state"
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+
+    def fake(self, name, body):
+        path = self.bin / name
+        path.write_text("#!/bin/sh\n" + body)
+        path.chmod(0o755)
+
+    def bash(self, script, timeout=30):
+        env = {**os.environ, "BEAM_EMULATOR_DIR": str(self.dir), "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"}
+        return subprocess.run(["bash", "-c", f'source "$0" >/dev/null\n{script}', str(SCRIPT)], capture_output=True,
+                              text=True, timeout=timeout, env=env, check=False)
+
+    def test_all_start_stops_what_it_started_when_a_later_device_fails(self):
+        stubs = """
+            dev_alive() { [[ -e $DIR/alive.$1 ]]; }
+            start() { case $1 in dlna) touch "$DIR/alive.dlna" ;; lg) die "couldn't fetch lgtv's libraries" ;; esac; }
+            stop() { rm -f "$DIR/alive.$1"; echo "stop $1" >> "$DIR/calls"; }
+            ns_pid() { echo 1; }
+            ns_stop() { echo ns_stop >> "$DIR/calls"; }
+            own_dir
+        """
+        p = self.bash(stubs + 'start_all || echo "rc=$?"')
+        self.assertIn("rc=1", p.stdout, p.stderr)
+        self.assertIn("couldn't fetch lgtv's libraries", p.stderr)
+        self.assertIn("stopped what this start began: dlna", p.stderr)
+        self.assertEqual((self.dir / "calls").read_text().split("\n")[:2], ["stop dlna", "ns_stop"])
+        # A device that was already running is left alone, and so is its namespace
+        (self.dir / "calls").unlink()
+        (self.dir / "alive.dlna").touch()
+        p = self.bash(stubs + 'start_all || echo "rc=$?"')
+        self.assertIn("rc=1", p.stdout, p.stderr)
+        self.assertIn("dlna: already running", p.stdout)
+        self.assertFalse((self.dir / "calls").exists(), "stopped a device this start didn't begin")
+
+    def test_a_device_whose_pid_cant_be_recorded_is_stopped(self):
+        # nsenter stands in for the device: it notes its pid, then runs as a sleep
+        self.fake("nsenter", f'echo $$ > "{self.tmp}/device"\nexec sleep 60\n')
+        p = self.bash("""
+            warm_uv() { :; }
+            ns_start() { :; }
+            ns_pid() { echo 1; }
+            net_of() { echo "net:[1]"; }
+            record() { sleep 0.5; return 1; }
+            own_dir
+            start lg
+        """)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("couldn't start lg or record its pid", p.stderr)
+        pid = int((self.tmp / "device").read_text())
+        for _ in range(50):
+            if not os.path.exists(f"/proc/{pid}"):
+                break
+            time.sleep(0.1)
+        else:
+            os.kill(pid, 9)
+            self.fail("the device was left running")
+        self.assertFalse((self.dir / "lg.pid").exists())
+
+    def test_namespace_start_waits_for_the_holder_to_become_the_sleep(self):
+        # "ready" is printed a moment before the exec, while the holder is still sh
+        self.fake("unshare", "echo ready\nsleep 0.5\nexec sleep infinity\n")
+        self.fake("ip", "")
+        p = self.bash("""
+            net_of() { if [[ $1 == self ]]; then echo "net:[self]"; else echo "net:[other]"; fi; }
+            ns_start
+            cat "$DIR/ns.pid"
+        """)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        pid = int(p.stdout.split()[0])
+        try:
+            self.assertEqual(pathlib.Path(f"/proc/{pid}/cmdline").read_bytes(), b"sleep\0infinity\0")
+        finally:
+            os.kill(pid, 15)
+
+
+class LivingRoomTest(unittest.TestCase):
+    """The emulator tests' scratch home and device checks."""
+
+    def setUp(self):
+        sys.path.insert(0, str(ROOT / "tests" / "emulator"))
+        import livingroom
+        self.lr = livingroom
+
+    def test_home_drops_tv_choices_from_the_shell(self):
+        from unittest import mock
+        leftover = {"LGTV_HOST": "192.0.2.99", "SAMSUNGTV_HOST": "192.0.2.98", "BEAM_TV": "den",
+                    "BEAM_TV_HOST": "192.0.2.97", "BEAM_SONOS_HOST": "192.0.2.96", "CECTV_ADAPTER": "/dev/cec9"}
+        with mock.patch.dict(os.environ, leftover):
+            home = self.lr.Home()
+        self.addCleanup(shutil.rmtree, home.dir, True)
+        for k in ("LGTV_HOST", "SAMSUNGTV_HOST", "BEAM_TV", "BEAM_TV_HOST", "BEAM_SONOS_HOST"):
+            self.assertNotIn(k, home.env)
+        self.assertEqual(home.env["CECTV_ADAPTER"], "/dev/cec9")
+        p = home.run(sys.executable, "-c", "import os; print(os.environ.get('LGTV_HOST'))",
+                     env={"LGTV_HOST": "192.0.2.20"})
+        self.assertEqual(p.stdout.strip(), "192.0.2.20")  # on purpose still works
+
+    def test_a_required_device_that_is_down_fails_instead_of_skipping(self):
+        from unittest import mock
+        with mock.patch.multiple(self.lr, INSIDE=True, sealed=lambda: True, answers=lambda *a: False):
+            with mock.patch.object(self.lr, "REQUIRED", False), self.assertRaises(unittest.SkipTest):
+                self.lr.need(self.lr.SAMSUNG)
+            with mock.patch.object(self.lr, "REQUIRED", True), self.assertRaises(AssertionError):
+                self.lr.need(self.lr.SAMSUNG)
+
+
 class LinesTest(unittest.TestCase):
     """The emulator tests' line reader keeps its deadline, whatever the child does."""
 

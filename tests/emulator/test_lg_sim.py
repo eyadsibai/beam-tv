@@ -96,15 +96,38 @@ class LGSimTest(unittest.TestCase):
         self.lgtv("app", "plex", "--params", '{"contentTarget": "x"}', check=True)
         self.assertEqual(state()["launches"][-1], {"id": "cdp-30", "params": {"contentTarget": "x"}})
         self.lgtv("close", "plex", check=True)
-        self.assertEqual(state()["app"], "netflix")
+        self.assertEqual(state()["app"], "com.webos.app.home")  # webOS shows Home, not Netflix again
         bad = self.lgtv("app", "com.example.nothere")
         self.assertNotEqual(bad.returncode, 0)
         self.assertIn("app failed", bad.stderr)
 
+    def test_system_apps_launch_by_id_but_arent_launch_points(self):
+        # As on a real TV: Home, Live TV and the inputs aren't in the launch points, so a
+        # name doesn't find them (lgtv app hdmi 1 fails today, see #91), but their ids launch
+        apps = self.lgtv("apps", check=True).stdout
+        for system in ("com.webos.app.home", "com.webos.app.livetv", "com.webos.app.hdmi1"):
+            self.assertNotIn(system, apps)
+        for name in (("home",), ("hdmi", "1")):
+            p = self.lgtv("app", *name)
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn("no app matching", p.stderr)
+        self.lgtv("app", "com.webos.app.hdmi1", check=True)
+        self.assertEqual(state()["app"], "com.webos.app.hdmi1")
+
     def test_inputs(self):
-        listed = self.lgtv("input", check=True).stdout
-        self.assertIn("HDMI_3", listed)
-        self.assertIn("(nothing connected)", listed)
+        listed = dict(line.split(None, 1) for line in self.lgtv("input", check=True).stdout.splitlines())
+        self.assertIn("(nothing connected)", listed["HDMI_3"])
+        self.assertNotIn("(nothing connected)", listed["HDMI_2"])
+        # Plugged in but connected: false, as real firmware reports an input in use; lgtv
+        # reads only `connected` today (#91), so it says nothing is there
+        self.assertIn("Game Console", listed["HDMI_1"])
+        self.assertIn("(nothing connected)", listed["HDMI_1"])
+        try:
+            sim(inputs={"HDMI_1": {"connected": True}})
+            listed = self.lgtv("input", check=True).stdout
+            self.assertNotIn("(nothing connected)", next(x for x in listed.splitlines() if x.startswith("HDMI_1")))
+        finally:
+            sim(inputs={"HDMI_1": {"connected": False}})
         self.assertIn("switched to HDMI_2 (PC)", self.lgtv("input", "2", check=True).stdout)
         self.assertEqual(state()["app"], "com.webos.app.hdmi2")
 
@@ -178,10 +201,16 @@ class LGSimTest(unittest.TestCase):
             until(lambda m: m.get("app") == "youtube.leanback.v4")
             sim(keyboard=True)
             until(lambda m: m.get("keyboard") is True)
-            for line in ("key down", "move 5 -3", "click", "scroll 2", "text abc", "del 1", "enter"):
-                p.stdin.write(line + "\n")
-            p.stdin.flush()
-            lr.wait_for(lambda: "ENTER" in state()["keys"], what="the pipe's commands to arrive")
+            def send(*lines):
+                p.stdin.write("".join(line + "\n" for line in lines))
+                p.stdin.flush()
+
+            # The pointer socket and SSAP are separate connections: wait for each in turn
+            send("key down", "move 5 -3", "click", "scroll 2")
+            lr.wait_for(lambda: "DOWN" in state()["keys"] and len(state()["pointer"]) == 3,
+                        what="the pointer commands to arrive")
+            send("text abc", "del 1", "enter")
+            lr.wait_for(lambda: "ENTER" in state()["keys"], what="the typing to arrive")
             s = state()
             self.assertEqual(s["keys"], ["DOWN", "ENTER"])
             self.assertEqual([e["type"] for e in s["pointer"]], ["move", "click", "scroll"])
