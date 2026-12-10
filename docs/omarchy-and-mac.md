@@ -31,6 +31,8 @@ Until a TV is set up, the widget's panel offers **Set up your TV**, which runs `
 
 For a TV controlled over HDMI-CEC, the remote keeps what works through the cable (power, volume, the D-pad, Back, Home, play and pause) and a **Show this computer** button that switches the TV to it; the touchpad, typing, app buttons, screenshots and the Cast tab are hidden.
 
+On an Android TV, which has no pointer, the remote's touchpad moves the focus instead: swipe for arrow keys, click for OK, scroll a row at a time ([more](using-beam.md#the-touchpad-on-an-android-tv)). With the TV's [network debugging](using-beam.md#android-tv-network-debugging-adb) on, the screenshot and live-view buttons work too, the panel names what's playing, and the remote shows its title and position.
+
 ### <a name="keys-the-menu-and-the-media-keys"></a>Keys and the menu
 
 Bind the remote to a key in `~/.config/hypr/bindings.lua`:

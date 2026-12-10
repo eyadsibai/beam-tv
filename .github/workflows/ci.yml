@@ -23,7 +23,7 @@ jobs:
           cache: false
 
       - name: Shellcheck
-        run: shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen install.sh .local/share/bash-completion/completions/beam
+        run: shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator install.sh .local/share/bash-completion/completions/beam
 
       - name: Ruff
         run: uvx ruff check .local/bin/androidtv .local/bin/cast .local/bin/cectv .local/bin/lgtv .local/bin/samsungtv .local/share/beam/ tests/

@@ -1,0 +1,111 @@
+name: Emulated TVs
+
+# Beam end to end against things that speak the real protocols (scripts/tv-emulator):
+# a real DLNA renderer (gmrender-resurrect), simulators of LG's and Samsung's control
+# APIs, and a virtual HDMI-CEC bus (the kernel's vivid driver). They all run in a
+# private network namespace, so nothing here reaches a network.
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tvs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: cachix/install-nix-action@v31
+
+      # Ubuntu 24.04 confines unprivileged user namespaces with AppArmor; the emulator's
+      # network is one
+      - name: Allow user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: ffmpeg (to make test videos, and for cast)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      # gmrender-resurrect and its GStreamer from the flake's pinned nixpkgs
+      - name: Start the TVs
+        run: scripts/tv-emulator all start
+
+      # All three must answer here: a device that died fails its tests instead of skipping them
+      - name: Beam against them
+        env:
+          BEAM_EMU_REQUIRE: "1"
+        run: scripts/tv-emulator run python3 -B -m unittest -v tests/emulator/test_dlna_renderer.py tests/emulator/test_lg_sim.py tests/emulator/test_samsung_sim.py
+
+      - name: Logs
+        if: failure()
+        run: |
+          dir="${XDG_RUNTIME_DIR:-/tmp}/beam-tv-emulator-$(id -u)"
+          for f in "$dir"/*.log; do echo "::group::$f"; tail -200 "$f"; echo "::endgroup::"; done
+
+      - name: Stop
+        if: always()
+        run: scripts/tv-emulator stop
+
+  # Advisory: vivid ships in linux-modules-extra, which the archive doesn't always have
+  # for the runner's kernel (it has been missing for some AWS-hosted kernels). The job
+  # says so and passes then; any other failure shows here without blocking the PR.
+  cec:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+
+      - name: Load vivid (a virtual HDMI input and output, joined by a CEC bus)
+        id: vivid
+        run: |
+          sudo apt-get update -qq
+          # Skip only when the archive has no such package; any other install failure fails
+          pkg="linux-modules-extra-$(uname -r)"
+          if ! apt-cache show "$pkg" >/dev/null 2>&1; then
+            echo "::notice::no $pkg in the archive; skipping the HDMI-CEC tests"
+            exit 0
+          fi
+          sudo apt-get install -y -qq "$pkg" v4l-utils
+          # one HDMI input (the TV's side) and one HDMI output (this computer's)
+          sudo modprobe vivid n_devs=1 num_inputs=1 input_types=0x03 num_outputs=1 output_types=0x01
+          sudo chmod a+rw /dev/cec*
+          ls -l /dev/cec*
+          for d in /dev/cec*; do cec-ctl -d "$d" | sed -n '1,12p'; done
+          echo "loaded=1" >> "$GITHUB_OUTPUT"
+
+      - name: A TV on the bus
+        if: steps.vivid.outputs.loaded == '1'
+        run: |
+          tv="" player=""
+          for d in /dev/cec*; do
+            if cec-ctl -d "$d" | grep -q 'vid-cap'; then tv=$d; else player=$d; fi
+          done
+          [ -n "$tv" ] && [ -n "$player" ] || { echo "couldn't tell the adapters apart"; exit 1; }
+          # newer kernels connect the output to the input with a control
+          v4l2-ctl -d /dev/video0 --list-ctrls | grep -q hdmi_000_0_is_connected_to \
+            && v4l2-ctl -d /dev/video0 --set-ctrl hdmi_000_0_is_connected_to=2 || true
+          cec-ctl -d "$tv" --tv --osd-name "Vivid TV"
+          nohup cec-follower -d "$tv" > cec-follower.log 2>&1 &
+          sleep 1
+          cec-ctl -d "$player" --playback --osd-name Beam
+          cec-ctl -d "$player" --to 0 --give-device-power-status
+          echo "CECTV_ADAPTER=$player" >> "$GITHUB_ENV"
+
+      # cec-client from nixpkgs: Ubuntu's libcec is built without the Linux CEC framework
+      - name: cectv against it
+        if: steps.vivid.outputs.loaded == '1'
+        run: |
+          libcec=$(nix build --no-link --print-out-paths --inputs-from . "nixpkgs#libcec^bin")
+          export PATH="$libcec/bin:$PATH" BEAM_CEC_VIVID=1
+          cec-client -l || true
+          python3 -B -m unittest discover -s tests/emulator -p 'test_cec*.py' -v
+
+      - name: Logs
+        if: failure()
+        run: cat cec-follower.log || true

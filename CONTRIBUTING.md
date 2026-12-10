@@ -62,6 +62,28 @@ BEAM_IMPL=go BEAM_CORE=path/to/beam-core python3 -B -m unittest discover -s test
 
 CI runs both, with `BEAM_CONTRACT_STRICT=1` so a taken port 1900 fails the run instead of skipping the dlna tests.
 
+### Testing against emulators and simulators
+
+The unit tests replace every TV with a stub. `scripts/tv-emulator` runs things that speak the real protocols instead, so Beam can be tested end to end, on your machine (Linux) and in CI ([emulators.yml](.github/workflows/emulators.yml)):
+
+```sh
+scripts/tv-emulator all start      # or: dlna | lg | samsung, each start|stop|status
+scripts/tv-emulator run python3 -B -m unittest -v tests/emulator/test_dlna_renderer.py tests/emulator/test_lg_sim.py tests/emulator/test_samsung_sim.py
+scripts/tv-emulator stop
+```
+
+| Device | What it is | What it checks | Address |
+|---|---|---|---|
+| `dlna` | [gmrender-resurrect](https://github.com/hzeller/gmrender-resurrect), a real UPnP MediaRenderer, playing into GStreamer at real speed with no picture or sound | Discovery, setup, `dlna`, and `cast`'s queue: play, pause, seek, next, the end of a video, stop, volume and mute | 192.0.2.10 |
+| `lg` | [tests/sim/lgtv_sim.py](tests/sim/lgtv_sim.py), a simulator of webOS's SSAP API | Pairing and the client key, volume, power, apps, inputs, keys on the pointer socket, typing, toasts, `lgtv pipe`'s subscriptions, turning off and Wake-on-LAN | 192.0.2.20 |
+| `samsung` | [tests/sim/samsungtv_sim.py](tests/sim/samsungtv_sim.py), a simulator of Tizen's remote WebSocket and REST API, with the DLNA volume Samsung TVs answer | Pairing and the token, keys, apps (listed or not), deep links, `samsungtv find`, standby and Wake-on-LAN | 192.0.2.30 |
+
+The simulators test Beam's side of each protocol, not the TVs' firmware: they answer in the shapes the client libraries expect ([aiowebostv](https://github.com/home-assistant-libs/aiowebostv), [PyWebOSTV](https://github.com/supersaiyanmode/PyWebOSTV), [samsungtvws](https://github.com/xchwarze/samsung-tv-ws-api)), so a change in a real TV's behaviour still needs a real TV. LG's own emulator (a 1.3 GB VirtualBox image behind a licence click, discontinued after webOS 6) and Samsung's Tizen Studio emulator aren't documented to run the control API Beam uses, and webOS OSE doesn't include it.
+
+Everything runs in a network namespace of its own (`unshare`, no root) that holds only dummy interfaces on 192.0.2.0/24, a range no real network uses; this computer is 192.0.2.1 there. Nothing in it can reach your network or the internet, so a test can't touch a real TV, while discovery, SSDP and Wake-on-LAN behave as at home. The tests run only inside it (`scripts/tv-emulator run` enters it) and skip everywhere else. You need util-linux, iproute2, python3, uv and openssl, and ffmpeg with H.264 and AAC encoders (libx264) for the test videos, without which the `dlna` tests skip; for `dlna`, `gmediarender` on your PATH or Nix (which builds it from the flake's nixpkgs, about 880 MB with GStreamer the first time). Ubuntu 24.04 confines unprivileged namespaces: allow them with `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. `GET http://<address>:<port>/_sim/state` shows a simulator's state (port 1817 for LG, 9197 for Samsung).
+
+CI also tests HDMI-CEC on a virtual bus: the kernel's `vivid` driver with `cec-follower` playing the TV ([test_cec_vivid.py](tests/emulator/test_cec_vivid.py)). Loading `vivid` needs root, so that runs only in CI, never through `tv-emulator`. Sonos, HEOS, MusicCast and Google Cast have no emulator to test against.
+
 ## The Android TV emulator
 
 `androidtv` can be tested against a real Google TV: Google's own TV system image in the Android emulator, which ships the Android TV Remote Service that Beam talks to. `scripts/android-tv-emulator` sets it up in `~/.cache/beam-atv-emulator` (nothing is installed system-wide, and your own `~/.android` isn't touched): with Nix, the emulator and adb come from nixpkgs' `androidenv`; without it, from Google's packages on dl.google.com. The image is `system-images;android-36;google-tv;x86`: the remote service carries 32-bit ARM code, which the x86 image runs through its ARM translation and the x86_64 image refuses (the service isn't installed there). The first start downloads about 1.3 GB (the system image is about 1 GB of it) and unpacks to about 9 GB. On Linux it needs KVM (`/dev/kvm`); the emulator takes about 3.5 GB of memory. On an Arm machine (an Apple Silicon Mac, an Arm Linux box) the script takes the `arm64-v8a` image instead, which is untested: CI runs the x86 one on Linux.

@@ -297,6 +297,14 @@ def check_tv(r, tv, answered):
         r.add(group, FAIL, "paired", "no pairing key", "beam setup   (pairs it; accept the prompt on the TV)")
     elif paired:
         r.add(group, OK, "paired")
+    if kind == "androidtv" and tvcommon.flag_on(tv.get("adb")):
+        # Network debugging: optional, so a missing adb only loses its extras
+        if which("adb"):
+            r.add(group, OK, "network debugging", f"adb installed; beam -t {name} tv adb status checks the TV")
+        else:
+            r.add(group, WARN, "network debugging", "adb=1 is set but adb isn't installed, so shot, peek, "
+                  "the installed apps and what's playing don't work",
+                  "install adb: android-tools (Arch, Nix), android-platform-tools (Homebrew), adb (Debian, Ubuntu)")
     if kind == "dlna":
         r.add(group, SKIP, "answers", f"{host}: a casting-only TV is checked when you cast")
         return
@@ -425,13 +433,13 @@ def check_casting(r, s, tvs):
 
 
 def check_screen(r, s, tvs):
-    """The wireless screen: Linux, an LG TV, Sunshine, and a Developer Mode session."""
+    """The wireless screen: Linux, an LG or Android TV, Sunshine, and on LG a Developer Mode session."""
     lg = [t for t in tvs.values() if t.get("kind") == "lg"]
     if not is_linux():
         r.add("screen", SKIP, "wireless screen", "needs Linux")
         return
-    if not lg:
-        r.add("screen", SKIP, "wireless screen", "needs an LG TV")
+    if not lg and not any(t.get("kind") == "androidtv" for t in tvs.values()):
+        r.add("screen", SKIP, "wireless screen", "needs an LG or Android TV")
         return
     if not which("sunshine"):
         r.add("screen", SKIP, "wireless screen", "Sunshine isn't installed (only needed for beam screen)")
