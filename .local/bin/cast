@@ -175,6 +175,12 @@ def has_saved_position(src):
         return bool(load_json(POSITIONS, {}).get(src))
 
 
+def forget_position(src):
+    """Done with it (or starting over). A library item keeps a 0, so its row and the next play
+    start at the beginning rather than where the server says you stopped."""
+    remember_position(src, 0 if is_library(src) else None, 0)
+
+
 def remember_position(src, pos, dur):
     with _pos_lock:
         data = load_json(POSITIONS, {})
@@ -758,7 +764,7 @@ class Player:
                 self.start(n, to=to)
         elif cmd == "restart":
             if 0 <= self.index < len(self.items):
-                remember_position(self.items[self.index]["src"], None, 0)
+                forget_position(self.items[self.index]["src"])
                 self.start(self.index, from_start=True, to=to)
         elif cmd == "remove":
             n = int(args[0]) - 1
@@ -804,8 +810,12 @@ class Player:
 
     def make_item(self, src, opts):
         if is_library(src):
+            try:  # which server it's from: the library's name may later mean another
+                server = library.identity(library.parse_src(src)[0])
+            except library.LibraryError:
+                server = ""
             return {"src": src, "kind": "library", "title": (opts.get("titles") or {}).get(src) or src,
-                    "transcode": opts.get("transcode", False), "subs": not opts.get("no_subs")}
+                    "server": server, "transcode": opts.get("transcode", False), "subs": not opts.get("no_subs")}
         if is_url(src):
             return {"src": src, "kind": "url", "title": src, "transcode": opts.get("transcode", False),
                     "subs": not opts.get("no_subs")}
@@ -909,6 +919,10 @@ class Player:
         for a link, reading it through this process (MEDIA.relay_url), which adds the token: no
         other process's command line or environment ever holds it."""
         self.note(gen, "Asking the library…")
+        lib = library.parse_src(item["src"])[0]
+        if item.get("server") and item["server"] != library.identity(lib):
+            raise library.LibraryError(f"the library {lib['name']} is another server now; "
+                                       "find this video there again")
         p = library.playable(item["src"])
         if not from_start and not has_saved_position(item["src"]):
             resume = p["position"]  # nothing remembered here: where the server says you stopped
@@ -1076,7 +1090,7 @@ class Player:
     def save_position(self):
         if 0 <= self.index < len(self.items) and self.state in ("playing", "paused") and self.seen_playing:
             if self.duration and self.position > self.duration - RESUME_TAIL:
-                remember_position(self.items[self.index]["src"], None, 0)
+                forget_position(self.items[self.index]["src"])
             else:
                 remember_position(self.items[self.index]["src"], self.position, self.duration)
 
@@ -1134,7 +1148,7 @@ class Player:
                 return
             near_end = self.duration and self.position >= self.duration - 30
             if near_end or (self.mode == "stream" and MEDIA.stream_done):
-                remember_position(self.items[self.index]["src"], None, 0)
+                forget_position(self.items[self.index]["src"])
                 if self.index + 1 < len(self.items):
                     self.start(self.index + 1)
                 else:

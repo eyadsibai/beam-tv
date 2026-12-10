@@ -29,6 +29,7 @@ BEAM_TV_box="other 192.168.1.40"
 BEAM_TV_desk="hdmi auto"
 BEAM_SONOS_arc=192.168.1.50
 BEAM_LIBRARY_home="jellyfin http://192.168.1.70:8096 user=u1"
+BEAM_LIBRARY_old=""   # switched off: beam library ignores it, so completion does too
 """
 LEARNED = 'BEAM_TV_office="tizen 192.168.1.60"\nexport BEAM_LIBRARY_plex="plex http://192.168.1.71:32400"\n'
 TVS = {"living_room", "bedroom", "box", "desk", "office"}

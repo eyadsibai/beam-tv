@@ -14,7 +14,7 @@ hand their videos to `cast`.
                                  its episodes), newest first for recent; after --, the
                                  query is all words, even ones that start with -
 
-A library is a line in ~/.config/beam/config, `BEAM_LIBRARY_<name>="<kind> <url> [user=<id>]"`;
+A library is a line in ~/.config/beam/config, `BEAM_LIBRARY_<name>="<kind> <url> [user=<id>] [server=<id>]"`;
 its token is in ~/.config/beam/keys/library/<name>.token, readable only by you. Items are
 named `<library>:<id>`; `beam cast --library <library>:<id>` (or `beam cast library:<library>:<id>`)
 plays one. A URL that carries the token goes only to the TV: Beam never prints it.
@@ -44,6 +44,7 @@ KINDS = ("jellyfin", "plex")
 SRC_PREFIX = "library:"
 ITEM_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 TIMEOUT = 10          # seconds for each request to a server
+THUMBS_WAIT = 15      # seconds browse waits for thumbnails, all told
 THUMB_WIDTH = 320
 RESUME_MIN, RESUME_TAIL = 30, 60   # as cast: resume only past 30s and more than 60s before the end
 MAX_SHOWS = 5         # shows a search opens up into their episodes
@@ -72,11 +73,11 @@ def libraries(s=None):
         words = value.split()
         if len(words) < 2 or words[0] not in KINDS:
             continue
-        lib = {"name": name, "kind": words[0], "url": words[1].rstrip("/"), "user": ""}
+        lib = {"name": name, "kind": words[0], "url": words[1].rstrip("/"), "user": "", "server": ""}
         for w in words[2:]:
             k, eq, v = w.partition("=")
-            if eq and k == "user":
-                lib["user"] = v
+            if eq and k in ("user", "server"):
+                lib[k] = v
         out[name] = lib
     return out
 
@@ -87,11 +88,36 @@ def token_file(name):
     return tvcommon.secret_file(os.path.join("library", f"{name}.token"))
 
 
-def read_token(name):
+def save_token(name, url, token):
+    """The token, with the address it's for: written as one file, so a reader never pairs
+    one server's address with another's token while a library is replaced."""
+    tvcommon.write_private(token_file(name), json.dumps({"url": url, "token": token}) + "\n")
+
+
+def read_token(name, url):
+    """The library's token, if it was saved for `url`; "" otherwise."""
     try:
-        return token_file(name).read_text().strip()
-    except OSError:
+        saved = json.loads(token_file(name).read_text())
+    except (OSError, ValueError):
         return ""
+    if not isinstance(saved, dict) or saved.get("url") != url:
+        return ""
+    return str(saved.get("token") or "")
+
+
+def identity(lib):
+    """What tells this library's server from another one later given the same name: the
+    server's own id, or its address for a library saved without one."""
+    return lib.get("server") or lib["url"]
+
+
+def forget_positions(name):
+    """Drop the places cast remembers for this library's items: its name now means another server."""
+    path = positions_file()
+    data = tvcommon.read_json(path, {})
+    keep = {k: v for k, v in data.items() if not k.startswith(f"{SRC_PREFIX}{name}:")}
+    if keep != data:
+        tvcommon.write_json(path, keep)
 
 
 def pick(want=None):
@@ -242,10 +268,15 @@ def thumb_cache(key):
     return os.path.join(base, "beam", "thumbs", "lib-" + hashlib.sha1(key.encode()).hexdigest() + ".jpg")
 
 
+def positions_file():
+    """Where cast remembers how far each video got (cast's POSITIONS)."""
+    return os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                        "cast", "positions.json")
+
+
 def local_position(src):
     """What cast remembers for this item, by its rules; None if it remembers nothing."""
-    state = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
-    p = tvcommon.read_json(os.path.join(state, "cast", "positions.json"), {}).get(src)
+    p = tvcommon.read_json(positions_file(), {}).get(src)
     if not p:
         return None
     pos, dur = p.get("pos", 0), p.get("dur", 0)
@@ -272,7 +303,8 @@ class Server:
 
     def __init__(self, lib, token=None):
         self.name, self.url, self.user = lib["name"], lib["url"], lib.get("user", "")
-        self.token = read_token(self.name) if token is None else token
+        self.token = read_token(self.name, self.url) if token is None else token
+        self.server_id = lib.get("server", "")
         if not self.token:
             raise LibraryError(f"no token for the library {self.name}; add it again: beam library add {lib['kind']} {self.url}")
 
@@ -311,9 +343,9 @@ class Server:
             try:
                 data = self.get(url_path, raw=True)
             except LibraryError:
-                return
+                return None
             if not data:
-                return
+                return None
             tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
             try:  # a thumbnail that can't be saved is a row without one
                 os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -323,12 +355,17 @@ class Server:
             except OSError:
                 with contextlib.suppress(OSError):
                     os.unlink(tmp)
-                return
-            row["thumb"] = path
+                return None
+            return path
 
-        if want:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-                list(pool.map(one, want))
+        if want:  # artwork mustn't hold the rows up: what isn't in by THUMBS_WAIT comes next time
+            pool = concurrent.futures.ThreadPoolExecutor(max_workers=8)
+            jobs = {pool.submit(one, job): job[0] for job in want}
+            done, _ = concurrent.futures.wait(jobs, timeout=THUMBS_WAIT)
+            pool.shutdown(wait=False, cancel_futures=True)
+            for f in done:
+                if f.result():
+                    jobs[f]["thumb"] = f.result()
         return rows
 
 
@@ -366,6 +403,7 @@ class Jellyfin(Server):
             user = next((u.get("Id") for u in users if str(u.get("Name", "")).lower() == username.lower()), "")
             if not user:
                 raise LibraryError(f"no user called {username!r} on that server")
+        self.server_id = str(info.get("Id") or "")
         return info.get("ServerName") or "Jellyfin", user
 
     def logout(self):
@@ -488,10 +526,20 @@ class Plex(Server):
     def check(self, username=None):
         r = self.get("/").get("MediaContainer") or {}
         self.get("/library/sections")  # the token must reach the libraries, not just the server
+        self.server_id = str(r.get("machineIdentifier") or "")
         return r.get("friendlyName") or "Plex", ""
 
     def logout(self):
         pass  # a pasted token is the user's to revoke (plex.tv, Authorized Devices)
+
+    @staticmethod
+    def rating_key(m):
+        """A show's or season's id: its ratingKey, or else the one in its key
+        (/library/metadata/<id>/children)."""
+        if re.fullmatch(r"[0-9]+", str(m.get("ratingKey") or "")):
+            return str(m["ratingKey"])
+        hit = re.match(r"/library/metadata/([0-9]+)(?:/|$)", m.get("key") or "")
+        return hit.group(1) if hit else None
 
     def metadata(self, path, params=None):
         return (self.get(path, params).get("MediaContainer") or {}).get("Metadata") or []
@@ -501,14 +549,16 @@ class Plex(Server):
                 .get("MediaContainer") or {}).get("Hub") or []
         out, shows = [], 0
         for hub in hubs:
-            for m in hub.get("Metadata") or []:
+            # Shows can come as Directory entries, not just Metadata
+            for m in (hub.get("Metadata") or []) + (hub.get("Directory") or []):
                 if m.get("type") in ("movie", "episode", "clip"):
                     out.append(m)
                 elif m.get("type") in ("show", "season"):  # its episodes, in order
+                    key = self.rating_key(m)
                     shows += 1
-                    if shows <= MAX_SHOWS:
+                    if key and shows <= MAX_SHOWS:
                         leaves = "allLeaves" if m["type"] == "show" else "children"
-                        out += self.metadata(f"/library/metadata/{m['ratingKey']}/{leaves}",
+                        out += self.metadata(f"/library/metadata/{key}/{leaves}",
                                              {"X-Plex-Container-Start": "0", "X-Plex-Container-Size": str(limit)})
         seen, rows = set(), []
         for m in out:
@@ -578,6 +628,9 @@ class Plex(Server):
         media, part = self.part(m)
         if not part.get("key"):
             raise LibraryError(f"{self.name} has no file for {m.get('title') or item_id}")
+        if len(media.get("Part") or []) > 1:
+            raise LibraryError(f"{m.get('title') or item_id} is split into {len(media['Part'])} files on "
+                               f"{self.name}; Beam plays videos that are one file")
         streams = part.get("Stream") or []
         v = next((s for s in streams if s.get("streamType") == 1), {})
         subs = [s for s in streams if s.get("streamType") == 3 and s.get("key")
@@ -682,14 +735,18 @@ def fetch_subs(sub, out_dir):
 
 # ---------- the command ----------
 
-def ask_secret(prompt):
-    """A password or token: typed without echo, or read from stdin when it isn't a terminal."""
+def ask_secret(prompt, exact=False):
+    """A password or token: typed without echo, or read from stdin when it isn't a terminal.
+    A token loses the spaces a paste brings; with `exact` (a password), only the line's end goes."""
     if sys.stdin.isatty():
         try:
-            return getpass.getpass(prompt).strip()
+            text = getpass.getpass(prompt)
         except (EOFError, KeyboardInterrupt):
             raise LibraryError("cancelled") from None
-    return sys.stdin.readline().strip()
+    else:
+        text = sys.stdin.readline()
+    text = text.rstrip("\r\n")
+    return text if exact else text.strip()
 
 
 def ask_line(prompt):
@@ -727,38 +784,47 @@ def cmd_add(args):
         token = ask_secret("Plex token: ")
         if not token:
             raise LibraryError("no token given")
-        srv_name, _ = Plex({"name": name, "url": url}, token=token).check()
+        srv = Plex({"name": name, "url": url}, token=token)
+        srv_name, _ = srv.check()
     elif api_key:
         print("A Jellyfin API key (Dashboard, API Keys, +).", file=sys.stderr)
         token = ask_secret("API key: ")
         if not token:
             raise LibraryError("no API key given")
-        srv_name, user_id = Jellyfin({"name": name, "url": url}, token=token).check(user)
+        srv = Jellyfin({"name": name, "url": url}, token=token)
+        srv_name, user_id = srv.check(user)
     else:
         user = user or ask_line("Jellyfin user: ")
         if not user:
             raise LibraryError("no user given")
-        password = ask_secret(f"Password for {user}: ")
+        password = ask_secret(f"Password for {user}: ", exact=True)
         token, user_id = Jellyfin.sign_in(url, user, password)
         del password
-        srv_name, _ = Jellyfin({"name": name, "url": url, "user": user_id}, token=token).check()
-    old_token = read_token(name)
-    tvcommon.write_private(token_file(name), token + "\n")
-    value = f"{kind} {url}" + (f" user={user_id}" if user_id else "")
+        srv = Jellyfin({"name": name, "url": url, "user": user_id}, token=token)
+        srv_name, _ = srv.check()
+    old = libraries().get(name)
+    try:
+        old_saved = token_file(name).read_text()
+    except OSError:
+        old_saved = None
+    save_token(name, url, token)
+    value = f"{kind} {url}" + (f" user={user_id}" if user_id else "") + (f" server={srv.server_id}" if srv.server_id else "")
     try:
         where = tvcommon.save_setting(PREFIX + name, value)
     except (OSError, tvcommon.ReadOnlyConfig) as e:
-        if old_token:  # the library as it was: its own token back
-            tvcommon.write_private(token_file(name), old_token + "\n")
+        if old_saved is not None:  # the library as it was: its own token back
+            tvcommon.write_private(token_file(name), old_saved)
         else:
             with contextlib.suppress(OSError):
                 token_file(name).unlink()
         raise LibraryError(f"couldn't save the library: {e}") from None
+    if old and identity(old) != identity({"server": srv.server_id, "url": url}):
+        forget_positions(name)  # places in the old server's videos, by ids that mean others here
     print(f"added {srv_name} as the library {name} (saved in {where}); try: beam library recent")
 
 
 def cmd_list(args):
-    rows = [{"name": lib["name"], "kind": lib["kind"], "url": lib["url"], "signed_in": bool(read_token(lib["name"]))}
+    rows = [{"name": lib["name"], "kind": lib["kind"], "url": lib["url"], "signed_in": bool(read_token(lib["name"], lib["url"]))}
             for lib in libraries().values()]
     if args == ["--json"]:
         print(json.dumps(rows))
@@ -781,6 +847,14 @@ def cmd_remove(args):
     if lib.get("user"):  # a password sign-in made this token: end the session on the server too,
         with contextlib.suppress(LibraryError):  # once it's forgotten here
             srv = server(lib)
+    # The token first: if it can't go, the library stays, so remove can be run again
+    try:
+        saved = token_file(lib["name"]).read_text()
+        token_file(lib["name"]).unlink()
+    except FileNotFoundError:
+        saved = None
+    except OSError as e:
+        raise LibraryError(f"couldn't remove its token ({token_file(lib['name'])}): {e.strerror}") from None
     try:
         tvcommon.save_setting(key, None)
         # Added while the config was read-only, it's in the learned file, which save_setting
@@ -788,13 +862,17 @@ def cmd_remove(args):
         if key in tvcommon.read_settings(tvcommon.learned_file()):
             tvcommon._write_setting(tvcommon.learned_file(), key, None)
     except (OSError, tvcommon.ReadOnlyConfig) as e:
+        if saved is not None:  # still set up, so still signed in: remove can be run again
+            with contextlib.suppress(OSError):
+                tvcommon.write_private(token_file(lib["name"]), saved)
         raise LibraryError(f"couldn't remove the library: {e}") from None
-    with contextlib.suppress(FileNotFoundError):
-        token_file(lib["name"]).unlink()
-    if srv:
-        with contextlib.suppress(LibraryError):
-            srv.logout()
     print(f"removed the library {lib['name']}")
+    if srv:
+        try:
+            srv.logout()
+        except LibraryError as e:
+            print(f"beam: couldn't sign Beam out of {lib['url']} ({e}); its session stays until you "
+                  "end it there: Dashboard > Devices", file=sys.stderr)
 
 
 def browse(cmd, args):

@@ -125,7 +125,7 @@ beam library add plex http://192.168.1.11:32400      # asks for a Plex token
 ```
 
 - **Jellyfin**: the password is typed without echo, sent to the server only, and never saved; Beam keeps the token the server hands back. With `--api-key`, add `--user NAME` to see that user's resume points.
-- **Plex**: Beam needs a Plex token. In Plex Web, open any movie, pick *Get Info* from its `...` menu, then *View XML*: the address that opens ends in `X-Plex-Token=...`, and that's the token ([Plex's own guide](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/)). To revoke it, sign the device out under *Authorized Devices* on plex.tv.
+- **Plex**: Beam needs a Plex token. In Plex Web, open any movie, pick *Get Info* from its `...` menu, then *View XML*: the address that opens ends in `X-Plex-Token=...`, and that's the token ([Plex's own guide](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/)). Plex calls a token found this way temporary: if the library stops answering (*refused Beam's sign-in*), run `beam library add plex URL` again with a fresh one. To revoke it, sign the device out under *Authorized Devices* on plex.tv.
 - `--name NAME` names the library (it defaults to `jellyfin` or `plex`), so you can add more than one. `beam library list` shows them, `beam library remove NAME` forgets one and its token (and signs a password sign-in out of Jellyfin).
 
 Then:

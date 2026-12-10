@@ -10,7 +10,8 @@ struct CastView: View {
     @State private var seeking: Double?
 
     private var matches: [Video] {
-        if !caster.source.isEmpty { return isLink ? [] : caster.libItems }  // the server searched
+        // The server searched; rows for an older query aren't shown (or played) while it does
+        if !caster.source.isEmpty { return isLink || !libCurrent ? [] : caster.libItems }
         let words = query.lowercased().split(separator: " ").map(String.init)
         guard !words.isEmpty else { return caster.videos }
         return caster.videos.filter { v in
@@ -20,6 +21,9 @@ struct CastView: View {
     }
 
     private var isLink: Bool { query.hasPrefix("http://") || query.hasPrefix("https://") }
+    private var trimmedQuery: String { query.trimmingCharacters(in: .whitespaces) }
+    /// The library's answer is for what's in the search box now
+    private var libCurrent: Bool { caster.libQuery == trimmedQuery }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -34,7 +38,10 @@ struct CastView: View {
         .task(id: "\(caster.source)\n\(query)") {
             guard !caster.source.isEmpty, !isLink else { return }
             try? await Task.sleep(nanoseconds: 350_000_000)
-            if !Task.isCancelled { caster.searchLibrary(query) }
+            // Return may have asked already, and had its answer
+            if !Task.isCancelled && !(libCurrent && caster.libError.isEmpty && !caster.libBusy) {
+                caster.searchLibrary(query)
+            }
         }
         .onDisappear { caster.watch(false); store.watching -= 1 }
     }
@@ -43,6 +50,13 @@ struct CastView: View {
 
     private var library: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if !caster.libListError.isEmpty {
+                HStack {
+                    Text("Couldn't list the libraries: \(caster.libListError)")
+                        .foregroundStyle(.red).font(.callout).lineLimit(2)
+                    Button("Retry") { caster.loadLibraries() }
+                }
+            }
             if !caster.libraries.isEmpty {
                 Picker("Videos from", selection: $caster.source) {
                     Label("This Mac", systemImage: "laptopcomputer").tag("")
@@ -63,9 +77,9 @@ struct CastView: View {
                     .textFieldStyle(.roundedBorder)
                     .onSubmit {
                         if isLink { caster.command(["play", query]); query = "" }
-                        else if !caster.source.isEmpty && (caster.libBusy
-                                    || caster.libQuery != query.trimmingCharacters(in: .whitespaces)) {
-                            caster.searchLibrary(query)  // the list is for another query: search, play nothing yet
+                        else if !caster.source.isEmpty && (caster.libBusy || !libCurrent || !caster.libError.isEmpty) {
+                            // the list is for another query, or the search failed: search (again), play nothing yet
+                            caster.searchLibrary(query)
                         }
                         else if let first = matches.first { caster.play(first) }
                     }
@@ -73,10 +87,10 @@ struct CastView: View {
                     .help("Play files from Finder")
             }
             if !caster.source.isEmpty && matches.isEmpty && !isLink {
-                Text(caster.libBusy ? "Asking \(caster.source)…"
+                Text(caster.libBusy || !libCurrent ? "Asking \(caster.source)…"
                      : !caster.libError.isEmpty ? caster.libError
                      : query.isEmpty ? "Nothing added to this library yet" : "Nothing in this library matches")
-                    .foregroundStyle(caster.libError.isEmpty || caster.libBusy ? Color.secondary : Color.red)
+                    .foregroundStyle(caster.libError.isEmpty || caster.libBusy || !libCurrent ? Color.secondary : Color.red)
                     .font(.callout)
                 Spacer()
             } else if caster.source.isEmpty && caster.videos.isEmpty {

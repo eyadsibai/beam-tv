@@ -36,6 +36,9 @@ _spec.loader.exec_module(cast_mod)
 
 TOKEN = "tok-3f9a1c0d5e7b4a2f"
 PASSWORD = "pw-correct-horse"
+SPACED_PASSWORD = " pw with spaces "  # a password is sent as typed
+SERVER_IDS = {"jellyfin": "jf-1", "plex": "px-1"}  # what each stub says it is; a test may change it
+SLOW_IMAGES = {"seconds": 0}
 JPEG = b"\xff\xd8\xff\xe0fake-jpeg"
 SRT = b"1\n00:00:01,000 --> 00:00:02,000\nHello\n"
 
@@ -107,13 +110,13 @@ def jellyfin(h):
     q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
     if u.path == "/Users/AuthenticateByName":
         body = json.loads(h.body)
-        if (body.get("Username"), body.get("Pw")) == ("alice", PASSWORD):
+        if body.get("Username") == "alice" and body.get("Pw") in (PASSWORD, SPACED_PASSWORD):
             return reply(h, {"AccessToken": TOKEN, "User": {"Id": "u1"}})
         return reply(h, {}, 401)
     if f'Token="{TOKEN}"' not in (h.headers.get("Authorization") or ""):
         return reply(h, {}, 401)
     if u.path == "/System/Info":
-        return reply(h, {"ServerName": "Home"})
+        return reply(h, {"ServerName": "Home", "Id": SERVER_IDS["jellyfin"]})
     if u.path == "/Users":
         return reply(h, [{"Name": "Alice", "Id": "u1"}])
     if u.path == "/Sessions/Logout":
@@ -134,6 +137,7 @@ def jellyfin(h):
             items = [jf_episode("e3", 3), jf_movie()]
         return reply(h, {"Items": items, "TotalRecordCount": len(items)})
     if u.path.startswith("/Items/") and u.path.endswith("/Images/Primary"):
+        time.sleep(SLOW_IMAGES["seconds"])
         return reply(h, JPEG, ctype="image/jpeg")
     if u.path == "/Videos/m1/srcm1/Subtitles/3/0/Stream.srt":
         return reply(h, SRT, ctype="text/plain")
@@ -164,13 +168,20 @@ def plex(h):
         return reply(h, b"<html>Unauthorized</html>", 401, "text/html")
     mc = lambda **kw: reply(h, {"MediaContainer": kw})  # noqa: E731
     if u.path == "/":
-        return mc(friendlyName="Plexy")
+        return mc(friendlyName="Plexy", machineIdentifier=SERVER_IDS["plex"])
     if u.path == "/library/sections":
         return mc(Directory=[{"key": "1", "type": "movie"}, {"key": "2", "type": "show"}, {"key": "3", "type": "artist"}])
     if u.path == "/library/sections/1/all":
         return mc(Metadata=[plex_movie()])
     if u.path == "/library/sections/2/all":
         return mc(Metadata=[plex_episode("31", 1)])
+    if u.path == "/hubs/search" and "query=directory" in u.query:  # a show as a Directory entry
+        return mc(Hub=[{"type": "show", "Directory": [{"type": "show", "title": "The Bear",
+                                                        "key": "/library/metadata/10/children"}]}])
+    if u.path == "/library/metadata/200":  # a movie in two files
+        two = plex_movie()
+        two["Media"][0]["Part"] = [{"key": "/library/parts/200/1/a.mkv"}, {"key": "/library/parts/200/2/b.mkv"}]
+        return mc(Metadata=[two])
     if u.path == "/hubs/search":
         return mc(Hub=[{"type": "movie", "Metadata": [plex_movie()]},
                        {"type": "show", "Metadata": [{"ratingKey": "10", "type": "show", "title": "The Bear"}]},
@@ -215,6 +226,8 @@ class LibraryTestCase(unittest.TestCase):
                                                 "XDG_STATE_HOME": str(root / "state"),
                                                 "XDG_CACHE_HOME": str(root / "cache")})
         self.env.start()
+        self.addCleanup(SERVER_IDS.update, dict(SERVER_IDS))
+        self.addCleanup(SLOW_IMAGES.update, dict(SLOW_IMAGES))
         self.jf, self.px = StubServer(jellyfin), StubServer(plex)
 
     def tearDown(self):
@@ -244,15 +257,44 @@ class SetupTests(LibraryTestCase):
         self.assertEqual(rc, 0)
         self.assertIn("added Home as the library jellyfin", out)
         key = library.token_file("jellyfin")
-        self.assertEqual(key.read_text().strip(), TOKEN)
+        self.assertEqual(library.read_token("jellyfin", self.jf.url), TOKEN)
         self.assertEqual(stat.S_IMODE(key.stat().st_mode), 0o600)
         conf = tvcommon.config_file().read_text()
-        self.assertIn(f"BEAM_LIBRARY_jellyfin='jellyfin {self.jf.url} user=u1'", conf)
+        self.assertIn(f"BEAM_LIBRARY_jellyfin='jellyfin {self.jf.url} user=u1 server=jf-1'", conf)
         self.assertNotIn(TOKEN, conf)
         saved = "".join(p.read_text(errors="ignore") for p in self.root.rglob("*") if p.is_file())
         self.assertNotIn(PASSWORD, saved)
         sent = [r for r in self.jf.requests if r[1] == "/Users/AuthenticateByName"][0]
         self.assertEqual(json.loads(sent[3]), {"Username": "alice", "Pw": PASSWORD})
+
+    def test_a_password_keeps_its_spaces(self):
+        rc, _, err = self.run_main("add", "jellyfin", self.jf.url, "--user", "alice", stdin=SPACED_PASSWORD + "\n")
+        self.assertEqual(rc, 0, err)
+        sent = [r for r in self.jf.requests if r[1] == "/Users/AuthenticateByName"][0]
+        self.assertEqual(json.loads(sent[3])["Pw"], SPACED_PASSWORD)
+
+    def test_a_token_is_only_for_the_address_it_was_saved_with(self):
+        # Replacing a library writes the token and the address separately; a reader in between
+        # must not send one server's token to the other
+        self.assertEqual(self.run_main("add", "plex", self.px.url, "--name", "px", stdin=TOKEN + "\n")[0], 0)
+        library.save_token("px", "http://192.168.1.99:32400", "new-token")
+        self.assertEqual(library.read_token("px", self.px.url), "")
+        before = len(self.px.requests)
+        rc, _, err = self.run_main("recent", "--library", "px")
+        self.assertEqual(rc, 1)
+        self.assertIn("no token for the library px", err)
+        self.assertEqual(len(self.px.requests), before)  # nothing was sent
+
+    def test_readding_a_name_for_another_server_forgets_its_places(self):
+        self.assertEqual(self.run_main("add", "plex", self.px.url, "--name", "px", stdin=TOKEN + "\n")[0], 0)
+        positions = self.root / "state" / "cast" / "positions.json"
+        tvcommon.write_json(positions, {"library:px:32": {"pos": 900, "dur": 1800}, "/v/a.mkv": {"pos": 60, "dur": 0}})
+        self.assertEqual(self.run_main("add", "plex", self.px.url, "--name", "px", stdin=TOKEN + "\n")[0], 0)
+        self.assertIn("library:px:32", tvcommon.read_json(positions))  # the same server: kept
+        SERVER_IDS["plex"] = "px-2"
+        self.assertEqual(self.run_main("add", "plex", self.px.url, "--name", "px", stdin=TOKEN + "\n")[0], 0)
+        self.assertEqual(tvcommon.read_json(positions), {"/v/a.mkv": {"pos": 60, "dur": 0}})
+        self.assertEqual(library.libraries()["px"]["server"], "px-2")
 
     def test_jellyfin_wrong_password_saves_nothing(self):
         rc, _, err = self.run_main("add", "jellyfin", self.jf.url, "--user", "alice", stdin="nope\n")
@@ -295,14 +337,14 @@ class SetupTests(LibraryTestCase):
             conf.parent.chmod(0o755)
         self.assertIn("read-only", err.getvalue())
         self.assertEqual(stdin.read(), "other-token\n")  # nothing was asked
-        self.assertEqual(library.token_file("px").read_text().strip(), TOKEN)
+        self.assertEqual(library.read_token("px", self.px.url), TOKEN)
 
     def test_library_tokens_live_apart_from_the_tvs_keys(self):
         # beam forget home removes keys/home.*: a TV called home mustn't take the library's token
         self.assertEqual(self.run_main("add", "plex", self.px.url, "--name", "home", stdin=TOKEN + "\n")[0], 0)
         tvcommon.add_tv("home", "lg", "192.168.1.9")
         tvcommon.forget_tv("home")
-        self.assertEqual(library.token_file("home").read_text().strip(), TOKEN)
+        self.assertEqual(library.read_token("home", self.px.url), TOKEN)
         self.assertEqual(library.token_file("home").parent.name, "library")
         self.assertEqual(stat.S_IMODE(library.token_file("home").stat().st_mode), 0o600)
 
@@ -313,9 +355,34 @@ class SetupTests(LibraryTestCase):
         self.assertEqual(rc, 1)
         self.assertIn("disk full", err)
         self.assertFalse(any(r[1] == "/Sessions/Logout" for r in self.jf.requests))  # the token still works
-        self.assertTrue(library.token_file("jf").exists())
+        self.assertEqual(library.read_token("jf", self.jf.url), TOKEN)  # put back: remove can run again
         self.assertEqual(self.run_main("remove", "jf")[0], 0)
         self.assertTrue(any(r[1] == "/Sessions/Logout" for r in self.jf.requests))
+
+    def test_remove_says_when_signing_out_fails(self):
+        self.add_both()
+        with mock.patch.object(library.Jellyfin, "logout", side_effect=library.LibraryError("can't reach it")):
+            rc, out, err = self.run_main("remove", "jf")
+        self.assertEqual(rc, 0)
+        self.assertIn("removed the library jf", out)
+        self.assertIn("couldn't sign Beam out", err)
+        self.assertIn("Dashboard > Devices", err)
+        self.assertNotIn("jf", library.libraries())
+
+    def test_remove_keeps_the_library_when_its_token_cant_go(self):
+        self.add_both()
+        keys = library.token_file("px").parent
+        keys.chmod(0o500)
+        try:
+            rc, _, err = self.run_main("remove", "px")
+        finally:
+            keys.chmod(0o700)
+        self.assertEqual(rc, 1)
+        self.assertIn("couldn't remove its token", err)
+        self.assertIn("px", library.libraries())  # so remove can be run again
+        self.assertEqual(self.run_main("remove", "px")[0], 0)
+        self.assertNotIn("px", library.libraries())
+        self.assertFalse(library.token_file("px").exists())
 
     def test_remove_one_added_while_the_config_was_read_only(self):
         tvcommon.config_file().parent.mkdir(parents=True)
@@ -401,6 +468,19 @@ class BrowseTests(LibraryTestCase):
         leaves = [r for r in self.px.requests if r[1].startswith("/library/metadata/10/allLeaves")][-1]
         self.assertIn("X-Plex-Container-Size=2", leaves[1])
 
+    def test_plex_shows_that_come_as_directories(self):
+        rows = self.rows("search", "directory", "--library", "px")
+        self.assertEqual([r["id"] for r in rows], ["px:31", "px:32"])
+
+    def test_slow_artwork_doesnt_hold_the_rows_up(self):
+        SLOW_IMAGES["seconds"] = 2
+        with mock.patch.object(library, "THUMBS_WAIT", 0.3):
+            start = time.monotonic()
+            rows = self.rows("search", "x", "--library", "jf")
+            self.assertLess(time.monotonic() - start, 1.5)
+        self.assertEqual(rows[0]["id"], "jf:m1")
+        self.assertEqual(rows[0]["thumb"], "")  # next time, from the cache
+
     def test_a_query_after_double_dash(self):
         rc, out, err = self.run_main("search", "--json", "--library", "jf", "--", "-30-", "--limit")
         self.assertEqual(rc, 0, err)
@@ -420,7 +500,7 @@ class BrowseTests(LibraryTestCase):
         self.assertEqual(self.rows("search", "x", "--library", "jf")[0]["position"], 1234)
 
     def test_a_token_the_server_refuses(self):
-        tvcommon.write_private(library.token_file("px"), "revoked\n")
+        library.save_token("px", self.px.url, "revoked")
         rc, _, err = self.run_main("recent", "--library", "px")
         self.assertEqual(rc, 1)
         self.assertIn("refused Beam's sign-in (HTTP 401)", err)
@@ -573,6 +653,11 @@ class PlayableTests(LibraryTestCase):
         self.assertEqual(p["info"]["streams"][0], {"index": 0, "codec_type": "video", "codec_name": "hevc", "pix_fmt": "yuv420p10le"})
         self.assertTrue(cast_mod.direct_ok(p["info"])[0])
         self.assertEqual((p["subs"]["url"], p["subs"]["format"]), (self.px.url + "/library/streams/5", "srt"))
+
+    def test_a_plex_movie_in_several_files_is_refused(self):
+        with self.assertRaises(library.LibraryError) as e:
+            library.playable("library:px:200")
+        self.assertIn("split into 2 files", str(e.exception))
 
     def test_an_item_the_server_doesnt_have(self):
         for src, msg in (("px:999", "px has no item 999"), ("jf:gone", "jf has no item gone")):
@@ -733,6 +818,30 @@ class CastLibraryTests(LibraryTestCase):
             self.assertEqual(self.prepare("library:jf:m1")["resume"], 0)
             cast_mod.remember_position("library:jf:m1", 1234, 6960)
             self.assertEqual(self.prepare("library:jf:m1")["resume"], 1234)
+
+    def test_an_item_queued_from_a_server_the_name_no_longer_means(self):
+        item = self.player.make_item("library:px:32", {})
+        self.assertEqual(item["server"], "px-1")
+        SERVER_IDS["plex"] = "px-2"
+        self.assertEqual(self.run_main("add", "plex", self.px.url, "--name", "px", stdin=TOKEN + "\n")[0], 0)
+        self.player.items, self.player.index = [item], 0
+        before = len(self.px.requests)
+        with mock.patch.object(cast_mod.Player, "ensure_tv"):
+            self.player.prepare(self.player.gen, item, from_start=False)
+        kind, _, msg = self.result()
+        self.assertEqual(kind, "_failed")
+        self.assertIn("another server now", msg)
+        self.assertEqual(len(self.px.requests), before)  # its id wasn't looked up on the new server
+
+    def test_finishing_a_library_item_remembers_the_start(self):
+        cast_mod.remember_position("library:jf:m1", 900, 6960)
+        cast_mod.remember_position("/v/a.mkv", 900, 6960)
+        cast_mod.forget_position("library:jf:m1")
+        cast_mod.forget_position("/v/a.mkv")
+        saved = tvcommon.read_json(cast_mod.POSITIONS)
+        self.assertEqual(saved["library:jf:m1"]["pos"], 0)  # not the server's place again
+        self.assertNotIn("/v/a.mkv", saved)
+        self.assertEqual(library.local_position("library:jf:m1"), 0)
 
     def test_halt_waits_for_a_relay_being_registered(self):
         # prepare_library checks its command is current and registers its relay under the

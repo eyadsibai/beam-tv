@@ -32,7 +32,7 @@ function __beam_libraries
     set -l state $HOME/.local/state
     set -q XDG_STATE_HOME; and test -n "$XDG_STATE_HOME"; and set state $XDG_STATE_HOME
     for f in (__beam_config) $state/beam/learned
-        test -f $f; and string match -rg '^\s*(?:export\s+)?BEAM_LIBRARY_([a-z0-9_]+)=' <$f
+        test -f $f; and string match -rg '^\s*(?:export\s+)?BEAM_LIBRARY_([a-z0-9_]+)=["\']?(?:jellyfin|plex)\s' <$f
     end
 end
 

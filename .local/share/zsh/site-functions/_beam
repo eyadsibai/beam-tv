@@ -22,7 +22,7 @@ _beam_speakers() { _beam_settings speakers | awk '{ print $1 }' }
 _beam_libraries() {
   local f
   for f in $(_beam_config) ${XDG_STATE_HOME:-$HOME/.local/state}/beam/learned; do
-    [[ -f $f ]] && sed -n 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}BEAM_LIBRARY_\([a-z0-9_]*\)=.*/\2/p' $f
+    [[ -f $f ]] && sed -nE 's/^[[:space:]]*(export[[:space:]]+)?BEAM_LIBRARY_([a-z0-9_]+)=["'"'"']?(jellyfin|plex)[[:space:]].*/\2/p' $f
   done
 }
 

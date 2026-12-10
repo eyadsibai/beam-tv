@@ -73,6 +73,7 @@ final class Caster: ObservableObject {
             libError = ""
             libBusy = false
             libQuery = nil
+            libPending = nil
         }
     }
     @Published var libItems: [Video] = [] {
@@ -84,7 +85,11 @@ final class Caster: ObservableObject {
     @Published var libError = ""
     /// The query libItems answer ("" for what's recent); nil until one has
     @Published var libQuery: String?
+    /// Why `beam library list` failed, last time; the list it had before stays
+    @Published var libListError = ""
     private var libAsked = 0
+    /// The source and query of the search running, so asking again for the same one waits for it
+    private var libPending: String?
 
     var active: Bool { ["preparing", "starting", "playing", "paused"].contains(state) }
     var playing: Bool { state == "playing" }
@@ -135,7 +140,12 @@ final class Caster: ObservableObject {
     func loadLibraries() {
         Task {
             let r = await Shell.run("beam", ["library", "list", "--json"], timeout: 30)
-            libraries = r.ok ? JSON.array(r.out).map { $0.str("name") }.filter { !$0.isEmpty } : []
+            guard r.ok else {  // not an empty list: keep what we had, and say so
+                libListError = r.reason.replacingOccurrences(of: "beam: ", with: "")
+                return
+            }
+            libListError = ""
+            libraries = JSON.array(r.out).map { $0.str("name") }.filter { !$0.isEmpty }
             if !source.isEmpty, !libraries.contains(source) { source = "" }
         }
     }
@@ -146,6 +156,9 @@ final class Caster: ObservableObject {
         libAsked += 1
         let asked = libAsked, name = source
         let q = query.trimmingCharacters(in: .whitespaces)
+        let key = "\(name)\n\(q)"
+        if libBusy, libPending == key { return }  // already asking for just this
+        libPending = key
         let args = q.isEmpty ? ["library", "recent", "--json", "--library", name]
                              : ["library", "search", "--json", "--library", name, "--", q]  // q may start with -
         libBusy = true
@@ -153,6 +166,7 @@ final class Caster: ObservableObject {
             let r = await Shell.run("beam", args, timeout: 60)
             guard asked == libAsked, name == source else { return }  // a newer search took over
             libBusy = false
+            libPending = nil
             libQuery = q
             if r.ok {
                 libItems = JSON.array(r.out).map { Video(libraryRow: $0) }
