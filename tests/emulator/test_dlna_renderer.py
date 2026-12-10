@@ -63,7 +63,7 @@ class DLNARendererTest(unittest.TestCase):
         if not state_dir:
             self.skipTest("BEAM_EMULATOR_DIR isn't set")
         here = os.readlink("/proc/self/ns/net")
-        for kind in ("dlna", "lg", "samsung"):
+        for kind in ("dlna", "lg", "samsung", "roku"):
             path = os.path.join(state_dir, f"{kind}.pid")
             if not os.path.exists(path):
                 continue

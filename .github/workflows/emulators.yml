@@ -1,8 +1,8 @@
 name: Emulated TVs
 
 # Beam end to end against things that speak the real protocols (scripts/tv-emulator):
-# a real DLNA renderer (gmrender-resurrect), simulators of LG's and Samsung's control
-# APIs, and a virtual HDMI-CEC bus (the kernel's vivid driver). They all run in a
+# a real DLNA renderer (gmrender-resurrect), simulators of LG's, Samsung's and Roku's
+# control APIs, and a virtual HDMI-CEC bus (the kernel's vivid driver). They all run in a
 # private network namespace, so nothing here reaches a network.
 
 on:
@@ -34,11 +34,11 @@ jobs:
       - name: Start the TVs
         run: scripts/tv-emulator all start
 
-      # All three must answer here: a device that died fails its tests instead of skipping them
+      # All four must answer here: a device that died fails its tests instead of skipping them
       - name: Beam against them
         env:
           BEAM_EMU_REQUIRE: "1"
-        run: scripts/tv-emulator run python3 -B -m unittest -v tests/emulator/test_dlna_renderer.py tests/emulator/test_lg_sim.py tests/emulator/test_samsung_sim.py
+        run: scripts/tv-emulator run python3 -B -m unittest -v tests/emulator/test_dlna_renderer.py tests/emulator/test_lg_sim.py tests/emulator/test_samsung_sim.py tests/emulator/test_roku_sim.py
 
       - name: Logs
         if: failure()
