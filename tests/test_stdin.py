@@ -488,6 +488,9 @@ class CastClientTests(unittest.TestCase):
             got, args, opts = self.run_main(["play", "--folder", "--transcode", "--stdin"], video + "\n")
             self.assertEqual((args, opts["transcode"]), ([video], True))
 
+    def test_a_link_with_spaces_around_it_is_still_a_link(self):
+        self.assertEqual(self.run_main(["play", "--stdin"], f"  {LINK}\t\n")[1], [LINK])
+
     def test_the_argument_form_still_works(self):
         self.assertEqual(self.run_main(["play", LINK])[:2], ("play", [LINK]))
         self.assertEqual(self.run_main(["add", "https://a.example/v", "--stdin"], LINK)[:2],

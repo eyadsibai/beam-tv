@@ -1505,6 +1505,8 @@ def main():
                 piped = tvcommon.stdin_lines()
             except ValueError as e:
                 die(str(e))
+            # Lines come as they are (a path may end in a space); a link pasted with spaces around it is still a link
+            piped = [line.strip() if is_url(line.strip()) else line for line in piped]
         if not targets and not piped:
             die(f"usage: cast {cmd} <file|dir|url>...  (or --stdin: one a line on stdin)")
         args, start = expand(targets + piped, folder="--folder" in flags, piped_from=len(targets))
