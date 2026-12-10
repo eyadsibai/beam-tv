@@ -108,18 +108,27 @@ print(best[1], best[2], best[3])
 ' "$2" <<<"$xml"
 }
 
+# SHA-1 of a file: sha1sum on Linux, shasum on macOS
+sha1_of() {
+  if command -v sha1sum >/dev/null 2>&1; then sha1sum "$1" | cut -d' ' -f1
+  elif command -v shasum >/dev/null 2>&1; then shasum -a 1 "$1" | cut -d' ' -f1
+  else die "no sha1sum or shasum to check the download with"
+  fi
+}
+
 fetch_unzip() { # fetch_unzip <url> <sha1> <size> <into dir> <name, for messages>
   local url="$1" sha="$2" size="$3" into="$4" name="$5" tmp
+  sha1_of /dev/null >/dev/null  # no checksum tool: say so now, not as a "mismatch" after the download
   mkdir -p "$CACHE/downloads" "$into"
   tmp="${url%/*}"
   tmp="$CACHE/downloads/${tmp##*/}-${url##*/}"  # google-tv-x86_64-36_r04.zip, repository-emulator-...zip
-  if [[ ! -f $tmp ]] || [[ "$(sha1sum "$tmp" | cut -d' ' -f1)" != "$sha" ]]; then
+  if [[ ! -f $tmp ]] || [[ "$(sha1_of "$tmp")" != "$sha" ]]; then
     say "downloading $name ($((size / 1048576)) MB) from ${url%/*}/"
     curl -fL --proto =https --retry 3 --connect-timeout 30 --speed-limit 10000 --speed-time 120 \
       --progress-bar -o "$tmp.part" "$url" || die "download failed: $url"
     mv "$tmp.part" "$tmp"
   fi
-  [[ "$(sha1sum "$tmp" | cut -d' ' -f1)" == "$sha" ]] || { rm -f "$tmp"; die "$name: checksum mismatch, deleted; try again"; }
+  [[ "$(sha1_of "$tmp")" == "$sha" ]] || { rm -f "$tmp"; die "$name: checksum mismatch, deleted; try again"; }
   unzip -q -o "$tmp" -d "$into"
   [[ ${BEAM_ATV_KEEP_DOWNLOADS:-} == 1 ]] || rm -f "$tmp"  # CI keeps the zips, to cache them
 }
@@ -408,6 +417,7 @@ case "${1:-}" in
   pair-code) shift; cmd_pair_code "$@" ;;
   setup) ensure_tools; ensure_image; ensure_avd; say "ready in $CACHE" ;;
   adb) shift; adb "$@" ;;
+  _sha1) sha1_of "$2" ;;  # for the tests
   -h|--help|help|"") usage ;;
   *) usage >&2; exit 2 ;;
 esac

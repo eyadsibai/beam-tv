@@ -1,0 +1,46 @@
+"""scripts/android-tv-emulator, the parts that run without an emulator."""
+import os
+import pathlib
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+SCRIPT = pathlib.Path(__file__).resolve().parent.parent / "scripts" / "android-tv-emulator"
+
+
+@unittest.skipUnless(shutil.which("bash"), "needs bash")
+class ChecksumTests(unittest.TestCase):
+    def sha1(self, tools, stubs=()):
+        """`_sha1` of a file, with only `tools` (from this machine) and `stubs` on PATH."""
+        with tempfile.TemporaryDirectory() as d:
+            bin_ = pathlib.Path(d, "bin")
+            bin_.mkdir()
+            for t in ("uname", "dirname", "cut", *tools):
+                os.symlink(shutil.which(t), bin_ / t)
+            for name, body in stubs:
+                (bin_ / name).write_text(f"#!{shutil.which('bash')}\n{body}\n")
+                (bin_ / name).chmod(0o755)
+            f = pathlib.Path(d, "f")
+            f.write_text("beam\n")
+            return subprocess.run([shutil.which("bash"), str(SCRIPT), "_sha1", str(f)], capture_output=True,
+                                  text=True, env={"PATH": str(bin_), "HOME": d}, check=False)
+
+    @unittest.skipUnless(shutil.which("sha1sum"), "needs sha1sum")
+    def test_sha1sum(self):
+        want = subprocess.run(["sha1sum"], input="beam\n", capture_output=True, text=True, check=True).stdout.split()[0]
+        self.assertEqual(self.sha1(["sha1sum"]).stdout.strip(), want)
+
+    def test_shasum_where_there_is_no_sha1sum(self):
+        # macOS has shasum, not sha1sum
+        r = self.sha1([], [("shasum", '[ "$1 $2" = "-a 1" ] && echo "abc123  $3"')])
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "abc123"), r.stderr)
+
+    def test_neither(self):
+        r = self.sha1([])
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("no sha1sum or shasum", r.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -172,6 +172,12 @@ class Live:
         self.p.stdin.write(line.encode() + b"\n")
         self.p.stdin.flush()
 
+    def stop(self):
+        """End it if it's still running (a failed test mustn't leave it behind)."""
+        if self.p.poll() is None:
+            self.p.kill()
+            self.p.wait(timeout=10)
+
     def finish(self, timeout=30):
         self.p.stdin.close()
         self.p.wait(timeout=timeout)
@@ -185,12 +191,15 @@ def paired(env):
     if wakefulness() != "Awake":
         shell("input keyevent KEYCODE_WAKEUP")
     p = Live([str(BIN / "androidtv"), "pair"], env)
-    p.wait_for("code prompt", lambda o: "code:" in o, timeout=180)  # the first run fetches its libraries
-    code = run([str(EMULATOR), "pair-code", "30"], os.environ.copy(), timeout=60).stdout.strip()
-    assert re.fullmatch(r"[0-9A-F]{6}", code), code
-    p.send(code)
-    p.wait_for("paired.", lambda o: "paired." in o)
-    assert p.finish() == 0, p.text()
+    try:
+        p.wait_for("code prompt", lambda o: "code:" in o, timeout=180)  # the first run fetches its libraries
+        code = run([str(EMULATOR), "pair-code", "30"], os.environ.copy(), timeout=60).stdout.strip()
+        assert re.fullmatch(r"[0-9A-F]{6}", code), code
+        p.send(code)
+        p.wait_for("paired.", lambda o: "paired." in o)
+        assert p.finish() == 0, p.text()
+    finally:
+        p.stop()
     conf = (pathlib.Path(env["XDG_CONFIG_HOME"]) / "beam" / "config").read_text()
     assert "BEAM_TV=emulator" in conf, conf  # pairing kept the emulator's entry
     return env

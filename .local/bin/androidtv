@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run -q --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["androidtvremote2>=0.2"]
+# dependencies = ["androidtvremote2>=0.3.2"]  # 0.3.2 logs what the TV refuses
 # ///
 """androidtv — control an Android TV or Google TV from this machine. Same commands as lgtv.
 
@@ -246,13 +246,13 @@ class TV:
         TV only answers when it can't, so this waits a moment for that."""
         DEVICE_ERRORS.seen.clear()
         self.r.send_launch_app_command(link)
-        for _ in range(20):  # a second
+        for _ in range(20):  # a second; the check comes after each wait, the last one included
+            await asyncio.sleep(0.05)
             if any("app_link_launch" in e for e in DEVICE_ERRORS.seen):
                 DEVICE_ERRORS.seen.clear()
                 hint = ("; Android TV opens apps by package through the Play Store, so it has to be "
                         "there and know the app" if "://" not in link or link.startswith("market:") else "")
                 die(f"the TV couldn't open {what or link}{hint}")
-            await asyncio.sleep(0.05)
 
     def power_toggle(self):
         """Standby or wake. The TV's remote service ignores SLEEP and WAKEUP from a phone remote
@@ -498,6 +498,7 @@ async def type_line(fd, tv, loop):
         if s in ("\r", "\n"):
             if buf:
                 tv.r.send_text(buf)
+                tv.pressed = True  # text too is input the TV drops if the connection closes first
             break
         if s in ("\x7f", "\x08"):
             if buf:
@@ -522,9 +523,13 @@ async def cmd_pipe(args):
         def emit(**kw):
             print(json.dumps(kw), flush=True)
 
-        state = {"power": "", "app": ""}
+        # waking: when POWER was last sent to wake the TV. POWER toggles, and is_on only changes
+        # when the TV reports it, so a second wake before that report would put it back to sleep
+        state = {"power": "", "app": "", "waking": None}
 
         def on_power(is_on):
+            if is_on:
+                state["waking"] = None
             p = "Active" if is_on else "Standby"
             if p != state["power"]:
                 state["power"] = p
@@ -534,6 +539,9 @@ async def cmd_pipe(args):
             if app and app != state["app"]:
                 state["app"] = app
                 emit(app=app, grid="")
+
+        def waking():  # a wake sent in the last 10 s that the TV hasn't answered yet
+            return state["waking"] is not None and loop.time() - state["waking"] < 10
 
         tv.r.add_is_on_updated_callback(on_power)
         tv.r.add_current_app_updated_callback(on_app)
@@ -551,12 +559,14 @@ async def cmd_pipe(args):
                     tv.key(rest)
                 elif cmd == "text" and rest:
                     tv.r.send_text(rest)
+                    tv.pressed = True
                 elif cmd == "enter":
                     tv.key("ENTER")
                 elif cmd == "del":
                     for _ in range(max(1, int(rest or 1))):
                         tv.key("DEL")
-                elif cmd == "wake" and tv.r.is_on is False:  # POWER toggles
+                elif cmd == "wake" and tv.r.is_on is False and not waking():  # POWER toggles
+                    state["waking"] = loop.time()
                     tv.power_toggle()
                 # move, click, scroll and seek: no pointer or playback position on Android TV
             except Exception as e:  # one bad line mustn't end the session

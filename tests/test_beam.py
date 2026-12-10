@@ -2070,7 +2070,7 @@ class FakeAndroidRemote:
 
 
 class AndroidTvTests(unittest.TestCase):
-    def run_cmd(self, fn, args, fake, save=None):
+    def run_cmd(self, fn, args, fake, save=None, sleep=None):
         def init(self, h=None):
             self.host, self.r, self.pressed = "192.0.2.30", fake, False
 
@@ -2080,7 +2080,7 @@ class AndroidTvTests(unittest.TestCase):
         out = io.StringIO()
         with mock.patch.object(androidtv_mod.TV, "__init__", init), \
                 mock.patch.object(androidtv_mod.TV, "__aenter__", enter), \
-                mock.patch.object(androidtv_mod.asyncio, "sleep", mock.AsyncMock()), \
+                mock.patch.object(androidtv_mod.asyncio, "sleep", sleep or mock.AsyncMock()), \
                 mock.patch.object(androidtv_mod.tvcommon, "save_tv_conf", save or mock.Mock()), \
                 contextlib.redirect_stdout(out):
             asyncio.run(fn(args))
@@ -2175,6 +2175,39 @@ class AndroidTvTests(unittest.TestCase):
                 self.run_cmd(androidtv_mod.cmd_pipe, [], fake)
             self.assertEqual(fake.keys, want, on)
 
+    def pipe(self, fake, lines, sleep=None):
+        r, w = os.pipe()
+        os.write(w, lines)
+        os.close(w)
+        with os.fdopen(r, "rb") as stdin, mock.patch.object(androidtv_mod.sys, "stdin", stdin):
+            self.run_cmd(androidtv_mod.cmd_pipe, [], fake, sleep=sleep)
+
+    def test_pipe_wakes_once_until_the_tv_says_it_is_on(self):
+        # POWER toggles, and is_on only changes when the TV reports it: a second wake before
+        # that report would put the TV back to sleep
+        fake = FakeAndroidRemote(on=False)
+        self.pipe(fake, b"wake\nwake\nwake\n")
+        self.assertEqual(fake.keys, ["POWER"])
+
+        class Reporting(FakeAndroidRemote):  # says it's on, then goes back to standby
+            def add_is_on_updated_callback(self, cb):
+                self.report = cb
+
+            def send_key_command(self, code, direction="SHORT"):
+                super().send_key_command(code, direction)
+                self.report(True)
+                self.is_on = False
+                self.report(False)
+
+        fake = Reporting(on=False)
+        self.pipe(fake, b"wake\nwake\n")
+        self.assertEqual(fake.keys, ["POWER", "POWER"])  # answered, so the next wake is a new one
+
+    def test_text_waits_like_keys_before_closing(self):
+        sleep = mock.AsyncMock()
+        self.pipe(FakeAndroidRemote(), b"text hello\n", sleep=sleep)
+        self.assertEqual(sleep.await_args_list[-1].args, (0.6,))
+
     def test_power_goes_through_the_power_key(self):
         # Google's remote service ignores SLEEP and WAKEUP from a phone remote (found on the
         # Google TV emulator); POWER toggles, so it's only sent when the state needs changing
@@ -2212,6 +2245,20 @@ class AndroidTvTests(unittest.TestCase):
         self.assertIn("couldn't open com.netflix.ninja", str(cm.exception.code))
         self.assertIn("Play Store", str(cm.exception.code))
         self.assertEqual(androidtv_mod.DEVICE_ERRORS.seen, [])
+
+    def test_a_refusal_in_the_last_wait_still_fails(self):
+        lib = androidtv_mod.logging.getLogger("androidtvremote2")
+        waits = []
+
+        async def sleep(t):
+            waits.append(t)
+            if len(waits) == 20:  # the TV answers during the last of launch's waits
+                lib.error("Received an error from the device: %s", "remote_app_link_launch_request {}")
+
+        with mock.patch.object(lib, "handlers", [androidtv_mod.DEVICE_ERRORS]), \
+                mock.patch.object(lib, "propagate", False), self.assertRaises(SystemExit) as cm:
+            self.run_cmd(androidtv_mod.cmd_app, ["netflix"], FakeAndroidRemote(), sleep=sleep)
+        self.assertIn("couldn't open", str(cm.exception.code))
 
     def test_ports_from_the_config_line(self):
         conf = {"host": "127.0.0.1", "api_port": "16466", "pair_port": "16467"}
