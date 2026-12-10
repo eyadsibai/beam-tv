@@ -988,6 +988,10 @@ class CastPlayerTests(unittest.TestCase):
         # A variable-rate WebM's r_frame_rate is its time base; the average is the real rate
         self.assertEqual(cast_mod.frame_rate({"avg_frame_rate": "30/1", "r_frame_rate": "1000/1"}), 30.0)
         self.assertEqual(cast_mod.frame_rate({"avg_frame_rate": "0/0", "r_frame_rate": "25/1"}), 25.0)
+        # The limit is exact: NTSC 29.97 and 30 fit a 30-fps screen, 30.5 does not
+        self.assertEqual([cast_mod.too_fast({"r_frame_rate": r}, 30) for r in ("30000/1001", "30/1", "61/2")],
+                         [False, False, True])
+        self.assertFalse(cast_mod.too_fast({"r_frame_rate": "60/1"}, 0))
 
     def test_an_unknown_device_that_cant_play_4k_gets_it_again_in_1080p(self):
         item = self.player.items[0]

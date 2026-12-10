@@ -273,8 +273,8 @@ def frame_rate(v):
 
 
 def too_fast(v, max_fps):
-    """Faster than max_fps (29.97 counts as 30)?"""
-    return bool(max_fps) and frame_rate(v) > max_fps + 0.5
+    """Faster than max_fps? 30000/1001 (29.97) and 30/1 fit a 30 limit; 30.5 does not."""
+    return bool(max_fps) and frame_rate(v) > max_fps
 
 
 def fits(v, height):
