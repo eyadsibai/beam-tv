@@ -525,7 +525,7 @@ footer a{color:var(--soft)}
     <ul class="facts split">
       <li><h3>A queue that survives restarts</h3><p>And it resumes where you stopped. <code>beam cast pause</code>, <code>next</code> and <code>status</code> control it from any terminal.</p></li>
       <li><h3>Subtitles</h3><p>From <code>.srt</code> files or the video itself.</p></li>
-      <li><h3>Web links</h3><p>YouTube and most video sites, not just files.</p></li>
+      <li><h3>Web links and media servers</h3><p>YouTube and most video sites, not just files, and the movies and shows on your Jellyfin or Plex server, searchable in the Cast window.</p></li>
       <li><h3>Plays almost any video</h3><p>Formats TVs commonly can't play are converted as they stream: up to 4K on a graphics card that can encode HEVC, and up to 1080p on other graphics cards or the processor. <code>beam cast --transcode &lt;file&gt;</code> converts anything else.</p></li>
     </ul>
   </div>
@@ -606,7 +606,7 @@ BEAM_SONOS_arc=192.168.1.40</pre>
     <p class="more" id="agents">Or ask an AI agent. Beam comes with <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md#from-an-ai-agent">a skill</a> that teaches Claude Code and other agents its commands, so <em>“put the movie scene on”</em> or <em>“bedroom TV to 15”</em> just works. It runs the same <code>beam</code> commands you would, and asks you before it changes your settings or does anything that can’t be undone. For Claude Desktop, Cursor and VS Code, <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md#any-mcp-app-beam-mcp"><code>beam mcp</code></a> serves the same commands over MCP.</p>
   <dl class="tools">
     <div><dt>beam tv</dt><dd>The remote, whatever the TV: power, volume, inputs, apps, keys and YouTube, and a sleep timer (<code>beam tv off --in 45m</code>). On LG and Android TV also typing, and on LG a mouse pointer and screenshots; Android TV needs no developer mode and no ADB.</dd></div>
-    <div><dt>beam cast</dt><dd>Files, folders and web links, with subtitles, a queue and resume.</dd></div>
+    <div><dt>beam cast</dt><dd>Files, folders, web links and your Jellyfin or Plex library, with subtitles, a queue and resume.</dd></div>
     <div><dt>beam vol</dt><dd>The TV's volume, or the Sonos it's linked to.</dd></div>
     <div><dt>beam screen</dt><dd>On Linux, the TV as a wireless extra monitor, or mirroring this one.</dd></div>
     <div><dt>beam setup</dt><dd>Finds your TVs and speakers, pairs them and names them. <code>beam tvs</code> lists them, and <code>beam doctor</code> checks the whole setup and says what to fix.</dd></div>
@@ -758,7 +758,7 @@ use the Sonos Arc Ultra at 192.168.1.40 for volume? [Y/n]
   <dl class="net">
     <div><dt>Keys</dt><dd>Pairing keys, tokens and the Android TV certificate are stored in <code>~/.config/beam/keys/</code>, readable only by you. Anyone with them can control your TV.</dd></div>
     <div><dt>Your network</dt><dd>Beam talks to your TVs directly on your home network. TVs use self-signed certificates there, so Beam doesn't check them.</dd></div>
-    <div><dt>Casting</dt><dd>While casting, Beam shares only the video that's playing, at an unguessable address, and only with the TV it's casting to.</dd></div>
+    <div><dt>Casting</dt><dd>While casting, Beam shares only the video that's playing, at an unguessable address, and only with the TV it's casting to. A Jellyfin or Plex server's token goes only to that server and the TV; Beam never prints it, and never keeps your password.</dd></div>
     <div><dt>The phone remote</dt><dd><code>beam web</code> answers only phones that opened its private link, runs a fixed list of Beam commands, and can't open or list your files. It's plain HTTP, so use it on a Wi-Fi you trust; <code>beam web --new-token</code> signs every phone out, even while it's running.</dd></div>
     <div><dt>The internet</dt><dd><code>beam devmode</code> talks to LG's developer servers to renew the session. Besides installing, and the few Python libraries Beam downloads the first time you use it, nothing else leaves your LAN except the YouTube and web-video requests you ask for. While the remote window is open and an LG TV is showing YouTube, Beam links to YouTube the way a phone&#39;s cast button does, to show what&#39;s playing and where.</dd></div>
   </dl>
