@@ -21,11 +21,12 @@
 # on a home network. gmrender-resurrect (libupnp) refuses the loopback interface, which
 # is why this isn't just 127.0.0.1.
 #
-# Needs: unshare and nsenter (util-linux 2.38+), ip (iproute2), uv (for the simulators),
-# and for dlna gmediarender on PATH, or Nix (it's built from nixpkgs then; ~880 MB with
-# GStreamer). Ubuntu 24.04 restricts unprivileged user namespaces; allow them with
+# Needs: unshare, nsenter and flock (util-linux 2.38+), ip (iproute2), python3; uv and
+# openssl for the simulators; and for dlna gmediarender on PATH, or Nix (it's built from
+# nixpkgs then; ~880 MB with GStreamer). Ubuntu 24.04 restricts unprivileged user
+# namespaces; allow them with
 #   sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-# State and logs: $BEAM_EMULATOR_DIR (default $XDG_RUNTIME_DIR/beam-tv-emulator).
+# State and logs: $BEAM_EMULATOR_DIR (default $XDG_RUNTIME_DIR/beam-tv-emulator-UID).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
@@ -108,6 +109,8 @@ ns_start() {
   [[ $(uname -s) == Linux ]] || die "needs Linux (network namespaces)"
   { command -v unshare && command -v nsenter; } >/dev/null || die "needs unshare and nsenter (util-linux)"
   command -v ip >/dev/null || die "needs ip (iproute2)"
+  # A previous run's log says "ready" too: gone, so the wait below can't read it as this one's
+  rm -f "$DIR/ns.log"
   # The setup runs with the namespace's capabilities (--keep-caps), then waits there for
   # good; its pid is how everything else finds the namespace.
   # shellcheck disable=SC2016 # the script runs in that sh, which expands it
@@ -162,8 +165,8 @@ gmediarender_bin() {
 # which the tests run) out here, since nothing inside the namespace reaches the internet.
 warm_uv() {
   command -v uv >/dev/null || die "needs uv (https://docs.astral.sh/uv/)"
-  uv run -q --script "$ROOT/tests/sim/$1" --help >/dev/null
-  uv run -q --script "$ROOT/.local/bin/$2" --help >/dev/null
+  uv run -q --script "$ROOT/tests/sim/$1" --help >/dev/null || die "couldn't fetch $1's libraries"
+  uv run -q --script "$ROOT/.local/bin/$2" --help >/dev/null || die "couldn't fetch $2's libraries"
 }
 
 wait_port() { # wait_port <ip> <tcp port>
@@ -177,12 +180,14 @@ wait_port() { # wait_port <ip> <tcp port>
   return 1
 }
 
+# start and stop run as `each`'s `"$verb" "$kind" || rc=1`, where bash ignores set -e:
+# every step that can fail there says so itself (|| die, || exit).
 start() { # start <kind>
   local kind=$1 cmd
   if dev_alive "$kind"; then echo "$kind: already running"; return; fi
   case $kind in
     dlna)
-      local bin; bin="$(gmediarender_bin)"
+      local bin; bin="$(gmediarender_bin)" || exit 1   # it has said why
       ns_start
       # fakesink sync=true plays at real speed (a plain fakesink finishes a video at once)
       cmd=("$bin" -I dlna0 -p 49494 -f "Beam Test Renderer" -u "beam-test-renderer-0001"
@@ -217,6 +222,7 @@ start() { # start <kind>
 
 stop() { # stop <kind>
   local kind=$1 pid
+  [[ " ${KINDS[*]} " == *" $kind "* ]] || die "no device called $kind (dlna, lg, samsung)"
   if pid="$(recorded "$DIR/$kind.pid")"; then
     # The device and what it started (uv runs the simulators as its child): TERM, then
     # KILL whatever is left, so nothing outlives stop and keeps the namespace up

@@ -116,6 +116,32 @@ class TvEmulatorGuardTest(unittest.TestCase):
         self.assertIn("symbolic link", p.stderr)
         self.assertFalse((self.dir / "ns.pid").exists())
 
+    @needs_flock
+    def test_stop_refuses_a_device_it_doesnt_know(self):
+        outside = self.tmp / "outside.pid"
+        outside.write_text("1 1 net:[1]\n")
+        p = self.run_script("stop", "../outside")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("no device called ../outside", p.stderr)
+        self.assertTrue(outside.exists(), "stop removed a file outside its state folder")
+
+    @needs_flock
+    def test_all_start_stops_at_a_step_that_fails(self):
+        # No gmediarender and no Nix: `all start` runs start under `||`, where bash ignores
+        # set -e, so the failure has to stop it by itself, before any namespace is made
+        bindir = self.tmp / "bin"
+        bindir.mkdir()
+        for tool in ("bash", "dirname", "readlink", "id", "mkdir", "chmod", "flock", "cat", "tr", "sed"):
+            if (path := shutil.which(tool)):
+                (bindir / tool).symlink_to(path)
+        env = {"PATH": str(bindir), "BEAM_EMULATOR_DIR": str(self.dir), "HOME": str(self.tmp)}
+        p = subprocess.run([shutil.which("bash"), str(SCRIPT), "all", "start"], capture_output=True, text=True,
+                           timeout=30, env=env, check=False)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("dlna needs gmediarender", p.stderr)
+        self.assertFalse((self.dir / "ns.pid").exists(), "went on to make a namespace")
+        self.assertEqual(p.stderr.count("tv-emulator:"), 1, p.stderr)  # it said why, and went no further
+
     def test_usage_and_unknown_commands(self):
         self.assertIn("scripts/tv-emulator <dlna|lg|samsung|all>", self.run_script("--help").stdout)
         self.assertNotEqual(self.run_script("tivo", "start").returncode, 0)
