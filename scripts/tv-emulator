@@ -293,7 +293,7 @@ start_all() {
     else
       for k in "${started[@]}"; do stop "$k" >/dev/null; done
       ((${#started[@]})) && echo "tv-emulator: stopped what this start began: ${started[*]}" >&2
-      # the namespace, if this call made it and nothing else is left in it
+      # and the namespace, once nothing is left in it
       for k in "${KINDS[@]}"; do dev_alive "$k" && return 1; done
       if ns_pid >/dev/null; then ns_stop; fi
       return 1
