@@ -374,6 +374,12 @@ class Parsing(unittest.TestCase):
         self.assertEqual(now["position"], 1834)  # paused: not counted on
         self.assertEqual((now["title"], now["subtitle"]), ("Stranger Things, Chapter One: The Vanishing", "Season 1"))
 
+    def test_titles_lose_control_characters(self):
+        # An app sets its own title: an escape sequence in it mustn't reach a terminal
+        self.assertEqual(atvadb.parse_description("\x1b]0;pwned\x07Evil\x1b[2J, Artist\r, null"),
+                         ("]0;pwnedEvil[2J", "Artist"))
+        self.assertEqual(atvadb.parse_description("null, null, null"), ("", ""))
+
     def test_android_14_named_states(self):
         now = atvadb.now_playing_from(UPTIME + DUMP_14)
         self.assertEqual((now["package"], now["state"], now["title"], now["subtitle"]),
@@ -776,7 +782,7 @@ class Touchpad(unittest.TestCase):
     def test_the_pipe_drives_the_focus_and_says_so(self):
         fake = FakeRemote()
         r, w = os.pipe()
-        os.write(w, b"move 60 0\nmove 60 0\nclick\nscroll 1\nmove x y\nkey UP\n")
+        os.write(w, b"move 60 0\nmove nan 0\nmove 60 0\nclick\nscroll 1.0\nmove inf 0\nmove x y\nkey UP\n")
         os.close(w)
         out, err = io.StringIO(), io.StringIO()
 

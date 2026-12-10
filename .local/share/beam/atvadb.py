@@ -28,6 +28,7 @@ import shutil
 import struct
 import subprocess
 import time
+import unicodedata
 import zlib
 
 DEFAULT_PORT = 5555     # "Network debugging" (Android 9/10, Shield), and adb tcpip
@@ -309,7 +310,10 @@ def parse_playback_state(line):
 
 
 def _clean(s):
-    return "" if s.strip() in ("null", "") else s.strip()
+    """A title as the app set it, minus control characters: it ends up in terminals (status,
+    playing) and the bar, so an escape sequence in a title mustn't reach them."""
+    s = "".join(c for c in s if unicodedata.category(c) != "Cc").strip()
+    return "" if s == "null" else s
 
 
 def parse_description(text):

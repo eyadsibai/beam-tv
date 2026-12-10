@@ -79,6 +79,12 @@ class TranslationTest(unittest.TestCase):
         after = body[body.index("_screenActive ="):]
         self.assertNotIn("screenActive ?", after.replace("_screenActive", ""))
 
+    def test_the_tvs_title_carries_no_markup(self):
+        # Any app on the TV sets it, and it reaches the bar's tooltip, which reads rich text
+        qml = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
+        line = next(ln for ln in qml.splitlines() if "property string nowTitle" in ln)
+        self.assertIn('.replace(/</g, "‹").replace(/>/g, "›")', line)
+
     def test_english_plurals_have_one_and_other(self):
         for key, value in catalog("en").items():
             if isinstance(value, dict):

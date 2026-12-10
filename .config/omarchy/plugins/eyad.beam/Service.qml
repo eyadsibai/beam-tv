@@ -61,7 +61,8 @@ Item {
   readonly property bool anyReachable: tvReachable || sonosReachable || screenActive
   readonly property string appName: prettyApp(tv.app)
   // What plays, by its title, when the TV says (an Android TV with network debugging)
-  readonly property string nowTitle: tv.playing && tv.playing.title ? String(tv.playing.title) : ""
+  // Any app on the TV sets it, and the bar's tooltip reads markup: no angle brackets
+  readonly property string nowTitle: tv.playing && tv.playing.title ? String(tv.playing.title).replace(/</g, "‹").replace(/>/g, "›") : ""
   readonly property bool busy: actionProcess.running
   readonly property bool playing: String(sonos.playback || "") === "PLAYING"
   property string runningLabel: ""

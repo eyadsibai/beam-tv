@@ -757,11 +757,12 @@ async def cmd_pipe(args):
                         tv.key("WAKEUP")
                     elif cmd == "move":
                         dx, dy = (float(v) for v in rest.split())
-                        await press(pad.move(dx, dy))
+                        if math.isfinite(dx) and math.isfinite(dy):  # "nan" would stall the pad
+                            await press(pad.move(dx, dy))
                     elif cmd == "click":
                         await press(pad.click())
                     elif cmd == "scroll":
-                        await press(pad.scroll(int(rest)))
+                        await press(pad.scroll(int(float(rest))))
                     elif cmd == "seek" and watch:
                         watch.seek(max(0, int(float(rest))))
                 except Exception as e:  # one bad line mustn't end the session
