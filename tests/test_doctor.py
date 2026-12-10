@@ -162,6 +162,23 @@ class DoctorTests(unittest.TestCase):
         self.assertNotIn(("tools", "sonos (soco-cli)"), checks)  # soco-cli is for a Sonos only
         self.assertNotIn(("config", "box"), checks)  # its speaker= is set up
 
+    def test_a_speaker_port_out_of_range_is_a_config_failure_not_a_network_one(self):
+        self.write('BEAM_TV_box="dlna 192.0.2.30"\nBEAM_SPEAKER_a="heos 192.0.2.21 port=0"\n'
+                   'BEAM_SPEAKER_b="musiccast 192.0.2.22 port=70000"\nBEAM_SPEAKER_c="heos 192.0.2.23 port=x"\n'
+                   'BEAM_SPEAKER_d="heos 192.0.2.24 port=1256"\n')
+        self.open_ports.add(("192.0.2.24", 1256))
+        probed = []
+        real = doctor.port_open
+        with mock.patch.object(doctor, "port_open", lambda h, p, timeout=1.5: probed.append((h, p)) or real(h, p)):
+            checks = self.checks()
+        for name in ("a", "b", "c"):
+            with self.subTest(name=name):
+                self.assertEqual(checks[("config", f"speaker {name}")]["status"], doctor.FAIL)
+                self.assertIn("isn't a port", checks[("config", f"speaker {name}")]["detail"])
+                self.assertNotIn((f"speaker {name}", "answers"), checks)
+        self.assertFalse([p for p in probed if p[0] in ("192.0.2.21", "192.0.2.22", "192.0.2.23")])
+        self.assertEqual(checks[("speaker d", "answers")]["status"], doctor.OK)  # a valid port= is used
+
     def test_a_tv_linked_to_a_missing_speaker(self):
         self.write('BEAM_TV_tv="lg 192.0.2.10 sonos=gone"\n')
         c = self.checks()[("config", "tv")]

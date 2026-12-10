@@ -235,7 +235,9 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None  # a redirect could lead off the speaker
 
 
-_opener = urllib.request.build_opener(_NoRedirect)
+# Straight to the speaker: an empty ProxyHandler, so http_proxy in the environment can't send
+# a request for a LAN address off to a proxy
+_opener = urllib.request.build_opener(_NoRedirect, urllib.request.ProxyHandler({}))
 
 
 def yxc(host, path, port=MUSICCAST_PORT, timeout=TIMEOUT):

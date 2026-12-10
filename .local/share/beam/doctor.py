@@ -197,6 +197,9 @@ def check_config(r):
             r.add("config", FAIL, f"speaker {name}", f"unknown kind {sp.get('kind')!r}", "use sonos, heos or musiccast")
         elif not sp.get("host"):
             r.add("config", FAIL, f"speaker {name}", "no address", "beam setup")
+        elif speaker_port(sp) is None:
+            r.add("config", FAIL, f"speaker {name}", f"port={sp.get('port')} isn't a port (1-65535)",
+                  f"fix or remove port= in BEAM_SPEAKER_{name}")
     keys = tvcommon.config_dir() / "keys"
     loose = [f.name for f in sorted(keys.glob("*")) if f.is_file() and f.stat().st_mode & 0o077]
     if loose:
@@ -288,8 +291,13 @@ def check_tv(r, tv, answered):
 
 
 def speaker_port(sp):
-    port = str(sp.get("port") or "")
-    return int(port) if port.isdigit() else SPEAKER_PORTS.get(sp.get("kind"))
+    """The port to ask the speaker on: its port=, else its kind's. None when port= isn't
+    1-65535 (speaker.py refuses it too) or the kind is unknown: check_config says which."""
+    port = sp.get("port")
+    if port is None or port == "":
+        return SPEAKER_PORTS.get(sp.get("kind"))
+    port = str(port)
+    return int(port) if port.isdigit() and 0 < int(port) < 65536 else None
 
 
 def check_speakers(r, spk, answered):

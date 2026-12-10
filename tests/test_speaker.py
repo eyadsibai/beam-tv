@@ -313,6 +313,19 @@ class MusicCastTests(unittest.TestCase):
         urlopen.assert_not_called()
         self.assertTrue(all(p.startswith("/YamahaExtendedControl/") for p in self.fake.paths))
 
+    def test_a_proxy_in_the_environment_is_not_used(self):
+        # A proxy that would refuse everything: the request must still go straight to the speaker
+        env = {**os.environ, "http_proxy": "http://127.0.0.1:9", "HTTP_PROXY": "http://127.0.0.1:9"}
+        env.pop("no_proxy", None)
+        env.pop("NO_PROXY", None)
+        r = subprocess.run([sys.executable, "-B", str(SHARE / "speaker.py"), "musiccast", "127.0.0.1",
+                            f"port={self.fake.port}", "volume"], capture_output=True, text=True, env=env, timeout=30,
+                           check=False)
+        self.assertEqual((r.returncode, r.stdout), (0, "50\n"), r.stderr)
+        # build_opener adds a ProxyHandler that reads http_proxy unless given one; an empty one
+        # opens nothing, so the opener keeps none at all
+        self.assertFalse([h for h in speaker._opener.handlers if isinstance(h, speaker.urllib.request.ProxyHandler)])
+
     def test_no_answer_times_out(self):
         self.fake.mode = "slow"
         start = time.monotonic()
