@@ -39,7 +39,7 @@ struct RemoteView: View {
                 transport
             }
             .padding(18)
-            if showHelp { HelpOverlay(cec: cec) { showHelp = false } }
+            if showHelp { HelpOverlay(cec: cec, dpad: session.padKind == "dpad") { showHelp = false } }
         }
         .background(KeyMonitor(handle: handleKey))
         .onAppear {
@@ -339,6 +339,7 @@ struct KeyPill<Content: View>: View {
 /// Every key, and how the touchpad works.
 struct HelpOverlay: View {
     var cec = false
+    var dpad = false    // a TV without a pointer: the touchpad moves the focus
     let close: () -> Void
     private static let allKeys: [(String, String)] = [
         ("← ↑ ↓ →", "Move on the TV"), ("⏎", "OK"), ("⌫", "Back"), ("h", "Home"),
@@ -372,7 +373,9 @@ struct HelpOverlay: View {
                 }
             }
             if !cec {
-                Text("Drag on the touchpad to move the TV's pointer; click to select, right-click to go back, scroll to scroll.")
+                Text(dpad
+                     ? "This TV has no pointer, so the touchpad moves the focus: swipe for arrow keys, click for OK, right-click to go back, scroll a row at a time."
+                     : "Drag on the touchpad to move the TV's pointer; click to select, right-click to go back, scroll to scroll.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()

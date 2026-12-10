@@ -234,6 +234,8 @@
   "service.tvStandby": "TV in standby",
   "remote.pad.offShort": "Touchpad · drag to move, click to select · c: no dragging",
   "remote.pad.onShort": "Touchpad on · just move · c or Esc stops",
+  "remote.pad.dpadOffShort": "Touchpad · swipe for arrows, click for OK · c: no dragging",
+  "remote.pad.dpadOnShort": "Touchpad on · move for arrows · c or Esc stops",
   "remote.pad.speedShort": "%1×",
   "remote.key.okLabel": "OK",
   "remote.help.open": "Keys and touchpad (?)",
@@ -255,5 +257,6 @@
   "remote.help.toRemote": "Go to Remote",
   "remote.help.search": "Search your videos",
   "remote.help.castFirst": "Cast the first match",
-  "remote.help.touchpadAbout": "Drag on the touchpad to move the TV's pointer; click to select, right-click to go back, scroll to scroll. The edges wrap to the middle, so one long swipe can cross the whole screen."
+  "remote.help.touchpadAbout": "Drag on the touchpad to move the TV's pointer; click to select, right-click to go back, scroll to scroll. The edges wrap to the middle, so one long swipe can cross the whole screen.",
+  "remote.help.touchpadAboutDpad": "This TV has no pointer, so the touchpad moves the focus: swipe for arrow keys, click for OK, right-click to go back, scroll a row at a time. The speed sets how far a swipe goes for each arrow."
 }

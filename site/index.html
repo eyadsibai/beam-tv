@@ -24,7 +24,7 @@
 <meta name="twitter:image" content="https://eyadsibai.github.io/beam-tv/assets/social.png">
 <meta name="twitter:image:alt" content="The Beam logo, a beam of light landing on a TV screen, with the line: Your computer is the remote.">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Beam","description":"Control LG, Samsung and Android TVs from the terminal, the Omarchy bar or the Mac menu bar: a remote, casting with subtitles, YouTube, speaker volume (Sonos, HEOS, MusicCast), and an LG TV as a wireless 4K monitor.","url":"https://eyadsibai.github.io/beam-tv/","image":"https://eyadsibai.github.io/beam-tv/assets/social.png","applicationCategory":"MultimediaApplication","operatingSystem":"Linux, macOS 13 or newer","softwareRequirements":"python3 3.11 or newer, uv, jq","license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/eyadsibai/beam-tv/releases","sameAs":"https://github.com/eyadsibai/beam-tv"}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Beam","description":"Control LG, Samsung and Android TVs from the terminal, the Omarchy bar or the Mac menu bar: a remote, casting with subtitles, YouTube, speaker volume (Sonos, HEOS, MusicCast), and an LG or Android TV as a wireless 4K monitor.","url":"https://eyadsibai.github.io/beam-tv/","image":"https://eyadsibai.github.io/beam-tv/assets/social.png","applicationCategory":"MultimediaApplication","operatingSystem":"Linux, macOS 13 or newer","softwareRequirements":"python3 3.11 or newer, uv, jq","license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/eyadsibai/beam-tv/releases","sameAs":"https://github.com/eyadsibai/beam-tv"}
 </script>
 <style>
 :root{
@@ -395,7 +395,7 @@ footer a{color:var(--soft)}
   <h1>Your computer is <span class="mark">the remote.<svg class="pen" viewBox="0 0 300 16" preserveAspectRatio="none" aria-hidden="true"><path d="M3 8.5C36 4.5 84 11 130 7S216 3.5 297 7.5"/><path d="M291 13.5C238 10.5 186 14.5 118 12"/></svg></span></h1>
   <div class="hero-grid">
     <div>
-      <p class="lead">Beam controls LG, Samsung and Android TVs from the terminal, the Omarchy bar, the Mac menu bar, or <a href="#agents">by asking an AI agent</a>. It casts video files with their subtitles, plays YouTube, sets the volume on a Sonos, Denon, Marantz or Yamaha speaker, and on Linux uses an LG TV as a wireless 4K monitor. It talks to the TV over your home network, with no phone app in between.</p>
+      <p class="lead">Beam controls LG, Samsung and Android TVs from the terminal, the Omarchy bar, the Mac menu bar, or <a href="#agents">by asking an AI agent</a>. It casts video files with their subtitles, plays YouTube, sets the volume on a Sonos, Denon, Marantz or Yamaha speaker, and on Linux uses an LG or Android TV as a wireless 4K monitor. It talks to the TV over your home network, with no phone app in between.</p>
       <p class="maker">I build and test it on an LG webOS TV, with an Intel Arc laptop on Omarchy. The Android TV support is tested against Google's own Google TV emulator, not yet a real set, and Roku and Fire TV are next. It is free and open source, under the MIT license.</p>
     <div class="get">
       <div class="get-row">
@@ -481,10 +481,10 @@ footer a{color:var(--soft)}
         <li><h3>Your favourite apps, one tap away <span class="tag"><span class="vh">Works with </span>LG · Samsung · Android TV</span></h3><p>Pick them once in the settings, <code>BEAM_APPS="Netflix, YouTube, Shahid, Plex"</code>. The Omarchy remote, the Mac app and your phone show the same buttons, only for the apps the current TV can open.</p></li>
         <li><h3>YouTube <span class="tag"><span class="vh">Works with </span>LG · Samsung · Android TV</span></h3><p>Play any video on the TV. The remote window searches YouTube, and on LG you also get the live position and seeking.</p></li>
         <li><h3>Your phone as a remote <span class="tag"><span class="vh">Works with </span>LG · Samsung · Android TV</span></h3><p><code>beam web</code> turns any phone or tablet on your Wi-Fi into a remote, Android or iPhone, with nothing to install. Scan the QR code it prints and add the page to your home screen. Only that private link opens it.</p></li>
-        <li><h3>See the TV's screen from your desk <span class="tag"><span class="vh">Works with </span>LG</span></h3><p><code>beam tv shot</code> saves a screenshot of the TV. <code>beam tv peek</code> opens a window that follows it at about two frames a second. Protected video shows black.</p></li>
+        <li><h3>See the TV's screen from your desk <span class="tag"><span class="vh">Works with </span>LG · Android TV</span></h3><p><code>beam tv shot</code> saves a screenshot of the TV. <code>beam tv peek</code> opens a window that follows it. Protected video shows black. An Android TV needs its network debugging on.</p></li>
       </ul>
     </div>
-    <p class="scope">Power, inputs, apps and keys work on LG, Samsung and Android TV, each with a remote in the terminal. On the Omarchy bar, the remote window works with LG (touchpad too) and Android TV (keys and typing).</p>
+    <p class="scope">Power, inputs, apps and keys work on LG, Samsung and Android TV, each with a remote in the terminal. On the Omarchy bar, the remote window works with LG and Android TV; on Android TV, which has no pointer, the touchpad moves the focus. An Android TV with its network debugging (ADB) turned on also gives screenshots, every app on the TV's home screen, and what's playing and where, in any app.</p>
     <div class="desks">
       <div class="desk">
         <h3>On the Omarchy bar</h3>
@@ -535,7 +535,7 @@ footer a{color:var(--soft)}
 <section class="sec" id="screen"><div class="wrap sess">
   <p class="cmd">beam screen extend</p>
   <div class="out">
-    <h2>An LG TV as a wireless 4K monitor</h2>
+    <h2>An LG or Android TV as a wireless 4K monitor</h2>
     <p class="lede"><code>beam screen</code> streams your desktop to the TV over Wi-Fi. It starts the stream on the TV by itself, routes the audio, and puts the TV back on what it was showing when you stop.</p>
     <div class="modes">
       <div class="mode">
@@ -553,10 +553,10 @@ footer a{color:var(--soft)}
       <div class="takes">
         <h3>What it takes</h3>
         <ul>
-          <li>An LG webOS TV and a Linux laptop. Not on macOS.</li>
+          <li>An LG webOS or Android TV and a Linux laptop. Not on macOS.</li>
           <li>Sunshine on the laptop and Moonlight on the TV.</li>
-          <li>LG Developer Mode on the TV, with a free LG developer account.</li>
-          <li>A weekly timer you turn on once renews Developer Mode, so it doesn't lapse.</li>
+          <li>On LG: Developer Mode on the TV, with a free LG developer account, and a weekly timer you turn on once so it doesn't lapse.</li>
+          <li>On Android TV: Moonlight from Google Play. With the TV's network debugging on, it opens straight into the stream.</li>
           <li><a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/wireless-screen.md">The one-time setup, step by step</a></li>
         </ul>
       </div>
@@ -607,10 +607,10 @@ BEAM_SPEAKER_den="heos 192.168.1.41"</pre>
     <p class="more">Tab completes every command in bash, zsh and fish: subcommands, remote keys, and the names of your TVs, speakers and scenes. <code>beam tv &lt;Tab&gt;</code> offers the commands of the TV it would talk to. Fish needs nothing; for bash and zsh, see <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/install.md#tab-completion">turning it on</a>.</p>
     <p class="more" id="agents">Or ask an AI agent. Beam comes with <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md#from-an-ai-agent">a skill</a> that teaches Claude Code and other agents its commands, so <em>“put the movie scene on”</em> or <em>“bedroom TV to 15”</em> just works. It runs the same <code>beam</code> commands you would, and asks you before it changes your settings or does anything that can’t be undone. For Claude Desktop, Cursor and VS Code, <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md#any-mcp-app-beam-mcp"><code>beam mcp</code></a> serves the same commands over MCP.</p>
   <dl class="tools">
-    <div><dt>beam tv</dt><dd>The remote, whatever the TV: power, volume, inputs, apps, keys and YouTube, and a sleep timer (<code>beam tv off --in 45m</code>). On LG and Android TV also typing, and on LG a mouse pointer and screenshots; Android TV needs no developer mode and no ADB.</dd></div>
+    <div><dt>beam tv</dt><dd>The remote, whatever the TV: power, volume, inputs, apps, keys, typing and YouTube, and a sleep timer (<code>beam tv off --in 45m</code>). On LG also a mouse pointer and screenshots. Android TV needs no developer mode; turning on its network debugging (ADB) adds screenshots, every app on the TV's home screen, and what's playing.</dd></div>
     <div><dt>beam cast</dt><dd>Files, folders, web links and your Jellyfin or Plex library, with subtitles, a queue and resume.</dd></div>
     <div><dt>beam vol</dt><dd>The TV's volume, or the speaker it's linked to: a Sonos, a Denon or Marantz (HEOS), or a Yamaha (MusicCast).</dd></div>
-    <div><dt>beam screen</dt><dd>On Linux, the TV as a wireless extra monitor, or mirroring this one.</dd></div>
+    <div><dt>beam screen</dt><dd>On Linux, an LG or Android TV as a wireless extra monitor, or mirroring this one.</dd></div>
     <div><dt>beam setup</dt><dd>Finds your TVs and speakers, pairs them and names them. <code>beam tvs</code> lists them, and <code>beam doctor</code> checks the whole setup and says what to fix.</dd></div>
     <div><dt>beam mpris</dt><dd>On Linux, puts the TV in your desktop's media keys and player widget.</dd></div>
   </dl>
@@ -643,12 +643,14 @@ BEAM_SPEAKER_den="heos 192.168.1.41"</pre>
           <tr><th scope="row">Volume and mute</th><td class="lg y">Yes</td><td class="ss y">Yes</td><td class="atv y">Yes</td><td class="dlna p">Most<small><span class="vh">, </span>while casting</small></td><td class="cec y">Yes<small><span class="vh">, </span>up, down, mute</small></td><td class="need">Nothing extra</td></tr>
           <tr><th scope="row">Turn on from the laptop</th><td class="lg y">Yes</td><td class="ss y">Yes</td><td class="atv y">Yes<small><span class="vh">, </span>most models</small></td><td class="dlna n">No</td><td class="cec y">Yes</td><td class="need">The TV's "Turn on via Wi-Fi / network standby" setting, or CEC on</td></tr>
           <tr><th scope="row">Typing into the TV's search boxes</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv y">Yes</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Nothing extra</td></tr>
-          <tr><th scope="row">Remote window on the Omarchy bar</th><td class="lg y">Yes<small><span class="vh">, </span>touchpad too</small></td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>keys and typing</small></td><td class="dlna n">No</td><td class="cec y">Yes<small><span class="vh">, </span>keys</small></td><td class="need">Omarchy</td></tr>
+          <tr><th scope="row">Remote window on the Omarchy bar</th><td class="lg y">Yes<small><span class="vh">, </span>touchpad too</small></td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>the touchpad moves the focus</small></td><td class="dlna n">No</td><td class="cec y">Yes<small><span class="vh">, </span>keys</small></td><td class="need">Omarchy</td></tr>
           <tr><th scope="row">YouTube playback</th><td class="lg y">Yes<small><span class="vh">, </span>with live position and seeking</small></td><td class="ss y">Yes</td><td class="atv y">Yes</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Nothing extra</td></tr>
+          <tr><th scope="row">What's playing and where, in any app, and seeking</th><td class="lg p">YouTube only</td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>with ADB; no seek bar</small></td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Android TV: network debugging (ADB)</td></tr>
+          <tr><th scope="row">List the installed apps, open any by name</th><td class="lg y">Yes</td><td class="ss p">Some models</td><td class="atv y">Yes<small><span class="vh">, </span>with ADB</small></td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Android TV: network debugging (ADB)</td></tr>
           <tr><th scope="row">Cast files and web links (<code>beam cast</code>)</th><td class="lg y">Yes</td><td class="ss y">Yes<small><span class="vh">, </span>most models</small></td><td class="atv p">Many models<small><span class="vh"> (</span>Sony, Philips, TCL<span class="vh">)</span></small></td><td class="dlna y">Yes<small><span class="vh">, </span>most models</small></td><td class="cec n">No</td><td class="need">Comes with the Homebrew and AUR packages</td></tr>
-          <tr><th scope="row">Type on Plex, Prime Video and Shahid's own keyboards (<code>gridtype</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Layouts tuned to current app versions</td></tr>
-          <tr><th scope="row">See the TV's screen on the laptop (<code>beam tv shot</code>, <code>beam tv peek</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need"><code>mpv</code> for <code>peek</code>; protected video shows black</td></tr>
-          <tr><th scope="row">The TV as a wireless screen (<code>beam screen</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Sunshine on the laptop, Moonlight on the TV</td></tr>
+          <tr><th scope="row">Type on Plex, Prime Video and Shahid's own keyboards (<code>gridtype</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv n">Not needed<small><span class="vh">: </span>typing reaches the apps' search fields</small></td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Layouts tuned to current app versions</td></tr>
+          <tr><th scope="row">See the TV's screen on the laptop (<code>beam tv shot</code>, <code>beam tv peek</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>with ADB</small></td><td class="dlna n">No</td><td class="cec n">No</td><td class="need"><code>mpv</code> for <code>peek</code>; protected video shows black. Android TV: network debugging (ADB)</td></tr>
+          <tr><th scope="row">The TV as a wireless screen (<code>beam screen</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>straight into the stream with ADB</small></td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Linux, Sunshine on the laptop, Moonlight on the TV</td></tr>
         </tbody>
       </table>
     </div>
@@ -662,8 +664,8 @@ BEAM_SPEAKER_den="heos 192.168.1.41"</pre>
           <li>Roku and Fire TV. They are next.</li>
           <li>On a Samsung, it can't type into the TV's search boxes, and the remote window on the Omarchy bar doesn't work with it. The terminal remote does.</li>
           <li>A TV that only speaks DLNA gets no remote. Casting works on most of them, and so does the volume while casting.</li>
-          <li>The wireless screen needs an LG TV and a Linux laptop. It doesn't run on macOS.</li>
-          <li>Screenshots of the TV, and typing on Plex's, Prime Video's and Shahid's own keyboards, are for LG only.</li>
+          <li>The wireless screen needs an LG or Android TV and a Linux laptop. It doesn't run on macOS.</li>
+          <li>Typing on Plex's, Prime Video's and Shahid's own keyboards, and messages on the TV's screen, are for LG only. On Android TV, screenshots, the installed apps and what's playing need its network debugging (ADB).</li>
           <li>Over HDMI-CEC there are no apps, typing or casting, and each TV takes the keys it chooses. It needs Linux and a CEC adapter, and it hasn't been tried on a real TV yet.</li>
         </ul>
       </div>

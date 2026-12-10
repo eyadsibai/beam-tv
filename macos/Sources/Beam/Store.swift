@@ -72,6 +72,9 @@ final class Store: ObservableObject {
         tvID.isEmpty ? "TV" : tvID.replacingOccurrences(of: "_", with: " ").capitalized
     }
 
+    /// What plays, by its title, when the TV says (an Android TV with network debugging)
+    @Published var nowTitle = ""
+
     /// Whole minutes until the sleep timer turns the TV off (at least 1), or nil without one
     var sleepMinutes: Int? {
         guard let end = sleepEnd, end > Date() else { return nil }
@@ -85,7 +88,8 @@ final class Store: ObservableObject {
         if !loaded { return "Looking for the TV…" }
         if !reachable { return "Can't reach the TV" }
         if !tvOn { return "Off" }
-        return appName.isEmpty ? "On" : "On · \(appName)"
+        let what = nowTitle.isEmpty ? appName : nowTitle
+        return what.isEmpty ? "On" : "On · \(what)"
     }
 
     private func schedule() {
@@ -128,6 +132,7 @@ final class Store: ObservableObject {
         app = tv.str("app")
         // beam names the app on screen, the same as on Omarchy; the bare id if it doesn't
         appName = tv.str("app_name").isEmpty ? (app == "?" ? "" : app) : tv.str("app_name")
+        nowTitle = tv.obj("playing").str("title")
         if let hold = powerHold, hold > Date() {
             // keep the switch where the user put it until the TV catches up
         } else {

@@ -36,6 +36,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+import warnings
 from concurrent.futures import ThreadPoolExecutor
 
 sys.dont_write_bytecode = True
@@ -129,6 +130,9 @@ def token_file():
 def connect(token=None):
     from samsungtvws import SamsungTVWS
     logging.disable(logging.WARNING)
+    # samsungtvws's REST calls (app launch) skip certificate checks, as they must: TVs serve
+    # self-signed ones. urllib3 would warn on stderr about each.
+    warnings.filterwarnings("ignore", message="Unverified HTTPS request")
     CONF_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     return SamsungTVWS(host=host(), port=8002, token_file=str(token or token_file()), name="Beam",
                        timeout=10, key_press_delay=0.2)

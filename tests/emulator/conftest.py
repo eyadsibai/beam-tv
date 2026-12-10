@@ -1,4 +1,6 @@
 """The Android TV emulator suite: real `androidtv` and `beam` against a Google TV emulator.
+(The tests of scripts/tv-emulator's TVs share this folder; they run with unittest, see
+livingroom.py, and carry the `tv_emulator` mark.)
 
 Opt in with BEAM_EMULATOR=1, with the emulator started first:
 
@@ -16,6 +18,8 @@ import pytest
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "emulator: needs the Android TV emulator (BEAM_EMULATOR=1)")
+    config.addinivalue_line("markers", "tv_emulator: runs Beam against scripts/tv-emulator's TVs (opt-in; "
+                                       "skips outside its network, see livingroom.py)")
 
 
 def pytest_collection_modifyitems(config, items):

@@ -84,6 +84,10 @@ FloatingWindow {
   // pointer; no button needs holding. Off, it moves only while dragging.
   property bool padOn: false
   onPadOnChanged: pad.primed = false
+  // "pointer": the touchpad moves the TV's pointer (LG). "dpad": the TV has none (Android
+  // TV), so the pipe turns the same gestures into arrow keys, OK and rows; it says which.
+  property string padKind: "pointer"
+  readonly property bool padMovesFocus: padKind === "dpad"
 
   // Pointer moves are summed and flushed every 30 ms. Slow drags move the
   // pointer about 1:1 for small targets; fast flicks cross the screen. The
@@ -352,7 +356,7 @@ FloatingWindow {
       onRead: function(line) {
         try {
           var m = JSON.parse(line)
-          if (m.ready) { win.connected = true; win.everConnected = true; win.error = "" }
+          if (m.ready) { win.connected = true; win.everConnected = true; win.error = ""; win.padKind = m.pad || "pointer" }
           if (m.power !== undefined) {
             var wasOff = win.tvOff
             win.power = m.power
@@ -957,7 +961,8 @@ FloatingWindow {
               horizontalAlignment: Text.AlignHCenter
               elide: Text.ElideRight
               textFormat: Text.PlainText
-              text: strings.t(win.padOn ? "remote.pad.onShort" : "remote.pad.offShort")
+              text: strings.t(win.padMovesFocus ? (win.padOn ? "remote.pad.dpadOnShort" : "remote.pad.dpadOffShort")
+                                                : (win.padOn ? "remote.pad.onShort" : "remote.pad.offShort"))
               color: win.padOn ? win.accent : win.dim
               font.family: win.fontFamily
               font.pixelSize: Style.font.caption
@@ -1160,7 +1165,9 @@ FloatingWindow {
                 if (!p) return ""
                 var glyph = p.state === "paused" ? "󰏤" : (p.state === "buffering" ? "󰑓" : "󰐊")
                 if (p.state === "ad") return glyph + "  " + strings.t("remote.play.ad")
-                return glyph + "  " + (p.title || p.app) + (p.channel ? " · " + p.channel : "")
+                // No length to draw the bar against (Android TV doesn't say one): where it is
+                var at = !(p.duration > 0) && p.position > 0 ? " · " + win.svc.formatTime(p.position) : ""
+                return glyph + "  " + (p.title || p.app) + (p.channel ? " · " + p.channel : "") + at
               }
               color: win.foreground
               font.family: win.fontFamily
@@ -1508,7 +1515,7 @@ FloatingWindow {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
-            text: strings.t("remote.help.touchpadAbout")
+            text: strings.t(win.padMovesFocus ? "remote.help.touchpadAboutDpad" : "remote.help.touchpadAbout")
             color: win.dim
             font.family: win.fontFamily
             font.pixelSize: Style.font.caption
