@@ -36,7 +36,7 @@ Beam is moving its TV tools to Go, one at a time ([the plan](https://github.com/
 | `core/internal/config` | Reads `~/.config/beam/config` and the learned file exactly as `tvcommon.py` does, the keys folder, and a `tvcommon` tool with `tvcommon.py`'s read-only commands |
 | `core/internal/py` | The bits of Python's behaviour the output depends on (`repr`, `str.lower`, `shlex.quote`, `json.dumps`, `urljoin`, how an `OSError` prints, ...), so the Go tools print the same bytes |
 
-`.local/bin/dlna` is a small sh script: it runs `beam-core` when it's built beside its real file, and the Python `dlna` otherwise (or with `BEAM_NO_CORE=1`). `install.sh` builds `beam-core` when Go (1.22 or newer) is installed; the Homebrew, AUR and Nix packages always do. To build it by hand: `cd core && go build -o ../.local/bin/beam-core ./cmd/beam-core`.
+`.local/bin/dlna` is a small sh script: it runs `beam-core` when it's built beside its real file, and the Python `dlna` otherwise (or with `BEAM_NO_CORE=1`). `install.sh` builds `beam-core` when Go (1.24 or newer) is installed; the Homebrew, AUR and Nix packages always do. To build it by hand: `cd core && go build -o ../.local/bin/beam-core ./cmd/beam-core`.
 
 ## Tests
 

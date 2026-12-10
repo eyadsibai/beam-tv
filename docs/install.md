@@ -20,7 +20,7 @@ Packages:
 
 - **Required:** `python3` ≥ 3.11, [`uv`](https://docs.astral.sh/uv/) and `jq`. Beam fetches its few Python libraries itself the first time it needs them, so there is nothing to `pip install`
 - **Casting:** `ffmpeg`, and `yt-dlp` for web links and YouTube search
-- **Building from source:** [Go](https://go.dev/dl/) 1.22 or newer, optional. `install.sh` uses it to build `beam-core`, the faster Go version of `dlna`; without Go, `dlna` runs its Python version. The packages (Homebrew, the AUR, Nix) build it for you
+- **Building from source:** [Go](https://go.dev/dl/) 1.24 or newer, optional. `install.sh` uses it to build `beam-core`, the faster Go version of `dlna`; without Go, `dlna` runs its Python version. The packages (Homebrew, the AUR, Nix) build it for you
 - **Optional:** `soco-cli` (`sonos`, for `BEAM_SONOS`), `avahi` (finds an LG TV by itself; macOS does this with Bonjour), `sunshine` and Moonlight (for `beam screen`), `ufw` (only if you run a firewall; see `beam firewall`), `libcec` (`cec-client`, for [a TV over HDMI-CEC](#a-tv-over-hdmi-cec), Linux only)
 
 On Arch / Omarchy:
