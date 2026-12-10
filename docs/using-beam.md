@@ -118,7 +118,41 @@ The timer keeps running after you close the terminal. On Linux it's a systemd us
 
 ### See the TV's screen from the laptop
 
-On an LG TV, `beam tv shot` saves a screenshot to `~/Pictures` (`beam tv shot - | wl-copy` copies it instead), and `beam tv peek` opens a window that follows the TV's screen at about two frames a second (it needs `mpv`). The camera and eye buttons at the top of the Remote window do the same. The TV hides protected video (Netflix, Prime Video, live TV, HDMI inputs) from both, so those come out black.
+On an LG TV, or an Android TV with [network debugging](#android-tv-network-debugging-adb), `beam tv shot` saves a screenshot to `~/Pictures` (`beam tv shot - | wl-copy` copies it instead), and `beam tv peek` opens a window that follows the TV's screen at about two frames a second on LG, one on Android TV (it needs `mpv`). The camera and eye buttons at the top of the Remote window do the same. The TV hides protected video (Netflix, Prime Video, live TV, HDMI inputs) from both, so those come out black.
+
+### Android TV: network debugging (ADB)
+
+An Android TV works without anything extra: power, keys, apps, typing and YouTube go over the protocol Google's own phone remote uses. Turning on the TV's **network debugging** adds more, the way LG's Developer Mode does for LG. It's optional; `beam setup` asks about it after pairing, and `beam tv adb setup` walks you through it any time:
+
+| With network debugging | Command |
+|---|---|
+| Screenshots, and a window that follows the screen | `beam tv shot`, `beam tv peek` |
+| The apps on the TV's home screen (its launcher; an app without a TV launcher entry isn't listed), and any of them by name | `beam tv apps`, `beam tv app jellyfin` |
+| What's playing in any app that says (YouTube, Netflix, Plex, Spotify, ...): title, state and position | `beam tv playing`, `beam status`, the remote's playbar |
+| Jumping in what's playing | `beam tv seek +60`, `beam tv seek 42:00` |
+| Typing into a field the remote's keyboard misses | `beam tv type --adb "text"` (it falls back by itself) |
+| Moonlight straight into the stream | `beam screen` ([wireless screen](wireless-screen.md#android-tv)) |
+| Stopping an app | `beam tv close netflix` |
+
+To turn it on:
+
+1. On the TV, open **Settings > System > About** (on some TVs, *Device Preferences > About*) and press OK on **Android TV OS build** (or *Build*) seven times, until it says you're a developer.
+2. In **Settings > System > Developer options**, turn on **USB debugging**, then **Wireless debugging** if it's there (Android 11 and newer: Google TV Streamer, recent Sony and TCL sets) or **Network debugging** (Android 9 and 10, Nvidia Shield). A Chromecast with Google TV needs only USB debugging.
+3. Run `beam tv adb setup`. With Wireless debugging, choose *Pair device with pairing code* on the TV and type the port and the 6-digit code it shows. Then Beam needs the *connection* port, which is another one: the one after the address under *IP address & Port* on the Wireless debugging screen. It finds it by itself on most networks, and asks when it can't. `beam tv adb pair <pairing port> <code>` does the pairing without questions; if it then says to connect, run `beam tv adb connect <connection port>`. Otherwise Beam connects on port 5555 and the TV asks **Allow USB debugging?**: tick *Always allow from this computer* and choose OK.
+
+It needs `adb`, from Android's platform-tools ([install](install.md#what-you-need)). Beam saves `adb=1` on the TV's line in the config; adb keeps its own key in `~/.android`, and nothing else is stored. `beam tv adb status` checks it, and `beam tv adb off` stops Beam using it (turn it off on the TV too if nothing else needs it: anyone on your network who gets the TV to accept their computer can control it this way).
+
+What to expect:
+
+- **Positions without a length.** Android tells which app plays what and where, but not how long it is, so the remote shows the title and the position, without a seek bar.
+- **Seeking steps.** Android has no command to jump to a time, so `beam tv seek` presses fast-forward or rewind, checks where the app landed, and repeats, a few rounds at most. That's best effort: it gets within a few seconds of a nearby time, but an app that jumps 10 seconds a press can't cross an hour this way, so a long jump may end short; Beam then says where it got to (run it again, or seek in the app). An app that doesn't skip with those keys can't be sought this way, and Beam says so.
+- **App names.** Android only gives app names to programs on the TV, so Beam names the apps it knows (Netflix, Plex, ...) and makes the rest from the package (`com.hbo.hbonow` is "Hbonow"); `beam tv apps` lists both.
+- **Typing over adb** takes plain ASCII; other text goes through the remote's keyboard path.
+- **Notifications** (`notify`) stay LG's: Android TV shows no pop-up for a notification posted from outside an app, and Beam installs nothing on the TV.
+
+### The touchpad on an Android TV
+
+Android TV has no pointer, so in the Remote window (on Omarchy and the Mac) the touchpad moves the focus instead: swipe for arrow keys, click for OK, right-click for Back, and scroll a row at a time. The speed (`[` and `]`) sets how far a swipe goes for each arrow. It needs nothing extra.
 
 ### Media keys
 
@@ -247,8 +281,9 @@ claude mcp add beam -- beam mcp
 | Media servers | `beam library add jellyfin URL` or `beam library add plex URL` once, then `beam library search`, `beam library recent` and `beam cast --library ID` ([more](#from-jellyfin-or-plex)) |
 | Sleep timer | `beam tv off --in 45m` turns the TV off later (`90s`, `45m`, `1h30m`, or a number of minutes), even after the terminal closes; `beam tv off --cancel` stops it ([more](#a-sleep-timer)) |
 | Sound | `beam vol`, `beam mute`: the TV's speaker, or the Sonos linked to it |
-| Seeing the TV | `beam tv shot` saves a screenshot, `beam tv peek` follows the screen in a window (LG) |
-| The wireless screen | `beam screen extend` or `mirror`, `beam screen off` (Linux and LG; [setup](wireless-screen.md#the-tv-as-a-wireless-screen)) |
+| Seeing the TV | `beam tv shot` saves a screenshot, `beam tv peek` follows the screen in a window (LG, and Android TV with [network debugging](#android-tv-network-debugging-adb)) |
+| What's playing | `beam tv playing`, `beam tv seek` (Android TV with network debugging; on LG, YouTube's position shows in the remote) |
+| The wireless screen | `beam screen extend` or `mirror`, `beam screen off` (Linux, and an LG or Android TV; [setup](wireless-screen.md#the-tv-as-a-wireless-screen)) |
 | Scenes | `beam movie` runs `~/.config/beam/scenes/movie`; `beam scenes` lists them |
 | Media keys | `beam mpris` puts the TV in your desktop's media keys and player widget (Linux) |
 | Phones | `beam web` serves a remote page to phones and tablets on your Wi-Fi ([more](#from-your-phone)) |
@@ -292,7 +327,8 @@ beam library search <query> [--json]
                             find movies and episodes there, to play with beam cast --library
 beam library recent [--json]  what was added last; beam library list, remove <name>
 beam screen [on|off|toggle|extend|mirror|audio|headless|status|pair]
-                            the TV as a wireless 4K extra screen, or mirroring this one (Sunshine + Moonlight)
+                            an LG or Android TV as a wireless 4K extra screen, or mirroring
+                            this one (Sunshine + Moonlight)
 beam headless [on|off|toggle]
                             toggle just the virtual Hyprland `TV` monitor
 beam devmode [renew|status|fetch|set <tok>|gui]

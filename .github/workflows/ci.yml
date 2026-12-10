@@ -26,7 +26,7 @@ jobs:
           version: ${{ steps.tools.outputs.uv }}
 
       - name: Shellcheck
-        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/tv-screen install.sh .local/share/bash-completion/completions/beam
+        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/tv-screen scripts/tv-emulator install.sh .local/share/bash-completion/completions/beam
 
       - name: Ruff
         run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/androidtv .local/bin/cast .local/bin/cectv .local/bin/dlna .local/bin/lgtv .local/bin/samsungtv .local/share/beam/ tests/
