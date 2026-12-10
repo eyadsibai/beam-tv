@@ -131,7 +131,8 @@ case "$*" in
     else echo "package:/data/app/~~x==/com.android.vending-y==/base.apk"; fi ;;
   *"resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME")
     printf 'priority=2 preferredOrder=0\ncom.google.android.apps.tv.launcherx/.home.HomeActivity\n' ;;
-  "shell dumpsys activity activities")
+  "shell dumpsys activity activities")  # SETTINGS_IN_FRONT: an app left open, not the home screen
+    [ -n "$SETTINGS_IN_FRONT" ] && echo "  ResumedActivity: ActivityRecord{1 u0 com.android.tv.settings/.MainSettings t9}" && exit 0
     echo "  ResumedActivity: ActivityRecord{1 u0 com.google.android.apps.tv.launcherx/.home.HomeActivity t11}" ;;
   *"resolve-activity --brief -a android.intent.action.VIEW -d 'market://details"*)
     echo "com.android.vending/com.google.android.finsky.Deep" ;;
@@ -227,6 +228,20 @@ class StartTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("the Play Store didn't update itself within 0s", r.stderr)
         self.assertIn("ready", r.stderr)
+
+    def test_starting_again_doesnt_wait_for_the_home_screen(self):
+        # #104 review: a second start, with Settings left open, waited 5 minutes for the home
+        # screen and failed. The boot-only waits are for an emulator this run started.
+        r = self.start('exec "${0%/*}/emulator-stand-in" 600')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        before = len(self.adb_calls())
+        r = self.run_script("start", "--headless", SETTINGS_IN_FRONT="1", VENDING_STALE="1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("ready", r.stderr)
+        again = " | ".join(self.adb_calls()[before:])
+        self.assertNotIn("dumpsys activity activities", again)
+        self.assertNotIn("pm path com.android.vending", again)
+        self.assertIn("pm path com.google.android.tv.remote.service", again)  # still checked
 
     def test_pair_code_seconds_with_a_leading_zero(self):
         r = self.start("exec sleep 60", command=("pair-code", "08"))

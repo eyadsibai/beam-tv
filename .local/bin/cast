@@ -1253,7 +1253,7 @@ class Control(socketserver.StreamRequestHandler):
             return self.reply({"error": "bad request"})
         if cmd == "hello":  # who this service is; answered here, so a busy player can't hold it up
             return self.reply({"ok": True, "script": SCRIPT, "build": BUILD, "pid": os.getpid(),
-                               "state": PLAYER.state})
+                               "state": PLAYER.state, "host": PLAYER.host, "tv": PLAYER.tv})
         if cmd == "status":
             return self.reply({"ok": True, "state": PLAYER.snapshot()})
         if cmd == "watch":
@@ -1427,22 +1427,22 @@ def stop_service(pid):
 
 
 def same_service(s, cmd):
-    """(keep, state): is the service on `s` this install's? `s` is closed. One from another install
+    """(keep, hello): is the service on `s` this install's? `s` is closed. One from another install
     (an upgrade, a moved or deleted checkout) is stopped and keep is False: the caller starts ours.
     While it's playing, only play and add replace it; other commands keep it, with a warning."""
     r = hello(s)
     script = r.get("script") if isinstance(r.get("script"), str) else ""
     if r.get("build") == build_id() and script == SCRIPT:
-        return True, r["state"]
+        return True, r
     why = "its install is gone" if script and not os.path.exists(script) else "it's from another install of cast"
     if r["state"] in ACTIVE:
         if cmd not in ("play", "add"):
             print(f"cast: the background service is out of date ({why}); "
                   "it restarts at the next `cast play` or `cast add`", file=sys.stderr)
-            return True, r["state"]
+            return True, r
         print(f"cast: restarting the background service ({why})", file=sys.stderr)
     stop_service(r["pid"])
-    return False, r["state"]
+    return False, r
 
 
 def start_service():
@@ -1463,16 +1463,17 @@ def start_service():
 
 def reach(start=True, cmd=""):
     """(socket, replaced): a connection to this install's service for `cmd`, started if `start`, or
-    if one from another install was just stopped; then `replaced` is the state that one was in."""
+    if one from another install was just stopped; then `replaced` is what that one said of itself
+    (its state, and the TV it was on when it knew hello), else {}."""
     s = open_socket()
     if s is not None and cmd != "quit":  # quit goes to whichever service it is
-        keep, state = same_service(s, cmd)
+        keep, old = same_service(s, cmd)
         if not keep:
-            return start_service(), state or "unknown"
+            return start_service(), {**old, "state": old["state"] or "unknown"}
         s = open_socket()
     if s is not None:
-        return s, ""
-    return (start_service() if start else None), ""
+        return s, {}
+    return (start_service() if start else None), {}
 
 
 def connect(start=True, cmd=""):
@@ -1494,9 +1495,12 @@ def request(cmd, args=(), opts=None):
     if s is None:
         return {"ok": True, "state": {"state": "idle", "message": "", "index": -1, "title": "", "queue": [],
                                       "position": 0, "duration": 0}}
-    if replaced in ACTIVE and cmd == "add":
-        # The old service was playing: carry on with that video (from where it stopped), then add.
-        send(s, "resume", (), opts)
+    if replaced.get("state") in ACTIVE and cmd == "add":
+        # The old service was playing: carry on with that video (from where it stopped) on the TV it
+        # was on, not the one this add names, then add. A service from before hello didn't say
+        # which; then it's the usual TV.
+        on = {k: replaced[k] for k in ("host", "tv") if isinstance(replaced.get(k), str) and replaced[k]}
+        send(s, "resume", (), on)
         s = connect(cmd=cmd)
     return send(s, cmd, args, opts)
 

@@ -126,13 +126,14 @@ class ServiceFromAnotherInstall(unittest.TestCase):
         return json.dumps({"ok": True, "script": cast.SCRIPT, "build": cast.build_id()})
 
     def other(self, script="/nonexistent/old-install/.local/bin/cast"):
-        return json.dumps({"ok": True, "script": script, "build": "0123456789abcdef"})
+        return json.dumps({"ok": True, "script": script, "build": "0123456789abcdef", "host": "192.0.2.40",
+                           "tv": "living"})
 
     def test_an_old_service_that_doesnt_know_hello_is_replaced(self):
         old = self.serve("old")
         s, replaced, err = self.reach("next")
         self.assertEqual(s, "fresh")
-        self.assertEqual(replaced, "idle")
+        self.assertEqual(replaced["state"], "idle")
         self.assertEqual(old.wait(5), 0)  # it quit when asked
         self.assertEqual(err, "")  # nothing was playing: nothing to say
 
@@ -147,14 +148,14 @@ class ServiceFromAnotherInstall(unittest.TestCase):
         for cmd in ("play", "add", "status", "next"):
             s, replaced, err = self.reach(cmd)
             self.assertNotIn(s, (None, "fresh"), cmd)
-            self.assertEqual((replaced, err), ("", ""), cmd)
+            self.assertEqual((replaced, err), ({}, ""), cmd)
         self.assertIsNone(same.poll())
         self.assertEqual(self.started, [])
 
     def test_a_moved_install_is_replaced_while_idle(self):
         old = self.serve(self.other(), state="stopped")
         s, replaced, _ = self.reach("status")  # even status, which doesn't start one: the queue shows again
-        self.assertEqual((s, replaced), ("fresh", "stopped"))
+        self.assertEqual((s, replaced["state"]), ("fresh", "stopped"))
         self.assertEqual(old.wait(5), 0)
 
     def test_while_playing_only_play_and_add_replace_it(self):
@@ -166,7 +167,8 @@ class ServiceFromAnotherInstall(unittest.TestCase):
             self.assertIn("restarts at the next `cast play`", err)
         self.assertIsNone(playing.poll())
         s, replaced, err = self.reach("play")
-        self.assertEqual((s, replaced), ("fresh", "playing"))
+        self.assertEqual((s, replaced["state"]), ("fresh", "playing"))
+        self.assertEqual((replaced["host"], replaced["tv"]), ("192.0.2.40", "living"))
         self.assertIn("restarting the background service (its install is gone)", err)
         self.assertEqual(playing.wait(5), 0)
 
@@ -180,18 +182,33 @@ class ServiceFromAnotherInstall(unittest.TestCase):
         self.serve(self.other(), state="idle")
         s, replaced, _ = self.reach("quit")
         self.assertNotIn(s, (None, "fresh"))
-        self.assertEqual(replaced, "")
+        self.assertEqual(replaced, {})
 
-    def test_add_after_replacing_a_playing_service_carries_on_first(self):
+    def add_after_replacing(self, old):
         sent = []
 
         def send(s, cmd, args=(), opts=None):
-            sent.append(cmd)
+            sent.append((cmd, opts))
             return {"ok": True}
-        with mock.patch.object(cast, "reach", return_value=("fresh", "playing")), \
+        with mock.patch.object(cast, "reach", return_value=("fresh", old)), \
                 mock.patch.object(cast, "connect", return_value="fresh"), mock.patch.object(cast, "send", send):
-            cast.request("add", ["/v/b.mkv"], {})
-        self.assertEqual(sent, ["resume", "add"])
+            cast.request("add", ["/v/b.mkv"], {"host": "192.0.2.50", "tv": "bedroom"})
+        return sent
+
+    def test_add_after_replacing_a_playing_service_carries_on_first_on_its_own_tv(self):
+        # `beam -t bedroom cast add` while the living room plays: that video goes on in the living
+        # room (#104 review), and only the add names the bedroom
+        sent = self.add_after_replacing({"state": "playing", "host": "192.0.2.40", "tv": "living"})
+        self.assertEqual(sent, [("resume", {"host": "192.0.2.40", "tv": "living"}),
+                                ("add", {"host": "192.0.2.50", "tv": "bedroom"})])
+
+    def test_an_old_service_that_didnt_say_its_tv_resumes_on_the_usual_one(self):
+        sent = self.add_after_replacing({"state": "playing"})  # from before hello: no host
+        self.assertEqual(sent[0], ("resume", {}))
+        self.assertEqual(sent[1][0], "add")
+
+    def test_replacing_an_idle_service_sends_only_the_add(self):
+        self.assertEqual([c for c, _ in self.add_after_replacing({"state": "idle"})], ["add"])
 
     def test_the_build_changes_with_the_files(self):
         d = tempfile.mkdtemp(dir=self.dir)

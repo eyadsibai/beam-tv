@@ -421,8 +421,12 @@ cmd_start() {
     sleep 3
   done
   wait_for 300 "remote service on ports 6466/6467" remote_listening
-  wait_for 300 "the home screen" launcher_up
-  play_store_settled
+  # Only after a boot: an emulator that was already running is past them, and may have an app
+  # in front (the home screen never comes back by itself)
+  if [[ -n $STARTED_PID ]]; then
+    wait_for 300 "the home screen" launcher_up
+    play_store_settled
+  fi
   forward
   say "ready: the Android TV Remote Service $(remote_version) answers on 127.0.0.1:$API_PORT and :$PAIR_PORT"
   config_line
