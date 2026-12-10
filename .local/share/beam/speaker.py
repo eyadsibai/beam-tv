@@ -338,7 +338,8 @@ def musiccast(host, cmd, args, zone="main", port=MUSICCAST_PORT, timeout=TIMEOUT
 # ---------- command line ----------
 
 # The command-line block of the docstring: the indented "python3 speaker.py ..." part
-USAGE = next(part for part in __doc__.split("\n\n") if part.lstrip().startswith("python3 speaker.py"))
+USAGE = next((part for part in (__doc__ or "").split("\n\n") if part.lstrip().startswith("python3 speaker.py")),
+             "    python3 speaker.py KIND HOST [zone=Z] [pid=P] [port=N] COMMAND")  # python -OO drops docstrings
 
 
 def run(kind, host, cmd, args, opts):
