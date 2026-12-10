@@ -265,6 +265,13 @@ _beam_main() {
       local tool=tv-screen
       [[ $sub == tv ]] && tool=$(_beam_tv_tool "$tv" "$sonos")
       [[ -n $tool ]] || return
+      if [[ $sub == tv && $tool != beam_dlna && $words[i+1] == off ]]; then  # the sleep timer
+        if (( n == 2 )); then
+          compadd -- --in --cancel; return
+        elif (( n == 3 )) && [[ $words[i+2] == --in ]]; then
+          compadd 15m 30m 45m 1h 1h30m 2h; return
+        fi
+      fi
       words=($tool ${words[i+1,-1]})
       (( CURRENT -= i - 1 ))
       _beam_tool $tool ;;
