@@ -100,7 +100,9 @@ class SamsungSimTest(unittest.TestCase):
     def test_apps_when_the_tv_wont_list_them(self):
         sim(list_apps=False)
         out = self.tv("apps", check=True, timeout=60).stdout
-        self.assertIn("Internet (browser)", out)  # the built-in list of common ones
+        # The IDs Beam knows (tvapps.py), not the TV's: Spotify isn't installed on the simulator
+        self.assertIn("org.tizen.browser", out)
+        self.assertIn("Spotify", out)
 
     def test_standby_and_wake_on_lan(self):
         self.tv("off", check=True)
