@@ -1777,8 +1777,10 @@ class Control(socketserver.StreamRequestHandler):
         reply = {"done": threading.Event()}
         PLAYER.actions.put((cmd, args, (opts, reply)))
         reply["done"].wait(20)
-        # A copy: the player may still finish this command (and set "done") after the wait
-        out = {k: v for k, v in reply.items() if k != "done"}
+        # A copy (dict() copies at once, while the player may be adding to it): the player may still
+        # finish this command, and set "done", after the wait
+        out = dict(reply)
+        out.pop("done", None)
         out["state"] = PLAYER.snapshot()
         self.reply(out)
 
