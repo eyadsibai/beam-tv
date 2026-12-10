@@ -723,6 +723,47 @@ class RealBeamTests(Scratch):
         self.assertEqual(self.tool_log.read_text().splitlines(),
                          ["bedroom lgtv on", f"bedroom cast play {os.path.realpath(video)}"])
 
+    def test_a_default_tv_that_is_gone_does_not_stop_a_pinned_or_named_tv(self):
+        conf = self.root / "config" / "beam"
+        (conf / "config").write_text('BEAM_TV=gone\nBEAM_TV_living_room="lg 192.0.2.20"\n'
+                                     'BEAM_TV_bedroom="lg 192.0.2.30"\n')
+        (conf / "scenes").mkdir()
+        (conf / "scenes" / "night").write_text("tv off\n")
+        c = self.client("--tv", "bedroom")
+        self.addCleanup(c.close)
+        r = c.call("list_tvs")
+        self.assertFalse(r["isError"], r)
+        self.assertEqual({t["name"] for t in json.loads(r["content"][0]["text"])}, {"living_room", "bedroom"})
+        r = c.call("power_on", {"tv": "bedroom"})
+        self.assertFalse(r["isError"], r)
+        r = c.call("power_on", {"tv": "nope"})
+        self.assertTrue(r["isError"], r)
+        self.assertIn("no TV called 'nope'", r["content"][0]["text"])
+        r = c.call("run_scene", {"name": "night"})
+        self.assertFalse(r["isError"], r)
+        self.assertEqual(self.tool_log.read_text().splitlines(), ["bedroom lgtv on", "bedroom lgtv off"])
+
+    def test_beam_lists_without_picking_a_tv(self):
+        conf = self.root / "config" / "beam"
+        (conf / "config").write_text('BEAM_TV=gone\nBEAM_TV_a="lg 192.0.2.20"\nBEAM_SONOS_arc=192.0.2.40\n')
+        (conf / "scenes").mkdir()
+        (conf / "scenes" / "night").write_text("tv off\n")
+
+        def beam(*args):
+            return subprocess.run([str(self.beam), *args], capture_output=True, text=True, timeout=60,
+                                  env=self.env, check=False)
+        for args in (("tvs", "--json"), ("-t", "gone", "tvs", "--json")):
+            p = beam(*args)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertEqual(json.loads(p.stdout), [{"name": "a", "kind": "lg", "host": "192.0.2.20", "current": False}])
+        p = beam("-t", "a", "tvs", "--json")
+        self.assertTrue(json.loads(p.stdout)[0]["current"])
+        self.assertEqual(beam("scenes").stdout.split(), ["night"])
+        self.assertIn("arc", beam("speakers").stdout)
+        p = beam("status")   # a command that needs the TV still says it's gone
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("no TV called 'gone'", p.stderr)
+
     def test_beam_mcp_help_and_dispatch(self):
         out = subprocess.run([str(self.beam), "mcp", "--help"], capture_output=True, text=True, timeout=60,
                              env=self.env, check=True).stdout

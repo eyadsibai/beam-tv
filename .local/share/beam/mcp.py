@@ -139,10 +139,13 @@ TOOLS = [
                            ["source"]),
      "annotations": hints(open_world=True)},
     # No `tv`: there's one cast queue, whichever TV it plays on, and pause and stop act on it
-    # wherever it is. resume, next and prev play on the current TV, as `beam cast` does.
+    # wherever it is. As in `beam cast`, a queue that's playing or paused stays on its TV;
+    # resume, next and prev start one on the current TV only when it had stopped.
     {"name": "cast_control", "title": "Control the cast",
      "description": "Control the cast queue (there's one, whichever TV it plays on): pause, resume, next, prev, "
-                    "stop, or status (JSON). resume, next and prev play on the current TV.",
+                    "stop, or status (JSON). A queue that's playing or paused stays on its own TV, whichever "
+                    "TV is current; resume, next and prev move it to the current TV only when it had "
+                    "stopped, finished or failed.",
      "inputSchema": {"type": "object", "properties": {
          "action": {"type": "string", "enum": ["pause", "resume", "next", "prev", "stop", "status"]}},
          "required": ["action"], "additionalProperties": False},
@@ -309,8 +312,9 @@ class Beam:
 
     def names(self, args, field, key=None):
         """A lookup (beam tvs --json, beam scenes) for checking arguments. Without the startup
-        pin, so a pinned TV that's gone doesn't stop a call that names one that's there; under
-        the call's key, so a cancel stops it too."""
+        pin, so a pinned TV that's gone doesn't stop a call that names one that's there (beam
+        lists these without picking a TV, so a default that's gone doesn't either); under the
+        call's key, so a cancel stops it too."""
         code, out, _ = self.run([self.beam, *args], 15, key)
         if code != 0:
             return None
