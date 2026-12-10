@@ -205,7 +205,7 @@ beam cast --library jellyfin:5c0e…  # play one (the id from the first column)
 beam cast --folder --library jellyfin:5c0e…   # an episode, then the rest of its season
 ```
 
-`--json` gives each item's `id`, `src` (what `beam cast` and `cast play` take: `library:<name>:<id>`), `title`, `year`, `show`, `season`, `episode`, `duration`, `position` (where you stopped), `subtitles`, `thumb` (a thumbnail Beam saved in `~/.cache/beam/thumbs`), `added` (when it was added to the server, in Unix seconds) and `stream` (the server's direct-play address, without the token). A query that starts with `-` goes after `--`: `beam library search -- -30-`.
+`--json` gives each item's `id`, `src` (what `beam cast` and `cast play` take: `library:<name>:<id>`), `title`, `year`, `show`, `season`, `episode`, `duration`, `position` (where you stopped), `subtitles`, `thumb` (a thumbnail Beam saved in `~/.cache/beam/thumbs`), `added` (when it was added to the server, in Unix seconds) and `stream` (the server's direct-play address, without the token). A query that starts with `-` goes after `--`: `beam library search -- -30-`. With `--stdin`, the query is the first line of stdin instead, kept out of the process list (the Omarchy caster and the Mac app search that way).
 
 When the TV can play the file as it is, it fetches it from the server itself, so seeking is as quick as with a file of your own; anything else, and anything from an `https://` server (TVs' players rarely speak HTTPS) or one added as `localhost`, streams through Beam and is converted as for a link. External subtitles come along. Playing an item again resumes where you stopped in Beam, or else where the server says you stopped (Beam doesn't report your position back to the server). In the Cast window on Omarchy and the Mac, the switch above the search box picks *This computer* or a library (`l` on Omarchy), and the search goes to the server. If the caster was running when you updated Beam to a version with libraries, run `beam cast quit` once, so the new one takes over.
 
@@ -321,6 +321,8 @@ beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [
 beam vol [N|up|down]        volume: the TV's speaker, or the Sonos linked to it
 beam mute | unmute
 beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
+                            (--stdin: one a line on stdin, kept out of beam's and cast's
+                            command lines; ffprobe and ffmpeg still get a file's path)
 beam cast --library <id>... play from a Jellyfin or Plex library (ids from beam library)
 beam seek <secs|H:MM:SS>    jump to a point in what's being cast
 beam videos                 recent videos to cast, as JSON (for the bar widget)

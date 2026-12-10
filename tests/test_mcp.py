@@ -28,8 +28,9 @@ MODERN_META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
 STUB_BEAM = r'''#!{python}
 import json, os, sys
 args = sys.argv[1:]
+logged = args + (["<stdin>", sys.stdin.read()] if "--stdin" in args else [])
 with open(os.environ["STUB_LOG"], "a") as f:
-    f.write(json.dumps(args) + "\n")
+    f.write(json.dumps(logged) + "\n")
 if args[:2] == ["-t", "gone"]:
     print("beam: no TV called 'gone' (known: living_room, bedroom)", file=sys.stderr)
     sys.exit(2)
@@ -349,15 +350,18 @@ class StubBeamTests(Scratch):
             ("type_text", {"text": "dune part two"}, [b, "tv", "type", "dune part two"]),
             ("type_text", {"text": "dune", "enter": True}, [b, "tv", "type", "--enter", "dune"]),
             ("run_scene", {"name": "movie"}, [b, "movie"]),
-            ("cast", {"source": str(video)}, [b, "cast", os.path.realpath(video)]),
-            ("cast", {"source": "https://example.com/v?a=1&b=2"}, [b, "cast", "https://example.com/v?a=1&b=2"]),
+            ("cast", {"source": str(video)}, [b, "cast", "--stdin", "<stdin>", f"{os.path.realpath(video)}\n"]),
+            ("cast", {"source": "https://example.com/v?a=1&b=2"},
+             [b, "cast", "--stdin", "<stdin>", "https://example.com/v?a=1&b=2\n"]),
             ("cast_control", {"action": "pause"}, [b, "cast", "pause"]),
             ("cast_control", {"action": "next"}, [b, "cast", "next"]),
             ("cast_control", {"action": "stop"}, [b, "cast", "stop"]),
             ("cast_control", {"action": "status"}, [b, "cast", "status", "--json"]),
-            ("youtube_search", {"query": "lofi"}, [b, "tv", "ytsearch", "lofi"]),
-            ("youtube_play", {"video": "dQw4w9WgXcQ"}, [b, "tv", "youtube", "dQw4w9WgXcQ"]),
-            ("youtube_play", {"video": "https://youtu.be/dQw4w9WgXcQ"}, [b, "tv", "youtube", "https://youtu.be/dQw4w9WgXcQ"]),
+            # Links, paths and searches go on stdin, never in a command line (any program can read those)
+            ("youtube_search", {"query": "lofi"}, [b, "tv", "ytsearch", "--stdin", "<stdin>", "lofi\n"]),
+            ("youtube_play", {"video": "dQw4w9WgXcQ"}, [b, "tv", "youtube", "--stdin", "<stdin>", "dQw4w9WgXcQ\n"]),
+            ("youtube_play", {"video": "https://youtu.be/dQw4w9WgXcQ"},
+             [b, "tv", "youtube", "--stdin", "<stdin>", "https://youtu.be/dQw4w9WgXcQ\n"]),
         ]
         for name, args, argv in cases:
             with self.subTest(tool=name, args=args):
@@ -460,7 +464,7 @@ class StubBeamTests(Scratch):
                 self.rejected(name, args, says)
         # a link to a regular file is fine: it's cast by the path given
         self.ok("cast", {"source": str(self.root / "link.mkv")})
-        self.assertEqual(self.last_call(), ["cast", os.path.realpath(video)])
+        self.assertEqual(self.last_call(), ["cast", "--stdin", "<stdin>", f"{os.path.realpath(video)}\n"])
 
     def test_only_json_rpc_goes_to_stdout(self):
         self.ok("status")
@@ -521,15 +525,19 @@ class StubBeamTests(Scratch):
         (self.root / "clip.mkv").write_bytes(b"decoy")
         os.symlink(real / "sub", self.root / "media")
         self.ok("cast", {"source": f"{self.root}/media/../clip.mkv"})
-        self.assertEqual(self.last_call(), ["cast", os.path.realpath(real / "clip.mkv")])
+        self.assertEqual(self.last_call(), ["cast", "--stdin", "<stdin>", f"{os.path.realpath(real / 'clip.mkv')}\n"])
         # a link to something that isn't a video is checked as what it points to
         (self.root / "key").write_text("secret")
         os.symlink(self.root / "key", self.root / "key.mkv")
         self.rejected("cast", {"source": str(self.root / "key.mkv")}, "not a video file")
+        # a link to a name with a line break: cast reads one path a line, so it would be two
+        (self.root / "two\nlines.mkv").write_bytes(b"x")
+        os.symlink(self.root / "two\nlines.mkv", self.root / "link.mkv")
+        self.rejected("cast", {"source": str(self.root / "link.mkv")}, "control characters")
 
     def test_a_youtube_id_starting_with_a_dash_goes_as_a_link(self):
         self.ok("youtube_play", {"video": "-dQw4w9WgXc"})
-        self.assertEqual(self.last_call(), ["tv", "youtube", "https://www.youtube.com/watch?v=-dQw4w9WgXc"])
+        self.assertEqual(self.last_call(), ["tv", "youtube", "--stdin", "<stdin>", "https://www.youtube.com/watch?v=-dQw4w9WgXc\n"])
 
     def test_tv_names_list_tvs_returns_are_accepted(self):
         self.ok("status", {"tv": "a" * 65})
@@ -692,7 +700,7 @@ class RealBeamTests(Scratch):
         self.beam = tree / "bin" / "beam"
         self.tool_log = self.root / "tool-calls"
         for tool in TV_TOOLS:
-            self.stub(tool, f'#!/bin/sh\necho "$BEAM_TV {tool} $*" >>"{self.tool_log}"\n')
+            self.stub(tool, f'#!/bin/sh\necho "$BEAM_TV {tool} $* $(cat)" >>"{self.tool_log}"\n')
         conf = self.root / "config" / "beam"
         conf.mkdir(parents=True)
         (conf / "config").write_text('BEAM_TV=living_room\nBEAM_TV_living_room="lg 192.0.2.20"\n'
@@ -721,7 +729,7 @@ class RealBeamTests(Scratch):
         r = c.call("cast", {"source": str(video), "tv": "bedroom"})
         self.assertFalse(r["isError"], r)
         self.assertEqual(self.tool_log.read_text().splitlines(),
-                         ["bedroom lgtv on", f"bedroom cast play {os.path.realpath(video)}"])
+                         ["bedroom lgtv on ", f"bedroom cast play --stdin {os.path.realpath(video)}"])
 
     def test_a_default_tv_that_is_gone_does_not_stop_a_pinned_or_named_tv(self):
         conf = self.root / "config" / "beam"
@@ -741,7 +749,7 @@ class RealBeamTests(Scratch):
         self.assertIn("no TV called 'nope'", r["content"][0]["text"])
         r = c.call("run_scene", {"name": "night"})
         self.assertFalse(r["isError"], r)
-        self.assertEqual(self.tool_log.read_text().splitlines(), ["bedroom lgtv on", "bedroom lgtv off"])
+        self.assertEqual(self.tool_log.read_text().splitlines(), ["bedroom lgtv on ", "bedroom lgtv off "])
 
     def test_beam_lists_without_picking_a_tv(self):
         conf = self.root / "config" / "beam"

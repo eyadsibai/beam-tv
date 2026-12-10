@@ -28,6 +28,8 @@
   lgtv open <url>             open a URL in the TV browser
   lgtv youtube <url|id>       play a video in the YouTube app (as the phone's cast button does)
   lgtv ytsearch <query>       search YouTube; one JSON line per video (id, title, channel, ...)
+                              open, youtube and ytsearch take --stdin instead: the link or search
+                              on stdin's first line, kept out of the process list
   lgtv notify <message>       show a toast on the TV
   lgtv shot [file|-]          save a screenshot of the TV (PNG, or JPEG for a .jpg file; default
                               ~/Pictures/tv-<time>.png, - writes a PNG to stdout, e.g. lgtv shot - | wl-copy)
@@ -669,10 +671,9 @@ async def cmd_foreground(tv, args):
 
 
 async def cmd_open(tv, args):
-    if len(args) != 1:
-        die("usage: lgtv open <url>")
+    target = value_arg(args, "usage: lgtv open <url> | --stdin")
     before = await foreground_or_blank(tv)
-    r = await tv.call("ssap://system.launcher/open", {"target": args[0]})
+    r = await tv.call("ssap://system.launcher/open", {"target": target})
     note_launch(r.get("id"), before)   # the browser, usually
 
 
@@ -683,10 +684,16 @@ def youtube_id(s):
         die(str(e))
 
 
+def value_arg(args, usage, join=False):
+    """The link or search a command takes: from its arguments, or from stdin with --stdin."""
+    try:
+        return tvcommon.arg_or_stdin(args, usage, join=join)
+    except ValueError as e:
+        die(str(e))
+
+
 def cmd_youtube(args):
-    if len(args) != 1:
-        die("usage: lgtv youtube <url|id>")
-    vid = youtube_id(args[0])
+    vid = youtube_id(value_arg(args, "usage: lgtv youtube <url|id> | --stdin"))
     host = tv_host()
     before = ""
     try:
@@ -726,10 +733,9 @@ def wake_for_youtube(host, wait=60):
 
 
 def cmd_ytsearch(args):
-    if not args:
-        die("usage: lgtv ytsearch <query>")
+    query = value_arg(args, "usage: lgtv ytsearch <query> | --stdin", join=True)
     try:
-        tvcommon.print_youtube_search(" ".join(args))
+        tvcommon.print_youtube_search(query)
     except RuntimeError as e:
         die(str(e))
 

@@ -55,6 +55,15 @@ took = Date().timeIntervalSince(start)
 check(r.status == 124 && took < 6, "sh with a background sleep, timeout 2: 124 in \(String(format: "%.1f", took))s (got \(r.status))")
 check(await eventually(5) { !running("sleep 6121") }, "the background sleep is killed with it")
 
+// input: on stdin, never in the arguments
+r = await Shell.run("sh", ["-c", "read -r line; printf '%s|' \"$line\"; ps -o args= -p $$"],
+                    input: "https://example.com/v?token=s3cret\n")
+check(r.status == 0 && r.out.hasPrefix("https://example.com/v?token=s3cret|"), "input arrives on stdin (got \(r.out.debugDescription))")
+check(!(r.out.split(separator: "|", maxSplits: 1).last ?? "").contains("s3cret"), "input isn't in the command's arguments (got \(r.out.debugDescription))")
+
+r = await Shell.run("cat", [], timeout: 5, input: String(repeating: "x", count: 200_000))
+check(r.status == 0 && r.out.count == 200_000, "a large input is written whole, and stdin then closed (got \(r.status), \(r.out.count))")
+
 // LineProcess
 final class Seen {
     var lines: [String] = []
@@ -81,6 +90,15 @@ do {
     p.end()
     check(await eventually(5) { seen.exit != nil }, "left behind: onExit comes after end()")
     check(await eventually(5) { !running("sleep 6122") }, "left behind: end() kills the sleep")
+    withExtendedLifetime(p) {}
+}
+
+do {
+    let seen = Seen()
+    let p = LineProcess(onLine: { seen.lines.append($0) }, onExit: { seen.exit = ($0, $1) })
+    p.start("sh", ["-c", "while read -r l; do echo \"got $l\"; done; echo end"], input: "one\ntwo\n")
+    check(await eventually(5) { seen.exit != nil }, "LineProcess input: stdin is closed after it, so the command ends")
+    check(seen.lines == ["got one", "got two", "end"], "LineProcess input: its lines (got \(seen.lines))")
     withExtendedLifetime(p) {}
 }
 
