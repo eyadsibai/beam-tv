@@ -270,7 +270,7 @@ Panel {
             textFormat: Text.PlainText
             visible: text !== ""
             width: parent.width
-            text: media.lastError !== "" ? media.lastError : media.actionStatus
+            text: media.lastError !== "" ? media.lastError : media.actionStatus || media.youtubeStatus
             color: media.lastError !== "" ? root.urgent : root.dim
             font.family: root.fontFamily
             font.pixelSize: Style.font.bodySmall

@@ -96,7 +96,8 @@ async function load() {
     o.selected = !!t.current;
     $("tv").append(o);
   }
-  if (tvs.length > 1) {  // a broadcast: the link on every TV at once
+  // A broadcast: the link on every TV at once (two or more that take a video: not HDMI-CEC)
+  if (tvs.filter((t) => t.kind !== "cec").length > 1 && !(j.data && j.data.pinned)) {
     const o = document.createElement("option");
     o.value = "*all";
     o.textContent = "All TVs at once";

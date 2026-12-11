@@ -81,6 +81,9 @@ final class Caster: ObservableObject {
         guard broadcasting else { return [] }
         return Set(castTo) == Set(castable) ? ["--all"] : ["--to", castTo.joined(separator: ",")]
     }
+    @Published var ytStatus = ""            // a YouTube link starting on the TV
+    private var youtube: LineProcess?
+    private var ytRun = 0
     /// Jellyfin and Plex libraries (`beam library`): their names, the one shown ("" for this
     /// Mac's videos), and what it last answered
     @Published var libraries: [String] = []
@@ -231,6 +234,31 @@ final class Caster: ObservableObject {
         command(args + ["--stdin"], input: targets.joined(separator: "\n") + "\n")
     }
 
+    /// A YouTube link: the video plays in the TV's YouTube app (on stdin, never in the
+    /// arguments). How it goes shows in ytStatus: the TV turning on, "pick an account". A newer
+    /// one stops it, and its end is then ignored, so it can't overwrite the newer one's status.
+    func playYouTube(_ link: String) {
+        error = ""
+        ytStatus = "Starting it on the TV…"
+        ytRun += 1
+        let run = ytRun
+        let p = LineProcess(onLine: { [weak self] line in
+            guard let self, run == self.ytRun else { return }
+            if line.contains("turning it on") {
+                self.ytStatus = "The TV is off: turning it on, then starting the video…"
+            } else if line.contains("who's watching") {
+                self.ytStatus = "Waiting for YouTube on the TV: if it asks who's watching, pick an account"
+            }
+        }, onExit: { [weak self] code, reason in
+            guard let self, run == self.ytRun else { return }
+            self.ytStatus = ""
+            if code != 0 { self.error = reason.isEmpty ? "Couldn't start the video" : reason }
+        })
+        youtube?.stop()
+        youtube = p
+        p.start("beam", ["tv", "youtube", "--stdin"], input: link + "\n")
+    }
+
     func play(_ video: Video, folder: Bool = false) {
         cast((folder && !broadcasting ? ["play", "--folder"] : ["play"]) + broadcastArgs, [video.path])
     }
@@ -244,13 +272,13 @@ final class Caster: ObservableObject {
 
     func openFiles() {
         let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = true
-        panel.message = "Choose videos to play on the TV"
+        // A broadcast plays one video: the panel picks one file, not a folder
+        panel.allowsMultipleSelection = !broadcasting
+        panel.canChooseDirectories = !broadcasting
+        panel.message = broadcasting ? "Choose a video to play on the TVs picked" : "Choose videos to play on the TV"
         bringForward()
         if panel.runModal() == .OK {
-            let paths = panel.urls.map(\.path)
-            cast(["play"] + broadcastArgs, broadcasting ? Array(paths.prefix(1)) : paths)
+            cast(["play"] + broadcastArgs, panel.urls.map(\.path))
         }
     }
 

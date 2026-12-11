@@ -27,6 +27,7 @@ class FakeRun:
     def __init__(self):
         self.calls = []
         self.inputs = []                # what each call got on stdin (None: nothing)
+        self.timeouts = []
         self.current = "living_room"   # what `beam status` says is current (both are LGs)
         self.status_out = None          # replaces beam status's output when set
         self.tvs_out = None             # replaces beam tvs's output when set
@@ -38,6 +39,7 @@ class FakeRun:
     def __call__(self, argv, **kw):
         self.calls.append(argv)
         self.inputs.append(kw.get("input"))
+        self.timeouts.append(kw.get("timeout"))
         out = ""
         if argv[-2:] == ["status", "--json"] and argv[0] == "beam":
             out = self.status_out if self.status_out is not None else json.dumps(
@@ -77,8 +79,8 @@ class ActionTests(unittest.TestCase):
             ("volume", {"mute": True}, ["beam", "mute"]),
             ("volume", {"mute": False}, ["beam", "unmute"]),
             ("app", {"app": "amazon"}, ["beam", "tv", "app", "amazon"]),
-            ("type", {"text": "dune", "enter": True}, ["beam", "tv", "type", "--enter", "dune"]),
-            ("type", {"text": "-x"}, ["beam", "tv", "type", "-x"]),
+            ("type", {"text": "dune", "enter": True}, ["beam", "tv", "type", "--enter", "--stdin"]),
+            ("type", {"text": "-x"}, ["beam", "tv", "type", "--stdin"]),
             ("youtube", {"id": "dQw4w9WgXcQ"}, ["beam", "tv", "youtube", "--stdin"]),
             ("link", {"url": "https://example.com/v"}, ["beam", "cast", "--stdin"]),
             ("cast", {"cmd": "next"}, ["cast", "next"]),
@@ -95,7 +97,8 @@ class ActionTests(unittest.TestCase):
         # Any program on the computer can read a command line; a link may carry a token.
         cases = [("link", {"url": "https://example.com/v?token=s3cret"}, "https://example.com/v?token=s3cret\n"),
                  ("search", {"q": "s3cret search"}, "s3cret search\n"),
-                 ("youtube", {"id": "dQw4w9WgXcQ"}, "dQw4w9WgXcQ\n")]
+                 ("youtube", {"id": "dQw4w9WgXcQ"}, "dQw4w9WgXcQ\n"),
+                 ("type", {"text": "s3cret words"}, "s3cret words\n")]
         for action, body, sent in cases:
             with self.subTest(action=action):
                 self.beam.act(action, body)
@@ -116,6 +119,89 @@ class ActionTests(unittest.TestCase):
             self.beam.send({"url": "https://example.com/v", "all": True, "mode": "queue"})
         self.assertTrue(self.beam.act("cast", {"cmd": "resync"})[0])  # the group's "line them up"
         self.assertEqual(self.last(), ["cast", "resync"])
+        before = len(self.run.calls)
+        for body in ({"url": "https://example.com/v", "all": "yes"}, {"url": "https://example.com/v", "all": 1},
+                     {"url": "https://example.com/v", "all": True, "tv": "bedroom"}):
+            with self.subTest(body=body):
+                with self.assertRaises(web.BadRequest):
+                    self.beam.send(body)
+                with self.assertRaises(web.BadRequest):
+                    self.beam.act("link", body)
+        self.assertEqual(len(self.run.calls), before)
+
+    def test_a_youtube_link_plays_in_the_tvs_youtube_app(self):
+        # Cast through yt-dlp it plays, but without the app's account, captions and controls.
+        # The whole link goes, on stdin: its start time (t=) comes along
+        for url in ("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1&token=s3cret", " https://youtu.be/dQw4w9WgXcQ\n",
+                    "HTTPS://M.YOUTUBE.COM/shorts/dQw4w9WgXcQ"):
+            with self.subTest(url=url):
+                ok, _, _ = self.beam.act("link", {"url": url})
+                self.assertTrue(ok)
+                self.assertEqual(self.last(), ["beam", "tv", "youtube", "--stdin"])
+                self.assertEqual(self.run.inputs[-1], url.strip() + "\n")
+                # Waking an off TV (60 s) and waiting for its app (90 s) fit in it
+                self.assertGreater(self.run.timeouts[-1], 150)
+        ok, _, _ = self.beam.act("link", {"url": "https://vimeo.com/1?token=s3cret"})
+        self.assertEqual((self.last(), self.run.inputs[-1]), (["beam", "cast", "--stdin"], "https://vimeo.com/1?token=s3cret\n"))
+
+    def test_a_youtube_link_with_no_video_says_so_and_runs_nothing(self):
+        self.beam.act("status", {})
+        for url, why in (("https://www.youtube.com/playlist?list=PLs3cret", "playlist"),
+                         ("https://www.youtube.com/@s3cret", "channel")):
+            with self.subTest(url=url):
+                before = len(self.run.calls)
+                ok, msg, _ = self.beam.act("link", {"url": url})
+                self.assertFalse(ok)
+                self.assertIn(why, msg)
+                self.assertNotIn("s3cret", msg)
+                self.assertEqual(len(self.run.calls), before)
+
+    def test_a_youtube_link_with_no_video_is_refused_on_a_tv_that_only_takes_casting_too(self):
+        self.run.status_out = json.dumps({"tv": {"id": "box", "backend": "dlna"}, "tvs": [], "scenes": []})
+        self.beam.act("status", {})
+        for url in ("https://www.youtube.com/playlist?list=PLs3cret", "https://www.youtube.com/embed/videoseries?list=PLx",
+                    "https://www.youtube.com/@s3cret?dev=abcdefghijk"):
+            with self.subTest(url=url):
+                before = len(self.run.calls)
+                ok, msg, _ = self.beam.act("link", {"url": url})
+                self.assertFalse(ok)
+                self.assertNotIn("s3cret", msg)
+                self.assertEqual(len(self.run.calls), before)
+
+    def test_a_link_is_never_typed_into_the_tv(self):
+        # It would land in the TV's search history: Play link plays it instead
+        before = len(self.run.calls)
+        with self.assertRaises(web.BadRequest):
+            self.beam.act("type", {"text": "https://example.com/v?token=s3cret"})
+        self.assertEqual(len(self.run.calls), before)
+
+    def test_a_tv_that_only_takes_casting_gets_a_youtube_link_cast(self):
+        self.run.status_out = json.dumps({"tv": {"id": "box", "backend": "dlna"}, "tvs": [], "scenes": []})
+        self.beam.act("status", {})
+        self.beam.act("link", {"url": "https://youtu.be/dQw4w9WgXcQ"})
+        self.assertEqual(self.last(), ["beam", "cast", "--stdin"])
+
+    def test_a_link_searched_for_plays(self):
+        # yt-dlp would search for the words of the link and find junk
+        ok, _, results = self.beam.act("search", {"q": "https://youtu.be/dQw4w9WgXcQ"})
+        self.assertTrue(ok)
+        self.assertEqual(results, [])
+        self.assertEqual(self.last(), ["beam", "tv", "youtube", "--stdin"])
+        self.assertFalse(any("ytsearch" in c for c in self.run.calls))
+
+    def test_the_page_plays_a_link_from_either_button(self):
+        page = (ROOT / ".local" / "share" / "beam" / "web.html").read_text()
+        search = page[page.index("async function search()"):]
+        self.assertIn("if (isLink(q)) { castLink(); return; }", search[:search.index("\n}")])
+        self.assertIn('const isLink = (t) => linkKind(t) !== "";', page)
+        type_text = page[page.index("async function typeText("):]
+        self.assertIn("if (isLink(text)) { castLink(); return; }", type_text[:type_text.index("\n}")])
+        # The Type button hides for a link; the toasts follow what the link does on this TV
+        self.assertIn("$(\"do-type\").hidden = !canType || link;", page)
+        cast_link = page[page.index("async function castLink()"):]
+        cast_link = cast_link[:cast_link.index("\n}")]
+        self.assertIn('if (linkKind(url) !== "youtubeNoVideo") toast(', cast_link)
+        self.assertIn("opensApp(url)", cast_link)
 
     def test_bad_arguments_are_refused_and_run_nothing(self):
         cases = [

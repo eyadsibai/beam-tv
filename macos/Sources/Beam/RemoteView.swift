@@ -44,12 +44,14 @@ struct RemoteView: View {
         .background(KeyMonitor(handle: handleKey))
         .onAppear {
             session.start()
+            session.tvKind = store.tvKind
             store.watching += 1
             store.refreshApps(force: true)   // picks up a changed BEAM_APPS
             // Keys work the remote until the box is clicked, not the box that macOS focuses first
             DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil); typing = false }
         }
         .onDisappear { session.stop(); store.watching -= 1 }
+        .onChange(of: store.tvKind) { kind in session.tvKind = kind }
     }
 
     // MARK: sections
@@ -103,18 +105,18 @@ struct RemoteView: View {
     }
 
     private var typeBox: some View {
-        TextField("Search YouTube, or type on the TV", text: $typed)
+        TextField("Search YouTube, type on the TV, or paste a link", text: $typed)
             .textFieldStyle(.roundedBorder)
             .focused($typing)
             .onChange(of: typed) { value in
-                if session.tvKeyboard { session.syncText(value) }
+                // A link plays on Return: it isn't typed on the TV (what was is taken back)
+                if session.tvKeyboard { session.syncText(PastedLink.kind(value) == .notLink ? value : "") }
             }
             .onSubmit {
-                if session.tvKeyboard {
+                if PastedLink.kind(typed) != .notLink {
+                    session.playLink(typed)
+                } else if session.tvKeyboard {
                     session.send("enter")
-                } else if typed.hasPrefix("http") {
-                    // On stdin, never in the arguments: a link may carry a token
-                    Shell.fire("cast", ["play", "--stdin"], input: typed + "\n")
                 } else {
                     session.searchYouTube(typed)
                 }

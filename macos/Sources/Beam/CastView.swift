@@ -20,7 +20,8 @@ struct CastView: View {
         }
     }
 
-    private var isLink: Bool { query.hasPrefix("http://") || query.hasPrefix("https://") }
+    private var link: PastedLink { PastedLink.kind(query) }
+    private var isLink: Bool { link != .notLink }
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespaces) }
     /// The library's answer is for what's in the search box now
     private var libCurrent: Bool { caster.libQuery == trimmedQuery }
@@ -79,7 +80,12 @@ struct CastView: View {
                           text: $query)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit {
-                        if isLink { caster.playLink(query); query = "" }
+                        if link == .youtubeNoVideo { caster.error = PastedLink.noVideo(trimmedQuery) }
+                        else if link == .youtube && !caster.broadcasting && PastedLink.hasYouTubeApp(store.tvKind) {
+                            // A YouTube video plays in the TV's YouTube app, as from the remote
+                            caster.playYouTube(trimmedQuery); query = ""
+                        }
+                        else if isLink { caster.playLink(trimmedQuery); query = "" }
                         else if !caster.source.isEmpty && (caster.libBusy || !libCurrent || !caster.libError.isEmpty) {
                             // the list is for another query, or the search failed: search (again), play nothing yet
                             caster.searchLibrary(query)
@@ -88,6 +94,9 @@ struct CastView: View {
                     }
                 Button { caster.openFiles() } label: { Image(systemName: "folder") }
                     .help("Play files from Finder")
+            }
+            if !caster.ytStatus.isEmpty {   // a YouTube link starting: the TV waking, "pick an account"
+                Text(caster.ytStatus).font(.callout).foregroundStyle(.secondary)
             }
             if !caster.source.isEmpty && matches.isEmpty && !isLink {
                 Text(caster.libBusy || !libCurrent ? "Asking \(caster.source)…"

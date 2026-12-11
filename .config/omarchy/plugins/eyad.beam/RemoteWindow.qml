@@ -134,10 +134,23 @@ FloatingWindow {
   readonly property bool tvUp: connected && !tvOff
   function togglePower() { if (tvUp) svc.setTvPower(false); else wakeTv() }
 
-  // A pasted link plays on the TV instead of being typed into it.
+  // A pasted link plays on the TV instead of being typed into it or searched for, from
+  // either box: a YouTube video in the TV's YouTube app, any other link cast (yt-dlp).
   readonly property string typed: typeBox.text.trim()
-  readonly property bool typedIsLink: /^https?:\/\/\S+$/i.test(typed)
-  readonly property bool typedIsYouTube: typedIsLink && /(youtube\.com|youtu\.be)\//i.test(typed)
+  readonly property string typedLink: linkKind(typed)
+  readonly property bool typedIsLink: typedLink !== ""
+  readonly property bool typedIsYouTube: typedLink === "youtube" || typedLink === "youtubeNoVideo"
+  readonly property string castQuery: videoSearch.text.trim()
+  readonly property string castLink: linkKind(castQuery)
+  // What a box holds: "" (not a link), "web", "youtube" or "youtubeNoVideo" (Service.linkKind)
+  function linkKind(text) { return svc.linkKind(text) }
+  // The TV's YouTube app, where it has one: a TV that only takes casting gets the link cast
+  readonly property bool hasYouTubeApp: ["dlna", "cec"].indexOf(String(svc.tv.backend || "")) < 0
+  function linkHint(kind, text) {
+    return kind === "youtubeNoVideo" ? "󰗃  " + svc.youTubeNoVideoMessage(text)
+         : kind === "youtube" && hasYouTubeApp ? "󰗃  " + strings.t("remote.link.youtube")
+         : "󰌹  " + strings.t("remote.link.other")
+  }
 
   function run(args) { Quickshell.execDetached(args) }
   // Saves a screenshot of the TV to ~/Pictures, copies it, and says where it went
@@ -151,10 +164,27 @@ FloatingWindow {
   }
   function playLink(add) {
     if (!typedIsLink) return
-    if (typedIsYouTube && !add) startYouTube(typed, strings.t("remote.yt.startingLink"))
-    else svc.castInput([add ? "add" : "play"], [typed])
+    playLinkText(typed, add)
     sentText = ""
     typeBox.text = ""
+  }
+  // The cast search's box: a link pasted there plays too, rather than matching no video
+  function playCastLink(add) {
+    if (castLink === "") return
+    playLinkText(castQuery, add)
+    videoSearch.text = ""
+  }
+  function playLinkText(link, add) {
+    var kind = linkKind(link)
+    if (kind === "youtubeNoVideo") {
+      ytFailed = true
+      ytStatus = svc.youTubeNoVideoMessage(link)
+      ytStatusClear.restart()
+    } else if (kind === "youtube" && !add && hasYouTubeApp) {
+      startYouTube(link, strings.t("remote.yt.startingLink"))
+    } else if (kind !== "") {
+      svc.castInput([add ? "add" : "play"], [link])
+    }
   }
 
   // YouTube draws its own letter grid, which typing can't reach, so search from
@@ -167,6 +197,8 @@ FloatingWindow {
   readonly property bool ytShown: ytQuery !== ""
 
   function searchYouTube(q) {
+    // A link isn't searched for (yt-dlp would find junk): it plays
+    if (linkKind(q) !== "") { playLinkText(String(q).trim(), false); leaveTextBox(); return }
     ytSearch.running = false
     ytQuery = q
     ytResults = []
@@ -219,8 +251,9 @@ FloatingWindow {
     if (next) startProc(proc, next)
     return true
   }
-  // Outside the results the line is only news: let it go once it's old
-  Timer { id: ytStatusClear; interval: win.ytFailed ? 20000 : 5000; onTriggered: if (!win.ytShown) win.ytStatus = "" }
+  // Outside the results the line is only news: let it go once it's old. Why something
+  // failed stays a minute, to be read.
+  Timer { id: ytStatusClear; interval: win.ytFailed ? 60000 : 5000; onTriggered: if (!win.ytShown) win.ytStatus = "" }
   // Focusing the scope alone would hand focus straight back to a text box,
   // its remembered focus child.
   function leaveTextBox() {
@@ -252,6 +285,7 @@ FloatingWindow {
 
   // Videos matching the cast search, newest first. Every word must appear in the name or folder.
   readonly property var videoMatches: {
+    if (castLink !== "") return []   // a link: it plays (the row under the box)
     var words = videoSearch.text.toLowerCase().split(/\s+/).filter(function(w) { return w !== "" })
     var out = []
     var all = svc.videos || []
@@ -742,12 +776,15 @@ FloatingWindow {
               textFormat: Text.PlainText
               Layout.fillWidth: true
               elide: Text.ElideRight
-              text: win.typedIsYouTube ? "󰗃  " + strings.t("remote.link.youtube") : "󰌹  " + strings.t("remote.link.other")
+              text: win.linkHint(win.typedLink, win.typed)
+              wrapMode: Text.Wrap
+              maximumLineCount: 2
               color: win.foreground
               font.family: win.fontFamily
               font.pixelSize: Style.font.caption
             }
             Button {
+              visible: win.typedLink !== "youtubeNoVideo"
               text: strings.t("remote.link.play")
               iconText: "󰐊"
               bordered: true
@@ -756,7 +793,7 @@ FloatingWindow {
               onClicked: win.playLink(false)
             }
             Button {
-              visible: !win.typedIsYouTube
+              visible: !win.typedIsYouTube || !win.hasYouTubeApp && win.typedLink === "youtube"
               text: strings.t("remote.link.queue")
               iconText: "󰐕"
               bordered: true
@@ -1376,7 +1413,57 @@ FloatingWindow {
                 event.accepted = true
               }
             }
-            onAccepted: if (win.videoMatches.length > 0) win.svc.cast(win.videoMatches[0].path)
+            onAccepted: {
+              if (win.castLink !== "") win.playCastLink(false)
+              else if (win.videoMatches.length > 0) win.svc.cast(win.videoMatches[0].path)
+            }
+          }
+
+          // A pasted link: what Enter does with it
+          RowLayout {
+            visible: win.castLink !== ""
+            Layout.fillWidth: true
+            spacing: Style.space(8)
+            Text {
+              textFormat: Text.PlainText
+              Layout.fillWidth: true
+              elide: Text.ElideRight
+              wrapMode: Text.Wrap
+              maximumLineCount: 2
+              text: win.linkHint(win.castLink, win.castQuery)
+              color: win.foreground
+              font.family: win.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+            Button {
+              visible: win.castLink !== "youtubeNoVideo"
+              text: strings.t("remote.link.play")
+              iconText: "󰐊"
+              bordered: true
+              foreground: win.foreground
+              fontFamily: win.fontFamily
+              onClicked: win.playCastLink(false)
+            }
+            Button {
+              visible: win.castLink === "web" || win.castLink === "youtube" && !win.hasYouTubeApp
+              text: strings.t("remote.link.queue")
+              iconText: "󰐕"
+              bordered: true
+              foreground: win.foreground
+              fontFamily: win.fontFamily
+              onClicked: win.playCastLink(true)
+            }
+          }
+          // How a link played from here is getting on, or why it didn't
+          Text {
+            visible: win.castLink === "" && !win.ytShown && win.ytStatus !== ""
+            textFormat: Text.PlainText
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: "󰗃  " + win.ytStatus
+            color: win.ytFailed ? win.urgent : win.accent
+            font.family: win.fontFamily
+            font.pixelSize: Style.font.caption
           }
 
           ListView {
@@ -1402,7 +1489,7 @@ FloatingWindow {
           }
           Text {
             textFormat: Text.PlainText
-            visible: videoSearch.text !== "" && win.videoMatches.length === 0
+            visible: videoSearch.text !== "" && win.castLink === "" && win.videoMatches.length === 0
             Layout.fillWidth: true
             text: strings.t("remote.cast.noMatch")
             color: win.dim
