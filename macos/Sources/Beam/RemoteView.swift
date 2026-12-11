@@ -102,7 +102,29 @@ struct RemoteView: View {
         }
     }
 
+    /// An LG TV's YouTube app takes a search to show on the TV itself.
+    private var canSearchOnTV: Bool {
+        store.tvKind == "lg" && !session.tvKeyboard && !typed.trimmingCharacters(in: .whitespaces).isEmpty
+            && !typed.hasPrefix("http")
+    }
+
     private var typeBox: some View {
+        HStack(spacing: 6) {
+            typeField
+            if canSearchOnTV {
+                Button {
+                    session.searchYouTubeOnTV(typed)
+                    typed = ""
+                    session.resetText()
+                    typing = false   // the arrows go to the TV, to pick a result
+                } label: { Label("Search on TV", systemImage: "tv") }
+                    .keyboardShortcut(.return, modifiers: .shift)
+                    .help("Show the YouTube results on the TV, to pick with the arrows (Shift-Return)")
+            }
+        }
+    }
+
+    private var typeField: some View {
         TextField("Search YouTube, or type on the TV", text: $typed)
             .textFieldStyle(.roundedBorder)
             .focused($typing)

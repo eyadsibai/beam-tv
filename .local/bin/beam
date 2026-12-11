@@ -21,6 +21,11 @@
 #   beam tv off --in <time>     a sleep timer: turn the TV off in 90s, 45m, 1h30m or N minutes,
 #                               even after the terminal closes (a new one replaces it)
 #   beam tv off --cancel        stop the TV's sleep timer
+#   beam youtube <url|id>       play a YouTube video on the TV (--stdin: the link on stdin)
+#   beam youtube search [--on-tv] <query>
+#                               search YouTube: one JSON line per video, or with --on-tv, in the
+#                               TV's own YouTube app, its results filling the screen to pick with
+#                               the arrows (LG); --stdin takes the search from stdin
 #   beam apps [--json] [--refresh]
 #                               your favourite apps (BEAM_APPS) and which of them this TV can open
 #   beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
@@ -85,7 +90,7 @@ fi
 
 # beam's own commands: a word that's one of these never names a TV (beam <tv> <command>)
 is_command() {
-  [[ $1 == @(|-h|--help|help|setup|discover|tvs|speakers|scenes|use|link|forget|status|tv|on|off|apps|sonos|vol|volume|mute|unmute|cast|seek|videos|library|gui|screen|headless|devmode|wait-tv|firewall|mpris|menu|web|doctor|mcp) ]]
+  [[ $1 == @(|-h|--help|help|setup|discover|tvs|speakers|scenes|use|link|forget|status|tv|on|off|apps|sonos|vol|volume|mute|unmute|cast|seek|videos|library|gui|screen|headless|devmode|wait-tv|firewall|mpris|menu|web|doctor|mcp|youtube) ]]
 }
 SELF="$(readlink -f "$0")"
 SHARE="${SELF%/*}/../share/beam"
@@ -296,6 +301,35 @@ sleep_timer() {
 }
 
 usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; }
+
+# beam youtube: a video on the TV, or a search, here or on the TV's own screen. The search
+# goes to the TV's tool on stdin, never in its arguments.
+youtube() {
+  if [[ ${1:-} != search ]]; then "$TV" youtube "$@"; return; fi
+  shift
+  local usage="usage: beam youtube search [--on-tv] <query> | --stdin" on_tv="" from_stdin="" q
+  local words=()
+  for a; do
+    case "$a" in
+      --on-tv) on_tv=1 ;;
+      --stdin) from_stdin=1 ;;
+      *) words+=("$a") ;;
+    esac
+  done
+  if [[ -n $from_stdin ]]; then
+    ((${#words[@]} == 0)) || die "$usage"
+    IFS= read -r q || true
+  else
+    q="${words[*]}"
+  fi
+  [[ -n ${q//[[:space:]]/} ]] || die "$usage"
+  if [[ -n $on_tv ]]; then
+    [[ $TV == lgtv ]] || { echo "beam: YouTube search on the TV isn't supported for ${BEAM_TV_KIND:-?} TVs (LG only); without --on-tv it lists the results here" >&2; exit 2; }
+    printf '%s\n' "$q" | "$TV" ytsearch --on-tv --stdin
+  else
+    printf '%s\n' "$q" | "$TV" ytsearch --stdin
+  fi
+}
 
 wait_tv() {
   local secs="${1:-40}" end=$((SECONDS + ${1:-40}))
@@ -943,6 +977,8 @@ main() {
     headless) tv-screen headless "$@" ;;
     devmode) devmode "$@" ;;
     wait-tv) wait_tv "$@" ;;
+    youtube) [[ -n $BEAM_TV ]] || die "no TV set up yet; run: beam setup"
+             youtube "$@" ;;
     firewall) [[ ${1:-add} == @(add|remove) ]] || die "usage: beam firewall [remove]"; firewall "${1:-add}" ;;
     mpris)   [[ $OSTYPE == linux* ]] || die "beam mpris needs Linux (MPRIS is a D-Bus interface)"
              exec uv run -q --script "$SHARE/mpris.py" "$@" ;;

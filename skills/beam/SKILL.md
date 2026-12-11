@@ -46,8 +46,9 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 | Type into a search box on the TV | `beam tv type --enter "the query"` (LG and Android TV) |
 | Play a YouTube video | `beam tv youtube <url-or-id>` |
 | Find a YouTube video | `beam tv ytsearch "query"`: one JSON line per result; pick one, then `beam tv youtube <id>` |
+| Show YouTube's results on the TV itself, for the user to pick with the remote | `beam youtube search --on-tv "query"` (LG only; other kinds exit 2 saying so). The TV's YouTube app opens its results page; `beam tv key DOWN`, `RIGHT`, `ENTER` move and pick |
 | Play a file, folder or link | `beam cast FILE-DIR-OR-URL...` (links go through yt-dlp) |
-| A link with a token in it (`?token=`, `?sig=`, a signed address) | Pipe it instead, so it stays out of the process list: `printf '%s\n' "$URL" \| beam cast --stdin`; `beam tv youtube --stdin` and `beam tv ytsearch --stdin` read one line the same way |
+| A link with a token in it (`?token=`, `?sig=`, a signed address) | Pipe it instead, so it stays out of the process list: `printf '%s\n' "$URL" \| beam cast --stdin`; `beam tv youtube --stdin`, `beam tv ytsearch --stdin` and `beam youtube search --on-tv --stdin` read one line the same way |
 | Play a movie or show from Jellyfin or Plex | `beam library search "title" --json`, pick an item, then `beam cast --library ID` (`--folder` too: the rest of that season). `beam library recent --json` lists what's new; `beam library list --json` the servers set up |
 | Pause / seek / next in what's cast | `beam cast pause`, `beam cast resume`, `beam seek 1:02:30`, `beam cast seek +30`, `beam cast next` |
 | What's playing | `beam status`, and `beam cast status --json` for a cast; on an Android TV with network debugging, `beam tv playing --json` (title, state, position) |
@@ -60,7 +61,7 @@ For more on any tool: `beam --help`, `beam tv --help`, `beam cast --help`, `tv-s
 
 ## What each kind of TV can do
 
-- **LG** (`kind: lg`): everything above, plus `notify "text"` (a toast on the TV), `screen off|on` (blank the panel, keep the sound), `shot FILE` (screenshot to a PNG), `open URL` (the TV browser).
+- **LG** (`kind: lg`): everything above, plus `notify "text"` (a toast on the TV), `screen off|on` (blank the panel, keep the sound), `shot FILE` (screenshot to a PNG), `open URL` (the TV browser), `youtube search --on-tv` (YouTube's results on the TV's screen).
 - **Samsung** (`samsung`): no `notify`, `screen`, `type` or `ytsearch`.
 - **Android TV / Google TV** (`androidtv`): no `notify` or `screen`; also `next` and `prev`; `app` also takes a package name or a link. With the TV's network debugging set up (`adb=1` on its line in `beam tvs --json`) it also has `shot FILE`, `apps` listing the apps on the TV's home screen (`app` then opens any of them by name), `playing --json`, `seek`, `close APP` and `type --adb`. Without it, plain `beam tv apps` still works and lists the apps Beam knows by name (Netflix, YouTube, ...), but `apps --json`, `shot`, `playing`, `seek`, `close` and `type --adb` say they need network debugging: tell the user it's optional and set up with `beam tv adb setup` (they run that: it needs someone at the TV).
 - **Chromecast / Nest display** (`chromecast`): casting, volume, mute, `youtube`, and `play`, `pause`, `stop` for whatever plays on it; no power, apps, keys or typing. `beam tv on` only checks that it answers (casting turns its TV on).

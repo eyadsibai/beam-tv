@@ -28,6 +28,9 @@
   lgtv open <url>             open a URL in the TV browser
   lgtv youtube <url|id>       play a video in the YouTube app (as the phone's cast button does)
   lgtv ytsearch <query>       search YouTube; one JSON line per video (id, title, channel, ...)
+  lgtv ytsearch --on-tv <query>
+                              search in the TV's YouTube app instead: the results fill the
+                              TV's screen, to pick with the arrows (lgtv key, lgtv remote)
                               open, youtube and ytsearch take --stdin instead: the link or search
                               on stdin's first line, kept out of the process list
   lgtv notify <message>       show a toast on the TV
@@ -738,11 +741,72 @@ def wake_for_youtube(host, wait=60):
 
 
 def cmd_ytsearch(args):
-    query = value_arg(args, "usage: lgtv ytsearch <query> | --stdin", join=True)
+    on_tv = "--on-tv" in args
+    args = [a for a in args if a != "--on-tv"]
+    query = value_arg(args, "usage: lgtv ytsearch [--on-tv] <query> | --stdin", join=True)
+    if on_tv:
+        return search_on_tv(query)
     try:
         tvcommon.print_youtube_search(query)
     except RuntimeError as e:
         die(str(e))
+
+
+# ---------- a YouTube search on the TV's own screen ----------
+# The YouTube app draws its own letter grid, which typing can't reach. Launched with a
+# leanback search link as its contentTarget it opens its results page for that search
+# instead (seen on a real LG TV: the app already open took it at once). Whether an app
+# that's only starting takes it too is untested, so then it's said again once the app is
+# up: a relaunch, which it does take. The same search twice is harmless.
+YT_SEARCH = "https://www.youtube.com/tv?launch=search&q="
+YT_START = 20     # seconds for a launched YouTube app to come on screen
+YT_SETTLE = 8.0   # seconds more before a just-started one follows a link (seen: loaded by 12 s)
+
+
+def youtube_search_target(query):
+    """The link the YouTube app opens a search's results with."""
+    return YT_SEARCH + urllib.parse.quote(" ".join(query.split()), safe="")
+
+
+def search_on_tv(query, wait=60):
+    host = tv_host()
+    if not answers(host):
+        mac = load_conf().get("mac")
+        if not mac:
+            die("the TV doesn't answer; is it on?")
+        print("the TV is off: turning it on", flush=True)
+        deadline = time.monotonic() + wait
+        while not answers(host):
+            if time.monotonic() > deadline:
+                die("the TV didn't turn on; is Turn on via Wi-Fi on in its settings "
+                    "(General > Devices > TV Management)?")
+            tvcommon.send_wol(mac, host)
+            time.sleep(2)
+    try:
+        asyncio.run(run_with(lambda tv: show_youtube_search(tv, youtube_search_target(query)), "ytsearch"))
+    except KeyboardInterrupt:
+        sys.exit(130)
+
+
+async def show_youtube_search(tv, target):
+    before = await foreground_or_blank(tv)
+    launch = {"id": YOUTUBE_APP, "params": {"contentTarget": target}}
+    await tv.call("ssap://system.launcher/launch", launch)
+    if before != YOUTUBE_APP:
+        # Starting (or brought back from the background): say it again once it's up
+        try:
+            settle = float(os.environ.get("LGTV_YT_SETTLE") or YT_SETTLE)   # tests set 0
+        except ValueError:
+            settle = YT_SETTLE
+        deadline = time.monotonic() + YT_START
+        while await foreground_or_blank(tv) != YOUTUBE_APP:
+            if time.monotonic() > deadline:
+                die("the TV's YouTube app didn't come on screen")
+            await asyncio.sleep(0.5)
+        await asyncio.sleep(settle)
+        await tv.call("ssap://system.launcher/launch", launch)
+    note_launch(YOUTUBE_APP, before)
+    print("the results are on the TV: pick one with the arrows")
 
 
 async def cmd_notify(tv, args):
@@ -1483,9 +1547,14 @@ async def run(cmd, args):
         host = os.environ.get("LGTV_HOST") or load_conf().get("host")
         if host and not answers(host):
             print(json.dumps({"power": "off"}), flush=True)
-    async with TV(force_pair=(cmd == "pair")) as tv:
+    await run_with(lambda tv: COMMANDS[cmd](tv, args), cmd, force_pair=(cmd == "pair"))
+
+
+async def run_with(action, cmd, force_pair=False):
+    """Connect, pair if need be, and run action(tv); a failure is said as `cmd` failing."""
+    async with TV(force_pair=force_pair) as tv:
         try:
-            await COMMANDS[cmd](tv, args)
+            await action(tv)
         except RuntimeError as e:
             die(f"{cmd} failed: {e}")
         except TimeoutError:   # call() waits 15 s for each answer

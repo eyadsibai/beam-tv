@@ -340,6 +340,44 @@ class Apps(lg.LGTestCase):
                 self.fails("close", *args, err=b"lgtv: usage: lgtv close [--home] <name|id>\n")
 
 
+class YouTubeSearchOnTV(lg.LGTestCase):
+    """lgtv ytsearch --on-tv: the YouTube app launched with a leanback search link, so its own
+    results fill the TV's screen. A launch that starts the app is said again once it's up."""
+
+    YT = "youtube.leanback.v4"
+    DONE = b"the results are on the TV: pick one with the arrows\n"
+    FAST = {"LGTV_YT_SETTLE": "0"}   # no waiting for a real app to load
+
+    def launch(self, q):
+        return {"id": self.YT, "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=" + q}}
+
+    def test_from_another_app_it_starts_youtube_and_says_it_again(self):
+        self.ok("ytsearch", "--on-tv", "nature", "documentary", out=self.DONE, env=self.FAST)
+        st = self.sim.state()
+        self.assertEqual((st["app"], st["youtube_search"]), (self.YT, "nature documentary"))
+        self.assertEqual(st["launches"], [self.launch("nature%20documentary")] * 2)
+
+    def test_youtube_on_screen_takes_it_at_once(self):
+        self.sim.set(app=self.YT)
+        self.ok("ytsearch", "--on-tv", "--stdin", out=self.DONE, input=b"cats  &  dogs #shorts\n")
+        st = self.sim.state()
+        self.assertEqual(st["youtube_search"], "cats & dogs #shorts")
+        self.assertEqual(st["launches"], [self.launch("cats%20%26%20dogs%20%23shorts")])
+
+    def test_closing_youtube_goes_back_to_what_was_on(self):
+        self.ok("ytsearch", "--on-tv", "rain", out=self.DONE, env=self.FAST)
+        self.ok("close", "youtube", out=b"closed YouTube\nback to Live TV\n")
+        self.assertEqual(self.sim.state()["app"], LIVETV)
+
+    def test_usage_and_a_tv_that_is_off(self):
+        usage = b"lgtv: usage: lgtv ytsearch [--on-tv] <query> | --stdin\n"
+        self.fails("ytsearch", "--on-tv", err=usage)
+        self.fails("ytsearch", "--on-tv", "--stdin", err=b"lgtv: nothing came on stdin\n", input=b"\n")
+        self.sim.set(power="off")   # and no MAC saved to wake it with
+        self.fails("ytsearch", "--on-tv", "rain", err=b"lgtv: the TV doesn't answer; is it on?\n")
+        self.assertEqual(self.sim.state()["launches"], [])
+
+
 class Inputs(lg.LGTestCase):
     def test_inputs(self):
         # HDMI_1 has a device plugged in but no signal: a real TV says connected: false and

@@ -52,7 +52,8 @@ CAST = ("pause", "resume", "toggle", "next", "prev", "stop")
 # beam's own commands: a scene can't be called one of these (beam would run the command).
 BUILTINS = {"setup", "discover", "tvs", "speakers", "use", "link", "forget", "status", "tv", "sonos",
             "vol", "volume", "mute", "unmute", "apps", "cast", "seek", "videos", "gui", "screen", "headless",
-            "devmode", "wait-tv", "firewall", "scenes", "mpris", "menu", "web", "mcp", "doctor", "help"}
+            "devmode", "wait-tv", "firewall", "scenes", "mpris", "menu", "web", "mcp", "doctor", "help",
+            "youtube"}
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 PIPE_KINDS = ("lg", "androidtv", "cec")   # tools with `pipe`: one open connection, so keys are quick
@@ -525,6 +526,13 @@ class Beam:
             if len(results) >= 12:
                 break
         return True, "", results
+
+    def do_tvsearch(self, body):
+        """The search in the TV's own YouTube app, its results on the TV (LG only: beam says
+        so for the others)."""
+        q = text_arg(body.get("q"), 120)
+        ok, msg = self.beam("youtube", "search", "--on-tv", "--stdin", timeout=60, input=q + "\n")
+        return ok, msg, None
 
     def do_youtube(self, body):
         vid = body.get("id")

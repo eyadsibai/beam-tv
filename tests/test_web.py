@@ -80,6 +80,7 @@ class ActionTests(unittest.TestCase):
             ("type", {"text": "dune", "enter": True}, ["beam", "tv", "type", "--enter", "dune"]),
             ("type", {"text": "-x"}, ["beam", "tv", "type", "-x"]),
             ("youtube", {"id": "dQw4w9WgXcQ"}, ["beam", "tv", "youtube", "--stdin"]),
+            ("tvsearch", {"q": "rain"}, ["beam", "youtube", "search", "--on-tv", "--stdin"]),
             ("link", {"url": "https://example.com/v"}, ["beam", "cast", "--stdin"]),
             ("cast", {"cmd": "next"}, ["cast", "next"]),
             ("use", {"tv": "bedroom"}, ["beam", "use", "bedroom"]),
@@ -95,6 +96,7 @@ class ActionTests(unittest.TestCase):
         # Any program on the computer can read a command line; a link may carry a token.
         cases = [("link", {"url": "https://example.com/v?token=s3cret"}, "https://example.com/v?token=s3cret\n"),
                  ("search", {"q": "s3cret search"}, "s3cret search\n"),
+                 ("tvsearch", {"q": "s3cret search"}, "s3cret search\n"),
                  ("youtube", {"id": "dQw4w9WgXcQ"}, "dQw4w9WgXcQ\n")]
         for action, body, sent in cases:
             with self.subTest(action=action):
@@ -114,7 +116,7 @@ class ActionTests(unittest.TestCase):
             ("volume", {"step": 50}), ("volume", {"mute": "1"}),
             ("app", {"app": "prime video"}), ("app", {"app": "netflix; rm"}), ("app", {"app": ""}),
             ("type", {"text": ""}), ("type", {"text": "a\nb"}), ("type", {"text": "x" * 301}), ("type", {"text": 5}),
-            ("search", {"q": "a\x1b"}),
+            ("search", {"q": "a\x1b"}), ("tvsearch", {"q": "a\x1b"}), ("tvsearch", {"q": ""}),
             ("youtube", {"id": "not-an-id"}), ("youtube", {"id": "--help"}),
             ("link", {"url": "file:///etc/passwd"}), ("link", {"url": "https://a b"}), ("link", {"url": "-x"}),
             ("cast", {"cmd": "play"}), ("cast", {"cmd": "quit"}),

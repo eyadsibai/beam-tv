@@ -83,13 +83,13 @@ class BeamHome(lg.Home):
         text = "" if current is None else f"BEAM_TV={current}\n"
         self.config.write_text(text + "".join(f'BEAM_TV_{n}="{v}"\n' for n, v in lines))
 
-    def beam(self, *args, env=None, impl=None, timeout=90):
+    def beam(self, *args, env=None, impl=None, timeout=90, input=None):
         """beam <args>; impl "python" runs the bash beam alone (BEAM_NO_CORE=1)."""
         env = {**self.env, **(env or {})}
         if (impl or harness.IMPL) == "python":
             env["BEAM_NO_CORE"] = "1"
         return subprocess.run([str(self.beam_path), *map(str, args)], capture_output=True, env=env,
-                              timeout=timeout, cwd=self.root, check=False)
+                              timeout=timeout, cwd=self.root, check=False, input=input)
 
     def lgtv_runs(self):
         try:
@@ -492,6 +492,47 @@ class WhichTV(BeamTestCase):
     def test_a_tv_thats_not_set_up(self):
         self.fails("-t", "kitchen", "vol", code=2,
                    err=b"beam: no TV called 'kitchen' (known: living, bedroom)\n")
+
+
+class YouTubeSearch(BeamTestCase):
+    """beam youtube search --on-tv: the search in the LG TV's own YouTube app, through lgtv,
+    with the search on its stdin. The Go beam hands it back to the bash one."""
+
+    hands_back = True
+    FAST = {"LGTV_YT_SETTLE": "0"}
+    DONE = b"the results are on the TV: pick one with the arrows\n"
+
+    def run_ok(self, *args, input=None):
+        p = self.beam(*args, env=self.FAST, input=input)
+        self.assertEqual((p.returncode, p.stdout, p.stderr), (0, self.DONE, b""), f"beam {' '.join(args)}")
+
+    def test_on_the_tv(self):
+        self.run_ok("youtube", "search", "--on-tv", "nature", "documentary")
+        self.assertEqual(self.sim.state()["youtube_search"], "nature documentary")
+        self.assertEqual(self.home.lgtv_runs(), ["ytsearch --on-tv --stdin"])   # never in lgtv's arguments
+
+    def test_the_tv_named_first_and_the_search_on_stdin(self):
+        self.run_ok("living", "youtube", "search", "--stdin", "--on-tv", input=b"rain sounds\n")
+        self.assertEqual(self.sim.state()["youtube_search"], "rain sounds")
+
+    def test_usage(self):
+        usage = b"beam: usage: beam youtube search [--on-tv] <query> | --stdin\n"
+        for args, stdin in ((("--on-tv",), None), (("--on-tv", "--stdin"), b"  \n"), (("--stdin", "x"), b"y\n")):
+            with self.subTest(args=args):
+                p = self.beam("youtube", "search", *args, input=stdin)
+                self.assertEqual((p.returncode, p.stdout, p.stderr), (1, b"", usage))
+        self.assertEqual(self.sim.state()["launches"], [])
+
+    def test_other_kinds_of_tv_say_it_isnt_supported(self):
+        self.home.tvs(("living", f"lg {self.sim.host}"), ("sam", "samsung 127.0.0.9"),
+                      ("cc", "chromecast 127.0.0.9"), ("box", "dlna 127.0.0.9"))
+        for tv, kind in (("sam", "samsung"), ("cc", "chromecast"), ("box", "dlna")):
+            with self.subTest(kind=kind):
+                p = self.beam(tv, "youtube", "search", "--on-tv", "rain")
+                self.assertEqual((p.returncode, p.stdout, p.stderr), (2, b"", (
+                    f"beam: YouTube search on the TV isn't supported for {kind} TVs (LG only); "
+                    "without --on-tv it lists the results here\n").encode()))
+        self.assertEqual(self.home.lgtv_runs(), [])
 
 
 class HandedBack(BeamTestCase):

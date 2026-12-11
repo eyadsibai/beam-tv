@@ -73,6 +73,20 @@ class TranslationTest(unittest.TestCase):
         self.assertTrue(any("function togglePower" in c for c in callers), callers)
         self.assertTrue(any("needed && !waking" in c for c in callers), callers)
 
+    def test_search_on_the_tv_sends_the_search_on_stdin_for_an_lg_tv_only(self):
+        # Shift+Enter or the button: beam youtube search --on-tv, the search on its stdin
+        # (never its arguments, which any program here can read), and only for an LG TV
+        qml = (PLUGIN / "RemoteWindow.qml").read_text(encoding="utf-8")
+        self.assertIn('readonly property bool searchesOnTv: svc.tv.backend === "lg"', qml)
+        self.assertIn("readonly property bool canSearchOnTv: searchesOnTv && ", qml)
+        body = qml[qml.index("function searchOnTv()"):]
+        body = body[:body.index("\n  }")]
+        self.assertIn("if (!canSearchOnTv) return", body)
+        self.assertIn('restartProc(ytTv, ["beam", "youtube", "search", "--on-tv", "--stdin"], q)', body)
+        self.assertIn("leaveTextBox()", body)   # the arrows go to the TV, to pick a result
+        self.assertIn("Qt.ShiftModifier) && win.canSearchOnTv", qml)
+        self.assertEqual(qml.count("win.searchOnTv()"), 2)   # Shift+Enter and the button
+
     def test_toggle_headless_decides_before_changing_state(self):
         qml = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
         body = qml[qml.index("function toggleHeadless()"):]

@@ -51,14 +51,17 @@ FloatingWindow {
   readonly property bool cec: svc.tv.backend === "cec"
   onCecChanged: if (cec) { tab = "remote"; padOn = false }
   readonly property var cecHidden: ["remote.help.type", "remote.help.touchpad", "remote.help.speed", "remote.help.toCast"]
+  // Only an LG TV's YouTube app takes a search to show on the TV itself
+  readonly property bool searchesOnTv: svc.tv.backend === "lg"
   readonly property var helpKeys: tab !== "remote" ? castKeys
-      : cec ? remoteKeys.filter(function(k) { return cecHidden.indexOf(k[1]) < 0 }) : remoteKeys
+      : cec ? remoteKeys.filter(function(k) { return cecHidden.indexOf(k[1]) < 0 })
+      : searchesOnTv ? remoteKeys : remoteKeys.filter(function(k) { return k[1] !== "remote.help.searchOnTv" })
 
   // [key cap, what it does] for the ? overlay
   readonly property var remoteKeys: [
     ["← ↑ ↓ →", "remote.help.arrows"], ["⏎", "remote.help.ok"], ["⌫", "remote.help.back"],
     ["h", "remote.help.home"], ["Space", "remote.help.playPause"], ["/  t", "remote.help.type"],
-    ["c", "remote.help.touchpad"], ["[  ]", "remote.help.speed"], ["+  −", "remote.help.volume"],
+    ["⇧⏎", "remote.help.searchOnTv"], ["c", "remote.help.touchpad"], ["[  ]", "remote.help.speed"], ["+  −", "remote.help.volume"],
     ["m", "remote.help.mute"], ["p", "remote.help.power"], ["Tab", "remote.help.toCast"],
     ["Esc", "remote.help.close"]
   ]
@@ -174,6 +177,21 @@ FloatingWindow {
     ytFailed = false
     ytStatus = strings.t("remote.yt.searching")
     restartProc(ytSearch, ["beam", "tv", "ytsearch", "--stdin"], q)
+    leaveTextBox()
+  }
+  // Shift+Enter (or the button): the TV's own YouTube app searches, and its results fill
+  // the TV's screen. The remote goes back to its keys, so the arrows pick one there.
+  readonly property bool canSearchOnTv: searchesOnTv && typed !== "" && !typedIsLink && !tvKeyboard && !typingToGrid
+  function searchOnTv() {
+    if (!canSearchOnTv) return
+    var q = typed
+    closeYouTube()
+    sentText = ""
+    typeBox.text = ""
+    ytFailed = false
+    ytStatus = strings.t("remote.yt.searchingOnTv")
+    ytStatusClear.stop()
+    restartProc(ytTv, ["beam", "youtube", "search", "--on-tv", "--stdin"], q)
     leaveTextBox()
   }
   function playYouTube(v) {
@@ -307,6 +325,28 @@ FloatingWindow {
       var lines = String(ytPlayErr.text || "").trim().split("\n")
       win.ytFailed = code !== 0
       win.ytStatus = code !== 0 ? (lines[lines.length - 1] || strings.t("remote.yt.startFailed")) : strings.t("remote.yt.playing")
+      ytStatusClear.restart()
+    }
+  }
+
+  Process {
+    id: ytTv
+    property bool stale: false
+    property var next: null
+    property string input: ""
+    // The input, then the end of stdin
+    onStarted: { write(input + "\n"); stdinEnabled = false }
+    stdout: SplitParser {
+      onRead: function(line) {
+        if (!ytTv.stale && /turning it on/.test(line)) win.ytStatus = strings.t("remote.yt.wakingForSearch")
+      }
+    }
+    stderr: StdioCollector { id: ytTvErr; waitForEnd: true }
+    onExited: function(code) {
+      if (win.staleExit(ytTv)) return
+      var lines = String(ytTvErr.text || "").trim().split("\n")
+      win.ytFailed = code !== 0
+      win.ytStatus = code !== 0 ? (lines[lines.length - 1] || strings.t("remote.yt.searchFailed")) : strings.t("remote.yt.resultsOnTv")
       ytStatusClear.restart()
     }
   }
@@ -725,6 +765,10 @@ FloatingWindow {
                 text = ""
                 win.leaveTextBox()
                 event.accepted = true
+              } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                         && (event.modifiers & Qt.ShiftModifier) && win.canSearchOnTv) {
+                win.searchOnTv()
+                event.accepted = true
               } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
                 // A one-line box has no use for them: they step out of it onto the
                 // TV, toward the results, as they would on the TV's own keyboard.
@@ -765,6 +809,21 @@ FloatingWindow {
               onClicked: win.playLink(true)
             }
           }
+          RowLayout {
+            visible: win.canSearchOnTv
+            Layout.fillWidth: true
+            spacing: Style.space(8)
+            Item { Layout.fillWidth: true }
+            Button {
+              text: strings.t("remote.yt.searchOnTv")
+              iconText: "󰗃"
+              tooltipText: strings.t("remote.yt.searchOnTvTip")
+              bordered: true
+              foreground: win.foreground
+              fontFamily: win.fontFamily
+              onClicked: win.searchOnTv()
+            }
+          }
           // How a pasted YouTube link is getting on (results show their own)
           Text {
             visible: !win.ytShown && !win.typedIsLink && win.ytStatus !== ""
@@ -789,7 +848,7 @@ FloatingWindow {
                     .arg(Commons.I18n.formatNumber(win.gridLeft))
               : win.typingToGrid && typeBox.activeFocus ? "󰌌  " + strings.t("remote.hint.gridTyping").arg(win.tvGrid)
               : win.typingToGrid ? "󰑔  " + strings.t(win.backspaceDeletes ? "remote.hint.keysBackspace" : "remote.hint.keys")
-              : strings.t("remote.hint.default")
+              : strings.t(win.searchesOnTv ? "remote.hint.defaultLg" : "remote.hint.default")
             color: win.typingToGrid && win.gridError !== "" ? win.urgent
                  : win.tvKeyboard || win.typingToGrid ? win.accent : win.dim
             font.family: win.fontFamily
