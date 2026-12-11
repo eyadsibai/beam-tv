@@ -5,6 +5,8 @@ name: Release
 # secret is set (the private half of a deploy key with write access to
 # eyadsibai/homebrew-tap), the tap's formula and cask are updated to it.
 # Actions > Release > Run workflow redoes a release that exists, by its tag.
+# The Linux beam-core builds are attached too, and, when the AUR_SSH_PRIVATE_KEY secret is
+# set, the AUR packages beam-tv (built from the source) and beam-tv-bin (prebuilt) follow.
 on:
   push:
     tags: ["v*"]
@@ -40,6 +42,117 @@ jobs:
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Beam ${TAG#v}" --generate-notes
           gh release upload "$TAG" macos/build/Beam-macOS.zip --clobber
+
+  # beam-core for Linux, built once here and attached, so beam-tv-bin installs it as is
+  linux:
+    needs: release
+    runs-on: ubuntu-latest
+    concurrency: linux-${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache: false
+      - name: Build and attach beam-core
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          mkdir dist
+          for arch in amd64 arm64; do
+            (cd core && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags='-s -w' \
+              -o "../dist/beam-core-linux-$arch" ./cmd/beam-core)
+          done
+          (cd dist && sha256sum beam-core-linux-* > SHA256SUMS && cat SHA256SUMS)
+          gh release upload "$TAG" dist/* --clobber
+
+  # The AUR's beam-tv and beam-tv-bin follow the latest release, as the tap does
+  aur:
+    needs: linux
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    concurrency: aur-release
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install git and Go
+        run: pacman -Syu --noconfirm --needed git openssh go github-cli
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - name: Fill in the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          latest=
+          for try in 1 2 3; do
+            latest=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName -q .tagName) && break
+            latest=; sleep $((try * 10))
+          done
+          if [ -z "$latest" ]; then echo "couldn't look up the latest release"; exit 1; fi
+          if [ "$latest" != "$TAG" ]; then
+            echo "$TAG isn't the latest release; updating the AUR to $latest"
+            git fetch --depth 1 origin tag "$latest" && git checkout -q "$latest" || { echo "couldn't check out $latest"; exit 1; }
+            TAG=$latest
+          fi
+          [ -x packaging/aur/install-files.sh ] || { echo "$TAG predates the release packages"; exit 1; }
+          sums=
+          for try in 1 2 3 4 5; do
+            sums=$(gh release download "$TAG" -R "$GITHUB_REPOSITORY" --pattern SHA256SUMS --output - 2>/dev/null) && [ -n "$sums" ] && break
+            [ "$try" = 5 ] && { echo "$TAG has no SHA256SUMS"; exit 1; }
+            sleep 60
+          done
+          src=$(curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/archive/refs/tags/$TAG.tar.gz" | sha256sum | cut -d' ' -f1)
+          amd64=$(awk '$2=="beam-core-linux-amd64"{print $1}' <<<"$sums")
+          arm64=$(awk '$2=="beam-core-linux-arm64"{print $1}' <<<"$sums")
+          [ -n "$src" ] && [ -n "$amd64" ] && [ -n "$arm64" ] || { echo "missing a checksum"; exit 1; }
+          useradd -m builder
+          for p in beam-tv beam-tv-bin; do
+            mkdir -p /home/builder/$p
+            sed -e "s/^pkgver=.*/pkgver=${TAG#v}/" \
+                -e "s/^sha256sums=.*/sha256sums=('$src')/" \
+                -e "s/^sha256sums_x86_64=.*/sha256sums_x86_64=('$amd64')/" \
+                -e "s/^sha256sums_aarch64=.*/sha256sums_aarch64=('$arm64')/" \
+              packaging/aur/$p/PKGBUILD > /home/builder/$p/PKGBUILD
+            cp packaging/aur/beam-tv.install /home/builder/$p/
+          done
+          chown -R builder: /home/builder
+      - name: Build both packages
+        run: |
+          su builder -c 'set -e
+            for p in beam-tv beam-tv-bin; do
+              cd ~/$p && makepkg --nodeps --noconfirm && makepkg --printsrcinfo > .SRCINFO
+              tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx "usr/lib/beam-tv/bin/beam-core"
+              grep -m1 pkgver .SRCINFO
+            done'
+      - name: Push to the AUR
+        env:
+          AUR_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: |
+          if [ -z "$AUR_KEY" ]; then echo "no AUR_SSH_PRIVATE_KEY secret; skipping the push"; exit 0; fi
+          mkdir -p ~/.ssh && printf '%s\n' "$AUR_KEY" > ~/.ssh/aur && chmod 600 ~/.ssh/aur
+          # The AUR's host key, as published on aur.archlinux.org (SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4).
+          echo "aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN" > ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o StrictHostKeyChecking=yes"
+          for p in beam-tv beam-tv-bin; do
+            # A name the AUR doesn't have yet is created by the first push
+            git clone "ssh://aur@aur.archlinux.org/$p.git" "aur-$p"
+            cp /home/builder/$p/PKGBUILD /home/builder/$p/beam-tv.install /home/builder/$p/.SRCINFO "aur-$p/"
+            (cd "aur-$p"
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git add PKGBUILD beam-tv.install .SRCINFO
+              git commit -m "$p $(grep -m1 'pkgver =' .SRCINFO | cut -d' ' -f3)" || exit 0
+              git push origin HEAD:master)
+          done
 
   # The tap follows the latest release, one update at a time. A tap job still waiting can be
   # replaced by another tag's, so whichever runs puts the latest release in, not its own tag.

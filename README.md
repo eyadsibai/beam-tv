@@ -33,7 +33,7 @@
   <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS-FCBA43?labelColor=15120F" alt="Platforms: Linux and macOS">
   <a href="docs/using-beam.md#from-an-ai-agent"><img src="https://img.shields.io/badge/AI%20agents-skill%20included-FCBA43?labelColor=15120F" alt="AI agents: skill included"></a>
   <a href="#on-a-mac-with-homebrew"><img src="https://img.shields.io/badge/Homebrew-eyadsibai%2Ftap-FCBA43?logo=homebrew&logoColor=F4F0E7&labelColor=15120F" alt="Homebrew: eyadsibai/tap"></a>
-  <a href="https://aur.archlinux.org/packages/beam-tv-git"><img src="https://img.shields.io/aur/version/beam-tv-git?label=AUR&labelColor=15120F&color=FCBA43" alt="AUR package: beam-tv-git"></a>
+  <a href="https://aur.archlinux.org/packages/beam-tv-bin"><img src="https://img.shields.io/aur/version/beam-tv-bin?label=AUR&labelColor=15120F&color=FCBA43" alt="AUR package: beam-tv-bin"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-FCBA43?labelColor=15120F" alt="License: MIT"></a>
 </p>
 
@@ -51,7 +51,7 @@ beam screen extend               # make it a wireless 4K monitor
 
 Beam runs on any Linux and on macOS. It covers **LG webOS**, **Samsung Tizen** and **Android TV / Google TV** sets (Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield, ...), casts to a **Chromecast**, a Nest display or any other **DLNA** TV, and sets the volume on a **Sonos**, **Denon / Marantz (HEOS)** or **Yamaha MusicCast** speaker. On Linux it can also control the TV your computer is plugged into, over **HDMI-CEC**, with no network. [What works on each TV](#will-it-work-with-my-tv).
 
-Install with `brew install eyadsibai/tap/beam-tv` on a Mac, `yay -S beam-tv-git` on Arch or `nix profile install github:eyadsibai/beam-tv` with Nix ([other ways](#install)), then `beam setup` finds your TVs in about 3 seconds.
+Install with `brew install eyadsibai/tap/beam-tv` on a Mac, `yay -S beam-tv-bin` on Arch or `nix profile install github:eyadsibai/beam-tv` with Nix ([other ways](#install)), then `beam setup` finds your TVs in about 3 seconds.
 
 On [Omarchy](https://omarchy.org) Beam adds a bar widget, and on a Mac a menu-bar app, each with a full remote (a touchpad, typing, YouTube search) and a caster window:
 
@@ -175,13 +175,18 @@ Homebrew brings the packages Beam needs, and `brew upgrade` keeps both current. 
 ### On Arch / Omarchy, from the AUR
 
 ```sh
-yay -S beam-tv-git                          # or paru -S beam-tv-git
+yay -S beam-tv-bin                          # or paru -S beam-tv-bin
 beam setup
 # on Omarchy, the bar widget:
 omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable
 ```
 
-[`beam-tv-git`](https://aur.archlinux.org/packages/beam-tv-git) builds the latest `main`. It installs the commands system-wide, a copy of the bar plugin and example settings under `/usr/share/beam-tv`, and the systemd user units; the install message lists the optional steps (the Omarchy menu entries, media keys, LG Developer Mode). Your AUR helper's upgrade (`yay -Syu --devel`) keeps it current.
+There are two packages; pick one:
+
+- [`beam-tv-bin`](https://aur.archlinux.org/packages/beam-tv-bin): the latest release, prebuilt. Nothing is compiled on your machine, so it installs in seconds.
+- [`beam-tv`](https://aur.archlinux.org/packages/beam-tv): the latest release, built from its source (needs Go to build).
+
+Each installs the commands system-wide, a copy of the bar plugin and example settings under `/usr/share/beam-tv`, and the systemd user units; the install message lists the optional steps (the Omarchy menu entries, media keys, LG Developer Mode). `yay -Syu` keeps it current.
 
 ### With Nix
 
