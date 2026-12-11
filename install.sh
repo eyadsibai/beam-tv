@@ -30,7 +30,9 @@ all_files() {
   if [[ $(git -C "$src" rev-parse --show-toplevel 2>/dev/null) == "$src" ]]; then
     git -C "$src" ls-files -- .local .config
   else
-    (cd "$src" && find .local .config \( -type f -o -type l \) -not -path '*/__pycache__/*')
+    # (not beam-core, which build_core makes here: it's run beside dlna, never linked)
+    (cd "$src" && find .local .config \( -type f -o -type l \) -not -path '*/__pycache__/*' \
+      -not -path '.local/bin/beam-core*')
   fi | LC_ALL=C sort
 }
 
@@ -125,6 +127,32 @@ omarchy_menu() {
   "$src/.local/bin/beam" menu "$1" || echo "couldn't update the Omarchy menu (beam menu $1)" >&2
 }
 
+# The Go beam-core: dlna runs it when it's built next to dlna, and its Python version when
+# it isn't, so a machine without Go still works. Built in this checkout (git ignores it);
+# BEAM_NO_CORE=1 skips it.
+CORE="$src/.local/bin/beam-core"
+build_core() {
+  if [[ -n ${BEAM_NO_CORE:-} ]]; then
+    [[ ! -e $CORE ]] || echo "BEAM_NO_CORE is set, so beam-core wasn't rebuilt; remove $CORE to use the Python dlna" >&2
+    return 0
+  fi
+  if ! command -v go >/dev/null 2>&1; then
+    if [[ -e $CORE ]]; then
+      echo "Go isn't installed, so beam-core wasn't rebuilt; remove $CORE to use the Python dlna" >&2
+    else
+      echo "Go isn't installed, so dlna runs its Python version (with Go, run ./install.sh again)"
+    fi
+    return 0
+  fi
+  if (cd "$src/core" && go build -trimpath -o "$CORE.new" ./cmd/beam-core) && mv -f -- "$CORE.new" "$CORE"; then
+    echo "built beam-core"
+  else
+    # and the one an earlier install built: it's older than this checkout, and dlna would run it
+    rm -f -- "$CORE.new" "$CORE"
+    echo "couldn't build beam-core; dlna runs its Python version" >&2
+  fi
+}
+
 backup_name() { # first of <file>.bak, <file>.bak.1, ... that's free
   local b="$1.bak" n=1
   while [[ -e $b || -L $b ]]; do b="$1.bak.$n"; n=$((n + 1)); done
@@ -205,6 +233,7 @@ if (( ! dev )); then
 fi
 
 prune stale
+build_core
 
 # A plugin copied from here that the repo no longer has
 for d in "$HOME/$PLUGINS"/*/; do

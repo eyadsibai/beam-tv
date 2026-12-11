@@ -46,7 +46,6 @@ CAST_HWENC (auto|vaapi|nvenc|videotoolbox|off; default: auto).
 import hashlib
 import http.client
 import http.server
-import importlib.util
 import ipaddress
 import json
 import os
@@ -66,19 +65,15 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from importlib.machinery import SourceFileLoader
 from xml.sax.saxutils import escape
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.dont_write_bytecode = True  # no __pycache__ next to the scripts
 sys.path.insert(0, os.path.join(HERE, "..", "share", "beam"))
 import tvcommon  # noqa: E402
+import dlna  # noqa: E402  (the Python dlna, in ../share/beam; cast uses its functions)
 import library  # noqa: E402
 
-_dlna_path = os.path.join(HERE, "dlna")
-_dlna_spec = importlib.util.spec_from_loader("dlna", SourceFileLoader("dlna", _dlna_path))
-dlna = importlib.util.module_from_spec(_dlna_spec)
-_dlna_spec.loader.exec_module(dlna)
 AVT = dlna.AVT
 
 PORT = int(tvcommon.setting("DLNA_PORT", "8765"))
@@ -123,7 +118,7 @@ CAST_30FPS_MODELS = ("nest hub max",)  # ... and the Hub Max only up to 30 frame
 SCRIPT = os.path.realpath(__file__)
 # The files a service runs from: a service from another install (an upgrade, a moved checkout, a
 # new Nix store path) is a different build, and a client replaces it (see same_service).
-BUILD_FILES = (SCRIPT, os.path.realpath(_dlna_path), os.path.realpath(tvcommon.__file__),
+BUILD_FILES = (SCRIPT, os.path.realpath(dlna.__file__), os.path.realpath(tvcommon.__file__),
                os.path.realpath(library.__file__))
 BUILD = ""                # the service's own build, fixed when it starts
 BUILD_CHECK = 5           # seconds between an idle service's looks at its own files

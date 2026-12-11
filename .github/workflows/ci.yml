@@ -24,12 +24,17 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: ${{ steps.tools.outputs.uv }}
+      # install.sh builds beam-core with it, and the contract tests run against that
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache: false
 
       - name: Shellcheck
-        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/tv-screen scripts/tv-emulator scripts/distro-check install.sh .local/share/bash-completion/completions/beam
+        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator scripts/distro-check install.sh .local/share/bash-completion/completions/beam
 
       - name: Ruff
-        run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/androidtv .local/bin/cast .local/bin/cectv .local/bin/dlna .local/bin/lgtv .local/bin/samsungtv .local/share/beam/ tests/
+        run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/androidtv .local/bin/cast .local/bin/cectv .local/bin/lgtv .local/bin/samsungtv .local/share/beam/ tests/
 
       # Each uv script's lock (FILE.lock) still resolves from its header: after changing a
       # header, run uv lock --script FILE. tests/test_locks.py checks the same offline.
@@ -53,6 +58,7 @@ jobs:
           mkdir -p "$home/.config/omarchy/themes"  # an Omarchy home: install.sh adds the menu there
           HOME=$home ./install.sh
           test -L "$home/.local/bin/lgtv" && test -L "$home/.local/share/beam/lggrid.py"
+          test -x .local/bin/beam-core  # built, so dlna runs the Go one
           # uv reads a script's lock beside the path it runs: the locks are linked next to the scripts
           test -L "$home/.local/bin/lgtv.lock" && test -L "$home/.local/share/beam/mpris.py.lock"
           test -L "$home/.local/share/bash-completion/completions/lgtv" && test -L "$home/.config/fish/completions/beam.fish"
@@ -70,6 +76,37 @@ jobs:
         run: |
           sudo apt-get install -y -qq fish zsh  # so the completion tests cover them too
           python3 -B -m unittest discover -s tests -v
+
+      - name: Contract tests against beam-core
+        run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go BEAM_CORE=$PWD/.local/bin/beam-core python3 -B -m unittest discover -s tests/contract -v
+
+  # The Go core (core/): format, vet, tests, and a build for every platform Beam ships on.
+  # Release binaries are a later step; this only checks they build.
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache: false
+      - name: gofmt
+        working-directory: core
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - name: go vet
+        working-directory: core
+        run: go vet ./...
+      - name: go test
+        working-directory: core
+        run: go test ./...
+      - name: Cross-compile
+        working-directory: core
+        run: |
+          for target in linux/amd64 linux/arm64 darwin/arm64 darwin/amd64; do
+            CGO_ENABLED=0 GOOS=${target%/*} GOARCH=${target#*/} go build -trimpath -ldflags='-s -w' \
+              -o "../dist/beam-core-${target%/*}-${target#*/}" ./cmd/beam-core
+          done
+          ls -l ../dist
 
   # Mirrors docs/install.md, "Ubuntu, Debian, Fedora": scripts/distro-check runs that
   # section's own commands, unchanged but for cloning this checkout, as a new user with sudo
@@ -111,6 +148,8 @@ jobs:
           nix build
           ./result/bin/beam help | grep -q 'beam setup'
           ./result/bin/cast --help | grep -q 'cast play'
+          ./result/lib/beam-tv/bin/beam-core dlna --help | grep -q 'dlna seek'
+          ./result/bin/dlna --help | grep -q 'dlna seek'
 
   # The command-line tools on a Mac: Homebrew's bash (macOS ships 3.2), the
   # tests, beam itself, and the installer (no Omarchy there, so no plugin).
@@ -119,11 +158,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache: false
+
       - name: Bash 4+ and jq
         run: brew install bash jq
 
       - name: Unit tests
         run: python3 -B -m unittest discover -s tests -v
+
+      - name: Contract tests against beam-core
+        run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go python3 -B -m unittest discover -s tests/contract -v
 
       - name: macOS app's Shell against real commands
         run: macos/test-shell.sh

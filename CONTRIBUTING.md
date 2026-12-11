@@ -18,12 +18,25 @@ People only ever type `beam`. Underneath, it hands each job to a small tool, and
 | `androidtv` | Android TV and Google TV: pairing with the code on the TV, power, volume, keys, apps by name, links, YouTube, typing into search boxes, and a terminal remote. Uses the protocol Google's phone remote uses, so no developer mode or ADB |
 | `cectv` | HDMI-CEC, for the TV this computer is plugged into (Linux): power, volume, keys and switching the TV to this computer, through libcec's `cec-client`, with no network. One `cec-client` at a time holds the adapter (a lock in the runtime folder), and the remote lets it go between bursts of keys |
 | `cast` | A background DLNA caster: a queue that survives restarts, resume where you stopped, subtitles from `.srt` files or the video itself, web links through `yt-dlp`, and hardware 4K 10-bit HEVC transcoding (VA-API or NVENC, VideoToolbox on a Mac, with a CPU fallback) |
-| `dlna` | A small UPnP/DLNA client and HTTP Range server, with no dependencies |
+| `dlna` | A small UPnP/DLNA client and HTTP Range server, with no dependencies. Written in Go, in `beam-core`; its Python version (`.local/share/beam/dlna.py`) is the fallback without Go, and `cast` uses its functions |
 | `tv-screen` | The TV as a wireless screen, with Sunshine and Moonlight: **extend** (a 4K@60 extra Hyprland monitor with its own workspaces) or **mirror** (the TV shows your screen). Opens Moonlight on the TV straight into the stream, switches layouts live, routes the audio, and puts the TV back on what it was showing when you stop. [Setup](docs/wireless-screen.md) |
 | `eyad.beam` | The [Omarchy bar widget](docs/omarchy-and-mac.md#on-the-omarchy-bar), with a floating remote and a caster, plus a **TV** submenu in the Omarchy menu. In English and Arabic |
 | `Beam.app` | The [macOS menu-bar app](docs/omarchy-and-mac.md#on-a-mac-the-menu-bar-app): power, volume, scenes and the TV picker in the menu bar, and the same remote and caster windows |
 
 `beam tv` picks the tool from the kind of the current TV (`BEAM_TV_<name>="lg ..."`, `samsung`, `androidtv`, `dlna` or `cec`); `.local/share/beam/tvcommon.py` resolves names, kinds and settings for all of them. Sonos speakers are `.local/share/beam/sonos.py`, which speaks their UPnP with the standard library.
+
+## The Go core
+
+Beam is moving its TV tools to Go, one at a time ([the plan](https://github.com/eyadsibai/beam-tv/issues/81)), for fast starts and no Python libraries to fetch. `core/` is one Go module, standard library only:
+
+| Path | What it is |
+|---|---|
+| `core/cmd/beam-core` | One program for every ported tool, BusyBox style: run as `dlna` (a link, or `beam-core dlna ...`) it is `dlna`. A tool that isn't ported yet says so |
+| `core/internal/dlna` | `dlna` |
+| `core/internal/config` | Reads `~/.config/beam/config` and the learned file exactly as `tvcommon.py` does, the keys folder, and a `tvcommon` tool with `tvcommon.py`'s read-only commands |
+| `core/internal/py` | The bits of Python's behaviour the output depends on (`repr`, `str.lower`, `shlex.quote`, `json.dumps`, `urljoin`, how an `OSError` prints, ...), so the Go tools print the same bytes |
+
+`.local/bin/dlna` is a small sh script: it runs `beam-core` when it's built beside its real file, and the Python `dlna` otherwise (or with `BEAM_NO_CORE=1`). `install.sh` builds `beam-core` when Go (1.24 or newer) is installed; the Homebrew, AUR and Nix packages always do. To build it by hand: `cd core && go build -o ../.local/bin/beam-core ./cmd/beam-core`.
 
 ## Tests
 
@@ -37,11 +50,27 @@ Before opening a PR, also run the linters CI runs, at the versions it runs them,
 
 ```sh
 pin() { sed -n "s/^\($1==[^ ]*\).*/\1/p" requirements-dev.txt; }
-uvx "$(pin ruff)" check .local/bin/{androidtv,cast,cectv,dlna,lgtv,samsungtv} .local/share/beam tests
-uvx --from "$(pin shellcheck-py)" shellcheck .local/bin/beam .local/bin/tv-screen scripts/tv-emulator scripts/distro-check install.sh .local/share/bash-completion/completions/beam
+uvx "$(pin ruff)" check .local/bin/{androidtv,cast,cectv,lgtv,samsungtv} .local/share/beam tests
+uvx --from "$(pin shellcheck-py)" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator scripts/distro-check install.sh .local/share/bash-completion/completions/beam
 ```
 
 CI also has Qt's `qmlformat` (from apt) for the QML check, and fish and zsh for the completion tests; without them those checks are skipped locally.
+
+For the Go core, also `cd core && gofmt -l . && go vet ./... && go test ./...` (`go test` checks the Python-compatible helpers against `python3` itself when it's installed).
+
+### Contract tests
+
+`tests/contract` holds the tests a tool must pass whatever language it's written in. Each runs the real command as a subprocess, in a scratch home (never your `~/.config/beam`), against a stub on 127.0.0.1, and checks stdout and stderr byte for byte, the exit code, and what the stub received. `dlna`'s stub renderer answers SSDP on 127.0.0.1:1900, so nothing reaches the LAN. The settings tests run `tvcommon.py`'s read-only commands over tricky config files.
+
+A tool moves to Go in two steps: first its contract tests, passing against the Python tool; then the Go port, which must pass the same suite unchanged. The suite runs against either:
+
+```sh
+python3 -B -m unittest discover -s tests/contract -v                  # the Python tools (also part of the full run)
+BEAM_IMPL=go python3 -B -m unittest discover -s tests/contract -v     # beam-core, built from core/ with go build
+BEAM_IMPL=go BEAM_CORE=path/to/beam-core python3 -B -m unittest discover -s tests/contract -v
+```
+
+CI runs both, with `BEAM_CONTRACT_STRICT=1` so a taken port 1900 fails the run instead of skipping the dlna tests.
 
 ## Dependencies
 
@@ -52,6 +81,7 @@ Each kind of dependency is declared in one place:
 | Python libraries of the uv scripts (`lgtv`, `samsungtv`, `androidtv`, `mpris.py`) | each script's PEP 723 header, with an upper bound, and its lock beside it (`lgtv.lock`, `mpris.py.lock`, ...) | users: uv installs the locked versions on a tool's first run |
 | Programs (python, uv, jq, ffmpeg, yt-dlp, ...) | `packaging/aur/PKGBUILD`, `packaging/homebrew/beam-tv.rb` and `flake.nix`, kept the same; [docs/install.md](docs/install.md#what-each-program-is-for) says what each is for | users |
 | Dev tools (uv for CI, ruff, ShellCheck) | `requirements-dev.txt` | contributors and CI only |
+| The Go core's toolchain (`beam-core`; standard library only, no modules) | `core/go.mod` | whoever builds it: `install.sh` with Go installed, and the packages |
 
 After changing a script's `dependencies`, lock it again and commit the lock: `uv lock --script .local/bin/lgtv` (CI fails on a stale lock; `tests/test_locks.py` checks it offline). To move a lock to newer versions within the header's bounds, `uv lock --script FILE --upgrade`. Every packaging channel installs the locks beside the scripts, since uv reads a script's lock from beside the path it runs.
 

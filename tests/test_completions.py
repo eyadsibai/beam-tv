@@ -48,7 +48,7 @@ def help_subcommands(tool, env):
     """The subcommands a tool's --help lists: `  lgtv on | off`, `  lgtv play|pause|stop`,
     `  cast remove <n> | move <n> <m> | clear`, ..."""
     source = (BIN / tool).read_text(encoding="utf-8")
-    if source.partition("\n")[0].endswith("bash"):  # any bash shebang (packages rewrite them)
+    if source.partition("\n")[0].endswith(("bash", "/sh")):  # shell scripts (packages rewrite the shebangs)
         # check=False: the help may come on stderr with a non-zero status
         out = subprocess.run([str(BIN / tool), "--help"], capture_output=True, text=True, timeout=60, check=False,
                              env=env)

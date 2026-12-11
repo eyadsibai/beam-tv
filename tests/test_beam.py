@@ -39,6 +39,7 @@ SHARE_DIR = MEDIA_ROOT / ".local" / "share" / "beam"
 sys.path.insert(0, str(SHARE_DIR))
 
 import discover  # noqa: E402
+import dlna as dlna_mod  # noqa: E402
 import lggrid  # noqa: E402
 import tvcommon  # noqa: E402
 import ytlounge  # noqa: E402
@@ -53,7 +54,6 @@ def load_script(name):
 
 
 cast_mod = load_script("cast")
-dlna_mod = load_script("dlna")
 lgtv_mod = load_script("lgtv")
 samsungtv_mod = load_script("samsungtv")
 androidtv_mod = load_script("androidtv")
@@ -3476,7 +3476,8 @@ class BeamShellTests(unittest.TestCase):
         self.stubs = stubs
         self.env = {**os.environ, "HOME": str(self.home), "XDG_CONFIG_HOME": str(self.home / ".config"),
                     "XDG_STATE_HOME": str(self.home / ".local" / "state"),
-                    "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}"}
+                    "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}",
+                    "BEAM_NO_CORE": "1"}  # install.sh doesn't build beam-core into the checkout
         for var in ("BEAM_TV", "BEAM_SONOS", "BEAM_PYTHON", "BEAM_VIDEO_DIRS", "OMARCHY_PATH"):
             self.env.pop(var, None)
 
