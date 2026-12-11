@@ -59,7 +59,8 @@ Panel {
     root.close()
     Quickshell.execDetached(["omarchy-launch-floating-terminal-with-presentation", root.installCommand])
     installDone.fastTries = 30
-    installDone.restart()
+    // Only while beam is missing: restart() would start the timer even when it's there
+    if (media.missingCli) installDone.restart()
   }
   // While beam is missing, look for it on the PATH: every 20 s for 10 minutes after Install
   // Beam, else every 2 minutes (installed some other way, or a slow install). A side process

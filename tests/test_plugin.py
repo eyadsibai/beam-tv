@@ -178,6 +178,10 @@ class InstallBeamTest(unittest.TestCase):
         self.assertIn('command: ["sh", "-c", "command -v beam >/dev/null"]', probe)
         self.assertIn("if (code === 0 && media.missingCli) media.recheck()", probe)
         self.assertNotRegex(qml, r"missingCli\s*=[^=]")
+        # An install over IPC while beam is there mustn't start the timer for good
+        run = qml[qml.index("function runInstall()"):]
+        run = run[:run.index("\n  }")]
+        self.assertIn("if (media.missingCli) installDone.restart()", run)
 
 
 class TidyTest(unittest.TestCase):
