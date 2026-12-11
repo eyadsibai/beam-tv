@@ -1,0 +1,166 @@
+# One `beam`: the Go redesign
+
+Status: **approved 2026-12-11.** Nothing below is built yet, except the LG code that becomes the first driver.
+
+## Goal
+
+Today Beam is two layers: `beam` on top, and a tool per device kind underneath (`lgtv`, `samsungtv`, `androidtv`, `cectv`, `cast`, `dlna`, `tv-screen`). Each tool repeats connecting, pairing, volume, apps and keys in its own way, and they disagree:
+- `input` with nothing after it does three different things;
+- `apps --json` has three shapes;
+- `status` uses different words and exit codes.
+
+The redesign makes Beam **one program, `beam`, written in Go**:
+- **Drivers:** a driver per device kind sits behind one interface. The same command means the same thing on every TV.
+- **Shared parts:** discovery, pairing, settings, connections and errors are written once.
+- **No second layer.** The per-device tools go away.
+
+## The command set
+
+`beam <command>` acts on the current device: the one `beam use <name>` chose, or the only one. To act on
+another, name it first: `beam bedroom vol 20`, `beam kitchen-sonos vol 30` (a unique prefix works:
+`beam bed off`). `-t <name>` and `BEAM_TV` still work, for scripts. A command always wins over a
+device name in that first word, so a device named like a command (`setup`, `use`, ...) is only
+reached through `beam use <name>`, `-t <name>` or `BEAM_TV`, which take any saved name. `beam setup`
+refuses such a name for a new device, and `beam doctor` points out existing ones and how to
+rename them (`beam forget` and set up again). Volume follows the sound: on a TV linked
+to a speaker (`beam link`), `beam vol` sets the speaker. Every command that prints data takes `--json`, with one shape for every TV kind.
+
+### Every TV (each driver supports these or says clearly that it can't)
+
+| Command | Meaning | Replaces |
+|---|---|---|
+| `beam status` | power, app, volume, input, what's playing | `lgtv status`, `samsungtv status`, … |
+| `beam on` / `beam off [--in 45m]` | power (Wake-on-LAN where needed) | `beam tv on/off`, `lgtv on/off`, … |
+| `beam vol [N\|up\|down]`, `beam mute` / `unmute` | volume, through the linked speaker if there is one | `lgtv vol`, `beam vol`, … |
+| `beam play` / `pause` / `stop` / `ff` / `rew` / `next` / `prev` | media keys | `lgtv play`, … |
+| `beam key <name>…` | one shared key vocabulary, translated per driver (LG too) | `lgtv key`, … |
+| `beam apps`, `beam app <name>`, `beam close [<app>]` | list, open, close and go back to what was on | `lgtv apps/app/close`, … |
+| `beam input [<n\|name>]` | no argument: **list** the inputs; with one, switch | `lgtv input`, `samsungtv input`, … |
+| `beam open <url>`, `beam youtube <url\|id>`, `beam ytsearch <q>` | links and YouTube | `lgtv open/youtube/ytsearch`, … |
+| `beam type [--enter] <text>` | type into the TV (grid typing when that's what the app needs) | `lgtv type/gridtype`, `androidtv type` |
+| `beam remote` | the terminal remote | `lgtv remote`, … |
+| `beam pair` | pair again | `lgtv pair`, `samsungtv pair`, … |
+
+### When the TV can (optional features: the driver declares them)
+
+| Command | LG | Samsung | Android TV | CEC | Chromecast | DLNA |
+|---|---|---|---|---|---|---|
+| `beam shot [file]`, `beam peek` | ✓ | | ✓ (ADB) | | | |
+| `beam notify <msg>` | ✓ | | | | | |
+| `beam screen-off` / `screen-on` (panel only) | ✓ | | | | | |
+| `beam playing`, `beam seek <t>` on the TV's app | YouTube | | ✓ (ADB) | | ✓ | ✓ |
+| pointer (remote, bar touchpad) | ✓ | | D-pad | | | |
+
+A command the TV can't do fails with one message for every driver: `beam: the <tv> (<kind>) can't <thing>`, exit code 2. Unknown commands exit 1.
+
+### Casting, the screen, setup and the rest (already `beam`'s own)
+
+- **Casting:** `beam cast <file|dir|url>…` plus `beam cast pause|resume|next|prev|seek|stop|add|jump|…`, `beam library`, `beam videos`. The `cast` and `dlna` tools fold in here.
+- **The wireless screen:** `beam screen setup|extend|mirror|pair|audio|off|status`. `tv-screen` folds in.
+- **Setup and devices:** `beam setup`, `beam discover`, `beam tvs`, `beam use`, `beam forget`, `beam speakers`, `beam link`, `beam sonos …`.
+- **Integrations:** `beam doctor`, `beam firewall`, `beam scenes`, `beam web`, `beam mcp`, `beam mpris`, `beam menu`, `beam gui`.
+
+### Extras only one kind has
+
+Plain commands like any other; a TV without the feature gives the usual "can't" message:
+- `beam devmode renew|status|fetch|set|gui` (LG Developer Mode)
+- `beam adb setup|pair|connect|status|off` (Android TV network debugging)
+- `beam adapters` (HDMI-CEC adapters)
+
+### For the bar, the Mac app and the web remote
+
+`beam pipe` is one JSON-lines protocol for every TV kind (it replaces `lgtv pipe`, `androidtv pipe` and `cectv pipe`):
+- **In:** keys, pointer, text, and `wake`.
+- **Out:** power, app, keyboard, playing, and grid typing.
+
+`beam cast watch` stays as the cast status stream.
+
+## Inside: the Go program
+
+```
+core/
+  cmd/beam/            one binary; old tool names, if kept, are links to it (see Retiring)
+  internal/cli/        commands, flags, --json, the one error and exit-code style
+  internal/device/     the Driver interface, capabilities, typed errors, the registry
+  internal/drivers/
+    lg/  samsung/  android/  cec/  chromecast/  dlna/  roku/  firetv/
+  internal/shared/
+    ws/          WebSocket client (from the LG work)
+    connect/     staggered connect, retry, "refused" vs "no answer"
+    wol/         Wake-on-LAN
+    discover/    mDNS, SSDP, port probe, MAC from the ARP table
+    pair/        pair on first connect, key storage per TV
+    previous/    "what was on before" store, per TV, for close
+    image/       screenshot decoding, black-screen check
+    youtube/     DIAL + YouTube lounge (LG, Android TV, Chromecast)
+    config/      settings and TVs (from phase 1), locked writes
+  internal/cast/       the cast queue, the server, transcoding (from cast + dlna)
+  internal/screen/     the wireless monitor (from tv-screen)
+```
+
+**The driver interface.** It's small and required. Optional features are separate interfaces that a driver implements only if its TV can do them:
+
+```go
+type Driver interface {
+    Info() Info                          // kind, name, address
+    Connect(ctx, PairMode) (Session, error)
+}
+type Session interface {
+    Status(ctx) (Status, error)          // one shape for every TV
+    Power(ctx, on bool) error
+    Volume(ctx) (Volume, error); SetVolume(ctx, VolumeChange) error; Mute(ctx, bool) error
+    Key(ctx, Key) error                  // shared vocabulary, translated by the driver
+    Apps(ctx) ([]App, error); Launch(ctx, App, Params) error; Foreground(ctx) (App, error)
+    Quit(ctx, App) error                 // close an app; `beam close` then reopens what was on before
+    Inputs(ctx) ([]Input, error); SetInput(ctx, Input) error
+    Close() error
+}
+// optional
+type Pointer interface{ Move(...); Click(...); Scroll(...) }
+type Typer interface{ Type(ctx, text string, enter bool) error }
+type Screenshotter interface{ Shot(ctx) (image.Image, error) }
+type Notifier interface{ Notify(ctx, msg string) error }
+type Events interface{ Subscribe(ctx) (<-chan Event, error) }   // power, app, keyboard, playing
+type Seeker interface{ Playing(ctx) (Playing, error); Seek(ctx, time.Duration) error }
+```
+
+**Errors are typed:** `ErrOff`, `ErrUnreachable`, `ErrNoAnswer`, `ErrRefused`, `ErrNotPaired` and `ErrCantDo`. `beam` turns them into the same messages for every TV.
+
+## Retiring the old tools
+
+Removed at once, not kept as aliases (decided: Beam is early, few users depend on the old names).
+- **Callers move as each step lands.** Each step switches the callers it covers to `beam`
+  commands: step 2 the Omarchy bar and the Mac app, step 4 what uses `cast` and `tv-screen`,
+  step 5 the web remote, MCP, mpris, doctor and screen setup. Until a step lands, its callers
+  keep using the old tools, which still exist.
+- **The old names go in one release, after step 5,** when nothing calls them any more: the
+  device tools, their completions and their packaging entries together. `beam menu install`
+  rewrites old menu rows, and the release notes list old → new commands.
+
+## Tests
+
+- The contract tests move from `lgtv …` to `beam …`. Each driver runs the **same suite** against its own simulator: LG, Roku and Samsung's (to write), and the Android TV emulator. That's how "the same command means the same thing" is enforced.
+- Every test runs with a scratch HOME and can't see the real config (see the Wake-on-LAN incident).
+- Real-TV checks come last, after the simulator passes. Any difference becomes a simulator fix plus a test.
+
+## Order of work
+
+1. **Skeleton.** `cmd/beam`, `cli`, `device`, `shared/config`, `shared/connect`, `ws`, `wol`, plus `beam status/on/off/vol/mute` end to end. The LG driver comes from the go-lgtv work, reshaped. The Python `beam` still handles everything else, so users see no change.
+2. **LG driver complete.** Every LG command through `beam`, and `beam pipe` for LG. The bar and the Mac app switch to `beam`.
+3. **Android TV, then Samsung, then CEC, Chromecast and DLNA,** each behind the same suite.
+4. **Cast and the screen:** `cast`, `dlna` and `tv-screen` move into `beam cast` and `beam screen`.
+5. **Setup, doctor, the web remote, MCP and mpris** move into Go. Python leaves.
+6. **Roku and Fire TV** arrive as new drivers. They're Go-first, so there's no Python to port.
+
+**Progress.**
+- Step 1 is done. `beam status [--json]`, `on`, `off`, `vol`, `mute` and `unmute` (and `beam tv on|off`) run in Go for an LG TV with no linked speaker, as `beam-core beam`. A first word can name the device (`beam bedroom vol 20`, or a unique prefix), and a command word always wins over a device named like it.
+- The binary is still `cmd/beam-core`, not `cmd/beam`, until step 5. The bash `beam` owns the name `beam`, and every package already installs `beam-core` beside it. The bash `beam` runs `beam-core beam` for those commands; whatever Go can't do yet is handed back to the bash `beam` (`BEAM_CORE_DECLINED`, see CONTRIBUTING). Output stays byte for byte as before, including the `lgtv:` prefix on errors, and `beam status` exiting 0 with the TV off.
+- Not in Go yet: the speaker path and `close`/`Quit`, which is in the interface and the LG driver but has no command. The rest of the LG commands, including `pipe`, which already says `{"power": "off"}` before it connects, sit in `drivers/lg` for step 2.
+
+Each step is a PR. Main keeps working throughout, because the Python `beam` handles whatever Go doesn't do yet.
+
+## Decided
+
+1. The old tool names are removed at once, not kept as aliases.
+2. Top-level verbs (`beam vol 20`), with the device named first when it isn't the current one.
+3. Brand-only features are plain commands (`beam devmode`, `beam adb`).

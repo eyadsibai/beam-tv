@@ -9,6 +9,7 @@ the exit code, and what the simulator received. lg_harness.py says which lgtv ru
 import json
 import os
 import re
+import subprocess
 import socket
 import tempfile
 import sys
@@ -129,8 +130,34 @@ class Power(lg.LGTestCase):
         for cmd in ("status", "vol", "off", "apps", "key", "pipe"):
             with self.subTest(cmd=cmd):
                 p = self.lgtv(*([cmd, "up"] if cmd == "key" else [cmd]))
-                self.assertEqual((p.returncode, p.stdout), (1, b""))
+                # pipe says the TV is off first, for the bar (see test_pipe_says_at_once_the_tv_is_off)
+                out = b'{"power": "off"}\n' if cmd == "pipe" else b""
+                self.assertEqual((p.returncode, p.stdout), (1, out))
                 self.assertRegex(p.stderr, unreachable(self.sim.host))
+
+    def pipe(self):
+        p = self.home.popen("pipe", stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+        def reap():
+            if p.poll() is None:
+                p.kill()
+            p.wait()
+            for f in (p.stdin, p.stdout, p.stderr):
+                f.close()
+        self.addCleanup(reap)
+        return lg.Lines(p.stdout)
+
+    def test_pipe_says_at_once_the_tv_is_off(self):
+        # The bar's remote showed "Connecting..." for as long as connecting took to give up
+        self.sim.set(power="off")
+        lines = self.pipe()
+        start = time.monotonic()
+        self.assertEqual(lines.next(timeout=10), b'{"power": "off"}\n')
+        self.assertLess(time.monotonic() - start, 5)   # not after the 14 s connect deadline
+
+    def test_pipe_says_nothing_of_power_when_the_tv_answers(self):
+        first = json.loads(self.pipe().next())
+        self.assertNotEqual(first.get("power"), "off")
 
     def test_on_without_a_saved_mac(self):
         self.fails("on", err=b"lgtv: no MAC address saved yet; run any lgtv command once while the TV is on\n")
