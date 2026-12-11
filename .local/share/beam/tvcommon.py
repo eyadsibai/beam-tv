@@ -6,6 +6,7 @@ and `uv run --script` tools (`lgtv`, `samsungtv`) can import it directly.
 Run as a script, it is the settings helper the shell tools use:
   tvcommon.py env [--tv NAME] [--sonos NAME]   the chosen TV and speaker, as shell lines
   tvcommon.py tvs [--json] | speakers [--json] list them
+  tvcommon.py tv-named WORD                    the TV WORD names, by name or unique prefix
   tvcommon.py add-tv NAME KIND HOST [--keep-default] | name-for KIND HOST | tv-set NAME cast ID
   tvcommon.py add-speaker NAME KIND HOST | add-sonos NAME HOST
   tvcommon.py link TV SPEAKER|none | use TV | forget TV
@@ -311,6 +312,15 @@ def speakers(s=None):
 def linked_speaker(tv):
     """The name of the speaker a TV's volume goes to: its speaker=, else its sonos=."""
     return (tv or {}).get("speaker") or (tv or {}).get("sonos") or None
+
+
+def tv_named(word, s=None):
+    """The TV `word` names, exactly or by a unique prefix (beam bedroom vol 20, beam bed off),
+    or None. Unlike resolve_tv, a kind (lg, samsung, ...) doesn't count: only names."""
+    try:
+        return _pick(word, list(tvs(settings() if s is None else s)), "TV")
+    except LookupError:
+        return None
 
 
 def _pick(want, names, what):
@@ -1321,6 +1331,11 @@ def _main(argv):
             print(use_tv(args[0]))
         elif cmd == "forget" and len(args) == 1:
             print(forget_tv(args[0]))
+        elif cmd == "tv-named" and len(args) == 1:
+            name = tv_named(args[0])
+            if name is None:
+                return 1
+            print(name)
         elif cmd == "slug" and len(args) in (1, 2):
             print(slug(*args))
         else:

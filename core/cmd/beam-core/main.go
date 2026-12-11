@@ -1,8 +1,9 @@
-// beam-core is Beam's tools in one Go program, BusyBox style: installed as (or linked
-// to by) a tool's name, it runs that tool. `beam-core <tool> ...` works too.
+// beam-core is Beam's Go program, BusyBox style: installed as (or linked to by) a tool's
+// name, it runs that tool. `beam-core <tool> ...` works too.
 //
-// It has dlna (phase 1), lgtv (phase 2) and tvcommon's read-only settings commands; the
-// other tools are still the Python ones.
+// It has beam (the Go beam, which the bash beam runs for the commands it has: see
+// internal/cli), dlna and tvcommon's read-only settings commands; the other tools are
+// still the Python ones. Once Go does all of beam, this program is beam.
 package main
 
 import (
@@ -12,19 +13,19 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/config"
+	"github.com/eyadsibai/beam-tv/core/internal/cli"
 	"github.com/eyadsibai/beam-tv/core/internal/dlna"
-	"github.com/eyadsibai/beam-tv/core/internal/lgtv"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
 var tools = map[string]func(args []string) int{
 	"dlna":     dlna.Main,
-	"lgtv":     lgtv.Main,
+	"beam":     cli.Main,
 	"tvcommon": func(args []string) int { return config.Main(args, os.Stdout, os.Stderr) },
 }
 
 // notYet are Beam's tools that are still Python (or bash).
-var notYet = []string{"beam", "samsungtv", "androidtv", "cectv", "cast", "tv-screen"}
+var notYet = []string{"lgtv", "samsungtv", "androidtv", "cectv", "cast", "tv-screen"}
 
 func names() string {
 	var n []string

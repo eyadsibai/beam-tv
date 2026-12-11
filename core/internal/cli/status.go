@@ -1,0 +1,223 @@
+package cli
+
+import (
+	"bufio"
+	"context"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+)
+
+// statusJSON is beam status --json, for the bar, the Mac app and the web remote: the TV,
+// the speaker, the wireless screen, the sleep timers, and what's set up. The TV, the
+// screen and the timers are asked at once; an unreachable TV is reported, not fatal.
+func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
+	var (
+		wg          sync.WaitGroup
+		lines       strings.Builder
+		reachable   bool
+		screen, slp any
+	)
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		_, reachable = c.tvStatus(ctx, &lines, io.Discard)
+	}()
+	go func() {
+		defer wg.Done()
+		screen = c.screenStatus()
+	}()
+	go func() {
+		defer wg.Done()
+		slp = py.NewObject()
+		if c.sleepTimers() {
+			if out, ok := c.python(io.Discard, "sleep.py", "status", "--json"); ok {
+				if v, err := py.Load([]byte(out)); err == nil {
+					slp = v
+				}
+			}
+		}
+	}()
+	wg.Wait()
+	field := func(name string) string { // sed -n "s/^$1: *//p" | head -1 | sed 's/ *$//'
+		for _, line := range strings.Split(lines.String(), "\n") {
+			if rest, ok := strings.CutPrefix(line, name+":"); ok {
+				return strings.TrimRight(strings.TrimLeft(rest, " "), " ")
+			}
+		}
+		return ""
+	}
+	power, app, tvvol := field("power"), field("app"), field("volume")
+	appName, appBuiltin := c.screenName(app)
+	sleepOf := func(name, key string) any {
+		if o := py.AsObject(py.AsObject(slp).Get(name)); o != nil && o.Get(key) != nil && o.Get(key) != false {
+			return o.Get(key)
+		}
+		return nil
+	}
+	level, _, _ := strings.Cut(tvvol, " ")
+	var playing any // what plays: only the TVs whose status says (an Android TV with ADB)
+	t := py.NewObject().
+		Set("id", c.tv).Set("backend", or(c.kind, "lg")).Set("reachable", reachable).
+		Set("power", power).Set("app", app).Set("name", field("tv")).
+		Set("app_name", appName).Set("app_builtin", appBuiltin).
+		Set("on", reachable && !offWords.MatchString(asciiLower(power))).
+		Set("volume", num(level)).Set("muted", strings.Contains(tvvol, "muted")).
+		Set("sleep_at", sleepOf(c.tv, "sleep_at")).Set("sleep_in", sleepOf(c.tv, "sleep_in")).
+		Set("playing", playing)
+	// No speaker here: with one, beam status stays in the bash beam for now
+	speaker := py.NewObject().Set("id", "").Set("kind", "").Set("host", "").Set("reachable", false).
+		Set("volume", nil).Set("muted", false).Set("playback", "")
+	tvs := []any{}
+	names, all := config.TVs(c.settings)
+	for _, n := range names {
+		d := all[n]
+		link := ""
+		if v, ok := d.Get("speaker"); ok {
+			link = v
+		} else if v, ok := d.Get("sonos"); ok {
+			link = v
+		}
+		name := d.Value("name")
+		tvs = append(tvs, py.NewObject().Set("id", name).Set("kind", valueOrNull(d, "kind")).
+			Set("host", valueOrNull(d, "host")).Set("speaker", link).Set("sonos", link).
+			Set("current", name == c.tv).Set("sleep_at", sleepOf(name, "sleep_at")).Set("sleep_in", sleepOf(name, "sleep_in")))
+	}
+	speakers := []any{}
+	snames, sall := config.Speakers(c.settings)
+	for _, n := range snames {
+		d := sall[n]
+		speakers = append(speakers, py.NewObject().Set("id", valueOrNull(d, "name")).Set("kind", valueOrNull(d, "kind")).
+			Set("host", valueOrNull(d, "host")).Set("current", d.Value("name") == ""))
+	}
+	out := py.NewObject().Set("tv", t).Set("speaker", speaker).Set("screen", screen).
+		Set("setup", py.NewObject().Set("configured", tv != nil)).
+		Set("tvs", tvs).Set("speakers", speakers).Set("scenes", scenes()).Set("sonos", speaker)
+	io.WriteString(c.stdout, jqDump(out))
+	return 0
+}
+
+// offWords is jq's test("standby|suspend|off$"): a TV that answers in standby isn't on.
+var offWords = regexp.MustCompile(`standby|suspend|off$`)
+
+// asciiLower is jq's ascii_downcase.
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 32
+		}
+	}
+	return string(b)
+}
+
+var digitsOnly = regexp.MustCompile(`^[0-9]+$`)
+
+// num is jq's `if test("^[0-9]+$") then tonumber else null end`.
+func num(s string) any {
+	if !digitsOnly.MatchString(s) {
+		return nil
+	}
+	t := strings.TrimLeft(s, "0")
+	if t == "" {
+		t = "0"
+	}
+	return py.Number(t)
+}
+
+// valueOrNull is a field of a TV or speaker as jq reads it from tvcommon's JSON: null
+// when it isn't there.
+func valueOrNull(d *config.Dict, k string) any {
+	if v, ok := d.Get(k); ok {
+		return v
+	}
+	return nil
+}
+
+// screenStatus is `tv-screen status --json`, or {} when it can't say.
+func (c *command) screenStatus() any {
+	path, err := exec.LookPath("tv-screen")
+	if err != nil {
+		return py.NewObject()
+	}
+	out, err := exec.Command(path, "status", "--json").Output()
+	if err != nil || strings.TrimSpace(string(out)) == "" {
+		return py.NewObject()
+	}
+	v, err := py.Load(out)
+	if err != nil {
+		return py.NewObject()
+	}
+	return v
+}
+
+// screenName is what to call the app on screen, the same in every remote (tvapps.py name).
+func (c *command) screenName(app string) (name, builtin string) {
+	if s := py.Strip(app); s == "" || s == "?" {
+		return "", ""
+	}
+	out, ok := c.python(io.Discard, "tvapps.py", "name", app)
+	if !ok {
+		return "", ""
+	}
+	o := py.AsObject(must(py.Load([]byte(out))))
+	str := func(k string) string {
+		if v, ok := o.Get(k).(string); ok {
+			return v
+		}
+		return ""
+	}
+	return str("name"), str("builtin")
+}
+
+func must(v any, err error) any {
+	if err != nil {
+		return nil
+	}
+	return v
+}
+
+// scenes are ~/.config/beam/scenes/*, each with its first comment line.
+func scenes() []any {
+	out := []any{}
+	dir := filepath.Join(config.ConfigDir(), "scenes")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return out
+	}
+	var names []string
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), ".") {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		path := filepath.Join(dir, n)
+		if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
+			continue
+		}
+		desc := ""
+		if f, err := os.Open(path); err == nil {
+			sc := bufio.NewScanner(f)
+			for sc.Scan() {
+				if rest, ok := strings.CutPrefix(sc.Text(), "#"); ok {
+					desc = strings.TrimLeft(rest, " ")
+					break
+				}
+			}
+			f.Close()
+		}
+		desc, _, _ = strings.Cut(desc, "\t")
+		out = append(out, py.NewObject().Set("name", n).Set("description", desc))
+	}
+	return out
+}

@@ -330,14 +330,6 @@ Phase 0 is done ([#88](https://github.com/eyadsibai/beam-tv/issues/88)), with tw
 
 Also in this phase: the required programs are the same in the PKGBUILD, the Homebrew formula and the flake (python, uv, jq, bash, ffmpeg, yt-dlp, and `iproute2` on Linux), the optional ones are listed with what each is for in [docs/install.md](install.md#what-each-program-is-for), and the dev tools (CI's uv, ruff, ShellCheck) are pinned in `requirements-dev.txt`.
 
-### 4.4.2 Phases 1 and 2: where they stand
-
-Phase 1 is done ([#90](https://github.com/eyadsibai/beam-tv/pull/90)): `beam-core`, the config parser and `dlna`. Phase 2 ([#97](https://github.com/eyadsibai/beam-tv/issues/97)) runs in three steps:
-
-1. Contract tests for `lgtv` against the LG simulator, run against either version ([#113](https://github.com/eyadsibai/beam-tv/pull/113)). Done.
-2. `lgtv` in Go (`core/internal/lgtv`), standard library only: SSAP and the pointer socket over a WebSocket client of its own, the staggered connect, `close` going back to what was on (#96), grid typing with `image/jpeg` and `image/png`, the YouTube lounge, and Developer Mode through `ssh`. `.local/bin/lgtv` runs it when `beam-core` is built, and the Python one (now `.local/share/beam/lgtv.py`) otherwise. Both pass the same contract suite. `lgtv --help` starts in about **3 ms** against **93 ms** for the Python one through uv. Done.
-3. Removing the Python `lgtv`, `lggrid.py`, `ytlounge.py` and websockets and Pillow with them, once the Go one has been used for a while. To do; until then, the Python one also moves a settings layout from before Beam over.
-
 ### 4.5 Effort
 
 These are estimates for one developer who knows Go and has the simulators. They assume the golden-output harness is built in phase 1.

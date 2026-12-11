@@ -1,0 +1,232 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+)
+
+// sandbox gives the test a scratch home, and none of the user's TV settings, so nothing
+// here can read the real config or reach a real TV.
+func sandbox(t *testing.T, config string) string {
+	t.Helper()
+	home := t.TempDir()
+	for k, v := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, "config"),
+		"XDG_STATE_HOME": filepath.Join(home, "state"), "XDG_RUNTIME_DIR": filepath.Join(home, "run"),
+		"BEAM_TV": "", "LGTV_HOST": "", "BEAM_SPEAKER": "", "BEAM_SONOS": "", "BEAM_NO_CORE": "",
+		"BEAM_SCRIPT": "", "BEAM_CORE_DECLINED": ""} {
+		t.Setenv(k, v)
+	}
+	dir := filepath.Join(home, "config", "beam")
+	if err := os.MkdirAll(filepath.Join(dir, "scenes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return home
+}
+
+// handedOver stubs the handover to the bash beam and returns what it was given.
+func handedOver(t *testing.T) *[][]string {
+	t.Helper()
+	var got [][]string
+	old := handOver
+	handOver = func(script string, argv, env []string) error {
+		got = append(got, append([]string{script}, argv...), env)
+		return os.ErrProcessDone
+	}
+	t.Cleanup(func() { handOver = old })
+	return &got
+}
+
+func TestOptions(t *testing.T) {
+	sandbox(t, "")
+	t.Setenv("BEAM_TV", "env")
+	t.Setenv("BEAM_SONOS", "son")
+	for _, c := range []struct {
+		args        []string
+		rest        []string
+		tv, speaker string
+		ok          bool
+	}{
+		{[]string{"vol"}, []string{"vol"}, "env", "son", true},
+		{[]string{"-t", "a", "--tv", "b", "vol", "-t", "x"}, []string{"vol", "-t", "x"}, "b", "son", true},
+		{[]string{"--tv=c", "-s", "d", "mute"}, []string{"mute"}, "c", "d", true},
+		{[]string{"--speaker=e", "--sonos", "f"}, []string{}, "env", "f", true},
+		{[]string{"--sonos=g", "on"}, []string{"on"}, "env", "g", true},
+		{[]string{"-t"}, nil, "env", "son", false},
+		{[]string{"on", "-s"}, []string{"on", "-s"}, "env", "son", true},
+	} {
+		b := &beam{}
+		rest, ok := b.options(c.args)
+		if ok != c.ok || ok && !slices.Equal(rest, c.rest) || ok && (b.wantTV != c.tv || b.wantSp != c.speaker) {
+			t.Errorf("options(%q) = %q %v, tv %q speaker %q", c.args, rest, ok, b.wantTV, b.wantSp)
+		}
+	}
+	t.Setenv("BEAM_SONOS", "")
+	t.Setenv("BEAM_SPEAKER", "spk")
+	if b := (&beam{}); func() bool { b.options(nil); return b.wantSp != "spk" }() {
+		t.Error("BEAM_SPEAKER isn't read")
+	}
+}
+
+func TestParse(t *testing.T) {
+	for _, c := range []struct {
+		words []string
+		op    op
+		rest  []string
+	}{
+		{nil, opNone, nil},
+		{[]string{"status"}, opStatus, []string{}},
+		{[]string{"status", "--json"}, opStatusJSON, []string{"--json"}},
+		{[]string{"on"}, opOn, []string{}},
+		{[]string{"tv", "on"}, opOn, []string{}},
+		{[]string{"off"}, opOff, []string{}},
+		{[]string{"tv", "off"}, opOff, []string{}},
+		{[]string{"off", "--in", "45m"}, opNone, nil},
+		{[]string{"tv", "off", "--in=1h"}, opNone, nil},
+		{[]string{"off", "--cancel"}, opNone, nil},
+		{[]string{"vol", "up"}, opVol, []string{"up"}},
+		{[]string{"volume"}, opVol, []string{}},
+		{[]string{"mute"}, opMute, []string{}},
+		{[]string{"unmute"}, opUnmute, []string{}},
+		{[]string{"tv"}, opNone, nil},
+		{[]string{"tv", "vol"}, opNone, nil},
+		{[]string{"apps"}, opNone, nil},
+		{[]string{"cast", "x"}, opNone, nil},
+	} {
+		o, rest := parse(c.words)
+		if o != c.op || o != opNone && !slices.Equal(rest, c.rest) {
+			t.Errorf("parse(%q) = %v %q, want %v %q", c.words, o, rest, c.op, c.rest)
+		}
+	}
+}
+
+func TestVolumeLevel(t *testing.T) {
+	for in, want := range map[string]int{"0": 0, "7": 7, "007": 7, "100": 100, "150": 100, "99999999999999999999": 100,
+		"٣": 3, "١٢": 12} {
+		if got, ok := volumeLevel(in); !ok || got != want {
+			t.Errorf("volumeLevel(%q) = %d %v, want %d", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{"", "-5", "1.5", "loud", "+", " 5"} {
+		if _, ok := volumeLevel(in); ok {
+			t.Errorf("volumeLevel(%q) is a level", in)
+		}
+	}
+}
+
+// The commands the bash beam has are the words that never name a TV, here and there.
+func TestBashCommandsAreTheBashBeams(t *testing.T) {
+	src, err := os.ReadFile("../../../.local/bin/beam")
+	if err != nil {
+		t.Skip("the bash beam isn't here:", err)
+	}
+	m := regexp.MustCompile(`(?m)^is_command\(\) \{\n  \[\[ \$1 == @\(([^)]*)\) \]\]`).FindSubmatch(src)
+	if m == nil {
+		t.Fatal("no is_command in the bash beam")
+	}
+	theirs := strings.Split(string(m[1]), "|")
+	ours := slices.Clone(bashCommands)
+	sort.Strings(theirs)
+	sort.Strings(ours)
+	if !slices.Equal(theirs, ours) {
+		t.Errorf("bash beam's commands %q, the Go beam's %q", theirs, ours)
+	}
+	// and every command main() has is one of them
+	body := src[bytes.Index(src, []byte("\nmain() {")):]
+	for _, l := range regexp.MustCompile(`(?m)^    ([a-z|-]+)\)`).FindAllSubmatch(body, -1) {
+		for _, w := range strings.Split(string(l[1]), "|") {
+			if !isBashCommand(w) {
+				t.Errorf("beam's main has %q, which isn't in bashCommands", w)
+			}
+		}
+	}
+}
+
+func TestDeclinedHandsTheRunBack(t *testing.T) {
+	sandbox(t, "BEAM_TV_box=\"dlna 127.0.0.9\"\nBEAM_TV_living=\"lg 127.0.0.8\"\n")
+	script := filepath.Join(t.TempDir(), "beam")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		args []string
+		env  map[string]string
+	}{
+		{[]string{"apps"}, nil},
+		{[]string{"-t", "box", "vol"}, nil},
+		{[]string{"box", "vol", "3"}, nil},
+		{[]string{"vol"}, map[string]string{"BEAM_TV": "box"}},
+		{[]string{"off", "--in", "5m"}, nil},
+		{[]string{"-t"}, nil},
+		{[]string{"-t", "kitchen", "vol"}, nil}, // the bash beam says there's no such TV
+		{[]string{"vol"}, map[string]string{"BEAM_NO_CORE": "1"}},
+		{[]string{"nope", "vol"}, nil},
+	} {
+		got := handedOver(t)
+		for k, v := range c.env {
+			t.Setenv(k, v)
+		}
+		var stderr bytes.Buffer
+		b := &beam{argv: c.args, env: []string{"A=1", "BEAM_SCRIPT=x", "BEAM_CORE_DECLINED=old"}, script: script,
+			stdout: &bytes.Buffer{}, stderr: &stderr}
+		if code := b.run(context.Background(), c.args); code != 127 || len(*got) != 2 {
+			t.Errorf("%q: exit %d, handed over %q", c.args, code, *got)
+			continue
+		}
+		if argv := (*got)[0]; !slices.Equal(argv, append([]string{script}, c.args...)) {
+			t.Errorf("%q: handed over %q", c.args, argv)
+		}
+		if env := (*got)[1]; !slices.Equal(env, []string{"A=1", "BEAM_CORE_DECLINED=1"}) {
+			t.Errorf("%q: environment %q", c.args, env)
+		}
+		for k := range c.env {
+			t.Setenv(k, "")
+		}
+	}
+}
+
+func TestDeclinedWithoutTheBashBeam(t *testing.T) {
+	sandbox(t, "")
+	got := handedOver(t)
+	var stderr bytes.Buffer
+	b := &beam{argv: []string{"apps"}, script: filepath.Join(t.TempDir(), "missing"), stderr: &stderr}
+	if code := b.declined(); code != 127 || len(*got) != 0 || !strings.Contains(stderr.String(), "isn't in the Go beam yet") {
+		t.Errorf("exit %d, %q, handed over %q", code, stderr.String(), *got)
+	}
+}
+
+func TestJQ(t *testing.T) {
+	o := py.NewObject().Set("a", "x\u0001\u007f\"\\\n\té/").Set("b", []any{}).Set("c", py.NewObject()).
+		Set("d", []any{py.Number("12"), true, nil}).Set("e", py.NewObject().Set("f", false))
+	want := "{\n  \"a\": \"x\\u0001\\u007f\\\"\\\\\\n\\té/\",\n  \"b\": [],\n  \"c\": {},\n  \"d\": [\n    12,\n    true,\n" +
+		"    null\n  ],\n  \"e\": {\n    \"f\": false\n  }\n}\n"
+	if got := jqDump(o); got != want {
+		t.Errorf("jqDump = %q, want %q", got, want)
+	}
+}
+
+func TestStatusHelpers(t *testing.T) {
+	for in, want := range map[string]bool{"Active": false, "Active Standby": true, "Screen Off": true,
+		"SUSPEND": true, "off": true, "offline": false, "": false} {
+		if got := offWords.MatchString(asciiLower(in)); got != want {
+			t.Errorf("%q is off: %v", in, got)
+		}
+	}
+	for in, want := range map[string]any{"12": py.Number("12"), "007": py.Number("7"), "0": py.Number("0"),
+		"?": nil, "": nil, "1.5": nil} {
+		if got := num(in); got != want {
+			t.Errorf("num(%q) = %v, want %v", in, got, want)
+		}
+	}
+}

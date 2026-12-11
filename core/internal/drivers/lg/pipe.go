@@ -1,0 +1,530 @@
+package lg
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
+)
+
+// lgtv pipe: one connection driven from stdin, for the bar widget. Commands come one per
+// line; what changes on the TV goes to stdout as JSON lines.
+
+// pyInt is int(s) for a pipe argument: an optional sign and digits (Unicode ones too),
+// spaces around, underscores between digits.
+func pyInt(s string) (int, bool) {
+	t := py.Strip(s)
+	neg := false
+	if t != "" && (t[0] == '+' || t[0] == '-') {
+		neg, t = t[0] == '-', t[1:]
+	}
+	if t == "" || strings.HasPrefix(t, "_") || strings.HasSuffix(t, "_") || strings.Contains(t, "__") {
+		return 0, false
+	}
+	n := 0
+	for _, r := range t {
+		if r == '_' {
+			continue
+		}
+		d := py.DigitValue(r)
+		if d < 0 {
+			return 0, false
+		}
+		if n < 1<<40 {
+			n = n*10 + d
+		}
+	}
+	if neg {
+		n = -n
+	}
+	return n, true
+}
+
+// pyIntOfFloat is int(float(s)).
+func pyIntOfFloat(s string) (int, bool) {
+	f, ok := pyFloat(s)
+	if !ok || math.IsInf(f, 0) || math.IsNaN(f) {
+		return 0, false
+	}
+	if math.IsInf(f, -1) { // pyFloat's nan
+		return 0, false
+	}
+	return int(f), true
+}
+
+type pipeState struct {
+	mu       sync.Mutex
+	keyboard bool
+	app      string
+	power    string
+	out      *bufio.Writer
+	// YouTube, for a playbar: its reports come at each play, pause and seek; in between,
+	// the position is counted on from the last one
+	yt struct {
+		link                     *youtubeLink
+		stopTick                 chan struct{}
+		id, title, channel, st   string
+		position, duration, rate float64
+		at                       time.Time
+		reported                 bool // the position is YouTube's word, not where a seek was sent
+	}
+	saidPlaying string // the last "playing" line, as sent
+	host        string
+}
+
+// emit prints one JSON line (json.dumps of the fields, in order).
+func (p *pipeState) emit(o *py.Object) {
+	p.out.WriteString(py.Dumps(o, true) + "\n")
+	p.out.Flush()
+}
+
+func obj(kv ...any) *py.Object {
+	o := py.NewObject()
+	for i := 0; i+1 < len(kv); i += 2 {
+		o.Set(kv[i].(string), kv[i+1])
+	}
+	return o
+}
+
+func num(f float64) py.Number { return py.Number(py.FloatRepr(f)) }
+
+func intNum(n int) py.Number { return py.Number(strconv.Itoa(n)) }
+
+func (p *pipeState) ytPosition() float64 {
+	moved := 0.0
+	if p.yt.st == "playing" {
+		moved = time.Since(p.yt.at).Seconds() * p.yt.rate
+	}
+	limit := p.yt.duration
+	if limit == 0 {
+		limit = math.Inf(1)
+	}
+	return max(0, min(p.yt.position+moved, limit))
+}
+
+// sayPlaying says what YouTube plays, when that changed. Called with p.mu held.
+func (p *pipeState) sayPlaying() {
+	var now any
+	if p.yt.link != nil && p.yt.id != "" && p.yt.st != "" {
+		now = obj("app", "YouTube", "id", p.yt.id, "title", p.yt.title, "channel", p.yt.channel,
+			"state", p.yt.st, "position", intNum(int(p.ytPosition())), "duration", intNum(int(p.yt.duration)))
+	}
+	line := py.Dumps(obj("playing", now), true)
+	if line == p.saidPlaying || p.saidPlaying == "" && now == nil {
+		return
+	}
+	p.saidPlaying = line
+	if now == nil {
+		p.saidPlaying = ""
+	}
+	p.out.WriteString(line + "\n")
+	p.out.Flush()
+}
+
+func (p *pipeState) ytEvent(link *youtubeLink, name string, data any) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	d := py.AsObject(data)
+	if link != p.yt.link || (name != "nowPlaying" && name != "onStateChange") || d == nil {
+		return // from a link since dropped, or not about playback
+	}
+	numOf := func(key string) float64 {
+		v := d.Get(key)
+		if !py.Truthy(v) {
+			return 0
+		}
+		f, ok := pyFloat(py.Str(v))
+		if !ok || math.IsInf(f, -1) {
+			return 0
+		}
+		return f
+	}
+	if name == "nowPlaying" && strOr(d, "videoId", "") != p.yt.id {
+		p.yt.id, p.yt.title, p.yt.channel, p.yt.st, p.yt.duration = strOr(d, "videoId", ""), "", "", "", 0
+		if p.yt.id != "" {
+			vid := p.yt.id
+			go func() {
+				title, channel := youtubeTitle(vid)
+				p.mu.Lock()
+				defer p.mu.Unlock()
+				if link == p.yt.link && vid == p.yt.id {
+					p.yt.title, p.yt.channel = title, channel
+					p.sayPlaying()
+				}
+			}()
+		}
+	}
+	stateNow := ""
+	if s, ok := d.Get("state").(string); ok {
+		stateNow = ytStates[s]
+	}
+	position, at := numOf("currentTime"), time.Now()
+	// Two reports from one stretch of playing tell the speed it's playing at
+	if p.yt.reported && stateNow == "playing" && p.yt.st == "playing" && at.Sub(p.yt.at).Seconds() > 15 && position > p.yt.position {
+		rate := math.Round((position-p.yt.position)/at.Sub(p.yt.at).Seconds()*20) / 20
+		if rate >= 0.25 && rate <= 3 {
+			p.yt.rate = rate
+		}
+	}
+	p.yt.st, p.yt.position, p.yt.at, p.yt.reported = stateNow, position, at, true
+	if dur := numOf("duration"); dur != 0 {
+		p.yt.duration = dur
+	}
+	p.sayPlaying()
+}
+
+// ytFollow keeps a link to the YouTube app while it's the app on screen. Called with p.mu held.
+func (p *pipeState) ytFollow(on bool) {
+	if on == (p.yt.link != nil) {
+		return
+	}
+	if p.yt.link != nil {
+		p.yt.link.stop()
+		close(p.yt.stopTick)
+	}
+	p.yt.link, p.yt.stopTick, p.yt.id, p.yt.st = nil, nil, "", ""
+	if on {
+		link := newYoutubeLink(p.host, p.ytEvent)
+		stop := make(chan struct{})
+		p.yt.link, p.yt.stopTick = link, stop
+		go link.run()
+		go func() { // say where the video is each second; every half minute ask YouTube
+			n := 0
+			for {
+				select {
+				case <-stop:
+					return
+				case <-time.After(time.Second):
+				}
+				p.mu.Lock()
+				p.sayPlaying()
+				playing := p.yt.st == "playing"
+				p.mu.Unlock()
+				n++
+				if n%30 == 0 && playing {
+					go link.send("getNowPlaying", nil)
+				}
+			}
+		}()
+	}
+	p.sayPlaying()
+}
+
+func cmdPipe(tv *TV, args []string) error {
+	sock, err := tv.buttons()
+	if err != nil {
+		return err
+	}
+	defer closeSock(sock)
+	p := &pipeState{out: bufio.NewWriter(os.Stdout), host: tv.host}
+	p.yt.rate = 1
+	n := 0
+	var nmu sync.Mutex
+	nextID := func(prefix string) string {
+		nmu.Lock()
+		defer nmu.Unlock()
+		n++
+		return prefix + strconv.Itoa(n)
+	}
+	send := func(uri string, payload any) error {
+		msg := map[string]any{"type": "request", "id": nextID("p"), "uri": uri}
+		if payload != nil {
+			msg["payload"] = payload
+		}
+		return tv.send(msg)
+	}
+	// The grid's requests: their payload, unchecked
+	call := func(uri string) (*py.Object, error) {
+		resp, err := tv.request(nextID("w"), uri, nil, 10*time.Second)
+		if err != nil {
+			return nil, err
+		}
+		return payloadOf(resp), nil
+	}
+	lines := make(chan string)
+	go func() {
+		r := bufio.NewReader(os.Stdin)
+		for {
+			line, err := r.ReadString('\n')
+			if line != "" {
+				lines <- line
+			}
+			if err != nil {
+				close(lines)
+				return
+			}
+		}
+	}()
+	for _, s := range [][2]string{{"kbd", "ssap://com.webos.service.ime/registerRemoteKeyboard"},
+		{"fg", "ssap://com.webos.applicationManager/getForegroundAppInfo"},
+		{"pw", "ssap://com.webos.service.tvpower/power/getPowerState"}} {
+		if err := tv.subscribe(s[0], s[1]); err != nil {
+			return errLost{err}
+		}
+	}
+	p.emit(obj("ready", true, "keyboard", false))
+	watcherDone := make(chan struct{})
+	go func() {
+		defer close(watcherDone)
+		for {
+			var msg message
+			select {
+			case msg = <-tv.events:
+			case <-tv.done:
+				select {
+				case msg = <-tv.events:
+				default:
+					return
+				}
+			}
+			id, _ := msg.Get("id").(string)
+			payload := payloadOf(msg)
+			p.mu.Lock()
+			switch id {
+			case "kbd":
+				if focus, ok := keyboardFocus(msg, "kbd"); ok && focus != p.keyboard {
+					p.keyboard = focus
+					p.emit(obj("keyboard", focus))
+				}
+			case "pw":
+				// "Active" when on; with Quick Start+ an "off" TV still answers, as "Active
+				// Standby", "Suspend" or "Screen Off", and ignores the remote
+				if st := payload.Get("state"); py.Truthy(st) && py.Str(st) != p.power {
+					p.power = py.Str(st)
+					p.emit(obj("power", p.power))
+				}
+			case "fg":
+				if payload.Has("appId") && py.Str(payload.Get("appId")) != p.app {
+					p.app = py.Str(payload.Get("appId"))
+					g := ""
+					if ga := gridApp(p.app); ga != nil {
+						g = ga.title
+					}
+					p.emit(obj("app", p.app, "grid", g))
+					p.ytFollow(p.app == youtubeApp)
+				}
+			}
+			p.mu.Unlock()
+		}
+	}()
+
+	// grid types on the app's letter grid: what follows within a moment is gathered, and
+	// the grid walked once. Returns a line read past the end, to handle next.
+	grid := func(first op) string {
+		ops, pushback := []op{first}, ""
+	gather:
+		for {
+			select {
+			case nxt, ok := <-lines:
+				if !ok {
+					break gather
+				}
+				c, a, _ := strings.Cut(strings.TrimSuffix(py.DecodeIgnore([]byte(nxt)), "\n"), " ")
+				if c == "text" && a != "" {
+					ops = append(ops, op{kind: "text", text: a})
+					continue
+				}
+				if c == "del" {
+					k := 1
+					if a != "" {
+						var ok bool
+						if k, ok = pyInt(a); !ok {
+							return "" // int() refused it: Python's ValueError drops the lot
+						}
+					}
+					ops = append(ops, op{kind: "del", n: k})
+					continue
+				}
+				pushback = nxt
+				break gather
+			case <-time.After(350 * time.Millisecond):
+				break gather
+			}
+		}
+		// A busy TV can miss a screenshot or lose the highlight for a moment: try what's
+		// left again rather than let the TV fall behind the box without a word
+		units := gridUnits(ops)
+		p.mu.Lock()
+		app := p.app
+		p.mu.Unlock()
+		var msg string
+		for attempt := 0; attempt < 3; attempt++ {
+			m, err := gridType(call, sock, app, &units, func(left int) {
+				p.mu.Lock()
+				p.emit(obj("grid_left", intNum(left)))
+				p.mu.Unlock()
+			})
+			msg = m
+			if err != nil {
+				msg = fmt.Sprintf("couldn't read the TV's screen (%s)", pipeErr(err))
+			}
+			if msg == "" || len(units) == 0 {
+				break
+			}
+			time.Sleep(1500 * time.Millisecond)
+		}
+		p.mu.Lock()
+		if msg != "" {
+			p.emit(obj("grid_left", intNum(0), "grid_error", fmt.Sprintf("%s (%d typed in the box didn't reach the TV)", msg, len(units))))
+		} else {
+			p.emit(obj("grid_error", ""))
+		}
+		p.mu.Unlock()
+		return pushback
+	}
+
+	pending := ""
+	lostTV := false
+loop:
+	for {
+		line := pending
+		pending = ""
+		if line == "" {
+			select {
+			case l, ok := <-lines:
+				if !ok {
+					break loop // stdin closed
+				}
+				line = l
+			case <-watcherDone:
+				lostTV = true
+				break loop
+			}
+		}
+		cmd, rest, _ := strings.Cut(strings.TrimSuffix(py.DecodeIgnore([]byte(line)), "\n"), " ")
+		p.mu.Lock()
+		onGrid := !p.keyboard && gridApp(p.app) != nil
+		power := p.power
+		p.mu.Unlock()
+		var err error
+		switch {
+		case onGrid && cmd == "text" && rest != "":
+			pending = grid(op{kind: "text", text: rest})
+		case onGrid && cmd == "del":
+			k := 1
+			if rest != "" {
+				var ok bool
+				if k, ok = pyInt(rest); !ok {
+					break
+				}
+			}
+			pending = grid(op{kind: "del", n: k})
+		case onGrid && cmd == "enter":
+			// these apps search as you type
+		case cmd == "key" && rest != "":
+			err = press(sock, strings.ToUpper(py.Strip(rest)))
+		case cmd == "move":
+			f := py.Fields(rest)
+			if len(f) < 2 {
+				break
+			}
+			dx, ok1 := pyIntOfFloat(f[0])
+			dy, ok2 := pyIntOfFloat(f[1])
+			if ok1 && ok2 {
+				err = move(sock, dx, dy)
+			}
+		case cmd == "click":
+			err = click(sock)
+		case cmd == "scroll":
+			v := rest
+			if v == "" {
+				v = "0"
+			}
+			if dy, ok := pyIntOfFloat(v); ok {
+				err = scroll(sock, dy)
+			}
+		case cmd == "text" && rest != "":
+			err = send("ssap://com.webos.service.ime/insertText", map[string]any{"text": rest, "replace": 0})
+		case cmd == "enter":
+			err = send("ssap://com.webos.service.ime/sendEnterKey", nil)
+		case cmd == "del":
+			k := 1
+			if rest != "" {
+				var ok bool
+				if k, ok = pyInt(rest); !ok {
+					break
+				}
+			}
+			err = send("ssap://com.webos.service.ime/deleteCharacters", map[string]any{"count": k})
+		case cmd == "wake" && power == "Screen Off":
+			err = send("ssap://com.webos.service.tvpower/power/turnOnScreen", map[string]any{"standbyMode": "active"})
+		case cmd == "seek":
+			p.mu.Lock()
+			link, dur := p.yt.link, p.yt.duration
+			if link != nil && dur != 0 {
+				if f, ok := pyFloat(rest); ok && !math.IsInf(f, -1) {
+					secs := max(0, min(f, dur))
+					// Count on from there at once; the TV's own report follows in a second or two
+					p.yt.position, p.yt.at, p.yt.reported = secs, time.Now(), false
+					p.sayPlaying()
+					go link.send("seekTo", []kv{{"newTime", strconv.Itoa(int(secs))}})
+				}
+			}
+			p.mu.Unlock()
+		}
+		if err != nil {
+			lostTV = true
+			break
+		}
+		select {
+		case <-watcherDone:
+			lostTV = true
+			break loop
+		default:
+		}
+	}
+	p.mu.Lock()
+	if p.yt.link != nil {
+		p.yt.link.stop()
+	}
+	p.mu.Unlock()
+	if lostTV {
+		<-watcherDone
+		why := ""
+		if tv.readErr != nil && !errors.Is(tv.readErr, ws.ErrNormalClose) {
+			why = " (" + tv.readErr.Error() + ")"
+		}
+		closeSock(sock)
+		tv.ws.Abort()
+		die("lost the connection to the TV" + why)
+	}
+	return nil
+}
+
+// pipeErr is how the grid's failures read: str() of what Python raised.
+func pipeErr(err error) string {
+	var ke keyError
+	if errors.As(err, &ke) {
+		return ke.Error()
+	}
+	if errors.Is(err, errNoAnswer) {
+		return ""
+	}
+	if s, ok := py.OSError(err); ok {
+		return s
+	}
+	return err.Error()
+}
+
+// sayIfOff is the first thing pipe does, before it connects: a TV that's off doesn't
+// answer at all, and connecting gives up only after 14 s, so when the TV (LGTV_HOST, or
+// the configured one) doesn't take a connection within 0.7 s, it prints {"power": "off"}
+// at once, and the bar shows it's off (and can wake it) rather than "connecting".
+func sayIfOff(out io.Writer, c tvConf) {
+	host := override()
+	if host == "" {
+		host = c.host
+	}
+	if host != "" && !knock(host) {
+		fmt.Fprintln(out, `{"power": "off"}`)
+	}
+}

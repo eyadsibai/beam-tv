@@ -2,9 +2,9 @@
 scratch home whose only TV is that simulator.
 
 Which lgtv runs:
-  BEAM_IMPL=python (the default)  .local/share/beam/lgtv.py, run by uv with its lock, as
-                                  .local/bin/lgtv runs it without beam-core
-  BEAM_IMPL=go                    beam-core run as `lgtv` ($BEAM_CORE, or built from core/)
+  BEAM_IMPL=python (the default)  .local/bin/lgtv, run by uv from its own header, as installed
+  BEAM_IMPL=go                    beam-core run as `lgtv` ($BEAM_CORE, or built from core/);
+                                  until it has an lgtv (Go core phase 2, #97), the tests skip
 
 The simulator (tests/sim/lgtv_sim.py) serves on the fixed ports a real TV uses (3000, 3001,
 and 1817 for its /_sim/ endpoints), as lgtv only ever talks to those. So it gets an address of
@@ -77,15 +77,12 @@ def implementation():
         link.symlink_to(harness.core())   # beam-core picks the tool from its name
         p = subprocess.run([str(link), "--help"], capture_output=True, timeout=30, check=False, env=env)
         if p.returncode == 127:
-            skip_or_fail("this beam-core has no lgtv (it came in Go core phase 2, #97)")
+            raise unittest.SkipTest("beam-core has no lgtv yet (Go core phase 2, #97)")
         _argv = [str(link)]
         return _argv
-    uv = shutil.which("uv")
-    if not uv:
+    if not shutil.which("uv"):
         skip_or_fail("the Python lgtv runs with uv, which isn't on PATH")
-    # The Python lgtv itself, not .local/bin/lgtv, which runs beam-core when it's built
-    # beside it (as install.sh does in CI)
-    argv = [uv, "run", "-q", "--script", str(ROOT / ".local" / "share" / "beam" / "lgtv.py")]
+    argv = [str(ROOT / ".local" / "bin" / "lgtv")]
     # uv needs its cache, and websockets and Pillow in it or from the network: not in a
     # build sandbox (Nix's), say
     try:

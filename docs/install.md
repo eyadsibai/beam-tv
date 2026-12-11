@@ -22,7 +22,7 @@ Packages:
 
 - **Required:** `python3` ≥ 3.11, [`uv`](https://docs.astral.sh/uv/) and `jq`. Beam fetches its few Python libraries itself the first time it needs them, at the versions locked in the repo (the `.lock` file beside each tool), so there is nothing to `pip install`
 - **Casting:** `ffmpeg`, and `yt-dlp` for web links and YouTube search
-- **Building from source:** [Go](https://go.dev/dl/) 1.24 or newer, optional. `install.sh` uses it to build `beam-core`, the faster Go version of `dlna` and `lgtv`; without Go (and no `beam-core` built before), they run their Python versions. The packages (Homebrew, the AUR, Nix) build or bring it for you
+- **Building from source:** [Go](https://go.dev/dl/) 1.24 or newer, optional. `install.sh` uses it to build `beam-core`, the faster Go version of `dlna`; without Go (and no `beam-core` built before), `dlna` runs its Python version. The packages (Homebrew, the AUR, Nix) build or bring it for you
 - **Optional:** `avahi` (finds an LG TV by itself; macOS does this with Bonjour), `sunshine` and Moonlight (for `beam screen`), `ufw` (only if you run a firewall; see `beam firewall`), `libcec` (`cec-client`, for [a TV over HDMI-CEC](#a-tv-over-hdmi-cec), Linux only), `adb` (an Android TV's [network debugging](using-beam.md#android-tv-network-debugging-adb), from Android's platform-tools: `sudo pacman -S android-tools` on Arch, `brew install android-platform-tools` on a Mac, `nix profile install nixpkgs#android-tools`, `sudo apt install adb` on Debian and Ubuntu). A Sonos, a Denon/Marantz (HEOS) or a Yamaha MusicCast speaker needs nothing extra: Beam speaks to it itself
 
 The Homebrew formula, the AUR package and the Nix flake install the same required programs. What each one is for:
@@ -136,9 +136,9 @@ This is new and hasn't been tried on real hardware yet. [Tell us how it went](ht
 
 ## install.sh
 
-To update: `git pull && ./install.sh`. The commands update with the pull; running `install.sh` again refreshes the plugin and rebuilds `beam-core` (if that build fails, it removes the old one and `dlna` and `lgtv` run their Python versions). However Beam was installed, the caster's background service restarts on its own after an update, so a cast never runs on the old version (while something is playing, it waits for the next cast).
+To update: `git pull && ./install.sh`. The commands update with the pull; running `install.sh` again refreshes the plugin and rebuilds `beam-core` (if that build fails, it removes the old one and `dlna` runs its Python version). However Beam was installed, the caster's background service restarts on its own after an update, so a cast never runs on the old version (while something is playing, it waits for the next cast).
 
-- With Go installed, it builds `beam-core` (Beam's Go core, in `core/`) into the checkout's `.local/bin`, where `dlna` and `lgtv` find it. Without Go it says so, and they run their Python versions, unless a `beam-core` built earlier is still there: that one stays, so remove it (`.local/bin/beam-core`) or set `BEAM_NO_CORE=1` to use Python. `BEAM_NO_CORE=1` skips the build, and makes `dlna` and `lgtv` use Python even when `beam-core` is there.
+- With Go installed, it builds `beam-core` (Beam's Go core, in `core/`) into the checkout's `.local/bin`, where `dlna` finds it. Without Go it says so, and `dlna` runs its Python version, unless a `beam-core` built earlier is still there: that one stays, so remove it (`.local/bin/beam-core`) or set `BEAM_NO_CORE=1` to use Python. `BEAM_NO_CORE=1` skips the build, and makes `dlna` use Python even when `beam-core` is there.
 - It **never overwrites** a file that isn't already its own: it skips it and tells you. `./install.sh --force` replaces such files, keeping the old one as `<file>.bak`.
 - Running it again removes files that were deleted from the repo.
 - `./install.sh --dev` links the plugin's files instead of copying them, so your edits show up on the bar as you save (for working on the plugin).

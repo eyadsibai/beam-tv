@@ -46,8 +46,7 @@ import ytlounge  # noqa: E402
 
 
 def load_script(name):
-    # lgtv's Python version lives in share/beam (.local/bin/lgtv runs beam-core, or it)
-    path = str(SHARE_DIR / f"{name}.py") if (SHARE_DIR / f"{name}.py").exists() else str(BIN_DIR / name)
+    path = str(BIN_DIR / name)
     spec = importlib.util.spec_from_loader(name, SourceFileLoader(name, path))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -228,7 +227,7 @@ except OSError:
     pass
 print(before, bool(tried) or "PIL" in sys.modules)
 """
-        r = subprocess.run([sys.executable, "-c", code, str(SHARE_DIR / "lgtv.py")], capture_output=True, text=True,
+        r = subprocess.run([sys.executable, "-c", code, str(BIN_DIR / "lgtv")], capture_output=True, text=True,
                            timeout=60, check=False)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.split(), ["False", "True"])

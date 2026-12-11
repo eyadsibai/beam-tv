@@ -1,0 +1,412 @@
+package lg
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/connect"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
+)
+
+var permissions = []string{
+	"LAUNCH", "LAUNCH_WEBAPP", "APP_TO_APP", "CLOSE", "TEST_OPEN", "TEST_PROTECTED",
+	"CONTROL_AUDIO", "CONTROL_DISPLAY", "CONTROL_INPUT_JOYSTICK", "CONTROL_INPUT_MEDIA_RECORDING",
+	"CONTROL_INPUT_MEDIA_PLAYBACK", "CONTROL_INPUT_TV", "CONTROL_POWER", "CONTROL_TV_SCREEN",
+	"CONTROL_TV_STANBY", "CONTROL_MOUSE_AND_KEYBOARD", "CONTROL_INPUT_TEXT",
+	"READ_APP_STATUS", "READ_CURRENT_CHANNEL", "READ_INPUT_DEVICE_LIST", "READ_NETWORK_STATE",
+	"READ_RUNNING_APPS", "READ_TV_CHANNEL_LIST", "READ_POWER_STATE", "READ_COUNTRY_INFO",
+	"READ_SETTINGS", "READ_INSTALLED_APPS", "READ_LGE_SDX", "READ_NOTIFICATIONS",
+	"READ_LGE_TV_INPUT_EVENTS", "READ_TV_CURRENT_TIME", "READ_UPDATE_INFO",
+	"WRITE_NOTIFICATION_TOAST", "WRITE_NOTIFICATION_ALERT", "WRITE_SETTINGS",
+	"SEARCH", "UPDATE_FROM_REMOTE_APP",
+}
+
+// openWS opens url with a staggered second attempt, and says how it went with LGTV_DEBUG.
+func openWS(url string, deadline time.Duration, what string) (*ws.Conn, error) {
+	conn, info, err := connect.Staggered(func(ctx context.Context) (*ws.Conn, error) { return ws.Dial(ctx, url) },
+		1500*time.Millisecond, deadline)
+	if err == nil {
+		debug(fmt.Sprintf("%s %.2fs (attempt %d of %d won)", what, info.Secs, info.Won, info.Attempts))
+	}
+	return conn, err
+}
+
+// ---------- the SSAP connection ----------
+
+// message is one message from the TV.
+type message = *py.Object
+
+// errLost is the connection to the TV going while a request waits.
+type errLost struct{ why error }
+
+func (e errLost) Error() string { return "lost the connection to the TV" }
+
+// errNoAnswer is a request the TV didn't answer in time.
+var errNoAnswer = errors.New("the TV didn't answer")
+
+// tvError is a request the TV refused (Python's RuntimeError with its text).
+type tvError struct{ text string }
+
+func (e tvError) Error() string { return e.text }
+
+// TV is an SSAP connection to the TV.
+type TV struct {
+	conf      tvConf
+	host      string
+	port      string // the TV's TLS port, 3001 (tests change it)
+	forcePair bool
+	ws        *ws.Conn
+	n         int
+	mu        sync.Mutex
+	pending   map[string]chan message
+	events    chan message // what no request waits for: subscriptions, other replies
+	done      chan struct{}
+	readErr   error
+	times     [3]time.Time
+	say       io.Writer // where prompts go (os.Stderr when nil)
+}
+
+// newTV is a TV to open, for the commands not in beam yet: the current LG TV, at host
+// or wherever it's found.
+func newTV(host string, forcePair bool) *TV {
+	if host == "" {
+		host = tvHost()
+	}
+	return &TV{conf: loadConf(), host: host, port: "3001", forcePair: forcePair}
+}
+
+// connect opens wss://host:3001 and starts reading it.
+func (tv *TV) connect(deadline time.Duration) error {
+	ws, err := openWS("wss://"+net.JoinHostPort(tv.host, tv.port), deadline, "connect")
+	if err != nil {
+		return err
+	}
+	tv.ws = ws
+	tv.pending = map[string]chan message{}
+	tv.events = make(chan message, 1024)
+	tv.done = make(chan struct{})
+	go tv.read()
+	return nil
+}
+
+func (tv *TV) read() {
+	defer close(tv.done)
+	for {
+		raw, err := tv.ws.Recv()
+		if err != nil {
+			tv.readErr = err
+			return
+		}
+		v, err := py.Load([]byte(raw))
+		msg := py.AsObject(v)
+		if err != nil || msg == nil {
+			continue
+		}
+		id, _ := msg.Get("id").(string)
+		tv.mu.Lock()
+		ch := tv.pending[id]
+		if ch != nil {
+			delete(tv.pending, id)
+		}
+		tv.mu.Unlock()
+		if ch != nil {
+			ch <- msg
+			continue
+		}
+		select {
+		case tv.events <- msg:
+		default: // nobody reads them: drop the oldest
+			select {
+			case <-tv.events:
+			default:
+			}
+			tv.events <- msg
+		}
+	}
+}
+
+// open connects and pairs, or says the TV isn't reachable and exits, as `async with TV()`:
+// for the commands not in beam yet.
+func (tv *TV) open() {
+	if err := tv.dial(); err != nil {
+		die(err.Error())
+	}
+}
+
+// dial connects and pairs. A TV that doesn't answer is a device.ErrUnreachable saying
+// so as lgtv does; pairing failures are ErrNotPaired or ErrRefused.
+func (tv *TV) dial() error {
+	t0 := time.Now()
+	if err := tv.connect(14 * time.Second); err != nil {
+		debug(fmt.Sprintf("connect failed after %.2fs: %v", time.Since(t0).Seconds(), err))
+		port, _ := strconv.Atoi(tv.port)
+		return device.Wrap(device.ErrUnreachable, fmt.Sprintf("TV at %s not reachable (%s). Is it on? Try: lgtv on",
+			tv.host, connect.Describe(err, tv.host, port)), err)
+	}
+	t1 := time.Now()
+	if err := tv.register(false); err != nil {
+		tv.close()
+		return err
+	}
+	remember(tv.host)
+	tv.times = [3]time.Time{t0, t1, time.Now()}
+	return nil
+}
+
+// close ends the connection: a close frame, half a second for the TV's, then the socket.
+func (tv *TV) close() {
+	if tv.ws == nil {
+		return
+	}
+	tv.ws.SendClose()
+	select {
+	case <-tv.done:
+	case <-time.After(500 * time.Millisecond):
+	}
+	tv.ws.Abort()
+	if !tv.times[0].IsZero() {
+		t0, t1, t2 := tv.times[0], tv.times[1], tv.times[2]
+		end := time.Now()
+		debug(fmt.Sprintf("connect %.2fs, register %.2fs, command %.2fs, total %.2fs",
+			t1.Sub(t0).Seconds(), t2.Sub(t1).Seconds(), end.Sub(t2).Seconds(), end.Sub(t0).Seconds()))
+	}
+}
+
+func (tv *TV) send(msg any) error {
+	data, err := json.Marshal(msg)
+	if err != nil {
+		return err
+	}
+	return tv.ws.Send(string(data))
+}
+
+// next is the next message no request waits for, or nil after wait (timed=true), or when
+// the connection has gone (timed=false).
+func (tv *TV) next(wait time.Duration) (msg message, timed bool) {
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case m := <-tv.events:
+		return m, false
+	case <-tv.done:
+		select {
+		case m := <-tv.events:
+			return m, false
+		default:
+		}
+		return nil, false
+	case <-t.C:
+		return nil, true
+	}
+}
+
+// stderr is where the TV's prompts are said.
+func (tv *TV) stderr() io.Writer {
+	if tv.say != nil {
+		return tv.say
+	}
+	return os.Stderr
+}
+
+// errNotPaired is register(quiet) without a key the TV takes.
+var errNotPaired = errors.New("not paired")
+
+// register pairs, or shows the saved key. quiet: only with a saved key, and errNotPaired
+// rather than a prompt on the TV. Other failures are the message to die with.
+func (tv *TV) register(quiet bool) error {
+	payload := map[string]any{"forcePairing": false, "pairingType": "PROMPT",
+		"manifest": map[string]any{"manifestVersion": 1, "appVersion": "1.1", "permissions": permissions}}
+	keyfile, err := tv.conf.keyFile()
+	if err != nil {
+		return err
+	}
+	if data, err := os.ReadFile(keyfile); err == nil && !tv.forcePair {
+		payload["client-key"] = py.Strip(string(data))
+	} else if quiet {
+		return errNotPaired
+	}
+	if err := tv.send(map[string]any{"type": "register", "id": "register", "payload": payload}); err != nil {
+		return device.Wrap(device.ErrUnreachable, fmt.Sprintf("pairing failed: %v", err), err)
+	}
+	for {
+		msg, timed := tv.next(120 * time.Second)
+		if timed {
+			return device.Errorf(device.ErrNotPaired, "pairing prompt not accepted on the TV (timed out)")
+		}
+		if msg == nil {
+			if quiet {
+				return errNotPaired
+			}
+			return device.Wrap(device.ErrUnreachable, "", errLost{tv.readErr})
+		}
+		if msg.Get("type") == "registered" {
+			key, _ := py.AsObject(msg.Get("payload")).Get("client-key").(string)
+			if err := pair.Save(keyfile, key); err != nil {
+				return fmt.Errorf("can't save the pairing key: %v", err)
+			}
+			return nil
+		}
+		if quiet {
+			return errNotPaired
+		}
+		if msg.Get("type") == "error" {
+			return device.Errorf(device.ErrRefused, fmt.Sprintf("pairing refused: %s", py.Str(msg.Get("error"))))
+		}
+		if py.AsObject(msg.Get("payload")).Get("pairingType") == "PROMPT" {
+			fmt.Fprintln(tv.stderr(), "Accept the pairing prompt on the TV...")
+		}
+	}
+}
+
+// request sends a request with this id and waits up to wait for its answer.
+func (tv *TV) request(id, uri string, payload any, wait time.Duration) (message, error) {
+	ch := make(chan message, 1)
+	tv.mu.Lock()
+	tv.pending[id] = ch
+	tv.mu.Unlock()
+	drop := func() {
+		tv.mu.Lock()
+		delete(tv.pending, id)
+		tv.mu.Unlock()
+	}
+	msg := map[string]any{"type": "request", "id": id, "uri": uri}
+	if payload != nil {
+		msg["payload"] = payload
+	}
+	if err := tv.send(msg); err != nil {
+		drop()
+		return nil, errLost{err}
+	}
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case m := <-ch:
+		return m, nil
+	case <-tv.done:
+		drop()
+		select {
+		case m := <-ch:
+			return m, nil
+		default:
+		}
+		return nil, errLost{tv.readErr}
+	case <-t.C:
+		drop()
+		return nil, errNoAnswer
+	}
+}
+
+// refusal is the error in an answer, as lgtv's call raises it: the message's error, the
+// payload's errorText, or the whole answer. nil when the TV did it.
+func refusal(resp message) error {
+	payload := py.AsObject(resp.Get("payload"))
+	if resp.Get("type") == "error" || payload.Has("returnValue") && payload.Get("returnValue") == false {
+		for _, v := range []any{resp.Get("error"), payload.Get("errorText")} {
+			if py.Truthy(v) {
+				return tvError{py.Str(v)}
+			}
+		}
+		return tvError{py.ValueRepr(resp)}
+	}
+	return nil
+}
+
+// payloadOf is the answer's payload (an empty one when it has none).
+func payloadOf(resp message) *py.Object {
+	if p := py.AsObject(resp.Get("payload")); p != nil {
+		return p
+	}
+	return py.NewObject()
+}
+
+// call makes a request and returns its payload; a refusal is a tvError.
+func (tv *TV) call(uri string, payload any) (*py.Object, error) {
+	return tv.callWait(uri, payload, 15*time.Second)
+}
+
+func (tv *TV) callWait(uri string, payload any, wait time.Duration) (*py.Object, error) {
+	tv.mu.Lock()
+	tv.n++
+	id := "req" + strconv.Itoa(tv.n)
+	tv.mu.Unlock()
+	resp, err := tv.request(id, uri, payload, wait)
+	if err != nil {
+		return nil, err
+	}
+	if err := refusal(resp); err != nil {
+		return nil, err
+	}
+	return payloadOf(resp), nil
+}
+
+// callAny tries several URIs (they differ between webOS versions); the first that works.
+func (tv *TV) callAny(uris []string, payload any) (*py.Object, error) {
+	var err error
+	for _, uri := range uris {
+		var p *py.Object
+		p, err = tv.call(uri, payload)
+		if err == nil {
+			return p, nil
+		}
+		var te tvError
+		if !errors.As(err, &te) {
+			return nil, err
+		}
+	}
+	return nil, err
+}
+
+// subscribe asks the TV to tell id about uri as it changes.
+func (tv *TV) subscribe(id, uri string) error {
+	return tv.send(map[string]any{"type": "subscribe", "id": id, "uri": uri})
+}
+
+// buttons opens the pointer/button socket for remote-key presses.
+func (tv *TV) buttons() (*ws.Conn, error) {
+	p, err := tv.call("ssap://com.webos.service.networkinput/getPointerInputSocket", nil)
+	if err != nil {
+		return nil, err
+	}
+	path, ok := p.Get("socketPath").(string)
+	if !ok {
+		return nil, keyError{"socketPath"}
+	}
+	if strings.HasPrefix(path, "ws://") { // newer firmware only serves TLS on 3001
+		path = "wss://" + strings.Replace(path[5:], ":3000/", ":3001/", 1)
+	}
+	return openWS(path, 10*time.Second, "pointer socket")
+}
+
+// keyError is Python's KeyError: str() of it is the key's repr.
+type keyError struct{ key string }
+
+func (e keyError) Error() string { return py.Repr(e.key) }
+
+func press(sock *ws.Conn, name string) error {
+	return sock.Send("type:button\nname:" + name + "\n\n")
+}
+
+func move(sock *ws.Conn, dx, dy int) error {
+	return sock.Send(fmt.Sprintf("type:move\ndx:%d\ndy:%d\ndown:0\n\n", dx, dy))
+}
+
+func click(sock *ws.Conn) error { return sock.Send("type:click\n\n") }
+
+func scroll(sock *ws.Conn, dy int) error {
+	return sock.Send(fmt.Sprintf("type:scroll\ndx:0\ndy:%d\n\n", dy))
+}
+
+// closeSock closes the pointer socket, waiting at most a moment for the TV.
+func closeSock(sock *ws.Conn) { sock.Close(500 * time.Millisecond) }

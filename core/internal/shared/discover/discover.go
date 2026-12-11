@@ -1,0 +1,106 @@
+// Package discover finds TVs on the local network: by an mDNS name, by knocking on a
+// port, and by the MAC address the neighbour (ARP) table holds for an address.
+package discover
+
+import (
+	"context"
+	"errors"
+	"net"
+	"os/exec"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+)
+
+// output runs a command for its output, as subprocess.run(capture_output=True, timeout):
+// false when it can't start or takes too long (a non-zero exit still gives its output).
+func output(timeout time.Duration, name string, args ...string) (string, bool) {
+	path, err := exec.LookPath(name)
+	if err != nil {
+		return "", false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Args[0] = name
+	out, err := cmd.Output()
+	if ctx.Err() != nil {
+		return "", false
+	}
+	var ee *exec.ExitError
+	if err != nil && !errors.As(err, &ee) {
+		return "", false
+	}
+	return string(out), true
+}
+
+// MDNS is name's IPv4 address (LGwebOSTV.local, say), or "": avahi-resolve where it's
+// installed, else the system resolver (Bonjour answers .local names on macOS).
+func MDNS(name string) string {
+	if _, err := exec.LookPath("avahi-resolve"); err == nil {
+		out, ok := output(5*time.Second, "avahi-resolve", "-4", "-n", name)
+		if !ok {
+			return ""
+		}
+		if f := py.Fields(out); len(f) > 1 {
+			return f[1]
+		}
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ips, err := net.DefaultResolver.LookupIP(ctx, "ip4", name)
+	if err != nil || len(ips) == 0 {
+		return ""
+	}
+	return ips[0].String()
+}
+
+// Knock connects to host's port and lets go: whether it answered within wait.
+func Knock(host, port string, wait time.Duration) bool {
+	c, err := net.DialTimeout("tcp", net.JoinHostPort(host, port), wait)
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
+}
+
+var (
+	ipNeigh  = regexp.MustCompile(`lladdr ([0-9a-f:]{17})`)
+	arpN     = regexp.MustCompile(` at ([0-9a-f]{1,2}(?::[0-9a-f]{1,2}){5})`)
+	notDigit = regexp.MustCompile(`[^0-9a-f]`)
+)
+
+// MAC is the MAC address of a host just talked to, from the neighbour table: `ip neigh`
+// on Linux, `arp -n` on macOS and BSD (which drops leading zeros). "" if unknown.
+func MAC(host string) string {
+	for _, c := range []struct {
+		cmd []string
+		pat *regexp.Regexp
+	}{{[]string{"ip", "neigh", "show", host}, ipNeigh}, {[]string{"arp", "-n", host}, arpN}} {
+		out, ok := output(5*time.Second, c.cmd[0], c.cmd[1:]...)
+		if !ok {
+			continue
+		}
+		if m := c.pat.FindStringSubmatch(py.Lower(out)); m != nil {
+			parts := strings.Split(m[1], ":")
+			for i, p := range parts {
+				if len(p) < 2 {
+					parts[i] = "0" + p
+				}
+			}
+			return strings.Join(parts, ":")
+		}
+	}
+	return ""
+}
+
+// SameMAC says whether two MAC addresses are the same, however each is written; never
+// for an unknown ("") one.
+func SameMAC(a, b string) bool {
+	a, b = notDigit.ReplaceAllString(py.Lower(a), ""), notDigit.ReplaceAllString(py.Lower(b), "")
+	return a != "" && a == b
+}

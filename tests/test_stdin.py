@@ -54,9 +54,7 @@ import tvcommon  # noqa: E402
 
 
 def load_script(name):
-    # lgtv's Python version lives in share/beam (.local/bin/lgtv runs beam-core, or it)
-    path = SHARE_DIR / f"{name}.py" if (SHARE_DIR / f"{name}.py").exists() else BIN_DIR / name
-    spec = importlib.util.spec_from_loader(name, SourceFileLoader(name, str(path)))
+    spec = importlib.util.spec_from_loader(name, SourceFileLoader(name, str(BIN_DIR / name)))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod

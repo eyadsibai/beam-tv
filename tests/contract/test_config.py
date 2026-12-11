@@ -93,6 +93,7 @@ TVS_JSON = ('[{"name": "living_room", "mac": "aa:bb:cc:dd:ee:ff", "sonos": "arc"
             '"": "odd", "kind": "dlna", "host": "10.0.0.9", "current": false}]\n')
 USAGE = ("  tvcommon.py env [--tv NAME] [--sonos NAME]   the chosen TV and speaker, as shell lines\n"
          "  tvcommon.py tvs [--json] | speakers [--json] list them\n"
+         "  tvcommon.py tv-named WORD                    the TV WORD names, by name or unique prefix\n"
          "  tvcommon.py add-tv NAME KIND HOST [--keep-default] | name-for KIND HOST | tv-set NAME cast ID\n"
          "  tvcommon.py add-speaker NAME KIND HOST | add-sonos NAME HOST\n"
          "  tvcommon.py link TV SPEAKER|none | use TV | forget TV\n"
@@ -226,6 +227,21 @@ class ConfigContract(unittest.TestCase):
         self.write("", "")
         self.assertRan(self.tv("env", "--sonos", "x"),
                        stderr="beam: no speaker called 'x' (known: none yet; run: beam setup)\n", code=2)
+
+    def test_a_tv_named_first(self):
+        # beam <tv> <command>: a TV's name, or a unique prefix of one; not a kind, and
+        # nothing said when it names none (the word is then a command beam doesn't know)
+        self.write(CONFIG, LEARNED)
+        for word, name in (("bed", "bed"), ("living", "living_room"), ("Living Room", "living_room"),
+                           ("learned", "learned_only"), ("de", "desk")):
+            with self.subTest(word=word):
+                self.assertRan(self.tv("tv-named", word), name + "\n")
+        for word in ("lg", "l", "nope", ""):
+            with self.subTest(word=word):
+                self.assertRan(self.tv("tv-named", word), code=1)
+        self.assertRan(self.tv("tv-named", "bed", BEAM_TV="desk"), "bed\n")   # not the current one
+        self.write("", "")
+        self.assertRan(self.tv("tv-named", "bed"), code=1)
 
     def test_speakers_of_every_kind(self):
         # BEAM_SPEAKER_<name>="<kind> <address> ...": fields in parse_tv's order, kinds by any

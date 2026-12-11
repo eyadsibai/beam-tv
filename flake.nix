@@ -14,7 +14,7 @@
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f (nixpkgsFor system).legacyPackages.${system});
       version = "0-unstable-${nixpkgs.lib.substring 0 8 (self.lastModifiedDate or "19700101")}";
 
-      # The Go core (core/): one program, beam-core, that dlna and lgtv run. Standard library only,
+      # The Go core (core/): one program, beam-core, that dlna runs. Standard library only,
       # so there's nothing to vendor.
       beamCore = { lib, buildGoModule, python3 }:
         buildGoModule {
@@ -28,7 +28,7 @@
           nativeCheckInputs = [ python3 ];
           __darwinAllowLocalNetworking = true;
           meta = {
-            description = "Beam's Go core (dlna, lgtv)";
+            description = "Beam's Go core (dlna)";
             homepage = "https://github.com/eyadsibai/beam-tv";
             license = lib.licenses.mit;
             mainProgram = "beam-core";
@@ -83,8 +83,8 @@
               rm $lib/bin/tv-screen # Linux only (Hyprland, Sunshine)
             ''}
 
-            # samsungtv, androidtv, share/beam/chromecast.py (pychromecast, for Google Cast)
-            # and lgtv's Python fallback, share/beam/lgtv.py, are uv scripts: uv fetches their few Python libraries, at the
+            # lgtv, samsungtv, androidtv and share/beam/chromecast.py (pychromecast, for
+            # Google Cast) are uv scripts: uv fetches their few Python libraries, at the
             # versions in their locks, the first time each runs. Point it at Nix's Python,
             # since the Pythons uv downloads don't run on NixOS.
             # beam runs its sibling tools (lgtv, cast, ...) by name, so this package's
@@ -100,7 +100,7 @@
                 --set-default UV_PYTHON ${python3}/bin/python3 \
                 --set-default UV_PYTHON_DOWNLOADS never
             done
-            # dlna and lgtv run beam-core when it's beside them (not a command of its own: $tools was listed before)
+            # dlna runs beam-core when it's beside it (not a command of its own: $tools was listed before)
             ln -s ${beam-core}/bin/beam-core $lib/bin/beam-core
             # The bash and zsh completions read ../share/beam/tvcommon.py next to beam
             mkdir -p $out/share && ln -s $lib/share/beam $out/share/beam

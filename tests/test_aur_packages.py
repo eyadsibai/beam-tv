@@ -75,9 +75,6 @@ class InstallFiles(unittest.TestCase):
                 # each points into /usr/lib/beam-tv/bin, as a link or a small script
                 target = os.readlink(path) if path.is_symlink() else path.read_text()
                 self.assertIn(f"/usr/lib/beam-tv/bin/{tool}", target, tool)
-            # lgtv is a sh launcher (beam-core, or the Python one in share/beam with its lock)
-            self.assertEqual(os.readlink(pkgdir / "usr/bin/lgtv"), "/usr/lib/beam-tv/bin/lgtv")
-            self.assertTrue((pkgdir / "usr/lib/beam-tv/share/beam/lgtv.py.lock").is_file())
             unit = (pkgdir / "usr/lib/systemd/user/beam-mpris.service").read_text()
             self.assertIn("\nExecStart=/usr/bin/beam mpris\n", unit)
 

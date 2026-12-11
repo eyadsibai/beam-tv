@@ -1,0 +1,161 @@
+// Package device is what every kind of TV looks like to beam: a Driver per kind, which
+// opens a Session; the optional features a driver has if its TV can do them; the typed
+// errors every driver returns, which beam turns into the same messages for every TV; and
+// the registry that finds a TV's driver from its kind.
+package device
+
+import (
+	"context"
+	"image"
+	"time"
+)
+
+// Config is a TV as it's set up in Beam's settings: BEAM_TV_<name>="<kind> <host> k=v ...".
+type Config struct {
+	Name, Kind, Host string
+	Fields           map[string]string // the k=v fields (mac=, speaker=, ...)
+}
+
+// Field is one of the k=v fields, "" when it isn't set.
+func (c Config) Field(k string) string { return c.Fields[k] }
+
+// Info says which TV a driver drives.
+type Info struct {
+	Kind string // lg, samsung, androidtv, ...
+	Name string // its name in the settings ("" for one given only by address)
+	Host string // its address as set up ("" when it has none yet)
+}
+
+// PairMode is what Connect does about pairing.
+type PairMode int
+
+const (
+	// PairIfNeeded pairs when there's no key the TV takes, which may prompt on the TV.
+	PairIfNeeded PairMode = iota
+	// PairAgain pairs even with a key (beam pair).
+	PairAgain
+	// PairNever fails with ErrNotPaired rather than prompt on the TV.
+	PairNever
+)
+
+// Driver is one kind of TV. Connect opens a session to the TV; the rest of what a TV can
+// do is the Session's.
+type Driver interface {
+	Info() Info
+	Connect(ctx context.Context, mode PairMode) (Session, error)
+}
+
+// Session is a connection to a TV, for one command or many. Every driver has all of it;
+// what a TV can't do returns an Error of kind ErrCantDo.
+type Session interface {
+	Status(ctx context.Context) (Status, error) // one shape for every TV
+	Power(ctx context.Context, on bool) error
+	Volume(ctx context.Context) (Volume, error)
+	SetVolume(ctx context.Context, change VolumeChange) error
+	Mute(ctx context.Context, on bool) error
+	Key(ctx context.Context, key Key) error // the shared vocabulary, translated by the driver
+	Apps(ctx context.Context) ([]App, error)
+	Launch(ctx context.Context, app App, params Params) error
+	Quit(ctx context.Context, app App) error // beam close: then beam opens what was on before
+	Foreground(ctx context.Context) (App, error)
+	Inputs(ctx context.Context) ([]Input, error)
+	SetInput(ctx context.Context, input Input) error
+	Close() error
+}
+
+// Status is what a TV says about itself. A status cut short by an error has the fields
+// the TV answered before it, marked in Answered.
+type Status struct {
+	Power    string // the TV's own word (Active, Active Standby, Screen Off, ...); "" when it won't say
+	App      string // the app on screen; "" when it isn't known
+	Volume   Volume
+	Answered Answered
+}
+
+// Answered says which parts of a Status the TV answered.
+type Answered struct{ Power, App, Volume bool }
+
+// Volume is a TV's volume: the level (when it says) and whether it's muted.
+type Volume struct {
+	Level int
+	Known bool // the TV said its level
+	Muted bool
+}
+
+// VolumeChange is a new level (To), or steps up or down (Step: +1 or -1) when Step isn't 0.
+type VolumeChange struct {
+	To   int
+	Step int
+}
+
+// Key is a remote key in the shared vocabulary: UP, DOWN, LEFT, RIGHT, ENTER, BACK,
+// HOME, ... Each driver translates it into its TV's own.
+type Key string
+
+// App is an app a TV can open: its id on that TV, and its name.
+type App struct{ ID, Name string }
+
+// Params are what an app is opened with (a deep link, a video), as the driver passes them.
+type Params map[string]any
+
+// Input is one of a TV's inputs (HDMI 1, ...): its id on that TV, its label, and whether
+// anything is plugged into it.
+type Input struct {
+	ID, Label string
+	Connected bool
+}
+
+// Optional features: a driver's Driver or Session implements these when its TV can.
+
+// Waker is a Driver that can turn its TV on without a session (Wake-on-LAN, say): a TV
+// that's off doesn't answer a connection. It returns what to tell the user.
+type Waker interface {
+	Wake(ctx context.Context) (string, error)
+}
+
+// Pointer is a Session that moves an on-screen pointer.
+type Pointer interface {
+	Move(ctx context.Context, dx, dy int) error
+	Click(ctx context.Context) error
+	Scroll(ctx context.Context, dy int) error
+}
+
+// Typer is a Session that types text into the TV.
+type Typer interface {
+	Type(ctx context.Context, text string, enter bool) error
+}
+
+// Screenshotter is a Session that takes a picture of the TV's screen.
+type Screenshotter interface {
+	Shot(ctx context.Context) (image.Image, error)
+}
+
+// Notifier is a Session that shows a message on the TV.
+type Notifier interface {
+	Notify(ctx context.Context, msg string) error
+}
+
+// Event is something that changed on the TV: one of the fields is set.
+type Event struct {
+	Power    string
+	App      string
+	Keyboard *bool
+	Playing  *Playing
+}
+
+// Events is a Session that says what changes on the TV as it happens.
+type Events interface {
+	Subscribe(ctx context.Context) (<-chan Event, error)
+}
+
+// Playing is what an app on the TV plays.
+type Playing struct {
+	App, ID, Title, Channel, State string
+	Position, Duration             time.Duration
+}
+
+// Seeker is a Session that knows what plays and can seek in it.
+type Seeker interface {
+	Playing(ctx context.Context) (Playing, error)
+	Seek(ctx context.Context, to time.Duration) error
+}
