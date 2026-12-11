@@ -24,6 +24,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -476,6 +477,119 @@ class Sound(BeamTestCase):
         self.fails("unmute", err=b"lgtv: unmute failed: 401 insufficient permissions\n")
         self.sim.set(power="off")
         self.fails("mute", err=unreachable(self.sim.host))
+
+    def slow_mute(self, delay):
+        """A TV that answers setMute at once but takes the change later (#132)."""
+        self.sim.set(mute_delay=delay)
+        self.addCleanup(self.sim.set, mute_delay=0)
+
+    def test_unmute_straight_after_mute_ends_unmuted(self):
+        # The mute lands late: an unmute sent as soon as the TV answered it would land first
+        self.slow_mute({"on": 0.8, "off": 0.05})
+        self.ok("mute")
+        self.ok("unmute")
+        time.sleep(1)   # anything still on its way has landed
+        self.assertFalse(self.sim.state()["muted"])
+        self.ok("status", out=STATUS)
+
+    def test_status_straight_after_unmute(self):
+        self.sim.set(muted=True)
+        self.slow_mute(0.5)
+        self.ok("unmute")
+        self.ok("status", out=STATUS)
+        self.ok("mute")
+        self.ok("status", out=STATUS.replace(b"12 ", b"12 (muted)"))
+
+    def test_a_slow_mute_isnt_asked_twice(self):
+        # A second setMute sent while the first was on its way would land after the
+        # unmute that follows, and leave the TV muted
+        self.slow_mute({"on": 2.0, "off": 0.05})
+        self.ok("mute")
+        self.ok("unmute")
+        time.sleep(3)
+        self.assertFalse(self.sim.state()["muted"])
+
+    def popen(self, *args, **kw):
+        env = {**self.home.env, **({"BEAM_NO_CORE": "1"} if harness.IMPL == "python" else {})}
+        return subprocess.Popen([str(self.home.beam_path), *args], env=env, cwd=self.home.root,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw)
+
+    def test_mute_waits_its_turn(self):
+        # Another mute or unmute for this TV holds lg-<host>.lock: this one waits for it
+        self.home.state.mkdir(parents=True, exist_ok=True)
+        with open(self.home.state / f"lg-{self.sim.host}.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            p = self.popen("mute")
+            time.sleep(1.5)
+            self.assertIsNone(p.poll(), "beam mute didn't wait for the lock")
+            self.assertFalse(self.sim.state()["muted"])
+        out, err = p.communicate(timeout=60)
+        self.assertEqual((p.returncode, out, err), (0, b"", b""))
+        self.assertTrue(self.sim.state()["muted"])
+
+    def test_the_last_one_asked_wins(self):
+        # Waiting for the lock, they'd take their turns in any order; the last one asked
+        # decides what the TV ends with
+        lock_file = self.home.state / f"lg-{self.sim.host}.lock"
+        self.home.state.mkdir(parents=True, exist_ok=True)
+        for cmds in (("mute", "unmute", "mute"), ("unmute", "mute", "unmute")) * 3:
+            with self.subTest(cmds=cmds):
+                self.sim.set(muted=cmds[-1] == "unmute")
+                with open(lock_file, "a") as lock:
+                    fcntl.flock(lock, fcntl.LOCK_EX)
+                    procs = []
+                    for cmd in cmds:
+                        procs.append(self.popen(cmd))
+                        time.sleep(0.3)
+                for p in procs:
+                    out, err = p.communicate(timeout=60)
+                    self.assertEqual((p.returncode, out, err), (0, b"", b""))
+                self.assertEqual(self.sim.state()["muted"], cmds[-1] == "mute")
+
+    def test_a_later_request_killed_while_it_waits_doesnt_count(self):
+        # mute waits; unmute asks after it, then is stopped (Ctrl-C, a timeout) before its
+        # turn: the mute still happens
+        self.home.state.mkdir(parents=True, exist_ok=True)
+        with open(self.home.state / f"lg-{self.sim.host}.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            a = self.popen("mute")
+            time.sleep(0.5)
+            b = self.popen("unmute", start_new_session=True)
+            time.sleep(1)
+            os.killpg(b.pid, signal.SIGINT)
+            b.communicate(timeout=30)
+            time.sleep(0.3)
+        out, err = a.communicate(timeout=60)
+        self.assertEqual((a.returncode, out, err), (0, b"", b""))
+        self.assertTrue(self.sim.state()["muted"])
+
+    def test_mute_and_unmute_at_once(self):
+        self.slow_mute(0.3)
+        procs = [self.popen(cmd) for cmd in ("mute", "unmute", "mute", "unmute")]
+        for p in procs:
+            out, err = p.communicate(timeout=60)
+            self.assertEqual((p.returncode, out, err), (0, b"", b""))
+        # Whichever asked last (the file says which) decided, and nothing is on its way
+        last = (self.home.state / f"lg-{self.sim.host}.want").read_text().split()[-1]
+        self.assertEqual(self.sim.state()["muted"], last == "mute")
+        self.ok("status", out=STATUS.replace(b"12 ", b"12 (muted)") if last == "mute" else STATUS)
+
+    def test_a_tv_that_never_says_it_took_it(self):
+        self.slow_mute(10)
+        start = time.monotonic()
+        self.ok("mute", err=b"lgtv: mute sent; the TV hasn't confirmed it yet\n")
+        self.assertLess(time.monotonic() - start, 6)
+
+    def test_a_tv_that_wont_say_the_volume(self):
+        self.sim.set(unanswered=["ssap://audio/getVolume"])
+        start = time.monotonic()
+        self.ok("unmute", err=b"lgtv: unmute sent; the TV hasn't confirmed it yet\n")
+        self.ok("mute", err=b"lgtv: mute sent; the TV hasn't confirmed it yet\n")
+        self.assertTrue(self.sim.state()["muted"])
+        self.assertLess(time.monotonic() - start, 9)
+        self.sim.set(unanswered=[], errors={"ssap://audio/getVolume": "401 insufficient permissions"})
+        self.ok("unmute", err=b"lgtv: unmute sent; the TV hasn't confirmed it yet\n")
+        self.assertFalse(self.sim.state()["muted"])
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"),

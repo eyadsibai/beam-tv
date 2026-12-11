@@ -96,7 +96,15 @@ async function load() {
     o.selected = !!t.current;
     $("tv").append(o);
   }
+  // A broadcast: the link on every TV at once (two or more that take a video: not HDMI-CEC)
+  if (tvs.filter((t) => t.kind !== "cec").length > 1 && !(j.data && j.data.pinned)) {
+    const o = document.createElement("option");
+    o.value = "*all";
+    o.textContent = "All TVs at once";
+    $("tv").append(o);
+  }
   $("tvRow").hidden = tvs.length < 2 || !!(j.data && j.data.pinned);
+  $("tv").addEventListener("change", () => { $("queue").disabled = $("tv").value === "*all"; });
   $("now").disabled = $("queue").disabled = false;
 }
 
@@ -104,7 +112,8 @@ async function send(mode) {
   $("now").disabled = $("queue").disabled = true;
   say("Sending…");
   const body = { url, mode };
-  if (!$("tvRow").hidden && $("tv").value) body.tv = $("tv").value;
+  if (!$("tvRow").hidden && $("tv").value === "*all") body.all = true;
+  else if (!$("tvRow").hidden && $("tv").value) body.tv = $("tv").value;
   if (!$("startRow").hidden && $("start").checked) body.start = at;
   try {
     const r = await fetch("/cast", { method: "POST", credentials: "same-origin",
@@ -120,7 +129,8 @@ async function send(mode) {
   } catch (e) {
     say("beam web stopped: start it again with `beam web`.", "bad");
   }
-  $("now").disabled = $("queue").disabled = false;
+  $("now").disabled = false;
+  $("queue").disabled = $("tv").value === "*all";
 }
 
 $("now").addEventListener("click", () => send("now"));

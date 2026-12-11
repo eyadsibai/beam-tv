@@ -51,7 +51,7 @@ APPS_EVERY = 60
 KEYS = {"up": "UP", "down": "DOWN", "left": "LEFT", "right": "RIGHT", "ok": "ENTER",
         "back": "BACK", "home": "HOME", "menu": "MENU", "info": "INFO"}
 MEDIA = ("play", "pause", "stop", "ff", "rew")
-CAST = ("pause", "resume", "toggle", "next", "prev", "stop")
+CAST = ("pause", "resume", "toggle", "next", "prev", "stop", "resync")
 # beam's own commands: a scene can't be called one of these (beam would run the command).
 BUILTINS = tvcommon.COMMAND_WORDS
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
@@ -184,6 +184,16 @@ def lan_address():
         except OSError:
             return "127.0.0.1"
 
+
+def broadcast(body):
+    """Whether a request asks for every TV at once ("all": true); "all" is a boolean, and
+    never comes with "tv"."""
+    everywhere = body.get("all", False)
+    if not isinstance(everywhere, bool):
+        raise BadRequest("all must be true or false")
+    if everywhere and body.get("tv") not in (None, ""):
+        raise BadRequest("all or tv, not both")
+    return everywhere
 
 class Beam:
     """Runs beam and cast for the page. tv/sonos pin a TV or speaker (beam -t / -s);
@@ -350,6 +360,14 @@ class Beam:
         mode = body.get("mode", "now")
         if mode not in ("now", "queue"):
             raise BadRequest("mode must be now or queue")
+        if broadcast(body):  # on every TV at once
+            if mode != "now":
+                raise BadRequest("a broadcast plays now; it has no queue")
+            if self.tv:
+                raise BadRequest(f"this beam web is pinned to {self.tv} (beam -t)")
+            self.forget_status()
+            ok, msg = self.call(self.beam_argv("cast", "play", "--all", "--stdin"), timeout=60, input=url + "\n")
+            return ok, msg, {"tv": None, "all": True, "mode": mode}
         tv = body.get("tv")
         tv = "" if tv is None else tv
         if not isinstance(tv, str):
@@ -571,6 +589,11 @@ class Beam:
         kind = tvcommon.link_kind(url)
         if kind == "youtubeNoVideo":
             return False, tvcommon.youtube_no_video(url), None
+        if broadcast(body):  # on every TV at once: each TV's own YouTube app, or a cast
+            if self.tv:
+                raise BadRequest(f"this beam web is pinned to {self.tv} (beam -t)")
+            ok, msg = self.beam("cast", "--all", "--stdin", timeout=YOUTUBE_TIMEOUT, input=url + "\n")
+            return ok, msg, None
         if kind == "youtube":
             if not self.kind:
                 self.status()

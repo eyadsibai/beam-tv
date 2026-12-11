@@ -45,7 +45,42 @@ Panel {
     settings: root.settings
   }
 
-  readonly property string projectUrl: "https://github.com/eyadsibai/beam-tv#install"
+  // The widget added before Beam itself: Install Beam runs this in a terminal. Omarchy is
+  // Arch, so the AUR package (beam-tv-bin) with yay or paru; elsewhere Nix or Homebrew when
+  // there, else the install guide. Fixed text: nothing from outside goes into it.
+  readonly property string installCommand: "if command -v pacman >/dev/null; then"
+    + " if command -v yay >/dev/null; then yay -S --needed beam-tv-bin;"
+    + " elif command -v paru >/dev/null; then paru -S --needed beam-tv-bin;"
+    + " else echo 'Install beam-tv-bin from the AUR: https://aur.archlinux.org/packages/beam-tv-bin'; false; fi;"
+    + " elif command -v nix >/dev/null; then nix profile install github:eyadsibai/beam-tv;"
+    + " elif command -v brew >/dev/null; then brew install eyadsibai/tap/beam-tv;"
+    + " else echo 'See https://github.com/eyadsibai/beam-tv#install'; false; fi"
+  function runInstall() {
+    root.close()
+    Quickshell.execDetached(["omarchy-launch-floating-terminal-with-presentation", root.installCommand])
+    installDone.fastTries = 30
+    // Only while beam is missing: restart() would start the timer even when it's there
+    if (media.missingCli) installDone.restart()
+  }
+  // While beam is missing, look for it on the PATH: every 20 s for 10 minutes after Install
+  // Beam, else every 2 minutes (installed some other way, or a slow install). A side process
+  // looks, so the panel stays on Install Beam until beam is there.
+  Timer {
+    id: installDone
+    property int fastTries: 0
+    interval: fastTries > 0 ? 20000 : 120000
+    repeat: true
+    running: media.missingCli
+    onTriggered: {
+      if (fastTries > 0) fastTries--
+      if (!beamProbe.running) beamProbe.running = true
+    }
+  }
+  Process {
+    id: beamProbe
+    command: ["sh", "-c", "command -v beam >/dev/null"]
+    onExited: function(code) { if (code === 0 && media.missingCli) media.recheck() }
+  }
   // `beam setup` needs a terminal: it lists the TVs found and asks which one.
   function runSetup() {
     root.close()
@@ -96,7 +131,7 @@ Panel {
   }
   // Enter in the panel: whatever is needed first, else the remote.
   function primaryAction() {
-    if (media.missingCli) { Qt.openUrlExternally(root.projectUrl); root.close() }
+    if (media.missingCli) root.runInstall()
     else if (media.needsSetup) root.runSetup()
     else root.openRemote()
   }
@@ -133,6 +168,7 @@ Panel {
     function refresh(): string { media.refresh(); return "ok" }
     function status(): string { return media.summary }
     function setup(): void { root.runSetup() }
+    function install(): void { root.runInstall() }
     function scene(name: string): string { media.runScene(name); return "ok" }
     function volumeUp(): void { media.nudgeVolume(5) }
     function volumeDown(): void { media.nudgeVolume(-5) }
@@ -145,10 +181,14 @@ Panel {
     function caster(): void { root.openCaster() }
   }
 
+  // One glyph and no label, so it fits a vertical bar (left or right) as it fits a
+  // horizontal one: BarIconButton sizes the slot from bar.vertical. The bar's own
+  // foreground (barForeground), not the popups', so it reads on a transparent bar too.
   BarIconButton {
     id: button
     anchors.fill: parent
     bar: root.bar
+    foreground: root.barForeground
     text: root.tvGlyph
     opacity: (media.tvOn || media.screenActive) && !media.missingCli && !media.needsSetup ? 1.0 : 0.55
     active: (media.tvOn && media.playing) || media.screenActive
@@ -317,7 +357,7 @@ Panel {
             glyph: "󰏗"
             label: strings.t("panel.install")
             detail: strings.t("panel.installDetail")
-            onActivated: { Qt.openUrlExternally(root.projectUrl); root.close() }
+            onActivated: root.runInstall()
           }
 
           ActionRow {

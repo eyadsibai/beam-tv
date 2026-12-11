@@ -89,6 +89,7 @@ An Android TV does more with its **network debugging** (ADB) turned on, the way 
 Casting works with most smart TVs, even ones Beam has no remote for, and plays in the background while you work. It speaks DLNA, and Google Cast to a Chromecast, a Nest display, or a Google TV / Android TV with Chromecast built-in. A Cast device that can't play 4K gets it converted to 1080p (720p for a Nest Hub, and 30 frames a second for a Hub Max). When a YouTube link plays in a Cast device's YouTube app and the app goes on to the next video by itself, Beam doesn't notice and follows that one as if it were yours.
 
 - **A queue that survives restarts**, and it resumes where you stopped. Control it from any terminal: `beam cast pause`, `beam cast next`, `beam cast status`.
+- **Several TVs at once**, of any make: `beam cast movie.mkv --to living,bedroom`, or `--all` for every TV. A file that needs converting is converted once for all of them. `beam cast pause`, `seek` and `stop` then go to every TV, and `beam cast resync` lines them up again: each TV buffers on its own, so they drift a second or two apart. A YouTube link opens in the YouTube app of each LG, Samsung or Google Cast TV, and the others get a cast. The Cast windows and `beam web` have an *All TVs* choice.
 - **Subtitles** from `.srt` files or the video itself.
 - **Web links**: YouTube and most video sites, not just files. On a Google Cast device, YouTube links open in its own YouTube app.
 - **Send to TV from the browser**: a Firefox and Chrome [extension](extension/README.md) (and a bookmarklet) sends the page you're on, or a link or video on it, to the TV or its queue in a click, through `beam web`. On YouTube it starts where you are.
@@ -177,10 +178,10 @@ Homebrew brings the packages Beam needs, and `brew upgrade` keeps both current. 
 
 ```sh
 yay -S beam-tv-bin                          # or paru -S beam-tv-bin
-beam setup
-# on Omarchy, the bar widget:
-omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable
+beam setup                                  # on Omarchy, it offers to add the bar widget
 ```
+
+On Omarchy, Beam and its bar widget can come in either order. Install Beam first and `beam setup` offers to put the widget on the bar (it asks first). Or add the widget first, with `omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable`: until Beam is there, its panel shows **Install Beam**, which runs `yay -S --needed beam-tv-bin` in a terminal (or `paru`, or Nix or Homebrew off Arch).
 
 There are two packages; pick one:
 
