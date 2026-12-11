@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# distro-check — install Beam on a fresh Ubuntu, Debian or Fedora the way docs/install.md
+# says ("Ubuntu, Debian, Fedora"), then run it: beam --help, beam doctor, and an LG TV
+# simulator on 127.0.0.1. CI's `distros` job runs it; so can you, in a throwaway container:
+#
+#   podman run --rm -v "$PWD:/src:ro" ubuntu:24.04 /src/scripts/distro-check
+#
+# It runs the guide's own commands: the ```sh block after the <!-- distro-check: apt -->
+# or <!-- distro-check: dnf --> line in docs/install.md, as a new user with sudo, with the
+# git clone pointed at this checkout. So the guide and the test can't drift apart.
+# Containers only: it adds a user and installs packages, so it refuses to run elsewhere.
+#
+#   scripts/distro-check --print apt|dnf    print those commands as it would run them
+set -euo pipefail
+
+src=$(cd "$(dirname "$0")/.." && pwd -P)
+doc="$src/docs/install.md"
+user=beam-check
+
+# The guide's commands for package manager $1 (apt or dnf), as this check runs them: the
+# ```sh block right after its marker line, without the closing `beam setup` (it asks
+# questions; the check sets up a simulator instead), cloning this checkout
+guide_block() {
+  local pm="$1" block
+  block=$(awk -v mark="<!-- distro-check: $pm -->" '
+    $0 == mark { found = 1; next }
+    found == 1 { if ($0 != "```sh") exit; found = 2; next }
+    found == 2 && /^```$/ { exit }
+    found == 2 { print }' "$doc")
+  [[ -n $block ]] || { echo "distro-check: no '<!-- distro-check: $pm -->' line followed by a \`\`\`sh block in $doc" >&2; return 1; }
+  [[ $(tail -n 1 <<<"$block") == "beam setup" ]] || { echo "distro-check: the $pm block doesn't end in beam setup" >&2; return 1; }
+  block=$(sed '$d' <<<"$block")
+  grep -q 'https://github.com/eyadsibai/beam-tv.git' <<<"$block" || { echo "distro-check: the $pm block doesn't clone Beam" >&2; return 1; }
+  printf '%s\n' "${block//https:\/\/github.com\/eyadsibai\/beam-tv.git/$(printf %q "$src")}"
+}
+
+case ${1:-} in
+  -h|--help) sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 0 ;;
+  --print) guide_block "${2:?usage: distro-check --print apt|dnf}"; exit ;;
+  "") ;;
+  *) echo "distro-check: unknown option '$1' (see --help)" >&2; exit 2 ;;
+esac
+if [[ ! -e /.dockerenv && ! -e /run/.containerenv ]]; then
+  echo "distro-check: runs only inside a throwaway container (it adds a user and installs packages)" >&2
+  exit 2
+fi
+[[ $(id -u) == 0 ]] || { echo "distro-check: run it as the container's root" >&2; exit 2; }
+
+if command -v apt-get >/dev/null; then pm=apt
+elif command -v dnf >/dev/null; then pm=dnf
+else echo "distro-check: neither apt nor dnf here" >&2; exit 2
+fi
+block=$(guide_block "$pm")
+
+# What a desktop already has and a container doesn't: sudo, and a user who may use it.
+# Packages install without asking (the guide's commands leave that to the person).
+if [[ $pm == apt ]]; then
+  echo 'APT::Get::Assume-Yes "true";' >/etc/apt/apt.conf.d/90distro-check
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq && apt-get install -qq sudo >/dev/null
+else
+  echo 'assumeyes=True' >>/etc/dnf/dnf.conf
+  command -v sudo >/dev/null || dnf install -q sudo
+fi
+id "$user" >/dev/null 2>&1 || useradd -m -s /bin/bash "$user"
+printf '%s ALL=(ALL) NOPASSWD: ALL\nDefaults env_keep += "DEBIAN_FRONTEND"\n' "$user" >/etc/sudoers.d/distro-check
+chmod 440 /etc/sudoers.d/distro-check
+
+as_user() { # a login shell of the new user's, as a new terminal would be
+  sudo -u "$user" -H DEBIAN_FRONTEND=noninteractive bash -l -c "set -euxo pipefail; $1"
+}
+
+echo "::group::the guide's commands ($pm)"
+# git clone refuses a repository another user owns, unless told it's safe. (Written as a
+# file: git isn't installed until the guide's commands install it.)
+printf '[safe]\n\tdirectory = %s\n\tdirectory = %s/.git\n' "$src" "$src" >"/home/$user/.gitconfig"
+chown "$user:" "/home/$user/.gitconfig"
+as_user "$block"
+echo "::endgroup::"
+
+# Not Omarchy: install.sh left the Omarchy menu alone
+test ! -e "/home/$user/.config/omarchy/extensions/omarchy-menu.jsonc"
+# A new terminal: what the guide installed is on PATH there
+as_user 'command -v beam uv yt-dlp ffmpeg jq
+beam --help >/tmp/help.txt  # not piped into grep -q, whose early exit fails it under pipefail
+grep -q "beam setup" /tmp/help.txt
+yt-dlp --version'
+
+echo "::group::beam doctor"
+# With no TV yet it exits 1, and that must be the only thing it finds wrong: Python,
+# uv, jq, ffmpeg and yt-dlp all there
+as_user 'set +e; beam doctor; beam doctor --json >/tmp/doctor.json; echo "doctor exited $?" >/tmp/doctor.rc'
+grep -qx 'doctor exited 1' /tmp/doctor.rc || { cat /tmp/doctor.rc; exit 1; }
+python3 - /tmp/doctor.json <<'EOF'
+import json, sys
+checks = json.load(open(sys.argv[1]))["checks"]
+fails = [c["title"] for c in checks if c["status"] == "fail"]
+tools = {c["title"].split()[0]: c["status"] for c in checks if c["group"] == "tools"}
+print("fails:", fails, "tools:", tools)
+assert fails == ["a TV"], fails
+assert tools == {"python": "ok", "uv": "ok", "jq": "ok", "ffmpeg": "ok", "yt-dlp": "ok"}, tools
+EOF
+echo "::endgroup::"
+
+echo "::group::an LG TV simulator on 127.0.0.1"
+# The simulator (tests/sim) on loopback; the container has its own network namespace.
+# It makes its TLS certificate with openssl, which only the test needs.
+if [[ $pm == apt ]]; then apt-get install -qq openssl >/dev/null; else dnf install -q openssl; fi
+as_user "cd /tmp && nohup '$src/tests/sim/lgtv_sim.py' --host 127.0.0.1 >/tmp/lgtv_sim.log 2>&1 &"
+for _ in $(seq 120); do
+  (exec 3<>/dev/tcp/127.0.0.1/3001) 2>/dev/null && break
+  sleep 1
+done
+(exec 3<>/dev/tcp/127.0.0.1/3001) 2>/dev/null || { cat /tmp/lgtv_sim.log; exit 1; }
+# beam setup searches the LAN, never loopback: the TV goes in the config by hand, as
+# docs/configuration.md shows, and the first command pairs (the simulator accepts)
+as_user 'mkdir -p ~/.config/beam
+printf "%s\n" "BEAM_TV=sim" "BEAM_TV_sim=\"lg 127.0.0.1\"" >~/.config/beam/config
+beam tvs
+lgtv vol 21
+lgtv status | tee /tmp/lgtv.status
+grep -q "volume:  21" /tmp/lgtv.status
+beam doctor'
+echo "::endgroup::"
+echo "distro-check: Beam installs and runs here ($pm)"
