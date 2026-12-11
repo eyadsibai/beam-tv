@@ -413,6 +413,8 @@ class Sound(BeamTestCase):
         self.fails("mute", err=unreachable(self.sim.host))
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"),
+                     "two simulators need two loopback addresses, and only Linux has more than 127.0.0.1")
 class WhichTV(BeamTestCase):
     """Two LG TVs, living (current) and bedroom, each a simulator of its own."""
 

@@ -173,6 +173,16 @@ jobs:
       - name: Unit tests
         run: python3 -B -m unittest discover -s tests -v
 
+      - name: Dev tool versions
+        id: tools
+        run: awk -F'==' '/^[a-z]/ { split($2, v, " "); k = $1; gsub("-", "_", k); print k "=" v[1] }' requirements-dev.txt | tee -a "$GITHUB_OUTPUT"
+
+      # beam's contract tests start the LG simulator with it, and the bash beam they hand
+      # back to runs the Python lgtv with it
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ steps.tools.outputs.uv }}
+
       - name: Contract tests against beam-core
         run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go python3 -B -m unittest discover -s tests/contract -v
 
