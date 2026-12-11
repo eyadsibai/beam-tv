@@ -59,13 +59,16 @@ def skip_or_fail(why):
 
 
 _argv = None
+_argv_failed = None
 
 
 def implementation():
     """The argv that runs lgtv, or raises SkipTest saying why there's none."""
-    global _argv
+    global _argv, _argv_failed
     if _argv:
         return _argv
+    if _argv_failed:
+        skip_or_fail(_argv_failed)
     if harness.IMPL == "go":
         tmp = tempfile.mkdtemp(prefix="beam-lgtv-")
         atexit.register(shutil.rmtree, tmp, ignore_errors=True)
@@ -78,7 +81,18 @@ def implementation():
         return _argv
     if not shutil.which("uv"):
         skip_or_fail("the Python lgtv runs with uv, which isn't on PATH")
-    _argv = [str(ROOT / ".local" / "bin" / "lgtv")]
+    argv = [str(ROOT / ".local" / "bin" / "lgtv")]
+    # uv needs its cache, and websockets and Pillow in it or from the network: not in a
+    # build sandbox (Nix's), say
+    try:
+        p = subprocess.run(argv + ["--help"], capture_output=True, text=True, timeout=300, check=False)
+        why = p.returncode and (p.stderr.strip().splitlines() or [f"exit status {p.returncode}"])[-1]
+    except (OSError, subprocess.TimeoutExpired) as e:
+        why = str(e)
+    if why:
+        _argv_failed = f"the Python lgtv can't start here: {why}"
+        skip_or_fail(_argv_failed)
+    _argv = argv
     return _argv
 
 
@@ -184,14 +198,21 @@ class Sim:
 
 
 _sim = None
+_sim_failed = None
 
 
 def sim():
-    """The one simulator every LG contract test shares, started on first use."""
-    global _sim
+    """The one simulator every LG contract test shares, started on first use. When it can't
+    start (no aiohttp, and uv can't fetch it), the tests skip, or fail under strict."""
+    global _sim, _sim_failed
+    if _sim is None and _sim_failed is None:
+        try:
+            _sim = Sim()
+            atexit.register(_sim.stop)
+        except RuntimeError as e:
+            _sim_failed = str(e)
     if _sim is None:
-        _sim = Sim()
-        atexit.register(_sim.stop)
+        skip_or_fail(_sim_failed)
     return _sim
 
 
