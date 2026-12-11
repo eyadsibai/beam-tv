@@ -866,7 +866,7 @@ class EndToEndTests(unittest.TestCase):
         (self.root / "config" / "beam" / "config").write_text('BEAM_TV=living\nBEAM_TV_living="lg 192.0.2.20"\n')
         self.fake = self.root / "bin"
         self.fake.mkdir()
-        self.env = {**os.environ, "HOME": str(self.root), "XDG_CONFIG_HOME": str(self.root / "config"),
+        self.env = {**os.environ, "BEAM_NO_CORE": "1", "HOME": str(self.root), "XDG_CONFIG_HOME": str(self.root / "config"),
                     "XDG_STATE_HOME": str(self.root / "state"), "XDG_RUNTIME_DIR": str(self.root / "run"),
                     "CAST_HOST": "192.0.2.20", "PATH": f"{self.fake}{os.pathsep}{os.environ['PATH']}"}
         for var in ("BEAM_TV", "BEAM_SONOS"):

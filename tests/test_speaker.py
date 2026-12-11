@@ -675,7 +675,7 @@ class BeamSpeakerTests(unittest.TestCase):
             (stubs / tool).chmod(0o755)
         self.conf = self.root / "config" / "beam" / "config"
         self.conf.parent.mkdir(parents=True)
-        self.env = {**os.environ, "HOME": str(self.root), "XDG_CONFIG_HOME": str(self.root / "config"),
+        self.env = {**os.environ, "BEAM_NO_CORE": "1", "HOME": str(self.root), "XDG_CONFIG_HOME": str(self.root / "config"),
                     "XDG_STATE_HOME": str(self.root / "state"), "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}"}
         for var in ("BEAM_TV", "BEAM_SONOS", "BEAM_SPEAKER", "BEAM_PYTHON"):
             self.env.pop(var, None)

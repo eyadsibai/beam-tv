@@ -22,7 +22,7 @@ beam status            # power, app on screen, volume (and the linked speaker's)
 
 When a command fails, run `beam doctor --json` before trying anything else. It's read-only (it never wakes or shows anything on a TV) and returns `{"ok", "checks": [{"group", "status", "title", "detail", "fix"}]}`, where `status` is `ok`, `warn`, `fail` or `skip`. Tell the user what failed and its `fix`; ask before running a fix that changes something (`beam firewall`, `beam setup`). A `warn` that says it couldn't check something (LG's server didn't answer, or ufw's rules don't settle it) isn't a failure: say so, and run `beam doctor` again later rather than acting on it.
 
-- Commands go to the TV marked `"current": true`. To aim one command at another TV, put `-t NAME` before the command (`beam -t bedroom tv off`); a unique prefix of the name works. `-s NAME` picks a speaker the same way. A TV's linked speaker is its `speaker` (or, written the older way, `sonos`) field.
+- Commands go to the TV marked `"current": true`. To aim one command at another TV, put its name first (`beam bedroom off`) or `-t NAME` before the command (`beam -t bedroom off`); a unique prefix of the name works. A command word always wins over a TV named like it; reach such a TV with `-t`. `-s NAME` picks a speaker the same way. A TV's linked speaker is its `speaker` (or, written the older way, `sonos`) field.
 - If the user names a TV or speaker that isn't in the list, ask; don't guess.
 - Address overrides beat `-t`: if `CAST_HOST`, `LGTV_HOST`, `SAMSUNGTV_HOST`, `ANDROIDTV_HOST` or `CECTV_ADAPTER` is set (in the environment or `~/.config/beam/config`), commands for that kind of TV, and casting for `CAST_HOST`, go to that address, whichever TV is current and whatever `-t` says. Check for them once before you act, and if one points away from the TV the user means, tell them rather than reach the wrong TV.
 - If no TV is set up, the user has to run `beam setup` themselves: pairing needs someone at the TV to accept a prompt or read a code.
@@ -31,7 +31,7 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 
 | The user says | Run |
 |---|---|
-| Turn the TV on / off | `beam tv on` / `beam tv off` |
+| Turn the TV on / off | `beam on` / `beam off` (or `beam tv on` / `beam tv off`) |
 | Turn it off later (a sleep timer) | `beam tv off --in 45m` (`90s`, `45m`, `1h30m`, or a number of minutes); a new one replaces the old. Stop it with `beam tv off --cancel`; a plain `beam tv off` also cancels it. `beam status --json` shows it as `sleep_at` and `sleep_in` (seconds) on the TV |
 | Wait until it's ready, then do more | `beam wait-tv` (up to 40 s), then the next command |
 | Volume to 20 / up / down | `beam vol 20` / `beam vol up` / `beam vol down` (the TV's speaker, or its linked speaker: Sonos, HEOS or MusicCast) |

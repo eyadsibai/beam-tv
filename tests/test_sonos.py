@@ -182,7 +182,7 @@ class BeamSonosTests(unittest.TestCase):
         (root / "config" / "beam").mkdir(parents=True)
         (root / "config" / "beam" / "config").write_text(
             'BEAM_TV=living\nBEAM_TV_living="lg 192.0.2.20 sonos=arc"\nBEAM_SONOS_arc=127.0.0.1\n')
-        self.env = {**os.environ, "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
+        self.env = {**os.environ, "BEAM_NO_CORE": "1", "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
                     "XDG_STATE_HOME": str(root / "state"), "XDG_RUNTIME_DIR": str(root / "run"),
                     "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}", "BEAM_SONOS_PORT": str(self.fake.port)}
         for var in ("BEAM_TV", "BEAM_SONOS"):

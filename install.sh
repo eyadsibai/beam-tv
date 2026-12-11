@@ -127,9 +127,9 @@ omarchy_menu() {
   "$src/.local/bin/beam" menu "$1" || echo "couldn't update the Omarchy menu (beam menu $1)" >&2
 }
 
-# The Go beam-core: dlna runs it when it's built next to dlna, and its Python version when
-# it isn't, so a machine without Go still works. Built in this checkout (git ignores it);
-# BEAM_NO_CORE=1 skips it.
+# The Go beam-core: dlna and beam run it when it's built next to them (beam for the
+# commands Go has), and do it all in Python and bash when it isn't, so a machine without
+# Go still works. Built in this checkout (git ignores it); BEAM_NO_CORE=1 skips it.
 CORE="$src/.local/bin/beam-core"
 build_core() {
   if [[ -n ${BEAM_NO_CORE:-} ]]; then
@@ -137,8 +137,12 @@ build_core() {
     return 0
   fi
   if ! command -v go >/dev/null 2>&1; then
-    if [[ -e $CORE ]]; then
-      echo "Go isn't installed, so beam-core wasn't rebuilt; remove $CORE to use the Python dlna" >&2
+    if [[ -e $CORE ]] && ! "$CORE" --help 2>/dev/null | grep -q '^Tools: .*\bbeam\b'; then
+      # one from before the Go beam: beam would run it for commands it hasn't got
+      rm -f -- "$CORE"
+      echo "Go isn't installed, so the old beam-core was removed: dlna runs its Python version (with Go, run ./install.sh again)" >&2
+    elif [[ -e $CORE ]]; then
+      echo "Go isn't installed, so beam-core wasn't rebuilt; remove $CORE to use the Python dlna and beam" >&2
     else
       echo "Go isn't installed, so dlna runs its Python version (with Go, run ./install.sh again)"
     fi
@@ -149,7 +153,7 @@ build_core() {
   else
     # and the one an earlier install built: it's older than this checkout, and dlna would run it
     rm -f -- "$CORE.new" "$CORE"
-    echo "couldn't build beam-core; dlna runs its Python version" >&2
+    echo "couldn't build beam-core; dlna runs its Python version, and beam all of its bash" >&2
   fi
 }
 

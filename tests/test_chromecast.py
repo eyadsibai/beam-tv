@@ -1303,7 +1303,7 @@ class BeamChromecastTests(unittest.TestCase):
         self.conf.parent.mkdir(parents=True)
         self.conf.write_text('BEAM_TV=kitchen\nBEAM_TV_kitchen="chromecast 192.0.2.40"\n')
         self.root, self.fake = root, fake
-        self.env = {**os.environ, "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
+        self.env = {**os.environ, "BEAM_NO_CORE": "1", "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
                     "XDG_STATE_HOME": str(root / "state"), "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"}
         for var in ("BEAM_TV", "BEAM_SONOS", "CAST_HOST", "BEAM_PYTHON"):
             self.env.pop(var, None)

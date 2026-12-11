@@ -41,8 +41,8 @@ Cast video files with their subtitles, play YouTube, set the volume on a Sonos, 
 
 ```sh
 beam setup                       # find your TVs and speakers, pair and name them
-beam tv on                       # wake the TV
-beam -t bedroom tv on            # or another one, by name
+beam on                          # wake the TV
+beam bedroom on                  # or another one, by name
 beam cast ~/Videos/movie.mkv     # play a file on it (subtitles, seeking, resume)
 beam tv youtube dQw4w9WgXcQ      # or a YouTube video
 beam vol 25                      # set the volume (on a linked speaker too)

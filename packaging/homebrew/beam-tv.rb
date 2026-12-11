@@ -34,7 +34,7 @@ class BeamTv < Formula
       inreplace bin_dir/t, "#!/usr/bin/env python3", "#!#{python}"
     end
     # dlna is a small sh script that runs the Go beam-core beside it (its Python version
-    # is the fallback when there's none)
+    # is the fallback when there's none), and beam runs it for the commands Go has
     inreplace bin_dir/"dlna", "${BEAM_PYTHON:-python3}", "${BEAM_PYTHON:-#{python}}"
     cd "core" do
       system "go", "build", *std_go_args(output: bin_dir/"beam-core", ldflags: "-s -w"), "./cmd/beam-core"
@@ -82,6 +82,8 @@ class BeamTv < Formula
     # dlna is the Go beam-core's
     assert_match "dlna seek", shell_output("#{libexec}/.local/bin/beam-core dlna --help")
     assert_match "dlna seek", shell_output("#{bin}/dlna --help")
+    # and the Go beam is in it
+    assert_match(/^Tools: .*\bbeam\b/, shell_output("#{libexec}/.local/bin/beam-core --help"))
     ENV["HOME"] = testpath
     system bin/"beam", "tvs"
     assert_match "_beam", (bash_completion/"lgtv").read

@@ -22,7 +22,6 @@ only where a broadcast can't wake anything real (see test_lg.py).
 import fcntl
 import json
 import os
-import pathlib
 import re
 import shutil
 import subprocess
