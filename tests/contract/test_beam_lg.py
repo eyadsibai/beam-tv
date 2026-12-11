@@ -369,17 +369,54 @@ class Power(BeamTestCase):
         self.ok("on", out=WAKE)
         self.ok("tv", "on", out=WAKE)
 
-    @unittest.skipUnless(sys.platform.startswith("linux") and (os.environ.get("GITHUB_ACTIONS") == "true"
-                                                             or os.environ.get("BEAM_LIVINGROOM") == "1"),
-                         "sends a real Wake-on-LAN broadcast: runs in CI on Linux, or inside scripts/tv-emulator run")
-    def test_on_turns_the_screen_on_in_screen_off(self):
-        # The TV answers with its panel dark, and the wake packet alone leaves it so (#131)
+    # After the wake packet (BEAM_TEST_NO_WOL: made, not sent), beam tv on asks a TV that
+    # answers whether its screen is off, and turns it on (#131)
+    NO_WOL = {"BEAM_TEST_NO_WOL": "1"}
+
+    def on(self, *args, out=WAKE, err=b""):
         self.home.tvs(("living", f"lg {self.sim.host} mac={MAC}"))
+        start = time.monotonic()
+        self.ok(*args, out=out, err=err, env=self.NO_WOL)
+        return time.monotonic() - start
+
+    def test_on_turns_the_screen_on_in_screen_off(self):
         for args in (("on",), ("tv", "on")):
             with self.subTest(args=args):
                 self.sim.set(power="Screen Off")
-                self.ok(*args, out=WAKE + b"the screen was off: turned it on\n")
+                self.on(*args, out=WAKE + b"the screen was off: turned it on\n")
                 self.assertEqual(self.sim.state()["power"], "Active")
+
+    def test_on_leaves_standby_alone(self):
+        self.sim.set(power="Active Standby")
+        self.on("tv", "on")
+        self.assertEqual(self.sim.state()["power"], "Active Standby")
+
+    def test_on_without_a_saved_key_asks_nothing(self):
+        self.sim.set(power="Screen Off")
+        self.addCleanup(self.beam, "vol")   # pairs again, for the tests after this one
+        self.home.key.unlink(missing_ok=True)
+        before = self.sim.state()["registrations"]
+        self.on("tv", "on")
+        self.assertEqual((self.sim.state()["registrations"], self.sim.state()["power"]), (before, "Screen Off"))
+
+    def test_on_with_a_key_the_tv_forgot_hangs_up(self):
+        # The TV shows its prompt for an unknown key; beam hangs up at once, keeps its key
+        self.sim.set(power="Screen Off", forget=True)
+        self.addCleanup(self.beam, "vol")   # pairs again, for the tests after this one
+        key = self.home.key.read_bytes()
+        prompts = self.sim.state()["prompts"]
+        self.assertLess(self.on("tv", "on"), 4)
+        self.assertEqual((self.sim.state()["prompts"], self.home.key.read_bytes()), (prompts + 1, key))
+        self.assertEqual(self.sim.state()["power"], "Screen Off")
+
+    def test_on_doesnt_wait_long_for_a_tv_that_wont_connect(self):
+        self.sim.set(power="Screen Off", stall_handshakes=4)
+        self.assertLess(self.on("tv", "on"), 4.5)   # 2 s to connect, and a moment to start
+
+    def test_on_doesnt_wait_long_for_a_tv_that_wont_say(self):
+        self.sim.set(power="Screen Off", unanswered=["ssap://com.webos.service.tvpower/power/getPowerState"])
+        self.assertLess(self.on("tv", "on"), 9)     # 6 s in all, and a bounded hang-up
+        self.assertEqual(self.sim.state()["power"], "Screen Off")
 
 
 class Sound(BeamTestCase):

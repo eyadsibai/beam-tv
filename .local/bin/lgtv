@@ -1320,7 +1320,12 @@ SCREEN_LIT = "the screen was off: turned it on"
 
 async def light_screen(host):
     """A TV in Screen Off answers, and the wake packet doesn't light its panel (#131): turn
-    the screen on. False when it doesn't answer at once, isn't paired, or isn't in Screen Off."""
+    the screen on. False when it doesn't answer at once, isn't paired, or isn't in Screen Off.
+    With no saved key it doesn't connect. A saved key the TV no longer takes makes it show
+    its pairing prompt, as any lgtv command would; this hangs up at its first word rather
+    than wait for it (SSAP has no way to check a key without registering)."""
+    if not key_file().exists():
+        return False
     tv = TV(host)
 
     async def go():
@@ -1338,7 +1343,10 @@ async def light_screen(host):
         return False
     finally:
         if tv.ws is not None:
-            await tv.ws.close()
+            try:  # bounded: websockets waits up to 10 s for the TV's close frame
+                await asyncio.wait_for(tv.ws.close(), 1)
+            except Exception as e:
+                debug(f"closing after the screen check: {e!r}")
 
 
 def cmd_cast(args):

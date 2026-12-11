@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -39,7 +41,7 @@ func (d *Driver) Info() device.Info { return d.info }
 // turns the screen on, as lgtv on does.
 func (d *Driver) Wake(ctx context.Context) (string, error) {
 	msg, err := d.conf.wake()
-	if err == nil && d.lightScreen() {
+	if err == nil && d.lightScreen(ctx) {
 		msg += "\n" + screenLit
 	}
 	return msg, err
@@ -48,18 +50,38 @@ func (d *Driver) Wake(ctx context.Context) (string, error) {
 const screenLit = "the screen was off: turned it on"
 
 // lightScreen turns on the screen of a TV that answers in Screen Off: false when it
-// doesn't answer at once, isn't paired, or isn't in Screen Off.
-func (d *Driver) lightScreen() bool {
+// doesn't answer at once (2 s to connect, 6 s in all, or ctx's end), isn't paired, or
+// isn't in Screen Off. With no saved key it doesn't connect. A saved key the TV no longer
+// takes makes it show its pairing prompt, as any command would; register(true) hangs up
+// at the TV's first word rather than wait for it (SSAP can't check a key otherwise).
+func (d *Driver) lightScreen(ctx context.Context) bool {
 	if d.conf.host == "" {
 		return false
 	}
+	if keyfile, err := d.conf.keyFile(); err != nil {
+		return false
+	} else if _, err := os.Stat(keyfile); err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
 	tv := &TV{conf: d.conf, host: d.conf.host, port: d.port, say: io.Discard}
+	var mu sync.Mutex
+	gaveUp, open := false, false
 	done := make(chan bool, 1)
 	go func() {
 		if err := tv.connect(2 * time.Second); err != nil {
 			done <- false
 			return
 		}
+		mu.Lock()
+		if gaveUp {
+			mu.Unlock()
+			tv.ws.Abort()
+			return
+		}
+		open = true
+		mu.Unlock()
 		defer tv.close()
 		if err := tv.register(true); err != nil {
 			done <- false
@@ -75,7 +97,13 @@ func (d *Driver) lightScreen() bool {
 	select {
 	case ok := <-done:
 		return ok
-	case <-time.After(6 * time.Second):
+	case <-ctx.Done():
+		mu.Lock()
+		gaveUp = true
+		if open {
+			tv.ws.Abort() // what the goroutine waits on fails, and it ends
+		}
+		mu.Unlock()
 		return false
 	}
 }
