@@ -2299,6 +2299,7 @@ class Target:
         self.entry = None     # the group's media it was given (Group.plan), from load's start
         self.ready = threading.Event()  # connected, or failed: the Cast format waits for its devices
         self.lk = threading.RLock()     # a load, and the group's commands to this TV, one at a time
+        self.loaded = False   # the TV was handed the video (or its YouTube app opened): a stop goes to it
 
     def row(self):
         return {"name": self.name, "kind": self.kind, "via": self.via, "state": self.state,
@@ -2329,9 +2330,7 @@ class Target:
         except Superseded:
             pass
         except Halted:
-            if self.mode == "tvapp":  # its YouTube app opened as the broadcast stopped
-                self.beam("tv", "stop", timeout=20)
-            self.set("stopped")
+            self.stop_on_tv()  # (what it was handed, or the YouTube app it opened, as the broadcast stopped)
         except (CastError, library.LibraryError) as e:
             self.fail(tvcommon.redact_links(str(e)), "Google Cast error" if isinstance(e, CastError) else "library error")
         except subprocess.TimeoutExpired:  # its message would be its command line
@@ -2396,16 +2395,21 @@ class Target:
             self.connect()
             self.ready.set()
             self.hold()
+            self.loaded = True  # (from the call on: a stop meanwhile goes to the device)
             if self.ctrl.soft("youtube", timeout=30, video=g.video) is None:
+                self.loaded = False
                 return False
-            self.mode, self.pending_seek = "app", g.start_at
+            # Open now, even if a stop came during the call (and cleared loaded): a stop now goes to it
+            self.mode, self.pending_seek, self.loaded = "app", g.start_at, True
+            with self.lk:
+                g.check()  # stopped while its YouTube app opened: Halted, and run stops it
         elif self.kind in YOUTUBE_APP_KINDS:
             self.set("connecting", "Opening YouTube…")
             self.hold()
             if self.beam("tv", "youtube", "--stdin", timeout=90, input=g.item["src"] + "\n").returncode:
                 log(f"broadcast: {self.name}: its YouTube app didn't take the video; casting it instead")
                 return False
-            self.mode = "tvapp"
+            self.mode, self.loaded = "tvapp", True
             with self.lk:
                 g.check()
                 self.set("playing", "In its YouTube app")
@@ -2445,6 +2449,7 @@ class Target:
             subs = subs_url(base, entry["token"], "vtt", self.offset) if entry["subs"] else None
             start, self.pending_seek = (self.pending_seek, 0) if self.mode == "direct" else (0, self.pending_seek)
             mime = "video/mp4" if mime == "video/quicktime" else mime
+            self.loaded = True
             self.ctrl.call("load", timeout=45, url=url, mime=mime, title=title, subs=subs, start=start,
                            live=bool(entry.get("live")))
         else:
@@ -2453,16 +2458,35 @@ class Target:
                      f"DLNA.ORG_CI={'0' if self.mode == 'direct' else '1'};DLNA.ORG_FLAGS={tvcommon.DLNA_FLAGS}")
             didl = tvcommon.didl_video_metadata(title, url, mime, subs_url=subs, pinfo=pinfo)
             dlna.soap(self.ctrl, AVT, "Stop", {"InstanceID": 0}, timeout=5, soft=True)
+            self.loaded = True
             if dlna.soap(self.ctrl, AVT, "SetAVTransportURI",
                          {"InstanceID": 0, "CurrentURI": escape(url), "CurrentURIMetaData": escape(didl)},
                          soft=True) is None:
                 raise RuntimeError("The TV refused the video")
             # LG holds Play ~30s while its player opens, then answers 500 and plays anyway
-            threading.Thread(target=dlna.soap, args=(self.ctrl, AVT, "Play", {"InstanceID": 0, "Speed": 1}),
-                             kwargs={"timeout": 60, "soft": True}, daemon=True).start()
+            threading.Thread(target=self.dlna_play, daemon=True).start()
         self.idle_polls = self.unknown_polls = 0
         self.deadline, self.grace_until = time.time() + 60, time.time() + 8
         self.set("starting", "Starting on the TV…")
+
+    def dlna_play(self):
+        """Play, on a thread of its own (an LG holds it). Not once the broadcast has stopped, and a
+        Stop after it if the broadcast stopped while it was sent."""
+        if self.group.intent == "stopped":
+            return
+        dlna.soap(self.ctrl, AVT, "Play", {"InstanceID": 0, "Speed": 1}, timeout=60, soft=True)
+        if self.group.intent == "stopped":
+            dlna.soap(self.ctrl, AVT, "Stop", {"InstanceID": 0}, timeout=5, soft=True)
+
+    def stop_on_tv(self):
+        """Stop what the TV was handed, even if it hasn't begun (its state isn't active yet)."""
+        with self.lk:
+            if self.mode == "tvapp":
+                self.beam("tv", "stop", timeout=20)
+            elif self.loaded and self.ctrl:
+                self.tv_stop()
+            self.loaded = False
+            self.set("stopped")
 
     def follow(self):
         g = self.group
@@ -2568,12 +2592,8 @@ class Target:
 
     def stop(self):
         with self.lk:  # after a load under way: it's stopped once it's on the TV
-            if self.state in TARGET_ACTIVE:
-                if self.mode == "tvapp":
-                    self.beam("tv", "stop", timeout=20)
-                elif self.ctrl:
-                    self.tv_stop()
-                self.set("stopped")
+            if self.state in TARGET_ACTIVE or self.loaded:
+                self.stop_on_tv()
             elif self.state == "connecting":  # still getting ready: it never plays (Halted)
                 self.set("stopped")
 
@@ -2823,6 +2843,8 @@ class Group:
     # ----- commands to every TV -----
 
     def pause(self):
+        if self.intent == "stopped":  # nothing playing to pause; and a TV still getting ready stays stopped
+            return
         self.set_intent("paused")
         run_all([t.pause for t in self.targets])
 
@@ -2838,6 +2860,9 @@ class Group:
         for entry in list(self.plans.values()):
             if entry["shared"]:
                 entry["shared"].kill()
+        with MEDIA.lock:  # nothing more is served: a TV that asks is told there's nothing (404)
+            for entry in self.plans.values():
+                MEDIA.shared.pop(entry["token"], None)
         self.drop_late()
         MEDIA.kill_streams()  # a late TV's own conversion
 
@@ -2886,6 +2911,7 @@ class Group:
                     self.plans[fmt] = {**plan, "offset": t}
         self.drop_late()
         run_all(jobs)
+        MEDIA.kill_streams()  # the late TVs' own conversions: they play the new stream now
 
     def reload(self, target, entry):
         try:

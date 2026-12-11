@@ -187,7 +187,6 @@ def lan_address():
             return "127.0.0.1"
 
 
-
 def broadcast(body):
     """Whether a request asks for every TV at once ("all": true); "all" is a boolean, and
     never comes with "tv"."""

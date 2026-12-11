@@ -598,6 +598,75 @@ class GroupPieces(unittest.TestCase):
         self.assertIn(first, uris[0])  # the load under way when the seek came ...
         self.assertTrue(uris[-1].endswith(f"/stream/{new}/video.mkv?t=40"), uris)  # ... then the new stream
 
+    def mp4(self):
+        src = os.path.join(self.tmp, "a.mp4")
+        pathlib.Path(src).write_bytes(b"x")
+        self.probe.return_value = {"format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2", "duration": "90"}, "streams": [
+            {"index": 0, "codec_type": "video", "codec_name": "h264", "pix_fmt": "yuv420p", "width": 640, "height": 360},
+            {"index": 1, "codec_type": "audio", "codec_name": "aac"}]}
+        return src
+
+    def test_a_stop_while_a_tv_is_being_handed_the_video_stops_it_there(self):
+        gate, real = threading.Event(), cast.dlna.soap.side_effect
+        self.addCleanup(gate.set)
+
+        def soap(ctrl, service, action, args, timeout=10, soft=False):
+            if "10.0.0.9" in ctrl and action == "SetAVTransportURI":
+                gate.wait(20)
+            return real(ctrl, service, action, args, timeout, soft)
+        cast.dlna.soap.side_effect = soap
+        g = self.group(self.mp4(), [("living", "lg", "10.0.0.2", "dlna"), ("den", "dlna", "10.0.0.9", "dlna")])
+        wait_for(lambda: self.targets(g)["living"].state == "playing", 15, "living playing")
+        wait_for(lambda: self.targets(g)["den"].loaded, 10, "den being handed the file")
+        token = g.plans["dlna"]["token"]
+        stop = threading.Thread(target=g.stop, daemon=True)
+        stop.start()
+        time.sleep(1)
+        gate.set()  # the TV takes the file only now, after the stop
+        stop.join(30)
+        time.sleep(1)  # (Play goes on a thread of its own)
+        den = [act for c, act, _ in self.soaps if "10.0.0.9" in c]
+        self.assertIn("SetAVTransportURI", den)
+        self.assertEqual(den[-1], "Stop", den)  # stopped there, after anything that would play it
+        self.assertEqual(self.targets(g)["den"].state, "stopped")
+        self.assertIsNone(cast.MEDIA.shared_entry(token))  # the file isn't served any more
+
+    def test_a_stop_while_a_cast_device_opens_its_youtube_app_stops_the_app(self):
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+        real_soft = FakeLink.soft
+
+        def soft(link, cmd, timeout=30, **args):
+            if cmd == "youtube":
+                gate.wait(20)
+            return real_soft(link, cmd, timeout, **args)
+        with mock.patch.object(FakeLink, "soft", soft):
+            g = self.group("https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                           [("kitchen", "chromecast", "10.0.0.3", "chromecast")], kind="url")
+            wait_for(lambda: self.links and self.targets(g)["kitchen"].loaded, 10, "the app opening")
+            g.stop()
+            gate.set()  # the app opens only now, after the stop ...
+
+            def stopped_after_the_app():
+                calls = [c for c, _ in self.links[0].calls]
+                return "youtube" in calls and "stop" in calls[calls.index("youtube"):]
+            wait_for(stopped_after_the_app, 10, "a stop to the device after its app opened")  # ... and is stopped
+        self.assertEqual(self.targets(g)["kitchen"].state, "stopped")
+
+    def test_pause_after_a_stop_does_nothing(self):
+        g = self.group(self.video, [("living", "lg", "10.0.0.2", "dlna")])
+        wait_for(lambda: self.targets(g)["living"].state == "playing", 15, "living playing")
+        g.stop()
+        g.pause()
+        self.assertEqual((g.intent, g.overall()[0]), ("stopped", "stopped"))
+
+    def test_a_seek_ends_a_late_tvs_own_conversion(self):
+        g = self.group(self.video, [("living", "lg", "10.0.0.2", "dlna")])
+        wait_for(lambda: self.targets(g)["living"].state == "playing", 15, "living playing")
+        with mock.patch.object(cast.MEDIA, "kill_streams") as kill:
+            g.seek("40")
+        kill.assert_called()
+
     # ----- a conversion that fails, and what the log says -----
 
     def test_a_conversion_that_stops_partway_is_a_failure_and_the_position_is_kept(self):
