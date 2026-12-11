@@ -225,6 +225,8 @@ class BeamSonosTests(unittest.TestCase):
     def test_status_text_asks_once(self):
         r = self.beam("status")
         self.assertIn("sonos:   volume 30, PLAYING", r.stdout)
+        self.fake.mute = True   # muted, it says so, as for a HEOS or MusicCast speaker
+        self.assertIn("sonos:   volume 30, muted, PLAYING", self.beam("status").stdout)
         self.fake.close()
         r = self.beam("status")
         self.assertIn("sonos:   volume ?, ?", r.stdout)

@@ -945,7 +945,9 @@ main() {
              "$PYTHON" -B "$SHARE/sleep.py" status | sed -n "s/^$BEAM_TV turns off in /sleep:   off in /p" || true
              if [[ -n $SONOS && $SPEAKER_KIND == sonos ]]; then
                spk="$(sonos_cmd status 2>/dev/null || true)"
-               printf 'sonos:   volume %s, %s\n' "$(sed -n 's/^volume //p' <<<"$spk" | grep . || echo '?')" \
+               # muted, it says so, as for the other kinds of speaker below
+               printf 'sonos:   volume %s%s, %s\n' "$(sed -n 's/^volume //p' <<<"$spk" | grep . || echo '?')" \
+                 "$(grep -qx 'mute on' <<<"$spk" && echo ', muted')" \
                  "$(sed -n 's/^playback //p' <<<"$spk" | grep . || echo '?')"
              elif [[ -n $SONOS && $SPEAKER_KIND != sonos ]]; then
                local st
