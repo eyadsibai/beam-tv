@@ -9,6 +9,7 @@ the exit code, and what the simulator received. lg_harness.py says which lgtv ru
 import json
 import os
 import re
+import signal
 import subprocess
 import socket
 import tempfile
@@ -450,6 +451,195 @@ class YouTubeSearchOnTV(lg.LGTestCase):
                 p.kill()
         self.assertEqual((p.returncode, out, err), (0, self.DONE, b""))
         self.assertEqual(self.sim.state()["youtube_search"], "rain")
+
+
+class YouTubeOverDIAL(lg.LGTestCase):
+    """The YouTube app over DIAL (port 36866), as a real LG has it: what DIAL launched, SSAP's
+    close refuses with "403 access denied", so close stops it over DIAL (#147); and a YouTube
+    started over SSAP and left in the background is "running" without a screen id until a
+    DIAL launch re-attaches it (#148). Playing goes on to YouTube's lounge servers, which no
+    test reaches (HTTPS goes to a dead proxy): those tests stop lgtv once it has its screen id."""
+
+    YT = "youtube.leanback.v4"
+    VIDEO = "jNQXAC9IVRw"
+    NO_WOL = {"BEAM_TEST_NO_WOL": "1"}
+
+    def dial(self, method, path="/apps/YouTube"):
+        req = urllib.request.Request(f"http://{self.sim.host}:36866{path}", method=method,
+                                     data=b"" if method == "POST" else None)
+        with lg.DIRECT.open(req, timeout=10) as r:
+            return r.status, r.read().decode()
+
+    def started_over_ssap_then_left(self):
+        """YouTube opened from the TV's launcher, then another app over it."""
+        self.ok("app", "youtube", out=b"launched YouTube\n")
+        self.ok("app", "netflix", out=b"launched Netflix\n")
+        status, xml = self.dial("GET")
+        self.assertIn("<state>running</state>", xml)
+        self.assertIn("<additionalData></additionalData>", xml)   # no screen id
+
+    def play_until(self, done, what, timeout=40):
+        """lgtv youtube, stopped once done() (or it ends, which here is always a failure)."""
+        # A session of its own, so the stop reaches the Python lgtv that uv runs too
+        p = self.home.popen("youtube", self.VIDEO, env=self.NO_WOL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            start_new_session=True)
+        try:
+            lg.wait_for(lambda: done() or p.poll() is not None, timeout=timeout, what=what)
+            ended = p.poll() is not None
+        finally:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            out, err = p.communicate(timeout=10)
+        self.assertFalse(ended, f"lgtv youtube ended first ({p.returncode}): {out!r} {err!r}")
+        return out, err
+
+    def test_close_after_a_dial_launch_stops_it_over_dial_and_goes_back(self):
+        self.ok("app", "youtube", out=b"launched YouTube\n")   # notes Live TV, to go back to
+        self.assertEqual(self.dial("POST")[0], 201)   # a phone casts to it: DIAL launched it now
+        self.ok("close", "youtube", out=b"closed YouTube\nback to Live TV\n")
+        st = self.sim.state()
+        self.assertEqual((st["app"], st["dial"]["log"]), (LIVETV, ["POST", "DELETE"]))
+        self.assertNotIn(self.YT, st["running"])
+        self.assertIn("<state>stopped</state>", self.dial("GET")[1])
+
+    def test_close_in_the_background_after_a_dial_launch(self):
+        self.dial("POST")
+        self.ok("app", "netflix", out=b"launched Netflix\n")
+        self.ok("close", "youtube", out=b"closed YouTube\n")
+        st = self.sim.state()
+        self.assertEqual((st["app"], st["dial"]["log"]), ("netflix", ["POST", "DELETE"]))
+
+    def test_a_403_for_an_app_dial_doesnt_know_still_fails(self):
+        self.ok("app", "netflix", out=b"launched Netflix\n")
+        self.sim.set(errors={"ssap://system.launcher/close": "403 access denied"})
+        self.fails("close", "netflix", err=b"lgtv: close failed: 403 access denied\n")
+        self.assertEqual(self.sim.state()["dial"]["log"], [])
+
+    def test_when_dial_cant_stop_it_either_the_403_is_said(self):
+        self.dial("POST")
+        self.sim.set(dial_errors=5)
+        self.fails("close", "youtube", err=b"lgtv: close failed: 403 access denied\n")
+        self.assertIn(self.YT, self.sim.state()["running"])
+
+    def test_a_link_relaunches_a_youtube_without_a_screen_id_over_dial(self):
+        self.started_over_ssap_then_left()
+        out, err = self.play_until(lambda: self.sim.state()["dial"]["screen"], "a screen id from DIAL")
+        st = self.sim.state()
+        self.assertEqual((st["app"], st["dial"]["log"]), (self.YT, ["POST"]))
+        self.assertNotIn(b"screen id", err)
+        self.assertNotIn(b"turning it on", out)
+
+    def test_one_that_wont_reattach_is_stopped_and_started_again(self):
+        self.sim.set(dial_reattach=False)
+        self.started_over_ssap_then_left()
+        self.play_until(lambda: self.sim.state()["dial"]["screen"], "a screen id from DIAL")
+        st = self.sim.state()
+        self.assertEqual((st["app"], st["dial"]["log"]), (self.YT, ["POST", "DELETE", "POST"]))
+
+    def test_a_garbled_dial_reply_still_says_the_403(self):
+        self.dial("POST")
+        self.sim.set(dial_garbled=1)
+        self.fails("close", "youtube", err=b"lgtv: close failed: 403 access denied\n")
+        self.assertIn(self.YT, self.sim.state()["running"])
+
+    def test_a_screen_that_never_comes_is_given_up_on_in_time(self):
+        # The app runs (started over SSAP) and never names a screen: one launch over DIAL, and
+        # with the re-attach wait longer than the whole wait it's never stopped mid-start
+        self.sim.set(dial_screens=False)
+        self.started_over_ssap_then_left()
+        began = time.monotonic()
+        self.fails("youtube", self.VIDEO, env={**self.NO_WOL, "LGTV_YT_DIAL": "3"},
+                   err=b"lgtv: the TV's YouTube app didn't give a screen id\n")
+        self.assertLess(time.monotonic() - began, 20)
+        self.assertEqual(self.sim.state()["dial"]["log"], ["POST"])
+
+    def test_dial_stumbling_with_no_key_used_lately_isnt_taken_for_off(self):
+        # DIAL needs no pairing, so lgtv youtube may run with a key last used long ago: the TV
+        # won't say its power state then. SSAP answers, DIAL fails twice, then answers when
+        # asked again: the TV is on, and isn't woken
+        self.home.tv(self.sim.host, MAC)   # a MAC to wake it with, were it off
+        st = self.home.key.stat()
+        self.addCleanup(os.utime, self.home.key, (st.st_atime, st.st_mtime))
+        old = time.time() - 8 * 24 * 3600
+        os.utime(self.home.key, (old, old))
+        self.sim.set(dial_errors=2)
+        out, err = self.play_until(lambda: self.sim.state()["dial"]["screen"], "a screen id from DIAL")
+        self.assertNotIn(b"the TV is off", out)
+        self.assertEqual(self.sim.state()["dial"]["log"], ["POST"])
+
+    def test_a_refused_stop_says_so(self):
+        # The TV answers DIAL but won't stop the app to start it afresh: not "is the TV on?"
+        self.sim.set(dial_reattach=False, dial_stop_refused=True)
+        self.started_over_ssap_then_left()
+        self.fails("youtube", self.VIDEO, env={**self.NO_WOL, "LGTV_YT_DIAL": "15"},
+                   err=b"lgtv: couldn't stop the TV's YouTube app over DIAL to start it again "
+                       b"(HTTP Error 403: Forbidden)\n")
+        self.assertEqual(self.sim.state()["dial"]["log"], ["POST", "DELETE"])
+
+    def test_a_youtube_that_wont_reattach_gets_no_screen_from_more_launches(self):
+        # The simulator: only a fresh DIAL start names a screen, however many POSTs come
+        self.sim.set(dial_reattach=False)
+        self.started_over_ssap_then_left()
+        for _ in range(2):
+            self.assertEqual(self.dial("POST")[0], 201)
+        self.assertIsNone(self.sim.state()["dial"]["screen"])
+        self.assertIn("<additionalData></additionalData>", self.dial("GET")[1])
+
+    def test_a_wait_out_of_range_is_the_usual_one(self):
+        # LGTV_YT_DIAL must be more than 0 and less than 1e6, as the Go lgtv has it: else the
+        # usual 45 s, not a deadline already past (0, negative, nan) that gives up at once
+        self.sim.set(dial_screens=False)
+        for wait in ("0", "-5", "nan"):
+            with self.subTest(wait=wait):
+                p = self.home.popen("youtube", self.VIDEO, env={**self.NO_WOL, "LGTV_YT_DIAL": wait},
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+                try:
+                    time.sleep(4)
+                    running = p.poll() is None
+                finally:
+                    try:
+                        os.killpg(p.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    out, err = p.communicate(timeout=10)
+                self.assertTrue(running, f"gave up at once: {err!r}")
+
+    def test_a_tv_off_with_quick_start_and_dial_silent_is_woken(self):
+        # Off with Quick Start+, the TV answers SSAP (as Active Standby) but not DIAL: that's
+        # off, not a DIAL hiccup, so it's woken
+        self.home.tv(self.sim.host, MAC)
+        self.sim.set(quick_start=True, standby_dial=False)
+        self.sim.set(power="off")
+        self.assertEqual(self.sim.state()["power"], "Active Standby")
+        p = self.home.popen("youtube", self.VIDEO, env=self.NO_WOL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            start_new_session=True)
+        out = lg.Lines(p.stdout)
+        try:
+            self.assertEqual(out.next(timeout=30), b"the TV is off: turning it on\n")
+            self.sim.set(power="on")   # the wake packet isn't sent in tests: it wakes as if it were
+            lg.wait_for(lambda: self.sim.state()["dial"]["screen"] or p.poll() is not None, timeout=40,
+                        what="a screen id from DIAL")
+            self.assertIsNone(p.poll(), "lgtv youtube ended first")
+        finally:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            p.wait(10)
+            while out.next(timeout=5) is not None:   # to its end, then it can be closed
+                pass
+            p.stdout.close()
+            p.stderr.close()
+        self.assertEqual(self.sim.state()["dial"]["log"], ["POST"])
+
+    def test_dial_stumbling_isnt_taken_for_the_tv_being_off(self):
+        self.home.tv(self.sim.host, MAC)   # a MAC to wake it with, were it off
+        self.sim.set(dial_errors=1)
+        out, err = self.play_until(lambda: self.sim.state()["dial"]["screen"], "a screen id from DIAL")
+        self.assertNotIn(b"the TV is off", out)
+        self.assertEqual(self.sim.state()["dial"]["log"], ["POST"])
 
 
 class Inputs(lg.LGTestCase):

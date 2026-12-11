@@ -378,11 +378,11 @@ func (s *session) Launch(ctx context.Context, app device.App, params device.Para
 	return nil
 }
 
-// Quit closes an app. Going back to what was on before it is beam close's (the
-// previous store), not the TV's.
+// Quit closes an app (over DIAL when the TV won't let SSAP close what DIAL launched:
+// closeApp). Going back to what was on before it is beam close's (the previous store),
+// not the TV's.
 func (s *session) Quit(ctx context.Context, app device.App) error {
-	_, err := s.call("ssap://system.launcher/close", map[string]any{"id": app.ID})
-	return err
+	return typed(closeApp(s.tv, app.ID))
 }
 
 // Foreground is the app on screen, by its id ("" when the TV doesn't say). It waits for
