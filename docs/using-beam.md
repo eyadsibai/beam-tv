@@ -385,8 +385,8 @@ beam apps [--json] [--refresh]
                             your favourite apps (BEAM_APPS) and which of them this TV can open
 beam apps --all [--json]    the apps on the TV (--json: [{"id", "title"}]; Android TV: with network debugging)
 beam app [<name|id>] [--params JSON]
-                            open an app on the TV (beam app netflix); with no name, list
-                            every app the TV has
+                            open an app on the TV (beam app netflix); on LG, with no name,
+                            list the TV's apps
 beam close [--home] <app>   close an app; when it was on screen, go back to what was on
                             before beam opened it (--home: stay on the Home screen)
 beam input [<n|name>]       list the TV's inputs, or switch to one (beam input 2: HDMI 2)
