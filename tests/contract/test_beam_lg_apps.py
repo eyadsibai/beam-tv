@@ -138,11 +138,20 @@ class AppsAll(Case):
         self.stub("samsungtv", json.dumps({"listed": True, "apps": [{"id": "3201907018807", "name": "Netflix"}]}))
         self.stub("androidtv", json.dumps([{"id": "com.netflix.ninja", "name": "Netflix"}]))
         self.home.tvs(("living", f"lg {self.sim.host}"), ("sam", "samsung 127.0.0.9"), ("atv", "androidtv 127.0.0.9"))
-        for tv, want in (("sam", "3201907018807"), ("atv", "com.netflix.ninja")):
+        for tv, want, table in (("sam", "3201907018807", b"Netflix" + b" " * 22 + b"3201907018807\n"),
+                                ("atv", "com.netflix.ninja", b"Netflix   netflix-id\n")):
             with self.subTest(tv=tv):
-                self.ok(tv, "apps", "--all", out=b"Netflix   netflix-id\n")
+                self.ok(tv, "apps", "--all", out=table)   # samsungtv's table, made from its one listing
                 self.ok(tv, "apps", "--all", "--json",
                         out=f'[\n  {{\n    "id": "{want}",\n    "title": "Netflix"\n  }}\n]\n'.encode())
+
+    def test_a_samsung_tv_that_wont_list_its_apps(self):
+        # samsungtv's fallback (listed false) is the IDs Beam knows, not what's installed
+        self.stub("samsungtv", json.dumps({"listed": False, "apps": [{"id": "3201907018807", "name": "Netflix"}]}))
+        self.home.tvs(("living", f"lg {self.sim.host}"), ("sam", "samsung 127.0.0.9"))
+        for args in (("--all",), ("--all", "--json")):
+            with self.subTest(args=args):
+                self.fails("sam", "apps", *args, code=2, err=b"beam: the sam (samsung) can't list its apps\n")
 
     def test_plain_apps_is_still_the_favourites(self):
         p = self.beam("apps", "--json")

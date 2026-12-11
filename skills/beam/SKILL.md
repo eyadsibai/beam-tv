@@ -36,11 +36,11 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 | Wait until it's ready, then do more | `beam wait-tv` (up to 40 s), then the next command |
 | Volume to 20 / up / down | `beam vol 20` / `beam vol up` / `beam vol down` (the TV's speaker, or its linked speaker: Sonos, HEOS or MusicCast) |
 | Mute / unmute | `beam mute` / `beam unmute` |
-| Switch to HDMI 2 | `beam input 2` (`beam input` alone lists the inputs) |
+| Switch to HDMI 2 | `beam input 2`. On LG `beam input` alone lists the inputs; on Samsung and Android TV it opens the TV's input menu, and over HDMI-CEC `beam input` switches the TV to this computer, so don't use it to look |
 | Open Netflix (any app) | `beam app netflix` (see the names with `beam apps --all`) |
 | Close it | `beam close netflix`. On LG, if it was on screen and Beam opened it over another app or input in the last 12 hours, the TV goes back to that one, best effort (if the TV didn't say what was on, or won't reopen it, it stays at Home); otherwise it shows its Home screen (`--home` skips going back). One closed in the background leaves the screen as it is |
 | Which of my apps can this TV open? | `beam apps` (`--json`: `{"tv", "kind", "checked", "apps": [{"name", "label", "id", "available", "reason"}]}`); open one with `beam app <id>` |
-| Every app installed on the TV | `beam apps --all` (`--json`: `[{"id", "title"}]`); LG, Samsung and Android TV (on Android TV `--json` needs network debugging) |
+| The apps on the TV | `beam apps --all` (`--json`: `[{"id", "title"}]`). LG: every app. Samsung: the TV's own list, or "can't list its apps" when it won't give one. Android TV: with network debugging, the apps with a TV launcher entry (before Android 9, the non-system ones); without it, only the apps Beam knows by name (the list isn't complete), and `--json` fails |
 | Change the app buttons on the remotes | The user's favourites are `BEAM_APPS="Netflix, YouTube, Shahid, Plex"` in `~/.config/beam/config`; show them the line to change rather than editing the file |
 | Pause / play / stop | `beam tv pause` / `beam tv play` / `beam tv stop` |
 | Press remote buttons | `beam key HOME`, `beam key DOWN DOWN ENTER` (`BACK`, `UP`, `LEFT`, `RIGHT`, ...) |

@@ -362,9 +362,22 @@ apps_all() {
     lgtv|samsungtv|androidtv) ;;
     *) echo "beam: the ${BEAM_TV:-TV} (${BEAM_TV_KIND:-lg}) can't list its apps" >&2; exit 2 ;;
   esac
-  if ((json)); then
-    # lgtv and androidtv print [{"id", "name"}], samsungtv {"listed", "apps": [...]}
-    "$TV" apps --json | jq '(if type == "object" then .apps else . end) | map({id, title: .name})'
+  if [[ $TV == samsungtv ]]; then
+    # samsungtv says {"listed", "apps"}: when the TV won't list its apps (listed false), the
+    # apps are the IDs Beam knows, not what's installed, so there's no list to give
+    local got
+    got="$("$TV" apps --json)" || exit
+    if [[ $(jq -r '.listed' <<<"$got") != true ]]; then
+      echo "beam: the ${BEAM_TV:-TV} (${BEAM_TV_KIND:-samsung}) can't list its apps" >&2
+      exit 2
+    fi
+    if ((json)); then
+      jq '.apps | map({id, title: .name})' <<<"$got"
+    else   # samsungtv apps' own table: the name in 28 columns, then the id
+      jq -r '.apps[] | .name + (" " * (28 - (.name | length))) + " " + .id' <<<"$got"
+    fi
+  elif ((json)); then
+    "$TV" apps --json | jq 'map({id, title: .name})'   # lgtv and androidtv: [{"id", "name"}]
   else
     "$TV" apps
   fi
