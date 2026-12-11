@@ -151,7 +151,7 @@ function __beam_sleep_args
 end
 
 # beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
-set -g __beam_cast_cmds play add pause resume toggle seek next prev jump restart remove move clear stop status quit
+set -g __beam_cast_cmds play add pause resume toggle seek next prev jump restart remove move clear stop status resync quit
 
 # beam cast <one of those> ...: the command wins even over a file of that name (./name plays it)
 function __beam_cast_sub
@@ -221,6 +221,8 @@ complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l no-subs -d 'No 
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l folder -d 'Then the rest of its folder'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l stdin -d 'Files and links from stdin, one a line'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l library -d 'Items from a Jellyfin or Plex library'
+complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l to -x -a '(__beam_tvs)' -d 'On these TVs at once (commas between)'
+complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l all -d 'On every TV at once'
 complete -c beam -n '__beam_at library 0' -a add -d 'Set up a Jellyfin or Plex server'
 complete -c beam -n '__beam_at library 0' -a list -d 'The libraries set up'
 complete -c beam -n '__beam_at library 0' -a remove -d 'Forget a library'
