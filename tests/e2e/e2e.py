@@ -24,7 +24,8 @@ Two targets:
                            or to none), and the speaker journeys link the TV to it. Its
                            volume and mute are saved first (by Beam's sonos.py), and put back
                            after each test and at the end, on a failure, at exit and on
-                           SIGINT/TERM/HUP. Only volume +-2 (or set to its value +-2) and
+                           SIGINT/TERM/HUP. The TV must be on already, and isn't turned
+                           off or woken (HDMI-CEC would reach a soundbar). Only volume +-2 (or set to its value +-2) and
                            mute/unmute are done to it: never grouping, play/pause/stop, the
                            queue or its settings; the journeys that would, skip.
 
@@ -247,12 +248,26 @@ def beam_core():
     return _core
 
 
+def kill_group(proc):
+    """proc's process group (it leads one: Install.popen), while proc runs, then proc's exit."""
+    if proc.poll() is None:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        try:
+            proc.wait(10)
+        except subprocess.TimeoutExpired:
+            pass
+
+
 class Install:
     """A scratch HOME with Beam installed in it, as install.sh lays it out: bin/beam (a copy,
     so its beam-core is the one beside it), bin/beam-core, the tools beside them, share/beam."""
 
     def __init__(self, target):
         self.tmp = tempfile.TemporaryDirectory(prefix="beam-e2e-")
+        self.procs = set()   # the beam runs (popen's) not known to be over
         self.root = pathlib.Path(self.tmp.name).resolve()
         self.config_dir = self.root / "config" / "beam"
         self.config = self.config_dir / "config"
@@ -300,7 +315,7 @@ class Install:
         lg.stub(self.tools / "avahi-resolve", "import sys; sys.exit(1)\n")   # mDNS finds no TV
         # soco-cli (play, pause, the queue, groups...) only for a simulated speaker: on a real
         # one it's fenced like the tools below, so beam sonos can only reach Beam's own sonos.py
-        if soco_cli() and not REAL:
+        if not REAL and soco_cli():
             argv = " ".join(f'"{a}"' for a in soco_cli())
             (self.tools / "sonos").write_text(f'#!/bin/sh\nexec {argv} "$@"\n')
             (self.tools / "sonos").chmod(0o755)
@@ -331,19 +346,35 @@ class Install:
     def write_config(self, text):
         self.config.write_text(text)
 
+    # Each beam run is a process group of its own (a session: no terminal, stdin /dev/null
+    # unless given), so kill_running() can end it with everything it started: on a signal,
+    # nothing a journey ran (a sonos.py SetVolume) may land after the restore.
     def run(self, *args, impl="go", env=None, input=None, timeout=90, text=True):
         """beam <args>, as the user runs it. impl "bash" sets BEAM_NO_CORE=1."""
-        e = {**self.env, **(env or {})}
-        if impl == "bash":
-            e["BEAM_NO_CORE"] = "1"
-        return subprocess.run([str(self.beam_path), *map(str, args)], capture_output=True, env=e, input=input,
-                              timeout=timeout, cwd=self.root, check=False, text=text)
+        with self.popen(*args, impl=impl, env=env, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=text) as proc:
+            try:
+                out, err = proc.communicate(input, timeout=timeout)
+            except BaseException:
+                kill_group(proc)
+                raise
+            finally:
+                self.procs.discard(proc)
+        return subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
 
     def popen(self, *args, impl="go", env=None, **kw):
         e = {**self.env, **(env or {})}
         if impl == "bash":
             e["BEAM_NO_CORE"] = "1"
-        return subprocess.Popen([str(self.beam_path), *map(str, args)], env=e, cwd=self.root, **kw)
+        kw.setdefault("start_new_session", True)
+        proc = subprocess.Popen([str(self.beam_path), *map(str, args)], env=e, cwd=self.root, **kw)
+        self.procs = {p for p in self.procs if p.returncode is None} | {proc}
+        return proc
+
+    def kill_running(self):
+        """Every beam run still going, with all it started (its process group)."""
+        for proc in list(self.procs):
+            kill_group(proc)
 
     def core_runs(self):
         """What beam-core was run with, one line each ("beam vol up"), since the log was cleared."""
@@ -400,18 +431,28 @@ class SimTarget:
         self.host = self.sim.host
         assert is_loopback(self.host), self.host
         self.second = None
-        self.speakers = {}
+        self.speakers = {}   # started by the speaker journeys alone: start_speakers()
+        self.speaker_name = SPEAKER_NAME
+
+    def start_speakers(self):
+        """den and kitchen, the simulated Sonos speakers, on first use: only the speaker
+        journeys need them, so where they can't start (off Linux both would need
+        127.0.0.1:1400) only those skip, not the TV's journeys."""
+        if self.speakers:
+            return
+        started = {}
         try:
             for name, volume in SPEAKER_VOLUME.items():
-                self.speakers[name] = SonosSim(name, volume)
-                assert is_loopback(self.speakers[name].host), self.speakers[name].host
-        except RuntimeError as e:
-            self.stop()
-            lg.skip_or_fail(str(e))
-        except BaseException:
-            self.stop()
+                started[name] = SonosSim(name, volume)
+                assert is_loopback(started[name].host), started[name].host
+        except BaseException as e:
+            for s in started.values():
+                s.stop()
+            if isinstance(e, RuntimeError):
+                lg.skip_or_fail(str(e))
             raise
-        self.speaker_name = SPEAKER_NAME
+        self.speakers = started
+        self.no_proxy()
 
     def configure(self, inst):
         self.inst = inst
@@ -674,6 +715,10 @@ class RealTarget:
         signal.signal(signum, signal.SIG_IGN)
         print(f"\ne2e: {signal.Signals(signum).name}: putting the TV back, then stopping", file=sys.stderr, flush=True)
         try:
+            try:   # first what a journey was running: nothing of it may land after the restore
+                self.inst.kill_running()
+            except Exception as e:   # noqa: BLE001 - the restore runs anyway
+                print(f"e2e: stopping the beam runs in progress: {e!r}", file=sys.stderr, flush=True)
             self.restore()
             if _session is not None:
                 end_session()
@@ -724,11 +769,18 @@ class RealTarget:
         """The TV as it is now. If it's off or in standby, it's woken for the tests (and turned
         off again at the end); if that fails, nothing runs."""
         self.install_handlers()
-        if self.speaker:
-            self.save_speaker()
         tv = self.tv()
         if tv is None:
             raise RuntimeError("beam status --json failed: can't save the TV's state, so no test runs")
+        if self.speaker and not self.is_on(tv):
+            # Waking the TV (and turning it off again at the end) goes over HDMI-CEC to a
+            # soundbar on its eARC too: that can switch its source, stop its music or put it
+            # in standby. With a real speaker, nothing runs unless the TV is on already.
+            raise RuntimeError(f"real-Sonos mode stopped before any test: the TV is {tv.get('power') or 'off'}; "
+                               "turn it on first (waking it, and turning it off again, would reach a soundbar "
+                               "over HDMI-CEC)")
+        if self.speaker:
+            self.save_speaker()
         known = bool(tv.get("reachable"))   # an off TV says nothing of its volume or app
         self.saved = {"on": self.is_on(tv), "screen_off": tv.get("power") == "Screen Off",
                       "volume": tv.get("volume"), "muted": bool(tv.get("muted")) if known else None,
@@ -752,9 +804,10 @@ class RealTarget:
     def restore_some(self):
         """Volume, mute and what's on screen (and the speaker's volume and mute): after each
         test, so one test's changes don't pile up into the next. The speaker last, so the
-        TV's restore can't leave it changed."""
+        TV's restore can't leave it changed (and first, as it's quick)."""
         if self.restored:
             return
+        self.restore_speaker()   # first, and again last (as in restore())
         try:
             self.restore_some_tv()
         finally:
@@ -822,8 +875,11 @@ class RealTarget:
             if self.restored or not (self.saved or self.saved_speaker):
                 return
             self.restored = True
-        # The speaker last, whatever happens to the TV's restore: what that does (beam vol and
-        # mute) mustn't be what the speaker is left at
+        # The speaker first (quick, and its own address), and again last, whatever happens to
+        # the TV's restore: that runs with the speaker unlinked, and the second pass is the
+        # backstop, so the speaker ends as it was
+        if self.saved_speaker:
+            self.restore_speaker()
         try:
             self.restore_tv()
         finally:

@@ -60,6 +60,8 @@ class SpeakerJourneys:
         if cls.tv.real and not cls.tv.speaker_name:
             raise unittest.SkipTest("real-Sonos mode is off: on a real TV the speaker journeys need "
                                     "BEAM_E2E_SPEAKER=<the Sonos's name in your config> too")
+        if not cls.tv.real:
+            cls.tv.start_speakers()   # these journeys' alone: where they can't start, only these skip
         cls.spk_name = cls.tv.speaker_name
 
     def setUp(self):
@@ -74,12 +76,11 @@ class SpeakerJourneys:
         self.inst.core_log.unlink(missing_ok=True)
         self.inst.lgtv_log.unlink(missing_ok=True)
         self.tv_before = self.tv_sound()
-        self.addCleanup(self.after)
-
-    def after(self):
-        self.tv.write_config()
+        # Each cleanup on its own (an error in one doesn't skip the other); the last added runs
+        # first: the TV unlinked, then (real mode) the TV and the speaker put back
         if self.real:
-            self.tv.restore_some()
+            self.addCleanup(self.tv.restore_some)
+        self.addCleanup(self.tv.write_config)
 
     # -- running beam --
 
@@ -146,6 +147,14 @@ class SpeakerJourneys:
     def sim_only(self, why):
         if self.real:
             self.skipTest(f"not on a real speaker: {why}")
+
+    def simulator_only_from_here(self, why):
+        """On a real speaker, the rest of the test is skipped (and reported as a skipped
+        subtest): True, so the test returns."""
+        if self.real:
+            with self.subTest("the simulator-only part"):
+                self.skipTest(f"not on a real speaker: {why}")
+        return self.real
 
     # ---------- beam vol, mute and unmute go to the speaker ----------
 
@@ -372,7 +381,7 @@ class SpeakerJourneys:
         self.assertEqual([s["id"] for s in st["speakers"] if s["current"]], [self.spk_name])
         self.handed_back("status", "--json")
         self.handed_back("status")
-        if self.real:
+        if self.simulator_only_from_here("a muted speaker, and one that doesn't answer, are set on the simulator"):
             return
         # muted, the line says so
         self.den.set(muted=True)
@@ -418,7 +427,7 @@ class SpeakerJourneys:
         self.ok("vol", str(spk["volume"]))
         self.tv_untouched()
         self.handed_back("vol", str(v))
-        if self.real:
+        if self.simulator_only_from_here("no speaker linked, and one that doesn't answer, are the simulator's"):
             return
         # without a speaker linked, the bar shows the TV's own volume
         self.tv.write_config()
