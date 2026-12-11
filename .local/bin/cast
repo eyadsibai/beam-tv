@@ -814,9 +814,14 @@ class Media:
                 self.relays.pop(next(iter(self.relays)))
         return f"http://127.0.0.1:{PORT}/relay/{key}/v{Relay.ext(url)}"
 
-    def kill_streams(self):
+    def kill_streams(self, tokens=None):
+        """End the conversions serving TVs: all of them, or those for `tokens` only."""
         with self.lock:
-            procs, self.procs = self.procs, []
+            if tokens is None:
+                procs, self.procs = self.procs, []
+            else:
+                procs = [p for p in self.procs if getattr(p, "beam_token", None) in tokens]
+                self.procs = [p for p in self.procs if p not in procs]
         for p in procs:
             if p.poll() is None:
                 p.kill()
@@ -1175,6 +1180,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             )
             with MEDIA.lock:
+                p.beam_token = token  # (a broadcast ends a late TV's own by its token: kill_streams)
                 MEDIA.procs.append(p)
             # Drain stderr continuously so a chatty ffmpeg never deadlocks on a full 64 KB pipe.
             last_err = [""]
@@ -2309,6 +2315,8 @@ class Target:
     def set(self, state, message=""):
         if self.group.intent == "stopped" and state not in ("stopped", "error"):
             return  # the broadcast was stopped: a TV still getting ready stays stopped
+        if state in ("finished", "stopped", "error"):
+            self.loaded = False  # it has moved on (or was stopped from its remote): a stop isn't for it now
         self.state, self.message = state, message
 
     def fail(self, message, what="failed"):
@@ -2592,7 +2600,8 @@ class Target:
 
     def stop(self):
         with self.lk:  # after a load under way: it's stopped once it's on the TV
-            if self.state in TARGET_ACTIVE or self.loaded:
+            # Playing, or handed the video and not yet begun (a stop during its load)
+            if self.state in TARGET_ACTIVE or self.loaded and self.state == "connecting":
                 self.stop_on_tv()
             elif self.state == "connecting":  # still getting ready: it never plays (Halted)
                 self.set("stopped")
@@ -2867,6 +2876,7 @@ class Group:
         MEDIA.kill_streams()  # a late TV's own conversion
 
     def drop_late(self):
+        """Forget the late TVs' own media (a seek's new stream, or a stop, replaces it)."""
         with MEDIA.lock:
             for token in self.late_tokens:
                 MEDIA.shared.pop(token, None)
@@ -2909,9 +2919,10 @@ class Group:
             for fmt, plan in list(self.plans.items()):
                 if plan["mode"] == "direct":
                     self.plans[fmt] = {**plan, "offset": t}
+        dropped = set(self.late_tokens)
         self.drop_late()
         run_all(jobs)
-        MEDIA.kill_streams()  # the late TVs' own conversions: they play the new stream now
+        MEDIA.kill_streams(dropped)  # the late TVs' own conversions (they play the new stream now), and no other
 
     def reload(self, target, entry):
         try:

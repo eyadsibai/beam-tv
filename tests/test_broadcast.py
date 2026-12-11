@@ -653,6 +653,22 @@ class GroupPieces(unittest.TestCase):
             wait_for(stopped_after_the_app, 10, "a stop to the device after its app opened")  # ... and is stopped
         self.assertEqual(self.targets(g)["kitchen"].state, "stopped")
 
+    def test_a_tv_stopped_from_its_remote_gets_no_stop_from_the_group(self):
+        # It has moved on: on a Cast device a Stop would end whatever plays now (a phone's YouTube, say)
+        g = self.group(self.video, [("living", "lg", "10.0.0.2", "dlna"), ("kitchen", "chromecast", "10.0.0.3", "chromecast")])
+        tv = self.targets(g)
+        wait_for(lambda: all(t.state == "playing" for t in g.targets), 15, "every TV playing")
+        cast.dlna.transport_state.return_value = "STOPPED"
+        self.links[0].status = {"state": "STOPPED", "idle_reason": "INTERRUPTED"}
+        wait_for(lambda: all(t.state == "stopped" for t in g.targets), 20, "both stopped from their remotes")
+        self.assertEqual((tv["living"].loaded, tv["kitchen"].loaded), (False, False))
+        self.soaps.clear()
+        before = len(self.links[0].sent("stop"))
+        g.stop()
+        g.end()
+        self.assertFalse([a for c, a, _ in self.soaps if a == "Stop"])
+        self.assertEqual(len(self.links[0].sent("stop")), before)
+
     def test_pause_after_a_stop_does_nothing(self):
         g = self.group(self.video, [("living", "lg", "10.0.0.2", "dlna")])
         wait_for(lambda: self.targets(g)["living"].state == "playing", 15, "living playing")
