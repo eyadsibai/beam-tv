@@ -51,17 +51,17 @@ FloatingWindow {
   readonly property bool cec: svc.tv.backend === "cec"
   onCecChanged: if (cec) { tab = "remote"; padOn = false }
   readonly property var cecHidden: ["remote.help.type", "remote.help.touchpad", "remote.help.speed", "remote.help.toCast"]
-  // Only an LG TV's YouTube app takes a search to show on the TV itself
+  // Only an LG TV's YouTube app takes a search to show on the TV itself (Shift+Enter in the
+  // type box, which its hint line says)
   readonly property bool searchesOnTv: svc.tv.backend === "lg"
   readonly property var helpKeys: tab !== "remote" ? castKeys
-      : cec ? remoteKeys.filter(function(k) { return cecHidden.indexOf(k[1]) < 0 })
-      : searchesOnTv ? remoteKeys : remoteKeys.filter(function(k) { return k[1] !== "remote.help.searchOnTv" })
+      : cec ? remoteKeys.filter(function(k) { return cecHidden.indexOf(k[1]) < 0 }) : remoteKeys
 
   // [key cap, what it does] for the ? overlay
   readonly property var remoteKeys: [
     ["← ↑ ↓ →", "remote.help.arrows"], ["⏎", "remote.help.ok"], ["⌫", "remote.help.back"],
     ["h", "remote.help.home"], ["Space", "remote.help.playPause"], ["/  t", "remote.help.type"],
-    ["⇧⏎", "remote.help.searchOnTv"], ["c", "remote.help.touchpad"], ["[  ]", "remote.help.speed"], ["+  −", "remote.help.volume"],
+    ["c", "remote.help.touchpad"], ["[  ]", "remote.help.speed"], ["+  −", "remote.help.volume"],
     ["m", "remote.help.mute"], ["p", "remote.help.power"], ["Tab", "remote.help.toCast"],
     ["Esc", "remote.help.close"]
   ]

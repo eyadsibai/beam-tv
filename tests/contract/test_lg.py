@@ -342,9 +342,11 @@ class Apps(lg.LGTestCase):
 
 class YouTubeSearchOnTV(lg.LGTestCase):
     """lgtv ytsearch --on-tv: the YouTube app launched with a leanback search link, so its own
-    results fill the TV's screen. A launch that starts the app is said again once it's up."""
+    results fill the TV's screen. A launch that starts the app is said again once it's up,
+    and only while it's still on screen."""
 
     YT = "youtube.leanback.v4"
+    FG = "ssap://com.webos.applicationManager/getForegroundAppInfo"
     DONE = b"the results are on the TV: pick one with the arrows\n"
     FAST = {"LGTV_YT_SETTLE": "0"}   # no waiting for a real app to load
 
@@ -364,10 +366,55 @@ class YouTubeSearchOnTV(lg.LGTestCase):
         self.assertEqual(st["youtube_search"], "cats & dogs #shorts")
         self.assertEqual(st["launches"], [self.launch("cats%20%26%20dogs%20%23shorts")])
 
+    def test_an_arabic_search(self):
+        self.sim.set(app=self.YT)
+        self.ok("ytsearch", "--on-tv", "--stdin", out=self.DONE, input="وثائقي طبيعة\n".encode())
+        st = self.sim.state()
+        self.assertEqual(st["youtube_search"], "وثائقي طبيعة")
+        self.assertEqual(st["launches"], [self.launch("%D9%88%D8%AB%D8%A7%D8%A6%D9%82%D9%8A%20"
+                                                      "%D8%B7%D8%A8%D9%8A%D8%B9%D8%A9")])
+
     def test_closing_youtube_goes_back_to_what_was_on(self):
         self.ok("ytsearch", "--on-tv", "rain", out=self.DONE, env=self.FAST)
         self.ok("close", "youtube", out=b"closed YouTube\nback to Live TV\n")
         self.assertEqual(self.sim.state()["app"], LIVETV)
+
+    def test_a_slow_start_is_waited_for(self):
+        self.sim.set(launch_delay=1.5)
+        self.ok("ytsearch", "--on-tv", "rain", out=self.DONE, env=self.FAST)
+        st = self.sim.state()
+        self.assertEqual((st["app"], st["youtube_search"], len(st["launches"])), (self.YT, "rain", 2))
+
+    def test_a_start_slower_than_the_wait_still_goes_back_on_close(self):
+        self.sim.set(launch_delay=3)
+        self.fails("ytsearch", "--on-tv", "rain", env={**self.FAST, "LGTV_YT_START": "1"},
+                   err=b"lgtv: the TV's YouTube app didn't come on screen; once it's up, search again\n")
+        self.assertEqual(len(self.sim.state()["launches"]), 1)   # not said again to what's on screen
+        lg.wait_for(lambda: self.sim.state()["app"] == self.YT, what="YouTube on screen")
+        self.ok("close", "youtube", out=b"closed YouTube\nback to Live TV\n")
+
+    def test_another_app_opened_while_youtube_settles_isnt_launched_over(self):
+        p = self.home.popen("ytsearch", "--on-tv", "rain", env={"LGTV_YT_SETTLE": "3"},
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            lg.wait_for(lambda: self.sim.state()["app"] == self.YT, what="YouTube on screen")
+            self.sim.set(app="netflix")   # the viewer moves on during the settle
+            out, err = p.communicate(timeout=30)
+        finally:
+            if p.poll() is None:
+                p.kill()
+        self.assertEqual((p.returncode, out, err),
+                         (0, b"YouTube isn't on screen any more, so the search wasn't sent again\n", b""))
+        st = self.sim.state()
+        self.assertEqual((st["app"], len(st["launches"])), ("netflix", 1))
+
+    def test_a_tv_that_wont_say_whats_on_gets_one_launch_and_nothing_noted(self):
+        self.sim.set(errors={self.FG: "401 insufficient permissions"})
+        self.ok("ytsearch", "--on-tv", "rain", out=self.DONE, env=self.FAST)
+        self.assertEqual(self.sim.state()["launches"], [self.launch("rain")])
+        self.sim.set(errors={})
+        self.ok("close", "youtube", out=b"closed YouTube\n")   # nothing to go back to: Home
+        self.assertEqual(self.sim.state()["app"], lg.HOME_APP)
 
     def test_usage_and_a_tv_that_is_off(self):
         usage = b"lgtv: usage: lgtv ytsearch [--on-tv] <query> | --stdin\n"
@@ -376,6 +423,25 @@ class YouTubeSearchOnTV(lg.LGTestCase):
         self.sim.set(power="off")   # and no MAC saved to wake it with
         self.fails("ytsearch", "--on-tv", "rain", err=b"lgtv: the TV doesn't answer; is it on?\n")
         self.assertEqual(self.sim.state()["launches"], [])
+
+    @unittest.skipUnless(sys.platform.startswith("linux") and (os.environ.get("GITHUB_ACTIONS") == "true"
+                                                             or os.environ.get("BEAM_LIVINGROOM") == "1"),
+                         "sends a real Wake-on-LAN broadcast: runs in CI on Linux, or inside scripts/tv-emulator run")
+    def test_a_tv_that_is_off_is_woken_with_its_mac(self):
+        self.home.tv(self.sim.host, MAC)
+        self.sim.set(power="off")
+        p = self.home.popen("ytsearch", "--on-tv", "rain", env=self.FAST, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+        try:
+            self.assertEqual(p.stdout.readline(), b"the TV is off: turning it on\n")
+            # The packet may not reach the simulator (ports 9 and 7 need root): it wakes as if it had
+            self.sim.set(power="on")
+            out, err = p.communicate(timeout=60)
+        finally:
+            if p.poll() is None:
+                p.kill()
+        self.assertEqual((p.returncode, out, err), (0, self.DONE, b""))
+        self.assertEqual(self.sim.state()["youtube_search"], "rain")
 
 
 class Inputs(lg.LGTestCase):

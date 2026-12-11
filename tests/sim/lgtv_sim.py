@@ -37,6 +37,8 @@ the state it shows, /_sim/set takes:
                                   permissions"; {} clears them
   {"unanswered": ["<uri>"]}       requests to those URIs get no answer at all, as from a TV
                                   too busy to reply; [] clears them
+  {"launch_delay": secs}          an app that isn't running comes on screen that long after
+                                  its launch is answered, as a slow-starting app does
 
 The message shapes follow the client libraries that implement this protocol against real
 TVs, and their captured responses: aiowebostv (github.com/home-assistant-libs/aiowebostv),
@@ -177,6 +179,7 @@ class LGTV:
         self.app = "com.webos.app.livetv"
         self.running = {self.app}       # apps started (closing one stops it)
         self.youtube_search = None      # the search the YouTube app shows its results for
+        self.launch_delay = 0.0         # seconds a launched app takes to come on screen
         self.inputs = {i: {"connected": c, "hdmiPlugIn": plugged} for i, _, c, plugged, _ in INPUTS}
         self.power_lock = asyncio.Lock()  # turning off and waking never overlap
         self.keyboard = False           # the webOS system keyboard has focus
@@ -207,7 +210,8 @@ class LGTV:
                 "paired": len(self.client_keys), "prompts": self.prompts, "registrations": self.registrations,
                 "pairing": self.pairing, "mac": self.mac, "inputs": self.inputs, "sound_output": self.sound_output,
                 "shots": self.shots, "fetches": self.fetches,
-                "running": sorted(self.running), "youtube_search": self.youtube_search, "stall_handshakes": self.stall_handshakes,
+                "running": sorted(self.running), "youtube_search": self.youtube_search,
+                "launch_delay": self.launch_delay, "stall_handshakes": self.stall_handshakes,
                 "stalled": self.stalled, "errors": self.errors, "unanswered": sorted(self.unanswered)}
 
     async def set(self, changes):
@@ -233,6 +237,8 @@ class LGTV:
             self.stall_handshakes = stall
         if screen is not None:
             self.screen = screen
+        if "launch_delay" in changes:
+            self.launch_delay = max(0.0, float(changes["launch_delay"]))
         for k in ("pairing", "volume", "muted", "text"):
             if k in changes:
                 setattr(self, k, changes[k])
@@ -265,7 +271,7 @@ class LGTV:
         if changes.get("clear"):
             self.keys, self.pointer, self.toasts, self.launches, self.media = [], [], [], [], []
             self.shots = self.fetches = self.stalled = 0
-            self.running, self.youtube_search = {self.app}, None
+            self.running, self.youtube_search, self.launch_delay = {self.app}, None, 0.0
 
     @staticmethod
     def screen_from(value):
@@ -534,7 +540,11 @@ class LGTV:
             self.launches.append({"id": app, "params": p.get("params")})
             if app == YOUTUBE and app in self.running:
                 self.youtube_relaunch(p.get("params"))
-            await self.foreground(app)
+            if self.launch_delay and app not in self.running:   # a slow start: on screen later
+                asyncio.get_running_loop().call_later(
+                    self.launch_delay, lambda: asyncio.ensure_future(self.foreground(app)))
+            else:
+                await self.foreground(app)
             return await ok(id=app, sessionId=secrets.token_urlsafe(12))
         if uri == "ssap://system.launcher/close":
             if p.get("id") == self.app:  # webOS shows its launcher, not what was on before

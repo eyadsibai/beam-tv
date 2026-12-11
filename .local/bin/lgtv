@@ -759,8 +759,8 @@ def cmd_ytsearch(args):
 # that's only starting takes it too is untested, so then it's said again once the app is
 # up: a relaunch, which it does take. The same search twice is harmless.
 YT_SEARCH = "https://www.youtube.com/tv?launch=search&q="
-YT_START = 20     # seconds for a launched YouTube app to come on screen
-YT_SETTLE = 8.0   # seconds more before a just-started one follows a link (seen: loaded by 12 s)
+YT_START = 20     # seconds for a launched YouTube app to come on screen (LGTV_YT_START)
+YT_SETTLE = 8.0   # seconds more before a just-started one follows a link, seen loaded by 12 s (LGTV_YT_SETTLE)
 
 
 def youtube_search_target(query):
@@ -788,25 +788,51 @@ def search_on_tv(query, wait=60):
         sys.exit(130)
 
 
+def yt_seconds(name, default):
+    """A wait from the environment (the tests shorten them), else the default."""
+    try:
+        return float(os.environ.get(name) or default)
+    except ValueError:
+        return default
+
+
+async def youtube_comes_up(tv, wait):
+    """Wait for the YouTube app on screen: True once it is, False when the TV said something
+    else was on all along, None when it never said (the foreground is unknown, not "not YouTube")."""
+    deadline = time.monotonic() + wait
+    answered = False
+    while True:
+        app = await foreground_or_blank(tv)
+        if app == YOUTUBE_APP:
+            return True
+        answered = answered or bool(app)
+        if time.monotonic() >= deadline:
+            return False if answered else None
+        await asyncio.sleep(0.5)
+
+
 async def show_youtube_search(tv, target):
+    """Launch YouTube with the search link; once more after it starts, if it's still on screen.
+    "" from foreground_or_blank is unknown: then nothing is noted, and nothing said twice."""
     before = await foreground_or_blank(tv)
     launch = {"id": YOUTUBE_APP, "params": {"contentTarget": target}}
     await tv.call("ssap://system.launcher/launch", launch)
-    if before != YOUTUBE_APP:
-        # Starting (or brought back from the background): say it again once it's up
-        try:
-            settle = float(os.environ.get("LGTV_YT_SETTLE") or YT_SETTLE)   # tests set 0
-        except ValueError:
-            settle = YT_SETTLE
-        deadline = time.monotonic() + YT_START
-        while await foreground_or_blank(tv) != YOUTUBE_APP:
-            if time.monotonic() > deadline:
-                die("the TV's YouTube app didn't come on screen")
-            await asyncio.sleep(0.5)
-        await asyncio.sleep(settle)
-        await tv.call("ssap://system.launcher/launch", launch)
-    note_launch(YOUTUBE_APP, before)
-    print("the results are on the TV: pick one with the arrows")
+    done = "the results are on the TV: pick one with the arrows"
+    if before and before != YOUTUBE_APP:
+        # It's starting (or coming back from the background): note what was on, for lgtv
+        # close, before anything else, so a slow start still goes back to it
+        note_launch(YOUTUBE_APP, before)
+        up = await youtube_comes_up(tv, yt_seconds("LGTV_YT_START", YT_START))
+        if up is False:
+            die("the TV's YouTube app didn't come on screen; once it's up, search again")
+        if up:
+            await asyncio.sleep(yt_seconds("LGTV_YT_SETTLE", YT_SETTLE))
+            now = await foreground_or_blank(tv)
+            if now == YOUTUBE_APP:   # said again only to YouTube on screen, not over what the viewer opened since
+                await tv.call("ssap://system.launcher/launch", launch)
+            elif now:
+                done = "YouTube isn't on screen any more, so the search wasn't sent again"
+    print(done)
 
 
 async def cmd_notify(tv, args):

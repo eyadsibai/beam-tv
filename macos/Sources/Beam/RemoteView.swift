@@ -112,16 +112,18 @@ struct RemoteView: View {
         HStack(spacing: 6) {
             typeField
             if canSearchOnTV {
-                Button {
-                    session.searchYouTubeOnTV(typed)
-                    typed = ""
-                    session.resetText()
-                    typing = false   // the arrows go to the TV, to pick a result
-                } label: { Label("Search on TV", systemImage: "tv") }
-                    .keyboardShortcut(.return, modifiers: .shift)
+                Button { searchOnTV() } label: { Label("Search on TV", systemImage: "tv") }
                     .help("Show the YouTube results on the TV, to pick with the arrows (Shift-Return)")
             }
         }
+    }
+
+    /// The search in the TV's own YouTube app; the keys go back to the remote, to pick a result.
+    private func searchOnTV() {
+        session.searchYouTubeOnTV(typed)
+        typed = ""
+        session.resetText()
+        typing = false
     }
 
     private var typeField: some View {
@@ -131,7 +133,19 @@ struct RemoteView: View {
             .onChange(of: typed) { value in
                 if session.tvKeyboard { session.syncText(value) }
             }
+            // Shift-Return searches on the TV. The field takes Return itself (onSubmit), before
+            // any button's shortcut, so it's caught here: as a key press on macOS 14, and by the
+            // Shift key still held when onSubmit runs before that.
+            .modifier(ShiftReturn {
+                guard canSearchOnTV else { return false }
+                searchOnTV()
+                return true
+            })
             .onSubmit {
+                if canSearchOnTV && NSEvent.modifierFlags.contains(.shift) {
+                    searchOnTV()
+                    return
+                }
                 if session.tvKeyboard {
                     session.send("enter")
                 } else if typed.hasPrefix("http") {
@@ -440,5 +454,21 @@ struct KeyMonitor: NSViewRepresentable {
         }
 
         deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
+    }
+}
+
+/// Shift-Return in a text field, on macOS 14 and newer; `action` returns whether it took it.
+private struct ShiftReturn: ViewModifier {
+    let action: () -> Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(macOS 14.0, *) {
+            content.onKeyPress(.return, phases: .down) { press in
+                press.modifiers.contains(.shift) && action() ? .handled : .ignored
+            }
+        } else {
+            content
+        }
     }
 }

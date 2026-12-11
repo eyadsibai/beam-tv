@@ -97,7 +97,8 @@ USAGE = ("  tvcommon.py env [--tv NAME] [--sonos NAME]   the chosen TV and speak
          "  tvcommon.py add-tv NAME KIND HOST [--keep-default] | name-for KIND HOST | tv-set NAME cast ID\n"
          "  tvcommon.py add-speaker NAME KIND HOST | add-sonos NAME HOST\n"
          "  tvcommon.py link TV SPEAKER|none | use TV | forget TV\n"
-         "  tvcommon.py set KEY VALUE | unset KEY | get KEY | slug TEXT [DEFAULT] | migrate\n")
+         "  tvcommon.py set KEY VALUE | unset KEY | get KEY | slug TEXT [DEFAULT] | migrate\n"
+         "  tvcommon.py ytsearch --stdin                 search YouTube (the search on stdin): JSON lines\n")
 KNOWN = "known: living_room, bed, learned_only, desk, weird, kv"
 
 

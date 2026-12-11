@@ -23,9 +23,10 @@
 #   beam tv off --cancel        stop the TV's sleep timer
 #   beam youtube <url|id>       play a YouTube video on the TV (--stdin: the link on stdin)
 #   beam youtube search [--on-tv] <query>
-#                               search YouTube: one JSON line per video, or with --on-tv, in the
-#                               TV's own YouTube app, its results filling the screen to pick with
-#                               the arrows (LG); --stdin takes the search from stdin
+#                               search YouTube: one JSON line per video (any TV, or none), or
+#                               with --on-tv, in the TV's own YouTube app, its results filling
+#                               the screen to pick with the arrows (LG); --stdin takes the search
+#                               from stdin
 #   beam apps [--json] [--refresh]
 #                               your favourite apps (BEAM_APPS) and which of them this TV can open
 #   beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
@@ -168,10 +169,29 @@ set +a
 # The speaker picked by -s or the environment beats the config's, in the beam commands
 # a scene runs too (they read the config again).
 if [[ -n $want_sonos ]]; then export BEAM_SPEAKER="$want_sonos" BEAM_SONOS="$want_sonos"; fi
+# Words that are beam commands, or are on their way to being (tvcommon.COMMAND_WORDS and
+# SOON_COMMAND_WORDS have them too): a scene called one of them can't be run by its name.
+soon_command() { [[ $1 == @(app|close|input|key|notify|pipe|remote) ]]; }
+scene_clash() { # scene_clash <name>: say so on stderr when a scene's name is a command word
+  local name=$1
+  if is_command "$name"; then
+    echo "beam: the scene '$name' has the name of a beam command, so 'beam $name' runs the command" \
+      "(and the remotes can't run it); rename it: mv $BEAM_DIR/scenes/$name $BEAM_DIR/scenes/$name-scene" >&2
+  elif soon_command "$name"; then
+    echo "beam: the scene '$name' has the name of a coming beam command; rename it before it stops" \
+      "running: mv $BEAM_DIR/scenes/$name $BEAM_DIR/scenes/$name-scene" >&2
+  fi
+}
+
 # What's set up: the TVs, the speakers or the scenes. It needs no TV picked.
 list_setup() {
   case "$1" in
-    scenes) if [[ -d $BEAM_DIR/scenes ]]; then ls "$BEAM_DIR/scenes"; fi ;;
+    scenes) if [[ -d $BEAM_DIR/scenes ]]; then
+              ls "$BEAM_DIR/scenes"
+              local f
+              for f in "$BEAM_DIR/scenes"/*; do [[ -f $f ]] && scene_clash "${f##*/}"; done
+            fi
+            return 0 ;;
     *)      "${SETTINGS[@]}" "$@" ;;
   esac
 }
@@ -302,12 +322,21 @@ sleep_timer() {
 
 usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; }
 
-# beam youtube: a video on the TV, or a search, here or on the TV's own screen. The search
-# goes to the TV's tool on stdin, never in its arguments.
+# A TV tool run as beam's last act is exec'd, so stopping beam (as the remote does to start a
+# search afresh) stops the tool too, not only bash. In a scene, which goes on to its next
+# line, it just runs.
+IN_SCENE=""
+run_last() {
+  if [[ -z $IN_SCENE && $(type -t "$1") == file ]]; then exec "$@"; fi
+  "$@"
+}
+
+# beam youtube: a video on the TV, or a search, listed here (yt-dlp: no TV needed) or on the
+# TV's own screen. The search goes on stdin, never in a command's arguments.
 youtube() {
-  if [[ ${1:-} != search ]]; then "$TV" youtube "$@"; return; fi
+  if [[ ${1:-} != search ]]; then run_last "$TV" youtube "$@"; return; fi
   shift
-  local usage="usage: beam youtube search [--on-tv] <query> | --stdin" on_tv="" from_stdin="" q
+  local usage="usage: beam youtube search [--on-tv] <query> | --stdin" on_tv="" from_stdin="" q a
   local words=()
   for a; do
     case "$a" in
@@ -323,11 +352,13 @@ youtube() {
     q="${words[*]}"
   fi
   [[ -n ${q//[[:space:]]/} ]] || die "$usage"
-  if [[ -n $on_tv ]]; then
-    [[ $TV == lgtv ]] || { echo "beam: YouTube search on the TV isn't supported for ${BEAM_TV_KIND:-?} TVs (LG only); without --on-tv it lists the results here" >&2; exit 2; }
-    printf '%s\n' "$q" | "$TV" ytsearch --on-tv --stdin
+  if [[ -z $on_tv ]]; then
+    run_last "${SETTINGS[@]}" ytsearch --stdin <<<"$q"
+  elif [[ $TV == lgtv ]]; then
+    run_last "$TV" ytsearch --on-tv --stdin <<<"$q"
   else
-    printf '%s\n' "$q" | "$TV" ytsearch --stdin
+    echo "beam: YouTube search on the TV isn't supported for ${BEAM_TV_KIND:-?} TVs (LG only); without --on-tv it lists the results here" >&2
+    exit 2
   fi
 }
 
@@ -773,6 +804,7 @@ PY
 
 run_scene() {
   local file="$SCENES/$1" line
+  IN_SCENE=1
   local -a args
   while IFS= read -r line || [[ -n $line ]]; do
     # A comment starts the line or follows a space, so a # inside a word (a URL's) stays
@@ -946,7 +978,7 @@ main() {
                # beam tv off (BEAM_SLEEP_FIRING) leaves it to sleep.py.
                "$TV" "$@"
                [[ -n ${BEAM_SLEEP_FIRING:-} ]] || "$PYTHON" -B "$SHARE/sleep.py" cancel "$BEAM_TV" >/dev/null 2>&1 || true
-             else "$TV" "$@"; fi ;;
+             else run_last "$TV" "$@"; fi ;;
     apps)    "$PYTHON" -B "$SHARE/tvapps.py" apps "$@" ;;
     sonos)   require_sonos
              case "${1:-}" in
@@ -977,8 +1009,9 @@ main() {
     headless) tv-screen headless "$@" ;;
     devmode) devmode "$@" ;;
     wait-tv) wait_tv "$@" ;;
-    youtube) [[ -n $BEAM_TV ]] || die "no TV set up yet; run: beam setup"
-             youtube "$@" ;;
+    youtube) # a scene called youtube from before this was a command: beam youtube alone runs it
+             if [[ $# -eq 0 && -f $SCENES/youtube ]]; then scene_clash youtube; run_scene youtube
+             else youtube "$@"; fi ;;
     firewall) [[ ${1:-add} == @(add|remove) ]] || die "usage: beam firewall [remove]"; firewall "${1:-add}" ;;
     mpris)   [[ $OSTYPE == linux* ]] || die "beam mpris needs Linux (MPRIS is a D-Bus interface)"
              exec uv run -q --script "$SHARE/mpris.py" "$@" ;;

@@ -531,7 +531,8 @@ class Beam:
         """The search in the TV's own YouTube app, its results on the TV (LG only: beam says
         so for the others)."""
         q = text_arg(body.get("q"), 120)
-        ok, msg = self.beam("youtube", "search", "--on-tv", "--stdin", timeout=60, input=q + "\n")
+        # Up to about 140 s: waking the TV (60), connecting, YouTube starting (20) and settling (8)
+        ok, msg = self.beam("youtube", "search", "--on-tv", "--stdin", timeout=180, input=q + "\n")
         return ok, msg, None
 
     def do_youtube(self, body):

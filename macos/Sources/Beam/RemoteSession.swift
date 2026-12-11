@@ -188,7 +188,8 @@ final class RemoteSession: ObservableObject {
         ytResults = []
         ytStatus = "Searching in the TV's YouTube app…"
         Task {
-            let r = await Shell.run("beam", ["youtube", "search", "--on-tv", "--stdin"], timeout: 120, input: q + "\n")
+            // Up to about 140 s: waking the TV, YouTube starting and settling
+            let r = await Shell.run("beam", ["youtube", "search", "--on-tv", "--stdin"], timeout: 180, input: q + "\n")
             ytStatus = r.ok ? "The results are on the TV: pick one with the arrows" : r.reason
         }
     }
