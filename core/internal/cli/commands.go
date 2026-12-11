@@ -154,7 +154,7 @@ func (c *command) off(ctx context.Context) int {
 
 // vol is beam vol: the volume, or a new one (N, up or down). lgtv checked its argument
 // after connecting, so a TV that's off says so before a bad argument does.
-func (c *command) vol(ctx context.Context, args []string, word string) int {
+func (c *command) vol(ctx context.Context, args []string) int {
 	s, ok := c.connect(ctx, c.stderr)
 	if !ok {
 		return 1
@@ -174,7 +174,6 @@ func (c *command) vol(ctx context.Context, args []string, word string) int {
 	default:
 		level, ok := volumeLevel(args[0])
 		if !ok {
-			s.Close()
 			fmt.Fprintf(c.stderr, "%s: usage: lgtv vol [N|up|down]\n", tool)
 			return 1
 		}
@@ -245,7 +244,7 @@ func (c *command) share() string {
 // python runs one of the helpers, as `$PYTHON -B $SHARE/<script> args...`, its stderr to
 // stderr: its output, and whether it ran and exited 0.
 func (c *command) python(stderr io.Writer, script string, args ...string) (string, bool) {
-	exe := os.Getenv("BEAM_PYTHON")
+	exe := c.pythonExe
 	if exe == "" {
 		exe = "python3"
 	}

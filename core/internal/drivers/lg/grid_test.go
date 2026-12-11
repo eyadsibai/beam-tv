@@ -261,3 +261,11 @@ func TestGridTypeSaysWhenNoGridIsShowing(t *testing.T) {
 		t.Errorf("%q %v %d", msg, err, len(units))
 	}
 }
+
+// An app that left the screen before typing began: Python's KeyError, not a panic.
+func TestGridTypeForAnAppWithoutAGrid(t *testing.T) {
+	var units []unit
+	if _, err := gridType(nil, nil, "com.example.nogrid", &units, nil); err != (keyError{"com.example.nogrid"}) {
+		t.Errorf("err = %v", err)
+	}
+}

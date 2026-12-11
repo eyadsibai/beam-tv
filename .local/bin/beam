@@ -94,7 +94,8 @@ SHARE="${SELF%/*}/../share/beam"
 # BEAM_CORE_DECLINED set. BEAM_NO_CORE=1 keeps everything here.
 if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
   unset BEAM_CORE_DECLINED
-elif [[ -z ${BEAM_NO_CORE:-} && -x ${SELF%/*}/beam-core ]]; then
+# (not one older than this file: built before the Go beam, it may not have it)
+elif [[ -z ${BEAM_NO_CORE:-} && -x ${SELF%/*}/beam-core && ! $SELF -nt ${SELF%/*}/beam-core ]]; then
   go_might_do() { # past the options: one of Go's commands, or a word that may name a TV
     while (($#)); do
       case "$1" in

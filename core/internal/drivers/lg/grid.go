@@ -402,6 +402,9 @@ func gridType(call caller, sock *ws.Conn, appID string, units *[]unit, progress 
 		progress = func(int) {}
 	}
 	ga := gridApp(appID)
+	if ga == nil { // the app changed before typing began: Python's KeyError from GRID_APPS[app]
+		return "", keyError{appID}
+	}
 	title, layouts := ga.title, ga.layouts
 	lost := fmt.Sprintf("open %s's search first: its letter grid isn't on the screen", title)
 	towardGrid := "RIGHT" // the results sit beside the letters: left of them for a left-to-right app

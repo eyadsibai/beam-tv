@@ -513,6 +513,18 @@ class HandedBack(BeamTestCase):
             with self.subTest(args=args):
                 self.same_both_ways(*args)
 
+    def test_a_beam_core_older_than_beam_isnt_run(self):
+        # Built before the Go beam it may not have it: beam does it all itself
+        if not GO:
+            self.skipTest("needs beam-core (BEAM_IMPL=go)")
+        st = self.home.beam_path.stat()
+        self.addCleanup(os.utime, self.home.beam_path, (st.st_atime, st.st_mtime))
+        later = os.stat(harness.core()).st_mtime + 60
+        os.utime(self.home.beam_path, (later, later))
+        p = self.beam("vol")
+        self.assertEqual((p.returncode, p.stdout, p.stderr), (0, b"volume:  12 \n", b""))
+        self.assertEqual(self.home.lgtv_runs(), ["vol"])
+
     def test_an_option_without_its_value(self):
         for args in (("-t",), ("status", "-t"), ("-s",)):
             with self.subTest(args=args):

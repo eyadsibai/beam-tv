@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
@@ -374,6 +375,9 @@ func streamEvents(q []kv, aid int, timeout time.Duration, each func(loungeEvent)
 	u := lounge + "/bc/bind?" + urlencode(with(q, kv{"RID", "rpc"}, kv{"AID", fmt.Sprint(aid)}, kv{"CI", "0"}, kv{"TYPE", "xmlhttp"}))
 	resp, err := openURL(u, nil, nil, timeout)
 	if err != nil {
+		if ws.IsTimeout(err) { // no headers in time: Python's TimeoutError, listen again
+			return true, nil
+		}
 		return false, err
 	}
 	defer resp.Body.Close()
@@ -522,11 +526,11 @@ type youtubeLink struct {
 	host    string
 	onEvent func(l *youtubeLink, name string, data any)
 	device  string
-	mu      sync.Mutex
-	gone    bool
-	q       []kv // the link's request parameters, while there is one
-	aid     int  // the last event received
-	sent    int  // commands sent on this link
+	mu      sync.Mutex  // for q, aid and sent; send holds it through a POST of up to 10 s
+	gone    atomic.Bool // without mu, so stop never waits for a send (Python sets link.gone)
+	q       []kv        // the link's request parameters, while there is one
+	aid     int         // the last event received
+	sent    int         // commands sent on this link
 }
 
 func newYoutubeLink(host string, onEvent func(*youtubeLink, string, any)) *youtubeLink {
@@ -535,17 +539,9 @@ func newYoutubeLink(host string, onEvent func(*youtubeLink, string, any)) *youtu
 	return &youtubeLink{host: host, onEvent: onEvent, device: uuid5DNS(hostname + ".lgtv")}
 }
 
-func (l *youtubeLink) isGone() bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.gone
-}
+func (l *youtubeLink) isGone() bool { return l.gone.Load() }
 
-func (l *youtubeLink) stop() {
-	l.mu.Lock()
-	l.gone = true
-	l.mu.Unlock()
-}
+func (l *youtubeLink) stop() { l.gone.Store(true) }
 
 func (l *youtubeLink) run() {
 	wait := 5 * time.Second
@@ -697,35 +693,36 @@ func peekForeground(host string, wait time.Duration) string {
 	}
 	tv := newTV(host, false)
 	result := make(chan string, 1)
+	deadline := time.Now().Add(wait)
+	// The goroutine owns the connection, and closes it itself: when it's done, or at its
+	// next step after the deadline (Python's asyncio.timeout cancels the whole of it)
 	go func() {
+		fg := ""
+		defer func() { result <- fg }()
 		if err := tv.connect(wait); err != nil {
-			result <- ""
 			return
 		}
-		if err := tv.register(true); err != nil {
-			result <- ""
+		defer func() {
+			tv.ws.SendClose()
+			select {
+			case <-tv.done:
+			case <-time.After(500 * time.Millisecond):
+			}
+			tv.ws.Abort()
+		}()
+		if time.Now().After(deadline) || tv.register(true) != nil || time.Now().After(deadline) {
 			return
 		}
-		fg, err := foregroundApp(tv)
-		if err != nil {
-			fg = ""
+		if app, err := foregroundApp(tv); err == nil {
+			fg = app
 		}
-		result <- fg
 	}()
-	fg := ""
 	select {
-	case fg = <-result:
-	case <-time.After(wait):
+	case fg := <-result:
+		return fg
+	case <-time.After(time.Until(deadline)):
+		return ""
 	}
-	if tv.ws != nil {
-		tv.ws.SendClose()
-		select {
-		case <-tv.done:
-		case <-time.After(500 * time.Millisecond):
-		}
-		tv.ws.Abort()
-	}
-	return fg
 }
 
 // linkRe is a web address in yt-dlp's errors, which may quote the link it was given.

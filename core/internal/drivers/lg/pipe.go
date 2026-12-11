@@ -383,7 +383,7 @@ func cmdPipe(tv *TV, args []string) error {
 	}
 
 	pending := ""
-	lostTV := false
+	lostTV, sendErr := false, error(nil)
 loop:
 	for {
 		line := pending
@@ -472,7 +472,10 @@ loop:
 			p.mu.Unlock()
 		}
 		if err != nil {
-			lostTV = true
+			// a send failed (the pointer socket's, say, with the TV's socket still up): end
+			// the watcher too, or waiting for it below would wait for ever
+			lostTV, sendErr = true, err
+			tv.ws.Abort()
 			break
 		}
 		select {
@@ -490,7 +493,9 @@ loop:
 	if lostTV {
 		<-watcherDone
 		why := ""
-		if tv.readErr != nil && !errors.Is(tv.readErr, ws.ErrNormalClose) {
+		if sendErr != nil {
+			why = " (" + sendErr.Error() + ")"
+		} else if tv.readErr != nil && !errors.Is(tv.readErr, ws.ErrNormalClose) {
 			why = " (" + tv.readErr.Error() + ")"
 		}
 		closeSock(sock)

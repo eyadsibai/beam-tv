@@ -56,12 +56,19 @@ type beam struct {
 	stdout, stderr io.Writer
 	wantTV, wantSp string
 	settings       *config.Dict
+	pythonExe      string // BEAM_PYTHON as it came, before the config is exported (as the bash beam's PYTHON)
 }
 
 // Main runs beam with its arguments (without the program name) and returns the exit code.
 func Main(args []string) int {
-	b := &beam{argv: args, env: os.Environ(), script: os.Getenv("BEAM_SCRIPT"), stdout: os.Stdout, stderr: os.Stderr}
+	b := &beam{argv: args, env: os.Environ(), script: os.Getenv("BEAM_SCRIPT"), stdout: os.Stdout, stderr: os.Stderr,
+		pythonExe: os.Getenv("BEAM_PYTHON")}
 	os.Unsetenv("BEAM_SCRIPT")
+	if os.Getenv("BEAM_CORE_DECLINED") != "" {
+		// handed back already, and back here: the beam beside this program is this program
+		fmt.Fprintln(b.stderr, "beam: the bash beam ran the Go beam again; reinstall Beam")
+		return 127
+	}
 	return b.run(context.Background(), args)
 }
 
@@ -91,8 +98,6 @@ func (b *beam) declined() int {
 	return 127
 }
 
-// options reads beam's options before the command, as the bash beam does; ok is false
-// for one it would refuse (a missing value), which it then says itself.
 // options reads beam's options before the command, as the bash beam does; ok is false
 // for one it would refuse (a missing value), which it then says itself.
 func (b *beam) options(args []string) (rest []string, ok bool) {
@@ -255,7 +260,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	case opOff:
 		return c.off(ctx)
 	case opVol:
-		return c.vol(ctx, rest, words[0])
+		return c.vol(ctx, rest)
 	case opMute:
 		return c.mute(ctx, true)
 	case opUnmute:
