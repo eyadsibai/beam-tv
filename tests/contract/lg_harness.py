@@ -69,12 +69,13 @@ def implementation():
         return _argv
     if _argv_failed:
         skip_or_fail(_argv_failed)
+    tmp = tempfile.mkdtemp(prefix="beam-lgtv-")
+    atexit.register(shutil.rmtree, tmp, ignore_errors=True)
+    env = probe_env(tmp)
     if harness.IMPL == "go":
-        tmp = tempfile.mkdtemp(prefix="beam-lgtv-")
-        atexit.register(shutil.rmtree, tmp, ignore_errors=True)
         link = pathlib.Path(tmp) / "lgtv"
         link.symlink_to(harness.core())   # beam-core picks the tool from its name
-        p = subprocess.run([str(link), "--help"], capture_output=True, timeout=30, check=False)
+        p = subprocess.run([str(link), "--help"], capture_output=True, timeout=30, check=False, env=env)
         if p.returncode == 127:
             raise unittest.SkipTest("beam-core has no lgtv yet (Go core phase 2, #97)")
         _argv = [str(link)]
@@ -85,7 +86,7 @@ def implementation():
     # uv needs its cache, and websockets and Pillow in it or from the network: not in a
     # build sandbox (Nix's), say
     try:
-        p = subprocess.run(argv + ["--help"], capture_output=True, text=True, timeout=300, check=False)
+        p = subprocess.run(argv + ["--help"], capture_output=True, text=True, timeout=300, check=False, env=env)
         why = p.returncode and (p.stderr.strip().splitlines() or [f"exit status {p.returncode}"])[-1]
     except (OSError, subprocess.TimeoutExpired) as e:
         why = str(e)
@@ -140,6 +141,11 @@ def sim_argv():
     return [uv, "run", "-q", "--script", str(SIM)]
 
 
+# The simulator is on a loopback address of its own (127.x.y.z), which NO_PROXY's 127.0.0.1
+# doesn't cover: never send its control requests through HTTP(S)_PROXY
+DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 class Sim:
     """tests/sim/lgtv_sim.py as a child process on its own loopback address."""
 
@@ -163,7 +169,7 @@ class Sim:
         req = urllib.request.Request(f"http://{self.host}:1817{path}", data=data, method=method,
                                      headers={"Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=10) as r:
+            with DIRECT.open(req, timeout=10) as r:
                 return r.status, r.read()
         except urllib.error.HTTPError as e:
             with e:
@@ -221,6 +227,18 @@ def stub(path, script):
     path.write_text(f"#!{sys.executable}\n{script}")
     path.chmod(0o755)
     return path
+
+
+def probe_env(tmp):
+    """The environment for the start-up probe: a scratch HOME and XDG folders, since lgtv moves an
+    old ~/.config/lgtv into Beam's settings before it even reads --help, and the real ones must
+    never be touched; uv's own cache and Pythons stay, so nothing is fetched again."""
+    tmp = pathlib.Path(tmp)
+    env = {**os.environ, **uv_dirs(), "HOME": str(tmp)}
+    for name, sub in (("XDG_CONFIG_HOME", "config"), ("XDG_STATE_HOME", "state"),
+                      ("XDG_DATA_HOME", "share"), ("XDG_CACHE_HOME", "cache")):
+        env[name] = str(tmp / sub)
+    return env
 
 
 def uv_dirs():

@@ -247,7 +247,8 @@ class LGTV:
             await self.wake()
         elif changes.get("power") in ("Active", "Screen Off", "Active Standby"):
             await self.wake()
-            if self.power != changes["power"]:
+            # A wake that couldn't listen (a port in use) leaves it off, so a later wake tries again
+            if self.power != "off" and self.power != changes["power"]:
                 self.power = changes["power"]
                 await self.notify("ssap://com.webos.service.tvpower/power/getPowerState")
         if changes.get("forget"):

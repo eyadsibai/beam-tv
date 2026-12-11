@@ -9,9 +9,13 @@ the exit code, and what the simulator received. lg_harness.py says which lgtv ru
 import json
 import os
 import re
+import socket
+import tempfile
 import sys
 import time
 import unittest
+import urllib.request
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lg_harness as lg  # noqa: E402
@@ -361,6 +365,39 @@ class Errors(lg.LGTestCase):
 
     def test_unknown_command(self):
         self.fails("frob", err=b"lgtv: unknown command 'frob'; see: lgtv --help\n")
+
+
+class Harness(lg.LGTestCase):
+    """The test setup itself: it must never touch the real home, nor go through a proxy."""
+
+    def test_the_start_up_probe_runs_in_a_scratch_home(self):
+        # lgtv moves an old ~/.config/lgtv into Beam's settings before it reads --help
+        with tempfile.TemporaryDirectory() as tmp:
+            env = lg.probe_env(tmp)
+            for name in ("HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
+                self.assertTrue(env[name].startswith(tmp), name)
+            self.assertFalse(env["UV_CACHE_DIR"].startswith(tmp))   # uv's cache stays the real one
+
+    def test_simulator_requests_never_go_through_a_proxy(self):
+        # The simulator's 127.x.y.z address isn't in NO_PROXY's 127.0.0.1; a dead proxy must not matter
+        dead = "http://127.0.0.1:9"
+        with mock.patch.dict(os.environ, {"http_proxy": dead, "HTTP_PROXY": dead, "no_proxy": "", "NO_PROXY": ""}), \
+                mock.patch.object(urllib.request, "_opener", None):
+            self.assertEqual(self.sim.state()["power"], "Active")
+
+    def test_a_wake_that_cant_listen_leaves_the_tv_off(self):
+        self.sim.set(power="off")
+        lg.wait_for(lambda: self.sim.state()["power"] == "off", what="the TV to turn off")
+        squatter = socket.socket()
+        try:
+            squatter.bind((self.sim.host, 3000))
+            squatter.listen()
+            self.sim.set(power="Active")
+            self.assertEqual(self.sim.state()["power"], "off")   # not "Active" with nothing listening
+        finally:
+            squatter.close()
+        self.sim.set(power="Active")   # and the next wake works
+        self.assertEqual(self.sim.state()["power"], "Active")
 
 
 if __name__ == "__main__":
