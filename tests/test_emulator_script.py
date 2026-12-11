@@ -150,7 +150,8 @@ def make_stand_in(path, sleep=None):
     the arguments that make it wait N seconds. A shebang script won't do: macOS's ps names a script
     by its interpreter (bash), where Linux's names it by the script. `sleep` under another name is
     the first choice, but a multi-call coreutils (Nix's single-binary build, busybox, uutils) picks
-    the program from its own name and refuses one it doesn't know; then Python stands in."""
+    the program from its own name and refuses one it doesn't know; then Python stands in (Linux
+    only: on macOS a framework Python runs under its own name)."""
     sleep = sleep or shutil.which("sleep")
     if sleep:
         os.symlink(sleep, path)
@@ -274,6 +275,9 @@ class StartTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.adb_calls()[-1], "emulator-5586 get-state")
 
+    # Multi-call coreutils are a Linux thing; and on macOS the Python fallback isn't named
+    # emulator-stand-in in ps (Homebrew's python3 starts the framework's Python under its own name)
+    @unittest.skipUnless(sys.platform.startswith("linux"), "a multi-call sleep is Linux's")
     def test_a_multi_call_sleep_still_makes_a_stand_in(self):
         # The AUR build of 0.6.0 failed where `sleep` was a multi-call coreutils: under the name
         # emulator-stand-in it said "unknown program" and exited, so start saw the emulator exit
