@@ -111,7 +111,7 @@ Casting works with most smart TVs, even ones Beam has no remote for, and plays i
 - **extend**: a separate 4K@60 monitor beside yours, with its own workspaces.
 - **mirror**: the TV shows the same thing as your screen.
 
-It opens Moonlight straight into the stream, routes the audio, and puts the TV back on what it was showing when you stop. Either way it needs Linux with Hyprland, and Moonlight on the TV: on LG through Developer Mode, on Android TV from Google Play. See [the one-time setup](docs/wireless-screen.md#the-tv-as-a-wireless-screen).
+It opens Moonlight straight into the stream, routes the audio, and puts the TV back on what it was showing when you stop. Either way it needs Linux with Hyprland, and Moonlight on the TV: on LG through Developer Mode, on Android TV from Google Play. For the one-time setup, run `beam screen setup`: it checks each piece, says what to do next, and pairs Moonlight from the terminal ([details](docs/wireless-screen.md#the-tv-as-a-wireless-screen)).
 
 ### Your TVs, your scenes, plain settings
 

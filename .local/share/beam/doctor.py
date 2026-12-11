@@ -460,6 +460,27 @@ def check_casting(r, s, tvs):
                   f"beam -t {name} firewall")
 
 
+def devmode_check(name):
+    """(status, title, detail, fix) for an LG TV's Developer Mode session: its token, and
+    how long LG's server says the session has left (it asks LG, not the TV)."""
+    title = f"developer mode on {name}"
+    if not (tvcommon.config_dir() / "keys" / f"{name}.lg-devmode-token").is_file():
+        return (WARN, title, "no Developer Mode token saved, so Beam can't renew the session automatically; "
+                "when it runs out, the TV removes Moonlight", f"beam -t {name} devmode fetch")
+    if not which("lgtv"):
+        return OK, title, "token saved", ""
+    rc, out = run(["lgtv", "devmode", "status"], timeout=20, env={"BEAM_TV": name})
+    last = (out.splitlines() or [""])[-1]
+    if rc == 0:
+        return OK, title, last, ""
+    if rc is not None and "LG refused" in out:
+        # LG's server answered and turned the token down: the session is gone
+        return (FAIL, title, last,
+                f"turn Developer Mode on again on the TV, reinstall Moonlight, then: beam -t {name} devmode fetch")
+    # Timed out, or couldn't reach LG: that says nothing about the session
+    return WARN, title, f"couldn't check the session with LG ({last or 'no answer'})", "try again later: beam doctor"
+
+
 def check_screen(r, s, tvs):
     """The wireless screen: Linux, an LG or Android TV, Sunshine, and on LG a Developer Mode session."""
     lg = [t for t in tvs.values() if t.get("kind") == "lg"]
@@ -477,32 +498,10 @@ def check_screen(r, s, tvs):
         r.add("screen", OK, "hyprland", "installed, so extend and mirror both work")
     else:
         r.add("screen", WARN, "hyprland", "not installed, so beam screen extend and mirror won't work")
-    keys = tvcommon.config_dir() / "keys"
     for tv in lg:
-        name = tv["name"]
-        if not (keys / f"{name}.lg-devmode-token").is_file():
-            r.add("screen", WARN, f"developer mode on {name}",
-                  "no Developer Mode token saved, so Beam can't renew the session automatically; "
-                  "when it runs out, the TV removes Moonlight",
-                  f"beam -t {name} devmode fetch")
-            continue
-        if not which("lgtv"):
-            r.add("screen", OK, f"developer mode on {name}", "token saved")
-            continue
-        # Asks LG's server, not the TV, how long the session has left
-        rc, out = run(["lgtv", "devmode", "status"], timeout=20, env={"BEAM_TV": name})
-        last = (out.splitlines() or [""])[-1]
-        if rc == 0:
-            r.add("screen", OK, f"developer mode on {name}", last)
-        elif rc is not None and "LG refused" in out:
-            # LG's server answered and turned the token down: the session is gone
-            r.add("screen", FAIL, f"developer mode on {name}", last,
-                  f"turn Developer Mode on again on the TV, reinstall Moonlight, then: beam -t {name} devmode fetch")
-        else:
-            # Timed out, or couldn't reach LG: that says nothing about the session
-            r.add("screen", WARN, f"developer mode on {name}",
-                  f"couldn't check the session with LG ({last or 'no answer'})", "try again later: beam doctor")
-    r.add("screen", SKIP, "moonlight on the TV", "can't be checked from here; beam screen says if it's missing")
+        r.add("screen", *devmode_check(tv["name"]))
+    r.add("screen", SKIP, "moonlight on the TV", "the doctor doesn't ask the TV",
+          "beam screen setup   (checks Moonlight and the pairing, and pairs)")
 
 
 def doctor():

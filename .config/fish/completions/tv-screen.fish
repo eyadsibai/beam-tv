@@ -44,7 +44,8 @@ complete -c tv-screen -n $start -a toggle -d 'Off when active, on otherwise'
 complete -c tv-screen -n $start -a audio -d 'Audio on the TV or this machine'
 complete -c tv-screen -n $start -a headless -d 'Just the virtual TV monitor'
 complete -c tv-screen -n $start -a status -d 'Off, extend or mirror'
-complete -c tv-screen -n $start -a pair -d "Open Sunshine's pairing page"
+complete -c tv-screen -n $start -a setup -d 'The one-time setup, guided'
+complete -c tv-screen -n $start -a pair -d "Pair Moonlight: type the TV's PIN here"
 
 set -l streaming "$start; or __tv_screen_at - on extend mirror toggle"
 complete -c tv-screen -n $streaming -l extend -d 'The TV as an extra monitor'
@@ -59,3 +60,4 @@ complete -c tv-screen -n $sized -l scale -x -d 'The TV monitor scale'
 complete -c tv-screen -n '__tv_screen_at audio; and test (count (commandline -opc)) -eq 2' -a 'tv local toggle'
 complete -c tv-screen -n '__tv_screen_at headless; and __tv_screen_headless_action' -a 'on off toggle'
 complete -c tv-screen -n '__tv_screen_at status' -l json -d 'As JSON'
+complete -c tv-screen -n '__tv_screen_at pair' -l web -d "Sunshine's own pairing page"
