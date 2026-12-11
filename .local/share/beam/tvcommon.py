@@ -28,21 +28,28 @@ def _supervise(argv):
     - TERM and HUP for beam (the remote stopping a search to start afresh) go on to it.
     - INT goes on to it too, unless beam is the terminal's foreground: Ctrl-C there reaches
       both already. If INT came ignored (a background job), it stays ignored, in it too.
+    - Those signals are held from before the fork until the program's pid is known (and, in
+      the program, until exec), so none arriving then is lost.
+    - The program starts with the signal dispositions it would have had from bash: SIGPIPE
+      and SIGXFSZ at their defaults (Python ignores them in itself).
     - It ends as the program did: with its code, or by the same signal (exit 128+N for one
       that dumps core, so Python isn't the one that leaves a core).
     - The program is found on PATH once, as bash would, and that exact file is run: a broken
-      one (its interpreter gone) fails as such, never falling through to another further on."""
+      one fails as such (127 not found, 126 can't run: its interpreter gone, say), never
+      falling through to another further on PATH, nor to one in the current folder unless
+      PATH names it (an empty entry)."""
     cmd, start = os.environ.pop("BEAM_LOG_CMD", ""), os.environ.pop("BEAM_LOG_START", "")
     quiet = os.environ.pop("BEAM_LOG_QUIET", "")
     errfile = os.environ.get("BEAM_ERRFILE", "")   # the program says why it failed there
-    exe = argv[0]
-    if "/" not in exe:
+    name, exe = argv[0], argv[0]
+    if "/" not in name:
+        exe = None
         for d in os.environ.get("PATH", "").split(os.pathsep):
-            f = os.path.join(d or ".", exe)
+            f = os.path.join(d or ".", name)
             if os.path.isfile(f) and os.access(f, os.X_OK):
                 exe = f
                 break
-    child, code, err = 0, 0, ""
+    child, code, err, failed, status = 0, 0, "", "", 0
 
     def forward(sig, _frame):
         if child:
@@ -52,40 +59,57 @@ def _supervise(argv):
                 pass
     int_ignored = signal.getsignal(signal.SIGINT) == signal.SIG_IGN
     foreground = False
-    for fd in (0, 1, 2):
-        try:
-            foreground = os.isatty(fd) and os.tcgetpgrp(fd) == os.getpgrp()
+    for fd in (0, 1, 2):   # the first that's a terminal says
+        if os.isatty(fd):
+            try:
+                foreground = os.tcgetpgrp(fd) == os.getpgrp()
+            except OSError:
+                pass
             break
-        except OSError:
-            continue
-    for sig in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(sig, forward)
-    if not int_ignored:   # a handler of ours, which exec puts back to the default in the program
-        signal.signal(signal.SIGINT, (lambda *a: None) if foreground else forward)
-    r, w = os.pipe()
-    os.set_inheritable(w, False)
-    child = os.fork()
-    if child == 0:
-        os.close(r)
-        try:
-            os.execv(exe, argv)
-        except OSError as e:
-            os.write(w, str(e.errno).encode() + b" " + (e.strerror or "").encode())
-        os._exit(127)
-    os.close(w)
-    failed = b""
-    while chunk := os.read(r, 512):
-        failed += chunk
-    os.close(r)
-    _, status = os.waitpid(child, 0)
-    if failed:   # it never started
-        no, _, why = failed.decode(errors="replace").partition(" ")
-        code, err = (127 if no == "2" else 126), f"can't run {argv[0]}: {why}"
-    elif os.WIFSIGNALED(status):
-        code = 128 + os.WTERMSIG(status)
+    caught = {signal.SIGTERM, signal.SIGHUP} | (set() if int_ignored else {signal.SIGINT})
+    if exe is None:
+        code, failed = 127, "not found"
     else:
-        code = os.WEXITSTATUS(status)
-    if not failed and errfile:
+        signal.pthread_sigmask(signal.SIG_BLOCK, caught)
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sig, forward)
+        if not int_ignored:
+            signal.signal(signal.SIGINT, (lambda *a: None) if foreground else forward)
+        r, w = os.pipe()
+        os.set_inheritable(w, False)
+        child = os.fork()
+        if child == 0:
+            try:
+                os.close(r)
+                for sig in caught | {signal.SIGPIPE, signal.SIGXFSZ}:
+                    signal.signal(sig, signal.SIG_DFL)
+                signal.pthread_sigmask(signal.SIG_UNBLOCK, caught)
+                os.execv(exe, argv)
+            except OSError as e:
+                os.write(w, str(e.errno).encode() + b" " + (e.strerror or "").encode())
+            finally:
+                os._exit(127)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, caught)
+        os.close(w)
+        said = b""
+        while chunk := os.read(r, 512):
+            said += chunk
+        os.close(r)
+        _, status = os.waitpid(child, 0)
+        if said:   # it never started: the file is there, so (as bash says) it can't be run
+            no, _, why = said.decode(errors="replace").partition(" ")
+            code, failed = 126, f"cannot run: {why}"
+        elif os.WIFSIGNALED(status):
+            code = 128 + os.WTERMSIG(status)
+        else:
+            code = os.WEXITSTATUS(status)
+    if failed:   # what bash would have said, without the arguments
+        err = f"{name}: {failed}"
+        try:
+            os.write(2, f"beam: {err}\n".encode(errors="replace"))
+        except OSError:
+            pass
+    elif errfile:
         try:
             with open(errfile, encoding="utf-8", errors="replace") as f:
                 err = f.readline().strip()
@@ -103,7 +127,8 @@ def _supervise(argv):
         sig = os.WTERMSIG(status)
         if sig not in (signal.SIGSEGV, signal.SIGABRT, signal.SIGBUS, signal.SIGFPE, signal.SIGILL,
                        signal.SIGQUIT, signal.SIGSYS, signal.SIGTRAP):
-            signal.signal(sig, signal.SIG_DFL)
+            if sig != signal.SIGKILL:   # its disposition can't be set; it kills all the same
+                signal.signal(sig, signal.SIG_DFL)
             os.kill(os.getpid(), sig)
     return code
 

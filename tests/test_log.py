@@ -9,6 +9,7 @@ import os
 import pathlib
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -195,9 +196,9 @@ class BashBeamLogTests(Sandbox):
         p.write_text("#!/nonexistent/python\n")
         p.chmod(0o755)
         r = self.beam("tv", "youtube", LINK)
-        self.assertEqual(r.returncode, 127, r.stderr)
+        self.assertEqual(r.returncode, 126, r.stderr)
         (line,) = self.lines()
-        self.assertRegex(line, r" beam ERROR \[\d+\] tv youtube: exit 127 in \S+: can't run ")
+        self.assertRegex(line, r" beam ERROR \[\d+\] tv youtube: exit 126 in \S+: lgtv: cannot run: ")
         self.assertNotIn(SECRET, line)
         p.write_text("#!/bin/sh\necho 'error: Failed to download pillow' >&2\nexit 1\n")
         r = self.beam("tv", "volume", "20")
@@ -216,9 +217,9 @@ class BashBeamLogTests(Sandbox):
         broken.chmod(0o755)
         path = f"{self.home / 'bin'}{os.pathsep}{decoy_dir}{os.pathsep}{self.env['PATH']}"
         r = self.beam("tv", "volume", "20", PATH=path)
-        self.assertEqual(r.returncode, 127, r.stderr)
+        self.assertEqual(r.returncode, 126, r.stderr)
         self.assertFalse(marker.exists(), "another lgtv on PATH ran")
-        self.assertRegex(self.lines()[-1], r" beam ERROR \[\d+\] tv volume: exit 127 in \S+: can't run ")
+        self.assertRegex(self.lines()[-1], r" beam ERROR \[\d+\] tv volume: exit 126 in \S+: lgtv: cannot run: ")
         broken.unlink()   # with none before it, the decoy is the one run
         self.assertEqual(self.beam("tv", "volume", "20", PATH=path).returncode, 0)
         self.assertTrue(marker.exists())
@@ -889,6 +890,115 @@ class CtrlCAtAPrompt(Sandbox):
         os.killpg(p.pid, 2)
         self.assertEqual(p.wait(timeout=10), -2)
         self.assertTrue(any("] setup: exit 130" in ln for ln in self.lines()), self.lines())
+
+
+TVCOMMON = SHARE / "tvcommon.py"
+# TERM sent this long after starting the supervisor, stepping through the time it forks and
+# execs (after Python's own start)
+RACE_RUNS, RACE_FROM, RACE_STEP = 300, 0.012, 0.0006
+
+
+class Supervisor(Sandbox):
+    """tvcommon's supervise, what beam becomes for its last act."""
+
+    def supervise(self, *argv, **kw):
+        kw.setdefault("env", self.env)
+        return subprocess.Popen([sys.executable, "-B", str(TVCOMMON), "supervise", *argv], **kw)
+
+    def test_a_signal_while_it_starts_the_program_isnt_lost(self):
+        # TERM at any moment, the fork and exec included, ends the program (it never runs on)
+        # (each run in a session of its own, so a program left running is killed with its group)
+        for i in range(RACE_RUNS):
+            p = self.supervise("sleep", "30", stdin=subprocess.DEVNULL, start_new_session=True)
+            time.sleep(RACE_FROM + (i % 40) * RACE_STEP)
+            p.terminate()
+            try:
+                self.assertEqual(p.wait(5), -15, f"run {i}")
+            except subprocess.TimeoutExpired:
+                os.killpg(p.pid, signal.SIGKILL)
+                p.wait()
+                self.fail(f"run {i}: the TERM was lost; the program ran on")
+
+    def test_ctrl_c_reaches_the_program_once_with_stdin_redirected(self):
+        # beam youtube search <<<"$q": stdin isn't the terminal, stdout is; beam is its foreground
+        import fcntl
+        import pty
+        import termios
+        count = self.home / "count"
+        tool = self.home / "bin" / "counter"
+        tool.write_text(f"#!{sys.executable}\nimport pathlib, signal, time\nn = []\n"
+                        "signal.signal(signal.SIGINT, lambda *a: n.append(1))\n"
+                        f"pathlib.Path({str(count) + '.ready'!r}).touch()\ntime.sleep(1.5)\n"
+                        f"pathlib.Path({str(count)!r}).write_text(str(len(n)))\n")
+        tool.chmod(0o755)
+        main, child = pty.openpty()
+        self.addCleanup(os.close, main)
+
+        def own_terminal():
+            os.setsid()
+            fcntl.ioctl(child, termios.TIOCSCTTY, 0)
+        p = self.supervise("counter", stdin=subprocess.PIPE, stdout=child, stderr=child, preexec_fn=own_terminal)
+        os.close(child)
+        ready = pathlib.Path(str(count) + ".ready")
+        for _ in range(100):
+            if ready.exists():
+                break
+            time.sleep(0.05)
+        os.killpg(p.pid, signal.SIGINT)   # Ctrl-C: the terminal's foreground group
+        p.stdin.close()
+        self.assertEqual(p.wait(10), 0)
+        self.assertEqual(count.read_text(), "1")
+
+    def test_the_program_gets_sigpipe_at_its_default(self):
+        tool = self.home / "bin" / "piper"
+        tool.write_text("#!/bin/sh\nyes | head -n 1 >/dev/null\n")
+        tool.chmod(0o755)
+        p = self.supervise("piper", stderr=subprocess.PIPE)
+        _, err = p.communicate(timeout=20)
+        self.assertEqual((p.returncode, err), (0, b""))
+
+    def test_a_program_killed_outright(self):
+        tool = self.home / "bin" / "killed"
+        tool.write_text("#!/bin/sh\nkill -9 $$\n")
+        tool.chmod(0o755)
+        p = self.supervise("killed", stderr=subprocess.PIPE, env={**self.env, "BEAM_LOG_CMD": "tv volume"})
+        _, err = p.communicate(timeout=20)
+        self.assertEqual((p.returncode, err), (-9, b""))
+        self.assertIn("] tv volume: exit 137", self.lines()[-1])
+
+    def test_an_exception_in_the_child_before_exec(self):
+        # (not an OSError: a NUL in an argument) the forked child ends there, 127
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("tvcommon_sup", TVCOMMON)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        saved = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+        try:
+            self.assertEqual(mod._supervise(["/bin/true", "a\x00b"]), 127)
+        finally:
+            for s, h in saved.items():
+                signal.signal(s, h)
+
+    def test_what_bash_would_say_when_it_cant_run(self):
+        cwd = self.home / "here"
+        cwd.mkdir()
+        local = cwd / "onlyhere"
+        local.write_text(f"#!/bin/sh\ntouch {self.home / 'ran'}\n")
+        local.chmod(0o755)
+        env = {**self.env, "PATH": "/usr/bin:/bin"}
+        p = self.supervise("onlyhere", cwd=cwd, env=env, stderr=subprocess.PIPE)
+        self.assertEqual((p.communicate(timeout=20)[1], p.returncode), (b"beam: onlyhere: not found\n", 127))
+        self.assertFalse((self.home / "ran").exists())   # not the one in the current folder
+        p = self.supervise("onlyhere", cwd=cwd, env={**env, "PATH": "/usr/bin::/bin"}, stderr=subprocess.PIPE)
+        p.communicate(timeout=20)
+        self.assertEqual(p.returncode, 0)   # PATH names the current folder (an empty entry)
+        broken = self.home / "bin" / "broken"
+        broken.write_text("#!/nonexistent/sh\n")
+        broken.chmod(0o755)
+        p = self.supervise("broken", stderr=subprocess.PIPE)
+        _, err = p.communicate(timeout=20)
+        self.assertEqual(p.returncode, 126)
+        self.assertTrue(err.startswith(b"beam: broken: cannot run: "), err)
 
 
 class BashDebugAndLines(Sandbox):
