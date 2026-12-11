@@ -309,7 +309,8 @@ var commands = map[string]bool{"-h": true, "--help": true, "help": true, "setup"
 	"tv": true, "on": true, "off": true, "apps": true, "sonos": true, "vol": true, "volume": true, "mute": true,
 	"unmute": true, "cast": true, "seek": true, "videos": true, "library": true, "gui": true, "screen": true,
 	"headless": true, "devmode": true, "wait-tv": true, "firewall": true, "mpris": true, "menu": true,
-	"web": true, "doctor": true, "mcp": true, "logs": true, "log": true}
+	"web": true, "doctor": true, "mcp": true, "logs": true, "log": true, "pipe": true, "remote": true,
+	"youtube": true}
 
 var subRe = regexp.MustCompile(`^-{0,2}[a-z][a-z0-9-]{0,23}$`)
 

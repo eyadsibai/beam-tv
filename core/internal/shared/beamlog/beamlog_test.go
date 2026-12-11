@@ -268,3 +268,30 @@ func TestRotationUnderTheLock(t *testing.T) {
 		t.Error("the lock was left")
 	}
 }
+
+// The command words are the Python ones (tvcommon.COMMAND_WORDS, which the bash beam's is_command
+// matches): a command missing here would be logged as "unknown".
+func TestCommandsAreTvcommons(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "..", "..", ".local", "share", "beam", "tvcommon.py"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := regexp.MustCompile(`(?s)\nCOMMAND_WORDS = frozenset\(\{(.*?)\}\)`).FindSubmatch(src)
+	if block == nil {
+		t.Fatal("no COMMAND_WORDS in tvcommon.py")
+	}
+	want := map[string]bool{}
+	for _, m := range regexp.MustCompile(`"([^"]+)"`).FindAllSubmatch(block[1], -1) {
+		want[string(m[1])] = true
+	}
+	for w := range want {
+		if !commands[w] {
+			t.Errorf("%q is in tvcommon.COMMAND_WORDS but not in commands", w)
+		}
+	}
+	for w := range commands {
+		if !want[w] {
+			t.Errorf("%q is in commands but not in tvcommon.COMMAND_WORDS", w)
+		}
+	}
+}
