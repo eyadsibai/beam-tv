@@ -47,7 +47,7 @@ Clicking it opens a small window from `beam web` (`/send`) with the page, the TV
 Both need the key (the `X-Beam-Token` header, or the remote's cookie from a page `beam web` serves), and answer `{"ok": true|false, "error": "...", "data": ...}`.
 
 - `GET /tvs`: the TVs set up, `{"tvs": [{"name", "kind", "current"}], "pinned": ""}` (`pinned` names the TV a `beam -t NAME web` is fixed to).
-- `POST /cast` with a JSON body `{"url": "https://...", "mode": "now"|"queue", "tv": "NAME", "start": 90}`. Only `url` is needed: an `http` or `https` link. `mode` defaults to `now` (`cast play`); `queue` is `cast add`. `tv` is a name from `beam tvs` (the current TV if left out). `start`, in seconds, is for YouTube links: it sets the link's `t=`, where `cast` starts it. A link in the query string (`/cast?url=...`) is refused.
+- `POST /cast` with a JSON body `{"url": "https://...", "mode": "now"|"queue", "tv": "NAME", "start": 90}`. Only `url` is needed: an `http` or `https` link. `mode` defaults to `now` (`cast play`); `queue` is `cast add`. `tv` is a name from `beam tvs` (the current TV if left out). `"all": true` instead of `tv` plays it on every TV at once (`cast play --all`: each TV of any make, a YouTube link in each TV's YouTube app where it has one); it plays now, so it can't go with `"mode": "queue"`, and a `beam web` pinned with `-t` refuses it. `all` must be `true` or `false`, and never comes with `tv`. `start`, in seconds, is for YouTube links: it sets the link's `t=`, where `cast` starts it. A link in the query string (`/cast?url=...`) is refused.
 
 From a script (bash; the key and the link stay off curl's command line, which other programs can read):
 

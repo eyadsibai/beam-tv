@@ -50,6 +50,7 @@ def load_cast():
 
 
 cast = load_cast()
+REAL_LOG = cast.log  # (the unit tests quiet it; the privacy test uses it as it is)
 assert cast.SOCK.startswith(_SANDBOX)
 
 
@@ -278,6 +279,11 @@ class BroadcastOnSimulators(unittest.TestCase):
         wait_for(lambda: all(avt(s)["state"] == "STOPPED" for s in self.sims.values()), 15, "all stopped")
         st = self.status()
         self.assertEqual(st["state"], "stopped")
+        # Play again after a stop: the broadcast starts again, on every TV
+        self.cast("resume")
+        self.wait_states({n: "playing" for n in playing})
+        self.cast("stop")
+        wait_for(lambda: all(avt(s)["state"] == "STOPPED" for s in self.sims.values()), 15, "all stopped again")
         # Neither the video's path nor its name went into the service's log or a command line it ran
         log = (pathlib.Path(SANDBOX_ENV["XDG_STATE_HOME"]) / "cast" / "daemon.log").read_text()
         self.assertNotIn("holiday", log)
@@ -498,6 +504,148 @@ class GroupPieces(unittest.TestCase):
         self.assertFalse([r for r in self.runs if r["tv"] == "den"])  # a DLNA TV has nothing to wake it
         self.assertEqual(g.overall(), ("playing", ""))
 
+    # ----- a TV still getting ready when the group is steered -----
+
+    def held(self, host):
+        """The TV at `host` answers discovery only once the returned event is set."""
+        gate, real = threading.Event(), cast.dlna.find_service.side_effect
+        self.addCleanup(gate.set)
+
+        def find(h, st):
+            if h == host:
+                gate.wait(20)
+            return real(h, st)
+        cast.dlna.find_service.side_effect = find
+        return gate
+
+    def plays_at(self, g, name, ctrl, secs):
+        self.positions[ctrl] = secs
+        wait_for(lambda: self.targets(g)[name].position == secs, 10, f"{name} at {secs}s")
+
+    def test_a_stop_reaches_a_tv_still_getting_ready_and_it_never_plays(self):
+        gate = self.held("10.0.0.9")
+        g = self.group(self.video, [("living", "lg", "10.0.0.2", "dlna"), ("den", "dlna", "10.0.0.9", "dlna")])
+        wait_for(lambda: self.targets(g)["living"].state == "playing", 15, "living playing")
+        g.stop()
+        gate.set()  # den answers now, after the stop
+        time.sleep(2)
+        den = self.targets(g)["den"]
+        self.assertEqual(den.state, "stopped")
+        self.assertEqual(self.dlna_uri("10.0.0.9"), [])
+        self.assertFalse([a for c, a, _ in self.soaps if "10.0.0.9" in c and a == "Play"])
+        self.assertEqual(g.overall(), ("stopped", ""))
+        self.assertEqual(g.intent, "stopped")
+        # Its stream is gone for good: a TV asking for it is told so, and no ffmpeg starts
+        ss = g.plans["dlna"]["shared"]
+        self.assertTrue(ss.killed)
+        self.assertIsNone(ss.attach("10.0.0.9"))
+        self.assertEqual(ss.runs, 0)
+
+    def test_a_pause_holds_a_tv_still_getting_ready_and_on_resume_it_joins_where_the_leader_is(self):
+        gate = self.held("10.0.0.9")
+        g = self.group(self.video, [("living", "lg", "10.0.0.2", "dlna"), ("den", "dlna", "10.0.0.9", "dlna")])
+        wait_for(lambda: self.targets(g)["living"].state == "playing", 15, "living playing")
+        self.plays_at(g, "living", "http://10.0.0.2:1/avt", 40)
+        g.pause()
+        gate.set()
+        den = self.targets(g)["den"]
+        wait_for(lambda: den.message.startswith("Waiting"), 10, "den waiting")
+        time.sleep(1.5)
+        self.assertEqual((den.state, self.dlna_uri("10.0.0.9")), ("connecting", []))  # held, not playing
+        g.resume()
+        wait_for(lambda: self.dlna_uri("10.0.0.9"), 10, "den loaded")
+        # Late: a conversion of its own from where living is, not the group's from the start
+        (uri,) = self.dlna_uri("10.0.0.9")
+        self.assertTrue(uri.endswith("/video.mkv?t=40"), uri)
+        self.assertNotIn(g.plans["dlna"]["token"], uri)
+        late = cast.MEDIA.shared_entry(uri.split("/")[4])
+        self.assertEqual((late["offset"], late["shared"], late["late"]), (40, None, True))
+
+    def test_a_late_tv_playing_a_file_seeks_to_the_leader(self):
+        src = os.path.join(self.tmp, "a.mp4")
+        pathlib.Path(src).write_bytes(b"x")
+        self.probe.return_value = {"format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2", "duration": "90"}, "streams": [
+            {"index": 0, "codec_type": "video", "codec_name": "h264", "pix_fmt": "yuv420p", "width": 640, "height": 360},
+            {"index": 1, "codec_type": "audio", "codec_name": "aac"}]}
+        gate = self.held("10.0.0.9")
+        g = self.group(src, [("living", "lg", "10.0.0.2", "dlna"), ("den", "dlna", "10.0.0.9", "dlna")])
+        wait_for(lambda: self.targets(g)["living"].state == "playing", 15, "living playing")
+        self.plays_at(g, "living", "http://10.0.0.2:1/avt", 40)
+        gate.set()
+        wait_for(lambda: [a for c, act, a in self.soaps if "10.0.0.9" in c and act == "Seek"], 15, "den seeking")
+        self.assertEqual([a["Target"] for c, act, a in self.soaps if "10.0.0.9" in c and act == "Seek"], ["0:00:40"])
+
+    def test_a_seek_while_a_tv_is_loading_reloads_it_with_the_new_stream(self):
+        gate, real = threading.Event(), cast.dlna.soap.side_effect
+        self.addCleanup(gate.set)
+
+        def soap(ctrl, service, action, args, timeout=10, soft=False):
+            if "10.0.0.9" in ctrl and action == "SetAVTransportURI" and not gate.is_set():
+                gate.wait(20)
+            return real(ctrl, service, action, args, timeout, soft)
+        cast.dlna.soap.side_effect = soap
+        g = self.group(self.video, [("living", "lg", "10.0.0.2", "dlna"), ("den", "dlna", "10.0.0.9", "dlna")])
+        wait_for(lambda: self.targets(g)["living"].state == "playing", 15, "living playing")
+        first = g.plans["dlna"]["token"]
+        seek = threading.Thread(target=g.seek, args=("40",), daemon=True)
+        seek.start()
+        time.sleep(1)
+        gate.set()
+        seek.join(30)
+        new = g.plans["dlna"]["token"]
+        self.assertNotEqual(new, first)
+        uris = self.dlna_uri("10.0.0.9")
+        self.assertIn(first, uris[0])  # the load under way when the seek came ...
+        self.assertTrue(uris[-1].endswith(f"/stream/{new}/video.mkv?t=40"), uris)  # ... then the new stream
+
+    # ----- a conversion that fails, and what the log says -----
+
+    def test_a_conversion_that_stops_partway_is_a_failure_and_the_position_is_kept(self):
+        g = self.group(self.video, [("living", "lg", "10.0.0.2", "dlna")])
+        living = self.targets(g)["living"]
+        wait_for(lambda: living.state == "playing", 15, "living playing")
+        self.plays_at(g, "living", "http://10.0.0.2:1/avt", 25)
+        g.tick()  # remembers where it is
+        self.assertTrue(cast.has_saved_position(self.video))
+        ss = g.plans["dlna"]["shared"]
+        with ss.cond:  # ffmpeg ended with an error, 25 s into 90
+            ss.done, ss.ok = True, False
+        cast.dlna.transport_state.return_value = "STOPPED"
+        wait_for(lambda: living.state == "error", 15, "living failed")
+        self.assertIn("conversion stopped partway", living.message)
+        self.assertEqual(g.tick()[0], "error")
+        self.assertTrue(cast.has_saved_position(self.video))  # not forgotten as if it had finished
+
+    def test_a_stream_read_to_the_end_finishes(self):
+        g = self.group(self.video, [("living", "lg", "10.0.0.2", "dlna")])
+        living = self.targets(g)["living"]
+        wait_for(lambda: living.state == "playing", 15, "living playing")
+        ss = g.plans["dlna"]["shared"]
+        with ss.cond:
+            ss.done, ss.ok = True, True
+            ss.finished.add("10.0.0.2")
+        cast.dlna.transport_state.return_value = "STOPPED"
+        wait_for(lambda: living.state == "finished", 15, "living finished")
+
+    def test_the_log_names_the_tv_and_the_failure_never_the_file_or_the_video(self):
+        secret = os.path.join(self.tmp, "holiday-secret.avi")
+        pathlib.Path(secret).write_bytes(b"x")
+        self.probe.side_effect = RuntimeError(f"ffprobe couldn't read {secret}")
+        self.resolve.side_effect = RuntimeError("yt-dlp: ERROR: [youtube] dQw4w9WgXcQ: Video unavailable")
+        err = io.StringIO()
+        with mock.patch.object(cast, "log", REAL_LOG), contextlib.redirect_stderr(err):
+            g = self.group(secret, [("living", "lg", "10.0.0.2", "dlna")])
+            wait_for(lambda: g.targets[0].state == "error", 15, "the file failing")
+            h = self.group("https://www.youtube.com/watch?v=dQw4w9WgXcQ", [("box", "dlna", "10.0.0.4", "dlna")],
+                           kind="url")
+            wait_for(lambda: h.targets[0].state == "error", 15, "the link failing")
+        logged = err.getvalue()
+        self.assertIn("broadcast: living (lg): error (RuntimeError)", logged)
+        self.assertIn("broadcast: box (dlna): error (RuntimeError)", logged)
+        for leak in ("holiday", "dQw4w9WgXcQ", "youtube.com"):
+            self.assertNotIn(leak, logged)
+        self.assertIn("holiday-secret", g.targets[0].message)  # the detail is in the status only
+
 
 class SharedStreamTests(unittest.TestCase):
     """One ffmpeg, read by several TVs."""
@@ -509,8 +657,8 @@ class SharedStreamTests(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
-    def stream(self, expect=()):
-        script = f"import sys; sys.stdout.buffer.write(bytes(range(256)) * {len(self.DATA) // 256})"
+    def stream(self, expect=(), script=None):
+        script = script or f"import sys; sys.stdout.buffer.write(bytes(range(256)) * {len(self.DATA) // 256})"
         p = mock.patch.object(cast.MEDIA, "ffmpeg", return_value=[sys.executable, "-c", script])
         p.start()
         self.addCleanup(p.stop)
@@ -558,6 +706,34 @@ class SharedStreamTests(unittest.TestCase):
             self.assertEqual(out.getvalue(), self.DATA)
             self.assertNotIn(stuck, ss.readers)
 
+    def test_a_paused_tv_isnt_stuck(self):
+        with mock.patch.object(cast, "BROADCAST_JOIN", 0), mock.patch.object(cast, "BROADCAST_WINDOW", 1 << 20), \
+                mock.patch.object(cast, "BROADCAST_STUCK", 0.5):
+            ss = self.stream()
+            ss.set_paused(True)
+            idle = ss.attach("10.0.0.9")  # paused: reads nothing
+            out = io.BytesIO()
+            t = self.reader(ss, "10.0.0.2", out)
+            time.sleep(2)
+            self.assertIn(idle, ss.readers)  # kept, however long the pause
+            self.assertTrue(t.is_alive())
+            ss.set_paused(False)  # resumed: it has BROADCAST_STUCK from now, and doesn't read
+            t.join(30)
+            self.assertEqual(out.getvalue(), self.DATA)
+            self.assertNotIn(idle, ss.readers)
+
+    def test_ffmpeg_failing_partway_isnt_the_end(self):
+        ss = self.stream(script="import sys; sys.stdout.buffer.write(b'x' * 100000); sys.exit(1)")
+        rid = ss.attach("10.0.0.2")
+        out = io.BytesIO()
+        self.assertFalse(ss.read(rid, out))
+        self.assertEqual(len(out.getvalue()), 100000)
+        self.assertFalse(ss.ok)
+        ok = self.stream()
+        rid = ok.attach("10.0.0.2")
+        self.assertTrue(ok.read(rid, io.BytesIO()))
+        self.assertTrue(ok.ok)
+
 
 class ClientTests(unittest.TestCase):
     """cast play's --to and --all, against a sandbox config."""
@@ -591,6 +767,15 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(members[-1]["via"], "chromecast")  # an Android TV with Chromecast built-in
         self.assertEqual([s["name"] for s in skipped], ["desk"])
         self.assertIn("skipping desk", err.getvalue())
+
+    def test_no_tvs_set_up(self):
+        empty = pathlib.Path(_SANDBOX) / "empty-config"
+        (empty / "beam").mkdir(parents=True, exist_ok=True)
+        (empty / "beam" / "config").write_text("")
+        for to, everyone in (("living", False), (None, True)):
+            with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(empty)}), self.assertRaises(SystemExit) as cm:
+                cast.broadcast_group(to, everyone)
+            self.assertEqual(cm.exception.code, "cast: no TVs are set up yet; run: beam setup")
 
     def test_a_group_status_lists_each_tv(self):
         out = io.StringIO()
