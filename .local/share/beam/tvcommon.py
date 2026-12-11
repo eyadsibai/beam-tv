@@ -1343,7 +1343,7 @@ def hide_search(text, query):
     own search ("ytsearch", "youtube:search"), and then links redacted. In that order: a search
     with a link in it would no longer match once the link is rewritten."""
     q = " ".join(str(query or "").split())
-    forms = {f.lower() for f in (q, urllib.parse.quote(q), urllib.parse.quote_plus(q)) if f}
+    forms = {f.lower() for f in (q, *search_encodings(q)) if f}
     out = []
     for line in (text or "").splitlines():
         low = " ".join(line.lower().split())
@@ -1353,25 +1353,38 @@ def hide_search(text, query):
     return "\n".join(out)
 
 
+def search_encodings(q):
+    """The search as a link would carry it: a space as + or %20, and / as %2F or kept
+    (the Go driver's searchEncodings makes the same)."""
+    plus = urllib.parse.quote_plus(q, safe="")
+    forms = {plus, plus.replace("+", "%20")}
+    return sorted(forms | {f.replace("%2F", "/") for f in forms})
+
+
 def name_no_search(text, query, name="the search"):
     """`text` (yt-dlp's error, to show) with every form of the search in it, as given (its words
-    with any spacing, any case) or URL-encoded, written "the search"."""
+    with any spacing, any case) or URL-encoded, written "the search": as a whole word (not next
+    to a letter or digit), so a search of one letter doesn't take it out of every word."""
     q = " ".join(str(query or "").split())
     if not q:
         return text
     forms = [r"\s+".join(map(re.escape, q.split()))]
-    forms += [re.escape(f) for f in {urllib.parse.quote(q), urllib.parse.quote_plus(q)} if f != q]
-    return re.sub("|".join(forms), lambda _: name, text, flags=re.IGNORECASE)
+    forms += [re.escape(f) for f in search_encodings(q) if f != q]
+    return re.sub(f"(?<![A-Za-z0-9])(?:{'|'.join(forms)})(?![A-Za-z0-9])", lambda _: name, text,
+                  flags=re.IGNORECASE)
 
 
-_SEARCH_MARK = "\x00S\x00"   # no space in it: a link it stands in stays one word
+# A word, so that a link it stands in stays one (a search of "https" makes the scheme the mark:
+# still a link). Any copy of it already in the text goes first.
+_SEARCH_MARK = "beamsearchmark0"
 
 
 def search_error(text, query):
     """yt-dlp's error, to show: the search and the links in it gone. The search first (one
     with a link in it no longer matches once the link is rewritten), as a mark with no space,
     so a link with the search in it (?search_query=cats&sp=...) is still rewritten whole."""
-    marked = name_no_search(str(text or "").replace("\x00", ""), query, _SEARCH_MARK)
+    text = re.sub(_SEARCH_MARK, "", str(text or ""), flags=re.IGNORECASE)
+    marked = name_no_search(text, query, _SEARCH_MARK)
     return redact_links(marked).replace(_SEARCH_MARK, "the search")
 
 

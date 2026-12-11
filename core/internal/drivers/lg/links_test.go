@@ -103,8 +103,13 @@ func TestSearchError(t *testing.T) {
 			"cats", "ERROR: no results for the search at the link"},
 		{"ERROR: no results for Cats https://example.test/?t=SeCrEt9",
 			"cats  https://example.test/?t=SeCrEt9", "ERROR: no results for the search"},
-		{"ERROR: no results for cats\x00S\x00 at https://x.test/?q=cats%20dogs&k=SeCrEt9",
-			"cats dogs", "ERROR: no results for catsS at the link"},
+		{"ERROR: no results for cats beamsearchmark0 at https://x.test/?q=cats%20dogs&k=SeCrEt9",
+			"cats dogs", "ERROR: no results for cats  at the link"},
+		{"ERROR: bad https://x.test/?token=SeCrEt9", "https", "ERROR: bad the link"},
+		{"ERROR: no results for a at https://x.test/?a=1&k=SeCrEt9", "a",
+			"ERROR: no results for the search at the link"},
+		{"q=a%2Fb%20c a/b+c a%2fb+C a/b\u00a0c", "a/b c", "q=the search the search the search the search"},
+		{"no results for cats dogs (catsdogs)", "cats dogs", "no results for the search (catsdogs)"},
 	} {
 		if got := searchError(c.err, c.query); got != c.want {
 			t.Errorf("searchError(%q, %q) = %q, want %q", c.err, c.query, got, c.want)

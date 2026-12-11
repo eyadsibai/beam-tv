@@ -116,6 +116,9 @@ sys.exit(1)
         self.fails("ytsearch", "cats https://example.test/?t=SeCrEt9",
                    err=b"lgtv: ERROR: no results for the search at the link\n")
         self.fails("ytsearch", "cats", err=b"lgtv: ERROR: no results for the search the link at the link\n")
+        # a search that is a link's scheme, and one of a single letter
+        self.fails("ytsearch", "https", err=b"lgtv: ERROR: no results for Cats the link at the link\n")
+        self.fails("ytsearch", "a", err=b"lgtv: ERROR: no results for Cats the link at the link\n")
 
     def test_search_needs_yt_dlp(self):
         self.fails("ytsearch", "cats", err=b"lgtv: YouTube search needs yt-dlp\n")

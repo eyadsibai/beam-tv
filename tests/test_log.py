@@ -9,7 +9,6 @@ import os
 import pathlib
 import re
 import select
-import shutil
 import signal
 import stat
 import subprocess
@@ -24,6 +23,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 BIN = ROOT / ".local" / "bin"
 SHARE = ROOT / ".local" / "share" / "beam"
 sys.path.insert(0, str(SHARE))
+sys.path.insert(0, str(ROOT / "tests" / "contract"))
+import lg_harness  # noqa: E402
 import tvcommon  # noqa: E402
 
 LINE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}[+-]\d{4} [a-z][a-z0-9-]* (DEBUG|INFO|WARN|ERROR) \[\d+\] .*$")
@@ -211,7 +212,7 @@ class BashBeamLogTests(Sandbox):
         decoy_dir, marker = self.home / "decoy", self.home / "decoy-ran"
         decoy_dir.mkdir()
         decoy = decoy_dir / "lgtv"
-        decoy.write_text(f"#!/bin/sh\ntouch {marker}\n")
+        decoy.write_text(f"#!/bin/sh\n: > {marker}\n")
         decoy.chmod(0o755)
         broken = self.home / "bin" / "lgtv"
         broken.write_text("#!/nonexistent/python\n")
@@ -267,7 +268,8 @@ class BashBeamLogTests(Sandbox):
     def test_stopping_beam_stops_the_tool(self):
         # The remote stops beam (TERM) to start a search afresh: the tool goes too
         started = self.home / "started"
-        self.stub("lgtv", f"import pathlib, time\npathlib.Path({str(started)!r}).touch()\ntime.sleep(30)\n")
+        self.stub("lgtv", f"import os, pathlib, time\npathlib.Path({str(started)!r}).write_text(str(os.getpid()))\n"
+                          "time.sleep(30)\n")
         p = subprocess.Popen([str(BIN / "beam"), "tv", "volume", "20"], env=self.env,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(100):
@@ -279,8 +281,9 @@ class BashBeamLogTests(Sandbox):
         self.assertEqual(p.wait(10), -15)
         self.assertLess(time.monotonic() - t, 5)
         self.assertIn("] tv volume: exit 143 in ", self.lines()[-1])
-        r = subprocess.run(["pgrep", "-f", str(self.home / "bin" / "lgtv")], capture_output=True, check=False)
-        self.assertEqual(r.stdout, b"")
+        # The tool is gone (no pgrep: a build sandbox, Nix's, hasn't one), and reaped
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(started.read_text()), 0)
 
     def test_beam_youtube_search_hands_over_and_writes_the_line(self):
         self.stub("yt-dlp", "import sys, json\nsys.stdin.read()\nprint(json.dumps({'entries': []}))\n")
@@ -347,10 +350,15 @@ class BashBeamLogTests(Sandbox):
         self.assertEqual(self.beam("tvs").returncode, 0)
 
 
-@unittest.skipUnless(shutil.which("uv"), "the Python lgtv runs with uv")
 class NoSecretReachesTheLog(Sandbox):
     """The main flows, with secrets in what they're given: none of it may reach the log, with
     DEBUG lines on too. The TV is on 127.0.0.1, where nothing answers."""
+
+    @classmethod
+    def setUpClass(cls):
+        # The Python lgtv has to start (uv, with what it needs, which a build sandbox such as
+        # Nix's hasn't): skipped if it can't, or failed under BEAM_CONTRACT_STRICT
+        lg_harness.python_lgtv()
 
     def test_links_searches_and_text_stay_out(self):
         self.config('BEAM_TV_living="lg 127.0.0.1"\n')
@@ -869,8 +877,13 @@ class MoreLogTests(Sandbox):
                  "cats", "ERROR: no results for the search at the link"),
                 ("ERROR: no results for Cats https://example.test/?t=SeCrEt9",
                  "cats  https://example.test/?t=SeCrEt9", "ERROR: no results for the search"),
-                ("ERROR: no results for cats\x00S\x00 at https://x.test/?q=cats%20dogs&k=SeCrEt9",
-                 "cats dogs", "ERROR: no results for catsS at the link")):
+                ("ERROR: no results for cats beamsearchmark0 at https://x.test/?q=cats%20dogs&k=SeCrEt9",
+                 "cats dogs", "ERROR: no results for cats  at the link"),
+                ("ERROR: bad https://x.test/?token=SeCrEt9", "https", "ERROR: bad the link"),
+                ("ERROR: no results for a at https://x.test/?a=1&k=SeCrEt9", "a",
+                 "ERROR: no results for the search at the link"),
+                ("q=a%2Fb%20c a/b+c a%2fb+C a/b\u00a0c", "a/b c", "q=the search the search the search the search"),
+                ("no results for cats dogs (catsdogs)", "cats dogs", "no results for the search (catsdogs)")):
             with self.subTest(err=err):
                 self.assertEqual(tvcommon.search_error(err, query), want)
 
@@ -1048,7 +1061,7 @@ class Supervisor(Sandbox):
         cwd = self.home / "here"
         cwd.mkdir()
         local = cwd / "onlyhere"
-        local.write_text(f"#!/bin/sh\ntouch {self.home / 'ran'}\n")
+        local.write_text(f"#!/bin/sh\n: > {self.home / 'ran'}\n")
         local.chmod(0o755)
         env = {**self.env, "PATH": "/usr/bin:/bin"}
         p = self.supervise("onlyhere", cwd=cwd, env=env, stderr=subprocess.PIPE)

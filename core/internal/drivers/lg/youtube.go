@@ -908,16 +908,19 @@ func printYoutubeSearch(query string, n int) error {
 	return nil
 }
 
-// searchMark stands in for the search while links are rewritten: no space in it, so a link
-// with the search in it stays one word.
-const searchMark = "\x00S\x00"
+// searchMark stands in for the search while links are rewritten: a word, so a link it stands
+// in stays one (a search of "https" makes the scheme the mark: still a link). Any copy of it
+// already in the text goes first.
+const searchMark = "beamsearchmark0"
+
+var searchMarkRe = regexp.MustCompile("(?i)" + searchMark)
 
 // searchError is yt-dlp's error, to show, with the search and the links in it gone
 // (tvcommon.search_error). The search first (one with a link in it no longer matches once the
 // link is rewritten), as a mark with no space, so a link with the search in it
 // (?search_query=cats&sp=...) is still rewritten whole.
 func searchError(text, query string) string {
-	marked := nameNoSearchAs(strings.ReplaceAll(text, "\x00", ""), query, searchMark)
+	marked := nameNoSearchAs(searchMarkRe.ReplaceAllLiteralString(text, ""), query, searchMark)
 	return strings.ReplaceAll(linkRe.ReplaceAllLiteralString(marked, "the link"), searchMark, "the search")
 }
 
@@ -927,6 +930,22 @@ func nameNoSearch(text, query string) string {
 	return nameNoSearchAs(text, query, "the search")
 }
 
+// searchEncodings is the search as a link would carry it: a space as + or %20, and / as %2F
+// or kept (tvcommon.search_encodings).
+func searchEncodings(q string) []string {
+	plus := url.QueryEscape(q)
+	forms := []string{plus, strings.ReplaceAll(plus, "+", "%20")}
+	for _, f := range forms[:2] {
+		forms = append(forms, strings.ReplaceAll(f, "%2F", "/"))
+	}
+	return forms
+}
+
+// spaceRe is Python's \s between the words: any space, NBSP and the like too
+const spaceRe = `[\s\p{Z}\x{85}]+`
+
+// nameNoSearchAs writes every form of the search as name, as a whole word (not next to a
+// letter or digit), so a search of one letter doesn't take it out of every word.
 func nameNoSearchAs(text, query, name string) string {
 	words := strings.Fields(query)
 	if len(words) == 0 {
@@ -936,12 +955,42 @@ func nameNoSearchAs(text, query, name string) string {
 		words[i] = regexp.QuoteMeta(w)
 	}
 	q := strings.Join(strings.Fields(query), " ")
-	forms := []string{strings.Join(words, `\s+`)}
-	plus := url.QueryEscape(q)
-	for _, f := range []string{strings.ReplaceAll(plus, "+", "%20"), plus} {
+	forms := []string{strings.Join(words, spaceRe)}
+	for _, f := range searchEncodings(q) {
 		if f != q {
 			forms = append(forms, regexp.QuoteMeta(f))
 		}
 	}
-	return regexp.MustCompile("(?i)"+strings.Join(forms, "|")).ReplaceAllLiteralString(text, name)
+	// Go's regexp has no lookaround: each form is tried in turn, as Python's alternation does,
+	// where the byte before isn't a letter or digit, and kept where the byte after isn't either
+	res := make([]*regexp.Regexp, len(forms))
+	for i, f := range forms {
+		res[i] = regexp.MustCompile("(?i)^(?:" + f + ")")
+	}
+	var out strings.Builder
+	last := 0
+	for i := 0; i < len(text); {
+		end := -1
+		if i == 0 || !isAlnum(text[i-1]) {
+			for _, re := range res {
+				if m := re.FindStringIndex(text[i:]); m != nil && (i+m[1] == len(text) || !isAlnum(text[i+m[1]])) {
+					end = i + m[1]
+					break
+				}
+			}
+		}
+		if end <= i {
+			i++
+			continue
+		}
+		out.WriteString(text[last:i])
+		out.WriteString(name)
+		last, i = end, end
+	}
+	out.WriteString(text[last:])
+	return out.String()
+}
+
+func isAlnum(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
