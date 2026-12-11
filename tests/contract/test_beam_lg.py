@@ -787,12 +787,14 @@ print(json.dumps({{"entries": [{{"id": "aaaaaaaaaaa", "title": "Rain", "channel"
         self.assertEqual((p.returncode, p.stdout), (0, b"youtube\n"))
         self.assertTrue(p.stderr.startswith(warn), p.stderr)
 
-    def test_a_scene_called_like_a_coming_command_is_warned_about(self):
+    def test_a_scene_called_like_a_new_command_is_warned_about(self):
+        # notify became a beam command (#123): a scene of that name is warned about, as any
         self.scene("notify", "vol 20\n")
         p = self.yt("scenes")
         self.assertEqual((p.returncode, p.stdout), (0, b"notify\n"))
-        self.assertIn(b"the scene 'notify' has the name of a coming beam command, which will run instead of it; "
-                      b"rename it: mv ", p.stderr)
+        self.assertIn(b"the scene 'notify' has the name of a beam command: 'beam notify' runs the command instead",
+                      p.stderr)
+        self.assertIn(b"rename it: mv ", p.stderr)
         self.assertTrue(p.stderr.rstrip().endswith(b"/notify-scene"), p.stderr)
 
 

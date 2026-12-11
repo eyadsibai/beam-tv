@@ -97,8 +97,8 @@ class DoctorTests(unittest.TestCase):
                       checks[("config", "scene youtube")]["detail"])
         self.assertIn("scenes/youtube-scene", checks[("config", "scene youtube")]["fix"])
         self.assertIn("so it runs instead", checks[("config", "scene web")]["detail"])
-        self.assertEqual(checks[("config", "scene notify")]["status"], doctor.WARN)
-        self.assertIn("becoming a beam command", checks[("config", "scene notify")]["detail"])
+        self.assertEqual(checks[("config", "scene notify")]["status"], doctor.WARN)   # a command since #123
+        self.assertIn("so it runs instead", checks[("config", "scene notify")]["detail"])
         self.assertNotIn(("config", "scene movie"), checks)
 
     def test_an_android_tv_on_other_ports(self):
