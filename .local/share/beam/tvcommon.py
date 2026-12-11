@@ -2046,8 +2046,50 @@ def _main(argv):
     return 0
 
 
+def supervise(argv):
+    """beam's last act (run_last, and the servers it starts): it becomes this, which runs the
+    tool and writes the command's line as the bash beam would have (BEAM_LOG_CMD), however the
+    tool ends: a tool that never started (its interpreter or uv couldn't) gets its line too.
+    A TERM or HUP for beam (the remote stopping a search to start afresh) goes on to the tool;
+    Ctrl-C reaches the tool from the terminal, and this ends as the tool did (by the signal
+    that ended it, or with its code)."""
+    import signal
+    import subprocess
+    cmd, start = os.environ.pop("BEAM_LOG_CMD", ""), os.environ.pop("BEAM_LOG_START", "")
+    quiet = os.environ.pop("BEAM_LOG_QUIET", "")
+    errfile = os.environ.get("BEAM_ERRFILE", "")   # the tool says why it failed there
+    signal.signal(signal.SIGINT, lambda *a: None)   # the tool's to act on (reset in the tool)
+    # The program bash would run, found on PATH once: a broken one (its interpreter gone) fails
+    # as such, never falling through to another of the same name further on PATH (as execvp does)
+    exe = argv[0] if "/" in argv[0] else shutil.which(argv[0]) or argv[0]
+    try:
+        child = subprocess.Popen([exe, *argv[1:]], executable=exe if "/" in exe else None)
+    except OSError as e:
+        child, code, err = None, 127 if isinstance(e, FileNotFoundError) else 126, f"can't run {argv[0]}: {e.strerror}"
+    if child:
+        def forward(sig, _frame):
+            with contextlib.suppress(OSError):
+                child.send_signal(sig)
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sig, forward)
+        rc = child.wait()
+        code = 128 - rc if rc < 0 else rc
+        err = ""
+        with contextlib.suppress(OSError):
+            with open(errfile, encoding="utf-8", errors="replace") as f:
+                err = f.readline().strip()
+        with contextlib.suppress(OSError):
+            os.unlink(errfile)
+    if cmd and CMD_RE.fullmatch(cmd):
+        _command_line(cmd, code, start, quiet, redact(err))
+    if child and child.returncode < 0:   # ended by a signal: so does beam, as bash would
+        sig = -child.returncode
+        signal.signal(sig, signal.SIG_DFL)
+        os.kill(os.getpid(), sig)
+    return code
+
+
 if __name__ == "__main__":
-    # beam became this (run_last: beam youtube search): it writes the command's line
-    if os.environ.get("BEAM_LOG_CMD"):
-        sys.exit(run_logged("settings", _main, sys.argv[1:]))
+    if sys.argv[1:2] == ["supervise"] and len(sys.argv) > 2:
+        sys.exit(supervise(sys.argv[2:]))
     sys.exit(_main(sys.argv[1:]))

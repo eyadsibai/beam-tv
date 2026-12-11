@@ -642,6 +642,10 @@ def make_handler(beam, token):
     class Handler(http.server.BaseHTTPRequestHandler):
         server_version = "beam-web"
         sys_version = ""
+        # An answer always has its status line and headers, even to a request too broken to
+        # say its version: older Pythons (3.12) answer an unsupported version (505) as HTTP/0.9,
+        # a bare body. Nothing that speaks HTTP/0.9 talks to beam web.
+        default_request_version = "HTTP/1.0"
         # A connection that sends nothing, or less than it said, is dropped after this
         # many seconds instead of holding a thread forever.
         timeout = 10

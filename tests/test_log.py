@@ -32,7 +32,11 @@ LINK = f"https://www.youtube.com/watch?v=dQw4w9WgXcQ&token={SECRET}"
 def sandbox_env(home):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("BEAM_", "LGTV_", "XDG_"))}
     env.update(HOME=str(home), XDG_CONFIG_HOME=str(home / "config"), XDG_STATE_HOME=str(home / "state"),
-               XDG_RUNTIME_DIR=str(home / "run"), BEAM_TV="", LGTV_HOST="", BEAM_NO_CORE="1",
+               XDG_RUNTIME_DIR=str(home / "run"), BEAM_TV="", BEAM_NO_CORE="1",
+               # Any TV a tool looks for is at a loopback address nothing listens on: never a
+               # blank one, which sends lgtv looking for a TV on the network (mDNS)
+               LGTV_HOST="127.0.0.9", SAMSUNGTV_HOST="127.0.0.9", ANDROIDTV_HOST="127.0.0.9",
+               CAST_HOST="127.0.0.9", BEAM_SONOS_HOST="127.0.0.9",
                PATH=f"{home / 'bin'}{os.pathsep}{BIN}{os.pathsep}{os.environ['PATH']}")
     return env
 
@@ -174,20 +178,68 @@ class BashBeamLogTests(Sandbox):
         self.assertRegex(line, r" beam ERROR \[\d+\] tv volume: exit 1 in \S+: the TV doesn't answer$")
         self.assertEqual(list((self.home / "state" / "beam").glob(".err.*")), [])
 
-    def test_beam_tv_hands_over_and_the_tool_writes_the_line(self):
-        # beam tv ... is beam's last act: it becomes the tool (run_last, exec), which writes the
-        # command's line as it ends, once, as beam would have
-        self.stub("lgtv", f"import os, sys; sys.path.insert(0, {str(SHARE)!r}); import tvcommon\n"
-                          "print('pid', os.getpid(), os.getppid())\n"
+    def test_beam_tv_hands_over_and_the_line_is_written(self):
+        # beam tv ... is beam's last act: beam becomes tvcommon's supervise, which runs the tool
+        # and writes the command's line once, as beam would have
+        self.stub("lgtv", f"import sys; sys.path.insert(0, {str(SHARE)!r}); import tvcommon\n"
                           "tvcommon.run_logged('lgtv', lambda: print('volume 20'))\n")
-        r = subprocess.run(["bash", "-c", f'"{BIN / "beam"}" tv volume 20 & echo "beam $!"; wait'],
-                           capture_output=True, text=True, timeout=120, env=self.env, check=False)
+        r = self.beam("tv", "volume", "20")
         self.assertEqual(r.returncode, 0, r.stderr)
-        beam_pid = r.stdout.split("beam ")[1].split()[0]
-        self.assertIn(f"pid {beam_pid} ", r.stdout)   # the same process: beam became lgtv
         (line,) = self.lines()
         self.assertRegex(line, r" beam INFO \[\d+\] tv volume: exit 0 in \d+\.\d\ds$")
         self.assertEqual(list((self.home / "state" / "beam").glob(".err.*")), [])
+
+    def test_a_tool_that_never_starts_still_gets_the_line(self):
+        # as when uv can't fetch what the tool needs (offline), or its Python is gone
+        p = self.home / "bin" / "lgtv"
+        p.write_text("#!/nonexistent/python\n")
+        p.chmod(0o755)
+        r = self.beam("tv", "youtube", LINK)
+        self.assertEqual(r.returncode, 127, r.stderr)
+        (line,) = self.lines()
+        self.assertRegex(line, r" beam ERROR \[\d+\] tv youtube: exit 127 in \S+: can't run ")
+        self.assertNotIn(SECRET, line)
+        p.write_text("#!/bin/sh\necho 'error: Failed to download pillow' >&2\nexit 1\n")
+        r = self.beam("tv", "volume", "20")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("] tv volume: exit 1 in ", self.lines()[-1])
+
+    def test_a_broken_tool_never_falls_through_to_another_on_path(self):
+        # The stub's interpreter is gone; a decoy lgtv later on PATH must never run instead
+        decoy_dir, marker = self.home / "decoy", self.home / "decoy-ran"
+        decoy_dir.mkdir()
+        decoy = decoy_dir / "lgtv"
+        decoy.write_text(f"#!/bin/sh\ntouch {marker}\n")
+        decoy.chmod(0o755)
+        broken = self.home / "bin" / "lgtv"
+        broken.write_text("#!/nonexistent/python\n")
+        broken.chmod(0o755)
+        path = f"{self.home / 'bin'}{os.pathsep}{decoy_dir}{os.pathsep}{self.env['PATH']}"
+        r = self.beam("tv", "volume", "20", PATH=path)
+        self.assertEqual(r.returncode, 127, r.stderr)
+        self.assertFalse(marker.exists(), "another lgtv on PATH ran")
+        self.assertRegex(self.lines()[-1], r" beam ERROR \[\d+\] tv volume: exit 127 in \S+: can't run ")
+        broken.unlink()   # with none before it, the decoy is the one run
+        self.assertEqual(self.beam("tv", "volume", "20", PATH=path).returncode, 0)
+        self.assertTrue(marker.exists())
+
+    def test_stopping_beam_stops_the_tool(self):
+        # The remote stops beam (TERM) to start a search afresh: the tool goes too
+        started = self.home / "started"
+        self.stub("lgtv", f"import pathlib, time\npathlib.Path({str(started)!r}).touch()\ntime.sleep(30)\n")
+        p = subprocess.Popen([str(BIN / "beam"), "tv", "volume", "20"], env=self.env,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(100):
+            if started.exists():
+                break
+            time.sleep(0.1)
+        t = time.monotonic()
+        p.terminate()
+        self.assertEqual(p.wait(10), -15)
+        self.assertLess(time.monotonic() - t, 5)
+        self.assertIn("] tv volume: exit 143 in ", self.lines()[-1])
+        r = subprocess.run(["pgrep", "-f", str(self.home / "bin" / "lgtv")], capture_output=True, check=False)
+        self.assertEqual(r.stdout, b"")
 
     def test_beam_youtube_search_hands_over_and_writes_the_line(self):
         self.stub("yt-dlp", "import sys, json\nsys.stdin.read()\nprint(json.dumps({'entries': []}))\n")

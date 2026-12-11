@@ -144,8 +144,8 @@ fi
 # from stdin, keys, tokens or MACs. The same rules as tvcommon.redact (Python), beamlog.Redact
 # (Go) and BeamLog.redact (Swift); tests/redact_corpus.json holds all four to them. DEBUG lines
 # too with BEAM_DEBUG=1 or BEAM_LOG_DEBUG=1 (beam logs --debug-on). The tools this runs say
-# why they failed in BEAM_ERRFILE; a tool beam becomes (exec) writes the line itself
-# (BEAM_LOG_CMD, tvcommon.run_logged).
+# why they failed in BEAM_ERRFILE; for a program run as beam's last act, what beam becomes
+# writes the line (exec_logged, tvcommon.supervise).
 LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/beam"
 BEAM_LOG="$LOG_DIR/beam.log"
 LOG_MAX="${BEAM_LOG_MAX:-1048576}"   # then it moves to beam.log.1 (one kept); BEAM_LOG_MAX for tests
@@ -398,12 +398,15 @@ log_handoff() {
   rm -f "$BEAM_ERRFILE" 2>/dev/null
   unset BEAM_ERRFILE
 }
-# Before beam becomes one of its Python tools (exec): the tool writes the command's line as
-# it ends, as log_exit would have (tvcommon.run_logged)
-log_exec() {
-  log_handoff
+# beam's last act: it becomes tvcommon's supervise, which runs the program and writes this
+# command's line however it ends, as log_exit would have (one that never starts too: uv or
+# its Python failing). A TERM or HUP for beam goes on to the program.
+exec_logged() {
+  trap - EXIT
+  rm -f "$BEAM_ERRFILE" 2>/dev/null
   [[ -z $log_verb ]] || export BEAM_LOG_CMD="$log_verb" BEAM_LOG_START="$log_start"
   if [[ -n $log_quiet ]]; then export BEAM_LOG_QUIET=1; fi
+  exec "$PYTHON" -B "$SHARE/tvcommon.py" supervise "$@"
 }
 
 # beam logs: the end of the log, followed with -f, or for one component or from a level up;
@@ -529,8 +532,7 @@ fi
 # (this beam, by its path: an AI app's PATH may not have it) and reports what that says.
 if [[ ${1:-} == mcp ]]; then
   shift
-  log_exec
-  exec "$PYTHON" -B "$SHARE/mcp.py" --beam "$(readlink -f "$0")" --tv "$want_tv" --sonos "$want_sonos" "$@"
+  exec_logged "$PYTHON" -B "$SHARE/mcp.py" --beam "$(readlink -f "$0")" --tv "$want_tv" --sonos "$want_sonos" "$@"
 fi
 
 # set -a exports what the files set (DLNA_PORT, CAST_HWENC, TV_SCREEN_*, ...) to cast, tv-screen
@@ -708,13 +710,12 @@ sleep_timer() {
 
 usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; }
 
-# A TV tool run as beam's last act is exec'd, so stopping beam (as the remote does to start a
-# search afresh) stops the tool too, not only bash. In a scene, which goes on to its next
-# line, it just runs.
+# A TV tool run as beam's last act is run by what beam becomes (exec_logged), so stopping beam
+# (as the remote does to start a search afresh) stops the tool too, not only bash. In a scene,
+# which goes on to its next line, it just runs.
 IN_SCENE=""
 run_last() {
-  # (log_exec: the tool writes this command's line as it ends, tvcommon.run_logged)
-  if [[ -z $IN_SCENE && $(type -t "$1") == file ]]; then log_exec; exec "$@"; fi
+  if [[ -z $IN_SCENE && $(type -t "$1") == file ]]; then exec_logged "$@"; fi
   "$@"
 }
 
@@ -1434,11 +1435,9 @@ main() {
              else youtube "$@"; fi ;;
     firewall) [[ ${1:-add} == @(add|remove) ]] || die "usage: beam firewall [remove]"; firewall "${1:-add}" ;;
     mpris)   [[ $OSTYPE == linux* ]] || die "beam mpris needs Linux (MPRIS is a D-Bus interface)"
-             log_exec
-             exec uv run -q --script "$SHARE/mpris.py" "$@" ;;
+             exec_logged uv run -q --script "$SHARE/mpris.py" "$@" ;;
     menu)    if [[ ${1:-} == print ]]; then menu_rows; else cmd_menu "$@"; fi ;;
-    web)     log_exec
-             exec "$PYTHON" -B "$SHARE/web.py" --tv "$want_tv" --sonos "$want_sonos" "$@" ;;
+    web)     exec_logged "$PYTHON" -B "$SHARE/web.py" --tv "$want_tv" --sonos "$want_sonos" "$@" ;;
     *)       [[ -f $SCENES/$cmd ]] || die "unknown command or scene '$cmd' (beam --help, beam scenes)"
              run_scene "$cmd" ;;
   esac
