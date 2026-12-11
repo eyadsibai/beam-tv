@@ -32,11 +32,11 @@ func TestSplitKeys(t *testing.T) {
 		{"\x1b[1;2", true, nil, "\x1b[1;2"},            // and in a Shift+arrow
 		{"\x1b[1;2C", true, []string{"\x1b[1;2C"}, ""}, // Shift+arrow
 		{"\x1b[5~\x1b[6~", true, []string{"\x1b[5~", "\x1b[6~"}, ""},
-		{"\x1bOA", true, []string{"\x1b[A"}, ""},     // an arrow in application mode
-		{"\x1bc", true, []string{"\x1bc"}, ""},       // Alt+c: one key, not Escape then c
-		{"\x1bq", true, []string{"\x1bq"}, ""},       // Alt+q doesn't quit
-		{"\x1b\x7f", true, []string{"\x1b\x7f"}, ""}, // Alt+Backspace
-		{"\x1b\xc3", true, nil, "\x1b\xc3"},          // Alt+é, cut in two
+		{"\x1bOA", true, []string{"\x1b[A"}, ""},         // an arrow in application mode
+		{"\x1bc", true, []string{"\x1bc"}, ""},           // Alt+c: one key, not Escape then c
+		{"\x1bq", true, []string{"\x1bq"}, ""},           // Alt+q doesn't quit
+		{"\x1b\x7f", true, []string{"\x1b", "\x7f"}, ""}, // Escape, then Backspace: not swallowed
+		{"\x1b\xc3", true, nil, "\x1b\xc3"},              // Alt+é, cut in two
 		{"\x1b\xc3\xa9", true, []string{"\x1bé"}, ""},
 		{"\x1b\x1b[D", true, []string{"\x1b", "\x1b[D"}, ""},
 		{"\x1b[\x03", true, []string{"\x03"}, ""}, // a broken sequence is dropped
@@ -80,6 +80,7 @@ func TestKeyReaderAcrossReads(t *testing.T) {
 		{[]string{"\x1b\x03"}, []string{"\x1b", "\x03"}}, // never swallowed, even in one read
 		{[]string{"\x1b\x04"}, []string{"\x1b", "\x04"}},
 		{[]string{"\x1b\r"}, []string{"\x1b", "\r"}},
+		{[]string{"\x1b\x7f"}, []string{"\x1b", "\x7f"}}, // Escape, then Backspace, in one read
 	} {
 		var k keyReader
 		var got []string
@@ -109,7 +110,7 @@ func TestWaitFor(t *testing.T) {
 }
 
 // Alt+key does nothing: not Escape and then the key (Alt+q mustn't quit, Alt+h press
-// HOME, or Alt+Backspace leave typing).
+// HOME, or Alt+é leave typing).
 func TestAltKeysDoNothing(t *testing.T) {
 	r, pointer, ssap := fakeRemote(t)
 	keys, _ := splitKeys([]byte("\x1bq\x1bh\x1bc"), false)
@@ -117,7 +118,7 @@ func TestAltKeysDoNothing(t *testing.T) {
 		t.Fatal(quit, err, r.mouse)
 	}
 	r.typing = true
-	keys, _ = splitKeys([]byte("\x1b\x7f"), false)
+	keys, _ = splitKeys([]byte("\x1bé"), false)
 	if quit, err := r.keys(keys); quit || err != nil || !r.typing {
 		t.Fatal(quit, err, r.typing)
 	}

@@ -231,17 +231,29 @@ class PipeHandedBack(PipeCase):
         self.assertEqual(self.home.lgtv_runs(), ["pipe"])
 
 
+def settings(fd):
+    """A terminal's settings, as a test compares them. PENDIN is left out: the BSD kernels
+    (macOS) set it themselves whenever a terminal goes back to canonical mode, to say input
+    is pending; it's the terminal's state, not a setting a program changes or restores."""
+    attrs = termios.tcgetattr(fd)
+    attrs[3] &= ~termios.PENDIN
+    return attrs
+
+
 class Terminal:
-    """beam remote in a pseudo-terminal: what it writes there, collected as it comes."""
+    """beam remote in a pseudo-terminal: what it writes there, collected as it comes. The
+    remote runs in a process group of its own (a test's Ctrl-C goes to the group), but not
+    a session of its own: on macOS a session leader's exit revokes its controlling
+    terminal, and the test couldn't read the terminal's settings after it."""
 
     def __init__(self, case, *args, impl=None):
         env = dict(case.home.env)
         if (impl or ("go" if GO else "python")) == "python":
             env["BEAM_NO_CORE"] = "1"
         self.master, self.slave = pty.openpty()
-        self.before = termios.tcgetattr(self.slave)
+        self.before = settings(self.slave)
         self.p = subprocess.Popen([str(case.home.beam_path), *args, "remote"], stdin=self.slave, stdout=self.slave,
-                                  stderr=subprocess.PIPE, env=env, cwd=case.home.root, start_new_session=True)
+                                  stderr=subprocess.PIPE, env=env, cwd=case.home.root, process_group=0)
         self.out = bytearray()
         self.reader = threading.Thread(target=self.read, daemon=True)
         self.reader.start()
@@ -316,7 +328,7 @@ class Remote(BeamTestCase):
         self.assertEqual(s["pointer"], [{"type": "move", "dx": "0", "dy": "0", "down": "0"},
                                         {"type": "move", "dx": "30", "dy": "0", "down": "0"}, {"type": "click"}])
         self.assertIn(b"remote: arrows move", term.out)
-        self.assertEqual(termios.tcgetattr(term.slave), term.before, "the terminal wasn't put back")
+        self.assertEqual(settings(term.slave), term.before, "the terminal wasn't put back")
         if GO:
             self.assertEqual(self.home.lgtv_runs(), [], "beam remote ran the Python lgtv")
 
@@ -369,9 +381,12 @@ class Remote(BeamTestCase):
         lg.wait_for(lambda: self.sim.state()["keys"][-1:] == ["RIGHT"], what="an arrow over two reads")
         term.write(b"c")
         term.wait_for(b"mouse  (arrows move", "mouse mode")
-        term.write(b"\x1b")
+        # Shift+Down, cut inside the sequence: a move, not the end of mouse mode. (A cut
+        # right after its Escape is a race with the Escape key's wait, however short the gap,
+        # on a slow machine; core/internal/drivers/lg's TestKeyReaderAcrossReads has it.)
+        term.write(b"\x1b[1;")
         time.sleep(0.02)
-        term.write(b"[1;2B")   # Shift+Down, cut after its Escape: a move, not the end of mouse mode
+        term.write(b"2B")
         lg.wait_for(lambda: {"type": "move", "dx": "0", "dy": "120", "down": "0"} in self.sim.state()["pointer"],
                     what="a fast move")
         seen = len(term.out)
@@ -390,16 +405,16 @@ class Remote(BeamTestCase):
         self.sim.set(power="off")
         self.assertEqual(term.p.wait(15), 1)
         self.assertEqual(term.p.stderr.read(), LOST)
-        self.assertEqual(termios.tcgetattr(term.slave), term.before, "the terminal wasn't put back")
+        self.assertEqual(settings(term.slave), term.before, "the terminal wasn't put back")
 
     def test_sigterm_puts_the_terminal_back(self):
         self.go_only()
         term = Terminal(self)
         term.wait_for("🎮 remote keys".encode(), "the remote's prompt")
-        self.assertNotEqual(termios.tcgetattr(term.slave), term.before, "raw mode")
+        self.assertNotEqual(settings(term.slave), term.before, "raw mode")
         term.p.terminate()
         self.assertEqual(term.p.wait(15), 130)
-        self.assertEqual(termios.tcgetattr(term.slave), term.before, "the terminal wasn't put back")
+        self.assertEqual(settings(term.slave), term.before, "the terminal wasn't put back")
 
 
 def tearDownModule():

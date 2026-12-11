@@ -99,7 +99,7 @@ func nextKey(b []byte, more bool) (key string, n int) {
 		case 0x1b: // Escape, then another key that starts with one
 			return "\x1b", 1
 		default:
-			if b[1] < 0x20 { // Escape, then a control key (Ctrl-C, Enter, Tab...): never swallowed
+			if b[1] < 0x20 || b[1] == 0x7f { // Escape, then a control key (Ctrl-C, Enter, Tab, Backspace): never swallowed
 				return "\x1b", 1
 			}
 			// Alt+key: Escape and a key that came with it in the same read
