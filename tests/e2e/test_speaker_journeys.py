@@ -106,6 +106,10 @@ class SpeakerJourneys:
             st = self.tv.state()
             return {"volume": st["volume"], "muted": st["muted"]}
         s = self.tv.sim.state()
+        # and beam status, as a real TV's state() reads it: the harness's own look, which
+        # mustn't show up as a run of beam-core in core_runs() (handed_back checks those)
+        st = self.inst.status()
+        self.assertEqual((st["volume"], st["muted"]), (s["volume"], s["muted"]))
         return {"volume": s["volume"], "muted": s["muted"]}
 
     def tv_untouched(self):

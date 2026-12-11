@@ -272,11 +272,13 @@ class Install:
         shutil.copy2(BIN / "beam", self.beam_path)
         os.utime(self.beam_path, (0, 0))   # beam runs a beam-core only if it's not older than beam
         # beam-core notes each run, so a test can tell the Go beam was asked (and, with what
-        # it doesn't have, handed the command back to the bash beam)
+        # it doesn't have, handed the command back to the bash beam); not the harness's own
+        # status checks (BEAM_E2E_HARNESS=1, from status()), which a journey never ran
         self.core_log = self.root / "core-runs"
         if beam_core():
             core = self.bin_dir / "beam-core"
-            core.write_text(f'#!/bin/sh\necho "$*" >> "{self.core_log}"\nexec "{beam_core()}" "$@"\n')
+            core.write_text(f'#!/bin/sh\n[ -n "$BEAM_E2E_HARNESS" ] || echo "$*" >> "{self.core_log}"\n'
+                            f'exec "{beam_core()}" "$@"\n')
             core.chmod(0o755)
         for tool in ("cast", "dlna"):
             (self.bin_dir / tool).symlink_to(BIN / tool)
@@ -357,8 +359,9 @@ class Install:
             return []
 
     def status(self, impl="go"):
-        """beam status --json's TV, or fails."""
-        p = self.run("status", "--json", impl=impl)
+        """beam status --json's TV, or fails. Not noted in core_runs(): it's the harness's look
+        at the TV (a real TV's state(), and the restore's), not a step of the journey."""
+        p = self.run("status", "--json", impl=impl, env={"BEAM_E2E_HARNESS": "1"})
         if p.returncode:
             raise AssertionError(f"beam status --json: {p.returncode} {p.stderr}")
         return json.loads(p.stdout)["tv"]
@@ -642,7 +645,7 @@ class RealTarget:
             return
         # Each on its own, whatever they are now (setting what's already there changes nothing),
         # so a volume that fails still leaves mute put back.
-        for what, args in (("its volume", ("volume", s["volume"])), ("mute", ("mute", "on" if s["muted"] else "off"))):
+        for what, args in (("volume", ("volume", s["volume"])), ("mute", ("mute", "on" if s["muted"] else "off"))):
             try:
                 self.sonos(*args)
             except Exception as e:   # noqa: BLE001 - say so, rather than lose it
@@ -748,10 +751,17 @@ class RealTarget:
 
     def restore_some(self):
         """Volume, mute and what's on screen (and the speaker's volume and mute): after each
-        test, so one test's changes don't pile up into the next."""
-        if not self.restored:
+        test, so one test's changes don't pile up into the next. The speaker last, so the
+        TV's restore can't leave it changed."""
+        if self.restored:
+            return
+        try:
+            self.restore_some_tv()
+        finally:
             self.restore_speaker()
-        if not self.saved or self.restored:
+
+    def restore_some_tv(self):
+        if not self.saved:
             return
         failed = []
         try:
@@ -765,9 +775,23 @@ class RealTarget:
         if failed:
             print("e2e: after the test, couldn't put back: " + "; ".join(failed), file=sys.stderr, flush=True)
 
+    def unlink_speaker(self):
+        """The scratch config without the TV's speaker link, if a test left it linked (a
+        signal mid-journey): beam vol and mute then go to the TV, not the speaker."""
+        try:
+            linked = " sonos=" in self.inst.config.read_text()
+        except OSError:
+            linked = True
+        if linked:
+            self.write_config()
+
     def put_back(self, s):
-        """App, volume and mute, each on its own; the steps that failed."""
+        """App, volume and mute, each on its own, to the TV itself; the steps that failed."""
         failed = []
+        try:
+            self.unlink_speaker()
+        except Exception as e:   # noqa: BLE001 - without it, the volume and mute could reach the speaker
+            return [f"unlinking the speaker, so the TV's volume and mute weren't put back: {e!r}"]
         for what, fn in (("what was on screen", lambda: s["app"] and (self.tv() or {}).get("app") != s["app"]
                           and self.open(s["app"])),
                          ("the volume", lambda: s["volume"] is not None and self.step("the volume", "vol", s["volume"])),
@@ -798,9 +822,17 @@ class RealTarget:
             if self.restored or not (self.saved or self.saved_speaker):
                 return
             self.restored = True
-        if self.saved_speaker:
-            self.restore_speaker()
-            print(f"e2e: put the speaker {self.speaker_name} back: {self.saved_speaker}", file=sys.stderr, flush=True)
+        # The speaker last, whatever happens to the TV's restore: what that does (beam vol and
+        # mute) mustn't be what the speaker is left at
+        try:
+            self.restore_tv()
+        finally:
+            if self.saved_speaker:
+                self.restore_speaker()
+                print(f"e2e: put the speaker {self.speaker_name} back: {self.saved_speaker}", file=sys.stderr, flush=True)
+
+    def restore_tv(self):
+        """All of the TV's saved state, at the end (restore() runs it once)."""
         s = self.saved
         if not s:
             return
