@@ -3,7 +3,8 @@
 // which runs it for the commands it has and takes back the rest:
 //
 //	beam status [--json], beam on, beam off, beam vol [N|up|down], beam mute, beam unmute
-//	(and beam tv on, beam tv off), on an LG TV with no speaker linked
+//	(and beam tv on, beam tv off), beam pipe and beam remote, on an LG TV with no
+//	speaker linked
 //
 // Anything else (another kind of TV, a linked speaker, a sleep timer, a command that
 // isn't here yet, settings it can't read) goes back to the bash beam unchanged: Go hands
@@ -33,8 +34,8 @@ import (
 // it), so a word that's one of them is never taken for a TV's name.
 var bashCommands = []string{"", "-h", "--help", "help", "setup", "discover", "tvs", "speakers", "scenes",
 	"use", "link", "forget", "status", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
-	"cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
-	"mpris", "menu", "web", "doctor", "mcp", "logs", "log"}
+	"pipe", "remote", "cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
+	"mpris", "menu", "web", "doctor", "mcp", "youtube", "logs", "log"}
 
 func isBashCommand(word string) bool {
 	for _, c := range bashCommands {
@@ -163,6 +164,8 @@ const (
 	opVol
 	opMute
 	opUnmute
+	opPipe
+	opRemote
 )
 
 // sleepTimer says whether off's arguments set or cancel a sleep timer (the bash beam's).
@@ -201,6 +204,10 @@ func parse(words []string) (op, []string) {
 		return opMute, args
 	case "unmute":
 		return opUnmute, args
+	case "pipe":
+		return opPipe, args
+	case "remote":
+		return opRemote, args
 	}
 	return opNone, nil
 }
@@ -297,6 +304,10 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		return c.mute(ctx, true)
 	case opUnmute:
 		return c.mute(ctx, false)
+	case opPipe:
+		return c.pipe(ctx)
+	case opRemote:
+		return c.remote(ctx)
 	}
 	return b.declined()
 }

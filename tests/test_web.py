@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 import shutil
 import socket
 import stat
@@ -82,6 +83,7 @@ class ActionTests(unittest.TestCase):
             ("type", {"text": "dune", "enter": True}, ["beam", "tv", "type", "--enter", "--stdin"]),
             ("type", {"text": "-x"}, ["beam", "tv", "type", "--stdin"]),
             ("youtube", {"id": "dQw4w9WgXcQ"}, ["beam", "tv", "youtube", "--stdin"]),
+            ("tvsearch", {"q": "rain"}, ["beam", "youtube", "search", "--on-tv", "--stdin"]),
             ("link", {"url": "https://example.com/v"}, ["beam", "cast", "--stdin"]),
             ("cast", {"cmd": "next"}, ["cast", "next"]),
             ("use", {"tv": "bedroom"}, ["beam", "use", "bedroom"]),
@@ -97,6 +99,7 @@ class ActionTests(unittest.TestCase):
         # Any program on the computer can read a command line; a link may carry a token.
         cases = [("link", {"url": "https://example.com/v?token=s3cret"}, "https://example.com/v?token=s3cret\n"),
                  ("search", {"q": "s3cret search"}, "s3cret search\n"),
+                 ("tvsearch", {"q": "s3cret search"}, "s3cret search\n"),
                  ("youtube", {"id": "dQw4w9WgXcQ"}, "dQw4w9WgXcQ\n"),
                  ("type", {"text": "s3cret words"}, "s3cret words\n")]
         for action, body, sent in cases:
@@ -189,6 +192,13 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(self.last(), ["beam", "tv", "youtube", "--stdin"])
         self.assertFalse(any("ytsearch" in c for c in self.run.calls))
 
+    def test_a_link_searched_for_on_the_tv_plays(self):
+        # A link isn't words for the TV's YouTube search: it plays, as Play link would
+        ok, _, _ = self.beam.act("tvsearch", {"q": "https://youtu.be/dQw4w9WgXcQ"})
+        self.assertTrue(ok)
+        self.assertEqual(self.last(), ["beam", "tv", "youtube", "--stdin"])
+        self.assertFalse(any("--on-tv" in c for c in self.run.calls))
+
     def test_the_page_plays_a_link_from_either_button(self):
         page = (ROOT / ".local" / "share" / "beam" / "web.html").read_text()
         search = page[page.index("async function search()"):]
@@ -198,6 +208,10 @@ class ActionTests(unittest.TestCase):
         self.assertIn("if (isLink(text)) { castLink(); return; }", type_text[:type_text.index("\n}")])
         # The Type button hides for a link; the toasts follow what the link does on this TV
         self.assertIn("$(\"do-type\").hidden = !canType || link;", page)
+        # Search on TV hides for a link too, and plays one if it gets it
+        self.assertIn("$(\"do-tvsearch\").hidden = !canTvSearch || link;", page)
+        tv_search = page[page.index("async function searchOnTv()"):]
+        self.assertIn("if (isLink(q)) { castLink(); return; }", tv_search[:tv_search.index("\n}")])
         cast_link = page[page.index("async function castLink()"):]
         cast_link = cast_link[:cast_link.index("\n}")]
         self.assertIn('if (linkKind(url) !== "youtubeNoVideo") toast(', cast_link)
@@ -213,7 +227,7 @@ class ActionTests(unittest.TestCase):
             ("volume", {"step": 50}), ("volume", {"mute": "1"}),
             ("app", {"app": "prime video"}), ("app", {"app": "netflix; rm"}), ("app", {"app": ""}),
             ("type", {"text": ""}), ("type", {"text": "a\nb"}), ("type", {"text": "x" * 301}), ("type", {"text": 5}),
-            ("search", {"q": "a\x1b"}),
+            ("search", {"q": "a\x1b"}), ("tvsearch", {"q": "a\x1b"}), ("tvsearch", {"q": ""}),
             ("youtube", {"id": "not-an-id"}), ("youtube", {"id": "--help"}),
             ("link", {"url": "file:///etc/passwd"}), ("link", {"url": "https://a b"}), ("link", {"url": "-x"}),
             ("cast", {"cmd": "play"}), ("cast", {"cmd": "quit"}),
@@ -333,6 +347,20 @@ class ActionTests(unittest.TestCase):
         s = self.beam.status()
         self.assertIn("error", s)
         self.assertEqual(s["cast"], {"state": "idle"})
+
+    def test_search_on_the_tv_says_how_it_went(self):
+        # lgtv's last line: shown, the viewer left YouTube, or the TV didn't say
+        for said, outcome in (("the results are on the TV: pick one with the arrows", "shown"),
+                              ("you left YouTube on the TV, so the search wasn't sent again", "left"),
+                              ("asked the TV's YouTube app to search; the TV didn't say what's on screen, "
+                               "so check it", "unsure")):
+            with self.subTest(outcome=outcome), mock.patch.object(self.beam, "beam", return_value=(True, said)):
+                self.assertEqual(self.beam.act("tvsearch", {"q": "rain"}), (True, "", {"outcome": outcome}))
+        with mock.patch.object(self.beam, "beam", return_value=(False, "lgtv: the TV doesn't answer")):
+            self.assertEqual(self.beam.act("tvsearch", {"q": "rain"}), (False, "lgtv: the TV doesn't answer", None))
+
+    def test_scenes_named_like_commands_are_tvcommons_command_words(self):
+        self.assertIs(web.BUILTINS, web.tvcommon.COMMAND_WORDS)
 
     def test_search_keeps_only_videos(self):
         lines = "\n".join([json.dumps({"id": "dQw4w9WgXcQ", "title": "a", "channel": "c", "duration": 212}),
@@ -810,6 +838,16 @@ console.log(JSON.stringify([same, box.n, box.kids]));
 """
         out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
         self.assertEqual(json.loads(out), [1, 2, ["a", "b"]])
+
+
+class BuiltinsTests(unittest.TestCase):
+    def test_builtins_are_the_bash_beams_commands(self):
+        # A scene named like a command can't be run (beam runs the command), so web must
+        # refuse every word the bash beam's is_command takes (but the help flags, which
+        # can't name a scene anyway)
+        src = (ROOT / ".local" / "bin" / "beam").read_text(encoding="utf-8")
+        words = re.search(r"^is_command\(\) {\n  \[\[ \$1 == @\(([^)]*)\) \]\]", src, re.M).group(1).split("|")
+        self.assertEqual(web.BUILTINS - {"-h", "--help"}, set(words) - {"", "-h", "--help"})
 
 
 if __name__ == "__main__":

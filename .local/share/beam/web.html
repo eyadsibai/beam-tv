@@ -159,6 +159,7 @@ header p{margin:2px 0 0;font-size:.85rem;color:var(--dim);white-space:nowrap;ove
     <div class="type-acts">
       <button type="button" id="do-type">Type</button>
       <button type="button" id="do-search">Search YouTube</button>
+      <button type="button" id="do-tvsearch" hidden title="The TV's YouTube app shows the results, to pick with the arrows">Search on TV</button>
       <button type="button" id="do-link" hidden>Play link</button>
       <button type="button" id="do-link-all" hidden>On all TVs</button>
     </div>
@@ -296,6 +297,7 @@ function render(s) {
   const kind = tv.backend || "";
   $("do-search").hidden = !(kind === "lg" || kind === "androidtv");
   canType = kind === "lg" || kind === "androidtv";
+  canTvSearch = kind === "lg";   // only LG's YouTube app takes a search
   syncTextButtons();
   // HDMI-CEC: keys, power and volume; no apps, typing or casting
   $("apps-card").hidden = kind === "cec";
@@ -369,13 +371,15 @@ const isLink = (t) => linkKind(t) !== "";
 const tvKind = () => (state && state.tv && state.tv.backend) || "";
 const opensApp = (t) => linkKind(t) === "youtube" && !["dlna", "cec"].includes(tvKind());
 // A link is never typed into the TV (it would land in its search history): Play link instead
-let canType = false;
+// nor searched for on the TV (a link isn't words to search: it plays)
+let canType = false, canTvSearch = false;
 function syncTextButtons() {
   const link = isLink($("text").value);
   $("do-link").hidden = !link;
   // A broadcast: two TVs or more that can take a video, on a page not pinned to one
   $("do-link-all").hidden = !link || tvCount < 2 || !!(state && state.pinned);
   $("do-type").hidden = !canType || link;
+  $("do-tvsearch").hidden = !canTvSearch || link;
 }
 $("text").addEventListener("input", syncTextButtons);
 async function typeText(enter) {
@@ -430,6 +434,23 @@ async function search() {
   }));
 }
 $("do-search").addEventListener("click", search);
+async function searchOnTv() {
+  const q = $("text").value.trim();
+  if (!q) return;
+  if (isLink(q)) { castLink(); return; }   // a pasted link plays, as from every box
+  toast("Searching on the TV…");
+  const j = await act("tvsearch", { q }, false);
+  if (j) {
+    $("text").value = "";
+    syncTextButtons();
+    $("results").hidden = true;
+    const outcome = (j.data && j.data.outcome) || "shown";
+    toast(outcome === "left" ? "You left YouTube on the TV, so the search wasn't sent" :
+      outcome === "unsure" ? "Asked YouTube on the TV to search; check the TV" :
+      "The results are on the TV: pick one with the arrows");
+  }
+}
+$("do-tvsearch").addEventListener("click", searchOnTv);
 
 document.addEventListener("visibilitychange", poll);
 poll();

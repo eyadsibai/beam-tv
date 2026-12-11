@@ -11,6 +11,7 @@ Run as a script, it is the settings helper the shell tools use:
   tvcommon.py add-speaker NAME KIND HOST | add-sonos NAME HOST
   tvcommon.py link TV SPEAKER|none | use TV | forget TV
   tvcommon.py set KEY VALUE | unset KEY | get KEY | slug TEXT [DEFAULT] | migrate
+  tvcommon.py ytsearch --stdin                 search YouTube (the search on stdin): JSON lines
 """
 import contextlib
 import fcntl
@@ -91,6 +92,16 @@ def speaker_address(want):
             return kind, host
         raise LookupError(f"not a host name or IP address: {host!r}")
     return (None, want) if SPEAKER_RE.fullmatch(want or "") else None
+
+
+# beam's own command words (its is_command): a scene called one of them can't be run by its
+# name, since the command wins. SOON_COMMAND_WORDS are on their way to being commands.
+COMMAND_WORDS = frozenset({
+    "-h", "--help", "help", "setup", "discover", "tvs", "speakers", "scenes", "use", "link", "forget", "status",
+    "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute", "pipe", "remote", "cast", "seek", "videos", "library",
+    "gui", "screen", "headless", "devmode", "wait-tv", "firewall", "mpris", "menu", "web", "doctor", "mcp",
+    "youtube", "logs", "log"})
+SOON_COMMAND_WORDS = frozenset({"app", "close", "input", "key", "notify"})
 
 
 def config_dir():
@@ -1710,7 +1721,7 @@ _HOST_RE = re.compile(rf"(?<![\w.-])[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\
 # What beam web answers, the paths its log lines may name (web.py: every Beam.do_X is /api/X)
 WEB_ROUTES = frozenset(("/", "/tvs", "/send", "/manifest.webmanifest", "/icon.svg", "/cast", "/api/log",
                         *(f"/api/{a}" for a in ("app", "cast", "key", "link", "media", "power", "scene", "search",
-                                                 "sleep", "status", "type", "use", "volume", "youtube"))))
+                                                 "sleep", "status", "tvsearch", "type", "use", "volume", "youtube"))))
 _WEB_LINE = re.compile(r"^((?:GET|POST|HEAD|PUT|DELETE|OPTIONS|PATCH|-) (?:"
                        + "|".join(re.escape(r) for r in sorted(WEB_ROUTES, key=len, reverse=True))
                        + r"|\(a path\)|-) \d{3} in )")
@@ -2019,6 +2030,12 @@ def _main(argv):
                   "look it over, then attach it")
         elif cmd == "slug" and len(args) in (1, 2):
             print(slug(*args))
+        elif cmd == "ytsearch" and args == ["--stdin"]:
+            try:
+                print_youtube_search(stdin_line())
+            except RuntimeError as e:
+                print(f"beam: {e}", file=sys.stderr)
+                return 1
         else:
             print(__doc__.split("Run as a script, ", 1)[1].split("\n", 1)[1].rstrip(), file=sys.stderr)
             return 2
@@ -2030,4 +2047,7 @@ def _main(argv):
 
 
 if __name__ == "__main__":
+    # beam became this (run_last: beam youtube search): it writes the command's line
+    if os.environ.get("BEAM_LOG_CMD"):
+        sys.exit(run_logged("settings", _main, sys.argv[1:]))
     sys.exit(_main(sys.argv[1:]))

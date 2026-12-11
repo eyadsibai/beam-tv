@@ -174,6 +174,30 @@ class BashBeamLogTests(Sandbox):
         self.assertRegex(line, r" beam ERROR \[\d+\] tv volume: exit 1 in \S+: the TV doesn't answer$")
         self.assertEqual(list((self.home / "state" / "beam").glob(".err.*")), [])
 
+    def test_beam_tv_hands_over_and_the_tool_writes_the_line(self):
+        # beam tv ... is beam's last act: it becomes the tool (run_last, exec), which writes the
+        # command's line as it ends, once, as beam would have
+        self.stub("lgtv", f"import os, sys; sys.path.insert(0, {str(SHARE)!r}); import tvcommon\n"
+                          "print('pid', os.getpid(), os.getppid())\n"
+                          "tvcommon.run_logged('lgtv', lambda: print('volume 20'))\n")
+        r = subprocess.run(["bash", "-c", f'"{BIN / "beam"}" tv volume 20 & echo "beam $!"; wait'],
+                           capture_output=True, text=True, timeout=120, env=self.env, check=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        beam_pid = r.stdout.split("beam ")[1].split()[0]
+        self.assertIn(f"pid {beam_pid} ", r.stdout)   # the same process: beam became lgtv
+        (line,) = self.lines()
+        self.assertRegex(line, r" beam INFO \[\d+\] tv volume: exit 0 in \d+\.\d\ds$")
+        self.assertEqual(list((self.home / "state" / "beam").glob(".err.*")), [])
+
+    def test_beam_youtube_search_hands_over_and_writes_the_line(self):
+        self.stub("yt-dlp", "import sys, json\nsys.stdin.read()\nprint(json.dumps({'entries': []}))\n")
+        r = self.beam("youtube", "search", f"cats {SECRET}")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lines = [ln for ln in self.lines() if " beam " in ln]
+        self.assertEqual(len(lines), 1, self.lines())
+        self.assertRegex(lines[0], r" beam INFO \[\d+\] youtube search: exit 0 in ")
+        self.assertNotIn(SECRET, self.log.read_text())
+
     def test_beam_log_and_beam_logs(self):
         r = self.beam("log", "plugin", "WARN", "--stdin", input=f"beam tv youtube: exit 1: {LINK}\n")
         self.assertEqual(r.returncode, 0, r.stderr)

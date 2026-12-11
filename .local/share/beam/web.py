@@ -35,7 +35,7 @@ import time
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import tvcommon  # noqa: E402  (beside this file: its log, and what a link is)
+import tvcommon  # noqa: E402  (beside this file: its log, what a link is, beam's command words)
 
 HERE = pathlib.Path(__file__).resolve().parent
 PAGE = HERE / "web.html"
@@ -53,9 +53,7 @@ KEYS = {"up": "UP", "down": "DOWN", "left": "LEFT", "right": "RIGHT", "ok": "ENT
 MEDIA = ("play", "pause", "stop", "ff", "rew")
 CAST = ("pause", "resume", "toggle", "next", "prev", "stop", "resync")
 # beam's own commands: a scene can't be called one of these (beam would run the command).
-BUILTINS = {"setup", "discover", "tvs", "speakers", "use", "link", "forget", "status", "tv", "sonos",
-            "vol", "volume", "mute", "unmute", "apps", "cast", "seek", "videos", "gui", "screen", "headless",
-            "devmode", "wait-tv", "firewall", "scenes", "mpris", "menu", "web", "mcp", "doctor", "logs", "log", "help"}
+BUILTINS = tvcommon.COMMAND_WORDS
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 YOUTUBE_TIMEOUT = 180   # beam tv youtube: an off TV wakes (60 s), then the app is waited for (90 s)
@@ -555,6 +553,23 @@ class Beam:
             if len(results) >= 12:
                 break
         return True, "", results
+
+    def do_tvsearch(self, body):
+        """The search in the TV's own YouTube app, its results on the TV (LG only: beam says
+        so for the others)."""
+        q = text_arg(body.get("q"), 120)
+        if tvcommon.LINK_RE.fullmatch(q.strip()):
+            # A link isn't words to search for: it plays, as Play link would
+            ok, msg, _ = self.do_link({"url": q.strip()})
+            return ok, msg, None
+        # Up to about 140 s: waking the TV (60), connecting, YouTube starting (20) and settling (8)
+        ok, msg = self.beam("youtube", "search", "--on-tv", "--stdin", timeout=180, input=q + "\n")
+        if not ok:
+            return False, msg, None
+        # Its last line says how it went (lgtv's YT_SHOWN, YT_LEFT, YT_UNSURE)
+        said = msg.splitlines()[-1] if msg else ""
+        outcome = "left" if "wasn't sent again" in said else "unsure" if "didn't say what's on screen" in said else "shown"
+        return True, "", {"outcome": outcome}
 
     def do_youtube(self, body):
         vid = body.get("id")

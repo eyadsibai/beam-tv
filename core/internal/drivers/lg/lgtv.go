@@ -3,12 +3,13 @@
 // It's the Go port of the Python lgtv, with its letter-grid typing (lggrid.py) and
 // YouTube lounge (ytlounge.py): what it prints and sends the TV are the Python one's.
 //
-// driver.go is the device.Driver beam uses. The rest of lgtv's commands (this file,
-// grid.go, pipe.go, remote.go, screen.go, youtube.go, local.go) are ported as they were,
-// and come into beam in Go beam step 2.
+// driver.go is the device.Driver beam uses, with pipe.go and remote.go behind it. The
+// rest of lgtv's commands (this file, grid.go, screen.go, youtube.go, local.go) are
+// ported as they were, and come into beam in the rest of Go beam step 2.
 package lg
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,7 +38,7 @@ var (
 )
 
 // catchInterrupts runs the cleanups and exits 130 on Ctrl+C or SIGTERM, as the Python
-// lgtv did, for the long-running commands (peek, remote, pipe).
+// lgtv did, for peek, which runs until stopped (beam pipe and remote stop on a context).
 func catchInterrupts() {
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
@@ -77,7 +78,7 @@ func init() {
 		"screen": cmdScreen, "input": cmdInput, "hdmi": cmdInput,
 		"apps": cmdApps, "app": cmdApp, "close": cmdClose, "foreground": cmdForeground, "open": cmdOpen,
 		"notify": cmdNotify, "shot": cmdShot, "peek": cmdPeek, "key": cmdKey, "type": cmdType, "gridtype": cmdGridtype,
-		"remote": cmdRemote, "pipe": cmdPipe, "pair": func(tv *TV, a []string) error { fmt.Println("paired."); return nil },
+		"pair": func(tv *TV, a []string) error { fmt.Println("paired."); return nil },
 	}
 	for name, action := range media {
 		action := action
@@ -86,12 +87,6 @@ func init() {
 			return err
 		}
 	}
-}
-
-// beforeConnect is what a command does before lgtv connects: pipe says at once when the
-// TV is off (sayIfOff). Step 2 runs it, as the Python lgtv does, before connecting.
-var beforeConnect = map[string]func(){
-	"pipe": func() { sayIfOff(os.Stdout, loadConf()) },
 }
 
 var media = map[string]string{"play": "play", "pause": "pause", "stop": "stop", "ff": "fastForward", "rew": "rewind"}
@@ -576,7 +571,7 @@ func cmdGridtype(tv *TV, args []string) error {
 	}
 	ops = append(ops, op{kind: "text", text: strings.Join(args, " ")})
 	units := gridUnits(ops)
-	msg, err := gridType(tvCaller(tv), sock, fg, &units, nil)
+	msg, err := gridType(context.Background(), tvCaller(tv), sock, fg, &units, nil)
 	closeSock(sock)
 	if err != nil {
 		return err

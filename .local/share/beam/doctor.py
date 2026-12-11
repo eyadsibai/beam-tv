@@ -18,6 +18,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import socket
 import subprocess
@@ -234,11 +235,30 @@ def check_config(r):
         elif speaker_port(sp) is None:
             r.add("config", FAIL, f"speaker {name}", f"port={sp.get('port')} isn't a port (1-65535)",
                   f"fix or remove port= in BEAM_SPEAKER_{name}")
+    check_scene_names(r)
     keys = tvcommon.config_dir() / "keys"
     loose = [f.name for f in sorted(keys.glob("*")) if f.is_file() and f.stat().st_mode & 0o077]
     if loose:
         r.add("config", FAIL, "pairing keys", f"others can read {', '.join(loose)}", f"chmod 600 {keys}/*")
     return s, tvs, spk
+
+
+def check_scene_names(r):
+    """A scene called like a beam command (or one on its way) can't be run by its name."""
+    d = tvcommon.config_dir() / "scenes"
+    for f in sorted(d.glob("*")) if d.is_dir() else []:
+        if not f.is_file():
+            continue
+        fix = f"mv {shlex.quote(str(f))} {shlex.quote(str(f) + '-scene')}   (then: beam {f.name}-scene)"
+        if f.name == "youtube":   # beam youtube alone still runs it
+            r.add("config", WARN, "scene youtube", "`beam youtube` is a beam command; with nothing after it, it "
+                  "still runs the scene, but beam web and the MCP server hide it", fix)
+        elif f.name in tvcommon.COMMAND_WORDS:
+            r.add("config", WARN, f"scene {f.name}", f"`beam {f.name}` is a beam command, so it runs instead "
+                  "(the bar's and the Mac app's scene buttons too), and beam web and the MCP server hide the scene", fix)
+        elif f.name in tvcommon.SOON_COMMAND_WORDS:
+            r.add("config", WARN, f"scene {f.name}", f"`beam {f.name}` is becoming a beam command, and then "
+                  "won't run the scene", fix)
 
 
 def tv_paired(tv):

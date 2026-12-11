@@ -333,12 +333,27 @@ Item {
   // (never a file, a link, a search or anything that went on its stdin), its exit code and
   // the last line it said on stderr, as a plugin line in beam's log. beam's own commands log
   // themselves too; this says the bar ran it, and catches what isn't beam.
+  // Words beam and its tools take as commands (tvcommon.COMMAND_WORDS, and beam log_name's
+  // lists): only these are named; anything else (a title, a word of a search) is "…"
+  readonly property var knownWords: [
+    "--all", "--audio", "--extend", "--help", "--json", "--library", "--mirror", "--mode",
+    "--no-audio", "--pos", "--scale", "--stdin", "-f", "-h", "-n", "adb", "add", "app", "apps",
+    "audio", "cast", "clear", "close", "daemon", "devmode", "discover", "doctor", "extend",
+    "fetch", "ff", "find", "firewall", "foreground", "forget", "gridtype", "gui", "headless",
+    "help", "host", "input", "install", "jump", "key", "library", "link", "list", "log", "logs",
+    "mcp", "menu", "mirror", "moonlight", "move", "mpris", "mute", "next", "notify", "off",
+    "on", "open", "pair", "pause", "peek", "pipe", "play", "playback", "playing", "prev",
+    "quit", "recent", "relative_volume", "remote", "remove", "renew", "restart", "resume",
+    "resync", "rew", "scenes", "screen", "search", "seek", "set", "setup", "shot", "sonos",
+    "speakers", "status", "stop", "thumbs", "toggle", "tv", "tvs", "type", "unmute", "use",
+    "videos", "vol", "volume", "wait-tv", "watch", "web", "youtube", "ytsearch"
+  ]
   function commandWords(command) {
     var args = command || [], words = [String(args[0] || "").replace(/^.*\//, "")]
     for (let i = 1; i < args.length && words.length < 3; i++) {
       let a = String(args[i])
       if (a === "-t" || a === "-s") { i++; continue }
-      if (!/^-{0,2}[a-z][a-z0-9-]{0,23}$/.test(a)) break
+      if (knownWords.indexOf(a) < 0) { words.push("…"); break }
       words.push(a)
     }
     return words.join(" ")

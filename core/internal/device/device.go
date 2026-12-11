@@ -7,6 +7,8 @@ package device
 import (
 	"context"
 	"image"
+	"io"
+	"os"
 	"time"
 )
 
@@ -111,6 +113,34 @@ type Input struct {
 // that's off doesn't answer a connection. It returns what to tell the user.
 type Waker interface {
 	Wake(ctx context.Context) (string, error)
+}
+
+// Knocker is a Driver that can tell at once, without connecting, that its TV doesn't
+// answer: beam pipe then says {"power": "off"} first, as connecting to a TV that's off
+// takes long to give up. Off is true only when the driver knows where the TV is and it
+// didn't answer.
+type Knocker interface {
+	Off(ctx context.Context) bool
+}
+
+// Piper is a Session that runs beam pipe, the bar's live connection: commands from in,
+// one a line (keys, pointer, text, wake), and what changes on the TV (power, app,
+// keyboard, playing, grid typing) to out as JSON lines. It ends when in does (nil), when
+// ctx is done (at once, whatever it waits on), or when the TV goes away (an error).
+// Nothing reads in after it returns: an *os.File's read is ended then. A read blocked
+// on another kind of reader can't be ended from here; it's left to end when that read
+// returns, and what it read is dropped. Until a second driver has a pipe,
+// the protocol is the LG driver's own; then it moves into beam, on Events and Pointer.
+type Piper interface {
+	Pipe(ctx context.Context, in io.Reader, out io.Writer) error
+}
+
+// Remoter is a Session that runs beam remote, the remote in a terminal: keys from term
+// (in raw mode while it runs), what it shows to out. It ends on the user's quit (nil),
+// when ctx is done, or when the TV goes away (an error), and leaves the terminal as it
+// found it.
+type Remoter interface {
+	Remote(ctx context.Context, term *os.File, out io.Writer) error
 }
 
 // Pointer is a Session that moves an on-screen pointer.
