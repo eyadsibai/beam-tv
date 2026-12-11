@@ -27,7 +27,7 @@ People only ever type `beam`. Underneath, it hands each job to a small tool, and
 
 ## The Go core
 
-Beam is moving its TV tools to Go, one at a time ([the plan](https://github.com/eyadsibai/beam-tv/issues/81)), for fast starts and no Python libraries to fetch. `core/` is one Go module, standard library only:
+Beam is being rebuilt in Go as one `beam` program with a driver per TV kind ([the design](docs/go-redesign.md), [#81](https://github.com/eyadsibai/beam-tv/issues/81)), for fast starts and no Python libraries to fetch. `core/` is one Go module, standard library only:
 
 | Path | What it is |
 |---|---|
