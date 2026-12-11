@@ -2412,11 +2412,50 @@ class BeamUseTests(unittest.TestCase):
                                  (2, "", "beam: no TV called 'kitchen' (known: living, bedroom, bed2)\n"))
                 self.assertEqual(self.conf.read_text(), self.CONFIG)
 
+    def test_forget_takes_a_unique_prefix(self):
+        keys = self.conf.parent / "keys"
+        keys.mkdir()
+        (keys / "bedroom.lg-key").write_text("k")
+        r = self.beam("forget", "bedr")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "forgot bedroom\n", ""))
+        self.assertNotIn("bedroom", self.conf.read_text())
+        self.assertFalse((keys / "bedroom.lg-key").exists())
+
+    def test_a_refused_forget_keeps_the_keys(self):
+        keys = self.conf.parent / "keys"
+        keys.mkdir()
+        for name in ("bedroom", "bed2"):
+            (keys / f"{name}.lg-key").write_text("k")
+        for word in ("kitchen", "be"):
+            with self.subTest(word=word):
+                self.assertEqual(self.beam("forget", word).returncode, 2)
+                self.assertEqual(sorted(p.name for p in keys.iterdir()), ["bed2.lg-key", "bedroom.lg-key"])
+
+    def test_no_tvs_at_all(self):
+        self.conf.write_text("")
+        for cmd in ("use", "forget"):
+            with self.subTest(cmd=cmd):
+                r = self.beam(cmd, "living")
+                self.assertEqual((r.returncode, r.stdout, r.stderr),
+                                 (2, "", "beam: no TV called 'living' (known: none yet; run: beam setup)\n"))
+
+    def test_they_put_right_a_current_tv_thats_gone(self):
+        # The config's BEAM_TV (or -t, or BEAM_TV in the environment) names a TV that's gone:
+        # every other command refuses, but use and forget still run, to put it right
+        self.conf.write_text(self.CONFIG.replace("BEAM_TV=living", "BEAM_TV=attic"))
+        r = self.beam("vol", "20")
+        self.assertEqual((r.returncode, r.stderr), (2, "beam: no TV called 'attic' (known: living, bedroom, bed2)\n"))
+        r = self.beam("forget", "bed2")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "forgot bed2\n", ""))
+        r = self.beam("-t", "garage", "use", "living")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "commands now go to living\n", ""))
+        self.assertIn("BEAM_TV=living\n", self.conf.read_text())
+
     def test_the_prefix_of_several_is_refused(self):
         for cmd in ("use", "forget"):
             with self.subTest(cmd=cmd):
                 r = self.beam(cmd, "be")
-                self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", "beam: no TV called 'be' (several match)\n"))
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", "beam: no TV called 'be' (several match: bedroom, bed2)\n"))
                 self.assertEqual(self.conf.read_text(), self.CONFIG)
 
 

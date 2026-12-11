@@ -332,7 +332,7 @@ def _pick(want, names, what):
     if len(starts) == 1:
         return starts[0]
     known = ", ".join(names) or "none yet; run: beam setup"
-    raise LookupError(f"no {what} called {want!r} ({'several match' if starts else 'known: ' + known})")
+    raise LookupError(f"no {what} called {want!r} ({'several match: ' + ', '.join(starts) if starts else 'known: ' + known})")
 
 
 def resolve_tv(want=None, s=None):
