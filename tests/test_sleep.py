@@ -20,6 +20,7 @@ sys.path.insert(0, str(SHARE))
 sys.dont_write_bytecode = True
 
 import sleep  # noqa: E402
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 
 class ParseTests(unittest.TestCase):

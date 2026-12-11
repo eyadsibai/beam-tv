@@ -13,6 +13,7 @@ import tempfile
 import threading
 import unittest
 from unittest import mock
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("beamweb", ROOT / ".local" / "share" / "beam" / "web.py")

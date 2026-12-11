@@ -120,6 +120,14 @@ def die(msg):
     sys.exit(f"lgtv: {msg}")
 
 
+def send_wol(mac, host=""):
+    """tvcommon.send_wol, ending the command when BEAM_NO_DISCOVERY leaves nowhere to send it."""
+    try:
+        tvcommon.send_wol(mac, host)
+    except tvcommon.WolSuppressed as e:
+        die(str(e))
+
+
 def debug(msg):
     """A timing line on stderr, with LGTV_DEBUG=1 (to see which step stalls on a real TV)."""
     if os.environ.get("LGTV_DEBUG", "") not in ("", "0"):
@@ -152,7 +160,11 @@ def load_conf():
 
 def mdns_host():
     """LGwebOSTV.local's IPv4 address, or None: avahi-resolve where it's installed (Linux),
-    else the system resolver, which answers .local names through Bonjour on macOS."""
+    else the system resolver, which answers .local names through Bonjour on macOS.
+    None without asking when BEAM_NO_DISCOVERY is set."""
+    if tvcommon.discovery_off():
+        debug(f"not looking up {MDNS_NAME}: BEAM_NO_DISCOVERY is set")
+        return None
     if shutil.which("avahi-resolve"):
         try:
             out = subprocess.run(["avahi-resolve", "-4", "-n", MDNS_NAME],
@@ -939,7 +951,7 @@ def wake_for_youtube(host, wait=60):
     if not mac:
         die("the TV doesn't answer; is it on?")
     print("the TV is off: turning it on", flush=True)
-    tvcommon.send_wol(mac, host)
+    send_wol(mac, host)
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
         time.sleep(2)
@@ -947,7 +959,7 @@ def wake_for_youtube(host, wait=60):
             dial_youtube(host)
             return
         except (OSError, AttributeError, HTTPException):
-            tvcommon.send_wol(mac, host)
+            send_wol(mac, host)
     die("the TV didn't turn on; is Turn on via Wi-Fi on in its settings "
         "(General > Devices > TV Management)?")
 
@@ -996,7 +1008,7 @@ def search_on_tv(query, wait=60):
             if time.monotonic() > deadline:
                 die("the TV didn't turn on; is Turn on via Wi-Fi on in its settings "
                     "(General > Devices > TV Management)?")
-            tvcommon.send_wol(mac, host)
+            send_wol(mac, host)
             time.sleep(2)
     try:
         asyncio.run(run_with(lambda tv: show_youtube_search(tv, youtube_search_target(query)), "ytsearch"))
@@ -1635,7 +1647,7 @@ def cmd_on(args):
     if conf.get("host") and asyncio.run(light_screen(conf["host"])):
         print(SCREEN_LIT)
         return
-    tvcommon.send_wol(mac, conf.get("host", ""))
+    send_wol(mac, conf.get("host", ""))
     print("wake packet sent (needs TV setting: General > Devices > TV Management/Mobile TV On > Turn on via Wi-Fi)")
 
 

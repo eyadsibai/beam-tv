@@ -29,6 +29,7 @@ CAST = ROOT / ".local" / "bin" / "cast"
 SIM_DIR = ROOT / "tests" / "sim"
 sys.path.insert(0, str(SIM_DIR))
 import dlna_sim  # noqa: E402
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 # Short: a Unix socket's path has room for 104 bytes on macOS
 _SANDBOX = tempfile.mkdtemp(prefix="bbc-", dir="/tmp" if os.path.isdir("/tmp") else None)
@@ -159,7 +160,7 @@ class BroadcastOnSimulators(unittest.TestCase):
         (pathlib.Path(SANDBOX_ENV["XDG_CONFIG_HOME"]) / "beam" / "config").write_text("\n".join(lines) + "\n")
         cls.env = {k: v for k, v in os.environ.items() if not k.startswith(("BEAM_", "SAMSUNGTV_", "LGTV_"))}
         cls.env.update(SANDBOX_ENV, PATH=f"{cls.bin}{os.pathsep}{os.environ.get('PATH', '')}",
-                       DLNA_PORT=str(free_port()), NO_PROXY="*")
+                       DLNA_PORT=str(free_port()), NO_PROXY="*", BEAM_NO_DISCOVERY="1")
 
     @classmethod
     def start_samsung(cls):

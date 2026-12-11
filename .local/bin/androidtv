@@ -129,6 +129,14 @@ def die(msg):
     sys.exit(f"androidtv: {msg}")
 
 
+def send_wol(mac, host=""):
+    """tvcommon.send_wol, ending the command when BEAM_NO_DISCOVERY leaves nowhere to send it."""
+    try:
+        tvcommon.send_wol(mac, host)
+    except tvcommon.WolSuppressed as e:
+        die(str(e))
+
+
 class Unreachable(SystemExit):
     """The TV didn't answer at all (deep standby, or off the network). Exits like die()."""
 
@@ -567,7 +575,7 @@ async def cmd_on(args):
     if is_loopback(host()):
         # an emulator (or a tunnel) on this machine: a wake packet would go out to the network
         die(f"the TV at {host()} doesn't answer; it's on this machine, so there's nothing to wake over the network")
-    tvcommon.send_wol(conf["mac"], conf.get("host", ""))
+    send_wol(conf["mac"], conf.get("host", ""))
     print("wake packet sent (needs the TV's network standby / Wake-on-LAN setting)")
 
 

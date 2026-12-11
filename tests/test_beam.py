@@ -43,6 +43,7 @@ import dlna as dlna_mod  # noqa: E402
 import lggrid  # noqa: E402
 import tvcommon  # noqa: E402
 import ytlounge  # noqa: E402
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 
 def load_script(name):
@@ -295,7 +296,9 @@ class TvCommonTests(unittest.TestCase):
         fake_sock = mock.MagicMock()
         fake_sock.__enter__.return_value = fake_sock
         fake_sock.sendto.side_effect = lambda data, addr: sent.append((len(data), addr))
-        with mock.patch("socket.socket", return_value=fake_sock):
+        # The socket is a fake, so discovery may be on here: nothing is sent
+        with mock.patch("socket.socket", return_value=fake_sock), \
+                mock.patch.dict(os.environ, {"BEAM_NO_DISCOVERY": "0"}):
             tvcommon.send_wol("AA-BB-CC-DD-EE-FF", "192.0.2.10")
         self.assertEqual(
             sent,
@@ -306,6 +309,14 @@ class TvCommonTests(unittest.TestCase):
                 (102, ("255.255.255.255", 7)),
             ],
         )
+        # With it off (as in every test run), only a loopback TV's own broadcast goes
+        sent.clear()
+        with mock.patch("socket.socket", return_value=fake_sock):
+            with self.assertRaises(tvcommon.WolSuppressed):   # said, so lgtv on doesn't claim it went
+                tvcommon.send_wol("AA-BB-CC-DD-EE-FF", "192.0.2.10")
+            self.assertEqual(sent, [])
+            tvcommon.send_wol("AA-BB-CC-DD-EE-FF", "127.0.0.9")
+        self.assertEqual(sent, [(102, ("127.0.0.255", 9)), (102, ("127.0.0.255", 7))])
 
     def test_json_roundtrip(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1339,7 +1350,8 @@ class LgtvHostTests(unittest.TestCase):
 
     def host(self, conf, found, macs=None, avahi=True):
         out = subprocess.CompletedProcess([], 0, stdout=f"LGwebOSTV.local\t{found}\n" if found else "")
-        with mock.patch.dict(os.environ, {"LGTV_HOST": ""}), \
+        # Every lookup below is mocked, so discovery may be on (BEAM_NO_DISCOVERY=0) here
+        with mock.patch.dict(os.environ, {"LGTV_HOST": "", "BEAM_NO_DISCOVERY": "0"}), \
                 mock.patch.object(lgtv_mod, "load_conf", return_value=conf), \
                 mock.patch.object(lgtv_mod.socket, "create_connection", side_effect=OSError("asleep")), \
                 mock.patch.object(lgtv_mod.shutil, "which", return_value="/usr/bin/avahi-resolve" if avahi else None), \
@@ -1375,6 +1387,19 @@ class LgtvHostTests(unittest.TestCase):
         self.assertEqual(host, "10.0.0.9")
         with self.assertRaises(SystemExit):
             self.host({}, None)
+
+    def test_with_discovery_off_nothing_is_looked_up(self):
+        out = subprocess.CompletedProcess([], 0, stdout="LGwebOSTV.local\t10.0.0.9\n")
+        with mock.patch.dict(os.environ, {"LGTV_HOST": "", "BEAM_NO_DISCOVERY": "1"}), \
+                mock.patch.object(lgtv_mod, "load_conf", return_value={}), \
+                mock.patch.object(lgtv_mod.shutil, "which", return_value="/usr/bin/avahi-resolve"), \
+                mock.patch.object(lgtv_mod.subprocess, "run", return_value=out) as run, \
+                mock.patch.object(lgtv_mod.socket, "getaddrinfo") as gai, mock.patch("sys.stderr"):
+            with self.assertRaises(SystemExit) as cm:
+                lgtv_mod.tv_host()
+        self.assertIn("can't find the TV (LGwebOSTV.local); set LGTV_HOST", str(cm.exception.code))
+        run.assert_not_called()
+        gai.assert_not_called()
 
     def test_without_avahi_the_system_resolver_is_asked(self):
         host, run, gai = self.host({}, "10.0.0.9", avahi=False)
@@ -1745,6 +1770,7 @@ utun3: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1380
 
     def test_ifconfig_gives_the_lan_and_skips_loopback_and_vpn(self):
         with mock.patch.object(discover.shutil, "which", return_value=None), \
+             mock.patch.dict(os.environ, {"BEAM_NO_DISCOVERY": "0"}), \
              mock.patch.object(discover.subprocess, "run",
                                return_value=subprocess.CompletedProcess([], 0, self.IFCONFIG, "")):
             nets = discover.local_networks()
@@ -2425,7 +2451,7 @@ class OfferBarWidgetTests(unittest.TestCase):
             f'#!/bin/sh\necho "omarchy $*" >>"{self.log}"\n'
             f'[ "$1 $2" = "plugin list" ] && cat "{self.list}"\nexit 0\n')
         (self.fake / "omarchy").chmod(0o755)
-        self.env = {"PATH": f"{self.fake}{os.pathsep}{os.environ['PATH']}", "HOME": str(root),
+        self.env = {"BEAM_NO_DISCOVERY": "1", "PATH": f"{self.fake}{os.pathsep}{os.environ['PATH']}", "HOME": str(root),
                     "XDG_CONFIG_HOME": str(root / "config"), "XDG_STATE_HOME": str(root / "state"),
                     "XDG_DATA_HOME": str(root / "data"), "XDG_CACHE_HOME": str(root / "cache"),
                     "XDG_RUNTIME_DIR": str(root / "run")}
@@ -2681,10 +2707,15 @@ class DiscoverTests(unittest.TestCase):
 
     def test_local_networks_skip_virtual_and_narrow_big_ones(self):
         out = mock.Mock(stdout=self.IP_JSON)
-        with mock.patch.object(discover.subprocess, "run", return_value=out), \
+        with mock.patch.object(discover.subprocess, "run", return_value=out) as run, \
              mock.patch.object(discover.shutil, "which", return_value="/usr/sbin/ip"):
-            nets = [(str(n), ip) for n, ip in discover.local_networks()]
-        self.assertEqual(nets, [("192.168.8.0/24", "192.168.8.194"), ("10.1.2.0/24", "10.1.2.3")])
+            with mock.patch.dict(os.environ, {"BEAM_NO_DISCOVERY": "0"}):
+                nets = [(str(n), ip) for n, ip in discover.local_networks()]
+            self.assertEqual(nets, [("192.168.8.0/24", "192.168.8.194"), ("10.1.2.0/24", "10.1.2.3")])
+            # BEAM_NO_DISCOVERY (every test run): no network to search, so nothing is searched
+            run.reset_mock()
+            self.assertEqual(discover.local_networks(), [])
+            run.assert_not_called()
 
     def test_classify(self):
         lg_ssdp = {"st": {"urn:lge-com:service:webos-second-screen:1"}, "server": "WebOS/4.1.0 UPnP/1.0"}

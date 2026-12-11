@@ -30,7 +30,7 @@ func sandbox(t *testing.T, config string) string {
 		"XDG_STATE_HOME": filepath.Join(home, "state"), "XDG_RUNTIME_DIR": filepath.Join(home, "run"),
 		"XDG_DATA_HOME": filepath.Join(home, "share"), "XDG_CACHE_HOME": filepath.Join(home, "cache"),
 		"BEAM_TV": "", "LGTV_HOST": "", "BEAM_SPEAKER": "", "BEAM_SONOS": "", "BEAM_NO_CORE": "",
-		"BEAM_SCRIPT": "", "BEAM_CORE_DECLINED": ""} {
+		"BEAM_SCRIPT": "", "BEAM_CORE_DECLINED": "", "BEAM_NO_DISCOVERY": "1"} {
 		t.Setenv(k, v)
 	}
 	dir := filepath.Join(home, "config", "beam")
