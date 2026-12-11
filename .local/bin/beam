@@ -29,6 +29,15 @@
 #                               from stdin
 #   beam apps [--json] [--refresh]
 #                               your favourite apps (BEAM_APPS) and which of them this TV can open
+#   beam apps --all [--json]    the apps on the TV (--json: [{"id", "title"}]; Android TV: with network debugging)
+#   beam app [<name|id>] [--params JSON]
+#                               open an app on the TV (beam app netflix); on LG, with no name,
+#                               list the TV's apps
+#   beam close [--home] <app>   close an app; when it was on screen, go back to what was on
+#                               before beam opened it (--home: stay on the Home screen)
+#   beam input [<n|name>]       list the TV's inputs, or switch to one (beam input 2: HDMI 2)
+#   beam key <key>...           press remote keys: up, down, left, right, enter, back, home, ...
+#   beam notify <message>       show a message on the TV (LG)
 #   beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
 #                               playback; with soco-cli installed, any of its commands too
 #   beam vol [N|up|down]        volume: the TV's own, or the speaker linked to it
@@ -98,12 +107,13 @@ fi
 
 # beam's own commands: a word that's one of these never names a TV (beam <tv> <command>)
 is_command() {
-  [[ $1 == @(|-h|--help|help|setup|discover|tvs|speakers|scenes|use|link|forget|status|tv|on|off|apps|sonos|vol|volume|mute|unmute|pipe|remote|cast|seek|videos|library|gui|screen|headless|devmode|wait-tv|firewall|mpris|menu|web|doctor|mcp|youtube) ]]
+  [[ $1 == @(|-h|--help|help|setup|discover|tvs|speakers|scenes|use|link|forget|status|tv|on|off|apps|app|close|input|key|notify|sonos|vol|volume|mute|unmute|pipe|remote|cast|seek|videos|library|gui|screen|headless|devmode|wait-tv|firewall|mpris|menu|web|doctor|mcp|youtube) ]]
 }
 SELF="$(readlink -f "$0")"
 SHARE="${SELF%/*}/../share/beam"
 # The Go beam (beam-core, built beside this file) does the commands it has, for now
-# status, on, off, vol, mute, unmute, pipe and remote on an LG TV, and hands the rest back with
+# status, on, off, vol, mute, unmute, pipe, remote, app, close, input, key, notify and
+# apps --all on an LG TV, and hands the rest back with
 # BEAM_CORE_DECLINED set. BEAM_NO_CORE=1 keeps everything here.
 if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
   unset BEAM_CORE_DECLINED
@@ -118,8 +128,9 @@ elif [[ -z ${BEAM_NO_CORE:-} && -x ${SELF%/*}/beam-core && ! $SELF -nt ${SELF%/*
       esac
     done
     case "${1:-}" in
-      status|on|off|vol|volume|mute|unmute|pipe|remote) return 0 ;;
+      status|on|off|vol|volume|mute|unmute|pipe|remote|app|close|input|key|notify) return 0 ;;
       tv) [[ ${2:-} == @(on|off) ]] ;;
+      apps) shift; [[ " $* " == *" --all "* ]] ;;   # beam apps --all; plain beam apps stays here
       *) (($# > 1)) && ! is_command "$1" ;;
     esac
   }
@@ -176,9 +187,8 @@ set +a
 # The speaker picked by -s or the environment beats the config's, in the beam commands
 # a scene runs too (they read the config again).
 if [[ -n $want_sonos ]]; then export BEAM_SPEAKER="$want_sonos" BEAM_SONOS="$want_sonos"; fi
-# Words that are beam commands, or are on their way to being (tvcommon.COMMAND_WORDS and
-# SOON_COMMAND_WORDS have them too): a scene called one of them can't be run by its name.
-soon_command() { [[ $1 == @(app|close|input|key|notify) ]]; }
+# Words that are beam commands (is_command; tvcommon.COMMAND_WORDS has them too): a scene
+# called one of them can't be run by its name.
 scene_clash() { # scene_clash <name>: say so on stderr when a scene's name is a command word
   local name=$1 mv
   mv="rename it: mv $(printf '%q' "$BEAM_DIR/scenes/$name") $(printf '%q' "$BEAM_DIR/scenes/$name-scene")"
@@ -188,8 +198,6 @@ scene_clash() { # scene_clash <name>: say so on stderr when a scene's name is a 
   elif is_command "$name"; then
     echo "beam: the scene '$name' has the name of a beam command: 'beam $name' runs the command instead" \
       "(the bar's and the Mac app's scene buttons too), and beam web and the MCP server hide it; $mv" >&2
-  elif soon_command "$name"; then
-    echo "beam: the scene '$name' has the name of a coming beam command, which will run instead of it; $mv" >&2
   fi
 }
 
@@ -338,6 +346,41 @@ sleep_timer() {
   [[ $TV != dlna_tv ]] || die "$BEAM_TV is set up for casting only, so beam can't turn it off"
   [[ $TV != chromecast_tv ]] || die "$BEAM_TV is a Google Cast device, which beam can't turn off"
   "$PYTHON" -B "$SHARE/sleep.py" set "$BEAM_TV" "$dur" "$(readlink -f "$0")"
+}
+
+# beam apps --all [--json]: the apps on the TV, from its tool's list (--json: [{"id", "title"}])
+apps_all() {
+  local a json=0
+  for a in "$@"; do
+    case "$a" in
+      --all) ;;
+      --json) json=1 ;;
+      *) echo "beam: usage: beam apps --all [--json]   (or: beam apps [--json] [--refresh])" >&2; exit 2 ;;
+    esac
+  done
+  case "$TV" in
+    lgtv|samsungtv|androidtv) ;;
+    *) echo "beam: the ${BEAM_TV:-TV} (${BEAM_TV_KIND:-lg}) can't list its apps" >&2; exit 2 ;;
+  esac
+  if [[ $TV == samsungtv ]]; then
+    # samsungtv says {"listed", "apps"}: when the TV won't list its apps (listed false), the
+    # apps are the IDs Beam knows, not what's installed, so there's no list to give
+    local got
+    got="$("$TV" apps --json)" || exit
+    if [[ $(jq -r '.listed' <<<"$got") != true ]]; then
+      echo "beam: the ${BEAM_TV:-TV} (${BEAM_TV_KIND:-samsung}) can't list its apps" >&2
+      exit 2
+    fi
+    if ((json)); then
+      jq '.apps | map({id, title: .name})' <<<"$got"
+    else   # samsungtv apps' own table: the name in 28 columns, then the id
+      jq -r '.apps[] | .name + (" " * (28 - (.name | length))) + " " + .id' <<<"$got"
+    fi
+  elif ((json)); then
+    "$TV" apps --json | jq 'map({id, title: .name})'   # lgtv and androidtv: [{"id", "name"}]
+  else
+    "$TV" apps
+  fi
 }
 
 usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; }
@@ -1033,7 +1076,7 @@ main() {
                "$TV" "$@"
                [[ -n ${BEAM_SLEEP_FIRING:-} ]] || "$PYTHON" -B "$SHARE/sleep.py" cancel "$BEAM_TV" >/dev/null 2>&1 || true
              else run_last "$TV" "$@"; fi ;;
-    apps)    "$PYTHON" -B "$SHARE/tvapps.py" apps "$@" ;;
+    apps)    if [[ " $* " == *" --all "* ]]; then apps_all "$@"; else "$PYTHON" -B "$SHARE/tvapps.py" apps "$@"; fi ;;
     sonos)   require_sonos
              case "${1:-}" in
                "") die "usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback" ;;
@@ -1052,7 +1095,7 @@ main() {
       esac ;;
     mute)    if [[ -z $SONOS ]]; then "$TV" mute; return; fi; require_speaker; speaker mute on ;;
     unmute)  if [[ -z $SONOS ]]; then "$TV" unmute; return; fi; require_speaker; speaker mute off ;;
-    pipe|remote) "$TV" "$cmd" "$@" ;;
+    pipe|remote|app|close|input|key|notify) "$TV" "$cmd" "$@" ;;
     cast)    cast_cmd "$@" ;;
     seek)    [[ $# -eq 1 ]] || die "usage: beam seek <secs|H:MM:SS>"
              cast seek "$1" ;;

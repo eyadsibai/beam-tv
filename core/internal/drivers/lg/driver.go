@@ -13,6 +13,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
 )
 
 func init() { device.Register("lg", New) }
@@ -131,16 +132,19 @@ func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Sess
 			}
 			return nil, err
 		}
-		return &session{tv}, nil
+		return &session{tv: tv}, nil
 	}
 	if err := tv.dial(); err != nil {
 		return nil, err
 	}
-	return &session{tv}, nil
+	return &session{tv: tv}, nil
 }
 
-// session is a connection to the TV.
-type session struct{ tv *TV }
+// session is a connection to the TV, and the pointer socket once a key has needed it.
+type session struct {
+	tv   *TV
+	sock *ws.Conn
+}
 
 // typed is a request's failure as a device error, saying what lgtv says after
 // "<command> failed: ".
@@ -321,15 +325,18 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 	}
 }
 
-// Key presses a remote key on the pointer socket. The name goes to webOS as it is
-// (uppercased); the shared vocabulary's translation comes with beam key, in step 2.
+// Key presses a remote key on the pointer socket, which the session opens for its first
+// key and keeps for the rest. The name goes to webOS as it is (uppercased): LG's names
+// are the shared vocabulary's (UP, ENTER, VOLUMEUP, ...).
 func (s *session) Key(ctx context.Context, key device.Key) error {
-	sock, err := s.tv.buttons()
-	if err != nil {
-		return typed(err)
+	if s.sock == nil {
+		sock, err := s.tv.buttons()
+		if err != nil {
+			return typed(err)
+		}
+		s.sock = sock
 	}
-	defer closeSock(sock)
-	if err := press(sock, strings.ToUpper(string(key))); err != nil {
+	if err := press(s.sock, strings.ToUpper(string(key))); err != nil {
 		return typed(errLost{err})
 	}
 	return nil
@@ -377,17 +384,47 @@ func (s *session) Quit(ctx context.Context, app device.App) error {
 	return typed(closeApp(s.tv, app.ID))
 }
 
-// Foreground is the app on screen (its id, and its name when the TV lists it).
+// Foreground is the app on screen, by its id ("" when the TV doesn't say). It waits for
+// the TV's answer until ctx's deadline, if that's sooner than a request's 15 s.
 func (s *session) Foreground(ctx context.Context) (device.App, error) {
-	id, err := foregroundApp(s.tv)
+	wait := 15 * time.Second
+	if dl, ok := ctx.Deadline(); ok && time.Until(dl) < wait {
+		wait = max(time.Until(dl), time.Millisecond)
+	}
+	p, err := s.tv.callWait("ssap://com.webos.applicationManager/getForegroundAppInfo", nil, wait)
 	if err != nil {
 		return device.App{}, typed(err)
 	}
-	apps, err := listApps(s.tv)
-	if err != nil {
-		return device.App{ID: id}, nil // the id is what was asked; the name is a bonus
+	if p.Has("appId") {
+		return device.App{ID: py.Str(p.Get("appId"))}, nil
 	}
-	return device.App{ID: id, Name: appLabel(id, apps)}, nil
+	return device.App{}, nil
+}
+
+// Recall forgets and returns what was on screen before app was opened with Launch, for
+// beam close to go back to: "" when nothing was noted, the note is over 12 hours old, or
+// it was the Home screen (where webOS goes by itself).
+func (s *session) Recall(app device.App) string {
+	if prev := takePrevious(s.tv.conf, app.ID); prev != homeApp {
+		return prev
+	}
+	return ""
+}
+
+// Reopen opens an app or input again, noting nothing (beam close going back).
+func (s *session) Reopen(ctx context.Context, id string) error {
+	_, err := s.call("ssap://system.launcher/launch", map[string]any{"id": id})
+	return err
+}
+
+// AppLabel is how to name an app or input to the user: HDMI N for an input, the title
+// the TV lists it under, Live TV or Home, or else its id.
+func (s *session) AppLabel(id string, apps []device.App) string {
+	list := make([]app, 0, len(apps))
+	for _, a := range apps {
+		list = append(list, app{a.ID, a.Name})
+	}
+	return appLabel(id, list)
 }
 
 // Inputs are the TV's external inputs.
@@ -413,6 +450,12 @@ func (s *session) SetInput(ctx context.Context, in device.Input) error {
 	return err
 }
 
+// Notify shows a message on the TV, as a toast.
+func (s *session) Notify(ctx context.Context, msg string) error {
+	_, err := s.call("ssap://system.notifications/createToast", map[string]any{"message": msg})
+	return err
+}
+
 // Pipe is beam pipe on this connection (pipe.go): the bar's live connection.
 func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) error {
 	return typed(runPipe(ctx, s.tv, in, out))
@@ -423,8 +466,12 @@ func (s *session) Remote(ctx context.Context, term *os.File, out io.Writer) erro
 	return typed(runRemote(ctx, s.tv, term, out))
 }
 
-// Close ends the connection.
+// Close ends the connection (and the pointer socket, if a key opened it).
 func (s *session) Close() error {
+	if s.sock != nil {
+		closeSock(s.sock)
+		s.sock = nil
+	}
 	s.tv.close()
 	return nil
 }

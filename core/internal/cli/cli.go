@@ -4,7 +4,8 @@
 //
 //	beam status [--json], beam on, beam off, beam vol [N|up|down], beam mute, beam unmute
 //	(and beam tv on, beam tv off), beam pipe and beam remote, on an LG TV with no
-//	speaker linked
+//	speaker linked; beam app, close, input, key, notify and apps --all [--json] on an LG TV,
+//	speaker or not
 //
 // Anything else (another kind of TV, a linked speaker, a sleep timer, a command that
 // isn't here yet, settings it can't read) goes back to the bash beam unchanged: Go hands
@@ -20,6 +21,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -32,7 +34,7 @@ import (
 // it), so a word that's one of them is never taken for a TV's name.
 var bashCommands = []string{"", "-h", "--help", "help", "setup", "discover", "tvs", "speakers", "scenes",
 	"use", "link", "forget", "status", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
-	"pipe", "remote", "cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
+	"pipe", "remote", "app", "close", "input", "key", "notify", "cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
 	"mpris", "menu", "web", "doctor", "mcp", "youtube"}
 
 func isBashCommand(word string) bool {
@@ -146,7 +148,23 @@ const (
 	opUnmute
 	opPipe
 	opRemote
+	opApp
+	opClose
+	opInput
+	opKey
+	opNotify
+	opAppsAll
 )
+
+// speakerless says whether Go does o only for a TV with no speaker linked: the speaker's
+// side of these (status, volume, and the remotes' volume keys) is still the bash beam's.
+func speakerless(o op) bool {
+	switch o {
+	case opStatus, opStatusJSON, opVol, opMute, opUnmute, opPipe, opRemote:
+		return true
+	}
+	return false
+}
 
 // sleepTimer says whether off's arguments set or cancel a sleep timer (the bash beam's).
 func sleepTimer(args []string) bool {
@@ -188,6 +206,20 @@ func parse(words []string) (op, []string) {
 		return opPipe, args
 	case "remote":
 		return opRemote, args
+	case "app":
+		return opApp, args
+	case "close":
+		return opClose, args
+	case "input":
+		return opInput, args
+	case "key":
+		return opKey, args
+	case "notify":
+		return opNotify, args
+	case "apps": // only --all: plain beam apps is the favourites (tvapps.py), in bash
+		if allApps(args) {
+			return opAppsAll, args
+		}
 	}
 	return opNone, nil
 }
@@ -245,7 +277,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	// Go has LG TVs so far (none set up is an LG too, as in the bash beam: LGTV_HOST, or
 	// mDNS, finds it). The speaker's side of status, vol and mute stays in bash for now.
-	if kind != "" && kind != "lg" || spk != nil && o != opOn && o != opOff {
+	if kind != "" && kind != "lg" || spk != nil && speakerless(o) {
 		return b.declined()
 	}
 	if err := b.export(tv); err != nil {
@@ -286,6 +318,18 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		return c.pipe(ctx)
 	case opRemote:
 		return c.remote(ctx)
+	case opApp:
+		return c.app(ctx, rest)
+	case opClose:
+		return c.closeApp(ctx, rest)
+	case opInput:
+		return c.input(ctx, rest)
+	case opKey:
+		return c.key(ctx, rest)
+	case opNotify:
+		return c.notify(ctx, rest)
+	case opAppsAll:
+		return c.appsAll(ctx, slices.Contains(rest, "--json"))
 	}
 	return b.declined()
 }

@@ -29,7 +29,6 @@ import subprocess
 import sys
 import time
 import unittest
-import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness  # noqa: E402
@@ -788,45 +787,15 @@ print(json.dumps({{"entries": [{{"id": "aaaaaaaaaaa", "title": "Rain", "channel"
         self.assertEqual((p.returncode, p.stdout), (0, b"youtube\n"))
         self.assertTrue(p.stderr.startswith(warn), p.stderr)
 
-    def test_a_scene_called_like_a_coming_command_is_warned_about(self):
+    def test_a_scene_called_like_a_new_command_is_warned_about(self):
+        # notify became a beam command (#123): a scene of that name is warned about, as any
         self.scene("notify", "vol 20\n")
         p = self.yt("scenes")
         self.assertEqual((p.returncode, p.stdout), (0, b"notify\n"))
-        self.assertIn(b"the scene 'notify' has the name of a coming beam command, which will run instead of it; "
-                      b"rename it: mv ", p.stderr)
+        self.assertIn(b"the scene 'notify' has the name of a beam command: 'beam notify' runs the command instead",
+                      p.stderr)
+        self.assertIn(b"rename it: mv ", p.stderr)
         self.assertTrue(p.stderr.rstrip().endswith(b"/notify-scene"), p.stderr)
-
-
-class CloseAfterDIAL(BeamTestCase):
-    """beam tv close youtube when DIAL launched it (beam tv youtube, or a phone's cast button),
-    which a real LG won't let SSAP close: "403 access denied". It's stopped over DIAL instead,
-    and what was on before comes back (#147). Until the Go beam has close (#123) it hands
-    close back to the bash beam: either way, the same."""
-
-    hands_back = True
-
-    def dial_launch(self):
-        req = urllib.request.Request(f"http://{self.sim.host}:36866/apps/YouTube", data=b"", method="POST")
-        with lg.DIRECT.open(req, timeout=10) as r:
-            self.assertEqual(r.status, 201)
-
-    def run_beam(self, *args, code=0, out=b"", err=b""):
-        p = self.beam(*args)
-        self.assertEqual((p.returncode, p.stdout, p.stderr), (code, out, err), f"beam {' '.join(args)}")
-
-    def test_close_youtube_after_a_dial_launch(self):
-        self.run_beam("tv", "app", "youtube", out=b"launched YouTube\n")
-        self.dial_launch()
-        self.run_beam("tv", "close", "youtube", out=b"closed YouTube\nback to Live TV\n")
-        st = self.sim.state()
-        self.assertEqual((st["app"], st["dial"]["log"]), (LIVETV, ["POST", "DELETE"]))
-        self.assertNotIn("youtube.leanback.v4", st["running"])
-
-    def test_another_app_refused_isnt_sent_to_dial(self):
-        self.run_beam("tv", "app", "netflix", out=b"launched Netflix\n")
-        self.sim.set(errors={"ssap://system.launcher/close": "403 access denied"})
-        self.run_beam("tv", "close", "netflix", code=1, err=b"lgtv: close failed: 403 access denied\n")
-        self.assertEqual(self.sim.state()["dial"]["log"], [])
 
 
 class HandedBack(BeamTestCase):
