@@ -388,7 +388,8 @@ def main(argv):
               "Your favourite apps (BEAM_APPS in ~/.config/beam/config, default\n"
               f"\"{', '.join(DEFAULT_FAVOURITES)}\") and which of them the current TV can open.\n"
               "The remotes show a button for each one it can. --refresh asks the TV again\n"
-              f"instead of using the list it gave in the last {CACHE_SECONDS // 60} minutes.")
+              f"instead of using the list it gave in the last {CACHE_SECONDS // 60} minutes.\n\n"
+              "beam apps --all [--json] lists the apps on the TV instead (Android TV: with network debugging).")
         return 0
     print(__doc__.split("Run as a script", 1)[1].split("\n", 1)[1].rstrip(), file=sys.stderr)
     return 2

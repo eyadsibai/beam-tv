@@ -10,7 +10,6 @@ package lg
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -70,14 +69,15 @@ type command func(tv *TV, args []string) error
 
 // commands are lgtv's commands that aren't in beam yet, ported from the Python lgtv as
 // they were; Go beam step 2 brings them into beam (and the session), with on, cast,
-// devmode, youtube and ytsearch, which run without a connection.
+// devmode, youtube and ytsearch, which run without a connection. Those in beam already
+// (status, vol, mute, off, pipe, remote, and app, apps, close, input, key and notify, in
+// cli/apps.go on the session) are gone from here.
 var commands map[string]command
 
 func init() {
 	commands = map[string]command{
-		"screen": cmdScreen, "input": cmdInput, "hdmi": cmdInput,
-		"apps": cmdApps, "app": cmdApp, "close": cmdClose, "foreground": cmdForeground, "open": cmdOpen,
-		"notify": cmdNotify, "shot": cmdShot, "peek": cmdPeek, "key": cmdKey, "type": cmdType, "gridtype": cmdGridtype,
+		"screen": cmdScreen, "foreground": cmdForeground, "open": cmdOpen,
+		"shot": cmdShot, "peek": cmdPeek, "type": cmdType, "gridtype": cmdGridtype,
 		"pair": func(tv *TV, a []string) error { fmt.Println("paired."); return nil },
 	}
 	for name, action := range media {
@@ -112,62 +112,11 @@ func cmdScreen(tv *TV, args []string) error {
 	return err
 }
 
-// ljust is f"{s:<n}".
-func ljust(s string, n int) string {
-	if k := len([]rune(s)); k < n {
-		return s + strings.Repeat(" ", n-k)
-	}
-	return s
-}
-
 // inputConnected: something is plugged into this input. `connected` follows the signal,
 // not the cable: a real LG reports the input you're watching as connected: false with
 // hdmiPlugIn: true (#92).
 func inputConnected(d *py.Object) bool {
 	return py.Truthy(d.Get("connected")) || py.Truthy(d.Get("hdmiPlugIn"))
-}
-
-func cmdInput(tv *TV, args []string) error {
-	p, err := tv.call("ssap://tv/getExternalInputList", nil)
-	if err != nil {
-		return err
-	}
-	var devices []*py.Object
-	if list, ok := p.Get("devices").([]any); ok {
-		for _, d := range list {
-			if o := py.AsObject(d); o != nil {
-				devices = append(devices, o)
-			}
-		}
-	}
-	if len(args) == 0 {
-		for _, d := range devices {
-			mark := ""
-			if !inputConnected(d) {
-				mark = "   (nothing connected)"
-			}
-			fmt.Printf("%s %s%s\n", ljust(py.Str(d.Get("id")), 12), strOr(d, "label", ""), mark)
-		}
-		return nil
-	}
-	q := args[0]
-	want := q
-	if py.IsDigits(q) {
-		want = "HDMI_" + q
-	}
-	for _, d := range devices {
-		id := py.Str(d.Get("id"))
-		label := strOr(d, "label", "")
-		if py.Lower(id) == py.Lower(want) || strings.Contains(py.Lower(label), py.Lower(q)) {
-			if _, err := tv.call("ssap://tv/switchInput", map[string]any{"inputId": d.Get("id")}); err != nil {
-				return err
-			}
-			fmt.Printf("switched to %s (%s)\n", id, label)
-			return nil
-		}
-	}
-	die(fmt.Sprintf("no input matching %s; see: lgtv input", py.Repr(q)))
-	return nil
 }
 
 type app struct{ id, title string }
@@ -186,25 +135,6 @@ func listApps(tv *TV) ([]app, error) {
 	}
 	sort.SliceStable(apps, func(i, j int) bool { return py.Lower(apps[i].title) < py.Lower(apps[j].title) })
 	return apps, nil
-}
-
-func cmdApps(tv *TV, args []string) error {
-	apps, err := listApps(tv)
-	if err != nil {
-		return err
-	}
-	if len(args) == 1 && args[0] == "--json" {
-		list := []any{}
-		for _, a := range apps {
-			list = append(list, py.NewObject().Set("id", a.id).Set("name", a.title))
-		}
-		fmt.Println(py.Dumps(list, false))
-		return nil
-	}
-	for _, a := range apps {
-		fmt.Printf("%s %s\n", ljust(a.title, 28), a.id)
-	}
-	return nil
 }
 
 // Apps the TV opens but leaves out of its launch points, by the name it shows
@@ -229,35 +159,6 @@ func appLabel(id string, apps []app) string {
 		return t
 	}
 	return id
-}
-
-// findApp is the installed app best matching args (apps: listApps's, if asked already).
-func findApp(tv *TV, args []string, apps []app) (app, error) {
-	q := py.Lower(strings.Join(args, " "))
-	if py.Strip(q) == "" {
-		die("no app named; see: lgtv apps")
-	}
-	if apps == nil {
-		var err error
-		if apps, err = listApps(tv); err != nil {
-			return app{}, err
-		}
-	}
-	for _, a := range apps {
-		if py.Lower(a.id) == q || py.Lower(a.title) == q {
-			return a, nil
-		}
-	}
-	for _, a := range apps {
-		if strings.Contains(py.Lower(a.title), q) || strings.Contains(py.Lower(a.id), q) {
-			return a, nil
-		}
-	}
-	if strings.Contains(q, ".") && !strings.Contains(q, " ") { // an exact id the list leaves out
-		return app{q, appLabel(q, apps)}, nil
-	}
-	die(fmt.Sprintf("no app matching %s; see: lgtv apps", py.Repr(q)))
-	return app{}, nil
 }
 
 func foregroundApp(tv *TV) (string, error) {
@@ -288,126 +189,6 @@ func foregroundOrBlank(tv *TV, wait time.Duration) (string, error) {
 	return "", nil
 }
 
-func cmdApp(tv *TV, args []string) error {
-	if len(args) == 0 {
-		return cmdApps(tv, args)
-	}
-	var params json.RawMessage
-	sendParams := false
-	for i, a := range args {
-		if a != "--params" {
-			continue
-		}
-		bad := "--params needs a JSON object, e.g. --params '{\"key\": 1}'"
-		if i+1 >= len(args) {
-			die(bad)
-		}
-		v, err := py.Load([]byte(args[i+1]))
-		if err != nil {
-			die(bad)
-		}
-		params, sendParams = json.RawMessage(py.Dumps(v, true)), py.Truthy(v)
-		args = append(append([]string(nil), args[:i]...), args[i+2:]...)
-		break
-	}
-	if len(args) == 0 { // an empty name would match the first app installed
-		die("usage: lgtv app <name|id> [--params JSON]")
-	}
-	a, err := findApp(tv, args, nil)
-	if err != nil {
-		return err
-	}
-	before, err := foregroundOrBlank(tv, 2*time.Second)
-	if err != nil {
-		return err
-	}
-	payload := map[string]any{"id": a.id}
-	if sendParams {
-		payload["params"] = params
-	}
-	r, err := tv.call("ssap://system.launcher/launch", payload)
-	if err != nil {
-		return err
-	}
-	opened := a.id
-	if py.Truthy(r.Get("id")) {
-		opened = py.Str(r.Get("id"))
-	}
-	noteLaunch(tv.conf, opened, before)
-	fmt.Printf("launched %s\n", a.title)
-	return nil
-}
-
-func cmdClose(tv *TV, args []string) error {
-	home := false
-	var rest []string
-	for _, a := range args {
-		if a == "--home" {
-			home = true
-		} else {
-			rest = append(rest, a)
-		}
-	}
-	if len(rest) == 0 {
-		die("usage: lgtv close [--home] <name|id>")
-	}
-	apps, err := listApps(tv)
-	if err != nil {
-		return err
-	}
-	if apps == nil {
-		apps = []app{}
-	}
-	a, err := findApp(tv, rest, apps)
-	if err != nil {
-		return err
-	}
-	onScreen, err := foregroundOrBlank(tv, 2*time.Second)
-	if err != nil {
-		return err
-	}
-	if _, err := tv.call("ssap://system.launcher/close", map[string]any{"id": a.id}); err != nil {
-		return err
-	}
-	fmt.Printf("closed %s\n", a.title)
-	prev := takePrevious(tv.conf, a.id)
-	// webOS shows Home when the app on screen closes; one closed in the background changes nothing
-	if home || onScreen != a.id || prev == "" || prev == a.id || prev == homeApp {
-		return nil
-	}
-	label := appLabel(prev, apps)
-	goBack := func() error {
-		for i := 0; i < 12; i++ { // let the close land first (about 2 s at most)
-			fg, err := foregroundOrBlank(tv, 2*time.Second)
-			if err != nil {
-				return err
-			}
-			if fg != a.id {
-				break
-			}
-			time.Sleep(150 * time.Millisecond)
-		}
-		_, err := tv.call("ssap://system.launcher/launch", map[string]any{"id": prev})
-		return err
-	}
-	if err := goBack(); err != nil { // the close worked; going back is a bonus
-		why := err.Error()
-		var te tvError
-		if errors.As(err, &te) {
-			why = te.text
-		} else if errors.Is(err, errNoAnswer) {
-			why = "TimeoutError"
-		}
-		if why == "" {
-			why = "RuntimeError"
-		}
-		fmt.Fprintf(os.Stderr, "lgtv: couldn't go back to %s (%s); the TV stays where it went\n", label, why)
-		return nil
-	}
-	fmt.Printf("back to %s\n", label)
-	return nil
-}
-
 func cmdForeground(tv *TV, args []string) error {
 	fg, err := foregroundApp(tv)
 	if err != nil {
@@ -432,32 +213,6 @@ func cmdOpen(tv *TV, args []string) error {
 		opened = py.Str(r.Get("id"))
 	}
 	noteLaunch(tv.conf, opened, before) // the browser, usually
-	return nil
-}
-
-func cmdNotify(tv *TV, args []string) error {
-	if len(args) == 0 {
-		die("usage: lgtv notify <message>")
-	}
-	_, err := tv.call("ssap://system.notifications/createToast", map[string]any{"message": strings.Join(args, " ")})
-	return err
-}
-
-func cmdKey(tv *TV, args []string) error {
-	if len(args) == 0 {
-		die("usage: lgtv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... (several allowed)")
-	}
-	sock, err := tv.buttons()
-	if err != nil {
-		return err
-	}
-	defer closeSock(sock)
-	for _, k := range args {
-		if err := press(sock, strings.ToUpper(k)); err != nil {
-			return errLost{err}
-		}
-		time.Sleep(150 * time.Millisecond)
-	}
 	return nil
 }
 
