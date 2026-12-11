@@ -425,6 +425,13 @@ class YouTubeSearchOnTV(lg.LGTestCase):
         self.fails("ytsearch", "--on-tv", "rain", err=b"lgtv: the TV doesn't answer; is it on?\n")
         self.assertEqual(self.sim.state()["launches"], [])
 
+    def test_a_link_is_refused_never_searched_for(self):
+        # A pasted link plays (beam tv youtube, beam cast): its words would find junk
+        self.fails("ytsearch", "--on-tv", "--stdin", input=b"https://youtu.be/dQw4w9WgXcQ?t=s3cret\n",
+                   err=b"lgtv: that's a link, not a search: play it with beam tv youtube (a YouTube video) "
+                       b"or beam cast (any other link)\n")
+        self.assertEqual(self.sim.state()["launches"], [])
+
     @unittest.skipUnless(sys.platform.startswith("linux") and (os.environ.get("GITHUB_ACTIONS") == "true"
                                                              or os.environ.get("BEAM_LIVINGROOM") == "1"),
                          "sends a real Wake-on-LAN broadcast: runs in CI on Linux, or inside scripts/tv-emulator run")

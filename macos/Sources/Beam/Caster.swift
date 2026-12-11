@@ -62,6 +62,9 @@ final class Caster: ObservableObject {
     @Published var index = -1
     @Published var videos: [Video] = []
     @Published var error = ""
+    @Published var ytStatus = ""            // a YouTube link starting on the TV
+    private var youtube: LineProcess?
+    private var ytRun = 0
     /// Jellyfin and Plex libraries (`beam library`): their names, the one shown ("" for this
     /// Mac's videos), and what it last answered
     @Published var libraries: [String] = []
@@ -209,6 +212,31 @@ final class Caster: ObservableObject {
             return
         }
         command(args + ["--stdin"], input: targets.joined(separator: "\n") + "\n")
+    }
+
+    /// A YouTube link: the video plays in the TV's YouTube app (on stdin, never in the
+    /// arguments). How it goes shows in ytStatus: the TV turning on, "pick an account". A newer
+    /// one stops it, and its end is then ignored, so it can't overwrite the newer one's status.
+    func playYouTube(_ link: String) {
+        error = ""
+        ytStatus = "Starting it on the TV…"
+        ytRun += 1
+        let run = ytRun
+        let p = LineProcess(onLine: { [weak self] line in
+            guard let self, run == self.ytRun else { return }
+            if line.contains("turning it on") {
+                self.ytStatus = "The TV is off: turning it on, then starting the video…"
+            } else if line.contains("who's watching") {
+                self.ytStatus = "Waiting for YouTube on the TV: if it asks who's watching, pick an account"
+            }
+        }, onExit: { [weak self] code, reason in
+            guard let self, run == self.ytRun else { return }
+            self.ytStatus = ""
+            if code != 0 { self.error = reason.isEmpty ? "Couldn't start the video" : reason }
+        })
+        youtube?.stop()
+        youtube = p
+        p.start("beam", ["tv", "youtube", "--stdin"], input: link + "\n")
     }
 
     func play(_ video: Video, folder: Bool = false) {

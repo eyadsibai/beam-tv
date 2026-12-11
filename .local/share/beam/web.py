@@ -35,7 +35,7 @@ import time
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import tvcommon  # noqa: E402
+import tvcommon  # noqa: E402  (beside this file: what a link is, beam's command words)
 
 HERE = pathlib.Path(__file__).resolve().parent
 PAGE = HERE / "web.html"
@@ -56,6 +56,7 @@ CAST = ("pause", "resume", "toggle", "next", "prev", "stop")
 BUILTINS = tvcommon.COMMAND_WORDS
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+YOUTUBE_TIMEOUT = 180   # beam tv youtube: an off TV wakes (60 s), then the app is waited for (90 s)
 PIPE_KINDS = ("lg", "androidtv", "cec")   # tools with `pipe`: one open connection, so keys are quick
 PIPE_IDLE = 60                     # seconds before an unused pipe is closed
 # What may post to /cast and read /tvs from another origin: a browser extension (Chromium's
@@ -500,6 +501,9 @@ class Beam:
     def do_type(self, body):
         text = text_arg(body.get("text"))
         enter = body.get("enter") is True
+        if tvcommon.LINK_RE.fullmatch(text.strip()):
+            # A link typed into the TV's keyboard ends up in its search history: it plays instead
+            raise BadRequest("that's a link: play it with Play link")
         # Through the pipe, text also reaches Plex's, Prime Video's and Shahid's letter grids.
         if self.send_pipe(f"text {text}"):
             if not enter or self.send_pipe("enter"):
@@ -507,11 +511,16 @@ class Beam:
             # The text is on the TV already: only the Enter is left, never the text again.
             ok, msg = self.beam("tv", "key", "ENTER")
             return ok, msg, None
-        ok, msg = self.beam("tv", "type", *(["--enter"] if enter else []), text)
+        # On stdin, never on a command line any program on this computer can read
+        ok, msg = self.beam("tv", "type", *(["--enter"] if enter else []), "--stdin", input=text + "\n")
         return ok, msg, None
 
     def do_search(self, body):
         q = text_arg(body.get("q"), 120)
+        if tvcommon.LINK_RE.fullmatch(q.strip()):
+            # A link searched for finds junk: it plays instead, as Cast link would
+            ok, msg, _ = self.do_link({"url": q.strip()})
+            return ok, msg, [] if ok else None
         ok, out = self.beam("tv", "ytsearch", "--stdin", timeout=40, input=q + "\n")
         if not ok:
             return False, out, None
@@ -531,6 +540,10 @@ class Beam:
         """The search in the TV's own YouTube app, its results on the TV (LG only: beam says
         so for the others)."""
         q = text_arg(body.get("q"), 120)
+        if tvcommon.LINK_RE.fullmatch(q.strip()):
+            # A link isn't words to search for: it plays, as Play link would
+            ok, msg, _ = self.do_link({"url": q.strip()})
+            return ok, msg, None
         # Up to about 140 s: waking the TV (60), connecting, YouTube starting (20) and settling (8)
         ok, msg = self.beam("youtube", "search", "--on-tv", "--stdin", timeout=180, input=q + "\n")
         if not ok:
@@ -544,13 +557,28 @@ class Beam:
         vid = body.get("id")
         if not isinstance(vid, str) or not YT_ID.match(vid):
             raise BadRequest("not a YouTube video id")
-        ok, msg = self.beam("tv", "youtube", "--stdin", input=vid + "\n")
+        ok, msg = self.beam("tv", "youtube", "--stdin", timeout=YOUTUBE_TIMEOUT, input=vid + "\n")
         return ok, msg, None
 
     def do_link(self, body):
         url = body.get("url")
-        if not isinstance(url, str) or len(url) > 2000 or not re.match(r"^https?://[^\s]+$", url):
+        url = url.strip() if isinstance(url, str) else url
+        if not isinstance(url, str) or len(url) > 2000 or not tvcommon.LINK_RE.fullmatch(url):
             raise BadRequest("not a web link")
+        # A YouTube video plays in the TV's YouTube app, as from the bar's remote; a TV that
+        # only takes casting (or has no network) gets it cast, as any other link. A YouTube
+        # link with no video (a playlist, a channel) says so on every TV, never quoting it.
+        kind = tvcommon.link_kind(url)
+        if kind == "youtubeNoVideo":
+            return False, tvcommon.youtube_no_video(url), None
+        if kind == "youtube":
+            if not self.kind:
+                self.status()
+            if self.kind not in ("dlna", "cec"):
+                # The whole link, so its start time (t=) comes along. Waking an off TV (60 s)
+                # then waiting for the app (90 s) can take 150 s: the timeout is past that
+                ok, msg = self.beam("tv", "youtube", "--stdin", timeout=YOUTUBE_TIMEOUT, input=url + "\n")
+                return ok, msg, None
         ok, msg = self.beam("cast", "--stdin", timeout=60, input=url + "\n")
         return ok, msg, None
 

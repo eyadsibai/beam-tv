@@ -217,9 +217,9 @@ func TestJQ(t *testing.T) {
 }
 
 func TestStatusHelpers(t *testing.T) {
-	for in, want := range map[string]bool{"Active": false, "Active Standby": true, "Screen Off": true,
-		"SUSPEND": true, "off": true, "offline": false, "": false} {
-		if got := offWords.MatchString(asciiLower(in)); got != want {
+	for in, want := range map[string]bool{"Active": false, "Active Standby": true, "Screen Off": false,
+		"screen off": false, "SUSPEND": true, "off": true, "Power Off": true, "offline": false, "": false} {
+		if got := !powerOn(in); got != want {
 			t.Errorf("%q is off: %v", in, got)
 		}
 	}

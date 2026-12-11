@@ -158,7 +158,7 @@ header p{margin:2px 0 0;font-size:.85rem;color:var(--dim);white-space:nowrap;ove
       <button type="button" id="do-type">Type</button>
       <button type="button" id="do-search">Search YouTube</button>
       <button type="button" id="do-tvsearch" hidden title="The TV's YouTube app shows the results, to pick with the arrows">Search on TV</button>
-      <button type="button" id="do-link" hidden>Cast link</button>
+      <button type="button" id="do-link" hidden>Play link</button>
     </div>
     <div class="results" id="results" hidden></div>
   </section>
@@ -170,10 +170,11 @@ header p{margin:2px 0 0;font-size:.85rem;color:var(--dim);white-space:nowrap;ove
 const $ = (id) => document.getElementById(id);
 let state = null, busy = false, toastTimer = 0;
 
-function toast(msg) {
+// An error stays longer, to be read (and it's in beam logs on the computer)
+function toast(msg, ms = 3500) {
   const t = $("toast");
   t.textContent = msg; t.hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 3500);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms);
 }
 function buzz() { if (navigator.vibrate) navigator.vibrate(8); }
 
@@ -185,7 +186,7 @@ async function api(action, body = {}) {
   } catch (e) { toast("Can't reach the computer running beam web"); return null; }
   if (r.status === 403) { toast("Signed out: open the link beam web printed"); return null; }
   const j = await r.json().catch(() => ({ ok: false, error: "bad answer" }));
-  if (!j.ok) { toast(j.error || "That didn't work"); return null; }
+  if (!j.ok) { toast(j.error || "That didn't work", 10000); return null; }
   return j;
 }
 async function act(action, body, refresh = true) {
@@ -223,7 +224,7 @@ function render(s) {
   $("tv-name").textContent = (tv.id || "TV").replace(/_/g, " ");
   const on = !!tv.on;
   $("dot").className = "dot" + (on ? " live" : "");
-  $("tv-state").textContent = s.error ? s.error : !tv.reachable ? "Not answering" : on ? ["On", tv.app_name || tv.app].filter(Boolean).join(" · ") : "Off";
+  $("tv-state").textContent = s.error ? s.error : !tv.reachable ? "Not answering" : tv.screen_off ? "On · screen off" : on ? ["On", tv.app_name || tv.app].filter(Boolean).join(" · ") : "Off";
   $("power").className = on ? "on" : "";
   // The sleep timer (beam tv off --in 45m), while one runs
   // (from sleep_at, the deadline itself: sleep_in was sampled before the TV answered)
@@ -277,8 +278,9 @@ function render(s) {
   }
   const kind = tv.backend || "";
   $("do-search").hidden = !(kind === "lg" || kind === "androidtv");
-  $("do-tvsearch").hidden = kind !== "lg";   // only LG's YouTube app takes a search
-  $("do-type").hidden = !(kind === "lg" || kind === "androidtv");
+  canType = kind === "lg" || kind === "androidtv";
+  canTvSearch = kind === "lg";   // only LG's YouTube app takes a search
+  syncTextButtons();
   // HDMI-CEC: keys, power and volume; no apps, typing or casting
   $("apps-card").hidden = kind === "cec";
   $("type-card").hidden = kind === "cec";
@@ -313,11 +315,57 @@ $("mute").addEventListener("click", () => {
   act("volume", { mute: !muted });
 });
 
-const isLink = (t) => /^https?:\/\/\S+$/.test(t.trim());
-$("text").addEventListener("input", () => { $("do-link").hidden = !isLink($("text").value); });
+// A pasted link plays: a YouTube video in the TV's YouTube app, any other link cast.
+// ---- pasted links: tvcommon.link_kind's rules; tests/test_links.py checks every copy agrees ----
+// What a box holds: "" (not a link), "web" (any other link: cast it), "youtube" (a video:
+// the TV's YouTube app) or "youtubeNoVideo" (a YouTube link with no video in it).
+function linkKind(text) {
+  var t = String(text || "").trim()
+  if (!/^https?:\/\/\S+$/i.test(t)) return ""
+  if (!/^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)(:[0-9]+)?([\/?#]|$)/i.test(t)) return "web"
+  return youTubeVideoId(t) !== "" ? "youtube" : "youtubeNoVideo"
+}
+// The video id in a YouTube link, or "". Ids are ASCII, and keep their case (the key before
+// one, as the host, is any case); /embed/videoseries is a playlist.
+function youTubeVideoId(text) {
+  var re = /(?:[?&][vV]=|[yY][oO][uU][tT][uU]\.[bB][eE]\/|\/[sS][hH][oO][rR][tT][sS]\/|\/[eE][mM][bB][eE][dD]\/|\/[lL][iI][vV][eE]\/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/g
+  var t = String(text || ""), m
+  while ((m = re.exec(t)) !== null)
+    if (m[1] !== "videoseries") return m[1]
+  return ""
+}
+// Why a YouTube link has no video: "playlist", "channel", "cut" (its id is cut short or garbled),
+// "page" (YouTube's home, a feed or another page) or "other" (not a YouTube link)
+function youTubeNoVideoReason(text) {
+  var t = String(text || "")
+  if (!/^\s*https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)(:[0-9]+)?([\/?#]|\s*$)/i.test(t)) return "other"
+  if (/[?&]list=/.test(t)) return "playlist"
+  if (/youtube\.com\/(@|channel\/|c\/|user\/)/i.test(t)) return "channel"
+  var re = /(?:[?&][vV]=|[yY][oO][uU][tT][uU]\.[bB][eE]\/|\/[sS][hH][oO][rR][tT][sS]\/|\/[eE][mM][bB][eE][dD]\/|\/[lL][iI][vV][eE]\/)([A-Za-z0-9_-]+)/g
+  var m
+  while ((m = re.exec(t)) !== null)
+    if (m[1] !== "videoseries") return "cut"
+  return "page"
+}
+// ---- pasted links: end ----
+const isLink = (t) => linkKind(t) !== "";
+// A YouTube video opens the TV's YouTube app, except on a TV that only takes casting
+const tvKind = () => (state && state.tv && state.tv.backend) || "";
+const opensApp = (t) => linkKind(t) === "youtube" && !["dlna", "cec"].includes(tvKind());
+// A link is never typed into the TV (it would land in its search history): Play link instead
+// nor searched for on the TV (a link isn't words to search: it plays)
+let canType = false, canTvSearch = false;
+function syncTextButtons() {
+  const link = isLink($("text").value);
+  $("do-link").hidden = !link;
+  $("do-type").hidden = !canType || link;
+  $("do-tvsearch").hidden = !canTvSearch || link;
+}
+$("text").addEventListener("input", syncTextButtons);
 async function typeText(enter) {
   const text = $("text").value;
   if (!text.trim()) return;
+  if (isLink(text)) { castLink(); return; }
   if (await act("type", { text, enter }, false)) $("text").value = "";
 }
 $("do-type").addEventListener("click", () => typeText(true));
@@ -328,12 +376,18 @@ $("type-form").addEventListener("submit", (e) => {
 });
 async function castLink() {
   const url = $("text").value.trim();
-  if (await act("link", { url })) { $("text").value = ""; $("do-link").hidden = true; toast("Casting…"); }
+  if (!url) return;
+  $("results").hidden = true;
+  const app = opensApp(url);
+  // A YouTube link with no video gets its reason from the server, with nothing said first
+  if (linkKind(url) !== "youtubeNoVideo") toast(app ? "Starting it on the TV…" : "Casting…");
+  if (await act("link", { url })) { $("text").value = ""; syncTextButtons(); toast(app ? "Playing on the TV" : "Casting…"); }
 }
 $("do-link").addEventListener("click", castLink);
 async function search() {
   const q = $("text").value.trim();
   if (!q) return;
+  if (isLink(q)) { castLink(); return; }   // searched for, a link finds junk: it plays
   const box = $("results");
   box.hidden = false;
   box.replaceChildren(el("p", { className: "muted" }, "Searching…"));
@@ -354,10 +408,12 @@ $("do-search").addEventListener("click", search);
 async function searchOnTv() {
   const q = $("text").value.trim();
   if (!q) return;
+  if (isLink(q)) { castLink(); return; }   // a pasted link plays, as from every box
   toast("Searching on the TV…");
   const j = await act("tvsearch", { q }, false);
   if (j) {
     $("text").value = "";
+    syncTextButtons();
     $("results").hidden = true;
     const outcome = (j.data && j.data.outcome) || "shown";
     toast(outcome === "left" ? "You left YouTube on the TV, so the search wasn't sent" :
