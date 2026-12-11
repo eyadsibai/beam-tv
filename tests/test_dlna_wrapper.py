@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BASH = shutil.which("bash")
@@ -28,7 +29,7 @@ class DlnaWrapper(unittest.TestCase):
         self.home_bin = self.root / "home" / ".local" / "bin"
         self.home_bin.mkdir(parents=True)
         os.symlink(os.path.relpath(self.bin / "dlna", self.home_bin), self.home_bin / "dlna")
-        self.env = {"PATH": os.environ["PATH"], "BEAM_PYTHON": sys.executable}
+        self.env = {"PATH": os.environ["PATH"], "BEAM_PYTHON": sys.executable, "BEAM_NO_DISCOVERY": "1"}
 
     def add_core(self):
         core = self.bin / "beam-core"

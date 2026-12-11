@@ -27,6 +27,7 @@ STUB = ROOT / "tests" / "stubs" / "cec_client.py"
 sys.path.insert(0, str(SHARE))
 
 import tvcommon  # noqa: E402
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 
 def load_cectv():
@@ -90,7 +91,7 @@ class Sandbox:
         self.path = os.pathsep.join([str(fail), *([str(self.cec)] if cec_client else []), system_tools()])
         self.env = {"HOME": str(self.root), "XDG_CONFIG_HOME": str(self.root / "config"),
                     "XDG_STATE_HOME": str(self.root / "state"), "XDG_RUNTIME_DIR": str(run),
-                    "PATH": self.path, "CEC_STUB_LOG": str(self.log), "LANG": "C.UTF-8"}
+                    "PATH": self.path, "CEC_STUB_LOG": str(self.log), "LANG": "C.UTF-8", "BEAM_NO_DISCOVERY": "1"}
 
     def full_env(self, **extra):
         env = {k: v for k, v in os.environ.items()

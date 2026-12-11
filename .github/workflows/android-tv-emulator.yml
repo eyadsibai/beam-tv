@@ -31,6 +31,12 @@ concurrency:
   group: android-tv-emulator-${{ github.ref }}
   cancel-in-progress: true
 
+# Every test here runs with Beam's LAN discovery off (CONTRIBUTING.md, "Tests"): no mDNS,
+# SSDP or Cast search, and no Wake-on-LAN past loopback. The network-namespace suites
+# (tests/e2e/run, scripts/tv-emulator run) turn it back on only inside their sealed network.
+env:
+  BEAM_NO_DISCOVERY: "1"
+
 jobs:
   emulator:
     runs-on: ubuntu-latest

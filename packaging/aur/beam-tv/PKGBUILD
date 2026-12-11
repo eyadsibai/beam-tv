@@ -38,7 +38,7 @@ check() {
   # The Go core's own tests; the whole suite ran in CI on this tag, and parts of it
   # depend on the machine (network namespaces, coreutils), so it isn't repeated here
   cd "$pkgname-$pkgver/core"
-  go test ./...
+  BEAM_NO_DISCOVERY=1 go test ./...
 }
 
 package() {

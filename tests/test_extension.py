@@ -1,11 +1,13 @@
 """The Send to TV browser extension (extension/): a manifest with only the permissions it needs,
 files that are all there, and the pairing and bookmarklet code in common.js (with Node)."""
 import json
+import os
 import pathlib
 import re
 import shutil
 import subprocess
 import unittest
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 EXT = ROOT / "extension"

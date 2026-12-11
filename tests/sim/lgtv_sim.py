@@ -21,6 +21,14 @@ It serves what LG's phone apps and lgtv talk to:
   contentTarget https://www.youtube.com/tv?launch=search&q=<search>, it shows that
   search's results (state: youtube_search), as the real app does; the launch that
   starts it only starts it.
+- DIAL on port 36866, the way a phone's cast button (and lgtv youtube) starts the YouTube app:
+  GET /apps/YouTube says its state and, once DIAL has launched it, its lounge screenId;
+  POST /apps/YouTube launches it (201); DELETE /apps/YouTube/run stops it. As on a real TV
+  (#147, #148): a YouTube started over SSAP (the launcher, lgtv app) reports "running" with
+  an empty <additionalData> until a DIAL POST, which re-attaches it and names its screen; and
+  once DIAL has launched it, SSAP's system.launcher/close is refused with "403 access denied",
+  while DIAL's DELETE stops it. The state's "dial" shows whether DIAL started it, its
+  screen id and the DIAL requests that change things (POST, DELETE).
 And for tests, on port 1817: GET /_sim/state and POST /_sim/set (see simcommon.py). Besides
 the state it shows, /_sim/set takes:
   {"screenshot": [r, g, b]}       the screen, a 960x540 JPEG of that colour
@@ -40,6 +48,16 @@ the state it shows, /_sim/set takes:
                                   permissions"; {} clears them
   {"unanswered": ["<uri>"]}       requests to those URIs get no answer at all, as from a TV
                                   too busy to reply; [] clears them
+  {"dial_reattach": false}        a DIAL POST to a YouTube started over SSAP doesn't give it a
+                                  screen id (only a fresh start does); true by default
+  {"dial_errors": N}              the next N DIAL requests answer 503, a DIAL server that
+                                  stumbles while SSAP answers; 0 clears it
+  {"dial_garbled": N}             the next N DIAL requests get a reply that isn't HTTP
+  {"dial_screens": false}         the YouTube app never names a screen over DIAL (an app stuck
+                                  starting); true by default
+  {"standby_dial": false}         in Quick Start+ standby DIAL doesn't answer at all (the
+                                  connection is dropped) while SSAP does; true by default
+  {"dial_stop_refused": true}     DIAL's DELETE answers 403: the TV won't stop the app over DIAL
   {"launch_delay": secs}          an app that isn't running comes on screen that long after
                                   its launch is answered, as a slow-starting app does
   {"mute_delay": S}               setMute answers at once but takes effect S seconds later,
@@ -87,6 +105,7 @@ ST = "urn:lge-com:service:webos-second-screen:1"
 AVT = "urn:schemas-upnp-org:service:AVTransport:1"
 RC = "urn:schemas-upnp-org:service:RenderingControl:1"
 DESCRIPTION_PORT = 1817
+DIAL_PORT = 36866
 
 LAUNCH_POINTS = [  # id, title (a few real webOS app ids): what the user sees in the launcher
     ("youtube.leanback.v4", "YouTube"), ("netflix", "Netflix"), ("amazon", "Prime Video"),
@@ -199,6 +218,17 @@ class LGTV:
         self.running = {self.app}       # apps started (closing one stops it)
         self.youtube_search = None      # the search the YouTube app shows its results for
         self.launch_delay = 0.0         # seconds a launched app takes to come on screen
+        self.dial_started = False       # YouTube was launched over DIAL (SSAP close then gets a 403)
+        self.dial_screen = None         # the screen id DIAL reports for YouTube, once DIAL launched it
+        self.dial_fresh = False         # YouTube's current run began with a DIAL launch (not over SSAP)
+        self.dial_log = []              # the DIAL requests that change things: "POST", "DELETE"
+        self.dial_reattach = True       # a DIAL POST to an SSAP-started YouTube gives it a screen id
+        self.dial_errors = 0            # how many DIAL requests to answer 503
+        self.dial_garbled = 0           # how many DIAL requests to answer with garbage
+        self.dial_screens = True        # DIAL names YouTube's screen at all
+        self.standby_dial = True        # DIAL answers in Quick Start+ standby
+        self.dial_stop_refused = False  # DIAL's DELETE answers 403
+        self.dial_runner = None
         self.inputs = {i: {"connected": c, "hdmiPlugIn": plugged} for i, _, c, plugged, _ in INPUTS}
         self.power_lock = asyncio.Lock()  # turning off and waking never overlap
         self.keyboard = False           # the webOS system keyboard has focus
@@ -241,6 +271,10 @@ class LGTV:
                 "shots": self.shots, "fetches": self.fetches,
                 "running": sorted(self.running), "youtube_search": self.youtube_search,
                 "launch_delay": self.launch_delay, "stall_handshakes": self.stall_handshakes,
+                "dial": {"started": self.dial_started, "screen": self.dial_screen, "log": self.dial_log,
+                         "reattach": self.dial_reattach, "errors": self.dial_errors,
+                         "garbled": self.dial_garbled, "screens": self.dial_screens,
+                         "standby": self.standby_dial, "stop_refused": self.dial_stop_refused},
                 "stalled": self.stalled, "errors": self.errors, "unanswered": sorted(self.unanswered),
                 "mute_delay": self.mute_delay,
                 "quick_start": self.quick_start,
@@ -279,6 +313,18 @@ class LGTV:
             self.screen = screen
         if "launch_delay" in changes:
             self.launch_delay = max(0.0, float(changes["launch_delay"]))
+        if "dial_reattach" in changes:
+            self.dial_reattach = bool(changes["dial_reattach"])
+        if "dial_errors" in changes:
+            self.dial_errors = max(0, int(changes["dial_errors"]))
+        if "dial_garbled" in changes:
+            self.dial_garbled = max(0, int(changes["dial_garbled"]))
+        if "dial_screens" in changes:
+            self.dial_screens = bool(changes["dial_screens"])
+        if "standby_dial" in changes:
+            self.standby_dial = bool(changes["standby_dial"])
+        if "dial_stop_refused" in changes:
+            self.dial_stop_refused = bool(changes["dial_stop_refused"])
         if "muted" in changes:
             for task in self.pending_mutes:
                 task.cancel()
@@ -319,6 +365,7 @@ class LGTV:
             self.keys, self.pointer, self.toasts, self.launches, self.media = [], [], [], [], []
             self.shots = self.fetches = self.stalled = 0
             self.running, self.youtube_search, self.launch_delay = {self.app}, None, 0.0
+            self.dial_started, self.dial_screen, self.dial_log, self.dial_fresh = False, None, [], False
             self.devmode_checks = self.devmode_resets = 0
             self.dlna_actions, self.dlna_fetches = [], []
             self.dlna_gen += 1
@@ -398,6 +445,15 @@ class LGTV:
         if (u.scheme, u.netloc, u.path) == ("https", "www.youtube.com", "/tv") and q.get("launch") == ["search"]:
             self.youtube_search = q.get("q", [""])[0]
 
+    async def stop_app(self, app):
+        """An app closed (SSAP close, DIAL DELETE): the TV shows its launcher if it was on screen."""
+        if app == self.app:  # webOS shows its launcher, not what was on before
+            await self.foreground(HOME)
+        self.running.discard(app)
+        if app == YOUTUBE:
+            self.youtube_search = None
+            self.dial_started, self.dial_screen, self.dial_fresh = False, None, False
+
     async def foreground(self, app):
         self.running.add(app)
         if app != self.app:
@@ -456,13 +512,14 @@ class LGTV:
                 self.ssdp.enabled = True
 
     async def serve(self):
-        """Listen on 3000 and 3001, or on neither."""
+        """Listen on 3000, 3001 and DIAL's 36866, or on none of them."""
         ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
         ctx.load_cert_chain(*self.cert)
         self.sites = []
         try:
             for site in (web.TCPSite(self.runner, self.host, 3000),
-                         web.TCPSite(self.runner, self.host, 3001, ssl_context=ctx)):
+                         web.TCPSite(self.runner, self.host, 3001, ssl_context=ctx),
+                         *([web.TCPSite(self.dial_runner, self.host, DIAL_PORT)] if self.dial_runner else [])):
                 # listed before start: start registers the site with the runner before it
                 # binds, so one that fails to bind still needs its stop; one never started mustn't
                 self.sites.append(site)
@@ -626,11 +683,11 @@ class LGTV:
                 await self.foreground(app)
             return await ok(id=app, sessionId=secrets.token_urlsafe(12))
         if uri == "ssap://system.launcher/close":
-            if p.get("id") == self.app:  # webOS shows its launcher, not what was on before
-                await self.foreground(HOME)
-            self.running.discard(p.get("id"))
-            if p.get("id") == YOUTUBE:
-                self.youtube_search = None
+            if p.get("id") == YOUTUBE and YOUTUBE in self.running and self.dial_started:
+                # A real TV refuses to close over SSAP what DIAL launched (#147)
+                await ws.send_json(error(mid, "403 access denied"))
+                return None
+            await self.stop_app(p.get("id"))
             return await ok()
         if uri == "ssap://system.launcher/open":
             self.launches.append({"id": "com.webos.app.browser", "params": {"target": p.get("target")}})
@@ -870,6 +927,77 @@ class LGTV:
         return web.Response(text=soap_envelope(f'<u:{action}Response xmlns:u="{service}">{out}</u:{action}Response>'),
                             content_type="text/xml", headers={"EXT": ""})
 
+    # ----- DIAL (port 36866): how a phone's cast button starts the YouTube app -----
+
+    async def dial_refused(self, request):
+        """What a DIAL request gets instead of an answer, if anything: no answer at all in
+        Quick Start+ standby (standby_dial off), garbage while dial_garbled lasts, a 503
+        while dial_errors lasts."""
+        if self.power == "Active Standby" and not self.standby_dial:
+            request.transport.abort()   # silent: the connection just drops
+            raise web.HTTPServiceUnavailable()
+        if self.dial_garbled > 0:
+            self.dial_garbled -= 1
+            request.transport.write(b"NOT HTTP AT ALL\r\n\r\n")
+            request.transport.close()
+            raise web.HTTPServiceUnavailable()
+        if self.dial_errors <= 0:
+            return None
+        self.dial_errors -= 1
+        return web.Response(status=503, text="Service Unavailable")
+
+    async def dial_app(self, request):
+        """GET /apps/YouTube: the app's state, and its screen id once DIAL launched it. One
+        started over SSAP says "running" with an empty additionalData, as a real TV does."""
+        if request.match_info["name"] != "YouTube":
+            raise web.HTTPNotFound()
+        if (refused := await self.dial_refused(request)) is not None:
+            return refused
+        running = YOUTUBE in self.running
+        extra = ""
+        if running:
+            screen = f"<screenId>{self.dial_screen}</screenId>" if self.dial_screen else ""
+            extra = f'<link rel="run" href="run"/><additionalData>{screen}</additionalData>'
+        xml = ('<?xml version="1.0" encoding="UTF-8"?>\n'
+               '<service xmlns="urn:dial-multiscreen-org:schemas:dial" dialVer="1.7">'
+               '<name>YouTube</name><options allowStop="true"/>'
+               f'<state>{"running" if running else "stopped"}</state>{extra}</service>')
+        return web.Response(text=xml, content_type="text/xml")
+
+    async def dial_launch(self, request):
+        """POST /apps/YouTube: start the app (or bring the started one up) the way a phone does.
+        DIAL has launched it now: it names its screen, and SSAP may no longer close it."""
+        if request.match_info["name"] != "YouTube":
+            raise web.HTTPNotFound()
+        if (refused := await self.dial_refused(request)) is not None:
+            return refused
+        await request.read()
+        self.dial_log.append("POST")
+        was_running = YOUTUBE in self.running
+        await self.foreground(YOUTUBE)
+        if not was_running:
+            self.dial_fresh = True
+        # One DIAL started names its screen; one started over SSAP only when it re-attaches
+        # (dial_reattach), however many POSTs it gets
+        if self.dial_screens and not self.dial_screen and (self.dial_fresh or self.dial_reattach):
+            self.dial_screen = secrets.token_hex(13)
+        self.dial_started = True
+        return web.Response(status=201, headers={"Location": f"http://{self.host}:{DIAL_PORT}/apps/YouTube/run"})
+
+    async def dial_stop(self, request):
+        """DELETE /apps/YouTube/run: stop the app, however it was started."""
+        if request.match_info["name"] != "YouTube":
+            raise web.HTTPNotFound()
+        if (refused := await self.dial_refused(request)) is not None:
+            return refused
+        self.dial_log.append("DELETE")
+        if self.dial_stop_refused:
+            return web.Response(status=403, text="Forbidden")
+        if YOUTUBE not in self.running:
+            raise web.HTTPNotFound()
+        await self.stop_app(YOUTUBE)
+        return web.Response(status=200)
+
     # ----- developer.lge.com's Developer Mode session (for LGTV_DEVMODE_URL) -----
 
     async def devmode(self, request):
@@ -932,6 +1060,12 @@ async def main():
     app.router.add_get("/resources/{token}/capture.jpg", tv.capture)
     tv.runner = web.AppRunner(app)
     await tv.runner.setup()
+    dial = web.Application()
+    dial.router.add_get("/apps/{name}", tv.dial_app)
+    dial.router.add_post("/apps/{name}", tv.dial_launch)
+    dial.router.add_delete("/apps/{name}/run", tv.dial_stop)
+    tv.dial_runner = web.AppRunner(dial)
+    await tv.dial_runner.setup()
     await tv.serve()
 
     control = web.Application()
@@ -954,7 +1088,7 @@ async def main():
                                "WebOS/4.1.0 UPnP/1.0 webOSTV/1.0")
     if args.wol:
         await start_wol(args.mac, tv.wake_soon)
-    print(f"LG webOS simulator on {args.host}: SSAP 3000/3001, pointer socket, SSDP; state on :{DESCRIPTION_PORT}/_sim/state",
+    print(f"LG webOS simulator on {args.host}: SSAP 3000/3001, pointer socket, DIAL 36866, SSDP; state on :{DESCRIPTION_PORT}/_sim/state",
           flush=True)
     await until_stopped()
 

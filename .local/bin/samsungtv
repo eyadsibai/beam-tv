@@ -77,6 +77,14 @@ def die(msg):
     sys.exit(f"samsungtv: {msg}")
 
 
+def send_wol(mac, host=""):
+    """tvcommon.send_wol, ending the command when BEAM_NO_DISCOVERY leaves nowhere to send it."""
+    try:
+        tvcommon.send_wol(mac, host)
+    except tvcommon.WolSuppressed as e:
+        die(str(e))
+
+
 def load_conf():
     return tvcommon.tv_conf("samsung")
 
@@ -175,6 +183,8 @@ def dlna(*args):
 
 def cmd_find(args):
     """Ask every address on our /24 for the Samsung REST info (outbound only, so no firewall changes)."""
+    if tvcommon.discovery_off():
+        die("not searching the network: BEAM_NO_DISCOVERY is set (samsungtv pair <ip> still works)")
     net = ipaddress.ip_network(tvcommon.local_ip_for("192.0.2.1") + "/24", strict=False)
     with ThreadPoolExecutor(64) as pool:
         found = [(str(ip), i) for ip, i in zip(net.hosts(), pool.map(lambda ip: device_info(str(ip), 1.5), net.hosts()), strict=True)
@@ -255,7 +265,7 @@ def cmd_on(args):
     mac = load_conf().get("mac")
     if not mac:
         die("no MAC address saved yet; run samsungtv status once while the TV is on")
-    tvcommon.send_wol(mac, h)
+    send_wol(mac, h)
     print("wake packet sent (needs TV setting: General > Network > Expert Settings > Power On with Mobile)")
 
 
