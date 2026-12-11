@@ -130,7 +130,7 @@ The flake also makes uv fetch from PyPI at runtime (`UV_PYTHON` points at Nix's 
 
 | Channel | File | Runtime dependencies | Optional |
 |---|---|---|---|
-| AUR `beam-tv-git` | `packaging/aur/PKGBUILD` | python, uv, jq, bash, ffmpeg, yt-dlp | avahi, soco-cli, sunshine, hyprland, ufw, android-tools, libcec |
+| AUR `beam-tv-bin`, `beam-tv` | `packaging/aur/*/PKGBUILD` | python, uv, jq, bash, ffmpeg, yt-dlp | avahi, soco-cli, sunshine, hyprland, ufw, android-tools, libcec |
 | Homebrew `beam-tv` | `packaging/homebrew/beam-tv.rb` | bash, ffmpeg (11 deps), jq, python@3.13, uv, yt-dlp (which depends on python@3.15, deno and curl-impersonate) | — |
 | Homebrew cask `beam` | `packaging/homebrew/beam.rb` | the `beam-tv` formula, macOS 13+ | — |
 | Nix | `flake.nix` | above | — |

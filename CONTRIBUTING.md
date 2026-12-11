@@ -81,7 +81,7 @@ Each kind of dependency is declared in one place:
 | What | Where | Who gets it |
 |---|---|---|
 | Python libraries of the uv scripts (`lgtv`, `samsungtv`, `androidtv`, `mpris.py`) | each script's PEP 723 header, with an upper bound, and its lock beside it (`lgtv.lock`, `mpris.py.lock`, ...) | users: uv installs the locked versions on a tool's first run |
-| Programs (python, uv, jq, ffmpeg, yt-dlp, ...) | `packaging/aur/PKGBUILD`, `packaging/homebrew/beam-tv.rb` and `flake.nix`, kept the same; [docs/install.md](docs/install.md#what-each-program-is-for) says what each is for | users |
+| Programs (python, uv, jq, ffmpeg, yt-dlp, ...) | `packaging/aur/*/PKGBUILD` (all three), `packaging/homebrew/beam-tv.rb` and `flake.nix`, kept the same; [docs/install.md](docs/install.md#what-each-program-is-for) says what each is for | users |
 | Dev tools (uv for CI, ruff, ShellCheck) | `requirements-dev.txt` | contributors and CI only |
 | The Go core's toolchain (`beam-core`; standard library only, no modules) | `core/go.mod` | whoever builds it: `install.sh` with Go installed, and the packages |
 
