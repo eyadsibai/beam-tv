@@ -51,7 +51,8 @@ MEDIA = ("play", "pause", "stop", "ff", "rew")
 CAST = ("pause", "resume", "toggle", "next", "prev", "stop")
 # beam's own commands: a scene can't be called one of these (beam would run the command).
 BUILTINS = {"setup", "discover", "tvs", "speakers", "use", "link", "forget", "status", "tv", "sonos",
-            "vol", "volume", "mute", "unmute", "pipe", "remote", "apps", "cast", "seek", "videos", "gui", "screen", "headless",
+            "vol", "volume", "mute", "unmute", "pipe", "remote", "apps", "app", "close", "input", "key", "notify",
+            "cast", "seek", "videos", "gui", "screen", "headless",
             "devmode", "wait-tv", "firewall", "scenes", "mpris", "menu", "web", "mcp", "doctor", "help"}
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")

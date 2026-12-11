@@ -178,7 +178,9 @@ _beam_main() {
     "link:send the TV's volume and mute to this speaker" 'forget:remove a TV'
     'discover:list the TVs and speakers on the network' 'doctor:check the setup and say what to fix' 'status:TV power, app and volume'
     'on:turn the TV on' 'off:turn the TV off' 'tv:control the TV' "apps:your favourite apps and which this TV can open" 'sonos:control the Sonos speaker' 'vol:volume: the TV, or its speaker'
-    mute unmute 'remote:a remote in this terminal' 'pipe:a live connection for the bar'
+    mute unmute 'app:open an app (no name: list them)' 'close:close an app, back to what was on'
+    "input:list the TV's inputs, or switch to one" 'key:press remote keys' 'notify:a message on the TV'
+    'remote:a remote in this terminal' 'pipe:a live connection for the bar'
     'cast:play videos on the TV' "seek:jump to a point in what's cast"
     'videos:recent videos, as JSON' 'gui:open the caster window'
     'library:a Jellyfin or Plex library to cast from'
@@ -238,6 +240,12 @@ _beam_main() {
       (( CURRENT -= i - 2 ))
       _beam_tool tv-screen ;;
     devmode) (( n == 1 )) && compadd renew status fetch set gui ;;
+    app|close|input|key|notify) # as beam tv <command>
+      local tool=$(_beam_tv_tool "$tv" "$sonos")
+      [[ -n $tool ]] || return
+      words=($tool ${words[i,-1]})
+      (( CURRENT -= i - 2 ))
+      _beam_tool $tool ;;
     firewall) (( n == 1 )) && compadd remove ;;
     menu) (( n == 1 )) && compadd install remove ;;
     web) compadd -- --port --new-token --host ;;

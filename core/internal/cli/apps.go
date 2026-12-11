@@ -1,0 +1,328 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+)
+
+// The TV's apps, inputs, keys and messages: beam app, close, input, key and notify. Each
+// connects first and checks its arguments after, as lgtv did, so a TV that's off says
+// so before a missing argument does.
+
+// usage says what lgtv said for a command's bad arguments ("lgtv: <msg>"): exit 1.
+func (c *command) usage(msg string) int {
+	fmt.Fprintf(c.stderr, "%s: %s\n", tool, msg)
+	return 1
+}
+
+// gone is the exit code of a request that failed: one the TV refused or didn't answer as
+// "<name> failed: ...", anything else (a lost connection) in its own words.
+func (c *command) gone(name string, err error) int {
+	if errors.Is(err, device.ErrRefused) || errors.Is(err, device.ErrNoAnswer) {
+		c.failed(name, err)
+	} else {
+		c.say(err)
+	}
+	return 1
+}
+
+// ljust is f"{s:<n}": s padded with spaces to n characters.
+func ljust(s string, n int) string {
+	if k := len([]rune(s)); k < n {
+		return s + strings.Repeat(" ", n-k)
+	}
+	return s
+}
+
+// label is how to name an app or input to the user: the driver's way, or the name the
+// TV lists it under (the last with that id), or its id.
+func label(s device.Session, id string, apps []device.App) string {
+	if l, ok := s.(device.AppLabeler); ok {
+		return l.AppLabel(id, apps)
+	}
+	for i := len(apps) - 1; i >= 0; i-- {
+		if apps[i].ID == id {
+			if apps[i].Name != "" {
+				return apps[i].Name
+			}
+			break
+		}
+	}
+	return id
+}
+
+// listApps is beam app with no name: the TV's apps by name, as lgtv apps listed them.
+func (c *command) listApps(ctx context.Context, s device.Session, name string) int {
+	apps, err := s.Apps(ctx)
+	if err != nil {
+		return c.gone(name, err)
+	}
+	for _, a := range apps {
+		fmt.Fprintf(c.stdout, "%s %s\n", ljust(a.Name, 28), a.ID)
+	}
+	return 0
+}
+
+// findApp is the app best matching the words: an id or name exactly (any case), then one
+// containing them, then, for a word with a dot, an id the TV's list leaves out (an input:
+// com.webos.app.hdmi1). apps is the list if asked already. code is the exit code when
+// there's none (said already).
+func (c *command) findApp(ctx context.Context, s device.Session, name string, words []string, apps []device.App) (app device.App, code int) {
+	q := py.Lower(strings.Join(words, " "))
+	if py.Strip(q) == "" {
+		return app, c.usage("no app named; see: lgtv apps")
+	}
+	if apps == nil {
+		var err error
+		if apps, err = s.Apps(ctx); err != nil {
+			return app, c.gone(name, err)
+		}
+	}
+	for _, a := range apps {
+		if py.Lower(a.ID) == q || py.Lower(a.Name) == q {
+			return a, 0
+		}
+	}
+	for _, a := range apps {
+		if strings.Contains(py.Lower(a.Name), q) || strings.Contains(py.Lower(a.ID), q) {
+			return a, 0
+		}
+	}
+	if strings.Contains(q, ".") && !strings.Contains(q, " ") {
+		return device.App{ID: q, Name: label(s, q, apps)}, 0
+	}
+	return app, c.usage(fmt.Sprintf("no app matching %s; see: lgtv apps", py.Repr(q)))
+}
+
+// appParams takes --params JSON out of args: the object to open the app with (nil when
+// it's empty), and ok false when it isn't JSON. lgtv sent any JSON that wasn't empty; an
+// app takes an object, so beam refuses anything else, with lgtv's own words for it.
+func appParams(args []string) (rest []string, params device.Params, ok bool) {
+	for i, a := range args {
+		if a != "--params" {
+			continue
+		}
+		if i+1 >= len(args) {
+			return nil, nil, false
+		}
+		v, err := py.Load([]byte(args[i+1]))
+		if err != nil {
+			return nil, nil, false
+		}
+		rest = append(append([]string(nil), args[:i]...), args[i+2:]...)
+		if !py.Truthy(v) {
+			return rest, nil, true
+		}
+		o, isObject := v.(*py.Object)
+		if !isObject {
+			return nil, nil, false
+		}
+		params = device.Params{}
+		for _, k := range o.Keys {
+			params[k] = json.RawMessage(py.Dumps(o.Vals[k], true)) // as written: 1.0 stays 1.0
+		}
+		return rest, params, true
+	}
+	return args, nil, true
+}
+
+// app is beam app <name|id> [--params JSON]: open an app (with no name, list them).
+func (c *command) app(ctx context.Context, args []string) int {
+	s, ok := c.connect(ctx, c.stderr)
+	if !ok {
+		return 1
+	}
+	defer s.Close()
+	if len(args) == 0 {
+		return c.listApps(ctx, s, "app")
+	}
+	args, params, ok := appParams(args)
+	if !ok {
+		return c.usage(`--params needs a JSON object, e.g. --params '{"key": 1}'`)
+	}
+	if len(args) == 0 { // an empty name would match the first app installed
+		return c.usage("usage: lgtv app <name|id> [--params JSON]")
+	}
+	a, code := c.findApp(ctx, s, "app", args, nil)
+	if code != 0 {
+		return code
+	}
+	if err := s.Launch(ctx, a, params); err != nil {
+		return c.gone("app", err)
+	}
+	fmt.Fprintf(c.stdout, "launched %s\n", a.Name)
+	return 0
+}
+
+// onScreen is the app on screen, or "" when the TV won't say or doesn't answer within
+// 2 s: close asks it on the side, and mustn't stall or fail over it.
+func onScreen(ctx context.Context, s device.Session) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	a, err := s.Foreground(ctx)
+	if errors.Is(err, device.ErrRefused) || errors.Is(err, device.ErrNoAnswer) {
+		return "", nil
+	}
+	return a.ID, err
+}
+
+// closeApp is beam close [--home] <name|id>: close an app, and when it was on screen, go
+// back to what was on before beam opened it (--home: stay on the Home screen).
+func (c *command) closeApp(ctx context.Context, args []string) int {
+	s, ok := c.connect(ctx, c.stderr)
+	if !ok {
+		return 1
+	}
+	defer s.Close()
+	home := false
+	var words []string
+	for _, a := range args {
+		if a == "--home" {
+			home = true
+		} else {
+			words = append(words, a)
+		}
+	}
+	if len(words) == 0 {
+		return c.usage("usage: lgtv close [--home] <name|id>")
+	}
+	apps, err := s.Apps(ctx)
+	if err != nil {
+		return c.gone("close", err)
+	}
+	if apps == nil {
+		apps = []device.App{}
+	}
+	a, code := c.findApp(ctx, s, "close", words, apps)
+	if code != 0 {
+		return code
+	}
+	was, err := onScreen(ctx, s)
+	if err != nil {
+		return c.gone("close", err)
+	}
+	if err := s.Quit(ctx, a); err != nil {
+		return c.gone("close", err)
+	}
+	fmt.Fprintf(c.stdout, "closed %s\n", a.Name)
+	r, ok := s.(device.Recaller)
+	if !ok {
+		return 0
+	}
+	prev := r.Recall(a)
+	// The TV shows its Home screen when the app on screen closes; one closed in the
+	// background changes nothing
+	if home || was != a.ID || prev == "" || prev == a.ID {
+		return 0
+	}
+	name := label(s, prev, apps)
+	goBack := func() error {
+		for i := 0; i < 12; i++ { // let the close land first (about 2 s at most)
+			fg, err := onScreen(ctx, s)
+			if err != nil {
+				return err
+			}
+			if fg != a.ID {
+				break
+			}
+			time.Sleep(150 * time.Millisecond)
+		}
+		return r.Reopen(ctx, prev)
+	}
+	if err := goBack(); err != nil { // the close worked; going back is a bonus
+		why := err.Error()
+		if errors.Is(err, device.ErrNoAnswer) {
+			why = "TimeoutError" // what lgtv said
+		} else if why == "" {
+			why = "RuntimeError"
+		}
+		fmt.Fprintf(c.stderr, "%s: couldn't go back to %s (%s); the TV stays where it went\n", tool, name, why)
+		return 0
+	}
+	fmt.Fprintf(c.stdout, "back to %s\n", name)
+	return 0
+}
+
+// input is beam input [<n|name>]: list the inputs, or switch to one (a number is HDMI n).
+func (c *command) input(ctx context.Context, args []string) int {
+	s, ok := c.connect(ctx, c.stderr)
+	if !ok {
+		return 1
+	}
+	defer s.Close()
+	inputs, err := s.Inputs(ctx)
+	if err != nil {
+		return c.gone("input", err)
+	}
+	if len(args) == 0 {
+		for _, in := range inputs {
+			mark := ""
+			if !in.Connected {
+				mark = "   (nothing connected)"
+			}
+			fmt.Fprintf(c.stdout, "%s %s%s\n", ljust(in.ID, 12), in.Label, mark)
+		}
+		return 0
+	}
+	q := args[0]
+	want := q
+	if py.IsDigits(q) {
+		want = "HDMI_" + q
+	}
+	for _, in := range inputs {
+		if py.Lower(in.ID) == py.Lower(want) || strings.Contains(py.Lower(in.Label), py.Lower(q)) {
+			if err := s.SetInput(ctx, in); err != nil {
+				return c.gone("input", err)
+			}
+			fmt.Fprintf(c.stdout, "switched to %s (%s)\n", in.ID, in.Label)
+			return 0
+		}
+	}
+	return c.usage(fmt.Sprintf("no input matching %s; see: lgtv input", py.Repr(q)))
+}
+
+// key is beam key <name>...: press remote keys, a moment apart.
+func (c *command) key(ctx context.Context, args []string) int {
+	s, ok := c.connect(ctx, c.stderr)
+	if !ok {
+		return 1
+	}
+	defer s.Close()
+	if len(args) == 0 {
+		return c.usage("usage: lgtv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... (several allowed)")
+	}
+	for _, k := range args {
+		if err := s.Key(ctx, device.Key(k)); err != nil {
+			return c.gone("key", err)
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	return 0
+}
+
+// notify is beam notify <message>: show a message on the TV.
+func (c *command) notify(ctx context.Context, args []string) int {
+	s, ok := c.connect(ctx, c.stderr)
+	if !ok {
+		return 1
+	}
+	defer s.Close()
+	if len(args) == 0 {
+		return c.usage("usage: lgtv notify <message>")
+	}
+	n, ok := s.(device.Notifier)
+	if !ok {
+		return c.cantDo("show a message")
+	}
+	if err := n.Notify(ctx, strings.Join(args, " ")); err != nil {
+		return c.gone("notify", err)
+	}
+	return 0
+}

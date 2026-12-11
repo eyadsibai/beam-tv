@@ -181,6 +181,11 @@ complete -c beam -n __beam_needs_command -a sonos -d 'Control the Sonos speaker'
 complete -c beam -n __beam_needs_command -a vol -d 'Volume: the TV, or its speaker'
 complete -c beam -n __beam_needs_command -a mute -d Mute
 complete -c beam -n __beam_needs_command -a unmute -d Unmute
+complete -c beam -n __beam_needs_command -a app -d 'Open an app (no name: list them)'
+complete -c beam -n __beam_needs_command -a close -d 'Close an app, back to what was on'
+complete -c beam -n __beam_needs_command -a input -d "List the TV's inputs, or switch to one"
+complete -c beam -n __beam_needs_command -a key -d 'Press remote keys'
+complete -c beam -n __beam_needs_command -a notify -d 'A message on the TV'
 complete -c beam -n __beam_needs_command -a remote -d 'A remote in this terminal'
 complete -c beam -n __beam_needs_command -a pipe -d 'A live connection for the bar'
 complete -c beam -n __beam_needs_command -a cast -d 'Play videos on the TV'
@@ -207,6 +212,8 @@ complete -c beam -n '__beam_at apps' -l json -d 'As JSON'
 complete -c beam -n '__beam_at apps' -l refresh -d 'Ask the TV again'
 complete -c beam -n '__beam_at vol 0' -a 'up down'
 complete -c beam -n '__beam_at headless' -a '(__beam_delegate tv-screen keep)'
+# beam app, close, input, key, notify: as beam tv <command>
+complete -c beam -n '__beam_at app; or __beam_at close; or __beam_at input; or __beam_at key; or __beam_at notify' -a '(__beam_delegate (__beam_tv_tool) keep)'
 complete -c beam -n '__beam_at devmode 0' -a 'renew status fetch set gui'
 complete -c beam -n '__beam_at firewall 0' -a remove
 complete -c beam -n '__beam_at menu 0' -a 'install remove'

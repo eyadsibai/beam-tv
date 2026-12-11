@@ -58,8 +58,8 @@ type Session interface {
 	Key(ctx context.Context, key Key) error // the shared vocabulary, translated by the driver
 	Apps(ctx context.Context) ([]App, error)
 	Launch(ctx context.Context, app App, params Params) error
-	Quit(ctx context.Context, app App) error // beam close: then beam opens what was on before
-	Foreground(ctx context.Context) (App, error)
+	Quit(ctx context.Context, app App) error     // beam close: then beam opens what was on before (Recaller)
+	Foreground(ctx context.Context) (App, error) // the app on screen; its ID at least
 	Inputs(ctx context.Context) ([]Input, error)
 	SetInput(ctx context.Context, input Input) error
 	Close() error
@@ -138,6 +138,21 @@ type Piper interface {
 // found it.
 type Remoter interface {
 	Remote(ctx context.Context, term *os.File, out io.Writer) error
+}
+
+// Recaller is a Session that remembers what was on screen before each app Launch opened,
+// so beam close can go back there once the app has closed. Recall forgets and returns it
+// (an app's or input's ID), "" when there's nowhere to go back to; Reopen opens it again,
+// noting nothing.
+type Recaller interface {
+	Recall(app App) string
+	Reopen(ctx context.Context, id string) error
+}
+
+// AppLabeler is a Session that names apps and inputs its own way (HDMI 1, Live TV), not
+// only by the names Apps gives: the name to show the user for id, apps being Apps' list.
+type AppLabeler interface {
+	AppLabel(id string, apps []App) string
 }
 
 // Pointer is a Session that moves an on-screen pointer.

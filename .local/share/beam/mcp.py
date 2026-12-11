@@ -47,7 +47,8 @@ INSTRUCTIONS = (
 
 # beam's own commands: a scene can't be called one of these (beam would run the command).
 BUILTINS = {"setup", "discover", "tvs", "speakers", "use", "link", "forget", "status", "tv", "sonos",
-            "vol", "volume", "mute", "unmute", "pipe", "remote", "apps", "cast", "seek", "videos", "gui", "screen", "headless",
+            "vol", "volume", "mute", "unmute", "pipe", "remote", "apps", "app", "close", "input", "key", "notify",
+            "cast", "seek", "videos", "gui", "screen", "headless",
             "devmode", "wait-tv", "firewall", "scenes", "mpris", "menu", "web", "mcp", "doctor", "help"}
 # Remote keys every kind of TV takes (each tool maps them to its own names). No POWER:
 # turning a TV off goes through power_off, which clients confirm.

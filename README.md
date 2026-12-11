@@ -143,7 +143,7 @@ tv app plex
 | List the installed apps, open any by name | ✅ | Some models | ✅ with ADB (without it, the apps Beam knows) | No | No | No | Android TV: network debugging (ADB) |
 | Cast files and web links (`beam cast`) | ✅ | ✅ most models | ✅ over Google Cast with Chromecast built-in (most); else DLNA on some (Sony, Philips, TCL) | ✅ over Google Cast | ✅ most models | No | Comes with the Homebrew, AUR and Nix packages; from source, see [What you need](docs/install.md#what-you-need) |
 | Type on Plex / Prime Video / Shahid's own keyboards (`gridtype`) | ✅ | No | Not needed: typing reaches the apps' search fields | No | No | No | Layouts tuned to current app versions |
-| A message on the TV's screen (`beam tv notify`) | ✅ | No | No: Android TV shows no pop-up without an app on it | No | No | No | Nothing extra |
+| A message on the TV's screen (`beam notify`) | ✅ | No | No: Android TV shows no pop-up without an app on it | No | No | No | Nothing extra |
 | See the TV's screen on the laptop (`beam tv shot`, `beam tv peek`) | ✅ | No | ✅ with ADB | No | No | No | `mpv` for `peek`; protected video shows black. Android TV: network debugging (ADB) |
 | The TV as a wireless screen (`beam screen`) | ✅ | No | ✅ (with ADB, straight into the stream) | No | No | No | Linux, Sunshine on the laptop, Moonlight on the TV ([setup below](docs/wireless-screen.md#the-tv-as-a-wireless-screen)) |
 
