@@ -60,7 +60,7 @@ For more on any tool: `beam --help`, `beam tv --help`, `beam cast --help`, `tv-s
 
 ## What each kind of TV can do
 
-- **LG** (`kind: lg`): everything above, plus `notify "text"` (a toast on the TV), `screen off|on` (blank the panel, keep the sound; `beam status --json` then says `"on": true, "screen_off": true`), `shot FILE` (screenshot to a PNG), `open URL` (the TV browser).
+- **LG** (`kind: lg`): everything above, plus `notify "text"` (a toast on the TV), `screen off|on` (blank the panel, keep the sound; `beam status --json` then says `"on": true, "screen_off": true`, and `beam tv on` turns the screen back on), `shot FILE` (screenshot to a PNG), `open URL` (the TV browser).
 - **Samsung** (`samsung`): no `notify`, `screen`, `type` or `ytsearch`.
 - **Android TV / Google TV** (`androidtv`): no `notify` or `screen`; also `next` and `prev`; `app` also takes a package name or a link. With the TV's network debugging set up (`adb=1` on its line in `beam tvs --json`) it also has `shot FILE`, `apps` listing the apps on the TV's home screen (`app` then opens any of them by name), `playing --json`, `seek`, `close APP` and `type --adb`. Without it, plain `beam tv apps` still works and lists the apps Beam knows by name (Netflix, YouTube, ...), but `apps --json`, `shot`, `playing`, `seek`, `close` and `type --adb` say they need network debugging: tell the user it's optional and set up with `beam tv adb setup` (they run that: it needs someone at the TV).
 - **Chromecast / Nest display** (`chromecast`): casting, volume, mute, `youtube`, and `play`, `pause`, `stop` for whatever plays on it; no power, apps, keys or typing. `beam tv on` only checks that it answers (casting turns its TV on).

@@ -1089,7 +1089,8 @@ async def cmd_pipe(tv, args):
                     emit(keyboard=state["keyboard"])
             elif mid == "pw" and payload.get("state") and payload["state"] != state["power"]:
                 # "Active" when on; with Quick Start+ an "off" TV still answers, as
-                # "Active Standby", "Suspend" or "Screen Off", and ignores the remote
+                # "Active Standby" or "Suspend", and ignores the remote; "Screen Off" is on,
+                # the panel dark (#131)
                 state["power"] = payload["state"]
                 emit(power=state["power"])
             elif mid == "fg" and "appId" in payload and payload["appId"] != state["app"]:
@@ -1310,6 +1311,34 @@ def cmd_on(args):
         die("no MAC address saved yet; run any lgtv command once while the TV is on")
     tvcommon.send_wol(mac, conf.get("host", ""))
     print("wake packet sent (needs TV setting: General > Devices > TV Management/Mobile TV On > Turn on via Wi-Fi)")
+    if conf.get("host") and asyncio.run(light_screen(conf["host"])):
+        print(SCREEN_LIT)
+
+
+SCREEN_LIT = "the screen was off: turned it on"
+
+
+async def light_screen(host):
+    """A TV in Screen Off answers, and the wake packet doesn't light its panel (#131): turn
+    the screen on. False when it doesn't answer at once, isn't paired, or isn't in Screen Off."""
+    tv = TV(host)
+
+    async def go():
+        await tv.connect(deadline=2.0)
+        await tv._register(quiet=True)
+        if (await tv.call("ssap://com.webos.service.tvpower/power/getPowerState")).get("state") != "Screen Off":
+            return False
+        await cmd_screen(tv, ["on"])
+        return True
+
+    try:
+        return await asyncio.wait_for(go(), 6)
+    except Exception as e:  # off, unreachable, not paired, refused: the wake packet was all it could do
+        debug(f"screen check after the wake packet: {e!r}")
+        return False
+    finally:
+        if tv.ws is not None:
+            await tv.ws.close()
 
 
 def cmd_cast(args):

@@ -161,7 +161,7 @@ Android TV has no pointer, so in the Remote window (on Omarchy and the Mac) the 
 
 ### Screen off (LG)
 
-`beam tv screen off` darkens an LG TV's panel and keeps the sound playing; `beam tv screen on` brings the picture back, and so does opening the remote. While the screen is off, the TV counts as on: `beam status --json` says `"on": true` with `"screen_off": true`, and the Omarchy panel, the Mac menu-bar app and the phone remote say *TV on · screen off*. Their power switch stays on and turns the TV off, and the volume still works; the Omarchy panel and the Mac app also show a row that turns the screen back on.
+`beam tv screen off` darkens an LG TV's panel and keeps the sound playing. While the screen is off, the TV counts as on: `beam status --json` says `"on": true` with `"screen_off": true`. The Omarchy panel and its remote say *TV on · screen off*; the Mac menu-bar app and the phone remote say *On · screen off*. Their power switch stays on and turns the TV off, and the volume still works. `beam tv screen on` or `beam tv on` brings the picture back, and so do the screen row in the Omarchy panel and the Mac app and the screen button in the Omarchy remote.
 
 ### Media keys
 

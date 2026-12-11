@@ -35,7 +35,50 @@ func (d *Driver) Info() device.Info { return d.info }
 
 // Wake sends the Wake-on-LAN packet saved for the TV: a TV that's off doesn't answer
 // SSAP, so turning it on needs no session.
-func (d *Driver) Wake(ctx context.Context) (string, error) { return d.conf.wake() }
+// A TV in Screen Off answers, and the packet doesn't light its panel (#131), so Wake then
+// turns the screen on, as lgtv on does.
+func (d *Driver) Wake(ctx context.Context) (string, error) {
+	msg, err := d.conf.wake()
+	if err == nil && d.lightScreen() {
+		msg += "\n" + screenLit
+	}
+	return msg, err
+}
+
+const screenLit = "the screen was off: turned it on"
+
+// lightScreen turns on the screen of a TV that answers in Screen Off: false when it
+// doesn't answer at once, isn't paired, or isn't in Screen Off.
+func (d *Driver) lightScreen() bool {
+	if d.conf.host == "" {
+		return false
+	}
+	tv := &TV{conf: d.conf, host: d.conf.host, port: d.port, say: io.Discard}
+	done := make(chan bool, 1)
+	go func() {
+		if err := tv.connect(2 * time.Second); err != nil {
+			done <- false
+			return
+		}
+		defer tv.close()
+		if err := tv.register(true); err != nil {
+			done <- false
+			return
+		}
+		p, err := tv.callWait("ssap://com.webos.service.tvpower/power/getPowerState", nil, 2*time.Second)
+		if err != nil || py.Str(p.Get("state")) != "Screen Off" {
+			done <- false
+			return
+		}
+		done <- cmdScreen(tv, []string{"on"}) == nil
+	}()
+	select {
+	case ok := <-done:
+		return ok
+	case <-time.After(6 * time.Second):
+		return false
+	}
+}
 
 // Connect finds the TV, connects and pairs (PairIfNeeded may prompt on the TV).
 func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Session, error) {

@@ -38,8 +38,8 @@ Item {
   readonly property bool tvReachable: tv.reachable === true
   readonly property bool tvOn: _tvPower === -1 ? tv.on === true : _tvPower === 1
   // An LG TV in Screen Off: on, the sound playing, the panel dark. The power switch shows
-  // it on, and turns the TV off; the panel's screen row (or the remote, opened) turns
-  // the screen back on.
+  // it on, and turns the TV off; the panel's screen row (and a button in the remote)
+  // turns the screen back on, as beam tv on does.
   readonly property bool tvScreenOff: tvOn && _tvPower === -1 && tv.screen_off === true
   readonly property bool sonosReachable: sonos.reachable === true
   readonly property bool sonosMuted: sonos.muted === true

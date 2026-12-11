@@ -369,6 +369,18 @@ class Power(BeamTestCase):
         self.ok("on", out=WAKE)
         self.ok("tv", "on", out=WAKE)
 
+    @unittest.skipUnless(sys.platform.startswith("linux") and (os.environ.get("GITHUB_ACTIONS") == "true"
+                                                             or os.environ.get("BEAM_LIVINGROOM") == "1"),
+                         "sends a real Wake-on-LAN broadcast: runs in CI on Linux, or inside scripts/tv-emulator run")
+    def test_on_turns_the_screen_on_in_screen_off(self):
+        # The TV answers with its panel dark, and the wake packet alone leaves it so (#131)
+        self.home.tvs(("living", f"lg {self.sim.host} mac={MAC}"))
+        for args in (("on",), ("tv", "on")):
+            with self.subTest(args=args):
+                self.sim.set(power="Screen Off")
+                self.ok(*args, out=WAKE + b"the screen was off: turned it on\n")
+                self.assertEqual(self.sim.state()["power"], "Active")
+
 
 class Sound(BeamTestCase):
     def test_volume(self):

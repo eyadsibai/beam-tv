@@ -297,7 +297,8 @@ func cmdPipe(tv *TV, args []string) error {
 				}
 			case "pw":
 				// "Active" when on; with Quick Start+ an "off" TV still answers, as "Active
-				// Standby", "Suspend" or "Screen Off", and ignores the remote
+				// Standby" or "Suspend", and ignores the remote; "Screen Off" is on, the
+				// panel dark (#131)
 				if st := payload.Get("state"); py.Truthy(st) && py.Str(st) != p.power {
 					p.power = py.Str(st)
 					p.emit(obj("power", p.power))
