@@ -697,25 +697,23 @@ func peekForeground(host string, wait time.Duration) string {
 	// The goroutine owns the connection, and closes it itself: when it's done, or at its
 	// next step after the deadline (Python's asyncio.timeout cancels the whole of it)
 	go func() {
-		fg := ""
-		defer func() { result <- fg }()
 		if err := tv.connect(wait); err != nil {
+			result <- ""
 			return
 		}
-		defer func() {
-			tv.ws.SendClose()
-			select {
-			case <-tv.done:
-			case <-time.After(500 * time.Millisecond):
+		fg := ""
+		if !time.Now().After(deadline) && tv.register(true) == nil && !time.Now().After(deadline) {
+			if app, err := foregroundApp(tv); err == nil {
+				fg = app
 			}
-			tv.ws.Abort()
-		}()
-		if time.Now().After(deadline) || tv.register(true) != nil || time.Now().After(deadline) {
-			return
 		}
-		if app, err := foregroundApp(tv); err == nil {
-			fg = app
+		result <- fg // the answer first, then the goodbye
+		tv.ws.SendClose()
+		select {
+		case <-tv.done:
+		case <-time.After(500 * time.Millisecond):
 		}
+		tv.ws.Abort()
 	}()
 	select {
 	case fg := <-result:
