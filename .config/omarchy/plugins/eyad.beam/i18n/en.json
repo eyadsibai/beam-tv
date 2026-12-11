@@ -149,6 +149,7 @@
   "remote.speakerUnmute": "Unmute the %1 (m)",
   "remote.status.connecting": "Connecting…",
   "remote.status.off": "The TV is off (%1)",
+  "remote.status.offUnreachable": "The TV is off",
   "remote.status.on": "TV on",
   "remote.status.onApp": "TV on · %1",
   "remote.status.waking": "Turning the TV on…",

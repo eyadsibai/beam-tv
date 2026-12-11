@@ -46,7 +46,8 @@
                               key NAME · move DX DY · click · scroll DY · text STR ·
                               enter · del [N] · seek SECS · wake (screen back on); prints
                               {"keyboard": bool}, {"app", "grid"}, {"power"} and
-                              {"playing"} as they change. Text goes to Plex's, Prime's
+                              {"playing"} as they change; {"power": "off"} first
+                              when the TV doesn't answer. Text goes to Plex's, Prime's
                               or Shahid's letter grid when one of them is on screen.
                               playing (and seek) is YouTube only: the video, its
                               length and where it is, each second it plays
@@ -1466,7 +1467,22 @@ COMMANDS = {
 }
 
 
+def answers(host):
+    """Whether the TV's SSAP port takes a connection within 0.7 s."""
+    try:
+        socket.create_connection((host, 3001), timeout=0.7).close()
+        return True
+    except OSError:
+        return False
+
+
 async def run(cmd, args):
+    if cmd == "pipe":
+        # A TV that's off doesn't answer at all, and connecting gives up only after 14 s:
+        # say so at once, so the bar shows it's off (and can wake it) rather than "connecting"
+        host = os.environ.get("LGTV_HOST") or load_conf().get("host")
+        if host and not answers(host):
+            print(json.dumps({"power": "off"}), flush=True)
     async with TV(force_pair=(cmd == "pair")) as tv:
         try:
             await COMMANDS[cmd](tv, args)

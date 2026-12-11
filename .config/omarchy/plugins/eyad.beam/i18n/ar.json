@@ -157,6 +157,7 @@
   "remote.speakerUnmute": "إلغاء كتم صوت %1 (m)",
   "remote.status.connecting": "جارٍ الاتصال…",
   "remote.status.off": "التلفاز مطفأ (%1)",
+  "remote.status.offUnreachable": "التلفاز مطفأ",
   "remote.status.on": "التلفاز يعمل",
   "remote.status.onApp": "التلفاز يعمل · %1",
   "remote.status.waking": "جارٍ تشغيل التلفاز…",
