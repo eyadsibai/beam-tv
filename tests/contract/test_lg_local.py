@@ -1,0 +1,195 @@
+"""The lgtv command's contract, part 3: the commands that don't hold an SSAP connection.
+Help and usage, host, YouTube links and search, cast, and Developer Mode. See test_lg.py for
+how these run.
+
+Not covered, because they leave this computer: playing a YouTube video (DIAL on the TV's
+port 36866, then YouTube's lounge servers), and Developer Mode's renewal at developer.lge.com,
+whose answer is only tested as "couldn't reach" (HTTPS goes to a dead proxy here). `devmode
+fetch` reads the token over ssh from the TV's Developer Mode, which the simulator doesn't
+run, so only its setup errors are pinned.
+"""
+import json
+import os
+import pathlib
+import re
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lg_harness as lg  # noqa: E402
+
+HELP = (pathlib.Path(__file__).resolve().parent / "lgtv_help.txt").read_bytes()
+VIDEO = "dQw4w9WgXcQ"
+NO_TOKEN = (b"lgtv: no Developer Mode token saved; run `lgtv devmode fetch` (after adding the TV in "
+            b"`lgtv devmode gui`) or `lgtv devmode set <token>`\n")
+UNREACHABLE_LG = re.compile(rb"lgtv: couldn't reach developer\.lge\.com \(.+\)\n\Z")
+
+
+class Help(lg.LGTestCase):
+    def test_help(self):
+        for args in ((), ("--help",), ("-h",), ("help",)):
+            with self.subTest(args=args):
+                self.ok(*args, out=HELP)
+
+    def test_unknown_command(self):
+        self.fails("frob", err=b"lgtv: unknown command 'frob'; see: lgtv --help\n")
+        self.fails("--json", err=b"lgtv: unknown command '--json'; see: lgtv --help\n")
+
+    def test_host(self):
+        self.ok("host", out=f"{self.sim.host}\n".encode())
+        self.ok("host", out=b"127.0.0.9\n", env={"LGTV_HOST": "127.0.0.9"})
+
+    def test_host_of_a_tv_that_is_off_is_its_saved_address(self):
+        self.sim.set(power="off")
+        self.ok("host", out=f"{self.sim.host}\n".encode())
+
+
+class YouTube(lg.LGTestCase):
+    def test_usage(self):
+        for cmd in ("youtube", "yt"):
+            with self.subTest(cmd=cmd):
+                usage = b"lgtv: usage: lgtv youtube <url|id> | --stdin\n"
+                self.fails(cmd, err=usage)
+                self.fails(cmd, VIDEO, VIDEO, err=usage)
+                self.fails(cmd, "--stdin", VIDEO, err=usage, input=b"")
+
+    def test_not_a_youtube_link(self):
+        # Never echoed: a pasted link may carry a token
+        err = b"lgtv: can't find a YouTube video id in the link\n"
+        self.fails("youtube", "https://example.com/secret?token=abc", err=err)
+        self.fails("youtube", "--stdin", err=err, input=b"https://example.com/secret?token=abc\n")
+        self.fails("youtube", "--stdin", err=b"lgtv: nothing came on stdin\n", input=b"")
+
+    def test_the_tv_off(self):
+        # With no MAC saved there's no waking it
+        self.sim.set(power="off")
+        for args, stdin in (((f"https://youtu.be/{VIDEO}",), None), ((VIDEO,), None),
+                            (("--stdin",), f"https://www.youtube.com/watch?v={VIDEO}&t=1\n".encode())):
+            with self.subTest(args=args):
+                self.fails("youtube", *args, err=b"lgtv: the TV doesn't answer; is it on?\n", input=stdin)
+
+    def test_search(self):
+        seen = self.home.root / "yt-dlp.json"
+        ytdlp = lg.stub(self.home.bin / "yt-dlp", f"""
+import json, sys
+json.dump({{"argv": sys.argv[1:], "stdin": sys.stdin.read()}}, open({str(seen)!r}, "w"))
+print(json.dumps({{"entries": [
+    {{"id": "aaaaaaaaaaa", "title": "Cats", "channel": "Chan", "duration": 61, "live_status": "not_live",
+      "view_count": 10}},
+    {{"id": "bbbbbbbbbbb", "title": "Café live", "channel": None, "duration": None, "live_status": "is_live"}},
+    {{"title": "no id"}}]}}))
+""")
+        self.addCleanup(ytdlp.unlink)
+        out = ('{"id": "aaaaaaaaaaa", "title": "Cats", "channel": "Chan", "duration": 61, "live": false, "views": 10}\n'
+               '{"id": "bbbbbbbbbbb", "title": "Café live", "channel": "", "duration": null, "live": true, '
+               '"views": null}\n').encode()
+        self.ok("ytsearch", "cats", "and   dogs", out=out)
+        # The search goes to yt-dlp on stdin, never on its command line
+        self.assertEqual(json.loads(seen.read_text()),
+                         {"argv": ["--flat-playlist", "-J", "--no-warnings", "--config-locations", "-"],
+                          "stdin": "'ytsearch15:cats and dogs'\n"})
+        self.ok("ytsearch", "--stdin", out=out, input=b"cats #shorts\n")
+        self.assertEqual(json.loads(seen.read_text())["stdin"], "'ytsearch15:cats #shorts'\n")
+
+    def test_search_failing(self):
+        ytdlp = lg.stub(self.home.bin / "yt-dlp", """
+import sys
+sys.stdin.read()
+print("WARNING: something", file=sys.stderr)
+print("ERROR: no results for cats at https://www.youtube.com/results?q=cats", file=sys.stderr)
+sys.exit(1)
+""")
+        self.addCleanup(ytdlp.unlink)
+        self.fails("ytsearch", "cats", err=b"lgtv: ERROR: no results for the search at the link\n")
+
+    def test_search_needs_yt_dlp(self):
+        self.fails("ytsearch", "cats", err=b"lgtv: YouTube search needs yt-dlp\n")
+
+    def test_search_usage(self):
+        self.fails("ytsearch", err=b"lgtv: usage: lgtv ytsearch <query> | --stdin\n")
+        self.fails("ytsearch", "--stdin", err=b"lgtv: nothing came on stdin\n", input=b"\n")
+
+
+class Cast(lg.LGTestCase):
+    def test_cast_hands_the_videos_to_cast(self):
+        cast = lg.stub(self.home.bin / "cast", "import sys; print(sys.argv[1:]); sys.exit(3)\n")
+        self.addCleanup(cast.unlink)
+        p = self.lgtv("cast", "a.mp4", "https://example.com/b.mkv")
+        self.assertEqual((p.returncode, p.stdout, p.stderr), (3, b"['play', 'a.mp4', 'https://example.com/b.mkv']\n", b""))
+
+    def test_cast_usage(self):
+        self.fails("cast", err=b"lgtv: usage: lgtv cast <file|dir|url>...   (see: cast --help)\n")
+
+    def test_cast_missing(self):
+        self.fails("cast", "a.mp4", err=b"lgtv: can't run cast, Beam's player (No such file or directory); "
+                                        b"is Beam installed? (see: beam doctor)\n")
+
+
+class DevMode(lg.LGTestCase):
+    TOKEN = "abcdEFGH1234_-"
+
+    @property
+    def token_file(self):
+        return self.home.config.parent / "keys" / "living.lg-devmode-token"
+
+    def setUp(self):
+        super().setUp()
+        self.token_file.unlink(missing_ok=True)
+
+    def test_no_token(self):
+        for args in ((), ("renew",), ("status",)):
+            with self.subTest(args=args):
+                self.fails("devmode", *args, err=NO_TOKEN)
+
+    def test_quiet_without_a_token(self):
+        # The weekly timer runs renew --quiet: with no token set up, nothing to say
+        self.ok("devmode", "--quiet")
+        self.ok("devmode", "renew", "--quiet")
+
+    def test_set_saves_the_token_then_renews(self):
+        p = self.lgtv("devmode", "set", self.TOKEN)
+        self.assertEqual((p.returncode, p.stdout), (1, b""))
+        self.assertRegex(p.stderr, UNREACHABLE_LG)
+        self.assertEqual(self.token_file.read_text(), self.TOKEN + "\n")
+        self.assertEqual(self.token_file.stat().st_mode & 0o777, 0o600)
+        p = self.lgtv("devmode", "status")   # the saved token is used
+        self.assertEqual((p.returncode, p.stdout), (1, b""))
+        self.assertRegex(p.stderr, UNREACHABLE_LG)
+
+    def test_token_from_the_environment(self):
+        p = self.lgtv("devmode", "status", env={"LGTV_DEVMODE_TOKEN": self.TOKEN})
+        self.assertEqual((p.returncode, p.stdout), (1, b""))
+        self.assertRegex(p.stderr, UNREACHABLE_LG)
+
+    def test_bad_tokens(self):
+        for tok in ("short", "has space in it", "semi;colon;s"):
+            with self.subTest(tok=tok):
+                self.fails("devmode", "set", tok, err=b"lgtv: that doesn't look like an LG Developer Mode sessionToken\n")
+        self.fails("devmode", "set", err=b"lgtv: usage: lgtv devmode set <sessionToken>\n")
+        self.fails("devmode", "set", "a" * 10, "b" * 10, err=b"lgtv: usage: lgtv devmode set <sessionToken>\n")
+        self.assertFalse(self.token_file.exists())
+
+    def test_usage(self):
+        self.fails("devmode", "frob", err=b"lgtv: usage: lgtv devmode [renew [--quiet] | status | fetch | set <token> | gui]\n")
+
+    def test_gui_needs_webos_dev_manager(self):
+        self.fails("devmode", "gui", err=b"lgtv: webos-dev-manager isn't installed (run: just switch)\n")
+
+    def test_fetch_needs_dev_manager_devices(self):
+        nova = self.home.root / ".webos" / "ose" / "novacom-devices.json"
+        self.addCleanup(lambda: nova.unlink(missing_ok=True))
+        self.fails("devmode", "fetch",
+                   err=f"lgtv: no webOS Dev Manager devices in {nova}; add the TV in `lgtv devmode gui` first, "
+                       "or pass the token directly with `lgtv devmode set <token>`\n".encode())
+        nova.parent.mkdir(parents=True, exist_ok=True)
+        nova.write_text("[]")
+        self.fails("devmode", "fetch", err=f"lgtv: {nova} has no devices\n".encode())
+        nova.write_text(json.dumps([{"name": "tv", "host": self.sim.host, "port": 9922}]))
+        self.fails("devmode", "fetch", err=f"lgtv: device 'tv' in {nova} has no SSH privateKey\n".encode())
+        nova.write_text(json.dumps([{"name": "tv", "host": self.sim.host, "privateKey": {"openSsh": "tv_key"}}]))
+        key = self.home.root / ".ssh" / "tv_key"
+        self.fails("devmode", "fetch", err=f"lgtv: SSH key {key} not found\n".encode())
+
+
+if __name__ == "__main__":
+    unittest.main()

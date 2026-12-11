@@ -475,10 +475,14 @@ def take_previous(app):
         return prev
 
 
+# Apps the TV opens but leaves out of its launch points (listLaunchPoints), by the name it shows
+SYSTEM_TITLES = {"com.webos.app.livetv": "Live TV", HOME_APP: "Home"}
+
+
 def app_label(aid, apps):
     """How to name an app or input to the user: its title, or HDMI N."""
     m = re.fullmatch(r"com\.webos\.app\.hdmi(\d+)", aid)
-    return f"HDMI {m.group(1)}" if m else dict(apps).get(aid) or aid
+    return f"HDMI {m.group(1)}" if m else dict(apps).get(aid) or SYSTEM_TITLES.get(aid) or aid
 
 
 async def cmd_gridtype(tv, args):
@@ -613,7 +617,7 @@ async def find_app(tv, args, apps=None):
              or [a for a in apps if q in a[1].lower() or q in a[0].lower()])
     if not match:
         if "." in q and " " not in q:  # an exact id the list leaves out (inputs like com.webos.app.hdmi1)
-            return q, q
+            return q, app_label(q, apps)
         die(f"no app matching {q!r}; see: lgtv apps")
     return match[0]
 
@@ -1310,7 +1314,10 @@ def cmd_on(args):
 def cmd_cast(args):
     if not args:
         die("usage: lgtv cast <file|dir|url>...   (see: cast --help)")
-    os.execvp("cast", ["cast", "play", *args])
+    try:
+        os.execvp("cast", ["cast", "play", *args])
+    except OSError as e:
+        die(f"can't run cast, Beam's player ({e.strerror}); is Beam installed? (see: beam doctor)")
 
 
 # ---------- LG Developer Mode session renewal ----------
@@ -1465,6 +1472,8 @@ async def run(cmd, args):
             await COMMANDS[cmd](tv, args)
         except RuntimeError as e:
             die(f"{cmd} failed: {e}")
+        except TimeoutError:   # call() waits 15 s for each answer
+            die(f"{cmd} failed: the TV didn't answer")
 
 
 def main():
