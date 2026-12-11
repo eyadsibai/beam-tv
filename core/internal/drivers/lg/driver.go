@@ -13,6 +13,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
 )
 
@@ -454,6 +455,103 @@ func (s *session) SetInput(ctx context.Context, in device.Input) error {
 func (s *session) Notify(ctx context.Context, msg string) error {
 	_, err := s.call("ssap://system.notifications/createToast", map[string]any{"message": msg})
 	return err
+}
+
+// Open opens a link in the TV's web browser, noting what was on screen for close.
+func (s *session) Open(ctx context.Context, url string) error {
+	before, err := foregroundOrBlank(s.tv, 2*time.Second)
+	if err != nil {
+		return typed(err)
+	}
+	r, err := s.call("ssap://system.launcher/open", map[string]any{"target": url})
+	if err != nil {
+		return err
+	}
+	if py.Truthy(r.Get("id")) { // the browser, usually
+		noteLaunch(s.tv.conf, py.Str(r.Get("id")), before)
+	}
+	return nil
+}
+
+// KeyboardOpen says whether the webOS system keyboard has focus, asked within 0.8 s:
+// apps that draw their own letter grid (Plex, YouTube, ...) don't open it.
+func (s *session) KeyboardOpen(ctx context.Context) (bool, error) {
+	open, err := tvKeyboardOpen(s.tv)
+	return open, typed(err)
+}
+
+// Type types into the TV's system keyboard, then presses its Enter.
+func (s *session) Type(ctx context.Context, text string, enter bool) error {
+	if text != "" {
+		if _, err := s.call("ssap://com.webos.service.ime/insertText", map[string]any{"text": text, "replace": 0}); err != nil {
+			return err
+		}
+	}
+	if enter {
+		_, err := s.call("ssap://com.webos.service.ime/sendEnterKey", nil)
+		return err
+	}
+	return nil
+}
+
+// GridType types on the letter grid of Plex, Prime Video or Shahid (grid.go), when one
+// of them is on screen: with replace, the search box is cleared first.
+func (s *session) GridType(ctx context.Context, text string, replace bool) error {
+	fg, err := foregroundApp(s.tv)
+	if err != nil {
+		return typed(err)
+	}
+	if gridApp(fg) == nil {
+		var titles []string
+		for _, g := range gridApps {
+			titles = append(titles, g.title)
+		}
+		if fg == "" {
+			fg = "none"
+		}
+		return fmt.Errorf("the app on screen (%s) isn't one whose letter grid I know: %s", fg, strings.Join(titles, ", "))
+	}
+	if s.sock == nil {
+		sock, err := s.tv.buttons()
+		if err != nil {
+			return typed(err)
+		}
+		s.sock = sock
+	}
+	var ops []op
+	if replace {
+		ops = append(ops, op{kind: "clear"})
+	}
+	units := gridUnits(append(ops, op{kind: "text", text: text}))
+	msg, err := gridType(ctx, tvCaller(s.tv), s.sock, fg, &units, nil)
+	if err != nil {
+		return typed(err)
+	}
+	if msg != "" {
+		return errors.New(msg)
+	}
+	return nil
+}
+
+// Media presses a media control: play, pause, stop, ff or rew.
+func (s *session) Media(ctx context.Context, action string) error {
+	uri, ok := media[action]
+	if !ok {
+		return device.Errorf(device.ErrCantDo, "no media control called "+action)
+	}
+	_, err := s.call("ssap://media.controls/"+uri, nil)
+	return err
+}
+
+// Shot is a picture of the TV's screen: the file it sent (a JPEG), and its pixels. A
+// failed capture or fetch is tried once more.
+func (s *session) Shot(ctx context.Context) (*image.Shot, error) {
+	shot, err := tvScreenshot(tvCaller(s.tv))
+	var ke keyError
+	if errors.As(err, &ke) { // the TV answered without the picture
+		return nil, device.Wrap(device.ErrRefused, ke.Error(), err)
+	}
+	return shot, typed(err)
 }
 
 // Pipe is beam pipe on this connection (pipe.go): the bar's live connection.

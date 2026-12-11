@@ -166,21 +166,6 @@ func TestPreviousIsPerTV(t *testing.T) {
 	}
 }
 
-func TestPaths(t *testing.T) {
-	t.Setenv("HOME", "/home/u")
-	for in, want := range map[string]string{"tv.jpg": "tv.jpg", "./a//b.png": "a/b.png", "~/x.png": "/home/u/x.png",
-		"/a/./b/": "/a/b", "": "."} {
-		if got := pathStr(expandUser(in)); got != want {
-			t.Errorf("%q: %q, want %q", in, got, want)
-		}
-	}
-	for in, want := range map[string]string{"a.PNG": ".PNG", ".png": "", "a.": "", "dir.d/x": "", "x.tar.jpg": ".jpg"} {
-		if got := suffix(in); got != want {
-			t.Errorf("suffix(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 // The TV is known to be off when it doesn't take a connection, and not when there's no
 // TV to ask (pipe then says nothing of its power before it connects).
 func TestOffWhenTheTVDoesntAnswer(t *testing.T) {

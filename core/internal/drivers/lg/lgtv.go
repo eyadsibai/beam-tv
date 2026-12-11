@@ -3,25 +3,20 @@
 // It's the Go port of the Python lgtv, with its letter-grid typing (lggrid.py) and
 // YouTube lounge (ytlounge.py): what it prints and sends the TV are the Python one's.
 //
-// driver.go is the device.Driver beam uses, with pipe.go and remote.go behind it. The
-// rest of lgtv's commands (this file, grid.go, screen.go, youtube.go, local.go) are
-// ported as they were, and come into beam in the rest of Go beam step 2.
+// driver.go is the device.Driver beam uses, with pipe.go, remote.go, grid.go, screen.go
+// and local.go (devmode) behind it. What's left of lgtv's commands (screen and foreground
+// in this file, youtube and ytsearch in youtube.go) is ported as it was, and comes into
+// beam in the rest of Go beam step 2.
 package lg
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"os/signal"
 	"regexp"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
-	"syscall"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
@@ -29,66 +24,15 @@ import (
 
 const homeApp = "com.webos.app.home"
 
-// cleanups run before an interrupted lgtv exits (Ctrl+C, or killed): mpv closed, the
-// terminal put back.
-var (
-	cleanupMu sync.Mutex
-	cleanups  []func()
-)
-
-// catchInterrupts runs the cleanups and exits 130 on Ctrl+C or SIGTERM, as the Python
-// lgtv did, for peek, which runs until stopped (beam pipe and remote stop on a context).
-func catchInterrupts() {
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	go func() {
-		<-sig
-		cleanupMu.Lock()
-		for i := len(cleanups) - 1; i >= 0; i-- {
-			if cleanups[i] != nil {
-				cleanups[i]()
-			}
-		}
-		os.Exit(130)
-	}()
-}
-
-func atInterrupt(fn func()) func() {
-	cleanupMu.Lock()
-	defer cleanupMu.Unlock()
-	cleanups = append(cleanups, fn)
-	i := len(cleanups) - 1
-	return func() {
-		cleanupMu.Lock()
-		defer cleanupMu.Unlock()
-		cleanups[i] = nil
-	}
-}
-
 type command func(tv *TV, args []string) error
 
 // commands are lgtv's commands that aren't in beam yet, ported from the Python lgtv as
-// they were; Go beam step 2 brings them into beam (and the session), with on, cast,
-// devmode, youtube and ytsearch, which run without a connection. Those in beam already
-// (status, vol, mute, off, pipe, remote, and app, apps, close, input, key and notify, in
-// cli/apps.go on the session) are gone from here.
-var commands map[string]command
+// they were: screen and foreground. Go beam step 2 brings them into beam (and the
+// session), with youtube and ytsearch (youtube.go), which run without a connection. Those
+// in beam already (cli, on the session) are gone from here.
+var commands = map[string]command{"screen": cmdScreen, "foreground": cmdForeground}
 
-func init() {
-	commands = map[string]command{
-		"screen": cmdScreen, "foreground": cmdForeground, "open": cmdOpen,
-		"shot": cmdShot, "peek": cmdPeek, "type": cmdType, "gridtype": cmdGridtype,
-		"pair": func(tv *TV, a []string) error { fmt.Println("paired."); return nil },
-	}
-	for name, action := range media {
-		action := action
-		commands[name] = func(tv *TV, a []string) error {
-			_, err := tv.call("ssap://media.controls/"+action, nil)
-			return err
-		}
-	}
-}
-
+// media are the media controls (beam play, ...), as webOS names them.
 var media = map[string]string{"play": "play", "pause": "pause", "stop": "stop", "ff": "fastForward", "rew": "rewind"}
 
 // strOr is d.get(key, def) printed with str().
@@ -198,29 +142,6 @@ func cmdForeground(tv *TV, args []string) error {
 	return nil
 }
 
-func cmdOpen(tv *TV, args []string) error {
-	target := valueArg(args, "usage: lgtv open <url> | --stdin", false)
-	before, err := foregroundOrBlank(tv, 2*time.Second)
-	if err != nil {
-		return err
-	}
-	r, err := tv.call("ssap://system.launcher/open", map[string]any{"target": target})
-	if err != nil {
-		return err
-	}
-	opened := ""
-	if r.Has("id") {
-		opened = py.Str(r.Get("id"))
-	}
-	noteLaunch(tv.conf, opened, before) // the browser, usually
-	return nil
-}
-
-const noKeyboard = "the TV's system keyboard isn't open. Apps like Plex, YouTube, Prime Video and Shahid draw " +
-	"their own letter grid, which only takes arrow keys; typing reaches the grey " +
-	"webOS keyboard (Web Browser, home search, some apps). For Plex, Prime Video " +
-	"and Shahid use: lgtv gridtype <text>; for YouTube: lgtv ytsearch / lgtv youtube."
-
 // keyboardFocus is the TV keyboard's focus in a registerRemoteKeyboard message, and
 // whether the message says.
 func keyboardFocus(msg message, id string) (focus, ok bool) {
@@ -250,93 +171,6 @@ func tvKeyboardOpen(tv *TV) (bool, error) {
 	}
 }
 
-func cmdType(tv *TV, args []string) error {
-	enter := false
-	var words []string
-	for _, a := range args {
-		if a == "--enter" {
-			enter = true
-		} else {
-			words = append(words, a)
-		}
-	}
-	usage := "usage: lgtv type [--enter] <text> | --stdin   (with the TV's keyboard open)"
-	text := strings.Join(words, " ")
-	if slices.Contains(words, "--stdin") { // the text on stdin, off the command line
-		if len(words) != 1 {
-			die(usage)
-		}
-		var err error
-		if text, err = readStdinLine(os.Stdin, true); err != nil {
-			die(err.Error())
-		}
-	}
-	if text == "" && !enter {
-		die(usage)
-	}
-	open, err := tvKeyboardOpen(tv)
-	if err != nil {
-		return err
-	}
-	if !open {
-		fmt.Fprintf(os.Stderr, "lgtv: warning: %s\n", noKeyboard)
-	}
-	if text != "" {
-		if _, err := tv.call("ssap://com.webos.service.ime/insertText", map[string]any{"text": text, "replace": 0}); err != nil {
-			return err
-		}
-	}
-	if enter {
-		_, err = tv.call("ssap://com.webos.service.ime/sendEnterKey", nil)
-	}
-	return err
-}
-
-func cmdGridtype(tv *TV, args []string) error {
-	if len(args) == 0 {
-		die("usage: lgtv gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)")
-	}
-	replace := args[0] == "--replace"
-	if replace {
-		args = args[1:]
-	}
-	fg, err := foregroundApp(tv)
-	if err != nil {
-		return err
-	}
-	ga := gridApp(fg)
-	if ga == nil {
-		var titles []string
-		for _, g := range gridApps {
-			titles = append(titles, g.title)
-		}
-		shown := fg
-		if shown == "" {
-			shown = "none"
-		}
-		die(fmt.Sprintf("the app on screen (%s) isn't one whose letter grid I know: %s", shown, strings.Join(titles, ", ")))
-	}
-	sock, err := tv.buttons()
-	if err != nil {
-		return err
-	}
-	var ops []op
-	if replace {
-		ops = append(ops, op{kind: "clear"})
-	}
-	ops = append(ops, op{kind: "text", text: strings.Join(args, " ")})
-	units := gridUnits(ops)
-	msg, err := gridType(context.Background(), tvCaller(tv), sock, fg, &units, nil)
-	closeSock(sock)
-	if err != nil {
-		return err
-	}
-	if msg != "" {
-		die(msg)
-	}
-	return nil
-}
-
 // tvCaller is tv.call as the screenshots and grid typing take it.
 func tvCaller(tv *TV) caller {
 	return func(uri string) (*py.Object, error) { return tv.call(uri, nil) }
@@ -350,7 +184,7 @@ func valueArg(args []string, usage string, join bool) string {
 			if len(args) != 1 {
 				die(usage)
 			}
-			s, err := stdinLine()
+			s, err := py.StdinLine(os.Stdin, false)
 			if err != nil {
 				die(err.Error())
 			}
@@ -364,45 +198,6 @@ func valueArg(args []string, usage string, join bool) string {
 		return strings.Join(args, " ")
 	}
 	return args[0]
-}
-
-const stdinLineMax = 16 * 1024
-
-// stdinLine is tvcommon.stdin_line: the first line of stdin, trimmed, at most 16 KB.
-func stdinLine() (string, error) { return readStdinLine(os.Stdin, false) }
-
-// readStdinLine is stdinLine from r. With exact (text to type) only the line ending goes:
-// "dune " keeps its space, as tvcommon.stdin_line(exact=True).
-func readStdinLine(r io.Reader, exact bool) (string, error) {
-	var buf []byte
-	one := make([]byte, 1)
-	for len(buf) < stdinLineMax+2 {
-		n, err := r.Read(one)
-		if n == 1 {
-			buf = append(buf, one[0])
-			if one[0] == '\n' {
-				break
-			}
-		}
-		if err != nil {
-			break
-		}
-	}
-	line := strings.TrimRight(string(buf), "\r\n")
-	if len(line) > stdinLineMax {
-		return "", fmt.Errorf("the line on stdin is longer than %d KB", stdinLineMax/1024)
-	}
-	if !utf8Valid(line) {
-		return "", errors.New("what came on stdin isn't UTF-8 text")
-	}
-	text := line
-	if !exact {
-		text = py.Strip(line)
-	}
-	if text == "" {
-		return "", errors.New("nothing came on stdin")
-	}
-	return text, nil
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }

@@ -76,7 +76,7 @@ The same remote window on both desktops, and one in the terminal (`beam remote`)
 - **Type on the TV from a real keyboard** (LG, Android TV), into the TV's search boxes. On LG, `gridtype` also types on Plex's, Prime Video's and Shahid's own letter grids by computer vision, in English and Arabic.
 - **Your favourite apps, one tap away** (LG, Samsung, Android TV). Pick them once (`BEAM_APPS="Netflix, YouTube, Shahid, Plex"`) and the Omarchy remote, the Mac app and `beam web` show the same buttons, only for the apps the current TV can open. `beam apps` says which; `beam apps --all` lists the apps on the TV (on Android TV, with network debugging set up; without it, only the apps Beam knows by name). [More](docs/using-beam.md#app-buttons-your-favourites).
 - **YouTube** (LG, Samsung, Android TV). Play any video on the TV. The remote window searches YouTube, and a YouTube link pasted into any of its boxes (or the caster's, or `beam web`'s) opens in the TV's YouTube app (from its `t=` start time, on LG and Android TV), and on LG you also get the live position and seeking, and can show a search's results on the TV itself, full screen, to pick with the arrows (Shift+Enter in the remote, or `beam youtube search --on-tv "query"`). On an Android TV with network debugging, the position of whatever plays, in any app, and seeking.
-- **See the TV's screen from your desk** (LG, Android TV with network debugging). `beam tv shot` saves a screenshot of the TV, and `beam tv peek` opens a window that follows its screen.
+- **See the TV's screen from your desk** (LG, Android TV with network debugging). `beam shot` saves a screenshot of the TV, and `beam peek` opens a window that follows its screen.
 - **A sleep timer**. `beam tv off --in 45m` turns the TV off later, even after you close the terminal; the bar widget, the Mac app and the phone remote show it and can cancel it.
 - **Media keys** (Linux). While something plays on the TV, your keyboard's play/pause, next and previous control it.
 
@@ -145,7 +145,7 @@ tv app plex
 | Cast files and web links (`beam cast`) | ✅ | ✅ most models | ✅ over Google Cast with Chromecast built-in (most); else DLNA on some (Sony, Philips, TCL) | ✅ over Google Cast | ✅ most models | No | Comes with the Homebrew, AUR and Nix packages; from source, see [What you need](docs/install.md#what-you-need) |
 | Type on Plex / Prime Video / Shahid's own keyboards (`gridtype`) | ✅ | No | Not needed: typing reaches the apps' search fields | No | No | No | Layouts tuned to current app versions |
 | A message on the TV's screen (`beam notify`) | ✅ | No | No: Android TV shows no pop-up without an app on it | No | No | No | Nothing extra |
-| See the TV's screen on the laptop (`beam tv shot`, `beam tv peek`) | ✅ | No | ✅ with ADB | No | No | No | `mpv` for `peek`; protected video shows black. Android TV: network debugging (ADB) |
+| See the TV's screen on the laptop (`beam shot`, `beam peek`) | ✅ | No | ✅ with ADB | No | No | No | `mpv` for `peek`; protected video shows black. Android TV: network debugging (ADB) |
 | The TV as a wireless screen (`beam screen`) | ✅ | No | ✅ (with ADB, straight into the stream) | No | No | No | Linux, Sunshine on the laptop, Moonlight on the TV ([setup below](docs/wireless-screen.md#the-tv-as-a-wireless-screen)) |
 
 ADB is an Android TV's **network debugging**, in its Developer options: optional, and set up once with `beam tv adb setup` (it needs `adb`, from Android's platform-tools). [What it adds and how to turn it on](docs/using-beam.md#android-tv-network-debugging-adb).

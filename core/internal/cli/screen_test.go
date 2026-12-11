@@ -1,0 +1,290 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
+)
+
+// fakeDriver connects to its session, whatever the mode, noting the mode.
+type fakeDriver struct {
+	s     device.Session
+	modes *[]device.PairMode
+}
+
+func (d fakeDriver) Info() device.Info { return device.Info{Kind: "fake", Name: "den"} }
+func (d fakeDriver) Connect(ctx context.Context, mode device.PairMode) (device.Session, error) {
+	if d.modes != nil {
+		*d.modes = append(*d.modes, mode)
+	}
+	return d.s, nil
+}
+
+// bareTV is a Session with none of the optional features.
+type bareTV struct{ device.Session }
+
+func (bareTV) Close() error { return nil }
+
+// screenTV has them all: it notes what it was asked to do.
+type screenTV struct {
+	bareTV
+	keyboard bool
+	shot     *image.Shot
+	shotErr  error
+	did      []string
+}
+
+func (t *screenTV) Open(ctx context.Context, url string) error {
+	t.did = append(t.did, "open "+url)
+	return nil
+}
+func (t *screenTV) KeyboardOpen(ctx context.Context) (bool, error) { return t.keyboard, nil }
+func (t *screenTV) Type(ctx context.Context, text string, enter bool) error {
+	t.did = append(t.did, fmt.Sprintf("type %q %v", text, enter))
+	return nil
+}
+func (t *screenTV) GridType(ctx context.Context, text string, replace bool) error {
+	t.did = append(t.did, fmt.Sprintf("gridtype %q %v", text, replace))
+	return nil
+}
+func (t *screenTV) Media(ctx context.Context, action string) error {
+	if action == "ff" {
+		return device.Wrap(device.ErrRefused, "404 no such service", nil)
+	}
+	t.did = append(t.did, action)
+	return nil
+}
+func (t *screenTV) Shot(ctx context.Context) (*image.Shot, error) { return t.shot, t.shotErr }
+
+func runOn(t *testing.T, s device.Session, f func(c *command) int) (code int, stdout, stderr string) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	c := &command{beam: &beam{stdout: &out, stderr: &errOut}, drv: fakeDriver{s: s}}
+	code = f(c)
+	return code, out.String(), errOut.String()
+}
+
+func TestTypeWarnsWithoutTheKeyboardAndTypesAnyway(t *testing.T) {
+	tv := &screenTV{}
+	code, out, errOut := runOn(t, tv, func(c *command) int { return c.typeText(context.Background(), []string{"hello", "world"}) })
+	if code != 0 || out != "" || errOut != "lgtv: warning: "+noKeyboard+"\n" {
+		t.Errorf("exit %d, %q, %q", code, out, errOut)
+	}
+	tv.keyboard = true
+	if code, _, errOut := runOn(t, tv, func(c *command) int { return c.typeText(context.Background(), []string{"--enter"}) }); code != 0 || errOut != "" {
+		t.Errorf("--enter alone: exit %d, %q", code, errOut)
+	}
+	if want := []string{`type "hello world" false`, `type "" true`}; strings.Join(tv.did, "|") != strings.Join(want, "|") {
+		t.Errorf("typed %q", tv.did)
+	}
+	usage := "lgtv: usage: lgtv type [--enter] <text> | --stdin   (with the TV's keyboard open)\n"
+	for _, args := range [][]string{nil, {"--stdin", "x"}} {
+		if code, _, errOut := runOn(t, tv, func(c *command) int { return c.typeText(context.Background(), args) }); code != 1 || errOut != usage {
+			t.Errorf("%q: exit %d, %q", args, code, errOut)
+		}
+	}
+}
+
+func TestOpenGridtypeAndMedia(t *testing.T) {
+	tv := &screenTV{}
+	bg := context.Background()
+	for _, f := range []func(c *command) int{
+		func(c *command) int { return c.open(bg, []string{"https://example.com/x?a=1"}) },
+		func(c *command) int { return c.gridType(bg, []string{"--replace", "dune", "two"}) },
+		func(c *command) int { return c.gridType(bg, []string{"x"}) },
+		func(c *command) int { return c.media(bg, "pause") },
+	} {
+		if code, out, errOut := runOn(t, tv, f); code != 0 || out != "" || errOut != "" {
+			t.Errorf("exit %d, %q, %q", code, out, errOut)
+		}
+	}
+	want := []string{"open https://example.com/x?a=1", `gridtype "dune two" true`, `gridtype "x" false`, "pause"}
+	if strings.Join(tv.did, "|") != strings.Join(want, "|") {
+		t.Errorf("did %q", tv.did)
+	}
+	for _, c := range []struct {
+		f   func(c *command) int
+		err string
+	}{
+		{func(c *command) int { return c.open(bg, nil) }, "lgtv: usage: lgtv open <url> | --stdin\n"},
+		{func(c *command) int { return c.open(bg, []string{"a", "b"}) }, "lgtv: usage: lgtv open <url> | --stdin\n"},
+		{func(c *command) int { return c.gridType(bg, nil) },
+			"lgtv: usage: lgtv gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)\n"},
+		{func(c *command) int { return c.media(bg, "ff") }, "lgtv: ff failed: 404 no such service\n"},
+	} {
+		if code, _, errOut := runOn(t, tv, c.f); code != 1 || errOut != c.err {
+			t.Errorf("exit %d, %q, want %q", code, errOut, c.err)
+		}
+	}
+}
+
+// A TV without the feature says so, as every driver will: exit 2.
+func TestWhatATVCantDo(t *testing.T) {
+	bg := context.Background()
+	for _, c := range []struct {
+		f    func(c *command) int
+		what string
+	}{
+		{func(c *command) int { return c.open(bg, []string{"https://example.com"}) }, "open a link"},
+		{func(c *command) int { return c.typeText(bg, []string{"hi"}) }, "type"},
+		{func(c *command) int { return c.gridType(bg, []string{"hi"}) }, "type on an app's letter grid"},
+		{func(c *command) int { return c.shot(bg, nil) }, "take a screenshot"},
+		{func(c *command) int { return c.peek(bg, nil) }, "take a screenshot"},
+		{func(c *command) int { return c.media(bg, "play") }, "play"},
+		{func(c *command) int { return c.devmodeOn(bg, c.drv, nil) }, "renew a developer mode"},
+	} {
+		if code, _, errOut := runOn(t, bareTV{}, c.f); code != 2 || errOut != "beam: the den (fake) can't "+c.what+"\n" {
+			t.Errorf("exit %d, %q", code, errOut)
+		}
+	}
+}
+
+func TestShot(t *testing.T) {
+	home := sandbox(t, "")
+	pictures := filepath.Join(home, "pics")
+	t.Setenv("XDG_PICTURES_DIR", pictures)
+	t.Chdir(home)
+	black := image.FromRGB(2, 2, make([]byte, 12))
+	black.Data = []byte{0xff, 0xd8, 0xff, 0xe0, 'j', 'p', 'g'} // the TV's own JPEG, kept for a .jpg
+	tv := &screenTV{shot: black}
+	bg := context.Background()
+	note := "note: " + image.BlackNote + "\n"
+
+	code, out, errOut := runOn(t, tv, func(c *command) int { return c.shot(bg, nil) })
+	if code != 0 || errOut != note || !regexp.MustCompile(`^`+regexp.QuoteMeta(pictures)+`/tv-\d{8}-\d{6}\.png\n$`).MatchString(out) {
+		t.Fatalf("exit %d, %q, %q", code, out, errOut)
+	}
+	if data, err := os.ReadFile(strings.TrimSpace(out)); err != nil || !bytes.HasPrefix(data, []byte("\x89PNG")) {
+		t.Errorf("the default file: %v %q", err, data[:min(8, len(data))])
+	}
+	if code, _, errOut := runOn(t, tv, func(c *command) int { return c.shot(bg, []string{"./a//tv.JPG"}) }); code != 1 ||
+		errOut != note+"lgtv: [Errno 2] No such file or directory: 'a/tv.JPG'\n" {
+		t.Errorf("a .jpg in a folder that isn't there: exit %d, %q", code, errOut)
+	}
+	os.Mkdir("a", 0o755)
+	if code, out, _ := runOn(t, tv, func(c *command) int { return c.shot(bg, []string{"./a//tv.JPG"}) }); code != 0 || out != "a/tv.JPG\n" {
+		t.Errorf("a .jpg: exit %d, %q", code, out)
+	}
+	if data, _ := os.ReadFile("a/tv.JPG"); !bytes.Equal(data, black.Data) {
+		t.Errorf("a .jpg isn't the TV's own picture: %q", data)
+	}
+	if code, out, _ := runOn(t, tv, func(c *command) int { return c.shot(bg, []string{"-"}) }); code != 0 || !strings.HasPrefix(out, "\x89PNG") {
+		t.Errorf("to stdout: exit %d, %q", code, out[:min(8, len(out))])
+	}
+	if code, _, errOut := runOn(t, tv, func(c *command) int { return c.shot(bg, []string{"tv.gif"}) }); code != 1 || errOut != "lgtv: lgtv shot saves a .png or a .jpg\n" {
+		t.Errorf("a .gif: exit %d, %q", code, errOut)
+	}
+	tv.shotErr = device.Wrap(device.ErrNoAnswer, "the TV didn't answer", nil)
+	if code, _, errOut := runOn(t, tv, func(c *command) int { return c.shot(bg, []string{"x.png"}) }); code != 1 || errOut != "lgtv: shot failed: the TV didn't answer\n" {
+		t.Errorf("no answer: exit %d, %q", code, errOut)
+	}
+}
+
+func TestPeekUsage(t *testing.T) {
+	sandbox(t, "")
+	t.Setenv("PATH", t.TempDir()) // no mpv
+	bg := context.Background()
+	tv := &screenTV{}
+	if code, _, errOut := runOn(t, tv, func(c *command) int { return c.peek(bg, []string{"soon"}) }); code != 1 || errOut != "lgtv: usage: lgtv peek [seconds between frames]\n" {
+		t.Errorf("exit %d, %q", code, errOut)
+	}
+	if code, _, errOut := runOn(t, tv, func(c *command) int { return c.peek(bg, nil) }); code != 1 || errOut != "lgtv: peek needs mpv to show the TV's screen (sudo pacman -S mpv)\n" {
+		t.Errorf("exit %d, %q", code, errOut)
+	}
+}
+
+func TestPairAsksAgain(t *testing.T) {
+	var modes []device.PairMode
+	var out bytes.Buffer
+	c := &command{beam: &beam{stdout: &out, stderr: &bytes.Buffer{}}, drv: fakeDriver{s: bareTV{}, modes: &modes}}
+	if code := c.pair(context.Background()); code != 0 || out.String() != "paired.\n" || len(modes) != 1 || modes[0] != device.PairAgain {
+		t.Errorf("exit %d, %q, modes %v", code, out.String(), modes)
+	}
+}
+
+// beam devmode renew with no TV named renews every LG TV with a token saved; named, or
+// with another subcommand, only that one. LG's server is a stand-in here.
+func TestDevmodeRenewsEveryLGTV(t *testing.T) {
+	home := sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.8\"\nBEAM_TV_box=\"samsung 127.0.0.9\"\n"+
+		"BEAM_TV_den=\"lg 127.0.0.7\"\nBEAM_TV_attic=\"lg 127.0.0.6\"\n")
+	keys := filepath.Join(home, "config", "beam", "keys")
+	os.MkdirAll(keys, 0o700)
+	for name, tok := range map[string]string{"living": "livingToken1", "den": "denToken123", "box": "boxToken123", "attic": ""} {
+		os.WriteFile(filepath.Join(keys, name+".lg-devmode-token"), []byte(tok), 0o600)
+	}
+	var mu sync.Mutex
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, filepath.Base(r.URL.Path)+" "+r.URL.Query().Get("sessionToken"))
+		mu.Unlock()
+		if r.URL.Query().Get("sessionToken") == "denToken123" {
+			fmt.Fprint(w, `{"result": "fail", "errorMsg": "Invalid session token"}`)
+			return
+		}
+		fmt.Fprint(w, `{"result": "success", "errorMsg": "512:00:00"}`)
+	}))
+	defer srv.Close()
+	t.Setenv("LGTV_DEVMODE_URL", srv.URL)
+	t.Setenv("LGTV_DEVMODE_TOKEN", "")
+
+	// beam exports the settings and the TV picked, as the bash beam does for what it runs:
+	// put back after the test, and BEAM_TV cleared before each run, as a new process has it
+	for _, k := range []string{"BEAM_TV_living", "BEAM_TV_box", "BEAM_TV_den", "BEAM_TV_attic", "BEAM_TV_KIND", "BEAM_TV_HOST"} {
+		t.Setenv(k, "")
+	}
+	runBeam := func(args ...string) (int, string, string) {
+		os.Setenv("BEAM_TV", "")
+		var out, errOut bytes.Buffer
+		b := &beam{argv: args, stdout: &out, stderr: &errOut, script: "/nonexistent"}
+		return b.run(context.Background(), args), out.String(), errOut.String()
+	}
+	code, out, errOut := runBeam("devmode", "renew")
+	if code != 1 || out != "Developer Mode session renewed (512:00:00 remaining)\n" ||
+		errOut != "lgtv: LG refused the Developer Mode token (Invalid session token)\n" {
+		t.Errorf("renew: exit %d, %q, %q", code, out, errOut)
+	}
+	want := "ResetDevModeSession.dev livingToken1|CheckDevModeSession.dev livingToken1|ResetDevModeSession.dev denToken123"
+	if got := strings.Join(seen, "|"); got != want {
+		t.Errorf("asked %s", got)
+	}
+	seen = nil
+	if code, out, errOut := runBeam("living", "devmode", "status"); code != 0 || out != "Developer Mode session: 512:00:00 remaining\n" || errOut != "" {
+		t.Errorf("status: exit %d, %q, %q", code, out, errOut)
+	}
+	if code, _, _ := runBeam("-t", "living", "devmode", "renew"); code != 0 {
+		t.Errorf("renew, the TV named: exit %d", code)
+	}
+	if got := strings.Join(seen, "|"); got != "CheckDevModeSession.dev livingToken1|ResetDevModeSession.dev livingToken1|CheckDevModeSession.dev livingToken1" {
+		t.Errorf("asked %s", got)
+	}
+	// none with a token: the current TV's says so
+	for _, name := range []string{"living", "den"} {
+		os.Remove(filepath.Join(keys, name+".lg-devmode-token"))
+	}
+	if code, _, errOut := runBeam("devmode", "renew"); code != 1 || !strings.HasPrefix(errOut, "lgtv: no Developer Mode token saved") {
+		t.Errorf("no token: exit %d, %q", code, errOut)
+	}
+	if code, out, errOut := runBeam("devmode", "renew", "--quiet"); code != 0 || out != "" || errOut != "" {
+		t.Errorf("no token, quiet: exit %d, %q, %q", code, out, errOut)
+	}
+	if code, _, errOut := runBeam("devmode", "frob"); code != 1 ||
+		errOut != "lgtv: usage: lgtv devmode [renew [--quiet] | status | fetch | set <token> | gui]\n" {
+		t.Errorf("frob: exit %d, %q", code, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(home, "config", "beam", "keys", "box.lg-devmode-token")); errors.Is(err, os.ErrNotExist) {
+		t.Error("the samsung TV's file went")
+	}
+}

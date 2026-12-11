@@ -42,9 +42,11 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 | Which of my apps can this TV open? | `beam apps` (`--json`: `{"tv", "kind", "checked", "apps": [{"name", "label", "id", "available", "reason"}]}`); open one with `beam app <id>` |
 | The apps on the TV | `beam apps --all` (`--json`: `[{"id", "title"}]`). LG: every app. Samsung: the TV's own list, or "can't list its apps" when it won't give one. Android TV: with network debugging, the apps with a TV launcher entry (before Android 9, the non-system ones); without it, only the apps Beam knows by name (the list isn't complete), and `--json` fails |
 | Change the app buttons on the remotes | The user's favourites are `BEAM_APPS="Netflix, YouTube, Shahid, Plex"` in `~/.config/beam/config`; show them the line to change rather than editing the file |
-| Pause / play / stop | `beam tv pause` / `beam tv play` / `beam tv stop` |
+| Pause / play / stop | `beam pause` / `beam play` / `beam stop` |
 | Press remote buttons | `beam key HOME`, `beam key DOWN DOWN ENTER` (`BACK`, `UP`, `LEFT`, `RIGHT`, ...) |
-| Type into a search box on the TV | `beam tv type --enter "the query"` (LG and Android TV; `--stdin` takes the text on stdin, off the command line) |
+| Type into a search box on the TV | `beam type --enter "the query"` (LG and Android TV; `--stdin` takes the text on stdin, off the command line) |
+| Type in Plex's, Prime Video's or Shahid's search on LG (their own letter grid, which `beam type` can't reach) | `beam gridtype "the query"` with the app's search open (`--replace` clears the box first) |
+| Open a web page on the TV | `beam open <url>` (the TV's browser; `--stdin` takes the link on stdin) |
 | Play a YouTube video | `beam tv youtube <url-or-id>` |
 | Find a YouTube video | `beam tv ytsearch "query"`: one JSON line per result; pick one, then `beam tv youtube <id>` |
 | Show YouTube's results on the TV itself, for the user to pick with the remote | `beam youtube search --on-tv "query"` (LG only; other kinds exit 2 saying so). The TV's YouTube app opens its results page; `beam tv key DOWN`, `RIGHT`, `ENTER` move and pick |
@@ -56,7 +58,7 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 | Pause / seek / next in what's cast | `beam cast pause`, `beam cast resume`, `beam seek 1:02:30`, `beam cast seek +30`, `beam cast next` |
 | What's playing | `beam status`, and `beam cast status --json` for a cast; on an Android TV with network debugging, `beam tv playing --json` (title, state, position) |
 | Jump to 42:00 in what the TV app plays | `beam tv seek 42:00` (Android TV with network debugging; best effort, by fast-forward steps: if it says it fell short, tell the user where it got to) |
-| Screenshot of the TV | `beam tv shot FILE.png` (LG, or Android TV with network debugging) |
+| Screenshot of the TV | `beam shot FILE.png` (LG, or Android TV with network debugging) |
 | Movie night (a scene) | `beam <scene>` (names from `beam scenes`; read it first, see below) |
 | Use the TV as a second screen | `beam screen on` (Linux with Hyprland, an LG or Android TV; see below) |
 
@@ -80,7 +82,7 @@ These change more than the TV in front of the user, need a person, or can't be u
 
 - `beam forget NAME`: removes a TV and its pairing key.
 - `beam firewall` and `beam firewall remove`: change the firewall, with sudo.
-- `beam setup`, `beam tv pair`, `beam tv adb setup|pair|connect|off`, `beam screen setup|pair`: pairing and the TV's developer settings, so the user runs them. `beam screen setup` is the wireless screen's one-time setup: it checks Sunshine, Moonlight on the TV, LG's Developer Mode and the pairing, says what to do next, and pairs (`beam screen pair`: the user types the PIN the TV shows, and Sunshine's login). If `beam screen on` says Moonlight isn't installed or paired, tell the user to run `beam screen setup`.
+- `beam setup`, `beam pair`, `beam tv adb setup|pair|connect|off`, `beam screen setup|pair`: pairing and the TV's developer settings, so the user runs them. `beam screen setup` is the wireless screen's one-time setup: it checks Sunshine, Moonlight on the TV, LG's Developer Mode and the pairing, says what to do next, and pairs (`beam screen pair`: the user types the PIN the TV shows, and Sunshine's login). If `beam screen on` says Moonlight isn't installed or paired, tell the user to run `beam screen setup`.
 - `beam library add` asks for a password or token, so the user runs it; `beam library remove NAME` forgets a server and its token.
 - `beam use NAME`, `beam link NAME`: change the saved default TV or speaker. For a one-off, use `-t` / `-s` instead.
 - `beam screen on|off|extend|mirror`: adds or removes a monitor and moves audio on the user's desktop.
@@ -91,7 +93,7 @@ These change more than the TV in front of the user, need a person, or can't be u
 
 ## Don't run these
 
-They open a window or a terminal UI, or never return, so they're for the user, not you: `beam remote` (or `beam tv remote`), `beam pipe` (or `beam tv pipe`), `beam gui`, `beam mpris`, `beam tv peek`, `cast watch`, `beam devmode gui`, and `beam web`, which serves a remote to the whole network until stopped. If the user wants a remote on their phone, tell them to run `beam web` and open the link it prints. If the link leaked, tell them to run `beam web --new-token`: it signs every phone out, even from a `beam web` that's already running, and prints the new link. To send pages from their browser to the TV, point them to the Send to TV extension (`extension/` in the repo; it pairs with the link `beam web` prints).
+They open a window or a terminal UI, or never return, so they're for the user, not you: `beam remote` (or `beam tv remote`), `beam pipe` (or `beam tv pipe`), `beam gui`, `beam mpris`, `beam peek`, `cast watch`, `beam devmode gui`, and `beam web`, which serves a remote to the whole network until stopped. If the user wants a remote on their phone, tell them to run `beam web` and open the link it prints. If the link leaked, tell them to run `beam web --new-token`: it signs every phone out, even from a `beam web` that's already running, and prints the new link. To send pages from their browser to the TV, point them to the Send to TV extension (`extension/` in the repo; it pairs with the link `beam web` prints).
 
 ## Good to know
 

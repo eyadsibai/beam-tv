@@ -4,7 +4,8 @@
 //
 //	beam status [--json], beam on, beam off, beam vol [N|up|down], beam mute, beam unmute
 //	(and beam tv on, beam tv off), beam pipe and beam remote, on an LG TV with no
-//	speaker linked; beam app, close, input, key, notify and apps --all [--json] on an LG TV,
+//	speaker linked; beam app, close, input, key, notify, apps --all [--json], open, type,
+//	gridtype, shot, peek, play, pause, stop, ff, rew, pair and devmode on an LG TV,
 //	speaker or not
 //
 // Anything else (another kind of TV, a linked speaker, a sleep timer, a command that
@@ -34,7 +35,8 @@ import (
 // it), so a word that's one of them is never taken for a TV's name.
 var bashCommands = []string{"", "-h", "--help", "help", "setup", "discover", "tvs", "speakers", "scenes",
 	"use", "link", "forget", "status", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
-	"pipe", "remote", "app", "close", "input", "key", "notify", "cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
+	"pipe", "remote", "app", "close", "input", "key", "notify", "open", "type", "gridtype", "shot", "peek",
+	"play", "pause", "stop", "ff", "rew", "pair", "cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
 	"mpris", "menu", "web", "doctor", "mcp", "youtube"}
 
 func isBashCommand(word string) bool {
@@ -154,6 +156,14 @@ const (
 	opKey
 	opNotify
 	opAppsAll
+	opOpen
+	opType
+	opGridType
+	opShot
+	opPeek
+	opMedia
+	opPair
+	opDevmode
 )
 
 // speakerless says whether Go does o only for a TV with no speaker linked: the speaker's
@@ -216,6 +226,22 @@ func parse(words []string) (op, []string) {
 		return opKey, args
 	case "notify":
 		return opNotify, args
+	case "open":
+		return opOpen, args
+	case "type":
+		return opType, args
+	case "gridtype":
+		return opGridType, args
+	case "shot":
+		return opShot, args
+	case "peek":
+		return opPeek, args
+	case "play", "pause", "stop", "ff", "rew":
+		return opMedia, words // the action first
+	case "pair":
+		return opPair, args
+	case "devmode":
+		return opDevmode, args
 	case "apps": // only --all: plain beam apps is the favourites (tvapps.py), in bash
 		if allApps(args) {
 			return opAppsAll, args
@@ -330,6 +356,22 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		return c.notify(ctx, rest)
 	case opAppsAll:
 		return c.appsAll(ctx, slices.Contains(rest, "--json"))
+	case opOpen:
+		return c.open(ctx, rest)
+	case opType:
+		return c.typeText(ctx, rest)
+	case opGridType:
+		return c.gridType(ctx, rest)
+	case opShot:
+		return c.shot(ctx, rest)
+	case opPeek:
+		return c.peek(ctx, rest)
+	case opMedia:
+		return c.media(ctx, rest[0])
+	case opPair:
+		return c.pair(ctx)
+	case opDevmode:
+		return c.devmode(ctx, rest)
 	}
 	return b.declined()
 }

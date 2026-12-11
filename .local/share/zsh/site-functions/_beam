@@ -182,6 +182,10 @@ _beam_main() {
     'on:turn the TV on' 'off:turn the TV off' 'tv:control the TV' "apps:your favourite apps and which this TV can open" 'sonos:control the Sonos speaker' 'vol:volume: the TV, or its speaker'
     mute unmute 'app:open an app (no name: list them)' 'close:close an app, back to what was on'
     "input:list the TV's inputs, or switch to one" 'key:press remote keys' 'notify:a message on the TV'
+    "open:open a link in the TV's browser" "type:type into the TV's keyboard"
+    "gridtype:type on an app's letter grid (Plex, Prime Video, Shahid)" "shot:a screenshot of the TV"
+    "peek:watch the TV's screen in a window" 'play' 'pause' 'stop' 'ff:fast forward' 'rew:rewind'
+    'pair:pair with the TV again'
     'remote:a remote in this terminal' 'pipe:a live connection for the bar'
     'cast:play videos on the TV' "seek:jump to a point in what's cast"
     'videos:recent videos, as JSON' 'gui:open the caster window'
@@ -243,7 +247,8 @@ _beam_main() {
       (( CURRENT -= i - 2 ))
       _beam_tool tv-screen ;;
     devmode) (( n == 1 )) && compadd renew status fetch set gui ;;
-    app|close|input|key|notify) # as beam tv <command>
+    shot) (( n == 1 )) && { compadd -- -; _files; } ;;
+    app|close|input|key|notify|open|type|gridtype) # as beam tv <command>
       local tool=$(_beam_tv_tool "$tv" "$sonos")
       [[ -n $tool ]] || return
       words=($tool ${words[i,-1]})
