@@ -17,6 +17,7 @@ import time
 import unittest
 from importlib.machinery import SourceFileLoader
 from unittest import mock
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 sys.dont_write_bytecode = True
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -245,7 +246,7 @@ class RealService(unittest.TestCase):
             shutil.copy2(ROOT / ".local" / "bin" / tool, self.bin)
         shutil.copytree(ROOT / ".local" / "share" / "beam", os.path.join(self.dir, "inst", ".local", "share", "beam"))
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("CAST_", "BEAM_", "DLNA_"))}
-        self.env.update({"HOME": self.dir, "DLNA_PORT": "0",
+        self.env.update({"HOME": self.dir, "DLNA_PORT": "0", "BEAM_NO_DISCOVERY": "1",
                          "XDG_CONFIG_HOME": os.path.join(self.dir, "config"),
                          "XDG_STATE_HOME": os.path.join(self.dir, "state"),
                          "XDG_CACHE_HOME": os.path.join(self.dir, "cache"),

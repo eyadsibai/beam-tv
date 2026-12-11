@@ -11,6 +11,7 @@ import tempfile
 import unittest
 
 from test_completions import help_subcommands
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "beam" / "SKILL.md"

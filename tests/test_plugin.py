@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / ".config" / "omarchy" / "plugins" / "eyad.beam"
@@ -167,7 +168,8 @@ class InstallBeamTest(unittest.TestCase):
                 (fake / tool).chmod(0o755)
             env = {"PATH": str(fake), "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
                    "XDG_STATE_HOME": str(root / "state"), "XDG_DATA_HOME": str(root / "data"),
-                   "XDG_CACHE_HOME": str(root / "cache"), "XDG_RUNTIME_DIR": str(root / "run")}
+                   "XDG_CACHE_HOME": str(root / "cache"), "XDG_RUNTIME_DIR": str(root / "run"),
+                   "BEAM_NO_DISCOVERY": "1"}
             r = subprocess.run([shutil.which("bash") or "/bin/bash", "-c", install_command()], env=env,
                                capture_output=True, text=True, timeout=30, check=False)
             self.assertEqual(r.returncode, code, r.stderr)

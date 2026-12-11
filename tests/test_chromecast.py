@@ -37,6 +37,7 @@ sys.path.insert(0, str(SHARE_DIR))
 
 import chromecast  # noqa: E402
 import discover  # noqa: E402
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 
 def load_script(name):

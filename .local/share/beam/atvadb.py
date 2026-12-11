@@ -22,6 +22,7 @@ What the TV says is parsed by the functions below, written against AOSP's own ou
                           rewind, fast-forward. There is no seek; seeking steps with
                           fast-forward and rewind and checks where it landed.
 """
+import os
 import re
 import shlex
 import shutil
@@ -79,9 +80,12 @@ def run(argv, timeout=TIMEOUT, binary_out=False):
     exe = binary()
     if not exe:
         raise AdbMissing(INSTALL_HINT)
+    # BEAM_NO_DISCOVERY: an adb server this starts doesn't browse the network over mDNS
+    # (ADB_MDNS=0; one already running keeps its own settings)
+    env = {**os.environ, "ADB_MDNS": "0"} if discovery_off() else None
     try:
         return subprocess.run([exe, *argv], capture_output=True, timeout=timeout, text=not binary_out,
-                              stdin=subprocess.DEVNULL, check=False)
+                              stdin=subprocess.DEVNULL, check=False, env=env)
     except subprocess.TimeoutExpired as e:
         raise Unreachable(f"adb didn't finish within {timeout:g}s (is the TV on, and network debugging "
                           "still on?)") from e
@@ -248,8 +252,16 @@ def pair(host, port, code, timeout=30):
     return parse_pair((r.stdout or "") + (r.stderr or ""))
 
 
+def discovery_off():
+    """BEAM_NO_DISCOVERY=1 (every test run sets it): no mDNS. tvcommon.discovery_off's switch."""
+    return os.environ.get("BEAM_NO_DISCOVERY", "") not in ("", "0")
+
+
 def mdns_port(host, timeout=5):
-    """The TV's wireless-debugging port, found over mDNS by the adb server (None if not)."""
+    """The TV's wireless-debugging port, found over mDNS by the adb server (None if not, and
+    without asking when BEAM_NO_DISCOVERY is set)."""
+    if discovery_off():
+        return None
     try:
         return parse_mdns(run(["mdns", "services"], timeout).stdout, host)
     except AdbError:

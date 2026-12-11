@@ -23,6 +23,7 @@ SHARE = ROOT / ".local" / "share" / "beam"
 sys.path.insert(0, str(SHARE))
 import doctor  # noqa: E402
 import screensetup  # noqa: E402
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 CONFIG = """BEAM_TV=living_room
 BEAM_TV_living_room="lg 192.0.2.10 mac=aa:bb:cc:dd:ee:ff"

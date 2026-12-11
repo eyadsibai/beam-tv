@@ -66,7 +66,8 @@ class Home:
         self.env = {k: v for k, v in os.environ.items() if k in keep}
         self.env.update(HOME=str(self.root), XDG_CONFIG_HOME=str(self.root / "config"),
                         XDG_STATE_HOME=str(self.root / "state"), XDG_DATA_HOME=str(self.root / "share"),
-                        XDG_CACHE_HOME=str(self.root / "cache"), PYTHONDONTWRITEBYTECODE="1")
+                        XDG_CACHE_HOME=str(self.root / "cache"), PYTHONDONTWRITEBYTECODE="1",
+                        BEAM_NO_DISCOVERY="1")   # no tool looks for a TV on the LAN (CONTRIBUTING.md)
 
     def cleanup(self):
         self.tmp.cleanup()

@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "tv-emulator"
@@ -135,7 +136,7 @@ class TvEmulatorGuardTest(unittest.TestCase):
         for tool in ("bash", "dirname", "readlink", "id", "mkdir", "chmod", "flock", "cat", "tr", "sed"):
             if (path := shutil.which(tool)):
                 (bindir / tool).symlink_to(path)
-        env = {"PATH": str(bindir), "BEAM_EMULATOR_DIR": str(self.dir), "HOME": str(self.tmp)}
+        env = {"PATH": str(bindir), "BEAM_EMULATOR_DIR": str(self.dir), "HOME": str(self.tmp), "BEAM_NO_DISCOVERY": "1"}
         p = subprocess.run([shutil.which("bash"), str(SCRIPT), "all", "start"], capture_output=True, text=True,
                            timeout=30, env=env, check=False)
         self.assertNotEqual(p.returncode, 0)
@@ -259,7 +260,7 @@ class LivingRoomTest(unittest.TestCase):
 
     def test_a_required_device_that_is_down_fails_instead_of_skipping(self):
         from unittest import mock
-        with mock.patch.multiple(self.lr, INSIDE=True, sealed=lambda: True, answers=lambda *a: False):
+        with mock.patch.multiple(self.lr, INSIDE=True, why_not_sealed=lambda: None, answers=lambda *a: False):
             with mock.patch.object(self.lr, "REQUIRED", False), self.assertRaises(unittest.SkipTest):
                 self.lr.need(self.lr.SAMSUNG)
             with mock.patch.object(self.lr, "REQUIRED", True), self.assertRaises(AssertionError):

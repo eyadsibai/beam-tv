@@ -36,6 +36,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from test_sonos import FakeSonos  # noqa: E402 - the Sonos stand-in sonos.py talks to
 import speaker  # noqa: E402
 import tvcommon  # noqa: E402
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 
 # ---------- a fake HEOS speaker ----------

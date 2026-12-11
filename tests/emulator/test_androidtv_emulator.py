@@ -13,6 +13,7 @@ import threading
 import time
 
 import pytest
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 pytestmark = pytest.mark.emulator
 
@@ -65,7 +66,7 @@ def env():
     e = {k: v for k, v in os.environ.items()
          if k not in ("BEAM_TV", "ANDROIDTV_HOST", "BEAM_SONOS", "CAST_HOST")}
     e |= {"XDG_CONFIG_HOME": str(base / "config"), "XDG_STATE_HOME": str(base / "state"),
-          "PATH": f"{stubs}:{BIN}:{os.environ['PATH']}"}
+          "PATH": f"{stubs}:{BIN}:{os.environ['PATH']}", "BEAM_NO_DISCOVERY": "1"}
     yield e
     shutil.rmtree(base, ignore_errors=True)
 
