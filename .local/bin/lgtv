@@ -86,8 +86,9 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "share" / "
 import tvcommon  # noqa: E402
 from lggrid import GRID_APPS, can_decode, grid_type, grid_units, press, tv_screenshot  # noqa: E402
 from tvcommon import http, no_verify_ssl  # noqa: E402
+from http.client import HTTPException  # noqa: E402
 from ytlounge import (  # noqa: E402
-    DIAL_APPS, YOUTUBE_APP, YT_STATES, YouTubeError, YouTubeLink, dial_stop, dial_youtube, play_video, youtube_title,
+    DIAL_APPS, DIAL_WAIT, YOUTUBE_APP, YT_STATES, YouTubeError, YouTubeLink, dial_stop, dial_youtube, play_video, youtube_title,
 )
 
 KEYFILE = tvcommon.tv_secret("lg", "client-key")         # each TV pairs on its own
@@ -370,16 +371,28 @@ async def peek_foreground(host, wait=3.0):
     """The app on screen, asked quietly: "" when the TV isn't paired (or its key hasn't been
     used lately) or doesn't answer within `wait` seconds. For commands that don't otherwise
     open the SSAP connection."""
+    return (await peek_tv(host, wait, power=False))[1]
+
+
+async def peek_tv(host, wait=3.0, power=True):
+    """The TV's power state (with power) and the app on screen, asked quietly as
+    peek_foreground does: "" for each it doesn't say."""
     if not key_recently_taken():
-        return ""          # skip before connecting: no wait, and no chance of a prompt
+        return "", ""      # skip before connecting: no wait, and no chance of a prompt
     tv = TV(host)
+    state = ""
     try:
         async with asyncio.timeout(wait):
             await tv.connect(deadline=wait)
             await tv._register(quiet=True)
-            return await foreground_app(tv)
+            if power:
+                try:
+                    state = str((await tv.call("ssap://com.webos.service.tvpower/power/getPowerState")).get("state") or "")
+                except RuntimeError:
+                    pass   # refused: unknown
+            return state, await foreground_app(tv)
     except Exception:
-        return ""
+        return state, ""
     finally:   # closing is bounded too: past half a second the socket is just dropped
         if tv.ws is not None:
             await close_quickly(tv.ws)
@@ -791,7 +804,7 @@ async def close_app(tv, aid):
             raise
         try:
             dial_stop(tv.host, DIAL_APPS[aid])
-        except OSError:
+        except (OSError, HTTPException):   # a refusal, or a reply that isn't HTTP: the 403 is what's said
             raise e from None
 
 
@@ -863,18 +876,10 @@ def cmd_youtube(args):
     link = value_arg(args, "usage: lgtv youtube <url|id> | --stdin")
     vid = youtube_id(link)
     host = tv_host()
-    before = ""
-    try:
-        dial_youtube(host)
-        on = True
-    except (OSError, AttributeError):
-        # DIAL not answering isn't the TV being off when SSAP answers: then it's left to
-        # youtube_screen, which asks DIAL again (#148)
-        on = answers(host)
-        if not on:
-            wake_for_youtube(host)
-    if on:   # note what's on screen, for lgtv close youtube
-        before = asyncio.run(peek_foreground(host))
+    on, before = youtube_tv_on(host)
+    if not on:
+        wake_for_youtube(host)
+        before = ""
     # The app is open now: noted before the wait, so a caller that gives up on it can't lose it
     note_launch(YOUTUBE_APP, before)
 
@@ -882,9 +887,26 @@ def cmd_youtube(args):
         print(msg, flush=True)
 
     try:
-        play_video(host, vid, say=say, start=tvcommon.youtube_start(link))
+        play_video(host, vid, say=say, start=tvcommon.youtube_start(link),
+                   dial_wait=yt_seconds("LGTV_YT_DIAL", DIAL_WAIT))
     except YouTubeError as e:
         die(str(e))
+
+
+def youtube_tv_on(host):
+    """Whether the TV is on, for lgtv youtube (one that isn't is woken), and the app on screen.
+    DIAL answering says it's on. When only SSAP answers, it may be a DIAL that stumbled on a
+    TV that's on (#148), or a TV that's off with Quick Start+, which still answers SSAP (and
+    may not DIAL): its power state says which, and one that won't say is woken."""
+    try:
+        dial_youtube(host)
+        return True, asyncio.run(peek_foreground(host))
+    except (OSError, AttributeError, HTTPException):
+        pass
+    if not answers(host):
+        return False, ""
+    power, before = asyncio.run(peek_tv(host))
+    return power in ("Active", "Screen Off"), before
 
 
 def wake_for_youtube(host, wait=60):
@@ -900,7 +922,7 @@ def wake_for_youtube(host, wait=60):
         try:
             dial_youtube(host)
             return
-        except (OSError, AttributeError):
+        except (OSError, AttributeError, HTTPException):
             tvcommon.send_wol(mac, host)
     die("the TV didn't turn on; is Turn on via Wi-Fi on in its settings "
         "(General > Devices > TV Management)?")

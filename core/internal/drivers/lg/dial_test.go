@@ -29,7 +29,8 @@ type fakeDIAL struct {
 	started  bool // DIAL launched it
 	screen   string
 	reattach bool
-	errors   int // requests to answer 503
+	noScreen bool // never names a screen (an app stuck starting)
+	errors   int  // requests to answer 503
 	log      []string
 }
 
@@ -57,7 +58,7 @@ func (d *fakeDIAL) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			`<options allowStop="true"/><state>%s</state>%s</service>`, state, extra)
 	case r.Method == http.MethodPost && r.URL.Path == "/apps/YouTube":
 		d.log = append(d.log, "POST")
-		if d.screen == "" && (!d.running || d.started || d.reattach) {
+		if !d.noScreen && d.screen == "" && (!d.running || d.started || d.reattach) {
 			d.screen = "screen" + strconv.Itoa(len(d.log))
 		}
 		d.running, d.started = true, true
@@ -81,9 +82,18 @@ func (d *fakeDIAL) requests() []string {
 }
 
 // serveDIAL serves d as the DIAL server on 127.0.0.1, for the length of the test.
-func serveDIAL(t *testing.T, d *fakeDIAL) {
+func serveDIAL(t *testing.T, d *fakeDIAL) { serveDIALOn(t, d, "127.0.0.1") }
+
+func serveDIALOn(t *testing.T, d *fakeDIAL, host string) {
 	t.Helper()
-	srv := httptest.NewServer(d)
+	srv := httptest.NewUnstartedServer(d)
+	l, err := net.Listen("tcp", net.JoinHostPort(host, "0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Listener.Close()
+	srv.Listener = l
+	srv.Start()
 	t.Cleanup(srv.Close)
 	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
 	old := dialPort
@@ -175,6 +185,9 @@ func TestCloseKeepsTheRefusalOtherwise(t *testing.T) {
 func fastYoutube(t *testing.T) {
 	oldR, oldS := reattach, ytSettle
 	reattach, ytSettle = 2, 0
+	launchedMu.Lock()
+	launched = map[string]time.Time{}
+	launchedMu.Unlock()
 	t.Cleanup(func() { reattach, ytSettle = oldR, oldS })
 }
 
@@ -184,7 +197,7 @@ func TestYoutubeScreenReattachesARunningAppWithoutAScreen(t *testing.T) {
 	fastYoutube(t)
 	d := &fakeDIAL{running: true, reattach: true}
 	serveDIAL(t, d)
-	screen, err := youtubeScreen("127.0.0.1")
+	screen, err := youtubeScreen("127.0.0.1", 20*time.Second)
 	if err != nil || screen == "" {
 		t.Fatalf("%q %v", screen, err)
 	}
@@ -199,7 +212,7 @@ func TestYoutubeScreenRestartsOneThatWontReattach(t *testing.T) {
 	d := &fakeDIAL{running: true}
 	serveDIAL(t, d)
 	start := time.Now()
-	screen, err := youtubeScreen("127.0.0.1")
+	screen, err := youtubeScreen("127.0.0.1", 20*time.Second)
 	if err != nil || screen == "" {
 		t.Fatalf("%q %v", screen, err)
 	}
@@ -216,10 +229,115 @@ func TestYoutubeScreenUsesARunningAppsScreen(t *testing.T) {
 	fastYoutube(t)
 	d := &fakeDIAL{running: true, started: true, screen: "abc"}
 	serveDIAL(t, d)
-	if screen, err := youtubeScreen("127.0.0.1"); screen != "abc" || err != nil {
+	if screen, err := youtubeScreen("127.0.0.1", 20*time.Second); screen != "abc" || err != nil {
 		t.Fatalf("%q %v", screen, err)
 	}
 	if got := d.requests(); len(got) != 0 {
 		t.Errorf("DIAL got %q", got)
+	}
+}
+
+// However long DIAL takes, youtubeScreen gives up by its deadline; with time left after
+// the re-attach wait, it stops the app and starts it again first.
+func TestYoutubeScreenIsBoundedByItsDeadline(t *testing.T) {
+	fastYoutube(t)
+	d := &fakeDIAL{running: true, noScreen: true}
+	serveDIAL(t, d)
+	start := time.Now()
+	if _, err := youtubeScreen("127.0.0.1", 4*time.Second); err == nil || !strings.Contains(err.Error(), "didn't give a screen id") {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 7*time.Second {
+		t.Errorf("took %v", took)
+	}
+	if got := d.requests(); !reflect.DeepEqual(got, []string{"POST", "DELETE", "POST"}) {
+		t.Errorf("DIAL got %q", got)
+	}
+}
+
+// When the re-attach wait outlasts the deadline, the app is never stopped.
+func TestYoutubeScreenDoesntStopWhenTheReattachWaitOutlastsTheDeadline(t *testing.T) {
+	fastYoutube(t)
+	reattach = 10
+	d := &fakeDIAL{running: true, noScreen: true}
+	serveDIAL(t, d)
+	if _, err := youtubeScreen("127.0.0.1", 2*time.Second); err == nil {
+		t.Fatal("no error")
+	}
+	if got := d.requests(); !reflect.DeepEqual(got, []string{"POST"}) {
+		t.Errorf("DIAL got %q", got)
+	}
+}
+
+// An app this process launched moments ago may only be starting: it's launched again,
+// never stopped.
+func TestYoutubeScreenDoesntStopAnAppItJustLaunched(t *testing.T) {
+	fastYoutube(t)
+	d := &fakeDIAL{noScreen: true}
+	serveDIAL(t, d)
+	if _, err := youtubeScreen("127.0.0.1", 2*time.Second); err == nil {
+		t.Fatal("no error")
+	}
+	if _, err := youtubeScreen("127.0.0.1", 3*time.Second); err == nil {
+		t.Fatal("no error")
+	}
+	if got := d.requests(); !reflect.DeepEqual(got, []string{"POST", "POST"}) {
+		t.Errorf("DIAL got %q", got)
+	}
+}
+
+// lgtv youtube's "is the TV on?": DIAL answering says so. When DIAL answers 503 and SSAP's
+// port listens, the TV's power state decides: on (Active, Screen Off), or off with Quick
+// Start+ (Active Standby), or unknown, which is woken. Nothing on SSAP's port is off.
+func TestYoutubeTVOnWhenDIALDoesntAnswer(t *testing.T) {
+	var ssap net.Listener
+	for i := 0; i < 20 && ssap == nil; i++ { // a loopback address of its own, for SSAP's fixed port
+		ssap, _ = net.Listen("tcp", fmt.Sprintf("127.%d.77.%d:3001", 64+i, 1+i))
+	}
+	if ssap == nil {
+		t.Skip("no loopback address free for port 3001")
+	}
+	defer ssap.Close()
+	go func() {
+		for {
+			c, err := ssap.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+	host, _, _ := net.SplitHostPort(ssap.Addr().String())
+	d := &fakeDIAL{errors: 1000} // DIAL answers 503
+	serveDIALOn(t, d, host)
+	oldPower, oldApp := peekPower, peekApp
+	t.Cleanup(func() { peekPower, peekApp = oldPower, oldApp })
+	power := ""
+	peekPower = func(string) (string, string) { return power, "netflix" }
+	peekApp = func(string) string { return "netflix" }
+	for _, c := range []struct {
+		power string
+		on    bool
+	}{{"Active", true}, {"Screen Off", true}, {"Active Standby", false}, {"", false}} {
+		power = c.power
+		if on, app := youtubeTVOn(host); on != c.on || app != "netflix" {
+			t.Errorf("DIAL 503, power %q: %v %q", c.power, on, app)
+		}
+	}
+	// DIAL answering is on, whatever the power peek would say
+	d.mu.Lock()
+	d.errors = 0
+	d.mu.Unlock()
+	if on, app := youtubeTVOn(host); !on || app != "netflix" {
+		t.Errorf("DIAL answers: %v %q", on, app)
+	}
+	// Nothing on SSAP's port either: off (the knock says so before any peek)
+	ssap.Close()
+	d.mu.Lock()
+	d.errors = 1000
+	d.mu.Unlock()
+	peekPower = func(string) (string, string) { t.Error("peeked at a TV that doesn't answer"); return "", "" }
+	if on, app := youtubeTVOn(host); on || app != "" {
+		t.Errorf("DIAL 503, nothing on 3001: %v %q", on, app)
 	}
 }

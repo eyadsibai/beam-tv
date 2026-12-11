@@ -52,6 +52,11 @@ the state it shows, /_sim/set takes:
                                   screen id (only a fresh start does); true by default
   {"dial_errors": N}              the next N DIAL requests answer 503, a DIAL server that
                                   stumbles while SSAP answers; 0 clears it
+  {"dial_garbled": N}             the next N DIAL requests get a reply that isn't HTTP
+  {"dial_screens": false}         the YouTube app never names a screen over DIAL (an app stuck
+                                  starting); true by default
+  {"standby_dial": false}         in Quick Start+ standby DIAL doesn't answer at all (the
+                                  connection is dropped) while SSAP does; true by default
   {"launch_delay": secs}          an app that isn't running comes on screen that long after
                                   its launch is answered, as a slow-starting app does
   {"mute_delay": S}               setMute answers at once but takes effect S seconds later,
@@ -217,6 +222,9 @@ class LGTV:
         self.dial_log = []              # the DIAL requests that change things: "POST", "DELETE"
         self.dial_reattach = True       # a DIAL POST to an SSAP-started YouTube gives it a screen id
         self.dial_errors = 0            # how many DIAL requests to answer 503
+        self.dial_garbled = 0           # how many DIAL requests to answer with garbage
+        self.dial_screens = True        # DIAL names YouTube's screen at all
+        self.standby_dial = True        # DIAL answers in Quick Start+ standby
         self.dial_runner = None
         self.inputs = {i: {"connected": c, "hdmiPlugIn": plugged} for i, _, c, plugged, _ in INPUTS}
         self.power_lock = asyncio.Lock()  # turning off and waking never overlap
@@ -261,7 +269,9 @@ class LGTV:
                 "running": sorted(self.running), "youtube_search": self.youtube_search,
                 "launch_delay": self.launch_delay, "stall_handshakes": self.stall_handshakes,
                 "dial": {"started": self.dial_started, "screen": self.dial_screen, "log": self.dial_log,
-                         "reattach": self.dial_reattach, "errors": self.dial_errors},
+                         "reattach": self.dial_reattach, "errors": self.dial_errors,
+                         "garbled": self.dial_garbled, "screens": self.dial_screens,
+                         "standby": self.standby_dial},
                 "stalled": self.stalled, "errors": self.errors, "unanswered": sorted(self.unanswered),
                 "mute_delay": self.mute_delay,
                 "quick_start": self.quick_start,
@@ -304,6 +314,12 @@ class LGTV:
             self.dial_reattach = bool(changes["dial_reattach"])
         if "dial_errors" in changes:
             self.dial_errors = max(0, int(changes["dial_errors"]))
+        if "dial_garbled" in changes:
+            self.dial_garbled = max(0, int(changes["dial_garbled"]))
+        if "dial_screens" in changes:
+            self.dial_screens = bool(changes["dial_screens"])
+        if "standby_dial" in changes:
+            self.standby_dial = bool(changes["standby_dial"])
         if "muted" in changes:
             for task in self.pending_mutes:
                 task.cancel()
@@ -908,8 +924,18 @@ class LGTV:
 
     # ----- DIAL (port 36866): how a phone's cast button starts the YouTube app -----
 
-    def dial_refused(self):
-        """A 503 while dial_errors lasts."""
+    async def dial_refused(self, request):
+        """What a DIAL request gets instead of an answer, if anything: no answer at all in
+        Quick Start+ standby (standby_dial off), garbage while dial_garbled lasts, a 503
+        while dial_errors lasts."""
+        if self.power == "Active Standby" and not self.standby_dial:
+            request.transport.abort()   # silent: the connection just drops
+            raise web.HTTPServiceUnavailable()
+        if self.dial_garbled > 0:
+            self.dial_garbled -= 1
+            request.transport.write(b"NOT HTTP AT ALL\r\n\r\n")
+            request.transport.close()
+            raise web.HTTPServiceUnavailable()
         if self.dial_errors <= 0:
             return None
         self.dial_errors -= 1
@@ -920,7 +946,7 @@ class LGTV:
         started over SSAP says "running" with an empty additionalData, as a real TV does."""
         if request.match_info["name"] != "YouTube":
             raise web.HTTPNotFound()
-        if (refused := self.dial_refused()) is not None:
+        if (refused := await self.dial_refused(request)) is not None:
             return refused
         running = YOUTUBE in self.running
         extra = ""
@@ -938,13 +964,13 @@ class LGTV:
         DIAL has launched it now: it names its screen, and SSAP may no longer close it."""
         if request.match_info["name"] != "YouTube":
             raise web.HTTPNotFound()
-        if (refused := self.dial_refused()) is not None:
+        if (refused := await self.dial_refused(request)) is not None:
             return refused
         await request.read()
         self.dial_log.append("POST")
         was_running = YOUTUBE in self.running
         await self.foreground(YOUTUBE)
-        if not self.dial_screen and (not was_running or self.dial_started or self.dial_reattach):
+        if self.dial_screens and not self.dial_screen and (not was_running or self.dial_started or self.dial_reattach):
             self.dial_screen = secrets.token_hex(13)
         self.dial_started = True
         return web.Response(status=201, headers={"Location": f"http://{self.host}:{DIAL_PORT}/apps/YouTube/run"})
@@ -953,7 +979,7 @@ class LGTV:
         """DELETE /apps/YouTube/run: stop the app, however it was started."""
         if request.match_info["name"] != "YouTube":
             raise web.HTTPNotFound()
-        if (refused := self.dial_refused()) is not None:
+        if (refused := await self.dial_refused(request)) is not None:
             return refused
         self.dial_log.append("DELETE")
         if YOUTUBE not in self.running:
