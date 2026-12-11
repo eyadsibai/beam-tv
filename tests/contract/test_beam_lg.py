@@ -24,6 +24,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -444,10 +445,10 @@ class Sound(BeamTestCase):
         time.sleep(3)
         self.assertFalse(self.sim.state()["muted"])
 
-    def popen(self, *args):
+    def popen(self, *args, **kw):
         env = {**self.home.env, **({"BEAM_NO_CORE": "1"} if harness.IMPL == "python" else {})}
         return subprocess.Popen([str(self.home.beam_path), *args], env=env, cwd=self.home.root,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw)
 
     def test_mute_waits_its_turn(self):
         # Another mute or unmute for this TV holds lg-<host>.lock: this one waits for it
@@ -481,6 +482,23 @@ class Sound(BeamTestCase):
                     self.assertEqual((p.returncode, out, err), (0, b"", b""))
                 self.assertEqual(self.sim.state()["muted"], cmds[-1] == "mute")
 
+    def test_a_later_request_killed_while_it_waits_doesnt_count(self):
+        # mute waits; unmute asks after it, then is stopped (Ctrl-C, a timeout) before its
+        # turn: the mute still happens
+        self.home.state.mkdir(parents=True, exist_ok=True)
+        with open(self.home.state / f"lg-{self.sim.host}.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            a = self.popen("mute")
+            time.sleep(0.5)
+            b = self.popen("unmute", start_new_session=True)
+            time.sleep(1)
+            os.killpg(b.pid, signal.SIGINT)
+            b.communicate(timeout=30)
+            time.sleep(0.3)
+        out, err = a.communicate(timeout=60)
+        self.assertEqual((a.returncode, out, err), (0, b"", b""))
+        self.assertTrue(self.sim.state()["muted"])
+
     def test_mute_and_unmute_at_once(self):
         self.slow_mute(0.3)
         procs = [self.popen(cmd) for cmd in ("mute", "unmute", "mute", "unmute")]
@@ -488,7 +506,7 @@ class Sound(BeamTestCase):
             out, err = p.communicate(timeout=60)
             self.assertEqual((p.returncode, out, err), (0, b"", b""))
         # Whichever asked last (the file says which) decided, and nothing is on its way
-        last = (self.home.state / f"lg-{self.sim.host}.want").read_text().split()[1]
+        last = (self.home.state / f"lg-{self.sim.host}.want").read_text().split()[-1]
         self.assertEqual(self.sim.state()["muted"], last == "mute")
         self.ok("status", out=STATUS.replace(b"12 ", b"12 (muted)") if last == "mute" else STATUS)
 

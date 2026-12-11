@@ -215,6 +215,9 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 	if _, err := s.call("ssap://audio/setMute", map[string]any{"mute": on}); err != nil {
 		return err
 	}
+	// Sent: while this was the last one asked, the TV ends as it said, so a command that
+	// waited before it leaves the TV be, even once this one has gone
+	config.Settled(want, n)
 	end := time.Now().Add(muteConfirm)
 	for {
 		left := time.Until(end)

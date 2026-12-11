@@ -235,6 +235,16 @@ print(before, bool(tried) or "PIL" in sys.modules)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.split(), ["False", "True"])
 
+    def test_the_want_file_as_go_reads_it(self):
+        # lg-<host>.want: "<n> <pid> <what>", or "<n> <what>" before it had the pid
+        for text, want in (("7 1234 mute\n", (7, 1234)), ("7 mute\n", (7, 0)), ("", (0, 0)),
+                           ("² 5 mute", (0, 5)), ("٣ mute", (0, 0)), ("-4 9 unmute", (0, 9)),
+                           ("+5 x mute", (5, 0)), ("99999999999999999999 1 mute", (0, 1)), ("junk", (0, 0))):
+            with self.subTest(text=text):
+                self.assertEqual(lgtv_mod.wanted(text), want)
+        self.assertTrue(lgtv_mod.alive(os.getpid()))
+        self.assertFalse(lgtv_mod.alive(2**40))
+
     def test_pictures_dir(self):
         with mock.patch.dict(os.environ, {"XDG_PICTURES_DIR": "/srv/pics"}):
             self.assertEqual(lgtv_mod.pictures_dir(), pathlib.Path("/srv/pics"))

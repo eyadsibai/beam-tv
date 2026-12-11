@@ -583,18 +583,18 @@ def want_file(host):
 
 
 def want(host, what):
-    """Note what this command wants in lg-<host>.want ("<n> <what>", n one more than the
-    last), and return n: of the commands waiting for the TV's lock, the one that asked
+    """Note what this command wants in lg-<host>.want ("<n> <pid> <what>", n one more than
+    the last), and return n: of the commands waiting for the TV's lock, the one that asked
     last decides (the Go beam keeps the same file). 0 when it can't be noted."""
     try:
         want_file(host).parent.mkdir(parents=True, exist_ok=True)
         with open(want_file(host), "a+") as f:
             fcntl.flock(f, fcntl.LOCK_EX)
             f.seek(0)
-            n = wanted(f.read()) + 1
+            n = wanted(f.read())[0] + 1
             f.seek(0)
             f.truncate()
-            f.write(f"{n} {what}\n")
+            f.write(f"{n} {os.getpid()} {what}\n")
             f.flush()
             return n
     except OSError as e:
@@ -602,20 +602,58 @@ def want(host, what):
         return 0
 
 
+def settled(host, n):
+    """Mark request n, when it's still the last one asked, as sent: its pid goes (0), so the
+    commands that asked before it skip theirs even after it has exited."""
+    try:
+        with open(want_file(host), "r+") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            fields = f.read().split()
+            if n > 0 and wanted(" ".join(fields))[0] == n and len(fields) >= 3:
+                f.seek(0)
+                f.truncate()
+                f.write(f"{n} 0 {fields[2]}\n")
+    except OSError as e:
+        debug(f"couldn't mark the request sent in {want_file(host)}: {e}")
+
+
 def wanted(text):
-    """The number in lg-<host>.want's text, 0 when there's none."""
-    first = text.split(maxsplit=1)[:1]
-    return int(first[0]) if first and first[0].isdigit() else 0
+    """lg-<host>.want's number and pid: (0, 0) for what isn't one, a pid of 0 when it has
+    none (the "<n> <what>" of before). As the Go beam reads it."""
+    fields = text.split()
+
+    def number(s):
+        n = int(s) if re.fullmatch(r"[+-]?[0-9]+", s) else -1
+        return n if 0 <= n < 2**63 else 0
+
+    if not fields:
+        return 0, 0
+    return number(fields[0]), number(fields[1]) if len(fields) >= 3 else 0
+
+
+def alive(pid):
+    """Whether process pid is still there (one of another user's counts: EPERM)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except (OSError, OverflowError):
+        return False
+    return True
 
 
 def asked_since(host, n):
-    """Whether a command asked after the one that noted n (a later mute or unmute wins)."""
+    """Whether a command asked after the one that noted n, and is still there to do it (a
+    later mute or unmute wins; one killed while it waited doesn't)."""
     try:
         with open(want_file(host)) as f:
             fcntl.flock(f, fcntl.LOCK_SH)
-            return n > 0 and wanted(f.read()) > n
+            last, pid = wanted(f.read())
     except OSError:
         return False
+    return n > 0 and last > n and (pid == 0 or alive(pid))   # 0: sent, or no pid noted
 
 
 async def cmd_mute(tv, args, on=True):
@@ -631,6 +669,9 @@ async def cmd_mute(tv, args, on=True):
         if asked_since(tv.host, n):
             return
         await tv.call("ssap://audio/setMute", {"mute": on})
+        # Sent: while this was the last one asked, the TV ends as it said, so a command
+        # that waited before it leaves the TV be, even once this one has gone
+        settled(tv.host, n)
         end = time.monotonic() + MUTE_CONFIRM
         while (left := end - time.monotonic()) > 0:
             try:
