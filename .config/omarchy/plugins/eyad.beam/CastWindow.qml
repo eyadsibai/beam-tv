@@ -104,6 +104,11 @@ FloatingWindow {
   readonly property bool playing: cs.state === "playing"
   readonly property string query: search.text.trim()
   readonly property bool queryIsLink: /^https?:\/\/\S+$/i.test(query)
+  // A YouTube link: a video plays in the TV's YouTube app (where the TV has one), as from the
+  // remote; a playlist or channel link has nothing to play. The tests are tvcommon's.
+  readonly property bool queryIsYouTube: queryIsLink && /^https?:\/\/([\w-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)\//i.test(query)
+  readonly property bool queryHasVideo: !queryIsYouTube || /(?:v=|youtu\.be\/|\/shorts\/|\/embed\/|\/live\/)[\w-]{11}/.test(query)
+  readonly property bool youTubeApp: queryIsYouTube && ["dlna", "cec"].indexOf(String(svc.tv.backend || "")) < 0
 
   readonly property var matches: {
     if (queryIsLink) return []
@@ -125,7 +130,9 @@ FloatingWindow {
   function queueVideo(v) { svc.castInput(["add"], [v.path]) }
   function playLink(add) {
     if (!queryIsLink) return
-    svc.castInput([add ? "add" : "play"], [query])
+    if (!queryHasVideo) return   // the row says why
+    if (youTubeApp && !add) svc.playYouTubeLink(query)
+    else svc.castInput([add ? "add" : "play"], [query])
     search.text = ""
   }
 
@@ -395,14 +402,17 @@ FloatingWindow {
             spacing: Style.space(8)
             Text {
               textFormat: Text.PlainText
-              text: "󰌹  " + strings.t("cast.link.hint")
-              color: win.foreground
+              text: !win.queryHasVideo ? "󰗃  " + strings.t("remote.link.youtubeNoVideo")
+                  : win.youTubeApp ? "󰗃  " + strings.t("cast.link.youtubeHint")
+                  : "󰌹  " + strings.t("cast.link.hint")
+              color: win.queryHasVideo ? win.foreground : win.urgent
               font.family: win.fontFamily
               font.pixelSize: Style.font.bodySmall
               elide: Text.ElideRight
               Layout.fillWidth: true
             }
             Button {
+              visible: win.queryHasVideo
               text: strings.t("cast.play")
               iconText: "󰐊"
               bordered: true
@@ -411,6 +421,7 @@ FloatingWindow {
               onClicked: win.playLink(false)
             }
             Button {
+              visible: win.queryHasVideo
               text: strings.t("cast.addToQueue")
               iconText: "󰐕"
               bordered: true

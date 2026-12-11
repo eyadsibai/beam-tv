@@ -1040,7 +1040,24 @@ def parse_youtube_id(s):
     if re.fullmatch(r"[\w-]{11}", s or ""):
         return s
     # Not echoed: the link may carry a token, and this message ends up on screen and in logs
-    raise ValueError("can't find a YouTube video id in the link")
+    raise ValueError(youtube_no_video(s))
+
+
+YT_LINK_RE = re.compile(r"(?i)^\s*https?://([\w-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)/")
+
+
+def youtube_no_video(s):
+    """Why a link gives no YouTube video to play, without quoting it: a playlist, a channel,
+    another YouTube page, or not YouTube at all."""
+    s = s or ""
+    if YT_LINK_RE.match(s):
+        if re.search(r"[?&]list=", s):
+            return ("that YouTube link is a playlist with no video picked: open a video in it "
+                    "and copy that link")
+        if re.search(r"(?i)youtube\.com/(@|channel/|c/|user/)", s):
+            return "that YouTube link is a channel, not a video: open one of its videos and copy that link"
+        return "that YouTube link isn't a video: open the video and copy its link"
+    return "can't find a YouTube video id in the link"
 
 
 # ---------- links and search text on stdin ----------
@@ -1113,6 +1130,9 @@ def arg_or_stdin(args, usage, join=False):
     return " ".join(args) if join else args[0]
 
 
+LINK_RE = re.compile(r"(?i)https?://\S+")   # what the remotes take for a pasted link
+
+
 def redact_links(text):
     """`text` with every web address in it replaced by "the link": for errors from yt-dlp,
     which may quote the link it was given, before they're shown or logged."""
@@ -1125,6 +1145,10 @@ def print_youtube_search(query, n=15):
     (--config-locations -), not a batch file, where everything after a space and a "#" (as in
     "cats #shorts") would be cut off as a comment."""
     query = " ".join(str(query).split())  # one line
+    if LINK_RE.fullmatch(query):
+        # yt-dlp would search for the words of the link and find junk
+        raise RuntimeError("that's a link, not a search: play it with beam tv youtube (a YouTube "
+                           "video) or beam cast (any other link)")
     try:
         r = subprocess.run(["yt-dlp", "--flat-playlist", "-J", "--no-warnings", "--config-locations", "-"],
                            input=shlex.quote(f"ytsearch{n}:{query}") + "\n", capture_output=True, text=True,

@@ -477,3 +477,26 @@ extension Dictionary where Key == String, Value == Any {
     func obj(_ key: String) -> [String: Any] { (self[key] as? [String: Any]) ?? [:] }
     func list(_ key: String) -> [[String: Any]] { (self[key] as? [[String: Any]]) ?? [] }
 }
+
+/// What a box holds when a link is pasted into it, by the same tests as tvcommon's LINK_RE,
+/// YT_LINK_RE and YT_ID_RE: a YouTube video plays in the TV's YouTube app, any other link
+/// is cast, and a YouTube link with no video in it (a playlist, a channel) is said to be one.
+enum PastedLink: Equatable {
+    case notLink, web, youtube, youtubeNoVideo
+
+    static let noVideo = "A YouTube playlist or channel link has no video to play: open a video and copy its link"
+
+    static func kind(_ text: String) -> PastedLink {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        func has(_ pattern: String) -> Bool {
+            t.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+        }
+        guard has(#"^https?://\S+$"#) else { return .notLink }
+        guard has(#"^https?://([\w-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)/"#) else { return .web }
+        return t.range(of: #"(v=|youtu\.be/|/shorts/|/embed/|/live/)[\w-]{11}"#, options: .regularExpression) != nil
+            ? .youtube : .youtubeNoVideo
+    }
+
+    /// Whether a TV of this kind (beam status's backend) has a YouTube app to open a video in
+    static func hasYouTubeApp(_ kind: String) -> Bool { kind != "dlna" && kind != "cec" }
+}

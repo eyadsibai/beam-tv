@@ -34,6 +34,9 @@ import threading
 import time
 import urllib.parse
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tvcommon  # noqa: E402  (beside this file: what a link is)
+
 HERE = pathlib.Path(__file__).resolve().parent
 PAGE = HERE / "web.html"
 SEND_PAGE = HERE / "send.html"
@@ -511,6 +514,10 @@ class Beam:
 
     def do_search(self, body):
         q = text_arg(body.get("q"), 120)
+        if tvcommon.LINK_RE.fullmatch(q.strip()):
+            # A link searched for finds junk: it plays instead, as Cast link would
+            ok, msg, _ = self.do_link({"url": q.strip()})
+            return ok, msg, [] if ok else None
         ok, out = self.beam("tv", "ytsearch", "--stdin", timeout=40, input=q + "\n")
         if not ok:
             return False, out, None
@@ -535,8 +542,21 @@ class Beam:
 
     def do_link(self, body):
         url = body.get("url")
-        if not isinstance(url, str) or len(url) > 2000 or not re.match(r"^https?://[^\s]+$", url):
+        url = url.strip() if isinstance(url, str) else url
+        if not isinstance(url, str) or len(url) > 2000 or not tvcommon.LINK_RE.fullmatch(url):
             raise BadRequest("not a web link")
+        # A YouTube video plays in the TV's YouTube app, as from the bar's remote; a TV that
+        # only takes casting (or has no network) gets it cast, as any other link
+        if tvcommon.YT_LINK_RE.match(url):
+            if not self.kind:
+                self.status()
+            if self.kind not in ("dlna", "cec"):
+                try:
+                    vid = tvcommon.parse_youtube_id(url)
+                except ValueError as e:   # a playlist or a channel: says so, never quoting the link
+                    return False, str(e), None
+                ok, msg = self.beam("tv", "youtube", "--stdin", timeout=120, input=vid + "\n")
+                return ok, msg, None
         ok, msg = self.beam("cast", "--stdin", timeout=60, input=url + "\n")
         return ok, msg, None
 

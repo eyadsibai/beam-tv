@@ -157,7 +157,7 @@ header p{margin:2px 0 0;font-size:.85rem;color:var(--dim);white-space:nowrap;ove
     <div class="type-acts">
       <button type="button" id="do-type">Type</button>
       <button type="button" id="do-search">Search YouTube</button>
-      <button type="button" id="do-link" hidden>Cast link</button>
+      <button type="button" id="do-link" hidden>Play link</button>
     </div>
     <div class="results" id="results" hidden></div>
   </section>
@@ -169,10 +169,11 @@ header p{margin:2px 0 0;font-size:.85rem;color:var(--dim);white-space:nowrap;ove
 const $ = (id) => document.getElementById(id);
 let state = null, busy = false, toastTimer = 0;
 
-function toast(msg) {
+// An error stays longer, to be read (and it's in beam logs on the computer)
+function toast(msg, ms = 3500) {
   const t = $("toast");
   t.textContent = msg; t.hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 3500);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms);
 }
 function buzz() { if (navigator.vibrate) navigator.vibrate(8); }
 
@@ -184,7 +185,7 @@ async function api(action, body = {}) {
   } catch (e) { toast("Can't reach the computer running beam web"); return null; }
   if (r.status === 403) { toast("Signed out: open the link beam web printed"); return null; }
   const j = await r.json().catch(() => ({ ok: false, error: "bad answer" }));
-  if (!j.ok) { toast(j.error || "That didn't work"); return null; }
+  if (!j.ok) { toast(j.error || "That didn't work", 10000); return null; }
   return j;
 }
 async function act(action, body, refresh = true) {
@@ -311,7 +312,9 @@ $("mute").addEventListener("click", () => {
   act("volume", { mute: !muted });
 });
 
-const isLink = (t) => /^https?:\/\/\S+$/.test(t.trim());
+// A pasted link plays: a YouTube video in the TV's YouTube app, any other link cast
+const isLink = (t) => /^https?:\/\/\S+$/i.test(t.trim());
+const isYouTube = (t) => /^https?:\/\/([\w-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)\//i.test(t.trim());
 $("text").addEventListener("input", () => { $("do-link").hidden = !isLink($("text").value); });
 async function typeText(enter) {
   const text = $("text").value;
@@ -326,12 +329,16 @@ $("type-form").addEventListener("submit", (e) => {
 });
 async function castLink() {
   const url = $("text").value.trim();
-  if (await act("link", { url })) { $("text").value = ""; $("do-link").hidden = true; toast("Casting…"); }
+  if (!url) return;
+  $("results").hidden = true;
+  toast(isYouTube(url) ? "Starting it on the TV…" : "Casting…");
+  if (await act("link", { url })) { $("text").value = ""; $("do-link").hidden = true; toast(isYouTube(url) ? "Playing on the TV" : "Casting…"); }
 }
 $("do-link").addEventListener("click", castLink);
 async function search() {
   const q = $("text").value.trim();
   if (!q) return;
+  if (isLink(q)) { castLink(); return; }   // searched for, a link finds junk: it plays
   const box = $("results");
   box.hidden = false;
   box.replaceChildren(el("p", { className: "muted" }, "Searching…"));

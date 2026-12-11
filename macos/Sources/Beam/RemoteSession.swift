@@ -163,6 +163,8 @@ final class RemoteSession: ObservableObject {
     func searchYouTube(_ query: String) {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return }
+        // A link isn't searched for (yt-dlp would find junk): it plays
+        if PastedLink.kind(q) != .notLink { playLink(q); return }
         ytResults = []
         ytStatus = "Searching YouTube…"
         search?.stop()
@@ -185,6 +187,32 @@ final class RemoteSession: ObservableObject {
         Task {
             let r = await Shell.run("beam", ["tv", "youtube", "--stdin"], timeout: 120, input: id + "\n")
             ytStatus = r.ok ? "" : r.reason
+        }
+    }
+
+    /// A pasted link: a YouTube video in the TV's YouTube app (where the TV has one), any other
+    /// link cast. It goes on stdin, never in the arguments: a link may carry a token.
+    func playLink(_ text: String, youTubeApp: Bool = true) {
+        let link = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        search?.stop()
+        ytResults = []
+        switch PastedLink.kind(link) {
+        case .notLink:
+            return
+        case .youtubeNoVideo:
+            ytStatus = PastedLink.noVideo
+        case .youtube where youTubeApp:
+            ytStatus = "Starting it on the TV…"
+            Task {
+                let r = await Shell.run("beam", ["tv", "youtube", "--stdin"], timeout: 120, input: link + "\n")
+                ytStatus = r.ok ? "" : r.reason
+            }
+        default:
+            ytStatus = "Casting the link…"
+            Task {
+                let r = await Shell.run("cast", ["play", "--stdin"], timeout: 120, input: link + "\n")
+                ytStatus = r.ok ? "" : r.reason
+            }
         }
     }
 

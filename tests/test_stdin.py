@@ -233,9 +233,18 @@ class YouTubeSearchTests(unittest.TestCase):
 
     def test_a_failed_search_says_why_without_the_link(self):
         with mock.patch.dict(os.environ, {"YTDLP_FAIL": "1"}), self.assertRaises(SystemExit) as e:
-            self.search(lgtv_mod, ["--stdin"], LINK + "\n")
+            self.search(lgtv_mod, ["--stdin"], "cats " + LINK + "\n")
         self.assertNotIn(SECRET, str(e.exception.code))
         self.assertIn("the link", str(e.exception.code))
+
+    def test_a_link_isnt_searched_for(self):
+        # yt-dlp would look for the words of the link and find junk: the remotes play it instead
+        for link in (LINK, f" HTTPS://youtu.be/dQw4w9WgXcQ?si={SECRET} "):
+            with self.subTest(link=link), self.assertRaises(SystemExit) as e:
+                self.search(lgtv_mod, ["--stdin"], link + "\n")
+            self.assertIn("that's a link, not a search", str(e.exception.code))
+            self.assertNotIn(SECRET, str(e.exception.code))
+        self.assertEqual(self.rec.calls(), [])
 
     def test_a_failed_search_never_quotes_the_search(self):
         for mod in (lgtv_mod, androidtv_mod):

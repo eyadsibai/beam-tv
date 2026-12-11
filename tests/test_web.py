@@ -104,6 +104,50 @@ class ActionTests(unittest.TestCase):
                 for argv in self.run.calls:
                     self.assertFalse(any("s3cret" in a or "dQw4w9WgXcQ" in a for a in argv), argv)
 
+    def test_a_youtube_link_plays_in_the_tvs_youtube_app(self):
+        # Cast through yt-dlp it plays, but without the app's account, captions and controls
+        for url in ("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1&token=s3cret", " https://youtu.be/dQw4w9WgXcQ\n",
+                    "HTTPS://M.YOUTUBE.COM/shorts/dQw4w9WgXcQ"):
+            with self.subTest(url=url):
+                ok, _, _ = self.beam.act("link", {"url": url})
+                self.assertTrue(ok)
+                self.assertEqual(self.last(), ["beam", "tv", "youtube", "--stdin"])
+                self.assertEqual(self.run.inputs[-1], "dQw4w9WgXcQ\n")
+        ok, _, _ = self.beam.act("link", {"url": "https://vimeo.com/1?token=s3cret"})
+        self.assertEqual((self.last(), self.run.inputs[-1]), (["beam", "cast", "--stdin"], "https://vimeo.com/1?token=s3cret\n"))
+
+    def test_a_youtube_link_with_no_video_says_so_and_runs_nothing(self):
+        self.beam.act("status", {})
+        for url, why in (("https://www.youtube.com/playlist?list=PLs3cret", "playlist"),
+                         ("https://www.youtube.com/@s3cret", "channel")):
+            with self.subTest(url=url):
+                before = len(self.run.calls)
+                ok, msg, _ = self.beam.act("link", {"url": url})
+                self.assertFalse(ok)
+                self.assertIn(why, msg)
+                self.assertNotIn("s3cret", msg)
+                self.assertEqual(len(self.run.calls), before)
+
+    def test_a_tv_that_only_takes_casting_gets_a_youtube_link_cast(self):
+        self.run.status_out = json.dumps({"tv": {"id": "box", "backend": "dlna"}, "tvs": [], "scenes": []})
+        self.beam.act("status", {})
+        self.beam.act("link", {"url": "https://youtu.be/dQw4w9WgXcQ"})
+        self.assertEqual(self.last(), ["beam", "cast", "--stdin"])
+
+    def test_a_link_searched_for_plays(self):
+        # yt-dlp would search for the words of the link and find junk
+        ok, _, results = self.beam.act("search", {"q": "https://youtu.be/dQw4w9WgXcQ"})
+        self.assertTrue(ok)
+        self.assertEqual(results, [])
+        self.assertEqual(self.last(), ["beam", "tv", "youtube", "--stdin"])
+        self.assertFalse(any("ytsearch" in c for c in self.run.calls))
+
+    def test_the_page_plays_a_link_from_either_button(self):
+        page = (ROOT / ".local" / "share" / "beam" / "web.html").read_text()
+        search = page[page.index("async function search()"):]
+        self.assertIn("if (isLink(q)) { castLink(); return; }", search[:search.index("\n}")])
+        self.assertIn("/^https?:\\/\\/\\S+$/i.test", page)
+
     def test_bad_arguments_are_refused_and_run_nothing(self):
         cases = [
             ("nope", {}), ("do_key", {}), ("../status", {}), ("", {}),

@@ -211,6 +211,15 @@ final class Caster: ObservableObject {
         command(args + ["--stdin"], input: targets.joined(separator: "\n") + "\n")
     }
 
+    /// A YouTube link: the video plays in the TV's YouTube app (on stdin, never in the arguments)
+    func playYouTube(_ link: String) {
+        error = ""
+        Task {
+            let r = await Shell.run("beam", ["tv", "youtube", "--stdin"], timeout: 120, input: link + "\n")
+            if !r.ok { error = r.reason }
+        }
+    }
+
     func play(_ video: Video, folder: Bool = false) {
         cast(folder ? ["play", "--folder"] : ["play"], [video.path])
     }

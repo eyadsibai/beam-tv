@@ -254,6 +254,21 @@ class TvCommonTests(unittest.TestCase):
         self.assertEqual(tvcommon.parse_youtube_id("https://www.youtube.com/shorts/dQw4w9WgXcQ"), "dQw4w9WgXcQ")
         with self.assertRaises(ValueError):
             tvcommon.parse_youtube_id("https://example.com/video")
+        self.assertEqual(tvcommon.parse_youtube_id("https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RDx"),
+                         "dQw4w9WgXcQ")
+        self.assertEqual(tvcommon.parse_youtube_id("https://m.youtube.com/live/dQw4w9WgXcQ?si=x"), "dQw4w9WgXcQ")
+
+    def test_a_youtube_link_with_no_video_says_what_it_is(self):
+        # Never quoting the link: it may carry a token
+        for link, says in (("https://www.youtube.com/playlist?list=PLs3cret", "a playlist with no video picked"),
+                           ("https://youtube.com/@s3cret", "a channel, not a video"),
+                           ("https://www.youtube.com/channel/UCs3cret", "a channel, not a video"),
+                           ("https://www.youtube.com/feed/s3cret", "isn't a video"),
+                           ("https://example.com/s3cret", "can't find a YouTube video id")):
+            with self.subTest(link=link), self.assertRaises(ValueError) as e:
+                tvcommon.parse_youtube_id(link)
+            self.assertIn(says, str(e.exception))
+            self.assertNotIn("s3cret", str(e.exception))
 
     def test_wol_packet_and_broadcast(self):
         pkt = tvcommon.wol_packet("aa:bb:cc:dd:ee:ff")

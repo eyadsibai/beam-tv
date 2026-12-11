@@ -320,6 +320,17 @@ Item {
     if (job) job.running = true
   }
   function cast(path) { if (path) castInput(["play"], [path]) }
+  // A YouTube link from the caster: the video plays in the TV's YouTube app, as from the
+  // remote. The link goes on stdin, never in the arguments. How it went shows as an action's.
+  function playYouTubeLink(link) {
+    if (!link || youtubeProcess.running) return
+    runningLabel = strings.t("service.action.youtube")
+    actionStatus = strings.t("service.running").arg(runningLabel)
+    lastError = ""
+    youtubeProcess.input = link
+    youtubeProcess.stdinEnabled = true
+    youtubeProcess.running = true
+  }
   function stopCast() { castCmd(["stop"]) }
   function seekCast(secs) { castCmd(["seek", String(Math.max(0, Math.round(secs)))]) }
   function toggleCast() { castCmd(["toggle"]) }
@@ -510,6 +521,21 @@ Item {
       }
       root.actionKind = ""
       delayedRefresh.restart()
+    }
+  }
+
+  Process {
+    id: youtubeProcess
+    property string input: ""
+    command: ["beam", "tv", "youtube", "--stdin"]
+    onStarted: { write(input + "\n"); stdinEnabled = false }
+    stderr: StdioCollector { id: youtubeErr; waitForEnd: true }
+    onExited: function(code) {
+      root.actionStatus = ""
+      if (code !== 0) {
+        var lines = String(youtubeErr.text || "").trim().split("\n")
+        root.lastError = lines[lines.length - 1] || strings.t("service.failed").arg(strings.t("service.action.youtube"))
+      }
     }
   }
 

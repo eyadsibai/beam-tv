@@ -638,7 +638,25 @@ func parseYoutubeID(s string) (string, error) {
 	if ytBare.MatchString(s) {
 		return s, nil
 	}
-	return "", errors.New("can't find a YouTube video id in the link")
+	return "", errors.New(youtubeNoVideo(s))
+}
+
+var ytLinkRe = regexp.MustCompile(`(?i)^\s*https?://([\w-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)/`)
+var ytListRe = regexp.MustCompile(`[?&]list=`)
+var ytChannelRe = regexp.MustCompile(`(?i)youtube\.com/(@|channel/|c/|user/)`)
+
+// youtubeNoVideo is tvcommon.youtube_no_video: why a link gives no video, never quoting it.
+func youtubeNoVideo(s string) string {
+	if ytLinkRe.MatchString(s) {
+		switch {
+		case ytListRe.MatchString(s):
+			return "that YouTube link is a playlist with no video picked: open a video in it and copy that link"
+		case ytChannelRe.MatchString(s):
+			return "that YouTube link is a channel, not a video: open one of its videos and copy that link"
+		}
+		return "that YouTube link isn't a video: open the video and copy its link"
+	}
+	return "can't find a YouTube video id in the link"
 }
 
 func cmdYoutube(args []string) {
@@ -734,6 +752,8 @@ func peekForeground(host string, wait time.Duration) string {
 }
 
 // linkRe is a web address in yt-dlp's errors, which may quote the link it was given.
+var searchLinkRe = regexp.MustCompile(`(?i)^https?://\S+$`) // tvcommon.LINK_RE, whole
+
 var linkRe = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S+`)
 
 func cmdYtsearch(args []string) {
@@ -747,6 +767,11 @@ func cmdYtsearch(args []string) {
 // goes to yt-dlp on stdin as a quoted word of an options file, never on its command line.
 func printYoutubeSearch(query string, n int) error {
 	query = strings.Join(py.Fields(query), " ")
+	if searchLinkRe.MatchString(query) {
+		// yt-dlp would search for the words of the link and find junk
+		return errors.New("that's a link, not a search: play it with beam tv youtube (a YouTube " +
+			"video) or beam cast (any other link)")
+	}
 	path, err := exec.LookPath("yt-dlp")
 	if err != nil {
 		return errors.New("YouTube search needs yt-dlp")

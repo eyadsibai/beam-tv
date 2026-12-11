@@ -110,5 +110,19 @@ do {
     withExtendedLifetime(p) {}
 }
 
+// PastedLink: what a pasted link does
+for (text, want) in [("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1", PastedLink.youtube),
+                     ("  https://youtu.be/dQw4w9WgXcQ\n", .youtube),
+                     ("HTTPS://M.YOUTUBE.COM/shorts/dQw4w9WgXcQ", .youtube),
+                     ("https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RDx", .youtube),
+                     ("https://www.youtube.com/playlist?list=PLabc", .youtubeNoVideo),
+                     ("https://www.youtube.com/@someone", .youtubeNoVideo),
+                     ("https://vimeo.com/123", .web),
+                     ("https://example.com/?u=youtube.com/watch?v=dQw4w9WgXcQ", .web),
+                     ("cats on youtube", PastedLink.notLink), ("see https://youtu.be/dQw4w9WgXcQ", .notLink)] {
+    check(PastedLink.kind(text) == want, "PastedLink.kind(\(text.debugDescription)) is \(want) (got \(PastedLink.kind(text)))")
+}
+check(PastedLink.hasYouTubeApp("lg") && !PastedLink.hasYouTubeApp("dlna"), "a DLNA TV has no YouTube app")
+
 print(failures == 0 ? "all passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)
