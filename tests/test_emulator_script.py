@@ -3,6 +3,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -144,11 +145,27 @@ exit 0
 """
 
 
+def make_stand_in(path, sleep=None):
+    """A native program at `path` whose process name is the file's, as the real emulator's is, and
+    the arguments that make it wait N seconds. A shebang script won't do: macOS's ps names a script
+    by its interpreter (bash), where Linux's names it by the script. `sleep` under another name is
+    the first choice, but a multi-call coreutils (Nix's single-binary build, busybox, uutils) picks
+    the program from its own name and refuses one it doesn't know; then Python stands in."""
+    sleep = sleep or shutil.which("sleep")
+    if sleep:
+        os.symlink(sleep, path)
+        if subprocess.run([str(path), "0"], capture_output=True, check=False).returncode == 0:
+            return "{}"
+        os.unlink(path)
+    os.symlink(sys.executable, path)
+    return "-c 'import time; time.sleep({})'"
+
+
 @unittest.skipUnless(shutil.which("bash") and shutil.which("ps"), "needs bash and ps (Nix's build sandbox has no ps)")
 class StartTests(unittest.TestCase):
     """`start` with a stand-in emulator and adb: nothing boots, nothing listens."""
 
-    def start(self, emulator, command=("start", "--headless"), **env):
+    def start(self, emulator, command=("start", "--headless"), sleep=None, **env):
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
         cache = pathlib.Path(d, "cache")
@@ -157,10 +174,10 @@ class StartTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(f"#!{shutil.which('bash')}\n{body}\n")
             path.chmod(0o755)
-        tool(cache / "sdk/emulator/emulator", emulator)
-        # A native program whose name says emulator, as the real one's does. A shebang script won't do:
-        # macOS's ps names a script by its interpreter (bash), where Linux's names it by the script.
-        os.symlink(shutil.which("sleep"), cache / "sdk/emulator/emulator-stand-in")
+        stand_in = cache / "sdk/emulator/emulator-stand-in"
+        stand_in.parent.mkdir(parents=True)
+        wait = make_stand_in(stand_in, sleep)  # a native program whose name says emulator, like the real one
+        tool(cache / "sdk/emulator/emulator", emulator.replace("STAND_IN", f'"${{0%/*}}/emulator-stand-in" {wait.format(600)}'))
         tool(cache / "sdk/platform-tools/adb", FAKE_ADB)
         image = cache / "sdk/system-images/android-36/google-tv/x86"
         image.mkdir(parents=True)
@@ -194,7 +211,7 @@ class StartTests(unittest.TestCase):
         """End the stand-in emulator: only while that pid is still the stand-in, not a reused one."""
         comm = subprocess.run(["ps", "-p", pid, "-o", "comm="], capture_output=True, text=True, check=False)
         # Linux's ps gives the name (at most 15 characters), macOS's the path it was started by
-        if os.path.basename(comm.stdout.strip()) in ("sleep", "emulator", "emulator-stand-in", "emulator-stand-"):
+        if os.path.basename(comm.stdout.strip()) in ("sleep", "emulator", "emulator-stand-in", "emulator-stand-", "python3"):
             subprocess.run(["kill", "-9", pid], capture_output=True, check=False)
 
     def test_the_one_it_started_counts_whatever_ps_calls_it(self):
@@ -232,7 +249,7 @@ class StartTests(unittest.TestCase):
     def test_starting_again_doesnt_wait_for_the_home_screen(self):
         # #104 review: a second start, with Settings left open, waited 5 minutes for the home
         # screen and failed. The boot-only waits are for an emulator this run started.
-        r = self.start('exec "${0%/*}/emulator-stand-in" 600')
+        r = self.start("exec STAND_IN")
         self.assertEqual(r.returncode, 0, r.stderr)
         before = len(self.adb_calls())
         r = self.run_script("start", "--headless", SETTINGS_IN_FRONT="1", VENDING_STALE="1")
@@ -249,10 +266,26 @@ class StartTests(unittest.TestCase):
 
     def test_later_commands_use_the_serial_it_was_started_with(self):
         # a stand-in that ps calls an emulator, like the real one, so a later run takes its pid as running
-        r = self.start('exec "${0%/*}/emulator-stand-in" 600', BEAM_ATV_CONSOLE_PORT="5586")
+        r = self.start("exec STAND_IN", BEAM_ATV_CONSOLE_PORT="5586")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(self.adb_calls())
         self.assertTrue(all(c.startswith("emulator-5586 ") for c in self.adb_calls()), self.adb_calls())
+        r = self.run_script("adb", "get-state", BEAM_ATV_CONSOLE_PORT="5554")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.adb_calls()[-1], "emulator-5586 get-state")
+
+    def test_a_multi_call_sleep_still_makes_a_stand_in(self):
+        # The AUR build of 0.6.0 failed where `sleep` was a multi-call coreutils: under the name
+        # emulator-stand-in it said "unknown program" and exited, so start saw the emulator exit
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        multi = pathlib.Path(d, "sleep")
+        multi.write_text(f'#!{shutil.which("bash")}\n'
+                         f'case "${{0##*/}}" in sleep) exec {shutil.which("sleep")} "$@" ;; '
+                         '*) echo "coreutils: unknown program \'${0##*/}\'" >&2; exit 1 ;; esac\n')
+        multi.chmod(0o755)
+        r = self.start("exec STAND_IN", BEAM_ATV_CONSOLE_PORT="5586", sleep=str(multi))
+        self.assertEqual(r.returncode, 0, r.stderr)
         r = self.run_script("adb", "get-state", BEAM_ATV_CONSOLE_PORT="5554")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.adb_calls()[-1], "emulator-5586 get-state")
