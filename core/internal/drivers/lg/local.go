@@ -23,6 +23,11 @@ import (
 
 // What doesn't hold an SSAP connection: on (Wake-on-LAN), cast, devmode.
 
+// sendWOL sends the TV the Wake-on-LAN packet: every wake in this driver goes through it.
+// With BEAM_NO_DISCOVERY set and nowhere on loopback to send it, it's wol.ErrSuppressed,
+// whose text is what the Python lgtv's send_wol dies with.
+func sendWOL(mac, host string) error { return wol.Send(mac, host) }
+
 const wakeSent = "wake packet sent (needs TV setting: General > Devices > TV Management/Mobile TV On > Turn on via Wi-Fi)"
 
 // wake sends the TV the Wake-on-LAN packet saved for it, and says so.
@@ -34,7 +39,7 @@ func (c tvConf) wake() (string, error) {
 	if c.mac == "" {
 		return "", device.Errorf(device.ErrCantDo, "no MAC address saved yet; run any lgtv command once while the TV is on")
 	}
-	if err := wol.Send(c.mac, c.host); err != nil {
+	if err := sendWOL(c.mac, c.host); err != nil {
 		return "", err
 	}
 	return wakeSent, nil

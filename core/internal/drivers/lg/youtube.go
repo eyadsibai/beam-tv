@@ -21,7 +21,6 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/wol"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
 )
 
@@ -982,7 +981,7 @@ func wakeForYoutube(c tvConf, host string, say func(string)) error {
 		return errNoAnswerOff
 	}
 	say(wakingUp)
-	if err := wol.Send(c.mac, host); err != nil {
+	if err := sendWOL(c.mac, host); err != nil {
 		return err
 	}
 	deadline := time.Now().Add(wakeWait)
@@ -991,7 +990,7 @@ func wakeForYoutube(c tvConf, host string, say func(string)) error {
 		if _, _, err := dialYoutube(host); err == nil {
 			return nil
 		}
-		if err := wol.Send(c.mac, host); err != nil {
+		if err := sendWOL(c.mac, host); err != nil {
 			return err
 		}
 	}
@@ -1152,7 +1151,7 @@ func (d *Driver) AwaitOn(ctx context.Context, say func(string)) error {
 		if time.Now().After(deadline) {
 			return errDidntWake
 		}
-		if err := wol.Send(d.conf.mac, host); err != nil {
+		if err := sendWOL(d.conf.mac, host); err != nil {
 			return err
 		}
 		if err := sleepCtx(ctx, 2*time.Second); err != nil {
