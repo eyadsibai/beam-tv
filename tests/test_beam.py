@@ -2373,6 +2373,71 @@ class ExampleTests(unittest.TestCase):
                     self.assertIn(line.split()[0], commands, f"{scene.name}:{n}: {line!r}")
 
 
+class OfferBarWidgetTests(unittest.TestCase):
+    """beam setup on Omarchy, with Beam installed before its bar widget: it offers the
+    widget, only in a terminal and only on a yes. A fake omarchy records what it's asked."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = pathlib.Path(self.tmp.name)
+        self.fake, self.log, self.list = root / "bin", root / "calls", root / "plugins.json"
+        self.fake.mkdir()
+        (self.fake / "omarchy").write_text(
+            f'#!/bin/sh\necho "omarchy $*" >>"{self.log}"\n'
+            f'[ "$1 $2" = "plugin list" ] && cat "{self.list}"\nexit 0\n')
+        (self.fake / "omarchy").chmod(0o755)
+        self.env = {"PATH": f"{self.fake}{os.pathsep}{os.environ['PATH']}", "HOME": str(root),
+                    "XDG_CONFIG_HOME": str(root / "config"), "XDG_STATE_HOME": str(root / "state"),
+                    "XDG_DATA_HOME": str(root / "data"), "XDG_CACHE_HOME": str(root / "cache"),
+                    "XDG_RUNTIME_DIR": str(root / "run")}
+        beam = (BIN_DIR / "beam").read_text()
+        self.script = "\n".join(re.search(rf"^{name}\(\) {{.*?^}}\n", beam, re.M | re.S).group(0)
+                                for name in ("ask", "offer_bar_widget"))
+        self.script = re.search(r"^PLUGIN_REPO=.*\n", beam, re.M).group(0) + self.script + "offer_bar_widget\n"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def offer(self, plugins, answer=None):
+        """What omarchy was asked, with stdin a terminal answering `answer` (None: no terminal)."""
+        self.list.write_text(json.dumps(plugins))
+        self.log.unlink(missing_ok=True)
+        if answer is None:
+            subprocess.run(["bash", "-c", self.script], env=self.env, stdin=subprocess.DEVNULL,
+                           capture_output=True, timeout=30, check=True)
+        else:
+            import pty
+            main, sub = pty.openpty()
+            try:
+                os.write(main, answer.encode() + b"\n")
+                subprocess.run(["bash", "-c", self.script], env=self.env, stdin=sub,
+                               capture_output=True, timeout=30, check=True)
+            finally:
+                os.close(main)
+                os.close(sub)
+        return self.log.read_text().splitlines() if self.log.exists() else []
+
+    def test_on_a_yes_it_adds_the_widget(self):
+        self.assertEqual(self.offer([{"id": "other.thing", "enabled": True}], "y"),
+                         ["omarchy plugin list --json",
+                          "omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable"])
+        self.assertEqual(self.offer([{"id": "eyad.beam", "enabled": False}], ""),   # Enter takes the yes
+                         ["omarchy plugin list --json", "omarchy plugin enable eyad.beam"])
+
+    def test_without_a_yes_the_bar_is_left_alone(self):
+        for plugins in ([], [{"id": "eyad.beam", "enabled": False}]):
+            with self.subTest(plugins=plugins):
+                self.assertEqual(self.offer(plugins, "n"), ["omarchy plugin list --json"])
+                self.assertEqual(self.offer(plugins), [])   # no terminal: it doesn't even ask
+
+    def test_nothing_to_offer_when_the_widget_is_on(self):
+        self.assertEqual(self.offer([{"id": "eyad.beam", "enabled": True}], "y"), ["omarchy plugin list --json"])
+
+    def test_no_omarchy_shell_to_ask(self):
+        (self.fake / "omarchy").write_text(f'#!/bin/sh\necho "omarchy $*" >>"{self.log}"\nexit 1\n')
+        self.assertEqual(self.offer([], "y"), ["omarchy plugin list --json"])
+
+
 class BeamCastTests(unittest.TestCase):
     """beam cast FILE... plays; beam cast pause, next, ... go to cast as they are. Run with a
     fake cast (and TV tools) on PATH that only records what it was asked."""

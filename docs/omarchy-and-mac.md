@@ -13,17 +13,26 @@ On [Omarchy](https://omarchy.org) (4.6 or newer), the `eyad.beam` plugin puts th
   <sub>The panel, in English and in Arabic</sub>
 </p>
 
-After `install.sh`, which copied the plugin in, put the widget on the bar once:
+### Install order
+
+Beam (the `beam` command) and the widget install separately, in either order:
+
+- **Beam first** (from the AUR, say: `yay -S beam-tv-bin`): `beam setup` sets up your TV and then, on Omarchy, offers to put the widget on the bar. It asks first, and changes nothing on the bar without a yes; with no terminal to ask in, it doesn't ask or change anything.
+- **The widget first:** add it from its own repo (below). Until `beam` is on the `PATH`, its panel shows **Install Beam**, which opens a terminal running the install: `yay -S beam-tv-bin` (or `paru`) on Arch and Omarchy, else Nix or Homebrew when you have them, else a pointer to the [install steps](../README.md#install). Once Beam is there, the panel offers **Set up your TV**.
+
+The widget from its own repo; `omarchy plugin update eyad.beam` keeps it current:
+
+```sh
+omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable
+```
+
+After `install.sh`, which copied the plugin in, put the widget on the bar once instead:
 
 ```sh
 omarchy plugin enable eyad.beam
 ```
 
-Already have the commands (from the AUR package, say) and only want the widget? Install it from its own repo; `omarchy plugin update eyad.beam` keeps it current:
-
-```sh
-omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable
-```
+The widget is a single icon, so it fits a vertical bar (at the left or right) as well as one at the top or bottom.
 
 While a [sleep timer](using-beam.md#a-sleep-timer) runs (`beam tv off --in 45m`), the panel says when the TV turns off, *Off in 32 min*, with a button to cancel it, and the widget's tooltip says so too.
 
@@ -52,6 +61,7 @@ Anything the widget does can be bound the same way, with `omarchy-shell eyad.bea
 | `toggleScreen` / `mirrorScreen` / `extendScreen` / `toggleHeadless` | The TV as a wireless screen |
 | `scene <name>` | Run a scene |
 | `setup` | Run `beam setup` in a terminal |
+| `install` | Install Beam in a terminal (for the widget added first) |
 | `status` / `refresh` | Print the summary / ask the TV again |
 
 The **TV** submenu in the Omarchy menu (Super+Space) has the remote, casting, power, the wireless screen, setup and, when they apply, LG Developer Mode and the firewall. `beam menu install` / `beam menu remove` add or take it away (it lives in `~/.config/omarchy/extensions/omarchy-menu.jsonc`, between marker comments).
