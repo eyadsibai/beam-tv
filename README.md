@@ -37,19 +37,19 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-FCBA43?labelColor=15120F" alt="License: MIT"></a>
 </p>
 
-Cast video files with their subtitles, play YouTube, set the volume on a Sonos, and on Linux use an LG or Android TV as a wireless 4K monitor. Beam talks to the TV over your home network, with no phone app in between.
+Cast video files with their subtitles, play YouTube, set the volume on a Sonos, Denon, Marantz or Yamaha speaker, and on Linux use an LG or Android TV as a wireless 4K monitor. Beam talks to the TV over your home network, with no phone app in between.
 
 ```sh
-beam setup                       # find your TVs and Sonos speakers, pair and name them
+beam setup                       # find your TVs and speakers, pair and name them
 beam tv on                       # wake the TV
 beam -t bedroom tv on            # or another one, by name
 beam cast ~/Videos/movie.mkv     # play a file on it (subtitles, seeking, resume)
 beam tv youtube dQw4w9WgXcQ      # or a YouTube video
-beam vol 25                      # set the volume (on a Sonos too)
+beam vol 25                      # set the volume (on a linked speaker too)
 beam screen extend               # make it a wireless 4K monitor
 ```
 
-Beam runs on any Linux and on macOS. It covers **LG webOS**, **Samsung Tizen** and **Android TV / Google TV** sets (Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield, ...), casts to a **Chromecast**, a Nest display or any other **DLNA** TV, and sets the volume on a **Sonos** soundbar. On Linux it can also control the TV your computer is plugged into, over **HDMI-CEC**, with no network. [What works on each TV](#will-it-work-with-my-tv).
+Beam runs on any Linux and on macOS. It covers **LG webOS**, **Samsung Tizen** and **Android TV / Google TV** sets (Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield, ...), casts to a **Chromecast**, a Nest display or any other **DLNA** TV, and sets the volume on a **Sonos**, **Denon / Marantz (HEOS)** or **Yamaha MusicCast** speaker. On Linux it can also control the TV your computer is plugged into, over **HDMI-CEC**, with no network. [What works on each TV](#will-it-work-with-my-tv).
 
 Install with `brew install eyadsibai/tap/beam-tv` on a Mac, `yay -S beam-tv-git` on Arch or `nix profile install github:eyadsibai/beam-tv` with Nix ([other ways](#install)), then `beam setup` finds your TVs in about 3 seconds.
 
@@ -148,7 +148,15 @@ tv app plex
 
 ADB is an Android TV's **network debugging**, in its Developer options: optional, and set up once with `beam tv adb setup` (it needs `adb`, from Android's platform-tools). [What it adds and how to turn it on](docs/using-beam.md#android-tv-network-debugging-adb).
 
-Tested on an LG webOS TV with an Intel Arc laptop on Omarchy. The Android TV support is tested on every change against Google's own Google TV emulator (pairing, status, keys, apps, typing, volume and mute, standby and back, and the bar remote), but not yet on a real Android TV set; the Google Cast support is new, and HDMI-CEC hasn't been tried on real hardware yet. Every change is also tested in CI against a real DLNA renderer (casting, the queue, volume), against simulators of LG's and Samsung's control APIs, which check Beam's side of those protocols but not the TVs' own software, and, when the CI machine allows it, against a virtual HDMI-CEC bus ([how](CONTRIBUTING.md#testing-against-emulators-and-simulators)). Tried another model? Please [report it](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml), working or not.
+And the speakers a TV's sound can play through, for `beam vol`, `beam mute`, the bar and the Mac app:
+
+| Speaker | Found by `beam setup` | Volume and mute | Needs |
+|---|---|---|---|
+| Sonos | ✅ | ✅ | Nothing extra (Beam speaks to it itself; `soco-cli` only for other `beam sonos` commands) |
+| Denon / Marantz (HEOS) | ✅ | ✅ | Nothing extra (the HEOS CLI, TCP port 1255) |
+| Yamaha MusicCast | ✅ | ✅ | Nothing extra (Yamaha Extended Control, HTTP) |
+
+Tested on an LG webOS TV with an Intel Arc laptop on Omarchy. The Android TV support is tested on every change against Google's own Google TV emulator (pairing, status, keys, apps, typing, volume and mute, standby and back, and the bar remote), but not yet on a real Android TV set; the Google Cast support is new, and HDMI-CEC and the HEOS and MusicCast speakers haven't been tried on real hardware yet. Every change is also tested in CI against a real DLNA renderer (casting, the queue, volume), against simulators of LG's and Samsung's control APIs, which check Beam's side of those protocols but not the TVs' own software, and, when the CI machine allows it, against a virtual HDMI-CEC bus ([how](CONTRIBUTING.md#testing-against-emulators-and-simulators)). Tried another model? Please [report it](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml), working or not.
 
 ## Install
 
@@ -186,6 +194,10 @@ To try it without installing: `nix run github:eyadsibai/beam-tv -- setup`. In yo
 
 The flake (x86_64 and aarch64, Linux and macOS) brings Python, uv, jq, ffmpeg (the headless build) and yt-dlp, and tab completion for bash, zsh and fish. Examples and the agent skill are under `share/beam-tv`. On Linux it also has the systemd user units under `share/systemd/user` and a copy of the bar plugin under `share/beam-tv/omarchy-plugin`. `lgtv`, `samsungtv` and `androidtv` download their few Python libraries with uv the first time each runs, at the versions locked in the repo. The optional extras (avahi, Sunshine for `tv-screen`, libcec for HDMI-CEC, [and the rest](docs/install.md#what-each-program-is-for)) aren't included: install them alongside if you want them.
 
+### On Ubuntu, Debian or Fedora
+
+There's no `.deb` or `.rpm` yet. Use Nix (above), [Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux) (`brew install eyadsibai/tap/beam-tv`), or `install.sh` with your distribution's packages plus `uv` and a current `yt-dlp`: [the exact commands](docs/install.md#ubuntu-debian-fedora) for Ubuntu 24.04+, Debian 12+ and Fedora, which CI runs in fresh containers of each.
+
 ### From source (Linux, or a Mac)
 
 Install the packages under [What you need](docs/install.md#what-you-need) first, then:
@@ -202,7 +214,7 @@ To update: `git pull && ./install.sh`; the caster's background service picks up 
 
 ## First run
 
-Turn the TV on and run `beam setup`. It finds your TVs and Sonos speakers in about 3 seconds, pairs the one you pick (accept the prompt on the TV, or type the code an Android TV shows) and names it. Then:
+Turn the TV on and run `beam setup`. It finds your TVs and speakers in about 3 seconds, pairs the one you pick (accept the prompt on the TV, or type the code an Android TV shows) and names it. Then:
 
 ```sh
 beam status

@@ -213,8 +213,8 @@ class BeamSonosTests(unittest.TestCase):
         r = self.beam("status", "--json")
         self.assertEqual(r.returncode, 0, r.stderr)
         got = json.loads(r.stdout)["sonos"]
-        self.assertEqual(got, {"host": "127.0.0.1", "reachable": True, "volume": 30, "muted": True,
-                               "playback": "PAUSED_PLAYBACK"})
+        self.assertEqual(got, {"id": "arc", "kind": "sonos", "host": "127.0.0.1", "reachable": True, "volume": 30,
+                               "muted": True, "playback": "PAUSED_PLAYBACK"})
 
     def test_status_json_with_the_speaker_away(self):
         self.fake.close()

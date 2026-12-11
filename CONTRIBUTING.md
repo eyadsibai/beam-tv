@@ -31,14 +31,14 @@ People only ever type `beam`. Underneath, it hands each job to a small tool, and
 python3 -B -m unittest discover -s tests -v
 ```
 
-CI also runs `shellcheck`, `ruff`, a QML syntax check, the checks `omarchy plugin validate` makes, a translation check, and an install/uninstall round-trip. The completion tests check every subcommand in each command's `--help` against the bash, fish and zsh completions, so a new subcommand needs adding to all three (they skip fish and zsh when those shells aren't installed; `tests/zsh_complete.zsh` drives zsh's completion on a pty). `cectv`'s tests run it against a stand-in `cec-client` (`tests/stubs/cec_client.py`) that prints what libcec's does and records what it's sent. The skill test checks that every command [the agent skill](skills/beam/SKILL.md) mentions is in its tool's `--help`.
+CI also runs `shellcheck`, `ruff`, a QML syntax check, the checks `omarchy plugin validate` makes, a translation check, an install/uninstall round-trip, and the [Ubuntu, Debian and Fedora install](docs/install.md#ubuntu-debian-fedora) in fresh containers (`scripts/distro-check` runs that section's commands as written, so a change to them is tested; try it with `podman run --rm -v "$PWD:/src:ro" fedora:latest /src/scripts/distro-check`, never outside a container). The completion tests check every subcommand in each command's `--help` against the bash, fish and zsh completions, so a new subcommand needs adding to all three (they skip fish and zsh when those shells aren't installed; `tests/zsh_complete.zsh` drives zsh's completion on a pty). `cectv`'s tests run it against a stand-in `cec-client` (`tests/stubs/cec_client.py`) that prints what libcec's does and records what it's sent. The skill test checks that every command [the agent skill](skills/beam/SKILL.md) mentions is in its tool's `--help`.
 
 Before opening a PR, also run the linters CI runs, at the versions it runs them, which [`requirements-dev.txt`](requirements-dev.txt) pins (the one place they're pinned; the tests need nothing from it):
 
 ```sh
 pin() { sed -n "s/^\($1==[^ ]*\).*/\1/p" requirements-dev.txt; }
 uvx "$(pin ruff)" check .local/bin/{androidtv,cast,cectv,dlna,lgtv,samsungtv} .local/share/beam tests
-uvx --from "$(pin shellcheck-py)" shellcheck .local/bin/beam .local/bin/tv-screen install.sh .local/share/bash-completion/completions/beam
+uvx --from "$(pin shellcheck-py)" shellcheck .local/bin/beam .local/bin/tv-screen scripts/tv-emulator scripts/distro-check install.sh .local/share/bash-completion/completions/beam
 ```
 
 CI also has Qt's `qmlformat` (from apt) for the QML check, and fish and zsh for the completion tests; without them those checks are skipped locally.

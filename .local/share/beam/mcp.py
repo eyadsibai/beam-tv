@@ -38,7 +38,8 @@ MAX_OUTPUT = 64 * 1024  # characters of a command's output in a result
 MAX_CALLS = 4           # tool calls running at once; more are answered "busy"
 
 INSTRUCTIONS = (
-    "Controls the user's TVs (LG, Samsung, Android TV, DLNA, or one plugged in over HDMI-CEC) and Sonos speakers through Beam. "
+    "Controls the user's TVs (LG, Samsung, Android TV, DLNA, or one plugged in over HDMI-CEC) "
+    "and speakers (Sonos, HEOS, MusicCast) through Beam. "
     "Look first: status and list_tvs. Commands go to the current TV unless `tv` names another "
     "from list_tvs; if the user names a TV that isn't there, ask rather than guess. Ask the "
     "user before turning a TV off when they didn't ask for it, and before running a scene. "
@@ -87,13 +88,13 @@ def hints(read_only=False, destructive=False, idempotent=False, open_world=False
 
 TOOLS = [
     {"name": "status", "title": "TV status",
-     "description": "What the TV is doing: power, the app on screen, volume, the linked Sonos, the TVs and scenes set up (JSON).",
+     "description": "What the TV is doing: power, the app on screen, volume, the linked speaker, the TVs and scenes set up (JSON).",
      "inputSchema": schema({}), "annotations": hints(read_only=True)},
     {"name": "list_tvs", "title": "List TVs",
      "description": "The TVs set up, as JSON: name, kind, host, and which is current.",
      "inputSchema": NO_ARGS, "annotations": hints(read_only=True)},
     {"name": "list_speakers", "title": "List speakers",
-     "description": "The Sonos speakers set up, as JSON: name and host.",
+     "description": "The speakers set up (Sonos, HEOS, MusicCast), as JSON: name, kind and host.",
      "inputSchema": NO_ARGS, "annotations": hints(read_only=True)},
     {"name": "power_on", "title": "Turn the TV on",
      "description": "Turn the TV on, and optionally wait until it answers.",
@@ -106,7 +107,7 @@ TOOLS = [
      "inputSchema": schema({}),
      "annotations": hints(destructive=True, idempotent=True)},
     {"name": "volume", "title": "Volume",
-     "description": "Set the volume (0-100), step it up or down, mute or unmute: the TV's speaker, or the Sonos linked to it.",
+     "description": "Set the volume (0-100), step it up or down, mute or unmute: the TV's speaker, or the speaker linked to it.",
      "inputSchema": schema({
          "action": {"type": "string", "enum": ["set", "up", "down", "mute", "unmute"]},
          "level": {"type": "integer", "minimum": 0, "maximum": 100, "description": "For set: the volume, 0 to 100."},
