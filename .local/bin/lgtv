@@ -87,7 +87,7 @@ import tvcommon  # noqa: E402
 from lggrid import GRID_APPS, can_decode, grid_type, grid_units, press, tv_screenshot  # noqa: E402
 from tvcommon import http, no_verify_ssl  # noqa: E402
 from ytlounge import (  # noqa: E402
-    YOUTUBE_APP, YT_STATES, YouTubeError, YouTubeLink, dial_youtube, play_video, youtube_title,
+    DIAL_APPS, YOUTUBE_APP, YT_STATES, YouTubeError, YouTubeLink, dial_stop, dial_youtube, play_video, youtube_title,
 )
 
 KEYFILE = tvcommon.tv_secret("lg", "client-key")         # each TV pairs on its own
@@ -781,6 +781,20 @@ async def cmd_app(tv, args):
     print(f"launched {title}")
 
 
+async def close_app(tv, aid):
+    """SSAP's close; for an app DIAL launched (YouTube, by lgtv youtube or a phone's cast
+    button), which the TV won't let SSAP close ("403 access denied"), DIAL's stop (#147)."""
+    try:
+        await tv.call("ssap://system.launcher/close", {"id": aid})
+    except RuntimeError as e:
+        if aid not in DIAL_APPS or not str(e).startswith("403"):
+            raise
+        try:
+            dial_stop(tv.host, DIAL_APPS[aid])
+        except OSError:
+            raise e from None
+
+
 async def cmd_close(tv, args):
     home = "--home" in args
     args = [a for a in args if a != "--home"]
@@ -789,7 +803,7 @@ async def cmd_close(tv, args):
     apps = await list_apps(tv)
     aid, title = await find_app(tv, args, apps)
     on_screen = await foreground_or_blank(tv)
-    await tv.call("ssap://system.launcher/close", {"id": aid})
+    await close_app(tv, aid)
     print(f"closed {title}")
     prev = take_previous(aid)
     # webOS shows Home when the app on screen closes; one closed in the background changes nothing
@@ -852,9 +866,14 @@ def cmd_youtube(args):
     before = ""
     try:
         dial_youtube(host)
+        on = True
     except (OSError, AttributeError):
-        wake_for_youtube(host)
-    else:   # it's on: note what's on screen, for lgtv close youtube
+        # DIAL not answering isn't the TV being off when SSAP answers: then it's left to
+        # youtube_screen, which asks DIAL again (#148)
+        on = answers(host)
+        if not on:
+            wake_for_youtube(host)
+    if on:   # note what's on screen, for lgtv close youtube
         before = asyncio.run(peek_foreground(host))
     # The app is open now: noted before the wait, so a caller that gives up on it can't lose it
     note_launch(YOUTUBE_APP, before)

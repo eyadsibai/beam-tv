@@ -6,7 +6,7 @@ Which lgtv runs:
   BEAM_IMPL=go                    beam-core run as `lgtv` ($BEAM_CORE, or built from core/);
                                   until it has an lgtv (Go core phase 2, #97), the tests skip
 
-The simulator (tests/sim/lgtv_sim.py) serves on the fixed ports a real TV uses (3000, 3001,
+The simulator (tests/sim/lgtv_sim.py) serves on the fixed ports a real TV uses (3000, 3001, 36866
 and 1817 for its /_sim/ endpoints), as lgtv only ever talks to those. So it gets an address of
 its own: on Linux a free one in 127.0.0.0/8 (all of it is loopback there), so the tests run
 beside anything else on 127.0.0.1; elsewhere 127.0.0.1, when those ports are free. When they
@@ -42,7 +42,7 @@ sys.path.insert(0, str(HERE))
 import harness  # noqa: E402
 
 STRICT = bool(os.environ.get("BEAM_CONTRACT_STRICT"))
-PORTS = (3000, 3001, 1817)      # SSAP (ws, wss) and the simulator's /_sim/ endpoints
+PORTS = (3000, 3001, 1817, 36866)  # SSAP (ws, wss), the simulator's /_sim/ endpoints, and DIAL
 SCREEN = [24, 32, 48]           # the simulator's default screenshot: a dark launcher, not black
 LIVETV = "com.webos.app.livetv"
 DEAD_PROXY = "http://127.0.0.1:9"
@@ -146,7 +146,7 @@ def sim_host():
                 return host
     if ports_free("127.0.0.1"):
         return "127.0.0.1"
-    skip_or_fail("the LG simulator needs ports 3000, 3001 and 1817 on 127.0.0.1, and they're taken")
+    skip_or_fail("the LG simulator needs ports 3000, 3001, 1817 and 36866 on 127.0.0.1, and they're taken")
 
 
 def sim_argv():
@@ -209,7 +209,7 @@ class Sim:
         """A TV as just turned on, paired with whoever was, showing Live TV."""
         self.set(clear=True, pairing="accept", power="Active", keyboard=False, text="", app=LIVETV,
                  screenshot=SCREEN, sound_output="tv_speaker", stall_handshakes=0, volume=12, muted=False,
-                 inputs=INPUTS, errors={}, unanswered=[], quick_start=False)
+                 inputs=INPUTS, errors={}, unanswered=[], quick_start=False, dial_reattach=True, dial_errors=0)
 
     def stop(self):
         if self.proc.poll() is None:

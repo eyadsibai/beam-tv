@@ -27,25 +27,60 @@ LOUNGE = "https://www.youtube.com/api/lounge"
 YOUTUBE_APP = "youtube.leanback.v4"
 
 
+# The webOS apps DIAL knows, by their DIAL name: what it launched, SSAP can't close (#147)
+DIAL_APPS = {YOUTUBE_APP: "YouTube"}
+REATTACH = 10   # seconds for a running app launched over DIAL again to name its screen
+
+
+def dial_url(host, name="YouTube"):
+    return f"http://{host}:{DIAL_PORT}/apps/{name}"
+
+
 def dial_youtube(host):
     """The YouTube app's DIAL state ("running", "stopped", ...) and its lounge screen id."""
-    xml = http(f"http://{host}:{DIAL_PORT}/apps/YouTube", headers=YT_ORIGIN, timeout=5)
+    xml = http(dial_url(host), headers=YT_ORIGIN, timeout=5)
     m = re.search(r"<screenId>([^<]+)</screenId>", xml)
     return re.search(r"<state>([^<]*)</state>", xml).group(1), m and m.group(1)
 
 
+def dial_stop(host, name="YouTube"):
+    """Stop an app over DIAL (DELETE its run link). Raises OSError if the TV won't."""
+    req = urllib.request.Request(f"{dial_url(host, name)}/run", headers=YT_ORIGIN, method="DELETE")
+    with urllib.request.urlopen(req, timeout=5) as r:
+        r.read()
+
+
+def _dial_launch(host, wait):
+    """Launch YouTube over DIAL; its screen id once it's running with one, None after wait seconds."""
+    http(dial_url(host), b"", headers=YT_ORIGIN, timeout=5)
+    for _ in range(wait):
+        time.sleep(1)
+        st, screen = dial_youtube(host)
+        if st == "running" and screen:
+            return screen
+    return None
+
+
 def youtube_screen(host):
-    """Start the YouTube app if needed; return its lounge screen id."""
+    """Start the YouTube app if needed; return its lounge screen id.
+
+    A YouTube started on the TV (its launcher, lgtv app) and then left in the background
+    says "running" over DIAL without a screen id. Launched over DIAL again it re-attaches
+    and names one; if it still doesn't, it's stopped over DIAL and started afresh (#148)."""
     try:
         st, screen = dial_youtube(host)
-        if st != "running":
-            http(f"http://{host}:{DIAL_PORT}/apps/YouTube", b"", headers=YT_ORIGIN, timeout=5)
-            for _ in range(30):
-                time.sleep(1)
-                st, screen = dial_youtube(host)
-                if st == "running" and screen:
-                    break
-            time.sleep(5)  # let the app reach YouTube before it's told what to play
+        if st != "running" or not screen:
+            running = st == "running"
+            screen = _dial_launch(host, REATTACH if running else 30)
+            if not screen and running:
+                dial_stop(host)
+                for _ in range(10):
+                    if dial_youtube(host)[0] != "running":
+                        break
+                    time.sleep(1)
+                screen = _dial_launch(host, 30)
+            if screen:
+                time.sleep(5)  # let the app reach YouTube before it's told what to play
     except (OSError, AttributeError) as e:
         raise YouTubeError(f"can't reach the TV's YouTube app over DIAL ({e}); is the TV on?") from e
     if not screen:

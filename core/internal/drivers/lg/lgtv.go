@@ -338,6 +338,22 @@ func cmdApp(tv *TV, args []string) error {
 	return nil
 }
 
+// closeApp is SSAP's close; for an app DIAL launched (YouTube, by lgtv youtube or a phone's
+// cast button), which the TV won't let SSAP close ("403 access denied"), DIAL's stop (#147).
+// When DIAL can't stop it either, the error is SSAP's.
+func closeApp(tv *TV, id string) error {
+	_, err := tv.call("ssap://system.launcher/close", map[string]any{"id": id})
+	var te tvError
+	name, dial := dialApps[id]
+	if err == nil || !dial || !errors.As(err, &te) || !strings.HasPrefix(te.text, "403") {
+		return err
+	}
+	if dialStop(tv.host, name) != nil {
+		return err
+	}
+	return nil
+}
+
 func cmdClose(tv *TV, args []string) error {
 	home := false
 	var rest []string
@@ -366,7 +382,7 @@ func cmdClose(tv *TV, args []string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tv.call("ssap://system.launcher/close", map[string]any{"id": a.id}); err != nil {
+	if err := closeApp(tv, a.id); err != nil {
 		return err
 	}
 	fmt.Printf("closed %s\n", a.title)

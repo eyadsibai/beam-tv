@@ -23,6 +23,7 @@ import sys
 import threading
 import time
 import unittest
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import e2e  # noqa: E402
@@ -481,6 +482,20 @@ class Journeys:
         self.wait_state("YouTube on screen", timeout=30, app=YOUTUBE)
         self.ok("tv", "close", "youtube")
         self.wait_state("what was on before", timeout=30, app=before)
+
+    def test_close_youtube_a_phone_cast_to(self):
+        self.sim_only("the phone's cast is the test sending DIAL's launch to the simulator")
+        before = self.state()["app"]
+        self.ok("tv", "app", "youtube")
+        self.wait_state("YouTube on screen", app=YOUTUBE)
+        # A phone's cast button launches it over DIAL: the TV won't let SSAP close it then (#147)
+        req = urllib.request.Request(f"http://{self.sim.host}:36866/apps/YouTube", data=b"", method="POST")
+        with e2e.lg.DIRECT.open(req, timeout=10) as r:
+            self.assertEqual(r.status, 201)
+        p = self.ok("tv", "close", "youtube")
+        self.assertEqual(p.stdout, f"closed YouTube\nback to {'Live TV' if before == e2e.lg.LIVETV else before}\n")
+        self.wait_state("what was on before", app=before)
+        self.assertEqual(self.sim.state()["dial"]["log"], ["POST", "DELETE"])
 
     # ---------- beam web ----------
 
