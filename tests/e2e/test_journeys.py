@@ -29,7 +29,6 @@ EXT = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"   # the Send to TV e
 YOUTUBE = "youtube.leanback.v4"
 YOUTUBE_VIDEO = "jNQXAC9IVRw"   # "Me at the zoo": public, 19 seconds
 BROWSER = "com.webos.app.browser"
-STANDBY = ("Active Standby", "Suspend", "off")
 
 
 def setUpModule():
@@ -145,21 +144,35 @@ class Journeys:
     # ---------- power ----------
 
     def turn_off_and_see_it_off(self):
+        """beam off; then beam status, status --json and the bar's pipe say it's off. A TV
+        with Quick Start+ still answers then, in standby: that's off too."""
         self.ok("off")
-        self.wait_state("the TV to turn off", timeout=30, power="off")
-        # beam status says it doesn't answer, and exits 0 (the bar runs it)
-        p = self.beam("status")
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn("not reachable", p.stderr)
-        self.assertIn("Is it on?", p.stderr)
+        self.wait_state("the TV to turn off", timeout=30, on=False)
         tv = self.status()
-        self.assertEqual((tv["reachable"], tv["on"], tv["volume"]), (False, False, None))
-        # the bar's pipe says off at once, before anything else (#117)
+        self.assertFalse(tv["on"], tv)
+        p = self.beam("status")
+        self.assertEqual(p.returncode, 0, p.stderr)   # it exits 0 either way (the bar runs it)
+        if not tv["reachable"]:
+            self.assertIn("not reachable", p.stderr)
+            self.assertIn("Is it on?", p.stderr)
+            self.assertEqual(tv["volume"], None)
+        else:
+            self.assertRegex(tv["power"], e2e.STANDBY)
+            self.assertIn(f"power:   {tv['power']}\n", p.stdout)
+        # the bar's pipe says so first: {"power": "off"} at once when it doesn't answer (#117),
+        # the standby state when it does
         pipe = self.inst.popen("tv", "pipe", impl=self.impl, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, text=True)
         try:
-            first = e2e.lg.Lines(pipe.stdout).next(timeout=5)
-            self.assertEqual(first and json.loads(first), {"power": "off"})
+            lines = e2e.lg.Lines(pipe.stdout)
+            if not tv["reachable"]:
+                first = lines.next(timeout=5)
+                self.assertEqual(first and json.loads(first), {"power": "off"})
+            else:
+                power = wait_for(lambda: next((json.loads(line)["power"] for line in iter(lambda: lines.next(0.2), None)
+                                               if "power" in json.loads(line)), None), timeout=15,
+                                 what="the pipe's power line")
+                self.assertRegex(power, e2e.STANDBY)
         finally:
             pipe.stdin.close()
             pipe.terminate()
@@ -171,7 +184,7 @@ class Journeys:
         self.assertIn("wake packet sent", p.stdout)
         p = self.ok("wait-tv", "40", timeout=60)
         self.assertIn("waiting for the TV", p.stdout)
-        self.wait_state("the TV to answer", timeout=30, power="Active")
+        self.wait_state("the TV to come on", timeout=40, on=True)
         tv = self.status()
         self.assertEqual((tv["reachable"], tv["on"], tv["power"]), (True, True, "Active"))
         p = self.ok("status")
@@ -184,7 +197,19 @@ class Journeys:
         if self.real:
             self.wake_and_see_it_on()
         else:
+            self.assertEqual(self.sim.state()["power"], "off")
             self.sim.set(power="on")   # Wake-on-LAN is its own journey (it needs the namespace)
+
+    def test_power_off_with_quick_start_is_standby(self):
+        self.sim_only("whether a real TV has Quick Start+ on is its own setting")
+        self.sim.set(quick_start=True)
+        self.turn_off_and_see_it_off()
+        self.assertEqual(self.sim.state()["power"], "Active Standby")
+        self.assertTrue(self.status()["reachable"])
+        if NETNS:
+            self.wake_and_see_it_on()
+        else:
+            self.sim.set(power="Active")
 
     def test_power_on_with_wake_on_lan(self):
         if not self.real and not NETNS:
@@ -235,6 +260,12 @@ class Journeys:
     # ---------- the sleep timer ----------
 
     def test_sleep_timer_set_and_cancel(self):
+        if self.real:
+            # Not set on a real TV: a run killed outright (SIGKILL) would leave it to fire
+            p = self.ok("tv", "off", "--cancel")
+            self.assertEqual(p.stdout, f"{e2e.TV_NAME} has no sleep timer\n")
+            self.assertIsNone(self.status()["sleep_in"])
+            return
         p = self.ok("tv", "off", "--in", "45m")
         self.assertRegex(p.stdout, rf"^{e2e.TV_NAME} turns off in 45 min")
         self.assertRegex(self.ok("status").stdout, r"\nsleep: +off in 4[45] min\n")
@@ -243,12 +274,12 @@ class Journeys:
         self.assertEqual(p.stdout, f"cancelled {e2e.TV_NAME}'s sleep timer\n")
         self.assertNotIn("sleep:", self.ok("status").stdout)
         self.assertIsNone(self.status()["sleep_in"])
-        self.assertNotEqual(self.state()["power"], "off")
+        self.assertTrue(self.state()["on"])
 
     def test_sleep_timer_turns_the_tv_off(self):
         self.sim_only("this one lets the timer fire")
         self.ok("tv", "off", "--in", "2s")
-        self.wait_state("the sleep timer to turn the TV off", timeout=30, power="off")
+        self.wait_state("the sleep timer to turn the TV off", timeout=30, on=False)
         wait_for(lambda: self.status()["sleep_in"] is None, what="the timer's record to go")
         self.sim.set(power="on")
 
@@ -561,17 +592,25 @@ class Journeys:
 
     def test_devmode_status_is_read_only(self):
         token = self.inst.keys / f"{e2e.TV_NAME}.lg-devmode-token"
-        if not token.exists():
-            if self.real:
-                self.skipTest("no Developer Mode token saved for this TV")
+        if not self.real:
+            token.unlink(missing_ok=True)
             p = self.beam("devmode", "status")
             self.assertEqual(p.returncode, 1)
             self.assertIn("no Developer Mode token saved", p.stderr)
-            return
+            # a token, which the simulator's stand-in for developer.lge.com knows
+            token.write_text("e2eSessionToken0123\n")
+            token.chmod(0o600)
+            self.addCleanup(token.unlink, missing_ok=True)
+            self.sim.set(devmode_token="e2eSessionToken0123")
+        elif not token.exists():
+            self.skipTest("no Developer Mode token saved for this TV")
         before = token.read_bytes()
         p = self.ok("devmode", "status", timeout=60)
         self.assertRegex(p.stdout, r"^Developer Mode session: .* remaining\n")
         self.assertEqual(token.read_bytes(), before)
+        if not self.real:
+            self.assertEqual(p.stdout, "Developer Mode session: 512:00:00 remaining\n")
+            self.assertEqual(self.sim.state()["devmode"], {"checks": 1, "resets": 0})   # checked, not renewed
 
 
 class RealTV(unittest.TestCase):

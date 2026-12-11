@@ -209,7 +209,7 @@ class Sim:
         """A TV as just turned on, paired with whoever was, showing Live TV."""
         self.set(clear=True, pairing="accept", power="Active", keyboard=False, text="", app=LIVETV,
                  screenshot=SCREEN, sound_output="tv_speaker", stall_handshakes=0, volume=12, muted=False,
-                 inputs=INPUTS, errors={}, unanswered=[])
+                 inputs=INPUTS, errors={}, unanswered=[], quick_start=False)
 
     def stop(self):
         if self.proc.poll() is None:
