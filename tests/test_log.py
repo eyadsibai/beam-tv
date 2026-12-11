@@ -326,6 +326,61 @@ class NoSecretReachesTheLog(Sandbox):
         self.assertIn("] error (library, 1 of 1): home has no file for …\n", text)
         self.assertNotIn(SECRET, text)
 
+    def load_cast(self):
+        import importlib.machinery
+        import importlib.util
+        loader = importlib.machinery.SourceFileLoader("beamcast_log2", str(BIN / "cast"))
+        spec = importlib.util.spec_from_loader("beamcast_log2", loader)
+        cast = importlib.util.module_from_spec(spec)
+        loader.exec_module(cast)
+        return cast
+
+    def test_a_video_or_file_cast_cant_play_isnt_named(self):
+        import types
+        cast = self.load_cast()
+        os.environ["CAST_HWENC"] = "off"
+        vid = f"{SECRET[:5]}Ab_12"
+        self.stub("yt-dlp", f"import sys\nsys.stdin.read()\nprint('ERROR: [youtube] {vid}: Private video', "
+                            f"file=sys.stderr)\nsys.exit(1)\n")
+        self.stub("ffprobe", "import sys\nprint('Invalid data found', file=sys.stderr)\nsys.exit(1)\n")
+        player = types.SimpleNamespace(state="playing", index=0, items=[{"kind": "link"}], message="")
+        with self.assertRaises(cast.NamedError) as e:
+            cast.resolve_link(f"https://youtu.be/{vid}")
+        self.assertIn(vid, str(e.exception))   # the status says which
+        cast.Player.set_state(player, "error", str(e.exception), e.exception.log_message)
+        with self.assertRaises(cast.NamedError) as e:
+            cast.probe(str(self.home / f"The {SECRET} Part II.rmvb"))
+        cast.Player.set_state(player, "error", str(e.exception), e.exception.log_message)
+        text = self.log.read_text()
+        self.assertIn(": the link couldn't be played\n", text)
+        self.assertIn(": can't read the file\n", text)
+        self.assertNotIn(SECRET, text)
+        self.assertNotIn(vid, text)
+
+    def test_started_names_only_a_command_word(self):
+        os.environ["BEAM_LOG_DEBUG"] = "1"
+        cast = self.load_cast()
+        for argv, word in ((["cast", f"{SECRET} movie"], "…"), (["cast", "movie"], "…"), (["cast", "play"], "play"),
+                           (["cast"], "(no arguments)")):
+            with mock.patch.object(sys, "argv", argv):
+                # a main that does nothing, of cast's code (its globals)
+                tvcommon.run_logged("cast", type(lambda: 0)((lambda: 0).__code__, vars(cast)))
+                self.assertTrue(self.lines()[-1].endswith(f"] started: {word}"), self.lines()[-1])
+        # A TV tool's words are its COMMANDS
+        g = {"COMMANDS": {"vol": None}}
+        main = type(lambda: 0)((lambda: 0).__code__, g)
+        with mock.patch.object(sys, "argv", ["lgtv", "vol"]):
+            tvcommon.run_logged("lgtv", main)
+        self.assertTrue(self.lines()[-1].endswith("] started: vol"), self.lines()[-1])
+        self.assertNotIn(SECRET, self.log.read_text())
+
+    def test_beam_tv_names_only_a_tv_command(self):
+        r = self.beam("tv", f"cats{SECRET}")
+        self.assertNotEqual(r.returncode, 0)
+        (line,) = [ln for ln in self.lines() if " beam " in ln and ": exit " in ln]
+        self.assertIn("] tv: exit ", line)
+        self.assertNotIn(SECRET, line)
+
 
 class WebLogTests(Sandbox):
     def test_requests_and_page_errors_are_logged_without_the_token(self):
@@ -568,6 +623,65 @@ class MoreLogTests(Sandbox):
         self.assertIn("POST /api/key 200 in 0.01s from ip2", text)
         kept = tvcommon.log_bundle(self.home / "b2.txt", keep_ips=True).read_text()
         self.assertIn("tv1 at 10.0.0.7", kept)
+
+    def test_bundle_keeps_times_and_only_the_webs_own_paths(self):
+        self.log.parent.mkdir(parents=True)
+        self.log.write_text(
+            "2026-12-11T10:00:00.000+0000 cast INFO [1] resumed at 12:30:45 of 1:02:03\n"
+            "2026-12-11T10:00:01.000+0000 web WARN [1] GET /Movies/x 404 in 0.01s from 10.0.0.9\n"
+            "2026-12-11T10:00:02.000+0000 web INFO [1] POST /api/volume 200 in 0.01s from 10.0.0.9\n")
+        text = tvcommon.log_bundle(self.home / "b.txt").read_text()
+        self.assertIn("resumed at 12:30:45 of 1:02:03", text)
+        self.assertIn("GET a file 404", text)
+        self.assertIn("POST /api/volume 200 in 0.01s", text)
+
+    def test_the_webs_routes_are_its_own(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("beamweb_routes", SHARE / "web.py")
+        web = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(web)
+        actions = {f"/api/{n[3:]}" for n in dir(web.Beam) if n.startswith("do_")}
+        self.assertEqual({r for r in tvcommon.WEB_ROUTES if r.startswith("/api/")} - {"/api/log"}, actions)
+
+    def test_the_same_crash_again_is_left_out(self):
+        def crash():
+            raise ValueError("bad")
+        for _ in range(3):
+            try:
+                crash()
+            except ValueError as e:
+                tvcommon.log_traceback("cast", e)
+        self.assertEqual(sum("crashed: ValueError" in ln for ln in self.lines()), 1)
+
+    def test_a_crash_whose_message_breaks(self):
+        class Odd(Exception):
+            def __str__(self):
+                raise RuntimeError("no")
+        tvcommon.log_traceback("cast", Odd())
+        self.assertIn("crashed: ", self.lines()[0])
+
+    def test_a_stale_lock_is_broken_once_and_a_fresh_one_kept(self):
+        self.log.parent.mkdir(parents=True)
+        lock = self.log.with_name("beam.log.lock")
+        self.log.write_text("x" * 100)
+        with mock.patch.object(tvcommon, "_log_max", return_value=10):
+            lock.mkdir()
+            tvcommon._rotate(self.log)
+            self.assertTrue(self.log.exists())   # held now: not moved
+            os.utime(lock, (time.time() - 60, time.time() - 60))
+            tvcommon._rotate(self.log)
+        self.assertFalse(self.log.exists())
+        self.assertEqual(sorted(p.name for p in self.log.parent.iterdir()), ["beam.log.1"])
+
+    def test_beams_error_file_is_private_and_removed(self):
+        r = self.beam("tv", "on", BEAM_TV="nosuch")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual([p.name for p in self.log.parent.iterdir() if p.name.startswith(".err")], [])
+
+    def test_a_failed_search_names_no_form_of_it(self):
+        self.assertEqual(tvcommon.name_no_search("no results for CATS  and Dogs at cats%20and%20dogs, cats+and+dogs",
+                                                 " cats and dogs "),
+                         "no results for the search at the search, the search")
 
     def test_bundle_mode_and_a_missing_folder(self):
         old = self.home / "old.txt"

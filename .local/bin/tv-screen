@@ -74,7 +74,8 @@ STREAM_APP="Desktop"   # the one app tv-screen gives Sunshine, which Moonlight o
 die() {
   echo "tv-screen: $*" >&2
   # Under beam, the reason goes on its command's line in beam's log (beam logs)
-  if [[ -n ${BEAM_ERRFILE:-} ]]; then printf '%s\n' "$*" 2>/dev/null >"$BEAM_ERRFILE" || true; fi
+  # (a file only you can read; beam redacts it as it reads it, and removes it)
+  if [[ -n ${BEAM_ERRFILE:-} ]]; then (umask 077; printf '%s\n' "$*" >"$BEAM_ERRFILE") 2>/dev/null || true; fi
   exit 1
 }
 # The runtime folder holds what `off` acts on (the output to remove, the sink and TV app to

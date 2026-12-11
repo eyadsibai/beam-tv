@@ -267,8 +267,22 @@ def run(cmd, timeout=60, env=None, input=None):
                           input=input, stdin=None if input is not None else subprocess.DEVNULL)
 
 
+# Its command words, which its "started" log line may name (tvcommon.run_logged)
+LOG_WORDS = ("daemon", "play", "add", "resume", "toggle", "next", "prev", "jump", "restart", "seek", "remove",
+             "move", "status", "thumbs", "videos", "watch", "pause", "stop", "clear", "quit")
+
+
 class Superseded(Exception):
     """A newer command took over while an older one was getting ready."""
+
+
+class NamedError(RuntimeError):
+    """An error whose message names what the log mustn't (a file, a video): the status gets the
+    message, the log only `log_message`, fixed words of Beam's own."""
+
+    def __init__(self, message, log_message):
+        super().__init__(message)
+        self.log_message = log_message
 
 
 def tv_name():
@@ -386,7 +400,7 @@ def probe(path):
              ":stream_tags=language,title"
              ":stream_disposition=default", "-of", "json", path])
     if r.returncode:
-        raise RuntimeError(f"can't read {os.path.basename(path)}: {r.stderr.strip()[:200]}")
+        raise NamedError(f"can't read {os.path.basename(path)}: {r.stderr.strip()[:200]}", "can't read the file")
     return json.loads(r.stdout)
 
 
@@ -623,7 +637,7 @@ def resolve_link(url):
             timeout=90, input=url + "\n")
     if r.returncode:
         err = (r.stderr.strip().splitlines() or ["yt-dlp failed"])[-1]
-        raise RuntimeError(tvcommon.redact_links(err.replace("ERROR: ", ""))[:200])
+        raise NamedError(tvcommon.redact_links(err.replace("ERROR: ", ""))[:200], "the link couldn't be played")
     j = json.loads(r.stdout.splitlines()[-1])
     fmts = j.get("requested_formats") or [j]
     inputs = [(f["url"], f.get("http_headers") or j.get("http_headers") or {}) for f in fmts]
@@ -1576,7 +1590,7 @@ class Player:
             self.actions.put(("_prepared", gen, prep))
         except Superseded:
             pass  # a newer command took over; it reports for itself
-        except library.LibraryError as e:
+        except (library.LibraryError, NamedError) as e:
             # Its message may name the item: the log gets the error's own words without it
             self.actions.put(("_failed", gen, (str(e), e.log_message) if e.log_message else str(e)))
         except Exception as e:  # noqa: BLE001 - reported to the user

@@ -169,7 +169,13 @@ _log_sub() {
     m="${BASH_REMATCH[0]}"
     [[ -n $m ]] || break
     case "$what" in
-      quoted) q="${BASH_REMATCH[2]:0:1}"; rep="${BASH_REMATCH[1]}$q…$q" ;;
+      # its quotes by name, so a C locale's bytes don't split one
+      quoted) q="${BASH_REMATCH[2]}"
+              case "$q" in "$LOG_LDQ"*) q="$LOG_LDQ…$LOG_RDQ" ;; "$LOG_LSQ"*) q="$LOG_LSQ…$LOG_RSQ" ;;
+                "$LOG_LAQ"*) q="$LOG_LAQ…$LOG_RAQ" ;; *) q="${q:0:1}…${q:0:1}" ;; esac
+              rep="${BASH_REMATCH[1]}$q" ;;
+      extractor) rep="${BASH_REMATCH[1]}an id:" ;;
+      video) rep="${BASH_REMATCH[1]}v=an id" ;;
       key) kinds=0
            [[ $m != *[[:lower:]]* ]] || kinds=$((kinds + 1))
            [[ $m != *[[:upper:]]* ]] || kinds=$((kinds + 1))
@@ -183,17 +189,35 @@ _log_sub() {
   done
   t="$out$t"
 }
-LOG_EXTS="m3u8|m3u|mkv|mp4|m4v|m4a|mov|avi|webm|webp|wmv|wma|flv|flac|mpeg|mpg|m2ts|mts|ts|3gp|ogv|ogg|opus|vob|iso|mp3|aac|wav|srt|ass|ssa|vtt|sub|sup|idx|jpeg|jpg|png|gif|heic|pls|cue|part|torrent"
+LOG_EXTS="m3u8|m3u|mkv|mka|mp4|m4v|m4a|m2v|mov|avi|webm|webp|wmv|wma|flv|flac|f4v|mpeg|mpg|m2ts|mts|ts|3gp|ogv|ogg|ogm|opus|vob|iso|rmvb|divx|xvid|asf|mxf|mp3|aac|ac3|eac3|dts|ape|aiff|aif|wav|srt|ass|ssa|vtt|sub|sup|idx|jpeg|jpg|png|gif|heic|pls|cue|nfo|txt|pdf|zip|rar|7z|part|torrent"
+# curly quotes and guillemets, as UTF-8 bytes (so any locale reads them alike)
+LOG_LDQ=$'\xe2\x80\x9c' LOG_RDQ=$'\xe2\x80\x9d' LOG_LSQ=$'\xe2\x80\x98' LOG_RSQ=$'\xe2\x80\x99'
+LOG_LAQ=$'\xc2\xab' LOG_RAQ=$'\xc2\xbb'
+# control characters: C0 and DEL, and (as UTF-8 bytes, so any locale reads them alike) C1, the
+# line separator and the paragraph separator
+LOG_CTL="[[:cntrl:]]|"$'\xe2\x80\xa8|\xe2\x80\xa9'
+for _c in 8{0..9} 8{a..f} 9{0..9} 9{a..f}; do printf -v _c '%b' "\\xc2\\x$_c"; LOG_CTL+="|$_c"; done
+LOG_CTL="($LOG_CTL)+"; unset _c
+LOG_TAIL="(no such file or directory|no such subtitle file|no such directory|no such file|has no file for|no videos in|not a file|not a video|screenshot to|can't read|cannot read|couldn't read|can't open|cannot open|couldn't open|can't play|couldn't play)(:? )"
 # log_redact TEXT: TEXT for the log, in REPLY (tvcommon.redact, rule for rule)
 log_redact() {
-  local t="${1:0:4000}" re
-  _log_sub '[[:cntrl:]]+' " "
+  local t="${1:0:4000}" out="" m after
+  _log_sub "$LOG_CTL" " "
+  # after each word that names a file, the text up to ": " (or the end) is "…"
   shopt -s nocasematch
-  re="(no such file or directory|no such subtitle file|no such directory|no such file|has no file for|no videos in|not a file|not a video|screenshot to)(:? )(.+)"
-  if [[ $t =~ $re ]]; then t="${t%%"${BASH_REMATCH[0]}"*}${BASH_REMATCH[1]}${BASH_REMATCH[2]}…"; fi
+  while [[ $t =~ $LOG_TAIL ]]; do
+    m="${BASH_REMATCH[0]}"
+    after="${t#*"$m"}"
+    [[ -n $after ]] || break
+    out+="${t%%"$m"*}$m…"
+    if [[ $after == *": "* ]]; then t=": ${after#*": "}"; else t=""; fi
+  done
+  t="$out$t"
   shopt -u nocasematch
-  _log_sub "(^|[^A-Za-z0-9])('[^']*'|\"[^\"]*\")" quoted
-  _log_sub "[A-Za-z][A-Za-z0-9+.-]*://[^ ]+" "the link"
+  _log_sub "(\[[^] ]+\] )[^ :]+:" extractor
+  _log_sub "(^|[^A-Za-z0-9])('[^']*'|\"[^\"]*\"|${LOG_LDQ}[^$LOG_RDQ]*$LOG_RDQ|${LOG_LSQ}[^$LOG_RSQ]*$LOG_RSQ|${LOG_LAQ}[^$LOG_RAQ]*$LOG_RAQ)" quoted
+  _log_sub "[A-Za-z][A-Za-z0-9+.-]*(://|%3[Aa]%2[Ff]%2[Ff])[^ ]+" "the link"
+  _log_sub "([?&])[vV]=[A-Za-z0-9_-]{6,}" video
   shopt -s nocasematch
   _log_sub "(~/|/|[^ '\"/]+/)[^'\"]*\\.($LOG_EXTS)" "a file"
   _log_sub "[^ '\"/():,]+\\.($LOG_EXTS)" "a file"
@@ -221,8 +245,14 @@ _log_key() {
 log_rotate() {
   local lock="$BEAM_LOG.lock" ref="$LOG_DIR/.lockref.$$" now="${EPOCHREALTIME%[.,]*}"
   if ! mkdir "$lock" 2>/dev/null; then
+    # A stale one (10 s old) is renamed aside, looked at again there (one writer gets it, and
+    # one just taken goes back), and broken (tvcommon._rotate)
     touch -t "$(printf '%(%Y%m%d%H%M.%S)T' $((now - 10)))" "$ref" || return 0
-    if [[ $lock -ot $ref ]]; then rm -f "$ref"; rmdir "$lock" && mkdir "$lock" || return 0
+    # (mv into a folder that exists would move it inside: neither name is left to be one)
+    rmdir "$lock.$$" 2>/dev/null
+    if [[ $lock -ot $ref ]] && mv "$lock" "$lock.$$" 2>/dev/null; then
+      if [[ $lock.$$ -ot $ref ]]; then rm -f "$ref"; rmdir "$lock.$$" && mkdir "$lock" || return 0
+      else rm -f "$ref"; [[ -e $lock ]] || mv "$lock.$$" "$lock" 2>/dev/null; return 0; fi
     else rm -f "$ref"; return 0; fi
   fi
   if (($(wc -c <"$BEAM_LOG") >= LOG_MAX)); then mv -f "$BEAM_LOG" "$BEAM_LOG.1"; fi
@@ -238,7 +268,7 @@ log() {
   shift
   [[ $level != DEBUG ]] || log_debugging || return 0
   if [[ -n ${*:-} ]]; then log_redact "$*"; msg="$REPLY"; fi
-  t="$safe"; _log_sub '[[:cntrl:]]+' " "; safe="$t"
+  t="$safe"; _log_sub "$LOG_CTL" " "; safe="$t"
   now="${EPOCHREALTIME:-}"
   secs="${now%[.,]*}" ms="${now#*[.,]}"
   [[ $secs =~ ^[0-9]+$ ]] || { printf -v secs '%(%s)T' -1; ms=000; }
@@ -272,8 +302,18 @@ log_name() {
   fi
   log_verb="$cmd"
   case "$cmd" in
-    tv|screen|library|sonos|devmode|menu|headless|firewall|log)
-      if [[ $sub =~ ^-{0,2}[a-z][a-z0-9-]{0,23}$ ]]; then log_verb+=" $sub"; fi ;;
+    tv)
+      if [[ $sub == @(status|on|off|screen|vol|volume|mute|unmute|play|pause|stop|ff|rew|next|prev|input|apps|app|close|foreground|open|youtube|ytsearch|notify|shot|peek|key|type|gridtype|remote|pipe|cast|devmode|pair|host|find|adb|playing|seek|moonlight|--help|-h) ]]; then
+        log_verb+=" $sub"
+      fi ;;
+    screen|headless)
+      if [[ $sub == @(on|off|toggle|extend|mirror|audio|headless|status|setup|pair|--extend|--mirror|--audio|--no-audio|--mode|--pos|--scale|--help|-h) ]]; then
+        log_verb+=" $sub"
+      fi ;;
+    library|sonos|devmode|menu|firewall|log)
+      if [[ $sub == @(add|list|remove|search|recent|renew|status|fetch|set|gui|install|volume|relative_volume|mute|playback|--help|-h) ]]; then
+        log_verb+=" $sub"
+      fi ;;
     cast)
       if [[ $sub == @(play|add|pause|resume|toggle|seek|next|prev|jump|restart|remove|move|clear|stop|status|quit|watch|--stdin|--library) ]]; then
         log_verb+=" $sub"
@@ -310,6 +350,10 @@ log_exit() {
   fi
 }
 trap log_exit EXIT
+# Killed (Ctrl-C, a TERM, the terminal closing): still a line, and no error file left behind
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 # A tool's failure beam goes on from (cmd || log_tolerated): its reason isn't the command's
 log_tolerated() { rm -f "$BEAM_ERRFILE" 2>/dev/null; return 0; }
 # Before beam becomes a program that isn't a tool (exec tail): no line for this command
@@ -332,7 +376,9 @@ log_exec() {
 die() {
   echo "beam: $*" >&2
   log_err="$*"   # for the log's line, redacted there (and from a subshell, through BEAM_ERRFILE)
-  printf '%s\n' "$*" 2>/dev/null >"$BEAM_ERRFILE" || true
+  # The file gets it redacted, and only you can read it; log_exit (the EXIT trap) removes it
+  log_redact "$*"
+  (umask 077; printf '%s\n' "$REPLY" >"$BEAM_ERRFILE") 2>/dev/null || true
   exit 1
 }
 

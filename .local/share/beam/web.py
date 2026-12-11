@@ -590,6 +590,11 @@ fill="#080b17"/><rect x="10" y="14" width="44" height="28" rx="4" fill="none" st
 <path d="M24 50h16" stroke="#22d3ee" stroke-width="4" stroke-linecap="round"/></svg>"""
 
 
+# The paths the web answers (tvcommon.WEB_ROUTES, which the log bundle keeps too): only these
+# are named in beam's log, "(a path)" for any other
+ROUTES = tvcommon.WEB_ROUTES
+
+
 def make_handler(beam, token):
     if isinstance(token, str):
         token = Token(token)
@@ -621,7 +626,7 @@ def make_handler(beam, token):
                 method = getattr(self, "command", None) or "-"
                 method = method if re.fullmatch(r"[A-Z]{1,10}", method) else "-"
                 path = urllib.parse.urlsplit(getattr(self, "path", "") or "").path
-                path = path if re.fullmatch(r"[A-Za-z0-9/._-]{0,64}", path) else "(a path)"
+                path = path if path in ROUTES else "(a path)" if path else ""
                 code = int(code) if str(code).isdigit() else 0
                 if method == "-":
                     # A broken request (a scanner, say): one line a minute for each status

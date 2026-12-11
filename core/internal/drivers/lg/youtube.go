@@ -882,10 +882,7 @@ func printYoutubeSearch(query string, n int) error {
 			why = lines[len(lines)-1]
 		}
 		why = linkRe.ReplaceAllString(why, "the link")
-		if query != "" {
-			why = strings.ReplaceAll(why, query, "the search")
-		}
-		return errors.New(why)
+		return errors.New(nameNoSearch(why, query))
 	}
 	v, err := py.Load([]byte(stdout.String()))
 	if err != nil {
@@ -910,4 +907,25 @@ func printYoutubeSearch(query string, n int) error {
 	}
 	fmt.Print(out.String())
 	return nil
+}
+
+// nameNoSearch is yt-dlp's error, to show, with every form of the search in it, as given (its
+// words with any spacing, any case) or URL-encoded, written "the search" (tvcommon.name_no_search).
+func nameNoSearch(text, query string) string {
+	words := strings.Fields(query)
+	if len(words) == 0 {
+		return text
+	}
+	for i, w := range words {
+		words[i] = regexp.QuoteMeta(w)
+	}
+	q := strings.Join(strings.Fields(query), " ")
+	forms := []string{strings.Join(words, `\s+`)}
+	plus := url.QueryEscape(q)
+	for _, f := range []string{strings.ReplaceAll(plus, "+", "%20"), plus} {
+		if f != q {
+			forms = append(forms, regexp.QuoteMeta(f))
+		}
+	}
+	return regexp.MustCompile("(?i)"+strings.Join(forms, "|")).ReplaceAllString(text, "the search")
 }

@@ -202,6 +202,21 @@ func TestRepeatsLeftOut(t *testing.T) {
 	}
 }
 
+// An entry of several lines (a crash and its trace) again is left out whole
+func TestARepeatedEntryLeftOut(t *testing.T) {
+	home := sandbox(t)
+	stamp := time.Now().Format("2006-01-02T15:04:05.000-0700")
+	entry := []string{stamp + " go ERROR [1] crashed: boom", stamp + " go ERROR [1] trace: a.go:3 in f"}
+	for i := 0; i < 3; i++ {
+		Write(entry...)
+	}
+	Write(stamp+" go ERROR [1] crashed: boom", stamp+" go ERROR [1] trace: b.go:9 in g")
+	lines := strings.Split(strings.TrimSpace(read(t, filepath.Join(home, "state", "beam", "beam.log"))), "\n")
+	if len(lines) != 4 {
+		t.Errorf("%d lines: %q", len(lines), lines)
+	}
+}
+
 // BEAM_LOG_DEBUG=1 in the config turns DEBUG lines on, without the environment
 func TestDebugFromTheConfig(t *testing.T) {
 	home := sandbox(t)

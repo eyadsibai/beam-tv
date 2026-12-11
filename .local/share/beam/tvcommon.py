@@ -1216,6 +1216,17 @@ def hide_search(text, query):
     return "\n".join(out)
 
 
+def name_no_search(text, query):
+    """`text` (yt-dlp's error, to show) with every form of the search in it, as given (its words
+    with any spacing, any case) or URL-encoded, written "the search"."""
+    q = " ".join(str(query or "").split())
+    if not q:
+        return text
+    forms = [r"\s+".join(map(re.escape, q.split()))]
+    forms += [re.escape(f) for f in {urllib.parse.quote(q), urllib.parse.quote_plus(q)} if f != q]
+    return re.sub("|".join(forms), "the search", text, flags=re.IGNORECASE)
+
+
 # ---------- the log: ~/.local/state/beam/beam.log ----------
 #
 # One log for all of Beam, one line format, written by every part of it:
@@ -1250,30 +1261,38 @@ _debug = None
 # in is never matched again by it). The same in log_redact (beam), beamlog.Redact (Go) and
 # BeamLog.redact (Swift): change all four and tests/redact_corpus.json together.
 REDACT_INPUT_MAX = 4000
-# 1. control characters: each run becomes one space
-_R_CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
-# 2. what follows words that name a file: the rest of the text
+# 1. control characters (C0, DEL, C1 with NEL, the line and paragraph separators): each run
+#    becomes one space, so a message can't start a line of its own
+_R_CONTROL = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029]+")
+# 2. words that name a file: what follows them, up to ": " or the end, becomes "…"
 _R_TAIL = re.compile(r"(?i)(no such file or directory|no such subtitle file|no such directory|no such file|"
-                     r"has no file for|no videos in|not a file|not a video|screenshot to)(:? )(.+)")
-# 3. quoted text, '...' or "...", where the quote doesn't follow a letter or digit (as in "isn't")
-_R_QUOTED = re.compile(r"(?<![A-Za-z0-9])(?:'[^']*'|\"[^\"]*\")")
-# 4. links
-_R_LINK = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^ ]+")
-# 5. paths: one with spaces up to a media file's extension; a file name with one; any other
+                     r"has no file for|no videos in|not a file|not a video|screenshot to|can't read|cannot read|"
+                     r"couldn't read|can't open|cannot open|couldn't open|can't play|couldn't play)(:? )")
+# 3. what a downloader says an item is: "[youtube] ID:" (yt-dlp's "[extractor] id: why")
+_R_EXTRACTOR = re.compile(r"(\[[^\] ]+\] )[^ :]+:")
+# 4. quoted text: '...', "...", “...”, ‘...’, «...», where the quote doesn't follow a letter or
+#    digit (as in "isn't")
+_R_QUOTED = re.compile("(?<![A-Za-z0-9])(?:'[^']*'|\"[^\"]*\"|\u201c[^\u201d]*\u201d|\u2018[^\u2019]*\u2019|"
+                       "\u00ab[^\u00bb]*\u00bb)")
+# 5. links, and links percent-encoded (https%3A%2F%2F...)
+_R_LINK = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*(?:://|%3[Aa]%2[Ff]%2[Ff])[^ ]+")
+# 6. a YouTube video's id after ?v= or &v=
+_R_VIDEO_ID = re.compile(r"([?&])[vV]=[A-Za-z0-9_-]{6,}")
+# 7. paths: one with spaces up to a media file's extension; a file name with one; any other
 #    absolute (/x), home (~/x) or relative (dir/x) path
-REDACT_EXTS = ("m3u8|m3u|mkv|mp4|m4v|m4a|mov|avi|webm|webp|wmv|wma|flv|flac|mpeg|mpg|m2ts|mts|ts|3gp|ogv|"
-               "ogg|opus|vob|iso|mp3|aac|wav|srt|ass|ssa|vtt|sub|sup|idx|jpeg|jpg|png|gif|heic|pls|cue|"
-               "part|torrent")
+REDACT_EXTS = ("m3u8|m3u|mkv|mka|mp4|m4v|m4a|m2v|mov|avi|webm|webp|wmv|wma|flv|flac|f4v|mpeg|mpg|m2ts|mts|ts|"
+               "3gp|ogv|ogg|ogm|opus|vob|iso|rmvb|divx|xvid|asf|mxf|mp3|aac|ac3|eac3|dts|ape|aiff|aif|wav|"
+               "srt|ass|ssa|vtt|sub|sup|idx|jpeg|jpg|png|gif|heic|pls|cue|nfo|txt|pdf|zip|rar|7z|part|torrent")
 _R_PATH_EXT = re.compile(rf"(?i)(?:~/|/|[^ '\"/]+/)[^'\"]*\.(?:{REDACT_EXTS})")
 _R_FILE_EXT = re.compile(rf"(?i)[^ '\"/():,]+\.(?:{REDACT_EXTS})")
 _R_PATH = re.compile(r"[^ '\"/]*/[^ '\"]+|[^ '\"/]+/")
-# 6. MAC addresses: aa:bb:cc:dd:ee:ff, aa-bb-..., aabb.ccdd.eeff
+# 8. MAC addresses: aa:bb:cc:dd:ee:ff, aa-bb-..., aabb.ccdd.eeff
 _R_MAC = re.compile(r"[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}")
-# 7. keys and tokens: a run of 20+ of [A-Za-z0-9_-] with two of lower case, upper case, digits
+# 9. keys and tokens: a run of 20+ of [A-Za-z0-9_-] with two of lower case, upper case, digits
 _R_KEY = re.compile(r"[A-Za-z0-9_-]{20,}")
-# 8. hex: a run of 12+ hex digits with a letter: 12 is a MAC without separators, more a key
+# 10. hex: a run of 12+ hex digits with a letter: 12 is a MAC without separators, more a key
 _R_HEX = re.compile(r"[0-9A-Fa-f]{12,}")
-# 9. then trimmed, and cut at LOG_TEXT_MAX characters
+# 11. then trimmed, and cut at LOG_TEXT_MAX characters
 
 
 def _key_like(m):
@@ -1289,13 +1308,31 @@ def _hex_like(m):
     return "the MAC" if len(s) == 12 else "a key"
 
 
+def _tails(t):
+    """Rule 2: after each word that names a file, the text up to ": " (or the end) is "…"."""
+    out = ""
+    while (m := _R_TAIL.search(t)) and t[m.end():]:
+        after = t[m.end():]
+        i = after.find(": ")
+        out += t[:m.end()] + "…"
+        t = after[i:] if i >= 0 else ""
+    return out + t
+
+
+def _quoted(m):
+    q = m.group(0)
+    return q[0] + "…" + q[-1]
+
+
 def redact(text):
     """Free text (an error, a tool's stderr) for the log: no file, path, link, quoted text, MAC,
     key or token left in it, on one line, cut short. The rules are above."""
     t = _R_CONTROL.sub(" ", str(text)[:REDACT_INPUT_MAX])
-    t = _R_TAIL.sub(lambda m: m.group(1) + m.group(2) + "…", t, count=1)
-    t = _R_QUOTED.sub(lambda m: m.group(0)[0] + "…" + m.group(0)[0], t)
+    t = _tails(t)
+    t = _R_EXTRACTOR.sub(lambda m: m.group(1) + "an id:", t)
+    t = _R_QUOTED.sub(_quoted, t)
     t = _R_LINK.sub("the link", t)
+    t = _R_VIDEO_ID.sub(lambda m: m.group(1) + "v=an id", t)
     t = _R_PATH_EXT.sub("a file", t)
     t = _R_FILE_EXT.sub("a file", t)
     t = _R_PATH.sub("a file", t)
@@ -1373,15 +1410,22 @@ def _rotate(path):
     takes: a folder, beam.log.lock (mkdir is atomic everywhere; bash on a Mac has no flock).
     The size is looked at again under the lock, so two writers that both saw a full log move
     it once, and never a new one over the old. A lock left by a writer that died goes after
-    10 s; one held now means another writer is moving it: this one just writes."""
+    10 s; one held now means another writer is moving it: this one just writes. A stale lock is
+    renamed aside first (rename is atomic: one writer gets it) and looked at again there, so two
+    writers that both saw it stale can't both break it, nor one break a lock just taken."""
     lock = path.with_name(path.name + ".lock")
     try:
         os.mkdir(lock, 0o700)
     except FileExistsError:
+        aside = path.with_name(f"{path.name}.lock.{os.getpid()}")
         try:
             if time.time() - os.stat(lock).st_mtime <= 10:
                 return
-            os.rmdir(lock)
+            os.rename(lock, aside)
+            if time.time() - os.stat(aside).st_mtime <= 10:   # a lock just taken: give it back
+                os.rename(aside, lock)
+                return
+            os.rmdir(aside)
             os.mkdir(lock, 0o700)
         except OSError:
             return
@@ -1398,30 +1442,31 @@ def _rotate(path):
 _STAMP_RE = re.compile(r"^(\S+) (\S+ \S+) \[\d+\] (.*)$")
 
 
-def _same_as_last(path, line, now):
-    """Whether `line` is the log's last line again (but for its time, pid and a duration),
-    written less than LOG_REPEAT_SECS ago."""
+def _same_as_last(path, lines, now):
+    """Whether the entry `lines` (one line, or a crash with its trace lines) is the log's last
+    entry again (but for its time, pid and a duration), written less than LOG_REPEAT_SECS ago."""
     try:
         with open(path, "rb") as f:
             f.seek(0, os.SEEK_END)
-            f.seek(max(0, f.tell() - 4096))
+            f.seek(max(0, f.tell() - 4096 - sum(len(ln) + 1 for ln in lines)))
             tail = f.read().decode("utf-8", "replace")
     except OSError:
         return False
-    last = tail.rstrip("\n").rsplit("\n", 1)[-1]
-    a, b = _STAMP_RE.match(last), _STAMP_RE.match(line)
-    if not a or not b:
+    last = tail.rstrip("\n").split("\n")[-len(lines):]
+    if len(last) != len(lines):
         return False
-    key = re.compile(r" in \d+\.\d+s\b")
-    if (a.group(2), key.sub("", a.group(3))) != (b.group(2), key.sub("", b.group(3))):
-        return False
+    took = re.compile(r" in \d+\.\d+s\b")
+    for old, new in zip(last, lines, strict=True):
+        a, b = _STAMP_RE.match(old), _STAMP_RE.match(new)
+        if not a or not b or (a.group(2), took.sub("", a.group(3))) != (b.group(2), took.sub("", b.group(3))):
+            return False
     since = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(now - LOG_REPEAT_SECS))
-    return a.group(1)[:19] >= since
+    return _STAMP_RE.match(last[0]).group(1)[:19] >= since
 
 
 def log_write(lines, now=None):
     """Append finished lines to the log, all in one write(), made 0600, moving a full log to
-    beam.log.1 first. Left out when its first line repeats the last one (_same_as_last). Never
+    beam.log.1 first. Left out when it repeats the last entry (_same_as_last). Never
     fails, never prints: a log that can't be written is skipped."""
     try:
         now = time.time() if now is None else now
@@ -1431,7 +1476,7 @@ def log_write(lines, now=None):
         with contextlib.suppress(OSError):
             if path.stat().st_size >= _log_max():
                 _rotate(path)
-        if lines and _same_as_last(path, lines[0], now):
+        if lines and _same_as_last(path, lines, now):
             return
         data = "".join(line + "\n" for line in lines).encode("utf-8", "replace")
         fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
@@ -1500,19 +1545,28 @@ def _exc_name(exc):
     return t.__qualname__ if t.__module__ == "builtins" else f"{t.__module__}.{t.__qualname__}"
 
 
+def _exc_text(exc):
+    """An exception's message; one whose __str__ itself fails has none."""
+    try:
+        return str(exc)
+    except Exception:   # noqa: BLE001 - a broken __str__ mustn't hide the crash
+        return ""
+
+
 def log_traceback(tool, exc):
     """An exception a tool didn't expect: "crashed: Type: message" (the message redacted), then
-    its frames, each a "trace:" line of Beam's own words: the code file's name (never its
-    folder), the line and the function. What it was raised while handling, the same way."""
+    its frames, each a "trace:" line of code words: the code file's name (Beam's or Python's own,
+    never its folder), the line and the function. What it was raised while handling, the same
+    way. A crash again within a minute, frames and all, is left out (log_write)."""
     import traceback
     now = time.time()
-    lines = [_line(tool, "ERROR", str(exc), f"crashed: {_exc_name(exc)}", now)]
+    lines = [_line(tool, "ERROR", _exc_text(exc), f"crashed: {_exc_name(exc)}", now)]
     seen = set()
     e = exc
     while e is not None and id(e) not in seen and len(lines) < 80:
         seen.add(id(e))
         if e is not exc:
-            lines.append(_line(tool, "ERROR", str(e), f"trace: while handling {_exc_name(e)}", now))
+            lines.append(_line(tool, "ERROR", _exc_text(e), f"trace: while handling {_exc_name(e)}", now))
         for f in traceback.extract_tb(e.__traceback__)[-30:]:
             lines.append(_line(tool, "ERROR", safe=f"trace: {os.path.basename(f.filename)}:{f.lineno} in {f.name}",
                                now=now))
@@ -1551,7 +1605,7 @@ def run_logged(tool, main, *args):
         default_thread_hook(a)
     default_thread_hook = threading.excepthook
     threading.excepthook = thread_hook
-    log(tool, "DEBUG", safe=f"started: {log_args(sys.argv[1:2])}")
+    log(tool, "DEBUG", safe=f"started: {_first_word(main, sys.argv[1:2])}")
     code = 1
     try:
         r = main(*args)
@@ -1571,6 +1625,22 @@ def run_logged(tool, main, *args):
         if _CMD is not None:
             _command_line(cmd, code, start, quiet, _CMD["err"])
             _CMD = None
+
+
+_COMMON_WORDS = frozenset(("-h", "--help", "help", "--version", "--stdin", "--library"))
+
+
+def _first_word(main, args):
+    """A tool's first argument for its "started" line, when it is one of the tool's own command
+    words (its COMMANDS, ASYNC, SYNC, MEDIA_VERBS, ALIASES tables or LOG_WORDS): anything else (a
+    file, a title, a search) is "…"."""
+    if not args:
+        return "(no arguments)"
+    known = set(_COMMON_WORDS)
+    for name in ("COMMANDS", "ASYNC", "SYNC", "MEDIA_VERBS", "ALIASES", "LOG_WORDS"):
+        with contextlib.suppress(TypeError, AttributeError):
+            known.update(k for k in getattr(main, "__globals__", {}).get(name, ()) if isinstance(k, str))
+    return args[0] if args[0] in known else "…"
 
 
 def _command_line(cmd, code, start, quiet, err):
@@ -1616,11 +1686,23 @@ def log_args(args):
 _IPV4_RE = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])")
 # IPv6: 2+ groups of hex with colons and a "::" or 8 groups; never a MAC (that's six pairs)
 _IPV6_RE = re.compile(r"(?i)(?<![\w:.])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?:%[\w.-]+)?(?![\w:.])")
+# ... but a time (12:30:45) isn't one: an address has "::", a hex letter or 4+ groups
+_CLOCK_RE = re.compile(r"\d{1,2}:\d{2}(?::\d{2})?")
+
+
+def _ipv6_like(s):
+    return not _CLOCK_RE.fullmatch(s) and ("::" in s or re.search(r"(?i)[a-f]", s.split("%")[0]) or s.count(":") >= 3)
 _HOST_TLDS = ("local|lan|home|arpa|internal|localdomain|intranet|corp|box|router|domain|com|net|org|io|tv|"
               "me|co|info|app|dev|cloud|eu|us|uk|de|fr|nl|it|es|se|no|dk|fi|ch|at|be|pl|ca|au|jp|br|in")
 _HOST_RE = re.compile(rf"(?<![\w.-])[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9-]+)*\.(?:{_HOST_TLDS})"
                       r"(?![\w.-])")
-_WEB_LINE = re.compile(r"^((?:GET|POST|HEAD|PUT|DELETE|OPTIONS|PATCH) /[A-Za-z0-9/._-]{0,64} \d{3} in )")
+# What beam web answers, the paths its log lines may name (web.py: every Beam.do_X is /api/X)
+WEB_ROUTES = frozenset(("/", "/tvs", "/send", "/manifest.webmanifest", "/icon.svg", "/cast", "/api/log",
+                        *(f"/api/{a}" for a in ("app", "cast", "key", "link", "media", "power", "scene", "search",
+                                                 "sleep", "status", "type", "use", "volume", "youtube"))))
+_WEB_LINE = re.compile(r"^((?:GET|POST|HEAD|PUT|DELETE|OPTIONS|PATCH|-) (?:"
+                       + "|".join(re.escape(r) for r in sorted(WEB_ROUTES, key=len, reverse=True))
+                       + r"|\(a path\)|-) \d{3} in )")
 
 
 def _bundle_message(component, message):
@@ -1665,7 +1747,7 @@ def log_bundle(out=None, keep_ips=False):
             line = line.replace(home, "~")
         if user and len(user) > 1:
             line = re.sub(rf"(?<![\w-]){re.escape(user)}(?![\w-])", "user", line)
-        line = _IPV6_RE.sub(lambda m: alias("ipv6-")(m) if m.group(0).count(":") >= 2 and
+        line = _IPV6_RE.sub(lambda m: alias("ipv6-")(m) if _ipv6_like(m.group(0)) and
                             re.search(r"[0-9a-fA-F]", m.group(0)) else m.group(0), line)
         if not keep_ips:
             line = _IPV4_RE.sub(alias("ip"), line)
@@ -1715,7 +1797,7 @@ def print_youtube_search(query, n=15):
     if r.returncode != 0:
         # yt-dlp may quote the search ('query "..." page 1'): never shown, as a link isn't
         why = redact_links((r.stderr.strip().splitlines() or ["yt-dlp failed"])[-1])
-        raise RuntimeError(why.replace(query, "the search") if query else why)
+        raise RuntimeError(name_no_search(why, query))
     for e in json.loads(r.stdout).get("entries", []):
         if e.get("id"):
             print(json.dumps({"id": e["id"], "title": e.get("title") or "", "channel": e.get("channel") or "",

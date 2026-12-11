@@ -14,18 +14,18 @@
     {"in": "[Errno 2] No such file or directory: '/home/u/a b.mkv'", "out": "[Errno 2] No such file or directory: …"},
     {"in": "FileNotFoundError: [Errno 2] No such file or directory: \"/home/u/Bob's film.mkv\"", "out": "FileNotFoundError: [Errno 2] No such file or directory: …"},
     {"in": "Jellyfin has no file for The Secret Movie", "out": "Jellyfin has no file for …"},
-    {"in": "can't save the screenshot to /home/u/Pictures/tv.png: Permission denied", "out": "can't save the screenshot to …"},
+    {"in": "can't save the screenshot to /home/u/Pictures/tv.png: Permission denied", "out": "can't save the screenshot to …: Permission denied"},
     {"in": "unknown command or scene 'frobnicate' (beam --help, beam scenes)", "out": "unknown command or scene '…' (beam --help, beam scenes)"},
     {"in": "He said \"hello there\" twice", "out": "He said \"…\" twice"},
     {"in": "Permission denied: '/home/u/x'", "out": "Permission denied: '…'"},
     {"in": "cast \"/home/u/x y.mkv\" failed", "out": "cast \"…\" failed"},
     {"in": "Command '['ffprobe', '-v', 'error', '/home/u/My Film.mkv']' returned non-zero exit status 1.", "out": "Command '…'ffprobe', '…', '…', '…']' returned non-zero exit status 1."},
-    {"in": "can't open '/home/u/x", "out": "can't open 'a file"},
+    {"in": "can't open '/home/u/x", "out": "can't open …"},
     {"in": "ffmpeg: /home/u/My Videos/x y.mkv: Invalid data found", "out": "ffmpeg: a file: Invalid data found"},
     {"in": "Videos/x.mkv: moov atom not found", "out": "a file: moov atom not found"},
     {"in": "opening holiday.MKV failed", "out": "opening a file failed"},
     {"in": "saved to ~/Pictures/tv-1.png", "out": "saved to a file"},
-    {"in": "can't read /etc/beam/x", "out": "can't read a file"},
+    {"in": "can't read /etc/beam/x", "out": "can't read …"},
     {"in": "Bob's file /home/u/x.mkv", "out": "Bob's file a file"},
     {"in": "the folder /home/u/Vidéos/été is empty", "out": "the folder a file is empty"},
     {"in": "relative Vidéos/x and dir/", "out": "relative a file and a file"},
@@ -46,6 +46,18 @@
     {"in": "exit 1 in 0.06s: the TV doesn't answer", "out": "exit 1 in 0.06s: the TV doesn't answer"},
     {"in": "IPv6 fe80::1 stays in the log", "out": "IPv6 fe80::1 stays in the log"},
     {"in": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "out": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"},
+    {"in": "can't read The Godfather Part II.mkv: Invalid data found", "out": "can't read …: Invalid data found"},
+    {"in": "no such file: /a b/c d: and no videos in x y", "out": "no such file: …: and no videos in …"},
+    {"in": "couldn't open My Holiday Clip: busy", "out": "couldn't open …: busy"},
+    {"in": "ERROR: [youtube] dQw4w9WgXcQ: Private video", "out": "ERROR: [youtube] an id: Private video"},
+    {"in": "[youtube:tab] PLx_secret12: playlist gone", "out": "[youtube:tab] an id: playlist gone"},
+    {"in": "[Errno 2] stays", "out": "[Errno 2] stays"},
+    {"in": "see watch?v=dQw4w9WgXcQ&t=3", "out": "see watch?v=an id&t=3"},
+    {"in": "open https%3A%2F%2Fyoutu.be%2FdQw4w9WgXcQ now", "out": "open the link now"},
+    {"in": "He said “hi there” and ‘yo’ and «salut»", "out": "He said “…” and ‘…’ and «…»"},
+    {"in": "isn’t it stays", "out": "isn’t it stays"},
+    {"in": "a fake line bcd", "out": "a fake line b c d"},
+    {"in": "old film.rmvb and notes.txt and clip.DivX", "out": "old a file and a file and a file"},
     {"in": "", "out": ""}
   ]
 }

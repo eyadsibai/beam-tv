@@ -515,8 +515,13 @@ enum BeamLog {
 
     // The redactor: tvcommon.redact's rules, rule for rule (see there), held to
     // tests/redact_corpus.json as the bash, Python and Go ones are.
-    static let exts = "m3u8|m3u|mkv|mp4|m4v|m4a|mov|avi|webm|webp|wmv|wma|flv|flac|mpeg|mpg|m2ts|mts|ts|3gp|ogv|"
-        + "ogg|opus|vob|iso|mp3|aac|wav|srt|ass|ssa|vtt|sub|sup|idx|jpeg|jpg|png|gif|heic|pls|cue|part|torrent"
+    static let exts = "m3u8|m3u|mkv|mka|mp4|m4v|m4a|m2v|mov|avi|webm|webp|wmv|wma|flv|flac|f4v|mpeg|mpg|m2ts|mts|ts|"
+        + "3gp|ogv|ogg|ogm|opus|vob|iso|rmvb|divx|xvid|asf|mxf|mp3|aac|ac3|eac3|dts|ape|aiff|aif|wav|"
+        + "srt|ass|ssa|vtt|sub|sup|idx|jpeg|jpg|png|gif|heic|pls|cue|nfo|txt|pdf|zip|rar|7z|part|torrent"
+    static let control = #"[\x00-\x1f\x7f-\x9f\u2028\u2029]+"#
+    static let tail = #"(?i)(no such file or directory|no such subtitle file|no such directory|no such file|"#
+        + #"has no file for|no videos in|not a file|not a video|screenshot to|can't read|cannot read|couldn't read|"#
+        + #"can't open|cannot open|couldn't open|can't play|couldn't play)(:? )"#
     static let textMax = 500
 
     /// Every match of `pattern` in `s`, left to right, replaced by what `f` makes of it
@@ -551,18 +556,29 @@ enum BeamLog {
     /// MAC, key or token left in it, on one line, cut short.
     static func redact(_ text: String) -> String {
         var t = String(String.UnicodeScalarView(text.unicodeScalars.prefix(4000)))
-        t = sub(t, #"[\x00-\x1f\x7f]+"#, " ")
-        var tailDone = false
-        t = sub(t, #"(?i)(no such file or directory|no such subtitle file|no such directory|no such file|has no file for|no videos in|not a file|not a video|screenshot to)(:? )(.+)"#) { m, ns in
-            if tailDone { return ns.substring(with: m.range) }
-            tailDone = true
-            return ns.substring(with: m.range(at: 1)) + ns.substring(with: m.range(at: 2)) + "…"
+        t = sub(t, control, " ")
+        // After each word that names a file, the text up to ": " (or the end) is "…"
+        if let re = try? NSRegularExpression(pattern: tail) {
+            var out = ""
+            while true {
+                let ns = t as NSString
+                guard let m = re.firstMatch(in: t, range: NSRange(location: 0, length: ns.length)),
+                      m.range.location + m.range.length < ns.length else { break }
+                let end = m.range.location + m.range.length
+                out += ns.substring(to: end) + "…"
+                let after = ns.substring(from: end) as NSString
+                let i = after.range(of: ": ")
+                t = i.location == NSNotFound ? "" : after.substring(from: i.location)
+            }
+            t = out + t
         }
-        t = sub(t, #"(?<![A-Za-z0-9])(?:'[^']*'|"[^"]*")"#) { m, ns in
-            let q = ns.substring(with: NSRange(location: m.range.location, length: 1))
-            return q + "…" + q
+        t = sub(t, #"(\[[^\] ]+\] )[^ :]+:"#) { m, ns in ns.substring(with: m.range(at: 1)) + "an id:" }
+        t = sub(t, #"(?<![A-Za-z0-9])(?:'[^']*'|"[^"]*"|“[^”]*”|‘[^’]*’|«[^»]*»)"#) { m, ns in
+            let q = ns.substring(with: m.range)
+            return String(q.unicodeScalars.first!) + "…" + String(q.unicodeScalars.last!)
         }
-        t = sub(t, #"[A-Za-z][A-Za-z0-9+.-]*://[^ ]+"#, "the link")
+        t = sub(t, #"[A-Za-z][A-Za-z0-9+.-]*(?:://|%3[Aa]%2[Ff]%2[Ff])[^ ]+"#, "the link")
+        t = sub(t, #"([?&])[vV]=[A-Za-z0-9_-]{6,}"#) { m, ns in ns.substring(with: m.range(at: 1)) + "v=an id" }
         t = sub(t, #"(?i)(?:~/|/|[^ '"/]+/)[^'"]*\.(?:"# + exts + ")", "a file")
         t = sub(t, #"(?i)[^ '"/():,]+\.(?:"# + exts + ")", "a file")
         t = sub(t, #"[^ '"/]*/[^ '"]+|[^ '"/]+/"#, "a file")
@@ -583,7 +599,7 @@ enum BeamLog {
 
     /// Beam's own words for a line (a command's words), on one line, cut short
     static func clean(_ text: String) -> String {
-        cut(trimSpaces(sub(text, #"[\x00-\x1f\x7f]+"#, " ")))
+        cut(trimSpaces(sub(text, control, " ")))
     }
 
     private static let lock = NSLock()
@@ -599,7 +615,13 @@ enum BeamLog {
         if mkdir(lockDir, 0o700) != 0 {
             let made = (try? FileManager.default.attributesOfItem(atPath: lockDir))?[.modificationDate] as? Date
             guard let made, Date().timeIntervalSince(made) > 10 else { return }
-            rmdir(lockDir)
+            // Renamed aside (one writer gets it), looked at again there (one just taken goes
+            // back) and broken (tvcommon._rotate)
+            let aside = lockDir + ".\(getpid())"
+            guard rename(lockDir, aside) == 0 else { return }
+            let again = (try? FileManager.default.attributesOfItem(atPath: aside))?[.modificationDate] as? Date
+            guard let again, Date().timeIntervalSince(again) > 10 else { _ = rename(aside, lockDir); return }
+            rmdir(aside)
             guard mkdir(lockDir, 0o700) == 0 else { return }
         }
         defer { rmdir(lockDir) }

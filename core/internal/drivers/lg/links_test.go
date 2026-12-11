@@ -82,3 +82,13 @@ func TestReadStdinLine(t *testing.T) {
 		}
 	}
 }
+
+func TestAFailedSearchNeverNamesTheSearch(t *testing.T) {
+	got := nameNoSearch("ERROR: no results for CATS  and Dogs at cats%20and%20dogs or cats+and+dogs $1", "cats and dogs")
+	if got != "ERROR: no results for the search at the search or the search $1" {
+		t.Fatal(got)
+	}
+	if got := nameNoSearch("yt-dlp failed", " "); got != "yt-dlp failed" {
+		t.Fatal(got)
+	}
+}

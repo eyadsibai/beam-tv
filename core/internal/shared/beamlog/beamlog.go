@@ -41,22 +41,26 @@ func Path() string {
 
 // The redactor's rules, in order: tvcommon.redact's, rule for rule (see there), held to
 // tests/redact_corpus.json as the bash, Python and Swift ones are.
-const exts = "m3u8|m3u|mkv|mp4|m4v|m4a|mov|avi|webm|webp|wmv|wma|flv|flac|mpeg|mpg|m2ts|mts|ts|3gp|ogv|" +
-	"ogg|opus|vob|iso|mp3|aac|wav|srt|ass|ssa|vtt|sub|sup|idx|jpeg|jpg|png|gif|heic|pls|cue|part|torrent"
+const exts = "m3u8|m3u|mkv|mka|mp4|m4v|m4a|m2v|mov|avi|webm|webp|wmv|wma|flv|flac|f4v|mpeg|mpg|m2ts|mts|ts|" +
+	"3gp|ogv|ogg|ogm|opus|vob|iso|rmvb|divx|xvid|asf|mxf|mp3|aac|ac3|eac3|dts|ape|aiff|aif|wav|" +
+	"srt|ass|ssa|vtt|sub|sup|idx|jpeg|jpg|png|gif|heic|pls|cue|nfo|txt|pdf|zip|rar|7z|part|torrent"
 
 var (
-	controlRe = regexp.MustCompile(`[\x00-\x1f\x7f]+`)
+	controlRe = regexp.MustCompile(`[\x00-\x1f\x7f-\x{9f}\x{2028}\x{2029}]+`)
 	tailRe    = regexp.MustCompile(`(?i)(no such file or directory|no such subtitle file|no such directory|no such file|` +
-		`has no file for|no videos in|not a file|not a video|screenshot to)(:? )(.+)`)
-	quotedRe  = regexp.MustCompile(`(^|[^A-Za-z0-9])('[^']*'|"[^"]*")`)
-	linkRe    = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^ ]+`)
-	pathExtRe = regexp.MustCompile(`(?i)(?:~/|/|[^ '"/]+/)[^'"]*\.(?:` + exts + `)`)
-	fileExtRe = regexp.MustCompile(`(?i)[^ '"/():,]+\.(?:` + exts + `)`)
-	pathRe    = regexp.MustCompile(`[^ '"/]*/[^ '"]+|[^ '"/]+/`)
-	macRe     = regexp.MustCompile(`[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}`)
-	keyRe     = regexp.MustCompile(`[A-Za-z0-9_-]{20,}`)
-	hexRe     = regexp.MustCompile(`[0-9A-Fa-f]{12,}`)
-	digitsRe  = regexp.MustCompile(`^[0-9]+$`)
+		`has no file for|no videos in|not a file|not a video|screenshot to|can't read|cannot read|couldn't read|` +
+		`can't open|cannot open|couldn't open|can't play|couldn't play)(:? )`)
+	extractorRe = regexp.MustCompile(`(\[[^\] ]+\] )[^ :]+:`)
+	quotedRe    = regexp.MustCompile(`(^|[^A-Za-z0-9])('[^']*'|"[^"]*"|“[^”]*”|‘[^’]*’|«[^»]*»)`)
+	linkRe      = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*(?:://|%3[Aa]%2[Ff]%2[Ff])[^ ]+`)
+	videoIDRe   = regexp.MustCompile(`([?&])[vV]=[A-Za-z0-9_-]{6,}`)
+	pathExtRe   = regexp.MustCompile(`(?i)(?:~/|/|[^ '"/]+/)[^'"]*\.(?:` + exts + `)`)
+	fileExtRe   = regexp.MustCompile(`(?i)[^ '"/():,]+\.(?:` + exts + `)`)
+	pathRe      = regexp.MustCompile(`[^ '"/]*/[^ '"]+|[^ '"/]+/`)
+	macRe       = regexp.MustCompile(`[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}`)
+	keyRe       = regexp.MustCompile(`[A-Za-z0-9_-]{20,}`)
+	hexRe       = regexp.MustCompile(`[0-9A-Fa-f]{12,}`)
+	digitsRe    = regexp.MustCompile(`^[0-9]+$`)
 )
 
 // Redact is free text (an error, a tool's stderr) for the log: no file, path, link, quoted
@@ -66,9 +70,23 @@ func Redact(s string) string {
 		s = string(r[:inputMax])
 	}
 	s = controlRe.ReplaceAllString(s, " ")
-	if m := tailRe.FindStringSubmatchIndex(s); m != nil {
-		s = s[:m[0]] + s[m[2]:m[3]] + s[m[4]:m[5]] + "…"
+	// After each word that names a file, the text up to ": " (or the end) is "…"
+	var tails strings.Builder
+	for {
+		m := tailRe.FindStringIndex(s)
+		if m == nil || m[1] == len(s) {
+			break
+		}
+		tails.WriteString(s[:m[1]] + "…")
+		s = s[m[1]:]
+		if i := strings.Index(s, ": "); i >= 0 {
+			s = s[i:]
+		} else {
+			s = ""
+		}
 	}
+	s = tails.String() + s
+	s = extractorRe.ReplaceAllString(s, "${1}an id:")
 	// Quoted text: the quote mustn't follow a letter or digit (RE2 has no look-behind, so
 	// the match carries that character, and the scan goes on after it)
 	var out strings.Builder
@@ -77,12 +95,13 @@ func Redact(s string) string {
 		if m == nil {
 			break
 		}
-		q := s[m[4] : m[4]+1]
-		out.WriteString(s[:m[3]] + q + "…" + q)
+		q := []rune(s[m[4]:m[5]])
+		out.WriteString(s[:m[3]] + string(q[0]) + "…" + string(q[len(q)-1]))
 		s = s[m[1]:]
 	}
 	s = out.String() + s
 	s = linkRe.ReplaceAllString(s, "the link")
+	s = videoIDRe.ReplaceAllString(s, "${1}v=an id")
 	s = pathExtRe.ReplaceAllString(s, "a file")
 	s = fileExtRe.ReplaceAllString(s, "a file")
 	s = pathRe.ReplaceAllString(s, "a file")
@@ -142,7 +161,17 @@ func rotate(path string) {
 		if err != nil || time.Since(st.ModTime()) <= 10*time.Second {
 			return
 		}
-		os.Remove(lock)
+		// A stale lock is renamed aside (one writer gets it), looked at again there (one
+		// just taken goes back) and broken (tvcommon._rotate)
+		aside := fmt.Sprintf("%s.%d", lock, os.Getpid())
+		if os.Rename(lock, aside) != nil {
+			return
+		}
+		if st, err := os.Stat(aside); err != nil || time.Since(st.ModTime()) <= 10*time.Second {
+			os.Rename(aside, lock)
+			return
+		}
+		os.Remove(aside)
 		if os.Mkdir(lock, 0o700) != nil {
 			return
 		}
@@ -156,9 +185,9 @@ func rotate(path string) {
 var lineRe = regexp.MustCompile(`^(\S+) (\S+ \S+) \[\d+\] (.*)$`)
 var tookRe = regexp.MustCompile(` in \d+\.\d+s`)
 
-// sameAsLast says whether line is the log's last line again, but for its time, pid and a
+// sameAsLast says whether the entry (its lines) is the log's last entry again, but for time, pid and a
 // duration, written less than a minute ago (tvcommon._same_as_last).
-func sameAsLast(path, line string, now time.Time) bool {
+func sameAsLast(path string, lines []string, now time.Time) bool {
 	f, err := os.Open(path)
 	if err != nil {
 		return false
@@ -168,24 +197,34 @@ func sameAsLast(path, line string, now time.Time) bool {
 	if err != nil {
 		return false
 	}
-	off := st.Size() - 4096
+	want := int64(4096)
+	for _, l := range lines {
+		want += int64(len(l)) + 1
+	}
+	off := st.Size() - want
 	if off < 0 {
 		off = 0
 	}
 	buf := make([]byte, st.Size()-off)
 	n, _ := f.ReadAt(buf, off)
-	tail := strings.TrimRight(string(buf[:n]), "\n")
-	last := tail[strings.LastIndex(tail, "\n")+1:]
-	a, b := lineRe.FindStringSubmatch(last), lineRe.FindStringSubmatch(line)
-	if a == nil || b == nil || a[2] != b[2] || tookRe.ReplaceAllString(a[3], "") != tookRe.ReplaceAllString(b[3], "") {
+	all := strings.Split(strings.TrimRight(string(buf[:n]), "\n"), "\n")
+	if len(all) < len(lines) {
 		return false
 	}
+	last := all[len(all)-len(lines):]
+	for i, line := range lines {
+		a, b := lineRe.FindStringSubmatch(last[i]), lineRe.FindStringSubmatch(line)
+		if a == nil || b == nil || a[2] != b[2] || tookRe.ReplaceAllString(a[3], "") != tookRe.ReplaceAllString(b[3], "") {
+			return false
+		}
+	}
+	first := lineRe.FindStringSubmatch(last[0])
 	since := now.Add(-repeatSecs * time.Second).Format("2006-01-02T15:04:05")
-	return len(a[1]) >= 19 && a[1][:19] >= since
+	return len(first[1]) >= 19 && first[1][:19] >= since
 }
 
 // Write appends finished lines to the log in one write, made 0600, moving a full log to
-// beam.log.1 first; left out when its first line repeats the last one. It never fails: a log
+// beam.log.1 first; left out when it repeats the last entry (all its lines). It never fails: a log
 // that can't be written is skipped.
 func Write(lines ...string) {
 	path := Path()
@@ -195,7 +234,7 @@ func Write(lines ...string) {
 	if st, err := os.Stat(path); err == nil && st.Size() >= logMax() {
 		rotate(path)
 	}
-	if len(lines) > 0 && sameAsLast(path, lines[0], time.Now()) {
+	if len(lines) > 0 && sameAsLast(path, lines, time.Now()) {
 		return
 	}
 	var b bytes.Buffer
