@@ -217,7 +217,12 @@ func cmdPeek(tv *TV, args []string) error {
 	go func() { viewer.Wait(); close(exited) }()
 	stop := func() {
 		viewer.Process.Signal(sigterm)
-		<-exited
+		select { // a few seconds to go, as asked; then it's killed
+		case <-exited:
+		case <-time.After(5 * time.Second):
+			viewer.Process.Kill()
+			<-exited
+		}
 		os.RemoveAll(tmp)
 	}
 	forget := atInterrupt(stop)

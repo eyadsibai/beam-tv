@@ -515,6 +515,16 @@ class HandedBack(BeamTestCase):
                 self.same_both_ways(*args)
         self.assertEqual(self.sim.state()["volume"], 12)
 
+    def test_a_speaker_the_config_picks(self):
+        # BEAM_SPEAKER in the config, with none linked to the TV: volume goes to it
+        self.home.tvs(("living", f"lg {self.sim.host}"))
+        with self.home.config.open("a") as f:
+            f.write('BEAM_SPEAKER_den="heos 127.0.0.9"\nBEAM_SPEAKER=den\n')
+        for args in (("vol",), ("mute",), ("status",)):
+            with self.subTest(args=args):
+                self.same_both_ways(*args)
+        self.assertEqual((self.sim.state()["volume"], self.sim.state()["muted"]), (12, False))
+
     def test_the_sleep_timer_and_the_rest(self):
         for args in (("off", "--cancel"), ("tv", "off", "--cancel"), ("tv", "foreground"), ("help",), ("nope", "x")):
             with self.subTest(args=args):

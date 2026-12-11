@@ -39,13 +39,19 @@ func (e HandshakeError) Error() string {
 	return "server rejected WebSocket connection: HTTP " + e.status
 }
 
+// maxMessage is the most a message (or a frame) may be: far more than a TV sends.
+const maxMessage = 256 << 20
+
 // TLSConfig is for the TV: no certificate check, and the TLS 1.2 cipher suites OpenSSL
-// takes by default (Go leaves out RSA key exchange unless asked; older TVs need it).
+// takes by default: Go's secure ones, and RSA key exchange with AES, which Go leaves out
+// unless asked and older TVs need. ECDHE comes first, so a TV that has it uses it.
 func TLSConfig(host string) *tls.Config {
 	var suites []uint16
 	for _, s := range tls.CipherSuites() {
 		suites = append(suites, s.ID)
 	}
+	suites = append(suites, tls.TLS_RSA_WITH_AES_128_GCM_SHA256, tls.TLS_RSA_WITH_AES_256_GCM_SHA384,
+		tls.TLS_RSA_WITH_AES_128_CBC_SHA, tls.TLS_RSA_WITH_AES_256_CBC_SHA)
 	cfg := &tls.Config{InsecureSkipVerify: true, CipherSuites: suites} //nolint:gosec // TVs' certificates are self-signed
 	if net.ParseIP(host) == nil {
 		cfg.ServerName = host
@@ -235,6 +241,9 @@ func (c *Conn) Recv() (string, error) {
 			}
 			return "", CloseError{code, reason}
 		}
+		if len(msg)+len(payload) > maxMessage { // a message in pieces is held to a frame's limit too
+			return "", fmt.Errorf("message too big (over %d bytes)", maxMessage)
+		}
 		msg = append(msg, payload...)
 		if fin {
 			return string(msg), nil
@@ -265,7 +274,7 @@ func (c *Conn) readFrame() (op byte, fin bool, payload []byte, err error) {
 		}
 		n = binary.BigEndian.Uint64(b[:])
 	}
-	if n > 256<<20 {
+	if n > maxMessage {
 		err = errors.New("message too big")
 		return
 	}

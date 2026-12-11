@@ -218,7 +218,16 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if err != nil {
 		return b.declined()
 	}
-	spk, err := config.ResolveSpeaker(b.wantSp, tv, s, false)
+	// With no -s and none in the environment, the bash beam's resolution sees the speaker
+	// the config (or the learned file) names, as it has sourced them by then
+	wantSp := b.wantSp
+	if wantSp == "" {
+		wantSp = s.Value("BEAM_SPEAKER")
+	}
+	if wantSp == "" {
+		wantSp = s.Value("BEAM_SONOS")
+	}
+	spk, err := config.ResolveSpeaker(wantSp, tv, s, false)
 	if err != nil {
 		return b.declined()
 	}
