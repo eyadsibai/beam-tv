@@ -25,13 +25,17 @@ const (
 	OpPong  = 0xA
 )
 
-// Server is the test server. Stall is how many handshakes to take and never answer.
+// Server is the test server. Stall is how many handshakes to take and never answer. Deaf
+// answers the handshake and then reads nothing more, as a TV that has stopped listening:
+// once the socket's buffers fill, the client's writes block.
 type Server struct {
 	*httptest.Server
 	mu     sync.Mutex
 	got    []string
 	onText func(c *Conn, text string)
 	Stall  int
+	Deaf   bool
+	quit   chan struct{}
 }
 
 // Conn is the server's end of one connection.
@@ -123,6 +127,10 @@ func (s *Server) handler() http.Handler {
 		sum := sha1.Sum([]byte(r.Header.Get("Sec-WebSocket-Key") + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
 		conn.Write([]byte("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
 			"Sec-WebSocket-Accept: " + base64.StdEncoding.EncodeToString(sum[:]) + "\r\n\r\n"))
+		if s.Deaf {
+			<-s.quit // until the test ends
+			return
+		}
 		c := &Conn{conn: conn}
 		for {
 			op, payload, err := readFrame(brw.Reader)
@@ -151,17 +159,23 @@ func (s *Server) handler() http.Handler {
 
 // New starts a plain (ws://) server, closed when the test ends.
 func New(t testing.TB, onText func(c *Conn, text string)) *Server {
-	s := &Server{onText: onText}
+	s := &Server{onText: onText, quit: make(chan struct{})}
 	s.Server = httptest.NewServer(s.handler())
-	t.Cleanup(s.Close)
+	t.Cleanup(func() {
+		close(s.quit)
+		s.Close()
+	})
 	return s
 }
 
 // NewTLS starts a wss:// server, closed when the test ends.
 func NewTLS(t testing.TB, onText func(c *Conn, text string)) *Server {
-	s := &Server{onText: onText}
+	s := &Server{onText: onText, quit: make(chan struct{})}
 	s.Server = httptest.NewTLSServer(s.handler())
-	t.Cleanup(s.Close)
+	t.Cleanup(func() {
+		close(s.quit)
+		s.Close()
+	})
 	return s
 }
 

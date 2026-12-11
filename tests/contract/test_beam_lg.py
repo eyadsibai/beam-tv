@@ -788,12 +788,12 @@ print(json.dumps({{"entries": [{{"id": "aaaaaaaaaaa", "title": "Rain", "channel"
         self.assertTrue(p.stderr.startswith(warn), p.stderr)
 
     def test_a_scene_called_like_a_coming_command_is_warned_about(self):
-        self.scene("remote", "vol 20\n")
+        self.scene("notify", "vol 20\n")
         p = self.yt("scenes")
-        self.assertEqual((p.returncode, p.stdout), (0, b"remote\n"))
-        self.assertIn(b"the scene 'remote' has the name of a coming beam command, which will run instead of it; "
+        self.assertEqual((p.returncode, p.stdout), (0, b"notify\n"))
+        self.assertIn(b"the scene 'notify' has the name of a coming beam command, which will run instead of it; "
                       b"rename it: mv ", p.stderr)
-        self.assertTrue(p.stderr.rstrip().endswith(b"/remote-scene"), p.stderr)
+        self.assertTrue(p.stderr.rstrip().endswith(b"/notify-scene"), p.stderr)
 
 
 class HandedBack(BeamTestCase):

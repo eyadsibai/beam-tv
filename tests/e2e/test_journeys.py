@@ -35,11 +35,7 @@ BROWSER = "com.webos.app.browser"
 
 
 def setUpModule():
-    e2e.session()
-
-
-def tearDownModule():
-    e2e.end_session()
+    e2e.session()   # shared with test_speaker_journeys.py; ended (and a real TV put back) at exit
 
 
 _video = None
@@ -195,7 +191,14 @@ class Journeys:
         p = self.ok("status")
         self.assertIn("power:   Active", p.stdout)
 
+    def no_power_with_a_real_speaker(self):
+        """With BEAM_E2E_SPEAKER, the TV is never turned off or woken: over HDMI-CEC that
+        reaches a soundbar on its eARC too (its source, its music, its standby)."""
+        if self.real and self.tv.speaker_name:
+            self.skipTest("real-Sonos mode: turning the TV off and waking it would reach the soundbar over HDMI-CEC")
+
     def test_power_off_then_status_and_pipe_say_off(self):
+        self.no_power_with_a_real_speaker()
         if self.real and not self.tv.info["mac"]:
             self.skipTest("the TV's MAC isn't saved, so it couldn't be woken again")
         self.turn_off_and_see_it_off()
@@ -220,6 +223,7 @@ class Journeys:
         if not self.real and not NETNS:
             self.skipTest("Wake-on-LAN is a broadcast: on the simulator it runs only inside tests/e2e/run's "
                           "network namespace, where it can't reach a real network")
+        self.no_power_with_a_real_speaker()
         if self.real and not self.tv.info["mac"]:
             self.skipTest("the TV's MAC isn't saved, so it can't be woken")
         self.turn_off_and_see_it_off()

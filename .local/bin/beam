@@ -34,6 +34,10 @@
 #   beam vol [N|up|down]        volume: the TV's own, or the speaker linked to it
 #                               (Sonos, Denon/Marantz HEOS or Yamaha MusicCast)
 #   beam mute | unmute
+#   beam remote                 a remote in this terminal: arrows, OK, back, home, volume,
+#                               typing where the TV takes it, and on LG its pointer (q quits)
+#   beam pipe                   one connection driven from stdin, for the bar widget: keys,
+#                               pointer and text in, what changes on the TV out as JSON lines
 #   beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
 #                               (--stdin: one a line on stdin, kept out of the process list)
 #   beam cast pause|resume|toggle|next|prev|jump <n>|restart|stop|status|quit|...
@@ -94,12 +98,12 @@ fi
 
 # beam's own commands: a word that's one of these never names a TV (beam <tv> <command>)
 is_command() {
-  [[ $1 == @(|-h|--help|help|setup|discover|tvs|speakers|scenes|use|link|forget|status|tv|on|off|apps|sonos|vol|volume|mute|unmute|cast|seek|videos|library|gui|screen|headless|devmode|wait-tv|firewall|mpris|menu|web|doctor|mcp|youtube) ]]
+  [[ $1 == @(|-h|--help|help|setup|discover|tvs|speakers|scenes|use|link|forget|status|tv|on|off|apps|sonos|vol|volume|mute|unmute|pipe|remote|cast|seek|videos|library|gui|screen|headless|devmode|wait-tv|firewall|mpris|menu|web|doctor|mcp|youtube) ]]
 }
 SELF="$(readlink -f "$0")"
 SHARE="${SELF%/*}/../share/beam"
 # The Go beam (beam-core, built beside this file) does the commands it has, for now
-# status, on, off, vol, mute and unmute on an LG TV, and hands the rest back with
+# status, on, off, vol, mute, unmute, pipe and remote on an LG TV, and hands the rest back with
 # BEAM_CORE_DECLINED set. BEAM_NO_CORE=1 keeps everything here.
 if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
   unset BEAM_CORE_DECLINED
@@ -114,7 +118,7 @@ elif [[ -z ${BEAM_NO_CORE:-} && -x ${SELF%/*}/beam-core && ! $SELF -nt ${SELF%/*
       esac
     done
     case "${1:-}" in
-      status|on|off|vol|volume|mute|unmute) return 0 ;;
+      status|on|off|vol|volume|mute|unmute|pipe|remote) return 0 ;;
       tv) [[ ${2:-} == @(on|off) ]] ;;
       *) (($# > 1)) && ! is_command "$1" ;;
     esac
@@ -174,7 +178,7 @@ set +a
 if [[ -n $want_sonos ]]; then export BEAM_SPEAKER="$want_sonos" BEAM_SONOS="$want_sonos"; fi
 # Words that are beam commands, or are on their way to being (tvcommon.COMMAND_WORDS and
 # SOON_COMMAND_WORDS have them too): a scene called one of them can't be run by its name.
-soon_command() { [[ $1 == @(app|close|input|key|notify|pipe|remote) ]]; }
+soon_command() { [[ $1 == @(app|close|input|key|notify) ]]; }
 scene_clash() { # scene_clash <name>: say so on stderr when a scene's name is a command word
   local name=$1 mv
   mv="rename it: mv $(printf '%q' "$BEAM_DIR/scenes/$name") $(printf '%q' "$BEAM_DIR/scenes/$name-scene")"
@@ -1010,7 +1014,9 @@ main() {
              "$PYTHON" -B "$SHARE/sleep.py" status | sed -n "s/^$BEAM_TV turns off in /sleep:   off in /p" || true
              if [[ -n $SONOS && $SPEAKER_KIND == sonos ]]; then
                spk="$(sonos_cmd status 2>/dev/null || true)"
-               printf 'sonos:   volume %s, %s\n' "$(sed -n 's/^volume //p' <<<"$spk" | grep . || echo '?')" \
+               # muted, it says so, as for the other kinds of speaker below
+               printf 'sonos:   volume %s%s, %s\n' "$(sed -n 's/^volume //p' <<<"$spk" | grep . || echo '?')" \
+                 "$(grep -qx 'mute on' <<<"$spk" && echo ', muted')" \
                  "$(sed -n 's/^playback //p' <<<"$spk" | grep . || echo '?')"
              elif [[ -n $SONOS && $SPEAKER_KIND != sonos ]]; then
                local st
@@ -1046,6 +1052,7 @@ main() {
       esac ;;
     mute)    if [[ -z $SONOS ]]; then "$TV" mute; return; fi; require_speaker; speaker mute on ;;
     unmute)  if [[ -z $SONOS ]]; then "$TV" unmute; return; fi; require_speaker; speaker mute off ;;
+    pipe|remote) "$TV" "$cmd" "$@" ;;
     cast)    cast_cmd "$@" ;;
     seek)    [[ $# -eq 1 ]] || die "usage: beam seek <secs|H:MM:SS>"
              cast seek "$1" ;;

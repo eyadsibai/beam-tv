@@ -97,10 +97,10 @@ def speaker_address(want):
 # name, since the command wins. SOON_COMMAND_WORDS are on their way to being commands.
 COMMAND_WORDS = frozenset({
     "-h", "--help", "help", "setup", "discover", "tvs", "speakers", "scenes", "use", "link", "forget", "status",
-    "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute", "cast", "seek", "videos", "library",
+    "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute", "pipe", "remote", "cast", "seek", "videos", "library",
     "gui", "screen", "headless", "devmode", "wait-tv", "firewall", "mpris", "menu", "web", "doctor", "mcp",
     "youtube"})
-SOON_COMMAND_WORDS = frozenset({"app", "close", "input", "key", "notify", "pipe", "remote"})
+SOON_COMMAND_WORDS = frozenset({"app", "close", "input", "key", "notify"})
 
 
 def config_dir():
