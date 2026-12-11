@@ -1,0 +1,413 @@
+// Package beamlog writes Beam's log, ~/.local/state/beam/beam.log, in the one format the
+// bash beam (log) and the Python tools (tvcommon.log) write too:
+//
+//	2026-12-11T15:48:11.120+0300 beam-core INFO [4242] vol: exit 0 in 0.31s
+//
+// `beam logs` shows it. Links, searches, files, quoted text, keys, MACs and what came on stdin
+// are never in it: a command is named by beam's own words only, and free text goes through
+// Redact, which has the same rules as the bash, Python and Swift redactors.
+package beamlog
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Max is the size past which the log moves to beam.log.1 (one kept) and starts again. A var
+// for tests; BEAM_LOG_MAX overrides it too, as in the bash beam and tvcommon.
+var Max int64 = 1024 * 1024
+
+const textMax = 500   // characters of a message kept
+const inputMax = 4000 // characters of free text looked at
+const repeatSecs = 60 // the same line again within this is left out
+
+// Path is the log: $XDG_STATE_HOME/beam/beam.log (~/.local/state when it isn't set).
+func Path() string {
+	base := os.Getenv("XDG_STATE_HOME")
+	if base == "" {
+		home, _ := os.UserHomeDir()
+		base = filepath.Join(home, ".local", "state")
+	}
+	return filepath.Join(base, "beam", "beam.log")
+}
+
+// The redactor's rules, in order: tvcommon.redact's, rule for rule (see there), held to
+// tests/redact_corpus.json as the bash, Python and Swift ones are.
+const exts = "m3u8|m3u|mkv|mka|mp4|m4v|m4a|m2v|mov|avi|webm|webp|wmv|wma|flv|flac|f4v|mpeg|mpg|m2ts|mts|ts|" +
+	"3gp|ogv|ogg|ogm|opus|vob|iso|rmvb|divx|xvid|asf|mxf|mp3|aac|ac3|eac3|dts|ape|aiff|aif|wav|" +
+	"srt|ass|ssa|vtt|sub|sup|idx|jpeg|jpg|png|gif|heic|pls|cue|nfo|txt|pdf|zip|rar|7z|part|torrent"
+
+var (
+	controlRe = regexp.MustCompile(`[\x00-\x1f\x7f-\x{9f}\x{2028}\x{2029}]+`)
+	tailRe    = regexp.MustCompile(`(?i)(no such file or directory|no such subtitle file|no such directory|no such file|` +
+		`has no file for|no videos in|not a file|not a video|screenshot to|can't read|cannot read|couldn't read|` +
+		`can't open|cannot open|couldn't open|can't play|couldn't play)(:? )`)
+	extractorRe = regexp.MustCompile(`(\[[^\] ]+\] )[^ :]+:`)
+	quotedRe    = regexp.MustCompile(`(^|[^A-Za-z0-9])('[^']*'|"[^"]*"|“[^”]*”|‘[^’]*’|«[^»]*»)`)
+	linkRe      = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*(?:://|%3[Aa]%2[Ff]%2[Ff])[^ ]+`)
+	videoIDRe   = regexp.MustCompile(`([?&])[vV]=[A-Za-z0-9_-]{6,}`)
+	pathExtRe   = regexp.MustCompile(`(?i)(?:~/|/|[^ '"/]+/)[^'"]*\.(?:` + exts + `)`)
+	fileExtRe   = regexp.MustCompile(`(?i)[^ '"/():,]+\.(?:` + exts + `)`)
+	pathRe      = regexp.MustCompile(`[^ '"/]*/[^ '"]+|[^ '"/]+/`)
+	macRe       = regexp.MustCompile(`[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}`)
+	keyRe       = regexp.MustCompile(`[A-Za-z0-9_-]{20,}`)
+	hexRe       = regexp.MustCompile(`[0-9A-Fa-f]{12,}`)
+	digitsRe    = regexp.MustCompile(`^[0-9]+$`)
+)
+
+// Redact is free text (an error, a tool's stderr) for the log: no file, path, link, quoted
+// text, MAC, key or token left in it, on one line, cut short.
+func Redact(s string) string {
+	if r := []rune(s); len(r) > inputMax {
+		s = string(r[:inputMax])
+	}
+	s = controlRe.ReplaceAllString(s, " ")
+	// After each word that names a file, the text up to ": " (or the end) is "…"
+	var tails strings.Builder
+	for {
+		m := tailRe.FindStringIndex(s)
+		if m == nil || m[1] == len(s) {
+			break
+		}
+		tails.WriteString(s[:m[1]] + "…")
+		s = s[m[1]:]
+		if i := strings.Index(s, ": "); i >= 0 {
+			s = s[i:]
+		} else {
+			s = ""
+		}
+	}
+	s = tails.String() + s
+	s = extractorRe.ReplaceAllString(s, "${1}an id:")
+	// Quoted text: the quote mustn't follow a letter or digit (RE2 has no look-behind, so
+	// the match carries that character, and the scan goes on after it)
+	var out strings.Builder
+	for {
+		m := quotedRe.FindStringSubmatchIndex(s)
+		if m == nil {
+			break
+		}
+		q := []rune(s[m[4]:m[5]])
+		out.WriteString(s[:m[3]] + string(q[0]) + "…" + string(q[len(q)-1]))
+		s = s[m[1]:]
+	}
+	s = out.String() + s
+	s = linkRe.ReplaceAllString(s, "the link")
+	s = videoIDRe.ReplaceAllString(s, "${1}v=an id")
+	s = pathExtRe.ReplaceAllString(s, "a file")
+	s = fileExtRe.ReplaceAllString(s, "a file")
+	s = pathRe.ReplaceAllString(s, "a file")
+	s = macRe.ReplaceAllString(s, "the MAC")
+	s = keyRe.ReplaceAllStringFunc(s, func(k string) string {
+		kinds := 0
+		for _, class := range []string{"abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0123456789"} {
+			if strings.ContainsAny(k, class) {
+				kinds++
+			}
+		}
+		if kinds >= 2 {
+			return "a key"
+		}
+		return k
+	})
+	s = hexRe.ReplaceAllStringFunc(s, func(h string) string {
+		switch {
+		case digitsRe.MatchString(h):
+			return h
+		case len(h) == 12:
+			return "the MAC"
+		}
+		return "a key"
+	})
+	return cut(strings.Trim(s, " "))
+}
+
+func cut(s string) string {
+	if r := []rune(s); len(r) > textMax {
+		return string(r[:textMax]) + "…"
+	}
+	return s
+}
+
+// Clean is Beam's own words for a line (a command's verb), on one line, cut short.
+func Clean(s string) string {
+	return cut(strings.Trim(controlRe.ReplaceAllString(s, " "), " "))
+}
+
+// Text is Redact, for what called it before.
+func Text(s string) string { return Redact(s) }
+
+func logMax() int64 {
+	if v, err := strconv.ParseInt(os.Getenv("BEAM_LOG_MAX"), 10, 64); err == nil && v > 0 {
+		return v
+	}
+	return Max
+}
+
+// rotate moves a full log to beam.log.1 under the lock every writer takes, beam.log.lock (a
+// folder: see tvcommon._rotate), looking at the size again under it.
+func rotate(path string) {
+	lock := path + ".lock"
+	// Ones set aside by a writer that died there, a minute ago or more
+	if old, err := filepath.Glob(lock + ".*"); err == nil {
+		for _, o := range old {
+			if st, err := os.Stat(o); err == nil && st.IsDir() && time.Since(st.ModTime()) > time.Minute {
+				os.Remove(o)
+			}
+		}
+	}
+	if err := os.Mkdir(lock, 0o700); err != nil {
+		st, err := os.Stat(lock)
+		if err != nil || time.Since(st.ModTime()) <= 10*time.Second {
+			return
+		}
+		// A stale lock is renamed aside (one writer gets it), looked at again there (one
+		// just taken goes back) and broken (tvcommon._rotate)
+		aside := fmt.Sprintf("%s.%d", lock, os.Getpid())
+		if os.Rename(lock, aside) != nil {
+			return
+		}
+		if st, err := os.Stat(aside); err != nil || time.Since(st.ModTime()) <= 10*time.Second {
+			// A lock just taken: held again (Mkdir never replaces one taken meanwhile)
+			os.Mkdir(lock, 0o700)
+			os.Remove(aside)
+			return
+		}
+		os.Remove(aside)
+		if os.Mkdir(lock, 0o700) != nil {
+			return
+		}
+	}
+	defer os.Remove(lock)
+	if st, err := os.Stat(path); err == nil && st.Size() >= logMax() {
+		os.Rename(path, path+".1")
+	}
+}
+
+var lineRe = regexp.MustCompile(`^(\S+) (\S+ \S+) \[\d+\] (.*)$`)
+var tookRe = regexp.MustCompile(` in \d+\.\d+s`)
+
+// sameAsLast says whether the entry (its lines) is the log's last entry again, but for time, pid and a
+// duration, written less than a minute ago (tvcommon._same_as_last).
+func sameAsLast(path string, lines []string, now time.Time) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	want := int64(4096)
+	for _, l := range lines {
+		want += int64(len(l)) + 1
+	}
+	off := st.Size() - want
+	if off < 0 {
+		off = 0
+	}
+	buf := make([]byte, st.Size()-off)
+	n, _ := f.ReadAt(buf, off)
+	all := strings.Split(strings.TrimRight(string(buf[:n]), "\n"), "\n")
+	if len(all) < len(lines) {
+		return false
+	}
+	last := all[len(all)-len(lines):]
+	for i, line := range lines {
+		a, b := lineRe.FindStringSubmatch(last[i]), lineRe.FindStringSubmatch(line)
+		if a == nil || b == nil || a[2] != b[2] || tookRe.ReplaceAllString(a[3], "") != tookRe.ReplaceAllString(b[3], "") {
+			return false
+		}
+	}
+	first := lineRe.FindStringSubmatch(last[0])
+	since := now.Add(-repeatSecs * time.Second).Format("2006-01-02T15:04:05")
+	return len(first[1]) >= 19 && first[1][:19] >= since
+}
+
+// Write appends finished lines to the log in one write, made 0600, moving a full log to
+// beam.log.1 first; left out when it repeats the last entry (all its lines). It never fails: a log
+// that can't be written is skipped.
+func Write(lines ...string) {
+	path := Path()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return
+	}
+	if st, err := os.Stat(path); err == nil && st.Size() >= logMax() {
+		rotate(path)
+	}
+	if len(lines) > 0 && sameAsLast(path, lines, time.Now()) {
+		return
+	}
+	var b bytes.Buffer
+	for _, l := range lines {
+		b.WriteString(l)
+		b.WriteByte('\n')
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	f.Write(b.Bytes()) // one write: lines from two programs at once don't interleave
+}
+
+var configDebugRe = regexp.MustCompile(`(?m)^[ \t]*(?:export[ \t]+)?BEAM_LOG_DEBUG=["']?([^"'\s#]*)`)
+
+// Debugging says whether DEBUG lines are written: BEAM_DEBUG=1, or BEAM_LOG_DEBUG=1 in the
+// environment or else in the config (read cheaply, for its one line).
+func Debugging() bool {
+	if v := os.Getenv("BEAM_DEBUG"); v != "" && v != "0" {
+		return true
+	}
+	if v, ok := os.LookupEnv("BEAM_LOG_DEBUG"); ok && v != "" {
+		return v != "0"
+	}
+	base := os.Getenv("XDG_CONFIG_HOME")
+	if base == "" {
+		home, _ := os.UserHomeDir()
+		base = filepath.Join(home, ".config")
+	}
+	b, err := os.ReadFile(filepath.Join(base, "beam", "config"))
+	if err != nil {
+		return false
+	}
+	found := configDebugRe.FindAllStringSubmatch(string(b), -1)
+	return len(found) > 0 && found[len(found)-1][1] != "" && found[len(found)-1][1] != "0"
+}
+
+// Log writes one line, its message redacted: "2026-12-11T15:48:11.120+0300 beam-core INFO [4242] message".
+func Log(component, level, message string) { LogSafe(component, level, "", message) }
+
+// LogSafe writes one line: safe (Beam's own words, kept) then message (free text, redacted).
+func LogSafe(component, level, safe, message string) {
+	if level == "DEBUG" && !Debugging() {
+		return
+	}
+	text := Clean(safe)
+	if m := Redact(message); m != "" {
+		if text != "" {
+			text += ": "
+		}
+		text += m
+	}
+	Write(fmt.Sprintf("%s %s %s [%d] %s", time.Now().Format("2006-01-02T15:04:05.000-0700"),
+		component, level, os.Getpid(), text))
+}
+
+// commands are beam's own commands (the bash beam's is_command).
+var commands = map[string]bool{"-h": true, "--help": true, "help": true, "setup": true, "discover": true,
+	"tvs": true, "speakers": true, "scenes": true, "use": true, "link": true, "forget": true, "status": true,
+	"tv": true, "on": true, "off": true, "apps": true, "sonos": true, "vol": true, "volume": true, "mute": true,
+	"unmute": true, "cast": true, "seek": true, "videos": true, "library": true, "gui": true, "screen": true,
+	"headless": true, "devmode": true, "wait-tv": true, "firewall": true, "mpris": true, "menu": true,
+	"web": true, "doctor": true, "mcp": true, "logs": true, "log": true, "pipe": true, "remote": true,
+	"youtube": true, "app": true, "close": true, "input": true, "key": true, "notify": true}
+
+// The words after a command that its line names: the bash beam's log_name lists
+var castSubs = map[string]bool{"play": true, "add": true, "pause": true, "resume": true, "toggle": true, "seek": true, "next": true, "prev": true, "jump": true, "restart": true, "remove": true, "move": true, "clear": true, "stop": true, "status": true, "quit": true, "resync": true, "watch": true, "--stdin": true, "--library": true, "--all": true}
+var tvSubs = map[string]bool{"status": true, "on": true, "off": true, "screen": true, "vol": true, "volume": true, "mute": true, "unmute": true, "play": true, "pause": true, "stop": true, "ff": true, "rew": true, "next": true, "prev": true, "input": true, "apps": true, "app": true, "close": true, "foreground": true, "open": true, "youtube": true, "ytsearch": true, "notify": true, "shot": true, "peek": true, "key": true, "type": true, "gridtype": true, "remote": true, "pipe": true, "cast": true, "devmode": true, "pair": true, "host": true, "find": true, "adb": true, "playing": true, "seek": true, "moonlight": true, "--help": true, "-h": true}
+var screenSubs = map[string]bool{"on": true, "off": true, "toggle": true, "extend": true, "mirror": true, "audio": true, "headless": true, "status": true, "setup": true, "pair": true, "--extend": true, "--mirror": true, "--audio": true, "--no-audio": true, "--mode": true, "--pos": true, "--scale": true, "--help": true, "-h": true}
+var youtubeSubs = map[string]bool{"search": true, "--stdin": true, "--help": true, "-h": true}
+var otherSubs = map[string]bool{"add": true, "list": true, "remove": true, "search": true, "recent": true, "renew": true, "status": true, "fetch": true, "set": true, "gui": true, "install": true, "volume": true, "relative_volume": true, "mute": true, "playback": true, "--help": true, "-h": true}
+
+var quiet = map[string]bool{"status": true, "videos": true, "apps": true, "tvs": true, "speakers": true,
+	"scenes": true, "logs": true, "-h": true, "--help": true, "help": true, "cast status": true,
+	"cast watch": true, "tv status": true, "menu print": true, "library list": true}
+
+// Name is what the log line calls a command (words: past the options and a TV's name), as
+// the bash beam's log_name: beam's own words only. Quiet is a command the bar or beam mpris
+// asks every few seconds, logged only when it fails.
+func Name(words []string, isScene func(string) bool) (name string, isQuiet bool) {
+	if len(words) == 0 || words[0] == "" {
+		return "help", true
+	}
+	cmd, sub := words[0], ""
+	if len(words) > 1 {
+		sub = words[1]
+	}
+	if !commands[cmd] {
+		if isScene != nil && isScene(cmd) {
+			return "scene", false
+		}
+		return "unknown", false
+	}
+	name = cmd
+	subs := map[string]map[string]bool{"cast": castSubs, "tv": tvSubs, "screen": screenSubs, "headless": screenSubs,
+		"youtube": youtubeSubs, "library": otherSubs, "sonos": otherSubs, "devmode": otherSubs, "menu": otherSubs,
+		"firewall": otherSubs, "log": otherSubs}[cmd]
+	if subs[sub] {
+		name += " " + sub
+	}
+	return name, quiet[name]
+}
+
+// Command logs a command's line, as the bash beam's log_exit: "vol: exit 1 in 0.04s: why".
+func Command(name string, code int, took time.Duration, lastErr string, quiet bool) {
+	line := fmt.Sprintf("%s: exit %d in %d.%02ds", name, code, took/time.Second, took%time.Second/(10*time.Millisecond))
+	if Debugging() {
+		line += fmt.Sprintf(" (tv %s, %s)", orQ(os.Getenv("BEAM_TV")), orQ(os.Getenv("BEAM_TV_KIND")))
+	}
+	switch {
+	case code != 0:
+		LogSafe("beam-core", "ERROR", line, lastErr)
+	case quiet:
+		LogSafe("beam-core", "DEBUG", line, "")
+	default:
+		LogSafe("beam-core", "INFO", line, "")
+	}
+}
+
+func orQ(s string) string {
+	if s == "" {
+		return "?"
+	}
+	return s
+}
+
+// LastLine passes what's written on to W, and keeps its last line that isn't blank: what a
+// command said last on stderr, for its log line.
+type LastLine struct {
+	W    io.Writer
+	mu   sync.Mutex
+	part []byte
+	last string
+}
+
+func (l *LastLine) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	l.part = append(l.part, p...)
+	for {
+		i := bytes.IndexByte(l.part, '\n')
+		if i < 0 {
+			break
+		}
+		if s := strings.TrimSpace(string(l.part[:i])); s != "" {
+			l.last = s
+		}
+		l.part = l.part[i+1:]
+	}
+	if len(l.part) > 4096 { // a line that never ends: its start will do
+		l.part = l.part[:4096]
+	}
+	l.mu.Unlock()
+	return l.W.Write(p)
+}
+
+// Last is the last line written that isn't blank (one still unfinished counts).
+func (l *LastLine) Last() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if s := strings.TrimSpace(string(l.part)); s != "" {
+		return s
+	}
+	return l.last
+}

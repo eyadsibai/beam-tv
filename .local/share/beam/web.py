@@ -27,6 +27,7 @@ import pathlib
 import re
 import secrets
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -35,7 +36,7 @@ import time
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import tvcommon  # noqa: E402  (beside this file: what a link is, beam's command words)
+import tvcommon  # noqa: E402  (beside this file: its log, what a link is, beam's command words)
 
 HERE = pathlib.Path(__file__).resolve().parent
 PAGE = HERE / "web.html"
@@ -79,6 +80,21 @@ def text_arg(value, limit=300):
     if any(ord(c) < 32 or ord(c) == 127 for c in value):
         raise BadRequest("text can't contain control characters")
     return value
+
+
+# A quote the redactor would take for one that opens (not after a letter or digit, as in
+# "isn't"), and a whole quoted span: the span is matched first wherever both could be.
+_OPEN_QUOTE = re.compile(f"{tvcommon._R_QUOTED.pattern}|(?<![A-Za-z0-9])['\"\u201c\u2018\u00ab]")
+
+
+def page_error(msg):
+    """An error from the page, before it's redacted: a quote left open (the page cuts what it
+    sends short, which may cut off the closing quote) runs to the end, so it is left out whole,
+    as a quoted span is."""
+    for m in _OPEN_QUOTE.finditer(msg):
+        if len(m.group(0)) == 1:
+            return msg[:m.start()] + m.group(0) + "…"
+    return msg
 
 
 def field(body, name):
@@ -195,13 +211,33 @@ def broadcast(body):
         raise BadRequest("all or tv, not both")
     return everywhere
 
+def run_in_session(argv, *, timeout=None, input=None, capture_output=False, **kw):
+    """subprocess.run, with the command in a session of its own: on a timeout all of it is
+    killed (beam, and the tool it runs; killing beam alone would leave the tool running)."""
+    if capture_output:
+        kw.update(stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if input is not None:
+        kw["stdin"] = subprocess.PIPE
+    with subprocess.Popen(argv, start_new_session=True, **kw) as p:
+        try:
+            out, err = p.communicate(input, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)   # only p leads a group with its pid
+            except (ProcessLookupError, PermissionError):
+                p.kill()
+            p.communicate()
+            raise
+    return subprocess.CompletedProcess(argv, p.returncode, out, err)
+
+
 class Beam:
     """Runs beam and cast for the page. tv/sonos pin a TV or speaker (beam -t / -s);
     otherwise commands follow the current TV, so switching TVs from the page works."""
 
-    def __init__(self, tv="", sonos="", run=subprocess.run, popen=subprocess.Popen):
+    def __init__(self, tv="", sonos="", run=None, popen=subprocess.Popen):
         self.tv, self.sonos = tv, sonos
-        self.run_, self.popen = run, popen
+        self.run_, self.popen = run or run_in_session, popen
         self.lock = threading.Lock()
         self.status_cache, self.status_at = None, 0.0
         self.kind, self.tv_id = "", ""   # the TV the last status was about
@@ -628,19 +664,62 @@ fill="#080b17"/><rect x="10" y="14" width="44" height="28" rx="4" fill="none" st
 <path d="M24 50h16" stroke="#22d3ee" stroke-width="4" stroke-linecap="round"/></svg>"""
 
 
+# The paths the web answers (tvcommon.WEB_ROUTES, which the log bundle keeps too): only these
+# are named in beam's log, "(a path)" for any other
+ROUTES = tvcommon.WEB_ROUTES
+
+
 def make_handler(beam, token):
     if isinstance(token, str):
         token = Token(token)
 
+    broken_logged = {}   # status -> when a broken request with it was last logged
+
     class Handler(http.server.BaseHTTPRequestHandler):
         server_version = "beam-web"
         sys_version = ""
+        # An answer always has its status line and headers, even to a request too broken to
+        # say its version: older Pythons (3.12) answer an unsupported version (505) as HTTP/0.9,
+        # a bare body. Nothing that speaks HTTP/0.9 talks to beam web.
+        default_request_version = "HTTP/1.0"
         # A connection that sends nothing, or less than it said, is dropped after this
         # many seconds instead of holding a thread forever.
         timeout = 10
 
         def log_message(self, fmt, *args):
             pass
+
+        def handle_one_request(self):
+            self.began = time.monotonic()
+            super().handle_one_request()
+
+        def log_request(self, code="-", size="-"):
+            """A line in beam's log for each request: its method, its path without the query (a
+            sign-in link carries the token there), the status and the time. The page asks for
+            the status every few seconds: those, and the page's files, only with DEBUG on. A
+            request too broken to have a method or a path (400, 414, 505) has neither: "-".
+            Its line is Beam's own words, from a fixed set (a path that isn't plain is "(a
+            path)"); the same line again within a minute is left out (tvcommon.log_write)."""
+            try:
+                method = getattr(self, "command", None) or "-"
+                method = method if re.fullmatch(r"[A-Z]{1,10}", method) else "-"
+                path = urllib.parse.urlsplit(getattr(self, "path", "") or "").path
+                path = path if path in ROUTES else "(a path)" if path else ""
+                code = int(code) if str(code).isdigit() else 0
+                if method == "-":
+                    # A broken request (a scanner, say): one line a minute for each status
+                    now = time.monotonic()
+                    if now - broken_logged.get(code, -3600.0) < 60:
+                        return
+                    broken_logged[code] = now
+                level = ("ERROR" if code >= 500 and code != 505 else "WARN" if code >= 400 and code not in (403, 404)
+                         else "DEBUG" if path in ("/api/status", "/", "/manifest.webmanifest", "/icon.svg")
+                         or method == "GET" else "INFO")
+                took = time.monotonic() - getattr(self, "began", time.monotonic())
+                tvcommon.log("web", level, safe=f"{method} {path or '-'} {code} in {took:.2f}s "
+                                                f"from {self.client_address[0]}")
+            except Exception:   # noqa: BLE001 - the log never stops an answer being sent
+                pass
 
         def send(self, code, body=b"", ctype="text/plain; charset=utf-8", headers=()):
             if isinstance(body, str):
@@ -784,6 +863,12 @@ def make_handler(beam, token):
                     raise ValueError
             except ValueError:
                 return self.json(400, {"ok": False, "error": "bad JSON"}, headers=cors)
+            if url.path == "/api/log":
+                # An error in the page (signed in only): logged, made private, then cut short
+                msg = body.get("message")
+                if isinstance(msg, str) and msg.strip():
+                    tvcommon.log("web-page", "WARN", tvcommon.redact(page_error(msg))[:300])
+                return self.json(200, {"ok": True, "error": "", "data": None})
             try:
                 ok, msg, data = beam.send(body) if cast else beam.act(url.path[len("/api/"):], body)
             except BadRequest as e:
@@ -807,12 +892,21 @@ WILDCARDS = ("0.0.0.0", "::")
 
 def make_server(host, port, handler):
     """An HTTP server on host; an IPv6 address (with a colon) gets an IPv6 socket."""
-    cls = http.server.ThreadingHTTPServer
+    cls = type("BeamHTTPServer", (http.server.ThreadingHTTPServer,), {"handle_error": log_request_error})
     if ":" in host:
         cls = type("ThreadingHTTPServer6", (cls,), {"address_family": socket.AF_INET6})
     server = cls((host, port), handler)
     server.daemon_threads = True
     return server
+
+
+def log_request_error(server, request, client_address):
+    """A request that crashed its handler: its traceback goes to beam's log (`beam logs`) as
+    well as to stderr. Not the request itself: its address may carry the sign-in token."""
+    exc = sys.exception()
+    if exc is not None and not isinstance(exc, (ConnectionError, TimeoutError)):
+        tvcommon.log_traceback("web", exc)
+    http.server.ThreadingHTTPServer.handle_error(server, request, client_address)
 
 
 def link_for(host, port, token):
@@ -893,4 +987,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    tvcommon.run_logged("web", main)

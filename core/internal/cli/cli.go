@@ -24,9 +24,11 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/lg" // registers the lg driver
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
@@ -35,7 +37,7 @@ import (
 var bashCommands = []string{"", "-h", "--help", "help", "setup", "discover", "tvs", "speakers", "scenes",
 	"use", "link", "forget", "status", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
 	"pipe", "remote", "app", "close", "input", "key", "notify", "cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
-	"mpris", "menu", "web", "doctor", "mcp", "youtube"}
+	"mpris", "menu", "web", "doctor", "mcp", "youtube", "logs", "log"}
 
 func isBashCommand(word string) bool {
 	for _, c := range bashCommands {
@@ -61,19 +63,32 @@ type beam struct {
 	wantTV, wantSp string
 	settings       *config.Dict
 	pythonExe      string // BEAM_PYTHON as it came, before the config is exported (as the bash beam's PYTHON)
+	start          time.Time
+	words          []string // the command, past the options and a TV's name: for the log's line
+	logErr         string   // the error for the log's line, when stderr's names what mustn't be logged
 }
 
 // Main runs beam with its arguments (without the program name) and returns the exit code.
 func Main(args []string) int {
-	b := &beam{argv: args, env: os.Environ(), script: os.Getenv("BEAM_SCRIPT"), stdout: os.Stdout, stderr: os.Stderr,
-		pythonExe: os.Getenv("BEAM_PYTHON")}
+	start := time.Now()
+	errs := &beamlog.LastLine{W: os.Stderr}
+	b := &beam{argv: args, env: os.Environ(), script: os.Getenv("BEAM_SCRIPT"), stdout: os.Stdout, stderr: errs,
+		pythonExe: os.Getenv("BEAM_PYTHON"), start: start}
 	os.Unsetenv("BEAM_SCRIPT")
 	if os.Getenv("BEAM_CORE_DECLINED") != "" {
 		// handed back already, and back here: the beam beside this program is this program
 		fmt.Fprintln(b.stderr, "beam: the bash beam ran the Go beam again; reinstall Beam")
 		return 127
 	}
-	return b.run(context.Background(), args)
+	code := b.run(context.Background(), args)
+	// The log's line, as the bash beam writes it (a command handed to it, it logs itself)
+	name, quiet := beamlog.Name(b.words, isScene)
+	lastErr := b.logErr
+	if lastErr == "" {
+		lastErr = strings.TrimPrefix(errs.Last(), "beam: ") // redacted by beamlog
+	}
+	beamlog.Command(name, code, time.Since(start), lastErr, quiet)
+	return code
 }
 
 // declined hands the command to the bash beam: it isn't one Go has yet, or not for this TV.
@@ -89,15 +104,20 @@ func (b *beam) declined() int {
 	if st, err := os.Stat(script); script == "" || err != nil || st.IsDir() {
 		fmt.Fprintf(b.stderr, "beam: %s isn't in the Go beam yet, and the bash beam isn't beside it; run beam\n",
 			strings.Join(b.argv, " "))
+		// The log's line: the command's words only, never its arguments (a file, a link)
+		b.logErr = "the command isn't in the Go beam yet, and the bash beam isn't beside it"
 		return 127
 	}
 	var env []string
 	for _, kv := range b.env {
-		if !strings.HasPrefix(kv, "BEAM_SCRIPT=") && !strings.HasPrefix(kv, "BEAM_CORE_DECLINED=") {
+		if !strings.HasPrefix(kv, "BEAM_SCRIPT=") && !strings.HasPrefix(kv, "BEAM_CORE_DECLINED=") &&
+			!strings.HasPrefix(kv, "BEAM_LOG_START=") {
 			env = append(env, kv)
 		}
 	}
-	err := handOver(script, b.argv, append(env, "BEAM_CORE_DECLINED=1"))
+	// The bash beam's log line counts from here
+	env = append(env, "BEAM_CORE_DECLINED=1", fmt.Sprintf("BEAM_LOG_START=%d", b.start.UnixMicro()))
+	err := handOver(script, b.argv, env)
 	fmt.Fprintf(b.stderr, "beam: can't run %s: %v\n", script, err)
 	return 127
 }
@@ -232,6 +252,7 @@ func isScene(word string) bool {
 
 func (b *beam) run(ctx context.Context, args []string) int {
 	words, ok := b.options(args)
+	b.words = words
 	if !ok {
 		return b.declined()
 	}
@@ -250,6 +271,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 			b.wantTV, words = name, words[1:]
 		}
 	}
+	b.words = words
 	o, rest := parse(words)
 	if o == opNone {
 		return b.declined()

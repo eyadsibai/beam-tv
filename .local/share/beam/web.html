@@ -192,6 +192,22 @@ async function api(action, body = {}) {
   if (!j.ok) { toast(j.error || "That didn't work", 10000); return null; }
   return j;
 }
+// An error in this page goes to beam's log on the computer (beam logs), a few a visit. Beam
+// redacts it there, then cuts it to 300 characters; a quote this cut leaves open is dropped whole.
+let logged = 0;
+// Cut at a space: a key or MAC cut short could be too short for the redactor to know
+function cutAtSpace(s, n) {
+  if (s.length <= n) return s;
+  const i = s.lastIndexOf(" ", n);
+  return i > 0 ? s.slice(0, i) : "";
+}
+function logError(msg) {
+  if (logged++ >= 5) return;
+  fetch("/api/log", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: cutAtSpace(String(msg), 1000) }) }).catch(() => {});
+}
+window.addEventListener("error", (e) => logError(`${e.message} (line ${e.lineno})`));
+window.addEventListener("unhandledrejection", (e) => logError(`unhandled: ${e.reason}`));
 async function act(action, body, refresh = true) {
   buzz();
   const j = await api(action, body);

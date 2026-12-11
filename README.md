@@ -233,6 +233,8 @@ beam cast ~/Videos/some-movie.mkv
 
 More in [Using Beam](docs/using-beam.md).
 
+Something didn't work, in the terminal or the bar? `beam doctor` checks the setup, and `beam logs` shows what every part of Beam did and why it failed, with no links or searches in it ([the log](docs/using-beam.md#the-log)).
+
 ## Learn more
 
 - **[The website](https://eyadsibai.github.io/beam-tv/)**: the tour, with a demo
@@ -241,7 +243,7 @@ More in [Using Beam](docs/using-beam.md).
 - **[On Omarchy and on a Mac](docs/omarchy-and-mac.md)**: the bar widget, keys, languages, the menu-bar app
 - **[The TV as a wireless screen](docs/wireless-screen.md)**: the one-time LG setup
 - **[Configuration and security](docs/configuration.md)**: every setting, and what Beam does on your network
-- **[Troubleshooting](docs/troubleshooting.md)**
+- **[Troubleshooting](docs/troubleshooting.md)**: `beam doctor`, and `beam logs` for what failed
 
 ## Contributing
 

@@ -25,7 +25,7 @@ import sys
 import threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import tvcommon  # noqa: E402
+import tvcommon  # noqa: E402  (beside this file: its log, beam's command words)
 
 SERVER_INFO = {"name": "beam", "title": "Beam", "version": "1.0.0"}
 MODERN = ["2026-07-28"]                                         # per-request _meta
@@ -66,6 +66,7 @@ YT_URL = re.compile(r"^https://([a-z]+\.)?(youtube\.com|youtu\.be)/[^\s]+$", re.
 
 def log(*parts):
     print("beam mcp:", *parts, file=sys.stderr, flush=True)
+    tvcommon.log("mcp", "WARN", " ".join(str(p) for p in parts))
 
 
 # ---------- the tools ----------
@@ -500,6 +501,7 @@ class Server:
             return self.reply(mid, error=e)
         except Exception as e:   # never crash on one request
             log(f"error in {method}: {e!r}")
+            tvcommon.log_traceback("mcp", e)
             return self.reply(mid, error=RpcError(INTERNAL, "Internal error"))
         self.reply(mid, self.finish(result, modern))
 
@@ -595,6 +597,7 @@ class Server:
             r = Result(f"{name}: {e}", error=True)
         except Exception as e:
             log(f"error in {name}: {e!r}")
+            tvcommon.log_traceback("mcp", e)
             r = Result(f"{name}: internal error", error=True)
         # The call stays in flight until its reply is written, so serve() can't return (and the
         # process exit) between the two.
@@ -657,4 +660,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    tvcommon.run_logged("mcp", main)

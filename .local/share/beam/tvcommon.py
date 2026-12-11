@@ -13,25 +13,148 @@ Run as a script, it is the settings helper the shell tools use:
   tvcommon.py set KEY VALUE | unset KEY | get KEY | slug TEXT [DEFAULT] | migrate
   tvcommon.py ytsearch --stdin                 search YouTube (the search on stdin): JSON lines
 """
-import contextlib
-import fcntl
-import ipaddress
-import json
 import os
-import pathlib
-import re
-import shlex
-import shutil
-import socket
-import ssl
-import stat
-import subprocess
+import signal
 import sys
-import tempfile
-import threading
-import urllib.parse
-import urllib.request
-from xml.sax.saxutils import escape
+
+
+def _supervise(argv):
+    """beam's last act (run_last, and the servers it starts): it becomes this, which runs the
+    program and writes the command's line as the bash beam would have (BEAM_LOG_CMD), however
+    the program ends: one that never started (its interpreter or uv couldn't) gets its line too.
+
+    Only os, signal and sys until the program has ended (the rest of this module, ssl and
+    urllib among it, costs tens of milliseconds; it's loaded for the line, afterwards).
+    - TERM and HUP for beam (the remote stopping a search to start afresh) go on to it.
+    - INT goes on to it too, unless beam is the terminal's foreground: Ctrl-C there reaches
+      both already. If INT came ignored (a background job), it stays ignored, in it too.
+    - Those signals are held from before the fork until the program's pid is known (and, in
+      the program, until exec), so none arriving then is lost.
+    - The program starts with the signal dispositions it would have had from bash: SIGPIPE
+      and SIGXFSZ at their defaults (Python ignores them in itself).
+    - It ends as the program did: with its code, or by the same signal (exit 128+N for one
+      that dumps core, so Python isn't the one that leaves a core).
+    - The program is found on PATH once, as bash would, and that exact file is run: a broken
+      one fails as such (127 not found, 126 can't run: its interpreter gone, say), never
+      falling through to another further on PATH, nor to one in the current folder unless
+      PATH names it (an empty entry)."""
+    cmd, start = os.environ.pop("BEAM_LOG_CMD", ""), os.environ.pop("BEAM_LOG_START", "")
+    quiet = os.environ.pop("BEAM_LOG_QUIET", "")
+    errfile = os.environ.get("BEAM_ERRFILE", "")   # the program says why it failed there
+    name, exe = argv[0], argv[0]
+    if "/" not in name:
+        exe = None
+        for d in os.environ.get("PATH", "").split(os.pathsep):
+            f = os.path.join(d or ".", name)
+            if os.path.isfile(f) and os.access(f, os.X_OK):
+                exe = f
+                break
+    child, code, err, failed, status = 0, 0, "", "", 0
+
+    def forward(sig, _frame):
+        if child:
+            try:
+                os.kill(child, sig)
+            except OSError:
+                pass
+    int_ignored = signal.getsignal(signal.SIGINT) == signal.SIG_IGN
+    foreground = False
+    for fd in (0, 1, 2):   # the first that's a terminal says
+        if os.isatty(fd):
+            try:
+                foreground = os.tcgetpgrp(fd) == os.getpgrp()
+            except OSError:
+                pass
+            break
+    caught = {signal.SIGTERM, signal.SIGHUP} | (set() if int_ignored else {signal.SIGINT})
+    if exe is None:
+        code, failed = 127, "not found"
+    else:
+        signal.pthread_sigmask(signal.SIG_BLOCK, caught)
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sig, forward)
+        if not int_ignored:
+            signal.signal(signal.SIGINT, (lambda *a: None) if foreground else forward)
+        r, w = os.pipe()
+        os.set_inheritable(w, False)
+        child = os.fork()
+        if child == 0:
+            try:
+                os.close(r)
+                for sig in caught | {signal.SIGPIPE, signal.SIGXFSZ}:
+                    signal.signal(sig, signal.SIG_DFL)
+                signal.pthread_sigmask(signal.SIG_UNBLOCK, caught)
+                os.execv(exe, argv)
+            except OSError as e:
+                os.write(w, str(e.errno).encode() + b" " + (e.strerror or "").encode())
+            finally:
+                os._exit(127)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, caught)
+        os.close(w)
+        said = b""
+        while chunk := os.read(r, 512):
+            said += chunk
+        os.close(r)
+        _, status = os.waitpid(child, 0)
+        if said:   # it never started: the file is there, so (as bash says) it can't be run
+            no, _, why = said.decode(errors="replace").partition(" ")
+            code, failed = 126, f"cannot run: {why}"
+        elif os.WIFSIGNALED(status):
+            code = 128 + os.WTERMSIG(status)
+        else:
+            code = os.WEXITSTATUS(status)
+    if failed:   # what bash would have said, without the arguments
+        err = f"{name}: {failed}"
+        try:
+            os.write(2, f"beam: {err}\n".encode(errors="replace"))
+        except OSError:
+            pass
+    elif errfile:
+        try:
+            with open(errfile, encoding="utf-8", errors="replace") as f:
+                err = f.readline().strip()
+            os.unlink(errfile)
+        except OSError:
+            pass
+    if cmd:
+        try:
+            import tvcommon   # this file, as a module: the log
+            if tvcommon.CMD_RE.fullmatch(cmd):
+                tvcommon._command_line(cmd, code, start, quiet, tvcommon.redact(err))
+        except Exception:   # noqa: BLE001 - the line never changes how the command ends
+            pass
+    if not failed and os.WIFSIGNALED(status):
+        sig = os.WTERMSIG(status)
+        if sig not in (signal.SIGSEGV, signal.SIGABRT, signal.SIGBUS, signal.SIGFPE, signal.SIGILL,
+                       signal.SIGQUIT, signal.SIGSYS, signal.SIGTRAP):
+            if sig != signal.SIGKILL:   # its disposition can't be set; it kills all the same
+                signal.signal(sig, signal.SIG_DFL)
+            os.kill(os.getpid(), sig)
+    return code
+
+
+if __name__ == "__main__" and sys.argv[1:2] == ["supervise"] and len(sys.argv) > 2:
+    sys.exit(_supervise(sys.argv[2:]))
+
+# The rest of the module: imported after the supervisor, which doesn't need it
+import contextlib  # noqa: E402
+import fcntl  # noqa: E402
+import ipaddress  # noqa: E402
+import json  # noqa: E402
+import pathlib  # noqa: E402
+import re  # noqa: E402
+import shlex  # noqa: E402
+import shutil  # noqa: E402
+import socket  # noqa: E402
+import ssl  # noqa: E402
+import stat  # noqa: E402
+import subprocess  # noqa: E402
+import tempfile  # noqa: E402
+import threading  # noqa: E402
+import time  # noqa: E402
+import urllib.parse  # noqa: E402
+import urllib.request  # noqa: E402
+from xml.sax.saxutils import escape  # noqa: E402
 
 sys.dont_write_bytecode = True
 
@@ -100,7 +223,7 @@ COMMAND_WORDS = frozenset({
     "tv", "on", "off", "apps", "app", "close", "input", "key", "notify", "sonos", "vol", "volume", "mute", "unmute",
     "pipe", "remote", "cast", "seek", "videos", "library",
     "gui", "screen", "headless", "devmode", "wait-tv", "firewall", "mpris", "menu", "web", "doctor", "mcp",
-    "youtube"})
+    "youtube", "logs", "log"})
 
 
 def config_dir():
@@ -1246,6 +1369,614 @@ def redact_links(text):
     return re.sub(r"(?i)\b[a-z][a-z0-9+.-]*://\S+", "the link", text or "")
 
 
+def hide_search(text, query):
+    """`text` (yt-dlp's errors) before it's shown or logged: every line that is about the search
+    left out whole: one that names it (as given, trimmed, any case, or URL-encoded) or yt-dlp's
+    own search ("ytsearch", "youtube:search"), and then links redacted. In that order: a search
+    with a link in it would no longer match once the link is rewritten."""
+    q = " ".join(str(query or "").split())
+    forms = {f.lower() for f in (q, *search_encodings(q)) if f}
+    out = []
+    for line in (text or "").splitlines():
+        low = " ".join(line.lower().split())
+        if "ytsearch" in low or "youtube:search" in low or any(f in low for f in forms):
+            line = "(a line about the search, left out)"
+        out.append(redact_links(line))
+    return "\n".join(out)
+
+
+def search_encodings(q):
+    """The search as a link would carry it: a space as + or %20, and / as %2F or kept
+    (the Go driver's searchEncodings makes the same)."""
+    plus = urllib.parse.quote_plus(q, safe="")
+    forms = {plus, plus.replace("+", "%20")}
+    return sorted(forms | {f.replace("%2F", "/") for f in forms})
+
+
+def name_no_search(text, query, name="the search"):
+    """`text` (yt-dlp's error, to show) with every form of the search in it, as given (its words
+    with any spacing, any case) or URL-encoded, written "the search": as a whole word (not next
+    to a letter or digit), so a search of one letter doesn't take it out of every word."""
+    q = " ".join(str(query or "").split())
+    if not q:
+        return text
+    forms = [r"\s+".join(map(re.escape, q.split()))]
+    forms += [re.escape(f) for f in search_encodings(q) if f != q]
+    return re.sub(f"(?<![A-Za-z0-9])(?:{'|'.join(forms)})(?![A-Za-z0-9])", lambda _: name, text,
+                  flags=re.IGNORECASE)
+
+
+# A word, so that a link it stands in stays one (a search of "https" makes the scheme the mark:
+# still a link). Any copy of it already in the text goes first.
+_SEARCH_MARK = "beamsearchmark0"
+
+
+def search_error(text, query):
+    """yt-dlp's error, to show: the search and the links in it gone. The search first (one
+    with a link in it no longer matches once the link is rewritten), as a mark with no space,
+    so a link with the search in it (?search_query=cats&sp=...) is still rewritten whole."""
+    text = re.sub(_SEARCH_MARK, "", str(text or ""), flags=re.IGNORECASE)
+    marked = name_no_search(text, query, _SEARCH_MARK)
+    return redact_links(marked).replace(_SEARCH_MARK, "the search")
+
+
+# ---------- the log: ~/.local/state/beam/beam.log ----------
+#
+# One log for all of Beam, one line format, written by every part of it:
+#
+#   2026-12-11T15:48:11.120+0300 lgtv ERROR [4242] the TV doesn't answer; is it on?
+#   time                         component level pid message
+#
+# The bash beam writes a line as each command ends (verb, exit code, time, its last error),
+# the Go beam the same (core/internal/shared/beamlog), the tools here through log(), the bar
+# plugin and the Mac app through `beam log`. Levels: ERROR, WARN and INFO always; DEBUG with
+# BEAM_DEBUG=1 or BEAM_LOG_DEBUG=1 in the config (`beam logs --debug-on`). Each line is one
+# write() to a file opened O_APPEND, so lines from programs writing at once don't mix. Past
+# LOG_MAX it moves to beam.log.1 (one kept), under a lock (beam.log.lock). A line the same as
+# the log's last one (but for its time) within a minute is left out: a failure that repeats
+# every few seconds (a watcher restarting) writes one line a minute, not thousands.
+#
+# Never in it: links, searches, typed text, anything from stdin, file names and paths, library
+# titles, pairing keys, tokens, passwords, MAC addresses. How: a line is built from two parts.
+# `safe` is words Beam's own code chose (a command's verb, a state, a count, an HTTP method and
+# a path from a fixed set); it's only kept to one line. Everything else, the `message`, is free
+# text (an error's message, a tool's stderr, what the plugin or the Mac app sends) and goes
+# through redact(), the one redactor. bash (log_redact in beam), Go (beamlog.Redact) and Swift
+# (BeamLog.redact) have the same rules, and all four run tests/redact_corpus.json.
+
+LOG_MAX = 1024 * 1024
+LOG_TEXT_MAX = 500           # characters of a message kept
+LOG_REPEAT_SECS = 60         # the same line again within this is left out
+LEVELS = ("DEBUG", "INFO", "WARN", "ERROR")
+_debug = None
+
+# The redactor's rules, in order (each pass works on what the one before left; what a pass puts
+# in is never matched again by it). The same in log_redact (beam), beamlog.Redact (Go) and
+# BeamLog.redact (Swift): change all four and tests/redact_corpus.json together.
+REDACT_INPUT_MAX = 4000
+# 1. control characters (C0, DEL, C1 with NEL, the line and paragraph separators): each run
+#    becomes one space, so a message can't start a line of its own
+_R_CONTROL = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029]+")
+# 2. words that name a file: what follows them, up to ": " or the end, becomes "…"
+_R_TAIL = re.compile(r"(?i)(no such file or directory|no such subtitle file|no such directory|no such file|"
+                     r"has no file for|no videos in|not a file|not a video|screenshot to|can't read|cannot read|"
+                     r"couldn't read|can't open|cannot open|couldn't open|can't play|couldn't play)(:? )")
+# 3. what a downloader says an item is: "[youtube] ID:" (yt-dlp's "[extractor] id: why")
+_R_EXTRACTOR = re.compile(r"(\[[^\] ]+\] )[^ :]+:")
+# 4. quoted text: '...', "...", “...”, ‘...’, «...», where the quote doesn't follow a letter or
+#    digit (as in "isn't")
+_R_QUOTED = re.compile("(?<![A-Za-z0-9])(?:'[^']*'|\"[^\"]*\"|\u201c[^\u201d]*\u201d|\u2018[^\u2019]*\u2019|"
+                       "\u00ab[^\u00bb]*\u00bb)")
+# 5. links, and links percent-encoded (https%3A%2F%2F...)
+_R_LINK = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*(?:://|%3[Aa]%2[Ff]%2[Ff])[^ ]+")
+# 6. a YouTube video's id after ?v= or &v=
+_R_VIDEO_ID = re.compile(r"([?&])[vV]=[A-Za-z0-9_-]{6,}")
+# 7. paths: one with spaces up to a media file's extension; a file name with one; any other
+#    absolute (/x), home (~/x) or relative (dir/x) path
+REDACT_EXTS = ("m3u8|m3u|mkv|mka|mp4|m4v|m4a|m2v|mov|avi|webm|webp|wmv|wma|flv|flac|f4v|mpeg|mpg|m2ts|mts|ts|"
+               "3gp|ogv|ogg|ogm|opus|vob|iso|rmvb|divx|xvid|asf|mxf|mp3|aac|ac3|eac3|dts|ape|aiff|aif|wav|"
+               "srt|ass|ssa|vtt|sub|sup|idx|jpeg|jpg|png|gif|heic|pls|cue|nfo|txt|pdf|zip|rar|7z|part|torrent")
+_R_PATH_EXT = re.compile(rf"(?i)(?:~/|/|[^ '\"/]+/)[^'\"]*\.(?:{REDACT_EXTS})")
+_R_FILE_EXT = re.compile(rf"(?i)[^ '\"/():,]+\.(?:{REDACT_EXTS})")
+_R_PATH = re.compile(r"[^ '\"/]*/[^ '\"]+|[^ '\"/]+/")
+# 8. MAC addresses: aa:bb:cc:dd:ee:ff, aa-bb-..., aabb.ccdd.eeff
+_R_MAC = re.compile(r"[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}")
+# 9. keys and tokens: a run of 20+ of [A-Za-z0-9_-] with two of lower case, upper case, digits
+_R_KEY = re.compile(r"[A-Za-z0-9_-]{20,}")
+# 10. hex: a run of 12+ hex digits with a letter: 12 is a MAC without separators, more a key
+_R_HEX = re.compile(r"[0-9A-Fa-f]{12,}")
+# 11. then trimmed, and cut at LOG_TEXT_MAX characters
+
+
+def _key_like(m):
+    s = m.group(0)
+    kinds = any(c.islower() for c in s) + any(c.isupper() for c in s) + any(c.isdigit() for c in s)
+    return "a key" if kinds >= 2 else s
+
+
+def _hex_like(m):
+    s = m.group(0)
+    if s.isdigit():
+        return s
+    return "the MAC" if len(s) == 12 else "a key"
+
+
+def _tails(t):
+    """Rule 2: after each word that names a file, the text up to ": " (or the end) is "…"."""
+    out = ""
+    while (m := _R_TAIL.search(t)) and t[m.end():]:
+        after = t[m.end():]
+        i = after.find(": ")
+        out += t[:m.end()] + "…"
+        t = after[i:] if i >= 0 else ""
+    return out + t
+
+
+def _quoted(m):
+    q = m.group(0)
+    return q[0] + "…" + q[-1]
+
+
+def redact(text):
+    """Free text (an error, a tool's stderr) for the log: no file, path, link, quoted text, MAC,
+    key or token left in it, on one line, cut short. The rules are above."""
+    t = _R_CONTROL.sub(" ", str(text)[:REDACT_INPUT_MAX])
+    t = _tails(t)
+    t = _R_EXTRACTOR.sub(lambda m: m.group(1) + "an id:", t)
+    t = _R_QUOTED.sub(_quoted, t)
+    t = _R_LINK.sub("the link", t)
+    t = _R_VIDEO_ID.sub(lambda m: m.group(1) + "v=an id", t)
+    t = _R_PATH_EXT.sub("a file", t)
+    t = _R_FILE_EXT.sub("a file", t)
+    t = _R_PATH.sub("a file", t)
+    t = _R_MAC.sub("the MAC", t)
+    t = _R_KEY.sub(_key_like, t)
+    t = _R_HEX.sub(_hex_like, t)
+    return _cut(t.strip(" "))
+
+
+def _cut(t):
+    return t[:LOG_TEXT_MAX] + ("…" if len(t) > LOG_TEXT_MAX else "")
+
+
+def clean(text):
+    """Words Beam's code chose (log's `safe`), on one line, cut short: nothing redacted."""
+    return _cut(_R_CONTROL.sub(" ", str(text)).strip(" "))
+
+
+def log_text(text):
+    """`text` for the log (redact): kept for what called it before."""
+    return redact(text)
+
+
+def redact_paths(text):
+    """`text` with file paths in it replaced by "a file" (and the rest redacted): redact()."""
+    return redact(text)
+
+
+def log_path():
+    return state_dir() / "beam.log"
+
+
+def _config_debug():
+    """BEAM_LOG_DEBUG in the config, read cheaply (no settings(): it migrates, and the bar runs
+    some tools every few seconds): the last line that sets it."""
+    try:
+        text = config_file().read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    found = re.findall(r"(?m)^[ \t]*(?:export[ \t]+)?BEAM_LOG_DEBUG=[\"']?([^\"'\s#]*)", text)
+    return bool(found) and found[-1] not in ("", "0")
+
+
+def debugging():
+    """Whether DEBUG lines are written: BEAM_DEBUG=1 for one run, BEAM_LOG_DEBUG=1 kept on."""
+    global _debug
+    for name in ("BEAM_DEBUG", "BEAM_LOG_DEBUG"):
+        v = os.environ.get(name)
+        if v is not None and v != "":
+            if v != "0":
+                return True
+            if name == "BEAM_DEBUG":
+                continue
+            return False   # BEAM_LOG_DEBUG=0 in the environment: the config's own, off
+    if _debug is None:
+        _debug = _config_debug()
+    return _debug
+
+
+def _stamp(now=None):
+    now = time.time() if now is None else now
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(now)) + \
+        f".{int(now % 1 * 1000):03d}" + time.strftime("%z", time.localtime(now))
+
+
+def _log_max():
+    try:
+        return int(os.environ.get("BEAM_LOG_MAX") or LOG_MAX)   # BEAM_LOG_MAX: for tests
+    except ValueError:
+        return LOG_MAX
+
+
+def _rotate(path):
+    """Move a full log to beam.log.1, under the lock every writer (bash, Python, Go, Swift)
+    takes: a folder, beam.log.lock (mkdir is atomic everywhere; bash on a Mac has no flock).
+    The size is looked at again under the lock, so two writers that both saw a full log move
+    it once, and never a new one over the old. A lock left by a writer that died goes after
+    10 s; one held now means another writer is moving it: this one just writes. A stale lock is
+    renamed aside first (rename is atomic: one writer gets it) and looked at again there, so two
+    writers that both saw it stale can't both break it, nor one break a lock just taken."""
+    lock = path.with_name(path.name + ".lock")
+    # Ones set aside by a writer that died there, a minute ago or more
+    for old in path.parent.glob(path.name + ".lock.*"):
+        with contextlib.suppress(OSError):
+            if time.time() - old.stat().st_mtime > 60:
+                old.rmdir()
+    try:
+        os.mkdir(lock, 0o700)
+    except FileExistsError:
+        aside = path.with_name(f"{path.name}.lock.{os.getpid()}")
+        try:
+            if time.time() - os.stat(lock).st_mtime <= 10:
+                return
+            os.rename(lock, aside)
+            if time.time() - os.stat(aside).st_mtime <= 10:
+                # A lock just taken: it's held again (mkdir never replaces one taken meanwhile)
+                with contextlib.suppress(OSError):
+                    os.mkdir(lock, 0o700)
+                os.rmdir(aside)
+                return
+            os.rmdir(aside)
+            os.mkdir(lock, 0o700)
+        except OSError:
+            return
+    try:
+        if path.stat().st_size >= _log_max():
+            os.replace(path, path.with_name(path.name + ".1"))
+    except OSError:
+        pass
+    finally:
+        with contextlib.suppress(OSError):
+            os.rmdir(lock)
+
+
+_STAMP_RE = re.compile(r"^(\S+) (\S+ \S+) \[\d+\] (.*)$")
+
+
+def _same_as_last(path, lines, now):
+    """Whether the entry `lines` (one line, or a crash with its trace lines) is the log's last
+    entry again (but for its time, pid and a duration), written less than LOG_REPEAT_SECS ago."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 4096 - sum(len(ln) + 1 for ln in lines)))
+            tail = f.read().decode("utf-8", "replace")
+    except OSError:
+        return False
+    last = tail.rstrip("\n").split("\n")[-len(lines):]
+    if len(last) != len(lines):
+        return False
+    took = re.compile(r" in \d+\.\d+s\b")
+    for old, new in zip(last, lines, strict=True):
+        a, b = _STAMP_RE.match(old), _STAMP_RE.match(new)
+        if not a or not b or (a.group(2), took.sub("", a.group(3))) != (b.group(2), took.sub("", b.group(3))):
+            return False
+    since = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(now - LOG_REPEAT_SECS))
+    return _STAMP_RE.match(last[0]).group(1)[:19] >= since
+
+
+def log_write(lines, now=None):
+    """Append finished lines to the log, all in one write(), made 0600, moving a full log to
+    beam.log.1 first. Left out when it repeats the last entry (_same_as_last). Never
+    fails, never prints: a log that can't be written is skipped."""
+    try:
+        now = time.time() if now is None else now
+        path = log_path()
+        if not path.parent.is_dir():
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with contextlib.suppress(OSError):
+            if path.stat().st_size >= _log_max():
+                _rotate(path)
+        if lines and _same_as_last(path, lines, now):
+            return
+        data = "".join(line + "\n" for line in lines).encode("utf-8", "replace")
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        try:
+            os.write(fd, data)
+        finally:
+            os.close(fd)
+    except Exception:   # noqa: BLE001 - the log must never break a command
+        pass
+
+
+def _line(component, level, message="", safe="", now=None):
+    text = " ".join(p for p in (clean(safe) + (":" if safe and message else ""), redact(message) if message else "")
+                    if p)
+    return f"{_stamp(now)} {component} {level} [{os.getpid()}] {text}"
+
+
+def log(component, level, message="", *, safe=""):
+    """One line in the log, from `component` (lgtv, cast, web, ...) at `level`: `safe` (Beam's own
+    words, kept as they are) then `message` (free text, through redact())."""
+    if level == "DEBUG" and not debugging():
+        return
+    now = time.time()
+    log_write([_line(component, level, message, safe, now)], now)
+
+
+def log_lines(component, level, text, limit=40):
+    """Each line of `text` (yt-dlp's errors, say), redacted, as a line of its own: the last `limit`."""
+    if level == "DEBUG" and not debugging():
+        return
+    now = time.time()
+    lines = [_line(component, level, ln, now=now) for ln in str(text).splitlines() if ln.strip()][-limit:]
+    if lines:
+        log_write(lines, now)
+
+
+_ERRFILE = None   # BEAM_ERRFILE, once run_logged has taken it out of what children inherit
+_CMD = None       # the command's line this tool writes for beam, which exec'd it: {"err": ...}
+
+
+def log_error(tool, msg):
+    """A tool's error, as it fails with it. Under beam, which logs the command's line with its
+    last error, it goes to the file beam reads that from (BEAM_ERRFILE), or on the line this
+    tool writes for a beam that became it (exec); run on its own, the tool logs it."""
+    if _CMD is not None:
+        _CMD["err"] = redact(msg)
+        log(tool, "DEBUG", msg, safe="failed")
+        return
+    errfile = _ERRFILE if _ERRFILE is not None else os.environ.get("BEAM_ERRFILE", "")
+    if errfile:
+        try:
+            fd = os.open(errfile, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            try:
+                os.write(fd, (redact(msg) + "\n").encode("utf-8", "replace"))
+            finally:
+                os.close(fd)
+            log(tool, "DEBUG", msg, safe="failed")
+            return
+        except OSError:
+            pass
+    log(tool, "ERROR", msg)
+
+
+def _exc_name(exc):
+    t = type(exc)
+    return t.__qualname__ if t.__module__ == "builtins" else f"{t.__module__}.{t.__qualname__}"
+
+
+def _exc_text(exc):
+    """An exception's message; one whose __str__ itself fails has none."""
+    try:
+        return str(exc)
+    except Exception:   # noqa: BLE001 - a broken __str__ mustn't hide the crash
+        return ""
+
+
+def log_traceback(tool, exc):
+    """An exception a tool didn't expect: "crashed: Type: message" (the message redacted), then
+    its frames, each a "trace:" line of code words: the code file's name (Beam's or Python's own,
+    never its folder), the line and the function. What it was raised while handling, the same
+    way. A crash again within a minute, frames and all, is left out (log_write)."""
+    import traceback
+    now = time.time()
+    lines = [_line(tool, "ERROR", _exc_text(exc), f"crashed: {_exc_name(exc)}", now)]
+    seen = set()
+    e = exc
+    while e is not None and id(e) not in seen and len(lines) < 80:
+        seen.add(id(e))
+        if e is not exc:
+            lines.append(_line(tool, "ERROR", _exc_text(e), f"trace: while handling {_exc_name(e)}", now))
+        for f in traceback.extract_tb(e.__traceback__)[-30:]:
+            lines.append(_line(tool, "ERROR", safe=f"trace: {os.path.basename(f.filename)}:{f.lineno} in {f.name}",
+                               now=now))
+        e = e.__cause__ or (None if e.__suppress_context__ else e.__context__)
+    log_write(lines, now)
+
+
+def log_failure(tool, exc):
+    """How a tool's main ended, when it failed: its error (`sys.exit("tool: why")`, die) or a
+    crash with its traceback. Nothing for KeyboardInterrupt or a plain exit code."""
+    if isinstance(exc, SystemExit):
+        if isinstance(exc.code, str):
+            log_error(tool, exc.code.removeprefix(f"{tool}: "))
+    elif isinstance(exc, Exception):
+        log_traceback(tool, exc)
+
+
+CMD_RE = re.compile(r"[a-z][a-z0-9-]{0,23}(?: -{0,2}[a-z][a-z0-9-]{0,23})?")
+
+
+def run_logged(tool, main, *args):
+    """Run a tool's main, logging how it fails: its error and any crash with its traceback, from
+    the main thread or another one. When beam became this tool (exec, BEAM_LOG_CMD), the
+    command's line ("tv on: exit 0 in 0.31s"), as beam would have written it, is this tool's."""
+    global _ERRFILE, _CMD
+    # Only this process reports to beam's line: a daemon it starts (the cast service) outlives it
+    _ERRFILE = os.environ.pop("BEAM_ERRFILE", "")
+    cmd, start = os.environ.pop("BEAM_LOG_CMD", ""), os.environ.pop("BEAM_LOG_START", "")
+    quiet = os.environ.pop("BEAM_LOG_QUIET", "")
+    if cmd and CMD_RE.fullmatch(cmd):
+        _CMD = {"err": ""}
+
+    def thread_hook(a):
+        if not issubclass(a.exc_type, SystemExit):
+            log_traceback(tool, a.exc_value)
+        default_thread_hook(a)
+    default_thread_hook = threading.excepthook
+    threading.excepthook = thread_hook
+    log(tool, "DEBUG", safe=f"started: {_first_word(main, sys.argv[1:2])}")
+    code = 1
+    try:
+        r = main(*args)
+        code = r if isinstance(r, int) else 0
+        return r
+    except SystemExit as e:
+        code = e.code if isinstance(e.code, int) else 0 if e.code is None else 1
+        log_failure(tool, e)
+        raise
+    except KeyboardInterrupt:
+        code = 130
+        raise
+    except Exception as e:
+        log_failure(tool, e)
+        raise
+    finally:
+        if _CMD is not None:
+            _command_line(cmd, code, start, quiet, _CMD["err"])
+            _CMD = None
+
+
+_COMMON_WORDS = frozenset(("-h", "--help", "help", "--version", "--stdin", "--library"))
+
+
+def _first_word(main, args):
+    """A tool's first argument for its "started" line, when it is one of the tool's own command
+    words (its COMMANDS, ASYNC, SYNC, MEDIA_VERBS, ALIASES tables or LOG_WORDS): anything else (a
+    file, a title, a search) is "…"."""
+    if not args:
+        return "(no arguments)"
+    known = set(_COMMON_WORDS)
+    for name in ("COMMANDS", "ASYNC", "SYNC", "MEDIA_VERBS", "ALIASES", "LOG_WORDS"):
+        with contextlib.suppress(TypeError, AttributeError):
+            known.update(k for k in getattr(main, "__globals__", {}).get(name, ()) if isinstance(k, str))
+    return args[0] if args[0] in known else "…"
+
+
+def _command_line(cmd, code, start, quiet, err):
+    """The bash beam's line for a command it handed to this tool by becoming it."""
+    took = ""
+    with contextlib.suppress(ValueError):
+        us = time.time_ns() // 1000 - int(start)
+        if us >= 0:
+            took = f" in {us // 1000000}.{us % 1000000 // 10000:02d}s"
+    if debugging():
+        took += f" (tv {clean(os.environ.get('BEAM_TV') or '?')}, {clean(os.environ.get('BEAM_TV_KIND') or '?')})"
+    level = "ERROR" if code else "DEBUG" if quiet else "INFO"
+    if level == "DEBUG" and not debugging():
+        return
+    now = time.time()
+    text = f"{cmd}: exit {code}{took}" + (f": {err}" if code and err else "")
+    log_write([f"{_stamp(now)} beam {level} [{os.getpid()}] {clean(text)}"], now)
+
+
+@contextlib.contextmanager
+def logged_session(tool, where):
+    """INFO lines as a remote's pipe session (lgtv pipe, androidtv pipe, ...) opens and closes:
+    `where` is the TV's address or the adapter, Beam's own words."""
+    t0 = time.monotonic()
+    log(tool, "INFO", safe=f"pipe: opened for {where}")
+    how = "closed"
+    try:
+        yield
+    except BaseException as e:
+        if isinstance(e, Exception) or isinstance(e, SystemExit) and e.code not in (None, 0):
+            how = "ended by a failure"
+        raise
+    finally:
+        log(tool, "INFO", safe=f"pipe: {how} after {time.monotonic() - t0:.0f}s")
+
+
+def log_args(args):
+    """A command's words for the log: those that are plainly command words; anything else (a
+    file, a link, a search, text) is left out."""
+    return " ".join(a if re.fullmatch(r"-{0,2}[a-z][a-z0-9-]{0,23}", a) else "…" for a in args)
+
+
+_IPV4_RE = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])")
+# IPv6: 2+ groups of hex with colons and a "::" or 8 groups; never a MAC (that's six pairs)
+_IPV6_RE = re.compile(r"(?i)(?<![\w:.])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?:%[\w.-]+)?(?![\w:.])")
+# ... but a time (12:30:45) isn't one: an address has "::", a hex letter or 4+ groups
+_CLOCK_RE = re.compile(r"\d{1,2}:\d{2}(?::\d{2})?")
+
+
+def _ipv6_like(s):
+    return not _CLOCK_RE.fullmatch(s) and ("::" in s or re.search(r"(?i)[a-f]", s.split("%")[0]) or s.count(":") >= 3)
+_HOST_TLDS = ("local|lan|home|arpa|internal|localdomain|intranet|corp|box|router|domain|com|net|org|io|tv|"
+              "me|co|info|app|dev|cloud|eu|us|uk|de|fr|nl|it|es|se|no|dk|fi|ch|at|be|pl|ca|au|jp|br|in")
+_HOST_RE = re.compile(rf"(?<![\w.-])[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9-]+)*\.(?:{_HOST_TLDS})"
+                      r"(?![\w.-])")
+# What beam web answers, the paths its log lines may name (web.py: every Beam.do_X is /api/X)
+WEB_ROUTES = frozenset(("/", "/tvs", "/send", "/manifest.webmanifest", "/icon.svg", "/cast", "/api/log",
+                        *(f"/api/{a}" for a in ("app", "cast", "key", "link", "media", "power", "scene", "search",
+                                                 "sleep", "status", "tvsearch", "type", "use", "volume", "youtube"))))
+_WEB_LINE = re.compile(r"^((?:GET|POST|HEAD|PUT|DELETE|OPTIONS|PATCH|-) (?:"
+                       + "|".join(re.escape(r) for r in sorted(WEB_ROUTES, key=len, reverse=True))
+                       + r"|\(a path\)|-) \d{3} in )")
+
+
+def _bundle_message(component, message):
+    """A message for the bundle: redact() again (a line may predate a rule), but a web request's
+    path, which the web wrote from a fixed set, is kept."""
+    m = _WEB_LINE.match(message) if component == "web" else None
+    return m.group(1) + redact(message[m.end():]) if m else redact(message)
+
+
+def log_bundle(out=None, keep_ips=False):
+    """The log for a bug report: both files, each message redacted again, the home folder as ~,
+    your user name, IP addresses (IPv4 too unless `keep_ips`), host names and the names of your
+    TVs and speakers replaced (by ip1, host1, tv1, ...), in a file only you can read. Its path."""
+    text = ""
+    for p in (log_path().with_name("beam.log.1"), log_path()):
+        with contextlib.suppress(OSError):
+            text += p.read_text(encoding="utf-8", errors="replace")
+    names = {}
+    with contextlib.suppress(Exception):
+        s = settings(migrate_first=False)
+        for i, t in enumerate(tvs(s).values(), 1):
+            names[t["name"]] = f"tv{i}"
+        for i, n in enumerate(all_speakers(s), 1):
+            names.setdefault(n, f"speaker{i}")
+    aliases = {}
+
+    def alias(kind):
+        def sub(m):
+            return aliases.setdefault((kind, m.group(0).lower()), f"{kind}{sum(k == kind for k, _ in aliases) + 1}")
+        return sub
+    home = str(pathlib.Path.home()).rstrip("/")
+    user = ""
+    with contextlib.suppress(Exception):
+        import getpass
+        user = getpass.getuser()
+    out_lines = []
+    for raw in text.splitlines():
+        m = re.match(r"^(\S+) (\S+) (\S+) (\[\d+\]) ?(.*)$", raw)
+        line = f"{m.group(1)} {m.group(2)} {m.group(3)} {m.group(4)} {_bundle_message(m.group(2), m.group(5))}" \
+            if m else redact(raw)
+        if home and home != "/":
+            line = line.replace(home, "~")
+        if user and len(user) > 1:
+            line = re.sub(rf"(?<![\w-]){re.escape(user)}(?![\w-])", "user", line)
+        line = _IPV6_RE.sub(lambda m: alias("ipv6-")(m) if _ipv6_like(m.group(0)) and
+                            re.search(r"[0-9a-fA-F]", m.group(0)) else m.group(0), line)
+        if not keep_ips:
+            line = _IPV4_RE.sub(alias("ip"), line)
+        line = _HOST_RE.sub(alias("host"), line)
+        for name, a in sorted(names.items(), key=lambda kv: -len(kv[0])):
+            line = re.sub(rf"(?<![\w-]){re.escape(name)}(?![\w-])", a, line)
+        out_lines.append(line)
+    import platform
+    head = (f"# Beam log bundle, {_stamp()}\n# {platform.system()} {platform.release()}, "
+            f"Python {platform.python_version()}\n# Messages redacted again; the home folder is ~; your user "
+            f"name, {'IPv6 addresses' if keep_ips else 'IP addresses'}, host names and TV and speaker names "
+            f"are replaced{' (IPv4 addresses kept: --keep-ips)' if keep_ips else ''}.\n")
+    out = pathlib.Path(out).expanduser() if out else \
+        pathlib.Path.home() / f"beam-log-{time.strftime('%Y%m%d-%H%M%S')}.txt"
+    if out.is_dir():
+        raise ValueError(f"{out} is a folder; give a file name")
+    if not out.parent.is_dir():
+        raise ValueError(f"no folder {out.parent} to write the bundle in")
+    try:
+        fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.fchmod(fd, 0o600)   # one already there keeps its mode otherwise
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(head + "".join(ln + "\n" for ln in out_lines))
+    except OSError as e:
+        raise ValueError(f"can't write the bundle to {out}: {e.strerror or e}") from None
+    return out
+
+
 def print_youtube_search(query, n=15):
     """Search YouTube with yt-dlp; one JSON line per video (id, title, channel, ...). The search
     goes to yt-dlp on stdin, never on its command line: as a quoted word of an options file
@@ -1262,10 +1993,11 @@ def print_youtube_search(query, n=15):
                            timeout=60, check=False)
     except FileNotFoundError:
         raise RuntimeError("YouTube search needs yt-dlp") from None
+    if r.stderr.strip():
+        log_lines("yt-dlp", "DEBUG", hide_search(r.stderr, query))
     if r.returncode != 0:
         # yt-dlp may quote the search ('query "..." page 1'): never shown, as a link isn't
-        why = redact_links((r.stderr.strip().splitlines() or ["yt-dlp failed"])[-1])
-        raise RuntimeError(why.replace(query, "the search") if query else why)
+        raise RuntimeError(search_error((r.stderr.strip().splitlines() or ["yt-dlp failed"])[-1], query))
     for e in json.loads(r.stdout).get("entries", []):
         if e.get("id"):
             print(json.dumps({"id": e["id"], "title": e.get("title") or "", "channel": e.get("channel") or "",
@@ -1424,6 +2156,8 @@ def _main(argv):
             _shell_env(args)
         elif cmd == "set" and len(args) == 2:
             print(save_setting(*args))
+        elif cmd == "writable" and not args:   # can the config itself be changed?
+            return 0 if config_writable() else 1
         elif cmd == "unset" and len(args) == 1:
             print(save_setting(args[0], None))
         elif cmd == "get" and len(args) == 1:
@@ -1467,6 +2201,13 @@ def _main(argv):
             if name is None:
                 return 1
             print(name)
+        elif cmd == "log-bundle" and len(args) <= 2:
+            keep = "--keep-ips" in args
+            rest = [a for a in args if a != "--keep-ips"]
+            if len(rest) > 1:
+                raise ValueError("usage: beam logs --bundle [FILE] [--keep-ips]")
+            print(f"wrote {log_bundle(rest[0] if rest and rest[0] else None, keep_ips=keep)}: "
+                  "look it over, then attach it")
         elif cmd == "slug" and len(args) in (1, 2):
             print(slug(*args))
         elif cmd == "ytsearch" and args == ["--stdin"]:
@@ -1480,6 +2221,7 @@ def _main(argv):
             return 2
     except (LookupError, ValueError) as e:
         print(f"beam: {str(e).strip(chr(39))}", file=sys.stderr)
+        log_error("beam", str(e).strip(chr(39)))
         return 2
     return 0
 

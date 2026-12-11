@@ -103,6 +103,23 @@ sys.exit(1)
         self.addCleanup(ytdlp.unlink)
         self.fails("ytsearch", "cats", err=b"lgtv: ERROR: no results for the search at the link\n")
 
+    def test_search_failing_leaves_none_of_a_link_or_the_search(self):
+        # the search inside a link (the whole link goes), and a link inside the search (its words go)
+        ytdlp = lg.stub(self.home.bin / "yt-dlp", """
+import sys
+sys.stdin.read()
+print("ERROR: no results for Cats https://example.test/?t=SeCrEt9 at "
+      "https://www.youtube.com/results?search_query=cats&sp=SeCrEt9", file=sys.stderr)
+sys.exit(1)
+""")
+        self.addCleanup(ytdlp.unlink)
+        self.fails("ytsearch", "cats https://example.test/?t=SeCrEt9",
+                   err=b"lgtv: ERROR: no results for the search at the link\n")
+        self.fails("ytsearch", "cats", err=b"lgtv: ERROR: no results for the search the link at the link\n")
+        # a search that is a link's scheme, and one of a single letter
+        self.fails("ytsearch", "https", err=b"lgtv: ERROR: no results for Cats the link at the link\n")
+        self.fails("ytsearch", "a", err=b"lgtv: ERROR: no results for Cats the link at the link\n")
+
     def test_search_needs_yt_dlp(self):
         self.fails("ytsearch", "cats", err=b"lgtv: YouTube search needs yt-dlp\n")
 
