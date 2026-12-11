@@ -178,7 +178,7 @@ func Pick(want string, names []string, what string) (string, error) {
 	if len(starts) == 1 {
 		return starts[0], nil
 	}
-	why := "several match"
+	why := "several match: " + strings.Join(starts, ", ")
 	if len(starts) == 0 {
 		known := strings.Join(names, ", ")
 		if known == "" {
