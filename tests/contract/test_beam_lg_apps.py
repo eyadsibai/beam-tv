@@ -208,6 +208,13 @@ class Close(Case):
                 err=b"lgtv: couldn't go back to Live TV (500 Application error); the TV stays where it went\n")
         self.assertEqual(self.sim.state()["app"], HOME_APP)
 
+    def test_close_when_going_back_goes_unanswered(self):
+        self.ok("app", "netflix", out=b"launched Netflix\n")
+        self.sim.set(unanswered=["ssap://system.launcher/launch"])   # the reopen gets no answer
+        self.ok("close", "netflix", out=b"closed Netflix\n",
+                err=b"lgtv: couldn't go back to Live TV (TimeoutError); the TV stays where it went\n")
+        self.assertEqual(self.sim.state()["app"], HOME_APP)
+
     def test_close_refused(self):
         self.ok("app", "netflix", out=b"launched Netflix\n")
         self.sim.set(errors={"ssap://system.launcher/close": "401 insufficient permissions"})
@@ -287,6 +294,16 @@ class Notify(Case):
     def test_refused(self):
         self.sim.set(errors={"ssap://system.notifications/createToast": "401 insufficient permissions"})
         self.fails("notify", "hi", err=b"lgtv: notify failed: 401 insufficient permissions\n")
+
+
+class ScreenOff(Case):
+    """An LG TV in Screen Off is on, its panel dark (#138): apps and keys work as ever."""
+    def test_app_and_key_in_screen_off(self):
+        self.sim.set(power="Screen Off")
+        self.ok("app", "netflix", out=b"launched Netflix\n")
+        self.ok("key", "up")
+        s = self.sim.state()
+        self.assertEqual((s["app"], s["keys"], s["power"]), ("netflix", ["UP"], "Screen Off"))
 
 
 class TheTVOff(Case):

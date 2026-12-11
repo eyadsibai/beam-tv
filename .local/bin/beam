@@ -1013,9 +1013,8 @@ main() {
         *)       speaker volume "$1" ;;
       esac ;;
     mute)    if [[ -z $SONOS ]]; then "$TV" mute; return; fi; require_speaker; speaker mute on ;;
-    pipe|remote|app|close|input|key|notify) "$TV" "$cmd" "$@" ;;
     unmute)  if [[ -z $SONOS ]]; then "$TV" unmute; return; fi; require_speaker; speaker mute off ;;
-    pipe|remote) "$TV" "$cmd" "$@" ;;
+    pipe|remote|app|close|input|key|notify) "$TV" "$cmd" "$@" ;;
     cast)    cast_cmd "$@" ;;
     seek)    [[ $# -eq 1 ]] || die "usage: beam seek <secs|H:MM:SS>"
              cast seek "$1" ;;

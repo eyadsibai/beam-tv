@@ -800,7 +800,7 @@ async def cmd_close(tv, args):
             await asyncio.sleep(0.15)
         await tv.call("ssap://system.launcher/launch", {"id": prev})
     except Exception as e:   # the close worked; going back is a bonus
-        print(f"lgtv: couldn't go back to {label} ({e or type(e).__name__}); the TV stays where it went",
+        print(f"lgtv: couldn't go back to {label} ({str(e) or type(e).__name__}); the TV stays where it went",
               file=sys.stderr)
         return
     print(f"back to {label}")
