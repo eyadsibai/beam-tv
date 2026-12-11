@@ -1,7 +1,8 @@
 name: AUR
 
-# Pushes packaging/aur to the AUR package beam-tv-git when it changes on main,
-# after checking that it builds. beam-tv-git builds the latest main, so ordinary
+# Checks that the three AUR packages (beam-tv-git, beam-tv, beam-tv-bin) build from this
+# checkout, and pushes beam-tv-git to the AUR when packaging/aur changes on main. beam-tv
+# and beam-tv-bin are pushed by the release workflow, for each tag. beam-tv-git builds the latest main, so ordinary
 # commits need nothing here: AUR helpers pick them up with `yay -Syu --devel`.
 #
 # One-time setup: add an SSH public key to the AUR account that maintains
@@ -13,10 +14,12 @@ on:
     paths:
       - "packaging/aur/**"
       - ".github/workflows/aur.yml"
+      - ".github/workflows/release.yml"
   pull_request:
     paths:
       - "packaging/aur/**"
       - ".github/workflows/aur.yml"
+      - ".github/workflows/release.yml"
   workflow_dispatch:
 
 permissions:
@@ -42,21 +45,38 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           useradd -m builder
-          cp -R packaging/aur /home/builder/pkg
-          # The test build uses this checkout's code, not main's on GitHub, so a pull request's
-          # PKGBUILD is built with the files it installs. The AUR gets the PKGBUILD unchanged.
-          cp -R packaging/aur /home/builder/build
+          cp -RL packaging/aur/beam-tv-git /home/builder/pkg
+          # The test builds use this checkout's code, not GitHub's, so a pull request's
+          # PKGBUILDs are built with the files they install. The AUR gets beam-tv-git's unchanged.
+          cp -RL packaging/aur/beam-tv-git /home/builder/build
           sed -i "s|^source=.*|source=(\"beam-tv::git+file://$GITHUB_WORKSPACE#commit=$(git rev-parse HEAD)\")|" /home/builder/build/PKGBUILD
           grep '^source=' /home/builder/build/PKGBUILD
-          chown -R builder: /home/builder/pkg /home/builder/build
-      - name: Build the package
+          # beam-tv and beam-tv-bin as a release of this checkout: its source as GitHub's tag
+          # tarball has it, and beam-core built as the release workflow builds it
+          v=0.0.1
+          git archive --prefix=beam-tv-$v/ -o /home/builder/beam-tv-$v.tar.gz HEAD
+          (cd core && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /home/builder/beam-core-$v-x86_64 ./cmd/beam-core)
+          for p in beam-tv beam-tv-bin; do
+            cp -RL packaging/aur/$p /home/builder/$p
+            cp /home/builder/beam-tv-$v.tar.gz /home/builder/beam-core-$v-x86_64 /home/builder/$p/
+            sed -i -e "s/^pkgver=.*/pkgver=$v/" -e "s|^source=.*|source=(beam-tv-$v.tar.gz)|" \
+              -e "s|^source_x86_64=.*|source_x86_64=(beam-core-$v-x86_64)|" /home/builder/$p/PKGBUILD
+          done
+          chown -R builder: /home/builder
+      - name: Build the packages
         run: |
           su builder -c 'set -e
             git config --global --add safe.directory "*"
             cd ~/build && makepkg --nodeps --noconfirm && ls *.pkg.tar.zst
             # makepkg wrote the real pkgver into the build copy; publish it so the AUR shows the version
             sed -i "s/^pkgver=.*/$(grep ^pkgver= ~/build/PKGBUILD)/" ~/pkg/PKGBUILD
-            cd ~/pkg && makepkg --printsrcinfo > .SRCINFO && grep -m1 pkgver .SRCINFO'
+            cd ~/pkg && makepkg --printsrcinfo > .SRCINFO && grep -m1 pkgver .SRCINFO
+            for p in beam-tv beam-tv-bin; do
+              cd ~/$p && makepkg --nodeps --noconfirm && makepkg --printsrcinfo >/dev/null
+              tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx usr/lib/beam-tv/bin/beam-core
+              tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx usr/bin/beam
+              echo "$p: $(ls "$p"-[0-9]*.pkg.tar.zst)"
+            done'
       - name: Push to the AUR
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
