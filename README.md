@@ -70,7 +70,7 @@ On [Omarchy](https://omarchy.org) Beam adds a bar widget, and on a Mac a menu-ba
 
 ### A full remote, driven by your keyboard
 
-The same remote window on both desktops, and one in the terminal. Arrow keys drive the round D-pad, and <kbd>?</kbd> lists every key.
+The same remote window on both desktops, and one in the terminal (`beam remote`). Arrow keys drive the round D-pad, and <kbd>?</kbd> lists every key.
 
 - **A touchpad for the TV's pointer** (LG). Drag to move, click to select. On Android TV, which has no pointer, swipes move the focus and a click is OK.
 - **Type on the TV from a real keyboard** (LG, Android TV), into the TV's search boxes. On LG, `gridtype` also types on Plex's, Prime Video's and Shahid's own letter grids by computer vision, in English and Arabic.

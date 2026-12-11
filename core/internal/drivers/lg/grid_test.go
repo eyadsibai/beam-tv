@@ -233,7 +233,7 @@ func TestGridTypeWalksPlexsGrid(t *testing.T) {
 	}
 	units := gridUnits([]op{{kind: "clear"}, {kind: "text", text: "Hi z"}})
 	var left []int
-	msg, err := gridType(call, sock, "cdp-30", &units, func(n int) { left = append(left, n) })
+	msg, err := gridType(context.Background(), call, sock, "cdp-30", &units, func(n int) { left = append(left, n) })
 	if err != nil || msg != "" {
 		t.Fatalf("%q, %v", msg, err)
 	}
@@ -256,7 +256,7 @@ func TestGridTypeSaysWhenNoGridIsShowing(t *testing.T) {
 		return py.NewObject().Set("imageUri", shots.URL+"/x.png"), nil
 	}
 	units := gridUnits([]op{{kind: "text", text: "abc"}})
-	msg, err := gridType(call, nil, "amazon", &units, nil)
+	msg, err := gridType(context.Background(), call, nil, "amazon", &units, nil)
 	if err != nil || msg != "open Prime Video's search first: its letter grid isn't on the screen" || len(units) != 3 {
 		t.Errorf("%q %v %d", msg, err, len(units))
 	}
@@ -265,7 +265,7 @@ func TestGridTypeSaysWhenNoGridIsShowing(t *testing.T) {
 // An app that left the screen before typing began: Python's KeyError, not a panic.
 func TestGridTypeForAnAppWithoutAGrid(t *testing.T) {
 	var units []unit
-	if _, err := gridType(nil, nil, "com.example.nogrid", &units, nil); err != (keyError{"com.example.nogrid"}) {
+	if _, err := gridType(context.Background(), nil, nil, "com.example.nogrid", &units, nil); err != (keyError{"com.example.nogrid"}) {
 		t.Errorf("err = %v", err)
 	}
 }

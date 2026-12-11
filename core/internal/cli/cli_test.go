@@ -1,15 +1,21 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
@@ -21,6 +27,7 @@ func sandbox(t *testing.T, config string) string {
 	home := t.TempDir()
 	for k, v := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, "config"),
 		"XDG_STATE_HOME": filepath.Join(home, "state"), "XDG_RUNTIME_DIR": filepath.Join(home, "run"),
+		"XDG_DATA_HOME": filepath.Join(home, "share"), "XDG_CACHE_HOME": filepath.Join(home, "cache"),
 		"BEAM_TV": "", "LGTV_HOST": "", "BEAM_SPEAKER": "", "BEAM_SONOS": "", "BEAM_NO_CORE": "",
 		"BEAM_SCRIPT": "", "BEAM_CORE_DECLINED": ""} {
 		t.Setenv(k, v)
@@ -99,6 +106,10 @@ func TestParse(t *testing.T) {
 		{[]string{"volume"}, opVol, []string{}},
 		{[]string{"mute"}, opMute, []string{}},
 		{[]string{"unmute"}, opUnmute, []string{}},
+		{[]string{"pipe"}, opPipe, []string{}},
+		{[]string{"remote"}, opRemote, []string{}},
+		{[]string{"tv", "pipe"}, opNone, nil}, // the bar's: lgtv pipe, until it moves to beam pipe
+		{[]string{"tv", "remote"}, opNone, nil},
 		{[]string{"tv"}, opNone, nil},
 		{[]string{"tv", "vol"}, opNone, nil},
 		{[]string{"apps"}, opNone, nil},
@@ -154,7 +165,8 @@ func TestBashCommandsAreTheBashBeams(t *testing.T) {
 }
 
 func TestDeclinedHandsTheRunBack(t *testing.T) {
-	sandbox(t, "BEAM_TV_box=\"dlna 127.0.0.9\"\nBEAM_TV_living=\"lg 127.0.0.8\"\n")
+	sandbox(t, "BEAM_TV_box=\"dlna 127.0.0.9\"\nBEAM_TV_living=\"lg 127.0.0.8\"\n"+
+		"BEAM_TV_den=\"lg 127.0.0.7 speaker=bar\"\nBEAM_SPEAKER_bar=\"heos 127.0.0.6\"\n")
 	script := filepath.Join(t.TempDir(), "beam")
 	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -172,6 +184,11 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		{[]string{"-t", "kitchen", "vol"}, nil}, // the bash beam says there's no such TV
 		{[]string{"vol"}, map[string]string{"BEAM_NO_CORE": "1"}},
 		{[]string{"nope", "vol"}, nil},
+		{[]string{"box", "pipe"}, nil}, // another kind of TV
+		{[]string{"remote"}, map[string]string{"BEAM_TV": "box"}},
+		{[]string{"den", "pipe"}, nil}, // a speaker linked
+		{[]string{"-t", "den", "remote"}, nil},
+		{[]string{"tv", "pipe"}, nil},
 	} {
 		got := handedOver(t)
 		for k, v := range c.env {
@@ -228,5 +245,64 @@ func TestStatusHelpers(t *testing.T) {
 		if got := num(in); got != want {
 			t.Errorf("num(%q) = %v, want %v", in, got, want)
 		}
+	}
+}
+
+// The first SIGINT cancels the context and is the last one caught: a second goes to its
+// default handler, and ends beam even when what runs didn't stop for the first. A child
+// process (this test, run again) waits on regardless after the first.
+func TestASecondCtrlCEndsBeamOutright(t *testing.T) {
+	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+		ctx, stop := untilSignal(context.Background(), os.Interrupt)
+		defer stop()
+		fmt.Println("ready")
+		<-ctx.Done()
+		fmt.Println("cancelled")
+		time.Sleep(time.Minute) // a step that doesn't stop
+		os.Exit(0)
+	}
+	sandbox(t, "")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestASecondCtrlCEndsBeamOutright$")
+	cmd.Env = append(os.Environ(), "BEAM_TEST_SIGNAL_CHILD=1")
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.Process.Kill()
+	lines := bufio.NewScanner(out)
+	next := func(want string) {
+		t.Helper()
+		for lines.Scan() {
+			if lines.Text() == want {
+				return
+			}
+		}
+		t.Fatalf("no %q from the child", want)
+	}
+	exited := make(chan error, 1)
+	next("ready")
+	cmd.Process.Signal(os.Interrupt)
+	next("cancelled")
+	go func() { exited <- cmd.Wait() }()
+	select {
+	case err := <-exited:
+		t.Fatalf("the first SIGINT ended it: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	cmd.Process.Signal(os.Interrupt)
+	select {
+	case err := <-exited:
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) {
+			t.Fatalf("exit: %v", err)
+		}
+		if ws, ok := ee.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() || ws.Signal() != syscall.SIGINT {
+			t.Errorf("not ended by the second SIGINT: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second SIGINT didn't end it")
 	}
 }

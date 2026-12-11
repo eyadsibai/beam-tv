@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 import queue
+import re
 import shutil
 import subprocess
 import sys
@@ -824,6 +825,16 @@ class InProcessTests(unittest.TestCase):
         web = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(web)
         self.assertEqual(mcp.BUILTINS, web.BUILTINS)
+
+
+class BuiltinsTests(unittest.TestCase):
+    def test_builtins_are_the_bash_beams_commands(self):
+        # A scene named like a command can't be run (beam runs the command), so mcp must
+        # refuse every word the bash beam's is_command takes (but the help flags, which
+        # can't name a scene anyway)
+        src = (ROOT / ".local" / "bin" / "beam").read_text(encoding="utf-8")
+        words = re.search(r"^is_command\(\) {\n  \[\[ \$1 == @\(([^)]*)\) \]\]", src, re.M).group(1).split("|")
+        self.assertEqual(mcp.BUILTINS, set(words) - {"", "-h", "--help"})
 
 
 if __name__ == "__main__":

@@ -389,6 +389,31 @@ func (tv *TV) buttons() (*ws.Conn, error) {
 	return openWS(path, 10*time.Second, "pointer socket")
 }
 
+// buttonsCtx is buttons, given up on when ctx is done first: it returns ctx.Err() at
+// once, and a socket that opens after that is closed.
+func (tv *TV) buttonsCtx(ctx context.Context) (*ws.Conn, error) {
+	type opened struct {
+		sock *ws.Conn
+		err  error
+	}
+	ch := make(chan opened, 1)
+	go func() {
+		s, err := tv.buttons()
+		ch <- opened{s, err}
+	}()
+	select {
+	case o := <-ch:
+		return o.sock, o.err
+	case <-ctx.Done():
+		go func() {
+			if o := <-ch; o.err == nil {
+				o.sock.Abort()
+			}
+		}()
+		return nil, ctx.Err()
+	}
+}
+
 // keyError is Python's KeyError: str() of it is the key's repr.
 type keyError struct{ key string }
 

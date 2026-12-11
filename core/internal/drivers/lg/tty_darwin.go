@@ -24,3 +24,8 @@ func setTermios(fd uintptr, t *syscall.Termios) error {
 	}
 	return nil
 }
+
+// selectRead is select(2) on the fds in r, for reading.
+func selectRead(nfd int, r *syscall.FdSet, tv *syscall.Timeval) error {
+	return syscall.Select(nfd, r, nil, nil, tv)
+}
