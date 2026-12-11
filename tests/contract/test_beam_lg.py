@@ -525,6 +525,15 @@ class HandedBack(BeamTestCase):
                 self.same_both_ways(*args)
         self.assertEqual((self.sim.state()["volume"], self.sim.state()["muted"]), (12, False))
 
+    def test_a_config_that_uses_its_own_settings(self):
+        # $TV_MAC, set on the line before: the bash beam sources the config in order
+        self.home.tvs(("living", f"lg {self.sim.host} mac=$TV_MAC"))
+        self.home.config.write_text("TV_HOST=127.0.0.9\n" + self.home.config.read_text()
+                                    + 'BEAM_TV_box="dlna $TV_HOST"\n')
+        for args in (("-t", "box", "status"), ("vol",), ("off",)):
+            with self.subTest(args=args):
+                self.same_both_ways(*args)
+
     def test_the_sleep_timer_and_the_rest(self):
         for args in (("off", "--cancel"), ("tv", "off", "--cancel"), ("tv", "foreground"), ("help",), ("nope", "x")):
             with self.subTest(args=args):
