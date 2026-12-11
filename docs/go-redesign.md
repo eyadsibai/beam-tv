@@ -152,6 +152,11 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
 5. **Setup, doctor, the web remote, MCP and mpris** move into Go. Python leaves.
 6. **Roku and Fire TV** arrive as new drivers. They're Go-first, so there's no Python to port.
 
+**Progress.**
+- Step 1 is done. `beam status [--json]`, `on`, `off`, `vol`, `mute` and `unmute` (and `beam tv on|off`) run in Go for an LG TV with no linked speaker, as `beam-core beam`. A first word can name the device (`beam bedroom vol 20`, or a unique prefix), and a command word always wins over a device named like it.
+- The binary is still `cmd/beam-core`, not `cmd/beam`, until step 5. The bash `beam` owns the name `beam`, and every package already installs `beam-core` beside it. The bash `beam` runs `beam-core beam` for those commands; whatever Go can't do yet is handed back to the bash `beam` (`BEAM_CORE_DECLINED`, see CONTRIBUTING). Output stays byte for byte as before, including the `lgtv:` prefix on errors, and `beam status` exiting 0 with the TV off.
+- Not in Go yet: the speaker path and `close`/`Quit`, which is in the interface and the LG driver but has no command. The rest of the LG commands, including `pipe`, which already says `{"power": "off"}` before it connects, sit in `drivers/lg` for step 2.
+
 Each step is a PR. Main keeps working throughout, because the Python `beam` handles whatever Go doesn't do yet.
 
 ## Decided

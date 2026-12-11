@@ -48,7 +48,8 @@ Set up as many TVs and speakers as you have; `beam setup` offers to do all the T
 
 ```sh
 beam tvs                   # what's set up; * marks the current TV
-beam -t bedroom tv on      # one command to another TV (a unique start of its name is enough)
+beam bedroom on            # one command to another TV (a unique start of its name is enough)
+beam -t bedroom vol 20     # the same with -t (also: BEAM_TV=bedroom beam vol 20)
 beam -t bedroom cast a.mkv # cast to it: what was playing on the other TV stops
 beam use bedroom           # make it the current TV
 beam link kitchen          # send the current TV's volume and mute to the kitchen speaker (or: none)
@@ -317,6 +318,8 @@ claude mcp add beam -- beam mcp
 beam [-t TV] [-s SPEAKER] <command>
                             -t picks a TV and -s a speaker by name for this command
                             (or BEAM_TV= / BEAM_SPEAKER= in the environment; BEAM_SONOS= too)
+beam <tv> <command>         the same, naming the TV first: beam bedroom vol 20 (the start
+                            of its name does, when no other TV's starts the same: beam bed off)
 
 beam setup [ip]             find the TVs and speakers on the network, pair, name and save them
 beam tvs | speakers         what's set up (* marks the TV commands go to)
@@ -326,6 +329,7 @@ beam forget <tv>            remove a TV and its pairing key
 beam discover [--json]      just list the TVs and speakers found on the network
 beam status [--json]        TV power/app/volume + speaker volume (--json: for the bar widget)
 beam doctor [--json]        check the whole setup and say what to fix (changes nothing)
+beam on | off               turn the TV on (Wake-on-LAN where it needs it) or off
 beam tv <args>              the remote: on, off, key, app, input, youtube, ... (beam tv --help)
 beam tv off --in <time>     a sleep timer: turn the TV off in 90s, 45m, 1h30m or N minutes,
                             even after the terminal closes (a new one replaces it)

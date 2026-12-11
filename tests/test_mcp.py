@@ -143,7 +143,7 @@ class Scratch(unittest.TestCase):
         self.stubs.mkdir()
         for tool in TV_TOOLS:
             self.stub(tool, "#!/bin/sh\nexit 1\n")
-        self.env = {**os.environ, "HOME": str(self.root), "XDG_CONFIG_HOME": str(self.root / "config"),
+        self.env = {**os.environ, "BEAM_NO_CORE": "1", "HOME": str(self.root), "XDG_CONFIG_HOME": str(self.root / "config"),
                     "XDG_STATE_HOME": str(self.root / "state"),
                     "PATH": f"{self.stubs}{os.pathsep}{os.environ['PATH']}"}
         for var in ("BEAM_TV", "BEAM_SONOS", "BEAM_PYTHON", "CAST_HOST", "LGTV_HOST", "SAMSUNGTV_HOST",

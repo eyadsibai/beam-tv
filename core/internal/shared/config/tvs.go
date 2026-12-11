@@ -189,6 +189,14 @@ func Pick(want string, names []string, what string) (string, error) {
 	return "", LookupError(fmt.Sprintf("no %s called %s (%s)", what, py.Repr(want), why))
 }
 
+// TVNamed is the TV word names, exactly or by a unique prefix (beam bedroom vol 20, beam
+// bed off); false when it names none. Unlike ResolveTV, a kind doesn't count: only names.
+func TVNamed(word string, s *Dict) (string, bool) {
+	names, _ := TVs(s)
+	name, err := Pick(word, names, "TV")
+	return name, err == nil
+}
+
 // ResolveTV is the TV to use: want, else $BEAM_TV, else the config's BEAM_TV, else the
 // first. nil when none is set up. A kind picks the only TV of that kind.
 func ResolveTV(want string, s *Dict) (*Dict, error) {

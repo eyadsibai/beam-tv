@@ -77,7 +77,7 @@ class BuildCore(unittest.TestCase):
         # the commands build_core and all_files use, and no go (Nix has no /usr/bin)
         self.tools = self.root / "tools"
         self.tools.mkdir()
-        for tool in ("rm", "mv", "find", "sort", "git"):
+        for tool in ("rm", "mv", "find", "sort", "git", "grep"):
             if shutil.which(tool):
                 os.symlink(shutil.which(tool), self.tools / tool)
         text = (ROOT / "install.sh").read_text()
@@ -107,17 +107,29 @@ class BuildCore(unittest.TestCase):
         self.go('echo half > "$4"; exit 1\n')
         p = self.build()
         self.assertEqual((p.returncode, p.stdout), (0, ""))
-        self.assertEqual(p.stderr, "couldn't build beam-core; dlna runs its Python version\n")
+        self.assertEqual(p.stderr, "couldn't build beam-core; dlna runs its Python version, and beam all of its bash\n")
         self.assertFalse(self.core.exists())
         self.assertFalse(self.core.with_name("beam-core.new").exists())
 
+    def without_go(self, help_text):
+        """build_core with no Go, and a beam-core from an earlier install whose --help says help_text."""
+        self.core.write_text(f"#!/bin/sh\nprintf '%s\\n' '{help_text}'\n")
+        self.core.chmod(0o755)
+        return subprocess.run([BASH, "-c", self.func + "build_core"], capture_output=True, text=True, timeout=30,
+                              env={"PATH": str(self.tools), "src": str(self.src)}, check=False)
+
     def test_without_go_the_old_one_stays_and_it_says_so(self):
-        self.core.write_text("old")
-        p = subprocess.run([BASH, "-c", self.func + "build_core"], capture_output=True, text=True, timeout=30,
-                           env={"PATH": str(self.tools), "src": str(self.src)}, check=False)
+        p = self.without_go("Tools: beam, dlna, tvcommon")
         self.assertEqual(p.returncode, 0)
         self.assertIn("Go isn't installed, so beam-core wasn't rebuilt", p.stderr)
-        self.assertEqual(self.core.read_text(), "old")
+        self.assertTrue(self.core.exists())
+
+    def test_without_go_one_from_before_the_go_beam_goes(self):
+        # beam would run it for status, vol, ..., and it hasn't got them
+        p = self.without_go("Tools: dlna, lgtv, tvcommon")
+        self.assertEqual(p.returncode, 0)
+        self.assertIn("Go isn't installed, so the old beam-core was removed", p.stderr)
+        self.assertFalse(self.core.exists())
 
     def test_beam_no_core_skips_the_build_and_says_an_old_one_stays(self):
         self.go('echo should not run >&2; exit 1\n')

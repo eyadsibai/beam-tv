@@ -5,6 +5,8 @@
 #   beam [-t TV] [-s SPEAKER] <command>
 #                               -t picks a TV and -s a speaker by name for this command
 #                               (or BEAM_TV= / BEAM_SPEAKER= in the environment; BEAM_SONOS= too)
+#   beam <tv> <command>         the same, naming the TV first: beam bedroom vol 20 (the start
+#                               of its name does, when no other TV's starts the same: beam bed off)
 #
 #   beam setup [ip]             find the TVs and speakers on the network, pair, name and save them
 #   beam tvs | speakers         what's set up (* marks the TV commands go to)
@@ -14,6 +16,7 @@
 #   beam discover [--json]      just list the TVs and speakers found on the network
 #   beam status [--json]        TV power/app/volume + speaker volume (--json: for the bar widget)
 #   beam doctor [--json]        check the whole setup and say what to fix (changes nothing)
+#   beam on | off               turn the TV on (Wake-on-LAN where it needs it) or off
 #   beam tv <args>              the remote: on, off, key, app, input, youtube, ... (beam tv --help)
 #   beam tv off --in <time>     a sleep timer: turn the TV off in 90s, 45m, 1h30m or N minutes,
 #                               even after the terminal closes (a new one replaces it)
@@ -80,7 +83,35 @@ if ((BASH_VERSINFO[0] < 4)); then
   exit 1
 fi
 
-SHARE="$(dirname "$(readlink -f "$0")")/../share/beam"
+# beam's own commands: a word that's one of these never names a TV (beam <tv> <command>)
+is_command() {
+  [[ $1 == @(|-h|--help|help|setup|discover|tvs|speakers|scenes|use|link|forget|status|tv|on|off|apps|sonos|vol|volume|mute|unmute|cast|seek|videos|library|gui|screen|headless|devmode|wait-tv|firewall|mpris|menu|web|doctor|mcp) ]]
+}
+SELF="$(readlink -f "$0")"
+SHARE="${SELF%/*}/../share/beam"
+# The Go beam (beam-core, built beside this file) does the commands it has, for now
+# status, on, off, vol, mute and unmute on an LG TV, and hands the rest back with
+# BEAM_CORE_DECLINED set. BEAM_NO_CORE=1 keeps everything here.
+if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
+  unset BEAM_CORE_DECLINED
+# (not one older than this file: built before the Go beam, it may not have it)
+elif [[ -z ${BEAM_NO_CORE:-} && -x ${SELF%/*}/beam-core && ! $SELF -nt ${SELF%/*}/beam-core ]]; then
+  go_might_do() { # past the options: one of Go's commands, or a word that may name a TV
+    while (($#)); do
+      case "$1" in
+        -t|--tv|-s|--speaker|--sonos) (($# >= 2)) || return 1; shift 2 ;;
+        --tv=*|--speaker=*|--sonos=*) shift ;;
+        *) break ;;
+      esac
+    done
+    case "${1:-}" in
+      status|on|off|vol|volume|mute|unmute) return 0 ;;
+      tv) [[ ${2:-} == @(on|off) ]] ;;
+      *) (($# > 1)) && ! is_command "$1" ;;
+    esac
+  }
+  if go_might_do "$@"; then BEAM_SCRIPT="$SELF" exec "${SELF%/*}/beam-core" beam "$@"; fi
+fi
 BEAM_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/beam"
 CONF="$BEAM_DIR/config"
 LEARNED="${XDG_STATE_HOME:-$HOME/.local/state}/beam/learned"
@@ -98,6 +129,14 @@ while (($#)); do
     *) break ;;
   esac
 done
+
+# beam <tv> <command>: a word that isn't a command or a scene, and names a TV (or starts
+# the name of just one), picks that TV
+if (($# > 1)) && ! is_command "$1" && [[ ! -f $BEAM_DIR/scenes/$1 ]] &&
+   named="$("${SETTINGS[@]}" tv-named "$1" 2>/dev/null)"; then
+  want_tv="$named"
+  shift
+fi
 
 # doctor reads the config itself, and runs before it's resolved so it can say what's wrong
 # with a config that stops every other command.
@@ -865,6 +904,7 @@ main() {
                printf '%-8s volume %s%s\n' "$SPEAKER_KIND:" "$(jq -r '.volume // "?"' <<<"$st")" \
                  "$(jq -r 'if .muted then ", muted" else "" end + if (.playback // "") != "" then ", \(.playback)" else "" end' <<<"$st")"
              fi ;;
+    on|off)  main tv "$cmd" "$@" ;;
     tv)      if [[ ${1:-} == off && ${2:-} == @(--in|--in=*|--cancel) ]]; then sleep_timer "${@:2}"
              elif [[ ${1:-} == off && -n $BEAM_TV && $TV != dlna_tv ]]; then
                # Turned off by hand (or a scene, or the panel): its sleep timer has done its

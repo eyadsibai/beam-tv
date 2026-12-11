@@ -1,0 +1,277 @@
+package lg
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+)
+
+func init() { device.Register("lg", New) }
+
+// Driver is an LG webOS TV, as set up (or, with none set up, the one LGTV_HOST or mDNS
+// finds).
+type Driver struct {
+	conf tvConf
+	info device.Info
+	port string // the TV's TLS port: 3001 (tests change it)
+	// Stderr is where the pairing prompt's "Accept the pairing prompt on the TV..." goes.
+	Stderr io.Writer
+}
+
+// New is the driver for an LG TV as set up. A Config of another kind (or none) is an LG
+// TV that isn't set up: LGTV_HOST or mDNS finds it.
+func New(c device.Config) device.Driver {
+	return &Driver{conf: confOf(c), info: device.Info{Kind: "lg", Name: c.Name, Host: c.Host}, port: "3001"}
+}
+
+// Info says which TV this is.
+func (d *Driver) Info() device.Info { return d.info }
+
+// Wake sends the Wake-on-LAN packet saved for the TV: a TV that's off doesn't answer
+// SSAP, so turning it on needs no session.
+func (d *Driver) Wake(ctx context.Context) (string, error) { return d.conf.wake() }
+
+// Connect finds the TV, connects and pairs (PairIfNeeded may prompt on the TV).
+func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Session, error) {
+	host, err := d.conf.findHost()
+	if err != nil {
+		return nil, err
+	}
+	tv := &TV{conf: d.conf, host: host, port: d.port, forcePair: mode == device.PairAgain, say: d.Stderr}
+	if mode == device.PairNever {
+		if err := tv.connect(14 * time.Second); err != nil {
+			return nil, device.Wrap(device.ErrUnreachable, "", err)
+		}
+		if err := tv.register(true); err != nil {
+			tv.close()
+			if errors.Is(err, errNotPaired) {
+				return nil, device.Wrap(device.ErrNotPaired, "", err)
+			}
+			return nil, err
+		}
+		return &session{tv}, nil
+	}
+	if err := tv.dial(); err != nil {
+		return nil, err
+	}
+	return &session{tv}, nil
+}
+
+// session is a connection to the TV.
+type session struct{ tv *TV }
+
+// typed is a request's failure as a device error, saying what lgtv says after
+// "<command> failed: ".
+func typed(err error) error {
+	var te tvError
+	var lost errLost
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &te):
+		return device.Wrap(device.ErrRefused, te.text, err)
+	case errors.Is(err, errNoAnswer):
+		return device.Wrap(device.ErrNoAnswer, "the TV didn't answer", err)
+	case errors.As(err, &lost):
+		return device.Wrap(device.ErrUnreachable, "lost the connection to the TV", err)
+	}
+	return err
+}
+
+func (s *session) call(uri string, payload any) (*py.Object, error) {
+	p, err := s.tv.call(uri, payload)
+	return p, typed(err)
+}
+
+// Status is the power state (left out when the TV won't say), the app on screen and
+// the volume, asked in that order.
+func (s *session) Status(ctx context.Context) (device.Status, error) {
+	var st device.Status
+	p, err := s.tv.call("ssap://com.webos.service.tvpower/power/getPowerState", nil)
+	var te tvError
+	switch {
+	case err == nil:
+		st.Answered.Power = true
+		if p.Has("state") {
+			st.Power = py.Str(p.Get("state"))
+		}
+	case !errors.As(err, &te): // a refusal leaves the power out; anything else fails
+		return st, typed(err)
+	}
+	app, err := s.call("ssap://com.webos.applicationManager/getForegroundAppInfo", nil)
+	if err != nil {
+		return st, err
+	}
+	st.Answered.App = true
+	if py.Truthy(app.Get("appId")) {
+		st.App = py.Str(app.Get("appId"))
+	}
+	if st.Volume, err = s.Volume(ctx); err != nil {
+		return st, err
+	}
+	st.Answered.Volume = true
+	return st, nil
+}
+
+// Power turns the TV off, or on: a TV that answers is on already, but its screen may be
+// off, so on sends the wake packet as lgtv on does.
+func (s *session) Power(ctx context.Context, on bool) error {
+	if on {
+		_, err := s.tv.conf.wake()
+		return err
+	}
+	_, err := s.call("ssap://system/turnOff", nil)
+	return err
+}
+
+// Volume is the TV's volume and whether it's muted, from getVolume's answer (newer
+// firmware puts it in volumeStatus).
+func (s *session) Volume(ctx context.Context) (device.Volume, error) {
+	v, err := s.call("ssap://audio/getVolume", nil)
+	if err != nil {
+		return device.Volume{}, err
+	}
+	st := v
+	if v.Has("volumeStatus") {
+		if st = py.AsObject(v.Get("volumeStatus")); st == nil {
+			return device.Volume{}, fmt.Errorf("the TV's volumeStatus isn't an object")
+		}
+	}
+	var muted any = false
+	if st.Has("muteStatus") {
+		muted = st.Get("muteStatus")
+	} else if st.Has("muted") {
+		muted = st.Get("muted")
+	}
+	vol := device.Volume{Muted: py.Truthy(muted)}
+	if n, ok := st.Get("volume").(py.Number); ok {
+		if level, isInt := pyInt(string(n)); isInt {
+			vol.Level, vol.Known = level, true
+		}
+	}
+	return vol, nil
+}
+
+// SetVolume sets the level, or steps it up or down one.
+func (s *session) SetVolume(ctx context.Context, c device.VolumeChange) error {
+	var err error
+	switch {
+	case c.Step > 0:
+		_, err = s.call("ssap://audio/volumeUp", nil)
+	case c.Step < 0:
+		_, err = s.call("ssap://audio/volumeDown", nil)
+	default:
+		_, err = s.call("ssap://audio/setVolume", map[string]any{"volume": max(0, min(100, c.To))})
+	}
+	return err
+}
+
+// Mute mutes or unmutes.
+func (s *session) Mute(ctx context.Context, on bool) error {
+	_, err := s.call("ssap://audio/setMute", map[string]any{"mute": on})
+	return err
+}
+
+// Key presses a remote key on the pointer socket. The name goes to webOS as it is
+// (uppercased); the shared vocabulary's translation comes with beam key, in step 2.
+func (s *session) Key(ctx context.Context, key device.Key) error {
+	sock, err := s.tv.buttons()
+	if err != nil {
+		return typed(err)
+	}
+	defer closeSock(sock)
+	if err := press(sock, strings.ToUpper(string(key))); err != nil {
+		return typed(errLost{err})
+	}
+	return nil
+}
+
+// Apps are the TV's launch points, by title.
+func (s *session) Apps(ctx context.Context) ([]device.App, error) {
+	apps, err := listApps(s.tv)
+	if err != nil {
+		return nil, typed(err)
+	}
+	out := make([]device.App, 0, len(apps))
+	for _, a := range apps {
+		out = append(out, device.App{ID: a.id, Name: a.title})
+	}
+	return out, nil
+}
+
+// Launch opens an app (with params, if any), noting what was on screen for close.
+func (s *session) Launch(ctx context.Context, app device.App, params device.Params) error {
+	before, err := foregroundOrBlank(s.tv, 2*time.Second)
+	if err != nil {
+		return typed(err)
+	}
+	payload := map[string]any{"id": app.ID}
+	if len(params) > 0 {
+		payload["params"] = map[string]any(params)
+	}
+	r, err := s.call("ssap://system.launcher/launch", payload)
+	if err != nil {
+		return err
+	}
+	opened := app.ID
+	if py.Truthy(r.Get("id")) {
+		opened = py.Str(r.Get("id"))
+	}
+	noteLaunch(s.tv.conf, opened, before)
+	return nil
+}
+
+// Quit closes an app. Going back to what was on before it is beam close's (the
+// previous store), not the TV's.
+func (s *session) Quit(ctx context.Context, app device.App) error {
+	_, err := s.call("ssap://system.launcher/close", map[string]any{"id": app.ID})
+	return err
+}
+
+// Foreground is the app on screen (its id, and its name when the TV lists it).
+func (s *session) Foreground(ctx context.Context) (device.App, error) {
+	id, err := foregroundApp(s.tv)
+	if err != nil {
+		return device.App{}, typed(err)
+	}
+	apps, err := listApps(s.tv)
+	if err != nil {
+		return device.App{ID: id}, nil // the id is what was asked; the name is a bonus
+	}
+	return device.App{ID: id, Name: appLabel(id, apps)}, nil
+}
+
+// Inputs are the TV's external inputs.
+func (s *session) Inputs(ctx context.Context) ([]device.Input, error) {
+	p, err := s.call("ssap://tv/getExternalInputList", nil)
+	if err != nil {
+		return nil, err
+	}
+	var out []device.Input
+	if list, ok := p.Get("devices").([]any); ok {
+		for _, d := range list {
+			if o := py.AsObject(d); o != nil {
+				out = append(out, device.Input{ID: py.Str(o.Get("id")), Label: strOr(o, "label", ""), Connected: inputConnected(o)})
+			}
+		}
+	}
+	return out, nil
+}
+
+// SetInput switches to an input.
+func (s *session) SetInput(ctx context.Context, in device.Input) error {
+	_, err := s.call("ssap://tv/switchInput", map[string]any{"inputId": in.ID})
+	return err
+}
+
+// Close ends the connection.
+func (s *session) Close() error {
+	s.tv.close()
+	return nil
+}

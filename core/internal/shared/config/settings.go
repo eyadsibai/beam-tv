@@ -377,3 +377,19 @@ func Setting(name, def string) (string, error) {
 	}
 	return def, nil
 }
+
+// NeedsMigration says whether there's a settings layout from before Beam (~/.config/media,
+// lgtv or samsungtv) that tvcommon.py hasn't moved over yet. beam-core reads settings but
+// leaves that move to Python, so its commands hand over to the Python ones until it's done.
+func NeedsMigration() bool {
+	if _, err := os.Stat(filepath.Join(filepath.Dir(LearnedFile()), "migrated")); err == nil {
+		return false
+	}
+	base := filepath.Dir(ConfigDir())
+	for _, d := range []string{"media", "lgtv", "samsungtv"} {
+		if _, err := os.Stat(filepath.Join(base, d)); err == nil {
+			return true
+		}
+	}
+	return false
+}

@@ -10,7 +10,7 @@ name=beam-tv
 # so they live together under /usr/lib and /usr/bin holds links to them.
 lib="$pkgdir/usr/lib/$name"
 install -Dm644 -t "$lib/share/beam" .local/share/beam/*.py .local/share/beam/*.html .local/share/beam/*.lock
-# dlna runs beam-core when it's beside it (the Go core; see core/); not linked into /usr/bin
+# dlna and beam run beam-core when it's beside them (the Go core; see core/); not linked into /usr/bin
 install -Dm755 "$core" "$lib/bin/beam-core"
 install -d "$pkgdir/usr/bin"
 for f in .local/bin/*; do

@@ -14,7 +14,7 @@
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f (nixpkgsFor system).legacyPackages.${system});
       version = "0-unstable-${nixpkgs.lib.substring 0 8 (self.lastModifiedDate or "19700101")}";
 
-      # The Go core (core/): one program, beam-core, that dlna runs. Standard library only,
+      # The Go core (core/): one program, beam-core, that dlna and beam run. Standard library only,
       # so there's nothing to vendor.
       beamCore = { lib, buildGoModule, python3 }:
         buildGoModule {
@@ -100,7 +100,7 @@
                 --set-default UV_PYTHON ${python3}/bin/python3 \
                 --set-default UV_PYTHON_DOWNLOADS never
             done
-            # dlna runs beam-core when it's beside it (not a command of its own: $tools was listed before)
+            # dlna and beam run beam-core when it's beside them (not a command of its own: $tools was listed before)
             ln -s ${beam-core}/bin/beam-core $lib/bin/beam-core
             # The bash and zsh completions read ../share/beam/tvcommon.py next to beam
             mkdir -p $out/share && ln -s $lib/share/beam $out/share/beam

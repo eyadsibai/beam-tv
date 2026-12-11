@@ -56,7 +56,7 @@ class BeamSleepTests(unittest.TestCase):
             'BEAM_TV_box="dlna 192.0.2.40"\nBEAM_TV_kitchen="chromecast 192.0.2.45"\n')
         self.runtime = root / "run"
         self.runtime.mkdir(mode=0o700)
-        self.env = {**os.environ, "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
+        self.env = {**os.environ, "BEAM_NO_CORE": "1", "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
                     "XDG_STATE_HOME": str(root / "state"), "XDG_RUNTIME_DIR": str(self.runtime),
                     "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"}
         for var in ("BEAM_TV", "BEAM_SONOS", "BEAM_PYTHON"):

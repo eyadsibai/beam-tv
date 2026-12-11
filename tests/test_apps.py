@@ -371,7 +371,7 @@ class BeamAppsCommandTests(unittest.TestCase):
         (conf / "config").write_text(
             'BEAM_TV=living\nBEAM_TV_living="lg 192.0.2.20"\nBEAM_TV_bed="androidtv 192.0.2.30"\n'
             'BEAM_TV_sam="samsung 192.0.2.40"\nBEAM_APPS="Netflix, shahid ,Prime"\n')
-        self.env = {**os.environ, "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
+        self.env = {**os.environ, "BEAM_NO_CORE": "1", "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
                     "XDG_STATE_HOME": str(root / "state"), "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"}
         for var in ("BEAM_TV", "BEAM_SONOS", "BEAM_APPS", "LGTV_HOST"):
             self.env.pop(var, None)

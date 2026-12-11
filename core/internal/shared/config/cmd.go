@@ -11,6 +11,7 @@ import (
 
 const usage = `  tvcommon.py env [--tv NAME] [--sonos NAME]   the chosen TV and speaker, as shell lines
   tvcommon.py tvs [--json] | speakers [--json] list them
+  tvcommon.py tv-named WORD                    the TV WORD names, by name or unique prefix
   tvcommon.py add-tv NAME KIND HOST [--keep-default] | name-for KIND HOST | tv-set NAME cast ID
   tvcommon.py add-speaker NAME KIND HOST | add-sonos NAME HOST
   tvcommon.py link TV SPEAKER|none | use TV | forget TV
@@ -22,7 +23,7 @@ var writes = map[string]bool{"migrate": true, "set": true, "unset": true, "add-t
 	"add-speaker": true, "add-sonos": true, "link": true, "use": true, "forget": true, "tv-set": true}
 
 // Main is the `tvcommon` tool: tvcommon.py's read-only commands (env, get, tvs, speakers,
-// slug), with the same output. It returns the exit code.
+// tv-named, slug), with the same output. It returns the exit code.
 func Main(args []string, stdout, stderr io.Writer) int {
 	cmd := ""
 	if len(args) > 0 {
@@ -82,6 +83,16 @@ func run(cmd string, args []string, out io.Writer) (int, error) {
 			}
 			fmt.Fprintln(out, strings.Join(lines, "\n"))
 		}
+	case cmd == "tv-named" && len(args) == 1:
+		s, err := Settings()
+		if err != nil {
+			return 1, err
+		}
+		name, ok := TVNamed(args[0], s)
+		if !ok {
+			return 1, nil
+		}
+		fmt.Fprintln(out, name)
 	case cmd == "slug" && (len(args) == 1 || len(args) == 2):
 		def := "tv"
 		if len(args) == 2 {

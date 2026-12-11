@@ -1,0 +1,317 @@
+// Package cli is the Go beam: the command line, which device a command goes to, and
+// what beam prints. It's built up a step at a time beside the bash beam (.local/bin/beam),
+// which runs it for the commands it has and takes back the rest:
+//
+//	beam status [--json], beam on, beam off, beam vol [N|up|down], beam mute, beam unmute
+//	(and beam tv on, beam tv off), on an LG TV with no speaker linked
+//
+// Anything else (another kind of TV, a linked speaker, a sleep timer, a command that
+// isn't here yet, settings it can't read) goes back to the bash beam unchanged: Go hands
+// over with BEAM_CORE_DECLINED=1 set, and the bash beam never hands it to Go again. What
+// Go does, it prints exactly as the bash beam prints it, held to that by
+// tests/contract/test_beam_lg.py, which runs both.
+package cli
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
+	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/lg" // registers the lg driver
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+)
+
+// bashCommands are the commands the bash beam knows (its main, and those it runs before
+// it), so a word that's one of them is never taken for a TV's name.
+var bashCommands = []string{"", "-h", "--help", "help", "setup", "discover", "tvs", "speakers", "scenes",
+	"use", "link", "forget", "status", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
+	"cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
+	"mpris", "menu", "web", "doctor", "mcp"}
+
+func isBashCommand(word string) bool {
+	for _, c := range bashCommands {
+		if c == word {
+			return true
+		}
+	}
+	return false
+}
+
+// handOver runs the bash beam with argv as it came, and doesn't return when it can.
+// Tests replace it.
+var handOver = func(script string, argv, env []string) error {
+	return syscall.Exec(script, append([]string{script}, argv...), env)
+}
+
+// beam is one run of the Go beam.
+type beam struct {
+	argv           []string // as given, for handing over
+	env            []string // the environment as it came, for handing over
+	script         string   // the bash beam (BEAM_SCRIPT), "" when not run by it
+	stdout, stderr io.Writer
+	wantTV, wantSp string
+	settings       *config.Dict
+	pythonExe      string // BEAM_PYTHON as it came, before the config is exported (as the bash beam's PYTHON)
+}
+
+// Main runs beam with its arguments (without the program name) and returns the exit code.
+func Main(args []string) int {
+	b := &beam{argv: args, env: os.Environ(), script: os.Getenv("BEAM_SCRIPT"), stdout: os.Stdout, stderr: os.Stderr,
+		pythonExe: os.Getenv("BEAM_PYTHON")}
+	os.Unsetenv("BEAM_SCRIPT")
+	if os.Getenv("BEAM_CORE_DECLINED") != "" {
+		// handed back already, and back here: the beam beside this program is this program
+		fmt.Fprintln(b.stderr, "beam: the bash beam ran the Go beam again; reinstall Beam")
+		return 127
+	}
+	return b.run(context.Background(), args)
+}
+
+// declined hands the command to the bash beam: it isn't one Go has yet, or not for this TV.
+func (b *beam) declined() int {
+	script := b.script
+	if script == "" { // run by hand: the bash beam beside this program, if it's there
+		if exe, err := os.Executable(); err == nil {
+			if exe, err = filepath.EvalSymlinks(exe); err == nil {
+				script = filepath.Join(filepath.Dir(exe), "beam")
+			}
+		}
+	}
+	if st, err := os.Stat(script); script == "" || err != nil || st.IsDir() {
+		fmt.Fprintf(b.stderr, "beam: %s isn't in the Go beam yet, and the bash beam isn't beside it; run beam\n",
+			strings.Join(b.argv, " "))
+		return 127
+	}
+	var env []string
+	for _, kv := range b.env {
+		if !strings.HasPrefix(kv, "BEAM_SCRIPT=") && !strings.HasPrefix(kv, "BEAM_CORE_DECLINED=") {
+			env = append(env, kv)
+		}
+	}
+	err := handOver(script, b.argv, append(env, "BEAM_CORE_DECLINED=1"))
+	fmt.Fprintf(b.stderr, "beam: can't run %s: %v\n", script, err)
+	return 127
+}
+
+// options reads beam's options before the command, as the bash beam does; ok is false
+// for one it would refuse (a missing value), which it then says itself.
+func (b *beam) options(args []string) (rest []string, ok bool) {
+	b.wantTV = os.Getenv("BEAM_TV")
+	b.wantSp = os.Getenv("BEAM_SPEAKER")
+	if b.wantSp == "" {
+		b.wantSp = os.Getenv("BEAM_SONOS")
+	}
+	for len(args) > 0 {
+		a := args[0]
+		switch {
+		case a == "-t" || a == "--tv" || a == "-s" || a == "--speaker" || a == "--sonos":
+			if len(args) < 2 {
+				return nil, false
+			}
+			if a == "-t" || a == "--tv" {
+				b.wantTV = args[1]
+			} else {
+				b.wantSp = args[1]
+			}
+			args = args[2:]
+		case strings.HasPrefix(a, "--tv="):
+			b.wantTV, args = a[len("--tv="):], args[1:]
+		case strings.HasPrefix(a, "--speaker=") || strings.HasPrefix(a, "--sonos="):
+			b.wantSp, args = a[strings.IndexByte(a, '=')+1:], args[1:]
+		default:
+			return args, true
+		}
+	}
+	return args, true
+}
+
+// op is a command Go does.
+type op int
+
+const (
+	opNone op = iota
+	opStatus
+	opStatusJSON
+	opOn
+	opOff
+	opVol
+	opMute
+	opUnmute
+)
+
+// sleepTimer says whether off's arguments set or cancel a sleep timer (the bash beam's).
+func sleepTimer(args []string) bool {
+	return len(args) > 0 && (args[0] == "--in" || args[0] == "--cancel" || strings.HasPrefix(args[0], "--in="))
+}
+
+// parse is the command Go does for these words (after the options), or opNone.
+func parse(words []string) (op, []string) {
+	if len(words) == 0 {
+		return opNone, nil
+	}
+	cmd, args := words[0], words[1:]
+	if cmd == "tv" { // the old way: beam tv on, beam tv off
+		if len(args) == 0 || args[0] != "on" && args[0] != "off" {
+			return opNone, nil
+		}
+		cmd, args = args[0], args[1:]
+	}
+	switch cmd {
+	case "status":
+		if len(args) > 0 && args[0] == "--json" {
+			return opStatusJSON, args
+		}
+		return opStatus, args
+	case "on":
+		return opOn, args
+	case "off":
+		if sleepTimer(args) {
+			return opNone, nil
+		}
+		return opOff, args
+	case "vol", "volume":
+		return opVol, args
+	case "mute":
+		return opMute, args
+	case "unmute":
+		return opUnmute, args
+	}
+	return opNone, nil
+}
+
+// isScene says whether ~/.config/beam/scenes/<word> is a scene (a file, as [[ -f ]]).
+func isScene(word string) bool {
+	st, err := os.Stat(filepath.Join(config.ConfigDir(), "scenes", word))
+	return err == nil && st.Mode().IsRegular()
+}
+
+func (b *beam) run(ctx context.Context, args []string) int {
+	words, ok := b.options(args)
+	if !ok {
+		return b.declined()
+	}
+	if os.Getenv("BEAM_NO_CORE") != "" {
+		return b.declined()
+	}
+	s, err := config.Settings()
+	if err != nil || config.NeedsMigration() || expands() {
+		return b.declined()
+	}
+	b.settings = s
+	// beam <tv> <command>: a TV's name (or a unique prefix of one) before the command,
+	// when the word isn't a command or a scene
+	if len(words) > 1 && !isBashCommand(words[0]) && !isScene(words[0]) {
+		if name, ok := config.TVNamed(words[0], s); ok {
+			b.wantTV, words = name, words[1:]
+		}
+	}
+	o, rest := parse(words)
+	if o == opNone {
+		return b.declined()
+	}
+	tv, err := config.ResolveTV(b.wantTV, s)
+	if err != nil {
+		return b.declined()
+	}
+	// With no -s and none in the environment, the bash beam's resolution sees the speaker
+	// the config (or the learned file) names, as it has sourced them by then
+	wantSp := b.wantSp
+	if wantSp == "" {
+		wantSp = s.Value("BEAM_SPEAKER")
+	}
+	if wantSp == "" {
+		wantSp = s.Value("BEAM_SONOS")
+	}
+	spk, err := config.ResolveSpeaker(wantSp, tv, s, false)
+	if err != nil {
+		return b.declined()
+	}
+	kind := ""
+	if tv != nil {
+		kind = tv.Value("kind")
+	}
+	// Go has LG TVs so far (none set up is an LG too, as in the bash beam: LGTV_HOST, or
+	// mDNS, finds it). The speaker's side of status, vol and mute stays in bash for now.
+	if kind != "" && kind != "lg" || spk != nil && o != opOn && o != opOff {
+		return b.declined()
+	}
+	if err := b.export(tv); err != nil {
+		return b.declined()
+	}
+	cfg := device.Config{Kind: "lg"}
+	if kind == "lg" {
+		cfg = device.Config{Name: tv.Value("name"), Kind: kind, Host: tv.Value("host"), Fields: map[string]string{}}
+		for _, k := range tv.Keys() {
+			cfg.Fields[k] = tv.Value(k)
+		}
+	}
+	drv, err := device.Open(cfg)
+	if err != nil {
+		return b.declined()
+	}
+	tvName := ""
+	if tv != nil {
+		tvName = tv.Value("name")
+	}
+	c := &command{beam: b, drv: drv, tv: tvName, kind: kind}
+	switch o {
+	case opStatus:
+		return c.status(ctx)
+	case opStatusJSON:
+		return c.statusJSON(ctx, tv)
+	case opOn:
+		return c.on(ctx)
+	case opOff:
+		return c.off(ctx)
+	case opVol:
+		return c.vol(ctx, rest)
+	case opMute:
+		return c.mute(ctx, true)
+	case opUnmute:
+		return c.mute(ctx, false)
+	}
+	return b.declined()
+}
+
+// expands says whether the learned file or the config has a $: the bash beam sources them
+// in order, each line seeing what the lines before it set, and reads its settings after;
+// rather than do that here, Go leaves such a setup to it.
+func expands() bool {
+	for _, f := range []string{config.LearnedFile(), config.ConfigFile()} {
+		if b, err := os.ReadFile(f); err == nil && bytes.IndexByte(b, '$') >= 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// export sets what the bash beam exports to the programs it runs: every setting in the
+// learned file and then the config (set -a), the speaker picked, and the TV picked.
+func (b *beam) export(tv *config.Dict) error {
+	for _, f := range []string{config.LearnedFile(), config.ConfigFile()} {
+		d, err := config.ReadSettings(f)
+		if err != nil {
+			return err
+		}
+		for _, k := range d.Keys() {
+			os.Setenv(k, d.Value(k))
+		}
+	}
+	if b.wantSp != "" {
+		os.Setenv("BEAM_SPEAKER", b.wantSp)
+		os.Setenv("BEAM_SONOS", b.wantSp)
+	}
+	if tv == nil {
+		tv = config.NewDict()
+	}
+	os.Setenv("BEAM_TV", tv.Value("name"))
+	os.Setenv("BEAM_TV_KIND", tv.Value("kind"))
+	os.Setenv("BEAM_TV_HOST", tv.Value("host"))
+	return nil
+}
