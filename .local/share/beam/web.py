@@ -82,6 +82,21 @@ def text_arg(value, limit=300):
     return value
 
 
+# A quote the redactor would take for one that opens (not after a letter or digit, as in
+# "isn't"), and a whole quoted span: the span is matched first wherever both could be.
+_OPEN_QUOTE = re.compile(f"{tvcommon._R_QUOTED.pattern}|(?<![A-Za-z0-9])['\"\u201c\u2018\u00ab]")
+
+
+def page_error(msg):
+    """An error from the page, before it's redacted: a quote left open (the page cuts what it
+    sends short, which may cut off the closing quote) runs to the end, so it is left out whole,
+    as a quoted span is."""
+    for m in _OPEN_QUOTE.finditer(msg):
+        if len(m.group(0)) == 1:
+            return msg[:m.start()] + m.group(0) + "…"
+    return msg
+
+
 def field(body, name):
     """A string field from the page's JSON, or None (a list or number never reaches a lookup)."""
     v = body.get(name)
@@ -849,10 +864,10 @@ def make_handler(beam, token):
             except ValueError:
                 return self.json(400, {"ok": False, "error": "bad JSON"}, headers=cors)
             if url.path == "/api/log":
-                # An error in the page (signed in only): logged, cut short, links redacted
+                # An error in the page (signed in only): logged, made private, then cut short
                 msg = body.get("message")
                 if isinstance(msg, str) and msg.strip():
-                    tvcommon.log("web-page", "WARN", msg[:300])
+                    tvcommon.log("web-page", "WARN", tvcommon.redact(page_error(msg))[:300])
                 return self.json(200, {"ok": True, "error": "", "data": None})
             try:
                 ok, msg, data = beam.send(body) if cast else beam.act(url.path[len("/api/"):], body)

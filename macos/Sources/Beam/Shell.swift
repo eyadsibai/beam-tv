@@ -655,9 +655,11 @@ enum BeamLog {
     static func sameAsLast(_ p: String, _ line: String, _ stamp: DateFormatter) -> Bool {
         guard let h = FileHandle(forReadingAtPath: p) else { return false }
         defer { try? h.close() }
-        let end = h.seekToEndOfFile()
-        h.seek(toFileOffset: end > 4096 ? end - 4096 : 0)
-        let tail = String(decoding: h.readDataToEndOfFile(), as: UTF8.self)
+        // The throwing calls: the old ones raise an Objective-C exception on an I/O error, which
+        // would end the app. A log that can't be read is no repeat: the line is written.
+        guard let end = try? h.seekToEnd(), (try? h.seek(toOffset: end > 4096 ? end - 4096 : 0)) != nil,
+              let data = try? h.readToEnd() else { return false }
+        let tail = String(decoding: data, as: UTF8.self)
         guard let last = tail.split(separator: "\n").last.map(String.init), let a = key(last), a == key(line) else { return false }
         stamp.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
         return String(last.prefix(19)) >= stamp.string(from: Date().addingTimeInterval(-60))

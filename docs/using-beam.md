@@ -464,7 +464,7 @@ beam logs --debug-on            # DEBUG lines too, until beam logs --debug-off
 BEAM_DEBUG=1 beam tv ytsearch cats   # DEBUG lines for one command
 ```
 
-DEBUG lines add detail: yt-dlp's errors, the LG connection's timings, the requests the page polls with. `beam logs --debug-on` keeps them on with `BEAM_LOG_DEBUG=1` in your config.
+DEBUG lines add detail: yt-dlp's errors, the LG connection's timings, the requests the page polls with. `beam logs --debug-on` keeps them on with `BEAM_LOG_DEBUG=1` in your config. A read-only config (one home-manager writes, say) can't be changed this way: it says so, and you set `BEAM_LOG_DEBUG=1` where the config comes from.
 
 **Never in the log:** links, searches, text typed on the TV, file names and paths (of videos, subtitles, screenshots or anything else), library titles, quoted text, anything sent on stdin, pairing keys, tokens (the web link's included), passwords or MAC addresses. How:
 

@@ -235,7 +235,9 @@ class YouTubeSearchTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"YTDLP_FAIL": "1"}), self.assertRaises(SystemExit) as e:
             self.search(lgtv_mod, ["--stdin"], "cats " + LINK + "\n")
         self.assertNotIn(SECRET, str(e.exception.code))
-        self.assertIn("the link", str(e.exception.code))
+        # the search (its words and the link in it) is named as a whole, before links are rewritten
+        self.assertNotIn("cats", str(e.exception.code))
+        self.assertIn("the search", str(e.exception.code))
 
     def test_a_link_isnt_searched_for(self):
         # yt-dlp would look for the words of the link and find junk: the remotes play it instead

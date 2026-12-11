@@ -1338,17 +1338,18 @@ def redact_links(text):
 
 
 def hide_search(text, query):
-    """`text` (yt-dlp's errors) before it's shown or logged: links redacted, and every line that
-    is about the search left out whole: one that names it (as given, trimmed, any case, or
-    URL-encoded) or yt-dlp's own search ("ytsearch", "youtube:search")."""
+    """`text` (yt-dlp's errors) before it's shown or logged: every line that is about the search
+    left out whole: one that names it (as given, trimmed, any case, or URL-encoded) or yt-dlp's
+    own search ("ytsearch", "youtube:search"), and then links redacted. In that order: a search
+    with a link in it would no longer match once the link is rewritten."""
     q = " ".join(str(query or "").split())
     forms = {f.lower() for f in (q, urllib.parse.quote(q), urllib.parse.quote_plus(q)) if f}
     out = []
-    for line in redact_links(text).splitlines():
+    for line in (text or "").splitlines():
         low = " ".join(line.lower().split())
         if "ytsearch" in low or "youtube:search" in low or any(f in low for f in forms):
             line = "(a line about the search, left out)"
-        out.append(line)
+        out.append(redact_links(line))
     return "\n".join(out)
 
 
@@ -1940,8 +1941,9 @@ def print_youtube_search(query, n=15):
         log_lines("yt-dlp", "DEBUG", hide_search(r.stderr, query))
     if r.returncode != 0:
         # yt-dlp may quote the search ('query "..." page 1'): never shown, as a link isn't
-        why = redact_links((r.stderr.strip().splitlines() or ["yt-dlp failed"])[-1])
-        raise RuntimeError(name_no_search(why, query))
+        # The search first: a search with a link in it no longer matches once the link is rewritten
+        why = name_no_search((r.stderr.strip().splitlines() or ["yt-dlp failed"])[-1], query)
+        raise RuntimeError(redact_links(why))
     for e in json.loads(r.stdout).get("entries", []):
         if e.get("id"):
             print(json.dumps({"id": e["id"], "title": e.get("title") or "", "channel": e.get("channel") or "",
@@ -2100,6 +2102,8 @@ def _main(argv):
             _shell_env(args)
         elif cmd == "set" and len(args) == 2:
             print(save_setting(*args))
+        elif cmd == "writable" and not args:   # can the config itself be changed?
+            return 0 if config_writable() else 1
         elif cmd == "unset" and len(args) == 1:
             print(save_setting(args[0], None))
         elif cmd == "get" and len(args) == 1:

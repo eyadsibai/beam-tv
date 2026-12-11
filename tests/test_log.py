@@ -8,6 +8,7 @@ import json
 import os
 import pathlib
 import re
+import select
 import shutil
 import signal
 import stat
@@ -312,6 +313,25 @@ class BashBeamLogTests(Sandbox):
         self.beam("logs", "--debug-off")
         self.assertIn("BEAM_LOG_DEBUG=0", (self.home / "config" / "beam" / "config").read_text())
 
+    @unittest.skipIf(os.geteuid() == 0, "root can write a read-only file")
+    def test_debug_on_with_a_read_only_config_says_where_to_set_it(self):
+        managed = self.home / "managed"
+        managed.mkdir()
+        (managed / "config").write_text("BEAM_LOG_DEBUG=0\n")
+        conf = self.home / "config" / "beam" / "config"
+        conf.parent.mkdir(parents=True, exist_ok=True)
+        conf.symlink_to(managed / "config")
+        managed.chmod(0o555)
+        (managed / "config").chmod(0o444)
+        self.addCleanup(managed.chmod, 0o755)
+        r = self.beam("logs", "--debug-on")
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("now on", r.stdout)
+        self.assertIn("read-only", r.stderr)
+        self.assertIn(str(conf), r.stderr)
+        learned = self.home / "state" / "beam" / "learned"
+        self.assertNotIn("BEAM_LOG_DEBUG", learned.read_text() if learned.exists() else "")
+
     def test_bundle(self):
         self.config('BEAM_TV_den="lg 10.0.0.7"\n')
         self.beam("log", "plugin", "ERROR", "den at 10.0.0.7 is off")
@@ -525,11 +545,17 @@ class WebLogTests(Sandbox):
             return r.status
         call("GET", f"/?t={token}", cookie=False)
         call("POST", "/api/log", {"message": f"TypeError at {LINK}"})
+        # quoted words whose closing quote comes after the 300 characters kept, and a quote the
+        # page's own cut left open: made private before the message is cut short
+        call("POST", "/api/log", {"message": f'RangeError: "{SECRET} {"x" * 400}" at the end'})
+        call("POST", "/api/log", {"message": f"SyntaxError: \u201c{SECRET} {'y' * 50}"})
         call("POST", "/api/key", {"key": "up"})
         call("POST", "/api/log", {"message": "not signed in"}, cookie=False)
         text = self.log.read_text()
         self.assertIn("web-page WARN", text)
         self.assertIn("TypeError at the link", text)
+        self.assertIn('RangeError: "…" at the end', text)
+        self.assertIn("SyntaxError: \u201c…", text)
         self.assertRegex(text, r" web INFO \[\d+\] POST /api/key 200 in \d+\.\d\ds from 127\.0\.0\.1")
         self.assertNotIn("not signed in", text)
         self.assertNotIn(token, text)
@@ -821,6 +847,20 @@ class MoreLogTests(Sandbox):
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual([p.name for p in self.log.parent.iterdir() if p.name.startswith(".err")], [])
 
+    def test_a_search_with_a_link_in_it_is_left_out_before_the_link_is_rewritten(self):
+        out = tvcommon.hide_search("ERROR: no results for cats https://example.test/x\nERROR: done",
+                                   "cats https://example.test/x")
+        self.assertNotIn("cats", out)
+        self.assertIn("ERROR: done", out)
+        # and the error shown (and logged) when the search fails
+        self.stub("yt-dlp", "import sys\nsys.stdin.read()\n"
+                  "sys.stderr.write('ERROR: no results for Cats https://example.test/x\\n'); sys.exit(1)\n")
+        with mock.patch.dict(os.environ, {"BEAM_DEBUG": "1"}), \
+                self.assertRaises(RuntimeError) as cm:
+            tvcommon.print_youtube_search("cats   https://example.test/x")
+        self.assertEqual(str(cm.exception), "ERROR: no results for the search")
+        self.assertNotIn("cats", self.log.read_text().lower())
+
     def test_a_failed_search_names_no_form_of_it(self):
         self.assertEqual(tvcommon.name_no_search("no results for CATS  and Dogs at cats%20and%20dogs, cats+and+dogs",
                                                  " cats and dogs "),
@@ -882,10 +922,22 @@ class CtrlCAtAPrompt(Sandbox):
         p = subprocess.Popen([str(BIN / "beam"), "setup"], stdin=child, stdout=child, stderr=child,
                              env={**self.env, "BEAM_PYTHON": str(self.home / "bin" / "py")}, start_new_session=True)
         os.close(child)
-        seen, end = b"", time.time() + 60
-        while b"Which TV?" not in seen and time.time() < end and p.poll() is None:
-            with contextlib.suppress(OSError):
+
+        def stop():   # whatever happens to the test: nothing left running
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
+        self.addCleanup(stop)
+        seen, end = b"", time.monotonic() + 60
+        while b"Which TV?" not in seen and p.poll() is None:
+            # Wait for the prompt no longer than the time left: a read would block for good
+            left = end - time.monotonic()
+            if left <= 0 or not select.select([main], [], [], left)[0]:
+                break
+            try:
                 seen += os.read(main, 4096)
+            except OSError:   # the terminal's other side closed: setup is gone
+                break
         self.assertIn(b"Which TV?", seen)
         os.killpg(p.pid, 2)
         self.assertEqual(p.wait(timeout=10), -2)

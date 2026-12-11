@@ -461,6 +461,9 @@ cmd_logs() {
       --bundle) bundle=1; shift; if [[ ${1:-} && $1 != -* ]]; then out="$1"; shift; fi ;;
       --keep-ips) keep_ips=--keep-ips; shift ;;
       --debug-on|--debug-off)
+        # Every writer reads BEAM_LOG_DEBUG from the config only, so the learned file (where a
+        # read-only config's settings go) would change nothing: say which file to edit instead.
+        "${SETTINGS[@]}" writable || die "the config is read-only: set BEAM_LOG_DEBUG=$([[ $1 == --debug-on ]] && echo 1 || echo 0) in $CONF (or where it comes from) yourself"
         "${SETTINGS[@]}" set BEAM_LOG_DEBUG "$([[ $1 == --debug-on ]] && echo 1 || echo 0)" >/dev/null || exit
         echo "DEBUG lines are now $([[ $1 == --debug-on ]] && echo on || echo off) (BEAM_LOG_DEBUG in $CONF)"
         return ;;

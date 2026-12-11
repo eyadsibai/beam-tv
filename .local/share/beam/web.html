@@ -192,12 +192,13 @@ async function api(action, body = {}) {
   if (!j.ok) { toast(j.error || "That didn't work", 10000); return null; }
   return j;
 }
-// An error in this page goes to beam's log on the computer (beam logs), a few a visit
+// An error in this page goes to beam's log on the computer (beam logs), a few a visit. Beam
+// redacts it there, then cuts it to 300 characters; a quote this cut leaves open is dropped whole.
 let logged = 0;
 function logError(msg) {
   if (logged++ >= 5) return;
   fetch("/api/log", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message: String(msg).slice(0, 300) }) }).catch(() => {});
+    body: JSON.stringify({ message: String(msg).slice(0, 1000) }) }).catch(() => {});
 }
 window.addEventListener("error", (e) => logError(`${e.message} (line ${e.lineno})`));
 window.addEventListener("unhandledrejection", (e) => logError(`unhandled: ${e.reason}`));
