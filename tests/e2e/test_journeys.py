@@ -33,11 +33,7 @@ STANDBY = ("Active Standby", "Suspend", "off")
 
 
 def setUpModule():
-    e2e.session()
-
-
-def tearDownModule():
-    e2e.end_session()
+    e2e.session()   # shared with test_speaker_journeys.py; ended (and a real TV put back) at exit
 
 
 _video = None

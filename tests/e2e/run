@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/e2e/run [unittest options] — the end-to-end tests against the LG simulator, in a
+# tests/e2e/run [unittest options] — the end-to-end tests against the LG and Sonos simulators, in a
 # network namespace of their own (Linux; see tests/e2e/e2e.py).
 #
 # The namespace (unshare, no root) holds only loopback and a dummy interface, so nothing in
