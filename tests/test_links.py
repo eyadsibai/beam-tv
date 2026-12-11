@@ -22,6 +22,7 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / ".local" / "share" / "beam"))
 import tvcommon  # noqa: E402
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 CASES = json.loads((ROOT / "tests" / "link_cases.json").read_text(encoding="utf-8"))
 SERVICE = ROOT / ".config" / "omarchy" / "plugins" / "eyad.beam" / "Service.qml"

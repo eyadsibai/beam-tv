@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 SCRIPT = pathlib.Path(__file__).resolve().parent.parent / "scripts" / "android-tv-emulator"
 

@@ -87,9 +87,18 @@ def interfaces():
         return []
 
 
+def discovery_off():
+    """BEAM_NO_DISCOVERY=1 (every test run sets it): nothing is searched for. The same
+    switch as tvcommon.discovery_off, read here so this file stays standalone."""
+    return os.environ.get("BEAM_NO_DISCOVERY", "") not in ("", "0")
+
+
 def local_networks(max_hosts=1024):
     """The IPv4 networks this machine is on (not loopback, docker or VPN), as (network, own ip).
-    Larger ones are narrowed to the /24 around our address, to keep the sweep quick."""
+    Larger ones are narrowed to the /24 around our address, to keep the sweep quick.
+    None with BEAM_NO_DISCOVERY set: every search (SSDP, mDNS, ports) goes to these."""
+    if discovery_off():
+        return []
     out = interfaces()
     nets = []
     for link in out:
@@ -468,6 +477,8 @@ def discover(timeout=2.5):
 
 if __name__ == "__main__":
     import sys
+    if discovery_off():
+        print("discover: not searching the network (BEAM_NO_DISCOVERY is set)", file=sys.stderr)
     found = discover()
     if "--json" in sys.argv:
         print(json.dumps(found, indent=2))

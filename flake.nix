@@ -59,6 +59,7 @@
           nativeCheckInputs = [ python3 jq ];
           checkPhase = ''
             runHook preCheck
+            export BEAM_NO_DISCOVERY=1   # no test looks for devices on a network (CONTRIBUTING.md)
             python3 -B -m unittest discover -s tests
             # The same contract tests, against the Go beam-core
             BEAM_IMPL=go BEAM_CORE=${beam-core}/bin/beam-core python3 -B -m unittest discover -s tests/contract
