@@ -259,7 +259,8 @@ func dialYoutubeIn(host string, timeout time.Duration) (state, screen string, er
 func dialStop(host, name string, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, dialURL(host, name)+"/run", nil)
+	link := dialURL(host, name) + "/run"
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, link, nil)
 	if err != nil {
 		return err
 	}
@@ -269,14 +270,14 @@ func dialStop(host, name string, timeout time.Duration) error {
 	}
 	resp, err := client(timeout).Do(req)
 	if err != nil {
-		return pyURLError(err)
+		return pyURLError(err, link)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return httpStatusError{resp.StatusCode, strings.TrimSpace(strings.TrimPrefix(resp.Status, fmt.Sprint(resp.StatusCode)))}
 	}
 	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-		return pyURLError(err)
+		return pyURLError(err, link)
 	}
 	return nil
 }
