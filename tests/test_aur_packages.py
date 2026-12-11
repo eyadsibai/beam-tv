@@ -1,4 +1,4 @@
-"""The AUR packages (packaging/aur): beam-tv-bin, beam-tv and beam-tv-git."""
+"""The AUR packages (packaging/aur): beam-tv-bin and beam-tv."""
 import os
 import pathlib
 import re
@@ -10,7 +10,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 AUR = ROOT / "packaging" / "aur"
-PACKAGES = ("beam-tv-bin", "beam-tv", "beam-tv-git")
+PACKAGES = ("beam-tv-bin", "beam-tv")
 
 
 def field(pkgbuild, name):
@@ -26,18 +26,17 @@ class Packages(unittest.TestCase):
         return (AUR / name / "PKGBUILD").read_text()
 
     def test_they_need_the_same_programs(self):
-        # beam-tv-git's lists are the reference; the release packages install the same Beam
+        # The same Beam, so the same programs, and the same as Homebrew's and Nix's (docs/install.md)
         for name in ("depends", "optdepends"):
-            want = field(self.pkgbuild("beam-tv-git"), name)
+            want = field(self.pkgbuild("beam-tv"), name)
             self.assertTrue(want, name)
-            for p in ("beam-tv", "beam-tv-bin"):
-                self.assertEqual(field(self.pkgbuild(p), name), want, f"{p} {name}")
+            self.assertEqual(field(self.pkgbuild("beam-tv-bin"), name), want, name)
 
-    def test_each_conflicts_with_the_other_two(self):
+    def test_each_replaces_the_other_and_the_old_git_package(self):
+        # beam-tv-git (main, no longer updated) is still installed on some machines
         for p in PACKAGES:
-            text = self.pkgbuild(p).replace("$_pkgname", "beam-tv")
-            conflicts = {c.strip("'\"") for c in field(text, "conflicts")}
-            self.assertEqual(conflicts, set(PACKAGES) - {p}, p)
+            conflicts = {c.strip("'\"") for c in field(self.pkgbuild(p), "conflicts")}
+            self.assertEqual(conflicts, (set(PACKAGES) | {"beam-tv-git"}) - {p}, p)
 
     def test_the_release_workflow_has_lines_to_fill_in(self):
         # release.yml replaces these lines with the tag's version and checksums

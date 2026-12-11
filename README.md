@@ -181,11 +181,10 @@ beam setup
 omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable
 ```
 
-There are three packages; pick one:
+There are two packages; pick one:
 
 - [`beam-tv-bin`](https://aur.archlinux.org/packages/beam-tv-bin): the latest release, prebuilt. Nothing is compiled on your machine, so it installs in seconds.
 - [`beam-tv`](https://aur.archlinux.org/packages/beam-tv): the latest release, built from its source (needs Go to build).
-- [`beam-tv-git`](https://aur.archlinux.org/packages/beam-tv-git): the latest `main`, built from source, with the newest changes before they're released. `yay -Syu --devel` keeps it current.
 
 Each installs the commands system-wide, a copy of the bar plugin and example settings under `/usr/share/beam-tv`, and the systemd user units; the install message lists the optional steps (the Omarchy menu entries, media keys, LG Developer Mode). `yay -Syu` keeps it current.
 

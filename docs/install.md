@@ -22,7 +22,7 @@ Packages:
 
 - **Required:** `python3` ≥ 3.11, [`uv`](https://docs.astral.sh/uv/) and `jq`. Beam fetches its few Python libraries itself the first time it needs them, at the versions locked in the repo (the `.lock` file beside each tool), so there is nothing to `pip install`
 - **Casting:** `ffmpeg`, and `yt-dlp` for web links and YouTube search
-- **Building from source:** [Go](https://go.dev/dl/) 1.24 or newer, optional. `install.sh` uses it to build `beam-core`, the faster Go version of `dlna`; without Go (and no `beam-core` built before), `dlna` runs its Python version. The packages (Homebrew, the AUR, Nix) build it for you
+- **Building from source:** [Go](https://go.dev/dl/) 1.24 or newer, optional. `install.sh` uses it to build `beam-core`, the faster Go version of `dlna`; without Go (and no `beam-core` built before), `dlna` runs its Python version. The packages (Homebrew, the AUR, Nix) build or bring it for you
 - **Optional:** `avahi` (finds an LG TV by itself; macOS does this with Bonjour), `sunshine` and Moonlight (for `beam screen`), `ufw` (only if you run a firewall; see `beam firewall`), `libcec` (`cec-client`, for [a TV over HDMI-CEC](#a-tv-over-hdmi-cec), Linux only), `adb` (an Android TV's [network debugging](using-beam.md#android-tv-network-debugging-adb), from Android's platform-tools: `sudo pacman -S android-tools` on Arch, `brew install android-platform-tools` on a Mac, `nix profile install nixpkgs#android-tools`, `sudo apt install adb` on Debian and Ubuntu). A Sonos, a Denon/Marantz (HEOS) or a Yamaha MusicCast speaker needs nothing extra: Beam speaks to it itself
 
 The Homebrew formula, the AUR package and the Nix flake install the same required programs. What each one is for:

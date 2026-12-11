@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The package() step of the AUR packages (beam-tv, beam-tv-bin and beam-tv-git), run from the
+# The package() step of the AUR packages (beam-tv and beam-tv-bin), run from the
 # top of Beam's source: install-files.sh <pkgdir> <beam-core> <pkgname>
-# <beam-core> is the Go core, built (beam-tv, beam-tv-git) or downloaded (beam-tv-bin).
+# <beam-core> is the Go core, built (beam-tv) or downloaded (beam-tv-bin).
 set -euo pipefail
 pkgdir=$1 core=$2 pkgname=$3
 name=beam-tv

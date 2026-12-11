@@ -1,13 +1,8 @@
 name: AUR
 
-# Checks that the three AUR packages (beam-tv-git, beam-tv, beam-tv-bin) build from this
-# checkout, and pushes beam-tv-git to the AUR when packaging/aur changes on main. beam-tv
-# and beam-tv-bin are pushed by the release workflow, for each tag. beam-tv-git builds the latest main, so ordinary
-# commits need nothing here: AUR helpers pick them up with `yay -Syu --devel`.
-#
-# One-time setup: add an SSH public key to the AUR account that maintains
-# beam-tv-git, and save the private key here as the secret AUR_SSH_PRIVATE_KEY.
-# Without the secret this workflow only checks the build.
+# Checks that the AUR packages (beam-tv-bin and beam-tv) build from this checkout, as if it
+# were a release. The release workflow (release.yml) builds and pushes them for each tag.
+
 on:
   push:
     branches: [main]
@@ -25,19 +20,18 @@ on:
 permissions:
   contents: read
 
-# Pull requests get a group each, and a newer push cancels the older run. Publishing
-# runs share one group that never cancels, so a queued run can't drop a pending publish.
+# A newer push to the same pull request or branch cancels the older check
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('aur-pr-{0}', github.event.pull_request.number) || 'aur-publish' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: aur-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   aur:
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     steps:
-      - name: Install git and Go # git first, so the checkout is a git repository makepkg can build from
-        run: pacman -Syu --noconfirm --needed git openssh go
+      - name: Install git and Go # git first, so the checkout is a git repository (for git archive)
+        run: pacman -Syu --noconfirm --needed git go
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -45,12 +39,6 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           useradd -m builder
-          cp -RL packaging/aur/beam-tv-git /home/builder/pkg
-          # The test builds use this checkout's code, not GitHub's, so a pull request's
-          # PKGBUILDs are built with the files they install. The AUR gets beam-tv-git's unchanged.
-          cp -RL packaging/aur/beam-tv-git /home/builder/build
-          sed -i "s|^source=.*|source=(\"beam-tv::git+file://$GITHUB_WORKSPACE#commit=$(git rev-parse HEAD)\")|" /home/builder/build/PKGBUILD
-          grep '^source=' /home/builder/build/PKGBUILD
           # beam-tv and beam-tv-bin as a release of this checkout: its source as GitHub's tag
           # tarball has it, and beam-core built as the release workflow builds it
           v=0.0.1
@@ -66,33 +54,9 @@ jobs:
       - name: Build the packages
         run: |
           su builder -c 'set -e
-            git config --global --add safe.directory "*"
-            cd ~/build && makepkg --nodeps --noconfirm && ls *.pkg.tar.zst
-            # makepkg wrote the real pkgver into the build copy; publish it so the AUR shows the version
-            sed -i "s/^pkgver=.*/$(grep ^pkgver= ~/build/PKGBUILD)/" ~/pkg/PKGBUILD
-            cd ~/pkg && makepkg --printsrcinfo > .SRCINFO && grep -m1 pkgver .SRCINFO
             for p in beam-tv beam-tv-bin; do
               cd ~/$p && makepkg --nodeps --noconfirm && makepkg --printsrcinfo >/dev/null
               tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx usr/lib/beam-tv/bin/beam-core
               tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx usr/bin/beam
               echo "$p: $(ls "$p"-[0-9]*.pkg.tar.zst)"
             done'
-      - name: Push to the AUR
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        env:
-          AUR_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
-        run: |
-          if [ -z "$AUR_KEY" ]; then echo "no AUR_SSH_PRIVATE_KEY secret; skipping the push"; exit 0; fi
-          mkdir -p ~/.ssh && printf '%s\n' "$AUR_KEY" > ~/.ssh/aur && chmod 600 ~/.ssh/aur
-          # The AUR's host key, as published on aur.archlinux.org (SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4).
-          # ssh reads ~ from the passwd entry, not $HOME, so the file is named.
-          echo "aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN" > ~/.ssh/known_hosts
-          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o StrictHostKeyChecking=yes"
-          git clone ssh://aur@aur.archlinux.org/beam-tv-git.git aur
-          cp /home/builder/pkg/PKGBUILD packaging/aur/beam-tv.install /home/builder/pkg/.SRCINFO aur/
-          cd aur
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add PKGBUILD beam-tv.install .SRCINFO
-          git commit -m "Update from ${GITHUB_REPOSITORY}@${GITHUB_SHA::7}" || exit 0
-          git push origin HEAD:master
