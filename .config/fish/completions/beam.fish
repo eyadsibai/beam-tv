@@ -71,7 +71,8 @@ function __beam_at -a cmd n
 end
 
 # The command for the TV `beam tv` talks to (by name, prefix or kind; the last -t counts,
-# as in beam): lgtv, samsungtv, androidtv, cectv, or beam_dlna for a TV set up for casting only
+# as in beam): lgtv, samsungtv, androidtv, cectv, or beam_dlna / beam_chromecast for a TV set
+# up for casting only
 function __beam_tv_tool
     set -l t (commandline -opc)[2..-1]
     set -l name
@@ -106,6 +107,8 @@ function __beam_tv_tool
             echo androidtv
         case dlna
             echo beam_dlna
+        case chromecast
+            echo beam_chromecast
         case cec
             echo cectv
     end
@@ -125,6 +128,16 @@ function __beam_delegate -a tool keep
         end
         return
     end
+    if test $tool = beam_chromecast # a Google Cast device: what beam's own wrapper takes
+        if not set -q a[1]
+            printf '%s\n' status host on vol volume mute unmute play pause stop youtube cast
+        else if test "$a[1]" = cast
+            __fish_complete_path (commandline -ct)
+        else if contains -- "$a[1]" vol volume; and not set -q a[2]
+            printf '%s\n' up down
+        end
+        return
+    end
     # Joined first, and the token quoted: an empty list would make the whole argument vanish
     set -l line (string join ' ' -- $tool (string escape -- $a))
     complete -C "$line $(commandline -ct)"
@@ -134,7 +147,7 @@ end
 function __beam_sleep_args
     set -l a (__beam_args)
     test "$a[1]" = tv; and test "$a[2]" = off; and test (count $a) -le 3; or return 1
-    test (__beam_tv_tool) != beam_dlna
+    not contains -- (__beam_tv_tool) beam_dlna beam_chromecast
 end
 
 # beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
@@ -161,7 +174,7 @@ complete -c beam -n __beam_needs_command -a doctor -d 'Check the setup and say w
 complete -c beam -n __beam_needs_command -a status -d 'TV power, app and volume'
 complete -c beam -n __beam_needs_command -a tv -d 'Control the TV'
 complete -c beam -n __beam_needs_command -a apps -d 'Your favourite apps and which this TV can open'
-complete -c beam -n __beam_needs_command -a sonos -d 'Control the Sonos (soco-cli)'
+complete -c beam -n __beam_needs_command -a sonos -d 'Control the Sonos speaker'
 complete -c beam -n __beam_needs_command -a vol -d 'Volume: the TV, or its Sonos'
 complete -c beam -n __beam_needs_command -a mute -d Mute
 complete -c beam -n __beam_needs_command -a unmute -d Unmute
@@ -201,6 +214,7 @@ complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -F
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l transcode -d 'Always convert with ffmpeg'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l no-subs -d 'No subtitles'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l folder -d 'Then the rest of its folder'
+complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l stdin -d 'Files and links from stdin, one a line'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l library -d 'Items from a Jellyfin or Plex library'
 complete -c beam -n '__beam_at library 0' -a add -d 'Set up a Jellyfin or Plex server'
 complete -c beam -n '__beam_at library 0' -a list -d 'The libraries set up'
@@ -215,6 +229,7 @@ complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] add; an
 complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] list search recent' -l json -d 'As JSON'
 complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] search recent' -l library -x -a '(__beam_libraries)' -d 'Just this library'
 complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] search recent' -l limit -x -d 'At most N'
+complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] search' -l stdin -d 'The query from stdin'
 complete -c beam -n __beam_cast_sub -a '(__beam_delegate cast)'
 complete -c beam -n '__beam_at tv; and not __beam_sleep_args' -a '(__beam_delegate (__beam_tv_tool))'
 # beam tv off --in <time> | --cancel: the sleep timer

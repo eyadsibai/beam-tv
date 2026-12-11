@@ -147,6 +147,23 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(checks[("tv box", "answers")]["status"], doctor.SKIP)
         self.assertNotIn(("tv box", "paired"), checks)
 
+    def test_a_chromecast_answers_on_the_cast_port_and_needs_no_pairing_or_mac(self):
+        self.write('BEAM_TV_kitchen="chromecast 192.0.2.40"\n')
+        checks = self.checks()
+        self.assertEqual(checks[("tv kitchen", "answers")]["status"], doctor.WARN)  # its TV is off
+        self.assertNotIn(("config", "kitchen"), checks)  # a kind doctor knows
+        self.open_ports.add(("192.0.2.40", 8009))
+        checks = self.checks()
+        self.assertEqual(checks[("tv kitchen", "answers")]["status"], doctor.OK)
+        self.assertNotIn(("tv kitchen", "paired"), checks)
+        self.assertNotIn(("tv kitchen", "can be woken"), checks)
+
+    def test_cast_on_a_tv_that_isnt_an_android_tv_is_ignored_with_a_warning(self):
+        self.write('BEAM_TV_living="lg 192.0.2.10 cast=yes"\nBEAM_TV_bedroom="androidtv 192.0.2.31 cast=yes"\n')
+        checks = self.checks()
+        self.assertEqual(checks[("config", "living")]["status"], doctor.WARN)
+        self.assertNotIn(("config", "bedroom"), checks)
+
     def test_keys_others_can_read(self):
         self.write()
         f = self.conf / "keys" / "living_room.lg-client-key"
@@ -168,12 +185,8 @@ class DoctorTests(unittest.TestCase):
         checks = self.checks()
         self.assertEqual(checks[("tools", "jq")]["status"], doctor.FAIL)
         self.assertEqual(checks[("tools", "ffmpeg")]["status"], doctor.WARN)
-        self.assertEqual(checks[("tools", "sonos (soco-cli)")]["status"], doctor.FAIL)
-
-    def test_sonos_cli_not_needed_without_a_speaker(self):
-        self.write('BEAM_TV_box="dlna 192.0.2.30"\n')
-        self.tools.discard("sonos")
-        self.assertNotIn(("tools", "sonos (soco-cli)"), self.checks())
+        # A Sonos is set up, but needs no soco-cli: Beam speaks to it itself
+        self.assertNotIn(("tools", "sonos (soco-cli)"), checks)
 
     def test_a_tv_linked_to_a_missing_speaker(self):
         self.write('BEAM_TV_tv="lg 192.0.2.10 sonos=gone"\n')

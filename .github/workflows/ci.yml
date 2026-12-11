@@ -15,7 +15,15 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+
+      # The dev tools' versions, from requirements-dev.txt (the one place they're pinned)
+      - name: Dev tool versions
+        id: tools
+        run: awk -F'==' '/^[a-z]/ { split($2, v, " "); k = $1; gsub("-", "_", k); print k "=" v[1] }' requirements-dev.txt | tee -a "$GITHUB_OUTPUT"
+
       - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ steps.tools.outputs.uv }}
       # install.sh builds beam-core with it, and the contract tests run against that
       - uses: actions/setup-go@v5
         with:
@@ -23,10 +31,15 @@ jobs:
           cache: false
 
       - name: Shellcheck
-        run: shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator install.sh .local/share/bash-completion/completions/beam
+        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator install.sh .local/share/bash-completion/completions/beam
 
       - name: Ruff
-        run: uvx ruff check .local/bin/androidtv .local/bin/cast .local/bin/cectv .local/bin/lgtv .local/bin/samsungtv .local/share/beam/ tests/
+        run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/androidtv .local/bin/cast .local/bin/cectv .local/bin/lgtv .local/bin/samsungtv .local/share/beam/ tests/
+
+      # Each uv script's lock (FILE.lock) still resolves from its header: after changing a
+      # header, run uv lock --script FILE. tests/test_locks.py checks the same offline.
+      - name: uv script locks are up to date
+        run: git grep -l '^# /// script$' -- .local | while IFS= read -r f; do uv lock --script "$f" --check || exit 1; done
 
       # Quickshell's modules aren't available here, so qmllint can't resolve types;
       # qmlformat still parses every file and fails on syntax errors.
@@ -46,6 +59,8 @@ jobs:
           HOME=$home ./install.sh
           test -L "$home/.local/bin/lgtv" && test -L "$home/.local/share/beam/lggrid.py"
           test -x .local/bin/beam-core  # built, so dlna runs the Go one
+          # uv reads a script's lock beside the path it runs: the locks are linked next to the scripts
+          test -L "$home/.local/bin/lgtv.lock" && test -L "$home/.local/share/beam/mpris.py.lock"
           test -L "$home/.local/share/bash-completion/completions/lgtv" && test -L "$home/.config/fish/completions/beam.fish"
           # The plugin is a copy (omarchy plugin validate refuses symlinks), with the menu block
           plugin="$home/.config/omarchy/plugins/eyad.beam"

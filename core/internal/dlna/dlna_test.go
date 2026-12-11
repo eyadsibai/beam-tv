@@ -132,3 +132,16 @@ func TestDIDLTruncatesLongTitles(t *testing.T) {
 		t.Errorf("short title changed: %q", got)
 	}
 }
+
+// An hour count too big for int64 seconds never wraps into a negative seek target.
+func TestSecsNeverWraps(t *testing.T) {
+	for _, in := range []string{"2562047788015216:00:00", "99999999999999999999:59:59"} {
+		got, ok := secs(in)
+		if !ok || got < 0 || strings.HasPrefix(hms(got), "-") {
+			t.Errorf("secs(%q) = %d %v (%s)", in, got, ok, hms(got))
+		}
+	}
+	if got, _ := secs("2562047788015214:59:59"); got != 2562047788015214*3600+59*60+59 {
+		t.Errorf("hours that fit are read as they are: %d", got)
+	}
+}

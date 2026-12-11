@@ -93,7 +93,7 @@ TVS_JSON = ('[{"name": "living_room", "mac": "aa:bb:cc:dd:ee:ff", "sonos": "arc"
             '"": "odd", "kind": "dlna", "host": "10.0.0.9", "current": false}]\n')
 USAGE = ("  tvcommon.py env [--tv NAME] [--sonos NAME]   the chosen TV and speaker, as shell lines\n"
          "  tvcommon.py tvs [--json] | speakers [--json] list them\n"
-         "  tvcommon.py add-tv NAME KIND HOST [--keep-default] | name-for KIND HOST\n"
+         "  tvcommon.py add-tv NAME KIND HOST [--keep-default] | name-for KIND HOST | tv-set NAME cast ID\n"
          "  tvcommon.py add-sonos NAME HOST | link TV SONOS|none | use TV | forget TV\n"
          "  tvcommon.py set KEY VALUE | unset KEY | get KEY | slug TEXT [DEFAULT] | migrate\n")
 KNOWN = "known: living_room, bed, learned_only, desk, weird, kv"

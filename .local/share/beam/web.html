@@ -281,7 +281,7 @@ function render(s) {
   $("apps-card").hidden = kind === "cec";
   $("type-card").hidden = kind === "cec";
   $("foot").textContent = kind === "samsung" ? "Typing and search aren't available on Samsung TVs." :
-    kind === "dlna" ? "This TV takes casting only." :
+    kind === "dlna" || kind === "chromecast" ? "This TV takes casting only." :
     kind === "cec" ? "This TV is controlled over HDMI-CEC: power, volume and the keys it accepts." : "";
 }
 

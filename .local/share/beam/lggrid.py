@@ -1,9 +1,17 @@
 """Typing on the letter grids Plex, Prime Video and Shahid draw on LG webOS TVs.
 
-Imported by `lgtv`. Pillow is only imported when a screenshot is taken, so the
-pure layout/path-planning code here is testable with the stdlib alone.
+Imported by `lgtv`. Screenshots are decoded with Pillow, imported only when a
+screenshot is read, so lgtv's other commands never load it and the pure
+layout/path-planning code here is testable with the stdlib alone. Without Pillow
+(the script run outside uv, say) ffmpeg decodes them instead.
 """
 import asyncio
+import importlib.util
+import io
+import re
+import shutil
+import subprocess
+import threading
 import time
 import urllib.request
 
@@ -72,8 +80,165 @@ GRID_APPS = {
 ARABIC_FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي"})
 
 
+def _pillow():
+    """Pillow's Image module, or None if it isn't installed. Imported here, when a screenshot
+    is read, never at import time: lgtv's other commands don't load it."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return None
+    return Image
+
+
+def can_decode():
+    """True if screenshots can be read here: Pillow is installed (found, not imported), or ffmpeg."""
+    return importlib.util.find_spec("PIL") is not None or shutil.which("ffmpeg") is not None
+
+
+# Without Pillow: these scaler flags turn the JPEG's colours into RGB as Pillow (libjpeg)
+# does, within 1 or 2 of 255, so the grid's brightness thresholds hold as they were tuned
+SWS_FLAGS = "bilinear+accurate_rnd+full_chroma_int"
+
+
+# The most pixels a screenshot may have: Pillow's own limit (Image.MAX_IMAGE_PIXELS, about
+# 89 million; a 4K screen is 8.3 million). The TV's picture comes over the network, and a tiny
+# file can declare a huge size, so without Pillow ffmpeg is told to refuse anything bigger
+# (-max_pixels), and no more than a picture this size is read from it.
+MAX_PIXELS = 89478485
+# Room for ffmpeg's output beyond the raw pixels: the PPM header, or a PNG's chunks
+OUTPUT_SLACK = 1 << 16
+
+
+def _ffmpeg(data, codec, timeout=10):
+    """ffmpeg turning one picture (data, a JPEG or PNG) into codec's format, on stdout.
+    Its failures are OSErrors, as an unreadable picture is to the callers; output past
+    a MAX_PIXELS picture's is one too, and ffmpeg is stopped there."""
+    if not shutil.which("ffmpeg"):
+        raise OSError("reading the TV's screenshot needs Pillow (run lgtv with uv, which installs it) or ffmpeg")
+    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-max_pixels", str(MAX_PIXELS), "-i", "pipe:0", "-frames:v", "1",
+           "-sws_flags", SWS_FLAGS, "-f", "image2pipe", "-c:v", codec, "pipe:1"]
+    limit = MAX_PIXELS * 3 + OUTPUT_SLACK
+    timed_out = threading.Event()
+    err = []
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
+
+        def feed():
+            try:
+                p.stdin.write(data)
+            except OSError:  # ffmpeg stopped reading: its exit status says why
+                pass
+            finally:
+                try:
+                    p.stdin.close()
+                except OSError:
+                    pass
+
+        def drain():  # keep the start of stderr; read the rest, so ffmpeg never blocks on it
+            err.append(p.stderr.read(4096))
+            while p.stderr.read(65536):
+                pass
+
+        def stop():
+            timed_out.set()
+            p.kill()
+
+        timer = threading.Timer(timeout, stop)
+        threads = [threading.Thread(target=feed, daemon=True), threading.Thread(target=drain, daemon=True)]
+        timer.start()
+        for t in threads:
+            t.start()
+        try:
+            out, n = [], 0
+            while chunk := p.stdout.read1(1 << 20):  # in pieces: read(limit) would set aside all of it
+                out.append(chunk)
+                n += len(chunk)
+                if n > limit:
+                    raise OSError("the TV's screenshot is too big to read")
+            p.wait()
+        finally:
+            timer.cancel()
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+            for t in threads:
+                t.join()
+    if timed_out.is_set():
+        raise TimeoutError("ffmpeg took too long to read the TV's screenshot")
+    return subprocess.CompletedProcess(cmd, p.returncode, b"".join(out), b"".join(err))
+
+
+class Screenshot:
+    """A picture of the TV's screen: the image file the TV sent (a JPEG), and its pixels
+    as RGB, decoded (by Pillow, or ffmpeg without it) the first time they're needed."""
+
+    def __init__(self, data, size=None, rgb=None):
+        self.data = data
+        self._size, self._rgb = size, rgb
+
+    def _decode(self):
+        if self._rgb is not None:
+            return
+        Image = _pillow()
+        if Image is not None:
+            try:
+                with Image.open(io.BytesIO(self.data)) as im:
+                    im = im.convert("RGB")
+            except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as e:
+                raise OSError(f"couldn't decode the TV's screenshot: {e}") from e
+            self._size, self._rgb = im.size, im.tobytes()
+            return
+        # A PPM: a short text header with the size, then the RGB bytes
+        r = _ffmpeg(self.data, "ppm")
+        # (exactly one whitespace byte after the 255: the first pixel's bytes may look like more)
+        m = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\s", r.stdout)
+        if r.returncode or not m:
+            raise OSError(f"couldn't decode the TV's screenshot: {r.stderr.decode(errors='replace').strip()[:200]}")
+        w, h = int(m[1]), int(m[2])
+        if w * h > MAX_PIXELS:
+            raise OSError("the TV's screenshot is too big to read")
+        rgb = r.stdout[m.end():m.end() + w * h * 3]
+        if len(rgb) != w * h * 3:
+            raise OSError("the TV's screenshot was cut short")
+        self._size, self._rgb = (w, h), rgb
+
+    @property
+    def size(self):
+        self._decode()
+        return self._size
+
+    def rgb(self, x, y):
+        """The (r, g, b) at x, y; clamped to the picture's edges."""
+        self._decode()
+        w, h = self._size
+        i = (min(max(y, 0), h - 1) * w + min(max(x, 0), w - 1)) * 3
+        return self._rgb[i], self._rgb[i + 1], self._rgb[i + 2]
+
+    def gray(self, x, y):
+        """Brightness 0-255 at x, y, weighted as Pillow's convert("L") does (ITU-R 601-2)."""
+        r, g, b = self.rgb(x, y)
+        return (r * 19595 + g * 38470 + b * 7471 + 0x8000) >> 16
+
+    def brightest(self):
+        """The largest channel value anywhere in the picture."""
+        self._decode()
+        return max(self._rgb) if self._rgb else 0
+
+    def encode(self, fmt):
+        """The picture as a "png" or "jpeg" file, as bytes."""
+        self._decode()
+        Image = _pillow()
+        if Image is not None:
+            buf = io.BytesIO()
+            Image.frombytes("RGB", self._size, self._rgb).save(buf, fmt.upper(), **({"quality": 90} if fmt == "jpeg" else {}))
+            return buf.getvalue()
+        r = _ffmpeg(self.data, {"png": "png", "jpeg": "mjpeg"}[fmt])
+        if r.returncode or not r.stdout:
+            raise OSError(f"couldn't convert the TV's screenshot: {r.stderr.decode(errors='replace').strip()[:200]}")
+        return r.stdout
+
+
 def _lum(img, x, y):
-    return sum(sum(img.getpixel((x + i, y + j))[:3]) / 3 for i in (-1, 0, 1) for j in (-1, 0, 1)) / 9
+    return sum(sum(img.rgb(x + i, y + j)) / 3 for i in (-1, 0, 1) for j in (-1, 0, 1)) / 9
 
 
 def _cell_bg(img, x, y, h):
@@ -102,22 +267,20 @@ def grid_locate(img, layouts):
 def field_changed(a, b, box):
     """True if the typed text in box differs between screenshots a and b. A blinking
     caret changes a column or two; a letter typed or deleted, ten or more."""
-    from PIL import ImageChops
-    d = ImageChops.difference(a.convert("L").crop(box), b.convert("L").crop(box))
-    w, h = d.size
-    cols = sum(1 for x in range(w) if sum(d.getpixel((x, y)) > 60 for y in range(h)) >= 2)
+    x0, y0, x1, y1 = box
+    cols = sum(1 for x in range(x0, x1)
+               if sum(abs(a.gray(x, y) - b.gray(x, y)) > 60 for y in range(y0, y1)) >= 2)
     return cols >= 3
 
 
 def grid_visible(img, layouts):
     """True if one of the layouts' letters are drawn, even with nothing highlighted on them:
     most keys show the app's plain key background with a bright letter on it."""
-    gray = img.convert("L")
     for g in layouts.values():
         good = 0
         for y in g.ys:
             for x in g.xs:
-                px = sorted(gray.getpixel((x + dx, y + dy)) for dx in range(-7, 8) for dy in range(-7, 8))
+                px = sorted(img.gray(x + dx, y + dy) for dx in range(-7, 8) for dy in range(-7, 8))
                 good += abs(px[len(px) // 2] - g.key_bg) <= 15 and px[-1] > 140
         if good >= len(g.ys) * len(g.xs) * 0.8:
             return True
@@ -191,17 +354,31 @@ def grid_units(ops):
     return units
 
 
+# The most a screenshot file may be: a 4K JPEG is a few MB, a 4K PNG under 30
+MAX_FILE = 64 << 20
+
+
+def fetch_screenshot(uri, limit=MAX_FILE):
+    """The picture file at the TV's uri, refused if it's bigger than limit."""
+    data = bytearray()
+    with urllib.request.urlopen(uri, context=no_verify_ssl(), timeout=5) as r:
+        while chunk := r.read(1 << 20):  # in pieces: read(limit) could set aside all of it
+            data += chunk
+            if len(data) > limit:
+                raise OSError("the TV's screenshot is too big to read")
+    return bytes(data)
+
+
 async def tv_screenshot(call):
-    """The TV's screen as a PIL image; call(uri) makes the request on the TV's socket."""
-    from PIL import Image
-    import io
+    """The TV's screen as a Screenshot; call(uri) makes the request on the TV's socket."""
     # A TV busy loading an app's artwork can time out one capture; the next usually works
     for attempt in (1, 2):
         try:
             uri = (await call("ssap://tv/executeOneShot"))["imageUri"]
-            data = await asyncio.to_thread(
-                lambda u=uri: urllib.request.urlopen(u, context=no_verify_ssl(), timeout=5).read())
-            return Image.open(io.BytesIO(data)).convert("RGB")
+            data = await asyncio.to_thread(fetch_screenshot, uri)
+            shot = Screenshot(data)
+            await asyncio.to_thread(shot._decode)  # here, so a bad picture is retried like a failed fetch
+            return shot
         except (OSError, TimeoutError):
             if attempt == 2:
                 raise

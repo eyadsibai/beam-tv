@@ -108,13 +108,23 @@ func finalSigma(rs []rune, i int) bool {
 	return true
 }
 
+// cased is Unicode's Cased: Lu, Ll, Lt and Other_Lowercase / Other_Uppercase (ª, º, ...).
 func cased(r rune) bool {
-	return unicode.IsUpper(r) || unicode.IsLower(r) || unicode.IsTitle(r)
+	return unicode.IsUpper(r) || unicode.IsLower(r) || unicode.IsTitle(r) ||
+		unicode.In(r, unicode.Other_Lowercase, unicode.Other_Uppercase)
 }
 
+// caseIgnorable is Unicode's Case_Ignorable: Mn, Me, Cf, Lm, Sk, and Word_Break's
+// MidLetter, MidNumLet and Single_Quote.
 func caseIgnorable(r rune) bool {
-	return unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf, unicode.Lm, unicode.Sk) ||
-		r == '\'' || r == '.' || r == ':' || r == '^' || r == '`' || r == 0xb7 || r == 0x2019
+	if unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf, unicode.Lm, unicode.Sk) {
+		return true
+	}
+	switch r {
+	case '\'', '.', ':', 0xb7, 0x387, 0x55f, 0x5f4, 0x2018, 0x2019, 0x2024, 0xfe13, 0xfe52, 0xfe55, 0xff07, 0xff0e, 0xff1a:
+		return true
+	}
+	return false
 }
 
 func isASCII(s string) bool {

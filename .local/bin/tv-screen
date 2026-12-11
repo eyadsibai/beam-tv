@@ -61,6 +61,9 @@ case "${BEAM_TV_KIND:-lg}" in
   androidtv) TV_TOOL=androidtv MOONLIGHT_APP="com.limelight" ;;
   *)         TV_TOOL=lgtv MOONLIGHT_APP="com.limelight.webos" ;;
 esac
+# lgtv close goes back to what Beam opened Moonlight over; tv-screen puts that back itself
+CLOSE_HOME=()
+[[ $TV_TOOL == lgtv ]] && CLOSE_HOME=(--home)
 STREAM_APP="Desktop"   # the one app tv-screen gives Sunshine, which Moonlight opens by itself
 
 die() { echo "tv-screen: $*" >&2; exit 1; }
@@ -275,7 +278,7 @@ stop_sunshine() {
   local which="${1:-all}" unit i
   # Sunshine takes ~10s to stop while a client is connected; disconnecting it first is instant
   if stream_connected && tv_controllable; then
-    timeout 12 "$TV_TOOL" close "$MOONLIGHT_APP" >/dev/null 2>&1 || true
+    timeout 12 "$TV_TOOL" close "${CLOSE_HOME[@]}" "$MOONLIGHT_APP" >/dev/null 2>&1 || true
   fi
   if [[ $which != ours ]]; then
     for unit in "${USER_SUNSHINE_UNITS[@]}"; do
@@ -467,7 +470,7 @@ launch_tv_moonlight() {
   else
     # webOS keeps apps running in the background after you switch away, so close Moonlight
     # even when it isn't on screen; otherwise it comes back where it was, ignoring the params.
-    lgtv close "$MOONLIGHT_APP" >/dev/null 2>&1 || true
+    lgtv close --home "$MOONLIGHT_APP" >/dev/null 2>&1 || true
     sleep 1
     if [[ -n $uuid ]]; then
       params=(--params "{\"host_uuid\": \"$uuid\", \"host_app_id\": $(stream_app_id)}")
@@ -500,7 +503,7 @@ restore_tv_app() {
   fg="$(timeout 12 "$TV_TOOL" foreground 2>/dev/null || true)"
   [[ $fg == "$MOONLIGHT_APP" ]] || return 0
   [[ -f $PREV_APP_FILE ]] && prev="$(<"$PREV_APP_FILE")"
-  timeout 12 "$TV_TOOL" close "$MOONLIGHT_APP" >/dev/null 2>&1 || true
+  timeout 12 "$TV_TOOL" close "${CLOSE_HOME[@]}" "$MOONLIGHT_APP" >/dev/null 2>&1 || true
   if [[ -n $prev && $prev != "$MOONLIGHT_APP" ]]; then
     timeout 12 "$TV_TOOL" app "$prev" >/dev/null 2>&1 || true
   elif [[ $TV_TOOL == androidtv ]]; then

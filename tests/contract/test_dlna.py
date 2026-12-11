@@ -70,6 +70,20 @@ def didl(title, url, mime, subs_url=None):
             f'<res protocolInfo="http-get:*:{mime}:*">{esc(url)}</res>{subs}</item></DIDL-Lite>')
 
 
+def reap(p):
+    """Stop and reap a child a failed test left running (a listener, or a client polling the stub)."""
+    if p.poll() is None:
+        p.terminate()
+        try:
+            p.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+    for f in (p.stdout, p.stderr):
+        if f and not f.closed:
+            f.close()
+
+
 class Output:
     """Collects a running process's stdout (a pipe or a pty) as it comes."""
 
@@ -354,6 +368,7 @@ class DlnaContract(unittest.TestCase):
         master, slave = pty.openpty()
         try:
             p = self.home.popen("dlna", "cast", TV, vid, env=self.env, stdout=slave, stderr=subprocess.PIPE)
+            self.addCleanup(reap, p)
             os.close(slave)
             out = Output(master)
             p.wait(timeout=90)
@@ -370,6 +385,7 @@ class DlnaContract(unittest.TestCase):
 
     def start_cast(self, *args):
         p = self.home.popen("dlna", "cast", TV, *args, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(reap, p)
         out = Output(p.stdout.fileno())
         try:
             out.wait_for(b"playing on the TV.\n")
@@ -392,7 +408,7 @@ class DlnaContract(unittest.TestCase):
         vid = self.video("c.mp4")
         self.tv.script, self.tv.stop_at_end = [("PLAYING", "0:00:01", "0:00:40")], False
         p, out = self.start_cast(vid)
-        self.tv.wait_for(lambda: self.tv.calls("GetPositionInfo"), what="the position to be asked")
+        out.wait_for(b"position 1 40 PLAYING\n")  # printed, not only asked for
         text, err, code = self.stop_cast(p, out, signal.SIGINT)
         self.assertRegex(text, rb"\Acasting c\.mp4\. Ctrl-C to stop\.\nplaying on the TV\.\n"
                                rb"(position 1 40 PLAYING\n)+\nstopped\.\n\Z")

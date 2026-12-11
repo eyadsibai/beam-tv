@@ -18,6 +18,7 @@ var samples = []string{
 	"", "a", "it's", `say "hi"`, `both ' and "`, "tab\there", "nl\n", "\x00\x1f\x7f", "caf\u00e9", "\u00ad\u200b",
 	"\U0001f4fa tv", "\u0130STANBUL", "\u039f\u0394\u039f\u03a3 \u03a3", "  spaced\u3000", "a\x1cb\x1dc\u0085d\u2028e\r\nf\rg",
 	"a@b%c+d=e:f,g.h/i-j_k", "x y", "\u0665\u0660", "\u00b2",
+	"\u00aa\u03a3", "A\u03a3\u2018A", "A\u03a3\u2019A", "A\u03a3\u0387A", "\u00ba\u03a3 x", "A\u03a3\uff0eA",
 }
 
 var urls = [][2]string{

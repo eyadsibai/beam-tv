@@ -422,7 +422,11 @@ func secs(t string) (int64, bool) {
 	if len(parts) != 3 || !py.IsDigits(parts[0]) || !twoDigits(parts[1]) || !twoDigits(parts[2]) {
 		return 0, false
 	}
-	return digitsValue(parts[0])*3600 + digitsValue(parts[1])*60 + digitsValue(parts[2]), true
+	h := digitsValue(parts[0])
+	if h > (1<<63-1-59*60-59)/3600 { // hours that would wrap: as long as an int64 of seconds goes
+		return 1<<63 - 1, true
+	}
+	return h*3600 + digitsValue(parts[1])*60 + digitsValue(parts[2]), true
 }
 
 func twoDigits(s string) bool {

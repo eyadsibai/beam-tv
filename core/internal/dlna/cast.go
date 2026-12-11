@@ -314,10 +314,18 @@ func cast(host, path, subs string) int {
 	sigs := make(chan os.Signal, 2)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
 	setupDone := make(chan struct{})
+	late := make(chan os.Signal, 1) // a signal this goroutine took after setup was done
+	handedOff := make(chan struct{})
 	go func() {
+		defer close(handedOff)
 		select {
 		case sig := <-sigs:
-			dieBySignal(sig) // before the cast starts, as Python's traceback did
+			select {
+			case <-setupDone: // both were ready: the cast has started, so it stops the TV
+				late <- sig
+			default:
+				dieBySignal(sig) // before the cast starts, as Python's traceback did
+			}
 		case <-setupDone:
 		}
 	}()
@@ -364,6 +372,7 @@ func cast(host, path, subs string) int {
 	o := &out{}
 	o.print("casting " + name + with + ". Ctrl-C to stop.\n")
 	close(setupDone)
+	<-handedOff // from here on, a signal reaches the select below (or is in late)
 	tty := isatty(os.Stdout.Fd())
 
 	done := make(chan struct{})
@@ -375,6 +384,7 @@ func cast(host, path, subs string) int {
 	case <-done:
 		return 0
 	case <-sigs:
+	case <-late:
 	}
 	go func() { dieBySignal(<-sigs) }() // a second Ctrl-C while stopping
 	o.mu.Lock()

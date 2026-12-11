@@ -6,7 +6,7 @@ so the ordinary test run never touches a network. Run them with:
 
     scripts/tv-emulator all start
     scripts/tv-emulator run python3 -B -m unittest -v tests/emulator/test_dlna_renderer.py \
-        tests/emulator/test_lg_sim.py tests/emulator/test_samsung_sim.py
+        tests/emulator/test_lg_sim.py tests/emulator/test_samsung_sim.py tests/emulator/test_roku_sim.py
     scripts/tv-emulator stop
 """
 import json
@@ -31,7 +31,8 @@ COMPUTER = os.environ.get("BEAM_EMU_COMPUTER", "192.0.2.1")
 DLNA = os.environ.get("BEAM_EMU_DLNA", "192.0.2.10")
 LG = os.environ.get("BEAM_EMU_LG", "192.0.2.20")
 SAMSUNG = os.environ.get("BEAM_EMU_SAMSUNG", "192.0.2.30")
-PORTS = {DLNA: 49494, LG: 3001, SAMSUNG: 8002}
+ROKU = os.environ.get("BEAM_EMU_ROKU", "192.0.2.40")
+PORTS = {DLNA: 49494, LG: 3001, SAMSUNG: 8002, ROKU: 8060}
 # CI sets this: there every device must be up, so one that isn't fails its tests instead
 # of skipping them (and so does a missing ffmpeg). Local runs of some devices still skip.
 REQUIRED = os.environ.get("BEAM_EMU_REQUIRE") == "1"
@@ -94,7 +95,7 @@ def load_tool(name):
 # Variables that pick a TV, a speaker or its credentials ahead of the config: one left over
 # in the developer's shell would point the tests at that TV instead of the emulator.
 # (CECTV_ADAPTER stays: CI sets it to the virtual bus's adapter.)
-SELECTORS = ("LGTV_HOST", "SAMSUNGTV_HOST", "ANDROIDTV_HOST", "CAST_HOST", "LGTV_DEVMODE_TOKEN", "LGTV_SSH_PASS")
+SELECTORS = ("LGTV_HOST", "SAMSUNGTV_HOST", "ANDROIDTV_HOST", "ROKUTV_HOST", "CAST_HOST", "LGTV_DEVMODE_TOKEN", "LGTV_SSH_PASS")
 
 
 def clean_environ():

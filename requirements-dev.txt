@@ -1,0 +1,6 @@
+# Beam's development tools, pinned in this one place. CI runs exactly these, and
+# CONTRIBUTING.md shows how to run them the same way with uvx. The tests need none of
+# them: they use the standard library's unittest. Nothing here is installed for users.
+uv==0.13.12             # CI's uv, which checks the uv scripts' locks (uv lock --script FILE --check)
+ruff==0.17.6            # Python lint (settings in ruff.toml)
+shellcheck-py==0.11.0.1 # ShellCheck 0.11.0, for the bash scripts

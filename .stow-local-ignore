@@ -15,4 +15,5 @@
 ^/flake\.lock$
 ^/result
 ^/core
+^/requirements-dev\.txt$
 ^/scripts

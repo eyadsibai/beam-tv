@@ -27,8 +27,8 @@ _beam_libraries() {
 }
 
 # The command for the TV `beam tv` talks to (by name, prefix or kind; or the current one),
-# given the -t and -s values: lgtv, samsungtv, androidtv, cectv, or beam_dlna for a TV set up
-# for casting only
+# given the -t and -s values: lgtv, samsungtv, androidtv, cectv, or beam_dlna / beam_chromecast
+# for a TV set up for casting only
 _beam_tv_tool() {
   local kind=${${(M)${(f)"$(_beam_settings env --tv "$1" --sonos "$2")"}:#BEAM_TV_KIND=*}#BEAM_TV_KIND=}
   case ${kind//\'/} in
@@ -36,6 +36,7 @@ _beam_tv_tool() {
     samsung) print samsungtv ;;
     androidtv) print androidtv ;;
     dlna) print beam_dlna ;;
+    chromecast) print beam_chromecast ;;
     cec) print cectv ;;
   esac
 }
@@ -114,6 +115,11 @@ _beam_tool() {
     beam_dlna) # beam tv, on a TV set up for casting only
       cmds=("status:the TV's player and volume" "host:the TV's address" 'vol:show or set the volume'
         'volume:show or set the volume' mute unmute 'cast:play videos on the TV') ;;
+    beam_chromecast) # beam tv, on a Google Cast device
+      cmds=("status:the app on it and its volume" "host:its address" 'on:check that it answers'
+        'vol:show or set the volume' 'volume:show or set the volume' mute unmute
+        "play:play what's on it" "pause:pause what's on it" "stop:stop what's on it"
+        'youtube:play a video in its YouTube app' 'cast:play videos on it') ;;
   esac
 
   local -a screen_opts
@@ -140,12 +146,14 @@ _beam_tool() {
     lgtv:screen) (( n == 1 )) && compadd off on ;;
     lgtv:type) compadd -- --enter ;;
     androidtv:type) compadd -- --enter --adb ;;
+    lgtv:open|lgtv:youtube|lgtv:ytsearch|samsungtv:open|samsungtv:youtube|androidtv:open|androidtv:youtube|androidtv:ytsearch)
+      (( n == 1 )) && [[ $PREFIX == -* ]] && compadd -- --stdin ;;
     androidtv:adb) (( n == 1 )) && compadd status setup pair connect off ;;
     androidtv:apps|androidtv:playing) compadd -- --json ;;
     lgtv:gridtype) (( n == 1 )) && compadd -- --replace ;;
     lgtv:devmode) (( n == 1 )) && compadd renew status fetch set gui ;;
     cast:(play|add))
-      if [[ $PREFIX == -* ]]; then compadd -- --transcode --no-subs --folder --library; else _files; fi ;;
+      if [[ $PREFIX == -* ]]; then compadd -- --transcode --no-subs --folder --library --stdin; else _files; fi ;;
     cast:status|tv-screen:status) compadd -- --json ;;
     tv-screen:audio) (( n == 1 )) && compadd tv local toggle ;;
     tv-screen:headless) # [on|off|toggle] and --mode/--pos/--scale, in any order
@@ -156,7 +164,8 @@ _beam_tool() {
       fi ;;
     tv-screen:(on|extend|mirror|toggle|-*)) _arguments -s '*: :' $screen_opts ;;
     dlna:cast) (( n == 2 )) && _files ;;
-    beam_dlna:cast) _files ;;
+    beam_dlna:cast|beam_chromecast:cast) _files ;;
+    beam_chromecast:(vol|volume)) (( n == 1 )) && compadd up down ;;
     dlna:mute) (( n == 2 )) && compadd on off ;;
   esac
 }
@@ -167,7 +176,7 @@ _beam_main() {
     'speakers:the speakers set up' 'use:make this the TV commands go to'
     "link:play the TV's sound through this speaker" 'forget:remove a TV'
     'discover:list the TVs and speakers on the network' 'doctor:check the setup and say what to fix' 'status:TV power, app and volume'
-    'tv:control the TV' "apps:your favourite apps and which this TV can open" 'sonos:control the Sonos (soco-cli)' 'vol:volume: the TV, or its Sonos'
+    'tv:control the TV' "apps:your favourite apps and which this TV can open" 'sonos:control the Sonos speaker' 'vol:volume: the TV, or its Sonos'
     mute unmute 'cast:play videos on the TV' "seek:jump to a point in what's cast"
     'videos:recent videos, as JSON' 'gui:open the caster window'
     'library:a Jellyfin or Plex library to cast from'
@@ -241,7 +250,7 @@ _beam_main() {
         "status:what's playing" 'quit:stop playback and the background service')
       names=(${queue%%:*})
       if [[ $PREFIX == -* ]] && (( n == 1 )); then
-        compadd -- --transcode --no-subs --folder --library
+        compadd -- --transcode --no-subs --folder --library --stdin
       elif (( n == 1 )); then
         _describe -t commands 'cast command' queue
         _files
@@ -250,7 +259,7 @@ _beam_main() {
         (( CURRENT -= i - 1 ))
         _beam_tool cast
       elif [[ $PREFIX == -* ]]; then
-        compadd -- --transcode --no-subs --folder --library
+        compadd -- --transcode --no-subs --folder --library --stdin
       else
         _files
       fi ;;
@@ -269,14 +278,15 @@ _beam_main() {
                    if [[ $words[i+2] == jellyfin ]]; then compadd -- --name --user --api-key; else compadd -- --name; fi
                  fi ;;
           list:*) compadd -- --json ;;
-          search:*|recent:*) [[ $PREFIX == -* ]] && compadd -- --json --library --limit ;;
+          search:*) [[ $PREFIX == -* ]] && compadd -- --json --library --limit --stdin ;;
+          recent:*) [[ $PREFIX == -* ]] && compadd -- --json --library --limit ;;
         esac
       fi ;;
     screen|tv)
       local tool=tv-screen
       [[ $sub == tv ]] && tool=$(_beam_tv_tool "$tv" "$sonos")
       [[ -n $tool ]] || return
-      if [[ $sub == tv && $tool != beam_dlna && $words[i+1] == off ]]; then  # the sleep timer
+      if [[ $sub == tv && $tool != beam_(dlna|chromecast) && $words[i+1] == off ]]; then  # the sleep timer
         if (( n == 2 )); then
           compadd -- --in --cancel; return
         elif (( n == 3 )) && [[ $words[i+2] == --in ]]; then

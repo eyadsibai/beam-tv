@@ -1,11 +1,11 @@
 ---
 name: beam
-description: Control the user's TVs (LG webOS, Samsung Tizen, Android TV / Google TV, DLNA, or one plugged into the computer over HDMI-CEC) and Sonos speakers with Beam's `beam` command, on Linux or macOS. Use when the user asks to turn a TV on or off, change its volume, input or app, play YouTube or a video file or link on the TV, run a scene, check what the TV is doing, or use the TV as a wireless screen.
+description: Control the user's TVs (LG webOS, Samsung Tizen, Android TV / Google TV, Chromecast, DLNA, or one plugged into the computer over HDMI-CEC) and Sonos speakers with Beam's `beam` command, on Linux or macOS. Use when the user asks to turn a TV on or off, change its volume, input or app, play YouTube or a video file or link on the TV, run a scene, check what the TV is doing, or use the TV as a wireless screen.
 ---
 
 # Beam: drive the user's TVs
 
-Beam is a set of command-line tools on the user's machine. `beam` is the front door; it hands TV commands to the tool for that TV's kind (`lgtv`, `samsungtv`, `androidtv`, `cectv`, `dlna`). Run everything through `beam`, so it works whichever TV is picked.
+Beam is a set of command-line tools on the user's machine. `beam` is the front door; it hands TV commands to the tool for that TV's kind (`lgtv`, `samsungtv`, `androidtv`, `cectv`, `dlna`, or Google Cast for `chromecast`). Run everything through `beam`, so it works whichever TV is picked.
 
 If `beam` isn't on `PATH`, Beam isn't installed: say so and point to https://github.com/eyadsibai/beam-tv#install. Don't install it yourself.
 
@@ -38,6 +38,7 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 | Mute / unmute | `beam mute` / `beam unmute` |
 | Switch to HDMI 2 | `beam tv input 2` |
 | Open Netflix (any app) | `beam tv app netflix` (see the names with `beam tv apps`) |
+| Close it | `beam tv close netflix`. On LG, if it was on screen and Beam opened it over another app or input in the last 12 hours, the TV goes back to that one, best effort (if the TV didn't say what was on, or won't reopen it, it stays at Home); otherwise it shows its Home screen (`--home` skips going back). One closed in the background leaves the screen as it is |
 | Which of my apps can this TV open? | `beam apps` (`--json`: `{"tv", "kind", "checked", "apps": [{"name", "label", "id", "available", "reason"}]}`); open one with `beam tv app <id>` |
 | Change the app buttons on the remotes | The user's favourites are `BEAM_APPS="Netflix, YouTube, Shahid, Plex"` in `~/.config/beam/config`; show them the line to change rather than editing the file |
 | Pause / play / stop | `beam tv pause` / `beam tv play` / `beam tv stop` |
@@ -46,6 +47,7 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 | Play a YouTube video | `beam tv youtube <url-or-id>` |
 | Find a YouTube video | `beam tv ytsearch "query"`: one JSON line per result; pick one, then `beam tv youtube <id>` |
 | Play a file, folder or link | `beam cast FILE-DIR-OR-URL...` (links go through yt-dlp) |
+| A link with a token in it (`?token=`, `?sig=`, a signed address) | Pipe it instead, so it stays out of the process list: `printf '%s\n' "$URL" \| beam cast --stdin`; `beam tv youtube --stdin` and `beam tv ytsearch --stdin` read one line the same way |
 | Play a movie or show from Jellyfin or Plex | `beam library search "title" --json`, pick an item, then `beam cast --library ID` (`--folder` too: the rest of that season). `beam library recent --json` lists what's new; `beam library list --json` the servers set up |
 | Pause / seek / next in what's cast | `beam cast pause`, `beam cast resume`, `beam seek 1:02:30`, `beam cast seek +30`, `beam cast next` |
 | What's playing | `beam status`, and `beam cast status --json` for a cast; on an Android TV with network debugging, `beam tv playing --json` (title, state, position) |
@@ -61,7 +63,9 @@ For more on any tool: `beam --help`, `beam tv --help`, `beam cast --help`, `tv-s
 - **LG** (`kind: lg`): everything above, plus `notify "text"` (a toast on the TV), `screen off|on` (blank the panel, keep the sound), `shot FILE` (screenshot to a PNG), `open URL` (the TV browser).
 - **Samsung** (`samsung`): no `notify`, `screen`, `type` or `ytsearch`.
 - **Android TV / Google TV** (`androidtv`): no `notify` or `screen`; also `next` and `prev`; `app` also takes a package name or a link. With the TV's network debugging set up (`adb=1` on its line in `beam tvs --json`) it also has `shot FILE`, `apps` listing the apps on the TV's home screen (`app` then opens any of them by name), `playing --json`, `seek`, `close APP` and `type --adb`. Without it, plain `beam tv apps` still works and lists the apps Beam knows by name (Netflix, YouTube, ...), but `apps --json`, `shot`, `playing`, `seek`, `close` and `type --adb` say they need network debugging: tell the user it's optional and set up with `beam tv adb setup` (they run that: it needs someone at the TV).
+- **Chromecast / Nest display** (`chromecast`): casting, volume, mute, `youtube`, and `play`, `pause`, `stop` for whatever plays on it; no power, apps, keys or typing. `beam tv on` only checks that it answers (casting turns its TV on).
 - **DLNA** (`dlna`): casting and volume only.
+- `beam cast` goes over Google Cast to a `chromecast` TV and to an Android TV whose `beam tvs --json` entry has `cast` (an id); otherwise over DLNA. It's the same queue, status and seeking either way. A Cast device that can't play 4K gets it converted to 1080p, or 720p for a Nest Hub and 30 frames a second for a Hub Max (a model Beam doesn't know is tried in 4K first, then retried in 1080p). If the device's YouTube app moves on to another video by itself, `beam cast status` doesn't notice.
 - **HDMI-CEC** (`cec`, Linux only): the TV this computer is plugged into, through the HDMI cable, with no network. `on`, `off`, `status`, `vol up` / `vol down`, `mute` / `unmute`, `key`, `play` / `pause` / `stop` / `ff` / `rew` / `next` / `prev`, and `input`, which takes no number and switches the TV to this computer. When the TV has a linked Sonos, `beam vol 20` sets the Sonos as usual. Without one, `beam vol 20` needs an audio system (a soundbar or receiver on the HDMI chain) that reports its level; otherwise use `vol up` and `vol down`. No `app`, `youtube`, `type`, `cast` or `screen`. TVs take the keys they choose: if one doesn't react, say so rather than retry. `beam tv find` lists the CEC adapters.
 
 If a command fails with "isn't available on ..." or "unknown command", tell the user that their TV can't do it. Don't try another tool.
@@ -89,5 +93,7 @@ They open a window or a terminal UI, or never return, so they're for the user, n
 
 - `beam tv on` needs Wake-on-LAN for LG and Samsung (CEC switched on in the TV's settings, for an HDMI-CEC TV). If the TV doesn't wake, it may be fully off or on another network; `beam wait-tv` tells you when it answers.
 - Casting serves the file from this machine on port 8765. If the TV can't reach it, the fix is `beam firewall` (ask first).
+- After Beam is upgraded or moved, `cast` restarts its background service by itself (at the next cast, if one is playing; until then it warns "the background service is out of date"). Don't kill it by hand; `beam cast quit` stops it if the user wants.
+- On LG, `beam tv input` without a number lists the inputs; "(nothing connected)" marks one with nothing plugged in.
 - The settings file is `~/.config/beam/config` (shell syntax). Pairing keys and media-server tokens are in `~/.config/beam/keys/`: never print or copy them, and never ask the user for their Jellyfin password or Plex token yourself.
 - A scene is a text file in `~/.config/beam/scenes/`, one `beam` command per line (`tv on`, `wait-tv`, `vol 28`, `tv app plex`). If the user asks for a new scene, show them the file before you write it.

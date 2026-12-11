@@ -11,14 +11,14 @@ import (
 
 const usage = `  tvcommon.py env [--tv NAME] [--sonos NAME]   the chosen TV and speaker, as shell lines
   tvcommon.py tvs [--json] | speakers [--json] list them
-  tvcommon.py add-tv NAME KIND HOST [--keep-default] | name-for KIND HOST
+  tvcommon.py add-tv NAME KIND HOST [--keep-default] | name-for KIND HOST | tv-set NAME cast ID
   tvcommon.py add-sonos NAME HOST | link TV SONOS|none | use TV | forget TV
   tvcommon.py set KEY VALUE | unset KEY | get KEY | slug TEXT [DEFAULT] | migrate
 `
 
 // writes are tvcommon.py's commands that change the settings, not ported yet.
 var writes = map[string]bool{"migrate": true, "set": true, "unset": true, "add-tv": true, "name-for": true,
-	"add-sonos": true, "link": true, "use": true, "forget": true}
+	"add-sonos": true, "link": true, "use": true, "forget": true, "tv-set": true}
 
 // Main is the `tvcommon` tool: tvcommon.py's read-only commands (env, get, tvs, speakers,
 // slug), with the same output. It returns the exit code.

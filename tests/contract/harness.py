@@ -37,7 +37,7 @@ def core():
     if _core:
         return _core
     if os.environ.get("BEAM_CORE"):
-        _core = os.environ["BEAM_CORE"]
+        _core = os.path.abspath(os.environ["BEAM_CORE"])  # linked from a scratch home: never relative
         return _core
     go = shutil.which("go")
     if not go:

@@ -3,6 +3,7 @@ package main
 import "testing"
 
 func TestDispatch(t *testing.T) {
+	t.Setenv("DLNA_PORT", "8899") // set, so dlna never reads the developer's config
 	cases := []struct {
 		argv []string
 		code int
