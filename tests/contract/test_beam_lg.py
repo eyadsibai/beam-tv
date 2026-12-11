@@ -84,13 +84,13 @@ class BeamHome(lg.Home):
         text = "" if current is None else f"BEAM_TV={current}\n"
         self.config.write_text(text + "".join(f'BEAM_TV_{n}="{v}"\n' for n, v in lines))
 
-    def beam(self, *args, env=None, impl=None, timeout=90):
+    def beam(self, *args, env=None, impl=None, timeout=90, input=None):
         """beam <args>; impl "python" runs the bash beam alone (BEAM_NO_CORE=1)."""
         env = {**self.env, **(env or {})}
         if (impl or harness.IMPL) == "python":
             env["BEAM_NO_CORE"] = "1"
         return subprocess.run([str(self.beam_path), *map(str, args)], capture_output=True, env=env,
-                              timeout=timeout, cwd=self.root, check=False)
+                              timeout=timeout, cwd=self.root, check=False, input=input)
 
     def lgtv_runs(self):
         try:
@@ -685,6 +685,117 @@ class WhichTV(BeamTestCase):
         self.ok("use", "bedroom", out=b"commands now go to bedroom\n")
         self.ok("vol", "28")
         self.assertEqual(self.vols(), [12, 28])
+
+
+class YouTubeSearch(BeamTestCase):
+    """beam youtube: a video, a search listed here (yt-dlp, whatever the TV), or with --on-tv
+    the search in the LG TV's own YouTube app, through lgtv, with the search on its stdin.
+    The Go beam hands all of it back to the bash one."""
+
+    hands_back = True
+    FAST = {"LGTV_YT_SETTLE": "0"}
+    DONE = b"the results are on the TV: pick one with the arrows\n"
+    NOT_ON = b"lgtv: the TV doesn't answer; is it on?\n"
+
+    def yt(self, *args, input=None, env=None):
+        return self.beam(*args, env={**self.FAST, **(env or {})}, input=input)
+
+    def expect(self, p, code, out, err, args):
+        self.assertEqual((p.returncode, p.stdout, p.stderr), (code, out, err), f"beam {' '.join(args)}")
+
+    def run_ok(self, *args, input=None):
+        self.expect(self.yt(*args, input=input), 0, self.DONE, b"", args)
+
+    def ytdlp(self):
+        """A stand-in yt-dlp that notes its stdin and finds one video."""
+        seen = self.home.root / "yt-dlp-stdin"
+        lg.stub(self.home.bin / "yt-dlp", f"""
+import json, sys
+open({str(seen)!r}, "w").write(sys.stdin.read())
+print(json.dumps({{"entries": [{{"id": "aaaaaaaaaaa", "title": "Rain", "channel": "C", "duration": 60}}]}}))
+""")
+        self.addCleanup((self.home.bin / "yt-dlp").unlink)
+        return seen
+
+    def scene(self, name, text):
+        scenes = self.home.config.parent / "scenes"
+        scenes.mkdir(exist_ok=True)
+        self.addCleanup(shutil.rmtree, scenes, True)
+        (scenes / name).write_text(text)
+
+    def test_on_the_tv(self):
+        self.run_ok("youtube", "search", "--on-tv", "nature", "documentary")
+        self.assertEqual(self.sim.state()["youtube_search"], "nature documentary")
+        self.assertEqual(self.home.lgtv_runs(), ["ytsearch --on-tv --stdin"])   # never in lgtv's arguments
+
+    def test_the_tv_named_first_and_the_search_on_stdin(self):
+        self.run_ok("living", "youtube", "search", "--stdin", "--on-tv", input="مطر وثائقي\n".encode())
+        self.assertEqual(self.sim.state()["youtube_search"], "مطر وثائقي")
+
+    def test_an_lg_tv_given_by_lgtv_host_with_none_set_up(self):
+        self.home.tvs(current=None)
+        p = self.yt("youtube", "search", "--on-tv", "rain", env={"LGTV_HOST": self.sim.host})
+        self.expect(p, 0, self.DONE, PROMPT, ("youtube", "search", "--on-tv", "rain"))
+        self.assertEqual(self.sim.state()["youtube_search"], "rain")
+
+    def test_usage(self):
+        usage = b"beam: usage: beam youtube search [--on-tv] <query> | --stdin\n"
+        for args, stdin in ((("--on-tv",), None), (("--on-tv", "--stdin"), b"  \n"), (("--stdin", "x"), b"y\n"),
+                            ((), None)):
+            with self.subTest(args=args):
+                self.expect(self.yt("youtube", "search", *args, input=stdin), 1, b"", usage, args)
+        self.assertEqual(self.sim.state()["launches"], [])
+
+    def test_a_search_listed_here_for_any_kind_of_tv(self):
+        seen = self.ytdlp()
+        self.home.tvs(("living", f"lg {self.sim.host}"), ("sam", "samsung 127.0.0.9"),
+                      ("cc", "chromecast 127.0.0.9"), ("box", "dlna 127.0.0.9"))
+        line = b'{"id": "aaaaaaaaaaa", "title": "Rain", "channel": "C", "duration": 60, "live": false, "views": null}\n'
+        for tv in ("living", "sam", "cc", "box"):
+            with self.subTest(tv=tv):
+                self.expect(self.yt(tv, "youtube", "search", "rain", "s3cret"), 0, line, b"", (tv,))
+                self.assertEqual(seen.read_text(), "'ytsearch15:rain s3cret'\n")
+        self.assertEqual((self.home.lgtv_runs(), self.sim.state()["launches"]), ([], []))
+
+    def test_other_kinds_of_tv_say_on_the_tv_isnt_supported(self):
+        self.home.tvs(("living", f"lg {self.sim.host}"), ("sam", "samsung 127.0.0.9"),
+                      ("cc", "chromecast 127.0.0.9"), ("box", "dlna 127.0.0.9"))
+        for tv, kind in (("sam", "samsung"), ("cc", "chromecast"), ("box", "dlna")):
+            with self.subTest(kind=kind):
+                self.expect(self.yt(tv, "youtube", "search", "--on-tv", "rain"), 2, b"", (
+                    f"beam: YouTube search on the TV isn't supported for {kind} TVs (LG only); "
+                    "without --on-tv it lists the results here\n").encode(), (tv,))
+        self.assertEqual(self.home.lgtv_runs(), [])
+
+    def test_a_video_goes_to_lgtv_youtube(self):
+        # Playing goes over DIAL and YouTube's servers (not here): its errors show the route
+        self.expect(self.yt("youtube", "--stdin", input=b"https://example.com/x?token=s3cret\n"), 1, b"",
+                    b"lgtv: can't find a YouTube video id in the link\n", ("youtube", "--stdin"))
+        self.sim.set(power="off")
+        self.expect(self.yt("youtube", "https://youtu.be/dQw4w9WgXcQ"), 1, b"", self.NOT_ON, ("youtube",))
+        self.assertEqual(self.home.lgtv_runs(), ["youtube --stdin", "youtube https://youtu.be/dQw4w9WgXcQ"])
+
+    def test_a_scene_called_youtube_still_runs_alone_and_is_warned_about(self):
+        self.scene("youtube", "vol 20\n")
+        warn = (b"beam: the scene 'youtube' has the name of a beam command: 'beam youtube' with nothing after it "
+                b"still runs it, but beam web and the MCP server hide it; rename it: mv ")
+        p = self.yt("youtube")
+        self.assertEqual((p.returncode, p.stdout), (0, b"> beam vol 20\n"))
+        self.assertTrue(p.stderr.startswith(warn), p.stderr)
+        self.assertEqual(self.sim.state()["volume"], 20)
+        p = self.yt("scenes")
+        self.assertEqual((p.returncode, p.stdout), (0, b"youtube\n"))
+        self.assertTrue(p.stderr.startswith(warn), p.stderr)
+
+    def test_a_scene_called_like_a_new_command_is_warned_about(self):
+        # notify became a beam command (#123): a scene of that name is warned about, as any
+        self.scene("notify", "vol 20\n")
+        p = self.yt("scenes")
+        self.assertEqual((p.returncode, p.stdout), (0, b"notify\n"))
+        self.assertIn(b"the scene 'notify' has the name of a beam command: 'beam notify' runs the command instead",
+                      p.stderr)
+        self.assertIn(b"rename it: mv ", p.stderr)
+        self.assertTrue(p.stderr.rstrip().endswith(b"/notify-scene"), p.stderr)
 
 
 class HandedBack(BeamTestCase):

@@ -104,7 +104,32 @@ struct RemoteView: View {
         }
     }
 
+    /// An LG TV's YouTube app takes a search to show on the TV itself. A pasted link isn't
+    /// searched for: Return plays it.
+    private var canSearchOnTV: Bool {
+        store.tvKind == "lg" && !session.tvKeyboard && !typed.trimmingCharacters(in: .whitespaces).isEmpty
+            && PastedLink.kind(typed) == .notLink
+    }
+
     private var typeBox: some View {
+        HStack(spacing: 6) {
+            typeField
+            if canSearchOnTV {
+                Button { searchOnTV() } label: { Label("Search on TV", systemImage: "tv") }
+                    .help("Show the YouTube results on the TV, to pick with the arrows (Shift-Return)")
+            }
+        }
+    }
+
+    /// The search in the TV's own YouTube app; the keys go back to the remote, to pick a result.
+    private func searchOnTV() {
+        session.searchYouTubeOnTV(typed)
+        typed = ""
+        session.resetText()
+        typing = false
+    }
+
+    private var typeField: some View {
         TextField("Search YouTube, type on the TV, or paste a link", text: $typed)
             .textFieldStyle(.roundedBorder)
             .focused($typing)
@@ -112,7 +137,19 @@ struct RemoteView: View {
                 // A link plays on Return: it isn't typed on the TV (what was is taken back)
                 if session.tvKeyboard { session.syncText(PastedLink.kind(value) == .notLink ? value : "") }
             }
+            // Shift-Return searches on the TV. The field takes Return itself (onSubmit), before
+            // any button's shortcut, so it's caught here: as a key press on macOS 14, and by the
+            // Shift key still held when onSubmit runs before that.
+            .modifier(ShiftReturn {
+                guard canSearchOnTV else { return false }
+                searchOnTV()
+                return true
+            })
             .onSubmit {
+                if canSearchOnTV && NSEvent.modifierFlags.contains(.shift) {
+                    searchOnTV()
+                    return
+                }
                 if PastedLink.kind(typed) != .notLink {
                     session.playLink(typed)
                 } else if session.tvKeyboard {
@@ -420,5 +457,21 @@ struct KeyMonitor: NSViewRepresentable {
         }
 
         deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
+    }
+}
+
+/// Shift-Return in a text field, on macOS 14 and newer; `action` returns whether it took it.
+private struct ShiftReturn: ViewModifier {
+    let action: () -> Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(macOS 14.0, *) {
+            content.onKeyPress(.return, phases: .down) { press in
+                press.modifiers.contains(.shift) && action() ? .handled : .ignored
+            }
+        } else {
+            content
+        }
     }
 }

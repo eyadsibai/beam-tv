@@ -168,9 +168,13 @@ class Completions(unittest.TestCase):
         self.assertEqual(complete("beam -t box apps --r"), {"--refresh"})
         self.assertEqual(complete("lgtv vol "), {"up", "down"})
         # A link or a search may come on stdin instead
-        for line in ("lgtv youtube --", "lgtv ytsearch --", "androidtv open --", "samsungtv youtube --",
-                     "beam tv youtube --"):
+        for line in ("lgtv youtube --", "androidtv open --", "androidtv ytsearch --", "samsungtv youtube --",
+                     "beam tv youtube --", "beam youtube --"):
             self.assertEqual(complete(line), {"--stdin"}, line)
+        # ...and an LG TV's YouTube app shows a search's results itself
+        self.assertEqual(complete("lgtv ytsearch --"), {"--stdin", "--on-tv"})
+        self.assertEqual(complete("beam youtube search --"), {"--stdin", "--on-tv"})
+        self.assertEqual(complete("beam youtube "), {"search"})
         self.assertEqual(complete("cectv youtube --"), set())
         self.assertEqual(complete("lgtv gridtype --"), {"--replace"})
         self.assertFalse(complete("lgtv gridtype hello --"))

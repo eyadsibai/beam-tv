@@ -834,7 +834,7 @@ class BuiltinsTests(unittest.TestCase):
         # can't name a scene anyway)
         src = (ROOT / ".local" / "bin" / "beam").read_text(encoding="utf-8")
         words = re.search(r"^is_command\(\) {\n  \[\[ \$1 == @\(([^)]*)\) \]\]", src, re.M).group(1).split("|")
-        self.assertEqual(mcp.BUILTINS, set(words) - {"", "-h", "--help"})
+        self.assertEqual(mcp.BUILTINS - {"-h", "--help"}, set(words) - {"", "-h", "--help"})
 
 
 if __name__ == "__main__":

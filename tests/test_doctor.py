@@ -85,6 +85,21 @@ class DoctorTests(unittest.TestCase):
         # bedroom has no MAC: worth knowing, not a failure
         self.assertEqual(self.status("tv bedroom", "can be woken"), doctor.WARN)
 
+    def test_a_scene_called_like_a_command_is_worth_knowing(self):
+        self.write()
+        (self.conf / "scenes").mkdir()
+        for name in ("youtube", "web", "notify", "movie"):
+            (self.conf / "scenes" / name).write_text("tv on\n")
+        checks = self.checks()
+        self.assertEqual(checks[("config", "scene youtube")]["status"], doctor.WARN)
+        self.assertIn("still runs the scene, but beam web and the MCP server hide it",
+                      checks[("config", "scene youtube")]["detail"])
+        self.assertIn("scenes/youtube-scene", checks[("config", "scene youtube")]["fix"])
+        self.assertIn("so it runs instead", checks[("config", "scene web")]["detail"])
+        self.assertEqual(checks[("config", "scene notify")]["status"], doctor.WARN)   # a command since #123
+        self.assertIn("so it runs instead", checks[("config", "scene notify")]["detail"])
+        self.assertNotIn(("config", "scene movie"), checks)
+
     def test_an_android_tv_on_other_ports(self):
         # an emulator behind adb forwards: doctor knocks on its api_port, not 6466
         self.write('BEAM_TV=emulator\nBEAM_TV_emulator="androidtv 127.0.0.1 api_port=16466 pair_port=16467"\n')

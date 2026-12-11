@@ -17,6 +17,10 @@ It serves what LG's phone apps and lgtv talk to:
 - SSDP answers for urn:lge-com:service:webos-second-screen:1 and a device description;
 - screenshots: ssap://tv/executeOneShot answers an imageUri on port 3000, a 960x540 JPEG;
 - Wake-on-LAN: off (ssap://system/turnOff) closes 3000/3001 until a magic packet for --mac.
+- the YouTube app's search link: launched again while it's started, with
+  contentTarget https://www.youtube.com/tv?launch=search&q=<search>, it shows that
+  search's results (state: youtube_search), as the real app does; the launch that
+  starts it only starts it.
 And for tests, on port 1817: GET /_sim/state and POST /_sim/set (see simcommon.py). Besides
 the state it shows, /_sim/set takes:
   {"screenshot": [r, g, b]}       the screen, a 960x540 JPEG of that colour
@@ -36,6 +40,8 @@ the state it shows, /_sim/set takes:
                                   permissions"; {} clears them
   {"unanswered": ["<uri>"]}       requests to those URIs get no answer at all, as from a TV
                                   too busy to reply; [] clears them
+  {"launch_delay": secs}          an app that isn't running comes on screen that long after
+                                  its launch is answered, as a slow-starting app does
   {"mute_delay": S}               setMute answers at once but takes effect S seconds later,
   {"mute_delay": {"on": S, "off": S}}  as a busy TV may: a mute held longer than the unmute
                                   sent after it lands last, out of order (#132); 0 clears it.
@@ -67,6 +73,7 @@ import time
 import ssl
 import struct
 import sys
+import urllib.parse
 import uuid
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -93,6 +100,7 @@ SYSTEM_APPS = [
     ("com.webos.app.mediadiscovery", "Media Player"),
 ]
 HOME = "com.webos.app.home"
+YOUTUBE = "youtube.leanback.v4"
 SCREEN = (24, 32, 48)  # the default screenshot's colour: a dark launcher, not black (black is protected video)
 # What ssap://api/getServiceList names on a real TV, each at version 1
 SERVICES = ["api", "audio", "config", "externalpq", "media.controls", "media.viewer", "pairing", "settings",
@@ -188,6 +196,9 @@ class LGTV:
         self.volume, self.muted = 12, False
         self.sound_output = "tv_speaker"  # or external_arc, external_optical, bt_soundbar, ...
         self.app = "com.webos.app.livetv"
+        self.running = {self.app}       # apps started (closing one stops it)
+        self.youtube_search = None      # the search the YouTube app shows its results for
+        self.launch_delay = 0.0         # seconds a launched app takes to come on screen
         self.inputs = {i: {"connected": c, "hdmiPlugIn": plugged} for i, _, c, plugged, _ in INPUTS}
         self.power_lock = asyncio.Lock()  # turning off and waking never overlap
         self.keyboard = False           # the webOS system keyboard has focus
@@ -227,7 +238,9 @@ class LGTV:
                 "toasts": self.toasts, "launches": self.launches, "media": self.media,
                 "paired": len(self.client_keys), "prompts": self.prompts, "registrations": self.registrations,
                 "pairing": self.pairing, "mac": self.mac, "inputs": self.inputs, "sound_output": self.sound_output,
-                "shots": self.shots, "fetches": self.fetches, "stall_handshakes": self.stall_handshakes,
+                "shots": self.shots, "fetches": self.fetches,
+                "running": sorted(self.running), "youtube_search": self.youtube_search,
+                "launch_delay": self.launch_delay, "stall_handshakes": self.stall_handshakes,
                 "stalled": self.stalled, "errors": self.errors, "unanswered": sorted(self.unanswered),
                 "mute_delay": self.mute_delay,
                 "quick_start": self.quick_start,
@@ -264,6 +277,8 @@ class LGTV:
             self.mute_delay = {k: float(delay.get(k, 0)) for k in ("on", "off")}
         if screen is not None:
             self.screen = screen
+        if "launch_delay" in changes:
+            self.launch_delay = max(0.0, float(changes["launch_delay"]))
         if "muted" in changes:
             for task in self.pending_mutes:
                 task.cancel()
@@ -303,6 +318,7 @@ class LGTV:
         if changes.get("clear"):
             self.keys, self.pointer, self.toasts, self.launches, self.media = [], [], [], [], []
             self.shots = self.fetches = self.stalled = 0
+            self.running, self.youtube_search, self.launch_delay = {self.app}, None, 0.0
             self.devmode_checks = self.devmode_resets = 0
             self.dlna_actions, self.dlna_fetches = [], []
             self.dlna_gen += 1
@@ -370,7 +386,20 @@ class LGTV:
                 except (ConnectionError, RuntimeError):  # a subscriber that just hung up
                     pass
 
+    def youtube_relaunch(self, params):
+        """The YouTube app, already started, launched again: a leanback search link as its
+        contentTarget opens that search's results, as the real app does. A launch that
+        starts the app is taken as only starting it: the real one's isn't known to do more."""
+        target = (params or {}).get("contentTarget") if isinstance(params, dict) else None
+        if not isinstance(target, str):
+            return
+        u = urllib.parse.urlsplit(target)
+        q = urllib.parse.parse_qs(u.query)
+        if (u.scheme, u.netloc, u.path) == ("https", "www.youtube.com", "/tv") and q.get("launch") == ["search"]:
+            self.youtube_search = q.get("q", [""])[0]
+
     async def foreground(self, app):
+        self.running.add(app)
         if app != self.app:
             self.app = app
             await self.notify("ssap://com.webos.applicationManager/getForegroundAppInfo")
@@ -588,11 +617,20 @@ class LGTV:
             if app not in app_ids:
                 return await refuse(-101, f'"{app}" was not found OR Unsupported Application Type')
             self.launches.append({"id": app, "params": p.get("params")})
-            await self.foreground(app)
+            if app == YOUTUBE and app in self.running:
+                self.youtube_relaunch(p.get("params"))
+            if self.launch_delay and app not in self.running:   # a slow start: on screen later
+                asyncio.get_running_loop().call_later(
+                    self.launch_delay, lambda: asyncio.ensure_future(self.foreground(app)))
+            else:
+                await self.foreground(app)
             return await ok(id=app, sessionId=secrets.token_urlsafe(12))
         if uri == "ssap://system.launcher/close":
             if p.get("id") == self.app:  # webOS shows its launcher, not what was on before
                 await self.foreground(HOME)
+            self.running.discard(p.get("id"))
+            if p.get("id") == YOUTUBE:
+                self.youtube_search = None
             return await ok()
         if uri == "ssap://system.launcher/open":
             self.launches.append({"id": "com.webos.app.browser", "params": {"target": p.get("target")}})

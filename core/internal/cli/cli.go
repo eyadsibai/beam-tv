@@ -35,7 +35,7 @@ import (
 var bashCommands = []string{"", "-h", "--help", "help", "setup", "discover", "tvs", "speakers", "scenes",
 	"use", "link", "forget", "status", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
 	"pipe", "remote", "app", "close", "input", "key", "notify", "cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
-	"mpris", "menu", "web", "doctor", "mcp"}
+	"mpris", "menu", "web", "doctor", "mcp", "youtube"}
 
 func isBashCommand(word string) bool {
 	for _, c := range bashCommands {

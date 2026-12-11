@@ -117,7 +117,7 @@ favourites (BEAM_APPS) on living_room (lg)
 
 ### Scenes
 
-A scene is a file in `~/.config/beam/scenes/` with one `beam` command per line; run it with `beam <name>`. Give it a name that isn't one of beam's commands (`status`, `web`, `mcp`, ...): the command would run instead. See [`examples/scenes/movie`](../examples/scenes/movie):
+A scene is a file in `~/.config/beam/scenes/` with one `beam` command per line; run it with `beam <name>`. Give it a name that isn't one of beam's commands (`status`, `web`, `mcp`, `youtube`, ...): the command would run instead. `beam scenes` and `beam doctor` say when a scene's name is a command, or one on its way (`app`, `close`, `input`, `key`, `notify`, `pipe`, `remote`), so you can rename it. A scene called `youtube`, from before that was a command, still runs as `beam youtube` with nothing after it. See [`examples/scenes/movie`](../examples/scenes/movie):
 
 ```sh
 mkdir -p ~/.config/beam/scenes
@@ -182,6 +182,20 @@ Android TV has no pointer, so in the Remote window (on Omarchy and the Mac) the 
 ### Closing an app (LG)
 
 `beam close netflix` closes an app. If it was on screen and Beam opened it (`beam app`, `beam tv youtube`, or a link with `beam tv open`) over another app or an HDMI input, the TV goes back to that one, as long as that was in the last 12 hours. That is best effort: if the TV didn't say what was on when the app opened, or won't reopen it, it stays at Home. Otherwise the TV shows its Home screen, as it does when you close an app with the remote. `beam close --home netflix` doesn't go back, so the TV stays on Home. Closing an app that runs in the background leaves what's on screen as it is, with or without `--home`. Beam keeps what was on before in `~/.local/state/beam/lg-previous.json`, readable only by you.
+
+### YouTube search on the TV (LG)
+
+The remote window searches YouTube on the computer and lists the results in the remote. To see them on the TV instead, full screen, the way the TV's own search shows them, press **Shift+Enter** in the remote's type box (or its **Search on TV** button): the TV's YouTube app opens its results page for what you typed, and the remote goes back to its keys, so the arrows and Enter pick a video there. The Mac app has the same button (Shift-Return), and `beam web` a **Search on TV** button.
+
+From the terminal:
+
+```sh
+beam youtube search --on-tv "nature documentary"
+printf '%s\n' "$QUERY" | beam youtube search --on-tv --stdin   # kept out of the process list
+beam tv key DOWN ENTER                                         # then pick one
+```
+
+It works on LG TVs: their YouTube app takes a search link when it's launched. If YouTube wasn't open, it starts it and asks again once it's up (about ten seconds), unless you've switched to another app by then; if the TV is off and its MAC address is saved, it wakes it first. Other kinds of TV say it isn't supported (exit status 2). A link isn't searched for: pasted into the remote's box, it plays (a YouTube video in the TV's YouTube app), and `--on-tv` refuses one. Without `--on-tv`, `beam youtube search "query"` lists the results in the terminal, one JSON line per video, with any kind of TV or none (it needs only yt-dlp).
 
 ### Screen off (LG)
 
@@ -249,7 +263,7 @@ When the TV can play the file as it is, it fetches it from the server itself, so
 - Only the link opens it: it carries a key, kept in `~/.local/state/beam/web-token`. `beam web --new-token` makes a new one and signs every phone out, even while `beam web` is already running in another terminal: the running server takes the new key on the next request, and the command prints the new link. Open it and add the page to the home screen again.
 - It listens on this machine's address on your network, port 8770 (`--port` to change it, `--host` for another address; with `--host 0.0.0.0` it listens on every network and the link uses this machine's address on yours). If ufw is on, allow your network, e.g. `sudo ufw allow from 192.168.1.0/24 to any port 8770 proto tcp`. On a Mac, allow Python's incoming connections when macOS asks.
 - `beam -t bedroom web` keeps the page on one TV; otherwise it follows the current TV and can switch.
-- Typing and YouTube search need an LG or Android TV. A TV over HDMI-CEC gets the D-pad, power, volume and play/pause, without the app buttons.
+- Typing and YouTube search need an LG or Android TV; **Search on TV**, which shows the results on the TV itself, an LG TV. A TV over HDMI-CEC gets the D-pad, power, volume and play/pause, without the app buttons.
 
 ### From the browser
 
@@ -362,6 +376,11 @@ beam tv <args>              the remote: on, off, key, app, input, youtube, ... (
 beam tv off --in <time>     a sleep timer: turn the TV off in 90s, 45m, 1h30m or N minutes,
                             even after the terminal closes (a new one replaces it)
 beam tv off --cancel        stop the TV's sleep timer
+beam youtube <url|id>       play a YouTube video on the TV (--stdin: the link on stdin)
+beam youtube search [--on-tv] <query>
+                            search YouTube: one JSON line per video, or with --on-tv, in the
+                            TV's own YouTube app, its results filling the screen to pick with
+                            the arrows (LG); --stdin takes the search from stdin
 beam apps [--json] [--refresh]
                             your favourite apps (BEAM_APPS) and which of them this TV can open
 beam apps --all [--json]    every app installed on the TV (--json: [{"id", "title"}])

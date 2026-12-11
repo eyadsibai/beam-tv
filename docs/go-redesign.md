@@ -36,7 +36,7 @@ to a speaker (`beam link`), `beam vol` sets the speaker. Every command that prin
 | `beam key <name>…` | one shared key vocabulary, translated per driver (LG too) | `lgtv key`, … |
 | `beam apps`, `beam app <name>`, `beam close [<app>]` | list, open, close and go back to what was on | `lgtv apps/app/close`, … |
 | `beam input [<n\|name>]` | no argument: **list** the inputs; with one, switch | `lgtv input`, `samsungtv input`, … |
-| `beam open <url>`, `beam youtube <url\|id>`, `beam ytsearch <q>` | links and YouTube | `lgtv open/youtube/ytsearch`, … |
+| `beam open <url>`, `beam youtube <url\|id>`, `beam youtube search [--on-tv] <q>` | links and YouTube (`--on-tv`: the LG YouTube app's own results page, a launch with a search link; Python only so far) | `lgtv open/youtube/ytsearch [--on-tv]`, … |
 | `beam type [--enter] <text>` | type into the TV (grid typing when that's what the app needs) | `lgtv type/gridtype`, `androidtv type` |
 | `beam remote` | the terminal remote | `lgtv remote`, … |
 | `beam pair` | pair again | `lgtv pair`, `samsungtv pair`, … |
