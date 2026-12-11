@@ -465,17 +465,21 @@ class RedactorTests(Sandbox):
                 self.assertEqual(tvcommon.redact(c["in"]), c["out"])
                 self.assertEqual(tvcommon.redact(c["out"]), c["out"])   # redacting again changes nothing
 
-    def test_corpus_bash(self):
+    def test_corpus_bash(self, **env):
         # Through `beam log`, as the plugin and the Mac app write: a component each, so no two
         # lines are the same (the same line twice in a minute is left out)
         for i, c in enumerate(CORPUS):
             if not c["in"]:
                 continue
             with self.subTest(text=c["in"][:60]):
-                r = self.beam("log", f"c{i}", "INFO", c["in"])
+                r = self.beam("log", f"c{i}", "INFO", c["in"], **env)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 (line,) = [ln for ln in self.lines() if f" c{i} INFO [" in ln]
                 self.assertEqual(line.split("] ", 1)[1] if "] " in line else "", c["out"])
+
+
+    def test_corpus_bash_in_a_c_locale(self):
+        self.test_corpus_bash(LC_ALL="C", LANG="C")
 
 
 class MoreLogTests(Sandbox):
@@ -664,6 +668,9 @@ class MoreLogTests(Sandbox):
         self.log.parent.mkdir(parents=True)
         lock = self.log.with_name("beam.log.lock")
         self.log.write_text("x" * 100)
+        left = self.log.with_name("beam.log.lock.99999")   # set aside by a writer that died there
+        left.mkdir()
+        os.utime(left, (time.time() - 120, time.time() - 120))
         with mock.patch.object(tvcommon, "_log_max", return_value=10):
             lock.mkdir()
             tvcommon._rotate(self.log)
@@ -694,6 +701,43 @@ class MoreLogTests(Sandbox):
         self.assertEqual(r.returncode, 2)
         self.assertEqual(r.stderr, "beam: no folder /missing/dir to write the bundle in\n")
         self.assertNotIn("Traceback", r.stderr)
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "beam screen is Linux's")
+class CtrlC(Sandbox):
+    """Ctrl-C in a loop that runs beam: beam dies of it as bash would, so the loop stops, and its
+    line says 130. A command that took Ctrl-C and ended well isn't beam's to die of."""
+
+    def loop(self, tool):
+        self.stub("tv-screen", tool)
+        marks = self.home / "marks"
+        p = subprocess.Popen(["bash", "-c", f'for i in 1 2 3; do beam screen status; echo "$i $?" >>"{marks}"; done'],
+                             env=self.env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(100):   # until tv-screen runs
+            time.sleep(0.1)
+            if (self.home / "started").exists():
+                break
+        os.killpg(p.pid, 2)
+        try:
+            p.wait(timeout=10)
+        except subprocess.TimeoutExpired:   # the loop went on (as it should when beam ended well)
+            os.killpg(p.pid, 9)
+            p.wait()
+        return p.returncode, marks.read_text() if marks.exists() else ""
+
+    def test_the_loop_stops_and_beam_dies_of_it(self):
+        code, marks = self.loop("import pathlib, time, os\n"
+                                f"pathlib.Path({str(self.home / 'started')!r}).touch()\n"
+                                "import signal\nsignal.signal(signal.SIGINT, signal.SIG_DFL)\ntime.sleep(30)\n")
+        self.assertEqual((code, marks), (-2, ""))
+        self.assertTrue(any("] screen status: exit 130" in ln for ln in self.lines()), self.lines())
+
+    def test_a_command_that_took_it_and_ended_well(self):
+        code, marks = self.loop("import pathlib, time, signal, sys\n"
+                                "signal.signal(signal.SIGINT, lambda *a: sys.exit(0))\n"
+                                f"pathlib.Path({str(self.home / 'started')!r}).touch()\n"
+                                "time.sleep(30)\n")
+        self.assertTrue(marks.startswith("1 0\n"), (code, marks))
 
 
 class BashDebugAndLines(Sandbox):

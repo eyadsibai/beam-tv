@@ -1414,6 +1414,11 @@ def _rotate(path):
     renamed aside first (rename is atomic: one writer gets it) and looked at again there, so two
     writers that both saw it stale can't both break it, nor one break a lock just taken."""
     lock = path.with_name(path.name + ".lock")
+    # Ones set aside by a writer that died there, a minute ago or more
+    for old in path.parent.glob(path.name + ".lock.*"):
+        with contextlib.suppress(OSError):
+            if time.time() - old.stat().st_mtime > 60:
+                old.rmdir()
     try:
         os.mkdir(lock, 0o700)
     except FileExistsError:
@@ -1422,8 +1427,11 @@ def _rotate(path):
             if time.time() - os.stat(lock).st_mtime <= 10:
                 return
             os.rename(lock, aside)
-            if time.time() - os.stat(aside).st_mtime <= 10:   # a lock just taken: give it back
-                os.rename(aside, lock)
+            if time.time() - os.stat(aside).st_mtime <= 10:
+                # A lock just taken: it's held again (mkdir never replaces one taken meanwhile)
+                with contextlib.suppress(OSError):
+                    os.mkdir(lock, 0o700)
+                os.rmdir(aside)
                 return
             os.rmdir(aside)
             os.mkdir(lock, 0o700)

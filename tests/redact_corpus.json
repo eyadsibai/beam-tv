@@ -58,6 +58,7 @@
     {"in": "isn’t it stays", "out": "isn’t it stays"},
     {"in": "a fake line bcd", "out": "a fake line b c d"},
     {"in": "old film.rmvb and notes.txt and clip.DivX", "out": "old a file and a file and a file"},
+    {"in": "He said “it’s a s3cret” ok", "out": "He said “…” ok"},
     {"in": "", "out": ""}
   ]
 }

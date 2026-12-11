@@ -612,6 +612,15 @@ enum BeamLog {
     /// folder: see tvcommon._rotate), the size looked at again under it
     static func rotate(_ p: String) {
         let lockDir = p + ".lock"
+        // Ones set aside by a writer that died there, a minute ago or more
+        let dir = (p as NSString).deletingLastPathComponent, base = (lockDir as NSString).lastPathComponent + "."
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? [] where name.hasPrefix(base) {
+            let old = (dir as NSString).appendingPathComponent(name)
+            if let made = (try? FileManager.default.attributesOfItem(atPath: old))?[.modificationDate] as? Date,
+               Date().timeIntervalSince(made) > 60 {
+                rmdir(old)
+            }
+        }
         if mkdir(lockDir, 0o700) != 0 {
             let made = (try? FileManager.default.attributesOfItem(atPath: lockDir))?[.modificationDate] as? Date
             guard let made, Date().timeIntervalSince(made) > 10 else { return }
@@ -620,7 +629,12 @@ enum BeamLog {
             let aside = lockDir + ".\(getpid())"
             guard rename(lockDir, aside) == 0 else { return }
             let again = (try? FileManager.default.attributesOfItem(atPath: aside))?[.modificationDate] as? Date
-            guard let again, Date().timeIntervalSince(again) > 10 else { _ = rename(aside, lockDir); return }
+            guard let again, Date().timeIntervalSince(again) > 10 else {
+                // A lock just taken: held again (mkdir never replaces one taken meanwhile)
+                _ = mkdir(lockDir, 0o700)
+                rmdir(aside)
+                return
+            }
             rmdir(aside)
             guard mkdir(lockDir, 0o700) == 0 else { return }
         }

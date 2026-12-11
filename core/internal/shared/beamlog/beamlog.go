@@ -156,6 +156,14 @@ func logMax() int64 {
 // folder: see tvcommon._rotate), looking at the size again under it.
 func rotate(path string) {
 	lock := path + ".lock"
+	// Ones set aside by a writer that died there, a minute ago or more
+	if old, err := filepath.Glob(lock + ".*"); err == nil {
+		for _, o := range old {
+			if st, err := os.Stat(o); err == nil && st.IsDir() && time.Since(st.ModTime()) > time.Minute {
+				os.Remove(o)
+			}
+		}
+	}
 	if err := os.Mkdir(lock, 0o700); err != nil {
 		st, err := os.Stat(lock)
 		if err != nil || time.Since(st.ModTime()) <= 10*time.Second {
@@ -168,7 +176,9 @@ func rotate(path string) {
 			return
 		}
 		if st, err := os.Stat(aside); err != nil || time.Since(st.ModTime()) <= 10*time.Second {
-			os.Rename(aside, lock)
+			// A lock just taken: held again (Mkdir never replaces one taken meanwhile)
+			os.Mkdir(lock, 0o700)
+			os.Remove(aside)
 			return
 		}
 		os.Remove(aside)

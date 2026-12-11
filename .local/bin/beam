@@ -200,7 +200,18 @@ for _c in 8{0..9} 8{a..f} 9{0..9} 9{a..f}; do printf -v _c '%b' "\\xc2\\x$_c"; L
 LOG_CTL="($LOG_CTL)+"; unset _c
 LOG_TAIL="(no such file or directory|no such subtitle file|no such directory|no such file|has no file for|no videos in|not a file|not a video|screenshot to|can't read|cannot read|couldn't read|can't open|cannot open|couldn't open|can't play|couldn't play)(:? )"
 # log_redact TEXT: TEXT for the log, in REPLY (tvcommon.redact, rule for rule)
+# A UTF-8 locale for log_redact, when this one isn't (LC_ALL=C): its rules are about characters,
+# and a C locale's bytes would let "[^”]" stop at any character that shares a byte with ”
+LOG_UTF8=""
+_c=$'\xc3\xa9'
+if ((${#_c} != 1)); then
+  for _l in C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8 UTF-8; do
+    if [[ $( (LC_ALL=$_l; printf '%s' "${#_c}") 2>/dev/null) == 1 ]]; then LOG_UTF8="$_l"; break; fi
+  done
+fi
+unset _c _l
 log_redact() {
+  if [[ -n $LOG_UTF8 ]]; then local LC_ALL="$LOG_UTF8"; fi
   local t="${1:0:4000}" out="" m after
   _log_sub "$LOG_CTL" " "
   # after each word that names a file, the text up to ": " (or the end) is "…"
@@ -244,6 +255,8 @@ _log_key() {
 # see tvcommon._rotate), the size looked at again under it
 log_rotate() {
   local lock="$BEAM_LOG.lock" ref="$LOG_DIR/.lockref.$$" now="${EPOCHREALTIME%[.,]*}"
+  # Ones set aside by a writer that died there, a minute ago or more
+  find "$LOG_DIR" -maxdepth 1 -type d -name 'beam.log.lock.*' -mmin +1 -exec rmdir {} + 2>/dev/null
   if ! mkdir "$lock" 2>/dev/null; then
     # A stale one (10 s old) is renamed aside, looked at again there (one writer gets it, and
     # one just taken goes back), and broken (tvcommon._rotate)
@@ -252,7 +265,7 @@ log_rotate() {
     rmdir "$lock.$$" 2>/dev/null
     if [[ $lock -ot $ref ]] && mv "$lock" "$lock.$$" 2>/dev/null; then
       if [[ $lock.$$ -ot $ref ]]; then rm -f "$ref"; rmdir "$lock.$$" && mkdir "$lock" || return 0
-      else rm -f "$ref"; [[ -e $lock ]] || mv "$lock.$$" "$lock" 2>/dev/null; return 0; fi
+      else rm -f "$ref"; mkdir "$lock" 2>/dev/null; rmdir "$lock.$$"; return 0; fi
     else rm -f "$ref"; return 0; fi
   fi
   if (($(wc -c <"$BEAM_LOG") >= LOG_MAX)); then mv -f "$BEAM_LOG" "$BEAM_LOG.1"; fi
@@ -328,6 +341,7 @@ log_name() {
 log_exit() {
   local code=$? err="" now took="" line
   set +e
+  [[ -z ${log_sig:-} ]] || code="$log_sig"
   if [[ -n $LOG_TMP ]]; then rm -rf "$LOG_TMP"; fi
   if [[ -f $BEAM_ERRFILE ]]; then
     IFS= read -r err <"$BEAM_ERRFILE"
@@ -350,10 +364,20 @@ log_exit() {
   fi
 }
 trap log_exit EXIT
-# Killed (Ctrl-C, a TERM, the terminal closing): still a line, and no error file left behind
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'exit 129' HUP
+# Killed (Ctrl-C, a TERM, the terminal closing): the signal is noted for log_exit's line and
+# raised again, so beam dies of it as bash would (a loop that runs beam stops). Ctrl-C that the
+# command running took and survived (exit < 128) isn't beam's to die of: it goes on, as bash does.
+log_sig=""
+log_signal() {
+  local rc="$1" sig="$2" code="$3"
+  if [[ $sig == INT ]] && ((rc < 128)); then return 0; fi
+  log_sig="$code"
+  trap - "$sig"
+  kill -s "$sig" "$$"
+}
+trap 'log_signal $? INT 130' INT
+trap 'log_signal $? TERM 143' TERM
+trap 'log_signal $? HUP 129' HUP
 # A tool's failure beam goes on from (cmd || log_tolerated): its reason isn't the command's
 log_tolerated() { rm -f "$BEAM_ERRFILE" 2>/dev/null; return 0; }
 # Before beam becomes a program that isn't a tool (exec tail): no line for this command
