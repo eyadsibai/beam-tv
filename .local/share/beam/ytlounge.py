@@ -10,6 +10,7 @@ import time
 import urllib.parse
 import urllib.request
 import uuid
+from http.client import HTTPException
 
 from tvcommon import http
 
@@ -27,26 +28,82 @@ LOUNGE = "https://www.youtube.com/api/lounge"
 YOUTUBE_APP = "youtube.leanback.v4"
 
 
-def dial_youtube(host):
+# The webOS apps DIAL knows, by their DIAL name: what it launched, SSAP can't close (#147)
+DIAL_APPS = {YOUTUBE_APP: "YouTube"}
+DIAL_WAIT = 45  # seconds youtube_screen takes at most, all its DIAL requests included
+REATTACH = 10   # seconds for a running app launched over DIAL again to name its screen
+SETTLE = 5      # seconds a just-started app gets to reach YouTube before it's told what to play
+_launched = {}  # host -> when this process last launched YouTube there over DIAL
+
+
+def dial_url(host, name="YouTube"):
+    return f"http://{host}:{DIAL_PORT}/apps/{name}"
+
+
+def dial_youtube(host, timeout=5):
     """The YouTube app's DIAL state ("running", "stopped", ...) and its lounge screen id."""
-    xml = http(f"http://{host}:{DIAL_PORT}/apps/YouTube", headers=YT_ORIGIN, timeout=5)
+    xml = http(dial_url(host), headers=YT_ORIGIN, timeout=timeout)
     m = re.search(r"<screenId>([^<]+)</screenId>", xml)
     return re.search(r"<state>([^<]*)</state>", xml).group(1), m and m.group(1)
 
 
-def youtube_screen(host):
-    """Start the YouTube app if needed; return its lounge screen id."""
+def dial_stop(host, name="YouTube", timeout=5):
+    """Stop an app over DIAL (DELETE its run link). Raises OSError (or an HTTPException,
+    for a reply that isn't HTTP) if the TV won't."""
+    req = urllib.request.Request(f"{dial_url(host, name)}/run", headers=YT_ORIGIN, method="DELETE")
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        r.read()
+
+
+def youtube_screen(host, wait=DIAL_WAIT):
+    """Start the YouTube app if needed; return its lounge screen id. Gives up after about
+    `wait` seconds in all, the requests' own timeouts included.
+
+    A YouTube started on the TV (its launcher, lgtv app) and then left in the background
+    says "running" over DIAL without a screen id. Launched over DIAL again it re-attaches
+    and names one; if it still doesn't within REATTACH seconds, it's stopped over DIAL and
+    started afresh (#148). Only one that was running before: never one this process
+    launched over DIAL moments ago, which may only be starting."""
+    deadline = time.monotonic() + wait
+
+    def left():
+        return deadline - time.monotonic()
+
+    def timeout():
+        return max(0.5, min(5.0, left()))
+
+    def launch():
+        http(dial_url(host), b"", headers=YT_ORIGIN, timeout=timeout())
+        _launched[host] = time.monotonic()
+
+    def poll(until):
+        """The screen id once the app runs with one; None at `until`."""
+        while time.monotonic() < until:
+            time.sleep(max(0.0, min(1.0, until - time.monotonic())))
+            st, screen = dial_youtube(host, timeout())
+            if st == "running" and screen:
+                return screen
+        return None
+
     try:
-        st, screen = dial_youtube(host)
-        if st != "running":
-            http(f"http://{host}:{DIAL_PORT}/apps/YouTube", b"", headers=YT_ORIGIN, timeout=5)
-            for _ in range(30):
-                time.sleep(1)
-                st, screen = dial_youtube(host)
-                if st == "running" and screen:
-                    break
-            time.sleep(5)  # let the app reach YouTube before it's told what to play
-    except (OSError, AttributeError) as e:
+        st, screen = dial_youtube(host, timeout())
+        if st != "running" or not screen:
+            stoppable = st == "running" and time.monotonic() - _launched.get(host, float("-inf")) > DIAL_WAIT
+            launch()
+            screen = poll(min(deadline, time.monotonic() + REATTACH) if stoppable else deadline)
+            if not screen and stoppable and left() > 0:
+                try:
+                    dial_stop(host, timeout=timeout())
+                except (OSError, HTTPException) as e:   # the TV answers DIAL, but won't stop it
+                    raise YouTubeError(f"couldn't stop the TV's YouTube app over DIAL to start it again ({e})") from e
+                while left() > 0 and dial_youtube(host, timeout())[0] == "running":
+                    time.sleep(max(0.0, min(1.0, left())))
+                if left() > 0:
+                    launch()
+                    screen = poll(deadline)
+            if screen:
+                time.sleep(SETTLE)
+    except (OSError, AttributeError, HTTPException) as e:
         raise YouTubeError(f"can't reach the TV's YouTube app over DIAL ({e}); is the TV on?") from e
     if not screen:
         raise YouTubeError("the TV's YouTube app didn't give a screen id")
@@ -106,7 +163,7 @@ RESEND = 10   # seconds without our video playing before saying it again
 PLAYING = {"1", "1081"}  # playing, or an ad before it
 
 
-def play_video(host, vid, wait=90, say=lambda msg: None, start=0):
+def play_video(host, vid, wait=90, say=lambda msg: None, start=0, dial_wait=DIAL_WAIT):
     """Play vid on the TV's YouTube app, from `start` seconds in, and wait until the app says it plays.
     say(msg) hears what's taking long. Raises YouTubeError if it never does."""
     deadline = time.monotonic() + wait
@@ -119,7 +176,7 @@ def play_video(host, vid, wait=90, say=lambda msg: None, start=0):
             say("waiting for the TV's YouTube app; if it asks who's watching, pick an account")
 
     while time.monotonic() < deadline:
-        screen = youtube_screen(host)
+        screen = youtube_screen(host, dial_wait)
         try:
             if _play_on(screen, vid, deadline, slow, start):
                 return
