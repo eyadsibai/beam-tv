@@ -706,7 +706,7 @@ class MoreLogTests(Sandbox):
 @unittest.skipUnless(sys.platform.startswith("linux"), "beam screen is Linux's")
 class CtrlC(Sandbox):
     """Ctrl-C in a loop that runs beam: beam dies of it as bash would, so the loop stops, and its
-    line says 130. A command that took Ctrl-C and ended well isn't beam's to die of."""
+    line says 130."""
 
     def loop(self, tool):
         self.stub("tv-screen", tool)
@@ -732,12 +732,28 @@ class CtrlC(Sandbox):
         self.assertEqual((code, marks), (-2, ""))
         self.assertTrue(any("] screen status: exit 130" in ln for ln in self.lines()), self.lines())
 
-    def test_a_command_that_took_it_and_ended_well(self):
-        code, marks = self.loop("import pathlib, time, signal, sys\n"
-                                "signal.signal(signal.SIGINT, lambda *a: sys.exit(0))\n"
-                                f"pathlib.Path({str(self.home / 'started')!r}).touch()\n"
-                                "time.sleep(30)\n")
-        self.assertTrue(marks.startswith("1 0\n"), (code, marks))
+
+class CtrlCAtAPrompt(Sandbox):
+    def test_ctrl_c_at_a_prompt_ends_beam(self):
+        import pty
+        tvs = json.dumps([{"ip": f"192.0.2.{i}", "kind": "lg", "name": f"TV {i}", "cast": "", "setup_as": ""}
+                          for i in (1, 2)])
+        # A Python that finds two TVs (so setup asks which), and is the real one otherwise
+        self.stub("py", f"import os, sys\nif any(a.endswith('discover.py') for a in sys.argv[1:]):\n"
+                        f"    print({tvs!r}); sys.exit(0)\nos.execv({sys.executable!r}, [{sys.executable!r}, *sys.argv[1:]])\n")
+        main, child = pty.openpty()
+        self.addCleanup(os.close, main)
+        p = subprocess.Popen([str(BIN / "beam"), "setup"], stdin=child, stdout=child, stderr=child,
+                             env={**self.env, "BEAM_PYTHON": str(self.home / "bin" / "py")}, start_new_session=True)
+        os.close(child)
+        seen, end = b"", time.time() + 60
+        while b"Which TV?" not in seen and time.time() < end and p.poll() is None:
+            with contextlib.suppress(OSError):
+                seen += os.read(main, 4096)
+        self.assertIn(b"Which TV?", seen)
+        os.killpg(p.pid, 2)
+        self.assertEqual(p.wait(timeout=10), -2)
+        self.assertTrue(any("] setup: exit 130" in ln for ln in self.lines()), self.lines())
 
 
 class BashDebugAndLines(Sandbox):

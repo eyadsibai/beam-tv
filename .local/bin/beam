@@ -365,19 +365,16 @@ log_exit() {
 }
 trap log_exit EXIT
 # Killed (Ctrl-C, a TERM, the terminal closing): the signal is noted for log_exit's line and
-# raised again, so beam dies of it as bash would (a loop that runs beam stops). Ctrl-C that the
-# command running took and survived (exit < 128) isn't beam's to die of: it goes on, as bash does.
+# raised again, so beam dies of it as bash would (a loop that runs beam stops), at a prompt too
 log_sig=""
 log_signal() {
-  local rc="$1" sig="$2" code="$3"
-  if [[ $sig == INT ]] && ((rc < 128)); then return 0; fi
-  log_sig="$code"
-  trap - "$sig"
-  kill -s "$sig" "$$"
+  log_sig="$2"
+  trap - "$1"
+  kill -s "$1" "$$"
 }
-trap 'log_signal $? INT 130' INT
-trap 'log_signal $? TERM 143' TERM
-trap 'log_signal $? HUP 129' HUP
+trap 'log_signal INT 130' INT
+trap 'log_signal TERM 143' TERM
+trap 'log_signal HUP 129' HUP
 # A tool's failure beam goes on from (cmd || log_tolerated): its reason isn't the command's
 log_tolerated() { rm -f "$BEAM_ERRFILE" 2>/dev/null; return 0; }
 # Before beam becomes a program that isn't a tool (exec tail): no line for this command
