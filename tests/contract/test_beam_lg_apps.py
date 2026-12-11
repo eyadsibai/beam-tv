@@ -15,6 +15,7 @@ import json
 import os
 import sys
 import unittest
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lg_harness as lg  # noqa: E402
@@ -229,6 +230,38 @@ class Close(Case):
         self.sim.set(errors={"ssap://system.launcher/close": "401 insufficient permissions"})
         self.fails("close", "netflix", err=b"lgtv: close failed: 401 insufficient permissions\n")
         self.assertEqual(self.sim.state()["app"], "netflix")
+
+    def dial_launch(self):
+        """A phone's cast button: YouTube launched over DIAL, which a real LG then won't let
+        SSAP close ("403 access denied")."""
+        req = urllib.request.Request(f"http://{self.sim.host}:36866/apps/YouTube", data=b"", method="POST")
+        with lg.DIRECT.open(req, timeout=10) as r:
+            self.assertEqual(r.status, 201)
+
+    def test_close_youtube_after_a_dial_launch_stops_it_over_dial(self):
+        # #147: stopped over DIAL instead, and what was on before comes back
+        self.ok("app", "youtube", out=b"launched YouTube\n")
+        self.dial_launch()
+        self.ok("close", "youtube", out=b"closed YouTube\nback to Live TV\n")
+        st = self.sim.state()
+        self.assertEqual((st["app"], st["dial"]["log"]), (LIVETV, ["POST", "DELETE"]))
+        self.assertNotIn("youtube.leanback.v4", st["running"])
+
+    def test_close_after_a_dial_launch_when_dial_cant_stop_it_either(self):
+        self.ok("app", "youtube", out=b"launched YouTube\n")
+        self.dial_launch()
+        for knob in ({"dial_errors": 5}, {"dial_garbled": 1}):
+            with self.subTest(knob=knob):
+                self.sim.set(**knob)
+                self.fails("close", "youtube", err=b"lgtv: close failed: 403 access denied\n")
+                self.sim.set(dial_errors=0, dial_garbled=0)
+        self.assertIn("youtube.leanback.v4", self.sim.state()["running"])
+
+    def test_a_403_for_an_app_dial_doesnt_know_isnt_sent_to_dial(self):
+        self.ok("app", "netflix", out=b"launched Netflix\n")
+        self.sim.set(errors={"ssap://system.launcher/close": "403 access denied"})
+        self.fails("close", "netflix", err=b"lgtv: close failed: 403 access denied\n")
+        self.assertEqual(self.sim.state()["dial"]["log"], [])
 
     def test_what_was_on_is_forgotten_after_12_hours(self):
         self.ok("app", "netflix", out=b"launched Netflix\n")
