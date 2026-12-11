@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/netip"
 	"os"
 	"strings"
 
@@ -69,17 +70,64 @@ func TVs(s *Dict) (names []string, tvs map[string]*Dict) {
 	return names, tvs
 }
 
-// Speakers are the Sonos speakers: names in order, and each one's address.
-func Speakers(s *Dict) (names []string, hosts map[string]string) {
-	hosts = map[string]string{}
-	for _, k := range s.Keys() {
-		if strings.HasPrefix(k, SonosPrefix) && isName(k[len(SonosPrefix):]) {
-			name := k[len(SonosPrefix):]
-			names = append(names, name)
-			hosts[name] = s.Value(k)
+// ParseSpeaker reads "heos 192.168.1.41 pid=5" into kind, host and fields; a bare
+// address is a Sonos.
+func ParseSpeaker(value string) *Dict {
+	words := py.Fields(value)
+	if len(words) == 1 && !strings.Contains(words[0], "=") {
+		if _, ok := SpeakerKinds[py.Lower(words[0])]; !ok {
+			out := NewDict()
+			out.Set("kind", "sonos")
+			out.Set("host", words[0])
+			return out
 		}
 	}
-	return names, hosts
+	spk := ParseTV(value)
+	kind := spk.Value("kind")
+	if k, ok := SpeakerKinds[kind]; ok {
+		kind = k
+	}
+	spk.Set("kind", kind) // "" when there's none, as Python's spk.get("kind", "")
+	return spk
+}
+
+// Speakers are every speaker, by name, each with "name" first: BEAM_SONOS_<name>=<address>
+// (a Sonos) and BEAM_SPEAKER_<name>="<kind> <address> ...". When both name the same
+// speaker, BEAM_SPEAKER_ wins, in the place the first one took.
+func Speakers(s *Dict) (names []string, spk map[string]*Dict) {
+	spk = map[string]*Dict{}
+	for _, prefix := range []string{SonosPrefix, SpeakerPrefix} {
+		for _, k := range s.Keys() {
+			name, ok := strings.CutPrefix(k, prefix)
+			if !ok || !isName(name) {
+				continue
+			}
+			d := NewDict()
+			d.Set("name", name)
+			if prefix == SonosPrefix {
+				d.Set("kind", "sonos")
+				d.Set("host", s.Value(k))
+			} else {
+				d.Update(ParseSpeaker(s.Value(k)))
+			}
+			if _, seen := spk[name]; !seen {
+				names = append(names, name)
+			}
+			spk[name] = d
+		}
+	}
+	return names, spk
+}
+
+// LinkedSpeaker is the name of the speaker a TV's volume goes to: its speaker=, else its sonos=.
+func LinkedSpeaker(tv *Dict) string {
+	if tv == nil {
+		return ""
+	}
+	if v := tv.Value("speaker"); v != "" {
+		return v
+	}
+	return tv.Value("sonos")
 }
 
 // Slug makes a TV or speaker name from free text: "Living Room" -> living_room.
@@ -175,39 +223,92 @@ func ResolveTV(want string, s *Dict) (*Dict, error) {
 	return tvs[name], nil
 }
 
-// ResolveSonos is the speaker to use: want (a name or an address), else $BEAM_SONOS,
-// else the TV's sonos=, else with onlyIfOne the only one. Empty strings for none.
-func ResolveSonos(want string, tv *Dict, s *Dict, onlyIfOne bool) (name, host string, err error) {
-	names, hosts := Speakers(s)
+// ResolveSpeaker is the speaker to use: want (a name, an address, or kind:address such
+// as heos:192.168.1.41), else $BEAM_SPEAKER or $BEAM_SONOS, else the TV's speaker= (or
+// sonos=), else with onlyIfOne the only one. nil for none. An address that isn't set up
+// is taken as a Sonos unless its kind is given; its "name" is then "".
+func ResolveSpeaker(want string, tv *Dict, s *Dict, onlyIfOne bool) (*Dict, error) {
+	names, spk := Speakers(s)
+	if want == "" {
+		want = os.Getenv("BEAM_SPEAKER")
+	}
 	if want == "" {
 		want = os.Getenv("BEAM_SONOS")
 	}
 	if want != "" {
-		if looksLikeAddress(want) {
+		if d, ok := spk[want]; ok { // a name first, even one that looks like an address
+			return d, nil
+		}
+		kind, host, isAddr, err := speakerAddress(want)
+		if err != nil {
+			return nil, err
+		}
+		if isAddr {
 			for _, n := range names {
-				if hosts[n] == want {
-					return n, want, nil
+				if spk[n].Value("host") == host && (kind == "" || spk[n].Value("kind") == kind) {
+					return spk[n], nil
 				}
 			}
-			return "", want, nil
-		}
-		n, err := Pick(want, names, "Sonos speaker")
-		if err != nil {
-			return "", "", err
-		}
-		return n, hosts[n], nil
-	}
-	if tv != nil {
-		if linked, ok := tv.Get("sonos"); ok {
-			if h, ok := hosts[linked]; ok {
-				return linked, h, nil
+			if kind == "" {
+				kind = "sonos"
 			}
+			d := NewDict()
+			d.Set("name", "")
+			d.Set("kind", kind)
+			d.Set("host", host)
+			return d, nil
 		}
+		n, err := Pick(want, names, "speaker")
+		if err != nil {
+			return nil, err
+		}
+		return spk[n], nil
+	}
+	if d, ok := spk[LinkedSpeaker(tv)]; ok {
+		return d, nil
 	}
 	if onlyIfOne && len(names) == 1 {
-		return names[0], hosts[names[0]], nil
+		return spk[names[0]], nil
 	}
-	return "", "", nil
+	return nil, nil
+}
+
+// speakerAddress is tvcommon.speaker_address: want as an address (-s 192.168.1.41,
+// -s den.local), kind "" then, or as kind:address (-s heos:192.168.1.41). isAddr is
+// false when it's neither (a name, then); err when a kind's address isn't a host.
+func speakerAddress(want string) (kind, host string, isAddr bool, err error) {
+	k, h, colon := strings.Cut(want, ":")
+	if colon {
+		kind = SpeakerKinds[py.Lower(k)]
+	}
+	if kind != "" {
+		if a, err := netip.ParseAddr(h); err == nil {
+			return kind, a.String(), true, nil
+		}
+		if isHostname(h) && !strings.Contains(h, "..") {
+			return kind, h, true, nil
+		}
+		return "", "", false, LookupError("not a host name or IP address: " + py.Repr(h))
+	}
+	if looksLikeAddress(want) {
+		return "", want, true, nil
+	}
+	return "", "", false, nil
+}
+
+// isHostname is re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,252})", s).
+func isHostname(s string) bool {
+	if len(s) == 0 || len(s) > 253 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		alnum := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+		if !alnum && (i == 0 || c != '.' && c != '-') {
+			return false
+		}
+	}
+	return true
 }
 
 // looksLikeAddress is re.fullmatch(r"[\d.]+|[\w.-]+\.local", s).

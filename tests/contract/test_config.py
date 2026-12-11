@@ -94,14 +94,18 @@ TVS_JSON = ('[{"name": "living_room", "mac": "aa:bb:cc:dd:ee:ff", "sonos": "arc"
 USAGE = ("  tvcommon.py env [--tv NAME] [--sonos NAME]   the chosen TV and speaker, as shell lines\n"
          "  tvcommon.py tvs [--json] | speakers [--json] list them\n"
          "  tvcommon.py add-tv NAME KIND HOST [--keep-default] | name-for KIND HOST | tv-set NAME cast ID\n"
-         "  tvcommon.py add-sonos NAME HOST | link TV SONOS|none | use TV | forget TV\n"
+         "  tvcommon.py add-speaker NAME KIND HOST | add-sonos NAME HOST\n"
+         "  tvcommon.py link TV SPEAKER|none | use TV | forget TV\n"
          "  tvcommon.py set KEY VALUE | unset KEY | get KEY | slug TEXT [DEFAULT] | migrate\n")
 KNOWN = "known: living_room, bed, learned_only, desk, weird, kv"
 
 
-def env_lines(tv, kind, host, sonos="''", sonos_host="''", configured="1"):
+def env_lines(tv, kind, host, sonos="''", sonos_host="''", configured="1", speaker_kind=None, opts="''"):
+    if speaker_kind is None:
+        speaker_kind = "''" if sonos_host == "''" else "sonos"
     return (f"BEAM_TV={tv}\nBEAM_TV_KIND={kind}\nBEAM_TV_HOST={host}\nBEAM_SONOS_NAME={sonos}\n"
-            f"BEAM_SONOS_HOST={sonos_host}\nBEAM_CONFIGURED={configured}\n")
+            f"BEAM_SONOS_HOST={sonos_host}\nBEAM_SPEAKER_KIND={speaker_kind}\nBEAM_SPEAKER_OPTS={opts}\n"
+            f"BEAM_CONFIGURED={configured}\n")
 
 
 class ConfigContract(unittest.TestCase):
@@ -166,9 +170,11 @@ class ConfigContract(unittest.TestCase):
         self.assertRan(self.tv("tvs", "--json"), TVS_JSON)
         self.assertRan(self.tv("get", "BEAM_TV_bed"), "androidtv 192.168.1.31 mac=22:33\n")
         self.assertRan(self.tv("get", "BEAM_TV_living_room"), "lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=arc\n")
-        self.assertRan(self.tv("speakers"), "  extra          10.0.0.50\n  arc            192.168.1.40\n")
+        self.assertRan(self.tv("speakers"),
+                       "  extra          sonos      10.0.0.50\n  arc            sonos      192.168.1.40\n")
         self.assertRan(self.tv("speakers", "--json"),
-                       '[{"name": "extra", "host": "10.0.0.50"}, {"name": "arc", "host": "192.168.1.40"}]\n')
+                       '[{"name": "extra", "kind": "sonos", "host": "10.0.0.50"}, '
+                       '{"name": "arc", "kind": "sonos", "host": "192.168.1.40"}]\n')
 
     def test_a_tvs_own_name_field_wins(self):
         # {"name": key} | parse_tv(value): name= in the value is the TV's name, and current
@@ -212,14 +218,78 @@ class ConfigContract(unittest.TestCase):
                           (["--tv", "nope"], f"no TV called 'nope' ({KNOWN})"),
                           (["--tv", "l"], "no TV called 'l' (several match)"),
                           (["--tv", "it's"], f"no TV called \"it's\" ({KNOWN})"),
-                          (["--sonos", "k"], "no Sonos speaker called 'k' (known: extra, arc)")):
+                          (["--sonos", "k"], "no speaker called 'k' (known: extra, arc)")):
             with self.subTest(args=args):
                 self.assertRan(self.tv("env", *args), stderr=f"beam: {msg}\n", code=2)
         # BEAM_TV naming a TV that's gone: tvs still lists the others, none of them current
         self.assertRan(self.tv("tvs", BEAM_TV="gone"), TVS.replace("* bed", "  bed"))
         self.write("", "")
         self.assertRan(self.tv("env", "--sonos", "x"),
-                       stderr="beam: no Sonos speaker called 'x' (known: none yet; run: beam setup)\n", code=2)
+                       stderr="beam: no speaker called 'x' (known: none yet; run: beam setup)\n", code=2)
+
+    def test_speakers_of_every_kind(self):
+        # BEAM_SPEAKER_<name>="<kind> <address> ...": fields in parse_tv's order, kinds by any
+        # of their names, a bare
+        # address a Sonos, no kind at all "", and BEAM_SPEAKER_ over BEAM_SONOS_ in the
+        # first one's place
+        self.write('BEAM_SONOS_both=10.0.0.1\nBEAM_SPEAKER_den="Denon 10.0.0.2 pid=7"\n'
+                   'BEAM_SPEAKER_amp="yamaha amp.local zone=zone2 port=8080"\nBEAM_SPEAKER_bare=10.0.0.4\n'
+                   'BEAM_SPEAKER_odd="zone=x"\nBEAM_SPEAKER_cc="nest 10.0.0.6"\nBEAM_SPEAKER_both="heos 10.0.0.9"\n'
+                   'BEAM_SPEAKER_k1="heos"\nBEAM_SPEAKER_Bad="heos 1.1.1.1"\n'
+                   'BEAM_TV_tv="lg 10.0.0.20 speaker=den cast=abc"\nBEAM_TV_old="lg 10.0.0.21 sonos=both speaker=amp"\n')
+        self.assertRan(self.tv("speakers"),
+                       "  both           heos       10.0.0.9\n  den            heos       10.0.0.2\n"
+                       "  amp            musiccast  amp.local\n  bare           sonos      10.0.0.4\n"
+                       "  odd                       \n  cc             chromecast 10.0.0.6\n"
+                       "  k1             heos       \n")
+        self.assertRan(self.tv("speakers", "--json"),
+                       '[{"name": "both", "kind": "heos", "host": "10.0.0.9"}, '
+                       '{"name": "den", "pid": "7", "kind": "heos", "host": "10.0.0.2"}, '
+                       '{"name": "amp", "zone": "zone2", "port": "8080", "kind": "musiccast", "host": "amp.local"}, '
+                       '{"name": "bare", "kind": "sonos", "host": "10.0.0.4"}, {"name": "odd", "zone": "x", "kind": ""}, '
+                       '{"name": "cc", "kind": "chromecast", "host": "10.0.0.6"}, {"name": "k1", "kind": "heos"}]\n')
+        self.assertRan(self.tv("tvs"), "* tv             lg         10.0.0.20        speaker=den  cast=abc\n"
+                                       "  old            lg         10.0.0.21        sonos=both  speaker=amp\n")
+        cases = [
+            ([], env_lines("tv", "lg", "10.0.0.20", "den", "10.0.0.2", speaker_kind="heos", opts="pid=7")),
+            (["--tv", "old"], env_lines("old", "lg", "10.0.0.21", "amp", "amp.local", speaker_kind="musiccast",
+                                        opts="'zone=zone2 port=8080'")),
+            (["--sonos", "10.0.0.9"], env_lines("tv", "lg", "10.0.0.20", "both", "10.0.0.9", speaker_kind="heos")),
+            (["--sonos", "heos:10.0.0.2"], env_lines("tv", "lg", "10.0.0.20", "den", "10.0.0.2", speaker_kind="heos",
+                                                     opts="pid=7")),
+            (["--sonos", "musiccast:10.0.0.2"], env_lines("tv", "lg", "10.0.0.20", "''", "10.0.0.2",
+                                                          speaker_kind="musiccast")),
+            (["--sonos", "Marantz:recv-1.lan"], env_lines("tv", "lg", "10.0.0.20", "''", "recv-1.lan",
+                                                          speaker_kind="heos")),
+            (["--sonos", "yamaha:fe80:0::1"], env_lines("tv", "lg", "10.0.0.20", "''", "fe80::1",
+                                                        speaker_kind="musiccast")),
+            (["--sonos", "10.0.0.99"], env_lines("tv", "lg", "10.0.0.20", "''", "10.0.0.99")),
+            (["--sonos", "am"], env_lines("tv", "lg", "10.0.0.20", "amp", "amp.local", speaker_kind="musiccast",
+                                          opts="'zone=zone2 port=8080'")),
+        ]
+        for args, want in cases:
+            with self.subTest(args=args):
+                self.assertRan(self.tv("env", *args), want)
+        self.assertRan(self.tv("env", BEAM_SPEAKER="bare", BEAM_SONOS="den"),
+                       env_lines("tv", "lg", "10.0.0.20", "bare", "10.0.0.4"))
+        self.assertRan(self.tv("env", "--sonos", "sonos:010.0.0.1"),  # not an IP address, but a host name
+                       env_lines("tv", "lg", "10.0.0.20", "''", "010.0.0.1"))
+        # the message loses its last quote, as tvcommon's str(e).strip("'") does
+        for want, msg in (("heos:a..b", "not a host name or IP address: 'a..b"),
+                          ("heos:-x", "not a host name or IP address: '-x"),
+                          ("foo:10.0.0.1", "no speaker called 'foo:10.0.0.1' "
+                                           "(known: both, den, amp, bare, odd, cc, k1)")):
+            with self.subTest(want=want):
+                self.assertRan(self.tv("env", "--sonos", want), stderr=f"beam: {msg}\n", code=2)
+
+    def test_a_speaker_link_in_the_config_replaces_the_learned_one(self):
+        # speaker= and sonos= are one setting: the config's, however spelled, wins whole
+        self.write('BEAM_TV_a="lg 1.1.1.1 speaker=den"\nBEAM_TV_b="lg 1.1.1.2 mac=m"\nBEAM_TV_c="lg 1.1.1.3 sonos="\n',
+                   'BEAM_TV_a="lg 9.9.9.1 sonos=old mac=x"\nBEAM_TV_b="lg 9.9.9.2 sonos=old speaker=s"\n'
+                   'BEAM_TV_c="lg 9.9.9.3 speaker=s"\n')
+        self.assertRan(self.tv("get", "BEAM_TV_a"), "lg 1.1.1.1 mac=x speaker=den\n")
+        self.assertRan(self.tv("get", "BEAM_TV_b"), "lg 1.1.1.2 sonos=old speaker=s mac=m\n")
+        self.assertRan(self.tv("get", "BEAM_TV_c"), "lg 1.1.1.3 speaker=s\n")
 
     def test_quoting_in_env(self):
         self.write("BEAM_TV_q=\"lg it's\"\nBEAM_TV_u=\"lg café:1\"\nBEAM_TV_s=\"lg a@b%c+d:f,g.h/i-j_k\"\n")

@@ -18,14 +18,20 @@ import (
 
 // Prefixes of the TV and speaker settings.
 const (
-	TVPrefix    = "BEAM_TV_"
-	SonosPrefix = "BEAM_SONOS_"
+	TVPrefix      = "BEAM_TV_"
+	SonosPrefix   = "BEAM_SONOS_"
+	SpeakerPrefix = "BEAM_SPEAKER_"
 )
 
 // TVKinds maps the kinds a config may name to Beam's own.
 var TVKinds = map[string]string{"lg": "lg", "lgtv": "lg", "webos": "lg", "samsung": "samsung",
 	"samsungtv": "samsung", "tizen": "samsung", "android": "androidtv", "androidtv": "androidtv",
-	"googletv": "androidtv", "dlna": "dlna", "other": "dlna", "cec": "cec", "hdmi": "cec", "hdmicec": "cec"}
+	"googletv": "androidtv", "dlna": "dlna", "other": "dlna", "chromecast": "chromecast",
+	"googlecast": "chromecast", "nest": "chromecast", "cec": "cec", "hdmi": "cec", "hdmicec": "cec"}
+
+// SpeakerKinds maps the kinds a speaker may be written as to Beam's own.
+var SpeakerKinds = map[string]string{"sonos": "sonos", "heos": "heos", "denon": "heos", "marantz": "heos",
+	"musiccast": "musiccast", "yamaha": "musiccast"}
 
 func home() string {
 	if h := os.Getenv("HOME"); h != "" {
@@ -330,12 +336,30 @@ func Settings() (*Dict, error) {
 	out.Update(conf)
 	for _, key := range learned.Keys() {
 		if conf.Has(key) && IsTVKey(key) {
-			tv := ParseTV(learned.Value(key))
-			tv.Update(ParseTV(conf.Value(key)))
-			out.Set(key, FormatTV(tv))
+			out.Set(key, FormatTV(MergeTV(ParseTV(learned.Value(key)), ParseTV(conf.Value(key)))))
 		}
 	}
 	return out, nil
+}
+
+// linkFields are speaker= and sonos=: one setting, the TV's speaker, spelled for its kind.
+var linkFields = []string{"speaker", "sonos"}
+
+// MergeTV is a TV's fields from the learned file, overridden by the config's field by
+// field; but a link (speaker= or sonos=) in the config replaces the learned one, whichever
+// way either is written.
+func MergeTV(learned, conf *Dict) *Dict {
+	out := learned.Copy()
+	for _, k := range linkFields {
+		if conf.Value(k) != "" {
+			for _, l := range linkFields {
+				out.Delete(l)
+			}
+			break
+		}
+	}
+	out.Update(conf)
+	return out
 }
 
 // Setting is a setting from the environment first, then the saved settings; def when

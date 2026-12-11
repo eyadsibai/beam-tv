@@ -12,13 +12,14 @@ import (
 const usage = `  tvcommon.py env [--tv NAME] [--sonos NAME]   the chosen TV and speaker, as shell lines
   tvcommon.py tvs [--json] | speakers [--json] list them
   tvcommon.py add-tv NAME KIND HOST [--keep-default] | name-for KIND HOST | tv-set NAME cast ID
-  tvcommon.py add-sonos NAME HOST | link TV SONOS|none | use TV | forget TV
+  tvcommon.py add-speaker NAME KIND HOST | add-sonos NAME HOST
+  tvcommon.py link TV SPEAKER|none | use TV | forget TV
   tvcommon.py set KEY VALUE | unset KEY | get KEY | slug TEXT [DEFAULT] | migrate
 `
 
 // writes are tvcommon.py's commands that change the settings, not ported yet.
 var writes = map[string]bool{"migrate": true, "set": true, "unset": true, "add-tv": true, "name-for": true,
-	"add-sonos": true, "link": true, "use": true, "forget": true, "tv-set": true}
+	"add-speaker": true, "add-sonos": true, "link": true, "use": true, "forget": true, "tv-set": true}
 
 // Main is the `tvcommon` tool: tvcommon.py's read-only commands (env, get, tvs, speakers,
 // slug), with the same output. It returns the exit code.
@@ -63,17 +64,21 @@ func run(cmd string, args []string, out io.Writer) (int, error) {
 		if err != nil {
 			return 1, err
 		}
-		names, hosts := Speakers(s)
+		names, spk := Speakers(s)
 		if len(args) == 1 {
 			rows := make([][]py.Item, 0, len(names))
 			for _, n := range names {
-				rows = append(rows, []py.Item{{Key: "name", Val: n}, {Key: "host", Val: hosts[n]}})
+				var row []py.Item
+				for _, k := range spk[n].Keys() {
+					row = append(row, py.Item{Key: k, Val: spk[n].Value(k)})
+				}
+				rows = append(rows, row)
 			}
 			fmt.Fprintln(out, py.DumpsObjects(rows))
 		} else {
 			lines := make([]string, 0, len(names))
 			for _, n := range names {
-				lines = append(lines, fmt.Sprintf("  %s %s", pad(n, 14), hosts[n]))
+				lines = append(lines, fmt.Sprintf("  %s %s %s", pad(n, 14), pad(spk[n].Value("kind"), 10), spk[n].Value("host")))
 			}
 			fmt.Fprintln(out, strings.Join(lines, "\n"))
 		}
@@ -134,7 +139,7 @@ func listTVs(asJSON bool, out io.Writer) error {
 	for _, n := range names {
 		t := tvs[n]
 		var extra []string
-		for _, k := range []string{"mac", "sonos"} {
+		for _, k := range []string{"mac", "sonos", "speaker", "cast"} {
 			if v := t.Value(k); v != "" {
 				extra = append(extra, k+"="+v)
 			}
@@ -181,9 +186,18 @@ func shellEnv(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	sonosName, sonosHost, err := ResolveSonos(wantSonos, tv, s, false)
+	spk, err := ResolveSpeaker(wantSonos, tv, s, false)
 	if err != nil {
 		return err
+	}
+	if spk == nil {
+		spk = NewDict()
+	}
+	var opts []string
+	for _, k := range []string{"zone", "pid", "port"} {
+		if v := spk.Value(k); v != "" {
+			opts = append(opts, k+"="+v)
+		}
 	}
 	if tv == nil {
 		tv = NewDict()
@@ -193,7 +207,8 @@ func shellEnv(args []string, out io.Writer) error {
 		configured = "1"
 	}
 	for _, kv := range [][2]string{{"BEAM_TV", tv.Value("name")}, {"BEAM_TV_KIND", tv.Value("kind")},
-		{"BEAM_TV_HOST", tv.Value("host")}, {"BEAM_SONOS_NAME", sonosName}, {"BEAM_SONOS_HOST", sonosHost},
+		{"BEAM_TV_HOST", tv.Value("host")}, {"BEAM_SONOS_NAME", spk.Value("name")}, {"BEAM_SONOS_HOST", spk.Value("host")},
+		{"BEAM_SPEAKER_KIND", spk.Value("kind")}, {"BEAM_SPEAKER_OPTS", strings.Join(opts, " ")},
 		{"BEAM_CONFIGURED", configured}} {
 		fmt.Fprintf(out, "%s=%s\n", kv[0], py.ShellQuote(kv[1]))
 	}

@@ -18,6 +18,20 @@ func (d *Dict) Set(key, val string) {
 	d.vals[key] = val
 }
 
+// Delete removes key, as Python's del d[key] (nothing when it isn't there).
+func (d *Dict) Delete(key string) {
+	if _, ok := d.vals[key]; !ok {
+		return
+	}
+	delete(d.vals, key)
+	for i, k := range d.keys {
+		if k == key {
+			d.keys = append(d.keys[:i], d.keys[i+1:]...)
+			break
+		}
+	}
+}
+
 // Get returns key's value and whether it's set.
 func (d *Dict) Get(key string) (string, bool) {
 	v, ok := d.vals[key]
