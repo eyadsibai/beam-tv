@@ -15,6 +15,7 @@ complete -c cast -n __fish_use_subcommand -a move -d 'Move the nth to place m'
 complete -c cast -n __fish_use_subcommand -a clear -d 'Empty the queue'
 complete -c cast -n __fish_use_subcommand -a stop -d 'Stop the TV, keep the queue'
 complete -c cast -n __fish_use_subcommand -a status -d "What's playing"
+complete -c cast -n __fish_use_subcommand -a resync -d "In a broadcast, every TV to the leader's position"
 complete -c cast -n __fish_use_subcommand -a watch -d 'The state as JSON, one line per change'
 complete -c cast -n __fish_use_subcommand -a videos -d 'Local videos with saved positions'
 complete -c cast -n __fish_use_subcommand -a thumbs -d 'Make missing thumbnails'
@@ -26,4 +27,6 @@ complete -c cast -n '__fish_seen_subcommand_from play add' -l no-subs -d 'Skip s
 complete -c cast -n '__fish_seen_subcommand_from play add' -l stdin -d 'Files and links from stdin, one a line'
 complete -c cast -n '__fish_seen_subcommand_from play' -l folder -d 'Then the rest of its folder'
 complete -c cast -n '__fish_seen_subcommand_from play add' -l library -d 'Items from a Jellyfin or Plex library'
+complete -c cast -n '__fish_seen_subcommand_from play' -l to -x -d 'On these TVs at once (commas between)'
+complete -c cast -n '__fish_seen_subcommand_from play' -l all -d 'On every TV at once'
 complete -c cast -n '__fish_seen_subcommand_from status' -l json -d 'As JSON'

@@ -63,6 +63,28 @@ Linking doesn't move the TV's sound: the speaker must already play it (an HDMI A
 
 On the Omarchy bar, the panel shows a switcher once there's more than one TV. Scenes can name TVs too: a line in a scene is any `beam` command, so `-t bedroom tv off` works there.
 
+### One video on several TVs
+
+A broadcast plays one video, a file or a link, on several TVs at once, whatever their make:
+
+```sh
+beam cast movie.mkv --to living,bedroom   # these TVs (a unique start of a name is enough)
+beam cast movie.mkv --all                 # every TV set up
+beam cast pause                           # pause, resume, seek and stop go to all of them
+beam cast resync                          # every TV to where the leader is
+beam cast status                          # each TV and what it's doing
+```
+
+Each TV is reached its own way: LG, Samsung, Android TV and other DLNA TVs over DLNA, and a Chromecast or a Google TV with Chromecast built-in over Google Cast. A TV over HDMI-CEC can't take a video, so it's skipped, and said so. A TV that's off is woken where its kind can be (LG, Samsung, Android TV); one that still doesn't answer, or refuses the video, is listed as failed, and the others play on.
+
+The video is made once for all of them: a file the TVs play as it is goes to each of them as it is, and one that needs converting is converted once for the DLNA TVs and once for the Google Cast ones, however many there are. A YouTube link opens in the YouTube app of each LG, Samsung and Google Cast TV (pause and resume reach those; seeking reaches a Google Cast one), and the other TVs get it through yt-dlp.
+
+A TV that starts late (one that had to be woken, or was slow to answer) joins where the leader is, not at the start: a file seeks there once it plays, and a converted video gets a conversion of its own from that point, as the shared one has moved on. A TV still getting ready when the broadcast is stopped never starts, and one getting ready while it's paused waits, then joins on resume. If the conversion fails partway, the TVs playing it say so (failed, not finished), and the place is kept for next time.
+
+The TVs aren't kept in step frame by frame: each buffers on its own, so expect a second or two between them. `beam cast resync` seeks every TV to where the *leader* is: the first TV in `--to`'s order (or the config's, for `--all`) that's playing, not counting one in its own YouTube app. A converted stream starts again from that point on every TV. `beam cast status --json` has a `group` list (each TV's `name`, `kind`, `state`, `message` and `position`) and the `leader`.
+
+A broadcast has no queue: playing something on one TV ends it, and `beam cast next` and the like say so. Libraries (Jellyfin, Plex) and folders play on one TV. In the Cast window on Omarchy and the Mac, the TV buttons (or the *Play on* menu) above the search box pick several TVs, or *All TVs*; `beam web` has *On all TVs* for a pasted link, and its Send to TV page has *All TVs at once*.
+
 ### App buttons: your favourites
 
 The remotes (on the Omarchy bar, in the Mac app and `beam web`) have a button for each of your favourite apps, the same list everywhere. Pick them in `~/.config/beam/config`, comma-separated, in any case:
@@ -242,7 +264,7 @@ When `beam web` isn't running, the extension says so (*start it with `beam web`*
 
 **The bookmarklet**, for a browser without the extension: after pairing, the options page shows a **Send to TV** link to drag to the bookmarks bar. Clicking it opens a small window from `beam web` with the page and the same choices. It carries no key: open `beam web`'s link once in that browser, which signs it in as it does a phone.
 
-Scripts can use the same endpoint, `POST /cast` with the key in the `X-Beam-Token` header and a JSON body `{"url": ..., "mode": "now"|"queue", "tv": NAME, "start": SECONDS}`; [the extension's README](../extension/README.md#the-api-it-uses) has the details. A YouTube link's own `t=` (`t=90`, `t=1m30s`) also works with `beam cast`: the video starts there.
+Scripts can use the same endpoint, `POST /cast` with the key in the `X-Beam-Token` header and a JSON body `{"url": ..., "mode": "now"|"queue", "tv": NAME, "start": SECONDS}` (or `"all": true` instead of `tv`: every TV at once); [the extension's README](../extension/README.md#the-api-it-uses) has the details. A YouTube link's own `t=` (`t=90`, `t=1m30s`) also works with `beam cast`: the video starts there.
 
 ### From an AI agent
 
@@ -303,7 +325,7 @@ claude mcp add beam -- beam mcp
 | Checking | `beam doctor` checks the whole setup (tools, config, pairing, each TV and speaker, casting and the firewall, the wireless screen) and says what to fix; it changes nothing |
 | The remote | `beam tv on`, `off`, `vol`, `input`, `app`, `key`, `type`, `youtube`, and `beam tv remote`, a full remote in the terminal (with a mouse pointer on LG). `beam tv --help` lists what your TV can do. Over HDMI-CEC (Linux): power, volume, keys and `beam tv input`, which switches the TV to this computer |
 | App buttons | `beam apps` lists your favourite apps (`BEAM_APPS`) and which of them the current TV can open ([more](#app-buttons-your-favourites)) |
-| Casting | `beam cast` plays files, folders and links with subtitles, in a queue that resumes, over DLNA or Google Cast; `beam cast pause`, `resume`, `next`, `prev`, `seek`, `status`, `stop` and `quit` control it (to cast a file with one of those names, write `./next`) |
+| Casting | `beam cast` plays files, folders and links with subtitles, in a queue that resumes, over DLNA or Google Cast; `beam cast pause`, `resume`, `next`, `prev`, `seek`, `status`, `stop` and `quit` control it (to cast a file with one of those names, write `./next`). `--to living,bedroom` or `--all` plays one video on several TVs at once ([more](#one-video-on-several-tvs)) |
 | Media servers | `beam library add jellyfin URL` or `beam library add plex URL` once, then `beam library search`, `beam library recent` and `beam cast --library ID` ([more](#from-jellyfin-or-plex)) |
 | Sleep timer | `beam tv off --in 45m` turns the TV off later (`90s`, `45m`, `1h30m`, or a number of minutes), even after the terminal closes; `beam tv off --cancel` stops it ([more](#a-sleep-timer)) |
 | Sound | `beam vol`, `beam mute`: the TV's speaker, or the speaker linked to it (Sonos, HEOS, MusicCast) |
@@ -351,6 +373,9 @@ beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue th
                             (--stdin: one a line on stdin, kept out of beam's and cast's
                             command lines; ffprobe and ffmpeg still get a file's path)
 beam cast --library <id>... play from a Jellyfin or Plex library (ids from beam library)
+beam cast <file|url> --to A,B | --all
+                            one video on several TVs at once, or on every TV, of any make;
+                            pause, seek, stop then go to all of them, and resync lines them up
 beam seek <secs|H:MM:SS>    jump to a point in what's being cast
 beam videos                 recent videos to cast, as JSON (for the bar widget)
 beam gui                    open the caster window (library, queue, links)

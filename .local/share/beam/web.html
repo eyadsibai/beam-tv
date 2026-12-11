@@ -122,7 +122,9 @@ header p{margin:2px 0 0;font-size:.85rem;color:var(--dim);white-space:nowrap;ove
       <button type="button" data-cast="toggle" id="now-toggle" aria-label="Pause or resume">▮▮</button>
       <button type="button" data-cast="next" aria-label="Next">▶▮</button>
       <button type="button" data-cast="stop" aria-label="Stop">■</button>
+      <button type="button" data-cast="resync" id="now-resync" hidden aria-label="Line the TVs up again">⟲</button>
     </div>
+    <div class="muted" id="now-group" hidden></div>
   </section>
 
   <section class="card" aria-label="Remote">
@@ -158,6 +160,7 @@ header p{margin:2px 0 0;font-size:.85rem;color:var(--dim);white-space:nowrap;ove
       <button type="button" id="do-type">Type</button>
       <button type="button" id="do-search">Search YouTube</button>
       <button type="button" id="do-link" hidden>Play link</button>
+      <button type="button" id="do-link-all" hidden>On all TVs</button>
     </div>
     <div class="results" id="results" hidden></div>
   </section>
@@ -217,6 +220,7 @@ function rebuild(id, items, key, make) {
   $(id).replaceChildren(...items.map(make));
 }
 
+let tvCount = 0;  // TVs set up: "On all TVs" shows for two or more
 function render(s) {
   state = s;
   const tv = s.tv || {}, sonos = s.speaker || s.sonos || {};
@@ -275,6 +279,11 @@ function render(s) {
     $("now-bar").style.width = c.duration ? `${Math.min(100, 100 * c.position / c.duration)}%` : "0";
     $("now-toggle").textContent = c.state === "paused" ? "▶" : "▮▮";
   }
+  // A broadcast: each TV and what it's doing
+  const group = (casting && c.group) || [];
+  $("now-group").hidden = $("now-resync").hidden = group.length === 0;
+  $("now-group").textContent = group.map((t) => `${t.name} ${t.state}`).join(" · ");
+  tvCount = (s.tvs || []).filter((t) => t.kind !== "cec").length;  // HDMI-CEC can't take a video
   const kind = tv.backend || "";
   $("do-search").hidden = !(kind === "lg" || kind === "androidtv");
   canType = kind === "lg" || kind === "androidtv";
@@ -355,6 +364,8 @@ let canType = false;
 function syncTextButtons() {
   const link = isLink($("text").value);
   $("do-link").hidden = !link;
+  // A broadcast: two TVs or more that can take a video, on a page not pinned to one
+  $("do-link-all").hidden = !link || tvCount < 2 || !!(state && state.pinned);
   $("do-type").hidden = !canType || link;
 }
 $("text").addEventListener("input", syncTextButtons);
@@ -380,6 +391,15 @@ async function castLink() {
   if (await act("link", { url })) { $("text").value = ""; syncTextButtons(); toast(app ? "Playing on the TV" : "Casting…"); }
 }
 $("do-link").addEventListener("click", castLink);
+// The link on every TV at once (`beam cast --all`): each TV's YouTube app, or a cast
+async function castLinkAll() {
+  const url = $("text").value.trim();
+  if (!url || linkKind(url) === "youtubeNoVideo") return castLink();
+  $("results").hidden = true;
+  toast("Casting to every TV…");
+  if (await act("link", { url, all: true })) { $("text").value = ""; syncTextButtons(); }
+}
+$("do-link-all").addEventListener("click", castLinkAll);
 async function search() {
   const q = $("text").value.trim();
   if (!q) return;

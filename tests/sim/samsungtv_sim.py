@@ -17,7 +17,9 @@ It serves what Samsung's SmartThings remote and samsungtvws talk to:
 - the REST API on the same ports: GET /api/v2/ (the device info, with PowerState and
   wifiMac) and GET/POST/DELETE /api/v2/applications/<id> (status, launch, close);
 - a DLNA MediaRenderer on 9197 with RenderingControl (volume and mute go through it, as
-  on real Samsung TVs), and SSDP answers for it and RemoteControlReceiver;
+  on real Samsung TVs) and AVTransport (what `beam cast` plays videos through; told to play
+  one, it fetches all of it, as a TV does: simcommon.AVTransport, its log in the state's
+  "dlna"), and SSDP answers for it and RemoteControlReceiver;
 - standby and Wake-on-LAN: KEY_POWER puts it in standby (REST still answers, with
   PowerState "standby"; the WebSocket and DLNA don't) until a magic packet for --mac.
 And for tests, on 9197: GET /_sim/state and POST /_sim/set (see simcommon.py).
@@ -41,7 +43,7 @@ from xml.sax.saxutils import escape
 from aiohttp import WSMsgType, web
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from simcommon import add_sim_routes, make_cert, start_ssdp, start_wol, until_stopped  # noqa: E402
+from simcommon import AVT, AVTransport, add_sim_routes, make_cert, start_ssdp, start_wol, until_stopped  # noqa: E402
 
 DMR_PORT = 9197
 RC = "urn:schemas-upnp-org:service:RenderingControl:1"
@@ -68,12 +70,13 @@ class SamsungTV:
         self.sockets = set()
         self.ssdp = None
         self.cert = make_cert(self.host)
+        self.avt = AVTransport(self.host)  # the DLNA player videos are cast to
 
     def state(self):
         return {"power": self.power, "volume": self.volume, "muted": self.muted, "app": self.app,
                 "source": self.source, "keys": self.keys, "launches": self.launches, "texts": self.texts,
                 "clients": self.clients, "paired": len(self.tokens), "prompts": self.prompts,
-                "pairing": self.pairing, "list_apps": self.list_apps, "mac": self.mac}
+                "pairing": self.pairing, "list_apps": self.list_apps, "mac": self.mac, "dlna": self.avt.state()}
 
     async def set(self, changes):
         for k in ("pairing", "volume", "muted", "app", "list_apps"):
@@ -85,8 +88,11 @@ class SamsungTV:
             self.wake()
         if changes.get("forget"):
             self.tokens.clear()
+        if "refuse" in changes:  # the DLNA player refuses every video
+            self.avt.refuse = bool(changes["refuse"])
         if changes.get("clear"):
             self.keys, self.launches, self.texts, self.clients = [], [], [], []
+            self.avt.clear()
 
     async def standby(self):
         self.power = "standby"
@@ -235,6 +241,8 @@ class SamsungTV:
 <serviceList>
 <service><serviceType>{RC}</serviceType><serviceId>urn:upnp-org:serviceId:RenderingControl</serviceId>
 <SCPDURL>RenderingControl_1.xml</SCPDURL><controlURL>/upnp/control/RenderingControl1</controlURL><eventSubURL>/upnp/event/RenderingControl1</eventSubURL></service>
+<service><serviceType>{AVT}</serviceType><serviceId>urn:upnp-org:serviceId:AVTransport</serviceId>
+<SCPDURL>AVTransport_1.xml</SCPDURL><controlURL>/upnp/control/AVTransport1</controlURL><eventSubURL>/upnp/event/AVTransport1</eventSubURL></service>
 <service><serviceType>{CM}</serviceType><serviceId>urn:upnp-org:serviceId:ConnectionManager</serviceId>
 <SCPDURL>ConnectionManager_1.xml</SCPDURL><controlURL>/upnp/control/ConnectionManager1</controlURL><eventSubURL>/upnp/event/ConnectionManager1</eventSubURL></service>
 </serviceList></device></root>"""
@@ -266,6 +274,14 @@ class SamsungTV:
             return web.Response(status=500, text=envelope(fault), content_type="text/xml")
         return web.Response(text=envelope(f'<u:{action}Response xmlns:u="{RC}">{out}</u:{action}Response>'),
                             content_type="text/xml", headers={"EXT": ""})
+
+
+    async def av_transport(self, request):
+        if self.power != "on":
+            raise web.HTTPServiceUnavailable()
+        action = request.headers.get("SOAPAction", "").strip('"').rsplit("#", 1)[-1]
+        status, text = self.avt.soap(action, await request.text())
+        return web.Response(status=status, text=text, content_type="text/xml", headers={"EXT": ""})
 
 
 def envelope(body):
@@ -301,6 +317,7 @@ async def main():
     dmr = web.Application()
     dmr.router.add_get("/dmr", tv.dmr)
     dmr.router.add_post("/upnp/control/RenderingControl1", tv.rendering_control)
+    dmr.router.add_post("/upnp/control/AVTransport1", tv.av_transport)
     add_sim_routes(dmr, tv, web)
     dmr_runner = web.AppRunner(dmr)
     await dmr_runner.setup()
@@ -309,7 +326,7 @@ async def main():
     location = f"http://{args.host}:{DMR_PORT}/dmr"
     tv.ssdp = await start_ssdp(args.host, args.join, [
         ("urn:schemas-upnp-org:device:MediaRenderer:1", location, tv.udn),
-        (RC, location, tv.udn), (CM, location, tv.udn),
+        (RC, location, tv.udn), (AVT, location, tv.udn), (CM, location, tv.udn),
         ("urn:samsung.com:device:RemoteControlReceiver:1", location, tv.udn),
     ], "SHP, UPnP/1.0, Samsung UPnP SDK/1.0")
     if args.wol:
