@@ -1814,6 +1814,42 @@ class CastQueueTests(unittest.TestCase):
             self.player.do("explode", [], {})
 
 
+
+class CastLinkStartTests(unittest.TestCase):
+    """A YouTube link's t= says where to start (the browser extension sends one)."""
+
+    def test_the_start_a_link_asks_for(self):
+        cases = [("https://www.youtube.com/watch?v=aqz-KE-bpKQ&t=90", 90),
+                 ("https://youtu.be/aqz-KE-bpKQ?t=1m30s", 90), ("https://youtu.be/aqz-KE-bpKQ?t=1h2m3s", 3723),
+                 ("https://youtu.be/aqz-KE-bpKQ?t=45s", 45), ("https://youtu.be/aqz-KE-bpKQ?T=2M", 0),
+                 ("https://www.youtube.com/embed/aqz-KE-bpKQ?start=30", 30),
+                 ("https://youtu.be/aqz-KE-bpKQ", 0), ("https://youtu.be/aqz-KE-bpKQ?t=", 0),
+                 ("https://youtu.be/aqz-KE-bpKQ?t=soon", 0), ("https://example.com/v.mp4?t=90", 0),
+                 ("/videos/a.mkv", 0)]
+        for src, want in cases:
+            with self.subTest(src=src):
+                self.assertEqual(cast_mod.link_start(src), want)
+
+    def test_it_beats_the_saved_place_but_not_a_restart(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(cast_mod, "QUEUE_FILE", os.path.join(tmp, "queue.json")), \
+                mock.patch.object(cast_mod, "POSITIONS", os.path.join(tmp, "positions.json")), \
+                mock.patch.object(cast_mod, "RUNTIME", tmp), \
+                mock.patch.object(cast_mod, "youtube_title", return_value="A video"), \
+                mock.patch.object(cast_mod, "tv_line", return_value=None), \
+                mock.patch.object(cast_mod.Player, "ensure_tv"):
+            player = cast_mod.Player()
+            player.via, player.ctrl = "chromecast", mock.Mock(model="")
+            saved = "https://youtu.be/aqz-KE-bpKQ"
+            cast_mod.remember_position(saved, 300, 1000)
+            for src, from_start, want in ((saved + "?t=90", False, 90), (saved + "?t=90", True, 0),
+                                          (saved, False, 300)):
+                with self.subTest(src=src, from_start=from_start):
+                    player.prepare(1, {"src": src, "kind": "url"}, from_start)
+                    what, _, prep = player.actions.get_nowait()
+                    self.assertEqual((what, prep["mode"], prep["resume"]), ("_prepared", "app", want))
+
+
 _real_prepare = cast_mod.Player.prepare  # CastTargetTests stand in for most of it
 
 

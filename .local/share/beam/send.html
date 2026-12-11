@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="/icon.svg">
+<title>Send to TV</title>
+<!--
+  The bookmarklet's page. The bookmarklet opens it with the page to send after the # (which
+  the browser never sends to a server), and this page drops it from the address at once.
+  It sends nothing until you click: any site could open this page, and only you choose to cast.
+  It signs in with the cookie this browser got from beam web's link, as the remote does.
+-->
+<style>
+:root{--night:#080b17;--deep:#0c1022;--panel:#11162c;--raise:#171c3a;--line:#242b4d;--line-2:#3a4374;
+  --ink:#eef1fb;--soft:#b6bdd8;--dim:#8d95b7;--lilac:#a78bfa;--cyan:#22d3ee;--red:#f87171;
+  --mono:ui-monospace,"JetBrains Mono","SF Mono",Menlo,Consolas,monospace;
+  --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",Arial,sans-serif;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--night);color:var(--soft);font:15px/1.45 var(--sans);padding:16px}
+main{max-width:440px;margin:0 auto;display:grid;gap:12px}
+h1{margin:0;font:700 1.05rem/1.2 var(--mono);color:var(--ink)}
+.link{font:.85rem/1.3 var(--mono);color:var(--dim);overflow-wrap:anywhere;max-height:3.9em;overflow:hidden}
+label{display:flex;gap:8px;align-items:center}
+select,button{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:40px;padding:0 10px}
+button{cursor:pointer}
+button.go{border-color:var(--lilac);background:var(--raise)}
+button:disabled{opacity:.45}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.msg{min-height:1.4em}
+.msg.bad{color:var(--red)}
+.msg.good{color:var(--cyan)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <h1>Send to TV</h1>
+  <div class="link" id="link"></div>
+  <label id="tvRow" hidden>TV <select id="tv"></select></label>
+  <label id="startRow" hidden><input type="checkbox" id="start" checked> <span id="startText"></span></label>
+  <div class="row">
+    <button class="go" id="now" disabled>Play now</button>
+    <button id="queue" disabled>Add to queue</button>
+  </div>
+  <div class="msg" id="msg" role="status"></div>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const given = new URLSearchParams(location.hash.slice(1));
+const url = given.get("u") || "";
+const at = Number.parseInt(given.get("s") || "", 10);
+// Out of the address bar and the history at once
+history.replaceState(null, "", "/send");
+
+function say(text, kind) {
+  $("msg").textContent = text;
+  $("msg").className = "msg" + (kind ? " " + kind : "");
+}
+
+const youtube = /^https?:\/\/([\w-]+\.)*(youtube\.com|youtu\.be)\//i.test(url);
+const clock = (s) => {
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+};
+
+async function load() {
+  if (!/^https?:\/\//i.test(url)) {
+    say("Nothing to send: use the bookmarklet on the page you want on the TV.", "bad");
+    return;
+  }
+  $("link").textContent = url;
+  if (youtube && at > 0) {
+    $("startText").textContent = "From " + clock(at);
+    $("startRow").hidden = false;
+  }
+  let r;
+  try {
+    r = await fetch("/tvs", { credentials: "same-origin", cache: "no-store" });
+  } catch (e) {
+    say("beam web stopped: start it again with `beam web`.", "bad");
+    return;
+  }
+  if (r.status === 403) {
+    say("This browser isn't signed in: open the link `beam web` printed in this browser once, then try again.", "bad");
+    return;
+  }
+  const j = await r.json().catch(() => ({}));
+  const tvs = (j.data && j.data.tvs) || [];
+  for (const t of tvs) {
+    const o = document.createElement("option");
+    o.value = t.name;
+    o.textContent = t.name + (t.current ? " (current)" : "");
+    o.selected = !!t.current;
+    $("tv").append(o);
+  }
+  $("tvRow").hidden = tvs.length < 2 || !!(j.data && j.data.pinned);
+  $("now").disabled = $("queue").disabled = false;
+}
+
+async function send(mode) {
+  $("now").disabled = $("queue").disabled = true;
+  say("Sending…");
+  const body = { url, mode };
+  if (!$("tvRow").hidden && $("tv").value) body.tv = $("tv").value;
+  if (!$("startRow").hidden && $("start").checked) body.start = at;
+  try {
+    const r = await fetch("/cast", { method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.ok) {
+      say(mode === "queue" ? "Added to the queue." : "On its way to the TV.", "good");
+      setTimeout(() => window.close(), 1200);
+      return;
+    }
+    say(r.status === 403 ? "This browser isn't signed in: open the link `beam web` printed, then try again."
+                         : (j.error || "That didn't work (" + r.status + ")."), "bad");
+  } catch (e) {
+    say("beam web stopped: start it again with `beam web`.", "bad");
+  }
+  $("now").disabled = $("queue").disabled = false;
+}
+
+$("now").addEventListener("click", () => send("now"));
+$("queue").addEventListener("click", () => send("queue"));
+load();
+</script>
+</body>
+</html>

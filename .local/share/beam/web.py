@@ -9,6 +9,13 @@ cookie, and every other request without that token gets 403. The token is kept i
 ~/.local/state/beam/web-token (readable only by you) so a phone that saved the page keeps
 working; `beam web --new-token` makes a new one, which signs every phone out. A server
 that's already running notices the new file and takes only the new token from then on.
+
+The browser extension (extension/ in the repo) and the bookmarklet send pages to the TV
+through POST /cast, and list the TVs with GET /tvs. The extension posts from its own origin
+and sends the token in the X-Beam-Token header; CORS lets only extension origins read the
+answers, and never with cookies, and any other site's request is refused. The bookmarklet
+opens /send, a page served here, which uses the cookie like the remote page. A link travels
+only in a JSON body, never in the address.
 """
 import argparse
 import hmac
@@ -29,6 +36,7 @@ import urllib.parse
 
 HERE = pathlib.Path(__file__).resolve().parent
 PAGE = HERE / "web.html"
+SEND_PAGE = HERE / "send.html"
 STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local" / "state") / "beam"
 SCENES = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / "beam" / "scenes"
 COOKIE = "beam_web"
@@ -49,6 +57,13 @@ NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 PIPE_KINDS = ("lg", "androidtv", "cec")   # tools with `pipe`: one open connection, so keys are quick
 PIPE_IDLE = 60                     # seconds before an unused pipe is closed
+# What may post to /cast and read /tvs from another origin: a browser extension (Chromium's
+# and Firefox's), never a web page. A page served here is the same origin and needs no CORS.
+EXTENSION_ORIGIN = re.compile(r"^(chrome-extension|moz-extension)://[A-Za-z0-9-]{1,64}$")
+SEND_PATHS = ("/cast", "/tvs")
+YOUTUBE_LINK = re.compile(r"(?i)^https?://([\w-]+\.)*(youtube\.com|youtu\.be)/")
+LINK_MAX = 2000
+START_MAX = 24 * 3600   # a start position past a day is a mistake, not a video
 
 
 class BadRequest(Exception):
@@ -68,6 +83,41 @@ def field(body, name):
     """A string field from the page's JSON, or None (a list or number never reaches a lookup)."""
     v = body.get(name)
     return v if isinstance(v, str) else None
+
+
+def web_link(value):
+    """A link to send to the TV: http or https, with a host, one piece of text, no spaces."""
+    if not isinstance(value, str) or not value:
+        raise BadRequest("url must be a web link")
+    if len(value) > LINK_MAX:
+        raise BadRequest(f"the link is longer than {LINK_MAX} characters")
+    # Not even a Unicode line break: cast splits what comes on stdin into lines
+    if any(c.isspace() or not c.isprintable() for c in value):
+        raise BadRequest("the link can't contain spaces or control characters")
+    try:
+        parts = urllib.parse.urlsplit(value)
+        ok = parts.scheme.lower() in ("http", "https") and bool(parts.hostname)
+    except ValueError:   # a broken address, such as http://[::1
+        ok = False
+    if not ok:
+        raise BadRequest("only http and https links can be sent to the TV")
+    return value
+
+
+def with_start(url, start):
+    """The YouTube link with t= set to start (seconds): cast starts a YouTube link there."""
+    if start is None:
+        return url
+    if isinstance(start, bool) or not isinstance(start, int) or not 0 <= start <= START_MAX:
+        raise BadRequest(f"start must be whole seconds, 0 to {START_MAX}")
+    if not YOUTUBE_LINK.match(url):
+        raise BadRequest("start is only for YouTube links")
+    parts = urllib.parse.urlsplit(url)
+    # Only t= and start= go; the rest of the query stays exactly as it came
+    keep = [q for q in parts.query.split("&") if q and q.split("=", 1)[0] not in ("t", "start")]
+    if start:
+        keep.append(f"t={start}")
+    return urllib.parse.urlunsplit(parts._replace(query="&".join(keep)))
 
 
 def read_token(path):
@@ -155,8 +205,9 @@ class Beam:
             env["BEAM_TV"] = tv
         self.env = env
 
-    def beam_argv(self, *args):
-        pin = (["-t", self.tv] if self.tv else []) + (["-s", self.sonos] if self.sonos else [])
+    def beam_argv(self, *args, tv=""):
+        tv = tv or self.tv
+        pin = (["-t", tv] if tv else []) + (["-s", self.sonos] if self.sonos else [])
         return ["beam", *pin, *args]
 
     def call(self, argv, timeout=30, input=None):
@@ -276,6 +327,39 @@ class Beam:
             self.status_cache = None
             self.close_pipe_locked()
             self.kind = self.tv_id = ""
+
+    def tv_list(self):
+        """The TVs set up, for the extension's TV picker: name, kind, and which is current."""
+        ok, out = self.call(self.beam_argv("tvs", "--json"), timeout=10)
+        if not ok:
+            return False, out, None
+        try:
+            rows = json.loads(out)
+            tvs = [{"name": t["name"], "kind": str(t.get("kind") or ""), "current": t.get("current") is True}
+                   for t in rows if isinstance(t, dict) and isinstance(t.get("name"), str)]
+        except (ValueError, TypeError):
+            return False, "beam tvs didn't return its usual JSON", None
+        return True, "", {"tvs": tvs, "pinned": self.tv}
+
+    def send(self, body):
+        """POST /cast: play a link now or add it to the queue, on the TV asked for or the
+        current one. The link goes to cast on stdin, never in argv."""
+        url = with_start(web_link(body.get("url")), body.get("start"))
+        mode = body.get("mode", "now")
+        if mode not in ("now", "queue"):
+            raise BadRequest("mode must be now or queue")
+        tv = body.get("tv")
+        tv = "" if tv is None else tv
+        if not isinstance(tv, str):
+            raise BadRequest("tv must be the name of a TV")
+        if tv and self.tv and tv != self.tv:
+            raise BadRequest(f"this beam web is pinned to {self.tv} (beam -t)")
+        if tv and (not NAME.match(tv) or tv not in self.tv_ids()):
+            raise BadRequest("unknown TV")
+        self.forget_status()
+        ok, msg = self.call(self.beam_argv("cast", "play" if mode == "now" else "add", "--stdin", tv=tv),
+                            timeout=60, input=url + "\n")
+        return ok, msg, {"tv": tv or self.tv or None, "mode": mode}
 
     def tv_ids(self):
         ok, out = self.call(self.beam_argv("tvs", "--json"), timeout=10)
@@ -508,8 +592,8 @@ def make_handler(beam, token):
             self.end_headers()
             self.wfile.write(body)
 
-        def json(self, code, obj):
-            self.send(code, json.dumps(obj), "application/json")
+        def json(self, code, obj, headers=()):
+            self.send(code, json.dumps(obj), "application/json", headers=headers)
 
         def authorized(self):
             sent = self.headers.get("X-Beam-Token", "")
@@ -520,8 +604,72 @@ def make_handler(beam, token):
                         sent = v
             return hmac.compare_digest(sent.encode(), token.get().encode())
 
+        # ---- /cast and /tvs: for the browser extension and the bookmarklet's /send page ----
+        def extension(self):
+            """The extension's origin, when the request comes from one; else ""."""
+            origin = self.headers.get("Origin", "")
+            return origin if EXTENSION_ORIGIN.match(origin) else ""
+
+        def cors(self):
+            """An extension may read the answer; a web page may not. No Allow-Credentials: the
+            extension sends the token in a header, and the browser never adds a cookie."""
+            ext = self.extension()
+            return (("Access-Control-Allow-Origin", ext), ("Vary", "Origin")) if ext else (("Vary", "Origin"),)
+
+        def send_api(self, url):
+            """Who may use /cast and /tvs: None when allowed, else the error already sent."""
+            cors = self.cors()
+            origin = self.headers.get("Origin")
+            # A browser names the page a request comes from. Only an extension or a page
+            # served here (same origin: the /send page) may; any other site is refused,
+            # whatever it sends. Requests with no Origin come from outside a browser.
+            if origin is not None and not self.extension() and origin != f"http://{self.headers.get('Host', '')}":
+                self.json(403, {"ok": False, "error": "only the Beam extension or this server's own pages can send"},
+                          headers=cors)
+                return False
+            # The link goes in the JSON body; a query string would put it in logs and history
+            if url.query:
+                self.json(400, {"ok": False, "error": "send the link in the JSON body, not in the address"},
+                          headers=cors)
+                return False
+            # From an extension, only the X-Beam-Token header counts (it never has the cookie)
+            sent = self.headers.get("X-Beam-Token", "")
+            ok = hmac.compare_digest(sent.encode(), token.get().encode()) if self.extension() else self.authorized()
+            if not ok:
+                self.json(403, {"ok": False, "error": "pairing rejected: the key is wrong or out of date"},
+                          headers=cors)
+                return False
+            return True
+
+        def do_OPTIONS(self):
+            """The CORS preflight: only for an extension, on /cast and /tvs."""
+            url = urllib.parse.urlsplit(self.path)
+            ext = self.extension()
+            if url.path not in SEND_PATHS or not ext:
+                return self.send(403, "", headers=(("Vary", "Origin"),))
+            headers = [("Access-Control-Allow-Origin", ext), ("Vary", "Origin"),
+                       ("Access-Control-Allow-Methods", "GET, POST"),
+                       ("Access-Control-Allow-Headers", "Content-Type, X-Beam-Token"),
+                       ("Access-Control-Max-Age", "600")]
+            # Chromium asks before a request reaches a private address (Private Network Access)
+            if self.headers.get("Access-Control-Request-Private-Network") == "true":
+                headers.append(("Access-Control-Allow-Private-Network", "true"))
+            self.send(204, headers=headers)
+
         def do_GET(self):
             url = urllib.parse.urlsplit(self.path)
+            if url.path == "/tvs":
+                if not self.send_api(url):
+                    return
+                ok, msg, data = beam.tv_list()
+                return self.json(200, {"ok": ok, "error": "" if ok else msg, "data": data}, headers=self.cors())
+            if url.path == "/send":
+                # The bookmarklet's page: public, like the icon. It sends nothing until you click,
+                # and only with the cookie this browser got from the link.
+                return self.send(200, SEND_PAGE.read_bytes(), "text/html; charset=utf-8",
+                                 headers=(("Content-Security-Policy",
+                                           "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+                                           "connect-src 'self'; img-src 'self'"),))
             if url.path == "/manifest.webmanifest":
                 # Only a phone that's signed in gets the link in it; anyone else gets "/".
                 start = token.get() if self.authorized() else ""
@@ -547,30 +695,35 @@ def make_handler(beam, token):
 
         def do_POST(self):
             url = urllib.parse.urlsplit(self.path)
-            if not url.path.startswith("/api/"):
+            cast = url.path == "/cast"
+            if cast:
+                if not self.send_api(url):
+                    return
+            elif not url.path.startswith("/api/"):
                 return self.send(404, "not found")
-            if not self.authorized():
+            elif not self.authorized():
                 return self.json(403, {"ok": False, "error": "not signed in"})
+            cors = self.cors() if cast else ()
             # Only the page itself: a JSON body (so another site's form can't post here).
             if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
-                return self.json(415, {"ok": False, "error": "send JSON"})
+                return self.json(415, {"ok": False, "error": "send JSON"}, headers=cors)
             try:
                 length = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 length = -1
             if not 0 <= length <= 8192:
-                return self.json(413, {"ok": False, "error": "too large"})
+                return self.json(413, {"ok": False, "error": "too large"}, headers=cors)
             try:
                 body = json.loads(self.rfile.read(length) or b"{}")
                 if not isinstance(body, dict):
                     raise ValueError
             except ValueError:
-                return self.json(400, {"ok": False, "error": "bad JSON"})
+                return self.json(400, {"ok": False, "error": "bad JSON"}, headers=cors)
             try:
-                ok, msg, data = beam.act(url.path[len("/api/"):], body)
+                ok, msg, data = beam.send(body) if cast else beam.act(url.path[len("/api/"):], body)
             except BadRequest as e:
-                return self.json(400, {"ok": False, "error": str(e)})
-            self.json(200, {"ok": ok, "error": "" if ok else msg, "data": data})
+                return self.json(400, {"ok": False, "error": str(e)}, headers=cors)
+            self.json(200, {"ok": ok, "error": "" if ok else msg, "data": data}, headers=cors)
 
     return Handler
 
@@ -624,12 +777,16 @@ def show_link(link, serving=True):
     if shutil.which("qrencode"):
         subprocess.run(["qrencode", "-t", "ANSIUTF8", "-m", "2", link], check=False)
     print("Keep the link to yourself: it's the key to the remote. On the phone, add the page to")
-    print("the home screen. `beam web --new-token` signs every phone out." +
+    print("the home screen. To send pages from a browser, paste it into the Send to TV extension.")
+    print("`beam web --new-token` signs every phone and browser out." +
           (" Ctrl+C stops it.\n" if serving else "\n"))
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="beam web", description="A remote for phones and tablets on your network.")
+    p = argparse.ArgumentParser(
+        prog="beam web", description="A remote for phones and tablets on your network.",
+        epilog="The Send to TV browser extension and bookmarklet pair with the link this prints, and send "
+               "the page you're on to the TV through it (extension/README.md in the repo).")
     p.add_argument("--host", default="", help="address to listen on (default: this machine's LAN address)")
     p.add_argument("--port", type=int, default=int(os.environ.get("BEAM_WEB_PORT") or DEFAULT_PORT))
     p.add_argument("--new-token", action="store_true", help="make a new link; phones must open it again")

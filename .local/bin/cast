@@ -30,7 +30,7 @@ through yt-dlp, handed to it on stdin, and ffmpeg reads them through this servic
 loopback address with a random key), so a link never sits on a command line. A subtitle
 file next to a video (movie.srt, movie.en.srt, .ass, .vtt), or a text subtitle track
 inside it, is sent along. The position of every video is remembered,
-and playing it again continues from there.
+and playing it again continues from there; a YouTube link's t= (t=90, t=1m30s) starts it there.
 
 TVs are sent videos over DLNA, or over Google Cast when the TV is a Chromecast (kind chromecast)
 or its line says cast= (an Android/Google TV with Chromecast built-in; `beam setup` adds it).
@@ -640,6 +640,19 @@ def youtube_video(src):
             else None
     except ValueError:
         return None
+
+
+def link_start(src):
+    """Where a YouTube link says to start, in seconds (t=90, t=1m30s, start=90), or 0."""
+    if not re.search(r"(?i)^https?://([\w-]+\.)*(youtube\.com|youtu\.be)/", src):
+        return 0
+    q = urllib.parse.parse_qs(urllib.parse.urlsplit(src).query)
+    t = ((q.get("t") or q.get("start") or [""])[0]).strip().lower()
+    m = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?", t)
+    if not t or not m:
+        return 0
+    h, mins, secs = (int(g or 0) for g in m.groups())
+    return h * 3600 + mins * 60 + secs
 
 
 def youtube_title(video_id):
@@ -1503,7 +1516,9 @@ class Player:
             self.cleanup_item_dirs(gen)
             tmpdir = os.path.join(RUNTIME, f"item{gen}")
             os.makedirs(tmpdir, exist_ok=True)
-            resume = 0 if from_start else saved_position(item["src"])
+            # A YouTube link's t= (from the browser extension, or pasted) beats the saved place
+            resume = 0 if from_start else \
+                (item["kind"] == "url" and link_start(item["src"])) or saved_position(item["src"])
             video = youtube_video(item["src"]) if cast and item["kind"] == "url" and not item.get("no_app") \
                 and not item.get("transcode") else None
             if video:
