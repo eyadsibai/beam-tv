@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # beam — your TVs (LG, Samsung, Android/Google TV, Chromecast, any DLNA TV, or one plugged in over
-# HDMI-CEC), Sonos speakers and casting.
+# HDMI-CEC), speakers and casting.
 #
-#   beam [-t TV] [-s SONOS] <command>
-#                               -t picks a TV and -s a Sonos speaker by name for this command
-#                               (or BEAM_TV= / BEAM_SONOS= in the environment)
+#   beam [-t TV] [-s SPEAKER] <command>
+#                               -t picks a TV and -s a speaker by name for this command
+#                               (or BEAM_TV= / BEAM_SPEAKER= in the environment; BEAM_SONOS= too)
 #
 #   beam setup [ip]             find the TVs and speakers on the network, pair, name and save them
 #   beam tvs | speakers         what's set up (* marks the TV commands go to)
 #   beam use <tv>               make this the TV commands go to
-#   beam link <sonos|none>      play the current TV's sound through this speaker (for beam vol)
+#   beam link <speaker|none>    send the current TV's volume and mute to this speaker
 #   beam forget <tv>            remove a TV and its pairing key
 #   beam discover [--json]      just list the TVs and speakers found on the network
-#   beam status [--json]        TV power/app/volume + Sonos volume (--json: for the bar widget)
+#   beam status [--json]        TV power/app/volume + speaker volume (--json: for the bar widget)
 #   beam doctor [--json]        check the whole setup and say what to fix (changes nothing)
 #   beam tv <args>              the remote: on, off, key, app, input, youtube, ... (beam tv --help)
 #   beam tv off --in <time>     a sleep timer: turn the TV off in 90s, 45m, 1h30m or N minutes,
@@ -22,7 +22,8 @@
 #                               your favourite apps (BEAM_APPS) and which of them this TV can open
 #   beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
 #                               playback; with soco-cli installed, any of its commands too
-#   beam vol [N|up|down]        volume: the TV's speaker, or the Sonos linked to it
+#   beam vol [N|up|down]        volume: the TV's own, or the speaker linked to it
+#                               (Sonos, Denon/Marantz HEOS or Yamaha MusicCast)
 #   beam mute | unmute
 #   beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
 #                               (--stdin: one a line on stdin, kept out of the process list)
@@ -37,9 +38,11 @@
 #   beam library search <query> [--json]
 #                               find movies and episodes there, to play with beam cast --library
 #   beam library recent [--json]  what was added last; beam library list, remove <name>
-#   beam screen [on|off|toggle|extend|mirror|audio|headless|status|pair]
+#   beam screen [on|off|toggle|extend|mirror|audio|headless|status|setup|pair]
 #                               an LG or Android TV as a wireless 4K extra screen, or mirroring
 #                               this one (Sunshine + Moonlight)
+#   beam screen setup           the screen's one-time setup, guided: checks each piece, says
+#                               what's next, pairs (beam screen pair: type the TV's PIN here)
 #   beam headless [on|off|toggle]
 #                               toggle just the virtual Hyprland `TV` monitor
 #   beam devmode [renew|status|fetch|set <tok>|gui]
@@ -60,13 +63,14 @@
 # Settings: ~/.config/beam/config (shell syntax; `beam setup` writes the TV and speaker lines):
 #   BEAM_TV=living_room                         the TV commands go to
 #   BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"
-#   BEAM_TV_bedroom="androidtv 192.168.1.31 cast=<id>"
+#   BEAM_TV_bedroom="androidtv 192.168.1.31 cast=<id> speaker=den"
 #                                               kinds: lg, samsung, androidtv, chromecast and dlna (casting
 #                                               only); cast= sends `beam cast` over Google Cast
 #                                               (adb=1: network debugging, beam tv adb setup)
 #   BEAM_TV_kitchen="chromecast 192.168.1.32"   a Chromecast or Nest display
 #   BEAM_TV_desk="cec auto"                     a TV this computer is plugged into (HDMI-CEC, Linux)
 #   BEAM_SONOS_arc=192.168.1.40                 a Sonos speaker
+#   BEAM_SPEAKER_den="heos 192.168.1.41"        a speaker of any kind: sonos, heos, musiccast
 #   BEAM_VIDEO_DIRS=a:b   where `beam videos` looks (default ~/Videos:~/Downloads:~/Movies)
 #   BEAM_APPS="Netflix, YouTube, Shahid, Plex"   the remotes' app buttons (beam apps)
 # Pairing keys are in ~/.config/beam/keys/, readable only by you.
@@ -83,13 +87,14 @@ LEARNED="${XDG_STATE_HOME:-$HOME/.local/state}/beam/learned"
 PYTHON=${BEAM_PYTHON:-python3}   # Python 3.11+ (packages point this at theirs)
 SETTINGS=("$PYTHON" -B "$SHARE/tvcommon.py")
 
-want_tv="${BEAM_TV:-}" want_sonos="${BEAM_SONOS:-}"
+want_tv="${BEAM_TV:-}" want_sonos="${BEAM_SPEAKER:-${BEAM_SONOS:-}}"
 while (($#)); do
   case "$1" in
     -t|--tv)       [[ $# -ge 2 ]] || { echo "beam: $1 needs a TV name" >&2; exit 2; }; want_tv="$2"; shift 2 ;;
     --tv=*)        want_tv="${1#*=}"; shift ;;
-    -s|--sonos)    [[ $# -ge 2 ]] || { echo "beam: $1 needs a speaker name" >&2; exit 2; }; want_sonos="$2"; shift 2 ;;
-    --sonos=*)     want_sonos="${1#*=}"; shift ;;
+    -s|--speaker|--sonos)
+                   [[ $# -ge 2 ]] || { echo "beam: $1 needs a speaker name" >&2; exit 2; }; want_sonos="$2"; shift 2 ;;
+    --speaker=*|--sonos=*) want_sonos="${1#*=}"; shift ;;
     *) break ;;
   esac
 done
@@ -118,7 +123,7 @@ if [[ -f $CONF ]]; then source "$CONF"; fi
 set +a
 # The speaker picked by -s or the environment beats the config's, in the beam commands
 # a scene runs too (they read the config again).
-if [[ -n $want_sonos ]]; then export BEAM_SONOS="$want_sonos"; fi
+if [[ -n $want_sonos ]]; then export BEAM_SPEAKER="$want_sonos" BEAM_SONOS="$want_sonos"; fi
 # What's set up: the TVs, the speakers or the scenes. It needs no TV picked.
 list_setup() {
   case "$1" in
@@ -140,7 +145,9 @@ resolved="$("${SETTINGS[@]}" env --tv "$want_tv" --sonos "$want_sonos")" || exit
 eval "$resolved"
 export BEAM_TV BEAM_TV_KIND BEAM_TV_HOST
 CONFIGURED="$BEAM_CONFIGURED"   # has `beam setup` run?
-SONOS="$BEAM_SONOS_HOST"
+SONOS="$BEAM_SONOS_HOST"              # the speaker's address, whatever its kind
+SPEAKER_KIND="${BEAM_SPEAKER_KIND:-sonos}"
+read -ra SPEAKER_OPTS <<<"$BEAM_SPEAKER_OPTS"   # zone=..., pid=...
 case "${BEAM_TV_KIND:-lg}" in
   lg)        TV=lgtv ;;
   samsung)   TV=samsungtv ;;
@@ -153,6 +160,29 @@ esac
 SCENES="$BEAM_DIR/scenes"
 
 die() { echo "beam: $*" >&2; exit 1; }
+
+# soco-cli's `sonos` (for `beam sonos` commands sonos.py doesn't know), its output and errors
+# without control characters: they carry what the speaker says, which mustn't reach the
+# terminal as escapes. Unbuffered, so a command that keeps printing (track_follow) still
+# shows each line as it comes through the pipe.
+sanitize() { tr -d '\000-\010\013-\037\177'; }
+sonos_safe() { { PYTHONUNBUFFERED=1 sonos "$@" 2>&1 1>&3 3>&- | sanitize >&2; } 3>&1 | sanitize; }
+
+# The speaker linked to the TV (or picked by -s): a Sonos through Beam's own sonos.py;
+# Denon/Marantz (HEOS) and Yamaha (MusicCast) through speaker.py.
+#   speaker volume [N] | up | down | mute [on|off] | playback
+speaker() {
+  case "$SPEAKER_KIND" in
+    sonos)
+      case "$1" in
+        up)   sonos_cmd relative_volume 5 ;;
+        down) sonos_cmd relative_volume -5 ;;
+        *)    sonos_cmd "$@" ;;
+      esac ;;
+    heos|musiccast) "$PYTHON" -B "$SHARE/speaker.py" "$SPEAKER_KIND" "$SONOS" "${SPEAKER_OPTS[@]}" "$@" ;;
+    *) die "speaker ${BEAM_SONOS_NAME:-$SONOS} has an unknown kind '$SPEAKER_KIND' (sonos, heos or musiccast)" ;;
+  esac
+}
 
 # A TV that isn't LG or Samsung: casting, volume and mute over DLNA; nothing else.
 dlna_tv() {
@@ -313,7 +343,8 @@ cec_json() {
 with_names() {
   jq --argjson tvs "$("${SETTINGS[@]}" tvs --json)" --argjson spk "$("${SETTINGS[@]}" speakers --json)" '
     map(. as $d | . + {setup_as: (
-      if .kind == "sonos" then ([$spk[] | select(.host == $d.ip) | .name][0] // "")
+      if .kind == "sonos" or .kind == "heos" or .kind == "musiccast"
+      then ([$spk[] | select(.host == $d.ip) | .name][0] // "")
       else ([$tvs[] | select(.host == $d.ip) | .name][0] // "") end)})'
 }
 
@@ -414,10 +445,11 @@ cmd_setup() {
 beam setup [ip]   find the TVs and speakers on this network, pair them, name them, save them
 
 Finds LG webOS, Samsung Tizen and Android/Google TVs (full control), Chromecasts and Nest
-displays (Google Cast), any other DLNA TV (casting only), and Sonos speakers. An Android TV
-with Chromecast built-in is cast to over Google Cast. On Linux with libcec's cec-client, it
-also offers the TV this computer is plugged into, over HDMI-CEC. Set up one TV or all of them;
-run it again any time to add another. Nothing found? The TV must be on and on the same network as this machine
+displays (Google Cast), any other DLNA TV (casting only), and speakers: Sonos, Denon/Marantz
+(HEOS) and Yamaha (MusicCast). An Android TV with Chromecast built-in is cast to over Google
+Cast. On Linux with libcec's cec-client, it also offers the TV this computer is plugged into,
+over HDMI-CEC. Set up one TV or all of them; run it again any time to add another. Nothing
+found? The TV must be on and on the same network as this machine
 (not a guest network); you can also give its address: beam setup 192.168.1.20
 EOF2
     return
@@ -428,62 +460,74 @@ EOF2
     json="$(jq --arg ip "$want" '[.[] | select(.ip == $ip)]' <<<"$json")"
     [[ $(jq length <<<"$json") != 0 ]] || die "$want didn't answer as a TV or speaker. Is it on, and on this network?"
   fi
-  tvs="$(jq '[.[] | select(.kind != "sonos")]' <<<"$json")"
+  tvs="$(jq '[.[] | select(.kind != "sonos" and .kind != "heos" and .kind != "musiccast")]' <<<"$json")"
   n="$(jq length <<<"$tvs")"
-  ((n > 0)) || die "no TV found. Turn the TV on, make sure it's on the same network (not a guest one), then try again, or: beam setup <tv ip>"
-  echo
-  jq -r 'to_entries[] | "  \(.key + 1)) \(.value.name) — \(.value.ip)  (\(
-      if .value.kind == "lg" then "LG webOS: full control"
-      elif .value.kind == "samsung" then "Samsung: full control"
-      elif .value.kind == "androidtv" then "Android/Google TV: full control\(if .value.cast != "" then ", Google Cast" else "" end)"
-      elif .value.kind == "chromecast" then "Google Cast: casting, volume"
-      elif .value.kind == "cec" then "the TV this computer is plugged into: power, input, volume, keys"
-      else "casting only" end))\(if .value.setup_as != "" then "  [set up as \(.value.setup_as)]" else "" end)"' <<<"$tvs"
-  echo
-  local -a picks=(0)
-  if ((n > 1)); then
-    [[ -t 0 ]] || die "found $n TVs; pick one: beam setup <ip>"
-    read -r -p "Which TV? [1-$n, or a for all] " choice
-    if [[ ${choice,,} == a* ]]; then
-      mapfile -t picks < <(seq 0 $((n - 1)))
-    elif [[ $choice =~ ^[0-9]+$ ]] && ((choice >= 1 && choice <= n)); then
-      picks=($((choice - 1)))
-    else
-      die "no TV $choice"
-    fi
-  fi
+  # Only speakers answered (beam setup <speaker ip>, or the TV is off): they're still
+  # saved, and the TV already set up is offered the link
   local -a names=()
-  local nm
-  for i in "${picks[@]}"; do
-    nm="$(setup_tv "$(jq ".[$i]" <<<"$tvs")")" || exit 1
-    names+=("$nm")
-  done
-  "${SETTINGS[@]}" use "${names[0]}" >/dev/null
+  if ((n == 0)); then
+    [[ $(jq length <<<"$json") -gt 0 ]] ||
+      die "no TV found. Turn the TV on, make sure it's on the same network (not a guest one), then try again, or: beam setup <tv ip>"
+    echo "found speakers but no TV (a TV that's off doesn't answer)"
+  else
+    echo
+    jq -r 'to_entries[] | "  \(.key + 1)) \(.value.name) — \(.value.ip)  (\(
+        if .value.kind == "lg" then "LG webOS: full control"
+        elif .value.kind == "samsung" then "Samsung: full control"
+        elif .value.kind == "androidtv" then "Android/Google TV: full control\(if .value.cast != "" then ", Google Cast" else "" end)"
+        elif .value.kind == "chromecast" then "Google Cast: casting, volume"
+        elif .value.kind == "cec" then "the TV this computer is plugged into: power, input, volume, keys"
+        else "casting only" end))\(if .value.setup_as != "" then "  [set up as \(.value.setup_as)]" else "" end)"' <<<"$tvs"
+    echo
+    local -a picks=(0)
+    if ((n > 1)); then
+      [[ -t 0 ]] || die "found $n TVs; pick one: beam setup <ip>"
+      read -r -p "Which TV? [1-$n, or a for all] " choice
+      if [[ ${choice,,} == a* ]]; then
+        mapfile -t picks < <(seq 0 $((n - 1)))
+      elif [[ $choice =~ ^[0-9]+$ ]] && ((choice >= 1 && choice <= n)); then
+        picks=($((choice - 1)))
+      else
+        die "no TV $choice"
+      fi
+    fi
+    local nm
+    for i in "${picks[@]}"; do
+      nm="$(setup_tv "$(jq ".[$i]" <<<"$tvs")")" || exit 1
+      names+=("$nm")
+    done
+    "${SETTINGS[@]}" use "${names[0]}" >/dev/null
+  fi
 
-  # Sonos speakers: save every one found, named after its room, then ask which one plays
-  # each new TV's sound
+  # Speakers (Sonos, HEOS, MusicCast): save every one found, named after its room, then
+  # ask which one plays each new TV's sound (with no new TV, the current one's)
   local spk_new spk_all count
-  spk_new="$(jq -c '[.[] | select(.kind == "sonos" and .setup_as == "")]' <<<"$json")"
+  spk_new="$(jq -c '[.[] | select((.kind == "sonos" or .kind == "heos" or .kind == "musiccast") and .setup_as == "")]' <<<"$json")"
   if [[ $(jq length <<<"$spk_new") -gt 0 ]] &&
-     ask "save the Sonos speakers found ($(jq -r 'map("\(.name) \(.ip)") | join(", ")' <<<"$spk_new"))?" y; then
+     ask "save the speakers found ($(jq -r 'map("\(.name) \(.ip)") | join(", ")' <<<"$spk_new"))?" y; then
     local -a taken
-    while IFS=$'\t' read -r ip room; do
+    local kind
+    while IFS=$'\t' read -r ip kind room; do
       mapfile -t taken < <("${SETTINGS[@]}" speakers --json | jq -r '.[].name')
-      "${SETTINGS[@]}" add-sonos "$(fresh_name "$room" sonos "${taken[@]}")" "$ip"
-    done < <(jq -r '.[] | "\(.ip)\t\(.name)"' <<<"$spk_new")
+      "${SETTINGS[@]}" add-speaker "$(fresh_name "$room" "$kind" "${taken[@]}")" "$kind" "$ip"
+    done < <(jq -r '.[] | "\(.ip)\t\(.kind)\t\(.name)"' <<<"$spk_new")
   fi
   spk_all="$("${SETTINGS[@]}" speakers --json)"
   count="$(jq length <<<"$spk_all")"
+  local -a link_tvs=("${names[@]}")
+  if ((${#names[@]} == 0)); then
+    mapfile -t link_tvs < <("${SETTINGS[@]}" tvs --json | jq -r '.[] | select(.current) | .name')
+  fi
   if ((count > 0)); then
     local tv linked
-    for tv in "${names[@]}"; do
-      linked="$("${SETTINGS[@]}" tvs --json | jq -r --arg n "$tv" '.[] | select(.name == $n) | .sonos // ""')"
+    for tv in "${link_tvs[@]}"; do
+      linked="$("${SETTINGS[@]}" tvs --json | jq -r --arg n "$tv" '.[] | select(.name == $n) | .speaker // .sonos // ""')"
       [[ -z $linked ]] || continue
       if ((count == 1)); then
-        ask "play $tv's sound through the Sonos $(jq -r '.[0].name' <<<"$spk_all") (for beam vol)?" y &&
+        ask "send $tv's volume and mute to the speaker $(jq -r '.[0].name' <<<"$spk_all")?" y &&
           "${SETTINGS[@]}" link "$tv" "$(jq -r '.[0].name' <<<"$spk_all")"
       elif [[ -t 0 ]]; then
-        jq -r 'to_entries[] | "  \(.key + 1)) \(.value.name) — \(.value.host)"' <<<"$spk_all"
+        jq -r 'to_entries[] | "  \(.key + 1)) \(.value.name) — \(.value.host)  (\(.value.kind))"' <<<"$spk_all"
         read -r -p "Which speaker plays $tv's sound? [1-$count, Enter for the TV's own] " choice
         if [[ $choice =~ ^[0-9]+$ ]] && ((choice >= 1 && choice <= count)); then
           "${SETTINGS[@]}" link "$tv" "$(jq -r ".[$((choice - 1))].name" <<<"$spk_all")"
@@ -516,6 +560,8 @@ EOF2
   echo
   if ((${#names[@]} > 1)); then
     echo "done. Commands go to ${names[0]}; pick another with: beam -t <name> ..., or: beam use <name>"
+  elif ((${#link_tvs[@]} == 0)); then
+    echo "done. No TV is set up yet to send its volume to a speaker: turn it on, then beam setup again"
   else
     echo "done. Try: beam status"
   fi
@@ -530,16 +576,23 @@ scene_list() {
   done
 }
 
-# One JSON object for the Omarchy bar widget. The TV and Sonos are asked in parallel,
-# and an unreachable one is reported, not fatal.
+# One JSON object for the Omarchy bar widget. The TV and speaker are asked in parallel,
+# and an unreachable one is reported, not fatal. The speaker is under "speaker", and
+# under "sonos" too for what read it before other kinds of speaker came.
 status_json() {
   local tmp; tmp="$(mktemp -d)"
   # Expand $tmp now: a local variable is out of scope when the trap runs under `set -u`.
   # shellcheck disable=SC2064
   trap "rm -rf $(printf '%q' "$tmp")" EXIT
   { rc=0; "$TV" status >"$tmp/tv" 2>/dev/null || rc=$?; echo "$rc" >"$tmp/tv.rc"; } &
-  if [[ -n $SONOS ]]; then
+  if [[ -n $SONOS && $SPEAKER_KIND == sonos ]]; then
     { sonos_cmd status >"$tmp/sonos" 2>/dev/null || true; } &
+  elif [[ -n $SONOS && $SPEAKER_KIND == @(heos|musiccast) ]]; then
+    # One connection for all three (a HEOS speaker serves few at a time), as sonos.py's lines
+    { local st
+      st="$(speaker status 2>/dev/null)" || st='{}'
+      jq -r '"volume \(.volume // "")", "mute \(if .muted == true then "on" elif .muted == false then "off" else "" end)",
+             "playback \(.playback // "")"' <<<"$st" >"$tmp/sonos" 2>/dev/null || : >"$tmp/sonos"; } &
   else
     : >"$tmp/sonos"
   fi
@@ -563,7 +616,7 @@ status_json() {
     --arg power "$(field power)" --arg app "$(field app)" --arg name "$(field tv)" \
     --arg tvvol "${tvvol%% *}" --arg tvmuted "$([[ $tvvol == *muted* ]] && echo 1)" \
     --arg vol "$(sonos_field volume)" --arg mute "$(sonos_field mute)" \
-    --arg play "$(sonos_field playback)" --arg sonos "$SONOS" \
+    --arg play "$(sonos_field playback)" --arg sonos "$SONOS" --arg spkind "$([[ -n $SONOS ]] && echo "$SPEAKER_KIND")" \
     --arg scenes "$(scene_list)" --argjson screen "$screen_json" --argjson sleep "$sleep_json" --arg configured "$CONFIGURED" \
     --arg ptitle "$(field title)" --arg pchannel "$(field channel)" --arg pstate "$(field state)" \
     --arg ppos "$(field position)" \
@@ -581,17 +634,18 @@ status_json() {
         playing: (if $pstate != "" then {app: $app, title: $ptitle, channel: $pchannel, state: $pstate,
                                          position: ($ppos | secs), duration: null} else null end)
       },
-      sonos: {
-        host: $sonos, reachable: (($vol | num) != null),
+      speaker: {
+        id: $sonos_id, kind: $spkind, host: $sonos, reachable: (($vol | num) != null),
         volume: ($vol | num), muted: ($mute == "on"), playback: $play
       },
       screen: $screen,
       setup: {configured: ($configured == "1")},
-      tvs: [$tvs[] | {id: .name, kind, host, sonos: (.sonos // ""), current: (.name == $id),
+      tvs: [$tvs[] | {id: .name, kind, host, speaker: (.speaker // .sonos // ""), sonos: (.speaker // .sonos // ""),
+                      current: (.name == $id),
                       sleep_at: ($sleep[.name].sleep_at // null), sleep_in: ($sleep[.name].sleep_in // null)}],
-      speakers: [$speakers[] | {id: .name, host, current: (.name == $sonos_id)}],
+      speakers: [$speakers[] | {id: .name, kind, host, current: (.name == $sonos_id)}],
       scenes: ($scenes | split("\n") | map(select(. != "") | split("\t") | {name: .[0], description: (.[1] // "")}))
-    }'
+    } | .sonos = .speaker'
 }
 
 # Videos under BEAM_VIDEO_DIRS, newest first, as JSON rows for the bar widget.
@@ -659,7 +713,7 @@ run_scene() {
       read -ra args <<<"$line"
     fi
     case "${args[0]}" in
-      -t|--tv|--tv=*|-s|--sonos|--sonos=*) "$0" "${args[@]}" ;;  # another TV or speaker: its own run
+      -t|--tv|--tv=*|-s|--speaker|--speaker=*|--sonos|--sonos=*) "$0" "${args[@]}" ;;  # another TV or speaker: its own run
       *) main "${args[@]}" ;;
     esac
   done <"$file"
@@ -764,17 +818,23 @@ devmode() {
 # Beam's own Sonos client (stdlib UPnP): sonos_cmd volume|relative_volume|mute|playback|status ...
 sonos_cmd() { "$PYTHON" -B "$SHARE/sonos.py" "$SONOS" "$@"; }
 
-# For `beam sonos`: the chosen or linked speaker, else the only one there is
-require_sonos() {
+# The chosen or linked speaker, else the only one there is. `beam sonos` needs a Sonos.
+require_speaker() {
   if [[ -z $SONOS ]]; then
     local spk
     spk="$("${SETTINGS[@]}" speakers --json)"
     case "$(jq length <<<"$spk")" in
-      0) die "no Sonos speaker set up (beam setup finds them)" ;;
-      1) SONOS="$(jq -r '.[0].host' <<<"$spk")" ;;
-      *) die "which speaker? beam -s <name> sonos ... ($(jq -r 'map(.name) | join(", ")' <<<"$spk"))" ;;
+      0) die "no speaker set up (beam setup finds them)" ;;
+      1) SONOS="$(jq -r '.[0].host' <<<"$spk")" SPEAKER_KIND="$(jq -r '.[0].kind' <<<"$spk")"
+         read -ra SPEAKER_OPTS <<<"$(jq -r '.[0] | [to_entries[] | select(.key == "zone" or .key == "pid" or .key == "port")
+                                        | "\(.key)=\(.value)"] | join(" ")' <<<"$spk")" ;;
+      *) die "which speaker? beam -s <name> ... ($(jq -r 'map(.name) | join(", ")' <<<"$spk"))" ;;
     esac
   fi
+}
+require_sonos() {
+  require_speaker
+  [[ $SPEAKER_KIND == sonos ]] || die "${BEAM_SONOS_NAME:-$SONOS} is a $SPEAKER_KIND speaker, not a Sonos; beam vol and beam mute work on it"
 }
 
 main() {
@@ -787,7 +847,7 @@ main() {
     tvs|speakers|scenes) list_setup "$cmd" "$@" ;;
     use)      [[ $# -eq 1 ]] || die "usage: beam use <tv>   (see: beam tvs)"
               echo "commands now go to $("${SETTINGS[@]}" use "$1")" ;;
-    link)     [[ $# -eq 1 ]] || die "usage: beam link <sonos|none>   (see: beam speakers)"
+    link)     [[ $# -eq 1 ]] || die "usage: beam link <speaker|none>   (see: beam speakers)"
               [[ -n $BEAM_TV ]] || die "no TV set up yet; run: beam setup"
               "${SETTINGS[@]}" link "$BEAM_TV" "$1" ;;
     forget)   [[ $# -eq 1 ]] || die "usage: beam forget <tv>"
@@ -795,10 +855,15 @@ main() {
     status)  [[ ${1:-} == --json ]] && { status_json; return; }
              "$TV" status || true
              "$PYTHON" -B "$SHARE/sleep.py" status | sed -n "s/^$BEAM_TV turns off in /sleep:   off in /p" || true
-             if [[ -n $SONOS ]]; then
+             if [[ -n $SONOS && $SPEAKER_KIND == sonos ]]; then
                spk="$(sonos_cmd status 2>/dev/null || true)"
                printf 'sonos:   volume %s, %s\n' "$(sed -n 's/^volume //p' <<<"$spk" | grep . || echo '?')" \
                  "$(sed -n 's/^playback //p' <<<"$spk" | grep . || echo '?')"
+             elif [[ -n $SONOS && $SPEAKER_KIND != sonos ]]; then
+               local st
+               st="$(speaker status 2>/dev/null)" || st='{}'
+               printf '%-8s volume %s%s\n' "$SPEAKER_KIND:" "$(jq -r '.volume // "?"' <<<"$st")" \
+                 "$(jq -r 'if .muted then ", muted" else "" end + if (.playback // "") != "" then ", \(.playback)" else "" end' <<<"$st")"
              fi ;;
     tv)      if [[ ${1:-} == off && ${2:-} == @(--in|--in=*|--cancel) ]]; then sleep_timer "${@:2}"
              elif [[ ${1:-} == off && -n $BEAM_TV && $TV != dlna_tv ]]; then
@@ -815,19 +880,18 @@ main() {
                volume|relative_volume|mute|playback) sonos_cmd "$@" ;;
                *) command -v sonos >/dev/null 2>&1 ||
                     die "beam sonos knows volume, relative_volume, mute and playback; for '${1:-}', install soco-cli"
-                  sonos "$SONOS" "$@" ;;
+                  sonos_safe "$SONOS" "$@" ;;
              esac ;;
     vol|volume)
       if [[ -z $SONOS ]]; then "$TV" vol "$@"; return; fi
-      require_sonos
+      require_speaker
       case "${1:-}" in
-        "")   sonos_cmd volume ;;
-        up)   sonos_cmd relative_volume 5 ;;
-        down) sonos_cmd relative_volume -5 ;;
-        *)    sonos_cmd volume "$1" ;;
+        "")      speaker volume ;;
+        up|down) speaker "$1" ;;
+        *)       speaker volume "$1" ;;
       esac ;;
-    mute)    if [[ -z $SONOS ]]; then "$TV" mute; return; fi; require_sonos; sonos_cmd mute on ;;
-    unmute)  if [[ -z $SONOS ]]; then "$TV" unmute; return; fi; require_sonos; sonos_cmd mute off ;;
+    mute)    if [[ -z $SONOS ]]; then "$TV" mute; return; fi; require_speaker; speaker mute on ;;
+    unmute)  if [[ -z $SONOS ]]; then "$TV" unmute; return; fi; require_speaker; speaker mute off ;;
     cast)    cast_cmd "$@" ;;
     seek)    [[ $# -eq 1 ]] || die "usage: beam seek <secs|H:MM:SS>"
              cast seek "$1" ;;

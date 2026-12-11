@@ -29,6 +29,7 @@ BEAM_TV_box="other 192.168.1.40"
 BEAM_TV_kitchen="chromecast 192.168.1.45"
 BEAM_TV_desk="hdmi auto"
 BEAM_SONOS_arc=192.168.1.50
+BEAM_SPEAKER_den="heos 192.168.1.51"
 BEAM_LIBRARY_home="jellyfin http://192.168.1.70:8096 user=u1"
 BEAM_LIBRARY_old=""   # switched off: beam library ignores it, so completion does too
 """
@@ -108,7 +109,8 @@ class Completions(unittest.TestCase):
                 self.assertLessEqual(self.subs[tool], complete(f"{tool} "))
         self.assertEqual(complete("beam -t "), TVS)
         self.assertEqual(complete("beam --tv "), TVS)
-        self.assertEqual(complete("beam link "), {"arc", "none"})
+        self.assertEqual(complete("beam link "), {"arc", "den", "none"})
+        self.assertEqual(complete("beam --speaker "), {"arc", "den"})
         # bash and zsh complete what follows the =; fish completes the whole word
         self.assertEqual({w.rsplit("=", 1)[-1] for w in complete("beam --tv=of")}, {"office"})
         # After the subcommand, -t is the tool's own (lgtv type -t would be text), not a TV
@@ -182,9 +184,10 @@ class Completions(unittest.TestCase):
         # A BEAM_TV or BEAM_SONOS naming something that's gone doesn't hide the rest
         stale = {"BEAM_TV": "removed", "BEAM_SONOS": "missing"}
         self.assertEqual(complete("beam -t ", stale), TVS)
-        got = complete("beam -s arc -t living_room tv ", stale)
-        self.assertIn(ONLY["lg"], got)
-        self.assertNotIn(ONLY["androidtv"], got)
+        for line in ("beam -s arc -t living_room tv ", "beam --speaker den -t living_room tv "):
+            got = complete(line, stale)
+            self.assertIn(ONLY["lg"], got)
+            self.assertNotIn(ONLY["androidtv"], got)
 
     # bash
 

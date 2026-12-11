@@ -31,7 +31,7 @@ jobs:
           cache: false
 
       - name: Shellcheck
-        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator install.sh .local/share/bash-completion/completions/beam
+        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator scripts/distro-check install.sh .local/share/bash-completion/completions/beam
 
       - name: Ruff
         run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/androidtv .local/bin/cast .local/bin/cectv .local/bin/lgtv .local/bin/samsungtv .local/share/beam/ tests/
@@ -55,7 +55,7 @@ jobs:
       - name: Install script round-trip
         run: |
           home=$(mktemp -d)
-          mkdir -p "$home/.config/omarchy"
+          mkdir -p "$home/.config/omarchy/themes"  # an Omarchy home: install.sh adds the menu there
           HOME=$home ./install.sh
           test -L "$home/.local/bin/lgtv" && test -L "$home/.local/share/beam/lggrid.py"
           test -x .local/bin/beam-core  # built, so dlna runs the Go one
@@ -107,6 +107,32 @@ jobs:
               -o "../dist/beam-core-${target%/*}-${target#*/}" ./cmd/beam-core
           done
           ls -l ../dist
+
+  # Mirrors docs/install.md, "Ubuntu, Debian, Fedora": scripts/distro-check runs that
+  # section's own commands, unchanged but for cloning this checkout, as a new user with sudo
+  # in a fresh container, then beam --help, beam doctor (which must find nothing wrong but
+  # the missing TV) and `beam setup` and lgtv against the LG simulator on 127.0.0.1.
+  distros:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:24.04", "debian:stable", "fedora:latest"]
+    container: ${{ matrix.image }}
+    steps:
+      # git before the checkout, so the checkout is a repository the guide's git clone can copy
+      - name: git
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          if command -v apt-get >/dev/null; then apt-get update -qq && apt-get install -y -qq git
+          else dnf install -y -q git; fi
+
+      - uses: actions/checkout@v4
+
+      - name: Install as the guide says, then run Beam
+        run: scripts/distro-check
 
   # The Nix flake: builds the package (which runs the unit tests) and checks
   # every system's outputs evaluate.

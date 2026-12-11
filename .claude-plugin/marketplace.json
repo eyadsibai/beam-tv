@@ -5,7 +5,7 @@
     {
       "name": "beam",
       "source": "./",
-      "description": "Control your TVs and Sonos speakers through Beam, from an AI agent."
+      "description": "Control your TVs and speakers through Beam, from an AI agent."
     }
   ]
 }

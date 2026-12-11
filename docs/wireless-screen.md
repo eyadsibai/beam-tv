@@ -13,21 +13,49 @@ Use an LG or Android TV as a wireless 4K monitor, or mirror your screen on it (L
 
 `beam screen status` (and the bar) always says which one is on: `extra screen TV, streaming` or `mirroring eDP-1, streaming`. Switch at any time with `beam screen mirror` / `beam screen extend`, or the bar's screen row (`x` key); `beam screen off` stops streaming and puts the TV back on what it was showing.
 
-### One-time setup (LG)
+### One-time setup: `beam screen setup`
+
+Run it, and run it again after each step: it checks every piece in order, marks each one ✓ (done) or ✗ (to do), and says exactly what to do next.
+
+```sh
+beam screen setup
+```
+
+1. Linux and Hyprland.
+2. Sunshine installed on the laptop (it gives the install command for your distribution), and Sunshine's own login set.
+3. The TV: an LG or Android TV (`beam -t <tv> screen setup` for another one).
+4. On LG: Developer Mode on, Moonlight installed on the TV, and the [renewal timer](#keeping-lg-developer-mode-alive) on. When the timer is installed but off, it offers to turn it on (`systemctl --user disable --now lgtv-devmode-renew.timer` turns it off again).
+5. On Android TV: Moonlight installed (Beam checks with the TV's [network debugging](using-beam.md#android-tv-network-debugging-adb) on; without it, install *Moonlight Game Streaming* from Google Play).
+6. Paired: if Sunshine doesn't know the TV yet, it offers to pair it (below).
+7. Then it offers a test: the screen on, then off.
+
+It only does a step after you say yes, and only the steps that can be undone: turning the timer on, pairing, the test. Installing Sunshine, Developer Mode and Moonlight on the TV is up to you; the steps are below.
+
+### Pairing from the terminal: `beam screen pair`
+
+`beam screen pair` (which `beam screen setup` runs when the TV isn't paired) opens Moonlight on the TV, the way `beam screen on` does. Pick this computer in Moonlight, and it shows a PIN; type it where Beam asks, *type the PIN shown on the TV*, and Beam gives it to Sunshine. No browser and no certificate warning.
+
+Sunshine wants its login for that: the username and password you made for its web page, <https://localhost:47990>. Beam asks for them each time it pairs and doesn't keep them: Sunshine stores only a salted hash, and Beam never changes a login you have. When Sunshine has no login yet, Beam offers to make one (Sunshine's own, for that page too). Beam talks only to Sunshine on this computer (127.0.0.1), checks that it's Sunshine answering by its own certificate before it sends anything, and never puts the PIN or the password on a command line or in a log.
+
+Forgot the login? Stop the screen (`beam screen off`), set a new one with `sunshine --creds <username> <password>`, and pair again. `beam screen pair --web` opens Sunshine's own page instead, to pair there.
+
+### By hand (LG)
+
+What `beam screen setup` walks you through, step by step:
 
 1. **Sunshine on the laptop.** On Omarchy: `sudo pacman -S sunshine`. Elsewhere, see [Sunshine's install guide](https://docs.lizardbyte.dev/projects/sunshine/). If you already run Sunshine as a user service, `beam screen` stops it while it streams and `beam screen off` starts it again.
 2. **Developer Mode on the TV.** Install *Developer Mode* from the LG Content Store, sign in with a free [LG developer account](https://webostv.developer.lge.com/), turn it on, and let the TV restart.
 3. **Moonlight on the TV.** Install it from the [Homebrew Channel](https://repo.webosbrew.org/apps/com.limelight.webos/), or with webOS Dev Manager (`beam devmode gui` opens it).
-4. **Pair once.** Run `beam screen on`. Moonlight shows a PIN on the TV; open <https://localhost:47990> on the laptop, accept its self-signed certificate, and enter the PIN under *PIN*. From then on, `beam screen on` opens Moonlight straight into the stream, with nothing to click on the TV.
+4. **Pair once.** Run `beam screen pair`, pick this computer in Moonlight on the TV, and type the PIN it shows. (Or by hand: run `beam screen on`; Moonlight shows a PIN on the TV; open <https://localhost:47990> on the laptop, accept its self-signed certificate, and enter the PIN under *PIN*.) From then on, `beam screen on` opens Moonlight straight into the stream, with nothing to click on the TV.
 5. **Keep Developer Mode alive** with the timer below; otherwise Moonlight disappears after 1000 hours.
 
-### Android TV
+### By hand (Android TV)
 
 No developer mode is needed: Moonlight is in Google Play.
 
 1. **Sunshine on the laptop**, as for LG above.
 2. **Moonlight on the TV**: install *Moonlight Game Streaming* from Google Play on the TV.
-3. **Pair once.** Run `beam screen on`. Beam opens Moonlight on the TV; pick this computer there, and Moonlight shows a PIN: open <https://localhost:47990> on the laptop, accept its self-signed certificate, and enter the PIN under *PIN*.
+3. **Pair once.** Run `beam screen pair`. Beam opens Moonlight on the TV; pick this computer there, and type the PIN Moonlight shows. (Or by hand: open <https://localhost:47990> on the laptop, accept its self-signed certificate, and enter the PIN under *PIN*.)
 
 After that, `beam screen on` opens Moonlight and you pick this computer and *Desktop* on the TV. With the TV's [network debugging](using-beam.md#android-tv-network-debugging-adb) on, it goes straight into the stream, with nothing to pick: Beam opens Moonlight's shortcut to this computer's Desktop over ADB. `beam screen off` closes Moonlight (with network debugging) and puts back the app the TV showed before, or the home screen.
 

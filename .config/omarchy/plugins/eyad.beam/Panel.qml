@@ -7,9 +7,9 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// Bar icon + popup for the living room: TV power, Sonos volume and the way into
+// Bar icon + popup for the living room: TV power, speaker volume and the way into
 // the remote, which holds the rest. Click opens the panel, scroll changes the
-// Sonos volume, middle-click mutes it, right-click refreshes.
+// speaker's volume, middle-click mutes it, right-click refreshes.
 Panel {
   id: root
   moduleName: "eyad.beam"
@@ -310,11 +310,11 @@ Panel {
             onActivated: root.runSetup()
           }
 
-          // The Sonos when one is set up (MEDIA_SONOS), else the TV's own speakers.
+          // The speaker when one is set up (Sonos, HEOS or MusicCast), else the TV's own.
           PanelSectionHeader {
             visible: !media.missingCli && !media.needsSetup
             text: !media.hasSonos ? strings.t("panel.tvVolume")
-                : media.sonosReachable && media.sonos.playback ? "SONOS · " + String(media.sonos.playback).replace("_", " ") : "SONOS"
+                : media.sonosReachable && media.sonos.playback ? media.speakerBrand.toUpperCase() + " · " + String(media.sonos.playback).replace("_", " ") : media.speakerBrand.toUpperCase()
             foreground: root.foreground
             fontFamily: root.fontFamily
           }

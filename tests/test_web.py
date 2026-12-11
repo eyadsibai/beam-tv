@@ -152,10 +152,11 @@ class ActionTests(unittest.TestCase):
             beam.act("use", {"tv": "living_room"})
 
     def test_commands_follow_the_current_tv_unless_pinned(self):
-        with mock.patch.dict(os.environ, {"BEAM_TV": "living_room", "BEAM_TV_HOST": "10.0.0.2"}):
+        with mock.patch.dict(os.environ, {"BEAM_TV": "living_room", "BEAM_TV_HOST": "10.0.0.2",
+                                          "BEAM_SPEAKER": "den", "BEAM_SPEAKER_KIND": "heos"}):
             env = web.Beam(run=self.run).env
-        self.assertNotIn("BEAM_TV", env)
-        self.assertNotIn("BEAM_TV_HOST", env)
+        for name in ("BEAM_TV", "BEAM_TV_HOST", "BEAM_SPEAKER", "BEAM_SPEAKER_KIND"):
+            self.assertNotIn(name, env)
 
     def test_keys_and_text_go_through_the_pipe_on_lg(self):
         proc = mock.Mock()

@@ -23,7 +23,7 @@ Packages:
 - **Required:** `python3` ≥ 3.11, [`uv`](https://docs.astral.sh/uv/) and `jq`. Beam fetches its few Python libraries itself the first time it needs them, at the versions locked in the repo (the `.lock` file beside each tool), so there is nothing to `pip install`
 - **Casting:** `ffmpeg`, and `yt-dlp` for web links and YouTube search
 - **Building from source:** [Go](https://go.dev/dl/) 1.24 or newer, optional. `install.sh` uses it to build `beam-core`, the faster Go version of `dlna`; without Go (and no `beam-core` built before), `dlna` runs its Python version. The packages (Homebrew, the AUR, Nix) build it for you
-- **Optional:** `avahi` (finds an LG TV by itself; macOS does this with Bonjour), `sunshine` and Moonlight (for `beam screen`), `ufw` (only if you run a firewall; see `beam firewall`), `libcec` (`cec-client`, for [a TV over HDMI-CEC](#a-tv-over-hdmi-cec), Linux only), `adb` (an Android TV's [network debugging](using-beam.md#android-tv-network-debugging-adb), from Android's platform-tools: `sudo pacman -S android-tools` on Arch, `brew install android-platform-tools` on a Mac, `nix profile install nixpkgs#android-tools`, `sudo apt install adb` on Debian and Ubuntu). A Sonos needs nothing extra: Beam speaks to it itself
+- **Optional:** `avahi` (finds an LG TV by itself; macOS does this with Bonjour), `sunshine` and Moonlight (for `beam screen`), `ufw` (only if you run a firewall; see `beam firewall`), `libcec` (`cec-client`, for [a TV over HDMI-CEC](#a-tv-over-hdmi-cec), Linux only), `adb` (an Android TV's [network debugging](using-beam.md#android-tv-network-debugging-adb), from Android's platform-tools: `sudo pacman -S android-tools` on Arch, `brew install android-platform-tools` on a Mac, `nix profile install nixpkgs#android-tools`, `sudo apt install adb` on Debian and Ubuntu). A Sonos, a Denon/Marantz (HEOS) or a Yamaha MusicCast speaker needs nothing extra: Beam speaks to it itself
 
 The Homebrew formula, the AUR package and the Nix flake install the same required programs. What each one is for:
 
@@ -64,6 +64,57 @@ brew install bash python uv jq ffmpeg yt-dlp go
 ```
 
 On a Mac, however you install, the first time Beam casts a video, macOS asks whether `python3` may accept incoming connections: allow it, or the TV can't fetch the file.
+
+## Ubuntu, Debian, Fedora
+
+There's no `.deb` or `.rpm` yet ([#105](https://github.com/eyadsibai/beam-tv/issues/105)). Three routes work today:
+
+- **[Nix](../README.md#with-nix)**: `nix profile install github:eyadsibai/beam-tv` brings everything, casting included. Install Nix first with [its installer](https://nixos.org/download/), and turn on flakes ([Determinate's installer](https://determinate.systems/nix-installer/) does that for you).
+- **[Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux)**: `brew install eyadsibai/tap/beam-tv` brings everything too, as on a Mac.
+- **From source, with `install.sh`**: below. Your distribution's packages, plus two things its archive doesn't have at a usable version: [`uv`](https://docs.astral.sh/uv/) (not in Ubuntu's or Debian's archive) and a current [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) (apt's falls behind YouTube's changes). Both install into `~/.local/bin`, for you alone, and update with `uv self update` and `uv tool upgrade yt-dlp`.
+
+CI runs the two blocks below, as they are, in fresh `ubuntu:24.04`, `debian:stable` and `fedora:latest` containers on every change (`scripts/distro-check`).
+
+**Ubuntu 24.04 or newer, Debian 12 or newer:**
+
+<!-- distro-check: apt -->
+```sh
+sudo apt update
+sudo apt install git curl ca-certificates python3 jq ffmpeg iproute2
+curl -LsSf https://astral.sh/uv/install.sh | sh     # uv, into ~/.local/bin
+. ~/.local/bin/env                                  # puts ~/.local/bin on PATH (or open a new terminal)
+uv tool install 'yt-dlp[default]'                   # a current yt-dlp; apt's is too old for YouTube
+git clone https://github.com/eyadsibai/beam-tv.git ~/dev/beam-tv
+~/dev/beam-tv/install.sh
+beam setup
+```
+
+On Ubuntu 22.04 and Debian 11, `python3` is older than the 3.11 Beam needs: use Nix or Homebrew there. If you'd rather not pipe a script into `sh`, install uv with pipx instead: in place of the `curl` and `. ~/.local/bin/env` lines, run `sudo apt install pipx`, `pipx install uv` and `export PATH="$HOME/.local/bin:$PATH"` (pipx puts uv in the same folder, and updates it with `pipx upgrade uv` rather than `uv self update`).
+
+**Fedora:**
+
+<!-- distro-check: dnf -->
+```sh
+sudo dnf install git python3 jq uv ffmpeg-free iproute
+uv tool install 'yt-dlp[default]'                   # a current yt-dlp, into ~/.local/bin
+git clone https://github.com/eyadsibai/beam-tv.git ~/dev/beam-tv
+~/dev/beam-tv/install.sh
+beam setup
+```
+
+Fedora's own `ffmpeg-free` leaves out some patent-encumbered codecs, HEVC (H.265) among them, so some files won't cast. For the full ffmpeg, turn on [RPM Fusion](https://rpmfusion.org/Configuration) and swap it in:
+
+```sh
+sudo dnf install https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm
+sudo dnf swap ffmpeg-free ffmpeg --allowerasing
+```
+
+Either way:
+
+- **`~/.local/bin` on your `PATH`.** `install.sh` links the commands there. Fedora's, Ubuntu's and Debian's default shell setup add it once the folder exists, so open a new terminal after the first install; the uv installer also adds it to your shell's startup file.
+- **YouTube** also wants a JavaScript runtime for yt-dlp: [Deno](https://docs.deno.com/runtime/getting_started/installation/) (`curl -fsSL https://deno.land/install.sh | sh`). Without it, a YouTube link may cast in a lower quality or not at all; other sites and your own files don't need it.
+- **Without Omarchy, `install.sh`** links the commands and their tab completion for bash, zsh and fish. It also copies the Omarchy bar plugin into `~/.config/omarchy/plugins`, which nothing reads unless you run Omarchy, and leaves out the Omarchy menu and the bar restart when Omarchy isn't there. Nothing it installs needs Hyprland; only `beam screen` (`tv-screen`) does, with Sunshine.
+- **Optional extras** from the [table above](#what-each-program-is-for): on Ubuntu and Debian, `sudo apt install avahi-utils adb cec-utils mpv qrencode`; on Fedora, `sudo dnf install avahi-tools android-tools libcec mpv qrencode`.
 
 ## A TV over HDMI-CEC
 

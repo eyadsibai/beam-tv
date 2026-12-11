@@ -16,7 +16,11 @@
 #   tv-screen headless [on|off|toggle] [--mode WxH@Hz] [--pos POS] [--scale S]
 #                              just add/remove the Hyprland virtual monitor `TV` without Sunshine
 #   tv-screen status [--json]  current state: off, extend or mirror, and whether Moonlight is connected
-#   tv-screen pair             open Sunshine's pairing UI (https://localhost:47990)
+#   tv-screen setup            the one-time setup, guided: checks each piece (Sunshine, the TV,
+#                              Moonlight, LG's Developer Mode, the pairing), says what to do next,
+#                              and does the safe steps after a yes; run it again any time
+#   tv-screen pair [--web]     pair Moonlight on the TV: Beam opens it, you type the PIN the TV
+#                              shows, and Beam gives it to Sunshine (--web: Sunshine's own page)
 #
 # Defaults (override in ~/.config/beam/config or the environment):
 #   TV_SCREEN_MODE=3840x2160@60   TV_SCREEN_POS=auto-right   TV_SCREEN_SCALE=2
@@ -27,7 +31,8 @@ set -euo pipefail
 BEAM_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/beam"
 CONF="$BEAM_DIR/config"
 LEARNED="${XDG_STATE_HOME:-$HOME/.local/state}/beam/learned"
-SETTINGS=(python3 -B "$(dirname "$(readlink -f "$0")")/../share/beam/tvcommon.py")
+SHARE="$(dirname "$(readlink -f "$0")")/../share/beam"
+SETTINGS=(python3 -B "$SHARE/tvcommon.py")
 env_tv="${BEAM_TV:-}"
 env_smode="${TV_SCREEN_MODE:-}" env_spos="${TV_SCREEN_POS:-}" env_sscale="${TV_SCREEN_SCALE:-}"
 env_saudio="${TV_SCREEN_AUDIO:-}" env_slayout="${TV_SCREEN_LAYOUT:-}"
@@ -439,11 +444,11 @@ open_android_moonlight() {
   if [[ -n $uuid ]]; then host=("$uuid" "$(stream_app_id)"); fi
   if ! out="$(androidtv moonlight "${host[@]}" 2>&1)"; then
     echo "${out##*$'\n'}"
-    echo "Install Moonlight on the TV from Google Play (Moonlight Game Streaming), then pair once at https://localhost:47990"
+    echo "Install Moonlight on the TV from Google Play (Moonlight Game Streaming), then pair once: beam screen pair"
     return 2
   fi
   [[ $out == *"into the stream"* ]] && return 0
-  echo "Moonlight opened on the TV: pick this computer, then Desktop (the first time, pair at https://localhost:47990)."
+  echo "Moonlight opened on the TV: pick this computer, then Desktop (the first time: beam screen pair)."
   echo "With network debugging (beam tv adb setup) it goes straight into the stream."
   return 1
 }
@@ -477,12 +482,12 @@ launch_tv_moonlight() {
     fi
     wait_sunshine_ready
     if ! lgtv app "$MOONLIGHT_APP" "${params[@]}" >/dev/null 2>&1; then
-      echo "Install Moonlight on the TV with 'beam devmode gui', then pair once at https://localhost:47990"
+      echo "Install Moonlight on the TV with 'beam devmode gui', then pair once: beam screen pair (beam screen setup checks it all)"
       return 0
     fi
   fi
   if [[ -z $uuid ]]; then
-    echo "Moonlight opened on the TV; pair it once at https://localhost:47990 and it will connect by itself after that"
+    echo "Moonlight opened on the TV; pair it once (beam screen pair) and it will connect by itself after that"
     return 0
   fi
   local i
@@ -700,7 +705,18 @@ cmd_status() {
   fi
 }
 
+# The guided setup and pairing from the terminal, in screensetup.py
+cmd_setup() {
+  [[ $# -eq 0 ]] || die "usage: tv-screen setup"
+  exec python3 -B "$SHARE/screensetup.py" setup
+}
+
 cmd_pair() {
+  case "${1:-}" in
+    "") exec python3 -B "$SHARE/screensetup.py" pair ;;
+    --web) ;;
+    *) die "usage: tv-screen pair [--web]" ;;
+  esac
   ensure_hypr_env
   xdg-open "https://localhost:47990" >/dev/null 2>&1 &
   echo "opened https://localhost:47990 (accept the self-signed certificate to pair Moonlight)"
@@ -719,7 +735,8 @@ main() {
     audio)    cmd_audio "$@" ;;
     headless) cmd_headless "$@" ;;
     status)   cmd_status "$@" ;;
-    pair)     cmd_pair ;;
+    setup)    cmd_setup "$@" ;;
+    pair)     cmd_pair "$@" ;;
     --audio|--no-audio|--mode|--pos|--scale|--extend|--mirror) cmd_on "$cmd" "$@" ;;
     *) die "unknown command '$cmd' (see: tv-screen --help)" ;;
   esac

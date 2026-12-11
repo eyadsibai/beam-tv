@@ -2,7 +2,7 @@
 # Formula/beam-tv.rb) is this file with the release's url and sha256 filled in;
 # .github/workflows/release.yml does that for each tag.
 class BeamTv < Formula
-  desc "Control LG, Samsung, Android/Google and DLNA TVs and Sonos speakers"
+  desc "Control LG, Samsung, Android/Google and DLNA TVs and network speakers"
   homepage "https://github.com/eyadsibai/beam-tv"
   url "https://github.com/eyadsibai/beam-tv/archive/refs/tags/v0.0.0.tar.gz"
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
@@ -62,7 +62,7 @@ class BeamTv < Formula
 
   def caveats
     <<~EOS
-      Find and pair your TVs and Sonos speakers:
+      Find and pair your TVs and speakers:
         beam setup
 
       The first time cast serves a video, macOS asks whether python3 may accept
