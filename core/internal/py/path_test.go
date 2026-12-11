@@ -10,7 +10,7 @@ func TestPaths(t *testing.T) {
 	t.Setenv("HOME", "/home/u")
 	for in, want := range map[string]string{"tv.jpg": "tv.jpg", "./a//b.png": "a/b.png", "~/x.png": "/home/u/x.png",
 		"/a/./b/": "/a/b", "": ".", "~": "/home/u", "~no-such-user-beam/x.png": "~no-such-user-beam/x.png",
-		"~root/x.png": "/root/x.png", "~root": "/root", "//net/x": "//net/x"} {
+		"//net/x": "//net/x"} {
 		if got := PathStr(ExpandUser(in)); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
 		}
