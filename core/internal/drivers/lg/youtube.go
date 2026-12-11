@@ -49,7 +49,10 @@ type httpStatusError struct {
 func (e httpStatusError) Error() string { return fmt.Sprintf("HTTP Error %d: %s", e.code, e.reason) }
 
 // urlError is how urllib says a request didn't get through: "<urlopen error ...>".
-type urlError struct{ reason string }
+type urlError struct {
+	reason        string
+	headerTimeout bool // no answer in time once connected: Python's bare TimeoutError from getresponse()
+}
 
 func (e urlError) Error() string { return "<urlopen error " + e.reason + ">" }
 
@@ -93,9 +96,9 @@ func pyURLError(err error) error {
 		return he
 	}
 	if s, ok := py.OSError(err); ok {
-		return urlError{s}
+		return urlError{reason: s}
 	}
-	return urlError{err.Error()}
+	return urlError{reason: err.Error()}
 }
 
 // openURL is urllib.request.urlopen: GET, or POST data. A response that isn't 2xx is an
@@ -108,7 +111,7 @@ func openURL(rawURL string, data []byte, headers map[string]string, timeout time
 	}
 	req, err := http.NewRequest(method, rawURL, body)
 	if err != nil {
-		return nil, urlError{err.Error()}
+		return nil, urlError{reason: err.Error()}
 	}
 	req.Header.Set("User-Agent", "Python-urllib/3")
 	if data != nil {
@@ -119,6 +122,10 @@ func openURL(rawURL string, data []byte, headers map[string]string, timeout time
 	}
 	resp, err := client(timeout).Do(req)
 	if err != nil {
+		var op *net.OpError
+		if ws.IsTimeout(err) && !(errors.As(err, &op) && op.Op == "dial") {
+			return nil, urlError{reason: "timed out", headerTimeout: true}
+		}
 		return nil, pyURLError(err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -375,7 +382,7 @@ func streamEvents(q []kv, aid int, timeout time.Duration, each func(loungeEvent)
 	u := lounge + "/bc/bind?" + urlencode(with(q, kv{"RID", "rpc"}, kv{"AID", fmt.Sprint(aid)}, kv{"CI", "0"}, kv{"TYPE", "xmlhttp"}))
 	resp, err := openURL(u, nil, nil, timeout)
 	if err != nil {
-		if ws.IsTimeout(err) { // no headers in time: Python's TimeoutError, listen again
+		if ue, ok := err.(urlError); ok && ue.headerTimeout { // Python's TimeoutError: listen again
 			return true, nil
 		}
 		return false, err
@@ -701,6 +708,9 @@ func peekForeground(host string, wait time.Duration) string {
 			result <- ""
 			return
 		}
+		// at the deadline the connection goes, wherever this is (register can wait 120 s)
+		stop := time.AfterFunc(time.Until(deadline), tv.ws.Abort)
+		defer stop.Stop()
 		fg := ""
 		if !time.Now().After(deadline) && tv.register(true) == nil && !time.Now().After(deadline) {
 			if app, err := foregroundApp(tv); err == nil {

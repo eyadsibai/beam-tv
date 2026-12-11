@@ -66,6 +66,8 @@ class BeamHome(lg.Home):
         shutil.copy2(lg.ROOT / ".local" / "bin" / "beam", self.beam_path)
         if GO:
             (install / "bin" / "beam-core").symlink_to(harness.core())
+            # beam doesn't run a beam-core older than itself: this one may be older than the checkout
+            os.utime(self.beam_path, (0, 0))
         for tool in TOOLS:
             found = shutil.which(tool)
             if found and not (self.bin / tool).exists():

@@ -3,12 +3,14 @@ package lg
 import (
 	"bytes"
 	"encoding/json"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/wol"
@@ -189,5 +191,26 @@ func TestPipeSaysAtOnceTheTVIsOff(t *testing.T) {
 	sayIfOff(&out, tvConf{})
 	if want := "{\"power\": \"off\"}\n{\"power\": \"off\"}\n"; out.String() != want {
 		t.Errorf("%q, want %q", out.String(), want)
+	}
+}
+
+// A server that takes the connection and doesn't answer in time is Python's bare
+// TimeoutError (listen again), not a URLError.
+func TestOpenURLHeaderTimeout(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		c, err := ln.Accept()
+		if err == nil {
+			time.Sleep(2 * time.Second)
+			c.Close()
+		}
+	}()
+	_, err = openURL("http://"+ln.Addr().String()+"/", nil, nil, 200*time.Millisecond)
+	if ue, ok := err.(urlError); !ok || !ue.headerTimeout {
+		t.Errorf("err = %#v", err)
 	}
 }
