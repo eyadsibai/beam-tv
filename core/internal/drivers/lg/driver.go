@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"time"
 
@@ -36,6 +37,9 @@ func (d *Driver) Info() device.Info { return d.info }
 // Wake sends the Wake-on-LAN packet saved for the TV: a TV that's off doesn't answer
 // SSAP, so turning it on needs no session.
 func (d *Driver) Wake(ctx context.Context) (string, error) { return d.conf.wake() }
+
+// Off says the TV set up (or LGTV_HOST) doesn't take a connection within 0.7 s.
+func (d *Driver) Off(ctx context.Context) bool { return d.conf.off() }
 
 // Connect finds the TV, connects and pairs (PairIfNeeded may prompt on the TV).
 func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Session, error) {
@@ -80,6 +84,10 @@ func typed(err error) error {
 		return device.Wrap(device.ErrNoAnswer, "the TV didn't answer", err)
 	case errors.As(err, &lost):
 		return device.Wrap(device.ErrUnreachable, "lost the connection to the TV", err)
+	}
+	var gone errTVGone
+	if errors.As(err, &gone) {
+		return device.Wrap(device.ErrUnreachable, gone.Error(), err)
 	}
 	return err
 }
@@ -268,6 +276,16 @@ func (s *session) Inputs(ctx context.Context) ([]device.Input, error) {
 func (s *session) SetInput(ctx context.Context, in device.Input) error {
 	_, err := s.call("ssap://tv/switchInput", map[string]any{"inputId": in.ID})
 	return err
+}
+
+// Pipe is beam pipe on this connection (pipe.go): the bar's live connection.
+func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) error {
+	return typed(runPipe(ctx, s.tv, in, out))
+}
+
+// Remote is beam remote on this connection (remote.go): the remote in a terminal.
+func (s *session) Remote(ctx context.Context, term *os.File, out io.Writer) error {
+	return typed(runRemote(ctx, s.tv, term, out))
 }
 
 // Close ends the connection.

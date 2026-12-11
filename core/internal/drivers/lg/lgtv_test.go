@@ -177,20 +177,19 @@ func TestPaths(t *testing.T) {
 	}
 }
 
-// pipe says {"power": "off"} first when the TV doesn't take a connection, and nothing
-// when there's no TV to ask.
-func TestPipeSaysAtOnceTheTVIsOff(t *testing.T) {
+// The TV is known to be off when it doesn't take a connection, and not when there's no
+// TV to ask (pipe then says nothing of its power before it connects).
+func TestOffWhenTheTVDoesntAnswer(t *testing.T) {
 	t.Setenv("LGTV_HOST", "")
-	var out strings.Builder
-	sayIfOff(&out, tvConf{})
-	if out.String() != "" {
-		t.Errorf("no TV: %q", out.String())
+	if (tvConf{}).off() {
+		t.Error("no TV is off")
 	}
-	sayIfOff(&out, tvConf{"living", "127.77.77.77", ""}) // nothing listens there
+	if !(tvConf{"living", "127.77.77.77", ""}).off() { // nothing listens there
+		t.Error("the TV set up doesn't answer")
+	}
 	t.Setenv("LGTV_HOST", "127.77.77.78")
-	sayIfOff(&out, tvConf{})
-	if want := "{\"power\": \"off\"}\n{\"power\": \"off\"}\n"; out.String() != want {
-		t.Errorf("%q, want %q", out.String(), want)
+	if !(tvConf{}).off() {
+		t.Error("LGTV_HOST doesn't answer")
 	}
 }
 

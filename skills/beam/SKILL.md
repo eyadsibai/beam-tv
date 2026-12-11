@@ -87,7 +87,7 @@ These change more than the TV in front of the user, need a person, or can't be u
 
 ## Don't run these
 
-They open a window or a terminal UI, or never return, so they're for the user, not you: `beam tv remote`, `beam tv pipe`, `beam gui`, `beam mpris`, `beam tv peek`, `cast watch`, `beam devmode gui`, and `beam web`, which serves a remote to the whole network until stopped. If the user wants a remote on their phone, tell them to run `beam web` and open the link it prints. If the link leaked, tell them to run `beam web --new-token`: it signs every phone out, even from a `beam web` that's already running, and prints the new link. To send pages from their browser to the TV, point them to the Send to TV extension (`extension/` in the repo; it pairs with the link `beam web` prints).
+They open a window or a terminal UI, or never return, so they're for the user, not you: `beam remote` (or `beam tv remote`), `beam pipe` (or `beam tv pipe`), `beam gui`, `beam mpris`, `beam tv peek`, `cast watch`, `beam devmode gui`, and `beam web`, which serves a remote to the whole network until stopped. If the user wants a remote on their phone, tell them to run `beam web` and open the link it prints. If the link leaked, tell them to run `beam web --new-token`: it signs every phone out, even from a `beam web` that's already running, and prints the new link. To send pages from their browser to the TV, point them to the Send to TV extension (`extension/` in the repo; it pairs with the link `beam web` prints).
 
 ## Good to know
 

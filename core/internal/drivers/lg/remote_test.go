@@ -1,0 +1,165 @@
+package lg
+
+import (
+	"context"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/ws/wstest"
+)
+
+// What a terminal sends doesn't keep to one key a read: keys come several to a read, and
+// a sequence can be cut between two.
+func TestSplitKeys(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		more bool
+		keys []string
+		rest string
+	}{
+		{"\x1b[A\x1b[A", true, []string{"\x1b[A", "\x1b[A"}, ""},
+		{"q", true, []string{"q"}, ""},
+		{"h\x1b[B+", true, []string{"h", "\x1b[B", "+"}, ""},
+		{"\x1b", true, nil, "\x1b"},                    // maybe an arrow's start: wait
+		{"\x1b", false, []string{"\x1b"}, ""},          // nothing came: the Escape key
+		{"\x1b[", true, nil, "\x1b["},                  // cut after the bracket
+		{"\x1b[1;2", true, nil, "\x1b[1;2"},            // and in a Shift+arrow
+		{"\x1b[1;2C", true, []string{"\x1b[1;2C"}, ""}, // Shift+arrow
+		{"\x1b[5~\x1b[6~", true, []string{"\x1b[5~", "\x1b[6~"}, ""},
+		{"\x1bOA", true, []string{"\x1b[A"}, ""},   // an arrow in application mode
+		{"\x1bc", true, []string{"\x1b", "c"}, ""}, // Escape, then c
+		{"\x1b\x1b[D", true, []string{"\x1b", "\x1b[D"}, ""},
+		{"\x1b[\x03", true, []string{"\x1b", "[", "\x03"}, ""},
+		{"héllo", true, []string{"h", "é", "l", "l", "o"}, ""},
+		{"h\xc3", true, []string{"h"}, "\xc3"},   // a character cut in two
+		{"h\xc3", false, []string{"h"}, ""},      // and never finished: dropped
+		{"a\xffb", true, []string{"a", "b"}, ""}, // not UTF-8: dropped
+		{"\r\x7f\t", true, []string{"\r", "\x7f", "\t"}, ""},
+	} {
+		keys, rest := splitKeys([]byte(c.in), c.more)
+		if !reflect.DeepEqual(keys, c.keys) || string(rest) != c.rest {
+			t.Errorf("splitKeys(%q, %v) = %q %q, want %q %q", c.in, c.more, keys, rest, c.keys, c.rest)
+		}
+	}
+	// what's left joins what comes next
+	keys, rest := splitKeys([]byte("\x1b[1;2"), true)
+	keys2, _ := splitKeys(append(rest, "A"...), true)
+	if len(keys) != 0 || !reflect.DeepEqual(keys2, []string{"\x1b[1;2A"}) {
+		t.Errorf("a sequence over two reads: %q then %q", keys, keys2)
+	}
+}
+
+// fakeRemote is a remote whose pointer socket and SSAP connection are test servers: the
+// keys' effects are what they receive.
+func fakeRemote(t *testing.T) (r *remote, pointer, ssap *wstest.Server) {
+	t.Helper()
+	pointer = wstest.New(t, func(c *wstest.Conn, text string) {})
+	ssap = wstest.New(t, func(c *wstest.Conn, text string) {})
+	dial := func(s *wstest.Server) *ws.Conn {
+		c, err := ws.Dial(context.Background(), s.WSURL())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(c.Abort)
+		return c
+	}
+	var out strings.Builder
+	return &remote{tv: &TV{ws: dial(ssap)}, sock: dial(pointer), out: &out}, pointer, ssap
+}
+
+func waitFor(t *testing.T, s *wstest.Server, n int) []string {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if m := s.Messages(); len(m) >= n {
+			return m
+		}
+	}
+	t.Fatalf("got %q, want %d messages", s.Messages(), n)
+	return nil
+}
+
+func TestRemoteKeys(t *testing.T) {
+	r, pointer, _ := fakeRemote(t)
+	// two arrows in one read are two presses; c starts mouse mode, whose moves in a row
+	// go as one; Escape goes back to remote keys
+	keys, _ := splitKeys([]byte("\x1b[A\x1b[Ac\x1b[C\x1b[1;2B\r\x1b"), false)
+	if quit, err := r.keys(keys); quit || err != nil {
+		t.Fatal(quit, err)
+	}
+	want := []string{"type:button\nname:UP\n\n", "type:button\nname:UP\n\n",
+		"type:move\ndx:0\ndy:0\ndown:0\n\n", "type:move\ndx:30\ndy:120\ndown:0\n\n", "type:click\n\n"}
+	if got := waitFor(t, pointer, len(want)); !reflect.DeepEqual(got, want) {
+		t.Errorf("pointer socket got %q", got)
+	}
+	if r.mouse {
+		t.Error("Escape didn't end mouse mode")
+	}
+	if quit, _ := r.keys([]string{"m", "q", "h"}); !quit {
+		t.Error("q doesn't quit")
+	}
+	if got := waitFor(t, pointer, len(want)+1); got[len(got)-1] != "type:button\nname:MUTE\n\n" || len(got) != len(want)+1 {
+		t.Errorf("after q: %q", got)
+	}
+}
+
+func TestRemoteTyping(t *testing.T) {
+	r, pointer, ssap := fakeRemote(t)
+	// Tab types; what's typed (or pasted) in a row is one insert, and q is a letter then
+	keys, _ := splitKeys([]byte("\tqué\x1b[B\x7f\r\x1bm"), false)
+	if quit, err := r.keys(keys); quit || err != nil {
+		t.Fatal(quit, err)
+	}
+	got := waitFor(t, ssap, 3)
+	want := []string{`{"id":"rk1","payload":{"replace":0,"text":"qué"},"type":"request","uri":"ssap://com.webos.service.ime/insertText"}`,
+		`{"id":"rk2","payload":{"count":1},"type":"request","uri":"ssap://com.webos.service.ime/deleteCharacters"}`,
+		`{"id":"rk3","type":"request","uri":"ssap://com.webos.service.ime/sendEnterKey"}`}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("TV got %q", got)
+	}
+	// the arrow is a key even while typing; after Escape, m is mute again
+	if got := waitFor(t, pointer, 2); !reflect.DeepEqual(got, []string{"type:button\nname:DOWN\n\n", "type:button\nname:MUTE\n\n"}) {
+		t.Errorf("pointer socket got %q", got)
+	}
+	for _, k := range []string{"\x03", "\x04"} {
+		if quit, _ := r.keys([]string{"\t", k}); !quit {
+			t.Errorf("%q doesn't quit while typing", k)
+		}
+	}
+}
+
+// The terminal's reader stops when asked, with no key pressed, and leaves the input to
+// whoever reads it next.
+func TestTermKeysStopsWhenAsked(t *testing.T) {
+	rd, wr, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rd.Close()
+	defer wr.Close()
+	stop := make(chan struct{})
+	keys, done := termKeys(int(rd.Fd()), stop)
+	wr.Write([]byte("\x1b[A"))
+	select {
+	case b := <-keys:
+		if string(b) != "\x1b[A" {
+			t.Errorf("read %q", b)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("nothing read")
+	}
+	close(stop)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the reader didn't stop")
+	}
+	wr.Write([]byte("q"))
+	buf := make([]byte, 4)
+	if n, _ := rd.Read(buf); string(buf[:n]) != "q" {
+		t.Errorf("after the remote, the next reader got %q", buf[:n])
+	}
+}

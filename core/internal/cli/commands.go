@@ -7,9 +7,11 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/lg"
@@ -222,6 +224,68 @@ func (c *command) mute(ctx context.Context, on bool) int {
 		return 1
 	}
 	return 0
+}
+
+// pipe is beam pipe, the bar's live connection: commands on stdin, one a line, and what
+// changes on the TV on stdout, as JSON lines. A TV that doesn't answer at once is said
+// to be off first ({"power": "off"}), before connecting gives up on it. It exits 0 when
+// stdin ends, 1 when the TV goes away, and 130 on Ctrl-C.
+func (c *command) pipe(ctx context.Context) int {
+	if k, ok := c.drv.(device.Knocker); ok && k.Off(ctx) {
+		fmt.Fprintln(c.stdout, `{"power": "off"}`)
+	}
+	s, ok := c.connect(ctx, c.stderr)
+	if !ok {
+		return 1
+	}
+	defer s.Close()
+	p, ok := s.(device.Piper)
+	if !ok {
+		return c.cantDo("run a pipe")
+	}
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
+	defer stop()
+	return c.ended(ctx, "pipe", p.Pipe(ctx, os.Stdin, c.stdout))
+}
+
+// remote is beam remote, the remote in this terminal. Ctrl-C there is a key (quit);
+// a SIGINT or SIGTERM from elsewhere puts the terminal back and exits 130.
+func (c *command) remote(ctx context.Context) int {
+	s, ok := c.connect(ctx, c.stderr)
+	if !ok {
+		return 1
+	}
+	defer s.Close()
+	r, ok := s.(device.Remoter)
+	if !ok {
+		return c.cantDo("run a remote")
+	}
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return c.ended(ctx, "remote", r.Remote(ctx, os.Stdin, c.stdout))
+}
+
+// ended is the exit code of a command that runs until it's stopped, saying what went
+// wrong: a request the TV refused or didn't answer as "<name> failed: ...".
+func (c *command) ended(ctx context.Context, name string, err error) int {
+	switch {
+	case ctx.Err() != nil:
+		return 130
+	case err == nil:
+		return 0
+	case errors.Is(err, device.ErrRefused) || errors.Is(err, device.ErrNoAnswer):
+		c.failed(name, err)
+	default:
+		c.say(err)
+	}
+	return 1
+}
+
+// cantDo says the TV can't do what was asked, as every driver will: exit 2.
+func (c *command) cantDo(what string) int {
+	info := c.drv.Info()
+	fmt.Fprintf(c.stderr, "beam: the %s (%s) can't %s\n", or(info.Name, "TV"), info.Kind, what)
+	return 2
 }
 
 // ---------- the bash beam's helpers, in .local/share/beam ----------

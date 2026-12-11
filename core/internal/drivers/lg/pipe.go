@@ -2,11 +2,11 @@ package lg
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"math"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,8 +16,8 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
 )
 
-// lgtv pipe: one connection driven from stdin, for the bar widget. Commands come one per
-// line; what changes on the TV goes to stdout as JSON lines.
+// beam pipe (lgtv pipe before it): one connection driven from stdin, for the bar widget.
+// Commands come one per line; what changes on the TV goes to stdout as JSON lines.
 
 // pyInt is int(s) for a pipe argument: an optional sign and digits (Unicode ones too),
 // spaces around, underscores between digits.
@@ -219,13 +219,16 @@ func (p *pipeState) ytFollow(on bool) {
 	p.sayPlaying()
 }
 
-func cmdPipe(tv *TV, args []string) error {
+// runPipe is the pipe on an open connection: commands from in, what changes to out. It
+// returns nil when in ends, ctx.Err() when ctx is done, and the error to say when the TV
+// goes away (errTVGone) or a request fails.
+func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 	sock, err := tv.buttons()
 	if err != nil {
 		return err
 	}
 	defer closeSock(sock)
-	p := &pipeState{out: bufio.NewWriter(os.Stdout), host: tv.host}
+	p := &pipeState{out: bufio.NewWriter(out), host: tv.host}
 	p.yt.rate = 1
 	n := 0
 	var nmu sync.Mutex
@@ -251,12 +254,18 @@ func cmdPipe(tv *TV, args []string) error {
 		return payloadOf(resp), nil
 	}
 	lines := make(chan string)
+	stop := make(chan struct{})
+	defer close(stop)
 	go func() {
-		r := bufio.NewReader(os.Stdin)
+		r := bufio.NewReader(in)
 		for {
 			line, err := r.ReadString('\n')
 			if line != "" {
-				lines <- line
+				select {
+				case lines <- line:
+				case <-stop:
+					return
+				}
 			}
 			if err != nil {
 				close(lines)
@@ -348,6 +357,8 @@ func cmdPipe(tv *TV, args []string) error {
 				break gather
 			case <-time.After(350 * time.Millisecond):
 				break gather
+			case <-ctx.Done():
+				break gather
 			}
 		}
 		// A busy TV can miss a screenshot or lose the highlight for a moment: try what's
@@ -397,6 +408,8 @@ loop:
 				line = l
 			case <-watcherDone:
 				lostTV = true
+				break loop
+			case <-ctx.Done():
 				break loop
 			}
 		}
@@ -500,10 +513,16 @@ loop:
 		}
 		closeSock(sock)
 		tv.ws.Abort()
-		die("lost the connection to the TV" + why)
+		return errTVGone{why}
 	}
-	return nil
+	return ctx.Err()
 }
+
+// errTVGone is the TV gone while the pipe or the remote runs: "lost the connection to
+// the TV", with why after it in brackets when there's more to say.
+type errTVGone struct{ why string }
+
+func (e errTVGone) Error() string { return "lost the connection to the TV" + e.why }
 
 // pipeErr is how the grid's failures read: str() of what Python raised.
 func pipeErr(err error) string {
@@ -520,16 +539,15 @@ func pipeErr(err error) string {
 	return err.Error()
 }
 
-// sayIfOff is the first thing pipe does, before it connects: a TV that's off doesn't
-// answer at all, and connecting gives up only after 14 s, so when the TV (LGTV_HOST, or
-// the configured one) doesn't take a connection within 0.7 s, it prints {"power": "off"}
-// at once, and the bar shows it's off (and can wake it) rather than "connecting".
-func sayIfOff(out io.Writer, c tvConf) {
+// off says whether the TV (LGTV_HOST, or the one set up) is known not to answer: it
+// doesn't take a connection within 0.7 s. pipe asks first, before it connects: a TV
+// that's off doesn't answer at all, and connecting gives up only after 14 s, so pipe
+// says {"power": "off"} at once, and the bar shows it's off (and can wake it) rather
+// than "connecting".
+func (c tvConf) off() bool {
 	host := override()
 	if host == "" {
 		host = c.host
 	}
-	if host != "" && !knock(host) {
-		fmt.Fprintln(out, `{"power": "off"}`)
-	}
+	return host != "" && !knock(host)
 }
