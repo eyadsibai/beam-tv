@@ -268,6 +268,7 @@ class Install:
     def __init__(self, target):
         self.tmp = tempfile.TemporaryDirectory(prefix="beam-e2e-")
         self.procs = set()   # the beam runs (popen's) not known to be over
+        self.procs_lock = threading.RLock()   # reentrant: on_signal may run while main holds it
         self.root = pathlib.Path(self.tmp.name).resolve()
         self.config_dir = self.root / "config" / "beam"
         self.config = self.config_dir / "config"
@@ -336,6 +337,7 @@ class Install:
         target.configure(self)
 
     def cleanup(self):
+        self.kill_running()   # a run a Ctrl-C cut short (it's in a group of its own, so it didn't get it)
         try:
             self.run("cast", "quit", impl="bash", timeout=30)   # the cast service, if a test started it
         except (OSError, subprocess.SubprocessError) as e:
@@ -359,7 +361,8 @@ class Install:
                 kill_group(proc)
                 raise
             finally:
-                self.procs.discard(proc)
+                with self.procs_lock:
+                    self.procs.discard(proc)
         return subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
 
     def popen(self, *args, impl="go", env=None, **kw):
@@ -368,12 +371,15 @@ class Install:
             e["BEAM_NO_CORE"] = "1"
         kw.setdefault("start_new_session", True)
         proc = subprocess.Popen([str(self.beam_path), *map(str, args)], env=e, cwd=self.root, **kw)
-        self.procs = {p for p in self.procs if p.returncode is None} | {proc}
+        with self.procs_lock:
+            self.procs = {p for p in self.procs if p.returncode is None} | {proc}
         return proc
 
     def kill_running(self):
         """Every beam run still going, with all it started (its process group)."""
-        for proc in list(self.procs):
+        with self.procs_lock:
+            procs = list(self.procs)
+        for proc in procs:
             kill_group(proc)
 
     def core_runs(self):
@@ -989,6 +995,7 @@ def end_session():
     inst, target = _session
     _session = None
     try:
+        inst.kill_running()   # nothing a journey still runs may act after this (or the restore)
         target.stop()
     finally:
         inst.cleanup()

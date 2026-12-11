@@ -23,8 +23,9 @@ the LG simulator. It serves what Beam reaches, and what SoCo asks before it acts
   (SoCo reads it before its first call to a service).
 
 As a real one, it refuses (UPnP error 402, Invalid Args) an InstanceID that's missing or
-not 0, a Channel other than Master, and a DesiredVolume (0-100) or Adjustment (-100-100)
-out of range, rather than clamp them. Any other action answers UPnP error 401 (Invalid Action) and is noted in the state's
+not 0, a Channel other than Master, and a DesiredVolume out of 0-100, rather than clamp
+it; SetRelativeVolume takes any whole Adjustment and holds the result to 0-100, as SoCo
+expects of one. Any other action answers UPnP error 401 (Invalid Action) and is noted in the state's
 "unknown", so a test sees what a client asked that the simulator doesn't have. There is
 no SSDP: Beam finds a speaker by the address in its config, and hands soco-cli that
 address, so neither discovers.
@@ -154,14 +155,14 @@ class Sonos:
             raise UPnPError(402, "Invalid Args")
 
     @staticmethod
-    def int_arg(args, name, lo, hi):
-        """An integer argument in lo..hi; one missing, not a number or out of range is refused
-        (402), as a real speaker refuses it, not clamped."""
+    def int_arg(args, name, lo=None, hi=None):
+        """An integer argument (in lo..hi, if given); one missing, not a number or out of range
+        is refused (402), as a real speaker refuses it, not clamped."""
         try:
             n = int(args[name])
         except (KeyError, ValueError):
             raise UPnPError(402, "Invalid Args") from None
-        if not lo <= n <= hi:
+        if lo is not None and not lo <= n <= hi:
             raise UPnPError(402, "Invalid Args")
         return n
 
@@ -175,7 +176,7 @@ class Sonos:
 
     def RenderingControl_SetRelativeVolume(self, args):
         self.master(args)
-        self.volume = max(0, min(100, self.volume + self.int_arg(args, "Adjustment", -100, 100)))
+        self.volume = max(0, min(100, self.volume + self.int_arg(args, "Adjustment")))
         return {"NewVolume": self.volume}
 
     def RenderingControl_GetMute(self, args):

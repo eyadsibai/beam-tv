@@ -18,18 +18,21 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import e2e  # noqa: E402
 
 TV_VOLUME = 12        # the LG simulator's, as reset
+TOUCH = 77            # what the drills' TV restore leaves den at, if the speaker isn't put back after it
+IN_FLIGHT = 7         # above den's saved volume: what a beam run cut short by the signal would set
 SPEAKER = e2e.SPEAKER_NAME
 
 
 def child(out, how):
     """In the child: a RealTarget over this process's own simulators, then `how` (sigterm,
-    sigint or fail) mid speaker journey."""
+    sigint, fail, or inflight: a SIGTERM with a beam run still going) mid speaker journey."""
     assert not e2e.REAL, "a drill on the simulators only"
     inst, sim = e2e.session()
     sim.start_speakers()
@@ -56,7 +59,28 @@ def child(out, how):
         raise AssertionError("save() went on with the TV off")
     rt.save()
 
+    # "The speaker last", made visible: the TV's restore here ends with a step that reaches den,
+    # so unless the speaker is put back after it, den is left at TOUCH
+    def touching(orig):
+        def touched():
+            try:
+                orig()
+            finally:
+                p = inst.run("-s", SPEAKER, "vol", TOUCH, impl="bash")
+                assert p.returncode == 0, p.stderr
+        return touched
+    for name in ("restore_tv", "restore_some_tv"):
+        setattr(rt, name, touching(getattr(rt, name)))
+    in_flight = {}
+
     def record():
+        if in_flight:   # time for what the cut-short run would have done to land, if it still could
+            time.sleep(6)
+            try:
+                os.killpg(in_flight["pgid"], 0)
+                in_flight["group_alive"] = True
+            except ProcessLookupError:
+                in_flight["group_alive"] = False
         s, d, k = sim.sim.state(), den.state(), sim.speakers[e2e.OTHER_SPEAKER].state()
         sets = [(a["action"], a["args"].get("DesiredVolume") or a["args"].get("DesiredMute") or a["args"].get("Adjustment"))
                 for a in d["actions"] if a["action"].startswith("Set")]
@@ -65,7 +89,7 @@ def child(out, how):
                        "tv": {"volume": s["volume"], "muted": s["muted"], "app": s["app"]},
                        "den": {"volume": d["volume"], "muted": d["muted"]}, "den_sets": sets,
                        "kitchen": {"volume": k["volume"], "muted": k["muted"]},
-                       "config": inst.config.read_text()}, f)
+                       "config": inst.config.read_text(), "in_flight": in_flight}, f)
 
     end = e2e.end_session
 
@@ -102,7 +126,18 @@ def child(out, how):
         rt.stop()
         return
     mid_journey()
-    sig = {"sigterm": signal.SIGTERM, "sigint": signal.SIGINT}[how]
+    if how == "inflight":
+        # a journey's beam vol, its sonos.py slow to start (BEAM_PYTHON, a wrapper that waits
+        # 4 s): still going when the signal comes, and it must never reach den
+        mark = inst.root / "slow-python-started"
+        slow = inst.root / "slow-python"
+        slow.write_text(f'#!/bin/sh\ntouch "{mark}"\nsleep 4\nexec "{sys.executable}" "$@"\n')
+        slow.chmod(0o755)
+        proc = inst.popen("vol", rt.saved_speaker["volume"] + IN_FLIGHT, impl="bash", env={"BEAM_PYTHON": str(slow)},
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        e2e.wait_for(mark.exists, timeout=20, what="the slow beam run to start")
+        in_flight["pgid"] = proc.pid
+    sig = {"sigterm": signal.SIGTERM, "sigint": signal.SIGINT, "inflight": signal.SIGTERM}[how]
     os.kill(os.getpid(), sig)   # on_signal: restore, end the session, exit 128 + sig
     raise AssertionError(f"{how} didn't end the run")
 
@@ -113,6 +148,12 @@ class RealRestoreDrill(unittest.TestCase):
 
     def test_sigint_mid_speaker_journey(self):
         self.drill("sigint", 128 + signal.SIGINT)
+
+    def test_sigterm_with_a_beam_run_in_flight(self):
+        got = self.drill("inflight", 128 + signal.SIGTERM)
+        self.assertIs(got["in_flight"]["group_alive"], False, "the cut-short run's process group outlived the restore")
+        late = str(got["saved_speaker"]["volume"] + IN_FLIGHT)
+        self.assertNotIn(["SetVolume", late], got["den_sets"], "the cut-short run reached the speaker")
 
     def test_a_speaker_journey_that_fails(self):
         self.drill("fail", 0)
@@ -145,6 +186,7 @@ class RealRestoreDrill(unittest.TestCase):
                 got = json.load(f)
         self.assertEqual(got["saved_speaker"], {"volume": e2e.SPEAKER_VOLUME[SPEAKER], "muted": False})
         self.assertEqual(got["saved"]["volume"], TV_VOLUME)
+        self.assertIn(["SetVolume", str(TOUCH)], got["den_sets"], "the drill's TV restore didn't reach the speaker")
         self.assertEqual(got["den"], got["saved_speaker"], "the speaker isn't at its saved volume and mute")
         saved = got["saved_speaker"]
         self.assertEqual(got["den_sets"][-2:], [["SetVolume", str(saved["volume"])],
@@ -154,6 +196,7 @@ class RealRestoreDrill(unittest.TestCase):
                          "the TV's own volume and mute weren't put back")
         self.assertEqual(got["kitchen"], {"volume": e2e.SPEAKER_VOLUME[e2e.OTHER_SPEAKER], "muted": False})
         self.assertNotIn(" sonos=", got["config"], "the restore left the TV linked to the speaker")
+        return got
 
 
 if __name__ == "__main__":
