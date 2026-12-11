@@ -86,8 +86,9 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "share" / "
 import tvcommon  # noqa: E402
 from lggrid import GRID_APPS, can_decode, grid_type, grid_units, press, tv_screenshot  # noqa: E402
 from tvcommon import http, no_verify_ssl  # noqa: E402
+from http.client import HTTPException  # noqa: E402
 from ytlounge import (  # noqa: E402
-    YOUTUBE_APP, YT_STATES, YouTubeError, YouTubeLink, dial_youtube, play_video, youtube_title,
+    DIAL_APPS, DIAL_WAIT, YOUTUBE_APP, YT_STATES, YouTubeError, YouTubeLink, dial_stop, dial_youtube, play_video, youtube_title,
 )
 
 KEYFILE = tvcommon.tv_secret("lg", "client-key")         # each TV pairs on its own
@@ -371,16 +372,28 @@ async def peek_foreground(host, wait=3.0):
     """The app on screen, asked quietly: "" when the TV isn't paired (or its key hasn't been
     used lately) or doesn't answer within `wait` seconds. For commands that don't otherwise
     open the SSAP connection."""
+    return (await peek_tv(host, wait, power=False))[1]
+
+
+async def peek_tv(host, wait=3.0, power=True):
+    """The TV's power state (with power) and the app on screen, asked quietly as
+    peek_foreground does: "" for each it doesn't say."""
     if not key_recently_taken():
-        return ""          # skip before connecting: no wait, and no chance of a prompt
+        return "", ""      # skip before connecting: no wait, and no chance of a prompt
     tv = TV(host)
+    state = ""
     try:
         async with asyncio.timeout(wait):
             await tv.connect(deadline=wait)
             await tv._register(quiet=True)
-            return await foreground_app(tv)
+            if power:
+                try:
+                    state = str((await tv.call("ssap://com.webos.service.tvpower/power/getPowerState")).get("state") or "")
+                except RuntimeError:
+                    pass   # refused: unknown
+            return state, await foreground_app(tv)
     except Exception:
-        return ""
+        return state, ""
     finally:   # closing is bounded too: past half a second the socket is just dropped
         if tv.ws is not None:
             await close_quickly(tv.ws)
@@ -782,6 +795,20 @@ async def cmd_app(tv, args):
     print(f"launched {title}")
 
 
+async def close_app(tv, aid):
+    """SSAP's close; for an app DIAL launched (YouTube, by lgtv youtube or a phone's cast
+    button), which the TV won't let SSAP close ("403 access denied"), DIAL's stop (#147)."""
+    try:
+        await tv.call("ssap://system.launcher/close", {"id": aid})
+    except RuntimeError as e:
+        if aid not in DIAL_APPS or not str(e).startswith("403"):
+            raise
+        try:
+            dial_stop(tv.host, DIAL_APPS[aid])
+        except (OSError, HTTPException):   # a refusal, or a reply that isn't HTTP: the 403 is what's said
+            raise e from None
+
+
 async def cmd_close(tv, args):
     home = "--home" in args
     args = [a for a in args if a != "--home"]
@@ -790,7 +817,7 @@ async def cmd_close(tv, args):
     apps = await list_apps(tv)
     aid, title = await find_app(tv, args, apps)
     on_screen = await foreground_or_blank(tv)
-    await tv.call("ssap://system.launcher/close", {"id": aid})
+    await close_app(tv, aid)
     print(f"closed {title}")
     prev = take_previous(aid)
     # webOS shows Home when the app on screen closes; one closed in the background changes nothing
@@ -850,13 +877,10 @@ def cmd_youtube(args):
     link = value_arg(args, "usage: lgtv youtube <url|id> | --stdin")
     vid = youtube_id(link)
     host = tv_host()
-    before = ""
-    try:
-        dial_youtube(host)
-    except (OSError, AttributeError):
+    on, before = youtube_tv_on(host)
+    if not on:
         wake_for_youtube(host)
-    else:   # it's on: note what's on screen, for lgtv close youtube
-        before = asyncio.run(peek_foreground(host))
+        before = ""
     # The app is open now: noted before the wait, so a caller that gives up on it can't lose it
     note_launch(YOUTUBE_APP, before)
 
@@ -864,9 +888,49 @@ def cmd_youtube(args):
         print(msg, flush=True)
 
     try:
-        play_video(host, vid, say=say, start=tvcommon.youtube_start(link))
+        play_video(host, vid, say=say, start=tvcommon.youtube_start(link),
+                   dial_wait=dial_wait_seconds())
     except YouTubeError as e:
         die(str(e))
+
+
+def youtube_tv_on(host):
+    """Whether the TV is on, for lgtv youtube (one that isn't is woken), and the app on screen.
+    DIAL answering says it's on. When only SSAP answers, it may be a DIAL that stumbled on a
+    TV that's on (#148), or a TV that's off with Quick Start+, which still answers SSAP (and
+    may not DIAL): its power state says which. When it won't say (no key used lately: DIAL
+    needs none), DIAL is asked again a couple of times first, and one still silent is woken."""
+    if dial_answers(host):
+        return True, asyncio.run(peek_foreground(host))
+    if not answers(host):
+        return False, ""
+    power, before = asyncio.run(peek_tv(host))
+    if power in ("Active", "Screen Off"):
+        return True, before
+    if not power:
+        for _ in range(DIAL_RETRIES):
+            time.sleep(DIAL_RETRY_WAIT)
+            if dial_answers(host):
+                return True, before
+    return False, ""
+
+
+DIAL_RETRIES, DIAL_RETRY_WAIT = 2, 1.0   # DIAL asked again when the TV won't say its power state
+
+
+def dial_answers(host):
+    try:
+        dial_youtube(host)
+        return True
+    except (OSError, AttributeError, HTTPException):
+        return False
+
+
+def dial_wait_seconds():
+    """youtube_screen's wait: LGTV_YT_DIAL seconds (the tests shorten it) when it's more than
+    0 and less than 1e6, else DIAL_WAIT, as the Go lgtv has it (0, negative, inf, nan: DIAL_WAIT)."""
+    secs = yt_seconds("LGTV_YT_DIAL", DIAL_WAIT)
+    return secs if 0 < secs < 1e6 else DIAL_WAIT
 
 
 def wake_for_youtube(host, wait=60):
@@ -882,7 +946,7 @@ def wake_for_youtube(host, wait=60):
         try:
             dial_youtube(host)
             return
-        except (OSError, AttributeError):
+        except (OSError, AttributeError, HTTPException):
             tvcommon.send_wol(mac, host)
     die("the TV didn't turn on; is Turn on via Wi-Fi on in its settings "
         "(General > Devices > TV Management)?")
