@@ -36,6 +36,10 @@ the state it shows, /_sim/set takes:
                                   permissions"; {} clears them
   {"unanswered": ["<uri>"]}       requests to those URIs get no answer at all, as from a TV
                                   too busy to reply; [] clears them
+  {"mute_delay": S}               setMute answers at once but takes effect S seconds later,
+  {"mute_delay": {"on": S, "off": S}}  as a busy TV may: a mute held longer than the unmute
+                                  sent after it lands last, out of order (#132); 0 clears it.
+                                  Setting "muted" drops the changes still on their way
 With --dlna it is also the DLNA MediaRenderer every webOS TV has, which `beam cast` sends
 videos to: SSDP answers for AVTransport and RenderingControl, a description and SOAP control
 on port 1817. Play fetches the video's first bytes, as a TV does; the state's "dlna" shows
@@ -199,6 +203,8 @@ class LGTV:
         self.stall_handshakes = 0       # how many WebSocket handshakes to leave unanswered
         self.stalled = 0                # how many were
         self.errors = {}                # uri -> the error text its requests answer
+        self.mute_delay = {"on": 0.0, "off": 0.0}  # how long setMute takes to take effect
+        self.pending_mutes = set()      # setMute changes on their way
         self.unanswered = set()         # URIs whose requests get no answer
         self.sockets = set()            # open WebSockets, closed when the TV turns off
         self.subscriptions = []         # (ws, id, uri)
@@ -223,6 +229,7 @@ class LGTV:
                 "pairing": self.pairing, "mac": self.mac, "inputs": self.inputs, "sound_output": self.sound_output,
                 "shots": self.shots, "fetches": self.fetches, "stall_handshakes": self.stall_handshakes,
                 "stalled": self.stalled, "errors": self.errors, "unanswered": sorted(self.unanswered),
+                "mute_delay": self.mute_delay,
                 "quick_start": self.quick_start,
                 "devmode": {"checks": self.devmode_checks, "resets": self.devmode_resets},
                 "dlna": {"state": self.transport, "uri": self.uri, "actions": self.dlna_actions,
@@ -240,6 +247,10 @@ class LGTV:
         errors = changes.get("errors", {})
         if not isinstance(errors, dict) or not all(isinstance(t, str) for t in errors.values()):
             raise TypeError('errors is {"ssap://...": "401 insufficient permissions", ...}')
+        delay = changes.get("mute_delay", 0)
+        delay = delay if isinstance(delay, dict) else {"on": delay, "off": delay}
+        if set(delay) - {"on", "off"} or not all(isinstance(s, (int, float)) and s >= 0 for s in delay.values()):
+            raise ValueError('mute_delay: seconds, or {"on": seconds, "off": seconds}')
         unanswered = changes.get("unanswered", [])
         if not isinstance(unanswered, list) or not all(isinstance(u, str) for u in unanswered):
             raise TypeError('unanswered is ["ssap://...", ...]')
@@ -249,8 +260,13 @@ class LGTV:
             self.unanswered = set(unanswered)
         if stall is not None:
             self.stall_handshakes = stall
+        if "mute_delay" in changes:
+            self.mute_delay = {k: float(delay.get(k, 0)) for k in ("on", "off")}
         if screen is not None:
             self.screen = screen
+        if "muted" in changes:
+            for task in self.pending_mutes:
+                task.cancel()
         if "quick_start" in changes:
             self.quick_start = bool(changes["quick_start"])
         if "devmode_token" in changes:
@@ -327,6 +343,12 @@ class LGTV:
         if uri == "ssap://com.webos.service.apiadapter/audio/getSoundOutput":
             return {"soundOutput": self.sound_output}
         return None
+
+    async def apply_mute(self, mute, delay=0.0):
+        if delay:
+            await asyncio.sleep(delay)
+        self.muted = mute
+        await self.notify_volume()
 
     def volume_status(self):
         # webOS 5 and later; older TVs answered {"volume", "muted"} at the top level
@@ -528,9 +550,16 @@ class LGTV:
             await self.set_volume(self.volume + (1 if uri.endswith("Up") else -1))
             return await ok()
         if uri == "ssap://audio/setMute":
-            self.muted = bool(p.get("mute"))
-            await self.notify_volume()
-            return await ok()
+            mute = bool(p.get("mute"))
+            delay = self.mute_delay["on" if mute else "off"]
+            if not delay:
+                await self.apply_mute(mute)
+                return await ok()
+            await ok()  # acknowledged now, applied later (and maybe after a later request)
+            task = asyncio.get_running_loop().create_task(self.apply_mute(mute, delay))
+            self.pending_mutes.add(task)
+            task.add_done_callback(self.pending_mutes.discard)
+            return None
         if uri == "ssap://com.webos.service.tvpower/power/getPowerState":
             return await ok(state=self.power)
         if uri in ("ssap://com.webos.service.tvpower/power/turnOffScreen",

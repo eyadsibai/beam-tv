@@ -214,8 +214,11 @@ spec = importlib.util.spec_from_loader("lgtv", SourceFileLoader("lgtv", sys.argv
 lgtv = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(lgtv)
 class TV:
+    host, muted = "192.0.2.1", False
     async def call(self, uri, payload=None):
-        return {"volume": 7, "muteStatus": False, "appId": "com.webos.app.home"}
+        if uri.endswith("setMute"):
+            self.muted = payload["mute"]
+        return {"volume": 7, "muteStatus": self.muted, "appId": "com.webos.app.home"}
 with contextlib.redirect_stdout(io.StringIO()):
     for cmd, args in (("vol", []), ("vol", ["up"]), ("mute", []), ("foreground", []), ("status", [])):
         asyncio.run(lgtv.COMMANDS[cmd](TV(), args))
@@ -231,6 +234,16 @@ print(before, bool(tried) or "PIL" in sys.modules)
                            timeout=60, check=False)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.split(), ["False", "True"])
+
+    def test_the_want_file_as_go_reads_it(self):
+        # lg-<host>.want: "<n> <pid> <what>", or "<n> <what>" before it had the pid
+        for text, want in (("7 1234 mute\n", (7, 1234)), ("7 mute\n", (7, 0)), ("", (0, 0)),
+                           ("² 5 mute", (0, 5)), ("٣ mute", (0, 0)), ("-4 9 unmute", (0, 9)),
+                           ("+5 x mute", (5, 0)), ("99999999999999999999 1 mute", (0, 1)), ("junk", (0, 0))):
+            with self.subTest(text=text):
+                self.assertEqual(lgtv_mod.wanted(text), want)
+        self.assertTrue(lgtv_mod.alive(os.getpid()))
+        self.assertFalse(lgtv_mod.alive(2**40))
 
     def test_pictures_dir(self):
         with mock.patch.dict(os.environ, {"XDG_PICTURES_DIR": "/srv/pics"}):
