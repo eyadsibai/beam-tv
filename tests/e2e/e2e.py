@@ -251,7 +251,11 @@ def beam_core():
 HARNESS_SIGNALS = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
 # Clears the signal mask, then execs its arguments (the same process: its pid, its group)
 UNBLOCK = (sys.executable, "-I", "-S", "-c",
-           "import os, signal, sys; signal.pthread_sigmask(signal.SIG_SETMASK, ()); os.execv(sys.argv[1], sys.argv[1:])")
+           "import os, signal, sys; signal.pthread_sigmask(signal.SIG_SETMASK, ()); "
+           # Python starts with SIGPIPE and SIGXFSZ ignored, and that would carry through exec: beam
+           # gets them at their defaults, as when a user runs it
+           "signal.signal(signal.SIGPIPE, signal.SIG_DFL); signal.signal(signal.SIGXFSZ, signal.SIG_DFL); "
+           "os.execv(sys.argv[1], sys.argv[1:])")
 
 
 def kill_group(proc):
@@ -275,6 +279,8 @@ class Install:
         self.tmp = tempfile.TemporaryDirectory(prefix="beam-e2e-")
         self.procs = set()   # the beam runs (popen's) not known to be over
         self.procs_lock = threading.RLock()   # reentrant: on_signal may run while main holds it
+        self.spawned = 0     # popen's count, and the last of them kill_running covers
+        self.killed_upto = 0
         self.root = pathlib.Path(self.tmp.name).resolve()
         self.config_dir = self.root / "config" / "beam"
         self.config = self.config_dir / "config"
@@ -382,14 +388,22 @@ class Install:
         old = signal.pthread_sigmask(signal.SIG_BLOCK, HARNESS_SIGNALS)
         try:
             with self.procs_lock:
+                self.spawned += 1
+                n = self.spawned
                 proc = subprocess.Popen([*UNBLOCK, str(self.beam_path), *map(str, args)], env=e, cwd=self.root, **kw)
                 self.procs = {p for p in self.procs if p.returncode is None} | {proc}
         finally:
             signal.pthread_sigmask(signal.SIG_SETMASK, old)
+        # A signal taken by another thread can run on_signal on this one between Popen and the line
+        # above (the lock is reentrant), so kill_running may have missed this run: it ends it now.
+        # Runs started after kill_running (the restore's) aren't touched
+        if n <= self.killed_upto:
+            kill_group(proc)
         return proc
 
     def kill_running(self):
         """Every beam run still going, with all it started (its process group)."""
+        self.killed_upto = self.spawned
         with self.procs_lock:
             procs = list(self.procs)
         for proc in procs:
