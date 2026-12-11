@@ -8,6 +8,7 @@ import os
 import pathlib
 import subprocess
 import unittest
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "distro-check"

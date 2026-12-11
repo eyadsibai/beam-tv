@@ -11,6 +11,7 @@ func TestDispatch(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", home+"/state")
 	t.Setenv("BEAM_TV", "")
 	t.Setenv("LGTV_HOST", "")
+	t.Setenv("BEAM_NO_DISCOVERY", "1") // no LAN lookups, in this binary or what it runs
 	t.Setenv("XDG_RUNTIME_DIR", home+"/run")
 	t.Setenv("BEAM_SCRIPT", "")
 	t.Setenv("BEAM_NO_CORE", "1") // beam hands every command back, and no bash beam is beside the test

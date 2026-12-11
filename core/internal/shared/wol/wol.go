@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
 )
 
 var notHex = regexp.MustCompile(`[^0-9a-fA-F]`)
@@ -49,7 +50,8 @@ func Targets(host string) []string {
 	return sorted
 }
 
-// Send broadcasts the magic packet for mac to Targets(host), on ports 9 and 7.
+// Send broadcasts the magic packet for mac to Targets(host), on ports 9 and 7; with
+// BEAM_NO_DISCOVERY set, only to those on loopback (discover.Allowed).
 func Send(mac, host string) error {
 	packet, err := Packet(mac)
 	if err != nil {
@@ -74,6 +76,9 @@ func Send(mac, host string) error {
 	}
 	defer pc.Close()
 	for _, t := range Targets(host) {
+		if !discover.Allowed(t) { // BEAM_NO_DISCOVERY: nothing past loopback
+			continue
+		}
 		for _, port := range []int{9, 7} {
 			addr, err := net.ResolveUDPAddr("udp4", net.JoinHostPort(t, fmt.Sprint(port)))
 			if err == nil {

@@ -150,7 +150,11 @@ def load_conf():
 
 def mdns_host():
     """LGwebOSTV.local's IPv4 address, or None: avahi-resolve where it's installed (Linux),
-    else the system resolver, which answers .local names through Bonjour on macOS."""
+    else the system resolver, which answers .local names through Bonjour on macOS.
+    None without asking when BEAM_NO_DISCOVERY is set."""
+    if tvcommon.discovery_off():
+        debug(f"not looking up {MDNS_NAME}: BEAM_NO_DISCOVERY is set")
+        return None
     if shutil.which("avahi-resolve"):
         try:
             out = subprocess.run(["avahi-resolve", "-4", "-n", MDNS_NAME],

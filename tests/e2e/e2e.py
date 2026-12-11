@@ -112,6 +112,19 @@ TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "tail", "mktemp", "cat", "rm"
 FENCED = ("samsungtv", "androidtv", "cectv", "tv-screen", "chromecast", "systemd-run")
 IMPLS = ("go", "bash")
 
+def sealed():
+    """True if this process has no route past loopback and the namespace's dummy 192.0.2.0/24:
+    none to a public address or to the private ranges a home network uses."""
+    for probe in ("1.1.1.1", "10.0.0.1", "172.16.0.1", "192.168.1.1"):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            try:
+                s.connect((probe, 9))   # picks a route; sends nothing
+            except OSError:
+                continue
+            return False
+    return True
+
+
 def is_loopback(host):
     try:
         return ipaddress.ip_address(host).is_loopback
@@ -345,6 +358,11 @@ class Install:
             PYTHONDONTWRITEBYTECODE="1", **lg.uv_dirs())
         if NETNS:
             self.env["UV_OFFLINE"] = "1"   # what uv needs was fetched before the namespace
+        # No LAN discovery (mDNS, SSDP) and no Wake-on-LAN past loopback, except where nothing
+        # can get out: inside tests/e2e/run's namespace (checked: no route out), whose
+        # Wake-on-LAN journey needs the real broadcast. Real mode, asked for by hand, is as installed.
+        if not REAL and not (NETNS and sealed()):
+            self.env["BEAM_NO_DISCOVERY"] = "1"
         self.target = target
         target.configure(self)
 

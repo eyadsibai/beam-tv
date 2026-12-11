@@ -48,6 +48,7 @@ func TestMACFromTheNeighbourTable(t *testing.T) {
 }
 
 func TestMDNSThroughAvahi(t *testing.T) {
+	t.Setenv("BEAM_NO_DISCOVERY", "0") // avahi-resolve is the stub below: nothing goes out
 	stub(t, "avahi-resolve", "echo 'LGwebOSTV.local\t192.168.1.20'\n")
 	if got := MDNS("LGwebOSTV.local"); got != "192.168.1.20" {
 		t.Errorf("found %q", got)
@@ -61,5 +62,45 @@ func TestMDNSThroughAvahi(t *testing.T) {
 func TestSameMAC(t *testing.T) {
 	if !SameMAC("AA-BB-CC-DD-EE-0F", "aa:bb:cc:dd:ee:0f") || SameMAC("", "") || SameMAC("aa", "ab") {
 		t.Error("SameMAC")
+	}
+}
+
+func TestOffByDefaultInTests(t *testing.T) {
+	t.Setenv("BEAM_NO_DISCOVERY", "") // so it's put back after the test
+	os.Unsetenv("BEAM_NO_DISCOVERY")
+	if !Off() {
+		t.Error("a go test binary without BEAM_NO_DISCOVERY must have discovery off")
+	}
+	for v, want := range map[string]bool{"1": true, "yes": true, "0": false, "": false} {
+		t.Setenv("BEAM_NO_DISCOVERY", v)
+		if Off() != want {
+			t.Errorf("BEAM_NO_DISCOVERY=%q: Off() = %v", v, !want)
+		}
+	}
+}
+
+func TestAllowedOnlyLoopbackWhenOff(t *testing.T) {
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	for addr, want := range map[string]bool{"127.0.0.1": true, "127.4.5.255": true, "::1": true,
+		"255.255.255.255": false, "192.168.1.255": false, "10.0.0.2": false, "tv.local": false, "": false} {
+		if Allowed(addr) != want {
+			t.Errorf("Allowed(%q) = %v", addr, !want)
+		}
+	}
+	t.Setenv("BEAM_NO_DISCOVERY", "0")
+	if !Allowed("255.255.255.255") {
+		t.Error("with discovery on, a broadcast is allowed")
+	}
+}
+
+func TestMDNSAsksNothingWhenOff(t *testing.T) {
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	marker := filepath.Join(t.TempDir(), "asked")
+	stub(t, "avahi-resolve", "touch '"+marker+"'; echo 'LGwebOSTV.local\t192.168.1.20'\n")
+	if got := MDNS("LGwebOSTV.local"); got != "" {
+		t.Errorf("found %q with discovery off", got)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("avahi-resolve ran with discovery off")
 	}
 }

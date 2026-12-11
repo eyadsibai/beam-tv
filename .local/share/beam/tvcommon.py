@@ -1015,6 +1015,26 @@ def local_ip_for(host):
         return probe.getsockname()[0]
 
 
+def discovery_off():
+    """BEAM_NO_DISCOVERY=1 (every test run sets it): Beam looks for no device it wasn't given
+    the address of, and broadcasts nothing past loopback: no mDNS (lgtv's LGwebOSTV.local,
+    adb's), no SSDP or Cast search, no subnet sweep (beam discover, samsungtv find), and no
+    Wake-on-LAN broadcast to the network. Addresses given in the config or the environment
+    still work. Any value but empty or 0 turns it on."""
+    return os.environ.get("BEAM_NO_DISCOVERY", "") not in ("", "0")
+
+
+def lan_allowed(addr):
+    """Whether a packet may go to addr: always, unless discovery_off(), and then only to
+    a loopback address (127.0.0.0/8, ::1), which never leaves this machine."""
+    if not discovery_off():
+        return True
+    try:
+        return ipaddress.ip_address(addr).is_loopback
+    except ValueError:
+        return False
+
+
 def wol_packet(mac):
     raw = re.sub(r"[^0-9a-fA-F]", "", mac or "")
     if len(raw) != 12:
@@ -1041,13 +1061,15 @@ def mac_for(host):
 
 def send_wol(mac, host=""):
     """Broadcast a Wake-on-LAN magic packet to 255.255.255.255 and host's /24 broadcast.
-    BEAM_TEST_NO_WOL=1 (the tests' simulators) makes the packet and sends nothing."""
+    BEAM_TEST_NO_WOL=1 (the tests' simulators) makes the packet and sends nothing;
+    BEAM_NO_DISCOVERY=1 sends it only where it stays on this machine (loopback)."""
     packet = wol_packet(mac)
     if os.environ.get("BEAM_TEST_NO_WOL") == "1":
         return
     targets = {"255.255.255.255"}
     if host and host.count(".") == 3:
         targets.add(host.rsplit(".", 1)[0] + ".255")
+    targets = {t for t in targets if lan_allowed(t)}
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         for target in sorted(targets):

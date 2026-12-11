@@ -95,7 +95,7 @@ class Home:
         self.env = {k: v for k, v in os.environ.items() if k in keep}
         self.env.update(HOME=str(self.root), XDG_CONFIG_HOME=str(self.root / "config"),
                         XDG_STATE_HOME=str(self.root / "state"), XDG_RUNTIME_DIR=str(self.root / "run"),
-                        PYTHONDONTWRITEBYTECODE="1")
+                        PYTHONDONTWRITEBYTECODE="1", BEAM_NO_DISCOVERY="1")
         (self.root / "run").mkdir(mode=0o700)
 
     def tv(self, port, host="127.0.0.1"):

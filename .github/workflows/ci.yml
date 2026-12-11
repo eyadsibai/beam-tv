@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# Every test here runs with Beam's LAN discovery off (CONTRIBUTING.md, "Tests"): no mDNS,
+# SSDP or Cast search, and no Wake-on-LAN past loopback. The network-namespace suites
+# (tests/e2e/run, scripts/tv-emulator run) turn it back on only inside their sealed network.
+env:
+  BEAM_NO_DISCOVERY: "1"
+
 jobs:
   test:
     # Pinned: the QML check needs Qt 6's qmlformat from apt (qt6-declarative-dev-tools), which
@@ -79,6 +85,8 @@ jobs:
           BEAM_CONTRACT_STRICT: "1"
         run: |
           sudo apt-get install -y -qq fish zsh  # so the completion tests cover them too
+          # tests/test_no_discovery.py runs beam-core in a network namespace (unshare -rn)
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           python3 -B -m unittest discover -s tests -v
 
       - name: Contract tests against beam-core

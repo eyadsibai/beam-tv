@@ -29,6 +29,7 @@ sys.path.insert(0, str(ROOT / ".local" / "share" / "beam"))
 
 import library  # noqa: E402
 import tvcommon  # noqa: E402
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 _spec = importlib.util.spec_from_loader("cast_for_library", SourceFileLoader("cast_for_library", str(BIN / "cast")))
 cast_mod = importlib.util.module_from_spec(_spec)

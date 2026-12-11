@@ -117,6 +117,9 @@ class Home:
             "XDG_STATE_HOME": str(self.dir / ".state"), "XDG_RUNTIME_DIR": str(self.dir / "run"),
             "PATH": f"{BIN}{os.pathsep}{os.environ.get('PATH', '')}",
             "PYTHONDONTWRITEBYTECODE": "1",
+            # Discovery (SSDP, beam discover) and Wake-on-LAN are what these tests check, so
+            # they're on only inside the emulator's sealed network, which reaches no LAN
+            "BEAM_NO_DISCOVERY": "" if INSIDE and sealed() else "1",
         }
         # uv keeps the libraries tv-emulator fetched in the real cache; there's no internet in here
         if "UV_CACHE_DIR" not in self.env:

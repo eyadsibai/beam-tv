@@ -45,6 +45,7 @@ for var in ("XDG_CONFIG_HOME", "XDG_STATE_HOME"):  # never the real settings, ev
 
 import atvadb  # noqa: E402
 import tvcommon  # noqa: E402
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 
 def load_script(name):
@@ -843,6 +844,7 @@ class Commands(StubAdb):
         self.assertEqual(tvcommon.tvs()["bedroom"]["mac"], "aa:bb:cc:dd:ee:ff")
         self.assertNotIn("adbkey", " ".join(p.name for p in (self.dir / "config").rglob("*")))  # adb keeps its own
 
+    @mock.patch.dict(os.environ, {"BEAM_NO_DISCOVERY": "0"})  # adb is the stub: its mDNS is a file
     def test_wireless_pairing(self):
         self.configure()
         self.put("mdns", "adb-ABC\t_adb-tls-connect._tcp\t192.0.2.31:41234\n")
@@ -859,6 +861,7 @@ class Commands(StubAdb):
         with self.assertRaises(SystemExit):
             self.run_sync(androidtv.cmd_adb, ["pair", "37099", "12; reboot"])
 
+    @mock.patch.dict(os.environ, {"BEAM_NO_DISCOVERY": "0"})  # adb is the stub: its mDNS is a file
     def test_a_new_wireless_debugging_port_is_found_again(self):
         self.configure(f"androidtv {TV} adb=1 adbport=40000")
         self.put("connect", "failed to connect to '192.0.2.31:40000': Connection refused")
@@ -872,6 +875,7 @@ class Commands(StubAdb):
             self.assertEqual(androidtv.adb_device().port, 41234)
         self.assertEqual(tvcommon.tvs()["bedroom"]["adbport"], "41234")
 
+    @mock.patch.dict(os.environ, {"BEAM_NO_DISCOVERY": "0"})  # adb is the stub: its mDNS is a file
     def test_a_stale_offline_connection_finds_the_new_port_too(self):
         self.configure(f"androidtv {TV} adb=1 adbport=40000")
         self.put("mdns", "adb-ABC\t_adb-tls-connect._tcp\t192.0.2.31:41234\n")

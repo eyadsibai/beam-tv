@@ -15,6 +15,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / ".local" / "share" / "beam"))
 import doctor  # noqa: E402
 import tvcommon  # noqa: E402
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 CONFIG = """BEAM_TV=living_room
 BEAM_TV_living_room="lg 192.0.2.10 mac=aa:bb:cc:dd:ee:ff sonos=arc"
@@ -468,7 +469,7 @@ class BeamDoctorTests(unittest.TestCase):
             (conf / "config").write_text('BEAM_TV=kitchen\nBEAM_TV_box="dlna 192.0.2.30"\n')
             env = {"HOME": d, "XDG_CONFIG_HOME": str(pathlib.Path(d, "config")),
                    "XDG_STATE_HOME": str(pathlib.Path(d, "state")), "XDG_RUNTIME_DIR": str(pathlib.Path(d, "run")),
-                   "PATH": plain_path, "BEAM_PYTHON": sys.executable}
+                   "PATH": plain_path, "BEAM_PYTHON": sys.executable, "BEAM_NO_DISCOVERY": "1"}
             p = subprocess.run([shutil.which("bash"), str(ROOT / ".local" / "bin" / "beam"), "doctor", "--json"],
                                check=False, capture_output=True, text=True, env=env, timeout=60)
             self.assertEqual(p.returncode, 1, p.stderr)

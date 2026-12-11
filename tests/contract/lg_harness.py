@@ -264,7 +264,7 @@ def probe_env(tmp):
     old ~/.config/lgtv into Beam's settings before it even reads --help, and the real ones must
     never be touched; uv's own cache and Pythons stay, so nothing is fetched again."""
     tmp = pathlib.Path(tmp)
-    env = {**os.environ, **uv_dirs(), "HOME": str(tmp)}
+    env = {**os.environ, **uv_dirs(), "HOME": str(tmp), "BEAM_NO_DISCOVERY": "1"}
     for name, sub in (("XDG_CONFIG_HOME", "config"), ("XDG_STATE_HOME", "state"),
                       ("XDG_DATA_HOME", "share"), ("XDG_CACHE_HOME", "cache")):
         env[name] = str(tmp / sub)

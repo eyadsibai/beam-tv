@@ -33,3 +33,16 @@ func TestTargets(t *testing.T) {
 		}
 	}
 }
+
+// With BEAM_NO_DISCOVERY (on in every go test), a TV on the network gets no packet: every
+// target is past loopback, so Send makes the packet and sends nothing.
+func TestSendSkipsTheNetworkWhenDiscoveryIsOff(t *testing.T) {
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	t.Setenv("BEAM_TEST_NO_WOL", "")
+	if err := Send("aa:bb:cc:dd:ee:0f", "192.0.2.20"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Send("aa:bb", "192.0.2.20"); err == nil {
+		t.Error("a bad MAC is still refused")
+	}
+}

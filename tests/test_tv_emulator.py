@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "tv-emulator"
@@ -135,7 +136,7 @@ class TvEmulatorGuardTest(unittest.TestCase):
         for tool in ("bash", "dirname", "readlink", "id", "mkdir", "chmod", "flock", "cat", "tr", "sed"):
             if (path := shutil.which(tool)):
                 (bindir / tool).symlink_to(path)
-        env = {"PATH": str(bindir), "BEAM_EMULATOR_DIR": str(self.dir), "HOME": str(self.tmp)}
+        env = {"PATH": str(bindir), "BEAM_EMULATOR_DIR": str(self.dir), "HOME": str(self.tmp), "BEAM_NO_DISCOVERY": "1"}
         p = subprocess.run([shutil.which("bash"), str(SCRIPT), "all", "start"], capture_output=True, text=True,
                            timeout=30, env=env, check=False)
         self.assertNotEqual(p.returncode, 0)
