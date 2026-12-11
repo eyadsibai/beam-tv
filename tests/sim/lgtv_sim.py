@@ -25,6 +25,14 @@ the state it shows, /_sim/set takes:
                                   socket) are accepted but never answered, as a real TV
                                   now and then drops one
   {"sound_output": "external_arc"}  where the sound goes (getSoundOutput, volumeStatus)
+  {"power": "Active Standby"}     a state the TV reports while it still answers (with Quick
+                                  Start+, an "off" TV answers as "Active Standby"); "Active"
+                                  and "Screen Off" too. "off" and "on" turn it off and wake it
+  {"errors": {"<uri>": "<text>"}} requests to that URI answer an error with that text, as
+                                  current firmware refuses some with "401 insufficient
+                                  permissions"; {} clears them
+  {"unanswered": ["<uri>"]}       requests to those URIs get no answer at all, as from a TV
+                                  too busy to reply; [] clears them
 
 The message shapes follow the client libraries that implement this protocol against real
 TVs, and their captured responses: aiowebostv (github.com/home-assistant-libs/aiowebostv),
@@ -175,6 +183,8 @@ class LGTV:
         self.shots, self.fetches = 0, 0  # executeOneShot calls; images fetched from imageUri
         self.stall_handshakes = 0       # how many WebSocket handshakes to leave unanswered
         self.stalled = 0                # how many were
+        self.errors = {}                # uri -> the error text its requests answer
+        self.unanswered = set()         # URIs whose requests get no answer
         self.sockets = set()            # open WebSockets, closed when the TV turns off
         self.subscriptions = []         # (ws, id, uri)
         self.sites = []
@@ -189,7 +199,7 @@ class LGTV:
                 "paired": len(self.client_keys), "prompts": self.prompts, "registrations": self.registrations,
                 "pairing": self.pairing, "mac": self.mac, "inputs": self.inputs, "sound_output": self.sound_output,
                 "shots": self.shots, "fetches": self.fetches, "stall_handshakes": self.stall_handshakes,
-                "stalled": self.stalled}
+                "stalled": self.stalled, "errors": self.errors, "unanswered": sorted(self.unanswered)}
 
     async def set(self, changes):
         # the ones a bad value refuses (ValueError: /_sim/set answers 400), before anything changes
@@ -198,6 +208,18 @@ class LGTV:
             raise TypeError('inputs is {"HDMI_1": {"connected": true, "hdmiPlugIn": true}, ...}')
         stall = max(0, int(changes["stall_handshakes"])) if "stall_handshakes" in changes else None
         screen = self.screen_from(changes["screenshot"]) if "screenshot" in changes else None
+        if "power" in changes and changes["power"] not in ("off", "on", "Active", "Screen Off", "Active Standby"):
+            raise ValueError('power: "off", "on", "Active", "Screen Off" or "Active Standby"')
+        errors = changes.get("errors", {})
+        if not isinstance(errors, dict) or not all(isinstance(t, str) for t in errors.values()):
+            raise TypeError('errors is {"ssap://...": "401 insufficient permissions", ...}')
+        unanswered = changes.get("unanswered", [])
+        if not isinstance(unanswered, list) or not all(isinstance(u, str) for u in unanswered):
+            raise TypeError('unanswered is ["ssap://...", ...]')
+        if "errors" in changes:
+            self.errors = dict(errors)
+        if "unanswered" in changes:
+            self.unanswered = set(unanswered)
         if stall is not None:
             self.stall_handshakes = stall
         if screen is not None:
@@ -223,6 +245,11 @@ class LGTV:
             await self.turn_off()
         elif changes.get("power") == "on":
             await self.wake()
+        elif changes.get("power") in ("Active", "Screen Off", "Active Standby"):
+            await self.wake()
+            if self.power != changes["power"]:
+                self.power = changes["power"]
+                await self.notify("ssap://com.webos.service.tvpower/power/getPowerState")
         if changes.get("forget"):
             self.client_keys.clear()
         if changes.get("clear"):
@@ -434,6 +461,11 @@ class LGTV:
             await ws.send_json({"type": "response", "id": mid,
                                 "payload": {"returnValue": False, "errorCode": code, "errorText": text}})
 
+        if uri in self.unanswered:
+            return None
+        if uri in self.errors:
+            await ws.send_json(error(mid, self.errors[uri]))
+            return None
         app_ids = {a for a, _ in LAUNCH_POINTS + SYSTEM_APPS}
         if uri in ("ssap://audio/getVolume", "ssap://audio/getStatus",
                    "ssap://com.webos.service.apiadapter/audio/getSoundOutput"):
