@@ -291,9 +291,9 @@ FloatingWindow {
     var words = videoSearch.text.toLowerCase().split(/\s+/).filter(function(w) { return w !== "" })
     var out = []
     var all = svc.videos || []
-    for (var i = 0; i < all.length && out.length < 40; i++) {
-      var v = all[i]
-      var hay = (String(v.name) + " " + String(v.folder)).toLowerCase()
+    for (let i = 0; i < all.length && out.length < 40; i++) {
+      let v = all[i]
+      let hay = (String(v.name) + " " + String(v.folder)).toLowerCase()
       if (words.every(function(w) { return hay.indexOf(w) >= 0 })) out.push(v)
     }
     return out
@@ -405,10 +405,10 @@ FloatingWindow {
     stdout: SplitParser {
       onRead: function(line) {
         try {
-          var m = JSON.parse(line)
+          let m = JSON.parse(line)
           if (m.ready) { win.connected = true; win.everConnected = true; win.error = ""; win.padKind = m.pad || "pointer" }
           if (m.power !== undefined) {
-            var wasDark = win.tvOff || win.screenOff
+            let wasDark = win.tvOff || win.screenOff
             win.power = m.power
             win.autoWake(win.tvOff)
             // Back on: a pointer socket opened in standby (or Screen Off) is dead, so start afresh
@@ -437,7 +437,7 @@ FloatingWindow {
       win.playing = null
       if (win.restarting) { win.restarting = false; if (win.visible) pipe.running = true; return }
       if (code !== 0) {
-        var lines = String(pipeErr.text || "").trim().split("\n")
+        let lines = String(pipeErr.text || "").trim().split("\n")
         win.error = lines[lines.length - 1] || strings.t("remote.lostTv")
         // Unreachable from the start: most likely off, so wake it (once)
         if (!win.everConnected) win.autoWake(true)
@@ -504,7 +504,7 @@ FloatingWindow {
         map[Qt.Key_Return] = "ENTER"; map[Qt.Key_Enter] = "ENTER"; map[Qt.Key_Backspace] = "BACK"
         map[Qt.Key_Home] = "HOME"
         if (win.ytShown) {  // the results take arrows and Enter
-          var n = win.ytResults.length
+          let n = win.ytResults.length
           if (k === Qt.Key_Down && n) { win.ytIndex = Math.min(n - 1, win.ytIndex + 1); event.accepted = true; return }
           if (k === Qt.Key_Up && n) { win.ytIndex = Math.max(0, win.ytIndex - 1); event.accepted = true; return }
           if ((k === Qt.Key_Return || k === Qt.Key_Enter) && n) { win.playYouTube(win.ytResults[win.ytIndex]); event.accepted = true; return }
@@ -755,7 +755,7 @@ FloatingWindow {
                 return
               }
               if (!win.tvKeyboard && win.typed !== "") {
-                var q = win.typed
+                let q = win.typed
                 win.sentText = ""
                 text = ""
                 win.searchYouTube(q)

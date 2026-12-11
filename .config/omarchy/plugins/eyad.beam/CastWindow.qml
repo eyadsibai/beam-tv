@@ -46,7 +46,7 @@ FloatingWindow {
   property var thumbs: ({})
   function thumbFor(v) { return v ? (v.thumb || thumbs[v.path] || "") : "" }  // the listing knows the current one
   readonly property var playingVideo: {
-    for (var i = 0; i < videos.length; i++) if (videos[i].path === cs.src) return videos[i]
+    for (let i = 0; i < videos.length; i++) if (videos[i].path === cs.src) return videos[i]
     return libSeen[cs.src] || null  // a library item, even after it's left the results
   }
 
@@ -116,9 +116,9 @@ FloatingWindow {
     if (fromLibrary) return libItems
     var words = query.toLowerCase().split(/\s+/).filter(function(w) { return w !== "" })
     var out = []
-    for (var i = 0; i < videos.length && out.length < 300; i++) {
-      var v = videos[i]
-      var hay = (String(v.name) + " " + String(v.folder)).toLowerCase()
+    for (let i = 0; i < videos.length && out.length < 300; i++) {
+      let v = videos[i]
+      let hay = (String(v.name) + " " + String(v.folder)).toLowerCase()
       if (words.every(function(w) { return hay.indexOf(w) >= 0 })) out.push(v)
     }
     return out
@@ -209,9 +209,9 @@ FloatingWindow {
     stdout: SplitParser {
       onRead: function(line) {
         try {
-          var m = JSON.parse(line)
+          let m = JSON.parse(line)
           if (typeof m.path !== "string" || typeof m.thumb !== "string") return
-          var t = Object.assign({}, win.thumbs)
+          let t = Object.assign({}, win.thumbs)
           t[m.path] = m.thumb
           win.thumbs = t
         } catch (e) {}
@@ -226,7 +226,7 @@ FloatingWindow {
     onExited: function(code) {
       if (code !== 0) return
       try {
-        var rows = JSON.parse(videosOut.text)
+        let rows = JSON.parse(videosOut.text)
         win.videos = Array.isArray(rows) ? rows : []
         if (win.videos.some(function(v) { return !v.thumb }) && !thumbsProc.running) thumbsProc.running = true
       } catch (e) {}
@@ -265,7 +265,7 @@ FloatingWindow {
       try { rows = JSON.parse(libOut.text) } catch (e) {}
       win.libItems = Array.isArray(rows) ? rows.map(win.libraryRow) : []
       var seen = Object.assign({}, win.libSeen)  // a new object, so playingVideo updates
-      for (var i = 0; i < win.libItems.length; i++) seen[win.libItems[i].path] = win.libItems[i]
+      for (let i = 0; i < win.libItems.length; i++) seen[win.libItems[i].path] = win.libItems[i]
       win.libSeen = seen
       // beam's message (the server's address and what went wrong) stays as it sends it
       var lines = String(libErr.text).trim().split("\n")
@@ -637,7 +637,7 @@ FloatingWindow {
 
         Rectangle {
           Layout.fillHeight: true
-          width: 1
+          Layout.preferredWidth: 1
           color: Qt.rgba(win.foreground.r, win.foreground.g, win.foreground.b, 0.12)
         }
 

@@ -709,7 +709,7 @@ beam setup
 <span class="c"># on Omarchy, the bar widget:</span>
 omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable</pre>
         </div>
-        <p><a href="https://aur.archlinux.org/packages/beam-tv-bin"><code>beam-tv-bin</code></a> is the latest release, prebuilt, so nothing compiles on your machine. <a href="https://aur.archlinux.org/packages/beam-tv"><code>beam-tv</code></a> builds the same release from source. <code>yay -Syu</code> keeps it current.</p>
+        <p><a href="https://aur.archlinux.org/packages/beam-tv-bin"><code>beam-tv-bin</code></a> is the latest release, prebuilt, so nothing compiles on your machine. <a href="https://aur.archlinux.org/packages/beam-tv"><code>beam-tv</code></a> builds the same release from source. <code>yay -Syu</code> keeps it current. On Omarchy, Beam and the bar widget come in either order: <code>beam setup</code> offers to add the widget (it asks first), and a widget added before Beam offers <strong>Install Beam</strong>, which runs <code>yay -S --needed beam-tv-bin</code> in a terminal (or <code>paru</code>, or Nix or Homebrew off Arch).</p>
       </div>
       <div class="way">
         <h3>Linux or a Mac, with Nix</h3>

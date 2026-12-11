@@ -443,7 +443,7 @@ Item {
     onExited: function(code) {
       if (code !== 0) return
       try {
-        var rows = JSON.parse(videosOut.text)
+        let rows = JSON.parse(videosOut.text)
         root.videos = Array.isArray(rows) ? rows.slice(0, 500) : []
       } catch (e) {
         root.videos = []
@@ -541,7 +541,7 @@ Item {
       root._appsMadeReachable = madeReachable
       if (code !== 0) return
       try {
-        var parsed = JSON.parse(appsOut.text)
+        let parsed = JSON.parse(appsOut.text)
         root.apps = Array.isArray(parsed.apps) ? parsed.apps : []
         root._appsChecked = parsed.checked === true
       } catch (e) {}
@@ -562,7 +562,7 @@ Item {
       if (code === 0) {
         root.actionStatus = ""
       } else {
-        var lines = String(actionErr.text || "").trim().split("\n")
+        let lines = String(actionErr.text || "").trim().split("\n")
         root.lastError = lines[lines.length - 1] || strings.t("service.failed").arg(root.runningLabel)
         root.actionStatus = ""
         root._tvPower = -1
@@ -588,7 +588,7 @@ Item {
     stderr: StdioCollector { id: youtubeErr; waitForEnd: true }
     onExited: function(code) {
       if (code !== 0) {
-        var lines = String(youtubeErr.text || "").trim().split("\n")
+        let lines = String(youtubeErr.text || "").trim().split("\n")
         root.lastError = lines[lines.length - 1] || strings.t("service.failed").arg(strings.t("service.action.youtube"))
         root.youtubeStatus = ""
       } else {
@@ -604,15 +604,15 @@ Item {
     stderr: StdioCollector { id: volumeErr; waitForEnd: true }
     onExited: function(code) {
       if (code !== 0) {
-        var lines = String(volumeErr.text || "").trim().split("\n")
+        let lines = String(volumeErr.text || "").trim().split("\n")
         root.lastError = lines[lines.length - 1] || (root.hasSonos ? strings.t("service.speakerNoAnswer").arg(root.speakerBrand) : strings.t("service.tvNoAnswer"))
       }
       if (root._pendingVolume) {
-        var next = root._pendingVolume
+        let next = root._pendingVolume
         root._pendingVolume = null
         root.runVolume(next)
       } else if (root._pendingSteps !== 0) {
-        var up = root._pendingSteps > 0
+        let up = root._pendingSteps > 0
         root._pendingSteps += up ? -1 : 1
         root.runVolume(["vol", up ? "up" : "down"])
       } else {
