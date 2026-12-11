@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -508,9 +509,13 @@ func cmdType(tv *TV, args []string) error {
 			words = append(words, a)
 		}
 	}
+	usage := "usage: lgtv type [--enter] <text> | --stdin   (with the TV's keyboard open)"
 	text := strings.Join(words, " ")
+	if slices.Contains(words, "--stdin") { // the text on stdin, off the command line
+		text = valueArg(words, usage, false)
+	}
 	if text == "" && !enter {
-		die("usage: lgtv type [--enter] <text>   (with the TV's keyboard open)")
+		die(usage)
 	}
 	open, err := tvKeyboardOpen(tv)
 	if err != nil {

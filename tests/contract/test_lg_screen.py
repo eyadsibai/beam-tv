@@ -108,7 +108,15 @@ class Typing(lg.LGTestCase):
         self.assertEqual(self.sim.state()["text"], "hi")
 
     def test_type_needs_text(self):
-        self.fails("type", err=b"lgtv: usage: lgtv type [--enter] <text>   (with the TV's keyboard open)\n")
+        self.fails("type", err=b"lgtv: usage: lgtv type [--enter] <text> | --stdin   (with the TV's keyboard open)\n")
+
+    def test_type_takes_the_text_on_stdin(self):
+        # Off the command line, which any program on the computer can read
+        self.sim.set(keyboard=True)
+        self.ok("type", "--enter", "--stdin", input=b"hello world\n")
+        s = self.sim.state()
+        self.assertEqual((s["text"], s["keys"]), ("hello world", ["ENTER"]))
+        self.fails("type", "--stdin", err=b"lgtv: nothing came on stdin\n", input=b"")
 
     def test_gridtype_needs_a_grid_app(self):
         self.fails("gridtype", "hello",

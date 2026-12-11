@@ -44,12 +44,14 @@ struct RemoteView: View {
         .background(KeyMonitor(handle: handleKey))
         .onAppear {
             session.start()
+            session.tvKind = store.tvKind
             store.watching += 1
             store.refreshApps(force: true)   // picks up a changed BEAM_APPS
             // Keys work the remote until the box is clicked, not the box that macOS focuses first
             DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil); typing = false }
         }
         .onDisappear { session.stop(); store.watching -= 1 }
+        .onChange(of: store.tvKind) { kind in session.tvKind = kind }
     }
 
     // MARK: sections
@@ -112,7 +114,7 @@ struct RemoteView: View {
             }
             .onSubmit {
                 if PastedLink.kind(typed) != .notLink {
-                    session.playLink(typed, youTubeApp: PastedLink.hasYouTubeApp(store.tvKind))
+                    session.playLink(typed)
                 } else if session.tvKeyboard {
                     session.send("enter")
                 } else {

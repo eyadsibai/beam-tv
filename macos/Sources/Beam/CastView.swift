@@ -77,7 +77,7 @@ struct CastView: View {
                           text: $query)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit {
-                        if link == .youtubeNoVideo { caster.error = PastedLink.noVideo }
+                        if link == .youtubeNoVideo { caster.error = PastedLink.noVideo(trimmedQuery) }
                         else if link == .youtube && PastedLink.hasYouTubeApp(store.tvKind) {
                             // A YouTube video plays in the TV's YouTube app, as from the remote
                             caster.playYouTube(trimmedQuery); query = ""
@@ -91,6 +91,9 @@ struct CastView: View {
                     }
                 Button { caster.openFiles() } label: { Image(systemName: "folder") }
                     .help("Play files from Finder")
+            }
+            if !caster.ytStatus.isEmpty {   // a YouTube link starting: the TV waking, "pick an account"
+                Text(caster.ytStatus).font(.callout).foregroundStyle(.secondary)
             }
             if !caster.source.isEmpty && matches.isEmpty && !isLink {
                 Text(caster.libBusy || !libCurrent ? "Asking \(caster.source)…"

@@ -27,6 +27,10 @@ final class RemoteSession: ObservableObject {
     let speeds: [Double] = [0.6, 1, 1.5, 2.2, 3]
     private var pipe: LineProcess?
     private var search: LineProcess?
+    private var youtube: LineProcess?
+    private var linkRun = 0                 // the current video or link: older ones' ends are ignored
+    /// The TV's kind (beam status's backend), from the view: whether it has a YouTube app
+    var tvKind = ""
     private var pendingX: Double = 0
     private var pendingY: Double = 0
     private var flush: Timer?
@@ -183,16 +187,35 @@ final class RemoteSession: ObservableObject {
 
     func playYouTube(_ id: String) {
         ytResults = []
-        ytStatus = "Starting it on the TV…"
-        Task {
-            let r = await Shell.run("beam", ["tv", "youtube", "--stdin"], timeout: 120, input: id + "\n")
-            ytStatus = r.ok ? "" : r.reason
-        }
+        startYouTube(id, status: "Starting it on the TV…")
     }
 
-    /// A pasted link: a YouTube video in the TV's YouTube app (where the TV has one), any other
-    /// link cast. It goes on stdin, never in the arguments: a link may carry a token.
-    func playLink(_ text: String, youTubeApp: Bool = true) {
+    /// `beam tv youtube`, showing what holds it up as it comes (the TV turning on, "pick an
+    /// account"). A newer one stops it; anything newer makes its end ignored, so an older run
+    /// can't overwrite a newer status.
+    private func startYouTube(_ input: String, status: String) {
+        linkRun += 1
+        let run = linkRun
+        ytStatus = status
+        let p = LineProcess(onLine: { [weak self] line in
+            guard let self, run == self.linkRun else { return }
+            if line.contains("turning it on") {
+                self.ytStatus = "The TV is off: turning it on, then starting the video…"
+            } else if line.contains("who's watching") {
+                self.ytStatus = "Waiting for YouTube on the TV: if it asks who's watching, pick an account"
+            }
+        }, onExit: { [weak self] code, reason in
+            guard let self, run == self.linkRun else { return }
+            self.ytStatus = code == 0 ? "" : (reason.isEmpty ? "Couldn't start the video" : reason)
+        })
+        youtube?.stop()
+        youtube = p
+        p.start("beam", ["tv", "youtube", "--stdin"], input: input + "\n")  // not in the arguments: see Shell.run
+    }
+
+    /// A pasted link: a YouTube video in the TV's YouTube app (where the TV has one: tvKind),
+    /// any other link cast. It goes on stdin, never in the arguments: a link may carry a token.
+    func playLink(_ text: String) {
         let link = text.trimmingCharacters(in: .whitespacesAndNewlines)
         search?.stop()
         ytResults = []
@@ -200,17 +223,17 @@ final class RemoteSession: ObservableObject {
         case .notLink:
             return
         case .youtubeNoVideo:
-            ytStatus = PastedLink.noVideo
-        case .youtube where youTubeApp:
-            ytStatus = "Starting it on the TV…"
-            Task {
-                let r = await Shell.run("beam", ["tv", "youtube", "--stdin"], timeout: 120, input: link + "\n")
-                ytStatus = r.ok ? "" : r.reason
-            }
+            linkRun += 1   // what an older run says now would hide why
+            ytStatus = PastedLink.noVideo(link)
+        case .youtube where PastedLink.hasYouTubeApp(tvKind):
+            startYouTube(link, status: "Starting it on the TV…")
         default:
+            linkRun += 1
+            let run = linkRun
             ytStatus = "Casting the link…"
             Task {
                 let r = await Shell.run("cast", ["play", "--stdin"], timeout: 120, input: link + "\n")
+                guard run == linkRun else { return }   // a newer link or video since
                 ytStatus = r.ok ? "" : r.reason
             }
         }

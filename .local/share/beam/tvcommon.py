@@ -814,7 +814,13 @@ def migrate():
 
 
 DLNA_FLAGS = "01700000000000000000000000000000"
-YT_ID_RE = re.compile(r"(?:v=|youtu\.be/|/shorts/|/embed/|/live/)([\w-]{11})")
+# The rules for a pasted YouTube link. The bar plugin (Service.qml linkKind), the Mac app
+# (Shell.swift PastedLink), beam web (web.html linkKind) and the Go LG driver copy them; the
+# test in tests/test_links.py runs every copy on the same links and checks they agree.
+# Ids are ASCII: JavaScript's \w is, and Python's, Go's and Swift's would take "é" too.
+YT_KEY = r"(?:[?&]v=|youtu\.be/|/shorts/|/embed/|/live/)"
+YT_ID_RE = re.compile(YT_KEY + r"([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])")
+YT_NOT_IDS = ("videoseries",)   # /embed/videoseries?list=... is a playlist, not a video
 
 
 def read_json(path, default=None):
@@ -1033,31 +1039,78 @@ def send_wol(mac, host=""):
                 s.sendto(packet, (target, port))
 
 
+def youtube_video_id(s):
+    """The video id in a YouTube link, or None."""
+    for m in YT_ID_RE.finditer(s or ""):
+        if m.group(1) not in YT_NOT_IDS:
+            return m.group(1)
+    return None
+
+
 def parse_youtube_id(s):
-    m = YT_ID_RE.search(s or "")
-    if m:
-        return m.group(1)
-    if re.fullmatch(r"[\w-]{11}", s or ""):
+    vid = youtube_video_id(s)
+    if vid:
+        return vid
+    if re.fullmatch(r"[A-Za-z0-9_-]{11}", s or ""):
         return s
     # Not echoed: the link may carry a token, and this message ends up on screen and in logs
     raise ValueError(youtube_no_video(s))
 
 
-YT_LINK_RE = re.compile(r"(?i)^\s*https?://([\w-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)/")
+YT_LINK_RE = re.compile(r"(?i)^\s*https?://([a-z0-9-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)"
+                        r"(:[0-9]+)?([/?#]|\s*$)")
+YT_NO_VIDEO = {
+    "playlist": "that YouTube link is a playlist with no video picked: open a video in it and copy that link",
+    "channel": "that YouTube link is a channel, not a video: open one of its videos and copy that link",
+    "cut": "that YouTube link's video id is cut short or garbled: copy the whole link again",
+    "page": "that YouTube link isn't a video: open the video and copy its link",
+    "other": "can't find a YouTube video id in the link",
+}
+
+
+def youtube_no_video_reason(s):
+    """Why a link gives no video: playlist, channel, cut (a video link whose id is cut
+    short or garbled), page (YouTube's home, feed or another page) or other (not YouTube at all)."""
+    s = s or ""
+    if not YT_LINK_RE.match(s):
+        return "other"
+    if re.search(r"[?&]list=", s):
+        return "playlist"
+    if re.search(r"(?i)youtube\.com/(@|channel/|c/|user/)", s):
+        return "channel"
+    if any(v not in YT_NOT_IDS for v in re.findall(YT_KEY + r"([A-Za-z0-9_-]+)", s)):
+        return "cut"
+    return "page"
 
 
 def youtube_no_video(s):
-    """Why a link gives no YouTube video to play, without quoting it: a playlist, a channel,
-    another YouTube page, or not YouTube at all."""
-    s = s or ""
-    if YT_LINK_RE.match(s):
-        if re.search(r"[?&]list=", s):
-            return ("that YouTube link is a playlist with no video picked: open a video in it "
-                    "and copy that link")
-        if re.search(r"(?i)youtube\.com/(@|channel/|c/|user/)", s):
-            return "that YouTube link is a channel, not a video: open one of its videos and copy that link"
-        return "that YouTube link isn't a video: open the video and copy its link"
-    return "can't find a YouTube video id in the link"
+    """Why a link gives no YouTube video to play, without quoting it."""
+    return YT_NO_VIDEO[youtube_no_video_reason(s)]
+
+
+def link_kind(text):
+    """What a remote's box holds: "" (not a link), "web" (any other link: cast it), "youtube"
+    (a video: the TV's YouTube app) or "youtubeNoVideo" (a YouTube link with no video)."""
+    t = (text or "").strip()
+    if not LINK_RE.fullmatch(t):
+        return ""
+    if not YT_LINK_RE.match(t):
+        return "web"
+    return "youtube" if youtube_video_id(t) else "youtubeNoVideo"
+
+
+def youtube_start(s):
+    """Where a YouTube link says to start, in seconds (t=90, t=1m30s, start=90), or 0."""
+    s = (s or "").strip()
+    if not YT_LINK_RE.match(s):
+        return 0
+    q = urllib.parse.parse_qs(urllib.parse.urlsplit(s).query)
+    t = ((q.get("t") or q.get("start") or [""])[0]).strip().lower()
+    m = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?", t)
+    if not t or not m:
+        return 0
+    h, mins, secs = (int(g or 0) for g in m.groups())
+    return h * 3600 + mins * 60 + secs
 
 
 # ---------- links and search text on stdin ----------

@@ -4,9 +4,6 @@ catalogs, and the rules `omarchy plugin validate` enforces on the folder."""
 import json
 import pathlib
 import re
-import shutil
-import subprocess
-import sys
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -113,31 +110,6 @@ class TranslationTest(unittest.TestCase):
                     self.assertEqual(set(value), PLURALS["en"])
 
 
-sys.path.insert(0, str(ROOT / ".local" / "share" / "beam"))
-import tvcommon  # noqa: E402
-
-LINKS = ["https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1", "  https://youtu.be/dQw4w9WgXcQ  ",
-         "HTTPS://M.YOUTUBE.COM/shorts/dQw4w9WgXcQ", "https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RDx",
-         "https://www.youtube.com/live/dQw4w9WgXcQ", "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
-         "https://www.youtube.com/playlist?list=PLabc", "https://www.youtube.com/@someone",
-         "https://youtube.com/channel/UCx", "https://vimeo.com/123", "http://example.com/a.mp4",
-         "https://example.com/?u=youtube.com/watch?v=dQw4w9WgXcQ", "cats", "see https://youtu.be/dQw4w9WgXcQ", ""]
-
-
-def python_kind(text):
-    """What tvcommon (beam tv youtube, beam web) makes of a link: the kinds linkKind returns."""
-    t = text.strip()
-    if not tvcommon.LINK_RE.fullmatch(t):
-        return ""
-    if not tvcommon.YT_LINK_RE.match(t):
-        return "web"
-    try:
-        tvcommon.parse_youtube_id(t)
-        return "youtube"
-    except ValueError:
-        return "youtubeNoVideo"
-
-
 class LinkTest(unittest.TestCase):
     """A link pasted into the remote: either of its boxes plays it, never searches for it."""
 
@@ -148,11 +120,8 @@ class LinkTest(unittest.TestCase):
         start = qml.index(f"function {name}(")
         return qml[start:qml.index("\n  }", start) + 4]
 
-    @unittest.skipUnless(shutil.which("node"), "needs node")
-    def test_link_kind_agrees_with_the_tools(self):
-        script = self.body("linkKind") + f"\nconsole.log(JSON.stringify({json.dumps(LINKS)}.map(linkKind)))"
-        out = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30, check=True).stdout
-        self.assertEqual(dict(zip(LINKS, json.loads(out), strict=True)), {t: python_kind(t) for t in LINKS})
+    # Whether a box holds a link, and what kind: Service.linkKind, run on the shared cases in
+    # tests/test_links.py
 
     def test_the_cast_search_plays_a_link(self):
         # It only matched video names, so a pasted link found nothing and Enter did nothing
@@ -171,7 +140,7 @@ class LinkTest(unittest.TestCase):
     def test_a_youtube_video_opens_the_app_and_a_link_with_none_says_so(self):
         play = self.body("playLinkText")
         self.assertIn('kind === "youtubeNoVideo"', play)
-        self.assertIn('strings.t("remote.link.youtubeNoVideo")', play)
+        self.assertIn("svc.youTubeNoVideoMessage(link)", play)
         self.assertIn('startYouTube(link', play)
         self.assertIn('svc.castInput([add ? "add" : "play"], [link])', play)
 
@@ -182,10 +151,29 @@ class LinkTest(unittest.TestCase):
     def test_the_caster_opens_a_youtube_video_in_the_app(self):
         qml = (PLUGIN / "CastWindow.qml").read_text(encoding="utf-8")
         play = self.body("playLink", qml)
-        self.assertIn("svc.playYouTubeLink(query)", play)
+        self.assertIn("if (!svc.playYouTubeLink(query)) return", play)   # one starting: the box keeps it
         self.assertIn("if (!queryHasVideo) return", play)
         service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
         self.assertIn('command: ["beam", "tv", "youtube", "--stdin"]', service)
+
+    def test_the_casters_youtube_run_has_its_own_status(self):
+        service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
+        play = self.body("playYouTubeLink", service)
+        self.assertNotIn("actionStatus", play)
+        self.assertNotIn("runningLabel", play)
+        self.assertIn('youtubeStatus = strings.t("service.youtube.busy")', play)
+        proc = service[service.index("id: youtubeProcess"):]
+        proc = proc[:proc.index("\n  }\n")]
+        self.assertNotIn("actionStatus", proc)
+        self.assertIn("remote.yt.waking", proc)
+        self.assertIn("remote.yt.pickAccount", proc)
+        self.assertIn("svc.youtubeStatus", (PLUGIN / "CastWindow.qml").read_text(encoding="utf-8"))
+
+    def test_every_no_video_reason_has_a_message(self):
+        for lang in ("en", "ar"):
+            for reason in ("playlist", "channel", "cut", "page", "other"):
+                with self.subTest(lang=lang, reason=reason):
+                    self.assertIn(f"remote.link.noVideo.{reason}", catalog(lang))
 
 
 class ManifestTest(unittest.TestCase):

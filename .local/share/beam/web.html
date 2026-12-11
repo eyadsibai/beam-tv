@@ -277,7 +277,8 @@ function render(s) {
   }
   const kind = tv.backend || "";
   $("do-search").hidden = !(kind === "lg" || kind === "androidtv");
-  $("do-type").hidden = !(kind === "lg" || kind === "androidtv");
+  canType = kind === "lg" || kind === "androidtv";
+  syncTextButtons();
   // HDMI-CEC: keys, power and volume; no apps, typing or casting
   $("apps-card").hidden = kind === "cec";
   $("type-card").hidden = kind === "cec";
@@ -312,13 +313,54 @@ $("mute").addEventListener("click", () => {
   act("volume", { mute: !muted });
 });
 
-// A pasted link plays: a YouTube video in the TV's YouTube app, any other link cast
-const isLink = (t) => /^https?:\/\/\S+$/i.test(t.trim());
-const isYouTube = (t) => /^https?:\/\/([\w-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)\//i.test(t.trim());
-$("text").addEventListener("input", () => { $("do-link").hidden = !isLink($("text").value); });
+// A pasted link plays: a YouTube video in the TV's YouTube app, any other link cast.
+// ---- pasted links: tvcommon.link_kind's rules; tests/test_links.py checks every copy agrees ----
+// What a box holds: "" (not a link), "web" (any other link: cast it), "youtube" (a video:
+// the TV's YouTube app) or "youtubeNoVideo" (a YouTube link with no video in it).
+function linkKind(text) {
+  var t = String(text || "").trim()
+  if (!/^https?:\/\/\S+$/i.test(t)) return ""
+  if (!/^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)(:[0-9]+)?([\/?#]|$)/i.test(t)) return "web"
+  return youTubeVideoId(t) !== "" ? "youtube" : "youtubeNoVideo"
+}
+// The video id in a YouTube link, or "". Ids are ASCII; /embed/videoseries is a playlist.
+function youTubeVideoId(text) {
+  var re = /(?:[?&]v=|youtu\.be\/|\/shorts\/|\/embed\/|\/live\/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/g
+  var t = String(text || ""), m
+  while ((m = re.exec(t)) !== null)
+    if (m[1] !== "videoseries") return m[1]
+  return ""
+}
+// Why a YouTube link has no video: "playlist", "channel", "cut" (its id is cut short or garbled),
+// "page" (YouTube's home, a feed or another page) or "other" (not a YouTube link)
+function youTubeNoVideoReason(text) {
+  var t = String(text || "")
+  if (!/^\s*https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)(:[0-9]+)?([\/?#]|\s*$)/i.test(t)) return "other"
+  if (/[?&]list=/.test(t)) return "playlist"
+  if (/youtube\.com\/(@|channel\/|c\/|user\/)/i.test(t)) return "channel"
+  var re = /(?:[?&]v=|youtu\.be\/|\/shorts\/|\/embed\/|\/live\/)([A-Za-z0-9_-]+)/g
+  var m
+  while ((m = re.exec(t)) !== null)
+    if (m[1] !== "videoseries") return "cut"
+  return "page"
+}
+// ---- pasted links: end ----
+const isLink = (t) => linkKind(t) !== "";
+// A YouTube video opens the TV's YouTube app, except on a TV that only takes casting
+const tvKind = () => (state && state.tv && state.tv.backend) || "";
+const opensApp = (t) => linkKind(t) === "youtube" && !["dlna", "cec"].includes(tvKind());
+// A link is never typed into the TV (it would land in its search history): Play link instead
+let canType = false;
+function syncTextButtons() {
+  const link = isLink($("text").value);
+  $("do-link").hidden = !link;
+  $("do-type").hidden = !canType || link;
+}
+$("text").addEventListener("input", syncTextButtons);
 async function typeText(enter) {
   const text = $("text").value;
   if (!text.trim()) return;
+  if (isLink(text)) { castLink(); return; }
   if (await act("type", { text, enter }, false)) $("text").value = "";
 }
 $("do-type").addEventListener("click", () => typeText(true));
@@ -331,8 +373,10 @@ async function castLink() {
   const url = $("text").value.trim();
   if (!url) return;
   $("results").hidden = true;
-  toast(isYouTube(url) ? "Starting it on the TV…" : "Casting…");
-  if (await act("link", { url })) { $("text").value = ""; $("do-link").hidden = true; toast(isYouTube(url) ? "Playing on the TV" : "Casting…"); }
+  const app = opensApp(url);
+  // A YouTube link with no video gets its reason from the server, with nothing said first
+  if (linkKind(url) !== "youtubeNoVideo") toast(app ? "Starting it on the TV…" : "Casting…");
+  if (await act("link", { url })) { $("text").value = ""; syncTextButtons(); toast(app ? "Playing on the TV" : "Casting…"); }
 }
 $("do-link").addEventListener("click", castLink);
 async function search() {

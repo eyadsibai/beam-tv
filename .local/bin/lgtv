@@ -698,7 +698,8 @@ def value_arg(args, usage, join=False):
 
 
 def cmd_youtube(args):
-    vid = youtube_id(value_arg(args, "usage: lgtv youtube <url|id> | --stdin"))
+    link = value_arg(args, "usage: lgtv youtube <url|id> | --stdin")
+    vid = youtube_id(link)
     host = tv_host()
     before = ""
     try:
@@ -707,15 +708,16 @@ def cmd_youtube(args):
         wake_for_youtube(host)
     else:   # it's on: note what's on screen, for lgtv close youtube
         before = asyncio.run(peek_foreground(host))
+    # The app is open now: noted before the wait, so a caller that gives up on it can't lose it
+    note_launch(YOUTUBE_APP, before)
 
     def say(msg):
         print(msg, flush=True)
 
     try:
-        play_video(host, vid, say=say)
+        play_video(host, vid, say=say, start=tvcommon.youtube_start(link))
     except YouTubeError as e:
         die(str(e))
-    note_launch(YOUTUBE_APP, before)
 
 
 def wake_for_youtube(host, wait=60):
@@ -889,9 +891,12 @@ async def cmd_key(tv, args):
 
 async def cmd_type(tv, args):
     enter = "--enter" in args
-    text = " ".join(a for a in args if a != "--enter")
+    words = [a for a in args if a != "--enter"]
+    usage = "usage: lgtv type [--enter] <text> | --stdin   (with the TV's keyboard open)"
+    # --stdin: the text comes on stdin, off the command line any program here can read
+    text = value_arg(words, usage) if "--stdin" in words else " ".join(words)
     if not text and not enter:
-        die("usage: lgtv type [--enter] <text>   (with the TV's keyboard open)")
+        die(usage)
     if not await tv_keyboard_open(tv):
         print(f"lgtv: warning: {NO_KEYBOARD}", file=sys.stderr)
     if text:

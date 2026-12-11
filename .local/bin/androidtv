@@ -157,7 +157,8 @@ def find_app(name):
 
 
 def youtube_link(arg):
-    return f"https://www.youtube.com/watch?v={tvcommon.parse_youtube_id(arg)}"
+    start = tvcommon.youtube_start(arg)
+    return f"https://www.youtube.com/watch?v={tvcommon.parse_youtube_id(arg)}" + (f"&t={start}s" if start else "")
 
 
 def host_overridden():
@@ -705,9 +706,12 @@ def typeable_over_adb(text):
 
 async def cmd_type(args):
     enter, force_adb = "--enter" in args, "--adb" in args
-    text = " ".join(a for a in args if a not in ("--enter", "--adb"))
+    words = [a for a in args if a not in ("--enter", "--adb")]
+    usage = "usage: androidtv type [--enter] [--adb] <text> | --stdin"
+    # --stdin: the text comes on stdin, off the command line any program here can read
+    text = value_arg(words, usage) if "--stdin" in words else " ".join(words)
     if not text:
-        die("usage: androidtv type [--enter] [--adb] <text>")
+        die(usage)
     if force_adb and not typeable_over_adb(text):
         die("typing over adb takes plain ASCII letters, digits and punctuation only")
     async with TV() as tv:

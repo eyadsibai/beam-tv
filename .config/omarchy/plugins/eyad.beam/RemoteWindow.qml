@@ -142,19 +142,12 @@ FloatingWindow {
   readonly property bool typedIsYouTube: typedLink === "youtube" || typedLink === "youtubeNoVideo"
   readonly property string castQuery: videoSearch.text.trim()
   readonly property string castLink: linkKind(castQuery)
-  // What a box holds: "" (not a link), "web" (cast it), "youtube" (a video: the TV's YouTube
-  // app) or "youtubeNoVideo" (a playlist or channel link: nothing to play, say so).
-  // The same tests as tvcommon's LINK_RE, YT_LINK_RE and YT_ID_RE.
-  function linkKind(text) {
-    var t = String(text || "").trim()
-    if (!/^https?:\/\/\S+$/i.test(t)) return ""
-    if (!/^https?:\/\/([\w-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)\//i.test(t)) return "web"
-    return /(?:v=|youtu\.be\/|\/shorts\/|\/embed\/|\/live\/)[\w-]{11}/.test(t) ? "youtube" : "youtubeNoVideo"
-  }
+  // What a box holds: "" (not a link), "web", "youtube" or "youtubeNoVideo" (Service.linkKind)
+  function linkKind(text) { return svc.linkKind(text) }
   // The TV's YouTube app, where it has one: a TV that only takes casting gets the link cast
   readonly property bool hasYouTubeApp: ["dlna", "cec"].indexOf(String(svc.tv.backend || "")) < 0
-  function linkHint(kind) {
-    return kind === "youtubeNoVideo" ? "󰗃  " + strings.t("remote.link.youtubeNoVideo")
+  function linkHint(kind, text) {
+    return kind === "youtubeNoVideo" ? "󰗃  " + svc.youTubeNoVideoMessage(text)
          : kind === "youtube" && hasYouTubeApp ? "󰗃  " + strings.t("remote.link.youtube")
          : "󰌹  " + strings.t("remote.link.other")
   }
@@ -185,7 +178,7 @@ FloatingWindow {
     var kind = linkKind(link)
     if (kind === "youtubeNoVideo") {
       ytFailed = true
-      ytStatus = strings.t("remote.link.youtubeNoVideo")
+      ytStatus = svc.youTubeNoVideoMessage(link)
       ytStatusClear.restart()
     } else if (kind === "youtube" && !add && hasYouTubeApp) {
       startYouTube(link, strings.t("remote.yt.startingLink"))
@@ -783,7 +776,7 @@ FloatingWindow {
               textFormat: Text.PlainText
               Layout.fillWidth: true
               elide: Text.ElideRight
-              text: win.linkHint(win.typedLink)
+              text: win.linkHint(win.typedLink, win.typed)
               wrapMode: Text.Wrap
               maximumLineCount: 2
               color: win.foreground
@@ -1437,7 +1430,7 @@ FloatingWindow {
               elide: Text.ElideRight
               wrapMode: Text.Wrap
               maximumLineCount: 2
-              text: win.linkHint(win.castLink)
+              text: win.linkHint(win.castLink, win.castQuery)
               color: win.foreground
               font.family: win.fontFamily
               font.pixelSize: Style.font.caption

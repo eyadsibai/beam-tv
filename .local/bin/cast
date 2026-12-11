@@ -644,15 +644,7 @@ def youtube_video(src):
 
 def link_start(src):
     """Where a YouTube link says to start, in seconds (t=90, t=1m30s, start=90), or 0."""
-    if not re.search(r"(?i)^https?://([\w-]+\.)*(youtube\.com|youtu\.be)/", src):
-        return 0
-    q = urllib.parse.parse_qs(urllib.parse.urlsplit(src).query)
-    t = ((q.get("t") or q.get("start") or [""])[0]).strip().lower()
-    m = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?", t)
-    if not t or not m:
-        return 0
-    h, mins, secs = (int(g or 0) for g in m.groups())
-    return h * 3600 + mins * 60 + secs
+    return tvcommon.youtube_start(src)
 
 
 def youtube_title(video_id):
