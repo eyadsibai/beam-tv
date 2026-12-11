@@ -126,8 +126,9 @@ def parse_tv_status(text, rc):
     reachable = rc == 0
     return {
         "reachable": reachable,
-        # same rule as `beam status --json`: Quick Start+ standby still answers
-        "on": reachable and not re.search(r"standby|suspend|off$", power, re.I),
+        # same rule as `beam status --json`: Quick Start+ standby still answers, and an LG
+        # TV in Screen Off is on (the panel dark, the sound playing)
+        "on": reachable and (power.lower() == "screen off" or not re.search(r"standby|suspend|off$", power, re.I)),
         "app": fields.get("app", ""),
         "name": fields.get("tv", "").strip(),
         "volume": int(m.group(1)) if m else None,

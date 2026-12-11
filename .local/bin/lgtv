@@ -92,8 +92,11 @@ DEVMODE_FILE = tvcommon.tv_secret("lg", "devmode-token")
 MDNS_NAME = "LGwebOSTV.local"
 HOME_APP = "com.webos.app.home"
 PREVIOUS_FOR = 12 * 3600   # how long a "what was on before" record stays good
-DEVMODE_CHECK = "https://developer.lge.com/secure/CheckDevModeSession.dev"
-DEVMODE_RESET = "https://developer.lge.com/secure/ResetDevModeSession.dev"
+# LG's server for the Developer Mode session; LGTV_DEVMODE_URL points the calls at a stand-in
+# (the tests' LG simulator), so the session token goes only where whoever runs lgtv says
+DEVMODE_URL = (os.environ.get("LGTV_DEVMODE_URL") or "https://developer.lge.com").rstrip("/")
+DEVMODE_CHECK = f"{DEVMODE_URL}/secure/CheckDevModeSession.dev"
+DEVMODE_RESET = f"{DEVMODE_URL}/secure/ResetDevModeSession.dev"
 
 PERMISSIONS = [
     "LAUNCH", "LAUNCH_WEBAPP", "APP_TO_APP", "CLOSE", "TEST_OPEN", "TEST_PROTECTED",
@@ -821,6 +824,16 @@ def youtube_id(s):
         die(str(e))
 
 
+def type_stdin(words, usage):
+    """`type --stdin`: the text as it came, spaces and all, without its line ending."""
+    if words != ["--stdin"]:
+        die(usage)
+    try:
+        return tvcommon.stdin_line(exact=True)
+    except ValueError as e:
+        die(str(e))
+
+
 def value_arg(args, usage, join=False):
     """The link or search a command takes: from its arguments, or from stdin with --stdin."""
     try:
@@ -830,7 +843,8 @@ def value_arg(args, usage, join=False):
 
 
 def cmd_youtube(args):
-    vid = youtube_id(value_arg(args, "usage: lgtv youtube <url|id> | --stdin"))
+    link = value_arg(args, "usage: lgtv youtube <url|id> | --stdin")
+    vid = youtube_id(link)
     host = tv_host()
     before = ""
     try:
@@ -839,15 +853,16 @@ def cmd_youtube(args):
         wake_for_youtube(host)
     else:   # it's on: note what's on screen, for lgtv close youtube
         before = asyncio.run(peek_foreground(host))
+    # The app is open now: noted before the wait, so a caller that gives up on it can't lose it
+    note_launch(YOUTUBE_APP, before)
 
     def say(msg):
         print(msg, flush=True)
 
     try:
-        play_video(host, vid, say=say)
+        play_video(host, vid, say=say, start=tvcommon.youtube_start(link))
     except YouTubeError as e:
         die(str(e))
-    note_launch(YOUTUBE_APP, before)
 
 
 def wake_for_youtube(host, wait=60):
@@ -1021,9 +1036,12 @@ async def cmd_key(tv, args):
 
 async def cmd_type(tv, args):
     enter = "--enter" in args
-    text = " ".join(a for a in args if a != "--enter")
+    words = [a for a in args if a != "--enter"]
+    usage = "usage: lgtv type [--enter] <text> | --stdin   (with the TV's keyboard open)"
+    # --stdin: the text comes on stdin, off the command line any program here can read
+    text = type_stdin(words, usage) if "--stdin" in words else " ".join(words)
     if not text and not enter:
-        die("usage: lgtv type [--enter] <text>   (with the TV's keyboard open)")
+        die(usage)
     if not await tv_keyboard_open(tv):
         print(f"lgtv: warning: {NO_KEYBOARD}", file=sys.stderr)
     if text:
@@ -1221,7 +1239,8 @@ async def cmd_pipe(tv, args):
                     emit(keyboard=state["keyboard"])
             elif mid == "pw" and payload.get("state") and payload["state"] != state["power"]:
                 # "Active" when on; with Quick Start+ an "off" TV still answers, as
-                # "Active Standby", "Suspend" or "Screen Off", and ignores the remote
+                # "Active Standby" or "Suspend", and ignores the remote; "Screen Off" is on,
+                # the panel dark (#131)
                 state["power"] = payload["state"]
                 emit(power=state["power"])
             elif mid == "fg" and "appId" in payload and payload["appId"] != state["app"]:
@@ -1393,7 +1412,11 @@ async def cmd_pipe(tv, args):
                 elif cmd == "del":
                     await send("ssap://com.webos.service.ime/deleteCharacters", {"count": int(rest or 1)})
                 elif cmd == "wake" and state["power"] == "Screen Off":
-                    await send("ssap://com.webos.service.tvpower/power/turnOnScreen", {"standbyMode": "active"})
+                    # both of the URIs webOS versions use, as lgtv screen on tries (the one
+                    # a TV doesn't know only answers an error, which nothing here waits for)
+                    for uri in ("ssap://com.webos.service.tvpower/power/turnOnScreen",
+                                "ssap://com.webos.service.tv.power/turnOnScreen"):
+                        await send(uri, {"standbyMode": "active"})
                 elif cmd == "seek" and yt["link"] and yt["duration"]:
                     secs = max(0.0, min(float(rest), yt["duration"]))
                     # Count on from there at once; the TV's own report follows in a second or two
@@ -1440,8 +1463,44 @@ def cmd_on(args):
     mac = conf.get("mac")
     if not mac:
         die("no MAC address saved yet; run any lgtv command once while the TV is on")
+    # A TV in Screen Off answers, and the wake packet wouldn't light its panel (#131)
+    if conf.get("host") and asyncio.run(light_screen(conf["host"])):
+        print(SCREEN_LIT)
+        return
     tvcommon.send_wol(mac, conf.get("host", ""))
     print("wake packet sent (needs TV setting: General > Devices > TV Management/Mobile TV On > Turn on via Wi-Fi)")
+
+
+SCREEN_LIT = "the screen was off: turned it on"
+
+
+async def light_screen(host):
+    """A TV in Screen Off answers, and the wake packet doesn't light its panel (#131): turn
+    the screen on. False when it doesn't answer at once, isn't paired, or isn't in Screen Off.
+    Like peek_foreground, it doesn't connect without a key the TV took in the last week. A
+    saved key the TV has forgotten since makes it show its pairing prompt, as any lgtv
+    command would; this hangs up at its first word rather than wait for it (SSAP has no
+    way to check a key without registering)."""
+    if not key_recently_taken():
+        return False
+    tv = TV(host)
+
+    async def go():
+        await tv.connect(deadline=2.0)
+        await tv._register(quiet=True)
+        if (await tv.call("ssap://com.webos.service.tvpower/power/getPowerState")).get("state") != "Screen Off":
+            return False
+        await cmd_screen(tv, ["on"])
+        return True
+
+    try:
+        return await asyncio.wait_for(go(), 6)
+    except Exception as e:  # off, unreachable, not paired, refused: the wake packet was all it could do
+        debug(f"screen check after the wake packet: {e!r}")
+        return False
+    finally:   # bounded: past half a second the socket is just dropped
+        if tv.ws is not None:
+            await close_quickly(tv.ws)
 
 
 def cmd_cast(args):

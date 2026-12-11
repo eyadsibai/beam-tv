@@ -180,7 +180,14 @@ if [[ ${1:-} == @(tvs|speakers|scenes) ]]; then
 fi
 # The TV and speaker to use, worked out once, in tvcommon.py. BEAM_TV (exported) makes
 # lgtv, samsungtv, androidtv, cast and tv-screen use the same TV.
-resolved="$("${SETTINGS[@]}" env --tv "$want_tv" --sonos "$want_sonos")" || exit 2
+# beam use, forget and setup need no current TV: they're how a config whose current TV is
+# gone (or a -t or BEAM_TV naming one) gets put right, so they run without one.
+if [[ ${1:-} == @(use|forget|setup) ]]; then
+  resolved="$("${SETTINGS[@]}" env --tv "$want_tv" --sonos "$want_sonos" 2>/dev/null)" ||
+    resolved="BEAM_TV= BEAM_TV_KIND= BEAM_TV_HOST= BEAM_SONOS_NAME= BEAM_SONOS_HOST= BEAM_SPEAKER_KIND= BEAM_SPEAKER_OPTS= BEAM_CONFIGURED="
+else
+  resolved="$("${SETTINGS[@]}" env --tv "$want_tv" --sonos "$want_sonos")" || exit
+fi
 eval "$resolved"
 export BEAM_TV BEAM_TV_KIND BEAM_TV_HOST
 CONFIGURED="$BEAM_CONFIGURED"   # has `beam setup` run?
@@ -666,7 +673,10 @@ status_json() {
       tv: {
         id: $id, backend: $backend, reachable: ($rc == "0"), power: $power, app: $app, name: $name,
         app_name: ($appname.name // ""), app_builtin: ($appname.builtin // ""),
-        on: ($rc == "0" and ($power | ascii_downcase | test("standby|suspend|off$") | not)),
+        # An LG TV in Screen Off plays sound with the panel dark: on, with screen_off (#131).
+        # off$ is for "Power Off"; with Quick Start+ an off LG TV says "Active Standby" (#91)
+        on: ($rc == "0" and ($power | ascii_downcase | (. == "screen off" or (test("standby|suspend|off$") | not)))),
+        screen_off: ($rc == "0" and ($power | ascii_downcase) == "screen off"),
         volume: ($tvvol | num), muted: ($tvmuted == "1"),
         sleep_at: ($sleep[$id].sleep_at // null), sleep_in: ($sleep[$id].sleep_in // null),
         # What plays and where (an Android TV with network debugging); null otherwise
@@ -885,12 +895,18 @@ main() {
     discover) cmd_discover "$@" ;;
     tvs|speakers|scenes) list_setup "$cmd" "$@" ;;
     use)      [[ $# -eq 1 ]] || die "usage: beam use <tv>   (see: beam tvs)"
-              echo "commands now go to $("${SETTINGS[@]}" use "$1")" ;;
+              # a name that's not there, or the start of several: tvcommon.py says which
+              # TVs there are (or which match) and exits 2, as -t does
+              local name
+              name="$("${SETTINGS[@]}" use "$1")" || exit
+              echo "commands now go to $name" ;;
     link)     [[ $# -eq 1 ]] || die "usage: beam link <speaker|none>   (see: beam speakers)"
               [[ -n $BEAM_TV ]] || die "no TV set up yet; run: beam setup"
               "${SETTINGS[@]}" link "$BEAM_TV" "$1" ;;
     forget)   [[ $# -eq 1 ]] || die "usage: beam forget <tv>"
-              echo "forgot $("${SETTINGS[@]}" forget "$1")" ;;
+              local name
+              name="$("${SETTINGS[@]}" forget "$1")" || exit
+              echo "forgot $name" ;;
     status)  [[ ${1:-} == --json ]] && { status_json; return; }
              "$TV" status || true
              "$PYTHON" -B "$SHARE/sleep.py" status | sed -n "s/^$BEAM_TV turns off in /sleep:   off in /p" || true

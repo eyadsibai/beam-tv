@@ -97,7 +97,8 @@ TOOLS = [
      "description": "The speakers set up (Sonos, HEOS, MusicCast), as JSON: name, kind and host.",
      "inputSchema": NO_ARGS, "annotations": hints(read_only=True)},
     {"name": "power_on", "title": "Turn the TV on",
-     "description": "Turn the TV on, and optionally wait until it answers.",
+     "description": "Turn the TV on, and optionally wait until it answers. An LG TV in Screen Off "
+                    "(status says screen_off: true, the sound on and the picture dark) gets its screen back on.",
      "inputSchema": schema({
          "wait": {"type": "boolean", "description": "Wait (up to 40 s) until the TV answers. Default false."},
      }),

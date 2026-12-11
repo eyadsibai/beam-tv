@@ -31,7 +31,7 @@ jobs:
           cache: false
 
       - name: Shellcheck
-        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator scripts/distro-check install.sh packaging/aur/install-files.sh .local/share/bash-completion/completions/beam
+        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh .local/share/bash-completion/completions/beam
 
       - name: Ruff
         run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/androidtv .local/bin/cast .local/bin/cectv .local/bin/lgtv .local/bin/samsungtv .local/share/beam/ tests/
@@ -83,6 +83,38 @@ jobs:
 
       - name: Contract tests against beam-core
         run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go BEAM_CORE=$PWD/.local/bin/beam-core python3 -B -m unittest discover -s tests/contract -v
+
+  # End-to-end journeys through beam (tests/e2e), both with beam-core beside it and without,
+  # against the LG simulator, in a network namespace that can't reach anything (so Wake-on-LAN
+  # runs too). Never a real TV: that needs BEAM_E2E_REAL=1 and BEAM_E2E_HOST, set by hand.
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dev tool versions
+        id: tools
+        run: awk -F'==' '/^[a-z]/ { split($2, v, " "); k = $1; gsub("-", "_", k); print k "=" v[1] }' requirements-dev.txt | tee -a "$GITHUB_OUTPUT"
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ steps.tools.outputs.uv }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache: false
+
+      # ffmpeg makes the clip that's cast, yt-dlp reads the link; unprivileged namespaces for tests/e2e/run
+      - name: ffmpeg, yt-dlp and user namespaces
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg yt-dlp
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: End-to-end tests against the simulator
+        env:
+          BEAM_CONTRACT_STRICT: "1"
+        run: tests/e2e/run -v
 
   # The Go core (core/): format, vet, tests, and a build for every platform Beam ships on.
   # Release binaries are a later step; this only checks they build.

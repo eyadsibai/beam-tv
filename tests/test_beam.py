@@ -267,6 +267,21 @@ class TvCommonTests(unittest.TestCase):
         self.assertEqual(tvcommon.parse_youtube_id("https://www.youtube.com/shorts/dQw4w9WgXcQ"), "dQw4w9WgXcQ")
         with self.assertRaises(ValueError):
             tvcommon.parse_youtube_id("https://example.com/video")
+        self.assertEqual(tvcommon.parse_youtube_id("https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RDx"),
+                         "dQw4w9WgXcQ")
+        self.assertEqual(tvcommon.parse_youtube_id("https://m.youtube.com/live/dQw4w9WgXcQ?si=x"), "dQw4w9WgXcQ")
+
+    def test_a_youtube_link_with_no_video_says_what_it_is(self):
+        # Never quoting the link: it may carry a token
+        for link, says in (("https://www.youtube.com/playlist?list=PLs3cret", "a playlist with no video picked"),
+                           ("https://youtube.com/@s3cret", "a channel, not a video"),
+                           ("https://www.youtube.com/channel/UCs3cret", "a channel, not a video"),
+                           ("https://www.youtube.com/feed/s3cret", "isn't a video"),
+                           ("https://example.com/s3cret", "can't find a YouTube video id")):
+            with self.subTest(link=link), self.assertRaises(ValueError) as e:
+                tvcommon.parse_youtube_id(link)
+            self.assertIn(says, str(e.exception))
+            self.assertNotIn("s3cret", str(e.exception))
 
     def test_wol_packet_and_broadcast(self):
         pkt = tvcommon.wol_packet("aa:bb:cc:dd:ee:ff")
@@ -1664,6 +1679,7 @@ class LoungeTests(unittest.TestCase):
         self.assertGreaterEqual(send.call_count, 2)
         self.assertTrue(all(c.args[3] == "setPlaylist" and c.kwargs["videoId"] == "C2Cq6MC0H5c"
                             for c in send.call_args_list))
+        self.assertEqual({c.kwargs["currentTime"] for c in send.call_args_list}, {"0"})
         self.assertEqual(len(said), 1)
         self.assertIn("who's watching", said[0])
 
@@ -1696,6 +1712,16 @@ class LoungeTests(unittest.TestCase):
         with mock.patch.object(ytlounge, "lounge_send") as send:
             self.assertTrue(link.send("seekTo", newTime="5"))
         self.assertEqual(send.call_args.args[0], {"SID": "s"})
+
+    def test_play_video_starts_where_the_link_says(self):
+        playing = mock.MagicMock()
+        playing.__enter__.return_value = iter([b'40\n', b'[[6,["nowPlaying",{"videoId":"C2Cq6MC0H5c","state":"1"}]]]\n'])
+        with mock.patch.object(ytlounge, "youtube_screen", return_value="screen"), \
+                mock.patch.object(ytlounge, "lounge_bind", return_value=({}, [])), \
+                mock.patch.object(ytlounge, "lounge_send") as send, \
+                mock.patch.object(ytlounge.urllib.request, "urlopen", return_value=playing):
+            ytlounge.play_video("192.0.2.30", "C2Cq6MC0H5c", wait=30, start=90)
+        self.assertEqual(send.call_args.kwargs["currentTime"], "90")
 
     def test_play_video_gives_up_with_a_reason(self):
         with mock.patch.object(ytlounge, "youtube_screen", return_value="screen"), \
@@ -2384,6 +2410,92 @@ class ExampleTests(unittest.TestCase):
                 line = line.split("#", 1)[0].strip()
                 if line:
                     self.assertIn(line.split()[0], commands, f"{scene.name}:{n}: {line!r}")
+
+
+class BeamUseTests(unittest.TestCase):
+    """beam use and beam forget with a name: a unique prefix picks a TV, and a name that's
+    not there (or the prefix of several) is refused, as -t refuses it, without a change."""
+
+    CONFIG = ('BEAM_TV=living\nBEAM_TV_living="lg 192.0.2.20"\nBEAM_TV_bedroom="lg 192.0.2.30"\n'
+              'BEAM_TV_bed2="lg 192.0.2.31"\n')
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = pathlib.Path(self.tmp.name)
+        self.conf = root / "config" / "beam" / "config"
+        self.conf.parent.mkdir(parents=True)
+        self.conf.write_text(self.CONFIG)
+        self.env = {**os.environ, "BEAM_NO_CORE": "1", "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
+                    "XDG_STATE_HOME": str(root / "state"), "XDG_DATA_HOME": str(root / "data"),
+                    "XDG_CACHE_HOME": str(root / "cache"), "XDG_RUNTIME_DIR": str(root / "run")}
+        for var in ("BEAM_TV", "BEAM_SONOS", "BEAM_SPEAKER", "CAST_HOST", "LGTV_HOST"):
+            self.env.pop(var, None)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def beam(self, *args):
+        return subprocess.run([str(BIN_DIR / "beam"), *args], capture_output=True, text=True, env=self.env,
+                              timeout=60, check=False)
+
+    def test_a_unique_prefix_picks_the_tv(self):
+        r = self.beam("use", "bedr")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "commands now go to bedroom\n", ""))
+        self.assertIn("BEAM_TV=bedroom\n", self.conf.read_text())
+
+    def test_an_unknown_tv_is_refused(self):
+        for cmd in ("use", "forget"):
+            with self.subTest(cmd=cmd):
+                r = self.beam(cmd, "kitchen")
+                self.assertEqual((r.returncode, r.stdout, r.stderr),
+                                 (2, "", "beam: no TV called 'kitchen' (known: living, bedroom, bed2)\n"))
+                self.assertEqual(self.conf.read_text(), self.CONFIG)
+
+    def test_forget_takes_a_unique_prefix(self):
+        keys = self.conf.parent / "keys"
+        keys.mkdir()
+        (keys / "bedroom.lg-key").write_text("k")
+        r = self.beam("forget", "bedr")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "forgot bedroom\n", ""))
+        self.assertNotIn("bedroom", self.conf.read_text())
+        self.assertFalse((keys / "bedroom.lg-key").exists())
+
+    def test_a_refused_forget_keeps_the_keys(self):
+        keys = self.conf.parent / "keys"
+        keys.mkdir()
+        for name in ("bedroom", "bed2"):
+            (keys / f"{name}.lg-key").write_text("k")
+        for word in ("kitchen", "be"):
+            with self.subTest(word=word):
+                self.assertEqual(self.beam("forget", word).returncode, 2)
+                self.assertEqual(sorted(p.name for p in keys.iterdir()), ["bed2.lg-key", "bedroom.lg-key"])
+
+    def test_no_tvs_at_all(self):
+        self.conf.write_text("")
+        for cmd in ("use", "forget"):
+            with self.subTest(cmd=cmd):
+                r = self.beam(cmd, "living")
+                self.assertEqual((r.returncode, r.stdout, r.stderr),
+                                 (2, "", "beam: no TV called 'living' (known: none yet; run: beam setup)\n"))
+
+    def test_they_put_right_a_current_tv_thats_gone(self):
+        # The config's BEAM_TV (or -t, or BEAM_TV in the environment) names a TV that's gone:
+        # every other command refuses, but use and forget still run, to put it right
+        self.conf.write_text(self.CONFIG.replace("BEAM_TV=living", "BEAM_TV=attic"))
+        r = self.beam("vol", "20")
+        self.assertEqual((r.returncode, r.stderr), (2, "beam: no TV called 'attic' (known: living, bedroom, bed2)\n"))
+        r = self.beam("forget", "bed2")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "forgot bed2\n", ""))
+        r = self.beam("-t", "garage", "use", "living")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "commands now go to living\n", ""))
+        self.assertIn("BEAM_TV=living\n", self.conf.read_text())
+
+    def test_the_prefix_of_several_is_refused(self):
+        for cmd in ("use", "forget"):
+            with self.subTest(cmd=cmd):
+                r = self.beam(cmd, "be")
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", "beam: no TV called 'be' (several match: bedroom, bed2)\n"))
+                self.assertEqual(self.conf.read_text(), self.CONFIG)
 
 
 class BeamCastTests(unittest.TestCase):

@@ -297,7 +297,8 @@ func cmdPipe(tv *TV, args []string) error {
 				}
 			case "pw":
 				// "Active" when on; with Quick Start+ an "off" TV still answers, as "Active
-				// Standby", "Suspend" or "Screen Off", and ignores the remote
+				// Standby" or "Suspend", and ignores the remote; "Screen Off" is on, the
+				// panel dark (#131)
 				if st := payload.Get("state"); py.Truthy(st) && py.Str(st) != p.power {
 					p.power = py.Str(st)
 					p.emit(obj("power", p.power))
@@ -456,7 +457,14 @@ loop:
 			}
 			err = send("ssap://com.webos.service.ime/deleteCharacters", map[string]any{"count": k})
 		case cmd == "wake" && power == "Screen Off":
-			err = send("ssap://com.webos.service.tvpower/power/turnOnScreen", map[string]any{"standbyMode": "active"})
+			// both of the URIs webOS versions use, as lgtv screen on tries (the one a TV
+			// doesn't know only answers an error, which nothing here waits for)
+			for _, uri := range []string{"ssap://com.webos.service.tvpower/power/turnOnScreen",
+				"ssap://com.webos.service.tv.power/turnOnScreen"} {
+				if err = send(uri, map[string]any{"standbyMode": "active"}); err != nil {
+					break
+				}
+			}
 		case cmd == "seek":
 			p.mu.Lock()
 			link, dur := p.yt.link, p.yt.duration

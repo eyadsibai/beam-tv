@@ -14,6 +14,7 @@ struct PanelView: View {
                 setup
             } else {
                 header
+                if store.tvOn && store.screenOff { screenOffRow }
                 if let minutes = store.sleepMinutes { sleepTimer(minutes) }
                 if store.tvs.count > 1 { tvPicker }
                 volume
@@ -56,6 +57,18 @@ struct PanelView: View {
                 .toggleStyle(.switch)
                 .labelsHidden()
                 .help(store.tvOn ? "Turn the TV off" : "Turn the TV on")
+        }
+    }
+
+    /// Screen Off (LG): the sound plays with the panel dark, and a way to light it again
+    private var screenOffRow: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "tv").foregroundStyle(.secondary)
+            Text("Screen off —").font(.callout)
+            Button("Turn it on") { store.screenOn() }
+                .buttonStyle(.link)
+                .font(.callout)
+                .help("Turn the TV's screen back on")
         }
     }
 

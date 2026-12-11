@@ -106,8 +106,8 @@ RESEND = 10   # seconds without our video playing before saying it again
 PLAYING = {"1", "1081"}  # playing, or an ad before it
 
 
-def play_video(host, vid, wait=90, say=lambda msg: None):
-    """Play vid on the TV's YouTube app and wait until the app says it plays.
+def play_video(host, vid, wait=90, say=lambda msg: None, start=0):
+    """Play vid on the TV's YouTube app, from `start` seconds in, and wait until the app says it plays.
     say(msg) hears what's taking long. Raises YouTubeError if it never does."""
     deadline = time.monotonic() + wait
     asked = False
@@ -121,7 +121,7 @@ def play_video(host, vid, wait=90, say=lambda msg: None):
     while time.monotonic() < deadline:
         screen = youtube_screen(host)
         try:
-            if _play_on(screen, vid, deadline, slow):
+            if _play_on(screen, vid, deadline, slow, start):
                 return
         except (OSError, KeyError, IndexError, ValueError, AttributeError, TypeError):
             pass
@@ -130,7 +130,7 @@ def play_video(host, vid, wait=90, say=lambda msg: None):
                        "pick an account and try again")
 
 
-def _play_on(screen, vid, deadline, slow):
+def _play_on(screen, vid, deadline, slow, start=0):
     """One link's worth of play_video: True once vid plays, False when the link ends."""
     q, events = lounge_bind(screen, "que,dsdtr,atp")
     sent, aid = 0, 0
@@ -154,7 +154,7 @@ def _play_on(screen, vid, deadline, slow):
 
     def tell():
         nonlocal sent
-        lounge_send(q, sent, aid, "setPlaylist", videoId=vid, currentTime="0", currentIndex="0",
+        lounge_send(q, sent, aid, "setPlaylist", videoId=vid, currentTime=str(int(start)), currentIndex="0",
                     videoIds=vid, listId="", audioOnly="false")
         sent += 1
         return time.monotonic()
