@@ -1,6 +1,7 @@
 package py
 
 import (
+	"os/user"
 	"strings"
 	"testing"
 )
@@ -12,6 +13,20 @@ func TestPaths(t *testing.T) {
 		"~root/x.png": "/root/x.png", "~root": "/root", "//net/x": "//net/x"} {
 		if got := PathStr(ExpandUser(in)); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+	// ~name is that user's home, from the user database (a build sandbox has its own, so
+	// the expectation comes from it too).
+	if me, err := user.Current(); err == nil && me.Username != "" {
+		home := strings.TrimRight(me.HomeDir, "/")
+		bare := home
+		if bare == "" {
+			bare = "/"
+		}
+		for in, want := range map[string]string{"~" + me.Username + "/x.png": home + "/x.png", "~" + me.Username: bare} {
+			if got := ExpandUser(in); got != want {
+				t.Errorf("%q: %q, want %q", in, got, want)
+			}
 		}
 	}
 	for in, want := range map[string]string{"a.PNG": ".PNG", ".png": "", "a.": "", "dir.d/x": "", "x.tar.jpg": ".jpg"} {
