@@ -1830,7 +1830,7 @@ class CastLinkStartTests(unittest.TestCase):
             with self.subTest(src=src):
                 self.assertEqual(cast_mod.link_start(src), want)
 
-    def test_it_beats_the_saved_place_but_not_a_restart(self):
+    def test_it_starts_there_unless_you_stopped_somewhere_or_restart(self):
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(cast_mod, "QUEUE_FILE", os.path.join(tmp, "queue.json")), \
                 mock.patch.object(cast_mod, "POSITIONS", os.path.join(tmp, "positions.json")), \
@@ -1840,12 +1840,13 @@ class CastLinkStartTests(unittest.TestCase):
                 mock.patch.object(cast_mod.Player, "ensure_tv"):
             player = cast_mod.Player()
             player.via, player.ctrl = "chromecast", mock.Mock(model="")
-            saved = "https://youtu.be/aqz-KE-bpKQ"
-            cast_mod.remember_position(saved, 300, 1000)
-            for src, from_start, want in ((saved + "?t=90", False, 90), (saved + "?t=90", True, 0),
-                                          (saved, False, 300)):
-                with self.subTest(src=src, from_start=from_start):
-                    player.prepare(1, {"src": src, "kind": "url"}, from_start)
+            link = "https://youtu.be/aqz-KE-bpKQ?t=90"
+            for remembered, from_start, want in ((None, False, 90), (None, True, 0), (300, False, 300),
+                                                 (5, False, 0)):   # too near the start: from the start
+                if remembered is not None:
+                    cast_mod.remember_position(link, remembered, 1000)
+                with self.subTest(remembered=remembered, from_start=from_start):
+                    player.prepare(1, {"src": link, "kind": "url"}, from_start)
                     what, _, prep = player.actions.get_nowait()
                     self.assertEqual((what, prep["mode"], prep["resume"]), ("_prepared", "app", want))
 

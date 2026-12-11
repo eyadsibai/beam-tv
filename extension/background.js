@@ -7,16 +7,16 @@ const MENUS = [
   { id: "send-queue", title: "Add to the TV's queue", mode: "queue" },
 ];
 
-function makeMenus() {
-  api.contextMenus.removeAll(() => {
-    for (const m of MENUS) {
-      api.contextMenus.create({ id: m.id, title: m.title, contexts: ["link", "video"] });
-    }
-  });
+// Firefox's browser.* takes no callbacks: wait on the promise (Chromium's MV3 returns one too)
+async function makeMenus() {
+  await api.contextMenus.removeAll();
+  for (const m of MENUS) {
+    api.contextMenus.create({ id: m.id, title: m.title, contexts: ["link", "video"] });
+  }
 }
 
 api.runtime.onInstalled.addListener(async (details) => {
-  makeMenus();
+  await makeMenus();
   if (details.reason === "install" && !(await getPairing())) {
     api.runtime.openOptionsPage();
   }
