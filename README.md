@@ -44,7 +44,7 @@ beam setup                       # find your TVs and speakers, pair and name the
 beam on                          # wake the TV
 beam bedroom on                  # or another one, by name
 beam cast ~/Videos/movie.mkv     # play a file on it (subtitles, seeking, resume)
-beam tv youtube dQw4w9WgXcQ      # or a YouTube video
+beam youtube dQw4w9WgXcQ         # or a YouTube video
 beam vol 25                      # set the volume (on a linked speaker too)
 beam screen extend               # make it a wireless 4K monitor
 ```

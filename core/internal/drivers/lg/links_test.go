@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/youtube"
 )
 
 // TestLinkCases runs the shared pasted-link cases (tests/link_cases.json) through this copy of
@@ -26,7 +28,7 @@ func TestLinkCases(t *testing.T) {
 		link := strings.TrimSpace(c.Link)
 		kind := ""
 		switch {
-		case !searchLinkRe.MatchString(link):
+		case !youtube.IsLink(link):
 		case !ytLinkRe.MatchString(link):
 			kind = "web"
 		case youtubeVideoID(link) != "":

@@ -23,13 +23,6 @@ import (
 
 // What doesn't hold an SSAP connection: on (Wake-on-LAN), cast, devmode.
 
-// sendWOL wakes the TV with Wake-on-LAN, for the commands not in beam yet.
-func sendWOL(mac, host string) {
-	if err := wol.Send(mac, host); err != nil {
-		die(err.Error())
-	}
-}
-
 const wakeSent = "wake packet sent (needs TV setting: General > Devices > TV Management/Mobile TV On > Turn on via Wi-Fi)"
 
 // wake sends the TV the Wake-on-LAN packet saved for it, and says so.

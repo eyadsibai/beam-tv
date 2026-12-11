@@ -5,8 +5,8 @@
 //	beam status [--json], beam on, beam off, beam vol [N|up|down], beam mute, beam unmute
 //	(and beam tv on, beam tv off), beam pipe and beam remote, on an LG TV with no
 //	speaker linked; beam app, close, input, key, notify, apps --all [--json], open, type,
-//	gridtype, shot, peek, play, pause, stop, ff, rew, pair and devmode on an LG TV,
-//	speaker or not
+//	gridtype, shot, peek, play, pause, stop, ff, rew, pair, devmode, youtube <url|id> and
+//	youtube search [--on-tv] on an LG TV, speaker or not
 //
 // Anything else (another kind of TV, a linked speaker, a sleep timer, a command that
 // isn't here yet, settings it can't read) goes back to the bash beam unchanged: Go hands
@@ -164,6 +164,8 @@ const (
 	opMedia
 	opPair
 	opDevmode
+	opYoutube
+	opYoutubeSearch
 )
 
 // speakerless says whether Go does o only for a TV with no speaker linked: the speaker's
@@ -242,6 +244,14 @@ func parse(words []string) (op, []string) {
 		return opPair, args
 	case "devmode":
 		return opDevmode, args
+	case "youtube":
+		if len(args) > 0 && args[0] == "search" {
+			return opYoutubeSearch, args[1:]
+		}
+		if len(args) == 0 && isScene("youtube") { // a scene from before this was a command: bash runs it
+			return opNone, nil
+		}
+		return opYoutube, args
 	case "apps": // only --all: plain beam apps is the favourites (tvapps.py), in bash
 		if allApps(args) {
 			return opAppsAll, args
@@ -372,6 +382,10 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		return c.pair(ctx)
 	case opDevmode:
 		return c.devmode(ctx, rest)
+	case opYoutube:
+		return c.youtube(ctx, rest)
+	case opYoutubeSearch:
+		return c.youtubeSearch(ctx, rest)
 	}
 	return b.declined()
 }

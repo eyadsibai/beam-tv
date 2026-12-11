@@ -689,10 +689,8 @@ class WhichTV(BeamTestCase):
 
 class YouTubeSearch(BeamTestCase):
     """beam youtube: a video, a search listed here (yt-dlp, whatever the TV), or with --on-tv
-    the search in the LG TV's own YouTube app, through lgtv, with the search on its stdin.
-    The Go beam hands all of it back to the bash one."""
-
-    hands_back = True
+    the search in the LG TV's own YouTube app: the bash beam's through lgtv, with the search on
+    its stdin; the Go beam's for an LG TV in Go (test_beam_lg_youtube.py has the rest)."""
     FAST = {"LGTV_YT_SETTLE": "0"}
     DONE = b"the results are on the TV: pick one with the arrows\n"
     NOT_ON = b"lgtv: the TV doesn't answer; is it on?\n"
@@ -726,7 +724,8 @@ print(json.dumps({{"entries": [{{"id": "aaaaaaaaaaa", "title": "Rain", "channel"
     def test_on_the_tv(self):
         self.run_ok("youtube", "search", "--on-tv", "nature", "documentary")
         self.assertEqual(self.sim.state()["youtube_search"], "nature documentary")
-        self.assertEqual(self.home.lgtv_runs(), ["ytsearch --on-tv --stdin"])   # never in lgtv's arguments
+        # never in lgtv's arguments; and the Go beam never runs lgtv
+        self.assertEqual(self.home.lgtv_runs(), [] if GO else ["ytsearch --on-tv --stdin"])
 
     def test_the_tv_named_first_and_the_search_on_stdin(self):
         self.run_ok("living", "youtube", "search", "--stdin", "--on-tv", input="مطر وثائقي\n".encode())
@@ -773,7 +772,7 @@ print(json.dumps({{"entries": [{{"id": "aaaaaaaaaaa", "title": "Rain", "channel"
                     b"lgtv: can't find a YouTube video id in the link\n", ("youtube", "--stdin"))
         self.sim.set(power="off")
         self.expect(self.yt("youtube", "https://youtu.be/dQw4w9WgXcQ"), 1, b"", self.NOT_ON, ("youtube",))
-        self.assertEqual(self.home.lgtv_runs(), ["youtube --stdin", "youtube https://youtu.be/dQw4w9WgXcQ"])
+        self.assertEqual(self.home.lgtv_runs(), [] if GO else ["youtube --stdin", "youtube https://youtu.be/dQw4w9WgXcQ"])
 
     def test_a_scene_called_youtube_still_runs_alone_and_is_warned_about(self):
         self.scene("youtube", "vol 20\n")

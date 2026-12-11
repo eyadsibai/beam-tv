@@ -47,12 +47,12 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 | Type into a search box on the TV | `beam type --enter "the query"` (LG and Android TV; `--stdin` takes the text on stdin, off the command line) |
 | Type in Plex's, Prime Video's or Shahid's search on LG (their own letter grid, which `beam type` can't reach) | `beam gridtype "the query"` with the app's search open (`--replace` clears the box first) |
 | Open a web page on the TV | `beam open <url>` (the TV's browser; `--stdin` takes the link on stdin) |
-| Play a YouTube video | `beam tv youtube <url-or-id>` |
-| Find a YouTube video | `beam tv ytsearch "query"`: one JSON line per result; pick one, then `beam tv youtube <id>` |
+| Play a YouTube video | `beam youtube <url-or-id>` |
+| Find a YouTube video | `beam youtube search "query"`: one JSON line per result (needs `yt-dlp`, not the TV); pick one, then `beam youtube <id>` |
 | Show YouTube's results on the TV itself, for the user to pick with the remote | `beam youtube search --on-tv "query"` (LG only; other kinds exit 2 saying so). The TV's YouTube app opens its results page; `beam tv key DOWN`, `RIGHT`, `ENTER` move and pick |
 | Play a file, folder or link | `beam cast FILE-DIR-OR-URL...` (links go through yt-dlp) |
-| A link with a token in it (`?token=`, `?sig=`, a signed address) | Pipe it instead, so it stays out of the process list: `printf '%s\n' "$URL" \| beam cast --stdin`; `beam tv youtube --stdin`, `beam tv ytsearch --stdin` and `beam youtube search --on-tv --stdin` read one line the same way |
-| A YouTube link to play | `beam tv youtube` (a watch, youtu.be, shorts, live or embed link, or a bare id; its `t=` start time is kept on LG and Android TV). A playlist or channel link, YouTube's home page or a link cut short has no video: it says which; ask for one video's link. `beam tv ytsearch` refuses a link (it's for words) |
+| A link with a token in it (`?token=`, `?sig=`, a signed address) | Pipe it instead, so it stays out of the process list: `printf '%s\n' "$URL" \| beam cast --stdin`; `beam youtube --stdin` and `beam youtube search [--on-tv] --stdin` read one line the same way |
+| A YouTube link to play | `beam youtube` (a watch, youtu.be, shorts, live or embed link, or a bare id; its `t=` start time is kept on LG and Android TV). A playlist or channel link, YouTube's home page or a link cut short has no video: it says which; ask for one video's link. `beam youtube search` refuses a link (it's for words) |
 | Play a movie or show from Jellyfin or Plex | `beam library search "title" --json`, pick an item, then `beam cast --library ID` (`--folder` too: the rest of that season). `beam library recent --json` lists what's new; `beam library list --json` the servers set up |
 | Play one video on several TVs at once (any make) | `beam cast FILE-OR-URL --to living,bedroom`, or `--all` for every TV (`--stdin` works too). Then `beam cast pause`, `resume`, `seek`, `stop` act on all of them, and `beam cast resync` seeks them to the leader (the first TV named that's playing). `beam cast status --json` has `group` (each TV's `name`, `state`, `message`) and `leader`. One video, no queue; not a library item |
 | Pause / seek / next in what's cast | `beam cast pause`, `beam cast resume`, `beam seek 1:02:30`, `beam cast seek +30`, `beam cast next` |

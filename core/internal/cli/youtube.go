@@ -1,0 +1,188 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"unicode"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/youtube"
+)
+
+// beam youtube <url|id> and beam youtube search [--on-tv] <query>. The search (and a
+// link) is never put on a command line, in a log or in an error: yt-dlp gets it on
+// stdin, and its errors say "the search" and "the link" instead.
+
+// youtube is beam youtube <url|id> | --stdin: the video in the TV's YouTube app. The
+// link is checked before the TV is looked for, as lgtv did.
+func (c *command) youtube(ctx context.Context, args []string) int {
+	link, code := c.valueArg(args, "usage: lgtv youtube <url|id> | --stdin")
+	if code != 0 {
+		return code
+	}
+	p, ok := c.drv.(device.YouTubePlayer)
+	if !ok {
+		return c.cantDo("play a YouTube video")
+	}
+	if err := p.PlayYouTube(ctx, link, func(msg string) { fmt.Fprintln(c.stdout, msg) }); err != nil {
+		c.say(err)
+		return 1
+	}
+	return 0
+}
+
+const searchUsage = "usage: beam youtube search [--on-tv] <query> | --stdin"
+
+// youtubeSearch is beam youtube search [--on-tv] <query> | --stdin: the results listed
+// here, one JSON line per video (no TV needed), or with --on-tv on the TV's own screen.
+// It reads its arguments as the bash beam did, then the search as what the bash beam
+// handed on did (tvcommon, or lgtv with --on-tv), so each says what it said.
+func (c *command) youtubeSearch(ctx context.Context, args []string) int {
+	onTV, fromStdin := false, false
+	var words []string
+	for _, a := range args {
+		switch a {
+		case "--on-tv":
+			onTV = true
+		case "--stdin":
+			fromStdin = true
+		default:
+			words = append(words, a)
+		}
+	}
+	q := strings.Join(words, " ")
+	if fromStdin {
+		if len(words) > 0 {
+			return c.bashDie(searchUsage)
+		}
+		q = bashReadLine(os.Stdin)
+	}
+	if strings.TrimFunc(q, bashSpace()) == "" {
+		return c.bashDie(searchUsage)
+	}
+	// The bash beam handed q on on stdin (<<<"$q"), whose first line was read
+	query, err := py.StdinLine(strings.NewReader(q+"\n"), false)
+	if !onTV {
+		if err != nil { // tvcommon: a ValueError, exit 2
+			fmt.Fprintf(c.stderr, "beam: %v\n", err)
+			return 2
+		}
+		if err := youtube.Search(query, 15, c.stdout); err != nil {
+			fmt.Fprintf(c.stderr, "beam: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+	if err != nil {
+		return c.usage(err.Error())
+	}
+	if youtube.IsLink(query) { // the TV's YouTube app would search for the words of the link
+		c.say(youtube.ErrLink)
+		return 1
+	}
+	return c.searchOnTV(ctx, query)
+}
+
+// searchOnTV shows a search's results on the TV, waking it first if it's off. Ctrl-C
+// stops it with exit 130, as lgtv did.
+func (c *command) searchOnTV(ctx context.Context, query string) int {
+	ctx, stop := untilSignal(ctx, os.Interrupt)
+	defer stop()
+	if a, ok := c.drv.(device.AwaitOner); ok {
+		if err := a.AwaitOn(ctx, func(msg string) { fmt.Fprintln(c.stdout, msg) }); err != nil {
+			if ctx.Err() != nil {
+				return 130
+			}
+			c.say(err)
+			return 1
+		}
+	}
+	type connected struct {
+		s  device.Session
+		ok bool
+	}
+	got := make(chan connected, 1)
+	go func() {
+		s, ok := c.connect(ctx, c.stderr)
+		got <- connected{s, ok}
+	}()
+	var s device.Session
+	select {
+	case <-ctx.Done():
+		return 130
+	case r := <-got:
+		if !r.ok {
+			return 1
+		}
+		s = r.s
+	}
+	defer s.Close()
+	y, ok := s.(device.YouTubeSearcher)
+	if !ok {
+		return c.cantDo("show a YouTube search on its screen")
+	}
+	line, err := y.SearchYouTube(ctx, query)
+	if ctx.Err() != nil {
+		return 130
+	}
+	if err != nil {
+		return c.gone("ytsearch", err)
+	}
+	fmt.Fprintln(c.stdout, line)
+	return 0
+}
+
+// bashDie is the bash beam's die: "beam: msg", exit 1.
+func (c *command) bashDie(msg string) int {
+	fmt.Fprintf(c.stderr, "beam: %s\n", msg)
+	return 1
+}
+
+// bashSpace is bash's [[:space:]] in this locale (glibc's): ASCII white space, and in a
+// UTF-8 locale Unicode's too, except the no-break spaces.
+func bashSpace() func(rune) bool {
+	ascii := func(r rune) bool { return r == ' ' || r >= '\t' && r <= '\r' }
+	locale := ""
+	for _, k := range []string{"LC_ALL", "LC_CTYPE", "LANG"} {
+		if locale = os.Getenv(k); locale != "" {
+			break
+		}
+	}
+	if l := strings.ToLower(locale); !strings.Contains(l, "utf-8") && !strings.Contains(l, "utf8") {
+		return ascii
+	}
+	return func(r rune) bool {
+		switch r {
+		case 0x85, 0xa0, 0x2007, 0x202f:
+			return false
+		}
+		return ascii(r) || unicode.IsSpace(r)
+	}
+}
+
+// bashReadLine is `IFS= read -r q`: stdin up to its first newline (or its end), as it
+// is, without the NUL bytes bash drops. It stops a little past what tvcommon's
+// stdin_line takes, which is then too long whatever follows.
+func bashReadLine(r io.Reader) string {
+	var buf []byte
+	one := make([]byte, 1)
+	for len(buf) <= py.StdinLineMax+2 {
+		n, err := r.Read(one)
+		if n == 1 {
+			if one[0] == '\n' {
+				break
+			}
+			if one[0] != 0 {
+				buf = append(buf, one[0])
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	return string(buf)
+}
