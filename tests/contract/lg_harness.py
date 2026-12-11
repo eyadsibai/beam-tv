@@ -77,7 +77,7 @@ def implementation():
         link.symlink_to(harness.core())   # beam-core picks the tool from its name
         p = subprocess.run([str(link), "--help"], capture_output=True, timeout=30, check=False, env=env)
         if p.returncode == 127:
-            raise unittest.SkipTest("beam-core has no lgtv yet (Go core phase 2, #97)")
+            raise unittest.SkipTest("beam-core has no lgtv: its commands come to Go as beam commands (test_beam_lg.py)")
         _argv = [str(link)]
         return _argv
     if not shutil.which("uv"):
