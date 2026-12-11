@@ -51,8 +51,12 @@ class WebSendContract(unittest.TestCase):
         cast.write_text(STUB_CAST)
         cast.chmod(0o755)
         cls.log = h.root / "cast.log"
-        # Only the scratch bin and the system's own folders: none of your installed TV tools
-        dirs = [str(h.bin), os.path.dirname(sys.executable), os.path.dirname(shutil.which("bash")), "/usr/bin", "/bin"]
+        # The scratch bin comes first, and shadows every other Beam tool with one that fails,
+        # so nothing installed on this machine can reach a TV; the system's tools are still found
+        for tool in ("lgtv", "samsungtv", "androidtv", "cectv", "dlna", "beam-core", "tv-screen", "chromecast"):
+            (h.bin / tool).write_text("#!/bin/sh\necho \"$0: not in this test\" >&2\nexit 99\n")
+            (h.bin / tool).chmod(0o755)
+        dirs = [str(h.bin)] + h.env.get("PATH", "").split(os.pathsep)
         cls.env = {**h.env, "PATH": os.pathsep.join(dict.fromkeys(dirs)), "CAST_STUB_LOG": str(cls.log)}
         cls.port = harness.free_port()
         cls.proc = subprocess.Popen([str(h.bin / "beam"), "web", "--host", "127.0.0.1", "--port", str(cls.port)],
