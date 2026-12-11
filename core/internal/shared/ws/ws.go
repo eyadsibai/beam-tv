@@ -16,6 +16,7 @@ import (
 	"io"
 	"net"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -44,14 +45,18 @@ const maxMessage = 256 << 20
 
 // TLSConfig is for the TV: no certificate check, and the TLS 1.2 cipher suites OpenSSL
 // takes by default: Go's secure ones, and RSA key exchange with AES, which Go leaves out
-// unless asked and older TVs need. ECDHE comes first, so a TV that has it uses it.
+// unless asked and older TVs need. (Go orders the suites itself, ECDHE first.)
 func TLSConfig(host string) *tls.Config {
 	var suites []uint16
 	for _, s := range tls.CipherSuites() {
 		suites = append(suites, s.ID)
 	}
-	suites = append(suites, tls.TLS_RSA_WITH_AES_128_GCM_SHA256, tls.TLS_RSA_WITH_AES_256_GCM_SHA384,
-		tls.TLS_RSA_WITH_AES_128_CBC_SHA, tls.TLS_RSA_WITH_AES_256_CBC_SHA)
+	for _, id := range []uint16{tls.TLS_RSA_WITH_AES_128_GCM_SHA256, tls.TLS_RSA_WITH_AES_256_GCM_SHA384,
+		tls.TLS_RSA_WITH_AES_128_CBC_SHA, tls.TLS_RSA_WITH_AES_256_CBC_SHA} {
+		if !slices.Contains(suites, id) { // older Go lists them among its own
+			suites = append(suites, id)
+		}
+	}
 	cfg := &tls.Config{InsecureSkipVerify: true, CipherSuites: suites} //nolint:gosec // TVs' certificates are self-signed
 	if net.ParseIP(host) == nil {
 		cfg.ServerName = host

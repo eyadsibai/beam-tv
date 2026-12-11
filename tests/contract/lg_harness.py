@@ -85,14 +85,17 @@ def implementation():
 
 
 _python_lgtv = None
+_python_lgtv_failed = None
 
 
 def python_lgtv(env=None):
     """The argv that runs the Python lgtv, once uv has what it needs (fetched now, when it
     can be): beam's tests run it through the bash beam whichever lgtv the others test."""
-    global _python_lgtv, _argv_failed
+    global _python_lgtv, _python_lgtv_failed
     if _python_lgtv:
         return _python_lgtv
+    if _python_lgtv_failed:
+        skip_or_fail(_python_lgtv_failed)
     if env is None:
         tmp = tempfile.mkdtemp(prefix="beam-lgtv-")
         atexit.register(shutil.rmtree, tmp, ignore_errors=True)
@@ -108,8 +111,8 @@ def python_lgtv(env=None):
     except (OSError, subprocess.TimeoutExpired) as e:
         why = str(e)
     if why:
-        _argv_failed = f"the Python lgtv can't start here: {why}"
-        skip_or_fail(_argv_failed)
+        _python_lgtv_failed = f"the Python lgtv can't start here: {why}"
+        skip_or_fail(_python_lgtv_failed)
     _python_lgtv = argv
     return argv
 
