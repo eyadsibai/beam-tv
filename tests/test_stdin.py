@@ -312,6 +312,42 @@ class YouTubePlayTests(unittest.TestCase):
         self.assertEqual(calls[0], ("ssap://com.webos.service.ime/insertText", {"text": f"{SECRET} words", "replace": 0}))
         self.assertEqual(calls[1][0], "ssap://com.webos.service.ime/sendEnterKey")
 
+    def test_typed_text_keeps_its_spaces(self):
+        # beam web types as you go: "dune " then "part two" must come out "dune part two"
+        calls = []
+
+        class FakeTV:
+            async def call(self, uri, payload=None):
+                calls.append(payload)
+                return {}
+
+        for text in ("dune ", "  two\r\n"):
+            with mock.patch.object(sys, "stdin", fake_stdin(text if text.endswith("\n") else text + "\n")), \
+                    mock.patch.object(lgtv_mod, "tv_keyboard_open", new=mock.AsyncMock(return_value=True)):
+                asyncio.run(lgtv_mod.cmd_type(FakeTV(), ["--stdin"]))
+        self.assertEqual([c["text"] for c in calls], ["dune ", "  two"])
+        sent = []
+
+        class AndroidTV:
+            def __init__(self, *a):
+                self.r = mock.Mock(send_text=sent.append)
+                self.pressed = False
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                return False
+
+        with mock.patch.object(sys, "stdin", fake_stdin(" part two \n")), \
+                mock.patch.object(androidtv_mod, "TV", AndroidTV), mock.patch.object(androidtv_mod, "adb_conf", return_value=None):
+            asyncio.run(androidtv_mod.cmd_type(["--stdin"]))
+        self.assertEqual(sent, [" part two "])
+
+    def test_type_stdin_takes_no_other_words(self):
+        with mock.patch.object(sys, "stdin", fake_stdin("x\n")), self.assertRaises(SystemExit):
+            asyncio.run(lgtv_mod.cmd_type(mock.Mock(), ["--stdin", "more"]))
+
     def test_samsung(self):
         for args, stdin in ((["--stdin"], LINK + "\n"), ([LINK], "")):
             with self.subTest(args=args), mock.patch.object(sys, "stdin", fake_stdin(stdin)), \

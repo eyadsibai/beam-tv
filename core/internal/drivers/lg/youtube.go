@@ -630,7 +630,8 @@ func (l *youtubeLink) send(command string, args []kv) bool {
 
 // The rules for a pasted YouTube link are tvcommon's (YT_KEY, YT_ID_RE, YT_LINK_RE); the
 // test in tests/test_links.py runs this copy and the others on the same links.
-const ytKey = `(?:[?&]v=|youtu\.be/|/shorts/|/embed/|/live/)`
+// The key is matched in any case, as the host is; the id keeps its case.
+const ytKey = `(?:[?&][vV]=|[yY][oO][uU][tT][uU]\.[bB][eE]/|/[sS][hH][oO][rR][tT][sS]/|/[eE][mM][bB][eE][dD]/|/[lL][iI][vV][eE]/)`
 
 var ytIDRe = regexp.MustCompile(ytKey + `([A-Za-z0-9_-]{11})`)
 var ytBare = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
@@ -698,7 +699,7 @@ func youtubeNoVideoReason(s string) string {
 // youtubeNoVideo is tvcommon.youtube_no_video: why a link gives no video, never quoting it.
 func youtubeNoVideo(s string) string { return ytNoVideo[youtubeNoVideoReason(s)] }
 
-var ytStartRe = regexp.MustCompile(`^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$`)
+var ytStartRe = regexp.MustCompile(`^(?:([0-9]+)h)?(?:([0-9]+)m)?(?:([0-9]+)s?)?$`)
 
 // youtubeStart is tvcommon.youtube_start: where a link says to start, in seconds, or 0.
 func youtubeStart(s string) int {
@@ -720,9 +721,25 @@ func youtubeStart(s string) int {
 	if t == "" || m == nil {
 		return 0
 	}
-	n := func(x string) int { v, _ := strconv.Atoi(x); return v }
-	return n(m[1])*3600 + n(m[2])*60 + n(m[3])
+	// Past a day it's garbled (and a number that big could overflow): from the start
+	total := 0
+	for i, unit := range []int{3600, 60, 1} {
+		if m[i+1] == "" {
+			continue
+		}
+		v, err := strconv.Atoi(m[i+1])
+		if err != nil || v > ytStartMax {
+			return 0
+		}
+		total += v * unit
+	}
+	if total > ytStartMax {
+		return 0
+	}
+	return total
 }
+
+const ytStartMax = 24 * 3600 // tvcommon.YT_START_MAX
 
 func cmdYoutube(args []string) {
 	link := valueArg(args, "usage: lgtv youtube <url|id> | --stdin", false)

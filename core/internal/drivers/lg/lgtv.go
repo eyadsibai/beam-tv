@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"regexp"
@@ -512,7 +513,13 @@ func cmdType(tv *TV, args []string) error {
 	usage := "usage: lgtv type [--enter] <text> | --stdin   (with the TV's keyboard open)"
 	text := strings.Join(words, " ")
 	if slices.Contains(words, "--stdin") { // the text on stdin, off the command line
-		text = valueArg(words, usage, false)
+		if len(words) != 1 {
+			die(usage)
+		}
+		var err error
+		if text, err = readStdinLine(os.Stdin, true); err != nil {
+			die(err.Error())
+		}
 	}
 	if text == "" && !enter {
 		die(usage)
@@ -612,11 +619,15 @@ func valueArg(args []string, usage string, join bool) string {
 const stdinLineMax = 16 * 1024
 
 // stdinLine is tvcommon.stdin_line: the first line of stdin, trimmed, at most 16 KB.
-func stdinLine() (string, error) {
+func stdinLine() (string, error) { return readStdinLine(os.Stdin, false) }
+
+// readStdinLine is stdinLine from r. With exact (text to type) only the line ending goes:
+// "dune " keeps its space, as tvcommon.stdin_line(exact=True).
+func readStdinLine(r io.Reader, exact bool) (string, error) {
 	var buf []byte
 	one := make([]byte, 1)
 	for len(buf) < stdinLineMax+2 {
-		n, err := os.Stdin.Read(one)
+		n, err := r.Read(one)
 		if n == 1 {
 			buf = append(buf, one[0])
 			if one[0] == '\n' {
@@ -634,7 +645,10 @@ func stdinLine() (string, error) {
 	if !utf8Valid(line) {
 		return "", errors.New("what came on stdin isn't UTF-8 text")
 	}
-	text := py.Strip(line)
+	text := line
+	if !exact {
+		text = py.Strip(line)
+	}
 	if text == "" {
 		return "", errors.New("nothing came on stdin")
 	}

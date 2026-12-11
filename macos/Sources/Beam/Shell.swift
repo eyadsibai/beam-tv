@@ -486,7 +486,8 @@ enum PastedLink: Equatable {
 
     // tvcommon.link_kind's rules (and tvcommon's YT_KEY, YT_ID_RE, YT_LINK_RE): the test in
     // tests/test_links.py checks this copy against the others on the same links.
-    private static let ytKey = #"(?:[?&]v=|youtu\.be/|/shorts/|/embed/|/live/)"#
+    // The key is matched in any case, as the host is; the id keeps its case
+    private static let ytKey = #"(?:[?&][vV]=|[yY][oO][uU][tT][uU]\.[bB][eE]/|/[sS][hH][oO][rR][tT][sS]/|/[eE][mM][bB][eE][dD]/|/[lL][iI][vV][eE]/)"#
     private static let ytHost = #"^\s*https?://([a-z0-9-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)(:[0-9]+)?([/?#]|\s*$)"#
     private static let cutRe = try! NSRegularExpression(pattern: ytKey + "([A-Za-z0-9_-]+)")
     private static let idRe = try! NSRegularExpression(pattern: ytKey + #"([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])"#)

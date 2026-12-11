@@ -818,7 +818,9 @@ DLNA_FLAGS = "01700000000000000000000000000000"
 # (Shell.swift PastedLink), beam web (web.html linkKind) and the Go LG driver copy them; the
 # test in tests/test_links.py runs every copy on the same links and checks they agree.
 # Ids are ASCII: JavaScript's \w is, and Python's, Go's and Swift's would take "é" too.
-YT_KEY = r"(?:[?&]v=|youtu\.be/|/shorts/|/embed/|/live/)"
+# The key before an id is matched in any case, as the host is; the id itself keeps its case.
+# Spelled out letter by letter: JavaScript (the bar's) has no (?i:...) for part of a pattern.
+YT_KEY = r"(?:[?&][vV]=|[yY][oO][uU][tT][uU]\.[bB][eE]/|/[sS][hH][oO][rR][tT][sS]/|/[eE][mM][bB][eE][dD]/|/[lL][iI][vV][eE]/)"
 YT_ID_RE = re.compile(YT_KEY + r"([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])")
 YT_NOT_IDS = ("videoseries",)   # /embed/videoseries?list=... is a playlist, not a video
 
@@ -1099,6 +1101,9 @@ def link_kind(text):
     return "youtube" if youtube_video_id(t) else "youtubeNoVideo"
 
 
+YT_START_MAX = 24 * 3600
+
+
 def youtube_start(s):
     """Where a YouTube link says to start, in seconds (t=90, t=1m30s, start=90), or 0."""
     s = (s or "").strip()
@@ -1106,11 +1111,12 @@ def youtube_start(s):
         return 0
     q = urllib.parse.parse_qs(urllib.parse.urlsplit(s).query)
     t = ((q.get("t") or q.get("start") or [""])[0]).strip().lower()
-    m = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?", t)
+    m = re.fullmatch(r"(?:([0-9]+)h)?(?:([0-9]+)m)?(?:([0-9]+)s?)?", t)
     if not t or not m:
         return 0
     h, mins, secs = (int(g or 0) for g in m.groups())
-    return h * 3600 + mins * 60 + secs
+    start = h * 3600 + mins * 60 + secs
+    return start if start <= YT_START_MAX else 0   # past a day it's garbled: from the start
 
 
 # ---------- links and search text on stdin ----------
@@ -1135,8 +1141,9 @@ def _stdin_text(data):
         raise StdinError("what came on stdin isn't UTF-8 text") from None
 
 
-def stdin_line(limit=STDIN_LINE_MAX, stream=None):
-    """The first line of stdin, trimmed: one link or search. At most `limit` bytes."""
+def stdin_line(limit=STDIN_LINE_MAX, stream=None, exact=False):
+    """The first line of stdin, trimmed: one link or search. At most `limit` bytes. With
+    `exact` (text to type) only the line ending goes: "dune " keeps its space."""
     stream = stream if stream is not None else getattr(sys.stdin, "buffer", None)
     if stream is None:
         raise StdinError("--stdin needs something on stdin")
@@ -1144,7 +1151,8 @@ def stdin_line(limit=STDIN_LINE_MAX, stream=None):
     line = data.rstrip(b"\r\n")
     if len(line) > limit:
         raise StdinError(f"the line on stdin is longer than {limit // 1024} KB")
-    text = _stdin_text(line).strip()
+    text = _stdin_text(line)
+    text = text if exact else text.strip()
     if not text:
         raise StdinError("nothing came on stdin")
     return text

@@ -689,6 +689,16 @@ def youtube_id(s):
         die(str(e))
 
 
+def type_stdin(words, usage):
+    """`type --stdin`: the text as it came, spaces and all, without its line ending."""
+    if words != ["--stdin"]:
+        die(usage)
+    try:
+        return tvcommon.stdin_line(exact=True)
+    except ValueError as e:
+        die(str(e))
+
+
 def value_arg(args, usage, join=False):
     """The link or search a command takes: from its arguments, or from stdin with --stdin."""
     try:
@@ -894,7 +904,7 @@ async def cmd_type(tv, args):
     words = [a for a in args if a != "--enter"]
     usage = "usage: lgtv type [--enter] <text> | --stdin   (with the TV's keyboard open)"
     # --stdin: the text comes on stdin, off the command line any program here can read
-    text = value_arg(words, usage) if "--stdin" in words else " ".join(words)
+    text = type_stdin(words, usage) if "--stdin" in words else " ".join(words)
     if not text and not enter:
         die(usage)
     if not await tv_keyboard_open(tv):
