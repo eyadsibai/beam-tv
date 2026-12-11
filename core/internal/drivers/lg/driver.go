@@ -5,11 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
 func init() { device.Register("lg", New) }
@@ -172,10 +176,69 @@ func (s *session) SetVolume(ctx context.Context, c device.VolumeChange) error {
 	return err
 }
 
-// Mute mutes or unmutes.
+// muteConfirm is how long Mute waits for the TV to say it took the change.
+var muteConfirm = 3 * time.Second
+
+// Mute mutes or unmutes. A TV answers setMute before it has taken the change, so a mute
+// and an unmute straight after it could land in the wrong order and leave it muted
+// (#132). So Mute waits until the TV reports the new state, asking again halfway, and
+// takes turns with other beam and lgtv processes (lockTV), as the Python lgtv does.
 func (s *session) Mute(ctx context.Context, on bool) error {
-	_, err := s.call("ssap://audio/setMute", map[string]any{"mute": on})
-	return err
+	defer lockTV(s.tv.host)()
+	req := map[string]any{"mute": on}
+	if _, err := s.call("ssap://audio/setMute", req); err != nil {
+		return err
+	}
+	start, askedAgain := time.Now(), false
+	for {
+		v, err := s.Volume(ctx)
+		if err != nil || v.Muted == on {
+			return nil // it won't say, or it says it took it
+		}
+		waited := time.Since(start)
+		if waited >= muteConfirm {
+			not := ""
+			if on {
+				not = "not "
+			}
+			fmt.Fprintf(s.tv.stderr(), "lgtv: the TV still says it's %smuted\n", not)
+			return nil
+		}
+		if !askedAgain && waited >= muteConfirm/2 {
+			if _, err := s.call("ssap://audio/setMute", req); err != nil {
+				return err
+			}
+			askedAgain = true
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// lockTV holds lg-<host>.lock in the state folder (the Python lgtv takes the same one),
+// so two commands that change one TV's state at once take turns; it returns the unlock.
+// Without the lock it goes ahead unlocked.
+func lockTV(host string) func() {
+	d := config.StateDir()
+	var f *os.File
+	err := os.MkdirAll(d, 0o777)
+	if err == nil {
+		f, err = os.OpenFile(filepath.Join(d, "lg-"+host+".lock"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o666)
+	}
+	if err == nil {
+		for {
+			if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != syscall.EINTR {
+				break
+			}
+		}
+	}
+	if err != nil {
+		debug(fmt.Sprintf("couldn't lock lg-%s.lock: %v", host, err))
+	}
+	return func() {
+		if f != nil {
+			f.Close()
+		}
+	}
 }
 
 // Key presses a remote key on the pointer socket. The name goes to webOS as it is

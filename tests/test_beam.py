@@ -214,8 +214,11 @@ spec = importlib.util.spec_from_loader("lgtv", SourceFileLoader("lgtv", sys.argv
 lgtv = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(lgtv)
 class TV:
+    host, muted = "192.0.2.1", False
     async def call(self, uri, payload=None):
-        return {"volume": 7, "muteStatus": False, "appId": "com.webos.app.home"}
+        if uri.endswith("setMute"):
+            self.muted = payload["mute"]
+        return {"volume": 7, "muteStatus": self.muted, "appId": "com.webos.app.home"}
 with contextlib.redirect_stdout(io.StringIO()):
     for cmd, args in (("vol", []), ("vol", ["up"]), ("mute", []), ("foreground", []), ("status", [])):
         asyncio.run(lgtv.COMMANDS[cmd](TV(), args))

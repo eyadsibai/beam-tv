@@ -550,8 +550,49 @@ async def cmd_vol(tv, args):
         die("usage: lgtv vol [N|up|down]")
 
 
+MUTE_CONFIRM = 3.0  # how long mute and unmute wait for the TV to say it took the change
+
+
+@contextlib.contextmanager
+def tv_locked(host):
+    """Hold lg-<host>.lock (the Go beam takes the same one), so two commands that change
+    one TV's state at once take turns. Without the lock it goes ahead unlocked."""
+    lock = None
+    try:
+        d = tvcommon.state_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        lock = open(d / f"lg-{host}.lock", "a")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+    except OSError as e:
+        debug(f"couldn't lock lg-{host}.lock: {e}")
+    with lock or contextlib.nullcontext():
+        yield
+
+
 async def cmd_mute(tv, args, on=True):
-    await tv.call("ssap://audio/setMute", {"mute": on})
+    """A TV answers setMute before it has taken the change, so a mute and an unmute straight
+    after it could land in the wrong order and leave it muted (#132). So this waits until
+    the TV reports the new state, asking again halfway, and takes turns with other lgtv
+    and beam processes."""
+    with tv_locked(tv.host):
+        await tv.call("ssap://audio/setMute", {"mute": on})
+        start, asked_again = time.monotonic(), False
+        while True:
+            try:
+                v = await tv.call("ssap://audio/getVolume")
+            except RuntimeError:
+                return  # it won't say: the request was taken
+            st = v.get("volumeStatus", v)
+            if bool(st.get("muteStatus", st.get("muted", False))) == on:
+                return
+            waited = time.monotonic() - start
+            if waited >= MUTE_CONFIRM:
+                print(f"lgtv: the TV still says it's {'not ' if on else ''}muted", file=sys.stderr)
+                return
+            if not asked_again and waited >= MUTE_CONFIRM / 2:
+                await tv.call("ssap://audio/setMute", {"mute": on})
+                asked_again = True
+            await asyncio.sleep(0.1)
 
 
 async def cmd_off(tv, args):

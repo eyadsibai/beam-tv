@@ -413,6 +413,49 @@ class Sound(BeamTestCase):
         self.sim.set(power="off")
         self.fails("mute", err=unreachable(self.sim.host))
 
+    def slow_mute(self, delay):
+        """A TV that answers setMute at once but takes the change later (#132)."""
+        self.sim.set(mute_delay=delay)
+        self.addCleanup(self.sim.set, mute_delay=0)
+
+    def test_unmute_straight_after_mute_ends_unmuted(self):
+        # The mute lands late: an unmute sent as soon as the TV answered it would land first
+        self.slow_mute({"on": 0.8, "off": 0.05})
+        self.ok("mute")
+        self.ok("unmute")
+        time.sleep(1)   # anything still on its way has landed
+        self.assertFalse(self.sim.state()["muted"])
+        self.ok("status", out=STATUS)
+
+    def test_status_straight_after_unmute(self):
+        self.sim.set(muted=True)
+        self.slow_mute(0.5)
+        self.ok("unmute")
+        self.ok("status", out=STATUS)
+        self.ok("mute")
+        self.ok("status", out=STATUS.replace(b"12 ", b"12 (muted)"))
+
+    def test_mute_and_unmute_at_once_take_turns(self):
+        self.slow_mute(0.3)
+        env = {**self.home.env, **({"BEAM_NO_CORE": "1"} if harness.IMPL == "python" else {})}
+        procs = [subprocess.Popen([str(self.home.beam_path), cmd], env=env, cwd=self.home.root,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                 for cmd in ("mute", "unmute", "mute", "unmute")]
+        for p in procs:
+            out, err = p.communicate(timeout=60)
+            self.assertEqual((p.returncode, out, err), (0, b"", b""))
+        # Each one waited for its own change before the next went: none was undone by
+        # another asking again, and what the TV says now is what it has
+        time.sleep(0.5)
+        muted = self.sim.state()["muted"]
+        self.ok("status", out=STATUS.replace(b"12 ", b"12 (muted)") if muted else STATUS)
+
+    def test_a_tv_that_never_says_it_took_it(self):
+        self.slow_mute(10)
+        start = time.monotonic()
+        self.ok("mute", err=b"lgtv: the TV still says it's not muted\n")
+        self.assertLess(time.monotonic() - start, 8)
+
 
 @unittest.skipUnless(sys.platform.startswith("linux"),
                      "two simulators need two loopback addresses, and only Linux has more than 127.0.0.1")
