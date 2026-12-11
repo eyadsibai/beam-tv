@@ -57,6 +57,8 @@ beam -s kitchen vol 20     # one command to another speaker
 beam forget bedroom        # remove a TV and its pairing key
 ```
 
+`beam use`, `beam forget` and `-t` take a TV's name or a unique start of it. A name that isn't set up, or the start of several, is refused: Beam lists the TVs there are (or the ones that match), exits 2 and changes nothing. `beam use` and `beam forget` work even when the current TV in your config is gone, so they can put that right.
+
 Linking doesn't move the TV's sound: the speaker must already play it (an HDMI ARC soundbar or receiver, or a TV that streams to it); `beam link` only sends `beam vol` / `mute` / `unmute` there. When no speaker is linked or picked, `beam vol` / `mute` / `unmute` control the TV's own speakers. A Sonos, a Denon or Marantz (HEOS) or a Yamaha (MusicCast) needs nothing extra: Beam speaks to each itself. `beam speakers` lists them with their kind, and `beam sonos ...` passes any command beyond volume, mute and playback to `soco-cli` for a Sonos, when it's installed.
 
 On the Omarchy bar, the panel shows a switcher once there's more than one TV. Scenes can name TVs too: a line in a scene is any `beam` command, so `-t bedroom tv off` works there.
@@ -158,6 +160,10 @@ Android TV has no pointer, so in the Remote window (on Omarchy and the Mac) the 
 ### Closing an app (LG)
 
 `beam tv close netflix` closes an app. If it was on screen and Beam opened it (`beam tv app`, `beam tv youtube`, or a link with `beam tv open`) over another app or an HDMI input, the TV goes back to that one, as long as that was in the last 12 hours. That is best effort: if the TV didn't say what was on when the app opened, or won't reopen it, it stays at Home. Otherwise the TV shows its Home screen, as it does when you close an app with the remote. `beam tv close --home netflix` doesn't go back, so the TV stays on Home. Closing an app that runs in the background leaves what's on screen as it is, with or without `--home`. Beam keeps what was on before in `~/.local/state/beam/lg-previous.json`, readable only by you.
+
+### Screen off (LG)
+
+`beam tv screen off` darkens an LG TV's panel and keeps the sound playing. While the screen is off, the TV counts as on: `beam status --json` says `"on": true` with `"screen_off": true`. The Omarchy panel and its remote say *TV on · screen off*; the Mac menu-bar app and the phone remote say *On · screen off*. Their power switch stays on and turns the TV off, and the volume still works. `beam tv screen on` or `beam tv on` brings the picture back, and so do the screen row in the Omarchy panel and the Mac app and the screen button in the Omarchy remote.
 
 ### Media keys
 

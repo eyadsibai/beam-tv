@@ -332,7 +332,7 @@ def _pick(want, names, what):
     if len(starts) == 1:
         return starts[0]
     known = ", ".join(names) or "none yet; run: beam setup"
-    raise LookupError(f"no {what} called {want!r} ({'several match' if starts else 'known: ' + known})")
+    raise LookupError(f"no {what} called {want!r} ({'several match: ' + ', '.join(starts) if starts else 'known: ' + known})")
 
 
 def resolve_tv(want=None, s=None):
@@ -1029,8 +1029,11 @@ def mac_for(host):
 
 
 def send_wol(mac, host=""):
-    """Broadcast a Wake-on-LAN magic packet to 255.255.255.255 and host's /24 broadcast."""
+    """Broadcast a Wake-on-LAN magic packet to 255.255.255.255 and host's /24 broadcast.
+    BEAM_TEST_NO_WOL=1 (the tests' simulators) makes the packet and sends nothing."""
     packet = wol_packet(mac)
+    if os.environ.get("BEAM_TEST_NO_WOL") == "1":
+        return
     targets = {"255.255.255.255"}
     if host and host.count(".") == 3:
         targets.add(host.rsplit(".", 1)[0] + ".255")

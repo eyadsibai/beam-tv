@@ -115,7 +115,7 @@ func TestSlugAndPick(t *testing.T) {
 	if got := Slug("Living Room!", "tv"); got != "living_room" {
 		t.Errorf("Slug = %s", got)
 	}
-	if _, err := Pick("l", []string{"living", "lounge"}, "TV"); err == nil || err.Error() != "no TV called 'l' (several match)" {
+	if _, err := Pick("l", []string{"living", "lounge"}, "TV"); err == nil || err.Error() != "no TV called 'l' (several match: living, lounge)" {
 		t.Errorf("Pick error = %v", err)
 	}
 }
