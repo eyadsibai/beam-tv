@@ -4,7 +4,7 @@ This is the plan for [#81](https://github.com/eyadsibai/beam-tv/issues/81). It c
 
 Measured on 2026-12-10 against `origin/main` at `3fa4adf`, on an x86_64 laptop with 4 cores running Arch (Omarchy), Python 3.14.10, uv 0.13.12, Go 1.27.4 and hyperfine 2.0.0. Every command ran with a scratch `HOME` and `XDG_*` directories and talked only to the simulators from #76 on 127.0.0.1. Nothing touched a real TV, speaker or the user's config. Section 2 has the method. Anything not verified is marked **(unverified)**.
 
-> **Update, 2026-12-11:** the Go core is now a redesign rather than a port tool by tool: one `beam` program with a driver per TV kind, and no separate `lgtv`, `samsungtv` and so on. See [go-redesign.md](go-redesign.md). The measurements and dependency verdicts below still hold; the phase order is replaced by the one there.
+> **Update, 2026-12-11:** the Go core is now a redesign rather than a port tool by tool: one `beam` program with a driver per TV kind, and no separate `lgtv`, `samsungtv` and so on. See [go-redesign.md](go-redesign.md). The measurements below still hold. Verdicts that assume a part stays in Python (for example `dbus-fast` for mpris, or Python itself for cast, the web remote, MCP and doctor) are superseded: the redesign moves those to Go too. The phase order is replaced by the one there.
 
 ## Summary
 

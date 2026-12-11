@@ -18,8 +18,11 @@ The redesign makes Beam **one program, `beam`, written in Go**:
 
 `beam <command>` acts on the current device: the one `beam use <name>` chose, or the only one. To act on
 another, name it first: `beam bedroom vol 20`, `beam kitchen-sonos vol 30` (a unique prefix works:
-`beam bed off`). `-t <name>` and `BEAM_TV` still work, for scripts. Device names can't be command
-names: `beam setup` and `beam use` refuse one that is. Volume follows the sound: on a TV linked
+`beam bed off`). `-t <name>` and `BEAM_TV` still work, for scripts. A command always wins over a
+device name in that first word, so a device named like a command (`setup`, `use`, ...) is only
+reached through `beam use <name>`, `-t <name>` or `BEAM_TV`, which take any saved name. `beam setup`
+refuses such a name for a new device, and `beam doctor` points out existing ones and how to
+rename them (`beam forget` and set up again). Volume follows the sound: on a TV linked
 to a speaker (`beam link`), `beam vol` sets the speaker. Every command that prints data takes `--json`, with one shape for every TV kind.
 
 ### Every TV (each driver supports these or says clearly that it can't)
@@ -108,6 +111,7 @@ type Session interface {
     Volume(ctx) (Volume, error); SetVolume(ctx, VolumeChange) error; Mute(ctx, bool) error
     Key(ctx, Key) error                  // shared vocabulary, translated by the driver
     Apps(ctx) ([]App, error); Launch(ctx, App, Params) error; Foreground(ctx) (App, error)
+    Quit(ctx, App) error                 // close an app; `beam close` then reopens what was on before
     Inputs(ctx) ([]Input, error); SetInput(ctx, Input) error
     Close() error
 }
@@ -124,10 +128,14 @@ type Seeker interface{ Playing(ctx) (Playing, error); Seek(ctx, time.Duration) e
 
 ## Retiring the old tools
 
-Removed at once (decided: Beam is early, few users depend on the old names). In the release that
-ships the single `beam`, every caller moves to `beam` in the same change: the Omarchy bar, the
-Mac app, the web remote, MCP, mpris, doctor, screen setup, completions, docs and the skill.
-`beam menu install` rewrites old menu rows. The release notes list old → new commands.
+Removed at once, not kept as aliases (decided: Beam is early, few users depend on the old names).
+- **Callers move as each step lands.** Each step switches the callers it covers to `beam`
+  commands: step 2 the Omarchy bar and the Mac app, step 4 what uses `cast` and `tv-screen`,
+  step 5 the web remote, MCP, mpris, doctor and screen setup. Until a step lands, its callers
+  keep using the old tools, which still exist.
+- **The old names go in one release, after step 5,** when nothing calls them any more: the
+  device tools, their completions and their packaging entries together. `beam menu install`
+  rewrites old menu rows, and the release notes list old → new commands.
 
 ## Tests
 
