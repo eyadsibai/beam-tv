@@ -320,6 +320,59 @@ Item {
     if (job) job.running = true
   }
   function cast(path) { if (path) castInput(["play"], [path]) }
+  // ---- pasted links: tvcommon.link_kind's rules; tests/test_links.py checks every copy agrees ----
+  // What a box holds: "" (not a link), "web" (any other link: cast it), "youtube" (a video:
+  // the TV's YouTube app) or "youtubeNoVideo" (a YouTube link with no video in it).
+  function linkKind(text) {
+    var t = String(text || "").trim()
+    if (!/^https?:\/\/\S+$/i.test(t)) return ""
+    if (!/^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)(:[0-9]+)?([\/?#]|$)/i.test(t)) return "web"
+    return youTubeVideoId(t) !== "" ? "youtube" : "youtubeNoVideo"
+  }
+  // The video id in a YouTube link, or "". Ids are ASCII, and keep their case (the key before
+  // one, as the host, is any case); /embed/videoseries is a playlist.
+  function youTubeVideoId(text) {
+    var re = /(?:[?&][vV]=|[yY][oO][uU][tT][uU]\.[bB][eE]\/|\/[sS][hH][oO][rR][tT][sS]\/|\/[eE][mM][bB][eE][dD]\/|\/[lL][iI][vV][eE]\/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/g
+    var t = String(text || ""), m
+    while ((m = re.exec(t)) !== null)
+      if (m[1] !== "videoseries") return m[1]
+    return ""
+  }
+  // Why a YouTube link has no video: "playlist", "channel", "cut" (its id is cut short or garbled),
+  // "page" (YouTube's home, a feed or another page) or "other" (not a YouTube link)
+  function youTubeNoVideoReason(text) {
+    var t = String(text || "")
+    if (!/^\s*https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)(:[0-9]+)?([\/?#]|\s*$)/i.test(t)) return "other"
+    if (/[?&]list=/.test(t)) return "playlist"
+    if (/youtube\.com\/(@|channel\/|c\/|user\/)/i.test(t)) return "channel"
+    var re = /(?:[?&][vV]=|[yY][oO][uU][tT][uU]\.[bB][eE]\/|\/[sS][hH][oO][rR][tT][sS]\/|\/[eE][mM][bB][eE][dD]\/|\/[lL][iI][vV][eE]\/)([A-Za-z0-9_-]+)/g
+    var m
+    while ((m = re.exec(t)) !== null)
+      if (m[1] !== "videoseries") return "cut"
+    return "page"
+  }
+  // ---- pasted links: end ----
+  // Why a YouTube link has nothing to play, in the bar's language
+  function youTubeNoVideoMessage(text) { return strings.t("remote.link.noVideo." + youTubeNoVideoReason(text)) }
+
+  // A YouTube link from the caster: the video plays in the TV's YouTube app, as from the
+  // remote. The link goes on stdin, never in the arguments. How it goes shows in youtubeStatus
+  // (the TV turning on, "pick an account"), apart from the bar's actions, so neither
+  // overwrites the other. False when it didn't start: one is starting already (it says so).
+  property string youtubeStatus: ""
+  function playYouTubeLink(link) {
+    if (!link) return false
+    if (youtubeProcess.running) {
+      youtubeStatus = strings.t("service.youtube.busy")
+      return false
+    }
+    youtubeStatus = strings.t("remote.yt.startingLink")
+    lastError = ""
+    youtubeProcess.input = link
+    youtubeProcess.stdinEnabled = true
+    youtubeProcess.running = true
+    return true
+  }
   function stopCast() { castCmd(["stop"]) }
   function seekCast(secs) { castCmd(["seek", String(Math.max(0, Math.round(secs)))]) }
   function toggleCast() { castCmd(["toggle"]) }
@@ -512,6 +565,32 @@ Item {
       delayedRefresh.restart()
     }
   }
+
+  Process {
+    id: youtubeProcess
+    property string input: ""
+    command: ["beam", "tv", "youtube", "--stdin"]
+    onStarted: { write(input + "\n"); stdinEnabled = false }
+    // What holds it up, as the remote shows it
+    stdout: SplitParser {
+      onRead: function(line) {
+        if (/turning it on/.test(line)) root.youtubeStatus = strings.t("remote.yt.waking")
+        else if (/who's watching/.test(line)) root.youtubeStatus = strings.t("remote.yt.pickAccount")
+      }
+    }
+    stderr: StdioCollector { id: youtubeErr; waitForEnd: true }
+    onExited: function(code) {
+      if (code !== 0) {
+        var lines = String(youtubeErr.text || "").trim().split("\n")
+        root.lastError = lines[lines.length - 1] || strings.t("service.failed").arg(strings.t("service.action.youtube"))
+        root.youtubeStatus = ""
+      } else {
+        root.youtubeStatus = strings.t("remote.yt.playing")
+        youtubeStatusClear.restart()
+      }
+    }
+  }
+  Timer { id: youtubeStatusClear; interval: 5000; onTriggered: if (!youtubeProcess.running) root.youtubeStatus = "" }
 
   Process {
     id: volumeProcess

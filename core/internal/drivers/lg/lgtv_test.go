@@ -55,7 +55,11 @@ func TestLoungeEventsJoinPiecesSplitOverLines(t *testing.T) {
 
 func TestPythonCompatibleHelpers(t *testing.T) {
 	links := []string{"https://youtu.be/dQw4w9WgXcQ?t=1", "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=2",
-		"https://youtube.com/shorts/abcdefghijk", "dQw4w9WgXcQ", "https://example.com/x?token=abc", "short", ""}
+		"https://youtube.com/shorts/abcdefghijk", "dQw4w9WgXcQ", "https://example.com/x?token=abc", "short", "",
+		"https://www.youtube.com/playlist?list=PLabc", "https://youtube.com/@someone?si=x", "https://m.youtube.com/channel/UCx",
+		"https://www.youtube.com/feed/subscriptions", "https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RDx",
+		"HTTPS://YOUTU.BE/", "https://example.com/?u=youtube.com/@x", "https://www.youtube.com/watch?v=dQw4w9W",
+		"https://www.youtube.com/embed/videoseries?list=PLabc", "https://www.youtube.com/@chan?dev=abcdefghijk"}
 	nums := []string{"1", " 2 ", "-3", "1_0", "+4", "x", "1.5", "", "٣", "_1"}
 	floats := []string{"0.3", " 2 ", "1e3", "inf", "nan", "x", "1_0.5", "-0", ".5", "5."}
 	want := python(t, `
