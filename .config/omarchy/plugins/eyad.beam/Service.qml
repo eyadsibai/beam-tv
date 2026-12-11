@@ -5,7 +5,7 @@ import qs.Commons as Commons
 
 // State and actions for the living-room widget. Everything goes through the
 // `beam` command (~/.local/bin/beam), so the widget follows BEAM_TV and the
-// Sonos address in ~/.config/beam/config like the terminal does.
+// speaker in ~/.config/beam/config like the terminal does.
 Item {
   id: root
 
@@ -15,6 +15,7 @@ Item {
 
   property bool loaded: false
   property var tv: ({})
+  // The speaker linked to the TV (Sonos, HEOS or MusicCast), from beam status's "speaker"
   property var sonos: ({})
   property var screen: ({})
   property var scenes: []
@@ -38,9 +39,11 @@ Item {
   readonly property bool tvOn: _tvPower === -1 ? tv.on === true : _tvPower === 1
   readonly property bool sonosReachable: sonos.reachable === true
   readonly property bool sonosMuted: sonos.muted === true
-  // Volume is the Sonos's when one is set up (MEDIA_SONOS), else the TV's own speakers,
+  // Volume is the speaker's when one is linked, else the TV's own speakers,
   // the same as `beam vol`.
   readonly property bool hasSonos: !!sonos.host
+  // What to call it: the brand people see on the box
+  readonly property string speakerBrand: ({ heos: "HEOS", musiccast: "MusicCast" })[String(sonos.kind || "")] || "Sonos"
   readonly property bool volumeReachable: hasSonos ? sonosReachable : tvOn
   readonly property bool muted: hasSonos ? sonosMuted : tv.muted === true
   readonly property var _reportedVolume: hasSonos ? sonos.volume : tv.volume
@@ -151,10 +154,10 @@ Item {
     if (!loaded) return strings.t("service.checking")
     if (needsSetup) return strings.t("service.needsSetup")
     var parts = [tvSummary]
-    // Only mention the Sonos when one is set up.
+    // Only mention the speaker when one is set up.
     if (hasSonos) {
-      if (sonosReachable) parts.push(sonosMuted ? strings.t("service.sonosMuted") : strings.t("service.sonosVolume").arg(Commons.I18n.formatNumber(volume)))
-      else parts.push(strings.t("service.sonosNotFound"))
+      if (sonosReachable) parts.push(sonosMuted ? strings.t("service.speakerMuted").arg(speakerBrand) : strings.t("service.speakerVolume").arg(speakerBrand).arg(Commons.I18n.formatNumber(volume)))
+      else parts.push(strings.t("service.speakerNotFound").arg(speakerBrand))
     }
     if (screenActive) parts.push(strings.t("service.screen").arg(screenSummary))
     if (sleeping) parts.push(sleepSummary)
@@ -203,7 +206,7 @@ Item {
     tv = parsed.tv || {}
     setup = parsed.setup || {}
     tvs = parsed.tvs || []
-    sonos = parsed.sonos || {}
+    sonos = parsed.speaker || parsed.sonos || {}
     screen = parsed.screen || {}
     scenes = parsed.scenes || []
     now = Date.now()
@@ -339,7 +342,7 @@ Item {
     return strings.t("service.size.kb").arg(Commons.I18n.formatNumber(Math.max(1, Math.round(bytes / 1024))))
   }
 
-  // Polls in a row where neither the TV, the Sonos nor the screen answered (at most 5).
+  // Polls in a row where neither the TV, the speaker nor the screen answered (at most 5).
   property int missedPolls: 0
   // Every refreshIntervalSec while something answers; while nothing does (the TV is
   // unplugged, or this laptop is away from home), twice as long after each miss, up
@@ -516,7 +519,7 @@ Item {
     onExited: function(code) {
       if (code !== 0) {
         var lines = String(volumeErr.text || "").trim().split("\n")
-        root.lastError = lines[lines.length - 1] || strings.t(root.hasSonos ? "service.sonosNoAnswer" : "service.tvNoAnswer")
+        root.lastError = lines[lines.length - 1] || (root.hasSonos ? strings.t("service.speakerNoAnswer").arg(root.speakerBrand) : strings.t("service.tvNoAnswer"))
       }
       if (root._pendingVolume) {
         var next = root._pendingVolume

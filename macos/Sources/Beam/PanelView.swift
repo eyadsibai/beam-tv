@@ -88,7 +88,7 @@ struct PanelView: View {
                     .frame(width: 20)
             }
             .buttonStyle(.borderless)
-            .help(store.hasSonos ? "Mute the Sonos" : "Mute the TV")
+            .help(store.hasSonos ? "Mute the \(store.speakerBrand)" : "Mute the TV")
             Slider(value: Binding(get: { store.volume }, set: { store.setVolume($0) }), in: 0...100)
                 .opacity(store.muted ? 0.5 : 1)
             Text(store.volumeReachable ? "\(Int(store.volume))" : "—")
@@ -151,7 +151,7 @@ struct PanelView: View {
     private var setup: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("No TV set up yet", systemImage: "tv").font(.headline)
-            Text("Beam finds the TVs and Sonos speakers on your network and pairs with them.")
+            Text("Beam finds the TVs and speakers on your network and pairs with them.")
                 .font(.callout).foregroundStyle(.secondary)
             Button("Set up your TV…") { store.setup() }
                 .buttonStyle(.borderedProminent)

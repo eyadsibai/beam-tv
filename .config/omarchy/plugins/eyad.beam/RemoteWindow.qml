@@ -7,7 +7,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// The living-room remote: TV power, Sonos volume, scenes, then two tabs. Remote
+// The living-room remote: TV power, speaker volume, scenes, then two tabs. Remote
 // is a touchpad for the TV's pointer, remote buttons, a text box that types
 // into the TV's keyboard, and a playbar while YouTube plays. Cast is what's
 // being cast and the video library.
@@ -25,7 +25,7 @@ FloatingWindow {
   implicitHeight: 780
   minimumSize: Qt.size(400, 680)
 
-  required property var svc       // the panel's Service: TV and Sonos state, casting
+  required property var svc       // the panel's Service: TV and speaker state, casting
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
   signal closeRequested()
@@ -595,7 +595,7 @@ FloatingWindow {
           }
         }
 
-        // ---- Volume: the Sonos when one is set up, else the TV's speakers ----
+        // ---- Volume: the speaker when one is set up, else the TV's own ----
         RowLayout {
           Layout.fillWidth: true
           spacing: Style.space(10)
@@ -603,7 +603,7 @@ FloatingWindow {
           opacity: enabled ? 1.0 : 0.5
           PanelActionButton {
             iconText: win.volumeGlyph
-            tooltipText: win.svc.hasSonos ? strings.t(win.svc.muted ? "remote.sonosUnmute" : "remote.sonosMute") : strings.t(win.svc.muted ? "remote.tvUnmute" : "remote.tvMute")
+            tooltipText: win.svc.hasSonos ? strings.t(win.svc.muted ? "remote.speakerUnmute" : "remote.speakerMute").arg(win.svc.speakerBrand) : strings.t(win.svc.muted ? "remote.tvUnmute" : "remote.tvMute")
             foreground: win.foreground
             fontFamily: win.fontFamily
             Layout.alignment: Qt.AlignVCenter

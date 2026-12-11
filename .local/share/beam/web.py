@@ -149,7 +149,8 @@ class Beam:
         self.apps_reachable = False   # the TV answered the status the list was asked for
         self.pipe, self.pipe_used = None, 0.0
         env = {k: v for k, v in os.environ.items()
-               if k not in ("BEAM_TV", "BEAM_TV_KIND", "BEAM_TV_HOST", "BEAM_SONOS", "BEAM_SONOS_HOST")}
+               if k not in ("BEAM_TV", "BEAM_TV_KIND", "BEAM_TV_HOST", "BEAM_SONOS", "BEAM_SONOS_HOST",
+                            "BEAM_SPEAKER", "BEAM_SPEAKER_KIND", "BEAM_SPEAKER_OPTS")}
         if tv:
             env["BEAM_TV"] = tv
         self.env = env
