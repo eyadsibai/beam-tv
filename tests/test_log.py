@@ -223,6 +223,45 @@ class BashBeamLogTests(Sandbox):
         self.assertEqual(self.beam("tv", "volume", "20", PATH=path).returncode, 0)
         self.assertTrue(marker.exists())
 
+    def wait_for(self, path):
+        for _ in range(100):
+            if path.exists():
+                return
+            time.sleep(0.1)
+        self.fail(f"no {path.name}")
+
+    def test_an_interrupt_sent_to_beam_reaches_the_tool(self):
+        # From a launcher or a GUI (no terminal): kill -INT <beam's pid> goes on to the tool
+        started, got = self.home / "started", self.home / "got-int"
+        self.stub("lgtv", "import pathlib, signal, sys, time\n"
+                          f"signal.signal(signal.SIGINT, lambda *a: (pathlib.Path({str(got)!r}).touch(), sys.exit(130)))\n"
+                          f"pathlib.Path({str(started)!r}).touch()\ntime.sleep(30)\n")
+        p = subprocess.Popen([str(BIN / "beam"), "tv", "volume", "20"], env=self.env, start_new_session=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.wait_for(started)
+        os.kill(p.pid, 2)   # beam's pid only, not its group
+        self.assertEqual(p.wait(10), 130)
+        self.assertTrue(got.exists())
+        self.assertIn("] tv volume: exit 130 in ", self.lines()[-1])
+
+    def test_an_ignored_interrupt_stays_ignored_in_the_tool(self):
+        # A background job of a script: SIGINT comes ignored, and the tool inherits that
+        seen = self.home / "seen"
+        self.stub("lgtv", "import pathlib, signal\n"
+                          f"pathlib.Path({str(seen)!r}).write_text(str(signal.getsignal(signal.SIGINT) == signal.SIG_IGN))\n")
+        r = subprocess.run(["sh", "-c", f'"{BIN / "beam"}" tv volume 20 & wait'], env=self.env, timeout=60,
+                           capture_output=True, check=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(seen.read_text(), "True")
+
+    def test_a_tool_that_dumps_core_leaves_beam_with_its_code(self):
+        # beam doesn't die of SIGABRT itself (Python would leave a core, and get the blame)
+        self.stub("lgtv", "import os, resource, signal\nresource.setrlimit(resource.RLIMIT_CORE, (0, 0))\n"
+                          "os.kill(os.getpid(), signal.SIGABRT)\n")
+        r = self.beam("tv", "volume", "20")
+        self.assertEqual(r.returncode, 134)
+        self.assertIn("] tv volume: exit 134 in ", self.lines()[-1])
+
     def test_stopping_beam_stops_the_tool(self):
         # The remote stops beam (TERM) to start a search afresh: the tool goes too
         started = self.home / "started"
@@ -495,6 +534,26 @@ class WebLogTests(Sandbox):
         self.assertNotIn(token, text)
         self.assertNotIn(SECRET, text)
 
+
+    def test_a_timed_out_call_leaves_nothing_running(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("beamweb_session", SHARE / "web.py")
+        web = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(web)
+        pidfile = self.home / "tool.pid"
+        # as beam, which runs the tool: killing only the first would leave the second running
+        ok, msg = web.Beam().call(["sh", "-c", f"sleep 30 & echo $! > {pidfile}; wait"], timeout=1)
+        self.assertEqual((ok, msg), (False, "the TV took too long to answer"))
+        pid = int(pidfile.read_text())
+        for _ in range(50):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.1)
+        else:
+            os.kill(pid, 9)
+            self.fail("the tool beam ran is still running")
 
     def test_malformed_requests_get_their_answer_and_one_line(self):
         """A request too broken to have a path still gets its 400, 414 or 505, and the log a

@@ -13,26 +13,123 @@ Run as a script, it is the settings helper the shell tools use:
   tvcommon.py set KEY VALUE | unset KEY | get KEY | slug TEXT [DEFAULT] | migrate
   tvcommon.py ytsearch --stdin                 search YouTube (the search on stdin): JSON lines
 """
-import contextlib
-import fcntl
-import ipaddress
-import json
 import os
-import pathlib
-import re
-import shlex
-import shutil
-import socket
-import ssl
-import stat
-import subprocess
+import signal
 import sys
-import tempfile
-import threading
-import time
-import urllib.parse
-import urllib.request
-from xml.sax.saxutils import escape
+
+
+def _supervise(argv):
+    """beam's last act (run_last, and the servers it starts): it becomes this, which runs the
+    program and writes the command's line as the bash beam would have (BEAM_LOG_CMD), however
+    the program ends: one that never started (its interpreter or uv couldn't) gets its line too.
+
+    Only os, signal and sys until the program has ended (the rest of this module, ssl and
+    urllib among it, costs tens of milliseconds; it's loaded for the line, afterwards).
+    - TERM and HUP for beam (the remote stopping a search to start afresh) go on to it.
+    - INT goes on to it too, unless beam is the terminal's foreground: Ctrl-C there reaches
+      both already. If INT came ignored (a background job), it stays ignored, in it too.
+    - It ends as the program did: with its code, or by the same signal (exit 128+N for one
+      that dumps core, so Python isn't the one that leaves a core).
+    - The program is found on PATH once, as bash would, and that exact file is run: a broken
+      one (its interpreter gone) fails as such, never falling through to another further on."""
+    cmd, start = os.environ.pop("BEAM_LOG_CMD", ""), os.environ.pop("BEAM_LOG_START", "")
+    quiet = os.environ.pop("BEAM_LOG_QUIET", "")
+    errfile = os.environ.get("BEAM_ERRFILE", "")   # the program says why it failed there
+    exe = argv[0]
+    if "/" not in exe:
+        for d in os.environ.get("PATH", "").split(os.pathsep):
+            f = os.path.join(d or ".", exe)
+            if os.path.isfile(f) and os.access(f, os.X_OK):
+                exe = f
+                break
+    child, code, err = 0, 0, ""
+
+    def forward(sig, _frame):
+        if child:
+            try:
+                os.kill(child, sig)
+            except OSError:
+                pass
+    int_ignored = signal.getsignal(signal.SIGINT) == signal.SIG_IGN
+    foreground = False
+    for fd in (0, 1, 2):
+        try:
+            foreground = os.isatty(fd) and os.tcgetpgrp(fd) == os.getpgrp()
+            break
+        except OSError:
+            continue
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, forward)
+    if not int_ignored:   # a handler of ours, which exec puts back to the default in the program
+        signal.signal(signal.SIGINT, (lambda *a: None) if foreground else forward)
+    r, w = os.pipe()
+    os.set_inheritable(w, False)
+    child = os.fork()
+    if child == 0:
+        os.close(r)
+        try:
+            os.execv(exe, argv)
+        except OSError as e:
+            os.write(w, str(e.errno).encode() + b" " + (e.strerror or "").encode())
+        os._exit(127)
+    os.close(w)
+    failed = b""
+    while chunk := os.read(r, 512):
+        failed += chunk
+    os.close(r)
+    _, status = os.waitpid(child, 0)
+    if failed:   # it never started
+        no, _, why = failed.decode(errors="replace").partition(" ")
+        code, err = (127 if no == "2" else 126), f"can't run {argv[0]}: {why}"
+    elif os.WIFSIGNALED(status):
+        code = 128 + os.WTERMSIG(status)
+    else:
+        code = os.WEXITSTATUS(status)
+    if not failed and errfile:
+        try:
+            with open(errfile, encoding="utf-8", errors="replace") as f:
+                err = f.readline().strip()
+            os.unlink(errfile)
+        except OSError:
+            pass
+    if cmd:
+        try:
+            import tvcommon   # this file, as a module: the log
+            if tvcommon.CMD_RE.fullmatch(cmd):
+                tvcommon._command_line(cmd, code, start, quiet, tvcommon.redact(err))
+        except Exception:   # noqa: BLE001 - the line never changes how the command ends
+            pass
+    if not failed and os.WIFSIGNALED(status):
+        sig = os.WTERMSIG(status)
+        if sig not in (signal.SIGSEGV, signal.SIGABRT, signal.SIGBUS, signal.SIGFPE, signal.SIGILL,
+                       signal.SIGQUIT, signal.SIGSYS, signal.SIGTRAP):
+            signal.signal(sig, signal.SIG_DFL)
+            os.kill(os.getpid(), sig)
+    return code
+
+
+if __name__ == "__main__" and sys.argv[1:2] == ["supervise"] and len(sys.argv) > 2:
+    sys.exit(_supervise(sys.argv[2:]))
+
+# The rest of the module: imported after the supervisor, which doesn't need it
+import contextlib  # noqa: E402
+import fcntl  # noqa: E402
+import ipaddress  # noqa: E402
+import json  # noqa: E402
+import pathlib  # noqa: E402
+import re  # noqa: E402
+import shlex  # noqa: E402
+import shutil  # noqa: E402
+import socket  # noqa: E402
+import ssl  # noqa: E402
+import stat  # noqa: E402
+import subprocess  # noqa: E402
+import tempfile  # noqa: E402
+import threading  # noqa: E402
+import time  # noqa: E402
+import urllib.parse  # noqa: E402
+import urllib.request  # noqa: E402
+from xml.sax.saxutils import escape  # noqa: E402
 
 sys.dont_write_bytecode = True
 
@@ -2046,50 +2143,5 @@ def _main(argv):
     return 0
 
 
-def supervise(argv):
-    """beam's last act (run_last, and the servers it starts): it becomes this, which runs the
-    tool and writes the command's line as the bash beam would have (BEAM_LOG_CMD), however the
-    tool ends: a tool that never started (its interpreter or uv couldn't) gets its line too.
-    A TERM or HUP for beam (the remote stopping a search to start afresh) goes on to the tool;
-    Ctrl-C reaches the tool from the terminal, and this ends as the tool did (by the signal
-    that ended it, or with its code)."""
-    import signal
-    import subprocess
-    cmd, start = os.environ.pop("BEAM_LOG_CMD", ""), os.environ.pop("BEAM_LOG_START", "")
-    quiet = os.environ.pop("BEAM_LOG_QUIET", "")
-    errfile = os.environ.get("BEAM_ERRFILE", "")   # the tool says why it failed there
-    signal.signal(signal.SIGINT, lambda *a: None)   # the tool's to act on (reset in the tool)
-    # The program bash would run, found on PATH once: a broken one (its interpreter gone) fails
-    # as such, never falling through to another of the same name further on PATH (as execvp does)
-    exe = argv[0] if "/" in argv[0] else shutil.which(argv[0]) or argv[0]
-    try:
-        child = subprocess.Popen([exe, *argv[1:]], executable=exe if "/" in exe else None)
-    except OSError as e:
-        child, code, err = None, 127 if isinstance(e, FileNotFoundError) else 126, f"can't run {argv[0]}: {e.strerror}"
-    if child:
-        def forward(sig, _frame):
-            with contextlib.suppress(OSError):
-                child.send_signal(sig)
-        for sig in (signal.SIGTERM, signal.SIGHUP):
-            signal.signal(sig, forward)
-        rc = child.wait()
-        code = 128 - rc if rc < 0 else rc
-        err = ""
-        with contextlib.suppress(OSError):
-            with open(errfile, encoding="utf-8", errors="replace") as f:
-                err = f.readline().strip()
-        with contextlib.suppress(OSError):
-            os.unlink(errfile)
-    if cmd and CMD_RE.fullmatch(cmd):
-        _command_line(cmd, code, start, quiet, redact(err))
-    if child and child.returncode < 0:   # ended by a signal: so does beam, as bash would
-        sig = -child.returncode
-        signal.signal(sig, signal.SIG_DFL)
-        os.kill(os.getpid(), sig)
-    return code
-
-
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["supervise"] and len(sys.argv) > 2:
-        sys.exit(supervise(sys.argv[2:]))
     sys.exit(_main(sys.argv[1:]))

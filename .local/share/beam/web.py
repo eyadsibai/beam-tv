@@ -27,6 +27,7 @@ import pathlib
 import re
 import secrets
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -195,13 +196,33 @@ def broadcast(body):
         raise BadRequest("all or tv, not both")
     return everywhere
 
+def run_in_session(argv, *, timeout=None, input=None, capture_output=False, **kw):
+    """subprocess.run, with the command in a session of its own: on a timeout all of it is
+    killed (beam, and the tool it runs; killing beam alone would leave the tool running)."""
+    if capture_output:
+        kw.update(stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if input is not None:
+        kw["stdin"] = subprocess.PIPE
+    with subprocess.Popen(argv, start_new_session=True, **kw) as p:
+        try:
+            out, err = p.communicate(input, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)   # only p leads a group with its pid
+            except (ProcessLookupError, PermissionError):
+                p.kill()
+            p.communicate()
+            raise
+    return subprocess.CompletedProcess(argv, p.returncode, out, err)
+
+
 class Beam:
     """Runs beam and cast for the page. tv/sonos pin a TV or speaker (beam -t / -s);
     otherwise commands follow the current TV, so switching TVs from the page works."""
 
-    def __init__(self, tv="", sonos="", run=subprocess.run, popen=subprocess.Popen):
+    def __init__(self, tv="", sonos="", run=None, popen=subprocess.Popen):
         self.tv, self.sonos = tv, sonos
-        self.run_, self.popen = run, popen
+        self.run_, self.popen = run or run_in_session, popen
         self.lock = threading.Lock()
         self.status_cache, self.status_at = None, 0.0
         self.kind, self.tv_id = "", ""   # the TV the last status was about
