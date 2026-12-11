@@ -139,6 +139,7 @@ def connect(token=None):
     # self-signed ones. urllib3 would warn on stderr about each.
     warnings.filterwarnings("ignore", message="Unverified HTTPS request")
     CONF_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tvcommon.log("samsungtv", "DEBUG", safe=f"connecting to {host()}")
     return SamsungTVWS(host=host(), port=8002, token_file=str(token or token_file()), name="Beam",
                        timeout=10, key_press_delay=KEY_GAP)
 

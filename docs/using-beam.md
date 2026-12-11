@@ -396,10 +396,18 @@ beam logs -f                    # and what comes, as it comes
 beam logs -n 200 --level WARN   # the last 200 warnings and errors
 beam logs --component cast      # just the caster
 beam logs --bundle              # for a bug report: ~/beam-log-<time>.txt, with addresses and names taken out
+beam logs --bundle --keep-ips   # the same, keeping the IPv4 addresses
 beam logs --debug-on            # DEBUG lines too, until beam logs --debug-off
 BEAM_DEBUG=1 beam tv ytsearch cats   # DEBUG lines for one command
 ```
 
 DEBUG lines add detail: yt-dlp's errors, the LG connection's timings, the requests the page polls with. `beam logs --debug-on` keeps them on with `BEAM_LOG_DEBUG=1` in your config.
 
-**Never in the log:** links, searches, text typed on the TV, file names, anything sent on stdin, pairing keys, tokens (the web link's included), passwords or MAC addresses. A command is named by Beam's own words only (`tv youtube`, never what followed), and messages have any link replaced by "the link". IP addresses and TV names are in it; `--bundle` replaces those too. The caster keeps its detailed log of each stream (ffmpeg, what the TV asked for) in `~/.local/state/cast/daemon.log` as before.
+**Never in the log:** links, searches, text typed on the TV, file names and paths (of videos, subtitles, screenshots or anything else), library titles, quoted text, anything sent on stdin, pairing keys, tokens (the web link's included), passwords or MAC addresses. How:
+
+- A line is built from Beam's own words (a command's words, `tv youtube`, never what followed; a state; a count; the web's method and path) and, where it says why something failed, free text: an error's message, a tool's last line on stderr, what the bar or the Mac app sends.
+- Free text always goes through one redactor, the same in every part of Beam (bash, Python, Go and the Mac app, held to one table of cases in `tests/redact_corpus.json`). It replaces links with "the link"; quoted text with `'…'`; paths and file names with "a file"; what follows "no such file", "no videos in", "has no file for" and the like with "…"; MAC addresses (any form) with "the MAC"; and long keys and tokens with "a key". It keeps the text to one line and cuts it at 500 characters.
+- A crash's traceback names Beam's code files and lines only (`trace: cast:2296 in main`), never a folder; the error's message is redacted like any other.
+- The same line again within a minute is left out, so a failure that repeats every few seconds doesn't fill the log.
+
+IP addresses and TV names are in the log. `beam logs --bundle` redacts every line again, writes your home folder as `~`, and replaces your user name, IP addresses, host names and TV and speaker names with `user`, `ip1`, `host1`, `tv1` and so on; `--keep-ips` keeps the IPv4 addresses, which can help with a network problem (IPv6 addresses are always replaced: they can carry the MAC). The caster keeps its detailed log of each stream (ffmpeg, what the TV asked for) in `~/.local/state/cast/daemon.log` as before.

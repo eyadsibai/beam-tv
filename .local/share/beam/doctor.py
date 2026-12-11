@@ -515,7 +515,9 @@ def check_log(r):
     except OSError:
         return
     since = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - 86400))
-    errors = [ln for ln in lines if " ERROR [" in ln and ln[:19] >= since and not ln.split("] ", 1)[-1].startswith("  ")]
+    # A crash's frames are "trace:" lines of their own: its "crashed:" line says what it was
+    errors = [ln for ln in lines if " ERROR [" in ln and ln[:19] >= since
+              and not ln.split("] ", 1)[-1].startswith("trace: ")]
     for ln in errors[-3:]:
         stamp, rest = ln.split(" ", 1)
         r.add("log", WARN, f"error at {stamp[11:19]}", rest.replace(" ERROR ", ": ", 1), "beam logs --level ERROR")

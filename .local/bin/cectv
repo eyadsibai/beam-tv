@@ -554,6 +554,12 @@ def cmd_remote(args):
         link.close()
 
 
+def logged_pipe(args):
+    """cmd_pipe, with its opening and closing in beam's log"""
+    with tvcommon.logged_session("cectv", "the HDMI-CEC adapter"):
+        cmd_pipe(args)
+
+
 def cmd_pipe(args):
     """Read commands from stdin, one per line; report the TV's power as JSON. Holds the
     adapter only while keys come, so the bar's status gets it in between."""
@@ -623,7 +629,7 @@ COMMANDS = {
     "input": guarded(cmd_input), "hdmi": guarded(cmd_input),
     "vol": guarded(cmd_vol), "volume": guarded(cmd_vol),
     "mute": guarded(lambda a: cmd_mute(a, True)), "unmute": guarded(lambda a: cmd_mute(a, False)),
-    "key": guarded(cmd_key), "remote": guarded(cmd_remote), "pipe": cmd_pipe,
+    "key": guarded(cmd_key), "remote": guarded(cmd_remote), "pipe": logged_pipe,
     "host": lambda a: print(adapter()),
     **{verb: guarded(lambda a, k=k: cmd_key([k])) for verb, k in MEDIA_VERBS.items()},
     **{name: unsupported(name) for name in ("apps", "app", "launch", "open", "youtube", "yt", "ytsearch",

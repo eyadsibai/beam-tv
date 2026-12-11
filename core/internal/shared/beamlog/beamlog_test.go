@@ -1,10 +1,13 @@
 package beamlog
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -57,9 +60,9 @@ func TestRotation(t *testing.T) {
 	home := sandbox(t)
 	path := filepath.Join(home, "state", "beam", "beam.log")
 	os.MkdirAll(filepath.Dir(path), 0o700)
-	os.WriteFile(path, []byte(strings.Repeat("x", Max)), 0o600)
+	os.WriteFile(path, []byte(strings.Repeat("x", int(Max))), 0o600)
 	Write("after")
-	if old := read(t, path+".1"); len(old) != Max {
+	if old := read(t, path+".1"); int64(len(old)) != Max {
 		t.Errorf("beam.log.1 has %d bytes", len(old))
 	}
 	if now := read(t, path); now != "after\n" {
@@ -127,7 +130,7 @@ func TestConcurrentWriters(t *testing.T) {
 	for w := 0; w < 8; w++ {
 		go func(w int) {
 			for i := 0; i < 200; i++ {
-				Log("test", "INFO", strings.Repeat(string(rune('a'+w)), 300))
+				Log("test", "INFO", fmt.Sprintf("%03d %s", i, strings.Repeat(string(rune('g'+w)), 300)))
 			}
 			done <- true
 		}(w)
@@ -136,7 +139,7 @@ func TestConcurrentWriters(t *testing.T) {
 		<-done
 	}
 	lines := strings.Split(strings.TrimSuffix(read(t, filepath.Join(home, "state", "beam", "beam.log")), "\n"), "\n")
-	whole := regexp.MustCompile(`^\S+ test INFO \[\d+\] (a{300}|b{300}|c{300}|d{300}|e{300}|f{300}|g{300}|h{300})$`)
+	whole := regexp.MustCompile(`^\S+ test INFO \[\d+\] \d{3} (g{300}|h{300}|i{300}|j{300}|k{300}|l{300}|m{300}|n{300})$`)
 	if len(lines) != 1600 {
 		t.Fatalf("%d lines", len(lines))
 	}
@@ -152,4 +155,101 @@ func TestUnwritable(t *testing.T) {
 	home := sandbox(t)
 	os.WriteFile(filepath.Join(home, "state"), []byte("a file, not a folder"), 0o600)
 	Log("test", "ERROR", "nowhere to go") // must not panic
+}
+
+// The one redactor's table, which the bash, Python and Swift ones run too
+func TestRedactCorpus(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "tests", "redact_corpus.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Cases []struct{ In, Out string }
+	}
+	if err := json.Unmarshal(b, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	if len(corpus.Cases) < 40 {
+		t.Fatalf("%d cases", len(corpus.Cases))
+	}
+	for _, c := range corpus.Cases {
+		if got := Redact(c.In); got != c.Out {
+			t.Errorf("Redact(%q)\n got %q\nwant %q", c.In, got, c.Out)
+		}
+	}
+}
+
+// A message is redacted; the safe part (the command's words) is kept
+func TestLogSafe(t *testing.T) {
+	home := sandbox(t)
+	LogSafe("beam-core", "ERROR", "cast: exit 1 in 0.10s", "no such file: /home/me/My Film.mkv")
+	got := read(t, filepath.Join(home, "state", "beam", "beam.log"))
+	if !strings.HasSuffix(got, "] cast: exit 1 in 0.10s: no such file: …\n") || strings.Contains(got, "My Film") {
+		t.Errorf("log: %q", got)
+	}
+}
+
+// The same line again within a minute is left out (a failure repeating every 2 s)
+func TestRepeatsLeftOut(t *testing.T) {
+	home := sandbox(t)
+	for i := 0; i < 5; i++ {
+		Command("cast watch", 1, time.Duration(i)*time.Millisecond*30, "the service isn't running", true)
+	}
+	Command("cast watch", 1, 0, "something else", true)
+	lines := strings.Split(strings.TrimSpace(read(t, filepath.Join(home, "state", "beam", "beam.log"))), "\n")
+	if len(lines) != 2 {
+		t.Errorf("%d lines: %q", len(lines), lines)
+	}
+}
+
+// BEAM_LOG_DEBUG=1 in the config turns DEBUG lines on, without the environment
+func TestDebugFromTheConfig(t *testing.T) {
+	home := sandbox(t)
+	os.Unsetenv("BEAM_LOG_DEBUG")
+	os.Unsetenv("BEAM_DEBUG")
+	os.MkdirAll(filepath.Join(home, "config", "beam"), 0o700)
+	os.WriteFile(filepath.Join(home, "config", "beam", "config"), []byte("BEAM_LOG_DEBUG=0\nBEAM_LOG_DEBUG=1\n"), 0o600)
+	if !Debugging() {
+		t.Error("BEAM_LOG_DEBUG=1 in the config: not debugging")
+	}
+	t.Setenv("BEAM_LOG_DEBUG", "0")
+	if Debugging() {
+		t.Error("BEAM_LOG_DEBUG=0 in the environment wins")
+	}
+}
+
+// Many writers past the size at once: the log moves once each time it's full, never a new
+// one over beam.log.1 (which is never smaller than Max), and no line is mixed
+func TestRotationUnderTheLock(t *testing.T) {
+	home := sandbox(t)
+	old := Max
+	Max = 4000
+	defer func() { Max = old }()
+	path := filepath.Join(home, "state", "beam", "beam.log")
+	var wg sync.WaitGroup
+	for w := 0; w < 8; w++ {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			for i := 0; i < 300; i++ {
+				Log("test", "INFO", fmt.Sprintf("writer %d line %d %s", w, i, strings.Repeat("z", 60)))
+				if st, err := os.Stat(path + ".1"); err == nil && st.Size() < Max {
+					t.Errorf("beam.log.1 has %d bytes", st.Size())
+					return
+				}
+			}
+		}(w)
+	}
+	wg.Wait()
+	whole := regexp.MustCompile(`^\S+ test INFO \[\d+\] writer \d line \d+ z{60}$`)
+	for _, f := range []string{path, path + ".1"} {
+		for _, l := range strings.Split(strings.TrimSpace(read(t, f)), "\n") {
+			if !whole.MatchString(l) {
+				t.Fatalf("a mixed line in %s: %q", f, l)
+			}
+		}
+	}
+	if _, err := os.Stat(path + ".lock"); err == nil {
+		t.Error("the lock was left")
+	}
 }

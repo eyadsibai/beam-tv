@@ -62,6 +62,7 @@ type beam struct {
 	pythonExe      string // BEAM_PYTHON as it came, before the config is exported (as the bash beam's PYTHON)
 	start          time.Time
 	words          []string // the command, past the options and a TV's name: for the log's line
+	logErr         string   // the error for the log's line, when stderr's names what mustn't be logged
 }
 
 // Main runs beam with its arguments (without the program name) and returns the exit code.
@@ -79,7 +80,11 @@ func Main(args []string) int {
 	code := b.run(context.Background(), args)
 	// The log's line, as the bash beam writes it (a command handed to it, it logs itself)
 	name, quiet := beamlog.Name(b.words, isScene)
-	beamlog.Command(name, code, time.Since(start), strings.TrimPrefix(errs.Last(), "beam: "), quiet)
+	lastErr := b.logErr
+	if lastErr == "" {
+		lastErr = strings.TrimPrefix(errs.Last(), "beam: ") // redacted by beamlog
+	}
+	beamlog.Command(name, code, time.Since(start), lastErr, quiet)
 	return code
 }
 
@@ -96,6 +101,8 @@ func (b *beam) declined() int {
 	if st, err := os.Stat(script); script == "" || err != nil || st.IsDir() {
 		fmt.Fprintf(b.stderr, "beam: %s isn't in the Go beam yet, and the bash beam isn't beside it; run beam\n",
 			strings.Join(b.argv, " "))
+		// The log's line: the command's words only, never its arguments (a file, a link)
+		b.logErr = "the command isn't in the Go beam yet, and the bash beam isn't beside it"
 		return 127
 	}
 	var env []string

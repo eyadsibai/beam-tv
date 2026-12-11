@@ -172,7 +172,14 @@ FloatingWindow {
         try { win.cs = JSON.parse(line) } catch (e) {}
       }
     }
-    onExited: function(code) { if (code !== 0) win.svc.logFailure(command, code, ""); if (win.visible) restartWatch.restart() }
+    // Started again less and less often while it fails at once, up to once a minute
+    property real startedAt: 0
+    onStarted: startedAt = Date.now()
+    onExited: function(code) {
+      if (code !== 0) win.svc.logFailure(command, code, "")
+      restartWatch.interval = code !== 0 && Date.now() - startedAt < 10000 ? Math.min(restartWatch.interval * 2, 60000) : 2000
+      if (win.visible) restartWatch.restart()
+    }
   }
   Timer { id: restartWatch; interval: 2000; onTriggered: if (win.visible) watchProc.running = true }
 

@@ -3,8 +3,9 @@
 //
 //	2026-12-11T15:48:11.120+0300 beam-core INFO [4242] vol: exit 0 in 0.31s
 //
-// `beam logs` shows it. Links, searches, files, MACs and what came on stdin are never in it:
-// a command is named by beam's own words only, and messages have links and MACs redacted.
+// `beam logs` shows it. Links, searches, files, quoted text, keys, MACs and what came on stdin
+// are never in it: a command is named by beam's own words only, and free text goes through
+// Redact, which has the same rules as the bash, Python and Swift redactors.
 package beamlog
 
 import (
@@ -14,15 +15,19 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
-// Max is the size past which the log moves to beam.log.1 (one kept) and starts again.
-const Max = 1024 * 1024
+// Max is the size past which the log moves to beam.log.1 (one kept) and starts again. A var
+// for tests; BEAM_LOG_MAX overrides it too, as in the bash beam and tvcommon.
+var Max int64 = 1024 * 1024
 
-const errorMax = 500 // characters of a message kept
+const textMax = 500   // characters of a message kept
+const inputMax = 4000 // characters of free text looked at
+const repeatSecs = 60 // the same line again within this is left out
 
 // Path is the log: $XDG_STATE_HOME/beam/beam.log (~/.local/state when it isn't set).
 func Path() string {
@@ -34,29 +39,164 @@ func Path() string {
 	return filepath.Join(base, "beam", "beam.log")
 }
 
-var linkRe = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S+`)
-var controlRe = regexp.MustCompile(`[\x00-\x1f\x7f]+`)
-var macRe = regexp.MustCompile(`(?i)\b[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}\b`)
+// The redactor's rules, in order: tvcommon.redact's, rule for rule (see there), held to
+// tests/redact_corpus.json as the bash, Python and Swift ones are.
+const exts = "m3u8|m3u|mkv|mp4|m4v|m4a|mov|avi|webm|webp|wmv|wma|flv|flac|mpeg|mpg|m2ts|mts|ts|3gp|ogv|" +
+	"ogg|opus|vob|iso|mp3|aac|wav|srt|ass|ssa|vtt|sub|sup|idx|jpeg|jpg|png|gif|heic|pls|cue|part|torrent"
 
-// Text is s for the log: links redacted, on one line, cut short (tvcommon._log_text).
-func Text(s string) string {
-	s = macRe.ReplaceAllString(linkRe.ReplaceAllString(s, "the link"), "the MAC")
-	s = strings.TrimSpace(controlRe.ReplaceAllString(s, " "))
-	if r := []rune(s); len(r) > errorMax {
-		s = string(r[:errorMax]) + "…"
+var (
+	controlRe = regexp.MustCompile(`[\x00-\x1f\x7f]+`)
+	tailRe    = regexp.MustCompile(`(?i)(no such file or directory|no such subtitle file|no such directory|no such file|` +
+		`has no file for|no videos in|not a file|not a video|screenshot to)(:? )(.+)`)
+	quotedRe  = regexp.MustCompile(`(^|[^A-Za-z0-9])('[^']*'|"[^"]*")`)
+	linkRe    = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^ ]+`)
+	pathExtRe = regexp.MustCompile(`(?i)(?:~/|/|[^ '"/]+/)[^'"]*\.(?:` + exts + `)`)
+	fileExtRe = regexp.MustCompile(`(?i)[^ '"/():,]+\.(?:` + exts + `)`)
+	pathRe    = regexp.MustCompile(`[^ '"/]*/[^ '"]+|[^ '"/]+/`)
+	macRe     = regexp.MustCompile(`[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}`)
+	keyRe     = regexp.MustCompile(`[A-Za-z0-9_-]{20,}`)
+	hexRe     = regexp.MustCompile(`[0-9A-Fa-f]{12,}`)
+	digitsRe  = regexp.MustCompile(`^[0-9]+$`)
+)
+
+// Redact is free text (an error, a tool's stderr) for the log: no file, path, link, quoted
+// text, MAC, key or token left in it, on one line, cut short.
+func Redact(s string) string {
+	if r := []rune(s); len(r) > inputMax {
+		s = string(r[:inputMax])
+	}
+	s = controlRe.ReplaceAllString(s, " ")
+	if m := tailRe.FindStringSubmatchIndex(s); m != nil {
+		s = s[:m[0]] + s[m[2]:m[3]] + s[m[4]:m[5]] + "…"
+	}
+	// Quoted text: the quote mustn't follow a letter or digit (RE2 has no look-behind, so
+	// the match carries that character, and the scan goes on after it)
+	var out strings.Builder
+	for {
+		m := quotedRe.FindStringSubmatchIndex(s)
+		if m == nil {
+			break
+		}
+		q := s[m[4] : m[4]+1]
+		out.WriteString(s[:m[3]] + q + "…" + q)
+		s = s[m[1]:]
+	}
+	s = out.String() + s
+	s = linkRe.ReplaceAllString(s, "the link")
+	s = pathExtRe.ReplaceAllString(s, "a file")
+	s = fileExtRe.ReplaceAllString(s, "a file")
+	s = pathRe.ReplaceAllString(s, "a file")
+	s = macRe.ReplaceAllString(s, "the MAC")
+	s = keyRe.ReplaceAllStringFunc(s, func(k string) string {
+		kinds := 0
+		for _, class := range []string{"abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0123456789"} {
+			if strings.ContainsAny(k, class) {
+				kinds++
+			}
+		}
+		if kinds >= 2 {
+			return "a key"
+		}
+		return k
+	})
+	s = hexRe.ReplaceAllStringFunc(s, func(h string) string {
+		switch {
+		case digitsRe.MatchString(h):
+			return h
+		case len(h) == 12:
+			return "the MAC"
+		}
+		return "a key"
+	})
+	return cut(strings.Trim(s, " "))
+}
+
+func cut(s string) string {
+	if r := []rune(s); len(r) > textMax {
+		return string(r[:textMax]) + "…"
 	}
 	return s
 }
 
+// Clean is Beam's own words for a line (a command's verb), on one line, cut short.
+func Clean(s string) string {
+	return cut(strings.Trim(controlRe.ReplaceAllString(s, " "), " "))
+}
+
+// Text is Redact, for what called it before.
+func Text(s string) string { return Redact(s) }
+
+func logMax() int64 {
+	if v, err := strconv.ParseInt(os.Getenv("BEAM_LOG_MAX"), 10, 64); err == nil && v > 0 {
+		return v
+	}
+	return Max
+}
+
+// rotate moves a full log to beam.log.1 under the lock every writer takes, beam.log.lock (a
+// folder: see tvcommon._rotate), looking at the size again under it.
+func rotate(path string) {
+	lock := path + ".lock"
+	if err := os.Mkdir(lock, 0o700); err != nil {
+		st, err := os.Stat(lock)
+		if err != nil || time.Since(st.ModTime()) <= 10*time.Second {
+			return
+		}
+		os.Remove(lock)
+		if os.Mkdir(lock, 0o700) != nil {
+			return
+		}
+	}
+	defer os.Remove(lock)
+	if st, err := os.Stat(path); err == nil && st.Size() >= logMax() {
+		os.Rename(path, path+".1")
+	}
+}
+
+var lineRe = regexp.MustCompile(`^(\S+) (\S+ \S+) \[\d+\] (.*)$`)
+var tookRe = regexp.MustCompile(` in \d+\.\d+s`)
+
+// sameAsLast says whether line is the log's last line again, but for its time, pid and a
+// duration, written less than a minute ago (tvcommon._same_as_last).
+func sameAsLast(path, line string, now time.Time) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	off := st.Size() - 4096
+	if off < 0 {
+		off = 0
+	}
+	buf := make([]byte, st.Size()-off)
+	n, _ := f.ReadAt(buf, off)
+	tail := strings.TrimRight(string(buf[:n]), "\n")
+	last := tail[strings.LastIndex(tail, "\n")+1:]
+	a, b := lineRe.FindStringSubmatch(last), lineRe.FindStringSubmatch(line)
+	if a == nil || b == nil || a[2] != b[2] || tookRe.ReplaceAllString(a[3], "") != tookRe.ReplaceAllString(b[3], "") {
+		return false
+	}
+	since := now.Add(-repeatSecs * time.Second).Format("2006-01-02T15:04:05")
+	return len(a[1]) >= 19 && a[1][:19] >= since
+}
+
 // Write appends finished lines to the log in one write, made 0600, moving a full log to
-// beam.log.1 first. It never fails: a log that can't be written is skipped.
+// beam.log.1 first; left out when its first line repeats the last one. It never fails: a log
+// that can't be written is skipped.
 func Write(lines ...string) {
 	path := Path()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return
 	}
-	if st, err := os.Stat(path); err == nil && st.Size() >= Max {
-		os.Rename(path, path+".1")
+	if st, err := os.Stat(path); err == nil && st.Size() >= logMax() {
+		rotate(path)
+	}
+	if len(lines) > 0 && sameAsLast(path, lines[0], time.Now()) {
+		return
 	}
 	var b bytes.Buffer
 	for _, l := range lines {
@@ -71,24 +211,47 @@ func Write(lines ...string) {
 	f.Write(b.Bytes()) // one write: lines from two programs at once don't interleave
 }
 
-// Debugging says whether DEBUG lines are written: BEAM_DEBUG=1, or BEAM_LOG_DEBUG=1 (the
-// config's, which the bash beam and the Go beam export).
+var configDebugRe = regexp.MustCompile(`(?m)^[ \t]*(?:export[ \t]+)?BEAM_LOG_DEBUG=["']?([^"'\s#]*)`)
+
+// Debugging says whether DEBUG lines are written: BEAM_DEBUG=1, or BEAM_LOG_DEBUG=1 in the
+// environment or else in the config (read cheaply, for its one line).
 func Debugging() bool {
-	for _, k := range []string{"BEAM_DEBUG", "BEAM_LOG_DEBUG"} {
-		if v := os.Getenv(k); v != "" && v != "0" {
-			return true
-		}
+	if v := os.Getenv("BEAM_DEBUG"); v != "" && v != "0" {
+		return true
 	}
-	return false
+	if v, ok := os.LookupEnv("BEAM_LOG_DEBUG"); ok && v != "" {
+		return v != "0"
+	}
+	base := os.Getenv("XDG_CONFIG_HOME")
+	if base == "" {
+		home, _ := os.UserHomeDir()
+		base = filepath.Join(home, ".config")
+	}
+	b, err := os.ReadFile(filepath.Join(base, "beam", "config"))
+	if err != nil {
+		return false
+	}
+	found := configDebugRe.FindAllStringSubmatch(string(b), -1)
+	return len(found) > 0 && found[len(found)-1][1] != "" && found[len(found)-1][1] != "0"
 }
 
-// Log writes one line: "2026-12-11T15:48:11.120+0300 beam-core INFO [4242] message".
-func Log(component, level, message string) {
+// Log writes one line, its message redacted: "2026-12-11T15:48:11.120+0300 beam-core INFO [4242] message".
+func Log(component, level, message string) { LogSafe(component, level, "", message) }
+
+// LogSafe writes one line: safe (Beam's own words, kept) then message (free text, redacted).
+func LogSafe(component, level, safe, message string) {
 	if level == "DEBUG" && !Debugging() {
 		return
 	}
+	text := Clean(safe)
+	if m := Redact(message); m != "" {
+		if text != "" {
+			text += ": "
+		}
+		text += m
+	}
 	Write(fmt.Sprintf("%s %s %s [%d] %s", time.Now().Format("2006-01-02T15:04:05.000-0700"),
-		component, level, os.Getpid(), Text(message)))
+		component, level, os.Getpid(), text))
 }
 
 // commands are beam's own commands (the bash beam's is_command).
@@ -148,14 +311,11 @@ func Command(name string, code int, took time.Duration, lastErr string, quiet bo
 	}
 	switch {
 	case code != 0:
-		if lastErr != "" {
-			line += ": " + lastErr
-		}
-		Log("beam-core", "ERROR", line)
+		LogSafe("beam-core", "ERROR", line, lastErr)
 	case quiet:
-		Log("beam-core", "DEBUG", line)
+		LogSafe("beam-core", "DEBUG", line, "")
 	default:
-		Log("beam-core", "INFO", line)
+		LogSafe("beam-core", "INFO", line, "")
 	}
 }
 

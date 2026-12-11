@@ -844,7 +844,8 @@ async def cmd_pipe(args):
     plays as JSON."""
     DEVICE_ERRORS.live = True
     try:
-        await pipe_session()
+        with tvcommon.logged_session("androidtv", "the TV"):
+            await pipe_session()
     finally:
         DEVICE_ERRORS.live = False
 

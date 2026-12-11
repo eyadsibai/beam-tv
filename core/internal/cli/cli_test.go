@@ -258,3 +258,19 @@ func TestMainLogsTheCommand(t *testing.T) {
 		t.Errorf("log: %q", line)
 	}
 }
+
+// A broken install (no bash beam to hand a command to) logs the command's words, never its
+// arguments
+func TestBrokenInstallLogsTheVerbOnly(t *testing.T) {
+	home := sandbox(t, "")
+	t.Setenv("BEAM_SCRIPT", filepath.Join(home, "no-such-beam"))
+	stderr := os.Stderr
+	devnull, _ := os.Open(os.DevNull)
+	os.Stderr = devnull
+	code := Main([]string{"cast", "/home/me/secret film.mkv"})
+	os.Stderr = stderr
+	b, _ := os.ReadFile(filepath.Join(home, "state", "beam", "beam.log"))
+	if code != 127 || strings.Contains(string(b), "secret") || !strings.Contains(string(b), "] cast: exit 127") {
+		t.Errorf("exit %d, log %q", code, b)
+	}
+}

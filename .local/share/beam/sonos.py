@@ -20,9 +20,6 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from xml.sax.saxutils import escape
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import tvcommon  # noqa: E402  (beside this file: the log)
-
 PORT = int(os.environ.get("BEAM_SONOS_PORT") or 1400)  # Sonos's; another only for tests
 RC = ("RenderingControl", "urn:schemas-upnp-org:service:RenderingControl:1")
 AVT = ("AVTransport", "urn:schemas-upnp-org:service:AVTransport:1")
@@ -159,4 +156,12 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(tvcommon.run_logged("sonos", main, sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except BaseException as e:
+        # tvcommon (beam's log) only when there's a failure to log: the bar runs this often
+        if not isinstance(e, (KeyboardInterrupt, SystemExit)) or isinstance(getattr(e, "code", None), str):
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import tvcommon
+            tvcommon.log_failure("sonos", e)
+        raise

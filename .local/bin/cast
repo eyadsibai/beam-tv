@@ -135,10 +135,10 @@ def die(msg):
 
 def log(*a, level=None):
     """A line in daemon.log (the service's own, with ffmpeg's and the TV's requests), and with a
-    level also in beam's log (beam logs), without files or links."""
+    level also in beam's log (beam logs), redacted there: no files, links or quoted text."""
     print(time.strftime("%H:%M:%S"), *a, file=sys.stderr, flush=True)
     if level:
-        tvcommon.log("cast", level, tvcommon.redact_paths(" ".join(str(x) for x in a)))
+        tvcommon.log("cast", level, " ".join(str(x) for x in a))
 
 
 def build_id(files=None):
@@ -1290,13 +1290,19 @@ class Player:
         save_json(QUEUE_FILE, {"items": [{k: i.get(k) for k in ("src", "kind", "title", "transcode", "subs", "duration")}
                                          for i in self.items], "index": self.index})
 
-    def set_state(self, state, message=""):
+    def set_state(self, state, message="", log_message=None):
+        """`log_message`: what beam's log says for an error, when `message` names what it mustn't
+        (a library item's title); else `message` goes there redacted."""
         if state != self.state or state == "error":
-            # The state, the item's kind and where it is in the queue: never its file or link
+            # The state, the item's kind and where it is in the queue: never its file, link or title
             item = self.items[self.index] if 0 <= self.index < len(self.items) else {}
             where = f" ({item.get('kind') or '?'}, {self.index + 1} of {len(self.items)})" if item else ""
-            tvcommon.log("cast", "WARN" if state == "error" else "INFO",
-                         f"{state}{where}" + (f": {tvcommon.redact_paths(message)}" if state == "error" and message else ""))
+            if state != "error":
+                tvcommon.log("cast", "INFO", safe=f"{state}{where}")
+            elif log_message is not None:
+                tvcommon.log("cast", "WARN", safe=f"{state}{where}: {log_message}")
+            else:
+                tvcommon.log("cast", "WARN", message, safe=f"{state}{where}")
         self.state, self.message = state, message
         if state in ("idle", "stopped", "error"):
             self.idle_since = time.time()
@@ -1580,7 +1586,8 @@ class Player:
         except Superseded:
             pass  # a newer command took over; it reports for itself
         except library.LibraryError as e:
-            self.actions.put(("_failed", gen, str(e)))
+            # Its message may name the item: the log gets the error's own words without it
+            self.actions.put(("_failed", gen, (str(e), e.log_message) if e.log_message else str(e)))
         except Exception as e:  # noqa: BLE001 - reported to the user
             # A timeout's message is its command line; any other may quote a link
             msg = tvcommon.redact_links(str(e)) if not isinstance(e, subprocess.TimeoutExpired) else "timed out"
@@ -1978,7 +1985,7 @@ class Player:
                         self.prepared(a, b)
                     elif kind == "_failed":
                         if a == self.gen:
-                            self.set_state("error", b)
+                            self.set_state("error", *(b if isinstance(b, tuple) else (b,)))
                     elif kind == "_call":
                         a()
                     else:  # a client command: (cmd, (args, opts, reply))

@@ -36,9 +36,6 @@ import threading
 import time
 import urllib.parse
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import tvcommon  # noqa: E402  (beside this file: the log)
-
 sys.dont_write_bytecode = True
 
 KINDS = ("heos", "musiccast")
@@ -454,4 +451,12 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(tvcommon.run_logged("speaker", main, sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except BaseException as e:
+        # tvcommon (beam's log) only when there's a failure to log: the bar runs this often
+        if not isinstance(e, (KeyboardInterrupt, SystemExit)) or isinstance(getattr(e, "code", None), str):
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import tvcommon
+            tvcommon.log_failure("speaker", e)
+        raise

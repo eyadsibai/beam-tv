@@ -231,7 +231,7 @@ _beam_main() {
     link) (( n == 1 )) && compadd -- ${(f)"$(_beam_speakers)"} none ;;
     discover|doctor|status) compadd -- --json ;;
     apps) compadd -- --json --refresh ;;
-    logs) compadd -- -f -n --component --level --bundle --debug-on --debug-off --path ;;
+    logs) compadd -- -f -n --component --level --bundle --keep-ips --debug-on --debug-off --path ;;
     vol) (( n == 1 )) && compadd up down ;;
     headless) # beam headless ... is tv-screen headless ...
       words=(tv-screen ${words[i,-1]})

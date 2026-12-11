@@ -340,9 +340,25 @@ Item {
     var lines = String(stderr || "").trim().split("\n")
     log("WARN", commandWords(command) + ": exit " + code + (lines[lines.length - 1] ? ": " + lines[lines.length - 1] : ""))
   }
-  // A line in beam's log, through `beam log` (the message on its stdin, never its arguments)
+  // A line in beam's log, through `beam log` (the message on its stdin, never its arguments;
+  // beam redacts it). The same line again within a minute isn't sent: it's counted, and the
+  // count goes in once a different line comes.
+  property string lastLogged: ""
+  property real lastLoggedAt: 0
+  property int logRepeats: 0
   function log(level, message) {
-    var job = logJob.createObject(root, { level: level, input: String(message).slice(0, 1000) })
+    var text = String(message).slice(0, 1000), key = level + " " + text, now = Date.now()
+    if (key === lastLogged && now - lastLoggedAt < 60000) { logRepeats++; return }
+    if (logRepeats > 0) {
+      sendLog(lastLogged.split(" ")[0], "the last line was repeated " + logRepeats + " more times")
+      logRepeats = 0
+    }
+    lastLogged = key
+    lastLoggedAt = now
+    sendLog(level, text)
+  }
+  function sendLog(level, text) {
+    var job = logJob.createObject(root, { level: level, input: text })
     if (job) job.running = true
   }
   Component {
@@ -443,7 +459,16 @@ Item {
     }
     // cast watch ends when the cast service quits (idle for an hour, `cast quit`);
     // keep following it while someone's watching, as the cast window does.
-    onExited: function(code) { if (code !== 0) root.logFailure(command, code, ""); if (root.watchCast) castWatchRestart.restart() }
+    // One that fails at once (cast missing, a broken install) is started again less and
+    // less often, up to once a minute; one that ran a while starts over at 2 s.
+    property real startedAt: 0
+    onStarted: startedAt = Date.now()
+    onExited: function(code) {
+      if (code !== 0) root.logFailure(command, code, "")
+      castWatchRestart.interval = code !== 0 && Date.now() - startedAt < 10000
+        ? Math.min(castWatchRestart.interval * 2, 60000) : 2000
+      if (root.watchCast) castWatchRestart.restart()
+    }
   }
   Timer { id: castWatchRestart; interval: 2000; onTriggered: castWatch.running = Qt.binding(function() { return root.watchCast }) }
 

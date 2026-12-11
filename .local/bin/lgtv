@@ -1486,7 +1486,11 @@ async def run(cmd, args):
             print(json.dumps({"power": "off"}), flush=True)
     async with TV(force_pair=(cmd == "pair")) as tv:
         try:
-            await COMMANDS[cmd](tv, args)
+            if cmd == "pipe":   # the remote's session: its own lines in beam's log
+                with tvcommon.logged_session("lgtv", tv.host):
+                    await COMMANDS[cmd](tv, args)
+            else:
+                await COMMANDS[cmd](tv, args)
         except RuntimeError as e:
             die(f"{cmd} failed: {e}")
         except TimeoutError:   # call() waits 15 s for each answer

@@ -202,7 +202,7 @@ _beam() {
     link) ((n == 1)) && _beam_reply "$(_beam_speakers) none" ;;
     discover|doctor|status) _beam_reply "--json" ;;
     apps) _beam_reply "--json --refresh" ;;
-    logs) _beam_reply "-f -n --component --level --bundle --debug-on --debug-off --path" ;;
+    logs) _beam_reply "-f -n --component --level --bundle --keep-ips --debug-on --debug-off --path" ;;
     vol) ((n == 1)) && _beam_reply "up down" ;;
     headless) _beam_tool tv-screen "$i" ;; # beam headless ... is tv-screen headless ...
     devmode) ((n == 1)) && _beam_reply "renew status fetch set gui" ;;

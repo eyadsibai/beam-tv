@@ -2,6 +2,7 @@
 that it never breaks a command, beam logs, beam log, the bundle, and that no secret reaches
 it. Every test runs in a scratch HOME with no TV of the user's: BEAM_TV and LGTV_HOST blank."""
 import concurrent.futures
+import contextlib
 import http.client
 import json
 import os
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -97,14 +99,14 @@ class PythonLogTests(Sandbox):
 
     def test_writers_at_once_never_mix_lines(self):
         script = ("import sys; sys.path.insert(0, sys.argv[1]); import tvcommon\n"
-                  "for _ in range(200): tvcommon.log('t' + sys.argv[2], 'INFO', sys.argv[2] * 400)\n")
+                  "for i in range(200): tvcommon.log('t' + sys.argv[2], 'INFO', f'{i:03d} ' + sys.argv[2] * 400)\n")
         with concurrent.futures.ThreadPoolExecutor(6) as pool:
             list(pool.map(lambda c: subprocess.run([sys.executable, "-c", script, str(SHARE), c], check=True,
-                                                   env=self.env, timeout=60), "abcdef"))
+                                                   env=self.env, timeout=60), "ghijkl"))
         lines = self.lines()
         self.assertEqual(len(lines), 1200)
         for ln in lines:
-            self.assertRegex(ln, r" t([a-f]) INFO \[\d+\] \1{400}$")
+            self.assertRegex(ln, r" t([g-l]) INFO \[\d+\] \d{3} \1{400}$")
 
     def test_a_log_that_cant_be_written_breaks_nothing(self):
         (self.home / "state").write_text("a file where the folder should be")
@@ -144,7 +146,7 @@ class PythonLogTests(Sandbox):
         out = tvcommon.log_bundle(self.home / "bundle.txt")
         text = out.read_text()
         self.assertEqual(stat.S_IMODE(out.stat().st_mode), 0o600)
-        self.assertIn("tv1 at ip1 doesn't answer; speaker1 at ip2; host.local", text)
+        self.assertIn("tv1 at ip1 doesn't answer; speaker1 at ip2; host1", text)
         for leak in ("192.168", "living_room", " arc "):
             self.assertNotIn(leak, text)
 
@@ -158,8 +160,9 @@ class BashBeamLogTests(Sandbox):
         self.assertEqual(len(lines), 2, lines)
         for ln in lines:
             self.assertRegex(ln, LINE)
+        # What was typed is quoted, so it's left out
         self.assertRegex(lines[0], r" beam ERROR \[\d+\] unknown: exit 1 in \d+\.\d\ds: unknown command or scene "
-                                   r"'frobnicate'")
+                                   r"'…' \(beam --help, beam scenes\)$")
         self.assertRegex(lines[1], r" beam ERROR \[\d+\] beam: exit 2")
 
     def test_a_tools_error_is_on_the_commands_line(self):
@@ -233,6 +236,96 @@ class NoSecretReachesTheLog(Sandbox):
         for ln in text.splitlines():
             self.assertRegex(ln, LINE)
 
+    def test_file_names_stay_out(self):
+        """cast and dlna with files that aren't there, or a folder with no videos: they say the
+        path on stderr; the log says "no such file: …"."""
+        self.config('BEAM_TV_living="lg 127.0.0.1"\n')
+        missing = self.home / f"Videos {SECRET}" / f"{SECRET} film.mkv"
+        empty = self.home / f"empty {SECRET}"
+        empty.mkdir()
+        real = self.home / "real.mkv"
+        real.write_bytes(b"")
+        for debug in ("0", "1"):
+            with self.subTest(debug=debug):
+                r = self.beam("cast", "play", str(missing), BEAM_DEBUG=debug)
+                self.assertIn(SECRET, r.stderr)      # the user still sees it
+                self.beam("cast", "play", str(empty), BEAM_DEBUG=debug)
+                self.beam("cast", "--stdin", input=f"{missing}\n", BEAM_DEBUG=debug)
+                for args in ([str(missing)], [str(real), f"{missing}.srt"]):
+                    subprocess.run([sys.executable, "-B", str(SHARE / "dlna.py"), "cast", "127.0.0.1", *args],
+                                   env={**self.env, "BEAM_DEBUG": debug}, capture_output=True, timeout=60,
+                                   check=False)
+        text = self.log.read_text()
+        self.assertIn("no such file: …", text)
+        self.assertIn("no videos in …", text)
+        self.assertIn("no such subtitle file: …", text)
+        self.assertNotIn(SECRET, text)
+        self.assertNotIn(str(self.home), text)
+        for ln in text.splitlines():
+            self.assertRegex(ln, LINE)
+
+    def test_beam_log_with_debug_from_the_config(self):
+        for on in ("1", "0"):
+            with self.subTest(debug=on):
+                self.config(f"BEAM_LOG_DEBUG={on}\n")
+                self.beam("log", "plugin", "DEBUG", "--stdin", input=f"opened {LINK} and /home/u/{SECRET}.mkv\n")
+                self.beam("log", "plugin", "WARN", f"cast \"/home/u/{SECRET} x.mkv\" failed: mac a1b2c3d4e5f6")
+        text = self.log.read_text()
+        self.assertRegex(text, r" plugin DEBUG \[\d+\] opened the link and a file\n")
+        self.assertEqual(text.count(" plugin DEBUG "), 1)
+        self.assertIn('cast "…" failed: mac the MAC', text)
+        self.assertNotIn(SECRET, text)
+
+    def test_mcp(self):
+        """An AI app asks for a file that isn't there and a search that fails: neither reaches
+        the log. (Not a link: casting one would start the cast service.)"""
+        self.config('BEAM_TV_living="lg 127.0.0.1"\n')
+        msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                 "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}},
+                {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                 "params": {"name": "cast", "arguments": {"source": f"/home/u/{SECRET}/film.mkv"}}},
+                {"jsonrpc": "2.0", "id": 4, "method": "tools/call",
+                 "params": {"name": "youtube_search", "arguments": {"query": f"cats {SECRET}"}}}]
+        self.stub("yt-dlp", "import sys; d = sys.stdin.read(); sys.stderr.write('ERROR: ' + d + '\\n'); sys.exit(1)\n")
+        r = self.beam("mcp", input="".join(json.dumps(m) + "\n" for m in msgs), BEAM_DEBUG="1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        text = self.log.read_text()
+        self.assertIn("mcp: exit 0", text)
+        self.assertNotIn(SECRET, text)
+        self.assertNotIn("dQw4w9WgXcQ", text)
+
+    def test_mpris_logs_a_commands_verb(self):
+        import mpris
+        with mock.patch("sys.stderr"):
+            argv = ("/usr/bin/cast", "play", f"/home/u/{SECRET} film.mkv")
+            mpris.log(" ".join(argv[1:]), "failed:", f"cast: no such file: {argv[2]}",
+                      safe=f"{mpris.what(argv)}: exit 1", detail=f"cast: no such file: {argv[2]}")
+            mpris.log("can't run beam:", OSError(2, "No such file", f"/home/u/{SECRET}"))
+        text = self.log.read_text()
+        self.assertIn("] cast play: exit 1: cast: no such file: …", text)
+        self.assertNotIn(SECRET, text)
+
+    def test_a_library_title_never(self):
+        import importlib.machinery
+        import importlib.util
+        import types
+        loader = importlib.machinery.SourceFileLoader("beamcast_log", str(BIN / "cast"))
+        spec = importlib.util.spec_from_loader("beamcast_log", loader)
+        cast = importlib.util.module_from_spec(spec)
+        loader.exec_module(cast)
+        import library
+        e = library.LibraryError(f"{SECRET} Movie is split into 2 files on home; Beam plays videos that are one file",
+                                 log_message="library: the item is split into 2 files")
+        player = types.SimpleNamespace(state="playing", index=0, items=[{"kind": "library"}], message="")
+        cast.Player.set_state(player, "error", str(e), e.log_message)
+        other = library.LibraryError(f"home has no file for {SECRET} Movie")
+        cast.Player.set_state(player, "error", str(other))
+        text = self.log.read_text()
+        self.assertIn("] error (library, 1 of 1): library: the item is split into 2 files\n", text)
+        self.assertIn("] error (library, 1 of 1): home has no file for …\n", text)
+        self.assertNotIn(SECRET, text)
+
 
 class WebLogTests(Sandbox):
     def test_requests_and_page_errors_are_logged_without_the_token(self):
@@ -270,6 +363,252 @@ class WebLogTests(Sandbox):
         self.assertNotIn("not signed in", text)
         self.assertNotIn(token, text)
         self.assertNotIn(SECRET, text)
+
+
+    def test_malformed_requests_get_their_answer_and_one_line(self):
+        """A request too broken to have a path still gets its 400, 414 or 505, and the log a
+        line for it, not a crash; the same again within a minute isn't logged again."""
+        import importlib.util
+        import socket
+        spec = importlib.util.spec_from_file_location("beamweb_log2", SHARE / "web.py")
+        web = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(web)
+        beam = web.Beam(run=mock.Mock(return_value=mock.Mock(returncode=0, stdout="{}", stderr="")),
+                        popen=mock.Mock(side_effect=OSError))
+        server = web.make_server("127.0.0.1", 0, web.make_handler(beam, "t" * 32))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.server_address[1]
+
+        def raw(data):
+            with socket.create_connection(("127.0.0.1", port), timeout=10) as s:
+                s.sendall(data)
+                return s.recv(200).decode(errors="replace").split("\r\n", 1)[0]
+        for _ in range(3):
+            self.assertIn(" 505 ", raw(b"GET / HTTP/9.9\r\n\r\n"))
+            self.assertIn(" 400 ", raw(b"GARBAGE\r\n\r\n"))
+            self.assertIn(" 414 ", raw(b"GET /" + b"a" * 70000 + f"?t={SECRET} HTTP/1.1\r\n\r\n".encode()))
+        text = self.log.read_text()
+        self.assertNotIn("crashed", text)
+        self.assertNotIn(SECRET, text)
+        self.assertEqual(len(text.splitlines()), 3)
+        self.assertRegex(text, r" web WARN \[\d+\] - - 505 in \d+\.\d\ds from 127\.0\.0\.1\n")
+        self.assertRegex(text, r" web WARN \[\d+\] - - 414 in ")
+
+CORPUS = json.loads((ROOT / "tests" / "redact_corpus.json").read_text(encoding="utf-8"))["cases"]
+
+
+class RedactorTests(Sandbox):
+    """The one redactor's table (tests/redact_corpus.json): the Python and bash ones here, the
+    Go one in beamlog_test.go, the Swift one in macos/Tests/ShellTests (CI's macOS job)."""
+
+    def test_corpus_python(self):
+        self.assertGreaterEqual(len(CORPUS), 40)
+        for c in CORPUS:
+            with self.subTest(text=c["in"][:60]):
+                self.assertEqual(tvcommon.redact(c["in"]), c["out"])
+                self.assertEqual(tvcommon.redact(c["out"]), c["out"])   # redacting again changes nothing
+
+    def test_corpus_bash(self):
+        # Through `beam log`, as the plugin and the Mac app write: a component each, so no two
+        # lines are the same (the same line twice in a minute is left out)
+        for i, c in enumerate(CORPUS):
+            if not c["in"]:
+                continue
+            with self.subTest(text=c["in"][:60]):
+                r = self.beam("log", f"c{i}", "INFO", c["in"])
+                self.assertEqual(r.returncode, 0, r.stderr)
+                (line,) = [ln for ln in self.lines() if f" c{i} INFO [" in ln]
+                self.assertEqual(line.split("] ", 1)[1] if "] " in line else "", c["out"])
+
+
+class MoreLogTests(Sandbox):
+    def test_safe_words_are_kept_and_the_message_redacted(self):
+        tvcommon.log("web", "INFO", "no such file: /home/u/Secret Film.mkv", safe="GET /api/key 200")
+        (line,) = self.lines()
+        self.assertTrue(line.endswith("] GET /api/key 200: no such file: …"), line)
+
+    def test_a_traceback_names_code_files_only(self):
+        def crash():
+            raise OSError(2, "No such file or directory", f"{self.home}/Videos/{SECRET} film.mkv")
+        with self.assertRaises(OSError):
+            tvcommon.run_logged("cast", crash)
+        text = self.log.read_text()
+        self.assertIn("cast ERROR", text)
+        self.assertRegex(text, r"\] crashed: FileNotFoundError: \[Errno 2\] No such file or directory: …\n")
+        self.assertRegex(text, r"\] trace: test_log\.py:\d+ in crash\n")
+        self.assertRegex(text, r"\] trace: tvcommon\.py:\d+ in run_logged\n")
+        self.assertNotIn(SECRET, text)
+        self.assertNotIn(str(self.home), text)
+        self.assertNotIn(str(ROOT), text)
+
+    def test_a_crash_while_handling_another(self):
+        def crash():
+            try:
+                raise ValueError(f"bad {LINK}")
+            except ValueError:
+                raise KeyError(f"/home/u/{SECRET}.srt") from None
+        with self.assertRaises(KeyError):
+            tvcommon.run_logged("dlna", crash)
+
+        def chained():
+            try:
+                raise ValueError(f"bad {LINK}")
+            except ValueError as e:
+                raise RuntimeError("wrapped") from e
+        with self.assertRaises(RuntimeError):
+            tvcommon.run_logged("dlna", chained)
+        text = self.log.read_text()
+        self.assertIn("crashed: KeyError: '…'", text)
+        self.assertIn("trace: while handling ValueError: bad the link", text)
+        self.assertNotIn(SECRET, text)
+
+    def test_the_same_line_again_within_a_minute_is_left_out(self):
+        for i in range(5):
+            tvcommon.log("plugin", "WARN", f"beam cast watch: exit 1 in 0.0{i}s: no service")
+        tvcommon.log("plugin", "WARN", "something else")
+        tvcommon.log("plugin", "ERROR", "something else")      # another level: another line
+        self.assertEqual(len(self.lines()), 3)
+        # Long after, it's written again
+        old = self.lines()
+        rest = old[-1].split(" ", 1)[1]
+        self.log.write_text("".join(ln + "\n" for ln in old[:-1]) + f"2000-01-01T00:00:00.000+0000 {rest}\n")
+        tvcommon.log("plugin", "ERROR", "something else")
+        self.assertEqual(len(self.lines()), 4)
+
+    def test_hide_search_leaves_out_every_line_about_it(self):
+        err = ("[youtube:search] Downloading page 1\n"
+               "ERROR: [youtube] 'Cats  And Dogs' query failed\n"
+               "ERROR: no results for cats%20and%20dogs\n"
+               "WARNING: ytsearch15 took long\n"
+               f"ERROR: Unsupported URL: {LINK}\n"
+               "ERROR: unable to download")
+        out = tvcommon.hide_search(err, " cats and   dogs ")
+        self.assertNotRegex(out.lower(), r"cats|dogs|ytsearch|dQw4")
+        self.assertIn("ERROR: unable to download", out)
+        self.assertIn("Unsupported URL: the link", out)
+
+    def test_a_pipe_session_says_when_it_opens_and_closes(self):
+        with tvcommon.logged_session("lgtv", "192.168.1.20"):
+            pass
+        with self.assertRaises(SystemExit), tvcommon.logged_session("androidtv", "192.168.1.21"):
+            sys.exit("androidtv: gone")
+        lines = [ln.split("] ", 1)[1] for ln in self.lines()]
+        self.assertEqual(lines[:2], ["pipe: opened for 192.168.1.20", "pipe: closed after 0s"])
+        self.assertEqual(lines[2:], ["pipe: opened for 192.168.1.21", "pipe: ended by a failure after 0s"])
+
+    def test_debug_from_the_config_doesnt_migrate(self):
+        self.config("BEAM_LOG_DEBUG=1\n")
+        with mock.patch.object(tvcommon, "migrate", side_effect=AssertionError("migrated")), \
+                mock.patch.object(tvcommon, "settings", side_effect=AssertionError("settings read")):
+            self.assertTrue(tvcommon.debugging())
+        tvcommon._debug = None
+        with mock.patch.dict(os.environ, {"BEAM_LOG_DEBUG": "0"}):
+            self.assertFalse(tvcommon.debugging())
+
+    def test_rotation_under_the_lock_bash_and_python_at_once(self):
+        """Writers past the size at once, Python and bash: the log moves once each time it's
+        full, never a new small one over beam.log.1, no line is mixed, the lock goes."""
+        env = {**self.env, "BEAM_LOG_MAX": "3000"}
+        py = ("import sys; sys.path.insert(0, sys.argv[1]); import tvcommon\n"
+              "for i in range(150): tvcommon.log('p' + sys.argv[2], 'INFO', f'{i:03d} ' + sys.argv[2] * 40)\n")
+        sh = (f'for i in $(seq 100 140); do "{BIN / "beam"}" log b$1 INFO "$i $1$1$1$1$1$1$1$1$1$1"; done')
+        procs = [subprocess.Popen([sys.executable, "-c", py, str(SHARE), c], env=env) for c in "ghij"]
+        procs += [subprocess.Popen(["bash", "-c", sh, "-", c], env=env) for c in "kl"]
+        sizes = set()
+        while any(p.poll() is None for p in procs):
+            with contextlib.suppress(OSError):
+                sizes.add((self.log.parent / "beam.log.1").stat().st_size)
+        self.assertEqual([p.returncode for p in procs], [0] * 6)
+        self.assertTrue(sizes, "never rotated")
+        self.assertGreaterEqual(min(sizes), 3000)
+        for f in (self.log, self.log.parent / "beam.log.1"):
+            for ln in f.read_text().splitlines():
+                self.assertRegex(ln, r" (p[g-j]|b[kl]) INFO \[\d+\] \d{3} ([g-l])\2+$")
+        self.assertFalse((self.log.parent / "beam.log.lock").exists())
+
+    def test_a_rotated_log_stays_private_under_any_umask(self):
+        self.log.parent.mkdir(parents=True)
+        self.log.write_text("x" * 5000)
+        r = subprocess.run(["bash", "-c", f'umask 022; "{BIN / "beam"}" log plugin WARN after'],
+                           env={**self.env, "BEAM_LOG_MAX": "4000"}, capture_output=True, text=True, check=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(stat.S_IMODE(self.log.stat().st_mode), 0o600)
+        self.assertEqual(len(self.lines()), 1)
+
+    def test_a_tool_beam_became_writes_the_commands_line(self):
+        env = {"BEAM_LOG_CMD": "web", "BEAM_LOG_START": str(time.time_ns() // 1000 - 1500000)}
+        with mock.patch.dict(os.environ, env), self.assertRaises(SystemExit):
+            tvcommon.run_logged("web", lambda: sys.exit(f"web: can't listen: {LINK}"))
+        (line,) = self.lines()
+        self.assertRegex(line, r" beam ERROR \[\d+\] web: exit 1 in 1\.\d\ds: can't listen: the link$")
+        self.assertNotIn("BEAM_LOG_CMD", os.environ)
+
+    def test_bundle_hides_home_user_ipv6_hosts_and_macs(self):
+        import getpass
+        user = getpass.getuser()
+        self.config('BEAM_TV_den="lg 10.0.0.7"\n')
+        self.log.parent.mkdir(parents=True)
+        # Lines as an older Beam may have written them, before a rule
+        self.log.write_text(
+            f"2026-12-11T10:00:00.000+0000 cast ERROR [1] crashed at {self.home}/Videos/{SECRET}.mkv\n"
+            f"2026-12-11T10:00:01.000+0000 lgtv INFO [1] den at 10.0.0.7 fe80::1c2b:3cff:fe4d:5e6f%wlan0 "
+            f"2001:db8::7 lgwebostv.lan tv.home.arpa mac a1b2c3d4e5f6 aa-bb-cc-dd-ee-ff\n"
+            f"2026-12-11T10:00:02.000+0000 web INFO [1] POST /api/key 200 in 0.01s from 10.0.0.9\n"
+            f"2026-12-11T10:00:03.000+0000 plugin WARN [1] {user} ran it\n")
+        out = tvcommon.log_bundle(self.home / "b.txt")
+        text = out.read_text()
+        for leak in (SECRET, str(self.home), "10.0.0", "fe80", "2001:db8", "lgwebostv", "home.arpa", "a1b2c3",
+                     "aa-bb", " den "):
+            self.assertNotIn(leak, text)
+        if len(user) > 1:
+            self.assertNotIn(f" {user} ", text)
+        self.assertIn("tv1 at ip1 ipv6-1 ipv6-2 host1 host2 mac the MAC the MAC", text)
+        self.assertIn("POST /api/key 200 in 0.01s from ip2", text)
+        kept = tvcommon.log_bundle(self.home / "b2.txt", keep_ips=True).read_text()
+        self.assertIn("tv1 at 10.0.0.7", kept)
+
+    def test_bundle_mode_and_a_missing_folder(self):
+        old = self.home / "old.txt"
+        old.write_text("before")
+        old.chmod(0o644)
+        r = self.beam("logs", "--bundle", str(old))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(stat.S_IMODE(old.stat().st_mode), 0o600)
+        r = self.beam("logs", "--bundle", "/missing/dir/x")
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(r.stderr, "beam: no folder /missing/dir to write the bundle in\n")
+        self.assertNotIn("Traceback", r.stderr)
+
+
+class BashDebugAndLines(Sandbox):
+    def test_debug_on_reaches_beam_log_and_commands_before_the_config(self):
+        self.beam("log", "plugin", "DEBUG", "hidden")
+        self.beam("tvs")
+        self.assertEqual(self.lines(), [])
+        self.beam("logs", "--debug-on")
+        self.beam("log", "plugin", "DEBUG", "shown")
+        self.beam("tvs")
+        text = self.log.read_text()
+        self.assertRegex(text, r" plugin DEBUG \[\d+\] shown\n")
+        self.assertRegex(text, r" beam DEBUG \[\d+\] tvs: exit 0")
+        self.beam("logs", "--debug-off")
+        self.beam("log", "plugin", "DEBUG", "hidden again")
+        self.assertNotIn("hidden", self.log.read_text())
+
+    def test_a_tolerated_failure_leaves_no_error_behind(self):
+        self.config('BEAM_TV_living="lg 127.0.0.1"\n')
+        self.stub("lgtv", f"import sys; sys.path.insert(0, {str(SHARE)!r}); import tvcommon\n"
+                          "tvcommon.run_logged('lgtv', lambda: sys.exit('lgtv: the TV doesn\\'t answer'))\n")
+        self.beam("status")
+        self.assertEqual(list((self.home / "state" / "beam").glob(".err.*")), [])
+        self.assertNotIn("ERROR", "\n".join(self.lines()))
+
+    def test_mcp_writes_its_own_line_after_beam_becomes_it(self):
+        r = self.beam("mcp", input="")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertRegex(self.log.read_text(), r" beam INFO \[\d+\] mcp: exit 0 in \d+\.\d\ds\n")
 
 
 if __name__ == "__main__":

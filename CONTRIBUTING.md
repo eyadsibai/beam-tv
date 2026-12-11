@@ -31,14 +31,19 @@ All of Beam writes one log, `~/.local/state/beam/beam.log`, in one line format: 
 
 | Where | How |
 |---|---|
-| bash `beam` | `log LEVEL "message"` (`log -c tv-screen WARN ...` for another component); `die` already logs, and each command's line is written as it ends |
-| Python | `tvcommon.log("lgtv", "INFO", "connected to 192.168.1.20")`; a tool's `__main__` runs `tvcommon.run_logged("lgtv", main)`, which logs its `sys.exit("lgtv: why")` errors and crashes with tracebacks |
-| Go | `beamlog.Log("beam-core", "INFO", "...")` (`core/internal/shared/beamlog`) |
-| QML, the Mac app | `svc.log(level, message)` and `logFailure` (through `beam log plugin LEVEL --stdin`); `BeamLog.write("mac", ...)` in `Shell.swift` |
+| bash `beam` | `log -s "safe words" LEVEL "free text"` (`log -c tv-screen ...` for another component); `die` already logs, and each command's line is written as it ends |
+| Python | `tvcommon.log("lgtv", "INFO", str(e), safe=f"connected to {host}")`; a tool's `__main__` runs `tvcommon.run_logged("lgtv", main)`, which logs its `sys.exit("lgtv: why")` errors and crashes with tracebacks |
+| Go | `beamlog.LogSafe("beam-core", "INFO", "safe words", err.Error())` (`core/internal/shared/beamlog`) |
+| QML, the Mac app | `svc.log(level, message)` and `logFailure` (through `beam log plugin LEVEL --stdin`, which redacts it all); `BeamLog.write("mac", "WARN", safe: ..., message)` in `Shell.swift` |
 
 Levels: `ERROR` something failed, `WARN` something odd that Beam got past, `INFO` what happened (a command, a connection, a cast starting), `DEBUG` detail for a bug hunt, written only with `BEAM_DEBUG=1` or `BEAM_LOG_DEBUG=1`. Something that runs every few seconds logs at `DEBUG`.
 
-Never log a link, a search, typed text, a file name, anything from stdin, a key, a token or a MAC address; the helpers redact links and MACs, but don't rely on that: log a kind ("a link", "a file") or a count. A test in `tests/test_log.py` runs the main flows with secrets in their input and fails if one reaches the log; add a flow there when you add one that takes private input.
+Never log a link, a search, typed text, a file name or path, a library title, anything from stdin, a key, a token or a MAC address. Every helper takes two parts:
+
+- **safe**: words your code chose, kept as they are. Only Beam's own words go here: a command's verb, a state, a count, an IP address, a TV's name, a path from a fixed set. Never an argument, a file name, an error's message or anything a person typed.
+- **message**: anything else (an exception's text, a tool's stderr), which always goes through the redactor (`tvcommon.redact`, `log_redact` in `beam`, `beamlog.Redact`, `BeamLog.redact`). It takes out links, quoted text, paths and file names, MACs and keys, but it can't know a title or a search that's neither quoted nor a path: when free text may hold one, log your own words instead (as `LibraryError`'s `log_message` does).
+
+The four redactors have the same rules. Change them together, with a case in `tests/redact_corpus.json`, which all four run (the Swift one in CI's macOS job). A test in `tests/test_log.py` runs the main flows with secrets in their input (links, searches, typed text, file names, library titles, malformed web requests, MCP calls, the bundle) and fails if one reaches the log; add a flow there when you add one that takes private input.
 
 ## The Go core
 

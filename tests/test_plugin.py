@@ -124,6 +124,16 @@ class LogTest(unittest.TestCase):
                 with self.subTest(file=qml.name, at=m.start()):
                     self.assertIn("logFailure(command, code", handler)
 
+    def test_a_failing_watcher_backs_off_and_repeats_are_counted(self):
+        for name, timer in (("Service.qml", "castWatchRestart"), ("CastWindow.qml", "restartWatch")):
+            text = (PLUGIN / name).read_text(encoding="utf-8")
+            with self.subTest(file=name):
+                self.assertIn(f"Math.min({timer}.interval * 2, 60000)", text)
+        service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
+        log = service[service.index("function log(level, message)"):service.index("function sendLog")]
+        self.assertIn("key === lastLogged && now - lastLoggedAt < 60000", log)
+        self.assertIn("repeated", log)
+
     def test_a_line_goes_through_beam_log_on_stdin(self):
         service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
         self.assertIn('command: ["beam", "log", "plugin", level, "--stdin"]', service)

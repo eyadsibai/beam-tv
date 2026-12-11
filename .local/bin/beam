@@ -19,7 +19,9 @@
 #   beam logs [-f] [-n N] [--component NAME] [--level LEVEL]
 #                               what Beam did and why it failed, from the bar, the remotes, the
 #                               Mac app and AI apps too (~/.local/state/beam/beam.log)
-#   beam logs --bundle [FILE]   the log for a bug report, with addresses and names taken out
+#   beam logs --bundle [FILE] [--keep-ips]
+#                               the log for a bug report, with your home, user name, addresses
+#                               (IPv4 kept with --keep-ips), host names and TV names taken out
 #   beam logs --debug-on|--debug-off
 #                               DEBUG lines in the log, kept on (or BEAM_DEBUG=1 for one command)
 #   beam on | off               turn the TV on (Wake-on-LAN where it needs it) or off
@@ -123,46 +125,141 @@ fi
 # Every part of Beam writes it, one line format: time, component, level, pid, message:
 #   2026-12-11T15:48:11.120+0300 beam INFO [4242] tv youtube: exit 0 in 3.02s
 # Each command gets a line when it ends: its verb (beam's own words only), exit code and
-# time, and on failure its last error. Never in it: links, searches, typed text, files,
-# anything from stdin, keys or tokens (errors have links redacted; the tools never echo
-# stdin). DEBUG lines too with BEAM_DEBUG=1 or BEAM_LOG_DEBUG=1 (beam logs --debug-on).
-# The Python tools write it through tvcommon.log, the Go beam through beamlog, the plugin
-# and the Mac app through beam log; the tools this runs say why they failed in BEAM_ERRFILE.
+# time, and on failure its last error. A line is built from Beam's own words (log -s SAFE)
+# and free text (an error, what the plugin sends), which always goes through log_redact:
+# never in the log are links, searches, typed text, files and paths, quoted text, anything
+# from stdin, keys, tokens or MACs. The same rules as tvcommon.redact (Python), beamlog.Redact
+# (Go) and BeamLog.redact (Swift); tests/redact_corpus.json holds all four to them. DEBUG lines
+# too with BEAM_DEBUG=1 or BEAM_LOG_DEBUG=1 (beam logs --debug-on). The tools this runs say
+# why they failed in BEAM_ERRFILE; a tool beam becomes (exec) writes the line itself
+# (BEAM_LOG_CMD, tvcommon.run_logged).
 LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/beam"
 BEAM_LOG="$LOG_DIR/beam.log"
-LOG_MAX=1048576            # then it moves to beam.log.1 (one kept) and starts again
+LOG_MAX="${BEAM_LOG_MAX:-1048576}"   # then it moves to beam.log.1 (one kept); BEAM_LOG_MAX for tests
+[[ $LOG_MAX =~ ^[0-9]+$ ]] || LOG_MAX=1048576
 log_start="${BEAM_LOG_START:-${EPOCHREALTIME:-}}"   # the Go beam's start, when it handed over
 log_start="${log_start//[!0-9]/}"                     # microseconds
-unset BEAM_LOG_START
-log_verb="" log_quiet="" log_err="" LOG_TMP=""
+unset BEAM_LOG_START BEAM_LOG_CMD BEAM_LOG_QUIET
+log_verb="" log_quiet="" log_err="" LOG_TMP="" log_debug_conf=""
 export BEAM_ERRFILE="$LOG_DIR/.err.$$"
 [[ -d $LOG_DIR ]] || (umask 077; mkdir -p "$LOG_DIR") 2>/dev/null || true
-log_debugging() { [[ ${BEAM_DEBUG:-0} != 0 || ${BEAM_LOG_DEBUG:-0} != 0 ]]; }
-log_redact() { # $1 with links out, on one line, cut short (as tvcommon.log_text)
-  local t="$1"
-  while [[ $t =~ [A-Za-z][A-Za-z0-9+.-]*://[^[:space:]]+ ]]; do t="${t/"${BASH_REMATCH[0]}"/the link}"; done
-  t="${t//[$'\001'-$'\037'$'\177']/ }"
-  ((${#t} <= 500)) || t="${t:0:500}…"
-  printf '%s' "$t"
+# DEBUG lines: BEAM_DEBUG=1 for a command; BEAM_LOG_DEBUG=1 kept on in the config, read here
+# without sourcing it (beam log, logs, tvs and doctor run before the config is)
+log_debugging() {
+  [[ ${BEAM_DEBUG:-0} == 0 ]] || return 0
+  if [[ -n ${BEAM_LOG_DEBUG:-} ]]; then [[ $BEAM_LOG_DEBUG != 0 ]]; return; fi
+  if [[ -z $log_debug_conf ]]; then
+    log_debug_conf=0
+    local f="${XDG_CONFIG_HOME:-$HOME/.config}/beam/config" line
+    if [[ -r $f ]]; then
+      while IFS= read -r line || [[ -n $line ]]; do
+        if [[ $line =~ ^[[:space:]]*(export[[:space:]]+)?BEAM_LOG_DEBUG=[\"\']?([^\"\'[:space:]#]*) ]]; then
+          log_debug_conf="${BASH_REMATCH[2]:-0}"
+        fi
+      done <"$f" 2>/dev/null
+    fi
+  fi
+  [[ $log_debug_conf != 0 ]]
 }
-# log [-c COMPONENT] LEVEL MESSAGE: one line in the log. Never fails, never prints.
+# _log_sub RE WHAT: each match of RE in $t, left to right, replaced by WHAT (quoted, key and
+# hex: as tvcommon's rules say); what it puts in is never matched again
+_log_sub() {
+  local re="$1" what="$2" out="" m rep q kinds
+  while [[ -n $t && $t =~ $re ]]; do
+    m="${BASH_REMATCH[0]}"
+    [[ -n $m ]] || break
+    case "$what" in
+      quoted) q="${BASH_REMATCH[2]:0:1}"; rep="${BASH_REMATCH[1]}$q…$q" ;;
+      key) kinds=0
+           [[ $m != *[[:lower:]]* ]] || kinds=$((kinds + 1))
+           [[ $m != *[[:upper:]]* ]] || kinds=$((kinds + 1))
+           [[ $m != *[[:digit:]]* ]] || kinds=$((kinds + 1))
+           if ((kinds >= 2)); then rep="a key"; else rep="$m"; fi ;;
+      hex) if [[ $m != *[!0-9]* ]]; then rep="$m"; elif ((${#m} == 12)); then rep="the MAC"; else rep="a key"; fi ;;
+      *) rep="$what" ;;
+    esac
+    out+="${t%%"$m"*}$rep"
+    t="${t#*"$m"}"
+  done
+  t="$out$t"
+}
+LOG_EXTS="m3u8|m3u|mkv|mp4|m4v|m4a|mov|avi|webm|webp|wmv|wma|flv|flac|mpeg|mpg|m2ts|mts|ts|3gp|ogv|ogg|opus|vob|iso|mp3|aac|wav|srt|ass|ssa|vtt|sub|sup|idx|jpeg|jpg|png|gif|heic|pls|cue|part|torrent"
+# log_redact TEXT: TEXT for the log, in REPLY (tvcommon.redact, rule for rule)
+log_redact() {
+  local t="${1:0:4000}" re
+  _log_sub '[[:cntrl:]]+' " "
+  shopt -s nocasematch
+  re="(no such file or directory|no such subtitle file|no such directory|no such file|has no file for|no videos in|not a file|not a video|screenshot to)(:? )(.+)"
+  if [[ $t =~ $re ]]; then t="${t%%"${BASH_REMATCH[0]}"*}${BASH_REMATCH[1]}${BASH_REMATCH[2]}…"; fi
+  shopt -u nocasematch
+  _log_sub "(^|[^A-Za-z0-9])('[^']*'|\"[^\"]*\")" quoted
+  _log_sub "[A-Za-z][A-Za-z0-9+.-]*://[^ ]+" "the link"
+  shopt -s nocasematch
+  _log_sub "(~/|/|[^ '\"/]+/)[^'\"]*\\.($LOG_EXTS)" "a file"
+  _log_sub "[^ '\"/():,]+\\.($LOG_EXTS)" "a file"
+  shopt -u nocasematch
+  _log_sub "[^ '\"/]*/[^ '\"]+|[^ '\"/]+/" "a file"
+  _log_sub "[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{4}\\.[0-9A-Fa-f]{4}\\.[0-9A-Fa-f]{4}" "the MAC"
+  _log_sub "[A-Za-z0-9_-]{20,}" key
+  _log_sub "[0-9A-Fa-f]{12,}" hex
+  t="${t#"${t%%[! ]*}"}"
+  t="${t%"${t##*[! ]}"}"
+  ((${#t} <= 500)) || t="${t:0:500}…"
+  REPLY="$t"
+}
+# _log_key LINE: what makes a line the same as another: its component, level and message but
+# for the time, the pid and a duration (in REPLY)
+_log_key() {
+  local t=""
+  [[ $1 =~ ^[^\ ]+\ ([^\ ]+\ [^\ ]+)\ \[[0-9]+\]\ (.*)$ ]] || { REPLY=""; return; }
+  t="${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
+  _log_sub " in [0-9]+\\.[0-9]+s" ""
+  REPLY="$t"
+}
+# A full log moves to beam.log.1 under the lock every writer takes (a folder, beam.log.lock:
+# see tvcommon._rotate), the size looked at again under it
+log_rotate() {
+  local lock="$BEAM_LOG.lock" ref="$LOG_DIR/.lockref.$$" now="${EPOCHREALTIME%[.,]*}"
+  if ! mkdir "$lock" 2>/dev/null; then
+    touch -t "$(printf '%(%Y%m%d%H%M.%S)T' $((now - 10)))" "$ref" || return 0
+    if [[ $lock -ot $ref ]]; then rm -f "$ref"; rmdir "$lock" && mkdir "$lock" || return 0
+    else rm -f "$ref"; return 0; fi
+  fi
+  if (($(wc -c <"$BEAM_LOG") >= LOG_MAX)); then mv -f "$BEAM_LOG" "$BEAM_LOG.1"; fi
+  rmdir "$lock"
+}
+# log [-c COMPONENT] [-s SAFE] LEVEL [MESSAGE...]: one line in the log. SAFE is Beam's own
+# words, kept; MESSAGE is free text, redacted. Never fails, never prints.
 log() {
-  local comp=beam
+  local comp=beam safe="" level msg="" t line stamp now secs ms last key since
   if [[ ${1:-} == -c ]]; then comp="$2"; shift 2; fi
-  local level="$1" msg stamp us ms
+  if [[ ${1:-} == -s ]]; then safe="$2"; shift 2; fi
+  level="$1"
   shift
   [[ $level != DEBUG ]] || log_debugging || return 0
-  msg="$(log_redact "$*")"
-  us="${EPOCHREALTIME:-}"; us="${us//[!0-9]/}"
-  ms=""; [[ -z $us ]] || printf -v ms '.%03d' $((10#${us: -6} / 1000))
-  printf -v stamp '%(%Y-%m-%dT%H:%M:%S)T' -1
-  stamp+="$ms$(printf '%(%z)T' -1)"
-  {
-    [[ -d $LOG_DIR ]] || (umask 077; mkdir -p "$LOG_DIR") || return 0
-    if [[ -f $BEAM_LOG ]] && (($(wc -c <"$BEAM_LOG") >= LOG_MAX)); then mv -f "$BEAM_LOG" "$BEAM_LOG.1"; fi
-    if [[ ! -e $BEAM_LOG ]]; then (umask 077; : >>"$BEAM_LOG"); fi
-    printf '%s %s %s [%d] %s\n' "$stamp" "$comp" "$level" "$$" "$msg" >>"$BEAM_LOG"
-  } 2>/dev/null || true
+  if [[ -n ${*:-} ]]; then log_redact "$*"; msg="$REPLY"; fi
+  t="$safe"; _log_sub '[[:cntrl:]]+' " "; safe="$t"
+  now="${EPOCHREALTIME:-}"
+  secs="${now%[.,]*}" ms="${now#*[.,]}"
+  [[ $secs =~ ^[0-9]+$ ]] || { printf -v secs '%(%s)T' -1; ms=000; }
+  printf -v stamp '%(%Y-%m-%dT%H:%M:%S)T.%s%(%z)T' "$secs" "${ms:0:3}" "$secs"
+  line="$stamp $comp $level [$$] $safe${safe:+${msg:+: }}$msg"
+  (
+    umask 077
+    [[ -d $LOG_DIR ]] || mkdir -p "$LOG_DIR" || exit 0
+    if [[ -f $BEAM_LOG ]]; then
+      if (($(wc -c <"$BEAM_LOG") >= LOG_MAX)); then log_rotate; fi
+      # The same as the last line, less than a minute ago: left out (tvcommon._same_as_last)
+      last="$(tail -n 1 "$BEAM_LOG")"
+      _log_key "$last"; key="$REPLY"
+      _log_key "$line"
+      if [[ -n $key && $key == "$REPLY" ]]; then
+        printf -v since '%(%Y-%m-%dT%H:%M:%S)T' $((secs - 60))
+        [[ ${last:0:19} < $since ]] || exit 0
+      fi
+    fi
+    printf '%s\n' "$line" >>"$BEAM_LOG"
+  ) 2>/dev/null || true
 }
 # The command for the line: beam's own words only. A sub-command (beam tv youtube) is kept
 # for the commands that have them; cast's only when it's one of cast's own.
@@ -205,20 +302,28 @@ log_exit() {
   line="${log_verb:-beam}: exit $code$took"
   if log_debugging; then line+=" (tv ${BEAM_TV:-?}, ${BEAM_TV_KIND:-?})"; fi
   if [[ $code != 0 ]]; then
-    log ERROR "$line${err:+: $err}"
+    log -s "$line" ERROR "$err"
   elif [[ -n $log_quiet ]]; then
-    log DEBUG "$line"
+    log -s "$line" DEBUG
   else
-    log INFO "$line"
+    log -s "$line" INFO
   fi
 }
 trap log_exit EXIT
-# Before a command that becomes another program (exec): it logs for itself
+# A tool's failure beam goes on from (cmd || log_tolerated): its reason isn't the command's
+log_tolerated() { rm -f "$BEAM_ERRFILE" 2>/dev/null; return 0; }
+# Before beam becomes a program that isn't a tool (exec tail): no line for this command
 log_handoff() {
-  [[ -z $log_verb ]] || log INFO "${log_verb}: started"
   trap - EXIT
   rm -f "$BEAM_ERRFILE" 2>/dev/null
   unset BEAM_ERRFILE
+}
+# Before beam becomes one of its Python tools (exec): the tool writes the command's line as
+# it ends, as log_exit would have (tvcommon.run_logged)
+log_exec() {
+  log_handoff
+  [[ -z $log_verb ]] || export BEAM_LOG_CMD="$log_verb" BEAM_LOG_START="$log_start"
+  if [[ -n $log_quiet ]]; then export BEAM_LOG_QUIET=1; fi
 }
 
 # beam logs: the end of the log, followed with -f, or for one component or from a level up;
@@ -226,7 +331,7 @@ log_handoff() {
 # --debug-on / --debug-off keeps DEBUG lines on or off in the config.
 die() {
   echo "beam: $*" >&2
-  log_err="$*"   # for the log's line (and from a subshell, through BEAM_ERRFILE)
+  log_err="$*"   # for the log's line, redacted there (and from a subshell, through BEAM_ERRFILE)
   printf '%s\n' "$*" 2>/dev/null >"$BEAM_ERRFILE" || true
   exit 1
 }
@@ -245,9 +350,9 @@ cmd_log() {
   log -c "$comp" "$level" "$msg"
 }
 
-LOGS_USAGE="usage: beam logs [-n N] [-f] [--component NAME] [--level DEBUG|INFO|WARN|ERROR] | --bundle [FILE] | --debug-on | --debug-off | --path"
+LOGS_USAGE="usage: beam logs [-n N] [-f] [--component NAME] [--level DEBUG|INFO|WARN|ERROR] | --bundle [FILE] [--keep-ips] | --debug-on | --debug-off | --path"
 cmd_logs() {
-  local n=50 follow="" comp="" level="" bundle="" out="" levels
+  local n=50 follow="" comp="" level="" bundle="" out="" levels keep_ips=""
   while (($#)); do
     case "$1" in
       -f|--follow) follow=1; shift ;;
@@ -258,6 +363,7 @@ cmd_logs() {
       -l|--level) level="${2:-}"; shift 2 || die "$LOGS_USAGE" ;;
       --level=*) level="${1#*=}"; shift ;;
       --bundle) bundle=1; shift; if [[ ${1:-} && $1 != -* ]]; then out="$1"; shift; fi ;;
+      --keep-ips) keep_ips=--keep-ips; shift ;;
       --debug-on|--debug-off)
         "${SETTINGS[@]}" set BEAM_LOG_DEBUG "$([[ $1 == --debug-on ]] && echo 1 || echo 0)" >/dev/null || exit
         echo "DEBUG lines are now $([[ $1 == --debug-on ]] && echo on || echo off) (BEAM_LOG_DEBUG in $CONF)"
@@ -276,7 +382,8 @@ cmd_logs() {
   esac
   local pat="^[^ ]+ ${comp:-[^ ]+} ($levels) "
   if [[ -n $bundle ]]; then
-    exec "$PYTHON" -B "$SHARE/tvcommon.py" log-bundle "$out"
+    "$PYTHON" -B "$SHARE/tvcommon.py" log-bundle "$out" ${keep_ips:+"$keep_ips"}
+    return
   fi
   if [[ -n $follow ]]; then
     [[ -d $LOG_DIR ]] || (umask 077; mkdir -p "$LOG_DIR")
@@ -340,7 +447,7 @@ fi
 # (this beam, by its path: an AI app's PATH may not have it) and reports what that says.
 if [[ ${1:-} == mcp ]]; then
   shift
-  log_handoff
+  log_exec
   exec "$PYTHON" -B "$SHARE/mcp.py" --beam "$(readlink -f "$0")" --tv "$want_tv" --sonos "$want_sonos" "$@"
 fi
 
@@ -663,7 +770,7 @@ setup_tv() { # setup_tv <device json>
       *) "${SETTINGS[@]}" tv-set "$name" cast "$cast_id" || echo "beam: couldn't note that $name takes Google Cast" >&2 ;;
     esac
   fi
-  [[ -z $tool ]] || BEAM_TV="$name" "$tool" status >/dev/null 2>&1 || true  # learns its MAC, for turning it on
+  [[ -z $tool ]] || BEAM_TV="$name" "$tool" status >/dev/null 2>&1 || log_tolerated  # learns its MAC, for turning it on
   echo "$name"
 }
 
@@ -1080,10 +1187,10 @@ main() {
     forget)   [[ $# -eq 1 ]] || die "usage: beam forget <tv>"
               echo "forgot $("${SETTINGS[@]}" forget "$1")" ;;
     status)  [[ ${1:-} == --json ]] && { status_json; return; }
-             "$TV" status || true
-             "$PYTHON" -B "$SHARE/sleep.py" status | sed -n "s/^$BEAM_TV turns off in /sleep:   off in /p" || true
+             "$TV" status || log_tolerated
+             "$PYTHON" -B "$SHARE/sleep.py" status | sed -n "s/^$BEAM_TV turns off in /sleep:   off in /p" || log_tolerated
              if [[ -n $SONOS && $SPEAKER_KIND == sonos ]]; then
-               spk="$(sonos_cmd status 2>/dev/null || true)"
+               spk="$(sonos_cmd status 2>/dev/null || log_tolerated)"
                printf 'sonos:   volume %s, %s\n' "$(sed -n 's/^volume //p' <<<"$spk" | grep . || echo '?')" \
                  "$(sed -n 's/^playback //p' <<<"$spk" | grep . || echo '?')"
              elif [[ -n $SONOS && $SPEAKER_KIND != sonos ]]; then
@@ -1099,7 +1206,7 @@ main() {
                # job, and mustn't turn the TV off again after it's back on. The timer's own
                # beam tv off (BEAM_SLEEP_FIRING) leaves it to sleep.py.
                "$TV" "$@"
-               [[ -n ${BEAM_SLEEP_FIRING:-} ]] || "$PYTHON" -B "$SHARE/sleep.py" cancel "$BEAM_TV" >/dev/null 2>&1 || true
+               [[ -n ${BEAM_SLEEP_FIRING:-} ]] || "$PYTHON" -B "$SHARE/sleep.py" cancel "$BEAM_TV" >/dev/null 2>&1 || log_tolerated
              else "$TV" "$@"; fi ;;
     apps)    "$PYTHON" -B "$SHARE/tvapps.py" apps "$@" ;;
     sonos)   require_sonos
@@ -1133,10 +1240,10 @@ main() {
     wait-tv) wait_tv "$@" ;;
     firewall) [[ ${1:-add} == @(add|remove) ]] || die "usage: beam firewall [remove]"; firewall "${1:-add}" ;;
     mpris)   [[ $OSTYPE == linux* ]] || die "beam mpris needs Linux (MPRIS is a D-Bus interface)"
-             log_handoff
+             log_exec
              exec uv run -q --script "$SHARE/mpris.py" "$@" ;;
     menu)    if [[ ${1:-} == print ]]; then menu_rows; else cmd_menu "$@"; fi ;;
-    web)     log_handoff
+    web)     log_exec
              exec "$PYTHON" -B "$SHARE/web.py" --tv "$want_tv" --sonos "$want_sonos" "$@" ;;
     *)       [[ -f $SCENES/$cmd ]] || die "unknown command or scene '$cmd' (beam --help, beam scenes)"
              run_scene "$cmd" ;;

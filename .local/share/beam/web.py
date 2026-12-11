@@ -570,6 +570,8 @@ def make_handler(beam, token):
     if isinstance(token, str):
         token = Token(token)
 
+    broken_logged = {}   # status -> when a broken request with it was last logged
+
     class Handler(http.server.BaseHTTPRequestHandler):
         server_version = "beam-web"
         sys_version = ""
@@ -587,15 +589,30 @@ def make_handler(beam, token):
         def log_request(self, code="-", size="-"):
             """A line in beam's log for each request: its method, its path without the query (a
             sign-in link carries the token there), the status and the time. The page asks for
-            the status every few seconds: those, and the page's files, only with DEBUG on."""
-            path = urllib.parse.urlsplit(self.path or "").path
-            path = path if re.fullmatch(r"[A-Za-z0-9/._-]{0,64}", path) else "(a path)"
-            code = int(code) if str(code).isdigit() else 0
-            level = ("ERROR" if code >= 500 else "WARN" if code >= 400 and code not in (403, 404)
-                     else "DEBUG" if path in ("/api/status", "/", "/manifest.webmanifest", "/icon.svg")
-                     or self.command == "GET" else "INFO")
-            took = time.monotonic() - getattr(self, "began", time.monotonic())
-            tvcommon.log("web", level, f"{self.command} {path} {code} in {took:.2f}s from {self.client_address[0]}")
+            the status every few seconds: those, and the page's files, only with DEBUG on. A
+            request too broken to have a method or a path (400, 414, 505) has neither: "-".
+            Its line is Beam's own words, from a fixed set (a path that isn't plain is "(a
+            path)"); the same line again within a minute is left out (tvcommon.log_write)."""
+            try:
+                method = getattr(self, "command", None) or "-"
+                method = method if re.fullmatch(r"[A-Z]{1,10}", method) else "-"
+                path = urllib.parse.urlsplit(getattr(self, "path", "") or "").path
+                path = path if re.fullmatch(r"[A-Za-z0-9/._-]{0,64}", path) else "(a path)"
+                code = int(code) if str(code).isdigit() else 0
+                if method == "-":
+                    # A broken request (a scanner, say): one line a minute for each status
+                    now = time.monotonic()
+                    if now - broken_logged.get(code, -3600.0) < 60:
+                        return
+                    broken_logged[code] = now
+                level = ("ERROR" if code >= 500 and code != 505 else "WARN" if code >= 400 and code not in (403, 404)
+                         else "DEBUG" if path in ("/api/status", "/", "/manifest.webmanifest", "/icon.svg")
+                         or method == "GET" else "INFO")
+                took = time.monotonic() - getattr(self, "began", time.monotonic())
+                tvcommon.log("web", level, safe=f"{method} {path or '-'} {code} in {took:.2f}s "
+                                                f"from {self.client_address[0]}")
+            except Exception:   # noqa: BLE001 - the log never stops an answer being sent
+                pass
 
         def send(self, code, body=b"", ctype="text/plain; charset=utf-8", headers=()):
             if isinstance(body, str):
