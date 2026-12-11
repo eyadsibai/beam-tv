@@ -279,8 +279,8 @@ class Install:
         self.tmp = tempfile.TemporaryDirectory(prefix="beam-e2e-")
         self.procs = set()   # the beam runs (popen's) not known to be over
         self.procs_lock = threading.RLock()   # reentrant: on_signal may run while main holds it
-        self.spawned = 0     # popen's count, and the last of them kill_running covers
-        self.killed_upto = 0
+        self.spawning = False   # popen is between starting a run and noting it in procs
+        self.pending = None     # a signal on_signal put off until then
         self.root = pathlib.Path(self.tmp.name).resolve()
         self.config_dir = self.root / "config" / "beam"
         self.config = self.config_dir / "config"
@@ -388,22 +388,22 @@ class Install:
         old = signal.pthread_sigmask(signal.SIG_BLOCK, HARNESS_SIGNALS)
         try:
             with self.procs_lock:
-                self.spawned += 1
-                n = self.spawned
+                self.spawning = True
                 proc = subprocess.Popen([*UNBLOCK, str(self.beam_path), *map(str, args)], env=e, cwd=self.root, **kw)
                 self.procs = {p for p in self.procs if p.returncode is None} | {proc}
         finally:
+            self.spawning = False
             signal.pthread_sigmask(signal.SIG_SETMASK, old)
-        # A signal taken by another thread can run on_signal on this one between Popen and the line
-        # above (the lock is reentrant), so kill_running may have missed this run: it ends it now.
-        # Runs started after kill_running (the restore's) aren't touched
-        if n <= self.killed_upto:
-            kill_group(proc)
+            # A signal another thread took runs on_signal here, maybe between Popen and noting the
+            # run: it puts itself off (it never returns: it ends the process), and comes back now
+            # that kill_running can see this run
+            if self.pending is not None:
+                signum, self.pending = self.pending, None
+                os.kill(os.getpid(), signum)
         return proc
 
     def kill_running(self):
         """Every beam run still going, with all it started (its process group)."""
-        self.killed_upto = self.spawned
         with self.procs_lock:
             procs = list(self.procs)
         for proc in procs:
@@ -745,6 +745,9 @@ class RealTarget:
     def on_signal(self, signum, frame):
         """Put the TV back, then end the run here: an exception would be caught by unittest,
         which would go on to the next test with the TV already put back."""
+        if self.inst.spawning:   # a run started but not yet noted: Install.popen sends it again
+            self.inst.pending = signum
+            return
         signal.signal(signum, signal.SIG_IGN)
         print(f"\ne2e: {signal.Signals(signum).name}: putting the TV back, then stopping", file=sys.stderr, flush=True)
         try:
