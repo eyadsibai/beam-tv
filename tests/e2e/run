@@ -4,7 +4,8 @@
 #
 # The namespace (unshare, no root) holds only loopback and a dummy interface, so nothing in
 # it can reach your network or the internet: Wake-on-LAN's broadcast comes back to the
-# simulator, and to nothing else. What uv and Go need is fetched before going in.
+# simulator, and to nothing else. A mount namespace hides the host's avahi, D-Bus,
+# resolved and nscd sockets, through which an mDNS lookup would still reach the network. What uv and Go need is fetched before going in.
 #
 #   tests/e2e/run                  all of them
 #   tests/e2e/run -k volume        unittest's own options
@@ -31,12 +32,19 @@ python3 -B tests/e2e/e2e.py --prepare
 
 run=(python3 -B -m unittest discover -s tests/e2e "$@")
 # The namespace's network, set up the same way for the probe and the run
+# shellcheck disable=SC2016 # the script runs in that sh, which expands it
 netsetup='
   ip link set lo up
   ip link add lan0 type dummy
   ip addr add 192.0.2.1/24 dev lan0
   ip link set lan0 up
   ip route add 255.255.255.255/32 dev lan0   # Wake-on-LAN: back to the simulator, nowhere else
+  # The host name services, whose sockets a network namespace does not hide: through them
+  # avahi-resolve (D-Bus) or nss-mdns (avahi-daemon) would ask the real network for .local
+  # names. An empty tmpfs over each, in this mount namespace only.
+  for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd; do
+    if [ -d "$d" ]; then mount -t tmpfs tmpfs "$d"; fi
+  done
 '
 # Probed first, all of it (a kernel without the dummy module fails only there), so a setup
 # failure is told apart from failing tests, which are never run a second time outside it
@@ -45,13 +53,13 @@ if [[ $OSTYPE != linux* ]]; then
   why="network namespaces are Linux only"
 elif ! command -v ip >/dev/null; then
   why="ip (iproute2) isn't installed"
-elif ! err="$(unshare --user --map-current-user --keep-caps --net -- sh -euc "$netsetup" 2>&1)"; then
-  why="unshare --user --net, or the dummy interface in it, failed: ${err:-no message}"
+elif ! err="$(unshare --user --map-current-user --keep-caps --net --mount -- sh -euc "$netsetup" 2>&1)"; then
+  why="unshare --user --net --mount, or the dummy interface or the mounts in it, failed: ${err:-no message}"
 fi
 if [[ -z $why ]]; then
   # not exec: the EXIT trap still removes the temp folder afterwards
   status=0
-  unshare --user --map-current-user --keep-caps --net -- sh -euc "$netsetup"'
+  unshare --user --map-current-user --keep-caps --net --mount -- sh -euc "$netsetup"'
     BEAM_E2E_NETNS=1 exec "$@"' sh "${run[@]}" || status=$?
   exit "$status"
 fi

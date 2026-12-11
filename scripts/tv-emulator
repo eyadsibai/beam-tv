@@ -18,10 +18,11 @@
 #
 # The network: an unprivileged user and network namespace (`unshare`, no root), holding
 # only loopback and dummy interfaces on 192.0.2.0/24 (TEST-NET-1, which no real network
-# uses). This computer is 192.0.2.1 there. Nothing in it can reach your LAN or the
-# internet, so a test can't touch a real TV, and discovery, SSDP and Wake-on-LAN work as
-# on a home network. gmrender-resurrect (libupnp) refuses the loopback interface, which
-# is why this isn't just 127.0.0.1.
+# uses). This computer is 192.0.2.1 there, and a mount namespace hides the host's avahi,
+# D-Bus, resolved and nscd sockets (an mDNS lookup would get out through them). Nothing in
+# it can reach your LAN or the internet, so a test can't touch a real TV, and discovery,
+# SSDP and Wake-on-LAN work as on a home network. gmrender-resurrect (libupnp) refuses
+# the loopback interface, which is why this isn't just 127.0.0.1.
 #
 # Needs: unshare, nsenter and flock (util-linux 2.38+), ip (iproute2), python3; uv and
 # openssl for the simulators; and for dlna gmediarender on PATH, or Nix (it's built from
@@ -102,7 +103,8 @@ lock() {
 inside() {
   local pid
   pid="$(ns_pid)" || die "not running; start a device first (scripts/tv-emulator dlna start)"
-  nsenter --target "$pid" --user --net --preserve-credentials -- "$@"
+  # --wd: entering a mount namespace moves the process to its root; keep the caller's folder
+  nsenter --target "$pid" --user --net --mount --wd="$PWD" --preserve-credentials -- "$@"
 }
 
 ns_start() {
@@ -116,7 +118,7 @@ ns_start() {
   # The setup runs with the namespace's capabilities (--keep-caps), then waits there for
   # good; its pid is how everything else finds the namespace.
   # shellcheck disable=SC2016 # the script runs in that sh, which expands it
-  unshare --user --map-current-user --keep-caps --net -- sh -euc '
+  unshare --user --map-current-user --keep-caps --net --mount -- sh -euc '
     ip link set lo up
     ip link add lan0 type dummy
     ip addr add "$1.1/24" dev lan0
@@ -129,6 +131,12 @@ ns_start() {
       ip link set "${dev%:*}" up multicast on
     done
     echo 0 > /proc/sys/net/ipv4/ip_unprivileged_port_start   # this namespace only: WoL is port 9
+    # The host name services, whose sockets a network namespace does not hide: through
+    # them avahi-resolve (D-Bus) or nss-mdns (avahi-daemon) would ask your real network for
+    # .local names. An empty tmpfs over each, in this mount namespace only.
+    for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd; do
+      if [ -d "$d" ]; then mount -t tmpfs tmpfs "$d"; fi
+    done
     echo ready
     exec sleep infinity' sh "$NET" > "$DIR/ns.log" 2>&1 9>&- &
   local holder=$!
@@ -217,7 +225,7 @@ start() { # start <kind>
   # nsenter, which execs the device, so $! is that process whatever bash optimizes
   local holder
   holder="$(ns_pid)" || die "the network namespace went away"
-  (exec nsenter --target "$holder" --user --net --preserve-credentials -- "${cmd[@]}") > "$DIR/$kind.log" 2>&1 9>&- &
+  (exec nsenter --target "$holder" --user --net --mount --wd="$PWD" --preserve-credentials -- "${cmd[@]}") > "$DIR/$kind.log" 2>&1 9>&- &
   local dev=$!
   if ! record "$DIR/$kind.pid" "$dev" "$(net_of "$holder")"; then
     # It exited, or its pid file couldn't be written (a full disk): then nothing could

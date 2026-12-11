@@ -236,7 +236,8 @@ jobs:
           .local/bin/beam tvs
           .local/bin/beam firewall | grep -q 'macOS'
           if .local/bin/beam screen status 2>/dev/null; then echo 'beam screen should refuse on macOS'; exit 1; fi
-          python3 -c 'import sys; sys.path.insert(0, ".local/share/beam"); import discover; print(discover.local_networks())'
+          # local_networks only reads the interfaces (ifconfig): nothing is searched
+          BEAM_NO_DISCOVERY=0 python3 -c 'import sys; sys.path.insert(0, ".local/share/beam"); import discover; print(discover.local_networks())'
 
       - name: macOS's own bash gets a clear message
         run: |

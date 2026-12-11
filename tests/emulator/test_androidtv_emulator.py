@@ -13,6 +13,7 @@ import threading
 import time
 
 import pytest
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 pytestmark = pytest.mark.emulator
 

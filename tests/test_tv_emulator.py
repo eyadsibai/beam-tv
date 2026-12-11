@@ -260,7 +260,7 @@ class LivingRoomTest(unittest.TestCase):
 
     def test_a_required_device_that_is_down_fails_instead_of_skipping(self):
         from unittest import mock
-        with mock.patch.multiple(self.lr, INSIDE=True, sealed=lambda: True, answers=lambda *a: False):
+        with mock.patch.multiple(self.lr, INSIDE=True, why_not_sealed=lambda: None, answers=lambda *a: False):
             with mock.patch.object(self.lr, "REQUIRED", False), self.assertRaises(unittest.SkipTest):
                 self.lr.need(self.lr.SAMSUNG)
             with mock.patch.object(self.lr, "REQUIRED", True), self.assertRaises(AssertionError):

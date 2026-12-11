@@ -71,7 +71,8 @@ func TestOffByDefaultInTests(t *testing.T) {
 	if !Off() {
 		t.Error("a go test binary without BEAM_NO_DISCOVERY must have discovery off")
 	}
-	for v, want := range map[string]bool{"1": true, "yes": true, "0": false, "": false} {
+	// In a test binary only an explicit "0" turns discovery back on: an empty value doesn't
+	for v, want := range map[string]bool{"1": true, "yes": true, "": true, "0": false} {
 		t.Setenv("BEAM_NO_DISCOVERY", v)
 		if Off() != want {
 			t.Errorf("BEAM_NO_DISCOVERY=%q: Off() = %v", v, !want)
