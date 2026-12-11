@@ -374,6 +374,19 @@ func runRemote(ctx context.Context, tv *TV, term *os.File, out io.Writer) error 
 		return err
 	}
 	defer closeSock(sock)
+	// Ctrl-C ends a press that waits on a TV that has stopped reading: the sockets are
+	// aborted, so the write fails at once rather than at its deadline. Not after a
+	// normal end, though: the TV's connection is still the caller's then.
+	ended := make(chan struct{})
+	defer close(ended)
+	go func() {
+		select {
+		case <-ctx.Done():
+			sock.Abort()
+			tv.ws.Abort()
+		case <-ended:
+		}
+	}()
 	r := &remote{tv: tv, sock: sock, out: out}
 	// Follow the TV's keyboard: typing mode switches on when it opens, off when it closes
 	if err := tv.subscribe("kbd", "ssap://com.webos.service.ime/registerRemoteKeyboard"); err != nil {
@@ -447,6 +460,9 @@ func runRemote(ctx context.Context, tv *TV, term *os.File, out io.Writer) error 
 		r.mu.Lock()
 		quit, err := r.keys(keys)
 		r.mu.Unlock()
+		if ctx.Err() != nil {
+			return ctx.Err() // the press failed because the sockets were aborted
+		}
 		if err != nil {
 			return errLost{err}
 		}
