@@ -169,9 +169,10 @@ DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 class Sim:
     """tests/sim/lgtv_sim.py as a child process on its own loopback address."""
 
-    def __init__(self):
+    def __init__(self, *extra):
+        """extra: more of lgtv_sim.py's options (--dlna, --wol, --mac ...)."""
         self.host = sim_host()
-        self.proc = subprocess.Popen([*sim_argv(), "--host", self.host], stdout=subprocess.PIPE,
+        self.proc = subprocess.Popen([*sim_argv(), "--host", self.host, *extra], stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, text=True)
         first = []
         reader = threading.Thread(target=lambda: first.append(self.proc.stdout.readline()), daemon=True)

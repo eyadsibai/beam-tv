@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# tests/e2e/run [unittest options] — the end-to-end tests against the LG simulator, in a
+# network namespace of their own (Linux; see tests/e2e/e2e.py).
+#
+# The namespace (unshare, no root) holds only loopback and a dummy interface, so nothing in
+# it can reach your network or the internet: Wake-on-LAN's broadcast comes back to the
+# simulator, and to nothing else. What uv and Go need is fetched before going in.
+#
+#   tests/e2e/run                  all of them
+#   tests/e2e/run -k volume        unittest's own options
+#
+# Where unprivileged user namespaces aren't allowed (Ubuntu 24.04:
+# sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0), it runs them without
+# the namespace, and the Wake-on-LAN journey skips; with BEAM_CONTRACT_STRICT=1 (CI) it fails.
+# Never for a real TV: that's BEAM_E2E_REAL=1 BEAM_E2E_HOST=<ip> python3 -B -m unittest
+# discover -s tests/e2e -v, which needs your network.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
+cd "$ROOT"
+if [[ -n ${BEAM_E2E_REAL:-} ]]; then
+  echo "tests/e2e/run is the simulator's; for a real TV run: python3 -B -m unittest discover -s tests/e2e -v" >&2
+  exit 2
+fi
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+if [[ -z ${BEAM_CORE:-} ]] && command -v go >/dev/null; then
+  (cd core && go build -o "$tmp/beam-core" ./cmd/beam-core)
+  export BEAM_CORE="$tmp/beam-core"
+fi
+python3 -B tests/e2e/e2e.py --prepare
+
+run=(python3 -B -m unittest discover -s tests/e2e "$@")
+if [[ $OSTYPE == linux* ]] && unshare --user --map-current-user --keep-caps --net true 2>/dev/null; then
+  exec unshare --user --map-current-user --keep-caps --net -- sh -euc '
+    ip link set lo up
+    ip link add lan0 type dummy
+    ip addr add 192.0.2.1/24 dev lan0
+    ip link set lan0 up
+    ip route add 255.255.255.255/32 dev lan0   # Wake-on-LAN: back to the simulator, nowhere else
+    BEAM_E2E_NETNS=1 exec "$@"' sh "${run[@]}"
+fi
+if [[ -n ${BEAM_CONTRACT_STRICT:-} ]]; then
+  echo "tests/e2e/run: can't make a network namespace (unshare --user --net); BEAM_CONTRACT_STRICT is set" >&2
+  exit 1
+fi
+echo "tests/e2e/run: no network namespace here (unshare --user --net); running without it, so Wake-on-LAN skips" >&2
+"${run[@]}"

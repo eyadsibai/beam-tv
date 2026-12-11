@@ -81,6 +81,28 @@ CI runs both, with `BEAM_CONTRACT_STRICT=1` so a taken port 1900 fails the run i
 
 `beam`'s own contract on an LG TV is `test_beam_lg.py`: `status` and `status --json`, `on`, `off` (and the sleep timer it cancels), `vol`, `mute` and `unmute`, which TV a command goes to (the current one, `beam <tv> <command>` by name or prefix, `-t`, `BEAM_TV`, a command word over a TV named like it, two simulators), and what the Go `beam` hands back to the bash one. It runs the real `beam`, installed in a scratch home: by default the bash `beam` alone (`BEAM_NO_CORE=1`) with the Python `lgtv`; with `BEAM_IMPL=go` with `beam-core` beside it, where each test also checks that the Python `lgtv` didn't run, and the handed-back commands are compared with the bash `beam`'s run byte for byte.
 
+### End-to-end tests
+
+`tests/e2e` runs whole journeys through `beam` as you would at the terminal, and checks what you'd see: beam's output and the TV's state. Power off, `status` and the bar's `pipe` saying off, Wake-on-LAN back on; volume, mute and unmute; the sleep timer, set, cancelled and fired; inputs and apps, opened and closed; keys, `remote` on a pty, typing, a toast, a screenshot; casting a file and a link, and stopping; `beam web`'s `/tvs` and `/cast` with the token; which TV a command goes to (`beam <tv> ...` by name or prefix, `-t`, `BEAM_TV`, `beam use`); and `beam devmode status`. Each journey runs twice: with `beam-core` beside `beam` (built from `core/`, or `BEAM_CORE=`), and with `BEAM_NO_CORE=1`. `beam screen` isn't covered, as it changes your desktop.
+
+Against the [LG simulator](tests/sim/lgtv_sim.py) (with `--dlna`, the DLNA renderer `beam cast` sends to), in a scratch home whose only TV is on a loopback address:
+
+```sh
+tests/e2e/run -v                                     # in a network namespace of its own (Linux): everything
+python3 -B -m unittest discover -s tests/e2e -v      # the same without it; Wake-on-LAN skips
+```
+
+`tests/e2e/run` fetches what uv and Go need, then runs the tests in an `unshare` namespace holding only loopback and a dummy interface, so even Wake-on-LAN's broadcast comes back to the simulator and goes nowhere else (on Ubuntu 24.04, allow it with `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`). CI runs it strict. Casting needs ffmpeg (and yt-dlp for a link); `beam tv youtube` and typing on a real TV skip, as YouTube needs the internet, which the tests never reach.
+
+Against a real LG TV, only when you ask for it with both variables (never in CI):
+
+```sh
+python3 -B tests/e2e/e2e.py --dry-run-real-config   # what it would copy and contact; connects to nothing
+BEAM_E2E_REAL=1 BEAM_E2E_HOST=192.168.1.20 python3 -B -m unittest discover -s tests/e2e -v
+```
+
+Real mode copies just that TV's line (address and MAC; no linked speaker, no other TV or speaker), its pairing key and its Developer Mode token from your config into a scratch home. Before the first test it saves the TV's power, volume, mute and what's on screen (an app or an input), and wakes it if it's off; after each test it puts back the volume, mute and app, and at the end all of it, the power too (off again if it was off), also after a failure, an exception or Ctrl-C. What the tests do there is harmless: volume steps of 2, a toast, the TV's Web Browser opened and closed, an input switched and back, arrow, Home and Back keys, a screenshot to the scratch home, a 6-second test clip cast from this computer (port 8765, which `beam firewall` opens; the cast tests skip if your own cast service holds it), a 19-second public YouTube video, a 45-minute sleep timer that's cancelled at once, the TV turned off and woken (when its MAC is saved), and `devmode status`, which only reads. No purchases, settings, system menus or Developer Mode installs.
+
 ## Dependencies
 
 Each kind of dependency is declared in one place:
