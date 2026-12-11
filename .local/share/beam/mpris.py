@@ -238,6 +238,7 @@ def sibling(name):
 
 def log(*a):
     print("beam mpris:", *a, file=sys.stderr, flush=True)
+    tvcommon.log("mpris", "WARN", " ".join(str(x) for x in a))
 
 
 REAP_WAIT = 2  # seconds to wait for a killed command's pipes to close
@@ -713,4 +714,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(tvcommon.run_logged("mpris", main))

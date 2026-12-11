@@ -281,6 +281,7 @@ FloatingWindow {
     stderr: StdioCollector { id: ytSearchErr; waitForEnd: true }
     onExited: function(code) {
       if (win.staleExit(ytSearch)) return
+      if (code !== 0) win.svc.logFailure(command, code, ytSearchErr.text)
       var lines = String(ytSearchErr.text || "").trim().split("\n")
       win.ytFailed = code !== 0
       win.ytStatus = code !== 0 ? (lines[lines.length - 1] || strings.t("remote.yt.searchFailed"))
@@ -304,6 +305,7 @@ FloatingWindow {
     stderr: StdioCollector { id: ytPlayErr; waitForEnd: true }
     onExited: function(code) {
       if (win.staleExit(ytPlay)) return
+      if (code !== 0) win.svc.logFailure(command, code, ytPlayErr.text)
       var lines = String(ytPlayErr.text || "").trim().split("\n")
       win.ytFailed = code !== 0
       win.ytStatus = code !== 0 ? (lines[lines.length - 1] || strings.t("remote.yt.startFailed")) : strings.t("remote.yt.playing")
@@ -394,6 +396,7 @@ FloatingWindow {
     stderr: StdioCollector { id: pipeErr; waitForEnd: true }
     onRunningChanged: if (running) win.error = ""
     onExited: function(code) {
+      if (code !== 0) win.svc.logFailure(command, code, pipeErr.text)
       win.connected = false
       win.tvKeyboard = false
       win.tvGrid = ""

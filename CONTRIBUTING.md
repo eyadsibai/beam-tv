@@ -25,6 +25,21 @@ People only ever type `beam`. Underneath, it hands each job to a small tool, and
 
 `beam tv` picks the tool from the kind of the current TV (`BEAM_TV_<name>="lg ..."`, `samsung`, `androidtv`, `dlna` or `cec`); `.local/share/beam/tvcommon.py` resolves names, kinds and settings for all of them. Sonos speakers are `.local/share/beam/sonos.py`, which speaks their UPnP with the standard library.
 
+## Logging
+
+All of Beam writes one log, `~/.local/state/beam/beam.log`, in one line format: time, component, level, pid, message ([what users see](docs/using-beam.md#the-log)). New code logs through the helper for its language, never its own file:
+
+| Where | How |
+|---|---|
+| bash `beam` | `log LEVEL "message"` (`log -c tv-screen WARN ...` for another component); `die` already logs, and each command's line is written as it ends |
+| Python | `tvcommon.log("lgtv", "INFO", "connected to 192.168.1.20")`; a tool's `__main__` runs `tvcommon.run_logged("lgtv", main)`, which logs its `sys.exit("lgtv: why")` errors and crashes with tracebacks |
+| Go | `beamlog.Log("beam-core", "INFO", "...")` (`core/internal/shared/beamlog`) |
+| QML, the Mac app | `svc.log(level, message)` and `logFailure` (through `beam log plugin LEVEL --stdin`); `BeamLog.write("mac", ...)` in `Shell.swift` |
+
+Levels: `ERROR` something failed, `WARN` something odd that Beam got past, `INFO` what happened (a command, a connection, a cast starting), `DEBUG` detail for a bug hunt, written only with `BEAM_DEBUG=1` or `BEAM_LOG_DEBUG=1`. Something that runs every few seconds logs at `DEBUG`.
+
+Never log a link, a search, typed text, a file name, anything from stdin, a key, a token or a MAC address; the helpers redact links and MACs, but don't rely on that: log a kind ("a link", "a file") or a count. A test in `tests/test_log.py` runs the main flows with secrets in their input and fails if one reaches the log; add a flow there when you add one that takes private input.
+
 ## The Go core
 
 Beam is being rebuilt in Go as one `beam` program with a driver per TV kind ([the design](docs/go-redesign.md), [#81](https://github.com/eyadsibai/beam-tv/issues/81)), for fast starts and no Python libraries to fetch. `core/` is one Go module, standard library only:

@@ -34,6 +34,9 @@ import threading
 import time
 import urllib.parse
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tvcommon  # noqa: E402  (beside this file: its log)
+
 HERE = pathlib.Path(__file__).resolve().parent
 PAGE = HERE / "web.html"
 SEND_PAGE = HERE / "send.html"
@@ -52,7 +55,7 @@ CAST = ("pause", "resume", "toggle", "next", "prev", "stop")
 # beam's own commands: a scene can't be called one of these (beam would run the command).
 BUILTINS = {"setup", "discover", "tvs", "speakers", "use", "link", "forget", "status", "tv", "sonos",
             "vol", "volume", "mute", "unmute", "apps", "cast", "seek", "videos", "gui", "screen", "headless",
-            "devmode", "wait-tv", "firewall", "scenes", "mpris", "menu", "web", "mcp", "doctor", "help"}
+            "devmode", "wait-tv", "firewall", "scenes", "mpris", "menu", "web", "mcp", "doctor", "logs", "log", "help"}
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 PIPE_KINDS = ("lg", "androidtv", "cec")   # tools with `pipe`: one open connection, so keys are quick
@@ -577,6 +580,23 @@ def make_handler(beam, token):
         def log_message(self, fmt, *args):
             pass
 
+        def handle_one_request(self):
+            self.began = time.monotonic()
+            super().handle_one_request()
+
+        def log_request(self, code="-", size="-"):
+            """A line in beam's log for each request: its method, its path without the query (a
+            sign-in link carries the token there), the status and the time. The page asks for
+            the status every few seconds: those, and the page's files, only with DEBUG on."""
+            path = urllib.parse.urlsplit(self.path or "").path
+            path = path if re.fullmatch(r"[A-Za-z0-9/._-]{0,64}", path) else "(a path)"
+            code = int(code) if str(code).isdigit() else 0
+            level = ("ERROR" if code >= 500 else "WARN" if code >= 400 and code not in (403, 404)
+                     else "DEBUG" if path in ("/api/status", "/", "/manifest.webmanifest", "/icon.svg")
+                     or self.command == "GET" else "INFO")
+            took = time.monotonic() - getattr(self, "began", time.monotonic())
+            tvcommon.log("web", level, f"{self.command} {path} {code} in {took:.2f}s from {self.client_address[0]}")
+
         def send(self, code, body=b"", ctype="text/plain; charset=utf-8", headers=()):
             if isinstance(body, str):
                 body = body.encode()
@@ -719,6 +739,12 @@ def make_handler(beam, token):
                     raise ValueError
             except ValueError:
                 return self.json(400, {"ok": False, "error": "bad JSON"}, headers=cors)
+            if url.path == "/api/log":
+                # An error in the page (signed in only): logged, cut short, links redacted
+                msg = body.get("message")
+                if isinstance(msg, str) and msg.strip():
+                    tvcommon.log("web-page", "WARN", msg[:300])
+                return self.json(200, {"ok": True, "error": "", "data": None})
             try:
                 ok, msg, data = beam.send(body) if cast else beam.act(url.path[len("/api/"):], body)
             except BadRequest as e:
@@ -742,12 +768,21 @@ WILDCARDS = ("0.0.0.0", "::")
 
 def make_server(host, port, handler):
     """An HTTP server on host; an IPv6 address (with a colon) gets an IPv6 socket."""
-    cls = http.server.ThreadingHTTPServer
+    cls = type("BeamHTTPServer", (http.server.ThreadingHTTPServer,), {"handle_error": log_request_error})
     if ":" in host:
         cls = type("ThreadingHTTPServer6", (cls,), {"address_family": socket.AF_INET6})
     server = cls((host, port), handler)
     server.daemon_threads = True
     return server
+
+
+def log_request_error(server, request, client_address):
+    """A request that crashed its handler: its traceback goes to beam's log (`beam logs`) as
+    well as to stderr. Not the request itself: its address may carry the sign-in token."""
+    exc = sys.exception()
+    if exc is not None and not isinstance(exc, (ConnectionError, TimeoutError)):
+        tvcommon.log_traceback("web", exc)
+    http.server.ThreadingHTTPServer.handle_error(server, request, client_address)
 
 
 def link_for(host, port, token):
@@ -828,4 +863,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    tvcommon.run_logged("web", main)

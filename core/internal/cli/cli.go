@@ -21,9 +21,11 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/lg" // registers the lg driver
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
@@ -32,7 +34,7 @@ import (
 var bashCommands = []string{"", "-h", "--help", "help", "setup", "discover", "tvs", "speakers", "scenes",
 	"use", "link", "forget", "status", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
 	"cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
-	"mpris", "menu", "web", "doctor", "mcp"}
+	"mpris", "menu", "web", "doctor", "mcp", "logs", "log"}
 
 func isBashCommand(word string) bool {
 	for _, c := range bashCommands {
@@ -58,19 +60,27 @@ type beam struct {
 	wantTV, wantSp string
 	settings       *config.Dict
 	pythonExe      string // BEAM_PYTHON as it came, before the config is exported (as the bash beam's PYTHON)
+	start          time.Time
+	words          []string // the command, past the options and a TV's name: for the log's line
 }
 
 // Main runs beam with its arguments (without the program name) and returns the exit code.
 func Main(args []string) int {
-	b := &beam{argv: args, env: os.Environ(), script: os.Getenv("BEAM_SCRIPT"), stdout: os.Stdout, stderr: os.Stderr,
-		pythonExe: os.Getenv("BEAM_PYTHON")}
+	start := time.Now()
+	errs := &beamlog.LastLine{W: os.Stderr}
+	b := &beam{argv: args, env: os.Environ(), script: os.Getenv("BEAM_SCRIPT"), stdout: os.Stdout, stderr: errs,
+		pythonExe: os.Getenv("BEAM_PYTHON"), start: start}
 	os.Unsetenv("BEAM_SCRIPT")
 	if os.Getenv("BEAM_CORE_DECLINED") != "" {
 		// handed back already, and back here: the beam beside this program is this program
 		fmt.Fprintln(b.stderr, "beam: the bash beam ran the Go beam again; reinstall Beam")
 		return 127
 	}
-	return b.run(context.Background(), args)
+	code := b.run(context.Background(), args)
+	// The log's line, as the bash beam writes it (a command handed to it, it logs itself)
+	name, quiet := beamlog.Name(b.words, isScene)
+	beamlog.Command(name, code, time.Since(start), strings.TrimPrefix(errs.Last(), "beam: "), quiet)
+	return code
 }
 
 // declined hands the command to the bash beam: it isn't one Go has yet, or not for this TV.
@@ -90,11 +100,14 @@ func (b *beam) declined() int {
 	}
 	var env []string
 	for _, kv := range b.env {
-		if !strings.HasPrefix(kv, "BEAM_SCRIPT=") && !strings.HasPrefix(kv, "BEAM_CORE_DECLINED=") {
+		if !strings.HasPrefix(kv, "BEAM_SCRIPT=") && !strings.HasPrefix(kv, "BEAM_CORE_DECLINED=") &&
+			!strings.HasPrefix(kv, "BEAM_LOG_START=") {
 			env = append(env, kv)
 		}
 	}
-	err := handOver(script, b.argv, append(env, "BEAM_CORE_DECLINED=1"))
+	// The bash beam's log line counts from here
+	env = append(env, "BEAM_CORE_DECLINED=1", fmt.Sprintf("BEAM_LOG_START=%d", b.start.UnixMicro()))
+	err := handOver(script, b.argv, env)
 	fmt.Fprintf(b.stderr, "beam: can't run %s: %v\n", script, err)
 	return 127
 }
@@ -193,6 +206,7 @@ func isScene(word string) bool {
 
 func (b *beam) run(ctx context.Context, args []string) int {
 	words, ok := b.options(args)
+	b.words = words
 	if !ok {
 		return b.declined()
 	}
@@ -211,6 +225,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 			b.wantTV, words = name, words[1:]
 		}
 	}
+	b.words = words
 	o, rest := parse(words)
 	if o == opNone {
 		return b.declined()

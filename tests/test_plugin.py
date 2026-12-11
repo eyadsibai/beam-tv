@@ -110,6 +110,27 @@ class TranslationTest(unittest.TestCase):
                     self.assertEqual(set(value), PLURALS["en"])
 
 
+class LogTest(unittest.TestCase):
+    """The plugin's lines in beam's log (beam logs)."""
+
+    def test_every_process_logs_how_it_failed(self):
+        for qml in PLUGIN.glob("*.qml"):
+            text = qml.read_text(encoding="utf-8")
+            for m in re.finditer(r"(?m)^\s*onExited: (.*)", text):
+                # a Timer's, not a process's; and beam log's own, which mustn't log itself
+                if "primed = false" in m.group(1) or "never logged itself" in m.group(1):
+                    continue
+                handler = text[m.start():m.start() + 400]
+                with self.subTest(file=qml.name, at=m.start()):
+                    self.assertIn("logFailure(command, code", handler)
+
+    def test_a_line_goes_through_beam_log_on_stdin(self):
+        service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
+        self.assertIn('command: ["beam", "log", "plugin", level, "--stdin"]', service)
+        words = service[service.index("function commandWords"):]
+        self.assertIn("break", words[:words.index("\n  }")])   # stops at the first word that isn't a command's
+
+
 class ManifestTest(unittest.TestCase):
     """What omarchy-plugin-validate checks, for CI where Omarchy isn't installed."""
 

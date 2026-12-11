@@ -133,8 +133,12 @@ def die(msg):
     sys.exit(f"cast: {msg}")
 
 
-def log(*a):
+def log(*a, level=None):
+    """A line in daemon.log (the service's own, with ffmpeg's and the TV's requests), and with a
+    level also in beam's log (beam logs), without files or links."""
     print(time.strftime("%H:%M:%S"), *a, file=sys.stderr, flush=True)
+    if level:
+        tvcommon.log("cast", level, tvcommon.redact_paths(" ".join(str(x) for x in a)))
 
 
 def build_id(files=None):
@@ -467,7 +471,7 @@ def hw_encoder():
                     break
         _hw_cached = found if found is not None else False
         if found:
-            log("hardware encoder:", found[1], found[2] or "")
+            log("hardware encoder:", found[1], found[2] or "", level="INFO")
         return found
 
 
@@ -763,7 +767,7 @@ class CastLink:
         try:
             return self.call(cmd, timeout=timeout, **args)
         except CastError as e:
-            log(f"cast {cmd}: {e}")
+            log(f"cast {cmd}: {e}", level="WARN")
             return None
 
     def close(self):
@@ -1170,7 +1174,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     p.wait()
                 err_thread.join(timeout=1)
                 if DEBUG:
-                    log(f"stream ended: {wrote} bytes sent, {'TV hung up' if aborted else 'ffmpeg exited'} (rc {p.returncode})")
+                    log(f"stream ended: {wrote} bytes sent, {'TV hung up' if aborted else 'ffmpeg exited'} (rc {p.returncode})",
+                        level="INFO")
                 if p.returncode not in (0, None, -9) and last_err[0]:
                     log("ffmpeg:", last_err[0])
                 if complete:
@@ -1178,7 +1183,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # Retry once on CPU if the GPU encoder rejected an exotic pixel format before emitting any output.
             if aborted or complete or wrote > 0 or p.returncode in (0, -9):
                 break
-            log("hardware encode produced no output; falling back to libx264")
+            log("hardware encode produced no output; falling back to libx264", level="WARN")
 
 
 RELAYS_KEPT = 8  # videos the relay still serves (a newer command's, and a few before it)
@@ -1286,6 +1291,12 @@ class Player:
                                          for i in self.items], "index": self.index})
 
     def set_state(self, state, message=""):
+        if state != self.state or state == "error":
+            # The state, the item's kind and where it is in the queue: never its file or link
+            item = self.items[self.index] if 0 <= self.index < len(self.items) else {}
+            where = f" ({item.get('kind') or '?'}, {self.index + 1} of {len(self.items)})" if item else ""
+            tvcommon.log("cast", "WARN" if state == "error" else "INFO",
+                         f"{state}{where}" + (f": {tvcommon.redact_paths(message)}" if state == "error" and message else ""))
         self.state, self.message = state, message
         if state in ("idle", "stopped", "error"):
             self.idle_since = time.time()
@@ -1462,7 +1473,8 @@ class Player:
         self.halt()
         if to and to.get("host") and (to["host"] != self.host or to.get("via", "dlna") != self.via):
             # another TV (or the same one, now over Google Cast): halt() stopped the old one
-            log(f"switching to the TV at {to['host']}" + (" (Google Cast)" if to.get("via") == "chromecast" else ""))
+            log(f"switching to the TV at {to['host']}" + (" (Google Cast)" if to.get("via") == "chromecast" else ""),
+                level="INFO")
             old = self.ctrl
             # Nothing learned about the old TV carries over: its addresses mustn't fetch from us any more.
             self.host, self.tv, self.ctrl, self.my_ip = to["host"], to.get("tv"), None, None
@@ -1786,7 +1798,7 @@ class Player:
         if not self.sent_uhd:
             return False
         self.sent_uhd = False
-        log("the Cast device didn't play it above 1080p; converting it to 1080p")
+        log("the Cast device didn't play it above 1080p; converting it to 1080p", level="INFO")
         item["hd"] = True
         self.halt()  # a newer command, so the old one's leftovers can't interfere
         self.set_state("preparing", "Converting it to 1080p for this Cast device…")
@@ -1945,18 +1957,18 @@ class Player:
                     try:
                         self.poll()
                     except Exception as e:  # noqa: BLE001
-                        log("poll:", repr(e))
+                        log("poll:", repr(e), level="WARN")
                 self.broadcast()
                 if self.state in ("idle", "stopped", "error") and not self.watchers \
                         and time.time() - self.idle_since > 3600:
-                    log("idle for an hour; exiting")
+                    log("idle for an hour; exiting", level="INFO")
                     os._exit(0)
                 if self.state not in ACTIVE and time.time() - self.last_build_check >= BUILD_CHECK:
                     self.last_build_check = time.time()
                     if self.outdated():
                         # Our files were moved, removed or upgraded: the next client starts the new
                         # build (a watcher, like the bar's, reconnects and does that).
-                        log("this install of cast is gone or was upgraded; exiting")
+                        log("this install of cast is gone or was upgraded; exiting", level="INFO")
                         self.cleanup_item_dirs()
                         os._exit(0)
                 continue
@@ -1978,7 +1990,7 @@ class Player:
                             reply["error"] = str(e)
                         reply["done"].set()
                 except Exception as e:  # noqa: BLE001
-                    log(kind, repr(e))
+                    log(kind, repr(e), level="WARN")
                     if kind not in ("_prepared", "_failed", "_call"):
                         b[1]["error"] = str(e)
                         b[1]["done"].set()
@@ -2071,7 +2083,7 @@ def daemon():
     signal.signal(signal.SIGINT, bye)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     threading.Thread(target=ctl.serve_forever, daemon=True).start()
-    log(f"cast daemon on :{PORT}, control {SOCK}")
+    log(f"cast daemon on :{PORT}, control {SOCK}", level="INFO")
     PLAYER.loop()
 
 
@@ -2449,4 +2461,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    tvcommon.run_logged("cast", main)

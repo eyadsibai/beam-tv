@@ -28,12 +28,16 @@ address must be a plain host name or IP address.
 import http.client
 import ipaddress
 import json
+import os
 import re
 import socket
 import sys
 import threading
 import time
 import urllib.parse
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tvcommon  # noqa: E402  (beside this file: the log)
 
 sys.dont_write_bytecode = True
 
@@ -450,4 +454,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(tvcommon.run_logged("speaker", main, sys.argv[1:]))

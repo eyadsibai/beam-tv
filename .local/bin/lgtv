@@ -117,6 +117,7 @@ def debug(msg):
     """A timing line on stderr, with LGTV_DEBUG=1 (to see which step stalls on a real TV)."""
     if os.environ.get("LGTV_DEBUG", "") not in ("", "0"):
         print(f"lgtv debug: {msg}", file=sys.stderr, flush=True)
+    tvcommon.log("lgtv", "DEBUG", msg)   # with BEAM_DEBUG=1 (or beam logs --debug-on)
 
 
 async def open_ws(url, deadline=14.0, what="connect", **kw):
@@ -1520,4 +1521,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    tvcommon.run_logged("lgtv", main)

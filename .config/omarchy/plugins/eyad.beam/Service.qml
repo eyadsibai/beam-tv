@@ -129,6 +129,7 @@ Item {
     running: root.mediaKeys && !root.missingCli && !root.mprisWaiting && root.mprisFailures < 6
     stderr: SplitParser { onRead: function(line) { console.log("eyad.beam: " + line) } }
     onExited: function(code) {
+      if (code !== 0) root.logFailure(command, code, "")
       // 0: another copy already runs it, or it was told to stop. Otherwise try again,
       // waiting longer each time, and give up after 6 failures.
       if (code === 0) return
@@ -201,6 +202,7 @@ Item {
     var parsed
     try { parsed = JSON.parse(text) } catch (e) {
       lastError = strings.t("service.statusUnreadable")
+      log("ERROR", "beam status --json: an answer that isn't JSON (" + e + ")")
       return
     }
     tv = parsed.tv || {}
@@ -319,6 +321,44 @@ Item {
     })
     if (job) job.running = true
   }
+  // ---- beam's log (beam logs) ----
+  // A process the plugin ran failed: the words of its command that are plainly command words
+  // (never a file, a link, a search or anything that went on its stdin), its exit code and
+  // the last line it said on stderr, as a plugin line in beam's log. beam's own commands log
+  // themselves too; this says the bar ran it, and catches what isn't beam.
+  function commandWords(command) {
+    var args = command || [], words = [String(args[0] || "").replace(/^.*\//, "")]
+    for (var i = 1; i < args.length && words.length < 3; i++) {
+      var a = String(args[i])
+      if (a === "-t" || a === "-s") { i++; continue }
+      if (!/^-{0,2}[a-z][a-z0-9-]{0,23}$/.test(a)) break
+      words.push(a)
+    }
+    return words.join(" ")
+  }
+  function logFailure(command, code, stderr) {
+    var lines = String(stderr || "").trim().split("\n")
+    log("WARN", commandWords(command) + ": exit " + code + (lines[lines.length - 1] ? ": " + lines[lines.length - 1] : ""))
+  }
+  // A line in beam's log, through `beam log` (the message on its stdin, never its arguments)
+  function log(level, message) {
+    var job = logJob.createObject(root, { level: level, input: String(message).slice(0, 1000) })
+    if (job) job.running = true
+  }
+  Component {
+    id: logJob
+    Process {
+      property string level: "INFO"
+      property string input: ""
+      property bool began: false
+      command: ["beam", "log", "plugin", level, "--stdin"]
+      stdinEnabled: true
+      onStarted: { began = true; write(input.replace(/[\r\n]+/g, " ") + "\n"); stdinEnabled = false }
+      onExited: destroy()   // never logged itself: a log that can't be written stays quiet
+      onRunningChanged: if (!running && !began) destroy()
+    }
+  }
+
   function cast(path) { if (path) castInput(["play"], [path]) }
   function stopCast() { castCmd(["stop"]) }
   function seekCast(secs) { castCmd(["seek", String(Math.max(0, Math.round(secs)))]) }
@@ -381,6 +421,7 @@ Item {
     command: ["cast", "videos"]
     stdout: StdioCollector { id: videosOut; waitForEnd: true }
     onExited: function(code) {
+      if (code !== 0) root.logFailure(command, code, "")
       if (code !== 0) return
       try {
         var rows = JSON.parse(videosOut.text)
@@ -402,7 +443,7 @@ Item {
     }
     // cast watch ends when the cast service quits (idle for an hour, `cast quit`);
     // keep following it while someone's watching, as the cast window does.
-    onExited: if (root.watchCast) castWatchRestart.restart()
+    onExited: function(code) { if (code !== 0) root.logFailure(command, code, ""); if (root.watchCast) castWatchRestart.restart() }
   }
   Timer { id: castWatchRestart; interval: 2000; onTriggered: castWatch.running = Qt.binding(function() { return root.watchCast }) }
 
@@ -415,7 +456,7 @@ Item {
       property bool began: false
       stdinEnabled: true
       onStarted: { began = true; write(input); stdinEnabled = false }
-      onExited: destroy()
+      onExited: function(code) { if (code !== 0) root.logFailure(command, code, ""); destroy() }
       onRunningChanged: if (!running && !began) destroy()
     }
   }
@@ -432,10 +473,11 @@ Item {
       if (running) exited = false
       // A missing zenity binary never emits onExited.
       else if (!exited) Qt.callLater(function() {
-        if (!browseProcess.exited) root.lastError = strings.t("service.needZenity")
+        if (!browseProcess.exited) { root.lastError = strings.t("service.needZenity"); root.log("WARN", "zenity isn't installed") }
       })
     }
     onExited: function(code) {
+      if (code !== 0) root.logFailure(command, code, "")
       exited = true
       var path = String(browseOut.text || "").trim()
       if (code === 0 && path !== "") root.cast(path)
@@ -458,6 +500,7 @@ Item {
       })
     }
     onExited: function(code) {
+      if (code !== 0) root.logFailure(command, code, "")
       exited = true
       root.missingCli = false
       if (code === 0) root.applyStatus(statusOut.text)
@@ -471,6 +514,7 @@ Item {
     property bool madeReachable: false
     stdout: StdioCollector { id: appsOut; waitForEnd: true }
     onExited: function(code) {
+      if (code !== 0) root.logFailure(command, code, "")
       var again = root._appsForcePending
       root._appsForcePending = false
       // The TV changed while this ran: its buttons are for the old one. Ask for the new one.
@@ -499,6 +543,7 @@ Item {
     stdout: StdioCollector { waitForEnd: true }
     stderr: StdioCollector { id: actionErr; waitForEnd: true }
     onExited: function(code) {
+      if (code !== 0) root.logFailure(command, code, actionErr.text)
       if (code === 0) {
         root.actionStatus = ""
       } else {
@@ -517,6 +562,7 @@ Item {
     id: volumeProcess
     stderr: StdioCollector { id: volumeErr; waitForEnd: true }
     onExited: function(code) {
+      if (code !== 0) root.logFailure(command, code, volumeErr.text)
       if (code !== 0) {
         var lines = String(volumeErr.text || "").trim().split("\n")
         root.lastError = lines[lines.length - 1] || (root.hasSonos ? strings.t("service.speakerNoAnswer").arg(root.speakerBrand) : strings.t("service.tvNoAnswer"))

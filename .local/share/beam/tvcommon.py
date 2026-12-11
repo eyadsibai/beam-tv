@@ -28,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.parse
 import urllib.request
 from xml.sax.saxutils import escape
@@ -1043,6 +1044,7 @@ def parse_youtube_id(s):
     raise ValueError("can't find a YouTube video id in the link")
 
 
+
 # ---------- links and search text on stdin ----------
 #
 # Any program on this computer can read another's command line (ps, /proc/PID/cmdline), and
@@ -1119,6 +1121,218 @@ def redact_links(text):
     return re.sub(r"(?i)\b[a-z][a-z0-9+.-]*://\S+", "the link", text or "")
 
 
+def hide_search(text, query):
+    """`text` (yt-dlp's errors) with links and the search in it replaced, before it's shown
+    or logged."""
+    text = redact_links(text)
+    return text.replace(query, "the search") if query else text
+
+
+# ---------- the log: ~/.local/state/beam/beam.log ----------
+#
+# One log for all of Beam, one line format, written by every part of it:
+#
+#   2026-12-11T15:48:11.120+0300 lgtv ERROR [4242] the TV doesn't answer; is it on?
+#   time                         component level pid message
+#
+# The bash beam writes a line as each command ends (verb, exit code, time, its last error),
+# the Go beam the same (core/internal/shared/beamlog), the tools here through log(), the bar
+# plugin and the Mac app through `beam log`. Levels: ERROR, WARN and INFO always; DEBUG with
+# BEAM_DEBUG=1 or BEAM_LOG_DEBUG=1 in the config (`beam logs --debug-on`). Each line is one
+# write() to a file opened O_APPEND, so lines from programs writing at once don't mix. Past
+# LOG_MAX it moves to beam.log.1 (one kept). `beam logs` reads it.
+#
+# Never in it: links, searches, typed text, anything from stdin, file names, pairing keys,
+# tokens, passwords, MAC addresses. Messages go through log_text (links redacted, one line),
+# the tools' errors never quote what came on stdin, and what may hold a link or a search
+# (yt-dlp's errors) goes through hide_search first. IP addresses and TV names are fine.
+
+LOG_MAX = 1024 * 1024
+LOG_TEXT_MAX = 500           # characters of a message kept
+LEVELS = ("DEBUG", "INFO", "WARN", "ERROR")
+_debug = None
+
+
+def log_path():
+    return state_dir() / "beam.log"
+
+
+def debugging():
+    """Whether DEBUG lines are written: BEAM_DEBUG=1 for one run, BEAM_LOG_DEBUG=1 kept on."""
+    global _debug
+    for name in ("BEAM_DEBUG", "BEAM_LOG_DEBUG"):
+        if os.environ.get(name, "") not in ("", "0"):
+            return True
+    if _debug is None:
+        try:
+            _debug = settings().get("BEAM_LOG_DEBUG", "") not in ("", "0")
+        except Exception:   # a config that can't be read: the tool says so itself
+            _debug = False
+    return _debug
+
+
+MAC_RE = re.compile(r"(?i)\b[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}\b")
+
+
+def log_text(text):
+    """`text` for the log: links and MAC addresses out, on one line, cut short."""
+    text = MAC_RE.sub("the MAC", redact_links(str(text)))
+    text = re.sub(r"[\x00-\x1f\x7f]+", " ", text).strip()
+    return text[:LOG_TEXT_MAX] + ("…" if len(text) > LOG_TEXT_MAX else "")
+
+
+def redact_paths(text):
+    """`text` with file paths in it replaced by "a file": for what may name the videos cast."""
+    return re.sub(r"(?<![\w.:/])(?:~|/)[^\s:'\"]*[/.][^\s:'\"]*", "a file", text or "")
+
+
+def _stamp():
+    now = time.time()
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(now)) + \
+        f".{int(now % 1 * 1000):03d}" + time.strftime("%z", time.localtime(now))
+
+
+def log_write(lines):
+    """Append finished lines to the log, all in one write(), made 0600, moving a full log to
+    beam.log.1 first. Never fails, never prints: a log that can't be written is skipped."""
+    try:
+        path = log_path()
+        if not path.parent.is_dir():
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with contextlib.suppress(OSError):
+            if path.stat().st_size >= LOG_MAX:
+                os.replace(path, path.with_name(path.name + ".1"))
+        data = "".join(line + "\n" for line in lines).encode("utf-8", "replace")
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        try:
+            os.write(fd, data)
+        finally:
+            os.close(fd)
+    except Exception:   # noqa: BLE001 - the log must never break a command
+        pass
+
+
+def log(component, level, message):
+    """One line in the log, from `component` (lgtv, cast, web, ...) at `level`."""
+    if level == "DEBUG" and not debugging():
+        return
+    log_write([f"{_stamp()} {component} {level} [{os.getpid()}] {log_text(message)}"])
+
+
+def log_lines(component, level, text, limit=40):
+    """Each line of `text` (yt-dlp's errors, say) as a line of its own: the last `limit`."""
+    if level == "DEBUG" and not debugging():
+        return
+    stamp, pid = _stamp(), os.getpid()
+    lines = [log_text(line) for line in str(text).splitlines() if line.strip()][-limit:]
+    if lines:
+        log_write([f"{stamp} {component} {level} [{pid}] {line}" for line in lines])
+
+
+_ERRFILE = None   # BEAM_ERRFILE, once run_logged has taken it out of what children inherit
+
+
+def log_error(tool, msg):
+    """A tool's error, as it fails with it. Under beam, which logs the command's line with its
+    last error, it goes to the file beam reads that from (BEAM_ERRFILE); run on its own, the
+    tool logs it."""
+    errfile = _ERRFILE if _ERRFILE is not None else os.environ.get("BEAM_ERRFILE", "")
+    if errfile:
+        try:
+            fd = os.open(errfile, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            try:
+                os.write(fd, (log_text(msg) + "\n").encode("utf-8", "replace"))
+            finally:
+                os.close(fd)
+            log(tool, "DEBUG", f"failed: {msg}")
+            return
+        except OSError:
+            pass
+    log(tool, "ERROR", msg)
+
+
+def log_traceback(tool, exc):
+    """An exception a tool didn't expect: what it was, then its traceback, each line its own."""
+    import traceback
+    lines = []
+    for chunk in traceback.format_exception(type(exc), exc, exc.__traceback__):
+        lines += chunk.rstrip("\n").split("\n")
+    if lines:
+        log(tool, "ERROR", f"crashed: {lines[-1]}")
+        log_lines(tool, "ERROR", "\n".join("  " + line for line in lines[:-1]), limit=60)
+
+
+def run_logged(tool, main, *args):
+    """Run a tool's main, logging how it fails: its error (`sys.exit("tool: why")`, die) and any
+    crash with its traceback, from the main thread or another one."""
+    global _ERRFILE
+    # Only this process reports to beam's line: a daemon it starts (the cast service) outlives it
+    _ERRFILE = os.environ.pop("BEAM_ERRFILE", "")
+
+    def thread_hook(a):
+        if not issubclass(a.exc_type, SystemExit):
+            log_traceback(tool, a.exc_value)
+        default_thread_hook(a)
+    default_thread_hook = threading.excepthook
+    threading.excepthook = thread_hook
+    log(tool, "DEBUG", f"started: {log_args(sys.argv[1:2])}")
+    try:
+        return main(*args)
+    except SystemExit as e:
+        if isinstance(e.code, str):
+            log_error(tool, e.code.removeprefix(f"{tool}: "))
+        raise
+    except KeyboardInterrupt:
+        raise
+    except Exception as e:
+        log_traceback(tool, e)
+        raise
+
+
+def log_args(args):
+    """A command's words for the log: those that are plainly command words; anything else (a
+    file, a link, a search, text) is left out."""
+    return " ".join(a if re.fullmatch(r"-{0,2}[a-z][a-z0-9-]{0,23}", a) else "…" for a in args)
+
+
+def log_bundle(out=None):
+    """The log for a bug report: both files, with IP addresses, host names and the names of your
+    TVs and speakers replaced (by ip1, tv1, ...), in a file only you can read. Its path."""
+    text = ""
+    for p in (log_path().with_name("beam.log.1"), log_path()):
+        with contextlib.suppress(OSError):
+            text += p.read_text(encoding="utf-8", errors="replace")
+    names = {}
+    with contextlib.suppress(Exception):
+        s = settings()
+        for i, t in enumerate(tvs(s).values(), 1):
+            names[t["name"]] = f"tv{i}"
+        for i, n in enumerate(all_speakers(s), 1):
+            names.setdefault(n, f"speaker{i}")
+    ips = {}
+
+    def ip(m):
+        return ips.setdefault(m.group(0), f"ip{len(ips) + 1}")
+    text = re.sub(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", ip, log_text_keep_lines(text))
+    text = re.sub(r"\b[\w-]+\.local\b", "host.local", text)
+    for name, alias in sorted(names.items(), key=lambda kv: -len(kv[0])):
+        text = re.sub(rf"\b{re.escape(name)}\b", alias, text)
+    import platform
+    head = (f"# Beam log bundle, {_stamp()}\n# {platform.system()} {platform.release()}, "
+            f"Python {platform.python_version()}\n# IP addresses, host names and TV and speaker "
+            f"names are replaced; links were never logged.\n")
+    out = pathlib.Path(out or pathlib.Path.home() / f"beam-log-{time.strftime('%Y%m%d-%H%M%S')}.txt")
+    fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(head + text)
+    return out
+
+
+def log_text_keep_lines(text):
+    """log_text for each line of a whole file (an older line may predate a rule)."""
+    return "".join(log_text(line) + "\n" for line in text.splitlines())
+
+
 def print_youtube_search(query, n=15):
     """Search YouTube with yt-dlp; one JSON line per video (id, title, channel, ...). The search
     goes to yt-dlp on stdin, never on its command line: as a quoted word of an options file
@@ -1131,10 +1345,11 @@ def print_youtube_search(query, n=15):
                            timeout=60, check=False)
     except FileNotFoundError:
         raise RuntimeError("YouTube search needs yt-dlp") from None
+    if r.stderr.strip():
+        log_lines("yt-dlp", "DEBUG", hide_search(r.stderr, query))
     if r.returncode != 0:
         # yt-dlp may quote the search ('query "..." page 1'): never shown, as a link isn't
-        why = redact_links((r.stderr.strip().splitlines() or ["yt-dlp failed"])[-1])
-        raise RuntimeError(why.replace(query, "the search") if query else why)
+        raise RuntimeError(hide_search((r.stderr.strip().splitlines() or ["yt-dlp failed"])[-1], query))
     for e in json.loads(r.stdout).get("entries", []):
         if e.get("id"):
             print(json.dumps({"id": e["id"], "title": e.get("title") or "", "channel": e.get("channel") or "",
@@ -1336,6 +1551,8 @@ def _main(argv):
             if name is None:
                 return 1
             print(name)
+        elif cmd == "log-bundle" and len(args) <= 1:
+            print(f"wrote {log_bundle(args[0] if args and args[0] else None)}: look it over, then attach it")
         elif cmd == "slug" and len(args) in (1, 2):
             print(slug(*args))
         else:
@@ -1343,6 +1560,7 @@ def _main(argv):
             return 2
     except (LookupError, ValueError) as e:
         print(f"beam: {str(e).strip(chr(39))}", file=sys.stderr)
+        log_error("beam", str(e).strip(chr(39)))
         return 2
     return 0
 

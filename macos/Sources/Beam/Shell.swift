@@ -70,7 +70,7 @@ enum Shell {
                 do {
                     child = try Child.spawn(tool, args, stdin: inPipe, stdout: out, stderr: err)
                 } catch {
-                    continuation.resume(returning: Result(status: 127, out: "", err: "\(tool): \(error.localizedDescription)"))
+                    continuation.resume(returning: Shell.logged(tool, args, Result(status: 127, out: "", err: "\(tool): \(error.localizedDescription)")))
                     return
                 }
                 if let inPipe, let input { Shell.feed(inPipe, input) }
@@ -95,9 +95,9 @@ enum Shell {
                     child.terminate()
                     let note = "\(([tool] + args.prefix(1)).joined(separator: " ")): timed out after \(Int(timeout))s"
                     let soFar = errBytes.string
-                    continuation.resume(returning: Result(
+                    continuation.resume(returning: Shell.logged(tool, args, Result(
                         status: 124, out: outBytes.string,
-                        err: soFar.isEmpty || soFar.hasSuffix("\n") ? soFar + note : soFar + "\n" + note))
+                        err: soFar.isEmpty || soFar.hasSuffix("\n") ? soFar + note : soFar + "\n" + note)))
                 }
                 DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
                 done.notify(queue: .global()) {
@@ -105,10 +105,18 @@ enum Shell {
                     // The pipes are ours until both have ended.
                     withExtendedLifetime((out, err)) {}
                     guard decided.claim() else { return }
-                    continuation.resume(returning: Result(status: child.status ?? 0, out: outBytes.string, err: errBytes.string))
+                    continuation.resume(returning: Shell.logged(
+                        tool, args, Result(status: child.status ?? 0, out: outBytes.string, err: errBytes.string)))
                 }
             }
         }
+    }
+
+    /// A failed command in beam's log: its command words only (never a file, a link, a
+    /// search, nor what went on its stdin), its exit code and the last line of its stderr.
+    static func logged(_ tool: String, _ args: [String], _ r: Result) -> Result {
+        if !r.ok { BeamLog.write("mac", "WARN", "\(BeamLog.words(tool, args)): exit \(r.status): \(r.reason)") }
+        return r
     }
 
     /// Starts a command and forgets it. After `timeout` seconds, if it is still
@@ -476,4 +484,64 @@ extension Dictionary where Key == String, Value == Any {
     }
     func obj(_ key: String) -> [String: Any] { (self[key] as? [String: Any]) ?? [:] }
     func list(_ key: String) -> [[String: Any]] { (self[key] as? [[String: Any]]) ?? [] }
+}
+
+/// Beam's log, ~/.local/state/beam/beam.log (or under $XDG_STATE_HOME), which every part of
+/// Beam writes in one format, read with `beam logs`. The Mac app writes its own lines
+/// ("mac"): commands that failed, and its own errors. Each line is one write to the file
+/// opened for appending, so lines from programs writing at once don't mix.
+enum BeamLog {
+    static let maxSize = 1024 * 1024
+
+    static var path: String {
+        let env = ProcessInfo.processInfo.environment
+        let base = env["XDG_STATE_HOME"].flatMap { $0.isEmpty ? nil : $0 }
+            ?? (NSHomeDirectory() as NSString).appendingPathComponent(".local/state")
+        return (base as NSString).appendingPathComponent("beam/beam.log")
+    }
+
+    /// The words of a command for the log: the tool, then those that are plainly command words
+    static func words(_ tool: String, _ args: [String]) -> String {
+        var out = [(tool as NSString).lastPathComponent]
+        var skip = false
+        for a in args {
+            if skip { skip = false; continue }
+            if a == "-t" || a == "-s" { skip = true; continue }
+            guard out.count < 3, a.range(of: #"^-{0,2}[a-z][a-z0-9-]{0,23}$"#, options: .regularExpression) != nil else { break }
+            out.append(a)
+        }
+        return out.joined(separator: " ")
+    }
+
+    /// `text` for the log: links redacted, on one line, cut short (tvcommon.log_text)
+    static func text(_ text: String) -> String {
+        var t = text.replacingOccurrences(of: #"(?i)\b[a-z][a-z0-9+.-]*://\S+"#, with: "the link", options: .regularExpression)
+        t = t.replacingOccurrences(of: #"(?i)\b[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}\b"#, with: "the MAC", options: .regularExpression)
+        t = t.replacingOccurrences(of: #"[\x00-\x1f\x7f]+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        return t.count > 500 ? String(t.prefix(500)) + "…" : t
+    }
+
+    private static let lock = NSLock()
+
+    static func write(_ component: String, _ level: String, _ message: String) {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSSZ"
+        let line = "\(f.string(from: Date())) \(component) \(level) [\(getpid())] \(text(message))\n"
+        lock.lock()
+        defer { lock.unlock() }
+        let p = path
+        let dir = (p as NSString).deletingLastPathComponent
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        if let size = (try? FileManager.default.attributesOfItem(atPath: p))?[.size] as? Int, size >= maxSize {
+            _ = rename(p, p + ".1")
+        }
+        let fd = open(p, O_WRONLY | O_APPEND | O_CREAT, 0o600)
+        guard fd >= 0 else { return }
+        defer { close(fd) }
+        let data = Array(line.utf8)
+        _ = data.withUnsafeBufferPointer { Darwin.write(fd, $0.baseAddress, $0.count) }
+    }
 }

@@ -71,7 +71,12 @@ CLOSE_HOME=()
 [[ $TV_TOOL == lgtv ]] && CLOSE_HOME=(--home)
 STREAM_APP="Desktop"   # the one app tv-screen gives Sunshine, which Moonlight opens by itself
 
-die() { echo "tv-screen: $*" >&2; exit 1; }
+die() {
+  echo "tv-screen: $*" >&2
+  # Under beam, the reason goes on its command's line in beam's log (beam logs)
+  if [[ -n ${BEAM_ERRFILE:-} ]]; then printf '%s\n' "$*" 2>/dev/null >"$BEAM_ERRFILE" || true; fi
+  exit 1
+}
 # The runtime folder holds what `off` acts on (the output to remove, the sink and TV app to
 # go back to), so it must be this user's alone. Without XDG_RUNTIME_DIR it's under /tmp,
 # where another user could have made it first: refuse a link, someone else's folder, or

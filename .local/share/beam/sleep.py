@@ -327,4 +327,4 @@ def _main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(_main(sys.argv[1:]))
+    sys.exit(tvcommon.run_logged("sleep", _main, sys.argv[1:]))

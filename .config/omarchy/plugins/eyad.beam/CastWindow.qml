@@ -172,7 +172,7 @@ FloatingWindow {
         try { win.cs = JSON.parse(line) } catch (e) {}
       }
     }
-    onExited: if (win.visible) restartWatch.restart()
+    onExited: function(code) { if (code !== 0) win.svc.logFailure(command, code, ""); if (win.visible) restartWatch.restart() }
   }
   Timer { id: restartWatch; interval: 2000; onTriggered: if (win.visible) watchProc.running = true }
 
@@ -197,6 +197,7 @@ FloatingWindow {
     command: ["cast", "videos"]
     stdout: StdioCollector { id: videosOut; waitForEnd: true }
     onExited: function(code) {
+      if (code !== 0) win.svc.logFailure(command, code, "")
       if (code !== 0) return
       try {
         var rows = JSON.parse(videosOut.text)
@@ -213,6 +214,7 @@ FloatingWindow {
     command: ["beam", "library", "list", "--json"]
     stdout: StdioCollector { id: librariesOut; waitForEnd: true }
     onExited: function(code) {
+      if (code !== 0) win.svc.logFailure(command, code, "")
       var rows = []
       try { if (code === 0) rows = JSON.parse(librariesOut.text) } catch (e) {}
       win.libraries = Array.isArray(rows) ? rows : []
@@ -231,6 +233,7 @@ FloatingWindow {
     stdout: StdioCollector { id: libOut; waitForEnd: true }
     stderr: StdioCollector { id: libErr; waitForEnd: true }
     onExited: function(code) {
+      if (code !== 0) win.svc.logFailure(command, code, libErr.text)
       if (win.libPending) { win.libPending = false; win.loadLibrary(); return }
       win.libBusy = false
       if (win.libAskedFor !== win.source) return  // the answer for a source no longer shown

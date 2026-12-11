@@ -1,6 +1,8 @@
 # Troubleshooting
 
-Start with `beam doctor`: it checks everything once, without touching the TV, and prints the fix for anything wrong.
+Start with `beam doctor`: it checks everything once, without touching the TV, and prints the fix for anything wrong, the log's path and its last errors.
+
+When something failed in the bar, a remote, `beam web` or an AI app and its message is gone, `beam logs` shows what happened: every command, how it ended and why it failed. `BEAM_DEBUG=1 beam ...` (one command) or `beam logs --debug-on` (kept until `--debug-off`) adds detail, such as yt-dlp's errors. For a bug report, `beam logs --bundle` writes the log to a file with your addresses and TV names taken out; look it over and attach it. More in [the log](using-beam.md#the-log).
 
 | Problem | Try |
 |---|---|

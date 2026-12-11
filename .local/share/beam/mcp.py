@@ -24,6 +24,9 @@ import subprocess
 import sys
 import threading
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tvcommon  # noqa: E402  (beside this file: its log)
+
 SERVER_INFO = {"name": "beam", "title": "Beam", "version": "1.0.0"}
 MODERN = ["2026-07-28"]                                         # per-request _meta
 LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]  # initialize handshake
@@ -48,7 +51,7 @@ INSTRUCTIONS = (
 # beam's own commands: a scene can't be called one of these (beam would run the command).
 BUILTINS = {"setup", "discover", "tvs", "speakers", "use", "link", "forget", "status", "tv", "sonos",
             "vol", "volume", "mute", "unmute", "apps", "cast", "seek", "videos", "gui", "screen", "headless",
-            "devmode", "wait-tv", "firewall", "scenes", "mpris", "menu", "web", "mcp", "doctor", "help"}
+            "devmode", "wait-tv", "firewall", "scenes", "mpris", "menu", "web", "mcp", "doctor", "logs", "log", "help"}
 # Remote keys every kind of TV takes (each tool maps them to its own names). No POWER:
 # turning a TV off goes through power_off, which clients confirm.
 KEYS = ["UP", "DOWN", "LEFT", "RIGHT", "ENTER", "BACK", "HOME", "EXIT", "MENU", "INFO",
@@ -65,6 +68,7 @@ YT_URL = re.compile(r"^https://([a-z]+\.)?(youtube\.com|youtu\.be)/[^\s]+$", re.
 
 def log(*parts):
     print("beam mcp:", *parts, file=sys.stderr, flush=True)
+    tvcommon.log("mcp", "WARN", " ".join(str(p) for p in parts))
 
 
 # ---------- the tools ----------
@@ -498,6 +502,7 @@ class Server:
             return self.reply(mid, error=e)
         except Exception as e:   # never crash on one request
             log(f"error in {method}: {e!r}")
+            tvcommon.log_traceback("mcp", e)
             return self.reply(mid, error=RpcError(INTERNAL, "Internal error"))
         self.reply(mid, self.finish(result, modern))
 
@@ -593,6 +598,7 @@ class Server:
             r = Result(f"{name}: {e}", error=True)
         except Exception as e:
             log(f"error in {name}: {e!r}")
+            tvcommon.log_traceback("mcp", e)
             r = Result(f"{name}: internal error", error=True)
         # The call stays in flight until its reply is written, so serve() can't return (and the
         # process exit) between the two.
@@ -655,4 +661,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    tvcommon.run_logged("mcp", main)

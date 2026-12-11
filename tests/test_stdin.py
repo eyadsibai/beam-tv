@@ -1048,7 +1048,7 @@ class FrontEndTests(unittest.TestCase):
         self.assertLess(body.index("/[\\r\\n]/.test(t)"), body.index("createObject"))
         job = service[service.index("id: stdinJob"):]
         job = job[:job.index("\n  }")]
-        self.assertIn("onExited: destroy()", job)
+        self.assertRegex(job, r"onExited: (function\(code\) \{ .*; )?destroy\(\)")
         self.assertIn("onRunningChanged: if (!running && !began) destroy()", job)  # cast missing: no exited
 
 
