@@ -34,8 +34,12 @@ USER, PASSWORD, PIN = "eve", "s3cr3t-Pa55word", "7294"
 
 def no_host(text):
     """`text` without this computer's name, which pairing prints: a CI runner's random
-    name can hold the PIN's digits (one did: ...A60A7A729420)."""
-    return text.replace(screensetup.this_computer(), "<this computer>")
+    name can hold the PIN's digits (one did: ...A60A7A729420). An empty name changes
+    nothing, so it can't switch the check off."""
+    name = screensetup.this_computer()
+    return text.replace(name, "<this computer>") if name else text
+
+
 OPENSSL = shutil.which("openssl")
 
 
