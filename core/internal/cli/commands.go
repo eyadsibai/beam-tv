@@ -213,11 +213,15 @@ func (c *command) mute(ctx context.Context, on bool) int {
 	}
 	err := s.Mute(ctx, on)
 	s.Close()
+	name := "mute"
+	if !on {
+		name = "unmute"
+	}
+	if errors.Is(err, lg.ErrUnconfirmed) { // sent: say so, as lgtv does, and exit 0
+		fmt.Fprintf(c.stderr, "%s: %s %v\n", tool, name, err)
+		return 0
+	}
 	if err != nil {
-		name := "mute"
-		if !on {
-			name = "unmute"
-		}
 		c.failed(name, err)
 		return 1
 	}

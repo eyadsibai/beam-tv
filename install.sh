@@ -253,7 +253,7 @@ if command -v omarchy-restart-shell >/dev/null 2>&1; then
   omarchy-restart-shell
 fi
 echo "Installed Beam into $HOME"
-if command -v omarchy >/dev/null 2>&1 && ! omarchy plugin list --json 2>/dev/null | jq -e 'any(.[]; .id == "eyad.beam" and .state == "enabled")' >/dev/null 2>&1; then
+if command -v omarchy >/dev/null 2>&1 && ! omarchy plugin list --json 2>/dev/null | jq -e 'any(.[]; .id == "eyad.beam" and (.enabled == true or .state == "enabled"))' >/dev/null 2>&1; then
   echo "Put the remote on the bar: omarchy plugin enable eyad.beam"
 fi
 (( dev )) || echo "After a git pull, run ./install.sh again to update the bar plugin."

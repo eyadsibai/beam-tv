@@ -178,10 +178,10 @@ Homebrew brings the packages Beam needs, and `brew upgrade` keeps both current. 
 
 ```sh
 yay -S beam-tv-bin                          # or paru -S beam-tv-bin
-beam setup
-# on Omarchy, the bar widget:
-omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable
+beam setup                                  # on Omarchy, it offers to add the bar widget
 ```
+
+On Omarchy, Beam and its bar widget can come in either order. Install Beam first and `beam setup` offers to put the widget on the bar (it asks first). Or add the widget first, with `omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable`: until Beam is there, its panel shows **Install Beam**, which runs `yay -S --needed beam-tv-bin` in a terminal (or `paru`, or Nix or Homebrew off Arch).
 
 There are two packages; pick one:
 

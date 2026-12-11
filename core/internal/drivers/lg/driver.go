@@ -12,6 +12,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
 func init() { device.Register("lg", New) }
@@ -204,7 +205,13 @@ func (s *session) Power(ctx context.Context, on bool) error {
 // Volume is the TV's volume and whether it's muted, from getVolume's answer (newer
 // firmware puts it in volumeStatus).
 func (s *session) Volume(ctx context.Context) (device.Volume, error) {
-	v, err := s.call("ssap://audio/getVolume", nil)
+	return s.volume(15 * time.Second)
+}
+
+// volume is Volume, waiting up to wait for the answer.
+func (s *session) volume(wait time.Duration) (device.Volume, error) {
+	v, err := s.tv.callWait("ssap://audio/getVolume", nil, wait)
+	err = typed(err)
 	if err != nil {
 		return device.Volume{}, err
 	}
@@ -243,10 +250,67 @@ func (s *session) SetVolume(ctx context.Context, c device.VolumeChange) error {
 	return err
 }
 
-// Mute mutes or unmutes.
+// muteConfirm is how long Mute waits for the TV to say it took the change; lockWait how
+// long it waits its turn before going ahead anyway.
+var muteConfirm, lockWait = 3 * time.Second, 10 * time.Second
+
+// ErrUnconfirmed is Mute's answer when it sent the change but the TV didn't report it in
+// time (or couldn't be asked): the request was taken, so beam says so and exits 0.
+var ErrUnconfirmed = errors.New("sent; the TV hasn't confirmed it yet")
+
+// Mute mutes or unmutes. A TV answers setMute before it has taken the change, so a mute
+// and an unmute straight after it could land in the wrong order and leave it muted
+// (#132). So Mute sends it once (a second ask could land after the next command) and
+// reads the state back, each read up to a second, until the TV reports the change or
+// muteConfirm is up; and takes turns with other beam and lgtv processes (lg-<host>.lock,
+// the Python lgtv's too), where the last one asked wins: one that finds a later request
+// (lg-<host>.want) when its turn comes leaves the TV to it.
 func (s *session) Mute(ctx context.Context, on bool) error {
-	_, err := s.call("ssap://audio/setMute", map[string]any{"mute": on})
-	return err
+	what := "unmute"
+	if on {
+		what = "mute"
+	}
+	want := "lg-" + s.tv.host + ".want"
+	n := config.Want(want, what)
+	wait, cancel := context.WithTimeout(ctx, lockWait)
+	unlock, err := config.LockState(wait, "lg-"+s.tv.host+".lock")
+	cancel()
+	if err != nil {
+		debug(fmt.Sprintf("couldn't lock lg-%s.lock: %v", s.tv.host, err))
+	} else {
+		defer unlock()
+	}
+	if config.AskedSince(want, n) {
+		return nil
+	}
+	if _, err := s.call("ssap://audio/setMute", map[string]any{"mute": on}); err != nil {
+		return err
+	}
+	// Sent: while this was the last one asked, the TV ends as it said, so a command that
+	// waited before it leaves the TV be, even once this one has gone
+	config.Settled(want, n)
+	end := time.Now().Add(muteConfirm)
+	for {
+		left := time.Until(end)
+		if left <= 0 {
+			return ErrUnconfirmed
+		}
+		v, err := s.volume(min(time.Second, left))
+		if err != nil {
+			debug(fmt.Sprintf("reading the mute back: %v", err))
+			return ErrUnconfirmed // refused, no answer, the connection gone: no way to tell
+		}
+		if v.Muted == on {
+			return nil
+		}
+		t := time.NewTimer(min(100*time.Millisecond, time.Until(end)))
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return ErrUnconfirmed
+		case <-t.C:
+		}
+	}
 }
 
 // Key presses a remote key on the pointer socket. The name goes to webOS as it is

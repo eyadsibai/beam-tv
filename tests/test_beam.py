@@ -214,8 +214,11 @@ spec = importlib.util.spec_from_loader("lgtv", SourceFileLoader("lgtv", sys.argv
 lgtv = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(lgtv)
 class TV:
+    host, muted = "192.0.2.1", False
     async def call(self, uri, payload=None):
-        return {"volume": 7, "muteStatus": False, "appId": "com.webos.app.home"}
+        if uri.endswith("setMute"):
+            self.muted = payload["mute"]
+        return {"volume": 7, "muteStatus": self.muted, "appId": "com.webos.app.home"}
 with contextlib.redirect_stdout(io.StringIO()):
     for cmd, args in (("vol", []), ("vol", ["up"]), ("mute", []), ("foreground", []), ("status", [])):
         asyncio.run(lgtv.COMMANDS[cmd](TV(), args))
@@ -231,6 +234,16 @@ print(before, bool(tried) or "PIL" in sys.modules)
                            timeout=60, check=False)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.split(), ["False", "True"])
+
+    def test_the_want_file_as_go_reads_it(self):
+        # lg-<host>.want: "<n> <pid> <what>", or "<n> <what>" before it had the pid
+        for text, want in (("7 1234 mute\n", (7, 1234)), ("7 mute\n", (7, 0)), ("", (0, 0)),
+                           ("² 5 mute", (0, 5)), ("٣ mute", (0, 0)), ("-4 9 unmute", (0, 9)),
+                           ("+5 x mute", (5, 0)), ("99999999999999999999 1 mute", (0, 1)), ("junk", (0, 0))):
+            with self.subTest(text=text):
+                self.assertEqual(lgtv_mod.wanted(text), want)
+        self.assertTrue(lgtv_mod.alive(os.getpid()))
+        self.assertFalse(lgtv_mod.alive(2**40))
 
     def test_pictures_dir(self):
         with mock.patch.dict(os.environ, {"XDG_PICTURES_DIR": "/srv/pics"}):
@@ -2397,6 +2410,81 @@ class ExampleTests(unittest.TestCase):
                 line = line.split("#", 1)[0].strip()
                 if line:
                     self.assertIn(line.split()[0], commands, f"{scene.name}:{n}: {line!r}")
+
+
+class OfferBarWidgetTests(unittest.TestCase):
+    """beam setup on Omarchy, with Beam installed before its bar widget: it offers the
+    widget, only in a terminal and only on a yes. A fake omarchy records what it's asked."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = pathlib.Path(self.tmp.name)
+        self.fake, self.log, self.list = root / "bin", root / "calls", root / "plugins.json"
+        self.fake.mkdir()
+        (self.fake / "omarchy").write_text(
+            f'#!/bin/sh\necho "omarchy $*" >>"{self.log}"\n'
+            f'[ "$1 $2" = "plugin list" ] && cat "{self.list}"\nexit 0\n')
+        (self.fake / "omarchy").chmod(0o755)
+        self.env = {"PATH": f"{self.fake}{os.pathsep}{os.environ['PATH']}", "HOME": str(root),
+                    "XDG_CONFIG_HOME": str(root / "config"), "XDG_STATE_HOME": str(root / "state"),
+                    "XDG_DATA_HOME": str(root / "data"), "XDG_CACHE_HOME": str(root / "cache"),
+                    "XDG_RUNTIME_DIR": str(root / "run")}
+        beam = (BIN_DIR / "beam").read_text()
+        self.script = "\n".join(re.search(rf"^{name}\(\) {{.*?^}}\n", beam, re.M | re.S).group(0)
+                                for name in ("ask", "offer_bar_widget"))
+        # under beam's own shell options, so an unset variable or a failed pipe would show
+        self.script = ("set -euo pipefail\n" + re.search(r"^PLUGIN_REPO=.*\n", beam, re.M).group(0)
+                       + self.script + "offer_bar_widget\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def offer(self, plugins, answer=None, stdout_tty=True):
+        """What omarchy was asked, with stdin (and stdout, unless stdout_tty is false) a
+        terminal answering `answer` (None: no terminal at all)."""
+        self.list.write_text(json.dumps(plugins))
+        self.log.unlink(missing_ok=True)
+        if answer is None:
+            subprocess.run(["bash", "-c", self.script], env=self.env, stdin=subprocess.DEVNULL,
+                           capture_output=True, timeout=30, check=True)
+        else:
+            import pty
+            main, sub = pty.openpty()
+            try:
+                os.write(main, answer.encode() + b"\n")
+                subprocess.run(["bash", "-c", self.script], env=self.env, stdin=sub,
+                               stdout=sub if stdout_tty else subprocess.PIPE, stderr=subprocess.PIPE,
+                               timeout=30, check=True)
+            finally:
+                os.close(main)
+                os.close(sub)
+        return self.log.read_text().splitlines() if self.log.exists() else []
+
+    def test_on_a_yes_it_adds_the_widget(self):
+        self.assertEqual(self.offer([{"id": "other.thing", "enabled": True}], "y"),
+                         ["omarchy plugin list --json",
+                          "omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable"])
+        self.assertEqual(self.offer([{"id": "eyad.beam", "enabled": False}], ""),   # Enter takes the yes
+                         ["omarchy plugin list --json", "omarchy plugin enable eyad.beam"])
+
+    def test_without_a_yes_the_bar_is_left_alone(self):
+        for plugins in ([], [{"id": "eyad.beam", "enabled": False}]):
+            with self.subTest(plugins=plugins):
+                self.assertEqual(self.offer(plugins, "n"), ["omarchy plugin list --json"])
+                self.assertEqual(self.offer(plugins), [])   # no terminal: it doesn't even ask
+                self.assertEqual(self.offer(plugins, "y", stdout_tty=False), [])   # nor half a terminal
+
+    def test_beam_setup_offers_it(self):
+        beam = (BIN_DIR / "beam").read_text()
+        setup = re.search(r"^cmd_setup\(\) \{.*?^\}\n", beam, re.M | re.S).group(0)
+        self.assertRegex(setup, r"\n  offer_bar_widget\n")
+
+    def test_nothing_to_offer_when_the_widget_is_on(self):
+        self.assertEqual(self.offer([{"id": "eyad.beam", "enabled": True}], "y"), ["omarchy plugin list --json"])
+
+    def test_no_omarchy_shell_to_ask(self):
+        (self.fake / "omarchy").write_text(f'#!/bin/sh\necho "omarchy $*" >>"{self.log}"\nexit 1\n')
+        self.assertEqual(self.offer([], "y"), ["omarchy plugin list --json"])
 
 
 class BeamUseTests(unittest.TestCase):

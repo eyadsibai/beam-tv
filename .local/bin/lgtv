@@ -554,8 +554,140 @@ async def cmd_vol(tv, args):
         die("usage: lgtv vol [N|up|down]")
 
 
+MUTE_CONFIRM = 3.0  # how long mute and unmute wait for the TV to say it took the change
+LOCK_WAIT = 10.0    # how long a command waits its turn before going ahead anyway
+
+
+@contextlib.contextmanager
+def tv_locked(host):
+    """Hold lg-<host>.lock (the Go beam takes the same one) while mute or unmute runs, so
+    two at once take turns. After LOCK_WAIT, or without the lock, it goes ahead unlocked."""
+    lock = None
+    try:
+        d = tvcommon.state_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        lock = open(d / f"lg-{host}.lock", "a")
+        end = time.monotonic() + LOCK_WAIT
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= end:
+                    raise
+                time.sleep(0.02)
+    except OSError as e:
+        debug(f"couldn't lock lg-{host}.lock: {e}")
+    with lock or contextlib.nullcontext():
+        yield
+
+
+def want_file(host):
+    return tvcommon.state_dir() / f"lg-{host}.want"
+
+
+def want(host, what):
+    """Note what this command wants in lg-<host>.want ("<n> <pid> <what>", n one more than
+    the last), and return n: of the commands waiting for the TV's lock, the one that asked
+    last decides (the Go beam keeps the same file). 0 when it can't be noted."""
+    try:
+        want_file(host).parent.mkdir(parents=True, exist_ok=True)
+        with open(want_file(host), "a+") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            f.seek(0)
+            n = wanted(f.read())[0] + 1
+            f.seek(0)
+            f.truncate()
+            f.write(f"{n} {os.getpid()} {what}\n")
+            f.flush()
+            return n
+    except OSError as e:
+        debug(f"couldn't note the request in {want_file(host)}: {e}")
+        return 0
+
+
+def settled(host, n):
+    """Mark request n, when it's still the last one asked, as sent: its pid goes (0), so the
+    commands that asked before it skip theirs even after it has exited."""
+    try:
+        with open(want_file(host), "r+") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            fields = f.read().split()
+            if n > 0 and wanted(" ".join(fields))[0] == n and len(fields) >= 3:
+                f.seek(0)
+                f.truncate()
+                f.write(f"{n} 0 {fields[2]}\n")
+    except OSError as e:
+        debug(f"couldn't mark the request sent in {want_file(host)}: {e}")
+
+
+def wanted(text):
+    """lg-<host>.want's number and pid: (0, 0) for what isn't one, a pid of 0 when it has
+    none (the "<n> <what>" of before). As the Go beam reads it."""
+    fields = text.split()
+
+    def number(s):
+        n = int(s) if re.fullmatch(r"[+-]?[0-9]+", s) else -1
+        return n if 0 <= n < 2**63 else 0
+
+    if not fields:
+        return 0, 0
+    return number(fields[0]), number(fields[1]) if len(fields) >= 3 else 0
+
+
+def alive(pid):
+    """Whether process pid is still there (one of another user's counts: EPERM)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except (OSError, OverflowError):
+        return False
+    return True
+
+
+def asked_since(host, n):
+    """Whether a command asked after the one that noted n, and is still there to do it (a
+    later mute or unmute wins; one killed while it waited doesn't)."""
+    try:
+        with open(want_file(host)) as f:
+            fcntl.flock(f, fcntl.LOCK_SH)
+            last, pid = wanted(f.read())
+    except OSError:
+        return False
+    return n > 0 and last > n and (pid == 0 or alive(pid))   # 0: sent, or no pid noted
+
+
 async def cmd_mute(tv, args, on=True):
-    await tv.call("ssap://audio/setMute", {"mute": on})
+    """A TV answers setMute before it has taken the change, so a mute and an unmute straight
+    after it could land in the wrong order and leave it muted (#132). So this sends it once
+    and reads the state back (a second ask could land after the next command) until the TV
+    reports the change, for up to MUTE_CONFIRM seconds, each read up to a second; and takes
+    turns with other lgtv and beam processes, where the last one asked wins: one that finds
+    a later request when its turn comes leaves the TV to it. Unconfirmed, it says so, and
+    exits 0: the request was taken."""
+    n = want(tv.host, "mute" if on else "unmute")
+    with tv_locked(tv.host):
+        if asked_since(tv.host, n):
+            return
+        await tv.call("ssap://audio/setMute", {"mute": on})
+        # Sent: while this was the last one asked, the TV ends as it said, so a command
+        # that waited before it leaves the TV be, even once this one has gone
+        settled(tv.host, n)
+        end = time.monotonic() + MUTE_CONFIRM
+        while (left := end - time.monotonic()) > 0:
+            try:
+                v = await asyncio.wait_for(tv.call("ssap://audio/getVolume"), min(1.0, left))
+            except Exception as e:  # refused, no answer, the connection gone: no way to tell
+                debug(f"reading the mute back: {e!r}")
+                break
+            st = v.get("volumeStatus", v)
+            if bool(st.get("muteStatus", st.get("muted", False))) == on:
+                return
+            await asyncio.sleep(min(0.1, max(0.0, end - time.monotonic())))
+        print(f"lgtv: {'mute' if on else 'unmute'} sent; the TV hasn't confirmed it yet", file=sys.stderr)
 
 
 async def cmd_off(tv, args):
