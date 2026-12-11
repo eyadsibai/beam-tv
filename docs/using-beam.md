@@ -222,6 +222,21 @@ When the TV can play the file as it is, it fetches it from the server itself, so
 - `beam -t bedroom web` keeps the page on one TV; otherwise it follows the current TV and can switch.
 - Typing and YouTube search need an LG or Android TV. A TV over HDMI-CEC gets the D-pad, power, volume and play/pause, without the app buttons.
 
+### From the browser
+
+The **Send to TV** extension, for Firefox and Chrome (and Edge, Brave and other Chromium browsers), sends the page you're on to the TV in a click: a YouTube video, any site yt-dlp plays, or a plain video file. Its button picks the TV and plays now or adds to the queue, and on a YouTube video it can start where you are. Right-click a link or a video for **Send to TV** or **Add to the TV's queue**.
+
+It goes through `beam web`, so that must be running, on this computer or another one on the Wi-Fi:
+
+1. Load the extension from the repo's [`extension`](../extension/README.md) folder (it isn't in the add-on stores yet): in Chrome, `chrome://extensions`, **Developer mode**, **Load unpacked**; in Firefox, `about:debugging`, **Load Temporary Add-on**, `extension/manifest.json`.
+2. Run `beam web` and paste the link it prints into the extension's options page. It checks the link and lists your TVs.
+
+When `beam web` isn't running, the extension says so (*start it with `beam web`*); after `beam web --new-token` it says the pairing was rejected, and you paste the new link. The key stays in the browser's extension storage and goes only to the `beam web` you paired, in a header; the page's link goes in the request's body, and `beam web` hands it to `cast` on stdin, never on a command line. The extension asks for no access to your sites: only to the tab you click it on, when you click.
+
+**The bookmarklet**, for a browser without the extension: after pairing, the options page shows a **Send to TV** link to drag to the bookmarks bar. Clicking it opens a small window from `beam web` with the page and the same choices. It carries no key: open `beam web`'s link once in that browser, which signs it in as it does a phone.
+
+Scripts can use the same endpoint, `POST /cast` with the key in the `X-Beam-Token` header and a JSON body `{"url": ..., "mode": "now"|"queue", "tv": NAME, "start": SECONDS}`; [the extension's README](../extension/README.md#the-api-it-uses) has the details. A YouTube link's own `t=` (`t=90`, `t=1m30s`) also works with `beam cast`: the video starts there.
+
 ### From an AI agent
 
 Beam comes with an [agent skill](../skills/beam/SKILL.md), so you can ask an AI agent instead of typing: *"put the movie scene on"*, *"bedroom TV to 15"*, *"find the new Veritasium video and play it on the living room TV"*. The skill teaches the agent Beam's commands, how to find your TVs, speakers and scenes, and which commands to ask you about first (forgetting a TV, the firewall, the wireless screen). It doesn't give the agent anything new: it runs the same `beam` commands you would, on your machine.
@@ -291,6 +306,7 @@ claude mcp add beam -- beam mcp
 | Scenes | `beam movie` runs `~/.config/beam/scenes/movie`; `beam scenes` lists them |
 | Media keys | `beam mpris` puts the TV in your desktop's media keys and player widget (Linux) |
 | Phones | `beam web` serves a remote page to phones and tablets on your Wi-Fi ([more](#from-your-phone)) |
+| Browsers | The Send to TV extension and bookmarklet send the page you're on to the TV through `beam web` ([more](#from-the-browser)) |
 | AI agents | Ask Claude Code or another agent to do any of this; [the skill](#from-an-ai-agent) teaches it the commands, and `beam mcp` serves them to MCP apps such as Claude Desktop and Cursor |
 | Windows | The [Omarchy bar widget](omarchy-and-mac.md#on-the-omarchy-bar) with a floating remote and caster, in English and Arabic, and the [Mac menu-bar app](omarchy-and-mac.md#on-a-mac-the-menu-bar-app) |
 

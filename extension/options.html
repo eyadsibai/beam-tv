@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Send to TV: options</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { padding: 24px; }
+  main { max-width: 620px; margin: 0 auto; display: grid; gap: 22px; }
+  section { display: grid; gap: 10px; background: var(--deep); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .buttons { display: flex; gap: 8px; }
+  a.bookmarklet { display: inline-block; padding: 6px 12px; border: 1px dashed var(--lilac); border-radius: 10px; text-decoration: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Send to TV</h1>
+
+  <section>
+    <h2>Pair with beam web</h2>
+    <p>On the computer that runs Beam, run <code>beam web</code> and paste the link it prints here
+      (it looks like <code>http://192.168.1.20:8770/?t=…</code>). Or paste its address and, below it, the key
+      (the part after <code>?t=</code>, also in <code>~/.local/state/beam/web-token</code>).</p>
+    <label for="link">Link or address</label>
+    <input type="text" id="link" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.20:8770/?t=...">
+    <label for="key">Key (if the link above doesn't have it)</label>
+    <input type="password" id="key" autocomplete="off" spellcheck="false">
+    <div class="buttons">
+      <button class="go" id="pair">Pair</button>
+      <button id="forget" hidden>Forget</button>
+    </div>
+    <div class="msg" id="pairMsg" role="status"></div>
+    <p class="hint">The key stays in this browser's extension storage and goes only to that address.
+      <code>beam web --new-token</code> signs this browser out; pair again with the new link.</p>
+  </section>
+
+  <section>
+    <h2>The toolbar button</h2>
+    <label><input type="checkbox" id="oneClick"> Send as soon as I click it (to the TV and the way I chose last)</label>
+  </section>
+
+  <section id="bookmarkletBox" hidden>
+    <h2>The bookmarklet</h2>
+    <p>For a browser without this extension (or a phone's browser): drag this to the bookmarks bar, or copy the text
+      below into a new bookmark's address. Clicking it opens a small window from beam web where you choose
+      to play the page now or add it to the queue.</p>
+    <p><a class="bookmarklet" id="bookmarklet" href="#">Send to TV</a></p>
+    <textarea id="bookmarkletText" rows="4" readonly></textarea>
+    <p class="hint">It carries only the address, not the key: open beam web's link once in the browser you use it in,
+      so beam web knows that browser.</p>
+  </section>
+</main>
+<script type="module" src="options.js"></script>
+</body>
+</html>

@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "Beam: Send to TV",
+  "short_name": "Send to TV",
+  "version": "0.1.0",
+  "description": "Send the page you're on, or a link or video on it, to your TV through Beam's beam web.",
+  "homepage_url": "https://github.com/eyadsibai/beam-tv/tree/main/extension",
+  "icons": {
+    "16": "icons/beam-16.png",
+    "32": "icons/beam-32.png",
+    "48": "icons/beam-48.png",
+    "128": "icons/beam-128.png"
+  },
+  "action": {
+    "default_title": "Send to TV",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/beam-16.png",
+      "32": "icons/beam-32.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js",
+    "scripts": ["background.js"],
+    "type": "module"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "permissions": ["activeTab", "contextMenus", "scripting", "storage"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "send-to-tv@beam-tv.github.io",
+      "strict_min_version": "121.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
+  }
+}

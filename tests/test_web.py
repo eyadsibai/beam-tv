@@ -29,6 +29,7 @@ class FakeRun:
         self.inputs = []                # what each call got on stdin (None: nothing)
         self.current = "living_room"   # what `beam status` says is current (both are LGs)
         self.status_out = None          # replaces beam status's output when set
+        self.tvs_out = None             # replaces beam tvs's output when set
         # beam apps --json: the favourites, two the TV can open
         self.apps = [{"name": "Netflix", "label": "Netflix", "id": "netflix", "available": True},
                      {"name": "Prime", "label": "Prime Video", "id": "amazon", "available": True},
@@ -44,7 +45,7 @@ class FakeRun:
         elif argv[-2:] == ["apps", "--json"]:
             out = json.dumps({"tv": self.current, "kind": "lg", "checked": True, "apps": self.apps})
         elif argv[-2:] == ["tvs", "--json"]:
-            out = json.dumps([{"name": "living_room"}, {"name": "bedroom"}])
+            out = self.tvs_out if self.tvs_out is not None else json.dumps([{"name": "living_room"}, {"name": "bedroom"}])
         elif argv[:2] == ["cast", "status"]:
             out = json.dumps({"state": "idle"})
         return mock.Mock(returncode=0, stdout=out, stderr="")
@@ -364,6 +365,81 @@ class ActionTests(unittest.TestCase):
         beam.act("key", {"key": "ok"})
         self.assertEqual([c.args[0] for c in procs[0].stdin.write.call_args_list], ["key ENTER\n"])
 
+class SendTests(unittest.TestCase):
+    """POST /cast's work: which cast command, which TV, and the link only ever on stdin."""
+
+    def setUp(self):
+        self.run = FakeRun()
+        self.beam = web.Beam(run=self.run, popen=mock.Mock(side_effect=OSError))
+
+    def casts(self):
+        return [(c, i) for c, i in zip(self.run.calls, self.run.inputs, strict=True) if "cast" in c]
+
+    def test_now_or_queue_on_the_current_or_a_named_tv(self):
+        link = "https://www.youtube.com/watch?v=aqz-KE-bpKQ&list=PL1&token=s3cret"
+        cases = [({}, ["beam", "cast", "play", "--stdin"]),
+                 ({"mode": "now"}, ["beam", "cast", "play", "--stdin"]),
+                 ({"mode": "queue"}, ["beam", "cast", "add", "--stdin"]),
+                 ({"tv": "bedroom"}, ["beam", "-t", "bedroom", "cast", "play", "--stdin"]),
+                 ({"tv": "", "mode": "queue"}, ["beam", "cast", "add", "--stdin"])]
+        for extra, argv in cases:
+            with self.subTest(extra=extra):
+                ok, _, data = self.beam.send({"url": link, **extra})
+                self.assertTrue(ok)
+                self.assertEqual(self.casts()[-1], (argv, link + "\n"))
+                self.assertEqual(data["mode"], extra.get("mode", "now"))
+        for argv in self.run.calls:
+            self.assertFalse(any("s3cret" in a or "youtube" in a for a in argv), argv)
+
+    def test_a_youtube_start_sets_t_and_keeps_the_rest_of_the_link(self):
+        cases = [("https://www.youtube.com/watch?v=aqz-KE-bpKQ", 90, "https://www.youtube.com/watch?v=aqz-KE-bpKQ&t=90"),
+                 ("https://youtu.be/aqz-KE-bpKQ?t=5&si=x%20y", 75, "https://youtu.be/aqz-KE-bpKQ?si=x%20y&t=75"),
+                 ("https://m.youtube.com/watch?start=3&v=aqz-KE-bpKQ#c", 0, "https://m.youtube.com/watch?v=aqz-KE-bpKQ#c")]
+        for url, start, sent in cases:
+            with self.subTest(url=url):
+                self.beam.send({"url": url, "start": start})
+                self.assertEqual(self.run.inputs[-1], sent + "\n")
+
+    def test_bad_requests_run_nothing(self):
+        cases = [{}, {"url": 5}, {"url": ""}, {"url": "file:///etc/passwd"}, {"url": "javascript:alert(1)"},
+                 {"url": "ftp://example.com/v.mp4"}, {"url": "-x"}, {"url": "https://"}, {"url": "http://[::1"},
+                 {"url": "https://a b"}, {"url": "https://a\nhttps://b"}, {"url": "https://a\u2028b"},
+                 {"url": "https://a/\x00"}, {"url": "https://a/" + "x" * 2000},
+                 {"url": "https://a/", "mode": "later"}, {"url": "https://a/", "mode": ["now"]},
+                 {"url": "https://a/", "tv": "garage"}, {"url": "https://a/", "tv": "-t"}, {"url": "https://a/", "tv": 3},
+                 {"url": "https://a/", "tv": False}, {"url": "https://a/", "mode": None},
+                 {"url": "https://a/", "start": 30}, {"url": "https://youtu.be/x", "start": -1},
+                 {"url": "https://youtu.be/x", "start": "30"}, {"url": "https://youtu.be/x", "start": True},
+                 {"url": "https://youtu.be/x", "start": 1.5}, {"url": "https://youtu.be/x", "start": 10 ** 6}]
+        for body in cases:
+            with self.subTest(body=body), self.assertRaises(web.BadRequest):
+                self.beam.send(body)
+        self.assertEqual(self.casts(), [])
+
+    def test_a_pinned_server_casts_to_its_tv(self):
+        beam = web.Beam(tv="living_room", run=self.run)
+        beam.send({"url": "https://example.com/v.mp4"})
+        beam.send({"url": "https://example.com/v.mp4", "tv": "living_room"})
+        self.assertEqual([c for c, _ in self.casts()],
+                         [["beam", "-t", "living_room", "cast", "play", "--stdin"]] * 2)
+        with self.assertRaises(web.BadRequest):
+            beam.send({"url": "https://example.com/v.mp4", "tv": "bedroom"})
+
+    def test_what_cast_says_when_it_fails(self):
+        with mock.patch.object(web.Beam, "call", return_value=(False, "yt-dlp: Unsupported URL")):
+            self.assertEqual(self.beam.send({"url": "https://example.com/"})[:2], (False, "yt-dlp: Unsupported URL"))
+
+    def test_the_tv_list(self):
+        self.run.tvs_out = json.dumps([{"name": "living_room", "kind": "lg", "host": "10.0.0.2", "current": True},
+                                       {"name": "bedroom", "kind": "androidtv"}, {"kind": "odd"}, "x"])
+        ok, _, data = self.beam.tv_list()
+        self.assertTrue(ok)
+        self.assertEqual(data, {"tvs": [{"name": "living_room", "kind": "lg", "current": True},
+                                        {"name": "bedroom", "kind": "androidtv", "current": False}], "pinned": ""})
+        self.run.tvs_out = "not json"
+        self.assertFalse(self.beam.tv_list()[0])
+
+
 class TokenFileTests(unittest.TestCase):
     def test_kept_private_and_reused_until_renewed(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(web, "STATE", pathlib.Path(d)):
@@ -526,6 +602,94 @@ class ServerTests(unittest.TestCase):
                                {"Content-Type": "application/json", "X-Beam-Token": TOKEN})
         self.assertEqual(json.loads(data), {"ok": False, "error": "TV at 10.0.0.2 isn't answering", "data": None})
 
+
+    # ---- /cast and /tvs: the extension and the bookmarklet ----
+    EXT = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
+
+    def cast_calls(self):
+        return [c for c in self.run.calls if "cast" in c]
+
+    def test_an_extension_may_preflight_and_read_the_answers(self):
+        for origin in (self.EXT, "moz-extension://0b7f6a2e-8c3d-4f5e-9a1b-2c3d4e5f6a7b"):
+            with self.subTest(origin=origin):
+                r, _ = self.req("OPTIONS", "/cast", headers={
+                    "Origin": origin, "Access-Control-Request-Method": "POST",
+                    "Access-Control-Request-Headers": "content-type,x-beam-token",
+                    "Access-Control-Request-Private-Network": "true"})
+                self.assertEqual(r.status, 204)
+                self.assertEqual(r.getheader("Access-Control-Allow-Origin"), origin)
+                self.assertEqual(r.getheader("Access-Control-Allow-Headers"), "Content-Type, X-Beam-Token")
+                self.assertEqual(r.getheader("Access-Control-Allow-Private-Network"), "true")
+                self.assertIsNone(r.getheader("Access-Control-Allow-Credentials"))
+                r, data = self.req("GET", "/tvs", headers={"Origin": origin, "X-Beam-Token": TOKEN})
+                self.assertEqual((r.status, r.getheader("Access-Control-Allow-Origin")), (200, origin))
+                self.assertEqual([t["name"] for t in json.loads(data)["data"]["tvs"]], ["living_room", "bedroom"])
+
+    def test_a_web_page_gets_no_cors_and_is_refused(self):
+        for origin in ("https://evil.example", "null", "http://chrome-extension.example", "chrome-extension://a/b"):
+            with self.subTest(origin=origin):
+                r, _ = self.req("OPTIONS", "/cast", headers={"Origin": origin, "Access-Control-Request-Method": "POST"})
+                self.assertEqual(r.status, 403)
+                self.assertIsNone(r.getheader("Access-Control-Allow-Origin"))
+                # Even with the key (a leaked one), another site can't cast
+                r, _ = self.req("POST", "/cast", json.dumps({"url": "https://example.com/"}),
+                                {"Origin": origin, "Content-Type": "application/json", "X-Beam-Token": TOKEN})
+                self.assertEqual(r.status, 403)
+                self.assertIsNone(r.getheader("Access-Control-Allow-Origin"))
+        self.assertEqual(self.req("OPTIONS", "/api/key", headers={"Origin": self.EXT})[0].status, 403)
+        self.assertEqual(self.cast_calls(), [])
+
+    def test_cast_needs_the_key_in_a_header_from_an_extension(self):
+        body = json.dumps({"url": "https://example.com/v.mp4"})
+        h = {"Origin": self.EXT, "Content-Type": "application/json"}
+        for extra in ({}, {"X-Beam-Token": "wrong"}, {"Cookie": f"beam_web={TOKEN}"}):
+            with self.subTest(extra=extra):
+                r, data = self.req("POST", "/cast", body, {**h, **extra})
+                self.assertEqual(r.status, 403)
+                self.assertEqual(r.getheader("Access-Control-Allow-Origin"), self.EXT)   # so it can say why
+                self.assertIn("pairing rejected", json.loads(data)["error"])
+        self.assertEqual(self.req("GET", "/tvs", headers={"Origin": self.EXT})[0].status, 403)
+        self.assertEqual(self.cast_calls(), [])
+        r, data = self.req("POST", "/cast", body, {**h, "X-Beam-Token": TOKEN})
+        self.assertEqual((r.status, json.loads(data)["ok"]), (200, True))
+        self.assertEqual(self.cast_calls(), [["beam", "cast", "play", "--stdin"]])
+
+    def test_the_send_page_uses_the_cookie_from_the_same_origin(self):
+        port = self.server.server_address[1]
+        r, page = self.req("GET", "/send")
+        self.assertEqual(r.status, 200)
+        self.assertIn(b"<title>Send to TV</title>", page)
+        self.assertIn("connect-src 'self'", r.getheader("Content-Security-Policy"))
+        self.assertEqual(r.getheader("X-Frame-Options"), "DENY")
+        same = {"Origin": f"http://127.0.0.1:{port}", "Content-Type": "application/json"}
+        body = json.dumps({"url": "https://example.com/v.mp4", "mode": "queue"})
+        self.assertEqual(self.req("POST", "/cast", body, same)[0].status, 403)
+        r, data = self.req("POST", "/cast", body, {**same, "Cookie": f"beam_web={TOKEN}"})
+        self.assertEqual((r.status, json.loads(data)["ok"]), (200, True))
+        self.assertIsNone(r.getheader("Access-Control-Allow-Origin"))
+        self.assertEqual(self.req("GET", "/tvs", headers={"Cookie": f"beam_web={TOKEN}"})[0].status, 200)
+        self.assertEqual(self.cast_calls(), [["beam", "cast", "add", "--stdin"]])
+
+    def test_a_link_in_the_address_is_refused(self):
+        h = {"Origin": self.EXT, "Content-Type": "application/json", "X-Beam-Token": TOKEN}
+        for path in ("/cast?url=https%3A%2F%2Fexample.com%2F", "/cast?t=" + TOKEN, "/tvs?x=1"):
+            with self.subTest(path=path):
+                method = "GET" if path.startswith("/tvs") else "POST"
+                r, data = self.req(method, path, json.dumps({"url": "https://example.com/"}), h)
+                self.assertEqual(r.status, 400)
+                self.assertIn("JSON body", json.loads(data)["error"])
+        self.assertEqual(self.cast_calls(), [])
+
+    def test_bad_cast_requests_are_400_with_cors(self):
+        h = {"Origin": self.EXT, "Content-Type": "application/json", "X-Beam-Token": TOKEN}
+        for body in ('{"url": "file:///etc/passwd"}', '{"url": "https://a/", "mode": "soon"}', "[1]", "{"):
+            with self.subTest(body=body):
+                r, data = self.req("POST", "/cast", body, h)
+                self.assertEqual((r.status, r.getheader("Access-Control-Allow-Origin")), (400, self.EXT))
+                self.assertFalse(json.loads(data)["ok"])
+        r, _ = self.req("POST", "/cast", "url=https://a/", {**h, "Content-Type": "text/plain"})
+        self.assertEqual(r.status, 415)
+        self.assertEqual(self.cast_calls(), [])
 
 @unittest.skipUnless(shutil.which("node"), "needs node")
 class PageTests(unittest.TestCase):
