@@ -360,11 +360,12 @@ ask() { # ask "question" default(y|n) -> 0 for yes
 }
 
 # On Omarchy, with Beam's bar widget not on the bar yet (Beam installed first, from the
-# AUR say): offer to put it there. Only in a terminal and only on a yes, so the bar's
-# config is never changed unasked; nothing at all when Omarchy's shell can't be asked.
+# AUR say): offer to put it there. Only in a terminal (in and out: omarchy plugin add and
+# enable ask their own questions there) and only on a yes, so the bar's config is never
+# changed unasked; nothing at all when Omarchy's shell can't be asked.
 PLUGIN_REPO="https://github.com/eyadsibai/omarchy-beam-plugin"
 offer_bar_widget() {
-  [[ -t 0 ]] && command -v omarchy >/dev/null || return 0
+  [[ -t 0 && -t 1 ]] && command -v omarchy >/dev/null || return 0
   local plugins
   plugins="$(omarchy plugin list --json 2>/dev/null)" || return 0
   jq -e 'type == "array"' <<<"$plugins" >/dev/null 2>&1 || return 0

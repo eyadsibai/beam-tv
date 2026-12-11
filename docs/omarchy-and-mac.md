@@ -18,7 +18,7 @@ On [Omarchy](https://omarchy.org) (4.6 or newer), the `eyad.beam` plugin puts th
 Beam (the `beam` command) and the widget install separately, in either order:
 
 - **Beam first** (from the AUR, say: `yay -S beam-tv-bin`): `beam setup` sets up your TV and then, on Omarchy, offers to put the widget on the bar. It asks first, and changes nothing on the bar without a yes; with no terminal to ask in, it doesn't ask or change anything.
-- **The widget first:** add it from its own repo (below). Until `beam` is on the `PATH`, its panel shows **Install Beam**, which opens a terminal running the install: `yay -S beam-tv-bin` (or `paru`) on Arch and Omarchy, else Nix or Homebrew when you have them, else a pointer to the [install steps](../README.md#install). Once Beam is there, the panel offers **Set up your TV**.
+- **The widget first:** add it from its own repo (below). Until `beam` is on the `PATH`, its panel shows **Install Beam**, which opens a terminal running the install: `yay -S --needed beam-tv-bin` (or `paru -S --needed beam-tv-bin`) on Arch and Omarchy, else `nix profile install github:eyadsibai/beam-tv` or `brew install eyadsibai/tap/beam-tv` when you have Nix or Homebrew, else a pointer to the [install steps](../README.md#install). While `beam` is missing, the widget looks for it on the `PATH` (every 20 seconds for 10 minutes after **Install Beam**, else every 2 minutes); once it's there, the panel offers **Set up your TV**.
 
 The widget from its own repo; `omarchy plugin update eyad.beam` keeps it current:
 

@@ -164,6 +164,22 @@ class InstallBeamTest(unittest.TestCase):
         self.assertIn("onActivated: root.runInstall()", row[:row.index("}")])
 
 
+    def test_it_keeps_looking_for_beam_without_flipping_the_panel(self):
+        # As long as beam is missing (not only for a while after Install Beam), and with a
+        # side process: recheck() clears missingCli, which would flash the panel each time
+        qml = (PLUGIN / "Panel.qml").read_text(encoding="utf-8")
+        timer = qml[qml.index("id: installDone"):]
+        timer = timer[:timer.index("\n  }")]
+        self.assertIn("running: media.missingCli", timer)
+        self.assertIn("interval: fastTries > 0 ? 20000 : 120000", timer)
+        self.assertNotIn("recheck", timer)
+        probe = qml[qml.index("id: beamProbe"):]
+        probe = probe[:probe.index("\n  }")]
+        self.assertIn('command: ["sh", "-c", "command -v beam >/dev/null"]', probe)
+        self.assertIn("if (code === 0 && media.missingCli) media.recheck()", probe)
+        self.assertNotRegex(qml, r"missingCli\s*=[^=]")
+
+
 class TidyTest(unittest.TestCase):
     def test_commons_is_imported_and_used_one_way(self):
         # Every file imports qs.Commons as Commons and reaches Color, I18n and Translations

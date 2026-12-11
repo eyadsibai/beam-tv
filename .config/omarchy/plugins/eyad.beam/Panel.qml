@@ -58,15 +58,27 @@ Panel {
   function runInstall() {
     root.close()
     Quickshell.execDetached(["omarchy-launch-floating-terminal-with-presentation", root.installCommand])
-    installDone.tries = 0
+    installDone.fastTries = 30
     installDone.restart()
   }
-  // Look for beam again while the install runs, for up to 10 minutes.
+  // While beam is missing, look for it on the PATH: every 20 s for 10 minutes after Install
+  // Beam, else every 2 minutes (installed some other way, or a slow install). A side process
+  // looks, so the panel stays on Install Beam until beam is there.
   Timer {
     id: installDone
-    property int tries: 0
-    interval: 20000; repeat: true
-    onTriggered: { if (!media.missingCli || ++tries > 30) stop(); else media.recheck() }
+    property int fastTries: 0
+    interval: fastTries > 0 ? 20000 : 120000
+    repeat: true
+    running: media.missingCli
+    onTriggered: {
+      if (fastTries > 0) fastTries--
+      if (!beamProbe.running) beamProbe.running = true
+    }
+  }
+  Process {
+    id: beamProbe
+    command: ["sh", "-c", "command -v beam >/dev/null"]
+    onExited: function(code) { if (code === 0 && media.missingCli) media.recheck() }
   }
   // `beam setup` needs a terminal: it lists the TVs found and asks which one.
   function runSetup() {

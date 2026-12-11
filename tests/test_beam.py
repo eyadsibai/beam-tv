@@ -2393,13 +2393,16 @@ class OfferBarWidgetTests(unittest.TestCase):
         beam = (BIN_DIR / "beam").read_text()
         self.script = "\n".join(re.search(rf"^{name}\(\) {{.*?^}}\n", beam, re.M | re.S).group(0)
                                 for name in ("ask", "offer_bar_widget"))
-        self.script = re.search(r"^PLUGIN_REPO=.*\n", beam, re.M).group(0) + self.script + "offer_bar_widget\n"
+        # under beam's own shell options, so an unset variable or a failed pipe would show
+        self.script = ("set -euo pipefail\n" + re.search(r"^PLUGIN_REPO=.*\n", beam, re.M).group(0)
+                       + self.script + "offer_bar_widget\n")
 
     def tearDown(self):
         self.tmp.cleanup()
 
-    def offer(self, plugins, answer=None):
-        """What omarchy was asked, with stdin a terminal answering `answer` (None: no terminal)."""
+    def offer(self, plugins, answer=None, stdout_tty=True):
+        """What omarchy was asked, with stdin (and stdout, unless stdout_tty is false) a
+        terminal answering `answer` (None: no terminal at all)."""
         self.list.write_text(json.dumps(plugins))
         self.log.unlink(missing_ok=True)
         if answer is None:
@@ -2411,7 +2414,8 @@ class OfferBarWidgetTests(unittest.TestCase):
             try:
                 os.write(main, answer.encode() + b"\n")
                 subprocess.run(["bash", "-c", self.script], env=self.env, stdin=sub,
-                               capture_output=True, timeout=30, check=True)
+                               stdout=sub if stdout_tty else subprocess.PIPE, stderr=subprocess.PIPE,
+                               timeout=30, check=True)
             finally:
                 os.close(main)
                 os.close(sub)
@@ -2429,6 +2433,12 @@ class OfferBarWidgetTests(unittest.TestCase):
             with self.subTest(plugins=plugins):
                 self.assertEqual(self.offer(plugins, "n"), ["omarchy plugin list --json"])
                 self.assertEqual(self.offer(plugins), [])   # no terminal: it doesn't even ask
+                self.assertEqual(self.offer(plugins, "y", stdout_tty=False), [])   # nor half a terminal
+
+    def test_beam_setup_offers_it(self):
+        beam = (BIN_DIR / "beam").read_text()
+        setup = re.search(r"^cmd_setup\(\) \{.*?^\}\n", beam, re.M | re.S).group(0)
+        self.assertRegex(setup, r"\n  offer_bar_widget\n")
 
     def test_nothing_to_offer_when_the_widget_is_on(self):
         self.assertEqual(self.offer([{"id": "eyad.beam", "enabled": True}], "y"), ["omarchy plugin list --json"])

@@ -63,7 +63,8 @@ jobs:
           - **Beam first:** install it, then run `beam setup`. It sets up your TV and, on Omarchy,
             offers to put this widget on the bar (it asks first).
           - **The widget first:** add it (below). Until `beam` is there, its panel shows
-            **Install Beam**, which opens a terminal running `yay -S beam-tv-bin` (the AUR package);
+            **Install Beam**, which opens a terminal running `yay -S --needed beam-tv-bin` (or paru;
+            Nix or Homebrew off Arch);
             then **Set up your TV** runs `beam setup`.
 
           ```sh
