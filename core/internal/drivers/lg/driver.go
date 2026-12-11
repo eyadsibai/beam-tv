@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -35,7 +37,76 @@ func (d *Driver) Info() device.Info { return d.info }
 
 // Wake sends the Wake-on-LAN packet saved for the TV: a TV that's off doesn't answer
 // SSAP, so turning it on needs no session.
-func (d *Driver) Wake(ctx context.Context) (string, error) { return d.conf.wake() }
+// A TV in Screen Off answers, and the packet wouldn't light its panel (#131), so Wake
+// first turns such a TV's screen on, and then sends no packet, as lgtv on does.
+func (d *Driver) Wake(ctx context.Context) (string, error) {
+	if !d.conf.elsewhere() && d.conf.mac != "" && d.lightScreen(ctx) {
+		return screenLit, nil
+	}
+	return d.conf.wake()
+}
+
+const screenLit = "the screen was off: turned it on"
+
+// lightScreen turns on the screen of a TV that answers in Screen Off: false when it
+// doesn't answer at once (2 s to connect, 6 s in all, or ctx's end), isn't paired, or
+// isn't in Screen Off. Like peekForeground, it doesn't connect without a key the TV took
+// in the last week (keyFresh). A saved key the TV has forgotten since makes it show its
+// pairing prompt, as any command would; register(true) hangs up at the TV's first word
+// rather than wait for it (SSAP can't check a key otherwise).
+func (d *Driver) lightScreen(ctx context.Context) bool {
+	if d.conf.host == "" {
+		return false
+	}
+	if keyfile, err := d.conf.keyFile(); err != nil {
+		return false
+	} else if st, err := os.Stat(keyfile); err != nil || time.Since(st.ModTime()) >= keyFresh {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	tv := &TV{conf: d.conf, host: d.conf.host, port: d.port, say: io.Discard}
+	var mu sync.Mutex
+	gaveUp, open := false, false
+	done := make(chan bool, 1)
+	go func() {
+		if err := tv.connect(2 * time.Second); err != nil {
+			done <- false
+			return
+		}
+		mu.Lock()
+		if gaveUp {
+			mu.Unlock()
+			tv.ws.Abort()
+			return
+		}
+		open = true
+		mu.Unlock()
+		defer tv.close()
+		if err := tv.register(true); err != nil {
+			done <- false
+			return
+		}
+		p, err := tv.callWait("ssap://com.webos.service.tvpower/power/getPowerState", nil, 2*time.Second)
+		if err != nil || py.Str(p.Get("state")) != "Screen Off" {
+			done <- false
+			return
+		}
+		done <- cmdScreen(tv, []string{"on"}) == nil
+	}()
+	select {
+	case ok := <-done:
+		return ok
+	case <-ctx.Done():
+		mu.Lock()
+		gaveUp = true
+		if open {
+			tv.ws.Abort() // what the goroutine waits on fails, and it ends
+		}
+		mu.Unlock()
+		return false
+	}
+}
 
 // Connect finds the TV, connects and pairs (PairIfNeeded may prompt on the TV).
 func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Session, error) {

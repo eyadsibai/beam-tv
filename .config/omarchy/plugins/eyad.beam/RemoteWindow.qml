@@ -104,10 +104,12 @@ FloatingWindow {
   function pointerGain(pxPerMs) { return speed * (0.9 + 2.4 * Math.min(pxPerMs, 1.5)) }
 
   // The TV's power state, from the pipe. With Quick Start+ an off TV still
-  // answers ("Active Standby", "Suspend", "Screen Off") but ignores the remote,
-  // so opening the remote then wakes it: Wake-on-LAN, or the screen back on.
+  // answers ("Active Standby", or "Suspend") but ignores the remote, so opening the
+  // remote wakes it. In "Screen Off" the TV is on, the sound playing with the panel
+  // dark (#131): it stays so, with a button that turns the screen back on.
   property string power: ""
-  readonly property bool tvOff: power !== "" && power !== "Active"
+  readonly property bool screenOff: power === "Screen Off"
+  readonly property bool tvOff: power !== "" && power !== "Active" && !screenOff
   property bool everConnected: false
   property bool waking: false     // a wake was sent since the remote opened
   // Whether to wake the TV is decided once per opening, on the first thing the TV says
@@ -406,11 +408,11 @@ FloatingWindow {
           var m = JSON.parse(line)
           if (m.ready) { win.connected = true; win.everConnected = true; win.error = ""; win.padKind = m.pad || "pointer" }
           if (m.power !== undefined) {
-            var wasOff = win.tvOff
+            var wasDark = win.tvOff || win.screenOff
             win.power = m.power
             win.autoWake(win.tvOff)
-            // Back on: a pointer socket opened in standby is dead, so start afresh
-            if (wasOff && !win.tvOff) { win.waking = false; wakeGiveUp.stop(); win.restarting = true; pipe.running = false }
+            // Back on: a pointer socket opened in standby (or Screen Off) is dead, so start afresh
+            if (wasDark && !win.tvOff && !win.screenOff) { win.waking = false; wakeGiveUp.stop(); win.restarting = true; pipe.running = false }
           }
           if (m.keyboard !== undefined) win.tvKeyboard = m.keyboard === true
           if (m.grid !== undefined) { win.tvGrid = m.grid || ""; win.gridError = "" }
@@ -575,6 +577,7 @@ FloatingWindow {
                     : win.error !== "" ? win.error
                     : win.svc.lastError !== "" ? win.svc.lastError
                     : win.svc.actionStatus !== "" ? win.svc.actionStatus
+                    : win.screenOff ? strings.t("remote.status.screenOff")
                     : win.connected ? (win.svc.appName ? strings.t("remote.status.onApp").arg(win.svc.appName) : strings.t("remote.status.on"))
                     : strings.t("remote.status.connecting")
                 color: win.waking && (win.tvOff || !win.connected) ? win.accent
@@ -582,6 +585,15 @@ FloatingWindow {
                 font.family: win.fontFamily
                 font.pixelSize: Style.font.bodySmall
               }
+            }
+            // Screen Off: the picture back (the pipe's wake turns the screen on)
+            Button {
+              visible: win.screenOff && win.connected
+              iconText: "\u{F0379}"
+              tooltipText: strings.t("remote.screenOn")
+              foreground: win.foreground
+              fontFamily: win.fontFamily
+              onClicked: win.send("wake")
             }
             // What's on the TV, seen from here: a screenshot, or a window that follows it
             Button {

@@ -72,8 +72,9 @@ final class RemoteSession: ObservableObject {
         }
         if let power = m["power"] as? String, !wakeDecided {
             wakeDecided = true
-            // With Quick Start+ an off TV still answers; opening the remote wakes it
-            if power != "Active" {
+            // With Quick Start+ an off TV still answers; opening the remote wakes it. In
+            // Screen Off the TV is on with its panel dark (#131): that stays as it is
+            if power != "Active" && power != "Screen Off" {
                 Shell.fire("beam", ["tv", "on"])
                 send("wake")
             }
