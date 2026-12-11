@@ -31,6 +31,16 @@ BEAM_TV_bedroom="androidtv 192.0.2.11"
 BEAM_TV_box="dlna 192.0.2.12"
 """
 USER, PASSWORD, PIN = "eve", "s3cr3t-Pa55word", "7294"
+
+
+def no_host(text):
+    """`text` without this computer's name, which pairing prints: a CI runner's random
+    name can hold the PIN's digits (one did: ...A60A7A729420). An empty name changes
+    nothing, so it can't switch the check off."""
+    name = screensetup.this_computer()
+    return text.replace(name, "<this computer>") if name else text
+
+
 OPENSSL = shutil.which("openssl")
 
 
@@ -515,7 +525,7 @@ class PairTests(Home):
         self.assertEqual(auth, "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode())
         self.assertIn("paired", term.text)
         self.assertNotIn(PASSWORD, term.text)
-        self.assertNotIn(PIN, term.text)
+        self.assertNotIn(PIN, no_host(term.text))
         self.assertIn("type the PIN shown on the TV: ", term.asked)
 
     def test_pairs_with_an_older_sunshine(self):
@@ -650,7 +660,7 @@ class PairTests(Home):
         self.assertIn("paired", out)
         self.assertEqual(log.read_text().split(), [str(stubs / "tv-screen"), "on"])
         for secret in (PASSWORD, PIN):
-            self.assertNotIn(secret, out)
+            self.assertNotIn(secret, no_host(out))
             self.assertNotIn(secret, log.read_text())
             for cmdline in self.fake.cmdlines:
                 self.assertNotIn(secret.encode(), cmdline)
