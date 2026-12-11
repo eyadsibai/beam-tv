@@ -569,6 +569,43 @@ class YouTubeOverDIAL(lg.LGTestCase):
         self.assertNotIn(b"the TV is off", out)
         self.assertEqual(self.sim.state()["dial"]["log"], ["POST"])
 
+    def test_a_refused_stop_says_so(self):
+        # The TV answers DIAL but won't stop the app to start it afresh: not "is the TV on?"
+        self.sim.set(dial_reattach=False, dial_stop_refused=True)
+        self.started_over_ssap_then_left()
+        self.fails("youtube", self.VIDEO, env={**self.NO_WOL, "LGTV_YT_DIAL": "15"},
+                   err=b"lgtv: couldn't stop the TV's YouTube app over DIAL to start it again "
+                       b"(HTTP Error 403: Forbidden)\n")
+        self.assertEqual(self.sim.state()["dial"]["log"], ["POST", "DELETE"])
+
+    def test_a_youtube_that_wont_reattach_gets_no_screen_from_more_launches(self):
+        # The simulator: only a fresh DIAL start names a screen, however many POSTs come
+        self.sim.set(dial_reattach=False)
+        self.started_over_ssap_then_left()
+        for _ in range(2):
+            self.assertEqual(self.dial("POST")[0], 201)
+        self.assertIsNone(self.sim.state()["dial"]["screen"])
+        self.assertIn("<additionalData></additionalData>", self.dial("GET")[1])
+
+    def test_a_wait_out_of_range_is_the_usual_one(self):
+        # LGTV_YT_DIAL must be more than 0 and less than 1e6, as the Go lgtv has it: else the
+        # usual 45 s, not a deadline already past (0, negative, nan) that gives up at once
+        self.sim.set(dial_screens=False)
+        for wait in ("0", "-5", "nan"):
+            with self.subTest(wait=wait):
+                p = self.home.popen("youtube", self.VIDEO, env={**self.NO_WOL, "LGTV_YT_DIAL": wait},
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+                try:
+                    time.sleep(4)
+                    running = p.poll() is None
+                finally:
+                    try:
+                        os.killpg(p.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    out, err = p.communicate(timeout=10)
+                self.assertTrue(running, f"gave up at once: {err!r}")
+
     def test_a_tv_off_with_quick_start_and_dial_silent_is_woken(self):
         # Off with Quick Start+, the TV answers SSAP (as Active Standby) but not DIAL: that's
         # off, not a DIAL hiccup, so it's woken

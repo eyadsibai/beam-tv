@@ -18,8 +18,8 @@ class DIAL(http.server.ThreadingHTTPServer):
     """The TV's DIAL server for YouTube: running or not, the screen id it names (if it ever
     does: screens), and the requests that change things."""
 
-    def __init__(self, running=False, screens=True, reattach=True):
-        self.running, self.screens, self.reattach = running, screens, reattach
+    def __init__(self, running=False, screens=True, reattach=True, refuse_stop=False):
+        self.running, self.screens, self.reattach, self.refuse_stop = running, screens, reattach, refuse_stop
         self.screen, self.log = None, []
         super().__init__(("127.0.0.1", 0), Handler)
         threading.Thread(target=self.serve_forever, daemon=True).start()
@@ -58,6 +58,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_DELETE(self):
         d = self.server
         d.log.append("DELETE")
+        if d.refuse_stop:
+            return self.reply(403)
         d.running, d.screen = False, None
         self.reply(200)
 
@@ -111,6 +113,13 @@ class YouTubeScreen(unittest.TestCase):
         with self.assertRaises(ytlounge.YouTubeError):
             self.screen(3)   # running now, but only just launched: launched again, never stopped
         self.assertEqual(d.log, ["POST", "POST"])
+
+    def test_a_refused_stop_says_so(self):
+        d = self.dial(running=True, reattach=False, refuse_stop=True)
+        with self.assertRaisesRegex(ytlounge.YouTubeError,
+                                    r"^couldn't stop the TV's YouTube app over DIAL to start it again \(HTTP Error 403"):
+            self.screen(10)
+        self.assertEqual(d.log, ["POST", "DELETE"])
 
 
 if __name__ == "__main__":

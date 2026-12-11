@@ -227,9 +227,12 @@ func dialYoutubeIn(host string, timeout time.Duration) (state, screen string, er
 	return m[1], screen, nil
 }
 
-// dialStop stops an app over DIAL (DELETE its run link).
+// dialStop stops an app over DIAL (DELETE its run link), all of it (the reply's body
+// too) within timeout.
 func dialStop(host, name string, timeout time.Duration) error {
-	req, err := http.NewRequest(http.MethodDelete, dialURL(host, name)+"/run", nil)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, dialURL(host, name)+"/run", nil)
 	if err != nil {
 		return err
 	}
@@ -242,9 +245,11 @@ func dialStop(host, name string, timeout time.Duration) error {
 		return pyURLError(err)
 	}
 	defer resp.Body.Close()
-	io.Copy(io.Discard, resp.Body)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return httpStatusError{resp.StatusCode, strings.TrimSpace(strings.TrimPrefix(resp.Status, fmt.Sprint(resp.StatusCode)))}
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		return pyURLError(err)
 	}
 	return nil
 }
@@ -314,8 +319,8 @@ func youtubeScreen(host string, wait time.Duration) (string, error) {
 		if screen, err = poll(until); err != nil || screen != "" || !stoppable || left() <= 0 {
 			return screen, err
 		}
-		if err := dialStop(host, "YouTube", timeout()); err != nil {
-			return "", err
+		if err := dialStop(host, "YouTube", timeout()); err != nil { // the TV answers DIAL, but won't stop it
+			return "", youtubeError{fmt.Sprintf("couldn't stop the TV's YouTube app over DIAL to start it again (%v)", err)}
 		}
 		for left() > 0 {
 			now, _, err := dialYoutubeIn(host, timeout())
@@ -335,6 +340,10 @@ func youtubeScreen(host string, wait time.Duration) (string, error) {
 		}
 		return poll(deadline)
 	}()
+	var ye youtubeError
+	if errors.As(err, &ye) {
+		return "", ye
+	}
 	if err != nil {
 		return "", youtubeError{fmt.Sprintf("can't reach the TV's YouTube app over DIAL (%v); is the TV on?", err)}
 	}

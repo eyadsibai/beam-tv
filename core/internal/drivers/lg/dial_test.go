@@ -29,6 +29,8 @@ type fakeDIAL struct {
 	mu       sync.Mutex
 	running  bool
 	started  bool // DIAL launched it
+	fresh    bool // its current run began with a DIAL launch (not over SSAP)
+	refuse   bool // DELETE answers 403
 	screen   string
 	reattach bool
 	noScreen bool // never names a screen (an app stuck starting)
@@ -60,18 +62,25 @@ func (d *fakeDIAL) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			`<options allowStop="true"/><state>%s</state>%s</service>`, state, extra)
 	case r.Method == http.MethodPost && r.URL.Path == "/apps/YouTube":
 		d.log = append(d.log, "POST")
-		if !d.noScreen && d.screen == "" && (!d.running || d.started || d.reattach) {
+		if !d.running {
+			d.fresh = true
+		}
+		if !d.noScreen && d.screen == "" && (d.fresh || d.reattach) {
 			d.screen = "screen" + strconv.Itoa(len(d.log))
 		}
 		d.running, d.started = true, true
 		w.WriteHeader(http.StatusCreated)
 	case r.Method == http.MethodDelete && r.URL.Path == "/apps/YouTube/run":
 		d.log = append(d.log, "DELETE")
+		if d.refuse {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		if !d.running {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
-		d.running, d.started, d.screen = false, false, ""
+		d.running, d.started, d.fresh, d.screen = false, false, false, ""
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
@@ -389,5 +398,31 @@ func TestPeekKeepsThePowerStateAtItsDeadline(t *testing.T) {
 		if power != "Active" || app != want {
 			t.Errorf("app answered %v: %q %q", answerApp, power, app)
 		}
+	}
+}
+
+// The TV answers DIAL but won't stop the app: that's what's said, not "is the TV on?".
+func TestYoutubeScreenSaysWhenTheStopIsRefused(t *testing.T) {
+	fastYoutube(t)
+	d := &fakeDIAL{running: true, refuse: true}
+	serveDIAL(t, d)
+	_, err := youtubeScreen("127.0.0.1", 20*time.Second)
+	if want := "couldn't stop the TV's YouTube app over DIAL to start it again (HTTP Error 403: Forbidden)"; err == nil || err.Error() != want {
+		t.Errorf("got %v", err)
+	}
+}
+
+// A YouTube started over SSAP that won't re-attach gets no screen id from any number of
+// DIAL launches: only a fresh start names one.
+func TestFakeDIALReattachIsOffForEveryLaunch(t *testing.T) {
+	d := &fakeDIAL{running: true}
+	serveDIAL(t, d)
+	for i := 0; i < 2; i++ {
+		if _, err := fetchText(dialURL("127.0.0.1", "YouTube"), []byte{}, ytOrigin, time.Second); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, screen, _ := dialYoutube("127.0.0.1"); screen != "" {
+		t.Errorf("screen %q after two launches", screen)
 	}
 }

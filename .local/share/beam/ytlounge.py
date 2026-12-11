@@ -92,7 +92,10 @@ def youtube_screen(host, wait=DIAL_WAIT):
             launch()
             screen = poll(min(deadline, time.monotonic() + REATTACH) if stoppable else deadline)
             if not screen and stoppable and left() > 0:
-                dial_stop(host, timeout=timeout())
+                try:
+                    dial_stop(host, timeout=timeout())
+                except (OSError, HTTPException) as e:   # the TV answers DIAL, but won't stop it
+                    raise YouTubeError(f"couldn't stop the TV's YouTube app over DIAL to start it again ({e})") from e
                 while left() > 0 and dial_youtube(host, timeout())[0] == "running":
                     time.sleep(max(0.0, min(1.0, left())))
                 if left() > 0:

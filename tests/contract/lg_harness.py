@@ -210,7 +210,8 @@ class Sim:
         self.set(clear=True, pairing="accept", power="Active", keyboard=False, text="", app=LIVETV,
                  screenshot=SCREEN, sound_output="tv_speaker", stall_handshakes=0, volume=12, muted=False,
                  inputs=INPUTS, errors={}, unanswered=[], quick_start=False, dial_reattach=True, dial_errors=0,
-                 dial_garbled=0, dial_screens=True, standby_dial=True)
+                 dial_garbled=0, dial_screens=True, standby_dial=True,
+                 dial_stop_refused=False)
 
     def stop(self):
         if self.proc.poll() is None:

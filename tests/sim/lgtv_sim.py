@@ -57,6 +57,7 @@ the state it shows, /_sim/set takes:
                                   starting); true by default
   {"standby_dial": false}         in Quick Start+ standby DIAL doesn't answer at all (the
                                   connection is dropped) while SSAP does; true by default
+  {"dial_stop_refused": true}     DIAL's DELETE answers 403: the TV won't stop the app over DIAL
   {"launch_delay": secs}          an app that isn't running comes on screen that long after
                                   its launch is answered, as a slow-starting app does
   {"mute_delay": S}               setMute answers at once but takes effect S seconds later,
@@ -219,12 +220,14 @@ class LGTV:
         self.launch_delay = 0.0         # seconds a launched app takes to come on screen
         self.dial_started = False       # YouTube was launched over DIAL (SSAP close then gets a 403)
         self.dial_screen = None         # the screen id DIAL reports for YouTube, once DIAL launched it
+        self.dial_fresh = False         # YouTube's current run began with a DIAL launch (not over SSAP)
         self.dial_log = []              # the DIAL requests that change things: "POST", "DELETE"
         self.dial_reattach = True       # a DIAL POST to an SSAP-started YouTube gives it a screen id
         self.dial_errors = 0            # how many DIAL requests to answer 503
         self.dial_garbled = 0           # how many DIAL requests to answer with garbage
         self.dial_screens = True        # DIAL names YouTube's screen at all
         self.standby_dial = True        # DIAL answers in Quick Start+ standby
+        self.dial_stop_refused = False  # DIAL's DELETE answers 403
         self.dial_runner = None
         self.inputs = {i: {"connected": c, "hdmiPlugIn": plugged} for i, _, c, plugged, _ in INPUTS}
         self.power_lock = asyncio.Lock()  # turning off and waking never overlap
@@ -271,7 +274,7 @@ class LGTV:
                 "dial": {"started": self.dial_started, "screen": self.dial_screen, "log": self.dial_log,
                          "reattach": self.dial_reattach, "errors": self.dial_errors,
                          "garbled": self.dial_garbled, "screens": self.dial_screens,
-                         "standby": self.standby_dial},
+                         "standby": self.standby_dial, "stop_refused": self.dial_stop_refused},
                 "stalled": self.stalled, "errors": self.errors, "unanswered": sorted(self.unanswered),
                 "mute_delay": self.mute_delay,
                 "quick_start": self.quick_start,
@@ -320,6 +323,8 @@ class LGTV:
             self.dial_screens = bool(changes["dial_screens"])
         if "standby_dial" in changes:
             self.standby_dial = bool(changes["standby_dial"])
+        if "dial_stop_refused" in changes:
+            self.dial_stop_refused = bool(changes["dial_stop_refused"])
         if "muted" in changes:
             for task in self.pending_mutes:
                 task.cancel()
@@ -360,7 +365,7 @@ class LGTV:
             self.keys, self.pointer, self.toasts, self.launches, self.media = [], [], [], [], []
             self.shots = self.fetches = self.stalled = 0
             self.running, self.youtube_search, self.launch_delay = {self.app}, None, 0.0
-            self.dial_started, self.dial_screen, self.dial_log = False, None, []
+            self.dial_started, self.dial_screen, self.dial_log, self.dial_fresh = False, None, [], False
             self.devmode_checks = self.devmode_resets = 0
             self.dlna_actions, self.dlna_fetches = [], []
             self.dlna_gen += 1
@@ -447,7 +452,7 @@ class LGTV:
         self.running.discard(app)
         if app == YOUTUBE:
             self.youtube_search = None
-            self.dial_started, self.dial_screen = False, None
+            self.dial_started, self.dial_screen, self.dial_fresh = False, None, False
 
     async def foreground(self, app):
         self.running.add(app)
@@ -970,7 +975,11 @@ class LGTV:
         self.dial_log.append("POST")
         was_running = YOUTUBE in self.running
         await self.foreground(YOUTUBE)
-        if self.dial_screens and not self.dial_screen and (not was_running or self.dial_started or self.dial_reattach):
+        if not was_running:
+            self.dial_fresh = True
+        # One DIAL started names its screen; one started over SSAP only when it re-attaches
+        # (dial_reattach), however many POSTs it gets
+        if self.dial_screens and not self.dial_screen and (self.dial_fresh or self.dial_reattach):
             self.dial_screen = secrets.token_hex(13)
         self.dial_started = True
         return web.Response(status=201, headers={"Location": f"http://{self.host}:{DIAL_PORT}/apps/YouTube/run"})
@@ -982,6 +991,8 @@ class LGTV:
         if (refused := await self.dial_refused(request)) is not None:
             return refused
         self.dial_log.append("DELETE")
+        if self.dial_stop_refused:
+            return web.Response(status=403, text="Forbidden")
         if YOUTUBE not in self.running:
             raise web.HTTPNotFound()
         await self.stop_app(YOUTUBE)

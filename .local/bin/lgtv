@@ -888,7 +888,7 @@ def cmd_youtube(args):
 
     try:
         play_video(host, vid, say=say, start=tvcommon.youtube_start(link),
-                   dial_wait=yt_seconds("LGTV_YT_DIAL", DIAL_WAIT))
+                   dial_wait=dial_wait_seconds())
     except YouTubeError as e:
         die(str(e))
 
@@ -923,6 +923,13 @@ def dial_answers(host):
         return True
     except (OSError, AttributeError, HTTPException):
         return False
+
+
+def dial_wait_seconds():
+    """youtube_screen's wait: LGTV_YT_DIAL seconds (the tests shorten it) when it's more than
+    0 and less than 1e6, else DIAL_WAIT, as the Go lgtv has it (0, negative, inf, nan: DIAL_WAIT)."""
+    secs = yt_seconds("LGTV_YT_DIAL", DIAL_WAIT)
+    return secs if 0 < secs < 1e6 else DIAL_WAIT
 
 
 def wake_for_youtube(host, wait=60):
