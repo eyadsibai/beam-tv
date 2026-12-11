@@ -5,7 +5,7 @@
   "version": "0.3.1",
   "author": "Eyad Sibai",
   "license": "MIT",
-  "description": "Beam: control the TV (LG webOS, Samsung Tizen, Android/Google TV or any DLNA TV) and an optional Sonos through the beam command: power, volume, the remote, casting, the TV as a wireless screen, and media keys.",
+  "description": "Beam: control the TV (LG webOS, Samsung Tizen, Android/Google TV or any DLNA TV) and an optional speaker (Sonos, Denon/Marantz HEOS or Yamaha MusicCast) through the beam command: power, volume, the remote, casting, the TV as a wireless screen, and media keys.",
   "kinds": [
     "bar-widget"
   ],
@@ -20,6 +20,8 @@
       "tv",
       "lgtv",
       "sonos",
+      "heos",
+      "musiccast",
       "media",
       "beam",
       "androidtv",
@@ -47,14 +49,14 @@
         "max": 600,
         "step": 5,
         "defaultValue": 30,
-        "description": "How often to ask the TV and Sonos for their state while the panel is closed. It refreshes every 5 seconds while open."
+        "description": "How often to ask the TV and speaker for their state while the panel is closed. It refreshes every 5 seconds while open."
       },
       {
         "key": "hideWhenUnreachable",
         "type": "boolean",
         "label": "Hide when away",
         "defaultValue": false,
-        "description": "Hide the bar icon while neither the TV nor the Sonos answers, e.g. away from home."
+        "description": "Hide the bar icon while neither the TV nor the speaker answers, e.g. away from home."
       },
       {
         "key": "mediaKeys",

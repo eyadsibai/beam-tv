@@ -218,7 +218,7 @@ function rebuild(id, items, key, make) {
 
 function render(s) {
   state = s;
-  const tv = s.tv || {}, sonos = s.sonos || {};
+  const tv = s.tv || {}, sonos = s.speaker || s.sonos || {};
   $("tv-name").textContent = (tv.id || "TV").replace(/_/g, " ");
   const on = !!tv.on;
   $("dot").className = "dot" + (on ? " live" : "");
@@ -306,7 +306,7 @@ $("power").addEventListener("click", () => {
 });
 $("sleep-cancel").addEventListener("click", () => { $("sleep").hidden = true; act("sleep", { cancel: true }); });
 $("mute").addEventListener("click", () => {
-  const tv = (state && state.tv) || {}, sonos = (state && state.sonos) || {};
+  const tv = (state && state.tv) || {}, sonos = (state && (state.speaker || state.sonos)) || {};
   const muted = sonos.host && sonos.reachable ? sonos.muted : tv.muted;
   act("volume", { mute: !muted });
 });

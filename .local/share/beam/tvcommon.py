@@ -7,11 +7,13 @@ Run as a script, it is the settings helper the shell tools use:
   tvcommon.py env [--tv NAME] [--sonos NAME]   the chosen TV and speaker, as shell lines
   tvcommon.py tvs [--json] | speakers [--json] list them
   tvcommon.py add-tv NAME KIND HOST [--keep-default] | name-for KIND HOST | tv-set NAME cast ID
-  tvcommon.py add-sonos NAME HOST | link TV SONOS|none | use TV | forget TV
+  tvcommon.py add-speaker NAME KIND HOST | add-sonos NAME HOST
+  tvcommon.py link TV SPEAKER|none | use TV | forget TV
   tvcommon.py set KEY VALUE | unset KEY | get KEY | slug TEXT [DEFAULT] | migrate
 """
 import contextlib
 import fcntl
+import ipaddress
 import json
 import os
 import pathlib
@@ -34,21 +36,29 @@ sys.dont_write_bytecode = True
 # ---------- settings: everything in one file, ~/.config/beam/config ----------
 #
 # Shell syntax (KEY=value lines), so `beam` and `tv-screen` can source it. Any number of
-# TVs and Sonos speakers, each under a name you pick:
+# TVs and speakers, each under a name you pick:
 #
 #   BEAM_TV=living_room                         the TV commands go to (beam -t NAME for another)
 #   BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=living_room"
-#   BEAM_TV_bedroom="androidtv 192.168.1.31 cast=<id>"
+#   BEAM_TV_bedroom="androidtv 192.168.1.31 cast=<id> speaker=den"
 #   BEAM_TV_emulator="androidtv 127.0.0.1 api_port=16466 pair_port=16467"   other ports than 6466/6467
-#   BEAM_SONOS_living_room=192.168.1.40         a speaker; a TV's sonos= sends its volume there
+#   BEAM_SONOS_living_room=192.168.1.40         a Sonos; a TV's sonos= sends its volume there
+#   BEAM_SPEAKER_den="heos 192.168.1.41"        any kind of speaker: sonos, heos (Denon and
+#   BEAM_SPEAKER_study="musiccast 192.168.1.42 zone=main"   Marantz) or musiccast (Yamaha)
 #
-# A TV is "<kind> <address> [mac=...] [sonos=<speaker>] [cast=<id>]", kind one of lg, samsung,
+# A TV is "<kind> <address> [mac=...] [speaker=<speaker>] [cast=<id>]", kind one of lg, samsung,
 # androidtv, chromecast, dlna, or cec: a TV this computer is plugged into, controlled over
 # HDMI-CEC, whose address is its CEC adapter ("auto" for the first one) and which may have
-# addr=<n>, its CEC logical address when it isn't 0. cast= (on an Android/Google TV with
-# Chromecast built-in) sends `beam cast` over Google Cast; cast=no goes back to DLNA.
-# Pairing keys sit beside the config in keys/, readable only by you,
-# one per TV. When the config is read-only (a link from home-manager, say), what the
+# addr=<n>, its CEC logical address when it isn't 0. sonos=<speaker> is the older spelling of
+# speaker=, and both work. cast= (on an Android/Google TV with Chromecast built-in) sends
+# `beam cast` over Google Cast; cast=no goes back to DLNA.
+# A speaker is "<kind> <address> [zone=...] [pid=...]" (zone: a MusicCast zone, main by
+# default; pid: the HEOS player, found by its address when not given). BEAM_SONOS_<name>
+# is the same as BEAM_SPEAKER_<name>="sonos <address>"; BEAM_SPEAKER_ wins a tie.
+# A speaker can also take port=, for a HEOS or MusicCast on another port.
+#
+# Pairing keys sit beside the config in keys/, readable only by you, one per TV.
+# When the config is read-only (a link from home-manager, say), what the
 # tools learn (a TV's new address, its MAC) goes to ~/.local/state/beam/learned instead,
 # which the config overrides field by field.
 
@@ -58,7 +68,27 @@ TV_KINDS = {"lg": "lg", "lgtv": "lg", "webos": "lg", "samsung": "samsung", "sams
             "nest": "chromecast", "cec": "cec", "hdmi": "cec", "hdmicec": "cec"}
 TV_FIELDS = {"cast": re.compile(r"[A-Za-z0-9-]{1,64}")}  # what tv-set may change, and what it takes
 NAME_RE = re.compile(r"[a-z0-9_]+")
-TV_PREFIX, SONOS_PREFIX = "BEAM_TV_", "BEAM_SONOS_"
+TV_PREFIX, SONOS_PREFIX, SPEAKER_PREFIX = "BEAM_TV_", "BEAM_SONOS_", "BEAM_SPEAKER_"
+SPEAKER_KINDS = {"sonos": "sonos", "heos": "heos", "denon": "heos", "marantz": "heos",
+                 "musiccast": "musiccast", "yamaha": "musiccast"}
+SPEAKER_RE = re.compile(r"[\d.]+|[\w.-]+\.local")  # -s address: what isn't a speaker's name
+HOSTNAME_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,252})")  # -s kind:address takes any host name
+
+
+def speaker_address(want):
+    """(kind or None, address) when `want` is an address (-s 192.168.1.41, -s den.local)
+    or kind:address (-s heos:192.168.1.41, -s musiccast:receiver); else None."""
+    kind, colon, host = (want or "").partition(":")
+    kind = SPEAKER_KINDS.get(kind.lower()) if colon else None  # heos:, denon:, Yamaha:, ...
+    if kind:
+        try:
+            return kind, str(ipaddress.ip_address(host))
+        except ValueError:
+            pass
+        if HOSTNAME_RE.fullmatch(host) and ".." not in host:
+            return kind, host
+        raise LookupError(f"not a host name or IP address: {host!r}")
+    return (None, want) if SPEAKER_RE.fullmatch(want or "") else None
 
 
 def config_dir():
@@ -220,8 +250,20 @@ def settings(migrate_first=True):
     out = learned | conf
     for key in learned.keys() & conf.keys():
         if _is_tv_key(key):
-            out[key] = format_tv(parse_tv(learned[key]) | parse_tv(conf[key]))
+            out[key] = format_tv(merge_tv(parse_tv(learned[key]), parse_tv(conf[key])))
     return out
+
+
+LINK_FIELDS = ("speaker", "sonos")
+
+
+def merge_tv(learned, conf):
+    """A TV's fields from the learned file, overridden by the config's field by field; but
+    speaker= and sonos= are one setting (the link, spelled for the speaker's kind), so a
+    link in the config replaces the learned one whichever way either is written."""
+    if any(conf.get(k) for k in LINK_FIELDS):
+        learned = {k: v for k, v in learned.items() if k not in LINK_FIELDS}
+    return learned | conf
 
 
 def setting(name, default=None):
@@ -235,11 +277,40 @@ def tvs(s=None):
     return {k[len(TV_PREFIX):]: {"name": k[len(TV_PREFIX):]} | parse_tv(v) for k, v in s.items() if _is_tv_key(k)}
 
 
-def speakers(s=None):
-    """{name: address} for the Sonos speakers."""
+def parse_speaker(value):
+    """"heos 192.168.1.41 pid=5" -> {"kind", "host", "pid"}; a bare address is a Sonos."""
+    spk = parse_tv(value)
+    words = (value or "").split()
+    if len(words) == 1 and "=" not in words[0] and words[0].lower() not in SPEAKER_KINDS:
+        return {"kind": "sonos", "host": words[0]}
+    spk["kind"] = SPEAKER_KINDS.get(spk.get("kind", ""), spk.get("kind", ""))
+    return spk
+
+
+def all_speakers(s=None):
+    """{name: {"name", "kind", "host", ...}} for every speaker: BEAM_SONOS_<name>=<address>
+    (a Sonos, as it has always been written) and BEAM_SPEAKER_<name>="<kind> <address> ...".
+    When both name the same speaker, BEAM_SPEAKER_ wins."""
     s = settings() if s is None else s
-    return {k[len(SONOS_PREFIX):]: v for k, v in s.items()
-            if k.startswith(SONOS_PREFIX) and NAME_RE.fullmatch(k[len(SONOS_PREFIX):])}
+    out = {}
+    for prefix in (SONOS_PREFIX, SPEAKER_PREFIX):
+        for k, v in s.items():
+            name = k[len(prefix):]
+            if not (k.startswith(prefix) and NAME_RE.fullmatch(name)):
+                continue
+            spk = {"kind": "sonos", "host": v} if prefix == SONOS_PREFIX else parse_speaker(v)
+            out[name] = {"name": name} | spk
+    return out
+
+
+def speakers(s=None):
+    """{name: address} for every speaker, whatever its kind (see all_speakers)."""
+    return {n: spk.get("host", "") for n, spk in all_speakers(s).items()}
+
+
+def linked_speaker(tv):
+    """The name of the speaker a TV's volume goes to: its speaker=, else its sonos=."""
+    return (tv or {}).get("speaker") or (tv or {}).get("sonos") or None
 
 
 def _pick(want, names, what):
@@ -272,23 +343,36 @@ def resolve_tv(want=None, s=None):
     return all_tvs[_pick(want, list(all_tvs), "TV")]
 
 
-def resolve_sonos(want=None, tv=None, s=None, only_if_one=False):
-    """(name, address) of the Sonos to use: `want` (a name or an address), else $BEAM_SONOS,
-    else the TV's sonos=, else, with only_if_one, the only speaker. (None, None) if none."""
+def resolve_speaker(want=None, tv=None, s=None, only_if_one=False):
+    """The speaker to use, {"name", "kind", "host", ...}: `want` (a name, an address, or
+    kind:address such as heos:192.168.1.41), else $BEAM_SPEAKER or $BEAM_SONOS, else the
+    TV's speaker= (or sonos=), else, with only_if_one, the only speaker. None if none. An
+    address that isn't set up is taken as a Sonos unless its kind is given."""
     s = settings() if s is None else s
-    spk = speakers(s)
-    want = want or os.environ.get("BEAM_SONOS")
+    spk = all_speakers(s)
+    want = want or os.environ.get("BEAM_SPEAKER") or os.environ.get("BEAM_SONOS")
     if want:
-        if re.fullmatch(r"[\d.]+|[\w.-]+\.local", want):
-            return next((n for n, h in spk.items() if h == want), None), want
-        name = _pick(want, list(spk), "Sonos speaker")
-        return name, spk[name]
-    linked = (tv or {}).get("sonos")
+        if want in spk:  # a name first, even one that looks like an address
+            return spk[want]
+        m = speaker_address(want)
+        if m:
+            kind, host = m
+            known = next((d for d in spk.values() if d.get("host") == host and (not kind or d["kind"] == kind)), None)
+            return known or {"name": None, "kind": kind or "sonos", "host": host}
+        return spk[_pick(want, list(spk), "speaker")]
+    linked = linked_speaker(tv)
     if linked in spk:
-        return linked, spk[linked]
+        return spk[linked]
     if only_if_one and len(spk) == 1:
-        return next(iter(spk.items()))
-    return None, None
+        return next(iter(spk.values()))
+    return None
+
+
+def resolve_sonos(want=None, tv=None, s=None, only_if_one=False):
+    """(name, address) of the speaker to use, whatever its kind (see resolve_speaker);
+    (None, None) if none."""
+    spk = resolve_speaker(want, tv, s, only_if_one)
+    return (spk["name"], spk["host"]) if spk else (None, None)
 
 
 def tv_brand():
@@ -434,8 +518,8 @@ def add_tv(name, kind, host, make_default=True):
     tv = {"kind": TV_KINDS.get(kind, kind), "host": host}
     if old.get("host") == host:
         tv |= {k: v for k, v in old.items() if k not in ("name", "kind", "host")}
-    elif old.get("sonos"):
-        tv["sonos"] = old["sonos"]
+    else:
+        tv |= {k: old[k] for k in ("sonos", "speaker") if old.get(k)}
     save_tv(name, tv)
     if make_default or not settings().get("BEAM_TV"):
         save_setting("BEAM_TV", name)
@@ -484,6 +568,9 @@ def forget_tv(name):
     return name
 
 
+HOST_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9.:-]*")
+
+
 def set_tv_field(name, key, value):
     """Set one field of a TV's line (tv-set): only those in TV_FIELDS, with values they take."""
     tv = tvs()[_pick(name, list(tvs()), "TV")]
@@ -510,18 +597,45 @@ def set_tv_field(name, key, value):
 
 
 def add_sonos(name, host):
+    return add_speaker(name, "sonos", host)
+
+
+def add_speaker(name, kind, host):
+    """Save a speaker. A Sonos is written BEAM_SONOS_<name>=<address>, as always; the other
+    kinds BEAM_SPEAKER_<name>="<kind> <address>"."""
     if not NAME_RE.fullmatch(name or ""):
         raise ValueError(f"a speaker's name is lowercase letters, digits and _, not {name!r}")
-    return save_setting(SONOS_PREFIX + name, host)
+    kind = SPEAKER_KINDS.get((kind or "").lower())
+    if not kind:
+        raise ValueError("a speaker's kind is sonos, heos or musiccast")
+    if not HOST_RE.fullmatch(host or ""):
+        raise ValueError(f"not an address: {host!r}")
+    if kind == "sonos" and SPEAKER_PREFIX + name not in settings():
+        return save_setting(SONOS_PREFIX + name, host)
+    return save_setting(SPEAKER_PREFIX + name, f"{kind} {host}")
 
 
-def link_sonos(tv_name, sonos_name):
-    """Send the TV's volume to this speaker (None: the TV's own speakers)."""
+def link_sonos(tv_name, speaker_name):
+    """Send the TV's volume to this speaker (None: the TV's own speakers). A Sonos is
+    written sonos=<name>, as always, any other speaker speaker=<name>."""
     tv = tvs()[_pick(tv_name, list(tvs()), "TV")]
-    if sonos_name:
-        sonos_name = _pick(sonos_name, list(speakers()), "Sonos speaker")
-    tv["sonos"] = sonos_name
+    tv["sonos"] = tv["speaker"] = None
+    if speaker_name:
+        spk = all_speakers()
+        speaker_name = _pick(speaker_name, list(spk), "speaker")
+        tv["sonos" if spk[speaker_name]["kind"] == "sonos" else "speaker"] = speaker_name
+    tv = {k: v for k, v in tv.items() if v}
+    if not config_writable():
+        # The learned file loses to the read-only config field by field: a speaker= or sonos=
+        # there would still pick the speaker, whatever is saved here
+        conf_tv = parse_tv(read_settings(config_file()).get(TV_PREFIX + tv["name"]))
+        if linked_speaker(merge_tv(tv, conf_tv)) != linked_speaker(tv):
+            raise ReadOnlyConfig(f"your config ({config_file()}) is read-only (e.g. managed by home-manager) "
+                                 f"and links {tv['name']} to {linked_speaker(conf_tv)}; edit it there")
     save_tv(tv["name"], tv)
+
+
+link_speaker = link_sonos
 
 
 def tv_conf(kind):
@@ -1151,9 +1265,11 @@ def _shell_env(argv):
             want_sonos = value or None
     s = settings()
     tv = resolve_tv(want_tv, s) or {}
-    sonos_name, sonos_host = resolve_sonos(want_sonos, tv, s)
+    spk = resolve_speaker(want_sonos, tv, s) or {}
+    opts = " ".join(f"{k}={spk[k]}" for k in ("zone", "pid", "port") if spk.get(k))
     out = {"BEAM_TV": tv.get("name", ""), "BEAM_TV_KIND": tv.get("kind", ""), "BEAM_TV_HOST": tv.get("host", ""),
-           "BEAM_SONOS_NAME": sonos_name or "", "BEAM_SONOS_HOST": sonos_host or "",
+           "BEAM_SONOS_NAME": spk.get("name") or "", "BEAM_SONOS_HOST": spk.get("host") or "",
+           "BEAM_SPEAKER_KIND": spk.get("kind") or "", "BEAM_SPEAKER_OPTS": opts,
            "BEAM_CONFIGURED": "1" if tv else ""}
     print("\n".join(f"{k}={shlex.quote(v)}" for k, v in out.items()))
 
@@ -1183,11 +1299,12 @@ def _main(argv):
             if args:
                 print(json.dumps(rows))
             for t in [] if args else rows:
-                extra = "  ".join(f"{k}={t[k]}" for k in ("mac", "sonos", "cast") if t.get(k))
+                extra = "  ".join(f"{k}={t[k]}" for k in ("mac", "sonos", "speaker", "cast") if t.get(k))
                 print(f"{'*' if t['current'] else ' '} {t['name']:<14} {t.get('kind', '?'):<10} {t.get('host', ''):<16} {extra}".rstrip())
         elif cmd == "speakers" and args in ([], ["--json"]):
-            rows = [{"name": n, "host": h} for n, h in speakers().items()]
-            print(json.dumps(rows) if args else "\n".join(f"  {r['name']:<14} {r['host']}" for r in rows))
+            rows = list(all_speakers().values())
+            print(json.dumps(rows) if args else "\n".join(f"  {r['name']:<14} {r['kind']:<10} {r.get('host', '')}"
+                                                          for r in rows))
         elif cmd == "add-tv" and len(args) in (3, 4):
             add_tv(args[0], args[1], args[2], make_default=args[3:] != ["--keep-default"])
         elif cmd == "name-for" and len(args) == 2:
@@ -1196,6 +1313,8 @@ def _main(argv):
             set_tv_field(*args)
         elif cmd == "add-sonos" and len(args) == 2:
             add_sonos(*args)
+        elif cmd == "add-speaker" and len(args) == 3:
+            add_speaker(*args)
         elif cmd == "link" and len(args) == 2:
             link_sonos(args[0], None if args[1] in ("", "none", "-") else args[1])
         elif cmd == "use" and len(args) == 1:

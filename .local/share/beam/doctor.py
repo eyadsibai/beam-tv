@@ -30,6 +30,8 @@ TIMEOUT = 1.5  # seconds per network check
 # The ports each kind of TV answers on while it's on (the first that answers wins)
 TV_PORTS = {"lg": (3001, 3000), "samsung": (8002, 8001), "androidtv": (6466,), "chromecast": (8009,)}
 SONOS_PORT = 1400
+# The port each kind of speaker is controlled on: Sonos's UPnP, the HEOS CLI, MusicCast's HTTP
+SPEAKER_PORTS = {"sonos": SONOS_PORT, "heos": 1255, "musiccast": 80}
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
 MARKS = {OK: "✓", WARN: "!", FAIL: "✗", SKIP: "-"}
 
@@ -189,7 +191,7 @@ def check_config(r):
         r.add("config", WARN, "old settings", "~/.config/media, lgtv or samsungtv haven't been brought over to "
               f"{tvcommon.config_dir()} yet, so what's below may be missing TVs or keys",
               "beam tvs   (copies them over once; the old files stay)")
-    tvs, spk = tvcommon.tvs(s), tvcommon.speakers(s)
+    tvs, spk = tvcommon.tvs(s), tvcommon.all_speakers(s)
     if not tvs:
         r.add("config", FAIL, "a TV", f"no TV set up in {conf}", "beam setup")
     else:
@@ -219,9 +221,18 @@ def check_config(r):
                 except ValueError as e:
                     r.add("config", FAIL, name, f"{e}, so androidtv won't connect",
                           f"set {key}= to a port from 1 to 65535 in {conf}, or remove it for the usual one")
-        if tv.get("sonos") and tv["sonos"] not in spk:
-            r.add("config", FAIL, name, f"linked to a speaker that isn't set up: {tv['sonos']}",
+        linked = tvcommon.linked_speaker(tv)
+        if linked and linked not in spk:
+            r.add("config", FAIL, name, f"linked to a speaker that isn't set up: {linked}",
                   f"beam -t {name} link <speaker|none>")
+    for name, sp in spk.items():
+        if sp.get("kind") not in SPEAKER_PORTS:
+            r.add("config", FAIL, f"speaker {name}", f"unknown kind {sp.get('kind')!r}", "use sonos, heos or musiccast")
+        elif not sp.get("host"):
+            r.add("config", FAIL, f"speaker {name}", "no address", "beam setup")
+        elif speaker_port(sp) is None:
+            r.add("config", FAIL, f"speaker {name}", f"port={sp.get('port')} isn't a port (1-65535)",
+                  f"fix or remove port= in BEAM_SPEAKER_{name}")
     keys = tvcommon.config_dir() / "keys"
     loose = [f.name for f in sorted(keys.glob("*")) if f.is_file() and f.stat().st_mode & 0o077]
     if loose:
@@ -330,10 +341,23 @@ def check_tv(r, tv, answered):
               "run beam setup while the TV is on")
 
 
+def speaker_port(sp):
+    """The port to ask the speaker on: its port=, else its kind's. None when port= isn't
+    1-65535 (speaker.py refuses it too) or the kind is unknown: check_config says which."""
+    port = sp.get("port")
+    if port is None or port == "":
+        return SPEAKER_PORTS.get(sp.get("kind"))
+    port = str(port)
+    return int(port) if port.isdigit() and 0 < int(port) < 65536 else None
+
+
 def check_speakers(r, spk, answered):
-    for name, host in spk.items():
-        if answered.get((host, SONOS_PORT)):
-            r.add(f"speaker {name}", OK, "answers", host)
+    for name, sp in spk.items():
+        host, port = sp.get("host"), speaker_port(sp)
+        if not host or port is None:
+            continue  # the config check said what's wrong
+        if answered.get((host, port)):
+            r.add(f"speaker {name}", OK, "answers", f"{host} ({sp['kind']})")
         else:
             r.add(f"speaker {name}", FAIL, "answers", f"{host} doesn't answer",
                   "check it's on this network; beam setup finds a new address")
@@ -486,7 +510,7 @@ def doctor():
     s, tvs, spk = check_config(r)
     check_tools(r)  # Sonos speakers need no tool: Beam speaks their UPnP itself (sonos.py)
     answered = probe([(t["host"], p) for t in tvs.values() if t.get("host") for p in tv_ports(t) or ()]
-                     + [(h, SONOS_PORT) for h in spk.values()])
+                     + [(sp["host"], speaker_port(sp)) for sp in spk.values() if sp.get("host") and speaker_port(sp)])
     for tv in tvs.values():
         check_tv(r, tv, answered)
     check_speakers(r, spk, answered)
