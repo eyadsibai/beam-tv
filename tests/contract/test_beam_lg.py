@@ -435,26 +435,59 @@ class Sound(BeamTestCase):
         self.ok("mute")
         self.ok("status", out=STATUS.replace(b"12 ", b"12 (muted)"))
 
-    def test_mute_and_unmute_at_once_take_turns(self):
-        self.slow_mute(0.3)
+    def test_a_slow_mute_isnt_asked_twice(self):
+        # A second setMute sent while the first was on its way would land after the
+        # unmute that follows, and leave the TV muted
+        self.slow_mute({"on": 2.0, "off": 0.05})
+        self.ok("mute")
+        self.ok("unmute")
+        time.sleep(3)
+        self.assertFalse(self.sim.state()["muted"])
+
+    def popen(self, *args):
         env = {**self.home.env, **({"BEAM_NO_CORE": "1"} if harness.IMPL == "python" else {})}
-        procs = [subprocess.Popen([str(self.home.beam_path), cmd], env=env, cwd=self.home.root,
-                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-                 for cmd in ("mute", "unmute", "mute", "unmute")]
+        return subprocess.Popen([str(self.home.beam_path), *args], env=env, cwd=self.home.root,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def test_mute_waits_its_turn(self):
+        # Another mute or unmute for this TV holds lg-<host>.lock: this one waits for it
+        self.home.state.mkdir(parents=True, exist_ok=True)
+        with open(self.home.state / f"lg-{self.sim.host}.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            p = self.popen("mute")
+            time.sleep(1.5)
+            self.assertIsNone(p.poll(), "beam mute didn't wait for the lock")
+            self.assertFalse(self.sim.state()["muted"])
+        out, err = p.communicate(timeout=60)
+        self.assertEqual((p.returncode, out, err), (0, b"", b""))
+        self.assertTrue(self.sim.state()["muted"])
+
+    def test_mute_and_unmute_at_once(self):
+        self.slow_mute(0.3)
+        procs = [self.popen(cmd) for cmd in ("mute", "unmute", "mute", "unmute")]
         for p in procs:
             out, err = p.communicate(timeout=60)
             self.assertEqual((p.returncode, out, err), (0, b"", b""))
-        # Each one waited for its own change before the next went: none was undone by
-        # another asking again, and what the TV says now is what it has
-        time.sleep(0.5)
+        time.sleep(0.5)   # each confirmed its own change, so nothing is on its way
         muted = self.sim.state()["muted"]
         self.ok("status", out=STATUS.replace(b"12 ", b"12 (muted)") if muted else STATUS)
 
     def test_a_tv_that_never_says_it_took_it(self):
         self.slow_mute(10)
         start = time.monotonic()
-        self.ok("mute", err=b"lgtv: the TV still says it's not muted\n")
-        self.assertLess(time.monotonic() - start, 8)
+        self.ok("mute", err=b"lgtv: mute sent; the TV hasn't confirmed it yet\n")
+        self.assertLess(time.monotonic() - start, 6)
+
+    def test_a_tv_that_wont_say_the_volume(self):
+        self.sim.set(unanswered=["ssap://audio/getVolume"])
+        start = time.monotonic()
+        self.ok("unmute", err=b"lgtv: unmute sent; the TV hasn't confirmed it yet\n")
+        self.ok("mute", err=b"lgtv: mute sent; the TV hasn't confirmed it yet\n")
+        self.assertTrue(self.sim.state()["muted"])
+        self.assertLess(time.monotonic() - start, 9)
+        self.sim.set(unanswered=[], errors={"ssap://audio/getVolume": "401 insufficient permissions"})
+        self.ok("unmute", err=b"lgtv: unmute sent; the TV hasn't confirmed it yet\n")
+        self.assertFalse(self.sim.state()["muted"])
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"),

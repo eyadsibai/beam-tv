@@ -551,18 +551,27 @@ async def cmd_vol(tv, args):
 
 
 MUTE_CONFIRM = 3.0  # how long mute and unmute wait for the TV to say it took the change
+LOCK_WAIT = 10.0    # how long a command waits its turn before going ahead anyway
 
 
 @contextlib.contextmanager
 def tv_locked(host):
-    """Hold lg-<host>.lock (the Go beam takes the same one), so two commands that change
-    one TV's state at once take turns. Without the lock it goes ahead unlocked."""
+    """Hold lg-<host>.lock (the Go beam takes the same one) while mute or unmute runs, so
+    two at once take turns. After LOCK_WAIT, or without the lock, it goes ahead unlocked."""
     lock = None
     try:
         d = tvcommon.state_dir()
         d.mkdir(parents=True, exist_ok=True)
         lock = open(d / f"lg-{host}.lock", "a")
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        end = time.monotonic() + LOCK_WAIT
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= end:
+                    raise
+                time.sleep(0.02)
     except OSError as e:
         debug(f"couldn't lock lg-{host}.lock: {e}")
     with lock or contextlib.nullcontext():
@@ -571,28 +580,25 @@ def tv_locked(host):
 
 async def cmd_mute(tv, args, on=True):
     """A TV answers setMute before it has taken the change, so a mute and an unmute straight
-    after it could land in the wrong order and leave it muted (#132). So this waits until
-    the TV reports the new state, asking again halfway, and takes turns with other lgtv
-    and beam processes."""
+    after it could land in the wrong order and leave it muted (#132). So this sends it once
+    and reads the state back (a second ask could land after the next command) until the TV
+    reports the change, for up to MUTE_CONFIRM seconds, each read up to a second; and takes
+    turns with other lgtv and beam processes. Unconfirmed, it says so, and exits 0: the
+    request was taken."""
     with tv_locked(tv.host):
         await tv.call("ssap://audio/setMute", {"mute": on})
-        start, asked_again = time.monotonic(), False
-        while True:
+        end = time.monotonic() + MUTE_CONFIRM
+        while (left := end - time.monotonic()) > 0:
             try:
-                v = await tv.call("ssap://audio/getVolume")
-            except RuntimeError:
-                return  # it won't say: the request was taken
+                v = await asyncio.wait_for(tv.call("ssap://audio/getVolume"), min(1.0, left))
+            except Exception as e:  # refused, no answer, the connection gone: no way to tell
+                debug(f"reading the mute back: {e!r}")
+                break
             st = v.get("volumeStatus", v)
             if bool(st.get("muteStatus", st.get("muted", False))) == on:
                 return
-            waited = time.monotonic() - start
-            if waited >= MUTE_CONFIRM:
-                print(f"lgtv: the TV still says it's {'not ' if on else ''}muted", file=sys.stderr)
-                return
-            if not asked_again and waited >= MUTE_CONFIRM / 2:
-                await tv.call("ssap://audio/setMute", {"mute": on})
-                asked_again = True
-            await asyncio.sleep(0.1)
+            await asyncio.sleep(min(0.1, max(0.0, end - time.monotonic())))
+        print(f"lgtv: {'mute' if on else 'unmute'} sent; the TV hasn't confirmed it yet", file=sys.stderr)
 
 
 async def cmd_off(tv, args):
