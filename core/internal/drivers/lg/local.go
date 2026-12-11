@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -108,6 +109,19 @@ func (c tvConf) saveDevmodeToken(tok string) error {
 	return nil
 }
 
+// hideToken takes the token out of an error's text, as it is and as a link spells it:
+// scrub already took the link out, but a server can echo the token back in its own words
+// (a redirect to a malformed Location, say).
+func hideToken(text, tok string) string {
+	if tok == "" {
+		return text
+	}
+	for _, t := range []string{tok, url.QueryEscape(tok), url.PathEscape(tok)} {
+		text = strings.ReplaceAll(text, t, "...")
+	}
+	return text
+}
+
 // devmodeCall asks LG's server (u) about the session, and returns the time it has left.
 func devmodeCall(u, tok string) (string, error) {
 	text, err := fetchText(u+"?"+urlencode([]kv{{"sessionToken", tok}}), nil, nil, 15*time.Second)
@@ -123,7 +137,7 @@ func devmodeCall(u, tok string) (string, error) {
 		}
 	}
 	if err != nil {
-		return "", fmt.Errorf("couldn't reach developer.lge.com (%v)", err)
+		return "", fmt.Errorf("couldn't reach developer.lge.com (%s)", hideToken(err.Error(), tok))
 	}
 	if data.Get("result") != "success" {
 		why := data.Get("errorMsg")

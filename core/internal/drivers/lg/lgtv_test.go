@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -233,24 +236,40 @@ func TestDevmodeErrorsKeepTheTokenOut(t *testing.T) {
 			c.Close() // hangs up without an answer
 		}
 	}()
-	const tok = "SECRETtoken123"
+	const tok = "SECRET/tok en+123" // its raw, query and path forms all differ
+	forms := []string{tok, url.QueryEscape(tok), url.PathEscape(tok), "SECRET"}
+	// A server that echoes the token back in a malformed redirect, as it came and as the
+	// query spelled it: Go's error quotes the Location it couldn't parse.
+	echo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		v := r.URL.Query().Get("sessionToken")
+		if r.URL.Path == "/escaped" {
+			v = strings.TrimPrefix(r.URL.RawQuery, "sessionToken=")
+		}
+		w.Header().Set("Location", "http://[bad/"+v)
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer echo.Close()
 	t.Setenv("HTTP_PROXY", "http://127.0.0.1:9") // nothing there
 	t.Setenv("http_proxy", "http://127.0.0.1:9")
 	t.Setenv("NO_PROXY", "127.0.0.1")
 	t.Setenv("no_proxy", "127.0.0.1")
 	for _, c := range []struct{ base, want string }{
 		{"http://" + ln.Addr().String(), "couldn't reach developer.lge.com (Remote end closed connection without response)"},
-		{"http://[::1", ""},                 // not a link
-		{"http://devmode.invalid", ""},      // through a proxy that isn't there
-		{"ftp://" + ln.Addr().String(), ""}, // a scheme Go doesn't fetch
+		{"http://[::1", ""},            // not a link
+		{"http://devmode.invalid", ""}, // through a proxy that isn't there
+		{"ftp://" + ln.Addr().String(), `couldn't reach developer.lge.com (<urlopen error unsupported protocol scheme "ftp">)`}, // a scheme Go doesn't fetch: only the error inside the *url.Error
+		{echo.URL + "/raw", ""},
+		{echo.URL + "/escaped", ""},
 	} {
-		_, err := devmodeCall(c.base+"/secure/CheckDevModeSession.dev", tok)
+		_, err := devmodeCall(c.base, tok)
 		if err == nil {
 			t.Errorf("%s: no error", c.base)
 			continue
 		}
-		if strings.Contains(err.Error(), tok) || strings.Contains(err.Error(), "sessionToken") {
-			t.Errorf("%s: the token is in %q", c.base, err)
+		for _, f := range append(forms, "sessionToken") {
+			if strings.Contains(err.Error(), f) {
+				t.Errorf("%s: %q is in %q", c.base, f, err)
+			}
 		}
 		if c.want != "" && err.Error() != c.want {
 			t.Errorf("%s: %q, want %q", c.base, err, c.want)
