@@ -578,14 +578,58 @@ def tv_locked(host):
         yield
 
 
+def want_file(host):
+    return tvcommon.state_dir() / f"lg-{host}.want"
+
+
+def want(host, what):
+    """Note what this command wants in lg-<host>.want ("<n> <what>", n one more than the
+    last), and return n: of the commands waiting for the TV's lock, the one that asked
+    last decides (the Go beam keeps the same file). 0 when it can't be noted."""
+    try:
+        want_file(host).parent.mkdir(parents=True, exist_ok=True)
+        with open(want_file(host), "a+") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            f.seek(0)
+            n = wanted(f.read()) + 1
+            f.seek(0)
+            f.truncate()
+            f.write(f"{n} {what}\n")
+            f.flush()
+            return n
+    except OSError as e:
+        debug(f"couldn't note the request in {want_file(host)}: {e}")
+        return 0
+
+
+def wanted(text):
+    """The number in lg-<host>.want's text, 0 when there's none."""
+    first = text.split(maxsplit=1)[:1]
+    return int(first[0]) if first and first[0].isdigit() else 0
+
+
+def asked_since(host, n):
+    """Whether a command asked after the one that noted n (a later mute or unmute wins)."""
+    try:
+        with open(want_file(host)) as f:
+            fcntl.flock(f, fcntl.LOCK_SH)
+            return n > 0 and wanted(f.read()) > n
+    except OSError:
+        return False
+
+
 async def cmd_mute(tv, args, on=True):
     """A TV answers setMute before it has taken the change, so a mute and an unmute straight
     after it could land in the wrong order and leave it muted (#132). So this sends it once
     and reads the state back (a second ask could land after the next command) until the TV
     reports the change, for up to MUTE_CONFIRM seconds, each read up to a second; and takes
-    turns with other lgtv and beam processes. Unconfirmed, it says so, and exits 0: the
-    request was taken."""
+    turns with other lgtv and beam processes, where the last one asked wins: one that finds
+    a later request when its turn comes leaves the TV to it. Unconfirmed, it says so, and
+    exits 0: the request was taken."""
+    n = want(tv.host, "mute" if on else "unmute")
     with tv_locked(tv.host):
+        if asked_since(tv.host, n):
+            return
         await tv.call("ssap://audio/setMute", {"mute": on})
         end = time.monotonic() + MUTE_CONFIRM
         while (left := end - time.monotonic()) > 0:

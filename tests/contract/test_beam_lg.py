@@ -462,15 +462,35 @@ class Sound(BeamTestCase):
         self.assertEqual((p.returncode, out, err), (0, b"", b""))
         self.assertTrue(self.sim.state()["muted"])
 
+    def test_the_last_one_asked_wins(self):
+        # Waiting for the lock, they'd take their turns in any order; the last one asked
+        # decides what the TV ends with
+        lock_file = self.home.state / f"lg-{self.sim.host}.lock"
+        self.home.state.mkdir(parents=True, exist_ok=True)
+        for cmds in (("mute", "unmute", "mute"), ("unmute", "mute", "unmute")) * 3:
+            with self.subTest(cmds=cmds):
+                self.sim.set(muted=cmds[-1] == "unmute")
+                with open(lock_file, "a") as lock:
+                    fcntl.flock(lock, fcntl.LOCK_EX)
+                    procs = []
+                    for cmd in cmds:
+                        procs.append(self.popen(cmd))
+                        time.sleep(0.3)
+                for p in procs:
+                    out, err = p.communicate(timeout=60)
+                    self.assertEqual((p.returncode, out, err), (0, b"", b""))
+                self.assertEqual(self.sim.state()["muted"], cmds[-1] == "mute")
+
     def test_mute_and_unmute_at_once(self):
         self.slow_mute(0.3)
         procs = [self.popen(cmd) for cmd in ("mute", "unmute", "mute", "unmute")]
         for p in procs:
             out, err = p.communicate(timeout=60)
             self.assertEqual((p.returncode, out, err), (0, b"", b""))
-        time.sleep(0.5)   # each confirmed its own change, so nothing is on its way
-        muted = self.sim.state()["muted"]
-        self.ok("status", out=STATUS.replace(b"12 ", b"12 (muted)") if muted else STATUS)
+        # Whichever asked last (the file says which) decided, and nothing is on its way
+        last = (self.home.state / f"lg-{self.sim.host}.want").read_text().split()[1]
+        self.assertEqual(self.sim.state()["muted"], last == "mute")
+        self.ok("status", out=STATUS.replace(b"12 ", b"12 (muted)") if last == "mute" else STATUS)
 
     def test_a_tv_that_never_says_it_took_it(self):
         self.slow_mute(10)

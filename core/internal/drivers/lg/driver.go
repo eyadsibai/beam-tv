@@ -192,8 +192,15 @@ var ErrUnconfirmed = errors.New("sent; the TV hasn't confirmed it yet")
 // (#132). So Mute sends it once (a second ask could land after the next command) and
 // reads the state back, each read up to a second, until the TV reports the change or
 // muteConfirm is up; and takes turns with other beam and lgtv processes (lg-<host>.lock,
-// the Python lgtv's too).
+// the Python lgtv's too), where the last one asked wins: one that finds a later request
+// (lg-<host>.want) when its turn comes leaves the TV to it.
 func (s *session) Mute(ctx context.Context, on bool) error {
+	what := "unmute"
+	if on {
+		what = "mute"
+	}
+	want := "lg-" + s.tv.host + ".want"
+	n := config.Want(want, what)
 	wait, cancel := context.WithTimeout(ctx, lockWait)
 	unlock, err := config.LockState(wait, "lg-"+s.tv.host+".lock")
 	cancel()
@@ -201,6 +208,9 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 		debug(fmt.Sprintf("couldn't lock lg-%s.lock: %v", s.tv.host, err))
 	} else {
 		defer unlock()
+	}
+	if config.AskedSince(want, n) {
+		return nil
 	}
 	if _, err := s.call("ssap://audio/setMute", map[string]any{"mute": on}); err != nil {
 		return err
