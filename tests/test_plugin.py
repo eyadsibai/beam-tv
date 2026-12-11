@@ -87,6 +87,24 @@ class TranslationTest(unittest.TestCase):
         self.assertIn("Qt.ShiftModifier) && win.canSearchOnTv", qml)
         self.assertEqual(qml.count("win.searchOnTv()"), 2)   # Shift+Enter and the button
 
+    def test_search_on_the_tv_shows_how_it_went(self):
+        # lgtv's last line tells shown, left and unsure apart; the remote, the Mac app and
+        # beam web match these words in it, so they must stay in lgtv's lines
+        lgtv = (ROOT / ".local" / "bin" / "lgtv").read_text(encoding="utf-8")
+        lines = dict(re.findall(r'(?m)^(YT_SHOWN|YT_LEFT|YT_UNSURE) = "([^"]*)"', lgtv))
+        self.assertIn("wasn't sent again", lines["YT_LEFT"])
+        self.assertIn("didn't say what's on screen", lines["YT_UNSURE"])
+        for word in ("wasn't sent again", "didn't say what's on screen"):
+            self.assertNotIn(word, lines["YT_SHOWN"])
+        qml = (PLUGIN / "RemoteWindow.qml").read_text(encoding="utf-8")
+        mac = (ROOT / "macos" / "Sources" / "Beam" / "RemoteSession.swift").read_text(encoding="utf-8")
+        web = (ROOT / ".local" / "share" / "beam" / "web.py").read_text(encoding="utf-8")
+        self.assertIn("/wasn't sent again/.test(ytTv.outcome)", qml)
+        self.assertIn("/didn't say what's on screen/.test(ytTv.outcome)", qml)
+        for src in (mac, web):
+            self.assertIn("wasn't sent again", src)
+            self.assertIn("didn't say what's on screen", src)
+
     def test_toggle_headless_decides_before_changing_state(self):
         qml = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
         body = qml[qml.index("function toggleHeadless()"):]

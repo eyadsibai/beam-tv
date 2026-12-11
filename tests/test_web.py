@@ -237,6 +237,20 @@ class ActionTests(unittest.TestCase):
         self.assertIn("error", s)
         self.assertEqual(s["cast"], {"state": "idle"})
 
+    def test_search_on_the_tv_says_how_it_went(self):
+        # lgtv's last line: shown, the viewer left YouTube, or the TV didn't say
+        for said, outcome in (("the results are on the TV: pick one with the arrows", "shown"),
+                              ("you left YouTube on the TV, so the search wasn't sent again", "left"),
+                              ("asked the TV's YouTube app to search; the TV didn't say what's on screen, "
+                               "so check it", "unsure")):
+            with self.subTest(outcome=outcome), mock.patch.object(self.beam, "beam", return_value=(True, said)):
+                self.assertEqual(self.beam.act("tvsearch", {"q": "rain"}), (True, "", {"outcome": outcome}))
+        with mock.patch.object(self.beam, "beam", return_value=(False, "lgtv: the TV doesn't answer")):
+            self.assertEqual(self.beam.act("tvsearch", {"q": "rain"}), (False, "lgtv: the TV doesn't answer", None))
+
+    def test_scenes_named_like_commands_are_tvcommons_command_words(self):
+        self.assertIs(web.BUILTINS, web.tvcommon.COMMAND_WORDS)
+
     def test_search_keeps_only_videos(self):
         lines = "\n".join([json.dumps({"id": "dQw4w9WgXcQ", "title": "a", "channel": "c", "duration": 212}),
                            "not json", json.dumps({"id": "x"})])

@@ -18,6 +18,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import socket
 import subprocess
@@ -247,10 +248,13 @@ def check_scene_names(r):
     for f in sorted(d.glob("*")) if d.is_dir() else []:
         if not f.is_file():
             continue
-        fix = f"mv {f} {f}-scene   (then: beam {f.name}-scene)"
-        if f.name in tvcommon.COMMAND_WORDS:
-            r.add("config", WARN, f"scene {f.name}", f"`beam {f.name}` is a beam command, so it runs the "
-                  "command, and the remotes can't run the scene", fix)
+        fix = f"mv {shlex.quote(str(f))} {shlex.quote(str(f) + '-scene')}   (then: beam {f.name}-scene)"
+        if f.name == "youtube":   # beam youtube alone still runs it
+            r.add("config", WARN, "scene youtube", "`beam youtube` is a beam command; with nothing after it, it "
+                  "still runs the scene, but beam web and the MCP server hide it", fix)
+        elif f.name in tvcommon.COMMAND_WORDS:
+            r.add("config", WARN, f"scene {f.name}", f"`beam {f.name}` is a beam command, so it runs instead "
+                  "(the bar's and the Mac app's scene buttons too), and beam web and the MCP server hide the scene", fix)
         elif f.name in tvcommon.SOON_COMMAND_WORDS:
             r.add("config", WARN, f"scene {f.name}", f"`beam {f.name}` is becoming a beam command, and then "
                   "won't run the scene", fix)

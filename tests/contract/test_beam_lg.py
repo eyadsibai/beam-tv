@@ -584,8 +584,8 @@ print(json.dumps({{"entries": [{{"id": "aaaaaaaaaaa", "title": "Rain", "channel"
 
     def test_a_scene_called_youtube_still_runs_alone_and_is_warned_about(self):
         self.scene("youtube", "vol 20\n")
-        warn = (b"beam: the scene 'youtube' has the name of a beam command, so 'beam youtube' runs the command "
-                b"(and the remotes can't run it); rename it: mv ")
+        warn = (b"beam: the scene 'youtube' has the name of a beam command: 'beam youtube' with nothing after it "
+                b"still runs it, but beam web and the MCP server hide it; rename it: mv ")
         p = self.yt("youtube")
         self.assertEqual((p.returncode, p.stdout), (0, b"> beam vol 20\n"))
         self.assertTrue(p.stderr.startswith(warn), p.stderr)
@@ -598,7 +598,9 @@ print(json.dumps({{"entries": [{{"id": "aaaaaaaaaaa", "title": "Rain", "channel"
         self.scene("remote", "vol 20\n")
         p = self.yt("scenes")
         self.assertEqual((p.returncode, p.stdout), (0, b"remote\n"))
-        self.assertIn(b"the scene 'remote' has the name of a coming beam command", p.stderr)
+        self.assertIn(b"the scene 'remote' has the name of a coming beam command, which will run instead of it; "
+                      b"rename it: mv ", p.stderr)
+        self.assertTrue(p.stderr.rstrip().endswith(b"/remote-scene"), p.stderr)
 
 
 class HandedBack(BeamTestCase):

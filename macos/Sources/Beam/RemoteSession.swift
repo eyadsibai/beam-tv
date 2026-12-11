@@ -190,7 +190,12 @@ final class RemoteSession: ObservableObject {
         Task {
             // Up to about 140 s: waking the TV, YouTube starting and settling
             let r = await Shell.run("beam", ["youtube", "search", "--on-tv", "--stdin"], timeout: 180, input: q + "\n")
-            ytStatus = r.ok ? "The results are on the TV: pick one with the arrows" : r.reason
+            // Its last line says how it went: shown, the viewer left YouTube, or not known
+            let said = r.out.split(separator: "\n").last.map(String.init) ?? ""
+            ytStatus = !r.ok ? r.reason
+                : said.contains("wasn't sent again") ? "You left YouTube on the TV, so the search wasn't sent"
+                : said.contains("didn't say what's on screen") ? "Asked YouTube on the TV to search; check the TV"
+                : "The results are on the TV: pick one with the arrows"
         }
     }
 

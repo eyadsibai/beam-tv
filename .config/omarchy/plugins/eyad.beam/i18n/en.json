@@ -173,6 +173,8 @@
   "remote.yt.searchOnTvTip": "Show the YouTube results on the TV, to pick with the arrows (Shift+Enter)",
   "remote.yt.searchingOnTv": "Searching in the TV's YouTube app… (a few seconds if YouTube wasn't open)",
   "remote.yt.resultsOnTv": "The results are on the TV: pick one with the arrows",
+  "remote.yt.leftYouTube": "You left YouTube on the TV, so the search wasn't sent",
+  "remote.yt.searchUnsure": "Asked YouTube on the TV to search; the TV didn't say what's on screen, so check it",
   "remote.yt.searching": "Searching YouTube…",
   "remote.yt.startFailed": "Couldn't start the video",
   "remote.yt.starting": "Starting “%1” on the TV… (a few seconds if YouTube wasn't open)",

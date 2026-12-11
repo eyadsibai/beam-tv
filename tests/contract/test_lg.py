@@ -404,13 +404,14 @@ class YouTubeSearchOnTV(lg.LGTestCase):
             if p.poll() is None:
                 p.kill()
         self.assertEqual((p.returncode, out, err),
-                         (0, b"YouTube isn't on screen any more, so the search wasn't sent again\n", b""))
+                         (0, b"you left YouTube on the TV, so the search wasn't sent again\n", b""))
         st = self.sim.state()
         self.assertEqual((st["app"], len(st["launches"])), ("netflix", 1))
 
     def test_a_tv_that_wont_say_whats_on_gets_one_launch_and_nothing_noted(self):
         self.sim.set(errors={self.FG: "401 insufficient permissions"})
-        self.ok("ytsearch", "--on-tv", "rain", out=self.DONE, env=self.FAST)
+        self.ok("ytsearch", "--on-tv", "rain", env=self.FAST,
+                out=b"asked the TV's YouTube app to search; the TV didn't say what's on screen, so check it\n")
         self.assertEqual(self.sim.state()["launches"], [self.launch("rain")])
         self.sim.set(errors={})
         self.ok("close", "youtube", out=b"closed YouTube\n")   # nothing to go back to: Home

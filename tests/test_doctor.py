@@ -88,12 +88,14 @@ class DoctorTests(unittest.TestCase):
     def test_a_scene_called_like_a_command_is_worth_knowing(self):
         self.write()
         (self.conf / "scenes").mkdir()
-        for name in ("youtube", "remote", "movie"):
+        for name in ("youtube", "web", "remote", "movie"):
             (self.conf / "scenes" / name).write_text("tv on\n")
         checks = self.checks()
         self.assertEqual(checks[("config", "scene youtube")]["status"], doctor.WARN)
-        self.assertIn("is a beam command", checks[("config", "scene youtube")]["detail"])
+        self.assertIn("still runs the scene, but beam web and the MCP server hide it",
+                      checks[("config", "scene youtube")]["detail"])
         self.assertIn("scenes/youtube-scene", checks[("config", "scene youtube")]["fix"])
+        self.assertIn("so it runs instead", checks[("config", "scene web")]["detail"])
         self.assertEqual(checks[("config", "scene remote")]["status"], doctor.WARN)
         self.assertIn("becoming a beam command", checks[("config", "scene remote")]["detail"])
         self.assertNotIn(("config", "scene movie"), checks)

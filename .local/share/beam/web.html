@@ -355,10 +355,14 @@ async function searchOnTv() {
   const q = $("text").value.trim();
   if (!q) return;
   toast("Searching on the TV…");
-  if (await act("tvsearch", { q }, false)) {
+  const j = await act("tvsearch", { q }, false);
+  if (j) {
     $("text").value = "";
     $("results").hidden = true;
-    toast("The results are on the TV: pick one with the arrows");
+    const outcome = (j.data && j.data.outcome) || "shown";
+    toast(outcome === "left" ? "You left YouTube on the TV, so the search wasn't sent" :
+      outcome === "unsure" ? "Asked YouTube on the TV to search; check the TV" :
+      "The results are on the TV: pick one with the arrows");
   }
 }
 $("do-tvsearch").addEventListener("click", searchOnTv);

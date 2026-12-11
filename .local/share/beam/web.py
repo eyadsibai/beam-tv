@@ -34,6 +34,9 @@ import threading
 import time
 import urllib.parse
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tvcommon  # noqa: E402
+
 HERE = pathlib.Path(__file__).resolve().parent
 PAGE = HERE / "web.html"
 SEND_PAGE = HERE / "send.html"
@@ -50,10 +53,7 @@ KEYS = {"up": "UP", "down": "DOWN", "left": "LEFT", "right": "RIGHT", "ok": "ENT
 MEDIA = ("play", "pause", "stop", "ff", "rew")
 CAST = ("pause", "resume", "toggle", "next", "prev", "stop")
 # beam's own commands: a scene can't be called one of these (beam would run the command).
-BUILTINS = {"setup", "discover", "tvs", "speakers", "use", "link", "forget", "status", "tv", "sonos",
-            "vol", "volume", "mute", "unmute", "apps", "cast", "seek", "videos", "gui", "screen", "headless",
-            "devmode", "wait-tv", "firewall", "scenes", "mpris", "menu", "web", "mcp", "doctor", "help",
-            "youtube"}
+BUILTINS = tvcommon.COMMAND_WORDS
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 PIPE_KINDS = ("lg", "androidtv", "cec")   # tools with `pipe`: one open connection, so keys are quick
@@ -533,7 +533,12 @@ class Beam:
         q = text_arg(body.get("q"), 120)
         # Up to about 140 s: waking the TV (60), connecting, YouTube starting (20) and settling (8)
         ok, msg = self.beam("youtube", "search", "--on-tv", "--stdin", timeout=180, input=q + "\n")
-        return ok, msg, None
+        if not ok:
+            return False, msg, None
+        # Its last line says how it went (lgtv's YT_SHOWN, YT_LEFT, YT_UNSURE)
+        said = msg.splitlines()[-1] if msg else ""
+        outcome = "left" if "wasn't sent again" in said else "unsure" if "didn't say what's on screen" in said else "shown"
+        return True, "", {"outcome": outcome}
 
     def do_youtube(self, body):
         vid = body.get("id")

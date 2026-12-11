@@ -173,13 +173,16 @@ if [[ -n $want_sonos ]]; then export BEAM_SPEAKER="$want_sonos" BEAM_SONOS="$wan
 # SOON_COMMAND_WORDS have them too): a scene called one of them can't be run by its name.
 soon_command() { [[ $1 == @(app|close|input|key|notify|pipe|remote) ]]; }
 scene_clash() { # scene_clash <name>: say so on stderr when a scene's name is a command word
-  local name=$1
-  if is_command "$name"; then
-    echo "beam: the scene '$name' has the name of a beam command, so 'beam $name' runs the command" \
-      "(and the remotes can't run it); rename it: mv $BEAM_DIR/scenes/$name $BEAM_DIR/scenes/$name-scene" >&2
+  local name=$1 mv
+  mv="rename it: mv $(printf '%q' "$BEAM_DIR/scenes/$name") $(printf '%q' "$BEAM_DIR/scenes/$name-scene")"
+  if [[ $name == youtube ]]; then   # beam youtube alone still runs it
+    echo "beam: the scene 'youtube' has the name of a beam command: 'beam youtube' with nothing after it" \
+      "still runs it, but beam web and the MCP server hide it; $mv" >&2
+  elif is_command "$name"; then
+    echo "beam: the scene '$name' has the name of a beam command: 'beam $name' runs the command instead" \
+      "(the bar's and the Mac app's scene buttons too), and beam web and the MCP server hide it; $mv" >&2
   elif soon_command "$name"; then
-    echo "beam: the scene '$name' has the name of a coming beam command; rename it before it stops" \
-      "running: mv $BEAM_DIR/scenes/$name $BEAM_DIR/scenes/$name-scene" >&2
+    echo "beam: the scene '$name' has the name of a coming beam command, which will run instead of it; $mv" >&2
   fi
 }
 

@@ -334,11 +334,14 @@ FloatingWindow {
     property bool stale: false
     property var next: null
     property string input: ""
+    property string outcome: ""   // its last line says how it went (lgtv's YT_SHOWN, YT_LEFT, YT_UNSURE)
     // The input, then the end of stdin
-    onStarted: { write(input + "\n"); stdinEnabled = false }
+    onStarted: { outcome = ""; write(input + "\n"); stdinEnabled = false }
     stdout: SplitParser {
       onRead: function(line) {
-        if (!ytTv.stale && /turning it on/.test(line)) win.ytStatus = strings.t("remote.yt.wakingForSearch")
+        if (ytTv.stale) return
+        ytTv.outcome = line
+        if (/turning it on/.test(line)) win.ytStatus = strings.t("remote.yt.wakingForSearch")
       }
     }
     stderr: StdioCollector { id: ytTvErr; waitForEnd: true }
@@ -346,7 +349,10 @@ FloatingWindow {
       if (win.staleExit(ytTv)) return
       var lines = String(ytTvErr.text || "").trim().split("\n")
       win.ytFailed = code !== 0
-      win.ytStatus = code !== 0 ? (lines[lines.length - 1] || strings.t("remote.yt.searchFailed")) : strings.t("remote.yt.resultsOnTv")
+      win.ytStatus = code !== 0 ? (lines[lines.length - 1] || strings.t("remote.yt.searchFailed"))
+                   : /wasn't sent again/.test(ytTv.outcome) ? strings.t("remote.yt.leftYouTube")
+                   : /didn't say what's on screen/.test(ytTv.outcome) ? strings.t("remote.yt.searchUnsure")
+                   : strings.t("remote.yt.resultsOnTv")
       ytStatusClear.restart()
     }
   }

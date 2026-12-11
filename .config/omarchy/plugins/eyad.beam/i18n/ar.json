@@ -181,6 +181,8 @@
   "remote.yt.searchOnTvTip": "اعرض نتائج YouTube على التلفاز لتختار منها بالأسهم (Shift+Enter)",
   "remote.yt.searchingOnTv": "جارٍ البحث في تطبيق YouTube على التلفاز… (بضع ثوانٍ إن لم يكن YouTube مفتوحًا)",
   "remote.yt.resultsOnTv": "النتائج على التلفاز: اختر منها بالأسهم",
+  "remote.yt.leftYouTube": "غادرت YouTube على التلفاز، لذا لم يُرسَل البحث",
+  "remote.yt.searchUnsure": "طُلب من YouTube على التلفاز البحث؛ لم يذكر التلفاز ما يعرضه، فتحقق منه",
   "remote.yt.searching": "جارٍ البحث في YouTube…",
   "remote.yt.startFailed": "تعذّر تشغيل المقطع",
   "remote.yt.starting": "جارٍ تشغيل «%1» على التلفاز… (بضع ثوانٍ إن لم يكن YouTube مفتوحًا)",
