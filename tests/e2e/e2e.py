@@ -248,6 +248,12 @@ def beam_core():
     return _core
 
 
+HARNESS_SIGNALS = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
+# Clears the signal mask, then execs its arguments (the same process: its pid, its group)
+UNBLOCK = (sys.executable, "-I", "-S", "-c",
+           "import os, signal, sys; signal.pthread_sigmask(signal.SIG_SETMASK, ()); os.execv(sys.argv[1], sys.argv[1:])")
+
+
 def kill_group(proc):
     """proc's process group (it leads one: Install.popen), while proc runs, then proc's exit."""
     if proc.poll() is None:
@@ -370,9 +376,16 @@ class Install:
         if impl == "bash":
             e["BEAM_NO_CORE"] = "1"
         kw.setdefault("start_new_session", True)
-        proc = subprocess.Popen([str(self.beam_path), *map(str, args)], env=e, cwd=self.root, **kw)
-        with self.procs_lock:
-            self.procs = {p for p in self.procs if p.returncode is None} | {proc}
+        # Spawned and noted with the harness's signals held back, so on_signal's kill_running()
+        # can't run between the two and miss it. The mask is inherited across exec, so the
+        # child is started through UNBLOCK, which clears it before it execs beam.
+        old = signal.pthread_sigmask(signal.SIG_BLOCK, HARNESS_SIGNALS)
+        try:
+            with self.procs_lock:
+                proc = subprocess.Popen([*UNBLOCK, str(self.beam_path), *map(str, args)], env=e, cwd=self.root, **kw)
+                self.procs = {p for p in self.procs if p.returncode is None} | {proc}
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, old)
         return proc
 
     def kill_running(self):

@@ -128,10 +128,12 @@ def child(out, how):
     mid_journey()
     if how == "inflight":
         # a journey's beam vol, its sonos.py slow to start (BEAM_PYTHON, a wrapper that waits
-        # 4 s): still going when the signal comes, and it must never reach den
+        # 4 s before sonos.py, and only it): still going when the signal comes, past the
+        # point where beam chose the speaker, and it must never reach den
         mark = inst.root / "slow-python-started"
         slow = inst.root / "slow-python"
-        slow.write_text(f'#!/bin/sh\ntouch "{mark}"\nsleep 4\nexec "{sys.executable}" "$@"\n')
+        slow.write_text(f'#!/bin/sh\ncase " $* " in *sonos.py*) touch "{mark}"; sleep 4 ;; esac\n'
+                        f'exec "{sys.executable}" "$@"\n')
         slow.chmod(0o755)
         proc = inst.popen("vol", rt.saved_speaker["volume"] + IN_FLIGHT, impl="bash", env={"BEAM_PYTHON": str(slow)},
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
