@@ -885,12 +885,17 @@ main() {
     discover) cmd_discover "$@" ;;
     tvs|speakers|scenes) list_setup "$cmd" "$@" ;;
     use)      [[ $# -eq 1 ]] || die "usage: beam use <tv>   (see: beam tvs)"
-              echo "commands now go to $("${SETTINGS[@]}" use "$1")" ;;
+              # an unknown name: tvcommon.py names the TVs there are, and beam exits 2, as -t does
+              local name
+              name="$("${SETTINGS[@]}" use "$1")" || exit 2
+              echo "commands now go to $name" ;;
     link)     [[ $# -eq 1 ]] || die "usage: beam link <speaker|none>   (see: beam speakers)"
               [[ -n $BEAM_TV ]] || die "no TV set up yet; run: beam setup"
               "${SETTINGS[@]}" link "$BEAM_TV" "$1" ;;
     forget)   [[ $# -eq 1 ]] || die "usage: beam forget <tv>"
-              echo "forgot $("${SETTINGS[@]}" forget "$1")" ;;
+              local name
+              name="$("${SETTINGS[@]}" forget "$1")" || exit 2
+              echo "forgot $name" ;;
     status)  [[ ${1:-} == --json ]] && { status_json; return; }
              "$TV" status || true
              "$PYTHON" -B "$SHARE/sleep.py" status | sed -n "s/^$BEAM_TV turns off in /sleep:   off in /p" || true

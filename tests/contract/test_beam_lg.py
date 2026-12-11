@@ -493,6 +493,14 @@ class WhichTV(BeamTestCase):
         self.fails("-t", "kitchen", "vol", code=2,
                    err=b"beam: no TV called 'kitchen' (known: living, bedroom)\n")
 
+    def test_beam_use_refuses_a_tv_thats_not_set_up(self):
+        # as -t does: the TVs there are, exit 2, and the current TV stays
+        self.fails("use", "kitchen", code=2, err=b"beam: no TV called 'kitchen' (known: living, bedroom)\n")
+        self.home.tvs(("living", f"lg {self.sim.host}"), ("bedroom", f"lg {self.sim2.host}"), ("bed2", "lg 127.0.0.9"))
+        self.fails("use", "be", code=2, err=b"beam: no TV called 'be' (several match)\n")
+        self.ok("vol", "27")
+        self.assertEqual(self.vols(), [27, 12])
+
 
 class HandedBack(BeamTestCase):
     """What the Go beam hands back to the bash beam: the same either way."""

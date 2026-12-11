@@ -2373,6 +2373,53 @@ class ExampleTests(unittest.TestCase):
                     self.assertIn(line.split()[0], commands, f"{scene.name}:{n}: {line!r}")
 
 
+class BeamUseTests(unittest.TestCase):
+    """beam use and beam forget with a name: a unique prefix picks a TV, and a name that's
+    not there (or the prefix of several) is refused, as -t refuses it, without a change."""
+
+    CONFIG = ('BEAM_TV=living\nBEAM_TV_living="lg 192.0.2.20"\nBEAM_TV_bedroom="lg 192.0.2.30"\n'
+              'BEAM_TV_bed2="lg 192.0.2.31"\n')
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = pathlib.Path(self.tmp.name)
+        self.conf = root / "config" / "beam" / "config"
+        self.conf.parent.mkdir(parents=True)
+        self.conf.write_text(self.CONFIG)
+        self.env = {**os.environ, "BEAM_NO_CORE": "1", "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
+                    "XDG_STATE_HOME": str(root / "state"), "XDG_DATA_HOME": str(root / "data"),
+                    "XDG_CACHE_HOME": str(root / "cache"), "XDG_RUNTIME_DIR": str(root / "run")}
+        for var in ("BEAM_TV", "BEAM_SONOS", "BEAM_SPEAKER", "CAST_HOST", "LGTV_HOST"):
+            self.env.pop(var, None)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def beam(self, *args):
+        return subprocess.run([str(BIN_DIR / "beam"), *args], capture_output=True, text=True, env=self.env,
+                              timeout=60, check=False)
+
+    def test_a_unique_prefix_picks_the_tv(self):
+        r = self.beam("use", "bedr")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "commands now go to bedroom\n", ""))
+        self.assertIn("BEAM_TV=bedroom\n", self.conf.read_text())
+
+    def test_an_unknown_tv_is_refused(self):
+        for cmd in ("use", "forget"):
+            with self.subTest(cmd=cmd):
+                r = self.beam(cmd, "kitchen")
+                self.assertEqual((r.returncode, r.stdout, r.stderr),
+                                 (2, "", "beam: no TV called 'kitchen' (known: living, bedroom, bed2)\n"))
+                self.assertEqual(self.conf.read_text(), self.CONFIG)
+
+    def test_the_prefix_of_several_is_refused(self):
+        for cmd in ("use", "forget"):
+            with self.subTest(cmd=cmd):
+                r = self.beam(cmd, "be")
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", "beam: no TV called 'be' (several match)\n"))
+                self.assertEqual(self.conf.read_text(), self.CONFIG)
+
+
 class BeamCastTests(unittest.TestCase):
     """beam cast FILE... plays; beam cast pause, next, ... go to cast as they are. Run with a
     fake cast (and TV tools) on PATH that only records what it was asked."""
