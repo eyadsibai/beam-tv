@@ -3,7 +3,10 @@
 Each journey is what a user does at the terminal, start to finish, checked by what they'd
 see: beam's output, and the TV (the simulator's state; on a real TV, what beam status says).
 Every journey runs twice, with the Go beam beside beam (GoJourneys) and without it
-(BashJourneys, BEAM_NO_CORE=1). `beam screen` isn't here: it changes this computer's desktop.
+(BashJourneys, BEAM_NO_CORE=1). Commands the Go beam doesn't have take the same path both
+times: casting goes through the Python `cast` and its in-process Python DLNA client either way,
+so the Go DLNA client isn't reached here (tests/contract/test_dlna.py covers it). `beam screen`
+isn't here: it changes this computer's desktop.
 """
 import http.client
 import http.server
@@ -106,13 +109,11 @@ class Journeys:
             self.tv.reset()
             self.sim = self.tv.sim
             shutil.rmtree(self.inst.state, ignore_errors=True)
-        self.addCleanup(self.after)
-
-    def after(self):
-        self.inst.run("tv", "off", "--cancel", impl="bash")   # a sleep timer a failed test left
-        self.tv.write_config()
+        # Three cleanups, each run (and its error reported) whatever the others do; last added runs first
         if self.real:
-            self.tv.restore_some()
+            self.addCleanup(self.tv.restore_some)
+        self.addCleanup(self.tv.write_config)
+        self.addCleanup(self.inst.run, "tv", "off", "--cancel", impl="bash")   # a sleep timer a failed test left
 
     # -- running beam --
 
@@ -320,6 +321,9 @@ class Journeys:
             self.assertIn(YOUTUBE, apps)
         elif BROWSER not in apps:
             self.skipTest("this TV has no Web Browser app (the built-in app these tests open and close)")
+        elif before == BROWSER:
+            # lgtv app wouldn't note what was on before it, so close couldn't go back anywhere
+            self.skipTest("the TV's Web Browser is already on screen; open something else, then run this again")
         self.assertIn(apps[BROWSER], self.ok("tv", "apps").stdout)
         self.ok("apps")   # the favourites, and which this TV opens
         p = self.ok("tv", "app", BROWSER)

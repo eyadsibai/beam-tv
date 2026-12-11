@@ -208,6 +208,8 @@ class LGTV:
         self.cert = make_cert(self.host)
         self.dlna = args.dlna           # also a DLNA MediaRenderer (--dlna)
         self.transport, self.uri, self.played_at, self.duration = "NO_MEDIA_PRESENT", "", 0.0, ""
+        self.pos_base = 0               # where playback was when its clock last started (a pause, a seek)
+        self.dlna_gen = 0               # bumped by clear, so a late fetch can't land in the next test's log
         self.dlna_actions, self.dlna_fetches = [], []   # SOAP actions sent; HTTP status of each fetch
         self.tasks = set()              # background tasks, kept until they finish
         self.quick_start = False        # Quick Start+: "off" is Active Standby, still answering
@@ -287,7 +289,9 @@ class LGTV:
             self.shots = self.fetches = self.stalled = 0
             self.devmode_checks = self.devmode_resets = 0
             self.dlna_actions, self.dlna_fetches = [], []
+            self.dlna_gen += 1
             self.transport, self.uri, self.played_at, self.duration = "NO_MEDIA_PRESENT", "", 0.0, ""
+            self.pos_base = 0
 
     @staticmethod
     def screen_from(value):
@@ -385,7 +389,7 @@ class LGTV:
 
     async def wake(self):
         async with self.power_lock:
-            if self.power == "Active Standby" and self.quick_start:
+            if self.power == "Active Standby":   # Quick Start+ put it there (or /_sim/set did): it answers
                 self.power = "Active"
                 await self.notify("ssap://com.webos.service.tvpower/power/getPowerState")
                 return
@@ -693,27 +697,45 @@ class LGTV:
         return web.Response(text=xml, content_type="text/xml")
 
     def position(self):
-        """RelTime: how long it has played, up to its duration when the metadata gave one."""
+        """RelTime: where playback is (it stands still while paused), up to the duration when
+        the metadata gave one."""
         if self.transport not in ("PLAYING", "PAUSED_PLAYBACK"):
             return 0
-        secs = int(time.monotonic() - self.played_at)
-        m = re.fullmatch(r"(\d+):(\d\d):(\d\d)(?:\.\d+)?", self.duration)
-        return min(secs, int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3])) if m else secs
+        secs = self.pos_base + (int(time.monotonic() - self.played_at) if self.transport == "PLAYING" else 0)
+        total = hms_secs(self.duration)
+        return min(secs, total) if total is not None else secs
 
-    async def fetch(self, uri):
-        """What a TV does with a video it's told to play: fetch it (its first bytes here)."""
+    async def fetch(self, uri, gen):
+        """What a TV does with a video it's told to play: fetch it (its first bytes here). The
+        status goes in the log of the run that asked (not one /_sim/set cleared since)."""
         try:
             async with ClientSession(timeout=ClientTimeout(total=20)) as s, \
                     s.get(uri, headers={"Range": "bytes=0-65535"}) as r:
                 await r.content.read(65536)
-                self.dlna_fetches.append(r.status)
+                status = r.status
         except (TimeoutError, ClientError, ValueError):
-            self.dlna_fetches.append(0)
+            status = 0
+        if gen == self.dlna_gen:
+            self.dlna_fetches.append(status)
+
+    # The actions each service defines (of those the simulator answers)
+    DMR_ACTIONS = {AVT: {"SetAVTransportURI", "Play", "Pause", "Stop", "Seek", "GetTransportInfo",
+                         "GetPositionInfo", "GetMediaInfo"},
+                   RC: {"GetVolume", "SetVolume", "SetRelativeVolume", "GetMute", "SetMute"}}
+
+    @staticmethod
+    def upnp_error(code, text):
+        fault = ('<s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail>'
+                 f'<UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>{code}</errorCode>'
+                 f'<errorDescription>{text}</errorDescription></UPnPError></detail></s:Fault>')
+        return web.Response(status=500, text=soap_envelope(fault), content_type="text/xml")
 
     async def dmr_control(self, request):
         if not self.dlna or self.power == "off":
             raise web.HTTPNotFound()
-        service = AVT if request.match_info["service"] == "AVTransport" else RC
+        service = {"AVTransport": AVT, "RenderingControl": RC}.get(request.match_info["service"])
+        if service is None:
+            raise web.HTTPNotFound()
         action = request.headers.get("SOAPAction", "").strip('"').rsplit("#", 1)[-1]
         body = await request.text()
 
@@ -722,22 +744,35 @@ class LGTV:
             return html.unescape(m.group(1)) if m else ""
 
         self.dlna_actions.append(action)
+        if action not in self.DMR_ACTIONS[service]:   # unknown, or another service's
+            return self.upnp_error(401, "Invalid Action")
         out = ""
         if action == "SetAVTransportURI":
-            self.uri, self.transport = arg("CurrentURI"), "STOPPED"
+            self.uri, self.transport, self.pos_base = arg("CurrentURI"), "STOPPED", 0
             m = re.search(r'duration="([^"]+)"', arg("CurrentURIMetaData"))
             self.duration = m.group(1) if m else ""
-        elif action == "Play" and self.uri:
-            if self.transport != "PAUSED_PLAYBACK":
+        elif action == "Play":
+            if not self.uri:
+                return self.upnp_error(701, "Transition not available")
+            if self.transport != "PAUSED_PLAYBACK":   # from the start; a resume goes on from where it paused
+                self.pos_base = 0
+                self.spawn(self.fetch(self.uri, self.dlna_gen))
+            if self.transport != "PLAYING":
                 self.played_at = time.monotonic()
-                self.spawn(self.fetch(self.uri))
             self.transport = "PLAYING"
-        elif action == "Pause" and self.transport == "PLAYING":
-            self.transport = "PAUSED_PLAYBACK"
+        elif action == "Pause":
+            if self.transport == "PLAYING":
+                self.pos_base, self.transport = self.position(), "PAUSED_PLAYBACK"
         elif action == "Stop":
-            self.transport = "STOPPED" if self.uri else "NO_MEDIA_PRESENT"
+            self.transport, self.pos_base = ("STOPPED" if self.uri else "NO_MEDIA_PRESENT"), 0
         elif action == "Seek":
-            pass
+            target = hms_secs(arg("Target"))
+            if arg("Unit") != "REL_TIME":
+                return self.upnp_error(710, "Seek mode not supported")
+            if target is None or self.transport not in ("PLAYING", "PAUSED_PLAYBACK"):
+                return self.upnp_error(711, "Illegal seek target")
+            total = hms_secs(self.duration)
+            self.pos_base, self.played_at = min(target, total) if total is not None else target, time.monotonic()
         elif action == "GetTransportInfo":
             out = (f"<CurrentTransportState>{self.transport}</CurrentTransportState>"
                    "<CurrentTransportStatus>OK</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed>")
@@ -749,26 +784,22 @@ class LGTV:
             out = f"<NrTracks>{int(bool(self.uri))}</NrTracks><CurrentURI>{escape(self.uri)}</CurrentURI>"
         elif action == "GetVolume":
             out = f"<CurrentVolume>{self.volume}</CurrentVolume>"
-        elif action == "SetVolume" and arg("DesiredVolume").isdigit():
+        elif action == "SetVolume":
+            if not arg("DesiredVolume").isdigit():
+                return self.upnp_error(402, "Invalid Args")
             await self.set_volume(int(arg("DesiredVolume")))
         elif action == "GetMute":
             out = f"<CurrentMute>{int(self.muted)}</CurrentMute>"
-        elif action == "SetRelativeVolume" and re.fullmatch(r"[+-]?\d+", arg("Adjustment")):
+        elif action == "SetRelativeVolume":
+            if not re.fullmatch(r"[+-]?\d+", arg("Adjustment")):
+                return self.upnp_error(402, "Invalid Args")
             await self.set_volume(self.volume + int(arg("Adjustment")))
             out = f"<NewVolume>{self.volume}</NewVolume>"
-        elif action == "SetMute" and arg("DesiredMute") in ("0", "1", "true", "false"):
+        elif action == "SetMute":
+            if arg("DesiredMute") not in ("0", "1", "true", "false"):
+                return self.upnp_error(402, "Invalid Args")
             self.muted = arg("DesiredMute") in ("1", "true")
             await self.notify_volume()
-        elif action != "Play":
-            fault = ('<s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail>'
-                     '<UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>401</errorCode>'
-                     '<errorDescription>Invalid Action</errorDescription></UPnPError></detail></s:Fault>')
-            return web.Response(status=500, text=soap_envelope(fault), content_type="text/xml")
-        else:   # Play with nothing set
-            fault = ('<s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail>'
-                     '<UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>701</errorCode>'
-                     '<errorDescription>Transition not available</errorDescription></UPnPError></detail></s:Fault>')
-            return web.Response(status=500, text=soap_envelope(fault), content_type="text/xml")
         return web.Response(text=soap_envelope(f'<u:{action}Response xmlns:u="{service}">{out}</u:{action}Response>'),
                             content_type="text/xml", headers={"EXT": ""})
 
@@ -799,6 +830,12 @@ class LGTV:
 <SCPDURL>/webos-second-screen.xml</SCPDURL><controlURL>/</controlURL><eventSubURL></eventSubURL></service></serviceList>
 </device></root>"""
         return web.Response(text=xml, content_type="text/xml")
+
+
+def hms_secs(t):
+    """"1:02:03" (or "0:00:05.000") -> seconds; None for anything else (NOT_IMPLEMENTED, "")."""
+    m = re.fullmatch(r"(\d+):(\d\d):(\d\d)(?:\.\d+)?", (t or "").strip())
+    return int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3]) if m else None
 
 
 def soap_envelope(body):

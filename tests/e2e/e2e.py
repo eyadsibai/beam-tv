@@ -462,12 +462,25 @@ class RealTarget:
                                f"{(p.stderr or p.stdout).strip()[-300:]}")
         return p
 
+    def on_now(self, tries=3):
+        """Whether the TV is on, from a status that worked: a failed beam status isn't "off".
+        Raises Unrestorable when it fails every time."""
+        for i in range(tries):
+            tv = self.tv()
+            if tv is not None:
+                return self.is_on(tv)
+            if i < tries - 1:
+                time.sleep(2)
+        raise Unrestorable(f"beam status --json failed {tries} times, so the TV's power couldn't be checked")
+
     def wait_on(self, want, secs=90):
-        """Until the TV is on (want=True) or not (False), or raise Unrestorable."""
+        """Until a status says the TV is on (want=True) or not (False): that status. Raises
+        Unrestorable when none does in time (a failed status counts for neither)."""
         end = time.monotonic() + secs
         while time.monotonic() < end:
-            if self.is_on(self.tv()) == want:
-                return
+            tv = self.tv()
+            if tv is not None and self.is_on(tv) == want:
+                return tv
             time.sleep(2)
         raise Unrestorable(f"the TV didn't {'come on' if want else 'turn off'} within {secs}s")
 
@@ -490,8 +503,7 @@ class RealTarget:
                 if not self.info["mac"]:
                     raise Unrestorable("the TV is off and its MAC isn't saved, so it can't be woken (turn it on)")
                 self.step("wake the TV", "on")
-                self.wait_on(True)
-                tv = self.tv()
+                tv = self.wait_on(True)   # the status that saw it on
                 # what it shows once on is what's put back, before it's turned off again
                 self.saved.update(volume=tv.get("volume"), muted=bool(tv.get("muted")), app=tv.get("app") or "")
             if not isinstance(self.saved["volume"], int) or not self.saved["app"]:
@@ -505,13 +517,13 @@ class RealTarget:
         if not self.saved or self.restored:
             return
         failed = []
-        if not self.is_on(self.tv()):   # a power test that failed may have left it off
-            try:
+        try:
+            if not self.on_now():   # a power test that failed may have left it off
                 self.step("wake the TV", "on")
                 self.wait_on(True)
-            except Unrestorable as e:
-                print(f"e2e: after the test, couldn't wake the TV: {e}", file=sys.stderr, flush=True)
-                return
+        except Unrestorable as e:
+            print(f"e2e: after the test, couldn't wake the TV: {e}", file=sys.stderr, flush=True)
+            return
         failed += self.put_back(self.saved)
         if failed:
             print("e2e: after the test, couldn't put back: " + "; ".join(failed), file=sys.stderr, flush=True)
@@ -539,13 +551,16 @@ class RealTarget:
         return self.step("what was on screen", "tv", "app", app)
 
     def restore(self):
+        # Signals off first, before the lock: a handler run while it's held (on this same
+        # thread) would wait for it forever, and one run after `restored` is set would end
+        # the process before this restore had done anything. A second Ctrl-C can't cut it short.
+        if threading.current_thread() is threading.main_thread():
+            for sig in self.SIGNALS:
+                signal.signal(sig, signal.SIG_IGN)
         with self.lock:
             if self.restored or not self.saved:
                 return
             self.restored = True
-        if threading.current_thread() is threading.main_thread():
-            for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):   # a second Ctrl-C mustn't cut it short
-                signal.signal(sig, signal.SIG_IGN)
         s = self.saved
         failed = []
 
@@ -561,24 +576,35 @@ class RealTarget:
         attempt("cancel the sleep timer", lambda: self.step("cancel the sleep timer", "tv", "off", "--cancel",
                                                             impl="bash", timeout=30))
         attempt("stop casting", lambda: self.step("stop casting", "cast", "quit", impl="bash", timeout=30))
+        def on_now():
+            """True or False from a status that worked; None (and noted) when none did."""
+            try:
+                return self.on_now()
+            except Unrestorable as e:
+                failed.append(str(e))
+                return None
+
         if s["on"]:
-            if not self.is_on(self.tv()):
+            if on_now() is False:
                 attempt("wake the TV", lambda: (self.step("wake the TV", "on"), self.wait_on(True)))
-            if self.is_on(self.tv()):
+            on = on_now()
+            if on:
                 failed += self.put_back(s)
                 if s["screen_off"]:
                     attempt("the screen off", lambda: self.step("the screen off", "tv", "screen", "off"))
-            else:
+            elif on is False:
                 failed.append("the TV isn't on, so its app, volume and mute weren't put back")
         else:
             # It was off (or in standby): off again, never woken for that. A wake sent during the
             # run (in save, or a power test) may still be booting it: give that a minute.
-            if not self.is_on(self.tv()):
+            on = on_now()
+            if on is False:
                 try:
                     self.wait_on(True, LATE_BOOT)
+                    on = True
                 except Unrestorable:
-                    pass   # it stayed off
-            if self.is_on(self.tv()):
+                    pass   # a status said off all along
+            if on:
                 failed += self.put_back(s)
                 attempt("turn the TV off", lambda: (self.step("turn the TV off", "off"), self.wait_on(False, 30)))
         if failed:
