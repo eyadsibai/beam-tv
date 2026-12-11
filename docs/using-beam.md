@@ -159,6 +159,10 @@ Android TV has no pointer, so in the Remote window (on Omarchy and the Mac) the 
 
 `beam tv close netflix` closes an app. If it was on screen and Beam opened it (`beam tv app`, `beam tv youtube`, or a link with `beam tv open`) over another app or an HDMI input, the TV goes back to that one, as long as that was in the last 12 hours. That is best effort: if the TV didn't say what was on when the app opened, or won't reopen it, it stays at Home. Otherwise the TV shows its Home screen, as it does when you close an app with the remote. `beam tv close --home netflix` doesn't go back, so the TV stays on Home. Closing an app that runs in the background leaves what's on screen as it is, with or without `--home`. Beam keeps what was on before in `~/.local/state/beam/lg-previous.json`, readable only by you.
 
+### Screen off (LG)
+
+`beam tv screen off` darkens an LG TV's panel and keeps the sound playing; `beam tv screen on` brings the picture back, and so does opening the remote. While the screen is off, the TV counts as on: `beam status --json` says `"on": true` with `"screen_off": true`, and the Omarchy panel, the Mac menu-bar app and the phone remote say *TV on · screen off*. Their power switch stays on and turns the TV off.
+
 ### Media keys
 
 On Linux, while something plays on the TV (an app like YouTube or Netflix is open) or is being cast, it shows up as a media player named after your TV: play/pause, next and previous on the keyboard, and your desktop's player widget (Omarchy's media widget, for one), control it. When nothing plays on the TV it disappears, so the keys go back to the laptop.

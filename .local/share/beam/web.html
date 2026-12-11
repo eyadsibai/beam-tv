@@ -222,7 +222,7 @@ function render(s) {
   $("tv-name").textContent = (tv.id || "TV").replace(/_/g, " ");
   const on = !!tv.on;
   $("dot").className = "dot" + (on ? " live" : "");
-  $("tv-state").textContent = s.error ? s.error : !tv.reachable ? "Not answering" : on ? ["On", tv.app_name || tv.app].filter(Boolean).join(" · ") : "Off";
+  $("tv-state").textContent = s.error ? s.error : !tv.reachable ? "Not answering" : tv.screen_off ? "On · screen off" : on ? ["On", tv.app_name || tv.app].filter(Boolean).join(" · ") : "Off";
   $("power").className = on ? "on" : "";
   // The sleep timer (beam tv off --in 45m), while one runs
   // (from sleep_at, the deadline itself: sleep_in was sampled before the TV answered)

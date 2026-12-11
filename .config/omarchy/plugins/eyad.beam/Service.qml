@@ -37,6 +37,9 @@ Item {
 
   readonly property bool tvReachable: tv.reachable === true
   readonly property bool tvOn: _tvPower === -1 ? tv.on === true : _tvPower === 1
+  // An LG TV in Screen Off: on, the sound playing, the panel dark. The power switch shows
+  // it on, and turns the TV off; the remote, opened, turns the screen back on.
+  readonly property bool tvScreenOff: tvOn && _tvPower === -1 && tv.screen_off === true
   readonly property bool sonosReachable: sonos.reachable === true
   readonly property bool sonosMuted: sonos.muted === true
   // Volume is the speaker's when one is linked, else the TV's own speakers,
@@ -146,6 +149,7 @@ Item {
   // "TV on · YouTube", "TV off", ...: the TV's line in the panel and the tooltip.
   readonly property string tvSummary: !loaded ? strings.t("service.checking")
       : !tvReachable ? strings.t("service.tvOff")
+      : tvScreenOff ? strings.t("service.tvScreenOff")
       : tvOn ? (nowTitle || appName ? strings.t("service.tvOnApp").arg(nowTitle || appName) : strings.t("service.tvOn"))
       : strings.t("service.tvStandby")
 

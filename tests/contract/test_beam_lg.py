@@ -238,7 +238,7 @@ class Status(BeamTestCase):
         name = tvapps.screen_name(LIVETV)
         want = {"tv": {"id": "living", "backend": "lg", "reachable": True, "power": "Active", "app": LIVETV,
                        "name": "", "app_name": name["name"], "app_builtin": name["builtin"], "on": True,
-                       "volume": 12, "muted": False, "sleep_at": None, "sleep_in": None, "playing": None},
+                       "screen_off": False, "volume": 12, "muted": False, "sleep_at": None, "sleep_in": None, "playing": None},
                 "speaker": no_speaker(), "screen": {}, "setup": {"configured": True},
                 "tvs": [{"id": "living", "kind": "lg", "host": self.sim.host, "speaker": "", "sonos": "",
                          "current": True, "sleep_at": None, "sleep_in": None}],
@@ -252,6 +252,11 @@ class Status(BeamTestCase):
     def test_json_in_standby_isnt_on(self):
         self.sim.set(power="Active Standby", muted=True)
         self.ok("status", "--json", out=jq(self.json(power="Active Standby", on=False, muted=True)))
+
+    def test_json_in_screen_off_is_on(self):
+        # The panel is dark but the sound plays (#131): on, and screen_off says why it's dark
+        self.sim.set(power="Screen Off")
+        self.ok("status", "--json", out=jq(self.json(power="Screen Off", on=True, screen_off=True)))
 
     def test_json_with_the_tv_off(self):
         self.sim.set(power="off")

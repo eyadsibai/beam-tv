@@ -69,7 +69,7 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
 		Set("id", c.tv).Set("backend", or(c.kind, "lg")).Set("reachable", reachable).
 		Set("power", power).Set("app", app).Set("name", field("tv")).
 		Set("app_name", appName).Set("app_builtin", appBuiltin).
-		Set("on", reachable && !offWords.MatchString(asciiLower(power))).
+		Set("on", reachable && powerOn(power)).Set("screen_off", reachable && asciiLower(power) == "screen off").
 		Set("volume", num(level)).Set("muted", strings.Contains(tvvol, "muted")).
 		Set("sleep_at", sleepOf(c.tv, "sleep_at")).Set("sleep_in", sleepOf(c.tv, "sleep_in")).
 		Set("playing", playing)
@@ -107,6 +107,13 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
 
 // offWords is jq's test("standby|suspend|off$"): a TV that answers in standby isn't on.
 var offWords = regexp.MustCompile(`standby|suspend|off$`)
+
+// powerOn is whether a power state the TV answers counts as on: not standby, but an LG
+// TV in Screen Off is on, playing sound with the panel dark (#131).
+func powerOn(power string) bool {
+	p := asciiLower(power)
+	return p == "screen off" || !offWords.MatchString(p)
+}
 
 // asciiLower is jq's ascii_downcase.
 func asciiLower(s string) string {

@@ -248,6 +248,7 @@
   "service.tvOff": "التلفاز مطفأ",
   "service.tvOn": "التلفاز يعمل",
   "service.tvOnApp": "التلفاز يعمل · %1",
+  "service.tvScreenOff": "التلفاز يعمل · الشاشة مطفأة",
   "service.tvStandby": "التلفاز في وضع الاستعداد",
   "remote.pad.offShort": "لوحة اللمس · اسحب للتحريك، وانقر للاختيار · c: بلا سحب",
   "remote.pad.onShort": "لوحة اللمس تعمل · حرّك فقط · c أو Esc للإيقاف",

@@ -41,6 +41,7 @@ final class Store: ObservableObject {
     @Published var reachable = false
     @Published var tvOn = false
     @Published var power = ""
+    @Published var screenOff = false  // an LG TV in Screen Off: on, the panel dark (the switch turns it off)
     @Published var app = ""
     @Published var appName = ""     // what beam calls the app on screen
     @Published var apps: [AppButton] = []
@@ -88,6 +89,7 @@ final class Store: ObservableObject {
         if !loaded { return "Looking for the TV…" }
         if !reachable { return "Can't reach the TV" }
         if !tvOn { return "Off" }
+        if screenOff { return "On · screen off" }
         let what = nowTitle.isEmpty ? appName : nowTitle
         return what.isEmpty ? "On" : "On · \(what)"
     }
@@ -126,6 +128,7 @@ final class Store: ObservableObject {
         tvKind = tv.str("backend")
         reachable = tv.bool("reachable")
         power = tv.str("power")
+        screenOff = tv.bool("screen_off")
         // sleep_at is the deadline itself; sleep_in was sampled before the TV answered
         sleepEnd = ISO8601DateFormatter().date(from: tv.str("sleep_at"))
             ?? (tv["sleep_in"] as? NSNumber).map { Date().addingTimeInterval($0.doubleValue) }
@@ -220,6 +223,7 @@ final class Store: ObservableObject {
 
     func setPower(_ on: Bool) {
         tvOn = on
+        screenOff = false
         if !on { sleepEnd = nil }   // beam tv off cancels the sleep timer
         powerHold = Date().addingTimeInterval(45)
         beam(["tv", on ? "on" : "off"], saying: on ? "Turning the TV on…" : "Turning the TV off…")
