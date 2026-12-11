@@ -1262,7 +1262,11 @@ async def cmd_pipe(tv, args):
                 elif cmd == "del":
                     await send("ssap://com.webos.service.ime/deleteCharacters", {"count": int(rest or 1)})
                 elif cmd == "wake" and state["power"] == "Screen Off":
-                    await send("ssap://com.webos.service.tvpower/power/turnOnScreen", {"standbyMode": "active"})
+                    # both of the URIs webOS versions use, as lgtv screen on tries (the one
+                    # a TV doesn't know only answers an error, which nothing here waits for)
+                    for uri in ("ssap://com.webos.service.tvpower/power/turnOnScreen",
+                                "ssap://com.webos.service.tv.power/turnOnScreen"):
+                        await send(uri, {"standbyMode": "active"})
                 elif cmd == "seek" and yt["link"] and yt["duration"]:
                     secs = max(0.0, min(float(rest), yt["duration"]))
                     # Count on from there at once; the TV's own report follows in a second or two
@@ -1309,10 +1313,12 @@ def cmd_on(args):
     mac = conf.get("mac")
     if not mac:
         die("no MAC address saved yet; run any lgtv command once while the TV is on")
-    tvcommon.send_wol(mac, conf.get("host", ""))
-    print("wake packet sent (needs TV setting: General > Devices > TV Management/Mobile TV On > Turn on via Wi-Fi)")
+    # A TV in Screen Off answers, and the wake packet wouldn't light its panel (#131)
     if conf.get("host") and asyncio.run(light_screen(conf["host"])):
         print(SCREEN_LIT)
+        return
+    tvcommon.send_wol(mac, conf.get("host", ""))
+    print("wake packet sent (needs TV setting: General > Devices > TV Management/Mobile TV On > Turn on via Wi-Fi)")
 
 
 SCREEN_LIT = "the screen was off: turned it on"
@@ -1321,10 +1327,11 @@ SCREEN_LIT = "the screen was off: turned it on"
 async def light_screen(host):
     """A TV in Screen Off answers, and the wake packet doesn't light its panel (#131): turn
     the screen on. False when it doesn't answer at once, isn't paired, or isn't in Screen Off.
-    With no saved key it doesn't connect. A saved key the TV no longer takes makes it show
-    its pairing prompt, as any lgtv command would; this hangs up at its first word rather
-    than wait for it (SSAP has no way to check a key without registering)."""
-    if not key_file().exists():
+    Like peek_foreground, it doesn't connect without a key the TV took in the last week. A
+    saved key the TV has forgotten since makes it show its pairing prompt, as any lgtv
+    command would; this hangs up at its first word rather than wait for it (SSAP has no
+    way to check a key without registering)."""
+    if not key_recently_taken():
         return False
     tv = TV(host)
 
@@ -1341,12 +1348,9 @@ async def light_screen(host):
     except Exception as e:  # off, unreachable, not paired, refused: the wake packet was all it could do
         debug(f"screen check after the wake packet: {e!r}")
         return False
-    finally:
+    finally:   # bounded: past half a second the socket is just dropped
         if tv.ws is not None:
-            try:  # bounded: websockets waits up to 10 s for the TV's close frame
-                await asyncio.wait_for(tv.ws.close(), 1)
-            except Exception as e:
-                debug(f"closing after the screen check: {e!r}")
+            await close_quickly(tv.ws)
 
 
 def cmd_cast(args):

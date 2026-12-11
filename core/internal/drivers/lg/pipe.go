@@ -457,7 +457,14 @@ loop:
 			}
 			err = send("ssap://com.webos.service.ime/deleteCharacters", map[string]any{"count": k})
 		case cmd == "wake" && power == "Screen Off":
-			err = send("ssap://com.webos.service.tvpower/power/turnOnScreen", map[string]any{"standbyMode": "active"})
+			// both of the URIs webOS versions use, as lgtv screen on tries (the one a TV
+			// doesn't know only answers an error, which nothing here waits for)
+			for _, uri := range []string{"ssap://com.webos.service.tvpower/power/turnOnScreen",
+				"ssap://com.webos.service.tv.power/turnOnScreen"} {
+				if err = send(uri, map[string]any{"standbyMode": "active"}); err != nil {
+					break
+				}
+			}
 		case cmd == "seek":
 			p.mu.Lock()
 			link, dur := p.yt.link, p.yt.duration

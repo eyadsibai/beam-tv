@@ -373,17 +373,18 @@ class Power(BeamTestCase):
     # answers whether its screen is off, and turns it on (#131)
     NO_WOL = {"BEAM_TEST_NO_WOL": "1"}
 
-    def on(self, *args, out=WAKE, err=b""):
+    def on(self, *args, out=WAKE, err=b"", env=None):
         self.home.tvs(("living", f"lg {self.sim.host} mac={MAC}"))
         start = time.monotonic()
-        self.ok(*args, out=out, err=err, env=self.NO_WOL)
+        self.ok(*args, out=out, err=err, env=self.NO_WOL if env is None else env)
         return time.monotonic() - start
 
     def test_on_turns_the_screen_on_in_screen_off(self):
         for args in (("on",), ("tv", "on")):
             with self.subTest(args=args):
                 self.sim.set(power="Screen Off")
-                self.on(*args, out=WAKE + b"the screen was off: turned it on\n")
+                # The screen comes on, and no wake packet goes (nor its hint)
+                self.on(*args, out=b"the screen was off: turned it on\n")
                 self.assertEqual(self.sim.state()["power"], "Active")
 
     def test_on_leaves_standby_alone(self):
@@ -395,6 +396,15 @@ class Power(BeamTestCase):
         self.sim.set(power="Screen Off")
         self.addCleanup(self.beam, "vol")   # pairs again, for the tests after this one
         self.home.key.unlink(missing_ok=True)
+        before = self.sim.state()["registrations"]
+        self.on("tv", "on")
+        self.assertEqual((self.sim.state()["registrations"], self.sim.state()["power"]), (before, "Screen Off"))
+
+    def test_on_with_a_key_not_used_for_a_week_asks_nothing(self):
+        self.sim.set(power="Screen Off")
+        week_ago = time.time() - 8 * 24 * 3600
+        os.utime(self.home.key, (week_ago, week_ago))
+        self.addCleanup(os.utime, self.home.key, None)
         before = self.sim.state()["registrations"]
         self.on("tv", "on")
         self.assertEqual((self.sim.state()["registrations"], self.sim.state()["power"]), (before, "Screen Off"))

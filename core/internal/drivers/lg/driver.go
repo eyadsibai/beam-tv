@@ -37,30 +37,30 @@ func (d *Driver) Info() device.Info { return d.info }
 
 // Wake sends the Wake-on-LAN packet saved for the TV: a TV that's off doesn't answer
 // SSAP, so turning it on needs no session.
-// A TV in Screen Off answers, and the packet doesn't light its panel (#131), so Wake then
-// turns the screen on, as lgtv on does.
+// A TV in Screen Off answers, and the packet wouldn't light its panel (#131), so Wake
+// first turns such a TV's screen on, and then sends no packet, as lgtv on does.
 func (d *Driver) Wake(ctx context.Context) (string, error) {
-	msg, err := d.conf.wake()
-	if err == nil && d.lightScreen(ctx) {
-		msg += "\n" + screenLit
+	if !d.conf.elsewhere() && d.conf.mac != "" && d.lightScreen(ctx) {
+		return screenLit, nil
 	}
-	return msg, err
+	return d.conf.wake()
 }
 
 const screenLit = "the screen was off: turned it on"
 
 // lightScreen turns on the screen of a TV that answers in Screen Off: false when it
 // doesn't answer at once (2 s to connect, 6 s in all, or ctx's end), isn't paired, or
-// isn't in Screen Off. With no saved key it doesn't connect. A saved key the TV no longer
-// takes makes it show its pairing prompt, as any command would; register(true) hangs up
-// at the TV's first word rather than wait for it (SSAP can't check a key otherwise).
+// isn't in Screen Off. Like peekForeground, it doesn't connect without a key the TV took
+// in the last week (keyFresh). A saved key the TV has forgotten since makes it show its
+// pairing prompt, as any command would; register(true) hangs up at the TV's first word
+// rather than wait for it (SSAP can't check a key otherwise).
 func (d *Driver) lightScreen(ctx context.Context) bool {
 	if d.conf.host == "" {
 		return false
 	}
 	if keyfile, err := d.conf.keyFile(); err != nil {
 		return false
-	} else if _, err := os.Stat(keyfile); err != nil {
+	} else if st, err := os.Stat(keyfile); err != nil || time.Since(st.ModTime()) >= keyFresh {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
