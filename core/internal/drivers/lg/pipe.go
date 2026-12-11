@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
 )
 
@@ -223,11 +224,22 @@ func (p *pipeState) ytFollow(on bool) {
 // returns nil when in ends, ctx.Err() when ctx is done, and the error to say when the TV
 // goes away (errTVGone) or a request fails.
 func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
-	sock, err := tv.buttons()
+	sock, err := tv.buttonsCtx(ctx)
 	if err != nil {
 		return err
 	}
 	defer closeSock(sock)
+	// Ctrl-C ends whatever waits on the TV at once: its requests fail, and the pipe ends
+	ended := make(chan struct{})
+	defer close(ended)
+	go func() {
+		select {
+		case <-ctx.Done():
+			sock.Abort()
+			tv.ws.Abort()
+		case <-ended:
+		}
+	}()
 	p := &pipeState{out: bufio.NewWriter(out), host: tv.host}
 	p.yt.rate = 1
 	n := 0
@@ -255,7 +267,11 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 	}
 	lines := make(chan string)
 	stop := make(chan struct{})
-	defer close(stop)
+	in, release := interruptible(in)
+	defer func() {
+		close(stop)
+		release() // ends the reader below, blocked or not
+	}()
 	go func() {
 		r := bufio.NewReader(in)
 		for {
@@ -306,7 +322,8 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 				}
 			case "pw":
 				// "Active" when on; with Quick Start+ an "off" TV still answers, as "Active
-				// Standby", "Suspend" or "Screen Off", and ignores the remote
+				// Standby" or "Suspend", and ignores the remote; "Screen Off" is on, the
+				// panel dark (#131)
 				if st := payload.Get("state"); py.Truthy(st) && py.Str(st) != p.power {
 					p.power = py.Str(st)
 					p.emit(obj("power", p.power))
@@ -369,7 +386,7 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 		p.mu.Unlock()
 		var msg string
 		for attempt := 0; attempt < 3; attempt++ {
-			m, err := gridType(call, sock, app, &units, func(left int) {
+			m, err := gridType(ctx, call, sock, app, &units, func(left int) {
 				p.mu.Lock()
 				p.emit(obj("grid_left", intNum(left)))
 				p.mu.Unlock()
@@ -378,10 +395,17 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 			if err != nil {
 				msg = fmt.Sprintf("couldn't read the TV's screen (%s)", pipeErr(err))
 			}
+			if ctx.Err() != nil {
+				return "" // Ctrl-C: stop here, saying nothing more, as Python's KeyboardInterrupt
+			}
 			if msg == "" || len(units) == 0 {
 				break
 			}
-			time.Sleep(1500 * time.Millisecond)
+			select {
+			case <-time.After(1500 * time.Millisecond):
+			case <-ctx.Done():
+				return ""
+			}
 		}
 		p.mu.Lock()
 		if msg != "" {
@@ -397,6 +421,9 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 	lostTV, sendErr := false, error(nil)
 loop:
 	for {
+		if ctx.Err() != nil {
+			break // before a line read past a grid's end, too
+		}
 		line := pending
 		pending = ""
 		if line == "" {
@@ -469,7 +496,14 @@ loop:
 			}
 			err = send("ssap://com.webos.service.ime/deleteCharacters", map[string]any{"count": k})
 		case cmd == "wake" && power == "Screen Off":
-			err = send("ssap://com.webos.service.tvpower/power/turnOnScreen", map[string]any{"standbyMode": "active"})
+			// both of the URIs webOS versions use, as lgtv screen on tries (the one a TV
+			// doesn't know only answers an error, which nothing here waits for)
+			for _, uri := range []string{"ssap://com.webos.service.tvpower/power/turnOnScreen",
+				"ssap://com.webos.service.tv.power/turnOnScreen"} {
+				if err = send(uri, map[string]any{"standbyMode": "active"}); err != nil {
+					break
+				}
+			}
 		case cmd == "seek":
 			p.mu.Lock()
 			link, dur := p.yt.link, p.yt.duration
@@ -540,14 +574,14 @@ func pipeErr(err error) string {
 }
 
 // off says whether the TV (LGTV_HOST, or the one set up) is known not to answer: it
-// doesn't take a connection within 0.7 s. pipe asks first, before it connects: a TV
+// doesn't take a connection on port within 0.7 s. pipe asks first, before it connects: a TV
 // that's off doesn't answer at all, and connecting gives up only after 14 s, so pipe
 // says {"power": "off"} at once, and the bar shows it's off (and can wake it) rather
 // than "connecting".
-func (c tvConf) off() bool {
+func (c tvConf) off(port string) bool {
 	host := override()
 	if host == "" {
 		host = c.host
 	}
-	return host != "" && !knock(host)
+	return host != "" && !discover.Knock(host, port, 700*time.Millisecond)
 }

@@ -217,7 +217,7 @@ class ConfigContract(unittest.TestCase):
         self.write(CONFIG, LEARNED)
         for args, msg in ((["--tv", "lg"], f"no TV called 'lg' ({KNOWN})"),
                           (["--tv", "nope"], f"no TV called 'nope' ({KNOWN})"),
-                          (["--tv", "l"], "no TV called 'l' (several match)"),
+                          (["--tv", "l"], "no TV called 'l' (several match: living_room, learned_only)"),
                           (["--tv", "it's"], f"no TV called \"it's\" ({KNOWN})"),
                           (["--sonos", "k"], "no speaker called 'k' (known: extra, arc)")):
             with self.subTest(args=args):

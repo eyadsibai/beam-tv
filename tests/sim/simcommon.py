@@ -1,5 +1,6 @@
 """What the TV simulators share: SSDP answers, a self-signed certificate, Wake-on-LAN,
-and the /_sim/ endpoints the tests read and steer a simulator through.
+a DLNA AVTransport (the player a TV is cast to), and the /_sim/ endpoints the tests read and
+steer a simulator through.
 
 The simulators stand in for a TV's side of its control protocol, so Beam's side can be
 tested end to end. They are not the TV's firmware: they answer what the public client
@@ -8,6 +9,8 @@ libraries send, in the shapes those libraries expect, and keep just enough state
 """
 import asyncio
 import atexit
+import html
+import http.client
 import os
 import re
 import shutil
@@ -16,8 +19,13 @@ import socket
 import struct
 import subprocess
 import tempfile
+import threading
+import time
+import urllib.parse
+from xml.sax.saxutils import escape
 
 SSDP_GROUP, SSDP_PORT = "239.255.255.250", 1900
+AVT = "urn:schemas-upnp-org:service:AVTransport:1"
 
 
 def make_cert(common_name):
@@ -146,3 +154,133 @@ async def until_stopped():
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
     await stop.wait()
+
+
+def soap_envelope(body):
+    return ('<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
+            f's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>{body}</s:Body></s:Envelope>')
+
+
+def upnp_fault(code, text):
+    return soap_envelope('<s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail>'
+                         f'<UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>{code}</errorCode>'
+                         f'<errorDescription>{text}</errorDescription></UPnPError></detail></s:Fault>')
+
+
+def hms_secs(t):
+    """"1:02:03" (or "0:00:05.000") -> seconds; None for anything else (NOT_IMPLEMENTED, "")."""
+    m = re.fullmatch(r"(\d+):(\d\d):(\d\d)(?:\.\d+)?", (t or "").strip())
+    return int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3]) if m else None
+
+
+class AVTransport:
+    """A MediaRenderer's AVTransport, as a TV's DLNA player answers it: SetAVTransportURI, Play,
+    Pause, Stop, Seek and the Get*Info actions. Playback follows a clock from Play (standing still
+    while paused). Play fetches the video as a TV does, from the TV's own address (`host`),
+    reading all of it (or `fetch_limit` bytes) in a thread; each fetch is recorded: its HTTP status,
+    the bytes read and when it began. {"refuse": true} in set() makes SetAVTransportURI fail."""
+
+    ACTIONS = {"SetAVTransportURI", "Play", "Pause", "Stop", "Seek", "GetTransportInfo", "GetPositionInfo",
+               "GetMediaInfo"}
+
+    def __init__(self, host, fetch_limit=None):
+        self.host, self.fetch_limit = host, fetch_limit
+        self.lock = threading.Lock()
+        self.refuse, self.gen = False, 0
+        self.clear()
+
+    def clear(self):
+        """Back to a renderer with nothing loaded; a fetch still running is left out of the new log."""
+        with self.lock:
+            self.transport, self.uri, self.duration = "NO_MEDIA_PRESENT", "", ""
+            self.played_at, self.pos_base = 0.0, 0
+            self.actions, self.fetches = [], []   # (action, monotonic time); one dict per fetch
+            self.gen += 1
+
+    def state(self):
+        with self.lock:
+            return {"state": self.transport, "uri": self.uri, "position": self.position(),
+                    "actions": [a for a, _ in self.actions], "action_times": [[a, t] for a, t in self.actions],
+                    "fetches": [dict(f) for f in self.fetches], "refuse": self.refuse}
+
+    def position(self):
+        if self.transport not in ("PLAYING", "PAUSED_PLAYBACK"):
+            return 0
+        secs = self.pos_base + (int(time.monotonic() - self.played_at) if self.transport == "PLAYING" else 0)
+        total = hms_secs(self.duration)
+        return min(secs, total) if total is not None else secs
+
+    def fetch(self, uri, gen):
+        rec = {"status": 0, "bytes": 0, "at": time.monotonic(), "done": False}
+        with self.lock:
+            if gen != self.gen:
+                return
+            self.fetches.append(rec)
+        try:
+            u = urllib.parse.urlsplit(uri)
+            conn = http.client.HTTPConnection(u.hostname, u.port or 80, timeout=30, source_address=(self.host, 0))
+            conn.request("GET", u.path + ("?" + u.query if u.query else ""), headers={"Range": "bytes=0-"})
+            r = conn.getresponse()
+            rec["status"] = r.status
+            left = self.fetch_limit
+            while left is None or left > 0:
+                chunk = r.read(65536 if left is None else min(65536, left))
+                if not chunk:
+                    break
+                rec["bytes"] += len(chunk)
+                left = None if left is None else left - len(chunk)
+            conn.close()
+        except (OSError, http.client.HTTPException, ValueError):
+            pass
+        rec["done"] = True
+
+    def soap(self, action, body):
+        """(HTTP status, SOAP reply) for one action, `body` being the request's XML."""
+        def arg(name):
+            m = re.search(rf"<{name}>([^<]*)</{name}>", body, re.S)
+            return html.unescape(m.group(1)) if m else ""
+
+        with self.lock:
+            self.actions.append((action, time.monotonic()))
+            if action not in self.ACTIONS:
+                return 500, upnp_fault(401, "Invalid Action")
+            out = ""
+            if action == "SetAVTransportURI":
+                if self.refuse:
+                    return 500, upnp_fault(714, "Illegal MIME-type")
+                self.uri, self.transport, self.pos_base = arg("CurrentURI"), "STOPPED", 0
+                m = re.search(r'duration="([^"]+)"', arg("CurrentURIMetaData"))
+                self.duration = m.group(1) if m else ""
+            elif action == "Play":
+                if not self.uri:
+                    return 500, upnp_fault(701, "Transition not available")
+                if self.transport != "PAUSED_PLAYBACK":  # from the start; a resume goes on from where it paused
+                    self.pos_base = 0
+                    threading.Thread(target=self.fetch, args=(self.uri, self.gen), daemon=True).start()
+                if self.transport != "PLAYING":
+                    self.played_at = time.monotonic()
+                self.transport = "PLAYING"
+            elif action == "Pause":
+                if self.transport == "PLAYING":
+                    self.pos_base, self.transport = self.position(), "PAUSED_PLAYBACK"
+            elif action == "Stop":
+                self.transport, self.pos_base = ("STOPPED" if self.uri else "NO_MEDIA_PRESENT"), 0
+            elif action == "Seek":
+                target = hms_secs(arg("Target"))
+                if arg("Unit") != "REL_TIME":
+                    return 500, upnp_fault(710, "Seek mode not supported")
+                if target is None or self.transport not in ("PLAYING", "PAUSED_PLAYBACK"):
+                    return 500, upnp_fault(711, "Illegal seek target")
+                total = hms_secs(self.duration)
+                self.pos_base, self.played_at = min(target, total) if total is not None else target, time.monotonic()
+            elif action == "GetTransportInfo":
+                out = (f"<CurrentTransportState>{self.transport}</CurrentTransportState>"
+                       "<CurrentTransportStatus>OK</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed>")
+            elif action == "GetPositionInfo":
+                p = self.position()
+                out = (f"<Track>1</Track><TrackDuration>{self.duration or 'NOT_IMPLEMENTED'}</TrackDuration>"
+                       f"<TrackURI>{escape(self.uri)}</TrackURI>"
+                       f"<RelTime>{p // 3600}:{p // 60 % 60:02}:{p % 60:02}</RelTime>")
+            elif action == "GetMediaInfo":
+                out = f"<NrTracks>{int(bool(self.uri))}</NrTracks><CurrentURI>{escape(self.uri)}</CurrentURI>"
+        return 200, soap_envelope(f'<u:{action}Response xmlns:u="{AVT}">{out}</u:{action}Response>')

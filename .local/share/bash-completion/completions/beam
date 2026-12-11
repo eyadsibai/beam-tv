@@ -24,9 +24,9 @@ _beam_androidtv_keys="UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO SEARCH SETTIN
 _beam_cectv_keys="UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO INPUT POWER VOLUMEUP VOLUMEDOWN MUTE
   PLAY PAUSE PLAYPAUSE STOP FF REW NEXT PREV CHANNELUP CHANNELDOWN GUIDE RED GREEN YELLOW BLUE"
 _beam_cast_cmds="play add pause resume toggle seek next prev jump restart remove move clear stop status
-  watch videos thumbs quit"
+  resync watch videos thumbs quit"
 # beam cast takes these, or files
-_beam_beam_cast_cmds="play add pause resume toggle seek next prev jump restart remove move clear stop status quit"
+_beam_beam_cast_cmds="play add pause resume toggle seek next prev jump restart remove move clear stop status resync quit"
 _beam_screen_cmds="on off toggle extend mirror audio headless status setup pair"
 _beam_screen_opts="--extend --mirror --audio --no-audio --mode --pos --scale"
 _beam_dlna_cmds="cast seek state volume mute"
@@ -124,7 +124,10 @@ _beam_tool() {
       esac ;;
     cast)
       case $sub in
-        play|add) [[ $_beam_cur == -* ]] && _beam_reply "--transcode --no-subs --folder --library --stdin" ;;
+        play|add)
+          if [[ ${COMP_WORDS[COMP_CWORD-1]} == --to ]]; then _beam_reply "$(_beam_tvs)"  # a name; commas between more
+          elif [[ $_beam_cur == -* ]]; then _beam_reply "--transcode --no-subs --folder --library --stdin --to --all"
+          fi ;;
         status) _beam_reply "--json" ;;
       esac ;;
     tv-screen)
@@ -214,7 +217,7 @@ _beam() {
     cast) # beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
       if ((n == 1)); then
         if [[ $_beam_cur == -* ]]; then
-          _beam_reply "--transcode --no-subs --folder --library --stdin"
+          _beam_reply "--transcode --no-subs --folder --library --stdin --to --all"
         else
           _beam_reply "$_beam_beam_cast_cmds"
           local f
@@ -223,8 +226,10 @@ _beam() {
         fi
       elif [[ " $_beam_beam_cast_cmds " == *" ${COMP_WORDS[i+1]} "* ]]; then  # the command wins over a file
         _beam_tool cast $((i + 1))
+      elif [[ ${COMP_WORDS[COMP_CWORD-1]} == --to ]]; then
+        _beam_reply "$(_beam_tvs)"
       elif [[ $_beam_cur == -* ]]; then
-        _beam_reply "--transcode --no-subs --folder --library --stdin"
+        _beam_reply "--transcode --no-subs --folder --library --stdin --to --all"
       fi ;;
     library)
       if ((n == 1)); then

@@ -46,9 +46,9 @@ INSTRUCTIONS = (
     "If a call fails, tell the user what it said; `beam doctor` (run by the user) explains the setup.")
 
 # beam's own commands: a scene can't be called one of these (beam would run the command).
-BUILTINS = {"setup", "discover", "tvs", "speakers", "use", "link", "forget", "status", "tv", "sonos",
+BUILTINS = {"setup", "discover", "tvs", "speakers", "use", "link", "forget", "status", "tv", "on", "off", "sonos",
             "vol", "volume", "mute", "unmute", "pipe", "remote", "apps", "app", "close", "input", "key", "notify",
-            "cast", "seek", "videos", "gui", "screen", "headless",
+            "cast", "seek", "videos", "library", "gui", "screen", "headless",
             "devmode", "wait-tv", "firewall", "scenes", "mpris", "menu", "web", "mcp", "doctor", "help"}
 # Remote keys every kind of TV takes (each tool maps them to its own names). No POWER:
 # turning a TV off goes through power_off, which clients confirm.
@@ -98,7 +98,8 @@ TOOLS = [
      "description": "The speakers set up (Sonos, HEOS, MusicCast), as JSON: name, kind and host.",
      "inputSchema": NO_ARGS, "annotations": hints(read_only=True)},
     {"name": "power_on", "title": "Turn the TV on",
-     "description": "Turn the TV on, and optionally wait until it answers.",
+     "description": "Turn the TV on, and optionally wait until it answers. An LG TV in Screen Off "
+                    "(status says screen_off: true, the sound on and the picture dark) gets its screen back on.",
      "inputSchema": schema({
          "wait": {"type": "boolean", "description": "Wait (up to 40 s) until the TV answers. Default false."},
      }),

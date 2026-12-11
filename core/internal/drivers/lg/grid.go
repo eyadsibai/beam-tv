@@ -1,6 +1,7 @@
 package lg
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sort"
@@ -397,7 +398,7 @@ func fatal(err error) bool {
 // Before each OK it checks on a fresh screenshot that the intended key is highlighted,
 // and walks again from wherever the highlight really is if not: an app busy loading
 // results can drop or delay a press.
-func gridType(call caller, sock *ws.Conn, appID string, units *[]unit, progress func(int)) (string, error) {
+func gridType(ctx context.Context, call caller, sock *ws.Conn, appID string, units *[]unit, progress func(int)) (string, error) {
 	if progress == nil {
 		progress = func(int) {}
 	}
@@ -412,7 +413,16 @@ func gridType(call caller, sock *ws.Conn, appID string, units *[]unit, progress 
 		towardGrid = "LEFT"
 	}
 	var last *image.Shot
-	sleep := func(secs float64) { time.Sleep(time.Duration(secs * float64(time.Second))) }
+	// a wait between steps; it ends early when ctx is done, and the next request fails
+	// (the caller aborts the connection then)
+	sleep := func(secs float64) {
+		t := time.NewTimer(time.Duration(secs * float64(time.Second)))
+		defer t.Stop()
+		select {
+		case <-t.C:
+		case <-ctx.Done():
+		}
+	}
 	pressKey := func(k string) error {
 		if err := press(sock, k); err != nil {
 			return errLost{err}

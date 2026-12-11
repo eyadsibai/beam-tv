@@ -214,8 +214,11 @@ spec = importlib.util.spec_from_loader("lgtv", SourceFileLoader("lgtv", sys.argv
 lgtv = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(lgtv)
 class TV:
+    host, muted = "192.0.2.1", False
     async def call(self, uri, payload=None):
-        return {"volume": 7, "muteStatus": False, "appId": "com.webos.app.home"}
+        if uri.endswith("setMute"):
+            self.muted = payload["mute"]
+        return {"volume": 7, "muteStatus": self.muted, "appId": "com.webos.app.home"}
 with contextlib.redirect_stdout(io.StringIO()):
     for cmd, args in (("vol", []), ("vol", ["up"]), ("mute", []), ("foreground", []), ("status", [])):
         asyncio.run(lgtv.COMMANDS[cmd](TV(), args))
@@ -231,6 +234,16 @@ print(before, bool(tried) or "PIL" in sys.modules)
                            timeout=60, check=False)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.split(), ["False", "True"])
+
+    def test_the_want_file_as_go_reads_it(self):
+        # lg-<host>.want: "<n> <pid> <what>", or "<n> <what>" before it had the pid
+        for text, want in (("7 1234 mute\n", (7, 1234)), ("7 mute\n", (7, 0)), ("", (0, 0)),
+                           ("² 5 mute", (0, 5)), ("٣ mute", (0, 0)), ("-4 9 unmute", (0, 9)),
+                           ("+5 x mute", (5, 0)), ("99999999999999999999 1 mute", (0, 1)), ("junk", (0, 0))):
+            with self.subTest(text=text):
+                self.assertEqual(lgtv_mod.wanted(text), want)
+        self.assertTrue(lgtv_mod.alive(os.getpid()))
+        self.assertFalse(lgtv_mod.alive(2**40))
 
     def test_pictures_dir(self):
         with mock.patch.dict(os.environ, {"XDG_PICTURES_DIR": "/srv/pics"}):
@@ -254,6 +267,21 @@ class TvCommonTests(unittest.TestCase):
         self.assertEqual(tvcommon.parse_youtube_id("https://www.youtube.com/shorts/dQw4w9WgXcQ"), "dQw4w9WgXcQ")
         with self.assertRaises(ValueError):
             tvcommon.parse_youtube_id("https://example.com/video")
+        self.assertEqual(tvcommon.parse_youtube_id("https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RDx"),
+                         "dQw4w9WgXcQ")
+        self.assertEqual(tvcommon.parse_youtube_id("https://m.youtube.com/live/dQw4w9WgXcQ?si=x"), "dQw4w9WgXcQ")
+
+    def test_a_youtube_link_with_no_video_says_what_it_is(self):
+        # Never quoting the link: it may carry a token
+        for link, says in (("https://www.youtube.com/playlist?list=PLs3cret", "a playlist with no video picked"),
+                           ("https://youtube.com/@s3cret", "a channel, not a video"),
+                           ("https://www.youtube.com/channel/UCs3cret", "a channel, not a video"),
+                           ("https://www.youtube.com/feed/s3cret", "isn't a video"),
+                           ("https://example.com/s3cret", "can't find a YouTube video id")):
+            with self.subTest(link=link), self.assertRaises(ValueError) as e:
+                tvcommon.parse_youtube_id(link)
+            self.assertIn(says, str(e.exception))
+            self.assertNotIn("s3cret", str(e.exception))
 
     def test_wol_packet_and_broadcast(self):
         pkt = tvcommon.wol_packet("aa:bb:cc:dd:ee:ff")
@@ -1651,6 +1679,7 @@ class LoungeTests(unittest.TestCase):
         self.assertGreaterEqual(send.call_count, 2)
         self.assertTrue(all(c.args[3] == "setPlaylist" and c.kwargs["videoId"] == "C2Cq6MC0H5c"
                             for c in send.call_args_list))
+        self.assertEqual({c.kwargs["currentTime"] for c in send.call_args_list}, {"0"})
         self.assertEqual(len(said), 1)
         self.assertIn("who's watching", said[0])
 
@@ -1683,6 +1712,16 @@ class LoungeTests(unittest.TestCase):
         with mock.patch.object(ytlounge, "lounge_send") as send:
             self.assertTrue(link.send("seekTo", newTime="5"))
         self.assertEqual(send.call_args.args[0], {"SID": "s"})
+
+    def test_play_video_starts_where_the_link_says(self):
+        playing = mock.MagicMock()
+        playing.__enter__.return_value = iter([b'40\n', b'[[6,["nowPlaying",{"videoId":"C2Cq6MC0H5c","state":"1"}]]]\n'])
+        with mock.patch.object(ytlounge, "youtube_screen", return_value="screen"), \
+                mock.patch.object(ytlounge, "lounge_bind", return_value=({}, [])), \
+                mock.patch.object(ytlounge, "lounge_send") as send, \
+                mock.patch.object(ytlounge.urllib.request, "urlopen", return_value=playing):
+            ytlounge.play_video("192.0.2.30", "C2Cq6MC0H5c", wait=30, start=90)
+        self.assertEqual(send.call_args.kwargs["currentTime"], "90")
 
     def test_play_video_gives_up_with_a_reason(self):
         with mock.patch.object(ytlounge, "youtube_screen", return_value="screen"), \
@@ -2371,6 +2410,167 @@ class ExampleTests(unittest.TestCase):
                 line = line.split("#", 1)[0].strip()
                 if line:
                     self.assertIn(line.split()[0], commands, f"{scene.name}:{n}: {line!r}")
+
+
+class OfferBarWidgetTests(unittest.TestCase):
+    """beam setup on Omarchy, with Beam installed before its bar widget: it offers the
+    widget, only in a terminal and only on a yes. A fake omarchy records what it's asked."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = pathlib.Path(self.tmp.name)
+        self.fake, self.log, self.list = root / "bin", root / "calls", root / "plugins.json"
+        self.fake.mkdir()
+        (self.fake / "omarchy").write_text(
+            f'#!/bin/sh\necho "omarchy $*" >>"{self.log}"\n'
+            f'[ "$1 $2" = "plugin list" ] && cat "{self.list}"\nexit 0\n')
+        (self.fake / "omarchy").chmod(0o755)
+        self.env = {"PATH": f"{self.fake}{os.pathsep}{os.environ['PATH']}", "HOME": str(root),
+                    "XDG_CONFIG_HOME": str(root / "config"), "XDG_STATE_HOME": str(root / "state"),
+                    "XDG_DATA_HOME": str(root / "data"), "XDG_CACHE_HOME": str(root / "cache"),
+                    "XDG_RUNTIME_DIR": str(root / "run")}
+        beam = (BIN_DIR / "beam").read_text()
+        self.script = "\n".join(re.search(rf"^{name}\(\) {{.*?^}}\n", beam, re.M | re.S).group(0)
+                                for name in ("ask", "offer_bar_widget"))
+        # under beam's own shell options, so an unset variable or a failed pipe would show
+        self.script = ("set -euo pipefail\n" + re.search(r"^PLUGIN_REPO=.*\n", beam, re.M).group(0)
+                       + self.script + "offer_bar_widget\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def offer(self, plugins, answer=None, stdout_tty=True):
+        """What omarchy was asked, with stdin (and stdout, unless stdout_tty is false) a
+        terminal answering `answer` (None: no terminal at all)."""
+        self.list.write_text(json.dumps(plugins))
+        self.log.unlink(missing_ok=True)
+        if answer is None:
+            subprocess.run(["bash", "-c", self.script], env=self.env, stdin=subprocess.DEVNULL,
+                           capture_output=True, timeout=30, check=True)
+        else:
+            import pty
+            main, sub = pty.openpty()
+            try:
+                os.write(main, answer.encode() + b"\n")
+                subprocess.run(["bash", "-c", self.script], env=self.env, stdin=sub,
+                               stdout=sub if stdout_tty else subprocess.PIPE, stderr=subprocess.PIPE,
+                               timeout=30, check=True)
+            finally:
+                os.close(main)
+                os.close(sub)
+        return self.log.read_text().splitlines() if self.log.exists() else []
+
+    def test_on_a_yes_it_adds_the_widget(self):
+        self.assertEqual(self.offer([{"id": "other.thing", "enabled": True}], "y"),
+                         ["omarchy plugin list --json",
+                          "omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable"])
+        self.assertEqual(self.offer([{"id": "eyad.beam", "enabled": False}], ""),   # Enter takes the yes
+                         ["omarchy plugin list --json", "omarchy plugin enable eyad.beam"])
+
+    def test_without_a_yes_the_bar_is_left_alone(self):
+        for plugins in ([], [{"id": "eyad.beam", "enabled": False}]):
+            with self.subTest(plugins=plugins):
+                self.assertEqual(self.offer(plugins, "n"), ["omarchy plugin list --json"])
+                self.assertEqual(self.offer(plugins), [])   # no terminal: it doesn't even ask
+                self.assertEqual(self.offer(plugins, "y", stdout_tty=False), [])   # nor half a terminal
+
+    def test_beam_setup_offers_it(self):
+        beam = (BIN_DIR / "beam").read_text()
+        setup = re.search(r"^cmd_setup\(\) \{.*?^\}\n", beam, re.M | re.S).group(0)
+        self.assertRegex(setup, r"\n  offer_bar_widget\n")
+
+    def test_nothing_to_offer_when_the_widget_is_on(self):
+        self.assertEqual(self.offer([{"id": "eyad.beam", "enabled": True}], "y"), ["omarchy plugin list --json"])
+
+    def test_no_omarchy_shell_to_ask(self):
+        (self.fake / "omarchy").write_text(f'#!/bin/sh\necho "omarchy $*" >>"{self.log}"\nexit 1\n')
+        self.assertEqual(self.offer([], "y"), ["omarchy plugin list --json"])
+
+
+class BeamUseTests(unittest.TestCase):
+    """beam use and beam forget with a name: a unique prefix picks a TV, and a name that's
+    not there (or the prefix of several) is refused, as -t refuses it, without a change."""
+
+    CONFIG = ('BEAM_TV=living\nBEAM_TV_living="lg 192.0.2.20"\nBEAM_TV_bedroom="lg 192.0.2.30"\n'
+              'BEAM_TV_bed2="lg 192.0.2.31"\n')
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = pathlib.Path(self.tmp.name)
+        self.conf = root / "config" / "beam" / "config"
+        self.conf.parent.mkdir(parents=True)
+        self.conf.write_text(self.CONFIG)
+        self.env = {**os.environ, "BEAM_NO_CORE": "1", "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
+                    "XDG_STATE_HOME": str(root / "state"), "XDG_DATA_HOME": str(root / "data"),
+                    "XDG_CACHE_HOME": str(root / "cache"), "XDG_RUNTIME_DIR": str(root / "run")}
+        for var in ("BEAM_TV", "BEAM_SONOS", "BEAM_SPEAKER", "CAST_HOST", "LGTV_HOST"):
+            self.env.pop(var, None)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def beam(self, *args):
+        return subprocess.run([str(BIN_DIR / "beam"), *args], capture_output=True, text=True, env=self.env,
+                              timeout=60, check=False)
+
+    def test_a_unique_prefix_picks_the_tv(self):
+        r = self.beam("use", "bedr")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "commands now go to bedroom\n", ""))
+        self.assertIn("BEAM_TV=bedroom\n", self.conf.read_text())
+
+    def test_an_unknown_tv_is_refused(self):
+        for cmd in ("use", "forget"):
+            with self.subTest(cmd=cmd):
+                r = self.beam(cmd, "kitchen")
+                self.assertEqual((r.returncode, r.stdout, r.stderr),
+                                 (2, "", "beam: no TV called 'kitchen' (known: living, bedroom, bed2)\n"))
+                self.assertEqual(self.conf.read_text(), self.CONFIG)
+
+    def test_forget_takes_a_unique_prefix(self):
+        keys = self.conf.parent / "keys"
+        keys.mkdir()
+        (keys / "bedroom.lg-key").write_text("k")
+        r = self.beam("forget", "bedr")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "forgot bedroom\n", ""))
+        self.assertNotIn("bedroom", self.conf.read_text())
+        self.assertFalse((keys / "bedroom.lg-key").exists())
+
+    def test_a_refused_forget_keeps_the_keys(self):
+        keys = self.conf.parent / "keys"
+        keys.mkdir()
+        for name in ("bedroom", "bed2"):
+            (keys / f"{name}.lg-key").write_text("k")
+        for word in ("kitchen", "be"):
+            with self.subTest(word=word):
+                self.assertEqual(self.beam("forget", word).returncode, 2)
+                self.assertEqual(sorted(p.name for p in keys.iterdir()), ["bed2.lg-key", "bedroom.lg-key"])
+
+    def test_no_tvs_at_all(self):
+        self.conf.write_text("")
+        for cmd in ("use", "forget"):
+            with self.subTest(cmd=cmd):
+                r = self.beam(cmd, "living")
+                self.assertEqual((r.returncode, r.stdout, r.stderr),
+                                 (2, "", "beam: no TV called 'living' (known: none yet; run: beam setup)\n"))
+
+    def test_they_put_right_a_current_tv_thats_gone(self):
+        # The config's BEAM_TV (or -t, or BEAM_TV in the environment) names a TV that's gone:
+        # every other command refuses, but use and forget still run, to put it right
+        self.conf.write_text(self.CONFIG.replace("BEAM_TV=living", "BEAM_TV=attic"))
+        r = self.beam("vol", "20")
+        self.assertEqual((r.returncode, r.stderr), (2, "beam: no TV called 'attic' (known: living, bedroom, bed2)\n"))
+        r = self.beam("forget", "bed2")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "forgot bed2\n", ""))
+        r = self.beam("-t", "garage", "use", "living")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "commands now go to living\n", ""))
+        self.assertIn("BEAM_TV=living\n", self.conf.read_text())
+
+    def test_the_prefix_of_several_is_refused(self):
+        for cmd in ("use", "forget"):
+            with self.subTest(cmd=cmd):
+                r = self.beam(cmd, "be")
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", "beam: no TV called 'be' (several match: bedroom, bed2)\n"))
+                self.assertEqual(self.conf.read_text(), self.CONFIG)
 
 
 class BeamCastTests(unittest.TestCase):

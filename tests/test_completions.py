@@ -144,13 +144,13 @@ class Completions(unittest.TestCase):
         self.assertEqual(complete("cectv find --"), {"--json"})
         self.assertEqual(complete("samsungtv find --"), set())   # samsungtv find has no --json
         self.assertEqual(complete("beam screen audio "), {"tv", "local", "toggle"})
-        self.assertEqual(complete("cast play --"), {"--transcode", "--no-subs", "--folder", "--library", "--stdin"})
+        self.assertEqual(complete("cast play --"), {"--transcode", "--no-subs", "--folder", "--library", "--stdin", "--to", "--all"})
         # beam cast offers cast's queue commands and files, and completes a queue command as cast does
         self.assertLessEqual(self.subs["cast"] - CAST_INTERNAL, complete("beam cast "))
         self.assertFalse(CAST_INTERNAL & complete("beam cast "))
         self.assertIn("movie.mkv", {pathlib.Path(w).name for w in complete(f"beam cast {self.videos}/mo")})
-        self.assertEqual(complete("beam cast --"), {"--transcode", "--no-subs", "--folder", "--library", "--stdin"})
-        self.assertEqual(complete("beam cast play --"), {"--transcode", "--no-subs", "--folder", "--library", "--stdin"})
+        self.assertEqual(complete("beam cast --"), {"--transcode", "--no-subs", "--folder", "--library", "--stdin", "--to", "--all"})
+        self.assertEqual(complete("beam cast play --"), {"--transcode", "--no-subs", "--folder", "--library", "--stdin", "--to", "--all"})
         self.assertEqual(complete("beam -t box cast status --"), {"--json"})
         # beam library: its commands, the server kinds, and the libraries set up (config and learned)
         self.assertEqual(complete("beam library "), {"add", "list", "remove", "search", "recent"})

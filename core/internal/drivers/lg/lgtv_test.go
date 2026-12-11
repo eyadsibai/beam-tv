@@ -55,7 +55,11 @@ func TestLoungeEventsJoinPiecesSplitOverLines(t *testing.T) {
 
 func TestPythonCompatibleHelpers(t *testing.T) {
 	links := []string{"https://youtu.be/dQw4w9WgXcQ?t=1", "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=2",
-		"https://youtube.com/shorts/abcdefghijk", "dQw4w9WgXcQ", "https://example.com/x?token=abc", "short", ""}
+		"https://youtube.com/shorts/abcdefghijk", "dQw4w9WgXcQ", "https://example.com/x?token=abc", "short", "",
+		"https://www.youtube.com/playlist?list=PLabc", "https://youtube.com/@someone?si=x", "https://m.youtube.com/channel/UCx",
+		"https://www.youtube.com/feed/subscriptions", "https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RDx",
+		"HTTPS://YOUTU.BE/", "https://example.com/?u=youtube.com/@x", "https://www.youtube.com/watch?v=dQw4w9W",
+		"https://www.youtube.com/embed/videoseries?list=PLabc", "https://www.youtube.com/@chan?dev=abcdefghijk"}
 	nums := []string{"1", " 2 ", "-3", "1_0", "+4", "x", "1.5", "", "٣", "_1"}
 	floats := []string{"0.3", " 2 ", "1e3", "inf", "nan", "x", "1_0.5", "-0", ".5", "5."}
 	want := python(t, `
@@ -181,14 +185,14 @@ func TestPaths(t *testing.T) {
 // TV to ask (pipe then says nothing of its power before it connects).
 func TestOffWhenTheTVDoesntAnswer(t *testing.T) {
 	t.Setenv("LGTV_HOST", "")
-	if (tvConf{}).off() {
+	if (tvConf{}).off("3001") {
 		t.Error("no TV is off")
 	}
-	if !(tvConf{"living", "127.77.77.77", ""}).off() { // nothing listens there
+	if !(tvConf{"living", "127.77.77.77", ""}).off("3001") { // nothing listens there
 		t.Error("the TV set up doesn't answer")
 	}
 	t.Setenv("LGTV_HOST", "127.77.77.78")
-	if !(tvConf{}).off() {
+	if !(tvConf{}).off("3001") {
 		t.Error("LGTV_HOST doesn't answer")
 	}
 }
@@ -211,5 +215,16 @@ func TestOpenURLHeaderTimeout(t *testing.T) {
 	_, err = openURL("http://"+ln.Addr().String()+"/", nil, nil, 200*time.Millisecond)
 	if ue, ok := err.(urlError); !ok || !ue.headerTimeout {
 		t.Errorf("err = %#v", err)
+	}
+}
+
+func TestDevmodeURLFromTheEnvironment(t *testing.T) {
+	t.Setenv("LGTV_DEVMODE_URL", "")
+	if got := devmodeCheck(); got != "https://developer.lge.com/secure/CheckDevModeSession.dev" {
+		t.Errorf("default check URL: %s", got)
+	}
+	t.Setenv("LGTV_DEVMODE_URL", "http://127.0.0.1:1817/")
+	if got, want := devmodeReset(), "http://127.0.0.1:1817/secure/ResetDevModeSession.dev"; got != want {
+		t.Errorf("reset URL: %s, want %s", got, want)
 	}
 }

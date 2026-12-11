@@ -92,8 +92,11 @@ DEVMODE_FILE = tvcommon.tv_secret("lg", "devmode-token")
 MDNS_NAME = "LGwebOSTV.local"
 HOME_APP = "com.webos.app.home"
 PREVIOUS_FOR = 12 * 3600   # how long a "what was on before" record stays good
-DEVMODE_CHECK = "https://developer.lge.com/secure/CheckDevModeSession.dev"
-DEVMODE_RESET = "https://developer.lge.com/secure/ResetDevModeSession.dev"
+# LG's server for the Developer Mode session; LGTV_DEVMODE_URL points the calls at a stand-in
+# (the tests' LG simulator), so the session token goes only where whoever runs lgtv says
+DEVMODE_URL = (os.environ.get("LGTV_DEVMODE_URL") or "https://developer.lge.com").rstrip("/")
+DEVMODE_CHECK = f"{DEVMODE_URL}/secure/CheckDevModeSession.dev"
+DEVMODE_RESET = f"{DEVMODE_URL}/secure/ResetDevModeSession.dev"
 
 PERMISSIONS = [
     "LAUNCH", "LAUNCH_WEBAPP", "APP_TO_APP", "CLOSE", "TEST_OPEN", "TEST_PROTECTED",
@@ -550,8 +553,140 @@ async def cmd_vol(tv, args):
         die("usage: lgtv vol [N|up|down]")
 
 
+MUTE_CONFIRM = 3.0  # how long mute and unmute wait for the TV to say it took the change
+LOCK_WAIT = 10.0    # how long a command waits its turn before going ahead anyway
+
+
+@contextlib.contextmanager
+def tv_locked(host):
+    """Hold lg-<host>.lock (the Go beam takes the same one) while mute or unmute runs, so
+    two at once take turns. After LOCK_WAIT, or without the lock, it goes ahead unlocked."""
+    lock = None
+    try:
+        d = tvcommon.state_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        lock = open(d / f"lg-{host}.lock", "a")
+        end = time.monotonic() + LOCK_WAIT
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= end:
+                    raise
+                time.sleep(0.02)
+    except OSError as e:
+        debug(f"couldn't lock lg-{host}.lock: {e}")
+    with lock or contextlib.nullcontext():
+        yield
+
+
+def want_file(host):
+    return tvcommon.state_dir() / f"lg-{host}.want"
+
+
+def want(host, what):
+    """Note what this command wants in lg-<host>.want ("<n> <pid> <what>", n one more than
+    the last), and return n: of the commands waiting for the TV's lock, the one that asked
+    last decides (the Go beam keeps the same file). 0 when it can't be noted."""
+    try:
+        want_file(host).parent.mkdir(parents=True, exist_ok=True)
+        with open(want_file(host), "a+") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            f.seek(0)
+            n = wanted(f.read())[0] + 1
+            f.seek(0)
+            f.truncate()
+            f.write(f"{n} {os.getpid()} {what}\n")
+            f.flush()
+            return n
+    except OSError as e:
+        debug(f"couldn't note the request in {want_file(host)}: {e}")
+        return 0
+
+
+def settled(host, n):
+    """Mark request n, when it's still the last one asked, as sent: its pid goes (0), so the
+    commands that asked before it skip theirs even after it has exited."""
+    try:
+        with open(want_file(host), "r+") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            fields = f.read().split()
+            if n > 0 and wanted(" ".join(fields))[0] == n and len(fields) >= 3:
+                f.seek(0)
+                f.truncate()
+                f.write(f"{n} 0 {fields[2]}\n")
+    except OSError as e:
+        debug(f"couldn't mark the request sent in {want_file(host)}: {e}")
+
+
+def wanted(text):
+    """lg-<host>.want's number and pid: (0, 0) for what isn't one, a pid of 0 when it has
+    none (the "<n> <what>" of before). As the Go beam reads it."""
+    fields = text.split()
+
+    def number(s):
+        n = int(s) if re.fullmatch(r"[+-]?[0-9]+", s) else -1
+        return n if 0 <= n < 2**63 else 0
+
+    if not fields:
+        return 0, 0
+    return number(fields[0]), number(fields[1]) if len(fields) >= 3 else 0
+
+
+def alive(pid):
+    """Whether process pid is still there (one of another user's counts: EPERM)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except (OSError, OverflowError):
+        return False
+    return True
+
+
+def asked_since(host, n):
+    """Whether a command asked after the one that noted n, and is still there to do it (a
+    later mute or unmute wins; one killed while it waited doesn't)."""
+    try:
+        with open(want_file(host)) as f:
+            fcntl.flock(f, fcntl.LOCK_SH)
+            last, pid = wanted(f.read())
+    except OSError:
+        return False
+    return n > 0 and last > n and (pid == 0 or alive(pid))   # 0: sent, or no pid noted
+
+
 async def cmd_mute(tv, args, on=True):
-    await tv.call("ssap://audio/setMute", {"mute": on})
+    """A TV answers setMute before it has taken the change, so a mute and an unmute straight
+    after it could land in the wrong order and leave it muted (#132). So this sends it once
+    and reads the state back (a second ask could land after the next command) until the TV
+    reports the change, for up to MUTE_CONFIRM seconds, each read up to a second; and takes
+    turns with other lgtv and beam processes, where the last one asked wins: one that finds
+    a later request when its turn comes leaves the TV to it. Unconfirmed, it says so, and
+    exits 0: the request was taken."""
+    n = want(tv.host, "mute" if on else "unmute")
+    with tv_locked(tv.host):
+        if asked_since(tv.host, n):
+            return
+        await tv.call("ssap://audio/setMute", {"mute": on})
+        # Sent: while this was the last one asked, the TV ends as it said, so a command
+        # that waited before it leaves the TV be, even once this one has gone
+        settled(tv.host, n)
+        end = time.monotonic() + MUTE_CONFIRM
+        while (left := end - time.monotonic()) > 0:
+            try:
+                v = await asyncio.wait_for(tv.call("ssap://audio/getVolume"), min(1.0, left))
+            except Exception as e:  # refused, no answer, the connection gone: no way to tell
+                debug(f"reading the mute back: {e!r}")
+                break
+            st = v.get("volumeStatus", v)
+            if bool(st.get("muteStatus", st.get("muted", False))) == on:
+                return
+            await asyncio.sleep(min(0.1, max(0.0, end - time.monotonic())))
+        print(f"lgtv: {'mute' if on else 'unmute'} sent; the TV hasn't confirmed it yet", file=sys.stderr)
 
 
 async def cmd_off(tv, args):
@@ -689,6 +824,16 @@ def youtube_id(s):
         die(str(e))
 
 
+def type_stdin(words, usage):
+    """`type --stdin`: the text as it came, spaces and all, without its line ending."""
+    if words != ["--stdin"]:
+        die(usage)
+    try:
+        return tvcommon.stdin_line(exact=True)
+    except ValueError as e:
+        die(str(e))
+
+
 def value_arg(args, usage, join=False):
     """The link or search a command takes: from its arguments, or from stdin with --stdin."""
     try:
@@ -698,7 +843,8 @@ def value_arg(args, usage, join=False):
 
 
 def cmd_youtube(args):
-    vid = youtube_id(value_arg(args, "usage: lgtv youtube <url|id> | --stdin"))
+    link = value_arg(args, "usage: lgtv youtube <url|id> | --stdin")
+    vid = youtube_id(link)
     host = tv_host()
     before = ""
     try:
@@ -707,15 +853,16 @@ def cmd_youtube(args):
         wake_for_youtube(host)
     else:   # it's on: note what's on screen, for lgtv close youtube
         before = asyncio.run(peek_foreground(host))
+    # The app is open now: noted before the wait, so a caller that gives up on it can't lose it
+    note_launch(YOUTUBE_APP, before)
 
     def say(msg):
         print(msg, flush=True)
 
     try:
-        play_video(host, vid, say=say)
+        play_video(host, vid, say=say, start=tvcommon.youtube_start(link))
     except YouTubeError as e:
         die(str(e))
-    note_launch(YOUTUBE_APP, before)
 
 
 def wake_for_youtube(host, wait=60):
@@ -889,9 +1036,12 @@ async def cmd_key(tv, args):
 
 async def cmd_type(tv, args):
     enter = "--enter" in args
-    text = " ".join(a for a in args if a != "--enter")
+    words = [a for a in args if a != "--enter"]
+    usage = "usage: lgtv type [--enter] <text> | --stdin   (with the TV's keyboard open)"
+    # --stdin: the text comes on stdin, off the command line any program here can read
+    text = type_stdin(words, usage) if "--stdin" in words else " ".join(words)
     if not text and not enter:
-        die("usage: lgtv type [--enter] <text>   (with the TV's keyboard open)")
+        die(usage)
     if not await tv_keyboard_open(tv):
         print(f"lgtv: warning: {NO_KEYBOARD}", file=sys.stderr)
     if text:
@@ -1089,7 +1239,8 @@ async def cmd_pipe(tv, args):
                     emit(keyboard=state["keyboard"])
             elif mid == "pw" and payload.get("state") and payload["state"] != state["power"]:
                 # "Active" when on; with Quick Start+ an "off" TV still answers, as
-                # "Active Standby", "Suspend" or "Screen Off", and ignores the remote
+                # "Active Standby" or "Suspend", and ignores the remote; "Screen Off" is on,
+                # the panel dark (#131)
                 state["power"] = payload["state"]
                 emit(power=state["power"])
             elif mid == "fg" and "appId" in payload and payload["appId"] != state["app"]:
@@ -1261,7 +1412,11 @@ async def cmd_pipe(tv, args):
                 elif cmd == "del":
                     await send("ssap://com.webos.service.ime/deleteCharacters", {"count": int(rest or 1)})
                 elif cmd == "wake" and state["power"] == "Screen Off":
-                    await send("ssap://com.webos.service.tvpower/power/turnOnScreen", {"standbyMode": "active"})
+                    # both of the URIs webOS versions use, as lgtv screen on tries (the one
+                    # a TV doesn't know only answers an error, which nothing here waits for)
+                    for uri in ("ssap://com.webos.service.tvpower/power/turnOnScreen",
+                                "ssap://com.webos.service.tv.power/turnOnScreen"):
+                        await send(uri, {"standbyMode": "active"})
                 elif cmd == "seek" and yt["link"] and yt["duration"]:
                     secs = max(0.0, min(float(rest), yt["duration"]))
                     # Count on from there at once; the TV's own report follows in a second or two
@@ -1308,8 +1463,44 @@ def cmd_on(args):
     mac = conf.get("mac")
     if not mac:
         die("no MAC address saved yet; run any lgtv command once while the TV is on")
+    # A TV in Screen Off answers, and the wake packet wouldn't light its panel (#131)
+    if conf.get("host") and asyncio.run(light_screen(conf["host"])):
+        print(SCREEN_LIT)
+        return
     tvcommon.send_wol(mac, conf.get("host", ""))
     print("wake packet sent (needs TV setting: General > Devices > TV Management/Mobile TV On > Turn on via Wi-Fi)")
+
+
+SCREEN_LIT = "the screen was off: turned it on"
+
+
+async def light_screen(host):
+    """A TV in Screen Off answers, and the wake packet doesn't light its panel (#131): turn
+    the screen on. False when it doesn't answer at once, isn't paired, or isn't in Screen Off.
+    Like peek_foreground, it doesn't connect without a key the TV took in the last week. A
+    saved key the TV has forgotten since makes it show its pairing prompt, as any lgtv
+    command would; this hangs up at its first word rather than wait for it (SSAP has no
+    way to check a key without registering)."""
+    if not key_recently_taken():
+        return False
+    tv = TV(host)
+
+    async def go():
+        await tv.connect(deadline=2.0)
+        await tv._register(quiet=True)
+        if (await tv.call("ssap://com.webos.service.tvpower/power/getPowerState")).get("state") != "Screen Off":
+            return False
+        await cmd_screen(tv, ["on"])
+        return True
+
+    try:
+        return await asyncio.wait_for(go(), 6)
+    except Exception as e:  # off, unreachable, not paired, refused: the wake packet was all it could do
+        debug(f"screen check after the wake packet: {e!r}")
+        return False
+    finally:   # bounded: past half a second the socket is just dropped
+        if tv.ws is not None:
+            await close_quickly(tv.ws)
 
 
 def cmd_cast(args):

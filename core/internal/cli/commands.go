@@ -215,11 +215,15 @@ func (c *command) mute(ctx context.Context, on bool) int {
 	}
 	err := s.Mute(ctx, on)
 	s.Close()
+	name := "mute"
+	if !on {
+		name = "unmute"
+	}
+	if errors.Is(err, lg.ErrUnconfirmed) { // sent: say so, as lgtv does, and exit 0
+		fmt.Fprintf(c.stderr, "%s: %s %v\n", tool, name, err)
+		return 0
+	}
 	if err != nil {
-		name := "mute"
-		if !on {
-			name = "unmute"
-		}
 		c.failed(name, err)
 		return 1
 	}
@@ -243,7 +247,7 @@ func (c *command) pipe(ctx context.Context) int {
 	if !ok {
 		return c.cantDo("run a pipe")
 	}
-	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
+	ctx, stop := untilSignal(ctx, os.Interrupt)
 	defer stop()
 	return c.ended(ctx, "pipe", p.Pipe(ctx, os.Stdin, c.stdout))
 }
@@ -260,9 +264,30 @@ func (c *command) remote(ctx context.Context) int {
 	if !ok {
 		return c.cantDo("run a remote")
 	}
-	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	ctx, stop := untilSignal(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	return c.ended(ctx, "remote", r.Remote(ctx, os.Stdin, c.stdout))
+}
+
+// untilSignal is ctx, done at the first of these signals. That signal is the last one
+// caught: the next goes to its default handler, so a second Ctrl-C ends beam outright
+// should the first not have.
+func untilSignal(ctx context.Context, sigs ...os.Signal) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, sigs...)
+	go func() {
+		select {
+		case <-ch:
+			signal.Reset(sigs...)
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, func() {
+		signal.Stop(ch)
+		cancel()
+	}
 }
 
 // ended is the exit code of a command that runs until it's stopped, saying what went

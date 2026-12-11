@@ -334,12 +334,12 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	return b.declined()
 }
 
-// expands says whether the learned file or the config has a $: the bash beam sources them
+// expands says whether the learned file or the config has a $ or a backtick: the bash beam sources them
 // in order, each line seeing what the lines before it set, and reads its settings after;
 // rather than do that here, Go leaves such a setup to it.
 func expands() bool {
 	for _, f := range []string{config.LearnedFile(), config.ConfigFile()} {
-		if b, err := os.ReadFile(f); err == nil && bytes.IndexByte(b, '$') >= 0 {
+		if b, err := os.ReadFile(f); err == nil && bytes.ContainsAny(b, "$`") {
 			return true
 		}
 	}

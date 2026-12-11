@@ -9,11 +9,14 @@
 package lg
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -257,9 +260,19 @@ func cmdType(tv *TV, args []string) error {
 			words = append(words, a)
 		}
 	}
+	usage := "usage: lgtv type [--enter] <text> | --stdin   (with the TV's keyboard open)"
 	text := strings.Join(words, " ")
+	if slices.Contains(words, "--stdin") { // the text on stdin, off the command line
+		if len(words) != 1 {
+			die(usage)
+		}
+		var err error
+		if text, err = readStdinLine(os.Stdin, true); err != nil {
+			die(err.Error())
+		}
+	}
 	if text == "" && !enter {
-		die("usage: lgtv type [--enter] <text>   (with the TV's keyboard open)")
+		die(usage)
 	}
 	open, err := tvKeyboardOpen(tv)
 	if err != nil {
@@ -313,7 +326,7 @@ func cmdGridtype(tv *TV, args []string) error {
 	}
 	ops = append(ops, op{kind: "text", text: strings.Join(args, " ")})
 	units := gridUnits(ops)
-	msg, err := gridType(tvCaller(tv), sock, fg, &units, nil)
+	msg, err := gridType(context.Background(), tvCaller(tv), sock, fg, &units, nil)
 	closeSock(sock)
 	if err != nil {
 		return err
@@ -356,11 +369,15 @@ func valueArg(args []string, usage string, join bool) string {
 const stdinLineMax = 16 * 1024
 
 // stdinLine is tvcommon.stdin_line: the first line of stdin, trimmed, at most 16 KB.
-func stdinLine() (string, error) {
+func stdinLine() (string, error) { return readStdinLine(os.Stdin, false) }
+
+// readStdinLine is stdinLine from r. With exact (text to type) only the line ending goes:
+// "dune " keeps its space, as tvcommon.stdin_line(exact=True).
+func readStdinLine(r io.Reader, exact bool) (string, error) {
 	var buf []byte
 	one := make([]byte, 1)
 	for len(buf) < stdinLineMax+2 {
-		n, err := os.Stdin.Read(one)
+		n, err := r.Read(one)
 		if n == 1 {
 			buf = append(buf, one[0])
 			if one[0] == '\n' {
@@ -378,7 +395,10 @@ func stdinLine() (string, error) {
 	if !utf8Valid(line) {
 		return "", errors.New("what came on stdin isn't UTF-8 text")
 	}
-	text := py.Strip(line)
+	text := line
+	if !exact {
+		text = py.Strip(line)
+	}
 	if text == "" {
 		return "", errors.New("nothing came on stdin")
 	}

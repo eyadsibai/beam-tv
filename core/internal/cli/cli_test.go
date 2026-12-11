@@ -1,15 +1,21 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
@@ -247,9 +253,9 @@ func TestJQ(t *testing.T) {
 }
 
 func TestStatusHelpers(t *testing.T) {
-	for in, want := range map[string]bool{"Active": false, "Active Standby": true, "Screen Off": true,
-		"SUSPEND": true, "off": true, "offline": false, "": false} {
-		if got := offWords.MatchString(asciiLower(in)); got != want {
+	for in, want := range map[string]bool{"Active": false, "Active Standby": true, "Screen Off": false,
+		"screen off": false, "SUSPEND": true, "off": true, "Power Off": true, "offline": false, "": false} {
+		if got := !powerOn(in); got != want {
 			t.Errorf("%q is off: %v", in, got)
 		}
 	}
@@ -258,5 +264,64 @@ func TestStatusHelpers(t *testing.T) {
 		if got := num(in); got != want {
 			t.Errorf("num(%q) = %v, want %v", in, got, want)
 		}
+	}
+}
+
+// The first SIGINT cancels the context and is the last one caught: a second goes to its
+// default handler, and ends beam even when what runs didn't stop for the first. A child
+// process (this test, run again) waits on regardless after the first.
+func TestASecondCtrlCEndsBeamOutright(t *testing.T) {
+	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+		ctx, stop := untilSignal(context.Background(), os.Interrupt)
+		defer stop()
+		fmt.Println("ready")
+		<-ctx.Done()
+		fmt.Println("cancelled")
+		time.Sleep(time.Minute) // a step that doesn't stop
+		os.Exit(0)
+	}
+	sandbox(t, "")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestASecondCtrlCEndsBeamOutright$")
+	cmd.Env = append(os.Environ(), "BEAM_TEST_SIGNAL_CHILD=1")
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.Process.Kill()
+	lines := bufio.NewScanner(out)
+	next := func(want string) {
+		t.Helper()
+		for lines.Scan() {
+			if lines.Text() == want {
+				return
+			}
+		}
+		t.Fatalf("no %q from the child", want)
+	}
+	exited := make(chan error, 1)
+	next("ready")
+	cmd.Process.Signal(os.Interrupt)
+	next("cancelled")
+	go func() { exited <- cmd.Wait() }()
+	select {
+	case err := <-exited:
+		t.Fatalf("the first SIGINT ended it: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	cmd.Process.Signal(os.Interrupt)
+	select {
+	case err := <-exited:
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) {
+			t.Fatalf("exit: %v", err)
+		}
+		if ws, ok := ee.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() || ws.Signal() != syscall.SIGINT {
+			t.Errorf("not ended by the second SIGINT: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second SIGINT didn't end it")
 	}
 }

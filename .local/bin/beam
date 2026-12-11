@@ -38,7 +38,7 @@
 #                               (Sonos, Denon/Marantz HEOS or Yamaha MusicCast)
 #   beam mute | unmute
 #   beam remote                 a remote in this terminal: arrows, OK, back, home, volume,
-#                               typing on the TV and its pointer (q quits)
+#                               typing where the TV takes it, and on LG its pointer (q quits)
 #   beam pipe                   one connection driven from stdin, for the bar widget: keys,
 #                               pointer and text in, what changes on the TV out as JSON lines
 #   beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
@@ -46,6 +46,9 @@
 #   beam cast pause|resume|toggle|next|prev|jump <n>|restart|stop|status|quit|...
 #                               control what's being cast and its queue (all: beam cast --help)
 #   beam cast --library <id>... play from a Jellyfin or Plex library (ids from beam library)
+#   beam cast <file|url> --to A,B | --all
+#                               one video on several TVs at once, or on every TV, of any make;
+#                               pause, seek, stop then go to all of them, and resync lines them up
 #   beam seek <secs|H:MM:SS>    jump to a point in what's being cast
 #   beam videos                 recent videos to cast, as JSON (for the bar widget)
 #   beam gui                    open the caster window (library, queue, links)
@@ -195,7 +198,14 @@ if [[ ${1:-} == @(tvs|speakers|scenes) ]]; then
 fi
 # The TV and speaker to use, worked out once, in tvcommon.py. BEAM_TV (exported) makes
 # lgtv, samsungtv, androidtv, cast and tv-screen use the same TV.
-resolved="$("${SETTINGS[@]}" env --tv "$want_tv" --sonos "$want_sonos")" || exit 2
+# beam use, forget and setup need no current TV: they're how a config whose current TV is
+# gone (or a -t or BEAM_TV naming one) gets put right, so they run without one.
+if [[ ${1:-} == @(use|forget|setup) ]]; then
+  resolved="$("${SETTINGS[@]}" env --tv "$want_tv" --sonos "$want_sonos" 2>/dev/null)" ||
+    resolved="BEAM_TV= BEAM_TV_KIND= BEAM_TV_HOST= BEAM_SONOS_NAME= BEAM_SONOS_HOST= BEAM_SPEAKER_KIND= BEAM_SPEAKER_OPTS= BEAM_CONFIGURED="
+else
+  resolved="$("${SETTINGS[@]}" env --tv "$want_tv" --sonos "$want_sonos")" || exit
+fi
 eval "$resolved"
 export BEAM_TV BEAM_TV_KIND BEAM_TV_HOST
 CONFIGURED="$BEAM_CONFIGURED"   # has `beam setup` run?
@@ -284,11 +294,14 @@ chromecast_tv() {
 # can't replace the queue; cast a video called `next` as ./next.
 cast_cmd() {
   [[ $# -ge 1 ]] || die "usage: beam cast <file|dir|url>... | --library <id>...  or  beam cast pause|next|status|...  (beam cast --help)"
-  if [[ $1 == @(pause|resume|toggle|seek|next|prev|jump|restart|remove|move|clear|stop|status|quit|-h|--help|help) ]]; then
+  if [[ $1 == @(pause|resume|toggle|seek|next|prev|jump|restart|remove|move|clear|stop|status|quit|resync|-h|--help|help) ]]; then
     cast "$@"
   else
     # HDMI-CEC carries keys, not video: what's cast goes over the network to a TV that plays it
-    [[ ${BEAM_TV_KIND:-} != cec || -n ${CAST_HOST:-} ]] ||
+    # (a broadcast, --to or --all, names its own TVs)
+    local a group=""
+    for a in "$@"; do [[ $a != @(--to|--to=*|--all) ]] || group=1; done
+    [[ ${BEAM_TV_KIND:-} != cec || -n ${CAST_HOST:-} || -n $group ]] ||
       die "$BEAM_TV is controlled over HDMI-CEC, which can't cast; cast to another TV: beam -t <tv> cast ..."
     if [[ $1 == @(play|add) ]]; then cast "$@"; else cast play "$@"; fi
   fi
@@ -394,6 +407,27 @@ ask() { # ask "question" default(y|n) -> 0 for yes
   read -r -p "$1 [$([[ $def == y ]] && echo Y/n || echo y/N)] " reply
   reply="${reply:-$def}"
   [[ ${reply,,} == y* ]]
+}
+
+# On Omarchy, with Beam's bar widget not on the bar yet (Beam installed first, from the
+# AUR say): offer to put it there. Only in a terminal (in and out: omarchy plugin add and
+# enable ask their own questions there) and only on a yes, so the bar's config is never
+# changed unasked; nothing at all when Omarchy's shell can't be asked.
+PLUGIN_REPO="https://github.com/eyadsibai/omarchy-beam-plugin"
+offer_bar_widget() {
+  [[ -t 0 && -t 1 ]] && command -v omarchy >/dev/null || return 0
+  local plugins
+  plugins="$(omarchy plugin list --json 2>/dev/null)" || return 0
+  jq -e 'type == "array"' <<<"$plugins" >/dev/null 2>&1 || return 0
+  jq -e 'any(.[]; .id == "eyad.beam" and (.enabled == true or .state == "enabled"))' <<<"$plugins" >/dev/null && return 0
+  echo
+  if jq -e 'any(.[]; .id == "eyad.beam")' <<<"$plugins" >/dev/null; then
+    ask "put Beam's widget on the Omarchy bar? (omarchy plugin enable eyad.beam)" y || return 0
+    omarchy plugin enable eyad.beam || echo "beam: that didn't work; try: omarchy plugin enable eyad.beam" >&2
+  else
+    ask "add Beam's widget to the Omarchy bar? (omarchy plugin add $PLUGIN_REPO --enable)" y || return 0
+    omarchy plugin add "$PLUGIN_REPO" --enable || echo "beam: that didn't work; try: omarchy plugin add $PLUGIN_REPO --enable" >&2
+  fi
 }
 
 discover_json() {
@@ -527,6 +561,7 @@ Cast. On Linux with libcec's cec-client, it also offers the TV this computer is 
 over HDMI-CEC. Set up one TV or all of them; run it again any time to add another. Nothing
 found? The TV must be on and on the same network as this machine
 (not a guest network); you can also give its address: beam setup 192.168.1.20
+On Omarchy, without Beam's bar widget, it then offers to put it on the bar (asks first).
 EOF2
     return
   fi
@@ -631,6 +666,7 @@ EOF2
     echo "To keep it with your config, add these lines there:"
     sed 's/^/  /' "$LEARNED"
   fi
+  offer_bar_widget
   echo
   "${SETTINGS[@]}" tvs
   echo
@@ -703,7 +739,10 @@ status_json() {
       tv: {
         id: $id, backend: $backend, reachable: ($rc == "0"), power: $power, app: $app, name: $name,
         app_name: ($appname.name // ""), app_builtin: ($appname.builtin // ""),
-        on: ($rc == "0" and ($power | ascii_downcase | test("standby|suspend|off$") | not)),
+        # An LG TV in Screen Off plays sound with the panel dark: on, with screen_off (#131).
+        # off$ is for "Power Off"; with Quick Start+ an off LG TV says "Active Standby" (#91)
+        on: ($rc == "0" and ($power | ascii_downcase | (. == "screen off" or (test("standby|suspend|off$") | not)))),
+        screen_off: ($rc == "0" and ($power | ascii_downcase) == "screen off"),
         volume: ($tvvol | num), muted: ($tvmuted == "1"),
         sleep_at: ($sleep[$id].sleep_at // null), sleep_in: ($sleep[$id].sleep_in // null),
         # What plays and where (an Android TV with network debugging); null otherwise
@@ -922,12 +961,18 @@ main() {
     discover) cmd_discover "$@" ;;
     tvs|speakers|scenes) list_setup "$cmd" "$@" ;;
     use)      [[ $# -eq 1 ]] || die "usage: beam use <tv>   (see: beam tvs)"
-              echo "commands now go to $("${SETTINGS[@]}" use "$1")" ;;
+              # a name that's not there, or the start of several: tvcommon.py says which
+              # TVs there are (or which match) and exits 2, as -t does
+              local name
+              name="$("${SETTINGS[@]}" use "$1")" || exit
+              echo "commands now go to $name" ;;
     link)     [[ $# -eq 1 ]] || die "usage: beam link <speaker|none>   (see: beam speakers)"
               [[ -n $BEAM_TV ]] || die "no TV set up yet; run: beam setup"
               "${SETTINGS[@]}" link "$BEAM_TV" "$1" ;;
     forget)   [[ $# -eq 1 ]] || die "usage: beam forget <tv>"
-              echo "forgot $("${SETTINGS[@]}" forget "$1")" ;;
+              local name
+              name="$("${SETTINGS[@]}" forget "$1")" || exit
+              echo "forgot $name" ;;
     status)  [[ ${1:-} == --json ]] && { status_json; return; }
              "$TV" status || true
              "$PYTHON" -B "$SHARE/sleep.py" status | sed -n "s/^$BEAM_TV turns off in /sleep:   off in /p" || true
@@ -970,6 +1015,7 @@ main() {
     mute)    if [[ -z $SONOS ]]; then "$TV" mute; return; fi; require_speaker; speaker mute on ;;
     pipe|remote|app|close|input|key|notify) "$TV" "$cmd" "$@" ;;
     unmute)  if [[ -z $SONOS ]]; then "$TV" unmute; return; fi; require_speaker; speaker mute off ;;
+    pipe|remote) "$TV" "$cmd" "$@" ;;
     cast)    cast_cmd "$@" ;;
     seek)    [[ $# -eq 1 ]] || die "usage: beam seek <secs|H:MM:SS>"
              cast seek "$1" ;;

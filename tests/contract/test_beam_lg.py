@@ -24,6 +24,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -238,7 +239,7 @@ class Status(BeamTestCase):
         name = tvapps.screen_name(LIVETV)
         want = {"tv": {"id": "living", "backend": "lg", "reachable": True, "power": "Active", "app": LIVETV,
                        "name": "", "app_name": name["name"], "app_builtin": name["builtin"], "on": True,
-                       "volume": 12, "muted": False, "sleep_at": None, "sleep_in": None, "playing": None},
+                       "screen_off": False, "volume": 12, "muted": False, "sleep_at": None, "sleep_in": None, "playing": None},
                 "speaker": no_speaker(), "screen": {}, "setup": {"configured": True},
                 "tvs": [{"id": "living", "kind": "lg", "host": self.sim.host, "speaker": "", "sonos": "",
                          "current": True, "sleep_at": None, "sleep_in": None}],
@@ -252,6 +253,11 @@ class Status(BeamTestCase):
     def test_json_in_standby_isnt_on(self):
         self.sim.set(power="Active Standby", muted=True)
         self.ok("status", "--json", out=jq(self.json(power="Active Standby", on=False, muted=True)))
+
+    def test_json_in_screen_off_is_on(self):
+        # The panel is dark but the sound plays (#131): on, and screen_off says why it's dark
+        self.sim.set(power="Screen Off")
+        self.ok("status", "--json", out=jq(self.json(power="Screen Off", on=True, screen_off=True)))
 
     def test_json_with_the_tv_off(self):
         self.sim.set(power="off")
@@ -364,6 +370,65 @@ class Power(BeamTestCase):
         self.ok("on", out=WAKE)
         self.ok("tv", "on", out=WAKE)
 
+    # After the wake packet (BEAM_TEST_NO_WOL: made, not sent), beam tv on asks a TV that
+    # answers whether its screen is off, and turns it on (#131)
+    NO_WOL = {"BEAM_TEST_NO_WOL": "1"}
+
+    def on(self, *args, out=WAKE, err=b"", env=None):
+        self.home.tvs(("living", f"lg {self.sim.host} mac={MAC}"))
+        start = time.monotonic()
+        self.ok(*args, out=out, err=err, env=self.NO_WOL if env is None else env)
+        return time.monotonic() - start
+
+    def test_on_turns_the_screen_on_in_screen_off(self):
+        for args in (("on",), ("tv", "on")):
+            with self.subTest(args=args):
+                self.sim.set(power="Screen Off")
+                # The screen comes on, and no wake packet goes (nor its hint)
+                self.on(*args, out=b"the screen was off: turned it on\n")
+                self.assertEqual(self.sim.state()["power"], "Active")
+
+    def test_on_leaves_standby_alone(self):
+        self.sim.set(power="Active Standby")
+        self.on("tv", "on")
+        self.assertEqual(self.sim.state()["power"], "Active Standby")
+
+    def test_on_without_a_saved_key_asks_nothing(self):
+        self.sim.set(power="Screen Off")
+        self.addCleanup(self.beam, "vol")   # pairs again, for the tests after this one
+        self.home.key.unlink(missing_ok=True)
+        before = self.sim.state()["registrations"]
+        self.on("tv", "on")
+        self.assertEqual((self.sim.state()["registrations"], self.sim.state()["power"]), (before, "Screen Off"))
+
+    def test_on_with_a_key_not_used_for_a_week_asks_nothing(self):
+        self.sim.set(power="Screen Off")
+        week_ago = time.time() - 8 * 24 * 3600
+        os.utime(self.home.key, (week_ago, week_ago))
+        self.addCleanup(os.utime, self.home.key, None)
+        before = self.sim.state()["registrations"]
+        self.on("tv", "on")
+        self.assertEqual((self.sim.state()["registrations"], self.sim.state()["power"]), (before, "Screen Off"))
+
+    def test_on_with_a_key_the_tv_forgot_hangs_up(self):
+        # The TV shows its prompt for an unknown key; beam hangs up at once, keeps its key
+        self.sim.set(power="Screen Off", forget=True)
+        self.addCleanup(self.beam, "vol")   # pairs again, for the tests after this one
+        key = self.home.key.read_bytes()
+        prompts = self.sim.state()["prompts"]
+        self.assertLess(self.on("tv", "on"), 4)
+        self.assertEqual((self.sim.state()["prompts"], self.home.key.read_bytes()), (prompts + 1, key))
+        self.assertEqual(self.sim.state()["power"], "Screen Off")
+
+    def test_on_doesnt_wait_long_for_a_tv_that_wont_connect(self):
+        self.sim.set(power="Screen Off", stall_handshakes=4)
+        self.assertLess(self.on("tv", "on"), 4.5)   # 2 s to connect, and a moment to start
+
+    def test_on_doesnt_wait_long_for_a_tv_that_wont_say(self):
+        self.sim.set(power="Screen Off", unanswered=["ssap://com.webos.service.tvpower/power/getPowerState"])
+        self.assertLess(self.on("tv", "on"), 9)     # 6 s in all, and a bounded hang-up
+        self.assertEqual(self.sim.state()["power"], "Screen Off")
+
 
 class Sound(BeamTestCase):
     def test_volume(self):
@@ -412,6 +477,119 @@ class Sound(BeamTestCase):
         self.fails("unmute", err=b"lgtv: unmute failed: 401 insufficient permissions\n")
         self.sim.set(power="off")
         self.fails("mute", err=unreachable(self.sim.host))
+
+    def slow_mute(self, delay):
+        """A TV that answers setMute at once but takes the change later (#132)."""
+        self.sim.set(mute_delay=delay)
+        self.addCleanup(self.sim.set, mute_delay=0)
+
+    def test_unmute_straight_after_mute_ends_unmuted(self):
+        # The mute lands late: an unmute sent as soon as the TV answered it would land first
+        self.slow_mute({"on": 0.8, "off": 0.05})
+        self.ok("mute")
+        self.ok("unmute")
+        time.sleep(1)   # anything still on its way has landed
+        self.assertFalse(self.sim.state()["muted"])
+        self.ok("status", out=STATUS)
+
+    def test_status_straight_after_unmute(self):
+        self.sim.set(muted=True)
+        self.slow_mute(0.5)
+        self.ok("unmute")
+        self.ok("status", out=STATUS)
+        self.ok("mute")
+        self.ok("status", out=STATUS.replace(b"12 ", b"12 (muted)"))
+
+    def test_a_slow_mute_isnt_asked_twice(self):
+        # A second setMute sent while the first was on its way would land after the
+        # unmute that follows, and leave the TV muted
+        self.slow_mute({"on": 2.0, "off": 0.05})
+        self.ok("mute")
+        self.ok("unmute")
+        time.sleep(3)
+        self.assertFalse(self.sim.state()["muted"])
+
+    def popen(self, *args, **kw):
+        env = {**self.home.env, **({"BEAM_NO_CORE": "1"} if harness.IMPL == "python" else {})}
+        return subprocess.Popen([str(self.home.beam_path), *args], env=env, cwd=self.home.root,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw)
+
+    def test_mute_waits_its_turn(self):
+        # Another mute or unmute for this TV holds lg-<host>.lock: this one waits for it
+        self.home.state.mkdir(parents=True, exist_ok=True)
+        with open(self.home.state / f"lg-{self.sim.host}.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            p = self.popen("mute")
+            time.sleep(1.5)
+            self.assertIsNone(p.poll(), "beam mute didn't wait for the lock")
+            self.assertFalse(self.sim.state()["muted"])
+        out, err = p.communicate(timeout=60)
+        self.assertEqual((p.returncode, out, err), (0, b"", b""))
+        self.assertTrue(self.sim.state()["muted"])
+
+    def test_the_last_one_asked_wins(self):
+        # Waiting for the lock, they'd take their turns in any order; the last one asked
+        # decides what the TV ends with
+        lock_file = self.home.state / f"lg-{self.sim.host}.lock"
+        self.home.state.mkdir(parents=True, exist_ok=True)
+        for cmds in (("mute", "unmute", "mute"), ("unmute", "mute", "unmute")) * 3:
+            with self.subTest(cmds=cmds):
+                self.sim.set(muted=cmds[-1] == "unmute")
+                with open(lock_file, "a") as lock:
+                    fcntl.flock(lock, fcntl.LOCK_EX)
+                    procs = []
+                    for cmd in cmds:
+                        procs.append(self.popen(cmd))
+                        time.sleep(0.3)
+                for p in procs:
+                    out, err = p.communicate(timeout=60)
+                    self.assertEqual((p.returncode, out, err), (0, b"", b""))
+                self.assertEqual(self.sim.state()["muted"], cmds[-1] == "mute")
+
+    def test_a_later_request_killed_while_it_waits_doesnt_count(self):
+        # mute waits; unmute asks after it, then is stopped (Ctrl-C, a timeout) before its
+        # turn: the mute still happens
+        self.home.state.mkdir(parents=True, exist_ok=True)
+        with open(self.home.state / f"lg-{self.sim.host}.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            a = self.popen("mute")
+            time.sleep(0.5)
+            b = self.popen("unmute", start_new_session=True)
+            time.sleep(1)
+            os.killpg(b.pid, signal.SIGINT)
+            b.communicate(timeout=30)
+            time.sleep(0.3)
+        out, err = a.communicate(timeout=60)
+        self.assertEqual((a.returncode, out, err), (0, b"", b""))
+        self.assertTrue(self.sim.state()["muted"])
+
+    def test_mute_and_unmute_at_once(self):
+        self.slow_mute(0.3)
+        procs = [self.popen(cmd) for cmd in ("mute", "unmute", "mute", "unmute")]
+        for p in procs:
+            out, err = p.communicate(timeout=60)
+            self.assertEqual((p.returncode, out, err), (0, b"", b""))
+        # Whichever asked last (the file says which) decided, and nothing is on its way
+        last = (self.home.state / f"lg-{self.sim.host}.want").read_text().split()[-1]
+        self.assertEqual(self.sim.state()["muted"], last == "mute")
+        self.ok("status", out=STATUS.replace(b"12 ", b"12 (muted)") if last == "mute" else STATUS)
+
+    def test_a_tv_that_never_says_it_took_it(self):
+        self.slow_mute(10)
+        start = time.monotonic()
+        self.ok("mute", err=b"lgtv: mute sent; the TV hasn't confirmed it yet\n")
+        self.assertLess(time.monotonic() - start, 6)
+
+    def test_a_tv_that_wont_say_the_volume(self):
+        self.sim.set(unanswered=["ssap://audio/getVolume"])
+        start = time.monotonic()
+        self.ok("unmute", err=b"lgtv: unmute sent; the TV hasn't confirmed it yet\n")
+        self.ok("mute", err=b"lgtv: mute sent; the TV hasn't confirmed it yet\n")
+        self.assertTrue(self.sim.state()["muted"])
+        self.assertLess(time.monotonic() - start, 9)
+        self.sim.set(unanswered=[], errors={"ssap://audio/getVolume": "401 insufficient permissions"})
+        self.ok("unmute", err=b"lgtv: unmute sent; the TV hasn't confirmed it yet\n")
+        self.assertFalse(self.sim.state()["muted"])
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"),
@@ -492,6 +670,21 @@ class WhichTV(BeamTestCase):
     def test_a_tv_thats_not_set_up(self):
         self.fails("-t", "kitchen", "vol", code=2,
                    err=b"beam: no TV called 'kitchen' (known: living, bedroom)\n")
+
+    def test_beam_use_refuses_a_tv_thats_not_set_up(self):
+        # as -t does: the TVs there are, exit 2, and the current TV stays
+        self.fails("use", "kitchen", code=2, err=b"beam: no TV called 'kitchen' (known: living, bedroom)\n")
+        self.home.tvs(("living", f"lg {self.sim.host}"), ("bedroom", f"lg {self.sim2.host}"), ("bed2", "lg 127.0.0.9"))
+        self.fails("use", "be", code=2, err=b"beam: no TV called 'be' (several match: bedroom, bed2)\n")
+        self.ok("vol", "27")
+        self.assertEqual(self.vols(), [27, 12])
+
+    def test_beam_use_puts_right_a_current_tv_thats_gone(self):
+        self.home.tvs(("living", f"lg {self.sim.host}"), ("bedroom", f"lg {self.sim2.host}"), current="attic")
+        self.fails("vol", "28", code=2, err=b"beam: no TV called 'attic' (known: living, bedroom)\n")
+        self.ok("use", "bedroom", out=b"commands now go to bedroom\n")
+        self.ok("vol", "28")
+        self.assertEqual(self.vols(), [12, 28])
 
 
 class HandedBack(BeamTestCase):

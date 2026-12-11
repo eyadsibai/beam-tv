@@ -6,6 +6,8 @@ The bar widget and its remote and caster windows on Omarchy, and the menu-bar ap
 
 On [Omarchy](https://omarchy.org) (4.6 or newer), the `eyad.beam` plugin puts the TV on the bar: a widget with its panel, a floating **remote** (touchpad, buttons, [your favourite apps](using-beam.md#app-buttons-your-favourites), live typing, YouTube search, scenes, a TV screenshot and live view) and a **caster** (your video library or a Jellyfin or Plex one, links, the queue, resume), plus a **TV** submenu in the Omarchy menu.
 
+A link pasted into any box of the remote or the caster plays: a YouTube video opens in the TV's YouTube app (a TV that only takes casting gets it cast), any other link is cast, and a YouTube link with no video in it (a playlist, a channel, YouTube's home page, or a link cut short) says why. A start time in the link (`t=1m30s`) is kept on LG and Android TV. A link is never searched for or typed on the TV. The Mac app and `beam web` do the same.
+
 <p align="center">
   <img src="../assets/omarchy-panel.png" width="300" alt="Beam's panel on the Omarchy bar: the TV is on with Netflix, a switcher for two TVs, the Sonos volume, the TV as a wireless screen, and the way into the remote">
   <img src="../assets/omarchy-panel-ar.png" width="300" alt="The same panel in Arabic, laid out right to left">
@@ -13,17 +15,26 @@ On [Omarchy](https://omarchy.org) (4.6 or newer), the `eyad.beam` plugin puts th
   <sub>The panel, in English and in Arabic</sub>
 </p>
 
-After `install.sh`, which copied the plugin in, put the widget on the bar once:
+### Install order
+
+Beam (the `beam` command) and the widget install separately, in either order:
+
+- **Beam first** (from the AUR, say: `yay -S beam-tv-bin`): `beam setup` sets up your TV and then, on Omarchy, offers to put the widget on the bar. It asks first, and changes nothing on the bar without a yes; with no terminal to ask in, it doesn't ask or change anything.
+- **The widget first:** add it from its own repo (below). Until `beam` is on the `PATH`, its panel shows **Install Beam**, which opens a terminal running the install: `yay -S --needed beam-tv-bin` (or `paru -S --needed beam-tv-bin`) on Arch and Omarchy, else `nix profile install github:eyadsibai/beam-tv` or `brew install eyadsibai/tap/beam-tv` when you have Nix or Homebrew, else a pointer to the [install steps](../README.md#install). While `beam` is missing, the widget looks for it on the `PATH` (every 20 seconds for 10 minutes after **Install Beam**, else every 2 minutes); once it's there, the panel offers **Set up your TV**.
+
+The widget from its own repo; `omarchy plugin update eyad.beam` keeps it current:
+
+```sh
+omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable
+```
+
+After `install.sh`, which copied the plugin in, put the widget on the bar once instead:
 
 ```sh
 omarchy plugin enable eyad.beam
 ```
 
-Already have the commands (from the AUR package, say) and only want the widget? Install it from its own repo; `omarchy plugin update eyad.beam` keeps it current:
-
-```sh
-omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable
-```
+The widget is a single icon, so it fits a vertical bar (at the left or right) as well as one at the top or bottom.
 
 While a [sleep timer](using-beam.md#a-sleep-timer) runs (`beam tv off --in 45m`), the panel says when the TV turns off, *Off in 32 min*, with a button to cancel it, and the widget's tooltip says so too.
 
@@ -52,6 +63,7 @@ Anything the widget does can be bound the same way, with `omarchy-shell eyad.bea
 | `toggleScreen` / `mirrorScreen` / `extendScreen` / `toggleHeadless` | The TV as a wireless screen |
 | `scene <name>` | Run a scene |
 | `setup` | Run `beam setup` in a terminal |
+| `install` | Install Beam in a terminal (for the widget added first) |
 | `status` / `refresh` | Print the summary / ask the TV again |
 
 The **TV** submenu in the Omarchy menu (Super+Space) has the remote, casting, power, the wireless screen, setup and, when they apply, LG Developer Mode and the firewall. `beam menu install` / `beam menu remove` add or take it away (it lives in `~/.config/omarchy/extensions/omarchy-menu.jsonc`, between marker comments).

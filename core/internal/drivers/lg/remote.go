@@ -35,9 +35,18 @@ const mouseStep, mouseFast = 30, 120
 
 var mouseDirs = map[byte][2]int{'A': {0, -1}, 'B': {0, 1}, 'C': {1, 0}, 'D': {-1, 0}}
 
-// escWait is how long an Escape at the end of what was read waits for the rest of a
-// sequence (an arrow's, split over two reads) before it counts as the Escape key.
-const escWait = 50 * time.Millisecond
+// escWait is how long an Escape at the end of what was read waits for what may follow it
+// (an arrow's sequence split over two reads, over SSH say) before it counts as the Escape
+// key. Once ESC [ or ESC O has come, the sequence is waited for up to seqWait, then dropped.
+const escWait, seqWait = 150 * time.Millisecond, time.Second
+
+// waitFor is how long to wait for the rest of what's left over from a read.
+func waitFor(rest []byte) time.Duration {
+	if len(rest) > 1 && rest[0] == 0x1b && (rest[1] == '[' || rest[1] == 'O') {
+		return seqWait
+	}
+	return escWait
+}
 
 var errNoTerminal = errors.New("remote needs a terminal")
 
@@ -55,9 +64,11 @@ func isPrintable(s string) bool {
 }
 
 // nextKey takes one key off the front of b (which isn't empty): an escape sequence
-// (ESC [ ... final, or ESC O x), a lone Escape, or one character; key is "" for a byte
-// that isn't UTF-8, which is dropped. n is how many bytes it took, 0 when b ends in what
-// may be the start of a longer key and more input may come.
+// (ESC [ ... final, or ESC O x), Escape and the character after it (Alt+key: a key
+// nothing here knows, so it does nothing), a lone Escape, or one character; key is ""
+// for bytes that are dropped (not UTF-8, or a sequence never finished). n is how many
+// bytes it took, 0 when b ends in what may be the start of a longer key and more input
+// may come.
 func nextKey(b []byte, more bool) (key string, n int) {
 	if b[0] == 0x1b {
 		if len(b) == 1 {
@@ -75,7 +86,7 @@ func nextKey(b []byte, more bool) (key string, n int) {
 				case c >= 0x40 && c <= 0x7e:
 					return string(b[:i+1]), i + 1
 				}
-				return "\x1b", 1 // not a sequence after all: Escape, then what follows
+				return "", i // not a sequence after all: dropped, up to what broke it
 			}
 		case 'O':
 			if len(b) > 2 {
@@ -85,13 +96,24 @@ func nextKey(b []byte, more bool) (key string, n int) {
 				}
 				return k, 3
 			}
-		default:
+		case 0x1b: // Escape, then another key that starts with one
 			return "\x1b", 1
+		default:
+			if b[1] < 0x20 || b[1] == 0x7f { // Escape, then a control key (Ctrl-C, Enter, Tab, Backspace): never swallowed
+				return "\x1b", 1
+			}
+			// Alt+key: Escape and a key that came with it in the same read
+			// (keyReader keeps an Escape left alone at a read's end apart from the next read)
+			_, size := utf8.DecodeRune(b[1:])
+			if !utf8.FullRune(b[1:]) && more {
+				return "", 0
+			}
+			return string(b[:1+size]), 1 + size
 		}
 		if more {
 			return "", 0
 		}
-		return "\x1b", 1
+		return "", len(b) // a sequence that never finished: dropped
 	}
 	r, size := utf8.DecodeRune(b)
 	if r == utf8.RuneError && size <= 1 {
@@ -117,6 +139,38 @@ func splitKeys(b []byte, more bool) (keys []string, rest []byte) {
 		b = b[n:]
 	}
 	return keys, b
+}
+
+// keyReader turns the terminal's reads into keys, keeping what a read cut off for the
+// next one: Escape and a key are one (Alt+key) only when they came in one read; an
+// Escape left alone at the end of a read is the Escape key, unless the next read goes on
+// with a sequence ([ or O).
+type keyReader struct{ pending []byte }
+
+// read is the keys in what was just read (with what was left from before).
+func (k *keyReader) read(b []byte) []string {
+	var keys []string
+	if len(k.pending) == 1 && k.pending[0] == 0x1b && len(b) > 0 && b[0] != '[' && b[0] != 'O' {
+		keys, k.pending = []string{"\x1b"}, k.pending[:0]
+	}
+	return append(keys, k.split(append(k.pending, b...), true)...)
+}
+
+// expire is the keys in what was left, now that its wait is over (wait) and no more came.
+func (k *keyReader) expire() []string { return k.split(k.pending, false) }
+
+func (k *keyReader) split(b []byte, more bool) []string {
+	keys, rest := splitKeys(b, more)
+	k.pending = append(k.pending[:0:0], rest...)
+	return keys
+}
+
+// wait is how long to wait for the rest of what's left, 0 when nothing is.
+func (k *keyReader) wait() time.Duration {
+	if len(k.pending) == 0 {
+		return 0
+	}
+	return waitFor(k.pending)
 }
 
 // mouseMove is how far a key moves the pointer in mouse mode: a direction and a step.
@@ -315,11 +369,24 @@ func runRemote(ctx context.Context, tv *TV, term *os.File, out io.Writer) error 
 		return errNoTerminal
 	}
 	fmt.Fprintln(out, remoteHelp)
-	sock, err := tv.buttons()
+	sock, err := tv.buttonsCtx(ctx)
 	if err != nil {
 		return err
 	}
 	defer closeSock(sock)
+	// Ctrl-C ends a press that waits on a TV that has stopped reading: the sockets are
+	// aborted, so the write fails at once rather than at its deadline. Not after a
+	// normal end, though: the TV's connection is still the caller's then.
+	ended := make(chan struct{})
+	defer close(ended)
+	go func() {
+		select {
+		case <-ctx.Done():
+			sock.Abort()
+			tv.ws.Abort()
+		case <-ended:
+		}
+	}()
 	r := &remote{tv: tv, sock: sock, out: out}
 	// Follow the TV's keyboard: typing mode switches on when it opens, off when it closes
 	if err := tv.subscribe("kbd", "ssap://com.webos.service.ime/registerRemoteKeyboard"); err != nil {
@@ -332,13 +399,18 @@ func runRemote(ctx context.Context, tv *TV, term *os.File, out io.Writer) error 
 	}
 	stop := make(chan struct{})
 	input, reading := termKeys(fd, stop)
+	watching := make(chan struct{})
 	defer func() {
 		close(stop)
-		<-reading
+		<-reading  // nothing typed from here on is read by the remote
+		<-watching // nor is a mode line shown
+		r.mu.Lock()
+		defer r.mu.Unlock()
 		setTermios(uintptr(fd), old)
 		fmt.Fprintln(out)
 	}()
 	go func() {
+		defer close(watching)
 		for {
 			select {
 			case msg := <-tv.events:
@@ -364,31 +436,33 @@ func runRemote(ctx context.Context, tv *TV, term *os.File, out io.Writer) error 
 	r.mu.Lock()
 	r.modeLine()
 	r.mu.Unlock()
-	var pending []byte
+	var kr keyReader
 	var wait <-chan time.Time
 	for {
-		more := true
+		var keys []string
 		select {
 		case b, ok := <-input:
 			if !ok {
 				return nil // the terminal's input ended
 			}
-			pending = append(pending, b...)
+			keys = kr.read(b)
 		case <-wait:
-			more = false
+			keys = kr.expire()
 		case <-tv.done:
 			return tv.gone()
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-		keys, rest := splitKeys(pending, more)
-		pending, wait = append(pending[:0:0], rest...), nil
-		if len(pending) > 0 {
-			wait = time.After(escWait)
+		wait = nil
+		if d := kr.wait(); d > 0 {
+			wait = time.After(d)
 		}
 		r.mu.Lock()
 		quit, err := r.keys(keys)
 		r.mu.Unlock()
+		if ctx.Err() != nil {
+			return ctx.Err() // the press failed because the sockets were aborted
+		}
 		if err != nil {
 			return errLost{err}
 		}

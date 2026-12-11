@@ -15,6 +15,11 @@
   cast restart                    play the current video from the start
   cast remove <n> | move <n> <m> | clear
   cast stop                       stop the TV, keep the queue
+  cast play <file|url> --to A,B   a broadcast: one video on several TVs at once, of any make;
+  cast play <file|url> --all      --all plays it on every TV set up. pause, resume, toggle, seek
+                                  and stop then go to all of them, and status lists each TV
+  cast resync                     in a broadcast: seek every TV to where the leader is (the first
+                                  TV named, or the config's first, that is playing)
   cast status [--json]            what's playing
   cast watch                      the state as JSON, one line per change (for the window)
   cast videos                     local videos with saved positions, as JSON
@@ -261,6 +266,10 @@ def remember_position(src, pos, dur):
 def run(cmd, timeout=60, env=None, input=None):
     return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False, env=env,
                           input=input, stdin=None if input is not None else subprocess.DEVNULL)
+
+
+class Halted(Exception):
+    """A broadcast was stopped: a TV still getting ready doesn't play it."""
 
 
 class Superseded(Exception):
@@ -636,23 +645,14 @@ def resolve_link(url):
 def youtube_video(src):
     """The YouTube video id in a link, or None for any other link."""
     try:
-        return tvcommon.parse_youtube_id(src) if re.search(r"(?i)^https?://([\w-]+\.)*(youtube\.com|youtu\.be)/", src) \
-            else None
+        return tvcommon.parse_youtube_id(src.strip()) if tvcommon.link_kind(src) == "youtube" else None
     except ValueError:
         return None
 
 
 def link_start(src):
     """Where a YouTube link says to start, in seconds (t=90, t=1m30s, start=90), or 0."""
-    if not re.search(r"(?i)^https?://([\w-]+\.)*(youtube\.com|youtu\.be)/", src):
-        return 0
-    q = urllib.parse.parse_qs(urllib.parse.urlsplit(src).query)
-    t = ((q.get("t") or q.get("start") or [""])[0]).strip().lower()
-    m = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?", t)
-    if not t or not m:
-        return 0
-    h, mins, secs = (int(g or 0) for g in m.groups())
-    return h * 3600 + mins * 60 + secs
+    return tvcommon.youtube_start(src)
 
 
 def youtube_title(video_id):
@@ -799,6 +799,11 @@ class Media:
         # key -> what ffmpeg on this machine reads at /relay/<key>/: a link's address and the
         # headers to send, so neither is ever on ffmpeg's command line (see Relay)
         self.relays = {}
+        self.shared = {}          # token -> a broadcast's media (Group.plan), for every TV in it
+
+    def shared_entry(self, token):
+        with self.lock:
+            return self.shared.get(token)
 
     def relay_url(self, url, headers):
         """A loopback address ffmpeg reads `url` from; this process fetches it, with `headers`."""
@@ -809,9 +814,14 @@ class Media:
                 self.relays.pop(next(iter(self.relays)))
         return f"http://127.0.0.1:{PORT}/relay/{key}/v{Relay.ext(url)}"
 
-    def kill_streams(self):
+    def kill_streams(self, tokens=None):
+        """End the conversions serving TVs: all of them, or those for `tokens` only."""
         with self.lock:
-            procs, self.procs = self.procs, []
+            if tokens is None:
+                procs, self.procs = self.procs, []
+            else:
+                procs = [p for p in self.procs if getattr(p, "beam_token", None) in tokens]
+                self.procs = [p for p in self.procs if p not in procs]
         for p in procs:
             if p.poll() is None:
                 p.kill()
@@ -1020,12 +1030,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # Listening on all interfaces (the LAN address can change while the daemon runs),
         # so only the TV we're casting to, and this machine, may fetch anything.
         allowed = {"127.0.0.1", "::1"} | ({PLAYER.host, *PLAYER.host_ips} if PLAYER and PLAYER.host else set())
+        group = getattr(PLAYER, "group", None)
+        if isinstance(group, Group):  # ... and in a broadcast, every TV in it
+            allowed |= group.ips()
         if self.client_address[0] not in allowed:
             self.send_error(403)
             return
         if self.path.startswith("/relay/"):
             return self.serve_relay(body)
         token, file_path, stream_cfg, subs_path = MEDIA.snapshot()
+        parts = urllib.parse.urlsplit(self.path).path.strip("/").split("/")
+        shared = MEDIA.shared_entry(parts[1]) if len(parts) > 1 else None
+        if shared:  # a broadcast's: the same file, stream and subtitles for every TV in it
+            token, file_path, stream_cfg, subs_path = shared["token"], shared["file"], shared["stream"], shared["subs"]
         kind, q = self.route(token)
         if kind == "file" and file_path:
             mime = MEDIA_MIME.get(os.path.splitext(file_path)[1].lower(), "video/mp4")
@@ -1043,6 +1060,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return tvcommon.serve_bytes(self, srt_to_vtt(data), "text/vtt", body=body,
                                             headers={"Access-Control-Allow-Origin": "*"})
             return tvcommon.serve_bytes(self, data, "text/srt", body=body)
+        if kind == "stream" and stream_cfg and shared and shared["shared"]:
+            return self.serve_shared(shared, body, token, subs_path)
         if kind == "stream" and stream_cfg:
             return self.serve_stream(float((q.get("t") or ["0"])[0]), body, token, stream_cfg, subs_path)
         self.send_error(404)
@@ -1120,6 +1139,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if subs_path:
             self.send_header("CaptionInfo.sec", subs_url(f"http://{self.headers.get('Host')}", token, "srt", offset))
 
+    def serve_shared(self, entry, body, token, subs_path):
+        """A broadcast's converted stream: one ffmpeg for every TV that plays this format (see
+        SharedStream). A TV that asks after its start is gone gets a conversion of its own."""
+        ss = entry["shared"]
+        rid = ss.attach(self.client_address[0]) if body else None
+        if body and rid is None and ss.killed:  # stopped, or a seek replaced it: nothing to start again
+            return self.send_error(410)
+        if body and rid is None:
+            log("a TV asked for the broadcast's stream after its start had gone; it gets one of its own")
+            return self.serve_stream(ss.offset, body, token, entry["stream"], subs_path)
+        try:
+            self.send_response(200)
+            self.common_headers(entry["stream"].get("mime") or STREAM_MIME, "00", token, subs_path, ss.offset)
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            if body and ss.read(rid, self.wfile):
+                with ss.cond:
+                    ss.finished.add(self.client_address[0])
+        except OSError:
+            pass
+        finally:
+            if rid is not None:
+                ss.detach(rid)
+
     def serve_stream(self, offset, body, token, stream_cfg, subs_path):
         self.send_response(200)
         self.common_headers(stream_cfg.get("mime") or STREAM_MIME, "00", token, subs_path, offset)
@@ -1136,6 +1180,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             )
             with MEDIA.lock:
+                p.beam_token = token  # (a broadcast ends a late TV's own by its token: kill_streams)
                 MEDIA.procs.append(p)
             # Drain stderr continuously so a chatty ffmpeg never deadlocks on a full 64 KB pipe.
             last_err = [""]
@@ -1213,6 +1258,7 @@ class Player:
         self.via = "dlna"         # how videos reach the TV: dlna, or chromecast (Google Cast)
         self.ctrl = None          # the TV's player: a DLNA control URL, or a CastLink
         self.cast_status = {}     # a Cast device's last status
+        self.group = None         # a broadcast (Group): one video on several TVs, instead of the queue
         self.app_video = None     # in mode "app": the YouTube video its YouTube app plays
         self.sent_uhd = False     # the video went to a Cast device as it is, bigger than 1920x1080
         self.my_ip = None
@@ -1241,6 +1287,8 @@ class Player:
     # ----- state out -----
 
     def snapshot(self):
+        if self.group:
+            return self.group.snapshot()
         with self.lock:
             cur = self.items[self.index] if 0 <= self.index < len(self.items) else None
             return {
@@ -1293,6 +1341,8 @@ class Player:
     # ----- commands (run on the player thread) -----
 
     def do(self, cmd, args, opts):
+        if self.group_do(cmd, args, opts):
+            return
         # What starts playing goes to the TV the command means. Stepping through a queue that's
         # already going (next from the bar or the media keys, which mean the current TV) keeps it
         # on its own TV.
@@ -1382,6 +1432,59 @@ class Player:
             os._exit(0)
         else:
             raise ValueError(f"unknown command {cmd!r}")
+
+    # ----- a broadcast: one video on several TVs (Group) -----
+
+    def group_do(self, cmd, args, opts):
+        """A broadcast's commands: True when done here, False for the queue's player to do."""
+        if cmd in ("play", "add") and opts.get("group"):
+            self.start_group(args, opts)
+            return True
+        g = self.group
+        if cmd == "resync":
+            if not g:
+                raise ValueError("nothing is being broadcast; start with: cast play <file|link> --to A,B (or --all)")
+            g.resync()
+            return True
+        if not g:
+            return False
+        if cmd in ("play", "add", "clear", "quit"):  # the queue's player takes over (or the service ends)
+            self.end_group()
+            return False
+        if cmd == "pause":
+            g.pause()
+        elif cmd == "resume" or cmd == "toggle" and g.overall()[0] != "playing":
+            if g.intent != "stopped" and g.overall()[0] in ("paused", "starting", "preparing"):
+                g.resume()
+            else:  # stopped, finished or failed: again, from where it was
+                self.start_group([g.item["src"]], g.opts)
+        elif cmd == "toggle":
+            g.pause()
+        elif cmd == "seek":
+            g.seek(args[0])
+        elif cmd == "stop":
+            g.stop()
+        elif cmd == "restart":
+            forget_position(g.item["src"])
+            self.start_group([g.item["src"]], {**g.opts, "from_start": True})
+        else:
+            raise ValueError("a broadcast plays one video; play something on one TV to use the queue")
+        return True
+
+    def start_group(self, args, opts):
+        if len(args) != 1:
+            raise ValueError("a broadcast plays one video at a time")
+        self.save_position()
+        self.halt()
+        self.end_group()
+        self.group = Group(self.make_item(args[0], opts), opts)
+        self.set_state("preparing", "Getting ready…")
+        self.group.start()
+
+    def end_group(self):
+        g, self.group = self.group, None
+        if g:
+            g.end()
 
     def make_item(self, src, opts):
         if is_library(src):
@@ -1849,6 +1952,11 @@ class Player:
     # ----- following the TV -----
 
     def poll(self):
+        if self.group:  # each TV in a broadcast is followed by a thread of its own
+            state, message = self.group.tick()
+            if (state, message) != (self.state, self.message):
+                self.set_state(state, message)
+            return
         if self.state not in ("starting", "playing", "paused") or not self.ctrl:
             return
         now = time.time()
@@ -1983,6 +2091,878 @@ class Player:
                         b[1]["error"] = str(e)
                         b[1]["done"].set()
             self.broadcast()
+
+
+# ---------- a broadcast: one video on several TVs at once ----------
+
+BROADCAST_WINDOW = 64 << 20  # bytes of a shared stream held for the TV that reads it slowest
+BROADCAST_JOIN = 30          # seconds a shared stream keeps its start, for TVs still to fetch it
+BROADCAST_STUCK = 20         # seconds a TV may stop reading while the others wait, before it's let go
+BROADCAST_WAIT = 15          # seconds a group command waits for every TV to take it
+WAKE_KINDS = ("lg", "samsung", "androidtv")  # what `beam tv on` wakes (a DLNA TV or Chromecast can't be)
+YOUTUBE_APP_KINDS = ("lg", "samsung")         # TVs whose own YouTube app `beam tv youtube` opens
+TARGET_ACTIVE = ("starting", "playing", "paused")
+
+
+class SharedStream:
+    """One ffmpeg for every TV in a broadcast that plays the same format. What it makes stays in
+    memory for each TV to read at its own pace: all of it from the start for BROADCAST_JOIN
+    seconds (TVs come a little apart, and some fetch the start twice), then only what the slowest
+    TV still has to read. ffmpeg waits while BROADCAST_WINDOW bytes are held, so a paused group
+    holds it too, and a TV that stops reading while the others wait is let go after BROADCAST_STUCK
+    seconds. So a file that needs converting is converted once, however many TVs play it."""
+
+    def __init__(self, cfg, offset, expect=()):
+        self.cfg, self.offset = cfg, offset
+        self.expect = set(expect)    # the addresses of the TVs that will fetch it
+        self.cond = threading.Condition()
+        self.buf, self.base = bytearray(), 0   # buf holds bytes base .. base + len(buf) of the stream
+        self.readers = {}            # id -> [where it has read to, when it last read]
+        self.came = set()            # the addresses that have fetched it
+        self.started = None          # when ffmpeg started (time.monotonic())
+        self.done = self.killed = False
+        self.ok = False              # ffmpeg ran to the end (exit 0): a TV that read it all has finished
+        self.finished = set()        # the addresses of the TVs that read it to the end
+        self.paused = False          # the group is paused: a TV not reading isn't stuck
+        self.proc = None
+        self.runs = 0                # ffmpeg runs: one, or two when the GPU encoder failed and the CPU took over
+        self.next_id = 0
+
+    @property
+    def size(self):
+        return self.base + len(self.buf)
+
+    def holding(self, now):
+        """Is the start still kept for TVs that haven't fetched it (or will fetch it again)?"""
+        since = now - (self.started or now)
+        return since < BROADCAST_JOIN or (not self.expect <= self.came and since < 2 * BROADCAST_JOIN)
+
+    def attach(self, addr):
+        """A new reader from the start (starting ffmpeg for the first), or None when the start is gone."""
+        with self.cond:
+            if self.base > 0 or self.killed:
+                return None
+            if self.started is None:
+                self.started = time.monotonic()
+                threading.Thread(target=self._run, daemon=True).start()
+            self.came.add(addr)
+            rid, self.next_id = self.next_id, self.next_id + 1
+            self.readers[rid] = [0, time.monotonic()]
+            return rid
+
+    def detach(self, rid):
+        with self.cond:
+            self.readers.pop(rid, None)
+            self.cond.notify_all()
+
+    def read(self, rid, out):
+        """Write the stream to `out` from the start as ffmpeg makes it, until it ends, the reader is
+        let go, or `out` fails (OSError: the TV hung up). True when it read all of a stream ffmpeg
+        finished (not one it failed partway)."""
+        pos = 0
+        while True:
+            with self.cond:
+                while True:
+                    if rid not in self.readers or self.killed:
+                        return False
+                    if pos < self.size:
+                        chunk = bytes(self.buf[pos - self.base:pos - self.base + (1 << 16)])
+                        break
+                    if self.done:
+                        return self.ok
+                    self.cond.wait(1)
+            out.write(chunk)
+            pos += len(chunk)
+            with self.cond:
+                if rid in self.readers:
+                    self.readers[rid] = [pos, time.monotonic()]
+                self.cond.notify_all()
+
+    def _room(self):
+        """Wait (holding cond) until there's room for more, dropping what every reader has read."""
+        while not self.killed:
+            now = time.monotonic()
+            slowest = min((r[0] for r in self.readers.values()), default=self.base)
+            # Dropped in steps (deleting from the front copies the rest), and not while the start is kept
+            if not self.holding(now) and slowest - self.base >= 4 << 20:
+                del self.buf[:slowest - self.base]
+                self.base = slowest
+            if self.size - slowest < BROADCAST_WINDOW:
+                return
+            # Full: a TV that has stopped reading while another waits at the end is let go
+            head = self.size
+            if not self.paused and not self.holding(now) and any(r[0] >= head for r in self.readers.values()):
+                rid, (_, last) = min(self.readers.items(), key=lambda kv: kv[1][0])
+                if now - last > BROADCAST_STUCK:
+                    log("a TV in the broadcast stopped reading the stream; letting it go")
+                    self.readers.pop(rid)
+                    continue
+            self.cond.wait(1)
+
+    def set_paused(self, paused):
+        """While the group is paused no TV reads, and none is stuck; on resume each starts afresh."""
+        with self.cond:
+            self.paused = paused
+            if not paused:
+                now = time.monotonic()
+                for r in self.readers.values():
+                    r[1] = now
+            self.cond.notify_all()
+
+    def _run(self):
+        rc = None
+        for use_sw in (False, True):
+            if use_sw and not self.cfg.get("fallback"):
+                break
+            try:
+                p = subprocess.Popen(MEDIA.ffmpeg(self.offset, self.cfg, software_fallback=use_sw),
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            except OSError as e:
+                log("ffmpeg:", e)
+                break
+            with self.cond:
+                self.proc, self.runs = p, self.runs + 1
+                if self.killed:
+                    p.kill()
+            last_err = [""]
+
+            def drain(proc=p, sink=last_err):  # so a chatty ffmpeg never blocks on a full pipe
+                try:
+                    for raw in proc.stderr:
+                        sink[0] = raw.decode(errors="ignore").strip() or sink[0]
+                except (OSError, ValueError):  # ValueError: closed, once ffmpeg has gone
+                    pass
+            err_thread = threading.Thread(target=drain, daemon=True)
+            err_thread.start()
+            wrote = 0
+            while chunk := p.stdout.read(1 << 16):
+                with self.cond:
+                    self._room()
+                    if self.killed:
+                        break
+                    self.buf += chunk
+                    wrote += len(chunk)
+                    self.cond.notify_all()
+            if p.poll() is None:
+                p.kill()
+            rc = p.wait()
+            err_thread.join(1)
+            for pipe in (p.stdout, p.stderr):
+                pipe.close()
+            if rc not in (0, -9) and last_err[0]:
+                log("ffmpeg:", last_err[0])
+            if self.killed or wrote or rc in (0, -9):
+                break
+            log("hardware encode produced no output; falling back to libx264")
+        with self.cond:
+            self.ok = rc == 0 and not self.killed
+            self.done = True
+            self.cond.notify_all()
+
+    def kill(self):
+        with self.cond:
+            self.killed = self.done = True
+            p = self.proc
+            self.buf, self.readers = bytearray(), {}
+            self.cond.notify_all()
+        if p and p.poll() is None:
+            p.kill()
+
+
+def run_all(jobs, timeout=BROADCAST_WAIT):
+    """Run each job on a thread of its own and wait for them all (up to `timeout` seconds in
+    all): one TV that's slow to answer holds up no other."""
+    threads = [threading.Thread(target=j, daemon=True) for j in jobs]
+    for t in threads:
+        t.start()
+    end = time.monotonic() + timeout
+    for t in threads:
+        t.join(max(0.0, end - time.monotonic()))
+
+
+class Target:
+    """One TV in a broadcast: how it's reached (its kind's way: DLNA, Google Cast, or its own
+    YouTube app), its player, and what it's doing, followed on a thread of its own so a slow,
+    off or lost TV holds up no other."""
+
+    # The same calls to the TV's player as the queue's (they use ctrl and cast_status)
+    casting, tv_stop, tv_pause, tv_play, tv_seek, tv_state, tv_position = (
+        Player.casting, Player.tv_stop, Player.tv_pause, Player.tv_play, Player.tv_seek, Player.tv_state,
+        Player.tv_position)
+
+    def __init__(self, group, m):
+        self.group = group
+        self.name, self.kind, self.host = m["name"], m.get("kind") or "lg", m["host"]
+        self.via = "chromecast" if m.get("via") == "chromecast" else "dlna"
+        self.fmt = "cast" if self.via == "chromecast" else "dlna"  # which of the group's media it plays
+        self.ctrl, self.my_ip, self.cast_status = None, None, {}
+        self.ips = frozenset({self.host})
+        self.state, self.message = "connecting", "Connecting…"
+        self.mode = ""        # direct | stream | app (a Cast device's YouTube app) | tvapp (the TV's own)
+        self.position = self.duration = self.offset = 0
+        self.pending_seek = self.deadline = self.grace_until = 0
+        self.idle_polls = self.unknown_polls = 0
+        self.entry = None     # the group's media it was given (Group.plan), from load's start
+        self.ready = threading.Event()  # connected, or failed: the Cast format waits for its devices
+        self.lk = threading.RLock()     # a load, and the group's commands to this TV, one at a time
+        self.loaded = False   # the TV was handed the video (or its YouTube app opened): a stop goes to it
+
+    def row(self):
+        return {"name": self.name, "kind": self.kind, "via": self.via, "state": self.state,
+                "message": self.message, "mode": self.mode, "position": int(self.position),
+                "duration": int(self.duration or 0)}
+
+    def set(self, state, message=""):
+        if self.group.intent == "stopped" and state not in ("stopped", "error"):
+            return  # the broadcast was stopped: a TV still getting ready stays stopped
+        if state in ("finished", "stopped", "error"):
+            self.loaded = False  # it has moved on (or was stopped from its remote): a stop isn't for it now
+        self.state, self.message = state, message
+
+    def fail(self, message, what="failed"):
+        """The TV can't play it. The status has why; the log only the TV and what kind of failure,
+        as a message may quote the file's name or the video's id."""
+        log(f"broadcast: {self.name} ({self.kind}): {what}; cast status has why")
+        self.set("error", " ".join(str(message).split()))  # one line (dlna's own messages have two)
+
+    def run(self):
+        g = self.group
+        try:
+            if not (g.video and self.open_app()):
+                if not self.ctrl:  # (a Cast device whose YouTube app refused it is connected already)
+                    self.connect()
+                self.ready.set()
+                self.hold()
+                self.load(g.plan(self.fmt), joining=True)
+            self.follow()
+        except Superseded:
+            pass
+        except Halted:
+            self.stop_on_tv()  # (what it was handed, or the YouTube app it opened, as the broadcast stopped)
+        except (CastError, library.LibraryError) as e:
+            self.fail(tvcommon.redact_links(str(e)), "Google Cast error" if isinstance(e, CastError) else "library error")
+        except subprocess.TimeoutExpired:  # its message would be its command line
+            self.fail("timed out", "timed out")
+        except SystemExit as e:  # dlna's die(): the TV didn't answer
+            self.fail(str(e.code).replace("dlna: ", ""), "didn't answer")
+        except Exception as e:  # noqa: BLE001 - reported in the status, like the queue's
+            self.fail(tvcommon.redact_links(str(e)) or repr(e), f"error ({type(e).__name__})")
+        finally:
+            self.ready.set()
+
+    def hold(self):
+        """While the broadcast is paused a TV that's ready waits, rather than start playing; on
+        resume it joins where the others are (load's joining)."""
+        g = self.group
+        with g.cond:
+            while g.intent == "paused" and not g.ended.is_set():
+                if self.state != "connecting" or not self.message.startswith("Waiting"):
+                    self.set("connecting", "Waiting: the broadcast is paused")
+                g.cond.wait(1)
+        g.check()
+
+    def beam(self, *args, timeout=30, input=None):
+        """beam on this TV (BEAM_TV): what it does by its kind. Anything secret goes on stdin."""
+        return run(["beam", *args], timeout=timeout, env={**os.environ, "BEAM_TV": self.name}, input=input)
+
+    def wake(self):
+        """Turn the TV on, the way `beam tv on` does for its kind, and wait for it."""
+        self.group.check()
+        self.set("connecting", "Waking the TV…")
+        self.beam("tv", "on", timeout=15)
+        self.beam("wait-tv", "45", timeout=60)
+        self.group.check()
+        time.sleep(3)
+
+    def connect(self):
+        if self.via == "chromecast":
+            try:
+                self.ctrl = CastLink(self.host)
+            except CastError:
+                if self.kind == "chromecast":
+                    raise  # nothing to wake: a Chromecast is on while its TV is
+                self.wake()
+                self.ctrl = CastLink(self.host)
+        else:
+            try:
+                self.ctrl = dlna.find_service(self.host, AVT)
+            except SystemExit:
+                if self.kind not in WAKE_KINDS:
+                    raise
+                self.wake()
+                self.ctrl = dlna.find_service(self.host, AVT)
+        self.group.check()
+        self.my_ip = tvcommon.local_ip_for(self.host)
+        self.ips = frozenset(dlna.host_addresses(self.host))
+
+    def open_app(self):
+        """A YouTube link in the TV's YouTube app: a Cast device's (as the queue's player does), or
+        an LG or Samsung's own (`beam tv youtube`, the link on stdin). False to cast it instead."""
+        g = self.group
+        if self.via == "chromecast":
+            self.connect()
+            self.ready.set()
+            self.hold()
+            self.loaded = True  # (from the call on: a stop meanwhile goes to the device)
+            if self.ctrl.soft("youtube", timeout=30, video=g.video) is None:
+                self.loaded = False
+                return False
+            # Open now, even if a stop came during the call (and cleared loaded): a stop now goes to it
+            self.mode, self.pending_seek, self.loaded = "app", g.start_at, True
+            with self.lk:
+                g.check()  # stopped while its YouTube app opened: Halted, and run stops it
+        elif self.kind in YOUTUBE_APP_KINDS:
+            self.set("connecting", "Opening YouTube…")
+            self.hold()
+            if self.beam("tv", "youtube", "--stdin", timeout=90, input=g.item["src"] + "\n").returncode:
+                log(f"broadcast: {self.name}: its YouTube app didn't take the video; casting it instead")
+                return False
+            self.mode, self.loaded = "tvapp", True
+            with self.lk:
+                g.check()
+                self.set("playing", "In its YouTube app")
+                if g.intent == "paused":  # paused while the app opened
+                    self.beam("tv", "pause", timeout=20)
+                    self.set("paused")
+            return True
+        else:
+            return False
+        self.set("starting", "Starting on the TV…")
+        self.deadline, self.grace_until = time.time() + 60, time.time() + 8
+        return True
+
+    def load(self, entry, joining=False):
+        """Hand the TV the group's media (a file, or a stream from entry's offset), as the queue's
+        player does for one TV. `joining`: its first load, where the others are if they've begun."""
+        with self.lk:
+            self._load(entry, joining)
+
+    def _load(self, entry, joining):
+        g = self.group
+        g.check()
+        if entry["mode"] == "stream" and not entry.get("late"):
+            entry = g.plans.get(self.fmt) or entry  # a seek since the plan was handed out has a new one
+        if joining:
+            entry = g.join_entry(self, entry)
+        self.entry, self.mode, self.duration = entry, entry["mode"], entry["duration"]
+        if self.mode == "stream":
+            self.offset, self.pending_seek = entry["offset"], 0
+        else:
+            self.offset, self.pending_seek = 0, entry["offset"]
+        self.position = entry["offset"]
+        base = f"http://{self.my_ip}:{PORT}"
+        url, mime = g.media_url(entry, base)
+        title = g.title or ""
+        if self.casting():
+            subs = subs_url(base, entry["token"], "vtt", self.offset) if entry["subs"] else None
+            start, self.pending_seek = (self.pending_seek, 0) if self.mode == "direct" else (0, self.pending_seek)
+            mime = "video/mp4" if mime == "video/quicktime" else mime
+            self.loaded = True
+            self.ctrl.call("load", timeout=45, url=url, mime=mime, title=title, subs=subs, start=start,
+                           live=bool(entry.get("live")))
+        else:
+            subs = subs_url(base, entry["token"], "srt", self.offset) if entry["subs"] else None
+            pinfo = (f"http-get:*:{mime}:DLNA.ORG_OP={'01' if self.mode == 'direct' else '00'};"
+                     f"DLNA.ORG_CI={'0' if self.mode == 'direct' else '1'};DLNA.ORG_FLAGS={tvcommon.DLNA_FLAGS}")
+            didl = tvcommon.didl_video_metadata(title, url, mime, subs_url=subs, pinfo=pinfo)
+            dlna.soap(self.ctrl, AVT, "Stop", {"InstanceID": 0}, timeout=5, soft=True)
+            self.loaded = True
+            if dlna.soap(self.ctrl, AVT, "SetAVTransportURI",
+                         {"InstanceID": 0, "CurrentURI": escape(url), "CurrentURIMetaData": escape(didl)},
+                         soft=True) is None:
+                raise RuntimeError("The TV refused the video")
+            # LG holds Play ~30s while its player opens, then answers 500 and plays anyway
+            threading.Thread(target=self.dlna_play, daemon=True).start()
+        self.idle_polls = self.unknown_polls = 0
+        self.deadline, self.grace_until = time.time() + 60, time.time() + 8
+        self.set("starting", "Starting on the TV…")
+
+    def dlna_play(self):
+        """Play, on a thread of its own (an LG holds it). Not once the broadcast has stopped, and a
+        Stop after it if the broadcast stopped while it was sent."""
+        if self.group.intent == "stopped":
+            return
+        dlna.soap(self.ctrl, AVT, "Play", {"InstanceID": 0, "Speed": 1}, timeout=60, soft=True)
+        if self.group.intent == "stopped":
+            dlna.soap(self.ctrl, AVT, "Stop", {"InstanceID": 0}, timeout=5, soft=True)
+
+    def stop_on_tv(self):
+        """Stop what the TV was handed, even if it hasn't begun (its state isn't active yet)."""
+        with self.lk:
+            if self.mode == "tvapp":
+                self.beam("tv", "stop", timeout=20)
+            elif self.loaded and self.ctrl:
+                self.tv_stop()
+            self.loaded = False
+            self.set("stopped")
+
+    def follow(self):
+        g = self.group
+        while not g.ended.wait(1):
+            if self.mode != "tvapp" and self.state in TARGET_ACTIVE:
+                try:
+                    self.poll()
+                except Exception as e:  # noqa: BLE001
+                    log(f"broadcast: {self.name}: poll: {e!r}")
+
+    def poll(self):
+        """What the TV is doing, as the queue's player follows its one TV."""
+        now = time.time()
+        ts = self.tv_state()
+        if ts == "?":
+            self.unknown_polls += 1
+            if self.unknown_polls > 30:
+                self.fail("Lost the TV", "lost")
+            return
+        self.unknown_polls = 0
+        if self.state == "starting":
+            if ts == "PLAYING":
+                self.set("playing")
+                if self.group.intent == "paused":  # paused while it was starting
+                    self.tv_pause()
+                    self.set("paused")
+                if self.pending_seek:
+                    t, self.pending_seek = self.pending_seek, 0
+                    for _ in range(3):
+                        if self.tv_seek(t):
+                            break
+                        time.sleep(1)
+                    self.position, self.grace_until = t, now + 4
+            elif self.casting() and ts == "STOPPED" and self.cast_status.get("idle_reason") == "ERROR":
+                self.fail("The Cast device couldn't play the video", "refused")
+            elif now > self.deadline:
+                self.tv_stop()
+                self.fail("The TV didn't start playing. If it never fetched the video, run: beam firewall",
+                          "didn't start")
+            return
+        if ts in ("PLAYING", "PAUSED_PLAYBACK", "TRANSITIONING"):
+            self.idle_polls = 0
+            if now > self.grace_until:
+                if ts == "PLAYING" and self.state == "paused":
+                    self.set("playing")
+                elif ts == "PAUSED_PLAYBACK" and self.state == "playing":
+                    self.set("paused")
+                pos, total = self.tv_position()
+                if pos is not None:
+                    self.position = self.offset + pos
+                if total and self.mode in ("direct", "app"):
+                    self.duration = total
+            return
+        if ts in ("STOPPED", "NO_MEDIA_PRESENT") and now > self.grace_until:
+            self.idle_polls += 1
+            if self.idle_polls < 3:
+                return
+            near_end = self.duration and self.position >= self.duration - 30
+            shared = (self.entry or {}).get("shared")
+            if shared and shared.done and not shared.killed and not shared.ok and not near_end:
+                # ffmpeg stopped partway: not the end of the video (its position is kept)
+                self.fail("The conversion stopped partway through", "conversion failed")
+                return
+            if self.casting():
+                reason = self.cast_status.get("idle_reason")
+                finished = reason == "FINISHED" or reason is None and self.mode == "app" and near_end
+            else:
+                finished = near_end or bool(shared and shared.done and shared.ok and self.ips & shared.finished)
+            if finished:
+                self.set("finished")
+            else:  # stopped from the TV's remote, or another app took over
+                self.set("stopped", "Stopped on the TV")
+
+    # ----- the group's commands, each on a thread of its own (run_all) -----
+
+    def pause(self):
+        with self.lk:
+            if self.state == "playing":
+                self.grace_until = time.time() + 4
+                if self.mode == "tvapp":
+                    self.beam("tv", "pause", timeout=20)
+                else:
+                    self.tv_pause()
+                self.set("paused")
+            # (one still starting is paused as it begins: poll; one still getting ready waits: hold)
+
+    def resume(self):
+        with self.lk:
+            if self.state == "paused":
+                self.grace_until = time.time() + 4
+                if self.mode == "tvapp":
+                    self.beam("tv", "play", timeout=20)
+                else:
+                    self.tv_play(timeout=30)
+                self.set("playing")
+
+    def seek_to(self, t):
+        """In a file or an app: the TV seeks. (A stream starts again from there: Group.seek_all.)"""
+        if self.state in TARGET_ACTIVE and self.mode in ("direct", "app"):
+            self.grace_until = time.time() + 4
+            if self.tv_seek(t):
+                self.position = t
+
+    def stop(self):
+        with self.lk:  # after a load under way: it's stopped once it's on the TV
+            # Playing, or handed the video and not yet begun (a stop during its load)
+            if self.state in TARGET_ACTIVE or self.loaded and self.state == "connecting":
+                self.stop_on_tv()
+            elif self.state == "connecting":  # still getting ready: it never plays (Halted)
+                self.set("stopped")
+
+    def close(self):
+        if isinstance(self.ctrl, CastLink):
+            self.ctrl.close()
+
+
+class Group:
+    """A broadcast: one video on several TVs at once, of any make. Each TV goes its own kind's way
+    (Target), and the media is made once for each format the TVs need: the file as it is, or one
+    conversion (SharedStream) for the DLNA TVs and one for the Google Cast devices. A YouTube link
+    opens in the YouTube app of each TV that has one; the others get it through yt-dlp. pause,
+    resume, seek and stop go to every TV; resync seeks them to the leader's position: the first TV
+    (in --to's order, or the config's for --all) that is playing. Each TV buffers on its own, so
+    they drift a second or two apart. A TV that's late (woken, or slow to answer) joins where the
+    leader is, with a conversion of its own if the video is converted."""
+
+    def __init__(self, item, opts):
+        self.item, self.opts = item, {k: v for k, v in opts.items() if k != "from_start"}
+        self.ended = threading.Event()
+        # What the TVs should be doing: play, paused or stopped. A TV still getting ready checks
+        # it (check, Target.hold) before it loads, so a stop or pause reaches it too.
+        self.intent = "play"
+        self.cond = threading.Condition()
+        self.late_tokens = []  # the media of TVs that joined late (join_entry)
+        self.lock = threading.Lock()
+        self.plan_locks = {"dlna": threading.Lock(), "cast": threading.Lock()}
+        self.plans = {}   # format -> its media (see plan)
+        self.targets = [Target(self, m) for m in opts["group"]]
+        self.skipped = [s for s in opts.get("skipped") or [] if isinstance(s, dict)]
+        src = item["src"]
+        self.video = youtube_video(src) if item["kind"] == "url" and not item.get("transcode") else None
+        if opts.get("from_start"):
+            self.start_at = 0
+        else:
+            self.start_at = saved_position(src) if has_saved_position(src) \
+                else link_start(src) if item["kind"] == "url" else 0
+        self.title, self.duration, self.subs = item.get("title", ""), 0, None
+        self.link = self.info = None
+        self.tmpdir = os.path.join(RUNTIME, f"broadcast-{secrets.token_hex(4)}")
+        self.last_save, self.seen_playing, self.forgotten = 0, False, False
+
+    def start(self):
+        for t in self.targets:
+            threading.Thread(target=t.run, daemon=True).start()
+
+    def check(self):
+        if self.ended.is_set():
+            raise Superseded
+        if self.intent == "stopped":
+            raise Halted
+
+    def set_intent(self, intent):
+        with self.cond:
+            self.intent = intent
+            self.cond.notify_all()
+        for entry in list(self.plans.values()):
+            if entry["shared"]:
+                entry["shared"].set_paused(intent == "paused")
+
+    def ips(self):
+        return {ip for t in self.targets for ip in t.ips}
+
+    # ----- the media, once for each format -----
+
+    def plan(self, fmt):
+        """The media for TVs of format `fmt` (dlna or cast), made once and shared by all of them:
+        {token, mode (direct or stream), file, stream (ffmpeg's settings), shared (its SharedStream),
+        subs, offset, duration, live}."""
+        with self.plan_locks[fmt]:
+            self.check()
+            if fmt in self.plans:
+                return self.plans[fmt]
+            cast = fmt == "cast"
+            cap = max_fps = None
+            if cast:  # what every Cast device in the group plays (as their models say)
+                devices = [t for t in self.targets if t.fmt == "cast"]
+                end = time.monotonic() + 60  # they connect at once, each on its thread: one wait for all
+                for t in devices:
+                    t.ready.wait(max(0.0, end - time.monotonic()))
+                found = [(getattr(t.ctrl, "model", ""), t.kind) for t in devices if t.ctrl]
+                caps = [c for c in (cast_max_height(m, k) for m, k in found) if c and c < 2160]
+                fpss = [f for f in (cast_max_fps(m) for m, _ in found) if f]
+                cap, max_fps = min(caps, default=None), min(fpss, default=None)
+            entry = self.make_plan(fmt, cast, cap, max_fps)
+            self.check()
+            self.plans[fmt] = entry
+            with MEDIA.lock:
+                MEDIA.shared[entry["token"]] = entry
+            return entry
+
+    def make_plan(self, fmt, cast, cap, max_fps):
+        item, src = self.item, self.item["src"]
+        keep_audio = CAST_AUDIO if cast else TS_AUDIO
+        mime = {"mime": CAST_STREAM_MIME} if cast else {}
+        entry = {"token": secrets.token_urlsafe(12), "fmt": fmt, "file": None, "stream": None, "shared": None,
+                 "subs": None, "offset": self.start_at, "live": False}
+        with self.lock:  # the link is looked up once, the file probed once, its subtitles found once
+            if item["kind"] == "url":
+                if self.link is None:
+                    link = resolve_link(src)
+                    self.check()
+                    # ffmpeg reads the media through this process: its address and headers stay here
+                    self.link = {**link, "relayed": [(MEDIA.relay_url(u, h), {}) for u, h in link["inputs"]]}
+                    self.title, self.duration = link["title"], link["duration"]
+            elif self.info is None:
+                if not os.path.isfile(src):
+                    raise RuntimeError("the file is gone")
+                self.info = probe(src)
+                self.duration = float(self.info.get("format", {}).get("duration") or 0)
+                if item.get("subs", True):
+                    os.makedirs(self.tmpdir, exist_ok=True)
+                    self.subs = find_subs(src, self.info, self.tmpdir)
+        entry["duration"] = self.duration
+        if item["kind"] == "url":
+            link = self.link
+            v, a, ok = link["v"], link["a"], False
+            entry["live"] = link["live"]
+            entry["offset"] = 0 if link["live"] else self.start_at
+            inputs = link["relayed"]
+        else:
+            ok, v, a = cast_direct_ok(self.info, src) if cast else direct_ok(self.info)
+            entry["subs"] = self.subs
+            inputs = [(src, {})]
+        fast = too_fast(v, max_fps)
+        shrink = bool(cap) and not fits(v, cap) or fast
+        if ok and not item.get("transcode") and not shrink:
+            entry.update(mode="direct", file=src)
+            return entry
+        vp = video_plan(v, item.get("transcode") or shrink, h264=cast, max_h=cap, fps=max_fps if fast else None)
+        cfg = {"inputs": inputs, "live": entry["live"], **mime, **vp,
+               "aargs": audio_args(a, item.get("transcode"), keep_audio)}
+        expect = {ip for t in self.targets if t.fmt == fmt and t.state != "error" for ip in t.ips}
+        entry.update(mode="stream", stream=cfg, shared=SharedStream(cfg, entry["offset"], expect))
+        return entry
+
+    def join_entry(self, target, entry):
+        """The media for a TV starting after the others have begun (woken, or slow to answer):
+        where the leader is now. A file: the TV seeks there once it plays. A converted stream: one
+        of its own from there (the shared one is past its start), not the group's from the start."""
+        lead = self.leader()
+        if entry.get("live") or not lead or lead is target or lead.state not in ("playing", "paused"):
+            return entry
+        at = int(lead.position)
+        if at - entry["offset"] < 5:  # hardly begun: the shared stream (or the file) from its start
+            return entry
+        log(f"broadcast: {target.name} joins late, at {fmt_time(at)}, where {lead.name} is")
+        if entry["mode"] != "stream":
+            return {**entry, "offset": at}
+        late = {**entry, "token": secrets.token_urlsafe(12), "offset": at, "shared": None, "late": True}
+        with MEDIA.lock:
+            MEDIA.shared[late["token"]] = late
+            self.late_tokens.append(late["token"])
+        return late
+
+    def media_url(self, entry, base):
+        """(url, mime) a TV fetches the group's media from: the same for every TV of its format."""
+        if entry["mode"] == "direct":
+            src = entry["file"]
+            return f"{base}/file/{entry['token']}/{urllib.parse.quote(os.path.basename(src))}", \
+                MEDIA_MIME.get(os.path.splitext(src)[1].lower(), "video/mp4")
+        mime = entry["stream"].get("mime") or STREAM_MIME
+        ext = "mp4" if mime == CAST_STREAM_MIME else "mkv"
+        return f"{base}/stream/{entry['token']}/video.{ext}?t={int(entry['offset'])}", mime
+
+    def restream(self, fmt, t):
+        """A converted stream from `t` instead: one new conversion for all the TVs of its format."""
+        with self.plan_locks[fmt]:
+            old = self.plans[fmt]
+            expect = {ip for x in self.targets if x.fmt == fmt and x.state in TARGET_ACTIVE for ip in x.ips}
+            new = {**old, "token": secrets.token_urlsafe(12), "offset": t,
+                   "shared": SharedStream(old["stream"], t, expect)}
+            self.plans[fmt] = new
+            with MEDIA.lock:
+                MEDIA.shared.pop(old["token"], None)
+                MEDIA.shared[new["token"]] = new
+        old["shared"].kill()
+        return new
+
+    # ----- the group's state -----
+
+    def leader(self):
+        """The TV the group's position is: the first (in --to's order, or the config's) that is
+        playing or paused, where the position is known (not in an LG or Samsung's own YouTube app)."""
+        known = [t for t in self.targets if t.mode != "tvapp"]
+        return next((t for t in known if t.state in ("playing", "paused")), None) or \
+            next((t for t in known if t.state in TARGET_ACTIVE), None)
+
+    def overall(self):
+        """(state, message) for the whole group, in the queue's player's words."""
+        states = [t.state for t in self.targets]
+        if "playing" in states:
+            return "playing", ""
+        if "paused" in states:
+            return "paused", ""
+        if "starting" in states:
+            return "starting", "Starting on the TVs…"
+        if "connecting" in states:
+            return "preparing", "Getting ready…"
+        if "finished" in states:
+            return "idle", "Finished"
+        if states and all(s == "error" for s in states):
+            return "error", "No TV could play it: " + self.targets[0].message
+        return "stopped", ""
+
+    def snapshot(self):
+        lead = self.leader() or (self.targets[0] if self.targets else None)
+        state, message = self.overall()
+        rows = [t.row() for t in self.targets] + [
+            {"name": str(s.get("name", "")), "kind": str(s.get("kind", "")), "via": "", "state": "skipped",
+             "message": str(s.get("why", "")), "mode": "", "position": 0, "duration": 0} for s in self.skipped]
+        item = self.item
+        dur = self.duration or (lead.duration if lead else 0)
+        return {"state": state, "message": message, "index": 0, "title": self.title or item.get("title", ""),
+                "src": item["src"], "kind": item["kind"], "position": int(lead.position if lead else 0),
+                "duration": int(dur or 0), "mode": lead.mode if lead else "", "subtitles": bool(self.subs),
+                "resumed_from": int(self.start_at), "via": lead.via if lead else "dlna",
+                "queue": [{"title": self.title or item.get("title", ""), "src": item["src"], "kind": item["kind"],
+                           "duration": int(dur or 0)}],
+                "group": rows, "leader": lead.name if lead else ""}
+
+    def tick(self):
+        """Once a second, from the player: the group's state, with its position remembered (the
+        leader's) as the queue's player remembers one TV's."""
+        state, message = self.overall()
+        lead, now = self.leader(), time.time()
+        if state == "playing" and lead:
+            self.seen_playing = True
+            if now - self.last_save > 10:
+                self.last_save = now
+                self.save_position()
+        elif state == "idle" and not self.forgotten:
+            self.forgotten = True
+            forget_position(self.item["src"])
+        return state, message
+
+    def save_position(self):
+        lead = self.leader()
+        if lead and self.seen_playing and not self.forgotten:
+            dur = self.duration or lead.duration
+            if dur and lead.position > dur - RESUME_TAIL:
+                forget_position(self.item["src"])
+            else:
+                remember_position(self.item["src"], lead.position, dur)
+
+    # ----- commands to every TV -----
+
+    def pause(self):
+        if self.intent == "stopped":  # nothing playing to pause; and a TV still getting ready stays stopped
+            return
+        self.set_intent("paused")
+        run_all([t.pause for t in self.targets])
+
+    def resume(self):
+        self.set_intent("play")
+        run_all([t.resume for t in self.targets])
+
+    def stop(self):
+        """Every TV stops, and one still getting ready never plays (it checks the intent)."""
+        self.save_position()
+        self.set_intent("stopped")
+        run_all([t.stop for t in self.targets])
+        for entry in list(self.plans.values()):
+            if entry["shared"]:
+                entry["shared"].kill()
+        with MEDIA.lock:  # nothing more is served: a TV that asks is told there's nothing (404)
+            for entry in self.plans.values():
+                MEDIA.shared.pop(entry["token"], None)
+        self.drop_late()
+        MEDIA.kill_streams()  # a late TV's own conversion
+
+    def drop_late(self):
+        """Forget the late TVs' own media (a seek's new stream, or a stop, replaces it)."""
+        with MEDIA.lock:
+            for token in self.late_tokens:
+                MEDIA.shared.pop(token, None)
+            self.late_tokens = []
+
+    def seek(self, arg):
+        lead = self.leader()
+        rel = re.fullmatch(r"([+-])(\d+)", arg)
+        if rel:
+            t = (lead.position if lead else 0) + (int(rel[2]) if rel[1] == "+" else -int(rel[2]))
+        else:
+            t = dlna.secs(arg)
+            if t is None:
+                raise ValueError(f"can't read {arg!r} as a time")
+        dur = self.duration or (lead.duration if lead else 0)
+        self.seek_all(max(0, min(t, (dur or t + 1) - 3)))
+
+    def seek_all(self, t, keep=None):
+        """Every TV to `t`: a file or an app seeks; a converted stream starts again from there, once
+        for each format. `keep`: a TV left where it is (resync's leader). A TV still loading (its
+        media handed out, not yet playing) is loaded again from `t`; one not yet that far gets the
+        new media when it loads (load takes the format's latest)."""
+        gone = ("error", "stopped", "finished")
+        loaded = [x for x in self.targets if x is not keep and x.entry is not None and x.state not in gone]
+        jobs = []
+        for fmt, plan in list(self.plans.items()):
+            if plan["mode"] != "stream":
+                continue
+            if not any(x.fmt == fmt and x.state not in gone for x in self.targets):
+                continue
+            new = self.restream(fmt, t)  # the late TVs' own streams join this one too
+            jobs += [lambda x=x, e=new: self.reload(x, e) for x in loaded
+                     if x.fmt == fmt and x.entry["mode"] == "stream"]
+        for x in loaded:
+            if x.mode in ("direct", "app") and x.state in TARGET_ACTIVE:
+                jobs.append(lambda x=x: x.seek_to(t))
+            elif x.entry["mode"] == "direct":  # loading: again, to play from t
+                jobs.append(lambda x=x: self.reload(x, {**x.entry, "offset": t}))
+        with self.plan_locks["dlna"], self.plan_locks["cast"]:  # a TV loading a file later starts at t
+            for fmt, plan in list(self.plans.items()):
+                if plan["mode"] == "direct":
+                    self.plans[fmt] = {**plan, "offset": t}
+        dropped = set(self.late_tokens)
+        self.drop_late()
+        run_all(jobs)
+        MEDIA.kill_streams(dropped)  # the late TVs' own conversions (they play the new stream now), and no other
+
+    def reload(self, target, entry):
+        try:
+            target.load(entry)
+        except (Superseded, Halted):
+            pass
+        except Exception as e:  # noqa: BLE001
+            target.fail(tvcommon.redact_links(str(e)) or repr(e), f"error ({type(e).__name__})")
+
+    def resync(self):
+        """Seek every TV to where the leader is now."""
+        lead = self.leader()
+        if not lead or lead.state not in ("playing", "paused"):
+            raise ValueError("no TV in the broadcast is playing yet")
+        lead.tv_state()  # a Cast device's position comes with its status
+        pos, _ = lead.tv_position()
+        at = lead.offset + pos if pos is not None else lead.position
+        log(f"broadcast: resync to {fmt_time(at)}, where {lead.name} is")
+        self.seek_all(at, keep=lead if lead.mode in ("direct", "app") else None)
+
+    def end(self):
+        """Stop every TV and let go of everything the broadcast holds."""
+        if self.ended.is_set():
+            return
+        self.save_position()
+        self.ended.set()
+        run_all([t.stop for t in self.targets])
+        for t in self.targets:
+            t.close()
+        with MEDIA.lock:
+            for entry in self.plans.values():
+                MEDIA.shared.pop(entry["token"], None)
+        self.drop_late()
+        with self.cond:
+            self.cond.notify_all()  # a TV waiting in hold goes (Superseded)
+        for entry in list(self.plans.values()):
+            if entry["shared"]:
+                entry["shared"].kill()
+        MEDIA.kill_streams()
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
 
 
 PLAYER = None
@@ -2298,6 +3278,60 @@ def expand(targets, folder=False, from_library=False, titles=None, piped_from=No
     return out, start
 
 
+def broadcast_args(args):
+    """(--to's value or None, --all, the other arguments)."""
+    to, everyone, rest = None, False, []
+    it = iter(args)
+    for a in it:
+        if a == "--to":
+            to = next(it, None)
+            if to is None or to.startswith("--"):
+                die("--to takes the TVs' names, with commas between them: --to living,bedroom")
+        elif a.startswith("--to="):
+            to = a[len("--to="):]
+        elif a == "--all":
+            everyone = True
+        else:
+            rest.append(a)
+    if to is not None and everyone:
+        die("--to or --all, not both")
+    return to, everyone, rest
+
+
+def broadcast_group(to, everyone):
+    """([TV], [skipped]) for a broadcast: the TVs --to names (exactly, or by a unique start), or
+    every TV set up (--all), in that order. Each is {name, kind, host, via}; a TV that can't take
+    a video (HDMI-CEC, or no address) is skipped, and said so."""
+    try:
+        s = tvcommon.settings()
+        known = tvcommon.tvs(s)
+        if not known:
+            die("no TVs are set up yet; run: beam setup")
+        if everyone:
+            names = list(known)
+        else:
+            words = [w.strip() for w in to.split(",") if w.strip()]
+            if not words:
+                die("--to takes the TVs' names, with commas between them: --to living,bedroom")
+            names = [tvcommon.resolve_tv(w, s)["name"] for w in words]
+    except (LookupError, OSError, TypeError) as e:
+        die(str(e))
+    members, skipped = [], []
+    for name in dict.fromkeys(names):
+        tv = known[name]
+        kind = tv.get("kind") or "lg"
+        why = "it's controlled over HDMI-CEC, which can't take a video" if kind == "cec" else \
+            "it has no address in the settings" if not tv.get("host") else ""
+        if why:
+            skipped.append({"name": name, "kind": kind, "why": why})
+            print(f"cast: skipping {name}: {why}", file=sys.stderr)
+        else:
+            members.append({"name": name, "kind": kind, "host": tv["host"], "via": tv_via(name)})
+    if not members:
+        die("none of those TVs can take a video" if names else "no TVs are set up yet; run: beam setup")
+    return members, skipped
+
+
 def print_status(st):
     if not st.get("queue"):
         print("nothing queued")
@@ -2308,6 +3342,15 @@ def print_status(st):
     if st.get("message"):
         head += f"  ({st['message']})"
     print(head)
+    if st.get("group"):  # a broadcast: each TV, the leader first among those playing
+        width = max(len(t.get("name", "")) for t in st["group"])
+        for t in st["group"]:
+            line = f"  {t.get('name', ''):<{width}}  {t.get('state', '')}"
+            if t.get("state") in ("playing", "paused") and t.get("mode") != "tvapp":
+                line += f"  {fmt_time(t.get('position'))}"
+            if t.get("message"):
+                line += f"  ({t['message']})"
+            print(line + ("  [leader]" if t.get("name") == st.get("leader") else ""))
     for i, q in enumerate(st["queue"]):
         mark = "▶" if i == st["index"] else " "
         print(f"{mark} {i + 1:>2}. {q['title']}")
@@ -2397,7 +3440,9 @@ def main():
             pass
         return
     opts = {}
+    to, everyone = None, False
     if cmd in ("play", "add"):
+        to, everyone, args = broadcast_args(args)
         flags = {a for a in args if a.startswith("--")}
         unknown = flags - {"--folder", "--transcode", "--no-subs", "--library", "--stdin"}
         if unknown:
@@ -2419,12 +3464,20 @@ def main():
         opts = {"transcode": "--transcode" in flags, "no_subs": "--no-subs" in flags, "start": start}
         if titles:
             opts["titles"] = titles
+        if to is not None or everyone:
+            if cmd == "add":
+                die("a broadcast plays one video now; use: cast play <file|link> --to A,B (or --all)")
+            if len(args) != 1:
+                die("a broadcast plays one video at a time")
+            if is_library(args[0]):
+                die("a broadcast plays files and links; play a library item on one TV")
+            opts["group"], opts["skipped"] = broadcast_group(to, everyone)
     elif cmd in ("seek", "jump", "remove") and len(args) != 1 or cmd == "move" and len(args) != 2:
         die("usage: see cast --help")
     elif cmd not in ("pause", "resume", "toggle", "seek", "next", "prev", "jump", "restart", "remove", "move",
-                     "clear", "stop", "status", "quit"):
+                     "clear", "stop", "status", "quit", "resync"):
         die(f"unknown command {cmd!r}; see: cast --help")
-    if cmd in ("play", "add", "resume", "toggle", "next", "prev", "jump", "restart"):
+    if cmd in ("play", "add", "resume", "toggle", "next", "prev", "jump", "restart") and "group" not in opts:
         # The service may be casting to another TV; this command means ours (`beam -t NAME` sets BEAM_TV).
         name, host = tv_target()
         if not host and os.environ.get("BEAM_TV"):

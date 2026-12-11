@@ -46,7 +46,7 @@ FloatingWindow {
   property var thumbs: ({})
   function thumbFor(v) { return v ? (v.thumb || thumbs[v.path] || "") : "" }  // the listing knows the current one
   readonly property var playingVideo: {
-    for (var i = 0; i < videos.length; i++) if (videos[i].path === cs.src) return videos[i]
+    for (let i = 0; i < videos.length; i++) if (videos[i].path === cs.src) return videos[i]
     return libSeen[cs.src] || null  // a library item, even after it's left the results
   }
 
@@ -103,16 +103,22 @@ FloatingWindow {
   readonly property bool active: ["preparing", "starting", "playing", "paused"].indexOf(cs.state) >= 0
   readonly property bool playing: cs.state === "playing"
   readonly property string query: search.text.trim()
-  readonly property bool queryIsLink: /^https?:\/\/\S+$/i.test(query)
+  // A pasted link (Service.linkKind): a YouTube video plays in the TV's YouTube app (where the
+  // TV has one), as from the remote; a YouTube link with no video in it has nothing to play.
+  readonly property string queryLink: svc.linkKind(query)
+  readonly property bool queryIsLink: queryLink !== ""
+  readonly property bool queryIsYouTube: queryLink === "youtube" || queryLink === "youtubeNoVideo"
+  readonly property bool queryHasVideo: queryLink !== "youtubeNoVideo"
+  readonly property bool youTubeApp: queryLink === "youtube" && ["dlna", "cec"].indexOf(String(svc.tv.backend || "")) < 0
 
   readonly property var matches: {
     if (queryIsLink) return []
     if (fromLibrary) return libItems
     var words = query.toLowerCase().split(/\s+/).filter(function(w) { return w !== "" })
     var out = []
-    for (var i = 0; i < videos.length && out.length < 300; i++) {
-      var v = videos[i]
-      var hay = (String(v.name) + " " + String(v.folder)).toLowerCase()
+    for (let i = 0; i < videos.length && out.length < 300; i++) {
+      let v = videos[i]
+      let hay = (String(v.name) + " " + String(v.folder)).toLowerCase()
       if (words.every(function(w) { return hay.indexOf(w) >= 0 })) out.push(v)
     }
     return out
@@ -120,12 +126,33 @@ FloatingWindow {
   onMatchesChanged: libIndex = Math.max(0, Math.min(libIndex, matches.length - 1))
 
   function cast(args) { Quickshell.execDetached(["cast"].concat(args)) }
+  // The TVs picked to play on at once (a broadcast: `cast play --to`/`--all`); none: the current TV.
+  // A broadcast plays one video, from this computer or a link: no queue, folder or library.
+  property var castTo: []
+  readonly property var castableTvs: svc ? svc.tvs.filter(function(t) { return t.kind !== "cec" }) : []
+  readonly property bool broadcasting: castTo.length > 0 && !fromLibrary
+  function castArgs() {
+    if (!broadcasting) return []
+    return castTo.length === castableTvs.length ? ["--all"] : ["--to", castTo.join(",")]
+  }
+  function toggleCastTo(id) {
+    var i = castTo.indexOf(id)
+    castTo = i >= 0 ? castTo.filter(function(n) { return n !== id }) : castTo.concat([id])
+  }
   // Files and links go on cast's stdin (Service.castInput), never in its arguments
-  function playVideo(v, folder) { svc.castInput(folder ? ["play", "--folder"] : ["play"], [v.path]) }
-  function queueVideo(v) { svc.castInput(["add"], [v.path]) }
+  function playVideo(v, folder) {
+    svc.castInput((folder && !broadcasting ? ["play", "--folder"] : ["play"]).concat(castArgs()), [v.path])
+  }
+  function queueVideo(v) { if (!broadcasting) svc.castInput(["add"], [v.path]) }
   function playLink(add) {
-    if (!queryIsLink) return
-    svc.castInput([add ? "add" : "play"], [query])
+    if (!queryIsLink || add && broadcasting) return
+    if (!queryHasVideo) return   // the row says why
+    // A broadcast sends a YouTube link to each TV's own YouTube app, or casts it (cast --to/--all)
+    if (youTubeApp && !add && !broadcasting) {
+      if (!svc.playYouTubeLink(query)) return   // one is starting: the box keeps the link, svc says so
+    } else {
+      svc.castInput([add ? "add" : "play"].concat(castArgs()), [query])
+    }
     search.text = ""
   }
 
@@ -182,9 +209,9 @@ FloatingWindow {
     stdout: SplitParser {
       onRead: function(line) {
         try {
-          var m = JSON.parse(line)
+          let m = JSON.parse(line)
           if (typeof m.path !== "string" || typeof m.thumb !== "string") return
-          var t = Object.assign({}, win.thumbs)
+          let t = Object.assign({}, win.thumbs)
           t[m.path] = m.thumb
           win.thumbs = t
         } catch (e) {}
@@ -199,7 +226,7 @@ FloatingWindow {
     onExited: function(code) {
       if (code !== 0) return
       try {
-        var rows = JSON.parse(videosOut.text)
+        let rows = JSON.parse(videosOut.text)
         win.videos = Array.isArray(rows) ? rows : []
         if (win.videos.some(function(v) { return !v.thumb }) && !thumbsProc.running) thumbsProc.running = true
       } catch (e) {}
@@ -238,7 +265,7 @@ FloatingWindow {
       try { rows = JSON.parse(libOut.text) } catch (e) {}
       win.libItems = Array.isArray(rows) ? rows.map(win.libraryRow) : []
       var seen = Object.assign({}, win.libSeen)  // a new object, so playingVideo updates
-      for (var i = 0; i < win.libItems.length; i++) seen[win.libItems[i].path] = win.libItems[i]
+      for (let i = 0; i < win.libItems.length; i++) seen[win.libItems[i].path] = win.libItems[i]
       win.libSeen = seen
       // beam's message (the server's address and what went wrong) stays as it sends it
       var lines = String(libErr.text).trim().split("\n")
@@ -361,6 +388,51 @@ FloatingWindow {
             Item { Layout.fillWidth: true }
           }
 
+          // Where it plays: the current TV, or several at once (a broadcast)
+          RowLayout {
+            visible: !win.fromLibrary && win.castableTvs.length > 1
+            Layout.fillWidth: true
+            spacing: Style.space(4)
+            Text {
+              textFormat: Text.PlainText
+              text: strings.t("cast.to")
+              color: win.dim
+              font.family: win.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+            Button {
+              text: strings.t("cast.to.thisTv")
+              iconText: "󰔂"
+              tooltipText: strings.t("cast.to.tooltip")
+              selected: win.castTo.length === 0
+              foreground: win.foreground
+              fontFamily: win.fontFamily
+              onClicked: win.castTo = []
+            }
+            Repeater {
+              model: win.castableTvs
+              Button {
+                required property var modelData
+                text: modelData.id.replace(/_/g, " ")
+                tooltipText: strings.t("cast.to.tooltip")
+                selected: win.castTo.indexOf(modelData.id) >= 0
+                foreground: win.foreground
+                fontFamily: win.fontFamily
+                onClicked: win.toggleCastTo(modelData.id)
+              }
+            }
+            Button {
+              text: strings.t("cast.to.all")
+              iconText: "󰑫"
+              tooltipText: strings.t("cast.to.tooltip")
+              selected: win.castTo.length > 0 && win.castTo.length === win.castableTvs.length
+              foreground: win.foreground
+              fontFamily: win.fontFamily
+              onClicked: win.castTo = win.castableTvs.map(function(t) { return t.id })
+            }
+            Item { Layout.fillWidth: true }
+          }
+
           TextField {
             id: search
             Layout.fillWidth: true
@@ -395,14 +467,17 @@ FloatingWindow {
             spacing: Style.space(8)
             Text {
               textFormat: Text.PlainText
-              text: "󰌹  " + strings.t("cast.link.hint")
-              color: win.foreground
+              text: !win.queryHasVideo ? "󰗃  " + win.svc.youTubeNoVideoMessage(win.query)
+                  : win.youTubeApp ? "󰗃  " + strings.t("cast.link.youtubeHint")
+                  : "󰌹  " + strings.t("cast.link.hint")
+              color: win.queryHasVideo ? win.foreground : win.urgent
               font.family: win.fontFamily
               font.pixelSize: Style.font.bodySmall
               elide: Text.ElideRight
               Layout.fillWidth: true
             }
             Button {
+              visible: win.queryHasVideo
               text: strings.t("cast.play")
               iconText: "󰐊"
               bordered: true
@@ -411,6 +486,7 @@ FloatingWindow {
               onClicked: win.playLink(false)
             }
             Button {
+              visible: win.queryHasVideo && !win.broadcasting
               text: strings.t("cast.addToQueue")
               iconText: "󰐕"
               bordered: true
@@ -418,6 +494,17 @@ FloatingWindow {
               fontFamily: win.fontFamily
               onClicked: win.playLink(true)
             }
+          }
+          // How a YouTube link sent from here is going: the TV turning on, "pick an account"
+          Text {
+            visible: win.svc.youtubeStatus !== ""
+            Layout.fillWidth: true
+            textFormat: Text.PlainText
+            text: "󰗃  " + win.svc.youtubeStatus
+            color: win.foreground
+            font.family: win.fontFamily
+            font.pixelSize: Style.font.bodySmall
+            elide: Text.ElideRight
           }
 
           ListView {
@@ -511,6 +598,7 @@ FloatingWindow {
                     onClicked: win.playVideo(libRow.modelData, false)
                   }
                   PanelActionButton {
+                    visible: !win.broadcasting
                     iconText: "󰐕"
                     tooltipText: strings.t("cast.tip.addToQueue")
                     foreground: win.foreground
@@ -518,7 +606,7 @@ FloatingWindow {
                     onClicked: win.queueVideo(libRow.modelData)
                   }
                   PanelActionButton {
-                    visible: !libRow.modelData.library || libRow.modelData.episode
+                    visible: (!libRow.modelData.library || libRow.modelData.episode) && !win.broadcasting
                     iconText: "󰉋"
                     tooltipText: libRow.modelData.library ? strings.t("cast.tip.playSeason") : strings.t("cast.tip.playFolder")
                     foreground: win.foreground
@@ -549,7 +637,7 @@ FloatingWindow {
 
         Rectangle {
           Layout.fillHeight: true
-          width: 1
+          Layout.preferredWidth: 1
           color: Qt.rgba(win.foreground.r, win.foreground.g, win.foreground.b, 0.12)
         }
 
@@ -602,6 +690,32 @@ FloatingWindow {
             font.family: win.fontFamily
             font.pixelSize: Style.font.caption
             wrapMode: Text.Wrap
+          }
+
+          // A broadcast: each TV and what it's doing, and a button to line them up again
+          Repeater {
+            model: win.cs.group || []
+            Text {
+              required property var modelData
+              textFormat: Text.PlainText
+              Layout.fillWidth: true
+              text: modelData.name.replace(/_/g, " ") + " · " + strings.t("cast.tv." + modelData.state)
+                    + (modelData.state === "error" || modelData.state === "skipped" ? " · " + modelData.message : "")
+              color: modelData.state === "error" ? win.urgent : win.dim
+              font.family: win.fontFamily
+              font.pixelSize: Style.font.caption
+              elide: Text.ElideRight
+            }
+          }
+          Button {
+            visible: !!win.cs.group && win.active
+            text: strings.t("cast.resync")
+            iconText: "󰓦"
+            tooltipText: strings.t("cast.tip.resync")
+            foreground: win.foreground
+            fontFamily: win.fontFamily
+            fontSize: Style.font.caption
+            onClicked: win.cast(["resync"])
           }
 
           RowLayout {

@@ -2,8 +2,12 @@
 catalogs, and the rules `omarchy plugin validate` enforces on the folder."""
 
 import json
+import os
 import pathlib
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -108,6 +112,189 @@ class TranslationTest(unittest.TestCase):
             if isinstance(value, dict):
                 with self.subTest(key=key):
                     self.assertEqual(set(value), PLURALS["en"])
+
+
+def install_command():
+    """Panel.qml's installCommand, the JS string concatenation joined back into one line."""
+    qml = (PLUGIN / "Panel.qml").read_text(encoding="utf-8")
+    expr = qml[qml.index("property string installCommand:"):]
+    expr = expr[expr.index(":") + 1:expr.index("\n  function runInstall")]
+    return "".join(json.loads(part) for part in re.findall(r'"(?:[^"\\]|\\.)*"', expr))
+
+
+class InstallBeamTest(unittest.TestCase):
+    """The widget added before Beam: Install Beam runs the right install in a terminal."""
+
+    def run_install(self, tools, code=0):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            fake, log = root / "bin", root / "calls"
+            fake.mkdir()
+            for tool in tools:
+                (fake / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >>"{log}"\n')
+                (fake / tool).chmod(0o755)
+            env = {"PATH": str(fake), "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
+                   "XDG_STATE_HOME": str(root / "state"), "XDG_DATA_HOME": str(root / "data"),
+                   "XDG_CACHE_HOME": str(root / "cache"), "XDG_RUNTIME_DIR": str(root / "run")}
+            r = subprocess.run([shutil.which("bash") or "/bin/bash", "-c", install_command()], env=env,
+                               capture_output=True, text=True, timeout=30, check=False)
+            self.assertEqual(r.returncode, code, r.stderr)
+            return (log.read_text().splitlines() if log.exists() else []), r.stdout
+
+    def test_arch_takes_the_aur_package(self):
+        self.assertEqual(self.run_install(["pacman", "yay", "paru"])[0], ["yay -S --needed beam-tv-bin"])
+        self.assertEqual(self.run_install(["pacman", "paru", "nix"])[0], ["paru -S --needed beam-tv-bin"])
+        calls, out = self.run_install(["pacman", "nix"], code=1)
+        self.assertEqual(calls, [])
+        self.assertIn("aur.archlinux.org/packages/beam-tv-bin", out)
+
+    def test_elsewhere_nix_then_homebrew_then_the_guide(self):
+        self.assertEqual(self.run_install(["nix", "brew"])[0], ["nix profile install github:eyadsibai/beam-tv"])
+        self.assertEqual(self.run_install(["brew"])[0], ["brew install eyadsibai/tap/beam-tv"])
+        calls, out = self.run_install([], code=1)
+        self.assertEqual(calls, [])
+        self.assertIn("https://github.com/eyadsibai/beam-tv#install", out)
+
+    def test_the_panel_installs_instead_of_linking(self):
+        qml = (PLUGIN / "Panel.qml").read_text(encoding="utf-8")
+        self.assertNotIn("openUrlExternally", qml)
+        self.assertIn('Quickshell.execDetached(["omarchy-launch-floating-terminal-with-presentation", root.installCommand])', qml)
+        self.assertIn("if (media.missingCli) root.runInstall()", qml)   # Enter
+        row = qml[qml.index('label: strings.t("panel.install")'):]
+        self.assertIn("onActivated: root.runInstall()", row[:row.index("}")])
+
+
+    def test_it_keeps_looking_for_beam_without_flipping_the_panel(self):
+        # As long as beam is missing (not only for a while after Install Beam), and with a
+        # side process: recheck() clears missingCli, which would flash the panel each time
+        qml = (PLUGIN / "Panel.qml").read_text(encoding="utf-8")
+        timer = qml[qml.index("id: installDone"):]
+        timer = timer[:timer.index("\n  }")]
+        self.assertIn("running: media.missingCli", timer)
+        self.assertIn("interval: fastTries > 0 ? 20000 : 120000", timer)
+        self.assertNotIn("recheck", timer)
+        probe = qml[qml.index("id: beamProbe"):]
+        probe = probe[:probe.index("\n  }")]
+        self.assertIn('command: ["sh", "-c", "command -v beam >/dev/null"]', probe)
+        self.assertIn("if (code === 0 && media.missingCli) media.recheck()", probe)
+        self.assertNotRegex(qml, r"missingCli\s*=[^=]")
+        # An install over IPC while beam is there mustn't start the timer for good
+        run = qml[qml.index("function runInstall()"):]
+        run = run[:run.index("\n  }")]
+        self.assertIn("if (media.missingCli) installDone.restart()", run)
+
+
+class TidyTest(unittest.TestCase):
+    def test_commons_is_imported_and_used_one_way(self):
+        # Every file imports qs.Commons as Commons and reaches Color, I18n and Translations
+        # through it; Style, as in Omarchy's own plugins, unqualified (with import qs.Commons)
+        for qml in PLUGIN.glob("*.qml"):
+            text = qml.read_text(encoding="utf-8")
+            with self.subTest(file=qml.name):
+                self.assertIn("\nimport qs.Commons as Commons\n", text)
+                self.assertIsNone(re.search(r"(?<![\w.])(Color|I18n|Translations)\b(?=[.\s{])", text))
+                if re.search(r"(?<![\w.])Style\.", text):
+                    self.assertIn("\nimport qs.Commons\n", text)
+
+    def test_the_bar_icon_takes_the_bars_foreground(self):
+        # barForeground, so the icon reads on a transparent bar; the panel keeps the popups' colours
+        qml = (PLUGIN / "Panel.qml").read_text(encoding="utf-8")
+        button = qml[qml.index("  BarIconButton {"):]
+        button = button[:button.index("\n  }")]
+        self.assertIn("foreground: root.barForeground", button)
+
+    def test_the_bar_icon_fits_a_vertical_bar(self):
+        # One glyph and no label or fixed size: BarIconButton sizes it from bar.vertical
+        qml = (PLUGIN / "Panel.qml").read_text(encoding="utf-8")
+        button = qml[qml.index("  BarIconButton {"):]
+        button = button[:button.index("\n  }")]
+        for prop in ("labelText:", "fixedWidth:", "fixedHeight:", "width:", "height:"):
+            self.assertNotRegex(button, rf"\n    {prop}")
+        self.assertIn("implicitWidth: button.implicitWidth\n  implicitHeight: button.implicitHeight", qml)
+
+    @unittest.skipUnless(os.path.isfile("/usr/lib/qt6/bin/qmllint")
+                         and os.path.isfile(os.path.join(os.environ.get("OMARCHY_PATH", "/usr/share/omarchy"), "shell/Commons/qmldir")),
+                         "needs qmllint and Omarchy's shell")
+    def test_qmllint(self):
+        # Only what qmllint can't see is left: outer ids and model roles in delegates (Omarchy's
+        # plugins don't bind components either) and Omarchy's untyped bar and Style members
+        shell = pathlib.Path(os.environ.get("OMARCHY_PATH", "/usr/share/omarchy")) / "shell"
+        with tempfile.TemporaryDirectory() as d:
+            (pathlib.Path(d) / "qs").mkdir()
+            for module in ("Commons", "Ui"):
+                (pathlib.Path(d) / "qs" / module).symlink_to(shell / module)
+            r = subprocess.run(["/usr/lib/qt6/bin/qmllint", "-I", d, "-I", "/usr/lib/qt6/qml",
+                                *sorted(str(p) for p in PLUGIN.glob("*.qml"))],
+                               capture_output=True, text=True, timeout=120, check=False)
+        left = [ln for ln in (r.stdout + r.stderr).splitlines()
+                if ln.startswith(("Warning", "Error")) and not ln.endswith(("[unqualified]", "[missing-property]"))]
+        self.assertEqual(left, [])
+
+
+class LinkTest(unittest.TestCase):
+    """A link pasted into the remote: either of its boxes plays it, never searches for it."""
+
+    qml = (PLUGIN / "RemoteWindow.qml").read_text(encoding="utf-8")
+
+    def body(self, name, qml=None):
+        qml = qml or self.qml
+        start = qml.index(f"function {name}(")
+        return qml[start:qml.index("\n  }", start) + 4]
+
+    # Whether a box holds a link, and what kind: Service.linkKind, run on the shared cases in
+    # tests/test_links.py
+
+    def test_the_cast_search_plays_a_link(self):
+        # It only matched video names, so a pasted link found nothing and Enter did nothing
+        box = self.qml[self.qml.index("id: videoSearch"):]
+        accepted = box[box.index("onAccepted"):box.index("\n          }")]
+        self.assertIn("win.playCastLink(false)", accepted)
+        self.assertIn('if (castLink !== "") return []', self.qml)
+
+    def test_a_link_is_never_searched_for_or_typed(self):
+        self.assertIn('if (linkKind(q) !== "") { playLinkText(', self.body("searchYouTube"))
+        self.assertIn("now = \"\"", self.body("syncText"))
+        type_box = self.qml[self.qml.index("id: typeBox"):]
+        accepted = type_box[type_box.index("onAccepted"):]
+        self.assertLess(accepted.index("win.typedIsLink"), accepted.index("win.searchYouTube"))
+
+    def test_a_youtube_video_opens_the_app_and_a_link_with_none_says_so(self):
+        play = self.body("playLinkText")
+        self.assertIn('kind === "youtubeNoVideo"', play)
+        self.assertIn("svc.youTubeNoVideoMessage(link)", play)
+        self.assertIn('startYouTube(link', play)
+        self.assertIn('svc.castInput([add ? "add" : "play"], [link])', play)
+
+    def test_a_failure_stays_long_enough_to_read(self):
+        timer = next(ln for ln in self.qml.splitlines() if "id: ytStatusClear" in ln)
+        self.assertIn("win.ytFailed ? 60000", timer)
+
+    def test_the_caster_opens_a_youtube_video_in_the_app(self):
+        qml = (PLUGIN / "CastWindow.qml").read_text(encoding="utf-8")
+        play = self.body("playLink", qml)
+        self.assertIn("if (!svc.playYouTubeLink(query)) return", play)   # one starting: the box keeps it
+        self.assertIn("if (!queryHasVideo) return", play)
+        service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
+        self.assertIn('command: ["beam", "tv", "youtube", "--stdin"]', service)
+
+    def test_the_casters_youtube_run_has_its_own_status(self):
+        service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
+        play = self.body("playYouTubeLink", service)
+        self.assertNotIn("actionStatus", play)
+        self.assertNotIn("runningLabel", play)
+        self.assertIn('youtubeStatus = strings.t("service.youtube.busy")', play)
+        proc = service[service.index("id: youtubeProcess"):]
+        proc = proc[:proc.index("\n  }\n")]
+        self.assertNotIn("actionStatus", proc)
+        self.assertIn("remote.yt.waking", proc)
+        self.assertIn("remote.yt.pickAccount", proc)
+        self.assertIn("svc.youtubeStatus", (PLUGIN / "CastWindow.qml").read_text(encoding="utf-8"))
+
+    def test_every_no_video_reason_has_a_message(self):
+        for lang in ("en", "ar"):
+            for reason in ("playlist", "channel", "cut", "page", "other"):
+                with self.subTest(lang=lang, reason=reason):
+                    self.assertIn(f"remote.link.noVideo.{reason}", catalog(lang))
 
 
 class ManifestTest(unittest.TestCase):

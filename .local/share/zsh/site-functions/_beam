@@ -100,7 +100,8 @@ _beam_tool() {
         'next:next in the queue' 'prev:previous in the queue' 'jump:play the nth in the queue'
         'restart:play the current video from the start' 'remove:remove the nth from the queue'
         'move:move the nth to place m' 'clear:empty the queue' 'stop:stop the TV, keep the queue'
-        "status:what's playing" 'watch:the state as JSON, one line per change'
+        "status:what's playing" "resync:in a broadcast, every TV to the leader's position"
+        'watch:the state as JSON, one line per change'
         'videos:local videos with saved positions' 'thumbs:make missing thumbnails'
         'quit:stop playback and the background service') ;;
     tv-screen)
@@ -153,7 +154,7 @@ _beam_tool() {
     lgtv:gridtype) (( n == 1 )) && compadd -- --replace ;;
     lgtv:devmode) (( n == 1 )) && compadd renew status fetch set gui ;;
     cast:(play|add))
-      if [[ $PREFIX == -* ]]; then compadd -- --transcode --no-subs --folder --library --stdin; else _files; fi ;;
+      if [[ $PREFIX == -* ]]; then compadd -- --transcode --no-subs --folder --library --stdin --to --all; else _files; fi ;;
     cast:status|tv-screen:status) compadd -- --json ;;
     tv-screen:audio) (( n == 1 )) && compadd tv local toggle ;;
     tv-screen:pair) (( n == 1 )) && compadd -- --web ;;
@@ -257,10 +258,11 @@ _beam_main() {
         'prev:previous in the queue' 'jump:play the nth in the queue'
         'restart:play the current video from the start' 'remove:remove the nth from the queue'
         'move:move the nth to place m' 'clear:empty the queue' 'stop:stop the TV, keep the queue'
-        "status:what's playing" 'quit:stop playback and the background service')
+        "status:what's playing" "resync:in a broadcast, every TV to the leader's position"
+        'quit:stop playback and the background service')
       names=(${queue%%:*})
       if [[ $PREFIX == -* ]] && (( n == 1 )); then
-        compadd -- --transcode --no-subs --folder --library --stdin
+        compadd -- --transcode --no-subs --folder --library --stdin --to --all
       elif (( n == 1 )); then
         _describe -t commands 'cast command' queue
         _files
@@ -269,7 +271,7 @@ _beam_main() {
         (( CURRENT -= i - 1 ))
         _beam_tool cast
       elif [[ $PREFIX == -* ]]; then
-        compadd -- --transcode --no-subs --folder --library --stdin
+        compadd -- --transcode --no-subs --folder --library --stdin --to --all
       else
         _files
       fi ;;

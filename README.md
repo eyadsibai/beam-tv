@@ -75,7 +75,7 @@ The same remote window on both desktops, and one in the terminal (`beam remote`)
 - **A touchpad for the TV's pointer** (LG). Drag to move, click to select. On Android TV, which has no pointer, swipes move the focus and a click is OK.
 - **Type on the TV from a real keyboard** (LG, Android TV), into the TV's search boxes. On LG, `gridtype` also types on Plex's, Prime Video's and Shahid's own letter grids by computer vision, in English and Arabic.
 - **Your favourite apps, one tap away** (LG, Samsung, Android TV). Pick them once (`BEAM_APPS="Netflix, YouTube, Shahid, Plex"`) and the Omarchy remote, the Mac app and `beam web` show the same buttons, only for the apps the current TV can open. `beam apps` says which; `beam apps --all` lists everything installed on the TV. [More](docs/using-beam.md#app-buttons-your-favourites).
-- **YouTube** (LG, Samsung, Android TV). Play any video on the TV. The remote window searches YouTube, and on LG you also get the live position and seeking. On an Android TV with network debugging, the position of whatever plays, in any app, and seeking.
+- **YouTube** (LG, Samsung, Android TV). Play any video on the TV. The remote window searches YouTube, and a YouTube link pasted into any of its boxes (or the caster's, or `beam web`'s) opens in the TV's YouTube app (from its `t=` start time, on LG and Android TV), and on LG you also get the live position and seeking. On an Android TV with network debugging, the position of whatever plays, in any app, and seeking.
 - **See the TV's screen from your desk** (LG, Android TV with network debugging). `beam tv shot` saves a screenshot of the TV, and `beam tv peek` opens a window that follows its screen.
 - **A sleep timer**. `beam tv off --in 45m` turns the TV off later, even after you close the terminal; the bar widget, the Mac app and the phone remote show it and can cancel it.
 - **Media keys** (Linux). While something plays on the TV, your keyboard's play/pause, next and previous control it.
@@ -89,6 +89,7 @@ An Android TV does more with its **network debugging** (ADB) turned on, the way 
 Casting works with most smart TVs, even ones Beam has no remote for, and plays in the background while you work. It speaks DLNA, and Google Cast to a Chromecast, a Nest display, or a Google TV / Android TV with Chromecast built-in. A Cast device that can't play 4K gets it converted to 1080p (720p for a Nest Hub, and 30 frames a second for a Hub Max). When a YouTube link plays in a Cast device's YouTube app and the app goes on to the next video by itself, Beam doesn't notice and follows that one as if it were yours.
 
 - **A queue that survives restarts**, and it resumes where you stopped. Control it from any terminal: `beam cast pause`, `beam cast next`, `beam cast status`.
+- **Several TVs at once**, of any make: `beam cast movie.mkv --to living,bedroom`, or `--all` for every TV. A file that needs converting is converted once for all of them. `beam cast pause`, `seek` and `stop` then go to every TV, and `beam cast resync` lines them up again: each TV buffers on its own, so they drift a second or two apart. A YouTube link opens in the YouTube app of each LG, Samsung or Google Cast TV, and the others get a cast. The Cast windows and `beam web` have an *All TVs* choice.
 - **Subtitles** from `.srt` files or the video itself.
 - **Web links**: YouTube and most video sites, not just files. On a Google Cast device, YouTube links open in its own YouTube app.
 - **Send to TV from the browser**: a Firefox and Chrome [extension](extension/README.md) (and a bookmarklet) sends the page you're on, or a link or video on it, to the TV or its queue in a click, through `beam web`. On YouTube it starts where you are.
@@ -177,10 +178,10 @@ Homebrew brings the packages Beam needs, and `brew upgrade` keeps both current. 
 
 ```sh
 yay -S beam-tv-bin                          # or paru -S beam-tv-bin
-beam setup
-# on Omarchy, the bar widget:
-omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable
+beam setup                                  # on Omarchy, it offers to add the bar widget
 ```
+
+On Omarchy, Beam and its bar widget can come in either order. Install Beam first and `beam setup` offers to put the widget on the bar (it asks first). Or add the widget first, with `omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable`: until Beam is there, its panel shows **Install Beam**, which runs `yay -S --needed beam-tv-bin` in a terminal (or `paru`, or Nix or Homebrew off Arch).
 
 There are two packages; pick one:
 

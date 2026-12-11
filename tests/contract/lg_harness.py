@@ -85,14 +85,17 @@ def implementation():
 
 
 _python_lgtv = None
+_python_lgtv_failed = None
 
 
 def python_lgtv(env=None):
     """The argv that runs the Python lgtv, once uv has what it needs (fetched now, when it
     can be): beam's tests run it through the bash beam whichever lgtv the others test."""
-    global _python_lgtv, _argv_failed
+    global _python_lgtv, _python_lgtv_failed
     if _python_lgtv:
         return _python_lgtv
+    if _python_lgtv_failed:
+        skip_or_fail(_python_lgtv_failed)
     if env is None:
         tmp = tempfile.mkdtemp(prefix="beam-lgtv-")
         atexit.register(shutil.rmtree, tmp, ignore_errors=True)
@@ -108,8 +111,8 @@ def python_lgtv(env=None):
     except (OSError, subprocess.TimeoutExpired) as e:
         why = str(e)
     if why:
-        _argv_failed = f"the Python lgtv can't start here: {why}"
-        skip_or_fail(_argv_failed)
+        _python_lgtv_failed = f"the Python lgtv can't start here: {why}"
+        skip_or_fail(_python_lgtv_failed)
     _python_lgtv = argv
     return argv
 
@@ -166,9 +169,10 @@ DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 class Sim:
     """tests/sim/lgtv_sim.py as a child process on its own loopback address."""
 
-    def __init__(self):
+    def __init__(self, *extra):
+        """extra: more of lgtv_sim.py's options (--dlna, --wol, --mac ...)."""
         self.host = sim_host()
-        self.proc = subprocess.Popen([*sim_argv(), "--host", self.host], stdout=subprocess.PIPE,
+        self.proc = subprocess.Popen([*sim_argv(), "--host", self.host, *extra], stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, text=True)
         first = []
         reader = threading.Thread(target=lambda: first.append(self.proc.stdout.readline()), daemon=True)
@@ -205,7 +209,7 @@ class Sim:
         """A TV as just turned on, paired with whoever was, showing Live TV."""
         self.set(clear=True, pairing="accept", power="Active", keyboard=False, text="", app=LIVETV,
                  screenshot=SCREEN, sound_output="tv_speaker", stall_handshakes=0, volume=12, muted=False,
-                 inputs=INPUTS, errors={}, unanswered=[])
+                 inputs=INPUTS, errors={}, unanswered=[], quick_start=False)
 
     def stop(self):
         if self.proc.poll() is None:
