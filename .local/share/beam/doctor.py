@@ -244,7 +244,7 @@ def check_config(r):
 
 
 def check_scene_names(r):
-    """A scene called like a beam command (or one on its way) can't be run by its name."""
+    """A scene called like a beam command can't be run by its name."""
     d = tvcommon.config_dir() / "scenes"
     for f in sorted(d.glob("*")) if d.is_dir() else []:
         if not f.is_file():
@@ -256,9 +256,6 @@ def check_scene_names(r):
         elif f.name in tvcommon.COMMAND_WORDS:
             r.add("config", WARN, f"scene {f.name}", f"`beam {f.name}` is a beam command, so it runs instead "
                   "(the bar's and the Mac app's scene buttons too), and beam web and the MCP server hide the scene", fix)
-        elif f.name in tvcommon.SOON_COMMAND_WORDS:
-            r.add("config", WARN, f"scene {f.name}", f"`beam {f.name}` is becoming a beam command, and then "
-                  "won't run the scene", fix)
 
 
 def tv_paired(tv):

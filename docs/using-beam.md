@@ -113,11 +113,11 @@ favourites (BEAM_APPS) on living_room (lg)
   --  Plex             not installed on the TV
 ```
 
-`beam tv app NAME` opens any app the same way, favourite or not.
+`beam app NAME` opens any app the same way, favourite or not. `beam apps --all` lists the apps on the TV (`--json`: `[{"id", "title"}]`), and on LG `beam app` alone does too. On LG that's every app. On Samsung it's the TV's own list, and when the TV won't give one, `beam apps --all` says it can't list its apps rather than guess. On Android TV it needs network debugging (`androidtv adb setup`) and lists the apps with a TV launcher entry (before Android 9, the apps installed beside the system's); without it, `beam apps --all` lists only the apps Beam knows by name, and `--json` fails.
 
 ### Scenes
 
-A scene is a file in `~/.config/beam/scenes/` with one `beam` command per line; run it with `beam <name>`. Give it a name that isn't one of beam's commands (`status`, `web`, `mcp`, `youtube`, ...): the command would run instead. `beam scenes` and `beam doctor` say when a scene's name is a command, or one on its way (`app`, `close`, `input`, `key`, `notify`, `pipe`, `remote`), so you can rename it. A scene called `youtube`, from before that was a command, still runs as `beam youtube` with nothing after it. See [`examples/scenes/movie`](../examples/scenes/movie):
+A scene is a file in `~/.config/beam/scenes/` with one `beam` command per line; run it with `beam <name>`. Give it a name that isn't one of beam's commands (`status`, `web`, `mcp`, `youtube`, ...): the command would run instead. `beam scenes` and `beam doctor` say when a scene's name is a command (newer ones include `app`, `close`, `input`, `key`, `notify`, `pipe` and `remote`), so you can rename it. A scene called `youtube`, from before that was a command, still runs as `beam youtube` with nothing after it. See [`examples/scenes/movie`](../examples/scenes/movie):
 
 ```sh
 mkdir -p ~/.config/beam/scenes
@@ -152,12 +152,12 @@ An Android TV works without anything extra: power, keys, apps, typing and YouTub
 | With network debugging | Command |
 |---|---|
 | Screenshots, and a window that follows the screen | `beam tv shot`, `beam tv peek` |
-| The apps on the TV's home screen (its launcher; an app without a TV launcher entry isn't listed), and any of them by name | `beam tv apps`, `beam tv app jellyfin` |
+| The apps on the TV's home screen (its launcher; an app without a TV launcher entry isn't listed), and any of them by name | `beam tv apps`, `beam app jellyfin` |
 | What's playing in any app that says (YouTube, Netflix, Plex, Spotify, ...): title, state and position | `beam tv playing`, `beam status`, the remote's playbar |
 | Jumping in what's playing | `beam tv seek +60`, `beam tv seek 42:00` |
 | Typing into a field the remote's keyboard misses | `beam tv type --adb "text"` (it falls back by itself) |
 | Moonlight straight into the stream | `beam screen` ([wireless screen](wireless-screen.md#by-hand-android-tv)) |
-| Stopping an app | `beam tv close netflix` |
+| Stopping an app | `beam close netflix` |
 
 To turn it on:
 
@@ -181,7 +181,7 @@ Android TV has no pointer, so in the Remote window (on Omarchy and the Mac) the 
 
 ### Closing an app (LG)
 
-`beam tv close netflix` closes an app. If it was on screen and Beam opened it (`beam tv app`, `beam tv youtube`, or a link with `beam tv open`) over another app or an HDMI input, the TV goes back to that one, as long as that was in the last 12 hours. That is best effort: if the TV didn't say what was on when the app opened, or won't reopen it, it stays at Home. Otherwise the TV shows its Home screen, as it does when you close an app with the remote. `beam tv close --home netflix` doesn't go back, so the TV stays on Home. Closing an app that runs in the background leaves what's on screen as it is, with or without `--home`. Beam keeps what was on before in `~/.local/state/beam/lg-previous.json`, readable only by you.
+`beam close netflix` closes an app. If it was on screen and Beam opened it (`beam app`, `beam tv youtube`, or a link with `beam tv open`) over another app or an HDMI input, the TV goes back to that one, as long as that was in the last 12 hours. That is best effort: if the TV didn't say what was on when the app opened, or won't reopen it, it stays at Home. Otherwise the TV shows its Home screen, as it does when you close an app with the remote. `beam close --home netflix` doesn't go back, so the TV stays on Home. Closing an app that runs in the background leaves what's on screen as it is, with or without `--home`. Beam keeps what was on before in `~/.local/state/beam/lg-previous.json`, readable only by you.
 
 ### YouTube search on the TV (LG)
 
@@ -337,8 +337,8 @@ claude mcp add beam -- beam mcp
 |---|---|
 | Setting up | `beam setup` finds, pairs and names your TVs and speakers; `beam tvs`, `beam use`, `beam link`, `beam forget` |
 | Checking | `beam doctor` checks the whole setup (tools, config, pairing, each TV and speaker, casting and the firewall, the wireless screen) and says what to fix; it changes nothing |
-| The remote | `beam tv on`, `off`, `vol`, `input`, `app`, `key`, `type`, `youtube`, and `beam remote`, a full remote in the terminal (with a mouse pointer on LG). `beam tv --help` lists what your TV can do. Over HDMI-CEC (Linux): power, volume, keys and `beam tv input`, which switches the TV to this computer |
-| App buttons | `beam apps` lists your favourite apps (`BEAM_APPS`) and which of them the current TV can open ([more](#app-buttons-your-favourites)) |
+| The remote | `beam on`, `off`, `vol`, `input`, `app`, `close`, `key`, `notify`, `beam tv type`, `youtube`, and `beam remote`, a full remote in the terminal (with a mouse pointer on LG). `beam tv --help` lists what your TV can do. Over HDMI-CEC (Linux): power, volume, keys and `beam input`, which switches the TV to this computer |
+| App buttons | `beam apps` lists your favourite apps (`BEAM_APPS`) and which of them the current TV can open ([more](#app-buttons-your-favourites)); `beam apps --all` lists the apps on the TV (on Android TV, with network debugging) |
 | Casting | `beam cast` plays files, folders and links with subtitles, in a queue that resumes, over DLNA or Google Cast; `beam cast pause`, `resume`, `next`, `prev`, `seek`, `status`, `stop` and `quit` control it (to cast a file with one of those names, write `./next`). `--to living,bedroom` or `--all` plays one video on several TVs at once ([more](#one-video-on-several-tvs)) |
 | Media servers | `beam library add jellyfin URL` or `beam library add plex URL` once, then `beam library search`, `beam library recent` and `beam cast --library ID` ([more](#from-jellyfin-or-plex)) |
 | Sleep timer | `beam tv off --in 45m` turns the TV off later (`90s`, `45m`, `1h30m`, or a number of minutes), even after the terminal closes; `beam tv off --cancel` stops it ([more](#a-sleep-timer)) |
@@ -383,6 +383,15 @@ beam youtube search [--on-tv] <query>
                             the arrows (LG); --stdin takes the search from stdin
 beam apps [--json] [--refresh]
                             your favourite apps (BEAM_APPS) and which of them this TV can open
+beam apps --all [--json]    the apps on the TV (--json: [{"id", "title"}]; Android TV: with network debugging)
+beam app [<name|id>] [--params JSON]
+                            open an app on the TV (beam app netflix); on LG, with no name,
+                            list the TV's apps
+beam close [--home] <app>   close an app; when it was on screen, go back to what was on
+                            before beam opened it (--home: stay on the Home screen)
+beam input [<n|name>]       list the TV's inputs, or switch to one (beam input 2: HDMI 2)
+beam key <key>...           press remote keys: up, down, left, right, enter, back, home, ...
+beam notify <message>       show a message on the TV (LG)
 beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
                             playback; with soco-cli installed, any of its commands too
 beam vol [N|up|down]        volume: the TV's own, or the speaker linked to it

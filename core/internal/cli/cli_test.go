@@ -113,7 +113,20 @@ func TestParse(t *testing.T) {
 		{[]string{"tv", "remote"}, opNone, nil},
 		{[]string{"tv"}, opNone, nil},
 		{[]string{"tv", "vol"}, opNone, nil},
-		{[]string{"apps"}, opNone, nil},
+		{[]string{"app"}, opApp, []string{}},
+		{[]string{"app", "netflix", "--params", "{}"}, opApp, []string{"netflix", "--params", "{}"}},
+		{[]string{"close", "--home", "plex"}, opClose, []string{"--home", "plex"}},
+		{[]string{"input", "2"}, opInput, []string{"2"}},
+		{[]string{"key", "up", "down"}, opKey, []string{"up", "down"}},
+		{[]string{"notify", "hi"}, opNotify, []string{"hi"}},
+		{[]string{"tv", "app", "netflix"}, opNone, nil}, // beam tv <command> stays the TV's tool for now
+		{[]string{"tv", "input"}, opNone, nil},
+		{[]string{"apps"}, opNone, nil}, // the favourites (tvapps.py), not the TV's list
+		{[]string{"apps", "--json"}, opNone, nil},
+		{[]string{"apps", "--refresh"}, opNone, nil},
+		{[]string{"apps", "--all"}, opAppsAll, []string{"--all"}},
+		{[]string{"apps", "--json", "--all"}, opAppsAll, []string{"--json", "--all"}},
+		{[]string{"apps", "--all", "--refresh"}, opNone, nil}, // the bash beam says it's wrong
 		{[]string{"cast", "x"}, opNone, nil},
 	} {
 		o, rest := parse(c.words)
@@ -190,6 +203,12 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		{[]string{"den", "pipe"}, nil}, // a speaker linked
 		{[]string{"-t", "den", "remote"}, nil},
 		{[]string{"tv", "pipe"}, nil},
+		{[]string{"box", "app", "netflix"}, nil}, // another kind of TV
+		{[]string{"-t", "box", "input"}, nil},
+		{[]string{"key", "up"}, map[string]string{"BEAM_TV": "box"}},
+		{[]string{"tv", "notify", "x"}, nil},
+		{[]string{"box", "apps", "--all"}, nil},
+		{[]string{"apps", "--json"}, nil},
 	} {
 		got := handedOver(t)
 		for k, v := range c.env {
