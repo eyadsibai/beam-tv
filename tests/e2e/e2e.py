@@ -107,7 +107,7 @@ TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "tail", "mktemp", "cat", "rm"
          "mv", "cp", "chmod", "uname", "timeout", "kill", "ps", "ffmpeg", "ffprobe", "yt-dlp", "ssh",
          "realpath")   # realpath: uv's launcher for soco-cli uses it
 # Beam's tools for other kinds of TV: never what these tests should reach. (soco-cli's `sonos`
-# is on the PATH only as the pinned one, run by uv; see soco_cli().)
+# is on the PATH only as the pinned one, run by uv, and only for the simulator; see soco_cli().)
 FENCED = ("samsungtv", "androidtv", "cectv", "tv-screen", "chromecast", "systemd-run")
 IMPLS = ("go", "bash")
 
@@ -296,11 +296,13 @@ class Install:
             if found:
                 (self.tools / tool).symlink_to(found)
         lg.stub(self.tools / "avahi-resolve", "import sys; sys.exit(1)\n")   # mDNS finds no TV
-        if soco_cli():
+        # soco-cli (play, pause, the queue, groups...) only for a simulated speaker: on a real
+        # one it's fenced like the tools below, so beam sonos can only reach Beam's own sonos.py
+        if soco_cli() and not REAL:
             argv = " ".join(f'"{a}"' for a in soco_cli())
             (self.tools / "sonos").write_text(f'#!/bin/sh\nexec {argv} "$@"\n')
             (self.tools / "sonos").chmod(0o755)
-        for tool in FENCED:
+        for tool in FENCED + (("sonos",) if REAL else ()):
             (self.tools / tool).write_text(f'#!/bin/sh\necho "{tool}: not reached in the e2e tests" >&2\nexit 99\n')
             (self.tools / tool).chmod(0o755)
         keep = ("LANG", "LC_ALL", "TMPDIR", "TERM")
@@ -610,7 +612,11 @@ class RealTarget:
     # -- the speaker (BEAM_E2E_SPEAKER), read and set by Beam's own sonos.py at its address,
     # whatever the scratch config says at the time --
 
+    SONOS_COMMANDS = ("volume", "mute")   # all a real speaker is asked or told here: never play, group, queue
+
     def sonos(self, *args):
+        if not args or args[0] not in self.SONOS_COMMANDS:
+            raise AssertionError(f"sonos.py {' '.join(map(str, args))}: not on a real speaker")
         p = subprocess.run([sys.executable, "-B", str(SHARE / "sonos.py"), self.speaker["host"], *map(str, args)],
                            capture_output=True, text=True, env=self.inst.env, timeout=30, check=False)
         if p.returncode:
@@ -634,11 +640,14 @@ class RealTarget:
         s = self.saved_speaker
         if not s:
             return
-        try:   # set both whatever they are now: setting what's already there changes nothing
-            self.sonos("volume", s["volume"])
-            self.sonos("mute", "on" if s["muted"] else "off")
-        except Exception as e:   # noqa: BLE001 - say so, rather than lose it
-            print(f"e2e: couldn't put the speaker {self.speaker_name} back ({e}); it was: {s}", file=sys.stderr, flush=True)
+        # Each on its own, whatever they are now (setting what's already there changes nothing),
+        # so a volume that fails still leaves mute put back.
+        for what, args in (("its volume", ("volume", s["volume"])), ("mute", ("mute", "on" if s["muted"] else "off"))):
+            try:
+                self.sonos(*args)
+            except Exception as e:   # noqa: BLE001 - say so, rather than lose it
+                print(f"e2e: couldn't put the speaker {self.speaker_name}'s {what} back ({e}); it was: {s}",
+                      file=sys.stderr, flush=True)
 
     # -- save and put back --
 
