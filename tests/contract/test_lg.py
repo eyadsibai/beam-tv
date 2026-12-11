@@ -137,8 +137,9 @@ class Power(lg.LGTestCase):
                    err=b"lgtv: Wake-on-LAN needs the MAC address of the TV at 127.0.0.9, which is only "
                        b"saved for the configured TV (LGTV_HOST points elsewhere)\n")
 
-    @unittest.skipUnless(os.environ.get("GITHUB_ACTIONS") == "true" or os.environ.get("BEAM_LIVINGROOM") == "1",
-                         "sends a real Wake-on-LAN broadcast: runs in CI, or inside scripts/tv-emulator run")
+    @unittest.skipUnless(sys.platform.startswith("linux") and (os.environ.get("GITHUB_ACTIONS") == "true"
+                                                             or os.environ.get("BEAM_LIVINGROOM") == "1"),
+                         "sends a real Wake-on-LAN broadcast: runs in CI on Linux, or inside scripts/tv-emulator run")
     def test_on_sends_the_wake_packet(self):
         # The magic packet is broadcast (255.255.255.255 and the TV's /24): harmless on a CI
         # runner or in the emulator's sealed network, which is all this runs on
