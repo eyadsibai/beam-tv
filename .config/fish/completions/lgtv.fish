@@ -42,3 +42,4 @@ complete -c lgtv -n 'test (count (commandline -opc)) -eq 2; and __fish_seen_subc
 complete -c lgtv -n '__fish_seen_subcommand_from devmode' -a 'renew status fetch set gui'
 complete -c lgtv -n '__fish_seen_subcommand_from shot' -F
 complete -c lgtv -n '__fish_seen_subcommand_from open youtube ytsearch' -l stdin -d 'Read it from stdin'
+complete -c lgtv -n '__fish_seen_subcommand_from ytsearch' -l on-tv -d 'Show the results on the TV'

@@ -147,7 +147,8 @@ _beam_tool() {
     lgtv:screen) (( n == 1 )) && compadd off on ;;
     lgtv:type) compadd -- --enter ;;
     androidtv:type) compadd -- --enter --adb ;;
-    lgtv:open|lgtv:youtube|lgtv:ytsearch|samsungtv:open|samsungtv:youtube|androidtv:open|androidtv:youtube|androidtv:ytsearch)
+    lgtv:ytsearch) (( n <= 2 )) && [[ $PREFIX == -* ]] && compadd -- --stdin --on-tv ;;
+    lgtv:open|lgtv:youtube|samsungtv:open|samsungtv:youtube|androidtv:open|androidtv:youtube|androidtv:ytsearch)
       (( n == 1 )) && [[ $PREFIX == -* ]] && compadd -- --stdin ;;
     androidtv:adb) (( n == 1 )) && compadd status setup pair connect off ;;
     androidtv:apps|androidtv:playing) compadd -- --json ;;
@@ -187,7 +188,8 @@ _beam_main() {
     'devmode:LG Developer Mode' 'wait-tv:wait until the TV answers'
     'firewall:let the TV reach this machine' 'scenes:list scenes'
     'mpris:the TV as a media player for media keys' 'menu:the TV submenu in the Omarchy menu'
-    'web:a remote for phones on your network' 'mcp:an MCP server, for AI apps to control the TV')
+    'web:a remote for phones on your network' 'mcp:an MCP server, for AI apps to control the TV'
+    'youtube:play a YouTube video, or search YouTube (--on-tv: on the TV)')
 
   # beam [-t|--tv TV] [-s|--speaker|--sonos SPEAKER] <command> ...; the last -t counts, as in beam
   local i=2 tv= sonos=
@@ -243,6 +245,12 @@ _beam_main() {
     menu) (( n == 1 )) && compadd install remove ;;
     web) compadd -- --port --new-token --host ;;
     mcp) compadd -- --help ;;
+    youtube) # beam youtube <url|id> | --stdin, or beam youtube search [--on-tv] <query> | --stdin
+      if (( n == 1 )); then
+        if [[ $PREFIX == -* ]]; then compadd -- --stdin; else compadd search; fi
+      elif [[ $words[i+1] == search && $PREFIX == -* ]]; then
+        compadd -- --on-tv --stdin
+      fi ;;
     cast) # beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
       local -a queue names
       queue=('play:replace the queue with these and play' 'add:add to the end of the queue' pause resume

@@ -186,6 +186,26 @@ final class RemoteSession: ObservableObject {
         s.start("beam", ["tv", "ytsearch", "--stdin"], input: q + "\n")  // not in the arguments: see Shell.run
     }
 
+    /// The TV's own YouTube app searches, and its results fill the TV's screen, to pick with
+    /// the arrows (an LG TV: `beam youtube search --on-tv`).
+    func searchYouTubeOnTV(_ query: String) {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return }
+        search?.stop()
+        ytResults = []
+        ytStatus = "Searching in the TV's YouTube app…"
+        Task {
+            // Up to about 140 s: waking the TV, YouTube starting and settling
+            let r = await Shell.run("beam", ["youtube", "search", "--on-tv", "--stdin"], timeout: 180, input: q + "\n")
+            // Its last line says how it went: shown, the viewer left YouTube, or not known
+            let said = r.out.split(separator: "\n").last.map(String.init) ?? ""
+            ytStatus = !r.ok ? r.reason
+                : said.contains("wasn't sent again") ? "You left YouTube on the TV, so the search wasn't sent"
+                : said.contains("didn't say what's on screen") ? "Asked YouTube on the TV to search; check the TV"
+                : "The results are on the TV: pick one with the arrows"
+        }
+    }
+
     func playYouTube(_ id: String) {
         ytResults = []
         startYouTube(id, status: "Starting it on the TV…")

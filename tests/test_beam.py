@@ -3860,3 +3860,19 @@ class BeamShellTests(unittest.TestCase):
         out = self.run_install("--uninstall")
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertNotIn("beam-tv", menu.read_text())
+
+
+class CommandWordsTests(unittest.TestCase):
+    """tvcommon's lists of beam's command words, which beam doctor warns about scenes with,
+    are the bash beam's own (is_command and soon_command)."""
+
+    def test_they_match_the_bash_beam(self):
+        src = (BIN_DIR / "beam").read_text()
+        spec = importlib.util.spec_from_file_location("tvcommon_words", SHARE_DIR / "tvcommon.py")
+        tvc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tvc)
+        words = re.search(r"(?m)^is_command\(\) \{\n  \[\[ \$1 == @\(([^)]*)\) \]\]", src).group(1).split("|")
+        self.assertEqual(set(words) - {""}, set(tvc.COMMAND_WORDS))
+        soon = re.search(r"(?m)^soon_command\(\) \{ \[\[ \$1 == @\(([^)]*)\) \]\]; \}", src).group(1).split("|")
+        self.assertEqual(set(soon), set(tvc.SOON_COMMAND_WORDS))
+        self.assertFalse(tvc.COMMAND_WORDS & tvc.SOON_COMMAND_WORDS)

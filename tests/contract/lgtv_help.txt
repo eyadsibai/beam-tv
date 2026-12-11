@@ -23,6 +23,9 @@ lgtv — control the LG webOS TV from this machine.
   lgtv open <url>             open a URL in the TV browser
   lgtv youtube <url|id>       play a video in the YouTube app (as the phone's cast button does)
   lgtv ytsearch <query>       search YouTube; one JSON line per video (id, title, channel, ...)
+  lgtv ytsearch --on-tv <query>
+                              search in the TV's YouTube app instead: the results fill the
+                              TV's screen, to pick with the arrows (lgtv key, lgtv remote)
                               open, youtube and ytsearch take --stdin instead: the link or search
                               on stdin's first line, kept out of the process list
   lgtv notify <message>       show a toast on the TV

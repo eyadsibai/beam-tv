@@ -107,7 +107,7 @@ sys.exit(1)
         self.fails("ytsearch", "cats", err=b"lgtv: YouTube search needs yt-dlp\n")
 
     def test_search_usage(self):
-        self.fails("ytsearch", err=b"lgtv: usage: lgtv ytsearch <query> | --stdin\n")
+        self.fails("ytsearch", err=b"lgtv: usage: lgtv ytsearch [--on-tv] <query> | --stdin\n")
         self.fails("ytsearch", "--stdin", err=b"lgtv: nothing came on stdin\n", input=b"\n")
 
 

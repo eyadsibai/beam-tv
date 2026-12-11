@@ -24,6 +24,9 @@ import subprocess
 import sys
 import threading
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tvcommon  # noqa: E402
+
 SERVER_INFO = {"name": "beam", "title": "Beam", "version": "1.0.0"}
 MODERN = ["2026-07-28"]                                         # per-request _meta
 LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]  # initialize handshake
@@ -46,9 +49,7 @@ INSTRUCTIONS = (
     "If a call fails, tell the user what it said; `beam doctor` (run by the user) explains the setup.")
 
 # beam's own commands: a scene can't be called one of these (beam would run the command).
-BUILTINS = {"setup", "discover", "tvs", "speakers", "use", "link", "forget", "status", "tv", "on", "off", "sonos",
-            "vol", "volume", "mute", "unmute", "pipe", "remote", "apps", "cast", "seek", "videos", "library", "gui", "screen", "headless",
-            "devmode", "wait-tv", "firewall", "scenes", "mpris", "menu", "web", "mcp", "doctor", "help"}
+BUILTINS = tvcommon.COMMAND_WORDS
 # Remote keys every kind of TV takes (each tool maps them to its own names). No POWER:
 # turning a TV off goes through power_off, which clients confirm.
 KEYS = ["UP", "DOWN", "LEFT", "RIGHT", "ENTER", "BACK", "HOME", "EXIT", "MENU", "INFO",
