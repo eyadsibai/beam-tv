@@ -29,6 +29,9 @@ the state it shows, /_sim/set takes:
                                   socket) are accepted but never answered, as a real TV
                                   now and then drops one
   {"sound_output": "external_arc"}  where the sound goes (getSoundOutput, volumeStatus)
+  {"quick_start": true}           Quick Start+: off (ssap://system/turnOff) leaves it answering, in
+                                  "Active Standby", and Wake-on-LAN brings it back to "Active"
+  {"devmode_token": "<token>"}    the Developer Mode session token LG's server accepts (below)
   {"power": "Active Standby"}     a state the TV reports while it still answers (with Quick
                                   Start+, an "off" TV answers as "Active Standby"); "Active"
                                   and "Screen Off" too. "off" and "on" turn it off and wake it
@@ -40,6 +43,14 @@ the state it shows, /_sim/set takes:
   {"launch_delay": secs}          an app that isn't running comes on screen that long after
                                   its launch is answered, as a slow-starting app does
 
+With --dlna it is also the DLNA MediaRenderer every webOS TV has, which `beam cast` sends
+videos to: SSDP answers for AVTransport and RenderingControl, a description and SOAP control
+on port 1817. Play fetches the video's first bytes, as a TV does; the state's "dlna" shows
+the transport state, the URI, the actions sent and each fetch's HTTP status.
+Port 1817 also stands in for developer.lge.com's Developer Mode session calls
+(/secure/CheckDevModeSession.dev and ResetDevModeSession.dev, for lgtv with
+LGTV_DEVMODE_URL=http://<host>:1817); the state's "devmode" counts the checks and resets.
+
 The message shapes follow the client libraries that implement this protocol against real
 TVs, and their captured responses: aiowebostv (github.com/home-assistant-libs/aiowebostv),
 pywebostv (github.com/supersaiyanmode/PyWebOSTV) and LGWebOSRemote
@@ -49,10 +60,13 @@ LG's firmware.
 """
 import argparse
 import asyncio
+import html
 import base64
 import binascii
 import json
+import re
 import secrets
+import time
 import ssl
 import struct
 import sys
@@ -61,12 +75,14 @@ import uuid
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from aiohttp import WSMsgType, web
+from aiohttp import ClientError, ClientSession, ClientTimeout, WSMsgType, web
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from simcommon import add_sim_routes, make_cert, start_ssdp, start_wol, until_stopped  # noqa: E402
 
 ST = "urn:lge-com:service:webos-second-screen:1"
+AVT = "urn:schemas-upnp-org:service:AVTransport:1"
+RC = "urn:schemas-upnp-org:service:RenderingControl:1"
 DESCRIPTION_PORT = 1817
 
 LAUNCH_POINTS = [  # id, title (a few real webOS app ids): what the user sees in the launcher
@@ -202,6 +218,14 @@ class LGTV:
         self.runner = None
         self.ssdp = None
         self.cert = make_cert(self.host)
+        self.dlna = args.dlna           # also a DLNA MediaRenderer (--dlna)
+        self.transport, self.uri, self.played_at, self.duration = "NO_MEDIA_PRESENT", "", 0.0, ""
+        self.pos_base = 0               # where playback was when its clock last started (a pause, a seek)
+        self.dlna_gen = 0               # bumped by clear, so a late fetch can't land in the next test's log
+        self.dlna_actions, self.dlna_fetches = [], []   # SOAP actions sent; HTTP status of each fetch
+        self.tasks = set()              # background tasks, kept until they finish
+        self.quick_start = False        # Quick Start+: "off" is Active Standby, still answering
+        self.devmode_token, self.devmode_checks, self.devmode_resets = "", 0, 0
 
     def state(self):
         return {"power": self.power, "volume": self.volume, "muted": self.muted, "app": self.app,
@@ -212,7 +236,11 @@ class LGTV:
                 "shots": self.shots, "fetches": self.fetches,
                 "running": sorted(self.running), "youtube_search": self.youtube_search,
                 "launch_delay": self.launch_delay, "stall_handshakes": self.stall_handshakes,
-                "stalled": self.stalled, "errors": self.errors, "unanswered": sorted(self.unanswered)}
+                "stalled": self.stalled, "errors": self.errors, "unanswered": sorted(self.unanswered),
+                "quick_start": self.quick_start,
+                "devmode": {"checks": self.devmode_checks, "resets": self.devmode_resets},
+                "dlna": {"state": self.transport, "uri": self.uri, "actions": self.dlna_actions,
+                         "fetches": self.dlna_fetches} if self.dlna else None}
 
     async def set(self, changes):
         # the ones a bad value refuses (ValueError: /_sim/set answers 400), before anything changes
@@ -239,6 +267,10 @@ class LGTV:
             self.screen = screen
         if "launch_delay" in changes:
             self.launch_delay = max(0.0, float(changes["launch_delay"]))
+        if "quick_start" in changes:
+            self.quick_start = bool(changes["quick_start"])
+        if "devmode_token" in changes:
+            self.devmode_token = str(changes["devmode_token"])
         for k in ("pairing", "volume", "muted", "text"):
             if k in changes:
                 setattr(self, k, changes[k])
@@ -272,6 +304,11 @@ class LGTV:
             self.keys, self.pointer, self.toasts, self.launches, self.media = [], [], [], [], []
             self.shots = self.fetches = self.stalled = 0
             self.running, self.youtube_search, self.launch_delay = {self.app}, None, 0.0
+            self.devmode_checks = self.devmode_resets = 0
+            self.dlna_actions, self.dlna_fetches = [], []
+            self.dlna_gen += 1
+            self.transport, self.uri, self.played_at, self.duration = "NO_MEDIA_PRESENT", "", 0.0, ""
+            self.pos_base = 0
 
     @staticmethod
     def screen_from(value):
@@ -360,6 +397,9 @@ class LGTV:
             power = "ssap://com.webos.service.tvpower/power/getPowerState"
             await self.notify(power, {"state": "Active", "processing": "Request Power Off"})
             await self.notify(power, {"state": "Active Standby"})
+            if self.quick_start:   # the network stays up: it answers, as Active Standby
+                self.power = "Active Standby"
+                return
             self.power = "off"
             if self.ssdp:
                 self.ssdp.enabled = False
@@ -367,11 +407,22 @@ class LGTV:
                 await ws.close()
             await self.unserve()
 
+    def spawn(self, coro):
+        """A background task, referenced until it's done (the loop only keeps a weak one)."""
+        task = asyncio.get_running_loop().create_task(coro)
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
+        return task
+
     def wake_soon(self):
-        asyncio.get_running_loop().create_task(self.wake())
+        self.spawn(self.wake())
 
     async def wake(self):
         async with self.power_lock:
+            if self.power == "Active Standby":   # Quick Start+ put it there (or /_sim/set did): it answers
+                self.power = "Active"
+                await self.notify("ssap://com.webos.service.tvpower/power/getPowerState")
+                return
             if self.power != "off":
                 return
             try:
@@ -519,7 +570,7 @@ class LGTV:
             return await ok()
         if uri == "ssap://system/turnOff":
             await ok()
-            asyncio.get_running_loop().create_task(self.turn_off())
+            self.spawn(self.turn_off())
             return None
         if uri == "ssap://com.webos.applicationManager/getForegroundAppInfo":
             return await ok(appId=self.app, processId="", windowId="")
@@ -666,6 +717,145 @@ class LGTV:
             self.sockets.discard(ws)
         return ws
 
+    # ----- DLNA: the MediaRenderer (--dlna) -----
+
+    async def dmr(self, request):
+        if not self.dlna or self.power == "off":
+            raise web.HTTPNotFound()
+        udn = f"uuid:{uuid.uuid5(uuid.NAMESPACE_URL, 'lg-dmr-' + self.host)}"
+        services = "".join(
+            f"<service><serviceType>{st}</serviceType><serviceId>urn:upnp-org:serviceId:{name}</serviceId>"
+            f"<SCPDURL>/dmr/{name}.xml</SCPDURL><controlURL>/dmr/control/{name}</controlURL>"
+            f"<eventSubURL>/dmr/event/{name}</eventSubURL></service>"
+            for st, name in ((AVT, "AVTransport"), (RC, "RenderingControl")))
+        xml = f"""<?xml version="1.0" encoding="utf-8"?>
+<root xmlns="urn:schemas-upnp-org:device-1-0"><specVersion><major>1</major><minor>0</minor></specVersion>
+<device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>
+<friendlyName>{escape(self.name)}</friendlyName><manufacturer>LG Electronics</manufacturer>
+<modelName>{escape(self.model)}</modelName><UDN>{udn}</UDN><serviceList>{services}</serviceList></device></root>"""
+        return web.Response(text=xml, content_type="text/xml")
+
+    def position(self):
+        """RelTime: where playback is (it stands still while paused), up to the duration when
+        the metadata gave one."""
+        if self.transport not in ("PLAYING", "PAUSED_PLAYBACK"):
+            return 0
+        secs = self.pos_base + (int(time.monotonic() - self.played_at) if self.transport == "PLAYING" else 0)
+        total = hms_secs(self.duration)
+        return min(secs, total) if total is not None else secs
+
+    async def fetch(self, uri, gen):
+        """What a TV does with a video it's told to play: fetch it (its first bytes here). The
+        status goes in the log of the run that asked (not one /_sim/set cleared since)."""
+        try:
+            async with ClientSession(timeout=ClientTimeout(total=20)) as s, \
+                    s.get(uri, headers={"Range": "bytes=0-65535"}) as r:
+                await r.content.read(65536)
+                status = r.status
+        except (TimeoutError, ClientError, ValueError):
+            status = 0
+        if gen == self.dlna_gen:
+            self.dlna_fetches.append(status)
+
+    # The actions each service defines (of those the simulator answers)
+    DMR_ACTIONS = {AVT: {"SetAVTransportURI", "Play", "Pause", "Stop", "Seek", "GetTransportInfo",
+                         "GetPositionInfo", "GetMediaInfo"},
+                   RC: {"GetVolume", "SetVolume", "SetRelativeVolume", "GetMute", "SetMute"}}
+
+    @staticmethod
+    def upnp_error(code, text):
+        fault = ('<s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail>'
+                 f'<UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>{code}</errorCode>'
+                 f'<errorDescription>{text}</errorDescription></UPnPError></detail></s:Fault>')
+        return web.Response(status=500, text=soap_envelope(fault), content_type="text/xml")
+
+    async def dmr_control(self, request):
+        if not self.dlna or self.power == "off":
+            raise web.HTTPNotFound()
+        service = {"AVTransport": AVT, "RenderingControl": RC}.get(request.match_info["service"])
+        if service is None:
+            raise web.HTTPNotFound()
+        action = request.headers.get("SOAPAction", "").strip('"').rsplit("#", 1)[-1]
+        body = await request.text()
+
+        def arg(name):
+            m = re.search(rf"<{name}>([^<]*)</{name}>", body, re.S)
+            return html.unescape(m.group(1)) if m else ""
+
+        self.dlna_actions.append(action)
+        if action not in self.DMR_ACTIONS[service]:   # unknown, or another service's
+            return self.upnp_error(401, "Invalid Action")
+        out = ""
+        if action == "SetAVTransportURI":
+            self.uri, self.transport, self.pos_base = arg("CurrentURI"), "STOPPED", 0
+            m = re.search(r'duration="([^"]+)"', arg("CurrentURIMetaData"))
+            self.duration = m.group(1) if m else ""
+        elif action == "Play":
+            if not self.uri:
+                return self.upnp_error(701, "Transition not available")
+            if self.transport != "PAUSED_PLAYBACK":   # from the start; a resume goes on from where it paused
+                self.pos_base = 0
+                self.spawn(self.fetch(self.uri, self.dlna_gen))
+            if self.transport != "PLAYING":
+                self.played_at = time.monotonic()
+            self.transport = "PLAYING"
+        elif action == "Pause":
+            if self.transport == "PLAYING":
+                self.pos_base, self.transport = self.position(), "PAUSED_PLAYBACK"
+        elif action == "Stop":
+            self.transport, self.pos_base = ("STOPPED" if self.uri else "NO_MEDIA_PRESENT"), 0
+        elif action == "Seek":
+            target = hms_secs(arg("Target"))
+            if arg("Unit") != "REL_TIME":
+                return self.upnp_error(710, "Seek mode not supported")
+            if target is None or self.transport not in ("PLAYING", "PAUSED_PLAYBACK"):
+                return self.upnp_error(711, "Illegal seek target")
+            total = hms_secs(self.duration)
+            self.pos_base, self.played_at = min(target, total) if total is not None else target, time.monotonic()
+        elif action == "GetTransportInfo":
+            out = (f"<CurrentTransportState>{self.transport}</CurrentTransportState>"
+                   "<CurrentTransportStatus>OK</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed>")
+        elif action == "GetPositionInfo":
+            p = self.position()
+            out = (f"<Track>1</Track><TrackDuration>{self.duration or 'NOT_IMPLEMENTED'}</TrackDuration>"
+                   f"<TrackURI>{escape(self.uri)}</TrackURI><RelTime>{p // 3600}:{p // 60 % 60:02}:{p % 60:02}</RelTime>")
+        elif action == "GetMediaInfo":
+            out = f"<NrTracks>{int(bool(self.uri))}</NrTracks><CurrentURI>{escape(self.uri)}</CurrentURI>"
+        elif action == "GetVolume":
+            out = f"<CurrentVolume>{self.volume}</CurrentVolume>"
+        elif action == "SetVolume":
+            if not arg("DesiredVolume").isdigit():
+                return self.upnp_error(402, "Invalid Args")
+            await self.set_volume(int(arg("DesiredVolume")))
+        elif action == "GetMute":
+            out = f"<CurrentMute>{int(self.muted)}</CurrentMute>"
+        elif action == "SetRelativeVolume":
+            if not re.fullmatch(r"[+-]?\d+", arg("Adjustment")):
+                return self.upnp_error(402, "Invalid Args")
+            await self.set_volume(self.volume + int(arg("Adjustment")))
+            out = f"<NewVolume>{self.volume}</NewVolume>"
+        elif action == "SetMute":
+            if arg("DesiredMute") not in ("0", "1", "true", "false"):
+                return self.upnp_error(402, "Invalid Args")
+            self.muted = arg("DesiredMute") in ("1", "true")
+            await self.notify_volume()
+        return web.Response(text=soap_envelope(f'<u:{action}Response xmlns:u="{service}">{out}</u:{action}Response>'),
+                            content_type="text/xml", headers={"EXT": ""})
+
+    # ----- developer.lge.com's Developer Mode session (for LGTV_DEVMODE_URL) -----
+
+    async def devmode(self, request):
+        """{"result": "success", "errorMsg": "<hours left>"} for the token set, as LG's server answers."""
+        reset = request.path.endswith("ResetDevModeSession.dev")
+        tok = request.query.get("sessionToken", "")
+        if not self.devmode_token or tok != self.devmode_token:
+            return web.json_response({"result": "fail", "errorMsg": "Invalid session token"})
+        if reset:
+            self.devmode_resets += 1
+        else:
+            self.devmode_checks += 1
+        return web.json_response({"result": "success", "errorMsg": "999:59:59" if reset else "512:00:00"})
+
     # ----- discovery -----
 
     async def description(self, request):
@@ -681,6 +871,17 @@ class LGTV:
         return web.Response(text=xml, content_type="text/xml")
 
 
+def hms_secs(t):
+    """"1:02:03" (or "0:00:05.000") -> seconds; None for anything else (NOT_IMPLEMENTED, "")."""
+    m = re.fullmatch(r"(\d+):(\d\d):(\d\d)(?:\.\d+)?", (t or "").strip())
+    return int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3]) if m else None
+
+
+def soap_envelope(body):
+    return ('<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
+            f's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>{body}</s:Body></s:Envelope>')
+
+
 async def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--host", default="127.0.0.1", help="the address to serve on (default 127.0.0.1)")
@@ -692,6 +893,8 @@ async def main():
                     help="what the person at the TV does with the pairing prompt")
     ap.add_argument("--name", default="[LG] webOS TV OLED55C1PVA")
     ap.add_argument("--model", default="OLED55C1PVA")
+    ap.add_argument("--dlna", action="store_true",
+                    help="also be the TV's DLNA MediaRenderer, which beam cast sends videos to")
     args = ap.parse_args()
     tv = LGTV(args)
 
@@ -705,13 +908,21 @@ async def main():
 
     control = web.Application()
     control.router.add_get("/description.xml", tv.description)
+    control.router.add_get("/dmr.xml", tv.dmr)
+    control.router.add_post("/dmr/control/{service}", tv.dmr_control)
+    control.router.add_get("/secure/CheckDevModeSession.dev", tv.devmode)
+    control.router.add_get("/secure/ResetDevModeSession.dev", tv.devmode)
     add_sim_routes(control, tv, web)
     control_runner = web.AppRunner(control)
     await control_runner.setup()
     await web.TCPSite(control_runner, args.host, DESCRIPTION_PORT).start()
 
     usn = f"uuid:{uuid.uuid5(uuid.NAMESPACE_URL, 'lg-' + args.host)}"
-    tv.ssdp = await start_ssdp(args.host, args.join, [(ST, f"http://{args.host}:{DESCRIPTION_PORT}/description.xml", usn)],
+    answers = [(ST, f"http://{args.host}:{DESCRIPTION_PORT}/description.xml", usn)]
+    if args.dlna:
+        dmr_usn = f"uuid:{uuid.uuid5(uuid.NAMESPACE_URL, 'lg-dmr-' + args.host)}"
+        answers += [(st, f"http://{args.host}:{DESCRIPTION_PORT}/dmr.xml", dmr_usn) for st in (AVT, RC)]
+    tv.ssdp = await start_ssdp(args.host, args.join, answers,
                                "WebOS/4.1.0 UPnP/1.0 webOSTV/1.0")
     if args.wol:
         await start_wol(args.mac, tv.wake_soon)

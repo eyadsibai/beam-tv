@@ -214,3 +214,14 @@ func TestOpenURLHeaderTimeout(t *testing.T) {
 		t.Errorf("err = %#v", err)
 	}
 }
+
+func TestDevmodeURLFromTheEnvironment(t *testing.T) {
+	t.Setenv("LGTV_DEVMODE_URL", "")
+	if got := devmodeCheck(); got != "https://developer.lge.com/secure/CheckDevModeSession.dev" {
+		t.Errorf("default check URL: %s", got)
+	}
+	t.Setenv("LGTV_DEVMODE_URL", "http://127.0.0.1:1817/")
+	if got, want := devmodeReset(), "http://127.0.0.1:1817/secure/ResetDevModeSession.dev"; got != want {
+		t.Errorf("reset URL: %s, want %s", got, want)
+	}
+}

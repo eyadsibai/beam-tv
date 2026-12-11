@@ -67,10 +67,17 @@ func cmdCast(args []string) {
 // expires unless ResetDevModeSession.dev is called with the TV's token now and then. That
 // call goes to LG's servers, so the weekly timer renews it even when the TV is off.
 
-const (
-	devmodeCheck = "https://developer.lge.com/secure/CheckDevModeSession.dev"
-	devmodeReset = "https://developer.lge.com/secure/ResetDevModeSession.dev"
-)
+// devmodeURL is LG's server for the session; LGTV_DEVMODE_URL points the calls at a
+// stand-in (the tests' LG simulator), as the Python lgtv does.
+func devmodeURL() string {
+	if u := os.Getenv("LGTV_DEVMODE_URL"); u != "" {
+		return strings.TrimRight(u, "/")
+	}
+	return "https://developer.lge.com"
+}
+
+func devmodeCheck() string { return devmodeURL() + "/secure/CheckDevModeSession.dev" }
+func devmodeReset() string { return devmodeURL() + "/secure/ResetDevModeSession.dev" }
 
 func devmodeFile() string { return secret("devmode-token") }
 
@@ -312,11 +319,11 @@ func cmdDevmode(args []string) {
 			"or `lgtv devmode set <token>`")
 	}
 	if sub == "renew" {
-		devmodeCall(devmodeReset, tok)
-		left := devmodeCall(devmodeCheck, tok)
+		devmodeCall(devmodeReset(), tok)
+		left := devmodeCall(devmodeCheck(), tok)
 		fmt.Printf("Developer Mode session renewed (%s remaining)\n", left)
 	} else {
-		left := devmodeCall(devmodeCheck, tok)
+		left := devmodeCall(devmodeCheck(), tok)
 		fmt.Printf("Developer Mode session: %s remaining\n", left)
 	}
 }
