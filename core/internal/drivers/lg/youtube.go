@@ -881,8 +881,7 @@ func printYoutubeSearch(query string, n int) error {
 		if len(lines) > 0 {
 			why = lines[len(lines)-1]
 		}
-		why = linkRe.ReplaceAllString(why, "the link")
-		return errors.New(nameNoSearch(why, query))
+		return errors.New(searchError(why, query))
 	}
 	v, err := py.Load([]byte(stdout.String()))
 	if err != nil {
@@ -909,9 +908,26 @@ func printYoutubeSearch(query string, n int) error {
 	return nil
 }
 
+// searchMark stands in for the search while links are rewritten: no space in it, so a link
+// with the search in it stays one word.
+const searchMark = "\x00S\x00"
+
+// searchError is yt-dlp's error, to show, with the search and the links in it gone
+// (tvcommon.search_error). The search first (one with a link in it no longer matches once the
+// link is rewritten), as a mark with no space, so a link with the search in it
+// (?search_query=cats&sp=...) is still rewritten whole.
+func searchError(text, query string) string {
+	marked := nameNoSearchAs(strings.ReplaceAll(text, "\x00", ""), query, searchMark)
+	return strings.ReplaceAll(linkRe.ReplaceAllLiteralString(marked, "the link"), searchMark, "the search")
+}
+
 // nameNoSearch is yt-dlp's error, to show, with every form of the search in it, as given (its
 // words with any spacing, any case) or URL-encoded, written "the search" (tvcommon.name_no_search).
 func nameNoSearch(text, query string) string {
+	return nameNoSearchAs(text, query, "the search")
+}
+
+func nameNoSearchAs(text, query, name string) string {
 	words := strings.Fields(query)
 	if len(words) == 0 {
 		return text
@@ -927,5 +943,5 @@ func nameNoSearch(text, query string) string {
 			forms = append(forms, regexp.QuoteMeta(f))
 		}
 	}
-	return regexp.MustCompile("(?i)"+strings.Join(forms, "|")).ReplaceAllString(text, "the search")
+	return regexp.MustCompile("(?i)"+strings.Join(forms, "|")).ReplaceAllLiteralString(text, name)
 }

@@ -861,6 +861,19 @@ class MoreLogTests(Sandbox):
         self.assertEqual(str(cm.exception), "ERROR: no results for the search")
         self.assertNotIn("cats", self.log.read_text().lower())
 
+    def test_a_search_inside_a_link_leaves_none_of_the_link(self):
+        for err, query, want in (
+                ("ERROR: no results at https://www.youtube.com/results?search_query=cats&sp=SeCrEt9 now",
+                 "cats", "ERROR: no results at the link now"),
+                ("ERROR: no results for cats at https://www.youtube.com/results?q=cats",
+                 "cats", "ERROR: no results for the search at the link"),
+                ("ERROR: no results for Cats https://example.test/?t=SeCrEt9",
+                 "cats  https://example.test/?t=SeCrEt9", "ERROR: no results for the search"),
+                ("ERROR: no results for cats\x00S\x00 at https://x.test/?q=cats%20dogs&k=SeCrEt9",
+                 "cats dogs", "ERROR: no results for catsS at the link")):
+            with self.subTest(err=err):
+                self.assertEqual(tvcommon.search_error(err, query), want)
+
     def test_a_failed_search_names_no_form_of_it(self):
         self.assertEqual(tvcommon.name_no_search("no results for CATS  and Dogs at cats%20and%20dogs, cats+and+dogs",
                                                  " cats and dogs "),

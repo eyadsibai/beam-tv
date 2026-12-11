@@ -92,3 +92,22 @@ func TestAFailedSearchNeverNamesTheSearch(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// The search goes first, as a mark with no space: a search with a link in it leaves none of
+// its words, and a link with the search in it leaves none of the link (tvcommon.search_error).
+func TestSearchError(t *testing.T) {
+	for _, c := range []struct{ err, query, want string }{
+		{"ERROR: no results at https://www.youtube.com/results?search_query=cats&sp=SeCrEt9 now",
+			"cats", "ERROR: no results at the link now"},
+		{"ERROR: no results for cats at https://www.youtube.com/results?q=cats",
+			"cats", "ERROR: no results for the search at the link"},
+		{"ERROR: no results for Cats https://example.test/?t=SeCrEt9",
+			"cats  https://example.test/?t=SeCrEt9", "ERROR: no results for the search"},
+		{"ERROR: no results for cats\x00S\x00 at https://x.test/?q=cats%20dogs&k=SeCrEt9",
+			"cats dogs", "ERROR: no results for catsS at the link"},
+	} {
+		if got := searchError(c.err, c.query); got != c.want {
+			t.Errorf("searchError(%q, %q) = %q, want %q", c.err, c.query, got, c.want)
+		}
+	}
+}

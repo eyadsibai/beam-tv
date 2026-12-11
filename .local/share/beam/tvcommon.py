@@ -1353,7 +1353,7 @@ def hide_search(text, query):
     return "\n".join(out)
 
 
-def name_no_search(text, query):
+def name_no_search(text, query, name="the search"):
     """`text` (yt-dlp's error, to show) with every form of the search in it, as given (its words
     with any spacing, any case) or URL-encoded, written "the search"."""
     q = " ".join(str(query or "").split())
@@ -1361,7 +1361,18 @@ def name_no_search(text, query):
         return text
     forms = [r"\s+".join(map(re.escape, q.split()))]
     forms += [re.escape(f) for f in {urllib.parse.quote(q), urllib.parse.quote_plus(q)} if f != q]
-    return re.sub("|".join(forms), "the search", text, flags=re.IGNORECASE)
+    return re.sub("|".join(forms), lambda _: name, text, flags=re.IGNORECASE)
+
+
+_SEARCH_MARK = "\x00S\x00"   # no space in it: a link it stands in stays one word
+
+
+def search_error(text, query):
+    """yt-dlp's error, to show: the search and the links in it gone. The search first (one
+    with a link in it no longer matches once the link is rewritten), as a mark with no space,
+    so a link with the search in it (?search_query=cats&sp=...) is still rewritten whole."""
+    marked = name_no_search(str(text or "").replace("\x00", ""), query, _SEARCH_MARK)
+    return redact_links(marked).replace(_SEARCH_MARK, "the search")
 
 
 # ---------- the log: ~/.local/state/beam/beam.log ----------
@@ -1941,9 +1952,7 @@ def print_youtube_search(query, n=15):
         log_lines("yt-dlp", "DEBUG", hide_search(r.stderr, query))
     if r.returncode != 0:
         # yt-dlp may quote the search ('query "..." page 1'): never shown, as a link isn't
-        # The search first: a search with a link in it no longer matches once the link is rewritten
-        why = name_no_search((r.stderr.strip().splitlines() or ["yt-dlp failed"])[-1], query)
-        raise RuntimeError(redact_links(why))
+        raise RuntimeError(search_error((r.stderr.strip().splitlines() or ["yt-dlp failed"])[-1], query))
     for e in json.loads(r.stdout).get("entries", []):
         if e.get("id"):
             print(json.dumps({"id": e["id"], "title": e.get("title") or "", "channel": e.get("channel") or "",
