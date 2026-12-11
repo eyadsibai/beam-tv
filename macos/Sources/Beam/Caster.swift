@@ -49,6 +49,13 @@ struct Video: Identifiable, Hashable {
     }
 }
 
+/// One TV in a broadcast, as `cast watch` lists it
+struct GroupTV: Hashable {
+    let name: String
+    let state: String
+    let message: String
+}
+
 /// The caster's state (`cast watch`), the video library (`cast videos`) and its
 /// thumbnails (`cast thumbs`), and the cast commands.
 @MainActor
@@ -62,6 +69,18 @@ final class Caster: ObservableObject {
     @Published var index = -1
     @Published var videos: [Video] = []
     @Published var error = ""
+    /// A broadcast: the TVs picked to play on at once (`cast play --to`/`--all`); none, the
+    /// current TV. It plays one video from this Mac or a link: no queue, folder or library.
+    @Published var castTo: [String] = []
+    /// The TVs a video can go to (not one over HDMI-CEC): all of them is `--all`
+    var castable: [String] = []
+    /// Each TV in the broadcast playing, if one is
+    @Published var group: [GroupTV] = []
+    var broadcasting: Bool { !castTo.isEmpty && source.isEmpty }
+    private var broadcastArgs: [String] {
+        guard broadcasting else { return [] }
+        return Set(castTo) == Set(castable) ? ["--all"] : ["--to", castTo.joined(separator: ",")]
+    }
     /// Jellyfin and Plex libraries (`beam library`): their names, the one shown ("" for this
     /// Mac's videos), and what it last answered
     @Published var libraries: [String] = []
@@ -123,6 +142,7 @@ final class Caster: ObservableObject {
         index = Int(s.num("index"))
         queue = s.list("queue").map { $0.str("title") }
         error = state == "error" ? s.str("error") : ""
+        group = s.list("group").map { GroupTV(name: $0.str("name"), state: $0.str("state"), message: $0.str("message")) }
     }
 
     func loadVideos() {
@@ -212,10 +232,15 @@ final class Caster: ObservableObject {
     }
 
     func play(_ video: Video, folder: Bool = false) {
-        cast(folder ? ["play", "--folder"] : ["play"], [video.path])
+        cast((folder && !broadcasting ? ["play", "--folder"] : ["play"]) + broadcastArgs, [video.path])
     }
 
-    func add(_ video: Video) { cast(["add"], [video.path]) }
+    func playLink(_ link: String) { cast(["play"] + broadcastArgs, [link]) }
+
+    func add(_ video: Video) {
+        guard !broadcasting else { return }  // a broadcast has no queue
+        cast(["add"], [video.path])
+    }
 
     func openFiles() {
         let panel = NSOpenPanel()
@@ -224,7 +249,8 @@ final class Caster: ObservableObject {
         panel.message = "Choose videos to play on the TV"
         bringForward()
         if panel.runModal() == .OK {
-            cast(["play"], panel.urls.map(\.path))
+            let paths = panel.urls.map(\.path)
+            cast(["play"] + broadcastArgs, broadcasting ? Array(paths.prefix(1)) : paths)
         }
     }
 

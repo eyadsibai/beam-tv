@@ -69,6 +69,9 @@ struct CastView: View {
                 .fixedSize()
                 .help("Videos on this Mac, or a Jellyfin or Plex library")
             }
+            if caster.source.isEmpty && castable.count > 1 {
+                castToMenu
+            }
             HStack {
                 TextField(isLink ? "Press Return to play the link"
                           : caster.source.isEmpty ? "Search \(caster.videos.count) videos, or paste a link"
@@ -76,7 +79,7 @@ struct CastView: View {
                           text: $query)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit {
-                        if isLink { caster.cast(["play"], [query]); query = "" }
+                        if isLink { caster.playLink(query); query = "" }
                         else if !caster.source.isEmpty && (caster.libBusy || !libCurrent || !caster.libError.isEmpty) {
                             // the list is for another query, or the search failed: search (again), play nothing yet
                             caster.searchLibrary(query)
@@ -108,6 +111,43 @@ struct CastView: View {
         .padding(16)
     }
 
+    // MARK: where it plays
+
+    /// The TVs a video can go to: not one over HDMI-CEC
+    private var castable: [TVEntry] { store.tvs.filter { $0.kind != "cec" } }
+
+    private var castToLabel: String {
+        if caster.castTo.isEmpty { return "This TV" }
+        if Set(caster.castTo) == Set(castable.map(\.id)) { return "All TVs" }
+        return caster.castTo.map { $0.replacingOccurrences(of: "_", with: " ") }.joined(separator: ", ")
+    }
+
+    /// The current TV, or several at once (a broadcast)
+    private var castToMenu: some View {
+        Menu {
+            Button("This TV") { caster.castTo = [] }
+            Divider()
+            ForEach(castable) { tv in
+                Toggle(tv.title, isOn: Binding(
+                    get: { caster.castTo.contains(tv.id) },
+                    set: { on in caster.castTo = on ? caster.castTo + [tv.id] : caster.castTo.filter { $0 != tv.id } }))
+            }
+            Divider()
+            Button("All TVs") { caster.castTo = castable.map(\.id) }
+        } label: {
+            Label("Play on: \(castToLabel)", systemImage: "tv")
+        }
+        .fixedSize()
+        .help("Play on several TVs at once: pick them, or All TVs")
+        .task(id: castable) { caster.castable = castable.map(\.id) }
+    }
+
+    private func groupLine(_ tv: GroupTV) -> String {
+        let name = tv.name.replacingOccurrences(of: "_", with: " ")
+        let why = tv.state == "error" || tv.state == "skipped" ? " · \(tv.message)" : ""
+        return "\(name) · \(tv.state)\(why)"
+    }
+
     // MARK: now playing
 
     private var playingVideo: Video? {
@@ -133,6 +173,19 @@ struct CastView: View {
                 Text(caster.error.isEmpty ? caster.state.capitalized : caster.error)
                     .font(.caption)
                     .foregroundStyle(caster.error.isEmpty ? Color.secondary : Color.red)
+            }
+            if !caster.group.isEmpty {  // a broadcast: each TV and what it's doing
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(caster.group, id: \.self) { tv in
+                        Text(groupLine(tv))
+                            .font(.caption).lineLimit(1)
+                            .foregroundStyle(tv.state == "error" ? Color.red : Color.secondary)
+                    }
+                }
+                if caster.active {
+                    Button("Re-sync") { caster.command(["resync"]) }
+                        .help("Seek every TV to where the first one playing is")
+                }
             }
             if caster.active && caster.duration > 0 {
                 HStack {

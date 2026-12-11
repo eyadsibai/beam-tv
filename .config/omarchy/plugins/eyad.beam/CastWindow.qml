@@ -120,12 +120,27 @@ FloatingWindow {
   onMatchesChanged: libIndex = Math.max(0, Math.min(libIndex, matches.length - 1))
 
   function cast(args) { Quickshell.execDetached(["cast"].concat(args)) }
+  // The TVs picked to play on at once (a broadcast: `cast play --to`/`--all`); none: the current TV.
+  // A broadcast plays one video, from this computer or a link: no queue, folder or library.
+  property var castTo: []
+  readonly property var castableTvs: svc ? svc.tvs.filter(function(t) { return t.kind !== "cec" }) : []
+  readonly property bool broadcasting: castTo.length > 0 && !fromLibrary
+  function castArgs() {
+    if (!broadcasting) return []
+    return castTo.length === castableTvs.length ? ["--all"] : ["--to", castTo.join(",")]
+  }
+  function toggleCastTo(id) {
+    var i = castTo.indexOf(id)
+    castTo = i >= 0 ? castTo.filter(function(n) { return n !== id }) : castTo.concat([id])
+  }
   // Files and links go on cast's stdin (Service.castInput), never in its arguments
-  function playVideo(v, folder) { svc.castInput(folder ? ["play", "--folder"] : ["play"], [v.path]) }
-  function queueVideo(v) { svc.castInput(["add"], [v.path]) }
+  function playVideo(v, folder) {
+    svc.castInput((folder && !broadcasting ? ["play", "--folder"] : ["play"]).concat(castArgs()), [v.path])
+  }
+  function queueVideo(v) { if (!broadcasting) svc.castInput(["add"], [v.path]) }
   function playLink(add) {
-    if (!queryIsLink) return
-    svc.castInput([add ? "add" : "play"], [query])
+    if (!queryIsLink || add && broadcasting) return
+    svc.castInput([add ? "add" : "play"].concat(castArgs()), [query])
     search.text = ""
   }
 
@@ -361,6 +376,51 @@ FloatingWindow {
             Item { Layout.fillWidth: true }
           }
 
+          // Where it plays: the current TV, or several at once (a broadcast)
+          RowLayout {
+            visible: !win.fromLibrary && win.castableTvs.length > 1
+            Layout.fillWidth: true
+            spacing: Style.space(4)
+            Text {
+              textFormat: Text.PlainText
+              text: strings.t("cast.to")
+              color: win.dim
+              font.family: win.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+            Button {
+              text: strings.t("cast.to.thisTv")
+              iconText: "󰔂"
+              tooltipText: strings.t("cast.to.tooltip")
+              selected: win.castTo.length === 0
+              foreground: win.foreground
+              fontFamily: win.fontFamily
+              onClicked: win.castTo = []
+            }
+            Repeater {
+              model: win.castableTvs
+              Button {
+                required property var modelData
+                text: modelData.id.replace(/_/g, " ")
+                tooltipText: strings.t("cast.to.tooltip")
+                selected: win.castTo.indexOf(modelData.id) >= 0
+                foreground: win.foreground
+                fontFamily: win.fontFamily
+                onClicked: win.toggleCastTo(modelData.id)
+              }
+            }
+            Button {
+              text: strings.t("cast.to.all")
+              iconText: "󰑫"
+              tooltipText: strings.t("cast.to.tooltip")
+              selected: win.castTo.length > 0 && win.castTo.length === win.castableTvs.length
+              foreground: win.foreground
+              fontFamily: win.fontFamily
+              onClicked: win.castTo = win.castableTvs.map(function(t) { return t.id })
+            }
+            Item { Layout.fillWidth: true }
+          }
+
           TextField {
             id: search
             Layout.fillWidth: true
@@ -411,6 +471,7 @@ FloatingWindow {
               onClicked: win.playLink(false)
             }
             Button {
+              visible: !win.broadcasting
               text: strings.t("cast.addToQueue")
               iconText: "󰐕"
               bordered: true
@@ -511,6 +572,7 @@ FloatingWindow {
                     onClicked: win.playVideo(libRow.modelData, false)
                   }
                   PanelActionButton {
+                    visible: !win.broadcasting
                     iconText: "󰐕"
                     tooltipText: strings.t("cast.tip.addToQueue")
                     foreground: win.foreground
@@ -518,7 +580,7 @@ FloatingWindow {
                     onClicked: win.queueVideo(libRow.modelData)
                   }
                   PanelActionButton {
-                    visible: !libRow.modelData.library || libRow.modelData.episode
+                    visible: (!libRow.modelData.library || libRow.modelData.episode) && !win.broadcasting
                     iconText: "󰉋"
                     tooltipText: libRow.modelData.library ? strings.t("cast.tip.playSeason") : strings.t("cast.tip.playFolder")
                     foreground: win.foreground
@@ -602,6 +664,32 @@ FloatingWindow {
             font.family: win.fontFamily
             font.pixelSize: Style.font.caption
             wrapMode: Text.Wrap
+          }
+
+          // A broadcast: each TV and what it's doing, and a button to line them up again
+          Repeater {
+            model: win.cs.group || []
+            Text {
+              required property var modelData
+              textFormat: Text.PlainText
+              Layout.fillWidth: true
+              text: modelData.name.replace(/_/g, " ") + " · " + strings.t("cast.tv." + modelData.state)
+                    + (modelData.state === "error" || modelData.state === "skipped" ? " · " + modelData.message : "")
+              color: modelData.state === "error" ? win.urgent : win.dim
+              font.family: win.fontFamily
+              font.pixelSize: Style.font.caption
+              elide: Text.ElideRight
+            }
+          }
+          Button {
+            visible: !!win.cs.group && win.active
+            text: strings.t("cast.resync")
+            iconText: "󰓦"
+            tooltipText: strings.t("cast.tip.resync")
+            foreground: win.foreground
+            fontFamily: win.fontFamily
+            fontSize: Style.font.caption
+            onClicked: win.cast(["resync"])
           }
 
           RowLayout {

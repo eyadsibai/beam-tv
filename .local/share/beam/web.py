@@ -48,7 +48,7 @@ APPS_EVERY = 60
 KEYS = {"up": "UP", "down": "DOWN", "left": "LEFT", "right": "RIGHT", "ok": "ENTER",
         "back": "BACK", "home": "HOME", "menu": "MENU", "info": "INFO"}
 MEDIA = ("play", "pause", "stop", "ff", "rew")
-CAST = ("pause", "resume", "toggle", "next", "prev", "stop")
+CAST = ("pause", "resume", "toggle", "next", "prev", "stop", "resync")
 # beam's own commands: a scene can't be called one of these (beam would run the command).
 BUILTINS = {"setup", "discover", "tvs", "speakers", "use", "link", "forget", "status", "tv", "sonos",
             "vol", "volume", "mute", "unmute", "apps", "cast", "seek", "videos", "gui", "screen", "headless",
@@ -348,6 +348,14 @@ class Beam:
         mode = body.get("mode", "now")
         if mode not in ("now", "queue"):
             raise BadRequest("mode must be now or queue")
+        if body.get("all") is True:  # a broadcast: on every TV at once
+            if mode != "now":
+                raise BadRequest("a broadcast plays now; it has no queue")
+            if self.tv:
+                raise BadRequest(f"this beam web is pinned to {self.tv} (beam -t)")
+            self.forget_status()
+            ok, msg = self.call(self.beam_argv("cast", "play", "--all", "--stdin"), timeout=60, input=url + "\n")
+            return ok, msg, {"tv": None, "all": True, "mode": mode}
         tv = body.get("tv")
         tv = "" if tv is None else tv
         if not isinstance(tv, str):
@@ -537,7 +545,10 @@ class Beam:
         url = body.get("url")
         if not isinstance(url, str) or len(url) > 2000 or not re.match(r"^https?://[^\s]+$", url):
             raise BadRequest("not a web link")
-        ok, msg = self.beam("cast", "--stdin", timeout=60, input=url + "\n")
+        everywhere = body.get("all") is True  # on every TV at once (a broadcast)
+        if everywhere and self.tv:
+            raise BadRequest(f"this beam web is pinned to {self.tv} (beam -t)")
+        ok, msg = self.beam("cast", *(["--all"] if everywhere else []), "--stdin", timeout=60, input=url + "\n")
         return ok, msg, None
 
     def do_cast(self, body):

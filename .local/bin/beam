@@ -33,6 +33,9 @@
 #   beam cast pause|resume|toggle|next|prev|jump <n>|restart|stop|status|quit|...
 #                               control what's being cast and its queue (all: beam cast --help)
 #   beam cast --library <id>... play from a Jellyfin or Plex library (ids from beam library)
+#   beam cast <file|url> --to A,B | --all
+#                               one video on several TVs at once, or on every TV, of any make;
+#                               pause, seek, stop then go to all of them, and resync lines them up
 #   beam seek <secs|H:MM:SS>    jump to a point in what's being cast
 #   beam videos                 recent videos to cast, as JSON (for the bar widget)
 #   beam gui                    open the caster window (library, queue, links)
@@ -269,11 +272,14 @@ chromecast_tv() {
 # can't replace the queue; cast a video called `next` as ./next.
 cast_cmd() {
   [[ $# -ge 1 ]] || die "usage: beam cast <file|dir|url>... | --library <id>...  or  beam cast pause|next|status|...  (beam cast --help)"
-  if [[ $1 == @(pause|resume|toggle|seek|next|prev|jump|restart|remove|move|clear|stop|status|quit|-h|--help|help) ]]; then
+  if [[ $1 == @(pause|resume|toggle|seek|next|prev|jump|restart|remove|move|clear|stop|status|quit|resync|-h|--help|help) ]]; then
     cast "$@"
   else
     # HDMI-CEC carries keys, not video: what's cast goes over the network to a TV that plays it
-    [[ ${BEAM_TV_KIND:-} != cec || -n ${CAST_HOST:-} ]] ||
+    # (a broadcast, --to or --all, names its own TVs)
+    local a group=""
+    for a in "$@"; do [[ $a != @(--to|--to=*|--all) ]] || group=1; done
+    [[ ${BEAM_TV_KIND:-} != cec || -n ${CAST_HOST:-} || -n $group ]] ||
       die "$BEAM_TV is controlled over HDMI-CEC, which can't cast; cast to another TV: beam -t <tv> cast ..."
     if [[ $1 == @(play|add) ]]; then cast "$@"; else cast play "$@"; fi
   fi

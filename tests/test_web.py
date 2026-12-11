@@ -104,6 +104,19 @@ class ActionTests(unittest.TestCase):
                 for argv in self.run.calls:
                     self.assertFalse(any("s3cret" in a or "dQw4w9WgXcQ" in a for a in argv), argv)
 
+    def test_a_broadcast_goes_to_every_tv_with_the_link_on_stdin(self):
+        ok, _, _ = self.beam.act("link", {"url": "https://example.com/v?token=s3cret", "all": True})
+        self.assertTrue(ok)
+        self.assertEqual(self.last(), ["beam", "cast", "--all", "--stdin"])
+        self.assertEqual(self.run.inputs[-1], "https://example.com/v?token=s3cret\n")
+        ok, _, data = self.beam.send({"url": "https://example.com/v", "all": True})
+        self.assertEqual((ok, data), (True, {"tv": None, "all": True, "mode": "now"}))
+        self.assertEqual(self.last(), ["beam", "cast", "play", "--all", "--stdin"])
+        with self.assertRaisesRegex(web.BadRequest, "no queue"):
+            self.beam.send({"url": "https://example.com/v", "all": True, "mode": "queue"})
+        self.assertTrue(self.beam.act("cast", {"cmd": "resync"})[0])  # the group's "line them up"
+        self.assertEqual(self.last(), ["cast", "resync"])
+
     def test_bad_arguments_are_refused_and_run_nothing(self):
         cases = [
             ("nope", {}), ("do_key", {}), ("../status", {}), ("", {}),

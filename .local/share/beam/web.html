@@ -122,7 +122,9 @@ header p{margin:2px 0 0;font-size:.85rem;color:var(--dim);white-space:nowrap;ove
       <button type="button" data-cast="toggle" id="now-toggle" aria-label="Pause or resume">▮▮</button>
       <button type="button" data-cast="next" aria-label="Next">▶▮</button>
       <button type="button" data-cast="stop" aria-label="Stop">■</button>
+      <button type="button" data-cast="resync" id="now-resync" hidden aria-label="Line the TVs up again">⟲</button>
     </div>
+    <div class="muted" id="now-group" hidden></div>
   </section>
 
   <section class="card" aria-label="Remote">
@@ -158,6 +160,7 @@ header p{margin:2px 0 0;font-size:.85rem;color:var(--dim);white-space:nowrap;ove
       <button type="button" id="do-type">Type</button>
       <button type="button" id="do-search">Search YouTube</button>
       <button type="button" id="do-link" hidden>Cast link</button>
+      <button type="button" id="do-link-all" hidden>On all TVs</button>
     </div>
     <div class="results" id="results" hidden></div>
   </section>
@@ -216,6 +219,7 @@ function rebuild(id, items, key, make) {
   $(id).replaceChildren(...items.map(make));
 }
 
+let tvCount = 0;  // TVs set up: "On all TVs" shows for two or more
 function render(s) {
   state = s;
   const tv = s.tv || {}, sonos = s.speaker || s.sonos || {};
@@ -274,6 +278,11 @@ function render(s) {
     $("now-bar").style.width = c.duration ? `${Math.min(100, 100 * c.position / c.duration)}%` : "0";
     $("now-toggle").textContent = c.state === "paused" ? "▶" : "▮▮";
   }
+  // A broadcast: each TV and what it's doing
+  const group = (casting && c.group) || [];
+  $("now-group").hidden = $("now-resync").hidden = group.length === 0;
+  $("now-group").textContent = group.map((t) => `${t.name} ${t.state}`).join(" · ");
+  tvCount = (s.tvs || []).length;
   const kind = tv.backend || "";
   $("do-search").hidden = !(kind === "lg" || kind === "androidtv");
   $("do-type").hidden = !(kind === "lg" || kind === "androidtv");
@@ -312,7 +321,10 @@ $("mute").addEventListener("click", () => {
 });
 
 const isLink = (t) => /^https?:\/\/\S+$/.test(t.trim());
-$("text").addEventListener("input", () => { $("do-link").hidden = !isLink($("text").value); });
+$("text").addEventListener("input", () => {
+  $("do-link").hidden = !isLink($("text").value);
+  $("do-link-all").hidden = $("do-link").hidden || tvCount < 2;
+});
 async function typeText(enter) {
   const text = $("text").value;
   if (!text.trim()) return;
@@ -324,11 +336,17 @@ $("type-form").addEventListener("submit", (e) => {
   const t = $("text").value;
   if (isLink(t)) castLink(); else if (!$("do-type").hidden) typeText(true); else search();
 });
-async function castLink() {
+async function castLink(everywhere) {
   const url = $("text").value.trim();
-  if (await act("link", { url })) { $("text").value = ""; $("do-link").hidden = true; toast("Casting…"); }
+  const body = everywhere === true ? { url, all: true } : { url };
+  if (await act("link", body)) {
+    $("text").value = "";
+    $("do-link").hidden = $("do-link-all").hidden = true;
+    toast(everywhere === true ? "Casting to every TV…" : "Casting…");
+  }
 }
 $("do-link").addEventListener("click", castLink);
+$("do-link-all").addEventListener("click", () => castLink(true));
 async function search() {
   const q = $("text").value.trim();
   if (!q) return;
