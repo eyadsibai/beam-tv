@@ -41,7 +41,8 @@ lgtv — control the LG webOS TV from this machine.
                               key NAME · move DX DY · click · scroll DY · text STR ·
                               enter · del [N] · seek SECS · wake (screen back on); prints
                               {"keyboard": bool}, {"app", "grid"}, {"power"} and
-                              {"playing"} as they change. Text goes to Plex's, Prime's
+                              {"playing"} as they change; {"power": "off"} first
+                              when the TV doesn't answer. Text goes to Plex's, Prime's
                               or Shahid's letter grid when one of them is on screen.
                               playing (and seek) is YouTube only: the video, its
                               length and where it is, each second it plays

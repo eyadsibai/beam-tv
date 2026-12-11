@@ -537,7 +537,7 @@ FloatingWindow {
                 Layout.fillWidth: true
                 elide: Text.ElideRight
                 text: win.waking && (win.tvOff || !win.connected) ? strings.t("remote.status.waking")
-                    : win.tvOff ? strings.t("remote.status.off").arg(win.power)
+                    : win.tvOff ? (win.power === "off" ? strings.t("remote.status.offUnreachable") : strings.t("remote.status.off").arg(win.power))
                     : win.error !== "" ? win.error
                     : win.svc.lastError !== "" ? win.svc.lastError
                     : win.svc.actionStatus !== "" ? win.svc.actionStatus
