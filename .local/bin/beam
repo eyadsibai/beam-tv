@@ -23,6 +23,7 @@
 #   beam tv off --cancel        stop the TV's sleep timer
 #   beam apps [--json] [--refresh]
 #                               your favourite apps (BEAM_APPS) and which of them this TV can open
+#   beam apps --all [--json]    every app installed on the TV (--json: [{"id", "title"}])
 #   beam app [<name|id>] [--params JSON]
 #                               open an app on the TV (beam app netflix); with no name, list
 #                               every app the TV has
@@ -102,8 +103,8 @@ is_command() {
 SELF="$(readlink -f "$0")"
 SHARE="${SELF%/*}/../share/beam"
 # The Go beam (beam-core, built beside this file) does the commands it has, for now
-# status, on, off, vol, mute, unmute, pipe, remote, app, close, input, key and notify on an LG
-# TV, and hands the rest back with
+# status, on, off, vol, mute, unmute, pipe, remote, app, close, input, key, notify and
+# apps --all on an LG TV, and hands the rest back with
 # BEAM_CORE_DECLINED set. BEAM_NO_CORE=1 keeps everything here.
 if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
   unset BEAM_CORE_DECLINED
@@ -120,6 +121,7 @@ elif [[ -z ${BEAM_NO_CORE:-} && -x ${SELF%/*}/beam-core && ! $SELF -nt ${SELF%/*
     case "${1:-}" in
       status|on|off|vol|volume|mute|unmute|pipe|remote|app|close|input|key|notify) return 0 ;;
       tv) [[ ${2:-} == @(on|off) ]] ;;
+      apps) shift; [[ " $* " == *" --all "* ]] ;;   # beam apps --all; plain beam apps stays here
       *) (($# > 1)) && ! is_command "$1" ;;
     esac
   }
@@ -306,6 +308,28 @@ sleep_timer() {
   [[ $TV != dlna_tv ]] || die "$BEAM_TV is set up for casting only, so beam can't turn it off"
   [[ $TV != chromecast_tv ]] || die "$BEAM_TV is a Google Cast device, which beam can't turn off"
   "$PYTHON" -B "$SHARE/sleep.py" set "$BEAM_TV" "$dur" "$(readlink -f "$0")"
+}
+
+# beam apps --all [--json]: every app on the TV, from its tool's list (--json: [{"id", "title"}])
+apps_all() {
+  local a json=0
+  for a in "$@"; do
+    case "$a" in
+      --all) ;;
+      --json) json=1 ;;
+      *) echo "beam: usage: beam apps --all [--json]   (or: beam apps [--json] [--refresh])" >&2; exit 2 ;;
+    esac
+  done
+  case "$TV" in
+    lgtv|samsungtv|androidtv) ;;
+    *) echo "beam: the ${BEAM_TV:-TV} (${BEAM_TV_KIND:-lg}) can't list its apps" >&2; exit 2 ;;
+  esac
+  if ((json)); then
+    # lgtv and androidtv print [{"id", "name"}], samsungtv {"listed", "apps": [...]}
+    "$TV" apps --json | jq '(if type == "object" then .apps else . end) | map({id, title: .name})'
+  else
+    "$TV" apps
+  fi
 }
 
 usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; }
@@ -926,7 +950,7 @@ main() {
                "$TV" "$@"
                [[ -n ${BEAM_SLEEP_FIRING:-} ]] || "$PYTHON" -B "$SHARE/sleep.py" cancel "$BEAM_TV" >/dev/null 2>&1 || true
              else "$TV" "$@"; fi ;;
-    apps)    "$PYTHON" -B "$SHARE/tvapps.py" apps "$@" ;;
+    apps)    if [[ " $* " == *" --all "* ]]; then apps_all "$@"; else "$PYTHON" -B "$SHARE/tvapps.py" apps "$@"; fi ;;
     sonos)   require_sonos
              case "${1:-}" in
                "") die "usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback" ;;

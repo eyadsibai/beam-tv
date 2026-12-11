@@ -4,7 +4,8 @@
 //
 //	beam status [--json], beam on, beam off, beam vol [N|up|down], beam mute, beam unmute
 //	(and beam tv on, beam tv off), beam pipe and beam remote, on an LG TV with no
-//	speaker linked; beam app, close, input, key and notify on an LG TV, speaker or not
+//	speaker linked; beam app, close, input, key, notify and apps --all [--json] on an LG TV,
+//	speaker or not
 //
 // Anything else (another kind of TV, a linked speaker, a sleep timer, a command that
 // isn't here yet, settings it can't read) goes back to the bash beam unchanged: Go hands
@@ -20,6 +21,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -151,6 +153,7 @@ const (
 	opInput
 	opKey
 	opNotify
+	opAppsAll
 )
 
 // speakerless says whether Go does o only for a TV with no speaker linked: the speaker's
@@ -213,6 +216,10 @@ func parse(words []string) (op, []string) {
 		return opKey, args
 	case "notify":
 		return opNotify, args
+	case "apps": // only --all: plain beam apps is the favourites (tvapps.py), in bash
+		if allApps(args) {
+			return opAppsAll, args
+		}
 	}
 	return opNone, nil
 }
@@ -321,6 +328,8 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		return c.key(ctx, rest)
 	case opNotify:
 		return c.notify(ctx, rest)
+	case opAppsAll:
+		return c.appsAll(ctx, slices.Contains(rest, "--json"))
 	}
 	return b.declined()
 }

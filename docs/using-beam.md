@@ -89,7 +89,7 @@ favourites (BEAM_APPS) on living_room (lg)
   --  Plex             not installed on the TV
 ```
 
-`beam app NAME` opens any app the same way, favourite or not, and `beam app` alone lists every app the TV has.
+`beam app NAME` opens any app the same way, favourite or not. `beam apps --all` lists every app installed on the TV (`--json`: `[{"id", "title"}]`), and `beam app` alone does too.
 
 ### Scenes
 
@@ -296,7 +296,7 @@ claude mcp add beam -- beam mcp
 | Setting up | `beam setup` finds, pairs and names your TVs and speakers; `beam tvs`, `beam use`, `beam link`, `beam forget` |
 | Checking | `beam doctor` checks the whole setup (tools, config, pairing, each TV and speaker, casting and the firewall, the wireless screen) and says what to fix; it changes nothing |
 | The remote | `beam on`, `off`, `vol`, `input`, `app`, `close`, `key`, `notify`, `beam tv type`, `youtube`, and `beam remote`, a full remote in the terminal (with a mouse pointer on LG). `beam tv --help` lists what your TV can do. Over HDMI-CEC (Linux): power, volume, keys and `beam input`, which switches the TV to this computer |
-| App buttons | `beam apps` lists your favourite apps (`BEAM_APPS`) and which of them the current TV can open ([more](#app-buttons-your-favourites)) |
+| App buttons | `beam apps` lists your favourite apps (`BEAM_APPS`) and which of them the current TV can open ([more](#app-buttons-your-favourites)); `beam apps --all` lists every app on the TV |
 | Casting | `beam cast` plays files, folders and links with subtitles, in a queue that resumes, over DLNA or Google Cast; `beam cast pause`, `resume`, `next`, `prev`, `seek`, `status`, `stop` and `quit` control it (to cast a file with one of those names, write `./next`) |
 | Media servers | `beam library add jellyfin URL` or `beam library add plex URL` once, then `beam library search`, `beam library recent` and `beam cast --library ID` ([more](#from-jellyfin-or-plex)) |
 | Sleep timer | `beam tv off --in 45m` turns the TV off later (`90s`, `45m`, `1h30m`, or a number of minutes), even after the terminal closes; `beam tv off --cancel` stops it ([more](#a-sleep-timer)) |
@@ -336,6 +336,7 @@ beam tv off --in <time>     a sleep timer: turn the TV off in 90s, 45m, 1h30m or
 beam tv off --cancel        stop the TV's sleep timer
 beam apps [--json] [--refresh]
                             your favourite apps (BEAM_APPS) and which of them this TV can open
+beam apps --all [--json]    every app installed on the TV (--json: [{"id", "title"}])
 beam app [<name|id>] [--params JSON]
                             open an app on the TV (beam app netflix); with no name, list
                             every app the TV has

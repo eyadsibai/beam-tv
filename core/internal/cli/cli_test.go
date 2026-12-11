@@ -115,6 +115,11 @@ func TestParse(t *testing.T) {
 		{[]string{"tv", "app", "netflix"}, opNone, nil}, // beam tv <command> stays the TV's tool for now
 		{[]string{"tv", "input"}, opNone, nil},
 		{[]string{"apps"}, opNone, nil}, // the favourites (tvapps.py), not the TV's list
+		{[]string{"apps", "--json"}, opNone, nil},
+		{[]string{"apps", "--refresh"}, opNone, nil},
+		{[]string{"apps", "--all"}, opAppsAll, []string{"--all"}},
+		{[]string{"apps", "--json", "--all"}, opAppsAll, []string{"--json", "--all"}},
+		{[]string{"apps", "--all", "--refresh"}, opNone, nil}, // the bash beam says it's wrong
 		{[]string{"cast", "x"}, opNone, nil},
 	} {
 		o, rest := parse(c.words)
@@ -195,6 +200,8 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		{[]string{"-t", "box", "input"}, nil},
 		{[]string{"key", "up"}, map[string]string{"BEAM_TV": "box"}},
 		{[]string{"tv", "notify", "x"}, nil},
+		{[]string{"box", "apps", "--all"}, nil},
+		{[]string{"apps", "--json"}, nil},
 	} {
 		got := handedOver(t)
 		for k, v := range c.env {

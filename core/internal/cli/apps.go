@@ -70,6 +70,45 @@ func (c *command) listApps(ctx context.Context, s device.Session, name string) i
 	return 0
 }
 
+// allApps says whether beam apps' arguments ask for every app on the TV: --all, with
+// --json or not, and nothing else (the bash beam says what's wrong with anything else).
+func allApps(args []string) bool {
+	all := false
+	for _, a := range args {
+		switch a {
+		case "--all":
+			all = true
+		case "--json":
+		default:
+			return false
+		}
+	}
+	return all
+}
+
+// appsAll is beam apps --all: every app on the TV, as beam app with no name lists them,
+// or with --json as [{"id", "title"}], as jq prints it.
+func (c *command) appsAll(ctx context.Context, asJSON bool) int {
+	s, ok := c.connect(ctx, c.stderr)
+	if !ok {
+		return 1
+	}
+	defer s.Close()
+	if !asJSON {
+		return c.listApps(ctx, s, "apps")
+	}
+	apps, err := s.Apps(ctx)
+	if err != nil {
+		return c.gone("apps", err)
+	}
+	list := []any{}
+	for _, a := range apps {
+		list = append(list, py.NewObject().Set("id", a.ID).Set("title", a.Name))
+	}
+	fmt.Fprint(c.stdout, jqDump(list))
+	return 0
+}
+
 // findApp is the app best matching the words: an id or name exactly (any case), then one
 // containing them, then, for a word with a dot, an id the TV's list leaves out (an input:
 // com.webos.app.hdmi1). apps is the list if asked already. code is the exit code when

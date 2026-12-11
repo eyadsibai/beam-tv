@@ -30,6 +30,10 @@ INPUTS = (b"HDMI_1       Game Console\n"
           b"HDMI_2       PC\n"
           b"HDMI_3       HDMI 3   (nothing connected)\n"
           b"HDMI_4       HDMI 4   (nothing connected)\n")
+APPS_JSON = (b'[\n  {\n    "id": "netflix",\n    "title": "Netflix"\n  },\n  {\n    "id": "cdp-30",\n    "title": "Plex"\n  },\n'
+             b'  {\n    "id": "amazon",\n    "title": "Prime Video"\n  },\n'
+             b'  {\n    "id": "com.webos.app.browser",\n    "title": "Web Browser"\n  },\n'
+             b'  {\n    "id": "youtube.leanback.v4",\n    "title": "YouTube"\n  }\n]\n')
 KEY_USAGE = b"lgtv: usage: lgtv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... (several allowed)\n"
 
 
@@ -88,6 +92,64 @@ class Apps(Case):
     def test_a_launch_the_tv_never_answers(self):
         self.sim.set(unanswered=["ssap://system.launcher/launch"])
         self.fails("app", "netflix", err=b"lgtv: app failed: the TV didn't answer\n")
+
+
+class AppsAll(Case):
+    """beam apps --all: every app on the TV (plain beam apps is the favourites, unchanged)."""
+
+    def test_all(self):
+        self.ok("apps", "--all", out=APPS)
+
+    def test_all_json(self):
+        p = self.ok("apps", "--all", "--json", out=APPS_JSON)
+        self.assertEqual(json.loads(p.stdout)[0], {"id": "netflix", "title": "Netflix"})
+        self.ok("apps", "--json", "--all", out=APPS_JSON)
+
+    def test_refused(self):
+        self.sim.set(errors={"ssap://com.webos.applicationManager/listLaunchPoints": "401 insufficient permissions"})
+        for args in (("--all",), ("--all", "--json")):
+            with self.subTest(args=args):
+                self.fails("apps", *args, err=b"lgtv: apps failed: 401 insufficient permissions\n")
+
+    def test_the_tv_off(self):
+        self.sim.set(power="off")
+        for args in (("--all",), ("--all", "--json")):
+            with self.subTest(args=args):
+                self.fails("apps", *args, err=unreachable(self.sim.host))
+
+    def test_bad_arguments(self):
+        self.fails("apps", "--all", "--refresh", code=2,
+                   err=b"beam: usage: beam apps --all [--json]   (or: beam apps [--json] [--refresh])\n")
+
+    def test_a_tv_with_no_app_list(self):
+        self.home.tvs(("living", f"lg {self.sim.host}"), ("box", "dlna 127.0.0.9"), ("cc", "chromecast 127.0.0.9"),
+                      ("desk", "cec auto"))
+        for tv, kind in (("box", "dlna"), ("cc", "chromecast"), ("desk", "cec")):
+            with self.subTest(tv=tv):
+                self.fails(tv, "apps", "--all", code=2, err=f"beam: the {tv} ({kind}) can't list its apps\n".encode())
+
+    def stub(self, tool, out):
+        lg.stub(self.home.bin / tool, f"import sys\nassert sys.argv[1:2] == ['apps']\n"
+                                      f"print({out!r} if sys.argv[2:] == ['--json'] else 'Netflix   netflix-id')\n")
+        self.addCleanup((self.home.bin / tool).unlink)
+
+    def test_other_kinds_through_their_tool(self):
+        # samsungtv says {"listed", "apps"}, androidtv a list: both come out as [{"id", "title"}]
+        self.stub("samsungtv", json.dumps({"listed": True, "apps": [{"id": "3201907018807", "name": "Netflix"}]}))
+        self.stub("androidtv", json.dumps([{"id": "com.netflix.ninja", "name": "Netflix"}]))
+        self.home.tvs(("living", f"lg {self.sim.host}"), ("sam", "samsung 127.0.0.9"), ("atv", "androidtv 127.0.0.9"))
+        for tv, want in (("sam", "3201907018807"), ("atv", "com.netflix.ninja")):
+            with self.subTest(tv=tv):
+                self.ok(tv, "apps", "--all", out=b"Netflix   netflix-id\n")
+                self.ok(tv, "apps", "--all", "--json",
+                        out=f'[\n  {{\n    "id": "{want}",\n    "title": "Netflix"\n  }}\n]\n'.encode())
+
+    def test_plain_apps_is_still_the_favourites(self):
+        p = self.beam("apps", "--json")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        got = json.loads(p.stdout)
+        self.assertEqual((got["tv"], got["kind"]), ("living", "lg"))
+        self.assertEqual([a["label"] for a in got["apps"]], ["Netflix", "YouTube", "Prime Video", "Plex"])
 
 
 class Close(Case):
@@ -261,6 +323,10 @@ class WhichTV(Case):
         self.assertEqual([s.state()["toasts"] for s in self.sims()], [[], ["hi"]])
         self.ok("bed", "close", "netflix", out=b"closed Netflix\nback to HDMI 2\n")
         self.assertEqual(self.sim2.state()["app"], "com.webos.app.hdmi2")
+
+    def test_all_apps_of_the_tv_named_first(self):
+        self.ok("bed", "apps", "--all", out=APPS)
+        self.ok("-t", "bedroom", "apps", "--all", "--json", out=APPS_JSON)
 
     def test_a_command_wins_over_a_tv_named_like_it(self):
         self.home.tvs(("living", f"lg {self.sim.host}"), ("input", f"lg {self.sim2.host}"))

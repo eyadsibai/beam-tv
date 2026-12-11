@@ -210,6 +210,7 @@ complete -c beam -n '__beam_at link 0' -a '(__beam_speakers) none'
 complete -c beam -n '__beam_at discover; or __beam_at doctor; or __beam_at status' -l json -d 'As JSON'
 complete -c beam -n '__beam_at apps' -l json -d 'As JSON'
 complete -c beam -n '__beam_at apps' -l refresh -d 'Ask the TV again'
+complete -c beam -n '__beam_at apps' -l all -d 'Every app installed on the TV'
 complete -c beam -n '__beam_at vol 0' -a 'up down'
 complete -c beam -n '__beam_at headless' -a '(__beam_delegate tv-screen keep)'
 # beam app, close, input, key, notify: as beam tv <command>
