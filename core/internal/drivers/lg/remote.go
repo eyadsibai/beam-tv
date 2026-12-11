@@ -98,7 +98,12 @@ func nextKey(b []byte, more bool) (key string, n int) {
 			}
 		case 0x1b: // Escape, then another key that starts with one
 			return "\x1b", 1
-		default: // Alt+key
+		default:
+			if b[1] < 0x20 { // Escape, then a control key (Ctrl-C, Enter, Tab...): never swallowed
+				return "\x1b", 1
+			}
+			// Alt+key: Escape and a key that came with it in the same read
+			// (keyReader keeps an Escape left alone at a read's end apart from the next read)
 			_, size := utf8.DecodeRune(b[1:])
 			if !utf8.FullRune(b[1:]) && more {
 				return "", 0
@@ -134,6 +139,38 @@ func splitKeys(b []byte, more bool) (keys []string, rest []byte) {
 		b = b[n:]
 	}
 	return keys, b
+}
+
+// keyReader turns the terminal's reads into keys, keeping what a read cut off for the
+// next one: Escape and a key are one (Alt+key) only when they came in one read; an
+// Escape left alone at the end of a read is the Escape key, unless the next read goes on
+// with a sequence ([ or O).
+type keyReader struct{ pending []byte }
+
+// read is the keys in what was just read (with what was left from before).
+func (k *keyReader) read(b []byte) []string {
+	var keys []string
+	if len(k.pending) == 1 && k.pending[0] == 0x1b && len(b) > 0 && b[0] != '[' && b[0] != 'O' {
+		keys, k.pending = []string{"\x1b"}, k.pending[:0]
+	}
+	return append(keys, k.split(append(k.pending, b...), true)...)
+}
+
+// expire is the keys in what was left, now that its wait is over (wait) and no more came.
+func (k *keyReader) expire() []string { return k.split(k.pending, false) }
+
+func (k *keyReader) split(b []byte, more bool) []string {
+	keys, rest := splitKeys(b, more)
+	k.pending = append(k.pending[:0:0], rest...)
+	return keys
+}
+
+// wait is how long to wait for the rest of what's left, 0 when nothing is.
+func (k *keyReader) wait() time.Duration {
+	if len(k.pending) == 0 {
+		return 0
+	}
+	return waitFor(k.pending)
 }
 
 // mouseMove is how far a key moves the pointer in mouse mode: a direction and a step.
@@ -386,27 +423,26 @@ func runRemote(ctx context.Context, tv *TV, term *os.File, out io.Writer) error 
 	r.mu.Lock()
 	r.modeLine()
 	r.mu.Unlock()
-	var pending []byte
+	var kr keyReader
 	var wait <-chan time.Time
 	for {
-		more := true
+		var keys []string
 		select {
 		case b, ok := <-input:
 			if !ok {
 				return nil // the terminal's input ended
 			}
-			pending = append(pending, b...)
+			keys = kr.read(b)
 		case <-wait:
-			more = false
+			keys = kr.expire()
 		case <-tv.done:
 			return tv.gone()
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-		keys, rest := splitKeys(pending, more)
-		pending, wait = append(pending[:0:0], rest...), nil
-		if len(pending) > 0 {
-			wait = time.After(waitFor(pending))
+		wait = nil
+		if d := kr.wait(); d > 0 {
+			wait = time.After(d)
 		}
 		r.mu.Lock()
 		quit, err := r.keys(keys)

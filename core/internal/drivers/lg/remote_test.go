@@ -6,6 +6,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -57,6 +58,45 @@ func TestSplitKeys(t *testing.T) {
 	keys2, _ := splitKeys(append(rest, "A"...), true)
 	if len(keys) != 0 || !reflect.DeepEqual(keys2, []string{"\x1b[1;2A"}) {
 		t.Errorf("a sequence over two reads: %q then %q", keys, keys2)
+	}
+}
+
+// Escape and a key are Alt+key only when they come in one read: an Escape left alone at
+// the end of one read is the Escape key, unless the next read goes on with [ or O.
+func TestKeyReaderAcrossReads(t *testing.T) {
+	for _, c := range []struct {
+		reads []string
+		keys  []string
+	}{
+		{[]string{"\x1b", "\x03"}, []string{"\x1b", "\x03"}}, // Esc, then Ctrl-C: still quits
+		{[]string{"\x1b", "m"}, []string{"\x1b", "m"}},       // Esc, then m
+		{[]string{"\x1b", "q"}, []string{"\x1b", "q"}},
+		{[]string{"\x1bq"}, []string{"\x1bq"}},       // Alt+q, in one read
+		{[]string{"\x1b", "[A"}, []string{"\x1b[A"}}, // an arrow split after its Escape
+		{[]string{"\x1b", "OB"}, []string{"\x1b[B"}},
+		{[]string{"\x1b[", "1;2", "C"}, []string{"\x1b[1;2C"}},
+		{[]string{"\x1b", "\x1b[D"}, []string{"\x1b", "\x1b[D"}},
+		{[]string{"h\xc3", "\xa9"}, []string{"h", "é"}},
+		{[]string{"\x1b\x03"}, []string{"\x1b", "\x03"}}, // never swallowed, even in one read
+		{[]string{"\x1b\x04"}, []string{"\x1b", "\x04"}},
+		{[]string{"\x1b\r"}, []string{"\x1b", "\r"}},
+	} {
+		var k keyReader
+		var got []string
+		for _, r := range c.reads {
+			got = append(got, k.read([]byte(r))...)
+		}
+		got = append(got, k.expire()...)
+		if !reflect.DeepEqual(got, c.keys) {
+			t.Errorf("reads %q: keys %q, want %q", c.reads, got, c.keys)
+		}
+	}
+	var k keyReader
+	if keys := k.read([]byte("\x1b")); len(keys) != 0 || k.wait() != escWait {
+		t.Errorf("a lone Escape: %q, wait %v", keys, k.wait())
+	}
+	if keys := k.expire(); !reflect.DeepEqual(keys, []string{"\x1b"}) || k.wait() != 0 {
+		t.Errorf("its wait over: %q, wait %v", keys, k.wait())
 	}
 }
 
@@ -168,7 +208,18 @@ func TestRemoteTyping(t *testing.T) {
 	}
 }
 
-// A read blocked on stdin ends when the pipe does, and stdin is left as it was.
+// fileFlags are fd's open-file flags (O_NONBLOCK and the rest).
+func fileFlags(t *testing.T, fd uintptr) uintptr {
+	t.Helper()
+	fl, _, e := syscall.Syscall(syscall.SYS_FCNTL, fd, syscall.F_GETFL, 0)
+	if e != 0 {
+		t.Fatal(e)
+	}
+	return fl
+}
+
+// A read blocked on stdin ends when the pipe does, and stdin's flags (shared with the
+// shell and the terminal) are never changed, during the run or after it.
 func TestInterruptibleStdin(t *testing.T) {
 	rd, wr, err := os.Pipe()
 	if err != nil {
@@ -176,13 +227,22 @@ func TestInterruptibleStdin(t *testing.T) {
 	}
 	defer rd.Close()
 	defer wr.Close()
+	before := fileFlags(t, rd.Fd())
 	in, release := interruptible(rd)
+	wr.Write([]byte("ab"))
+	buf := make([]byte, 8)
+	if n, err := in.Read(buf); err != nil || string(buf[:n]) != "ab" {
+		t.Fatalf("read %q %v", buf[:n], err)
+	}
 	done := make(chan error, 1)
 	go func() {
 		_, err := in.Read(make([]byte, 8))
 		done <- err
 	}()
-	time.Sleep(100 * time.Millisecond)
+	time.Sleep(150 * time.Millisecond)
+	if fileFlags(t, rd.Fd()) != before {
+		t.Error("stdin's flags changed while the pipe reads it")
+	}
 	release()
 	select {
 	case err := <-done:
@@ -192,8 +252,10 @@ func TestInterruptibleStdin(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("the read is still blocked")
 	}
+	if fileFlags(t, rd.Fd()) != before {
+		t.Error("stdin's flags changed after the pipe")
+	}
 	wr.Write([]byte("x"))
-	buf := make([]byte, 4)
 	if n, err := rd.Read(buf); err != nil || string(buf[:n]) != "x" {
 		t.Errorf("stdin after the pipe: %q %v", buf[:n], err)
 	}

@@ -194,15 +194,9 @@ class CtrlC(PipeCase):
         time.sleep(1)
         self.interrupted(term.p)
 
-    def test_a_second_ctrl_c_ends_it_outright(self):
-        if not GO:
-            self.skipTest("the Go beam's own handling (BEAM_IMPL=go)")
-        self.sim.set(unanswered=[self.POINTER])
-        p, lines = self.start()
-        time.sleep(2)
-        os.killpg(p.pid, signal.SIGINT)
-        os.killpg(p.pid, signal.SIGINT)
-        self.assertIn(p.wait(15), (130, -signal.SIGINT))
+    # A second Ctrl-C ending beam outright, even when the first didn't, is
+    # core/internal/cli's TestASecondCtrlCEndsBeamOutright: every step here stops at the
+    # first, so no test here can find beam still running after it.
 
 
 class PipeHandedBack(PipeCase):
