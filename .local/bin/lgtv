@@ -897,16 +897,32 @@ def youtube_tv_on(host):
     """Whether the TV is on, for lgtv youtube (one that isn't is woken), and the app on screen.
     DIAL answering says it's on. When only SSAP answers, it may be a DIAL that stumbled on a
     TV that's on (#148), or a TV that's off with Quick Start+, which still answers SSAP (and
-    may not DIAL): its power state says which, and one that won't say is woken."""
-    try:
-        dial_youtube(host)
+    may not DIAL): its power state says which. When it won't say (no key used lately: DIAL
+    needs none), DIAL is asked again a couple of times first, and one still silent is woken."""
+    if dial_answers(host):
         return True, asyncio.run(peek_foreground(host))
-    except (OSError, AttributeError, HTTPException):
-        pass
     if not answers(host):
         return False, ""
     power, before = asyncio.run(peek_tv(host))
-    return power in ("Active", "Screen Off"), before
+    if power in ("Active", "Screen Off"):
+        return True, before
+    if not power:
+        for _ in range(DIAL_RETRIES):
+            time.sleep(DIAL_RETRY_WAIT)
+            if dial_answers(host):
+                return True, before
+    return False, ""
+
+
+DIAL_RETRIES, DIAL_RETRY_WAIT = 2, 1.0   # DIAL asked again when the TV won't say its power state
+
+
+def dial_answers(host):
+    try:
+        dial_youtube(host)
+        return True
+    except (OSError, AttributeError, HTTPException):
+        return False
 
 
 def wake_for_youtube(host, wait=60):

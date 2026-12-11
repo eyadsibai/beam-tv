@@ -887,17 +887,21 @@ func ytDialWait() time.Duration {
 	return dialWait
 }
 
-// What youtubeTVOn asks the TV (tests change them).
+// What youtubeTVOn asks the TV, and how often it asks DIAL again when the TV won't say
+// its power state (tests change them).
 var (
-	knockSSAP = func(host string) bool { return discover.Knock(host, "3001", 700*time.Millisecond) }
-	peekPower = func(host string) (power, app string) { return peekTV(host, 3*time.Second, true) }
-	peekApp   = func(host string) string { return peekForeground(host, 3*time.Second) }
+	dialRetries   = 2
+	dialRetryWait = time.Second
+	knockSSAP     = func(host string) bool { return discover.Knock(host, "3001", 700*time.Millisecond) }
+	peekPower     = func(host string) (power, app string) { return peekTV(host, 3*time.Second, true) }
+	peekApp       = func(host string) string { return peekForeground(host, 3*time.Second) }
 )
 
 // youtubeTVOn is whether the TV is on, for lgtv youtube (one that isn't is woken), and the
 // app on screen. DIAL answering says it's on. When only SSAP answers, it may be a DIAL that
 // stumbled on a TV that's on (#148), or a TV that's off with Quick Start+, which still
-// answers SSAP (and may not DIAL): its power state says which, and one that won't say is woken.
+// answers SSAP (and may not DIAL): its power state says which. When it won't say, DIAL is
+// asked again a couple of times first, and a TV whose DIAL still doesn't answer is woken.
 func youtubeTVOn(host string) (bool, string) {
 	if _, _, err := dialYoutube(host); err == nil {
 		return true, peekApp(host)
@@ -906,7 +910,18 @@ func youtubeTVOn(host string) (bool, string) {
 		return false, ""
 	}
 	power, app := peekPower(host)
-	return power == "Active" || power == "Screen Off", app
+	switch power {
+	case "Active", "Screen Off":
+		return true, app
+	case "": // it won't say (no key used lately: DIAL needs none): ask DIAL again before waking
+		for i := 0; i < dialRetries; i++ {
+			time.Sleep(dialRetryWait)
+			if _, _, err := dialYoutube(host); err == nil {
+				return true, app
+			}
+		}
+	}
+	return false, ""
 }
 
 // wakeForYoutube wakes a TV that doesn't answer and waits until its YouTube app can be asked.
@@ -950,14 +965,20 @@ func peekForeground(host string, wait time.Duration) string {
 }
 
 // peekTV is the TV's power state (with power) and the app on screen, asked quietly as
-// peekForeground does: "" for each it doesn't say.
+// peekForeground does: "" for each it doesn't say. A power state it said before the wait
+// ran out is kept, as the Python lgtv does.
 func peekTV(host string, wait time.Duration, power bool) (string, string) {
 	if !keyRecentlyTaken() {
 		return "", ""
 	}
-	tv := newTV(host, false)
+	return peekOn(newTV(host, false), wait, power)
+}
+
+func peekOn(tv *TV, wait time.Duration, power bool) (string, string) {
 	type answer struct{ power, app string }
 	result := make(chan answer, 1)
+	var mu sync.Mutex
+	saidPower := ""
 	deadline := time.Now().Add(wait)
 	// The goroutine owns the connection, and closes it itself: when it's done, or at its
 	// next step after the deadline (Python's asyncio.timeout cancels the whole of it)
@@ -972,11 +993,11 @@ func peekTV(host string, wait time.Duration, power bool) (string, string) {
 		var a answer
 		if !time.Now().After(deadline) && tv.register(true) == nil && !time.Now().After(deadline) {
 			if power {
-				if p, err := tv.call("ssap://com.webos.service.tvpower/power/getPowerState", nil); err == nil {
+				if p, err := tv.call("ssap://com.webos.service.tvpower/power/getPowerState", nil); err == nil && py.Truthy(p.Get("state")) {
 					a.power = py.Str(p.Get("state"))
-					if !py.Truthy(p.Get("state")) {
-						a.power = ""
-					}
+					mu.Lock()
+					saidPower = a.power
+					mu.Unlock()
 				}
 			}
 			if app, err := foregroundApp(tv); err == nil {
@@ -995,7 +1016,9 @@ func peekTV(host string, wait time.Duration, power bool) (string, string) {
 	case a := <-result:
 		return a.power, a.app
 	case <-time.After(time.Until(deadline)):
-		return "", ""
+		mu.Lock()
+		defer mu.Unlock()
+		return saidPower, ""
 	}
 }
 

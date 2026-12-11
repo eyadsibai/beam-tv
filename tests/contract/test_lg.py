@@ -555,6 +555,20 @@ class YouTubeOverDIAL(lg.LGTestCase):
         self.assertLess(time.monotonic() - began, 20)
         self.assertEqual(self.sim.state()["dial"]["log"], ["POST"])
 
+    def test_dial_stumbling_with_no_key_used_lately_isnt_taken_for_off(self):
+        # DIAL needs no pairing, so lgtv youtube may run with a key last used long ago: the TV
+        # won't say its power state then. SSAP answers, DIAL fails twice, then answers when
+        # asked again: the TV is on, and isn't woken
+        self.home.tv(self.sim.host, MAC)   # a MAC to wake it with, were it off
+        st = self.home.key.stat()
+        self.addCleanup(os.utime, self.home.key, (st.st_atime, st.st_mtime))
+        old = time.time() - 8 * 24 * 3600
+        os.utime(self.home.key, (old, old))
+        self.sim.set(dial_errors=2)
+        out, err = self.play_until(lambda: self.sim.state()["dial"]["screen"], "a screen id from DIAL")
+        self.assertNotIn(b"the TV is off", out)
+        self.assertEqual(self.sim.state()["dial"]["log"], ["POST"])
+
     def test_a_tv_off_with_quick_start_and_dial_silent_is_woken(self):
         # Off with Quick Start+, the TV answers SSAP (as Active Standby) but not DIAL: that's
         # off, not a DIAL hiccup, so it's woken

@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -310,8 +312,9 @@ func TestYoutubeTVOnWhenDIALDoesntAnswer(t *testing.T) {
 	host, _, _ := net.SplitHostPort(ssap.Addr().String())
 	d := &fakeDIAL{errors: 1000} // DIAL answers 503
 	serveDIALOn(t, d, host)
-	oldPower, oldApp := peekPower, peekApp
-	t.Cleanup(func() { peekPower, peekApp = oldPower, oldApp })
+	oldPower, oldApp, oldWait := peekPower, peekApp, dialRetryWait
+	t.Cleanup(func() { peekPower, peekApp, dialRetryWait = oldPower, oldApp, oldWait })
+	dialRetryWait = 10 * time.Millisecond
 	power := ""
 	peekPower = func(string) (string, string) { return power, "netflix" }
 	peekApp = func(string) string { return "netflix" }
@@ -320,9 +323,19 @@ func TestYoutubeTVOnWhenDIALDoesntAnswer(t *testing.T) {
 		on    bool
 	}{{"Active", true}, {"Screen Off", true}, {"Active Standby", false}, {"", false}} {
 		power = c.power
-		if on, app := youtubeTVOn(host); on != c.on || app != "netflix" {
+		on, app := youtubeTVOn(host)
+		if want := map[bool]string{true: "netflix", false: ""}[c.on]; on != c.on || app != want {
 			t.Errorf("DIAL 503, power %q: %v %q", c.power, on, app)
 		}
+	}
+	// A TV that won't say its power state (no key used lately) whose DIAL answers when asked
+	// again is on: not woken (#148)
+	power = ""
+	d.mu.Lock()
+	d.errors = 2 // the first ask and one retry
+	d.mu.Unlock()
+	if on, app := youtubeTVOn(host); !on || app != "netflix" {
+		t.Errorf("DIAL back on a retry: %v %q", on, app)
 	}
 	// DIAL answering is on, whatever the power peek would say
 	d.mu.Lock()
@@ -339,5 +352,42 @@ func TestYoutubeTVOnWhenDIALDoesntAnswer(t *testing.T) {
 	peekPower = func(string) (string, string) { t.Error("peeked at a TV that doesn't answer"); return "", "" }
 	if on, app := youtubeTVOn(host); on || app != "" {
 		t.Errorf("DIAL 503, nothing on 3001: %v %q", on, app)
+	}
+}
+
+// peekOn says the power state the TV gave, even when the wait runs out before the app on
+// screen comes (as the Python lgtv does); and both when both come.
+func TestPeekKeepsThePowerStateAtItsDeadline(t *testing.T) {
+	for _, answerApp := range []bool{false, true} {
+		ssap := wstest.NewTLS(t, func(c *wstest.Conn, text string) {
+			var req struct{ ID, Type, URI string }
+			json.Unmarshal([]byte(text), &req)
+			switch {
+			case req.Type == "register":
+				c.Text(`{"id":"register","type":"registered","payload":{"client-key":"k"}}`)
+			case strings.HasSuffix(req.URI, "/getPowerState"):
+				c.Text(fmt.Sprintf(`{"id":%q,"type":"response","payload":{"returnValue":true,"state":"Active"}}`, req.ID))
+			case strings.HasSuffix(req.URI, "/getForegroundAppInfo") && answerApp:
+				c.Text(fmt.Sprintf(`{"id":%q,"type":"response","payload":{"returnValue":true,"appId":"netflix"}}`, req.ID))
+			}
+		})
+		host, port, _ := net.SplitHostPort(strings.TrimPrefix(ssap.URL, "https://"))
+		conf := tvConf{"living", host, ""}
+		keyfile, err := conf.keyFile()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(keyfile), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(keyfile, []byte("k"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		tv := &TV{conf: conf, host: host, port: port}
+		power, app := peekOn(tv, 1500*time.Millisecond, true)
+		want := map[bool]string{false: "", true: "netflix"}[answerApp]
+		if power != "Active" || app != want {
+			t.Errorf("app answered %v: %q %q", answerApp, power, app)
+		}
 	}
 }
