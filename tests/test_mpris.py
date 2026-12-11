@@ -36,8 +36,12 @@ class ParseTvStatus(unittest.TestCase):
         self.assertEqual(tv, {"reachable": True, "on": True, "app": "netflix", "name": "", "volume": 12, "muted": True})
 
     def test_quick_start_standby_answers_but_is_off(self):
-        for power in ("Active Standby", "Suspend", "Screen Off"):
+        for power in ("Active Standby", "Suspend", "Power Off"):
             self.assertFalse(mpris.parse_tv_status(f"power: {power}\napp: ?\n", 0)["on"], power)
+
+    def test_screen_off_is_on(self):
+        # The panel is dark but the sound plays (#131)
+        self.assertTrue(mpris.parse_tv_status("power: Screen Off\napp: netflix\n", 0)["on"])
 
     def test_unreachable(self):
         tv = mpris.parse_tv_status("", 1)
