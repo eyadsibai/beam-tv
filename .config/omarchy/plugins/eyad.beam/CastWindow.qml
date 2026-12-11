@@ -103,7 +103,13 @@ FloatingWindow {
   readonly property bool active: ["preparing", "starting", "playing", "paused"].indexOf(cs.state) >= 0
   readonly property bool playing: cs.state === "playing"
   readonly property string query: search.text.trim()
-  readonly property bool queryIsLink: /^https?:\/\/\S+$/i.test(query)
+  // A pasted link (Service.linkKind): a YouTube video plays in the TV's YouTube app (where the
+  // TV has one), as from the remote; a YouTube link with no video in it has nothing to play.
+  readonly property string queryLink: svc.linkKind(query)
+  readonly property bool queryIsLink: queryLink !== ""
+  readonly property bool queryIsYouTube: queryLink === "youtube" || queryLink === "youtubeNoVideo"
+  readonly property bool queryHasVideo: queryLink !== "youtubeNoVideo"
+  readonly property bool youTubeApp: queryLink === "youtube" && ["dlna", "cec"].indexOf(String(svc.tv.backend || "")) < 0
 
   readonly property var matches: {
     if (queryIsLink) return []
@@ -125,7 +131,12 @@ FloatingWindow {
   function queueVideo(v) { svc.castInput(["add"], [v.path]) }
   function playLink(add) {
     if (!queryIsLink) return
-    svc.castInput([add ? "add" : "play"], [query])
+    if (!queryHasVideo) return   // the row says why
+    if (youTubeApp && !add) {
+      if (!svc.playYouTubeLink(query)) return   // one is starting: the box keeps the link, svc says so
+    } else {
+      svc.castInput([add ? "add" : "play"], [query])
+    }
     search.text = ""
   }
 
@@ -395,14 +406,17 @@ FloatingWindow {
             spacing: Style.space(8)
             Text {
               textFormat: Text.PlainText
-              text: "󰌹  " + strings.t("cast.link.hint")
-              color: win.foreground
+              text: !win.queryHasVideo ? "󰗃  " + win.svc.youTubeNoVideoMessage(win.query)
+                  : win.youTubeApp ? "󰗃  " + strings.t("cast.link.youtubeHint")
+                  : "󰌹  " + strings.t("cast.link.hint")
+              color: win.queryHasVideo ? win.foreground : win.urgent
               font.family: win.fontFamily
               font.pixelSize: Style.font.bodySmall
               elide: Text.ElideRight
               Layout.fillWidth: true
             }
             Button {
+              visible: win.queryHasVideo
               text: strings.t("cast.play")
               iconText: "󰐊"
               bordered: true
@@ -411,6 +425,7 @@ FloatingWindow {
               onClicked: win.playLink(false)
             }
             Button {
+              visible: win.queryHasVideo
               text: strings.t("cast.addToQueue")
               iconText: "󰐕"
               bordered: true
@@ -418,6 +433,17 @@ FloatingWindow {
               fontFamily: win.fontFamily
               onClicked: win.playLink(true)
             }
+          }
+          // How a YouTube link sent from here is going: the TV turning on, "pick an account"
+          Text {
+            visible: win.svc.youtubeStatus !== ""
+            Layout.fillWidth: true
+            textFormat: Text.PlainText
+            text: "󰗃  " + win.svc.youtubeStatus
+            color: win.foreground
+            font.family: win.fontFamily
+            font.pixelSize: Style.font.bodySmall
+            elide: Text.ElideRight
           }
 
           ListView {

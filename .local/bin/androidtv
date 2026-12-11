@@ -157,7 +157,8 @@ def find_app(name):
 
 
 def youtube_link(arg):
-    return f"https://www.youtube.com/watch?v={tvcommon.parse_youtube_id(arg)}"
+    start = tvcommon.youtube_start(arg)
+    return f"https://www.youtube.com/watch?v={tvcommon.parse_youtube_id(arg)}" + (f"&t={start}s" if start else "")
 
 
 def host_overridden():
@@ -656,6 +657,16 @@ async def cmd_app(args):
         await tv.launch(app, fallback=fallback)
 
 
+def type_stdin(words, usage):
+    """`type --stdin`: the text as it came, spaces and all, without its line ending."""
+    if words != ["--stdin"]:
+        die(usage)
+    try:
+        return tvcommon.stdin_line(exact=True)
+    except ValueError as e:
+        die(str(e))
+
+
 def value_arg(args, usage, join=False):
     """The link or search a command takes: from its arguments, or from stdin with --stdin."""
     try:
@@ -705,9 +716,12 @@ def typeable_over_adb(text):
 
 async def cmd_type(args):
     enter, force_adb = "--enter" in args, "--adb" in args
-    text = " ".join(a for a in args if a not in ("--enter", "--adb"))
+    words = [a for a in args if a not in ("--enter", "--adb")]
+    usage = "usage: androidtv type [--enter] [--adb] <text> | --stdin"
+    # --stdin: the text comes on stdin, off the command line any program here can read
+    text = type_stdin(words, usage) if "--stdin" in words else " ".join(words)
     if not text:
-        die("usage: androidtv type [--enter] [--adb] <text>")
+        die(usage)
     if force_adb and not typeable_over_adb(text):
         die("typing over adb takes plain ASCII letters, digits and punctuation only")
     async with TV() as tv:

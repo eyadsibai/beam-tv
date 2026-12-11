@@ -3,8 +3,9 @@ Help and usage, host, YouTube links and search, cast, and Developer Mode. See te
 how these run.
 
 Not covered, because they leave this computer: playing a YouTube video (DIAL on the TV's
-port 36866, then YouTube's lounge servers), and Developer Mode's renewal at developer.lge.com,
-whose answer is only tested as "couldn't reach" (HTTPS goes to a dead proxy here). `devmode
+port 36866, then YouTube's lounge servers). Developer Mode's check and renewal at
+developer.lge.com go to a dead proxy here ("couldn't reach"), or, with LGTV_DEVMODE_URL, to
+the simulator's stand-in for LG's server. `devmode
 fetch` reads the token over ssh from the TV's Developer Mode, which the simulator doesn't
 run, so only its setup errors are pinned.
 """
@@ -160,6 +161,19 @@ class DevMode(lg.LGTestCase):
         p = self.lgtv("devmode", "status", env={"LGTV_DEVMODE_TOKEN": self.TOKEN})
         self.assertEqual((p.returncode, p.stdout), (1, b""))
         self.assertRegex(p.stderr, UNREACHABLE_LG)
+
+    def test_lgtv_devmode_url_points_at_a_stand_in(self):
+        # The simulator stands in for developer.lge.com: status only checks, renew resets then checks
+        url = {"LGTV_DEVMODE_URL": f"http://{self.sim.host}:1817"}
+        self.sim.set(devmode_token=self.TOKEN)
+        self.ok("devmode", "status", env={**url, "LGTV_DEVMODE_TOKEN": self.TOKEN},
+                out=b"Developer Mode session: 512:00:00 remaining\n")
+        self.assertEqual(self.sim.state()["devmode"], {"checks": 1, "resets": 0})
+        self.ok("devmode", "renew", env={**url, "LGTV_DEVMODE_TOKEN": self.TOKEN},
+                out=b"Developer Mode session renewed (512:00:00 remaining)\n")
+        self.assertEqual(self.sim.state()["devmode"], {"checks": 2, "resets": 1})
+        self.fails("devmode", "status", env={**url, "LGTV_DEVMODE_TOKEN": "otherToken123"},
+                   err=b"lgtv: LG refused the Developer Mode token (Invalid session token)\n")
 
     def test_bad_tokens(self):
         for tok in ("short", "has space in it", "semi;colon;s"):

@@ -92,8 +92,11 @@ DEVMODE_FILE = tvcommon.tv_secret("lg", "devmode-token")
 MDNS_NAME = "LGwebOSTV.local"
 HOME_APP = "com.webos.app.home"
 PREVIOUS_FOR = 12 * 3600   # how long a "what was on before" record stays good
-DEVMODE_CHECK = "https://developer.lge.com/secure/CheckDevModeSession.dev"
-DEVMODE_RESET = "https://developer.lge.com/secure/ResetDevModeSession.dev"
+# LG's server for the Developer Mode session; LGTV_DEVMODE_URL points the calls at a stand-in
+# (the tests' LG simulator), so the session token goes only where whoever runs lgtv says
+DEVMODE_URL = (os.environ.get("LGTV_DEVMODE_URL") or "https://developer.lge.com").rstrip("/")
+DEVMODE_CHECK = f"{DEVMODE_URL}/secure/CheckDevModeSession.dev"
+DEVMODE_RESET = f"{DEVMODE_URL}/secure/ResetDevModeSession.dev"
 
 PERMISSIONS = [
     "LAUNCH", "LAUNCH_WEBAPP", "APP_TO_APP", "CLOSE", "TEST_OPEN", "TEST_PROTECTED",
@@ -689,6 +692,16 @@ def youtube_id(s):
         die(str(e))
 
 
+def type_stdin(words, usage):
+    """`type --stdin`: the text as it came, spaces and all, without its line ending."""
+    if words != ["--stdin"]:
+        die(usage)
+    try:
+        return tvcommon.stdin_line(exact=True)
+    except ValueError as e:
+        die(str(e))
+
+
 def value_arg(args, usage, join=False):
     """The link or search a command takes: from its arguments, or from stdin with --stdin."""
     try:
@@ -698,7 +711,8 @@ def value_arg(args, usage, join=False):
 
 
 def cmd_youtube(args):
-    vid = youtube_id(value_arg(args, "usage: lgtv youtube <url|id> | --stdin"))
+    link = value_arg(args, "usage: lgtv youtube <url|id> | --stdin")
+    vid = youtube_id(link)
     host = tv_host()
     before = ""
     try:
@@ -707,15 +721,16 @@ def cmd_youtube(args):
         wake_for_youtube(host)
     else:   # it's on: note what's on screen, for lgtv close youtube
         before = asyncio.run(peek_foreground(host))
+    # The app is open now: noted before the wait, so a caller that gives up on it can't lose it
+    note_launch(YOUTUBE_APP, before)
 
     def say(msg):
         print(msg, flush=True)
 
     try:
-        play_video(host, vid, say=say)
+        play_video(host, vid, say=say, start=tvcommon.youtube_start(link))
     except YouTubeError as e:
         die(str(e))
-    note_launch(YOUTUBE_APP, before)
 
 
 def wake_for_youtube(host, wait=60):
@@ -889,9 +904,12 @@ async def cmd_key(tv, args):
 
 async def cmd_type(tv, args):
     enter = "--enter" in args
-    text = " ".join(a for a in args if a != "--enter")
+    words = [a for a in args if a != "--enter"]
+    usage = "usage: lgtv type [--enter] <text> | --stdin   (with the TV's keyboard open)"
+    # --stdin: the text comes on stdin, off the command line any program here can read
+    text = type_stdin(words, usage) if "--stdin" in words else " ".join(words)
     if not text and not enter:
-        die("usage: lgtv type [--enter] <text>   (with the TV's keyboard open)")
+        die(usage)
     if not await tv_keyboard_open(tv):
         print(f"lgtv: warning: {NO_KEYBOARD}", file=sys.stderr)
     if text:

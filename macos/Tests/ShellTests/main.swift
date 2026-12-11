@@ -110,5 +110,45 @@ do {
     withExtendedLifetime(p) {}
 }
 
+// PastedLink: what a pasted link does
+for (text, want) in [("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1", PastedLink.youtube),
+                     ("  https://youtu.be/dQw4w9WgXcQ\n", .youtube),
+                     ("HTTPS://M.YOUTUBE.COM/shorts/dQw4w9WgXcQ", .youtube),
+                     ("https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RDx", .youtube),
+                     ("https://www.youtube.com/playlist?list=PLabc", .youtubeNoVideo),
+                     ("https://www.youtube.com/@someone", .youtubeNoVideo),
+                     ("https://vimeo.com/123", .web),
+                     ("https://example.com/?u=youtube.com/watch?v=dQw4w9WgXcQ", .web),
+                     ("cats on youtube", PastedLink.notLink), ("see https://youtu.be/dQw4w9WgXcQ", .notLink)] {
+    check(PastedLink.kind(text) == want, "PastedLink.kind(\(text.debugDescription)) is \(want) (got \(PastedLink.kind(text)))")
+}
+check(PastedLink.hasYouTubeApp("lg") && !PastedLink.hasYouTubeApp("dlna"), "a DLNA TV has no YouTube app")
+
+// The shared cases (tests/link_cases.json): every copy of the link rules says the same
+do {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let data = try Data(contentsOf: root.appendingPathComponent("tests/link_cases.json"))
+    let cases = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] ?? []
+    check(!cases.isEmpty, "tests/link_cases.json has cases")
+    let kinds: [String: PastedLink] = ["": .notLink, "web": .web, "youtube": .youtube, "youtubeNoVideo": .youtubeNoVideo]
+    for c in cases {
+        let link = c["link"] as? String ?? "", kind = c["kind"] as? String ?? ""
+        let t = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        check(PastedLink.kind(link) == kinds[kind], "PastedLink.kind(\(link.debugDescription)) is \(kind) (got \(PastedLink.kind(link)))")
+        if kind == "youtube" {
+            check(PastedLink.videoID(t) == c["id"] as? String, "PastedLink.videoID(\(link.debugDescription))")
+        }
+        if kind == "youtubeNoVideo" {
+            let reason = c["reason"] as? String ?? ""
+            check(PastedLink.noVideoReason(t) == reason,
+                  "PastedLink.noVideoReason(\(link.debugDescription)) is \(reason) (got \(PastedLink.noVideoReason(t)))")
+            check(!PastedLink.noVideo(t).contains("http"), "the no-video message never quotes the link")
+        }
+    }
+} catch {
+    check(false, "tests/link_cases.json: \(error)")
+}
+
 print(failures == 0 ? "all passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

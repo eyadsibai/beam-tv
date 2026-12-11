@@ -43,11 +43,12 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 | Change the app buttons on the remotes | The user's favourites are `BEAM_APPS="Netflix, YouTube, Shahid, Plex"` in `~/.config/beam/config`; show them the line to change rather than editing the file |
 | Pause / play / stop | `beam tv pause` / `beam tv play` / `beam tv stop` |
 | Press remote buttons | `beam tv key HOME`, `beam tv key DOWN DOWN ENTER` (`BACK`, `UP`, `LEFT`, `RIGHT`, ...) |
-| Type into a search box on the TV | `beam tv type --enter "the query"` (LG and Android TV) |
+| Type into a search box on the TV | `beam tv type --enter "the query"` (LG and Android TV; `--stdin` takes the text on stdin, off the command line) |
 | Play a YouTube video | `beam tv youtube <url-or-id>` |
 | Find a YouTube video | `beam tv ytsearch "query"`: one JSON line per result; pick one, then `beam tv youtube <id>` |
 | Play a file, folder or link | `beam cast FILE-DIR-OR-URL...` (links go through yt-dlp) |
 | A link with a token in it (`?token=`, `?sig=`, a signed address) | Pipe it instead, so it stays out of the process list: `printf '%s\n' "$URL" \| beam cast --stdin`; `beam tv youtube --stdin` and `beam tv ytsearch --stdin` read one line the same way |
+| A YouTube link to play | `beam tv youtube` (a watch, youtu.be, shorts, live or embed link, or a bare id; its `t=` start time is kept on LG and Android TV). A playlist or channel link, YouTube's home page or a link cut short has no video: it says which; ask for one video's link. `beam tv ytsearch` refuses a link (it's for words) |
 | Play a movie or show from Jellyfin or Plex | `beam library search "title" --json`, pick an item, then `beam cast --library ID` (`--folder` too: the rest of that season). `beam library recent --json` lists what's new; `beam library list --json` the servers set up |
 | Pause / seek / next in what's cast | `beam cast pause`, `beam cast resume`, `beam seek 1:02:30`, `beam cast seek +30`, `beam cast next` |
 | What's playing | `beam status`, and `beam cast status --json` for a cast; on an Android TV with network debugging, `beam tv playing --json` (title, state, position) |

@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -417,7 +418,7 @@ const resend = 10 * time.Second
 
 var playingStates = map[string]bool{"1": true, "1081": true} // playing, or an ad before it
 
-func playVideo(host, vid string, say func(string)) error {
+func playVideo(host, vid string, start int, say func(string)) error {
 	deadline := time.Now().Add(90 * time.Second)
 	asked := false
 	slow := func() {
@@ -431,7 +432,7 @@ func playVideo(host, vid string, say func(string)) error {
 		if err != nil {
 			return err
 		}
-		if done, _ := playOn(screen, vid, deadline, slow); done {
+		if done, _ := playOn(screen, vid, start, deadline, slow); done {
 			return nil
 		}
 		time.Sleep(2 * time.Second) // the link ended: link again
@@ -440,7 +441,7 @@ func playVideo(host, vid string, say func(string)) error {
 		"pick an account and try again"}
 }
 
-func playOn(screen, vid string, deadline time.Time, slow func()) (bool, error) {
+func playOn(screen, vid string, start int, deadline time.Time, slow func()) (bool, error) {
 	q, events, err := loungeBind(screen, "que,dsdtr,atp", "")
 	if err != nil {
 		return false, err
@@ -468,7 +469,7 @@ func playOn(screen, vid string, deadline time.Time, slow func()) (bool, error) {
 		}
 	}
 	tell := func() (time.Time, error) {
-		err := loungeSend(q, sent, aid, "setPlaylist", []kv{{"videoId", vid}, {"currentTime", "0"},
+		err := loungeSend(q, sent, aid, "setPlaylist", []kv{{"videoId", vid}, {"currentTime", strconv.Itoa(start)},
 			{"currentIndex", "0"}, {"videoIds", vid}, {"listId", ""}, {"audioOnly", "false"}})
 		sent++
 		return time.Now(), err
@@ -627,22 +628,122 @@ func (l *youtubeLink) send(command string, args []kv) bool {
 
 // ---------- lgtv youtube, ytsearch ----------
 
-var ytIDRe = regexp.MustCompile(`(?:v=|youtu\.be/|/shorts/|/embed/|/live/)([\pL\pN_\pM-]{11})`)
-var ytBare = regexp.MustCompile(`^[\pL\pN_\pM-]{11}$`)
+// The rules for a pasted YouTube link are tvcommon's (YT_KEY, YT_ID_RE, YT_LINK_RE); the
+// test in tests/test_links.py runs this copy and the others on the same links.
+// The key is matched in any case, as the host is; the id keeps its case.
+const ytKey = `(?:[?&][vV]=|[yY][oO][uU][tT][uU]\.[bB][eE]/|/[sS][hH][oO][rR][tT][sS]/|/[eE][mM][bB][eE][dD]/|/[lL][iI][vV][eE]/)`
+
+var ytIDRe = regexp.MustCompile(ytKey + `([A-Za-z0-9_-]{11})`)
+var ytBare = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
+var ytCutRe = regexp.MustCompile(ytKey + `([A-Za-z0-9_-]+)`)
+
+// youtubeVideoID is tvcommon.youtube_video_id: the video id in a link, or "".
+func youtubeVideoID(s string) string {
+	for _, m := range ytIDRe.FindAllStringSubmatchIndex(s, -1) {
+		id := s[m[2]:m[3]]
+		if m[3] < len(s) && isIDByte(s[m[3]]) { // longer than an id: not one (RE2 has no lookahead)
+			continue
+		}
+		if id != "videoseries" { // /embed/videoseries?list=... is a playlist
+			return id
+		}
+	}
+	return ""
+}
+
+func isIDByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-'
+}
 
 // parseYoutubeID is tvcommon.parse_youtube_id. The link isn't echoed: it may carry a token.
 func parseYoutubeID(s string) (string, error) {
-	if m := ytIDRe.FindStringSubmatch(s); m != nil {
-		return m[1], nil
+	if id := youtubeVideoID(s); id != "" {
+		return id, nil
 	}
 	if ytBare.MatchString(s) {
 		return s, nil
 	}
-	return "", errors.New("can't find a YouTube video id in the link")
+	return "", errors.New(youtubeNoVideo(s))
 }
 
+var ytLinkRe = regexp.MustCompile(`(?i)^\s*https?://([a-z0-9-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)(:[0-9]+)?([/?#]|\s*$)`)
+var ytListRe = regexp.MustCompile(`[?&]list=`)
+var ytChannelRe = regexp.MustCompile(`(?i)youtube\.com/(@|channel/|c/|user/)`)
+
+var ytNoVideo = map[string]string{
+	"playlist": "that YouTube link is a playlist with no video picked: open a video in it and copy that link",
+	"channel":  "that YouTube link is a channel, not a video: open one of its videos and copy that link",
+	"cut":      "that YouTube link's video id is cut short or garbled: copy the whole link again",
+	"page":     "that YouTube link isn't a video: open the video and copy its link",
+	"other":    "can't find a YouTube video id in the link",
+}
+
+// youtubeNoVideoReason is tvcommon.youtube_no_video_reason.
+func youtubeNoVideoReason(s string) string {
+	switch {
+	case !ytLinkRe.MatchString(s):
+		return "other"
+	case ytListRe.MatchString(s):
+		return "playlist"
+	case ytChannelRe.MatchString(s):
+		return "channel"
+	}
+	for _, m := range ytCutRe.FindAllStringSubmatch(s, -1) {
+		if m[1] != "videoseries" { // a video link whose id is cut short or garbled
+			return "cut"
+		}
+	}
+	return "page"
+}
+
+// youtubeNoVideo is tvcommon.youtube_no_video: why a link gives no video, never quoting it.
+func youtubeNoVideo(s string) string { return ytNoVideo[youtubeNoVideoReason(s)] }
+
+var ytStartRe = regexp.MustCompile(`^(?:([0-9]+)h)?(?:([0-9]+)m)?(?:([0-9]+)s?)?$`)
+
+// youtubeStart is tvcommon.youtube_start: where a link says to start, in seconds, or 0.
+func youtubeStart(s string) int {
+	s = strings.TrimSpace(s)
+	if !ytLinkRe.MatchString(s) {
+		return 0
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return 0
+	}
+	q := u.Query()
+	t := q.Get("t")
+	if t == "" {
+		t = q.Get("start")
+	}
+	t = strings.ToLower(strings.TrimSpace(t))
+	m := ytStartRe.FindStringSubmatch(t)
+	if t == "" || m == nil {
+		return 0
+	}
+	// Past a day it's garbled (and a number that big could overflow): from the start
+	total := 0
+	for i, unit := range []int{3600, 60, 1} {
+		if m[i+1] == "" {
+			continue
+		}
+		v, err := strconv.Atoi(m[i+1])
+		if err != nil || v > ytStartMax {
+			return 0
+		}
+		total += v * unit
+	}
+	if total > ytStartMax {
+		return 0
+	}
+	return total
+}
+
+const ytStartMax = 24 * 3600 // tvcommon.YT_START_MAX
+
 func cmdYoutube(args []string) {
-	vid, err := parseYoutubeID(valueArg(args, "usage: lgtv youtube <url|id> | --stdin", false))
+	link := valueArg(args, "usage: lgtv youtube <url|id> | --stdin", false)
+	vid, err := parseYoutubeID(link)
 	if err != nil {
 		die(err.Error())
 	}
@@ -653,10 +754,11 @@ func cmdYoutube(args []string) {
 	} else { // it's on: note what's on screen, for lgtv close youtube
 		before = peekForeground(host, 3*time.Second)
 	}
-	if err := playVideo(host, vid, func(msg string) { fmt.Println(msg) }); err != nil {
+	// The app is open now: noted before the wait, so a caller that gives up on it can't lose it
+	noteLaunch(loadConf(), youtubeApp, before)
+	if err := playVideo(host, vid, youtubeStart(link), func(msg string) { fmt.Println(msg) }); err != nil {
 		die(err.Error())
 	}
-	noteLaunch(loadConf(), youtubeApp, before)
 }
 
 // wakeForYoutube wakes a TV that doesn't answer and waits until its YouTube app can be asked.
@@ -733,6 +835,8 @@ func peekForeground(host string, wait time.Duration) string {
 	}
 }
 
+var searchLinkRe = regexp.MustCompile(`(?i)^https?://\S+$`) // tvcommon.LINK_RE, whole
+
 // linkRe is a web address in yt-dlp's errors, which may quote the link it was given.
 var linkRe = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S+`)
 
@@ -747,6 +851,11 @@ func cmdYtsearch(args []string) {
 // goes to yt-dlp on stdin as a quoted word of an options file, never on its command line.
 func printYoutubeSearch(query string, n int) error {
 	query = strings.Join(py.Fields(query), " ")
+	if searchLinkRe.MatchString(query) {
+		// yt-dlp would search for the words of the link and find junk
+		return errors.New("that's a link, not a search: play it with beam tv youtube (a YouTube " +
+			"video) or beam cast (any other link)")
+	}
 	path, err := exec.LookPath("yt-dlp")
 	if err != nil {
 		return errors.New("YouTube search needs yt-dlp")
