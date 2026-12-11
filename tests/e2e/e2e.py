@@ -18,10 +18,17 @@ Two targets:
 
 Every run has a scratch HOME and XDG folders: the real ~/.config/beam is never read, except
 in real mode, once, to copy the TV's line and key out of it. In simulator mode nothing may
-reach past loopback: HTTPS goes to a proxy that isn't there, mDNS answers nothing, the PATH
-holds only the tools named here (not systemd-run, so a sleep timer is a process of the
-test's own), and Wake-on-LAN runs only inside tests/e2e/run's network namespace, which has
-no way out (elsewhere that step skips).
+reach past loopback: HTTP and HTTPS go to a proxy that isn't there (loopback is reached
+directly), mDNS answers nothing, the PATH holds only the tools named here (not systemd-run,
+so a sleep timer is a process of the test's own), and Wake-on-LAN can only happen inside
+tests/e2e/run's network namespace, which has no way out: only there does the scratch config
+have the simulator's MAC, so outside it nothing (not even the cast service waking a TV that
+doesn't answer) can broadcast a wake packet, and the Wake-on-LAN journey skips.
+
+In real mode the TV's state is put back after each test (volume, mute, what's on screen)
+and at the end (all of it, power too: a TV that was off, or in standby with Quick Start+,
+is turned off again and never woken for that). A signal (SIGINT, SIGTERM, SIGHUP) puts it
+back and then ends the run at once, so no later test touches the TV.
 
   tests/e2e/run                                   the simulator, in its own network namespace
   python3 -B -m unittest discover -s tests/e2e    the same, without the namespace (no WoL)
@@ -42,6 +49,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -61,6 +69,8 @@ REAL = REAL_ASKED and bool(REAL_HOST)   # both, or it's the simulator
 NETNS = os.environ.get("BEAM_E2E_NETNS") == "1"     # set by tests/e2e/run, inside its namespace
 STRICT = lg.STRICT
 SIM_MAC = "02:00:00:00:00:20"
+# Power states of a TV that's off but may still answer (Quick Start+), as beam status reports them
+STANDBY = re.compile(r"standby|suspend|^off$", re.I)
 TV_NAME = "living"
 # What beam and the tools run with: nothing else from this computer is on their PATH. Not
 # systemd-run (a sleep timer would be a unit in your real user manager), notify-send, xdg-open,
@@ -177,8 +187,12 @@ class Install:
         target.configure(self)
 
     def cleanup(self):
-        self.run("cast", "quit", impl="bash", timeout=30)   # the cast service, if a test started it
-        self.tmp.cleanup()
+        try:
+            self.run("cast", "quit", impl="bash", timeout=30)   # the cast service, if a test started it
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"e2e: cast quit: {e}", file=sys.stderr, flush=True)
+        finally:
+            self.tmp.cleanup()
 
     def write_config(self, text):
         self.config.write_text(text)
@@ -247,7 +261,9 @@ class SimTarget:
         self.inst = inst
         # HTTPS (YouTube, developer.lge.com) goes to a proxy that isn't there, so no test reaches the
         # internet even one that goes wrong; loopback is reached directly
-        inst.env.update(https_proxy=lg.DEAD_PROXY, HTTPS_PROXY=lg.DEAD_PROXY, DLNA_PORT=str(free_port()))
+        inst.env.update(https_proxy=lg.DEAD_PROXY, HTTPS_PROXY=lg.DEAD_PROXY, http_proxy=lg.DEAD_PROXY,
+                        HTTP_PROXY=lg.DEAD_PROXY, DLNA_PORT=str(free_port()),
+                        LGTV_DEVMODE_URL=f"http://{self.host}:1817")   # LG's Developer Mode server, simulated
         self.no_proxy()
         self.write_config()
 
@@ -256,7 +272,9 @@ class SimTarget:
         self.inst.env.update(no_proxy=hosts, NO_PROXY=hosts)
 
     def write_config(self, *extra, current=TV_NAME):
-        lines = [f"BEAM_TV={current}\n", f'BEAM_TV_{TV_NAME}="lg {self.host} mac={SIM_MAC}"\n', *extra]
+        # The MAC only inside the namespace: without it nothing can send a wake packet
+        mac = f" mac={SIM_MAC}" if NETNS else ""
+        lines = [f"BEAM_TV={current}\n", f'BEAM_TV_{TV_NAME}="lg {self.host}{mac}"\n', *extra]
         self.inst.write_config("".join(lines))
 
     def pair(self):
@@ -270,7 +288,8 @@ class SimTarget:
 
     def state(self):
         s = self.sim.state()
-        return {"power": s["power"], "volume": s["volume"], "muted": s["muted"], "app": s["app"]}
+        return {"power": s["power"], "on": not STANDBY.search(s["power"]), "volume": s["volume"],
+                "muted": s["muted"], "app": s["app"]}
 
     def start_second(self):
         """A second simulator, as the TV called bedroom (Linux only: another loopback address)."""
@@ -337,9 +356,14 @@ def copy_real_config(dest_config_dir, host, home=None):
     return {"name": name, "host": host, "mac": tv.get("mac", ""), "files": [str(f) for f in files]}
 
 
+class Unrestorable(Exception):
+    pass
+
+
 class RealTarget:
-    """A real LG TV: its state is saved before the first test and put back after the last,
-    and on a failure, an exception or Ctrl-C (atexit and SIGINT/SIGTERM)."""
+    """A real LG TV: its state is saved before the first test and put back after each test
+    (volume, mute, what's on screen) and after the last (all of it), and on a failure, an
+    exception, exit, or SIGINT/SIGTERM/SIGHUP, which then end the run at once."""
 
     real = True
 
@@ -371,90 +395,161 @@ class RealTarget:
     def pair(self):
         pass   # the key was copied
 
+    def tv(self):
+        """beam status --json's TV, or None when beam status itself fails."""
+        try:
+            return self.inst.status()
+        except (AssertionError, ValueError, KeyError, OSError, subprocess.SubprocessError):
+            return None
+
+    @staticmethod
+    def is_on(tv):
+        """On: answering and not in standby (a Quick Start+ TV answers while "off")."""
+        return bool(tv and tv.get("reachable") and tv.get("on") and not STANDBY.search(tv.get("power") or ""))
+
     def state(self):
         tv = self.inst.status()
-        return {"power": tv.get("power") or "off" if tv.get("reachable") else "off",
-                "volume": tv.get("volume"), "muted": tv.get("muted"), "app": tv.get("app") or ""}
+        power = (tv.get("power") or ("Active" if tv.get("on") else "off")) if tv.get("reachable") else "off"
+        return {"power": power, "on": self.is_on(tv), "volume": tv.get("volume"), "muted": tv.get("muted"),
+                "app": tv.get("app") or ""}
 
     # -- save and put back --
 
-    def save(self):
-        """The TV as it is now. If it's off, it's woken for the tests (and turned off after)."""
-        tv = self.inst.status()
-        # With Quick Start+ an "off" TV still answers, as Active Standby or Suspend; Screen Off is on,
-        # with the panel dark (put back so at the end)
-        self.saved = {"on": bool(tv.get("reachable")) and tv.get("power") not in ("Active Standby", "Suspend"),
-                      "screen_off": tv.get("power") == "Screen Off",
-                      "volume": tv.get("volume"), "muted": bool(tv.get("muted")), "app": tv.get("app") or ""}
-        print(f"\ne2e: saved the TV's state: {self.saved}", file=sys.stderr, flush=True)
+    def install_handlers(self):
         atexit.register(self.restore)
         for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            previous = signal.getsignal(sig)
+            signal.signal(sig, self.on_signal)
 
-            def handler(signum, frame, previous=previous):
-                self.restore()
-                if callable(previous):
-                    previous(signum, frame)
-                raise SystemExit(128 + signum)
-            signal.signal(sig, handler)
-        if self.saved["screen_off"]:
-            self.inst.run("tv", "screen", "on")
-        if not self.saved["on"]:
-            if not self.info["mac"]:
-                raise unittest.SkipTest("the TV is off and its MAC isn't saved, so it can't be woken (turn it on)")
-            self.inst.run("on")
-            self.inst.run("wait-tv", "60", timeout=90)
-            # put back to off at the end; the rest is what it shows once on
-            tv = self.inst.status()
-            self.saved.update(volume=tv.get("volume"), muted=bool(tv.get("muted")), app=tv.get("app") or "")
+    def on_signal(self, signum, frame):
+        """Put the TV back, then end the run here: an exception would be caught by unittest,
+        which would go on to the next test with the TV already put back."""
+        signal.signal(signum, signal.SIG_IGN)
+        print(f"\ne2e: {signal.Signals(signum).name}: putting the TV back, then stopping", file=sys.stderr, flush=True)
+        try:
+            self.restore()
+            end_session()
+        finally:
+            sys.stdout.flush()
+            sys.stderr.flush()
+            os._exit(128 + signum)
+
+    def step(self, what, *args, timeout=90, impl="go"):
+        """One beam command of the restore; raises Unrestorable(what) when it fails."""
+        try:
+            p = self.inst.run(*args, timeout=timeout, impl=impl)
+        except (OSError, subprocess.SubprocessError) as e:
+            raise Unrestorable(f"{what}: {e}") from None
+        if p.returncode:
+            raise Unrestorable(f"{what}: beam {' '.join(map(str, args))} exited {p.returncode}: "
+                               f"{(p.stderr or p.stdout).strip()[-300:]}")
+        return p
+
+    def wait_on(self, want, secs=90):
+        """Until the TV is on (want=True) or not (False), or raise Unrestorable."""
+        end = time.monotonic() + secs
+        while time.monotonic() < end:
+            if self.is_on(self.tv()) == want:
+                return
+            time.sleep(2)
+        raise Unrestorable(f"the TV didn't {'come on' if want else 'turn off'} within {secs}s")
+
+    def save(self):
+        """The TV as it is now. If it's off or in standby, it's woken for the tests (and turned
+        off again at the end); if that fails, nothing runs."""
+        self.install_handlers()
+        tv = self.tv()
+        if tv is None:
+            raise RuntimeError("beam status --json failed: can't save the TV's state, so no test runs")
+        self.saved = {"on": self.is_on(tv), "screen_off": tv.get("power") == "Screen Off",
+                      "volume": tv.get("volume"), "muted": bool(tv.get("muted")), "app": tv.get("app") or ""}
+        print(f"\ne2e: saved the TV's state: {self.saved}", file=sys.stderr, flush=True)
+        try:
+            if self.saved["screen_off"]:
+                self.step("turn the screen on", "tv", "screen", "on")
+            if not self.saved["on"]:
+                if not self.info["mac"]:
+                    raise Unrestorable("the TV is off and its MAC isn't saved, so it can't be woken (turn it on)")
+                self.step("wake the TV", "on")
+                self.wait_on(True)
+                tv = self.tv()
+                # what it shows once on is what's put back, before it's turned off again
+                self.saved.update(volume=tv.get("volume"), muted=bool(tv.get("muted")), app=tv.get("app") or "")
+            if not isinstance(self.saved["volume"], int) or not self.saved["app"]:
+                raise Unrestorable(f"the TV didn't say its volume and app ({self.saved}), so they couldn't be put back")
+        except Unrestorable as e:
+            raise RuntimeError(f"real mode stopped before any test: {e}") from None
 
     def restore_some(self):
         """Volume, mute and what's on screen: after each test, so one test's changes don't
         pile up into the next."""
-        if not self.saved or not self.saved_on_now():
+        if not self.saved or self.restored or not self.is_on(self.tv()):
             return
-        s = self.saved
-        if s["app"] and self.state()["app"] != s["app"]:
-            self.open(s["app"])
-        if s["volume"] is not None:
-            self.inst.run("vol", s["volume"])
-        self.inst.run("mute" if s["muted"] else "unmute")
+        failed = self.put_back(self.saved)
+        if failed:
+            print("e2e: after the test, couldn't put back: " + "; ".join(failed), file=sys.stderr, flush=True)
 
-    def saved_on_now(self):
-        return self.inst.status().get("reachable")
+    def put_back(self, s):
+        """App, volume and mute, each on its own; the steps that failed."""
+        failed = []
+        for what, fn in (("what was on screen", lambda: s["app"] and (self.tv() or {}).get("app") != s["app"]
+                          and self.open(s["app"])),
+                         ("the volume", lambda: self.step("the volume", "vol", s["volume"])),
+                         ("mute", lambda: self.step("mute", "mute" if s["muted"] else "unmute"))):
+            try:
+                fn()
+            except Unrestorable as e:
+                failed.append(str(e))
+            except Exception as e:   # noqa: BLE001 - every step gets its try
+                failed.append(f"{what}: {e!r}")
+        return failed
 
     def open(self, app):
         """Back to an app, or to an input (its app is com.webos.app.hdmiN)."""
         if app.startswith("com.webos.app.hdmi"):
-            self.inst.run("tv", "input", "HDMI_" + app.removeprefix("com.webos.app.hdmi"))
-        else:
-            self.inst.run("tv", "app", app)
+            return self.step("what was on screen", "tv", "input", "HDMI_" + app.removeprefix("com.webos.app.hdmi"))
+        return self.step("what was on screen", "tv", "app", app)
 
     def restore(self):
         with self.lock:
             if self.restored or not self.saved:
                 return
             self.restored = True
+        if threading.current_thread() is threading.main_thread():
+            for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):   # a second Ctrl-C mustn't cut it short
+                signal.signal(sig, signal.SIG_IGN)
         s = self.saved
-        try:
-            self.inst.run("cast", "quit", impl="bash", timeout=30)
-            self.inst.run("tv", "off", "--cancel", impl="bash", timeout=30)
-            if not self.saved_on_now():
-                self.inst.run("on")
-                self.inst.run("wait-tv", "60", timeout=90)
-            if s["on"]:
-                if s["app"]:
-                    self.open(s["app"])
-                if s["volume"] is not None:
-                    self.inst.run("vol", s["volume"])
-                self.inst.run("mute" if s["muted"] else "unmute")
+        failed = []
+
+        def attempt(what, fn):
+            try:
+                fn()
+            except Unrestorable as e:
+                failed.append(str(e))
+            except Exception as e:   # noqa: BLE001 - every step gets its try
+                failed.append(f"{what}: {e!r}")
+
+        # First what could act on the TV later: a sleep timer, the cast service
+        attempt("cancel the sleep timer", lambda: self.step("cancel the sleep timer", "tv", "off", "--cancel",
+                                                            impl="bash", timeout=30))
+        attempt("stop casting", lambda: self.step("stop casting", "cast", "quit", impl="bash", timeout=30))
+        if s["on"]:
+            if not self.is_on(self.tv()):
+                attempt("wake the TV", lambda: (self.step("wake the TV", "on"), self.wait_on(True)))
+            if self.is_on(self.tv()):
+                failed += self.put_back(s)
                 if s["screen_off"]:
-                    self.inst.run("tv", "screen", "off")
+                    attempt("the screen off", lambda: self.step("the screen off", "tv", "screen", "off"))
             else:
-                self.inst.run("off")
+                failed.append("the TV isn't on, so its app, volume and mute weren't put back")
+        elif self.is_on(self.tv()):
+            # it was off (or in standby): off again, never woken for that
+            failed += self.put_back(s)
+            attempt("turn the TV off", lambda: (self.step("turn the TV off", "off"), self.wait_on(False, 30)))
+        if failed:
+            print("e2e: COULDN'T PUT THE TV BACK as it was. Failed: " + "; ".join(failed) + f". It was: {s}",
+                  file=sys.stderr, flush=True)
+        else:
             print(f"e2e: put the TV back: {s}", file=sys.stderr, flush=True)
-        except Exception as e:   # noqa: BLE001 - say so, rather than lose it at exit
-            print(f"e2e: couldn't put the TV back as it was ({e}); it was: {s}", file=sys.stderr, flush=True)
 
     def stop(self):
         self.restore()

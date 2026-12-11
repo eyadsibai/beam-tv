@@ -25,6 +25,9 @@ the state it shows, /_sim/set takes:
                                   socket) are accepted but never answered, as a real TV
                                   now and then drops one
   {"sound_output": "external_arc"}  where the sound goes (getSoundOutput, volumeStatus)
+  {"quick_start": true}           Quick Start+: off (ssap://system/turnOff) leaves it answering, in
+                                  "Active Standby", and Wake-on-LAN brings it back to "Active"
+  {"devmode_token": "<token>"}    the Developer Mode session token LG's server accepts (below)
   {"power": "Active Standby"}     a state the TV reports while it still answers (with Quick
                                   Start+, an "off" TV answers as "Active Standby"); "Active"
                                   and "Screen Off" too. "off" and "on" turn it off and wake it
@@ -37,6 +40,9 @@ With --dlna it is also the DLNA MediaRenderer every webOS TV has, which `beam ca
 videos to: SSDP answers for AVTransport and RenderingControl, a description and SOAP control
 on port 1817. Play fetches the video's first bytes, as a TV does; the state's "dlna" shows
 the transport state, the URI, the actions sent and each fetch's HTTP status.
+Port 1817 also stands in for developer.lge.com's Developer Mode session calls
+(/secure/CheckDevModeSession.dev and ResetDevModeSession.dev, for lgtv with
+LGTV_DEVMODE_URL=http://<host>:1817); the state's "devmode" counts the checks and resets.
 
 The message shapes follow the client libraries that implement this protocol against real
 TVs, and their captured responses: aiowebostv (github.com/home-assistant-libs/aiowebostv),
@@ -203,6 +209,9 @@ class LGTV:
         self.dlna = args.dlna           # also a DLNA MediaRenderer (--dlna)
         self.transport, self.uri, self.played_at, self.duration = "NO_MEDIA_PRESENT", "", 0.0, ""
         self.dlna_actions, self.dlna_fetches = [], []   # SOAP actions sent; HTTP status of each fetch
+        self.tasks = set()              # background tasks, kept until they finish
+        self.quick_start = False        # Quick Start+: "off" is Active Standby, still answering
+        self.devmode_token, self.devmode_checks, self.devmode_resets = "", 0, 0
 
     def state(self):
         return {"power": self.power, "volume": self.volume, "muted": self.muted, "app": self.app,
@@ -212,6 +221,8 @@ class LGTV:
                 "pairing": self.pairing, "mac": self.mac, "inputs": self.inputs, "sound_output": self.sound_output,
                 "shots": self.shots, "fetches": self.fetches, "stall_handshakes": self.stall_handshakes,
                 "stalled": self.stalled, "errors": self.errors, "unanswered": sorted(self.unanswered),
+                "quick_start": self.quick_start,
+                "devmode": {"checks": self.devmode_checks, "resets": self.devmode_resets},
                 "dlna": {"state": self.transport, "uri": self.uri, "actions": self.dlna_actions,
                          "fetches": self.dlna_fetches} if self.dlna else None}
 
@@ -238,6 +249,10 @@ class LGTV:
             self.stall_handshakes = stall
         if screen is not None:
             self.screen = screen
+        if "quick_start" in changes:
+            self.quick_start = bool(changes["quick_start"])
+        if "devmode_token" in changes:
+            self.devmode_token = str(changes["devmode_token"])
         for k in ("pairing", "volume", "muted", "text"):
             if k in changes:
                 setattr(self, k, changes[k])
@@ -270,6 +285,7 @@ class LGTV:
         if changes.get("clear"):
             self.keys, self.pointer, self.toasts, self.launches, self.media = [], [], [], [], []
             self.shots = self.fetches = self.stalled = 0
+            self.devmode_checks = self.devmode_resets = 0
             self.dlna_actions, self.dlna_fetches = [], []
             self.transport, self.uri, self.played_at, self.duration = "NO_MEDIA_PRESENT", "", 0.0, ""
 
@@ -347,6 +363,9 @@ class LGTV:
             power = "ssap://com.webos.service.tvpower/power/getPowerState"
             await self.notify(power, {"state": "Active", "processing": "Request Power Off"})
             await self.notify(power, {"state": "Active Standby"})
+            if self.quick_start:   # the network stays up: it answers, as Active Standby
+                self.power = "Active Standby"
+                return
             self.power = "off"
             if self.ssdp:
                 self.ssdp.enabled = False
@@ -354,11 +373,22 @@ class LGTV:
                 await ws.close()
             await self.unserve()
 
+    def spawn(self, coro):
+        """A background task, referenced until it's done (the loop only keeps a weak one)."""
+        task = asyncio.get_running_loop().create_task(coro)
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
+        return task
+
     def wake_soon(self):
-        asyncio.get_running_loop().create_task(self.wake())
+        self.spawn(self.wake())
 
     async def wake(self):
         async with self.power_lock:
+            if self.power == "Active Standby" and self.quick_start:
+                self.power = "Active"
+                await self.notify("ssap://com.webos.service.tvpower/power/getPowerState")
+                return
             if self.power != "off":
                 return
             try:
@@ -506,7 +536,7 @@ class LGTV:
             return await ok()
         if uri == "ssap://system/turnOff":
             await ok()
-            asyncio.get_running_loop().create_task(self.turn_off())
+            self.spawn(self.turn_off())
             return None
         if uri == "ssap://com.webos.applicationManager/getForegroundAppInfo":
             return await ok(appId=self.app, processId="", windowId="")
@@ -700,7 +730,7 @@ class LGTV:
         elif action == "Play" and self.uri:
             if self.transport != "PAUSED_PLAYBACK":
                 self.played_at = time.monotonic()
-                asyncio.get_running_loop().create_task(self.fetch(self.uri))
+                self.spawn(self.fetch(self.uri))
             self.transport = "PLAYING"
         elif action == "Pause" and self.transport == "PLAYING":
             self.transport = "PAUSED_PLAYBACK"
@@ -723,6 +753,9 @@ class LGTV:
             await self.set_volume(int(arg("DesiredVolume")))
         elif action == "GetMute":
             out = f"<CurrentMute>{int(self.muted)}</CurrentMute>"
+        elif action == "SetRelativeVolume" and re.fullmatch(r"[+-]?\d+", arg("Adjustment")):
+            await self.set_volume(self.volume + int(arg("Adjustment")))
+            out = f"<NewVolume>{self.volume}</NewVolume>"
         elif action == "SetMute" and arg("DesiredMute") in ("0", "1", "true", "false"):
             self.muted = arg("DesiredMute") in ("1", "true")
             await self.notify_volume()
@@ -738,6 +771,20 @@ class LGTV:
             return web.Response(status=500, text=soap_envelope(fault), content_type="text/xml")
         return web.Response(text=soap_envelope(f'<u:{action}Response xmlns:u="{service}">{out}</u:{action}Response>'),
                             content_type="text/xml", headers={"EXT": ""})
+
+    # ----- developer.lge.com's Developer Mode session (for LGTV_DEVMODE_URL) -----
+
+    async def devmode(self, request):
+        """{"result": "success", "errorMsg": "<hours left>"} for the token set, as LG's server answers."""
+        reset = request.path.endswith("ResetDevModeSession.dev")
+        tok = request.query.get("sessionToken", "")
+        if not self.devmode_token or tok != self.devmode_token:
+            return web.json_response({"result": "fail", "errorMsg": "Invalid session token"})
+        if reset:
+            self.devmode_resets += 1
+        else:
+            self.devmode_checks += 1
+        return web.json_response({"result": "success", "errorMsg": "999:59:59" if reset else "512:00:00"})
 
     # ----- discovery -----
 
@@ -787,6 +834,8 @@ async def main():
     control.router.add_get("/description.xml", tv.description)
     control.router.add_get("/dmr.xml", tv.dmr)
     control.router.add_post("/dmr/control/{service}", tv.dmr_control)
+    control.router.add_get("/secure/CheckDevModeSession.dev", tv.devmode)
+    control.router.add_get("/secure/ResetDevModeSession.dev", tv.devmode)
     add_sim_routes(control, tv, web)
     control_runner = web.AppRunner(control)
     await control_runner.setup()
