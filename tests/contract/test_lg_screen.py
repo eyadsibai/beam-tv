@@ -108,7 +108,24 @@ class Typing(lg.LGTestCase):
         self.assertEqual(self.sim.state()["text"], "hi")
 
     def test_type_needs_text(self):
-        self.fails("type", err=b"lgtv: usage: lgtv type [--enter] <text>   (with the TV's keyboard open)\n")
+        self.fails("type", err=b"lgtv: usage: lgtv type [--enter] <text> | --stdin   (with the TV's keyboard open)\n")
+
+    def test_type_takes_the_text_on_stdin(self):
+        # Off the command line, which any program on the computer can read
+        self.sim.set(keyboard=True)
+        self.ok("type", "--enter", "--stdin", input=b"hello world\n")
+        s = self.sim.state()
+        self.assertEqual((s["text"], s["keys"]), ("hello world", ["ENTER"]))
+        self.fails("type", "--stdin", err=b"lgtv: nothing came on stdin\n", input=b"")
+        self.fails("type", "--stdin", "more", err=b"lgtv: usage: lgtv type [--enter] <text> | --stdin   "
+                                                  b"(with the TV's keyboard open)\n", input=b"x\n")
+
+    def test_typed_text_keeps_its_spaces(self):
+        # beam web types as you go: "dune " then "part two" is "dune part two", not "dunepart two"
+        self.sim.set(keyboard=True)
+        self.ok("type", "--stdin", input=b"dune \n")
+        self.ok("type", "--stdin", input=b"part two\r\n")
+        self.assertEqual(self.sim.state()["text"], "dune part two")
 
     def test_gridtype_needs_a_grid_app(self):
         self.fails("gridtype", "hello",

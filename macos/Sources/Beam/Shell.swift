@@ -652,3 +652,67 @@ enum BeamLog {
         _ = data.withUnsafeBufferPointer { Darwin.write(fd, $0.baseAddress, $0.count) }
     }
 }
+
+/// What a box holds when a link is pasted into it, by the same tests as tvcommon's LINK_RE,
+/// YT_LINK_RE and YT_ID_RE: a YouTube video plays in the TV's YouTube app, any other link
+/// is cast, and a YouTube link with no video in it (a playlist, a channel) is said to be one.
+enum PastedLink: Equatable {
+    case notLink, web, youtube, youtubeNoVideo
+
+    // tvcommon.link_kind's rules (and tvcommon's YT_KEY, YT_ID_RE, YT_LINK_RE): the test in
+    // tests/test_links.py checks this copy against the others on the same links.
+    // The key is matched in any case, as the host is; the id keeps its case
+    private static let ytKey = #"(?:[?&][vV]=|[yY][oO][uU][tT][uU]\.[bB][eE]/|/[sS][hH][oO][rR][tT][sS]/|/[eE][mM][bB][eE][dD]/|/[lL][iI][vV][eE]/)"#
+    private static let ytHost = #"^\s*https?://([a-z0-9-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)(:[0-9]+)?([/?#]|\s*$)"#
+    private static let cutRe = try! NSRegularExpression(pattern: ytKey + "([A-Za-z0-9_-]+)")
+    private static let idRe = try! NSRegularExpression(pattern: ytKey + #"([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])"#)
+
+    static func kind(_ text: String) -> PastedLink {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard has(t, #"^https?://\S+$"#) else { return .notLink }
+        guard has(t, ytHost) else { return .web }
+        return videoID(t) != nil ? .youtube : .youtubeNoVideo
+    }
+
+    private static func has(_ t: String, _ pattern: String, caseless: Bool = true) -> Bool {
+        t.range(of: pattern, options: caseless ? [.regularExpression, .caseInsensitive] : .regularExpression) != nil
+    }
+
+    /// The video id in a YouTube link, or nil. Ids are ASCII; /embed/videoseries is a playlist.
+    static func videoID(_ t: String) -> String? {
+        let ns = t as NSString
+        for m in idRe.matches(in: t, range: NSRange(location: 0, length: ns.length)) {
+            let id = ns.substring(with: m.range(at: 1))
+            if id != "videoseries" { return id }
+        }
+        return nil
+    }
+
+    /// Why a YouTube link has no video: playlist, channel, cut (its id is cut short or garbled),
+    /// page (YouTube's home, a feed or another page) or other (not a YouTube link)
+    static func noVideoReason(_ t: String) -> String {
+        if !has(t, ytHost) { return "other" }
+        if has(t, #"[?&]list="#, caseless: false) { return "playlist" }
+        if has(t, #"youtube\.com/(@|channel/|c/|user/)"#) { return "channel" }
+        let ns = t as NSString
+        for m in cutRe.matches(in: t, range: NSRange(location: 0, length: ns.length))
+        where ns.substring(with: m.range(at: 1)) != "videoseries" {
+            return "cut"
+        }
+        return "page"
+    }
+
+    /// Why a link has no video to play, as tvcommon.youtube_no_video says it, never quoting it
+    static func noVideo(_ t: String) -> String {
+        switch noVideoReason(t) {
+        case "playlist": return "That YouTube link is a playlist with no video picked: open a video in it and copy that link"
+        case "channel": return "That YouTube link is a channel, not a video: open one of its videos and copy that link"
+        case "cut": return "That YouTube link's video id is cut short or garbled: copy the whole link again"
+        case "page": return "That YouTube link isn't a video: open the video and copy its link"
+        default: return "Can't find a YouTube video id in the link"
+        }
+    }
+
+    /// Whether a TV of this kind (beam status's backend) has a YouTube app to open a video in
+    static func hasYouTubeApp(_ kind: String) -> Bool { kind != "dlna" && kind != "cec" }
+}

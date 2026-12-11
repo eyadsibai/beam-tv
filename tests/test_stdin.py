@@ -233,9 +233,18 @@ class YouTubeSearchTests(unittest.TestCase):
 
     def test_a_failed_search_says_why_without_the_link(self):
         with mock.patch.dict(os.environ, {"YTDLP_FAIL": "1"}), self.assertRaises(SystemExit) as e:
-            self.search(lgtv_mod, ["--stdin"], LINK + "\n")
+            self.search(lgtv_mod, ["--stdin"], "cats " + LINK + "\n")
         self.assertNotIn(SECRET, str(e.exception.code))
         self.assertIn("the link", str(e.exception.code))
+
+    def test_a_link_isnt_searched_for(self):
+        # yt-dlp would look for the words of the link and find junk: the remotes play it instead
+        for link in (LINK, f" HTTPS://youtu.be/dQw4w9WgXcQ?si={SECRET} "):
+            with self.subTest(link=link), self.assertRaises(SystemExit) as e:
+                self.search(lgtv_mod, ["--stdin"], link + "\n")
+            self.assertIn("that's a link, not a search", str(e.exception.code))
+            self.assertNotIn(SECRET, str(e.exception.code))
+        self.assertEqual(self.rec.calls(), [])
 
     def test_a_failed_search_never_quotes_the_search(self):
         for mod in (lgtv_mod, androidtv_mod):
@@ -262,6 +271,82 @@ class YouTubePlayTests(unittest.TestCase):
                     contextlib.redirect_stdout(io.StringIO()):
                 lgtv_mod.cmd_youtube(args)
             self.assertEqual(play.call_args.args[:2], ("192.0.2.20", "dQw4w9WgXcQ"))
+
+    def test_lgtv_starts_where_the_link_says(self):
+        for link, start in (("https://youtu.be/dQw4w9WgXcQ?t=1m30s", 90),
+                            ("https://www.youtube.com/watch?v=dQw4w9WgXcQ&start=7", 7),
+                            ("dQw4w9WgXcQ", 0)):
+            with self.subTest(link=link), mock.patch.object(sys, "stdin", fake_stdin(link + "\n")), \
+                    mock.patch.object(lgtv_mod, "tv_host", return_value="192.0.2.20"), \
+                    mock.patch.object(lgtv_mod, "dial_youtube"), \
+                    mock.patch.object(lgtv_mod, "peek_foreground", new=mock.AsyncMock(return_value="")), \
+                    mock.patch.object(lgtv_mod, "play_video") as play, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                lgtv_mod.cmd_youtube(["--stdin"])
+            self.assertEqual(play.call_args.kwargs["start"], start)
+
+    def test_lgtv_notes_the_app_before_the_wait(self):
+        # A caller that gives up on the wait (beam web's timeout) mustn't lose what was on before
+        order = []
+        with mock.patch.object(sys, "stdin", fake_stdin(LINK + "\n")), \
+                mock.patch.object(lgtv_mod, "tv_host", return_value="192.0.2.20"), \
+                mock.patch.object(lgtv_mod, "dial_youtube"), \
+                mock.patch.object(lgtv_mod, "peek_foreground", new=mock.AsyncMock(return_value="netflix")), \
+                mock.patch.object(lgtv_mod, "note_launch", side_effect=lambda *a: order.append("note")), \
+                mock.patch.object(lgtv_mod, "play_video", side_effect=lambda *a, **k: order.append("play")), \
+                contextlib.redirect_stdout(io.StringIO()):
+            lgtv_mod.cmd_youtube(["--stdin"])
+        self.assertEqual(order, ["note", "play"])
+
+    def test_lgtv_types_text_from_stdin(self):
+        calls = []
+
+        class FakeTV:
+            async def call(self, uri, payload=None):
+                calls.append((uri, payload))
+                return {}
+
+        with mock.patch.object(sys, "stdin", fake_stdin(f"{SECRET} words\n")), \
+                mock.patch.object(lgtv_mod, "tv_keyboard_open", new=mock.AsyncMock(return_value=True)):
+            asyncio.run(lgtv_mod.cmd_type(FakeTV(), ["--enter", "--stdin"]))
+        self.assertEqual(calls[0], ("ssap://com.webos.service.ime/insertText", {"text": f"{SECRET} words", "replace": 0}))
+        self.assertEqual(calls[1][0], "ssap://com.webos.service.ime/sendEnterKey")
+
+    def test_typed_text_keeps_its_spaces(self):
+        # beam web types as you go: "dune " then "part two" must come out "dune part two"
+        calls = []
+
+        class FakeTV:
+            async def call(self, uri, payload=None):
+                calls.append(payload)
+                return {}
+
+        for text in ("dune ", "  two\r\n"):
+            with mock.patch.object(sys, "stdin", fake_stdin(text if text.endswith("\n") else text + "\n")), \
+                    mock.patch.object(lgtv_mod, "tv_keyboard_open", new=mock.AsyncMock(return_value=True)):
+                asyncio.run(lgtv_mod.cmd_type(FakeTV(), ["--stdin"]))
+        self.assertEqual([c["text"] for c in calls], ["dune ", "  two"])
+        sent = []
+
+        class AndroidTV:
+            def __init__(self, *a):
+                self.r = mock.Mock(send_text=sent.append)
+                self.pressed = False
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                return False
+
+        with mock.patch.object(sys, "stdin", fake_stdin(" part two \n")), \
+                mock.patch.object(androidtv_mod, "TV", AndroidTV), mock.patch.object(androidtv_mod, "adb_conf", return_value=None):
+            asyncio.run(androidtv_mod.cmd_type(["--stdin"]))
+        self.assertEqual(sent, [" part two "])
+
+    def test_type_stdin_takes_no_other_words(self):
+        with mock.patch.object(sys, "stdin", fake_stdin("x\n")), self.assertRaises(SystemExit):
+            asyncio.run(lgtv_mod.cmd_type(mock.Mock(), ["--stdin", "more"]))
 
     def test_samsung(self):
         for args, stdin in ((["--stdin"], LINK + "\n"), ([LINK], "")):
@@ -291,6 +376,10 @@ class YouTubePlayTests(unittest.TestCase):
                     mock.patch.object(androidtv_mod, "TV", FakeTV):
                 asyncio.run(androidtv_mod.cmd_youtube(args))
         self.assertEqual(launched, ["https://www.youtube.com/watch?v=dQw4w9WgXcQ"] * 2)
+        with mock.patch.object(sys, "stdin", fake_stdin("https://youtu.be/dQw4w9WgXcQ?t=95\n")), \
+                mock.patch.object(androidtv_mod, "TV", FakeTV):
+            asyncio.run(androidtv_mod.cmd_youtube(["--stdin"]))
+        self.assertEqual(launched[-1], "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=95s")
 
     def test_a_link_android_tv_refuses_isnt_quoted_back(self):
         fail_launch = androidtv_mod.TV.fail_launch
