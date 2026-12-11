@@ -3,6 +3,7 @@ the re-attach of a YouTube started over SSAP, and never stopping one this proces
 moments ago (#148). See tests/contract/test_lg.py for the same through lgtv and the simulator.
 """
 import http.server
+import os
 import sys
 import threading
 import time
@@ -12,6 +13,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".local" / "share" / "beam"))
 import ytlounge  # noqa: E402
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 
 class DIAL(http.server.ThreadingHTTPServer):

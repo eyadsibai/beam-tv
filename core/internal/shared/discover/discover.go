@@ -6,9 +6,11 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
@@ -36,9 +38,36 @@ func output(timeout time.Duration, name string, args ...string) (string, bool) {
 	return string(out), true
 }
 
+// Off is BEAM_NO_DISCOVERY: Beam looks for no device it wasn't given the address of, and
+// broadcasts nothing past loopback (no mDNS, and Wake-on-LAN only to loopback). Any value
+// but empty or "0" turns it on. Every test run sets it; in a Go test binary it's on unless
+// a test sets BEAM_NO_DISCOVERY=0 itself (unset or empty keep it on), so no go test can
+// reach the network by mistake.
+func Off() bool {
+	v := os.Getenv("BEAM_NO_DISCOVERY")
+	if testing.Testing() {
+		return v != "0"
+	}
+	return v != "" && v != "0"
+}
+
+// Allowed says whether a packet may go to addr: always, unless Off, and then only to a
+// loopback address, which never leaves this machine.
+func Allowed(addr string) bool {
+	if !Off() {
+		return true
+	}
+	ip := net.ParseIP(addr)
+	return ip != nil && ip.IsLoopback()
+}
+
 // MDNS is name's IPv4 address (LGwebOSTV.local, say), or "": avahi-resolve where it's
-// installed, else the system resolver (Bonjour answers .local names on macOS).
+// installed, else the system resolver (Bonjour answers .local names on macOS). "" without
+// asking when Off.
 func MDNS(name string) string {
+	if Off() {
+		return ""
+	}
 	if _, err := exec.LookPath("avahi-resolve"); err == nil {
 		out, ok := output(5*time.Second, "avahi-resolve", "-4", "-n", name)
 		if !ok {

@@ -81,6 +81,8 @@ SHARE = harness.SHARE
 BIN = ROOT / ".local" / "bin"
 sys.path.insert(0, str(SHARE))
 import tvcommon  # noqa: E402
+sys.path.insert(0, str(ROOT / "tests"))
+from sealed_network import sealed  # noqa: E402
 
 REAL_HOST = os.environ.get("BEAM_E2E_HOST", "").strip()
 REAL_SPEAKER = os.environ.get("BEAM_E2E_SPEAKER", "").strip()   # a Sonos's name in your config, in real mode
@@ -345,6 +347,12 @@ class Install:
             PYTHONDONTWRITEBYTECODE="1", **lg.uv_dirs())
         if NETNS:
             self.env["UV_OFFLINE"] = "1"   # what uv needs was fetched before the namespace
+        # No LAN discovery (mDNS, SSDP) and no Wake-on-LAN past loopback, except where nothing
+        # can get out: inside tests/e2e/run's namespaces (checked by sealed(): only loopback and
+        # TEST-NET dummies, and the host's mDNS and D-Bus sockets hidden), whose Wake-on-LAN
+        # journey needs the real broadcast. Real mode, asked for by hand, is as installed.
+        if not REAL and not (NETNS and sealed()):
+            self.env["BEAM_NO_DISCOVERY"] = "1"
         self.target = target
         target.configure(self)
 

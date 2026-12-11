@@ -16,6 +16,7 @@ import pathlib
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -23,6 +24,9 @@ import unittest
 import urllib.request
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+from sealed_network import why_not_sealed  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BIN = ROOT / ".local" / "bin"
@@ -54,27 +58,15 @@ def answers(ip, port, timeout=1.0):
         return False
 
 
-def sealed():
-    """True if this process's network reaches nothing beyond the emulator's 192.0.2.0/24:
-    no route to a public address, nor to the private ranges a home network uses."""
-    for probe in ("1.1.1.1", "10.0.0.1", "172.16.0.1", "192.168.1.1"):
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            try:
-                s.connect((probe, 9))  # picks a route; sends nothing
-            except OSError:
-                continue
-            return False
-    return True
-
-
 def need(ip):
     """Skip unless we're in the emulator's network and the device at ip is up. Inside it,
     refuse to go on if that network turns out to reach anywhere else: the tests run Beam's
     real commands, and a real TV must never get them."""
     if not INSIDE:
         raise unittest.SkipTest("runs inside scripts/tv-emulator's network: scripts/tv-emulator run ...")
-    if not sealed():
-        raise AssertionError("BEAM_LIVINGROOM is set, but this network has a route out; "
+    why = why_not_sealed()
+    if why:
+        raise AssertionError(f"BEAM_LIVINGROOM is set, but this network isn't sealed ({why}); "
                              "run the tests only through scripts/tv-emulator run")
     if not answers(ip, PORTS[ip]):
         if REQUIRED:
@@ -117,12 +109,21 @@ class Home:
             "XDG_STATE_HOME": str(self.dir / ".state"), "XDG_RUNTIME_DIR": str(self.dir / "run"),
             "PATH": f"{BIN}{os.pathsep}{os.environ.get('PATH', '')}",
             "PYTHONDONTWRITEBYTECODE": "1",
+            # Discovery (SSDP, beam discover) and Wake-on-LAN are what these tests check, so
+            # they're on only inside the emulator's sealed network, which reaches no LAN
+            "BEAM_NO_DISCOVERY": "" if INSIDE and why_not_sealed() is None else "1",
         }
         # uv keeps the libraries tv-emulator fetched in the real cache; there's no internet in here
         if "UV_CACHE_DIR" not in self.env:
             real = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
             self.env["UV_CACHE_DIR"] = os.path.join(real, "uv")
         (self.dir / "run").mkdir(mode=0o700)
+        # mDNS finds no TV: the tests give every address, and a lookup must never leave
+        stubs = self.dir / "stubs"
+        stubs.mkdir()
+        (stubs / "avahi-resolve").write_text("#!/bin/sh\nexit 1\n")
+        (stubs / "avahi-resolve").chmod(0o755)
+        self.env["PATH"] = f"{BIN}{os.pathsep}{stubs}{os.pathsep}{os.environ.get('PATH', '')}"
 
     def run(self, *argv, timeout=60, input=None, check=False, env=None):
         p = subprocess.run([str(a) for a in argv], capture_output=True, text=True, timeout=timeout,

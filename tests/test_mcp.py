@@ -28,6 +28,7 @@ MODERN_META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
 # A stand-in beam: logs its argv, and answers like beam does for the read commands.
 STUB_BEAM = r'''#!{python}
 import json, os, sys
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 args = sys.argv[1:]
 logged = args + (["<stdin>", sys.stdin.read()] if "--stdin" in args else [])
 with open(os.environ["STUB_LOG"], "a") as f:

@@ -4,11 +4,13 @@ now. uv runs a script with the versions in its lock, so these are the versions C
 
 This checks offline that each lock matches its header; CI also runs `uv lock --script FILE
 --check` against PyPI. After changing a header, run `uv lock --script FILE` again."""
+import os
 import pathlib
 import re
 import subprocess
 import tomllib
 import unittest
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 

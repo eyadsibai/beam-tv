@@ -67,7 +67,8 @@ printf '%s ALL=(ALL) NOPASSWD: ALL\nDefaults env_keep += "DEBIAN_FRONTEND"\n' "$
 chmod 440 /etc/sudoers.d/distro-check
 
 as_user() { # a login shell of the new user's, as a new terminal would be
-  sudo -u "$user" -H DEBIAN_FRONTEND=noninteractive bash -l -c "set -euxo pipefail; $1"
+  # BEAM_NO_DISCOVERY: as in every test run, Beam looks for nothing on the network
+  sudo -u "$user" -H DEBIAN_FRONTEND=noninteractive bash -l -c "set -euxo pipefail; export BEAM_NO_DISCOVERY=1; $1"
 }
 
 echo "::group::the guide's commands ($pm)"
