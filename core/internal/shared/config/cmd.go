@@ -16,11 +16,13 @@ const usage = `  tvcommon.py env [--tv NAME] [--sonos NAME]   the chosen TV and 
   tvcommon.py add-speaker NAME KIND HOST | add-sonos NAME HOST
   tvcommon.py link TV SPEAKER|none | use TV | forget TV
   tvcommon.py set KEY VALUE | unset KEY | get KEY | slug TEXT [DEFAULT] | migrate
+  tvcommon.py ytsearch --stdin                 search YouTube (the search on stdin): JSON lines
 `
 
 // writes are tvcommon.py's commands that change the settings, not ported yet.
 var writes = map[string]bool{"migrate": true, "set": true, "unset": true, "add-tv": true, "name-for": true,
-	"add-speaker": true, "add-sonos": true, "link": true, "use": true, "forget": true, "tv-set": true}
+	"add-speaker": true, "add-sonos": true, "link": true, "use": true, "forget": true, "tv-set": true,
+	"ytsearch": true} // ytsearch isn't a write, but it isn't ported either
 
 // Main is the `tvcommon` tool: tvcommon.py's read-only commands (env, get, tvs, speakers,
 // tv-named, slug), with the same output. It returns the exit code.
