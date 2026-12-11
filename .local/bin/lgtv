@@ -92,8 +92,11 @@ DEVMODE_FILE = tvcommon.tv_secret("lg", "devmode-token")
 MDNS_NAME = "LGwebOSTV.local"
 HOME_APP = "com.webos.app.home"
 PREVIOUS_FOR = 12 * 3600   # how long a "what was on before" record stays good
-DEVMODE_CHECK = "https://developer.lge.com/secure/CheckDevModeSession.dev"
-DEVMODE_RESET = "https://developer.lge.com/secure/ResetDevModeSession.dev"
+# LG's server for the Developer Mode session; LGTV_DEVMODE_URL points the calls at a stand-in
+# (the tests' LG simulator), so the session token goes only where whoever runs lgtv says
+DEVMODE_URL = (os.environ.get("LGTV_DEVMODE_URL") or "https://developer.lge.com").rstrip("/")
+DEVMODE_CHECK = f"{DEVMODE_URL}/secure/CheckDevModeSession.dev"
+DEVMODE_RESET = f"{DEVMODE_URL}/secure/ResetDevModeSession.dev"
 
 PERMISSIONS = [
     "LAUNCH", "LAUNCH_WEBAPP", "APP_TO_APP", "CLOSE", "TEST_OPEN", "TEST_PROTECTED",
