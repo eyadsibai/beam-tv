@@ -41,7 +41,8 @@ goes out on SSDP.
 
 In real mode the TV's state is put back after each test (volume, mute, what's on screen)
 and at the end (all of it, power too: a TV that was off, or in standby with Quick Start+,
-is turned off again and never woken for that). A signal (SIGINT, SIGTERM, SIGHUP) puts it
+is turned off again and never woken for that; one still booting from a wake is waited for,
+a minute, and turned off; Screen Off, the panel dark but the TV on, is put back as such). A signal (SIGINT, SIGTERM, SIGHUP) puts it
 back and then ends the run at once, so no later test touches the TV.
 
   tests/e2e/run                                   the simulator, in its own network namespace
@@ -88,7 +89,8 @@ NETNS = os.environ.get("BEAM_E2E_NETNS") == "1"     # set by tests/e2e/run, insi
 STRICT = lg.STRICT
 SIM_MAC = "02:00:00:00:00:20"
 # Power states of a TV that's off but may still answer (Quick Start+), as beam status reports them
-STANDBY = re.compile(r"standby|suspend|^off$", re.I)
+STANDBY = re.compile(r"standby|suspend|^off$", re.I)   # not "Screen Off": that's on, the panel dark
+LATE_BOOT = int(os.environ.get("BEAM_E2E_LATE_BOOT", "60"))   # how long restore waits for a TV still waking
 TV_NAME = "living"
 # The simulated Sonos speakers (tests/sim/sonos_sim.py): the one the TV is linked to in the
 # speaker journeys, and another for -s to pick. Their volume as each journey starts.
@@ -595,8 +597,9 @@ class RealTarget:
 
     @staticmethod
     def is_on(tv):
-        """On: answering and not in standby (a Quick Start+ TV answers while "off")."""
-        return bool(tv and tv.get("reachable") and tv.get("on") and not STANDBY.search(tv.get("power") or ""))
+        """On: answering and not in standby (a Quick Start+ TV answers while "off"). Screen Off
+        is on, with the panel dark: beam status's own "on" says false for it, so it isn't used."""
+        return bool(tv and tv.get("reachable") and not STANDBY.search(tv.get("power") or ""))
 
     def state(self):
         tv = self.inst.status()
@@ -639,10 +642,19 @@ class RealTarget:
 
     # -- save and put back --
 
+    SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
     def install_handlers(self):
         atexit.register(self.restore)
-        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        self.previous_handlers = {sig: signal.getsignal(sig) for sig in self.SIGNALS}
+        for sig in self.SIGNALS:
             signal.signal(sig, self.on_signal)
+
+    def restore_handlers(self):
+        """The handlers from before the run: after it, or after a setup that failed."""
+        if threading.current_thread() is threading.main_thread():
+            for sig, handler in getattr(self, "previous_handlers", {}).items():
+                signal.signal(sig, handler)
 
     def on_signal(self, signum, frame):
         """Put the TV back, then end the run here: an exception would be caught by unittest,
@@ -651,11 +663,17 @@ class RealTarget:
         print(f"\ne2e: {signal.Signals(signum).name}: putting the TV back, then stopping", file=sys.stderr, flush=True)
         try:
             self.restore()
-            end_session()
+            if _session is not None:
+                end_session()
+            else:   # still in save(): the scratch home, with the copied key and token, goes too
+                self.inst.cleanup()
         finally:
-            sys.stdout.flush()
-            sys.stderr.flush()
-            os._exit(128 + signum)
+            try:
+                atexit._run_exitfuncs()   # the other temp folders (os._exit skips them)
+            finally:
+                sys.stdout.flush()
+                sys.stderr.flush()
+                os._exit(128 + signum)
 
     def step(self, what, *args, timeout=90, impl="go"):
         """One beam command of the restore; raises Unrestorable(what) when it fails."""
@@ -668,12 +686,25 @@ class RealTarget:
                                f"{(p.stderr or p.stdout).strip()[-300:]}")
         return p
 
+    def on_now(self, tries=3):
+        """Whether the TV is on, from a status that worked: a failed beam status isn't "off".
+        Raises Unrestorable when it fails every time."""
+        for i in range(tries):
+            tv = self.tv()
+            if tv is not None:
+                return self.is_on(tv)
+            if i < tries - 1:
+                time.sleep(2)
+        raise Unrestorable(f"beam status --json failed {tries} times, so the TV's power couldn't be checked")
+
     def wait_on(self, want, secs=90):
-        """Until the TV is on (want=True) or not (False), or raise Unrestorable."""
+        """Until a status says the TV is on (want=True) or not (False): that status. Raises
+        Unrestorable when none does in time (a failed status counts for neither)."""
         end = time.monotonic() + secs
         while time.monotonic() < end:
-            if self.is_on(self.tv()) == want:
-                return
+            tv = self.tv()
+            if tv is not None and self.is_on(tv) == want:
+                return tv
             time.sleep(2)
         raise Unrestorable(f"the TV didn't {'come on' if want else 'turn off'} within {secs}s")
 
@@ -686,8 +717,10 @@ class RealTarget:
         tv = self.tv()
         if tv is None:
             raise RuntimeError("beam status --json failed: can't save the TV's state, so no test runs")
+        known = bool(tv.get("reachable"))   # an off TV says nothing of its volume or app
         self.saved = {"on": self.is_on(tv), "screen_off": tv.get("power") == "Screen Off",
-                      "volume": tv.get("volume"), "muted": bool(tv.get("muted")), "app": tv.get("app") or ""}
+                      "volume": tv.get("volume"), "muted": bool(tv.get("muted")) if known else None,
+                      "app": tv.get("app") or ""}
         print(f"\ne2e: saved the TV's state: {self.saved}", file=sys.stderr, flush=True)
         try:
             if self.saved["screen_off"]:
@@ -696,8 +729,7 @@ class RealTarget:
                 if not self.info["mac"]:
                     raise Unrestorable("the TV is off and its MAC isn't saved, so it can't be woken (turn it on)")
                 self.step("wake the TV", "on")
-                self.wait_on(True)
-                tv = self.tv()
+                tv = self.wait_on(True)   # the status that saw it on
                 # what it shows once on is what's put back, before it's turned off again
                 self.saved.update(volume=tv.get("volume"), muted=bool(tv.get("muted")), app=tv.get("app") or "")
             if not isinstance(self.saved["volume"], int) or not self.saved["app"]:
@@ -710,9 +742,17 @@ class RealTarget:
         test, so one test's changes don't pile up into the next."""
         if not self.restored:
             self.restore_speaker()
-        if not self.saved or self.restored or not self.is_on(self.tv()):
+        if not self.saved or self.restored:
             return
-        failed = self.put_back(self.saved)
+        failed = []
+        try:
+            if not self.on_now():   # a power test that failed may have left it off
+                self.step("wake the TV", "on")
+                self.wait_on(True)
+        except Unrestorable as e:
+            print(f"e2e: after the test, couldn't wake the TV: {e}", file=sys.stderr, flush=True)
+            return
+        failed += self.put_back(self.saved)
         if failed:
             print("e2e: after the test, couldn't put back: " + "; ".join(failed), file=sys.stderr, flush=True)
 
@@ -721,8 +761,9 @@ class RealTarget:
         failed = []
         for what, fn in (("what was on screen", lambda: s["app"] and (self.tv() or {}).get("app") != s["app"]
                           and self.open(s["app"])),
-                         ("the volume", lambda: self.step("the volume", "vol", s["volume"])),
-                         ("mute", lambda: self.step("mute", "mute" if s["muted"] else "unmute"))):
+                         ("the volume", lambda: s["volume"] is not None and self.step("the volume", "vol", s["volume"])),
+                         ("mute", lambda: s["muted"] is not None
+                          and self.step("mute", "mute" if s["muted"] else "unmute"))):
             try:
                 fn()
             except Unrestorable as e:
@@ -738,13 +779,16 @@ class RealTarget:
         return self.step("what was on screen", "tv", "app", app)
 
     def restore(self):
+        # Signals off first, before the lock: a handler run while it's held (on this same
+        # thread) would wait for it forever, and one run after `restored` is set would end
+        # the process before this restore had done anything. A second Ctrl-C can't cut it short.
+        if threading.current_thread() is threading.main_thread():
+            for sig in self.SIGNALS:
+                signal.signal(sig, signal.SIG_IGN)
         with self.lock:
             if self.restored or not (self.saved or self.saved_speaker):
                 return
             self.restored = True
-        if threading.current_thread() is threading.main_thread():
-            for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):   # a second Ctrl-C mustn't cut it short
-                signal.signal(sig, signal.SIG_IGN)
         if self.saved_speaker:
             self.restore_speaker()
             print(f"e2e: put the speaker {self.speaker_name} back: {self.saved_speaker}", file=sys.stderr, flush=True)
@@ -765,19 +809,37 @@ class RealTarget:
         attempt("cancel the sleep timer", lambda: self.step("cancel the sleep timer", "tv", "off", "--cancel",
                                                             impl="bash", timeout=30))
         attempt("stop casting", lambda: self.step("stop casting", "cast", "quit", impl="bash", timeout=30))
+        def on_now():
+            """True or False from a status that worked; None (and noted) when none did."""
+            try:
+                return self.on_now()
+            except Unrestorable as e:
+                failed.append(str(e))
+                return None
+
         if s["on"]:
-            if not self.is_on(self.tv()):
+            if on_now() is False:
                 attempt("wake the TV", lambda: (self.step("wake the TV", "on"), self.wait_on(True)))
-            if self.is_on(self.tv()):
+            on = on_now()
+            if on:
                 failed += self.put_back(s)
                 if s["screen_off"]:
                     attempt("the screen off", lambda: self.step("the screen off", "tv", "screen", "off"))
-            else:
+            elif on is False:
                 failed.append("the TV isn't on, so its app, volume and mute weren't put back")
-        elif self.is_on(self.tv()):
-            # it was off (or in standby): off again, never woken for that
-            failed += self.put_back(s)
-            attempt("turn the TV off", lambda: (self.step("turn the TV off", "off"), self.wait_on(False, 30)))
+        else:
+            # It was off (or in standby): off again, never woken for that. A wake sent during the
+            # run (in save, or a power test) may still be booting it: give that a minute.
+            on = on_now()
+            if on is False:
+                try:
+                    self.wait_on(True, LATE_BOOT)
+                    on = True
+                except Unrestorable:
+                    pass   # a status said off all along
+            if on:
+                failed += self.put_back(s)
+                attempt("turn the TV off", lambda: (self.step("turn the TV off", "off"), self.wait_on(False, 30)))
         if failed:
             print("e2e: COULDN'T PUT THE TV BACK as it was. Failed: " + "; ".join(failed) + f". It was: {s}",
                   file=sys.stderr, flush=True)
@@ -785,7 +847,10 @@ class RealTarget:
             print(f"e2e: put the TV back: {s}", file=sys.stderr, flush=True)
 
     def stop(self):
-        self.restore()
+        try:
+            self.restore()
+        finally:
+            self.restore_handlers()
 
 
 # ---------- the module's one TV and install ----------
@@ -801,6 +866,7 @@ def session():
             raise unittest.SkipTest("BEAM_E2E_REAL=1 needs BEAM_E2E_HOST=<the TV's address> too; "
                                     "nothing ran (not even the simulator)")
         target = RealTarget() if REAL else SimTarget()
+        inst = None
         try:
             inst = Install(target)
             inst.check_sandbox()
@@ -808,7 +874,11 @@ def session():
             if REAL:
                 target.save()
         except BaseException:
-            target.stop()
+            try:
+                target.stop()
+            finally:
+                if inst is not None:   # the scratch home, with real mode's copied key and token
+                    inst.cleanup()
             raise
         _session = (inst, target)
         atexit.register(end_session)
