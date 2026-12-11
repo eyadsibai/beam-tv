@@ -9,6 +9,7 @@
 package lg
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -558,7 +559,7 @@ func cmdGridtype(tv *TV, args []string) error {
 	}
 	ops = append(ops, op{kind: "text", text: strings.Join(args, " ")})
 	units := gridUnits(ops)
-	msg, err := gridType(tvCaller(tv), sock, fg, &units, nil)
+	msg, err := gridType(context.Background(), tvCaller(tv), sock, fg, &units, nil)
 	closeSock(sock)
 	if err != nil {
 		return err

@@ -38,8 +38,9 @@ func (d *Driver) Info() device.Info { return d.info }
 // SSAP, so turning it on needs no session.
 func (d *Driver) Wake(ctx context.Context) (string, error) { return d.conf.wake() }
 
-// Off says the TV set up (or LGTV_HOST) doesn't take a connection within 0.7 s.
-func (d *Driver) Off(ctx context.Context) bool { return d.conf.off() }
+// Off says the TV set up (or LGTV_HOST) doesn't take a connection on its port (the one
+// Connect uses) within 0.7 s.
+func (d *Driver) Off(ctx context.Context) bool { return d.conf.off(d.port) }
 
 // Connect finds the TV, connects and pairs (PairIfNeeded may prompt on the TV).
 func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Session, error) {

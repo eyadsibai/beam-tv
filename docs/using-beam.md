@@ -342,7 +342,7 @@ beam vol [N|up|down]        volume: the TV's own, or the speaker linked to it
                             (Sonos, Denon/Marantz HEOS or Yamaha MusicCast)
 beam mute | unmute
 beam remote                 a remote in this terminal: arrows, OK, back, home, volume,
-                            typing on the TV and its pointer (q quits)
+                            typing where the TV takes it, and on LG its pointer (q quits)
 beam pipe                   one connection driven from stdin, for the bar widget: keys,
                             pointer and text in, what changes on the TV out as JSON lines
 beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes

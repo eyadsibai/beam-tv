@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 import shutil
 import socket
 import stat
@@ -711,6 +712,16 @@ console.log(JSON.stringify([same, box.n, box.kids]));
 """
         out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
         self.assertEqual(json.loads(out), [1, 2, ["a", "b"]])
+
+
+class BuiltinsTests(unittest.TestCase):
+    def test_builtins_are_the_bash_beams_commands(self):
+        # A scene named like a command can't be run (beam runs the command), so web must
+        # refuse every word the bash beam's is_command takes (but the help flags, which
+        # can't name a scene anyway)
+        src = (ROOT / ".local" / "bin" / "beam").read_text(encoding="utf-8")
+        words = re.search(r"^is_command\(\) {\n  \[\[ \$1 == @\(([^)]*)\) \]\]", src, re.M).group(1).split("|")
+        self.assertEqual(web.BUILTINS, set(words) - {"", "-h", "--help"})
 
 
 if __name__ == "__main__":

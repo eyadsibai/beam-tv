@@ -2,6 +2,7 @@ package lg
 
 import (
 	"context"
+	"net"
 	"os"
 	"reflect"
 	"strings"
@@ -30,10 +31,16 @@ func TestSplitKeys(t *testing.T) {
 		{"\x1b[1;2", true, nil, "\x1b[1;2"},            // and in a Shift+arrow
 		{"\x1b[1;2C", true, []string{"\x1b[1;2C"}, ""}, // Shift+arrow
 		{"\x1b[5~\x1b[6~", true, []string{"\x1b[5~", "\x1b[6~"}, ""},
-		{"\x1bOA", true, []string{"\x1b[A"}, ""},   // an arrow in application mode
-		{"\x1bc", true, []string{"\x1b", "c"}, ""}, // Escape, then c
+		{"\x1bOA", true, []string{"\x1b[A"}, ""},     // an arrow in application mode
+		{"\x1bc", true, []string{"\x1bc"}, ""},       // Alt+c: one key, not Escape then c
+		{"\x1bq", true, []string{"\x1bq"}, ""},       // Alt+q doesn't quit
+		{"\x1b\x7f", true, []string{"\x1b\x7f"}, ""}, // Alt+Backspace
+		{"\x1b\xc3", true, nil, "\x1b\xc3"},          // Alt+é, cut in two
+		{"\x1b\xc3\xa9", true, []string{"\x1bé"}, ""},
 		{"\x1b\x1b[D", true, []string{"\x1b", "\x1b[D"}, ""},
-		{"\x1b[\x03", true, []string{"\x1b", "[", "\x03"}, ""},
+		{"\x1b[\x03", true, []string{"\x03"}, ""}, // a broken sequence is dropped
+		{"\x1b[1;", false, nil, ""},               // and one never finished too
+		{"\x1bO", false, nil, ""},
 		{"héllo", true, []string{"h", "é", "l", "l", "o"}, ""},
 		{"h\xc3", true, []string{"h"}, "\xc3"},   // a character cut in two
 		{"h\xc3", false, []string{"h"}, ""},      // and never finished: dropped
@@ -50,6 +57,36 @@ func TestSplitKeys(t *testing.T) {
 	keys2, _ := splitKeys(append(rest, "A"...), true)
 	if len(keys) != 0 || !reflect.DeepEqual(keys2, []string{"\x1b[1;2A"}) {
 		t.Errorf("a sequence over two reads: %q then %q", keys, keys2)
+	}
+}
+
+// Once ESC [ or ESC O has come, the rest is waited for longer than a lone Escape is.
+func TestWaitFor(t *testing.T) {
+	if waitFor([]byte("\x1b")) != escWait || waitFor([]byte("\xc3")) != escWait ||
+		waitFor([]byte("\x1b[1;2")) != seqWait || waitFor([]byte("\x1bO")) != seqWait || escWait < 100*time.Millisecond {
+		t.Error("waits")
+	}
+}
+
+// Alt+key does nothing: not Escape and then the key (Alt+q mustn't quit, Alt+h press
+// HOME, or Alt+Backspace leave typing).
+func TestAltKeysDoNothing(t *testing.T) {
+	r, pointer, ssap := fakeRemote(t)
+	keys, _ := splitKeys([]byte("\x1bq\x1bh\x1bc"), false)
+	if quit, err := r.keys(keys); quit || err != nil || r.mouse {
+		t.Fatal(quit, err, r.mouse)
+	}
+	r.typing = true
+	keys, _ = splitKeys([]byte("\x1b\x7f"), false)
+	if quit, err := r.keys(keys); quit || err != nil || !r.typing {
+		t.Fatal(quit, err, r.typing)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if m := pointer.Messages(); len(m) != 0 {
+		t.Errorf("pointer socket got %q", m)
+	}
+	if m := ssap.Messages(); len(m) != 0 {
+		t.Errorf("TV got %q", m)
 	}
 }
 
@@ -71,7 +108,7 @@ func fakeRemote(t *testing.T) (r *remote, pointer, ssap *wstest.Server) {
 	return &remote{tv: &TV{ws: dial(ssap)}, sock: dial(pointer), out: &out}, pointer, ssap
 }
 
-func waitFor(t *testing.T, s *wstest.Server, n int) []string {
+func waitMessages(t *testing.T, s *wstest.Server, n int) []string {
 	t.Helper()
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 		if m := s.Messages(); len(m) >= n {
@@ -92,7 +129,7 @@ func TestRemoteKeys(t *testing.T) {
 	}
 	want := []string{"type:button\nname:UP\n\n", "type:button\nname:UP\n\n",
 		"type:move\ndx:0\ndy:0\ndown:0\n\n", "type:move\ndx:30\ndy:120\ndown:0\n\n", "type:click\n\n"}
-	if got := waitFor(t, pointer, len(want)); !reflect.DeepEqual(got, want) {
+	if got := waitMessages(t, pointer, len(want)); !reflect.DeepEqual(got, want) {
 		t.Errorf("pointer socket got %q", got)
 	}
 	if r.mouse {
@@ -101,7 +138,7 @@ func TestRemoteKeys(t *testing.T) {
 	if quit, _ := r.keys([]string{"m", "q", "h"}); !quit {
 		t.Error("q doesn't quit")
 	}
-	if got := waitFor(t, pointer, len(want)+1); got[len(got)-1] != "type:button\nname:MUTE\n\n" || len(got) != len(want)+1 {
+	if got := waitMessages(t, pointer, len(want)+1); got[len(got)-1] != "type:button\nname:MUTE\n\n" || len(got) != len(want)+1 {
 		t.Errorf("after q: %q", got)
 	}
 }
@@ -109,11 +146,11 @@ func TestRemoteKeys(t *testing.T) {
 func TestRemoteTyping(t *testing.T) {
 	r, pointer, ssap := fakeRemote(t)
 	// Tab types; what's typed (or pasted) in a row is one insert, and q is a letter then
-	keys, _ := splitKeys([]byte("\tqué\x1b[B\x7f\r\x1bm"), false)
-	if quit, err := r.keys(keys); quit || err != nil {
+	keys, _ := splitKeys([]byte("\tqué\x1b[B\x7f\r\x1b"), false) // a lone Escape, its wait over
+	if quit, err := r.keys(append(keys, "m")); quit || err != nil {
 		t.Fatal(quit, err)
 	}
-	got := waitFor(t, ssap, 3)
+	got := waitMessages(t, ssap, 3)
 	want := []string{`{"id":"rk1","payload":{"replace":0,"text":"qué"},"type":"request","uri":"ssap://com.webos.service.ime/insertText"}`,
 		`{"id":"rk2","payload":{"count":1},"type":"request","uri":"ssap://com.webos.service.ime/deleteCharacters"}`,
 		`{"id":"rk3","type":"request","uri":"ssap://com.webos.service.ime/sendEnterKey"}`}
@@ -121,13 +158,62 @@ func TestRemoteTyping(t *testing.T) {
 		t.Errorf("TV got %q", got)
 	}
 	// the arrow is a key even while typing; after Escape, m is mute again
-	if got := waitFor(t, pointer, 2); !reflect.DeepEqual(got, []string{"type:button\nname:DOWN\n\n", "type:button\nname:MUTE\n\n"}) {
+	if got := waitMessages(t, pointer, 2); !reflect.DeepEqual(got, []string{"type:button\nname:DOWN\n\n", "type:button\nname:MUTE\n\n"}) {
 		t.Errorf("pointer socket got %q", got)
 	}
 	for _, k := range []string{"\x03", "\x04"} {
 		if quit, _ := r.keys([]string{"\t", k}); !quit {
 			t.Errorf("%q doesn't quit while typing", k)
 		}
+	}
+}
+
+// A read blocked on stdin ends when the pipe does, and stdin is left as it was.
+func TestInterruptibleStdin(t *testing.T) {
+	rd, wr, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rd.Close()
+	defer wr.Close()
+	in, release := interruptible(rd)
+	done := make(chan error, 1)
+	go func() {
+		_, err := in.Read(make([]byte, 8))
+		done <- err
+	}()
+	time.Sleep(100 * time.Millisecond)
+	release()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("the read returned no error")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the read is still blocked")
+	}
+	wr.Write([]byte("x"))
+	buf := make([]byte, 4)
+	if n, err := rd.Read(buf); err != nil || string(buf[:n]) != "x" {
+		t.Errorf("stdin after the pipe: %q %v", buf[:n], err)
+	}
+}
+
+// Off asks the port Connect uses.
+func TestOffKnocksTheDriversPort(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	d := &Driver{conf: tvConf{"living", "127.0.0.1", ""}, port: port}
+	if d.Off(context.Background()) {
+		t.Error("a TV that answers on its port is off")
+	}
+	ln.Close()
+	if !d.Off(context.Background()) {
+		t.Error("a TV that doesn't answer isn't off")
 	}
 }
 

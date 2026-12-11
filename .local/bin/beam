@@ -29,7 +29,7 @@
 #                               (Sonos, Denon/Marantz HEOS or Yamaha MusicCast)
 #   beam mute | unmute
 #   beam remote                 a remote in this terminal: arrows, OK, back, home, volume,
-#                               typing on the TV and its pointer (q quits)
+#                               typing where the TV takes it, and on LG its pointer (q quits)
 #   beam pipe                   one connection driven from stdin, for the bar widget: keys,
 #                               pointer and text in, what changes on the TV out as JSON lines
 #   beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
@@ -935,8 +935,8 @@ main() {
         *)       speaker volume "$1" ;;
       esac ;;
     mute)    if [[ -z $SONOS ]]; then "$TV" mute; return; fi; require_speaker; speaker mute on ;;
-    pipe|remote) "$TV" "$cmd" "$@" ;;
     unmute)  if [[ -z $SONOS ]]; then "$TV" unmute; return; fi; require_speaker; speaker mute off ;;
+    pipe|remote) "$TV" "$cmd" "$@" ;;
     cast)    cast_cmd "$@" ;;
     seek)    [[ $# -eq 1 ]] || die "usage: beam seek <secs|H:MM:SS>"
              cast seek "$1" ;;

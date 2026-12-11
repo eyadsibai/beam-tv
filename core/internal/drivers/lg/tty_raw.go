@@ -3,6 +3,8 @@
 package lg
 
 import (
+	"io"
+	"os"
 	"syscall"
 	"time"
 	"unsafe"
@@ -43,4 +45,29 @@ func readable(fd int, d time.Duration) (bool, error) {
 		return false, err
 	}
 	return r.Bits[word]&(1<<bit) != 0, nil
+}
+
+// interruptible is in made so that a read blocked on it can be ended. For a file (stdin)
+// it's a non-blocking copy of its descriptor, which release closes: that wakes a read
+// waiting on it, and release then puts the file back in blocking mode. Any other reader
+// comes back as it is, and a read blocked on it ends only when that read returns.
+func interruptible(in io.Reader) (r io.Reader, release func()) {
+	f, ok := in.(*os.File)
+	if !ok {
+		return in, func() {}
+	}
+	orig := int(f.Fd())
+	fd, err := syscall.Dup(orig)
+	if err != nil {
+		return in, func() {}
+	}
+	if err := syscall.SetNonblock(fd, true); err != nil {
+		syscall.Close(fd)
+		return in, func() {}
+	}
+	d := os.NewFile(uintptr(fd), f.Name()) // pollable, as it's non-blocking
+	return d, func() {
+		d.Close()
+		syscall.SetNonblock(orig, false) // the flag is the open file's, shared with the copy
+	}
 }

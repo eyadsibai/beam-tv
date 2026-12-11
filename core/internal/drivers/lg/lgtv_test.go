@@ -181,14 +181,14 @@ func TestPaths(t *testing.T) {
 // TV to ask (pipe then says nothing of its power before it connects).
 func TestOffWhenTheTVDoesntAnswer(t *testing.T) {
 	t.Setenv("LGTV_HOST", "")
-	if (tvConf{}).off() {
+	if (tvConf{}).off("3001") {
 		t.Error("no TV is off")
 	}
-	if !(tvConf{"living", "127.77.77.77", ""}).off() { // nothing listens there
+	if !(tvConf{"living", "127.77.77.77", ""}).off("3001") { // nothing listens there
 		t.Error("the TV set up doesn't answer")
 	}
 	t.Setenv("LGTV_HOST", "127.77.77.78")
-	if !(tvConf{}).off() {
+	if !(tvConf{}).off("3001") {
 		t.Error("LGTV_HOST doesn't answer")
 	}
 }

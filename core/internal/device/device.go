@@ -126,7 +126,10 @@ type Knocker interface {
 // Piper is a Session that runs beam pipe, the bar's live connection: commands from in,
 // one a line (keys, pointer, text, wake), and what changes on the TV (power, app,
 // keyboard, playing, grid typing) to out as JSON lines. It ends when in does (nil), when
-// ctx is done, or when the TV goes away (an error). Until a second driver has a pipe,
+// ctx is done (at once, whatever it waits on), or when the TV goes away (an error).
+// Nothing reads in after it returns: an *os.File's read is ended then. A read blocked
+// on another kind of reader can't be ended from here; it's left to end when that read
+// returns, and what it read is dropped. Until a second driver has a pipe,
 // the protocol is the LG driver's own; then it moves into beam, on Events and Pointer.
 type Piper interface {
 	Pipe(ctx context.Context, in io.Reader, out io.Writer) error

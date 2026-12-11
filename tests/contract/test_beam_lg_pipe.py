@@ -13,6 +13,7 @@ LGTV_HOST from outside: nothing here can read the real config or reach a real TV
 import os
 import pty
 import select
+import signal
 import subprocess
 import sys
 import termios
@@ -37,8 +38,10 @@ class PipeCase(BeamTestCase):
         env = dict(self.home.env)
         if (impl or ("go" if GO else "python")) == "python":
             env["BEAM_NO_CORE"] = "1"
+        # a session of its own, so a test's Ctrl-C (SIGINT to the group) reaches only it
         p = subprocess.Popen([str(self.home.beam_path), *args, "pipe"], stdin=subprocess.PIPE,
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=self.home.root)
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=self.home.root,
+                             start_new_session=True)
         self.addCleanup(self.reap, p)
         return p, lg.Lines(p.stdout)
 
@@ -155,6 +158,53 @@ class Pipe(PipeCase):
                 self.sim.reset()
 
 
+class CtrlC(PipeCase):
+    """Ctrl-C ends the pipe and the remote at once (exit 130), whatever they wait on."""
+
+    POINTER = "ssap://com.webos.service.networkinput/getPointerInputSocket"
+
+    def interrupted(self, p, within=3):
+        start = time.monotonic()
+        os.killpg(p.pid, signal.SIGINT)   # as Ctrl-C in a terminal: the whole group
+        self.assertEqual(p.wait(15), 130)
+        self.assertLess(time.monotonic() - start, within)
+
+    def test_while_typing_on_a_letter_grid(self):
+        p, lines = self.opened()
+        self.sim.set(app="amazon")
+        self.expect(lines, '{"app": "amazon", "grid": "Prime Video"}')
+        self.send(p, "text abc")   # three tries over several seconds, without Ctrl-C
+        time.sleep(1)
+        self.interrupted(p)
+        self.assertIsNone(lines.next(1))   # and no grid_error after it
+        self.go_did_it()
+
+    def test_while_the_tv_doesnt_answer(self):
+        self.sim.set(unanswered=[self.POINTER])
+        p, lines = self.start()
+        time.sleep(2)   # connected, waiting on the pointer socket
+        self.interrupted(p)
+        self.assertIsNone(lines.next(1))
+        self.go_did_it()
+
+    def test_remote_while_the_tv_doesnt_answer(self):
+        self.sim.set(unanswered=[self.POINTER])
+        term = Terminal(self)
+        term.wait_for(b"remote: arrows move", "the remote's help")
+        time.sleep(1)
+        self.interrupted(term.p)
+
+    def test_a_second_ctrl_c_ends_it_outright(self):
+        if not GO:
+            self.skipTest("the Go beam's own handling (BEAM_IMPL=go)")
+        self.sim.set(unanswered=[self.POINTER])
+        p, lines = self.start()
+        time.sleep(2)
+        os.killpg(p.pid, signal.SIGINT)
+        os.killpg(p.pid, signal.SIGINT)
+        self.assertIn(p.wait(15), (130, -signal.SIGINT))
+
+
 class PipeHandedBack(PipeCase):
     """With a speaker linked, pipe stays with the bash beam for now (it runs the Python lgtv)."""
 
@@ -197,7 +247,7 @@ class Terminal:
         self.master, self.slave = pty.openpty()
         self.before = termios.tcgetattr(self.slave)
         self.p = subprocess.Popen([str(case.home.beam_path), *args, "remote"], stdin=self.slave, stdout=self.slave,
-                                  stderr=subprocess.PIPE, env=env, cwd=case.home.root)
+                                  stderr=subprocess.PIPE, env=env, cwd=case.home.root, start_new_session=True)
         self.out = bytearray()
         self.reader = threading.Thread(target=self.read, daemon=True)
         self.reader.start()
@@ -330,8 +380,12 @@ class Remote(BeamTestCase):
         term.write(b"[1;2B")   # Shift+Down, cut after its Escape: a move, not the end of mouse mode
         lg.wait_for(lambda: {"type": "move", "dx": "0", "dy": "120", "down": "0"} in self.sim.state()["pointer"],
                     what="a fast move")
-        term.write(b"\x1b")   # Escape on its own: back to remote keys
-        term.wait_for(b"\r\x1b[K\xf0\x9f\x8e\xae remote keys", "remote keys again")
+        seen = len(term.out)
+        term.write(b"\x1b")   # Escape on its own: back to remote keys, once nothing follows it
+        lg.wait_for(lambda: b"\r\x1b[K\xf0\x9f\x8e\xae remote keys" in term.out[seen:], what="remote keys again")
+        term.write(b"\x1bq")  # Alt+q: not Escape and q, so not quit
+        time.sleep(0.5)
+        self.assertIsNone(term.p.poll())
         term.write(b"q")
         self.assertEqual(term.p.wait(15), 0)
 
