@@ -80,6 +80,23 @@ def implementation():
             raise unittest.SkipTest("beam-core has no lgtv: its commands come to Go as beam commands (test_beam_lg.py)")
         _argv = [str(link)]
         return _argv
+    _argv = python_lgtv(env)
+    return _argv
+
+
+_python_lgtv = None
+
+
+def python_lgtv(env=None):
+    """The argv that runs the Python lgtv, once uv has what it needs (fetched now, when it
+    can be): beam's tests run it through the bash beam whichever lgtv the others test."""
+    global _python_lgtv, _argv_failed
+    if _python_lgtv:
+        return _python_lgtv
+    if env is None:
+        tmp = tempfile.mkdtemp(prefix="beam-lgtv-")
+        atexit.register(shutil.rmtree, tmp, ignore_errors=True)
+        env = probe_env(tmp)
     if not shutil.which("uv"):
         skip_or_fail("the Python lgtv runs with uv, which isn't on PATH")
     argv = [str(ROOT / ".local" / "bin" / "lgtv")]
@@ -93,8 +110,8 @@ def implementation():
     if why:
         _argv_failed = f"the Python lgtv can't start here: {why}"
         skip_or_fail(_argv_failed)
-    _argv = argv
-    return _argv
+    _python_lgtv = argv
+    return argv
 
 
 def ports_free(host):
@@ -220,6 +237,15 @@ def sim():
     if _sim is None:
         skip_or_fail(_sim_failed)
     return _sim
+
+
+def release_sim():
+    """Stops the shared simulator (the next sim() starts another): off Linux it's on
+    127.0.0.1, where its SSDP port (1900) is the one the DLNA tests need."""
+    global _sim
+    if _sim is not None:
+        _sim.stop()
+        _sim = None
 
 
 def stub(path, script):

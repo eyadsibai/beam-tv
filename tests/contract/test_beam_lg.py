@@ -58,7 +58,7 @@ class BeamHome(lg.Home):
 
     def __init__(self, host, mac=None):
         super().__init__(host, mac)
-        install = self.root / "install"
+        install = self.root.resolve() / "install"   # as beam's readlink -f sees it (macOS: /private/var)
         (install / "bin").mkdir(parents=True)
         (install / "share").mkdir()
         (install / "share" / "beam").symlink_to(harness.SHARE)
@@ -103,11 +103,12 @@ class BeamTestCase(unittest.TestCase):
     asks for it (two_tvs)."""
 
     two_tvs = False
+    hands_back = False   # runs the Python lgtv with BEAM_IMPL=go too
 
     @classmethod
     def setUpClass(cls):
-        if not GO:
-            lg.implementation()   # the Python lgtv can start here (or skip)
+        if not GO or cls.hands_back:
+            lg.python_lgtv()   # the Python lgtv can start here (or skip), with what uv needs fetched
         if not shutil.which("jq"):
             lg.skip_or_fail("beam needs jq")
         cls.sim = lg.sim()
@@ -496,6 +497,8 @@ class WhichTV(BeamTestCase):
 class HandedBack(BeamTestCase):
     """What the Go beam hands back to the bash beam: the same either way."""
 
+    hands_back = True
+
     def test_another_kind_of_tv(self):
         self.home.tvs(("living", f"lg {self.sim.host}"), ("box", "dlna 127.0.0.9"), ("sam", "samsung 127.0.0.9"))
         for args in (("-t", "box", "status"), ("box", "vol", "5"), ("-t", "sam", "on"), ("sam", "off")):
@@ -533,6 +536,11 @@ class HandedBack(BeamTestCase):
         for args in (("-t",), ("status", "-t"), ("-s",)):
             with self.subTest(args=args):
                 self.same_both_ways(*args)
+
+
+def tearDownModule():
+    if not sys.platform.startswith("linux"):
+        lg.release_sim()
 
 
 if __name__ == "__main__":
