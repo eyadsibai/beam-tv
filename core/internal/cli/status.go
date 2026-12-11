@@ -109,7 +109,8 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
 var offWords = regexp.MustCompile(`standby|suspend|off$`)
 
 // powerOn is whether a power state the TV answers counts as on: not standby, but an LG
-// TV in Screen Off is on, playing sound with the panel dark (#131).
+// TV in Screen Off is on, playing sound with the panel dark (#131). off$ is for "Power
+// Off"; with Quick Start+ an off LG TV says "Active Standby" (#91, and the simulator).
 func powerOn(power string) bool {
 	p := asciiLower(power)
 	return p == "screen off" || !offWords.MatchString(p)

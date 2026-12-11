@@ -104,8 +104,9 @@ FloatingWindow {
   function pointerGain(pxPerMs) { return speed * (0.9 + 2.4 * Math.min(pxPerMs, 1.5)) }
 
   // The TV's power state, from the pipe. With Quick Start+ an off TV still
-  // answers ("Active Standby", "Suspend", "Screen Off") but ignores the remote,
-  // so opening the remote then wakes it: Wake-on-LAN, or the screen back on.
+  // answers ("Active Standby", or "Suspend") but ignores the remote; in "Screen Off"
+  // the TV is on with its panel dark (#131). Either way, opening the remote wakes it:
+  // Wake-on-LAN, or the screen back on.
   property string power: ""
   readonly property bool tvOff: power !== "" && power !== "Active"
   property bool everConnected: false

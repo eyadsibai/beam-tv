@@ -38,7 +38,8 @@ Item {
   readonly property bool tvReachable: tv.reachable === true
   readonly property bool tvOn: _tvPower === -1 ? tv.on === true : _tvPower === 1
   // An LG TV in Screen Off: on, the sound playing, the panel dark. The power switch shows
-  // it on, and turns the TV off; the remote, opened, turns the screen back on.
+  // it on, and turns the TV off; the panel's screen row (or the remote, opened) turns
+  // the screen back on.
   readonly property bool tvScreenOff: tvOn && _tvPower === -1 && tv.screen_off === true
   readonly property bool sonosReachable: sonos.reachable === true
   readonly property bool sonosMuted: sonos.muted === true
@@ -275,6 +276,8 @@ Item {
   // Make another TV the one the widget (and `beam`) controls
   function useTv(id) { run(["use", id], strings.t("service.action.useTv").arg(id), "use") }
   function runScene(name) { run([name], strings.t("service.action.scene").arg(name), "scene") }
+  // Screen Off: the picture back, the sound as it was (beam tv screen on, LG)
+  function screenOnTv() { run(["tv", "screen", "on"], strings.t("service.action.tvScreenOn"), "power") }
   function cancelSleep() {
     if (run(["tv", "off", "--cancel"], strings.t("service.action.cancelSleep"), "sleep")) sleepEnd = 0
   }

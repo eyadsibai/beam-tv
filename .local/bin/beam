@@ -666,7 +666,8 @@ status_json() {
       tv: {
         id: $id, backend: $backend, reachable: ($rc == "0"), power: $power, app: $app, name: $name,
         app_name: ($appname.name // ""), app_builtin: ($appname.builtin // ""),
-        # An LG TV in Screen Off plays sound with the panel dark: on, with screen_off (#131)
+        # An LG TV in Screen Off plays sound with the panel dark: on, with screen_off (#131).
+        # off$ is for "Power Off"; with Quick Start+ an off LG TV says "Active Standby" (#91)
         on: ($rc == "0" and ($power | ascii_downcase | (. == "screen off" or (test("standby|suspend|off$") | not)))),
         screen_off: ($rc == "0" and ($power | ascii_downcase) == "screen off"),
         volume: ($tvvol | num), muted: ($tvmuted == "1"),

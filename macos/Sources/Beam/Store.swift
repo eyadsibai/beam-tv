@@ -247,6 +247,12 @@ final class Store: ObservableObject {
         Shell.fire("beam", [muted ? "mute" : "unmute"])
     }
 
+    /// Screen Off (LG): the picture back, the sound as it was
+    func screenOn() {
+        screenOff = false
+        beam(["tv", "screen", "on"], saying: "Turning the TV screen on…")
+    }
+
     func cancelSleep() {
         sleepEnd = nil
         beam(["tv", "off", "--cancel"], saying: "Cancelling the sleep timer…")

@@ -247,6 +247,25 @@ Panel {
             }
           }
 
+          // Screen Off (LG): the sound plays with the panel dark; a click brings the picture back
+          ActionRow {
+            visible: media.tvScreenOff && !media.missingCli && !media.needsSetup
+            width: parent.width
+            glyph: "󰶐"
+            label: strings.t("panel.screenOff.label")
+            detail: strings.t("panel.screenOff.detail")
+            onActivated: media.screenOnTv()
+            trailing: Component {
+              PanelActionButton {
+                iconText: "󰍹"
+                tooltipText: strings.t("panel.screenOff.on")
+                foreground: root.foreground
+                fontFamily: root.fontFamily
+                onClicked: media.screenOnTv()
+              }
+            }
+          }
+
           // The sleep timer, while one runs: when the TV turns off, and a way to stop it
           ActionRow {
             visible: media.sleeping && !media.missingCli && !media.needsSetup
