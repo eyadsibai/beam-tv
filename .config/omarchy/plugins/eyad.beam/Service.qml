@@ -650,6 +650,7 @@ Item {
     }
     stderr: StdioCollector { id: youtubeErr; waitForEnd: true }
     onExited: function(code) {
+      if (code !== 0) root.logFailure(command, code, youtubeErr.text)
       if (code !== 0) {
         var lines = String(youtubeErr.text || "").trim().split("\n")
         root.lastError = lines[lines.length - 1] || strings.t("service.failed").arg(strings.t("service.action.youtube"))
