@@ -27,6 +27,8 @@ sys.path.insert(0, str(ROOT / "tests" / "contract"))
 import lg_harness  # noqa: E402
 import tvcommon  # noqa: E402
 
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
+
 LINE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}[+-]\d{4} [a-z][a-z0-9-]* (DEBUG|INFO|WARN|ERROR) \[\d+\] .*$")
 SECRET = "s3cretT0ken"
 LINK = f"https://www.youtube.com/watch?v=dQw4w9WgXcQ&token={SECRET}"
@@ -35,7 +37,7 @@ LINK = f"https://www.youtube.com/watch?v=dQw4w9WgXcQ&token={SECRET}"
 def sandbox_env(home):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("BEAM_", "LGTV_", "XDG_"))}
     env.update(HOME=str(home), XDG_CONFIG_HOME=str(home / "config"), XDG_STATE_HOME=str(home / "state"),
-               XDG_RUNTIME_DIR=str(home / "run"), BEAM_TV="", BEAM_NO_CORE="1",
+               XDG_RUNTIME_DIR=str(home / "run"), BEAM_TV="", BEAM_NO_CORE="1", BEAM_NO_DISCOVERY="1",
                # Any TV a tool looks for is at a loopback address nothing listens on: never a
                # blank one, which sends lgtv looking for a TV on the network (mDNS)
                LGTV_HOST="127.0.0.9", SAMSUNGTV_HOST="127.0.0.9", ANDROIDTV_HOST="127.0.0.9",
