@@ -143,7 +143,7 @@ The timer keeps running after you close the terminal. On Linux it's a systemd us
 
 ### See the TV's screen from the laptop
 
-On an LG TV, or an Android TV with [network debugging](#android-tv-network-debugging-adb), `beam shot` saves a screenshot to `~/Pictures` (`beam shot - | wl-copy` copies it instead), and `beam peek` opens a window that follows the TV's screen at about two frames a second on LG, one on Android TV (it needs `mpv`). The camera and eye buttons at the top of the Remote window do the same. The TV hides protected video (Netflix, Prime Video, live TV, HDMI inputs) from both, so those come out black.
+On an LG TV, or an Android TV with [network debugging](#android-tv-network-debugging-adb), `beam shot` saves a screenshot to `~/Pictures` (`beam shot - | wl-copy` copies it instead), and `beam peek` opens a window that follows the TV's screen at about one frame a second (it needs `mpv`). The camera and eye buttons at the top of the Remote window do the same. The TV hides protected video (Netflix, Prime Video, live TV, HDMI inputs) from both, so those come out black.
 
 ### Android TV: network debugging (ADB)
 

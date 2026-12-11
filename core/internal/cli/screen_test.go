@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
@@ -189,6 +191,22 @@ func TestShot(t *testing.T) {
 	tv.shotErr = device.Wrap(device.ErrNoAnswer, "the TV didn't answer", nil)
 	if code, _, errOut := runOn(t, tv, func(c *command) int { return c.shot(bg, []string{"x.png"}) }); code != 1 || errOut != "lgtv: shot failed: the TV didn't answer\n" {
 		t.Errorf("no answer: exit %d, %q", code, errOut)
+	}
+}
+
+// peek's interval: at least 0.3 s as Python has it, and a huge or infinite one held to a
+// million seconds rather than overflowing into a negative wait that asks the TV nonstop.
+func TestPeekEvery(t *testing.T) {
+	for _, c := range []struct {
+		secs float64
+		want time.Duration
+	}{
+		{0, 300 * time.Millisecond}, {-5, 300 * time.Millisecond}, {math.NaN(), 300 * time.Millisecond},
+		{2.5, 2500 * time.Millisecond}, {1e10, 1e6 * time.Second}, {math.Inf(1), 1e6 * time.Second},
+	} {
+		if got := peekEvery(c.secs); got != c.want {
+			t.Errorf("peekEvery(%v) = %v, want %v", c.secs, got, c.want)
+		}
 	}
 }
 

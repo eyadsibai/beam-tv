@@ -18,8 +18,10 @@ import os
 import pathlib
 import re
 import signal
+import socket
 import subprocess
 import sys
+import threading
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -337,6 +339,30 @@ class DevMode(BeamTestCase):
         p = self.beam("devmode", "set", self.TOKEN)   # HTTPS goes to a dead proxy here
         self.check(p, 1, b"", UNREACHABLE_LG, ("devmode", "set"))
         self.assertEqual(self.token_file().read_text(), self.TOKEN + "\n")
+
+    def test_a_hang_up_keeps_the_token_out(self):
+        # The weekly renew's errors go to the journal: a server that hangs up without an
+        # answer is said as Python says it, and the link (whose query is the token) isn't.
+        srv = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(srv.close)
+
+        def hang_up():
+            while True:
+                try:
+                    c, _ = srv.accept()
+                except OSError:
+                    return
+                c.recv(4096)
+                c.close()
+
+        threading.Thread(target=hang_up, daemon=True).start()
+        env = {"LGTV_DEVMODE_URL": f"http://127.0.0.1:{srv.getsockname()[1]}", "LGTV_DEVMODE_TOKEN": self.TOKEN}
+        for args in (("status",), ("renew",)):
+            with self.subTest(args=args):
+                p = self.beam("devmode", *args, env=env)
+                self.assertNotIn(self.TOKEN.encode(), p.stderr + p.stdout)
+                self.check(p, 1, b"", b"lgtv: couldn't reach developer.lge.com "
+                                      b"(Remote end closed connection without response)\n", ("devmode", *args))
 
     def test_bad_tokens_and_usage(self):
         for tok in ("short", "has space in it", "semi;colon;s"):

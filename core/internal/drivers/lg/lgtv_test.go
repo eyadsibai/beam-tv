@@ -213,3 +213,60 @@ func TestDevmodeURLFromTheEnvironment(t *testing.T) {
 		t.Errorf("reset URL: %s, want %s", got, want)
 	}
 }
+
+// A failed call to LG's server never says the link: its query holds the Developer Mode
+// token, and the weekly renew's errors go to the journal. A server that hangs up is said
+// as Python says it.
+func TestDevmodeErrorsKeepTheTokenOut(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			c.Read(make([]byte, 4096))
+			c.Close() // hangs up without an answer
+		}
+	}()
+	const tok = "SECRETtoken123"
+	t.Setenv("HTTP_PROXY", "http://127.0.0.1:9") // nothing there
+	t.Setenv("http_proxy", "http://127.0.0.1:9")
+	t.Setenv("NO_PROXY", "127.0.0.1")
+	t.Setenv("no_proxy", "127.0.0.1")
+	for _, c := range []struct{ base, want string }{
+		{"http://" + ln.Addr().String(), "couldn't reach developer.lge.com (Remote end closed connection without response)"},
+		{"http://[::1", ""},                 // not a link
+		{"http://devmode.invalid", ""},      // through a proxy that isn't there
+		{"ftp://" + ln.Addr().String(), ""}, // a scheme Go doesn't fetch
+	} {
+		_, err := devmodeCall(c.base+"/secure/CheckDevModeSession.dev", tok)
+		if err == nil {
+			t.Errorf("%s: no error", c.base)
+			continue
+		}
+		if strings.Contains(err.Error(), tok) || strings.Contains(err.Error(), "sessionToken") {
+			t.Errorf("%s: the token is in %q", c.base, err)
+		}
+		if c.want != "" && err.Error() != c.want {
+			t.Errorf("%s: %q, want %q", c.base, err, c.want)
+		}
+	}
+}
+
+func TestScrub(t *testing.T) {
+	u := "https://x.test/a?sessionToken=abc%2Fd"
+	for in, want := range map[string]string{
+		`Get "` + u + `": EOF`:           `Get "the link": EOF`,
+		"bad query sessionToken=abc%2Fd": "bad query ...",
+		"nothing to take out":            "nothing to take out",
+	} {
+		if got := scrub(in, u); got != want {
+			t.Errorf("scrub(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

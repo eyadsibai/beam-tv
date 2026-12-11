@@ -277,13 +277,13 @@ func (c *command) peek(ctx context.Context, args []string) int {
 		return 1
 	}
 	defer s.Close()
-	every := 1.0
+	every := time.Second
 	if len(args) > 0 {
 		f, ok := py.ParseFloat(args[0])
 		if !ok {
 			return c.usage("usage: lgtv peek [seconds between frames]")
 		}
-		every = max(0.3, f)
+		every = peekEvery(f)
 	}
 	sh, ok := s.(device.Screenshotter)
 	if !ok {
@@ -295,7 +295,7 @@ func (c *command) peek(ctx context.Context, args []string) int {
 	}
 	ctx, stop := untilSignal(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	code, err := c.peekIn(ctx, sh, mpv, time.Duration(every*float64(time.Second)))
+	code, err := c.peekIn(ctx, sh, mpv, every)
 	switch {
 	case ctx.Err() != nil:
 		return 130
@@ -304,6 +304,19 @@ func (c *command) peek(ctx context.Context, args []string) int {
 	}
 	return code
 }
+
+// peekEvery is the time between peek's frames for secs: Python's max(0.3, secs), so a NaN
+// is 0.3 too, and at most a million seconds, so a huge or infinite secs can't overflow a
+// time.Duration (which would make it negative, and peek ask the TV as fast as it can).
+func peekEvery(secs float64) time.Duration {
+	every := 0.3
+	if secs > every {
+		every = min(secs, peekLongest)
+	}
+	return time.Duration(every * float64(time.Second))
+}
+
+const peekLongest = 1e6
 
 // peekIn runs mpv and feeds it a frame every so often. Each screenshot is a file that mpv
 // is told to load: fed as a stream on stdin, mpv stays on the first frame, as the frames

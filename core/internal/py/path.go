@@ -2,6 +2,7 @@ package py
 
 import (
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 )
@@ -29,7 +30,20 @@ func ExpandUser(p string) string {
 	}
 	rest := p[1:]
 	if i := strings.IndexByte(rest, '/'); i != 0 && rest != "" {
-		return p // ~name: another user's home, kept as is
+		name := rest
+		if i > 0 {
+			name, rest = rest[:i], rest[i:]
+		} else {
+			rest = ""
+		}
+		u, err := user.Lookup(name) // ~name: that user's home, as pwd.getpwnam finds it
+		if err != nil {
+			return p // no such user: kept as is
+		}
+		if home := strings.TrimRight(u.HomeDir, "/"); home+rest != "" {
+			return home + rest
+		}
+		return "/"
 	}
 	home := os.Getenv("HOME")
 	if home == "" {
