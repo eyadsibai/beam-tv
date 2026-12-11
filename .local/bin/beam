@@ -38,6 +38,19 @@
 #   beam input [<n|name>]       list the TV's inputs, or switch to one (beam input 2: HDMI 2)
 #   beam key <key>...           press remote keys: up, down, left, right, enter, back, home, ...
 #   beam notify <message>       show a message on the TV (LG)
+#   beam open <url>             open a link in the TV's web browser (--stdin: the link on stdin)
+#   beam type [--enter] <text>  type into the TV's on-screen keyboard (a search box, say);
+#                               --enter presses Enter after; --stdin takes the text from stdin
+#   beam gridtype [--replace] <text>
+#                               type on Plex's, Prime Video's or Shahid's own letter grid, their
+#                               search open (LG); --replace clears their search box first
+#   beam play | pause | stop | ff | rew
+#                               the TV's media keys
+#   beam shot [file|-]          a screenshot of the TV (PNG, or JPEG for a .jpg; default
+#                               ~/Pictures/tv-<time>.png; - writes a PNG to stdout)
+#   beam peek [secs]            watch the TV's screen in a window (mpv), a new frame every
+#                               secs (default 1); protected video (Netflix, live TV) is black
+#   beam pair                   pair with the TV again (accept the prompt on the TV)
 #   beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
 #                               playback; with soco-cli installed, any of its commands too
 #   beam vol [N|up|down]        volume: the TV's own, or the speaker linked to it
@@ -107,13 +120,14 @@ fi
 
 # beam's own commands: a word that's one of these never names a TV (beam <tv> <command>)
 is_command() {
-  [[ $1 == @(|-h|--help|help|setup|discover|tvs|speakers|scenes|use|link|forget|status|tv|on|off|apps|app|close|input|key|notify|sonos|vol|volume|mute|unmute|pipe|remote|cast|seek|videos|library|gui|screen|headless|devmode|wait-tv|firewall|mpris|menu|web|doctor|mcp|youtube) ]]
+  [[ $1 == @(|-h|--help|help|setup|discover|tvs|speakers|scenes|use|link|forget|status|tv|on|off|apps|app|close|input|key|notify|open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|sonos|vol|volume|mute|unmute|pipe|remote|cast|seek|videos|library|gui|screen|headless|devmode|wait-tv|firewall|mpris|menu|web|doctor|mcp|youtube) ]]
 }
 SELF="$(readlink -f "$0")"
 SHARE="${SELF%/*}/../share/beam"
 # The Go beam (beam-core, built beside this file) does the commands it has, for now
-# status, on, off, vol, mute, unmute, pipe, remote, app, close, input, key, notify and
-# apps --all on an LG TV, and hands the rest back with
+# status, on, off, vol, mute, unmute, pipe, remote, app, close, input, key, notify,
+# apps --all, open, type, gridtype, shot, peek, the media keys, pair and devmode on an LG
+# TV, and hands the rest back with
 # BEAM_CORE_DECLINED set. BEAM_NO_CORE=1 keeps everything here.
 if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
   unset BEAM_CORE_DECLINED
@@ -129,6 +143,7 @@ elif [[ -z ${BEAM_NO_CORE:-} && -x ${SELF%/*}/beam-core && ! $SELF -nt ${SELF%/*
     done
     case "${1:-}" in
       status|on|off|vol|volume|mute|unmute|pipe|remote|app|close|input|key|notify) return 0 ;;
+      open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode) return 0 ;;
       tv) [[ ${2:-} == @(on|off) ]] ;;
       apps) shift; [[ " $* " == *" --all "* ]] ;;   # beam apps --all; plain beam apps stays here
       *) (($# > 1)) && ! is_command "$1" ;;
@@ -1095,7 +1110,8 @@ main() {
       esac ;;
     mute)    if [[ -z $SONOS ]]; then "$TV" mute; return; fi; require_speaker; speaker mute on ;;
     unmute)  if [[ -z $SONOS ]]; then "$TV" unmute; return; fi; require_speaker; speaker mute off ;;
-    pipe|remote|app|close|input|key|notify) "$TV" "$cmd" "$@" ;;
+    pipe|remote|app|close|input|key|notify|open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair)
+             "$TV" "$cmd" "$@" ;;
     cast)    cast_cmd "$@" ;;
     seek)    [[ $# -eq 1 ]] || die "usage: beam seek <secs|H:MM:SS>"
              cast seek "$1" ;;

@@ -186,6 +186,17 @@ complete -c beam -n __beam_needs_command -a close -d 'Close an app, back to what
 complete -c beam -n __beam_needs_command -a input -d "List the TV's inputs, or switch to one"
 complete -c beam -n __beam_needs_command -a key -d 'Press remote keys'
 complete -c beam -n __beam_needs_command -a notify -d 'A message on the TV'
+complete -c beam -n __beam_needs_command -a open -d "Open a link in the TV's browser"
+complete -c beam -n __beam_needs_command -a type -d "Type into the TV's keyboard"
+complete -c beam -n __beam_needs_command -a gridtype -d "Type on an app's letter grid (Plex, Prime Video, Shahid)"
+complete -c beam -n __beam_needs_command -a shot -d 'A screenshot of the TV'
+complete -c beam -n __beam_needs_command -a peek -d "Watch the TV's screen in a window"
+complete -c beam -n __beam_needs_command -a play -d Play
+complete -c beam -n __beam_needs_command -a pause -d Pause
+complete -c beam -n __beam_needs_command -a stop -d Stop
+complete -c beam -n __beam_needs_command -a ff -d 'Fast forward'
+complete -c beam -n __beam_needs_command -a rew -d Rewind
+complete -c beam -n __beam_needs_command -a pair -d 'Pair with the TV again'
 complete -c beam -n __beam_needs_command -a remote -d 'A remote in this terminal'
 complete -c beam -n __beam_needs_command -a pipe -d 'A live connection for the bar'
 complete -c beam -n __beam_needs_command -a cast -d 'Play videos on the TV'
@@ -214,8 +225,9 @@ complete -c beam -n '__beam_at apps' -l refresh -d 'Ask the TV again'
 complete -c beam -n '__beam_at apps' -l all -d 'Every app installed on the TV'
 complete -c beam -n '__beam_at vol 0' -a 'up down'
 complete -c beam -n '__beam_at headless' -a '(__beam_delegate tv-screen keep)'
-# beam app, close, input, key, notify: as beam tv <command>
-complete -c beam -n '__beam_at app; or __beam_at close; or __beam_at input; or __beam_at key; or __beam_at notify' -a '(__beam_delegate (__beam_tv_tool) keep)'
+# beam app, close, input, key, notify, open, type, gridtype: as beam tv <command>
+complete -c beam -n '__beam_at app; or __beam_at close; or __beam_at input; or __beam_at key; or __beam_at notify; or __beam_at open; or __beam_at type; or __beam_at gridtype' -a '(__beam_delegate (__beam_tv_tool) keep)'
+complete -c beam -n '__beam_at shot 0' -a '-' -d 'A PNG to stdout'
 complete -c beam -n '__beam_at devmode 0' -a 'renew status fetch set gui'
 complete -c beam -n '__beam_at firewall 0' -a remove
 complete -c beam -n '__beam_at menu 0' -a 'install remove'

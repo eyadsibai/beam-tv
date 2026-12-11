@@ -143,7 +143,7 @@ The timer keeps running after you close the terminal. On Linux it's a systemd us
 
 ### See the TV's screen from the laptop
 
-On an LG TV, or an Android TV with [network debugging](#android-tv-network-debugging-adb), `beam tv shot` saves a screenshot to `~/Pictures` (`beam tv shot - | wl-copy` copies it instead), and `beam tv peek` opens a window that follows the TV's screen at about two frames a second on LG, one on Android TV (it needs `mpv`). The camera and eye buttons at the top of the Remote window do the same. The TV hides protected video (Netflix, Prime Video, live TV, HDMI inputs) from both, so those come out black.
+On an LG TV, or an Android TV with [network debugging](#android-tv-network-debugging-adb), `beam shot` saves a screenshot to `~/Pictures` (`beam shot - | wl-copy` copies it instead), and `beam peek` opens a window that follows the TV's screen at about one frame a second (it needs `mpv`). The camera and eye buttons at the top of the Remote window do the same. The TV hides protected video (Netflix, Prime Video, live TV, HDMI inputs) from both, so those come out black.
 
 ### Android TV: network debugging (ADB)
 
@@ -151,11 +151,11 @@ An Android TV works without anything extra: power, keys, apps, typing and YouTub
 
 | With network debugging | Command |
 |---|---|
-| Screenshots, and a window that follows the screen | `beam tv shot`, `beam tv peek` |
+| Screenshots, and a window that follows the screen | `beam shot`, `beam peek` |
 | The apps on the TV's home screen (its launcher; an app without a TV launcher entry isn't listed), and any of them by name | `beam tv apps`, `beam app jellyfin` |
 | What's playing in any app that says (YouTube, Netflix, Plex, Spotify, ...): title, state and position | `beam tv playing`, `beam status`, the remote's playbar |
 | Jumping in what's playing | `beam tv seek +60`, `beam tv seek 42:00` |
-| Typing into a field the remote's keyboard misses | `beam tv type --adb "text"` (it falls back by itself) |
+| Typing into a field the remote's keyboard misses | `beam type --adb "text"` (it falls back by itself) |
 | Moonlight straight into the stream | `beam screen` ([wireless screen](wireless-screen.md#by-hand-android-tv)) |
 | Stopping an app | `beam close netflix` |
 
@@ -181,7 +181,7 @@ Android TV has no pointer, so in the Remote window (on Omarchy and the Mac) the 
 
 ### Closing an app (LG)
 
-`beam close netflix` closes an app. If it was on screen and Beam opened it (`beam app`, `beam tv youtube`, or a link with `beam tv open`) over another app or an HDMI input, the TV goes back to that one, as long as that was in the last 12 hours. That is best effort: if the TV didn't say what was on when the app opened, or won't reopen it, it stays at Home. Otherwise the TV shows its Home screen, as it does when you close an app with the remote. `beam close --home netflix` doesn't go back, so the TV stays on Home. Closing an app that runs in the background leaves what's on screen as it is, with or without `--home`. Beam keeps what was on before in `~/.local/state/beam/lg-previous.json`, readable only by you.
+`beam close netflix` closes an app. If it was on screen and Beam opened it (`beam app`, `beam tv youtube`, or a link with `beam open`) over another app or an HDMI input, the TV goes back to that one, as long as that was in the last 12 hours. That is best effort: if the TV didn't say what was on when the app opened, or won't reopen it, it stays at Home. Otherwise the TV shows its Home screen, as it does when you close an app with the remote. `beam close --home netflix` doesn't go back, so the TV stays on Home. Closing an app that runs in the background leaves what's on screen as it is, with or without `--home`. Beam keeps what was on before in `~/.local/state/beam/lg-previous.json`, readable only by you.
 
 ### YouTube search on the TV (LG)
 
@@ -337,13 +337,13 @@ claude mcp add beam -- beam mcp
 |---|---|
 | Setting up | `beam setup` finds, pairs and names your TVs and speakers; `beam tvs`, `beam use`, `beam link`, `beam forget` |
 | Checking | `beam doctor` checks the whole setup (tools, config, pairing, each TV and speaker, casting and the firewall, the wireless screen) and says what to fix; it changes nothing |
-| The remote | `beam on`, `off`, `vol`, `input`, `app`, `close`, `key`, `notify`, `beam tv type`, `youtube`, and `beam remote`, a full remote in the terminal (with a mouse pointer on LG). `beam tv --help` lists what your TV can do. Over HDMI-CEC (Linux): power, volume, keys and `beam input`, which switches the TV to this computer |
+| The remote | `beam on`, `off`, `vol`, `input`, `app`, `close`, `key`, `notify`, `play`, `pause`, `stop`, `ff`, `rew`, `type` (and on LG `gridtype`, for Plex's, Prime Video's and Shahid's own letter grid), `open <url>` (the TV's browser), `pair`, `beam tv youtube`, and `beam remote`, a full remote in the terminal (with a mouse pointer on LG). `beam tv --help` lists what your TV can do. Over HDMI-CEC (Linux): power, volume, keys and `beam input`, which switches the TV to this computer |
 | App buttons | `beam apps` lists your favourite apps (`BEAM_APPS`) and which of them the current TV can open ([more](#app-buttons-your-favourites)); `beam apps --all` lists the apps on the TV (on Android TV, with network debugging) |
 | Casting | `beam cast` plays files, folders and links with subtitles, in a queue that resumes, over DLNA or Google Cast; `beam cast pause`, `resume`, `next`, `prev`, `seek`, `status`, `stop` and `quit` control it (to cast a file with one of those names, write `./next`). `--to living,bedroom` or `--all` plays one video on several TVs at once ([more](#one-video-on-several-tvs)) |
 | Media servers | `beam library add jellyfin URL` or `beam library add plex URL` once, then `beam library search`, `beam library recent` and `beam cast --library ID` ([more](#from-jellyfin-or-plex)) |
 | Sleep timer | `beam tv off --in 45m` turns the TV off later (`90s`, `45m`, `1h30m`, or a number of minutes), even after the terminal closes; `beam tv off --cancel` stops it ([more](#a-sleep-timer)) |
 | Sound | `beam vol`, `beam mute`: the TV's speaker, or the speaker linked to it (Sonos, HEOS, MusicCast). On an LG TV, `beam mute` and `beam unmute` wait (up to 3 seconds) until the TV says it took the change, so a mute and an unmute straight after it end unmuted; when the TV doesn't say in time, they print `mute sent; the TV hasn't confirmed it yet` |
-| Seeing the TV | `beam tv shot` saves a screenshot, `beam tv peek` follows the screen in a window (LG, and Android TV with [network debugging](#android-tv-network-debugging-adb)) |
+| Seeing the TV | `beam shot` saves a screenshot, `beam peek` follows the screen in a window (LG, and Android TV with [network debugging](#android-tv-network-debugging-adb)) |
 | What's playing | `beam tv playing`, `beam tv seek` (Android TV with network debugging; on LG, YouTube's position shows in the remote) |
 | The wireless screen | `beam screen extend` or `mirror`, `beam screen off` (Linux, and an LG or Android TV; `beam screen setup` checks and pairs; [setup](wireless-screen.md#the-tv-as-a-wireless-screen)) |
 | Scenes | `beam movie` runs `~/.config/beam/scenes/movie`; `beam scenes` lists them |

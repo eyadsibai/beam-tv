@@ -127,6 +127,21 @@ func TestParse(t *testing.T) {
 		{[]string{"apps", "--json", "--all"}, opAppsAll, []string{"--json", "--all"}},
 		{[]string{"apps", "--all", "--refresh"}, opNone, nil}, // the bash beam says it's wrong
 		{[]string{"cast", "x"}, opNone, nil},
+		{[]string{"open", "https://example.com"}, opOpen, []string{"https://example.com"}},
+		{[]string{"type", "--enter", "hi"}, opType, []string{"--enter", "hi"}},
+		{[]string{"gridtype", "--replace", "dune"}, opGridType, []string{"--replace", "dune"}},
+		{[]string{"shot", "-"}, opShot, []string{"-"}},
+		{[]string{"peek", "2"}, opPeek, []string{"2"}},
+		{[]string{"play"}, opMedia, []string{"play"}},
+		{[]string{"ff", "x"}, opMedia, []string{"ff", "x"}},
+		{[]string{"rew"}, opMedia, []string{"rew"}},
+		{[]string{"pair"}, opPair, []string{}},
+		{[]string{"devmode", "renew", "--quiet"}, opDevmode, []string{"renew", "--quiet"}},
+		{[]string{"tv", "play"}, opNone, nil},
+		{[]string{"tv", "shot"}, opNone, nil},
+		{[]string{"tv", "devmode"}, opNone, nil},
+		{[]string{"youtube", "x"}, opNone, nil}, // the next part of step 2
+		{[]string{"next"}, opNone, nil},
 	} {
 		o, rest := parse(c.words)
 		if o != c.op || o != opNone && !slices.Equal(rest, c.rest) {
@@ -208,6 +223,14 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		{[]string{"tv", "notify", "x"}, nil},
 		{[]string{"box", "apps", "--all"}, nil},
 		{[]string{"apps", "--json"}, nil},
+		{[]string{"box", "open", "https://example.com"}, nil}, // another kind of TV
+		{[]string{"-t", "box", "type", "hi"}, nil},
+		{[]string{"shot"}, map[string]string{"BEAM_TV": "box"}},
+		{[]string{"box", "play"}, nil},
+		{[]string{"box", "pair"}, nil},
+		{[]string{"box", "devmode", "renew"}, nil},
+		{[]string{"tv", "play"}, nil},
+		{[]string{"youtube", "x"}, nil},
 	} {
 		got := handedOver(t)
 		for k, v := range c.env {
