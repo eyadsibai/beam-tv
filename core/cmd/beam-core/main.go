@@ -1,7 +1,7 @@
 // beam-core is Beam's tools in one Go program, BusyBox style: installed as (or linked
 // to by) a tool's name, it runs that tool. `beam-core <tool> ...` works too.
 //
-// Phase 1 of the Go rewrite has dlna, and tvcommon's read-only settings commands; the
+// It has dlna (phase 1), lgtv (phase 2) and tvcommon's read-only settings commands; the
 // other tools are still the Python ones.
 package main
 
@@ -14,15 +14,17 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/config"
 	"github.com/eyadsibai/beam-tv/core/internal/dlna"
+	"github.com/eyadsibai/beam-tv/core/internal/lgtv"
 )
 
 var tools = map[string]func(args []string) int{
 	"dlna":     dlna.Main,
+	"lgtv":     lgtv.Main,
 	"tvcommon": func(args []string) int { return config.Main(args, os.Stdout, os.Stderr) },
 }
 
 // notYet are Beam's tools that are still Python (or bash).
-var notYet = []string{"beam", "lgtv", "samsungtv", "androidtv", "cectv", "cast", "tv-screen"}
+var notYet = []string{"beam", "samsungtv", "androidtv", "cectv", "cast", "tv-screen"}
 
 func names() string {
 	var n []string

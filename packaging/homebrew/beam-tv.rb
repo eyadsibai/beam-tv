@@ -33,8 +33,8 @@ class BeamTv < Formula
     %w[cast cectv].each do |t|
       inreplace bin_dir/t, "#!/usr/bin/env python3", "#!#{python}"
     end
-    # dlna is a small sh script that runs the Go beam-core beside it (its Python version
-    # is the fallback when there's none)
+    # dlna and lgtv are small sh scripts that run the Go beam-core beside them (their
+    # Python versions, in share/beam, are the fallback when there's none)
     inreplace bin_dir/"dlna", "${BEAM_PYTHON:-python3}", "${BEAM_PYTHON:-#{python}}"
     cd "core" do
       system "go", "build", *std_go_args(output: bin_dir/"beam-core", ldflags: "-s -w"), "./cmd/beam-core"
@@ -79,14 +79,16 @@ class BeamTv < Formula
   test do
     assert_match "beam setup", shell_output("#{bin}/beam help")
     assert_match "cast play", shell_output("#{bin}/cast --help")
-    # dlna is the Go beam-core's
+    # dlna and lgtv are the Go beam-core's
     assert_match "dlna seek", shell_output("#{libexec}/.local/bin/beam-core dlna --help")
     assert_match "dlna seek", shell_output("#{bin}/dlna --help")
+    assert_match "lgtv status", shell_output("#{libexec}/.local/bin/beam-core lgtv --help")
+    assert_match "lgtv status", shell_output("#{bin}/lgtv --help")
     ENV["HOME"] = testpath
     system bin/"beam", "tvs"
     assert_match "_beam", (bash_completion/"lgtv").read
     assert_path_exists fish_completion/"beam.fish"
-    assert_path_exists libexec/".local/bin/lgtv.lock"
+    assert_path_exists libexec/".local/share/beam/lgtv.py.lock"
     assert_path_exists libexec/".local/share/beam/mpris.py.lock"
   end
 end

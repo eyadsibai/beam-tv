@@ -31,10 +31,10 @@ jobs:
           cache: false
 
       - name: Shellcheck
-        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator scripts/distro-check install.sh .local/share/bash-completion/completions/beam
+        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/lgtv .local/bin/tv-screen scripts/tv-emulator scripts/distro-check install.sh .local/share/bash-completion/completions/beam
 
       - name: Ruff
-        run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/androidtv .local/bin/cast .local/bin/cectv .local/bin/lgtv .local/bin/samsungtv .local/share/beam/ tests/
+        run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/androidtv .local/bin/cast .local/bin/cectv .local/bin/samsungtv .local/share/beam/ tests/
 
       # Each uv script's lock (FILE.lock) still resolves from its header: after changing a
       # header, run uv lock --script FILE. tests/test_locks.py checks the same offline.
@@ -58,9 +58,9 @@ jobs:
           mkdir -p "$home/.config/omarchy/themes"  # an Omarchy home: install.sh adds the menu there
           HOME=$home ./install.sh
           test -L "$home/.local/bin/lgtv" && test -L "$home/.local/share/beam/lggrid.py"
-          test -x .local/bin/beam-core  # built, so dlna runs the Go one
+          test -x .local/bin/beam-core  # built, so dlna and lgtv run the Go one
           # uv reads a script's lock beside the path it runs: the locks are linked next to the scripts
-          test -L "$home/.local/bin/lgtv.lock" && test -L "$home/.local/share/beam/mpris.py.lock"
+          test -L "$home/.local/share/beam/lgtv.py.lock" && test -L "$home/.local/share/beam/mpris.py.lock"
           test -L "$home/.local/share/bash-completion/completions/lgtv" && test -L "$home/.config/fish/completions/beam.fish"
           # The plugin is a copy (omarchy plugin validate refuses symlinks), with the menu block
           plugin="$home/.config/omarchy/plugins/eyad.beam"
@@ -154,6 +154,8 @@ jobs:
           ./result/bin/cast --help | grep -q 'cast play'
           ./result/lib/beam-tv/bin/beam-core dlna --help | grep -q 'dlna seek'
           ./result/bin/dlna --help | grep -q 'dlna seek'
+          ./result/lib/beam-tv/bin/beam-core lgtv --help | grep -q 'lgtv status'
+          ./result/bin/lgtv --help | grep -q 'lgtv status'
 
   # The command-line tools on a Mac: Homebrew's bash (macOS ships 3.2), the
   # tests, beam itself, and the installer (no Omarchy there, so no plugin).

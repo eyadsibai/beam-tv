@@ -107,7 +107,7 @@ class BuildCore(unittest.TestCase):
         self.go('echo half > "$4"; exit 1\n')
         p = self.build()
         self.assertEqual((p.returncode, p.stdout), (0, ""))
-        self.assertEqual(p.stderr, "couldn't build beam-core; dlna runs its Python version\n")
+        self.assertEqual(p.stderr, "couldn't build beam-core; dlna and lgtv run their Python versions\n")
         self.assertFalse(self.core.exists())
         self.assertFalse(self.core.with_name("beam-core.new").exists())
 

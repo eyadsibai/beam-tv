@@ -13,7 +13,7 @@ People only ever type `beam`. Underneath, it hands each job to a small tool, and
 | Tool | What it does |
 |---|---|
 | `beam` | One command for all of it: `beam setup`, `status`, `tv`, `cast`, `vol`, `screen`, `firewall`, and scenes you write (`beam movie`). `beam mpris` puts the TV in your desktop's media keys and player widget |
-| `lgtv` | LG webOS: Wake-on-LAN, volume, inputs and apps, YouTube with live position and seeking, an interactive terminal remote (keyboard and mouse pointer), TV screenshots and a live view of the screen (`shot`, `peek`), typing on Plex, Prime Video and Shahid's own letter grids by computer vision (`gridtype`, English and Arabic), and automatic renewal of LG Developer Mode's 1000-hour timer (`devmode`) |
+| `lgtv` | LG webOS: Wake-on-LAN, volume, inputs and apps, YouTube with live position and seeking, an interactive terminal remote (keyboard and mouse pointer), TV screenshots and a live view of the screen (`shot`, `peek`), typing on Plex, Prime Video and Shahid's own letter grids by computer vision (`gridtype`, English and Arabic), and automatic renewal of LG Developer Mode's 1000-hour timer (`devmode`). Written in Go, in `beam-core`; its Python version (`.local/share/beam/lgtv.py`, with `lggrid.py` and `ytlounge.py`) is the fallback without Go |
 | `samsungtv` | Samsung Tizen (2016+): discovery, pairing, Wake-on-LAN, keys, apps, YouTube, and a terminal remote |
 | `androidtv` | Android TV and Google TV: pairing with the code on the TV, power, volume, keys, apps by name, links, YouTube, typing into search boxes, and a terminal remote. Uses the protocol Google's phone remote uses, so no developer mode or ADB |
 | `cectv` | HDMI-CEC, for the TV this computer is plugged into (Linux): power, volume, keys and switching the TV to this computer, through libcec's `cec-client`, with no network. One `cec-client` at a time holds the adapter (a lock in the runtime folder), and the remote lets it go between bursts of keys |
@@ -33,10 +33,11 @@ Beam is moving its TV tools to Go, one at a time ([the plan](https://github.com/
 |---|---|
 | `core/cmd/beam-core` | One program for every ported tool, BusyBox style: run as `dlna` (a link, or `beam-core dlna ...`) it is `dlna`. A tool that isn't ported yet says so |
 | `core/internal/dlna` | `dlna` |
-| `core/internal/config` | Reads `~/.config/beam/config` and the learned file exactly as `tvcommon.py` does, the keys folder, and a `tvcommon` tool with `tvcommon.py`'s read-only commands |
+| `core/internal/lgtv` | `lgtv`: SSAP over a WebSocket client of its own (`ws.go`), the staggered connect, pairing and every command, the letter-grid typing (`grid.go`, screenshots decoded with Go's `image/jpeg` and `image/png`, so no Pillow), and the YouTube lounge (`youtube.go`) |
+| `core/internal/config` | Reads `~/.config/beam/config` and the learned file exactly as `tvcommon.py` does, the keys folder, and a `tvcommon` tool with `tvcommon.py`'s read-only commands. It writes only what `lgtv` learns about its TV (its address and MAC, as `save_tv_conf`), with the same lock and line format |
 | `core/internal/py` | The bits of Python's behaviour the output depends on (`repr`, `str.lower`, `shlex.quote`, `json.dumps`, `urljoin`, how an `OSError` prints, ...), so the Go tools print the same bytes |
 
-`.local/bin/dlna` is a small sh script: it runs `beam-core` when it's built beside its real file, and the Python `dlna` otherwise (or with `BEAM_NO_CORE=1`). `install.sh` builds `beam-core` when Go (1.24 or newer) is installed; the Homebrew, AUR and Nix packages always do. To build it by hand: `cd core && go build -o ../.local/bin/beam-core ./cmd/beam-core`.
+`.local/bin/dlna` and `.local/bin/lgtv` are small sh scripts: each runs `beam-core` when it's built beside its real file, and its Python version otherwise (or with `BEAM_NO_CORE=1`). `lgtv` also runs the Python one while a settings layout from before Beam (`~/.config/lgtv`, `media`, `samsungtv`) hasn't been moved over: the Go core reads settings but leaves that move to Python. `install.sh` builds `beam-core` when Go (1.24 or newer) is installed; the Homebrew, AUR and Nix packages always do. To build it by hand: `cd core && go build -o ../.local/bin/beam-core ./cmd/beam-core`.
 
 ## Tests
 
@@ -50,8 +51,8 @@ Before opening a PR, also run the linters CI runs, at the versions it runs them,
 
 ```sh
 pin() { sed -n "s/^\($1==[^ ]*\).*/\1/p" requirements-dev.txt; }
-uvx "$(pin ruff)" check .local/bin/{androidtv,cast,cectv,lgtv,samsungtv} .local/share/beam tests
-uvx --from "$(pin shellcheck-py)" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator scripts/distro-check install.sh .local/share/bash-completion/completions/beam
+uvx "$(pin ruff)" check .local/bin/{androidtv,cast,cectv,samsungtv} .local/share/beam tests
+uvx --from "$(pin shellcheck-py)" shellcheck .local/bin/beam .local/bin/dlna .local/bin/lgtv .local/bin/tv-screen scripts/tv-emulator scripts/distro-check install.sh .local/share/bash-completion/completions/beam
 ```
 
 CI also has Qt's `qmlformat` (from apt) for the QML check, and fish and zsh for the completion tests; without them those checks are skipped locally.
@@ -72,7 +73,7 @@ BEAM_IMPL=go BEAM_CORE=path/to/beam-core python3 -B -m unittest discover -s test
 
 CI runs both, with `BEAM_CONTRACT_STRICT=1` so a taken port 1900 fails the run instead of skipping the dlna tests.
 
-`lgtv`'s suite (`test_lg.py`, `test_lg_screen.py` and `test_lg_local.py`, with [lg_harness.py](tests/contract/lg_harness.py)) runs it against the [LG simulator](tests/sim/lgtv_sim.py), started once for the whole run. `lgtv` only talks to a TV's own ports (3000, 3001), so the simulator gets a loopback address of its own: a free one in 127.0.0.0/8 on Linux, so it can't clash with anything on 127.0.0.1, and 127.0.0.1 elsewhere when those ports are free (when they aren't, the tests skip, or fail under `BEAM_CONTRACT_STRICT=1`). It covers pairing (and a refusal), the staggered connect, power and its states, volume, apps and `close` going back to what was on, inputs, keys and the pointer, typing, toasts, links, screenshots and `peek` (with a stub mpv), `pipe` and `remote`, YouTube links and search (with a stub yt-dlp), `cast`, Developer Mode's local side, and the errors: the TV off, a refused or unanswered request, bad arguments. `lgtv` runs with a `PATH` of its own, where mDNS finds nothing, and HTTPS goes to a proxy that isn't there, so no test reaches the network. Not covered: playing a YouTube video (DIAL and YouTube's servers), walking an app's letter grid (the simulator can't draw one), Developer Mode's renewal at LG and `devmode fetch` (ssh to the TV), and `lgtv on` outside CI on Linux and `scripts/tv-emulator run`, as it broadcasts a real Wake-on-LAN packet. The Python `lgtv` runs through uv, as installed; with `BEAM_IMPL=go` the suite skips until `beam-core` has an `lgtv` ([#97](https://github.com/eyadsibai/beam-tv/issues/97)).
+`lgtv`'s suite (`test_lg.py`, `test_lg_screen.py` and `test_lg_local.py`, with [lg_harness.py](tests/contract/lg_harness.py)) runs it against the [LG simulator](tests/sim/lgtv_sim.py), started once for the whole run. `lgtv` only talks to a TV's own ports (3000, 3001), so the simulator gets a loopback address of its own: a free one in 127.0.0.0/8 on Linux, so it can't clash with anything on 127.0.0.1, and 127.0.0.1 elsewhere when those ports are free (when they aren't, the tests skip, or fail under `BEAM_CONTRACT_STRICT=1`). It covers pairing (and a refusal), the staggered connect, power and its states, volume, apps and `close` going back to what was on, inputs, keys and the pointer, typing, toasts, links, screenshots and `peek` (with a stub mpv), `pipe` and `remote`, YouTube links and search (with a stub yt-dlp), `cast`, Developer Mode's local side, and the errors: the TV off, a refused or unanswered request, bad arguments. `lgtv` runs with a `PATH` of its own, where mDNS finds nothing, and HTTPS goes to a proxy that isn't there, so no test reaches the network. Not covered: playing a YouTube video (DIAL and YouTube's servers), walking an app's letter grid (the simulator can't draw one), Developer Mode's renewal at LG and `devmode fetch` (ssh to the TV), and `lgtv on` outside CI on Linux and `scripts/tv-emulator run`, as it broadcasts a real Wake-on-LAN packet. The Python `lgtv` (`.local/share/beam/lgtv.py`) runs through uv with its lock, as `.local/bin/lgtv` runs it without `beam-core`; with `BEAM_IMPL=go` the same tests run `beam-core` as `lgtv`.
 
 ## Dependencies
 
@@ -80,12 +81,12 @@ Each kind of dependency is declared in one place:
 
 | What | Where | Who gets it |
 |---|---|---|
-| Python libraries of the uv scripts (`lgtv`, `samsungtv`, `androidtv`, `mpris.py`) | each script's PEP 723 header, with an upper bound, and its lock beside it (`lgtv.lock`, `mpris.py.lock`, ...) | users: uv installs the locked versions on a tool's first run |
+| Python libraries of the uv scripts (`samsungtv`, `androidtv`, `mpris.py`, and `lgtv.py`, the Python `lgtv`) | each script's PEP 723 header, with an upper bound, and its lock beside it (`samsungtv.lock`, `mpris.py.lock`, ...) | users: uv installs the locked versions on a tool's first run |
 | Programs (python, uv, jq, ffmpeg, yt-dlp, ...) | `packaging/aur/PKGBUILD`, `packaging/homebrew/beam-tv.rb` and `flake.nix`, kept the same; [docs/install.md](docs/install.md#what-each-program-is-for) says what each is for | users |
 | Dev tools (uv for CI, ruff, ShellCheck) | `requirements-dev.txt` | contributors and CI only |
 | The Go core's toolchain (`beam-core`; standard library only, no modules) | `core/go.mod` | whoever builds it: `install.sh` with Go installed, and the packages |
 
-After changing a script's `dependencies`, lock it again and commit the lock: `uv lock --script .local/bin/lgtv` (CI fails on a stale lock; `tests/test_locks.py` checks it offline). To move a lock to newer versions within the header's bounds, `uv lock --script FILE --upgrade`. Every packaging channel installs the locks beside the scripts, since uv reads a script's lock from beside the path it runs.
+After changing a script's `dependencies`, lock it again and commit the lock: `uv lock --script .local/share/beam/lgtv.py` (CI fails on a stale lock; `tests/test_locks.py` checks it offline). To move a lock to newer versions within the header's bounds, `uv lock --script FILE --upgrade`. Every packaging channel installs the locks beside the scripts, since uv reads a script's lock from beside the path it runs.
 
 ### Testing against emulators and simulators
 

@@ -30,7 +30,7 @@ all_files() {
   if [[ $(git -C "$src" rev-parse --show-toplevel 2>/dev/null) == "$src" ]]; then
     git -C "$src" ls-files -- .local .config
   else
-    # (not beam-core, which build_core makes here: it's run beside dlna, never linked)
+    # (not beam-core, which build_core makes here: it's run beside dlna and lgtv, never linked)
     (cd "$src" && find .local .config \( -type f -o -type l \) -not -path '*/__pycache__/*' \
       -not -path '.local/bin/beam-core*')
   fi | LC_ALL=C sort
@@ -127,29 +127,29 @@ omarchy_menu() {
   "$src/.local/bin/beam" menu "$1" || echo "couldn't update the Omarchy menu (beam menu $1)" >&2
 }
 
-# The Go beam-core: dlna runs it when it's built next to dlna, and its Python version when
-# it isn't, so a machine without Go still works. Built in this checkout (git ignores it);
+# The Go beam-core: dlna and lgtv run it when it's built next to them, and their Python
+# versions when it isn't, so a machine without Go still works. Built in this checkout (git ignores it);
 # BEAM_NO_CORE=1 skips it.
 CORE="$src/.local/bin/beam-core"
 build_core() {
   if [[ -n ${BEAM_NO_CORE:-} ]]; then
-    [[ ! -e $CORE ]] || echo "BEAM_NO_CORE is set, so beam-core wasn't rebuilt; remove $CORE to use the Python dlna" >&2
+    [[ ! -e $CORE ]] || echo "BEAM_NO_CORE is set, so beam-core wasn't rebuilt; remove $CORE to use the Python dlna and lgtv" >&2
     return 0
   fi
   if ! command -v go >/dev/null 2>&1; then
     if [[ -e $CORE ]]; then
-      echo "Go isn't installed, so beam-core wasn't rebuilt; remove $CORE to use the Python dlna" >&2
+      echo "Go isn't installed, so beam-core wasn't rebuilt; remove $CORE to use the Python dlna and lgtv" >&2
     else
-      echo "Go isn't installed, so dlna runs its Python version (with Go, run ./install.sh again)"
+      echo "Go isn't installed, so dlna and lgtv run their Python versions (with Go, run ./install.sh again)"
     fi
     return 0
   fi
   if (cd "$src/core" && go build -trimpath -o "$CORE.new" ./cmd/beam-core) && mv -f -- "$CORE.new" "$CORE"; then
     echo "built beam-core"
   else
-    # and the one an earlier install built: it's older than this checkout, and dlna would run it
+    # and the one an earlier install built: it's older than this checkout, and dlna and lgtv would run it
     rm -f -- "$CORE.new" "$CORE"
-    echo "couldn't build beam-core; dlna runs its Python version" >&2
+    echo "couldn't build beam-core; dlna and lgtv run their Python versions" >&2
   fi
 }
 
