@@ -2,6 +2,8 @@ package wol
 
 import (
 	"bytes"
+	"errors"
+	"net"
 	"reflect"
 	"testing"
 )
@@ -34,15 +36,56 @@ func TestTargets(t *testing.T) {
 	}
 }
 
+// recorder stands in for Send's socket and notes every packet.
+type recorder struct{ sent []string }
+
+func (r *recorder) WriteTo(p []byte, addr net.Addr) (int, error) {
+	r.sent = append(r.sent, addr.String())
+	return len(p), nil
+}
+func (r *recorder) Close() error { return nil }
+
+func record(t *testing.T) *recorder {
+	r := &recorder{}
+	old := openSocket
+	openSocket = func() (packetWriter, error) { return r, nil }
+	t.Cleanup(func() { openSocket = old })
+	return r
+}
+
 // With BEAM_NO_DISCOVERY (on in every go test), a TV on the network gets no packet: every
-// target is past loopback, so Send makes the packet and sends nothing.
+// target is past loopback, so nothing is written and Send says why. A TV on loopback still
+// gets its /24 broadcast, which stays on this machine.
 func TestSendSkipsTheNetworkWhenDiscoveryIsOff(t *testing.T) {
 	t.Setenv("BEAM_NO_DISCOVERY", "1")
 	t.Setenv("BEAM_TEST_NO_WOL", "")
+	r := record(t)
+	if err := Send("aa:bb:cc:dd:ee:0f", "192.0.2.20"); !errors.Is(err, ErrSuppressed) {
+		t.Fatalf("a TV on the network: %v, want ErrSuppressed", err)
+	}
+	if len(r.sent) != 0 {
+		t.Fatalf("sent %q with discovery off", r.sent)
+	}
+	if err := Send("aa:bb:cc:dd:ee:0f", "127.0.0.9"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"127.0.0.255:9", "127.0.0.255:7"}; !reflect.DeepEqual(r.sent, want) {
+		t.Errorf("a TV on loopback: sent %q, want %q", r.sent, want)
+	}
+	if err := Send("aa:bb", "127.0.0.9"); err == nil {
+		t.Error("a bad MAC is still refused")
+	}
+}
+
+func TestSendWithDiscoveryOn(t *testing.T) {
+	t.Setenv("BEAM_NO_DISCOVERY", "0")
+	t.Setenv("BEAM_TEST_NO_WOL", "")
+	r := record(t) // the recorder, never a real socket: nothing goes out
 	if err := Send("aa:bb:cc:dd:ee:0f", "192.0.2.20"); err != nil {
 		t.Fatal(err)
 	}
-	if err := Send("aa:bb", "192.0.2.20"); err == nil {
-		t.Error("a bad MAC is still refused")
+	want := []string{"192.0.2.255:9", "192.0.2.255:7", "255.255.255.255:9", "255.255.255.255:7"}
+	if !reflect.DeepEqual(r.sent, want) {
+		t.Errorf("sent %q, want %q", r.sent, want)
 	}
 }

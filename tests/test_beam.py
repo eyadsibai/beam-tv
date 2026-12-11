@@ -312,7 +312,8 @@ class TvCommonTests(unittest.TestCase):
         # With it off (as in every test run), only a loopback TV's own broadcast goes
         sent.clear()
         with mock.patch("socket.socket", return_value=fake_sock):
-            tvcommon.send_wol("AA-BB-CC-DD-EE-FF", "192.0.2.10")
+            with self.assertRaises(tvcommon.WolSuppressed):   # said, so lgtv on doesn't claim it went
+                tvcommon.send_wol("AA-BB-CC-DD-EE-FF", "192.0.2.10")
             self.assertEqual(sent, [])
             tvcommon.send_wol("AA-BB-CC-DD-EE-FF", "127.0.0.9")
         self.assertEqual(sent, [(102, ("127.0.0.255", 9)), (102, ("127.0.0.255", 7))])

@@ -77,6 +77,14 @@ def die(msg):
     sys.exit(f"samsungtv: {msg}")
 
 
+def send_wol(mac, host=""):
+    """tvcommon.send_wol, ending the command when BEAM_NO_DISCOVERY leaves nowhere to send it."""
+    try:
+        tvcommon.send_wol(mac, host)
+    except tvcommon.WolSuppressed as e:
+        die(str(e))
+
+
 def load_conf():
     return tvcommon.tv_conf("samsung")
 
@@ -257,7 +265,7 @@ def cmd_on(args):
     mac = load_conf().get("mac")
     if not mac:
         die("no MAC address saved yet; run samsungtv status once while the TV is on")
-    tvcommon.send_wol(mac, h)
+    send_wol(mac, h)
     print("wake packet sent (needs TV setting: General > Network > Expert Settings > Power On with Mobile)")
 
 

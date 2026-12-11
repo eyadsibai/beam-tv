@@ -4,6 +4,7 @@ package wol
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -50,16 +51,18 @@ func Targets(host string) []string {
 	return sorted
 }
 
-// Send broadcasts the magic packet for mac to Targets(host), on ports 9 and 7; with
-// BEAM_NO_DISCOVERY set, only to those on loopback (discover.Allowed).
-func Send(mac, host string) error {
-	packet, err := Packet(mac)
-	if err != nil {
-		return err
-	}
-	if os.Getenv("BEAM_TEST_NO_WOL") == "1" { // the tests' simulators: make it, send nothing
-		return nil
-	}
+// ErrSuppressed is Send sending nothing: BEAM_NO_DISCOVERY dropped every target, as all
+// were past loopback. Its text is the Python tools' (tvcommon.WOL_SUPPRESSED).
+var ErrSuppressed = errors.New("not waking the TV: BEAM_NO_DISCOVERY is set, and the wake packet would leave this machine")
+
+// packetWriter is the socket Send writes to (a fake in the tests).
+type packetWriter interface {
+	WriteTo(p []byte, addr net.Addr) (int, error)
+	Close() error
+}
+
+// openSocket opens Send's socket: UDP, allowed to broadcast.
+var openSocket = func() (packetWriter, error) {
 	lc := net.ListenConfig{Control: func(network, address string, c syscall.RawConn) error {
 		var serr error
 		err := c.Control(func(fd uintptr) {
@@ -70,15 +73,35 @@ func Send(mac, host string) error {
 		}
 		return serr
 	}}
-	pc, err := lc.ListenPacket(context.Background(), "udp4", ":0")
+	return lc.ListenPacket(context.Background(), "udp4", ":0")
+}
+
+// Send broadcasts the magic packet for mac to Targets(host), on ports 9 and 7; with
+// BEAM_NO_DISCOVERY set, only to those on loopback (discover.Allowed), and ErrSuppressed
+// when that leaves none.
+func Send(mac, host string) error {
+	packet, err := Packet(mac)
+	if err != nil {
+		return err
+	}
+	if os.Getenv("BEAM_TEST_NO_WOL") == "1" { // the tests' simulators: make it, send nothing
+		return nil
+	}
+	var targets []string
+	for _, t := range Targets(host) {
+		if discover.Allowed(t) { // BEAM_NO_DISCOVERY: nothing past loopback
+			targets = append(targets, t)
+		}
+	}
+	if len(targets) == 0 {
+		return ErrSuppressed
+	}
+	pc, err := openSocket()
 	if err != nil {
 		return fmt.Errorf("can't send the wake packet: %v", err)
 	}
 	defer pc.Close()
-	for _, t := range Targets(host) {
-		if !discover.Allowed(t) { // BEAM_NO_DISCOVERY: nothing past loopback
-			continue
-		}
+	for _, t := range targets {
 		for _, port := range []int{9, 7} {
 			addr, err := net.ResolveUDPAddr("udp4", net.JoinHostPort(t, fmt.Sprint(port)))
 			if err == nil {

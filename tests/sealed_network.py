@@ -4,7 +4,7 @@ on (BEAM_NO_DISCOVERY unset; CONTRIBUTING.md, "Tests").
 
 A network namespace alone isn't enough: mDNS can still get out through the host's daemons,
 whose Unix sockets a namespace doesn't hide (avahi-daemon for nss-mdns, the system D-Bus for
-avahi-resolve, systemd-resolved, nscd). Both scripts also put an empty tmpfs over those
+avahi-resolve, systemd-resolved, nscd, mDNSResponder). Both scripts also put an empty tmpfs over those
 folders in a mount namespace of their own. So sealed() checks all of it:
 
 - every interface is loopback or a dummy (no ethernet, Wi-Fi, bridge, tunnel or veth);
@@ -22,7 +22,8 @@ TEST_NET = ipaddress.ip_network("192.0.2.0/24")
 # The daemons that would resolve a .local name (multicast on the host's own network) for us
 HOST_SOCKETS = ("/run/avahi-daemon/socket", "/var/run/avahi-daemon/socket",
                 "/run/dbus/system_bus_socket", "/var/run/dbus/system_bus_socket",
-                "/run/systemd/resolve/io.systemd.Resolve", "/run/nscd/socket")
+                "/run/systemd/resolve/io.systemd.Resolve", "/run/nscd/socket",
+                "/run/mdnsd", "/var/run/mdnsd")   # mDNSResponder's, where it's the system's mDNS
 
 
 def links():

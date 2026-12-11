@@ -1059,10 +1059,18 @@ def mac_for(host):
     return None
 
 
+class WolSuppressed(Exception):
+    """send_wol sent nothing: BEAM_NO_DISCOVERY dropped every target, as all were past loopback."""
+
+
+WOL_SUPPRESSED = "not waking the TV: BEAM_NO_DISCOVERY is set, and the wake packet would leave this machine"
+
+
 def send_wol(mac, host=""):
     """Broadcast a Wake-on-LAN magic packet to 255.255.255.255 and host's /24 broadcast.
     BEAM_TEST_NO_WOL=1 (the tests' simulators) makes the packet and sends nothing;
-    BEAM_NO_DISCOVERY=1 sends it only where it stays on this machine (loopback)."""
+    BEAM_NO_DISCOVERY=1 sends it only where it stays on this machine (loopback), and raises
+    WolSuppressed when that leaves nowhere to send it."""
     packet = wol_packet(mac)
     if os.environ.get("BEAM_TEST_NO_WOL") == "1":
         return
@@ -1070,6 +1078,8 @@ def send_wol(mac, host=""):
     if host and host.count(".") == 3:
         targets.add(host.rsplit(".", 1)[0] + ".255")
     targets = {t for t in targets if lan_allowed(t)}
+    if not targets:
+        raise WolSuppressed(WOL_SUPPRESSED)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         for target in sorted(targets):

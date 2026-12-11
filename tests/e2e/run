@@ -2,10 +2,11 @@
 # tests/e2e/run [unittest options] — the end-to-end tests against the LG and Sonos simulators, in a
 # network namespace of their own (Linux; see tests/e2e/e2e.py).
 #
-# The namespace (unshare, no root) holds only loopback and a dummy interface, so nothing in
-# it can reach your network or the internet: Wake-on-LAN's broadcast comes back to the
+# The namespace (unshare, no root) holds only loopback and a dummy interface, so nothing
+# in it can reach your network or the internet: Wake-on-LAN's broadcast comes back to the
 # simulator, and to nothing else. A mount namespace hides the host's avahi, D-Bus,
-# resolved and nscd sockets, through which an mDNS lookup would still reach the network. What uv and Go need is fetched before going in.
+# resolved, nscd and mDNSResponder sockets, through which an mDNS lookup would still reach
+# the network. What uv and Go need is fetched before going in.
 #
 #   tests/e2e/run                  all of them
 #   tests/e2e/run -k volume        unittest's own options
@@ -42,8 +43,10 @@ netsetup='
   # The host name services, whose sockets a network namespace does not hide: through them
   # avahi-resolve (D-Bus) or nss-mdns (avahi-daemon) would ask the real network for .local
   # names. An empty tmpfs over each, in this mount namespace only.
-  for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd; do
-    if [ -d "$d" ]; then mount -t tmpfs tmpfs "$d"; fi
+  for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd /run/mdnsd; do
+    if [ -d "$d" ]; then mount -t tmpfs tmpfs "$d"
+    elif [ -e "$d" ]; then mount --bind /dev/null "$d"   # mDNSResponder: a socket, not a folder
+    fi
   done
 '
 # Probed first, all of it (a kernel without the dummy module fails only there), so a setup

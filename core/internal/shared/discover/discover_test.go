@@ -97,11 +97,20 @@ func TestAllowedOnlyLoopbackWhenOff(t *testing.T) {
 func TestMDNSAsksNothingWhenOff(t *testing.T) {
 	t.Setenv("BEAM_NO_DISCOVERY", "1")
 	marker := filepath.Join(t.TempDir(), "asked")
-	stub(t, "avahi-resolve", "touch '"+marker+"'; echo 'LGwebOSTV.local\t192.168.1.20'\n")
+	t.Setenv("MARKER", marker) // a builtin writes it: the stub's PATH has nothing else
+	stub(t, "avahi-resolve", ": > \"$MARKER\"; echo 'LGwebOSTV.local\t192.0.2.20'\n")
 	if got := MDNS("LGwebOSTV.local"); got != "" {
 		t.Errorf("found %q with discovery off", got)
 	}
 	if _, err := os.Stat(marker); err == nil {
 		t.Error("avahi-resolve ran with discovery off")
+	}
+	// The stub does leave its mark when it runs, so the check above can't pass vacuously
+	t.Setenv("BEAM_NO_DISCOVERY", "0")
+	if got := MDNS("LGwebOSTV.local"); got != "192.0.2.20" {
+		t.Errorf("with discovery on: %q", got)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Error("the stub left no mark when it ran")
 	}
 }
