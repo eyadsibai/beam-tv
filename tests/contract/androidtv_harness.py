@@ -245,9 +245,11 @@ class BeamHome(harness.Home):
         (install / "share").mkdir()
         (install / "share" / "beam").symlink_to(harness.SHARE)
         self.beam_path = install / "bin" / "beam"
+        self.core_log = self.root / "beam-core-runs"
         shutil.copy2(ROOT / ".local" / "bin" / "beam", self.beam_path)
         if GO:
-            (install / "bin" / "beam-core").symlink_to(harness.core())
+            self.core_path = install / "bin" / "beam-core"
+            harness.core_shim(self.core_path, self.core_log)
             os.utime(self.beam_path, (0, 0))   # beam doesn't run a beam-core older than itself
         for tool in ("uv", "python3", *TOOLS):
             found = sys.executable if tool == "python3" else shutil.which(tool)
@@ -455,14 +457,22 @@ class BeamTestCase(unittest.TestCase):
         return p
 
     def same_both_ways(self, *args, env=None, input=None):
-        """What goes back to the bash beam: the Go beam's run and the bash beam's are the same."""
+        """What goes back to the bash beam: beam-core was asked, handed it back (the androidtv
+        shim ran), and the Go beam's run and the bash beam's alone are the same, each on a
+        TV just reset."""
         if not GO:
             self.skipTest("compares the Go beam with the bash beam (BEAM_IMPL=go)")
+        what = f"beam {' '.join(map(str, args))}"
+        self.sim.reset()
         self.home.runs_log.unlink(missing_ok=True)
+        self.home.core_log.unlink(missing_ok=True)
         go = self.beam(*args, env=env, input=input)
-        self.assertTrue(self.home.androidtv_runs(), f"beam {' '.join(map(str, args))}: beam-core didn't hand it "
-                                                    "back to androidtv (has it an androidtv driver? ANDROIDTV_DRIVER)")
+        self.assertTrue(harness.runs(self.home.core_log), f"{what}: beam-core never ran")
+        self.assertTrue(self.home.androidtv_runs(), f"{what}: beam-core didn't hand it back to androidtv (has it a "
+                                                 "androidtv driver? ANDROIDTV_DRIVER)")
+        self.sim.reset()
+        self.home.runs_log.unlink(missing_ok=True)
         py = self.beam(*args, env=env, input=input, impl="python")
-        self.assertEqual((go.returncode, go.stdout, go.stderr), (py.returncode, py.stdout, py.stderr),
-                         f"beam {' '.join(map(str, args))}")
+        self.assertTrue(self.home.androidtv_runs(), f"{what}: the bash beam didn't run androidtv")
+        self.assertEqual((go.returncode, go.stdout, go.stderr), (py.returncode, py.stdout, py.stderr), what)
         return go

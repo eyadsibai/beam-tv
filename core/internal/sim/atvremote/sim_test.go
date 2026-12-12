@@ -432,4 +432,99 @@ func TestItListensOnlyWhereItsTold(t *testing.T) {
 	if s.Host() != "127.0.0.1" {
 		t.Fatalf("host %q", s.Host())
 	}
+
+	// On another loopback address, it's there and nowhere else: not on 127.0.0.1, not on
+	// any other address of this machine's loopback
+	other, err := Start(Options{Host: "127.77.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	for _, port := range []int{other.APIPort(), other.PairPort(), other.ControlPort()} {
+		if c, err := net.DialTimeout("tcp", fmt.Sprintf("127.77.0.1:%d", port), time.Second); err != nil {
+			t.Errorf("127.77.0.1:%d: %v", port, err)
+		} else {
+			c.Close()
+		}
+		for _, elsewhere := range []string{"127.0.0.1", "127.77.0.2", "[::1]"} {
+			if c, err := net.DialTimeout("tcp", fmt.Sprintf("%s:%d", elsewhere, port), time.Second); err == nil {
+				c.Close()
+				t.Errorf("listening on %s:%d too", elsewhere, port)
+			}
+		}
+	}
+}
+
+func TestItRefusesAnAddressPastLoopback(t *testing.T) {
+	for _, host := range []string{"0.0.0.0", "::", "192.168.1.20", "10.0.0.1", "example.com", "localhost.example"} {
+		if s, err := Start(Options{Host: host}); err == nil {
+			s.Close()
+			t.Errorf("%s: it started", host)
+		} else if !strings.Contains(err.Error(), "isn't a loopback address") {
+			t.Errorf("%s: %v", host, err)
+		}
+	}
+}
+
+func TestPingsAndTheirAnswers(t *testing.T) {
+	s := start(t)
+	cert := clientCert(t)
+	pair(t, s, cert)
+	if err := s.Set(map[string]json.RawMessage{"ping_every": json.RawMessage("0.05")}); err != nil {
+		t.Fatal(err)
+	}
+	c := connect(t, s, cert)
+	c.send(golden(t, "client-set-active")) // set_active again: still one ping loop
+	var seq []uint64
+	for len(seq) < 6 {
+		raw, err := c.read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, _ := parse(raw)
+		if !m.has(rmPingRequest) {
+			continue // the power, app and volume, twice
+		}
+		p, _ := m.msg(rmPingRequest)
+		seq = append(seq, p.uint(1))
+		if !bytes.Equal(raw, pingRequest(int(p.uint(1)))) {
+			t.Fatalf("ping %x", raw)
+		}
+		c.send(golden(t, "client-ping-response")) // as androidtvremote2 answers (val1 3)
+	}
+	for i, n := range seq {
+		if n != uint64(i+1) {
+			t.Fatalf("pings %v: one loop counts 1, 2, 3, ...", seq)
+		}
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for s.State().Pongs != 6 {
+		if time.Now().After(deadline) {
+			t.Fatalf("pongs %d, want 6", s.State().Pongs)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestSetDecodesIntoAFreshValue(t *testing.T) {
+	s := start(t)
+	before := s.State()
+	if before.Volume == nil {
+		t.Fatal("no volume")
+	}
+	held := before.Volume
+	was := *held
+	if err := s.Set(map[string]json.RawMessage{"volume": json.RawMessage("7")}); err != nil {
+		t.Fatal(err)
+	}
+	if *held != was || *s.State().Volume != 7 {
+		t.Fatalf("a State taken before Set changed: %d (was %d), now %d", *held, was, *s.State().Volume)
+	}
+	if err := s.Set(map[string]json.RawMessage{"volume": json.RawMessage(`"loud"`)}); err == nil ||
+		*s.State().Volume != 7 {
+		t.Fatalf("a volume that doesn't decode: %v, now %d", err, *s.State().Volume)
+	}
+	if err := s.Set(map[string]json.RawMessage{"volume": json.RawMessage("null")}); err != nil || s.State().Volume != nil {
+		t.Fatalf("null volume: %v %v", err, s.State().Volume)
+	}
 }

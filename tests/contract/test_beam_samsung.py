@@ -729,10 +729,33 @@ class HandedBack(BeamTestCase):
         for impl in (None, "python"):
             self.sim.reset()
             self.home.runs_log.unlink(missing_ok=True)
+            self.home.core_log.unlink(missing_ok=True)
             runs.append(self.beam("off", impl=impl))
             self.assertEqual(self.sim.state()["keys"], ["KEY_POWER"])
             self.assertTrue(self.home.samsungtv_runs(), f"impl {impl}: samsungtv never ran")
+            self.assertEqual(bool(harness.runs(self.home.core_log)), impl is None,
+                             f"impl {impl}: beam-core ran (or not) as it shouldn't")
         self.assertEqual(*[(p.returncode, p.stdout, p.stderr) for p in runs])
+
+    # The checks above catch a beam-core that isn't asked or answers itself
+    def test_a_beam_core_that_does_nothing_fails_them(self):
+        if not GO:
+            self.skipTest("a beam-core stand-in (BEAM_IMPL=go)")
+        mutant = self.home.root / "mutant-beam-core"
+        mutant.write_text("#!/bin/sh\nexit 0\n")
+        mutant.chmod(0o755)
+        harness.core_shim(self.home.core_path, self.home.core_log, mutant)
+        self.addCleanup(harness.core_shim, self.home.core_path, self.home.core_log)
+        with self.assertRaisesRegex(AssertionError, "didn't hand it back"):
+            self.same_both_ways("vol")
+
+    def test_no_beam_core_fails_them(self):
+        if not GO:
+            self.skipTest("a beam-core stand-in (BEAM_IMPL=go)")
+        self.home.core_path.unlink()
+        self.addCleanup(harness.core_shim, self.home.core_path, self.home.core_log)
+        with self.assertRaisesRegex(AssertionError, "beam-core never ran"):
+            self.same_both_ways("vol")
 
 
 def tearDownModule():

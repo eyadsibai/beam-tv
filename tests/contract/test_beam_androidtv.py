@@ -473,11 +473,6 @@ class Apps(AdbMixin, BeamTestCase):
         self.fails("app", "netflix", err=err("the TV couldn't open com.netflix.ninja" + PLAY_STORE_HINT))
         self.fails("app", "com.example.app", err=err("the TV couldn't open com.example.app" + PLAY_STORE_HINT))
 
-    def test_a_refused_link_is_quoted(self):
-        # Today: app (unlike open) names the link it couldn't open
-        self.sim.set(refuse_link=1)
-        self.fails("app", TOKEN_LINK, err=err(f"the TV couldn't open {TOKEN_LINK}"))
-
     def test_with_adb_a_known_app_still_goes_through_the_remote(self):
         self.with_adb()
         self.ok("app", "jellyfin")
@@ -608,7 +603,7 @@ class Typing(AdbMixin, BeamTestCase):
         self.ok("type", "x")
         e = self.sim.state()["edits"][0]
         self.assertEqual(e["field_counter"], 1)
-        self.assertGreaterEqual(e["ime_counter"], 1)
+        self.assertEqual(e["ime_counter"], self.sim.state()["ime_counter"])   # the one the TV said
 
     def test_adb_without_adb(self):
         self.fails("type", "--adb", "hello", err=needs_adb("typing with --adb"))
@@ -733,7 +728,9 @@ class Pairing(BeamTestCase):
         p = self.pair_with_code(self.home, "tv", "pair", sim=other)
         self.check_pair(p, 0, b"pairing with SHIELD Android TV. The TV shows a 6-character code.\ncode: paired.\n",
                         b"")
-        self.assertIn(f"mac={MAC}", self.home.config.read_text())
+        self.assertEqual(self.home.config.read_text(),
+                         f"BEAM_TV=living\nBEAM_TV_living='androidtv {other.host} api_port={other.api_port} "
+                         f"pair_port={other.pair_port} mac={MAC}'\n")
 
 
 # ---------- the pipe and the remote ----------
@@ -745,13 +742,24 @@ class Pipe(AdbMixin, BeamTestCase):
 
     def start(self):
         p = self.home.popen("tv", "pipe", stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        self.addCleanup(lambda: (p.poll() is None and p.kill(), p.wait()))
+        self.addCleanup(self.end, p)
         self.lines, self.errs = [], []
         threading.Thread(target=lambda: self.lines.extend(json.loads(raw) for raw in p.stdout), daemon=True).start()
         threading.Thread(target=lambda: self.errs.extend(p.stderr), daemon=True).start()
         self.proc = p
         self.expect(self.READY, {"power": "Active"}, {"app": LAUNCHER, "grid": ""})
         return p
+
+    def end(self, p):
+        """A pipe a test leaves running (a failed one, say) is killed, and its streams closed."""
+        if p.poll() is None:
+            p.kill()
+        p.wait()
+        for stream in (p.stdin, p.stdout, p.stderr):
+            try:
+                stream.close()
+            except OSError:
+                pass
 
     def expect(self, *events, timeout=15):
         """The next events the pipe says are these, in this order."""
@@ -805,7 +813,7 @@ class Pipe(AdbMixin, BeamTestCase):
         # POWER toggles: a second wake before the TV says it's on would put it back to sleep
         self.sim.set(power="standby")
         p = self.home.popen("tv", "pipe", stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        self.addCleanup(lambda: (p.poll() is None and p.kill(), p.wait()))
+        self.addCleanup(self.end, p)
         self.lines, self.errs, self.proc = [], [], p
         threading.Thread(target=lambda: self.lines.extend(json.loads(raw) for raw in p.stdout), daemon=True).start()
         threading.Thread(target=lambda: self.errs.extend(p.stderr), daemon=True).start()
@@ -894,6 +902,23 @@ class Remote(BeamTestCase):
 # ---------- network debugging (ADB) ----------
 
 class Adb(AdbMixin, BeamTestCase):
+    ADB_HELP = (b"androidtv adb [status|setup|pair|connect|off]   network debugging (ADB) on the TV\n"
+                b"\n"
+                b"  androidtv adb [status]          whether it's set up and the TV answers\n"
+                b"  androidtv adb setup             walk through turning it on and connecting (asks questions)\n"
+                b"  androidtv adb pair [<ip>:]<port> <code>\n"
+                b"                                  Android 11+ Wireless debugging: pair with the port and the\n"
+                b"                                  6-digit code \"Pair device with pairing code\" shows, then connect\n"
+                b"                                  (on the connection port, found by itself or asked for; without\n"
+                b"                                  a terminal to ask, run adb connect <port> next)\n"
+                b"  androidtv adb connect [port]    connect (5555 for Network debugging; Wireless debugging shows\n"
+                b"                                  its own port under \"IP address & Port\") and save adb=1\n"
+                b"  androidtv adb off               stop using it for this TV (turn it off on the TV too)\n"
+                b"\n"
+                b"Optional. It adds screenshots (shot, peek), the installed apps, what's playing and where,\n"
+                b"seeking, typing into any field, and Moonlight opening straight into beam screen.\n"
+                b"It needs adb, from Android's platform-tools; adb keeps its key in ~/.android.\n")
+
     def test_status_not_set_up(self):
         self.fails("tv", "adb", out=f"adb:      {self.home.bin / 'adb'}\nset up:   no (androidtv adb setup)\n".encode(),
                    err=b"")
@@ -981,8 +1006,7 @@ class Adb(AdbMixin, BeamTestCase):
     def test_unknown(self):
         p = self.beam("tv", "adb", "nonsense")
         self.assertEqual((p.returncode, p.stdout), (1, b""))
-        self.assertTrue(p.stderr.startswith(b"androidtv: unknown adb command 'nonsense'\nandroidtv adb [status|"),
-                        p.stderr)
+        self.assertEqual(p.stderr, b"androidtv: unknown adb command 'nonsense'\n" + self.ADB_HELP)
 
     def test_androidtv_host_elsewhere(self):
         self.with_adb()
@@ -1025,7 +1049,8 @@ class Screenshots(AdbMixin, BeamTestCase):
         pictures = self.home.root / "pics"
         p = self.ok("shot", env={"XDG_PICTURES_DIR": str(pictures)},
                     out=re.compile(rb"\A" + re.escape(str(pictures).encode()) + rb"/tv-\d{8}-\d{6}\.png\n\Z"))
-        self.assertEqual(open(p.stdout.decode().strip(), "rb").read(), self.PICTURE)
+        with open(p.stdout.decode().strip(), "rb") as f:
+            self.assertEqual(f.read(), self.PICTURE)
 
     def test_black(self):
         self.with_adb(**{"screen.png": self.BLACK})
@@ -1161,6 +1186,13 @@ class Leaks(AdbMixin, BeamTestCase):
                         f'remote_app_link_launch_request {{ app_link: "{link}" }} }}'))
         self.assertEqual(self.sim.state()["launches"], [link])
 
+    def test_a_refused_link_is_quoted(self):
+        # A deliberate Go difference: app (unlike open) names the link it couldn't open, a
+        # token and all. Go never echoes the link with the TV's error; this changes with it.
+        self.sim.set(refuse_link=1)
+        self.fails("app", TOKEN_LINK, err=err(f"the TV couldn't open {TOKEN_LINK}"))
+        self.assertEqual(self.sim.state()["launches"], [TOKEN_LINK])
+
     def test_text_the_tv_refuses(self):
         self.sim.set(refuse_text=True)
         p = self.beam("type", "my secret words")
@@ -1175,7 +1207,10 @@ class Leaks(AdbMixin, BeamTestCase):
         self.sim.set(refuse_text=True)
         p = self.beam("tv", "pipe", input=b"text my secret words\n", timeout=60)
         self.assertEqual(p.returncode, 0)
-        self.assertIn(b'value: "my secret words"', p.stderr)
+        self.assertRegex(p.stderr, rb'\Aandroidtv: the TV reported an error: Received an error from the device: '
+                                   rb'value: true message \{ remote_ime_batch_edit \{ ime_counter: \d+ edit_info \{ '
+                                   rb'insert: 1 text_field_status \{ start: 15 end: 15 value: "my secret words" \} '
+                                   rb'\} \} \}\n\Z')
 
 
 # ---------- beam-core hands Android TVs back ----------
@@ -1189,11 +1224,25 @@ class HandedBack(BeamTestCase):
     def test_commands_go_back_unchanged(self):
         for args in (("status",), ("vol",), ("vol", "up"), ("vol", "loud"), ("mute",), ("unmute",), ("on",),
                      ("tv", "on"), ("key", "up", "back"), ("key",), ("input",), ("input", "x"), ("app", "netflix"),
-                     ("apps", "--all"), ("notify", "hi"), ("tv", "close", "x"), ("living", "vol"), ("tv", "host"),
-                     ("tv", "adb", "status")):
+                     ("apps", "--all"), ("notify", "hi"), ("living", "vol")):
             with self.subTest(args=args):
-                self.sim.reset()
-                self.same_both_ways(*args)   # (which checks beam-core handed it to androidtv)
+                self.same_both_ways(*args)   # (which checks beam-core was asked and handed it to androidtv)
+
+    def test_commands_beam_core_isnt_asked(self):
+        # beam tv <tool command> the bash beam keeps to itself: beam-core never sees these
+        if not GO:
+            self.skipTest("compares the Go beam with the bash beam (BEAM_IMPL=go)")
+        for args in (("tv", "close", "x"), ("tv", "host"), ("tv", "adb", "status")):
+            with self.subTest(args=args):
+                runs = []
+                for impl in (None, "python"):
+                    self.sim.reset()
+                    self.home.core_log.unlink(missing_ok=True)
+                    self.home.runs_log.unlink(missing_ok=True)
+                    runs.append(self.beam(*args, impl=impl))
+                    self.assertEqual(harness.runs(self.home.core_log), [])
+                    self.assertTrue(self.home.androidtv_runs())
+                self.assertEqual(*[(p.returncode, p.stdout, p.stderr) for p in runs])
 
     def test_off(self):
         if not GO:
@@ -1202,10 +1251,33 @@ class HandedBack(BeamTestCase):
         for impl in (None, "python"):
             self.sim.reset()
             self.home.runs_log.unlink(missing_ok=True)
+            self.home.core_log.unlink(missing_ok=True)
             runs.append(self.beam("off", impl=impl))
             self.assertEqual(self.sim.keys(), ["POWER"])
             self.assertTrue(self.home.androidtv_runs(), f"impl {impl}: androidtv never ran")
+            self.assertEqual(bool(harness.runs(self.home.core_log)), impl is None,
+                             f"impl {impl}: beam-core ran (or not) as it shouldn't")
         self.assertEqual(*[(p.returncode, p.stdout, p.stderr) for p in runs])
+
+    # The checks above catch a beam-core that isn't asked or answers itself
+    def test_a_beam_core_that_does_nothing_fails_them(self):
+        if not GO:
+            self.skipTest("a beam-core stand-in (BEAM_IMPL=go)")
+        mutant = self.home.root / "mutant-beam-core"
+        mutant.write_text("#!/bin/sh\nexit 0\n")
+        mutant.chmod(0o755)
+        harness.core_shim(self.home.core_path, self.home.core_log, mutant)
+        self.addCleanup(harness.core_shim, self.home.core_path, self.home.core_log)
+        with self.assertRaisesRegex(AssertionError, "didn't hand it back"):
+            self.same_both_ways("vol")
+
+    def test_no_beam_core_fails_them(self):
+        if not GO:
+            self.skipTest("a beam-core stand-in (BEAM_IMPL=go)")
+        self.home.core_path.unlink()
+        self.addCleanup(harness.core_shim, self.home.core_path, self.home.core_log)
+        with self.assertRaisesRegex(AssertionError, "beam-core never ran"):
+            self.same_both_ways("vol")
 
 
 if __name__ == "__main__":

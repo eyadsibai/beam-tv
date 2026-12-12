@@ -1,12 +1,13 @@
 // atv-sim runs a simulated Android TV (core/internal/sim/atvremote) for Beam's tests: the
 // TV's side of Google's TV remote protocol, pairing and the remote, on random ports of the
-// address it's given, and /_sim/state and /_sim/set on a third. Test-only: it isn't
-// packaged.
+// loopback address it's given (anything else is refused), and /_sim/state and /_sim/set on
+// a third. Test-only: it isn't packaged.
 //
-//	atv-sim [--host 127.0.0.1] [--name NAME] [--mac MAC] [--cert nexus|shield]
+//	atv-sim [--host 127.0.0.1] [--name NAME] [--mac MAC] [--cert nexus|shield] [--stdin]
 //
 // Once it listens it prints one JSON line, {"host", "api_port", "pair_port",
-// "control_port", "name", "mac"}, then serves until stdin closes or it's told to stop.
+// "control_port", "name", "mac"}, then serves until SIGINT or SIGTERM, or with --stdin
+// until its stdin closes.
 package main
 
 import (
@@ -23,7 +24,7 @@ import (
 
 func main() {
 	opts := atvremote.Options{}
-	flag.StringVar(&opts.Host, "host", "127.0.0.1", "the address to listen on")
+	flag.StringVar(&opts.Host, "host", "127.0.0.1", "the loopback address to listen on (127.x or ::1)")
 	flag.IntVar(&opts.APIPort, "api-port", 0, "the remote's port (0: a random one)")
 	flag.IntVar(&opts.PairPort, "pair-port", 0, "the pairing port (0: a random one)")
 	flag.IntVar(&opts.CtlPort, "control-port", 0, "the /_sim/ port (0: a random one)")

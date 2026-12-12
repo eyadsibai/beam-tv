@@ -45,7 +45,7 @@ import (
 
 // Options: who the simulated TV is.
 type Options struct {
-	Host      string // the address it listens on
+	Host      string // the address it listens on: a loopback one (127.x, ::1), never more
 	APIPort   int    // 0: a random port
 	PairPort  int    // 0: a random port
 	CtlPort   int    // 0: a random port
@@ -117,8 +117,9 @@ type State struct {
 	Refused         int       `json:"refused"`          // remote connections refused: a client it doesn't know
 	PairConnections int       `json:"pair_connections"` // connections to the pair port
 	Pongs           int       `json:"pongs"`
-	Paired          int       `json:"paired"` // client certificates it knows
-	Open            int       `json:"open"`   // remote connections open now
+	Paired          int       `json:"paired"`      // client certificates it knows
+	Open            int       `json:"open"`        // remote connections open now
+	IMECounter      int       `json:"ime_counter"` // the IME counter the TV last said
 }
 
 func defaultState() State {
@@ -152,6 +153,9 @@ type Sim struct {
 func Start(opts Options) (*Sim, error) {
 	if opts.Host == "" {
 		opts.Host = "127.0.0.1"
+	}
+	if ip := net.ParseIP(opts.Host); ip == nil || !ip.IsLoopback() {
+		return nil, fmt.Errorf("%q isn't a loopback address: the simulator never listens past this machine", opts.Host)
 	}
 	if opts.Name == "" {
 		opts.Name = DefaultName
@@ -230,6 +234,7 @@ func (s *Sim) snapshot() State {
 	st.Pairings = slices.Clone(st.Pairings)
 	st.Paired = len(s.paired)
 	st.Open = len(s.conns)
+	st.IMECounter = s.ime
 	return st
 }
 
@@ -398,9 +403,10 @@ func (s *Sim) servePairing(c net.Conn) {
 // queue, so a change told from elsewhere (a key on another connection, /_sim/set) never
 // holds up the TV's state.
 type remoteConn struct {
-	t    *tls.Conn
-	out  chan []byte
-	done chan struct{}
+	t       *tls.Conn
+	pinging bool // a ping loop runs for it (s.mu)
+	out     chan []byte
+	done    chan struct{}
 }
 
 func newRemoteConn(t *tls.Conn) *remoteConn {
@@ -502,8 +508,10 @@ func (s *Sim) started(rc *remoteConn) {
 		rc.send(m)
 	}
 	every := s.st.PingEvery
+	ping := every > 0 && !rc.pinging // a client that says set_active again gets no second loop
+	rc.pinging = rc.pinging || ping
 	s.mu.Unlock()
-	if every > 0 {
+	if ping {
 		go func() {
 			tick := time.NewTicker(time.Duration(every * float64(time.Second)))
 			defer tick.Stop()
@@ -669,56 +677,55 @@ func (s *Sim) Set(changes map[string]json.RawMessage) error {
 		switch k {
 		case "clear":
 			var clear bool
-			if err = json.Unmarshal(raw, &clear); err == nil && clear {
+			if err = decode(raw, &clear); err == nil && clear {
 				st.Keys, st.Launches, st.Edits, st.Pairings = []Key{}, []string{}, []Edit{}, []Pairing{}
 				st.Connections, st.Refused, st.PairConnections, st.Pongs, st.Code = 0, 0, 0, 0, ""
 			}
 		case "forget_client":
-			err = json.Unmarshal(raw, &forget)
+			err = decode(raw, &forget)
 		case "power":
-			err = json.Unmarshal(raw, &st.Power)
+			err = decode(raw, &st.Power)
 			if err == nil && st.Power != "on" && st.Power != "standby" {
 				err = errors.New(`"on" or "standby"`)
 			}
 		case "volume":
-			st.Volume = nil
-			err = json.Unmarshal(raw, &st.Volume)
+			err = decode(raw, &st.Volume) // a new int, or nil: never the one the old state holds
 		case "max":
-			err = json.Unmarshal(raw, &st.Max)
+			err = decode(raw, &st.Max)
 		case "muted":
-			err = json.Unmarshal(raw, &st.Muted)
+			err = decode(raw, &st.Muted)
 		case "app":
-			err = json.Unmarshal(raw, &st.App)
+			err = decode(raw, &st.App)
 		case "vendor":
-			err = json.Unmarshal(raw, &st.Vendor)
+			err = decode(raw, &st.Vendor)
 		case "model":
-			err = json.Unmarshal(raw, &st.Model)
+			err = decode(raw, &st.Model)
 		case "features":
-			err = json.Unmarshal(raw, &st.Features)
+			err = decode(raw, &st.Features)
 		case "ime_field":
-			err = json.Unmarshal(raw, &st.IMEField)
+			err = decode(raw, &st.IMEField)
 		case "refuse_link":
 			var b bool
-			if json.Unmarshal(raw, &b) == nil {
+			if decode(raw, &b) == nil {
 				st.RefuseLink = map[bool]int{false: 0, true: 1}[b]
 			} else {
-				err = json.Unmarshal(raw, &st.RefuseLink)
+				err = decode(raw, &st.RefuseLink)
 			}
 		case "refuse_gap":
-			err = json.Unmarshal(raw, &st.RefuseGap)
+			err = decode(raw, &st.RefuseGap)
 		case "refuse_text":
-			err = json.Unmarshal(raw, &st.RefuseText)
+			err = decode(raw, &st.RefuseText)
 		case "silent":
-			err = json.Unmarshal(raw, &st.Silent)
+			err = decode(raw, &st.Silent)
 			if st.Silent == nil {
 				st.Silent = []string{}
 			}
 		case "close_pairing":
-			err = json.Unmarshal(raw, &st.ClosePairing)
+			err = decode(raw, &st.ClosePairing)
 		case "reject_secret":
-			err = json.Unmarshal(raw, &st.RejectSecret)
+			err = decode(raw, &st.RejectSecret)
 		case "ping_every":
-			err = json.Unmarshal(raw, &st.PingEvery)
+			err = decode(raw, &st.PingEvery)
 		default:
 			err = errors.New("no such setting")
 		}
@@ -751,5 +758,16 @@ func (s *Sim) Set(changes map[string]json.RawMessage) error {
 	if len(msgs) > 0 {
 		s.broadcast(msgs...)
 	}
+	return nil
+}
+
+// decode reads raw into a fresh value and only then sets *dst: a slice or pointer the old
+// state still holds is never written into, and a value that doesn't decode changes nothing.
+func decode[T any](raw json.RawMessage, dst *T) error {
+	var v T
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return err
+	}
+	*dst = v
 	return nil
 }

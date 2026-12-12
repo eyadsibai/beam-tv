@@ -58,6 +58,24 @@ def core():
     return _core
 
 
+def core_shim(path, log, core_path=None):
+    """beam-core at path, as a shim that notes each run in log (one line of arguments a run),
+    then runs the real one (core_path: another, a mutant, say). The hand-back tests check
+    with it that beam-core was asked at all: a beam that never reached it would pass them
+    otherwise, the bash beam answering alone."""
+    path.unlink(missing_ok=True)
+    path.write_text(f'#!/bin/sh\necho "$*" >> "{log}"\nexec "{core_path or core()}" "$@"\n')
+    path.chmod(0o755)
+
+
+def runs(log):
+    """The runs a shim noted in log."""
+    try:
+        return pathlib.Path(log).read_text().splitlines()
+    except FileNotFoundError:
+        return []
+
+
 # How a process is told apart from a later one that gets its number: its start time, from
 # /proc on Linux and from ps elsewhere (macOS, the BSDs). None when it isn't running, or
 # can't be told; then nothing is killed on its say-so. Shared by the watchdog (below), which
@@ -163,10 +181,22 @@ def _tell_watchdog(line):
                 _watchdog = subprocess.Popen([sys.executable, "-I", "-S", "-c", WATCHDOG], stdin=subprocess.PIPE,
                                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                              start_new_session=True)
+                atexit.register(_end_watchdog, _watchdog)
             _watchdog.stdin.write(line.encode() + b"\n")
             _watchdog.stdin.flush()
         except OSError:   # it can't start, or it's gone: the cleanups at exit still run
             pass
+
+
+def _end_watchdog(w):
+    """At a normal exit (after the cleanups registered later, which run first): the watchdog
+    sees its stdin close, ends what's still registered, and is waited for, so it isn't left
+    running as the run ends."""
+    try:
+        w.stdin.close()
+        w.wait(30)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
 
 
 def reap_on_exit(proc):
