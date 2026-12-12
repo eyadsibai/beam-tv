@@ -1319,7 +1319,9 @@ def stdin_line(limit=STDIN_LINE_MAX, stream=None, exact=False):
         raise StdinError("--stdin needs something on stdin")
     data = stream.readline(limit + 2)  # room for the line ending
     line = data.rstrip(b"\r\n")
-    if len(line) > limit:
+    # Judged with its line ending (LF, CRLF) only gone: a full read that stops at a CR isn't
+    # a whole line, however many CRs rstrip would drop
+    if len(data.removesuffix(b"\n").removesuffix(b"\r")) > limit:
         raise StdinError(f"the line on stdin is longer than {limit // 1024} KB")
     text = _stdin_text(line)
     text = text if exact else text.strip()

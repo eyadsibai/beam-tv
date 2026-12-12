@@ -134,8 +134,8 @@ SELF="$(readlink -f "$0")"
 SHARE="${SELF%/*}/../share/beam"
 # The Go beam (beam-core, built beside this file) does the commands it has, for now
 # status, on, off, vol, mute, unmute, pipe, remote, app, close, input, key, notify,
-# apps --all, open, type, gridtype, shot, peek, the media keys, pair and devmode on an LG
-# TV, and hands the rest back with
+# apps --all, open, type, gridtype, shot, peek, the media keys, pair, devmode, youtube and
+# youtube search on an LG TV, and hands the rest back with
 # BEAM_CORE_DECLINED set. BEAM_NO_CORE=1 keeps everything here.
 if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
   unset BEAM_CORE_DECLINED
@@ -151,7 +151,7 @@ elif [[ -z ${BEAM_NO_CORE:-} && -x ${SELF%/*}/beam-core && ! $SELF -nt ${SELF%/*
     done
     case "${1:-}" in
       status|on|off|vol|volume|mute|unmute|pipe|remote|app|close|input|key|notify) return 0 ;;
-      open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode) return 0 ;;
+      open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode|youtube) return 0 ;;
       tv) [[ ${2:-} == @(on|off) ]] ;;
       apps) shift; [[ " $* " == *" --all "* ]] ;;   # beam apps --all; plain beam apps stays here
       *) (($# > 1)) && ! is_command "$1" ;;

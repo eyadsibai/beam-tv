@@ -244,12 +244,16 @@ func Join(base, url string) (string, error) {
 
 // Quote is urllib.parse.quote(s) (safe="/"): UTF-8, and everything but letters, digits,
 // _.-~ and / percent-escaped.
-func Quote(s string) string {
+func Quote(s string) string { return QuoteSafe(s, "/") }
+
+// QuoteSafe is urllib.parse.quote(s, safe=safe): UTF-8, and everything but letters,
+// digits, _.-~ and the ASCII characters in safe percent-escaped.
+func QuoteSafe(s, safe string) string {
 	const hex = "0123456789ABCDEF"
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if isASCIIAlpha(c) || c >= '0' && c <= '9' || strings.IndexByte("_.-~/", c) >= 0 {
+		if isASCIIAlpha(c) || c >= '0' && c <= '9' || strings.IndexByte("_.-~", c) >= 0 || c < 0x80 && strings.IndexByte(safe, c) >= 0 {
 			b.WriteByte(c)
 		} else {
 			b.WriteByte('%')
