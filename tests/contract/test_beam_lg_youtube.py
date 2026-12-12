@@ -268,6 +268,14 @@ sys.exit(1)
         self.fails("youtube", "search", "rain", "s3cret",
                    err=b"beam: ERROR: [youtube:search] query 'the search' page 1 via the link failed\n")
 
+    def test_an_answer_that_isnt_json(self):
+        """Exit 2, as tvcommon's ValueError; only the prefix is the same (Go says it more plainly)."""
+        self.ytdlp('print("notjson")\n')
+        p = self.beam("youtube", "search", "rain")
+        self.assertEqual((p.returncode, p.stdout), (2, b""))
+        self.assertTrue(p.stderr.startswith(b"beam: "), p.stderr)
+        self.assertNotIn(b"rain", p.stderr)
+
     def test_without_yt_dlp(self):
         self.fails("youtube", "search", "rain", err=b"beam: YouTube search needs yt-dlp\n")
 

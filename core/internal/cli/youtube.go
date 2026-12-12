@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -73,6 +74,9 @@ func (c *command) youtubeSearch(ctx context.Context, args []string) int {
 		}
 		if err := youtube.Search(query, 15, c.stdout); err != nil {
 			fmt.Fprintf(c.stderr, "beam: %v\n", err)
+			if errors.Is(err, youtube.ErrNotJSON) { // tvcommon: a ValueError, exit 2
+				return 2
+			}
 			return 1
 		}
 		return 0
@@ -125,14 +129,29 @@ func (c *command) searchOnTV(ctx context.Context, query string) int {
 	if !ok {
 		return c.cantDo("show a YouTube search on its screen")
 	}
-	line, err := y.SearchYouTube(ctx, query)
+	// Ctrl-C ends it at once, whatever request it waits on (the session closes behind it)
+	type searched struct {
+		line string
+		err  error
+	}
+	done := make(chan searched, 1)
+	go func() {
+		line, err := y.SearchYouTube(ctx, query)
+		done <- searched{line, err}
+	}()
+	var r searched
+	select {
+	case <-ctx.Done():
+		return 130
+	case r = <-done:
+	}
 	if ctx.Err() != nil {
 		return 130
 	}
-	if err != nil {
-		return c.gone("ytsearch", err)
+	if r.err != nil {
+		return c.gone("ytsearch", r.err)
 	}
-	fmt.Fprintln(c.stdout, line)
+	fmt.Fprintln(c.stdout, r.line)
 	return 0
 }
 

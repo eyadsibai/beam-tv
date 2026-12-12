@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 )
@@ -38,10 +39,14 @@ type ytTV struct {
 	did  *[]string
 	line string
 	err  error
+	hang chan struct{} // set: the search waits on it, deaf to ctx (a TV that doesn't answer)
 }
 
 func (t ytTV) SearchYouTube(ctx context.Context, query string) (string, error) {
 	*t.did = append(*t.did, "search "+query)
+	if t.hang != nil {
+		<-t.hang
+	}
 	return t.line, t.err
 }
 
@@ -115,6 +120,18 @@ func TestYoutubeSearchOnTV(t *testing.T) {
 	if code, _, errOut := runYT(t, d, func(c *command) int { return c.youtubeSearch(context.Background(), []string{"--on-tv", "x"}) }); code != 1 ||
 		errOut != "lgtv: ytsearch failed: 401 insufficient permissions\n" {
 		t.Errorf("refused: %d %q", code, errOut)
+	}
+	// Ctrl-C ends a search that waits on the TV at once, whatever it waits on
+	hang := make(chan struct{})
+	defer close(hang)
+	var hung []string // its own: the search goroutine is still writing it when the run ends
+	d.fakeDriver.s = ytTV{did: &hung, hang: hang}
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(50*time.Millisecond, cancel)
+	start := time.Now()
+	if code, out, errOut := runYT(t, d, func(c *command) int { return c.youtubeSearch(ctx, []string{"--on-tv", "x"}) }); code != 130 ||
+		out != "the TV is off: turning it on\n" || errOut != "" || time.Since(start) > 5*time.Second {
+		t.Errorf("Ctrl-C: %d %q %q after %v", code, out, errOut, time.Since(start))
 	}
 	// a link is refused before the TV is asked anything
 	did = nil
@@ -207,6 +224,13 @@ func TestSearchListedHere(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(seen); string(b) != `'ytsearch15:cats #shorts it'"'"'s'`+"\n" {
 		t.Errorf("yt-dlp's stdin: %q", b)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "yt-dlp"), []byte("#!/bin/sh\necho notjson\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := runYT(t, ytDriver{did: &did}, func(c *command) int { return c.youtubeSearch(context.Background(), []string{"x"}) }); code != 2 ||
+		out != "" || errOut != "beam: yt-dlp's answer isn't JSON\n" {
+		t.Errorf("not JSON: %d %q %q", code, out, errOut)
 	}
 	t.Setenv("PATH", t.TempDir())
 	if code, _, errOut := runYT(t, ytDriver{did: &did}, func(c *command) int { return c.youtubeSearch(context.Background(), []string{"x"}) }); code != 1 ||

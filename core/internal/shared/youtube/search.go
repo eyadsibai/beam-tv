@@ -29,6 +29,10 @@ func IsLink(s string) bool { return linkRe.MatchString(strings.Join(py.Fields(s)
 var ErrLink = errors.New("that's a link, not a search: play it with beam tv youtube (a YouTube " +
 	"video) or beam cast (any other link)")
 
+// ErrNotJSON is yt-dlp answering with something that isn't JSON: beam says it with exit 2,
+// as tvcommon's ValueError (json.loads) did.
+var ErrNotJSON = errors.New("yt-dlp's answer isn't JSON")
+
 // anyLinkRe is a web address in yt-dlp's errors, which may quote the link it was given
 // (tvcommon.redact_links).
 var anyLinkRe = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S+`)
@@ -85,7 +89,7 @@ func Search(query string, n int, out io.Writer) error {
 	}
 	v, err := py.Load([]byte(stdout.String()))
 	if err != nil {
-		return errors.New("yt-dlp's answer isn't JSON")
+		return ErrNotJSON
 	}
 	entries, _ := py.AsObject(v).Get("entries").([]any)
 	var b strings.Builder
