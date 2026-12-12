@@ -297,6 +297,7 @@ class SetupTests(LibraryTestCase):
         SERVER_IDS["plex"] = "px-2"
         self.assertEqual(self.run_main("add", "plex", self.px.url, "--name", "px", stdin=TOKEN + "\n")[0], 0)
         self.assertEqual(tvcommon.read_json(positions), {"/v/a.mkv": {"pos": 60, "dur": 0}})
+        self.assertEqual(stat.S_IMODE(positions.stat().st_mode), 0o600)   # rewritten as cast writes it
         self.assertEqual(library.libraries()["px"]["server"], "px-2")
         lib = library.libraries()["px"]
         self.assertTrue(library.same_server(lib, "px-2"))
@@ -472,9 +473,13 @@ class BrowseTests(LibraryTestCase):
             with mock.patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(stdin))), \
                     contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 return library.main(["search", *args]), out.getvalue(), err.getvalue()
+        self.px.requests.clear()
         rc, out, _ = search("--json", "--library", "px", "--stdin", stdin=b"bear\n")
         self.assertEqual(rc, 0)
         self.assertEqual([r["id"] for r in json.loads(out)], ["px:100", "px:31", "px:32"])
+        asked = [urllib.parse.urlsplit(r[1]) for r in self.px.requests]
+        asked = [urllib.parse.parse_qs(u.query).get("query") for u in asked if u.path == "/hubs/search"]
+        self.assertEqual(asked, [["bear"]])   # the query from stdin, as Plex was asked it
         self.assertEqual(search("--stdin", "bear", stdin=b"bear\n")[0], 1)   # not both
         rc, _, err = search("--stdin", stdin=b"")
         self.assertEqual(rc, 1)

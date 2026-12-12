@@ -21,6 +21,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
@@ -528,6 +529,8 @@ func (l *LastLine) Write(p []byte) (int, error) {
 		}
 		l.part = l.part[i+1:]
 	}
+	// Leading blanks go first (the line is trimmed anyway), so a clip can't leave only them
+	l.part = bytes.TrimLeftFunc(l.part, unicode.IsSpace)
 	if len(l.part) > 4096 { // a line that never ends: its start will do
 		l.part = l.part[:4096]
 	}

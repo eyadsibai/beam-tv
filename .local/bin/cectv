@@ -50,6 +50,25 @@ IDLE = 3            # the remote and the pipe let the adapter go after this long
 POLL = 15           # the pipe asks the TV's power this often
 MAX_STEPS = 60      # vol N presses volume up or down at most this many times
 
+
+def wait_cap():
+    """BEAM_TEST_CEC_WAIT=<secs>, for tests only: the longest any wait above but IDLE may
+    last, so a stuck adapter, a held lock or the pipe's poll runs black-box in seconds (the
+    contract tests, tests/contract/test_beam_cec.py, run cectv as a program, where they can't
+    patch these). None when it's unset or not a positive number."""
+    try:
+        secs = float(os.environ.get("BEAM_TEST_CEC_WAIT", ""))
+    except ValueError:
+        return None
+    if not 0 < secs < float("inf"):
+        return None
+    return int(secs) if secs.is_integer() else secs
+
+
+if wait_cap() is not None:
+    LOCK_WAIT, OPEN_WAIT, COMMAND_WAIT, ACTIVE_WAIT, LIST_WAIT, POLL = (
+        min(w, wait_cap()) for w in (LOCK_WAIT, OPEN_WAIT, COMMAND_WAIT, ACTIVE_WAIT, LIST_WAIT, POLL))
+
 # What cec-client prints, from libcec's src/cec-client/cec-client.cpp
 # (https://github.com/Pulse-Eight/libcec/blob/master/src/cec-client/cec-client.cpp):
 # main() prints PROMPT once the adapter is open (when not in single-command mode, -s). After
