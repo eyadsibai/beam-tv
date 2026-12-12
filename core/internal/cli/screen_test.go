@@ -374,15 +374,21 @@ func TestRunOutputBounded(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// sleep by its full path, found before PATH changes: a Nix build has no /usr/bin/sleep,
+	// and a helper whose sleep can't start holds nothing open
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip("no sleep to hold stdout open with")
+	}
 	t.Setenv("PATH", dir+":/usr/bin:/bin")
 	for _, c := range []struct {
 		script, out string
 		ok          bool
 	}{
 		{"echo /pics\n", "/pics\n", true},
-		{"echo /pics; exit 3\n", "/pics\n", true}, // a nonzero exit keeps its output, as run(check=False)
-		{"echo /pics; sleep 30 &\n", "", false},   // exits, its child holds stdout
-		{"echo /pics; sleep 30 & sleep 30\n", "", false},
+		{"echo /pics; exit 3\n", "/pics\n", true},       // a nonzero exit keeps its output, as run(check=False)
+		{"echo /pics; " + sleep + " 30 &\n", "", false}, // exits, its child holds stdout
+		{"echo /pics; " + sleep + " 30 & " + sleep + " 30\n", "", false},
 	} {
 		write(c.script)
 		start := time.Now()
