@@ -46,6 +46,9 @@ type voice struct {
 	// "volume:  N[ (muted)]"; and anything but a number, up or down is
 	// "<tool>: <badVolume>", exit 2.
 	badVolume string
+	// noAppList is a kind the bash beam's apps --all knew can't list its apps: it said so
+	// without connecting.
+	noAppList bool
 }
 
 // usages are what each command takes, as its usage line says after "usage: <tool> ".
@@ -79,6 +82,7 @@ var voices = map[string]voice{
 		notOn:        "the Chromecast at %s doesn't answer; is its TV on?",
 		youtubeUsage: "usage: beam tv youtube <url|id>",
 		badVolume:    "the volume is a number from 0 to 100, up or down",
+		noAppList:    true,
 	},
 }
 

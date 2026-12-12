@@ -376,3 +376,13 @@ func TestParseTV(t *testing.T) {
 		}
 	}
 }
+
+// apps --all on a kind that can't list its apps: the bash beam said so without connecting.
+func TestNoAppListDoesntConnect(t *testing.T) {
+	var out, errOut bytes.Buffer
+	c := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "chromecast", drv: unreachableDriver{}}
+	if code := c.appsAll(context.Background(), false); code != 2 || out.Len() != 0 ||
+		errOut.String() != "beam: the kitchen (chromecast) can't list its apps\n" {
+		t.Errorf("exit %d, out %q, err %q", code, out.String(), errOut.String())
+	}
+}

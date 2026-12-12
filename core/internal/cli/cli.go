@@ -6,13 +6,15 @@
 //	(and beam tv on, beam tv off), beam pipe and beam remote, on an LG TV with no
 //	speaker linked; beam app, close, input, key, notify, apps --all [--json], open, type,
 //	gridtype, shot, peek, play, pause, stop, ff, rew, pair, devmode, youtube <url|id> and
-//	youtube search [--on-tv] on an LG TV, speaker or not
+//	youtube search [--on-tv] on an LG TV, speaker or not; and beam status [--json], on,
+//	vol, mute, unmute, play, pause, stop and youtube <url|id> (beam tv <them> too) on a
+//	Google Cast device, with what it can't do said as the bash beam said it
 //
 // Anything else (another kind of TV, a linked speaker, a sleep timer, a command that
 // isn't here yet, settings it can't read) goes back to the bash beam unchanged: Go hands
 // over with BEAM_CORE_DECLINED=1 set, and the bash beam never hands it to Go again. What
 // Go does, it prints exactly as the bash beam prints it, held to that by
-// tests/contract/test_beam_lg.py, which runs both.
+// tests/contract/test_beam_lg.py and test_beam_chromecast.py, which run both.
 package cli
 
 import (
@@ -28,7 +30,8 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/lg" // registers the lg driver
+	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/chromecast" // registers the chromecast driver
+	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/lg"         // registers the lg driver
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
@@ -190,7 +193,7 @@ const (
 
 // goKinds are the kinds of TV the Go beam drives; any other goes to the bash beam. A kind
 // joins once its driver is in, with the commands it doesn't do yet still declined to bash.
-var goKinds = map[string]bool{"lg": true}
+var goKinds = map[string]bool{"lg": true, "chromecast": true}
 
 // notYet are the commands Go hands back to the bash beam for a kind in goKinds, as its
 // driver doesn't do them yet.

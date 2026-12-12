@@ -51,6 +51,7 @@ type Device struct {
 	Silent    bool   // take messages, answer nothing
 	NoMDX     bool   // the YouTube app never says its screen id
 	NoPong    bool   // PINGs go unanswered
+	Refuse    bool   // the media app refuses PLAY, PAUSE and STOP (INVALID_PLAYER_STATE)
 	Got       []Got
 	Screens   int // screen ids handed out
 	Conns     int // connections open now
@@ -283,6 +284,10 @@ func (d *Device) handle(c *conn, m castv2.Message, typ string, rid int, p map[st
 		switch typ {
 		case "GET_STATUS":
 		case "PLAY", "PAUSE", "STOP":
+			if d.Refuse {
+				go c.send(tid, castv2.NSMedia, map[string]any{"type": "INVALID_PLAYER_STATE", "requestId": rid})
+				return
+			}
 			if id, _ := p["mediaSessionId"].(float64); d.Session == 0 || int(id) != d.Session {
 				go c.send(tid, castv2.NSMedia, map[string]any{"type": "INVALID_REQUEST", "requestId": rid, "reason": "INVALID_MEDIA_SESSION_ID"})
 				return

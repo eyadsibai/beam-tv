@@ -88,6 +88,9 @@ func allApps(args []string) bool {
 // appsAll is beam apps --all: every app on the TV, as beam app with no name lists them,
 // or with --json as [{"id", "title"}], as jq prints it.
 func (c *command) appsAll(ctx context.Context, asJSON bool) int {
+	if c.voice().noAppList {
+		return c.failed("apps", device.Unsupported("list its apps"))
+	}
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
 		return code

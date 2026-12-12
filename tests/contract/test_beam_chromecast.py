@@ -8,9 +8,9 @@ cast_harness.py for how it runs both ways:
 
   BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which runs chromecast.py
   BEAM_IMPL=go                    the bash beam with beam-core beside it; the tests check that
-                                  chromecast.py didn't run. beam-core has no chromecast driver
-                                  yet, so they skip, and HandedBack checks it hands Cast
-                                  commands back to the bash beam unchanged
+                                  chromecast.py didn't run (beam-core's chromecast driver;
+                                  before it, they skipped, and HandedBack checked that Go
+                                  handed Cast commands back to the bash beam unchanged)
 
 Some of what's pinned here is how chromecast.py behaves today rather than how it should; those
 tests say so. Messages carrying a library's words (`(<why>)`) are pinned by their shape.
