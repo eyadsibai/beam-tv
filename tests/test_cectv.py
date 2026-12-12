@@ -45,6 +45,9 @@ FAILING = ["lgtv", "samsungtv", "androidtv", "dlna", "tv-screen", "sonos", "sudo
            "omarchy-shell", "notify-send"]
 
 
+# The variables that name a TV or caster outside the config: none is wanted here
+TV_HOSTS = ("CAST_HOST", "LGTV_HOST", "SAMSUNGTV_HOST", "ANDROIDTV_HOST", "ROKU_HOST")
+
 _SYSTEM = []
 
 
@@ -94,8 +97,10 @@ class Sandbox:
                     "PATH": self.path, "CEC_STUB_LOG": str(self.log), "LANG": "C.UTF-8", "BEAM_NO_DISCOVERY": "1"}
 
     def full_env(self, **extra):
+        # A developer's shell (or a sandbox) mustn't pick the TV: CAST_HOST would send beam
+        # cast to another TV, and LGTV_HOST and the rest would point the tools elsewhere
         env = {k: v for k, v in os.environ.items()
-               if not k.startswith(("BEAM_", "CEC_STUB_", "CECTV_")) and k not in ("PATH", "HOME")}
+               if not k.startswith(("BEAM_", "CEC_STUB_", "CECTV_")) and k not in ("PATH", "HOME", *TV_HOSTS)}
         return {**env, **self.env, **extra}
 
     def entries(self):
@@ -191,6 +196,29 @@ class CectvTests(unittest.TestCase):
         self.assertEqual(out.stdout, "")
         self.assertIn("didn't answer over HDMI-CEC", out.stderr)
         self.assertEqual(self.box.inputs(), ["pow 0"])
+
+    def test_beam_test_cec_wait_caps_the_waits(self):
+        # for the contract tests, which run cectv as a program: the open and command waits
+        out = self.cectv("on", CEC_STUB_HANG="on", BEAM_TEST_CEC_WAIT="1")
+        self.assertEqual(out.returncode, 1)
+        self.assertEqual(out.stderr, "cectv: cec-client didn't finish 'on' within 2s\n")
+
+    def test_the_stand_in_logs_q_and_stops(self):
+        # so a test can fail on a `q`, which may put the bus in standby
+        p = subprocess.run(["cec-client", "-d", "1"], input="q\npow 0\n", capture_output=True, text=True,
+                           timeout=30, env=self.box.full_env(), check=False)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(self.box.inputs(), ["q"])
+        self.assertNotIn("power status", p.stdout)
+
+    def test_the_stand_ins_power_after_and_busy_lines(self):
+        env = self.box.full_env(CEC_STUB_POWER_AFTER="1:standby", CEC_STUB_BUSY_LINES="2")
+        for want in ("on", "standby", "standby"):
+            p = subprocess.run(["cec-client", "-s"], input="pow 0\n", capture_output=True, text=True, timeout=30,
+                               env=env, check=False)
+            self.assertEqual(p.stdout.splitlines()[-3:], ["source activated: TV (0)",
+                                                         p.stdout.splitlines()[-2], f"power status: {want}"])
+            self.assertIn("not acked", p.stdout.splitlines()[-2])
 
     # power and input: one command each, through cec-client -s
 
@@ -415,6 +443,12 @@ class CectvUnitTests(unittest.TestCase):
         offered = bash.split('_beam_cectv_keys="', 1)[1].split('"', 1)[0].split()
         for name in remotes | set(offered) | set(cectv.REMOTE_KEYS.values()) | set(cectv.MEDIA_VERBS.values()):
             cectv.key_code(name)
+
+    def test_wait_cap(self):
+        for value, want in (("", None), ("x", None), ("0", None), ("-1", None), ("inf", None), ("nan", None),
+                            ("2", 2), ("0.5", 0.5)):
+            with mock.patch.dict(os.environ, {"BEAM_TEST_CEC_WAIT": value}):
+                self.assertEqual(cectv.wait_cap(), want, value)
 
     def test_parse_power(self):
         # ProcessCommandPOW: "power status: %s"
