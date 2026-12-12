@@ -112,7 +112,7 @@ func (c *Conn) GetStatus(ctx context.Context) (ReceiverStatus, error) {
 // Launch starts the app appID on the device (when it isn't on it already) and returns
 // the status the device answers with, the app's transport in it.
 func (c *Conn) Launch(ctx context.Context, appID string) (ReceiverStatus, error) {
-	if st := c.Receiver(); st.AppID == appID {
+	if st := c.Receiver(); launched(st, appID) {
 		return st, nil
 	}
 	st, err := c.receiverRequest(ctx, Payload{"type": "LAUNCH", "appId": appID})

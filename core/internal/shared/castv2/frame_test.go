@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -88,12 +89,20 @@ func TestBadFrames(t *testing.T) {
 		"bad wire type":    {0x0b},
 		"varint too long":  bytes.Repeat([]byte{0xff}, 11),
 		"length past end":  {0x12, 0x7f, 'a'},
-		"text not UTF-8":   append([]byte{0x08, 0x00, 0x12, 0x01, 0xff}, body[2+1+8:]...),
 		"varint as string": {0x0a, 0x00},
 	} {
 		if _, err := Decode(data); !errors.Is(err, errMessage) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+	// every field there, the source not UTF-8: refused for that, not for something before it
+	notUTF8 := []byte{0x08, 0x00, 0x12, 0x01, 0xff, 0x1a, 0x01, 'b', 0x22, 0x01, 'c', 0x28, 0x00, 0x32, 0x00}
+	if _, err := Decode(notUTF8); !errors.Is(err, errMessage) || !strings.Contains(err.Error(), "field 2 isn't UTF-8") {
+		t.Errorf("text not UTF-8: %v", err)
+	}
+	notUTF8[4] = 'a'
+	if _, err := Decode(notUTF8); err != nil {
+		t.Errorf("the same, UTF-8: %v", err)
 	}
 	// a frame whose length is past the limit is refused before it's read
 	head := []byte{0, 1, 0, 1}

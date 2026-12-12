@@ -215,12 +215,21 @@ class Sound(CastTestCase):
                 self.fails(*args, err=unreachable(self.sim.host))
 
     def test_mute_and_unmute(self):
-        self.ok("mute")
-        self.assertTrue(self.sim.state()["muted"])
-        self.ok("unmute")
-        self.assertFalse(self.sim.state()["muted"])
-        self.assertEqual(self.sim.state()["volume"], 30)
-        self.assertEqual(self.sim.types("receiver").count("SET_VOLUME"), 2)
+        for mute, unmute in ((("mute",), ("unmute",)), (("tv", "mute"), ("tv", "unmute"))):
+            with self.subTest(mute=mute):
+                self.sim.reset()
+                self.ok(*mute)
+                self.assertTrue(self.sim.state()["muted"])
+                self.ok(*unmute)
+                self.assertFalse(self.sim.state()["muted"])
+                self.assertEqual(self.sim.state()["volume"], 30)
+                self.assertEqual(self.sim.types("receiver").count("SET_VOLUME"), 2)
+
+    def test_tv_volume(self):
+        for args, want in ((("tv", "volume"), 30), (("tv", "volume", "45"), 45), (("tv", "vol", "up"), 50)):
+            with self.subTest(args=args):
+                self.ok(*args, out=f"{want}\n".encode())
+                self.assertEqual(self.sim.state()["volume"], want)
 
     def test_volume_shows_no_mute(self):
         self.sim.set(muted=True)
@@ -334,6 +343,32 @@ class Cant(CastTestCase):
 
     def test_tv_alone(self):
         self.fails("tv", err=CANT.format("").encode())
+
+
+class LaunchesNothing(CastTestCase):
+    def test_status_and_the_media_keys_on_an_idle_device(self):
+        # #180: chromecast.py launched the Default Media Receiver for these; the Go driver doesn't
+        if not GO:
+            self.skipTest("chromecast.py launches the receiver (#180): the Go driver only")
+        for args, code in ((("status",), 0), (("stop",), 0), (("play",), 1), (("pause",), 1)):
+            with self.subTest(args=args):
+                self.sim.reset()
+                p = self.beam(*args)
+                self.assertEqual(p.returncode, code, p.stderr)
+                self.assertNotIn("LAUNCH", self.sim.types("receiver"))
+                self.assertEqual(self.sim.state()["app"], "")
+
+
+class NoAddress(CastTestCase):
+    def test_no_address_set_up(self):
+        # chromecast_tv wants an address before anything it passes on or refuses
+        self.home.config.write_text('BEAM_TV=kitchen\nBEAM_TV_kitchen="chromecast"\n')
+        err = f"beam: set BEAM_TV_HOST=<ip> in {self.home.config} (or run: beam setup)\n".encode()
+        for args in (("vol",), ("vol", "20"), ("tv", "vol"), ("on",), ("tv", "on"), ("mute",), ("play",),
+                     ("status",), ("youtube", VIDEO), ("tv", "youtube"), ("key", "up"), ("tv", "bogus"), ("off",)):
+            with self.subTest(args=args):
+                self.fails(*args, err=err)
+        self.assertEqual(self.sim.sent(), [])
 
 
 class WhichTV(CastTestCase):

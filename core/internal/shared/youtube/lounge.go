@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -296,4 +297,56 @@ func strOr(d *py.Object, key string) string {
 		return py.Str(d.Get(key))
 	}
 	return ""
+}
+
+// ---------- telling the app once (casttube's way) ----------
+
+// sidRe and gsessionRe find the link's ids in a bind's answer, as casttube does.
+var (
+	sidRe      = regexp.MustCompile(`"c","(.*?)","`)
+	gsessionRe = regexp.MustCompile(`"S","(.*?)"]`)
+)
+
+// castTubeBind is casttube's bind: the remote it says it is.
+var castTubeBind = urlopen.Form{"device", "REMOTE_CONTROL", "id", "aaaaaaaaaaaaaaaaaaaaaaaaaa", "name", "Python",
+	"mdx-version", "3", "pairing_type", "cast", "app", "android-phone-13.14.55"}
+
+// PlayOnce tells the YouTube app with that lounge screen id to play vid, once, and
+// returns: what pychromecast's YouTube controller (casttube's play_video) did for a Cast
+// device. It binds as casttube does (a new link, as the remote "Python"), then sends
+// setPlaylist; it doesn't wait for the app to say it plays. Each request has a 10 s
+// timeout (casttube had none), and its errors are urllib's words, never the link.
+func PlayOnce(screen, vid string) error {
+	text, err := urlopen.Text(Lounge+"/pairing/get_lounge_token_batch", []byte(urlopen.Form{"screen_ids", screen}.Encode()),
+		map[string]string{"Origin": "https://www.youtube.com/"}, 10*time.Second)
+	if err != nil {
+		return err
+	}
+	v, err := py.Load([]byte(text))
+	if err != nil {
+		return err
+	}
+	screens, _ := py.AsObject(v).Get("screens").([]any)
+	if len(screens) == 0 {
+		return KeyError("screens")
+	}
+	tok, ok := py.AsObject(screens[0]).Get("loungeToken").(string)
+	if !ok {
+		return KeyError("loungeToken")
+	}
+	headers := map[string]string{"Origin": "https://www.youtube.com/", "X-YouTube-LoungeId-Token": tok}
+	q := urlopen.Form{"RID", "0", "VER", "8", "CVER", "1"}
+	raw, err := urlopen.Text(Lounge+"/bc/bind?"+q.Encode(), []byte(castTubeBind.Encode()), headers, 10*time.Second)
+	if err != nil {
+		return err
+	}
+	sid, gs := sidRe.FindStringSubmatch(raw), gsessionRe.FindStringSubmatch(raw)
+	if sid == nil || gs == nil {
+		return errors.New("'NoneType' object has no attribute 'group'") // casttube's, as it was
+	}
+	q = urlopen.Form{"SID", sid[1], "gsessionid", gs[1], "RID", "1", "VER", "8", "CVER", "1"}
+	form := urlopen.Form{"req0__sc", "setPlaylist", "req0_currentTime", "0", "req0_currentIndex", "-1",
+		"req0_audioOnly", "false", "req0_videoId", vid, "count", "1"}
+	_, err = urlopen.Text(Lounge+"/bc/bind?"+q.Encode(), []byte(form.Encode()), headers, 10*time.Second)
+	return err
 }

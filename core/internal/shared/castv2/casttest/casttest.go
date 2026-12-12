@@ -132,6 +132,17 @@ func (d *Device) Ping() {
 	}
 }
 
+// Raw writes data as it is to every sender connected: a frame of the test's own making.
+func (d *Device) Raw(data []byte) {
+	d.Mu.Lock()
+	defer d.Mu.Unlock()
+	for _, c := range d.conns {
+		c.mu.Lock()
+		c.Write(data)
+		c.mu.Unlock()
+	}
+}
+
 // Types are the types of the messages received in namespace ns, in order (heartbeats
 // included).
 func (d *Device) Types(ns string) []string {

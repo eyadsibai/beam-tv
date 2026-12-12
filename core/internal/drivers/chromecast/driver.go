@@ -228,12 +228,9 @@ func (s *session) SetInput(ctx context.Context, input device.Input) error {
 	return device.Unsupported("switch inputs")
 }
 
-// loungeWait is how long PlayYouTube waits for the app to say the video plays.
-var loungeWait = 20 * time.Second
-
 // PlayYouTube plays a YouTube video (a link, or its id) in the device's YouTube app: it
 // starts the app if it isn't on, asks it for its lounge screen id (MDX), and has YouTube's
-// lounge tell that screen what to play, as a phone's cast button does. It prints nothing,
+// lounge tell that screen what to play, once, as pychromecast (casttube) did. It prints nothing,
 // as chromecast.py didn't. A link's start time (?t=) isn't used yet, as it wasn't.
 func (d *Driver) PlayYouTube(ctx context.Context, link string, say func(string)) error {
 	vid, err := youtube.ParseID(link)
@@ -259,8 +256,8 @@ func (d *Driver) PlayYouTube(ctx context.Context, link string, say func(string))
 		}
 		return didnt(why("get screen id", err), err)
 	}
-	// Told once, as pychromecast did, it's done; told again while it doesn't say it plays
-	if _, err := youtube.PlayOn(screen, "Beam", vid, 0, time.Now().Add(loungeWait), func() {}); err != nil {
+	// Told once, as pychromecast did: it doesn't wait for the app to say it plays
+	if err := youtube.PlayOnce(screen, vid); err != nil {
 		return didnt(err.Error(), err)
 	}
 	return nil

@@ -280,3 +280,40 @@ func closedPort(t *testing.T) int {
 	ln.Close()
 	return port
 }
+
+// A whole frame whose message doesn't decode is skipped: the connection goes on.
+func TestABadMessageIsSkipped(t *testing.T) {
+	d := device(t)
+	c := dial(t)
+	d.Raw([]byte{0, 0, 0, 2, 0x0b, 0x00})       // a field of a wire type there's none of
+	d.Raw([]byte{0, 0, 0, 3, 0x08, 0x00, 0x12}) // cut short inside the frame
+	st, err := c.GetStatus(context.Background())
+	if err != nil || st.Level != 0.3 {
+		t.Fatalf("after bad messages: %+v %v", st, err)
+	}
+	select {
+	case <-c.Done():
+		t.Fatalf("closed: %v", c.Err())
+	default:
+	}
+	// a frame past the limit still ends it
+	d.Raw([]byte{0, 1, 0, 1})
+	select {
+	case <-c.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("a frame past the limit didn't end the connection")
+	}
+}
+
+// An app on the device without its transport yet isn't launched: Launch asks for it.
+func TestLaunchWithoutTransport(t *testing.T) {
+	d := device(t)
+	d.Mu.Lock()
+	d.App, d.Transport = castv2.YouTubeApp, ""
+	d.Mu.Unlock()
+	c := dial(t)
+	st, err := c.Launch(context.Background(), castv2.YouTubeApp)
+	if err != nil || st.TransportID == "" || !slices.Contains(d.Types("receiver"), "LAUNCH") {
+		t.Errorf("Launch: %+v %v, sent %v", st, err, d.Types("receiver"))
+	}
+}

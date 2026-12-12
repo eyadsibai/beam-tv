@@ -254,8 +254,8 @@ func TestCant(t *testing.T) {
 	}
 }
 
-// fakeLounge is YouTube's lounge, taking setPlaylist and saying the video plays; or, with
-// down, failing every request.
+// fakeLounge is YouTube's lounge as casttube used it: a token, a bind (RID 0), then
+// setPlaylist (RID 1); or, with down, failing every request. It notes what it was told.
 func fakeLounge(t *testing.T, down bool) *[]string {
 	var mu sync.Mutex
 	var told []string
@@ -263,21 +263,23 @@ func fakeLounge(t *testing.T, down bool) *[]string {
 		r.ParseForm()
 		mu.Lock()
 		defer mu.Unlock()
+		q := r.URL.Query()
 		switch {
 		case down:
 			http.Error(w, "no", http.StatusServiceUnavailable)
 		case r.URL.Path == "/pairing/get_lounge_token_batch":
 			told = append(told, "screen "+r.PostForm.Get("screen_ids"))
 			w.Write([]byte(`{"screens": [{"loungeToken": "tok"}]}`))
-		case r.URL.Query().Get("RID") == "1":
-			if r.URL.Query().Get("name") != "Beam" {
-				t.Errorf("bound as %q", r.URL.Query().Get("name"))
-			}
-			w.Write([]byte("40\n[[0,[\"c\",\"SID1\"]],\n[1,[\"S\",\"GS1\"]]]\n"))
-		case r.URL.Query().Get("RID") == "rpc":
-			w.Write([]byte("60\n[[2,[\"nowPlaying\",{\"videoId\":\"dQw4w9WgXcQ\",\"state\":\"1\"}]]]\n"))
+		case r.Header.Get("X-YouTube-LoungeId-Token") != "tok":
+			http.Error(w, "no token", http.StatusUnauthorized)
+		case q.Get("RID") == "0":
+			told = append(told, "bind "+r.PostForm.Get("name")+" "+r.PostForm.Get("app"))
+			w.Write([]byte("40\n[[0,[\"c\",\"SID1\",\"\",8]],\n[1,[\"S\",\"GS1\"]]]\n"))
+		case q.Get("RID") == "1" && q.Get("SID") == "SID1" && q.Get("gsessionid") == "GS1":
+			told = append(told, r.PostForm.Get("req0__sc")+" "+r.PostForm.Get("req0_videoId")+" "+
+				r.PostForm.Get("req0_currentIndex"))
 		default:
-			told = append(told, "play "+r.PostForm.Get("req0_videoId"))
+			told = append(told, "unexpected "+r.URL.RawQuery)
 		}
 	}))
 	t.Cleanup(srv.Close)
@@ -293,7 +295,8 @@ func TestYouTube(t *testing.T) {
 	if err := drv.PlayYouTube(context.Background(), "https://youtu.be/dQw4w9WgXcQ?t=42", nil); err != nil {
 		t.Fatal(err)
 	}
-	if d.App != castv2.YouTubeApp || !slices.Equal(*told, []string{"screen test-screen-1", "play dQw4w9WgXcQ"}) {
+	if d.App != castv2.YouTubeApp || !slices.Equal(*told, []string{"screen test-screen-1",
+		"bind Python android-phone-13.14.55", "setPlaylist dQw4w9WgXcQ -1"}) {
 		t.Errorf("app %s, told %q", d.App, *told)
 	}
 	if got := d.Types("urn:x-cast:com.google.youtube.mdx"); !slices.Equal(got, []string{"getMdxSessionStatus"}) {

@@ -271,14 +271,16 @@ func requestID(p Payload) int {
 func (c *Conn) read() {
 	for {
 		m, err := ReadFrame(c.tls)
-		if err != nil {
+		if err != nil && !errors.Is(err, errMessage) {
 			c.shut(err)
 			return
 		}
 		c.mu.Lock()
 		c.lastHeard = time.Now()
 		c.mu.Unlock()
-		c.handle(m)
+		if err == nil { // a whole frame with a message that doesn't decode is skipped
+			c.handle(m)
+		}
 	}
 }
 

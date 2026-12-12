@@ -406,7 +406,13 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	c := &command{beam: b, drv: drv, tv: tvName, kind: kind}
 	if v.wrapper != "" && toWrapper(o) {
-		// The bash beam's function for this kind said what it didn't pass on to the tool
+		// The bash beam's function for this kind wanted an address first, then said what it
+		// didn't pass on to the tool
+		if drv.Info().Host == "" {
+			fmt.Fprintf(c.stderr, "beam: set BEAM_TV_HOST=<ip> in %s (or run: beam setup)\n",
+				filepath.Join(config.ConfigDir(), "config"))
+			return 1
+		}
 		verb := words[0]
 		if verb == "tv" {
 			verb = words[1]
