@@ -19,7 +19,7 @@ func sandbox(t *testing.T) string {
 	home := t.TempDir()
 	for k, v := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, "config"),
 		"XDG_STATE_HOME": filepath.Join(home, "state"), "BEAM_TV": "", "LGTV_HOST": "", "BEAM_DEBUG": "",
-		"BEAM_TV_KIND": "", "BEAM_LOG_DEBUG": ""} {
+		"BEAM_TV_KIND": "", "BEAM_LOG_DEBUG": "", "BEAM_LOG_MAX": ""} {
 		t.Setenv(k, v)
 	}
 	return home
@@ -110,6 +110,13 @@ func TestLastLine(t *testing.T) {
 	if l.Last() != "unfinished" {
 		t.Errorf("Last() = %q", l.Last())
 	}
+	// An unfinished line that starts with more blanks than are kept: its words still count
+	l = &LastLine{W: &sink}
+	l.Write([]byte("beam: earlier\n" + strings.Repeat(" ", 5000)))
+	l.Write([]byte("beam: later"))
+	if l.Last() != "beam: later" {
+		t.Errorf("Last() = %q", l.Last())
+	}
 }
 
 func TestDebugAddsTheKind(t *testing.T) {
@@ -140,13 +147,27 @@ func TestConcurrentWriters(t *testing.T) {
 		<-done
 	}
 	lines := strings.Split(strings.TrimSuffix(read(t, filepath.Join(home, "state", "beam", "beam.log")), "\n"), "\n")
-	whole := regexp.MustCompile(`^\S+ test INFO \[\d+\] \d{3} (g{300}|h{300}|i{300}|j{300}|k{300}|l{300}|m{300}|n{300})$`)
+	whole := regexp.MustCompile(`^\S+ test INFO \[\d+\] (\d{3}) (g{300}|h{300}|i{300}|j{300}|k{300}|l{300}|m{300}|n{300})$`)
 	if len(lines) != 1600 {
 		t.Fatalf("%d lines", len(lines))
 	}
+	seen := map[string]bool{} // each writer's each record, once: none lost, none twice
 	for _, l := range lines {
-		if !whole.MatchString(l) {
+		m := whole.FindStringSubmatch(l)
+		if m == nil {
 			t.Fatalf("a mixed line: %q", l)
+		}
+		key := m[2][:1] + m[1]
+		if seen[key] {
+			t.Fatalf("record %s twice", key)
+		}
+		seen[key] = true
+	}
+	for w := 0; w < 8; w++ {
+		for i := 0; i < 200; i++ {
+			if key := fmt.Sprintf("%c%03d", 'g'+w, i); !seen[key] {
+				t.Fatalf("record %s missing", key)
+			}
 		}
 	}
 }

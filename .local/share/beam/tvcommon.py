@@ -1221,8 +1221,8 @@ def send_wol(mac, host=""):
     if os.environ.get("BEAM_TEST_NO_WOL") == "1":
         return
     targets = {"255.255.255.255"}
-    if host and host.count(".") == 3:
-        targets.add(host.rsplit(".", 1)[0] + ".255")
+    with contextlib.suppress(ValueError):   # an IPv4 address; a host name has no /24 to derive
+        targets.add(str(ipaddress.IPv4Network(f"{ipaddress.IPv4Address(host)}/24", strict=False).broadcast_address))
     targets = {t for t in targets if lan_allowed(t)}
     if not targets:
         raise WolSuppressed(WOL_SUPPRESSED)
@@ -2051,6 +2051,14 @@ def _bundle_message(component, message):
     return m.group(1) + redact(message[m.end():]) if m else redact(message)
 
 
+def _bare_host(h):
+    """A configured address without its port: "receiver:8080" -> "receiver", "[::1]:80" -> "::1"."""
+    h = h.strip()
+    if h.startswith("["):
+        return h[1:].split("]", 1)[0]
+    return h.split(":", 1)[0] if h.count(":") == 1 else h
+
+
 def log_bundle(out=None, keep_ips=False):
     """The log for a bug report: both files, each message redacted again, the home folder as ~,
     your user name, IP addresses (IPv4 too unless `keep_ips`), host names and the names of your
@@ -2059,13 +2067,20 @@ def log_bundle(out=None, keep_ips=False):
     for p in (log_path().with_name("beam.log.1"), log_path()):
         with contextlib.suppress(OSError):
             text += p.read_text(encoding="utf-8", errors="replace")
-    names = {}
+    names, hosts = {}, {}
     with contextlib.suppress(Exception):
         s = settings(migrate_first=False)
         for i, t in enumerate(tvs(s).values(), 1):
             names[t["name"]] = f"tv{i}"
         for i, n in enumerate(all_speakers(s), 1):
             names.setdefault(n, f"speaker{i}")
+        # Configured addresses that aren't IPs: a one-word host name ("receiver") has no
+        # domain for _HOST_RE to know it by. An IPv4 one is left to --keep-ips; localhost
+        # says nothing about you.
+        for t in (*tvs(s).values(), *all_speakers(s).values()):
+            h = _bare_host(t.get("host") or "")
+            if h and not _IPV4_RE.fullmatch(h) and ":" not in h and h.lower() != "localhost":
+                hosts.setdefault(h.lower(), f"tvhost{len(hosts) + 1}")
     aliases = {}
 
     def alias(kind):
@@ -2093,6 +2108,8 @@ def log_bundle(out=None, keep_ips=False):
         line = _HOST_RE.sub(alias("host"), line)
         for name, a in sorted(names.items(), key=lambda kv: -len(kv[0])):
             line = re.sub(rf"(?<![\w-]){re.escape(name)}(?![\w-])", a, line)
+        for name, a in sorted(hosts.items(), key=lambda kv: -len(kv[0])):   # a host name in any case
+            line = re.sub(rf"(?<![\w-]){re.escape(name)}(?![\w-])", a, line, flags=re.IGNORECASE)
         out_lines.append(line)
     import platform
     head = (f"# Beam log bundle, {_stamp()}\n# {platform.system()} {platform.release()}, "
@@ -2105,6 +2122,10 @@ def log_bundle(out=None, keep_ips=False):
         raise ValueError(f"{out} is a folder; give a file name")
     if not out.parent.is_dir():
         raise ValueError(f"no folder {out.parent} to write the bundle in")
+    for own in (log_path(), log_path().with_name("beam.log.1")):   # O_TRUNC would empty it
+        with contextlib.suppress(OSError):
+            if os.path.samefile(out, own):
+                raise ValueError(f"{out} is Beam's own log; give another file for the bundle")
     try:
         fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         os.fchmod(fd, 0o600)   # one already there keeps its mode otherwise
@@ -2353,6 +2374,7 @@ def _main(argv):
                 print_youtube_search(stdin_line())
             except RuntimeError as e:
                 print(f"beam: {e}", file=sys.stderr)
+                log_error("beam", "YouTube search failed")   # a fixed reason: the error may quote the search
                 return 1
         else:
             print(__doc__.split("Run as a script, ", 1)[1].split("\n", 1)[1].rstrip(), file=sys.stderr)

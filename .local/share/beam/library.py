@@ -138,7 +138,7 @@ def forget_positions(name):
     data = tvcommon.read_json(path, {})
     keep = {k: v for k, v in data.items() if not k.startswith(f"{SRC_PREFIX}{name}:")}
     if keep != data:
-        tvcommon.write_json(path, keep)
+        tvcommon.write_private(path, json.dumps(keep))   # as cast writes it: 0600, links may hold tokens
 
 
 def pick(want=None):
@@ -1018,6 +1018,8 @@ def main(argv):
             raise LibraryError(f"unknown command {cmd!r} (beam library --help)")
     except (LibraryError, tvcommon.ReadOnlyConfig) as e:
         print(f"beam: {e}", file=sys.stderr)
+        # log_message when the message names an item; either way redacted
+        tvcommon.log_error("library", getattr(e, "log_message", None) or str(e))
         return 1
     return 0
 

@@ -81,7 +81,8 @@ func Dial(ctx context.Context, rawURL string) (*Conn, error) {
 		return nil, err
 	}
 	conn := raw
-	stop := context.AfterFunc(ctx, func() { raw.SetDeadline(time.Unix(1, 0)) })
+	expired := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() { raw.SetDeadline(time.Unix(1, 0)); close(expired) })
 	defer stop()
 	fail := func(err error) (*Conn, error) {
 		raw.Close()
@@ -136,6 +137,9 @@ func Dial(ctx context.Context, rawURL string) (*Conn, error) {
 	sum := sha1.Sum([]byte(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
 	if accept != base64.StdEncoding.EncodeToString(sum[:]) {
 		return fail(errors.New("invalid Sec-WebSocket-Accept header"))
+	}
+	if !stop() { // ctx ended meanwhile: its deadline lands first, so the one cleared here stays clear
+		<-expired
 	}
 	conn.SetDeadline(time.Time{})
 	return &Conn{conn: conn, br: br}, nil
