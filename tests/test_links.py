@@ -25,7 +25,8 @@ import tvcommon  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 CASES = json.loads((ROOT / "tests" / "link_cases.json").read_text(encoding="utf-8"))
-SERVICE = ROOT / ".config" / "omarchy" / "plugins" / "eyad.beam" / "Service.qml"
+# The remote app's Service (apps/linux): the remote and the caster ask it
+SERVICE = ROOT / "apps" / "linux" / "Service.qml"
 WEB = ROOT / ".local" / "share" / "beam" / "web.html"
 BEGIN, END = "// ---- pasted links: tvcommon", "// ---- pasted links: end ----"
 
@@ -131,14 +132,14 @@ class JavaScriptRules(unittest.TestCase):
 
 
 class OneCopyOfTheJavaScript(unittest.TestCase):
-    def test_the_plugin_and_beam_web_share_it(self):
+    def test_the_linux_app_and_beam_web_share_it(self):
         self.assertEqual(block(SERVICE), block(WEB))
 
     def test_the_windows_ask_the_service(self):
-        plugin = SERVICE.parent
+        app = SERVICE.parent
         for name in ("RemoteWindow.qml", "CastWindow.qml"):
             with self.subTest(name):
-                qml = (plugin / name).read_text(encoding="utf-8")
+                qml = (app / name).read_text(encoding="utf-8")
                 self.assertIn("svc.linkKind(", qml)
                 self.assertNotIn("youtu\\.be", qml)   # no rules of its own
 

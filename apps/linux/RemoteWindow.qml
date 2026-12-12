@@ -3,17 +3,15 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
-import qs.Commons
-import qs.Commons as Commons
-import qs.Ui
+import qs.Beam
 
 // The living-room remote: TV power, speaker volume, scenes, then two tabs. Remote
 // is a touchpad for the TV's pointer, remote buttons, a text box that types
 // into the TV's keyboard, and a playbar while YouTube plays. Cast is what's
 // being cast and the video library.
 //
-// A floating window (Hyprland's rule puts it bottom-right and pins it): move it
-// with Super+drag or by dragging its header; Super+W closes it.
+// A window of Beam's remote app (shell.qml): move it by dragging its header (or with
+// Super+drag on Hyprland); Esc, or the desktop's close, closes it.
 //
 // It holds one `beam tv pipe` connection open while shown, so pointer moves
 // don't start a process each.
@@ -25,19 +23,19 @@ FloatingWindow {
   implicitHeight: 780
   minimumSize: Qt.size(400, 680)
 
-  required property var svc       // the panel's Service: TV and speaker state, casting
+  required property var svc       // the app's Service: TV and speaker state, casting
 
-  Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+  Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
   signal closeRequested()
   signal openCasterRequested()
 
-  // Super+W (or any close by the compositor) hides the window; let Panel unload it.
+  // Super+W (or any close by the compositor) hides the window; let the app unload it.
   onVisibleChanged: if (!visible) { padOn = false; closeYouTube(); closeRequested() }
 
-  readonly property color foreground: Commons.Color.foreground
-  readonly property color background: Commons.Color.background
-  readonly property color accent: Commons.Color.accent
-  readonly property color urgent: Commons.Color.urgent
+  readonly property color foreground: Style.foreground
+  readonly property color background: Style.background
+  readonly property color accent: Style.accent
+  readonly property color urgent: Style.urgent
   readonly property color dim: Qt.darker(foreground, 1.55)
   readonly property color faint: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.12)
   readonly property string fontFamily: Style.font.family
@@ -94,7 +92,7 @@ FloatingWindow {
 
   // Pointer moves are summed and flushed every 30 ms. Slow drags move the
   // pointer about 1:1 for small targets; fast flicks cross the screen. The
-  // speed ([ and ]) scales both; Panel keeps it between openings.
+  // speed ([ and ]) scales both; the app keeps it between openings.
   property real pendingX: 0
   property real pendingY: 0
   readonly property var speeds: [0.6, 1, 1.5, 2.2, 3]
@@ -296,11 +294,11 @@ FloatingWindow {
   }
   function formatViews(n) {
     if (!n) return ""
-    function compact(x) { var r = Math.round(x * 10) / 10; return Commons.I18n.formatNumber(r, r % 1 ? 1 : 0) }
+    function compact(x) { var r = Math.round(x * 10) / 10; return I18n.formatNumber(r, r % 1 ? 1 : 0) }
     if (n >= 1e9) return strings.t("remote.yt.viewsBillions").arg(compact(n / 1e9))
     if (n >= 1e6) return strings.t("remote.yt.viewsMillions").arg(compact(n / 1e6))
-    if (n >= 1e3) return strings.t("remote.yt.viewsThousands").arg(Commons.I18n.formatNumber(Math.round(n / 1e3)))
-    return strings.tn("remote.yt.views", n).arg(Commons.I18n.formatNumber(n))
+    if (n >= 1e3) return strings.t("remote.yt.viewsThousands").arg(I18n.formatNumber(Math.round(n / 1e3)))
+    return strings.tn("remote.yt.views", n).arg(I18n.formatNumber(n))
   }
 
   // Videos matching the cast search, newest first. Every word must appear in the name or folder.
@@ -576,7 +574,7 @@ FloatingWindow {
         // Right-to-left languages mirror the card; the D-pad, touchpad, playback
         // buttons and seek bars below opt out, since they stand for the TV's own
         // directions.
-        LayoutMirroring.enabled: Commons.I18n.rightToLeft
+        LayoutMirroring.enabled: I18n.rightToLeft
         LayoutMirroring.childrenInherit: true
 
         // ---- header: drag it to move the remote ----
@@ -668,7 +666,7 @@ FloatingWindow {
               busy: win.waking || (win.svc.busy && win.svc.actionKind === "power")
               foreground: win.foreground
               onToggled: win.togglePower()
-              PanelToolTip {
+              Tip {
                 visible: powerSwitch.containsMouse
                 text: win.tvUp ? strings.t("remote.powerOff") : strings.t("remote.powerOn")
                 fontFamily: win.fontFamily
@@ -697,7 +695,7 @@ FloatingWindow {
           spacing: Style.space(10)
           enabled: win.svc.volumeReachable
           opacity: enabled ? 1.0 : 0.5
-          PanelActionButton {
+          IconButton {
             iconText: win.volumeGlyph
             tooltipText: win.svc.hasSonos ? strings.t(win.svc.muted ? "remote.speakerUnmute" : "remote.speakerMute").arg(win.svc.speakerBrand) : strings.t(win.svc.muted ? "remote.tvUnmute" : "remote.tvMute")
             foreground: win.foreground
@@ -705,7 +703,7 @@ FloatingWindow {
             Layout.alignment: Qt.AlignVCenter
             onClicked: win.svc.toggleMute()
           }
-          PanelSlider {
+          LevelSlider {
             visible: win.svc.volumeLevel
             Layout.fillWidth: true
             minimum: 0
@@ -721,7 +719,7 @@ FloatingWindow {
           Item { visible: !win.svc.volumeLevel; Layout.fillWidth: true }
           Text {
             textFormat: Text.PlainText
-            text: win.svc.volumeReachable && win.svc.volumeLevel ? Commons.I18n.formatNumber(win.svc.volume) : "—"
+            text: win.svc.volumeReachable && win.svc.volumeLevel ? I18n.formatNumber(win.svc.volume) : "—"
             color: win.foreground
             font.family: win.fontFamily
             font.pixelSize: Style.font.bodySmall
@@ -904,7 +902,7 @@ FloatingWindow {
               : win.typingToGrid && win.gridError !== "" ? "󰀦  " + win.gridError
               : win.typingToGrid && win.gridLeft > 0
                 ? "󰔟  " + strings.t(typeBox.activeFocus ? "remote.hint.gridLeftFocused" : "remote.hint.gridLeft")
-                    .arg(Commons.I18n.formatNumber(win.gridLeft))
+                    .arg(I18n.formatNumber(win.gridLeft))
               : win.typingToGrid && typeBox.activeFocus ? "󰌌  " + strings.t("remote.hint.gridTyping").arg(win.tvGrid)
               : win.typingToGrid ? "󰑔  " + strings.t(win.backspaceDeletes ? "remote.hint.keysBackspace" : "remote.hint.keys")
               : strings.t(win.searchesOnTv ? "remote.hint.defaultLg" : "remote.hint.default")
@@ -1105,7 +1103,7 @@ FloatingWindow {
               anchors.top: parent.top
               anchors.margins: Style.space(10)
               textFormat: Text.PlainText
-              text: strings.t("remote.pad.speedShort").arg(Commons.I18n.formatNumber(win.speed, win.speed % 1 ? 1 : 0))
+              text: strings.t("remote.pad.speedShort").arg(I18n.formatNumber(win.speed, win.speed % 1 ? 1 : 0))
               color: win.speed !== 1 ? win.accent : win.dim
               opacity: win.speed !== 1 || win.padOn ? 1 : 0.6
               font.family: win.fontFamily
@@ -1318,7 +1316,7 @@ FloatingWindow {
                 font.family: win.fontFamily
                 font.pixelSize: Style.font.caption
               }
-              PanelSlider {
+              LevelSlider {
                 Layout.fillWidth: true
                 minimum: 0
                 maximum: Math.max(1, win.playDuration)
@@ -1412,7 +1410,7 @@ FloatingWindow {
                       : strings.t("remote.cast.playing")]
                     if (s.queueLength > 1)
                       parts.push(strings.t("remote.cast.position")
-                        .arg(Commons.I18n.formatNumber(s.cs.index + 1)).arg(Commons.I18n.formatNumber(s.queueLength)))
+                        .arg(I18n.formatNumber(s.cs.index + 1)).arg(I18n.formatNumber(s.queueLength)))
                     if (s.castSubtitles) parts.push(strings.t("remote.cast.subtitles"))
                     return parts.join(" · ")
                   }
@@ -1422,7 +1420,7 @@ FloatingWindow {
                   elide: Text.ElideRight
                 }
               }
-              PanelActionButton {
+              IconButton {
                 visible: win.svc.casting
                 iconText: win.svc.castState === "playing" ? "󰏤" : "󰐊"
                 tooltipText: win.svc.castState === "playing" ? strings.t("remote.cast.pause") : strings.t("remote.cast.play")
@@ -1430,7 +1428,7 @@ FloatingWindow {
                 fontFamily: win.fontFamily
                 onClicked: win.svc.toggleCast()
               }
-              PanelActionButton {
+              IconButton {
                 visible: win.svc.casting && win.svc.hasNext
                 iconText: "󰒭"
                 tooltipText: strings.t("remote.cast.next")
@@ -1438,7 +1436,7 @@ FloatingWindow {
                 fontFamily: win.fontFamily
                 onClicked: win.svc.nextCast()
               }
-              PanelActionButton {
+              IconButton {
                 visible: win.svc.casting
                 iconText: "󰓛"
                 tooltipText: strings.t("remote.cast.stop")
@@ -1460,7 +1458,7 @@ FloatingWindow {
                 font.family: win.fontFamily
                 font.pixelSize: Style.font.caption
               }
-              PanelSlider {
+              LevelSlider {
                 Layout.fillWidth: true
                 minimum: 0
                 maximum: Math.max(1, win.svc.castDuration)
@@ -1485,7 +1483,7 @@ FloatingWindow {
             foreground: win.foreground
             font.family: win.fontFamily
             placeholderText: (win.svc.videos || []).length > 0
-              ? strings.tn("remote.cast.search", win.svc.videos.length).arg(Commons.I18n.formatNumber(win.svc.videos.length))
+              ? strings.tn("remote.cast.search", win.svc.videos.length).arg(I18n.formatNumber(win.svc.videos.length))
               : strings.t("remote.cast.noVideos")
             Keys.onPressed: function(event) {
               if (event.key === Qt.Key_Escape) {
@@ -1617,7 +1615,7 @@ FloatingWindow {
           anchors.fill: parent
           anchors.margins: Style.space(18)
           spacing: Style.space(14)
-          LayoutMirroring.enabled: Commons.I18n.rightToLeft
+          LayoutMirroring.enabled: I18n.rightToLeft
           LayoutMirroring.childrenInherit: true
 
           RowLayout {
@@ -1815,7 +1813,7 @@ FloatingWindow {
       cursorShape: Qt.PointingHandCursor
       onClicked: rk.clicked()
     }
-    PanelToolTip {
+    Tip {
       visible: rkMouse.containsMouse && rk.tip !== ""
       text: rk.tip
       fontFamily: win.fontFamily

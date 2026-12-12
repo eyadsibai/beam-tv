@@ -407,7 +407,7 @@ class SpeakerJourneys:
                      'runVolume([muted ? "mute" : "unmute"])'):
             self.assertIn(line, qml, "Service.qml no longer reads the volume as bar_view() does: update both")
         self.assertIn('command: ["beam", "status", "--json"]', qml.replace("'", '"'))
-        remote = (PLUGIN / "RemoteWindow.qml").read_text()
+        remote = (e2e.ROOT / "apps" / "linux" / "RemoteWindow.qml").read_text()
         self.assertIn("win.svc.volume", remote)   # the remote shows the bar's (the Service's) volume
 
         spk = self.spk()

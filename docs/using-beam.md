@@ -177,7 +177,7 @@ What to expect:
 
 ### The touchpad on an Android TV
 
-Android TV has no pointer, so in the Remote window (on Omarchy and the Mac) the touchpad moves the focus instead: swipe for arrow keys, click for OK, right-click for Back, and scroll a row at a time. The speed (`[` and `]`) sets how far a swipe goes for each arrow. It needs nothing extra.
+Android TV has no pointer, so in the Remote window (on Linux and the Mac) the touchpad moves the focus instead: swipe for arrow keys, click for OK, right-click for Back, and scroll a row at a time. The speed (`[` and `]`) sets how far a swipe goes for each arrow. It needs nothing extra.
 
 ### Closing an app (LG)
 
@@ -248,9 +248,9 @@ beam cast --library jellyfin:5c0e…  # play one (the id from the first column)
 beam cast --folder --library jellyfin:5c0e…   # an episode, then the rest of its season
 ```
 
-`--json` gives each item's `id`, `src` (what `beam cast` and `cast play` take: `library:<name>:<id>`), `title`, `year`, `show`, `season`, `episode`, `duration`, `position` (where you stopped), `subtitles`, `thumb` (a thumbnail Beam saved in `~/.cache/beam/thumbs`), `added` (when it was added to the server, in Unix seconds) and `stream` (the server's direct-play address, without the token). A query that starts with `-` goes after `--`: `beam library search -- -30-`. With `--stdin`, the query is the first line of stdin instead, kept out of the process list (the Omarchy caster and the Mac app search that way).
+`--json` gives each item's `id`, `src` (what `beam cast` and `cast play` take: `library:<name>:<id>`), `title`, `year`, `show`, `season`, `episode`, `duration`, `position` (where you stopped), `subtitles`, `thumb` (a thumbnail Beam saved in `~/.cache/beam/thumbs`), `added` (when it was added to the server, in Unix seconds) and `stream` (the server's direct-play address, without the token). A query that starts with `-` goes after `--`: `beam library search -- -30-`. With `--stdin`, the query is the first line of stdin instead, kept out of the process list (the Linux caster and the Mac app search that way).
 
-When the TV can play the file as it is, it fetches it from the server itself, so seeking is as quick as with a file of your own; anything else, and anything from an `https://` server (TVs' players rarely speak HTTPS) or one added as `localhost`, streams through Beam and is converted as for a link. External subtitles come along. Playing an item again resumes where you stopped in Beam, or else where the server says you stopped (Beam doesn't report your position back to the server). In the Cast window on Omarchy and the Mac, the switch above the search box picks *This computer* or a library (`l` on Omarchy), and the search goes to the server. If the caster was running when you updated Beam to a version with libraries, run `beam cast quit` once, so the new one takes over.
+When the TV can play the file as it is, it fetches it from the server itself, so seeking is as quick as with a file of your own; anything else, and anything from an `https://` server (TVs' players rarely speak HTTPS) or one added as `localhost`, streams through Beam and is converted as for a link. External subtitles come along. Playing an item again resumes where you stopped in Beam, or else where the server says you stopped (Beam doesn't report your position back to the server). In the Cast window on Linux and the Mac, the switch above the search box picks *This computer* or a library (`l` on Linux), and the search goes to the server. If the caster was running when you updated Beam to a version with libraries, run `beam cast quit` once, so the new one takes over.
 
 ### From your phone
 
@@ -351,7 +351,7 @@ claude mcp add beam -- beam mcp
 | Phones | `beam web` serves a remote page to phones and tablets on your Wi-Fi ([more](#from-your-phone)) |
 | Browsers | The Send to TV extension and bookmarklet send the page you're on to the TV through `beam web` ([more](#from-the-browser)) |
 | AI agents | Ask Claude Code or another agent to do any of this; [the skill](#from-an-ai-agent) teaches it the commands, and `beam mcp` serves them to MCP apps such as Claude Desktop and Cursor |
-| Windows | The [Omarchy bar widget](omarchy-and-mac.md#on-the-omarchy-bar) with a floating remote and caster, in English and Arabic, and the [Mac menu-bar app](omarchy-and-mac.md#on-a-mac-the-menu-bar-app) |
+| Windows | The [remote and caster windows on Linux](omarchy-and-mac.md#the-remote-and-the-caster-on-linux) (`beam remote --window`, with Quickshell) and the [Omarchy bar widget](omarchy-and-mac.md#on-the-omarchy-bar) that opens them, in English and Arabic, and the [Mac menu-bar app](omarchy-and-mac.md#on-a-mac-the-menu-bar-app) |
 
 <details>
 <summary>Every <code>beam</code> command, as <code>beam --help</code> prints them</summary>
@@ -410,7 +410,9 @@ beam cast <file|url> --to A,B | --all
                             pause, seek, stop then go to all of them, and resync lines them up
 beam seek <secs|H:MM:SS>    jump to a point in what's being cast
 beam videos                 recent videos to cast, as JSON (for the bar widget)
-beam gui                    open the caster window (library, queue, links)
+beam cast --window          the caster window: library, queue, links (Linux, with
+                            Quickshell)
+beam gui                    the caster window too
 beam library add <jellyfin|plex> <url>
                             set up a Jellyfin or Plex server to cast from (signs in once)
 beam library search <query> [--json]

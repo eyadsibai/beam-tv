@@ -4,6 +4,7 @@ post_install() {
 ==> Omarchy bar remote:      omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable
                              (or copy it: cp -r /usr/share/beam-tv/omarchy-plugin ~/.config/omarchy/plugins/eyad.beam)
 ==> Omarchy menu TV entries: beam menu install
+==> Remote and caster windows: beam remote --window, beam cast --window (needs quickshell)
 ==> Media keys without Omarchy: systemctl --user enable --now beam-mpris.service
 ==> Example settings/scenes: /usr/share/beam-tv/examples
 ==> Skill for AI agents:     mkdir -p ~/.claude/skills && cp -r /usr/share/beam-tv/skills/beam ~/.claude/skills/

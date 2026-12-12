@@ -223,10 +223,14 @@ _beam() {
       elif [[ ${COMP_WORDS[i+1]} == search && $_beam_cur == -* ]]; then
         _beam_reply "--on-tv --stdin"
       fi ;;
+    remote) # beam remote, or beam remote --window [--toggle | --check] (Linux, with Quickshell)
+      if ((n == 1)); then _beam_reply "--window"; elif ((n == 2)) && [[ ${COMP_WORDS[i+1]} == --window ]]; then _beam_reply "--toggle --check"; fi ;;
     cast) # beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
-      if ((n == 1)); then
+      if ((n == 2)) && [[ ${COMP_WORDS[i+1]} == --window ]]; then
+        _beam_reply "--toggle --check"
+      elif ((n == 1)); then
         if [[ $_beam_cur == -* ]]; then
-          _beam_reply "--transcode --no-subs --folder --library --stdin --to --all"
+          _beam_reply "--transcode --no-subs --folder --library --stdin --to --all --window"
         else
           _beam_reply "$_beam_beam_cast_cmds"
           local f

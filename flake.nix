@@ -129,6 +129,12 @@
             install -Dm644 -t $share/doc README.md LICENSE
 
             ${lib.optionalString stdenvNoCC.hostPlatform.isLinux ''
+              # The remote app: beam remote --window runs its open-window, which runs Quickshell
+              # (qs) from the PATH. Not a dependency here: Quickshell is a whole Qt desktop
+              # toolkit, there already on Omarchy and other Quickshell desktops.
+              mkdir -p $share/apps
+              cp -r apps/linux $share/apps/linux
+              chmod 755 $share/apps/linux/open-window
               # Omarchy bar plugin: per user, copied in by the user
               mkdir -p $share/omarchy-plugin
               cp -r .config/omarchy/plugins/eyad.beam/. $share/omarchy-plugin/
