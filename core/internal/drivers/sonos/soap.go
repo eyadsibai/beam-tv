@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -75,6 +78,8 @@ func transport(seen *firstLine) *http.Transport {
 		},
 		DisableKeepAlives:  true,
 		DisableCompression: true,
+		// http.client's limits: 64 KiB a header line, 100 headers; this is about the same
+		MaxResponseHeaderBytes: 64 << 10,
 	}
 }
 
@@ -139,10 +144,16 @@ func (s *Speaker) call(ctx context.Context, svc service, action string, args []a
 	}
 	req.Header["Content-Type"] = []string{`text/xml; charset="utf-8"`}
 	req.Header["Soapaction"] = []string{fmt.Sprintf(`"%s#%s"`, svc.urn, action)}
+	// urllib words a failure while connecting or sending as "<urlopen error ...>", and one
+	// while waiting for the reply bare: which it was, the trace says
 	var seen firstLine
+	var sent atomic.Bool
+	req = req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		WroteRequest: func(w httptrace.WroteRequestInfo) { sent.Store(w.Err == nil) },
+	}))
 	resp, err := transport(&seen).RoundTrip(req)
 	if err != nil {
-		return "", s.noAnswer(urlopenError(err, &seen), err)
+		return "", s.noAnswer(urlopenError(err, &seen, sent.Load()), err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
@@ -166,21 +177,33 @@ func (s *Speaker) noAnswer(why string, err error) error {
 	return device.Wrap(device.ErrNoAnswer, fmt.Sprintf("no answer from the Sonos at %s (%s)", s.addr, Printable(why)), err)
 }
 
-// urlopenError is how urllib words a request that got no reply: "<urlopen error [Errno
-// 111] Connection refused>", "<urlopen error timed out>". For a reply that isn't HTTP,
-// Python's words (http.client.BadStatusLine) are its first line, as it came.
-func urlopenError(err error, seen *firstLine) string {
+// urlopenError is how urllib words a request that got no reply. A failure while
+// connecting or sending is a URLError: "<urlopen error [Errno 111] Connection refused>",
+// "<urlopen error timed out>". One after the request was sent, while waiting for the
+// reply (sent), is http.client's own, bare: "timed out", "Remote end closed connection
+// without response", "[Errno 104] Connection reset by peer"; for a reply that isn't HTTP
+// (BadStatusLine), the line it sent.
+func urlopenError(err error, seen *firstLine, sent bool) string {
+	why := ""
 	if s, ok := py.OSError(err); ok {
-		return "<urlopen error " + s + ">"
-	}
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		return "<urlopen error Remote end closed connection without response>"
+		why = s
+	} else if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		why = "Remote end closed connection without response"
 	}
 	msg := strings.TrimPrefix(err.Error(), "net/http: HTTP/1.x transport connection broken: ")
-	if line := seen.line(); line != "" && !strings.HasPrefix(line, "HTTP/") {
-		return line
+	line := seen.line()
+	switch {
+	case strings.HasPrefix(msg, "malformed HTTP") && line != "":
+		return line // HTTP/1.1 abc OK too: Python says the line, whatever it starts with
+	case why == "" && line != "" && !strings.HasPrefix(line, "HTTP/"):
+		return line // a reply before the request was read, which Go words its own way
+	case why == "":
+		why = msg
 	}
-	return msg
+	if sent {
+		return why
+	}
+	return "<urlopen error " + why + ">"
 }
 
 // oserror is the OSError text Python gives a reply that breaks off ("timed out").
@@ -278,7 +301,9 @@ func number(xml, tag string) (int, error) {
 }
 
 // digits is s as a number when it's one or more decimal digits of any script; false for
-// anything else, and for a number too long for an int (no Sonos says one).
+// anything else. Python's int() takes more: a number past what an int holds (no speaker
+// says one), and a digit that isn't a decimal one (², which sonos.py's isdigit() let
+// through to int(), and a traceback); both are a reply without the value here.
 func digits(s string) (int, bool) {
 	if s == "" {
 		return 0, false
@@ -286,15 +311,13 @@ func digits(s string) (int, bool) {
 	n := 0
 	for _, r := range s {
 		d := py.DigitValue(r)
-		if d < 0 || n > (maxInt32-d)/10 {
+		if d < 0 || n > (math.MaxInt-d)/10 {
 			return 0, false
 		}
 		n = n*10 + d
 	}
 	return n, true
 }
-
-const maxInt32 = 1<<31 - 1 // UPnP's i4, a volume's type
 
 func noField(tag string) error {
 	return device.Errorf(device.ErrBadReply, "the speaker's reply had no "+tag)

@@ -252,7 +252,9 @@ func (v speakerVoice) level(s string) (int, bool) {
 }
 
 // signedNumber is a step as sonos.py takes it: digits, with + or - before them or not.
-// One past what a UPnP i4 holds (the Adjustment's type) is held to it.
+// It's sent as it is, however large, and the speaker says whether it takes it, as with
+// sonos.py; only a number past what an int holds (19 digits and more), which sonos.py
+// would send too, is refused here, as a usage error.
 func signedNumber(s string) (int, bool) {
 	s = py.Strip(s)
 	if !signedPattern.MatchString(s) {
@@ -262,7 +264,10 @@ func signedNumber(s string) (int, bool) {
 	if s[0] == '+' || s[0] == '-' {
 		s = s[1:]
 	}
-	n, _ := saturated(s, math.MaxInt32)
+	n, over := saturated(s, math.MaxInt)
+	if over {
+		return 0, false
+	}
 	if neg {
 		n = -n
 	}
@@ -273,10 +278,11 @@ func signedNumber(s string) (int, bool) {
 func saturated(digits string, most int) (int, bool) {
 	n := 0
 	for _, r := range digits {
-		n = n*10 + py.DigitValue(r)
-		if n > most {
+		d := py.DigitValue(r)
+		if n > (most-d)/10 {
 			return most, true
 		}
+		n = n*10 + d
 	}
 	return n, false
 }

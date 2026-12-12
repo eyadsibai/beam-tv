@@ -149,7 +149,10 @@ func TestBeamSonos(t *testing.T) {
 		{[]string{"-s", "arc", "sonos", "volume", "150"}, 0, "", "SetVolume 100", ""},
 		{[]string{"-s", "arc", "sonos", "relative_volume", "+10"}, 0, "", "SetRelativeVolume 10", ""},
 		{[]string{"-s", "arc", "sonos", "relative_volume", " -3"}, 0, "", "SetRelativeVolume -3", ""},
-		{[]string{"-s", "arc", "sonos", "relative_volume", "99999999999"}, 0, "", "SetRelativeVolume 2147483647", ""},
+		// sent as it is: the speaker says whether it takes it, as with sonos.py
+		{[]string{"-s", "arc", "sonos", "relative_volume", "99999999999"}, 0, "", "SetRelativeVolume 99999999999", ""},
+		{[]string{"-s", "arc", "sonos", "relative_volume", "-٣"}, 0, "", "SetRelativeVolume -3", ""},
+		{[]string{"-s", "arc", "sonos", "relative_volume", "9223372036854775808"}, 1, "", "", "sonos: usage: relative_volume <+/-N>\n"},
 		{[]string{"-s", "arc", "sonos", "mute"}, 0, "on\n", "GetMute", ""},
 		{[]string{"-s", "arc", "sonos", "mute", "off"}, 0, "", "SetMute 0", ""},
 		{[]string{"-s", "127.0.0.1", "sonos", "playback"}, 0, "PAUSED_PLAYBACK\n", "GetTransportInfo", ""},

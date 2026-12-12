@@ -21,6 +21,7 @@ bad volume exits 1, the others' say "speaker:" and a bad volume exits 2 before a
 asked; a Sonos clamps vol 150 to 100, the others refuse it; and the three status lines have
 shapes of their own. Nothing here reaches past loopback.
 """
+import errno
 import json
 import os
 import re
@@ -175,14 +176,26 @@ class SonosVolume(Case):
         p = self.fails("vol", err=sonos_unreachable())
         self.assertNotIn(b"\x1b", p.stderr)
 
+    def test_a_status_line_thats_not_a_status(self):
+        # http.client's BadStatusLine: the line itself
+        self.sonos.set(garbled={"GetVolume": "badversion"})
+        self.fails("vol", err=b"sonos: no answer from the Sonos at 127.0.0.1 (HTTP/1.1 abc OK)\n")
+
     def test_silence(self):
+        # the request was sent: http.client's words, which urllib doesn't wrap in "<urlopen error ...>"
         self.sonos.set(silent=["GetVolume"])
         start = time.monotonic()
-        self.fails("vol", err=sonos_unreachable())
+        self.fails("vol", err=b"sonos: no answer from the Sonos at 127.0.0.1 (timed out)\n")
         self.assertLess(time.monotonic() - start, 30)
 
+    def test_hanging_up(self):
+        self.sonos.set(garbled={"GetVolume": "hangup"})
+        self.fails("vol", err=b"sonos: no answer from the Sonos at 127.0.0.1 (Remote end closed connection without response)\n")
+
     def test_nothing_at_the_address(self):
-        self.fails("vol", err=sonos_unreachable(), env={"BEAM_SONOS_PORT": str(sh.closed_port())})
+        why = f"[Errno {errno.ECONNREFUSED}] {os.strerror(errno.ECONNREFUSED)}".encode()
+        refused = b"sonos: no answer from the Sonos at 127.0.0.1 (<urlopen error " + why + b">)\n"
+        self.fails("vol", err=refused, env={"BEAM_SONOS_PORT": str(sh.closed_port())})
         self.fails("mute", err=sonos_unreachable(), env={"BEAM_SONOS_PORT": str(sh.closed_port())})
         self.tv_untouched()
 
@@ -274,6 +287,12 @@ class SonosCommand(Case):
         self.assertEqual(self.sonos.actions(), [("SetRelativeVolume", {"Adjustment": "-3"}),
                                                 ("SetRelativeVolume", {"Adjustment": "10"})])
         self.assertEqual(self.sonos.state()["volume"], 32)
+
+    def test_a_huge_step(self):
+        # sent as it is: the speaker holds it to 0-100 (or refuses it)
+        self.ok("sonos", "relative_volume", "99999999999")
+        self.assertEqual(self.sonos.actions(), [("SetRelativeVolume", {"Adjustment": "99999999999"})])
+        self.assertEqual(self.sonos.state()["volume"], 100)
 
     def test_mute(self):
         self.ok("sonos", "mute", out=b"off\n")

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -314,7 +315,8 @@ func TestNoAnswer(t *testing.T) {
 		t.Errorf("refused: %v", err)
 	}
 
-	// silence: no more than the call's time
+	// silence: no more than the call's time. The request was sent, so it's http.client's
+	// own words, bare, as urllib leaves them (not "<urlopen error timed out>")
 	f := newFake(t)
 	sp := open(t, "127.0.0.1")
 	callTimeout = 300 * time.Millisecond
@@ -324,9 +326,24 @@ func TestNoAnswer(t *testing.T) {
 	f.on("GetVolume", func(http.ResponseWriter) { <-done })
 	start := time.Now()
 	_, err = sp.Volume(ctx)
-	if !errors.Is(err, device.ErrNoAnswer) || err.Error() != "no answer from the Sonos at 127.0.0.1 (<urlopen error timed out>)" ||
+	if !errors.Is(err, device.ErrNoAnswer) || err.Error() != "no answer from the Sonos at 127.0.0.1 (timed out)" ||
 		time.Since(start) > 3*time.Second {
 		t.Errorf("silence: %v after %v", err, time.Since(start))
+	}
+
+	// a speaker that reads the request and hangs up, or sends a malformed status line
+	for reply, want := range map[string]string{
+		"":                        "(Remote end closed connection without response)",
+		"HTTP/1.1 abc OK\r\n\r\n": "(HTTP/1.1 abc OK)", /* the line, made printable */
+	} {
+		t.Run(want, func(t *testing.T) {
+			port := rawServer(t, reply)
+			t.Setenv("BEAM_SONOS_PORT", strconv.Itoa(port))
+			_, err := open(t, "127.0.0.1").Volume(ctx)
+			if !errors.Is(err, device.ErrNoAnswer) || err.Error() != "no answer from the Sonos at 127.0.0.1 "+want {
+				t.Errorf("%q", err)
+			}
+		})
 	}
 
 	// a reply that isn't HTTP: what it said, made printable
@@ -355,13 +372,27 @@ func TestNoAnswer(t *testing.T) {
 }
 
 // A proxy in the environment isn't used: a speaker is on the LAN (sonos.py's urllib took
-// HTTP_PROXY; this is the one way the Go driver differs from it). Checked on the transport
-// itself: Go never sends a request for a loopback address through a proxy anyway, so a
-// fake on 127.0.0.1 couldn't tell.
+// HTTP_PROXY; the Go driver differs from it here). With a proxy listening on loopback, the
+// one dial is still to the speaker's address (a documentation one, which the dial stops).
 func TestNoProxy(t *testing.T) {
-	t.Setenv("HTTP_PROXY", "http://192.0.2.1:3128")
-	if tr := transport(&firstLine{}); tr.Proxy != nil {
-		t.Error("the transport takes a proxy")
+	proxy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
+	t.Setenv("HTTP_PROXY", "http://"+proxy.Addr().String())
+	t.Setenv("http_proxy", "http://"+proxy.Addr().String())
+	t.Setenv("BEAM_SONOS_PORT", "")
+	var dialed []string
+	was := dial
+	defer func() { dial = was }()
+	dial = func(_ context.Context, _, addr string) (net.Conn, error) {
+		dialed = append(dialed, addr)
+		return nil, errors.New("not dialing")
+	}
+	open(t, "192.0.2.1").Volume(ctx)
+	if len(dialed) != 1 || dialed[0] != "192.0.2.1:1400" {
+		t.Errorf("dialed %q", dialed)
 	}
 }
 
@@ -396,12 +427,12 @@ func TestPrintable(t *testing.T) {
 			t.Errorf("Printable(%q) = %q, want %q", in, got, want)
 		}
 	}
-	for in, want := range map[string]int{"0": 0, "25": 25, "007": 7, "٢٥": 25, "2147483647": 1<<31 - 1} {
+	for in, want := range map[string]int{"0": 0, "25": 25, "007": 7, "٢٥": 25, "2147483648": 1 << 31, "9223372036854775807": math.MaxInt} {
 		if got, ok := digits(in); !ok || got != want {
 			t.Errorf("digits(%q) = %d %v", in, got, ok)
 		}
 	}
-	for _, in := range []string{"", "²", "-1", "1.5", "2147483648", "9999999999999999999999"} {
+	for _, in := range []string{"", "²", "-1", "1.5", "9223372036854775808", "9999999999999999999999"} {
 		if _, ok := digits(in); ok {
 			t.Errorf("digits(%q) is a number", in)
 		}
@@ -415,4 +446,26 @@ func TestPrintable(t *testing.T) {
 			t.Errorf("decodeReplace(%q) = %q, want %q", in, got, want)
 		}
 	}
+}
+
+// rawServer answers every connection with reply, once it has read the request, and hangs up.
+func rawServer(t *testing.T, reply string) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			c.Read(make([]byte, 4096))
+			io.WriteString(c, reply)
+			c.Close()
+		}
+	}()
+	return l.Addr().(*net.TCPAddr).Port
 }

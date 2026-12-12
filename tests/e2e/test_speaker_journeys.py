@@ -126,10 +126,12 @@ class SpeakerJourneys:
 
     GO_AGENT = "Go-http-client"   # the Go driver's user agent, Go's own
 
-    def done_by_go(self, *args):
-        """With beam-core beside beam: it was run for `beam <args>`, and did it: every change
-        the simulated speakers heard came from the Go driver. Without it: beam-core was never
-        run, and every change came from Beam's own sonos.py."""
+    def changed_by_go(self, *args):
+        """With beam-core beside beam: it was run for `beam <args>`, and made its changes: every
+        change (Set...) the simulated speakers heard came from the Go driver. Without it:
+        beam-core was never run, and every change came from Beam's own sonos.py. Reads aren't
+        checked here: these journeys also read through `beam status`, which is still the bash
+        beam's (test_beam_sonos_commands_of_its_own checks a read of the Go driver's own)."""
         runs = self.inst.core_runs()
         if self.impl == "go":
             self.assertIn(" ".join(["beam", *map(str, args)]), runs)
@@ -197,8 +199,8 @@ class SpeakerJourneys:
                                 ("SetVolume", "43")])
         self.assertEqual(self.spk(e2e.OTHER_SPEAKER)["volume"], 40)
         self.tv_untouched()
-        self.done_by_go("vol", "up")
-        self.done_by_go("vol", 42)
+        self.changed_by_go("vol", "up")
+        self.changed_by_go("vol", 42)
         # held to 0-100, as the speaker holds it
         self.ok("vol", 100)
         self.ok("vol", "up")
@@ -213,7 +215,7 @@ class SpeakerJourneys:
         self.ok("vol", v0)
         self.wait_spk(f"the speaker back at {v0}", volume=v0)
         self.tv_untouched()
-        self.done_by_go("vol", v)
+        self.changed_by_go("vol", v)
 
     def test_mute_and_unmute_go_to_the_speaker(self):
         m0 = self.spk()["muted"]
@@ -226,9 +228,9 @@ class SpeakerJourneys:
         if m0:
             self.ok("mute")
         self.tv_untouched()
-        self.done_by_go("mute")
-        self.done_by_go("unmute")
-        self.done_by_go("sonos", "mute")
+        self.changed_by_go("mute")
+        self.changed_by_go("unmute")
+        self.changed_by_go("sonos", "mute")
 
     # ---------- -s / --speaker picks one ----------
 
@@ -261,8 +263,8 @@ class SpeakerJourneys:
         self.ok("vol", 30)                               # and without -s, the TV's own speaker again
         self.assertEqual(vols(), [30, 27])
         self.tv_untouched()
-        self.done_by_go("-s", kitchen, "vol", 20)
-        self.done_by_go("vol", 26)
+        self.changed_by_go("-s", kitchen, "vol", 20)
+        self.changed_by_go("vol", 26)
         # -s with a TV that has no speaker linked: still the one picked; without it, the TV
         self.tv.write_config()
         self.ok("-s", den, "vol", 31)
@@ -298,7 +300,7 @@ class SpeakerJourneys:
         self.assertEqual(p.returncode, 2, p.stderr)
         self.assertIn("no speaker called 'no-such-speaker'", p.stderr)
         self.tv_untouched()
-        self.done_by_go("-s", name, "vol", v)
+        self.changed_by_go("-s", name, "vol", v)
 
     # ---------- beam sonos ----------
 
@@ -340,8 +342,8 @@ class SpeakerJourneys:
                 self.assertIn(err, p.stderr)
         self.assertEqual(self.spk(), {"volume": v0, "muted": m0})
         self.tv_untouched()
-        self.done_by_go("sonos", "relative_volume", v - v0)
-        self.done_by_go("sonos", "volume", v)
+        self.changed_by_go("sonos", "relative_volume", v - v0)
+        self.changed_by_go("sonos", "volume", v)
 
     def test_beam_sonos_other_commands_through_soco_cli(self):
         self.sim_only("play, pause and stop change what the speaker plays")
@@ -455,7 +457,7 @@ class SpeakerJourneys:
         self.assertEqual(bar_view(self.status_json())["muted"], spk["muted"])
         self.ok("vol", str(spk["volume"]))
         self.tv_untouched()
-        self.done_by_go("vol", str(v))
+        self.changed_by_go("vol", str(v))
         if self.simulator_only_from_here("no speaker linked, and one that doesn't answer, are the simulator's"):
             return
         # without a speaker linked, the bar shows the TV's own volume
