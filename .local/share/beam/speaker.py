@@ -449,7 +449,9 @@ def main(argv):
         return 2
     except SpeakerError as e:
         print(f"speaker: {_printable(e)}", file=sys.stderr)  # what a device said is never a terminal escape
-        _log_error(_printable(e))
+        # The log has Beam's words only: the message may quote the speaker (a refusal's text,
+        # its players' names), and what a device says never reaches the log
+        _log_error(f"the {kind} speaker failed at {rest[0]} ({type(e).__name__}; its message is on stderr)")
         return 1
     if isinstance(out, dict):
         print(json.dumps(out))  # (JSON escapes control characters)
