@@ -66,7 +66,10 @@
 #   beam mute | unmute
 #   beam remote                 a remote in this terminal: arrows, OK, back, home, volume,
 #                               typing where the TV takes it, and on LG its pointer (q quits)
-#   beam remote --window        the remote in a window of its own (Linux, with Quickshell)
+#   beam remote --window [--toggle]
+#                               the remote in a window of its own (Linux, with Quickshell);
+#                               --toggle closes it when it's open, and --window --check says
+#                               whether it can open here
 #   beam pipe                   one connection driven from stdin, for the bar widget: keys,
 #                               pointer and text in, what changes on the TV out as JSON lines
 #   beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
@@ -135,17 +138,47 @@ is_command() {
 }
 SELF="$(readlink -f "$0")"
 SHARE="${SELF%/*}/../share/beam"
-# beam remote --window, beam cast --window [--toggle] (and beam gui): the remote app, a
-# Quickshell app in share/beam-tv/apps/linux (apps/linux in a checkout), opened by its
-# open-window. BEAM_APP_DIR points elsewhere.
-if [[ ${1:-} == @(remote|cast) && ${2:-} == --window ]] || [[ ${1:-} == gui && $# -eq 1 ]]; then
-  window=${1/gui/cast}
-  for app in "${BEAM_APP_DIR:-}" "${SELF%/*}/../../../share/beam-tv/apps/linux" "${SELF%/*}/../../apps/linux"; do
-    [[ -n $app && -x $app/open-window ]] && exec "$app/open-window" "$window" "${@:3}"
-  done
-  echo "beam: the remote app isn't installed (share/beam-tv/apps/linux)" >&2
-  exit 1
+# beam remote --window, beam cast --window [--toggle | --check] (and beam gui): the remote
+# app, a Quickshell app in share/beam-tv/apps/linux (apps/linux in a checkout), opened by its
+# open-window. BEAM_APP_DIR points elsewhere. After a TV or speaker pick too (beam -t den
+# remote --window, beam den remote --window): a copy it starts uses them (one already running
+# keeps its own).
+window_args=("$@") window_env=()
+while ((${#window_args[@]} >= 2)); do
+  case "${window_args[0]}" in
+    -t|--tv) window_env+=("BEAM_TV=${window_args[1]}"); n=2 ;;
+    -s|--speaker|--sonos) window_env+=("BEAM_SPEAKER=${window_args[1]}"); n=2 ;;
+    --tv=*) window_env+=("BEAM_TV=${window_args[0]#*=}"); n=1 ;;
+    --speaker=*|--sonos=*) window_env+=("BEAM_SPEAKER=${window_args[0]#*=}"); n=1 ;;
+    *) break ;;
+  esac
+  window_args=("${window_args[@]:n}")
+done
+if [[ ${window_args[1]:-} == @(remote|cast) && ${window_args[2]:-} == --window ]] && ! is_command "${window_args[0]}" &&
+   [[ ! -f ${XDG_CONFIG_HOME:-$HOME/.config}/beam/scenes/${window_args[0]} ]]; then
+  # beam <tv> remote --window: the TV that word names, as beam <tv> <command> finds it
+  named=$("${BEAM_PYTHON:-python3}" -B "$SHARE/tvcommon.py" tv-named "${window_args[0]}" 2>/dev/null) || {
+    echo "beam: no TV named ${window_args[0]} (beam tvs lists them)" >&2; exit 1; }
+  window_env+=("BEAM_TV=$named")
+  window_args=("${window_args[@]:1}")
 fi
+if [[ ${window_args[0]:-} == @(remote|cast) && ${window_args[1]:-} == --window ]] ||
+   [[ ${window_args[0]:-} == gui && ${#window_args[@]} -eq 1 ]]; then
+  window=${window_args[0]/gui/cast}
+  if [[ ${#window_args[@]} -gt 3 || ${window_args[2]:-} != @(|--toggle|--check) ]]; then
+    echo "usage: beam $window --window [--toggle | --check]" >&2; exit 2
+  fi
+  if [[ $(uname -s) == Darwin ]]; then
+    echo "beam: on a Mac, the remote and the caster are in the Mac app (Beam, in the menu bar)" >&2; exit 1
+  fi
+  ((${#window_env[@]} == 0)) || export "${window_env[@]}"
+  for app in "${BEAM_APP_DIR:-}" "${SELF%/*}/../../../share/beam-tv/apps/linux" "${SELF%/*}/../../apps/linux"; do
+    [[ -n $app && -x $app/open-window ]] && exec "$app/open-window" "$window" "${window_args[@]:2}"
+  done
+  echo "beam: the remote app isn't installed (share/beam-tv/apps/linux); update or reinstall Beam" >&2
+  exit 5
+fi
+unset window_args window_env n
 # The Go beam (beam-core, built beside this file) does the commands it has, for now
 # status, on, off, vol, mute, unmute, pipe, remote, app, close, input, key, notify,
 # apps --all, open, type, gridtype, shot, peek, the media keys, pair and devmode on an LG

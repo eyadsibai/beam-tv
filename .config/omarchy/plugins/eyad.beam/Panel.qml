@@ -35,6 +35,7 @@ Panel {
     media.fastPolling = opened
     if (opened) {
       media.refresh()
+      root.checkWindows()
       Qt.callLater(function() { keyCatcher.forceActiveFocus() })
     }
   }
@@ -97,10 +98,62 @@ Panel {
     onTriggered: { media.refresh(); if (!media.needsSetup || ++tries >= 15) stop() }
   }
 
-  // The remote and the caster: Beam's app, which beam opens (or shows, when it's running)
+  // The remote and the caster: Beam's app, which beam opens (or shows, when it's running).
+  // The plugin and beam update apart, so first a check that this beam has the app and that
+  // Quickshell is there; without them, a line in the panel says what to do.
+  property string windowProblem: ""     // "", or what stops the windows opening
+  property string beamStamp: ""         // beam's mtime when last checked: a new beam checks again
+  // Fixed text; $1 is the last stamp. Exit 10: the same beam, the answer stands. Exit 3: a beam
+  // from before the app (its help doesn't know --window --check), which mustn't be asked.
+  readonly property string windowCheckScript: "b=$(command -v beam) || exit 0;"
+    + " t=$(stat -Lc %Y \"$b\" 2>/dev/null) || t=;"
+    + " echo \"stamp $t\"; [ -n \"$t\" ] && [ \"$t\" = \"$1\" ] && exit 10;"
+    + " h=$(beam --help 2>&1) || { printf '%s\\n' \"$h\" | tail -n 1 >&2; exit 1; };"
+    + " case $h in *'--window --check'*) ;; *) exit 3 ;; esac;"
+    + " exec beam remote --window --check"
+  function checkWindows() {
+    if (!media.missingCli && !windowCheck.running) windowCheck.running = true
+  }
+  function problemFor(code, err) {
+    if (code === 0) return ""
+    if (code === 3 || code === 5) return strings.t("panel.updateBeam")
+    if (code === 4) return strings.t("panel.needsQuickshell")
+    var lines = String(err || "").trim().split("\n")
+    return lines[lines.length - 1].replace(/^beam: /, "") || strings.t("panel.windowFailed")
+  }
+  Process {
+    id: windowCheck
+    command: ["sh", "-c", root.windowCheckScript, "sh", root.beamStamp]
+    stdout: StdioCollector { id: windowCheckOut; waitForEnd: true }
+    stderr: StdioCollector { id: windowCheckErr; waitForEnd: true }
+    onExited: function(code) {
+      if (code === 10) return
+      if (code !== 0) media.logFailure(["beam", "remote", "--window", "--check"], code, windowCheckErr.text)
+      var m = /^stamp (.*)$/m.exec(windowCheckOut.text)
+      root.beamStamp = m ? m[1] : ""
+      root.windowProblem = root.problemFor(code, windowCheckErr.text)
+    }
+  }
+  // Opening: when it fails (a beam or a Quickshell changed since the check), the panel comes
+  // back and says why, rather than nothing happening
+  Process {
+    id: windowOpen
+    stderr: StdioCollector { id: windowOpenErr; waitForEnd: true }
+    onExited: function(code) {
+      if (code === 0) return
+      media.logFailure(command, code, windowOpenErr.text)
+      root.windowProblem = root.problemFor(code, windowOpenErr.text)
+      root.beamStamp = ""
+      root.open()
+    }
+  }
   function openWindow(window, toggle) {
+    if (media.missingCli) return
+    if (windowProblem) { root.open(); root.checkWindows(); return }
+    if (windowOpen.running) return
     root.close()
-    Quickshell.execDetached(["beam", window, "--window"].concat(toggle ? ["--toggle"] : []))
+    windowOpen.command = ["beam", window, "--window"].concat(toggle ? ["--toggle"] : [])
+    windowOpen.running = true
   }
   function openCaster() { openWindow("cast", false) }
   function openRemote() { openWindow("remote", false) }
@@ -186,8 +239,8 @@ Panel {
         else if (k === "s") media.toggleScreen()
         else if (k === "h") media.toggleHeadless()
         else if (k === "x") media.setScreenLayout(media.screenActive && media.screenLayout === "mirror" ? "extend" : "mirror")
-        else if (k === "c") root.openCaster()
-        else if (k === "o") root.openRemote()
+        else if (k === "c" && !media.missingCli) root.openCaster()
+        else if (k === "o" && !media.missingCli) root.openRemote()
       }
 
       Flickable {
@@ -452,7 +505,7 @@ Panel {
             width: parent.width
             glyph: "󰑔"
             label: strings.t("panel.remote")
-            detail: strings.t(media.tv.backend === "cec" ? "panel.remoteDetailCec" : "panel.remoteDetail")
+            detail: root.windowProblem || strings.t(media.tv.backend === "cec" ? "panel.remoteDetailCec" : "panel.remoteDetail")
             onActivated: root.openRemote()
           }
         }

@@ -150,7 +150,12 @@ class Completions(unittest.TestCase):
         self.assertLessEqual(self.subs["cast"] - CAST_INTERNAL, complete("beam cast "))
         self.assertFalse(CAST_INTERNAL & complete("beam cast "))
         self.assertIn("movie.mkv", {pathlib.Path(w).name for w in complete(f"beam cast {self.videos}/mo")})
-        self.assertEqual(complete("beam cast --"), {"--transcode", "--no-subs", "--folder", "--library", "--stdin", "--to", "--all"})
+        self.assertEqual(complete("beam cast --"), {"--transcode", "--no-subs", "--folder", "--library", "--stdin", "--to", "--all",
+                                                    "--window"})
+        # The remote and the caster in a window (Linux): --window, then --toggle or --check
+        self.assertEqual(complete("beam remote --"), {"--window"})
+        self.assertEqual(complete("beam remote --window --"), {"--toggle", "--check"})
+        self.assertEqual(complete("beam -t box cast --window --"), {"--toggle", "--check"})
         self.assertEqual(complete("beam cast play --"), {"--transcode", "--no-subs", "--folder", "--library", "--stdin", "--to", "--all"})
         self.assertEqual(complete("beam -t box cast status --"), {"--json"})
         # beam library: its commands, the server kinds, and the libraries set up (config and learned)

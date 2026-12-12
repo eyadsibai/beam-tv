@@ -173,6 +173,8 @@ QtObject {
     watchChanges: true
     printErrors: false
     onLoaded: { root.themeShell = root.parseShell(text()); root.mergeShell() }
+    // Gone (a theme without one, or removed): back to the defaults
+    onLoadFailed: { root.themeShell = ({}); root.mergeShell() }
     onFileChanged: reload()
   }
   property FileView userShellFile: FileView {
@@ -180,6 +182,8 @@ QtObject {
     watchChanges: true
     printErrors: false
     onLoaded: { root.userShell = root.parseShell(text()); root.mergeShell() }
+    // Gone (a theme without one, or removed): back to the defaults
+    onLoadFailed: { root.userShell = ({}); root.mergeShell() }
     onFileChanged: reload()
   }
 

@@ -4,18 +4,18 @@ name: Plugin mirror
 #   omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin
 # (`omarchy plugin add` needs manifest.json at the top of the repo).
 #
+# It runs on a release tag (v*), not on every merge: the widget opens windows that come with
+# beam (beam remote --window), and beam-tv-bin and Homebrew follow releases, so a widget
+# from main could ask a released beam for what it doesn't have yet. By hand (Run workflow),
+# pick the release tag to copy, not main.
+#
 # One-time setup: create the empty repo eyadsibai/omarchy-beam-plugin, add a
 # deploy key with write access to it, and save the private key here as the secret
 # PLUGIN_MIRROR_DEPLOY_KEY. Without the secret this workflow does nothing.
 
 on:
   push:
-    branches: [main]
-    paths:
-      - ".config/omarchy/plugins/eyad.beam/**"
-      - "LICENSE"
-      - "assets/omarchy-panel.png"
-      - ".github/workflows/plugin-mirror.yml"
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -124,7 +124,8 @@ jobs:
 
           ## License and issues
 
-          MIT, see [LICENSE](LICENSE). This repo is a copy made automatically from beam-tv; send issues
+          MIT, see [LICENSE](LICENSE). This repo is a copy made automatically from each beam-tv
+          release, so the widget matches the `beam` that release ships; send issues
           and pull requests [there](https://github.com/eyadsibai/beam-tv/issues).
           MD
 
@@ -132,5 +133,5 @@ jobs:
           git add -A
           if git diff --cached --quiet; then echo "mirror is up to date"; exit 0; fi
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -q -m "Sync eyad.beam from eyadsibai/beam-tv@${GITHUB_SHA::7}"
+            commit -q -m "Sync eyad.beam from eyadsibai/beam-tv ${GITHUB_REF_NAME} (${GITHUB_SHA::7})"
           git push origin HEAD:main

@@ -10,11 +10,13 @@ Beam comes with a remote app for Linux: a floating **remote** (touchpad, buttons
 beam remote --window       # the remote
 beam cast --window         # the caster (beam gui too)
 beam remote --window --toggle   # open it, or close it when it's open
+beam -t bedroom remote --window # for another TV (beam bedroom remote --window too)
+beam remote --window --check    # can it open here? says why not
 ```
 
 The app needs [Quickshell](https://quickshell.org) (the `qs` command): it runs on Arch (`pacman -S quickshell`), on Omarchy (which has it already), with Nix, and anywhere else Quickshell is installed. The AUR, Nix and Homebrew (on Linux) packages ship the app in `share/beam-tv/apps/linux`, without Quickshell itself; a source checkout runs it from `apps/linux`. A remote for Ubuntu, Debian and Fedora is planned separately ([#162](https://github.com/eyadsibai/beam-tv/issues/162)); there, `beam web` (the remote in a phone's browser) and `beam remote` in a terminal work today.
 
-Inside Omarchy the windows follow the current theme (its colours, type, corners and controls), so they look like the rest of the desktop; elsewhere they have Beam's own look. The D-pad and the keys are round, and keys that belong together sit in one pill, everywhere. One copy of the app runs at a time: asking for a window shows it in the running one, and the app quits when its last window closes.
+Inside Omarchy the windows follow the current theme (its colours, type, corners and controls), so they look like the rest of the desktop; elsewhere they have Beam's own look. The D-pad and the keys are round, and keys that belong together sit in one pill, everywhere. One copy of the app runs at a time: asking for a window shows it in the running one (a TV picked with `-t` counts when the app starts; one already running keeps its TV), and the app quits when its last window closes. On a Mac, `--window` points to the Mac app instead.
 
 A link pasted into any box of the remote or the caster plays: a YouTube video opens in the TV's YouTube app (a TV that only takes casting gets it cast), any other link is cast, and a YouTube link with no video in it (a playlist, a channel, YouTube's home page, or a link cut short) says why. A start time in the link (`t=1m30s`) is kept on LG and Android TV. A link is never searched for or typed on the TV. The Mac app and `beam web` do the same.
 
@@ -40,7 +42,7 @@ Beam (the `beam` command) and the widget install separately, in either order:
 - **Beam first** (from the AUR, say: `yay -S beam-tv-bin`): `beam setup` sets up your TV and then, on Omarchy, offers to put the widget on the bar. It asks first, and changes nothing on the bar without a yes; with no terminal to ask in, it doesn't ask or change anything.
 - **The widget first:** add it from its own repo (below). Until `beam` is on the `PATH`, its panel shows **Install Beam**, which opens a terminal running the install: `yay -S --needed beam-tv-bin` (or `paru -S --needed beam-tv-bin`) on Arch and Omarchy, else `nix profile install github:eyadsibai/beam-tv` or `brew install eyadsibai/tap/beam-tv` when you have Nix or Homebrew, else a pointer to the [install steps](../README.md#install). While `beam` is missing, the widget looks for it on the `PATH` (every 20 seconds for 10 minutes after **Install Beam**, else every 2 minutes); once it's there, the panel offers **Set up your TV**.
 
-The widget from its own repo; `omarchy plugin update eyad.beam` keeps it current:
+The widget from its own repo, which is copied from each Beam release (not from every change), so it matches the `beam` that release ships; `omarchy plugin update eyad.beam` keeps it current. If the widget is ever newer than your `beam`, or Quickshell is missing, its panel says so under **Remote** ("Update Beam to open the remote and the caster", "The remote needs Quickshell") instead of opening nothing:
 
 ```sh
 omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable

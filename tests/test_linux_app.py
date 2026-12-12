@@ -5,12 +5,15 @@ The smoke tests load it with Quickshell's offscreen platform (no display, nothin
 stand-in `beam` and `cast` on PATH that answer with canned lines, so nothing reaches a device.
 They need Quickshell (qs); CI's linux-app job runs them on Arch."""
 
+import contextlib
 import json
 import os
 import pathlib
 import re
 import shutil
+import signal
 import subprocess
+import sys
 import tempfile
 import textwrap
 import time
@@ -223,14 +226,23 @@ class OpenWindowTest(unittest.TestCase):
         # Only what open-window needs: a stand-in qs, and no real one
         self.tools = self.box.dir / "tools"
         self.tools.mkdir()
-        for tool in ("dirname", "readlink"):
-            (self.tools / tool).symlink_to(shutil.which(tool))
+        for tool in ("dirname", "readlink", "flock", "sleep"):
+            if shutil.which(tool):
+                (self.tools / tool).symlink_to(shutil.which(tool))
 
     def fake_qs(self, running):
+        # Answers ipc once a copy runs: from the start (running), or once one was started
+        up = self.box.dir / "qs-up"
+        if running:
+            up.touch()
         write_exe(self.tools / "qs", textwrap.dedent(f"""\
             #!/bin/sh
+            case "$*" in
+              *" ipc show") [ -e {up} ]; exit $? ;;
+              *" ipc call "*) printf '%s|%s\\n' "${{BEAM_WINDOW:-}}" "$*" >> "$FAKE_LOG"; [ -e {up} ] || exit 255; exit 0 ;;
+            esac
             printf '%s|%s\\n' "${{BEAM_WINDOW:-}}" "$*" >> "$FAKE_LOG"
-            case "$*" in *" ipc call "*) exit {0 if running else 255} ;; esac
+            : > {up}
             exit 0
             """))
 
@@ -245,19 +257,141 @@ class OpenWindowTest(unittest.TestCase):
 
     def test_with_none_running_a_copy_starts(self):
         self.fake_qs(running=False)
-        self.assertEqual(self.open("remote", "--toggle").returncode, 0)
-        self.assertEqual(self.box.calls(), [f"|-p {APP} ipc call beam toggle remote",
-                                            f"remote|--no-duplicate --daemonize -p {APP}"])
+        r = self.open("remote", "--toggle")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        calls = [f"|-p {APP} ipc call beam toggle remote"]
+        if shutil.which("flock"):   # asked again under the lock, before starting one
+            calls.append(f"|-p {APP} ipc call beam toggle remote")
+        self.assertEqual(self.box.calls(), [*calls, f"remote|--no-duplicate --daemonize -p {APP}"])
 
     def test_without_quickshell_it_says_so(self):
-        r = self.open("remote")
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("needs Quickshell", r.stderr)
+        for args in (["remote"], ["cast", "--check"]):
+            with self.subTest(args=args):
+                r = self.open(*args)
+                self.assertEqual(r.returncode, 4)
+                self.assertIn("needs Quickshell", r.stderr)
 
-    def test_it_takes_remote_or_cast(self):
-        self.fake_qs(running=True)
-        self.assertEqual(self.open("tv").returncode, 2)
+    def test_check_asks_nothing(self):
+        self.fake_qs(running=False)
+        r = self.open("remote", "--check")
+        self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.box.calls(), [])
+
+    def test_it_takes_remote_or_cast_and_one_option(self):
+        self.fake_qs(running=True)
+        for args in (["tv"], ["remote", "--toggle", "--check"], ["remote", "--big"]):
+            with self.subTest(args=args):
+                self.assertEqual(self.open(*args).returncode, 2)
+        self.assertEqual(self.box.calls(), [])
+
+
+@unittest.skipUnless(QS and shutil.which("flock"), "needs Quickshell (qs) and flock")
+class TwoOpensTest(unittest.TestCase):
+    """Two opens at once (offscreen) leave one copy of the app, not two."""
+
+    def setUp(self):
+        self.box = Sandbox()
+        self.addCleanup(self.box.cleanup)
+        self.addCleanup(self.stop_ours)
+
+    def copies(self):
+        # The copies of the app in this test's own runtime folder: only what this test started
+        r = subprocess.run([QS, "-p", str(APP), "list", "-j"], env=self.box.env, capture_output=True,
+                           text=True, timeout=30, check=False)
+        try:   # with none, a line of text
+            return [c["pid"] for c in json.loads(r.stdout)]
+        except ValueError:
+            return []
+
+    def stop_ours(self):
+        subprocess.run([QS, "-p", str(APP), "ipc", "call", "beam", "close"], env=self.box.env,
+                       capture_output=True, timeout=30, check=False)
+        end = time.monotonic() + 10
+        while self.copies() and time.monotonic() < end:
+            time.sleep(0.3)
+        for pid in self.copies():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+
+    def test_two_at_once_start_one(self):
+        opens = [subprocess.Popen(["/bin/sh", str(APP / "open-window"), window], env=self.box.env,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                 for window in ("remote", "cast")]
+        for p in opens:
+            out, err = p.communicate(timeout=60)
+            self.assertEqual(p.returncode, 0, err)
+        self.assertEqual(len(self.copies()), 1)
+        r = subprocess.run([QS, "-p", str(APP), "ipc", "call", "beam", "state"], env=self.box.env,
+                           capture_output=True, text=True, timeout=30, check=False)
+        self.assertEqual(sorted(json.loads(r.stdout)["windows"]), ["cast", "remote"])
+
+
+class PanelCheckTest(unittest.TestCase):
+    """The panel's check, run as the panel runs it, against this beam and an older one."""
+
+    def setUp(self):
+        self.box = Sandbox()
+        self.addCleanup(self.box.cleanup)
+        panel = (PLUGIN / "Panel.qml").read_text(encoding="utf-8")
+        block = panel[panel.index("windowCheckScript: "):]
+        block = block[:block.index("\n  function")]
+        self.script = "".join(json.loads(lit) for lit in re.findall(r'"(?:[^"\\]|\\.)*"', block))
+        self.tools = self.box.dir / "tools"
+        self.tools.mkdir()
+        self.app = self.box.dir / "app"
+        shutil.copytree(APP, self.app, ignore=shutil.ignore_patterns("*.qml", "Beam", "i18n"))
+
+    def beam(self, help_text=None):
+        # This beam (by its path, with the app in BEAM_APP_DIR), or one from before the app
+        if help_text is None:
+            write_exe(self.tools / "beam", f'#!/bin/sh\nexec "{BASH}" "{BEAM}" "$@"\n')
+        else:
+            write_exe(self.tools / "beam", f"#!/bin/sh\necho '{help_text}'\n")
+
+    def check(self, stamp="", qs=True):
+        if qs:
+            write_exe(self.tools / "qs", "#!/bin/sh\nexit 255\n")
+        path = f"{self.tools}:{os.environ.get('PATH', '/usr/bin:/bin')}"
+        env = {**self.box.env, "PATH": path, "BEAM_APP_DIR": str(self.app)}
+        if not qs:   # a PATH without Quickshell: only the tools this needs
+            for tool in ("sh", "stat", "tail", "dirname", "readlink", "uname", "sed", "cat", "grep", "mkdir",
+                         "date", "head", "tr", "cut", "rm", "mv", "chmod"):
+                if shutil.which(tool) and not (self.tools / tool).exists():
+                    (self.tools / tool).symlink_to(shutil.which(tool))
+            env["PATH"] = str(self.tools)
+            env["BEAM_PYTHON"] = sys.executable
+        r = subprocess.run(["/bin/sh", "-c", self.script, "sh", stamp], env=env, capture_output=True,
+                           text=True, timeout=60, check=False)
+        return r.returncode, r.stdout, r.stderr
+
+    def test_this_beam_can(self):
+        self.beam()
+        code, out, err = self.check()
+        self.assertEqual(code, 0, err)
+        stamp = out.split()[1]
+        self.assertEqual(self.check(stamp)[0], 10)   # the same beam: not asked again
+
+    def test_an_older_beam_isnt_asked(self):
+        self.beam(help_text="usage: beam remote   a remote in this terminal")
+        self.assertEqual(self.check()[0], 3)
+
+    def test_without_quickshell(self):
+        self.beam()
+        code, _, err = self.check(qs=False)
+        self.assertEqual(code, 4, err)
+        self.assertIn("needs Quickshell", err)
+
+    def test_without_the_app(self):
+        self.beam()
+        shutil.rmtree(self.app)
+        lone = self.box.dir / "bin2" / "beam"
+        lone.parent.mkdir()
+        shutil.copy(BEAM, lone)
+        (self.box.dir / "share").mkdir()
+        (self.box.dir / "share" / "beam").symlink_to(BEAM.parent.parent / "share" / "beam")   # its help needs it
+        write_exe(self.tools / "beam", f'#!/bin/sh\nexec "{BASH}" "{lone}" "$@"\n')
+        code, _, err = self.check()
+        self.assertEqual(code, 5, err)
 
 
 class BeamWindowTest(unittest.TestCase):
@@ -269,7 +403,7 @@ class BeamWindowTest(unittest.TestCase):
 
     def app(self, folder):
         folder.mkdir(parents=True)
-        write_exe(folder / "open-window", '#!/bin/sh\nprintf \'%s\\n\' "$0 $*" >> "$FAKE_LOG"\n')
+        write_exe(folder / "open-window", '#!/bin/sh\nprintf \'%s\\n\' "$0 $*${BEAM_TV:+ tv=$BEAM_TV}" >> "$FAKE_LOG"\n')
         return folder
 
     def beam(self, *args, path=BEAM, **env):
@@ -285,6 +419,41 @@ class BeamWindowTest(unittest.TestCase):
                 r = self.beam(*args, BEAM_APP_DIR=str(app))
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(self.box.calls(), [f"{app}/open-window {want}"])
+
+    def test_after_a_tv_pick_too(self):
+        app = self.app(self.box.dir / "app")
+        conf = self.box.dir / "config" / "beam"
+        conf.mkdir(parents=True)
+        (conf / "config").write_text('BEAM_TV=den\nBEAM_TV_den="lg 127.250.250.250"\n'
+                                     'BEAM_TV_bedroom="lg 127.250.250.250"\n')
+        for args, want in ((["-t", "den", "remote", "--window"], "remote tv=den"),
+                           (["--tv=bedroom", "cast", "--window", "--toggle"], "cast --toggle tv=bedroom"),
+                           (["bed", "remote", "--window"], "remote tv=bedroom"),
+                           (["-t", "den", "gui"], "cast tv=den")):
+            with self.subTest(args=args):
+                self.box.log.write_text("")
+                r = self.beam(*args, BEAM_APP_DIR=str(app))
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(self.box.calls(), [f"{app}/open-window {want}"])
+        self.box.log.write_text("")
+        r = self.beam("attic", "remote", "--window", BEAM_APP_DIR=str(app))
+        self.assertEqual((r.returncode, self.box.calls()), (1, []))
+        self.assertIn("no TV named attic", r.stderr)
+
+    def test_it_refuses_what_it_doesnt_know(self):
+        app = self.app(self.box.dir / "app")
+        for args in (["remote", "--window", "--big"], ["cast", "--window", "--toggle", "--check"]):
+            with self.subTest(args=args):
+                r = self.beam(*args, BEAM_APP_DIR=str(app))
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("usage: beam", r.stderr)
+        self.assertEqual(self.box.calls(), [])
+
+    def test_the_help_has_what_the_panel_looks_for(self):
+        # The panel asks a beam whose help names --window --check, and no older one
+        r = self.beam("--help")
+        self.assertIn("--window --check", r.stdout)
+        self.assertIn("--window --check", (PLUGIN / "Panel.qml").read_text())
 
     def test_a_package_finds_it_in_share(self):
         # /usr/lib/beam-tv/bin/beam (AUR) or $out/lib/beam-tv/bin/beam (Nix): share/beam-tv/apps/linux
@@ -307,9 +476,11 @@ class BeamWindowTest(unittest.TestCase):
         lone = self.box.dir / "bin2" / "beam"
         lone.parent.mkdir()
         shutil.copy(BEAM, lone)
-        r = self.beam("remote", "--window", path=lone)
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("remote app isn't installed", r.stderr)
+        for args in (["remote", "--window"], ["remote", "--window", "--check"]):
+            with self.subTest(args=args):
+                r = self.beam(*args, path=lone)
+                self.assertEqual(r.returncode, 5)
+                self.assertIn("remote app isn't installed", r.stderr)
 
 
 class SourceTest(unittest.TestCase):
@@ -333,7 +504,10 @@ class SourceTest(unittest.TestCase):
 
     def test_the_plugin_opens_the_app_through_beam(self):
         panel = (PLUGIN / "Panel.qml").read_text(encoding="utf-8")
-        self.assertIn('Quickshell.execDetached(["beam", window, "--window"]', panel)
+        self.assertIn('windowOpen.command = ["beam", window, "--window"]', panel)
+        # Asked first whether this beam has the app, and Quickshell is there; and why not, shown
+        self.assertIn("exec beam remote --window --check", panel)
+        self.assertIn("detail: root.windowProblem ||", panel)
         for name in ("RemoteWindow.qml", "CastWindow.qml"):
             self.assertFalse((PLUGIN / name).exists(), name)
         self.assertNotRegex(panel, r"\b(RemoteWindow|CastWindow|LazyLoader)\b")

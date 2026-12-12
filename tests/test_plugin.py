@@ -170,7 +170,7 @@ class LogTest(unittest.TestCase):
                     continue
                 handler = text[m.start():m.start() + 400]
                 with self.subTest(file=qml.name, at=m.start()):
-                    self.assertIn("logFailure(command, code", handler)
+                    self.assertRegex(handler, r"logFailure\((command|\[\"beam\"[^]]*\]), code")
 
     def test_a_failing_watcher_backs_off_and_repeats_are_counted(self):
         for name, timer in (("Service.qml", "castWatchRestart"), ("CastWindow.qml", "restartWatch")):
