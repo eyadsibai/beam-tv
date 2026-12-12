@@ -208,7 +208,10 @@ class Sunshine:
         except TimeoutError:
             raise SunshineError("Sunshine didn't answer in time") from None
         except (OSError, http.client.HTTPException) as e:
-            raise SunshineError(f"couldn't talk to Sunshine on port {self.port}: {e}") from None
+            # what failed may quote what answered (a status line that isn't HTTP): stderr only
+            raise SunshineError(f"couldn't talk to Sunshine on port {self.port}: {e}",
+                                log_message=f"couldn't talk to Sunshine on port {self.port} "
+                                            f"({type(e).__name__})") from None
         finally:
             conn.close()
         try:

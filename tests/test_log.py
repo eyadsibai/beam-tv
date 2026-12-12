@@ -259,6 +259,21 @@ class HandledFailuresCarryNoDeviceText(Sandbox):
             self.assertNotIn(word, text)
         self.assertTrue(text.replace("\n", "").isprintable(), repr(text))
 
+    def test_a_garbled_reply_from_sunshine_stays_out_of_the_log(self):
+        """A status line that isn't HTTP comes back in http.client's own exception: the
+        transport error keeps it for stderr, and gives the log Beam's words."""
+        import screensetup
+        sun = screensetup.Sunshine(47990, "/nonexistent")
+        conn = mock.MagicMock()
+        conn.getresponse.side_effect = http.client.BadStatusLine(self.DEVICE)
+        with mock.patch.object(screensetup.http.client, "HTTPSConnection", return_value=conn), \
+                mock.patch.object(sun, "check_cert"):
+            with self.assertRaises(screensetup.SunshineError) as caught:
+                sun.call("GET", "/api/apps")
+        e = caught.exception
+        self.assertIn(self.DEVICE, str(e))   # the user still sees it
+        self.assertEqual(e.log_message, "couldn't talk to Sunshine on port 47990 (BadStatusLine)")
+
 
 class ToleratedSpeakerFailures(Sandbox):
     def test_a_speaker_that_doesnt_answer_leaves_no_reason_behind(self):
