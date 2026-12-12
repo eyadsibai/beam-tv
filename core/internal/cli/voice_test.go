@@ -66,13 +66,72 @@ func TestVoiceSamsung(t *testing.T) {
 	}
 }
 
+// HDMI-CEC's voice is cectv's: its usage lines, the verbs it refused by name, and its
+// volume line.
+func TestVoiceCEC(t *testing.T) {
+	v := voiceOf("cec")
+	for cmd, want := range map[string]string{
+		"vol": "usage: cectv vol [N|up|down]",
+		"key": "usage: cectv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|... (several allowed)",
+	} {
+		if got := v.usage(cmd); got != want {
+			t.Errorf("usage(%s) = %q, want %q", cmd, got, want)
+		}
+	}
+	if !v.argsFirst || !v.levelOnly || v.failedAs {
+		t.Errorf("cectv checked arguments first, printed vol's level alone and worded failures whole: %+v", v)
+	}
+	for verb, want := range map[string]string{
+		"app":      "app isn't available over HDMI-CEC (no apps, casting or typing)",
+		"ytsearch": "ytsearch isn't available over HDMI-CEC (no apps, casting or typing)",
+		"gridtype": "gridtype isn't available over HDMI-CEC (no apps, casting or typing)",
+		"pair":     "unknown command 'pair'; see: cectv --help",
+		"close":    "unknown command 'close'; see: cectv --help",
+		"it's":     `unknown command "it's"; see: cectv --help`,
+	} {
+		if got, ok := v.refuses(verb); !ok || got != want {
+			t.Errorf("refuses(%q) = %q %v, want %q", verb, got, ok, want)
+		}
+	}
+	for _, verb := range []string{"status", "on", "off", "input", "hdmi", "vol", "volume", "mute", "unmute", "key",
+		"play", "next", "prev", "find", "host", "remote", "pipe", "", "--help"} {
+		if msg, ok := v.refuses(verb); ok {
+			t.Errorf("refuses(%q): %q", verb, msg)
+		}
+	}
+	// lgtv took whatever beam passed it
+	if msg, ok := voiceOf("lg").refuses("dance"); ok {
+		t.Errorf("lg refuses: %q", msg)
+	}
+	for _, c := range []struct {
+		kind string
+		vol  device.Volume
+		want string
+	}{
+		{"cec", device.Volume{Level: 20, Known: true}, "volume:  20"},
+		{"cec", device.Volume{Level: 20, Known: true, Muted: true}, "volume:  20 (muted)"},
+		{"lg", device.Volume{Level: 20, Known: true}, "volume:  20 "},
+		{"lg", device.Volume{Level: 20, Known: true, Muted: true}, "volume:  20 (muted)"},
+		{"lg", device.Volume{}, "volume:  ? "},
+	} {
+		if got := voiceOf(c.kind).volumeLine(c.vol); got != c.want {
+			t.Errorf("%s volumeLine(%+v) = %q, want %q", c.kind, c.vol, got, c.want)
+		}
+	}
+	st := device.Status{Name: "TV (HDMI-CEC, auto)", Power: "on", Volume: device.Volume{Level: 30, Known: true},
+		Answered: device.Answered{Power: true, Volume: true}}
+	if got, want := statusLines(v, st), "tv:      TV (HDMI-CEC, auto)\npower:   on\nvolume:  30\n"; got != want {
+		t.Errorf("statusLines = %q, want %q", got, want)
+	}
+}
+
 func TestStatusLinesName(t *testing.T) {
 	st := device.Status{Name: "Living Room QN55", Power: "on", Answered: device.Answered{Power: true}}
-	if got, want := statusLines(st), "tv:      Living Room QN55\npower:   on\n"; got != want {
+	if got, want := statusLines(voiceOf("samsung"), st), "tv:      Living Room QN55\npower:   on\n"; got != want {
 		t.Errorf("statusLines = %q, want %q", got, want)
 	}
 	st.Name = ""
-	if got, want := statusLines(st), "power:   on\n"; got != want {
+	if got, want := statusLines(voiceOf("samsung"), st), "power:   on\n"; got != want {
 		t.Errorf("no name: %q, want %q", got, want)
 	}
 }

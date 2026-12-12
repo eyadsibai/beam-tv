@@ -145,10 +145,20 @@ type Knocker interface {
 // ctx is done (at once, whatever it waits on), or when the TV goes away (an error).
 // Nothing reads in after it returns: an *os.File's read is ended then. A read blocked
 // on another kind of reader can't be ended from here; it's left to end when that read
-// returns, and what it read is dropped. Until a second driver has a pipe,
-// the protocol is the LG driver's own; then it moves into beam, on Events and Pointer.
+// returns, and what it read is dropped. LG's pipe is its driver's own, until its pointer
+// and keyboard move onto Events, Pointer and Typer; every other kind gets beam's own
+// pipe, which needs a PowerPoller.
 type Piper interface {
 	Pipe(ctx context.Context, in io.Reader, out io.Writer) error
+}
+
+// PowerPoller is a Session that can say quickly whether its TV is on (HDMI-CEC's `pow`),
+// for beam's own pipe (a session that isn't a Piper): the pipe asks every PollEvery, and
+// says {"power": "Active"} or {"power": "Standby"} each time that changes. An error of
+// kind ErrBusy is asked again at the next poll; any other ends the pipe.
+type PowerPoller interface {
+	PowerOn(ctx context.Context) (bool, error)
+	PollEvery() time.Duration
 }
 
 // Remoter is a Session that runs beam remote, the remote in a terminal: keys from term

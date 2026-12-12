@@ -83,8 +83,8 @@ func (c *command) connect(ctx context.Context, stderr io.Writer) (s device.Sessi
 }
 
 // statusLines is the TV's part of beam status: what it answered, as lgtv status (and
-// samsungtv's, with its tv: line) said it.
-func statusLines(st device.Status) string {
+// samsungtv's and cectv's, with their tv: line) said it, in the kind's voice v.
+func statusLines(v voice, st device.Status) string {
 	var b strings.Builder
 	if st.Name != "" {
 		fmt.Fprintln(&b, "tv:     ", st.Name)
@@ -96,20 +96,9 @@ func statusLines(st device.Status) string {
 		fmt.Fprintln(&b, "app:    ", or(st.App, "?"))
 	}
 	if st.Answered.Volume {
-		fmt.Fprintln(&b, volumeLine(st.Volume))
+		fmt.Fprintln(&b, v.volumeLine(st.Volume))
 	}
 	return b.String()
-}
-
-func volumeLine(v device.Volume) string {
-	level, mark := "?", ""
-	if v.Known {
-		level = fmt.Sprint(v.Level)
-	}
-	if v.Muted {
-		mark = "(muted)"
-	}
-	return fmt.Sprint("volume:  ", level, " ", mark)
 }
 
 func or(s, def string) string {
@@ -128,7 +117,7 @@ func (c *command) tvStatus(ctx context.Context, out, stderr io.Writer) (device.S
 	}
 	defer s.Close()
 	st, err := s.Status(ctx)
-	io.WriteString(out, statusLines(st))
+	io.WriteString(out, statusLines(c.voice(), st))
 	if err != nil {
 		c.report(stderr, "status", err, true)
 		return st, false
@@ -213,7 +202,7 @@ func (c *command) vol(ctx context.Context, args []string) int {
 	case len(args) == 0:
 		var v device.Volume
 		if v, err = s.Volume(ctx); err == nil {
-			fmt.Fprintln(c.stdout, volumeLine(v))
+			fmt.Fprintln(c.stdout, c.voice().volumeLine(v))
 		}
 	case args[0] == "up" || args[0] == "+":
 		err = s.SetVolume(ctx, device.VolumeChange{Step: 1})
@@ -274,7 +263,7 @@ func (c *command) mute(ctx context.Context, on bool) int {
 }
 
 // pipe is beam pipe, the bar's live connection: commands on stdin, one a line, and what
-// changes on the TV on stdout, as JSON lines. A TV that doesn't answer at once is said
+// changes on the TV on stdout, as JSON lines: the driver's own (Piper), or beam's. A TV that doesn't answer at once is said
 // to be off first ({"power": "off"}), before connecting gives up on it. It exits 0 when
 // stdin ends, 1 when the TV goes away, and 130 on Ctrl-C.
 func (c *command) pipe(ctx context.Context) int {
@@ -286,13 +275,15 @@ func (c *command) pipe(ctx context.Context) int {
 		return code
 	}
 	defer s.Close()
-	p, ok := s.(device.Piper)
-	if !ok {
-		return c.cantDo("run a pipe")
-	}
 	ctx, stop := untilSignal(ctx, os.Interrupt)
 	defer stop()
-	return c.ended(ctx, "pipe", p.Pipe(ctx, os.Stdin, c.stdout))
+	if p, ok := s.(device.Piper); ok {
+		return c.ended(ctx, "pipe", p.Pipe(ctx, os.Stdin, c.stdout))
+	}
+	if p, ok := s.(device.PowerPoller); ok { // beam's own pipe (pipe.go)
+		return c.ended(ctx, "pipe", c.sessionPipe(ctx, s, p, os.Stdin, c.stdout))
+	}
+	return c.cantDo("run a pipe")
 }
 
 // remote is beam remote, the remote in this terminal. Ctrl-C there is a key (quit);

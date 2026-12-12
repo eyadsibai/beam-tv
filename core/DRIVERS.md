@@ -28,6 +28,7 @@ Build only on what's shared, and add to `shared/` whatever a second driver would
 | `shared/wol`, `shared/discover` | Wake-on-LAN, and BEAM_NO_DISCOVERY's switch: `discover.Off()` turns off mDNS (`discover.MDNS`) and any search for a device Beam wasn't given the address of; `discover.Allowed(addr)` gates broadcasts (`wol.Send` sends only to loopback when it's off). Neither gates a unicast connection to an address that's set up: the driver's own WebSocket and REST, `dlna`'s SSDP and SOAP. A driver that adds a search or a broadcast must check them itself |
 | `shared/pair`, `config.WritePrivate` | `pair.Path(kind, tv, what)` for keys and tokens, written 0600 |
 | `shared/connect`, `shared/previous`, `shared/image`, `shared/youtube` | staggered connect, the "what was on before" store, screenshots, DIAL and YouTube's lounge |
+| `shared/runtime` | `Dir(name)`: a private folder for sockets and locks, as `tvcommon.runtime_dir` makes it (`$XDG_RUNTIME_DIR/<name>`, else a checked `/tmp/<name>-<uid>`); `Lock(path, wait)`: an `flock` the Python tools' locks on the same file exclude, `ErrBusy` once `wait` has passed |
 | `shared/beamlog` | `LogSafe(component, level, safe, message)`: our own words in `safe`, anything from the TV or the network in `message` (redacted) |
 
 ## 2. The interfaces
@@ -38,7 +39,7 @@ Report failures with the typed errors. `cli` turns them into words and exit code
 
 - **`ErrUnsupported`**: the kind of TV can't do this at all (Samsung can't list its inputs). Return `device.Unsupported("list its inputs")`, from any method, `Connect` included. `beam` says `beam: the <tv> (<kind>) can't list its inputs`, exit 2, the same line for every kind.
 - **`ErrCantDo`**: the TV can't do it now, for a reason the user can fix (no MAC address saved yet, no media control by that name). Said in the kind's voice, exit 1.
-- **`ErrOff`, `ErrUnreachable`, `ErrNoAnswer`, `ErrRefused`, `ErrNotPaired`**: said in the kind's voice, exit 1. A refused or unanswered request reads `<tool>: <command> failed: <why>` when the voice says so (section 3).
+- **`ErrOff`, `ErrUnreachable`, `ErrNoAnswer`, `ErrRefused`, `ErrNotPaired`, `ErrBusy`**: said in the kind's voice, exit 1. `ErrBusy` is another command using what only one can use at a time (HDMI-CEC's adapter); the pipe asks again later. A refused or unanswered request reads `<tool>: <command> failed: <why>` when the voice says so (section 3).
 
 Use `device.Errorf(kind, msg)` or `device.Wrap(kind, msg, err)`; `msg` is what the user reads.
 
@@ -51,6 +52,7 @@ The optional features are separate interfaces. Implement one only when the TV ca
   - `Knocker`, `DevModer`, `YouTubePlayer`, `AwaitOner`.
 - **On the Session:**
   - `AppResolver`: find the app the user named your own way (`Resolve(ctx, words)`). For example: the TV's list, then the IDs in `shared/apps` the TV says it has, then the words as an ID. `beam` says "no app named" for blank words before asking it. An app it can't find is an `ErrRefused` whose message is the sentence to say. Without it, `beam app` matches on `Apps()`.
+  - `PowerPoller`: whether the TV is on, asked quickly and often. With it, a session that isn't a `Piper` gets beam's own `beam pipe` (`internal/cli/pipe.go`): `key NAME`, `enter` and `wake` in; `{"power": "Active"|"Standby"}` when it changes, and `{"ready": true, "keyboard": false}`, out. LG keeps its own `Piper` until its pointer and keyboard move onto `Events`, `Pointer` and `Typer`.
   - `AppLabeler`, `Recaller`, `Remoter`, `Piper`, `Notifier`, `Opener`, `Typer`, `Keyboarder`, `GridTyper`, `MediaKeys`, `Screenshotter`, `Pointer`, `Events`, `Seeker`, `YouTubeSearcher`.
 
 `Status.Name` is the TV's own name and model, printed as the `tv:` line. Leave it `""` if the TV's tool never printed one (LG's didn't).
@@ -71,6 +73,7 @@ Keep a session **lazy** when connecting can show a prompt on the TV. `Status`, v
 - `tool` is the prefix of every message (`samsungtv: ...`).
 - `failedAs: true` makes a refused or unanswered request read `<tool>: <command> failed: <why>` (LG). With `false`, the driver's error is the whole sentence (`<tool>: <why>`, Samsung). Word your errors to match.
 - `usages` holds only the usage lines that differ from the shared ones (`usages` in `voice.go`).
+- The rest say how the tool behaved where it differed from `lgtv`: `argsFirst` (it checked a command's arguments before reaching the TV), `levelOnly` (`vol` printed the level alone), `joinedVolume` (no space after the level in `volume:  20`), and `verbs`, `cant` and `cantSays` (the commands it refused by name: `cectv`'s "app isn't available over HDMI-CEC", exit 1, and "unknown command" for any it didn't know).
 
 A kind with no Python tool (Roku, say) needs no entry. It speaks as `beam`.
 
