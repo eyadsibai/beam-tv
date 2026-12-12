@@ -1170,11 +1170,13 @@ status_json() {
   LOG_TMP="$tmp"   # log_exit, the EXIT trap, removes it
   { rc=0; "$TV" status >"$tmp/tv" 2>/dev/null || rc=$?; echo "$rc" >"$tmp/tv.rc"; } &
   if [[ -n $SONOS && $SPEAKER_KIND == sonos ]]; then
-    { sonos_cmd status >"$tmp/sonos" 2>/dev/null || log_tolerated; } &
+    # (no BEAM_ERRFILE: a speaker's tolerated failure mustn't leave a reason in the file the
+    # other jobs running beside it share, even for the moment until log_tolerated clears it)
+    { BEAM_ERRFILE= sonos_cmd status >"$tmp/sonos" 2>/dev/null || :; } &
   elif [[ -n $SONOS && $SPEAKER_KIND == @(heos|musiccast) ]]; then
     # One connection for all three (a HEOS speaker serves few at a time), as sonos.py's lines
     { local st
-      st="$(speaker status 2>/dev/null)" || { log_tolerated; st='{}'; }
+      st="$(BEAM_ERRFILE= speaker status 2>/dev/null)" || st='{}'   # (as for sonos, above)
       jq -r '"volume \(.volume // "")", "mute \(if .muted == true then "on" elif .muted == false then "off" else "" end)",
              "playback \(.playback // "")"' <<<"$st" >"$tmp/sonos" 2>/dev/null || : >"$tmp/sonos"; } &
   else
