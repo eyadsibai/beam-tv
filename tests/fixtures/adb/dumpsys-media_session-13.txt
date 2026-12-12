@@ -1,0 +1,25 @@
+MEDIA SESSION SERVICE (dumpsys media_session)
+
+2 sessions listeners.
+Global priority session is null
+User Records:
+Record for full_user=0
+  Volume key long-press listener: null
+  Media key listener: null
+  Last MediaButtonReceiver: null
+  Media button session is com.netflix.ninja/NetflixMediaSession (userId=0)
+  Sessions Stack - have 1 sessions:
+    NetflixMediaSession com.netflix.ninja/NetflixMediaSession (userId=0)
+      ownerPid=7001, ownerUid=10120, userId=0
+      package=com.netflix.ninja
+      launchIntent=null
+      mediaButtonReceiver=null
+      active=true
+      flags=3
+      rating type=0
+      controllers: 2
+      state=PlaybackState {state=2, position=1834000, buffered position=0, speed=0.0, updated=81700000, actions=1078, custom actions=[], active item id=-1, error=null}
+      audioAttrs=AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MOVIE flags=0x800 tags= bundle=null
+      volumeType=1, controlType=2, max=100, current=40
+      metadata: size=5, description=Stranger Things, Chapter One: The Vanishing, Season 1, null
+      queueTitle=null, size=0

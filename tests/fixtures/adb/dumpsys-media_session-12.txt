@@ -1,0 +1,46 @@
+MEDIA SESSION SERVICE (dumpsys media_session)
+
+3 sessions listeners.
+Global priority session is null
+User Records:
+Record for full_user=0
+  Volume key long-press listener: null
+  Volume key long-press listener package: null
+  Media key listener: null
+  Media key listener package: null
+  OnMediaKeyEventDispatchedListener: added 0 listener(s)
+  OnMediaKeyEventSessionChangedListener: added 1 listener(s)
+    from com.google.android.tvlauncher
+  Last MediaButtonReceiver: MBR {pkg=com.google.android.youtube.tv, type=1}
+  Media button session is com.google.android.youtube.tv/MediaSessionHelper (userId=0)
+  Sessions Stack - have 2 sessions:
+    MediaSessionHelper com.google.android.youtube.tv/MediaSessionHelper (userId=0)
+      ownerPid=5123, ownerUid=10093, userId=0
+      package=com.google.android.youtube.tv
+      launchIntent=null
+      mediaButtonReceiver=MBR {pkg=com.google.android.youtube.tv, type=1}
+      active=true
+      flags=3
+      rating type=0
+      controllers: 4
+      state=PlaybackState {state=3, position=73215, buffered position=95000, speed=1.0, updated=81723456, actions=3669, custom actions=[], active item id=-1, error=null}
+      audioAttrs=AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_UNKNOWN flags=0x800 tags= bundle=null
+      volumeType=1, controlType=2, max=100, current=40
+      metadata: size=7, description=Never Gonna Give You Up, Rick Astley, null
+      queueTitle=null, size=0
+    ExoPlayer com.plexapp.android/ExoPlayer (userId=0)
+      ownerPid=6022, ownerUid=10101, userId=0
+      package=com.plexapp.android
+      launchIntent=null
+      mediaButtonReceiver=null
+      active=false
+      flags=3
+      rating type=0
+      controllers: 1
+      state=PlaybackState {state=2, position=1200000, buffered position=0, speed=0.0, updated=80000000, actions=822, custom actions=[], active item id=-1, error=null}
+      audioAttrs=AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MOVIE flags=0x800 tags= bundle=null
+      volumeType=1, controlType=2, max=100, current=40
+      metadata: size=4, description=Old Film, null, null
+      queueTitle=null, size=0
+Audio playback (lastly played comes first)
+  uid=10093 packages=com.google.android.youtube.tv
