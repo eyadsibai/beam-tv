@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,10 +17,11 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/wol"
 )
 
-// The commands that don't hold an SSAP connection: on (Wake-on-LAN), cast, devmode.
+// What doesn't hold an SSAP connection: on (Wake-on-LAN), cast, devmode.
 
 // sendWOL wakes the TV with Wake-on-LAN, for the commands not in beam yet.
 func sendWOL(mac, host string) {
@@ -79,13 +82,14 @@ func devmodeURL() string {
 func devmodeCheck() string { return devmodeURL() + "/secure/CheckDevModeSession.dev" }
 func devmodeReset() string { return devmodeURL() + "/secure/ResetDevModeSession.dev" }
 
-func devmodeFile() string { return secret("devmode-token") }
+// devmodeFile is where this TV's Developer Mode token is kept (keys/<tv>.lg-devmode-token).
+func (c tvConf) devmodeFile() string { return pair.Path("lg", c.name, "devmode-token") }
 
-func loadDevmodeToken() string {
+func (c tvConf) loadDevmodeToken() string {
 	if tok := py.Strip(os.Getenv("LGTV_DEVMODE_TOKEN")); tok != "" {
 		return tok
 	}
-	data, err := os.ReadFile(devmodeFile())
+	data, err := os.ReadFile(c.devmodeFile())
 	if err != nil {
 		return ""
 	}
@@ -94,17 +98,32 @@ func loadDevmodeToken() string {
 
 var tokenRe = regexp.MustCompile(`^[A-Za-z0-9_-]{8,}$`)
 
-func saveDevmodeToken(tok string) {
+func (c tvConf) saveDevmodeToken(tok string) error {
 	tok = py.Strip(tok)
 	if !tokenRe.MatchString(tok) {
-		die("that doesn't look like an LG Developer Mode sessionToken")
+		return errors.New("that doesn't look like an LG Developer Mode sessionToken")
 	}
-	if err := config.WritePrivate(devmodeFile(), []byte(tok+"\n")); err != nil {
-		die(oserr(err, devmodeFile()))
+	if err := config.WritePrivate(c.devmodeFile(), []byte(tok+"\n")); err != nil {
+		return errors.New(oserr(err, c.devmodeFile()))
 	}
+	return nil
 }
 
-func devmodeCall(u, tok string) string {
+// hideToken takes the token out of an error's text, as it is and as a link spells it:
+// scrub already took the link out, but a server can echo the token back in its own words
+// (a redirect to a malformed Location, say).
+func hideToken(text, tok string) string {
+	if tok == "" {
+		return text
+	}
+	for _, t := range []string{tok, url.QueryEscape(tok), url.PathEscape(tok)} {
+		text = strings.ReplaceAll(text, t, "...")
+	}
+	return text
+}
+
+// devmodeCall asks LG's server (u) about the session, and returns the time it has left.
+func devmodeCall(u, tok string) (string, error) {
 	text, err := fetchText(u+"?"+urlencode([]kv{{"sessionToken", tok}}), nil, nil, 15*time.Second)
 	var data *py.Object
 	if err == nil {
@@ -118,25 +137,25 @@ func devmodeCall(u, tok string) string {
 		}
 	}
 	if err != nil {
-		die(fmt.Sprintf("couldn't reach developer.lge.com (%v)", err))
+		return "", fmt.Errorf("couldn't reach developer.lge.com (%s)", hideToken(err.Error(), tok))
 	}
 	if data.Get("result") != "success" {
 		why := data.Get("errorMsg")
 		if !py.Truthy(why) {
 			why = data
 		}
-		die(fmt.Sprintf("LG refused the Developer Mode token (%s)", py.Str(why)))
+		return "", fmt.Errorf("LG refused the Developer Mode token (%s)", hideToken(py.Str(why), tok))
 	}
 	if py.Truthy(data.Get("errorMsg")) {
-		return py.Strip(py.Str(data.Get("errorMsg")))
+		return py.Strip(py.Str(data.Get("errorMsg"))), nil
 	}
-	return ""
+	return "", nil
 }
 
 // fetchDevmodeToken reads /var/luna/preferences/devmode_enabled over SSH, with webOS Dev
-// Manager's saved device entry (~/.webos/ose/novacom-devices.json).
-func fetchDevmodeToken() {
-	home := pathStr(os.Getenv("HOME"))
+// Manager's saved device entry (~/.webos/ose/novacom-devices.json), and keeps it.
+func (c tvConf) fetchDevmodeToken() error {
+	home := py.PathStr(os.Getenv("HOME"))
 	nova := filepath.Join(home, ".webos", "ose", "novacom-devices.json")
 	data, err := os.ReadFile(nova)
 	var v any
@@ -144,29 +163,28 @@ func fetchDevmodeToken() {
 		v, err = py.Load(data)
 	}
 	if err != nil {
-		die(fmt.Sprintf("no webOS Dev Manager devices in %s; add the TV in `lgtv devmode gui` first, "+
-			"or pass the token directly with `lgtv devmode set <token>`", nova))
+		return fmt.Errorf("no webOS Dev Manager devices in %s; add the TV in `lgtv devmode gui` first, "+
+			"or pass the token directly with `lgtv devmode set <token>`", nova)
 	}
 	devices, ok := v.([]any)
 	if !ok || len(devices) == 0 {
-		die(fmt.Sprintf("%s has no devices", nova))
+		return fmt.Errorf("%s has no devices", nova)
 	}
-	want := loadConf().host
 	dev := py.AsObject(devices[0])
 	for _, d := range devices {
-		if h, ok := py.AsObject(d).Get("host").(string); ok && h == want {
+		if h, ok := py.AsObject(d).Get("host").(string); ok && h == c.host {
 			dev = py.AsObject(d)
 			break
 		}
 	}
 	if dev == nil {
-		die(fmt.Sprintf("%s has no devices", nova))
+		return fmt.Errorf("%s has no devices", nova)
 	}
 	host := ""
 	if py.Truthy(dev.Get("host")) {
 		host = py.Str(dev.Get("host"))
-	} else {
-		host = tvHost()
+	} else if host, err = c.findHost(); err != nil {
+		return err
 	}
 	port := "9922"
 	if py.Truthy(dev.Get("port")) {
@@ -189,14 +207,14 @@ func fetchDevmodeToken() {
 		if dev.Has("name") {
 			name = dev.Get("name")
 		}
-		die(fmt.Sprintf("device %s in %s has no SSH privateKey", py.ValueRepr(name), nova))
+		return fmt.Errorf("device %s in %s has no SSH privateKey", py.ValueRepr(name), nova)
 	}
-	keyPath := pathStr(expandUser(keyName))
+	keyPath := py.PathStr(py.ExpandUser(keyName))
 	if !filepath.IsAbs(keyPath) {
 		keyPath = filepath.Join(home, ".ssh", keyName)
 	}
 	if _, err := os.Stat(keyPath); err != nil {
-		die(fmt.Sprintf("SSH key %s not found", keyPath))
+		return fmt.Errorf("SSH key %s not found", keyPath)
 	}
 	passphrase := ""
 	if py.Truthy(dev.Get("passphrase")) {
@@ -204,8 +222,9 @@ func fetchDevmodeToken() {
 	}
 	tmp, err := os.MkdirTemp("", "")
 	if err != nil {
-		die(err.Error())
+		return err
 	}
+	defer os.RemoveAll(tmp)
 	// Copy the key with 0600 permissions in case webos-dev-manager left it readable to others
 	tmpKey := filepath.Join(tmp, "id_tv")
 	keyData, err := os.ReadFile(keyPath)
@@ -213,8 +232,7 @@ func fetchDevmodeToken() {
 		err = os.WriteFile(tmpKey, keyData, 0o600)
 	}
 	if err != nil {
-		os.RemoveAll(tmp)
-		die(oserr(err, keyPath))
+		return errors.New(oserr(err, keyPath))
 	}
 	env := os.Environ()
 	if passphrase != "" {
@@ -228,6 +246,7 @@ func fetchDevmodeToken() {
 	}
 	// webOS Developer Mode runs an older Dropbear SSH server with legacy ssh-rsa keys
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
 	cmd := exec.CommandContext(ctx, "ssh", "-p", port, "-i", tmpKey,
 		"-o", "IdentitiesOnly=yes",
 		// Older OpenSSH (8.x) refuses options it doesn't know
@@ -246,11 +265,9 @@ func fetchDevmodeToken() {
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	runErr := cmd.Run()
-	cancel()
-	os.RemoveAll(tmp)
 	var ee *exec.ExitError
 	if runErr != nil && !errors.As(runErr, &ee) && ctx.Err() == nil {
-		die(fmt.Sprintf("can't run ssh (%v)", runErr))
+		return fmt.Errorf("can't run ssh (%v)", runErr)
 	}
 	if runErr != nil || py.Strip(stdout.String()) == "" {
 		lines := py.SplitLines(py.Strip(stderr.String()))
@@ -258,12 +275,17 @@ func fetchDevmodeToken() {
 		if len(lines) > 0 {
 			why = lines[len(lines)-1]
 		}
-		die(fmt.Sprintf("couldn't read token from %s:%s (%s); is the TV on with Developer Mode Key Server active?", host, port, why))
+		return fmt.Errorf("couldn't read token from %s:%s (%s); is the TV on with Developer Mode Key Server active?", host, port, why)
 	}
-	saveDevmodeToken(py.Strip(stdout.String()))
+	return c.saveDevmodeToken(py.Strip(stdout.String()))
 }
 
-func cmdDevmode(args []string) {
+// DevMode is beam devmode [renew [--quiet] | status | fetch | set <token> | gui]: keep LG
+// Developer Mode's 1000-hour session alive (for sideloaded apps such as Moonlight), or
+// open webOS Dev Manager. It talks to LG's server, not the TV (fetch reads the token from
+// the TV over ssh). What it says goes to out; its errors are lgtv's words.
+func (d *Driver) DevMode(ctx context.Context, args []string, out io.Writer) error {
+	c := d.conf
 	quiet := false
 	var rest []string
 	for _, a := range args {
@@ -287,43 +309,56 @@ func cmdDevmode(args []string) {
 			}
 		}
 		if exe == "" {
-			die("webos-dev-manager isn't installed (run: just switch)")
+			return errors.New("webos-dev-manager isn't installed (run: just switch)")
 		}
 		cmd := exec.Command(exe)
 		cmd.Env = append(os.Environ(), "WEBKIT_DISABLE_DMABUF_RENDERER=1")
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		if err := cmd.Start(); err != nil {
-			die(err.Error())
+			return err
 		}
 		cmd.Process.Release()
-		return
+		return nil
 	case "set":
 		if len(rest) != 2 {
-			die("usage: lgtv devmode set <sessionToken>")
+			return errors.New("usage: lgtv devmode set <sessionToken>")
 		}
-		saveDevmodeToken(rest[1])
+		if err := c.saveDevmodeToken(rest[1]); err != nil {
+			return err
+		}
 		sub = "renew"
 	case "fetch":
-		fetchDevmodeToken()
+		if err := c.fetchDevmodeToken(); err != nil {
+			return err
+		}
 		sub = "renew"
 	}
 	if sub != "renew" && sub != "status" {
-		die("usage: lgtv devmode [renew [--quiet] | status | fetch | set <token> | gui]")
+		return errors.New("usage: lgtv devmode [renew [--quiet] | status | fetch | set <token> | gui]")
 	}
-	tok := loadDevmodeToken()
+	tok := c.loadDevmodeToken()
 	if tok == "" {
 		if quiet {
-			return
+			return nil
 		}
-		die("no Developer Mode token saved; run `lgtv devmode fetch` (after adding the TV in `lgtv devmode gui`) " +
+		return errors.New("no Developer Mode token saved; run `lgtv devmode fetch` (after adding the TV in `lgtv devmode gui`) " +
 			"or `lgtv devmode set <token>`")
 	}
 	if sub == "renew" {
-		devmodeCall(devmodeReset(), tok)
-		left := devmodeCall(devmodeCheck(), tok)
-		fmt.Printf("Developer Mode session renewed (%s remaining)\n", left)
-	} else {
-		left := devmodeCall(devmodeCheck(), tok)
-		fmt.Printf("Developer Mode session: %s remaining\n", left)
+		if _, err := devmodeCall(devmodeReset(), tok); err != nil {
+			return err
+		}
+		left, err := devmodeCall(devmodeCheck(), tok)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Developer Mode session renewed (%s remaining)\n", left)
+		return nil
 	}
+	left, err := devmodeCall(devmodeCheck(), tok)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Developer Mode session: %s remaining\n", left)
+	return nil
 }

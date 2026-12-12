@@ -93,16 +93,40 @@ func client(timeout time.Duration) *http.Client {
 	}}
 }
 
-// pyURLError turns a request's failure into what urllib raises.
-func pyURLError(err error) error {
+// errClosed is a server that hung up without answering: http.client's RemoteDisconnected,
+// which urlopen lets through as it is.
+var errClosed = errors.New("Remote end closed connection without response")
+
+// pyURLError turns a request's failure into what urllib raises. Go's *url.Error names the
+// whole link, which may carry a secret (devmode's ?sessionToken=), so only what's inside
+// it is said, and scrub takes out any link left.
+func pyURLError(err error, rawURL string) error {
 	var he httpStatusError
 	if errors.As(err, &he) {
 		return he
 	}
-	if s, ok := py.OSError(err); ok {
-		return urlError{reason: s}
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err
 	}
-	return urlError{reason: err.Error()}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return errClosed
+	}
+	if s, ok := py.OSError(err); ok {
+		return urlError{reason: scrub(s, rawURL)}
+	}
+	return urlError{reason: scrub(err.Error(), rawURL)}
+}
+
+// scrub takes the link, and its query on its own, out of an error's text.
+func scrub(text, rawURL string) string {
+	if rawURL != "" {
+		text = strings.ReplaceAll(text, rawURL, "the link")
+	}
+	if i := strings.IndexByte(rawURL, '?'); i >= 0 && i < len(rawURL)-1 {
+		text = strings.ReplaceAll(text, rawURL[i+1:], "...")
+	}
+	return text
 }
 
 // openURL is urllib.request.urlopen: GET, or POST data. A response that isn't 2xx is an
@@ -115,7 +139,7 @@ func openURL(rawURL string, data []byte, headers map[string]string, timeout time
 	}
 	req, err := http.NewRequest(method, rawURL, body)
 	if err != nil {
-		return nil, urlError{reason: err.Error()}
+		return nil, pyURLError(err, rawURL)
 	}
 	req.Header.Set("User-Agent", "Python-urllib/3")
 	if data != nil {
@@ -130,7 +154,7 @@ func openURL(rawURL string, data []byte, headers map[string]string, timeout time
 		if ws.IsTimeout(err) && !(errors.As(err, &op) && op.Op == "dial") {
 			return nil, urlError{reason: "timed out", headerTimeout: true}
 		}
-		return nil, pyURLError(err)
+		return nil, pyURLError(err, rawURL)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		resp.Body.Close()
@@ -148,10 +172,13 @@ func fetchText(rawURL string, data []byte, headers map[string]string, timeout ti
 	defer resp.Body.Close()
 	b, err := io.ReadAll(resp.Body)
 	if err != nil {
-		if s, ok := py.OSError(err); ok {
-			return "", errors.New(s)
+		if errors.Is(err, io.ErrUnexpectedEOF) {
+			return "", errors.New("IncompleteRead") // a body cut short
 		}
-		return "", err
+		if s, ok := py.OSError(err); ok {
+			return "", errors.New(scrub(s, rawURL))
+		}
+		return "", errors.New(scrub(err.Error(), rawURL))
 	}
 	return py.DecodeIgnore(b), nil
 }
@@ -232,7 +259,8 @@ func dialYoutubeIn(host string, timeout time.Duration) (state, screen string, er
 func dialStop(host, name string, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, dialURL(host, name)+"/run", nil)
+	link := dialURL(host, name) + "/run"
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, link, nil)
 	if err != nil {
 		return err
 	}
@@ -242,14 +270,14 @@ func dialStop(host, name string, timeout time.Duration) error {
 	}
 	resp, err := client(timeout).Do(req)
 	if err != nil {
-		return pyURLError(err)
+		return pyURLError(err, link)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return httpStatusError{resp.StatusCode, strings.TrimSpace(strings.TrimPrefix(resp.Status, fmt.Sprint(resp.StatusCode)))}
 	}
 	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-		return pyURLError(err)
+		return pyURLError(err, link)
 	}
 	return nil
 }

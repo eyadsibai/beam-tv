@@ -40,6 +40,7 @@ the state it shows, /_sim/set takes:
   {"quick_start": true}           Quick Start+: off (ssap://system/turnOff) leaves it answering, in
                                   "Active Standby", and Wake-on-LAN brings it back to "Active"
   {"devmode_token": "<token>"}    the Developer Mode session token LG's server accepts (below)
+  {"devmode_echo": true}          a refusal says the token back, as sent and as the link spelled it
   {"power": "Active Standby"}     a state the TV reports while it still answers (with Quick
                                   Start+, an "off" TV answers as "Active Standby"); "Active"
                                   and "Screen Off" too. "off" and "on" turn it off and wake it
@@ -261,6 +262,7 @@ class LGTV:
         self.tasks = set()              # background tasks, kept until they finish
         self.quick_start = False        # Quick Start+: "off" is Active Standby, still answering
         self.devmode_token, self.devmode_checks, self.devmode_resets = "", 0, 0
+        self.devmode_echo = False
 
     def state(self):
         return {"power": self.power, "volume": self.volume, "muted": self.muted, "app": self.app,
@@ -332,6 +334,8 @@ class LGTV:
             self.quick_start = bool(changes["quick_start"])
         if "devmode_token" in changes:
             self.devmode_token = str(changes["devmode_token"])
+        if "devmode_echo" in changes:
+            self.devmode_echo = bool(changes["devmode_echo"])
         for k in ("pairing", "volume", "muted", "text"):
             if k in changes:
                 setattr(self, k, changes[k])
@@ -367,6 +371,7 @@ class LGTV:
             self.running, self.youtube_search, self.launch_delay = {self.app}, None, 0.0
             self.dial_started, self.dial_screen, self.dial_log, self.dial_fresh = False, None, [], False
             self.devmode_checks = self.devmode_resets = 0
+            self.devmode_echo = False
             self.dlna_actions, self.dlna_fetches = [], []
             self.dlna_gen += 1
             self.transport, self.uri, self.played_at, self.duration = "NO_MEDIA_PRESENT", "", 0.0, ""
@@ -1005,7 +1010,8 @@ class LGTV:
         reset = request.path.endswith("ResetDevModeSession.dev")
         tok = request.query.get("sessionToken", "")
         if not self.devmode_token or tok != self.devmode_token:
-            return web.json_response({"result": "fail", "errorMsg": "Invalid session token"})
+            why = f"Invalid session token {tok} ({request.rel_url.raw_query_string})" if self.devmode_echo else "Invalid session token"
+            return web.json_response({"result": "fail", "errorMsg": why})
         if reset:
             self.devmode_resets += 1
         else:
