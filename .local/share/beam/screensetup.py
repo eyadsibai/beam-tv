@@ -701,6 +701,7 @@ def main(argv):
             return pair(term)
         except SunshineError as e:
             print(f"beam screen pair: {e}", file=sys.stderr)
+            tvcommon.log_error("screen", str(e))   # (redacted) why, on beam's line for the command
             return 1
         except (EOFError, KeyboardInterrupt):
             print(file=sys.stderr)

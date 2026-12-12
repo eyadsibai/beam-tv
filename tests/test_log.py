@@ -5,11 +5,13 @@ import concurrent.futures
 import contextlib
 import http.client
 import importlib.util
+import io
 import json
 import os
 import pathlib
 import re
 import select
+import shutil
 import signal
 import stat
 import subprocess
@@ -122,8 +124,10 @@ class PythonLogTests(Sandbox):
     def test_a_log_that_cant_be_written_breaks_nothing(self):
         (self.home / "state").write_text("a file where the folder should be")
         tvcommon.log("lgtv", "ERROR", "nowhere")   # no exception
-        with mock.patch("os.write", side_effect=OSError(28, "No space left on device")):
-            tvcommon.log("lgtv", "ERROR", "disk full")
+        (self.home / "state").unlink()   # the folder can be made again; now the disk is full
+        with mock.patch("os.write", side_effect=OSError(28, "No space left on device")) as write:
+            tvcommon.log("lgtv", "ERROR", "disk full")   # no exception
+        write.assert_called()
 
     def test_run_logged_logs_an_error_and_a_crash(self):
         def die():
@@ -160,6 +164,68 @@ class PythonLogTests(Sandbox):
         self.assertIn("tv1 at ip1 doesn't answer; speaker1 at ip2; host1", text)
         for leak in ("192.168", "living_room", " arc "):
             self.assertNotIn(leak, text)
+
+    def test_bundle_replaces_a_one_word_host_name(self):
+        # No domain to know it by: it's replaced as a configured host, and --keep-ips doesn't keep it
+        # In any case, given with a port, and localhost left as it is
+        self.config('BEAM_TV_den="lg Receiver"\nBEAM_SONOS_arc=192.168.1.40\nBEAM_SPEAKER_amp="heos amp:1255"\n'
+                    'BEAM_TV_emu="lg localhost"\n')
+        tvcommon.log("lgtv", "ERROR", "receiver doesn't answer; arc at 192.168.1.40; AMP too; localhost is fine")
+        for keep in (False, True):
+            with self.subTest(keep_ips=keep):
+                text = tvcommon.log_bundle(self.home / "bundle.txt", keep_ips=keep).read_text()
+                self.assertIn("tvhost1 doesn't answer; speaker1 at ", text)
+                self.assertIn("; tvhost2 too; localhost is fine", text)
+                self.assertNotIn("eceiver", text)
+                self.assertEqual("192.168.1.40" in text, keep)
+
+    def test_bundle_wont_overwrite_the_log(self):
+        tvcommon.log("lgtv", "ERROR", "kept")
+        for own in (self.log, self.log.with_name("beam.log.1")):
+            own.touch()
+            with self.subTest(own=own.name), self.assertRaisesRegex(ValueError, "Beam's own log"):
+                tvcommon.log_bundle(own)
+        self.assertIn("kept", self.log.read_text())
+
+
+class HandledFailuresAreLogged(Sandbox):
+    """A tool that catches its own error and returns 1 still says why in the log (redacted)."""
+
+    def test_each_tool_logs_the_error_it_handled(self):
+        import library
+        import screensetup
+        import sonos
+        import speaker
+        cases = (("sonos", lambda: mock.patch.object(sonos, "run", side_effect=sonos.SonosError(f"no answer from {LINK}")),
+                  lambda: sonos.main(["192.0.2.5", "status"])),
+                 ("speaker", lambda: mock.patch.object(speaker, "run", side_effect=speaker.SpeakerError(f"refused at {LINK}")),
+                  lambda: speaker.main(["heos", "192.0.2.5", "status"])),
+                 ("screen", lambda: mock.patch.object(screensetup, "pair",
+                                                     side_effect=screensetup.SunshineError(f"no Sunshine at {LINK}")),
+                  lambda: screensetup.main(["pair"])),
+                 ("library", contextlib.nullcontext, lambda: library.main(["frobnicate"])))
+        for tool, patch, run in cases:
+            with self.subTest(tool=tool), patch(), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(run(), 1)
+                self.assertRegex(self.lines()[-1], rf" {tool} ERROR \[\d+\] ")
+        self.assertIn("unknown command", self.lines()[-1])
+        self.assertNotIn(LINK, self.log.read_text())
+
+
+class ToleratedSpeakerFailures(Sandbox):
+    def test_a_speaker_that_doesnt_answer_leaves_no_reason_behind(self):
+        # beam status goes on past a speaker that fails: its error mustn't stay in BEAM_ERRFILE
+        # to become the reason on the command's line. jq, run after the speaker, looks.
+        self.config('BEAM_TV_living="lg 127.0.0.1 speaker=den"\nBEAM_SPEAKER_den="heos 127.0.0.1 port=9"\n')
+        seen = self.home / "errfile-seen"
+        self.stub("jq", f"import os, sys\nf = os.environ.get('BEAM_ERRFILE', '')\n"
+                        f"if f and os.path.exists(f):\n    open({str(seen)!r}, 'a').write(open(f).read())\n"
+                        f"os.execv({shutil.which('jq')!r}, ['jq', *sys.argv[1:]])\n")
+        for args in (("status",), ("status", "--json")):
+            with self.subTest(args=args):
+                r = self.beam(*args)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertFalse(seen.exists(), seen.read_text() if seen.exists() else "")
 
 
 class BashBeamLogTests(Sandbox):
@@ -289,6 +355,13 @@ class BashBeamLogTests(Sandbox):
         with self.assertRaises(ProcessLookupError):
             os.kill(int(started.read_text()), 0)
 
+    def test_a_failed_youtube_search_says_why_without_the_search(self):
+        self.stub("yt-dlp", "import sys; d = sys.stdin.read(); sys.stderr.write('ERROR: ' + d + '\\n'); sys.exit(1)\n")
+        r = self.beam("youtube", "search", f"cats {SECRET}")
+        self.assertEqual(r.returncode, 1)
+        self.assertRegex(self.lines()[-1], r" beam ERROR \[\d+\] youtube search: exit 1 in \S+: YouTube search failed$")
+        self.assertNotIn(SECRET, self.log.read_text())
+
     def test_beam_youtube_search_hands_over_and_writes_the_line(self):
         self.stub("yt-dlp", "import sys, json\nsys.stdin.read()\nprint(json.dumps({'entries': []}))\n")
         r = self.beam("youtube", "search", f"cats {SECRET}")
@@ -373,12 +446,17 @@ class NoSecretReachesTheLog(Sandbox):
             with self.subTest(debug=debug):
                 self.beam("tv", "youtube", "--stdin", input=LINK + "\n", BEAM_DEBUG=debug)
                 self.beam("tv", "ytsearch", "--stdin", input=search + "\n", BEAM_DEBUG=debug)
-                self.beam("tv", "type", f"typed {SECRET}", BEAM_DEBUG=debug)
-                self.beam("tv", "open", "--stdin", input=LINK + "\n", BEAM_DEBUG=debug)
+                # Each got as far as the TV (which isn't there), past reading what it was given
+                for r in (self.beam("tv", "type", f"typed {SECRET}", BEAM_DEBUG=debug),
+                          self.beam("tv", "open", "--stdin", input=LINK + "\n", BEAM_DEBUG=debug)):
+                    self.assertEqual(r.returncode, 1, r.stderr)
+                    self.assertIn("not reachable", r.stderr)
                 self.beam("log", "plugin", "WARN", "--stdin", input=LINK + "\n", BEAM_DEBUG=debug)
         text = self.log.read_text()
         self.assertIn("tv youtube: exit 1", text)
         self.assertIn("tv ytsearch: exit 1", text)
+        self.assertEqual(text.count("] tv type: exit 1 in "), 2, text)   # once in each DEBUG mode
+        self.assertEqual(text.count("] tv open: exit 1 in "), 2, text)
         self.assertNotIn(SECRET, text)
         self.assertNotIn("dQw4w9WgXcQ", text)
         for ln in text.splitlines():
@@ -530,6 +608,82 @@ class NoSecretReachesTheLog(Sandbox):
         self.assertNotIn(SECRET, line)
 
 
+class SpeakerTextStaysOut(Sandbox):
+    """What a speaker says (a HEOS refusal's text, its players' names, a broken reply that
+    Python's own words quote) is the device's, and may hold a terminal's escapes: with DEBUG
+    lines on, none of it reaches the log, raw or at all. The speakers are the simulators
+    (tests/sim/heos_sim.py, musiccast_sim.py, sonos_sim.py) on 127.0.0.1."""
+
+    @classmethod
+    def setUpClass(cls):
+        import speaker_harness
+        cls.sims = []
+        try:
+            for kind in (speaker_harness.HeosSim, speaker_harness.MusicCastSim, speaker_harness.SonosSim):
+                cls.sims.append(kind())
+        except BaseException:
+            cls.tearDownClass()
+            raise
+        cls.heos, cls.mc, cls.sonos = cls.sims
+
+    @classmethod
+    def tearDownClass(cls):
+        for sim in cls.sims:
+            sim.stop()
+
+    def setUp(self):
+        super().setUp()
+        for sim in self.sims:
+            sim.reset()
+        self.config(f'BEAM_LOG_DEBUG=1\nBEAM_TV=living\nBEAM_TV_living="lg 127.0.0.9 speaker=den"\n'
+                    f'BEAM_SPEAKER_den="heos 127.0.0.1 port={self.heos.port}"\n'
+                    f'BEAM_SPEAKER_study="musiccast 127.0.0.1 port={self.mc.port}"\n'
+                    'BEAM_SONOS_arc=127.0.0.1\n')
+
+    def check_log(self, *device_words):
+        text = self.log.read_text()
+        self.assertFalse(any(not c.isprintable() for c in text.replace("\n", "")), repr(text))
+        for word in device_words:
+            self.assertNotIn(word, text)
+        for ln in text.splitlines():
+            self.assertRegex(ln, LINE)
+        return text
+
+    def test_a_refusal(self):
+        self.heos.set(refuse={"eid": 2, "text": f"Bad\x1b]0;pwned\x07 {SECRET}\nrefusal"})
+        for args in (["vol"], ["vol", "20"], ["vol", "up"], ["mute"], ["unmute"]):
+            with self.subTest(args=args):
+                r = self.beam(*args)
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertIn("refused player/", r.stderr)
+                self.assertNotIn("\x1b", r.stderr)
+        text = self.check_log(SECRET, "pwned", "refusal")
+        self.assertIn("vol: exit 1", text)
+
+    def test_player_names(self):
+        self.heos.set(players=[{"name": f"Room\x1b[2J{SECRET}", "pid": "1", "ip": "192.0.2.1"},
+                               {"name": "Den\x07", "pid": "2", "ip": "192.0.2.2"}])
+        r = self.beam("vol")
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn(f"Room[2J{SECRET} (pid=1)", r.stderr)   # the user is told which there are
+        text = self.check_log(SECRET, "Room")
+        self.assertIn("vol: exit 1", text)
+
+    def test_broken_replies_python_quotes(self):
+        # http.client's BadStatusLine quotes the line the device sent; the tools print it cleaned
+        self.mc.set(mode="bad-status")
+        self.sonos.set(garbled={a: "badstatus" for a in ("GetVolume", "SetMute", "GetTransportInfo")})
+        for args in (["-s", "study", "vol"], ["-s", "study", "mute"], ["-s", "arc", "vol"], ["-s", "arc", "mute"],
+                     ["-s", "arc", "sonos", "playback"]):
+            with self.subTest(args=args):
+                r = self.beam(*args, BEAM_SONOS_PORT=str(self.sonos.port))
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertIn("device nonsense", r.stderr)   # the user still sees what came
+                self.assertNotIn("\x1b", r.stderr)
+        text = self.check_log("nonsense", "owned")
+        self.assertIn("vol: exit 1", text)
+
+
 class WebLogTests(Sandbox):
     def test_requests_and_page_errors_are_logged_without_the_token(self):
         import importlib.util
@@ -613,7 +767,13 @@ class WebLogTests(Sandbox):
         def raw(data):
             with socket.create_connection(("127.0.0.1", port), timeout=10) as s:
                 s.sendall(data)
-                return s.recv(200).decode(errors="replace").split("\r\n", 1)[0]
+                got = b""   # the status line, which one recv may not bring whole
+                while b"\r\n" not in got and len(got) < 4096:
+                    chunk = s.recv(200)
+                    if not chunk:
+                        break
+                    got += chunk
+                return got.decode(errors="replace").split("\r\n", 1)[0]
         for _ in range(3):
             self.assertIn(" 505 ", raw(b"GET / HTTP/9.9\r\n\r\n"))
             self.assertIn(" 400 ", raw(b"GARBAGE\r\n\r\n"))
@@ -1150,6 +1310,29 @@ class Supervisor(Sandbox):
                 p.wait()
                 self.fail(f"run {i}: the TERM was lost; the program ran on")
 
+    @unittest.skipUnless(os.path.exists("/proc/self/status"), "reads /proc")
+    def test_the_program_gets_the_mask_and_ignored_sigchld_it_would_from_bash(self):
+        # a SIGCHLD that came ignored stays ignored in the program, and a signal that came
+        # blocked stays blocked (SIGCHLD itself unblocked), as bash leaves them
+        def started_with(script):
+            r = subprocess.run([sys.executable, "-c", script], env=self.env, capture_output=True,
+                               text=True, timeout=30, check=False)
+            fields = dict(ln.split(":\t", 1) for ln in r.stdout.splitlines() if ln.startswith("Sig"))
+            return int(fields["SigBlk"], 16), int(fields["SigIgn"], 16), r
+        call = ("import os, signal, subprocess, sys\n{}\n"
+                f"sys.exit(subprocess.call([sys.executable, '-B', {str(TVCOMMON)!r}, 'supervise', "
+                "'grep', '-E', '^Sig(Blk|Ign)', '/proc/self/status']))")
+        bit = lambda s: 1 << (s - 1)   # noqa: E731
+        blk, ign, r = started_with(call.format(
+            "signal.signal(signal.SIGCHLD, signal.SIG_IGN); "
+            "signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGUSR1, signal.SIGTERM, signal.SIGCHLD})"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(ign & bit(signal.SIGCHLD), hex(ign))
+        self.assertEqual(blk & (bit(signal.SIGUSR1) | bit(signal.SIGTERM) | bit(signal.SIGCHLD)),
+                         bit(signal.SIGUSR1) | bit(signal.SIGTERM), hex(blk))
+        blk, ign, r = started_with(call.format(""))
+        self.assertEqual((blk, ign & bit(signal.SIGCHLD)), (0, 0), r.stderr)
+
     def test_ctrl_c_reaches_the_program_once_with_stdin_redirected(self):
         # beam youtube search <<<"$q": stdin isn't the terminal, stdout is; beam is its foreground
         import fcntl
@@ -1203,7 +1386,7 @@ class Supervisor(Sandbox):
         spec = importlib.util.spec_from_file_location("tvcommon_sup", TVCOMMON)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        saved = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+        saved = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGCHLD)}
         try:
             self.assertEqual(mod._supervise(["/bin/true", "a\x00b"]), 127)
         finally:

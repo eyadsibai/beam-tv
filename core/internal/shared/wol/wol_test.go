@@ -26,9 +26,10 @@ func TestPacket(t *testing.T) {
 
 func TestTargets(t *testing.T) {
 	for host, want := range map[string][]string{
-		"192.168.1.20": {"192.168.1.255", "255.255.255.255"},
-		"tv.local":     {"255.255.255.255"},
-		"":             {"255.255.255.255"},
+		"192.168.1.20":   {"192.168.1.255", "255.255.255.255"},
+		"tv.local":       {"255.255.255.255"},
+		"lg.tv.home.lan": {"255.255.255.255"}, // three dots, but a host name
+		"":               {"255.255.255.255"},
 	} {
 		if got := Targets(host); !reflect.DeepEqual(got, want) {
 			t.Errorf("Targets(%q) = %q, want %q", host, got, want)
