@@ -142,6 +142,8 @@ class AppsAll(Case):
         for tv, want, table in (("sam", "3201907018807", b"Netflix" + b" " * 22 + b"3201907018807\n"),
                                 ("atv", "com.netflix.ninja", b"Netflix   netflix-id\n")):
             with self.subTest(tv=tv):
+                if tv == "sam" and GO:
+                    continue   # in Go, from the TV itself: test_beam_samsung.py
                 self.ok(tv, "apps", "--all", out=table)   # samsungtv's table, made from its one listing
                 self.ok(tv, "apps", "--all", "--json",
                         out=f'[\n  {{\n    "id": "{want}",\n    "title": "Netflix"\n  }}\n]\n'.encode())
