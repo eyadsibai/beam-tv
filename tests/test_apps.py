@@ -151,6 +151,18 @@ class MatchingTests(unittest.TestCase):
         self.assertEqual(self.resolve("shahid", self.samsung_tv(), listed), (("9999", "Shahid"), True))
         self.assertEqual(self.resolve("inter", self.samsung_tv(), listed), (("org.tizen.browser", "Internet"), True))
 
+    def test_samsung_wont_list_note_expires(self):
+        with tempfile.TemporaryDirectory() as d:
+            note = pathlib.Path(d) / "note"
+            with mock.patch.object(samsungtv, "unlisted_file", return_value=note):
+                self.assertFalse(samsungtv.wont_list())   # none
+                note.touch()
+                self.assertTrue(samsungtv.wont_list())
+                for age in (samsungtv.UNLISTED_FOR + 5, -60):   # too old, or from the future (the clock went back)
+                    t = time.time() - age
+                    os.utime(note, (t, t))
+                    self.assertFalse(samsungtv.wont_list(), age)
+
     def test_samsung_asks_the_tv_whether_it_has_an_app(self):
         tv = self.samsung_tv(has={"a"})
         self.assertTrue(samsungtv.installed(tv, "a"))
@@ -178,6 +190,8 @@ class CheckTests(unittest.TestCase):
         p = mock.patch.dict(os.environ, {"XDG_STATE_HOME": state.name})
         p.start()
         self.addCleanup(p.stop)
+        for name in ("LGTV_HOST", "SAMSUNGTV_HOST"):   # a developer's shell mustn't pick the TV
+            os.environ.pop(name, None)   # (restored by the patch above when it stops)
         self.asked = []
         self.answer = LG_APPS
         p = mock.patch.object(tvapps, "ask_tv", side_effect=self.ask)

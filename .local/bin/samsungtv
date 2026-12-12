@@ -373,11 +373,13 @@ def unlisted_file():
 
 
 def wont_list():
-    """Whether this TV said lately (UNLISTED_FOR) that it won't list its apps."""
+    """Whether this TV said lately (UNLISTED_FOR) that it won't list its apps. A note from the
+    future (the clock went back since) has expired: it can't say how old it is."""
     try:
-        return time.time() - unlisted_file().stat().st_mtime < UNLISTED_FOR
+        age = time.time() - unlisted_file().stat().st_mtime
     except OSError:
         return False
+    return 0 <= age < UNLISTED_FOR
 
 
 def app_list():
