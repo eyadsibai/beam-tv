@@ -102,12 +102,15 @@ Panel {
   // The plugin and beam update apart, so first a check that this beam has the app and that
   // Quickshell is there; without them, a line in the panel says what to do.
   property string windowProblem: ""     // "", or what stops the windows opening
-  property string beamStamp: ""         // beam's mtime when last checked: a new beam checks again
-  // Fixed text; $1 is the last stamp. Exit 10: the same beam, the answer stands. Exit 3: a beam
+  // Which beam said yes last: its real path and mtime (a Nix store path changes with each
+  // update, where every mtime is 1). Only a yes is kept, so a no is asked again each time.
+  property string beamStamp: ""
+  // Fixed text; $1 is the last stamp. Exit 10: the same beam, the yes stands. Exit 3: a beam
   // from before the app (its help doesn't know --window --check), which mustn't be asked.
   readonly property string windowCheckScript: "b=$(command -v beam) || exit 0;"
     + " t=$(stat -Lc %Y \"$b\" 2>/dev/null || stat -Lf %m \"$b\" 2>/dev/null) || t=;"
-    + " echo \"stamp $t\"; [ -n \"$t\" ] && [ \"$t\" = \"$1\" ] && exit 10;"
+    + " t=\"$(readlink -f \"$b\" 2>/dev/null || echo \"$b\") $t\";"
+    + " echo \"stamp $t\"; [ \"$t\" = \"$1\" ] && exit 10;"
     + " h=$(beam --help 2>&1) || { printf '%s\\n' \"$h\" | tail -n 1 >&2; exit 1; };"
     + " case $h in *'--window --check'*) ;; *) exit 3 ;; esac;"
     + " exec beam remote --window --check"
@@ -123,14 +126,15 @@ Panel {
   }
   Process {
     id: windowCheck
-    command: ["sh", "-c", root.windowCheckScript, "sh", root.beamStamp]
+    // While something's wrong, no stamp: asked afresh (Quickshell installed, beam updated)
+    command: ["sh", "-c", root.windowCheckScript, "sh", root.windowProblem ? "" : root.beamStamp]
     stdout: StdioCollector { id: windowCheckOut; waitForEnd: true }
     stderr: StdioCollector { id: windowCheckErr; waitForEnd: true }
     onExited: function(code) {
       if (code === 10) return
       if (code !== 0) media.logFailure(["beam", "remote", "--window", "--check"], code, windowCheckErr.text)
       var m = /^stamp (.*)$/m.exec(windowCheckOut.text)
-      root.beamStamp = m ? m[1] : ""
+      root.beamStamp = code === 0 && m ? m[1] : ""
       root.windowProblem = root.problemFor(code, windowCheckErr.text)
     }
   }

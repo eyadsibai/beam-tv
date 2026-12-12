@@ -32,17 +32,33 @@ if [ "$call" = check ]; then
   echo "the $window window opens with $qs"
   exit 0
 fi
-ask() { "$qs" -p "$dir" ipc call beam "$call" "$window" >/dev/null 2>&1; }
-ask && exit 0
+# Exit 0: shown (or toggled). 255 is Quickshell's "no copy running"; anything else is a copy
+# that runs but didn't answer, which a new one wouldn't replace (--no-duplicate)
+ask() {
+  rc=0
+  "$qs" -p "$dir" ipc call beam "$call" "$window" >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 0 ] && exit 0
+  if [ "$rc" -ne 255 ]; then
+    echo "beam: the remote app is running but not answering; see: qs log -p $dir" >&2
+    exit 1
+  fi
+}
+ask
+# Nothing ran a moment ago, so a toggle means open: a toggle that waited below for a copy
+# another open was starting would otherwise close the window it just opened (a held key)
+call=open
 lock="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/beam-app.lock"
-if command -v flock >/dev/null 2>&1 && exec 9>>"$lock"; then
+# The lock when it can be had (flock, and a lock file it can write: a failed exec redirect
+# would end the script), else on without it
+if command -v flock >/dev/null 2>&1 && (: >>"$lock") 2>/dev/null; then
+  exec 9>>"$lock"
   flock -w 20 9 || true
   # Started while this one waited: ask it
-  ask && exit 0
+  ask
 fi
-# Toggling a window when nothing runs opens it. The copy keeps neither the lock (9>&-) nor
-# this one's output (what ran this would wait on it; Quickshell keeps its own log). This one
-# holds the lock until the copy answers, so an open waiting on the lock finds it.
+# The copy keeps neither the lock (9>&-) nor this one's output (what ran this would wait on
+# it; Quickshell keeps its own log). This one holds the lock until the copy answers, so an
+# open waiting on the lock finds it.
 BEAM_WINDOW=$window "$qs" --no-duplicate --daemonize -p "$dir" 9>&- </dev/null >/dev/null 2>&1
 i=0
 while [ $i -lt 50 ]; do

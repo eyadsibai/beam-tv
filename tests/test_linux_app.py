@@ -231,16 +231,18 @@ class OpenWindowTest(unittest.TestCase):
             if shutil.which(tool):
                 (self.tools / tool).symlink_to(shutil.which(tool))
 
-    def fake_qs(self, running):
-        # Answers ipc once a copy runs: from the start (running), or once one was started
+    def fake_qs(self, running, answers=True):
+        # Answers ipc once a copy runs: from the start (running), or once one was started; a
+        # copy that doesn't answer fails its ipc calls (1), as against none running (255)
         up = self.box.dir / "qs-up"
         if running:
             up.touch()
+        reply = "exit 0" if answers else "exit 1"
         write_exe(self.tools / "qs", textwrap.dedent(f"""\
             #!/bin/sh
             case "$*" in
               *" ipc show") [ -e {up} ]; exit $? ;;
-              *" ipc call "*) printf '%s|%s\\n' "${{BEAM_WINDOW:-}}" "$*" >> "$FAKE_LOG"; [ -e {up} ] || exit 255; exit 0 ;;
+              *" ipc call "*) printf '%s|%s\\n' "${{BEAM_WINDOW:-}}" "$*" >> "$FAKE_LOG"; [ -e {up} ] || exit 255; {reply} ;;
             esac
             printf '%s|%s\\n' "${{BEAM_WINDOW:-}}" "$*" >> "$FAKE_LOG"
             : > {up}
@@ -261,9 +263,27 @@ class OpenWindowTest(unittest.TestCase):
         r = self.open("remote", "--toggle")
         self.assertEqual(r.returncode, 0, r.stderr)
         calls = [f"|-p {APP} ipc call beam toggle remote"]
-        if shutil.which("flock"):   # asked again under the lock, before starting one
-            calls.append(f"|-p {APP} ipc call beam toggle remote")
+        if shutil.which("flock"):   # asked again under the lock, to open (none ran: a toggle opens)
+            calls.append(f"|-p {APP} ipc call beam open remote")
         self.assertEqual(self.box.calls(), [*calls, f"remote|--no-duplicate --daemonize -p {APP}"])
+
+    def test_without_a_lock_it_goes_on(self):
+        # A runtime folder it can't write: no lock, and no stop either
+        run = pathlib.Path(self.box.env["XDG_RUNTIME_DIR"])
+        run.chmod(0o500)
+        self.addCleanup(run.chmod, 0o700)
+        self.fake_qs(running=False)
+        r = self.open("remote")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.box.calls(), [f"|-p {APP} ipc call beam open remote",
+                                            f"remote|--no-duplicate --daemonize -p {APP}"])
+
+    def test_a_copy_that_doesnt_answer_is_said(self):
+        self.fake_qs(running=True, answers=False)
+        r = self.open("cast")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("running but not answering", r.stderr)
+        self.assertEqual(self.box.calls(), [f"|-p {APP} ipc call beam open cast"])
 
     def test_without_quickshell_it_says_so(self):
         for args in (["remote"], ["cast", "--check"]):
@@ -373,6 +393,21 @@ class PanelCheckTest(unittest.TestCase):
         stamp = out.partition("stamp ")[2].split("\n")[0]
         self.assertTrue(stamp, out)
         self.assertEqual(self.check(stamp)[0], 10)   # the same beam: not asked again
+        # Another beam with the same mtime (Nix: every mtime is 1) is asked again
+        self.assertIn(str((self.tools / "beam").resolve()), stamp)
+        other = self.box.dir / "other-beam"
+        shutil.copy(self.tools / "beam", other)
+        os.utime(other, (os.stat(self.tools / "beam").st_mtime,) * 2)
+        (self.tools / "beam").unlink()
+        (self.tools / "beam").symlink_to(other)
+        self.assertEqual(self.check(stamp)[0], 0)
+
+    def test_only_a_yes_is_kept(self):
+        # A no (no Quickshell, an older beam) is asked again: no stamp is kept, and none is
+        # passed while a problem shows
+        panel = (PLUGIN / "Panel.qml").read_text(encoding="utf-8")
+        self.assertIn('root.beamStamp = code === 0 && m ? m[1] : ""', panel)
+        self.assertIn('root.windowProblem ? "" : root.beamStamp', panel)
 
     def test_an_older_beam_isnt_asked(self):
         self.beam(help_text="usage: beam remote   a remote in this terminal")
