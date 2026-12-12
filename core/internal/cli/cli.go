@@ -192,6 +192,20 @@ const (
 // joins once its driver is in, with the commands it doesn't do yet still declined to bash.
 var goKinds = map[string]bool{"lg": true}
 
+// notYet are the commands Go hands back to the bash beam for a kind in goKinds, as its
+// driver doesn't do them yet.
+var notYet = map[string][]op{"chromecast": {opDevmode, opYoutubeSearch}}
+
+// toWrapper says whether the bash beam passed o to the TV's function ($TV): what it
+// didn't (apps --all, status --json, ...) the function never saw.
+func toWrapper(o op) bool {
+	switch o {
+	case opStatusJSON, opAppsAll, opDevmode, opYoutubeSearch:
+		return false
+	}
+	return true
+}
+
 // speakerless says whether Go does o only for a TV with no speaker linked: the speaker's
 // side of these (status, volume, and the remotes' volume keys) is still the bash beam's.
 func speakerless(o op) bool {
@@ -209,9 +223,34 @@ func sleepTimer(args []string) bool {
 
 // parse is the command Go does for these words (after the options), or opNone.
 func parse(words []string) (op, []string) {
-	if len(words) == 0 {
+	o, rest, viaTV := parseTV(words)
+	if viaTV {
 		return opNone, nil
 	}
+	return o, rest
+}
+
+// parseTV is parse, and beam tv <command> too (viaTV): the kinds whose voice has tvWords
+// take it as beam <command>. beam tv on and beam tv off are beam on and off for every kind.
+func parseTV(words []string) (o op, rest []string, viaTV bool) {
+	if len(words) == 0 {
+		return opNone, nil, false
+	}
+	if words[0] == "tv" && len(words) > 1 && words[1] != "on" && words[1] != "off" {
+		switch words[1] {
+		case "tv", "status", "apps", "devmode": // the TV's function's own, not beam's
+			return opNone, nil, false
+		case "youtube": // one argument, whatever it is (search too)
+			return opYoutube, words[2:], true
+		}
+		o, rest := parseWords(words[1:])
+		return o, rest, o != opNone
+	}
+	o, rest = parseWords(words)
+	return o, rest, false
+}
+
+func parseWords(words []string) (op, []string) {
 	cmd, args := words[0], words[1:]
 	if cmd == "tv" { // the old way: beam tv on, beam tv off
 		if len(args) == 0 || args[0] != "on" && args[0] != "off" {
@@ -312,7 +351,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 	}
 	b.words = words
-	o, rest := parse(words)
+	o, rest, viaTV := parseTV(words)
 	if o == opNone {
 		return b.declined()
 	}
@@ -339,7 +378,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	// Go has the kinds in goKinds (none set up is an LG TV, as in the bash beam: LGTV_HOST,
 	// or mDNS, finds it). The speaker's side of status, vol and mute stays in bash for now.
-	if kind != "" && !goKinds[kind] || spk != nil && speakerless(o) {
+	v := voiceOf(kind)
+	if kind != "" && !goKinds[kind] || spk != nil && speakerless(o) && !viaTV || viaTV && !v.tvWords ||
+		slices.Contains(notYet[kind], o) {
 		return b.declined()
 	}
 	if err := b.export(tv); err != nil {
@@ -361,6 +402,17 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		tvName = tv.Value("name")
 	}
 	c := &command{beam: b, drv: drv, tv: tvName, kind: kind}
+	if v.wrapper != "" && toWrapper(o) {
+		// The bash beam's function for this kind said what it didn't pass on to the tool
+		verb := words[0]
+		if verb == "tv" {
+			verb = words[1]
+		}
+		if !v.wraps[verb] {
+			fmt.Fprintf(c.stderr, "beam: "+v.wrapper+"\n", tvName, verb)
+			return 1
+		}
+	}
 	switch o {
 	case opStatus:
 		return c.status(ctx)

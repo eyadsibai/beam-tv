@@ -15,6 +15,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/urlopen"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
 )
 
@@ -514,7 +515,7 @@ loop:
 					// Count on from there at once; the TV's own report follows in a second or two
 					p.yt.position, p.yt.at, p.yt.reported = secs, time.Now(), false
 					p.sayPlaying()
-					go link.send("seekTo", []kv{{"newTime", strconv.Itoa(int(secs))}})
+					go link.send("seekTo", urlopen.Form{"newTime", strconv.Itoa(int(secs))})
 				}
 			}
 			p.mu.Unlock()

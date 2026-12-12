@@ -27,7 +27,10 @@ Build only on what's shared, and add to `shared/` whatever a second driver would
 | `shared/ws`, `ws/wstest` | WebSocket client (TLS with self-signed certificates and the RSA suites old TVs need), and a fake server for tests |
 | `shared/wol`, `shared/discover` | Wake-on-LAN, and BEAM_NO_DISCOVERY's switch: `discover.Off()` turns off mDNS (`discover.MDNS`) and any search for a device Beam wasn't given the address of; `discover.Allowed(addr)` gates broadcasts (`wol.Send` sends only to loopback when it's off). Neither gates a unicast connection to an address that's set up: the driver's own WebSocket and REST, `dlna`'s SSDP and SOAP. A driver that adds a search or a broadcast must check them itself |
 | `shared/pair`, `config.WritePrivate` | `pair.Path(kind, tv, what)` for keys and tokens, written 0600 |
-| `shared/connect`, `shared/previous`, `shared/image`, `shared/youtube` | staggered connect, the "what was on before" store, screenshots, DIAL and YouTube's lounge |
+| `shared/connect`, `shared/previous`, `shared/image` | staggered connect, the "what was on before" store, screenshots |
+| `shared/youtube` | pasted YouTube links (`ParseID`, `Start`, tvcommon's rules), the `yt-dlp` search, and YouTube's lounge: `PlayOn(screen, ...)` tells the app with that screen id what to play, until it says it plays. Finding the screen id is the driver's (LG: DIAL; Google Cast: MDX) |
+| `shared/urlopen` | HTTP as the Python tools' `urllib.request.urlopen`: its error words (`HTTP Error 404: Not Found`, `<urlopen error ...>`), a per-operation timeout, and never the link in an error (`Scrub`) |
+| `shared/castv2`, `castv2/casttest` | a Google Cast sender: TLS to port 8009, `CastMessage` by hand, heartbeat, virtual connections, request ids, the receiver, media and YouTube MDX namespaces, and eureka_info's name and model; and a fake device for tests |
 | `shared/beamlog` | `LogSafe(component, level, safe, message)`: our own words in `safe`, anything from the TV or the network in `message` (redacted) |
 
 ## 2. The interfaces
@@ -71,10 +74,11 @@ Keep a session **lazy** when connecting can show a prompt on the TV. `Status`, v
 - `tool` is the prefix of every message (`samsungtv: ...`).
 - `failedAs: true` makes a refused or unanswered request read `<tool>: <command> failed: <why>` (LG). With `false`, the driver's error is the whole sentence (`<tool>: <why>`, Samsung). Word your errors to match.
 - `usages` holds only the usage lines that differ from the shared ones (`usages` in `voice.go`).
+- A kind whose tool sat behind a function of the bash `beam`'s own (`chromecast_tv`) also keeps what that function said itself, as `beam: ...`: its catch-all for the commands it didn't pass on (`wrapper`, `wraps`, said without connecting), `beam tv <command>` taken as `beam <command>` (`tvWords`), its line when `beam on` finds the TV not answering (`notOn`), and its check of `beam youtube`'s arguments (`youtubeUsage`). `badVolume` is a tool that printed the level alone and refused anything but N, up and down (chromecast.py).
 
 A kind with no Python tool (Roku, say) needs no entry. It speaks as `beam`.
 
-Then add the kind to `goKinds` in `cli.go`, so `beam` stops handing it to the bash `beam`. Any op the driver doesn't do yet must still decline to bash (`c.declined()`), until it does.
+Then add the kind to `goKinds` in `cli.go`, so `beam` stops handing it to the bash `beam`. Any op the driver doesn't do yet must still decline to bash: list it in `notYet`, or have the command call `c.declined()`, until it does.
 
 ## 4. The contract tests
 

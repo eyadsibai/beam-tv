@@ -1,4 +1,4 @@
-package lg
+package youtube
 
 import (
 	"encoding/json"
@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/eyadsibai/beam-tv/core/internal/shared/youtube"
 )
 
 // TestLinkCases runs the shared pasted-link cases (tests/link_cases.json) through this copy of
@@ -28,10 +26,10 @@ func TestLinkCases(t *testing.T) {
 		link := strings.TrimSpace(c.Link)
 		kind := ""
 		switch {
-		case !youtube.IsLink(link):
+		case !IsLink(link):
 		case !ytLinkRe.MatchString(link):
 			kind = "web"
-		case youtubeVideoID(link) != "":
+		case VideoID(link) != "":
 			kind = "youtube"
 		default:
 			kind = "youtubeNoVideo"
@@ -42,17 +40,17 @@ func TestLinkCases(t *testing.T) {
 		}
 		switch kind {
 		case "youtube":
-			if id, err := parseYoutubeID(link); err != nil || id != c.ID {
+			if id, err := ParseID(link); err != nil || id != c.ID {
 				t.Errorf("%q: id %q (%v), want %q", c.Link, id, err, c.ID)
 			}
-			if start := youtubeStart(c.Link); start != c.Start {
+			if start := Start(c.Link); start != c.Start {
 				t.Errorf("%q: start %d, want %d", c.Link, start, c.Start)
 			}
 		case "youtubeNoVideo":
-			if reason := youtubeNoVideoReason(link); reason != c.Reason {
+			if reason := NoVideoReason(link); reason != c.Reason {
 				t.Errorf("%q: reason %q, want %q", c.Link, reason, c.Reason)
 			}
-			if _, err := parseYoutubeID(link); err == nil || err.Error() != ytNoVideo[c.Reason] {
+			if _, err := ParseID(link); err == nil || err.Error() != ytNoVideo[c.Reason] {
 				t.Errorf("%q: error %v, want %q", c.Link, err, ytNoVideo[c.Reason])
 			}
 		}

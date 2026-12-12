@@ -84,7 +84,7 @@ func (c *command) connect(ctx context.Context, stderr io.Writer) (s device.Sessi
 
 // statusLines is the TV's part of beam status: what it answered, as lgtv status (and
 // samsungtv's, with its tv: line) said it.
-func statusLines(st device.Status) string {
+func statusLines(st device.Status, v voice) string {
 	var b strings.Builder
 	if st.Name != "" {
 		fmt.Fprintln(&b, "tv:     ", st.Name)
@@ -96,7 +96,7 @@ func statusLines(st device.Status) string {
 		fmt.Fprintln(&b, "app:    ", or(st.App, "?"))
 	}
 	if st.Answered.Volume {
-		fmt.Fprintln(&b, volumeLine(st.Volume))
+		fmt.Fprintln(&b, v.volumeLine(st.Volume))
 	}
 	return b.String()
 }
@@ -128,7 +128,7 @@ func (c *command) tvStatus(ctx context.Context, out, stderr io.Writer) (device.S
 	}
 	defer s.Close()
 	st, err := s.Status(ctx)
-	io.WriteString(out, statusLines(st))
+	io.WriteString(out, statusLines(st, c.voice()))
 	if err != nil {
 		c.report(stderr, "status", err, true)
 		return st, false
@@ -154,10 +154,25 @@ func (c *command) status(ctx context.Context) int {
 	return 0
 }
 
+// on is beam on: a driver that can wake its TV does; one that can't checks that it
+// answers (a Chromecast is on while its TV is), and says so when it doesn't.
 func (c *command) on(ctx context.Context) int {
 	w, ok := c.drv.(device.Waker)
 	if !ok {
-		return c.declined()
+		v := c.voice()
+		if v.notOn == "" {
+			return c.declined()
+		}
+		s, code := c.connect(ctx, c.stderr)
+		if code != 0 {
+			fmt.Fprintf(c.stderr, "beam: "+v.notOn+"\n", c.drv.Info().Host)
+			return 1
+		}
+		defer s.Close()
+		if err := s.Power(ctx, true); err != nil {
+			return c.failed("on", err)
+		}
+		return 0
 	}
 	msg, err := w.Wake(ctx)
 	if err != nil {
@@ -203,11 +218,18 @@ func (c *command) off(ctx context.Context) int {
 // vol is beam vol: the volume, or a new one (N, up or down). lgtv checked its argument
 // after connecting, so a TV that's off says so before a bad argument does.
 func (c *command) vol(ctx context.Context, args []string) int {
+	v := c.voice()
+	if v.badVolume != "" && len(args) > 1 {
+		return c.declined() // the tool printed its help for that: the bash beam still runs it
+	}
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
 		return code
 	}
 	defer s.Close()
+	if v.badVolume != "" {
+		return c.plainVol(ctx, s, args)
+	}
 	var err error
 	switch {
 	case len(args) == 0:
@@ -229,6 +251,39 @@ func (c *command) vol(ctx context.Context, args []string) int {
 	if err != nil {
 		return c.failed("vol", err)
 	}
+	return 0
+}
+
+// plainVol is beam vol in a voice with badVolume (chromecast.py's): N, up or down only
+// (checked once connected, as the tool did), and the level printed alone, after a
+// change too.
+func (c *command) plainVol(ctx context.Context, s device.Session, args []string) int {
+	var err error
+	if len(args) == 1 {
+		switch a := args[0]; a {
+		case "up", "down":
+			step := 1
+			if a == "down" {
+				step = -1
+			}
+			err = s.SetVolume(ctx, device.VolumeChange{Step: step})
+		default:
+			level, ok := volumeLevel(a)
+			if !ok {
+				c.voice().say(c.stderr, c.voice().badVolume)
+				return 2
+			}
+			err = s.SetVolume(ctx, device.VolumeChange{To: level})
+		}
+	}
+	var vol device.Volume
+	if err == nil {
+		vol, err = s.Volume(ctx)
+	}
+	if err != nil {
+		return c.failed("vol", err)
+	}
+	fmt.Fprintln(c.stdout, vol.Level)
 	return 0
 }
 

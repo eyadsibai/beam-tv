@@ -1,0 +1,282 @@
+package castv2_test
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2/casttest"
+)
+
+// device is a fake Cast device on 127.0.0.1, with castv2 pointed at it and its timeouts
+// short, put back when the test ends.
+func device(t *testing.T) *casttest.Device {
+	d := casttest.New(t)
+	port, connect, request, beat, silence, mdx := castv2.CastPort, castv2.ConnectTimeout, castv2.RequestTimeout,
+		castv2.Heartbeat, castv2.Silence, castv2.MDXWait
+	castv2.CastPort, castv2.ConnectTimeout, castv2.RequestTimeout, castv2.MDXWait = d.Port, 2*time.Second, time.Second, time.Second
+	t.Cleanup(func() {
+		castv2.CastPort, castv2.ConnectTimeout, castv2.RequestTimeout, castv2.Heartbeat, castv2.Silence, castv2.MDXWait =
+			port, connect, request, beat, silence, mdx
+	})
+	return d
+}
+
+func msg(ns, typ, dest string) casttest.Got { return casttest.Got{NS: ns, Type: typ, Dest: dest} }
+
+func dial(t *testing.T) *castv2.Conn {
+	t.Helper()
+	c, err := castv2.Dial(context.Background(), "127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return c
+}
+
+func TestDialAsksTheReceiverAndCloseSaysGoodbye(t *testing.T) {
+	d := device(t)
+	d.Muted = true
+	c := dial(t)
+	st := c.Receiver()
+	if st.Level != 0.3 || !st.Muted || st.AppID != "" {
+		t.Errorf("status %+v", st)
+	}
+	want := []casttest.Got{msg("tp.connection", "CONNECT", castv2.Platform), msg("receiver", "GET_STATUS", castv2.Platform)}
+	if got := d.Received(); !slices.Equal(got, want) {
+		t.Errorf("sent %v", got)
+	}
+	c.Close()
+	<-c.Done()
+	deadline := time.Now().Add(2 * time.Second)
+	for d.Open() != 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := d.Received(); len(got) != 3 || got[2] != (msg("tp.connection", "CLOSE", castv2.Platform)) {
+		t.Errorf("sent %v", got)
+	}
+	if _, err := c.GetStatus(context.Background()); !errors.Is(err, castv2.ErrClosed) {
+		t.Errorf("after Close: %v", err)
+	}
+}
+
+func TestDialRefusedOrSilent(t *testing.T) {
+	d := device(t)
+	d.Close()
+	if _, err := castv2.Dial(context.Background(), "127.0.0.1"); err == nil {
+		t.Error("connected to a closed port")
+	}
+	d = device(t)
+	d.Silent = true
+	castv2.ConnectTimeout = 300 * time.Millisecond
+	start := time.Now()
+	_, err := castv2.Dial(context.Background(), "127.0.0.1")
+	var te castv2.TimeoutError
+	if !errors.As(err, &te) || time.Since(start) > 2*time.Second {
+		t.Errorf("silent device: %v after %v", err, time.Since(start))
+	}
+}
+
+func TestVolumeAndMute(t *testing.T) {
+	d := device(t)
+	c := dial(t)
+	st, err := c.SetVolume(context.Background(), 1.5)
+	if err != nil || st.Level != 1 || d.Level != 1 {
+		t.Errorf("SetVolume(1.5): %+v %v (device %v)", st, err, d.Level)
+	}
+	if _, err := c.SetMuted(context.Background(), true); err != nil || !c.Receiver().Muted {
+		t.Errorf("SetMuted: %v %+v", err, c.Receiver())
+	}
+}
+
+func TestLaunchAndMedia(t *testing.T) {
+	d := device(t)
+	c := dial(t)
+	st, err := c.Launch(context.Background(), castv2.MediaReceiver)
+	if err != nil || st.AppID != castv2.MediaReceiver || st.TransportID == "" || !st.HasNamespace(castv2.NSMedia) {
+		t.Fatalf("Launch: %+v %v", st, err)
+	}
+	if _, err := c.Launch(context.Background(), castv2.MediaReceiver); err != nil || len(d.Types("receiver")) != 2 {
+		t.Errorf("launching what's on again: %v, %v", err, d.Types("receiver"))
+	}
+	if _, err := c.Launch(context.Background(), "NOPE"); !errors.As(err, new(castv2.RefusedError)) {
+		t.Errorf("an app it hasn't: %v", err)
+	}
+	tid := st.TransportID
+	ms, err := c.MediaStatus(context.Background(), tid)
+	if err != nil || ms.HasSession {
+		t.Errorf("no session yet: %+v %v", ms, err)
+	}
+	if _, err := c.MediaCommand(context.Background(), tid, "PLAY", nil); !errors.Is(err, castv2.ErrNoSession) {
+		t.Errorf("PLAY with no session: %v", err)
+	}
+	d.Play("PLAYING")
+	d.Mu.Lock()
+	tid = d.Transport
+	d.Mu.Unlock()
+	if ms, err = c.MediaStatus(context.Background(), tid); err != nil || !ms.HasSession || ms.PlayerState != "PLAYING" ||
+		ms.Duration != 60 || ms.ContentID == "" {
+		t.Fatalf("a session: %+v %v", ms, err)
+	}
+	if _, err := c.MediaCommand(context.Background(), tid, "PAUSE", nil); err != nil || d.State != "PAUSED" {
+		t.Errorf("PAUSE: %v, %s", err, d.State)
+	}
+	if got, _ := c.Media(tid); got.PlayerState != "PAUSED" {
+		t.Errorf("kept status %+v", got)
+	}
+	if !slices.Contains(d.Received(), msg("tp.connection", "CONNECT", tid)) {
+		t.Errorf("no CONNECT to the app: %v", d.Received())
+	}
+	// A refusal comes back as one
+	d.Mu.Lock()
+	d.Session = 999
+	d.Mu.Unlock()
+	var re castv2.RefusedError
+	if _, err := c.MediaCommand(context.Background(), tid, "PLAY", nil); !errors.As(err, &re) || re.Reason != "INVALID_MEDIA_SESSION_ID" {
+		t.Errorf("refused PLAY: %v", err)
+	}
+}
+
+func TestScreenID(t *testing.T) {
+	d := device(t)
+	c := dial(t)
+	st, err := c.Launch(context.Background(), castv2.YouTubeApp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, err := c.ScreenID(context.Background(), st.TransportID); err != nil || s != "test-screen-1" {
+		t.Errorf("ScreenID: %q %v", s, err)
+	}
+	d.NoMDX = true
+	if _, err := c.ScreenID(context.Background(), st.TransportID); !errors.Is(err, castv2.ErrNoScreen) {
+		t.Errorf("no answer: %v", err)
+	}
+}
+
+func TestRequestTimesOut(t *testing.T) {
+	d := device(t)
+	castv2.RequestTimeout = 200 * time.Millisecond
+	c := dial(t)
+	d.Mu.Lock()
+	d.Silent = true
+	d.Mu.Unlock()
+	_, err := c.GetStatus(context.Background())
+	var te castv2.TimeoutError
+	if !errors.As(err, &te) || te.After != 200*time.Millisecond {
+		t.Errorf("%v", err)
+	}
+	// a context's deadline sooner than that is the wait
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := c.GetStatus(ctx); !errors.As(err, &te) || te.After > 50*time.Millisecond {
+		t.Errorf("with a deadline: %v", err)
+	}
+}
+
+func TestHeartbeat(t *testing.T) {
+	d := device(t)
+	castv2.Heartbeat, castv2.Silence = 50*time.Millisecond, 400*time.Millisecond
+	c := dial(t)
+	time.Sleep(300 * time.Millisecond)
+	if len(d.Types("tp.heartbeat")) < 2 {
+		t.Errorf("pings: %v", d.Types("tp.heartbeat"))
+	}
+	select {
+	case <-c.Done():
+		t.Fatal("closed while the device answers")
+	default:
+	}
+	d.Mu.Lock()
+	d.NoPong = true
+	d.Mu.Unlock()
+	select {
+	case <-c.Done():
+		var te castv2.TimeoutError
+		if !errors.As(c.Err(), &te) {
+			t.Errorf("closed for %v", c.Err())
+		}
+	case <-time.After(3 * time.Second):
+		t.Error("still open with the device silent")
+	}
+}
+
+// The device's own PING is answered with a PONG.
+func TestPongs(t *testing.T) {
+	d := device(t)
+	dial(t)
+	d.Ping()
+	deadline := time.Now().Add(2 * time.Second)
+	for !slices.Contains(d.Types("tp.heartbeat"), "PONG") && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !slices.Contains(d.Types("tp.heartbeat"), "PONG") {
+		t.Errorf("heartbeat: %v", d.Types("tp.heartbeat"))
+	}
+}
+
+func eurekaServer(t *testing.T, secure bool, h http.HandlerFunc) int {
+	var s *httptest.Server
+	if secure {
+		s = httptest.NewTLSServer(h)
+	} else {
+		s = httptest.NewServer(h)
+	}
+	t.Cleanup(s.Close)
+	_, port, _ := net.SplitHostPort(s.Listener.Addr().String())
+	n, _ := strconv.Atoi(port)
+	return n
+}
+
+func TestDeviceInfo(t *testing.T) {
+	https, http_, timeout := castv2.EurekaHTTPSPort, castv2.EurekaHTTPPort, castv2.EurekaTimeout
+	t.Cleanup(func() { castv2.EurekaHTTPSPort, castv2.EurekaHTTPPort, castv2.EurekaTimeout = https, http_, timeout })
+	castv2.EurekaTimeout = time.Second
+	var hosts []string
+	body := `{"name": "Kitchen", "device_info": {"model_name": "Chromecast Ultra"}}`
+	castv2.EurekaHTTPSPort = eurekaServer(t, true, func(w http.ResponseWriter, r *http.Request) {
+		hosts = append(hosts, r.Host)
+		if r.URL.RequestURI() != "/setup/eureka_info?params=device_info,name" {
+			t.Errorf("asked %s", r.URL)
+		}
+		if r.Host != "" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Write([]byte(body))
+	})
+	castv2.EurekaHTTPPort = eurekaServer(t, false, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"device_info": {}}`))
+	})
+	if info, ok := castv2.DeviceInfo(context.Background(), "127.0.0.1"); !ok || info != (castv2.Info{Name: "Kitchen", Model: "Chromecast Ultra"}) {
+		t.Errorf("%+v %v", info, ok)
+	}
+	if len(hosts) != 2 || hosts[0] != "127.0.0.1:"+strconv.Itoa(castv2.EurekaHTTPSPort) || hosts[1] != "" {
+		t.Errorf("Host headers %q", hosts)
+	}
+	// HTTPS not there: plain HTTP, and its defaults for what it leaves out
+	castv2.EurekaHTTPSPort = closedPort(t)
+	if info, ok := castv2.DeviceInfo(context.Background(), "127.0.0.1"); !ok || info != (castv2.Info{Name: "Unknown Chromecast", Model: "Unknown model name"}) {
+		t.Errorf("%+v %v", info, ok)
+	}
+	castv2.EurekaHTTPPort = closedPort(t)
+	if _, ok := castv2.DeviceInfo(context.Background(), "127.0.0.1"); ok {
+		t.Error("no eureka, yet an answer")
+	}
+}
+
+func closedPort(t *testing.T) int {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	ln.Close()
+	return port
+}

@@ -18,6 +18,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/urlopen"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/wol"
 )
 
@@ -122,7 +123,7 @@ func hideToken(text, tok string) string {
 
 // devmodeCall asks LG's server (u) about the session, and returns the time it has left.
 func devmodeCall(u, tok string) (string, error) {
-	text, err := fetchText(u+"?"+urlencode([]kv{{"sessionToken", tok}}), nil, nil, 15*time.Second)
+	text, err := urlopen.Text(u+"?"+urlopen.Form{"sessionToken", tok}.Encode(), nil, nil, 15*time.Second)
 	var data *py.Object
 	if err == nil {
 		var v any
