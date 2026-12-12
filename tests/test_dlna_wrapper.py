@@ -103,9 +103,21 @@ class BuildCore(unittest.TestCase):
         self.assertEqual(self.core.read_text(), "new\n")
         self.assertFalse(self.core.with_name("beam-core.new").exists())
 
-    def test_a_failed_build_removes_the_old_one_and_stops(self):
-        # beam refuses a beam-core older than itself, and needs one: install.sh installs nothing
+    def test_a_failed_build_keeps_the_old_one_and_stops(self):
+        # The beam-core from before still works (beam uses one from another Beam, with a
+        # warning): a failed update never leaves Beam without one
         self.core.write_text("old")
+        self.core.chmod(0o755)
+        self.go('echo half > "$4"; exit 1\n')
+        p = self.build()
+        self.assertEqual((p.returncode, p.stdout), (1, ""))
+        self.assertEqual(p.stderr, "install.sh: couldn't build beam-core (go's errors are above), so this update "
+                                   "wasn't applied: the beam-core and the install from before stay; Beam needs "
+                                   "Go 1.24 or newer\n")
+        self.assertEqual(self.core.read_text(), "old")
+        self.assertFalse(self.core.with_name("beam-core.new").exists())
+
+    def test_a_failed_first_build_installs_nothing(self):
         self.go('echo half > "$4"; exit 1\n')
         p = self.build()
         self.assertEqual((p.returncode, p.stdout), (1, ""))

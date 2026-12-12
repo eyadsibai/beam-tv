@@ -136,7 +136,7 @@ This is new and hasn't been tried on real hardware yet. [Tell us how it went](ht
 
 ## install.sh
 
-To update: `git pull && ./install.sh`. The commands update with the pull; running `install.sh` again refreshes the plugin and rebuilds `beam-core`. Until it does, `beam` refuses the `beam-core` that's older than itself and says to run `./install.sh`. However Beam was installed, the caster's background service restarts on its own after an update, so a cast never runs on the old version (while something is playing, it waits for the next cast).
+To update: `git pull && ./install.sh`. The commands update with the pull; running `install.sh` again refreshes the plugin and rebuilds `beam-core`. Until it does, `beam` goes on with the `beam-core` it has; when a pull needs a newer one, `beam` says so once and runs what that one can. However Beam was installed, the caster's background service restarts on its own after an update, so a cast never runs on the old version (while something is playing, it waits for the next cast).
 
 - First it builds `beam-core` (Beam's Go core, in `core/`) into the checkout's `.local/bin`, where `beam` and `dlna` find it. `beam` runs it for every LG TV command, so it's required: without Go 1.24 or newer, or when the build fails, `install.sh` says so and installs nothing. `BEAM_NO_CORE=1` skips the build (for tests), and makes `dlna` use its Python version; `beam` then can't reach an LG TV.
 - It **never overwrites** a file that isn't already its own: it skips it and tells you. `./install.sh --force` replaces such files, keeping the old one as `<file>.bak`.

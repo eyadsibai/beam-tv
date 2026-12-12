@@ -25,7 +25,8 @@ for f in .local/bin/*; do
   fi
 done
 # beam and dlna run beam-core beside them (the Go core; see core/); not linked into /usr/bin.
-# After the scripts: beam refuses a beam-core older than itself, from an earlier Beam.
+# beam checks it's from the same Beam by what it offers (beam-core --api), not by its
+# file's time, which makepkg evens out anyway.
 install -Dm755 "$core" "$lib/bin/beam-core"
 
 # Omarchy bar plugin: per user, copied in by the user (see the install message)

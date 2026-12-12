@@ -54,7 +54,7 @@ jobs:
           ref: ${{ inputs.tag || github.ref }}
       - uses: actions/setup-go@v5
         with:
-          go-version-file: core/go.mod
+          go-version: stable   # a patched Go (go.mod's go line is only the minimum, 1.24.0)
           cache: false
       - name: Build and attach beam-core
         env:

@@ -142,12 +142,17 @@ build_core() {
     echo "Install Go (https://go.dev/dl/, or your distribution's golang package), then run ./install.sh again. Nothing was installed." >&2
     exit 1
   fi
+  # Built beside it and moved over it only once built: a failed build never takes away a
+  # beam-core that works
   if (cd "$src/core" && go build -trimpath -o "$CORE.new" ./cmd/beam-core) && mv -f -- "$CORE.new" "$CORE"; then
     echo "built beam-core"
   else
-    # and the one an earlier install built: it's older than this checkout, and beam refuses it
-    rm -f -- "$CORE.new" "$CORE"
-    echo "install.sh: couldn't build beam-core (go's errors are above), so nothing was installed; Beam needs Go 1.24 or newer" >&2
+    rm -f -- "$CORE.new"
+    if [[ -x $CORE ]]; then
+      echo "install.sh: couldn't build beam-core (go's errors are above), so this update wasn't applied: the beam-core and the install from before stay; Beam needs Go 1.24 or newer" >&2
+    else
+      echo "install.sh: couldn't build beam-core (go's errors are above), so nothing was installed; Beam needs Go 1.24 or newer" >&2
+    fi
     exit 1
   fi
 }

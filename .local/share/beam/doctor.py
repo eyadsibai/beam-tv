@@ -181,6 +181,59 @@ def check_tools(r):
             r.add("tools", WARN, name, f"not installed; {why}", f"install {name}")
 
 
+REBUILD_CORE = "./install.sh in Beam's checkout (it needs Go), or update Beam's package"
+
+
+def core_path():
+    """beam-core, beside beam (BEAM_CORE_BIN names another, as for beam)."""
+    if os.environ.get("BEAM_CORE_BIN"):
+        return pathlib.Path(os.environ["BEAM_CORE_BIN"])
+    return pathlib.Path(os.path.realpath(__file__)).parent.parent.parent / "bin" / "beam-core"
+
+
+def wanted_api():
+    """What the bash beam needs of beam-core (its BEAM_CORE_API, which beam doctor passes on;
+    else read from the beam beside this), or None."""
+    if (os.environ.get("BEAM_CORE_API") or "").isdigit():
+        return int(os.environ["BEAM_CORE_API"])
+    try:
+        text = (pathlib.Path(os.path.realpath(__file__)).parent.parent.parent / "bin" / "beam").read_text()
+    except OSError:
+        return None
+    m = re.search(r"(?m)^BEAM_CORE_API=(\d+)$", text)
+    return int(m.group(1)) if m else None
+
+
+def core_state():
+    """(path, what beam-core --api says, why it can't run): the API is 0 for one from before
+    beam-core --api, None when it isn't there or can't run."""
+    path = core_path()
+    if not (path.is_file() and os.access(path, os.X_OK)):
+        return path, None, "not installed"
+    try:
+        p = subprocess.run([str(path), "--api"], check=False, capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError) as e:
+        return path, None, f"can't run ({e})"
+    out = p.stdout.strip()
+    return path, int(out) if p.returncode == 0 and out.isdigit() else 0, ""
+
+
+def check_core(r, tvs):
+    """beam-core: there, runs, and from the same Beam as beam (the same API)."""
+    path, api, why = core_state()
+    lg = any(t.get("kind") == "lg" for t in tvs.values())
+    if api is None:
+        r.add("tools", FAIL if lg else WARN, "beam-core", f"{why}: {path}; an LG TV's commands are in it",
+              f"install Go, then {REBUILD_CORE}")
+        return
+    want = wanted_api()
+    if want is not None and api != want:
+        r.add("tools", WARN, "beam-core", f"from a different Beam than beam (it offers {api}, beam needs {want}): "
+              "what it lacks fails", REBUILD_CORE)
+        return
+    r.add("tools", OK, "beam-core")
+
+
 def check_config(r):
     """The config, the TV commands go to, and the keys' permissions. Returns (settings, tvs, speakers)."""
     conf = tvcommon.config_file()
@@ -487,6 +540,9 @@ def devmode_check(name):
                 "when it runs out, the TV removes Moonlight", f"beam -t {name} devmode fetch")
     if not which("beam"):
         return OK, title, "token saved", ""
+    if core_state()[1] is None:
+        return WARN, title, "token saved; beam-core isn't there to check the session (see beam-core above)", \
+            f"install Go, then {REBUILD_CORE}"
     rc, out = run(["beam", "tv", "devmode", "status"], timeout=20, env={"BEAM_TV": name})
     last = (out.splitlines() or [""])[-1]
     if rc == 0:
@@ -563,6 +619,7 @@ def doctor():
     r = Report()
     s, tvs, spk = check_config(r)
     check_tools(r)  # Sonos speakers need no tool: Beam speaks their UPnP itself (sonos.py)
+    check_core(r, tvs)
     if is_linux():
         check_old_units(r)
     answered = probe([(t["host"], p) for t in tvs.values() if t.get("host") for p in tv_ports(t) or ()]

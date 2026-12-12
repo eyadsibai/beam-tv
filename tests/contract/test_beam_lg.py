@@ -60,8 +60,7 @@ class BeamHome(lg.Home):
         self.beam_path = install / "bin" / "beam"
         shutil.copy2(lg.ROOT / ".local" / "bin" / "beam", self.beam_path)
         (install / "bin" / "beam-core").symlink_to(harness.core())
-        # beam doesn't run a beam-core older than itself: this one may be older than the checkout
-        os.utime(self.beam_path, (0, 0))
+        os.utime(self.beam_path, (0, 0))   # older than beam-core: beam goes by beam-core --api, not times
         for tool in TOOLS:
             found = shutil.which(tool)
             if found and not (self.bin / tool).exists():
@@ -864,20 +863,16 @@ class HandedBack(BeamTestCase):
             with self.subTest(args=args):
                 self.same_both_ways(*args)
 
-    def test_a_beam_core_older_than_beam_is_refused(self):
-        # From an earlier Beam, it may lack what this beam runs: beam says so, and runs nothing
+    def test_a_beam_core_older_than_beam_still_works(self):
+        # A git pull leaves beam newer than beam-core: what counts is the API they agree on
         st = self.home.beam_path.stat()
         self.addCleanup(os.utime, self.home.beam_path, (st.st_atime, st.st_mtime))
         later = os.stat(harness.core()).st_mtime + 60
         os.utime(self.home.beam_path, (later, later))
         for env in ({}, {"BEAM_NO_CORE": "1"}):
             with self.subTest(env=env):
-                p = self.beam("vol", env=env)
-                self.assertEqual((p.returncode, p.stdout), (1, b""))
-                self.assertRegex(p.stderr, rb"^beam: .*beam-core is older than .*/beam, so it's from an earlier Beam; "
-                                           rb"rebuild it \(\./install\.sh, which needs Go\) or reinstall Beam\n\Z")
+                self.ok("vol", env=env, out=b"volume:  12 \n")
         self.assertEqual(self.home.lgtv_runs(), [])
-        self.assertEqual(self.sim.state()["volume"], 12)
 
     def test_no_beam_core_says_so_for_an_lg_tv(self):
         core = self.home.beam_path.with_name("beam-core")
@@ -886,10 +881,12 @@ class HandedBack(BeamTestCase):
         self.addCleanup(core.symlink_to, target)
         p = self.beam("vol")
         self.assertEqual((p.returncode, p.stdout), (1, b""))
-        self.assertIn(b"beam: beam-core isn't beside ", p.stderr)
-        self.assertIn(b"Beam needs it for an LG TV; reinstall Beam (from a checkout: install Go, then run ./install.sh)",
-                      p.stderr)
+        self.assertRegex(p.stderr, rb"^beam: an LG TV's commands are in beam-core, which isn't installed beside "
+                                   rb"\S+/beam; install Go and run \./install\.sh in the checkout, or install "
+                                   rb"Beam's package\n\Z")
         self.assertEqual(self.home.lgtv_runs(), [])
+        p = self.beam("help")
+        self.assertEqual(p.returncode, 0, p.stderr)
 
 
 class TVCommands(BeamTestCase):
