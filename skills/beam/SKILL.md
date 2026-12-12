@@ -5,7 +5,7 @@ description: Control the user's TVs (LG webOS, Samsung Tizen, Android TV / Googl
 
 # Beam: drive the user's TVs
 
-Beam is a set of command-line tools on the user's machine. `beam` is the front door; it hands TV commands to the tool for that TV's kind (`lgtv`, `samsungtv`, `androidtv`, `cectv`, `dlna`, or Google Cast for `chromecast`). Run everything through `beam`, so it works whichever TV is picked.
+Beam is a set of command-line tools on the user's machine. `beam` is the front door; it hands TV commands to the tool for that TV's kind (Beam's Go core for an LG TV, `samsungtv`, `androidtv`, `cectv`, `dlna`, or Google Cast for `chromecast`). Run everything through `beam`, so it works whichever TV is picked.
 
 If `beam` isn't on `PATH`, Beam isn't installed: say so and point to https://github.com/eyadsibai/beam-tv#install. Don't install it yourself.
 
