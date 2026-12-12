@@ -527,4 +527,20 @@ func TestSetDecodesIntoAFreshValue(t *testing.T) {
 	if err := s.Set(map[string]json.RawMessage{"volume": json.RawMessage("null")}); err != nil || s.State().Volume != nil {
 		t.Fatalf("null volume: %v %v", err, s.State().Volume)
 	}
+
+	// A Set that fails changes nothing, not even a slice the state holds: decoding "silent"
+	// in place would write "pair" into the live state's array before "power" is refused.
+	// (The map's order is random, so it's tried until "silent" has surely come first.)
+	for i := 0; i < 64; i++ {
+		if err := s.Set(map[string]json.RawMessage{"silent": json.RawMessage(`["api","pair"]`)}); err != nil {
+			t.Fatal(err)
+		}
+		err := s.Set(map[string]json.RawMessage{"silent": json.RawMessage(`["pair"]`), "power": json.RawMessage(`"bogus"`)})
+		if err == nil {
+			t.Fatal("power bogus: no error")
+		}
+		if got := s.State().Silent; fmt.Sprint(got) != "[api pair]" {
+			t.Fatalf("after a Set that failed, silent is %v, want [api pair]", got)
+		}
+	}
 }

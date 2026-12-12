@@ -1,7 +1,8 @@
 # beam against a real Google TV: an emulator (Google's google-tv system image, which ships the
 # Android TV Remote Service), paired and driven by the real beam commands, with each result
 # checked inside the TV over adb. The suite runs twice per boot on one pairing: the bash beam
-# with the Python androidtv (which pairs), then with beam-core beside it (Go core phase 5,
+# with the Python androidtv (which pairs), then with beam-core beside it, each command checked
+# to reach it (it hands them back to bash until its Android TV driver lands: Go core phase 5,
 # #100). See CONTRIBUTING.md to run it locally.
 name: Android TV emulator
 
@@ -108,7 +109,7 @@ jobs:
           a shell dumpsys power | grep -E 'mWakefulness='
           a shell dumpsys audio | sed -n '/- STREAM_MUSIC:/,/- STREAM_ALARM/p'
 
-      # Python pairs; Go drives the TV with the same certificate (BEAM_EMULATOR_HOME keeps it)
+      # Python pairs; the Go run reuses that pairing (BEAM_EMULATOR_HOME keeps it)
       - name: Emulator suite (the bash beam, Python androidtv)
         env:
           BEAM_EMULATOR: "1"

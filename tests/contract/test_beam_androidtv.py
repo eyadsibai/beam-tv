@@ -1224,9 +1224,11 @@ class HandedBack(BeamTestCase):
     def test_commands_go_back_unchanged(self):
         for args in (("status",), ("vol",), ("vol", "up"), ("vol", "loud"), ("mute",), ("unmute",), ("on",),
                      ("tv", "on"), ("key", "up", "back"), ("key",), ("input",), ("input", "x"), ("app", "netflix"),
-                     ("apps", "--all"), ("notify", "hi"), ("living", "vol")):
+                     ("apps", "--all"), ("notify", "hi"), ("living", "vol"), ("type", "hi"), ("key", "home")):
             with self.subTest(args=args):
                 self.same_both_ways(*args)   # (which checks beam-core was asked and handed it to androidtv)
+        # the bar's pipe, as the emulator suite drives it: ready, the TV's state, then EOF
+        self.same_both_ways("pipe", input=b"")
 
     def test_commands_beam_core_isnt_asked(self):
         # beam tv <tool command> the bash beam keeps to itself: beam-core never sees these
