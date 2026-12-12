@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
 )
 
 // TestMain gives every test here a scratch home and runtime folder, none of the user's TV
@@ -55,27 +57,27 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// scratchHome is this run's folder, <tmp>/beam-cec-tests-<uid>/run-<pid>. The runs before
+// scratchHome is this run's folder, <tmp>/beam-cec-tests-<uid>/run-<pid>-<random>. The
+// parent is made as runtime_dir makes its folder: one another user made first (or can
+// write to) is refused, so no one else's cec-client can be planted in it. The runs before
 // this one that were killed (and so never removed theirs) are removed first: those whose
 // process is gone.
 func scratchHome() (string, error) {
-	parent := filepath.Join(os.TempDir(), fmt.Sprintf("beam-cec-tests-%d", os.Getuid()))
-	if err := os.MkdirAll(parent, 0o700); err != nil {
+	parent, err := runtime.PrivateDir(filepath.Join(os.TempDir(), fmt.Sprintf("beam-cec-tests-%d", os.Getuid())))
+	if err != nil {
 		return "", err
 	}
 	entries, _ := os.ReadDir(parent)
 	for _, e := range entries {
-		pid, err := strconv.Atoi(strings.TrimPrefix(e.Name(), "run-"))
-		if err != nil || !strings.HasPrefix(e.Name(), "run-") {
+		f := strings.Split(e.Name(), "-")
+		if len(f) != 3 || f[0] != "run" {
 			continue
 		}
-		if syscall.Kill(pid, 0) == syscall.ESRCH {
+		if pid, err := strconv.Atoi(f[1]); err == nil && syscall.Kill(pid, 0) == syscall.ESRCH {
 			os.RemoveAll(filepath.Join(parent, e.Name()))
 		}
 	}
-	home := filepath.Join(parent, fmt.Sprintf("run-%d", os.Getpid()))
-	os.RemoveAll(home) // a run killed before, whose pid this one got
-	return home, os.Mkdir(home, 0o700)
+	return os.MkdirTemp(parent, fmt.Sprintf("run-%d-", os.Getpid()))
 }
 
 // The fake cec-client prints what libcec's does, as tests/stubs/cec_client.py, in brief,

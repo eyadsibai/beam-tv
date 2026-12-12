@@ -143,14 +143,15 @@ if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
   unset BEAM_CORE_DECLINED
 # (not one older than this file: built before the Go beam, it may not have it)
 elif [[ -z ${BEAM_NO_CORE:-} && -x ${SELF%/*}/beam-core && ! $SELF -nt ${SELF%/*}/beam-core ]]; then
-  # Whether the config sets up an HDMI-CEC TV (BEAM_TV_<name>="cec ..."), read without
+  # Whether the config sets up an HDMI-CEC TV (BEAM_TV_<name>="cec ...", or hdmi, hdmicec), read without
   # sourcing it: beam tv <command> goes to Go only then (Go hands back any it doesn't take)
   cec_tv_set_up() {
     local f="${XDG_CONFIG_HOME:-$HOME/.config}/beam/config" line
-    local re='^[[:space:]]*(export[[:space:]]+)?BEAM_TV_[A-Za-z0-9_]+=["'\'']?cec([[:space:]"'\'']|$)'
+    local re='^[[:space:]]*(export[[:space:]]+)?BEAM_TV_[A-Za-z0-9_]+=["'\'']?([A-Za-z]+)([[:space:]"'\'']|$)'
     [[ -r $f ]] || return 1
     while IFS= read -r line || [[ -n $line ]]; do
-      [[ $line =~ $re ]] && return 0
+      # its kind, any case, as TV_KINDS takes it: cec, hdmi or hdmicec (only ever compared)
+      [[ $line =~ $re ]] && [[ ${BASH_REMATCH[2],,} == @(cec|hdmi|hdmicec) ]] && return 0
     done <"$f"
     return 1
   }

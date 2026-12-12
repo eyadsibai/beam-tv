@@ -441,7 +441,10 @@ class Interrupted(BeamTestCase):
             if proc.poll() is None:
                 os.killpg(proc.pid, signal.SIGKILL)
                 proc.communicate()
-        self.assertNotEqual(proc.returncode, 0)
+        if GO:   # it stopped for the signal, as a shell reports it: 130 for SIGINT, 143 for SIGTERM
+            self.assertEqual(proc.returncode, 128 + sig)
+        else:
+            self.assertNotEqual(proc.returncode, 0)
         self.assertEqual(out, b"")
         end = time.monotonic() + 10   # the stand-in logs the SIGINT as it goes
         while self.home.signals() != [2] and time.monotonic() < end:

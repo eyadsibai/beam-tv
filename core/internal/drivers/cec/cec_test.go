@@ -3,6 +3,7 @@ package cec
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -370,13 +371,13 @@ func TestCtxDone(t *testing.T) {
 	log := newFakeLog(t, "FAKE_HANG=tx", "BEAM_TEST_CEC_WAIT=30")
 	s := openSession(t, driver("auto"))
 	ctx, cancel := context.WithCancel(context.Background())
-	go func() {
+	go func() { // the raw log, not log.sent: a half-written line is no failure here, and t.Fatal can't be called from here
+		defer cancel()
 		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
-			if sent := log.sent(t); len(sent) > 0 && strings.HasPrefix(sent[len(sent)-1], "tx ") {
-				break
+			if b, _ := os.ReadFile(log.path); strings.Contains(string(b), `"in":"tx `) {
+				return
 			}
 		}
-		cancel()
 	}()
 	start := time.Now()
 	if err := s.Key(ctx, "up"); !errors.Is(err, context.Canceled) {
