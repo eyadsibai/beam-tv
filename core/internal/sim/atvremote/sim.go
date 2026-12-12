@@ -138,15 +138,17 @@ type Sim struct {
 	ctl       net.Listener
 	http      *http.Server
 
-	mu     sync.Mutex
-	st     State
-	paired map[[32]byte]bool
-	conns  map[*remoteConn]bool
-	all    map[net.Conn]bool // every connection, to close them on Close
-	ime    int               // the IME counter (bumped with each app change)
-	t0     time.Time
-	closed bool
-	wg     sync.WaitGroup
+	mu      sync.Mutex
+	st      State
+	paired  map[[32]byte]bool
+	conns   map[*remoteConn]bool
+	all     map[net.Conn]bool // every connection, to close them on Close
+	ime     int               // the IME counter (bumped with each app change)
+	attempt int               // pairing connections so far
+	codeOf  int               // the attempt whose code State().Code is
+	t0      time.Time
+	closed  bool
+	wg      sync.WaitGroup
 }
 
 // Start makes the TV's certificate and listens on its three ports.
@@ -210,6 +212,12 @@ func (s *Sim) PairPort() int { return s.pair.Addr().(*net.TCPAddr).Port }
 
 // ControlPort is the HTTP port of /_sim/state and /_sim/set.
 func (s *Sim) ControlPort() int { return s.ctl.Addr().(*net.TCPAddr).Port }
+
+// Name is the TV's name, as its certificate says it (the default when none was given).
+func (s *Sim) Name() string { return s.opts.Name }
+
+// MAC is the TV's MAC address, as its certificate says it.
+func (s *Sim) MAC() string { return s.opts.MAC }
 
 // Certificate is the TV's certificate.
 func (s *Sim) Certificate() *x509.Certificate { return s.cert.Leaf }
@@ -322,9 +330,22 @@ func handshake(c net.Conn, cfg *tls.Config) (*tls.Conn, error) {
 // ---------- pairing ----------
 
 func (s *Sim) servePairing(c net.Conn) {
+	// Each connection is an attempt of its own: the code an earlier one showed goes as it
+	// starts (with the count, so nobody sees the new count with the old code), and its own
+	// code goes when it ends, unless a later attempt has put up another since.
 	s.mu.Lock()
 	s.st.PairConnections++
+	s.attempt++
+	attempt := s.attempt
+	s.st.Code = ""
 	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		if s.codeOf == attempt {
+			s.st.Code = ""
+		}
+		s.mu.Unlock()
+	}()
 	t, err := handshake(c, s.tlsConfig(false))
 	if err != nil {
 		return
@@ -366,6 +387,7 @@ func (s *Sim) servePairing(c net.Conn) {
 			rand.Read(nonce)
 			s.mu.Lock()
 			s.st.Code = pairingCode(clientKey, s.serverKey, nonce)
+			s.codeOf = attempt
 			s.mu.Unlock()
 			reply = configurationAck()
 		case m.has(poloSecret):
@@ -403,10 +425,9 @@ func (s *Sim) servePairing(c net.Conn) {
 // queue, so a change told from elsewhere (a key on another connection, /_sim/set) never
 // holds up the TV's state.
 type remoteConn struct {
-	t       *tls.Conn
-	pinging bool // a ping loop runs for it (s.mu)
-	out     chan []byte
-	done    chan struct{}
+	t    *tls.Conn
+	out  chan []byte
+	done chan struct{}
 }
 
 func newRemoteConn(t *tls.Conn) *remoteConn {
@@ -495,6 +516,10 @@ func (s *Sim) serveRemote(c net.Conn) {
 // started: the client is set up; the TV says its power, app and volume, as a TV does.
 func (s *Sim) started(rc *remoteConn) {
 	s.mu.Lock()
+	if s.conns[rc] { // set_active again on a connection already set up: nothing more to do
+		s.mu.Unlock()
+		return
+	}
 	s.conns[rc] = true
 	s.st.Connections++
 	msgs := [][]byte{remoteStart(s.st.Power == "on")}
@@ -508,10 +533,8 @@ func (s *Sim) started(rc *remoteConn) {
 		rc.send(m)
 	}
 	every := s.st.PingEvery
-	ping := every > 0 && !rc.pinging // a client that says set_active again gets no second loop
-	rc.pinging = rc.pinging || ping
 	s.mu.Unlock()
-	if ping {
+	if every > 0 { // (Set keeps it to a positive Duration)
 		go func() {
 			tick := time.NewTicker(time.Duration(every * float64(time.Second)))
 			defer tick.Stop()
@@ -726,12 +749,24 @@ func (s *Sim) Set(changes map[string]json.RawMessage) error {
 			err = decode(raw, &st.RejectSecret)
 		case "ping_every":
 			err = decode(raw, &st.PingEvery)
+			if err == nil && st.PingEvery != 0 && !(st.PingEvery > 0 && st.PingEvery <= maxPingEvery &&
+				time.Duration(st.PingEvery*float64(time.Second)) > 0) {
+				err = fmt.Errorf("0 (none), or seconds from 1ns up to %g", maxPingEvery)
+			}
 		default:
 			err = errors.New("no such setting")
 		}
 		if err != nil {
 			return fmt.Errorf("%s: %w", k, err)
 		}
+	}
+	if st.Max < 1 {
+		return errors.New("max: at least 1")
+	}
+	if st.Volume != nil && (*st.Volume < 0 || *st.Volume > st.Max) {
+		// a TV never says a level past its maximum: one that doesn't fit is the maximum
+		v := min(max(*st.Volume, 0), st.Max)
+		st.Volume = &v
 	}
 	old := s.st
 	s.st = st
@@ -745,10 +780,10 @@ func (s *Sim) Set(changes map[string]json.RawMessage) error {
 	if st.Power != old.Power {
 		msgs = append(msgs, remoteStart(st.Power == "on"))
 	}
+	if st.App != old.App { // in standby too: the TV says the new app, counter and all, as it wakes
+		s.ime++
+	}
 	if st.Power == "on" && (st.App != old.App || st.IMEField != old.IMEField || st.Power != old.Power) {
-		if st.App != old.App {
-			s.ime++
-		}
 		msgs = append(msgs, s.appMessages()...)
 	}
 	if st.Volume != nil && (old.Volume == nil || *st.Volume != *old.Volume || st.Muted != old.Muted ||
@@ -760,6 +795,9 @@ func (s *Sim) Set(changes map[string]json.RawMessage) error {
 	}
 	return nil
 }
+
+// maxPingEvery: a day; more would overflow a Duration long before it mattered.
+const maxPingEvery = 86400.0
 
 // decode reads raw into a fresh value and only then sets *dst: a slice or pointer the old
 // state still holds is never written into, and a value that doesn't decode changes nothing.

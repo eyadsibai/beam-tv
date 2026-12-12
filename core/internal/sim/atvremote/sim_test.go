@@ -10,11 +10,13 @@ import (
 	"crypto/x509/pkix"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/big"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -298,7 +300,8 @@ func TestPairingThenTheRemote(t *testing.T) {
 	for _, k := range st.Keys {
 		keys = append(keys, Key{Code: k.Code, Direction: k.Direction})
 	}
-	if fmt.Sprint(keys) != "[{164 3 0} {26 3 0} {26 3 0}]" || st.Launches[0] != "market://launch?id=com.netflix.ninja" ||
+	if fmt.Sprint(keys) != "[{164 3 0} {26 3 0} {26 3 0}]" ||
+		!slices.Equal(st.Launches, []string{"market://launch?id=com.netflix.ninja"}) ||
 		st.App != "com.netflix.ninja" || len(st.Edits) != 1 || st.Edits[0].Text != "hello wörld" || st.Power != "on" ||
 		st.Connections != 1 || st.Open != 1 {
 		t.Fatalf("state: %+v", st)
@@ -319,11 +322,80 @@ func TestAWrongSecret(t *testing.T) {
 	}
 	c.send(outer(statusOK, poloSecret, enc(nil).bytes(1, make([]byte, 32))))
 	c.expect("bad secret", golden(t, "tv-bad-secret"))
-	if _, err := c.read(); err == nil {
-		t.Fatal("the connection stayed open")
-	}
+	_, err = c.read()
+	closedByPeer(t, "after a wrong secret", err)
+	waitFor(t, "the code to go with its attempt", func() bool { return s.State().Code == "" })
 	if st := s.State(); st.Paired != 0 || len(st.Pairings) != 0 {
 		t.Fatalf("paired: %+v", st)
+	}
+}
+
+// closedByPeer: err is the TV closing the connection, not this end's read deadline running out.
+func closedByPeer(t *testing.T, what string, err error) {
+	t.Helper()
+	var ne net.Error
+	switch {
+	case err == nil:
+		t.Fatalf("%s: still open", what)
+	case errors.As(err, &ne) && ne.Timeout():
+		t.Fatalf("%s: still open (the read timed out: %v)", what, err)
+	}
+}
+
+func waitFor(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("no %s", what)
+		}
+	}
+}
+
+// configured opens a pairing connection and takes it as far as the code on the screen.
+func configured(t *testing.T, s *Sim, cert tls.Certificate) *client {
+	t.Helper()
+	c, err := dial(t, s.PairPort(), cert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct{ send, want string }{{"client-pairing-request", "tv-pairing-request-ack"},
+		{"client-options", "tv-options"}, {"client-configuration", "tv-configuration-ack"}} {
+		c.send(golden(t, step.send))
+		c.expect(step.want, golden(t, step.want))
+	}
+	return c
+}
+
+func TestThePairingCodeGoesWithItsAttempt(t *testing.T) {
+	s := start(t)
+	cert := clientCert(t)
+	a := configured(t, s, cert)
+	if s.State().Code == "" {
+		t.Fatal("no code on the screen")
+	}
+	a.c.Close() // the client gives up: its code goes
+	waitFor(t, "the code to go when its attempt ends", func() bool { return s.State().Code == "" })
+
+	a = configured(t, s, cert)
+	// a second attempt: the moment it's counted, the first one's code is gone
+	b, err := dial(t, s.PairPort(), cert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the second attempt", func() bool { return s.State().PairConnections == 3 })
+	if st := s.State(); st.Code != "" {
+		t.Fatalf("the second attempt is counted with the first one's code %q on the screen", st.Code)
+	}
+	for _, step := range []struct{ send, want string }{{"client-pairing-request", "tv-pairing-request-ack"},
+		{"client-options", "tv-options"}, {"client-configuration", "tv-configuration-ack"}} {
+		b.send(golden(t, step.send))
+		b.expect(step.want, golden(t, step.want))
+	}
+	code := s.State().Code
+	a.c.Close() // the first attempt ending leaves the second one's code alone
+	time.Sleep(100 * time.Millisecond)
+	if got := s.State().Code; code == "" || got != code {
+		t.Fatalf("code %q after the first attempt ended, want the second one's %q", got, code)
 	}
 }
 
@@ -381,9 +453,8 @@ func TestARefusedLinkAndWhatSetTells(t *testing.T) {
 		t.Fatal("an unknown setting was taken")
 	}
 	set(`{"forget_client": true}`)
-	if _, err := c.read(); err == nil {
-		t.Fatal("a forgotten client stayed connected")
-	}
+	_, err := c.read()
+	closedByPeer(t, "a forgotten client's connection", err)
 	if c2, err := dial(t, s.APIPort(), cert); err == nil {
 		if _, err := c2.read(); err == nil {
 			t.Fatal("a forgotten client got back in")
@@ -497,6 +568,9 @@ func TestPingsAndTheirAnswers(t *testing.T) {
 			t.Fatalf("pings %v: one loop counts 1, 2, 3, ...", seq)
 		}
 	}
+	if st := s.State(); st.Connections != 1 {
+		t.Fatalf("set_active twice counted %d connections", st.Connections)
+	}
 	deadline := time.Now().Add(5 * time.Second)
 	for s.State().Pongs != 6 {
 		if time.Now().After(deadline) {
@@ -542,5 +616,63 @@ func TestSetDecodesIntoAFreshValue(t *testing.T) {
 		if got := s.State().Silent; fmt.Sprint(got) != "[api pair]" {
 			t.Fatalf("after a Set that failed, silent is %v, want [api pair]", got)
 		}
+	}
+}
+
+func TestPingEveryIsADurationOrNone(t *testing.T) {
+	s := start(t)
+	for _, bad := range []string{"0.0000000005", "-1", "1e300"} {
+		if err := s.Set(map[string]json.RawMessage{"ping_every": json.RawMessage(bad)}); err == nil {
+			t.Errorf("ping_every %s was taken", bad)
+		}
+	}
+	for _, good := range []string{"0", "0.05", "86400"} {
+		if err := s.Set(map[string]json.RawMessage{"ping_every": json.RawMessage(good)}); err != nil {
+			t.Errorf("ping_every %s: %v", good, err)
+		}
+	}
+}
+
+func TestAnAppChangedInStandbyGetsANewIMECounter(t *testing.T) {
+	s := start(t)
+	before := s.State().IMECounter
+	if err := s.Set(map[string]json.RawMessage{"app": json.RawMessage(`"com.netflix.ninja"`),
+		"power": json.RawMessage(`"standby"`)}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.State().IMECounter; got != before+1 {
+		t.Fatalf("IME counter %d after the app changed in standby, want %d", got, before+1)
+	}
+}
+
+func TestTheVolumeNeverPassesItsMaximum(t *testing.T) {
+	s := start(t)
+	cert := clientCert(t)
+	pair(t, s, cert)
+	c := connect(t, s, cert)
+	for range 3 { // power, app, volume
+		c.read()
+	}
+	if err := s.Set(map[string]json.RawMessage{"max": json.RawMessage("10")}); err != nil {
+		t.Fatal(err)
+	}
+	c.expect("the volume at the new maximum", setVolume(10, 10, false))
+	if err := s.Set(map[string]json.RawMessage{"volume": json.RawMessage("2"), "max": json.RawMessage("1")}); err != nil {
+		t.Fatal(err)
+	}
+	c.expect("the volume at the new maximum", setVolume(1, 1, false))
+	if err := s.Set(map[string]json.RawMessage{"max": json.RawMessage("30")}); err != nil {
+		t.Fatal(err)
+	}
+	c.expect("a larger maximum", setVolume(1, 30, false))
+	if err := s.Set(map[string]json.RawMessage{"max": json.RawMessage("0")}); err == nil {
+		t.Fatal("max 0 was taken")
+	}
+}
+
+func TestNameAndMACAreTheCertificates(t *testing.T) {
+	s := start(t)
+	if s.Name() != DefaultName || s.MAC() != DefaultMAC {
+		t.Fatalf("name %q mac %q, want the defaults", s.Name(), s.MAC())
 	}
 }

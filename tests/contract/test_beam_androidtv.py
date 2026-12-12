@@ -18,6 +18,7 @@ tests say so, and so does the one place the Go driver will differ on purpose: wh
 reports as an error is never echoed (Leaks). Messages carrying a library's or the OS's
 words (`(<why>)`) are pinned by their shape. Nothing here reaches past loopback.
 """
+import io
 import json
 import os
 import pty
@@ -743,12 +744,36 @@ class Pipe(AdbMixin, BeamTestCase):
     def start(self):
         p = self.home.popen("tv", "pipe", stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.addCleanup(self.end, p)
-        self.lines, self.errs = [], []
-        threading.Thread(target=lambda: self.lines.extend(json.loads(raw) for raw in p.stdout), daemon=True).start()
-        threading.Thread(target=lambda: self.errs.extend(p.stderr), daemon=True).start()
-        self.proc = p
+        self.follow(p)
         self.expect(self.READY, {"power": "Active"}, {"app": LAUNCHER, "grid": ""})
         return p
+
+    def follow(self, p):
+        """Read p's stdout (JSON lines, into self.lines) and stderr (self.errs) as they come. A
+        reader that fails (a line that isn't JSON) is a failure of the test, raised on the
+        test's thread by expect and finish (check_readers), not a traceback printed aside."""
+        self.proc, self.lines, self.errs, self.reader_errors = p, [], [], []
+
+        def read(fn):
+            try:
+                fn()
+            except Exception as e:   # noqa: BLE001 (any of them is the test's to report)
+                self.reader_errors.append(e)
+
+        self.readers = [
+            threading.Thread(target=read, args=(lambda: self.lines.extend(json.loads(raw) for raw in p.stdout),),
+                             daemon=True),
+            threading.Thread(target=read, args=(lambda: self.errs.extend(p.stderr),), daemon=True)]
+        for r in self.readers:
+            r.start()
+
+    def check_readers(self, join=False):
+        if join:
+            for r in self.readers:
+                r.join(10)
+        if self.reader_errors:
+            raise AssertionError(f"the pipe's output couldn't be read: {self.reader_errors[0]!r}") \
+                from self.reader_errors[0]
 
     def end(self, p):
         """A pipe a test leaves running (a failed one, say) is killed, and its streams closed."""
@@ -763,7 +788,8 @@ class Pipe(AdbMixin, BeamTestCase):
 
     def expect(self, *events, timeout=15):
         """The next events the pipe says are these, in this order."""
-        wait_for(lambda: len(self.lines) >= self.seen + len(events), timeout, f"{events}")
+        wait_for(lambda: len(self.lines) >= self.seen + len(events) or self.reader_errors, timeout, f"{events}")
+        self.check_readers()
         self.assertEqual(self.lines[self.seen:self.seen + len(events)], list(events))
         self.seen += len(events)
 
@@ -775,13 +801,23 @@ class Pipe(AdbMixin, BeamTestCase):
     def finish(self):
         self.proc.stdin.close()
         self.assertEqual(self.proc.wait(30), 0)
-        time.sleep(0.2)
+        self.check_readers(join=True)   # (all of the output read: nothing comes after EOF)
         self.assertEqual(self.lines[self.seen:], [], "events nobody expected")
         return b"".join(self.errs)
 
     def setUp(self):
         super().setUp()
         self.seen = 0
+
+    def test_a_line_that_isnt_json_fails_the_test(self):
+        # (the harness itself: a reader that fails says so on the test's thread)
+        class Stand:
+            stdout = io.BytesIO(b'{"ready": true}\nnot-json\n')
+            stderr = io.BytesIO(b"")
+        self.follow(Stand())
+        with self.assertRaisesRegex(AssertionError, "couldn't be read: JSONDecodeError"):
+            self.check_readers(join=True)
+        self.assertEqual(self.lines, [{"ready": True}])   # (what came before it is kept)
 
     def test_keys_text_and_the_touchpad(self):
         self.start()
@@ -814,9 +850,7 @@ class Pipe(AdbMixin, BeamTestCase):
         self.sim.set(power="standby")
         p = self.home.popen("tv", "pipe", stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.addCleanup(self.end, p)
-        self.lines, self.errs, self.proc = [], [], p
-        threading.Thread(target=lambda: self.lines.extend(json.loads(raw) for raw in p.stdout), daemon=True).start()
-        threading.Thread(target=lambda: self.errs.extend(p.stderr), daemon=True).start()
+        self.follow(p)
         self.expect(self.READY, {"power": "Standby"})
         self.send("wake", "wake")
         self.expect({"power": "Active"}, {"app": LAUNCHER, "grid": ""})

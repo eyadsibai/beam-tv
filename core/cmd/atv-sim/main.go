@@ -39,7 +39,7 @@ func main() {
 		os.Exit(1)
 	}
 	line, _ := json.Marshal(map[string]any{"host": sim.Host(), "api_port": sim.APIPort(), "pair_port": sim.PairPort(),
-		"control_port": sim.ControlPort(), "name": opts.Name, "mac": opts.MAC})
+		"control_port": sim.ControlPort(), "name": sim.Name(), "mac": sim.MAC()}) // what the certificate says: --name= is the default
 	fmt.Println(string(line))
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
