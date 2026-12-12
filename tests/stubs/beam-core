@@ -1,0 +1,9 @@
+#!/bin/sh
+# A stand-in beam-core for the unit tests (the bash beam's BEAM_CORE_BIN): beam-core tv
+# <command>, which the bash beam runs for an LG TV, runs the `lgtv` stub a test put on PATH
+# (a stand-in for the TV, whatever runs it). The Go beam (beam-core beam ...) isn't here:
+# the tests set BEAM_NO_CORE=1, so the bash beam keeps every command.
+case "$1" in
+  tv) shift; exec lgtv "$@" ;;
+  *) echo "stub beam-core: no $1 here" >&2; exit 127 ;;
+esac

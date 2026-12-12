@@ -217,7 +217,7 @@ beam setup
 
 `install.sh` links the commands into `~/.local/bin` and copies the bar plugin into `~/.config/omarchy/plugins/eyad.beam` (Omarchy won't validate or update a plugin made of links). Make sure `~/.local/bin` is on your `PATH`. On Omarchy it also adds a **TV** submenu to the Omarchy menu.
 
-With [Go](https://go.dev/dl/) installed, `install.sh` also builds `beam-core`, the faster Go version of `dlna`; without Go (and no `beam-core` built before), `dlna` runs its Python version.
+`install.sh` needs [Go](https://go.dev/dl/) 1.24 or newer: it builds `beam-core`, Beam's Go core, which runs every LG TV command (and `dlna`). Without Go it stops and installs nothing.
 
 To update: `git pull && ./install.sh`; the caster's background service picks up the new version by itself. More in [Installing Beam](docs/install.md#installsh).
 

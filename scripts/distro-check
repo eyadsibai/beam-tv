@@ -118,8 +118,8 @@ done
 as_user 'mkdir -p ~/.config/beam
 printf "%s\n" "BEAM_TV=sim" "BEAM_TV_sim=\"lg 127.0.0.1\"" >~/.config/beam/config
 beam tvs
-lgtv vol 21
-lgtv status | tee /tmp/lgtv.status
+beam tv vol 21
+beam tv status | tee /tmp/lgtv.status
 grep -q "volume:  21" /tmp/lgtv.status
 beam doctor'
 echo "::endgroup::"

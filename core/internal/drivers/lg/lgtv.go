@@ -5,13 +5,11 @@
 //
 // driver.go is the device.Driver beam uses, with pipe.go, remote.go, grid.go, screen.go
 // and local.go (devmode) behind it, and youtube.go (beam youtube, and a search on the
-// TV's screen). What's left of lgtv's commands (screen and foreground in this file) is
-// ported as it was, and comes into beam in the rest of Go beam step 2.
+// TV's screen). This file has what's left: the apps, the screen and the foreground.
 package lg
 
 import (
 	"errors"
-	"fmt"
 	"regexp"
 	"sort"
 	"strconv"
@@ -22,13 +20,6 @@ import (
 )
 
 const homeApp = "com.webos.app.home"
-
-type command func(tv *TV, args []string) error
-
-// commands are lgtv's commands that aren't in beam yet, ported from the Python lgtv as
-// they were: screen and foreground. Go beam step 2 brings them into beam (and the
-// session). Those in beam already (cli, on the session) are gone from here.
-var commands = map[string]command{"screen": cmdScreen, "foreground": cmdForeground}
 
 // media are the media controls (beam play, ...), as webOS names them.
 var media = map[string]string{"play": "play", "pause": "pause", "stop": "stop", "ff": "fastForward", "rew": "rewind"}
@@ -41,13 +32,12 @@ func strOr(d *py.Object, key, def string) string {
 	return def
 }
 
-func cmdScreen(tv *TV, args []string) error {
-	if len(args) == 0 || args[0] != "on" && args[0] != "off" {
-		die("usage: lgtv screen off|on")
-	}
-	verb := "turnOnScreen"
-	if args[0] == "off" {
-		verb = "turnOffScreen"
+// setScreen turns the panel off, the sound playing on, or back on (beam tv screen), by
+// either of the URIs webOS versions use.
+func setScreen(tv *TV, on bool) error {
+	verb := "turnOffScreen"
+	if on {
+		verb = "turnOnScreen"
 	}
 	_, err := tv.callAny([]string{"ssap://com.webos.service.tvpower/power/" + verb,
 		"ssap://com.webos.service.tv.power/" + verb}, map[string]any{"standbyMode": "active"})
@@ -144,15 +134,6 @@ func closeApp(tv *TV, id string) error {
 	if dialStop(tv.host, name, 5*time.Second) != nil {
 		return err
 	}
-	return nil
-}
-
-func cmdForeground(tv *TV, args []string) error {
-	fg, err := foregroundApp(tv)
-	if err != nil {
-		return err
-	}
-	fmt.Println(fg)
 	return nil
 }
 

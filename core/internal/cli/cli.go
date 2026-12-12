@@ -68,6 +68,7 @@ type beam struct {
 	start          time.Time
 	words          []string // the command, past the options and a TV's name: for the log's line
 	logErr         string   // the error for the log's line, when stderr's names what mustn't be logged
+	half           bool     // beam-core tv: the bash beam's TV half, which never hands back (TV)
 }
 
 // Main runs beam with its arguments (without the program name) and returns the exit code.
@@ -95,6 +96,10 @@ func Main(args []string) int {
 
 // declined hands the command to the bash beam: it isn't one Go has yet, or not for this TV.
 func (b *beam) declined() int {
+	if b.half {
+		fmt.Fprintf(b.stderr, "beam: beam-core tv can't do %s\n", strings.Join(b.argv, " "))
+		return 2
+	}
 	script := b.script
 	if script == "" { // run by hand: the bash beam beside this program, if it's there
 		if exe, err := os.Executable(); err == nil {
@@ -186,6 +191,17 @@ const (
 	opDevmode
 	opYoutube
 	opYoutubeSearch
+	// beam tv <command>: the TV's own, whatever speaker is linked (tv.go)
+	opTVStatus
+	opTVDevmode
+	opTVApps
+	opTVYtsearch
+	opTVForeground
+	opTVScreen
+	opTVHost
+	opTVCast
+	opTVHelp
+	opTVUnknown
 )
 
 // speakerless says whether Go does o only for a TV with no speaker linked: the speaker's
@@ -209,9 +225,9 @@ func parse(words []string) (op, []string) {
 		return opNone, nil
 	}
 	cmd, args := words[0], words[1:]
-	if cmd == "tv" { // the old way: beam tv on, beam tv off
+	if cmd == "tv" { // beam tv on and off; any other beam tv <command> is the TV's own (parseTV)
 		if len(args) == 0 || args[0] != "on" && args[0] != "off" {
-			return opNone, nil
+			return parseTV(args)
 		}
 		cmd, args = args[0], args[1:]
 	}
@@ -335,7 +351,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	// Go has LG TVs so far (none set up is an LG too, as in the bash beam: LGTV_HOST, or
 	// mDNS, finds it). The speaker's side of status, vol and mute stays in bash for now.
-	if kind != "" && kind != "lg" || spk != nil && speakerless(o) {
+	if kind != "" && kind != "lg" || spk != nil && speakerless(o) && !tvForm(words) {
 		return b.declined()
 	}
 	if err := b.export(tv); err != nil {
@@ -357,6 +373,11 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		tvName = tv.Value("name")
 	}
 	c := &command{beam: b, drv: drv, tv: tvName, kind: kind}
+	return c.do(ctx, o, rest, tv)
+}
+
+// do runs the command o on the TV.
+func (c *command) do(ctx context.Context, o op, rest []string, tv *config.Dict) int {
 	switch o {
 	case opStatus:
 		return c.status(ctx)
@@ -408,8 +429,28 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		return c.youtube(ctx, rest)
 	case opYoutubeSearch:
 		return c.youtubeSearch(ctx, rest)
+	case opTVStatus:
+		return c.tvStatusOnly(ctx)
+	case opTVDevmode: // this TV's, never every LG TV's (beam devmode renew does that)
+		return c.devmodeOn(ctx, c.drv, rest)
+	case opTVApps:
+		return c.tvApps(ctx, rest)
+	case opTVYtsearch:
+		return c.tvYtsearch(ctx, rest)
+	case opTVForeground:
+		return c.foreground(ctx)
+	case opTVScreen:
+		return c.screen(ctx, rest)
+	case opTVHost:
+		return c.host(ctx)
+	case opTVCast:
+		return c.tvCast(rest)
+	case opTVHelp:
+		return c.tvHelp()
+	case opTVUnknown:
+		return c.tvUnknown(rest)
 	}
-	return b.declined()
+	return c.declined()
 }
 
 // expands says whether the learned file or the config has a $ or a backtick: the bash beam sources them

@@ -40,6 +40,7 @@ def sandbox_env(home):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("BEAM_", "LGTV_", "XDG_"))}
     env.update(HOME=str(home), XDG_CONFIG_HOME=str(home / "config"), XDG_STATE_HOME=str(home / "state"),
                XDG_RUNTIME_DIR=str(home / "run"), BEAM_TV="", BEAM_NO_CORE="1", BEAM_NO_DISCOVERY="1",
+               BEAM_CORE_BIN=str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core"),
                # Any TV a tool looks for is at a loopback address nothing listens on: never a
                # blank one, which sends lgtv looking for a TV on the network (mDNS)
                LGTV_HOST="127.0.0.9", SAMSUNGTV_HOST="127.0.0.9", ANDROIDTV_HOST="127.0.0.9",
@@ -198,34 +199,47 @@ class BashBeamLogTests(Sandbox):
 
     def test_a_tool_that_never_starts_still_gets_the_line(self):
         # as when uv can't fetch what the tool needs (offline), or its Python is gone
-        p = self.home / "bin" / "lgtv"
+        self.config('BEAM_TV=sam\nBEAM_TV_sam="samsung 127.0.0.9"\n')
+        p = self.home / "bin" / "samsungtv"
         p.write_text("#!/nonexistent/python\n")
         p.chmod(0o755)
         r = self.beam("tv", "youtube", LINK)
         self.assertEqual(r.returncode, 126, r.stderr)
         (line,) = self.lines()
-        self.assertRegex(line, r" beam ERROR \[\d+\] tv youtube: exit 126 in \S+: lgtv: cannot run: ")
+        self.assertRegex(line, r" beam ERROR \[\d+\] tv youtube: exit 126 in \S+: samsungtv: cannot run: ")
         self.assertNotIn(SECRET, line)
-        p.write_text("#!/bin/sh\necho 'error: Failed to download pillow' >&2\nexit 1\n")
+        p.write_text("#!/bin/sh\necho 'error: Failed to download samsungtvws' >&2\nexit 1\n")
         r = self.beam("tv", "volume", "20")
         self.assertEqual(r.returncode, 1)
         self.assertIn("] tv volume: exit 1 in ", self.lines()[-1])
 
+    def test_a_beam_core_that_never_starts_still_gets_the_line(self):
+        # An LG TV's command is beam-core's (beam-core tv): one that can't run is said so
+        core = self.home / "bin" / "beam-core"
+        core.write_text("#!/nonexistent/go\n")
+        core.chmod(0o755)
+        r = self.beam("tv", "youtube", LINK, BEAM_CORE_BIN=str(core))
+        self.assertEqual(r.returncode, 126, r.stderr)
+        (line,) = self.lines()
+        self.assertRegex(line, r" beam ERROR \[\d+\] tv youtube: exit 126 in \S+: .*cannot run: ")
+        self.assertNotIn(SECRET, line)
+
     def test_a_broken_tool_never_falls_through_to_another_on_path(self):
-        # The stub's interpreter is gone; a decoy lgtv later on PATH must never run instead
+        # The stub's interpreter is gone; a decoy samsungtv later on PATH must never run instead
+        self.config('BEAM_TV=sam\nBEAM_TV_sam="samsung 127.0.0.9"\n')
         decoy_dir, marker = self.home / "decoy", self.home / "decoy-ran"
         decoy_dir.mkdir()
-        decoy = decoy_dir / "lgtv"
+        decoy = decoy_dir / "samsungtv"
         decoy.write_text(f"#!/bin/sh\n: > {marker}\n")
         decoy.chmod(0o755)
-        broken = self.home / "bin" / "lgtv"
+        broken = self.home / "bin" / "samsungtv"
         broken.write_text("#!/nonexistent/python\n")
         broken.chmod(0o755)
         path = f"{self.home / 'bin'}{os.pathsep}{decoy_dir}{os.pathsep}{self.env['PATH']}"
         r = self.beam("tv", "volume", "20", PATH=path)
         self.assertEqual(r.returncode, 126, r.stderr)
-        self.assertFalse(marker.exists(), "another lgtv on PATH ran")
-        self.assertRegex(self.lines()[-1], r" beam ERROR \[\d+\] tv volume: exit 126 in \S+: lgtv: cannot run: ")
+        self.assertFalse(marker.exists(), "another samsungtv on PATH ran")
+        self.assertRegex(self.lines()[-1], r" beam ERROR \[\d+\] tv volume: exit 126 in \S+: samsungtv: cannot run: ")
         broken.unlink()   # with none before it, the decoy is the one run
         self.assertEqual(self.beam("tv", "volume", "20", PATH=path).returncode, 0)
         self.assertTrue(marker.exists())

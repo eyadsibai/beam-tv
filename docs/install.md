@@ -22,7 +22,7 @@ Packages:
 
 - **Required:** `python3` ≥ 3.11, [`uv`](https://docs.astral.sh/uv/) and `jq`. Beam fetches its few Python libraries itself the first time it needs them, at the versions locked in the repo (the `.lock` file beside each tool), so there is nothing to `pip install`
 - **Casting:** `ffmpeg`, and `yt-dlp` for web links and YouTube search
-- **Building from source:** [Go](https://go.dev/dl/) 1.24 or newer, optional. `install.sh` uses it to build `beam-core`, the faster Go version of `dlna`; without Go (and no `beam-core` built before), `dlna` runs its Python version. The packages (Homebrew, the AUR, Nix) build or bring it for you
+- **Building from source:** [Go](https://go.dev/dl/) 1.24 or newer. `install.sh` uses it to build `beam-core`, Beam's Go core, which runs every LG TV command and `dlna`; without Go, `install.sh` stops and installs nothing. The packages (Homebrew, the AUR, Nix) build or bring it for you
 - **Optional:** `avahi` (finds an LG TV by itself; macOS does this with Bonjour), `sunshine` and Moonlight (for `beam screen`), `ufw` (only if you run a firewall; see `beam firewall`), `libcec` (`cec-client`, for [a TV over HDMI-CEC](#a-tv-over-hdmi-cec), Linux only), `adb` (an Android TV's [network debugging](using-beam.md#android-tv-network-debugging-adb), from Android's platform-tools: `sudo pacman -S android-tools` on Arch, `brew install android-platform-tools` on a Mac, `nix profile install nixpkgs#android-tools`, `sudo apt install adb` on Debian and Ubuntu). A Sonos, a Denon/Marantz (HEOS) or a Yamaha MusicCast speaker needs nothing extra: Beam speaks to it itself
 
 The Homebrew formula, the AUR package and the Nix flake install the same required programs. What each one is for:
@@ -32,7 +32,7 @@ The Homebrew formula, the AUR package and the Nix flake install the same require
 | Program | Needed for | Arch (`pacman`) | Homebrew | Nix flake |
 |---|---|---|---|---|
 | `python3` ≥ 3.11 | every tool but the bash dispatcher | `python` | `python@3.13` | `python3` |
-| `go` ≥ 1.24 | optional, building from source: `beam-core`, the faster Go `dlna` (the packages build it) | `go` (build only) | `go` (build only) | (build only) |
+| `go` ≥ 1.24 | building from source: `beam-core`, Beam's Go core (every LG TV command, and `dlna`); the packages build it | `go` (build only) | `go` (build only) | (build only) |
 | `uv` | runs `lgtv`, `samsungtv`, `androidtv` and `beam mpris`, and installs their locked Python libraries on first use | `uv` | `uv` | `uv` |
 | `jq` | JSON in `beam` and `tv-screen` | `jq` | `jq` | `jq` |
 | `bash` ≥ 4 | `beam` (macOS ships 3.2) | `bash` | `bash` | `bash` |
@@ -80,7 +80,7 @@ CI runs the two blocks below, as they are, in fresh `ubuntu:24.04`, `debian:stab
 <!-- distro-check: apt -->
 ```sh
 sudo apt update
-sudo apt install git curl ca-certificates python3 jq ffmpeg iproute2
+sudo apt install git curl ca-certificates python3 jq ffmpeg iproute2 golang-go
 curl -LsSf https://astral.sh/uv/install.sh | sh     # uv, into ~/.local/bin
 . ~/.local/bin/env                                  # puts ~/.local/bin on PATH (or open a new terminal)
 uv tool install 'yt-dlp[default]'                   # a current yt-dlp; apt's is too old for YouTube
@@ -89,13 +89,13 @@ git clone https://github.com/eyadsibai/beam-tv.git ~/dev/beam-tv
 beam setup
 ```
 
-On Ubuntu 22.04 and Debian 11, `python3` is older than the 3.11 Beam needs: use Nix or Homebrew there. If you'd rather not pipe a script into `sh`, install uv with pipx instead: in place of the `curl` and `. ~/.local/bin/env` lines, run `sudo apt install pipx`, `pipx install uv` and `export PATH="$HOME/.local/bin:$PATH"` (pipx puts uv in the same folder, and updates it with `pipx upgrade uv` rather than `uv self update`).
+Ubuntu 24.04's `golang-go` is Go 1.22; the first build fetches the Go 1.24 toolchain Beam needs by itself (Go's own `GOTOOLCHAIN`), which takes a minute once. On Ubuntu 22.04 and Debian 11, `python3` is older than the 3.11 Beam needs: use Nix or Homebrew there. If you'd rather not pipe a script into `sh`, install uv with pipx instead: in place of the `curl` and `. ~/.local/bin/env` lines, run `sudo apt install pipx`, `pipx install uv` and `export PATH="$HOME/.local/bin:$PATH"` (pipx puts uv in the same folder, and updates it with `pipx upgrade uv` rather than `uv self update`).
 
 **Fedora:**
 
 <!-- distro-check: dnf -->
 ```sh
-sudo dnf install git python3 jq uv ffmpeg-free iproute
+sudo dnf install git python3 jq uv ffmpeg-free iproute golang
 uv tool install 'yt-dlp[default]'                   # a current yt-dlp, into ~/.local/bin
 git clone https://github.com/eyadsibai/beam-tv.git ~/dev/beam-tv
 ~/dev/beam-tv/install.sh
@@ -136,9 +136,9 @@ This is new and hasn't been tried on real hardware yet. [Tell us how it went](ht
 
 ## install.sh
 
-To update: `git pull && ./install.sh`. The commands update with the pull; running `install.sh` again refreshes the plugin and rebuilds `beam-core` (if that build fails, it removes the old one and `dlna` runs its Python version). However Beam was installed, the caster's background service restarts on its own after an update, so a cast never runs on the old version (while something is playing, it waits for the next cast).
+To update: `git pull && ./install.sh`. The commands update with the pull; running `install.sh` again refreshes the plugin and rebuilds `beam-core`. Until it does, `beam` refuses the `beam-core` that's older than itself and says to run `./install.sh`. However Beam was installed, the caster's background service restarts on its own after an update, so a cast never runs on the old version (while something is playing, it waits for the next cast).
 
-- With Go installed, it builds `beam-core` (Beam's Go core, in `core/`) into the checkout's `.local/bin`, where `dlna` finds it. Without Go it says so, and `dlna` runs its Python version, unless a `beam-core` built earlier is still there: that one stays, so remove it (`.local/bin/beam-core`) or set `BEAM_NO_CORE=1` to use Python. `BEAM_NO_CORE=1` skips the build, and makes `dlna` use Python even when `beam-core` is there.
+- First it builds `beam-core` (Beam's Go core, in `core/`) into the checkout's `.local/bin`, where `beam` and `dlna` find it. `beam` runs it for every LG TV command, so it's required: without Go 1.24 or newer, or when the build fails, `install.sh` says so and installs nothing. `BEAM_NO_CORE=1` skips the build (for tests), and makes `dlna` use its Python version; `beam` then can't reach an LG TV.
 - It **never overwrites** a file that isn't already its own: it skips it and tells you. `./install.sh --force` replaces such files, keeping the old one as `<file>.bak`.
 - Running it again removes files that were deleted from the repo.
 - `./install.sh --dev` links the plugin's files instead of copying them, so your edits show up on the bar as you save (for working on the plugin).

@@ -407,7 +407,7 @@ class DoctorTests(unittest.TestCase):
 
     def test_developer_mode(self):
         self.write('BEAM_TV_tv="lg 192.0.2.10"\n')
-        self.tools |= {"sunshine", "hyprctl", "lgtv"}
+        self.tools |= {"sunshine", "hyprctl", "beam"}
         c = self.checks()[("screen", "developer mode on tv")]
         self.assertEqual(c["status"], doctor.WARN)
         self.assertIn("can't renew", c["detail"])
@@ -417,7 +417,7 @@ class DoctorTests(unittest.TestCase):
         c = self.checks()[("screen", "developer mode on tv")]
         self.assertEqual(c["status"], doctor.OK)
         self.assertIn("remaining", c["detail"])
-        self.assertEqual(self.calls[-1], (["lgtv", "devmode", "status"], {"BEAM_TV": "tv"}))
+        self.assertEqual(self.calls[-1], (["beam", "tv", "devmode", "status"], {"BEAM_TV": "tv"}))
         self.devmode = (1, "lgtv: LG refused the Developer Mode token (expired)")
         c = self.checks()[("screen", "developer mode on tv")]
         self.assertEqual(c["status"], doctor.FAIL)
@@ -425,9 +425,9 @@ class DoctorTests(unittest.TestCase):
 
     def test_developer_mode_unchecked_is_not_expired(self):
         self.write('BEAM_TV_tv="lg 192.0.2.10"\n')
-        self.tools |= {"sunshine", "hyprctl", "lgtv"}
+        self.tools |= {"sunshine", "hyprctl", "beam"}
         self.key("tv.lg-devmode-token")
-        for result in ((None, "Command '['lgtv']' timed out after 20 seconds"),
+        for result in ((None, "Command '['beam', 'tv', 'devmode', 'status']' timed out after 20 seconds"),
                        (1, "lgtv: couldn't reach developer.lge.com (timed out)"),
                        (1, "")):
             self.devmode = result
@@ -439,10 +439,10 @@ class DoctorTests(unittest.TestCase):
 
     def test_only_read_only_commands_run(self):
         self.write()
-        self.tools |= {"sunshine", "hyprctl", "lgtv"}
+        self.tools |= {"sunshine", "hyprctl", "beam"}
         self.key("living_room.lg-devmode-token")
         doctor.doctor()
-        self.assertEqual({tuple(a) for a, _ in self.calls}, {("lgtv", "devmode", "status")})
+        self.assertEqual({tuple(a) for a, _ in self.calls}, {("beam", "tv", "devmode", "status")})
 
     def test_output(self):
         self.write()

@@ -1,0 +1,351 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/youtube"
+)
+
+// beam tv <command>: the TV's own commands, as the Python lgtv had them, whatever speaker
+// is linked (beam tv vol is the TV's volume, beam vol the speaker's). The bash beam runs
+// them too, for the TV's half of what it does itself (a scene's lines, beam setup, the
+// status of a TV with a speaker): as beam-core tv <command> (TV, below).
+
+// tvForm says whether the words are beam tv <command>.
+func tvForm(words []string) bool { return len(words) > 0 && words[0] == "tv" }
+
+// parseTV is the command for beam tv <args> (args past "tv"), but for on and off, which
+// parse has.
+func parseTV(args []string) (op, []string) {
+	if len(args) == 0 {
+		return opTVHelp, nil
+	}
+	sub, rest := args[0], args[1:]
+	switch sub {
+	case "-h", "--help", "help":
+		return opTVHelp, nil
+	case "status":
+		return opTVStatus, rest
+	case "vol", "volume":
+		return opVol, rest
+	case "mute":
+		return opMute, rest
+	case "unmute":
+		return opUnmute, rest
+	case "pipe":
+		return opPipe, rest
+	case "remote":
+		return opRemote, rest
+	case "app":
+		return opApp, rest
+	case "close":
+		return opClose, rest
+	case "input", "hdmi":
+		return opInput, rest
+	case "key":
+		return opKey, rest
+	case "notify":
+		return opNotify, rest
+	case "open":
+		return opOpen, rest
+	case "type":
+		return opType, rest
+	case "gridtype":
+		return opGridType, rest
+	case "shot":
+		return opShot, rest
+	case "peek":
+		return opPeek, rest
+	case "play", "pause", "stop", "ff", "rew":
+		return opMedia, args // the action first
+	case "pair":
+		return opPair, rest
+	case "devmode":
+		return opTVDevmode, rest
+	case "youtube", "yt":
+		return opYoutube, rest
+	case "ytsearch":
+		return opTVYtsearch, rest
+	case "apps":
+		return opTVApps, rest
+	case "foreground":
+		return opTVForeground, rest
+	case "screen":
+		return opTVScreen, rest
+	case "host":
+		return opTVHost, rest
+	case "cast":
+		return opTVCast, rest
+	}
+	return opTVUnknown, args
+}
+
+// TV is beam-core tv <command>: beam tv <command> for the bash beam, which has worked out
+// the TV (BEAM_TV) and exported the settings, for the TV's half of what it does itself.
+// It never hands back to the bash beam, and logs no line of its own (the bash beam's line
+// has the command): when it fails, its last error goes where the bash beam reads it from
+// (BEAM_ERRFILE), as the Python lgtv's did.
+func TV(args []string) int {
+	errs := &beamlog.LastLine{W: os.Stderr}
+	b := &beam{argv: args, env: os.Environ(), script: os.Getenv("BEAM_SCRIPT"), stdout: os.Stdout, stderr: errs,
+		pythonExe: os.Getenv("BEAM_PYTHON"), start: time.Now(), half: true}
+	os.Unsetenv("BEAM_SCRIPT")
+	errfile := os.Getenv("BEAM_ERRFILE")
+	os.Unsetenv("BEAM_ERRFILE") // only this process reports to the bash beam's line
+	code := b.tvHalf(context.Background(), args)
+	if code != 0 && errfile != "" {
+		if last := errs.Last(); last != "" {
+			_ = config.WritePrivate(errfile, []byte(beamlog.Redact(last)+"\n"))
+		}
+	}
+	return code
+}
+
+func (b *beam) tvHalf(ctx context.Context, args []string) int {
+	b.wantTV = os.Getenv("BEAM_TV")
+	s, err := config.Settings()
+	if err != nil {
+		fmt.Fprintf(b.stderr, "%s: %v\n", tool, err)
+		return 1
+	}
+	b.settings = s
+	b.words = append([]string{"tv"}, args...)
+	o, rest := parse(b.words)
+	if o == opNone { // beam tv off --in: the bash beam's sleep timer, never sent here
+		o, rest = opTVUnknown, args
+	}
+	tv, err := config.ResolveTV(b.wantTV, s)
+	if err != nil {
+		fmt.Fprintf(b.stderr, "beam: %v\n", err)
+		return 2
+	}
+	cfg := device.Config{Kind: "lg"}
+	kind, name := "", ""
+	if tv != nil {
+		kind, name = tv.Value("kind"), tv.Value("name")
+		cfg = device.Config{Name: name, Kind: kind, Host: tv.Value("host"), Fields: map[string]string{}}
+		for _, k := range tv.Keys() {
+			cfg.Fields[k] = tv.Value(k)
+		}
+	}
+	if kind != "" && kind != "lg" {
+		fmt.Fprintf(b.stderr, "beam: %s is a %s TV; beam-core tv has LG TVs only\n", name, kind)
+		return 2
+	}
+	cfg.Kind = "lg"
+	drv, err := device.Open(cfg)
+	if err != nil {
+		fmt.Fprintf(b.stderr, "%s: %v\n", tool, err)
+		return 1
+	}
+	c := &command{beam: b, drv: drv, tv: name, kind: kind}
+	return c.do(ctx, o, rest, tv)
+}
+
+// tvStatusOnly is beam tv status: the TV's lines only (no sleep timer), exit 1 when it
+// didn't answer them all, as lgtv status.
+func (c *command) tvStatusOnly(ctx context.Context) int {
+	if _, ok := c.tvStatus(ctx, c.stdout, c.stderr); !ok {
+		return 1
+	}
+	return 0
+}
+
+// tvApps is beam tv apps [--json]: the TV's apps by name, or with --json alone as
+// [{"id", "name"}] on one line (Python's json.dumps), as lgtv apps.
+func (c *command) tvApps(ctx context.Context, args []string) int {
+	s, ok := c.connect(ctx, c.stderr)
+	if !ok {
+		return 1
+	}
+	defer s.Close()
+	if !slices.Equal(args, []string{"--json"}) {
+		return c.listApps(ctx, s, "apps")
+	}
+	apps, err := s.Apps(ctx)
+	if err != nil {
+		return c.gone("apps", err)
+	}
+	list := []any{}
+	for _, a := range apps {
+		list = append(list, py.NewObject().Set("id", a.ID).Set("name", a.Name))
+	}
+	fmt.Fprintln(c.stdout, py.Dumps(list, false))
+	return 0
+}
+
+const tvYtsearchUsage = "usage: lgtv ytsearch [--on-tv] <query> | --stdin"
+
+// tvYtsearch is beam tv ytsearch [--on-tv] <query> | --stdin: a YouTube search listed
+// here, one JSON line per video, or with --on-tv on the TV's own screen.
+func (c *command) tvYtsearch(ctx context.Context, args []string) int {
+	onTV := slices.Contains(args, "--on-tv")
+	var words []string
+	for _, a := range args {
+		if a != "--on-tv" {
+			words = append(words, a)
+		}
+	}
+	var query string
+	switch {
+	case slices.Contains(words, "--stdin"):
+		if len(words) != 1 {
+			return c.usage(tvYtsearchUsage)
+		}
+		q, err := py.StdinLine(os.Stdin, false)
+		if err != nil {
+			return c.usage(err.Error())
+		}
+		query = q
+	case len(words) == 0:
+		return c.usage(tvYtsearchUsage)
+	default:
+		query = strings.Join(words, " ")
+	}
+	if youtube.IsLink(query) { // a search for the words of a link finds junk
+		c.say(youtube.ErrLink)
+		return 1
+	}
+	if onTV {
+		return c.searchOnTV(ctx, query)
+	}
+	if err := youtube.Search(query, 15, c.stdout); err != nil {
+		c.say(err)
+		return 1
+	}
+	return 0
+}
+
+// foreground is beam tv foreground: the id of the app on screen.
+func (c *command) foreground(ctx context.Context) int {
+	s, ok := c.connect(ctx, c.stderr)
+	if !ok {
+		return 1
+	}
+	defer s.Close()
+	a, err := s.Foreground(ctx)
+	if err != nil {
+		return c.gone("foreground", err)
+	}
+	fmt.Fprintln(c.stdout, a.ID)
+	return 0
+}
+
+// screen is beam tv screen off|on: the panel dark while the sound plays on, and back.
+// Like lgtv's commands it connects first, then checks its argument.
+func (c *command) screen(ctx context.Context, args []string) int {
+	s, ok := c.connect(ctx, c.stderr)
+	if !ok {
+		return 1
+	}
+	defer s.Close()
+	if len(args) == 0 || args[0] != "on" && args[0] != "off" {
+		return c.usage("usage: lgtv screen off|on")
+	}
+	b, ok := s.(device.Blanker)
+	if !ok {
+		return c.cantDo("turn its screen off")
+	}
+	if err := b.Screen(ctx, args[0] == "on"); err != nil {
+		return c.gone("screen", err)
+	}
+	return 0
+}
+
+// host is beam tv host: the TV's address, as a connection would find it.
+func (c *command) host(ctx context.Context) int {
+	l, ok := c.drv.(device.Locator)
+	if !ok {
+		return c.cantDo("say its address")
+	}
+	h, err := l.Host(ctx)
+	if err != nil {
+		c.say(err)
+		return 1
+	}
+	fmt.Fprintln(c.stdout, h)
+	return 0
+}
+
+// tvCast is beam tv cast <file|dir|url>...: Beam's player (cast play), which this
+// process becomes.
+func (c *command) tvCast(args []string) int {
+	if len(args) == 0 {
+		return c.usage("usage: lgtv cast <file|dir|url>...   (see: cast --help)")
+	}
+	path, err := exec.LookPath("cast")
+	if err == nil {
+		err = syscall.Exec(path, append([]string{"cast", "play"}, args...), os.Environ())
+	}
+	var errno syscall.Errno
+	why := py.Strerror(syscall.ENOENT)
+	if errors.As(err, &errno) {
+		why = py.Strerror(errno)
+	}
+	return c.usage(fmt.Sprintf("can't run cast, Beam's player (%s); is Beam installed? (see: beam doctor)", why))
+}
+
+// tvUnknown is a beam tv <command> there's no such command for.
+func (c *command) tvUnknown(args []string) int {
+	return c.usage(fmt.Sprintf("unknown command %s; see: beam tv --help", py.Repr(args[0])))
+}
+
+func (c *command) tvHelp() int {
+	io.WriteString(c.stdout, tvHelpText)
+	return 0
+}
+
+const tvHelpText = `beam tv — the TV's own commands, whatever speaker is linked (beam tv vol is the
+TV's volume, beam vol the speaker's). On an LG webOS TV:
+
+  beam tv status                 power state, foreground app, volume
+  beam tv on | off               power on (Wake-on-LAN) / off
+  beam tv screen off|on          blank the panel, keep sound (and back)
+  beam tv vol [N|up|down]        show or set volume
+  beam tv mute | unmute
+  beam tv play|pause|stop|ff|rew media controls
+  beam tv input [N|name]         list inputs, or switch (beam tv input 2 = HDMI 2)
+  beam tv apps [--json]          list installed apps
+  beam tv app <name|id> [--params JSON]
+                                 launch an app; --params passes launch parameters
+  beam tv close [--home] <name|id>
+                                 close an app; the TV goes back to what Beam opened it over
+                                 (--home: to the Home screen)
+  beam tv foreground             print the id of the app on screen
+  beam tv open <url>             open a URL in the TV browser
+  beam tv youtube <url|id>       play a video in the YouTube app
+  beam tv ytsearch [--on-tv] <query>
+                                 search YouTube: one JSON line per video, or with --on-tv
+                                 the results on the TV's own screen
+                                 open, youtube and ytsearch take --stdin instead: the link
+                                 or search on stdin's first line
+  beam tv notify <message>       show a toast on the TV
+  beam tv shot [file|-]          save a screenshot of the TV
+  beam tv peek [secs]            watch the TV's screen in a window (mpv)
+  beam tv key <KEY>...           press remote keys (UP DOWN LEFT RIGHT ENTER BACK HOME ...)
+  beam tv type [--enter] <text>  type into the TV's on-screen keyboard
+  beam tv gridtype [--replace] <text>
+                                 type on Plex's, Prime Video's or Shahid's own letter grid
+  beam tv remote                 interactive remote in this terminal
+  beam tv pipe                   one connection driven from stdin, for the remotes
+  beam tv cast <file|url>...     play videos on the TV (beam cast)
+  beam tv devmode [renew|status|fetch|set <tok>|gui]
+                                 keep LG Developer Mode's timer alive (for Moonlight)
+  beam tv pair                   (re)pair; accept the prompt on the TV
+  beam tv host                   print the TV's address
+
+Other kinds of TV have their own set: see beam --help. LGTV_HOST overrides an LG TV's address.
+`

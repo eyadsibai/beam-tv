@@ -30,7 +30,7 @@ all_files() {
   if [[ $(git -C "$src" rev-parse --show-toplevel 2>/dev/null) == "$src" ]]; then
     git -C "$src" ls-files -- .local .config
   else
-    # (not beam-core, which build_core makes here: it's run beside dlna, never linked)
+    # (not beam-core, which build_core makes here: it's run beside beam and dlna, never linked)
     (cd "$src" && find .local .config \( -type f -o -type l \) -not -path '*/__pycache__/*' \
       -not -path '.local/bin/beam-core*')
   fi | LC_ALL=C sort
@@ -127,33 +127,28 @@ omarchy_menu() {
   "$src/.local/bin/beam" menu "$1" || echo "couldn't update the Omarchy menu (beam menu $1)" >&2
 }
 
-# The Go beam-core: dlna and beam run it when it's built next to them (beam for the
-# commands Go has), and do it all in Python and bash when it isn't, so a machine without
-# Go still works. Built in this checkout (git ignores it); BEAM_NO_CORE=1 skips it.
+# The Go beam-core, built in this checkout (git ignores it) before anything is linked:
+# beam runs it for every LG TV command and dlna for casting, so Beam needs it, and
+# installing from a checkout needs Go. BEAM_NO_CORE=1 skips the build (for tests), which
+# leaves beam unable to reach an LG TV.
 CORE="$src/.local/bin/beam-core"
 build_core() {
   if [[ -n ${BEAM_NO_CORE:-} ]]; then
-    [[ ! -e $CORE ]] || echo "BEAM_NO_CORE is set, so beam-core wasn't rebuilt; remove $CORE to use the Python dlna" >&2
+    [[ ! -e $CORE ]] || echo "BEAM_NO_CORE is set, so beam-core wasn't rebuilt; the one there may be older than this checkout" >&2
     return 0
   fi
   if ! command -v go >/dev/null 2>&1; then
-    if [[ -e $CORE ]] && ! "$CORE" --help 2>/dev/null | grep -q '^Tools: .*\bbeam\b'; then
-      # one from before the Go beam: beam would run it for commands it hasn't got
-      rm -f -- "$CORE"
-      echo "Go isn't installed, so the old beam-core was removed: dlna runs its Python version (with Go, run ./install.sh again)" >&2
-    elif [[ -e $CORE ]]; then
-      echo "Go isn't installed, so beam-core wasn't rebuilt; remove $CORE to use the Python dlna and beam" >&2
-    else
-      echo "Go isn't installed, so dlna runs its Python version (with Go, run ./install.sh again)"
-    fi
-    return 0
+    echo "install.sh: Beam needs Go 1.24 or newer to build beam-core, its Go core, which runs every LG TV command." >&2
+    echo "Install Go (https://go.dev/dl/, or your distribution's golang package), then run ./install.sh again. Nothing was installed." >&2
+    exit 1
   fi
   if (cd "$src/core" && go build -trimpath -o "$CORE.new" ./cmd/beam-core) && mv -f -- "$CORE.new" "$CORE"; then
     echo "built beam-core"
   else
-    # and the one an earlier install built: it's older than this checkout, and dlna would run it
+    # and the one an earlier install built: it's older than this checkout, and beam refuses it
     rm -f -- "$CORE.new" "$CORE"
-    echo "couldn't build beam-core; dlna runs its Python version, and beam all of its bash" >&2
+    echo "install.sh: couldn't build beam-core (go's errors are above), so nothing was installed; Beam needs Go 1.24 or newer" >&2
+    exit 1
   fi
 }
 
@@ -192,6 +187,7 @@ if [[ $mode == uninstall ]]; then
   exit 0
 fi
 
+build_core
 skipped=0
 # --dev links the plugin files: first take away a copy an earlier install made
 if (( dev )); then
@@ -237,7 +233,6 @@ if (( ! dev )); then
 fi
 
 prune stale
-build_core
 
 # A plugin copied from here that the repo no longer has
 for d in "$HOME/$PLUGINS"/*/; do

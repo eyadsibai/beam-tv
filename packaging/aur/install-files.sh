@@ -10,8 +10,6 @@ name=beam-tv
 # so they live together under /usr/lib and /usr/bin holds links to them.
 lib="$pkgdir/usr/lib/$name"
 install -Dm644 -t "$lib/share/beam" .local/share/beam/*.py .local/share/beam/*.html .local/share/beam/*.lock
-# dlna and beam run beam-core when it's beside them (the Go core; see core/); not linked into /usr/bin
-install -Dm755 "$core" "$lib/bin/beam-core"
 install -d "$pkgdir/usr/bin"
 for f in .local/bin/*; do
   t=${f##*/}
@@ -26,6 +24,9 @@ for f in .local/bin/*; do
     ln -s "/usr/lib/$name/bin/$t" "$pkgdir/usr/bin/$t"
   fi
 done
+# beam and dlna run beam-core beside them (the Go core; see core/); not linked into /usr/bin.
+# After the scripts: beam refuses a beam-core older than itself, from an earlier Beam.
+install -Dm755 "$core" "$lib/bin/beam-core"
 
 # Omarchy bar plugin: per user, copied in by the user (see the install message)
 plugin=.config/omarchy/plugins/eyad.beam

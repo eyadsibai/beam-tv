@@ -3,8 +3,8 @@ scratch home whose only TV is that simulator.
 
 Which lgtv runs:
   BEAM_IMPL=python (the default)  .local/bin/lgtv, run by uv from its own header, as installed
-  BEAM_IMPL=go                    beam-core run as `lgtv` ($BEAM_CORE, or built from core/);
-                                  until it has an lgtv (Go core phase 2, #97), the tests skip
+  BEAM_IMPL=go                    beam-core's tv ($BEAM_CORE, or built from core/): beam tv
+                                  <command>, which the bash beam runs for an LG TV
 
 The simulator (tests/sim/lgtv_sim.py) serves on the fixed ports a real TV uses (3000, 3001, 36866
 and 1817 for its /_sim/ endpoints), as lgtv only ever talks to those. So it gets an address of
@@ -42,6 +42,8 @@ sys.path.insert(0, str(HERE))
 import harness  # noqa: E402
 
 STRICT = bool(os.environ.get("BEAM_CONTRACT_STRICT"))
+# Where an unknown command points: beam tv's own help in Go, lgtv's in Python
+SEE_HELP = b"see: beam tv --help" if harness.IMPL == "go" else b"see: lgtv --help"
 PORTS = (3000, 3001, 1817, 36866)  # SSAP (ws, wss), the simulator's /_sim/ endpoints, and DIAL
 SCREEN = [24, 32, 48]           # the simulator's default screenshot: a dark launcher, not black
 LIVETV = "com.webos.app.livetv"
@@ -73,11 +75,12 @@ def implementation():
     atexit.register(shutil.rmtree, tmp, ignore_errors=True)
     env = probe_env(tmp)
     if harness.IMPL == "go":
-        link = pathlib.Path(tmp) / "lgtv"
+        # beam tv <command>, as beam-core does it for the bash beam: lgtv's commands, in Go
+        link = pathlib.Path(tmp) / "tv"
         link.symlink_to(harness.core())   # beam-core picks the tool from its name
         p = subprocess.run([str(link), "--help"], capture_output=True, timeout=30, check=False, env=env)
         if p.returncode == 127:
-            raise unittest.SkipTest("beam-core has no lgtv: its commands come to Go as beam commands (test_beam_lg.py)")
+            raise unittest.SkipTest("beam-core has no tv: an older one, from before Go beam step 2e")
         _argv = [str(link)]
         return _argv
     _argv = python_lgtv(env)

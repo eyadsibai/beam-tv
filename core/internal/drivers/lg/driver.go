@@ -95,7 +95,7 @@ func (d *Driver) lightScreen(ctx context.Context) bool {
 			done <- false
 			return
 		}
-		done <- cmdScreen(tv, []string{"on"}) == nil
+		done <- setScreen(tv, true) == nil
 	}()
 	select {
 	case ok := <-done:
@@ -110,6 +110,10 @@ func (d *Driver) lightScreen(ctx context.Context) bool {
 		return false
 	}
 }
+
+// Host is the TV's address as a connection finds it (beam tv host): LGTV_HOST, else the
+// saved one while it answers, else mDNS's when it's this TV, else the saved one.
+func (d *Driver) Host(ctx context.Context) (string, error) { return d.conf.findHost() }
 
 // Off says the TV set up (or LGTV_HOST) doesn't take a connection on its port (the one
 // Connect uses) within 0.7 s.
@@ -203,6 +207,9 @@ func (s *session) Status(ctx context.Context) (device.Status, error) {
 	st.Answered.Volume = true
 	return st, nil
 }
+
+// Screen turns the panel off, the sound playing on, or back on (beam tv screen off|on).
+func (s *session) Screen(ctx context.Context, on bool) error { return typed(setScreen(s.tv, on)) }
 
 // Power turns the TV off, or on: a TV that answers is on already, but its screen may be
 // off, so on sends the wake packet as lgtv on does.

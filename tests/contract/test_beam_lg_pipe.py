@@ -200,13 +200,12 @@ class CtrlC(PipeCase):
 
 
 class PipeHandedBack(PipeCase):
-    """With a speaker linked, pipe stays with the bash beam for now (it runs the Python lgtv)."""
+    """With a speaker linked, beam pipe stays with the bash beam, which runs beam-core tv pipe;
+    beam tv pipe (the bar's) is the Go beam's. Neither runs the Python lgtv."""
 
     hands_back = True
 
     def test_a_linked_speaker(self):
-        if not GO:
-            self.skipTest("checks what the Go beam hands back (BEAM_IMPL=go)")
         self.home.tvs(("living", f"lg {self.sim.host} speaker=den"))
         with self.home.config.open("a") as f:
             f.write('BEAM_SPEAKER_den="heos 127.0.0.9"\n')
@@ -214,12 +213,9 @@ class PipeHandedBack(PipeCase):
         self.expect(lines, *OPENED)
         p.stdin.close()
         self.assertEqual((p.wait(30), p.stderr.read()), (0, b""))
-        self.assertEqual(self.home.lgtv_runs(), ["pipe"])
+        self.assertEqual(self.home.lgtv_runs(), [])
 
-    def test_beam_tv_pipe_is_still_lgtvs(self):
-        # The bar runs `beam tv pipe`; it moves to beam pipe with the bar itself
-        if not GO:
-            self.skipTest("checks what the Go beam hands back (BEAM_IMPL=go)")
+    def test_beam_tv_pipe(self):
         env = dict(self.home.env)
         p = subprocess.Popen([str(self.home.beam_path), "tv", "pipe"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, env=env, cwd=self.home.root)
@@ -228,7 +224,7 @@ class PipeHandedBack(PipeCase):
         self.expect(lines, *OPENED)
         p.stdin.close()
         self.assertEqual(p.wait(30), 0)
-        self.assertEqual(self.home.lgtv_runs(), ["pipe"])
+        self.assertEqual(self.home.lgtv_runs(), [])
 
 
 def settings(fd):
