@@ -8,9 +8,10 @@ beam reaches a Samsung TV through .local/bin/samsungtv today. The tests run the 
   BEAM_IMPL=go                    the bash beam with beam-core beside it; a samsungtv on
                                   the PATH notes each run, so a Go beam that hands a Samsung
                                   command back to bash can't pass. Until beam-core has a
-                                  samsung driver (Go core phase 3, #98) it hands every Samsung
-                                  command back, and the tests skip, saying so (not a failure,
-                                  even under BEAM_CONTRACT_STRICT: there is nothing to test yet)
+                                  samsung driver (Go core phase 3, #98: SAMSUNG_DRIVER below,
+                                  which part 3 sets) the tests skip, saying so (not a failure,
+                                  even under BEAM_CONTRACT_STRICT: there is nothing to test
+                                  yet), and HandedBack checks every command goes back to bash
 
 The simulator (tests/sim/samsungtv_sim.py) serves on the fixed ports a real TV uses (8001
 and 8002 for the remote API, 9197 for DLNA and its /_sim/ endpoints) and answers SSDP on
@@ -48,6 +49,10 @@ import lg_harness as lg  # noqa: E402
 from lg_harness import skip_or_fail, stub, uv_dirs, wait_for  # noqa: E402,F401
 
 GO = harness.IMPL == "go"
+# Whether beam-core has a samsung driver. An explicit switch, not a probe, so a driver that
+# starts handing commands back fails the tests instead of quietly skipping them: part 3 of
+# #98 sets it to True, and from then on every samsungtv run under BEAM_IMPL=go is a failure.
+SAMSUNG_DRIVER = False
 TCP_PORTS = (8001, 8002, 9197)   # the remote API (ws/REST, wss/REST), DLNA and /_sim/
 MAC = "02:00:00:00:00:30"        # the simulator's wifiMac
 NAME, MODEL = "[TV] Samsung Q60 Series (55)", "QE55Q60AAUXXU"
@@ -283,21 +288,6 @@ class BeamHome(harness.Home):
             return []
 
 
-_go_declines = None
-
-
-def go_declines(home):
-    """Whether beam-core hands Samsung commands back to the bash beam: it has no samsung
-    driver yet. Asked once, with beam status in the given home."""
-    global _go_declines
-    if _go_declines is None:
-        home.runs_log.unlink(missing_ok=True)
-        home.beam("status")
-        _go_declines = bool(home.samsungtv_runs())
-        home.runs_log.unlink(missing_ok=True)
-    return _go_declines
-
-
 class BeamTestCase(unittest.TestCase):
     """The simulator as the Samsung TV called living, paired once per class (beam tv pair)."""
 
@@ -305,16 +295,17 @@ class BeamTestCase(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        if GO and not cls.hands_back and not SAMSUNG_DRIVER:
+            raise unittest.SkipTest("beam-core has no samsung driver yet: it hands Samsung TVs back to the bash "
+                                    "beam (Go core phase 3, #98; the HandedBack tests check that)")
+        if GO and cls.hands_back and SAMSUNG_DRIVER:
+            raise unittest.SkipTest("beam-core has a samsung driver: nothing is handed back")
         python_samsungtv()
         if not shutil.which("jq"):
             skip_or_fail("beam needs jq")
         cls.sim = sim()
         cls.sim.reset()
         cls.home = BeamHome(cls.sim.host)
-        if GO and not cls.hands_back and go_declines(cls.home):
-            cls.home.cleanup()
-            raise unittest.SkipTest("beam-core has no samsung driver yet: it hands Samsung TVs back to the bash "
-                                    "beam (Go core phase 3, #98; the HandedBack tests check that)")
         p = cls.home.beam("tv", "pair", impl="python")
         if p.returncode:
             cls.home.cleanup()
@@ -364,7 +355,10 @@ class BeamTestCase(unittest.TestCase):
         """What goes back to the bash beam: the Go beam's run and the bash beam's are the same."""
         if not GO:
             self.skipTest("compares the Go beam with the bash beam (BEAM_IMPL=go)")
+        self.home.runs_log.unlink(missing_ok=True)
         go = self.beam(*args, env=env, input=input)
+        self.assertTrue(self.home.samsungtv_runs(), f"beam {' '.join(map(str, args))}: beam-core didn't hand it "
+                                                    "back to samsungtv (has it a samsung driver? SAMSUNG_DRIVER)")
         py = self.beam(*args, env=env, input=input, impl="python")
         self.assertEqual((go.returncode, go.stdout, go.stderr), (py.returncode, py.stdout, py.stderr),
                          f"beam {' '.join(map(str, args))}")

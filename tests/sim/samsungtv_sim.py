@@ -112,7 +112,8 @@ class SamsungTV:
             raise ValueError("pairing is accept, deny or timeout")
         if changes.get("garbled") not in (None, "text", "no_device"):
             raise ValueError("garbled is null, text or no_device")
-        if not set(changes.get("silent", ())) <= {"ws", "rest"}:
+        silent = changes.get("silent", [])
+        if not isinstance(silent, list) or not set(silent) <= {"ws", "rest"}:
             raise ValueError("silent is a list of ws and rest")
         for k in ("pairing", "volume", "muted", "app", "list_apps", "issue_token", "next_token", "garbled", "silent",
                   "eden_update"):

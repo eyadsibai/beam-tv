@@ -24,6 +24,7 @@ import re
 import select
 import subprocess
 import sys
+import termios
 import time
 import unittest
 
@@ -203,7 +204,10 @@ class Power(BeamTestCase):
 
     def test_on_held_back_by_no_discovery(self):
         # A TV whose /24 broadcast would leave this machine (::1 has none, so only
-        # 255.255.255.255 is left, which BEAM_NO_DISCOVERY drops); no request reaches anything
+        # 255.255.255.255 is left, which BEAM_NO_DISCOVERY drops); no request reaches anything.
+        # The risk: this test has no BEAM_TEST_NO_WOL, so if that suppression ever regressed,
+        # it would send a real Wake-on-LAN broadcast to 255.255.255.255 on this computer's
+        # network. Run it only in the sandbox or CI (where nothing listens for it).
         self.home.tv("::1")
         self.fails("on", err=b"samsungtv: not waking the TV: BEAM_NO_DISCOVERY is set, and the wake packet would "
                              b"leave this machine\n")
@@ -313,12 +317,16 @@ class Apps(BeamTestCase):
     def test_apps_listed(self):
         # A real TV sends ed.edenTV.update after connecting, and samsungtvws takes it for the
         # answer to its app-list request: with it, samsungtv never sees the list (below)
+        # PINNED BUG (#164): only a TV that sends no ed.edenTV.update gets its list read;
+        # when fixed, expect this list with the event sent too (eden_update left on)
         self.sim.set(**LISTS)
         self.ok("app", out=table(LISTED))
         self.ok("apps", "--all", out=table(LISTED))
         self.ok("apps", "--all", "--json", out=jq([{"id": i, "title": n} for i, n in LISTED]))
 
     def test_apps_not_listed(self):
+        # PINNED BUG (#164): the {} case, a TV that lists its apps but sends ed.edenTV.update first,
+        # says it can't list them; when fixed, expect the TV's list (LISTED) for it, as in test_apps_listed
         for changes in ({"list_apps": False, **LISTS}, {}):   # a TV that won't, and one samsungtvws misreads
             with self.subTest(changes=changes):
                 self.sim.set(**changes)
@@ -346,7 +354,8 @@ class Apps(BeamTestCase):
         self.assertEqual(self.launches(), ["3201907018807"])
 
     def test_a_known_app_the_tv_hasnt(self):
-        # Today: no ID found, the first is launched anyway; the TV's 404 isn't an error
+        # PINNED BUG (#164): no ID found, the first is launched anyway and the TV's 404 is taken
+        # for success; when fixed, expect exit 1 saying the TV doesn't have Disney+
         self.ok("app", "disney", out=b"launched Disney+\n")
         self.assertEqual(self.sim.state()["app_probes"], ["3202204027038", "3202009021709", "3201901017640"])
         self.assertEqual(self.launches(), [])
@@ -356,7 +365,8 @@ class Apps(BeamTestCase):
         self.assertEqual(self.sim.state()["app_probes"], [])
 
     def test_a_raw_id(self):
-        # Today: the TV's 404 isn't an error either
+        # PINNED BUG (#164): the TV's 404 is taken for success; when fixed, expect exit 1 saying
+        # the TV doesn't have com.example.nope
         self.ok("app", "com.example.nope", out=b"launched com.example.nope\n")
         self.assertEqual(self.launches(), [])
 
@@ -443,8 +453,11 @@ class Remote(BeamTestCase):
                 return want in out
             self.assertTrue(read_until(b"q quit"), out)
             # The help comes before the terminal goes raw, which drops what was typed before it
-            # (samsungtvws connects at the first key)
-            time.sleep(1)
+            # (samsungtvws connects at the first key): wait for raw mode
+            def raw():
+                lflag = termios.tcgetattr(master)[3]
+                return not lflag & (termios.ICANON | termios.ECHO)
+            sam.wait_for(raw, timeout=30, what="the remote to put the terminal in raw mode")
             for k in (b"\x1b[A", b"h", b"+"):
                 os.write(master, k)
                 sam.wait_for(lambda k=k: len(self.sim.state()["keys"]) == [b"\x1b[A", b"h", b"+"].index(k) + 1,
@@ -551,9 +564,11 @@ class Pairing(BeamTestCase):
                          f"BEAM_TV=living\nBEAM_TV_living='samsung {self.sim.host} mac={MAC}'\n")
 
     def test_pair_with_an_address_pairs_the_tv_beam_picked(self):
-        # Today: beam exports BEAM_TV, so `beam tv pair <ip>` adds the address as a new TV
-        # called samsung (and makes it the current one), but samsungtv then pairs the TV beam
-        # had picked, here living. beam setup runs `BEAM_TV=<name> samsungtv pair <ip>` instead.
+        # PINNED BUG (#164): beam exports BEAM_TV, so `beam tv pair <ip>` adds the address as a
+        # new TV called samsung (and makes it the current one), but samsungtv then pairs the TV
+        # beam had picked, here living (beam setup runs `BEAM_TV=<name> samsungtv pair <ip>`
+        # instead); when fixed, expect it to pair the TV at <ip>: here, nothing answers there,
+        # so "doesn't look like a Samsung TV that's on", exit 1, and living's token untouched
         self.ok("tv", "pair", NOWHERE, out=PROMPT + b"paired.\n")
         self.assertEqual(self.home.config.read_text(),
                          f'BEAM_TV=samsung\nBEAM_TV_living="samsung {self.sim.host} mac={MAC}"\n'
@@ -646,8 +661,7 @@ class HandedBack(BeamTestCase):
                      ("living", "vol")):
             with self.subTest(args=args):
                 self.sim.reset()
-                self.same_both_ways(*args)
-                self.assertTrue(self.home.samsungtv_runs(), "samsungtv never ran")
+                self.same_both_ways(*args)   # (which checks beam-core handed it to samsungtv)
 
     def test_off(self):
         if not GO:
@@ -655,8 +669,10 @@ class HandedBack(BeamTestCase):
         runs = []
         for impl in (None, "python"):
             self.sim.reset()
+            self.home.runs_log.unlink(missing_ok=True)
             runs.append(self.beam("off", impl=impl))
             self.assertEqual(self.sim.state()["keys"], ["KEY_POWER"])
+            self.assertTrue(self.home.samsungtv_runs(), f"impl {impl}: samsungtv never ran")
         self.assertEqual(*[(p.returncode, p.stdout, p.stderr) for p in runs])
 
 
