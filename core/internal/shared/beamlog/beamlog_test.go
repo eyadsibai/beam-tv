@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -391,5 +392,51 @@ func TestSamsungURLLeavesNoToken(t *testing.T) {
 	if !strings.HasSuffix(got, "] tv key: exit 1 in 0.10s: Handshake status 401: the link (a key, token=… name=QmVhbQ==&token=…\n") ||
 		strings.Contains(got, samsungToken) || strings.Contains(got, "87651234") {
 		t.Errorf("log: %q", got)
+	}
+}
+
+// An escape's last character (%22, %3D, a literal \n) is no neighbour; for an all-digit
+// secret only a digit is (test_log.py's test_escaped_text_around_a_stored_secret_doesnt_hide_it)
+func TestEscapedTextAroundStoredSecret(t *testing.T) {
+	keys := keysDir(t, sandbox(t))
+	write(t, filepath.Join(keys, "samsung.samsung-token"), samsungToken)
+	write(t, filepath.Join(keys, "lg.lg-client-key"), "abcDEF123xyz")
+	for in, want := range map[string]string{
+		"url%3Fx%3D1%26tok%3D" + samsungToken + "%26y":          "url%3Fx%3D1%26tok%3Da key%26y",
+		"a%22" + samsungToken + "%22":                           "a%22a key%22",
+		`{\n` + samsungToken + `\n}`:                            `{\na key\n}`,
+		"id x" + samsungToken + "y":                             "id xa keyy",
+		`got %22abcDEF123xyz%22 and \nabcDEF123xyz`:             `got %22a key%22 and \na key`,
+		"zabcDEF123xyz and 1712345678 stay":                     "zabcDEF123xyz and 1712345678 stay",
+		"x?token%3D" + samsungToken + " and token%3d87651234&y": "x?token%3D… and token%3d…&y",
+	} {
+		if got := Redact(in); got != want {
+			t.Errorf("Redact(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// sops-nix and agenix put a link in keys/ to a file elsewhere: its text is known; a link to a
+// folder, a FIFO or too big a file isn't read
+func TestLinkedKeyFileFollowed(t *testing.T) {
+	home := sandbox(t)
+	elsewhere := filepath.Join(home, "secrets")
+	if err := os.MkdirAll(elsewhere, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(elsewhere, "samsung-token"), samsungToken+"\n")
+	write(t, filepath.Join(elsewhere, "big"), strings.Repeat("9", 600))
+	if err := syscall.Mkfifo(filepath.Join(elsewhere, "fifo"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	keys := keysDir(t, home)
+	for link, target := range map[string]string{"samsung.samsung-token": "samsung-token",
+		"big.lg-client-key": "big", "fifo.lg-client-key": "fifo", "dir.lg-client-key": ""} {
+		if err := os.Symlink(filepath.Join(elsewhere, target), filepath.Join(keys, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := Redact("token " + samsungToken + " and 99999999"); got != "token a key and 99999999" {
+		t.Errorf("got %q", got)
 	}
 }

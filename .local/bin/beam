@@ -240,7 +240,7 @@ log_redact() {
   local t="${1:0:4000}" out="" m after
   _log_sub "$LOG_CTL" " "
   shopt -s nocasematch
-  _log_sub "(token=)[^ &]+" token
+  _log_sub "(token(=|%3d))[^ &]+" token
   shopt -u nocasematch
   # after each word that names a file, the text up to ": " (or the end) is "…"
   shopt -s nocasematch

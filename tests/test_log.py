@@ -684,6 +684,55 @@ class StoredSecretsStayOut(Sandbox):
                 self.assertEqual(tvcommon.redact(text), out)
                 self.assertEqual(tvcommon.redact(out), out)
 
+    def test_escaped_text_around_a_stored_secret_doesnt_hide_it(self):
+        """An escape's last character (%22, %3D, a literal \\n) is no neighbour; for an all-digit
+        secret only a digit is."""
+        k = self.keys()
+        (k / "samsung.samsung-token").write_text(SAMSUNG_TOKEN)
+        (k / "lg.lg-client-key").write_text("abcDEF123xyz")
+        for text, out in [
+            (f"url%3Fx%3D1%26tok%3D{SAMSUNG_TOKEN}%26y", "url%3Fx%3D1%26tok%3Da key%26y"),
+            (f"a%22{SAMSUNG_TOKEN}%22", "a%22a key%22"),
+            (f"{{\\n{SAMSUNG_TOKEN}\\n}}", "{\\na key\\n}"),
+            (f"id x{SAMSUNG_TOKEN}y", "id xa keyy"),
+            ("got %22abcDEF123xyz%22 and \\nabcDEF123xyz", "got %22a key%22 and \\na key"),
+            ("zabcDEF123xyz and 1712345678 stay", "zabcDEF123xyz and 1712345678 stay"),
+        ]:
+            with self.subTest(text=text):
+                self.assertEqual(tvcommon.redact(text), out)
+                self.assertEqual(tvcommon.scrub_secrets(text), out)
+
+    def test_a_linked_key_file_is_followed(self):
+        """sops-nix and agenix put a link in keys/ to a file elsewhere: its text is known; a link
+        to a folder, a FIFO or too big a file isn't read."""
+        elsewhere = self.home / "run" / "secrets"
+        elsewhere.mkdir()
+        (elsewhere / "samsung-token").write_text(SAMSUNG_TOKEN + "\n")
+        (elsewhere / "big").write_text("9" * 600)
+        os.mkfifo(elsewhere / "fifo")
+        k = self.keys()
+        (k / "samsung.samsung-token").symlink_to(elsewhere / "samsung-token")
+        (k / "big.lg-client-key").symlink_to(elsewhere / "big")
+        (k / "fifo.lg-client-key").symlink_to(elsewhere / "fifo")
+        (k / "dir.lg-client-key").symlink_to(elsewhere)
+        self.assertEqual(tvcommon.redact(f"token {SAMSUNG_TOKEN} and 99999999"), "token a key and 99999999")
+
+    def test_scrub_secrets_for_stderr(self):
+        """What samsungtv says on stderr: tokens out, in any shape a TV's reply has them, even
+        before one is saved; the rest kept."""
+        (self.keys() / "samsung.samsung-token").write_text(SAMSUNG_TOKEN)
+        for text, out in [
+            (f"token={SAMSUNG_TOKEN} ({SAMSUNG_TOKEN})", "token=… (a key)"),
+            ("x?token%3D87651234 at /home/u/x.mkv", "x?token%3D… at /home/u/x.mkv"),
+            ('{"token":87651234}', '{"…":…}'),
+            ('{"token": "87651234"}', '{"…": "…"}'),
+            ("{'data': {'token': '87651234'}}", "{'…': {'…': '…'}}"),
+            ("token: 87651234, then refused", "token: …, then refused"),
+            ("TV at 127.0.0.9 refused", "TV at 127.0.0.9 refused"),
+        ]:
+            with self.subTest(text=text):
+                self.assertEqual(tvcommon.scrub_secrets(text), out)
+
     def test_a_token_being_paired_into_and_a_new_one_are_known(self):
         staged = self.keys() / "samsung.samsung-token.x1.new"   # cmd_pair's file, as samsungtvws fills it
         staged.write_text("")
