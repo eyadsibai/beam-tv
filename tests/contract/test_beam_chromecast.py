@@ -76,6 +76,23 @@ class Status(CastTestCase):
         self.sim.set(name="")
         self.ok("status", out=status(name="Unknown Chromecast"))
 
+    def test_eureka_over_http_when_https_doesnt_answer(self):
+        # 8443 first; when it fails, plain HTTP on 8008 (each time it's asked: pychromecast asks
+        # again for the device's type)
+        self.sim.set(no_https_eureka=True)
+        self.ok("status", out=status())
+        ports = [e["port"] for e in self.sim.state()["eureka"]]
+        self.assertEqual(ports[:2], [8443, 8008])
+        self.assertEqual(set(ports), {8443, 8008})
+
+    def test_eureka_refusing_the_host_header(self):
+        # A 403 is asked again with an empty Host header, which the device takes
+        self.sim.set(eureka_403=True)
+        self.ok("status", out=status())
+        asked = self.sim.state()["eureka"]
+        self.assertEqual(asked[0]["host"], f"{self.sim.host}:8443")
+        self.assertEqual(asked[-1], {"port": 8443, "host": ""})
+
     def test_unreachable(self):
         # chromecast.py exits 1; beam status tolerates it, and says nothing more
         self.sim.set(refuse=True)
@@ -345,20 +362,23 @@ class HandedBack(CastTestCase):
     def test_commands_go_back_unchanged(self):
         if not GO:
             self.skipTest("compares the Go beam with the bash beam (BEAM_IMPL=go)")
-        for args in (("status",), ("status", "--json"), ("on",), ("tv", "on"), ("off",), ("off", "--in", "5m"),
-                     ("vol",), ("vol", "40"), ("vol", "up"), ("vol", "loud"), ("mute",), ("unmute",), ("stop",),
-                     ("youtube", "notalink"), ("tv", "youtube"), ("key", "up"), ("input",), ("apps", "--all"),
-                     ("kitchen", "vol"), ("tv", "host")):
+        # (args, whether it reaches chromecast.py)
+        for args, runs in ((("status",), True), (("status", "--json"), True), (("on",), True), (("tv", "on"), True),
+                           (("off",), False), (("off", "--in", "5m"), False), (("vol",), True), (("vol", "40"), True),
+                           (("vol", "up"), True), (("vol", "loud"), True), (("mute",), True), (("unmute",), True),
+                           (("stop",), True), (("youtube", "notalink"), True), (("tv", "youtube"), False),
+                           (("key", "up"), False), (("input",), False), (("apps", "--all"), False),
+                           (("kitchen", "vol"), True), (("tv", "host"), False)):
             with self.subTest(args=args):
                 self.sim.reset()
-                self.same_both_ways(*args)
-                if args[0] in ("status", "on", "vol", "mute", "unmute", "stop", "kitchen"):
-                    self.assertTrue(self.home.chromecast_runs(), f"beam {' '.join(args)}: chromecast.py never ran")
+                self.same_both_ways(*args, runs=runs)
 
     def test_youtube(self):
         if not GO:
             self.skipTest("compares the Go beam with the bash beam (BEAM_IMPL=go)")
+        self.home.runs_log.unlink(missing_ok=True)
         go = self.beam("youtube", VIDEO)
+        self.assertTrue(self.home.chromecast_runs(), "beam youtube: beam-core didn't hand it back to chromecast.py")
         self.assertEqual(self.sim.state()["screen_ids"], ["sim-screen-1"])
         self.sim.reset()
         py = self.beam("youtube", VIDEO, impl="python")

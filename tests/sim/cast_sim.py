@@ -32,6 +32,10 @@ POST /_sim/set takes a JSON object of changes:
     silent: true           TLS accepted on 8009, nothing answered
     drop_after: N          a connection is closed after N messages from the sender (0: never)
     no_eureka: true        eureka_info answers 404 on both ports
+    no_https_eureka: true  eureka_info answers 404 on 8443 only (8008 still answers)
+    eureka_403: true       eureka_info answers 403 unless the Host header is empty, as a
+                           device does to a Host it doesn't take (pychromecast then retries
+                           with an empty one)
     refuse_load: true      LOAD answers LOAD_FAILED
     no_mdx: true           the YouTube app never answers getMdxSessionStatus
     no_pong: true          PINGs aren't answered (nor are any sent)
@@ -152,10 +156,11 @@ def decode(data):
             if i + size > len(data):
                 raise ValueError("truncated field")
             value, i = data[i:i + size], i + size
-        elif wire == 5:
-            value, i = data[i:i + 4], i + 4
-        elif wire == 1:
-            value, i = data[i:i + 8], i + 8
+        elif wire in (1, 5):   # fixed64, fixed32
+            size = 8 if wire == 1 else 4
+            if i + size > len(data):
+                raise ValueError("truncated field")
+            value, i = data[i:i + size], i + size
         else:
             raise ValueError(f"wire type {wire}")
         name = names.get(field)
@@ -200,6 +205,7 @@ class Device:
             self.last_idle = None      # an IDLE status left after the session ended
             self.duration, self.speed = 600.0, 1.0
             self.refuse = self.silent = self.no_eureka = self.refuse_load = False
+            self.no_https_eureka = self.eureka_403 = False
             self.no_mdx = self.no_pong = False
             self.drop_after = 0
             self.clear()
@@ -207,6 +213,7 @@ class Device:
     def clear(self):
         with self.lock:
             self.messages, self.loads, self.screen_ids = [], [], []
+            self.eureka = []   # each eureka_info request: {"port", "host"} (its Host header)
 
     # --- state ---
 
@@ -288,8 +295,9 @@ class Device:
                     raise ValueError("foreign load needs a media session")
                 info = {"contentId": FOREIGN_URL, "contentType": "video/mp4", "streamType": "BUFFERED",
                         "duration": self.duration, "metadata": {"metadataType": 0, "title": "Someone else's"}}
-                self.media.update(info=info, at=0.0, since=time.monotonic(), state="PLAYING",
-                                  id=self.media["id"] + 1, active=[])
+                n = self.next_session
+                self.next_session += 1
+                self.media.update(info=info, at=0.0, since=time.monotonic(), state="PLAYING", id=n, active=[])
                 self.broadcast_media()
             else:
                 raise ValueError(f"foreign is load or app, not {what!r}")
@@ -327,6 +335,8 @@ class Device:
                         "position": round(self.position(), 3), "duration": self.media["duration"],
                         "session": self.media["id"]},
                     "messages": list(self.messages), "loads": list(self.loads), "screen_ids": list(self.screen_ids),
+                    "eureka": list(self.eureka), "no_https_eureka": self.no_https_eureka,
+                    "eureka_403": self.eureka_403,
                     "connections": len(self.conns), "refuse": self.refuse, "silent": self.silent,
                     "drop_after": self.drop_after, "no_eureka": self.no_eureka, "refuse_load": self.refuse_load,
                     "no_mdx": self.no_mdx, "no_pong": self.no_pong, "speed": self.speed, "duration": self.duration}
@@ -595,8 +605,14 @@ def http_handler(dev, cast, sim_endpoints):
         def do_GET(self):
             path = urllib.parse.urlsplit(self.path).path
             if path == "/setup/eureka_info":
-                if dev.no_eureka:
+                host = self.headers.get("Host")
+                with dev.lock:
+                    dev.eureka.append({"port": HTTP_PORT if sim_endpoints else HTTPS_PORT, "host": host})
+                if dev.no_eureka or (dev.no_https_eureka and not sim_endpoints):
                     self.reply(404, {})
+                    return
+                if dev.eureka_403 and host:
+                    self.reply(403, {})
                     return
                 with dev.lock:
                     info = {"model_name": dev.model, "manufacturer": "Google Inc.", "ssdp_udn": UDN,
@@ -651,7 +667,8 @@ def http_handler(dev, cast, sim_endpoints):
                 for key in ("duration", "speed"):
                     if key in changes:
                         setattr(dev, key, float(changes[key]))
-                for key in ("silent", "no_eureka", "refuse_load", "no_mdx", "no_pong"):
+                for key in ("silent", "no_eureka", "no_https_eureka", "eureka_403", "refuse_load", "no_mdx",
+                            "no_pong"):
                     if key in changes:
                         setattr(dev, key, bool(changes[key]))
                 if "drop_after" in changes:
@@ -690,9 +707,23 @@ def main(argv=None):
         daemon_threads = True
         allow_reuse_address = True
 
+    class TLSServer(Server):
+        """HTTPS: each connection's handshake in its own thread, with a deadline, so a client
+        that never finishes one can't hold up the others."""
+
+        def finish_request(self, request, client_address):
+            request.settimeout(10)
+            try:
+                tls = context.wrap_socket(request, server_side=True)
+            except (OSError, ssl.SSLError):
+                return
+            try:
+                super().finish_request(tls, client_address)
+            finally:
+                tls.close()
+
     plain = Server((a.host, HTTP_PORT), http_handler(dev, cast, True))
-    secure = Server((a.host, HTTPS_PORT), http_handler(dev, cast, False))
-    secure.socket = context.wrap_socket(secure.socket, server_side=True)
+    secure = TLSServer((a.host, HTTPS_PORT), http_handler(dev, cast, False))
     for srv in (plain, secure):
         threading.Thread(target=srv.serve_forever, daemon=True).start()
 

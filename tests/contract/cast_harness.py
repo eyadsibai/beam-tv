@@ -342,15 +342,24 @@ class CastTestCase(unittest.TestCase):
         self.check(p, code, out, err, args)
         return p
 
-    def same_both_ways(self, *args, env=None, input=None):
+    def same_both_ways(self, *args, runs, env=None, input=None):
         """What goes back to the bash beam: the Go beam's run and the bash beam's are the same,
-        each from a device as just reset."""
+        each from a device as just reset. runs: whether the command reaches chromecast.py,
+        checked straight after the Go run (before the bash run can note one), so a Go beam
+        that answers a Cast command itself fails here. A command that doesn't (off, key, ...)
+        is held to the bash beam's output only."""
         if not GO:
             self.skipTest("compares the Go beam with the bash beam (BEAM_IMPL=go)")
+        what = f"beam {' '.join(map(str, args))}"
         self.home.runs_log.unlink(missing_ok=True)
         go = self.beam(*args, env=env, input=input)
+        if runs:
+            self.assertTrue(self.home.chromecast_runs(), f"{what}: beam-core didn't hand it back to chromecast.py "
+                                                         "(has it a chromecast driver? CAST_DRIVER)")
+        else:
+            self.assertEqual(self.home.chromecast_runs(), [], f"{what} ran chromecast.py")
+        self.home.runs_log.unlink(missing_ok=True)
         self.sim.reset()   # the same device for both: vol up starts from 30 again
         py = self.beam(*args, env=env, input=input, impl="python")
-        self.assertEqual((go.returncode, go.stdout, go.stderr), (py.returncode, py.stdout, py.stderr),
-                         f"beam {' '.join(map(str, args))}")
+        self.assertEqual((go.returncode, go.stdout, go.stderr), (py.returncode, py.stdout, py.stderr), what)
         return go

@@ -80,6 +80,15 @@ class Codec(unittest.TestCase):
         with self.assertRaises(ValueError):
             cast_sim.decode(b"\x10\x05")   # source_id as a varint
 
+    def test_fixed_width_fields(self):
+        body = cast_sim.encode({"source": "s", "dest": "d", "namespace": "n", "payload": "{}"})
+        # Unknown fixed64 (field 9) and fixed32 (field 10) fields are skipped whole...
+        self.assertEqual(cast_sim.decode(body + b"\x49" + bytes(8) + b"\x55" + bytes(4))["payload"], "{}")
+        # ...and one cut short is an error, not a short read
+        for tail in (b"\x49" + bytes(7), b"\x55" + bytes(3), b"\x49", b"\x55"):
+            with self.subTest(tail=tail), self.assertRaisesRegex(ValueError, "truncated"):
+                cast_sim.decode(body + tail)
+
     def test_unknown_fields_are_skipped(self):
         body = cast_sim.encode({"source": "s", "dest": "d", "namespace": "n", "payload": "{}"})
         self.assertEqual(cast_sim.decode(body + b"\x40\x01" + b"\x4a\x02hi"),
