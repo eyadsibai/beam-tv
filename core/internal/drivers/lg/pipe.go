@@ -14,6 +14,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
 )
 
@@ -267,7 +268,7 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 	}
 	lines := make(chan string)
 	stop := make(chan struct{})
-	in, release := interruptible(in)
+	in, release := term.Interruptible(in)
 	defer func() {
 		close(stop)
 		release() // ends the reader below, blocked or not

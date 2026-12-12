@@ -68,9 +68,15 @@ type httpError struct {
 func (e *httpError) Error() string { return fmt.Sprintf("HTTP Error %d: %s", e.code, e.reason) }
 
 // urlError is how urllib reports a failure before the reply's headers: "<urlopen error ...>".
-type urlError struct{ reason string }
+// err is what's underneath, for errors.Is (a context's end, say); it isn't said.
+type urlError struct {
+	reason string
+	err    error
+}
 
 func (e *urlError) Error() string { return "<urlopen error " + e.reason + ">" }
+
+func (e *urlError) Unwrap() error { return e.err }
 
 // reasonFor is the text Python gives the OSError behind err.
 func reasonFor(err error) string {
@@ -90,13 +96,13 @@ func reasonFor(err error) string {
 // fetch does one request the way urlopen does: the body of a 2xx reply (at most limit
 // bytes when limit > 0), an *httpError for any other status, an *urlError when there's
 // no reply, or the bare OSError text when the body breaks off.
-func fetch(method, url string, body []byte, headers map[string]string, timeout time.Duration,
+func fetch(ctx context.Context, method, url string, body []byte, headers map[string]string, timeout time.Duration,
 	limit int64) ([]byte, error) {
 	var rd io.Reader
 	if body != nil {
 		rd = bytes.NewReader(body)
 	}
-	req, err := http.NewRequest(method, url, rd)
+	req, err := http.NewRequestWithContext(ctx, method, url, rd)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +114,7 @@ func fetch(method, url string, body []byte, headers map[string]string, timeout t
 	resp, err := transport(timeout).RoundTrip(req)
 	if err != nil {
 		// wrapped as http.Client.Do wraps it, for reasonFor
-		return nil, &urlError{reasonFor(&neturl.Error{Op: method, URL: url, Err: err})}
+		return nil, &urlError{reasonFor(&neturl.Error{Op: method, URL: url, Err: err}), err}
 	}
 	defer resp.Body.Close()
 	var r io.Reader = resp.Body
@@ -121,11 +127,17 @@ func fetch(method, url string, body []byte, headers map[string]string, timeout t
 		return nil, &httpError{resp.StatusCode, reason, data}
 	}
 	if rerr != nil {
-		return nil, plainError{reasonFor(rerr)}
+		return nil, plainError{reasonFor(rerr), rerr}
 	}
 	return data, nil
 }
 
-type plainError struct{ s string }
+// plainError says s; err, underneath, is for errors.Is.
+type plainError struct {
+	s   string
+	err error
+}
 
 func (e plainError) Error() string { return e.s }
+
+func (e plainError) Unwrap() error { return e.err }
