@@ -11,6 +11,7 @@ import os
 import pathlib
 import re
 import select
+import shutil
 import signal
 import stat
 import subprocess
@@ -166,13 +167,16 @@ class PythonLogTests(Sandbox):
 
     def test_bundle_replaces_a_one_word_host_name(self):
         # No domain to know it by: it's replaced as a configured host, and --keep-ips doesn't keep it
-        self.config('BEAM_TV_den="lg receiver"\nBEAM_SONOS_arc=192.168.1.40\n')
-        tvcommon.log("lgtv", "ERROR", "receiver doesn't answer; arc at 192.168.1.40")
+        # In any case, given with a port, and localhost left as it is
+        self.config('BEAM_TV_den="lg Receiver"\nBEAM_SONOS_arc=192.168.1.40\nBEAM_SPEAKER_amp="heos amp:1255"\n'
+                    'BEAM_TV_emu="lg localhost"\n')
+        tvcommon.log("lgtv", "ERROR", "receiver doesn't answer; arc at 192.168.1.40; AMP too; localhost is fine")
         for keep in (False, True):
             with self.subTest(keep_ips=keep):
                 text = tvcommon.log_bundle(self.home / "bundle.txt", keep_ips=keep).read_text()
                 self.assertIn("tvhost1 doesn't answer; speaker1 at ", text)
-                self.assertNotIn("receiver", text)
+                self.assertIn("; tvhost2 too; localhost is fine", text)
+                self.assertNotIn("eceiver", text)
                 self.assertEqual("192.168.1.40" in text, keep)
 
     def test_bundle_wont_overwrite_the_log(self):
@@ -206,6 +210,22 @@ class HandledFailuresAreLogged(Sandbox):
                 self.assertRegex(self.lines()[-1], rf" {tool} ERROR \[\d+\] ")
         self.assertIn("unknown command", self.lines()[-1])
         self.assertNotIn(LINK, self.log.read_text())
+
+
+class ToleratedSpeakerFailures(Sandbox):
+    def test_a_speaker_that_doesnt_answer_leaves_no_reason_behind(self):
+        # beam status goes on past a speaker that fails: its error mustn't stay in BEAM_ERRFILE
+        # to become the reason on the command's line. jq, run after the speaker, looks.
+        self.config('BEAM_TV_living="lg 127.0.0.1 speaker=den"\nBEAM_SPEAKER_den="heos 127.0.0.1 port=9"\n')
+        seen = self.home / "errfile-seen"
+        self.stub("jq", f"import os, sys\nf = os.environ.get('BEAM_ERRFILE', '')\n"
+                        f"if f and os.path.exists(f):\n    open({str(seen)!r}, 'a').write(open(f).read())\n"
+                        f"os.execv({shutil.which('jq')!r}, ['jq', *sys.argv[1:]])\n")
+        for args in (("status",), ("status", "--json")):
+            with self.subTest(args=args):
+                r = self.beam(*args)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertFalse(seen.exists(), seen.read_text() if seen.exists() else "")
 
 
 class BashBeamLogTests(Sandbox):

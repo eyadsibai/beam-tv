@@ -3484,6 +3484,7 @@ class AndroidTvTests(unittest.TestCase):
                       async_start_pairing=mock.AsyncMock(), async_finish_pairing=mock.AsyncMock())
         for env, args, saved in (({"ANDROIDTV_HOST": "192.0.2.77"}, [], False),   # one run, at another TV
                                  ({}, [], True),                                    # the configured TV
+                                 ({"ANDROIDTV_HOST": "192.0.2.30"}, [], True),      # ...named by its address
                                  ({"ANDROIDTV_HOST": "192.0.2.77"}, ["192.0.2.40"], True)):   # pair <ip>
             with self.subTest(env=env, args=args), mock.patch.dict(sys.modules, {"androidtvremote2": lib}), \
                     mock.patch.object(androidtv_mod, "remote", return_value=r), \
@@ -3496,8 +3497,14 @@ class AndroidTvTests(unittest.TestCase):
                 os.environ.pop("ANDROIDTV_HOST", None)
                 os.environ.update(env)
                 asyncio.run(androidtv_mod.cmd_pair(args))
-                self.assertIn("paired.", out.getvalue())
                 self.assertEqual((adopt.called, save.called), (saved, saved))
+                if saved:
+                    self.assertEqual(out.getvalue().splitlines()[-1], "paired.")
+                    save.assert_called_once_with("androidtv", mac="aa:bb:cc:dd:ee:ff")   # its MAC, for waking it
+                else:   # it says so, and how to set that TV up
+                    self.assertIn("paired; not saved, since ANDROIDTV_HOST names a TV other than the one set up",
+                                  out.getvalue())
+                    self.assertIn("androidtv pair <ip>", out.getvalue())
 
     def test_ports_from_the_config_line(self):
         conf = {"host": "127.0.0.1", "api_port": "16466", "pair_port": "16467"}
