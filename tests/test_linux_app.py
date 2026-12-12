@@ -370,7 +370,8 @@ class PanelCheckTest(unittest.TestCase):
         self.beam()
         code, out, err = self.check()
         self.assertEqual(code, 0, err)
-        stamp = out.split()[1]
+        stamp = out.partition("stamp ")[2].split("\n")[0]
+        self.assertTrue(stamp, out)
         self.assertEqual(self.check(stamp)[0], 10)   # the same beam: not asked again
 
     def test_an_older_beam_isnt_asked(self):

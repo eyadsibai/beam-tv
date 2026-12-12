@@ -106,7 +106,7 @@ Panel {
   // Fixed text; $1 is the last stamp. Exit 10: the same beam, the answer stands. Exit 3: a beam
   // from before the app (its help doesn't know --window --check), which mustn't be asked.
   readonly property string windowCheckScript: "b=$(command -v beam) || exit 0;"
-    + " t=$(stat -Lc %Y \"$b\" 2>/dev/null) || t=;"
+    + " t=$(stat -Lc %Y \"$b\" 2>/dev/null || stat -Lf %m \"$b\" 2>/dev/null) || t=;"
     + " echo \"stamp $t\"; [ -n \"$t\" ] && [ \"$t\" = \"$1\" ] && exit 10;"
     + " h=$(beam --help 2>&1) || { printf '%s\\n' \"$h\" | tail -n 1 >&2; exit 1; };"
     + " case $h in *'--window --check'*) ;; *) exit 3 ;; esac;"
