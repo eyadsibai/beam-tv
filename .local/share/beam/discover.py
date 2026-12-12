@@ -34,6 +34,7 @@ import socket
 import struct
 import subprocess
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -376,6 +377,9 @@ def describe(location, ip, timeout=3):
     try:
         with _opener.open(location, timeout=timeout) as r:
             xml = r.read(MAX_DESCRIPTION).decode(errors="ignore")
+    except urllib.error.HTTPError as e:   # a redirect, which isn't followed, or an error page
+        e.close()
+        return {}
     except (OSError, ValueError):
         return {}
     # Sonos names itself "<ip> - <model> - RINCON_..."; its room name is what people know
