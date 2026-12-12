@@ -235,6 +235,9 @@ class Completions(unittest.TestCase):
         self.check_shell(self.fish)
         self.assertIn("movie night", self.fish("beam mov"))
         self.assertFalse({"on", "extend"} & self.fish("tv-screen --audio "))  # options mean "on"
+        # beam shot: a file to save it in, or - for stdout
+        self.assertIn("movie.mkv", {pathlib.Path(w).name for w in self.fish(f"beam shot {self.videos}/mo")})
+        self.assertIn("-", self.fish("beam shot "))
 
     # zsh
 

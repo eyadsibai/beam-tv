@@ -249,6 +249,20 @@ func TestDevmodeErrorsKeepTheTokenOut(t *testing.T) {
 		w.WriteHeader(http.StatusFound)
 	}))
 	defer echo.Close()
+	// LG's server refusing the token and saying it back, as it came and as the query
+	// spelled it: in its errorMsg, or (no errorMsg) anywhere in its answer
+	refuse := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		said := r.URL.Query().Get("sessionToken") + " " + strings.TrimPrefix(r.URL.RawQuery, "sessionToken=")
+		answer := map[string]any{"result": "fail", "errorMsg": "Invalid token " + said}
+		switch r.URL.Path {
+		case "/object":
+			answer = map[string]any{"result": "fail", "token": said}
+		case "/plain":
+			answer["errorMsg"] = "Invalid session token"
+		}
+		json.NewEncoder(w).Encode(answer)
+	}))
+	defer refuse.Close()
 	t.Setenv("HTTP_PROXY", "http://127.0.0.1:9") // nothing there
 	t.Setenv("http_proxy", "http://127.0.0.1:9")
 	t.Setenv("NO_PROXY", "127.0.0.1")
@@ -260,6 +274,9 @@ func TestDevmodeErrorsKeepTheTokenOut(t *testing.T) {
 		{"ftp://" + ln.Addr().String(), `couldn't reach developer.lge.com (<urlopen error unsupported protocol scheme "ftp">)`}, // a scheme Go doesn't fetch: only the error inside the *url.Error
 		{echo.URL + "/raw", ""},
 		{echo.URL + "/escaped", ""},
+		{refuse.URL + "/msg", "LG refused the Developer Mode token (Invalid token ... ...)"},
+		{refuse.URL + "/object", "LG refused the Developer Mode token ({'result': 'fail', 'token': '... ...'})"},
+		{refuse.URL + "/plain", "LG refused the Developer Mode token (Invalid session token)"},
 	} {
 		_, err := devmodeCall(c.base, tok)
 		if err == nil {

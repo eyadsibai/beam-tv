@@ -1715,14 +1715,23 @@ def save_devmode_token(tok):
     tvcommon.write_private(DEVMODE_FILE, tok + "\n")
 
 
+def hide_token(text, tok):
+    """The token out of an error's text, as it is and as a link spells it: a server can
+    echo it back in its own words (beam-core's hideToken)."""
+    if tok:
+        for t in (tok, urllib.parse.quote_plus(tok), urllib.parse.quote(tok, safe="$&+:=@")):
+            text = text.replace(t, "...")
+    return text
+
+
 def devmode_call(url, tok):
     q = urllib.parse.urlencode({"sessionToken": tok})
     try:
         data = json.loads(http(f"{url}?{q}", timeout=15))
     except (OSError, ValueError) as e:
-        die(f"couldn't reach developer.lge.com ({e})")
+        die(f"couldn't reach developer.lge.com ({hide_token(str(e), tok)})")
     if data.get("result") != "success":
-        die(f"LG refused the Developer Mode token ({data.get('errorMsg') or data})")
+        die(f"LG refused the Developer Mode token ({hide_token(str(data.get('errorMsg') or data), tok)})")
     return str(data.get("errorMsg") or "").strip()
 
 

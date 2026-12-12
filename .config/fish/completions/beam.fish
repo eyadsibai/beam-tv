@@ -229,7 +229,7 @@ complete -c beam -n '__beam_at vol 0' -a 'up down'
 complete -c beam -n '__beam_at headless' -a '(__beam_delegate tv-screen keep)'
 # beam app, close, input, key, notify, open, type, gridtype: as beam tv <command>
 complete -c beam -n '__beam_at app; or __beam_at close; or __beam_at input; or __beam_at key; or __beam_at notify; or __beam_at open; or __beam_at type; or __beam_at gridtype' -a '(__beam_delegate (__beam_tv_tool) keep)'
-complete -c beam -n '__beam_at shot 0' -a '-' -d 'A PNG to stdout'
+complete -c beam -n '__beam_at shot 0' -F -a '-' -d 'A PNG to stdout'
 complete -c beam -n '__beam_at devmode 0' -a 'renew status fetch set gui'
 complete -c beam -n '__beam_at firewall 0' -a remove
 complete -c beam -n '__beam_at menu 0' -a 'install remove'

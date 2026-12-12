@@ -142,7 +142,7 @@ func devmodeCall(u, tok string) (string, error) {
 		if !py.Truthy(why) {
 			why = data
 		}
-		return "", fmt.Errorf("LG refused the Developer Mode token (%s)", py.Str(why))
+		return "", fmt.Errorf("LG refused the Developer Mode token (%s)", hideToken(py.Str(why), tok))
 	}
 	if py.Truthy(data.Get("errorMsg")) {
 		return py.Strip(py.Str(data.Get("errorMsg"))), nil
