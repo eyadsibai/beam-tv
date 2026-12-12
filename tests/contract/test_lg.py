@@ -718,6 +718,10 @@ class Harness(lg.LGTestCase):
         self.sim.set(power="off")
         lg.wait_for(lambda: self.sim.state()["power"] == "off", what="the TV to turn off")
         squatter = socket.socket()
+        # SO_REUSEADDR: the simulator's own closed connections on 3000 may still be in
+        # TIME_WAIT, which would refuse a plain bind ("address already in use"); it still
+        # can't share the port with a listener, so the wake below finds it taken
+        squatter.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             squatter.bind((self.sim.host, 3000))
             squatter.listen()

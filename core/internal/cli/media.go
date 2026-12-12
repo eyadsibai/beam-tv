@@ -1,0 +1,96 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"os"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/drivers/lg"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
+)
+
+// The media keys, pairing and LG's Developer Mode: beam play|pause|stop|ff|rew, beam pair
+// and beam devmode.
+
+// media is beam play, pause, stop, ff or rew: the TV's media controls.
+func (c *command) media(ctx context.Context, action string) int {
+	s, ok := c.connect(ctx, c.stderr)
+	if !ok {
+		return 1
+	}
+	defer s.Close()
+	m, ok := s.(device.MediaKeys)
+	if !ok {
+		return c.cantDo(action)
+	}
+	if err := m.Media(ctx, action); err != nil {
+		return c.gone(action, err)
+	}
+	return 0
+}
+
+// pair is beam pair: pair with the TV again, even with a key it takes (the TV asks).
+func (c *command) pair(ctx context.Context) int {
+	if d, ok := c.drv.(*lg.Driver); ok {
+		d.Stderr = c.stderr
+	}
+	s, err := c.drv.Connect(ctx, device.PairAgain)
+	if err != nil {
+		fmt.Fprintf(c.stderr, "%s: %v\n", tool, err)
+		return 1
+	}
+	s.Close()
+	fmt.Fprintln(c.stdout, "paired.")
+	return 0
+}
+
+// devmode is beam devmode [renew [--quiet] | status | fetch | set <token> | gui]: LG
+// Developer Mode's session. beam devmode renew with no TV named (the weekly timer's)
+// renews every LG TV with a token saved, and the current TV when none has one.
+func (c *command) devmode(ctx context.Context, args []string) int {
+	if len(args) > 0 && args[0] == "renew" && c.wantTV == "" {
+		names, tvs := config.TVs(c.settings)
+		code, found := 0, false
+		for _, name := range names {
+			tv := tvs[name]
+			if tv.Value("kind") != "lg" {
+				continue
+			}
+			if st, err := os.Stat(pair.Path("lg", name, "devmode-token")); err != nil || st.Size() == 0 {
+				continue
+			}
+			found = true
+			cfg := device.Config{Name: name, Kind: "lg", Host: tv.Value("host"), Fields: map[string]string{}}
+			for _, k := range tv.Keys() {
+				cfg.Fields[k] = tv.Value(k)
+			}
+			drv, err := device.Open(cfg)
+			if err != nil {
+				c.say(err)
+				code = 1
+				continue
+			}
+			if c.devmodeOn(ctx, drv, args) != 0 {
+				code = 1
+			}
+		}
+		if found {
+			return code
+		}
+	}
+	return c.devmodeOn(ctx, c.drv, args)
+}
+
+func (c *command) devmodeOn(ctx context.Context, drv device.Driver, args []string) int {
+	d, ok := drv.(device.DevModer)
+	if !ok {
+		return c.cantDo("renew a developer mode")
+	}
+	if err := d.DevMode(ctx, args, c.stdout); err != nil {
+		c.say(err)
+		return 1
+	}
+	return 0
+}

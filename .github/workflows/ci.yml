@@ -94,6 +94,39 @@ jobs:
       - name: Contract tests against beam-core
         run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go BEAM_CORE=$PWD/.local/bin/beam-core python3 -B -m unittest discover -s tests/contract -v
 
+  # The contract suite twice at once on one machine, as parallel worktrees run it: each
+  # simulator and stub has an address of its own, so neither run takes the other's ports
+  # (#143). A job of its own, so its five minutes run beside the others.
+  contract-twice:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dev tool versions
+        id: tools
+        run: awk -F'==' '/^[a-z]/ { split($2, v, " "); k = $1; gsub("-", "_", k); print k "=" v[1] }' requirements-dev.txt | tee -a "$GITHUB_OUTPUT"
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ steps.tools.outputs.uv }}
+
+      # lgtv runs through uv: its libraries go in the cache once, before the two runs
+      - name: lgtv's libraries
+        run: uv sync -q --script .local/bin/lgtv
+
+      - name: Contract tests, twice at once
+        env:
+          BEAM_CONTRACT_STRICT: "1"
+        run: |
+          set -m   # job control: a background job keeps SIGINT, which the Ctrl-C tests send
+          python3 -B -m unittest discover -s tests/contract >"$RUNNER_TEMP/run1.log" 2>&1 & one=$!
+          python3 -B -m unittest discover -s tests/contract >"$RUNNER_TEMP/run2.log" 2>&1 & two=$!
+          status=0
+          wait "$one" || status=1
+          wait "$two" || status=1
+          for n in 1 2; do echo "::group::run $n"; cat "$RUNNER_TEMP/run$n.log"; echo "::endgroup::"; done
+          exit "$status"
+
   # End-to-end journeys through beam (tests/e2e), both with beam-core beside it and without,
   # against the LG simulator, in a network namespace that can't reach anything (so Wake-on-LAN
   # runs too). Never a real TV: that needs BEAM_E2E_REAL=1 and BEAM_E2E_HOST, set by hand.

@@ -6,10 +6,11 @@ package device
 
 import (
 	"context"
-	"image"
 	"io"
 	"os"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
 )
 
 // Config is a TV as it's set up in Beam's settings: BEAM_TV_<name>="<kind> <host> k=v ...".
@@ -143,6 +144,13 @@ type Remoter interface {
 	Remote(ctx context.Context, term *os.File, out io.Writer) error
 }
 
+// DevModer is a Driver with a developer mode whose session needs renewing, without a
+// connection to the TV (LG's goes to LG's server): beam devmode, its arguments as given,
+// what it says to out. Its errors are said as they are.
+type DevModer interface {
+	DevMode(ctx context.Context, args []string, out io.Writer) error
+}
+
 // Recaller is a Session that remembers what was on screen before each app Launch opened,
 // so beam close can go back there once the app has closed. Recall forgets and returns it
 // (an app's or input's ID), "" when there's nowhere to go back to; Reopen opens it again,
@@ -165,14 +173,41 @@ type Pointer interface {
 	Scroll(ctx context.Context, dy int) error
 }
 
-// Typer is a Session that types text into the TV.
+// Typer is a Session that types text into the TV: text (when there's any) into the box
+// that has focus, then Enter when enter is true.
 type Typer interface {
 	Type(ctx context.Context, text string, enter bool) error
 }
 
-// Screenshotter is a Session that takes a picture of the TV's screen.
+// Keyboarder is a Typer that can tell whether the TV's own keyboard is open, that is,
+// whether typing would reach anything: beam type warns when it isn't, and types anyway.
+type Keyboarder interface {
+	KeyboardOpen(ctx context.Context) (bool, error)
+}
+
+// GridTyper is a Session that types on the letter grid an app draws for its search (Plex,
+// Prime Video, ...), which takes only arrow keys: beam gridtype. With replace, it clears
+// the search box first. An app on screen whose grid it doesn't know, or a grid not on the
+// screen, is an error saying so.
+type GridTyper interface {
+	GridType(ctx context.Context, text string, replace bool) error
+}
+
+// Opener is a Session that opens a link in the TV's web browser.
+type Opener interface {
+	Open(ctx context.Context, url string) error
+}
+
+// MediaKeys is a Session with media controls apart from its remote keys: play, pause,
+// stop, ff and rew.
+type MediaKeys interface {
+	Media(ctx context.Context, action string) error
+}
+
+// Screenshotter is a Session that takes a picture of the TV's screen: the file as the TV
+// sent it, and its pixels.
 type Screenshotter interface {
-	Shot(ctx context.Context) (image.Image, error)
+	Shot(ctx context.Context) (*image.Shot, error)
 }
 
 // Notifier is a Session that shows a message on the TV.

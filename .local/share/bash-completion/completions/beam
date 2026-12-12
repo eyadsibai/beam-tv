@@ -33,7 +33,7 @@ _beam_dlna_cmds="cast seek state volume mute"
 _beam_beam_dlna_cmds="status host vol volume mute unmute cast"  # beam tv, on a casting-only TV
 _beam_beam_chromecast_cmds="status host on vol volume mute unmute play pause stop youtube cast"  # beam tv, on a Chromecast
 _beam_cmds="setup tvs speakers use link forget discover doctor logs status on off tv apps app close input key notify sonos vol mute unmute
-  remote pipe cast seek
+  open type gridtype shot peek play pause stop ff rew pair remote pipe cast seek
   videos gui library screen headless devmode wait-tv firewall scenes mpris menu web mcp youtube"
 
 _beam_config() { printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/beam/config"; }
@@ -210,7 +210,7 @@ _beam() {
     apps) _beam_reply "--json --refresh --all" ;;
     logs) _beam_reply "-f -n --component --level --bundle --keep-ips --debug-on --debug-off --path" ;;
     vol) ((n == 1)) && _beam_reply "up down" ;;
-    app|close|input|key|notify) _beam_tool "$(_beam_tv_tool "$tv" "$sonos")" "$i" ;; # as beam tv <command>
+    app|close|input|key|notify|open|type|gridtype) _beam_tool "$(_beam_tv_tool "$tv" "$sonos")" "$i" ;; # as beam tv <command>
     headless) _beam_tool tv-screen "$i" ;; # beam headless ... is tv-screen headless ...
     devmode) ((n == 1)) && _beam_reply "renew status fetch set gui" ;;
     firewall) ((n == 1)) && _beam_reply "remove" ;;
