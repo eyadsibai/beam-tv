@@ -4,15 +4,14 @@
 // YouTube lounge (ytlounge.py): what it prints and sends the TV are the Python one's.
 //
 // driver.go is the device.Driver beam uses, with pipe.go, remote.go, grid.go, screen.go
-// and local.go (devmode) behind it. What's left of lgtv's commands (screen and foreground
-// in this file, youtube and ytsearch in youtube.go) is ported as it was, and comes into
-// beam in the rest of Go beam step 2.
+// and local.go (devmode) behind it, and youtube.go (beam youtube, and a search on the
+// TV's screen). What's left of lgtv's commands (screen and foreground in this file) is
+// ported as it was, and comes into beam in the rest of Go beam step 2.
 package lg
 
 import (
 	"errors"
 	"fmt"
-	"os"
 	"regexp"
 	"sort"
 	"strconv"
@@ -28,8 +27,7 @@ type command func(tv *TV, args []string) error
 
 // commands are lgtv's commands that aren't in beam yet, ported from the Python lgtv as
 // they were: screen and foreground. Go beam step 2 brings them into beam (and the
-// session), with youtube and ytsearch (youtube.go), which run without a connection. Those
-// in beam already (cli, on the session) are gone from here.
+// session). Those in beam already (cli, on the session) are gone from here.
 var commands = map[string]command{"screen": cmdScreen, "foreground": cmdForeground}
 
 // media are the media controls (beam play, ...), as webOS names them.
@@ -190,30 +188,6 @@ func tvKeyboardOpen(tv *TV) (bool, error) {
 // tvCaller is tv.call as the screenshots and grid typing take it.
 func tvCaller(tv *TV) caller {
 	return func(uri string) (*py.Object, error) { return tv.call(uri, nil) }
-}
-
-// valueArg is the link or search a command takes: its arguments (joined with spaces
-// when join, else exactly one), or with --stdin alone, stdin's first line.
-func valueArg(args []string, usage string, join bool) string {
-	for _, a := range args {
-		if a == "--stdin" {
-			if len(args) != 1 {
-				die(usage)
-			}
-			s, err := py.StdinLine(os.Stdin, false)
-			if err != nil {
-				die(err.Error())
-			}
-			return s
-		}
-	}
-	if len(args) == 0 || !join && len(args) != 1 {
-		die(usage)
-	}
-	if join {
-		return strings.Join(args, " ")
-	}
-	return args[0]
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }

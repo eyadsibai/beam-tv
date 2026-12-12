@@ -1049,15 +1049,18 @@ async def show_youtube_search(tv, target):
     """Launch YouTube with the search link; once more after it starts, if it's still on screen.
     "" from foreground_or_blank is unknown: then nothing is noted, and nothing said twice."""
     before = await foreground_or_blank(tv)
+    if before and before != YOUTUBE_APP:
+        # It will start (or come back from the background): note what was on, for lgtv close,
+        # before the launch, so a reply that's lost (or not waited for) or a slow start still
+        # goes back to it. A launch refused leaves it noted, which is harmless: it's still what
+        # was on, should YouTube come over it later.
+        note_launch(YOUTUBE_APP, before)
     launch = {"id": YOUTUBE_APP, "params": {"contentTarget": target}}
     await tv.call("ssap://system.launcher/launch", launch)
     if before == YOUTUBE_APP:
         return print(YT_SHOWN)
     if not before:
         return print(YT_UNSURE)
-    # It's starting (or coming back from the background): note what was on, for lgtv close,
-    # before anything else, so a slow start still goes back to it
-    note_launch(YOUTUBE_APP, before)
     up = await youtube_comes_up(tv, yt_seconds("LGTV_YT_START", YT_START))
     if up is False:
         die("the TV's YouTube app didn't come on screen; once it's up, search again")

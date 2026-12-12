@@ -78,15 +78,6 @@ type TV struct {
 	say       io.Writer // where prompts go (os.Stderr when nil)
 }
 
-// newTV is a TV to open, for the commands not in beam yet: the current LG TV, at host
-// or wherever it's found.
-func newTV(host string, forcePair bool) *TV {
-	if host == "" {
-		host = tvHost()
-	}
-	return &TV{conf: loadConf(), host: host, port: "3001", forcePair: forcePair}
-}
-
 // connect opens wss://host:3001 and starts reading it.
 func (tv *TV) connect(deadline time.Duration) error {
 	ws, err := openWS("wss://"+net.JoinHostPort(tv.host, tv.port), deadline, "connect")
@@ -134,14 +125,6 @@ func (tv *TV) read() {
 			}
 			tv.events <- msg
 		}
-	}
-}
-
-// open connects and pairs, or says the TV isn't reachable and exits, as `async with TV()`:
-// for the commands not in beam yet.
-func (tv *TV) open() {
-	if err := tv.dial(); err != nil {
-		die(err.Error())
 	}
 }
 

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/youtube"
 )
 
 // TestLinkCases runs the shared pasted-link cases (tests/link_cases.json) through this copy of
@@ -26,7 +28,7 @@ func TestLinkCases(t *testing.T) {
 		link := strings.TrimSpace(c.Link)
 		kind := ""
 		switch {
-		case !searchLinkRe.MatchString(link):
+		case !youtube.IsLink(link):
 		case !ytLinkRe.MatchString(link):
 			kind = "web"
 		case youtubeVideoID(link) != "":
@@ -53,40 +55,6 @@ func TestLinkCases(t *testing.T) {
 			if _, err := parseYoutubeID(link); err == nil || err.Error() != ytNoVideo[c.Reason] {
 				t.Errorf("%q: error %v, want %q", c.Link, err, ytNoVideo[c.Reason])
 			}
-		}
-	}
-}
-
-func TestAFailedSearchNeverNamesTheSearch(t *testing.T) {
-	got := nameNoSearch("ERROR: no results for CATS  and Dogs at cats%20and%20dogs or cats+and+dogs $1", "cats and dogs")
-	if got != "ERROR: no results for the search at the search or the search $1" {
-		t.Fatal(got)
-	}
-	if got := nameNoSearch("yt-dlp failed", " "); got != "yt-dlp failed" {
-		t.Fatal(got)
-	}
-}
-
-// The search goes first, as a mark with no space: a search with a link in it leaves none of
-// its words, and a link with the search in it leaves none of the link (tvcommon.search_error).
-func TestSearchError(t *testing.T) {
-	for _, c := range []struct{ err, query, want string }{
-		{"ERROR: no results at https://www.youtube.com/results?search_query=cats&sp=SeCrEt9 now",
-			"cats", "ERROR: no results at the link now"},
-		{"ERROR: no results for cats at https://www.youtube.com/results?q=cats",
-			"cats", "ERROR: no results for the search at the link"},
-		{"ERROR: no results for Cats https://example.test/?t=SeCrEt9",
-			"cats  https://example.test/?t=SeCrEt9", "ERROR: no results for the search"},
-		{"ERROR: no results for cats beamsearchmark0 at https://x.test/?q=cats%20dogs&k=SeCrEt9",
-			"cats dogs", "ERROR: no results for cats  at the link"},
-		{"ERROR: bad https://x.test/?token=SeCrEt9", "https", "ERROR: bad the link"},
-		{"ERROR: no results for a at https://x.test/?a=1&k=SeCrEt9", "a",
-			"ERROR: no results for the search at the link"},
-		{"q=a%2Fb%20c a/b+c a%2fb+C a/b\u00a0c", "a/b c", "q=the search the search the search the search"},
-		{"no results for cats dogs (catsdogs)", "cats dogs", "no results for the search (catsdogs)"},
-	} {
-		if got := searchError(c.err, c.query); got != c.want {
-			t.Errorf("searchError(%q, %q) = %q, want %q", c.err, c.query, got, c.want)
 		}
 	}
 }

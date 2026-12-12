@@ -134,8 +134,8 @@ SELF="$(readlink -f "$0")"
 SHARE="${SELF%/*}/../share/beam"
 # The Go beam (beam-core, built beside this file) does the commands it has, for now
 # status, on, off, vol, mute, unmute, pipe, remote, app, close, input, key, notify,
-# apps --all, open, type, gridtype, shot, peek, the media keys, pair and devmode on an LG
-# TV, and hands the rest back with
+# apps --all, open, type, gridtype, shot, peek, the media keys, pair, devmode, youtube and
+# youtube search on an LG TV, and hands the rest back with
 # BEAM_CORE_DECLINED set. BEAM_NO_CORE=1 keeps everything here.
 if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
   unset BEAM_CORE_DECLINED
@@ -151,7 +151,7 @@ elif [[ -z ${BEAM_NO_CORE:-} && -x ${SELF%/*}/beam-core && ! $SELF -nt ${SELF%/*
     done
     case "${1:-}" in
       status|on|off|vol|volume|mute|unmute|pipe|remote|app|close|input|key|notify) return 0 ;;
-      open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode) return 0 ;;
+      open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode|youtube) return 0 ;;
       tv) [[ ${2:-} == @(on|off) ]] ;;
       apps) shift; [[ " $* " == *" --all "* ]] ;;   # beam apps --all; plain beam apps stays here
       *) (($# > 1)) && ! is_command "$1" ;;
@@ -215,6 +215,10 @@ _log_sub() {
               rep="${BASH_REMATCH[1]}$q" ;;
       extractor) rep="${BASH_REMATCH[1]}an id:" ;;
       video) rep="${BASH_REMATCH[1]}v=an id" ;;
+      token) rep="${BASH_REMATCH[1]}…" ;;
+      # a value after "token:" that looks like one: 6+ characters with a digit
+      tokenfield) q="${BASH_REMATCH[2]}"
+                  if ((${#q} >= 6)) && [[ $q == *[0-9]* ]]; then rep="${BASH_REMATCH[1]}…"; else rep="$m"; fi ;;
       key) kinds=0
            [[ $m != *[[:lower:]]* ]] || kinds=$((kinds + 1))
            [[ $m != *[[:upper:]]* ]] || kinds=$((kinds + 1))
@@ -253,6 +257,10 @@ log_redact() {
   if [[ -n $LOG_UTF8 ]]; then local LC_ALL="$LOG_UTF8"; fi
   local t="${1:0:4000}" out="" m after
   _log_sub "$LOG_CTL" " "
+  shopt -s nocasematch
+  _log_sub "(token(=|%3d))[^ &]+" token
+  _log_sub "(token[\"']?:[ ]*)([A-Za-z0-9_-]+)" tokenfield
+  shopt -u nocasematch
   # after each word that names a file, the text up to ": " (or the end) is "…"
   shopt -s nocasematch
   while [[ $t =~ $LOG_TAIL ]]; do
@@ -302,7 +310,9 @@ log_rotate() {
     touch -t "$(printf '%(%Y%m%d%H%M.%S)T' $((now - 10)))" "$ref" || return 0
     # (mv into a folder that exists would move it inside: neither name is left to be one)
     rmdir "$lock.$$" 2>/dev/null
-    if [[ $lock -ot $ref ]] && mv "$lock" "$lock.$$" 2>/dev/null; then
+    # (-d first: `-ot` is true when the lock is gone, as when its writer just let it go, and
+    # moving aside then putting back one taken meanwhile could leave it behind for good)
+    if [[ -d $lock && $lock -ot $ref ]] && mv "$lock" "$lock.$$" 2>/dev/null; then
       if [[ $lock.$$ -ot $ref ]]; then rm -f "$ref"; rmdir "$lock.$$" && mkdir "$lock" || return 0
       else rm -f "$ref"; mkdir "$lock" 2>/dev/null; rmdir "$lock.$$"; return 0; fi
     else rm -f "$ref"; return 0; fi
