@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -259,5 +260,20 @@ func TestSpeakerCommandsHandedBack(t *testing.T) {
 	}
 	if c, ok := speakerOf(config.ParseSpeaker("127.0.0.1")); !ok || c.Kind != "sonos" || c.Host != "127.0.0.1" {
 		t.Errorf("speakerOf = %+v %v", c, ok)
+	}
+}
+
+// A step past ±9223372036854775807 is refused; leading zeros don't count.
+func TestSignedNumberLimits(t *testing.T) {
+	for in, want := range map[string]int{"9223372036854775807": math.MaxInt, "-9223372036854775807": -math.MaxInt,
+		"0009223372036854775807": math.MaxInt, "1000000000000000000": 1e18} {
+		if got, ok := signedNumber(in); !ok || got != want {
+			t.Errorf("signedNumber(%q) = %d %v", in, got, ok)
+		}
+	}
+	for _, in := range []string{"9223372036854775808", "-9223372036854775808"} {
+		if _, ok := signedNumber(in); ok {
+			t.Errorf("signedNumber(%q) is a number", in)
+		}
 	}
 }

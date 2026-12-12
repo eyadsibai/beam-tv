@@ -253,7 +253,7 @@ func (v speakerVoice) level(s string) (int, bool) {
 
 // signedNumber is a step as sonos.py takes it: digits, with + or - before them or not.
 // It's sent as it is, however large, and the speaker says whether it takes it, as with
-// sonos.py; only a number past what an int holds (19 digits and more), which sonos.py
+// sonos.py; only a number past ±9223372036854775807 (what an int holds), which sonos.py
 // would send too, is refused here, as a usage error.
 func signedNumber(s string) (int, bool) {
 	s = py.Strip(s)
