@@ -1,10 +1,10 @@
-"""The lgtv command's contract, part 2: what goes to the screen and comes back from it. Remote
+"""An LG TV's commands (beam tv), part 2: what goes to the screen and comes back from it. Remote
 keys and the pointer socket, typing (the TV's keyboard, and the letter grids of Plex, Prime
-Video and Shahid), toasts, links, screenshots and peek, `lgtv pipe` (the bar's connection)
-and `lgtv remote`. See test_lg.py for how these run.
+Video and Shahid), toasts, links, screenshots and peek, `beam tv pipe` (the bar's
+connection) and `beam tv remote`. See test_lg.py for how these run.
 
 The simulator can't draw an app's letter grid, so grid typing is covered as far as "the grid
-isn't on the screen"; walking a real grid is left to lggrid's own tests on saved screenshots.
+isn't on the screen"; walking a real grid is left to the Go tests (core/internal/drivers/lg/grid_test.go).
 """
 import ast
 import base64
@@ -29,7 +29,7 @@ from lg_harness import HOME_APP, LIVETV, SCREEN  # noqa: E402
 NO_KEYBOARD = (b"lgtv: warning: the TV's system keyboard isn't open. Apps like Plex, YouTube, Prime Video and "
                b"Shahid draw their own letter grid, which only takes arrow keys; typing reaches the grey webOS "
                b"keyboard (Web Browser, home search, some apps). For Plex, Prime Video and Shahid use: "
-               b"lgtv gridtype <text>; for YouTube: lgtv ytsearch / lgtv youtube.\n")
+               b"beam tv gridtype <text>; for YouTube: beam tv ytsearch / beam tv youtube.\n")
 BLACK = (b"note: the screenshot is black: the TV hides protected video (Netflix, Prime Video, live TV, "
          b"HDMI inputs) from screenshots\n")
 PEEKING = b"watching the TV; close the window or press Ctrl+C to stop\n"
@@ -85,7 +85,7 @@ class Keys(lg.LGTestCase):
         self.assertEqual((s["volume"], s["app"]), (13, HOME_APP))
 
     def test_key_needs_a_key(self):
-        self.fails("key", err=b"lgtv: usage: lgtv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... "
+        self.fails("key", err=b"lgtv: usage: beam tv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... "
                               b"(several allowed)\n")
 
 
@@ -108,7 +108,7 @@ class Typing(lg.LGTestCase):
         self.assertEqual(self.sim.state()["text"], "hi")
 
     def test_type_needs_text(self):
-        self.fails("type", err=b"lgtv: usage: lgtv type [--enter] <text> | --stdin   (with the TV's keyboard open)\n")
+        self.fails("type", err=b"lgtv: usage: beam tv type [--enter] <text> | --stdin   (with the TV's keyboard open)\n")
 
     def test_type_takes_the_text_on_stdin(self):
         # Off the command line, which any program on the computer can read
@@ -117,7 +117,7 @@ class Typing(lg.LGTestCase):
         s = self.sim.state()
         self.assertEqual((s["text"], s["keys"]), ("hello world", ["ENTER"]))
         self.fails("type", "--stdin", err=b"lgtv: nothing came on stdin\n", input=b"")
-        self.fails("type", "--stdin", "more", err=b"lgtv: usage: lgtv type [--enter] <text> | --stdin   "
+        self.fails("type", "--stdin", "more", err=b"lgtv: usage: beam tv type [--enter] <text> | --stdin   "
                                                   b"(with the TV's keyboard open)\n", input=b"x\n")
 
     def test_typed_text_keeps_its_spaces(self):
@@ -144,7 +144,7 @@ class Typing(lg.LGTestCase):
                 self.assertEqual(self.sim.state()["keys"], [])
 
     def test_gridtype_needs_text(self):
-        self.fails("gridtype", err=b"lgtv: usage: lgtv gridtype [--replace] <text>   "
+        self.fails("gridtype", err=b"lgtv: usage: beam tv gridtype [--replace] <text>   "
                                    b"(Plex, Prime Video or Shahid, search open)\n")
 
 
@@ -154,7 +154,7 @@ class Toasts(lg.LGTestCase):
         self.assertEqual(self.sim.state()["toasts"], ["dinner is ready"])
 
     def test_notify_needs_a_message(self):
-        self.fails("notify", err=b"lgtv: usage: lgtv notify <message>\n")
+        self.fails("notify", err=b"lgtv: usage: beam tv notify <message>\n")
 
 
 class Links(lg.LGTestCase):
@@ -172,7 +172,7 @@ class Links(lg.LGTestCase):
         self.assertEqual(self.sim.state()["launches"][0]["params"], {"target": self.URL})
 
     def test_open_needs_one_link(self):
-        usage = b"lgtv: usage: lgtv open <url> | --stdin\n"
+        usage = b"lgtv: usage: beam tv open <url> | --stdin\n"
         self.fails("open", err=usage)
         self.fails("open", "a", "b", err=usage)
         self.fails("open", "--stdin", "a", err=usage, input=b"")
@@ -215,14 +215,14 @@ class Screenshots(lg.LGTestCase):
         self.assertEqual(png_info((self.home.root / "black.png").read_bytes())[2], (0, 0, 0))
 
     def test_shot_saves_png_or_jpg_only(self):
-        self.fails("shot", "tv.gif", err=b"lgtv: lgtv shot saves a .png or a .jpg\n")
+        self.fails("shot", "tv.gif", err=b"lgtv: beam tv shot saves a .png or a .jpg\n")
         self.assertEqual(self.sim.state()["shots"], 0)
 
     def test_peek_needs_mpv(self):
         self.fails("peek", err=b"lgtv: peek needs mpv to show the TV's screen (sudo pacman -S mpv)\n")
 
     def test_peek_bad_interval(self):
-        self.fails("peek", "soon", err=b"lgtv: usage: lgtv peek [seconds between frames]\n")
+        self.fails("peek", "soon", err=b"lgtv: usage: beam tv peek [seconds between frames]\n")
 
     def test_peek_shows_frames_in_mpv(self):
         log = self.home.root / "mpv.log"

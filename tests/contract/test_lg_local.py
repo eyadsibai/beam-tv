@@ -1,4 +1,4 @@
-"""The lgtv command's contract, part 3: the commands that don't hold an SSAP connection.
+"""An LG TV's commands (beam tv), part 3: the commands that don't hold an SSAP connection.
 Help and usage, host, YouTube links and search, cast, and Developer Mode. See test_lg.py for
 how these run.
 
@@ -7,11 +7,10 @@ port 36866, then YouTube's lounge servers). Developer Mode's check and renewal a
 developer.lge.com go to a dead proxy here ("couldn't reach"), or, with LGTV_DEVMODE_URL, to
 the simulator's stand-in for LG's server. `devmode
 fetch` reads the token over ssh from the TV's Developer Mode, which the simulator doesn't
-run, so only its setup errors are pinned.
+run: its setup errors are pinned, and the ssh it runs is a stub that notes its options.
 """
 import json
 import os
-import pathlib
 import re
 import sys
 import unittest
@@ -19,10 +18,12 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lg_harness as lg  # noqa: E402
 
-HELP = (pathlib.Path(__file__).resolve().parent / "lgtv_help.txt").read_bytes()
+# Every command the Python lgtv's help named: beam tv's help names each
+COMMANDS = ("app apps cast close devmode foreground gridtype host input key mute notify on open pair peek pipe "
+            "play remote screen shot status type vol youtube ytsearch").split()
 VIDEO = "dQw4w9WgXcQ"
-NO_TOKEN = (b"lgtv: no Developer Mode token saved; run `lgtv devmode fetch` (after adding the TV in "
-            b"`lgtv devmode gui`) or `lgtv devmode set <token>`\n")
+NO_TOKEN = (b"lgtv: no Developer Mode token saved; run `beam tv devmode fetch` (after adding the TV in "
+            b"`beam tv devmode gui`) or `beam tv devmode set <token>`\n")
 UNREACHABLE_LG = re.compile(rb"lgtv: couldn't reach developer\.lge\.com \(.+\)\n\Z")
 
 
@@ -30,15 +31,11 @@ class Help(lg.LGTestCase):
     def test_help(self):
         for args in ((), ("--help",), ("-h",), ("help",)):
             with self.subTest(args=args):
-                if lg.harness.IMPL != "go":
-                    self.ok(*args, out=HELP)
-                    continue
-                # beam tv's own help, naming every command lgtv's did
                 p = self.lgtv(*args)
                 self.assertEqual((p.returncode, p.stderr), (0, b""))
                 self.assertTrue(p.stdout.startswith(b"beam tv "), p.stdout[:80])
-                for cmd in sorted(set(re.findall(rb"^  lgtv ([a-z]+)", HELP, re.M))):
-                    self.assertIn(b"  beam tv " + cmd, p.stdout, cmd)
+                for cmd in COMMANDS:
+                    self.assertIn(b"  beam tv " + cmd.encode(), p.stdout, cmd)
 
     def test_unknown_command(self):
         self.fails("frob", err=b"lgtv: unknown command 'frob'; " + lg.SEE_HELP + b"\n")
@@ -57,7 +54,7 @@ class YouTube(lg.LGTestCase):
     def test_usage(self):
         for cmd in ("youtube", "yt"):
             with self.subTest(cmd=cmd):
-                usage = b"lgtv: usage: lgtv youtube <url|id> | --stdin\n"
+                usage = b"lgtv: usage: beam tv youtube <url|id> | --stdin\n"
                 self.fails(cmd, err=usage)
                 self.fails(cmd, VIDEO, VIDEO, err=usage)
                 self.fails(cmd, "--stdin", VIDEO, err=usage, input=b"")
@@ -132,7 +129,7 @@ sys.exit(1)
         self.fails("ytsearch", "cats", err=b"lgtv: YouTube search needs yt-dlp\n")
 
     def test_search_usage(self):
-        self.fails("ytsearch", err=b"lgtv: usage: lgtv ytsearch [--on-tv] <query> | --stdin\n")
+        self.fails("ytsearch", err=b"lgtv: usage: beam tv ytsearch [--on-tv] <query> | --stdin\n")
         self.fails("ytsearch", "--stdin", err=b"lgtv: nothing came on stdin\n", input=b"\n")
 
 
@@ -144,7 +141,7 @@ class Cast(lg.LGTestCase):
         self.assertEqual((p.returncode, p.stdout, p.stderr), (3, b"['play', 'a.mp4', 'https://example.com/b.mkv']\n", b""))
 
     def test_cast_usage(self):
-        self.fails("cast", err=b"lgtv: usage: lgtv cast <file|dir|url>...   (see: cast --help)\n")
+        self.fails("cast", err=b"lgtv: usage: beam tv cast <file|dir|url>...   (see: cast --help)\n")
 
     def test_cast_missing(self):
         self.fails("cast", "a.mp4", err=b"lgtv: can't run cast, Beam's player (No such file or directory); "
@@ -204,12 +201,12 @@ class DevMode(lg.LGTestCase):
         for tok in ("short", "has space in it", "semi;colon;s"):
             with self.subTest(tok=tok):
                 self.fails("devmode", "set", tok, err=b"lgtv: that doesn't look like an LG Developer Mode sessionToken\n")
-        self.fails("devmode", "set", err=b"lgtv: usage: lgtv devmode set <sessionToken>\n")
-        self.fails("devmode", "set", "a" * 10, "b" * 10, err=b"lgtv: usage: lgtv devmode set <sessionToken>\n")
+        self.fails("devmode", "set", err=b"lgtv: usage: beam tv devmode set <sessionToken>\n")
+        self.fails("devmode", "set", "a" * 10, "b" * 10, err=b"lgtv: usage: beam tv devmode set <sessionToken>\n")
         self.assertFalse(self.token_file.exists())
 
     def test_usage(self):
-        self.fails("devmode", "frob", err=b"lgtv: usage: lgtv devmode [renew [--quiet] | status | fetch | set <token> | gui]\n")
+        self.fails("devmode", "frob", err=b"lgtv: usage: beam tv devmode [renew [--quiet] | status | fetch | set <token> | gui]\n")
 
     def test_gui_needs_webos_dev_manager(self):
         self.fails("devmode", "gui", err=b"lgtv: webos-dev-manager isn't installed (run: just switch)\n")
@@ -218,8 +215,8 @@ class DevMode(lg.LGTestCase):
         nova = self.home.root / ".webos" / "ose" / "novacom-devices.json"
         self.addCleanup(lambda: nova.unlink(missing_ok=True))
         self.fails("devmode", "fetch",
-                   err=f"lgtv: no webOS Dev Manager devices in {nova}; add the TV in `lgtv devmode gui` first, "
-                       "or pass the token directly with `lgtv devmode set <token>`\n".encode())
+                   err=f"lgtv: no webOS Dev Manager devices in {nova}; add the TV in `beam tv devmode gui` first, "
+                       "or pass the token directly with `beam tv devmode set <token>`\n".encode())
         nova.parent.mkdir(parents=True, exist_ok=True)
         nova.write_text("[]")
         self.fails("devmode", "fetch", err=f"lgtv: {nova} has no devices\n".encode())
@@ -228,6 +225,31 @@ class DevMode(lg.LGTestCase):
         nova.write_text(json.dumps([{"name": "tv", "host": self.sim.host, "privateKey": {"openSsh": "tv_key"}}]))
         key = self.home.root / ".ssh" / "tv_key"
         self.fails("devmode", "fetch", err=f"lgtv: SSH key {key} not found\n".encode())
+
+    def test_fetch_reads_the_token_over_ssh_that_older_openssh_takes(self):
+        # webOS's Dropbear wants legacy ssh-rsa; OpenSSH 8.x refuses options it doesn't know,
+        # so IgnoreUnknown must name them, and come before them
+        nova = self.home.root / ".webos" / "ose" / "novacom-devices.json"
+        self.addCleanup(lambda: nova.unlink(missing_ok=True))
+        nova.parent.mkdir(parents=True, exist_ok=True)
+        key = self.home.root / "tv_key"
+        key.write_text("KEY")
+        nova.write_text(json.dumps([{"name": "tv", "host": self.sim.host, "privateKey": {"openSsh": str(key)}}]))
+        argv = self.home.root / "ssh-argv"
+        ssh = lg.stub(self.home.bin / "ssh", f"import json, sys\nopen({str(argv)!r}, 'w').write(json.dumps(sys.argv[1:]))\n"
+                                             f"print({self.TOKEN!r})\n")
+        self.addCleanup(ssh.unlink)
+        p = self.lgtv("devmode", "fetch")
+        self.assertEqual(self.token_file.read_text(), self.TOKEN + "\n", p.stderr)
+        self.assertRegex(p.stderr, UNREACHABLE_LG)   # then it renews, at developer.lge.com: a dead proxy here
+        args = json.loads(argv.read_text())
+        opts = [args[i + 1] for i, a in enumerate(args) if a == "-o"]
+        ignore = next(i for i, o in enumerate(opts) if o.startswith("IgnoreUnknown="))
+        for name in ("RequiredRSASize", "PubkeyAcceptedAlgorithms", "PubkeyAcceptedKeyTypes"):
+            self.assertIn(name, opts[ignore].split("=", 1)[1].split(","))
+            self.assertGreater(next(i for i, o in enumerate(opts) if o.startswith(name + "=")), ignore)
+        self.assertIn("PubkeyAcceptedKeyTypes=+ssh-rsa", opts)
+        self.assertEqual(args[-2:], [f"prisoner@{self.sim.host}", "cat /var/luna/preferences/devmode_enabled"])
 
 
 if __name__ == "__main__":

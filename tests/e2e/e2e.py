@@ -313,10 +313,10 @@ class Install:
             core.chmod(0o755)
         for tool in ("cast", "dlna"):
             (self.bin_dir / tool).symlink_to(BIN / tool)
-        # lgtv notes each run, so a test can tell the Go beam did a command itself
+        # A tripwire: the Python lgtv is gone, so anything that still runs one is noted, and fails
         self.lgtv_log = self.root / "lgtv-runs"
         lgtv = self.bin_dir / "lgtv"
-        lgtv.write_text(f'#!/bin/sh\necho "$*" >> "{self.lgtv_log}"\nexec "{BIN / "lgtv"}" "$@"\n')
+        lgtv.write_text(f'#!/bin/sh\necho "$*" >> "{self.lgtv_log}"\necho "lgtv: gone (a test stub)" >&2\nexit 127\n')
         lgtv.chmod(0o755)
         self.tools = self.root / "tools"
         self.tools.mkdir()
@@ -470,7 +470,6 @@ class SimTarget:
     real = False
 
     def __init__(self):
-        lg.python_lgtv()   # the Python lgtv can start (or the tests skip), with what uv needs
         if not shutil.which("jq"):
             lg.skip_or_fail("beam needs jq")
         try:
@@ -650,7 +649,6 @@ class RealTarget:
     def __init__(self):
         if not shutil.which("jq"):
             raise unittest.SkipTest("beam needs jq")
-        lg.python_lgtv()
         self.host = REAL_HOST
         self.second = None
         self.saved = None
@@ -1088,8 +1086,7 @@ def dry_run_real_config():
 
 def prepare():
     """What tests/e2e/run does before it enters its network namespace, where there's no
-    network: uv fetches what lgtv, the LG simulator and soco-cli need."""
-    lg.python_lgtv()
+    network: uv fetches what the LG simulator and soco-cli need."""
     argv = lg.sim_argv()
     p = subprocess.run([*argv, "--help"], capture_output=True, text=True, timeout=300, check=False)
     if p.returncode:

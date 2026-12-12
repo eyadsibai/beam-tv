@@ -3,6 +3,7 @@ Description=Renew LG TVs' Developer Mode sessions (for Moonlight)
 
 [Service]
 Type=oneshot
-# uv (which runs lgtv) is often in ~/.local/bin or ~/.cargo/bin; add yours if it's elsewhere.
+# beam and the tools it runs are often in ~/.local/bin or ~/.cargo/bin; add yours if they're elsewhere.
+# (The unit keeps the name it had when the Python lgtv renewed the session.)
 Environment=PATH=%h/.local/bin:%h/.cargo/bin:/usr/local/bin:/usr/bin
 ExecStart=%h/.local/bin/beam devmode renew --quiet

@@ -93,14 +93,14 @@ class TranslationTest(unittest.TestCase):
         self.assertEqual(qml.count("win.searchOnTv()"), 2)   # Shift+Enter and the button
 
     def test_search_on_the_tv_shows_how_it_went(self):
-        # lgtv's last line tells shown, left and unsure apart; the remote, the Mac app and
-        # beam web match these words in it, so they must stay in lgtv's lines
-        lgtv = (ROOT / ".local" / "bin" / "lgtv").read_text(encoding="utf-8")
-        lines = dict(re.findall(r'(?m)^(YT_SHOWN|YT_LEFT|YT_UNSURE) = "([^"]*)"', lgtv))
-        self.assertIn("wasn't sent again", lines["YT_LEFT"])
-        self.assertIn("didn't say what's on screen", lines["YT_UNSURE"])
+        # beam-core's last line tells shown, left and unsure apart; the remote, the Mac app
+        # and beam web match these words in it, so they must stay in its lines
+        go = (ROOT / "core" / "internal" / "drivers" / "lg" / "youtube.go").read_text(encoding="utf-8")
+        lines = dict(re.findall(r'(?m)^\t(ytShown|ytLeft|ytUnsure) += "([^"]*)"', go))
+        self.assertIn("wasn't sent again", lines["ytLeft"])
+        self.assertIn("didn't say what's on screen", lines["ytUnsure"])
         for word in ("wasn't sent again", "didn't say what's on screen"):
-            self.assertNotIn(word, lines["YT_SHOWN"])
+            self.assertNotIn(word, lines["ytShown"])
         qml = (PLUGIN / "RemoteWindow.qml").read_text(encoding="utf-8")
         mac = (ROOT / "macos" / "Sources" / "Beam" / "RemoteSession.swift").read_text(encoding="utf-8")
         web = (ROOT / ".local" / "share" / "beam" / "web.py").read_text(encoding="utf-8")

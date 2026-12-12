@@ -5,18 +5,12 @@ the bash beam.
 Each test runs the real `beam` (.local/bin/beam, copied into a scratch install with its
 share/beam beside it) in a scratch home against the LG simulator (tests/sim/lgtv_sim.py),
 and checks stdout and stderr byte for byte, the exit code, and what the simulator did.
-The same tests run both ways:
-
-  BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, so it runs the
-                                  Python lgtv for the TV, as before the Go beam
-  BEAM_IMPL=go                    the bash beam with beam-core beside it, which it runs
-                                  for these commands; and the tests check that the Python
-                                  lgtv didn't run, so a Go beam that handed everything back
-                                  can't pass
+They run with BEAM_IMPL=go only: the bash beam has beam-core do an LG TV's part whatever
+it keeps (beam-core tv), so there is nothing to test without it.
 
 The tests that hand back to the bash beam (a TV of another kind, a linked speaker, a
-command Go hasn't got) compare the two ways with each other, so they run only with
-BEAM_IMPL=go. Nothing here reaches past loopback, except the Wake-on-LAN test, which runs
+command Go hasn't got) compare the Go beam's run with the bash beam's (BEAM_NO_CORE=1).
+Nothing here reaches past loopback, except the Wake-on-LAN test, which runs
 only where a broadcast can't wake anything real (see test_lg.py).
 """
 import fcntl
@@ -50,12 +44,12 @@ GO = harness.IMPL == "go"
 
 def unreachable(host):
     return re.compile(rb"lgtv: TV at " + re.escape(host.encode()) + rb" not reachable \(.+\)\. "
-                      rb"Is it on\? Try: lgtv on\n\Z")
+                      rb"Is it on\? Try: beam on\n\Z")
 
 
 class BeamHome(lg.Home):
-    """A scratch home with beam installed in it (beam-core beside it with BEAM_IMPL=go), and
-    an lgtv on its PATH that notes each run, then runs the Python lgtv."""
+    """A scratch home with beam installed in it, beam-core beside it, and a tripwire lgtv on
+    its PATH: the Python lgtv is gone, so anything that still ran one is noted, and fails."""
 
     def __init__(self, host, mac=None):
         super().__init__(host, mac)
@@ -65,17 +59,16 @@ class BeamHome(lg.Home):
         (install / "share" / "beam").symlink_to(harness.SHARE)
         self.beam_path = install / "bin" / "beam"
         shutil.copy2(lg.ROOT / ".local" / "bin" / "beam", self.beam_path)
-        if GO:
-            (install / "bin" / "beam-core").symlink_to(harness.core())
-            # beam doesn't run a beam-core older than itself: this one may be older than the checkout
-            os.utime(self.beam_path, (0, 0))
+        (install / "bin" / "beam-core").symlink_to(harness.core())
+        # beam doesn't run a beam-core older than itself: this one may be older than the checkout
+        os.utime(self.beam_path, (0, 0))
         for tool in TOOLS:
             found = shutil.which(tool)
             if found and not (self.bin / tool).exists():
                 (self.bin / tool).symlink_to(found)
         self.lgtv_log = self.root / "lgtv-runs"
         lgtv = self.bin / "lgtv"
-        lgtv.write_text(f'#!/bin/sh\necho "$*" >> "{self.lgtv_log}"\nexec "{lg.ROOT / ".local" / "bin" / "lgtv"}" "$@"\n')
+        lgtv.write_text(f'#!/bin/sh\necho "$*" >> "{self.lgtv_log}"\necho "lgtv: gone (a test stub)" >&2\nexit 127\n')
         lgtv.chmod(0o755)
         (self.root / "run").chmod(0o700)
 
@@ -85,7 +78,8 @@ class BeamHome(lg.Home):
         self.config.write_text(text + "".join(f'BEAM_TV_{n}="{v}"\n' for n, v in lines))
 
     def beam(self, *args, env=None, impl=None, timeout=90, input=None):
-        """beam <args>; impl "python" runs the bash beam alone (BEAM_NO_CORE=1)."""
+        """beam <args>; impl "python" keeps the command in the bash beam (BEAM_NO_CORE=1),
+        which still has beam-core do the TV's part (beam-core tv)."""
         env = {**self.env, **(env or {})}
         if (impl or harness.IMPL) == "python":
             env["BEAM_NO_CORE"] = "1"
@@ -356,7 +350,7 @@ class Power(BeamTestCase):
     def test_on_without_a_saved_mac(self):
         for args in (("on",), ("tv", "on")):
             with self.subTest(args=args):
-                self.fails(*args, err=b"lgtv: no MAC address saved yet; run any lgtv command once while the TV is on\n")
+                self.fails(*args, err=b"lgtv: no MAC address saved yet; run any beam command once while the TV is on\n")
 
     def test_on_for_a_tv_given_by_lgtv_host(self):
         self.home.tvs(("living", f"lg {self.sim.host} mac={MAC}"))
@@ -454,7 +448,7 @@ class Sound(BeamTestCase):
     def test_a_bad_level(self):
         for arg in ("loud", "-5", "1.5", ""):
             with self.subTest(arg=arg):
-                self.fails("vol", arg, err=b"lgtv: usage: lgtv vol [N|up|down]\n")
+                self.fails("vol", arg, err=b"lgtv: usage: beam tv vol [N|up|down]\n")
         self.assertEqual(self.sim.state()["volume"], 12)
 
     def test_the_tv_off_says_so_before_a_bad_level(self):
@@ -618,7 +612,7 @@ class WhichTV(BeamTestCase):
             with self.subTest(args=args):
                 self.sim2.reset()
                 if args[-1] == "on":
-                    self.fails(*args, err=b"lgtv: no MAC address saved yet; run any lgtv command once while the TV is on\n")
+                    self.fails(*args, err=b"lgtv: no MAC address saved yet; run any beam command once while the TV is on\n")
                     continue
                 self.ok(*args)
                 self.assertEqual(self.vols(), [12, 22])
@@ -922,7 +916,7 @@ class TVCommands(BeamTestCase):
         self.assertEqual(self.sim.state()["power"], "Screen Off")
         self.ok("tv", "screen", "on")
         self.assertEqual(self.sim.state()["power"], "Active")
-        self.fails("tv", "screen", err=b"lgtv: usage: lgtv screen off|on\n")
+        self.fails("tv", "screen", err=b"lgtv: usage: beam tv screen off|on\n")
 
     def test_host_and_foreground(self):
         self.ok("tv", "host", out=f"{self.sim.host}\n".encode())

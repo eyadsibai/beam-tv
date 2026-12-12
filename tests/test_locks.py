@@ -57,7 +57,7 @@ def requirement(req):
 class ScriptLocks(unittest.TestCase):
     def test_the_scripts_are_found(self):
         names = {p.name for p in uv_scripts()}
-        self.assertTrue({"lgtv", "samsungtv", "androidtv", "mpris.py"} <= names, names)
+        self.assertTrue({"samsungtv", "androidtv", "mpris.py"} <= names, names)
 
     def test_each_script_has_a_lock_made_from_its_header(self):
         for script in uv_scripts():
