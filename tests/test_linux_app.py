@@ -86,6 +86,7 @@ class Sandbox:
         run.mkdir(mode=0o700)
         write_exe(self.bin / "beam", FAKE_BEAM)
         write_exe(self.bin / "cast", FAKE_CAST)
+        write_exe(self.bin / "uname", "#!/bin/sh\necho Linux\n")   # the app is Linux's, on a Mac's CI too
         (self.dir / "status.json").write_text(json.dumps(STATUS))
         self.log.touch()
         self.env = {
@@ -338,6 +339,7 @@ class PanelCheckTest(unittest.TestCase):
         self.script = "".join(json.loads(lit) for lit in re.findall(r'"(?:[^"\\]|\\.)*"', block))
         self.tools = self.box.dir / "tools"
         self.tools.mkdir()
+        write_exe(self.tools / "uname", "#!/bin/sh\necho Linux\n")
         self.app = self.box.dir / "app"
         shutil.copytree(APP, self.app, ignore=shutil.ignore_patterns("*.qml", "Beam", "i18n"))
 
@@ -447,6 +449,14 @@ class BeamWindowTest(unittest.TestCase):
                 r = self.beam(*args, BEAM_APP_DIR=str(app))
                 self.assertEqual(r.returncode, 2, r.stderr)
                 self.assertIn("usage: beam", r.stderr)
+        self.assertEqual(self.box.calls(), [])
+
+    def test_on_a_mac_it_points_to_the_mac_app(self):
+        app = self.app(self.box.dir / "app")
+        write_exe(self.box.bin / "uname", "#!/bin/sh\necho Darwin\n")
+        r = self.beam("remote", "--window", BEAM_APP_DIR=str(app))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Mac app", r.stderr)
         self.assertEqual(self.box.calls(), [])
 
     def test_the_help_has_what_the_panel_looks_for(self):
