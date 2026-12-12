@@ -2711,6 +2711,24 @@ class BeamShellTests(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(os.listdir(share), ["mine.txt"])
 
+    def test_install_removes_the_links_of_a_tool_that_is_gone(self):
+        # An install from before lgtv went: its links into the checkout now point nowhere
+        stale = [self.home / ".local" / "bin" / "lgtv",
+                 self.home / ".local" / "share" / "bash-completion" / "completions" / "lgtv"]
+        for link in stale:
+            link.parent.mkdir(parents=True, exist_ok=True)
+            target = MEDIA_ROOT / link.relative_to(self.home)
+            self.assertFalse(target.exists(), target)
+            link.symlink_to(target)
+        mine = self.home / ".local" / "bin" / "mine"
+        mine.symlink_to(self.home / "nowhere")   # not into the checkout: never touched
+        out = self.run_install()
+        self.assertEqual(out.returncode, 0, out.stderr)
+        for link in stale:
+            self.assertFalse(link.is_symlink(), link)
+            self.assertIn(f"removed {link.relative_to(self.home)}", out.stdout)
+        self.assertTrue(mine.is_symlink())
+
     def run_install(self, *args):
         return subprocess.run(["bash", str(MEDIA_ROOT / "install.sh"), *args], capture_output=True,
                               text=True, timeout=120, env=self.env, check=False)

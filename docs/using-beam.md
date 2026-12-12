@@ -218,6 +218,8 @@ Beam used to install `lgtv`, a Python command for LG TVs. It's gone: every LG co
 | `lgtv cast <file>` | `beam cast <file>` |
 | `LGTV_HOST=<ip> lgtv ...` | `LGTV_HOST=<ip> beam tv ...`: `LGTV_HOST` still picks an LG TV by address |
 
+The output is the same but for two things: `beam tv --help` is beam's own list, and the hints in messages name `beam tv` commands (`see: beam tv apps`, ``run `beam tv devmode fetch` ``). `beam doctor` points out a systemd user unit of yours that still runs `lgtv`.
+
 ### Media keys
 
 On Linux, while something plays on the TV (an app like YouTube or Netflix is open) or is being cast, it shows up as a media player named after your TV: play/pause, next and previous on the keyboard, and your desktop's player widget (Omarchy's media widget, for one), control it. When nothing plays on the TV it disappears, so the keys go back to the laptop.

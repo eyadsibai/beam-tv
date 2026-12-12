@@ -309,6 +309,14 @@ class Guard(unittest.TestCase):
         self.assert_stayed_home(p)   # the avahi-resolve stub never ran
         self.assertEqual(p.returncode, 1)
         self.assertEqual(p.stderr, "lgtv: can't find the TV (LGwebOSTV.local); set LGTV_HOST\n")
+        # The incident's own commands: YouTube goes over DIAL, not the session, so it finds
+        # the TV its own way
+        for args in (["youtube", LINK], ["tv", "youtube", LINK]):
+            with self.subTest(args=args):
+                p = self.run_tool([beam, *args], prefix=netns_prefix())
+                self.assert_stayed_home(p)
+                self.assertNotEqual(p.returncode, 0, p.stdout)
+                self.assertIn("can't find the TV (LGwebOSTV.local); set LGTV_HOST", p.stderr)
 
     def test_go_lg_lookup_is_caught_with_the_switch_off(self):
         # The guard's own check for Go, only where nothing can get out: with discovery on, the

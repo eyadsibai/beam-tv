@@ -540,10 +540,31 @@ def check_log(r):
         r.add("log", WARN, f"error at {stamp[11:19]}", rest.replace(" ERROR ", ": ", 1), "beam logs --level ERROR")
 
 
+# A unit's command running lgtv: the Python LG tool Beam no longer has
+_LGTV_COMMAND = re.compile(r"""^\s*Exec\w*\s*=([^#]*[\s/@;"'-])?lgtv(\s|$|["'])""")
+
+
+def check_old_units(r):
+    """systemd user units of the user's own that still run lgtv, which is gone: each fails
+    every time it runs. Said only when there's one."""
+    base = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / "systemd" / "user"
+    for unit in sorted(base.glob("*.service")) if base.is_dir() else ():
+        try:
+            text = unit.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if any(_LGTV_COMMAND.match(line) for line in text.splitlines()):
+            r.add("tools", WARN, f"{unit.name} runs lgtv",
+                  "lgtv is gone: an LG TV's commands are beam tv <command> (and lgtv devmode is beam devmode)",
+                  f"edit {unit} to run beam instead, then: systemctl --user daemon-reload")
+
+
 def doctor():
     r = Report()
     s, tvs, spk = check_config(r)
     check_tools(r)  # Sonos speakers need no tool: Beam speaks their UPnP itself (sonos.py)
+    if is_linux():
+        check_old_units(r)
     answered = probe([(t["host"], p) for t in tvs.values() if t.get("host") for p in tv_ports(t) or ()]
                      + [(sp["host"], speaker_port(sp)) for sp in spk.values() if sp.get("host") and speaker_port(sp)])
     for tv in tvs.values():

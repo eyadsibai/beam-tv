@@ -163,7 +163,7 @@ func picturesDir() string {
 		}
 	}
 	home := py.PathStr(os.Getenv("HOME"))
-	if d == "" || d == home {
+	if d == "" || py.PathStr(d) == home {
 		return filepath.Join(home, "Pictures")
 	}
 	return py.PathStr(d)

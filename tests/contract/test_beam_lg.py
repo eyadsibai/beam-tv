@@ -98,7 +98,7 @@ class BeamTestCase(unittest.TestCase):
     asks for it (two_tvs)."""
 
     two_tvs = False
-    hands_back = False   # runs the Python lgtv with BEAM_IMPL=go too
+    hands_back = False   # what the Go beam hands back to the bash beam
 
     @classmethod
     def setUpClass(cls):
@@ -152,6 +152,12 @@ class BeamTestCase(unittest.TestCase):
         shutil.rmtree(self.home.state, ignore_errors=True)
         shutil.rmtree(self.home.root / "run" / "beam-sleep", ignore_errors=True)
         self.home.lgtv_log.unlink(missing_ok=True)
+        self.addCleanup(self.no_lgtv)
+
+    def no_lgtv(self):
+        # The tripwire, after every test: a run in the background or behind || true, whose
+        # exit status no check saw, still fails it
+        self.assertEqual(self.home.lgtv_runs(), [], "something ran lgtv, which is gone")
 
     def beam(self, *args, **kw):
         return self.home.beam(*args, **kw)

@@ -73,6 +73,21 @@ class DoctorTests(unittest.TestCase):
     def status(self, group, title):
         return self.checks()[(group, title)]["status"]
 
+    def test_a_user_unit_that_still_runs_lgtv(self):
+        self.write()
+        units = self.conf.parent / "systemd" / "user"
+        units.mkdir(parents=True)
+        (units / "lgtv-devmode-renew.service").write_text(
+            "[Service]\nExecStart=%h/.local/bin/beam devmode renew --quiet\n")   # the name alone is fine
+        (units / "tv-off.service").write_text("[Service]\nExecStart=sh -c 'sleep 1; lgtv off'\n")
+        (units / "old.service").write_text("[Service]\nExecStartPre=-/home/u/.local/bin/lgtv on\n")
+        flagged = {t for g, t in self.checks() if t.endswith(" runs lgtv")}
+        self.assertEqual(flagged, {"tv-off.service runs lgtv", "old.service runs lgtv"})
+        c = self.checks()[("tools", "old.service runs lgtv")]
+        self.assertEqual(c["status"], doctor.WARN)
+        self.assertIn("beam tv <command>", c["detail"])
+        self.assertIn("systemctl --user daemon-reload", c["fix"])
+
     def test_all_good(self):
         self.write()
         self.key("living_room.lg-client-key")

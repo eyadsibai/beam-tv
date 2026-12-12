@@ -81,6 +81,7 @@ class SpeakerJourneys:
         if self.real:
             self.addCleanup(self.tv.restore_some)
         self.addCleanup(self.tv.write_config)
+        self.addCleanup(self.inst.assert_no_lgtv)
 
     # -- running beam --
 

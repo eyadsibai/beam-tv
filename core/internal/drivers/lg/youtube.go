@@ -28,10 +28,10 @@ import (
 // port 36866) starts the app and names its screen, and YouTube's lounge service tells that
 // screen what to play.
 
-const (
-	lounge     = "https://www.youtube.com/api/lounge"
-	youtubeApp = "youtube.leanback.v4"
-)
+const youtubeApp = "youtube.leanback.v4"
+
+// lounge is YouTube's lounge service (tests serve their own).
+var lounge = "https://www.youtube.com/api/lounge"
 
 // dialPort is the TV's DIAL port (tests change it).
 var dialPort = 36866
@@ -569,12 +569,14 @@ func streamEvents(q []kv, aid int, timeout time.Duration, each func(loungeEvent)
 // watching?", it queues the video and plays nothing. So say it again until the app itself
 // reports this video playing.
 
-const resend = 10 * time.Second
+// resend is how long a video asked for may take to play before it's asked for again, and
+// playWait how long playVideo tries in all (tests shorten them).
+var resend, playWait = 10 * time.Second, 90 * time.Second
 
 var playingStates = map[string]bool{"1": true, "1081": true} // playing, or an ad before it
 
 func playVideo(host, vid string, start int, say func(string)) error {
-	deadline := time.Now().Add(90 * time.Second)
+	deadline := time.Now().Add(playWait)
 	asked := false
 	slow := func() {
 		if !asked {
@@ -1020,7 +1022,7 @@ func peekForeground(c tvConf, host string, wait time.Duration) string {
 
 // peekTV is the TV's power state (with power) and the app on screen, asked quietly as
 // peekForeground does: "" for each it doesn't say. A power state it said before the wait
-// ran out is kept, as the Python lgtv does.
+// ran out is kept, as the Python lgtv did.
 func peekTV(c tvConf, host string, wait time.Duration, power bool) (string, string) {
 	if !keyRecentlyTaken(c) {
 		return "", ""

@@ -112,6 +112,8 @@ class Journeys:
             self.addCleanup(self.tv.restore_some)
         self.addCleanup(self.tv.write_config)
         self.addCleanup(self.inst.run, "tv", "off", "--cancel", impl="bash")   # a sleep timer a failed test left
+        self.inst.lgtv_log.unlink(missing_ok=True)
+        self.addCleanup(self.inst.assert_no_lgtv)
 
     # -- running beam --
 

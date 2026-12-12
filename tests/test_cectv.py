@@ -95,7 +95,8 @@ class Sandbox:
 
     def full_env(self, **extra):
         env = {k: v for k, v in os.environ.items()
-               if not k.startswith(("BEAM_", "CEC_STUB_", "CECTV_")) and k not in ("PATH", "HOME")}
+               if not k.startswith(("BEAM_", "CEC_STUB_", "CECTV_")) and not k.endswith("_HOST")
+               and k not in ("PATH", "HOME")}   # CAST_HOST and the like would pick a device over the config
         return {**env, **self.env, **extra}
 
     def entries(self):

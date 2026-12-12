@@ -282,8 +282,8 @@ var ErrUnconfirmed = errors.New("sent; the TV hasn't confirmed it yet")
 // and an unmute straight after it could land in the wrong order and leave it muted
 // (#132). So Mute sends it once (a second ask could land after the next command) and
 // reads the state back, each read up to a second, until the TV reports the change or
-// muteConfirm is up; and takes turns with other beam and lgtv processes (lg-<host>.lock,
-// the Python lgtv's too), where the last one asked wins: one that finds a later request
+// muteConfirm is up; and takes turns with other beam processes (lg-<host>.lock), where
+// the last one asked wins: one that finds a later request
 // (lg-<host>.want) when its turn comes leaves the TV to it.
 func (s *session) Mute(ctx context.Context, on bool) error {
 	what := "unmute"

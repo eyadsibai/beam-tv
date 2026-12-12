@@ -238,6 +238,8 @@ The `lgtv` command is gone: every LG command is now `beam tv <command>`, with th
 | `lgtv cast <file>` | `beam cast <file>` |
 | `LGTV_HOST=<ip> lgtv ...` | `LGTV_HOST=<ip> beam tv ...`: `LGTV_HOST` still picks an LG TV by address |
 
+The output is the same but for two things: `beam tv --help` is beam's own list, and the hints in messages name `beam tv` commands (`see: beam tv apps`, ``run `beam tv devmode fetch` ``). `beam doctor` points out a systemd user unit of yours that still runs `lgtv`.
+
 ## First run
 
 Turn the TV on and run `beam setup`. It finds your TVs and speakers in about 3 seconds, pairs the one you pick (accept the prompt on the TV, or type the code an Android TV shows) and names it. Then:

@@ -438,6 +438,14 @@ class Install:
         except FileNotFoundError:
             return []
 
+    def assert_no_lgtv(self):
+        """A test's cleanup: nothing ran an lgtv (the tripwire's), not even in the background
+        or behind || true, where the run's own exit status wouldn't show it."""
+        runs = self.lgtv_runs()
+        self.lgtv_log.unlink(missing_ok=True)
+        if runs:
+            raise AssertionError(f"something ran lgtv, which is gone: {runs}")
+
     def status(self, impl="go"):
         """beam status --json's TV, or fails. Not noted in core_runs(): it's the harness's look
         at the TV (a real TV's state(), and the restore's), not a step of the journey."""

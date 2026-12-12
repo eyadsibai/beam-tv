@@ -51,7 +51,7 @@ func (c tvConf) wake() (string, error) {
 // call goes to LG's servers, so the weekly timer renews it even when the TV is off.
 
 // devmodeURL is LG's server for the session; LGTV_DEVMODE_URL points the calls at a
-// stand-in (the tests' LG simulator), as the Python lgtv does.
+// stand-in (the tests' LG simulator), as the Python lgtv did.
 func devmodeURL() string {
 	if u := os.Getenv("LGTV_DEVMODE_URL"); u != "" {
 		return strings.TrimRight(u, "/")

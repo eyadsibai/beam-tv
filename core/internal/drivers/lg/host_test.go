@@ -67,6 +67,18 @@ func TestFindHostWithNothingSavedOrFound(t *testing.T) {
 func ownConfig(t *testing.T) {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+}
+
+func TestTheSavedHostThatAnswersIsTakenWithoutMDNS(t *testing.T) {
+	asked := network(t, "10.0.0.7", map[string]string{"10.0.0.7": "aa:bb:cc:dd:ee:ff"})
+	knock = func(host string) bool { return host == "10.0.0.2" }
+	if got, err := (tvConf{host: "10.0.0.2", mac: "aa:bb:cc:dd:ee:ff"}).findHost(); err != nil || got != "10.0.0.2" {
+		t.Errorf("findHost = %q, %v", got, err)
+	}
+	if len(*asked) != 0 {
+		t.Errorf("mDNS asked though the saved TV answered: %v", *asked)
+	}
 }
 
 func TestLGTVHostIsTakenAsGivenAndNeverSaved(t *testing.T) {
@@ -79,15 +91,17 @@ func TestLGTVHostIsTakenAsGivenAndNeverSaved(t *testing.T) {
 	if len(*asked) != 0 {
 		t.Errorf("mDNS asked with LGTV_HOST set: %v", *asked)
 	}
-	saved := func() string {
+	saved := func() string { // the config, and the learned file beam saves addresses to
 		var all []string
-		filepath.WalkDir(config.ConfigDir(), func(p string, d fs.DirEntry, err error) error {
-			if err == nil && !d.IsDir() {
-				b, _ := os.ReadFile(p)
-				all = append(all, string(b))
-			}
-			return nil
-		})
+		for _, dir := range []string{config.ConfigDir(), filepath.Dir(config.LearnedFile())} {
+			filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+				if err == nil && !d.IsDir() {
+					b, _ := os.ReadFile(p)
+					all = append(all, string(b))
+				}
+				return nil
+			})
+		}
 		return strings.Join(all, "\n")
 	}
 	remember("10.0.0.9")
