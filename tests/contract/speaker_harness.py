@@ -11,12 +11,11 @@ and Samsung ones do:
   BEAM_IMPL=go                    the bash beam with beam-core beside it. The home's
                                   share/beam/sonos.py and speaker.py are wrappers that note
                                   each run, then run the real one, so a Go beam that hands a
-                                  speaker command back to bash can't pass. Until beam-core
-                                  has the speaker drivers (Go core phase 4, #99:
-                                  SPEAKER_DRIVER below, which part 4 sets) the tests skip,
-                                  saying so (not a failure, even under BEAM_CONTRACT_STRICT:
-                                  there is nothing to test yet), and HandedBack checks every
-                                  command goes back to bash
+                                  speaker command back to bash can't pass. What beam-core
+                                  doesn't do yet (GO_SPEAKERS below, which each part of Go
+                                  core phase 4, #99, adds to) skips, saying so (not a
+                                  failure, even under BEAM_CONTRACT_STRICT: there is nothing
+                                  to test yet), and HandedBack checks it goes back to bash
 
 The simulators (tests/sim/sonos_sim.py, heos_sim.py, musiccast_sim.py) are standard library
 only, on 127.0.0.1 with ports of their own picking, which their first line says. beam finds
@@ -52,11 +51,36 @@ from lg_harness import skip_or_fail, stub  # noqa: E402,F401
 ROOT = lg.ROOT
 SIMS = ROOT / "tests" / "sim"
 GO = harness.IMPL == "go"
-# Whether beam-core has the speaker drivers. An explicit switch, not a probe, so a driver that
-# starts handing commands back fails the tests instead of quietly skipping them: part 4 of
-# #99 sets it to True, and from then on every sonos.py or speaker.py run under BEAM_IMPL=go
-# is a failure.
-SPEAKER_DRIVER = False
+# What of the speakers beam-core does, by part of #99: an explicit switch, not a probe, so a
+# driver that starts handing commands back fails the tests instead of quietly skipping them.
+#   sonos, heos, musiccast  vol, mute and unmute through that kind of speaker (and for a
+#                           Sonos, beam sonos's own commands): parts 2 and 3
+#   status                  beam status [--json] with a speaker: part 4
+#   passthrough             beam sonos <a soco-cli command>: part 4
+#   tool                    beam-core's hidden `speaker` tool, for the bash beam: part 4
+# A test (or class) says what it needs with go_needs(); under BEAM_IMPL=go it skips until
+# all of that is here, and from then on any sonos.py or speaker.py run in it is a failure.
+GO_PARTS = ("sonos", "heos", "musiccast", "status", "passthrough", "tool")
+GO_SPEAKERS = {"sonos"}
+SPEAKER_DRIVER = GO_SPEAKERS >= set(GO_PARTS)   # all of them: nothing is handed back
+
+
+def go_lacks(needs):
+    """Why beam-core can't be tested on what needs names (None when it can)."""
+    missing = [n for n in needs if n not in GO_SPEAKERS]
+    if GO and missing:
+        return (f"beam-core doesn't have this yet ({', '.join(missing)}): it hands it back to the bash beam "
+                "(Go core phase 4, #99; the HandedBack tests check that)")
+    return None
+
+
+def go_needs(*needs):
+    """A test or class that tests these parts (GO_PARTS): skipped under BEAM_IMPL=go until
+    beam-core has them all."""
+    for n in needs:
+        if n not in GO_PARTS:
+            raise ValueError(f"go_needs: no part {n!r}")
+    return unittest.skipIf(go_lacks(needs) is not None, go_lacks(needs) or "")
 DIRECT = lg.DIRECT
 DEAD_PROXY = lg.DEAD_PROXY
 LOOPBACK = "127.0.0.1"
@@ -325,14 +349,17 @@ class SpeakerTestCase(unittest.TestCase):
     `spelling` how ("sonos" or "speaker")."""
 
     hands_back = False   # runs the Python tools with BEAM_IMPL=go too: the hand-back tests
+    needs = None         # the parts of GO_PARTS its tests need (a test may need more: go_needs)
     link = "arc"
     spelling = "sonos"
 
     @classmethod
     def setUpClass(cls):
-        if GO and not cls.hands_back and not SPEAKER_DRIVER:
-            raise unittest.SkipTest("beam-core has no speaker drivers yet: it hands speaker commands back to the "
-                                    "bash beam (Go core phase 4, #99; the HandedBack tests check that)")
+        if not cls.hands_back:
+            if cls.needs is None or any(n not in GO_PARTS for n in cls.needs):
+                raise AssertionError(f"{cls.__name__}: say what it needs of beam-core: needs = (...) from {GO_PARTS}")
+            if go_lacks(cls.needs):
+                raise unittest.SkipTest(go_lacks(cls.needs))
         if GO and cls.hands_back and SPEAKER_DRIVER:
             raise unittest.SkipTest("beam-core has the speaker drivers: nothing is handed back")
         if cls.hands_back and not GO:
@@ -427,16 +454,17 @@ class SpeakerTestCase(unittest.TestCase):
         st = self.tv.state()
         self.assertEqual((self.home.lgtv_runs(), st["volume"], st["muted"]), ([], 12, False))
 
-    def same_both_ways(self, *args, env=None, input=None):
+    def same_both_ways(self, *args, env=None, input=None, by_tool=True):
         """What goes back to the bash beam: the Go beam's run and the bash beam's are the same,
-        and the Go beam's ran a Python speaker tool. (For commands that leave the simulators
-        as they found them, or set them to one value.)"""
+        and the Go beam's ran a Python speaker tool (by_tool; else only the bash beam ran).
+        (For commands that leave the simulators as they found them, or set them to one value.)"""
         if not GO:
             self.skipTest("compares the Go beam with the bash beam (BEAM_IMPL=go)")
         go = self.beam(*args, env=env, input=input)
         what = f"beam {' '.join(map(str, args))}"
-        self.assertTrue(self.home.speaker_runs(), f"{what}: beam-core didn't hand it back to sonos.py or speaker.py "
-                                                  "(has it the drivers? SPEAKER_DRIVER)")
+        if by_tool:
+            self.assertTrue(self.home.speaker_runs(), f"{what}: beam-core didn't hand it back to sonos.py or "
+                                                      "speaker.py (has it the drivers? GO_SPEAKERS)")
         self.assertTrue(self.home.bash_runs(), f"{what}: the bash beam didn't run it")
         py = self.beam(*args, env=env, input=input, impl="python")
         self.assertEqual((go.returncode, go.stdout, go.stderr), (py.returncode, py.stdout, py.stderr),

@@ -149,6 +149,9 @@ func TestParse(t *testing.T) {
 		{[]string{"tv", "ytsearch", "x"}, opNone, nil},
 		{[]string{"ytsearch", "x"}, opNone, nil},
 		{[]string{"next"}, opNone, nil},
+		{[]string{"sonos"}, opSonos, []string{}},
+		{[]string{"sonos", "mute", "on"}, opSonos, []string{"mute", "on"}},
+		{[]string{"tv", "sonos"}, opNone, nil},
 	} {
 		o, rest := parse(c.words)
 		if o != c.op || o != opNone && !slices.Equal(rest, c.rest) {

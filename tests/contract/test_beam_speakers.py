@@ -10,9 +10,10 @@ library's words (a refused connection, a timeout) are pinned by their shape. The
 run both ways (speaker_harness.py says how):
 
   BEAM_IMPL=python (the default)  the bash beam alone, which runs sonos.py and speaker.py
-  BEAM_IMPL=go                    the bash beam with beam-core beside it: skipped until
-                                  beam-core has the speaker drivers (SPEAKER_DRIVER), and
-                                  HandedBack checks that until then it hands them back
+  BEAM_IMPL=go                    the bash beam with beam-core beside it: what beam-core
+                                  doesn't do yet skips (each class's needs, and go_needs on
+                                  a test: speaker_harness.GO_SPEAKERS), and HandedBack checks
+                                  that until then it hands it back
 
 Today's differences between the kinds are pinned as they are (Go core phase 4, #99, keeps
 them byte for byte, and a later PR words them alike): a Sonos's errors say "sonos:" and a
@@ -33,7 +34,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness  # noqa: E402
 import speaker_harness as sh  # noqa: E402
 from lg_harness import LIVETV  # noqa: E402
-from speaker_harness import GO, LOOPBACK, SPEAKER_DRIVER, SpeakerTestCase  # noqa: E402
+from speaker_harness import GO, LOOPBACK, SPEAKER_DRIVER, SpeakerTestCase, go_needs  # noqa: E402
 
 sys.path.insert(0, str(harness.SHARE))
 import tvapps  # noqa: E402
@@ -87,6 +88,7 @@ class Case(SpeakerTestCase):
 
 class SonosVolume(Case):
     """A Sonos linked the old way (sonos=arc, BEAM_SONOS_arc=): beam vol, mute and unmute."""
+    needs = ("sonos",)
 
     def test_vol(self):
         for args in (["vol"], ["volume"]):
@@ -186,6 +188,7 @@ class SonosVolume(Case):
 
 
 class SonosStatus(Case):
+    needs = ("sonos", "status")
     def test_status(self):
         self.ok("status", out=TV_STATUS + b"sonos:   volume 25, PLAYING\n")
 
@@ -235,23 +238,28 @@ class SonosStatus(Case):
 
 class SonosLinkedTheNewWay(Case):
     """speaker=arc on the TV's line, and BEAM_SPEAKER_arc="sonos <address>"."""
-
+    needs = ("sonos",)
     link, spelling = "arc", "speaker"
 
     def speaker_lines(self):
         return super().speaker_lines().replace("BEAM_SONOS_arc=127.0.0.1", 'BEAM_SPEAKER_arc="sonos 127.0.0.1"')
 
-    def test_vol_mute_and_status(self):
+    def test_vol_and_mute(self):
         self.ok("vol", out=b"25\n")
         self.ok("vol", "40")
         self.ok("mute")
         self.assertEqual((self.sonos.state()["volume"], self.sonos.state()["muted"]), (40, True))
+
+    @go_needs("status")
+    def test_status(self):
+        self.sonos.set(volume=40, muted=True)
         self.ok("status", out=TV_STATUS + b"sonos:   volume 40, muted, PLAYING\n")
         self.ok("status", "--json", out=jq(self.status_json(self.speaker("arc", "sonos", 40, True, "PLAYING"))))
 
 
 class SonosCommand(Case):
     """beam sonos: Beam's own volume, relative_volume, mute and playback, and soco-cli for the rest."""
+    needs = ("sonos",)
 
     def test_volume(self):
         self.ok("sonos", "volume", out=b"25\n")
@@ -297,6 +305,7 @@ class SonosCommand(Case):
         self.sonos.set(errors={"GetTransportInfo": 501})
         self.fails("sonos", "playback", err=b"sonos: the speaker refused GetTransportInfo (UPnP error 501)\n")
 
+    @go_needs("passthrough")
     def test_without_soco_cli(self):
         for cmd in ("play", "list_queue"):
             with self.subTest(cmd=cmd):
@@ -327,6 +336,7 @@ class SonosCommand(Case):
 
 class SonosPassthrough(Case):
     """beam sonos <anything else> runs soco-cli's `sonos HOST ...`: here a stub."""
+    needs = ("sonos", "passthrough")
 
     def soco(self, script):
         path = sh.stub(self.home.bin / "sonos", script)
@@ -395,7 +405,7 @@ class SonosPassthrough(Case):
 
 class SonosPicked(Case):
     """-s, --speaker, --sonos, BEAM_SPEAKER and BEAM_SONOS pick the speaker, whatever the TV's link."""
-
+    needs = ("sonos",)
     link = ""
 
     def test_without_a_link_vol_is_the_tvs(self):
@@ -429,11 +439,20 @@ class SonosPicked(Case):
     def test_s_beats_the_link(self):
         self.config(link="den", spelling="speaker")
         self.ok("-s", "arc", "vol", out=b"25\n")
+        self.assertEqual(self.heos.calls(), [])
+
+    @go_needs("heos")
+    def test_without_s_the_link(self):
+        self.config(link="den", spelling="speaker")
         self.ok("vol", out=b"30\n")   # den's
 
     def test_an_address_not_set_up_is_a_sonos(self):
         self.config(link="", speakers="")
         self.ok("-s", "127.0.0.1", "vol", out=b"25\n")
+
+    @go_needs("status")
+    def test_its_status_line_too(self):
+        self.config(link="", speakers="")
         self.ok("-s", "127.0.0.1", "status", out=TV_STATUS + b"sonos:   volume 25, PLAYING\n")
 
     def test_no_such_speaker(self):
@@ -442,6 +461,7 @@ class SonosPicked(Case):
                    err=b"beam: no speaker called 'nosuch' (known: arc, den, study, upstairs)\n")
         self.tv_untouched()
 
+    @go_needs("status")
     def test_a_status_line_for_the_picked_speaker(self):
         self.ok("-s", "arc", "status", out=TV_STATUS + b"sonos:   volume 25, PLAYING\n")
         self.ok("status", out=TV_STATUS)
@@ -449,7 +469,7 @@ class SonosPicked(Case):
 
 class SecondSonos(Case):
     """Two Sonos speakers: arc on 127.0.0.1 and kitchen on an address of its own, the same port."""
-
+    needs = ("sonos",)
     link = "arc"
 
     @classmethod
@@ -478,10 +498,15 @@ class SecondSonos(Case):
         self.ok("-s", "kitchen", "mute")
         self.assertEqual((self.kitchen.state()["volume"], self.kitchen.state()["muted"]), (50, True))
         self.assertEqual(self.sonos.actions(), [])
-        self.ok("-s", "kitchen", "status", out=TV_STATUS + b"sonos:   volume 50, muted, PLAYING\n")
         self.ok("-s", "kitchen", "sonos", "playback", out=b"PLAYING\n")
         self.ok("vol", out=b"25\n")   # the link's
 
+    @go_needs("status")
+    def test_status_says_which(self):
+        self.kitchen.set(volume=50, muted=True)
+        self.ok("-s", "kitchen", "status", out=TV_STATUS + b"sonos:   volume 50, muted, PLAYING\n")
+
+    @go_needs("status")
     def test_json_says_which(self):
         want = self.status_json(self.speaker("kitchen", "sonos", 40, playback="PLAYING"))
         want["speaker"]["host"] = want["sonos"]["host"] = self.kitchen.host
@@ -496,6 +521,7 @@ class OtherTVs(Case):
     """The speaker needs no TV of Go's kind, nor any TV: vol, mute and unmute through a
     speaker linked to a Samsung TV (a stand-in samsungtv, which mustn't run), or picked with
     -s when no TV is set up; beam sonos with no TV."""
+    needs = ("sonos",)
 
     def setUp(self):
         super().setUp()
@@ -506,6 +532,7 @@ class OtherTVs(Case):
                        "sys.exit(1)\n")
         self.addCleanup(path.unlink)
 
+    @go_needs("heos")
     def test_a_samsung_tv(self):
         self.home.write('BEAM_TV=living\nBEAM_TV_living="samsung 127.0.0.9 speaker=den"\n' + self.speaker_lines())
         self.ok("vol", out=b"30\n")
@@ -515,23 +542,40 @@ class OtherTVs(Case):
         self.assertEqual((self.heos.state()["volume"]["-1234"], self.heos.state()["muted"]["-1234"]), (25, True))
         self.ok("unmute")
         self.assertFalse(self.heos.state()["muted"]["-1234"])
-        self.home.write('BEAM_TV=living\nBEAM_TV_living="samsung 127.0.0.9 sonos=arc"\n' + self.speaker_lines())
-        self.ok("vol", "40")
-        self.ok("sonos", "volume", out=b"40\n")
         self.assertEqual(self.home.runs(self.samsung_log), [])
         self.tv_untouched()
 
+    def test_a_samsung_tv_and_a_sonos(self):
+        self.home.write('BEAM_TV=living\nBEAM_TV_living="samsung 127.0.0.9 sonos=arc"\n' + self.speaker_lines())
+        self.ok("vol", "40")
+        self.ok("vol", out=b"40\n")
+        self.ok("vol", "up")
+        self.ok("mute")
+        self.assertEqual((self.sonos.state()["volume"], self.sonos.state()["muted"]), (45, True))
+        self.ok("unmute")
+        self.ok("sonos", "volume", out=b"45\n")
+        self.assertFalse(self.sonos.state()["muted"])
+        self.assertEqual(self.home.runs(self.samsung_log), [])
+        self.tv_untouched()
+
+    @go_needs("heos", "musiccast")
     def test_no_tv_set_up(self):
         self.home.write(self.speaker_lines())
         self.ok("-s", "den", "vol", out=b"30\n")
         self.ok("-s", "den", "vol", "20")
         self.ok("-s", "den", "mute")
         self.ok("--speaker", "study", "vol", out=b"50\n")
+        self.assertEqual((self.heos.state()["volume"]["-1234"], self.heos.state()["muted"]["-1234"]), (20, True))
+        self.tv_untouched()
+
+    def test_no_tv_set_up_and_a_sonos(self):
+        self.home.write(self.speaker_lines())
+        self.sonos.set(muted=True)
         self.ok("-s", "arc", "unmute")
         self.ok("-s", "arc", "sonos", "volume", out=b"25\n")
         self.ok("vol", "35", env={"BEAM_SPEAKER": "arc"})
-        self.assertEqual((self.heos.state()["volume"]["-1234"], self.heos.state()["muted"]["-1234"]), (20, True))
-        self.assertEqual(self.sonos.state()["volume"], 35)
+        self.ok("-s", "127.0.0.1", "vol", out=b"35\n")
+        self.assertEqual((self.sonos.state()["volume"], self.sonos.state()["muted"]), (35, False))
         self.tv_untouched()
 
     def test_beam_sonos_with_no_tv(self):
@@ -548,6 +592,7 @@ class OtherTVs(Case):
 # ---------- HEOS ----------
 
 class HeosVolume(Case):
+    needs = ("heos",)
     link, spelling = "den", "speaker"
 
     def test_vol(self):
@@ -675,6 +720,7 @@ class HeosVolume(Case):
 
 
 class HeosStatus(Case):
+    needs = ("heos", "status")
     link, spelling = "den", "speaker"
 
     def test_status(self):
@@ -711,8 +757,10 @@ class HeosStatus(Case):
 
 
 class HeosPicked(Case):
+    needs = ("sonos",)
     link = ""
 
+    @go_needs("heos", "status")
     def test_by_name_and_kind_and_address(self):
         # heos:<address> finds the speaker set up there (and so its port=)
         for args in (["-s", "den"], ["-s", "de"], ["--speaker", "den"], ["-s", "heos:127.0.0.1"]):
@@ -731,7 +779,7 @@ class HeosPicked(Case):
 
 class MusicCastVolume(Case):
     """study: the main zone, volume 80 of 0-161; upstairs: zone2, 30 of 0-60 in steps of 2."""
-
+    needs = ("musiccast",)
     link, spelling = "study", "speaker"
 
     def zone(self, name="main"):
@@ -864,6 +912,7 @@ class MusicCastVolume(Case):
 
 
 class MusicCastStatus(Case):
+    needs = ("musiccast", "status")
     link, spelling = "study", "speaker"
 
     def test_status(self):
@@ -888,6 +937,7 @@ class MusicCastStatus(Case):
 
 
 class MusicCastPicked(Case):
+    needs = ("musiccast", "status")
     link = ""
 
     def test_by_name_and_kind_and_address(self):
@@ -910,7 +960,7 @@ class Tools(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if GO and not SPEAKER_DRIVER:
+        if sh.go_lacks(["tool"]):
             raise unittest.SkipTest("beam-core has no speaker tool yet (Go core phase 4, #99, part 4)")
         if GO:
             raise unittest.SkipTest("TODO(part 4): run `beam-core speaker` here")
@@ -983,29 +1033,49 @@ class Tools(unittest.TestCase):
 # ---------- what goes back to the bash beam ----------
 
 class HandedBack(Case):
-    """Until beam-core has the speaker drivers, every speaker command goes back to the bash
+    """What beam-core doesn't do yet (speaker_harness.GO_SPEAKERS) goes back to the bash
     beam: the same output both ways, and the Python tools ran."""
 
     hands_back = True
 
-    def test_sonos(self):
-        # (not beam sonos: it never goes to beam-core today)
-        for args in (["vol"], ["vol", "30"], ["mute"], ["unmute"], ["status"], ["status", "--json"], ["vol", "abc"]):
+    def handed_back_unless_go(self, part):
+        if part in sh.GO_SPEAKERS:
+            self.skipTest(f"beam-core does {part} with a speaker: the other tests check it")
+
+    def test_sonos_status(self):
+        self.handed_back_unless_go("status")
+        for args in (["status"], ["status", "--json"], ["-s", "arc", "status"]):
             with self.subTest(args=args):
                 self.same_both_ways(*args)
 
-    def test_heos_and_musiccast(self):
+    def test_sonos_passthrough(self):
+        # without soco-cli, the bash beam says what to install; no Python speaker tool runs
+        self.handed_back_unless_go("passthrough")
+        for args in (["sonos", "play"], ["-s", "arc", "sonos", "list_queue", "x"]):
+            with self.subTest(args=args):
+                self.same_both_ways(*args, by_tool=False)
+
+    def test_heos(self):
+        self.handed_back_unless_go("heos")
+        self.config(link="den", spelling="speaker")
+        for args in (["vol"], ["vol", "30"], ["mute"], ["unmute"], ["vol", "abc"], ["-s", "heos:127.0.0.1", "vol"]):
+            with self.subTest(args=args):
+                self.same_both_ways(*args)
+
+    def test_musiccast(self):
+        self.handed_back_unless_go("musiccast")
+        self.config(link="study", spelling="speaker")
+        for args in (["vol"], ["vol", "30"], ["mute"], ["-s", "upstairs", "vol"]):
+            with self.subTest(args=args):
+                self.same_both_ways(*args)
+
+    def test_heos_and_musiccast_status(self):
+        self.handed_back_unless_go("status")
         for link in ("den", "study"):
             self.config(link=link, spelling="speaker")
-            for args in (["vol"], ["vol", "30"], ["mute"], ["status"], ["status", "--json"]):
+            for args in (["status"], ["status", "--json"]):
                 with self.subTest(link=link, args=args):
                     self.same_both_ways(*args)
-
-    def test_picked_with_s(self):
-        self.config(link="")
-        for args in (["-s", "arc", "vol"], ["-s", "den", "vol"], ["-s", "heos:127.0.0.1", "vol"]):
-            with self.subTest(args=args):
-                self.same_both_ways(*args)
 
 
 if __name__ == "__main__":
