@@ -1,0 +1,240 @@
+package samsung
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptrace"
+	"net/url"
+	"os"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
+)
+
+// The TV's REST API: what it is (port 8001, no pairing), and an app's status and launch
+// (port 8002, HTTPS with the TV's self-signed certificate).
+
+// restWait is how long an app's REST request may take, as samsungtv's connection timeout.
+const restWait = 10 * time.Second
+
+// maxBody is the most of a REST answer read: far more than a TV sends.
+const maxBody = 4 << 20
+
+// tlsConfig is the TV's TLS: no certificate check (it's self-signed), the RSA suites older
+// TVs need (ws.TLSConfig), and TLS 1.0 and 1.1 too, which 2016-2018 models may still speak.
+func tlsConfig(host string) *tls.Config {
+	cfg := ws.TLSConfig(host)
+	cfg.MinVersion = tls.VersionTLS10 //nolint:gosec // the TV decides; it's on the local network
+	return cfg
+}
+
+// client is a fresh HTTP client for one request to the TV: never through a proxy (the TV
+// is on the local network), no connection kept for later.
+func client(host string, timeout time.Duration) *http.Client {
+	return &http.Client{Timeout: timeout, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true,
+		TLSClientConfig: tlsConfig(host), DialContext: (&net.Dialer{Timeout: timeout}).DialContext}}
+}
+
+// info is the TV's REST device info: its "device" (empty when there's none), and whether
+// it sent one, a device description.
+type info struct {
+	dev       *py.Object
+	described bool
+}
+
+// deviceInfo asks the TV what it is: false when it doesn't answer with a JSON object in
+// time (a TV that's off, or something else at the address).
+func (d *Driver) deviceInfo(ctx context.Context, host string, wait time.Duration) (info, bool) {
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	u := "http://" + net.JoinHostPort(host, d.infoPort) + "/api/v2/"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return info{}, false
+	}
+	resp, err := client(host, wait).Do(req)
+	if err != nil {
+		return info{}, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return info{}, false
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+	if err != nil {
+		return info{}, false
+	}
+	v, err := py.Load(body)
+	o, isObject := v.(*py.Object)
+	if err != nil || !isObject {
+		return info{}, false
+	}
+	if dev, ok := o.Get("device").(*py.Object); ok {
+		return info{dev: dev, described: true}, true
+	}
+	return info{dev: py.NewObject()}, true
+}
+
+// What samsungtvws said of a REST request that failed: the words samsungtv printed.
+const (
+	restUnreachable = "TV unreachable or feature not supported on this model."
+	restNotJSON     = "Failed to parse response from TV. Maybe feature not supported on this model"
+)
+
+// appRequest is GET (the app's status) or POST (open it) on /api/v2/applications/<id>,
+// and the TV's JSON answer, whatever its HTTP status (a 404 is the TV saying it hasn't the
+// app). Its errors say what samsungtv said: the TV unreachable (no connection, or one
+// lost), a read that timed out, an answer that isn't JSON.
+func (d *Driver) appRequest(ctx context.Context, method, host, id string) (any, error) {
+	ctx, cancel := context.WithTimeout(ctx, restWait)
+	defer cancel()
+	u := url.URL{Scheme: "https", Host: net.JoinHostPort(host, d.tlsPort), Path: "/api/v2/applications/" + id}
+	connected := false
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected = true }})
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), nil)
+	if err != nil {
+		return nil, errors.New(restUnreachable)
+	}
+	resp, err := client(host, restWait).Do(req)
+	var body []byte
+	if err == nil {
+		body, err = io.ReadAll(io.LimitReader(resp.Body, maxBody))
+		resp.Body.Close()
+	}
+	if err != nil {
+		if connected && (ws.IsTimeout(err) || errors.Is(err, context.DeadlineExceeded)) {
+			// requests' ReadTimeout, which samsungtvws let through as it was
+			return nil, fmt.Errorf("HTTPSConnectionPool(host=%s, port=%s): Read timed out. (read timeout=%d)",
+				py.Repr(host), d.tlsPort, int(restWait/time.Second))
+		}
+		return nil, errors.New(restUnreachable)
+	}
+	v, err := py.Load(body)
+	if err != nil {
+		return nil, errors.New(restNotJSON)
+	}
+	return v, nil
+}
+
+// notFound says whether an app request's answer is the TV's 404: {"code": 404, ...} or
+// {"status": 404, ...}.
+func notFound(v any) bool {
+	o, ok := v.(*py.Object)
+	if !ok {
+		return false
+	}
+	for _, k := range []string{"code", "status"} {
+		if n, ok := o.Get(k).(py.Number); ok && n.Float() == 404 {
+			return true
+		}
+	}
+	return false
+}
+
+// installed says whether the TV says it has the app: it answers the app's status with
+// "running" or "visible", or with its id.
+func (d *Driver) installed(ctx context.Context, host, id string) bool {
+	v, err := d.appRequest(ctx, http.MethodGet, host, id)
+	o, ok := v.(*py.Object)
+	if err != nil || !ok {
+		return false
+	}
+	return o.Has("running") || o.Has("visible") || o.Get("id") == id
+}
+
+// ---------- the token and the folder it's in ----------
+
+// tokenFile is the pairing token to use: the TV's own (keys/<tv>.samsung-token), or for a
+// SAMSUNGTV_HOST at another address a file of that address's own, so pairing with it
+// never overwrites the configured TV's. A TV paired through SAMSUNGTV_HOST and set up
+// since keeps that pairing: its token moves (not copies, so a later pairing that removes
+// the token can't find the old one to bring back).
+func (d *Driver) tokenFile() (string, error) {
+	main := d.mainToken()
+	own := func(addr string) string {
+		return filepath.Join(filepath.Dir(main), "override-"+addrSlug(addr)+".token")
+	}
+	if d.elsewhere() {
+		return own(override()), nil
+	}
+	if d.host != "" {
+		if _, err := os.Stat(main); errors.Is(err, os.ErrNotExist) {
+			if data, err := os.ReadFile(own(d.host)); err == nil {
+				if err := config.WritePrivate(main, data); err != nil {
+					return "", fmt.Errorf("can't move the pairing token: %s", osText(err))
+				}
+				os.Remove(own(d.host))
+			}
+		}
+	}
+	return main, nil
+}
+
+// mainToken is the TV's own token file.
+func (d *Driver) mainToken() string {
+	name := d.name
+	if name == "" {
+		name = "samsung"
+	}
+	return filepath.Join(config.KeysDir(), name+".samsung-token")
+}
+
+// addrSlug is an address as part of a file name: anything but letters, digits, dots and
+// dashes made _, no dots at the ends.
+func addrSlug(addr string) string {
+	b := []byte(addr)
+	for i, c := range b {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '-') {
+			b[i] = '_'
+		}
+	}
+	s := string(b)
+	for len(s) > 0 && s[0] == '.' {
+		s = s[1:]
+	}
+	for len(s) > 0 && s[len(s)-1] == '.' {
+		s = s[:len(s)-1]
+	}
+	if s == "" {
+		return "_"
+	}
+	return s
+}
+
+// tighten fixes the modes of the keys folder and the TV's token, as saved by older
+// versions with the default umask: the folder 0700, the token 0600.
+func (d *Driver) tighten() {
+	dir := config.KeysDir()
+	if st, err := os.Stat(dir); err == nil && st.IsDir() && st.Mode().Perm()&0o077 != 0 {
+		os.Chmod(dir, 0o700)
+	}
+	if st, err := os.Stat(d.mainToken()); err == nil && st.Mode().Perm()&0o077 != 0 {
+		os.Chmod(d.mainToken(), 0o600)
+	}
+}
+
+// osText is an OS error as Python prints it ("[Errno 13] Permission denied"), without the
+// path Go's own message would name.
+func osText(err error) string {
+	if s, ok := py.OSError(err); ok {
+		return s
+	}
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		return errno.Error()
+	}
+	var pe *os.PathError
+	if errors.As(err, &pe) {
+		return pe.Err.Error()
+	}
+	return err.Error()
+}

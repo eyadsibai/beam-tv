@@ -40,6 +40,10 @@ func (e HandshakeError) Error() string {
 	return "server rejected WebSocket connection: HTTP " + e.status
 }
 
+// Status is the status line's code and reason, as the server sent them ("503 Service
+// Unavailable").
+func (e HandshakeError) Status() string { return e.status }
+
 // maxMessage is the most a message (or a frame) may be: far more than a TV sends.
 const maxMessage = 256 << 20
 
@@ -65,7 +69,10 @@ func TLSConfig(host string) *tls.Config {
 }
 
 // Dial opens a WebSocket at rawURL (ws:// or wss://), all within ctx.
-func Dial(ctx context.Context, rawURL string) (*Conn, error) {
+func Dial(ctx context.Context, rawURL string) (*Conn, error) { return DialTLS(ctx, rawURL, nil) }
+
+// DialTLS is Dial with wss's TLS settings: cfg, or TLSConfig's when it's nil.
+func DialTLS(ctx context.Context, rawURL string, cfg *tls.Config) (*Conn, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, err
@@ -92,7 +99,10 @@ func Dial(ctx context.Context, rawURL string) (*Conn, error) {
 		return nil, err
 	}
 	if u.Scheme == "wss" {
-		tc := tls.Client(raw, TLSConfig(host))
+		if cfg == nil {
+			cfg = TLSConfig(host)
+		}
+		tc := tls.Client(raw, cfg)
 		if err := tc.HandshakeContext(ctx); err != nil {
 			return fail(err)
 		}

@@ -51,7 +51,10 @@ type Driver interface {
 // Session is a connection to a TV, for one command or many. Every driver has all of it;
 // what its kind of TV can't do at all returns device.Unsupported (ErrUnsupported).
 type Session interface {
-	Status(ctx context.Context) (Status, error) // one shape for every TV
+	// Status is one shape for every TV. A TV that answers but isn't on (Samsung's
+	// standby) returns what it said with an ErrOff: beam prints those lines and nothing
+	// more, as its power line says it already.
+	Status(ctx context.Context) (Status, error)
 	Power(ctx context.Context, on bool) error
 	Volume(ctx context.Context) (Volume, error)
 	SetVolume(ctx context.Context, change VolumeChange) error
@@ -183,6 +186,22 @@ type Recaller interface {
 // sentence to say.
 type AppResolver interface {
 	Resolve(ctx context.Context, words []string) (App, error)
+}
+
+// FallbackApps is a Session whose TV may not list its apps (Apps is ErrUnsupported then)
+// but whose kind has apps Beam knows the IDs of (shared/apps): beam app with no name lists
+// those instead, as samsungtv did. beam apps --all still says the TV can't list its apps,
+// as these are guesses, not what's installed.
+type FallbackApps interface {
+	FallbackApps() []App
+}
+
+// InputMenu is a Session whose TV can't list its inputs (Inputs is ErrUnsupported) but
+// shows its own menu of them (Samsung's source menu): beam input with no argument opens
+// it. (On a TV that can't list its inputs, beam input <n> asks SetInput for HDMI n by
+// number, an Input whose ID is "HDMI_<n>", <n> as typed.)
+type InputMenu interface {
+	InputMenu(ctx context.Context) error
 }
 
 // AppLabeler is a Session that names apps and inputs its own way (HDMI 1, Live TV), not

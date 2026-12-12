@@ -2,6 +2,8 @@ package ws
 
 import (
 	"context"
+	"crypto/tls"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -72,5 +74,26 @@ func TestWebSocketRefusedHandshake(t *testing.T) {
 	_, err := Dial(context.Background(), "ws"+strings.TrimPrefix(srv.URL, "http")+"/")
 	if err == nil || !strings.Contains(err.Error(), "HTTP 503") {
 		t.Fatalf("want a 503, got %v", err)
+	}
+	var he HandshakeError
+	if !errors.As(err, &he) || he.Status() != "503 Service Unavailable" {
+		t.Errorf("status %q, want the server's code and reason", he.Status())
+	}
+}
+
+// DialTLS takes the TLS settings it's given: here a minimum the server's maximum is below.
+func TestDialTLSTakesItsConfig(t *testing.T) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	srv.TLS = &tls.Config{MaxVersion: tls.VersionTLS12}
+	srv.StartTLS()
+	defer srv.Close()
+	url := "wss" + strings.TrimPrefix(srv.URL, "https") + "/"
+	cfg := TLSConfig("127.0.0.1")
+	cfg.MinVersion = tls.VersionTLS13
+	if _, err := DialTLS(context.Background(), url, cfg); err == nil || !strings.Contains(err.Error(), "protocol version") {
+		t.Errorf("TLS 1.3 at least against a 1.2 server: %v", err)
+	}
+	if _, err := DialTLS(context.Background(), url, nil); err == nil || strings.Contains(err.Error(), "protocol version") {
+		t.Errorf("the default settings: %v (want the handshake to pass TLS and fail at HTTP)", err)
 	}
 }

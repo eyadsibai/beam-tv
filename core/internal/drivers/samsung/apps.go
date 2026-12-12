@@ -1,0 +1,166 @@
+package samsung
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+)
+
+// unlistedFor is how long beam app remembers that a TV wouldn't list its apps (many 2020+
+// models won't), so it isn't kept waiting for the list again.
+const unlistedFor = 10 * time.Minute
+
+// unlistedNote is where that's noted: one file per TV, by its address.
+func (s *session) unlistedNote() string {
+	h, _ := s.d.address()
+	return filepath.Join(config.StateDir(), "samsung-unlisted-"+addrSlug(h))
+}
+
+// wontList says whether this TV said lately that it won't list its apps. A note from the
+// future (the clock went back since) has expired: it can't say how old it is.
+func (s *session) wontList() bool {
+	st, err := os.Stat(s.unlistedNote())
+	if err != nil {
+		return false
+	}
+	age := time.Since(st.ModTime())
+	return age >= 0 && age < unlistedFor
+}
+
+// appList is the TV's own list of apps, sorted by name, and whether it gave one. It
+// notes the answer for wontList: a list forgets the note, a TV that didn't give one (but
+// answered) sets it; a connection that failed changes nothing.
+func (s *session) appList(ctx context.Context) ([]device.App, bool) {
+	list, listed, err := s.installedApps(ctx)
+	note := s.unlistedNote()
+	switch {
+	case listed:
+		os.Remove(note)
+	case err == nil:
+		if os.MkdirAll(filepath.Dir(note), 0o700) == nil {
+			if f, err := os.OpenFile(note, os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+				f.Close()
+				now := time.Now()
+				os.Chtimes(note, now, now)
+			}
+		}
+	}
+	if !listed {
+		return nil, false
+	}
+	sort.SliceStable(list, func(i, j int) bool { return py.Lower(list[i].Name) < py.Lower(list[j].Name) })
+	return list, true
+}
+
+// Apps is the TV's own list of apps. A TV that won't give one (or doesn't answer) can't
+// list its apps: what FallbackApps gives is a guess, not what's installed.
+func (s *session) Apps(ctx context.Context) ([]device.App, error) {
+	list, listed := s.appList(ctx)
+	if !listed {
+		return nil, device.Unsupported("list its apps")
+	}
+	return list, nil
+}
+
+// FallbackApps are the apps Beam knows Samsung IDs for, each ID in turn (device.FallbackApps).
+func (s *session) FallbackApps() []device.App {
+	var out []device.App
+	for _, a := range apps.Known("samsung") {
+		for _, id := range a.Samsung {
+			out = append(out, device.App{ID: id, Name: a.Label})
+		}
+	}
+	return out
+}
+
+// Resolve finds the app the words name (device.AppResolver). Beam's own IDs for it first,
+// asked of the TV over REST (quick, and no list to wait for); then the TV's list, unless
+// it said lately it won't give one, matching an exact id or name, then a part of one; else
+// the first of Beam's IDs, or the words as an ID (the TV's 404 then says it hasn't it).
+func (s *session) Resolve(ctx context.Context, words []string) (device.App, error) {
+	q := strings.Join(words, " ")
+	known := apps.Find(q)
+	s.asked = q
+	if known != nil {
+		s.asked = known.Label
+	}
+	h, err := s.d.address()
+	if err != nil {
+		return device.App{}, err
+	}
+	var ids []string
+	if known != nil {
+		for _, id := range known.Samsung {
+			if id == q { // one of its IDs, asked for by itself: that one
+				return device.App{ID: q, Name: known.Label}, nil
+			}
+		}
+		ids = known.Samsung
+	}
+	for _, id := range ids {
+		if s.d.installed(ctx, h, id) {
+			return device.App{ID: id, Name: known.Label}, nil
+		}
+	}
+	if !s.wontList() {
+		if list, listed := s.appList(ctx); listed {
+			if a, ok := listMatch(q, list); ok {
+				return a, nil
+			}
+		}
+	}
+	if len(ids) > 0 {
+		return device.App{ID: ids[0], Name: known.Label}, nil
+	}
+	return device.App{ID: q, Name: q}, nil
+}
+
+// listMatch is the app the TV lists for q: an exact id or name, else the first with q in
+// its name or id (any case).
+func listMatch(q string, list []device.App) (device.App, bool) {
+	low := py.Lower(q)
+	for _, a := range list {
+		if py.Lower(a.ID) == low || py.Lower(a.Name) == low {
+			return a, true
+		}
+	}
+	for _, a := range list {
+		if strings.Contains(py.Lower(a.Name), low) || strings.Contains(py.Lower(a.ID), low) {
+			return a, true
+		}
+	}
+	return device.App{}, false
+}
+
+// Launch opens an app over REST. One the TV hasn't is its 404: "the TV doesn't have
+// <name>". Opening with parameters (a link) isn't in the Go driver yet.
+func (s *session) Launch(ctx context.Context, a device.App, params device.Params) error {
+	if len(params) > 0 {
+		return device.Unsupported("open an app with --params")
+	}
+	h, err := s.d.address()
+	if err != nil {
+		return err
+	}
+	asked := s.asked
+	if asked == "" {
+		asked = a.Name
+	}
+	v, err := s.d.appRequest(ctx, http.MethodPost, h, a.ID)
+	if err != nil {
+		return device.Wrap(device.ErrUnreachable, "couldn't launch "+asked+": "+err.Error(), err)
+	}
+	if notFound(v) {
+		return device.Errorf(device.ErrRefused, "the TV doesn't have "+a.Name)
+	}
+	return nil
+}

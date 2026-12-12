@@ -58,8 +58,15 @@ func label(s device.Session, id string, apps []device.App) string {
 }
 
 // listApps is beam app with no name: the TV's apps by name, as lgtv apps listed them.
-func (c *command) listApps(ctx context.Context, s device.Session, name string) int {
+// With guess, a TV that can't list its apps lists the ones Beam knows IDs for instead
+// (device.FallbackApps), as samsungtv app did.
+func (c *command) listApps(ctx context.Context, s device.Session, name string, guess bool) int {
 	apps, err := s.Apps(ctx)
+	if f, ok := s.(device.FallbackApps); ok && guess && err != nil {
+		if _, cant := unsupported(err); cant {
+			apps, err = f.FallbackApps(), nil
+		}
+	}
 	if err != nil {
 		return c.gone(name, err)
 	}
@@ -94,7 +101,7 @@ func (c *command) appsAll(ctx context.Context, asJSON bool) int {
 	}
 	defer s.Close()
 	if !asJSON {
-		return c.listApps(ctx, s, "apps")
+		return c.listApps(ctx, s, "apps", false)
 	}
 	apps, err := s.Apps(ctx)
 	if err != nil {
@@ -179,7 +186,7 @@ func (c *command) app(ctx context.Context, args []string) int {
 	}
 	defer s.Close()
 	if len(args) == 0 {
-		return c.listApps(ctx, s, "app")
+		return c.listApps(ctx, s, "app", true)
 	}
 	args, params, ok := appParams(args)
 	if !ok {
@@ -307,6 +314,9 @@ func (c *command) input(ctx context.Context, args []string) int {
 	}
 	defer s.Close()
 	inputs, err := s.Inputs(ctx)
+	if _, cant := unsupported(err); cant {
+		return c.inputUnlisted(ctx, s, args, err)
+	}
 	if err != nil {
 		return c.gone("input", err)
 	}
@@ -335,6 +345,29 @@ func (c *command) input(ctx context.Context, args []string) int {
 		}
 	}
 	return c.usage(fmt.Sprintf("no input matching %s; see: %s input", py.Repr(q), c.voice().tool))
+}
+
+// inputUnlisted is beam input on a TV that can't list its inputs (cant says so): with no
+// argument, its own menu of them, if it has one (device.InputMenu); with a number, HDMI
+// that number, quietly, as samsungtv input did; anything else is the usage.
+func (c *command) inputUnlisted(ctx context.Context, s device.Session, args []string, cant error) int {
+	if len(args) == 0 {
+		m, ok := s.(device.InputMenu)
+		if !ok {
+			return c.say(cant)
+		}
+		if err := m.InputMenu(ctx); err != nil {
+			return c.gone("input", err)
+		}
+		return 0
+	}
+	if !py.IsDigits(args[0]) {
+		return c.usage(c.voice().usage("input"))
+	}
+	if err := s.SetInput(ctx, device.Input{ID: "HDMI_" + args[0], Label: "HDMI " + args[0]}); err != nil {
+		return c.gone("input", err)
+	}
+	return 0
 }
 
 // key is beam key <name>...: press remote keys, a moment apart.

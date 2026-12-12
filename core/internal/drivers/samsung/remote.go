@@ -1,0 +1,382 @@
+package samsung
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"regexp"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
+)
+
+// The remote control WebSocket, wss://<tv>:8002/api/v2/channels/samsung.remote.control:
+// keys, and the TV's list of apps. The token goes only over TLS, never port 8001.
+
+// clientName is how Beam introduces itself: the TV's prompt says "Allow Beam?".
+var clientName = base64.StdEncoding.EncodeToString([]byte("Beam"))
+
+// How long things may take (vars, for the tests).
+var (
+	// dialWait is how long the connection itself may take.
+	dialWait = 10 * time.Second
+	// connectWait is how long the TV may take to say the connection's in, with a token it
+	// knows; pairWait without one, while the person walks to the TV to allow it.
+	connectWait = 10 * time.Second
+	pairWait    = 30 * time.Second
+	// appListWait is how long the TV may take to send its app list, among its other events.
+	appListWait = 3 * time.Second
+)
+
+// keyGap is the time between key presses the TV needs to take them all.
+const keyGap = 200 * time.Millisecond
+
+// startupEvents are what a TV may send before it says whether the connection's in.
+var startupEvents = map[string]bool{"ed.edenTV.update": true, "ms.voiceApp.hide": true,
+	"ms.remote.touchEnable": true, "ms.remote.touchDisable": true}
+
+// remoteErr is the remote WebSocket failing: its kind (device.ErrUnreachable, ...) and
+// why, in samsungtvws's words as samsungtv printed them in parentheses. why never holds
+// the token or a reply of the TV's beyond its event's name.
+type remoteErr struct {
+	kind error
+	why  string
+}
+
+func (e *remoteErr) Error() string { return e.why }
+
+func (e *remoteErr) Is(target error) bool { return target == e.kind }
+
+// channel is an open remote WebSocket, read by a goroutine of its own.
+type channel struct {
+	conn *ws.Conn
+	msgs chan string
+	done chan struct{}
+	err  error // why reading stopped, once done is closed
+}
+
+func (c *channel) read() {
+	defer close(c.done)
+	for {
+		m, err := c.conn.Recv()
+		if err != nil {
+			c.err = err
+			return
+		}
+		select {
+		case c.msgs <- m:
+		default: // nobody reads them: drop the oldest
+			select {
+			case <-c.msgs:
+			default:
+			}
+			c.msgs <- m
+		}
+	}
+}
+
+// next is the next message within wait: a remoteErr when none comes (Connection timed
+// out) or the connection ends.
+func (c *channel) next(ctx context.Context, wait time.Duration) (string, error) {
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case m := <-c.msgs:
+		return m, nil
+	case <-c.done:
+		select {
+		case m := <-c.msgs:
+			return m, nil
+		default:
+		}
+		return "", ended(c.err)
+	case <-t.C:
+		return "", &remoteErr{device.ErrNoAnswer, "Connection timed out"}
+	case <-ctx.Done():
+		return "", &remoteErr{device.ErrNoAnswer, "Connection timed out"}
+	}
+}
+
+// ended is the connection ending while a message was awaited, as websocket-client said
+// it: a close frame reads as an empty message, which isn't JSON; a socket that just went
+// as lost.
+func ended(err error) error {
+	var ce ws.CloseError
+	if errors.Is(err, ws.ErrNormalClose) || errors.As(err, &ce) {
+		return &remoteErr{device.ErrRefused, restNotJSON}
+	}
+	return &remoteErr{device.ErrUnreachable, "Connection to remote host was lost."}
+}
+
+// send sends one request.
+func (c *channel) send(v any) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	if err := c.conn.Send(string(data)); err != nil {
+		if errors.Is(err, ws.ErrClosed) {
+			return &remoteErr{device.ErrUnreachable, "socket is already closed."}
+		}
+		return &remoteErr{device.ErrUnreachable, osText(err)}
+	}
+	return nil
+}
+
+// close says goodbye, waits a moment for the TV's close, and hangs up.
+func (c *channel) close() {
+	c.conn.SendClose()
+	select {
+	case <-c.done:
+	case <-time.After(time.Second):
+	}
+	c.conn.Abort()
+}
+
+// open is the session's remote WebSocket, opened (and paired, when it must be) at first
+// use. A failure isn't kept: the next request tries again, as samsungtv connected anew.
+func (s *session) open(ctx context.Context) (*channel, error) {
+	if s.ch != nil {
+		return s.ch, nil
+	}
+	h, err := s.d.address()
+	if err != nil {
+		return nil, err
+	}
+	tokenFile, err := s.d.tokenFile()
+	if err != nil {
+		return nil, &remoteErr{device.ErrCantDo, err.Error()}
+	}
+	token := ""
+	if s.mode != device.PairAgain {
+		token, _ = pair.Load(tokenFile)
+	}
+	if token == "" && s.mode == device.PairNever {
+		return nil, &remoteErr{device.ErrNotPaired, "not paired"}
+	}
+	q := url.Values{"name": {clientName}}
+	if token != "" {
+		q.Set("token", token)
+	}
+	u := "wss://" + net.JoinHostPort(h, s.d.tlsPort) + "/api/v2/channels/samsung.remote.control?" + q.Encode()
+	beamlog.LogSafe("beam-core", "DEBUG", "samsung: connecting to "+h, "")
+	dctx, cancel := context.WithTimeout(ctx, dialWait)
+	conn, err := ws.DialTLS(dctx, u, tlsConfig(h))
+	cancel()
+	if err != nil {
+		return nil, dialErr(err)
+	}
+	c := &channel{conn: conn, msgs: make(chan string, 256), done: make(chan struct{})}
+	go c.read()
+	wait := connectWait
+	if token == "" {
+		wait = pairWait
+	}
+	if err := s.handshake(ctx, c, wait, tokenFile); err != nil {
+		c.conn.Abort()
+		return nil, err
+	}
+	s.ch = c
+	return c, nil
+}
+
+// dialErr is a connection that didn't open, said as websocket-client said it: the OS's
+// error ("[Errno 111] Connection refused"), "timed out", or the handshake's status.
+func dialErr(err error) error {
+	var he ws.HandshakeError
+	switch {
+	case errors.As(err, &he):
+		return &remoteErr{device.ErrUnreachable, "Handshake status " + he.Status()}
+	case errors.Is(err, context.DeadlineExceeded) || ws.IsTimeout(err):
+		if s, ok := py.OSError(err); ok && s != "timed out" { // an errno (ETIMEDOUT) says its own
+			return &remoteErr{device.ErrNoAnswer, s}
+		}
+		return &remoteErr{device.ErrNoAnswer, "timed out"}
+	}
+	return &remoteErr{device.ErrUnreachable, osText(err)}
+}
+
+// handshake reads what the TV says first, past the events it sends on the way: the
+// connection's in (saving the token it issues, if any), or not (refused at the TV, the
+// prompt timed out, or anything else, said as samsungtvws said it).
+func (s *session) handshake(ctx context.Context, c *channel, wait time.Duration, tokenFile string) error {
+	end := time.Now().Add(wait)
+	for {
+		raw, err := c.next(ctx, time.Until(end))
+		if err != nil {
+			return err
+		}
+		v, err := py.Load([]byte(raw))
+		if err != nil {
+			return &remoteErr{device.ErrRefused, restNotJSON}
+		}
+		msg, ok := v.(*py.Object)
+		if !ok {
+			return &remoteErr{device.ErrRefused, fmt.Sprintf("'%s' object has no attribute 'get'", pyType(v))}
+		}
+		event := any("*")
+		if msg.Has("event") {
+			event = msg.Get("event")
+		}
+		if event == nil {
+			continue
+		}
+		if e, _ := event.(string); startupEvents[e] {
+			continue
+		}
+		switch event {
+		case "ms.channel.connect":
+			if data, ok := msg.Get("data").(*py.Object); ok {
+				if t := tokenText(data.Get("token")); t != "" {
+					if err := config.WritePrivate(tokenFile, []byte(t)); err != nil {
+						return &remoteErr{device.ErrCantDo, "can't save the TV's token: " + osText(err)}
+					}
+				}
+			}
+			return nil
+		case "ms.channel.unauthorized", "ms.channel.timeOut":
+			return &remoteErr{device.ErrNotPaired, said(msg)}
+		}
+		return &remoteErr{device.ErrRefused, said(msg)}
+	}
+}
+
+// tokenText is the token a TV issued, as text ("" for none).
+func tokenText(v any) string {
+	switch t := v.(type) {
+	case string:
+		return t
+	case py.Number:
+		return t.String()
+	}
+	return ""
+}
+
+// plainWord is a TV's word Beam may repeat: an event's name, "host".
+var plainWord = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+
+// said is what the TV said instead of letting the connection in, as samsungtvws's error
+// printed it (the message's repr: {'event': 'ms.channel.unauthorized', 'from': 'host'}),
+// but only its event and who sent it, and only when they're plain words: a TV's reply
+// is never repeated whole, so nothing it carries reaches the terminal or the log.
+func said(msg *py.Object) string {
+	o := py.NewObject()
+	for _, k := range []string{"event", "from"} {
+		if v, ok := msg.Get(k).(string); ok && plainWord.MatchString(v) {
+			o.Set(k, v)
+		}
+	}
+	return py.ValueRepr(o)
+}
+
+// pyType is the Python type name of a JSON value.
+func pyType(v any) string {
+	switch v.(type) {
+	case []any:
+		return "list"
+	case string:
+		return "str"
+	case bool:
+		return "bool"
+	case py.Number:
+		if v.(py.Number).IsFloat() {
+			return "float"
+		}
+		return "int"
+	case nil:
+		return "NoneType"
+	}
+	return "object"
+}
+
+// press sends one key, at least keyGap after the one before.
+func (s *session) press(ctx context.Context, code string) error {
+	c, err := s.open(ctx)
+	if err == nil {
+		if wait := keyGap - time.Since(s.lastKey); !s.lastKey.IsZero() && wait > 0 {
+			select {
+			case <-time.After(wait):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		err = c.send(map[string]any{"method": "ms.remote.control", "params": map[string]any{
+			"Cmd": "Click", "DataOfCmd": code, "Option": "false", "TypeOfRemote": "SendRemoteKey"}})
+		s.lastKey = time.Now()
+	}
+	return s.keyErr(err)
+}
+
+// keyErr is a key that didn't go, said as samsungtv said it.
+func (s *session) keyErr(err error) error {
+	var re *remoteErr
+	if !errors.As(err, &re) {
+		return err // nil, or no TV set up (said as it is)
+	}
+	h, _ := s.d.address()
+	return device.Wrap(re.kind, fmt.Sprintf("TV at %s didn't take the key press (%s). Is it on and paired?", h, re.why), err)
+}
+
+// installedApps asks the TV for its list of apps (ed.installedApp.get), waiting up to
+// appListWait for it among the other events it sends. listed is false when it said ms.error,
+// or nothing in time; err is a connection that failed (and listed false).
+func (s *session) installedApps(ctx context.Context) (apps []device.App, listed bool, err error) {
+	c, err := s.open(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := c.send(map[string]any{"method": "ms.channel.emit",
+		"params": map[string]any{"event": "ed.installedApp.get", "to": "host"}}); err != nil {
+		return nil, false, err
+	}
+	end := time.Now().Add(appListWait)
+	for {
+		raw, err := c.next(ctx, time.Until(end))
+		var re *remoteErr
+		if errors.As(err, &re) && re.kind == device.ErrNoAnswer {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		v, err := py.Load([]byte(raw))
+		msg, ok := v.(*py.Object)
+		if err != nil || !ok {
+			continue // not JSON (a binary frame, say), or not an event: not the answer
+		}
+		switch msg.Get("event") {
+		case "ms.error": // this TV doesn't do it
+			return nil, false, nil
+		case "ed.installedApp.get":
+			data, _ := msg.Get("data").(*py.Object)
+			if data == nil {
+				return nil, false, nil
+			}
+			list, ok := data.Get("data").([]any)
+			if !ok {
+				return nil, false, nil
+			}
+			for _, a := range list {
+				o, ok := a.(*py.Object)
+				if !ok || !py.Truthy(o.Get("appId")) {
+					continue
+				}
+				name := ""
+				if py.Truthy(o.Get("name")) {
+					name = py.Str(o.Get("name"))
+				}
+				apps = append(apps, device.App{ID: py.Str(o.Get("appId")), Name: name})
+			}
+			return apps, len(apps) > 0, nil
+		}
+	}
+}

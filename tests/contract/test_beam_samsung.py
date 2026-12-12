@@ -8,9 +8,10 @@ what the simulator saw. See samsung_harness.py for how it runs both ways:
 
   BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which runs samsungtv
   BEAM_IMPL=go                    the bash beam with beam-core beside it; the tests check
-                                  that samsungtv didn't run. beam-core has no samsung driver
-                                  yet, so they skip, and HandedBack checks it hands Samsung
-                                  commands back to the bash beam unchanged
+                                  that samsungtv didn't run for the commands beam-core's
+                                  samsung driver does (samsung_harness.GO_COMMANDS), and that
+                                  it did for the rest, which go back to the bash beam until
+                                  part 4 of #98
 
 Some of what's pinned here is how samsungtv behaves today rather than how it should; those
 tests say so. Messages carrying a library's or the OS's words (`(<why>)`) are pinned by
@@ -513,7 +514,7 @@ class Remote(BeamTestCase):
                      b"\xc2\xb7 q quit\r\n")
         self.assertTrue(out.startswith(help_text), out)
         if GO:
-            self.assertEqual(self.home.samsungtv_runs(), [])
+            self.assertEqual(bool(self.home.samsungtv_runs()), not sam.in_go(["remote"]))
 
 
 def repair(tc):
@@ -706,8 +707,9 @@ class Log(BeamTestCase):
             p = self.beam(*args, env=debug)
             self.assertEqual(p.returncode, 0, (args, p.stderr))
             stderr += p.stderr
-        if GO:   # (runs only once beam-core has the samsung driver) every command was Go's
-            self.assertEqual(self.home.samsungtv_runs(), [], "ran the Python samsungtv")
+        if GO:   # every command beam-core has was Go's; only the others ran samsungtv
+            ran = [r.split()[0] for r in self.home.samsungtv_runs()]
+            self.assertEqual([r for r in ran if sam.in_go([r])], [], "ran the Python samsungtv")
         self.assertEqual(self.home.token().read_text(), self.TOKEN)
         self.sim.set(power="on", forget=True, pairing="deny")
         stderr += self.beam("key", "up", env=debug).stderr
