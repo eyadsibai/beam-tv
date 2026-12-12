@@ -597,7 +597,8 @@ def check_log(r):
 
 
 # A unit's command running lgtv: the Python LG tool Beam no longer has
-_LGTV_COMMAND = re.compile(r"""^\s*Exec\w*\s*=([^#]*[\s/@;"'-])?lgtv(\s|$|["'])""")
+# (after systemd's -@+!: prefixes, the start of the line, white space, a path's / or a quote)
+_LGTV_COMMAND = re.compile(r"""^\s*Exec\w*\s*=\s*[-@+!:]*([^#]*[\s/;"'])?lgtv(\s|$|["';])""")
 
 
 def check_old_units(r):

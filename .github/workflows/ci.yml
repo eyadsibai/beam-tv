@@ -178,7 +178,8 @@ jobs:
         run: go vet ./...
       - name: go test
         working-directory: core
-        run: go test ./...
+        # -race: some tests (the YouTube lounge's lock) catch their bug only with it; ~15 s more
+        run: go test -race ./...
       - name: Cross-compile
         working-directory: core
         run: |

@@ -85,8 +85,10 @@ class DoctorTests(unittest.TestCase):
             "[Service]\nExecStart=%h/.local/bin/beam devmode renew --quiet\n")   # the name alone is fine
         (units / "tv-off.service").write_text("[Service]\nExecStart=sh -c 'sleep 1; lgtv off'\n")
         (units / "old.service").write_text("[Service]\nExecStartPre=-/home/u/.local/bin/lgtv on\n")
+        (units / "other.service").write_text("[Service]\nExecStart=/opt/bin/run-lgtv on\nExecStop=my_lgtv off\n")
+        (units / "bare.service").write_text("[Service]\nExecStart=-lgtv off\n")
         flagged = {t for g, t in self.checks() if t.endswith(" runs lgtv")}
-        self.assertEqual(flagged, {"tv-off.service runs lgtv", "old.service runs lgtv"})
+        self.assertEqual(flagged, {"tv-off.service runs lgtv", "old.service runs lgtv", "bare.service runs lgtv"})
         c = self.checks()[("tools", "old.service runs lgtv")]
         self.assertEqual(c["status"], doctor.WARN)
         self.assertIn("beam tv <command>", c["detail"])
