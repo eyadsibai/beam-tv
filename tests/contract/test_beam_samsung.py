@@ -22,6 +22,7 @@ import os
 import pty
 import re
 import select
+import shutil
 import subprocess
 import sys
 import termios
@@ -316,48 +317,80 @@ class Apps(BeamTestCase):
         return [launch["appId"] for launch in self.sim.state()["launches"]]
 
     def test_apps_listed(self):
-        # A real TV sends ed.edenTV.update after connecting, before the list: it's skipped
-        for changes in ({}, NO_EDEN):
+        # A real TV sends ed.edenTV.update after connecting, before the list, and may send other
+        # frames, not all JSON: they're skipped
+        for changes in ({}, NO_EDEN, {"noise": True}):
             with self.subTest(changes=changes):
+                self.sim.reset()
                 self.sim.set(**changes)
                 self.ok("app", out=table(LISTED))
                 self.ok("apps", "--all", out=table(LISTED))
                 self.ok("apps", "--all", "--json", out=jq([{"id": i, "title": n} for i, n in LISTED]))
 
     def test_apps_not_listed(self):
-        # The TV doesn't answer: after about 3 s, the IDs Beam knows, which apps --all refuses
-        self.sim.set(**UNLISTED)
-        self.ok("app", out=table(KNOWN))
-        for args in (("apps", "--all"), ("apps", "--all", "--json")):
-            self.fails(*args, code=2, err=b"beam: the living (samsung) can't list its apps\n")
-
-    def test_an_app_the_tv_lists(self):
-        for word, app_id, name in (("netflix", "3201907018807", "Netflix"), ("prime", "3201910019365", "Prime Video"),
-                                   ("net", "org.tizen.browser", "Internet"), ("Plex", "3201512006963", "Plex")):
-            with self.subTest(word=word):
+        # No answer (after about 3 s) or ms.error (at once): the IDs Beam knows, which
+        # apps --all refuses
+        for changes in (UNLISTED, {"list_apps": "error"}):
+            with self.subTest(changes=changes):
                 self.sim.reset()
-                # (an exact id or name first, then a part of one, in the TV's order: "net" is
-                # in Internet's name, which the TV lists first)
-                self.ok("app", word, out=f"launched {name}\n".encode())
-                self.assertEqual(self.sim.state()["launches"], [{"appId": app_id, "via": "rest"}])
-                self.assertEqual(self.sim.state()["app_probes"], [])   # listed: no need to ask
+                self.sim.set(**changes)
+                self.ok("app", out=table(KNOWN))
+                for args in (("apps", "--all"), ("apps", "--all", "--json")):
+                    self.fails(*args, code=2, err=b"beam: the living (samsung) can't list its apps\n")
 
-    def test_a_known_app_tries_its_ids(self):
-        # Not listed: Beam's IDs for it, each asked for in turn, the first the TV has launched
-        self.sim.set(**UNLISTED)
-        self.ok("app", "netflix", out=b"launched Netflix\n")
-        self.assertEqual(self.sim.state()["app_probes"], ["3201907018807"])
-        self.assertEqual(self.launches(), ["3201907018807"])
-
-    def test_a_known_app_the_tv_hasnt(self):
-        # None of its IDs found: the first is asked for, and the TV's 404 says it hasn't it
+    def test_a_known_app_is_asked_for_by_its_ids(self):
+        # Beam's IDs for it, each asked for over REST in turn, and the first the TV has
+        # launched: no app list asked for, so a TV that won't list its apps doesn't slow it
         for changes in ({}, UNLISTED):
             with self.subTest(changes=changes):
                 self.sim.reset()
                 self.sim.set(**changes)
+                start = time.monotonic()
+                self.ok("app", "netflix", out=b"launched Netflix\n")
+                self.assertLess(time.monotonic() - start, 2.5)
+                st = self.sim.state()
+                self.assertEqual((st["app_probes"], st["app_list_asks"]), (["3201907018807"], 0))
+                self.assertEqual(self.launches(), ["3201907018807"])
+
+    def test_an_app_beam_doesnt_know_is_found_in_the_tvs_list(self):
+        # (an exact id or name first, then a part of one, in the TV's order: "net" is in
+        # Internet's name, which the TV lists first)
+        for word, app_id, name in (("net", "org.tizen.browser", "Internet"), ("INTER", "org.tizen.browser", "Internet"),
+                                   ("tizen.br", "org.tizen.browser", "Internet")):
+            with self.subTest(word=word):
+                self.sim.reset()
+                self.ok("app", word, out=f"launched {name}\n".encode())
+                self.assertEqual(self.sim.state()["launches"], [{"appId": app_id, "via": "rest"}])
+
+    def test_a_known_app_the_tv_hasnt(self):
+        # None of its IDs there, nor in the TV's list: the first is asked for, and the TV's
+        # 404 says it hasn't it
+        for changes in ({}, UNLISTED, {"list_apps": "error"}):
+            with self.subTest(changes=changes):
+                self.sim.reset()
+                self.sim.set(**changes)
+                shutil.rmtree(self.home.state, ignore_errors=True)
                 self.fails("app", "disney", err=b"samsungtv: the TV doesn't have Disney+\n")
                 self.assertEqual(self.sim.state()["app_probes"], ["3202204027038", "3202009021709", "3201901017640"])
-                self.assertEqual(self.launches(), [])
+                self.assertEqual((self.launches(), self.sim.state()["app_list_asks"]), ([], 1))
+
+    def test_a_tv_that_wont_list_is_asked_once(self):
+        # It said it won't list its apps: the next app it hasn't isn't kept waiting for a list
+        self.sim.set(**UNLISTED)
+        self.fails("app", "disney", err=b"samsungtv: the TV doesn't have Disney+\n")
+        start = time.monotonic()
+        self.fails("app", "hulu", err=b"samsungtv: the TV doesn't have Hulu\n")
+        self.assertLess(time.monotonic() - start, 2.5)
+        self.assertEqual(self.sim.state()["app_list_asks"], 1)
+        # A TV that answers forgets it (beam apps --all always asks)
+        self.sim.set(list_apps=True)
+        self.ok("apps", "--all", out=table(LISTED))
+        self.fails("app", "disney", err=b"samsungtv: the TV doesn't have Disney+\n")
+        self.assertEqual(self.sim.state()["app_list_asks"], 3)
+
+    def test_an_app_with_no_name(self):
+        self.sim.set(apps=[["com.example.noname", None, 2], ["3201907018807", "Netflix", 2]])
+        self.ok("apps", "--all", out=table([("com.example.noname", ""), ("3201907018807", "Netflix")]))
 
     def test_one_id_of_a_known_app(self):
         self.fails("app", "3201512006785", err=b"samsungtv: the TV doesn't have Prime Video\n")
@@ -580,6 +613,29 @@ class Pairing(BeamTestCase):
         self.assertEqual((self.home.config.read_text(), self.home.token().read_text()), before)
         self.assertEqual(self.sim.state()["prompts"], 0)
 
+    def test_pair_with_an_address_changes_nothing_when_it_fails(self):
+        # The TV is added only once it has paired: in standby, with a reply that isn't a device
+        # description, or refused at the TV, the config and tokens stay as they were
+        self.home.tv(NOWHERE)
+        before = (self.home.config.read_text(), sorted(p.name for p in self.home.keys_dir.iterdir()))
+        not_on = f"samsungtv: {self.sim.host} doesn't look like a Samsung TV that's on\n".encode()
+        for changes, out, err in (({"power": "standby"}, b"", not_on), ({"garbled": "no_device"}, b"", not_on),
+                                  ({"pairing": "deny"}, PROMPT, b"samsungtv: pairing failed: {'event': "
+                                                                b"'ms.channel.unauthorized', 'from': 'host'}\n")):
+            with self.subTest(changes=changes):
+                self.sim.reset()
+                self.sim.set(forget=True, **changes)
+                self.fails("tv", "pair", self.sim.host, out=out, err=err)
+                self.assertEqual((self.home.config.read_text(),
+                                  sorted(p.name for p in self.home.keys_dir.iterdir())), before)
+
+    def test_pair_with_an_address_and_samsungtv_host_is_refused(self):
+        before = self.home.config.read_text()
+        self.fails("tv", "pair", self.sim.host, env={"SAMSUNGTV_HOST": self.sim.host},
+                   err=b"samsungtv: SAMSUNGTV_HOST and an address to pair both name a TV; unset SAMSUNGTV_HOST, "
+                       b"or run samsungtv pair without an address\n")
+        self.assertEqual((self.home.config.read_text(), self.sim.state()["prompts"]), (before, 0))
+
     def test_samsungtv_host_has_its_own_token(self):
         self.home.tv(NOWHERE)
         before = (self.home.config.read_text(), self.home.token().read_text())
@@ -642,6 +698,8 @@ class Log(BeamTestCase):
             p = self.beam(*args, env=debug)
             self.assertEqual(p.returncode, 0, (args, p.stderr))
             stderr += p.stderr
+        if GO:   # (runs only once beam-core has the samsung driver) every command was Go's
+            self.assertEqual(self.home.samsungtv_runs(), [], "ran the Python samsungtv")
         self.assertEqual(self.home.token().read_text(), self.TOKEN)
         self.sim.set(power="on", forget=True, pairing="deny")
         stderr += self.beam("key", "up", env=debug).stderr

@@ -99,14 +99,40 @@ class MatchingTests(unittest.TestCase):
         self.assertEqual(m("com.webos.app.livetv", LG_APPS)[0], "com.webos.app.livetv")
         self.assertIsNone(m("Prime Video", LG_APPS, ("amazon",)))
 
-    def test_samsung_tries_each_known_id_when_the_tv_wont_list(self):
-        ids, name = samsungtv.app_ids("netflix", [], False)
-        self.assertEqual((ids, name), (["3201907018807", "11101200001"], "Netflix"))
-        self.assertEqual(samsungtv.app_ids("Prime", [], False)[0][0], "3201910019365")
-        self.assertEqual(samsungtv.app_ids("3201234567890", [], False), (["3201234567890"], "3201234567890"))
+    @staticmethod
+    def samsung_tv(has=()):
+        """A samsungtvws stand-in whose REST status says it has the apps in `has`."""
+        tv = mock.Mock()
+        tv.rest_app_status.side_effect = lambda aid: ({"id": aid, "running": False, "visible": False}
+                                                      if aid in has else {"code": 404})
+        return tv
+
+    def resolve(self, q, tv, listed=None, wont_list=False):
+        """samsungtv.resolve_app, with the TV's app list (None: it won't list them)."""
+        known = [(i, n) for n, ids in samsungtv.KNOWN_APPS.items() for i in ids]
+        lst = mock.Mock(return_value=(listed, True) if listed is not None else (known, False))
+        with mock.patch.object(samsungtv, "app_list", lst), \
+                mock.patch.object(samsungtv, "wont_list", return_value=wont_list):
+            return samsungtv.resolve_app(tv, q), lst.called
+
+    def test_samsung_tries_each_known_id_before_any_list(self):
+        tv = self.samsung_tv(has={"11101200001"})
+        self.assertEqual(self.resolve("netflix", tv), (("11101200001", "Netflix"), False))
+        self.assertEqual([c.args[0] for c in tv.rest_app_status.call_args_list], ["3201907018807", "11101200001"])
+        self.assertEqual(self.resolve("Prime", self.samsung_tv(has={"3201910019365"}))[0][0], "3201910019365")
+
+    def test_samsung_launches_the_first_known_id_when_none_is_there(self):
+        # (the TV's 404 for it then says it hasn't the app)
+        self.assertEqual(self.resolve("netflix", self.samsung_tv()), (("3201907018807", "Netflix"), True))
+        self.assertEqual(self.resolve("netflix", self.samsung_tv(), wont_list=True), (("3201907018807", "Netflix"), False))
 
     def test_samsung_keeps_an_id_asked_for_by_itself(self):
-        self.assertEqual(samsungtv.app_ids("11101200001", [], False), (["11101200001"], "Netflix"))
+        tv = self.samsung_tv()
+        self.assertEqual(self.resolve("11101200001", tv), (("11101200001", "Netflix"), False))
+        tv.rest_app_status.assert_not_called()
+
+    def test_samsung_raw_ids(self):
+        self.assertEqual(self.resolve("3201234567890", self.samsung_tv())[0], ("3201234567890", "3201234567890"))
 
     def test_a_known_app_isnt_swapped_for_another_one(self):
         m = tvapps.match_installed
@@ -120,18 +146,17 @@ class MatchingTests(unittest.TestCase):
         self.assertEqual(tvapps.match_installed("شاهد", apps)[0], "b")
         self.assertIsNone(tvapps.match_installed("!!", apps))
 
-    def test_samsung_prefers_what_the_tv_lists(self):
-        listed = [("3201907018807", "Netflix"), ("9999", "Shahid")]
-        self.assertEqual(samsungtv.app_ids("shahid", listed, True), (["9999"], "Shahid"))
-        self.assertEqual(samsungtv.app_ids("netflix", listed, True), (["3201907018807"], "Netflix"))
+    def test_samsung_finds_in_the_tvs_list_what_its_ids_dont(self):
+        listed = [("3201907018807", "Netflix"), ("9999", "Shahid"), ("org.tizen.browser", "Internet")]
+        self.assertEqual(self.resolve("shahid", self.samsung_tv(), listed), (("9999", "Shahid"), True))
+        self.assertEqual(self.resolve("inter", self.samsung_tv(), listed), (("org.tizen.browser", "Internet"), True))
 
-    def test_samsung_picks_the_id_the_tv_has(self):
-        tv = mock.Mock()
-        tv.rest_app_status.side_effect = lambda aid: ({"id": aid, "running": False, "visible": False}
-                                                      if aid == "11101200001" else {"code": 404})
-        self.assertEqual(samsungtv.first_installed(tv, ["3201907018807", "11101200001"]), "11101200001")
+    def test_samsung_asks_the_tv_whether_it_has_an_app(self):
+        tv = self.samsung_tv(has={"a"})
+        self.assertTrue(samsungtv.installed(tv, "a"))
+        self.assertFalse(samsungtv.installed(tv, "b"))
         tv.rest_app_status.side_effect = Exception("no")
-        self.assertEqual(samsungtv.first_installed(tv, ["a", "b"]), "a")
+        self.assertFalse(samsungtv.installed(tv, "a"))
 
     def test_android_names_packages_and_other_names(self):
         self.assertEqual(androidtv.find_app("Netflix"), "com.netflix.ninja")
