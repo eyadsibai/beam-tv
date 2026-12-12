@@ -173,7 +173,7 @@ func (c *command) tvApps(ctx context.Context, args []string) int {
 	}
 	defer s.Close()
 	if !slices.Equal(args, []string{"--json"}) {
-		return c.listApps(ctx, s, "apps")
+		return c.listApps(ctx, s, "apps", false)
 	}
 	apps, err := s.Apps(ctx)
 	if err != nil {
