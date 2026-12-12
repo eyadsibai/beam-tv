@@ -1,0 +1,380 @@
+package cec
+
+import (
+	"bufio"
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
+)
+
+// bus is the HDMI-CEC bus as the driver uses it, held open for a command's steps (a key
+// pressed, then released) and let go by close. cecClient is libcec's cec-client; a kernel
+// one (/dev/cecN's ioctls) could be another, without the driver changing (design #102, Q1).
+// Each audio answer's ok is false when no audio system reports a level.
+type bus interface {
+	power(tv int) (string, error) // on, standby, turning on, turning off or unknown
+	name(tv int) (string, error)  // the TV's OSD name, "" when it doesn't say
+	audio() (audio, bool, error)  // the audio system's level
+	volStep(up bool) (audio, bool, error)
+	muteToggle() (audio, bool, error) // the audio system's mute, toggled
+	tx(frame string) error            // a raw frame: "40:44:01"
+	self() (int, error)               // our logical address, which libcec picked
+	on(tv int) error
+	standby(tv int) error
+	close()
+}
+
+// errBusy is cectv's Busy: another command (the bar's status, the remote) has the adapter.
+var errBusy = device.Errorf(device.ErrBusy, "the adapter is busy (another Beam command is using it); try again")
+
+// lock is the adapter's lock, $XDG_RUNTIME_DIR/cectv/adapter.lock, the very one cectv
+// takes: one cec-client at a time on this computer, Python's or Go's, as two can't share
+// an adapter. It waits w.lock for another to let it go.
+func lock(w waits) (unlock func(), err error) {
+	dir, err := runtime.Dir("cectv")
+	if err != nil {
+		return nil, device.Wrap(device.ErrCantDo, err.Error(), err)
+	}
+	unlock, err = runtime.Lock(filepath.Join(dir, "adapter.lock"), w.lock.dur())
+	if errors.Is(err, runtime.ErrBusy) {
+		return nil, errBusy
+	}
+	if err != nil {
+		return nil, device.Wrap(device.ErrCantDo, osError(err), err)
+	}
+	return unlock, nil
+}
+
+// osError is how Python says an OSError ("[Errno 13] Permission denied: '...'").
+func osError(err error) string {
+	if s, ok := py.OSError(err); ok {
+		return s
+	}
+	return err.Error()
+}
+
+// argv is cec-client as a playback device called Beam, logging only errors (-d 1), with
+// -s (one command, then it exits) first when single: it silences what the options after
+// it would print. The adapter goes last, unless it's auto.
+func (d *Driver) argv(single bool) ([]string, error) {
+	path, err := exec.LookPath("cec-client")
+	if err != nil {
+		return nil, device.Errorf(device.ErrCantDo, "cec-client isn't installed. It comes with libcec: sudo pacman -S "+
+			"libcec (Arch), sudo apt install cec-utils (Debian, Ubuntu), sudo dnf install libcec (Fedora)")
+	}
+	argv := []string{path}
+	if single {
+		argv = append(argv, "-s")
+	}
+	argv = append(argv, "-d", "1", "-t", "p", "-o", "Beam")
+	a, err := d.adapter()
+	if err != nil {
+		return nil, err
+	}
+	if a != "auto" {
+		argv = append(argv, a)
+	}
+	return argv, nil
+}
+
+// openFailure is why cec-client couldn't open the adapter, said for people; nil when
+// none of lines says it couldn't.
+func (d *Driver) openFailure(lines []string) error {
+	failed := false
+	for _, l := range lines {
+		failed = failed || openFailed.MatchString(l)
+	}
+	if !failed {
+		return nil
+	}
+	where := "no HDMI-CEC adapter found"
+	if a, _ := d.adapter(); a != "auto" {
+		where = "couldn't open the adapter " + a
+	}
+	return device.Errorf(device.ErrUnreachable, where+". Is it plugged in, and can you use it? (your user needs to be "+
+		"in the group that owns /dev/cec* or the USB adapter, often video, uucp or dialout); is another program "+
+		"(Kodi, say) using it? See: cectv find")
+}
+
+// runOnce runs one command through `cec-client -s`, which opens the adapter, runs it and
+// exits, holding the adapter's lock meanwhile: the lines it printed, without its log
+// lines. It waits w.open plus wait.
+func (d *Driver) runOnce(command string, wait secs) ([]string, error) {
+	if err := d.linux(); err != nil {
+		return nil, err
+	}
+	w := d.waits
+	unlock, err := lock(w)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	argv, err := d.argv(true)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Stdin = strings.NewReader(command + "\n")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.WaitDelay = time.Second // a stray child holding its output doesn't hold us
+	if err := cmd.Start(); err != nil {
+		return nil, device.Wrap(device.ErrCantDo, osError(err), err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	limit := w.open.plus(wait)
+	timer := time.NewTimer(limit.dur())
+	defer timer.Stop()
+	select {
+	case err = <-done:
+	case <-timer.C:
+		cmd.Process.Kill()
+		<-done
+		verb, _, _ := strings.Cut(strings.TrimLeft(command, " "), " ")
+		return nil, device.Errorf(device.ErrNoAnswer, fmt.Sprintf("cec-client didn't finish %s within %ss", py.Repr(verb), limit))
+	}
+	lines := py.SplitLines(universal(stdout.String()))
+	if why := d.openFailure(lines); why != nil {
+		return nil, why
+	}
+	if err != nil {
+		last := py.Strip(universal(stderr.String()))
+		if len(lines) > 0 {
+			last = lines[len(lines)-1]
+		}
+		return nil, device.Wrap(device.ErrNoAnswer, "cec-client failed ("+or(last, "?")+")", err)
+	}
+	var out []string
+	for _, l := range lines {
+		if !strings.HasPrefix(l, "opening a connection") && !strings.HasPrefix(l, "ERROR:") && !strings.HasPrefix(l, "WARNING:") {
+			out = append(out, l)
+		}
+	}
+	return out, nil
+}
+
+// universal is s as Python's text mode reads it: \r\n and a lone \r are \n.
+func universal(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+}
+
+func or(s, def string) string {
+	if s == "" {
+		return def
+	}
+	return s
+}
+
+// cecClient is one cec-client held open. Each command is sent on its stdin followed by
+// `self`, and its answer is what cec-client prints before the answer to `self`. It holds
+// the adapter's lock while open, runs in a session of its own (so a Ctrl-C in a remote is
+// ours alone), and is stopped the way Ctrl-C stops it, never with `q`, which may put the
+// devices on the bus in standby.
+type cecClient struct {
+	d      *Driver
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	lines  chan string // what it prints, closed at its end
+	exited chan struct{}
+	unlock func()
+	me     int
+	known  bool // me is known
+}
+
+// open starts cec-client and waits w.open for it to open the adapter.
+func (d *Driver) open() (*cecClient, error) {
+	if err := d.linux(); err != nil {
+		return nil, err
+	}
+	unlock, err := lock(d.waits)
+	if err != nil {
+		return nil, err
+	}
+	c := &cecClient{d: d, unlock: unlock, lines: make(chan string, 64), exited: make(chan struct{})}
+	argv, err := d.argv(false)
+	if err != nil {
+		unlock()
+		return nil, err
+	}
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		unlock()
+		return nil, device.Wrap(device.ErrCantDo, "can't run cec-client: "+osError(err), err)
+	}
+	c.cmd = exec.Command(argv[0], argv[1:]...)
+	c.cmd.Stdout, c.cmd.Stderr = pw, pw
+	c.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if c.stdin, err = c.cmd.StdinPipe(); err == nil {
+		err = c.cmd.Start()
+	}
+	pw.Close()
+	if err != nil {
+		pr.Close()
+		unlock()
+		return nil, device.Wrap(device.ErrCantDo, "can't run cec-client: "+osError(err), err)
+	}
+	go func() {
+		defer close(c.lines)
+		defer pr.Close()
+		sc := bufio.NewScanner(pr)
+		sc.Buffer(make([]byte, 64*1024), 1024*1024)
+		sc.Split(scanLines)
+		for sc.Scan() {
+			c.lines <- sc.Text()
+		}
+	}()
+	go func() {
+		c.cmd.Wait()
+		close(c.exited)
+	}()
+	if _, err := c.answer(d.waits.open, "opening the adapter", func(l string) bool { return py.Strip(l) == prompt }); err != nil {
+		c.close()
+		return nil, err
+	}
+	return c, nil
+}
+
+// answer is the lines up to the one last accepts (that one included), prompts left out,
+// waiting wait in all.
+func (c *cecClient) answer(wait secs, what string, last func(string) bool) ([]string, error) {
+	var out []string
+	timer := time.NewTimer(wait.dur())
+	defer timer.Stop()
+	for {
+		select {
+		case <-timer.C:
+			return nil, device.Errorf(device.ErrNoAnswer, fmt.Sprintf("cec-client didn't answer (%s) within %ss", what, wait))
+		case line, ok := <-c.lines:
+			if !ok {
+				if why := c.d.openFailure(out); why != nil {
+					return nil, why
+				}
+				said := "no output"
+				if len(out) > 0 {
+					said = out[len(out)-1]
+				}
+				return nil, device.Errorf(device.ErrUnreachable, "cec-client stopped ("+said+")")
+			}
+			if last(line) {
+				return append(out, line), nil
+			}
+			if py.Strip(line) == prompt {
+				continue
+			}
+			out = append(out, line)
+			if why := c.d.openFailure([]string{line}); why != nil {
+				return nil, why
+			}
+		}
+	}
+}
+
+// run sends one command (and `self` after it) and returns the lines it printed.
+func (c *cecClient) run(command string) ([]string, error) {
+	isSelf := py.Strip(command) == "self"
+	send := command + "\n"
+	if !isSelf {
+		send += "self\n"
+	}
+	if _, err := io.WriteString(c.stdin, send); err != nil {
+		return nil, device.Wrap(device.ErrUnreachable, "cec-client stopped", err)
+	}
+	verb, _, _ := strings.Cut(strings.TrimLeft(command, " "), " ")
+	out, err := c.answer(c.d.waits.command, verb, func(l string) bool { _, ok := selfAddress(l); return ok })
+	if err != nil {
+		return nil, err
+	}
+	c.me, c.known = selfAddress(out[len(out)-1])
+	if isSelf {
+		return out, nil
+	}
+	return out[:len(out)-1], nil
+}
+
+func (c *cecClient) power(tv int) (string, error) {
+	out, err := c.run(fmt.Sprintf("pow %x", tv))
+	return parsePower(out), err
+}
+
+func (c *cecClient) name(tv int) (string, error) {
+	out, err := c.run(fmt.Sprintf("name %x", tv))
+	return parseName(out), err
+}
+
+func (c *cecClient) audioOf(command string) (audio, bool, error) {
+	out, err := c.run(command)
+	if err != nil {
+		return audio{}, false, err
+	}
+	a, ok := parseAudio(out)
+	return a, ok, nil
+}
+
+func (c *cecClient) audio() (audio, bool, error) { return c.audioOf("gas") }
+
+func (c *cecClient) volStep(up bool) (audio, bool, error) {
+	if up {
+		return c.audioOf("volup")
+	}
+	return c.audioOf("voldown")
+}
+
+func (c *cecClient) muteToggle() (audio, bool, error) { return c.audioOf("mute") }
+
+func (c *cecClient) tx(frame string) error {
+	_, err := c.run("tx " + frame)
+	return err
+}
+
+func (c *cecClient) self() (int, error) {
+	if !c.known {
+		if _, err := c.run("self"); err != nil {
+			return 0, err
+		}
+	}
+	return c.me, nil
+}
+
+func (c *cecClient) on(tv int) error {
+	_, err := c.run(fmt.Sprintf("on %x", tv))
+	return err
+}
+
+func (c *cecClient) standby(tv int) error {
+	_, err := c.run(fmt.Sprintf("standby %x", tv))
+	return err
+}
+
+// close stops cec-client as Ctrl-C does (its signal handler closes the adapter): SIGINT,
+// 5 s, then SIGKILL. Then the adapter is let go.
+func (c *cecClient) close() {
+	defer c.unlock()
+	select {
+	case <-c.exited:
+	default:
+		c.cmd.Process.Signal(syscall.SIGINT)
+		select {
+		case <-c.exited:
+		case <-time.After(5 * time.Second):
+			c.cmd.Process.Kill()
+			<-c.exited
+		}
+	}
+	c.stdin.Close()
+	go func() { // what it printed last, unread, mustn't hold the reader
+		for range c.lines {
+		}
+	}()
+}

@@ -119,7 +119,10 @@ func (c *command) tvStatus(ctx context.Context, out, stderr io.Writer) (device.S
 	st, err := s.Status(ctx)
 	io.WriteString(out, statusLines(c.voice(), st))
 	if err != nil {
-		c.report(stderr, "status", err, true)
+		// A TV that said its power and isn't on: the power line says so (cectv)
+		if !errors.Is(err, device.ErrOff) || !st.Answered.Power {
+			c.report(stderr, "status", err, true)
+		}
 		return st, false
 	}
 	return st, true
@@ -190,8 +193,16 @@ func (c *command) off(ctx context.Context) int {
 }
 
 // vol is beam vol: the volume, or a new one (N, up or down). lgtv checked its argument
-// after connecting, so a TV that's off says so before a bad argument does.
+// after connecting, so a TV that's off says so before a bad argument does; a voice with
+// argsFirst checks it first. A session that sets its volume a step at a time
+// (device.Leveler) says the level it got to.
 func (c *command) vol(ctx context.Context, args []string) int {
+	v := c.voice()
+	if len(args) > 0 && v.argsFirst && args[0] != "up" && args[0] != "+" && args[0] != "down" && args[0] != "-" {
+		if _, ok := volumeLevel(args[0]); !ok {
+			return c.usage(v.usage("vol"))
+		}
+	}
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
 		return code
@@ -200,9 +211,11 @@ func (c *command) vol(ctx context.Context, args []string) int {
 	var err error
 	switch {
 	case len(args) == 0:
-		var v device.Volume
-		if v, err = s.Volume(ctx); err == nil {
-			fmt.Fprintln(c.stdout, c.voice().volumeLine(v))
+		var vol device.Volume
+		if vol, err = s.Volume(ctx); err == nil && v.levelOnly {
+			fmt.Fprintln(c.stdout, vol.Level)
+		} else if err == nil {
+			fmt.Fprintln(c.stdout, v.volumeLine(vol))
 		}
 	case args[0] == "up" || args[0] == "+":
 		err = s.SetVolume(ctx, device.VolumeChange{Step: 1})
@@ -213,7 +226,13 @@ func (c *command) vol(ctx context.Context, args []string) int {
 		if !ok {
 			return c.usage(c.voice().usage("vol"))
 		}
-		err = s.SetVolume(ctx, device.VolumeChange{To: level})
+		if l, ok := s.(device.Leveler); ok {
+			if level, err = l.SetLevel(ctx, level); err == nil {
+				fmt.Fprintln(c.stdout, level)
+			}
+		} else {
+			err = s.SetVolume(ctx, device.VolumeChange{To: level})
+		}
 	}
 	if err != nil {
 		return c.failed("vol", err)

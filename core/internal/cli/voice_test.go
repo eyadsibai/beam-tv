@@ -290,3 +290,59 @@ func TestUnsupportedWrapped(t *testing.T) {
 		}
 	}
 }
+
+// beam tv <command> on an HDMI-CEC TV is cectv's command: its status, hdmi, next and prev
+// too; what Go doesn't do for that kind yet goes to bash.
+func TestParseTool(t *testing.T) {
+	for _, c := range []struct {
+		words []string
+		want  op
+	}{
+		{[]string{"status"}, opToolStatus},
+		{[]string{"hdmi"}, opInput},
+		{[]string{"next"}, opMedia},
+		{[]string{"prev"}, opMedia},
+		{[]string{"vol", "up"}, opVol},
+		{[]string{"key", "up"}, opKey},
+		{[]string{"on"}, opOn},
+		{[]string{"apps", "--all"}, opNone},
+		{[]string{"youtube", "search", "x"}, opNone},
+		{[]string{"devmode"}, opNone},
+		{[]string{"find"}, opNone},
+		{[]string{"host"}, opNone},
+	} {
+		if got, _ := parseTool(c.words); got != c.want {
+			t.Errorf("parseTool(%q) = %v, want %v", c.words, got, c.want)
+		}
+	}
+	for o, want := range map[op]bool{opStatus: true, opToolStatus: true, opKey: true, opMedia: true, opAppsAll: true,
+		opPipe: false, opRemote: false, opDevmode: false, opYoutubeSearch: false, opApp: false} {
+		if takes("cec", o) != want {
+			t.Errorf("takes(cec, %v) = %v", o, !want)
+		}
+		if !takes("lg", o) {
+			t.Errorf("takes(lg, %v)", o)
+		}
+	}
+	if reachesTool(opAppsAll) || reachesTool(opStatusJSON) || !reachesTool(opApp) || !reachesTool(opPair) {
+		t.Error("reachesTool")
+	}
+}
+
+// offTV says its power and that it's off.
+type offTV struct{ bareTV }
+
+func (offTV) Status(ctx context.Context) (device.Status, error) {
+	return device.Status{Power: "standby", Answered: device.Answered{Power: true}},
+		&device.Error{Kind: device.ErrOff, Msg: "the TV is standby"}
+}
+
+// A TV that said its power and isn't on: the power line says it all, and it isn't
+// reachable (cectv status exited 1).
+func TestStatusOff(t *testing.T) {
+	var out, errOut bytes.Buffer
+	c := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "cec", drv: fakeDriver{s: offTV{}}}
+	if _, ok := c.tvStatus(context.Background(), &out, &errOut); ok || out.String() != "power:   standby\n" || errOut.Len() != 0 {
+		t.Errorf("ok %v, out %q, err %q", ok, out.String(), errOut.String())
+	}
+}

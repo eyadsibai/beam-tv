@@ -1,0 +1,58 @@
+package cec
+
+import (
+	"math"
+	"os"
+	"strconv"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+)
+
+// secs is a wait in seconds, kept as cectv keeps it, so that the messages that name one
+// ("within 25s", or "within 3.0s" with a fractional BEAM_TEST_CEC_WAIT) read the same: a
+// whole number unless a fractional cap made it a float.
+type secs struct {
+	n     float64
+	float bool
+}
+
+func (s secs) String() string {
+	if s.float {
+		return py.FloatRepr(s.n)
+	}
+	return strconv.FormatFloat(s.n, 'f', 0, 64)
+}
+
+func (s secs) plus(o secs) secs { return secs{s.n + o.n, s.float || o.float} }
+
+func (s secs) dur() time.Duration { return time.Duration(s.n * float64(time.Second)) }
+
+// waits are cectv's: opening an adapter takes a second or two (a USB one), and a command
+// on the bus well under one, but a TV that doesn't answer makes libcec retry.
+type waits struct {
+	lock    secs // for another command (the bar's status, the remote) to let the adapter go
+	open    secs // for cec-client to open the adapter
+	command secs // for one command's answer
+	active  secs // `as` in single-command mode waits up to 15 s for the switch itself
+}
+
+// MaxSteps is how many times vol N presses volume up or down at most.
+const maxSteps = 60
+
+// waitsNow are the waits, each capped by BEAM_TEST_CEC_WAIT=<secs> (for tests only, as in
+// cectv: a stuck adapter or a held lock then takes seconds) when it's a positive number.
+func waitsNow() waits {
+	w := waits{lock: secs{n: 20}, open: secs{n: 15}, command: secs{n: 10}, active: secs{n: 25}}
+	f, ok := py.ParseFloat(os.Getenv("BEAM_TEST_CEC_WAIT"))
+	if !ok || !(f > 0) || math.IsInf(f, 1) {
+		return w
+	}
+	capped := secs{n: f, float: f != math.Trunc(f)}
+	for _, s := range []*secs{&w.lock, &w.open, &w.command, &w.active} {
+		if capped.n < s.n { // min(w, cap): the wait itself when they're equal
+			*s = capped
+		}
+	}
+	return w
+}

@@ -300,7 +300,16 @@ func (c *command) closeApp(ctx context.Context, args []string) int {
 }
 
 // input is beam input [<n|name>]: list the inputs, or switch to one (a number is HDMI n).
+// A TV that can only be switched to this computer (device.ActiveSourcer) is switched to it.
 func (c *command) input(ctx context.Context, args []string) int {
+	if a, ok := c.drv.(device.ActiveSourcer); ok {
+		msg, err := a.ActiveSource(ctx, args)
+		if err != nil {
+			return c.failed("input", err)
+		}
+		fmt.Fprintln(c.stdout, msg)
+		return 0
+	}
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
 		return code
@@ -337,8 +346,22 @@ func (c *command) input(ctx context.Context, args []string) int {
 	return c.usage(fmt.Sprintf("no input matching %s; see: %s input", py.Repr(q), c.voice().tool))
 }
 
-// key is beam key <name>...: press remote keys, a moment apart.
+// key is beam key <name>...: press remote keys, a moment apart. A voice with argsFirst
+// says a missing key first, and a driver that can (device.KeyChecker) checks every name
+// before any is sent.
 func (c *command) key(ctx context.Context, args []string) int {
+	if c.voice().argsFirst && len(args) == 0 {
+		return c.usage(c.voice().usage("key"))
+	}
+	if k, ok := c.drv.(device.KeyChecker); ok {
+		keys := make([]device.Key, len(args))
+		for i, a := range args {
+			keys[i] = device.Key(a)
+		}
+		if err := k.CheckKeys(keys); err != nil {
+			return c.say(err)
+		}
+	}
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
 		return code

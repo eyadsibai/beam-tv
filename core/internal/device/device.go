@@ -125,6 +125,28 @@ type PowerOff interface {
 	TurnOff(ctx context.Context) (string, error)
 }
 
+// ActiveSourcer is a Driver whose TV can be switched to one input only, this computer's,
+// without a session (HDMI-CEC: it makes this computer the active source): beam input.
+// args are beam input's own; one that names another input is an Error of kind
+// ErrCantDo saying how input works. It returns what to tell the user.
+type ActiveSourcer interface {
+	ActiveSource(ctx context.Context, args []string) (string, error)
+}
+
+// KeyChecker is a Driver that can tell, before anything is sent, whether its TV has keys
+// by these names: beam key checks them all first, so a bad one sends none. Its error
+// names the bad key.
+type KeyChecker interface {
+	CheckKeys(keys []Key) error
+}
+
+// Leveler is a Session whose volume is set a step at a time (an HDMI-CEC audio system):
+// it may stop short of to (a level it can't reach, or a volume that doesn't move), and
+// returns the level it got to, which beam vol N prints.
+type Leveler interface {
+	SetLevel(ctx context.Context, to int) (int, error)
+}
+
 // Prompter is a Driver that tells the user something while it connects (LG's "Accept
 // the pairing prompt on the TV..."): beam says where that goes before Connect.
 type Prompter interface {
