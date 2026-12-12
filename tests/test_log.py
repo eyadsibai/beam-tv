@@ -46,6 +46,9 @@ def sandbox_env(home):
                # blank one, which sends lgtv looking for a TV on the network (mDNS)
                LGTV_HOST="127.0.0.9", SAMSUNGTV_HOST="127.0.0.9", ANDROIDTV_HOST="127.0.0.9",
                CAST_HOST="127.0.0.9", BEAM_SONOS_HOST="127.0.0.9",
+               # The simulators on loopback are reached directly, whatever proxy the caller has
+               # (sonos.py's urllib takes HTTP_PROXY)
+               NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost",
                PATH=f"{home / 'bin'}{os.pathsep}{BIN}{os.pathsep}{os.environ['PATH']}")
     return env
 

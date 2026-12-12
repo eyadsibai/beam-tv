@@ -24,9 +24,10 @@ and play state, and "calls": every CLI line received) and POST /_sim/set with a 
 
   players   [{"name", "pid", "model", "ip"?}, ...] (a player without "ip", as an older
             CLI lists it; pid a whole number, kept as given); the first one's ip is the
-            simulator's address by default
+            simulator's address by default. These are the players that answer: one left
+            out is refused (eid 2) and loses its volume and mute, one added starts at 20
   string_pids  true: get_players sends each pid as a string ("-1234"), as some firmware does
-  volume    {"<pid>": 0-100}        muted  {"<pid>": true|false}
+  volume    {"<pid>": 0-100}        muted  {"<pid>": true|false}   (of a player there is)
   play      "play", "pause" or "stop" (every player's state)
   mode      how it answers: "ok"; "chatty" (an event and a "command under process" before
             each answer); "terse" (as real firmware answers: command names unpadded, and an
@@ -51,6 +52,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODES = ("ok", "chatty", "terse", "silent", "garbled", "not-an-object", "huge")
 PLAY = ("play", "pause", "stop")
+NEW_VOLUME = 20     # a player /_sim/set adds starts here
 HUGE = 300 * 1024   # past speaker.py's 256 KiB line cap
 
 
@@ -96,6 +98,10 @@ class Heos:
                 raise ValueError("volume: 0-100")
             if any(not isinstance(v, bool) for v in changes.get("muted", {}).values()):
                 raise ValueError("muted: true or false")
+            pids = [str(p["pid"]) for p in players]
+            unknown = sorted({str(k) for key in ("volume", "muted") for k in changes.get(key, {})} - set(pids))
+            if unknown:
+                raise ValueError(f"volume, muted: no player with pid {', '.join(unknown)}")
             if changes.get("play", self.play) not in PLAY:
                 raise ValueError(f"play: one of {', '.join(PLAY)}")
             if changes.get("mode", self.mode) not in MODES:
@@ -103,7 +109,12 @@ class Heos:
             refuse = changes.get("refuse", self.refuse)
             if refuse is not None and not (isinstance(refuse, dict) and set(refuse) <= {"eid", "text"}):
                 raise ValueError('refuse: null or {"eid": N, "text": "..."}')
-            self.players = [dict(p) for p in players] if "players" in changes else self.players
+            if "players" in changes:
+                # The players are who answers: a player gone takes its state with it, a new one
+                # starts at volume 20, unmuted
+                self.players = [dict(p) for p in players]
+                self.volume = {pid: self.volume.get(pid, NEW_VOLUME) for pid in pids}
+                self.muted = {pid: self.muted.get(pid, False) for pid in pids}
             for pid, v in changes.get("volume", {}).items():
                 self.volume[str(pid)] = v
             for pid, v in changes.get("muted", {}).items():
@@ -150,7 +161,7 @@ class Heos:
             msg = "&".join(f"{k}={quote(v)}" for k, v in self.refuse.items())
             return reply(msg, result="fail", command=pad)
         pid = q.get("pid", "")
-        if pid not in self.volume:
+        if pid not in {str(p["pid"]) for p in self.players}:
             return reply(f"eid=2&text=ID Not Valid&pid={pid}", result="fail", command=pad)
         if name == "player/get_volume":
             return reply(f"pid={pid}&level={self.volume[pid]}", command=pad)
