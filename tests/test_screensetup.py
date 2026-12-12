@@ -120,6 +120,8 @@ class SetupTests(Home):
         for p in (mock.patch.object(doctor, "which", lambda n: f"/usr/bin/{n}" if n in self.tools else None),
                   mock.patch.object(doctor, "run", self.fake_run),
                   mock.patch.object(doctor, "is_linux", lambda: True),
+                  # a beam-core there (none is built in Nix's check, say): the session check asks beam
+                  mock.patch.object(doctor, "core_state", lambda: ("/b/beam-core", doctor.wanted_api(), "")),
                   mock.patch.object(screensetup, "tool", self.fake_tool),
                   mock.patch.object(screensetup, "os_release", lambda: {"ID": "arch"})):
             p.start()

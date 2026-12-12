@@ -89,7 +89,7 @@ yt-dlp --version'
 
 echo "::group::beam doctor"
 # With no TV yet it exits 1, and that must be the only thing it finds wrong: Python,
-# uv, jq, ffmpeg and yt-dlp all there
+# uv, jq, ffmpeg, yt-dlp and beam-core all there
 as_user 'set +e; beam doctor; beam doctor --json >/tmp/doctor.json; echo "doctor exited $?" >/tmp/doctor.rc'
 grep -qx 'doctor exited 1' /tmp/doctor.rc || { cat /tmp/doctor.rc; exit 1; }
 python3 - /tmp/doctor.json <<'EOF'
@@ -99,7 +99,7 @@ fails = [c["title"] for c in checks if c["status"] == "fail"]
 tools = {c["title"].split()[0]: c["status"] for c in checks if c["group"] == "tools"}
 print("fails:", fails, "tools:", tools)
 assert fails == ["a TV"], fails
-assert tools == {"python": "ok", "uv": "ok", "jq": "ok", "ffmpeg": "ok", "yt-dlp": "ok"}, tools
+assert tools == {"python": "ok", "uv": "ok", "jq": "ok", "ffmpeg": "ok", "yt-dlp": "ok", "beam-core": "ok"}, tools
 EOF
 echo "::endgroup::"
 
