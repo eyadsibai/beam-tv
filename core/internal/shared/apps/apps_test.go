@@ -190,10 +190,15 @@ for cp in range(sys.maxunicode + 1):
 print(json.dumps(out))
 `
 
-// goCategory is r's two-letter general category in Go's Unicode, "" when unassigned there.
+// categories are Unicode's general categories, in a fixed order: never "LC" (Lu, Ll and Lt
+// together), which a walk over unicode.Categories would find first half the time.
+var categories = []string{"Lu", "Ll", "Lt", "Lm", "Lo", "Mn", "Mc", "Me", "Nd", "Nl", "No", "Pc", "Pd", "Ps",
+	"Pe", "Pi", "Pf", "Po", "Sm", "Sc", "Sk", "So", "Zs", "Zl", "Zp", "Cc", "Cf", "Cs", "Co", "Cn"}
+
+// goCategory is r's general category in Go's Unicode, "" when unassigned there.
 func goCategory(r rune) string {
-	for name, t := range unicode.Categories {
-		if len(name) == 2 && unicode.Is(t, r) {
+	for _, name := range categories {
+		if t := unicode.Categories[name]; t != nil && unicode.Is(t, r) {
 			return name
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"testing"
 
@@ -212,5 +213,21 @@ func TestAppBlankWithResolver(t *testing.T) {
 		drv: fakeDriver{s: resolverTV{launched: &launched, err: errors.New("asked")}}}
 	if code := c.app(context.Background(), []string{" ", ""}); code != 1 || errOut.String() != "samsungtv: no app named; see: samsungtv apps\n" {
 		t.Errorf("blank app: exit %d, %q", code, errOut.String())
+	}
+}
+
+// A wrapped Unsupported still says its own thing, not the wrapper's words.
+func TestUnsupportedWrapped(t *testing.T) {
+	var errOut bytes.Buffer
+	c := &command{beam: &beam{stdout: io.Discard, stderr: &errOut}, kind: "samsung", drv: fakeDriver{s: bareTV{}}}
+	for _, err := range []error{
+		fmt.Errorf("listing: %w", device.Unsupported("list its inputs")),
+		device.Wrap(device.ErrRefused, "the TV said no", device.Unsupported("list its inputs")),
+		fmt.Errorf("outer: %w", device.Wrap(device.ErrNoAnswer, "", fmt.Errorf("inner: %w", device.Unsupported("list its inputs")))),
+	} {
+		errOut.Reset()
+		if code := c.say(err); code != 2 || errOut.String() != "beam: the den (fake) can't list its inputs\n" {
+			t.Errorf("%v: exit %d, %q", err, code, errOut.String())
+		}
 	}
 }

@@ -36,8 +36,8 @@ func (c *command) voice() voice { return voiceOf(c.kind) }
 // "<tool>: <cmd> failed: <why>" when asFailed and the voice words failures so, else
 // "<tool>: <why>".
 func (c *command) report(w io.Writer, cmd string, err error, asFailed bool) int {
-	if errors.Is(err, device.ErrUnsupported) {
-		return c.cantDoTo(w, strings.TrimPrefix(err.Error(), "can't "))
+	if what, ok := unsupported(err); ok {
+		return c.cantDoTo(w, what)
 	}
 	if asFailed {
 		c.voice().failed(w, cmd, err)
@@ -45,6 +45,23 @@ func (c *command) report(w io.Writer, cmd string, err error, asFailed bool) int 
 		c.voice().say(w, err)
 	}
 	return 1
+}
+
+// unsupported is what the TV can't do, from the ErrUnsupported *device.Error in err's
+// chain (device.Unsupported's "can't <what>"), however it's wrapped; ok is false when
+// there's none.
+func unsupported(err error) (what string, ok bool) {
+	for err != nil {
+		var e *device.Error
+		if !errors.As(err, &e) {
+			return "", false
+		}
+		if e.Kind == device.ErrUnsupported {
+			return strings.TrimPrefix(e.Msg, "can't "), true
+		}
+		err = e.Err // an Error of another kind: look under it
+	}
+	return "", false
 }
 
 // say says err in the kind's voice (report): its exit code.
