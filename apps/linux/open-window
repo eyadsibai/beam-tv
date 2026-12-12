@@ -1,0 +1,54 @@
+#!/bin/sh
+# open-window <remote|cast> [--toggle | --check]: show Beam's remote or caster window (this
+# folder, a Quickshell app). beam remote --window and beam cast --window run it.
+#
+# A copy that's already running is asked to show the window (or with --toggle, to close it
+# when it's open); otherwise a new one starts, in the background. --check only says whether
+# the window can open here: exit 0, or 4 and why (no Quickshell).
+#
+# Two opens at once (a double click, a key held down) start one copy, not two: the start is
+# under a lock ($XDG_RUNTIME_DIR/beam-app.lock), and whoever waited for it asks again first.
+set -eu
+usage() { echo "usage: open-window <remote|cast> [--toggle | --check]" >&2; exit 2; }
+case "${1:-}" in
+  remote|cast) window=$1 ;;
+  *) usage ;;
+esac
+[ $# -le 2 ] || usage
+call=open
+case "${2:-}" in
+  "") ;;
+  --toggle) call=toggle ;;
+  --check) call=check ;;
+  *) usage ;;
+esac
+dir=$(dirname "$(readlink -f "$0")")
+qs=$(command -v qs || command -v quickshell || true)
+if [ -z "$qs" ]; then
+  echo "beam: the $window window needs Quickshell (the qs command); install it from your distribution (Arch: pacman -S quickshell)" >&2
+  exit 4
+fi
+if [ "$call" = check ]; then
+  echo "the $window window opens with $qs"
+  exit 0
+fi
+ask() { "$qs" -p "$dir" ipc call beam "$call" "$window" >/dev/null 2>&1; }
+ask && exit 0
+lock="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/beam-app.lock"
+if command -v flock >/dev/null 2>&1 && exec 9>>"$lock"; then
+  flock -w 20 9 || true
+  # Started while this one waited: ask it
+  ask && exit 0
+fi
+# Toggling a window when nothing runs opens it. The copy keeps neither the lock (9>&-) nor
+# this one's output (what ran this would wait on it; Quickshell keeps its own log). This one
+# holds the lock until the copy answers, so an open waiting on the lock finds it.
+BEAM_WINDOW=$window "$qs" --no-duplicate --daemonize -p "$dir" 9>&- </dev/null >/dev/null 2>&1
+i=0
+while [ $i -lt 50 ]; do
+  "$qs" -p "$dir" ipc show >/dev/null 2>&1 && exit 0
+  sleep 0.2
+  i=$((i + 1))
+done
+echo "beam: Quickshell didn't start the $window window; see: qs log -p $dir" >&2
+exit 1

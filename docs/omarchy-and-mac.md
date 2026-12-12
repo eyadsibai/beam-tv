@@ -1,12 +1,32 @@
-# On Omarchy and on a Mac
+# On Linux, Omarchy and a Mac
 
-The bar widget and its remote and caster windows on Omarchy, and the menu-bar app on a Mac.
+The remote and caster windows on Linux, the bar widget on Omarchy, and the menu-bar app on a Mac.
+
+## The remote and the caster on Linux
+
+Beam comes with a remote app for Linux: a floating **remote** (touchpad, buttons, [your favourite apps](using-beam.md#app-buttons-your-favourites), live typing, YouTube search, scenes, a TV screenshot and live view) and a **caster** (your video library or a Jellyfin or Plex one, links, the queue, resume). Open them from a terminal, a key binding or the bar widget:
+
+```sh
+beam remote --window       # the remote
+beam cast --window         # the caster (beam gui too)
+beam remote --window --toggle   # open it, or close it when it's open
+beam -t bedroom remote --window # for another TV (beam bedroom remote --window too)
+beam remote --window --check    # can it open here? says why not
+```
+
+The app needs [Quickshell](https://quickshell.org) (the `qs` command): it runs on Arch (`pacman -S quickshell`), on Omarchy (which has it already), with Nix, and anywhere else Quickshell is installed. The AUR, Nix and Homebrew (on Linux) packages ship the app in `share/beam-tv/apps/linux`, without Quickshell itself; a source checkout runs it from `apps/linux`. A remote for Ubuntu, Debian and Fedora is planned separately ([#162](https://github.com/eyadsibai/beam-tv/issues/162)); there, `beam web` (the remote in a phone's browser) and `beam remote` in a terminal work today.
+
+Inside Omarchy the windows follow the current theme (its colours, type, corners and controls), so they look like the rest of the desktop; elsewhere they have Beam's own look. The D-pad and the keys are round, and keys that belong together sit in one pill, everywhere. One copy of the app runs at a time: asking for a window shows it in the running one (a TV picked with `-t` counts when the app starts; one already running keeps its TV), and the app quits when its last window closes. On a Mac, `--window` points to the Mac app instead.
+
+A link pasted into any box of the remote or the caster plays: a YouTube video opens in the TV's YouTube app (a TV that only takes casting gets it cast), any other link is cast, and a YouTube link with no video in it (a playlist, a channel, YouTube's home page, or a link cut short) says why. A start time in the link (`t=1m30s`) is kept on LG and Android TV. A link is never searched for or typed on the TV. The Mac app and `beam web` do the same.
+
+For a TV controlled over HDMI-CEC, the remote keeps what works through the cable (power, volume, the D-pad, Back, Home, play and pause) and a **Show this computer** button that switches the TV to it; the touchpad, typing, app buttons, screenshots and the Cast tab are hidden.
+
+On an Android TV, which has no pointer, the remote's touchpad moves the focus instead: swipe for arrow keys, click for OK, scroll a row at a time ([more](using-beam.md#the-touchpad-on-an-android-tv)). With the TV's [network debugging](using-beam.md#android-tv-network-debugging-adb) on, the screenshot and live-view buttons work too, the panel names what's playing, and the remote shows its title and position.
 
 ## On the Omarchy bar
 
-On [Omarchy](https://omarchy.org) (4.6 or newer), the `eyad.beam` plugin puts the TV on the bar: a widget with its panel, a floating **remote** (touchpad, buttons, [your favourite apps](using-beam.md#app-buttons-your-favourites), live typing, YouTube search, scenes, a TV screenshot and live view) and a **caster** (your video library or a Jellyfin or Plex one, links, the queue, resume), plus a **TV** submenu in the Omarchy menu.
-
-A link pasted into any box of the remote or the caster plays: a YouTube video opens in the TV's YouTube app (a TV that only takes casting gets it cast), any other link is cast, and a YouTube link with no video in it (a playlist, a channel, YouTube's home page, or a link cut short) says why. A start time in the link (`t=1m30s`) is kept on LG and Android TV. A link is never searched for or typed on the TV. The Mac app and `beam web` do the same.
+On [Omarchy](https://omarchy.org) (4.6 or newer), the `eyad.beam` plugin puts the TV on the bar: a widget with its panel (power, volume, the TV picker, the TV as a screen, the sleep timer), whose **Remote** opens the remote app above, plus a **TV** submenu in the Omarchy menu.
 
 <p align="center">
   <img src="../assets/omarchy-panel.png" width="300" alt="Beam's panel on the Omarchy bar: the TV is on with Netflix, a switcher for two TVs, the Sonos volume, the TV as a wireless screen, and the way into the remote">
@@ -22,7 +42,7 @@ Beam (the `beam` command) and the widget install separately, in either order:
 - **Beam first** (from the AUR, say: `yay -S beam-tv-bin`): `beam setup` sets up your TV and then, on Omarchy, offers to put the widget on the bar. It asks first, and changes nothing on the bar without a yes; with no terminal to ask in, it doesn't ask or change anything.
 - **The widget first:** add it from its own repo (below). Until `beam` is on the `PATH`, its panel shows **Install Beam**, which opens a terminal running the install: `yay -S --needed beam-tv-bin` (or `paru -S --needed beam-tv-bin`) on Arch and Omarchy, else `nix profile install github:eyadsibai/beam-tv` or `brew install eyadsibai/tap/beam-tv` when you have Nix or Homebrew, else a pointer to the [install steps](../README.md#install). While `beam` is missing, the widget looks for it on the `PATH` (every 20 seconds for 10 minutes after **Install Beam**, else every 2 minutes); once it's there, the panel offers **Set up your TV**.
 
-The widget from its own repo; `omarchy plugin update eyad.beam` keeps it current:
+The widget from its own repo, which is copied from each Beam release (not from every change), so it matches the `beam` that release ships; `omarchy plugin update eyad.beam` keeps it current. If the widget is ever newer than your `beam`, or Quickshell is missing, its panel says so under **Remote** ("Update Beam to open the remote and the caster", "The remote needs Quickshell") instead of opening nothing:
 
 ```sh
 omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable
@@ -40,23 +60,19 @@ While a [sleep timer](using-beam.md#a-sleep-timer) runs (`beam tv off --in 45m`)
 
 Until a TV is set up, the widget's panel offers **Set up your TV**, which runs `beam setup` for you.
 
-For a TV controlled over HDMI-CEC, the remote keeps what works through the cable (power, volume, the D-pad, Back, Home, play and pause) and a **Show this computer** button that switches the TV to it; the touchpad, typing, app buttons, screenshots and the Cast tab are hidden.
-
-On an Android TV, which has no pointer, the remote's touchpad moves the focus instead: swipe for arrow keys, click for OK, scroll a row at a time ([more](using-beam.md#the-touchpad-on-an-android-tv)). With the TV's [network debugging](using-beam.md#android-tv-network-debugging-adb) on, the screenshot and live-view buttons work too, the panel names what's playing, and the remote shows its title and position.
-
 ### <a name="keys-the-menu-and-the-media-keys"></a>Keys and the menu
 
-Bind the remote to a key in `~/.config/hypr/bindings.lua`:
+Bind the remote to a key in `~/.config/hypr/bindings.lua` (it needs no widget on the bar):
 
 ```lua
-o.bind("SUPER + SHIFT + R", "TV remote", "omarchy-shell eyad.beam remote")
+o.bind("SUPER + SHIFT + R", "TV remote", "beam remote --window --toggle")
 ```
 
 Anything the widget does can be bound the same way, with `omarchy-shell eyad.beam <command>`:
 
 | Command | Does |
 |---|---|
-| `remote` / `caster` | Open (or close) the remote / the caster window |
+| `remote` / `caster` | Open (or close) the remote / open the caster window (both run `beam ... --window`) |
 | `toggle` / `open` / `close` | The bar panel |
 | `togglePower` | TV on or off |
 | `volumeUp` / `volumeDown` / `toggleMute` | The linked speaker's volume: Sonos, HEOS or MusicCast (the TV's when no speaker is linked) |
@@ -72,7 +88,7 @@ The widget also puts the TV in your [media keys](using-beam.md#media-keys).
 
 ### Languages
 
-The bar widget, remote and caster follow the language picked under *Setup > Region > Language*, and are translated into **English** and **Arabic** (right-to-left, with the touchpad, arrows and seek bars kept the way the TV sees them). Adding a language is one file: copy [`i18n/en.json`](../.config/omarchy/plugins/eyad.beam/i18n/en.json) to `i18n/<code>.json` (codes as in Omarchy, e.g. `de`, `pt-BR`), translate the values, keep every `%1`, and run the tests; anything missing falls back to English.
+The bar widget, remote and caster follow the language picked under *Setup > Region > Language* on Omarchy, and the desktop's language (`LANGUAGE`, `LANG`) elsewhere. They are translated into **English** and **Arabic** (right-to-left, with the touchpad, arrows and seek bars kept the way the TV sees them). Adding a language is a file in each: copy the remote app's [`i18n/en.json`](../apps/linux/i18n/en.json) and the widget's [`i18n/en.json`](../.config/omarchy/plugins/eyad.beam/i18n/en.json) to `i18n/<code>.json` beside them (codes as in Omarchy, e.g. `de`, `pt-BR`), translate the values, keep every `%1`, and run the tests; anything missing falls back to English.
 
 ## On a Mac: the menu-bar app
 

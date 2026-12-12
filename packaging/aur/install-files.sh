@@ -27,6 +27,14 @@ for f in .local/bin/*; do
   fi
 done
 
+# The remote app (a Quickshell app): beam remote --window and beam cast --window run its open-window
+app=apps/linux
+find "$app" -type f -printf '%P\n' | while IFS= read -r f; do
+  mode=644
+  [[ -x $app/$f ]] && mode=755
+  install -Dm"$mode" "$app/$f" "$pkgdir/usr/share/$name/apps/linux/$f"
+done
+
 # Omarchy bar plugin: per user, copied in by the user (see the install message)
 plugin=.config/omarchy/plugins/eyad.beam
 find "$plugin" -type f -printf '%P\n' | while IFS= read -r f; do

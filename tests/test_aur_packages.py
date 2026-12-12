@@ -76,6 +76,13 @@ class InstallFiles(unittest.TestCase):
                 # each points into /usr/lib/beam-tv/bin, as a link or a small script
                 target = os.readlink(path) if path.is_symlink() else path.read_text()
                 self.assertIn(f"/usr/lib/beam-tv/bin/{tool}", target, tool)
+            # The remote app, where beam (in /usr/lib/beam-tv/bin) looks: ../../../share/beam-tv/apps/linux
+            app = pkgdir / "usr/share/beam-tv/apps/linux"
+            self.assertTrue(os.access(app / "open-window", os.X_OK))
+            for f in ("shell.qml", "RemoteWindow.qml", "CastWindow.qml", "Beam/Style.qml", "i18n/ar.json"):
+                self.assertTrue((app / f).is_file(), f)
+                self.assertFalse(os.access(app / f, os.X_OK), f)
+            self.assertEqual((pkgdir / "usr/lib/beam-tv/bin/../../../share/beam-tv/apps/linux").resolve(), app.resolve())
             unit = (pkgdir / "usr/lib/systemd/user/beam-mpris.service").read_text()
             self.assertIn("\nExecStart=/usr/bin/beam mpris\n", unit)
 

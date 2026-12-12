@@ -58,6 +58,9 @@ class BeamTv < Formula
     fish_completion.install tools.map { |t| ".config/fish/completions/#{t}.fish" }
     rm_r [completions/"bash-completion", completions/"zsh"] # the links left there point at nothing now
     pkgshare.install "examples", "skills"
+    # The remote app, Linux only (a Quickshell app: beam remote --window, beam cast --window).
+    # beam finds it at ../../../share/beam-tv/apps/linux from libexec/.local/bin.
+    (pkgshare/"apps").install "apps/linux" if OS.linux?
   end
 
   def caveats

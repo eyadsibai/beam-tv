@@ -265,6 +265,9 @@ _beam_main() {
       elif [[ $words[i+1] == search && $PREFIX == -* ]]; then
         compadd -- --on-tv --stdin
       fi ;;
+    remote) # beam remote, or beam remote --window [--toggle | --check] (Linux, with Quickshell)
+      if (( n == 1 )); then compadd -- --window
+      elif (( n == 2 )) && [[ $words[i+1] == --window ]]; then compadd -- --toggle --check; fi ;;
     cast) # beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
       local -a queue names
       queue=('play:replace the queue with these and play' 'add:add to the end of the queue' pause resume
@@ -275,8 +278,10 @@ _beam_main() {
         "status:what's playing" "resync:in a broadcast, every TV to the leader's position"
         'quit:stop playback and the background service')
       names=(${queue%%:*})
-      if [[ $PREFIX == -* ]] && (( n == 1 )); then
-        compadd -- --transcode --no-subs --folder --library --stdin --to --all
+      if (( n == 2 )) && [[ $words[i+1] == --window ]]; then
+        compadd -- --toggle --check
+      elif [[ $PREFIX == -* ]] && (( n == 1 )); then
+        compadd -- --transcode --no-subs --folder --library --stdin --to --all --window
       elif (( n == 1 )); then
         _describe -t commands 'cast command' queue
         _files

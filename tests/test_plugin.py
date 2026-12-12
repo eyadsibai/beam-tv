@@ -1,5 +1,6 @@
-"""Checks on the Omarchy bar plugin that don't need Quickshell: its translation
-catalogs, and the rules `omarchy plugin validate` enforces on the folder."""
+"""Checks on the Omarchy bar plugin and the remote app it opens (apps/linux) that don't need
+Quickshell: their translation catalogs, and the rules `omarchy plugin validate` enforces on the
+plugin's folder. tests/test_linux_app.py loads the app itself."""
 
 import json
 import os
@@ -15,6 +16,9 @@ os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks f
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / ".config" / "omarchy" / "plugins" / "eyad.beam"
 I18N = PLUGIN / "i18n"
+# The remote and the caster: the remote app's, each folder with its own catalogs
+APP = ROOT / "apps" / "linux"
+FOLDERS = ((PLUGIN, I18N), (APP, APP / "i18n"))
 # Keys are "<file>.<name>": panel, service, remote, cast. One ending in a dot is the start of
 # a key made at run time ("service.app." + the name beam gives; tests/test_apps.py checks those).
 KEY = re.compile(r'"((?:panel|service|remote|cast)\.[A-Za-z0-9_.]*[A-Za-z0-9_])"')
@@ -23,8 +27,8 @@ PLACEHOLDER = re.compile(r"%\d")
 PLURALS = {"en": {"one", "other"}, "ar": {"zero", "one", "two", "few", "many", "other"}}
 
 
-def catalog(lang):
-    return json.loads((I18N / f"{lang}.json").read_text(encoding="utf-8"))
+def catalog(lang, i18n=I18N):
+    return json.loads((i18n / f"{lang}.json").read_text(encoding="utf-8"))
 
 
 def placeholders(text):
@@ -37,19 +41,24 @@ def english_placeholders(value):
 
 class TranslationTest(unittest.TestCase):
     def test_every_key_the_qml_uses_is_in_english(self):
-        en = catalog("en")
-        for qml in PLUGIN.glob("*.qml"):
-            for key in KEY.findall(qml.read_text(encoding="utf-8")):
-                with self.subTest(file=qml.name, key=key):
-                    self.assertIn(key, en)
+        for folder, i18n in FOLDERS:
+            en = catalog("en", i18n)
+            for qml in folder.glob("*.qml"):
+                for key in KEY.findall(qml.read_text(encoding="utf-8")):
+                    with self.subTest(file=str(qml.relative_to(ROOT)), key=key):
+                        self.assertIn(key, en)
 
     def test_translations_match_english(self):
-        en = catalog("en")
-        for path in I18N.glob("*.json"):
+        for _, i18n in FOLDERS:
+            self.match_english(i18n)
+
+    def match_english(self, i18n):
+        en = catalog("en", i18n)
+        for path in i18n.glob("*.json"):
             lang = path.stem
             if lang == "en":
                 continue
-            other = catalog(lang)
+            other = catalog(lang, i18n)
             with self.subTest(lang=lang):
                 self.assertEqual(set(other) - set(en), set(), "keys English doesn't have")
             for key, value in other.items():
@@ -72,7 +81,7 @@ class TranslationTest(unittest.TestCase):
     def test_the_remote_wakes_the_tv_only_from_the_switch_or_once_on_opening(self):
         # Waking on every "off" report turned the TV back on when it was switched off
         # with the remote open, and kept waking an unplugged TV.
-        qml = (PLUGIN / "RemoteWindow.qml").read_text(encoding="utf-8")
+        qml = (APP / "RemoteWindow.qml").read_text(encoding="utf-8")
         callers = [line.strip() for line in qml.splitlines()
                    if "wakeTv()" in line and "function wakeTv" not in line]
         self.assertEqual(len(callers), 2, callers)
@@ -82,7 +91,7 @@ class TranslationTest(unittest.TestCase):
     def test_search_on_the_tv_sends_the_search_on_stdin_for_an_lg_tv_only(self):
         # Shift+Enter or the button: beam youtube search --on-tv, the search on its stdin
         # (never its arguments, which any program here can read), and only for an LG TV
-        qml = (PLUGIN / "RemoteWindow.qml").read_text(encoding="utf-8")
+        qml = (APP / "RemoteWindow.qml").read_text(encoding="utf-8")
         self.assertIn('readonly property bool searchesOnTv: svc.tv.backend === "lg"', qml)
         self.assertIn("readonly property bool canSearchOnTv: searchesOnTv && ", qml)
         body = qml[qml.index("function searchOnTv()"):]
@@ -102,7 +111,7 @@ class TranslationTest(unittest.TestCase):
         self.assertIn("didn't say what's on screen", lines["YT_UNSURE"])
         for word in ("wasn't sent again", "didn't say what's on screen"):
             self.assertNotIn(word, lines["YT_SHOWN"])
-        qml = (PLUGIN / "RemoteWindow.qml").read_text(encoding="utf-8")
+        qml = (APP / "RemoteWindow.qml").read_text(encoding="utf-8")
         mac = (ROOT / "macos" / "Sources" / "Beam" / "RemoteSession.swift").read_text(encoding="utf-8")
         web = (ROOT / ".local" / "share" / "beam" / "web.py").read_text(encoding="utf-8")
         self.assertIn("/wasn't sent again/.test(ytTv.outcome)", qml)
@@ -142,17 +151,18 @@ class TranslationTest(unittest.TestCase):
                         self.assertGreater(body.index(state), call.start(), state)
 
     def test_english_plurals_have_one_and_other(self):
-        for key, value in catalog("en").items():
-            if isinstance(value, dict):
-                with self.subTest(key=key):
-                    self.assertEqual(set(value), PLURALS["en"])
+        for _, i18n in FOLDERS:
+            for key, value in catalog("en", i18n).items():
+                if isinstance(value, dict):
+                    with self.subTest(key=key):
+                        self.assertEqual(set(value), PLURALS["en"])
 
 
 class LogTest(unittest.TestCase):
     """The plugin's lines in beam's log (beam logs)."""
 
     def test_every_process_logs_how_it_failed(self):
-        for qml in PLUGIN.glob("*.qml"):
+        for qml in [*PLUGIN.glob("*.qml"), *APP.glob("*.qml")]:
             text = qml.read_text(encoding="utf-8")
             for m in re.finditer(r"(?m)^\s*onExited: (.*)", text):
                 # a Timer's, not a process's; beam log's own, which mustn't log itself; and a probe
@@ -161,30 +171,39 @@ class LogTest(unittest.TestCase):
                     continue
                 handler = text[m.start():m.start() + 400]
                 with self.subTest(file=qml.name, at=m.start()):
-                    self.assertIn("logFailure(command, code", handler)
+                    self.assertRegex(handler, r"logFailure\((command|\[\"beam\"[^]]*\]), code")
 
     def test_a_failing_watcher_backs_off_and_repeats_are_counted(self):
         for name, timer in (("Service.qml", "castWatchRestart"), ("CastWindow.qml", "restartWatch")):
-            text = (PLUGIN / name).read_text(encoding="utf-8")
+            text = (APP / name).read_text(encoding="utf-8")
             with self.subTest(file=name):
                 self.assertIn(f"Math.min({timer}.interval * 2, 60000)", text)
-        service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
-        log = service[service.index("function log(level, message)"):service.index("function sendLog")]
-        self.assertIn("key === lastLogged && now - lastLoggedAt < 60000", log)
-        self.assertIn("repeated", log)
+        for folder in (PLUGIN, APP):
+            service = (folder / "Service.qml").read_text(encoding="utf-8")
+            log = service[service.index("function log(level, message)"):service.index("function sendLog")]
+            self.assertIn("key === lastLogged && now - lastLoggedAt < 60000", log)
+            self.assertIn("repeated", log)
 
     def test_a_line_goes_through_beam_log_on_stdin(self):
-        service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
-        self.assertIn('command: ["beam", "log", "plugin", level, "--stdin"]', service)
-        words = service[service.index("function commandWords"):]
-        self.assertIn("break", words[:words.index("\n  }")])   # stops at the first word that isn't a command's
+        for folder in (PLUGIN, APP):
+            service = (folder / "Service.qml").read_text(encoding="utf-8")
+            self.assertIn('command: ["beam", "log", "plugin", level, "--stdin"]', service)
+            words = service[service.index("function commandWords"):]
+            self.assertIn("break", words[:words.index("\n  }")])   # stops at the first word that isn't a command's
 
     @unittest.skipUnless(shutil.which("qs"), "needs Quickshell")
     def test_a_blocked_log_never_piles_up_processes(self):
         """Ten failures at once against a `beam log` that hangs: two run at a time, each is
         stopped after 5 s, the rest are counted into the next line, and none is left running."""
-        service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
-        block = service[service.index("  property string lastLogged"):service.index("  function cast(path)")]
+        for folder in (PLUGIN, APP):   # the bar widget's copy and the remote app's
+            with self.subTest(folder=folder.name):
+                self.check_a_blocked_log(folder / "Service.qml")
+
+    def check_a_blocked_log(self, path):
+        service = path.read_text(encoding="utf-8")
+        start = service.index("  property string lastLogged")
+        end = service.index("\n  }\n", service.index("  Component {\n    id: logJob", start)) + len("\n  }\n")
+        block = service[start:end]
         with tempfile.TemporaryDirectory() as d:
             root = pathlib.Path(d)
             (root / "bin").mkdir()
@@ -227,14 +246,16 @@ class LogTest(unittest.TestCase):
 
     def test_the_bars_command_words_are_beams(self):
         import importlib.util
-        service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
-        listed = service[service.index("property var knownWords: ["):]
-        known = set(re.findall(r'"([^"]+)"', listed[:listed.index("]")]))
         spec = importlib.util.spec_from_file_location(
             "tvcommon_bar", pathlib.Path(__file__).resolve().parent.parent / ".local/share/beam/tvcommon.py")
         tvc = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(tvc)
-        self.assertLessEqual(set(tvc.COMMAND_WORDS) - {""}, known)
+        for folder in (PLUGIN, APP):
+            service = (folder / "Service.qml").read_text(encoding="utf-8")
+            listed = service[service.index("property var knownWords: ["):]
+            known = set(re.findall(r'"([^"]+)"', listed[:listed.index("]")]))
+            with self.subTest(folder=folder.name):
+                self.assertLessEqual(set(tvc.COMMAND_WORDS) - {""}, known)
 
 
 def install_command():
@@ -358,7 +379,7 @@ class TidyTest(unittest.TestCase):
 class LinkTest(unittest.TestCase):
     """A link pasted into the remote: either of its boxes plays it, never searches for it."""
 
-    qml = (PLUGIN / "RemoteWindow.qml").read_text(encoding="utf-8")
+    qml = (APP / "RemoteWindow.qml").read_text(encoding="utf-8")
 
     def body(self, name, qml=None):
         qml = qml or self.qml
@@ -394,15 +415,15 @@ class LinkTest(unittest.TestCase):
         self.assertIn("win.ytFailed ? 60000", timer)
 
     def test_the_caster_opens_a_youtube_video_in_the_app(self):
-        qml = (PLUGIN / "CastWindow.qml").read_text(encoding="utf-8")
+        qml = (APP / "CastWindow.qml").read_text(encoding="utf-8")
         play = self.body("playLink", qml)
         self.assertIn("if (!svc.playYouTubeLink(query)) return", play)   # one starting: the box keeps it
         self.assertIn("if (!queryHasVideo) return", play)
-        service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
+        service = (APP / "Service.qml").read_text(encoding="utf-8")
         self.assertIn('command: ["beam", "tv", "youtube", "--stdin"]', service)
 
     def test_the_casters_youtube_run_has_its_own_status(self):
-        service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
+        service = (APP / "Service.qml").read_text(encoding="utf-8")
         play = self.body("playYouTubeLink", service)
         self.assertNotIn("actionStatus", play)
         self.assertNotIn("runningLabel", play)
@@ -412,13 +433,13 @@ class LinkTest(unittest.TestCase):
         self.assertNotIn("actionStatus", proc)
         self.assertIn("remote.yt.waking", proc)
         self.assertIn("remote.yt.pickAccount", proc)
-        self.assertIn("svc.youtubeStatus", (PLUGIN / "CastWindow.qml").read_text(encoding="utf-8"))
+        self.assertIn("svc.youtubeStatus", (APP / "CastWindow.qml").read_text(encoding="utf-8"))
 
     def test_every_no_video_reason_has_a_message(self):
         for lang in ("en", "ar"):
             for reason in ("playlist", "channel", "cut", "page", "other"):
                 with self.subTest(lang=lang, reason=reason):
-                    self.assertIn(f"remote.link.noVideo.{reason}", catalog(lang))
+                    self.assertIn(f"remote.link.noVideo.{reason}", catalog(lang, APP / "i18n"))
 
 
 class ManifestTest(unittest.TestCase):
