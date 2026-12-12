@@ -93,11 +93,17 @@ func runBeam(t *testing.T, args ...string) (code int, stdout, stderr string, b *
 	}
 	var out, errs bytes.Buffer
 	b = &beam{argv: args, script: script, stdout: &out, stderr: &errs}
+	// what export() sets for the programs beam runs (every setting it read) mustn't reach
+	// the next run: the environment is put back as it was
+	before := os.Environ()
+	defer func() {
+		os.Clearenv()
+		for _, kv := range before {
+			k, v, _ := strings.Cut(kv, "=")
+			os.Setenv(k, v)
+		}
+	}()
 	code = b.run(context.Background(), args)
-	// what export() set for the programs beam runs mustn't reach the next run
-	for _, k := range []string{"BEAM_SPEAKER", "BEAM_SONOS", "BEAM_TV", "BEAM_TV_KIND", "BEAM_TV_HOST"} {
-		os.Unsetenv(k)
-	}
 	return code, out.String(), errs.String(), b, len(*got) > 0
 }
 
