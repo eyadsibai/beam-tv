@@ -10,8 +10,10 @@ not in single-command mode, -s), and each ProcessCommand*'s answer ("power statu
 "Audio Status: %02x", "volume up: %2X", ...). An unknown command prints nothing.
 
 It records its arguments and every line it reads in $CEC_STUB_LOG, one JSON object per
-line: {"argv": [...]} when it starts, {"in": "..."} per command. The TV it pretends to
-talk to is set by the environment:
+line: {"argv": [...], "pid": N} when it starts, {"in": "..."} per command (`q` too, which
+the real one answers by closing the adapter, and which may put the bus in standby: no
+caller should send it), and {"signal": 2} when it's stopped as Ctrl+C stops it. The TV it
+pretends to talk to is set by the environment:
   CEC_STUB_ADAPTERS  com ports found, comma-separated ("" for none); default /dev/ttyACM0
   CEC_STUB_POWER     on | standby | ... | unknown (the TV doesn't answer); default on
   CEC_STUB_AUDIO     the audio status byte in hex; default 7f (no audio system)
@@ -19,6 +21,11 @@ talk to is set by the environment:
   CEC_STUB_OPEN      fail: the adapter can't be opened
   CEC_STUB_HANG      open, or a command (pow, tx, ...): hang there, as on a stuck bus
   CEC_STUB_VERSION   libcec's version; default 7.1.1. Before 7.1.1 there's no `gas`
+  CEC_STUB_VOL_STEP  how far volup and voldown move the audio system's volume; default 2
+                     (0: a volume that's stuck)
+  CEC_STUB_BUSY_LINES  N: libcec log lines (a busy bus) before each answer; default 0
+  CEC_STUB_POWER_AFTER N:STATE: the TV's power is STATE (as CEC_STUB_POWER) once N `pow`
+                     have been answered, counted across runs in $CEC_STUB_LOG (the pipe's poll)
 """
 import json
 import os
@@ -34,6 +41,8 @@ VERSION = ENV.get("CEC_STUB_VERSION", "7.1.1")
 HAS_GAS = tuple(int(x) for x in VERSION.split(".")) >= (7, 1, 1)
 # How many words after the command each one reads from its line (its ProcessCommand*)
 ARGS = {"tx": 1, "on": 1, "standby": 1, "pow": 1, "name": 1}
+VOL_STEP = int(ENV.get("CEC_STUB_VOL_STEP") or 2)
+BUSY_LINES = int(ENV.get("CEC_STUB_BUSY_LINES") or 0)
 POWER = {"on": "on", "standby": "standby", "unknown": "unknown",
          "to-on": "in transition from standby to on", "to-standby": "in transition from on to standby"}
 
@@ -46,6 +55,28 @@ def log(**kw):
 
 def say(text=""):
     print(text, flush=True)
+
+
+def busy():
+    """What a busy bus has libcec print, at -d 1: errors about other devices' traffic."""
+    for n in range(BUSY_LINES):
+        say(f"ERROR:   [{1000 + n:16}]\tTV (0): <Report Physical Address> to 0f failed: not acked"
+            if n % 2 else "source activated: TV (0)")
+
+
+def pows_answered():
+    """How many `pow` the stand-ins have been sent so far, this one too (from the log)."""
+    if not LOG or not os.path.exists(LOG):
+        return 0
+    with open(LOG) as f:
+        return sum(1 for line in f if json.loads(line).get("in", "").split(" ")[0] == "pow")
+
+
+def power_now(power):
+    after, _, then = ENV.get("CEC_STUB_POWER_AFTER", "").partition(":")
+    if after and pows_answered() > int(after):
+        return POWER.get(then, "unknown")
+    return power
 
 
 def hang():
@@ -77,7 +108,7 @@ def list_devices():
 
 
 def main(argv):
-    log(argv=argv)
+    log(argv=argv, pid=os.getpid())
     if "-l" in argv:
         list_devices()
         return 0
@@ -119,8 +150,12 @@ def main(argv):
         cmd, _, rest = line.partition(" ")
         if cmd and cmd == HANG:
             hang()
+        if cmd == "q":   # the real one closes the connection and exits
+            return 0
+        busy()
         audio = state["audio"]
         if cmd == "pow":
+            state["power"] = power_now(state["power"])
             say(f"power status: {state['power']}")
         elif cmd == "name":
             say(f"OSD name of device {int(rest or '0', 16)} is 'TV'")
@@ -128,7 +163,7 @@ def main(argv):
             say(f"Audio Status: {audio:02x}")
         elif cmd in ("volup", "voldown"):
             if audio != 0x7F:
-                vol = max(0, min(100, (audio & 0x7F) + (2 if cmd == "volup" else -2)))
+                vol = max(0, min(100, (audio & 0x7F) + (VOL_STEP if cmd == "volup" else -VOL_STEP)))
                 state["audio"] = audio = (audio & 0x80) | vol
             say(f"volume {'up' if cmd == 'volup' else 'down'}: {audio:2X}")
         elif cmd == "mute":

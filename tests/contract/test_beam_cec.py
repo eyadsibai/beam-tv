@@ -1,0 +1,618 @@
+"""beam's contract on a TV over HDMI-CEC: every cectv command beam reaches, as it is today, so
+the Go cec driver (Go core phase 7, #102) can be held to it byte for byte.
+
+Each test runs the real `beam` (.local/bin/beam, copied into a scratch install with its
+share/beam beside it) in a scratch home whose TV is `cec auto`, with a minimal PATH whose
+only cec-client is the stand-in (tests/stubs/cec_client.py). It checks stdout and stderr
+byte for byte, the exit code, and what cec-client was run with and sent: the exact
+`tx <me><tv>:44:<code>` and `tx ...:45` lines, `self` after each command, `-s` for the
+one-command ones, SIGINT to stop a held one and never `q`, and none left running. See
+cec_harness.py for how it runs both ways:
+
+  BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which runs cectv
+  BEAM_IMPL=go                    the bash beam with beam-core beside it; the tests check
+                                  that cectv didn't run. beam-core has no cec driver yet,
+                                  so they skip, and HandedBack checks it hands HDMI-CEC
+                                  commands back to the bash beam unchanged
+
+Some of what's pinned here is how cectv behaves today rather than how it should (the
+"can't" verbs exit 1; part 4 of #102 changes them on purpose); those tests say so. No test
+opens a real adapter: no real cec-client is on the PATH.
+"""
+import json
+import os
+import pty
+import select
+import subprocess
+import sys
+import termios
+import time
+import unittest
+
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cec_harness as cec  # noqa: E402
+from cec_harness import GO, BeamTestCase  # noqa: E402
+
+ARGV = ["-d", "1", "-t", "p", "-o", "Beam"]         # a held cec-client: a playback device called Beam
+SINGLE = ["-s", "-d", "1", "-t", "p", "-o", "Beam"]  # one command, then it exits
+STATUS = ["pow 0", "self", "name 0", "self", "gas", "self"]
+ON = b"tv:      TV (HDMI-CEC, auto)\npower:   on\n"
+NO_ANSWER = (b"cectv: the TV didn't answer over HDMI-CEC. Is it plugged into this computer, with CEC "
+             b"(Anynet+, SimpLink, Bravia Sync, ...) on in its settings?\n")
+NO_LEVEL = (b"cectv: this TV doesn't report its volume over HDMI-CEC (only an audio system does); "
+            b"use vol up and vol down\n")
+CANT_OPEN = (b". Is it plugged in, and can you use it? (your user needs to be in the group that owns /dev/cec* or "
+             b"the USB adapter, often video, uucp or dialout); is another program (Kodi, say) using it? "
+             b"See: cectv find\n")
+NO_ADAPTER = b"cectv: no HDMI-CEC adapter found" + CANT_OPEN
+BUSY = b"cectv: the adapter is busy (another Beam command is using it); try again\n"
+KEYS = (b"BACK, BLUE, CHANNELDOWN, CHANNELUP, CONTENTS, DOWN, ENTER, EXIT, FASTFORWARD, FF, GREEN, GUIDE, HOME, "
+        b"INFO, INPUT, LEFT, MENU, MUTE, MUTEOFF, MUTEON, NEXT, OK, PAGEDOWN, PAGEUP, PAUSE, PLAY, PLAYPAUSE, POWER, "
+        b"PREV, PREVIOUS, PREVIOUSCHANNEL, RECORD, RED, RETURN, REW, REWIND, RIGHT, ROOTMENU, SELECT, SETTINGS, "
+        b"SOURCE, STOP, UP, VOLUMEDOWN, VOLUMEUP, YELLOW, 0-9")
+AUDIO_20 = {"CEC_STUB_AUDIO": "14"}         # an audio system at 20
+AUDIO_20_MUTED = {"CEC_STUB_AUDIO": "94"}   # ...muted (bit 7)
+OLD_LIBCEC = {"CEC_STUB_VERSION": "6.0.2"}  # before 7.1.1: no `gas`
+WAIT = int(cec.WAIT)                        # BEAM_TEST_CEC_WAIT
+
+
+def press(code, me="4", tv="0"):
+    """What a key press sends: pressed, then released, each followed by `self`."""
+    return [f"tx {me}{tv}:44:{code}", "self", f"tx {me}{tv}:45", "self"]
+
+
+def no_key(name):
+    return b"cectv: no HDMI-CEC key '" + name.encode() + b"' (keys: " + KEYS + b")\n"
+
+
+def jq(obj):
+    """obj as jq prints it (json.dumps with an indent of 2, for these values)."""
+    return (json.dumps(obj, indent=2, ensure_ascii=False) + "\n").encode()
+
+
+def no_speaker():
+    return {"id": "", "kind": "", "host": "", "reachable": False, "volume": None, "muted": False, "playback": ""}
+
+
+class Status(BeamTestCase):
+    def test_on(self):
+        for args in (("status",), ("tv", "status")):
+            with self.subTest(args=args):
+                self.home.reset()
+                self.ok(*args, out=ON)
+                self.session("pow 0", "name 0", "gas")
+                self.assertEqual(self.home.argvs(), [ARGV])
+
+    def test_standby_and_turning(self):
+        # cectv status exits 1 when the TV isn't on (wait-tv relies on it); beam status still exits 0
+        for power, said in (("standby", b"standby"), ("to-on", b"turning on"), ("to-standby", b"turning off")):
+            with self.subTest(power=power):
+                out = b"tv:      TV (HDMI-CEC, auto)\npower:   " + said + b"\n"
+                env = {"CEC_STUB_POWER": power}
+                self.home.reset()
+                self.ok("status", out=out, env=env)
+                self.assertEqual(self.home.sent(raw=True), STATUS)
+                self.fails("tv", "status", out=out, err=b"", env=env)
+
+    def test_a_tv_that_doesnt_answer(self):
+        env = {"CEC_STUB_POWER": "unknown"}
+        self.ok("status", err=NO_ANSWER, env=env)
+        self.session("pow 0")   # nothing more is asked
+        self.fails("tv", "status", err=NO_ANSWER, env=env)
+
+    def test_an_audio_system(self):
+        self.ok("status", out=ON + b"volume:  20\n", env=AUDIO_20)
+        self.ok("status", out=ON + b"volume:  20 (muted)\n", env=AUDIO_20_MUTED)
+        self.ok("status", out=ON + b"volume:  30\n", env={"CEC_STUB_AUDIO": "1e"})
+
+    def test_an_older_libcec_without_gas(self):
+        # gas prints nothing before libcec 7.1.1: no level to report, even with an audio system
+        self.ok("status", out=ON, env={**OLD_LIBCEC, **AUDIO_20})
+        self.assertEqual(self.home.sent(raw=True), STATUS)
+
+    def test_a_busy_bus(self):
+        # libcec's log lines between the answers change nothing
+        self.ok("status", out=ON + b"volume:  30\n", env={"CEC_STUB_BUSY_LINES": "4", "CEC_STUB_AUDIO": "1e"})
+
+    def json(self, **tv):
+        want = {"tv": {"id": "desk", "backend": "cec", "reachable": True, "power": "on", "app": "",
+                       "name": "TV (HDMI-CEC, auto)", "app_name": "", "app_builtin": "", "on": True,
+                       "screen_off": False, "volume": None, "muted": False, "sleep_at": None, "sleep_in": None,
+                       "playing": None},
+                "speaker": no_speaker(), "screen": {}, "setup": {"configured": True},
+                "tvs": [{"id": "desk", "kind": "cec", "host": "auto", "speaker": "", "sonos": "", "current": True,
+                         "sleep_at": None, "sleep_in": None}],
+                "speakers": [], "scenes": [], "sonos": no_speaker()}
+        want["tv"].update(tv)
+        return want
+
+    def test_json(self):
+        self.ok("status", "--json", out=jq(self.json()))
+        self.assertEqual(self.home.sent(raw=True), STATUS)
+
+    def test_json_with_an_audio_system(self):
+        self.ok("status", "--json", out=jq(self.json(volume=20, muted=True)), env=AUDIO_20_MUTED)
+
+    def test_json_in_standby(self):
+        # The name and power, but not reachable (cectv status exits 1), so not on
+        self.ok("status", "--json", out=jq(self.json(reachable=False, power="standby", on=False)),
+                env={"CEC_STUB_POWER": "standby"})
+
+    def test_json_when_the_tv_doesnt_answer(self):
+        self.ok("status", "--json", out=jq(self.json(reachable=False, power="", name="", on=False)),
+                env={"CEC_STUB_POWER": "unknown"})
+
+
+class Power(BeamTestCase):
+    def test_on_and_off_are_single_commands(self):
+        for args, out, sent in ((("on",), b"asked the TV to turn on\n", "on 0"),
+                                (("tv", "on"), b"asked the TV to turn on\n", "on 0"),
+                                (("off",), b"asked the TV to go to standby\n", "standby 0"),
+                                (("tv", "off"), b"asked the TV to go to standby\n", "standby 0")):
+            with self.subTest(args=args):
+                self.home.reset()
+                self.ok(*args, out=out)
+                self.single(sent)
+
+    def test_on_and_off_on_a_busy_bus(self):
+        self.ok("on", out=b"asked the TV to turn on\n", env={"CEC_STUB_BUSY_LINES": "3"})
+        self.single("on 0")
+
+
+class Input(BeamTestCase):
+    def test_input_makes_this_computer_the_active_source(self):
+        for args in (("input",), ("tv", "input"), ("tv", "hdmi")):
+            with self.subTest(args=args):
+                self.home.reset()
+                self.ok(*args, out=b"the TV is showing this computer\n")
+                self.single("as")
+
+    def test_input_takes_no_argument(self):
+        self.fails("input", "2", err=b"cectv: over HDMI-CEC, input switches the TV to this computer: cectv input\n")
+        self.untouched()
+
+
+class Volume(BeamTestCase):
+    def test_the_level(self):
+        self.ok("vol", out=b"20\n", env=AUDIO_20)
+        self.session("gas")
+
+    def test_no_level_without_an_audio_system(self):
+        for env in ({}, {**OLD_LIBCEC, **AUDIO_20}):
+            for args in (("vol",), ("vol", "30")):
+                with self.subTest(env=env, args=args):
+                    self.home.reset()
+                    self.fails(*args, err=NO_LEVEL, env=env)
+                    self.session("gas")
+
+    def test_n_steps_up_and_down(self):
+        self.ok("vol", "30", out=b"30\n", env=AUDIO_20)   # the stand-in steps by 2
+        self.session("gas", *["volup"] * 5)
+        self.home.reset()
+        self.ok("vol", "15", out=b"14\n", env=AUDIO_20)   # it stops once past the level
+        self.session("gas", *["voldown"] * 3)
+        self.home.reset()
+        self.ok("vol", "20", out=b"20\n", env=AUDIO_20)   # already there
+        self.session("gas")
+        self.home.reset()
+        self.ok("volume", "250", out=b"100\n", env={"CEC_STUB_AUDIO": "62", "CEC_STUB_VOL_STEP": "1"})
+        self.session("gas", "volup", "volup")   # 250 is 100
+
+    def test_stuck(self):
+        # Three presses without a change, and it gives up where it is
+        self.ok("vol", "30", out=b"20\n", env={**AUDIO_20, "CEC_STUB_VOL_STEP": "0"})
+        self.session("gas", *["volup"] * 3)
+
+    def test_at_most_60_steps(self):
+        self.ok("vol", "100", out=b"60\n", env={"CEC_STUB_AUDIO": "00", "CEC_STUB_VOL_STEP": "1"})
+        self.session("gas", *["volup"] * 60)
+
+    def test_up_and_down_go_to_the_audio_system(self):
+        for args, sent in ((("vol", "up"), "volup"), (("vol", "+"), "volup"), (("vol", "down"), "voldown"),
+                           (("vol", "-"), "voldown")):
+            with self.subTest(args=args):
+                self.home.reset()
+                self.ok(*args, env=AUDIO_20)
+                self.session(sent)
+
+    def test_up_and_down_go_to_the_tv_without_one(self):
+        # libcec answers 7F (no audio system), so the TV gets the key
+        for args, sent, code in ((("vol", "up"), "volup", "41"), (("vol", "+"), "volup", "41"),
+                                 (("vol", "down"), "voldown", "42"), (("vol", "-"), "voldown", "42")):
+            with self.subTest(args=args):
+                self.home.reset()
+                self.ok(*args)
+                self.assertEqual(self.home.sent(raw=True), [sent, "self", *press(code)])
+                self.assertEqual(self.home.signals(), [2])
+
+    def test_a_bad_level(self):
+        self.fails("vol", "loud", err=b"cectv: usage: cectv vol [N|up|down]\n")
+        self.untouched()
+
+
+class Mute(BeamTestCase):
+    def test_with_an_audio_system_it_toggles_only_when_needed(self):
+        for cmd, env, sent in (("mute", AUDIO_20, ["gas", "mute"]), ("mute", AUDIO_20_MUTED, ["gas"]),
+                               ("unmute", AUDIO_20_MUTED, ["gas", "mute"]), ("unmute", AUDIO_20, ["gas"])):
+            with self.subTest(cmd=cmd, env=env):
+                self.home.reset()
+                self.ok(cmd, env=env)
+                self.session(*sent)
+
+    def test_without_one_the_tvs_mute_and_restore_keys(self):
+        for cmd, code in (("mute", "65"), ("unmute", "66")):
+            with self.subTest(cmd=cmd):
+                self.home.reset()
+                self.ok(cmd)
+                self.assertEqual(self.home.sent(raw=True), ["gas", "self", *press(code)])
+                self.assertEqual(self.home.signals(), [2])
+
+
+class Keys(BeamTestCase):
+    def test_names_and_aliases(self):
+        self.ok("key", "up", "OK", "back")
+        self.assertEqual(self.home.sent(raw=True), ["self", *press("01"), *press("00"), *press("0D")])
+        self.assertEqual(self.home.signals(), [2])
+        self.home.reset()
+        self.ok("tv", "key", "Channel_Up", "settings", "9")
+        self.assertEqual(self.home.sent(raw=True), ["self", *press("30"), *press("0A"), *press("29")])
+
+    def test_from_our_own_address(self):
+        self.ok("key", "up", env={"CEC_STUB_SELF": "8"})
+        self.assertEqual(self.home.sent(raw=True), ["self", *press("01", me="8")])
+
+    def test_raw_codes(self):
+        self.ok("key", "0x2b", "home")
+        self.assertEqual(self.home.sent(raw=True), ["self", *press("2B"), *press("09")])
+
+    def test_a_bad_name_sends_nothing(self):
+        self.fails("key", "up", "netflix", err=no_key("netflix"))
+        self.fails("key", "0x100", err=no_key("0x100"))
+        self.untouched()
+
+    def test_no_keys(self):
+        self.fails("key", err=b"cectv: usage: cectv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|... (several allowed)\n")
+        self.untouched()
+
+    def test_volume_keys_go_to_the_audio_system(self):
+        self.ok("key", "VOLUMEDOWN", "volume_up", "mute", env=AUDIO_20)
+        self.session("voldown", "volup", "mute")
+
+    def test_media_keys(self):
+        for verb, code in (("play", "44"), ("pause", "46"), ("stop", "45"), ("ff", "49"), ("rew", "48"),
+                           ("next", "4B"), ("prev", "4C")):
+            for args in ((verb,), ("tv", verb)):
+                if verb in ("next", "prev") and args == (verb,):
+                    continue   # beam next and prev aren't commands of beam's own
+                with self.subTest(args=args):
+                    self.home.reset()
+                    self.ok(*args)
+                    self.assertEqual(self.home.sent(raw=True), ["self", *press(code)])
+                    self.assertEqual(self.home.signals(), [2])
+
+
+class Adapters(BeamTestCase):
+    def test_auto(self):
+        self.ok("on", out=b"asked the TV to turn on\n")
+        self.assertEqual(self.home.argvs(), [SINGLE])
+        self.ok("tv", "host", out=b"auto\n")
+
+    def test_the_tvs_adapter_and_address(self):
+        self.home.tv("cec /dev/cec0 addr=5")
+        self.ok("on", out=b"asked the TV to turn on\n")
+        self.single("on 5", argv=[*SINGLE, "/dev/cec0"])
+        self.home.reset()
+        self.home.tv("cec /dev/cec0 addr=5")
+        self.ok("key", "up")
+        self.assertEqual(self.home.sent(raw=True), ["self", *press("01", tv="5")])
+        self.assertEqual(self.home.argvs(), [[*ARGV, "/dev/cec0"]])
+        self.home.reset()
+        self.home.tv("cec /dev/cec0 addr=5")
+        self.ok("status", out=b"tv:      TV (HDMI-CEC, /dev/cec0)\npower:   on\n")
+        self.session("pow 5", "name 5", "gas", argv=[*ARGV, "/dev/cec0"])
+        self.ok("tv", "host", out=b"/dev/cec0\n")
+
+    def test_addr_in_hex(self):
+        self.home.tv("cec auto addr=0xe")
+        self.ok("on", out=b"asked the TV to turn on\n")
+        self.single("on e")
+
+    def test_a_bad_addr(self):
+        for addr in ("20", "x", "-1"):
+            with self.subTest(addr=addr):
+                self.home.tv(f"cec auto addr={addr}")
+                self.fails("on", err=f"cectv: addr={addr} isn't a CEC logical address (0-14; the TV is 0)\n".encode())
+                self.untouched()
+
+    def test_cectv_adapter(self):
+        env = {"CECTV_ADAPTER": "/dev/cec1"}
+        self.ok("status", out=b"tv:      TV (HDMI-CEC, /dev/cec1)\npower:   on\n", env=env)
+        self.session("pow 0", "name 0", "gas", argv=[*ARGV, "/dev/cec1"])
+        self.ok("tv", "host", out=b"/dev/cec1\n", env=env)
+
+    def test_a_name_that_isnt_an_adapter(self):
+        for env, config, name in (({"CECTV_ADAPTER": "--bootloader"}, "cec auto", "--bootloader"),
+                                  ({}, "cec -x", "-x"), ({}, "cec /dev/cec0;reboot", "/dev/cec0;reboot")):
+            with self.subTest(name=name):
+                self.home.tv(config)
+                self.fails("on", env=env, err=f"cectv: {name!r} isn't an adapter cec-client knows; "
+                                              "see: cectv find\n".encode())
+                self.untouched()
+
+    def test_no_adapter(self):
+        # With -s, cec-client says "autodetect FAILED"; held, "...trying autodetect: FAILED"
+        env = {"CEC_STUB_ADAPTERS": ""}
+        self.fails("on", err=NO_ADAPTER, env=env)
+        self.assertEqual(self.home.argvs(), [SINGLE])
+        self.home.reset()
+        self.ok("status", err=NO_ADAPTER, env=env)   # beam status tolerates it
+        self.fails("tv", "status", err=NO_ADAPTER, env=env)
+        self.fails("key", "up", err=NO_ADAPTER, env=env)
+        self.assertEqual(self.home.sent(), [])
+
+    def test_an_adapter_that_cant_be_opened(self):
+        # Today: "auto" says no adapter was found even when one was; a named one says which
+        env = {"CEC_STUB_OPEN": "fail"}
+        self.fails("on", err=NO_ADAPTER, env=env)
+        self.fails("key", "up", err=NO_ADAPTER, env=env)
+        self.fails("on", err=b"cectv: couldn't open the adapter /dev/cec1" + CANT_OPEN,
+                   env={**env, "CECTV_ADAPTER": "/dev/cec1"})
+        self.assertEqual(self.home.sent(), [])
+
+    def test_an_adapter_that_never_opens(self):
+        t = time.monotonic()
+        self.ok("status", err=f"cectv: cec-client didn't answer (opening the adapter) within {WAIT}s\n".encode(),
+                env={"CEC_STUB_HANG": "open"})
+        self.assertLess(time.monotonic() - t, WAIT + 8)
+        self.assertEqual(self.home.argvs(), [ARGV])
+        self.assertEqual(self.home.sent(), [])
+
+    def test_a_command_that_never_answers(self):
+        self.ok("status", err=f"cectv: cec-client didn't answer (pow) within {WAIT}s\n".encode(),
+                env={"CEC_STUB_HANG": "pow"})
+        self.assertEqual(self.home.sent(raw=True), ["pow 0"])
+        self.assertEqual(self.home.signals(), [2])
+        self.home.reset()
+        self.fails("key", "up", err=f"cectv: cec-client didn't answer (tx) within {WAIT}s\n".encode(),
+                   env={"CEC_STUB_HANG": "tx"})
+        self.assertEqual(self.home.sent(raw=True), ["self", "tx 40:44:01"])
+        self.assertEqual(self.home.signals(), [2])
+
+    def test_a_single_command_that_never_finishes(self):
+        # The open wait and the command's, together (both BEAM_TEST_CEC_WAIT here)
+        for args, hang, sent in ((("on",), "on", "on 0"), (("input",), "as", "as")):
+            with self.subTest(args=args):
+                self.home.reset()
+                self.fails(*args, err=f"cectv: cec-client didn't finish {hang!r} within {2 * WAIT}s\n".encode(),
+                           env={"CEC_STUB_HANG": hang})
+                self.single(sent)
+
+    def test_busy(self):
+        # Another Beam command has the adapter: nothing runs, and beam says so once it's waited
+        with self.home.adapter_held():
+            self.ok("status", err=BUSY)
+            for args in (("on",), ("off",), ("input",), ("vol",), ("mute",), ("key", "up"), ("play",)):
+                with self.subTest(args=args):
+                    self.fails(*args, err=BUSY)
+            self.untouched()
+        self.ok("on", out=b"asked the TV to turn on\n")   # let go, it works
+
+    def test_find(self):
+        self.ok("tv", "find", out=b"/dev/ttyACM0     Pulse-Eight USB-CEC Adapter\n")
+        self.assertEqual(self.home.argvs(), [["-l"]])
+        self.ok("tv", "find", out=b"/dev/cec0        Linux\n/dev/ttyACM0     Pulse-Eight USB-CEC Adapter\n",
+                env={"CEC_STUB_ADAPTERS": "/dev/cec0,/dev/ttyACM0"})
+        self.ok("tv", "find", "--json", out=b'[{"com_port": "/dev/ttyACM0", "vendor_id": "2548", "product_id": "1002", '
+                                            b'"firmware_version": "12", "type": "Pulse-Eight USB-CEC Adapter"}]\n')
+        self.ok("tv", "find", out=b"no HDMI-CEC adapter found (cectv find lists /dev/cec* and USB-CEC adapters)\n",
+                env={"CEC_STUB_ADAPTERS": ""})
+        self.ok("tv", "find", "--json", out=b"[]\n", env={"CEC_STUB_ADAPTERS": ""})
+        self.fails("tv", "find", "x", err=b"cectv: usage: cectv find [--json]\n")
+
+
+class Unsupported(BeamTestCase):
+    def test_what_hdmi_cec_cant(self):
+        # Kept as they are (exit 1) until part 4 changes them on purpose
+        for args, name in ((("app", "netflix"), "app"), (("open", "https://example.com"), "open"),
+                           (("youtube", "dQw4w9WgXcQ"), "youtube"), (("tv", "ytsearch", "x"), "ytsearch"),
+                           (("tv", "yt", "x"), "yt"), (("tv", "launch", "x"), "launch"), (("tv", "apps"), "apps"),
+                           (("type", "hi"), "type"), (("tv", "cast", "x"), "cast"), (("notify", "hi"), "notify"),
+                           (("tv", "screen", "off"), "screen"), (("shot",), "shot"), (("peek",), "peek"),
+                           (("gridtype",), "gridtype")):
+            with self.subTest(args=args):
+                self.fails(*args, err=f"cectv: {name} isn't available over HDMI-CEC (no apps, casting or "
+                                      "typing)\n".encode())
+        self.untouched()
+
+    def test_unknown(self):
+        for args, name in ((("pair",), "pair"), (("close", "x"), "close"), (("tv", "dance"), "dance")):
+            with self.subTest(args=args):
+                self.fails(*args, err=f"cectv: unknown command {name!r}; see: cectv --help\n".encode())
+        self.untouched()
+
+    def test_apps_all(self):
+        self.fails("apps", "--all", code=2, err=b"beam: the desk (cec) can't list its apps\n")
+        self.assertEqual(self.home.cectv_runs(), [])
+
+    def test_cast(self):
+        self.fails("cast", "movie.mkv",
+                   err=b"beam: desk is controlled over HDMI-CEC, which can't cast; cast to another TV: "
+                       b"beam -t <tv> cast ...\n")
+        self.assertEqual(self.home.cectv_runs(), [])
+
+    def test_help(self):
+        doc = cec.CECTV.read_text().split('"""')[1].strip() + "\n"
+        for args in (("tv",), ("tv", "--help")):
+            with self.subTest(args=args):
+                self.ok(*args, out=doc.encode())
+        self.untouched()
+
+
+class Remote(BeamTestCase):
+    HELP = ("remote: arrows move · Enter OK · Backspace back · h home · u menu · i info "
+            "· s source\r\n        + / - volume · m mute · space play/pause · q quit\r\n").encode()
+
+    def test_needs_a_terminal(self):
+        self.fails("remote", err=b"cectv: remote needs a terminal\n")
+        self.untouched()
+
+    def test_keys_from_the_terminal(self):
+        master, slave = pty.openpty()
+        env = {**self.home.env, **({} if GO else {"BEAM_NO_CORE": "1"})}
+        proc = subprocess.Popen([str(self.home.beam_path), "remote"], stdin=slave, stdout=slave, stderr=slave,
+                                env=env, cwd=self.home.root)
+        os.close(slave)
+        out = b""
+
+        def read_until(want, timeout=30):
+            nonlocal out
+            end = time.monotonic() + timeout
+            while want not in out and time.monotonic() < end:
+                if select.select([master], [], [], 0.2)[0]:
+                    try:
+                        out += os.read(master, 4096)
+                    except OSError:
+                        break
+            return want in out
+
+        def wait_for(cond, what, timeout=20):
+            end = time.monotonic() + timeout
+            while not cond():
+                if time.monotonic() > end:
+                    self.fail(f"waited {timeout}s for {what}: {self.home.entries()}")
+                time.sleep(0.05)
+
+        try:
+            self.assertTrue(read_until(b"q quit"), out)
+
+            def raw():
+                lflag = termios.tcgetattr(master)[3]
+                return not lflag & (termios.ICANON | termios.ECHO)
+            wait_for(raw, "the remote to put the terminal in raw mode")
+            os.write(master, b"\x1b[A")
+            wait_for(lambda: self.home.sent(raw=True)[-1:] == ["self"] and len(self.home.sent()) == 2, "UP")
+            os.write(master, b"h")
+            wait_for(lambda: len(self.home.sent()) == 4, "HOME")
+            # Idle for 3 s, it lets the adapter go; the next key opens it again
+            wait_for(lambda: self.home.signals() == [2], "the adapter to be let go", timeout=10)
+            os.write(master, b"+")
+            wait_for(lambda: len(self.home.sent()) == 7, "VOLUMEUP")
+            os.write(master, b"q")
+            self.assertEqual(proc.wait(30), 0)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            os.close(master)
+        self.assertTrue(out.startswith(self.HELP), out)
+        self.assertEqual(self.home.sent(raw=True), ["self", *press("01"), *press("09"),
+                                                    "volup", "self", *press("41")])
+        self.assertEqual(self.home.argvs(), [ARGV, ARGV])
+        self.assertEqual(self.home.signals(), [2, 2])
+        if GO:
+            self.assertEqual(self.home.cectv_runs(), [])
+
+
+class Pipe(BeamTestCase):
+    READY = b'{"ready": true, "keyboard": false}\n'
+
+    def test_lines_in_json_out(self):
+        # text, del and move have nothing to do over HDMI-CEC; a bad key is said, not fatal,
+        # and lets the adapter go: the next line opens it again
+        self.ok("pipe", input=b"key up\ntext hello\ndel 2\nmove 3 4\nenter\nkey nope\nwake\n",
+                out=b'{"power": "Active"}\n' + self.READY, err=b"cectv pipe: key: " + no_key("nope")[7:])
+        self.assertEqual(self.home.sent(raw=True), ["pow 0", "self", *press("01"), *press("00"), "on 0", "self"])
+        self.assertEqual(self.home.argvs(), [ARGV, ARGV])
+        self.assertEqual(self.home.signals(), [2, 2])
+
+    def test_a_tv_in_standby(self):
+        self.ok("pipe", out=b'{"power": "Standby"}\n' + self.READY, env={"CEC_STUB_POWER": "standby"})
+        self.session("pow 0")
+
+    def test_lines_it_doesnt_know(self):
+        self.ok("pipe", input=b"bogus\nkey\nclick\n", out=b'{"power": "Active"}\n' + self.READY)
+        self.session("pow 0")
+
+    def test_no_adapter_ends_it(self):
+        self.fails("pipe", input=b"key up\n", err=NO_ADAPTER, env={"CEC_STUB_ADAPTERS": ""})
+        self.assertEqual(self.home.sent(), [])
+
+    def test_a_key_the_bus_never_answers(self):
+        self.ok("pipe", input=b"key up\nwake\n", out=b'{"power": "Active"}\n' + self.READY,
+                err=f"cectv pipe: key: cec-client didn't answer (tx) within {WAIT}s\n".encode(),
+                env={"CEC_STUB_HANG": "tx"})
+        self.assertEqual(self.home.sent(raw=True), ["pow 0", "self", "tx 40:44:01", "on 0", "self"])
+        self.assertEqual(self.home.signals(), [2, 2])
+
+    def test_the_power_poll(self):
+        # Polled every POLL seconds (BEAM_TEST_CEC_WAIT here): a change is said once
+        env = {**self.home.env, "CEC_STUB_POWER_AFTER": "1:standby", **({} if GO else {"BEAM_NO_CORE": "1"})}
+        proc = subprocess.Popen([str(self.home.beam_path), "pipe"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, env=env, cwd=self.home.root)
+        try:
+            lines = [proc.stdout.readline() for _ in range(3)]
+            proc.stdin.close()
+            self.assertEqual(proc.wait(30), 0)
+            err = proc.stderr.read()
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            proc.stdout.close()
+            proc.stderr.close()
+        self.assertEqual(lines, [b'{"power": "Active"}\n', self.READY, b'{"power": "Standby"}\n'])
+        self.assertEqual(err, b"")
+        self.assertEqual(self.home.sent(raw=True)[:4], ["pow 0", "self", "pow 0", "self"])
+        self.assertEqual(self.home.signals(), [2])
+
+
+class WhichTV(BeamTestCase):
+    def setUp(self):
+        super().setUp()
+        self.home.tvs(("desk", "cec auto"), ("other", "cec /dev/cec1 addr=4"))
+
+    def test_the_current_tv(self):
+        self.ok("on", out=b"asked the TV to turn on\n")
+        self.single("on 0")
+
+    def test_the_tv_named_first(self):
+        for args in (("other", "on"), ("oth", "on"), ("-t", "other", "on"), ("--tv=other", "on")):
+            with self.subTest(args=args):
+                self.home.cec_log.unlink(missing_ok=True)
+                self.ok(*args, out=b"asked the TV to turn on\n")
+                self.single("on 4", argv=[*SINGLE, "/dev/cec1"])
+        self.home.cec_log.unlink(missing_ok=True)
+        self.ok("other", "status", out=b"tv:      TV (HDMI-CEC, /dev/cec1)\npower:   on\n")
+        self.session("pow 4", "name 4", "gas", argv=[*ARGV, "/dev/cec1"])
+
+
+class HandedBack(BeamTestCase):
+    """Until beam-core has a cec driver, it hands each HDMI-CEC command back to the bash
+    beam, which runs cectv: the same as without beam-core."""
+
+    hands_back = True
+
+    def setUp(self):
+        if not GO:
+            self.skipTest("compares the Go beam with the bash beam (BEAM_IMPL=go)")
+        super().setUp()
+
+    def test_commands_go_back_unchanged(self):
+        for args, env in ((("status",), None), (("status", "--json"), AUDIO_20), (("tv", "status"), None),
+                          (("on",), None), (("off",), None), (("tv", "on"), None), (("input",), None),
+                          (("input", "2"), None), (("vol",), AUDIO_20), (("vol", "30"), AUDIO_20), (("vol", "up"), None),
+                          (("vol", "loud"), None), (("mute",), None), (("unmute",), AUDIO_20_MUTED),
+                          (("key", "up", "back"), None), (("key",), None), (("key", "nope"), None), (("play",), None),
+                          (("tv", "next"), None), (("app", "netflix"), None),
+                          (("close", "x"), None), (("tv", "host"), None), (("desk", "vol"), AUDIO_20),
+                          (("on",), {"CEC_STUB_ADAPTERS": ""}), (("status",), {"CEC_STUB_POWER": "unknown"})):
+            with self.subTest(args=args, env=env):
+                self.same_both_ways(*args, env=env)   # (which checks beam-core handed it to cectv)
+
+    def test_the_pipe(self):
+        self.same_both_ways("pipe", input=b"key up\nwake\n")
+
+
+if __name__ == "__main__":
+    unittest.main()
