@@ -317,3 +317,34 @@ func TestLaunchWithoutTransport(t *testing.T) {
 		t.Errorf("Launch: %+v %v, sent %v", st, err, d.Types("receiver"))
 	}
 }
+
+// A device sending only messages that don't decode is silent: the heartbeat closes it.
+func TestBadMessagesAreSilence(t *testing.T) {
+	d := device(t)
+	castv2.Heartbeat, castv2.Silence = 50*time.Millisecond, 300*time.Millisecond
+	d.Mu.Lock()
+	d.NoPong = true
+	d.Mu.Unlock()
+	c := dial(t)
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(50 * time.Millisecond):
+				d.Raw([]byte{0, 0, 0, 2, 0x0b, 0x00})
+			}
+		}
+	}()
+	select {
+	case <-c.Done():
+		var te castv2.TimeoutError
+		if !errors.As(c.Err(), &te) {
+			t.Errorf("closed for %v", c.Err())
+		}
+	case <-time.After(3 * time.Second):
+		t.Error("still open with the device sending only bad messages")
+	}
+}

@@ -275,12 +275,13 @@ func (c *Conn) read() {
 			c.shut(err)
 			return
 		}
+		if err != nil {
+			continue // a whole frame with a message that doesn't decode is skipped: not a sign of life
+		}
 		c.mu.Lock()
 		c.lastHeard = time.Now()
 		c.mu.Unlock()
-		if err == nil { // a whole frame with a message that doesn't decode is skipped
-			c.handle(m)
-		}
+		c.handle(m)
 	}
 }
 

@@ -296,7 +296,7 @@ func TestYouTube(t *testing.T) {
 		t.Fatal(err)
 	}
 	if d.App != castv2.YouTubeApp || !slices.Equal(*told, []string{"screen test-screen-1",
-		"bind Python android-phone-13.14.55", "setPlaylist dQw4w9WgXcQ -1"}) {
+		"bind Beam android-phone-13.14.55", "setPlaylist dQw4w9WgXcQ -1"}) {
 		t.Errorf("app %s, told %q", d.App, *told)
 	}
 	if got := d.Types("urn:x-cast:com.google.youtube.mdx"); !slices.Equal(got, []string{"getMdxSessionStatus"}) {
