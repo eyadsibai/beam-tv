@@ -399,4 +399,4 @@ def main(argv=None, connect_fn=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(tvcommon.run_logged("chromecast", main))

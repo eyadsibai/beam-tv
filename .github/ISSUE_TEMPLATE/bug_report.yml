@@ -25,7 +25,7 @@ body:
     id: what
     attributes:
       label: What happened, and what you expected
-      description: Include the exact command and its output. Remove your TV's IP and MAC address if you'd rather not share them.
+      description: Include the exact command and its output. Remove your TV's IP and MAC address if you'd rather not share them. Please attach the file `beam logs --bundle` writes (it takes out your addresses and TV names; look it over first).
       render: text
     validations:
       required: true

@@ -53,11 +53,14 @@ VERSION = "1"
 
 
 class LibraryError(Exception):
-    """Something to tell the user; never holds a token. `status` is the HTTP status, if any."""
+    """Something to tell the user; never holds a token. `status` is the HTTP status, if any.
+    `log_message` is what beam's log says instead, when the message names an item (a title
+    is never logged); without one the log has the message redacted."""
 
-    def __init__(self, message, status=None):
+    def __init__(self, message, status=None, log_message=None):
         super().__init__(message)
         self.status = status
+        self.log_message = log_message
 
 
 # ---------- settings ----------
@@ -682,10 +685,12 @@ class Plex(Server):
         m = self.lookup(item_id)
         media, part = self.part(m)
         if not part.get("key"):
-            raise LibraryError(f"{self.name} has no file for {m.get('title') or item_id}")
+            raise LibraryError(f"{self.name} has no file for {m.get('title') or item_id}",
+                               log_message="library: the server has no file for the item")
         if len(media.get("Part") or []) > 1:
             raise LibraryError(f"{m.get('title') or item_id} is split into {len(media['Part'])} files on "
-                               f"{self.name}; Beam plays videos that are one file")
+                               f"{self.name}; Beam plays videos that are one file",
+                               log_message=f"library: the item is split into {len(media['Part'])} files")
         streams = part.get("Stream") or []
         v = next((s for s in streams if s.get("streamType") == 1), {})
         subs = [s for s in streams if s.get("streamType") == 3 and s.get("key")
@@ -1018,4 +1023,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(tvcommon.run_logged("library", main, sys.argv[1:]))

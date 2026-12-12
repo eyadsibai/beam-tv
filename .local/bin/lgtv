@@ -132,6 +132,7 @@ def debug(msg):
     """A timing line on stderr, with LGTV_DEBUG=1 (to see which step stalls on a real TV)."""
     if os.environ.get("LGTV_DEBUG", "") not in ("", "0"):
         print(f"lgtv debug: {msg}", file=sys.stderr, flush=True)
+    tvcommon.log("lgtv", "DEBUG", msg)   # with BEAM_DEBUG=1 (or beam logs --debug-on)
 
 
 async def open_ws(url, deadline=14.0, what="connect", **kw):
@@ -1860,7 +1861,11 @@ async def run_with(action, cmd, force_pair=False):
     """Connect, pair if need be, and run action(tv); a failure is said as `cmd` failing."""
     async with TV(force_pair=force_pair) as tv:
         try:
-            await action(tv)
+            if cmd == "pipe":   # the remote's session: its own lines in beam's log
+                with tvcommon.logged_session("lgtv", tv.host):
+                    await action(tv)
+            else:
+                await action(tv)
         except RuntimeError as e:
             die(f"{cmd} failed: {e}")
         except TimeoutError:   # call() waits 15 s for each answer
@@ -1895,4 +1900,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    tvcommon.run_logged("lgtv", main)

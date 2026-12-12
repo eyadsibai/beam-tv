@@ -1,0 +1,309 @@
+package beamlog
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// sandbox gives the test a scratch home and state folder, and none of the user's TV settings.
+func sandbox(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	for k, v := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, "config"),
+		"XDG_STATE_HOME": filepath.Join(home, "state"), "BEAM_TV": "", "LGTV_HOST": "", "BEAM_DEBUG": "",
+		"BEAM_TV_KIND": "", "BEAM_LOG_DEBUG": ""} {
+		t.Setenv(k, v)
+	}
+	return home
+}
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestCommandLine(t *testing.T) {
+	home := sandbox(t)
+	path := filepath.Join(home, "state", "beam", "beam.log")
+	if Path() != path {
+		t.Fatalf("Path() = %q, want %q", Path(), path)
+	}
+	Command("tv on", 0, 1520*time.Millisecond, "never shown on success", false)
+	Command("status", 0, time.Second, "", true) // asked every few seconds: DEBUG only
+	Command("vol", 1, 40*time.Millisecond, "the TV at https://tv.example/x?token=SECRET (aa:bb:cc:dd:ee:ff) doesn't answer\n", false)
+	got := read(t, path)
+	want := regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}[+-]\d{4} beam-core INFO \[\d+\] tv on: exit 0 in 1\.52s\n` +
+		`\S+ beam-core ERROR \[\d+\] vol: exit 1 in 0\.04s: the TV at the link \(the MAC\) doesn't answer\n$`)
+	if !want.MatchString(got) {
+		t.Errorf("log:\n%s", got)
+	}
+	if strings.Contains(got, "SECRET") || strings.Contains(got, "never shown") {
+		t.Errorf("log has what it mustn't:\n%s", got)
+	}
+	if st, err := os.Stat(path); err != nil || st.Mode().Perm() != 0o600 {
+		t.Errorf("mode: %v %v", st.Mode(), err)
+	}
+}
+
+func TestRotation(t *testing.T) {
+	home := sandbox(t)
+	path := filepath.Join(home, "state", "beam", "beam.log")
+	os.MkdirAll(filepath.Dir(path), 0o700)
+	os.WriteFile(path, []byte(strings.Repeat("x", int(Max))), 0o600)
+	Write("after")
+	if old := read(t, path+".1"); int64(len(old)) != Max {
+		t.Errorf("beam.log.1 has %d bytes", len(old))
+	}
+	if now := read(t, path); now != "after\n" {
+		t.Errorf("beam.log: %q", now)
+	}
+}
+
+func TestName(t *testing.T) {
+	scene := func(w string) bool { return w == "movie" }
+	for _, c := range []struct {
+		words []string
+		name  string
+		quiet bool
+	}{
+		{nil, "help", true},
+		{[]string{"status", "--json"}, "status", true},
+		{[]string{"tv", "on"}, "tv on", false},
+		{[]string{"tv", "youtube", "--stdin"}, "tv youtube", false},
+		{[]string{"tv", "status"}, "tv status", true},
+		{[]string{"vol", "20"}, "vol", false},
+		{[]string{"cast", "/home/me/secret film.mkv"}, "cast", false},
+		{[]string{"cast", "https://x.test/a"}, "cast", false},
+		{[]string{"cast", "status"}, "cast status", true},
+		{[]string{"tv", "https://x.test/a"}, "tv", false},
+		{[]string{"movie"}, "scene", false},
+		{[]string{"bedroom-typo", "on"}, "unknown", false},
+	} {
+		name, quiet := Name(c.words, scene)
+		if name != c.name || quiet != c.quiet {
+			t.Errorf("Name(%q) = %q %v, want %q %v", c.words, name, quiet, c.name, c.quiet)
+		}
+	}
+}
+
+func TestLastLine(t *testing.T) {
+	var sink strings.Builder
+	l := &LastLine{W: &sink}
+	l.Write([]byte("beam: first\nbeam: sec"))
+	l.Write([]byte("ond\n\n"))
+	if l.Last() != "beam: second" || sink.String() != "beam: first\nbeam: second\n\n" {
+		t.Errorf("Last() = %q, passed on %q", l.Last(), sink.String())
+	}
+	l.Write([]byte("unfinished"))
+	if l.Last() != "unfinished" {
+		t.Errorf("Last() = %q", l.Last())
+	}
+}
+
+func TestDebugAddsTheKind(t *testing.T) {
+	home := sandbox(t)
+	t.Setenv("BEAM_DEBUG", "1")
+	t.Setenv("BEAM_TV_KIND", "lg")
+	t.Setenv("BEAM_TV", "living")
+	Command("status", 0, 0, "", true)
+	if got := read(t, filepath.Join(home, "state", "beam", "beam.log")); !strings.Contains(got, " beam-core DEBUG [") ||
+		!strings.Contains(got, "] status: exit 0 in 0.00s (tv living, lg)\n") {
+		t.Errorf("log: %q", got)
+	}
+}
+
+// Lines written at once by many writers each arrive whole
+func TestConcurrentWriters(t *testing.T) {
+	home := sandbox(t)
+	done := make(chan bool)
+	for w := 0; w < 8; w++ {
+		go func(w int) {
+			for i := 0; i < 200; i++ {
+				Log("test", "INFO", fmt.Sprintf("%03d %s", i, strings.Repeat(string(rune('g'+w)), 300)))
+			}
+			done <- true
+		}(w)
+	}
+	for w := 0; w < 8; w++ {
+		<-done
+	}
+	lines := strings.Split(strings.TrimSuffix(read(t, filepath.Join(home, "state", "beam", "beam.log")), "\n"), "\n")
+	whole := regexp.MustCompile(`^\S+ test INFO \[\d+\] \d{3} (g{300}|h{300}|i{300}|j{300}|k{300}|l{300}|m{300}|n{300})$`)
+	if len(lines) != 1600 {
+		t.Fatalf("%d lines", len(lines))
+	}
+	for _, l := range lines {
+		if !whole.MatchString(l) {
+			t.Fatalf("a mixed line: %q", l)
+		}
+	}
+}
+
+// A log that can't be written is skipped, quietly
+func TestUnwritable(t *testing.T) {
+	home := sandbox(t)
+	os.WriteFile(filepath.Join(home, "state"), []byte("a file, not a folder"), 0o600)
+	Log("test", "ERROR", "nowhere to go") // must not panic
+}
+
+// The one redactor's table, which the bash, Python and Swift ones run too
+func TestRedactCorpus(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "tests", "redact_corpus.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Cases []struct{ In, Out string }
+	}
+	if err := json.Unmarshal(b, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	if len(corpus.Cases) < 40 {
+		t.Fatalf("%d cases", len(corpus.Cases))
+	}
+	for _, c := range corpus.Cases {
+		if got := Redact(c.In); got != c.Out {
+			t.Errorf("Redact(%q)\n got %q\nwant %q", c.In, got, c.Out)
+		}
+	}
+}
+
+// A message is redacted; the safe part (the command's words) is kept
+func TestLogSafe(t *testing.T) {
+	home := sandbox(t)
+	LogSafe("beam-core", "ERROR", "cast: exit 1 in 0.10s", "no such file: /home/me/My Film.mkv")
+	got := read(t, filepath.Join(home, "state", "beam", "beam.log"))
+	if !strings.HasSuffix(got, "] cast: exit 1 in 0.10s: no such file: …\n") || strings.Contains(got, "My Film") {
+		t.Errorf("log: %q", got)
+	}
+}
+
+// The same line again within a minute is left out (a failure repeating every 2 s)
+func TestRepeatsLeftOut(t *testing.T) {
+	home := sandbox(t)
+	for i := 0; i < 5; i++ {
+		Command("cast watch", 1, time.Duration(i)*time.Millisecond*30, "the service isn't running", true)
+	}
+	Command("cast watch", 1, 0, "something else", true)
+	lines := strings.Split(strings.TrimSpace(read(t, filepath.Join(home, "state", "beam", "beam.log"))), "\n")
+	if len(lines) != 2 {
+		t.Errorf("%d lines: %q", len(lines), lines)
+	}
+}
+
+// An entry of several lines (a crash and its trace) again is left out whole
+func TestARepeatedEntryLeftOut(t *testing.T) {
+	home := sandbox(t)
+	stamp := time.Now().Format("2006-01-02T15:04:05.000-0700")
+	entry := []string{stamp + " go ERROR [1] crashed: boom", stamp + " go ERROR [1] trace: a.go:3 in f"}
+	for i := 0; i < 3; i++ {
+		Write(entry...)
+	}
+	Write(stamp+" go ERROR [1] crashed: boom", stamp+" go ERROR [1] trace: b.go:9 in g")
+	lines := strings.Split(strings.TrimSpace(read(t, filepath.Join(home, "state", "beam", "beam.log"))), "\n")
+	if len(lines) != 4 {
+		t.Errorf("%d lines: %q", len(lines), lines)
+	}
+}
+
+// BEAM_LOG_DEBUG=1 in the config turns DEBUG lines on, without the environment
+func TestDebugFromTheConfig(t *testing.T) {
+	home := sandbox(t)
+	os.Unsetenv("BEAM_LOG_DEBUG")
+	os.Unsetenv("BEAM_DEBUG")
+	os.MkdirAll(filepath.Join(home, "config", "beam"), 0o700)
+	os.WriteFile(filepath.Join(home, "config", "beam", "config"), []byte("BEAM_LOG_DEBUG=0\nBEAM_LOG_DEBUG=1\n"), 0o600)
+	if !Debugging() {
+		t.Error("BEAM_LOG_DEBUG=1 in the config: not debugging")
+	}
+	t.Setenv("BEAM_LOG_DEBUG", "0")
+	if Debugging() {
+		t.Error("BEAM_LOG_DEBUG=0 in the environment wins")
+	}
+}
+
+// Many writers past the size at once: the log moves once each time it's full, never a new
+// one over beam.log.1 (which is never smaller than Max), and no line is mixed
+func TestRotationUnderTheLock(t *testing.T) {
+	home := sandbox(t)
+	old := Max
+	Max = 4000
+	defer func() { Max = old }()
+	path := filepath.Join(home, "state", "beam", "beam.log")
+	var wg sync.WaitGroup
+	for w := 0; w < 8; w++ {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			for i := 0; i < 300; i++ {
+				Log("test", "INFO", fmt.Sprintf("writer %d line %d %s", w, i, strings.Repeat("z", 60)))
+				if st, err := os.Stat(path + ".1"); err == nil && st.Size() < Max {
+					t.Errorf("beam.log.1 has %d bytes", st.Size())
+					return
+				}
+			}
+		}(w)
+	}
+	wg.Wait()
+	whole := regexp.MustCompile(`^\S+ test INFO \[\d+\] writer \d line \d+ z{60}$`)
+	for _, f := range []string{path, path + ".1"} {
+		for _, l := range strings.Split(strings.TrimSpace(read(t, f)), "\n") {
+			if !whole.MatchString(l) {
+				t.Fatalf("a mixed line in %s: %q", f, l)
+			}
+		}
+	}
+	if _, err := os.Stat(path + ".lock"); err == nil {
+		t.Error("the lock was left")
+	}
+}
+
+// The command words are the Python ones (tvcommon.COMMAND_WORDS, which the bash beam's is_command
+// matches): a command missing here would be logged as "unknown".
+func TestCommandsAreTvcommons(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "..", "..", ".local", "share", "beam", "tvcommon.py"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := regexp.MustCompile(`(?s)\nCOMMAND_WORDS = frozenset\(\{(.*?)\}\)`).FindSubmatch(src)
+	if block == nil {
+		t.Fatal("no COMMAND_WORDS in tvcommon.py")
+	}
+	want := map[string]bool{}
+	for _, m := range regexp.MustCompile(`"([^"]+)"`).FindAllSubmatch(block[1], -1) {
+		want[string(m[1])] = true
+	}
+	for w := range want {
+		if !commands[w] {
+			t.Errorf("%q is in tvcommon.COMMAND_WORDS but not in commands", w)
+		}
+	}
+	for w := range commands {
+		if !want[w] {
+			t.Errorf("%q is in commands but not in tvcommon.COMMAND_WORDS", w)
+		}
+	}
+}
+
+// A word after a command is named only when it's one of the command's own, as in the bash beam
+func TestNameKeepsOnlyKnownWords(t *testing.T) {
+	for words, want := range map[[2]string]string{
+		{"tv", "volume"}: "tv volume", {"tv", "movie"}: "tv", {"cast", "resync"}: "cast resync",
+		{"youtube", "search"}: "youtube search", {"youtube", "https"}: "youtube", {"key", "ENTER"}: "key",
+	} {
+		if got, _ := Name(words[:], nil); got != want {
+			t.Errorf("%q: %q, want %q", words, got, want)
+		}
+	}
+}

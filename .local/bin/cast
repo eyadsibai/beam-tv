@@ -138,8 +138,12 @@ def die(msg):
     sys.exit(f"cast: {msg}")
 
 
-def log(*a):
+def log(*a, level=None):
+    """A line in daemon.log (the service's own, with ffmpeg's and the TV's requests), and with a
+    level also in beam's log (beam logs), redacted there: no files, links or quoted text."""
     print(time.strftime("%H:%M:%S"), *a, file=sys.stderr, flush=True)
+    if level:
+        tvcommon.log("cast", level, " ".join(str(x) for x in a))
 
 
 def build_id(files=None):
@@ -268,12 +272,26 @@ def run(cmd, timeout=60, env=None, input=None):
                           input=input, stdin=None if input is not None else subprocess.DEVNULL)
 
 
+# Its command words, which its "started" log line may name (tvcommon.run_logged)
+LOG_WORDS = ("daemon", "play", "add", "resume", "toggle", "next", "prev", "jump", "restart", "seek", "remove",
+             "move", "status", "thumbs", "videos", "watch", "pause", "stop", "clear", "quit", "resync")
+
+
 class Halted(Exception):
     """A broadcast was stopped: a TV still getting ready doesn't play it."""
 
 
 class Superseded(Exception):
     """A newer command took over while an older one was getting ready."""
+
+
+class NamedError(RuntimeError):
+    """An error whose message names what the log mustn't (a file, a video): the status gets the
+    message, the log only `log_message`, fixed words of Beam's own."""
+
+    def __init__(self, message, log_message):
+        super().__init__(message)
+        self.log_message = log_message
 
 
 def tv_name():
@@ -391,7 +409,7 @@ def probe(path):
              ":stream_tags=language,title"
              ":stream_disposition=default", "-of", "json", path])
     if r.returncode:
-        raise RuntimeError(f"can't read {os.path.basename(path)}: {r.stderr.strip()[:200]}")
+        raise NamedError(f"can't read {os.path.basename(path)}: {r.stderr.strip()[:200]}", "can't read the file")
     return json.loads(r.stdout)
 
 
@@ -476,7 +494,7 @@ def hw_encoder():
                     break
         _hw_cached = found if found is not None else False
         if found:
-            log("hardware encoder:", found[1], found[2] or "")
+            log("hardware encoder:", found[1], found[2] or "", level="INFO")
         return found
 
 
@@ -628,7 +646,7 @@ def resolve_link(url):
             timeout=90, input=url + "\n")
     if r.returncode:
         err = (r.stderr.strip().splitlines() or ["yt-dlp failed"])[-1]
-        raise RuntimeError(tvcommon.redact_links(err.replace("ERROR: ", ""))[:200])
+        raise NamedError(tvcommon.redact_links(err.replace("ERROR: ", ""))[:200], "the link couldn't be played")
     j = json.loads(r.stdout.splitlines()[-1])
     fmts = j.get("requested_formats") or [j]
     inputs = [(f["url"], f.get("http_headers") or j.get("http_headers") or {}) for f in fmts]
@@ -763,7 +781,7 @@ class CastLink:
         try:
             return self.call(cmd, timeout=timeout, **args)
         except CastError as e:
-            log(f"cast {cmd}: {e}")
+            log(f"cast {cmd}: {e}", level="WARN")
             return None
 
     def close(self):
@@ -1215,7 +1233,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     p.wait()
                 err_thread.join(timeout=1)
                 if DEBUG:
-                    log(f"stream ended: {wrote} bytes sent, {'TV hung up' if aborted else 'ffmpeg exited'} (rc {p.returncode})")
+                    log(f"stream ended: {wrote} bytes sent, {'TV hung up' if aborted else 'ffmpeg exited'} (rc {p.returncode})",
+                        level="INFO")
                 if p.returncode not in (0, None, -9) and last_err[0]:
                     log("ffmpeg:", last_err[0])
                 if complete:
@@ -1223,7 +1242,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # Retry once on CPU if the GPU encoder rejected an exotic pixel format before emitting any output.
             if aborted or complete or wrote > 0 or p.returncode in (0, -9):
                 break
-            log("hardware encode produced no output; falling back to libx264")
+            log("hardware encode produced no output; falling back to libx264", level="WARN")
 
 
 RELAYS_KEPT = 8  # videos the relay still serves (a newer command's, and a few before it)
@@ -1333,7 +1352,19 @@ class Player:
         save_json(QUEUE_FILE, {"items": [{k: i.get(k) for k in ("src", "kind", "title", "transcode", "subs", "duration")}
                                          for i in self.items], "index": self.index})
 
-    def set_state(self, state, message=""):
+    def set_state(self, state, message="", log_message=None):
+        """`log_message`: what beam's log says for an error, when `message` names what it mustn't
+        (a library item's title); else `message` goes there redacted."""
+        if state != self.state or state == "error":
+            # The state, the item's kind and where it is in the queue: never its file, link or title
+            item = self.items[self.index] if 0 <= self.index < len(self.items) else {}
+            where = f" ({item.get('kind') or '?'}, {self.index + 1} of {len(self.items)})" if item else ""
+            if state != "error":
+                tvcommon.log("cast", "INFO", safe=f"{state}{where}")
+            elif log_message is not None:
+                tvcommon.log("cast", "WARN", safe=f"{state}{where}: {log_message}")
+            else:
+                tvcommon.log("cast", "WARN", message, safe=f"{state}{where}")
         self.state, self.message = state, message
         if state in ("idle", "stopped", "error"):
             self.idle_since = time.time()
@@ -1565,7 +1596,8 @@ class Player:
         self.halt()
         if to and to.get("host") and (to["host"] != self.host or to.get("via", "dlna") != self.via):
             # another TV (or the same one, now over Google Cast): halt() stopped the old one
-            log(f"switching to the TV at {to['host']}" + (" (Google Cast)" if to.get("via") == "chromecast" else ""))
+            log(f"switching to the TV at {to['host']}" + (" (Google Cast)" if to.get("via") == "chromecast" else ""),
+                level="INFO")
             old = self.ctrl
             # Nothing learned about the old TV carries over: its addresses mustn't fetch from us any more.
             self.host, self.tv, self.ctrl, self.my_ip = to["host"], to.get("tv"), None, None
@@ -1670,8 +1702,9 @@ class Player:
             self.actions.put(("_prepared", gen, prep))
         except Superseded:
             pass  # a newer command took over; it reports for itself
-        except library.LibraryError as e:
-            self.actions.put(("_failed", gen, str(e)))
+        except (library.LibraryError, NamedError) as e:
+            # Its message may name the item: the log gets the error's own words without it
+            self.actions.put(("_failed", gen, (str(e), e.log_message) if e.log_message else str(e)))
         except Exception as e:  # noqa: BLE001 - reported to the user
             # A timeout's message is its command line; any other may quote a link
             msg = tvcommon.redact_links(str(e)) if not isinstance(e, subprocess.TimeoutExpired) else "timed out"
@@ -1889,7 +1922,7 @@ class Player:
         if not self.sent_uhd:
             return False
         self.sent_uhd = False
-        log("the Cast device didn't play it above 1080p; converting it to 1080p")
+        log("the Cast device didn't play it above 1080p; converting it to 1080p", level="INFO")
         item["hd"] = True
         self.halt()  # a newer command, so the old one's leftovers can't interfere
         self.set_state("preparing", "Converting it to 1080p for this Cast device…")
@@ -2053,18 +2086,18 @@ class Player:
                     try:
                         self.poll()
                     except Exception as e:  # noqa: BLE001
-                        log("poll:", repr(e))
+                        log("poll:", repr(e), level="WARN")
                 self.broadcast()
                 if self.state in ("idle", "stopped", "error") and not self.watchers \
                         and time.time() - self.idle_since > 3600:
-                    log("idle for an hour; exiting")
+                    log("idle for an hour; exiting", level="INFO")
                     os._exit(0)
                 if self.state not in ACTIVE and time.time() - self.last_build_check >= BUILD_CHECK:
                     self.last_build_check = time.time()
                     if self.outdated():
                         # Our files were moved, removed or upgraded: the next client starts the new
                         # build (a watcher, like the bar's, reconnects and does that).
-                        log("this install of cast is gone or was upgraded; exiting")
+                        log("this install of cast is gone or was upgraded; exiting", level="INFO")
                         self.cleanup_item_dirs()
                         os._exit(0)
                 continue
@@ -2074,7 +2107,7 @@ class Player:
                         self.prepared(a, b)
                     elif kind == "_failed":
                         if a == self.gen:
-                            self.set_state("error", b)
+                            self.set_state("error", *(b if isinstance(b, tuple) else (b,)))
                     elif kind == "_call":
                         a()
                     else:  # a client command: (cmd, (args, opts, reply))
@@ -2086,7 +2119,7 @@ class Player:
                             reply["error"] = str(e)
                         reply["done"].set()
                 except Exception as e:  # noqa: BLE001
-                    log(kind, repr(e))
+                    log(kind, repr(e), level="WARN")
                     if kind not in ("_prepared", "_failed", "_call"):
                         b[1]["error"] = str(e)
                         b[1]["done"].set()
@@ -2322,7 +2355,7 @@ class Target:
     def fail(self, message, what="failed"):
         """The TV can't play it. The status has why; the log only the TV and what kind of failure,
         as a message may quote the file's name or the video's id."""
-        log(f"broadcast: {self.name} ({self.kind}): {what}; cast status has why")
+        log(f"broadcast: {self.name} ({self.kind}): {what}; cast status has why", level="WARN")
         self.set("error", " ".join(str(message).split()))  # one line (dlna's own messages have two)
 
     def run(self):
@@ -3051,7 +3084,7 @@ def daemon():
     signal.signal(signal.SIGINT, bye)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     threading.Thread(target=ctl.serve_forever, daemon=True).start()
-    log(f"cast daemon on :{PORT}, control {SOCK}")
+    log(f"cast daemon on :{PORT}, control {SOCK}", level="INFO")
     PLAYER.loop()
 
 
@@ -3502,4 +3535,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    tvcommon.run_logged("cast", main)

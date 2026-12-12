@@ -23,6 +23,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tvcommon  # noqa: E402
@@ -521,6 +522,24 @@ def check_screen(r, s, tvs):
           "beam screen setup   (checks Moonlight and the pairing, and pairs)")
 
 
+def check_log(r):
+    """Where the log is, and its last errors (of the last day): what failed in the bar, a remote
+    or an AI app, after its message went."""
+    path = tvcommon.log_path()
+    r.add("log", OK, "log", f"{path}  (beam logs; beam logs --bundle for a bug report)")
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return
+    since = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - 86400))
+    # A crash's frames are "trace:" lines of their own: its "crashed:" line says what it was
+    errors = [ln for ln in lines if " ERROR [" in ln and ln[:19] >= since
+              and not ln.split("] ", 1)[-1].startswith("trace: ")]
+    for ln in errors[-3:]:
+        stamp, rest = ln.split(" ", 1)
+        r.add("log", WARN, f"error at {stamp[11:19]}", rest.replace(" ERROR ", ": ", 1), "beam logs --level ERROR")
+
+
 def doctor():
     r = Report()
     s, tvs, spk = check_config(r)
@@ -533,6 +552,7 @@ def doctor():
     if tvs:
         check_casting(r, s, tvs)
         check_screen(r, s, tvs)
+    check_log(r)
     return r
 
 
@@ -566,4 +586,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(tvcommon.run_logged("doctor", main, sys.argv[1:]))

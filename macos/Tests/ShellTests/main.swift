@@ -110,6 +110,43 @@ do {
     withExtendedLifetime(p) {}
 }
 
+// BeamLog: beam's log, in a scratch state folder
+let logHome = NSTemporaryDirectory() + "beamlog-\(getpid())"
+setenv("XDG_STATE_HOME", logHome, 1)
+BeamLog.write("mac", "WARN", "beam tv youtube: exit 1: no TV at https://x.test/?token=s3cret (aa:bb:cc:dd:ee:ff)")
+r = await Shell.run("sh", ["-c", "echo why >&2; exit 4"])
+let logText = (try? String(contentsOfFile: logHome + "/beam/beam.log", encoding: .utf8)) ?? ""
+check(logText.range(of: #"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}[+-]\d{4} mac WARN \[\d+\] beam tv youtube: exit 1: no TV at the link \(the MAC\)\n"#,
+                          options: .regularExpression) != nil && !logText.contains("s3cret"), "a log line, redacted (got \(logText.debugDescription))")
+check(logText.contains("mac WARN") && logText.contains("] sh -c: exit 4: why\n"), "a failed command is logged (got \(logText.debugDescription))")
+check(BeamLog.words("/opt/beam", ["-t", "living", "tv", "youtube", "--stdin"]) == "beam tv youtube"
+      && BeamLog.words("cast", ["play", "/Users/me/secret.mkv"]) == "cast play", "a command's words, nothing past them")
+BeamLog.write("mac", "WARN", safe: "cast play: exit 1", "no such file: /Users/me/My Film.mkv")
+let logText2 = (try? String(contentsOfFile: logHome + "/beam/beam.log", encoding: .utf8)) ?? ""
+check(logText2.contains("] cast play: exit 1: no such file: …\n") && !logText2.contains("My Film"),
+      "a message is redacted, its safe words kept (got \(logText2.debugDescription))")
+// The one redactor's table, which the bash, Python and Go ones run too (test-shell.sh runs
+// this in macos/)
+let corpusPath = FileManager.default.currentDirectoryPath + "/../tests/redact_corpus.json"
+if let data = FileManager.default.contents(atPath: corpusPath),
+   let corpus = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+   let cases = corpus["cases"] as? [[String: String]], cases.count >= 40 {
+    var wrong = 0
+    for c in cases {
+        let got = BeamLog.redact(c["in"] ?? "")
+        if got != c["out"] {
+            wrong += 1
+            print("     redact(\((c["in"] ?? "").debugDescription)) = \(got.debugDescription), want \((c["out"] ?? "").debugDescription)")
+        }
+    }
+    check(wrong == 0, "the redactor gives the corpus's answers (\(wrong) of \(cases.count) wrong)")
+} else {
+    check(false, "the redactor's corpus at \(corpusPath)")
+}
+let mode = (try? FileManager.default.attributesOfItem(atPath: logHome + "/beam/beam.log"))?[.posixPermissions] as? Int
+check(mode == 0o600, "the log is 0600 (got \(String(describing: mode)))")
+try? FileManager.default.removeItem(atPath: logHome)
+
 // PastedLink: what a pasted link does
 for (text, want) in [("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1", PastedLink.youtube),
                      ("  https://youtu.be/dQw4w9WgXcQ\n", .youtube),
