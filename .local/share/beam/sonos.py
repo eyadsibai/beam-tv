@@ -156,7 +156,12 @@ def main(argv):
         out = run(host, cmd, args)
     except SonosError as e:
         print(f"sonos: {e}", file=sys.stderr)
-        _log_error(str(e))
+        # Beam's words only: the message may quote the speaker, and a device's text never
+        # reaches the log. What kind of failure it was, from what raised it.
+        cause = e.__cause__
+        what = ("refused it" if isinstance(cause, urllib.error.HTTPError)
+                else "didn't answer" if cause is not None else "answered something odd")
+        _log_error(f"the Sonos {what} at {cmd} ({type(e).__name__}; its message is on stderr)")
         return 1
     if out is not None:
         print(out)
