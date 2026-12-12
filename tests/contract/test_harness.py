@@ -12,6 +12,7 @@ import textwrap
 import time
 import unittest
 
+os.environ["BEAM_NO_DISCOVERY"] = "1"   # nothing here looks for a device, and nothing may (CONTRIBUTING.md)
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 # A stand-in test run: one child in a process group of its own, handed to reap_on_exit, and
