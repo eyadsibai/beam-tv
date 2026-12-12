@@ -26,35 +26,52 @@ type command struct {
 	kind string
 }
 
-// What the bash beam printed for an LG TV came from lgtv, which said "lgtv: ..." and, for
-// a request that failed, "lgtv: <its command> failed: ...". Go says the same until every
-// driver is in Go; then beam gets one way of saying it for every TV.
-const tool = "lgtv"
+// voice is how its messages read: as the kind's Python tool said them (voice.go).
+func (c *command) voice() voice { return voiceOf(c.kind) }
 
-func (c *command) say(err error) {
-	fmt.Fprintf(c.stderr, "%s: %v\n", tool, err)
+// report is the one place an error becomes words and an exit code. A TV that can't do
+// the command at all (device.ErrUnsupported) gets beam's own line, the same for every
+// kind: "beam: the <tv> (<kind>) can't <thing>", exit 2. Anything else, a TV that can't do
+// it now (ErrCantDo: no MAC saved yet, say) included, is said in the kind's voice, exit 1:
+// "<tool>: <cmd> failed: <why>" when asFailed and the voice words failures so, else
+// "<tool>: <why>".
+func (c *command) report(w io.Writer, cmd string, err error, asFailed bool) int {
+	if errors.Is(err, device.ErrUnsupported) {
+		return c.cantDoTo(w, strings.TrimPrefix(err.Error(), "can't "))
+	}
+	if asFailed {
+		c.voice().failed(w, cmd, err)
+	} else {
+		c.voice().say(w, err)
+	}
+	return 1
 }
 
-func (c *command) failed(cmd string, err error) {
-	fmt.Fprintf(c.stderr, "%s: %s failed: %v\n", tool, cmd, err)
-}
+// say says err in the kind's voice (report): its exit code.
+func (c *command) say(err error) int { return c.report(c.stderr, "", err, false) }
 
-// connect opens a session, saying why when it can't.
-func (c *command) connect(ctx context.Context, stderr io.Writer) (device.Session, bool) {
-	if d, ok := c.drv.(*lg.Driver); ok {
-		d.Stderr = stderr
+// failed says cmd's request failed (report): its exit code.
+func (c *command) failed(cmd string, err error) int { return c.report(c.stderr, cmd, err, true) }
+
+// connect opens a session, saying why when it can't: then code is the exit code.
+func (c *command) connect(ctx context.Context, stderr io.Writer) (s device.Session, code int) {
+	if w, ok := c.drv.(device.Prompter); ok {
+		w.PromptTo(stderr)
 	}
 	s, err := c.drv.Connect(ctx, device.PairIfNeeded)
 	if err != nil {
-		fmt.Fprintf(stderr, "%s: %v\n", tool, err)
-		return nil, false
+		return nil, c.report(stderr, "", err, false)
 	}
-	return s, true
+	return s, 0
 }
 
-// statusLines is the TV's part of beam status: what it answered, as lgtv status said it.
+// statusLines is the TV's part of beam status: what it answered, as lgtv status (and
+// samsungtv's, with its tv: line) said it.
 func statusLines(st device.Status) string {
 	var b strings.Builder
+	if st.Name != "" {
+		fmt.Fprintln(&b, "tv:     ", st.Name)
+	}
 	if st.Answered.Power {
 		fmt.Fprintln(&b, "power:  ", or(st.Power, "?"))
 	}
@@ -88,15 +105,15 @@ func or(s, def string) string {
 // tvStatus asks the TV, and prints its lines to out and what went wrong to stderr; ok is
 // false when it didn't answer it all.
 func (c *command) tvStatus(ctx context.Context, out, stderr io.Writer) (device.Status, bool) {
-	s, ok := c.connect(ctx, stderr)
-	if !ok {
+	s, code := c.connect(ctx, stderr)
+	if code != 0 {
 		return device.Status{}, false
 	}
 	defer s.Close()
 	st, err := s.Status(ctx)
 	io.WriteString(out, statusLines(st))
 	if err != nil {
-		fmt.Fprintf(stderr, "%s: status failed: %v\n", tool, err)
+		c.report(stderr, "status", err, true)
 		return st, false
 	}
 	return st, true
@@ -127,8 +144,7 @@ func (c *command) on(ctx context.Context) int {
 	}
 	msg, err := w.Wake(ctx)
 	if err != nil {
-		c.say(err)
-		return 1
+		return c.say(err)
 	}
 	fmt.Fprintln(c.stdout, msg)
 	return 0
@@ -136,17 +152,30 @@ func (c *command) on(ctx context.Context) int {
 
 // off turns the TV off, and with it its sleep timer: it has done its job, and mustn't
 // turn the TV off again after it's back on. The timer's own beam tv off
-// (BEAM_SLEEP_FIRING) leaves the timer to sleep.py.
+// (BEAM_SLEEP_FIRING) leaves the timer to sleep.py. A driver that turns its TV off its
+// own way (device.PowerOff) does it without a session.
 func (c *command) off(ctx context.Context) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
-	}
-	err := s.Power(ctx, false)
-	s.Close()
-	if err != nil {
-		c.failed("off", err)
-		return 1
+	if p, ok := c.drv.(device.PowerOff); ok {
+		if w, ok := c.drv.(device.Prompter); ok {
+			w.PromptTo(c.stderr)
+		}
+		msg, err := p.TurnOff(ctx)
+		if err != nil {
+			return c.failed("off", err)
+		}
+		if msg != "" {
+			fmt.Fprintln(c.stdout, msg)
+		}
+	} else {
+		s, code := c.connect(ctx, c.stderr)
+		if code != 0 {
+			return code
+		}
+		err := s.Power(ctx, false)
+		s.Close()
+		if err != nil {
+			return c.failed("off", err)
+		}
 	}
 	if c.tv != "" && os.Getenv("BEAM_SLEEP_FIRING") == "" && c.sleepTimerFor(c.tv) {
 		c.python(io.Discard, "sleep.py", "cancel", c.tv)
@@ -157,9 +186,9 @@ func (c *command) off(ctx context.Context) int {
 // vol is beam vol: the volume, or a new one (N, up or down). lgtv checked its argument
 // after connecting, so a TV that's off says so before a bad argument does.
 func (c *command) vol(ctx context.Context, args []string) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	defer s.Close()
 	var err error
@@ -176,14 +205,12 @@ func (c *command) vol(ctx context.Context, args []string) int {
 	default:
 		level, ok := volumeLevel(args[0])
 		if !ok {
-			fmt.Fprintf(c.stderr, "%s: usage: lgtv vol [N|up|down]\n", tool)
-			return 1
+			return c.usage(c.voice().usage("vol"))
 		}
 		err = s.SetVolume(ctx, device.VolumeChange{To: level})
 	}
 	if err != nil {
-		c.failed("vol", err)
-		return 1
+		return c.failed("vol", err)
 	}
 	return 0
 }
@@ -209,9 +236,9 @@ func volumeLevel(s string) (int, bool) {
 }
 
 func (c *command) mute(ctx context.Context, on bool) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	err := s.Mute(ctx, on)
 	s.Close()
@@ -220,12 +247,11 @@ func (c *command) mute(ctx context.Context, on bool) int {
 		name = "unmute"
 	}
 	if errors.Is(err, lg.ErrUnconfirmed) { // sent: say so, as lgtv does, and exit 0
-		fmt.Fprintf(c.stderr, "%s: %s %v\n", tool, name, err)
+		c.voice().say(c.stderr, name+" "+err.Error())
 		return 0
 	}
 	if err != nil {
-		c.failed(name, err)
-		return 1
+		return c.failed(name, err)
 	}
 	return 0
 }
@@ -238,9 +264,9 @@ func (c *command) pipe(ctx context.Context) int {
 	if k, ok := c.drv.(device.Knocker); ok && k.Off(ctx) {
 		fmt.Fprintln(c.stdout, `{"power": "off"}`)
 	}
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	defer s.Close()
 	p, ok := s.(device.Piper)
@@ -255,9 +281,9 @@ func (c *command) pipe(ctx context.Context) int {
 // remote is beam remote, the remote in this terminal. Ctrl-C there is a key (quit);
 // a SIGINT or SIGTERM from elsewhere puts the terminal back and exits 130.
 func (c *command) remote(ctx context.Context) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	defer s.Close()
 	r, ok := s.(device.Remoter)
@@ -299,17 +325,17 @@ func (c *command) ended(ctx context.Context, name string, err error) int {
 	case err == nil:
 		return 0
 	case errors.Is(err, device.ErrRefused) || errors.Is(err, device.ErrNoAnswer):
-		c.failed(name, err)
-	default:
-		c.say(err)
+		return c.failed(name, err)
 	}
-	return 1
+	return c.say(err)
 }
 
 // cantDo says the TV can't do what was asked, as every driver will: exit 2.
-func (c *command) cantDo(what string) int {
+func (c *command) cantDo(what string) int { return c.cantDoTo(c.stderr, what) }
+
+func (c *command) cantDoTo(w io.Writer, what string) int {
 	info := c.drv.Info()
-	fmt.Fprintf(c.stderr, "beam: the %s (%s) can't %s\n", or(info.Name, "TV"), info.Kind, what)
+	fmt.Fprintf(w, "beam: the %s (%s) can't %s\n", or(info.Name, "TV"), info.Kind, what)
 	return 2
 }
 

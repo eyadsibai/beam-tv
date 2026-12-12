@@ -49,7 +49,7 @@ type Driver interface {
 }
 
 // Session is a connection to a TV, for one command or many. Every driver has all of it;
-// what a TV can't do returns an Error of kind ErrCantDo.
+// what its kind of TV can't do at all returns device.Unsupported (ErrUnsupported).
 type Session interface {
 	Status(ctx context.Context) (Status, error) // one shape for every TV
 	Power(ctx context.Context, on bool) error
@@ -69,6 +69,7 @@ type Session interface {
 // Status is what a TV says about itself. A status cut short by an error has the fields
 // the TV answered before it, marked in Answered.
 type Status struct {
+	Name     string // the TV's own name and model, for the tv: line; "" when it won't say (LG's)
 	Power    string // the TV's own word (Active, Active Standby, Screen Off, ...); "" when it won't say
 	App      string // the app on screen; "" when it isn't known
 	Volume   Volume
@@ -116,6 +117,20 @@ type Waker interface {
 	Wake(ctx context.Context) (string, error)
 }
 
+// PowerOff is a Driver that turns its TV off its own way, without a session: one whose
+// power key toggles (Samsung's), so it must first make sure the TV is on, and that says
+// "already off" for one that isn't. It returns what to tell the user ("" for nothing).
+// beam off uses it before Session.Power(false); it's Waker's mirror.
+type PowerOff interface {
+	TurnOff(ctx context.Context) (string, error)
+}
+
+// Prompter is a Driver that tells the user something while it connects (LG's "Accept
+// the pairing prompt on the TV..."): beam says where that goes before Connect.
+type Prompter interface {
+	PromptTo(w io.Writer)
+}
+
 // Knocker is a Driver that can tell at once, without connecting, that its TV doesn't
 // answer: beam pipe then says {"power": "off"} first, as connecting to a TV that's off
 // takes long to give up. Off is true only when the driver knows where the TV is and it
@@ -158,6 +173,16 @@ type DevModer interface {
 type Recaller interface {
 	Recall(app App) string
 	Reopen(ctx context.Context, id string) error
+}
+
+// AppResolver is a Session that finds the app the user's words name its own way (Samsung:
+// the TV's list, then the known apps' IDs the TV says it has, then the words as an ID),
+// rather than beam's match on the Apps list. words are as given, at least one of them not
+// blank (beam says "no app named" itself). Its errors are said in the kind's voice, exit 1:
+// an app it can't find is an Error of kind ErrRefused (or ErrCantDo) whose Msg is the
+// sentence to say.
+type AppResolver interface {
+	Resolve(ctx context.Context, words []string) (App, error)
 }
 
 // AppLabeler is a Session that names apps and inputs its own way (HDMI 1, Live TV), not

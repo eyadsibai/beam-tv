@@ -48,6 +48,8 @@ class App:
 # (checked to exist and to be the app named).
 # An app missing an ID here can still open where the TV lists its apps (LG; Samsung when it
 # answers), and on Android TV by its package name in BEAM_APPS.
+# The Go drivers have a copy, core/internal/shared/apps: change an app in both (its test
+# compares them).
 CATALOG = (
     App("Netflix", lg=("netflix",), samsung=("3201907018807", "11101200001"),
         androidtv="com.netflix.ninja", icon="\U000f0746"),
