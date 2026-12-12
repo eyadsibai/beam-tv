@@ -70,11 +70,22 @@ def _supervise(argv):
     if exe is None:
         code, failed = 127, "not found"
     else:
-        signal.pthread_sigmask(signal.SIG_BLOCK, caught)
+        # The signals stay blocked in here for as long as the program runs, and are taken one
+        # at a time with sigwait, with SIGCHLD saying it has ended: none can come between a
+        # check and a wait (a handler only runs at Python's next bytecode, which could be after
+        # a read that waits for the program's end: a TERM there was lost, and it ran on).
+        # (this must stay single-threaded: SIGCHLD goes to the process, and another thread with
+        # it unblocked could take it, leaving sigwait to wait for good)
+        held = caught | {signal.SIGCHLD}
+        chld_ignored = signal.getsignal(signal.SIGCHLD) == signal.SIG_IGN
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, held)   # the mask it came with
+        # (handlers all the same: one that comes once it's over mustn't end this before its line,
+        # and SIGCHLD's default, to ignore it, could let some systems drop it even while held)
         for sig in (signal.SIGTERM, signal.SIGHUP):
             signal.signal(sig, forward)
         if not int_ignored:
             signal.signal(signal.SIGINT, (lambda *a: None) if foreground else forward)
+        signal.signal(signal.SIGCHLD, lambda *a: None)
         r, w = os.pipe()
         os.set_inheritable(w, False)
         child = os.fork()
@@ -83,19 +94,29 @@ def _supervise(argv):
                 os.close(r)
                 for sig in caught | {signal.SIGPIPE, signal.SIGXFSZ}:
                     signal.signal(sig, signal.SIG_DFL)
-                signal.pthread_sigmask(signal.SIG_UNBLOCK, caught)
+                # as bash leaves them: an ignored SIGCHLD stays ignored, and the mask is the one
+                # this came with (SIGCHLD unblocked)
+                signal.signal(signal.SIGCHLD, signal.SIG_IGN if chld_ignored else signal.SIG_DFL)
+                signal.pthread_sigmask(signal.SIG_SETMASK, mask - {signal.SIGCHLD})
                 os.execv(exe, argv)
             except OSError as e:
                 os.write(w, str(e.errno).encode() + b" " + (e.strerror or "").encode())
             finally:
                 os._exit(127)
-        signal.pthread_sigmask(signal.SIG_UNBLOCK, caught)
         os.close(w)
-        said = b""
+        while True:
+            pid, status = os.waitpid(child, os.WNOHANG)
+            if pid:
+                break
+            sig = signal.sigwait(held)
+            if sig in caught and not (sig == signal.SIGINT and foreground):
+                forward(sig, None)
+        child = 0   # gone: a signal from here on has no one to go to
+        said = b""   # it wrote why exec failed before it ended, or nothing: it's all here now
         while chunk := os.read(r, 512):
             said += chunk
         os.close(r)
-        _, status = os.waitpid(child, 0)
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
         if said:   # it never started: the file is there, so (as bash says) it can't be run
             no, _, why = said.decode(errors="replace").partition(" ")
             code, failed = 126, f"cannot run: {why}"
@@ -129,6 +150,7 @@ def _supervise(argv):
                        signal.SIGQUIT, signal.SIGSYS, signal.SIGTRAP):
             if sig != signal.SIGKILL:   # its disposition can't be set; it kills all the same
                 signal.signal(sig, signal.SIG_DFL)
+                signal.pthread_sigmask(signal.SIG_UNBLOCK, {sig})   # even one it came with blocked
             os.kill(os.getpid(), sig)
     return code
 
@@ -1199,8 +1221,8 @@ def send_wol(mac, host=""):
     if os.environ.get("BEAM_TEST_NO_WOL") == "1":
         return
     targets = {"255.255.255.255"}
-    if host and host.count(".") == 3:
-        targets.add(host.rsplit(".", 1)[0] + ".255")
+    with contextlib.suppress(ValueError):   # an IPv4 address; a host name has no /24 to derive
+        targets.add(str(ipaddress.IPv4Network(f"{ipaddress.IPv4Address(host)}/24", strict=False).broadcast_address))
     targets = {t for t in targets if lan_allowed(t)}
     if not targets:
         raise WolSuppressed(WOL_SUPPRESSED)
@@ -2029,6 +2051,14 @@ def _bundle_message(component, message):
     return m.group(1) + redact(message[m.end():]) if m else redact(message)
 
 
+def _bare_host(h):
+    """A configured address without its port: "receiver:8080" -> "receiver", "[::1]:80" -> "::1"."""
+    h = h.strip()
+    if h.startswith("["):
+        return h[1:].split("]", 1)[0]
+    return h.split(":", 1)[0] if h.count(":") == 1 else h
+
+
 def log_bundle(out=None, keep_ips=False):
     """The log for a bug report: both files, each message redacted again, the home folder as ~,
     your user name, IP addresses (IPv4 too unless `keep_ips`), host names and the names of your
@@ -2037,13 +2067,20 @@ def log_bundle(out=None, keep_ips=False):
     for p in (log_path().with_name("beam.log.1"), log_path()):
         with contextlib.suppress(OSError):
             text += p.read_text(encoding="utf-8", errors="replace")
-    names = {}
+    names, hosts = {}, {}
     with contextlib.suppress(Exception):
         s = settings(migrate_first=False)
         for i, t in enumerate(tvs(s).values(), 1):
             names[t["name"]] = f"tv{i}"
         for i, n in enumerate(all_speakers(s), 1):
             names.setdefault(n, f"speaker{i}")
+        # Configured addresses that aren't IPs: a one-word host name ("receiver") has no
+        # domain for _HOST_RE to know it by. An IPv4 one is left to --keep-ips; localhost
+        # says nothing about you.
+        for t in (*tvs(s).values(), *all_speakers(s).values()):
+            h = _bare_host(t.get("host") or "")
+            if h and not _IPV4_RE.fullmatch(h) and ":" not in h and h.lower() != "localhost":
+                hosts.setdefault(h.lower(), f"tvhost{len(hosts) + 1}")
     aliases = {}
 
     def alias(kind):
@@ -2071,6 +2108,8 @@ def log_bundle(out=None, keep_ips=False):
         line = _HOST_RE.sub(alias("host"), line)
         for name, a in sorted(names.items(), key=lambda kv: -len(kv[0])):
             line = re.sub(rf"(?<![\w-]){re.escape(name)}(?![\w-])", a, line)
+        for name, a in sorted(hosts.items(), key=lambda kv: -len(kv[0])):   # a host name in any case
+            line = re.sub(rf"(?<![\w-]){re.escape(name)}(?![\w-])", a, line, flags=re.IGNORECASE)
         out_lines.append(line)
     import platform
     head = (f"# Beam log bundle, {_stamp()}\n# {platform.system()} {platform.release()}, "
@@ -2083,6 +2122,10 @@ def log_bundle(out=None, keep_ips=False):
         raise ValueError(f"{out} is a folder; give a file name")
     if not out.parent.is_dir():
         raise ValueError(f"no folder {out.parent} to write the bundle in")
+    for own in (log_path(), log_path().with_name("beam.log.1")):   # O_TRUNC would empty it
+        with contextlib.suppress(OSError):
+            if os.path.samefile(out, own):
+                raise ValueError(f"{out} is Beam's own log; give another file for the bundle")
     try:
         fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         os.fchmod(fd, 0o600)   # one already there keeps its mode otherwise
@@ -2331,6 +2374,7 @@ def _main(argv):
                 print_youtube_search(stdin_line())
             except RuntimeError as e:
                 print(f"beam: {e}", file=sys.stderr)
+                log_error("beam", "YouTube search failed")   # a fixed reason: the error may quote the search
                 return 1
         else:
             print(__doc__.split("Run as a script, ", 1)[1].split("\n", 1)[1].rstrip(), file=sys.stderr)
