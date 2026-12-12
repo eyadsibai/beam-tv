@@ -267,7 +267,8 @@ def kill_group(proc):
         try:
             proc.wait(10)
         except subprocess.TimeoutExpired:
-            pass
+            return   # not reaped: the watchdog keeps it, for the end of the run
+    harness.forget(proc)
 
 
 class Install:
@@ -383,6 +384,8 @@ class Install:
             finally:
                 with self.procs_lock:
                     self.procs.discard(proc)
+                if proc.returncode is not None:   # reaped: its number may be anyone's now
+                    harness.forget(proc)
         return subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
 
     def popen(self, *args, impl="go", env=None, **kw):
@@ -400,7 +403,10 @@ class Install:
                 proc = subprocess.Popen([*UNBLOCK, str(self.beam_path), *map(str, args)], env=e, cwd=self.root, **kw)
                 if kw["start_new_session"]:   # its group goes when the run does, even killed
                     harness.reap_on_exit(proc)
-                self.procs = {p for p in self.procs if p.returncode is None} | {proc}
+                over = {p for p in self.procs if p.returncode is not None}
+                self.procs = (self.procs - over) | {proc}
+            for p in over:   # reaped: their numbers may be anyone's now
+                harness.forget(p)
         finally:
             self.spawning = False
             signal.pthread_sigmask(signal.SIG_SETMASK, old)

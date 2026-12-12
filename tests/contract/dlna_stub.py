@@ -216,14 +216,20 @@ class Renderer:
 def _ssdp_socket():
     """(address, a UDP socket bound to its port 1900): a random 127.x.y.z on Linux, else 127.0.0.1.
 
-    Not SO_REUSEADDR on 127.0.0.1: with it, a second run's stub would bind the same port
-    and take some of this one's searches, where it should fail. A 127.x.y.z of its own keeps
-    it, so a media server on this computer listening on 0.0.0.0:1900 (minidlna, say) doesn't
-    stop the tests."""
+    SO_REUSEADDR means different things for UDP. On Linux it lets two sockets bind the very
+    same address and port, each then getting some of the datagrams: two runs on 127.0.0.1
+    would take each other's searches. So on Linux the stub has a 127.x.y.z of its own, where
+    SO_REUSEADDR only lets it sit beside a media server on this computer listening on
+    0.0.0.0:1900 (minidlna, say). On macOS and the BSDs SO_REUSEADDR (not SO_REUSEPORT) lets a
+    specific address bind beside a wildcard *:1900 listener (Spotify Connect, say) but still
+    refuses a second, identical bind, so a second run fails there instead of sharing."""
     errors = []
-    if sys.platform.startswith("linux"):
+    linux = sys.platform.startswith("linux")
+    if linux:
         rnd = random.Random()
         for _ in range(20):
+            # About 12 million addresses: two runs at once pick the same one about once in 12
+            # million, and SO_REUSEADDR would then let both have it; not worth guarding against
             host = f"127.{rnd.randint(64, 250)}.{rnd.randint(0, 255)}.{rnd.randint(1, 254)}"
             udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             udp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -234,6 +240,8 @@ def _ssdp_socket():
                 udp.close()
                 errors.append(e)
     udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    if not linux:
+        udp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         udp.bind(("127.0.0.1", 1900))
         return "127.0.0.1", udp

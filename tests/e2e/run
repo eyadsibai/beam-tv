@@ -65,7 +65,7 @@ if [[ -z $why ]]; then
   # with this script (setpriv's parent-death signal). The tests' own watchdog then ends what
   # they started (tests/contract/harness.py).
   pdeath=()
-  if setpriv --help 2>/dev/null | grep -q -- --pdeathsig; then pdeath=(setpriv --pdeathsig KILL); fi
+  if setpriv --pdeathsig KILL true 2>/dev/null; then pdeath=(setpriv --pdeathsig KILL); fi
   # not exec: the EXIT trap still removes the temp folder afterwards
   status=0
   "${pdeath[@]}" unshare --user --map-current-user --keep-caps --net --mount --fork --kill-child -- sh -euc "$netsetup"'
