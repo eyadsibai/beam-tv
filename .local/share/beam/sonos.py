@@ -137,6 +137,13 @@ def run(host, cmd, args):
     raise SystemExit(f"sonos: usage: sonos.py HOST {cmd} ... (see sonos.py --help)")
 
 
+def _log_error(msg):
+    """Why it failed, for beam's log; tvcommon only now, as a success needs no log."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import tvcommon
+    tvcommon.log_error("sonos", msg)
+
+
 def main(argv):
     if len(argv) < 2 or argv[0] in ("-h", "--help"):
         print(__doc__.strip())
@@ -149,6 +156,7 @@ def main(argv):
         out = run(host, cmd, args)
     except SonosError as e:
         print(f"sonos: {e}", file=sys.stderr)
+        _log_error(str(e))
         return 1
     if out is not None:
         print(out)
