@@ -53,8 +53,10 @@ jobs:
           ![The Beam panel](preview.png)
 
           The Omarchy bar widget from [beam-tv](https://github.com/eyadsibai/beam-tv):
-          TV power and volume, a full remote with a touchpad and typing, casting videos, the TV as a
-          wireless screen, and media keys, for LG webOS, Samsung Tizen, Android/Google and DLNA TVs.
+          TV power and volume, the TV as a wireless screen, and media keys, for LG webOS, Samsung
+          Tizen, Android/Google and DLNA TVs, and the way into Beam's full remote (a touchpad and
+          typing) and its caster. Those two windows are Beam's own Linux app, which comes with
+          Beam and runs on Quickshell, as Omarchy's shell does.
 
           ## Dependencies
 
@@ -86,7 +88,8 @@ jobs:
 
           - Click the TV icon for the panel: power, volume, TVs, the TV as a screen, and the remote.
           - Scroll on the icon for volume, middle-click to mute, right-click to refresh.
-          - Press Enter in the panel for the remote: touchpad, keys, typing, app buttons and casting.
+          - Press Enter in the panel for the remote: touchpad, keys, typing, app buttons and casting
+            (it runs `beam remote --window`; bind that to a key to open the remote without the panel).
           - The widget's settings (title, refresh interval, hide when away, media keys) are in
             Omarchy's bar settings.
 
@@ -96,11 +99,12 @@ jobs:
           omarchy plugin remove eyad.beam
           ```
 
-          That disables the widget and deletes its folder. The widget keeps one small file of its own,
-          the remote's touchpad speed; delete it too if you like:
+          That disables the widget and deletes its folder. The remote keeps one small file, its
+          touchpad speed (older versions of this widget kept it in `eyad-beam-remote.json`); delete
+          them too if you like:
 
           ```sh
-          rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/eyad-beam-remote.json"
+          rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/beam/remote.json" "${XDG_STATE_HOME:-$HOME/.local/state}/eyad-beam-remote.json"
           ```
 
           Beam itself stays until you uninstall the package (`yay -R beam-tv-bin`, or see beam-tv's

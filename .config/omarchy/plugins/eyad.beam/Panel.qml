@@ -9,7 +9,8 @@ import qs.Ui
 
 // Bar icon + popup for the living room: TV power, speaker volume and the way into
 // the remote, which holds the rest. Click opens the panel, scroll changes the
-// speaker's volume, middle-click mutes it, right-click refreshes.
+// speaker's volume, middle-click mutes it, right-click refreshes. The remote and the
+// caster are Beam's own app (beam remote --window, beam cast --window).
 Panel {
   id: root
   moduleName: "eyad.beam"
@@ -29,14 +30,14 @@ Panel {
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 
-  // Poll fast and follow casting while the panel or the remote is showing.
-  readonly property bool watching: opened || remoteLoader.active
-  onWatchingChanged: {
-    media.fastPolling = watching
-    media.watchCast = watching
-    if (watching) media.refresh()
+  // Poll fast while the panel is showing.
+  onOpenedChanged: {
+    media.fastPolling = opened
+    if (opened) {
+      media.refresh()
+      Qt.callLater(function() { keyCatcher.forceActiveFocus() })
+    }
   }
-  onOpenedChanged: if (opened) Qt.callLater(function() { keyCatcher.forceActiveFocus() })
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -96,65 +97,19 @@ Panel {
     onTriggered: { media.refresh(); if (!media.needsSetup || ++tries >= 15) stop() }
   }
 
-  // The caster window (CastWindow.qml): library, links, now playing and the queue.
-  function openCaster() {
+  // The remote and the caster: Beam's app, which beam opens (or shows, when it's running)
+  function openWindow(window, toggle) {
     root.close()
-    casterLoader.active = true
+    Quickshell.execDetached(["beam", window, "--window"].concat(toggle ? ["--toggle"] : []))
   }
-
-  LazyLoader {
-    id: casterLoader
-    active: false
-    CastWindow {
-      visible: true
-      svc: media
-      onCloseRequested: casterLoader.active = false
-    }
-  }
-
-  // The remote (RemoteWindow.qml), a floating window holding everything but power
-  // and volume: touchpad, buttons, typing and YouTube search, scenes, casting. Its
-  // touchpad speed is kept in a small state file.
-  FileView {
-    id: remoteState
-    path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/eyad-beam-remote.json"
-    blockLoading: true
-    printErrors: false
-  }
-  property var remoteSaved: {
-    try { return JSON.parse(remoteState.text()) } catch (e) { return {} }
-  }
-  function saveRemote(changes) {
-    var next = Object.assign({}, remoteSaved, changes)
-    remoteSaved = next
-    remoteState.setText(JSON.stringify(next) + "\n")
-  }
+  function openCaster() { openWindow("cast", false) }
+  function openRemote() { openWindow("remote", false) }
+  function toggleRemote() { openWindow("remote", true) }
   // Enter in the panel: whatever is needed first, else the remote.
   function primaryAction() {
     if (media.missingCli) root.runInstall()
     else if (media.needsSetup) root.runSetup()
     else root.openRemote()
-  }
-  function openRemote() {
-    root.close()
-    remoteLoader.active = true
-  }
-  function toggleRemote() {
-    if (remoteLoader.active) remoteLoader.active = false
-    else openRemote()
-  }
-
-  LazyLoader {
-    id: remoteLoader
-    active: false
-    RemoteWindow {
-      visible: true
-      svc: media
-      speed: root.remoteSaved.speed || 1
-      onSpeedChanged: if (speed !== (root.remoteSaved.speed || 1)) root.saveRemote({ speed: speed })
-      onOpenCasterRequested: root.openCaster()
-      onCloseRequested: remoteLoader.active = false
-    }
   }
 
   IpcHandler {
@@ -329,7 +284,7 @@ Panel {
             textFormat: Text.PlainText
             visible: text !== ""
             width: parent.width
-            text: media.lastError !== "" ? media.lastError : media.actionStatus || media.youtubeStatus
+            text: media.lastError !== "" ? media.lastError : media.actionStatus
             color: media.lastError !== "" ? root.urgent : root.dim
             font.family: root.fontFamily
             font.pixelSize: Style.font.bodySmall

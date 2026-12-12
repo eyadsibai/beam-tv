@@ -300,14 +300,16 @@ class ScreenNameTests(unittest.TestCase):
         self.assertEqual(n(""), {"name": "", "builtin": ""})
 
     def test_every_builtin_has_a_translation(self):
-        plugin = ROOT / ".config" / "omarchy" / "plugins" / "eyad.beam" / "i18n"
-        for lang in ("en", "ar"):
-            strings = json.loads((plugin / f"{lang}.json").read_text())
-            for key, _ in tvapps.BUILT_IN.values():
-                self.assertIn(f"service.app.{key}", strings, lang)
+        # The bar plugin's panel and the remote app both name what's on screen
+        for i18n in (ROOT / ".config" / "omarchy" / "plugins" / "eyad.beam" / "i18n", ROOT / "apps" / "linux" / "i18n"):
+            for lang in ("en", "ar"):
+                strings = json.loads((i18n / f"{lang}.json").read_text())
+                for key, _ in tvapps.BUILT_IN.values():
+                    self.assertIn(f"service.app.{key}", strings, (i18n, lang))
 
     def test_the_remotes_have_no_name_maps_of_their_own(self):
         qml = (ROOT / ".config" / "omarchy" / "plugins" / "eyad.beam" / "Service.qml").read_text()
+        qml += (ROOT / "apps" / "linux" / "Service.qml").read_text()
         swift = (ROOT / "macos" / "Sources" / "Beam" / "Store.swift").read_text()
         for text in (qml, swift):
             self.assertNotIn("youtube.leanback.v4", text)
@@ -315,12 +317,12 @@ class ScreenNameTests(unittest.TestCase):
 
 
 class RemoteRefreshTests(unittest.TestCase):
-    """How the Omarchy widget and the Mac app ask `beam apps` again. They can't run here, so
+    """How the Linux remote app and the Mac app ask `beam apps` again. They can't run here, so
     this reads their source for the rules: a TV that answers but won't list its apps (a
     Samsung, say) isn't asked on every status poll, and a refresh asked for while one runs
     (the remote opening after BEAM_APPS changed) isn't dropped."""
 
-    QML = (ROOT / ".config" / "omarchy" / "plugins" / "eyad.beam" / "Service.qml").read_text()
+    QML = (ROOT / "apps" / "linux" / "Service.qml").read_text()
     SWIFT = (ROOT / "macos" / "Sources" / "Beam" / "Store.swift").read_text()
 
     def body(self, text, start, end):

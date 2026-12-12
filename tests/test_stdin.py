@@ -46,6 +46,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 BIN_DIR = ROOT / ".local" / "bin"
 SHARE_DIR = ROOT / ".local" / "share" / "beam"
 PLUGIN = ROOT / ".config" / "omarchy" / "plugins" / "eyad.beam"
+APP = ROOT / "apps" / "linux"   # the remote app: the remote and the caster
 MAC = ROOT / "macos" / "Sources" / "Beam"
 sys.path.insert(0, str(SHARE_DIR))
 
@@ -1098,8 +1099,8 @@ class FrontEndTests(unittest.TestCase):
         self.assertEqual(self.swift_leaks('Shell.run("beam", ["tv", "youtube", "--stdin"], timeout: 120, '
                                           'input: id + "\\n")'), [])
 
-    def test_the_plugin(self):
-        for qml in PLUGIN.glob("*.qml"):
+    def test_the_plugin_and_the_remote_app(self):
+        for qml in [*PLUGIN.glob("*.qml"), *APP.glob("*.qml")]:
             text = strip_comments(qml.read_text(encoding="utf-8"))
             for cmd in self.commands(text, ["execDetached(", "command: ", ".command = ", "restartProc(ytSearch, ",
                                             "restartProc(ytPlay, ", "castCmd(", "win.cast(", "run(["]):
@@ -1110,13 +1111,13 @@ class FrontEndTests(unittest.TestCase):
                     self.assertTrue(text[m.end():].startswith(', "--stdin"]'), (qml.name, word))
             self.assertNotRegex(text, r'\["cast", (add \? )?"(play|add)"', qml.name)
             self.assertNotRegex(text, r'(castCmd|cast)\(\[[^\]]*"(play|add)"', qml.name)
-        service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
+        service = (APP / "Service.qml").read_text(encoding="utf-8")
         self.assertIn('command: ["cast"].concat(args, ["--stdin"])', service)
         # A library search too goes on stdin
         self.assertIn('"library", "search", "--json", "--library", source, "--stdin"]',
-                      (PLUGIN / "CastWindow.qml").read_text(encoding="utf-8"))
+                      (APP / "CastWindow.qml").read_text(encoding="utf-8"))
         for name in ("Service", "RemoteWindow"):
-            self.assertIn("stdinEnabled = false", (PLUGIN / f"{name}.qml").read_text(encoding="utf-8"))
+            self.assertIn("stdinEnabled = false", (APP / f"{name}.qml").read_text(encoding="utf-8"))
 
     def test_the_mac_app(self):
         for swift in MAC.glob("*.swift"):
@@ -1134,8 +1135,8 @@ class FrontEndTests(unittest.TestCase):
         empty = empty[:empty.index("} else {")]
         self.assertIn("Text(caster.error)", empty)
 
-    def test_the_plugin_refuses_line_breaks_and_cleans_up_failed_starts(self):
-        service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
+    def test_the_remote_app_refuses_line_breaks_and_cleans_up_failed_starts(self):
+        service = (APP / "Service.qml").read_text(encoding="utf-8")
         body = service[service.index("function castInput"):service.index("function cast(path)")]
         self.assertLess(body.index("/[\\r\\n]/.test(t)"), body.index("createObject"))
         job = service[service.index("id: stdinJob"):]

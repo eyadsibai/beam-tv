@@ -21,6 +21,7 @@ optdepends=(
   "openssh: read LG Developer Mode's token (lgtv devmode)"
   'qrencode: a QR code for the phone remote (beam web)'
   'soco-cli: beam sonos commands beyond volume, mute and playback'
+  'quickshell: the remote and caster windows (beam remote --window, beam cast --window)'
 )
 provides=("$_pkgname=$pkgver")
 conflicts=('beam-tv' 'beam-tv-git')

@@ -58,5 +58,6 @@ jobs:
               cd ~/$p && makepkg --nodeps --noconfirm && makepkg --printsrcinfo >/dev/null
               tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx usr/lib/beam-tv/bin/beam-core
               tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx usr/bin/beam
+              tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx usr/share/beam-tv/apps/linux/open-window
               echo "$p: $(ls "$p"-[0-9]*.pkg.tar.zst)"
             done'

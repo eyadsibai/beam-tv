@@ -37,7 +37,7 @@ jobs:
           cache: false
 
       - name: Shellcheck
-        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh .local/share/bash-completion/completions/beam
+        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh .local/share/bash-completion/completions/beam apps/linux/open-window
 
       - name: Ruff
         run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/androidtv .local/bin/cast .local/bin/cectv .local/bin/lgtv .local/bin/samsungtv .local/share/beam/ tests/
@@ -48,15 +48,16 @@ jobs:
         run: git grep -l '^# /// script$' -- .local | while IFS= read -r f; do uv lock --script "$f" --check || exit 1; done
 
       # Quickshell's modules aren't available here, so qmllint can't resolve types;
-      # qmlformat still parses every file and fails on syntax errors.
+      # qmlformat still parses every file and fails on syntax errors. (The linux-app job
+      # below loads the remote app in Quickshell itself.)
       - name: QML syntax and plugin manifest
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq qt6-declarative-dev-tools
-          for f in .config/omarchy/plugins/*/*.qml; do
+          for f in .config/omarchy/plugins/*/*.qml apps/linux/*.qml apps/linux/Beam/*.qml; do
             /usr/lib/qt6/bin/qmlformat "$f" >/dev/null || { echo "::error file=$f::QML doesn't parse"; exit 1; }
           done
           jq -e '.id and .entryPoints' .config/omarchy/plugins/*/manifest.json >/dev/null
-          jq -e . .config/omarchy/plugins/*/i18n/*.json >/dev/null
+          jq -e . .config/omarchy/plugins/*/i18n/*.json apps/linux/i18n/*.json >/dev/null
 
       - name: Install script round-trip
         run: |
@@ -125,6 +126,20 @@ jobs:
         env:
           BEAM_CONTRACT_STRICT: "1"
         run: tests/e2e/run -v
+
+  # The remote app (apps/linux), loaded by Quickshell on Arch, where it's packaged: offscreen
+  # (no display), with a stand-in beam and cast that answer with canned lines, so it reaches
+  # no device. Then qmllint against Quickshell's own types, and the plugin's checks.
+  linux-app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: archlinux:latest
+    steps:
+      - name: Quickshell and Python
+        run: pacman -Syu --noconfirm --needed quickshell python ttf-dejavu
+      - uses: actions/checkout@v4
+      - name: Load the app offscreen, and lint it
+        run: python -B -m unittest tests.test_linux_app tests.test_plugin -v
 
   # The Go core (core/): format, vet, tests, and a build for every platform Beam ships on.
   # Release binaries are a later step; this only checks they build.
@@ -196,6 +211,7 @@ jobs:
           ./result/bin/cast --help | grep -q 'cast play'
           ./result/lib/beam-tv/bin/beam-core dlna --help | grep -q 'dlna seek'
           ./result/bin/dlna --help | grep -q 'dlna seek'
+          test -x ./result/share/beam-tv/apps/linux/open-window && test -f ./result/share/beam-tv/apps/linux/shell.qml
 
   # The command-line tools on a Mac: Homebrew's bash (macOS ships 3.2), the
   # tests, beam itself, and the installer (no Omarchy there, so no plugin).

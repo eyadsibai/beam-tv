@@ -1,0 +1,22 @@
+#!/bin/sh
+# open-window <remote|cast> [--toggle]: show Beam's remote or caster window (this folder, a
+# Quickshell app). beam remote --window and beam cast --window run it.
+#
+# A copy that's already running is asked to show the window (or with --toggle, to close it
+# when it's open); otherwise a new one starts, in the background.
+set -eu
+case "${1:-}" in
+  remote|cast) window=$1 ;;
+  *) echo "usage: open-window <remote|cast> [--toggle]" >&2; exit 2 ;;
+esac
+call=open
+[ "${2:-}" = --toggle ] && call=toggle
+dir=$(dirname "$(readlink -f "$0")")
+qs=$(command -v qs || command -v quickshell || true)
+if [ -z "$qs" ]; then
+  echo "beam: the $window window needs Quickshell (the qs command); install it from your distribution (Arch: pacman -S quickshell)" >&2
+  exit 1
+fi
+"$qs" -p "$dir" ipc call beam "$call" "$window" >/dev/null 2>&1 && exit 0
+# Toggling a window when nothing runs opens it
+BEAM_WINDOW=$window exec "$qs" --no-duplicate --daemonize -p "$dir"
