@@ -309,7 +309,7 @@ class ToleratedSpeakerFailures(Sandbox):
         self.config('BEAM_TV_living="lg 127.0.0.1 speaker=den"\nBEAM_SPEAKER_den="heos 127.0.0.1 port=9"\n')
         r = self.beam("status", "--json")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual([l for l in self.lines() if " ERROR " in l and "speaker" in l], [])
+        self.assertEqual([line for line in self.lines() if " ERROR " in line and "speaker" in line], [])
 
 
 class BashBeamLogTests(Sandbox):
