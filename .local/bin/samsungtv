@@ -37,6 +37,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 import warnings
 from concurrent.futures import ThreadPoolExecutor
@@ -200,7 +201,11 @@ def cmd_find(args):
 def cmd_pair(args):
     global TOKEN
     if args:
-        tvcommon.adopt_tv("samsung", args[0])
+        # The TV at that address, checked before it's added, then made the one this run (and
+        # the TV tools after it) works on: BEAM_TV, which beam exports, would name another
+        if not device_info(args[0]):
+            die(f"{args[0]} doesn't look like a Samsung TV that's on")
+        os.environ["BEAM_TV"] = tvcommon.adopt_tv("samsung", args[0])
         TOKEN = tvcommon.tv_secret("samsung", "token")
     info = device_info(host())
     if not info:
@@ -302,11 +307,30 @@ def cmd_input(args):
         die("usage: samsungtv input [N]   (N = HDMI number)")
 
 
+APP_LIST_WAIT = 3.0  # seconds to wait for the TV's app list among its other events
+
+
+def installed_apps(tv):
+    """The TV's own list of apps ([{"appId", "name", ...}]), or None when it doesn't send one.
+    samsungtvws's app_list takes the first message after asking for the answer, but a TV
+    sends others too (ed.edenTV.update right after connecting): skip them, for a while."""
+    from samsungtvws.remote import ChannelEmitCommand
+    tv.send_command(ChannelEmitCommand.get_installed_app())
+    end = time.monotonic() + APP_LIST_WAIT
+    while (left := end - time.monotonic()) > 0:
+        tv.connection.settimeout(left)
+        msg = json.loads(tv.connection.recv())
+        if isinstance(msg, dict) and msg.get("event") == "ed.installedApp.get":
+            apps = (msg.get("data") or {}).get("data")
+            return [a for a in apps if isinstance(a, dict) and a.get("appId")] if isinstance(apps, list) else None
+    return None
+
+
 def app_list():
     """([(id, name)], listed): the TV's own list, or the IDs Beam knows when it won't list them."""
     tv = connect()
     try:
-        apps = tv.app_list()
+        apps = installed_apps(tv)
     except Exception:
         apps = None
     finally:
@@ -361,11 +385,14 @@ def cmd_app(args):
     ids, name = app_ids(" ".join(args), *app_list())
     tv = connect()
     try:
-        tv.rest_app_run(first_installed(tv, ids))
+        answer = tv.rest_app_run(first_installed(tv, ids))
     except Exception as e:
         die(f"couldn't launch {name}: {e}")
     finally:
         tv.close()
+    # The TV answers an app it hasn't with a 404: {"code": 404, "message": "Not found error.", ...}
+    if isinstance(answer, dict) and 404 in (answer.get("code"), answer.get("status")):
+        die(f"the TV doesn't have {name}")
     print(f"launched {name}")
 
 

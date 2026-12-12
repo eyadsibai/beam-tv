@@ -49,7 +49,8 @@ DLNA_DOWN = ("dlna: {host} didn't answer DLNA discovery. Is the TV on? If it is,
 LISTED = [("org.tizen.browser", "Internet"), ("3201907018807", "Netflix"), ("3201512006963", "Plex"),
           ("3201910019365", "Prime Video"), ("111299001912", "YouTube")]
 KNOWN = [(i, n) for n, ids in tvapps.known("samsung").items() for i in ids]
-LISTS = {"eden_update": False}   # a TV whose app list samsungtvws gets (see test_apps_listed)
+NO_EDEN = {"eden_update": False}   # a TV that sends no ed.edenTV.update after the connect
+UNLISTED = {"list_apps": False}   # a TV that won't list its apps (many 2020+ models)
 VIDEO = "dQw4w9WgXcQ"
 
 
@@ -315,32 +316,26 @@ class Apps(BeamTestCase):
         return [launch["appId"] for launch in self.sim.state()["launches"]]
 
     def test_apps_listed(self):
-        # A real TV sends ed.edenTV.update after connecting, and samsungtvws takes it for the
-        # answer to its app-list request: with it, samsungtv never sees the list (below)
-        # PINNED BUG (#164): only a TV that sends no ed.edenTV.update gets its list read;
-        # when fixed, expect this list with the event sent too (eden_update left on)
-        self.sim.set(**LISTS)
-        self.ok("app", out=table(LISTED))
-        self.ok("apps", "--all", out=table(LISTED))
-        self.ok("apps", "--all", "--json", out=jq([{"id": i, "title": n} for i, n in LISTED]))
-
-    def test_apps_not_listed(self):
-        # PINNED BUG (#164): the {} case, a TV that lists its apps but sends ed.edenTV.update first,
-        # says it can't list them; when fixed, expect the TV's list (LISTED) for it, as in test_apps_listed
-        for changes in ({"list_apps": False, **LISTS}, {}):   # a TV that won't, and one samsungtvws misreads
+        # A real TV sends ed.edenTV.update after connecting, before the list: it's skipped
+        for changes in ({}, NO_EDEN):
             with self.subTest(changes=changes):
                 self.sim.set(**changes)
-                self.ok("app", out=table(KNOWN))   # the IDs Beam knows
-                for args in (("apps", "--all"), ("apps", "--all", "--json")):
-                    self.fails(*args, code=2, err=b"beam: the living (samsung) can't list its apps\n")
+                self.ok("app", out=table(LISTED))
+                self.ok("apps", "--all", out=table(LISTED))
+                self.ok("apps", "--all", "--json", out=jq([{"id": i, "title": n} for i, n in LISTED]))
+
+    def test_apps_not_listed(self):
+        # The TV doesn't answer: after about 3 s, the IDs Beam knows, which apps --all refuses
+        self.sim.set(**UNLISTED)
+        self.ok("app", out=table(KNOWN))
+        for args in (("apps", "--all"), ("apps", "--all", "--json")):
+            self.fails(*args, code=2, err=b"beam: the living (samsung) can't list its apps\n")
 
     def test_an_app_the_tv_lists(self):
-        self.sim.set(**LISTS)
         for word, app_id, name in (("netflix", "3201907018807", "Netflix"), ("prime", "3201910019365", "Prime Video"),
                                    ("net", "org.tizen.browser", "Internet"), ("Plex", "3201512006963", "Plex")):
             with self.subTest(word=word):
                 self.sim.reset()
-                self.sim.set(**LISTS)
                 # (an exact id or name first, then a part of one, in the TV's order: "net" is
                 # in Internet's name, which the TV lists first)
                 self.ok("app", word, out=f"launched {name}\n".encode())
@@ -349,25 +344,27 @@ class Apps(BeamTestCase):
 
     def test_a_known_app_tries_its_ids(self):
         # Not listed: Beam's IDs for it, each asked for in turn, the first the TV has launched
+        self.sim.set(**UNLISTED)
         self.ok("app", "netflix", out=b"launched Netflix\n")
         self.assertEqual(self.sim.state()["app_probes"], ["3201907018807"])
         self.assertEqual(self.launches(), ["3201907018807"])
 
     def test_a_known_app_the_tv_hasnt(self):
-        # PINNED BUG (#164): no ID found, the first is launched anyway and the TV's 404 is taken
-        # for success; when fixed, expect exit 1 saying the TV doesn't have Disney+
-        self.ok("app", "disney", out=b"launched Disney+\n")
-        self.assertEqual(self.sim.state()["app_probes"], ["3202204027038", "3202009021709", "3201901017640"])
-        self.assertEqual(self.launches(), [])
+        # None of its IDs found: the first is asked for, and the TV's 404 says it hasn't it
+        for changes in ({}, UNLISTED):
+            with self.subTest(changes=changes):
+                self.sim.reset()
+                self.sim.set(**changes)
+                self.fails("app", "disney", err=b"samsungtv: the TV doesn't have Disney+\n")
+                self.assertEqual(self.sim.state()["app_probes"], ["3202204027038", "3202009021709", "3201901017640"])
+                self.assertEqual(self.launches(), [])
 
     def test_one_id_of_a_known_app(self):
-        self.ok("app", "3201512006785", out=b"launched Prime Video\n")
+        self.fails("app", "3201512006785", err=b"samsungtv: the TV doesn't have Prime Video\n")
         self.assertEqual(self.sim.state()["app_probes"], [])
 
     def test_a_raw_id(self):
-        # PINNED BUG (#164): the TV's 404 is taken for success; when fixed, expect exit 1 saying
-        # the TV doesn't have com.example.nope
-        self.ok("app", "com.example.nope", out=b"launched com.example.nope\n")
+        self.fails("app", "com.example.nope", err=b"samsungtv: the TV doesn't have com.example.nope\n")
         self.assertEqual(self.launches(), [])
 
     def test_the_tv_off(self):
@@ -563,17 +560,25 @@ class Pairing(BeamTestCase):
         self.assertEqual(self.home.config.read_text(),
                          f"BEAM_TV=living\nBEAM_TV_living='samsung {self.sim.host} mac={MAC}'\n")
 
-    def test_pair_with_an_address_pairs_the_tv_beam_picked(self):
-        # PINNED BUG (#164): beam exports BEAM_TV, so `beam tv pair <ip>` adds the address as a
-        # new TV called samsung (and makes it the current one), but samsungtv then pairs the TV
-        # beam had picked, here living (beam setup runs `BEAM_TV=<name> samsungtv pair <ip>`
-        # instead); when fixed, expect it to pair the TV at <ip>: here, nothing answers there,
-        # so "doesn't look like a Samsung TV that's on", exit 1, and living's token untouched
-        self.ok("tv", "pair", NOWHERE, out=PROMPT + b"paired.\n")
+    def test_pair_with_an_address_pairs_that_tv(self):
+        # The TV at the address, not the one beam picked (it exports BEAM_TV): added as a new
+        # TV called samsung, made the current one, and paired with a token of its own
+        self.home.tv(NOWHERE)
+        living = self.home.token().read_text()
+        self.sim.set(next_token="56789012")
+        self.ok("tv", "pair", self.sim.host, out=PROMPT + b"paired.\n")
         self.assertEqual(self.home.config.read_text(),
-                         f'BEAM_TV=samsung\nBEAM_TV_living="samsung {self.sim.host} mac={MAC}"\n'
-                         f"BEAM_TV_samsung='samsung {NOWHERE}'\n")
-        self.assertEqual(sorted(p.name for p in self.home.keys_dir.iterdir()), ["living.samsung-token"])
+                         f'BEAM_TV=samsung\nBEAM_TV_living="samsung {NOWHERE} mac={MAC}"\n'
+                         f"BEAM_TV_samsung='samsung {self.sim.host} mac={MAC}'\n")
+        self.assertEqual(self.home.token("samsung").read_text(), "56789012")
+        self.assertEqual(self.home.token().read_text(), living)
+
+    def test_pair_with_an_address_where_no_tv_answers(self):
+        # Nothing is added, and the TV beam picked isn't paired instead
+        before = (self.home.config.read_text(), self.home.token().read_text())
+        self.fails("tv", "pair", NOWHERE, err=f"samsungtv: {NOWHERE} doesn't look like a Samsung TV that's on\n".encode())
+        self.assertEqual((self.home.config.read_text(), self.home.token().read_text()), before)
+        self.assertEqual(self.sim.state()["prompts"], 0)
 
     def test_samsungtv_host_has_its_own_token(self):
         self.home.tv(NOWHERE)
