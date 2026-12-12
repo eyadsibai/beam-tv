@@ -28,13 +28,20 @@ it; SetRelativeVolume takes any whole Adjustment and holds the result to 0-100, 
 expects of one. Any other action answers UPnP error 401 (Invalid Action) and is noted in the state's
 "unknown", so a test sees what a client asked that the simulator doesn't have. There is
 no SSDP: Beam finds a speaker by the address in its config, and hands soco-cli that
-address, so neither discovers.
+address, so neither discovers. Beam's own client takes another port from BEAM_SONOS_PORT,
+so its tests run this with --port 0 (a free one, which the first line says) on 127.0.0.1.
 
 For tests, on the same port: GET /_sim/state (the state as JSON: name, volume, muted,
 playback, and "actions", every SOAP action with its arguments and the client's
 User-Agent) and POST /_sim/set with a JSON object: volume, muted, playback (PLAYING,
 PAUSED_PLAYBACK or STOPPED), name, errors ({"<action>": <UPnP error code>}: that action
-is refused; {} clears them), and clear (forget the actions).
+is refused; {} clears them), silent (["<action>", ...], or ["*"] for every one: the request
+is read and never answered, so a client's timeout is what ends it), garbled
+({"<action>": "junk"}: a 200 whose body isn't SOAP and holds a terminal escape;
+{"<action>": "huge"}: one whose answer comes after more padding than any client reads;
+{"<action>": "http503"}: HTTP 503 with no UPnP fault in it; {"<action>": "badstatus"}: a
+status line that isn't HTTP, holding a terminal's escapes),
+and clear (forget the actions).
 
 The replies follow SoCo's (github.com/SoCo/SoCo) and soco-cli's expectations and Sonos's
 published UPnP service descriptions; this tests a client's side, it isn't Sonos firmware.
@@ -45,6 +52,7 @@ import re
 import signal
 import sys
 import threading
+import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from xml.sax.saxutils import escape, quoteattr
@@ -87,6 +95,13 @@ ACTIONS = {
 STATES = ("PLAYING", "PAUSED_PLAYBACK", "STOPPED", "TRANSITIONING")
 SERVER = "Linux UPnP/1.0 Sonos/80.1-55014 (ZPS27)"
 HOUSEHOLD = "Sonos_simulatedhousehold0000"
+GARBLED = {   # what a garbled answer's body is
+    "junk": b"<html>\x1b[2J\x1b]0;owned\x07not a Sonos</html>",
+    # The answer past 128 KiB of padding: a client that reads at most 64 KiB never sees it
+    "huge": b"<Padding>" + b" " * (128 * 1024) + b"</Padding><CurrentVolume>25</CurrentVolume>",
+    "http503": b"Service Unavailable",
+    "badstatus": b"\x1b[2J\x1b]0;owned\x07 device nonsense\r\n\r\n",
+}
 TRACK = {"title": "Beam test tone", "artist": "Beam", "album": "e2e", "duration": "0:03:20",
          "uri": "x-file-cifs://beam/e2e/test-tone.flac"}
 
@@ -106,11 +121,13 @@ class Sonos:
         self.uid = f"RINCON_{mac.replace(':', '')}0{port}"
         self.name, self.volume, self.muted, self.playback = name, volume, False, "PLAYING"
         self.errors, self.actions, self.unknown = {}, [], []
+        self.silent, self.garbled = [], {}
 
     def state(self):
         with self.lock:
             return {"name": self.name, "host": self.host, "uid": self.uid, "volume": self.volume,
                     "muted": self.muted, "playback": self.playback, "errors": dict(self.errors),
+                    "silent": list(self.silent), "garbled": dict(self.garbled),
                     "actions": list(self.actions), "unknown": list(self.unknown)}
 
     def set(self, changes):
@@ -127,13 +144,27 @@ class Sonos:
                 raise ValueError('errors: {"<action>": <UPnP error code>}')
             if "name" in changes and not isinstance(changes["name"], str):
                 raise ValueError("name: a string")
-            for k in ("volume", "muted", "playback", "name", "errors"):
+            if "silent" in changes and not (isinstance(changes["silent"], list) and
+                                            all(isinstance(a, str) for a in changes["silent"])):
+                raise ValueError('silent: ["<action>", ...] or ["*"]')
+            if "garbled" in changes and not (isinstance(changes["garbled"], dict) and
+                                             all(v in GARBLED for v in changes["garbled"].values())):
+                raise ValueError('garbled: {"<action>": "junk", "huge", "http503" or "badstatus"}')
+            for k in ("volume", "muted", "playback", "name", "errors", "silent", "garbled"):
                 if k in changes:
                     setattr(self, k, changes[k])
             if changes.get("clear"):
                 self.actions, self.unknown = [], []
 
     # ---------- UPnP ----------
+
+    def misbehaves(self, action):
+        """How this action is answered when it isn't answered properly: "silent", one of
+        GARBLED's kinds, or None."""
+        with self.lock:
+            if action in self.silent or "*" in self.silent:
+                return "silent"
+            return self.garbled.get(action)
 
     def act(self, service, action, args, agent):
         with self.lock:
@@ -344,6 +375,21 @@ class Handler(BaseHTTPRequestHandler):
         text = data.decode(errors="replace")
         body = re.search(rf"<(?:\w+:)?{m[2]}\b[^>]*>(.*)</(?:\w+:)?{m[2]}>", text, re.S)
         args = dict(re.findall(r"<(\w+)>([^<]*)</\1>", body[1] if body else ""))
+        odd = self.sonos.misbehaves(m[2])
+        if odd:
+            with self.sonos.lock:
+                self.sonos.actions.append({"service": svc[0], "action": m[2], "args": args,
+                                           "agent": self.headers.get("User-Agent", "")})
+            if odd == "silent":
+                time.sleep(30)   # longer than any client waits: it gives up first
+                return
+            if odd == "badstatus":
+                self.close_connection = True
+                self.wfile.write(GARBLED[odd])
+                return
+            if odd == "http503":
+                return self.reply(503, GARBLED[odd], "text/plain")
+            return self.reply(200, GARBLED[odd])
         try:
             out = self.sonos.act(svc[0], m[2], args, self.headers.get("User-Agent", ""))
         except UPnPError as e:
