@@ -557,6 +557,10 @@ enum BeamLog {
     static func redact(_ text: String) -> String {
         var t = String(String.UnicodeScalarView(text.unicodeScalars.prefix(4000)))
         t = sub(t, control, " ")
+        t = sub(t, #"(?i)(token(?:=|%3d))[^ &]+"#) { m, ns in ns.substring(with: m.range(at: 1)) + "…" }
+        t = sub(t, #"(?i)(token["']?:[ \t]*)(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{6,}(?![A-Za-z0-9_-])"#) { m, ns in
+            ns.substring(with: m.range(at: 1)) + "…"
+        }
         // After each word that names a file, the text up to ": " (or the end) is "…"
         if let re = try? NSRegularExpression(pattern: tail) {
             var out = ""
