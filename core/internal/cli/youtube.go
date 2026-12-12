@@ -21,7 +21,7 @@ import (
 // youtube is beam youtube <url|id> | --stdin: the video in the TV's YouTube app. The
 // link is checked before the TV is looked for, as lgtv did.
 func (c *command) youtube(ctx context.Context, args []string) int {
-	link, code := c.valueArg(args, "usage: lgtv youtube <url|id> | --stdin")
+	link, code := c.valueArg(args, c.voice().usage("youtube"))
 	if code != 0 {
 		return code
 	}

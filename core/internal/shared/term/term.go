@@ -1,6 +1,9 @@
 //go:build linux || darwin
 
-package lg
+// Package term is the raw terminal the remotes run in (beam remote, for every driver that
+// has one): a terminal's settings, raw mode as Python's tty.setraw makes it, and reads
+// from it that can be ended.
+package term
 
 import (
 	"io"
@@ -11,8 +14,8 @@ import (
 	"unsafe"
 )
 
-// makeRaw is tty.setraw's change to a terminal's settings.
-func makeRaw(t *syscall.Termios) {
+// MakeRaw is tty.setraw's change to a terminal's settings.
+func MakeRaw(t *syscall.Termios) {
 	t.Iflag &^= syscall.BRKINT | syscall.ICRNL | syscall.INPCK | syscall.ISTRIP | syscall.IXON
 	t.Oflag &^= syscall.OPOST
 	t.Cflag &^= syscall.CSIZE | syscall.PARENB
@@ -32,9 +35,9 @@ func fdBit(s *syscall.FdSet, fd int) (word int, bit uint, ok bool) {
 	return fd / w, uint(fd % w), true
 }
 
-// readable waits up to d for input on fd: whether there is some. A fd select can't
+// Readable waits up to d for input on fd: whether there is some. A fd select can't
 // watch is always readable (its reads block, as they did before).
-func readable(fd int, d time.Duration) (bool, error) {
+func Readable(fd int, d time.Duration) (bool, error) {
 	var r syscall.FdSet
 	word, bit, ok := fdBit(&r, fd)
 	if !ok {
@@ -48,13 +51,13 @@ func readable(fd int, d time.Duration) (bool, error) {
 	return r.Bits[word]&(1<<bit) != 0, nil
 }
 
-// interruptible is in made so that a read blocked on it can be ended. For a file (stdin)
+// Interruptible is in made so that a read blocked on it can be ended. For a file (stdin)
 // the reads wait for input with select, a tenth of a second at a time, and read only
 // once there is some: release ends a read waiting so within that, and the file's own
 // settings (blocking or not, shared with the shell and the terminal) are never changed.
 // Any other reader comes back as it is, and a read blocked on it ends only when that
 // read returns.
-func interruptible(in io.Reader) (r io.Reader, release func()) {
+func Interruptible(in io.Reader) (r io.Reader, release func()) {
 	f, ok := in.(*os.File)
 	if !ok {
 		return in, func() {}
@@ -77,7 +80,7 @@ func (p *pollReader) Read(b []byte) (int, error) {
 			return 0, os.ErrClosed
 		default:
 		}
-		ready, err := readable(p.fd, 100*time.Millisecond)
+		ready, err := Readable(p.fd, 100*time.Millisecond)
 		if err == syscall.EINTR || err == nil && !ready {
 			continue
 		}

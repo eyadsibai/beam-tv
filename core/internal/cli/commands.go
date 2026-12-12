@@ -26,35 +26,37 @@ type command struct {
 	kind string
 }
 
-// What the bash beam printed for an LG TV came from lgtv, which said "lgtv: ..." and, for
-// a request that failed, "lgtv: <its command> failed: ...". Go says the same until every
-// driver is in Go; then beam gets one way of saying it for every TV.
-const tool = "lgtv"
+// voice is how its messages read: as the kind's Python tool said them (voice.go).
+func (c *command) voice() voice { return voiceOf(c.kind) }
 
 func (c *command) say(err error) {
-	fmt.Fprintf(c.stderr, "%s: %v\n", tool, err)
+	c.voice().say(c.stderr, err)
 }
 
 func (c *command) failed(cmd string, err error) {
-	fmt.Fprintf(c.stderr, "%s: %s failed: %v\n", tool, cmd, err)
+	c.voice().failed(c.stderr, cmd, err)
 }
 
 // connect opens a session, saying why when it can't.
 func (c *command) connect(ctx context.Context, stderr io.Writer) (device.Session, bool) {
-	if d, ok := c.drv.(*lg.Driver); ok {
-		d.Stderr = stderr
+	if w, ok := c.drv.(device.Prompter); ok {
+		w.PromptTo(stderr)
 	}
 	s, err := c.drv.Connect(ctx, device.PairIfNeeded)
 	if err != nil {
-		fmt.Fprintf(stderr, "%s: %v\n", tool, err)
+		c.voice().say(stderr, err)
 		return nil, false
 	}
 	return s, true
 }
 
-// statusLines is the TV's part of beam status: what it answered, as lgtv status said it.
+// statusLines is the TV's part of beam status: what it answered, as lgtv status (and
+// samsungtv's, with its tv: line) said it.
 func statusLines(st device.Status) string {
 	var b strings.Builder
+	if st.Name != "" {
+		fmt.Fprintln(&b, "tv:     ", st.Name)
+	}
 	if st.Answered.Power {
 		fmt.Fprintln(&b, "power:  ", or(st.Power, "?"))
 	}
@@ -96,7 +98,7 @@ func (c *command) tvStatus(ctx context.Context, out, stderr io.Writer) (device.S
 	st, err := s.Status(ctx)
 	io.WriteString(out, statusLines(st))
 	if err != nil {
-		fmt.Fprintf(stderr, "%s: status failed: %v\n", tool, err)
+		c.voice().failed(stderr, "status", err)
 		return st, false
 	}
 	return st, true
@@ -136,17 +138,29 @@ func (c *command) on(ctx context.Context) int {
 
 // off turns the TV off, and with it its sleep timer: it has done its job, and mustn't
 // turn the TV off again after it's back on. The timer's own beam tv off
-// (BEAM_SLEEP_FIRING) leaves the timer to sleep.py.
+// (BEAM_SLEEP_FIRING) leaves the timer to sleep.py. A driver that turns its TV off its
+// own way (device.PowerOff) does it without a session.
 func (c *command) off(ctx context.Context) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
-	}
-	err := s.Power(ctx, false)
-	s.Close()
-	if err != nil {
-		c.failed("off", err)
-		return 1
+	if p, ok := c.drv.(device.PowerOff); ok {
+		msg, err := p.TurnOff(ctx)
+		if err != nil {
+			c.failed("off", err)
+			return 1
+		}
+		if msg != "" {
+			fmt.Fprintln(c.stdout, msg)
+		}
+	} else {
+		s, ok := c.connect(ctx, c.stderr)
+		if !ok {
+			return 1
+		}
+		err := s.Power(ctx, false)
+		s.Close()
+		if err != nil {
+			c.failed("off", err)
+			return 1
+		}
 	}
 	if c.tv != "" && os.Getenv("BEAM_SLEEP_FIRING") == "" && c.sleepTimerFor(c.tv) {
 		c.python(io.Discard, "sleep.py", "cancel", c.tv)
@@ -176,8 +190,7 @@ func (c *command) vol(ctx context.Context, args []string) int {
 	default:
 		level, ok := volumeLevel(args[0])
 		if !ok {
-			fmt.Fprintf(c.stderr, "%s: usage: lgtv vol [N|up|down]\n", tool)
-			return 1
+			return c.usage(c.voice().usage("vol"))
 		}
 		err = s.SetVolume(ctx, device.VolumeChange{To: level})
 	}
@@ -220,7 +233,7 @@ func (c *command) mute(ctx context.Context, on bool) int {
 		name = "unmute"
 	}
 	if errors.Is(err, lg.ErrUnconfirmed) { // sent: say so, as lgtv does, and exit 0
-		fmt.Fprintf(c.stderr, "%s: %s %v\n", tool, name, err)
+		c.voice().say(c.stderr, name+" "+err.Error())
 		return 0
 	}
 	if err != nil {

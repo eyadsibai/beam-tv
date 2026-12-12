@@ -1,0 +1,120 @@
+# Adding a driver to the Go beam
+
+A driver is one kind of TV or speaker (`lg`, `samsung`, `androidtv`, `cec`, `cast`, ...) inside the one Go `beam`. This page says how to add one. Read [docs/go-redesign.md](../docs/go-redesign.md) first for why the code is shaped this way. Read `internal/drivers/lg` for a complete example.
+
+While a kind's Python tool still exists, its driver is a **port**: `beam` must print exactly what it printed through that tool, byte for byte, until every driver is in Go. One wording for every TV comes after that, in its own PR.
+
+## 1. The package
+
+`internal/drivers/<kind>/`, registered from `init`:
+
+```go
+func init() { device.Register("samsung", New) }
+
+func New(c device.Config) device.Driver { ... } // c: BEAM_TV_<name>="<kind> <host> k=v ..."
+```
+
+`cli` imports each driver for its side effect (`_ ".../drivers/lg"` in `cli.go`). Add yours beside it.
+
+Build only on what's shared, and add to `shared/` whatever a second driver would also need:
+
+| Package | What it gives a driver |
+|---|---|
+| `device` | the interfaces below, the typed errors, the registry |
+| `dlna` | `Volume`, `SetVolume`, `GetMute`, `SetMute`, `State`, `Seek` on any DLNA renderer. They return errors and never exit; an error's text is what the dlna tool says after `dlna: ` |
+| `shared/apps` | the apps Beam knows by name and their IDs per kind (`Find`, `Known`, `App.IDs`), a copy of `tvapps.py` held equal to it by a test |
+| `shared/term` | the raw terminal for a remote: `Get`, `Set`, `MakeRaw`, `Readable`, `Interruptible` |
+| `shared/ws`, `ws/wstest` | WebSocket client (TLS with self-signed certificates and the RSA suites old TVs need), and a fake server for tests |
+| `shared/wol`, `shared/discover` | Wake-on-LAN, and `discover.Off()`/`Allowed()`, which every packet past loopback must pass |
+| `shared/pair`, `config.WritePrivate` | `pair.Path(kind, tv, what)` for keys and tokens, written 0600 |
+| `shared/connect`, `shared/previous`, `shared/image`, `shared/youtube` | staggered connect, the "what was on before" store, screenshots, DIAL and YouTube's lounge |
+| `shared/beamlog` | `LogSafe(component, level, safe, message)`: our own words in `safe`, anything from the TV or the network in `message` (redacted) |
+
+## 2. The interfaces
+
+`Driver` (`Info`, `Connect`) and `Session` (status, power, volume, keys, apps, inputs, `Close`) are required. Anything a TV can't do returns `device.Errorf(device.ErrCantDo, ...)`, and `beam` says `beam: the <tv> (<kind>) can't <thing>`, exit 2.
+
+Report failures with the typed errors: `ErrOff`, `ErrUnreachable`, `ErrNoAnswer`, `ErrRefused`, `ErrNotPaired`, `ErrCantDo`. Use `device.Errorf(kind, msg)` or `device.Wrap(kind, msg, err)`; `msg` is what the user reads.
+
+The optional features are separate interfaces. Implement one only when the TV can do it (all are in `internal/device/device.go`):
+
+- **On the Driver** (they work without a session):
+  - `Waker`: turn on a TV that's off.
+  - `PowerOff`: turn off without a session (`TurnOff(ctx) (msg, err)`). For a TV whose power key toggles: check it's on first, and say `already off` if it isn't. `beam off` uses it instead of `Session.Power(false)`.
+  - `Prompter`: where pairing prompts go while connecting.
+  - `Knocker`, `DevModer`, `YouTubePlayer`, `AwaitOner`.
+- **On the Session:**
+  - `AppResolver`: find the app the user named your own way (`Resolve(ctx, words)`). For example: the TV's list, then the IDs in `shared/apps` the TV says it has, then the words as an ID. Without it, `beam app` matches on `Apps()`.
+  - `AppLabeler`, `Recaller`, `Remoter`, `Piper`, `Notifier`, `Opener`, `Typer`, `Keyboarder`, `GridTyper`, `MediaKeys`, `Screenshotter`, `Pointer`, `Events`, `Seeker`, `YouTubeSearcher`.
+
+`Status.Name` is the TV's own name and model, printed as the `tv:` line. Leave it `""` if the TV's tool never printed one (LG's didn't).
+
+Keep a session **lazy** when connecting can show a prompt on the TV. `Status`, volume and power should never make a pairing prompt appear.
+
+## 3. The wording table
+
+`internal/cli/voice.go` holds each kind's **voice**: how its Python tool worded things. Add an entry when you port a kind:
+
+```go
+"samsung": {tool: "samsungtv", usages: map[string]string{
+    "key":   "key UP|DOWN|ENTER|RETURN|HOME|... (several allowed)",
+    "input": "input [N]   (N = HDMI number)",
+}},
+```
+
+- `tool` is the prefix of every message (`samsungtv: ...`).
+- `failedAs: true` makes a refused or unanswered request read `<tool>: <command> failed: <why>` (LG). With `false`, the driver's error is the whole sentence (`<tool>: <why>`, Samsung). Word your errors to match.
+- `usages` holds only the usage lines that differ from the shared ones (`usages` in `voice.go`).
+
+A kind with no Python tool (Roku, say) needs no entry. It speaks as `beam`.
+
+Then add the kind to `goKinds` in `cli.go`, so `beam` stops handing it to the bash `beam`. Any op the driver doesn't do yet must still decline to bash (`c.declined()`), until it does.
+
+## 4. The contract tests
+
+One suite in `tests/contract/` runs against both implementations and checks stdout, stderr, the exit code and the simulator's state, byte for byte:
+
+- **`<kind>_harness.py`**, modelled on `lg_harness.py` and `samsung_harness.py`:
+  - it starts the simulator (`tests/sim/<kind>_sim.py`) on a loopback address of its own (any free `127.x.y.z` on Linux, so two runs at once don't collide);
+  - it makes a scratch `Home` with that TV set up.
+- **`test_beam_<kind>.py`** drives the real bash `beam` two ways:
+  - `BEAM_IMPL=python` runs it with `BEAM_NO_CORE=1`, so the Python tool runs;
+  - `BEAM_IMPL=go` runs it with `beam-core` beside it, and a shim of the Python tool on the PATH that records each run. A Go beam that hands the command back can't pass.
+- Text that comes from a library or the OS (`(<why>)`) is pinned by shape with a regex, as `unreachable()` does for LG.
+
+**The driver marker.** The harness has a switch, `SAMSUNG_DRIVER = False` in `samsung_harness.py`; give yours one too. While it's `False`, the Go cases skip with a reason, and a `HandedBack` test checks that every command still goes back to bash. The PR that lands the driver sets it to `True`. From then on, any run of the Python tool under `BEAM_IMPL=go` fails. It is a switch, not a probe, so a driver that quietly starts handing commands back fails instead of skipping.
+
+Run both ways in strict mode (`BEAM_CONTRACT_STRICT=1`, as CI does). There, a port that's taken or a missing `uv` fails instead of skipping:
+
+```sh
+BEAM_CONTRACT_STRICT=1 python3 -B -m unittest discover -s tests/contract
+BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go BEAM_CORE=$PWD/.local/bin/beam-core python3 -B -m unittest discover -s tests/contract
+```
+
+The test count must not change except by the tests you add.
+
+## 5. Hermetic tests (strict)
+
+A Go test once woke a real TV through the real config, so these rules are not optional:
+
+- **Every Go test package that can read settings has a `TestMain`** that points `HOME` and every `XDG_*` at a temporary folder. It also sets `BEAM_TV=""`, your `<KIND>_HOST=""` and `BEAM_NO_DISCOVERY=1`. Copy `internal/drivers/lg/main_test.go`.
+- **Nothing leaves loopback.**
+  - Fakes are `httptest` servers or `ws/wstest` on `127.0.0.1`, or a `127.x.y.z` address of the test's own (Linux only; skip elsewhere).
+  - `discover.Off()` is on in test binaries.
+  - `wol.Send` only reaches loopback there; set `BEAM_TEST_NO_WOL=1` to build the packet and send nothing.
+  - A real broadcast runs only inside `scripts/tv-emulator run` or the sealed network (`tests/sealed_network.py`).
+- **No secrets in output.** Never put a token, key, MAC, link or a TV's raw reply in an error or a log message. Build errors from your own words plus the net/TLS error. Give TV replies to `beamlog` only as its redacted `message`. Add a case to `tests/test_log.py` that fails if any of them shows up.
+- **Never against a real TV.** The simulators are the target. Checks on a real TV are deliberate and done by hand, never by a test.
+- `go test -race ./...`, `gofmt -l .` (empty) and `go vet ./...` must pass.
+
+## 6. One PR per part
+
+Port in mergeable parts, each with no change in behaviour until its own:
+
+1. contract tests and simulator modes;
+2. shared groundwork;
+3. the core commands;
+4. the rest;
+5. switch the callers and remove the Python tool.
+
+Each PR updates the docs it affects (README, `skills/beam`, `docs/`, the site).

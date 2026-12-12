@@ -52,12 +52,14 @@ Beam is being rebuilt in Go as one `beam` program with a driver per TV kind ([th
 | Path | What it is |
 |---|---|
 | `core/cmd/beam-core` | One program, BusyBox style: run as `dlna` (a link, or `beam-core dlna ...`) it is `dlna`, and `beam-core beam ...` is the Go `beam`. A tool that isn't ported yet says so. It becomes `beam` itself once the bash `beam` has nothing left to do |
-| `core/internal/cli` | The Go `beam`: its options, which device a command goes to, and the commands it has so far |
-| `core/internal/device` | What every driver offers: `Driver` and `Session`, the optional interfaces (`Waker`, `Pointer`, ...), the errors every driver returns (`ErrOff`, `ErrUnreachable`, `ErrNoAnswer`, `ErrRefused`, `ErrNotPaired`, `ErrCantDo`), and the registry of drivers by kind |
+| `core/internal/cli` | The Go `beam`: its options, which device a command goes to, the commands it has so far, and each ported kind's wording (`voice.go`) |
+| `core/internal/device` | What every driver offers: `Driver` and `Session`, the optional interfaces (`Waker`, `PowerOff`, `AppResolver`, `Pointer`, ...), the errors every driver returns (`ErrOff`, `ErrUnreachable`, `ErrNoAnswer`, `ErrRefused`, `ErrNotPaired`, `ErrCantDo`), and the registry of drivers by kind |
 | `core/internal/drivers/lg` | LG webOS: the `Session`, and the rest of the Python `lgtv`'s commands (grid typing, `pipe`, `remote`, Developer Mode, YouTube) for the steps to come |
-| `core/internal/shared/...` | What drivers share: `ws` (a WebSocket client), `connect` (the staggered connect), `wol`, `discover` (mDNS, the MAC from the neighbour table), `pair` (pairing keys), `previous` (what was on before an app), `image` (screenshots), `youtube`, and `config`, which reads `~/.config/beam/config` and the learned file exactly as `tvcommon.py` does, with a `tvcommon` tool for `tvcommon.py`'s read-only commands |
-| `core/internal/dlna` | `dlna` |
+| `core/internal/shared/...` | What drivers share: `ws` (a WebSocket client), `connect` (the staggered connect), `wol`, `discover` (mDNS, the MAC from the neighbour table), `pair` (pairing keys), `previous` (what was on before an app), `image` (screenshots), `youtube`, `apps` (the apps Beam knows, a copy of `tvapps.py`'s, held equal by a test), `term` (the raw terminal for remotes), and `config`, which reads `~/.config/beam/config` and the learned file exactly as `tvcommon.py` does, with a `tvcommon` tool for `tvcommon.py`'s read-only commands |
+| `core/internal/dlna` | `dlna`, and the DLNA library the drivers call (volume, mute, state, seek), which returns errors instead of exiting |
 | `core/internal/py` | The bits of Python's behaviour the output depends on (`repr`, `str.lower`, `shlex.quote`, `json.dumps`, `urljoin`, how an `OSError` prints, ...), so Go prints the same bytes |
+
+To add a TV or speaker driver, start from [core/DRIVERS.md](core/DRIVERS.md): the interfaces, the wording table, the contract tests and the rules that keep tests off real devices.
 
 `.local/bin/dlna` is a small sh script: it runs `beam-core` when it's built beside its real file, and the Python `dlna` otherwise (or with `BEAM_NO_CORE=1`). `install.sh` builds `beam-core` when Go (1.24 or newer) is installed; the Homebrew, AUR and Nix packages always do. To build it by hand: `cd core && go build -o ../.local/bin/beam-core ./cmd/beam-core`.
 

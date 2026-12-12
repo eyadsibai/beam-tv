@@ -16,9 +16,10 @@ import (
 // connects first and checks its arguments after, as lgtv did, so a TV that's off says
 // so before a missing argument does.
 
-// usage says what lgtv said for a command's bad arguments ("lgtv: <msg>"): exit 1.
+// usage says what the kind's tool said for a command's bad arguments ("lgtv: <msg>"):
+// exit 1.
 func (c *command) usage(msg string) int {
-	fmt.Fprintf(c.stderr, "%s: %s\n", tool, msg)
+	c.voice().say(c.stderr, msg)
 	return 1
 }
 
@@ -116,7 +117,7 @@ func (c *command) appsAll(ctx context.Context, asJSON bool) int {
 func (c *command) findApp(ctx context.Context, s device.Session, name string, words []string, apps []device.App) (app device.App, code int) {
 	q := py.Lower(strings.Join(words, " "))
 	if py.Strip(q) == "" {
-		return app, c.usage("no app named; see: lgtv apps")
+		return app, c.usage("no app named; see: " + c.voice().tool + " apps")
 	}
 	if apps == nil {
 		var err error
@@ -137,7 +138,7 @@ func (c *command) findApp(ctx context.Context, s device.Session, name string, wo
 	if strings.Contains(q, ".") && !strings.Contains(q, " ") {
 		return device.App{ID: q, Name: label(s, q, apps)}, 0
 	}
-	return app, c.usage(fmt.Sprintf("no app matching %s; see: lgtv apps", py.Repr(q)))
+	return app, c.usage(fmt.Sprintf("no app matching %s; see: %s apps", py.Repr(q), c.voice().tool))
 }
 
 // appParams takes --params JSON out of args: the object to open the app with (nil when
@@ -187,11 +188,19 @@ func (c *command) app(ctx context.Context, args []string) int {
 		return c.usage(`--params needs a JSON object, e.g. --params '{"key": 1}'`)
 	}
 	if len(args) == 0 { // an empty name would match the first app installed
-		return c.usage("usage: lgtv app <name|id> [--params JSON]")
+		return c.usage(c.voice().usage("app"))
 	}
-	a, code := c.findApp(ctx, s, "app", args, nil)
-	if code != 0 {
-		return code
+	var a device.App
+	if r, ok := s.(device.AppResolver); ok { // the driver's own way of finding it
+		var err error
+		if a, err = r.Resolve(ctx, args); err != nil {
+			return c.gone("app", err)
+		}
+	} else {
+		var code int
+		if a, code = c.findApp(ctx, s, "app", args, nil); code != 0 {
+			return code
+		}
 	}
 	if err := s.Launch(ctx, a, params); err != nil {
 		return c.gone("app", err)
@@ -230,7 +239,7 @@ func (c *command) closeApp(ctx context.Context, args []string) int {
 		}
 	}
 	if len(words) == 0 {
-		return c.usage("usage: lgtv close [--home] <name|id>")
+		return c.usage(c.voice().usage("close"))
 	}
 	apps, err := s.Apps(ctx)
 	if err != nil {
@@ -282,7 +291,7 @@ func (c *command) closeApp(ctx context.Context, args []string) int {
 		} else if why == "" {
 			why = "RuntimeError"
 		}
-		fmt.Fprintf(c.stderr, "%s: couldn't go back to %s (%s); the TV stays where it went\n", tool, name, why)
+		c.voice().say(c.stderr, fmt.Sprintf("couldn't go back to %s (%s); the TV stays where it went", name, why))
 		return 0
 	}
 	fmt.Fprintf(c.stdout, "back to %s\n", name)
@@ -324,7 +333,7 @@ func (c *command) input(ctx context.Context, args []string) int {
 			return 0
 		}
 	}
-	return c.usage(fmt.Sprintf("no input matching %s; see: lgtv input", py.Repr(q)))
+	return c.usage(fmt.Sprintf("no input matching %s; see: %s input", py.Repr(q), c.voice().tool))
 }
 
 // key is beam key <name>...: press remote keys, a moment apart.
@@ -335,7 +344,7 @@ func (c *command) key(ctx context.Context, args []string) int {
 	}
 	defer s.Close()
 	if len(args) == 0 {
-		return c.usage("usage: lgtv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... (several allowed)")
+		return c.usage(c.voice().usage("key"))
 	}
 	for _, k := range args {
 		if err := s.Key(ctx, device.Key(k)); err != nil {
@@ -354,7 +363,7 @@ func (c *command) notify(ctx context.Context, args []string) int {
 	}
 	defer s.Close()
 	if len(args) == 0 {
-		return c.usage("usage: lgtv notify <message>")
+		return c.usage(c.voice().usage("notify"))
 	}
 	n, ok := s.(device.Notifier)
 	if !ok {

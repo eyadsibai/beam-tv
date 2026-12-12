@@ -90,13 +90,13 @@ func reasonFor(err error) string {
 // fetch does one request the way urlopen does: the body of a 2xx reply (at most limit
 // bytes when limit > 0), an *httpError for any other status, an *urlError when there's
 // no reply, or the bare OSError text when the body breaks off.
-func fetch(method, url string, body []byte, headers map[string]string, timeout time.Duration,
+func fetch(ctx context.Context, method, url string, body []byte, headers map[string]string, timeout time.Duration,
 	limit int64) ([]byte, error) {
 	var rd io.Reader
 	if body != nil {
 		rd = bytes.NewReader(body)
 	}
-	req, err := http.NewRequest(method, url, rd)
+	req, err := http.NewRequestWithContext(ctx, method, url, rd)
 	if err != nil {
 		return nil, err
 	}

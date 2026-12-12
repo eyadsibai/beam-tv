@@ -49,7 +49,7 @@ func (c *command) open(ctx context.Context, args []string) int {
 		return 1
 	}
 	defer s.Close()
-	target, code := c.valueArg(args, "usage: lgtv open <url> | --stdin")
+	target, code := c.valueArg(args, c.voice().usage("open"))
 	if code != 0 {
 		return code
 	}
@@ -87,7 +87,7 @@ func (c *command) typeText(ctx context.Context, args []string) int {
 			words = append(words, a)
 		}
 	}
-	usage := "usage: lgtv type [--enter] <text> | --stdin   (with the TV's keyboard open)"
+	usage := c.voice().usage("type")
 	text := strings.Join(words, " ")
 	if slices.Contains(words, "--stdin") {
 		if len(words) != 1 {
@@ -111,7 +111,7 @@ func (c *command) typeText(ctx context.Context, args []string) int {
 			return c.gone("type", err)
 		}
 		if !open {
-			fmt.Fprintf(c.stderr, "%s: warning: %s\n", tool, noKeyboard)
+			c.voice().say(c.stderr, "warning: "+noKeyboard)
 		}
 	}
 	if err := t.Type(ctx, text, enter); err != nil {
@@ -129,7 +129,7 @@ func (c *command) gridType(ctx context.Context, args []string) int {
 	}
 	defer s.Close()
 	if len(args) == 0 {
-		return c.usage("usage: lgtv gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)")
+		return c.usage(c.voice().usage("gridtype"))
 	}
 	replace := args[0] == "--replace"
 	if replace {
@@ -244,7 +244,7 @@ func (c *command) shot(ctx context.Context, args []string) int {
 		switch py.Lower(py.Suffix(out)) {
 		case ".png", ".jpg", ".jpeg":
 		default:
-			return c.usage("lgtv shot saves a .png or a .jpg")
+			return c.usage(c.voice().tool + " shot saves a .png or a .jpg")
 		}
 	}
 	sh, ok := s.(device.Screenshotter)
@@ -314,7 +314,7 @@ func (c *command) peek(ctx context.Context, args []string) int {
 	if len(args) > 0 {
 		f, ok := py.ParseFloat(args[0])
 		if !ok {
-			return c.usage("usage: lgtv peek [seconds between frames]")
+			return c.usage(c.voice().usage("peek"))
 		}
 		every = peekEvery(f)
 	}

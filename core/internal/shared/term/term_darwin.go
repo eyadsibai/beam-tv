@@ -1,4 +1,4 @@
-package lg
+package term
 
 import (
 	"syscall"
@@ -6,11 +6,12 @@ import (
 )
 
 const (
-	ioctlGet = syscall.TCGETS
-	ioctlSet = 0x5403 // TCSETSW: once what's written has gone out, as termios.TCSADRAIN
+	ioctlGet = syscall.TIOCGETA
+	ioctlSet = syscall.TIOCSETAW // once what's written has gone out, as termios.TCSADRAIN
 )
 
-func getTermios(fd uintptr) (*syscall.Termios, error) {
+// Get is the terminal fd's settings; an error when fd isn't a terminal.
+func Get(fd uintptr) (*syscall.Termios, error) {
 	var t syscall.Termios
 	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, fd, ioctlGet, uintptr(unsafe.Pointer(&t))); e != 0 {
 		return nil, e
@@ -18,7 +19,8 @@ func getTermios(fd uintptr) (*syscall.Termios, error) {
 	return &t, nil
 }
 
-func setTermios(fd uintptr, t *syscall.Termios) error {
+// Set changes the terminal fd's settings, once what's written to it has gone out.
+func Set(fd uintptr, t *syscall.Termios) error {
 	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, fd, ioctlSet, uintptr(unsafe.Pointer(t))); e != 0 {
 		return e
 	}
@@ -27,6 +29,5 @@ func setTermios(fd uintptr, t *syscall.Termios) error {
 
 // selectRead is select(2) on the fds in r, for reading.
 func selectRead(nfd int, r *syscall.FdSet, tv *syscall.Timeval) error {
-	_, err := syscall.Select(nfd, r, nil, nil, tv)
-	return err
+	return syscall.Select(nfd, r, nil, nil, tv)
 }

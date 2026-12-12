@@ -6,7 +6,6 @@ import (
 	"os"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/drivers/lg"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
 )
@@ -33,12 +32,12 @@ func (c *command) media(ctx context.Context, action string) int {
 
 // pair is beam pair: pair with the TV again, even with a key it takes (the TV asks).
 func (c *command) pair(ctx context.Context) int {
-	if d, ok := c.drv.(*lg.Driver); ok {
-		d.Stderr = c.stderr
+	if w, ok := c.drv.(device.Prompter); ok {
+		w.PromptTo(c.stderr)
 	}
 	s, err := c.drv.Connect(ctx, device.PairAgain)
 	if err != nil {
-		fmt.Fprintf(c.stderr, "%s: %v\n", tool, err)
+		c.say(err)
 		return 1
 	}
 	s.Close()
