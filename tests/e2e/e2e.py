@@ -187,13 +187,16 @@ def sonos_host():
 
 
 class SonosSim:
-    """tests/sim/sonos_sim.py as a child process on a loopback address of its own, port 1400."""
+    """tests/sim/sonos_sim.py as a child process on a loopback address of its own, port 1400,
+    in a process group of its own, which goes when the run does."""
 
     def __init__(self, name, volume):
         self.name, self.volume = name, volume
         self.host = sonos_host()
         self.proc = subprocess.Popen([sys.executable, "-B", str(SONOS_SIM), "--host", self.host, "--name", name.title(),
-                                      "--volume", str(volume)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                                      "--volume", str(volume)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                     start_new_session=True)
+        harness.reap_on_exit(self.proc)
         first = []
         reader = threading.Thread(target=lambda: first.append(self.proc.stdout.readline()), daemon=True)
         reader.start()
@@ -222,13 +225,7 @@ class SonosSim:
         self.set(volume=self.volume, muted=False, playback="PLAYING", errors={}, clear=True)
 
     def stop(self):
-        if self.proc.poll() is None:
-            self.proc.terminate()
-            try:
-                self.proc.wait(10)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
-                self.proc.wait()
+        harness.stop_group(self.proc)
         if getattr(self, "drain", None):
             self.drain.join(5)
         self.proc.stdout.close()
@@ -270,7 +267,8 @@ def kill_group(proc):
         try:
             proc.wait(10)
         except subprocess.TimeoutExpired:
-            pass
+            return   # not reaped: the watchdog keeps it, for the end of the run
+    harness.forget(proc)
 
 
 class Install:
@@ -284,6 +282,9 @@ class Install:
         self.spawning = False   # popen is between starting a run and noting it in procs
         self.pending = None     # a signal on_signal put off until then
         self.root = pathlib.Path(self.tmp.name).resolve()
+        # Whatever a journey started that's still running when the run ends, even killed
+        # outright: a beam web, the cast service, a sleep timer (all with this HOME)
+        harness.reap_home_on_exit(self.root)
         self.config_dir = self.root / "config" / "beam"
         self.config = self.config_dir / "config"
         self.keys = self.config_dir / "keys"
@@ -383,6 +384,8 @@ class Install:
             finally:
                 with self.procs_lock:
                     self.procs.discard(proc)
+                if proc.returncode is not None:   # reaped: its number may be anyone's now
+                    harness.forget(proc)
         return subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
 
     def popen(self, *args, impl="go", env=None, **kw):
@@ -398,7 +401,12 @@ class Install:
             with self.procs_lock:
                 self.spawning = True
                 proc = subprocess.Popen([*UNBLOCK, str(self.beam_path), *map(str, args)], env=e, cwd=self.root, **kw)
-                self.procs = {p for p in self.procs if p.returncode is None} | {proc}
+                if kw["start_new_session"]:   # its group goes when the run does, even killed
+                    harness.reap_on_exit(proc)
+                over = {p for p in self.procs if p.returncode is not None}
+                self.procs = (self.procs - over) | {proc}
+            for p in over:   # reaped: their numbers may be anyone's now
+                harness.forget(p)
         finally:
             self.spawning = False
             signal.pthread_sigmask(signal.SIG_SETMASK, old)

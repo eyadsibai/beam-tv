@@ -1,7 +1,7 @@
 """The dlna command's contract: what beam, samsungtv, lgtv and the people who type it see.
 
-Each test runs `dlna` as a subprocess in a scratch home against the stub renderer on
-127.0.0.1 (dlna_stub.py) and checks stdout and stderr byte for byte, the exit code and
+Each test runs `dlna` as a subprocess in a scratch home against the stub renderer on a
+loopback address of its own (dlna_stub.py) and checks stdout and stderr byte for byte, the exit code and
 what the stub received. See harness.py for running it against the Go beam-core.
 """
 import errno
@@ -23,7 +23,8 @@ import dlna_stub  # noqa: E402
 import harness  # noqa: E402
 from dlna_stub import AVT, RC  # noqa: E402
 
-TV = "127.0.0.1"
+TV = None          # the stub's address (127.x.y.z, or 127.0.0.1 off Linux), set as it starts
+ME = "127.0.0.1"   # this computer's, as the TV sees it: where dlna serves the video
 USAGE = b"""dlna \xe2\x80\x94 talk to any DLNA/UPnP TV (LG, Samsung, ...). Used by lgtv and samsungtv.
 
   dlna cast <host> <file> [subs.srt]
@@ -40,8 +41,6 @@ The TV fetches the file from this machine on TCP port $DLNA_PORT (default 8765) 
 answers discovery on UDP to the same port, so a firewall must allow both:
   sudo ufw allow from <tv-ip> to any port 8765      (or just: beam firewall)
 """
-NO_ANSWER = (b"dlna: 127.0.0.1 didn't answer DLNA discovery. Is the TV on? If it is, the firewall is\n"
-             b"probably dropping the reply. Fix it once with:  beam firewall\n")
 FLAGS = "DLNA.ORG_OP=01;DLNA.ORG_FLAGS=01700000000000000000000000000000"
 
 
@@ -118,12 +117,14 @@ class Output:
 class DlnaContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        global TV
         try:
             cls.tv = dlna_stub.Renderer()
         except dlna_stub.NoSSDPPort as e:
             if os.environ.get("BEAM_CONTRACT_STRICT"):   # CI: a skip mustn't pass for a pass
                 raise
             raise unittest.SkipTest(str(e)) from None
+        TV = cls.tv.host
         cls.home = harness.Home()
 
     @classmethod
@@ -175,7 +176,7 @@ class DlnaContract(unittest.TestCase):
         (data, src), = self.tv.searches
         self.assertEqual(data, (b'M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\n'
                                 b'MX: 2\r\nST: urn:schemas-upnp-org:service:AVTransport:1\r\n\r\n'))
-        self.assertEqual(src, (TV, self.port))   # the reply comes back to the port the firewall opens
+        self.assertEqual(src, (ME, self.port))   # the reply comes back to the port the firewall opens
         self.assertEqual(self.tv.desc_gets, 1)
         self.assertSent("GetTransportInfo", AVT, [("InstanceID", 0)])
 
@@ -201,7 +202,9 @@ class DlnaContract(unittest.TestCase):
     def test_no_answer(self):
         self.tv.ssdp_reply = None
         start = time.monotonic()
-        self.assertRan(self.dlna("volume", TV), stderr=NO_ANSWER, code=1)
+        self.assertRan(self.dlna("volume", TV), code=1, stderr=(
+            f"dlna: {TV} didn't answer DLNA discovery. Is the TV on? If it is, the firewall is\n"
+            "probably dropping the reply. Fix it once with:  beam firewall\n").encode())
         self.assertGreaterEqual(time.monotonic() - start, 2.9)
 
     def test_reply_without_a_location(self):
@@ -213,11 +216,11 @@ class DlnaContract(unittest.TestCase):
         self.assertRan(self.dlna("state", TV), b"STOPPED\n")
 
     def test_description_must_be_on_the_tv(self):
-        for loc in ("http://192.0.2.99/d.xml", "file:///etc/passwd", "ftp://127.0.0.1/d.xml"):
+        for loc in ("http://192.0.2.99/d.xml", "file:///etc/passwd", f"ftp://{TV}/d.xml"):
             with self.subTest(loc=loc):
                 self.tv.ssdp_reply = f"HTTP/1.1 200 OK\r\nLOCATION: {loc}\r\n\r\n"
                 self.assertRan(self.dlna("state", TV),
-                               stderr=f"dlna: the TV's description URL isn't on 127.0.0.1: {loc}\n".encode(), code=1)
+                               stderr=f"dlna: the TV's description URL isn't on {TV}: {loc}\n".encode(), code=1)
         self.assertEqual(self.tv.desc_gets, 0)
 
     def test_description_errors(self):
@@ -240,7 +243,7 @@ class DlnaContract(unittest.TestCase):
     def test_control_url_must_be_on_the_tv(self):
         self.tv.desc = dlna_stub.description([(AVT, "http://192.0.2.99/ctl")])
         self.assertRan(self.dlna("state", TV), code=1,
-                       stderr=b"dlna: the TV's control URL isn't on 127.0.0.1: http://192.0.2.99/ctl\n")
+                       stderr=f"dlna: the TV's control URL isn't on {TV}: http://192.0.2.99/ctl\n".encode())
 
     def test_control_urls_resolve_against_the_description(self):
         self.tv.desc = dlna_stub.description([(RC, "ctl/rc"), (AVT, f"  {self.tv.base}/ctl/avt  ")])
@@ -251,8 +254,8 @@ class DlnaContract(unittest.TestCase):
         with socket.socket() as s:
             s.bind((TV, 0))
             closed = s.getsockname()[1]
-        self.tv.desc = dlna_stub.description([(AVT, f"http://127.0.0.1:{closed}/a"),
-                                              (RC, f"http://127.0.0.1:{closed}/r")])
+        self.tv.desc = dlna_stub.description([(AVT, f"http://{TV}:{closed}/a"),
+                                              (RC, f"http://{TV}:{closed}/r")])
         self.assertRan(self.dlna("state", TV), b"?\n")   # state is soft: unknown, not an error
         refused = f"<urlopen error [Errno {errno.ECONNREFUSED}] {os.strerror(errno.ECONNREFUSED)}>"
         self.assertRan(self.dlna("volume", TV), code=1,
@@ -352,13 +355,15 @@ class DlnaContract(unittest.TestCase):
         p = self.dlna("cast", TV, vid, timeout=90)
         self.assertRan(p, b"casting a b.beamtest. Ctrl-C to stop.\nplaying on the TV.\n"
                           b"position 3 40 PLAYING\nposition 5 40 PAUSED_PLAYBACK\nposition 7 0 PLAYING\nfinished.\n")
-        url = f"http://127.0.0.1:{self.port}/a%20b.beamtest"
+        url = f"http://{ME}:{self.port}/a%20b.beamtest"
         names = self.tv.names()
         self.assertEqual(names[:2], ["Stop", "SetAVTransportURI"])
         self.assertSent("Stop", AVT, [("InstanceID", 0)], index=0)
         self.assertSent("SetAVTransportURI", AVT, [("InstanceID", 0), ("CurrentURI", esc(url)),
                                                    ("CurrentURIMetaData", esc(didl("a b.beamtest", url, "video/mp4")))])
         self.assertSent("Play", AVT, [("InstanceID", 0), ("Speed", 1)])
+        # the stub notes its fetch once it has read it all, in a thread of its own: wait for that
+        self.tv.wait_for(lambda: self.tv.fetches, timeout=10, what="the TV's fetch of the video")
         self.assertEqual(self.tv.fetches, [206])
         self.assertNotIn("Stop", names[2:])
 
@@ -425,7 +430,7 @@ class DlnaContract(unittest.TestCase):
         self.tv.script, self.tv.stop_at_end = [("PLAYING", "0:00:01", "0:00:40")], False
         p, out = self.start_cast(vid)
         try:
-            base = f"http://127.0.0.1:{self.port}"
+            base = f"http://{ME}:{self.port}"
             url = f"{base}/{urllib.parse.quote(name)}"
             subs_url = f"{base}/subtitles.srt"
             self.assertSent("SetAVTransportURI", AVT, [("InstanceID", 0), ("CurrentURI", esc(url)),
@@ -441,7 +446,7 @@ class DlnaContract(unittest.TestCase):
 
     def check_server(self, path):
         def get(method, target, **headers):
-            conn = http.client.HTTPConnection(TV, self.port, timeout=10)
+            conn = http.client.HTTPConnection(ME, self.port, timeout=10)
             conn.request(method, target, headers=headers)
             r = conn.getresponse()
             body = r.read()
@@ -449,7 +454,7 @@ class DlnaContract(unittest.TestCase):
             return r.status, {k: v for k, v in r.getheaders() if k not in ("Date", "Server", "Connection")}, body
 
         payload = b"0123456789abcdef"
-        subs_url = f"http://127.0.0.1:{self.port}/subtitles.srt"
+        subs_url = f"http://{ME}:{self.port}/subtitles.srt"
 
         def video_headers(length, extra=()):
             return {**dict(extra), "Content-Type": "video/mp4", "Accept-Ranges": "bytes", "Content-Length": str(length),
