@@ -302,7 +302,9 @@ log_rotate() {
     touch -t "$(printf '%(%Y%m%d%H%M.%S)T' $((now - 10)))" "$ref" || return 0
     # (mv into a folder that exists would move it inside: neither name is left to be one)
     rmdir "$lock.$$" 2>/dev/null
-    if [[ $lock -ot $ref ]] && mv "$lock" "$lock.$$" 2>/dev/null; then
+    # (-d first: `-ot` is true when the lock is gone, as when its writer just let it go, and
+    # moving aside then putting back one taken meanwhile could leave it behind for good)
+    if [[ -d $lock && $lock -ot $ref ]] && mv "$lock" "$lock.$$" 2>/dev/null; then
       if [[ $lock.$$ -ot $ref ]]; then rm -f "$ref"; rmdir "$lock.$$" && mkdir "$lock" || return 0
       else rm -f "$ref"; mkdir "$lock" 2>/dev/null; rmdir "$lock.$$"; return 0; fi
     else rm -f "$ref"; return 0; fi
