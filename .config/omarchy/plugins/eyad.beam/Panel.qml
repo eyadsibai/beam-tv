@@ -79,7 +79,7 @@ Panel {
   Process {
     id: beamProbe
     command: ["sh", "-c", "command -v beam >/dev/null"]
-    onExited: function(code) { if (code === 0 && media.missingCli) media.recheck() }
+    onExited: function(code) { if (code === 0 && media.missingCli) media.recheck() }   // 1 is "no beam yet": an answer, not a failure
   }
   // `beam setup` needs a terminal: it lists the TVs found and asks which one.
   function runSetup() {

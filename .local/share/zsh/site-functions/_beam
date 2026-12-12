@@ -178,7 +178,7 @@ _beam_main() {
   cmds=('setup:find, pair, name and save TVs and speakers' 'tvs:the TVs set up'
     'speakers:the speakers set up' 'use:make this the TV commands go to'
     "link:send the TV's volume and mute to this speaker" 'forget:remove a TV'
-    'discover:list the TVs and speakers on the network' 'doctor:check the setup and say what to fix' 'status:TV power, app and volume'
+    'discover:list the TVs and speakers on the network' 'doctor:check the setup and say what to fix' 'logs:what Beam did and why it failed' 'status:TV power, app and volume'
     'on:turn the TV on' 'off:turn the TV off' 'tv:control the TV' "apps:your favourite apps and which this TV can open" 'sonos:control the Sonos speaker' 'vol:volume: the TV, or its speaker'
     mute unmute 'app:open an app (no name: list them)' 'close:close an app, back to what was on'
     "input:list the TV's inputs, or switch to one" 'key:press remote keys' 'notify:a message on the TV'
@@ -241,6 +241,7 @@ _beam_main() {
     link) (( n == 1 )) && compadd -- ${(f)"$(_beam_speakers)"} none ;;
     discover|doctor|status) compadd -- --json ;;
     apps) compadd -- --json --refresh --all ;;
+    logs) compadd -- -f -n --component --level --bundle --keep-ips --debug-on --debug-off --path ;;
     vol) (( n == 1 )) && compadd up down ;;
     headless) # beam headless ... is tv-screen headless ...
       words=(tv-screen ${words[i,-1]})

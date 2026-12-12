@@ -438,3 +438,40 @@ beam mcp                    an MCP server on stdin/stdout, so AI apps (Claude De
 ```
 
 </details>
+
+## The log
+
+Every part of Beam writes one log, `~/.local/state/beam/beam.log` (under `$XDG_STATE_HOME` when it's set; the same path on a Mac), readable only by you. Past 1 MB it moves to `beam.log.1`, and one older file is kept. Each line is one event:
+
+```text
+2026-12-11T15:48:11.120+0300 beam INFO [4242] tv youtube: exit 0 in 3.02s
+2026-12-11T15:49:02.513+0300 beam ERROR [4310] tv volume: exit 1 in 4.10s: the TV doesn't answer; is it on?
+2026-12-11T15:49:02.400+0300 plugin WARN [2210] beam tv volume: exit 1: lgtv: the TV doesn't answer; is it on?
+2026-12-11T15:50:10.004+0300 cast INFO [5120] playing (url, 1 of 3)
+2026-12-11T15:51:00.871+0300 web INFO [6001] POST /api/key 200 in 0.31s from 192.168.1.50
+```
+
+The time, the part of Beam (`beam`, `beam-core`, `lgtv`, `samsungtv`, `androidtv`, `cectv`, `cast`, `dlna`, `web`, `web-page`, `mcp`, `mpris`, `sonos`, `speaker`, `sleep`, `library`, `plugin`, `mac`, ...), the level, the process and what happened. Each `beam` command gets a line as it ends, whoever ran it (you, the bar, a remote, `beam web`, an AI app through `beam mcp`): its command words, exit code and time, and its last error when it failed. Commands the bar asks every few seconds (`beam status`, `beam tv status`) get one only when they fail. The tools add their errors, crashes with their tracebacks, and events such as a cast starting or stopping; `beam web` adds a line per request (its path without the query) and errors in the page.
+
+```bash
+beam logs                       # the last 50 lines
+beam logs -f                    # and what comes, as it comes
+beam logs -n 200 --level WARN   # the last 200 warnings and errors
+beam logs --component cast      # just the caster
+beam logs --bundle              # for a bug report: ~/beam-log-<time>.txt, with addresses and names taken out
+beam logs --bundle --keep-ips   # the same, keeping the IPv4 addresses
+beam logs --debug-on            # DEBUG lines too, until beam logs --debug-off
+BEAM_DEBUG=1 beam tv ytsearch cats   # DEBUG lines for one command
+```
+
+DEBUG lines add detail: yt-dlp's errors, the LG connection's timings, the requests the page polls with. `beam logs --debug-on` keeps them on with `BEAM_LOG_DEBUG=1` in your config. A read-only config (one home-manager writes, say) can't be changed this way: it says so, and you set `BEAM_LOG_DEBUG=1` where the config comes from.
+
+**Never in the log:** links, searches, text typed on the TV, file names and paths (of videos, subtitles, screenshots or anything else), library titles, quoted text, anything sent on stdin, pairing keys, tokens (the web link's included), passwords or MAC addresses. How:
+
+- A line is built from Beam's own words (a command's words, `tv youtube`, never what followed; a state; a count; the web's method and path) and, where it says why something failed, free text: an error's message, a tool's last line on stderr, what the bar or the Mac app sends.
+- Free text always goes through one redactor, the same in every part of Beam (bash, Python, Go and the Mac app, held to one table of cases in `tests/redact_corpus.json`). It replaces links (percent-encoded ones too) with "the link" and a video's id (`?v=…`, `[youtube] …:`) with "an id"; quoted text (`'…'`, `"…"`, `“…”`, `‘…’`, `«…»`) with the quotes around "…"; paths and file names with "a file"; what follows "no such file", "can't read", "can't open", "no videos in", "has no file for" and the like, up to the next `: `, with "…"; MAC addresses (any form) with "the MAC"; and long keys and tokens with "a key". It keeps the text to one line (control characters and Unicode line breaks become spaces) and cuts it at 500 characters.
+- Where Beam knows a message names a file or a video (a file it can't read, a link it can't play), the log gets fixed words instead ("can't read the file", "the link couldn't be played"); the full message is only in `beam cast status`.
+- A crash's traceback names code files (Beam's, and Python's own such as `threading.py`), lines and functions only (`trace: cast:2296 in main`), never a folder; the error's message is redacted like any other.
+- The same line again within a minute is left out, and so is the same crash (its traceback and all), so a failure that repeats every few seconds doesn't fill the log.
+
+IP addresses and TV names are in the log. `beam logs --bundle` redacts every line again, writes your home folder as `~`, and replaces your user name, IP addresses, host names and TV and speaker names with `user`, `ip1`, `host1`, `tv1` and so on; `--keep-ips` keeps the IPv4 addresses, which can help with a network problem (IPv6 addresses are always replaced: they can carry the MAC). The caster keeps its detailed log of each stream (ffmpeg, what the TV asked for) in `~/.local/state/cast/daemon.log` as before.

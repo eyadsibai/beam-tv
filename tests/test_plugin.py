@@ -147,6 +147,49 @@ class TranslationTest(unittest.TestCase):
                     self.assertEqual(set(value), PLURALS["en"])
 
 
+class LogTest(unittest.TestCase):
+    """The plugin's lines in beam's log (beam logs)."""
+
+    def test_every_process_logs_how_it_failed(self):
+        for qml in PLUGIN.glob("*.qml"):
+            text = qml.read_text(encoding="utf-8")
+            for m in re.finditer(r"(?m)^\s*onExited: (.*)", text):
+                # a Timer's, not a process's; beam log's own, which mustn't log itself; and a probe
+                # whose non-zero exit is its answer
+                if any(w in m.group(1) for w in ("primed = false", "never logged itself", "not a failure")):
+                    continue
+                handler = text[m.start():m.start() + 400]
+                with self.subTest(file=qml.name, at=m.start()):
+                    self.assertIn("logFailure(command, code", handler)
+
+    def test_a_failing_watcher_backs_off_and_repeats_are_counted(self):
+        for name, timer in (("Service.qml", "castWatchRestart"), ("CastWindow.qml", "restartWatch")):
+            text = (PLUGIN / name).read_text(encoding="utf-8")
+            with self.subTest(file=name):
+                self.assertIn(f"Math.min({timer}.interval * 2, 60000)", text)
+        service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
+        log = service[service.index("function log(level, message)"):service.index("function sendLog")]
+        self.assertIn("key === lastLogged && now - lastLoggedAt < 60000", log)
+        self.assertIn("repeated", log)
+
+    def test_a_line_goes_through_beam_log_on_stdin(self):
+        service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
+        self.assertIn('command: ["beam", "log", "plugin", level, "--stdin"]', service)
+        words = service[service.index("function commandWords"):]
+        self.assertIn("break", words[:words.index("\n  }")])   # stops at the first word that isn't a command's
+
+    def test_the_bars_command_words_are_beams(self):
+        import importlib.util
+        service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
+        listed = service[service.index("property var knownWords: ["):]
+        known = set(re.findall(r'"([^"]+)"', listed[:listed.index("]")]))
+        spec = importlib.util.spec_from_file_location(
+            "tvcommon_bar", pathlib.Path(__file__).resolve().parent.parent / ".local/share/beam/tvcommon.py")
+        tvc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tvc)
+        self.assertLessEqual(set(tvc.COMMAND_WORDS) - {""}, known)
+
+
 def install_command():
     """Panel.qml's installCommand, the JS string concatenation joined back into one line."""
     qml = (PLUGIN / "Panel.qml").read_text(encoding="utf-8")

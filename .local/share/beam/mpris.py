@@ -237,8 +237,20 @@ def sibling(name):
 
 # ---------- the bridge ----------
 
-def log(*a):
+def log(*a, safe=None, detail=""):
+    """A note on stderr, and in beam's log: there `safe` (Beam's own words) and `detail` (free
+    text, redacted) when given, else the note redacted."""
     print("beam mpris:", *a, file=sys.stderr, flush=True)
+    if safe is not None:
+        tvcommon.log("mpris", "WARN", detail, safe=safe)
+    else:
+        tvcommon.log("mpris", "WARN", " ".join(str(x) for x in a))
+
+
+def what(argv):
+    """A command for the log: its program's name and its first word, if that's a command word."""
+    words = [os.path.basename(str(argv[0]))] + [str(a) for a in argv[1:2]]
+    return tvcommon.log_args(words)
 
 
 REAP_WAIT = 2  # seconds to wait for a killed command's pipes to close
@@ -391,9 +403,11 @@ async def run():
             p = await start(*argv, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
             _, err = await communicate(p, 30)
             if p.returncode:
-                log(" ".join(argv[1:]), "failed:", err.decode(errors="replace").strip().splitlines()[-1:] or "")
+                last = (err.decode(errors="replace").strip().splitlines() or [""])[-1]
+                # The log names the command by its verb (an OpenUri's file never)
+                log(" ".join(argv[1:]), "failed:", last, safe=f"{what(argv)}: exit {p.returncode}", detail=last)
         except (OSError, TimeoutError) as e:
-            log(" ".join(argv[1:]), "failed:", e)
+            log(" ".join(argv[1:]), "failed:", e, safe=f"{what(argv)}: failed", detail=str(e))
 
     def act(action):
         view = st["view"]
@@ -714,4 +728,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(tvcommon.run_logged("mpris", main))

@@ -49,6 +49,7 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 | Open a web page on the TV | `beam open <url>` (the TV's browser; `--stdin` takes the link on stdin) |
 | Play a YouTube video | `beam youtube <url-or-id>` |
 | Find a YouTube video | `beam youtube search "query"`: one JSON line per result (needs `yt-dlp`, not the TV); pick one, then `beam youtube <id>` |
+| Something failed earlier (in the bar, a remote, `beam web`) | `beam logs` (`-n 200`, `--level ERROR`, `--component cast`); `BEAM_DEBUG=1 beam <command>` for detail. Links and searches are never in it. For a bug report: `beam logs --bundle` (home, user name, addresses and names taken out; `--keep-ips` keeps IPv4 addresses) |
 | Show YouTube's results on the TV itself, for the user to pick with the remote | `beam youtube search --on-tv "query"` (LG only; other kinds exit 2 saying so). The TV's YouTube app opens its results page; `beam tv key DOWN`, `RIGHT`, `ENTER` move and pick |
 | Play a file, folder or link | `beam cast FILE-DIR-OR-URL...` (links go through yt-dlp) |
 | A link with a token in it (`?token=`, `?sig=`, a signed address) | Pipe it instead, so it stays out of the process list: `printf '%s\n' "$URL" \| beam cast --stdin`; `beam youtube --stdin` and `beam youtube search [--on-tv] --stdin` read one line the same way |

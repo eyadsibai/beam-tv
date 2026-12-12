@@ -756,6 +756,26 @@ print(json.dumps({{"entries": [{{"id": "aaaaaaaaaaa", "title": "Rain", "channel"
                 self.assertEqual(seen.read_text(), "'ytsearch15:rain s3cret'\n")
         self.assertEqual((self.home.lgtv_runs(), self.sim.state()["launches"]), ([], []))
 
+    def test_a_failed_search_leaves_none_of_it_or_a_link(self):
+        # yt-dlp's error with the search in a link, a link in the search, and the search as a
+        # link's scheme or one letter: none of the search and none of a link is said
+        lg.stub(self.home.bin / "yt-dlp", """
+import sys
+sys.stdin.read()
+print("ERROR: no results for Cats https://example.test/?t=SeCrEt9 at "
+      "https://www.youtube.com/results?search_query=cats&sp=SeCrEt9", file=sys.stderr)
+sys.exit(1)
+""")
+        self.addCleanup((self.home.bin / "yt-dlp").unlink)
+        self.home.tvs(("living", f"lg {self.sim.host}"))
+        for search, said in ((("cats", "https://example.test/?t=SeCrEt9"), b"the search at the link"),
+                             (("cats",), b"the search the link at the link"),
+                             (("https",), b"Cats the link at the link"),
+                             (("a",), b"Cats the link at the link")):
+            with self.subTest(search=search):
+                p = self.yt("youtube", "search", *search)
+                self.expect(p, 1, b"", b"beam: ERROR: no results for " + said + b"\n", search)
+
     def test_other_kinds_of_tv_say_on_the_tv_isnt_supported(self):
         self.home.tvs(("living", f"lg {self.sim.host}"), ("sam", "samsung 127.0.0.9"),
                       ("cc", "chromecast 127.0.0.9"), ("box", "dlna 127.0.0.9"))

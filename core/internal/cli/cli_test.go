@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -251,8 +252,8 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 			t.Setenv(k, v)
 		}
 		var stderr bytes.Buffer
-		b := &beam{argv: c.args, env: []string{"A=1", "BEAM_SCRIPT=x", "BEAM_CORE_DECLINED=old"}, script: script,
-			stdout: &bytes.Buffer{}, stderr: &stderr}
+		b := &beam{argv: c.args, env: []string{"A=1", "BEAM_SCRIPT=x", "BEAM_CORE_DECLINED=old", "BEAM_LOG_START=1"},
+			script: script, stdout: &bytes.Buffer{}, stderr: &stderr, start: time.UnixMicro(1765400000123456)}
 		if code := b.run(context.Background(), c.args); code != 127 || len(*got) != 2 {
 			t.Errorf("%q: exit %d, handed over %q", c.args, code, *got)
 			continue
@@ -260,7 +261,8 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		if argv := (*got)[0]; !slices.Equal(argv, append([]string{script}, c.args...)) {
 			t.Errorf("%q: handed over %q", c.args, argv)
 		}
-		if env := (*got)[1]; !slices.Equal(env, []string{"A=1", "BEAM_CORE_DECLINED=1"}) {
+		// BEAM_LOG_START: when the run began, for the bash beam's log line
+		if env := (*got)[1]; !slices.Equal(env, []string{"A=1", "BEAM_CORE_DECLINED=1", "BEAM_LOG_START=1765400000123456"}) {
 			t.Errorf("%q: environment %q", c.args, env)
 		}
 		for k := range c.env {
@@ -301,6 +303,47 @@ func TestStatusHelpers(t *testing.T) {
 		if got := num(in); got != want {
 			t.Errorf("num(%q) = %v, want %v", in, got, want)
 		}
+	}
+}
+
+// A command Go does gets its line in the log, as the bash beam writes it; one it hands over
+// is the bash beam's to log.
+func TestMainLogsTheCommand(t *testing.T) {
+	home := sandbox(t, "BEAM_TV_living=\"lg 127.0.0.1 mac=aa:bb:cc:dd:ee:ff\"\n")
+	got := handedOver(t)
+	log := filepath.Join(home, "state", "beam", "beam.log")
+	stderr := os.Stderr
+	devnull, _ := os.Open(os.DevNull)
+	os.Stderr = devnull
+	code := Main([]string{"vol", "https://x.test/?token=SECRET"})
+	os.Stderr = stderr
+	if len(*got) != 0 {
+		t.Skipf("handed over %q", *got)
+	}
+	b, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := string(b)
+	if !regexp.MustCompile(`^\S+ beam-core (INFO|ERROR) \[\d+\] vol: exit `+regexp.QuoteMeta(strconv.Itoa(code))+` in \d+\.\d\ds`).MatchString(line) ||
+		strings.Contains(line, "SECRET") || strings.Count(line, "\n") != 1 {
+		t.Errorf("log: %q", line)
+	}
+}
+
+// A broken install (no bash beam to hand a command to) logs the command's words, never its
+// arguments
+func TestBrokenInstallLogsTheVerbOnly(t *testing.T) {
+	home := sandbox(t, "")
+	t.Setenv("BEAM_SCRIPT", filepath.Join(home, "no-such-beam"))
+	stderr := os.Stderr
+	devnull, _ := os.Open(os.DevNull)
+	os.Stderr = devnull
+	code := Main([]string{"cast", "/home/me/secret film.mkv"})
+	os.Stderr = stderr
+	b, _ := os.ReadFile(filepath.Join(home, "state", "beam", "beam.log"))
+	if code != 127 || strings.Contains(string(b), "secret") || !strings.Contains(string(b), "] cast: exit 127") {
+		t.Errorf("exit %d, log %q", code, b)
 	}
 }
 

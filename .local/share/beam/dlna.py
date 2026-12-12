@@ -348,4 +348,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    tvcommon.run_logged("dlna", main)
