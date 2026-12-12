@@ -25,7 +25,8 @@ For tests, on the same port: GET /_sim/state (each zone's range, volume and mute
   mode      how it answers: "ok"; "drip" (a reply a byte at a time, slower than a command's
             deadline); "silent" (reads the request, never answers); "redirect" (302 to
             /_sim/redirected, which notes it was reached); "http500"; "not-json"; "huge"
-            (a reply past any sane size)
+            (a reply past any sane size); "bad-status" (a status line that isn't HTTP, holding
+            a terminal's escapes: a client that quotes it must clean it)
   code      the response_code every YXC answer has (0: as normal)
   no_range  true: getFeatures leaves out range_step (a client falls back to max_volume)
   reset     true: as it started (applied first, so the rest of the object changes that)
@@ -43,7 +44,8 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BASE = "/YamahaExtendedControl/v1/"
-MODES = ("ok", "drip", "silent", "redirect", "http500", "not-json", "huge")
+MODES = ("ok", "drip", "silent", "redirect", "http500", "not-json", "huge", "bad-status")
+BAD_STATUS = b"\x1b[2J\x1b]0;owned\x07 device nonsense\r\n\r\n"   # not HTTP, and a terminal escape
 HUGE = 300 * 1024   # past speaker.py's 256 KiB cap
 
 
@@ -170,6 +172,10 @@ class Handler(BaseHTTPRequestHandler):
         if mode == "redirect":
             return self.send(302, b"", headers=[("Location", f"http://{mc.host}:{self.server.server_address[1]}"
                                                              "/_sim/redirected")])
+        if mode == "bad-status":
+            self.close_connection = True
+            self.wfile.write(BAD_STATUS)
+            return
         if mode == "http500":
             return self.send(500, b"<html>Internal Server Error</html>", "text/html")
         if mode == "not-json":

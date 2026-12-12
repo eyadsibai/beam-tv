@@ -13,7 +13,8 @@ line on stdout says where both ports are:
 The CLI (Denon/Sound United, "HEOS CLI Protocol Specification" 1.10, sections 3.1-3.2 and
 4.2): a command is one line, heos://group/command?attr=value&..., and each answer one JSON
 object on a line, {"heos": {"command", "result", "message"}, "payload"}. The command name is
-padded as the spec's own examples are (" player/ get_volume "). It answers get_players,
+padded as the spec's own examples are (" player/ get_volume "), and a player's pid is a
+JSON number, as a real one sends it (-1265838431, say). It answers get_players,
 get_volume, set_volume, volume_up, volume_down (step 1-10), get_mute, set_mute and
 get_play_state; a pid it doesn't know is refused with eid 2, "ID Not Valid", as a real one
 does, and any other command with eid 1.
@@ -22,11 +23,14 @@ For tests, over plain HTTP on --sim-port: GET /_sim/state (the players, their vo
 and play state, and "calls": every CLI line received) and POST /_sim/set with a JSON object:
 
   players   [{"name", "pid", "model", "ip"?}, ...] (a player without "ip", as an older
-            CLI lists it); the first one's ip is the simulator's address by default
+            CLI lists it; pid a whole number, kept as given); the first one's ip is the
+            simulator's address by default
+  string_pids  true: get_players sends each pid as a string ("-1234"), as some firmware does
   volume    {"<pid>": 0-100}        muted  {"<pid>": true|false}
   play      "play", "pause" or "stop" (every player's state)
   mode      how it answers: "ok"; "chatty" (an event and a "command under process" before
-            each answer); "silent" (reads the command, never answers); "garbled" (a line
+            each answer); "terse" (as real firmware answers: command names unpadded, and an
+            event, with no "result", before each answer); "silent" (reads the command, never answers); "garbled" (a line
             that isn't JSON); "not-an-object" (a JSON list); "huge" (a line past any sane
             size, without its end)
   refuse    null, or {"eid": N, "text": "..."}: every player command is refused with that
@@ -45,14 +49,14 @@ import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-MODES = ("ok", "chatty", "silent", "garbled", "not-an-object", "huge")
+MODES = ("ok", "chatty", "terse", "silent", "garbled", "not-an-object", "huge")
 PLAY = ("play", "pause", "stop")
 HUGE = 300 * 1024   # past speaker.py's 256 KiB line cap
 
 
 def default_players(host):
-    return [{"name": "Den", "pid": "-1234", "model": "HEOS 1", "ip": host},
-            {"name": "Kitchen", "pid": "77", "model": "HEOS 3", "ip": "192.0.2.77"}]
+    return [{"name": "Den", "pid": -1234, "model": "HEOS 1", "ip": host},
+            {"name": "Kitchen", "pid": 77, "model": "HEOS 3", "ip": "192.0.2.77"}]
 
 
 class Heos:
@@ -66,11 +70,13 @@ class Heos:
         self.volume = {"-1234": 30, "77": 10}
         self.muted = {"-1234": False, "77": False}
         self.play, self.mode, self.refuse, self.calls = "play", "ok", None, []
+        self.string_pids = False
 
     def state(self):
         with self.lock:
             return {"host": self.host, "players": self.players, "volume": dict(self.volume),
                     "muted": dict(self.muted), "play": self.play, "mode": self.mode, "refuse": self.refuse,
+                    "string_pids": self.string_pids,
                     "calls": list(self.calls)}
 
     def set(self, changes):
@@ -81,6 +87,8 @@ class Heos:
             players = changes.get("players", self.players)
             if not (isinstance(players, list) and all(isinstance(p, dict) and "pid" in p for p in players)):
                 raise ValueError('players: [{"name", "pid", "model", "ip"}, ...]')
+            if any(isinstance(p["pid"], bool) or not isinstance(p["pid"], (int, str)) for p in players):
+                raise ValueError("players: each pid a whole number")
             for key in ("volume", "muted"):
                 if not isinstance(changes.get(key, {}), dict):
                     raise ValueError(f'{key}: {{"<pid>": value}}')
@@ -95,7 +103,7 @@ class Heos:
             refuse = changes.get("refuse", self.refuse)
             if refuse is not None and not (isinstance(refuse, dict) and set(refuse) <= {"eid", "text"}):
                 raise ValueError('refuse: null or {"eid": N, "text": "..."}')
-            self.players = [dict(p, pid=str(p["pid"])) for p in players] if "players" in changes else self.players
+            self.players = [dict(p) for p in players] if "players" in changes else self.players
             for pid, v in changes.get("volume", {}).items():
                 self.volume[str(pid)] = v
             for pid, v in changes.get("muted", {}).items():
@@ -103,6 +111,7 @@ class Heos:
             self.play = changes.get("play", self.play)
             self.mode = changes.get("mode", self.mode)
             self.refuse = refuse
+            self.string_pids = bool(changes.get("string_pids", self.string_pids))
             if changes.get("clear"):
                 self.calls = []
 
@@ -122,15 +131,19 @@ class Heos:
             url = urllib.parse.urlsplit(line)
             name = url.netloc + url.path
             q = dict(urllib.parse.parse_qsl(url.query))
-            pad = " " + name.replace("/", "/ ") + " "
+            pad = name if mode == "terse" else " " + name.replace("/", "/ ") + " "
             pre = b""
             if mode == "chatty":
                 pre = reply("pid=1&level=5", command="event/player_volume_changed") + reply("command under process", command=pad)
+            if mode == "terse":   # an event says no result
+                pre = (json.dumps({"heos": {"command": "event/player_volume_changed",
+                                            "message": "pid=1&level=5&mute=off"}}) + "\r\n").encode()
             return pre + self.respond(name, q, pad)
 
     def respond(self, name, q, pad):
         if name == "player/get_players":
-            return reply(payload=self.players, command=pad)
+            players = [dict(p, pid=str(p["pid"])) for p in self.players] if self.string_pids else self.players
+            return reply(payload=players, command=pad)
         if not name.startswith("player/") or name not in COMMANDS:
             return reply("eid=1&text=Unrecognized Command", result="fail", command=pad)
         if self.refuse is not None:

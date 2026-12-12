@@ -64,6 +64,8 @@ LOOPBACK = "127.0.0.1"
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "mktemp", "cat", "rm", "readlink", "dirname", "tr", "grep",
          "ls", "sleep", "mkdir", "sort", "column")
 WRAPPED = ("sonos.py", "speaker.py")   # the Python tools a Go beam must not run
+# The first line of beam after its hand-over to beam-core: what runs from there is bash's
+HAND_OVER_END = "# ---------- the log: ~/.local/state/beam/beam.log (beam logs) ----------\n"
 
 
 class SimProcess:
@@ -173,11 +175,14 @@ class MusicCastSim(SimProcess):
 
 _sims = {}
 _sims_failed = {}
+_sims_skipped = {}
 
 
 def shared(kind):
     """The one simulator of a kind (sonos, heos, musiccast) the tests share, started on first
     use. The second Sonos, kitchen, is on another loopback address and Sonos's port (Linux)."""
+    if kind in _sims_skipped:   # this platform can't have it: a skip, even under strict
+        raise unittest.SkipTest(_sims_skipped[kind])
     if kind not in _sims and kind not in _sims_failed:
         try:
             if kind == "sonos":
@@ -190,7 +195,10 @@ def shared(kind):
                 sim = second_sonos(shared("sonos").port)
             atexit.register(sim.stop)
             _sims[kind] = sim
-        except (RuntimeError, unittest.SkipTest) as e:
+        except unittest.SkipTest as e:
+            _sims_skipped[kind] = str(e)
+            raise
+        except RuntimeError as e:   # a simulator that won't start: fails under strict
             _sims_failed[kind] = str(e)
     if kind not in _sims:
         skip_or_fail(_sims_failed[kind])
@@ -213,11 +221,18 @@ def second_sonos(port):
     raise RuntimeError(f"no loopback address with port {port} free for a second Sonos")
 
 
+_closed = None
+
+
 def closed_port():
-    """A port on 127.0.0.1 nothing listens on (a speaker that's off)."""
-    with socket.socket() as s:
-        s.bind((LOOPBACK, 0))
-        return s.getsockname()[1]
+    """A port on 127.0.0.1 that refuses a connection (a speaker that's off): bound for the
+    whole run without listening, so nothing else can take it meanwhile."""
+    global _closed
+    if _closed is None:
+        _closed = socket.socket()
+        _closed.bind((LOOPBACK, 0))
+        atexit.register(_closed.close)
+    return _closed.getsockname()[1]
 
 
 class BeamHome(lg.Home):
@@ -246,7 +261,15 @@ class BeamHome(lg.Home):
             else:
                 (share / f.name).symlink_to(f)
         self.beam_path = install / "bin" / "beam"
-        shutil.copy2(ROOT / ".local" / "bin" / "beam", self.beam_path)
+        # The copy notes each time the bash beam goes past the hand-over to beam-core, so does
+        # a command itself: one beam-core handed back (BEAM_CORE_DECLINED), or never took
+        self.bash_log = self.root / "bash-runs"
+        script = (ROOT / ".local" / "bin" / "beam").read_text()
+        if script.count(HAND_OVER_END) != 1:
+            raise RuntimeError(f"beam has changed: no single {HAND_OVER_END!r} line after the hand-over to beam-core")
+        mark = f'printf "%s\\n" "$*" >> "{self.bash_log}"\n'
+        self.beam_path.write_text(script.replace(HAND_OVER_END, mark + HAND_OVER_END))
+        self.beam_path.chmod(0o755)
         if GO:
             (install / "bin" / "beam-core").symlink_to(harness.core())
             os.utime(self.beam_path, (0, 0))   # beam doesn't run a beam-core older than itself
@@ -290,6 +313,10 @@ class BeamHome(lg.Home):
     def lgtv_runs(self):
         return self.runs(self.lgtv_log)
 
+    def bash_runs(self):
+        """The bash beam's runs past the hand-over, each its arguments."""
+        return self.runs(self.bash_log)
+
 
 class SpeakerTestCase(unittest.TestCase):
     """The LG simulator as the TV called living, paired once per class, and the speaker
@@ -317,14 +344,17 @@ class SpeakerTestCase(unittest.TestCase):
         cls.tv.reset()
         cls.sonos, cls.heos, cls.mc = shared("sonos"), shared("heos"), shared("musiccast")
         cls.home = BeamHome(cls.tv.host)
-        cls.hosts = [cls.tv.host, LOOPBACK]
-        cls.home.env.update(BEAM_SONOS_PORT=str(cls.sonos.port))
-        cls.set_proxy_env()
-        cls.home.write(f"BEAM_TV=living\nBEAM_TV_living=\"lg {cls.tv.host}\"\n")
-        p = cls.home.beam("vol", impl="python")   # pairs
-        if p.returncode:
+        try:
+            cls.hosts = [cls.tv.host, LOOPBACK]
+            cls.home.env.update(BEAM_SONOS_PORT=str(cls.sonos.port))
+            cls.set_proxy_env()
+            cls.home.write(f"BEAM_TV=living\nBEAM_TV_living=\"lg {cls.tv.host}\"\n")
+            p = cls.home.beam("vol", impl="python")   # pairs
+            if p.returncode:
+                raise AssertionError(f"pairing: {p.returncode} {p.stdout!r} {p.stderr!r}")
+        except BaseException:   # unittest doesn't run tearDownClass when setUpClass fails
             cls.home.cleanup()
-            raise AssertionError(f"pairing: {p.returncode} {p.stdout!r} {p.stderr!r}")
+            raise
 
     @classmethod
     def set_proxy_env(cls):
@@ -342,8 +372,8 @@ class SpeakerTestCase(unittest.TestCase):
         self.config()
         shutil.rmtree(self.home.state, ignore_errors=True)
         shutil.rmtree(self.home.root / "run" / "beam-sleep", ignore_errors=True)
-        self.home.runs_log.unlink(missing_ok=True)
-        self.home.lgtv_log.unlink(missing_ok=True)
+        for log in (self.home.runs_log, self.home.lgtv_log, self.home.bash_log):
+            log.unlink(missing_ok=True)
 
     def speaker_lines(self):
         return ("BEAM_SONOS_arc=127.0.0.1\n"
@@ -359,9 +389,6 @@ class SpeakerTestCase(unittest.TestCase):
         self.home.write(f'BEAM_TV=living\nBEAM_TV_living="{tv}"\n'
                         + (self.speaker_lines() if speakers is None else speakers) + extra)
 
-    def beam(self, *args, **kw):
-        return self.home.beam(*args, **kw)
-
     def check(self, p, code, out, err, args):
         what = f"beam {' '.join(map(str, args))}"
         self.assertEqual(p.returncode, code, f"{what}: {p.stdout!r} {p.stderr!r}")
@@ -373,8 +400,15 @@ class SpeakerTestCase(unittest.TestCase):
             self.assertRegex(p.stderr, err, what)
         else:
             self.assertEqual(p.stderr, err, what)
-        if GO and not self.hands_back:   # the Go beam did it: neither Python tool ran
+        if GO and not self.hands_back:   # the Go beam did it: neither Python tool nor bash ran
             self.assertEqual(self.home.speaker_runs(), [], f"{what} ran a Python speaker tool")
+            self.assertEqual(self.home.bash_runs(), [], f"{what} was done by the bash beam (handed back, or never "
+                                                        "sent to beam-core)")
+
+    def beam(self, *args, **kw):
+        self.home.bash_log.unlink(missing_ok=True)
+        self.home.runs_log.unlink(missing_ok=True)
+        return self.home.beam(*args, **kw)
 
     def ok(self, *args, out=b"", err=b"", **kw):
         """beam <args> exits 0 and prints exactly out and err (either may be a pattern)."""
@@ -399,10 +433,11 @@ class SpeakerTestCase(unittest.TestCase):
         as they found them, or set them to one value.)"""
         if not GO:
             self.skipTest("compares the Go beam with the bash beam (BEAM_IMPL=go)")
-        self.home.runs_log.unlink(missing_ok=True)
         go = self.beam(*args, env=env, input=input)
-        self.assertTrue(self.home.speaker_runs(), f"beam {' '.join(map(str, args))}: beam-core didn't hand it "
-                                                  "back to sonos.py or speaker.py (has it the drivers? SPEAKER_DRIVER)")
+        what = f"beam {' '.join(map(str, args))}"
+        self.assertTrue(self.home.speaker_runs(), f"{what}: beam-core didn't hand it back to sonos.py or speaker.py "
+                                                  "(has it the drivers? SPEAKER_DRIVER)")
+        self.assertTrue(self.home.bash_runs(), f"{what}: the bash beam didn't run it")
         py = self.beam(*args, env=env, input=input, impl="python")
         self.assertEqual((go.returncode, go.stdout, go.stderr), (py.returncode, py.stdout, py.stderr),
                          f"beam {' '.join(map(str, args))}")
