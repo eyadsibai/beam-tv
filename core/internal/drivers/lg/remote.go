@@ -13,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
 )
 
@@ -322,7 +323,7 @@ func termKeys(fd int, stop <-chan struct{}) (keys <-chan []byte, done <-chan str
 				return
 			default:
 			}
-			ready, err := readable(fd, 100*time.Millisecond)
+			ready, err := term.Readable(fd, 100*time.Millisecond)
 			if err == syscall.EINTR {
 				continue
 			}
@@ -358,13 +359,13 @@ func (tv *TV) gone() errTVGone {
 	return errTVGone{}
 }
 
-// runRemote is the remote on an open connection: keys from term, in raw mode until it
+// runRemote is the remote on an open connection: keys from tty, in raw mode until it
 // ends; what it shows to out. It ends on q, Ctrl-C or Ctrl-D (nil), when ctx is done
 // (ctx.Err()), or when the TV goes away, idle or not (errTVGone), and puts the terminal
 // back each time.
-func runRemote(ctx context.Context, tv *TV, term *os.File, out io.Writer) error {
-	fd := int(term.Fd())
-	old, err := getTermios(uintptr(fd))
+func runRemote(ctx context.Context, tv *TV, tty *os.File, out io.Writer) error {
+	fd := int(tty.Fd())
+	old, err := term.Get(uintptr(fd))
 	if err != nil {
 		return errNoTerminal
 	}
@@ -393,8 +394,8 @@ func runRemote(ctx context.Context, tv *TV, term *os.File, out io.Writer) error 
 		return errLost{err}
 	}
 	raw := *old
-	makeRaw(&raw)
-	if err := setTermios(uintptr(fd), &raw); err != nil {
+	term.MakeRaw(&raw)
+	if err := term.Set(uintptr(fd), &raw); err != nil {
 		return errNoTerminal
 	}
 	stop := make(chan struct{})
@@ -406,7 +407,7 @@ func runRemote(ctx context.Context, tv *TV, term *os.File, out io.Writer) error 
 		<-watching // nor is a mode line shown
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		setTermios(uintptr(fd), old)
+		term.Set(uintptr(fd), old)
 		fmt.Fprintln(out)
 	}()
 	go func() {

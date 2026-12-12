@@ -1,6 +1,8 @@
 package dlna
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -69,13 +71,13 @@ func findSubs(path string) string {
 }
 
 // localIPFor is the address this machine reaches host from (no packet is sent).
-func localIPFor(host string) string {
+func localIPFor(host string) (string, error) {
 	c, err := net.Dial("udp4", net.JoinHostPort(host, "9"))
 	if err != nil {
-		die(fmt.Sprintf("can't reach %s: %s", host, reasonFor(err)))
+		return "", fmt.Errorf("can't reach %s: %s", host, reasonFor(err))
 	}
 	defer c.Close()
-	return c.LocalAddr().(*net.UDPAddr).IP.String()
+	return c.LocalAddr().(*net.UDPAddr).IP.String(), nil
 }
 
 // ---------- the HTTP server the TV fetches from ----------
@@ -297,12 +299,15 @@ func dieBySignal(sig os.Signal) {
 	os.Exit(130)
 }
 
-func cast(host, path, subs string) int {
+// cast is dlna cast: it serves the file on port and plays it on the TV at host until the
+// TV stops or a signal stops it. A signal before the cast starts ends the process as the
+// signal would (dieBySignal).
+func cast(ctx context.Context, host, path, subs string, port int) error {
 	if !isFile(path) {
-		die("no such file: " + path)
+		return errors.New("no such file: " + path)
 	}
 	if subs != "" && !isFile(subs) {
-		die("no such subtitle file: " + subs)
+		return errors.New("no such subtitle file: " + subs)
 	}
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
@@ -334,7 +339,10 @@ func cast(host, path, subs string) int {
 	if mime == "" {
 		mime = "video/mp4"
 	}
-	myIP := localIPFor(host)
+	myIP, err := localIPFor(host)
+	if err != nil {
+		return err
+	}
 	name := filepath.Base(path)
 	base := "http://" + net.JoinHostPort(myIP, strconv.Itoa(port))
 	url := base + "/" + py.Quote(name)
@@ -343,7 +351,7 @@ func cast(host, path, subs string) int {
 		subsURL = base + "/subtitles.srt"
 	}
 	clients := map[string]bool{"127.0.0.1": true, "::1": true, myIP: true}
-	for a := range hostAddresses(host) {
+	for a := range hostAddresses(ctx, host) {
 		clients[a] = true
 	}
 	srv := &server{path: path, mime: mime, subs: subs, subsURL: subsURL, clients: clients}
@@ -353,18 +361,23 @@ func cast(host, path, subs string) int {
 		if !ok {
 			why = err.Error()
 		}
-		die(fmt.Sprintf("can't listen on port %d: %s", port, why))
+		return fmt.Errorf("can't listen on port %d: %s", port, why)
 	}
 	go (&http.Server{Handler: srv, ReadHeaderTimeout: time.Minute, ErrorLog: log.New(io.Discard, "", 0)}).Serve(ln)
 
 	didl := didlVideoMetadata(name, url, mime, subsURL)
-	ctrl := findService(host, AVT)
-	soap(ctrl, AVT, "Stop", []arg{{"InstanceID", "0"}}, 10*time.Second) // clear a session an earlier run left stuck
-	mustSoap(ctrl, AVT, "SetAVTransportURI", []arg{{"InstanceID", "0"}, {"CurrentURI", escape(url)},
-		{"CurrentURIMetaData", escape(didl)}})
+	ctrl, err := findService(ctx, host, AVT, port)
+	if err != nil {
+		return err
+	}
+	soap(ctx, ctrl, AVT, "Stop", []arg{{"InstanceID", "0"}}, 10*time.Second) // clear a session an earlier run left stuck
+	if _, err := soap(ctx, ctrl, AVT, "SetAVTransportURI", []arg{{"InstanceID", "0"}, {"CurrentURI", escape(url)},
+		{"CurrentURIMetaData", escape(didl)}}, 10*time.Second); err != nil {
+		return err
+	}
 	// LG holds the Play request ~30s while its player opens, then answers 500 and plays
 	// anyway, so don't wait on the reply; watch the transport state instead.
-	go soap(ctrl, AVT, "Play", []arg{{"InstanceID", "0"}, {"Speed", "1"}}, 60*time.Second)
+	go soap(ctx, ctrl, AVT, "Play", []arg{{"InstanceID", "0"}, {"Speed", "1"}}, 60*time.Second)
 	with := ""
 	if subs != "" {
 		with = " with subtitles " + filepath.Base(subs)
@@ -377,12 +390,12 @@ func cast(host, path, subs string) int {
 
 	done := make(chan struct{})
 	go func() {
-		follow(o, ctrl, host, srv, tty)
+		follow(ctx, o, ctrl, host, srv, tty, port)
 		close(done)
 	}()
 	select {
 	case <-done:
-		return 0
+		return nil
 	case <-sigs:
 	case <-late:
 	}
@@ -390,16 +403,16 @@ func cast(host, path, subs string) int {
 	o.mu.Lock()
 	o.stopped = true
 	o.mu.Unlock()
-	soap(ctrl, AVT, "Stop", []arg{{"InstanceID", "0"}}, 10*time.Second)
+	soap(ctx, ctrl, AVT, "Stop", []arg{{"InstanceID", "0"}}, 10*time.Second)
 	io.WriteString(stdout, "\nstopped.\n")
-	return 0
+	return nil
 }
 
 // follow waits for the TV to play the file, then prints its position until it stops.
-func follow(o *out, ctrl, host string, srv *server, tty bool) {
+func follow(ctx context.Context, o *out, ctrl, host string, srv *server, tty bool, port int) {
 	playing := false
 	for i := 0; i < 60; i++ {
-		if srv.fetched.Load() && transportState(ctrl) == "PLAYING" {
+		if srv.fetched.Load() && transportState(ctx, ctrl) == "PLAYING" {
 			o.print("playing on the TV.\n")
 			playing = true
 			break
@@ -415,11 +428,11 @@ func follow(o *out, ctrl, host string, srv *server, tty bool) {
 	// for a few seconds in a row, we're done.
 	idle := 0
 	for {
-		state := transportState(ctrl)
+		state := transportState(ctx, ctrl)
 		switch {
 		case state == "PLAYING" || state == "PAUSED_PLAYBACK" || state == "TRANSITIONING":
 			playing, idle = true, 0
-			pos, posOK, total, totalOK := position(ctrl)
+			pos, posOK, total, totalOK := position(ctx, ctrl)
 			if !totalOK {
 				total = 0
 			}

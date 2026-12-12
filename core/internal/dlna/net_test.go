@@ -1,6 +1,7 @@
 package dlna
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -27,7 +28,7 @@ func TestFetchNeverFollowsARedirect(t *testing.T) {
 			io.WriteString(w, "moved")
 		}))
 		for _, method := range []string{"GET", "POST"} {
-			_, err := fetch(method, tv.URL+"/ctl", []byte("<x/>"), nil, 5*time.Second, replyLimit)
+			_, err := fetch(context.Background(), method, tv.URL+"/ctl", []byte("<x/>"), nil, 5*time.Second, replyLimit)
 			var he *httpError
 			if !errors.As(err, &he) || he.code != code || string(he.body) != "moved" {
 				t.Errorf("%s answered %d: got %v, want the %d as an httpError with its body", method, code, err, code)
@@ -42,7 +43,7 @@ func TestFetchNeverFollowsARedirect(t *testing.T) {
 			w.WriteHeader(302)
 			io.WriteString(w, "moved")
 		}))
-		if _, err := soap(bad.URL, "urn:x", "GetVolume", nil, 5*time.Second); err == nil ||
+		if _, err := soap(context.Background(), bad.URL, "urn:x", "GetVolume", nil, 5*time.Second); err == nil ||
 			err.Error() != "TV rejected GetVolume: moved" {
 			t.Errorf("Location %q: %v", loc, err)
 		}
@@ -58,7 +59,7 @@ func TestFetchNeverFollowsARedirect(t *testing.T) {
 		io.WriteString(w, "moved")
 	}))
 	defer tv.Close()
-	if _, err := soap(tv.URL, "urn:x", "GetVolume", nil, 5*time.Second); err == nil ||
+	if _, err := soap(context.Background(), tv.URL, "urn:x", "GetVolume", nil, 5*time.Second); err == nil ||
 		err.Error() != "TV rejected GetVolume: moved" {
 		t.Errorf("soap after a redirect: %v", err)
 	}
@@ -81,7 +82,7 @@ func TestFetchCapsTheReply(t *testing.T) {
 			w.WriteHeader(code)
 			io.Copy(w, endless{}) // ends when the client hangs up
 		}))
-		data, err := fetch("POST", tv.URL, []byte("<x/>"), nil, 5*time.Second, replyLimit)
+		data, err := fetch(context.Background(), "POST", tv.URL, []byte("<x/>"), nil, 5*time.Second, replyLimit)
 		var he *httpError
 		if errors.As(err, &he) {
 			data, err = he.body, nil
@@ -97,7 +98,7 @@ func TestFetchCapsTheReply(t *testing.T) {
 		io.WriteString(w, strings.Repeat(" ", replyLimit)+"<CurrentVolume>9</CurrentVolume>")
 	}))
 	defer tv.Close()
-	out, err := soap(tv.URL, "urn:x", "GetVolume", nil, 5*time.Second)
+	out, err := soap(context.Background(), tv.URL, "urn:x", "GetVolume", nil, 5*time.Second)
 	if err != nil || len(out) != replyLimit || strings.Contains(out, "CurrentVolume") {
 		t.Errorf("soap read %d bytes (%v); want %d without the volume", len(out), err, replyLimit)
 	}

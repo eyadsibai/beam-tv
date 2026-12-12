@@ -188,6 +188,10 @@ const (
 	opYoutubeSearch
 )
 
+// goKinds are the kinds of TV the Go beam drives; any other goes to the bash beam. A kind
+// joins once its driver is in, with the commands it doesn't do yet still declined to bash.
+var goKinds = map[string]bool{"lg": true}
+
 // speakerless says whether Go does o only for a TV with no speaker linked: the speaker's
 // side of these (status, volume, and the remotes' volume keys) is still the bash beam's.
 func speakerless(o op) bool {
@@ -333,16 +337,16 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if tv != nil {
 		kind = tv.Value("kind")
 	}
-	// Go has LG TVs so far (none set up is an LG too, as in the bash beam: LGTV_HOST, or
-	// mDNS, finds it). The speaker's side of status, vol and mute stays in bash for now.
-	if kind != "" && kind != "lg" || spk != nil && speakerless(o) {
+	// Go has the kinds in goKinds (none set up is an LG TV, as in the bash beam: LGTV_HOST,
+	// or mDNS, finds it). The speaker's side of status, vol and mute stays in bash for now.
+	if kind != "" && !goKinds[kind] || spk != nil && speakerless(o) {
 		return b.declined()
 	}
 	if err := b.export(tv); err != nil {
 		return b.declined()
 	}
 	cfg := device.Config{Kind: "lg"}
-	if kind == "lg" {
+	if kind != "" {
 		cfg = device.Config{Name: tv.Value("name"), Kind: kind, Host: tv.Value("host"), Fields: map[string]string{}}
 		for _, k := range tv.Keys() {
 			cfg.Fields[k] = tv.Value(k)
