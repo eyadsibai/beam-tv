@@ -6,7 +6,8 @@
 """A simulated Samsung Tizen TV (2016+): the server side of its remote control API, for
 testing samsungtv.
 
-  samsungtv_sim.py [--host 127.0.0.1] [--join ADDR] [--mac MAC] [--pairing accept|deny]
+  samsungtv_sim.py [--host 127.0.0.1] [--join ADDR] [--mac MAC] [--pairing accept|deny|timeout]
+                   [--no-token]
 
 It serves what Samsung's SmartThings remote and samsungtvws talk to:
 - the remote control WebSocket, /api/v2/channels/samsung.remote.control, on 8001 (ws)
@@ -22,7 +23,23 @@ It serves what Samsung's SmartThings remote and samsungtvws talk to:
   "dlna"), and SSDP answers for it and RemoteControlReceiver;
 - standby and Wake-on-LAN: KEY_POWER puts it in standby (REST still answers, with
   PowerState "standby"; the WebSocket and DLNA don't) until a magic packet for --mac.
-And for tests, on 9197: GET /_sim/state and POST /_sim/set (see simcommon.py).
+And for tests, on 9197: GET /_sim/state and POST /_sim/set (see simcommon.py). Besides
+power, volume, muted, app, list_apps, pairing, forget, refuse and clear, /_sim/set takes the
+ways a TV goes wrong:
+- "pairing": "timeout": nobody answers the prompt, and the TV says ms.channel.timeOut;
+- "issue_token": false (--no-token): an older TV that lets a client in once the prompt is
+  accepted but issues no token; it remembers the client by name, so it asks only once;
+- "next_token": "12345678": the token the next pairing gets, so a test can look for it;
+- "garbled": "text" or "no_device": the REST device info is not JSON, or JSON without a
+  "device" (null: answers normally again);
+- "silent": ["ws", "rest"]: the remote control WebSocket takes the connection and never
+  says anything; the REST device info never answers;
+- "eden_update": false: no ed.edenTV.update straight after ms.channel.connect. A real TV
+  sends one; samsungtvws takes it for the answer to the next request it makes (its app list,
+  which then comes back empty), so a test of a listed app list turns it off.
+The state records what a client did: keys (with key_times, seconds since the simulator
+started, for the gap between presses), launches, app_probes (each REST status request for
+an app), clients (the name each connection gave), and prompts.
 
 The message shapes follow samsungtvws (github.com/xchwarze/samsung-tv-ws-api), the client
 library samsungtv uses, and the captured responses in its tests. This tests Beam's side
@@ -36,6 +53,7 @@ import re
 import secrets
 import ssl
 import sys
+import time
 import uuid
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -66,6 +84,14 @@ class SamsungTV:
         self.tokens = set()
         self.keys, self.launches, self.texts, self.clients = [], [], [], []
         self.prompts = 0
+        self.issue_token = not args.no_token   # older TVs let a client in without a token
+        self.allowed = set()            # the names a TV that issues no token has let in
+        self.next_token = ""            # the token the next pairing gets ("": a random one)
+        self.garbled = None             # "text" | "no_device": the REST device info isn't one
+        self.silent = []                # "ws", "rest": takes the request and never answers
+        self.eden_update = True         # ed.edenTV.update right after the connect, as TVs send
+        self.key_times, self.app_probes = [], []
+        self.started = time.monotonic()
         self.list_apps = True           # newer firmware often won't list its apps
         self.sockets = set()
         self.ssdp = None
@@ -76,10 +102,20 @@ class SamsungTV:
         return {"power": self.power, "volume": self.volume, "muted": self.muted, "app": self.app,
                 "source": self.source, "keys": self.keys, "launches": self.launches, "texts": self.texts,
                 "clients": self.clients, "paired": len(self.tokens), "prompts": self.prompts,
-                "pairing": self.pairing, "list_apps": self.list_apps, "mac": self.mac, "dlna": self.avt.state()}
+                "pairing": self.pairing, "list_apps": self.list_apps, "mac": self.mac, "dlna": self.avt.state(),
+                "issue_token": self.issue_token, "garbled": self.garbled, "silent": self.silent,
+                "eden_update": self.eden_update,
+                "key_times": self.key_times, "app_probes": self.app_probes}
 
     async def set(self, changes):
-        for k in ("pairing", "volume", "muted", "app", "list_apps"):
+        if changes.get("pairing", "accept") not in ("accept", "deny", "timeout"):
+            raise ValueError("pairing is accept, deny or timeout")
+        if changes.get("garbled") not in (None, "text", "no_device"):
+            raise ValueError("garbled is null, text or no_device")
+        if not set(changes.get("silent", ())) <= {"ws", "rest"}:
+            raise ValueError("silent is a list of ws and rest")
+        for k in ("pairing", "volume", "muted", "app", "list_apps", "issue_token", "next_token", "garbled", "silent",
+                  "eden_update"):
             if k in changes:
                 setattr(self, k, changes[k])
         if changes.get("power") == "standby":
@@ -88,10 +124,13 @@ class SamsungTV:
             self.wake()
         if changes.get("forget"):
             self.tokens.clear()
+            self.allowed.clear()
         if "refuse" in changes:  # the DLNA player refuses every video
             self.avt.refuse = bool(changes["refuse"])
         if changes.get("clear"):
             self.keys, self.launches, self.texts, self.clients = [], [], [], []
+            self.key_times, self.app_probes = [], []
+            self.prompts = 0
             self.avt.clear()
 
     async def standby(self):
@@ -120,12 +159,20 @@ class SamsungTV:
                 "uri": f"http://{self.host}:8001/api/v2/", "version": "2.0.25"}
 
     async def rest_info(self, request):
+        if "rest" in self.silent:
+            await asyncio.sleep(3600)   # the client gives up first
+        if self.garbled == "text":
+            return web.Response(text="<html><body>Service Unavailable</body></html>", content_type="text/html")
+        if self.garbled == "no_device":
+            return web.json_response({k: v for k, v in self.device_info().items() if k != "device"})
         return web.json_response(self.device_info())
 
     async def rest_app(self, request):
         if self.power != "on":
             raise web.HTTPServiceUnavailable()
         app_id = request.match_info["app_id"]
+        if request.method == "GET":
+            self.app_probes.append(app_id)
         app = next((a for a in APPS if a[0] == app_id), None)
         if not app:
             return web.json_response({"code": 404, "message": "Not found error.", "status": 404}, status=404)
@@ -156,24 +203,35 @@ class SamsungTV:
         token = request.query.get("token", "")
         self.sockets.add(ws)
         try:
+            if "ws" in self.silent:   # takes the connection, then says nothing until the client gives up
+                async for _ in ws:
+                    pass
+                return ws
             client = {"attributes": {"name": request.query.get("name", "")}, "connectTime": 0,
                       "deviceName": request.query.get("name", ""), "id": secrets.token_hex(8), "isHost": False}
-            if token and token in self.tokens:
+            if token and token in self.tokens or not self.issue_token and name in self.allowed:
                 await ws.send_json({"data": {"clients": [client], "id": client["id"]},
                                     "event": "ms.channel.connect", "from": "host"})
             else:
                 self.prompts += 1  # the TV shows "Allow <name> to connect?"
                 await asyncio.sleep(0.3)
                 if self.pairing != "accept":
-                    await ws.send_json({"event": "ms.channel.unauthorized", "from": "host"})
+                    event = "ms.channel.timeOut" if self.pairing == "timeout" else "ms.channel.unauthorized"
+                    await ws.send_json({"event": event, "from": "host"})
                     await ws.close()
                     return ws
-                token = str(secrets.randbelow(90_000_000) + 10_000_000)
-                self.tokens.add(token)
-                await ws.send_json({"data": {"clients": [client], "id": client["id"], "token": token},
-                                    "event": "ms.channel.connect", "from": "host"})
+                data = {"clients": [client], "id": client["id"]}
+                if self.issue_token:
+                    token = self.next_token or str(secrets.randbelow(90_000_000) + 10_000_000)
+                    self.next_token = ""
+                    self.tokens.add(token)
+                    data["token"] = token
+                else:
+                    self.allowed.add(name)
+                await ws.send_json({"data": data, "event": "ms.channel.connect", "from": "host"})
             self.clients.append(name)
-            await ws.send_json({"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"})
+            if self.eden_update:
+                await ws.send_json({"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"})
             async for msg in ws:
                 if msg.type == WSMsgType.TEXT:
                     await self.command(ws, msg.data)
@@ -214,6 +272,7 @@ class SamsungTV:
 
     async def key(self, key):
         self.keys.append(key)
+        self.key_times.append(round(time.monotonic() - self.started, 4))
         if key == "KEY_VOLUP":
             self.volume = min(100, self.volume + 1)
         elif key == "KEY_VOLDOWN":
@@ -296,8 +355,10 @@ async def main():
     ap.add_argument("--mac", default="02:00:00:00:00:30", help="the MAC Wake-on-LAN wakes (the device info's wifiMac)")
     ap.add_argument("--wol", action="store_true",
                     help="listen for Wake-on-LAN on UDP 9 and 7 on every address (tv-emulator's network only)")
-    ap.add_argument("--pairing", choices=("accept", "deny"), default="accept",
-                    help="what the person at the TV does with the 'Allow?' prompt")
+    ap.add_argument("--pairing", choices=("accept", "deny", "timeout"), default="accept",
+                    help="what the person at the TV does with the 'Allow?' prompt (timeout: nothing)")
+    ap.add_argument("--no-token", action="store_true",
+                    help="an older TV: it lets a client in once the prompt is accepted, but issues no token")
     ap.add_argument("--name", default="[TV] Samsung Q60 Series (55)")
     ap.add_argument("--model", default="QE55Q60AAUXXU")
     args = ap.parse_args()
