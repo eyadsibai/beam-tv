@@ -717,13 +717,17 @@ class TvScreenOnLg(unittest.TestCase):
     FNS = ["tv_controllable", "status_says_on", "ensure_tv_awake", "launch_tv_moonlight", "restore_tv_app"]
     APP = "com.limelight.webos"
 
-    def run_fns(self, body, fg="netflix", app_fails=False, no_core=False):
+    def run_fns(self, body, fg="netflix", app_fails=False, no_core=False, asleep=False):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             (root / "bin").mkdir()
             nocore = ("echo \"beam: an LG TV's commands are in beam-core, which isn't installed beside /x/beam; "
                       "install Go and run ./install.sh in the checkout, or install Beam's package\" >&2; exit 1\n"
                       if no_core else "")
+            if asleep:   # beam tv status of a TV that doesn't answer: stderr only, ending in "on"
+                nocore += ('[ "$2" = on ] && touch "$LOG.woke"\n'
+                           '[ "$2" = status ] && [ ! -e "$LOG.woke" ] && { echo "lgtv: TV at 192.0.2.9 not reachable '
+                           '(timed out). Is it on? Try: lgtv on" >&2; exit 1; }\n')
             beam = (f'#!/bin/sh\necho "$*" >>"$LOG"\n{nocore}[ "$1" = tv ] || exit 64\nshift\n'
                     f'case $1 in status) printf "power:   Active\\n" ;; foreground) echo {fg} ;;\n'
                     f'  app) [ {int(app_fails)} = 0 ] || exit 1 ;; esac\n')
@@ -773,6 +777,12 @@ class TvScreenOnLg(unittest.TestCase):
         self.assertEqual(log, ["tv status"])   # no wake, no polling
         self.assertNotIn("still here", r.stdout)
         self.assertIn("tv-screen: beam: an LG TV's commands are in beam-core, which isn't installed", r.stderr)
+
+    def test_a_tv_asleep_is_woken(self):
+        # Its "not reachable ... Try: lgtv on" is on stderr: it never reads as the TV being on
+        r, log, _ = self.run_fns("ensure_tv_awake\n", asleep=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(log, ["tv status", "tv on", "tv status"])
 
     def test_beam_tv_takes_these(self):
         tv = (MEDIA_ROOT / "core" / "internal" / "cli" / "tv.go").read_text()
