@@ -1170,6 +1170,13 @@ func (s *session) SearchYouTube(ctx context.Context, query string) (string, erro
 	if err != nil {
 		return "", typed(err)
 	}
+	if before != "" && before != youtubeApp {
+		// It will start (or come back from the background): note what was on, for beam
+		// close, before the launch, so a reply that's lost (or not waited for: Ctrl-C) or a
+		// slow start still goes back to it. A launch refused leaves it noted, which is
+		// harmless: it's still what was on, should YouTube come over it later.
+		noteLaunch(s.tv.conf, youtubeApp, before)
+	}
 	launch := map[string]any{"id": youtubeApp, "params": map[string]any{"contentTarget": youtubeSearchTarget(query)}}
 	if _, err := s.call("ssap://system.launcher/launch", launch); err != nil {
 		return "", err
@@ -1180,9 +1187,6 @@ func (s *session) SearchYouTube(ctx context.Context, query string) (string, erro
 	if before == "" {
 		return ytUnsure, nil
 	}
-	// It's starting (or coming back from the background): note what was on, for beam
-	// close, before anything else, so a slow start still goes back to it
-	noteLaunch(s.tv.conf, youtubeApp, before)
 	up, answered, err := s.youtubeComesUp(ctx, ytSeconds("LGTV_YT_START", ytStartWait))
 	if err != nil {
 		return "", err

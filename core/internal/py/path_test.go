@@ -72,6 +72,9 @@ func TestStdinLine(t *testing.T) {
 		{"   \n", false, "", true},
 		{"\xff\n", true, "", true},
 		{strings.Repeat("a", StdinLineMax+1) + "\n", true, "", true},
+		{strings.Repeat("a", StdinLineMax) + "\r\n", true, strings.Repeat("a", StdinLineMax), false},
+		{strings.Repeat("a", StdinLineMax) + "\r\rb\n", true, "", true}, // cut off at the CRs
+		{"crs\r\r\n", true, "crs", false},
 	}
 	for _, c := range cases {
 		got, err := StdinLine(strings.NewReader(c.in), c.exact)

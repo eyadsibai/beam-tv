@@ -180,8 +180,12 @@ func runOutput(timeout time.Duration, name string, args ...string) (string, bool
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Args[0] = name
+	// A child left holding its stdout can't hold this up: the pipe is closed soon after
+	// the command ends (or is killed), and that counts as taking too long, as Python's
+	// run (which waits for the end of the output within the timeout) would find it.
+	cmd.WaitDelay = 100 * time.Millisecond
 	out, err := cmd.Output()
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || errors.Is(err, exec.ErrWaitDelay) {
 		return "", false
 	}
 	var ee *exec.ExitError
@@ -189,6 +193,35 @@ func runOutput(timeout time.Duration, name string, args ...string) (string, bool
 		return "", false
 	}
 	return string(out), true
+}
+
+// waitUnless waits d: false as soon as a, b or c is closed, true when d is up and none
+// is. A stop wins over the time being up even when both are ready at once (a select
+// alone would pick either).
+func waitUnless(d time.Duration, a, b, c <-chan struct{}) bool {
+	stopped := func() bool {
+		select {
+		case <-a:
+		case <-b:
+		case <-c:
+		default:
+			return false
+		}
+		return true
+	}
+	if stopped() {
+		return false
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-a:
+	case <-b:
+	case <-c:
+	case <-t.C:
+		return !stopped()
+	}
+	return false
 }
 
 func isJPEG(data []byte) bool {
@@ -373,18 +406,7 @@ func (c *command) peekIn(ctx context.Context, sh device.Screenshotter, mpv strin
 	}()
 	fmt.Fprintln(c.stderr, "watching the TV; close the window or press Ctrl+C to stop")
 	// wait waits d, false when mpv has gone or beam is stopped meanwhile
-	wait := func(d time.Duration) bool {
-		t := time.NewTimer(d)
-		defer t.Stop()
-		select {
-		case <-exited:
-		case <-drained:
-		case <-ctx.Done():
-		case <-t.C:
-			return true
-		}
-		return false
-	}
+	wait := func(d time.Duration) bool { return waitUnless(d, exited, drained, ctx.Done()) }
 	warned, n := false, 0
 	for wait(0) {
 		start := time.Now()

@@ -135,6 +135,14 @@ class SearchOnTV(YouTubeCase):
         lg.wait_for(lambda: self.sim.state()["app"] == YT, what="YouTube on screen")
         self.ok("close", "youtube", out=b"closed YouTube\nback to Live TV\n")
 
+    def test_a_lost_launch_reply_still_goes_back_on_close(self):
+        # What was on is noted before the launch: the TV takes it, its reply never comes
+        self.sim.set(unanswered=["ssap://system.launcher/launch"])
+        self.fails("youtube", "search", "--on-tv", "rain", env=FAST,
+                   err=b"lgtv: ytsearch failed: the TV didn't answer\n")
+        self.sim.set(unanswered=[], app=YT)
+        self.ok("close", "youtube", out=b"closed YouTube\nback to Live TV\n")
+
     def test_another_app_opened_while_youtube_settles_isnt_launched_over(self):
         p = self.popen("youtube", "search", "--on-tv", "rain", env={"LGTV_YT_SETTLE": "3"},
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -172,7 +180,9 @@ class SearchOnTV(YouTubeCase):
 
     def test_what_lgtv_said_of_its_stdin(self):
         for stdin, err in ((b"\xff\n", b"lgtv: what came on stdin isn't UTF-8 text\n"),
-                           (b"a" * 16385 + b"\n", b"lgtv: the line on stdin is longer than 16 KB\n")):
+                           (b"a" * 16385 + b"\n", b"lgtv: the line on stdin is longer than 16 KB\n"),
+                           # cut off at its CRs: not the whole line, so too long too
+                           (b"a" * 16384 + b"\r\rb\n", b"lgtv: the line on stdin is longer than 16 KB\n")):
             with self.subTest(stdin=stdin[:8]):
                 self.fails("youtube", "search", "--on-tv", "--stdin", input=stdin, err=err)
         # An em space is white space to bash only in a UTF-8 locale; to Python, always
@@ -292,6 +302,8 @@ sys.exit(1)
         self.fails("youtube", "search", "--stdin", input=b"\xff\n", code=2,
                    err=b"beam: what came on stdin isn't UTF-8 text\n")
         self.fails("youtube", "search", "--stdin", input=b"a" * 20000, code=2,
+                   err=b"beam: the line on stdin is longer than 16 KB\n")
+        self.fails("youtube", "search", "--stdin", input=b"a" * 16384 + b"\r\rb\n", code=2,
                    err=b"beam: the line on stdin is longer than 16 KB\n")
 
 
