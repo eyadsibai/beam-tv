@@ -187,13 +187,16 @@ def sonos_host():
 
 
 class SonosSim:
-    """tests/sim/sonos_sim.py as a child process on a loopback address of its own, port 1400."""
+    """tests/sim/sonos_sim.py as a child process on a loopback address of its own, port 1400,
+    in a process group of its own, which goes when the run does."""
 
     def __init__(self, name, volume):
         self.name, self.volume = name, volume
         self.host = sonos_host()
         self.proc = subprocess.Popen([sys.executable, "-B", str(SONOS_SIM), "--host", self.host, "--name", name.title(),
-                                      "--volume", str(volume)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                                      "--volume", str(volume)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                     start_new_session=True)
+        harness.reap_on_exit(self.proc)
         first = []
         reader = threading.Thread(target=lambda: first.append(self.proc.stdout.readline()), daemon=True)
         reader.start()
@@ -222,13 +225,7 @@ class SonosSim:
         self.set(volume=self.volume, muted=False, playback="PLAYING", errors={}, clear=True)
 
     def stop(self):
-        if self.proc.poll() is None:
-            self.proc.terminate()
-            try:
-                self.proc.wait(10)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
-                self.proc.wait()
+        harness.stop_group(self.proc)
         if getattr(self, "drain", None):
             self.drain.join(5)
         self.proc.stdout.close()
@@ -284,6 +281,9 @@ class Install:
         self.spawning = False   # popen is between starting a run and noting it in procs
         self.pending = None     # a signal on_signal put off until then
         self.root = pathlib.Path(self.tmp.name).resolve()
+        # Whatever a journey started that's still running when the run ends, even killed
+        # outright: a beam web, the cast service, a sleep timer (all with this HOME)
+        harness.reap_home_on_exit(self.root)
         self.config_dir = self.root / "config" / "beam"
         self.config = self.config_dir / "config"
         self.keys = self.config_dir / "keys"
@@ -398,6 +398,8 @@ class Install:
             with self.procs_lock:
                 self.spawning = True
                 proc = subprocess.Popen([*UNBLOCK, str(self.beam_path), *map(str, args)], env=e, cwd=self.root, **kw)
+                if kw["start_new_session"]:   # its group goes when the run does, even killed
+                    harness.reap_on_exit(proc)
                 self.procs = {p for p in self.procs if p.returncode is None} | {proc}
         finally:
             self.spawning = False

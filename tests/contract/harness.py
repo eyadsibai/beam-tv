@@ -10,16 +10,23 @@ the same suite runs against each implementation:
 
   BEAM_IMPL=go python3 -B -m unittest discover -s tests/contract -v
 
-The dlna tests skip when 127.0.0.1:1900 is taken; BEAM_CONTRACT_STRICT=1 (CI) fails instead.
+The dlna stub has a loopback address of its own (127.x.y.z) on Linux; elsewhere the dlna tests
+skip when 127.0.0.1:1900 is taken, and BEAM_CONTRACT_STRICT=1 (CI) fails instead.
+
+What a test run starts must not outlive it, even when it's killed outright (SIGKILL, or a
+harness's timeout): reap_on_exit() and Home hand it to a watchdog process that cleans up
+once this process is gone, however it went.
 """
 import atexit
 import os
 import pathlib
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -51,13 +58,127 @@ def core():
     return _core
 
 
+# The watchdog: a process of its own (its own session, so a Ctrl-C or a kill of this run's
+# process group doesn't reach it) that reads what to clean up from a pipe. When the pipe
+# closes, which is when this process ends however it ends, it SIGKILLs each process group
+# it was given, and on Linux every process of this user whose HOME is a scratch home it was
+# given (a cast service or a sleep timer leaves its group for a session of its own, and so
+# does what `beam web` starts; they all keep HOME). Lines: "g PGID START" and "h PATH".
+# START is the group leader's start time (Linux; "-" elsewhere): a leader alive with another
+# start time is a new process that got the number, and its group is left alone. One whose
+# leader is gone keeps its number while any of it runs, so that number is still ours.
+WATCHDOG = r"""
+import os, signal, sys
+
+def started(pid):
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as f:
+            return f.read().rpartition(b")")[2].split()[19].decode()
+    except (OSError, IndexError):
+        return None
+
+groups, homes = {}, set()
+for line in sys.stdin.buffer:
+    kind, _, arg = line.rstrip(b"\n").partition(b" ")
+    if kind == b"g":
+        pgid, _, start = arg.partition(b" ")
+        groups[int(pgid)] = start.decode()
+    elif kind == b"h":
+        homes.add(b"HOME=" + arg)
+for pgid, start in groups.items():
+    now = started(pgid)
+    if start != "-" and now is not None and now != start:
+        continue
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except OSError:
+        pass
+if homes and os.path.isdir("/proc"):
+    me = os.getpid()
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit() or int(pid) == me:
+            continue
+        try:
+            with open(f"/proc/{pid}/environ", "rb") as f:
+                env = set(f.read().split(b"\0"))
+        except OSError:
+            continue
+        if env & homes:
+            try:
+                os.kill(int(pid), signal.SIGKILL)
+            except OSError:
+                pass
+"""
+_watchdog = None
+_watchdog_lock = threading.Lock()
+
+
+def _tell_watchdog(line):
+    global _watchdog
+    with _watchdog_lock:
+        try:
+            if _watchdog is None:
+                _watchdog = subprocess.Popen([sys.executable, "-I", "-S", "-c", WATCHDOG], stdin=subprocess.PIPE,
+                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                             start_new_session=True)
+            _watchdog.stdin.write(line.encode() + b"\n")
+            _watchdog.stdin.flush()
+        except OSError:   # it can't start, or it's gone: the cleanups at exit still run
+            pass
+
+
+def _start_time(pid):
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as f:
+            return f.read().rpartition(b")")[2].split()[19].decode()
+    except (OSError, IndexError):
+        return "-"
+
+
+def reap_on_exit(proc):
+    """Kill proc's process group when this run ends, whatever is left of it. proc must lead a
+    group of its own (Popen(..., start_new_session=True)): this run's own group is never killed."""
+    try:
+        pgid = os.getpgid(proc.pid)
+    except OSError:   # over already
+        return
+    if pgid != proc.pid:
+        raise ValueError("reap_on_exit needs a child that leads its own process group (start_new_session=True)")
+    _tell_watchdog(f"g {proc.pid} {_start_time(proc.pid)}")
+
+
+def stop_group(proc, timeout=10):
+    """SIGTERM proc's process group (it leads one), then SIGKILL it if proc is still there
+    after timeout seconds; and wait for proc."""
+    if proc.poll() is None:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                pass
+            proc.wait()
+
+
+def reap_home_on_exit(root):
+    """Kill every process with HOME=root when this run ends (Linux)."""
+    _tell_watchdog(f"h {root}")
+
+
 class Home:
     """A scratch HOME with its own config and state folders, and the command lines to run
-    each tool in it. The real ~/.config/beam is never read."""
+    each tool in it. The real ~/.config/beam is never read. Whatever still runs with this
+    HOME when the test run ends, even killed, is killed too (reap_home_on_exit)."""
 
     def __init__(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="beam-contract-")
         self.root = pathlib.Path(self.tmp.name)
+        reap_home_on_exit(self.root)
         self.config = self.root / "config" / "beam" / "config"
         self.config.parent.mkdir(parents=True)
         self.bin = self.root / "bin"

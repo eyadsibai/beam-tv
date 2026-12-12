@@ -94,6 +94,21 @@ jobs:
       - name: Contract tests against beam-core
         run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go BEAM_CORE=$PWD/.local/bin/beam-core python3 -B -m unittest discover -s tests/contract -v
 
+      # Two runs at once on one machine, as parallel worktrees do: each simulator and stub has
+      # an address of its own, so neither takes the other's ports (#143)
+      - name: Contract tests, twice at once
+        env:
+          BEAM_CONTRACT_STRICT: "1"
+        run: |
+          set -m   # job control: a background job keeps SIGINT, which the Ctrl-C tests send
+          python3 -B -m unittest discover -s tests/contract >"$RUNNER_TEMP/run1.log" 2>&1 & one=$!
+          python3 -B -m unittest discover -s tests/contract >"$RUNNER_TEMP/run2.log" 2>&1 & two=$!
+          status=0
+          wait "$one" || status=1
+          wait "$two" || status=1
+          for n in 1 2; do echo "::group::run $n"; cat "$RUNNER_TEMP/run$n.log"; echo "::endgroup::"; done
+          exit "$status"
+
   # End-to-end journeys through beam (tests/e2e), both with beam-core beside it and without,
   # against the LG simulator, in a network namespace that can't reach anything (so Wake-on-LAN
   # runs too). Never a real TV: that needs BEAM_E2E_REAL=1 and BEAM_E2E_HOST, set by hand.

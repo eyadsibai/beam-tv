@@ -60,9 +60,15 @@ elif ! err="$(unshare --user --map-current-user --keep-caps --net --mount -- sh 
   why="unshare --user --net --mount, or the dummy interface or the mounts in it, failed: ${err:-no message}"
 fi
 if [[ -z $why ]]; then
+  # A run killed outright (SIGKILL, a harness's timeout) mustn't leave the tests running in
+  # the namespace: unshare forks them and kills them when it dies (--kill-child), and dies
+  # with this script (setpriv's parent-death signal). The tests' own watchdog then ends what
+  # they started (tests/contract/harness.py).
+  pdeath=()
+  if setpriv --help 2>/dev/null | grep -q -- --pdeathsig; then pdeath=(setpriv --pdeathsig KILL); fi
   # not exec: the EXIT trap still removes the temp folder afterwards
   status=0
-  unshare --user --map-current-user --keep-caps --net --mount -- sh -euc "$netsetup"'
+  "${pdeath[@]}" unshare --user --map-current-user --keep-caps --net --mount --fork --kill-child -- sh -euc "$netsetup"'
     BEAM_E2E_NETNS=1 exec "$@"' sh "${run[@]}" || status=$?
   exit "$status"
 fi
