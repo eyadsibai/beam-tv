@@ -290,6 +290,27 @@ class ToleratedSpeakerFailures(Sandbox):
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertFalse(seen.exists(), seen.read_text() if seen.exists() else "")
 
+    def test_no_job_of_status_json_sees_another_ones_reason(self):
+        # The TV, the speaker, the screen and sleep are asked side by side. A tv-screen that looks
+        # late, after the TV and the speaker have failed, must find no reason of theirs in its
+        # BEAM_ERRFILE: each job has its own file, so none is left in one they share.
+        self.config('BEAM_TV_living="lg 127.0.0.1 speaker=den"\nBEAM_SPEAKER_den="heos 127.0.0.1 port=9"\n')
+        seen = self.home / "errfile-seen"
+        self.stub("tv-screen", f"import os, sys, time\ntime.sleep(3)\nf = os.environ.get('BEAM_ERRFILE', '')\n"
+                               f"if f and os.path.exists(f):\n    open({str(seen)!r}, 'a').write(open(f).read())\n"
+                               f"print('{{}}')\n")
+        r = self.beam("status", "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(seen.exists(), seen.read_text() if seen.exists() else "")
+
+    def test_a_speaker_that_doesnt_answer_writes_no_error_line(self):
+        # The bar asks for status --json every few seconds; a speaker that's off is reported in
+        # the JSON, not as an ERROR in beam.log each time
+        self.config('BEAM_TV_living="lg 127.0.0.1 speaker=den"\nBEAM_SPEAKER_den="heos 127.0.0.1 port=9"\n')
+        r = self.beam("status", "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([l for l in self.lines() if " ERROR " in l and "speaker" in l], [])
+
 
 class BashBeamLogTests(Sandbox):
     def test_each_command_gets_a_line(self):
