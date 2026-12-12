@@ -334,9 +334,10 @@ class Apps(BeamTestCase):
             with self.subTest(changes=changes):
                 self.sim.reset()
                 self.sim.set(**changes)
-                self.ok("app", out=table(KNOWN))
+                # Each well inside the old 10 s wait for the list, so a return to it fails here
+                self.ok("app", out=table(KNOWN), timeout=8)
                 for args in (("apps", "--all"), ("apps", "--all", "--json")):
-                    self.fails(*args, code=2, err=b"beam: the living (samsung) can't list its apps\n")
+                    self.fails(*args, code=2, err=b"beam: the living (samsung) can't list its apps\n", timeout=8)
 
     def test_a_known_app_is_asked_for_by_its_ids(self):
         # Beam's IDs for it, each asked for over REST in turn, and the first the TV has

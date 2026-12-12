@@ -358,9 +358,14 @@ class BeamTestCase(unittest.TestCase):
             self.skipTest("compares the Go beam with the bash beam (BEAM_IMPL=go)")
         self.home.runs_log.unlink(missing_ok=True)
         go = self.beam(*args, env=env, input=input)
-        self.assertTrue(self.home.samsungtv_runs(), f"beam {' '.join(map(str, args))}: beam-core didn't hand it "
-                                                    "back to samsungtv (has it a samsung driver? SAMSUNG_DRIVER)")
+        go_runs = self.home.samsungtv_runs()
+        self.assertTrue(go_runs, f"beam {' '.join(map(str, args))}: beam-core didn't hand it "
+                                 "back to samsungtv (has it a samsung driver? SAMSUNG_DRIVER)")
+        self.home.runs_log.unlink(missing_ok=True)
         py = self.beam(*args, env=env, input=input, impl="python")
         self.assertEqual((go.returncode, go.stdout, go.stderr), (py.returncode, py.stdout, py.stderr),
                          f"beam {' '.join(map(str, args))}")
+        # and samsungtv was asked the same (a "key up back" handed on as "key down back" would
+        # still exit 0 and print nothing)
+        self.assertEqual(go_runs, self.home.samsungtv_runs(), f"beam {' '.join(map(str, args))}: samsungtv's arguments")
         return go

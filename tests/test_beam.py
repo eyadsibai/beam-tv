@@ -309,6 +309,12 @@ class TvCommonTests(unittest.TestCase):
                 (102, ("255.255.255.255", 7)),
             ],
         )
+        # A host name with three dots has no /24 to derive: only the global broadcast
+        sent.clear()
+        with mock.patch("socket.socket", return_value=fake_sock), \
+                mock.patch.dict(os.environ, {"BEAM_NO_DISCOVERY": "0"}):
+            tvcommon.send_wol("AA-BB-CC-DD-EE-FF", "lg.tv.home.lan")
+        self.assertEqual(sent, [(102, ("255.255.255.255", 9)), (102, ("255.255.255.255", 7))])
         # With it off (as in every test run), only a loopback TV's own broadcast goes
         sent.clear()
         with mock.patch("socket.socket", return_value=fake_sock):
@@ -1982,6 +1988,35 @@ class CastTargetTests(unittest.TestCase):
                              ("192.168.1.31", "bedroom", "ctrl@192.168.1.31"), cmd)
         self.assertFalse([x for x in self.soaps if x[0] == "ctrl@192.168.1.20"])  # never touched the other TV
 
+    def test_resuming_a_paused_queue_stays_on_its_tv(self):
+        # resume from the bar or the media keys means the paused TV, whichever TV the command names
+        self.do("play", ["/v/a.mkv"], {"host": "192.168.1.31", "tv": "bedroom"})
+        self.player.set_state("paused")
+        self.soaps.clear()
+        self.player.do("resume", [], {"host": "192.168.1.20", "tv": "living_room"})
+        for _ in range(50):   # Play isn't waited for
+            if self.soaps:
+                break
+            time.sleep(0.1)
+        self.assertEqual(self.soaps, [("ctrl@192.168.1.31", "Play")])
+        self.assertEqual((self.player.state, self.player.host, self.player.tv), ("playing", "192.168.1.31", "bedroom"))
+
+    def test_a_service_with_no_tv_asks_beam_for_it(self):
+        # No CAST_HOST and no TV from the command: the current TV, from `beam tv host`
+        asked = []
+
+        def run(cmd, **kw):
+            asked.append(cmd)
+            return mock.Mock(stdout="192.168.1.20\n")
+        env = {k: v for k, v in os.environ.items() if k != "CAST_HOST"}
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(cast_mod, "run", side_effect=run), \
+                mock.patch.object(cast_mod, "tv_name", return_value=""), \
+                mock.patch.object(cast_mod, "tv_via", return_value="dlna"):
+            player = self.player = cast_mod.Player()
+            self.do("play", ["/v/a.mkv"], {})
+        self.assertEqual(asked, [["beam", "tv", "host"]])
+        self.assertEqual((player.host, player.ctrl), ("192.168.1.20", "ctrl@192.168.1.20"))
+
     def test_client_sends_its_tv_with_commands_that_start_playing(self):
         video = os.path.join(self.tmp.name, "a.mkv")
         pathlib.Path(video).touch()
@@ -2767,6 +2802,36 @@ class DiscoverTests(unittest.TestCase):
             self.assertEqual(discover.describe("http://192.0.2.5:1400/d.xml", "192.0.2.5")["name"], "TV")
             opened.return_value.read.assert_called_once_with(discover.MAX_DESCRIPTION)
 
+    def test_describe_over_http_follows_no_redirect_and_reads_no_more_than_the_cap(self):
+        # The real opener, against a device on 127.0.0.1: a redirect could lead off it, and a
+        # body past MAX_DESCRIPTION is read only up to it
+        big = "<root><friendlyName>TV</friendlyName></root>" + " " * (discover.MAX_DESCRIPTION + 65536)
+
+        class Device(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/moved.xml":
+                    self.send_response(302)
+                    self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/d.xml")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                body = big.encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                with contextlib.suppress(OSError):   # the reader stops at the cap
+                    self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Device)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        base = f"http://127.0.0.1:{server.server_port}"
+        self.assertEqual(discover.describe(f"{base}/moved.xml", "127.0.0.1"), {})
+        self.assertEqual(discover.describe(f"{base}/d.xml", "127.0.0.1")["name"], "TV")
+
     def test_names_from_the_network_are_printable(self):
         xml = ("<root><friendlyName>Living\x1b]0;pwned\x07 Room\x1b[2J</friendlyName>"
                "<manufacturer>Evil\rCo\x00</manufacturer></root>")
@@ -3410,6 +3475,29 @@ class AndroidTvTests(unittest.TestCase):
                 self.assertRaisesRegex(RuntimeError, "first"):
             self.run_cmd(body, [], FakeAndroidRemote())
         self.assertEqual(androidtv_mod.DEVICE_ERRORS.seen, [])
+
+    def test_pairing_under_androidtv_host_saves_no_tv(self):
+        lib = types.ModuleType("androidtvremote2")
+        lib.CannotConnect, lib.ConnectionClosed, lib.InvalidAuth = (type(n, (Exception,), {}) for n in
+                                                                    ("CannotConnect", "ConnectionClosed", "InvalidAuth"))
+        r = mock.Mock(async_get_name_and_mac=mock.AsyncMock(return_value=("BRAVIA", "aa:bb:cc:dd:ee:ff")),
+                      async_start_pairing=mock.AsyncMock(), async_finish_pairing=mock.AsyncMock())
+        for env, args, saved in (({"ANDROIDTV_HOST": "192.0.2.77"}, [], False),   # one run, at another TV
+                                 ({}, [], True),                                    # the configured TV
+                                 ({"ANDROIDTV_HOST": "192.0.2.77"}, ["192.0.2.40"], True)):   # pair <ip>
+            with self.subTest(env=env, args=args), mock.patch.dict(sys.modules, {"androidtvremote2": lib}), \
+                    mock.patch.object(androidtv_mod, "remote", return_value=r), \
+                    mock.patch.object(androidtv_mod, "make_cert", mock.AsyncMock()), \
+                    mock.patch.object(androidtv_mod.tvcommon, "tv_conf", return_value={"host": "192.0.2.30"}), \
+                    mock.patch.object(androidtv_mod.tvcommon, "adopt_tv") as adopt, \
+                    mock.patch.object(androidtv_mod.tvcommon, "save_tv_conf") as save, \
+                    mock.patch("builtins.input", return_value="ABC123"), mock.patch.dict(os.environ), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                os.environ.pop("ANDROIDTV_HOST", None)
+                os.environ.update(env)
+                asyncio.run(androidtv_mod.cmd_pair(args))
+                self.assertIn("paired.", out.getvalue())
+                self.assertEqual((adopt.called, save.called), (saved, saved))
 
     def test_ports_from_the_config_line(self):
         conf = {"host": "127.0.0.1", "api_port": "16466", "pair_port": "16467"}

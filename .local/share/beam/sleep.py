@@ -274,6 +274,8 @@ def fire(tv, token, beam):
                                 env={**os.environ, "BEAM_SLEEP_FIRING": "1"}, check=False).returncode
         except (OSError, subprocess.SubprocessError) as e:
             print(f"beam: couldn't turn {tv} off: {e}", file=sys.stderr)
+            # stderr goes nowhere for a timer: the log says it, without paths
+            tvcommon.log("sleep", "ERROR", safe=f"couldn't run beam to turn the TV off: {type(e).__name__}")
             rc = 1
         if rc == 0:
             break

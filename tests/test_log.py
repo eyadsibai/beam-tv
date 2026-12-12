@@ -5,6 +5,7 @@ import concurrent.futures
 import contextlib
 import http.client
 import importlib.util
+import io
 import json
 import os
 import pathlib
@@ -122,8 +123,10 @@ class PythonLogTests(Sandbox):
     def test_a_log_that_cant_be_written_breaks_nothing(self):
         (self.home / "state").write_text("a file where the folder should be")
         tvcommon.log("lgtv", "ERROR", "nowhere")   # no exception
-        with mock.patch("os.write", side_effect=OSError(28, "No space left on device")):
-            tvcommon.log("lgtv", "ERROR", "disk full")
+        (self.home / "state").unlink()   # the folder can be made again; now the disk is full
+        with mock.patch("os.write", side_effect=OSError(28, "No space left on device")) as write:
+            tvcommon.log("lgtv", "ERROR", "disk full")   # no exception
+        write.assert_called()
 
     def test_run_logged_logs_an_error_and_a_crash(self):
         def die():
@@ -160,6 +163,49 @@ class PythonLogTests(Sandbox):
         self.assertIn("tv1 at ip1 doesn't answer; speaker1 at ip2; host1", text)
         for leak in ("192.168", "living_room", " arc "):
             self.assertNotIn(leak, text)
+
+    def test_bundle_replaces_a_one_word_host_name(self):
+        # No domain to know it by: it's replaced as a configured host, and --keep-ips doesn't keep it
+        self.config('BEAM_TV_den="lg receiver"\nBEAM_SONOS_arc=192.168.1.40\n')
+        tvcommon.log("lgtv", "ERROR", "receiver doesn't answer; arc at 192.168.1.40")
+        for keep in (False, True):
+            with self.subTest(keep_ips=keep):
+                text = tvcommon.log_bundle(self.home / "bundle.txt", keep_ips=keep).read_text()
+                self.assertIn("tvhost1 doesn't answer; speaker1 at ", text)
+                self.assertNotIn("receiver", text)
+                self.assertEqual("192.168.1.40" in text, keep)
+
+    def test_bundle_wont_overwrite_the_log(self):
+        tvcommon.log("lgtv", "ERROR", "kept")
+        for own in (self.log, self.log.with_name("beam.log.1")):
+            own.touch()
+            with self.subTest(own=own.name), self.assertRaisesRegex(ValueError, "Beam's own log"):
+                tvcommon.log_bundle(own)
+        self.assertIn("kept", self.log.read_text())
+
+
+class HandledFailuresAreLogged(Sandbox):
+    """A tool that catches its own error and returns 1 still says why in the log (redacted)."""
+
+    def test_each_tool_logs_the_error_it_handled(self):
+        import library
+        import screensetup
+        import sonos
+        import speaker
+        cases = (("sonos", lambda: mock.patch.object(sonos, "run", side_effect=sonos.SonosError(f"no answer from {LINK}")),
+                  lambda: sonos.main(["192.0.2.5", "status"])),
+                 ("speaker", lambda: mock.patch.object(speaker, "run", side_effect=speaker.SpeakerError(f"refused at {LINK}")),
+                  lambda: speaker.main(["heos", "192.0.2.5", "status"])),
+                 ("screen", lambda: mock.patch.object(screensetup, "pair",
+                                                     side_effect=screensetup.SunshineError(f"no Sunshine at {LINK}")),
+                  lambda: screensetup.main(["pair"])),
+                 ("library", contextlib.nullcontext, lambda: library.main(["frobnicate"])))
+        for tool, patch, run in cases:
+            with self.subTest(tool=tool), patch(), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(run(), 1)
+                self.assertRegex(self.lines()[-1], rf" {tool} ERROR \[\d+\] ")
+        self.assertIn("unknown command", self.lines()[-1])
+        self.assertNotIn(LINK, self.log.read_text())
 
 
 class BashBeamLogTests(Sandbox):
@@ -289,6 +335,13 @@ class BashBeamLogTests(Sandbox):
         with self.assertRaises(ProcessLookupError):
             os.kill(int(started.read_text()), 0)
 
+    def test_a_failed_youtube_search_says_why_without_the_search(self):
+        self.stub("yt-dlp", "import sys; d = sys.stdin.read(); sys.stderr.write('ERROR: ' + d + '\\n'); sys.exit(1)\n")
+        r = self.beam("youtube", "search", f"cats {SECRET}")
+        self.assertEqual(r.returncode, 1)
+        self.assertRegex(self.lines()[-1], r" beam ERROR \[\d+\] youtube search: exit 1 in \S+: YouTube search failed$")
+        self.assertNotIn(SECRET, self.log.read_text())
+
     def test_beam_youtube_search_hands_over_and_writes_the_line(self):
         self.stub("yt-dlp", "import sys, json\nsys.stdin.read()\nprint(json.dumps({'entries': []}))\n")
         r = self.beam("youtube", "search", f"cats {SECRET}")
@@ -373,12 +426,17 @@ class NoSecretReachesTheLog(Sandbox):
             with self.subTest(debug=debug):
                 self.beam("tv", "youtube", "--stdin", input=LINK + "\n", BEAM_DEBUG=debug)
                 self.beam("tv", "ytsearch", "--stdin", input=search + "\n", BEAM_DEBUG=debug)
-                self.beam("tv", "type", f"typed {SECRET}", BEAM_DEBUG=debug)
-                self.beam("tv", "open", "--stdin", input=LINK + "\n", BEAM_DEBUG=debug)
+                # Each got as far as the TV (which isn't there), past reading what it was given
+                for r in (self.beam("tv", "type", f"typed {SECRET}", BEAM_DEBUG=debug),
+                          self.beam("tv", "open", "--stdin", input=LINK + "\n", BEAM_DEBUG=debug)):
+                    self.assertEqual(r.returncode, 1, r.stderr)
+                    self.assertIn("not reachable", r.stderr)
                 self.beam("log", "plugin", "WARN", "--stdin", input=LINK + "\n", BEAM_DEBUG=debug)
         text = self.log.read_text()
         self.assertIn("tv youtube: exit 1", text)
         self.assertIn("tv ytsearch: exit 1", text)
+        self.assertEqual(text.count("] tv type: exit 1 in "), 2, text)   # once in each DEBUG mode
+        self.assertEqual(text.count("] tv open: exit 1 in "), 2, text)
         self.assertNotIn(SECRET, text)
         self.assertNotIn("dQw4w9WgXcQ", text)
         for ln in text.splitlines():
@@ -613,7 +671,13 @@ class WebLogTests(Sandbox):
         def raw(data):
             with socket.create_connection(("127.0.0.1", port), timeout=10) as s:
                 s.sendall(data)
-                return s.recv(200).decode(errors="replace").split("\r\n", 1)[0]
+                got = b""   # the status line, which one recv may not bring whole
+                while b"\r\n" not in got and len(got) < 4096:
+                    chunk = s.recv(200)
+                    if not chunk:
+                        break
+                    got += chunk
+                return got.decode(errors="replace").split("\r\n", 1)[0]
         for _ in range(3):
             self.assertIn(" 505 ", raw(b"GET / HTTP/9.9\r\n\r\n"))
             self.assertIn(" 400 ", raw(b"GARBAGE\r\n\r\n"))

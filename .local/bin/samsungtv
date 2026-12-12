@@ -151,7 +151,7 @@ def connect(token=None, at=None):
     warnings.filterwarnings("ignore", message="Unverified HTTPS request")
     CONF_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     at = at or host()
-    tvcommon.log("samsungtv", "DEBUG", safe=f"connecting to {at}")
+    tvcommon.log("samsungtv", "DEBUG", f"to {at}", safe="connecting")   # the address unchecked: redacted
     return SamsungTVWS(host=at, port=8002, token_file=str(token or token_file()), name="Beam",
                        timeout=10, key_press_delay=KEY_GAP)
 

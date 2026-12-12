@@ -524,8 +524,9 @@ async def cmd_pair(args):
             die("the TV closed the pairing; run androidtv pair again")
     else:
         die("pairing didn't finish")
-    tvcommon.adopt_tv("androidtv", h)
-    tvcommon.save_tv_conf("androidtv", mac=mac)
+    if args or not host_overridden():  # ANDROIDTV_HOST is for one run, not a new configured TV
+        tvcommon.adopt_tv("androidtv", h)
+        tvcommon.save_tv_conf("androidtv", mac=mac)
     print("paired.")
 
 

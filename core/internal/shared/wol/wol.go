@@ -7,10 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"regexp"
 	"sort"
-	"strings"
 	"syscall"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
@@ -40,8 +40,9 @@ func Packet(mac string) ([]byte, error) {
 // broadcast address when host is an IPv4 address.
 func Targets(host string) []string {
 	targets := map[string]bool{"255.255.255.255": true}
-	if strings.Count(host, ".") == 3 {
-		targets[host[:strings.LastIndexByte(host, '.')]+".255"] = true
+	if ip, err := netip.ParseAddr(host); err == nil && ip.Is4() { // a host name has no /24 to derive
+		b := ip.As4()
+		targets[netip.AddrFrom4([4]byte{b[0], b[1], b[2], 255}).String()] = true
 	}
 	var sorted []string
 	for t := range targets {

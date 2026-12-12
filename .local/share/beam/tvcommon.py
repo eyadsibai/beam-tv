@@ -1199,8 +1199,8 @@ def send_wol(mac, host=""):
     if os.environ.get("BEAM_TEST_NO_WOL") == "1":
         return
     targets = {"255.255.255.255"}
-    if host and host.count(".") == 3:
-        targets.add(host.rsplit(".", 1)[0] + ".255")
+    with contextlib.suppress(ValueError):   # an IPv4 address; a host name has no /24 to derive
+        targets.add(str(ipaddress.IPv4Network(f"{ipaddress.IPv4Address(host)}/24", strict=False).broadcast_address))
     targets = {t for t in targets if lan_allowed(t)}
     if not targets:
         raise WolSuppressed(WOL_SUPPRESSED)
@@ -2044,6 +2044,11 @@ def log_bundle(out=None, keep_ips=False):
             names[t["name"]] = f"tv{i}"
         for i, n in enumerate(all_speakers(s), 1):
             names.setdefault(n, f"speaker{i}")
+        # Configured addresses that aren't IPs: a one-word host name ("receiver") has no
+        # domain for _HOST_RE to know it by. An IPv4 one is left to --keep-ips.
+        hosts = [t.get("host") for t in (*tvs(s).values(), *all_speakers(s).values())]
+        for h in dict.fromkeys(h for h in hosts if h and not _IPV4_RE.fullmatch(h) and ":" not in h):
+            names.setdefault(h, f"tvhost{sum(a.startswith('tvhost') for a in names.values()) + 1}")
     aliases = {}
 
     def alias(kind):
@@ -2083,6 +2088,10 @@ def log_bundle(out=None, keep_ips=False):
         raise ValueError(f"{out} is a folder; give a file name")
     if not out.parent.is_dir():
         raise ValueError(f"no folder {out.parent} to write the bundle in")
+    for own in (log_path(), log_path().with_name("beam.log.1")):   # O_TRUNC would empty it
+        with contextlib.suppress(OSError):
+            if os.path.samefile(out, own):
+                raise ValueError(f"{out} is Beam's own log; give another file for the bundle")
     try:
         fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         os.fchmod(fd, 0o600)   # one already there keeps its mode otherwise
@@ -2331,6 +2340,7 @@ def _main(argv):
                 print_youtube_search(stdin_line())
             except RuntimeError as e:
                 print(f"beam: {e}", file=sys.stderr)
+                log_error("beam", "YouTube search failed")   # a fixed reason: the error may quote the search
                 return 1
         else:
             print(__doc__.split("Run as a script, ", 1)[1].split("\n", 1)[1].rstrip(), file=sys.stderr)

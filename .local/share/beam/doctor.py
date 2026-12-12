@@ -527,10 +527,12 @@ def check_log(r):
     or an AI app, after its message went."""
     path = tvcommon.log_path()
     r.add("log", OK, "log", f"{path}  (beam logs; beam logs --bundle for a bug report)")
-    try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return
+    lines = []
+    for p in (path.with_name("beam.log.1"), path):   # a recent error may have rotated out
+        try:
+            lines += p.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
     since = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - 86400))
     # A crash's frames are "trace:" lines of their own: its "crashed:" line says what it was
     errors = [ln for ln in lines if " ERROR [" in ln and ln[:19] >= since
