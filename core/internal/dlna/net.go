@@ -68,9 +68,15 @@ type httpError struct {
 func (e *httpError) Error() string { return fmt.Sprintf("HTTP Error %d: %s", e.code, e.reason) }
 
 // urlError is how urllib reports a failure before the reply's headers: "<urlopen error ...>".
-type urlError struct{ reason string }
+// err is what's underneath, for errors.Is (a context's end, say); it isn't said.
+type urlError struct {
+	reason string
+	err    error
+}
 
 func (e *urlError) Error() string { return "<urlopen error " + e.reason + ">" }
+
+func (e *urlError) Unwrap() error { return e.err }
 
 // reasonFor is the text Python gives the OSError behind err.
 func reasonFor(err error) string {
@@ -108,7 +114,7 @@ func fetch(ctx context.Context, method, url string, body []byte, headers map[str
 	resp, err := transport(timeout).RoundTrip(req)
 	if err != nil {
 		// wrapped as http.Client.Do wraps it, for reasonFor
-		return nil, &urlError{reasonFor(&neturl.Error{Op: method, URL: url, Err: err})}
+		return nil, &urlError{reasonFor(&neturl.Error{Op: method, URL: url, Err: err}), err}
 	}
 	defer resp.Body.Close()
 	var r io.Reader = resp.Body
@@ -121,11 +127,17 @@ func fetch(ctx context.Context, method, url string, body []byte, headers map[str
 		return nil, &httpError{resp.StatusCode, reason, data}
 	}
 	if rerr != nil {
-		return nil, plainError{reasonFor(rerr)}
+		return nil, plainError{reasonFor(rerr), rerr}
 	}
 	return data, nil
 }
 
-type plainError struct{ s string }
+// plainError says s; err, underneath, is for errors.Is.
+type plainError struct {
+	s   string
+	err error
+}
 
 func (e plainError) Error() string { return e.s }
+
+func (e plainError) Unwrap() error { return e.err }

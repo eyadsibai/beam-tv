@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -137,5 +138,79 @@ func TestAppWithResolver(t *testing.T) {
 		err: device.Errorf(device.ErrCantDo, "the TV doesn't have Nope")}}
 	if code := c.app(context.Background(), []string{"Nope"}); code != 1 || errOut.String() != "samsungtv: the TV doesn't have Nope\n" {
 		t.Errorf("app not found: exit %d, err %q", code, errOut.String())
+	}
+}
+
+// appsTV lists no apps: its kind can't.
+type appsTV struct{ bareTV }
+
+func (appsTV) Apps(ctx context.Context) ([]device.App, error) {
+	return nil, device.Unsupported("list its apps")
+}
+
+// The one rule: ErrUnsupported is beam's exit-2 line for every kind, wherever it comes
+// from; ErrCantDo (can't now) is the kind's voice, exit 1.
+func TestUnsupportedAndCantDo(t *testing.T) {
+	for _, kind := range []string{"lg", "samsung"} {
+		var out, errOut bytes.Buffer
+		c := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: kind, drv: fakeDriver{s: appsTV{}}}
+		for _, asJSON := range []bool{false, true} {
+			errOut.Reset()
+			if code := c.appsAll(context.Background(), asJSON); code != 2 || out.Len() != 0 ||
+				errOut.String() != "beam: the den (fake) can't list its apps\n" {
+				t.Errorf("%s apps --all (json %v): exit %d, out %q, err %q", kind, asJSON, code, out.String(), errOut.String())
+			}
+		}
+		errOut.Reset()
+		if code := c.failed("off", device.Unsupported("turn off")); code != 2 || errOut.String() != "beam: the den (fake) can't turn off\n" {
+			t.Errorf("%s failed(unsupported): exit %d, %q", kind, code, errOut.String())
+		}
+		errOut.Reset()
+		code := c.say(device.Errorf(device.ErrCantDo, "no MAC address saved yet"))
+		want := map[string]string{"lg": "lgtv: no MAC address saved yet\n", "samsung": "samsungtv: no MAC address saved yet\n"}[kind]
+		if code != 1 || errOut.String() != want {
+			t.Errorf("%s say(cant do): exit %d, %q, want %q", kind, code, errOut.String(), want)
+		}
+	}
+	// a Connect that says the kind can't: the same line, exit 2
+	var errOut bytes.Buffer
+	c := &command{beam: &beam{stdout: io.Discard, stderr: &errOut}, kind: "samsung", drv: refusingDriver{}}
+	if code := c.key(context.Background(), []string{"UP"}); code != 2 || errOut.String() != "beam: the den (fake) can't connect\n" {
+		t.Errorf("connect unsupported: exit %d, %q", code, errOut.String())
+	}
+}
+
+type refusingDriver struct{ fakeDriver }
+
+func (refusingDriver) Connect(ctx context.Context, mode device.PairMode) (device.Session, error) {
+	return nil, device.Unsupported("connect")
+}
+
+// promptingOff turns off without a session, and notes where its prompts go.
+type promptingOff struct {
+	powerOffDriver
+	to *io.Writer
+}
+
+func (p promptingOff) PromptTo(w io.Writer) { *p.to = w }
+
+func TestOffPromptsToStderr(t *testing.T) {
+	var out, errOut bytes.Buffer
+	var to io.Writer
+	c := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "samsung",
+		drv: promptingOff{powerOffDriver: powerOffDriver{fakeDriver: fakeDriver{s: bareTV{}}, msg: "already off"}, to: &to}}
+	if code := c.off(context.Background()); code != 0 || to != io.Writer(&errOut) {
+		t.Errorf("off: exit %d, prompts to %v", code, to)
+	}
+}
+
+// A blank name with an AppResolver is "no app named", as without one; the resolver isn't asked.
+func TestAppBlankWithResolver(t *testing.T) {
+	var errOut bytes.Buffer
+	var launched []device.App
+	c := &command{beam: &beam{stdout: io.Discard, stderr: &errOut}, kind: "samsung",
+		drv: fakeDriver{s: resolverTV{launched: &launched, err: errors.New("asked")}}}
+	if code := c.app(context.Background(), []string{" ", ""}); code != 1 || errOut.String() != "samsungtv: no app named; see: samsungtv apps\n" {
+		t.Errorf("blank app: exit %d, %q", code, errOut.String())
 	}
 }

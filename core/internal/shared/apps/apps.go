@@ -29,7 +29,8 @@ type App struct {
 // Names are the app's label, then its other names.
 func (a *App) Names() []string { return append([]string{a.Label}, a.Aliases...) }
 
-// IDs are the app's IDs on a kind of TV (lg, samsung, androidtv), nil when it has none.
+// IDs are the app's IDs on a kind of TV, nil when it has none: samsung's, androidtv's,
+// and for any other kind LG's (as tvapps.known does).
 func (a *App) IDs(kind string) []string {
 	switch kind {
 	case "samsung":
@@ -39,10 +40,8 @@ func (a *App) IDs(kind string) []string {
 			return nil
 		}
 		return []string{a.AndroidTV}
-	case "lg":
-		return a.LG
 	}
-	return nil
+	return a.LG
 }
 
 // Catalog is every app Beam knows, in tvapps.py's order. Samsung IDs: the community list
@@ -79,19 +78,24 @@ var Catalog = []App{
 	{Label: "Internet", Aliases: []string{"Browser", "Internet (browser)"}, Samsung: []string{"org.tizen.browser"}},
 }
 
-// Norm is what's compared when matching names (tvapps.norm): letters (any script, any
-// case) and digits, case-folded, and +. Case folding is Python's str.casefold for the
-// letters names use (ß and ẞ fold to ss, final sigma to sigma).
+// Norm is what's compared when matching names (tvapps.norm): the text case-folded as
+// Python's str.casefold does it (casefold.go: ß to ss, ﬁ to fi, ı kept), then only its
+// letters and digits (any script), and +.
 func Norm(text string) string {
 	var b strings.Builder
-	for _, r := range text {
-		switch {
-		case r == '+':
+	keep := func(r rune) {
+		if r == '+' || unicode.IsLetter(r) || unicode.IsNumber(r) {
 			b.WriteRune(r)
-		case r == 'ß' || r == 'ẞ':
-			b.WriteString("ss")
-		case unicode.IsLetter(r) || unicode.IsNumber(r):
-			b.WriteRune(unicode.ToLower(unicode.ToUpper(r)))
+		}
+	}
+	for _, r := range text {
+		f, ok := casefold[r]
+		if !ok {
+			keep(r)
+			continue
+		}
+		for _, r := range f {
+			keep(r)
 		}
 	}
 	return b.String()
@@ -129,8 +133,8 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// Known are the apps with an ID on a kind of TV, in the catalog's order (tvapps.known,
-// whose dict keeps that order).
+// Known are the apps with an ID on a kind of TV (any kind but samsung and androidtv
+// being LG), in the catalog's order (tvapps.known, whose dict keeps that order).
 func Known(kind string) []*App {
 	var out []*App
 	for i := range Catalog {

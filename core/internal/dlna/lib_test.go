@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -187,5 +188,39 @@ func TestLibraryNoAnswer(t *testing.T) {
 	defer os.Setenv("DLNA_PORT", "0")
 	if err := SetMute(context.Background(), host, true); err == nil || err.Error() != "DLNA_PORT isn't a number: 'x'" {
 		t.Errorf("a bad DLNA_PORT: %v", err)
+	}
+}
+
+// A context's end is errors.Is through soap and fetch, whatever the phase; the words are
+// urllib's as before.
+func TestContextEndUnwraps(t *testing.T) {
+	hold := make(chan struct{})
+	tv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/body" { // the headers, then a body that never ends
+			w.Header().Set("Content-Length", "100")
+			w.WriteHeader(200)
+			io.WriteString(w, "<partial")
+			w.(http.Flusher).Flush()
+		}
+		select {
+		case <-hold:
+		case <-r.Context().Done():
+		}
+	}))
+	defer tv.Close()
+	defer close(hold) // first: the handlers end, so Close needn't wait on them
+	for _, path := range []string{"/", "/body"} {
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		_, err := soap(ctx, tv.URL+path, RC, "GetVolume", nil, 5*time.Second)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) || !strings.HasPrefix(err.Error(), "TV didn't answer GetVolume: ") {
+			t.Errorf("%s: %v (%T)", path, err, errors.Unwrap(err))
+		}
+	}
+}
+
+func TestSeekRefusesNegative(t *testing.T) {
+	if err := Seek(context.Background(), "127.0.0.1", -time.Second); err == nil {
+		t.Error("a negative seek: no error")
 	}
 }

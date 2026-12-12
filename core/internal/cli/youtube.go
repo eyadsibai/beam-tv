@@ -30,8 +30,7 @@ func (c *command) youtube(ctx context.Context, args []string) int {
 		return c.cantDo("play a YouTube video")
 	}
 	if err := p.PlayYouTube(ctx, link, func(msg string) { fmt.Fprintln(c.stdout, msg) }); err != nil {
-		c.say(err)
-		return 1
+		return c.say(err)
 	}
 	return 0
 }
@@ -85,8 +84,7 @@ func (c *command) youtubeSearch(ctx context.Context, args []string) int {
 		return c.usage(err.Error())
 	}
 	if youtube.IsLink(query) { // the TV's YouTube app would search for the words of the link
-		c.say(youtube.ErrLink)
-		return 1
+		return c.say(youtube.ErrLink)
 	}
 	return c.searchOnTV(ctx, query)
 }
@@ -101,26 +99,25 @@ func (c *command) searchOnTV(ctx context.Context, query string) int {
 			if ctx.Err() != nil {
 				return 130
 			}
-			c.say(err)
-			return 1
+			return c.say(err)
 		}
 	}
 	type connected struct {
-		s  device.Session
-		ok bool
+		s    device.Session
+		code int
 	}
 	got := make(chan connected, 1)
 	go func() {
-		s, ok := c.connect(ctx, c.stderr)
-		got <- connected{s, ok}
+		s, code := c.connect(ctx, c.stderr)
+		got <- connected{s, code}
 	}()
 	var s device.Session
 	select {
 	case <-ctx.Done():
 		return 130
 	case r := <-got:
-		if !r.ok {
-			return 1
+		if r.code != 0 {
+			return r.code
 		}
 		s = r.s
 	}

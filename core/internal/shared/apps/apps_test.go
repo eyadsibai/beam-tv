@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"unicode"
 )
 
 // TestMain gives the tests a scratch home: tvapps.py imports tvcommon, which must never
@@ -34,7 +35,8 @@ func TestMain(m *testing.M) {
 func probes() []string {
 	p := []string{"", " ", "netflix", "NETFLIX", "prime  video", "Disney Plus", "disney+", "hbo-max", "Straße",
 		"STRASSE", "ΣΊΣΥΦΟΣ", "İstanbul", "ſ", "Ⅻ", "١٢٣", "Apple TV+", "apple tv", "nope", "com.netflix.ninja",
-		"3201907018807", "11101200001", "org.tizen.browser", "Internet (browser)", "YouTube Music", "youtube"}
+		"3201907018807", "11101200001", "org.tizen.browser", "Internet (browser)", "YouTube Music", "youtube",
+		"ﬁ ﬂ ﬀ ﬃ", "ǰ", "ŉ", "ẖẗẘẙẚ", "ᾳ ᾼ ῳ ῼ ᾀ", "\u0345", "ꭰꮿ", "ı I İ", "ΣΣ ς", "Ǆ ǅ ǆ", "ﬆ", "Ⓐ ⓐ", "𐐀", "Spotify™ ①"}
 	for _, a := range Catalog {
 		p = append(append(append(p, a.Names()...), a.LG...), a.Samsung...)
 		if a.AndroidTV != "" {
@@ -59,7 +61,7 @@ func goDump(probes []string) dump {
 		d.Catalog = append(d.Catalog, map[string]any{"label": a.Label, "aliases": nonNil(a.Aliases), "lg": nonNil(a.LG),
 			"samsung": nonNil(a.Samsung), "androidtv": a.AndroidTV, "icon": a.Icon})
 	}
-	for _, kind := range []string{"lg", "samsung", "androidtv"} {
+	for _, kind := range []string{"lg", "samsung", "androidtv", "roku"} {
 		d.Known[kind] = []string{}
 		for _, a := range Known(kind) {
 			d.Known[kind] = append(d.Known[kind], fmt.Sprint(a.Label, "=", a.IDs(kind)))
@@ -89,7 +91,7 @@ sys.path.insert(0, sys.argv[1])
 import tvapps
 probes = json.loads(sys.argv[2])
 known = {}
-for kind in ("lg", "samsung", "androidtv"):
+for kind in ("lg", "samsung", "androidtv", "roku"):
     known[kind] = []
     for label, ids in tvapps.known(kind).items():
         ids = ids if isinstance(ids, tuple) else (ids,)
@@ -171,5 +173,68 @@ func TestFind(t *testing.T) {
 	}
 	if ids := Find("YouTube").IDs("samsung"); !reflect.DeepEqual(ids, []string{"111299001912"}) {
 		t.Errorf("YouTube's Samsung ID: %v", ids)
+	}
+}
+
+// pyEveryChar is tvapps.norm of every code point Python's Unicode has (surrogates, private
+// use and unassigned ones aside), with its category: [[cp, category, norm], ...].
+const pyEveryChar = `import json, sys, unicodedata
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import tvapps
+out = []
+for cp in range(sys.maxunicode + 1):
+    cat = unicodedata.category(chr(cp))
+    if cat not in ("Cs", "Co", "Cn"):
+        out.append([cp, cat, tvapps.norm(chr(cp))])
+print(json.dumps(out))
+`
+
+// goCategory is r's two-letter general category in Go's Unicode, "" when unassigned there.
+func goCategory(r rune) string {
+	for name, t := range unicode.Categories {
+		if len(name) == 2 && unicode.Is(t, r) {
+			return name
+		}
+	}
+	return ""
+}
+
+// Norm is tvapps.norm for every code point whose category Go's Unicode and Python's agree
+// on (a newer one in either is left out): case folding and what counts as a letter or digit.
+func TestNormEveryCodePoint(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		if os.Getenv("BEAM_CONTRACT_STRICT") != "" {
+			t.Fatal("python3 isn't here to compare with tvapps.py")
+		}
+		t.Skip("python3 isn't here to compare with tvapps.py")
+	}
+	share, _ := filepath.Abs(filepath.Join("..", "..", "..", "..", ".local", "share", "beam"))
+	if _, err := os.Stat(filepath.Join(share, "tvapps.py")); err != nil {
+		t.Skip("tvapps.py isn't beside this source (core/ alone)")
+	}
+	out, err := exec.Command(py, "-I", "-c", pyEveryChar, share).Output()
+	if err != nil {
+		t.Fatalf("tvapps.py: %v", err)
+	}
+	var rows [][3]any
+	if err := json.Unmarshal(out, &rows); err != nil {
+		t.Fatal(err)
+	}
+	compared, bad := 0, 0
+	for _, row := range rows {
+		r := rune(row[0].(float64))
+		if goCategory(r) != row[1].(string) {
+			continue
+		}
+		compared++
+		if got := Norm(string(r)); got != row[2].(string) && bad < 20 {
+			bad++
+			t.Errorf("Norm(%U %q) = %q, tvapps.norm says %q", r, string(r), got, row[2])
+		}
+	}
+	if compared < 100000 {
+		t.Errorf("only %d code points compared", compared)
 	}
 }

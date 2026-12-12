@@ -83,7 +83,7 @@ func runOn(t *testing.T, s device.Session, f func(c *command) int) (code int, st
 func TestTypeWarnsWithoutTheKeyboardAndTypesAnyway(t *testing.T) {
 	tv := &screenTV{}
 	code, out, errOut := runOn(t, tv, func(c *command) int { return c.typeText(context.Background(), []string{"hello", "world"}) })
-	if code != 0 || out != "" || errOut != "lgtv: warning: "+noKeyboard+"\n" {
+	if code != 0 || out != "" || errOut != "lgtv: warning: "+noKeyboard("lgtv")+"\n" {
 		t.Errorf("exit %d, %q, %q", code, out, errOut)
 	}
 	tv.keyboard = true

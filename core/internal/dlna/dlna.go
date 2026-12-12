@@ -297,6 +297,9 @@ func findService(ctx context.Context, host, st string, port int) (string, error)
 	var raw []byte
 	for { // only the TV's reply counts; anything else on the LAN can send to this port
 		conn.SetReadDeadline(deadline)
+		if ctx.Err() != nil { // ended as the deadline was set: AfterFunc's deadline is gone
+			return "", ctx.Err()
+		}
 		n, src, err := conn.ReadFromUDP(buf)
 		if err != nil {
 			var ne net.Error
@@ -327,7 +330,7 @@ func findService(ctx context.Context, host, st string, port int) (string, error)
 	}
 	data, err := fetch(ctx, "GET", loc, nil, nil, 5*time.Second, replyLimit)
 	if err != nil {
-		return "", fmt.Errorf("couldn't read the TV's description at %s (%v)", py.Head(loc, 200), err)
+		return "", fmt.Errorf("couldn't read the TV's description at %s (%w)", py.Head(loc, 200), err)
 	}
 	xml := py.DecodeIgnore(data)
 	for _, svc := range between(xml, "<service>", "</service>", false, true) {
@@ -379,7 +382,7 @@ func soap(ctx context.Context, ctrl, service, action string, args []arg, timeout
 		if errors.As(err, &he) {
 			return "", fmt.Errorf("TV rejected %s: %s", action, py.Head(py.DecodeIgnore(he.body), 300))
 		}
-		return "", fmt.Errorf("TV didn't answer %s: %v", action, err)
+		return "", fmt.Errorf("TV didn't answer %s: %w", action, err)
 	}
 	return py.DecodeIgnore(data), nil
 }
@@ -590,8 +593,12 @@ func State(ctx context.Context, host string) (string, error) {
 	return transportState(ctx, ctrl), nil
 }
 
-// Seek jumps to a point in what the TV plays, in seconds from the start.
+// Seek jumps to a point in what the TV plays, in seconds from the start; a negative one
+// is refused.
 func Seek(ctx context.Context, host string, to time.Duration) error {
+	if to < 0 {
+		return fmt.Errorf("can't seek to %v, before the start", to)
+	}
 	port, err := readPort()
 	if err != nil {
 		return err

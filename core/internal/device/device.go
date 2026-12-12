@@ -49,7 +49,7 @@ type Driver interface {
 }
 
 // Session is a connection to a TV, for one command or many. Every driver has all of it;
-// what a TV can't do returns an Error of kind ErrCantDo.
+// what its kind of TV can't do at all returns device.Unsupported (ErrUnsupported).
 type Session interface {
 	Status(ctx context.Context) (Status, error) // one shape for every TV
 	Power(ctx context.Context, on bool) error
@@ -177,9 +177,10 @@ type Recaller interface {
 
 // AppResolver is a Session that finds the app the user's words name its own way (Samsung:
 // the TV's list, then the known apps' IDs the TV says it has, then the words as an ID),
-// rather than beam's match on the Apps list. words are as given, at least one. Its errors
-// are said as they are; an app it can't find is an Error of kind ErrCantDo or ErrRefused
-// with the sentence to say.
+// rather than beam's match on the Apps list. words are as given, at least one of them not
+// blank (beam says "no app named" itself). Its errors are said in the kind's voice, exit 1:
+// an app it can't find is an Error of kind ErrRefused (or ErrCantDo) whose Msg is the
+// sentence to say.
 type AppResolver interface {
 	Resolve(ctx context.Context, words []string) (App, error)
 }

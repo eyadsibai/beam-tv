@@ -15,9 +15,9 @@ import (
 
 // media is beam play, pause, stop, ff or rew: the TV's media controls.
 func (c *command) media(ctx context.Context, action string) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	defer s.Close()
 	m, ok := s.(device.MediaKeys)
@@ -37,8 +37,7 @@ func (c *command) pair(ctx context.Context) int {
 	}
 	s, err := c.drv.Connect(ctx, device.PairAgain)
 	if err != nil {
-		c.say(err)
-		return 1
+		return c.say(err)
 	}
 	s.Close()
 	fmt.Fprintln(c.stdout, "paired.")
@@ -67,8 +66,7 @@ func (c *command) devmode(ctx context.Context, args []string) int {
 			}
 			drv, err := device.Open(cfg)
 			if err != nil {
-				c.say(err)
-				code = 1
+				code = max(code, c.say(err))
 				continue
 			}
 			if c.devmodeOn(ctx, drv, args) != 0 {
@@ -88,8 +86,7 @@ func (c *command) devmodeOn(ctx context.Context, drv device.Driver, args []strin
 		return c.cantDo("renew a developer mode")
 	}
 	if err := d.DevMode(ctx, args, c.stdout); err != nil {
-		c.say(err)
-		return 1
+		return c.say(err)
 	}
 	return 0
 }

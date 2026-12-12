@@ -27,11 +27,9 @@ func (c *command) usage(msg string) int {
 // "<name> failed: ...", anything else (a lost connection) in its own words.
 func (c *command) gone(name string, err error) int {
 	if errors.Is(err, device.ErrRefused) || errors.Is(err, device.ErrNoAnswer) {
-		c.failed(name, err)
-	} else {
-		c.say(err)
+		return c.failed(name, err)
 	}
-	return 1
+	return c.say(err)
 }
 
 // ljust is f"{s:<n}": s padded with spaces to n characters.
@@ -90,9 +88,9 @@ func allApps(args []string) bool {
 // appsAll is beam apps --all: every app on the TV, as beam app with no name lists them,
 // or with --json as [{"id", "title"}], as jq prints it.
 func (c *command) appsAll(ctx context.Context, asJSON bool) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	defer s.Close()
 	if !asJSON {
@@ -175,9 +173,9 @@ func appParams(args []string) (rest []string, params device.Params, ok bool) {
 
 // app is beam app <name|id> [--params JSON]: open an app (with no name, list them).
 func (c *command) app(ctx context.Context, args []string) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	defer s.Close()
 	if len(args) == 0 {
@@ -192,6 +190,9 @@ func (c *command) app(ctx context.Context, args []string) int {
 	}
 	var a device.App
 	if r, ok := s.(device.AppResolver); ok { // the driver's own way of finding it
+		if py.Strip(strings.Join(args, " ")) == "" { // as findApp says it
+			return c.usage("no app named; see: " + c.voice().tool + " apps")
+		}
 		var err error
 		if a, err = r.Resolve(ctx, args); err != nil {
 			return c.gone("app", err)
@@ -224,9 +225,9 @@ func onScreen(ctx context.Context, s device.Session) (string, error) {
 // closeApp is beam close [--home] <name|id>: close an app, and when it was on screen, go
 // back to what was on before beam opened it (--home: stay on the Home screen).
 func (c *command) closeApp(ctx context.Context, args []string) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	defer s.Close()
 	home := false
@@ -300,9 +301,9 @@ func (c *command) closeApp(ctx context.Context, args []string) int {
 
 // input is beam input [<n|name>]: list the inputs, or switch to one (a number is HDMI n).
 func (c *command) input(ctx context.Context, args []string) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	defer s.Close()
 	inputs, err := s.Inputs(ctx)
@@ -338,9 +339,9 @@ func (c *command) input(ctx context.Context, args []string) int {
 
 // key is beam key <name>...: press remote keys, a moment apart.
 func (c *command) key(ctx context.Context, args []string) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	defer s.Close()
 	if len(args) == 0 {
@@ -357,9 +358,9 @@ func (c *command) key(ctx context.Context, args []string) int {
 
 // notify is beam notify <message>: show a message on the TV.
 func (c *command) notify(ctx context.Context, args []string) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	defer s.Close()
 	if len(args) == 0 {
