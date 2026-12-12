@@ -195,6 +195,9 @@ func (c *command) app(ctx context.Context, args []string) int {
 	if len(args) == 0 { // an empty name would match the first app installed
 		return c.usage(c.voice().usage("app"))
 	}
+	if _, no := s.(device.NoLaunchParams); no && params != nil { // said before anything asks the TV
+		return c.say(device.Unsupported("open an app with --params"))
+	}
 	var a device.App
 	if r, ok := s.(device.AppResolver); ok { // the driver's own way of finding it
 		if py.Strip(strings.Join(args, " ")) == "" { // as findApp says it

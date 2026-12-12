@@ -97,3 +97,15 @@ func TestDialTLSTakesItsConfig(t *testing.T) {
 		t.Errorf("the default settings: %v (want the handshake to pass TLS and fail at HTTP)", err)
 	}
 }
+
+// A URL that doesn't parse is ErrBadURL, never url.Parse's error, which quotes the URL and
+// with it any token in its query or path.
+func TestBadURLNeverQuotesIt(t *testing.T) {
+	for _, u := range []string{"wss://[fe80::1%lo]:8002/x?token=31415926", "wss://a b:8002/x?token=31415926",
+		"wss://a%zz:8002/x?token=31415926", "wss://127.0.0.1:3001/resources/31415926/%zz"} {
+		_, err := Dial(context.Background(), u)
+		if !errors.Is(err, ErrBadURL) || strings.Contains(err.Error(), "31415926") {
+			t.Errorf("%s: %v", u, err)
+		}
+	}
+}

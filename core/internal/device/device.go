@@ -188,6 +188,10 @@ type AppResolver interface {
 	Resolve(ctx context.Context, words []string) (App, error)
 }
 
+// NoLaunchParams is a TV that can't open an app with parameters (Samsung): beam app
+// --params says so before it looks the app up, so nothing reaches the TV.
+type NoLaunchParams interface{ NoLaunchParams() }
+
 // FallbackApps is a Session whose TV may not list its apps (Apps is ErrUnsupported then)
 // but whose kind has apps Beam knows the IDs of (shared/apps): beam app with no name lists
 // those instead, as samsungtv did. beam apps --all still says the TV can't list its apps,

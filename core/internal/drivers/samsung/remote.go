@@ -30,9 +30,13 @@ var (
 	// dialWait is how long the connection itself may take.
 	dialWait = 10 * time.Second
 	// connectWait is how long the TV may take to say the connection's in, with a token it
-	// knows; pairWait without one, while the person walks to the TV to allow it.
+	// knows; pairWait without one, while the person at the TV allows it. Both are
+	// samsungtvws's 10 s (a longer first pairing is for after the port, #98).
 	connectWait = 10 * time.Second
-	pairWait    = 30 * time.Second
+	pairWait    = 10 * time.Second
+	// closeWait is how long a goodbye waits for the TV's close: websocket-client waited up
+	// to 3 s; a TV answers at once or not at all.
+	closeWait = time.Second
 	// appListWait is how long the TV may take to send its app list, among its other events.
 	appListWait = 3 * time.Second
 )
@@ -137,7 +141,7 @@ func (c *channel) close() {
 	c.conn.SendClose()
 	select {
 	case <-c.done:
-	case <-time.After(time.Second):
+	case <-time.After(closeWait):
 	}
 	c.conn.Abort()
 }
@@ -167,10 +171,12 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 	if token != "" {
 		q.Set("token", token)
 	}
-	u := "wss://" + net.JoinHostPort(h, s.d.tlsPort) + "/api/v2/channels/samsung.remote.control?" + q.Encode()
-	beamlog.LogSafe("beam-core", "DEBUG", "samsung: connecting to "+h, "")
+	// built, not parsed: the token is never in an error url.Parse would make of it
+	u := &url.URL{Scheme: "wss", Host: net.JoinHostPort(h, s.d.tlsPort),
+		Path: "/api/v2/channels/samsung.remote.control", RawQuery: q.Encode()}
+	beamlog.LogSafe("beam-core", "DEBUG", "samsung: connecting", h)
 	dctx, cancel := context.WithTimeout(ctx, dialWait)
-	conn, err := ws.DialTLS(dctx, u, tlsConfig(h))
+	conn, err := ws.DialURL(dctx, u, tlsConfig(h))
 	cancel()
 	if err != nil {
 		return nil, dialErr(err)
@@ -193,7 +199,10 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 // error ("[Errno 111] Connection refused"), "timed out", or the handshake's status.
 func dialErr(err error) error {
 	var he ws.HandshakeError
+	var ue *url.Error
 	switch {
+	case errors.Is(err, ws.ErrBadURL) || errors.As(err, &ue): // never the URL, which holds the token
+		return &remoteErr{device.ErrCantDo, "the TV's address isn't one Beam can connect to"}
 	case errors.As(err, &he):
 		return &remoteErr{device.ErrUnreachable, "Handshake status " + he.Status()}
 	case errors.Is(err, context.DeadlineExceeded) || ws.IsTimeout(err):

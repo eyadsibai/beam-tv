@@ -2,12 +2,14 @@ package samsung
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +18,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws/wstest"
 )
@@ -40,6 +43,7 @@ type fakeTV struct {
 	probes   []string
 	launches []string
 	asks     int
+	opens    int // remote WebSocket connections asked for
 	ws       *wstest.Server
 	infoSrv  *httptest.Server
 	tlsSrv   *httptest.Server
@@ -56,6 +60,7 @@ func newFakeTV(t *testing.T) *fakeTV {
 	mux.Handle("/api/v2/channels/samsung.remote.control", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tv.mu.Lock()
 		on := tv.power == "on"
+		tv.opens++
 		tv.mu.Unlock()
 		if !on {
 			http.Error(w, "standby", http.StatusServiceUnavailable)
@@ -563,5 +568,125 @@ func TestInputs(t *testing.T) {
 	s.Close()
 	if keys, _, _, _, _ := tv.state(); strings.Join(keys, " ") != "KEY_SOURCE KEY_HDMI3" {
 		t.Errorf("keys %v", keys)
+	}
+}
+
+// opened is how many remote WebSocket connections were asked for.
+func (tv *fakeTV) opened() int {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	return tv.opens
+}
+
+// Status, the volume, mute, on and off (of a TV that's off) use REST and DLNA only: they
+// never open the remote WebSocket, so they never make the pairing prompt appear.
+func TestOnlyKeysAndAppsOpenTheRemote(t *testing.T) {
+	fresh(t, living)
+	tv := newFakeTV(t)
+	ctx := context.Background()
+	d := tv.driver()
+	d.setVolume = func(ctx context.Context, host string, level int) error { return nil }
+	d.setMute = func(ctx context.Context, host string, on bool) error { return nil }
+	s := connect(t, d)
+	if _, err := s.Status(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Volume(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetVolume(ctx, device.VolumeChange{To: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Mute(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Power(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	tv.set(func() { tv.power = "standby" })
+	if err := s.Power(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Status(ctx); !errors.Is(err, device.ErrOff) {
+		t.Fatal(err)
+	}
+	if n := tv.opened(); n != 0 {
+		t.Errorf("opened the remote %d times", n)
+	}
+	tv.set(func() { tv.power = "on" })
+	if err := s.Key(ctx, "up"); err != nil || tv.opened() != 1 {
+		t.Errorf("a key: %v, opened %d", err, tv.opened())
+	}
+}
+
+// The TV's TLS is Python's: 1.2 at least, and Go's forward-secret suites, not the RSA key
+// exchange ws.TLSConfig adds for old LG TVs.
+func TestTLSIsTwelveAtLeast(t *testing.T) {
+	for _, h := range []string{"127.0.0.1", "tv.local"} {
+		cfg := tlsConfig(h)
+		if cfg.MinVersion < tls.VersionTLS12 || cfg.CipherSuites != nil || !cfg.InsecureSkipVerify {
+			t.Errorf("%s: min %x, suites %v", h, cfg.MinVersion, cfg.CipherSuites)
+		}
+	}
+	if tlsConfig("tv.local").ServerName != "tv.local" || tlsConfig("127.0.0.1").ServerName != "" {
+		t.Error("server name")
+	}
+}
+
+// A TV that says nothing gets samsungtvws's 10 s, with a token or without (a pairing):
+// pairWait applies without one, connectWait with one.
+func TestConnectWaits(t *testing.T) {
+	if connectWait != 10*time.Second || pairWait != 10*time.Second {
+		t.Fatalf("waits %v %v, want samsungtvws's 10 s", connectWait, pairWait)
+	}
+	fresh(t, living)
+	tv := newFakeTV(t)
+	tv.ws.Deaf = true
+	oc, op := connectWait, pairWait
+	connectWait, pairWait = 100*time.Millisecond, 900*time.Millisecond
+	defer func() { connectWait, pairWait = oc, op }()
+	took := func() time.Duration {
+		start := time.Now()
+		if err := connect(t, tv.driver()).Key(context.Background(), "up"); !errors.Is(err, device.ErrNoAnswer) {
+			t.Fatalf("silent: %v", err)
+		}
+		return time.Since(start)
+	}
+	if d := took(); d < 800*time.Millisecond {
+		t.Errorf("without a token it waited %v, want pairWait", d)
+	}
+	config.WritePrivate(filepath.Join(config.KeysDir(), "living.samsung-token"), []byte("27182818"))
+	if d := took(); d > 600*time.Millisecond {
+		t.Errorf("with a token it waited %v, want connectWait", d)
+	}
+}
+
+// An address url.Parse would refuse never puts the token (or the URL) in the error, or
+// the log.
+func TestOddAddressesNeverSayTheToken(t *testing.T) {
+	fresh(t, living)
+	t.Setenv("BEAM_DEBUG", "1")
+	log := beamlog.Path()
+	for _, h := range []string{"fe80::1%lo", "a b", "a%zz", "1.2.3.4%"} {
+		d := New(device.Config{Name: "living", Kind: "samsung", Host: h}).(*Driver)
+		d.infoPort, d.tlsPort = "1", "1"
+		config.WritePrivate(filepath.Join(config.KeysDir(), "living.samsung-token"), []byte("27182818"))
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err := connect(t, d).Key(ctx, "HOME")
+		cancel()
+		logged, _ := os.ReadFile(log)
+		if err == nil || strings.Contains(err.Error(), "27182818") || strings.Contains(err.Error(), "token=") ||
+			strings.Contains(string(logged), "27182818") {
+			t.Errorf("%q: %v\nlog: %s", h, err, logged)
+		}
+		// the address is in the redacted part of the line
+		if !strings.Contains(string(logged), "samsung: connecting: "+h) {
+			t.Errorf("%q: not logged as it should be:\n%s", h, logged)
+		}
+	}
+	// an error url's package made, which quotes the URL, never comes through either
+	ue := &url.Error{Op: "parse", URL: "wss://h:8002/x?token=27182818", Err: errors.New("invalid")}
+	if err := dialErr(fmt.Errorf("dial: %w", ue)); strings.Contains(err.Error(), "27182818") || !errors.Is(err, device.ErrCantDo) {
+		t.Errorf("url.Error: %v", err)
 	}
 }

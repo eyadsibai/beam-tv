@@ -53,6 +53,7 @@ The optional features are separate interfaces. Implement one only when the TV ca
   - `Knocker`, `DevModer`, `YouTubePlayer`, `AwaitOner`.
 - **On the Session:**
   - `FallbackApps`: the apps Beam knows IDs for on a TV that won't list its own (`Apps` is `ErrUnsupported`): `beam app` with no name lists those (Samsung). `beam apps --all` still says the TV can't list its apps.
+  - `NoLaunchParams`: a TV that can't open an app with parameters: `beam app <name> --params` says so before the app is looked up, so nothing reaches the TV (Samsung).
   - `InputMenu`: a TV that can't list its inputs but has its own menu of them (Samsung's source menu): `beam input` with no argument opens it. On a TV that can't list its inputs, `beam input <n>` asks `SetInput` for an `Input` whose ID is `HDMI_<n>`.
   - `AppResolver`: find the app the user named your own way (`Resolve(ctx, words)`). For example: the TV's list, then the IDs in `shared/apps` the TV says it has, then the words as an ID. `beam` says "no app named" for blank words before asking it. An app it can't find is an `ErrRefused` whose message is the sentence to say. Without it, `beam app` matches on `Apps()`.
   - `AppLabeler`, `Recaller`, `Remoter`, `Piper`, `Notifier`, `Opener`, `Typer`, `Keyboarder`, `GridTyper`, `MediaKeys`, `Screenshotter`, `Pointer`, `Events`, `Seeker`, `YouTubeSearcher`.

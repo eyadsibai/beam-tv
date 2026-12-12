@@ -321,8 +321,8 @@ class BeamTestCase(unittest.TestCase):
         if GO and not cls.hands_back and not SAMSUNG_DRIVER:
             raise unittest.SkipTest("beam-core has no samsung driver yet: it hands Samsung TVs back to the bash "
                                     "beam (Go core phase 3, #98; the HandedBack tests check that)")
-        if GO and cls.hands_back and SAMSUNG_DRIVER:
-            raise unittest.SkipTest("beam-core has a samsung driver: nothing is handed back")
+        if GO and cls.hands_back and SAMSUNG_REST:
+            raise unittest.SkipTest("beam-core's samsung driver does every command: nothing is handed back")
         python_samsungtv()
         if not shutil.which("jq"):
             skip_or_fail("beam needs jq")
@@ -367,14 +367,16 @@ class BeamTestCase(unittest.TestCase):
 
     def ok(self, *args, out=b"", err=b"", **kw):
         """beam <args> exits 0 and prints exactly out and err (either may be a pattern)."""
-        self.home.runs_log.unlink(missing_ok=True)   # what this run ran, for check
+        # check looks at what this run ran, and only this run: a test's earlier commands (beam
+        # tv pair, still the Python one) aren't this command's
+        self.home.runs_log.unlink(missing_ok=True)
         p = self.beam(*args, **kw)
         self.check(p, 0, out, err, args)
         return p
 
     def fails(self, *args, err, out=b"", code=1, **kw):
         """beam <args> exits code (1), prints out (nothing by default) and says exactly err."""
-        self.home.runs_log.unlink(missing_ok=True)
+        self.home.runs_log.unlink(missing_ok=True)   # this run's alone, as in ok
         p = self.beam(*args, **kw)
         self.check(p, code, out, err, args)
         return p

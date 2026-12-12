@@ -71,12 +71,22 @@ func TLSConfig(host string) *tls.Config {
 // Dial opens a WebSocket at rawURL (ws:// or wss://), all within ctx.
 func Dial(ctx context.Context, rawURL string) (*Conn, error) { return DialTLS(ctx, rawURL, nil) }
 
+// ErrBadURL is a URL that doesn't parse. The URL itself is never in the error: it may hold
+// a token (Samsung's ?token=, a TV's socket path).
+var ErrBadURL = errors.New("not a URL a WebSocket can open")
+
 // DialTLS is Dial with wss's TLS settings: cfg, or TLSConfig's when it's nil.
 func DialTLS(ctx context.Context, rawURL string, cfg *tls.Config) (*Conn, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
-		return nil, err
+		return nil, ErrBadURL // never url.Parse's error, which quotes the whole URL
 	}
+	return DialURL(ctx, u, cfg)
+}
+
+// DialURL is DialTLS with the URL already built, so it isn't parsed again (and a host
+// url.Parse would refuse, an IPv6 zone, still dials).
+func DialURL(ctx context.Context, u *url.URL, cfg *tls.Config) (*Conn, error) {
 	host, port := u.Hostname(), u.Port()
 	if port == "" {
 		port = map[string]string{"ws": "80", "wss": "443"}[u.Scheme]

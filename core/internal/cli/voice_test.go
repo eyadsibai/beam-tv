@@ -360,3 +360,43 @@ type noInputsTV struct{ bareTV }
 func (noInputsTV) Inputs(ctx context.Context) ([]device.Input, error) {
 	return nil, device.Unsupported("list its inputs")
 }
+
+// A Samsung TV whose REST answers and whose DLNA doesn't: its name and power, no volume
+// line, and dlna's error on stderr.
+func TestSamsungStatusWithoutDLNA(t *testing.T) {
+	var did []string
+	st := device.Status{Name: "TV Q60", Power: "on", Answered: device.Answered{Power: true}}
+	c, out, errOut := samsungOn(samsungTV{did: &did, status: st,
+		err: &device.ToolError{Tool: "dlna", Err: errors.New("no answer")}})
+	if _, ok := c.tvStatus(context.Background(), out, errOut); ok || out.String() != "tv:      TV Q60\npower:   on\n" ||
+		errOut.String() != "dlna: no answer\n" {
+		t.Errorf("status: %v %q %q", ok, out.String(), errOut.String())
+	}
+}
+
+// app --params on a TV that takes none is refused before the app is looked up.
+type noParamsTV struct {
+	samsungTV
+}
+
+func (noParamsTV) NoLaunchParams() {}
+func (s noParamsTV) Resolve(ctx context.Context, words []string) (device.App, error) {
+	*s.did = append(*s.did, "resolve")
+	return device.App{ID: "x", Name: "X"}, nil
+}
+func (s noParamsTV) Launch(ctx context.Context, a device.App, p device.Params) error {
+	*s.did = append(*s.did, "launch")
+	return nil
+}
+
+func TestAppParamsRefusedFirst(t *testing.T) {
+	var did []string
+	c, out, errOut := samsungOn(noParamsTV{samsungTV{did: &did}})
+	if code := c.app(context.Background(), []string{"netflix", "--params", `{"a": 1}`}); code != 2 || out.Len() != 0 ||
+		errOut.String() != "beam: the den (fake) can't open an app with --params\n" || len(did) != 0 {
+		t.Errorf("exit %d, %q %q, did %v", code, out.String(), errOut.String(), did)
+	}
+	if code := c.app(context.Background(), []string{"netflix"}); code != 0 || strings.Join(did, ",") != "resolve,launch" {
+		t.Errorf("without: exit %d, did %v", code, did)
+	}
+}

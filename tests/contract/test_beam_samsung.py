@@ -88,6 +88,17 @@ class Status(BeamTestCase):
         self.sim.set(power="standby")
         self.ok("status", out=STANDBY)
 
+    def test_params_are_refused_before_anything_asks_the_tv(self):
+        # A divergence (docs/go-redesign.md): samsungtv took --params and its JSON as part of
+        # the app's name. The Go beam says Samsung can't, before it looks the app up: no REST
+        # probe, no remote connection, no pairing prompt
+        if not GO:
+            self.skipTest("samsungtv took --params as part of the app's name; Go's refusal is the divergence")
+        self.fails("app", "netflix", "--params", '{"a": 1}', code=2,
+                   err=b"beam: the living (samsung) can't open an app with --params\n")
+        st = self.sim.state()
+        self.assertEqual((st["app_probes"], st["clients"], st["prompts"], st["launches"]), ([], [], 0, []))
+
     def test_the_tv_off(self):
         self.home.tv(NOWHERE)
         self.ok("status", err=not_reachable(NOWHERE))
@@ -722,8 +733,9 @@ class Log(BeamTestCase):
 
 
 class HandedBack(BeamTestCase):
-    """Until beam-core has a samsung driver, it hands each Samsung command back to the bash
-    beam, which runs samsungtv: the same as without beam-core."""
+    """What beam-core's samsung driver doesn't do yet (in_go false: until part 4 of #98,
+    everything but GO_COMMANDS) it hands back to the bash beam, which runs samsungtv: the
+    same as without beam-core."""
 
     hands_back = True
 
@@ -733,12 +745,16 @@ class HandedBack(BeamTestCase):
                      ("app", "netflix"), ("apps", "--all"), ("notify", "hi"), ("pipe",), ("close", "x"),
                      ("living", "vol")):
             with self.subTest(args=args):
+                if sam.in_go(args):
+                    continue   # Go's: the other classes test it
                 self.sim.reset()
                 self.same_both_ways(*args)   # (which checks beam-core handed it to samsungtv)
 
     def test_off(self):
         if not GO:
             self.skipTest("compares the Go beam with the bash beam (BEAM_IMPL=go)")
+        if sam.in_go(("off",)):
+            self.skipTest("beam off is Go's: Power tests it")
         runs = []
         for impl in (None, "python"):
             self.sim.reset()

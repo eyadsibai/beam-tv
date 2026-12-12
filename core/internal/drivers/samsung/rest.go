@@ -17,6 +17,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
 )
 
@@ -29,11 +30,15 @@ const restWait = 10 * time.Second
 // maxBody is the most of a REST answer read: far more than a TV sends.
 const maxBody = 4 << 20
 
-// tlsConfig is the TV's TLS: no certificate check (it's self-signed), the RSA suites older
-// TVs need (ws.TLSConfig), and TLS 1.0 and 1.1 too, which 2016-2018 models may still speak.
+// tlsConfig is the TV's TLS: no certificate check (it's self-signed), and otherwise Go's
+// defaults: TLS 1.2 at least, forward-secret suites only, as Python's ssl took for
+// samsungtvws and urllib, so every Samsung that worked before does. (Not ws.TLSConfig: the
+// RSA key exchange it adds is for old LG TVs.)
 func tlsConfig(host string) *tls.Config {
-	cfg := ws.TLSConfig(host)
-	cfg.MinVersion = tls.VersionTLS10 //nolint:gosec // the TV decides; it's on the local network
+	cfg := &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12} //nolint:gosec // TVs' certificates are self-signed
+	if net.ParseIP(host) == nil {
+		cfg.ServerName = host
+	}
 	return cfg
 }
 
@@ -179,14 +184,8 @@ func (d *Driver) tokenFile() (string, error) {
 	return main, nil
 }
 
-// mainToken is the TV's own token file.
-func (d *Driver) mainToken() string {
-	name := d.name
-	if name == "" {
-		name = "samsung"
-	}
-	return filepath.Join(config.KeysDir(), name+".samsung-token")
-}
+// mainToken is the TV's own token file (keys/<tv>.samsung-token).
+func (d *Driver) mainToken() string { return pair.Path("samsung", d.name, "token") }
 
 // addrSlug is an address as part of a file name: anything but letters, digits, dots and
 // dashes made _, no dots at the ends.
