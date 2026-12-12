@@ -15,10 +15,14 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
 // Max is the size past which the log moves to beam.log.1 (one kept) and starts again. A var
@@ -54,13 +58,17 @@ var (
 	quotedRe    = regexp.MustCompile(`(^|[^A-Za-z0-9])('[^']*'|"[^"]*"|“[^”]*”|‘[^’]*’|«[^»]*»)`)
 	linkRe      = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*(?:://|%3[Aa]%2[Ff]%2[Ff])[^ ]+`)
 	videoIDRe   = regexp.MustCompile(`([?&])[vV]=[A-Za-z0-9_-]{6,}`)
-	pathExtRe   = regexp.MustCompile(`(?i)(?:~/|/|[^ '"/]+/)[^'"]*\.(?:` + exts + `)`)
-	fileExtRe   = regexp.MustCompile(`(?i)[^ '"/():,]+\.(?:` + exts + `)`)
-	pathRe      = regexp.MustCompile(`[^ '"/]*/[^ '"]+|[^ '"/]+/`)
-	macRe       = regexp.MustCompile(`[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}`)
-	keyRe       = regexp.MustCompile(`[A-Za-z0-9_-]{20,}`)
-	hexRe       = regexp.MustCompile(`[0-9A-Fa-f]{12,}`)
-	digitsRe    = regexp.MustCompile(`^[0-9]+$`)
+	tokenRe     = regexp.MustCompile(`(?i)(token(?:=|%3d))[^ &]+`)
+	// a token's value after "token:", when it looks like one (6+ of [A-Za-z0-9_-] with a
+	// digit): RE2 has no look-ahead, so tokenField checks that
+	tokenFieldRe = regexp.MustCompile(`(?i)(token["']?:[ \t]*)([A-Za-z0-9_-]+)`)
+	pathExtRe    = regexp.MustCompile(`(?i)(?:~/|/|[^ '"/]+/)[^'"]*\.(?:` + exts + `)`)
+	fileExtRe    = regexp.MustCompile(`(?i)[^ '"/():,]+\.(?:` + exts + `)`)
+	pathRe       = regexp.MustCompile(`[^ '"/]*/[^ '"]+|[^ '"/]+/`)
+	macRe        = regexp.MustCompile(`[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}`)
+	keyRe        = regexp.MustCompile(`[A-Za-z0-9_-]{20,}`)
+	hexRe        = regexp.MustCompile(`[0-9A-Fa-f]{12,}`)
+	digitsRe     = regexp.MustCompile(`^[0-9]+$`)
 )
 
 // Redact is free text (an error, a tool's stderr) for the log: no file, path, link, quoted
@@ -70,6 +78,9 @@ func Redact(s string) string {
 		s = string(r[:inputMax])
 	}
 	s = controlRe.ReplaceAllString(s, " ")
+	s = tokenRe.ReplaceAllString(s, "${1}…")
+	s = tokenFieldRe.ReplaceAllStringFunc(s, tokenField)
+	s = withoutSecrets(s)
 	// After each word that names a file, the text up to ": " (or the end) is "…"
 	var tails strings.Builder
 	for {
@@ -128,6 +139,126 @@ func Redact(s string) string {
 		return "a key"
 	})
 	return cut(strings.Trim(s, " "))
+}
+
+const secretMin = 6       // characters a stored secret needs to be looked for
+const secretFileMax = 512 // bytes: bigger files in keys/ (a certificate, a private key) aren't looked at
+
+type seenSecret struct {
+	mtime int64
+	size  int64
+	value string
+}
+
+var (
+	secretsMu   sync.Mutex
+	secretsSeen = map[string]seenSecret{} // each file read again only when it changes
+)
+
+// readSecret is a key file's text: opened without blocking (a FIFO put there mustn't hang
+// the log), checked to be a regular file still, up to secretFileMax bytes, trimmed.
+func readSecret(path string) string {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+		return ""
+	}
+	b, _ := io.ReadAll(io.LimitReader(f, secretFileMax))
+	return strings.TrimSpace(string(b))
+}
+
+// storedSecrets is the pairing keys and tokens Beam keeps (config.KeysDir: a Samsung TV's
+// token, an LG TV's client key, a token file being paired into; a link to a file elsewhere,
+// as sops-nix and agenix make, is followed), longest first, as tvcommon._stored_secrets.
+// Library tokens (keys/library, JSON) aren't looked at: library.py scrubs them, and rule 1b.
+func storedSecrets() []string {
+	secretsMu.Lock()
+	defer secretsMu.Unlock()
+	dir := config.KeysDir()
+	entries, _ := os.ReadDir(dir)
+	found := map[string]seenSecret{}
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".pem") {
+			continue
+		}
+		path := filepath.Join(dir, e.Name())
+		info, err := os.Stat(path) // the link's target, when it is one
+		if err != nil || !info.Mode().IsRegular() || info.Size() > secretFileMax {
+			continue
+		}
+		seen, ok := secretsSeen[path]
+		if !ok || seen.mtime != info.ModTime().UnixNano() || seen.size != info.Size() {
+			seen = seenSecret{info.ModTime().UnixNano(), info.Size(), readSecret(path)}
+		}
+		found[path] = seen
+	}
+	secretsSeen = found
+	var out []string
+	have := map[string]bool{}
+	for _, s := range found {
+		if len([]rune(s.value)) >= secretMin && !strings.Contains(s.value, " ") && !have[s.value] {
+			have[s.value] = true
+			out = append(out, s.value)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return len(out[i]) > len(out[j]) })
+	return out
+}
+
+var escapeBeforeRe = regexp.MustCompile(`(?:%[0-9A-Fa-f]{2}|\\[A-Za-z]|\\x[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}|\\U[0-9A-Fa-f]{8})$`)
+
+const escapeMax = 10 // bytes of the longest escape, \U0001f600
+
+// standsAlone is whether secret at s[i:] isn't part of a longer word (rule 1c's boundary): no
+// digit next to an all-digit secret, no letter or digit next to another; the end of an escape
+// just before it (%XX, \n, \x00, \u0012, \U0001f600) doesn't count.
+func standsAlone(s string, i int, secret string) bool {
+	digits := strings.Trim(secret, "0123456789") == ""
+	near := func(b byte) bool {
+		if digits {
+			return b >= '0' && b <= '9'
+		}
+		return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9'
+	}
+	end := i + len(secret)
+	if end < len(s) && near(s[end]) {
+		return false
+	}
+	return i == 0 || !near(s[i-1]) || escapeBeforeRe.MatchString(s[max(0, i-escapeMax):i])
+}
+
+// withoutSecrets is rule 1c: each stored secret in s that stands alone is "a key".
+func withoutSecrets(s string) string {
+	for _, secret := range storedSecrets() {
+		var out strings.Builder
+		for {
+			i := strings.Index(s, secret)
+			if i < 0 {
+				break
+			}
+			if !standsAlone(s, i, secret) {
+				out.WriteString(s[:i+1])
+				s = s[i+1:]
+				continue
+			}
+			out.WriteString(s[:i] + "a key")
+			s = s[i+len(secret):]
+		}
+		s = out.String() + s
+	}
+	return s
+}
+
+// tokenField is rule 1b': "token: …" when the value looks like a token, else as it was
+func tokenField(m string) string {
+	sm := tokenFieldRe.FindStringSubmatch(m)
+	if len(sm[2]) < 6 || !strings.ContainsAny(sm[2], "0123456789") {
+		return m
+	}
+	return sm[1] + "…"
 }
 
 func cut(s string) string {

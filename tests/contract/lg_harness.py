@@ -167,13 +167,15 @@ DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 class Sim:
-    """tests/sim/lgtv_sim.py as a child process on its own loopback address."""
+    """tests/sim/lgtv_sim.py as a child process on its own loopback address, in a process
+    group of its own (uv may run it as a child of its own), which goes when the run does."""
 
     def __init__(self, *extra):
         """extra: more of lgtv_sim.py's options (--dlna, --wol, --mac ...)."""
         self.host = sim_host()
         self.proc = subprocess.Popen([*sim_argv(), "--host", self.host, *extra], stdout=subprocess.PIPE,
-                                     stderr=subprocess.STDOUT, text=True)
+                                     stderr=subprocess.STDOUT, text=True, start_new_session=True)
+        harness.reap_on_exit(self.proc)
         first = []
         reader = threading.Thread(target=lambda: first.append(self.proc.stdout.readline()), daemon=True)
         reader.start()
@@ -214,13 +216,7 @@ class Sim:
                  dial_stop_refused=False)
 
     def stop(self):
-        if self.proc.poll() is None:
-            self.proc.terminate()
-            try:
-                self.proc.wait(10)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
-                self.proc.wait()
+        harness.stop_group(self.proc)
         if getattr(self, "drain", None):
             self.drain.join(5)
         self.proc.stdout.close()

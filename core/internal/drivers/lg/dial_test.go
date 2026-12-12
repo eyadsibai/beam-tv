@@ -325,14 +325,14 @@ func TestYoutubeTVOnWhenDIALDoesntAnswer(t *testing.T) {
 	t.Cleanup(func() { peekPower, peekApp, dialRetryWait = oldPower, oldApp, oldWait })
 	dialRetryWait = 10 * time.Millisecond
 	power := ""
-	peekPower = func(string) (string, string) { return power, "netflix" }
-	peekApp = func(string) string { return "netflix" }
+	peekPower = func(tvConf, string) (string, string) { return power, "netflix" }
+	peekApp = func(tvConf, string) string { return "netflix" }
 	for _, c := range []struct {
 		power string
 		on    bool
 	}{{"Active", true}, {"Screen Off", true}, {"Active Standby", false}, {"", false}} {
 		power = c.power
-		on, app := youtubeTVOn(host)
+		on, app := youtubeTVOn(tvConf{}, host)
 		if want := map[bool]string{true: "netflix", false: ""}[c.on]; on != c.on || app != want {
 			t.Errorf("DIAL 503, power %q: %v %q", c.power, on, app)
 		}
@@ -343,14 +343,14 @@ func TestYoutubeTVOnWhenDIALDoesntAnswer(t *testing.T) {
 	d.mu.Lock()
 	d.errors = 2 // the first ask and one retry
 	d.mu.Unlock()
-	if on, app := youtubeTVOn(host); !on || app != "netflix" {
+	if on, app := youtubeTVOn(tvConf{}, host); !on || app != "netflix" {
 		t.Errorf("DIAL back on a retry: %v %q", on, app)
 	}
 	// DIAL answering is on, whatever the power peek would say
 	d.mu.Lock()
 	d.errors = 0
 	d.mu.Unlock()
-	if on, app := youtubeTVOn(host); !on || app != "netflix" {
+	if on, app := youtubeTVOn(tvConf{}, host); !on || app != "netflix" {
 		t.Errorf("DIAL answers: %v %q", on, app)
 	}
 	// Nothing on SSAP's port either: off (the knock says so before any peek)
@@ -358,8 +358,8 @@ func TestYoutubeTVOnWhenDIALDoesntAnswer(t *testing.T) {
 	d.mu.Lock()
 	d.errors = 1000
 	d.mu.Unlock()
-	peekPower = func(string) (string, string) { t.Error("peeked at a TV that doesn't answer"); return "", "" }
-	if on, app := youtubeTVOn(host); on || app != "" {
+	peekPower = func(tvConf, string) (string, string) { t.Error("peeked at a TV that doesn't answer"); return "", "" }
+	if on, app := youtubeTVOn(tvConf{}, host); on || app != "" {
 		t.Errorf("DIAL 503, nothing on 3001: %v %q", on, app)
 	}
 }

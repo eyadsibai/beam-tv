@@ -30,7 +30,10 @@ func StdinLine(r io.Reader, exact bool) (string, error) {
 		}
 	}
 	line := strings.TrimRight(string(buf), "\r\n")
-	if len(line) > StdinLineMax {
+	// judged with its line ending (LF, CRLF) only gone: a full read that stops at a CR
+	// isn't a whole line, however many CRs TrimRight drops
+	ended := strings.TrimSuffix(strings.TrimSuffix(string(buf), "\n"), "\r")
+	if len(ended) > StdinLineMax {
 		return "", fmt.Errorf("the line on stdin is longer than %d KB", StdinLineMax/1024)
 	}
 	if !utf8.ValidString(line) {

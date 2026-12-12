@@ -4,6 +4,7 @@ it. Every test runs in a scratch HOME with no TV of the user's: BEAM_TV and LGTV
 import concurrent.futures
 import contextlib
 import http.client
+import importlib.util
 import json
 import os
 import pathlib
@@ -17,6 +18,7 @@ import tempfile
 import threading
 import time
 import unittest
+from importlib.machinery import SourceFileLoader
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -652,6 +654,155 @@ class RedactorTests(Sandbox):
 
     def test_corpus_bash_in_a_c_locale(self):
         self.test_corpus_bash(LC_ALL="C", LANG="C")
+
+
+SAMSUNG_TOKEN = "12345678"   # what a Samsung TV issues: 8 digits, which no pattern takes for a key
+SAMSUNG_URL = ("wss://127.0.0.9:8002/api/v2/channels/samsung.remote.control?name=QmVhbQ=="
+               f"&token={SAMSUNG_TOKEN}")
+
+
+class StoredSecretsStayOut(Sandbox):
+    """A pairing key or token Beam keeps (config/beam/keys) never reaches the log, whatever it
+    looks like (a Samsung token is all digits), nor does any token= value; numbers that aren't
+    secrets (sizes, PINs, times) stay readable. beamlog_test.go has the same for Go."""
+
+    def keys(self):
+        d = self.home / "config" / "beam" / "keys"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def test_a_stored_samsung_token_is_redacted_wherever_it_is(self):
+        (self.keys() / "samsung.samsung-token").write_text(SAMSUNG_TOKEN + "\n")
+        for text, out in [
+            (f"the TV refused token {SAMSUNG_TOKEN}", "the TV refused token a key"),
+            (f"{SAMSUNG_TOKEN}: unauthorized", "a key: unauthorized"),
+            (f"got ({SAMSUNG_TOKEN})", "got (a key)"),
+            # not the token: one inside a longer number, and other numbers, stay
+            ("at 1712345678 sent 123456789 bytes, PIN 87654321", "at 1712345678 sent 123456789 bytes, PIN 87654321"),
+        ]:
+            with self.subTest(text=text):
+                self.assertEqual(tvcommon.redact(text), out)
+                self.assertEqual(tvcommon.redact(out), out)
+
+    def test_escaped_text_around_a_stored_secret_doesnt_hide_it(self):
+        """An escape's last character (%22, %3D, a literal \\n) is no neighbour; for an all-digit
+        secret only a digit is."""
+        k = self.keys()
+        (k / "samsung.samsung-token").write_text(SAMSUNG_TOKEN)
+        (k / "lg.lg-client-key").write_text("abcDEF123xyz")
+        for text, out in [
+            (f"url%3Fx%3D1%26tok%3D{SAMSUNG_TOKEN}%26y", "url%3Fx%3D1%26tok%3Da key%26y"),
+            (f"a%22{SAMSUNG_TOKEN}%22", "a%22a key%22"),
+            (f"{{\\n{SAMSUNG_TOKEN}\\n}}", "{\\na key\\n}"),
+            (f"id x{SAMSUNG_TOKEN}y", "id xa keyy"),
+            ("got %22abcDEF123xyz%22 and \\nabcDEF123xyz", "got %22a key%22 and \\na key"),
+            ("zabcDEF123xyz and 1712345678 stay", "zabcDEF123xyz and 1712345678 stay"),
+            (f"\\x00{SAMSUNG_TOKEN} \\u0012{SAMSUNG_TOKEN} \\U0001f600{SAMSUNG_TOKEN}", "\\x00a key \\u0012a key \\U0001f600a key"),
+            ("\\x00abcDEF123xyz \\u0012abcDEF123xyz \\U0001F600abcDEF123xyz", "\\x00a key \\u0012a key \\U0001F600a key"),
+            ("x1abcDEF123xyz and 912345678", "x1abcDEF123xyz and 912345678"),
+        ]:
+            with self.subTest(text=text):
+                self.assertEqual(tvcommon.redact(text), out)
+                self.assertEqual(tvcommon.scrub_secrets(text), out)
+
+    def test_a_linked_key_file_is_followed(self):
+        """sops-nix and agenix put a link in keys/ to a file elsewhere: its text is known; a link
+        to a folder, a FIFO or too big a file isn't read."""
+        elsewhere = self.home / "run" / "secrets"
+        elsewhere.mkdir()
+        (elsewhere / "samsung-token").write_text(SAMSUNG_TOKEN + "\n")
+        (elsewhere / "big").write_text("9" * 600)
+        os.mkfifo(elsewhere / "fifo")
+        k = self.keys()
+        (k / "samsung.samsung-token").symlink_to(elsewhere / "samsung-token")
+        (k / "big.lg-client-key").symlink_to(elsewhere / "big")
+        (k / "fifo.lg-client-key").symlink_to(elsewhere / "fifo")
+        (k / "dir.lg-client-key").symlink_to(elsewhere)
+        self.assertEqual(tvcommon.redact(f"token {SAMSUNG_TOKEN} and 99999999"), "token a key and 99999999")
+
+    def test_scrub_secrets_for_stderr(self):
+        """What samsungtv says on stderr: tokens out, in any shape a TV's reply has them, even
+        before one is saved; the rest kept."""
+        (self.keys() / "samsung.samsung-token").write_text(SAMSUNG_TOKEN)
+        for text, out in [
+            (f"token={SAMSUNG_TOKEN} ({SAMSUNG_TOKEN})", "token=… (a key)"),
+            ("x?token%3D87651234 at /home/u/x.mkv", "x?token%3D… at /home/u/x.mkv"),
+            ('{"token":87651234}', '{"token":…}'),
+            ('{"token":"99887766"}', '{"token":"…"}'),
+            ('{"token" : "87651234"}', '{"token" : "…"}'),
+            ("{'data': {'token': '87651234'}}", "{'data': {'token': '…'}}"),
+            ("token:\t\t87651234, then refused", "token:\t\t…, then refused"),
+            ("TV at 127.0.0.9 refused", "TV at 127.0.0.9 refused"),
+            # the rest of what it says stays as it is: a typo in quotes, an error's own text
+            ("unknown command 'sttaus'; see: samsungtv --help", "unknown command 'sttaus'; see: samsungtv --help"),
+            ("pairing failed: 'ms.channel.unauthorized' (\"the TV said no\")",
+             "pairing failed: 'ms.channel.unauthorized' (\"the TV said no\")"),
+            ("invalid token: the TV refused", "invalid token: the TV refused"),
+        ]:
+            with self.subTest(text=text):
+                self.assertEqual(tvcommon.scrub_secrets(text), out)
+
+    def test_a_unicode_digit_isnt_a_neighbour(self):
+        """Digits are ASCII ones, as in Go: an Arabic-Indic digit next to the token is no part of it."""
+        (self.keys() / "samsung.samsung-token").write_text(SAMSUNG_TOKEN)
+        self.assertEqual(tvcommon.redact(f"\u0663{SAMSUNG_TOKEN}\u0663"), "\u0663a key\u0663")
+
+    def test_a_token_being_paired_into_and_a_new_one_are_known(self):
+        staged = self.keys() / "samsung.samsung-token.x1.new"   # cmd_pair's file, as samsungtvws fills it
+        staged.write_text("")
+        self.assertEqual(tvcommon.redact("token 24681357 issued"), "token 24681357 issued")
+        staged.write_text("24681357")
+        self.assertEqual(tvcommon.redact("token 24681357 issued"), "token a key issued")
+        staged.unlink()
+        (self.keys() / "override-192.0.2.9.token").write_text("1357924680")
+        self.assertEqual(tvcommon.redact("token 24681357 and 1357924680"), "token 24681357 and a key")
+
+    def test_certificates_and_short_or_empty_files_are_not_looked_for(self):
+        k = self.keys()
+        (k / "androidtv-cert.pem").write_text("BEGINCERT")
+        (k / "tiny.samsung-token").write_text("12345")
+        (k / "empty.samsung-token").write_text("")
+        (k / "big.lg-client-key").write_text("9" * 600)
+        text = "BEGINCERT 12345 and 99999999"
+        self.assertEqual(tvcommon.redact(text), text)
+
+    def test_a_samsung_failure_leaves_no_token_in_the_log_or_on_stderr(self):
+        """samsungtv's errors (die) with samsungtvws failing on a URL that has the token in it:
+        stderr keeps what the user needs, without the token; the log has neither."""
+        (self.keys() / "samsung.samsung-token").write_text(SAMSUNG_TOKEN)
+        unstored = "token=87651234"   # a token= the redactor can't know: its value goes too
+        fake = mock.Mock()
+        fake.SamsungTVWS.return_value.send_key.side_effect = OSError(
+            f"Handshake status 401: {SAMSUNG_URL} ({SAMSUNG_TOKEN}, {unstored})")
+        spec = importlib.util.spec_from_loader("samsungtv", SourceFileLoader("samsungtv", str(BIN / "samsungtv")))
+        samsungtv = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(samsungtv)
+        for debug in ("0", "1"):
+            with self.subTest(debug=debug), mock.patch.dict(os.environ, {"BEAM_DEBUG": debug}), \
+                    mock.patch.dict(sys.modules, {"samsungtvws": fake}):
+                tvcommon._debug = None
+                with self.assertRaises(SystemExit) as e:
+                    samsungtv.keys("HOME")
+                tvcommon.log_failure("samsungtv", e.exception)
+                said = e.exception.code
+                self.assertIn("didn't take the key press", said)
+                self.assertIn("&token=…", said)
+                self.assertIn("(a key, token=…", said)
+                self.assertNotIn(SAMSUNG_TOKEN, said)
+                self.assertNotIn("87651234", said)
+                text = self.log.read_text()
+                self.assertIn("samsungtv ERROR", text)
+                self.assertNotIn(SAMSUNG_TOKEN, text)
+                self.assertNotIn("87651234", text)
+                for ln in text.splitlines():
+                    self.assertRegex(ln, LINE)
+
+    def test_beam_log_drops_any_token_value(self):
+        """What the plugin and the Mac app send (bash's redactor): a token= value goes."""
+        self.beam("log", "plugin", "WARN", f"pairing failed: name=QmVhbQ==&token={SAMSUNG_TOKEN} {SAMSUNG_URL}")
+        text = self.log.read_text()
+        self.assertRegex(text, r" plugin WARN \[\d+\] pairing failed: name=QmVhbQ==&token=… the link\n")
+        self.assertNotIn(SAMSUNG_TOKEN, text)
 
 
 class MoreLogTests(Sandbox):

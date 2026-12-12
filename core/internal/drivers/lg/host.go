@@ -44,20 +44,6 @@ func confOf(c device.Config) tvConf {
 	return tvConf{c.Name, c.Host, c.Field("mac")}
 }
 
-// loadConf is the current TV when it's an LG (tvcommon.tv_conf("lg")), else empty: for
-// the commands that aren't in beam yet, which still find the TV themselves.
-func loadConf() tvConf {
-	s, err := config.Settings()
-	if err != nil {
-		die(err.Error())
-	}
-	tv, err := config.ResolveTV("", s)
-	if err != nil || tv == nil || tv.Value("kind") != "lg" {
-		return tvConf{}
-	}
-	return tvConf{tv.Value("name"), tv.Value("host"), tv.Value("mac")}
-}
-
 // override is LGTV_HOST: an LG TV given by address, for this command.
 func override() string { return os.Getenv("LGTV_HOST") }
 
@@ -123,15 +109,6 @@ func (c tvConf) findHost() (string, error) {
 		return "", errNoTV
 	}
 	return c.host, nil
-}
-
-// tvHost is findHost for the commands not in beam yet: it exits when there's no TV.
-func tvHost() string {
-	h, err := loadConf().findHost()
-	if err != nil {
-		die(err.Error())
-	}
-	return h
 }
 
 // remember stores the TV's address and MAC after a successful connection, unless

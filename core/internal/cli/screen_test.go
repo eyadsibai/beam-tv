@@ -345,3 +345,56 @@ time.sleep(600)
 		t.Fatal("peek is still blocked writing to mpv after it was stopped")
 	}
 }
+
+// A stop wins over the time being up, even when both are ready: no capture after mpv
+// has gone.
+func TestWaitUnless(t *testing.T) {
+	open, closed := make(chan struct{}), make(chan struct{})
+	close(closed)
+	for i := 0; i < 1000; i++ {
+		if waitUnless(0, open, closed, open) || waitUnless(0, open, open, closed) || waitUnless(0, closed, open, open) {
+			t.Fatal("waitUnless said go on with a stop closed")
+		}
+	}
+	if !waitUnless(time.Millisecond, open, open, nil) {
+		t.Error("waitUnless stopped with nothing closed")
+	}
+	start := time.Now()
+	go func() { time.Sleep(20 * time.Millisecond); close(open) }()
+	if waitUnless(time.Minute, open, nil, nil) || time.Since(start) > 10*time.Second {
+		t.Error("waitUnless didn't stop when a stop closed")
+	}
+}
+
+// xdg-user-dir leaving a child holding its stdout can't hold beam shot up.
+func TestRunOutputBounded(t *testing.T) {
+	dir := t.TempDir()
+	write := func(script string) {
+		if err := os.WriteFile(filepath.Join(dir, "helper"), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// sleep by its full path, found before PATH changes: a Nix build has no /usr/bin/sleep,
+	// and a helper whose sleep can't start holds nothing open
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip("no sleep to hold stdout open with")
+	}
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
+	for _, c := range []struct {
+		script, out string
+		ok          bool
+	}{
+		{"echo /pics\n", "/pics\n", true},
+		{"echo /pics; exit 3\n", "/pics\n", true},       // a nonzero exit keeps its output, as run(check=False)
+		{"echo /pics; " + sleep + " 30 &\n", "", false}, // exits, its child holds stdout
+		{"echo /pics; " + sleep + " 30 & " + sleep + " 30\n", "", false},
+	} {
+		write(c.script)
+		start := time.Now()
+		out, ok := runOutput(time.Second, "helper")
+		if out != c.out || ok != c.ok || time.Since(start) > 5*time.Second {
+			t.Errorf("%q: %q %v after %v", c.script, out, ok, time.Since(start))
+		}
+	}
+}

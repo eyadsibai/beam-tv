@@ -59,6 +59,18 @@
     {"in": "a fake line bcd", "out": "a fake line b c d"},
     {"in": "old film.rmvb and notes.txt and clip.DivX", "out": "old a file and a file and a file"},
     {"in": "He said “it’s a s3cret” ok", "out": "He said “…” ok"},
+    {"in": "pairing failed: name=QmVhbQ==&token=12345678", "out": "pairing failed: name=QmVhbQ==&token=…"},
+    {"in": "can't connect to wss://192.168.1.20:8002/api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=12345678", "out": "can't connect to the link"},
+    {"in": "Handshake with 192.168.1.20:8002/api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=12345678 failed", "out": "Handshake with a file failed"},
+    {"in": "?token=12345678&v=dQw4w9WgXcQ and TOKEN=x9 and access_token=ab-c.d", "out": "?token=…&v=an id and TOKEN=… and access_token=…"},
+    {"in": "token=\"12345678\" ok", "out": "token=… ok"},
+    {"in": "tokens=5, token= and token 12345678 stay", "out": "tokens=5, token= and token 12345678 stay"},
+    {"in": "sent 12345678 bytes, PIN 87654321, at 1765459691", "out": "sent 12345678 bytes, PIN 87654321, at 1765459691"},
+    {"in": "url=https%3A%2F%2Fh%2Fx%3Ftoken%3D12345678 and token%3d87651234&x=1", "out": "url=the link and token%3d…&x=1"},
+    {"in": "redirect to x%3Ftoken%3D12345678%26name%3DBeam", "out": "redirect to x%3Ftoken%3D…"},
+    {"in": "invalid token: the TV refused, token: abcdef, token: 12345", "out": "invalid token: the TV refused, token: abcdef, token: 12345"},
+    {"in": "token:   87651234, refused; Access_Token: abc_DEF-123x ok", "out": "token:   …, refused; Access_Token: … ok"},
+    {"in": "{\"token\":87651234} and {'token': 99887766}", "out": "{\"…\":…} and {'…': …}"},
     {"in": "", "out": ""}
   ]
 }

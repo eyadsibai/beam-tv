@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -897,23 +896,30 @@ func youtubeStart(s string) int {
 
 const ytStartMax = 24 * 3600 // tvcommon.YT_START_MAX
 
-func cmdYoutube(args []string) {
-	link := valueArg(args, "usage: lgtv youtube <url|id> | --stdin", false)
+// ---------- beam youtube: a video on the TV ----------
+
+// PlayYouTube plays a YouTube video (a link, or its id) in the TV's YouTube app, as a
+// phone's cast button does: DIAL starts the app and names its screen, and YouTube's
+// lounge tells it what to play. A TV that's off is woken first. What was on screen is
+// noted for beam close before the wait, so a caller that gives up on it can't lose it.
+func (d *Driver) PlayYouTube(ctx context.Context, link string, say func(string)) error {
 	vid, err := parseYoutubeID(link)
 	if err != nil {
-		die(err.Error())
+		return err
 	}
-	host := tvHost()
-	on, before := youtubeTVOn(host)
+	host, err := d.conf.findHost()
+	if err != nil {
+		return err
+	}
+	on, before := youtubeTVOn(d.conf, host)
 	if !on {
-		wakeForYoutube(host)
+		if err := wakeForYoutube(d.conf, host, say); err != nil {
+			return err
+		}
 		before = ""
 	}
-	// The app is open now: noted before the wait, so a caller that gives up on it can't lose it
-	noteLaunch(loadConf(), youtubeApp, before)
-	if err := playVideo(host, vid, youtubeStart(link), func(msg string) { fmt.Println(msg) }); err != nil {
-		die(err.Error())
-	}
+	noteLaunch(d.conf, youtubeApp, before)
+	return playVideo(host, vid, youtubeStart(link), say)
 }
 
 // ytDialWait is youtubeScreen's wait: LGTV_YT_DIAL seconds (the tests shorten it), else dialWait.
@@ -930,23 +936,23 @@ var (
 	dialRetries   = 2
 	dialRetryWait = time.Second
 	knockSSAP     = func(host string) bool { return discover.Knock(host, "3001", 700*time.Millisecond) }
-	peekPower     = func(host string) (power, app string) { return peekTV(host, 3*time.Second, true) }
-	peekApp       = func(host string) string { return peekForeground(host, 3*time.Second) }
+	peekPower     = func(c tvConf, host string) (power, app string) { return peekTV(c, host, 3*time.Second, true) }
+	peekApp       = func(c tvConf, host string) string { return peekForeground(c, host, 3*time.Second) }
 )
 
-// youtubeTVOn is whether the TV is on, for lgtv youtube (one that isn't is woken), and the
+// youtubeTVOn is whether the TV is on, for beam youtube (one that isn't is woken), and the
 // app on screen. DIAL answering says it's on. When only SSAP answers, it may be a DIAL that
 // stumbled on a TV that's on (#148), or a TV that's off with Quick Start+, which still
 // answers SSAP (and may not DIAL): its power state says which. When it won't say, DIAL is
 // asked again a couple of times first, and a TV whose DIAL still doesn't answer is woken.
-func youtubeTVOn(host string) (bool, string) {
+func youtubeTVOn(c tvConf, host string) (bool, string) {
 	if _, _, err := dialYoutube(host); err == nil {
-		return true, peekApp(host)
+		return true, peekApp(c, host)
 	}
 	if !knockSSAP(host) {
 		return false, ""
 	}
-	power, app := peekPower(host)
+	power, app := peekPower(c, host)
 	switch power {
 	case "Active", "Screen Off":
 		return true, app
@@ -961,34 +967,45 @@ func youtubeTVOn(host string) (bool, string) {
 	return false, ""
 }
 
+// wakeWait is how long a TV that's woken has to answer.
+const wakeWait = 60 * time.Second
+
+var errNoAnswerOff = errors.New("the TV doesn't answer; is it on?")
+var errDidntWake = errors.New("the TV didn't turn on; is Turn on via Wi-Fi on in its settings " +
+	"(General > Devices > TV Management)?")
+
+const wakingUp = "the TV is off: turning it on"
+
 // wakeForYoutube wakes a TV that doesn't answer and waits until its YouTube app can be asked.
-func wakeForYoutube(host string) {
-	mac := loadConf().mac
-	if mac == "" {
-		die("the TV doesn't answer; is it on?")
+func wakeForYoutube(c tvConf, host string, say func(string)) error {
+	if c.mac == "" {
+		return errNoAnswerOff
 	}
-	fmt.Println("the TV is off: turning it on")
-	sendWOL(mac, host)
-	deadline := time.Now().Add(60 * time.Second)
+	say(wakingUp)
+	if err := sendWOL(c.mac, host); err != nil {
+		return err
+	}
+	deadline := time.Now().Add(wakeWait)
 	for time.Now().Before(deadline) {
 		time.Sleep(2 * time.Second)
 		if _, _, err := dialYoutube(host); err == nil {
-			return
+			return nil
 		}
-		sendWOL(mac, host)
+		if err := sendWOL(c.mac, host); err != nil {
+			return err
+		}
 	}
-	die("the TV didn't turn on; is Turn on via Wi-Fi on in its settings " +
-		"(General > Devices > TV Management)?")
+	return errDidntWake
 }
 
 // keyFresh: the quiet lookup only runs with a key the TV took recently (each successful
 // registration rewrites the key file), as webOS has no registration that can't prompt.
 const keyFresh = 7 * 24 * time.Hour
 
-func keyRecentlyTaken() bool {
-	keyfile, err := loadConf().keyFile()
+func keyRecentlyTaken(c tvConf) bool {
+	keyfile, err := c.keyFile()
 	if err != nil {
-		die(err.Error())
+		return false
 	}
 	st, err := os.Stat(keyfile)
 	return err == nil && time.Since(st.ModTime()) < keyFresh
@@ -996,19 +1013,19 @@ func keyRecentlyTaken() bool {
 
 // peekForeground is the app on screen, asked quietly: "" when the TV isn't paired (or its
 // key hasn't been used lately) or doesn't answer within wait.
-func peekForeground(host string, wait time.Duration) string {
-	_, app := peekTV(host, wait, false)
+func peekForeground(c tvConf, host string, wait time.Duration) string {
+	_, app := peekTV(c, host, wait, false)
 	return app
 }
 
 // peekTV is the TV's power state (with power) and the app on screen, asked quietly as
 // peekForeground does: "" for each it doesn't say. A power state it said before the wait
 // ran out is kept, as the Python lgtv does.
-func peekTV(host string, wait time.Duration, power bool) (string, string) {
-	if !keyRecentlyTaken() {
+func peekTV(c tvConf, host string, wait time.Duration, power bool) (string, string) {
+	if !keyRecentlyTaken(c) {
 		return "", ""
 	}
-	return peekOn(newTV(host, false), wait, power)
+	return peekOn(&TV{conf: c, host: host, port: "3001", say: io.Discard}, wait, power)
 }
 
 func peekOn(tv *TV, wait time.Duration, power bool) (string, string) {
@@ -1059,162 +1076,164 @@ func peekOn(tv *TV, wait time.Duration, power bool) (string, string) {
 	}
 }
 
-var searchLinkRe = regexp.MustCompile(`(?i)^https?://\S+$`) // tvcommon.LINK_RE, whole
+// ---------- beam youtube search --on-tv: the results on the TV's own screen ----------
+// The YouTube app draws its own letter grid, which typing can't reach. Launched with a
+// leanback search link as its contentTarget it opens its results page for that search
+// instead (seen on a real LG TV: the app already open took it at once). Whether an app
+// that's only starting takes it too is untested, so then it's said again once the app is
+// up: a relaunch, which it does take. The same search twice is harmless.
 
-// linkRe is a web address in yt-dlp's errors, which may quote the link it was given.
-var linkRe = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S+`)
+const ytSearch = "https://www.youtube.com/tv?launch=search&q="
 
-func cmdYtsearch(args []string) {
-	query := valueArg(args, "usage: lgtv ytsearch <query> | --stdin", true)
-	if err := printYoutubeSearch(query, 15); err != nil {
-		die(err.Error())
+// How long a launched YouTube app has to come on screen (LGTV_YT_START), and to settle
+// before a just-started one follows a link (LGTV_YT_SETTLE), seen loaded by 12 s.
+const ytStartWait, ytSettleWait = 20.0, 8.0
+
+// What SearchYouTube ends with: the remotes tell them apart.
+const (
+	ytShown  = "the results are on the TV: pick one with the arrows"
+	ytLeft   = "you left YouTube on the TV, so the search wasn't sent again"
+	ytUnsure = "asked the TV's YouTube app to search; the TV didn't say what's on screen, so check it"
+)
+
+var errYTNotUp = errors.New("the TV's YouTube app didn't come on screen; once it's up, search again")
+
+// youtubeSearchTarget is the link the YouTube app opens a search's results with.
+func youtubeSearchTarget(query string) string {
+	return ytSearch + py.QuoteSafe(strings.Join(py.Fields(query), " "), "")
+}
+
+// ytSeconds is a wait from the environment (the tests shorten them), else def seconds.
+func ytSeconds(name string, def float64) time.Duration {
+	secs := def
+	if v := os.Getenv(name); v != "" {
+		if f, ok := py.ParseFloat(v); ok {
+			secs = f
+		}
+	}
+	switch {
+	case secs <= 0:
+		return 0
+	case secs > 1e9:
+		return 1e9 * time.Second
+	}
+	return time.Duration(secs * float64(time.Second))
+}
+
+// sleepCtx sleeps for d, or until ctx ends (its error then).
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
 	}
 }
 
-// printYoutubeSearch searches YouTube with yt-dlp: one JSON line per video. The search
-// goes to yt-dlp on stdin as a quoted word of an options file, never on its command line.
-func printYoutubeSearch(query string, n int) error {
-	query = strings.Join(py.Fields(query), " ")
-	if searchLinkRe.MatchString(query) {
-		// yt-dlp would search for the words of the link and find junk
-		return errors.New("that's a link, not a search: play it with beam tv youtube (a YouTube " +
-			"video) or beam cast (any other link)")
-	}
-	path, err := exec.LookPath("yt-dlp")
+// AwaitOn wakes a TV that doesn't answer (with the MAC saved for it) and waits until it
+// does, for up to a minute: nil at once for a TV that answers.
+func (d *Driver) AwaitOn(ctx context.Context, say func(string)) error {
+	host, err := d.conf.findHost()
 	if err != nil {
-		return errors.New("YouTube search needs yt-dlp")
+		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, path, "--flat-playlist", "-J", "--no-warnings", "--config-locations", "-")
-	cmd.Args[0] = "yt-dlp"
-	cmd.Stdin = strings.NewReader(py.ShellQuote(fmt.Sprintf("ytsearch%d:%s", n, query)) + "\n")
-	var stdout, stderr strings.Builder
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err = cmd.Run()
-	if ctx.Err() != nil {
-		return fmt.Errorf("Command '%s' timed out after 60 seconds", "yt-dlp")
+	answers := func() bool { return discover.Knock(host, d.port, 700*time.Millisecond) }
+	if answers() {
+		return nil
 	}
-	var ee *exec.ExitError
-	if err != nil && !errors.As(err, &ee) {
-		return errors.New("YouTube search needs yt-dlp")
+	if d.conf.mac == "" {
+		return errNoAnswerOff
 	}
-	if err != nil {
-		lines := py.SplitLines(py.Strip(py.DecodeIgnore([]byte(stderr.String()))))
-		why := "yt-dlp failed"
-		if len(lines) > 0 {
-			why = lines[len(lines)-1]
+	say(wakingUp)
+	deadline := time.Now().Add(wakeWait)
+	for !answers() {
+		if time.Now().After(deadline) {
+			return errDidntWake
 		}
-		return errors.New(searchError(why, query))
-	}
-	v, err := py.Load([]byte(stdout.String()))
-	if err != nil {
-		return fmt.Errorf("yt-dlp's answer isn't JSON: %v", err)
-	}
-	entries, _ := py.AsObject(v).Get("entries").([]any)
-	var out strings.Builder
-	for _, e := range entries {
-		d := py.AsObject(e)
-		if d == nil || !py.Truthy(d.Get("id")) {
-			continue
+		if err := sendWOL(d.conf.mac, host); err != nil {
+			return err
 		}
-		orEmpty := func(k string) any {
-			if py.Truthy(d.Get(k)) {
-				return d.Get(k)
-			}
-			return ""
+		if err := sleepCtx(ctx, 2*time.Second); err != nil {
+			return err
 		}
-		row := py.NewObject().Set("id", d.Get("id")).Set("title", orEmpty("title")).Set("channel", orEmpty("channel")).
-			Set("duration", d.Get("duration")).Set("live", d.Get("live_status") == "is_live").Set("views", d.Get("view_count"))
-		out.WriteString(py.Dumps(row, false) + "\n")
 	}
-	fmt.Print(out.String())
 	return nil
 }
 
-// searchMark stands in for the search while links are rewritten: a word, so a link it stands
-// in stays one (a search of "https" makes the scheme the mark: still a link). Any copy of it
-// already in the text goes first.
-const searchMark = "beamsearchmark0"
-
-var searchMarkRe = regexp.MustCompile("(?i)" + searchMark)
-
-// searchError is yt-dlp's error, to show, with the search and the links in it gone
-// (tvcommon.search_error). The search first (one with a link in it no longer matches once the
-// link is rewritten), as a mark with no space, so a link with the search in it
-// (?search_query=cats&sp=...) is still rewritten whole.
-func searchError(text, query string) string {
-	marked := nameNoSearchAs(searchMarkRe.ReplaceAllLiteralString(text, ""), query, searchMark)
-	return strings.ReplaceAll(linkRe.ReplaceAllLiteralString(marked, "the link"), searchMark, "the search")
+// SearchYouTube launches the YouTube app with the search's link; once more after it has
+// started, if it's still on screen. A TV that won't say what's on screen ("" from
+// foregroundOrBlank) gets one launch, and nothing is noted for beam close.
+func (s *session) SearchYouTube(ctx context.Context, query string) (string, error) {
+	before, err := foregroundOrBlank(s.tv, 2*time.Second)
+	if err != nil {
+		return "", typed(err)
+	}
+	if before != "" && before != youtubeApp {
+		// It will start (or come back from the background): note what was on, for beam
+		// close, before the launch, so a reply that's lost (or not waited for: Ctrl-C) or a
+		// slow start still goes back to it. A launch refused leaves it noted, which is
+		// harmless: it's still what was on, should YouTube come over it later.
+		noteLaunch(s.tv.conf, youtubeApp, before)
+	}
+	launch := map[string]any{"id": youtubeApp, "params": map[string]any{"contentTarget": youtubeSearchTarget(query)}}
+	if _, err := s.call("ssap://system.launcher/launch", launch); err != nil {
+		return "", err
+	}
+	if before == youtubeApp {
+		return ytShown, nil
+	}
+	if before == "" {
+		return ytUnsure, nil
+	}
+	up, answered, err := s.youtubeComesUp(ctx, ytSeconds("LGTV_YT_START", ytStartWait))
+	if err != nil {
+		return "", err
+	}
+	if !up && answered {
+		return "", errYTNotUp
+	}
+	if !up {
+		return ytUnsure, nil
+	}
+	if err := sleepCtx(ctx, ytSeconds("LGTV_YT_SETTLE", ytSettleWait)); err != nil {
+		return "", err
+	}
+	now, err := foregroundOrBlank(s.tv, 2*time.Second)
+	if err != nil {
+		return "", typed(err)
+	}
+	switch now {
+	case youtubeApp: // said again only to YouTube on screen, not over what the viewer opened since
+		if _, err := s.call("ssap://system.launcher/launch", launch); err != nil {
+			return "", err
+		}
+		return ytShown, nil
+	case "":
+		return ytUnsure, nil
+	}
+	return ytLeft, nil
 }
 
-// nameNoSearch is yt-dlp's error, to show, with every form of the search in it, as given (its
-// words with any spacing, any case) or URL-encoded, written "the search" (tvcommon.name_no_search).
-func nameNoSearch(text, query string) string {
-	return nameNoSearchAs(text, query, "the search")
-}
-
-// searchEncodings is the search as a link would carry it: a space as + or %20, and / as %2F
-// or kept (tvcommon.search_encodings).
-func searchEncodings(q string) []string {
-	plus := url.QueryEscape(q)
-	forms := []string{plus, strings.ReplaceAll(plus, "+", "%20")}
-	for _, f := range forms[:2] {
-		forms = append(forms, strings.ReplaceAll(f, "%2F", "/"))
-	}
-	return forms
-}
-
-// spaceRe is Python's \s between the words: any space, NBSP and the like too
-const spaceRe = `[\s\p{Z}\x{85}]+`
-
-// nameNoSearchAs writes every form of the search as name, as a whole word (not next to a
-// letter or digit), so a search of one letter doesn't take it out of every word.
-func nameNoSearchAs(text, query, name string) string {
-	words := strings.Fields(query)
-	if len(words) == 0 {
-		return text
-	}
-	for i, w := range words {
-		words[i] = regexp.QuoteMeta(w)
-	}
-	q := strings.Join(strings.Fields(query), " ")
-	forms := []string{strings.Join(words, spaceRe)}
-	for _, f := range searchEncodings(q) {
-		if f != q {
-			forms = append(forms, regexp.QuoteMeta(f))
+// youtubeComesUp waits for the YouTube app on screen: up once it is; otherwise answered
+// says whether the TV said something else was on (not up), or never said (unknown).
+func (s *session) youtubeComesUp(ctx context.Context, wait time.Duration) (up, answered bool, err error) {
+	deadline := time.Now().Add(wait)
+	for {
+		app, err := foregroundOrBlank(s.tv, 2*time.Second)
+		if err != nil {
+			return false, answered, typed(err)
+		}
+		if app == youtubeApp {
+			return true, true, nil
+		}
+		answered = answered || app != ""
+		if !time.Now().Before(deadline) {
+			return false, answered, nil
+		}
+		if err := sleepCtx(ctx, 500*time.Millisecond); err != nil {
+			return false, answered, err
 		}
 	}
-	// Go's regexp has no lookaround: each form is tried in turn, as Python's alternation does,
-	// where the byte before isn't a letter or digit, and kept where the byte after isn't either
-	res := make([]*regexp.Regexp, len(forms))
-	for i, f := range forms {
-		res[i] = regexp.MustCompile("(?i)^(?:" + f + ")")
-	}
-	var out strings.Builder
-	last := 0
-	for i := 0; i < len(text); {
-		end := -1
-		if i == 0 || !isAlnum(text[i-1]) {
-			for _, re := range res {
-				if m := re.FindStringIndex(text[i:]); m != nil && (i+m[1] == len(text) || !isAlnum(text[i+m[1]])) {
-					end = i + m[1]
-					break
-				}
-			}
-		}
-		if end <= i {
-			i++
-			continue
-		}
-		out.WriteString(text[last:i])
-		out.WriteString(name)
-		last, i = end, end
-	}
-	out.WriteString(text[last:])
-	return out.String()
-}
-
-func isAlnum(c byte) bool {
-	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }

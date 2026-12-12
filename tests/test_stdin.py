@@ -147,7 +147,9 @@ class StdinReadingTests(unittest.TestCase):
         limit = tvcommon.STDIN_LINE_MAX
         self.assertEqual(len(tvcommon.stdin_line(stream=io.BytesIO(b"x" * limit + b"\n"))), limit)
         self.assertEqual(len(tvcommon.stdin_line(stream=io.BytesIO(b"x" * limit))), limit)
-        for data in (b"x" * (limit + 1), b"x" * (limit + 1) + b"\n", b"x" * (limit * 4)):
+        self.assertEqual(len(tvcommon.stdin_line(stream=io.BytesIO(b"x" * limit + b"\r\n"))), limit)
+        for data in (b"x" * (limit + 1), b"x" * (limit + 1) + b"\n", b"x" * (limit * 4),
+                     b"x" * limit + b"\r\rb\n"):  # cut off at the CRs: not the whole line
             with self.subTest(size=len(data)), self.assertRaises(tvcommon.StdinError) as e:
                 tvcommon.stdin_line(stream=io.BytesIO(data))
             self.assertIn("16 KB", str(e.exception))

@@ -1,9 +1,13 @@
-"""A stand-in DLNA renderer on 127.0.0.1 for the dlna contract tests. It never touches the LAN.
+"""A stand-in DLNA renderer on loopback for the dlna contract tests. It never touches the LAN.
 
-It answers unicast SSDP on 127.0.0.1:1900 (dlna sends its M-SEARCH straight to the TV's
-address, never to the multicast group), serves a device description, and takes SOAP
+It answers unicast SSDP on port 1900 of its own address (dlna sends its M-SEARCH straight to
+the TV's address, never to the multicast group), serves a device description, and takes SOAP
 actions on AVTransport and RenderingControl, recording everything it's sent. When told
 a video's URL it fetches it, as a TV does, so dlna sees the TV start.
+
+dlna only ever asks a TV's port 1900, so each stub gets an address of its own: on Linux a
+free one in 127.0.0.0/8 (all of it is loopback there), so two test runs at once don't
+answer each other's searches; elsewhere 127.0.0.1, when its port 1900 is free.
 
 Playback follows `script`, a list of (state, RelTime, TrackDuration): after Play, the
 transport state is the first entry's; each GetPositionInfo answers with an entry and moves
@@ -11,8 +15,10 @@ to the next; past the end the state is STOPPED (`stop_at_end`), or the last entr
 """
 import html
 import http.server
+import random
 import re
 import socket
+import sys
 import threading
 import time
 import urllib.request
@@ -41,16 +47,10 @@ class Renderer:
         self.desc_gets = 0
         self.fetches = []         # status of each fetch of a video URL
         self.reset()
-        self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.udp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
-            self.udp.bind(("127.0.0.1", 1900))
-        except OSError as e:
-            self.udp.close()
-            raise NoSSDPPort(f"can't bind 127.0.0.1:1900 ({e})") from None
-        self.http = http.server.ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
+        self.host, self.udp = _ssdp_socket()
+        self.http = http.server.ThreadingHTTPServer((self.host, 0), self._handler())
         self.port = self.http.server_address[1]
-        self.base = f"http://127.0.0.1:{self.port}"
+        self.base = f"http://{self.host}:{self.port}"
         threading.Thread(target=self.http.serve_forever, daemon=True).start()
         threading.Thread(target=self._ssdp, daemon=True).start()
 
@@ -123,12 +123,15 @@ class Renderer:
         elif action == "Play":
             self.playing = True
         elif action == "GetTransportInfo":
-            out = f"<CurrentTransportState>{self._state()}</CurrentTransportState>" \
+            with self.lock:
+                state = self._state()
+            out = f"<CurrentTransportState>{state}</CurrentTransportState>" \
                   "<CurrentTransportStatus>OK</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed>"
         elif action == "GetPositionInfo":
-            entry = self._entry()
-            if self.script:
-                self.script.pop(0)
+            with self.lock:   # each answer takes one entry: never two at once taking the same
+                entry = self._entry()
+                if self.script:
+                    self.script.pop(0)
             rel, dur = (entry[1], entry[2]) if entry else ("0:00:00", "0:00:00")
             out = f"<Track>1</Track><TrackDuration>{dur}</TrackDuration><RelTime>{rel}</RelTime>"
         elif action == "GetVolume":
@@ -208,6 +211,44 @@ class Renderer:
                 return
             time.sleep(0.05)
         raise AssertionError(f"timed out waiting for {what}")
+
+
+def _ssdp_socket():
+    """(address, a UDP socket bound to its port 1900): a random 127.x.y.z on Linux, else 127.0.0.1.
+
+    SO_REUSEADDR means different things for UDP. On Linux it lets two sockets bind the very
+    same address and port, each then getting some of the datagrams: two runs on 127.0.0.1
+    would take each other's searches. So on Linux the stub has a 127.x.y.z of its own, where
+    SO_REUSEADDR only lets it sit beside a media server on this computer listening on
+    0.0.0.0:1900 (minidlna, say). On macOS and the BSDs SO_REUSEADDR (not SO_REUSEPORT) lets a
+    specific address bind beside a wildcard *:1900 listener (Spotify Connect, say) but still
+    refuses a second, identical bind, so a second run fails there instead of sharing."""
+    errors = []
+    linux = sys.platform.startswith("linux")
+    if linux:
+        rnd = random.Random()
+        for _ in range(20):
+            # About 12 million addresses: two runs at once pick the same one about once in 12
+            # million, and SO_REUSEADDR would then let both have it; not worth guarding against
+            host = f"127.{rnd.randint(64, 250)}.{rnd.randint(0, 255)}.{rnd.randint(1, 254)}"
+            udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            udp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                udp.bind((host, 1900))
+                return host, udp
+            except OSError as e:
+                udp.close()
+                errors.append(e)
+    udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    if not linux:
+        udp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        udp.bind(("127.0.0.1", 1900))
+        return "127.0.0.1", udp
+    except OSError as e:
+        udp.close()
+        raise NoSSDPPort(f"can't bind 127.0.0.1:1900 ({e}){f'; nor a 127.x.y.z ({errors[-1]})' if errors else ''}") \
+            from None
 
 
 def _st(data):
