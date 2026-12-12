@@ -23,6 +23,8 @@ func TestDispatch(t *testing.T) {
 		{[]string{"beam-core", "dlna", "--help"}, 0},
 		{[]string{"beam-core", "--help"}, 0},
 		{[]string{"beam-core"}, 2},
+		{[]string{"beam-core", "--api"}, 0},
+		{[]string{"beam-core", "--api", "x"}, 127},
 		{[]string{"/x/lgtv", "--help"}, 127},
 		{[]string{"beam-core", "lgtv", "status"}, 127},
 		{[]string{"/x/samsungtv", "on"}, 127},

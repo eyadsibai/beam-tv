@@ -29,7 +29,7 @@ jobs:
       - uses: cachix/install-nix-action@v31
       - uses: actions/setup-go@v5
         with:
-          go-version-file: core/go.mod
+          go-version: stable   # a patched Go (go.mod's go line is only the minimum, 1.24.0)
           cache: false
 
       # beam runs beam-core for an LG TV's commands, so it's built beside beam, as install.sh does

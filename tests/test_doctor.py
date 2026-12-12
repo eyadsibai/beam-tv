@@ -45,15 +45,19 @@ class DoctorTests(unittest.TestCase):
             mock.patch.object(doctor, "is_linux", lambda: True),
             mock.patch.object(doctor, "python_version", lambda: (3, 12)),
             mock.patch.object(doctor, "ufw_rules", lambda: self.rules),
+            mock.patch.object(doctor, "core_state", lambda: self.core),
         ]
+        self.core = ("/b/beam-core", doctor.wanted_api(), "")
         self.rules = ""
         self.devmode = (0, "Developer Mode session: 31:12:00 remaining")
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
         # What the checks read from the environment: the developer's shell mustn't leak in
-        for name in ("BEAM_TV", "BEAM_SONOS", "DLNA_PORT"):
+        for name in ("BEAM_TV", "BEAM_SONOS", "DLNA_PORT", "BEAM_CORE_API", "BEAM_CORE_BIN"):
             os.environ.pop(name, None)
+
+    real_core_state = staticmethod(doctor.core_state)
 
     def fake_run(self, argv, timeout=10, env=None):
         self.calls.append((argv, env))
@@ -422,6 +426,47 @@ class DoctorTests(unittest.TestCase):
         c = self.checks()[("screen", "developer mode on tv")]
         self.assertEqual(c["status"], doctor.FAIL)
         self.assertIn("reinstall Moonlight", c["fix"])
+
+    def test_developer_mode_without_beam_core_says_so(self):
+        self.write('BEAM_TV_tv="lg 192.0.2.10"\n')
+        self.tools |= {"sunshine", "hyprctl", "beam"}
+        self.key("tv.lg-devmode-token")
+        self.core = ("/b/beam-core", None, "not installed")
+        c = self.checks()[("screen", "developer mode on tv")]
+        self.assertEqual(c["status"], doctor.WARN)
+        self.assertIn("beam-core isn't there", c["detail"])
+        self.assertNotIn("couldn't check the session with LG", c["detail"])
+        self.assertIn("install Go", c["fix"])
+        self.assertEqual(self.calls, [])
+
+    def test_beam_core(self):
+        self.write('BEAM_TV_tv="lg 192.0.2.10"\n')
+        self.assertEqual(self.status("tools", "beam-core"), doctor.OK)
+        want = doctor.wanted_api()
+        self.assertIsInstance(want, int)   # the bash beam's BEAM_CORE_API, read from it
+        self.core = ("/b/beam-core", want + 1, "")
+        c = self.checks()[("tools", "beam-core")]
+        self.assertEqual(c["status"], doctor.WARN)
+        self.assertIn(f"it offers {want + 1}, beam needs {want}", c["detail"])
+        self.assertIn("./install.sh", c["fix"])
+        self.core = ("/b/beam-core", None, "not installed")
+        c = self.checks()[("tools", "beam-core")]
+        self.assertEqual(c["status"], doctor.FAIL)   # an LG TV is set up: its commands need it
+        self.assertIn("not installed: /b/beam-core", c["detail"])
+        self.write('BEAM_TV_tv="samsung 192.0.2.10"\n')
+        self.assertEqual(self.status("tools", "beam-core"), doctor.WARN)
+
+    def test_core_state_asks_the_real_one(self):
+        # A beam-core that answers --api; one from before --api (no tool by that name); none
+        d = pathlib.Path(self.tmp.name)
+        core = d / "beam-core"
+        for script, api in (('[ "$1" = --api ] && echo 7', 7), ('echo "no tool called $1" >&2; exit 127', 0)):
+            core.write_text(f"#!/bin/sh\n{script}\n")
+            core.chmod(0o755)
+            with mock.patch.dict(os.environ, {"BEAM_CORE_BIN": str(core)}):
+                self.assertEqual(self.real_core_state(), (core, api, ""))
+        with mock.patch.dict(os.environ, {"BEAM_CORE_BIN": str(d / "none")}):
+            self.assertEqual(self.real_core_state(), (d / "none", None, "not installed"))
 
     def test_developer_mode_unchecked_is_not_expired(self):
         self.write('BEAM_TV_tv="lg 192.0.2.10"\n')

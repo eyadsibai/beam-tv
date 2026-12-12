@@ -301,14 +301,14 @@ class Install:
         (inst / "share" / "beam").symlink_to(SHARE)
         self.beam_path = self.bin_dir / "beam"
         shutil.copy2(BIN / "beam", self.beam_path)
-        os.utime(self.beam_path, (0, 0))   # beam runs a beam-core only if it's not older than beam
+        os.utime(self.beam_path, (0, 0))   # older than beam-core: beam goes by beam-core --api, not times
         # beam-core notes each run, so a test can tell the Go beam was asked (and, with what
         # it doesn't have, handed the command back to the bash beam); not the harness's own
         # status checks (BEAM_E2E_HARNESS=1, from status()), which a journey never ran
         self.core_log = self.root / "core-runs"
         if beam_core():
             core = self.bin_dir / "beam-core"
-            core.write_text(f'#!/bin/sh\n[ -n "$BEAM_E2E_HARNESS" ] || echo "$*" >> "{self.core_log}"\n'
+            core.write_text(f'#!/bin/sh\n[ -n "$BEAM_E2E_HARNESS" ] || [ "$1" = --api ] || echo "$*" >> "{self.core_log}"\n'
                             f'exec "{beam_core()}" "$@"\n')
             core.chmod(0o755)
         for tool in ("cast", "dlna"):
