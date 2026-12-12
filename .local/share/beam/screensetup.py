@@ -138,7 +138,11 @@ def paired_clients(conf):
 # ---------- Sunshine's web API, on this machine ----------
 
 class SunshineError(Exception):
-    pass
+    """`log_message`: what beam's log says instead, when the message quotes what Sunshine said."""
+
+    def __init__(self, message="", log_message=None):
+        super().__init__(message)
+        self.log_message = log_message
 
 
 class NotRunning(SunshineError):
@@ -204,7 +208,10 @@ class Sunshine:
         except TimeoutError:
             raise SunshineError("Sunshine didn't answer in time") from None
         except (OSError, http.client.HTTPException) as e:
-            raise SunshineError(f"couldn't talk to Sunshine on port {self.port}: {e}") from None
+            # what failed may quote what answered (a status line that isn't HTTP): stderr only
+            raise SunshineError(f"couldn't talk to Sunshine on port {self.port}: {e}",
+                                log_message=f"couldn't talk to Sunshine on port {self.port} "
+                                            f"({type(e).__name__})") from None
         finally:
             conn.close()
         try:
@@ -222,7 +229,8 @@ class Sunshine:
             return status, out
         if status != 200:
             why = str(out.get("error") or "")[:200]
-            raise SunshineError(f"Sunshine answered {status}" + (f": {why}" if why else ""))
+            raise SunshineError(f"Sunshine answered {status}" + (f": {why}" if why else ""),
+                                log_message=f"Sunshine answered {status}")
         return status, out
 
     def clients(self):
@@ -701,6 +709,8 @@ def main(argv):
             return pair(term)
         except SunshineError as e:
             print(f"beam screen pair: {e}", file=sys.stderr)
+            # (redacted) why, on beam's line for the command; never what Sunshine itself said
+            tvcommon.log_error("screen", e.log_message or str(e))
             return 1
         except (EOFError, KeyboardInterrupt):
             print(file=sys.stderr)

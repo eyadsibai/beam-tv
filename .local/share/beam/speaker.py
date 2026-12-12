@@ -423,6 +423,13 @@ def run(kind, host, cmd, args, opts):
     raise ValueError(f"unknown speaker kind {kind!r} ({' or '.join(KINDS)})")
 
 
+def _log_error(msg):
+    """Why it failed, for beam's log; tvcommon only now, as the bar polls this often."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import tvcommon
+    tvcommon.log_error("speaker", msg)
+
+
 def main(argv):
     if len(argv) < 3 or argv[0] in ("-h", "--help"):
         print(USAGE, file=sys.stderr)
@@ -442,6 +449,9 @@ def main(argv):
         return 2
     except SpeakerError as e:
         print(f"speaker: {_printable(e)}", file=sys.stderr)  # what a device said is never a terminal escape
+        # The log has Beam's words only: the message may quote the speaker (a refusal's text,
+        # its players' names), and what a device says never reaches the log
+        _log_error(f"the {kind} speaker failed at {rest[0]} ({type(e).__name__}; its message is on stderr)")
         return 1
     if isinstance(out, dict):
         print(json.dumps(out))  # (JSON escapes control characters)

@@ -1170,11 +1170,11 @@ status_json() {
   LOG_TMP="$tmp"   # log_exit, the EXIT trap, removes it
   { rc=0; "$TV" status >"$tmp/tv" 2>/dev/null || rc=$?; echo "$rc" >"$tmp/tv.rc"; } &
   if [[ -n $SONOS && $SPEAKER_KIND == sonos ]]; then
-    { sonos_cmd status >"$tmp/sonos" 2>/dev/null || true; } &
+    { sonos_cmd status >"$tmp/sonos" 2>/dev/null || log_tolerated; } &
   elif [[ -n $SONOS && $SPEAKER_KIND == @(heos|musiccast) ]]; then
     # One connection for all three (a HEOS speaker serves few at a time), as sonos.py's lines
     { local st
-      st="$(speaker status 2>/dev/null)" || st='{}'
+      st="$(speaker status 2>/dev/null)" || { log_tolerated; st='{}'; }
       jq -r '"volume \(.volume // "")", "mute \(if .muted == true then "on" elif .muted == false then "off" else "" end)",
              "playback \(.playback // "")"' <<<"$st" >"$tmp/sonos" 2>/dev/null || : >"$tmp/sonos"; } &
   else
@@ -1183,6 +1183,7 @@ status_json() {
   { tv-screen status --json >"$tmp/screen" 2>/dev/null || echo '{}' >"$tmp/screen"; } &
   { "$PYTHON" -B "$SHARE/sleep.py" status --json >"$tmp/sleep" 2>/dev/null || echo '{}' >"$tmp/sleep"; } &
   wait
+  log_tolerated   # each one's failure is reported in the JSON, not the reason of the command's line
   field() { sed -n "s/^$1: *//p" "$tmp/tv" | head -1 | sed 's/ *$//'; }
   sonos_field() { sed -n "s/^$1 //p" "$tmp/sonos" | head -1 | tr -d '[:space:]'; }
   local tvvol screen_json sleep_json app_name; tvvol="$(field volume)"
@@ -1457,7 +1458,7 @@ main() {
                  "$(sed -n 's/^playback //p' <<<"$spk" | grep . || echo '?')"
              elif [[ -n $SONOS && $SPEAKER_KIND != sonos ]]; then
                local st
-               st="$(speaker status 2>/dev/null)" || st='{}'
+               st="$(speaker status 2>/dev/null)" || { log_tolerated; st='{}'; }
                printf '%-8s volume %s%s\n' "$SPEAKER_KIND:" "$(jq -r '.volume // "?"' <<<"$st")" \
                  "$(jq -r 'if .muted then ", muted" else "" end + if (.playback // "") != "" then ", \(.playback)" else "" end' <<<"$st")"
              fi ;;

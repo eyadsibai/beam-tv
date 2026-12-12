@@ -137,6 +137,13 @@ def run(host, cmd, args):
     raise SystemExit(f"sonos: usage: sonos.py HOST {cmd} ... (see sonos.py --help)")
 
 
+def _log_error(msg):
+    """Why it failed, for beam's log; tvcommon only now, as a success needs no log."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import tvcommon
+    tvcommon.log_error("sonos", msg)
+
+
 def main(argv):
     if len(argv) < 2 or argv[0] in ("-h", "--help"):
         print(__doc__.strip())
@@ -149,6 +156,12 @@ def main(argv):
         out = run(host, cmd, args)
     except SonosError as e:
         print(f"sonos: {e}", file=sys.stderr)
+        # Beam's words only: the message may quote the speaker, and a device's text never
+        # reaches the log. What kind of failure it was, from what raised it.
+        cause = e.__cause__
+        what = ("refused it" if isinstance(cause, urllib.error.HTTPError)
+                else "didn't answer" if cause is not None else "answered something odd")
+        _log_error(f"the Sonos {what} at {cmd} ({type(e).__name__}; its message is on stderr)")
         return 1
     if out is not None:
         print(out)

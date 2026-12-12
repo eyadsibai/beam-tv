@@ -13,6 +13,13 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels that pull request's run still going: only its latest
+# commit is tested, and the runners (macOS ones especially) aren't held by superseded runs.
+# Pushes to main each run to the end.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Every test here runs with Beam's LAN discovery off (CONTRIBUTING.md, "Tests"): no mDNS,
 # SSDP or Cast search, and no Wake-on-LAN past loopback. The network-namespace suites
 # (tests/e2e/run, scripts/tv-emulator run) turn it back on only inside their sealed network.
