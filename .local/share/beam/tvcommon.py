@@ -74,8 +74,11 @@ def _supervise(argv):
         # at a time with sigwait, with SIGCHLD saying it has ended: none can come between a
         # check and a wait (a handler only runs at Python's next bytecode, which could be after
         # a read that waits for the program's end: a TERM there was lost, and it ran on).
+        # (this must stay single-threaded: SIGCHLD goes to the process, and another thread with
+        # it unblocked could take it, leaving sigwait to wait for good)
         held = caught | {signal.SIGCHLD}
-        signal.pthread_sigmask(signal.SIG_BLOCK, held)
+        chld_ignored = signal.getsignal(signal.SIGCHLD) == signal.SIG_IGN
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, held)   # the mask it came with
         # (handlers all the same: one that comes once it's over mustn't end this before its line,
         # and SIGCHLD's default, to ignore it, could let some systems drop it even while held)
         for sig in (signal.SIGTERM, signal.SIGHUP):
@@ -89,9 +92,12 @@ def _supervise(argv):
         if child == 0:
             try:
                 os.close(r)
-                for sig in caught | {signal.SIGPIPE, signal.SIGXFSZ, signal.SIGCHLD}:
+                for sig in caught | {signal.SIGPIPE, signal.SIGXFSZ}:
                     signal.signal(sig, signal.SIG_DFL)
-                signal.pthread_sigmask(signal.SIG_UNBLOCK, held)
+                # as bash leaves them: an ignored SIGCHLD stays ignored, and the mask is the one
+                # this came with (SIGCHLD unblocked)
+                signal.signal(signal.SIGCHLD, signal.SIG_IGN if chld_ignored else signal.SIG_DFL)
+                signal.pthread_sigmask(signal.SIG_SETMASK, mask - {signal.SIGCHLD})
                 os.execv(exe, argv)
             except OSError as e:
                 os.write(w, str(e.errno).encode() + b" " + (e.strerror or "").encode())
@@ -110,7 +116,7 @@ def _supervise(argv):
         while chunk := os.read(r, 512):
             said += chunk
         os.close(r)
-        signal.pthread_sigmask(signal.SIG_UNBLOCK, held)
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
         if said:   # it never started: the file is there, so (as bash says) it can't be run
             no, _, why = said.decode(errors="replace").partition(" ")
             code, failed = 126, f"cannot run: {why}"
@@ -144,6 +150,7 @@ def _supervise(argv):
                        signal.SIGQUIT, signal.SIGSYS, signal.SIGTRAP):
             if sig != signal.SIGKILL:   # its disposition can't be set; it kills all the same
                 signal.signal(sig, signal.SIG_DFL)
+                signal.pthread_sigmask(signal.SIG_UNBLOCK, {sig})   # even one it came with blocked
             os.kill(os.getpid(), sig)
     return code
 

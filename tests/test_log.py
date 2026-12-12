@@ -1150,6 +1150,29 @@ class Supervisor(Sandbox):
                 p.wait()
                 self.fail(f"run {i}: the TERM was lost; the program ran on")
 
+    @unittest.skipUnless(os.path.exists("/proc/self/status"), "reads /proc")
+    def test_the_program_gets_the_mask_and_ignored_sigchld_it_would_from_bash(self):
+        # a SIGCHLD that came ignored stays ignored in the program, and a signal that came
+        # blocked stays blocked (SIGCHLD itself unblocked), as bash leaves them
+        def started_with(script):
+            r = subprocess.run([sys.executable, "-c", script], env=self.env, capture_output=True,
+                               text=True, timeout=30, check=False)
+            fields = dict(ln.split(":\t", 1) for ln in r.stdout.splitlines() if ln.startswith("Sig"))
+            return int(fields["SigBlk"], 16), int(fields["SigIgn"], 16), r
+        call = ("import os, signal, subprocess, sys\n{}\n"
+                f"sys.exit(subprocess.call([sys.executable, '-B', {str(TVCOMMON)!r}, 'supervise', "
+                "'grep', '-E', '^Sig(Blk|Ign)', '/proc/self/status']))")
+        bit = lambda s: 1 << (s - 1)   # noqa: E731
+        blk, ign, r = started_with(call.format(
+            "signal.signal(signal.SIGCHLD, signal.SIG_IGN); "
+            "signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGUSR1, signal.SIGTERM, signal.SIGCHLD})"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(ign & bit(signal.SIGCHLD), hex(ign))
+        self.assertEqual(blk & (bit(signal.SIGUSR1) | bit(signal.SIGTERM) | bit(signal.SIGCHLD)),
+                         bit(signal.SIGUSR1) | bit(signal.SIGTERM), hex(blk))
+        blk, ign, r = started_with(call.format(""))
+        self.assertEqual((blk, ign & bit(signal.SIGCHLD)), (0, 0), r.stderr)
+
     def test_ctrl_c_reaches_the_program_once_with_stdin_redirected(self):
         # beam youtube search <<<"$q": stdin isn't the terminal, stdout is; beam is its foreground
         import fcntl
@@ -1203,7 +1226,7 @@ class Supervisor(Sandbox):
         spec = importlib.util.spec_from_file_location("tvcommon_sup", TVCOMMON)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        saved = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+        saved = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGCHLD)}
         try:
             self.assertEqual(mod._supervise(["/bin/true", "a\x00b"]), 127)
         finally:
