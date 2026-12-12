@@ -195,8 +195,15 @@ class LogTest(unittest.TestCase):
     def test_a_blocked_log_never_piles_up_processes(self):
         """Ten failures at once against a `beam log` that hangs: two run at a time, each is
         stopped after 5 s, the rest are counted into the next line, and none is left running."""
-        service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
-        block = service[service.index("  property string lastLogged"):service.index("  function cast(path)")]
+        for folder in (PLUGIN, APP):   # the bar widget's copy and the remote app's
+            with self.subTest(folder=folder.name):
+                self.check_a_blocked_log(folder / "Service.qml")
+
+    def check_a_blocked_log(self, path):
+        service = path.read_text(encoding="utf-8")
+        start = service.index("  property string lastLogged")
+        end = service.index("\n  }\n", service.index("  Component {\n    id: logJob", start)) + len("\n  }\n")
+        block = service[start:end]
         with tempfile.TemporaryDirectory() as d:
             root = pathlib.Path(d)
             (root / "bin").mkdir()
