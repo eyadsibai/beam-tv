@@ -15,7 +15,7 @@ Only the bar widget needs Omarchy. Pick the parts that match your setup:
 | …plus `adb`, and network debugging on an Android TV | Screenshots, every app on the TV's home screen, what's playing and seeking ([network debugging](using-beam.md#android-tv-network-debugging-adb)) |
 | …plus any desktop with MPRIS (GNOME, KDE, Hyprland with playerctl) | Media keys and the desktop's player widget control the TV (`beam mpris`) |
 | Linux, and a TV plugged into this computer by HDMI, with a CEC adapter (below) and `libcec` | The TV's power, volume and keys, and switching it to this computer, with no network (HDMI-CEC). No apps, YouTube, typing or casting |
-| …plus [Quickshell](https://quickshell.org) (Arch, Omarchy, Nix, or anywhere else it's installed) | The remote and caster windows (`beam remote --window`, `beam cast --window`). A remote for Ubuntu, Debian and Fedora is planned separately |
+| …plus [Quickshell](https://quickshell.org) (Arch, Omarchy, Nix, or anywhere else it's installed) | The remote and caster windows (`beam remote --window`, `beam cast --window`). A remote for Ubuntu, Debian and Fedora is planned separately ([#162](https://github.com/eyadsibai/beam-tv/issues/162)) |
 | …plus Omarchy (4.6 or newer) | The `eyad.beam` bar widget, which opens those windows, and the TV submenu |
 | A Mac instead (macOS 13 or newer) | The remote, casting (with hardware encoding), scenes, and the [menu-bar app](omarchy-and-mac.md#on-a-mac-the-menu-bar-app). Not the wireless screen or media keys |
 

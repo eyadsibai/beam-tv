@@ -12,7 +12,7 @@ beam cast --window         # the caster (beam gui too)
 beam remote --window --toggle   # open it, or close it when it's open
 ```
 
-The app needs [Quickshell](https://quickshell.org) (the `qs` command): it runs on Arch (`pacman -S quickshell`), on Omarchy (which has it already), with Nix, and anywhere else Quickshell is installed. The AUR, Nix and Homebrew (on Linux) packages ship the app in `share/beam-tv/apps/linux`, without Quickshell itself; a source checkout runs it from `apps/linux`. A remote for Ubuntu, Debian and Fedora is planned separately; there, `beam web` (the remote in a phone's browser) and `beam remote` in a terminal work today.
+The app needs [Quickshell](https://quickshell.org) (the `qs` command): it runs on Arch (`pacman -S quickshell`), on Omarchy (which has it already), with Nix, and anywhere else Quickshell is installed. The AUR, Nix and Homebrew (on Linux) packages ship the app in `share/beam-tv/apps/linux`, without Quickshell itself; a source checkout runs it from `apps/linux`. A remote for Ubuntu, Debian and Fedora is planned separately ([#162](https://github.com/eyadsibai/beam-tv/issues/162)); there, `beam web` (the remote in a phone's browser) and `beam remote` in a terminal work today.
 
 Inside Omarchy the windows follow the current theme (its colours, type, corners and controls), so they look like the rest of the desktop; elsewhere they have Beam's own look. The D-pad and the keys are round, and keys that belong together sit in one pill, everywhere. One copy of the app runs at a time: asking for a window shows it in the running one, and the app quits when its last window closes.
 
