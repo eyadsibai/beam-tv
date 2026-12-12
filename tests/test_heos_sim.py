@@ -1,10 +1,13 @@
 """The HEOS simulator (tests/sim/heos_sim.py) checked on its own, over its CLI on 127.0.0.1:
 the players /_sim/set gives it are the ones that answer, removed or added."""
 import json
+import os
 import pathlib
 import socket
 import sys
 import unittest
+
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "contract"))
 import speaker_harness  # noqa: E402
