@@ -228,6 +228,8 @@ class BeamSleepTests(unittest.TestCase):
             ran.append(argv)
             if len(ran) == new_timer_after:
                 self.beam("tv", "off", "--in", "1h")
+            if isinstance(codes[len(ran) - 1], Exception):
+                raise codes[len(ran) - 1]
             return subprocess.CompletedProcess(argv, codes[len(ran) - 1])
         self.beam("tv", "off", "--in", "45m")
         token = self.record("living")["token"]
@@ -247,6 +249,18 @@ class BeamSleepTests(unittest.TestCase):
         # A timer set meanwhile takes over: no more tries
         rc, ran, _ = self.fire_with([1, 1, 1], new_timer_after=1)
         self.assertEqual(len(ran), 1)
+
+    def test_a_launch_that_fails_says_why_in_the_log(self):
+        # The timer's stderr goes nowhere: the log says it, with the error's kind only
+        for error, said in ((subprocess.TimeoutExpired([str(BEAM)], 180), "beam tv off took over 180 s"),
+                            (PermissionError(13, "Permission denied", "/secret/path/beam"),
+                             "couldn't run beam to turn the TV off: PermissionError")):
+            with self.subTest(error=type(error).__name__), mock.patch.object(sleep.tvcommon, "log") as log, \
+                    mock.patch("sys.stderr"):
+                rc, ran, _ = self.fire_with([error, 0])
+                self.assertEqual((rc, len(ran)), (0, 2))   # and tried again
+                log.assert_any_call("sleep", "ERROR", safe=said)
+                self.assertNotIn("/secret/path", str(log.call_args_list))
 
     def test_without_systemd_a_background_process_turns_off_the_recorded_tv(self):
         self.systemd(ok=False)

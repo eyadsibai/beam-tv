@@ -8,6 +8,13 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels that pull request's run still going: only its latest
+# commit is tested, and the runners (macOS ones especially) aren't held by superseded runs.
+# Pushes to main each run to the end.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Every test here runs with Beam's LAN discovery off (CONTRIBUTING.md, "Tests"): no mDNS,
 # SSDP or Cast search, and no Wake-on-LAN past loopback. The network-namespace suites
 # (tests/e2e/run, scripts/tv-emulator run) turn it back on only inside their sealed network.
@@ -87,8 +94,9 @@ jobs:
           sudo apt-get install -y -qq fish zsh  # so the completion tests cover them too
           # tests/test_no_discovery.py runs tools in a network and mount namespace (unshare)
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          # ...and runs lgtv and samsungtv with uv offline: their libraries go in the cache first
-          for s in .local/bin/lgtv .local/bin/samsungtv; do uv sync -q --script "$s"; done
+          # ...and runs lgtv and samsungtv with uv offline: their libraries go in the cache first,
+          # with chromecast.py's (pychromecast), which the Cast contract tests run
+          for s in .local/bin/lgtv .local/bin/samsungtv .local/share/beam/chromecast.py; do uv sync -q --script "$s"; done
           python3 -B -m unittest discover -s tests -v
 
       - name: Contract tests against beam-core
@@ -110,9 +118,10 @@ jobs:
         with:
           version: ${{ steps.tools.outputs.uv }}
 
-      # lgtv runs through uv: its libraries go in the cache once, before the two runs
-      - name: lgtv's libraries
-        run: uv sync -q --script .local/bin/lgtv
+      # lgtv, samsungtv and chromecast.py run through uv: their libraries go in the cache once,
+      # before the two runs
+      - name: The uv scripts' libraries
+        run: for s in .local/bin/lgtv .local/bin/samsungtv .local/share/beam/chromecast.py; do uv sync -q --script "$s"; done
 
       - name: Contract tests, twice at once
         env:

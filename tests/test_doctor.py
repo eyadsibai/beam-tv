@@ -8,6 +8,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -72,6 +73,20 @@ class DoctorTests(unittest.TestCase):
 
     def status(self, group, title):
         return self.checks()[(group, title)]["status"]
+
+    def test_recent_errors_from_both_log_files(self):
+        path = tvcommon.log_path()
+        path.parent.mkdir(parents=True)
+        now = time.strftime("%Y-%m-%dT%H:%M:%S.000+0000")
+        path.with_name("beam.log.1").write_text(f"{now} lgtv ERROR [1] rotated out\n")
+        path.write_text(f"{now} cast INFO [2] playing\n")
+        r = doctor.Report()
+        doctor.check_log(r)
+        self.assertEqual([c["detail"] for c in r.checks if c["status"] == doctor.WARN], ["lgtv: [1] rotated out"])
+        path.unlink()   # either file may be missing
+        r = doctor.Report()
+        doctor.check_log(r)
+        self.assertEqual(len([c for c in r.checks if c["status"] == doctor.WARN]), 1)
 
     def test_all_good(self):
         self.write()

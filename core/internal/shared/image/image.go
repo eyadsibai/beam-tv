@@ -143,6 +143,7 @@ func Fetch(uri string, limit int) ([]byte, error) {
 		TLSClientConfig: ws.TLSConfig(""),
 		DialContext:     (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
 	}}
+	defer client.CloseIdleConnections() // its own transport: no connection outlives the call (peek fetches each frame)
 	resp, err := client.Get(uri)
 	if err != nil {
 		return nil, err
