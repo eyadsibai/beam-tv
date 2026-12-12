@@ -697,6 +697,9 @@ class StoredSecretsStayOut(Sandbox):
             (f"id x{SAMSUNG_TOKEN}y", "id xa keyy"),
             ("got %22abcDEF123xyz%22 and \\nabcDEF123xyz", "got %22a key%22 and \\na key"),
             ("zabcDEF123xyz and 1712345678 stay", "zabcDEF123xyz and 1712345678 stay"),
+            (f"\\x00{SAMSUNG_TOKEN} \\u0012{SAMSUNG_TOKEN} \\U0001f600{SAMSUNG_TOKEN}", "\\x00a key \\u0012a key \\U0001f600a key"),
+            ("\\x00abcDEF123xyz \\u0012abcDEF123xyz \\U0001F600abcDEF123xyz", "\\x00a key \\u0012a key \\U0001F600a key"),
+            ("x1abcDEF123xyz and 912345678", "x1abcDEF123xyz and 912345678"),
         ]:
             with self.subTest(text=text):
                 self.assertEqual(tvcommon.redact(text), out)
@@ -724,14 +727,25 @@ class StoredSecretsStayOut(Sandbox):
         for text, out in [
             (f"token={SAMSUNG_TOKEN} ({SAMSUNG_TOKEN})", "token=… (a key)"),
             ("x?token%3D87651234 at /home/u/x.mkv", "x?token%3D… at /home/u/x.mkv"),
-            ('{"token":87651234}', '{"…":…}'),
-            ('{"token": "87651234"}', '{"…": "…"}'),
-            ("{'data': {'token': '87651234'}}", "{'…': {'…': '…'}}"),
-            ("token: 87651234, then refused", "token: …, then refused"),
+            ('{"token":87651234}', '{"token":…}'),
+            ('{"token":"99887766"}', '{"token":"…"}'),
+            ('{"token" : "87651234"}', '{"token" : "…"}'),
+            ("{'data': {'token': '87651234'}}", "{'data': {'token': '…'}}"),
+            ("token:\t\t87651234, then refused", "token:\t\t…, then refused"),
             ("TV at 127.0.0.9 refused", "TV at 127.0.0.9 refused"),
+            # the rest of what it says stays as it is: a typo in quotes, an error's own text
+            ("unknown command 'sttaus'; see: samsungtv --help", "unknown command 'sttaus'; see: samsungtv --help"),
+            ("pairing failed: 'ms.channel.unauthorized' (\"the TV said no\")",
+             "pairing failed: 'ms.channel.unauthorized' (\"the TV said no\")"),
+            ("invalid token: the TV refused", "invalid token: the TV refused"),
         ]:
             with self.subTest(text=text):
                 self.assertEqual(tvcommon.scrub_secrets(text), out)
+
+    def test_a_unicode_digit_isnt_a_neighbour(self):
+        """Digits are ASCII ones, as in Go: an Arabic-Indic digit next to the token is no part of it."""
+        (self.keys() / "samsung.samsung-token").write_text(SAMSUNG_TOKEN)
+        self.assertEqual(tvcommon.redact(f"\u0663{SAMSUNG_TOKEN}\u0663"), "\u0663a key\u0663")
 
     def test_a_token_being_paired_into_and_a_new_one_are_known(self):
         staged = self.keys() / "samsung.samsung-token.x1.new"   # cmd_pair's file, as samsungtvws fills it

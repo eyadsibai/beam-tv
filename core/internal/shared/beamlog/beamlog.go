@@ -59,13 +59,16 @@ var (
 	linkRe      = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*(?:://|%3[Aa]%2[Ff]%2[Ff])[^ ]+`)
 	videoIDRe   = regexp.MustCompile(`([?&])[vV]=[A-Za-z0-9_-]{6,}`)
 	tokenRe     = regexp.MustCompile(`(?i)(token(?:=|%3d))[^ &]+`)
-	pathExtRe   = regexp.MustCompile(`(?i)(?:~/|/|[^ '"/]+/)[^'"]*\.(?:` + exts + `)`)
-	fileExtRe   = regexp.MustCompile(`(?i)[^ '"/():,]+\.(?:` + exts + `)`)
-	pathRe      = regexp.MustCompile(`[^ '"/]*/[^ '"]+|[^ '"/]+/`)
-	macRe       = regexp.MustCompile(`[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}`)
-	keyRe       = regexp.MustCompile(`[A-Za-z0-9_-]{20,}`)
-	hexRe       = regexp.MustCompile(`[0-9A-Fa-f]{12,}`)
-	digitsRe    = regexp.MustCompile(`^[0-9]+$`)
+	// a token's value after "token:", when it looks like one (6+ of [A-Za-z0-9_-] with a
+	// digit): RE2 has no look-ahead, so tokenField checks that
+	tokenFieldRe = regexp.MustCompile(`(?i)(token["']?:[ \t]*)([A-Za-z0-9_-]+)`)
+	pathExtRe    = regexp.MustCompile(`(?i)(?:~/|/|[^ '"/]+/)[^'"]*\.(?:` + exts + `)`)
+	fileExtRe    = regexp.MustCompile(`(?i)[^ '"/():,]+\.(?:` + exts + `)`)
+	pathRe       = regexp.MustCompile(`[^ '"/]*/[^ '"]+|[^ '"/]+/`)
+	macRe        = regexp.MustCompile(`[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}`)
+	keyRe        = regexp.MustCompile(`[A-Za-z0-9_-]{20,}`)
+	hexRe        = regexp.MustCompile(`[0-9A-Fa-f]{12,}`)
+	digitsRe     = regexp.MustCompile(`^[0-9]+$`)
 )
 
 // Redact is free text (an error, a tool's stderr) for the log: no file, path, link, quoted
@@ -76,6 +79,7 @@ func Redact(s string) string {
 	}
 	s = controlRe.ReplaceAllString(s, " ")
 	s = tokenRe.ReplaceAllString(s, "${1}…")
+	s = tokenFieldRe.ReplaceAllStringFunc(s, tokenField)
 	s = withoutSecrets(s)
 	// After each word that names a file, the text up to ": " (or the end) is "…"
 	var tails strings.Builder
@@ -204,11 +208,13 @@ func storedSecrets() []string {
 	return out
 }
 
-var escapeBeforeRe = regexp.MustCompile(`(?:%[0-9A-Fa-f]{2}|\\[A-Za-z])$`)
+var escapeBeforeRe = regexp.MustCompile(`(?:%[0-9A-Fa-f]{2}|\\[A-Za-z]|\\x[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}|\\U[0-9A-Fa-f]{8})$`)
+
+const escapeMax = 10 // bytes of the longest escape, \U0001f600
 
 // standsAlone is whether secret at s[i:] isn't part of a longer word (rule 1c's boundary): no
-// digit next to an all-digit secret, no letter or digit next to another; the end of a %XX or
-// \x escape just before it doesn't count.
+// digit next to an all-digit secret, no letter or digit next to another; the end of an escape
+// just before it (%XX, \n, \x00, \u0012, \U0001f600) doesn't count.
 func standsAlone(s string, i int, secret string) bool {
 	digits := strings.Trim(secret, "0123456789") == ""
 	near := func(b byte) bool {
@@ -221,7 +227,7 @@ func standsAlone(s string, i int, secret string) bool {
 	if end < len(s) && near(s[end]) {
 		return false
 	}
-	return i == 0 || !near(s[i-1]) || escapeBeforeRe.MatchString(s[max(0, i-3):i])
+	return i == 0 || !near(s[i-1]) || escapeBeforeRe.MatchString(s[max(0, i-escapeMax):i])
 }
 
 // withoutSecrets is rule 1c: each stored secret in s that stands alone is "a key".
@@ -244,6 +250,15 @@ func withoutSecrets(s string) string {
 		s = out.String() + s
 	}
 	return s
+}
+
+// tokenField is rule 1b': "token: …" when the value looks like a token, else as it was
+func tokenField(m string) string {
+	sm := tokenFieldRe.FindStringSubmatch(m)
+	if len(sm[2]) < 6 || !strings.ContainsAny(sm[2], "0123456789") {
+		return m
+	}
+	return sm[1] + "…"
 }
 
 func cut(s string) string {

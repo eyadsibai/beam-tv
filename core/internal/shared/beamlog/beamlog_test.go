@@ -402,13 +402,17 @@ func TestEscapedTextAroundStoredSecret(t *testing.T) {
 	write(t, filepath.Join(keys, "samsung.samsung-token"), samsungToken)
 	write(t, filepath.Join(keys, "lg.lg-client-key"), "abcDEF123xyz")
 	for in, want := range map[string]string{
-		"url%3Fx%3D1%26tok%3D" + samsungToken + "%26y":          "url%3Fx%3D1%26tok%3Da key%26y",
-		"a%22" + samsungToken + "%22":                           "a%22a key%22",
-		`{\n` + samsungToken + `\n}`:                            `{\na key\n}`,
-		"id x" + samsungToken + "y":                             "id xa keyy",
-		`got %22abcDEF123xyz%22 and \nabcDEF123xyz`:             `got %22a key%22 and \na key`,
-		"zabcDEF123xyz and 1712345678 stay":                     "zabcDEF123xyz and 1712345678 stay",
-		"x?token%3D" + samsungToken + " and token%3d87651234&y": "x?token%3D… and token%3d…&y",
+		"url%3Fx%3D1%26tok%3D" + samsungToken + "%26y":                                  "url%3Fx%3D1%26tok%3Da key%26y",
+		"a%22" + samsungToken + "%22":                                                   "a%22a key%22",
+		`{\n` + samsungToken + `\n}`:                                                    `{\na key\n}`,
+		"id x" + samsungToken + "y":                                                     "id xa keyy",
+		`got %22abcDEF123xyz%22 and \nabcDEF123xyz`:                                     `got %22a key%22 and \na key`,
+		"zabcDEF123xyz and 1712345678 stay":                                             "zabcDEF123xyz and 1712345678 stay",
+		`\x00` + samsungToken + ` \u0012` + samsungToken + ` \U0001f600` + samsungToken: `\x00a key \u0012a key \U0001f600a key`,
+		`\x00abcDEF123xyz \u0012abcDEF123xyz \U0001F600abcDEF123xyz`:                    `\x00a key \u0012a key \U0001F600a key`,
+		"x1abcDEF123xyz and 912345678":                                                  "x1abcDEF123xyz and 912345678",
+		"\u0663" + samsungToken + "\u0663":                                              "\u0663a key\u0663",
+		"x?token%3D" + samsungToken + " and token%3d87651234&y":                         "x?token%3D… and token%3d…&y",
 	} {
 		if got := Redact(in); got != want {
 			t.Errorf("Redact(%q) = %q, want %q", in, got, want)
@@ -438,5 +442,21 @@ func TestLinkedKeyFileFollowed(t *testing.T) {
 	}
 	if got := Redact("token " + samsungToken + " and 99999999"); got != "token a key and 99999999" {
 		t.Errorf("got %q", got)
+	}
+}
+
+// Rule 1b': a value after "token:" that looks like a token (6+ of [A-Za-z0-9_-], a digit in
+// them); plain words stay (the corpus has the rest)
+func TestTokenField(t *testing.T) {
+	sandbox(t)
+	for in, want := range map[string]string{
+		"invalid token: the TV refused":           "invalid token: the TV refused",
+		"token:\t\t87651234, then refused":        "token: …, then refused",
+		"token: abcdef and token: 12345 stay":     "token: abcdef and token: 12345 stay",
+		"TOKEN: x-1_yz9 and token:abc123def4 too": "TOKEN: … and token:… too",
+	} {
+		if got := Redact(in); got != want {
+			t.Errorf("Redact(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
