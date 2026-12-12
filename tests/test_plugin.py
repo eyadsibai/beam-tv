@@ -6,6 +6,7 @@ import os
 import pathlib
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import unittest
@@ -177,6 +178,52 @@ class LogTest(unittest.TestCase):
         self.assertIn('command: ["beam", "log", "plugin", level, "--stdin"]', service)
         words = service[service.index("function commandWords"):]
         self.assertIn("break", words[:words.index("\n  }")])   # stops at the first word that isn't a command's
+
+    @unittest.skipUnless(shutil.which("qs"), "needs Quickshell")
+    def test_a_blocked_log_never_piles_up_processes(self):
+        """Ten failures at once against a `beam log` that hangs: two run at a time, each is
+        stopped after 5 s, the rest are counted into the next line, and none is left running."""
+        service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
+        block = service[service.index("  property string lastLogged"):service.index("  function cast(path)")]
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / "bin").mkdir()
+            calls = root / "calls"
+            beam = root / "bin" / "beam"
+            beam.write_text(f'#!/bin/sh\necho "start $$" >>"{calls}"\ncat >>"{calls}"\nexec sleep 60\n')
+            beam.chmod(0o755)
+            (root / "shell.qml").write_text(
+                "import QtQuick\nimport Quickshell\nimport Quickshell.Io\nShellRoot {\n  id: root\n" + block + """
+  property int peak: 0
+  Timer { interval: 50; repeat: true; running: true; onTriggered: root.peak = Math.max(root.peak, root.logJobs) }
+  Component.onCompleted: { for (let i = 0; i < 10; i++) root.log("WARN", "failure " + i) }
+  Timer { interval: 6500; running: true; onTriggered: { console.log("PEAK " + root.peak); root.log("WARN", "after") } }
+  Timer { interval: 7500; running: true; onTriggered: Qt.quit() }
+}
+""")
+            env = {"PATH": f"{root / 'bin'}:/usr/bin:/bin", "HOME": str(root), "QT_QPA_PLATFORM": "offscreen",
+                   "XDG_RUNTIME_DIR": str(root), "XDG_CONFIG_HOME": str(root / "config"),
+                   "XDG_STATE_HOME": str(root / "state"), "XDG_CACHE_HOME": str(root / "cache")}
+            r = subprocess.run(["qs", "-p", str(root / "shell.qml")], env=env, capture_output=True,
+                               text=True, timeout=60, check=False)
+            out = r.stdout + r.stderr
+            lines = calls.read_text().splitlines() if calls.exists() else []
+            pids = [int(line.split()[1]) for line in lines if line.startswith("start ")]
+            alive = []
+            for n, pid in enumerate(pids):
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    continue
+                alive.append(n)
+                os.kill(pid, signal.SIGTERM)
+            self.assertIn("PEAK 2", out, out)
+            self.assertEqual(len(pids), 3, lines)
+            self.assertIn("(8 earlier lines weren't logged: the log was busy) after", lines)
+            # the first two ran past their 5 s and were stopped; the third was still within its
+            # 5 s when this test's shell quit, so it's only cleaned up here
+            self.assertNotIn(0, alive)
+            self.assertNotIn(1, alive)
 
     def test_the_bars_command_words_are_beams(self):
         import importlib.util

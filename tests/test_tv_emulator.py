@@ -40,19 +40,29 @@ class TvEmulatorGuardTest(unittest.TestCase):
         return subprocess.run(["bash", str(SCRIPT), *args], capture_output=True, text=True, timeout=30,
                               env=env, check=False)
 
+    def records_of_the_sleeper(self):
+        """A whole record (pid, start time, namespace), which only the own-network guard turns
+        down, and a pid alone, which is malformed."""
+        start, net = self.identity(self.sleeper.pid)
+        return f"{self.sleeper.pid} {start} {net}\n", f"{self.sleeper.pid}\n"
+
     def test_run_refuses_a_holder_in_our_own_network(self):
-        (self.dir / "ns.pid").write_text(f"{self.sleeper.pid}\n")
-        p = self.run_script("run", "true")
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("not running", p.stderr)
+        for record in self.records_of_the_sleeper():
+            with self.subTest(record=record):
+                (self.dir / "ns.pid").write_text(record)
+                p = self.run_script("run", "true")
+                self.assertNotEqual(p.returncode, 0)
+                self.assertIn("not running", p.stderr)
 
     @needs_flock
     def test_stop_leaves_a_process_that_isnt_a_device(self):
-        (self.dir / "lg.pid").write_text(f"{self.sleeper.pid}\n")
-        p = self.run_script("lg", "stop")
-        self.assertIn("lg: not running", p.stdout)
-        self.assertIsNone(self.sleeper.poll(), "stop killed an unrelated process")
-        self.assertIn("lg: stopped", self.run_script("lg", "status").stdout)
+        for record in self.records_of_the_sleeper():
+            with self.subTest(record=record):
+                (self.dir / "lg.pid").write_text(record)
+                p = self.run_script("lg", "stop")
+                self.assertIn("lg: not running", p.stdout)
+                self.assertIsNone(self.sleeper.poll(), "stop killed an unrelated process")
+                self.assertIn("lg: stopped", self.run_script("lg", "status").stdout)
 
     def other_namespace_sleeper(self):
         """A sleep in a network namespace of its own: what a device looks like from outside."""
