@@ -203,7 +203,7 @@ The flake (x86_64 and aarch64, Linux and macOS) brings Python, uv, jq, ffmpeg (t
 
 ### On Ubuntu, Debian or Fedora
 
-There's no `.deb` or `.rpm` yet. Use Nix (above), [Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux) (`brew install eyadsibai/tap/beam-tv`), or `install.sh` with your distribution's packages plus `uv` and a current `yt-dlp`: [the exact commands](docs/install.md#ubuntu-debian-fedora) for Ubuntu 24.04+, Debian 12+ and Fedora, which CI runs in fresh containers of each.
+There's no `.deb` or `.rpm` yet. Use Nix (above), [Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux) (`brew install eyadsibai/tap/beam-tv`), or `install.sh` with your distribution's packages plus `uv` and a current `yt-dlp`: [the exact commands](docs/install.md#ubuntu-debian-fedora) for Ubuntu 24.04+, Debian 12+ (Debian 12 with Go from go.dev or backports) and Fedora, which CI runs in fresh containers of each.
 
 ### From source (Linux, or a Mac)
 

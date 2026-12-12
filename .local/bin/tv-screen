@@ -419,8 +419,17 @@ status_says_on() {
 
 ensure_tv_awake() {
   tv_controllable || return 0
-  local st end=$((SECONDS + 35))
-  st="$("${TV_TOOL[@]}" status 2>/dev/null || true)"
+  local st end=$((SECONDS + 35)) rc=0 errf err
+  # Its errors apart (only what it printed says whether the TV is on): Beam without
+  # beam-core can't reach an LG TV at all, which waiting on the TV wouldn't fix; say so
+  # (beam's own words, with the fix) and stop
+  errf="$(mktemp)"
+  st="$("${TV_TOOL[@]}" status 2>"$errf")" || rc=$?
+  err="$(<"$errf")"
+  rm -f -- "$errf"
+  if ((rc != 0)) && [[ $err == *"beam-core, which isn't installed"* ]]; then
+    die "$(grep -m1 "beam-core, which isn't installed" <<<"$err")"
+  fi
   if status_says_on "$st"; then
     return 0
   fi
