@@ -379,21 +379,46 @@ Item {
     lastLoggedAt = now
     sendLog(level, text)
   }
+  // At most two `beam log`s run at once, and each gets 5 s: a log that blocks or fails over
+  // and over can't pile up processes while the polling goes on. Lines that come while both are
+  // busy are counted, and the count goes in with the next line that gets through.
+  property int logJobs: 0
+  property int logDropped: 0
   function sendLog(level, text) {
+    if (logJobs >= 2) { logDropped++; return }
+    if (logDropped > 0) {
+      text = "(" + logDropped + " earlier lines weren't logged: the log was busy) " + text
+      logDropped = 0
+    }
     var job = logJob.createObject(root, { level: level, input: text })
-    if (job) job.running = true
+    if (!job) return
+    logJobs++
+    job.running = true
   }
   Component {
     id: logJob
     Process {
+      id: job
       property string level: "INFO"
       property string input: ""
       property bool began: false
+      property bool done: false
+      function finish() {
+        if (done) return
+        done = true
+        root.logJobs = Math.max(0, root.logJobs - 1)
+        destroy()
+      }
       command: ["beam", "log", "plugin", level, "--stdin"]
       stdinEnabled: true
       onStarted: { began = true; write(input.replace(/[\r\n]+/g, " ") + "\n"); stdinEnabled = false }
-      onExited: destroy()   // never logged itself: a log that can't be written stays quiet
-      onRunningChanged: if (!running && !began) destroy()
+      onExited: finish()   // never logged itself: a log that can't be written stays quiet
+      onRunningChanged: if (!running && !began) finish()
+      property Timer deadline: Timer {
+        interval: 5000
+        running: true
+        onTriggered: { job.running = false; job.finish() }
+      }
     }
   }
 
