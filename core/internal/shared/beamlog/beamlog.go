@@ -15,10 +15,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
 // Max is the size past which the log moves to beam.log.1 (one kept) and starts again. A var
@@ -54,6 +57,7 @@ var (
 	quotedRe    = regexp.MustCompile(`(^|[^A-Za-z0-9])('[^']*'|"[^"]*"|“[^”]*”|‘[^’]*’|«[^»]*»)`)
 	linkRe      = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*(?:://|%3[Aa]%2[Ff]%2[Ff])[^ ]+`)
 	videoIDRe   = regexp.MustCompile(`([?&])[vV]=[A-Za-z0-9_-]{6,}`)
+	tokenRe     = regexp.MustCompile(`(?i)(token=)[^ &]+`)
 	pathExtRe   = regexp.MustCompile(`(?i)(?:~/|/|[^ '"/]+/)[^'"]*\.(?:` + exts + `)`)
 	fileExtRe   = regexp.MustCompile(`(?i)[^ '"/():,]+\.(?:` + exts + `)`)
 	pathRe      = regexp.MustCompile(`[^ '"/]*/[^ '"]+|[^ '"/]+/`)
@@ -70,6 +74,8 @@ func Redact(s string) string {
 		s = string(r[:inputMax])
 	}
 	s = controlRe.ReplaceAllString(s, " ")
+	s = tokenRe.ReplaceAllString(s, "${1}…")
+	s = withoutSecrets(s)
 	// After each word that names a file, the text up to ": " (or the end) is "…"
 	var tails strings.Builder
 	for {
@@ -128,6 +134,91 @@ func Redact(s string) string {
 		return "a key"
 	})
 	return cut(strings.Trim(s, " "))
+}
+
+const secretMin = 6       // characters a stored secret needs to be looked for
+const secretFileMax = 512 // bytes: bigger files in keys/ (a certificate, a private key) aren't looked at
+
+type seenSecret struct {
+	mtime int64
+	size  int64
+	value string
+}
+
+var (
+	secretsMu   sync.Mutex
+	secretsSeen = map[string]seenSecret{} // each file read again only when it changes
+)
+
+// storedSecrets is the pairing keys and tokens Beam keeps (config.KeysDir: a Samsung TV's
+// token, an LG TV's client key, a token file being paired into), longest first, as
+// tvcommon._stored_secrets.
+func storedSecrets() []string {
+	secretsMu.Lock()
+	defer secretsMu.Unlock()
+	dir := config.KeysDir()
+	entries, _ := os.ReadDir(dir)
+	found := map[string]seenSecret{}
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".pem") || !e.Type().IsRegular() {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || info.Size() > secretFileMax {
+			continue
+		}
+		path := filepath.Join(dir, e.Name())
+		seen, ok := secretsSeen[path]
+		if !ok || seen.mtime != info.ModTime().UnixNano() || seen.size != info.Size() {
+			f, err := os.Open(path)
+			if err != nil {
+				continue
+			}
+			b, _ := io.ReadAll(io.LimitReader(f, secretFileMax))
+			f.Close()
+			seen = seenSecret{info.ModTime().UnixNano(), info.Size(), strings.TrimSpace(string(b))}
+		}
+		found[path] = seen
+	}
+	secretsSeen = found
+	var out []string
+	have := map[string]bool{}
+	for _, s := range found {
+		if len([]rune(s.value)) >= secretMin && !strings.Contains(s.value, " ") && !have[s.value] {
+			have[s.value] = true
+			out = append(out, s.value)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return len(out[i]) > len(out[j]) })
+	return out
+}
+
+func alnum(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9'
+}
+
+// withoutSecrets is rule 1c: each stored secret in s, where no letter or digit is next to it,
+// is "a key".
+func withoutSecrets(s string) string {
+	for _, secret := range storedSecrets() {
+		var out strings.Builder
+		for {
+			i := strings.Index(s, secret)
+			if i < 0 {
+				break
+			}
+			end := i + len(secret)
+			if (i > 0 && alnum(s[i-1])) || (end < len(s) && alnum(s[end])) {
+				out.WriteString(s[:i+1])
+				s = s[i+1:]
+				continue
+			}
+			out.WriteString(s[:i] + "a key")
+			s = s[end:]
+		}
+		s = out.String() + s
+	}
+	return s
 }
 
 func cut(s string) string {

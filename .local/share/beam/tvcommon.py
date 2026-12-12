@@ -1457,6 +1457,13 @@ REDACT_INPUT_MAX = 4000
 # 1. control characters (C0, DEL, C1 with NEL, the line and paragraph separators): each run
 #    becomes one space, so a message can't start a line of its own
 _R_CONTROL = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029]+")
+# 1b. the value of any token= parameter (?token=, access_token=, TOKEN=), whatever its
+#    characters, up to a space or "&": "token=…". First, so no rule below leaves part of it
+_R_TOKEN_PARAM = re.compile(r"(?i)(token=)[^ &]+")
+# 1c. a pairing key or token Beam keeps (the files in config_dir()/keys, as _stored_secrets reads
+#    them), wherever it is, not inside a longer word: "a key". A Samsung token is 8 digits, which
+#    no other rule would take for a secret. Python and Go only: bash and Swift log no TV's errors
+#    of their own, and what reaches them from a tool here was redacted by it already
 # 2. words that name a file: what follows them, up to ": " or the end, becomes "…"
 _R_TAIL = re.compile(r"(?i)(no such file or directory|no such subtitle file|no such directory|no such file|"
                      r"has no file for|no videos in|not a file|not a video|screenshot to|can't read|cannot read|"
@@ -1501,6 +1508,53 @@ def _hex_like(m):
     return "the MAC" if len(s) == 12 else "a key"
 
 
+SECRET_MIN = 6        # characters a stored secret needs to be looked for (shorter is no real one)
+SECRET_FILE_MAX = 512  # bytes: bigger files in keys/ (a certificate, a private key) aren't looked at
+_secrets_seen = {}     # path -> ((mtime_ns, size), value): each file read again only when it changes
+
+
+def _stored_secrets():
+    """The pairing keys and tokens Beam keeps (config_dir()/keys: a Samsung TV's token, an LG
+    TV's client key, a token file being paired into), longest first. Never fails."""
+    found = {}
+    try:
+        with os.scandir(config_dir() / "keys") as it:
+            for e in it:
+                try:
+                    if e.name.endswith(".pem") or not e.is_file(follow_symlinks=False):
+                        continue
+                    st = e.stat(follow_symlinks=False)
+                    if st.st_size > SECRET_FILE_MAX:
+                        continue
+                    stamp = (st.st_mtime_ns, st.st_size)
+                    seen = _secrets_seen.get(e.path)
+                    if seen is None or seen[0] != stamp:
+                        with open(e.path, encoding="utf-8", errors="replace") as f:
+                            seen = (stamp, f.read(SECRET_FILE_MAX).strip())
+                    found[e.path] = seen
+                except OSError:
+                    continue
+    except OSError:
+        pass
+    _secrets_seen.clear()
+    _secrets_seen.update(found)
+    return sorted({v for _, v in found.values() if len(v) >= SECRET_MIN and " " not in v}, key=len, reverse=True)
+
+
+def _without_secrets(t):
+    """Rule 1c: each stored secret in `t`, where no letter or digit is next to it, is "a key"."""
+    for secret in _stored_secrets():
+        if secret in t:
+            t = re.sub(rf"(?<![A-Za-z0-9]){re.escape(secret)}(?![A-Za-z0-9])", "a key", t)
+    return t
+
+
+def scrub_secrets(text):
+    """`text` with Beam's stored keys and tokens and any token= value taken out (rules 1b and
+    1c), and nothing else: for what a tool says on stderr, where the user still needs the rest."""
+    return _R_TOKEN_PARAM.sub(r"\1…", _without_secrets(str(text)))
+
+
 def _tails(t):
     """Rule 2: after each word that names a file, the text up to ": " (or the end) is "…"."""
     out = ""
@@ -1521,6 +1575,8 @@ def redact(text):
     """Free text (an error, a tool's stderr) for the log: no file, path, link, quoted text, MAC,
     key or token left in it, on one line, cut short. The rules are above."""
     t = _R_CONTROL.sub(" ", str(text)[:REDACT_INPUT_MAX])
+    t = _R_TOKEN_PARAM.sub(r"\1…", t)
+    t = _without_secrets(t)
     t = _tails(t)
     t = _R_EXTRACTOR.sub(lambda m: m.group(1) + "an id:", t)
     t = _R_QUOTED.sub(_quoted, t)

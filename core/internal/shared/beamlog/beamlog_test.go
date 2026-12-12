@@ -159,6 +159,7 @@ func TestUnwritable(t *testing.T) {
 
 // The one redactor's table, which the bash, Python and Swift ones run too
 func TestRedactCorpus(t *testing.T) {
+	sandbox(t) // no stored keys but the test's own
 	b, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "tests", "redact_corpus.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -305,5 +306,90 @@ func TestNameKeepsOnlyKnownWords(t *testing.T) {
 		if got, _ := Name(words[:], nil); got != want {
 			t.Errorf("%q: %q, want %q", words, got, want)
 		}
+	}
+}
+
+const samsungToken = "12345678" // what a Samsung TV issues: 8 digits, which no pattern takes for a key
+
+func keysDir(t *testing.T, home string) string {
+	t.Helper()
+	d := filepath.Join(home, "config", "beam", "keys")
+	if err := os.MkdirAll(d, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func write(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A pairing key or token Beam keeps never reaches the log, whatever it looks like; numbers
+// that aren't secrets stay readable (test_log.py's StoredSecretsStayOut, for Python)
+func TestStoredSamsungTokenRedacted(t *testing.T) {
+	keys := keysDir(t, sandbox(t))
+	write(t, filepath.Join(keys, "samsung.samsung-token"), samsungToken+"\n")
+	for in, want := range map[string]string{
+		"the TV refused token " + samsungToken:             "the TV refused token a key",
+		samsungToken + ": unauthorized":                    "a key: unauthorized",
+		"got (" + samsungToken + ")":                       "got (a key)",
+		"at 1712345678 sent 123456789 bytes, PIN 87654321": "at 1712345678 sent 123456789 bytes, PIN 87654321",
+	} {
+		if got := Redact(in); got != want {
+			t.Errorf("Redact(%q) = %q, want %q", in, got, want)
+		}
+		if got := Redact(want); got != want {
+			t.Errorf("Redact(%q) again = %q", want, got)
+		}
+	}
+}
+
+// The file cmd_pair has samsungtvws write a new token into, and an override token, are known
+// as they change
+func TestTokenBeingPairedIntoKnown(t *testing.T) {
+	keys := keysDir(t, sandbox(t))
+	staged := filepath.Join(keys, "samsung.samsung-token.x1.new")
+	write(t, staged, "")
+	if got := Redact("token 24681357 issued"); got != "token 24681357 issued" {
+		t.Errorf("empty: %q", got)
+	}
+	write(t, staged, "24681357")
+	if got := Redact("token 24681357 issued"); got != "token a key issued" {
+		t.Errorf("staged: %q", got)
+	}
+	os.Remove(staged)
+	write(t, filepath.Join(keys, "override-192.0.2.9.token"), "1357924680")
+	if got := Redact("token 24681357 and 1357924680"); got != "token 24681357 and a key" {
+		t.Errorf("override: %q", got)
+	}
+}
+
+func TestCertificatesAndShortFilesNotLookedFor(t *testing.T) {
+	keys := keysDir(t, sandbox(t))
+	write(t, filepath.Join(keys, "androidtv-cert.pem"), "BEGINCERT")
+	write(t, filepath.Join(keys, "tiny.samsung-token"), "12345")
+	write(t, filepath.Join(keys, "empty.samsung-token"), "")
+	write(t, filepath.Join(keys, "big.lg-client-key"), strings.Repeat("9", 600))
+	text := "BEGINCERT 12345 and 99999999"
+	if got := Redact(text); got != text {
+		t.Errorf("Redact(%q) = %q", text, got)
+	}
+}
+
+// An error carrying the Samsung WebSocket URL (its token= is the pairing token), stored or
+// not: neither token is in the log
+func TestSamsungURLLeavesNoToken(t *testing.T) {
+	home := sandbox(t)
+	write(t, filepath.Join(keysDir(t, home), "samsung.samsung-token"), samsungToken)
+	url := "wss://127.0.0.9:8002/api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=" + samsungToken
+	LogSafe("beam-core", "ERROR", "tv key: exit 1 in 0.10s",
+		"Handshake status 401: "+url+" ("+samsungToken+", token=87651234) name=QmVhbQ==&token="+samsungToken)
+	got := read(t, filepath.Join(home, "state", "beam", "beam.log"))
+	if !strings.HasSuffix(got, "] tv key: exit 1 in 0.10s: Handshake status 401: the link (a key, token=… name=QmVhbQ==&token=…\n") ||
+		strings.Contains(got, samsungToken) || strings.Contains(got, "87651234") {
+		t.Errorf("log: %q", got)
 	}
 }

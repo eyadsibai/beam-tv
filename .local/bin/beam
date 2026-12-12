@@ -200,6 +200,7 @@ _log_sub() {
               rep="${BASH_REMATCH[1]}$q" ;;
       extractor) rep="${BASH_REMATCH[1]}an id:" ;;
       video) rep="${BASH_REMATCH[1]}v=an id" ;;
+      token) rep="${BASH_REMATCH[1]}…" ;;
       key) kinds=0
            [[ $m != *[[:lower:]]* ]] || kinds=$((kinds + 1))
            [[ $m != *[[:upper:]]* ]] || kinds=$((kinds + 1))
@@ -238,6 +239,9 @@ log_redact() {
   if [[ -n $LOG_UTF8 ]]; then local LC_ALL="$LOG_UTF8"; fi
   local t="${1:0:4000}" out="" m after
   _log_sub "$LOG_CTL" " "
+  shopt -s nocasematch
+  _log_sub "(token=)[^ &]+" token
+  shopt -u nocasematch
   # after each word that names a file, the text up to ": " (or the end) is "…"
   shopt -s nocasematch
   while [[ $t =~ $LOG_TAIL ]]; do

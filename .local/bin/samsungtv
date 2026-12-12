@@ -74,7 +74,9 @@ ALIASES = {
 
 
 def die(msg):
-    sys.exit(f"samsungtv: {msg}")
+    # an error from samsungtvws or websocket-client can carry the connection's URL, whose
+    # token= is the pairing token: never on stderr or in the log
+    sys.exit(f"samsungtv: {tvcommon.scrub_secrets(msg)}")
 
 
 def send_wol(mac, host=""):
@@ -423,6 +425,8 @@ def cmd_remote(args):
                     break
                 if s in REMOTE_KEYS:
                     tv.send_key(REMOTE_KEYS[s])
+    except Exception as e:   # through die, which keeps the pairing token out of what it says
+        die(f"TV at {host()} didn't take the key press ({e}). Is it on and paired?")
     finally:
         tv.close()
 
