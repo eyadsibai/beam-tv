@@ -75,7 +75,7 @@ There's no `.deb` or `.rpm` yet ([#105](https://github.com/eyadsibai/beam-tv/iss
 
 CI runs the two blocks below, as they are, in fresh `ubuntu:24.04`, `debian:stable` and `fedora:latest` containers on every change (`scripts/distro-check`).
 
-**Ubuntu 24.04 or newer, Debian 12 or newer:**
+**Ubuntu 24.04 or newer, Debian 13 or newer** (Debian 12: see below the block):
 
 <!-- distro-check: apt -->
 ```sh
@@ -89,7 +89,7 @@ git clone https://github.com/eyadsibai/beam-tv.git ~/dev/beam-tv
 beam setup
 ```
 
-Ubuntu 24.04's `golang-go` is Go 1.22; the first build fetches the Go 1.24 toolchain Beam needs by itself (Go's own `GOTOOLCHAIN`), which takes a minute once. On Ubuntu 22.04 and Debian 11, `python3` is older than the 3.11 Beam needs: use Nix or Homebrew there. If you'd rather not pipe a script into `sh`, install uv with pipx instead: in place of the `curl` and `. ~/.local/bin/env` lines, run `sudo apt install pipx`, `pipx install uv` and `export PATH="$HOME/.local/bin:$PATH"` (pipx puts uv in the same folder, and updates it with `pipx upgrade uv` rather than `uv self update`).
+Ubuntu 24.04's `golang-go` is Go 1.22; the first build fetches the Go 1.24 toolchain Beam needs by itself (Go's own `GOTOOLCHAIN`), which takes a minute once. Debian 12's `golang-go` is Go 1.19, too old to do that: leave `golang-go` out of the `apt install` line and install Go from [go.dev/dl](https://go.dev/dl/) instead: download the current `linux-amd64` archive (`linux-arm64` on a Raspberry Pi), unpack it with `sudo tar -C /usr/local -xzf go*.linux-*.tar.gz`, and put `export PATH="/usr/local/go/bin:$PATH"` in your shell's profile, or from `bookworm-backports` (`sudo apt install -t bookworm-backports golang-go`, once backports is in your apt sources). On Ubuntu 22.04 and Debian 11, `python3` is older than the 3.11 Beam needs: use Nix or Homebrew there. If you'd rather not pipe a script into `sh`, install uv with pipx instead: in place of the `curl` and `. ~/.local/bin/env` lines, run `sudo apt install pipx`, `pipx install uv` and `export PATH="$HOME/.local/bin:$PATH"` (pipx puts uv in the same folder, and updates it with `pipx upgrade uv` rather than `uv self update`).
 
 **Fedora:**
 

@@ -80,7 +80,7 @@ def implementation():
         link.symlink_to(harness.core())   # beam-core picks the tool from its name
         p = subprocess.run([str(link), "--help"], capture_output=True, timeout=30, check=False, env=env)
         if p.returncode == 127:
-            raise unittest.SkipTest("beam-core has no tv: an older one, from before Go beam step 2e")
+            skip_or_fail("beam-core has no tv: an older one, from before Go beam step 2e")
         _argv = [str(link)]
         return _argv
     _argv = python_lgtv(env)
