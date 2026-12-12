@@ -1,11 +1,7 @@
 """beam youtube <url|id> and beam youtube search [--on-tv] <query> on an LG TV. Like
 test_beam_lg.py (whose scratch install and simulator these share), each test runs the real
-`beam` against the LG simulator, both ways:
-
-  BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which runs the Python
-                                  lgtv's youtube and ytsearch --on-tv, and tvcommon's search
-  BEAM_IMPL=go                    the bash beam with beam-core beside it, which does them
-                                  in Go; the tests check the Python lgtv didn't run
+`beam` against the LG simulator, with BEAM_IMPL=go: the bash beam with beam-core beside
+it, which does them in Go. The tests check that nothing ran an lgtv.
 
 Every run has a scratch HOME, config, state, data and cache (lg_harness.Home), and no
 BEAM_TV or LGTV_HOST from outside: nothing here can read the real config or reach a real TV.
@@ -35,7 +31,7 @@ FAST = {"LGTV_YT_SETTLE": "0"}   # no waiting for a real app to load
 DONE = b"the results are on the TV: pick one with the arrows\n"
 NOT_ON = b"lgtv: the TV doesn't answer; is it on?\n"
 WAKING = b"the TV is off: turning it on\n"
-PLAY_USAGE = b"lgtv: usage: lgtv youtube <url|id> | --stdin\n"
+PLAY_USAGE = b"lgtv: usage: beam tv youtube <url|id> | --stdin\n"
 SEARCH_USAGE = b"beam: usage: beam youtube search [--on-tv] <query> | --stdin\n"
 A_LINK = (b"lgtv: that's a link, not a search: play it with beam tv youtube (a YouTube video) "
           b"or beam cast (any other link)\n")

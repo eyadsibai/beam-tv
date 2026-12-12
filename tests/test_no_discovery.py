@@ -1,13 +1,13 @@
 """BEAM_NO_DISCOVERY=1 keeps every packet on this machine: a guard for the switch every test
 run sets (CONTRIBUTING.md, "Tests").
 
-Why it exists: a test with a scratch HOME and LGTV_HOST blank ran the real lgtv, which,
-finding no TV, asked the LAN for LGwebOSTV.local and played a video on a real TV. Blanking
-the address is what every test does, so lookups like that must be off in all of them.
+Why it exists: a test with a scratch HOME and LGTV_HOST blank ran the real lgtv (the Python
+one, since removed), which, finding no TV, asked the LAN for LGwebOSTV.local and played a
+video on a real TV. Blanking the address is what every test does, so lookups like that must be off in all of them.
 
 Each Beam tool here runs as a subprocess with BEAM_NO_DISCOVERY=1 and no TV address:
 
-- Python tools (lgtv, samsungtv, discover.py, beam discover, atvadb, tvcommon's
+- Python tools (samsungtv, discover.py, beam discover, atvadb, tvcommon's
   Wake-on-LAN) run with an audit hook (sys.addaudithook, loaded by a sitecustomize on
   PYTHONPATH) that records and refuses every connect, send and name lookup past loopback,
   and every run of an mDNS tool. So the check can't reach the LAN even when the switch
@@ -201,47 +201,13 @@ class Guard(unittest.TestCase):
 
     def need_uv(self):
         if not shutil.which("uv"):
-            skip_or_fail("lgtv and samsungtv are uv scripts, and uv isn't installed")
+            skip_or_fail("samsungtv is a uv script, and uv isn't installed")
 
     def uv_started(self, p, name):
         """A uv script that never got to Python (its libraries aren't in uv's cache, and uv runs
         offline here) skips, or fails in CI."""
         if f"start {name}" not in self.lines():
             skip_or_fail(f"{name} didn't start (uv: {p.stderr.strip()[-300:]})")
-
-    # ----- the incident: lgtv with no TV and LGTV_HOST blank -----
-
-    def test_lgtv_youtube_without_a_tv_asks_no_one(self):
-        self.need_uv()
-        p = self.run_tool([BIN / "lgtv", "youtube", LINK])
-        self.uv_started(p, "lgtv")
-        self.assert_stayed_home(p, ran="lgtv")
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("can't find the TV (LGwebOSTV.local); set LGTV_HOST", p.stderr)
-
-    def test_lgtv_on_wakes_only_on_loopback(self):
-        self.need_uv()
-        prefix = self.need_netns()
-        self.add_tv("lg", "127.0.0.9", f"mac={MAC}")
-        p, packets = self.run_listening([BIN / "lgtv", "on"], prefix)
-        self.uv_started(p, "lgtv")
-        self.assert_stayed_home(p, ran="lgtv")
-        self.assertIn("wake packet sent", p.stdout, p.stderr)
-        sends = [line for line in self.lines() if "socket.sendto" in line]
-        # The /24 broadcast of a loopback TV stays on loopback, so it still goes: the hook saw it,
-        # and it arrived
-        self.assertTrue(sends and all(" 127.0.0.255 " in s for s in sends), self.lines())
-        self.assert_woken(packets)
-
-    def test_lgtv_on_says_when_the_switch_held_the_packet(self):
-        self.need_uv()
-        self.add_tv("lg", "192.0.2.20", f"mac={MAC}")   # TEST-NET: on no real network
-        p = self.run_tool([BIN / "lgtv", "on"], prefix=netns_prefix())
-        self.uv_started(p, "lgtv")
-        self.assertEqual(p.returncode, 1, p.stdout)
-        self.assertIn("lgtv: not waking the TV: BEAM_NO_DISCOVERY is set", p.stderr)
-        self.assertNotIn("wake packet sent", p.stdout)
-        self.assertEqual([line for line in self.lines() if "socket.sendto" in line], [])
 
     def need_netns(self):
         prefix = netns_prefix()

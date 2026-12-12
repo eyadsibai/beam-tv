@@ -33,7 +33,7 @@ The Homebrew formula, the AUR package and the Nix flake install the same require
 |---|---|---|---|---|
 | `python3` ≥ 3.11 | every tool but the bash dispatcher | `python` | `python@3.13` | `python3` |
 | `go` ≥ 1.24 | building from source: `beam-core`, Beam's Go core (every LG TV command, and `dlna`); the packages build it | `go` (build only) | `go` (build only) | (build only) |
-| `uv` | runs `lgtv`, `samsungtv`, `androidtv` and `beam mpris`, and installs their locked Python libraries on first use | `uv` | `uv` | `uv` |
+| `uv` | runs `samsungtv`, `androidtv` and `beam mpris`, and installs their locked Python libraries on first use | `uv` | `uv` | `uv` |
 | `jq` | JSON in `beam` and `tv-screen` | `jq` | `jq` | `jq` |
 | `bash` ≥ 4 | `beam` (macOS ships 3.2) | `bash` | `bash` | `bash` |
 | `ffmpeg`, `ffprobe` | casting (probing, transcoding, subtitles, thumbnails) | `ffmpeg` | `ffmpeg` | `ffmpeg-headless` |
@@ -44,8 +44,8 @@ The Homebrew formula, the AUR package and the Nix flake install the same require
 | `adb` | optional: an Android TV's [network debugging](using-beam.md#android-tv-network-debugging-adb) (installed apps, what's playing) | `android-tools` | `android-platform-tools` | — |
 | `sunshine`, `hyprctl`, `pactl` | optional: the TV as a wireless screen (Linux) | `sunshine`, `hyprland` | — | — |
 | `ufw` | optional: `beam firewall` | `ufw` | — | — |
-| `mpv` | optional: `lgtv peek`, watching the TV's screen | `mpv` | `mpv` | — |
-| `ssh` | optional: `lgtv devmode` reads LG Developer Mode's token | `openssh` | built in | — |
+| `mpv` | optional: `beam peek`, watching the TV's screen | `mpv` | `mpv` | — |
+| `ssh` | optional: `beam devmode fetch` reads LG Developer Mode's token | `openssh` | built in | — |
 | `qrencode` | optional: the QR code `beam web` shows | `qrencode` | `qrencode` | — |
 | `sonos` (soco-cli) | optional: `beam sonos` commands beyond volume, mute and playback | `soco-cli` | — | — |
 

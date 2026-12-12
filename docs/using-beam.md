@@ -201,6 +201,23 @@ It works on LG TVs: their YouTube app takes a search link when it's launched. If
 
 `beam tv screen off` darkens an LG TV's panel and keeps the sound playing. While the screen is off, the TV counts as on: `beam status --json` says `"on": true` with `"screen_off": true`. The Omarchy panel and its remote say *TV on · screen off*; the Mac menu-bar app and the phone remote say *On · screen off*. Their power switch stays on and turns the TV off, and the volume still works. `beam tv screen on` or `beam tv on` brings the picture back, and so do the screen row in the Omarchy panel and the Mac app and the screen button in the Omarchy remote.
 
+### Coming from `lgtv`
+
+Beam used to install `lgtv`, a Python command for LG TVs. It's gone: every LG command now runs in Beam's Go core, through `beam`. Error messages still start with `lgtv:`, and settings, pairing keys, `LGTV_HOST` and the `lgtv-devmode-renew` timer stay as they were. In scripts, scenes and shortcuts:
+
+| `lgtv` (removed) | `beam` |
+|---|---|
+| `lgtv <command> ...` | `beam tv <command> ...`: every command, with the same arguments and output |
+| `lgtv status`, `on`, `off`, `vol`, `mute`, `unmute` | `beam status`, `beam on`, ... (with a speaker linked, `beam vol` and `beam mute` are the speaker's; `beam tv vol` is still the TV's) |
+| `lgtv app`, `close`, `input`, `key`, `notify`, `open`, `type`, `gridtype`, `shot`, `peek`, `play`, `pause`, `stop`, `ff`, `rew`, `pair`, `remote`, `pipe` | `beam app`, `beam close`, ... (or `beam tv app`, ...) |
+| `lgtv youtube <url\|id>` | `beam youtube <url\|id>` |
+| `lgtv ytsearch [--on-tv] <query>` | `beam youtube search [--on-tv] <query>` (or `beam tv ytsearch`) |
+| `lgtv devmode renew\|status\|fetch\|set <token>\|gui` | `beam devmode ...` (`beam devmode renew` renews every LG TV's session) |
+| `lgtv apps` | `beam tv apps` (`beam apps --all` lists them too; `beam apps` is your favourites) |
+| `lgtv screen off\|on`, `lgtv host`, `lgtv foreground` | `beam tv screen off\|on`, `beam tv host`, `beam tv foreground` (`beam screen` is the wireless screen) |
+| `lgtv cast <file>` | `beam cast <file>` |
+| `LGTV_HOST=<ip> lgtv ...` | `LGTV_HOST=<ip> beam tv ...`: `LGTV_HOST` still picks an LG TV by address |
+
 ### Media keys
 
 On Linux, while something plays on the TV (an app like YouTube or Netflix is open) or is being cast, it shows up as a media player named after your TV: play/pause, next and previous on the keyboard, and your desktop's player widget (Omarchy's media widget, for one), control it. When nothing plays on the TV it disappears, so the keys go back to the laptop.
@@ -451,7 +468,7 @@ Every part of Beam writes one log, `~/.local/state/beam/beam.log` (under `$XDG_S
 2026-12-11T15:51:00.871+0300 web INFO [6001] POST /api/key 200 in 0.31s from 192.168.1.50
 ```
 
-The time, the part of Beam (`beam`, `beam-core`, `lgtv`, `samsungtv`, `androidtv`, `cectv`, `cast`, `dlna`, `web`, `web-page`, `mcp`, `mpris`, `sonos`, `speaker`, `sleep`, `library`, `plugin`, `mac`, ...), the level, the process and what happened. Each `beam` command gets a line as it ends, whoever ran it (you, the bar, a remote, `beam web`, an AI app through `beam mcp`): its command words, exit code and time, and its last error when it failed. Commands the bar asks every few seconds (`beam status`, `beam tv status`) get one only when they fail. The tools add their errors, crashes with their tracebacks, and events such as a cast starting or stopping; `beam web` adds a line per request (its path without the query) and errors in the page.
+The time, the part of Beam (`beam`, `beam-core`, `samsungtv`, `androidtv`, `cectv`, `cast`, `dlna`, `web`, `web-page`, `mcp`, `mpris`, `sonos`, `speaker`, `sleep`, `library`, `plugin`, `mac`, ...), the level, the process and what happened. Each `beam` command gets a line as it ends, whoever ran it (you, the bar, a remote, `beam web`, an AI app through `beam mcp`): its command words, exit code and time, and its last error when it failed. Commands the bar asks every few seconds (`beam status`, `beam tv status`) get one only when they fail. The tools add their errors, crashes with their tracebacks, and events such as a cast starting or stopping; `beam web` adds a line per request (its path without the query) and errors in the page.
 
 ```bash
 beam logs                       # the last 50 lines

@@ -1,19 +1,18 @@
-"""What the LG contract tests (test_lg*.py) share: which lgtv runs, the LG simulator, and a
-scratch home whose only TV is that simulator.
+"""What the LG contract tests (test_lg*.py) share: what runs an LG TV's commands, the LG
+simulator, and a scratch home whose only TV is that simulator.
 
-Which lgtv runs:
-  BEAM_IMPL=python (the default)  .local/bin/lgtv, run by uv from its own header, as installed
-  BEAM_IMPL=go                    beam-core's tv ($BEAM_CORE, or built from core/): beam tv
-                                  <command>, which the bash beam runs for an LG TV
+An LG TV's commands are beam-core's tv ($BEAM_CORE, or built from core/): beam tv <command>,
+which the bash beam runs for an LG TV too. They run with BEAM_IMPL=go only: the Python lgtv
+they were once checked against is gone, and what it printed is in these tests' expectations.
 
 The simulator (tests/sim/lgtv_sim.py) serves on the fixed ports a real TV uses (3000, 3001, 36866
-and 1817 for its /_sim/ endpoints), as lgtv only ever talks to those. So it gets an address of
+and 1817 for its /_sim/ endpoints), as Beam only ever talks to those. So it gets an address of
 its own: on Linux a free one in 127.0.0.0/8 (all of it is loopback there), so the tests run
 beside anything else on 127.0.0.1; elsewhere 127.0.0.1, when those ports are free. When they
 aren't, the tests skip; BEAM_CONTRACT_STRICT=1 (CI) fails instead.
 
-lgtv runs with a PATH of its own (Home.bin): uv and python3 to start it, and stubs for what
-it would otherwise find on this computer. avahi-resolve answers nothing, so a test can't
+beam-core tv runs with a PATH of its own (Home.bin): stubs for what it would otherwise find
+on this computer. avahi-resolve answers nothing, so a test can't
 find a real TV through mDNS; mpv, yt-dlp and cast are stubs a test puts there when it needs
 them. Nothing here reaches past loopback, except the Wake-on-LAN test, which only runs where
 a broadcast can't wake anything real (see test_lg.py).
@@ -43,7 +42,7 @@ import harness  # noqa: E402
 
 STRICT = bool(os.environ.get("BEAM_CONTRACT_STRICT"))
 # Where an unknown command points: beam tv's own help in Go, lgtv's in Python
-SEE_HELP = b"see: beam tv --help" if harness.IMPL == "go" else b"see: lgtv --help"
+SEE_HELP = b"see: beam tv --help"
 PORTS = (3000, 3001, 1817, 36866)  # SSAP (ws, wss), the simulator's /_sim/ endpoints, and DIAL
 SCREEN = [24, 32, 48]           # the simulator's default screenshot: a dark launcher, not black
 LIVETV = "com.webos.app.livetv"
@@ -61,63 +60,22 @@ def skip_or_fail(why):
 
 
 _argv = None
-_argv_failed = None
 
 
 def implementation():
-    """The argv that runs lgtv, or raises SkipTest saying why there's none."""
-    global _argv, _argv_failed
+    """The argv that runs an LG TV's commands: beam-core's tv (beam tv <command>), or raises
+    SkipTest. LG is Go's alone (the Python lgtv is gone): BEAM_IMPL=python skips these."""
+    global _argv
     if _argv:
         return _argv
-    if _argv_failed:
-        skip_or_fail(_argv_failed)
+    if harness.IMPL != "go":
+        raise unittest.SkipTest("an LG TV's commands are beam-core's alone: BEAM_IMPL=go")
     tmp = tempfile.mkdtemp(prefix="beam-lgtv-")
     atexit.register(shutil.rmtree, tmp, ignore_errors=True)
-    env = probe_env(tmp)
-    if harness.IMPL == "go":
-        # beam tv <command>, as beam-core does it for the bash beam: lgtv's commands, in Go
-        link = pathlib.Path(tmp) / "tv"
-        link.symlink_to(harness.core())   # beam-core picks the tool from its name
-        p = subprocess.run([str(link), "--help"], capture_output=True, timeout=30, check=False, env=env)
-        if p.returncode == 127:
-            raise unittest.SkipTest("beam-core has no tv: an older one, from before Go beam step 2e")
-        _argv = [str(link)]
-        return _argv
-    _argv = python_lgtv(env)
+    link = pathlib.Path(tmp) / "tv"
+    link.symlink_to(harness.core())   # beam-core picks the tool from its name
+    _argv = [str(link)]
     return _argv
-
-
-_python_lgtv = None
-_python_lgtv_failed = None
-
-
-def python_lgtv(env=None):
-    """The argv that runs the Python lgtv, once uv has what it needs (fetched now, when it
-    can be): beam's tests run it through the bash beam whichever lgtv the others test."""
-    global _python_lgtv, _python_lgtv_failed
-    if _python_lgtv:
-        return _python_lgtv
-    if _python_lgtv_failed:
-        skip_or_fail(_python_lgtv_failed)
-    if env is None:
-        tmp = tempfile.mkdtemp(prefix="beam-lgtv-")
-        atexit.register(shutil.rmtree, tmp, ignore_errors=True)
-        env = probe_env(tmp)
-    if not shutil.which("uv"):
-        skip_or_fail("the Python lgtv runs with uv, which isn't on PATH")
-    argv = [str(ROOT / ".local" / "bin" / "lgtv")]
-    # uv needs its cache, and websockets and Pillow in it or from the network: not in a
-    # build sandbox (Nix's), say
-    try:
-        p = subprocess.run(argv + ["--help"], capture_output=True, text=True, timeout=300, check=False, env=env)
-        why = p.returncode and (p.stderr.strip().splitlines() or [f"exit status {p.returncode}"])[-1]
-    except (OSError, subprocess.TimeoutExpired) as e:
-        why = str(e)
-    if why:
-        _python_lgtv_failed = f"the Python lgtv can't start here: {why}"
-        skip_or_fail(_python_lgtv_failed)
-    _python_lgtv = argv
-    return argv
 
 
 def ports_free(host):
@@ -261,8 +219,8 @@ def stub(path, script):
 
 
 def probe_env(tmp):
-    """The environment for the start-up probe: a scratch HOME and XDG folders, since lgtv moves an
-    old ~/.config/lgtv into Beam's settings before it even reads --help, and the real ones must
+    """The environment for a start-up probe: a scratch HOME and XDG folders, since a Python
+    tool moves old settings into Beam's before it even reads --help, and the real ones must
     never be touched; uv's own cache and Pythons stay, so nothing is fetched again."""
     tmp = pathlib.Path(tmp)
     env = {**os.environ, **uv_dirs(), "HOME": str(tmp), "BEAM_NO_DISCOVERY": "1"}
@@ -273,7 +231,7 @@ def probe_env(tmp):
 
 
 def uv_dirs():
-    """uv's own cache and Pythons, so lgtv starts from what's already fetched."""
+    """uv's own cache and Pythons, so a uv script starts from what's already fetched."""
     env = {k: v for k, v in os.environ.items() if k.startswith("UV_")}
     cache = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
     env.setdefault("UV_CACHE_DIR", os.path.join(cache, "uv"))
@@ -284,7 +242,7 @@ def uv_dirs():
 
 
 class Home(harness.Home):
-    """A scratch HOME whose config's only TV is the simulator, with lgtv's own PATH."""
+    """A scratch HOME whose config's only TV is the simulator, with a PATH of its own."""
 
     def __init__(self, host, mac=None):
         super().__init__()

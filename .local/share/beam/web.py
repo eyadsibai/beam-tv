@@ -602,7 +602,7 @@ class Beam:
         ok, msg = self.beam("youtube", "search", "--on-tv", "--stdin", timeout=180, input=q + "\n")
         if not ok:
             return False, msg, None
-        # Its last line says how it went (lgtv's YT_SHOWN, YT_LEFT, YT_UNSURE)
+        # Its last line says how it went (beam-core's ytShown, ytLeft, ytUnsure)
         said = msg.splitlines()[-1] if msg else ""
         outcome = "left" if "wasn't sent again" in said else "unsure" if "didn't say what's on screen" in said else "shown"
         return True, "", {"outcome": outcome}

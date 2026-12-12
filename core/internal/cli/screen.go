@@ -49,7 +49,7 @@ func (c *command) open(ctx context.Context, args []string) int {
 		return 1
 	}
 	defer s.Close()
-	target, code := c.valueArg(args, "usage: lgtv open <url> | --stdin")
+	target, code := c.valueArg(args, "usage: beam tv open <url> | --stdin")
 	if code != 0 {
 		return code
 	}
@@ -68,7 +68,7 @@ func (c *command) open(ctx context.Context, args []string) int {
 const noKeyboard = "the TV's system keyboard isn't open. Apps like Plex, YouTube, Prime Video and Shahid draw " +
 	"their own letter grid, which only takes arrow keys; typing reaches the grey " +
 	"webOS keyboard (Web Browser, home search, some apps). For Plex, Prime Video " +
-	"and Shahid use: lgtv gridtype <text>; for YouTube: lgtv ytsearch / lgtv youtube."
+	"and Shahid use: beam tv gridtype <text>; for YouTube: beam tv ytsearch / beam tv youtube."
 
 // typeText is beam type [--enter] <text> | --stdin: type into the TV's keyboard, then
 // press Enter with --enter. --stdin takes the text from stdin as it comes, spaces and all.
@@ -87,7 +87,7 @@ func (c *command) typeText(ctx context.Context, args []string) int {
 			words = append(words, a)
 		}
 	}
-	usage := "usage: lgtv type [--enter] <text> | --stdin   (with the TV's keyboard open)"
+	usage := "usage: beam tv type [--enter] <text> | --stdin   (with the TV's keyboard open)"
 	text := strings.Join(words, " ")
 	if slices.Contains(words, "--stdin") {
 		if len(words) != 1 {
@@ -129,7 +129,7 @@ func (c *command) gridType(ctx context.Context, args []string) int {
 	}
 	defer s.Close()
 	if len(args) == 0 {
-		return c.usage("usage: lgtv gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)")
+		return c.usage("usage: beam tv gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)")
 	}
 	replace := args[0] == "--replace"
 	if replace {
@@ -244,7 +244,7 @@ func (c *command) shot(ctx context.Context, args []string) int {
 		switch py.Lower(py.Suffix(out)) {
 		case ".png", ".jpg", ".jpeg":
 		default:
-			return c.usage("lgtv shot saves a .png or a .jpg")
+			return c.usage("beam tv shot saves a .png or a .jpg")
 		}
 	}
 	sh, ok := s.(device.Screenshotter)
@@ -314,7 +314,7 @@ func (c *command) peek(ctx context.Context, args []string) int {
 	if len(args) > 0 {
 		f, ok := py.ParseFloat(args[0])
 		if !ok {
-			return c.usage("usage: lgtv peek [seconds between frames]")
+			return c.usage("usage: beam tv peek [seconds between frames]")
 		}
 		every = peekEvery(f)
 	}

@@ -1,4 +1,4 @@
-"""lgtv and beam against the LG webOS simulator (tests/sim/lgtv_sim.py).
+"""beam tv (beam-core's LG commands) and beam against the LG webOS simulator (tests/sim/lgtv_sim.py).
 
 The simulator speaks the server side of SSAP as the public client libraries implement
 it, so this tests Beam's side of the protocol end to end: pairing, requests and
@@ -64,7 +64,7 @@ def solid_png(w, h, rgb):
 
 class Ssap:
     """A bare SSAP client on the simulator's plain port 3000, with the standard library, for
-    the calls lgtv doesn't make: registers (the simulator accepts), then request() replies."""
+    the calls beam-core doesn't make: registers (the simulator accepts), then request() replies."""
 
     def __init__(self):
         self.sock = socket.create_connection((lr.LG, 3000), timeout=10)
@@ -137,7 +137,7 @@ class LGSimTest(unittest.TestCase):
             screenshot=SCREEN, sound_output="tv_speaker", stall_handshakes=0)
 
     def lgtv(self, *args, **kw):
-        return self.home.run("lgtv", *args, **kw)
+        return self.home.run("beam", "tv", *args, **kw)   # beam-core's, beside beam
 
     def test_setup_pairs_once_and_keeps_the_key_private(self):
         home = lr.Home()
@@ -161,7 +161,7 @@ class LGSimTest(unittest.TestCase):
         try:
             home.add_tv("tv", "lg", lr.LG)
             sim(pairing="deny")
-            p = home.run("lgtv", "status")
+            p = home.run("beam", "tv", "status")
             self.assertNotEqual(p.returncode, 0)
             self.assertIn("pairing refused: 403 User denied access", p.stderr)
             self.assertFalse((home.config / "beam" / "keys" / "tv.lg-client-key").exists())
@@ -189,7 +189,7 @@ class LGSimTest(unittest.TestCase):
         self.assertEqual(self.lgtv("foreground", check=True).stdout.strip(), "netflix")
         self.lgtv("app", "plex", "--params", '{"contentTarget": "x"}', check=True)
         self.assertEqual(state()["launches"][-1], {"id": "cdp-30", "params": {"contentTarget": "x"}})
-        # webOS itself shows Home; Beam opened Plex over Netflix, so lgtv close goes back there
+        # webOS itself shows Home; Beam opened Plex over Netflix, so beam tv close goes back there
         self.assertIn("back to Netflix", self.lgtv("close", "plex", check=True).stdout)
         self.assertEqual(state()["app"], "netflix")
         self.lgtv("app", "plex", check=True)
@@ -201,7 +201,7 @@ class LGSimTest(unittest.TestCase):
 
     def test_system_apps_launch_by_id_but_arent_launch_points(self):
         # As on a real TV: Home, Live TV and the inputs aren't in the launch points, so a
-        # name doesn't find them (lgtv app hdmi 1 fails today, see #91), but their ids launch
+        # name doesn't find them (beam tv app hdmi 1 fails today, see #91), but their ids launch
         apps = self.lgtv("apps", check=True).stdout
         for system in ("com.webos.app.home", "com.webos.app.livetv", "com.webos.app.hdmi1"):
             self.assertNotIn(system, apps)
@@ -217,7 +217,7 @@ class LGSimTest(unittest.TestCase):
         self.assertIn("(nothing connected)", listed["HDMI_3"])
         self.assertNotIn("(nothing connected)", listed["HDMI_2"])
         # Plugged in but connected: false, as real firmware reports an input in use: something
-        # is there (hdmiPlugIn), so lgtv doesn't say nothing is (#92)
+        # is there (hdmiPlugIn), so beam tv doesn't say nothing is (#92)
         self.assertIn("Game Console", listed["HDMI_1"])
         self.assertNotIn("(nothing connected)", listed["HDMI_1"])
         try:
@@ -277,7 +277,7 @@ class LGSimTest(unittest.TestCase):
         for got, want in zip(rgb, (200, 30, 30), strict=True):
             self.assertLessEqual(abs(got - want), 2, rgb)
         self.assertEqual((state()["shots"], state()["fetches"]), (1, 1))
-        # Protected video comes back black, and lgtv says why
+        # Protected video comes back black, and beam tv says why
         sim(screenshot=[0, 0, 0])
         p = self.lgtv("shot", out, check=True)
         self.assertIn("the screenshot is black", p.stderr)
@@ -325,7 +325,7 @@ class LGSimTest(unittest.TestCase):
             self.assertEqual(r.read(), red)
 
     def test_grid_typing_reads_the_screenshot(self):
-        # Plex on screen, but no letter grid in its screenshot: lggrid fetches and reads the
+        # Plex on screen, but no letter grid in its screenshot: beam-core fetches and reads the
         # image, finds no grid, and says so without pressing anything
         sim(app="cdp-30")
         p = self.lgtv("gridtype", "abc")
@@ -338,7 +338,7 @@ class LGSimTest(unittest.TestCase):
 
     def test_a_dropped_handshake_costs_the_stagger_not_a_timeout(self):
         # A real TV now and then takes a connection and never answers its handshake (#96):
-        # lgtv races a second attempt after 1.5 s instead of waiting out a 6 s timeout
+        # beam-core races a second attempt after 1.5 s instead of waiting out a 6 s timeout
         sim(stall_handshakes=1)
         t = time.monotonic()
         p = self.lgtv("status", env={"LGTV_DEBUG": "1"}, check=True)
@@ -394,7 +394,7 @@ class LGSimTest(unittest.TestCase):
             tv.close()
 
     def test_turning_off_says_so_to_subscribers(self):
-        p = subprocess.Popen(["lgtv", "pipe"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        p = subprocess.Popen(["beam", "tv", "pipe"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              text=True, env=self.home.env, cwd=self.home.dir)
         try:
             lines = lr.Lines(p.stdout)
@@ -427,7 +427,7 @@ class LGSimTest(unittest.TestCase):
             sim(name="[LG] webOS TV OLED55C1PVA", model="OLED55C1PVA")
 
     def test_pipe_follows_the_tv_and_sends_input(self):
-        p = subprocess.Popen(["lgtv", "pipe"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        p = subprocess.Popen(["beam", "tv", "pipe"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              text=True, env=self.home.env, cwd=self.home.dir)
         try:
             lines = lr.Lines(p.stdout)

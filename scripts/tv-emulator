@@ -175,12 +175,12 @@ gmediarender_bin() {
   echo "$out/bin/gmediarender"
 }
 
-# The simulators are uv scripts; fetch their libraries (and those of lgtv and samsungtv,
-# which the tests run) out here, since nothing inside the namespace reaches the internet.
-warm_uv() {
+# The simulators are uv scripts; fetch their libraries (and those of a Python tool the tests
+# run, such as samsungtv) out here, since nothing inside the namespace reaches the internet.
+warm_uv() { # warm_uv <simulator> [tool]
   command -v uv >/dev/null || die "needs uv (https://docs.astral.sh/uv/)"
   uv run -q --script "$ROOT/tests/sim/$1" --help >/dev/null || die "couldn't fetch $1's libraries"
-  uv run -q --script "$ROOT/.local/bin/$2" --help >/dev/null || die "couldn't fetch $2's libraries"
+  [[ -z ${2:-} ]] || uv run -q --script "$ROOT/.local/bin/$2" --help >/dev/null || die "couldn't fetch $2's libraries"
 }
 
 wait_port() { # wait_port <ip> <tcp port>
@@ -208,7 +208,7 @@ start() { # start <kind>
            --gstout-audiopipe "fakesink sync=true" --gstout-videopipe "fakesink sync=true"
            --logfile stdout) ;;
     lg)
-      warm_uv lgtv_sim.py lgtv
+      warm_uv lgtv_sim.py
       ns_start
       cmd=(env UV_OFFLINE=1 uv run -q --script "$ROOT/tests/sim/lgtv_sim.py" --host "$LG_IP" --join "$COMPUTER" --wol) ;;
     samsung)

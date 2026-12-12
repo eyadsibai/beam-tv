@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["androidtvremote2>=0.3.2,<0.4"]  # 0.3.2 logs what the TV refuses
 # ///
-"""androidtv — control an Android TV or Google TV from this machine. Same commands as lgtv.
+"""androidtv — control an Android TV or Google TV from this machine. Same commands as beam tv on an LG TV.
 
 Works with Google TV and Android TV sets and boxes (Sony, Philips, TCL, Hisense, Sharp,
 Chromecast with Google TV, Nvidia Shield, ...) over the protocol Google's own phone remote
@@ -100,7 +100,7 @@ CLIENT_NAME = "Beam"
 # can't list what's installed.
 KNOWN_APPS = tvapps.known("androidtv")
 
-# The key names lgtv and samsungtv take (and the bar remote sends), as Android key codes
+# The key names beam tv (LG) and samsungtv take (and the bar remote sends), as Android key codes
 KEYS = {
     "UP": "DPAD_UP", "DOWN": "DPAD_DOWN", "LEFT": "DPAD_LEFT", "RIGHT": "DPAD_RIGHT",
     "ENTER": "DPAD_CENTER", "OK": "DPAD_CENTER", "SELECT": "DPAD_CENTER",
@@ -552,7 +552,7 @@ async def cmd_status(args):
         if not host_overridden():  # ANDROIDTV_HOST is for one run, not a new configured TV
             tvcommon.save_tv_conf("androidtv", host=tv.host)
         if not tv.r.is_on:
-            sys.exit(1)  # like lgtv/samsungtv: scripts waiting for the TV need it on
+            sys.exit(1)  # like LG and samsungtv: scripts waiting for the TV need it on
 
 
 async def cmd_on(args):
@@ -1232,7 +1232,7 @@ def peek_viewer(sock):
 
 
 def cmd_peek(args):
-    # Each screenshot is a file mpv is told to load (as lgtv peek does)
+    # Each screenshot is a file mpv is told to load (as beam tv peek does on an LG TV)
     try:
         every = max(0.3, float(args[0])) if args else 1.0
     except ValueError:

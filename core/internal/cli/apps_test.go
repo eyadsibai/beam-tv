@@ -61,8 +61,8 @@ func TestFindApp(t *testing.T) {
 			t.Errorf("findApp(%q) = %v %d, want %v", words, got, code, want)
 		}
 	}
-	for words, err := range map[string]string{"": "lgtv: no app named; see: lgtv apps\n",
-		"no such": "lgtv: no app matching 'no such'; see: lgtv apps\n", "a.b c": "lgtv: no app matching 'a.b c'; see: lgtv apps\n"} {
+	for words, err := range map[string]string{"": "lgtv: no app named; see: beam tv apps\n",
+		"no such": "lgtv: no app matching 'no such'; see: beam tv apps\n", "a.b c": "lgtv: no app matching 'a.b c'; see: beam tv apps\n"} {
 		stderr.Reset()
 		if _, code := c.findApp(context.Background(), tv, "app", []string{words}, nil); code != 1 || stderr.String() != err {
 			t.Errorf("findApp(%q): exit %d, said %q", words, code, stderr.String())

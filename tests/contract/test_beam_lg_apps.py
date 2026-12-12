@@ -1,12 +1,8 @@
 """beam app, close, input, key and notify on an LG TV: open and close apps (going back to
 what was on), the inputs, remote keys and messages on the screen. Like test_beam_lg.py
 (whose scratch install and simulator these share), each test runs the real `beam`
-against the LG simulator, both ways:
-
-  BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which runs the Python
-                                  lgtv's app, close, input, key and notify
-  BEAM_IMPL=go                    the bash beam with beam-core beside it, which does them
-                                  in Go; the tests check the Python lgtv didn't run
+against the LG simulator, with BEAM_IMPL=go: the bash beam with beam-core beside
+it, which does them in Go. The tests check that nothing ran an lgtv.
 
 Every run has a scratch HOME, config, state, data and cache (lg_harness.Home), and no
 BEAM_TV or LGTV_HOST from outside: nothing here can read the real config or reach a real TV.
@@ -35,7 +31,7 @@ APPS_JSON = (b'[\n  {\n    "id": "netflix",\n    "title": "Netflix"\n  },\n  {\n
              b'  {\n    "id": "amazon",\n    "title": "Prime Video"\n  },\n'
              b'  {\n    "id": "com.webos.app.browser",\n    "title": "Web Browser"\n  },\n'
              b'  {\n    "id": "youtube.leanback.v4",\n    "title": "YouTube"\n  }\n]\n')
-KEY_USAGE = b"lgtv: usage: lgtv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... (several allowed)\n"
+KEY_USAGE = b"lgtv: usage: beam tv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... (several allowed)\n"
 
 
 class Case(BeamTestCase):
@@ -65,7 +61,7 @@ class Apps(Case):
         err = b"lgtv: --params needs a JSON object, e.g. --params '{\"key\": 1}'\n"
         self.fails("app", "netflix", "--params", "{nope", err=err)
         self.fails("app", "netflix", "--params", err=err)
-        self.fails("app", "--params", "{}", err=b"lgtv: usage: lgtv app <name|id> [--params JSON]\n")
+        self.fails("app", "--params", "{}", err=b"lgtv: usage: beam tv app <name|id> [--params JSON]\n")
         self.assertEqual(self.launched(), [])
 
     def test_an_id_the_launcher_leaves_out(self):
@@ -76,10 +72,10 @@ class Apps(Case):
         self.assertEqual(self.sim.state()["app"], LIVETV)
 
     def test_unknown_apps(self):
-        self.fails("app", "home", err=b"lgtv: no app matching 'home'; see: lgtv apps\n")
-        self.fails("app", "no", "such", "app", err=b"lgtv: no app matching 'no such app'; see: lgtv apps\n")
-        self.fails("app", " ", err=b"lgtv: no app named; see: lgtv apps\n")
-        self.fails("close", "nothing", err=b"lgtv: no app matching 'nothing'; see: lgtv apps\n")
+        self.fails("app", "home", err=b"lgtv: no app matching 'home'; see: beam tv apps\n")
+        self.fails("app", "no", "such", "app", err=b"lgtv: no app matching 'no such app'; see: beam tv apps\n")
+        self.fails("app", " ", err=b"lgtv: no app named; see: beam tv apps\n")
+        self.fails("close", "nothing", err=b"lgtv: no app matching 'nothing'; see: beam tv apps\n")
         self.fails("app", "com.example.gone",
                    err=b'lgtv: app failed: "com.example.gone" was not found OR Unsupported Application Type\n')
         self.assertEqual(self.launched(), [])
@@ -278,7 +274,7 @@ class Close(Case):
     def test_close_needs_an_app(self):
         for args in ((), ("--home",)):
             with self.subTest(args=args):
-                self.fails("close", *args, err=b"lgtv: usage: lgtv close [--home] <name|id>\n")
+                self.fails("close", *args, err=b"lgtv: usage: beam tv close [--home] <name|id>\n")
 
 
 class Inputs(Case):
@@ -294,8 +290,8 @@ class Inputs(Case):
                 self.assertEqual(self.sim.state()["app"], "com.webos.app." + want.split()[0].lower().replace("_", ""))
 
     def test_no_such_input(self):
-        self.fails("input", "9", err=b"lgtv: no input matching '9'; see: lgtv input\n")
-        self.fails("input", "dvd", err=b"lgtv: no input matching 'dvd'; see: lgtv input\n")
+        self.fails("input", "9", err=b"lgtv: no input matching '9'; see: beam tv input\n")
+        self.fails("input", "dvd", err=b"lgtv: no input matching 'dvd'; see: beam tv input\n")
         self.assertEqual(self.sim.state()["app"], LIVETV)
 
     def test_refused(self):
@@ -330,7 +326,7 @@ class Notify(Case):
         self.assertEqual(self.sim.state()["toasts"], ["dinner is ready", "ünïcode ✓"])
 
     def test_notify_needs_a_message(self):
-        self.fails("notify", err=b"lgtv: usage: lgtv notify <message>\n")
+        self.fails("notify", err=b"lgtv: usage: beam tv notify <message>\n")
         self.assertEqual(self.sim.state()["toasts"], [])
 
     def test_refused(self):

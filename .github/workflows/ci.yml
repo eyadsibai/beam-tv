@@ -40,7 +40,7 @@ jobs:
         run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core
 
       - name: Ruff
-        run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/androidtv .local/bin/cast .local/bin/cectv .local/bin/lgtv .local/bin/samsungtv .local/share/beam/ tests/
+        run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/androidtv .local/bin/cast .local/bin/cectv .local/bin/samsungtv .local/share/beam/ tests/
 
       # Each uv script's lock (FILE.lock) still resolves from its header: after changing a
       # header, run uv lock --script FILE. tests/test_locks.py checks the same offline.
@@ -63,11 +63,12 @@ jobs:
           home=$(mktemp -d)
           mkdir -p "$home/.config/omarchy/themes"  # an Omarchy home: install.sh adds the menu there
           HOME=$home ./install.sh
-          test -L "$home/.local/bin/lgtv" && test -L "$home/.local/share/beam/lggrid.py"
+          test -L "$home/.local/bin/samsungtv" && test -L "$home/.local/share/beam/tvcommon.py"
+          test ! -e "$home/.local/bin/lgtv"  # gone: an LG TV's commands are beam-core's (beam tv)
           test -x .local/bin/beam-core  # built, so dlna runs the Go one
           # uv reads a script's lock beside the path it runs: the locks are linked next to the scripts
-          test -L "$home/.local/bin/lgtv.lock" && test -L "$home/.local/share/beam/mpris.py.lock"
-          test -L "$home/.local/share/bash-completion/completions/lgtv" && test -L "$home/.config/fish/completions/beam.fish"
+          test -L "$home/.local/bin/samsungtv.lock" && test -L "$home/.local/share/beam/mpris.py.lock"
+          test -L "$home/.local/share/bash-completion/completions/samsungtv" && test -L "$home/.config/fish/completions/beam.fish"
           # The plugin is a copy (omarchy plugin validate refuses symlinks), with the menu block
           plugin="$home/.config/omarchy/plugins/eyad.beam"
           test -f "$plugin/manifest.json" && test -f "$plugin/i18n/en.json"
@@ -79,7 +80,7 @@ jobs:
           ! grep -q 'beam-tv' "$home/.config/omarchy/extensions/omarchy-menu.jsonc"
 
       # Includes the contract tests against the Python tools (tests/contract), strict: a port
-      # they need being taken, or uv missing for lgtv, fails instead of skipping
+      # they need being taken, or uv missing for samsungtv, fails instead of skipping
       - name: Unit tests
         env:
           BEAM_CONTRACT_STRICT: "1"
@@ -87,8 +88,8 @@ jobs:
           sudo apt-get install -y -qq fish zsh  # so the completion tests cover them too
           # tests/test_no_discovery.py runs tools in a network and mount namespace (unshare)
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          # ...and runs lgtv and samsungtv with uv offline: their libraries go in the cache first
-          for s in .local/bin/lgtv .local/bin/samsungtv; do uv sync -q --script "$s"; done
+          # ...and runs samsungtv with uv offline: its libraries go in the cache first
+          uv sync -q --script .local/bin/samsungtv
           python3 -B -m unittest discover -s tests -v
 
       - name: Contract tests against beam-core
@@ -110,9 +111,9 @@ jobs:
         with:
           version: ${{ steps.tools.outputs.uv }}
 
-      # lgtv runs through uv: its libraries go in the cache once, before the two runs
-      - name: lgtv's libraries
-        run: uv sync -q --script .local/bin/lgtv
+      # samsungtv runs through uv: its libraries go in the cache once, before the two runs
+      - name: samsungtv's libraries
+        run: uv sync -q --script .local/bin/samsungtv
 
       - name: Contract tests, twice at once
         env:
@@ -190,7 +191,7 @@ jobs:
   # Mirrors docs/install.md, "Ubuntu, Debian, Fedora": scripts/distro-check runs that
   # section's own commands, unchanged but for cloning this checkout, as a new user with sudo
   # in a fresh container, then beam --help, beam doctor (which must find nothing wrong but
-  # the missing TV) and `beam setup` and lgtv against the LG simulator on 127.0.0.1.
+  # the missing TV) and `beam setup` and beam tv against the LG simulator on 127.0.0.1.
   distros:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -252,8 +253,7 @@ jobs:
         id: tools
         run: awk -F'==' '/^[a-z]/ { split($2, v, " "); k = $1; gsub("-", "_", k); print k "=" v[1] }' requirements-dev.txt | tee -a "$GITHUB_OUTPUT"
 
-      # beam's contract tests start the LG simulator with it, and the bash beam they hand
-      # back to runs the Python lgtv with it
+      # beam's contract tests start the LG simulator with it
       - uses: astral-sh/setup-uv@v6
         with:
           version: ${{ steps.tools.outputs.uv }}

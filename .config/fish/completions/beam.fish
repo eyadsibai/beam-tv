@@ -71,8 +71,8 @@ function __beam_at -a cmd n
 end
 
 # The command for the TV `beam tv` talks to (by name, prefix or kind; the last -t counts,
-# as in beam): lgtv, samsungtv, androidtv, cectv, or beam_dlna / beam_chromecast for a TV set
-# up for casting only
+# as in beam): __beam_lg (an LG TV's commands, below), samsungtv, androidtv, cectv, or
+# beam_dlna / beam_chromecast for a TV set up for casting only
 function __beam_tv_tool
     set -l t (commandline -opc)[2..-1]
     set -l name
@@ -100,7 +100,7 @@ function __beam_tv_tool
     set -l kind (__beam_settings env --tv "$name" --sonos "$speaker" | string match -rg "^BEAM_TV_KIND='?([a-z]*)")
     switch "$kind"
         case lg ''
-            echo lgtv
+            echo __beam_lg
         case samsung
             echo samsungtv
         case androidtv
@@ -142,6 +142,53 @@ function __beam_delegate -a tool keep
     set -l line (string join ' ' -- $tool (string escape -- $a))
     complete -C "$line $(commandline -ct)"
 end
+
+# An LG TV's commands (beam tv <command>), for __beam_delegate: beam-core's, so no command
+# of their own has completions to borrow
+complete -c __beam_lg -f
+complete -c __beam_lg -n __fish_use_subcommand -a status -d 'Power state, app on screen, volume'
+complete -c __beam_lg -n __fish_use_subcommand -a on -d 'Turn the TV on (Wake-on-LAN)'
+complete -c __beam_lg -n __fish_use_subcommand -a off -d 'Turn the TV off'
+complete -c __beam_lg -n __fish_use_subcommand -a screen -d 'Blank the panel, keep the sound (off|on)'
+complete -c __beam_lg -n __fish_use_subcommand -a vol -d 'Show or set the volume'
+complete -c __beam_lg -n __fish_use_subcommand -a mute -d 'Mute'
+complete -c __beam_lg -n __fish_use_subcommand -a unmute -d 'Unmute'
+complete -c __beam_lg -n __fish_use_subcommand -a play -d 'Play'
+complete -c __beam_lg -n __fish_use_subcommand -a pause -d 'Pause'
+complete -c __beam_lg -n __fish_use_subcommand -a stop -d 'Stop'
+complete -c __beam_lg -n __fish_use_subcommand -a ff -d 'Fast forward'
+complete -c __beam_lg -n __fish_use_subcommand -a rew -d 'Rewind'
+complete -c __beam_lg -n __fish_use_subcommand -a input -d 'List inputs, or switch to one'
+complete -c __beam_lg -n __fish_use_subcommand -a apps -d 'List installed apps'
+complete -c __beam_lg -n __fish_use_subcommand -a app -d 'Launch an app'
+complete -c __beam_lg -n __fish_use_subcommand -a close -d 'Close an app'
+complete -c __beam_lg -n __fish_use_subcommand -a foreground -d 'The app on screen'
+complete -c __beam_lg -n __fish_use_subcommand -a open -d 'Open a URL in the TV browser'
+complete -c __beam_lg -n __fish_use_subcommand -a youtube -d 'Play a YouTube video'
+complete -c __beam_lg -n __fish_use_subcommand -a ytsearch -d 'Search YouTube'
+complete -c __beam_lg -n __fish_use_subcommand -a notify -d 'Show a toast on the TV'
+complete -c __beam_lg -n __fish_use_subcommand -a shot -d 'Save a screenshot of the TV'
+complete -c __beam_lg -n __fish_use_subcommand -a peek -d 'Watch the TV\'s screen in a window'
+complete -c __beam_lg -n __fish_use_subcommand -a key -d 'Press remote keys'
+complete -c __beam_lg -n __fish_use_subcommand -a type -d 'Type into the TV\'s keyboard'
+complete -c __beam_lg -n __fish_use_subcommand -a gridtype -d 'Type on Plex, Prime Video or Shahid\'s letter grid'
+complete -c __beam_lg -n __fish_use_subcommand -a remote -d 'Interactive remote in this terminal'
+complete -c __beam_lg -n __fish_use_subcommand -a pipe -d 'Drive one connection from stdin'
+complete -c __beam_lg -n __fish_use_subcommand -a cast -d 'Play videos on the TV'
+complete -c __beam_lg -n __fish_use_subcommand -a devmode -d 'Keep LG Developer Mode alive'
+complete -c __beam_lg -n __fish_use_subcommand -a pair -d 'Pair again'
+complete -c __beam_lg -n __fish_use_subcommand -a host -d 'The TV\'s address'
+
+complete -c __beam_lg -n '__fish_seen_subcommand_from key' -a 'UP DOWN LEFT RIGHT ENTER BACK HOME EXIT MENU INFO VOLUMEUP VOLUMEDOWN MUTE CHANNELUP CHANNELDOWN RED GREEN YELLOW BLUE'
+complete -c __beam_lg -n '__fish_seen_subcommand_from vol' -a 'up down'
+complete -c __beam_lg -n '__fish_seen_subcommand_from cast' -F
+complete -c __beam_lg -n '__fish_seen_subcommand_from screen' -a 'off on'
+complete -c __beam_lg -n '__fish_seen_subcommand_from type' -l enter -d 'Press Enter after typing'
+complete -c __beam_lg -n 'test (count (commandline -opc)) -eq 2; and __fish_seen_subcommand_from gridtype' -l replace -d 'Clear the search box first'
+complete -c __beam_lg -n '__fish_seen_subcommand_from devmode' -a 'renew status fetch set gui'
+complete -c __beam_lg -n '__fish_seen_subcommand_from shot' -F
+complete -c __beam_lg -n '__fish_seen_subcommand_from open youtube ytsearch' -l stdin -d 'Read it from stdin'
+complete -c __beam_lg -n '__fish_seen_subcommand_from ytsearch' -l on-tv -d 'Show the results on the TV'
 
 # __beam_sleep_args: at beam tv off, or its --in, on a TV beam can turn off
 function __beam_sleep_args

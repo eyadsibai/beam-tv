@@ -37,7 +37,7 @@ func (c tvConf) wake() (string, error) {
 			"saved for the configured TV (LGTV_HOST points elsewhere)", override()))
 	}
 	if c.mac == "" {
-		return "", device.Errorf(device.ErrCantDo, "no MAC address saved yet; run any lgtv command once while the TV is on")
+		return "", device.Errorf(device.ErrCantDo, "no MAC address saved yet; run any beam command once while the TV is on")
 	}
 	if err := sendWOL(c.mac, c.host); err != nil {
 		return "", err
@@ -143,8 +143,8 @@ func (c tvConf) fetchDevmodeToken() error {
 		v, err = py.Load(data)
 	}
 	if err != nil {
-		return fmt.Errorf("no webOS Dev Manager devices in %s; add the TV in `lgtv devmode gui` first, "+
-			"or pass the token directly with `lgtv devmode set <token>`", nova)
+		return fmt.Errorf("no webOS Dev Manager devices in %s; add the TV in `beam tv devmode gui` first, "+
+			"or pass the token directly with `beam tv devmode set <token>`", nova)
 	}
 	devices, ok := v.([]any)
 	if !ok || len(devices) == 0 {
@@ -301,7 +301,7 @@ func (d *Driver) DevMode(ctx context.Context, args []string, out io.Writer) erro
 		return nil
 	case "set":
 		if len(rest) != 2 {
-			return errors.New("usage: lgtv devmode set <sessionToken>")
+			return errors.New("usage: beam tv devmode set <sessionToken>")
 		}
 		if err := c.saveDevmodeToken(rest[1]); err != nil {
 			return err
@@ -314,15 +314,15 @@ func (d *Driver) DevMode(ctx context.Context, args []string, out io.Writer) erro
 		sub = "renew"
 	}
 	if sub != "renew" && sub != "status" {
-		return errors.New("usage: lgtv devmode [renew [--quiet] | status | fetch | set <token> | gui]")
+		return errors.New("usage: beam tv devmode [renew [--quiet] | status | fetch | set <token> | gui]")
 	}
 	tok := c.loadDevmodeToken()
 	if tok == "" {
 		if quiet {
 			return nil
 		}
-		return errors.New("no Developer Mode token saved; run `lgtv devmode fetch` (after adding the TV in `lgtv devmode gui`) " +
-			"or `lgtv devmode set <token>`")
+		return errors.New("no Developer Mode token saved; run `beam tv devmode fetch` (after adding the TV in `beam tv devmode gui`) " +
+			"or `beam tv devmode set <token>`")
 	}
 	if sub == "renew" {
 		if _, err := devmodeCall(devmodeReset(), tok); err != nil {

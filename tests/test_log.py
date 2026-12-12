@@ -374,9 +374,13 @@ class NoSecretReachesTheLog(Sandbox):
 
     @classmethod
     def setUpClass(cls):
-        # The Python lgtv has to start (uv, with what it needs, which a build sandbox such as
-        # Nix's hasn't): skipped if it can't, or failed under BEAM_CONTRACT_STRICT
-        lg_harness.python_lgtv()
+        # An LG TV's commands are beam-core's (beam-core tv): $BEAM_CORE, or one built from
+        # core/; skipped without Go (a build sandbox such as Nix's)
+        cls.core = lg_harness.harness.core()
+
+    def setUp(self):
+        super().setUp()
+        self.env["BEAM_CORE_BIN"] = self.core
 
     def test_links_searches_and_text_stay_out(self):
         self.config('BEAM_TV_living="lg 127.0.0.1"\n')

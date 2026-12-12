@@ -187,7 +187,7 @@ func (c *command) tvApps(ctx context.Context, args []string) int {
 	return 0
 }
 
-const tvYtsearchUsage = "usage: lgtv ytsearch [--on-tv] <query> | --stdin"
+const tvYtsearchUsage = "usage: beam tv ytsearch [--on-tv] <query> | --stdin"
 
 // tvYtsearch is beam tv ytsearch [--on-tv] <query> | --stdin: a YouTube search listed
 // here, one JSON line per video, or with --on-tv on the TV's own screen.
@@ -253,7 +253,7 @@ func (c *command) screen(ctx context.Context, args []string) int {
 	}
 	defer s.Close()
 	if len(args) == 0 || args[0] != "on" && args[0] != "off" {
-		return c.usage("usage: lgtv screen off|on")
+		return c.usage("usage: beam tv screen off|on")
 	}
 	b, ok := s.(device.Blanker)
 	if !ok {
@@ -284,7 +284,7 @@ func (c *command) host(ctx context.Context) int {
 // process becomes.
 func (c *command) tvCast(args []string) int {
 	if len(args) == 0 {
-		return c.usage("usage: lgtv cast <file|dir|url>...   (see: cast --help)")
+		return c.usage("usage: beam tv cast <file|dir|url>...   (see: cast --help)")
 	}
 	path, err := exec.LookPath("cast")
 	if err == nil {

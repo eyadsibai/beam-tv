@@ -94,10 +94,10 @@ class Journeys:
 
     @classmethod
     def setUpClass(cls):
-        if cls.impl == "go" and not e2e.beam_core():
+        if not e2e.beam_core():   # the bash beam has it do an LG TV's part too
             if e2e.STRICT:
-                raise AssertionError("the Go journeys need beam-core (Go, or BEAM_CORE=)")
-            raise unittest.SkipTest("the Go journeys need beam-core: Go isn't installed (or set BEAM_CORE=)")
+                raise AssertionError("the journeys need beam-core (Go, or BEAM_CORE=)")
+            raise unittest.SkipTest("the journeys need beam-core: Go isn't installed (or set BEAM_CORE=)")
         cls.inst, cls.tv = e2e.session()
 
     def setUp(self):

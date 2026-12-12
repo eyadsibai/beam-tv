@@ -199,7 +199,7 @@ beam setup
 
 To try it without installing: `nix run github:eyadsibai/beam-tv -- setup`. In your own flake, `overlays.default` adds `pkgs.beam-tv`.
 
-The flake (x86_64 and aarch64, Linux and macOS) brings Python, uv, jq, ffmpeg (the headless build) and yt-dlp, and tab completion for bash, zsh and fish. Examples and the agent skill are under `share/beam-tv`. On Linux it also has the systemd user units under `share/systemd/user` and a copy of the bar plugin under `share/beam-tv/omarchy-plugin`. `lgtv`, `samsungtv` and `androidtv` download their few Python libraries with uv the first time each runs, at the versions locked in the repo. The optional extras (avahi, Sunshine for `tv-screen`, libcec for HDMI-CEC, [and the rest](docs/install.md#what-each-program-is-for)) aren't included: install them alongside if you want them.
+The flake (x86_64 and aarch64, Linux and macOS) brings Python, uv, jq, ffmpeg (the headless build) and yt-dlp, and tab completion for bash, zsh and fish. Examples and the agent skill are under `share/beam-tv`. On Linux it also has the systemd user units under `share/systemd/user` and a copy of the bar plugin under `share/beam-tv/omarchy-plugin`. `samsungtv` and `androidtv` download their few Python libraries with uv the first time each runs, at the versions locked in the repo. The optional extras (avahi, Sunshine for `tv-screen`, libcec for HDMI-CEC, [and the rest](docs/install.md#what-each-program-is-for)) aren't included: install them alongside if you want them.
 
 ### On Ubuntu, Debian or Fedora
 
@@ -220,6 +220,23 @@ beam setup
 `install.sh` needs [Go](https://go.dev/dl/) 1.24 or newer: it builds `beam-core`, Beam's Go core, which runs every LG TV command (and `dlna`). Without Go it stops and installs nothing.
 
 To update: `git pull && ./install.sh`; the caster's background service picks up the new version by itself. More in [Installing Beam](docs/install.md#installsh).
+
+### Coming from `lgtv`
+
+The `lgtv` command is gone: every LG command is now `beam tv <command>`, with the same arguments and output (`lgtv vol 20` is `beam tv vol 20`), and most are `beam <command>` too. Settings, pairing keys and `LGTV_HOST` are unchanged. The full table is in [Using Beam](docs/using-beam.md#coming-from-lgtv).
+
+| `lgtv` (removed) | `beam` |
+|---|---|
+| `lgtv <command> ...` | `beam tv <command> ...`: every command, with the same arguments and output |
+| `lgtv status`, `on`, `off`, `vol`, `mute`, `unmute` | `beam status`, `beam on`, ... (with a speaker linked, `beam vol` and `beam mute` are the speaker's; `beam tv vol` is still the TV's) |
+| `lgtv app`, `close`, `input`, `key`, `notify`, `open`, `type`, `gridtype`, `shot`, `peek`, `play`, `pause`, `stop`, `ff`, `rew`, `pair`, `remote`, `pipe` | `beam app`, `beam close`, ... (or `beam tv app`, ...) |
+| `lgtv youtube <url\|id>` | `beam youtube <url\|id>` |
+| `lgtv ytsearch [--on-tv] <query>` | `beam youtube search [--on-tv] <query>` (or `beam tv ytsearch`) |
+| `lgtv devmode renew\|status\|fetch\|set <token>\|gui` | `beam devmode ...` (`beam devmode renew` renews every LG TV's session) |
+| `lgtv apps` | `beam tv apps` (`beam apps --all` lists them too; `beam apps` is your favourites) |
+| `lgtv screen off\|on`, `lgtv host`, `lgtv foreground` | `beam tv screen off\|on`, `beam tv host`, `beam tv foreground` (`beam screen` is the wireless screen) |
+| `lgtv cast <file>` | `beam cast <file>` |
+| `LGTV_HOST=<ip> lgtv ...` | `LGTV_HOST=<ip> beam tv ...`: `LGTV_HOST` still picks an LG TV by address |
 
 ## First run
 
@@ -247,7 +264,7 @@ Something didn't work, in the terminal or the bar? `beam doctor` checks the setu
 
 ## Contributing
 
-Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml) (Android TV ones most of all), [letter-grid layouts for more apps](https://github.com/eyadsibai/beam-tv/issues/new?template=grid_layout.yml), and more TV brands (Roku and Fire TV are next). Please run the tests and `uvx ruff check .local/bin/{androidtv,cast,cectv,dlna,lgtv,samsungtv} .local/share/beam tests` before opening a PR. A change people will notice also updates the README or [the guides](docs/), [the agent skill](skills/beam/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. [CONTRIBUTING.md](CONTRIBUTING.md) explains how Beam is put together and how it's tested.
+Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml) (Android TV ones most of all), [letter-grid layouts for more apps](https://github.com/eyadsibai/beam-tv/issues/new?template=grid_layout.yml), and more TV brands (Roku and Fire TV are next). Please run the tests and `uvx ruff check .local/bin/{androidtv,cast,cectv,dlna,samsungtv} .local/share/beam tests` before opening a PR. A change people will notice also updates the README or [the guides](docs/), [the agent skill](skills/beam/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. [CONTRIBUTING.md](CONTRIBUTING.md) explains how Beam is put together and how it's tested.
 
 ## License
 

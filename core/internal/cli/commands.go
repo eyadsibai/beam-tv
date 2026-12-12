@@ -176,7 +176,7 @@ func (c *command) vol(ctx context.Context, args []string) int {
 	default:
 		level, ok := volumeLevel(args[0])
 		if !ok {
-			fmt.Fprintf(c.stderr, "%s: usage: lgtv vol [N|up|down]\n", tool)
+			fmt.Fprintf(c.stderr, "%s: usage: beam tv vol [N|up|down]\n", tool)
 			return 1
 		}
 		err = s.SetVolume(ctx, device.VolumeChange{To: level})
