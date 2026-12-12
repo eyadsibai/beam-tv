@@ -1,0 +1,435 @@
+package atvremote
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"math/big"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The golden bytes, made with androidtvremote2 (tests/fixtures/atvremote/make.py)
+var fixtures = filepath.Join("..", "..", "..", "..", "tests", "fixtures", "atvremote")
+
+func golden(t *testing.T, name string) []byte {
+	t.Helper()
+	text, err := os.ReadFile(filepath.Join(fixtures, name+".hex"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := hex.DecodeString(strings.TrimSpace(string(text)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestWhatTheTVSaysIsByteForByteTheLibrarys(t *testing.T) {
+	secret := make([]byte, 32)
+	for i := range secret {
+		secret[i] = byte(i)
+	}
+	for name, got := range map[string][]byte{
+		"tv-pairing-request-ack":  pairingAck(DefaultName),
+		"tv-options":              serverOptions(),
+		"tv-configuration-ack":    configurationAck(),
+		"tv-secret-ack":           secretAck(secret),
+		"tv-bad-secret":           poloFailure(statusBadSecret),
+		"tv-configure":            remoteConfigure(defaultFeatures, DefaultVendor, DefaultModel),
+		"tv-set-active":           remoteSetActive(defaultFeatures),
+		"tv-start-on":             remoteStart(true),
+		"tv-start-standby":        remoteStart(false),
+		"tv-ime-key-inject":       imeKeyInject("com.google.android.tvlauncher", 1, 0),
+		"tv-ime-key-inject-field": imeKeyInject("com.google.android.youtube.tv", 2, 1),
+		"tv-ime-show":             imeShow(1),
+		"tv-volume":               setVolume(25, 100, false),
+		"tv-volume-muted":         setVolume(7, 100, true),
+		"tv-ping":                 pingRequest(3),
+		"tv-link-refused":         linkRefused("market://launch?id=com.example.nothing"),
+	} {
+		if want := golden(t, name); !bytes.Equal(got, want) {
+			t.Errorf("%s: %x, want %x", name, got, want)
+		}
+	}
+}
+
+func TestItReadsWhatTheLibrarySends(t *testing.T) {
+	m, err := parse(golden(t, "client-pairing-request"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, _ := m.msg(poloPairingRequest)
+	if m.uint(poloStatus) != statusOK || req.str(1) != "atvremote" || req.str(2) != "Beam" {
+		t.Errorf("pairing request: %v", m)
+	}
+	for name, want := range map[string]Key{"client-key-power": {Code: 26, Direction: 3},
+		"client-key-dpad-up": {Code: 19, Direction: 3}, "client-key-volume-mute": {Code: 164, Direction: 3}} {
+		m, _ := parse(golden(t, name))
+		k, ok := m.msg(rmKeyInject)
+		if got := (Key{Code: int(k.uint(1)), Direction: int(k.uint(2))}); !ok || got != want {
+			t.Errorf("%s: %+v, want %+v", name, got, want)
+		}
+	}
+	m, _ = parse(golden(t, "client-configure"))
+	c, _ := m.msg(rmConfigure)
+	info, _ := c.msg(2)
+	if c.uint(1) != featurePing|featureKey|featurePower|featureVolume|featureAppLink|featureIME ||
+		info.str(5) != "atvremote" || info.str(6) != "1.0.0" {
+		t.Errorf("configure: %v %v", c, info)
+	}
+	m, _ = parse(golden(t, "client-app-link-market"))
+	l, _ := m.msg(rmAppLinkLaunch)
+	if l.str(1) != "market://launch?id=com.netflix.ninja" {
+		t.Errorf("app link: %q", l.str(1))
+	}
+	s := &Sim{st: defaultState()}
+	m, _ = parse(golden(t, "client-ime-batch-edit"))
+	b, _ := m.msg(rmImeBatchEdit)
+	s.edit(b)
+	// after the TV said field 1 of app 2 (tv-ime-key-inject-field), the text goes there
+	if want := []Edit{{ImeCounter: 2, FieldCounter: 1, Insert: 1, Text: "hello wörld", Start: 11, End: 11}}; fmt.Sprint(s.st.Edits) != fmt.Sprint(want) {
+		t.Errorf("edits: %+v, want %+v", s.st.Edits, want)
+	}
+}
+
+func TestFraming(t *testing.T) {
+	var buf bytes.Buffer
+	writeFrame(&buf, golden(t, "client-app-link-long"))
+	if want := golden(t, "framed"); !bytes.Equal(buf.Bytes(), want) {
+		t.Fatalf("framed: %x, want %x", buf.Bytes(), want)
+	}
+	got, err := readFrame(bufio.NewReader(bytes.NewReader(buf.Bytes())))
+	if err != nil || !bytes.Equal(got, golden(t, "client-app-link-long")) {
+		t.Fatalf("read back: %x %v", got, err)
+	}
+}
+
+func TestPairingSecretVectors(t *testing.T) {
+	text, err := os.ReadFile(filepath.Join(fixtures, "secrets.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vectors []struct {
+		ClientN string  `json:"client_n"`
+		ClientE int     `json:"client_e"`
+		ServerN string  `json:"server_n"`
+		ServerE int     `json:"server_e"`
+		Code    string  `json:"code"`
+		Secret  *string `json:"secret"`
+	}
+	if err := json.Unmarshal(text, &vectors); err != nil || len(vectors) == 0 {
+		t.Fatal(err, len(vectors))
+	}
+	key := func(n string, e int) *rsa.PublicKey {
+		N, ok := new(big.Int).SetString(n, 16)
+		if !ok {
+			t.Fatalf("modulus %q", n)
+		}
+		return &rsa.PublicKey{N: N, E: e}
+	}
+	for _, v := range vectors {
+		client, server := key(v.ClientN, v.ClientE), key(v.ServerN, v.ServerE)
+		nonce, _ := hex.DecodeString(v.Code[2:])
+		secret := PairingSecret(client, server, nonce)
+		check, _ := hex.DecodeString(v.Code[:2])
+		if v.Secret == nil { // the library refuses this code: its first byte isn't the secret's
+			if secret[0] == check[0] {
+				t.Errorf("%s: the secret starts %02x, as the code does", v.Code, secret[0])
+			}
+			continue
+		}
+		if hex.EncodeToString(secret) != *v.Secret {
+			t.Errorf("%s: secret %x, want %s", v.Code, secret, *v.Secret)
+		}
+		if got := pairingCode(client, server, nonce); !strings.EqualFold(got, v.Code) {
+			t.Errorf("code %s, want %s", got, v.Code)
+		}
+	}
+}
+
+// ---------- the simulator, end to end, as a client ----------
+
+func clientCert(t *testing.T) tls.Certificate {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1000), Subject: pkix.Name{CommonName: "Beam"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, _ := x509.ParseCertificate(der)
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}
+}
+
+type client struct {
+	t *testing.T
+	c *tls.Conn
+	r *bufio.Reader
+}
+
+func dial(t *testing.T, port int, cert tls.Certificate) (*client, error) {
+	t.Helper()
+	c, err := tls.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port),
+		&tls.Config{Certificates: []tls.Certificate{cert}, InsecureSkipVerify: true})
+	if err != nil {
+		return nil, err
+	}
+	c.SetDeadline(time.Now().Add(10 * time.Second))
+	t.Cleanup(func() { c.Close() })
+	return &client{t: t, c: c, r: bufio.NewReader(c)}, nil
+}
+
+func (c *client) send(msg []byte) {
+	c.t.Helper()
+	if err := writeFrame(c.c, msg); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+func (c *client) read() ([]byte, error) { return readFrame(c.r) }
+
+// expect reads the next message and checks it's want.
+func (c *client) expect(what string, want []byte) {
+	c.t.Helper()
+	got, err := c.read()
+	if err != nil {
+		c.t.Fatalf("%s: %v", what, err)
+	}
+	if !bytes.Equal(got, want) {
+		c.t.Fatalf("%s: %x, want %x", what, got, want)
+	}
+}
+
+func start(t *testing.T) *Sim {
+	t.Helper()
+	s, err := Start(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+// pair pairs cert with the simulator the way androidtvremote2 does, its own messages and all.
+func pair(t *testing.T, s *Sim, cert tls.Certificate) {
+	t.Helper()
+	c, err := dial(t, s.PairPort(), cert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.send(golden(t, "client-pairing-request"))
+	c.expect("pairing request ack", golden(t, "tv-pairing-request-ack"))
+	c.send(golden(t, "client-options"))
+	c.expect("options", golden(t, "tv-options"))
+	c.send(golden(t, "client-configuration"))
+	c.expect("configuration ack", golden(t, "tv-configuration-ack"))
+	code := s.State().Code
+	if len(code) != 6 || strings.ToUpper(code) != code {
+		t.Fatalf("the code on the screen: %q", code)
+	}
+	nonce, _ := hex.DecodeString(code[2:])
+	server, _ := rsaKey(c.c.ConnectionState().PeerCertificates[0])
+	secret := PairingSecret(&cert.PrivateKey.(*rsa.PrivateKey).PublicKey, server, nonce)
+	if fmt.Sprintf("%02X", secret[0]) != code[:2] {
+		t.Fatalf("code %s, secret %x", code, secret)
+	}
+	c.send(outer(statusOK, poloSecret, enc(nil).bytes(1, secret)))
+	c.expect("secret ack", secretAck(secret))
+}
+
+// connect opens the remote and goes through its handshake, as androidtvremote2 does.
+func connect(t *testing.T, s *Sim, cert tls.Certificate) *client {
+	t.Helper()
+	c, err := dial(t, s.APIPort(), cert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.expect("configure", golden(t, "tv-configure"))
+	c.send(golden(t, "client-configure"))
+	c.expect("set active", golden(t, "tv-set-active"))
+	c.send(golden(t, "client-set-active"))
+	return c
+}
+
+func TestPairingThenTheRemote(t *testing.T) {
+	s := start(t)
+	cert := clientCert(t)
+	pair(t, s, cert)
+	if st := s.State(); st.Paired != 1 || len(st.Pairings) != 1 || st.Pairings[0] != (Pairing{"Beam", "atvremote"}) ||
+		st.Code != "" {
+		t.Fatalf("after pairing: %+v", st)
+	}
+
+	c := connect(t, s, cert)
+	c.expect("power", golden(t, "tv-start-on"))
+	c.expect("app", golden(t, "tv-ime-key-inject"))
+	c.expect("volume", golden(t, "tv-volume"))
+
+	c.send(golden(t, "client-key-volume-mute"))
+	c.expect("muted", setVolume(25, 100, true))
+	c.send(golden(t, "client-key-power"))
+	c.expect("standby", golden(t, "tv-start-standby"))
+	c.send(golden(t, "client-app-link-market"))
+	c.send(golden(t, "client-ime-batch-edit"))
+	c.send(golden(t, "client-key-power"))
+	c.expect("on again", golden(t, "tv-start-on"))
+	got, _ := c.read()
+	if m, _ := parse(got); !m.has(rmImeKeyInject) {
+		t.Fatalf("after power on, the app: %x", got)
+	}
+	st := s.State()
+	var keys []Key
+	for _, k := range st.Keys {
+		keys = append(keys, Key{Code: k.Code, Direction: k.Direction})
+	}
+	if fmt.Sprint(keys) != "[{164 3 0} {26 3 0} {26 3 0}]" || st.Launches[0] != "market://launch?id=com.netflix.ninja" ||
+		st.App != "com.netflix.ninja" || len(st.Edits) != 1 || st.Edits[0].Text != "hello wörld" || st.Power != "on" ||
+		st.Connections != 1 || st.Open != 1 {
+		t.Fatalf("state: %+v", st)
+	}
+}
+
+func TestAWrongSecret(t *testing.T) {
+	s := start(t)
+	cert := clientCert(t)
+	c, err := dial(t, s.PairPort(), cert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct{ send, want string }{{"client-pairing-request", "tv-pairing-request-ack"},
+		{"client-options", "tv-options"}, {"client-configuration", "tv-configuration-ack"}} {
+		c.send(golden(t, step.send))
+		c.expect(step.want, golden(t, step.want))
+	}
+	c.send(outer(statusOK, poloSecret, enc(nil).bytes(1, make([]byte, 32))))
+	c.expect("bad secret", golden(t, "tv-bad-secret"))
+	if _, err := c.read(); err == nil {
+		t.Fatal("the connection stayed open")
+	}
+	if st := s.State(); st.Paired != 0 || len(st.Pairings) != 0 {
+		t.Fatalf("paired: %+v", st)
+	}
+}
+
+func TestAClientItDoesntKnowIsTurnedAway(t *testing.T) {
+	s := start(t)
+	c, err := dial(t, s.APIPort(), clientCert(t))
+	if err == nil {
+		_, err = c.read() // TLS 1.3: the client hears of it as it first reads
+	}
+	if err == nil {
+		t.Fatal("an unpaired client got in")
+	}
+	if st := s.State(); st.Refused != 1 || st.Connections != 0 {
+		t.Fatalf("state: %+v", st)
+	}
+}
+
+func TestARefusedLinkAndWhatSetTells(t *testing.T) {
+	s := start(t)
+	cert := clientCert(t)
+	pair(t, s, cert)
+	c := connect(t, s, cert)
+	for range 3 { // power, app, volume
+		c.read()
+	}
+	set := func(js string) {
+		t.Helper()
+		var changes map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(js), &changes); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Set(changes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(`{"refuse_link": 2, "refuse_gap": 0.05}`)
+	c.send(enc(nil).bytes(rmAppLinkLaunch, enc(nil).str(1, "market://launch?id=com.example.nothing")))
+	c.expect("refused", golden(t, "tv-link-refused"))
+	c.expect("refused again", golden(t, "tv-link-refused"))
+	if st := s.State(); st.App != "com.google.android.tvlauncher" {
+		t.Fatalf("a refused link changed the app: %q", st.App)
+	}
+	set(`{"refuse_text": true}`)
+	c.send(golden(t, "client-ime-batch-edit"))
+	c.expect("text refused", refusal(golden(t, "client-ime-batch-edit")))
+	set(`{"volume": 7, "muted": true}`)
+	c.expect("volume", golden(t, "tv-volume-muted"))
+	set(`{"power": "standby"}`)
+	c.expect("standby", golden(t, "tv-start-standby"))
+	set(`{"volume": null}`)
+	if st := s.State(); st.Volume != nil {
+		t.Fatalf("volume: %v", *st.Volume)
+	}
+	if err := s.Set(map[string]json.RawMessage{"nonsense": json.RawMessage("1")}); err == nil {
+		t.Fatal("an unknown setting was taken")
+	}
+	set(`{"forget_client": true}`)
+	if _, err := c.read(); err == nil {
+		t.Fatal("a forgotten client stayed connected")
+	}
+	if c2, err := dial(t, s.APIPort(), cert); err == nil {
+		if _, err := c2.read(); err == nil {
+			t.Fatal("a forgotten client got back in")
+		}
+	}
+}
+
+func TestTheNameAndMACInTheCertificate(t *testing.T) {
+	for _, style := range []string{"nexus", "shield"} {
+		cert, err := serverCert(style, "Living Room TV", "02:00:00:00:00:41")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// androidtvremote2's _parse_name_and_mac: the name from dnQualifier's last part,
+		// else CN's last but one; the MAC from CN's last part
+		var cn, dnq string
+		for _, a := range cert.Leaf.Subject.Names {
+			switch {
+			case a.Type.Equal(oidDNQualifier):
+				dnq = a.Value.(string)
+			case a.Type.Equal([]int{2, 5, 4, 3}):
+				cn = a.Value.(string)
+			}
+		}
+		parts := strings.Split(cn, "/")
+		name := parts[len(parts)-2]
+		if dnq != "" {
+			d := strings.Split(dnq, "/")
+			name = d[len(d)-1]
+		}
+		if name != "Living Room TV" || parts[len(parts)-1] != "02:00:00:00:00:41" {
+			t.Errorf("%s: CN %q dnQualifier %q", style, cn, dnq)
+		}
+	}
+}
+
+func TestItListensOnlyWhereItsTold(t *testing.T) {
+	s := start(t)
+	for _, port := range []int{s.APIPort(), s.PairPort(), s.ControlPort()} {
+		if c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second); err != nil {
+			t.Errorf("port %d: %v", port, err)
+		} else {
+			c.Close()
+		}
+	}
+	if s.Host() != "127.0.0.1" {
+		t.Fatalf("host %q", s.Host())
+	}
+}

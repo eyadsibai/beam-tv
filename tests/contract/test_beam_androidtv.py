@@ -1,0 +1,1212 @@
+"""beam's contract on an Android TV: every androidtv command beam reaches, as it is today, so
+the Go androidtv driver (Go core phase 5, #100) can be held to it byte for byte.
+
+Each test runs the real `beam` (.local/bin/beam, copied into a scratch install with its
+share/beam beside it) in a scratch home against the remote-v2 simulator (core/cmd/atv-sim)
+and the stub adb (tests/stubs/adb.py), and checks stdout and stderr byte for byte, the exit
+code, what the simulator saw and what adb was run with. See androidtv_harness.py for how it
+runs both ways:
+
+  BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which runs androidtv
+  BEAM_IMPL=go                    the bash beam with beam-core beside it; the tests check
+                                  that androidtv didn't run. beam-core has no androidtv
+                                  driver yet, so they skip, and HandedBack checks it hands
+                                  Android TV commands back to the bash beam unchanged
+
+Some of what's pinned here is how androidtv behaves today rather than how it should; those
+tests say so, and so does the one place the Go driver will differ on purpose: what the TV
+reports as an error is never echoed (Leaks). Messages carrying a library's or the OS's
+words (`(<why>)`) are pinned by their shape. Nothing here reaches past loopback.
+"""
+import json
+import os
+import pty
+import re
+import select
+import shutil
+import struct
+import subprocess
+import sys
+import termios
+import threading
+import time
+import unittest
+import zlib
+
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import androidtv_harness as atv  # noqa: E402
+import harness  # noqa: E402
+from androidtv_harness import GO, LAUNCHER, MAC, NAME, BeamTestCase, fixture, wait_for  # noqa: E402
+
+sys.path.insert(0, str(harness.SHARE))
+import tvapps  # noqa: E402
+
+STATUS = b"tv:      Sony BRAVIA 4K VH2\npower:   Active\napp:     com.google.android.tvlauncher\nvolume:  25\n"
+STANDBY = b"tv:      Sony BRAVIA 4K VH2\npower:   Standby\napp:     ?\nvolume:  25\n"
+NOWHERE = "127.0.0.9"   # a loopback address nothing answers on
+PLAYING_13 = (b"title:   Stranger Things, Chapter One: The Vanishing\nchannel: Season 1\nstate:   paused\n"
+              b"position: 30:34\n")
+MARKET = "market://launch?id="
+PLAY_STORE_HINT = ("; Android TV opens apps by package through the Play Store, so it has to be there and know "
+                   "the app")
+KNOWN = tvapps.known("androidtv")
+TOKEN_LINK = "https://example.com/watch?token=s3cr3t-t0ken"
+# The stub adb's player (position=, step=): one session, com.example.player's
+PLAYER = {"dump_head": "  Sessions Stack - have 1 sessions:\n    Player com.example.player/Player (userId=0)\n"}
+
+
+def err(msg):
+    return f"androidtv: {msg}\n".encode()
+
+
+def needs_adb(what):
+    return err(f"{what} needs network debugging (ADB) on the TV. Set it up once with: androidtv adb setup "
+               "(or: beam tv adb setup)")
+
+
+def not_reachable(host):
+    return re.compile(rb"\Aandroidtv: TV at " + re.escape(host.encode()) + rb" not reachable \(.+\)\. Is it on\? "
+                      rb"Try: androidtv on\n\Z")
+
+
+def jq(obj):
+    """obj as jq prints it (which for these values is json.dumps with an indent of 2)."""
+    return (json.dumps(obj, indent=2, ensure_ascii=False) + "\n").encode()
+
+
+def no_speaker():
+    return {"id": "", "kind": "", "host": "", "reachable": False, "volume": None, "muted": False, "playback": ""}
+
+
+def png(width, height, pixel):
+    """A small RGBA PNG of one colour, as screencap writes."""
+    raw = (b"\x01" + bytes(pixel) + b"\x00" * (4 * (width - 1))) * height
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+def repair(tc):
+    """Paired afresh, as the tests after tc's expect."""
+    tc.sim.reset()
+    tc.home.tv()
+    p = tc.pair_with_code(tc.home, "tv", "pair", impl="python")
+    tc.assertEqual(p.returncode, 0, p.stderr)
+
+
+class AdbMixin:
+    """The TV's line with adb=1, and what the stub adb is run with."""
+
+    def with_adb(self, **files):
+        self.home.tv(adb=True)
+        self.home.adb(**files)
+
+    @property
+    def serial(self):
+        return f"{self.sim.host}:5555"
+
+    def connect_calls(self):
+        """A first adb call: not connected yet, so connect, then check it's listed."""
+        return [["devices"], ["connect", self.serial], ["devices"]]
+
+    def shell(self, cmd):
+        return ["-s", self.serial, "shell", cmd]
+
+    def assertAdb(self, calls):
+        self.assertEqual(self.home.adb_calls(), calls)
+        self.assertEqual(set(self.home.adb_env()), {"ADB_MDNS=0"} if calls else set(),
+                         "adb runs with ADB_MDNS=0 under BEAM_NO_DISCOVERY")
+
+
+# ---------- status ----------
+
+class Status(AdbMixin, BeamTestCase):
+    def test_status(self):
+        self.ok("status", out=STATUS)
+        self.assertEqual(self.sim.keys(), [])
+
+    def test_tv_status(self):
+        self.ok("tv", "status", out=STATUS)
+
+    def test_standby(self):
+        # androidtv status exits 1 in standby, after printing it; beam status still exits 0
+        self.sim.set(power="standby")
+        self.ok("status", out=STANDBY)
+        self.fails("tv", "status", out=STANDBY, err=b"")
+
+    def test_unreachable(self):
+        self.home.tv(host=NOWHERE)
+        self.ok("status", err=not_reachable(NOWHERE))
+        self.fails("tv", "status", err=not_reachable(NOWHERE))
+
+    def test_a_tv_that_never_answers(self):
+        # Today: the connection is taken but nothing said; androidtv waits 10 s for the TV
+        self.sim.set(silent=["api"])
+        self.ok("status", err=err(f"TV at {self.sim.host} not reachable (no answer). Is it on? Try: androidtv on"))
+
+    def test_a_tv_that_doesnt_say_its_volume(self):
+        # androidtv waits 2 s for the volume, then leaves the line out
+        self.sim.set(volume=None)
+        self.ok("status", out=STATUS.replace(b"volume:  25\n", b""))
+
+    def test_muted(self):
+        self.sim.set(muted=True, volume=7)
+        self.ok("status", out=STATUS.replace(b"volume:  25\n", b"volume:  7 (muted)\n"))
+
+    def test_another_app(self):
+        self.sim.set(app="com.netflix.ninja")
+        self.ok("status", out=STATUS.replace(LAUNCHER.encode(), b"com.netflix.ninja"))
+
+    def test_a_tv_with_no_vendor(self):
+        # The name is the vendor and model the TV gives, whichever it gives; none: the address
+        self.sim.set(vendor="", model="Chromecast")
+        self.ok("status", out=STATUS.replace(b"Sony BRAVIA 4K VH2", b"Chromecast"))
+        self.sim.set(vendor="", model="")
+        self.ok("status", out=STATUS.replace(b"Sony BRAVIA 4K VH2", self.sim.host.encode()))
+
+    def test_not_paired(self):
+        keys = self.home.keys_dir
+        saved = {p.name: p.read_bytes() for p in keys.iterdir()}
+        self.addCleanup(lambda: [(keys / n).write_bytes(b) for n, b in saved.items()])
+        (keys / "androidtv-cert.pem").unlink()
+        self.ok("status", err=err("not paired yet. Run: beam setup (or: androidtv pair <ip>)"))
+        self.assertEqual(self.sim.state()["connections"], 0)
+
+    def test_a_tv_that_forgot_this_machine(self):
+        self.addCleanup(repair, self)
+        self.sim.set(forget_client=True)
+        self.ok("status", err=err("the TV doesn't know this machine any more; pair again: androidtv pair"))
+        self.assertEqual(self.sim.state()["refused"], 1)
+
+    def test_androidtv_host_points_it_elsewhere(self):
+        # ANDROIDTV_HOST is for one run: status doesn't save it as the TV's address. Ports
+        # come from the TV's line only for the TV at that line's address.
+        before = self.home.config.read_text()
+        self.ok("status", out=STATUS, env={"ANDROIDTV_HOST": self.sim.host})
+        self.fails("tv", "status", err=not_reachable(NOWHERE), env={"ANDROIDTV_HOST": NOWHERE})
+        self.assertEqual(self.home.config.read_text(), before)
+
+    def test_with_adb_whats_playing(self):
+        self.with_adb(dump=fixture("adb", "uptime.txt") + fixture("adb", "dumpsys-media_session-13.txt"))
+        self.ok("status", out=STATUS + PLAYING_13)
+        self.assertAdb(self.connect_calls() + [self.shell("cat /proc/uptime; dumpsys media_session")])
+
+    def test_with_adb_nothing_playing(self):
+        self.with_adb(dump=fixture("adb", "uptime.txt"))
+        self.ok("status", out=STATUS)
+
+    def test_with_adb_that_cant_reach_the_tv(self):
+        # adb never fails status
+        self.with_adb(connect="failed to connect to '127.0.0.1:5555': Connection refused")
+        self.ok("status", out=STATUS)
+        self.assertAdb([["devices"], ["connect", self.serial]])
+
+    def test_with_adb_in_standby(self):
+        # adb isn't asked when the TV is in standby
+        self.with_adb(dump=fixture("adb", "dumpsys-media_session-13.txt"))
+        self.sim.set(power="standby")
+        self.ok("status", out=STANDBY)
+        self.assertAdb([])
+
+    def json(self, **tv):
+        want = {"tv": {"id": "living", "backend": "androidtv", "reachable": True, "power": "Active", "app": LAUNCHER,
+                       "name": "Sony BRAVIA 4K VH2", "app_name": "Tvlauncher", "app_builtin": "", "on": True,
+                       "screen_off": False, "volume": 25, "muted": False, "sleep_at": None, "sleep_in": None,
+                       "playing": None},
+                "speaker": no_speaker(), "screen": {}, "setup": {"configured": True},
+                "tvs": [{"id": "living", "kind": "androidtv", "host": self.sim.host, "speaker": "", "sonos": "",
+                         "current": True, "sleep_at": None, "sleep_in": None}],
+                "speakers": [], "scenes": [], "sonos": no_speaker()}
+        want["tv"].update(tv)
+        return want
+
+    def test_json(self):
+        self.ok("status", "--json", out=jq(self.json()))
+
+    def test_json_known_app(self):
+        self.sim.set(app="com.netflix.ninja")
+        self.ok("status", "--json", out=jq(self.json(app="com.netflix.ninja", app_name="Netflix")))
+
+    def test_json_in_standby(self):
+        # The name and power, but not reachable (androidtv status exits 1), so not on
+        self.sim.set(power="standby")
+        self.ok("status", "--json", out=jq(self.json(reachable=False, power="Standby", app="?", app_name="",
+                                                     on=False)))
+
+    def test_json_unreachable(self):
+        self.home.tv(host=NOWHERE)
+        want = self.json(reachable=False, power="", app="", name="", app_name="", on=False, volume=None)
+        want["tvs"][0]["host"] = NOWHERE
+        self.ok("status", "--json", out=jq(want))
+
+    def test_json_with_adb_playing(self):
+        self.with_adb(dump=fixture("adb", "uptime.txt") + fixture("adb", "dumpsys-media_session-12.txt"))
+        p = self.beam("status", "--json")
+        self.assertEqual((p.returncode, p.stderr), (0, b""))
+        # Today: the foreground app (the remote's), not the app that plays; no duration
+        self.assertEqual(json.loads(p.stdout)["tv"]["playing"],
+                         {"app": LAUNCHER, "title": "Never Gonna Give You Up", "channel": "Rick Astley",
+                          "state": "playing", "position": 75, "duration": None})
+
+
+# ---------- power ----------
+
+class Power(BeamTestCase):
+    def test_on_when_on(self):
+        self.ok("on", out=b"on\n")
+        self.assertEqual(self.sim.keys(), [])
+
+    def test_on_from_standby(self):
+        # POWER toggles, so it's pressed only knowing the TV is in standby
+        self.sim.set(power="standby")
+        self.ok("on", out=b"on\n")
+        self.assertEqual(self.sim.keys(), ["POWER"])
+        self.assertEqual(self.sim.state()["power"], "on")
+
+    def test_tv_on(self):
+        self.sim.set(power="standby")
+        self.ok("tv", "on", out=b"on\n")
+        self.assertEqual(self.sim.keys(), ["POWER"])
+
+    def test_off(self):
+        self.ok("off")
+        self.assertEqual(self.sim.keys(), ["POWER"])
+        self.assertEqual(self.sim.state()["power"], "standby")
+
+    def test_off_in_standby_presses_nothing(self):
+        self.sim.set(power="standby")
+        self.ok("off")
+        self.assertEqual(self.sim.keys(), [])
+
+    def test_on_unreachable_on_this_machine(self):
+        # Wake-on-LAN for a TV at a loopback address would leave this machine: refused
+        self.home.tv(host=NOWHERE)
+        self.fails("on", err=err(f"the TV at {NOWHERE} doesn't answer; it's on this machine, so there's "
+                                 "nothing to wake over the network"))
+
+    def test_on_unreachable_no_mac(self):
+        self.home.tv(host=NOWHERE, mac=None)
+        self.fails("on", err=err("the TV doesn't answer and no MAC address is saved for Wake-on-LAN"))
+
+    def test_on_unreachable_elsewhere(self):
+        self.fails("on", env={"ANDROIDTV_HOST": NOWHERE},
+                   err=err(f"the TV at {NOWHERE} doesn't answer, and Wake-on-LAN needs its MAC address, which is "
+                           "only saved for the configured TV (ANDROIDTV_HOST points elsewhere)"))
+
+    def test_off_unreachable(self):
+        self.home.tv(host=NOWHERE)
+        self.fails("off", err=not_reachable(NOWHERE))
+
+
+# ---------- volume ----------
+
+class Volume(BeamTestCase):
+    def test_vol(self):
+        self.ok("vol", out=b"25\n")
+        self.ok("tv", "vol", out=b"25\n")
+        self.ok("tv", "volume", out=b"25\n")
+
+    def test_vol_n_up(self):
+        self.ok("vol", "30", out=b"30\n")
+        self.assertEqual(self.sim.keys(), ["VOLUME_UP"] * 5)
+
+    def test_vol_n_down(self):
+        self.ok("vol", "22", out=b"22\n")
+        self.assertEqual(self.sim.keys(), ["VOLUME_DOWN"] * 3)
+
+    def test_vol_n_already_there(self):
+        self.ok("vol", "25", out=b"25\n")
+        self.assertEqual(self.sim.keys(), [])
+
+    def test_vol_n_past_the_max(self):
+        self.sim.set(volume=97)
+        self.ok("vol", "150", out=b"100\n")
+        self.assertEqual(self.sim.keys(), ["VOLUME_UP"] * 3)
+
+    def test_vol_steps_are_paced(self):
+        # 60 ms between volume steps
+        self.ok("vol", "28", out=b"28\n")
+        at = [k["at"] for k in self.sim.state()["keys"]]
+        self.assertEqual(len(at), 3)
+        self.assertTrue(all(b - a >= 0.05 for a, b in zip(at, at[1:], strict=False)), at)
+
+    def test_up_and_down(self):
+        for arg, key in (("up", "VOLUME_UP"), ("+", "VOLUME_UP"), ("down", "VOLUME_DOWN"), ("-", "VOLUME_DOWN")):
+            with self.subTest(arg=arg):
+                self.sim.reset()
+                self.ok("vol", arg)
+                self.assertEqual(self.sim.keys(), [key])
+
+    def test_no_level(self):
+        # A TV that doesn't say its volume: ? and up/down only (androidtv waits 2 s for it)
+        self.sim.set(volume=None)
+        self.ok("vol", out=b"?\n")
+        self.fails("vol", "5", err=err("the TV didn't say its volume, so it can't be set to a number; use vol up "
+                                       "/ down"))
+        self.ok("vol", "up")
+        self.assertEqual(self.sim.keys(), ["VOLUME_UP"])
+
+    def test_bad_argument(self):
+        self.fails("vol", "loud", err=err("usage: androidtv vol [N|up|down]"))
+        self.assertEqual(self.sim.keys(), [])
+
+    def test_mute_and_unmute(self):
+        self.ok("mute")
+        self.assertEqual(self.sim.keys(), ["VOLUME_MUTE"])
+        self.assertTrue(self.sim.state()["muted"])
+        self.ok("mute")   # already muted: no second toggle
+        self.assertEqual(self.sim.keys(), ["VOLUME_MUTE"])
+        self.ok("unmute")
+        self.assertEqual(self.sim.keys(), ["VOLUME_MUTE"] * 2)
+        self.ok("unmute")
+        self.assertEqual(self.sim.keys(), ["VOLUME_MUTE"] * 2)
+        self.assertFalse(self.sim.state()["muted"])
+
+    def test_mute_when_the_tv_doesnt_say(self):
+        # Unknown: the key is pressed either way
+        self.sim.set(volume=None)
+        self.ok("mute")
+        self.ok("unmute")
+        self.assertEqual(self.sim.keys(), ["VOLUME_MUTE"] * 2)
+
+    def test_unreachable(self):
+        self.home.tv(host=NOWHERE)
+        self.fails("vol", err=not_reachable(NOWHERE))
+
+
+# ---------- keys and inputs ----------
+
+class Keys(BeamTestCase):
+    def test_shared_names(self):
+        self.ok("key", "up", "OK", "back", "home", "volumeup", "red", "5", "playpause", "exit", "channelup")
+        self.assertEqual(self.sim.keys(), ["DPAD_UP", "DPAD_CENTER", "BACK", "HOME", "VOLUME_UP", "PROG_RED", "5",
+                                           "MEDIA_PLAY_PAUSE", "BACK", "CHANNEL_UP"])
+
+    def test_android_names_pass_through(self):
+        self.ok("key", "KEYCODE_SETTINGS", "dpad_left", "channel_down", "keycode_tv_input_hdmi_3")
+        self.assertEqual(self.sim.keys(), ["SETTINGS", "DPAD_LEFT", "CHANNEL_DOWN", "TV_INPUT_HDMI_3"])
+
+    def test_keys_are_paced(self):
+        # 120 ms after every key
+        self.ok("key", "up", "down", "left", "right")
+        at = [k["at"] for k in self.sim.state()["keys"]]
+        self.assertEqual(len(at), 4)
+        self.assertTrue(all(b - a >= 0.1 for a, b in zip(at, at[1:], strict=False)), at)
+
+    def test_unknown_key(self):
+        # Today: the keys before it go out, then it stops
+        self.fails("key", "up", "nonsense", "down", err=err("unknown key 'nonsense'"))
+        self.assertEqual(self.sim.keys(), ["DPAD_UP"])
+
+    def test_no_key(self):
+        self.fails("key", err=err("usage: androidtv key UP|DOWN|ENTER|BACK|HOME|... (several allowed)"))
+
+    def test_input(self):
+        self.ok("input")
+        self.ok("input", "2")
+        self.ok("tv", "hdmi", "4")
+        self.assertEqual(self.sim.keys(), ["TV_INPUT", "TV_INPUT_HDMI_2", "TV_INPUT_HDMI_4"])
+
+    def test_bad_input(self):
+        for arg in ("9", "0", "hdmi"):
+            with self.subTest(arg=arg):
+                self.fails("input", arg, err=err("usage: androidtv input [1-4]"))
+        self.assertEqual(self.sim.keys(), [])
+
+    def test_media_keys(self):
+        for args in (("play",), ("pause",), ("stop",), ("ff",), ("rew",), ("tv", "next"), ("tv", "prev")):
+            self.ok(*args)
+        self.assertEqual(self.sim.keys(), ["MEDIA_PLAY", "MEDIA_PAUSE", "MEDIA_STOP", "MEDIA_FAST_FORWARD",
+                                           "MEDIA_REWIND", "MEDIA_NEXT", "MEDIA_PREVIOUS"])
+
+    def test_foreground(self):
+        self.ok("tv", "foreground", out=f"{LAUNCHER}\n".encode())
+        self.sim.set(power="standby")
+        self.ok("tv", "foreground", out=b"\n")
+
+    def test_host(self):
+        self.ok("tv", "host", out=f"{self.sim.host}\n".encode())
+        self.ok("tv", "host", out=f"{NOWHERE}\n".encode(), env={"ANDROIDTV_HOST": NOWHERE})
+
+    def test_a_tv_name_first(self):
+        self.ok("living", "key", "up")
+        self.ok("liv", "vol", out=b"25\n")
+        self.ok("-t", "living", "key", "down")
+        self.assertEqual(self.sim.keys(), ["DPAD_UP", "DPAD_DOWN"])
+
+
+# ---------- apps ----------
+
+class Apps(AdbMixin, BeamTestCase):
+    def test_known(self):
+        self.ok("app", "netflix")
+        self.ok("app", "Prime Video")
+        self.ok("tv", "launch", "plex")
+        self.assertEqual(self.sim.state()["launches"],
+                         [MARKET + "com.netflix.ninja", MARKET + "com.amazon.amazonvideo.livingroom",
+                          MARKET + "com.plexapp.android"])
+        self.assertEqual(self.sim.state()["app"], "com.plexapp.android")
+
+    def test_a_prefix(self):
+        self.ok("app", "jelly")
+        self.assertEqual(self.sim.state()["launches"], [MARKET + "org.jellyfin.androidtv"])
+
+    def test_an_ambiguous_prefix(self):
+        # YouTube and YouTube Music
+        self.fails("app", "you", err=err("no app called 'you' that androidtv knows; give its package name (e.g. "
+                                         "com.example.app; see: androidtv apps), or set up network debugging "
+                                         "(androidtv adb setup) so any installed app opens by name"))
+
+    def test_a_package_or_a_link(self):
+        self.ok("app", "com.example.app")
+        self.ok("app", TOKEN_LINK)
+        self.assertEqual(self.sim.state()["launches"], [MARKET + "com.example.app", TOKEN_LINK])
+
+    def test_usage(self):
+        self.fails("app", err=err("usage: androidtv app <name|package|url>   (see: androidtv apps)"))
+
+    def test_refused(self):
+        self.sim.set(refuse_link=1)
+        self.fails("app", "netflix", err=err("the TV couldn't open com.netflix.ninja" + PLAY_STORE_HINT))
+        self.fails("app", "com.example.app", err=err("the TV couldn't open com.example.app" + PLAY_STORE_HINT))
+
+    def test_a_refused_link_is_quoted(self):
+        # Today: app (unlike open) names the link it couldn't open
+        self.sim.set(refuse_link=1)
+        self.fails("app", TOKEN_LINK, err=err(f"the TV couldn't open {TOKEN_LINK}"))
+
+    def test_with_adb_a_known_app_still_goes_through_the_remote(self):
+        self.with_adb()
+        self.ok("app", "jellyfin")
+        self.assertEqual(self.sim.state()["launches"], [MARKET + "org.jellyfin.androidtv"])
+        self.assertAdb([])
+
+    def test_with_adb_any_installed_app_by_name(self):
+        self.with_adb(components=fixture("adb", "query-activities.txt"))
+        self.ok("app", "settings")
+        self.assertEqual(self.sim.state()["launches"], [])
+        launches = "cmd package query-activities --components -a android.intent.action.MAIN -c " \
+                   "android.intent.category.LEANBACK_LAUNCHER"
+        self.assertAdb(self.connect_calls() + [
+            self.shell(launches),
+            self.shell("monkey -p com.android.tv.settings -c android.intent.category.LEANBACK_LAUNCHER 1")])
+
+    def test_with_adb_an_ambiguous_name(self):
+        self.with_adb(components="com.a.player/.Main\norg.b.player/.Main\n")
+        self.fails("app", "play", err=err("'play' could be com.a.player, org.b.player; give the package name"))
+
+    def test_with_adb_not_installed(self):
+        self.with_adb(components=fixture("adb", "query-activities.txt"))
+        self.fails("app", "nothing", err=err("no app called 'nothing' is installed on the TV (see: androidtv apps)"))
+
+    def test_with_adb_a_refused_package_opens_over_adb(self):
+        self.with_adb()
+        self.sim.set(refuse_link=1)
+        self.ok("app", "com.example.app")
+        self.assertEqual(self.sim.state()["launches"], [MARKET + "com.example.app"])
+        self.assertAdb(self.connect_calls() + [
+            self.shell("monkey -p com.example.app -c android.intent.category.LEANBACK_LAUNCHER 1")])
+
+    def test_with_adb_a_refused_package_adb_cant_open_either(self):
+        self.with_adb(monkey="** No activities found to run, monkey aborted.")
+        self.sim.set(refuse_link=1)
+        self.fails("app", "com.example.app", err=err("the TV couldn't open com.example.app" + PLAY_STORE_HINT))
+
+    def test_apps_without_adb(self):
+        table = "".join(f"{label:<14} {pkg}\n" for label, pkg in KNOWN.items()).encode()
+        note = err("").replace(b"androidtv: \n", b"") + (
+            b"(the apps androidtv knows by name; with network debugging it lists what's installed: "
+            b"androidtv adb setup)\n")
+        self.ok("apps", "--all", out=table, err=note)
+        self.ok("tv", "apps", out=table, err=note)
+        self.fails("apps", "--all", "--json", err=needs_adb("listing the installed apps"))
+        self.fails("tv", "apps", "--json", err=needs_adb("listing the installed apps"))
+        self.fails("tv", "apps", "--other", err=err("usage: androidtv apps [--json]"))
+
+    def test_apps_with_adb(self):
+        self.with_adb(components=fixture("adb", "query-activities.txt"))
+        self.ok("apps", "--all", out=b"Jellyfin                 org.jellyfin.androidtv\n"
+                                     b"Netflix                  com.netflix.ninja\n"
+                                     b"Plex                     com.plexapp.android\n"
+                                     b"Settings                 com.android.tv.settings\n"
+                                     b"YouTube                  com.google.android.youtube.tv\n")
+        listed = [{"id": "com.google.android.youtube.tv", "name": "YouTube"},
+                  {"id": "com.netflix.ninja", "name": "Netflix"}, {"id": "com.plexapp.android", "name": "Plex"},
+                  {"id": "com.android.tv.settings", "name": "Settings"},
+                  {"id": "org.jellyfin.androidtv", "name": "Jellyfin"}]
+        self.ok("tv", "apps", "--json", out=(json.dumps(listed) + "\n").encode())
+        self.ok("apps", "--all", "--json", out=jq([{"id": a["id"], "title": a["name"]} for a in listed]))
+
+    def test_apps_with_adb_before_android_9(self):
+        # No --components: the apps installed beside the system's
+        self.with_adb(packages="package:com.example.one\npackage:org.example.two\n")
+        self.ok("tv", "apps", out=b"One                      com.example.one\nTwo                      org.example.two\n")
+
+
+# ---------- links, YouTube and typing ----------
+
+class Links(BeamTestCase):
+    def test_open(self):
+        self.ok("open", TOKEN_LINK)
+        self.assertEqual(self.sim.state()["launches"], [TOKEN_LINK])
+
+    def test_open_stdin(self):
+        self.ok("open", "--stdin", input=f"{TOKEN_LINK}\n".encode())
+        self.assertEqual(self.sim.state()["launches"], [TOKEN_LINK])
+
+    def test_open_usage(self):
+        self.fails("tv", "open", err=err("usage: androidtv open <url> | --stdin"))
+
+    def test_a_refused_link_is_never_quoted(self):
+        self.sim.set(refuse_link=1)
+        self.fails("open", TOKEN_LINK, err=err("the TV couldn't open the link"))
+
+    def test_youtube(self):
+        self.ok("youtube", "dQw4w9WgXcQ")
+        self.ok("youtube", "https://youtu.be/dQw4w9WgXcQ?t=42")
+        self.ok("youtube", "--stdin", input=b"https://www.youtube.com/watch?v=dQw4w9WgXcQ\n")
+        self.assertEqual(self.sim.state()["launches"], ["https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                                                        "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s",
+                                                        "https://www.youtube.com/watch?v=dQw4w9WgXcQ"])
+
+    def test_youtube_bad_link(self):
+        self.fails("youtube", "notalink!!", err=err("can't find a YouTube video id in the link"))
+        self.assertEqual(self.sim.state()["launches"], [])
+
+    def test_youtube_refused(self):
+        self.sim.set(refuse_link=1)
+        self.fails("youtube", "dQw4w9WgXcQ", err=err("the TV couldn't open the YouTube link"))
+
+
+class Typing(AdbMixin, BeamTestCase):
+    def edits(self):
+        return [(e["text"], e["start"], e["end"], e["insert"]) for e in self.sim.state()["edits"]]
+
+    def test_type(self):
+        self.ok("type", "hello", "wörld")
+        self.assertEqual(self.edits(), [("hello wörld", 11, 11, 1)])
+        self.assertEqual(self.sim.keys(), [])
+
+    def test_type_enter(self):
+        self.ok("type", "--enter", "hi")
+        self.assertEqual(self.edits(), [("hi", 2, 2, 1)])
+        self.assertEqual(self.sim.keys(), ["DPAD_CENTER"])
+
+    def test_type_stdin(self):
+        # As it came, spaces and all, without its line ending
+        self.ok("type", "--stdin", input=b"  two  spaces \n")
+        self.assertEqual(self.edits(), [("  two  spaces ", 14, 14, 1)])
+
+    def test_usage(self):
+        self.fails("type", err=err("usage: androidtv type [--enter] [--adb] <text> | --stdin"))
+
+    def test_the_counters_follow_the_tv(self):
+        self.sim.set(ime_field=True)
+        self.ok("type", "x")
+        e = self.sim.state()["edits"][0]
+        self.assertEqual(e["field_counter"], 1)
+        self.assertGreaterEqual(e["ime_counter"], 1)
+
+    def test_adb_without_adb(self):
+        self.fails("type", "--adb", "hello", err=needs_adb("typing with --adb"))
+        self.assertEqual(self.edits(), [])
+
+    def test_adb_takes_ascii_only(self):
+        self.fails("type", "--adb", "héllo", err=err("typing over adb takes plain ASCII letters, digits and "
+                                                    "punctuation only"))
+
+    def test_adb(self):
+        self.with_adb()
+        self.ok("type", "--adb", "hello there")
+        self.assertEqual(self.edits(), [])
+        self.assertAdb(self.connect_calls() + [self.shell("input text hello%sthere")])
+
+    def test_with_adb_and_no_field_the_tv_announced(self):
+        self.with_adb()
+        self.ok("type", "50%s off")
+        self.assertAdb(self.connect_calls() + [self.shell("input text 50%"), self.shell("input text s%soff")])
+
+    def test_with_adb_and_a_field_the_tv_announced(self):
+        self.with_adb()
+        self.sim.set(ime_field=True)
+        self.ok("type", "hello")
+        self.assertEqual(self.edits(), [("hello", 5, 5, 1)])
+        self.assertAdb([])
+
+    def test_with_adb_text_adb_cant_type(self):
+        self.with_adb()
+        self.ok("type", "héllo")
+        self.assertEqual(self.edits(), [("héllo", 5, 5, 1)])
+        self.assertAdb([])
+
+
+# ---------- pairing ----------
+
+class Pairing(BeamTestCase):
+    PROMPT = f"pairing with {NAME}. The TV shows a 6-character code.\ncode: ".encode()
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(repair, self)
+
+    def pair(self, *args, **kw):
+        return self.pair_with_code(self.home, *(args or ("tv", "pair")), **kw)
+
+    def check_pair(self, p, code, out, err):
+        self.check(p, code, out, err, ("tv", "pair"))
+
+    def test_pair(self):
+        self.sim.set(clear=True)
+        self.check_pair(self.pair(), 0, self.PROMPT + b"paired.\n", b"")
+        self.assertEqual(self.sim.state()["pairings"], [{"client": "Beam", "service": "atvremote"}])
+        self.ok("status", out=STATUS)
+
+    def test_beam_pair(self):
+        self.check_pair(self.pair("pair"), 0, self.PROMPT + b"paired.\n", b"")
+
+    def test_lower_case(self):
+        self.check_pair(self.pair(codes=[str.lower]), 0, self.PROMPT + b"paired.\n", b"")
+
+    def test_a_wrong_code_then_the_right_one(self):
+        def flip(c):   # the first byte, which is the secret's: refused before anything is sent
+            return f"{(int(c[:2], 16) + 1) % 256:02X}{c[2:]}"
+        self.check_pair(self.pair(codes=[flip, str]), 0,
+                        self.PROMPT + b"that code didn't match; try again\ncode: paired.\n", b"")
+
+    def test_three_wrong_codes(self):
+        p = self.beam("tv", "pair", input=b"12345\nGGGGGG\nzz\n")
+        self.check_pair(p, 1, self.PROMPT + b"that code didn't match; try again\ncode: " * 2
+                        + b"that code didn't match; try again\n", err("pairing didn't finish"))
+        self.assertEqual(self.sim.state()["pairings"], [])
+
+    def test_no_code(self):
+        self.check_pair(self.beam("tv", "pair", input=b""), 1, self.PROMPT, err("no code given"))
+
+    def test_the_tv_closes_the_pairing(self):
+        self.sim.set(close_pairing=True)
+        self.check_pair(self.pair(), 1, self.PROMPT, err("the TV closed the pairing; run androidtv pair again"))
+
+    def test_the_tv_refuses_the_secret(self):
+        # Today: the same as a TV that closes it
+        self.sim.set(reject_secret=True)
+        self.check_pair(self.pair(), 1, self.PROMPT, err("the TV closed the pairing; run androidtv pair again"))
+
+    def test_nothing_there(self):
+        p = self.beam("tv", "pair", NOWHERE)
+        self.check_pair(p, 1, b"", err(f"can't reach an Android TV at {NOWHERE} (no answer). Is it on?"))
+
+    def test_a_tv_that_never_answers(self):
+        # androidtvremote2 waits 10 s for each step
+        self.sim.set(silent=["pair"])
+        p = self.beam("tv", "pair")
+        self.check_pair(p, 1, b"", err(f"can't reach an Android TV at {self.sim.host} (No response from the "
+                                       "Android TV within 10.0 seconds). Is it on?"))
+
+    def test_it_saves_the_mac(self):
+        self.home.tv(mac=None)
+        self.check_pair(self.pair(), 0, self.PROMPT + b"paired.\n", b"")
+        self.assertEqual(self.home.config.read_text(),
+                         f"BEAM_TV=living\nBEAM_TV_living='{self.home.line()}'\n")
+
+    def test_it_makes_the_certificate(self):
+        shutil.rmtree(self.home.keys_dir)
+        self.check_pair(self.pair(), 0, self.PROMPT + b"paired.\n", b"")
+        cert, key = self.home.keys_dir / "androidtv-cert.pem", self.home.keys_dir / "androidtv-key.pem"
+        self.assertTrue(cert.read_text().startswith("-----BEGIN CERTIFICATE-----\n"))
+        self.assertTrue(key.read_text().startswith("-----BEGIN RSA PRIVATE KEY-----\n"))
+        self.assertEqual(self.home.keys_dir.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+
+    def test_after_the_tv_forgot_this_machine(self):
+        self.sim.set(forget_client=True)
+        self.check_pair(self.pair(), 0, self.PROMPT + b"paired.\n", b"")
+        self.ok("status", out=STATUS)
+
+    def test_a_shield_names_itself_in_its_common_name(self):
+        other = atv.Sim("--cert", "shield", "--name", "SHIELD Android TV")
+        self.addCleanup(other.stop)
+        self.home.config.write_text(f'BEAM_TV=living\nBEAM_TV_living="androidtv {other.host} '
+                                    f'api_port={other.api_port} pair_port={other.pair_port}"\n')
+        p = self.pair_with_code(self.home, "tv", "pair", sim=other)
+        self.check_pair(p, 0, b"pairing with SHIELD Android TV. The TV shows a 6-character code.\ncode: paired.\n",
+                        b"")
+        self.assertIn(f"mac={MAC}", self.home.config.read_text())
+
+
+# ---------- the pipe and the remote ----------
+
+class Pipe(AdbMixin, BeamTestCase):
+    """beam tv pipe, which the bar's remote keeps open: commands in, JSON lines out."""
+
+    READY = {"ready": True, "keyboard": True, "pad": "dpad"}
+
+    def start(self):
+        p = self.home.popen("tv", "pipe", stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(lambda: (p.poll() is None and p.kill(), p.wait()))
+        self.lines, self.errs = [], []
+        threading.Thread(target=lambda: self.lines.extend(json.loads(raw) for raw in p.stdout), daemon=True).start()
+        threading.Thread(target=lambda: self.errs.extend(p.stderr), daemon=True).start()
+        self.proc = p
+        self.expect(self.READY, {"power": "Active"}, {"app": LAUNCHER, "grid": ""})
+        return p
+
+    def expect(self, *events, timeout=15):
+        """The next events the pipe says are these, in this order."""
+        wait_for(lambda: len(self.lines) >= self.seen + len(events), timeout, f"{events}")
+        self.assertEqual(self.lines[self.seen:self.seen + len(events)], list(events))
+        self.seen += len(events)
+
+    def send(self, *lines):
+        for line in lines:
+            self.proc.stdin.write(line.encode() + b"\n")
+            self.proc.stdin.flush()
+
+    def finish(self):
+        self.proc.stdin.close()
+        self.assertEqual(self.proc.wait(30), 0)
+        time.sleep(0.2)
+        self.assertEqual(self.lines[self.seen:], [], "events nobody expected")
+        return b"".join(self.errs)
+
+    def setUp(self):
+        super().setUp()
+        self.seen = 0
+
+    def test_keys_text_and_the_touchpad(self):
+        self.start()
+        self.send("key UP", "text hi there", "enter", "del 2", "move 200 0", "move 0 -100", "click", "scroll 3")
+        wait_for(lambda: len(self.sim.keys()) == 11, what="the keys")
+        self.assertEqual(self.finish(), b"")
+        self.assertEqual(self.sim.keys(), ["DPAD_UP", "DPAD_CENTER", "DEL", "DEL", "DPAD_RIGHT", "DPAD_RIGHT",
+                                           "DPAD_UP", "DPAD_CENTER", "DPAD_DOWN", "DPAD_DOWN", "DPAD_DOWN"])
+        self.assertEqual([e["text"] for e in self.sim.state()["edits"]], ["hi there"])
+
+    def test_a_bad_line_doesnt_end_it(self):
+        self.start()
+        self.send("key nonsense", "move nan 1", "scroll x", "nothing", "key DOWN")
+        wait_for(lambda: self.sim.keys() == ["DPAD_DOWN"], what="the key after the bad ones")
+        self.assertEqual(self.finish(), b"androidtv pipe: key: unknown key 'nonsense'\n"
+                                        b"androidtv pipe: scroll: could not convert string to float: 'x'\n")
+
+    def test_what_the_tv_says(self):
+        self.start()
+        self.sim.set(power="standby")
+        self.expect({"power": "Standby"})
+        self.sim.set(power="on")
+        self.expect({"power": "Active"})
+        self.sim.set(app="com.netflix.ninja")
+        self.expect({"app": "com.netflix.ninja", "grid": ""})
+        self.assertEqual(self.finish(), b"")
+
+    def test_wake_presses_power_once(self):
+        # POWER toggles: a second wake before the TV says it's on would put it back to sleep
+        self.sim.set(power="standby")
+        p = self.home.popen("tv", "pipe", stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(lambda: (p.poll() is None and p.kill(), p.wait()))
+        self.lines, self.errs, self.proc = [], [], p
+        threading.Thread(target=lambda: self.lines.extend(json.loads(raw) for raw in p.stdout), daemon=True).start()
+        threading.Thread(target=lambda: self.errs.extend(p.stderr), daemon=True).start()
+        self.expect(self.READY, {"power": "Standby"})
+        self.send("wake", "wake")
+        self.expect({"power": "Active"}, {"app": LAUNCHER, "grid": ""})
+        self.send("wake")   # on: nothing to do
+        self.assertEqual(self.finish(), b"")
+        self.assertEqual(self.sim.keys(), ["POWER"])
+
+    def test_playing_with_adb(self):
+        self.with_adb(dump=fixture("adb", "uptime.txt") + fixture("adb", "dumpsys-media_session-13.txt"))
+        self.start()
+        self.expect({"playing": {"app": "Netflix", "package": "com.netflix.ninja", "id": "",
+                                 "title": "Stranger Things, Chapter One: The Vanishing", "channel": "Season 1",
+                                 "state": "paused", "position": 1834, "duration": 0}})
+        self.assertEqual(self.finish(), b"")
+
+    def test_seek_with_adb(self):
+        self.with_adb(position="100", step="10", **PLAYER)
+        self.start()
+        film = {"app": "Player", "package": "com.example.player", "id": "", "title": "A Film", "channel": "",
+                "state": "paused", "duration": 0}
+        self.expect({"playing": {**film, "position": 100}})
+        self.send("seek 130")
+        self.expect({"playing": {**film, "position": 130}}, timeout=30)
+        self.assertEqual(self.finish(), b"")
+        self.assertIn(self.shell("cmd media_session dispatch fast-forward"), self.home.adb_calls())
+
+    def test_unreachable(self):
+        self.home.tv(host=NOWHERE)
+        p = self.beam("tv", "pipe", input=b"")
+        self.check(p, 1, b"", not_reachable(NOWHERE), ("tv", "pipe"))
+
+
+class Remote(BeamTestCase):
+    def test_needs_a_terminal(self):
+        self.fails("remote", err=err("remote needs a terminal"))
+
+    def test_keys_and_a_line_of_text(self):
+        master, slave = pty.openpty()
+        proc = subprocess.Popen(self.home.argv("remote"), stdin=slave, stdout=slave, stderr=slave,
+                                env=self.home.beam_env(), cwd=self.home.root)
+        os.close(slave)
+        out = b""
+        try:
+            def read_until(want, timeout=30):
+                nonlocal out
+                end = time.monotonic() + timeout
+                while want not in out and time.monotonic() < end:
+                    if select.select([master], [], [], 0.2)[0]:
+                        try:
+                            out += os.read(master, 4096)
+                        except OSError:
+                            break
+                return want in out
+            self.assertTrue(read_until(b"q quit"), out)
+
+            def raw():
+                lflag = termios.tcgetattr(master)[3]
+                return not lflag & (termios.ICANON | termios.ECHO)
+            wait_for(raw, timeout=30, what="the remote to put the terminal in raw mode")
+            for n, k in enumerate((b"\x1b[A", b"h", b"+", b" "), 1):
+                os.write(master, k)
+                wait_for(lambda n=n: len(self.sim.state()["keys"]) == n, what="the key")
+            os.write(master, b"t")
+            self.assertTrue(read_until(b"type (Enter sends, Esc cancels): "), out)
+            for c in (b"h", b"i", b"\r"):   # the remote reads the terminal a few bytes at a time
+                os.write(master, c)
+                time.sleep(0.1)
+            wait_for(lambda: self.sim.state()["edits"], what="the text")
+            os.write(master, b"q")
+            self.assertEqual(proc.wait(30), 0)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            os.close(master)
+        self.assertEqual(self.sim.keys(), ["DPAD_UP", "HOME", "VOLUME_UP", "MEDIA_PLAY_PAUSE"])
+        self.assertEqual([e["text"] for e in self.sim.state()["edits"]], ["hi"])
+        help_text = ("remote: arrows move · Enter OK · Backspace back · h home · u menu · i info · s source\r\n"
+                     "        + / - volume · m mute · space play/pause · t type text · q quit\r\n").encode()
+        self.assertTrue(out.startswith(help_text), out)
+
+
+# ---------- network debugging (ADB) ----------
+
+class Adb(AdbMixin, BeamTestCase):
+    def test_status_not_set_up(self):
+        self.fails("tv", "adb", out=f"adb:      {self.home.bin / 'adb'}\nset up:   no (androidtv adb setup)\n".encode(),
+                   err=b"")
+        self.fails("tv", "adb", "status", out=f"adb:      {self.home.bin / 'adb'}\nset up:   no (androidtv adb setup)\n"
+                   .encode(), err=b"")
+
+    def test_status(self):
+        self.with_adb()
+        self.ok("tv", "adb", "status", out=f"adb:      {self.home.bin / 'adb'}\nset up:   yes, {self.serial}\n"
+                f"TV:       answers\n".encode())
+        self.assertAdb(self.connect_calls())
+
+    def test_status_already_connected(self):
+        self.with_adb(devstate="device", serial=self.serial)
+        self.ok("tv", "adb", "status", out=f"adb:      {self.home.bin / 'adb'}\nset up:   yes, {self.serial}\n"
+                f"TV:       answers\n".encode())
+        self.assertAdb([["devices"]])
+
+    def test_status_unauthorized(self):
+        self.with_adb(devstate="unauthorized", serial=self.serial)
+        self.fails("tv", "adb", "status", out=f"adb:      {self.home.bin / 'adb'}\nset up:   yes, {self.serial}\n"
+                   .encode(), err=err("the TV hasn't allowed this computer yet: accept \"Allow USB debugging?\" on "
+                                      "the TV (tick \"Always allow\"), then try again. If no prompt shows: androidtv "
+                                      "adb setup"))
+
+    def test_status_without_adb_installed(self):
+        self.with_adb()
+        (self.home.bin / "adb").unlink()
+        self.fails("tv", "adb", "status", out=f"adb:      not installed: It comes with Android's platform-tools: sudo "
+                   f"pacman -S android-tools (Arch), brew install android-platform-tools (Mac), nix profile install "
+                   f"nixpkgs#android-tools, or sudo apt install adb (Debian, Ubuntu)\nset up:   yes, {self.serial}\n"
+                   .encode(), err=b"")
+        self.fails("tv", "shot", err=err("adb isn't installed. It comes with Android's platform-tools: sudo pacman -S "
+                                         "android-tools (Arch), brew install android-platform-tools (Mac), nix profile "
+                                         "install nixpkgs#android-tools, or sudo apt install adb (Debian, Ubuntu)"))
+
+    def test_connect(self):
+        self.ok("tv", "adb", "connect", out=f"network debugging is set up ({self.serial}). Now: beam tv shot, beam tv "
+                "peek, beam tv apps, beam tv playing, beam tv seek\n".encode())
+        self.assertEqual(self.home.config.read_text(), f"BEAM_TV=living\nBEAM_TV_living='{self.home.line(adb=True)}'\n")
+        self.assertAdb([["devices"], ["connect", self.serial], ["devices"]])
+
+    def test_connect_on_a_port(self):
+        self.ok("tv", "adb", "connect", "37123", out=f"network debugging is set up ({self.sim.host}:37123). Now: beam "
+                "tv shot, beam tv peek, beam tv apps, beam tv playing, beam tv seek\n".encode())
+        self.assertEqual(self.home.config.read_text(),
+                         f"BEAM_TV=living\nBEAM_TV_living='{self.home.line(adb=True)} adbport=37123'\n")
+
+    def test_connect_refused(self):
+        self.home.adb(connect=f"failed to connect to '{self.serial}': Connection refused")
+        self.fails("tv", "adb", "connect", err=err(f"couldn't connect to adb at {self.serial}: failed to connect to "
+                                                   f"'{self.serial}': Connection refused. Is network debugging on? "
+                                                   "(androidtv adb setup)"))
+        self.assertNotIn("adb=1", self.home.config.read_text())
+
+    def test_pair_without_a_terminal(self):
+        # Paired, but with BEAM_NO_DISCOVERY adb isn't asked over mDNS for the port to connect on
+        self.fails("tv", "adb", "pair", "37099", "123456", out=b"paired.\n",
+                   err=err('now connect with the port under "IP address & Port": androidtv adb connect <port>'))
+        self.assertAdb([["pair", f"{self.sim.host}:37099", "123456"]])
+
+    def test_pair_wrong_code(self):
+        self.fails("tv", "adb", "pair", "37099", "654321",
+                   err=err("pairing didn't work: Failed: Wrong password or connection was dropped. (the code changes "
+                           "each time the TV shows it)"))
+
+    def test_pair_usage(self):
+        self.fails("tv", "adb", "pair", "37099", err=err("usage: androidtv adb pair [<ip>:]<port> <code>   (from "
+                                                         "\"Pair device with pairing code\")"))
+        self.fails("tv", "adb", "pair", "192.0.2.9:37099", "123456",
+                   err=err(f"that's 192.0.2.9, not this TV ({self.sim.host})"))
+        self.assertAdb([])
+
+    def test_setup_without_a_terminal(self):
+        self.fails("tv", "adb", "setup", err=err("setup asks questions; without a terminal use: androidtv adb pair "
+                                                 "... / androidtv adb connect"))
+
+    def test_off(self):
+        self.with_adb()
+        self.ok("tv", "adb", "off", out=b"Beam no longer uses network debugging on this TV; turn it off on the TV too "
+                                        b"(Developer options), if nothing else uses it\n")
+        self.assertEqual(self.home.config.read_text(), f"BEAM_TV=living\nBEAM_TV_living='{self.home.line()}'\n")
+        self.assertAdb([["disconnect", self.serial]])
+
+    def test_unknown(self):
+        p = self.beam("tv", "adb", "nonsense")
+        self.assertEqual((p.returncode, p.stdout), (1, b""))
+        self.assertTrue(p.stderr.startswith(b"androidtv: unknown adb command 'nonsense'\nandroidtv adb [status|"),
+                        p.stderr)
+
+    def test_androidtv_host_elsewhere(self):
+        self.with_adb()
+        self.fails("tv", "adb", "connect", env={"ANDROIDTV_HOST": NOWHERE},
+                   err=err("network debugging is set up for the configured TV; pick it with beam -t <name>, not "
+                           "ANDROIDTV_HOST"))
+        self.fails("tv", "shot", env={"ANDROIDTV_HOST": NOWHERE}, err=needs_adb("shot"))
+
+    def test_needs_adb(self):
+        for args, what in ((("shot",), "shot"), (("tv", "peek"), "peek"), (("tv", "playing"), "what's playing"),
+                           (("tv", "seek", "10"), "seek"), (("tv", "close", "netflix"), "close")):
+            with self.subTest(args=args):
+                if args == ("tv", "peek"):   # the home's PATH has no mpv, which peek asks for first
+                    self.fails(*args, err=err("peek needs mpv to show the TV's screen (install mpv)"))
+                    continue
+                self.fails(*args, err=needs_adb(what))
+        self.assertAdb([])
+
+
+class Screenshots(AdbMixin, BeamTestCase):
+    PICTURE = png(4, 3, (200, 100, 50, 255))
+    BLACK = png(4, 3, (0, 0, 0, 255))
+    NOTE = err("").replace(b"androidtv: \n", b"") + (
+        b"note: the screenshot is black: the TV hides protected video (Netflix, Prime Video, live TV, HDMI inputs) "
+        b"from screenshots\n")
+
+    def test_to_a_file(self):
+        self.with_adb(**{"screen.png": self.PICTURE})
+        out = self.home.root / "tv.png"
+        self.ok("shot", out, out=f"{out}\n".encode())
+        self.assertEqual(out.read_bytes(), self.PICTURE)
+        self.assertAdb(self.connect_calls() + [["-s", self.serial, "exec-out", "screencap -p"]])
+
+    def test_to_stdout(self):
+        self.with_adb(**{"screen.png": self.PICTURE})
+        self.ok("shot", "-", out=self.PICTURE)
+
+    def test_to_pictures(self):
+        self.with_adb(**{"screen.png": self.PICTURE})
+        pictures = self.home.root / "pics"
+        p = self.ok("shot", env={"XDG_PICTURES_DIR": str(pictures)},
+                    out=re.compile(rb"\A" + re.escape(str(pictures).encode()) + rb"/tv-\d{8}-\d{6}\.png\n\Z"))
+        self.assertEqual(open(p.stdout.decode().strip(), "rb").read(), self.PICTURE)
+
+    def test_black(self):
+        self.with_adb(**{"screen.png": self.BLACK})
+        self.ok("shot", "-", out=self.BLACK, err=self.NOTE)
+
+    def test_not_a_picture(self):
+        self.with_adb(**{"screen.png": b"error: no display\n"})
+        self.fails("shot", "-", err=err("the TV didn't send a picture: error: no display"))
+
+
+class Playing(AdbMixin, BeamTestCase):
+    def test_playing(self):
+        self.with_adb(dump=fixture("adb", "uptime.txt") + fixture("adb", "dumpsys-media_session-13.txt"))
+        self.ok("tv", "playing", out=b"app:      Netflix (com.netflix.ninja)\ntitle:    Stranger Things, Chapter "
+                                     b"One: The Vanishing\nchannel:  Season 1\nstate:    paused\nposition: 30:34\n")
+        self.assertAdb(self.connect_calls() + [self.shell("cat /proc/uptime; dumpsys media_session")])
+
+    def test_json(self):
+        self.with_adb(dump=fixture("adb", "uptime.txt") + fixture("adb", "dumpsys-media_session-14.txt"))
+        self.ok("tv", "playing", "--json", out=b'{"app": "Spotify", "package": "com.spotify.tv.android", "id": "", '
+                                               b'"title": "Bohemian Rhapsody", "channel": "Queen", "state": "playing", '
+                                               b'"position": 70, "duration": 0}\n')
+
+    def test_nothing(self):
+        self.with_adb(dump=fixture("adb", "uptime.txt"))
+        self.fails("tv", "playing", out=b"nothing is playing (or the app doesn't say)\n", err=b"")
+        self.ok("tv", "playing", "--json", out=b"null\n")
+
+    def test_seek(self):
+        self.with_adb(position="100", step="10", **PLAYER)
+        self.ok("tv", "seek", "2:10", out=b"2:10\n")
+        self.assertEqual(float(self.home.adb_dir.joinpath("position").read_text()), 130.0)
+
+    def test_seek_relative(self):
+        self.with_adb(position="100", step="10", **PLAYER)
+        self.ok("tv", "seek", "-20", out=b"1:20\n")
+
+    def test_seek_close_enough(self):
+        self.with_adb(position="100", step="10", **PLAYER)
+        self.ok("tv", "seek", "104", out=b"1:40\n")
+        self.assertNotIn(self.shell("cmd media_session dispatch fast-forward"), self.home.adb_calls())
+
+    def test_seek_too_far(self):
+        # Bounded: a long way in small steps ends short, and says so
+        self.with_adb(position="0", step="1", **PLAYER)
+        self.fails("tv", "seek", "1:00:00", out=b"2:01\n",
+                   err=err("got to 2:01, not 1:00:00: the app jumps too little for that distance; seek again, or "
+                           "seek in the app"))
+
+    def test_seek_nothing_playing(self):
+        self.with_adb(dump=fixture("adb", "uptime.txt"))
+        self.fails("tv", "seek", "10", err=err("nothing is playing that says where it is"))
+
+    def test_seek_usage(self):
+        self.fails("tv", "seek", err=err("usage: androidtv seek <secs|M:SS|H:MM:SS|+N|-N>"))
+        self.fails("tv", "seek", "soon", err=err("not a time: 'soon' (seconds, M:SS or H:MM:SS)"))
+
+    def test_close(self):
+        self.with_adb(components=fixture("adb", "query-activities.txt"))
+        self.ok("tv", "close", "netflix", out=b"closed com.netflix.ninja\n")
+        self.ok("tv", "close", "settings", out=b"closed com.android.tv.settings\n")
+        self.assertEqual([c for c in self.home.adb_calls() if "force-stop" in c[-1]],
+                         [self.shell("am force-stop com.netflix.ninja"),
+                          self.shell("am force-stop com.android.tv.settings")])
+
+    def test_close_usage(self):
+        self.fails("tv", "close", err=err("usage: androidtv close <name|package>"))
+
+    def test_moonlight(self):
+        self.with_adb(installed="1")
+        self.ok("tv", "moonlight", "0123456789abcdef", "5", out=b"opened Moonlight into the stream\n")
+        self.assertAdb(self.connect_calls() + [
+            self.shell("pm path com.limelight"), self.shell("am force-stop com.limelight"),
+            self.shell("am start -n com.limelight/.ShortcutTrampoline --es UUID 0123456789abcdef --es AppId 5 "
+                       "--es AppName Desktop")])
+        self.assertEqual(self.sim.state()["launches"], [])
+
+    def test_moonlight_not_installed(self):
+        self.with_adb()
+        self.fails("tv", "moonlight", err=err("Moonlight isn't installed on the TV; install it from Google Play "
+                                              "(Moonlight Game Streaming)"))
+
+    def test_moonlight_refused(self):
+        self.with_adb(installed="1", am_start_err="Error: Activity class {com.limelight/com.limelight."
+                                                  "ShortcutTrampoline} does not exist.\n")
+        self.fails("tv", "moonlight", "0123456789abcdef", "5",
+                   err=err("Moonlight didn't open: Error: Activity class {com.limelight/com.limelight."
+                           "ShortcutTrampoline} does not exist."))
+
+    def test_moonlight_without_adb(self):
+        # Through the remote: only to Moonlight's own screen
+        self.ok("tv", "moonlight", "0123456789abcdef", "5",
+                out=b"opened Moonlight; on the TV, pick this computer, then Desktop\n")
+        self.ok("tv", "moonlight", out=b"opened Moonlight\n")
+        self.assertEqual(self.sim.state()["launches"], [MARKET + "com.limelight"] * 2)
+        self.fails("tv", "moonlight", "one", err=err("usage: androidtv moonlight [<host-uuid> <app-id>]"))
+
+
+# ---------- what Android TV can't do ----------
+
+class Cant(BeamTestCase):
+    def test_notify(self):
+        self.fails("notify", "hello", err=err("notify isn't available on Android TV: Android TV shows no pop-up for "
+                                              "a notification posted from outside an app, and Beam installs nothing "
+                                              "on the TV"))
+
+    def test_screen(self):
+        self.fails("tv", "screen", "off", err=err("screen on/off isn't available on Android TV"))
+
+    def test_gridtype(self):
+        self.fails("gridtype", err=err("gridtype isn't available on Android TV: Android TV apps take typing directly "
+                                       "(androidtv type)"))
+
+    def test_unknown(self):
+        self.fails("tv", "nonsense", err=err("unknown command 'nonsense'; see: androidtv --help"))
+
+
+# ---------- what the TV reports as an error ----------
+
+class Leaks(AdbMixin, BeamTestCase):
+    """androidtv prints what the TV reports as an error as androidtvremote2 logs it: the request
+    the TV refused, whole. That can carry a link, or what was typed. Pinned as it is today; the
+    Go driver deliberately differs (#100, section 3): it says "the TV reported an error" with
+    the field names only, and these tests change with it."""
+
+    def test_a_link_the_tv_refuses_twice(self):
+        # The first refusal sends the package to adb; the second comes while adb opens it
+        self.with_adb(slow="1")
+        self.sim.set(refuse_link=2, refuse_gap=0.3)
+        link = MARKET + "com.example.app"
+        self.ok("app", "com.example.app",
+                err=err(f'the TV reported an error: Received an error from the device: value: true message {{ '
+                        f'remote_app_link_launch_request {{ app_link: "{link}" }} }}'))
+        self.assertEqual(self.sim.state()["launches"], [link])
+
+    def test_text_the_tv_refuses(self):
+        self.sim.set(refuse_text=True)
+        p = self.beam("type", "my secret words")
+        self.assertEqual((p.returncode, p.stdout), (0, b""))
+        self.assertRegex(p.stderr, rb'\Aandroidtv: the TV reported an error: Received an error from the device: '
+                                   rb'value: true message \{ remote_ime_batch_edit \{ ime_counter: \d+ edit_info \{ '
+                                   rb'insert: 1 text_field_status \{ start: 15 end: 15 value: "my secret words" \} '
+                                   rb'\} \} \}\n\Z')
+
+    def test_text_the_tv_refuses_in_the_pipe(self):
+        # The pipe says each one as it comes
+        self.sim.set(refuse_text=True)
+        p = self.beam("tv", "pipe", input=b"text my secret words\n", timeout=60)
+        self.assertEqual(p.returncode, 0)
+        self.assertIn(b'value: "my secret words"', p.stderr)
+
+
+# ---------- beam-core hands Android TVs back ----------
+
+class HandedBack(BeamTestCase):
+    """Until beam-core has an androidtv driver, it hands each Android TV command back to the
+    bash beam, which runs androidtv: the same as without beam-core."""
+
+    hands_back = True
+
+    def test_commands_go_back_unchanged(self):
+        for args in (("status",), ("vol",), ("vol", "up"), ("vol", "loud"), ("mute",), ("unmute",), ("on",),
+                     ("tv", "on"), ("key", "up", "back"), ("key",), ("input",), ("input", "x"), ("app", "netflix"),
+                     ("apps", "--all"), ("notify", "hi"), ("tv", "close", "x"), ("living", "vol"), ("tv", "host"),
+                     ("tv", "adb", "status")):
+            with self.subTest(args=args):
+                self.sim.reset()
+                self.same_both_ways(*args)   # (which checks beam-core handed it to androidtv)
+
+    def test_off(self):
+        if not GO:
+            self.skipTest("compares the Go beam with the bash beam (BEAM_IMPL=go)")
+        runs = []
+        for impl in (None, "python"):
+            self.sim.reset()
+            self.home.runs_log.unlink(missing_ok=True)
+            runs.append(self.beam("off", impl=impl))
+            self.assertEqual(self.sim.keys(), ["POWER"])
+            self.assertTrue(self.home.androidtv_runs(), f"impl {impl}: androidtv never ran")
+        self.assertEqual(*[(p.returncode, p.stdout, p.stderr) for p in runs])
+
+
+if __name__ == "__main__":
+    unittest.main()

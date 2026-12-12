@@ -87,8 +87,10 @@ jobs:
           sudo apt-get install -y -qq fish zsh  # so the completion tests cover them too
           # tests/test_no_discovery.py runs tools in a network and mount namespace (unshare)
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          # ...and runs lgtv and samsungtv with uv offline: their libraries go in the cache first
-          for s in .local/bin/lgtv .local/bin/samsungtv; do uv sync -q --script "$s"; done
+          # ...and runs lgtv, samsungtv and androidtv with uv offline: their libraries go in the cache first
+          for s in .local/bin/lgtv .local/bin/samsungtv .local/bin/androidtv; do uv sync -q --script "$s"; done
+          # The Android TV golden bytes (tests/fixtures/atvremote) are still what androidtvremote2 makes
+          uv run -q --script tests/fixtures/atvremote/make.py --check
           python3 -B -m unittest discover -s tests -v
 
       - name: Contract tests against beam-core
@@ -110,9 +112,15 @@ jobs:
         with:
           version: ${{ steps.tools.outputs.uv }}
 
-      # lgtv runs through uv: its libraries go in the cache once, before the two runs
-      - name: lgtv's libraries
-        run: uv sync -q --script .local/bin/lgtv
+      # The Android TV contract tests build their simulator (core/cmd/atv-sim) with Go
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache: false
+
+      # lgtv, samsungtv and androidtv run through uv: their libraries go in the cache once, before the two runs
+      - name: The tools' libraries
+        run: for s in .local/bin/lgtv .local/bin/samsungtv .local/bin/androidtv; do uv sync -q --script "$s"; done
 
       - name: Contract tests, twice at once
         env:
@@ -178,6 +186,9 @@ jobs:
       - name: go test
         working-directory: core
         run: go test ./...
+      - name: go test -race (the Android TV simulator)
+        working-directory: core
+        run: go test -race ./internal/sim/...
       - name: Cross-compile
         working-directory: core
         run: |

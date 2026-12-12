@@ -59,121 +59,16 @@ def load_script(name):
 androidtv = load_script("androidtv")
 TV = "192.0.2.31"  # TEST-NET: never a real TV
 
-UPTIME = "81725.45 160532.10\n"
-
-DUMP_12 = """MEDIA SESSION SERVICE (dumpsys media_session)
-
-3 sessions listeners.
-Global priority session is null
-User Records:
-Record for full_user=0
-  Volume key long-press listener: null
-  Volume key long-press listener package: null
-  Media key listener: null
-  Media key listener package: null
-  OnMediaKeyEventDispatchedListener: added 0 listener(s)
-  OnMediaKeyEventSessionChangedListener: added 1 listener(s)
-    from com.google.android.tvlauncher
-  Last MediaButtonReceiver: MBR {pkg=com.google.android.youtube.tv, type=1}
-  Media button session is com.google.android.youtube.tv/MediaSessionHelper (userId=0)
-  Sessions Stack - have 2 sessions:
-    MediaSessionHelper com.google.android.youtube.tv/MediaSessionHelper (userId=0)
-      ownerPid=5123, ownerUid=10093, userId=0
-      package=com.google.android.youtube.tv
-      launchIntent=null
-      mediaButtonReceiver=MBR {pkg=com.google.android.youtube.tv, type=1}
-      active=true
-      flags=3
-      rating type=0
-      controllers: 4
-      state=PlaybackState {state=3, position=73215, buffered position=95000, speed=1.0, updated=81723456, actions=3669, custom actions=[], active item id=-1, error=null}
-      audioAttrs=AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_UNKNOWN flags=0x800 tags= bundle=null
-      volumeType=1, controlType=2, max=100, current=40
-      metadata: size=7, description=Never Gonna Give You Up, Rick Astley, null
-      queueTitle=null, size=0
-    ExoPlayer com.plexapp.android/ExoPlayer (userId=0)
-      ownerPid=6022, ownerUid=10101, userId=0
-      package=com.plexapp.android
-      launchIntent=null
-      mediaButtonReceiver=null
-      active=false
-      flags=3
-      rating type=0
-      controllers: 1
-      state=PlaybackState {state=2, position=1200000, buffered position=0, speed=0.0, updated=80000000, actions=822, custom actions=[], active item id=-1, error=null}
-      audioAttrs=AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MOVIE flags=0x800 tags= bundle=null
-      volumeType=1, controlType=2, max=100, current=40
-      metadata: size=4, description=Old Film, null, null
-      queueTitle=null, size=0
-Audio playback (lastly played comes first)
-  uid=10093 packages=com.google.android.youtube.tv
-"""  # noqa: E501 (dumpsys lines as Android prints them)
-
+# What adb and an Android TV print, in tests/fixtures/adb (shared with the contract tests,
+# tests/contract/test_beam_androidtv.py, and the Go driver's parity test)
+FIXTURES = ROOT / "tests" / "fixtures" / "adb"
+UPTIME = (FIXTURES / "uptime.txt").read_text()
+DUMP_12 = (FIXTURES / "dumpsys-media_session-12.txt").read_text()
 # Android 13: the same layout; a paused session and a title with commas in it
-DUMP_13 = """MEDIA SESSION SERVICE (dumpsys media_session)
-
-2 sessions listeners.
-Global priority session is null
-User Records:
-Record for full_user=0
-  Volume key long-press listener: null
-  Media key listener: null
-  Last MediaButtonReceiver: null
-  Media button session is com.netflix.ninja/NetflixMediaSession (userId=0)
-  Sessions Stack - have 1 sessions:
-    NetflixMediaSession com.netflix.ninja/NetflixMediaSession (userId=0)
-      ownerPid=7001, ownerUid=10120, userId=0
-      package=com.netflix.ninja
-      launchIntent=null
-      mediaButtonReceiver=null
-      active=true
-      flags=3
-      rating type=0
-      controllers: 2
-      state=PlaybackState {state=2, position=1834000, buffered position=0, speed=0.0, updated=81700000, actions=1078, custom actions=[], active item id=-1, error=null}
-      audioAttrs=AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MOVIE flags=0x800 tags= bundle=null
-      volumeType=1, controlType=2, max=100, current=40
-      metadata: size=5, description=Stranger Things, Chapter One: The Vanishing, Season 1, null
-      queueTitle=null, size=0
-"""  # noqa: E501 (dumpsys lines as Android prints them)
-
+DUMP_13 = (FIXTURES / "dumpsys-media_session-13.txt").read_text()
 # Android 14: "state=PLAYING(3)", and names for the volume type and control
-DUMP_14 = """MEDIA SESSION SERVICE (dumpsys media_session)
-
-4 sessions listeners.
-Global priority session is null
-User Records:
-Record for full_user=0
-  Volume key long-press listener: null
-  Media key listener: null
-  Last MediaButtonReceiver: null
-  Media button session is com.spotify.tv.android/spotify-media-session (userId=0)
-  Sessions Stack - have 1 sessions:
-    spotify-media-session com.spotify.tv.android/spotify-media-session (userId=0)
-      ownerPid=8123, ownerUid=10130, userId=0
-      package=com.spotify.tv.android
-      launchIntent=null
-      mediaButtonReceiver=null
-      active=true
-      flags=3
-      rating type=2
-      controllers: 3
-      state=PlaybackState {state=PLAYING(3), position=60000, buffered position=0, speed=1.0, updated=81715450, actions=7095, custom actions=[], active item id=12, error=null}
-      audioAttrs=AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MUSIC flags=0x800 tags= bundle=null
-      volumeType=LOCAL, controlType=ABSOLUTE, max=100, current=40, volumeControlId=null
-      metadata: size=9, description=Bohemian Rhapsody, Queen, A Night at the Opera
-      queueTitle=null, size=12
-"""  # noqa: E501 (dumpsys lines as Android prints them)
-
-COMPONENTS = """com.google.android.youtube.tv/com.google.android.apps.youtube.tv.activity.ShellActivity
-com.netflix.ninja/.MainActivity
-com.plexapp.android/com.plexapp.plex.activities.SplashActivity
-com.android.tv.settings/.MainSettings
-org.jellyfin.androidtv/.ui.startup.StartupActivity
-com.evil;reboot/.Main
-$(reboot)/.Main
-com.netflix.ninja/.OtherActivity
-"""
+DUMP_14 = (FIXTURES / "dumpsys-media_session-14.txt").read_text()
+COMPONENTS = (FIXTURES / "query-activities.txt").read_text()
 
 
 def png(width, height, pixel):
@@ -196,98 +91,9 @@ def noisy_png(width, height):
             + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
 
-# The stub: records argv (one JSON list a line), answers from files in $ADB_STUB. A tiny
-# player: fast-forward and rewind move its position by STEP seconds.
-STUB = r'''#!/usr/bin/env python3
-import json, os, pathlib, sys, time
-d = pathlib.Path(os.environ["ADB_STUB"])
-args = sys.argv[1:]
-with open(d / "log", "a") as f:
-    f.write(json.dumps(args) + "\n")
-def read(name, default=""):
-    p = d / name
-    return p.read_text() if p.exists() else default
-if (d / "hang").exists():
-    time.sleep(30)
-state = read("devstate").strip()            # "", device, unauthorized, offline
-serial = read("serial", "192.0.2.31:5555").strip()
-if args == ["devices"]:
-    if ">" in state:                    # "offline>device": offline this once, then device
-        state, rest = state.split(">", 1)
-        (d / "devstate").write_text(rest)
-    print("List of devices attached")
-    if state:
-        print(f"{serial}\t{state}")
-    sys.exit(0)
-if args[:1] == ["connect"]:
-    msg = read("connect", f"connected to {args[1]}")
-    print(msg.strip())
-    if msg.startswith("connected"):
-        (d / "devstate").write_text(read("after_connect", "device"))
-        (d / "serial").write_text(args[1])
-    sys.exit(0)                         # adb exits 0 even when connect fails
-if args[:1] == ["pair"]:
-    print("Successfully paired to " + args[1] + " [guid=adb-ABC]" if args[2] == "123456"
-          else "Failed: Wrong password or connection was dropped.")
-    sys.exit(0)
-if args[:2] == ["mdns", "services"]:
-    print("List of discovered mdns services")
-    print(read("mdns").rstrip())
-    sys.exit(0)
-if args[:1] == ["disconnect"]:
-    sys.exit(0)
-if args[:1] == ["-s"]:
-    if state != "device":
-        sys.stderr.write({"unauthorized": "error: device unauthorized.\n", "offline": "error: device offline\n",
-                          "gone": "adb: error: failed to get feature set: device offline\n"}
-                         .get(state, f"error: device '{args[1]}' not found\n"))
-        sys.exit(1)
-    kind, cmd = args[2], args[3]
-    if kind == "exec-out" and cmd == "screencap -p":
-        sys.stdout.buffer.write((d / "screen.png").read_bytes())
-        sys.exit(0)
-    if cmd == "cat /proc/uptime; dumpsys media_session":
-        pos = read("position")
-        if pos:
-            step_state = read("player_state", "PAUSED(2)").strip()
-            print("81725.45 160532.10")
-            print(read("dump_head"), end="")
-            print("      active=true")
-            print(f"      state=PlaybackState {{state={step_state}, position={int(float(pos) * 1000)}, buffered position=0, "
-                  "speed=0.0, updated=81725450, actions=3669, custom actions=[], active item id=-1, error=null}")
-            print("      metadata: size=3, description=A Film, null, null")
-        else:
-            print(read("dump"), end="")
-        sys.exit(0)
-    if cmd.startswith("cmd media_session dispatch "):
-        if read("dispatch_err"):         # Android 9: no such command, said on stderr, status 0
-            sys.stderr.write(read("dispatch_err"))
-            sys.exit(0)
-        key = cmd.rsplit(" ", 1)[1]
-        step = float(read("step", "10"))
-        if read("position"):
-            p = float(read("position")) + {"fast-forward": step, "rewind": -step}.get(key, 0)
-            (d / "position").write_text(str(max(0.0, p)))
-        sys.exit(0)
-    if cmd.startswith("cmd package query-activities"):
-        print(read("components"), end="")
-        sys.exit(0)
-    if cmd == "pm list packages -3":
-        print(read("packages"), end="")
-        sys.exit(0)
-    if cmd.startswith("am start "):
-        sys.stderr.write(read("am_start_err"))
-        sys.exit(0)                     # am start exits 0 even when it refuses
-    if cmd.startswith("monkey "):
-        print(read("monkey", "Events injected: 1"))
-        sys.exit(0)
-    if cmd.startswith("pm path "):
-        if read("installed"):
-            print("package:/data/app/com.limelight-1/base.apk")
-        sys.exit(0)
-    sys.exit(0)
-sys.exit(0)
-'''
+# The stub (tests/stubs/adb.py): records argv (one JSON list a line), answers from files in
+# $ADB_STUB. A tiny player: fast-forward and rewind move its position by STEP seconds.
+STUB = "#!/usr/bin/env python3\n" + (ROOT / "tests" / "stubs" / "adb.py").read_text()
 
 
 class StubAdb(unittest.TestCase):
