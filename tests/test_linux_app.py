@@ -249,9 +249,9 @@ class OpenWindowTest(unittest.TestCase):
             exit 0
             """))
 
-    def open(self, *args):
+    def open(self, *args, **env):
         return subprocess.run(["/bin/sh", str(APP / "open-window"), *args], capture_output=True, text=True,
-                              env={**self.box.env, "PATH": str(self.tools)}, timeout=30, check=False)
+                              env={**self.box.env, "PATH": str(self.tools), **env}, timeout=30, check=False)
 
     def test_a_running_copy_shows_it(self):
         self.fake_qs(running=True)
@@ -268,12 +268,10 @@ class OpenWindowTest(unittest.TestCase):
         self.assertEqual(self.box.calls(), [*calls, f"remote|--no-duplicate --daemonize -p {APP}"])
 
     def test_without_a_lock_it_goes_on(self):
-        # A runtime folder it can't write: no lock, and no stop either
-        run = pathlib.Path(self.box.env["XDG_RUNTIME_DIR"])
-        run.chmod(0o500)
-        self.addCleanup(run.chmod, 0o700)
+        # A runtime folder it can't write (under a file: not even root can): no lock, and no
+        # stop either
         self.fake_qs(running=False)
-        r = self.open("remote")
+        r = self.open("remote", XDG_RUNTIME_DIR=str(self.box.log / "run"))
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.box.calls(), [f"|-p {APP} ipc call beam open remote",
                                             f"remote|--no-duplicate --daemonize -p {APP}"])
