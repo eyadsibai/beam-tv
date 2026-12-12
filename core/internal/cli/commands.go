@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"syscall"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -36,6 +37,9 @@ func (c *command) voice() voice { return voiceOf(c.kind) }
 // "<tool>: <cmd> failed: <why>" when asFailed and the voice words failures so, else
 // "<tool>: <why>".
 func (c *command) report(w io.Writer, cmd string, err error, asFailed bool) int {
+	if errors.Is(err, context.Canceled) { // stopped by a signal (untilStopped): nothing to say
+		return 130
+	}
 	if what, ok := unsupported(err); ok {
 		return c.cantDoTo(w, what)
 	}
@@ -320,6 +324,34 @@ func (c *command) remote(ctx context.Context) int {
 	ctx, stop := untilSignal(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	return c.ended(ctx, "remote", r.Remote(ctx, os.Stdin, c.stdout))
+}
+
+// untilStopped is ctx, done at the first signal that would end beam: SIGINT (Ctrl-C),
+// SIGTERM, SIGHUP, or SIGPIPE (whoever read stdout went away: the write then fails rather
+// than killing beam). caught is that signal's number, 0 while there's been none. As with
+// untilSignal, a second one goes to its default handler.
+func untilStopped(ctx context.Context) (context.Context, func(), func() int) {
+	var sig atomic.Int32
+	ctx, cancel := context.WithCancel(ctx)
+	sigs := []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGPIPE}
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, sigs...)
+	go func() {
+		select {
+		case s := <-ch:
+			if n, ok := s.(syscall.Signal); ok {
+				sig.Store(int32(n))
+			}
+			signal.Reset(sigs...)
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	stop := func() {
+		signal.Stop(ch)
+		cancel()
+	}
+	return ctx, stop, func() int { return int(sig.Load()) }
 }
 
 // untilSignal is ctx, done at the first of these signals. That signal is the last one

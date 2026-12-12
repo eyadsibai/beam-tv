@@ -143,6 +143,17 @@ if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
   unset BEAM_CORE_DECLINED
 # (not one older than this file: built before the Go beam, it may not have it)
 elif [[ -z ${BEAM_NO_CORE:-} && -x ${SELF%/*}/beam-core && ! $SELF -nt ${SELF%/*}/beam-core ]]; then
+  # Whether the config sets up an HDMI-CEC TV (BEAM_TV_<name>="cec ..."), read without
+  # sourcing it: beam tv <command> goes to Go only then (Go hands back any it doesn't take)
+  cec_tv_set_up() {
+    local f="${XDG_CONFIG_HOME:-$HOME/.config}/beam/config" line
+    local re='^[[:space:]]*(export[[:space:]]+)?BEAM_TV_[A-Za-z0-9_]+=["'\'']?cec([[:space:]"'\'']|$)'
+    [[ -r $f ]] || return 1
+    while IFS= read -r line || [[ -n $line ]]; do
+      [[ $line =~ $re ]] && return 0
+    done <"$f"
+    return 1
+  }
   go_might_do() { # past the options: one of Go's commands, or a word that may name a TV
     while (($#)); do
       case "$1" in
@@ -154,7 +165,7 @@ elif [[ -z ${BEAM_NO_CORE:-} && -x ${SELF%/*}/beam-core && ! $SELF -nt ${SELF%/*
     case "${1:-}" in
       status|on|off|vol|volume|mute|unmute|pipe|remote|app|close|input|key|notify) return 0 ;;
       open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode|youtube) return 0 ;;
-      tv) (($# > 1)) ;;   # beam tv <command>: Go takes on and off, and an HDMI-CEC TV's
+      tv) [[ ${2:-} == @(on|off) ]] || { (($# > 1)) && cec_tv_set_up; } ;;   # and an HDMI-CEC TV's beam tv <command>
       apps) shift; [[ " $* " == *" --all "* ]] ;;   # beam apps --all; plain beam apps stays here
       *) (($# > 1)) && ! is_command "$1" ;;
     esac

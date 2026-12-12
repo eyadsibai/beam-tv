@@ -140,9 +140,11 @@ func TestDirSameAsTvcommon(t *testing.T) {
 					c.setup(dir)
 				}
 				defer os.RemoveAll(dir + "-real")
-				r := goRuntimeDir(tool)
-				if impl == "python" {
-					cmd := exec.Command(exe, "-I", "-c", pyRuntimeDir, share, tool)
+				var r result
+				if impl == "go" { // Go's Dir alone: it mustn't have made or mended the folder tvcommon looks at
+					r = goRuntimeDir(tool)
+				} else {
+					cmd := exec.Command(exe, "-I", "-B", "-c", pyRuntimeDir, share, tool)
 					cmd.Env = os.Environ()
 					if base == "" {
 						cmd.Env = append(cmd.Env, "XDG_RUNTIME_DIR=")
@@ -151,7 +153,6 @@ func TestDirSameAsTvcommon(t *testing.T) {
 					if err != nil {
 						t.Fatalf("tvcommon.runtime_dir: %v", err)
 					}
-					r = result{}
 					if err := json.Unmarshal(out, &r); err != nil {
 						t.Fatalf("%q: %v", out, err)
 					}
@@ -171,26 +172,41 @@ func TestDirSameAsTvcommon(t *testing.T) {
 	}
 }
 
-const pyHold = `
-import fcntl, os, sys
-fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o600)
+// pyAdapterLock runs cectv's own adapter_lock (imported as tests/test_cectv.py imports
+// it): "hold" takes it and keeps it until stdin ends; "try" waits 0.3 s for it and says
+// whether it got it.
+const pyAdapterLock = `
+import importlib.util, sys
+from importlib.machinery import SourceFileLoader
+spec = importlib.util.spec_from_loader("cectv", SourceFileLoader("cectv", sys.argv[1]))
+cectv = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cectv)
 if sys.argv[2] == "hold":
-    fcntl.flock(fd, fcntl.LOCK_EX)
-    print("held", flush=True)
-    sys.stdin.read()
+    with cectv.adapter_lock(wait=0):
+        print("held", flush=True)
+        sys.stdin.read()
 else:
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        print("got it")
-    except BlockingIOError:
-        print("busy")
+        with cectv.adapter_lock(wait=0.3):
+            print("got it")
+    except cectv.Busy as e:
+        print(e)
 `
 
-// Lock and cectv's adapter_lock (an flock on the same file) exclude each other, both ways.
+// Lock on Dir("cectv")/adapter.lock and cectv's adapter_lock exclude each other, both ways.
 func TestLockExcludesCectvs(t *testing.T) {
-	exe, _ := python(t)
-	path := filepath.Join(t.TempDir(), "adapter.lock")
-	hold := exec.Command(exe, "-I", "-c", pyHold, path, "hold")
+	exe, share := python(t)
+	cectv := filepath.Join(share, "..", "..", "bin", "cectv")
+	if _, err := os.Stat(cectv); err != nil {
+		t.Skip("cectv isn't beside this source")
+	}
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	dir, err := Dir("cectv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "adapter.lock")
+	hold := exec.Command(exe, "-I", "-B", "-c", pyAdapterLock, cectv, "hold")
 	in, err := hold.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -204,7 +220,7 @@ func TestLockExcludesCectvs(t *testing.T) {
 	}
 	defer hold.Process.Kill()
 	if line, _ := bufio.NewReader(out).ReadString('\n'); line != "held\n" {
-		t.Fatalf("python: %q", line)
+		t.Fatalf("cectv: %q", line)
 	}
 	start := time.Now()
 	if _, err := Lock(path, 300*time.Millisecond); !errors.Is(err, ErrBusy) {
@@ -221,13 +237,13 @@ func TestLockExcludesCectvs(t *testing.T) {
 		t.Fatalf("Lock once cectv's is let go: %v", err)
 	}
 	try := func() string {
-		b, err := exec.Command(exe, "-I", "-c", pyHold, path, "try").Output()
+		b, err := exec.Command(exe, "-I", "-B", "-c", pyAdapterLock, cectv, "try").Output()
 		if err != nil {
 			t.Fatal(err)
 		}
 		return strings.TrimSpace(string(b))
 	}
-	if got := try(); got != "busy" {
+	if got := try(); got != "the adapter is busy (another Beam command is using it); try again" {
 		t.Errorf("cectv's lock while Go's is held: %s", got)
 	}
 	unlock()

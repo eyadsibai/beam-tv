@@ -22,7 +22,7 @@ func TestMain(m *testing.M) {
 	if os.Getenv("BEAM_CEC_FAKE") == "1" {
 		os.Exit(fakeClient(os.Args[1:]))
 	}
-	home, err := os.MkdirTemp("", "beam-cec-test-")
+	home, err := scratchHome()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -53,6 +53,29 @@ func TestMain(m *testing.M) {
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)
+}
+
+// scratchHome is this run's folder, <tmp>/beam-cec-tests-<uid>/run-<pid>. The runs before
+// this one that were killed (and so never removed theirs) are removed first: those whose
+// process is gone.
+func scratchHome() (string, error) {
+	parent := filepath.Join(os.TempDir(), fmt.Sprintf("beam-cec-tests-%d", os.Getuid()))
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return "", err
+	}
+	entries, _ := os.ReadDir(parent)
+	for _, e := range entries {
+		pid, err := strconv.Atoi(strings.TrimPrefix(e.Name(), "run-"))
+		if err != nil || !strings.HasPrefix(e.Name(), "run-") {
+			continue
+		}
+		if syscall.Kill(pid, 0) == syscall.ESRCH {
+			os.RemoveAll(filepath.Join(parent, e.Name()))
+		}
+	}
+	home := filepath.Join(parent, fmt.Sprintf("run-%d", os.Getpid()))
+	os.RemoveAll(home) // a run killed before, whose pid this one got
+	return home, os.Mkdir(home, 0o700)
 }
 
 // The fake cec-client prints what libcec's does, as tests/stubs/cec_client.py, in brief,

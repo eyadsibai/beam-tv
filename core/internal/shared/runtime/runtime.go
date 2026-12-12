@@ -5,6 +5,7 @@
 package runtime
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -135,6 +136,11 @@ var ErrBusy = errors.New("the lock is held elsewhere")
 // passed, then fails with ErrBusy, as cectv's adapter_lock does: its lock and this one
 // exclude each other.
 func Lock(path string, wait time.Duration) (unlock func(), err error) {
+	return LockContext(context.Background(), path, wait)
+}
+
+// LockContext is Lock, giving up with ctx's error as soon as ctx is done.
+func LockContext(ctx context.Context, path string, wait time.Duration) (unlock func(), err error) {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, err
@@ -155,6 +161,11 @@ func Lock(path string, wait time.Duration) (unlock func(), err error) {
 			f.Close()
 			return nil, ErrBusy
 		}
-		time.Sleep(100 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			f.Close()
+			return nil, ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
 }

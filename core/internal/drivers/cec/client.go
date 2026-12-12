@@ -3,6 +3,7 @@ package cec
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -22,16 +23,18 @@ import (
 // pressed, then released) and let go by close. cecClient is libcec's cec-client; a kernel
 // one (/dev/cecN's ioctls) could be another, without the driver changing (design #102, Q1).
 // Each audio answer's ok is false when no audio system reports a level.
+// Each call gives up with ctx's error as soon as ctx is done (Ctrl-C): the caller then
+// closes the bus, which stops cec-client.
 type bus interface {
-	power(tv int) (string, error) // on, standby, turning on, turning off or unknown
-	name(tv int) (string, error)  // the TV's OSD name, "" when it doesn't say
-	audio() (audio, bool, error)  // the audio system's level
-	volStep(up bool) (audio, bool, error)
-	muteToggle() (audio, bool, error) // the audio system's mute, toggled
-	tx(frame string) error            // a raw frame: "40:44:01"
-	self() (int, error)               // our logical address, which libcec picked
-	on(tv int) error
-	standby(tv int) error
+	power(ctx context.Context, tv int) (string, error) // on, standby, turning on, turning off or unknown
+	name(ctx context.Context, tv int) (string, error)  // the TV's OSD name, "" when it doesn't say
+	audio(ctx context.Context) (audio, bool, error)    // the audio system's level
+	volStep(ctx context.Context, up bool) (audio, bool, error)
+	muteToggle(ctx context.Context) (audio, bool, error) // the audio system's mute, toggled
+	tx(ctx context.Context, frame string) error          // a raw frame: "40:44:01"
+	self(ctx context.Context) (int, error)               // our logical address, which libcec picked
+	on(ctx context.Context, tv int) error
+	standby(ctx context.Context, tv int) error
 	close()
 }
 
@@ -41,14 +44,17 @@ var errBusy = device.Errorf(device.ErrBusy, "the adapter is busy (another Beam c
 // lock is the adapter's lock, $XDG_RUNTIME_DIR/cectv/adapter.lock, the very one cectv
 // takes: one cec-client at a time on this computer, Python's or Go's, as two can't share
 // an adapter. It waits w.lock for another to let it go.
-func lock(w waits) (unlock func(), err error) {
+func lock(ctx context.Context, w waits) (unlock func(), err error) {
 	dir, err := runtime.Dir("cectv")
 	if err != nil {
 		return nil, device.Wrap(device.ErrCantDo, err.Error(), err)
 	}
-	unlock, err = runtime.Lock(filepath.Join(dir, "adapter.lock"), w.lock.dur())
+	unlock, err = runtime.LockContext(ctx, filepath.Join(dir, "adapter.lock"), w.lock.dur())
 	if errors.Is(err, runtime.ErrBusy) {
 		return nil, errBusy
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
 	if err != nil {
 		return nil, device.Wrap(device.ErrCantDo, osError(err), err)
@@ -110,12 +116,12 @@ func (d *Driver) openFailure(lines []string) error {
 // runOnce runs one command through `cec-client -s`, which opens the adapter, runs it and
 // exits, holding the adapter's lock meanwhile: the lines it printed, without its log
 // lines. It waits w.open plus wait.
-func (d *Driver) runOnce(command string, wait secs) ([]string, error) {
+func (d *Driver) runOnce(ctx context.Context, command string, wait secs) ([]string, error) {
 	if err := d.linux(); err != nil {
 		return nil, err
 	}
 	w := d.waits
-	unlock, err := lock(w)
+	unlock, err := lock(ctx, w)
 	if err != nil {
 		return nil, err
 	}
@@ -129,6 +135,7 @@ func (d *Driver) runOnce(command string, wait secs) ([]string, error) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = time.Second // a stray child holding its output doesn't hold us
+	cmd.SysProcAttr = orphanSignal(&syscall.SysProcAttr{})
 	if err := cmd.Start(); err != nil {
 		return nil, device.Wrap(device.ErrCantDo, osError(err), err)
 	}
@@ -139,6 +146,15 @@ func (d *Driver) runOnce(command string, wait secs) ([]string, error) {
 	defer timer.Stop()
 	select {
 	case err = <-done:
+	case <-ctx.Done(): // Ctrl-C reaches it from the terminal; a signal from elsewhere doesn't
+		cmd.Process.Signal(syscall.SIGINT)
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			cmd.Process.Kill()
+			<-done
+		}
+		return nil, ctx.Err()
 	case <-timer.C:
 		cmd.Process.Kill()
 		<-done
@@ -194,11 +210,11 @@ type cecClient struct {
 }
 
 // open starts cec-client and waits w.open for it to open the adapter.
-func (d *Driver) open() (*cecClient, error) {
+func (d *Driver) open(ctx context.Context) (*cecClient, error) {
 	if err := d.linux(); err != nil {
 		return nil, err
 	}
-	unlock, err := lock(d.waits)
+	unlock, err := lock(ctx, d.waits)
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +231,8 @@ func (d *Driver) open() (*cecClient, error) {
 	}
 	c.cmd = exec.Command(argv[0], argv[1:]...)
 	c.cmd.Stdout, c.cmd.Stderr = pw, pw
-	c.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	// A session of its own, so a Ctrl-C in a remote is ours alone; ours stops it (close)
+	c.cmd.SysProcAttr = orphanSignal(&syscall.SysProcAttr{Setsid: true})
 	if c.stdin, err = c.cmd.StdinPipe(); err == nil {
 		err = c.cmd.Start()
 	}
@@ -239,7 +256,7 @@ func (d *Driver) open() (*cecClient, error) {
 		c.cmd.Wait()
 		close(c.exited)
 	}()
-	if _, err := c.answer(d.waits.open, "opening the adapter", func(l string) bool { return py.Strip(l) == prompt }); err != nil {
+	if _, err := c.answer(ctx, d.waits.open, "opening the adapter", func(l string) bool { return py.Strip(l) == prompt }); err != nil {
 		c.close()
 		return nil, err
 	}
@@ -248,12 +265,14 @@ func (d *Driver) open() (*cecClient, error) {
 
 // answer is the lines up to the one last accepts (that one included), prompts left out,
 // waiting wait in all.
-func (c *cecClient) answer(wait secs, what string, last func(string) bool) ([]string, error) {
+func (c *cecClient) answer(ctx context.Context, wait secs, what string, last func(string) bool) ([]string, error) {
 	var out []string
 	timer := time.NewTimer(wait.dur())
 	defer timer.Stop()
 	for {
 		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
 		case <-timer.C:
 			return nil, device.Errorf(device.ErrNoAnswer, fmt.Sprintf("cec-client didn't answer (%s) within %ss", what, wait))
 		case line, ok := <-c.lines:
@@ -282,7 +301,7 @@ func (c *cecClient) answer(wait secs, what string, last func(string) bool) ([]st
 }
 
 // run sends one command (and `self` after it) and returns the lines it printed.
-func (c *cecClient) run(command string) ([]string, error) {
+func (c *cecClient) run(ctx context.Context, command string) ([]string, error) {
 	isSelf := py.Strip(command) == "self"
 	send := command + "\n"
 	if !isSelf {
@@ -292,7 +311,7 @@ func (c *cecClient) run(command string) ([]string, error) {
 		return nil, device.Wrap(device.ErrUnreachable, "cec-client stopped", err)
 	}
 	verb, _, _ := strings.Cut(strings.TrimLeft(command, " "), " ")
-	out, err := c.answer(c.d.waits.command, verb, func(l string) bool { _, ok := selfAddress(l); return ok })
+	out, err := c.answer(ctx, c.d.waits.command, verb, func(l string) bool { _, ok := selfAddress(l); return ok })
 	if err != nil {
 		return nil, err
 	}
@@ -303,18 +322,18 @@ func (c *cecClient) run(command string) ([]string, error) {
 	return out[:len(out)-1], nil
 }
 
-func (c *cecClient) power(tv int) (string, error) {
-	out, err := c.run(fmt.Sprintf("pow %x", tv))
+func (c *cecClient) power(ctx context.Context, tv int) (string, error) {
+	out, err := c.run(ctx, fmt.Sprintf("pow %x", tv))
 	return parsePower(out), err
 }
 
-func (c *cecClient) name(tv int) (string, error) {
-	out, err := c.run(fmt.Sprintf("name %x", tv))
+func (c *cecClient) name(ctx context.Context, tv int) (string, error) {
+	out, err := c.run(ctx, fmt.Sprintf("name %x", tv))
 	return parseName(out), err
 }
 
-func (c *cecClient) audioOf(command string) (audio, bool, error) {
-	out, err := c.run(command)
+func (c *cecClient) audioOf(ctx context.Context, command string) (audio, bool, error) {
+	out, err := c.run(ctx, command)
 	if err != nil {
 		return audio{}, false, err
 	}
@@ -322,38 +341,40 @@ func (c *cecClient) audioOf(command string) (audio, bool, error) {
 	return a, ok, nil
 }
 
-func (c *cecClient) audio() (audio, bool, error) { return c.audioOf("gas") }
+func (c *cecClient) audio(ctx context.Context) (audio, bool, error) { return c.audioOf(ctx, "gas") }
 
-func (c *cecClient) volStep(up bool) (audio, bool, error) {
+func (c *cecClient) volStep(ctx context.Context, up bool) (audio, bool, error) {
 	if up {
-		return c.audioOf("volup")
+		return c.audioOf(ctx, "volup")
 	}
-	return c.audioOf("voldown")
+	return c.audioOf(ctx, "voldown")
 }
 
-func (c *cecClient) muteToggle() (audio, bool, error) { return c.audioOf("mute") }
+func (c *cecClient) muteToggle(ctx context.Context) (audio, bool, error) {
+	return c.audioOf(ctx, "mute")
+}
 
-func (c *cecClient) tx(frame string) error {
-	_, err := c.run("tx " + frame)
+func (c *cecClient) tx(ctx context.Context, frame string) error {
+	_, err := c.run(ctx, "tx "+frame)
 	return err
 }
 
-func (c *cecClient) self() (int, error) {
+func (c *cecClient) self(ctx context.Context) (int, error) {
 	if !c.known {
-		if _, err := c.run("self"); err != nil {
+		if _, err := c.run(ctx, "self"); err != nil {
 			return 0, err
 		}
 	}
 	return c.me, nil
 }
 
-func (c *cecClient) on(tv int) error {
-	_, err := c.run(fmt.Sprintf("on %x", tv))
+func (c *cecClient) on(ctx context.Context, tv int) error {
+	_, err := c.run(ctx, fmt.Sprintf("on %x", tv))
 	return err
 }
 
-func (c *cecClient) standby(tv int) error {
-	_, err := c.run(fmt.Sprintf("standby %x", tv))
+func (c *cecClient) standby(ctx context.Context, tv int) error {
+	_, err := c.run(ctx, fmt.Sprintf("standby %x", tv))
 	return err
 }
 

@@ -28,7 +28,7 @@ Build only on what's shared, and add to `shared/` whatever a second driver would
 | `shared/wol`, `shared/discover` | Wake-on-LAN, and BEAM_NO_DISCOVERY's switch: `discover.Off()` turns off mDNS (`discover.MDNS`) and any search for a device Beam wasn't given the address of; `discover.Allowed(addr)` gates broadcasts (`wol.Send` sends only to loopback when it's off). Neither gates a unicast connection to an address that's set up: the driver's own WebSocket and REST, `dlna`'s SSDP and SOAP. A driver that adds a search or a broadcast must check them itself |
 | `shared/pair`, `config.WritePrivate` | `pair.Path(kind, tv, what)` for keys and tokens, written 0600 |
 | `shared/connect`, `shared/previous`, `shared/image`, `shared/youtube` | staggered connect, the "what was on before" store, screenshots, DIAL and YouTube's lounge |
-| `shared/runtime` | `Dir(name)`: a private folder for sockets and locks, as `tvcommon.runtime_dir` makes it (`$XDG_RUNTIME_DIR/<name>`, else a checked `/tmp/<name>-<uid>`); `Lock(path, wait)`: an `flock` the Python tools' locks on the same file exclude, `ErrBusy` once `wait` has passed |
+| `shared/runtime` | `Dir(name)`: a private folder for sockets and locks, as `tvcommon.runtime_dir` makes it (`$XDG_RUNTIME_DIR/<name>`, else a checked `/tmp/<name>-<uid>`); `Lock(path, wait)` (`LockContext` to give up with a ctx): an `flock` the Python tools' locks on the same file exclude, `ErrBusy` once `wait` has passed |
 | `shared/beamlog` | `LogSafe(component, level, safe, message)`: our own words in `safe`, anything from the TV or the network in `message` (redacted) |
 
 ## 2. The interfaces
@@ -80,7 +80,7 @@ Keep a session **lazy** when connecting can show a prompt on the TV. `Status`, v
 
 A kind with no Python tool (Roku, say) needs no entry. It speaks as `beam`.
 
-Then add the kind to `goKinds` in `cli.go`, so `beam` stops handing it to the bash `beam`. Any op the driver doesn't do yet must still decline to bash, until it does: list the ones it does in `kindOps`. A kind in `toolKinds` also has `beam tv <command>` in Go, as its tool ran it (`parseTool`); the others' `beam tv` still runs their tool.
+Then add the kind to `goKinds` in `cli.go`, so `beam` stops handing it to the bash `beam`. Any op the driver doesn't do yet must still decline to bash, until it does: list the ones it does in `kindOps`. A kind in `toolKinds` also has `beam tv <command>` in Go, as its tool ran it (`parseTool`); the others' `beam tv` still runs their tool. (the bash `beam` sends `beam tv <command>` other than `on`/`off` to Go only when the config has a `cec` TV: widen its `cec_tv_set_up` check when you add one.) A kind whose session holds a process or a device (HDMI-CEC's `cec-client`) goes in `stoppable`: its commands then run until SIGINT, SIGTERM, SIGHUP or SIGPIPE, the session's calls must give up when ctx is done, and `Close` must stop what it holds.
 
 ## 4. The contract tests
 

@@ -23,6 +23,7 @@ import json
 import os
 import pty
 import select
+import signal
 import subprocess
 import sys
 import termios
@@ -394,7 +395,7 @@ class Adapters(BeamTestCase):
     def test_busy(self):
         # Another Beam command has the adapter: nothing runs, and beam says so once it's waited
         with self.home.adapter_held():
-            self.ok("status", err=BUSY)
+            self.ok("status", err=BUSY)   # kept as it is: exit 0 while the adapter is busy (#180)
             for args in (("on",), ("off",), ("input",), ("vol",), ("mute",), ("key", "up"), ("play",)):
                 with self.subTest(args=args):
                     self.fails(*args, err=BUSY)
@@ -413,6 +414,64 @@ class Adapters(BeamTestCase):
                 env={"CEC_STUB_ADAPTERS": ""})
         self.ok("tv", "find", "--json", out=b"[]\n", env={"CEC_STUB_ADAPTERS": ""})
         self.fails("tv", "find", "x", err=b"cectv: usage: cectv find [--json]\n")
+
+
+class Interrupted(BeamTestCase):
+    """Ctrl-C while cec-client is held and stuck: it's stopped as Ctrl-C stops it (SIGINT,
+    logged by the stand-in) and never left holding the adapter. cec-client runs in a session
+    of its own, so the terminal's SIGINT reaches only beam's process group."""
+
+    def interrupt(self, *args, hung, env, sig=signal.SIGINT, group=False):
+        env = {**self.home.env, "BEAM_TEST_CEC_WAIT": "30", **env, **({} if GO else {"BEAM_NO_CORE": "1"})}
+        proc = subprocess.Popen([str(self.home.beam_path), *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, env=env, cwd=self.home.root, start_new_session=True)
+        try:
+            end = time.monotonic() + 20
+            while not any(x.startswith(hung) for x in self.home.sent()):
+                if time.monotonic() > end or proc.poll() is not None:
+                    self.fail(f"beam {' '.join(args)} never reached {hung!r}: {self.home.entries()}")
+                time.sleep(0.05)
+            time.sleep(0.3)
+            if group:
+                os.killpg(proc.pid, sig)   # the terminal's Ctrl-C: beam's process group
+            else:   # beam alone (without a terminal, the bash beam's supervise passes it on to cectv)
+                os.kill(proc.pid, sig)
+            out, _ = proc.communicate(timeout=15)
+        finally:
+            if proc.poll() is None:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.communicate()
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertEqual(out, b"")
+        end = time.monotonic() + 10   # the stand-in logs the SIGINT as it goes
+        while self.home.signals() != [2] and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertEqual(self.home.signals(), [2])
+        if GO:
+            self.assertEqual(self.home.cectv_runs(), [])
+
+    def test_a_key_the_bus_never_answers(self):
+        self.interrupt("key", "up", hung="tx 40:44:01", env={"CEC_STUB_HANG": "tx"})
+        self.assertEqual(self.home.sent(raw=True), ["self", "tx 40:44:01"])
+
+    def test_ctrl_c_to_the_process_group(self):
+        # As a terminal's Ctrl-C. Go only: without a terminal the bash beam's supervise
+        # passes cectv a second SIGINT, which can cut its own clean-up short
+        if not GO:
+            self.skipTest("cectv may get two SIGINTs here, the second in its clean-up")
+        self.interrupt("key", "up", hung="tx 40:44:01", env={"CEC_STUB_HANG": "tx"}, group=True)
+        self.assertEqual(self.home.sent(raw=True), ["self", "tx 40:44:01"])
+
+    def test_sigterm(self):
+        # Go stops cec-client for a SIGTERM to beam alone too; cectv didn't (Python's
+        # default SIGTERM ends it at once), so only the Go beam is held to it
+        if not GO:
+            self.skipTest("cectv leaves cec-client running on a SIGTERM; the Go beam stops it")
+        self.interrupt("key", "up", hung="tx 40:44:01", env={"CEC_STUB_HANG": "tx"}, sig=signal.SIGTERM, group=False)
+
+    def test_vol_n_mid_steps(self):
+        self.interrupt("vol", "40", hung="volup", env={**AUDIO_20, "CEC_STUB_HANG": "volup"})
+        self.assertEqual(self.home.sent(raw=True), ["gas", "self", "volup"])
 
 
 class Unsupported(BeamTestCase):

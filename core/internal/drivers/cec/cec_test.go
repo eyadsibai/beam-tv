@@ -350,6 +350,60 @@ func TestHeldSessionStops(t *testing.T) {
 	}
 }
 
+// A command that fails on the held bus lets the adapter go, so a late answer can't be read
+// as the next command's: Power as press.
+func TestPowerFailingLetsGo(t *testing.T) {
+	ctx := context.Background()
+	log := newFakeLog(t, "FAKE_HANG=on", "BEAM_TEST_CEC_WAIT=0.3")
+	s := openSession(t, driver("auto"))
+	if err := s.Power(ctx, true); !errors.Is(err, device.ErrNoAnswer) {
+		t.Errorf("Power: %v", err)
+	}
+	if s.b != nil || log.count(t, "signal") != 1 {
+		t.Errorf("still open (%v), stopped %d times", s.b != nil, log.count(t, "signal"))
+	}
+}
+
+// Ctrl-C (ctx done) while cec-client is asked: the call gives up at once, and closing the
+// session stops cec-client with SIGINT, whatever it was doing.
+func TestCtxDone(t *testing.T) {
+	log := newFakeLog(t, "FAKE_HANG=tx", "BEAM_TEST_CEC_WAIT=30")
+	s := openSession(t, driver("auto"))
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			if sent := log.sent(t); len(sent) > 0 && strings.HasPrefix(sent[len(sent)-1], "tx ") {
+				break
+			}
+		}
+		cancel()
+	}()
+	start := time.Now()
+	if err := s.Key(ctx, "up"); !errors.Is(err, context.Canceled) {
+		t.Errorf("Key: %v", err)
+	}
+	if took := time.Since(start); took > 8*time.Second {
+		t.Errorf("took %v", took)
+	}
+	s.Close()
+	if n := log.count(t, "signal"); n != 1 {
+		t.Errorf("stopped with SIGINT %d times", n)
+	}
+	// and one that never opens, or a -s command, gives up too
+	newFakeLog(t, "FAKE_HANG=open", "BEAM_TEST_CEC_WAIT=30")
+	ctx, cancel = context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if _, err := openSession(t, driver("auto")).Status(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("opening: %v", err)
+	}
+	newFakeLog(t, "FAKE_HANG=on", "BEAM_TEST_CEC_WAIT=30")
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel2()
+	if _, err := driver("auto").Wake(ctx2); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Wake: %v", err)
+	}
+}
+
 func TestVolume(t *testing.T) {
 	ctx := context.Background()
 	log := newFakeLog(t, "FAKE_AUDIO=14")

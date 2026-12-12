@@ -434,6 +434,26 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		tvName = tv.Value("name")
 	}
 	c := &command{beam: b, drv: drv, tv: tvName, kind: kind}
+	if !stoppable[kind] {
+		return c.do(ctx, o, rest, tv)
+	}
+	ctx, stop, caught := untilStopped(ctx)
+	defer stop()
+	code := c.do(ctx, o, rest, tv)
+	if sig := caught(); sig != 0 {
+		return 128 + sig
+	}
+	return code
+}
+
+// stoppable are the kinds whose sessions give up when ctx is done, and must be closed so:
+// HDMI-CEC's holds cec-client, which would keep the adapter if beam ended without
+// stopping it (it runs in a session of its own, where the terminal's Ctrl-C doesn't reach
+// it). Their commands run until a signal that ends beam (untilStopped).
+var stoppable = map[string]bool{"cec": true}
+
+// do runs the command o for this TV.
+func (c *command) do(ctx context.Context, o op, rest []string, tv *config.Dict) int {
 	switch o {
 	case opStatus:
 		return c.status(ctx)
@@ -491,7 +511,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	case opYoutubeSearch:
 		return c.youtubeSearch(ctx, rest)
 	}
-	return b.declined()
+	return c.declined()
 }
 
 // expands says whether the learned file or the config has a $ or a backtick: the bash beam sources them

@@ -139,7 +139,7 @@ func (d *Driver) Wake(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := d.runOnce(fmt.Sprintf("on %x", tv), d.waits.command); err != nil {
+	if _, err := d.runOnce(ctx, fmt.Sprintf("on %x", tv), d.waits.command); err != nil {
 		return "", err
 	}
 	return "asked the TV to turn on", nil
@@ -151,7 +151,7 @@ func (d *Driver) TurnOff(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := d.runOnce(fmt.Sprintf("standby %x", tv), d.waits.command); err != nil {
+	if _, err := d.runOnce(ctx, fmt.Sprintf("standby %x", tv), d.waits.command); err != nil {
 		return "", err
 	}
 	return "asked the TV to go to standby", nil
@@ -163,7 +163,7 @@ func (d *Driver) ActiveSource(ctx context.Context, args []string) (string, error
 	if len(args) > 0 {
 		return "", device.Errorf(device.ErrCantDo, "over HDMI-CEC, input switches the TV to this computer: cectv input")
 	}
-	if _, err := d.runOnce("as", d.waits.active); err != nil {
+	if _, err := d.runOnce(ctx, "as", d.waits.active); err != nil {
 		return "", err
 	}
 	return "the TV is showing this computer", nil
@@ -192,9 +192,9 @@ type session struct {
 }
 
 // bus is the open bus, opened now if it isn't.
-func (s *session) bus() (bus, error) {
+func (s *session) bus(ctx context.Context) (bus, error) {
 	if s.b == nil {
-		c, err := s.d.open()
+		c, err := s.d.open(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -226,22 +226,22 @@ func (s *session) Status(ctx context.Context) (device.Status, error) {
 	if err != nil {
 		return st, err
 	}
-	b, err := s.bus()
+	b, err := s.bus(ctx)
 	if err != nil {
 		return st, err
 	}
-	power, err := b.power(tv)
+	power, err := b.power(ctx, tv)
 	if err != nil {
 		return st, err
 	}
 	if power == "unknown" {
 		return st, device.Errorf(device.ErrNoAnswer, noAnswer)
 	}
-	name, err := b.name(tv)
+	name, err := b.name(ctx, tv)
 	if err != nil {
 		return st, err
 	}
-	a, haveAudio, err := b.audio()
+	a, haveAudio, err := b.audio(ctx)
 	if err != nil {
 		return st, err
 	}
@@ -261,29 +261,36 @@ func (s *session) Status(ctx context.Context) (device.Status, error) {
 	return st, nil
 }
 
-// Power turns the TV on or puts it in standby, on the held bus (beam's pipe's wake).
+// Power turns the TV on or puts it in standby, on the held bus (beam's pipe's wake). A
+// failure lets the adapter go, as press does: an answer that comes late mustn't be read
+// as the next command's.
 func (s *session) Power(ctx context.Context, on bool) error {
 	tv, err := s.d.tvAddress()
 	if err != nil {
 		return err
 	}
-	b, err := s.bus()
+	b, err := s.bus(ctx)
 	if err != nil {
 		return err
 	}
 	if on {
-		return b.on(tv)
+		err = b.on(ctx, tv)
+	} else {
+		err = b.standby(ctx, tv)
 	}
-	return b.standby(tv)
+	if err != nil {
+		s.Close()
+	}
+	return err
 }
 
 // level is the audio system's, or the error saying there's none to report.
-func (s *session) level() (bus, audio, error) {
-	b, err := s.bus()
+func (s *session) level(ctx context.Context) (bus, audio, error) {
+	b, err := s.bus(ctx)
 	if err != nil {
 		return nil, audio{}, err
 	}
-	a, ok, err := b.audio()
+	a, ok, err := b.audio(ctx)
 	if err != nil {
 		return nil, a, err
 	}
@@ -295,7 +302,7 @@ func (s *session) level() (bus, audio, error) {
 
 // Volume is the audio system's: a TV reports none over HDMI-CEC.
 func (s *session) Volume(ctx context.Context) (device.Volume, error) {
-	_, a, err := s.level()
+	_, a, err := s.level(ctx)
 	if err != nil {
 		return device.Volume{}, err
 	}
@@ -306,9 +313,9 @@ func (s *session) Volume(ctx context.Context) (device.Volume, error) {
 func (s *session) SetVolume(ctx context.Context, change device.VolumeChange) error {
 	switch {
 	case change.Step > 0:
-		return s.press([]string{"VOLUMEUP"})
+		return s.press(ctx, []string{"VOLUMEUP"})
 	case change.Step < 0:
-		return s.press([]string{"VOLUMEDOWN"})
+		return s.press(ctx, []string{"VOLUMEDOWN"})
 	}
 	_, err := s.SetLevel(ctx, change.To)
 	return err
@@ -317,14 +324,14 @@ func (s *session) SetVolume(ctx context.Context, change device.VolumeChange) err
 // SetLevel steps the audio system's volume towards to, a press at a time (device.Leveler):
 // at most 60 presses, giving up after 3 that change nothing, and stopping once past it.
 func (s *session) SetLevel(ctx context.Context, to int) (int, error) {
-	b, a, err := s.level()
+	b, a, err := s.level(ctx)
 	if err != nil {
 		return 0, err
 	}
 	want, now, steps, stuck := min(to, 100), a.level, 0, 0
 	for now != want && steps < maxSteps && stuck < 3 {
 		up := now < want
-		got, ok, err := b.volStep(up)
+		got, ok, err := b.volStep(ctx, up)
 		if err != nil {
 			return 0, err
 		}
@@ -345,26 +352,28 @@ func (s *session) SetLevel(ctx context.Context, to int) (int, error) {
 // without one, it presses the TV's own Mute Function or Restore Volume Function key,
 // which say which way to go, unlike the mute toggle.
 func (s *session) Mute(ctx context.Context, on bool) error {
-	b, err := s.bus()
+	b, err := s.bus(ctx)
 	if err != nil {
 		return err
 	}
-	a, ok, err := b.audio()
+	a, ok, err := b.audio(ctx)
 	switch {
 	case err != nil:
 		return err
 	case !ok && on:
-		return s.press([]string{"MUTEON"})
+		return s.press(ctx, []string{"MUTEON"})
 	case !ok:
-		return s.press([]string{"MUTEOFF"})
+		return s.press(ctx, []string{"MUTEOFF"})
 	case a.muted != on:
-		_, _, err = b.muteToggle()
+		_, _, err = b.muteToggle(ctx)
 	}
 	return err
 }
 
 // Key presses a remote key.
-func (s *session) Key(ctx context.Context, k device.Key) error { return s.press([]string{string(k)}) }
+func (s *session) Key(ctx context.Context, k device.Key) error {
+	return s.press(ctx, []string{string(k)})
+}
 
 // Media presses a media key: play, pause, stop, ff, rew, next or prev (device.MediaKeys).
 func (s *session) Media(ctx context.Context, action string) error {
@@ -372,26 +381,26 @@ func (s *session) Media(ctx context.Context, action string) error {
 	if !ok {
 		return device.Errorf(device.ErrCantDo, "no media key called "+action)
 	}
-	return s.press([]string{k})
+	return s.press(ctx, []string{k})
 }
 
 // press presses and releases each key on the TV, or volume and mute on the audio system
 // when there is one (libcec sends those only to an audio system, and says 7F without one).
 // The bus is opened first, then every name is checked before any is sent, as cectv's
 // press; a failure lets the adapter go.
-func (s *session) press(names []string) error {
-	b, err := s.bus()
+func (s *session) press(ctx context.Context, names []string) error {
+	b, err := s.bus(ctx)
 	if err != nil {
 		return err
 	}
-	if err := s.pressOn(b, names); err != nil {
+	if err := s.pressOn(ctx, b, names); err != nil {
 		s.Close() // as cectv's remote and pipe did: the next key opens the adapter again
 		return err
 	}
 	return nil
 }
 
-func (s *session) pressOn(b bus, names []string) error {
+func (s *session) pressOn(ctx context.Context, b bus, names []string) error {
 	codes := make([]int, len(names))
 	for i, n := range names {
 		code, err := keyCode(n)
@@ -409,9 +418,9 @@ func (s *session) pressOn(b bus, names []string) error {
 			var hasAudio bool
 			switch cmd {
 			case "volup", "voldown":
-				_, hasAudio, err = b.volStep(cmd == "volup")
+				_, hasAudio, err = b.volStep(ctx, cmd == "volup")
 			default:
-				_, hasAudio, err = b.muteToggle()
+				_, hasAudio, err = b.muteToggle(ctx)
 			}
 			if err != nil {
 				return err
@@ -420,15 +429,15 @@ func (s *session) pressOn(b bus, names []string) error {
 				continue
 			}
 		}
-		me, err := b.self()
+		me, err := b.self(ctx)
 		if err != nil {
 			return err
 		}
 		hdr := fmt.Sprintf("%X%X", me, tv)
-		if err := b.tx(fmt.Sprintf("%s:44:%02X", hdr, codes[i])); err != nil { // <User Control Pressed>
+		if err := b.tx(ctx, fmt.Sprintf("%s:44:%02X", hdr, codes[i])); err != nil { // <User Control Pressed>
 			return err
 		}
-		if err := b.tx(hdr + ":45"); err != nil { // <User Control Released>
+		if err := b.tx(ctx, hdr+":45"); err != nil { // <User Control Released>
 			return err
 		}
 	}
