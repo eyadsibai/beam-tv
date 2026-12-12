@@ -2945,7 +2945,7 @@ class CoreApiTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        root = pathlib.Path(self.tmp.name)
+        root = pathlib.Path(self.tmp.name).resolve()   # as beam sees itself (macOS's /var is /private/var)
         bin_dir = root / "lib" / "bin"
         bin_dir.mkdir(parents=True)
         (root / "lib" / "share").mkdir()
