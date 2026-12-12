@@ -70,32 +70,47 @@ def _supervise(argv):
     if exe is None:
         code, failed = 127, "not found"
     else:
-        signal.pthread_sigmask(signal.SIG_BLOCK, caught)
+        # The signals stay blocked in here for as long as the program runs, and are taken one
+        # at a time with sigwait, with SIGCHLD saying it has ended: none can come between a
+        # check and a wait (a handler only runs at Python's next bytecode, which could be after
+        # a read that waits for the program's end: a TERM there was lost, and it ran on).
+        held = caught | {signal.SIGCHLD}
+        signal.pthread_sigmask(signal.SIG_BLOCK, held)
+        # (handlers all the same: one that comes once it's over mustn't end this before its line,
+        # and SIGCHLD's default, to ignore it, could let some systems drop it even while held)
         for sig in (signal.SIGTERM, signal.SIGHUP):
             signal.signal(sig, forward)
         if not int_ignored:
             signal.signal(signal.SIGINT, (lambda *a: None) if foreground else forward)
+        signal.signal(signal.SIGCHLD, lambda *a: None)
         r, w = os.pipe()
         os.set_inheritable(w, False)
         child = os.fork()
         if child == 0:
             try:
                 os.close(r)
-                for sig in caught | {signal.SIGPIPE, signal.SIGXFSZ}:
+                for sig in caught | {signal.SIGPIPE, signal.SIGXFSZ, signal.SIGCHLD}:
                     signal.signal(sig, signal.SIG_DFL)
-                signal.pthread_sigmask(signal.SIG_UNBLOCK, caught)
+                signal.pthread_sigmask(signal.SIG_UNBLOCK, held)
                 os.execv(exe, argv)
             except OSError as e:
                 os.write(w, str(e.errno).encode() + b" " + (e.strerror or "").encode())
             finally:
                 os._exit(127)
-        signal.pthread_sigmask(signal.SIG_UNBLOCK, caught)
         os.close(w)
-        said = b""
+        while True:
+            pid, status = os.waitpid(child, os.WNOHANG)
+            if pid:
+                break
+            sig = signal.sigwait(held)
+            if sig in caught and not (sig == signal.SIGINT and foreground):
+                forward(sig, None)
+        child = 0   # gone: a signal from here on has no one to go to
+        said = b""   # it wrote why exec failed before it ended, or nothing: it's all here now
         while chunk := os.read(r, 512):
             said += chunk
         os.close(r)
-        _, status = os.waitpid(child, 0)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, held)
         if said:   # it never started: the file is there, so (as bash says) it can't be run
             no, _, why = said.decode(errors="replace").partition(" ")
             code, failed = 126, f"cannot run: {why}"
