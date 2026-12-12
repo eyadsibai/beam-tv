@@ -212,6 +212,54 @@ class HandledFailuresAreLogged(Sandbox):
         self.assertNotIn(LINK, self.log.read_text())
 
 
+class HandledFailuresCarryNoDeviceText(Sandbox):
+    """A speaker's (or Sunshine's) words in the error a tool handles: the user sees them on
+    stderr, but neither the log, DEBUG lines on, nor BEAM_ERRFILE (beam's reason for the
+    command's line) gets any of them. Only Beam's own words, and what kind of failure it was."""
+
+    DEVICE = f"Bad\x1b]0;pwned\x07 {SECRET} refusal"
+
+    def test_no_device_text_in_the_log_or_the_reason(self):
+        import urllib.error
+        import screensetup
+        import sonos
+        import speaker
+
+        def refused():
+            try:
+                raise urllib.error.HTTPError("http://192.0.2.5:1400/", 500, self.DEVICE, {}, None)
+            except urllib.error.HTTPError as e:
+                raise sonos.SonosError(f"the speaker refused it: {self.DEVICE}") from e
+        cases = (
+            ("speaker", lambda: mock.patch.object(speaker, "run", side_effect=speaker.SpeakerError(
+                f"127.0.0.1 refused player/set_volume: {self.DEVICE}")),
+             lambda: speaker.main(["heos", "127.0.0.1", "volume", "20"]),
+             "the heos speaker failed at volume (SpeakerError; its message is on stderr)"),
+            ("sonos", lambda: mock.patch.object(sonos, "run", side_effect=lambda *a: refused()),
+             lambda: sonos.main(["127.0.0.1", "volume", "20"]),
+             "the Sonos refused it at volume (SonosError; its message is on stderr)"),
+            ("sonos", lambda: mock.patch.object(sonos, "run", side_effect=sonos.SonosError(f"odd: {self.DEVICE}")),
+             lambda: sonos.main(["127.0.0.1", "status"]),
+             "the Sonos answered something odd at status (SonosError; its message is on stderr)"),
+            ("screen", lambda: mock.patch.object(screensetup, "pair", side_effect=screensetup.SunshineError(
+                f"Sunshine answered 500: {self.DEVICE}", log_message="Sunshine answered 500")),
+             lambda: screensetup.main(["pair"]), "Sunshine answered 500"))
+        errfile = self.home / "errfile"
+        for tool, patch, run, said in cases:
+            with self.subTest(tool=tool, said=said), patch(), contextlib.redirect_stderr(io.StringIO()) as err, \
+                    mock.patch.dict(os.environ, {"BEAM_DEBUG": "1", "BEAM_ERRFILE": str(errfile)}):
+                errfile.unlink(missing_ok=True)
+                self.assertEqual(run(), 1)
+                self.assertIn(SECRET, err.getvalue())   # the user is still told
+                self.assertEqual(errfile.read_text(), said + "\n")
+                self.assertTrue(self.lines()[-1].endswith(f" {tool} DEBUG [{os.getpid()}] failed: {said}"),
+                                self.lines()[-1])
+        text = self.log.read_text()
+        for word in (SECRET, "pwned", "refusal", "Bad"):
+            self.assertNotIn(word, text)
+        self.assertTrue(text.replace("\n", "").isprintable(), repr(text))
+
+
 class ToleratedSpeakerFailures(Sandbox):
     def test_a_speaker_that_doesnt_answer_leaves_no_reason_behind(self):
         # beam status goes on past a speaker that fails: its error mustn't stay in BEAM_ERRFILE
