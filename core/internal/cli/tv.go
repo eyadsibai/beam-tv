@@ -118,7 +118,7 @@ func (b *beam) tvHalf(ctx context.Context, args []string) int {
 	b.wantTV = os.Getenv("BEAM_TV")
 	s, err := config.Settings()
 	if err != nil {
-		fmt.Fprintf(b.stderr, "%s: %v\n", tool, err)
+		voiceOf("lg").say(b.stderr, err)
 		return 1
 	}
 	b.settings = s
@@ -148,7 +148,7 @@ func (b *beam) tvHalf(ctx context.Context, args []string) int {
 	cfg.Kind = "lg"
 	drv, err := device.Open(cfg)
 	if err != nil {
-		fmt.Fprintf(b.stderr, "%s: %v\n", tool, err)
+		voiceOf("lg").say(b.stderr, err)
 		return 1
 	}
 	c := &command{beam: b, drv: drv, tv: name, kind: kind}
@@ -167,9 +167,9 @@ func (c *command) tvStatusOnly(ctx context.Context) int {
 // tvApps is beam tv apps [--json]: the TV's apps by name, or with --json alone as
 // [{"id", "name"}] on one line (Python's json.dumps), as lgtv apps.
 func (c *command) tvApps(ctx context.Context, args []string) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	defer s.Close()
 	if !slices.Equal(args, []string{"--json"}) {
@@ -231,9 +231,9 @@ func (c *command) tvYtsearch(ctx context.Context, args []string) int {
 
 // foreground is beam tv foreground: the id of the app on screen.
 func (c *command) foreground(ctx context.Context) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	defer s.Close()
 	a, err := s.Foreground(ctx)
@@ -247,9 +247,9 @@ func (c *command) foreground(ctx context.Context) int {
 // screen is beam tv screen off|on: the panel dark while the sound plays on, and back.
 // Like lgtv's commands it connects first, then checks its argument.
 func (c *command) screen(ctx context.Context, args []string) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	defer s.Close()
 	if len(args) == 0 || args[0] != "on" && args[0] != "off" {

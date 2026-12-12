@@ -38,6 +38,9 @@ func New(c device.Config) device.Driver {
 // Info says which TV this is.
 func (d *Driver) Info() device.Info { return d.info }
 
+// PromptTo says where the pairing prompt goes (device.Prompter).
+func (d *Driver) PromptTo(w io.Writer) { d.Stderr = w }
+
 // Wake sends the Wake-on-LAN packet saved for the TV: a TV that's off doesn't answer
 // SSAP, so turning it on needs no session.
 // A TV in Screen Off answers, and the packet wouldn't light its panel (#131), so Wake

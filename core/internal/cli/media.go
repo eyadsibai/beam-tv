@@ -6,7 +6,6 @@ import (
 	"os"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/drivers/lg"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
 )
@@ -16,9 +15,9 @@ import (
 
 // media is beam play, pause, stop, ff or rew: the TV's media controls.
 func (c *command) media(ctx context.Context, action string) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	defer s.Close()
 	m, ok := s.(device.MediaKeys)
@@ -33,13 +32,12 @@ func (c *command) media(ctx context.Context, action string) int {
 
 // pair is beam pair: pair with the TV again, even with a key it takes (the TV asks).
 func (c *command) pair(ctx context.Context) int {
-	if d, ok := c.drv.(*lg.Driver); ok {
-		d.Stderr = c.stderr
+	if w, ok := c.drv.(device.Prompter); ok {
+		w.PromptTo(c.stderr)
 	}
 	s, err := c.drv.Connect(ctx, device.PairAgain)
 	if err != nil {
-		fmt.Fprintf(c.stderr, "%s: %v\n", tool, err)
-		return 1
+		return c.say(err)
 	}
 	s.Close()
 	fmt.Fprintln(c.stdout, "paired.")
@@ -68,8 +66,7 @@ func (c *command) devmode(ctx context.Context, args []string) int {
 			}
 			drv, err := device.Open(cfg)
 			if err != nil {
-				c.say(err)
-				code = 1
+				code = max(code, c.say(err))
 				continue
 			}
 			if c.devmodeOn(ctx, drv, args) != 0 {
@@ -89,8 +86,7 @@ func (c *command) devmodeOn(ctx context.Context, drv device.Driver, args []strin
 		return c.cantDo("renew a developer mode")
 	}
 	if err := d.DevMode(ctx, args, c.stdout); err != nil {
-		c.say(err)
-		return 1
+		return c.say(err)
 	}
 	return 0
 }
