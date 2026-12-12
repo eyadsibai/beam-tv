@@ -3977,10 +3977,11 @@ class CoreApiTests(unittest.TestCase):
         self.api = root / "api"
         self.api.write_text(self.want())
         self.runs = root / "runs"
+        self.asked = root / "asked"
         self.core.write_text(f"""#!/bin/sh
-if [ "$1" = --api ]; then cat '{self.api}'; exit; fi
+if [ "$1" = --api ]; then echo asked >> '{self.asked}'; cat '{self.api}'; exit; fi
 echo "$*" >> '{self.runs}'
-case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; esac
+case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --json"*) echo '[]' ;; *pid*) echo $$ ;; esac
 """)
         self.core.chmod(0o755)
         conf = root / "config" / "beam"
@@ -4033,16 +4034,29 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; esac
                 self.assertIn(f"beam: warning: {self.core} is from a different Beam", lines[0])
                 self.assertIn(f"this beam needs {self.want()}", lines[0])
                 self.assertIn("./install.sh", lines[0])
-        # What it lacks fails, and says why it may have
+        # What it lacks fails as beam-core says; the warning before it said why it may
         p = self.beam("vol", "fail")
         self.assertEqual(p.returncode, 1)
-        self.assertIn("beam-core: no command fail", p.stderr)
-        self.assertIn("beam: beam-core is from a different Beam, which may not have this; rebuild beam-core",
-                      p.stderr)
+        self.assertEqual(p.stderr.count("is from a different Beam"), 1, p.stderr)
+        self.assertTrue(p.stderr.endswith("beam-core: no command fail\n"), p.stderr)
+        # Asked once a run, before any subshell: beam apps --all runs beam-core tv apps in one
+        self.asked.unlink(missing_ok=True)
+        p = self.beam("apps", "--all", "--json", BEAM_NO_CORE="1")
+        self.assertEqual((p.returncode, p.stdout), (0, "[]\n"), p.stderr)
+        self.assertEqual(p.stderr.count("is from a different Beam"), 1, p.stderr)
+        self.assertEqual(self.asked.read_text().splitlines(), ["asked"])
         # and never stands in the way of beam's own commands
         for args in (["help"], ["logs"], ["tvs"]):
             p = self.beam(*args)
             self.assertEqual(p.returncode, 0, (args, p.stderr))
+
+    def test_a_different_one_is_still_execd(self):
+        # beam becomes beam-core, so a signal sent to beam's pid (peek's mpv, say) reaches it
+        self.api.write_text("999\n")
+        p = subprocess.Popen([str(self.script), "vol", "pid"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             text=True, env=self.env)
+        out, err = p.communicate(timeout=60)
+        self.assertEqual(out.strip(), str(p.pid), err)
 
     def test_without_beam_core(self):
         self.core.unlink()

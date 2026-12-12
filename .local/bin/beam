@@ -143,8 +143,8 @@ CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
 # What this beam needs of beam-core: beam-core --api says what it offers (the same number
 # as api in core/cmd/beam-core/main.go). It goes up only when this script starts running
 # something an older beam-core lacks, so a git pull that leaves beam-core behind mostly
-# changes nothing. A different one is still used, with a warning once: only what it lacks
-# fails, and says to rebuild it (core_hint).
+# changes nothing. A different one is still used, with a warning once (a run's first
+# core_ready, before any subshell, so the answer is passed on): only what it lacks fails.
 BEAM_CORE_API=1
 REBUILD_CORE="rebuild beam-core: ./install.sh in the checkout (it needs Go), or update Beam's package"
 core_ready() { # is beam-core there (asked once a run, and the answer passed on to what beam runs)
@@ -158,9 +158,6 @@ core_ready() { # is beam-core there (asked once a run, and the answer passed on 
   fi
 }
 core_matches() { [[ ${BEAM_CORE_API_SEEN:-} == "$BEAM_CORE_API" ]]; }
-core_hint() { # after beam-core failed: if it's from another Beam, that may be why
-  core_matches || echo "beam: beam-core is from a different Beam, which may not have this; $REBUILD_CORE" >&2
-}
 if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
   unset BEAM_CORE_DECLINED
 elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
@@ -179,22 +176,15 @@ elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
       *) (($# > 1)) && ! is_command "$1" ;;
     esac
   }
-  if go_might_do "$@"; then
-    core_matches && BEAM_SCRIPT="$SELF" exec "$CORE" beam "$@"
-    rc=0; BEAM_SCRIPT="$SELF" "$CORE" beam "$@" || rc=$?   # a different one: run, to say why if it fails
-    ((rc == 0 || rc >= 128)) || core_hint
-    exit "$rc"
-  fi
+  # exec'd, matching or not (the warning's been said): a signal to beam's pid reaches it
+  if go_might_do "$@"; then BEAM_SCRIPT="$SELF" exec "$CORE" beam "$@"; fi
 fi
 NO_CORE="an LG TV's commands are in beam-core, which isn't installed beside $SELF; install Go and run ./install.sh in the checkout, or install Beam's package"
 # lg_tv <command>: beam tv <command> on the LG TV this script has worked out (BEAM_TV), in
 # beam-core: the TV's half of what this script does itself
 lg_tv() {
   core_ready || die "$NO_CORE"
-  local rc=0
-  BEAM_SCRIPT="$SELF" "$CORE" tv "$@" || rc=$?
-  ((rc == 0 || rc >= 128)) || core_hint
-  return "$rc"
+  BEAM_SCRIPT="$SELF" "$CORE" tv "$@"
 }
 # ---------- the log: ~/.local/state/beam/beam.log (beam logs) ----------
 #
@@ -674,7 +664,7 @@ SONOS="$BEAM_SONOS_HOST"              # the speaker's address, whatever its kind
 SPEAKER_KIND="${BEAM_SPEAKER_KIND:-sonos}"
 read -ra SPEAKER_OPTS <<<"$BEAM_SPEAKER_OPTS"   # zone=..., pid=...
 case "${BEAM_TV_KIND:-lg}" in
-  lg)        TV=lg_tv ;;
+  lg)        TV=lg_tv; core_ready || true ;;   # asked here, so $(lg_tv ...) subshells don't ask (and warn) again
   samsung)   TV=samsungtv ;;
   androidtv) TV=androidtv ;;
   dlna)      TV=dlna_tv ;;
