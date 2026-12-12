@@ -1,6 +1,8 @@
 package py
 
 import (
+	"math"
+	"os"
 	"os/user"
 	"strings"
 	"testing"
@@ -27,6 +29,21 @@ func TestPaths(t *testing.T) {
 			if got := ExpandUser(in); got != want {
 				t.Errorf("%q: %q, want %q", in, got, want)
 			}
+		}
+	}
+	// HOME set but empty: ~ is "/", as os.path.expanduser has it
+	t.Setenv("HOME", "")
+	for in, want := range map[string]string{"~/x.png": "/x.png", "~": "/"} {
+		if got := ExpandUser(in); got != want {
+			t.Errorf("HOME empty, %q: %q, want %q", in, got, want)
+		}
+	}
+	// no HOME at all: the account's home, from the user database (pwd.getpwuid)
+	os.Unsetenv("HOME") // t.Setenv above puts it back after the test
+	if me, err := user.Current(); err == nil && me.HomeDir != "" {
+		home := strings.TrimRight(me.HomeDir, "/")
+		if got := ExpandUser("~/x.png"); got != home+"/x.png" {
+			t.Errorf("no HOME: %q, want %q", got, home+"/x.png")
 		}
 	}
 	for in, want := range map[string]string{"a.PNG": ".PNG", ".png": "", "a.": "", "dir.d/x": "", "x.tar.jpg": ".jpg"} {
@@ -65,12 +82,14 @@ func TestStdinLine(t *testing.T) {
 }
 
 func TestParseFloat(t *testing.T) {
-	for in, want := range map[string]float64{"0.3": 0.3, " 2 ": 2, "1_0.5": 10.5, "-0": 0, ".5": 0.5, "5.": 5, "1e3": 1000} {
+	for in, want := range map[string]float64{"0.3": 0.3, " 2 ": 2, "1_0.5": 10.5, "-0": 0, ".5": 0.5, "5.": 5, "1e3": 1000,
+		"٠.٣": 0.3, "１.５": 1.5, "١_٢": 12, "1_٢": 12, "٣e٢": 300, "𝟏.5": 1.5, "+٠.٣": 0.3,
+		"+inf": math.Inf(1), "-Infinity": math.Inf(-1), "nan": math.Inf(-1), "+nan": math.Inf(-1), "-NaN": math.Inf(-1)} {
 		if got, ok := ParseFloat(in); !ok || got != want {
 			t.Errorf("ParseFloat(%q) = %v %v, want %v", in, got, ok, want)
 		}
 	}
-	for _, in := range []string{"", "x", "0x10", "_1", "1_", "soon", "1__0"} {
+	for _, in := range []string{"", "x", "0x10", "_1", "1_", "soon", "1__0", "nan(1)", "++nan", "+-nan", "infinit", "1,5"} {
 		if _, ok := ParseFloat(in); ok {
 			t.Errorf("ParseFloat(%q) is a number", in)
 		}

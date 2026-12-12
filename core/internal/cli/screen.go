@@ -363,6 +363,9 @@ func (c *command) peekIn(ctx context.Context, sh device.Screenshotter, mpv strin
 		return c.usage("mpv didn't start"), nil
 	}
 	defer conn.Close()
+	// Ctrl-C or SIGTERM closes it at once: a write blocked on an mpv that stopped reading
+	// returns, and beam exits 130 and closes mpv
+	defer context.AfterFunc(ctx, func() { conn.Close() })()
 	drained := make(chan struct{})
 	go func() { // mpv's replies and events; unread, they would stall it
 		io.Copy(io.Discard, conn)

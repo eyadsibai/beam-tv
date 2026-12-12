@@ -22,8 +22,8 @@ func Splitext(p string) (root, ext string) {
 	return p, ""
 }
 
-// ExpandUser is os.path.expanduser for this user: a leading ~ is $HOME. Another user's
-// home (~name) is left as it is.
+// ExpandUser is os.path.expanduser: a leading ~ is $HOME (or, with no HOME at all, the
+// account's home), ~name that user's home. A user with no home found is left as it is.
 func ExpandUser(p string) string {
 	if !strings.HasPrefix(p, "~") {
 		return p
@@ -45,11 +45,18 @@ func ExpandUser(p string) string {
 		}
 		return "/"
 	}
-	home := os.Getenv("HOME")
-	if home == "" {
-		return p
+	home, set := os.LookupEnv("HOME")
+	if !set { // no HOME at all: the account's home, as pwd.getpwuid finds it
+		u, err := user.Current()
+		if err != nil || u.HomeDir == "" {
+			return p
+		}
+		home = u.HomeDir
 	}
-	return strings.TrimRight(home, "/") + rest
+	if out := strings.TrimRight(home, "/") + rest; out != "" {
+		return out
+	}
+	return "/" // HOME set but empty, or "/": "~" is "/"
 }
 
 // PathStr is str(pathlib.Path(p)): repeated slashes and "." parts gone.

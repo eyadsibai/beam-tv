@@ -5,10 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -304,5 +306,42 @@ func TestDevmodeRenewsEveryLGTV(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(home, "config", "beam", "keys", "box.lg-devmode-token")); errors.Is(err, os.ErrNotExist) {
 		t.Error("the samsung TV's file went")
+	}
+}
+
+// An mpv that stops reading its socket can't hold beam up: once stopped, peek returns
+// even with a frame's write blocked on the full socket.
+func TestPeekStopsWithMpvNotReading(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("needs python3 for the stand-in mpv")
+	}
+	dir := t.TempDir()
+	mpv := filepath.Join(dir, "mpv")
+	script := "#!/bin/sh\nexec " + py + ` -c '
+import socket, sys, time
+path = [a for a in sys.argv[1:] if a.startswith("--input-ipc-server=")][0].split("=", 1)[1]
+s = socket.socket(socket.AF_UNIX); s.bind(path); s.listen(1)
+c, _ = s.accept()
+time.sleep(600)
+' "$@"` + "\n"
+	if err := os.WriteFile(mpv, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	tv := &screenTV{shot: &image.Shot{Data: bytes.Repeat([]byte{1}, 64), W: 1, H: 1, RGB: []byte{9, 9, 9}}}
+	// io.Discard: mpv's output and beam's are written from two goroutines
+	c := &command{beam: &beam{stdout: io.Discard, stderr: io.Discard}, drv: fakeDriver{s: tv}}
+	done := make(chan struct{})
+	go func() {
+		c.peekIn(ctx, tv, mpv, 0) // a frame as fast as it goes: the socket fills in moments
+		close(done)
+	}()
+	time.Sleep(time.Second)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("peek is still blocked writing to mpv after it was stopped")
 	}
 }

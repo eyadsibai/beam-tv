@@ -7,13 +7,19 @@ import (
 	"strings"
 )
 
-// ParseFloat is float(s) for a command-line argument: white space around it, digits
-// grouped with _, inf. NaN comes back as -Inf (as max(0.3, nan) is 0.3); false for what
-// float() refuses.
+// ParseFloat is float(s) for a command-line argument: white space around it, any
+// script's decimal digits (٠.٣ is 0.3), digits grouped with _, inf. NaN, signed or not,
+// comes back as -Inf (as max(0.3, nan) is 0.3); false for what float() refuses.
 func ParseFloat(s string) (float64, bool) {
-	t := Strip(s)
+	t := ASCIIDigits(Strip(s))
 	if t == "" || strings.ContainsAny(t, "xXpP") {
 		return 0, false
+	}
+	switch strings.ToLower(strings.TrimLeft(t, "+-")) {
+	case "nan":
+		if len(t) <= 4 { // one sign at most
+			return math.Inf(-1), true
+		}
 	}
 	if strings.Contains(t, "_") { // only between two digits, and dropped
 		for i := 0; i < len(t); i++ {

@@ -225,6 +225,14 @@ class Screenshots(BeamTestCase):
                                         "--osd-level=0", "--input-ipc-server=SOCK"])
         self.assertEqual(seen["frames"], [solid_jpeg([0, 0, 0]).hex()] * 2)
 
+    def test_peek_reads_the_interval_as_python_does(self):
+        # float() takes any script's digits, and NaN with a sign: max(0.3, nan) is 0.3
+        for arg in ("٠.٣", "-nan", "+NaN"):
+            with self.subTest(arg=arg):
+                self.mpv(1)
+                self.sim.set(screenshot=[0, 0, 0])
+                self.ok("peek", arg, err=PEEKING + BLACK)
+
     def test_peek_stops_on_sigterm_and_closes_mpv(self):
         # The Go beam is the process the bash beam execs; the Python lgtv is a child of the
         # bash beam's, which a SIGTERM to beam doesn't reach
@@ -327,6 +335,15 @@ class DevMode(BeamTestCase):
         self.assertEqual(self.sim.state()["devmode"], {"checks": 3, "resets": 2})
         self.fails("devmode", "status", env={**self.url, "LGTV_DEVMODE_TOKEN": "otherToken123"},
                    err=b"lgtv: LG refused the Developer Mode token (Invalid session token)\n")
+
+    def test_a_refusal_never_says_the_token(self):
+        # LG's server saying the token back in its refusal: not in the journal, in any spelling
+        self.sim.set(devmode_token=self.TOKEN, devmode_echo=True)
+        self.addCleanup(self.sim.set, devmode_echo=False)
+        for tok, asked in (("otherToken123", b"sessionToken=..."), ("other Tok+en/1&2", b"sessionToken=...")):
+            with self.subTest(tok=tok):
+                self.fails("devmode", "status", env={**self.url, "LGTV_DEVMODE_TOKEN": tok},
+                           err=b"lgtv: LG refused the Developer Mode token (Invalid session token ... (" + asked + b"))\n")
 
     def test_set_saves_the_token_then_renews(self):
         self.sim.set(devmode_token=self.TOKEN)
