@@ -404,6 +404,9 @@ class BeamAppsCommandTests(unittest.TestCase):
             '  status) printf "power:   Active\\napp:     com.webos.app.livetv\\nvolume:  12\\n" ;;\nesac\n')
         (fake / "samsungtv").write_text(f'#!/bin/sh\necho "samsungtv $*" >>"{self.log}"\n'
                                         'echo \'{"listed": false, "apps": []}\'\n')
+        # tvapps.py asks the TV through beam tv apps --json: the beam on PATH, here one that
+        # runs the lgtv stub, as beam-core tv does for an LG TV
+        (fake / "beam").write_text('#!/bin/sh\n[ "$1" = tv ] && shift\nexec lgtv "$@"\n')
         for tool in ("androidtv", "dlna", "tv-screen", "sonos", "cast"):
             (fake / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >>"{self.log}"\nexit 1\n')
         for f in fake.iterdir():
