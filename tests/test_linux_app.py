@@ -56,11 +56,12 @@ case "$1" in
 esac
 exit 0
 """
-# What Quickshell says on any headless load, and a .arg() on an Arabic plural form that spells
-# its number out: none of it is the app's QML going wrong
+# What Quickshell says on any headless load, a .arg() on an Arabic plural form that spells
+# its number out, and a distribution's Qt updated ahead of its Quickshell build (Arch, at
+# times): none of it is the app's QML going wrong
 EXPECTED = ("QFSFileEngine::open: No file name specified", "config watching disabled",
             "does not support setting window masks", "QString::arg: Argument missing",
-            "Detected locale")
+            "Detected locale", "Quickshell was built against Qt")
 
 
 def write_exe(path, text):
@@ -85,7 +86,8 @@ class Sandbox:
         (self.dir / "status.json").write_text(json.dumps(STATUS))
         self.log.touch()
         self.env = {
-            "HOME": str(self.home), "PATH": f"{self.bin}:/usr/bin:/bin",
+            # The stand-ins first; then this PATH, for sh, readlink and the rest (Nix has no /usr/bin)
+            "HOME": str(self.home), "PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}",
             "XDG_CONFIG_HOME": str(self.dir / "config"), "XDG_STATE_HOME": str(self.dir / "state"),
             "XDG_CACHE_HOME": str(self.dir / "cache"), "XDG_DATA_HOME": str(self.dir / "data"),
             "XDG_RUNTIME_DIR": str(run), "QT_QPA_PLATFORM": "offscreen", "LANG": "C.UTF-8",
@@ -295,7 +297,7 @@ class BeamWindowTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         [call] = self.box.calls()
         script, window = call.split(" ")
-        self.assertEqual((pathlib.Path(script).resolve(), window), (app / "open-window", "remote"))
+        self.assertEqual((pathlib.Path(script).resolve(), window), ((app / "open-window").resolve(), "remote"))
 
     def test_a_checkout_finds_apps_linux(self):
         self.assertTrue(os.access(APP / "open-window", os.X_OK))
