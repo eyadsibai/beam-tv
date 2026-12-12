@@ -161,13 +161,20 @@ def running(pid):
         return False
 
 
+def is_stub(pid):
+    """Whether pid is still the stand-in (its number may have gone to another process since)."""
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            return str(STUB).encode() in f.read().split(b"\0")
+    except OSError:
+        return False
+
+
 @LINUX_ONLY
 class BeamTestCase(unittest.TestCase):
     """beam in a scratch home whose current TV is desk, over HDMI-CEC."""
 
     hands_back = False   # runs the Python cectv with BEAM_IMPL=go too: the hand-back tests
-    # cec-client sessions (not -s) a test leaves open must have been stopped with SIGINT
-    check_stopped = True
 
     @classmethod
     def setUpClass(cls):
@@ -192,7 +199,7 @@ class BeamTestCase(unittest.TestCase):
         """No stand-in still runs, none was sent `q`, and each held session was stopped as
         Ctrl+C stops it."""
         for pid in self.home.pids():
-            if running(pid):
+            if running(pid) and is_stub(pid):
                 with contextlib.suppress(OSError):
                     os.kill(pid, 9)
                 self.fail(f"a cec-client (pid {pid}) was left running")

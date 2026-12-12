@@ -550,17 +550,24 @@ class Pipe(BeamTestCase):
         env = {**self.home.env, "CEC_STUB_POWER_AFTER": "1:standby", **({} if GO else {"BEAM_NO_CORE": "1"})}
         proc = subprocess.Popen([str(self.home.beam_path), "pipe"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, env=env, cwd=self.home.root)
+        out = b""
         try:
-            lines = [proc.stdout.readline() for _ in range(3)]
-            proc.stdin.close()
-            self.assertEqual(proc.wait(30), 0)
-            err = proc.stderr.read()
+            # Read with a deadline: a pipe that never says Standby fails, and never hangs the run
+            fd, end = proc.stdout.fileno(), time.monotonic() + 30
+            while out.count(b"\n") < 3 and time.monotonic() < end:
+                if select.select([fd], [], [], 0.2)[0]:
+                    chunk = os.read(fd, 4096)
+                    if not chunk:
+                        break
+                    out += chunk
+            rest, err = proc.communicate(input=b"", timeout=30)   # EOF on stdin ends it
+            out += rest
+            self.assertEqual(proc.returncode, 0)
         finally:
             if proc.poll() is None:
                 proc.kill()
-                proc.wait()
-            proc.stdout.close()
-            proc.stderr.close()
+                proc.communicate()
+        lines = out.splitlines(keepends=True)
         self.assertEqual(lines, [b'{"power": "Active"}\n', self.READY, b'{"power": "Standby"}\n'])
         self.assertEqual(err, b"")
         self.assertEqual(self.home.sent(raw=True)[:4], ["pow 0", "self", "pow 0", "self"])

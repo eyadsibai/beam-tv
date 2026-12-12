@@ -25,7 +25,8 @@ pretends to talk to is set by the environment:
                      (0: a volume that's stuck)
   CEC_STUB_BUSY_LINES  N: libcec log lines (a busy bus) before each answer; default 0
   CEC_STUB_POWER_AFTER N:STATE: the TV's power is STATE (as CEC_STUB_POWER) once N `pow`
-                     have been answered, counted across runs in $CEC_STUB_LOG (the pipe's poll)
+                     have been answered, counted across runs in $CEC_STUB_LOG (the pipe's poll).
+                     From then on it overrides what `on` and `standby` set
 """
 import json
 import os
@@ -68,8 +69,8 @@ def pows_answered():
     """How many `pow` the stand-ins have been sent so far, this one too (from the log)."""
     if not LOG or not os.path.exists(LOG):
         return 0
-    with open(LOG) as f:
-        return sum(1 for line in f if json.loads(line).get("in", "").split(" ")[0] == "pow")
+    with open(LOG) as f:   # a line still being written (no newline yet) isn't counted
+        return sum(1 for line in f if line.endswith("\n") and json.loads(line).get("in", "").split(" ")[0] == "pow")
 
 
 def power_now(power):

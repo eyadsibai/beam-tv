@@ -45,6 +45,9 @@ FAILING = ["lgtv", "samsungtv", "androidtv", "dlna", "tv-screen", "sonos", "sudo
            "omarchy-shell", "notify-send"]
 
 
+# The variables that name a TV or caster outside the config: none is wanted here
+TV_HOSTS = ("CAST_HOST", "LGTV_HOST", "SAMSUNGTV_HOST", "ANDROIDTV_HOST", "ROKU_HOST")
+
 _SYSTEM = []
 
 
@@ -94,8 +97,10 @@ class Sandbox:
                     "PATH": self.path, "CEC_STUB_LOG": str(self.log), "LANG": "C.UTF-8", "BEAM_NO_DISCOVERY": "1"}
 
     def full_env(self, **extra):
+        # A developer's shell (or a sandbox) mustn't pick the TV: CAST_HOST would send beam
+        # cast to another TV, and LGTV_HOST and the rest would point the tools elsewhere
         env = {k: v for k, v in os.environ.items()
-               if not k.startswith(("BEAM_", "CEC_STUB_", "CECTV_")) and k not in ("PATH", "HOME")}
+               if not k.startswith(("BEAM_", "CEC_STUB_", "CECTV_")) and k not in ("PATH", "HOME", *TV_HOSTS)}
         return {**env, **self.env, **extra}
 
     def entries(self):
