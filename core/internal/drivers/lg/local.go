@@ -45,24 +45,6 @@ func (c tvConf) wake() (string, error) {
 	return wakeSent, nil
 }
 
-func cmdCast(args []string) {
-	if len(args) == 0 {
-		die("usage: lgtv cast <file|dir|url>...   (see: cast --help)")
-	}
-	path, err := exec.LookPath("cast")
-	if err == nil {
-		err = syscall.Exec(path, append([]string{"cast", "play"}, args...), os.Environ())
-	}
-	var errno syscall.Errno
-	why := "No such file or directory"
-	if errors.As(err, &errno) {
-		why = py.Strerror(errno)
-	} else if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
-		why = py.Strerror(syscall.ENOENT)
-	}
-	die(fmt.Sprintf("can't run cast, Beam's player (%s); is Beam installed? (see: beam doctor)", why))
-}
-
 // ---------- LG Developer Mode session renewal ----------
 // Sideloaded apps like moonlight-tv live under LG Developer Mode, whose 1000-hour session
 // expires unless ResetDevModeSession.dev is called with the TV's token now and then. That

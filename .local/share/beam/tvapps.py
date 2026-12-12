@@ -178,11 +178,11 @@ def write_cache(tv, apps):
 def ask_tv(kind):
     """The apps installed on the current TV as [(id, name)], or None when it can't say (off,
     unreachable, or a Samsung that won't list them)."""
-    tool = {"lg": "lgtv", "samsung": "samsungtv"}.get(kind)
+    tool = {"lg": ["beam", "tv"], "samsung": ["samsungtv"]}.get(kind)
     if not tool:
         return None
     try:
-        r = subprocess.run([tool, "apps", "--json"], capture_output=True, text=True,
+        r = subprocess.run([*tool, "apps", "--json"], capture_output=True, text=True,
                            timeout=TOOL_TIMEOUT, stdin=subprocess.DEVNULL, check=False)
         data = json.loads(r.stdout) if r.returncode == 0 else None
     except (OSError, ValueError, subprocess.TimeoutExpired):
@@ -194,7 +194,7 @@ def ask_tv(kind):
     return [(a["id"], a.get("name", "")) for a in data if isinstance(a, dict) and a.get("id")]
 
 
-# The address override each tool takes (lgtv, samsungtv): the TV it then asks is that one
+# The address override each takes (beam tv on an LG, samsungtv): the TV it then asks is that one
 HOST_OVERRIDE = {"lg": "LGTV_HOST", "samsung": "SAMSUNGTV_HOST"}
 
 

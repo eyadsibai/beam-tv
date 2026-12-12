@@ -105,11 +105,11 @@ class Home(unittest.TestCase):
 class SetupTests(Home):
     def setUp(self):
         super().setUp()
-        self.tools = {"hyprctl", "sunshine", "lgtv", "androidtv", "systemctl", "tv-screen"}
+        self.tools = {"hyprctl", "sunshine", "beam", "androidtv", "systemctl", "tv-screen"}
         self.calls, self.ran, self.tool_rc = [], [], {}
         self.answers = {
-            ("lgtv", "devmode", "status"): (0, "Developer Mode session: 900:00:00 remaining"),
-            ("lgtv", "apps", "--json"): (0, json.dumps([{"id": "netflix", "name": "Netflix"},
+            ("beam", "tv", "devmode", "status"): (0, "Developer Mode session: 900:00:00 remaining"),
+            ("beam", "tv", "apps", "--json"): (0, json.dumps([{"id": "netflix", "name": "Netflix"},
                                                         {"id": "com.limelight.webos", "name": "Moonlight"}])),
             ("androidtv", "apps", "--json"): (0, json.dumps([{"id": "com.limelight", "name": "Moonlight"}])),
             ("systemctl", "--user", "is-enabled", screensetup.RENEW_TIMER): (0, "enabled"),
@@ -160,7 +160,7 @@ class SetupTests(Home):
         self.assertIn("✓ paired: Sunshine knows the TV as living_room", term.text)
         # Without a terminal it asks nothing and does nothing
         self.assertEqual(self.ran, [])
-        self.assertEqual(self.calls[1], (("lgtv", "apps", "--json"), {"BEAM_TV": "living_room"}))
+        self.assertEqual(self.calls[1], (("beam", "tv", "apps", "--json"), {"BEAM_TV": "living_room"}))
 
     def test_rerun_everything_done_asks_only_for_the_test(self):
         term = FakeTerm(["n"])
@@ -213,7 +213,7 @@ class SetupTests(Home):
         self.assertEqual(list(c), ["linux"])
 
     def test_nothing_installed(self):
-        self.tools = {"lgtv", "systemctl"}
+        self.tools = {"beam", "systemctl"}
         rc, c, term = self.checks()
         self.assertEqual(rc, 1)
         self.assertEqual(c["hyprland"]["status"], "fail")
@@ -246,13 +246,13 @@ class SetupTests(Home):
         self.assertNotIn("moonlight on the TV", c)
 
     def test_lg_without_moonlight(self):
-        self.answers[("lgtv", "apps", "--json")] = (0, "[]")
+        self.answers[("beam", "tv", "apps", "--json")] = (0, "[]")
         rc, c, _ = self.checks()
         self.assertEqual(c["moonlight on the TV"]["status"], "fail")
         self.assertIn("repo.webosbrew.org", c["moonlight on the TV"]["fix"])
 
     def test_lg_off(self):
-        self.answers[("lgtv", "apps", "--json")] = (1, "lgtv: TV didn't answer")
+        self.answers[("beam", "tv", "apps", "--json")] = (1, "lgtv: TV didn't answer")
         rc, c, _ = self.checks()
         self.assertEqual(c["moonlight on the TV"]["status"], "warn")
         self.assertIn("didn't answer", c["moonlight on the TV"]["detail"])
@@ -338,7 +338,7 @@ class SetupTests(Home):
 
     def test_pairing_waits_for_moonlight(self):
         self.state(login=True)
-        self.answers[("lgtv", "apps", "--json")] = (0, "[]")
+        self.answers[("beam", "tv", "apps", "--json")] = (0, "[]")
         rc, c, term = self.checks(FakeTerm(["n"]))
         self.assertIn("pair once the steps above are done", term.text)
         self.assertNotIn("pair now", " ".join(term.asked))
@@ -647,7 +647,7 @@ class PairTests(Home):
         stubs = pathlib.Path(self.tmp.name) / "bin"
         stubs.mkdir()
         log = pathlib.Path(self.tmp.name) / "argv.log"
-        for name in ("tv-screen", "sunshine", "lgtv", "androidtv", "systemctl"):
+        for name in ("tv-screen", "sunshine", "beam", "androidtv", "systemctl"):
             f = stubs / name
             f.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$0 $*\" >> '{log}'\n")
             f.chmod(0o755)

@@ -263,3 +263,14 @@ type Seeker interface {
 	Playing(ctx context.Context) (Playing, error)
 	Seek(ctx context.Context, to time.Duration) error
 }
+
+// Locator is a Driver that says where its TV is, as a connection finds it (beam tv host).
+type Locator interface {
+	Host(ctx context.Context) (string, error)
+}
+
+// Blanker is a Session that turns the TV's panel off while the sound plays on, and back
+// on (beam tv screen off|on).
+type Blanker interface {
+	Screen(ctx context.Context, on bool) error
+}

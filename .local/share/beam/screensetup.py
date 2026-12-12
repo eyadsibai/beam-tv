@@ -509,7 +509,7 @@ def install_hint():
 
 
 def app_ids(out):
-    """The ids in `lgtv apps --json` or `androidtv apps --json` output (stderr may be mixed in)."""
+    """The ids in `beam tv apps --json` or `androidtv apps --json` output (stderr may be mixed in)."""
     for line in reversed(out.splitlines()):
         if line.startswith("["):
             try:
@@ -525,7 +525,7 @@ def check_moonlight(st, tv):
     if kind == "lg":
         install = ("install it from the Homebrew Channel (https://repo.webosbrew.org/apps/com.limelight.webos/), "
                    "or with webOS Dev Manager: beam devmode gui")
-        argv = ["lgtv", "apps", "--json"]
+        argv = ["beam", "tv", "apps", "--json"]
     else:
         install = "install Moonlight Game Streaming from Google Play on the TV"
         if not tvcommon.flag_on(tv.get("adb")):

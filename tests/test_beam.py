@@ -44,6 +44,8 @@ import lggrid  # noqa: E402
 import tvcommon  # noqa: E402
 import ytlounge  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
+# The bash beam runs beam-core tv for an LG TV: here, a stand-in that runs the lgtv stub on PATH
+STUB_CORE = str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core")
 
 
 def load_script(name):
@@ -2526,7 +2528,8 @@ class BeamUseTests(unittest.TestCase):
         self.conf = root / "config" / "beam" / "config"
         self.conf.parent.mkdir(parents=True)
         self.conf.write_text(self.CONFIG)
-        self.env = {**os.environ, "BEAM_NO_CORE": "1", "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
+        self.env = {**os.environ, "BEAM_NO_CORE": "1", "BEAM_CORE_BIN": STUB_CORE,
+                    "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
                     "XDG_STATE_HOME": str(root / "state"), "XDG_DATA_HOME": str(root / "data"),
                     "XDG_CACHE_HOME": str(root / "cache"), "XDG_RUNTIME_DIR": str(root / "run")}
         for var in ("BEAM_TV", "BEAM_SONOS", "BEAM_SPEAKER", "CAST_HOST", "LGTV_HOST"):
@@ -2619,7 +2622,8 @@ class BeamCastTests(unittest.TestCase):
         self.fake = fake
         self.cwd = root / "videos"
         self.cwd.mkdir()
-        self.env = {**os.environ, "BEAM_NO_CORE": "1", "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
+        self.env = {**os.environ, "BEAM_NO_CORE": "1", "BEAM_CORE_BIN": STUB_CORE,
+                    "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
                     "XDG_STATE_HOME": str(root / "state"), "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"}
         for var in ("BEAM_TV", "BEAM_SONOS", "CAST_HOST", "LGTV_HOST"):
             self.env.pop(var, None)
@@ -3745,7 +3749,7 @@ class BeamShellTests(unittest.TestCase):
         self.env = {**os.environ, "HOME": str(self.home), "XDG_CONFIG_HOME": str(self.home / ".config"),
                     "XDG_STATE_HOME": str(self.home / ".local" / "state"),
                     "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}",
-                    "BEAM_NO_CORE": "1"}  # install.sh doesn't build beam-core into the checkout
+                    "BEAM_NO_CORE": "1", "BEAM_CORE_BIN": STUB_CORE}  # install.sh doesn't build beam-core into the checkout
         for var in ("BEAM_TV", "BEAM_SONOS", "BEAM_PYTHON", "BEAM_VIDEO_DIRS", "OMARCHY_PATH"):
             self.env.pop(var, None)
 

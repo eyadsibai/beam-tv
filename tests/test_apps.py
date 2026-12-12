@@ -25,6 +25,8 @@ sys.path.insert(0, str(SHARE))
 
 import tvapps  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
+# The bash beam runs beam-core tv for an LG TV: here, a stand-in that runs the lgtv stub on PATH
+STUB_CORE = str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core")
 
 
 def load_script(name):
@@ -402,6 +404,9 @@ class BeamAppsCommandTests(unittest.TestCase):
             '  status) printf "power:   Active\\napp:     com.webos.app.livetv\\nvolume:  12\\n" ;;\nesac\n')
         (fake / "samsungtv").write_text(f'#!/bin/sh\necho "samsungtv $*" >>"{self.log}"\n'
                                         'echo \'{"listed": false, "apps": []}\'\n')
+        # tvapps.py asks the TV through beam tv apps --json: the beam on PATH, here one that
+        # runs the lgtv stub, as beam-core tv does for an LG TV
+        (fake / "beam").write_text('#!/bin/sh\n[ "$1" = tv ] && shift\nexec lgtv "$@"\n')
         for tool in ("androidtv", "dlna", "tv-screen", "sonos", "cast"):
             (fake / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >>"{self.log}"\nexit 1\n')
         for f in fake.iterdir():
@@ -411,7 +416,8 @@ class BeamAppsCommandTests(unittest.TestCase):
         (conf / "config").write_text(
             'BEAM_TV=living\nBEAM_TV_living="lg 192.0.2.20"\nBEAM_TV_bed="androidtv 192.0.2.30"\n'
             'BEAM_TV_sam="samsung 192.0.2.40"\nBEAM_APPS="Netflix, shahid ,Prime"\n')
-        self.env = {**os.environ, "BEAM_NO_CORE": "1", "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
+        self.env = {**os.environ, "BEAM_NO_CORE": "1", "BEAM_CORE_BIN": STUB_CORE,
+                    "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
                     "XDG_STATE_HOME": str(root / "state"), "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"}
         for var in ("BEAM_TV", "BEAM_SONOS", "BEAM_APPS", "LGTV_HOST"):
             self.env.pop(var, None)

@@ -485,9 +485,9 @@ def devmode_check(name):
     if not (tvcommon.config_dir() / "keys" / f"{name}.lg-devmode-token").is_file():
         return (WARN, title, "no Developer Mode token saved, so Beam can't renew the session automatically; "
                 "when it runs out, the TV removes Moonlight", f"beam -t {name} devmode fetch")
-    if not which("lgtv"):
+    if not which("beam"):
         return OK, title, "token saved", ""
-    rc, out = run(["lgtv", "devmode", "status"], timeout=20, env={"BEAM_TV": name})
+    rc, out = run(["beam", "tv", "devmode", "status"], timeout=20, env={"BEAM_TV": name})
     last = (out.splitlines() or [""])[-1]
     if rc == 0:
         return OK, title, last, ""

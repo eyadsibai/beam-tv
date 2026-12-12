@@ -17,6 +17,8 @@ import unittest.mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MCP = ROOT / ".local" / "share" / "beam" / "mcp.py"
+# The bash beam runs beam-core tv for an LG TV: here, a stand-in that runs the lgtv stub on PATH
+STUB_CORE = str(ROOT / "tests" / "stubs" / "beam-core")
 spec = importlib.util.spec_from_file_location("beammcp", MCP)
 mcp = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mcp)
@@ -145,7 +147,8 @@ class Scratch(unittest.TestCase):
         self.stubs.mkdir()
         for tool in TV_TOOLS:
             self.stub(tool, "#!/bin/sh\nexit 1\n")
-        self.env = {**os.environ, "BEAM_NO_CORE": "1", "HOME": str(self.root), "XDG_CONFIG_HOME": str(self.root / "config"),
+        self.env = {**os.environ, "BEAM_NO_CORE": "1", "BEAM_CORE_BIN": STUB_CORE,
+                    "HOME": str(self.root), "XDG_CONFIG_HOME": str(self.root / "config"),
                     "XDG_STATE_HOME": str(self.root / "state"),
                     "PATH": f"{self.stubs}{os.pathsep}{os.environ['PATH']}"}
         for var in ("BEAM_TV", "BEAM_SONOS", "BEAM_PYTHON", "CAST_HOST", "LGTV_HOST", "SAMSUNGTV_HOST",

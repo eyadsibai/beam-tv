@@ -124,12 +124,13 @@ class SpeakerJourneys:
 
     def handed_back(self, *args):
         """With beam-core beside beam: it was run for `beam <args>`, and (having no speakers)
-        handed it to the bash beam. Without it: beam-core was never run."""
+        handed it to the bash beam. With BEAM_NO_CORE=1 it was never run for the command,
+        only for the TV's part of it (beam-core tv <command>)."""
         runs = self.inst.core_runs()
         if self.impl == "go":
             self.assertIn(" ".join(["beam", *map(str, args)]), runs)
         else:
-            self.assertEqual(runs, [])
+            self.assertEqual([r for r in runs if not r.startswith("tv ")], [])
         if not self.real:
             self.by_sonos_py()
 

@@ -108,8 +108,8 @@ class BeamTestCase(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if not GO or cls.hands_back:
-            lg.python_lgtv()   # the Python lgtv can start here (or skip), with what uv needs fetched
+        if not GO:   # the bash beam runs beam-core for an LG TV's commands: nothing to test without it
+            raise unittest.SkipTest("beam's LG commands are the Go beam's (beam-core): BEAM_IMPL=go")
         if not shutil.which("jq"):
             lg.skip_or_fail("beam needs jq")
         cls.sim = lg.sim()
@@ -190,6 +190,8 @@ class BeamTestCase(unittest.TestCase):
         py = self.beam(*args, env=env, impl="python")
         self.assertEqual((go.returncode, go.stdout, go.stderr), (py.returncode, py.stdout, py.stderr),
                          f"beam {' '.join(map(str, args))}")
+        # the bash beam's LG TV is beam-core's (beam-core tv) too: the Python lgtv never ran
+        self.assertEqual(self.home.lgtv_runs(), [], f"beam {' '.join(map(str, args))} ran the Python lgtv")
         return go
 
 
@@ -862,17 +864,109 @@ class HandedBack(BeamTestCase):
             with self.subTest(args=args):
                 self.same_both_ways(*args)
 
-    def test_a_beam_core_older_than_beam_isnt_run(self):
-        # Built before the Go beam it may not have it: beam does it all itself
-        if not GO:
-            self.skipTest("needs beam-core (BEAM_IMPL=go)")
+    def test_a_beam_core_older_than_beam_is_refused(self):
+        # From an earlier Beam, it may lack what this beam runs: beam says so, and runs nothing
         st = self.home.beam_path.stat()
         self.addCleanup(os.utime, self.home.beam_path, (st.st_atime, st.st_mtime))
         later = os.stat(harness.core()).st_mtime + 60
         os.utime(self.home.beam_path, (later, later))
+        for env in ({}, {"BEAM_NO_CORE": "1"}):
+            with self.subTest(env=env):
+                p = self.beam("vol", env=env)
+                self.assertEqual((p.returncode, p.stdout), (1, b""))
+                self.assertRegex(p.stderr, rb"^beam: .*beam-core is older than .*/beam, so it's from an earlier Beam; "
+                                           rb"rebuild it \(\./install\.sh, which needs Go\) or reinstall Beam\n\Z")
+        self.assertEqual(self.home.lgtv_runs(), [])
+        self.assertEqual(self.sim.state()["volume"], 12)
+
+    def test_no_beam_core_says_so_for_an_lg_tv(self):
+        core = self.home.beam_path.with_name("beam-core")
+        target = os.readlink(core)
+        core.unlink()
+        self.addCleanup(core.symlink_to, target)
         p = self.beam("vol")
-        self.assertEqual((p.returncode, p.stdout, p.stderr), (0, b"volume:  12 \n", b""))
-        self.assertEqual(self.home.lgtv_runs(), ["vol"])
+        self.assertEqual((p.returncode, p.stdout), (1, b""))
+        self.assertIn(b"beam: beam-core isn't beside ", p.stderr)
+        self.assertIn(b"Beam needs it for an LG TV; reinstall Beam (from a checkout: install Go, then run ./install.sh)",
+                      p.stderr)
+        self.assertEqual(self.home.lgtv_runs(), [])
+
+
+class TVCommands(BeamTestCase):
+    """beam tv <command>: the TV's own commands, in the Go beam whatever speaker is linked, and
+    beam-core tv <command>, which the bash beam runs for an LG TV's half of what it does."""
+
+    def speaker(self):
+        self.home.tvs(("living", f"lg {self.sim.host} speaker=den"))
+        with self.home.config.open("a") as f:
+            f.write('BEAM_SPEAKER_den="heos 127.0.0.9"\n')
+
+    def test_status_is_the_tvs_alone(self):
+        self.ok("tv", "status", out=STATUS)
+        self.speaker()
+        self.ok("tv", "status", out=STATUS)
+
+    def test_status_of_a_tv_that_is_off_fails(self):
+        self.sim.set(power="off")
+        self.fails("tv", "status", err=unreachable(self.sim.host))
+
+    def test_volume_is_the_tvs_with_a_speaker_linked(self):
+        self.speaker()
+        self.ok("tv", "vol", "30")
+        self.ok("tv", "volume", out=b"volume:  30 \n")
+        self.ok("tv", "mute")
+        self.assertEqual((self.sim.state()["volume"], self.sim.state()["muted"]), (30, True))
+
+    def test_screen_off_and_on(self):
+        self.ok("tv", "screen", "off")
+        self.assertEqual(self.sim.state()["power"], "Screen Off")
+        self.ok("tv", "screen", "on")
+        self.assertEqual(self.sim.state()["power"], "Active")
+        self.fails("tv", "screen", err=b"lgtv: usage: lgtv screen off|on\n")
+
+    def test_host_and_foreground(self):
+        self.ok("tv", "host", out=f"{self.sim.host}\n".encode())
+        self.ok("tv", "foreground", out=f"{LIVETV}\n".encode())
+
+    def test_apps_as_lgtv_listed_them(self):
+        p = self.beam("tv", "apps", "--json")
+        self.assertEqual((p.returncode, p.stderr), (0, b""))
+        self.assertEqual(p.stdout.count(b"\n"), 1)
+        apps = json.loads(p.stdout)
+        self.assertTrue(apps and all(set(a) == {"id", "name"} for a in apps), apps)
+        table = self.beam("tv", "apps")
+        self.assertEqual(table.stdout.decode().splitlines(), [f"{a['name']:<28} {a['id']}" for a in apps])
+        self.assertEqual(self.home.lgtv_runs(), [])
+
+    def test_help_and_an_unknown_command(self):
+        p = self.beam("tv", "--help")
+        self.assertEqual((p.returncode, p.stderr), (0, b""))
+        self.assertTrue(p.stdout.startswith(b"beam tv "))
+        self.fails("tv", "frob", err=b"lgtv: unknown command 'frob'; see: beam tv --help\n")
+
+    def test_the_bash_beams_tv_half(self):
+        # A linked speaker: beam status stays with the bash beam, which asks beam-core for the TV
+        self.speaker()
+        p = self.beam("status")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertTrue(p.stdout.startswith(STATUS), p.stdout)
+        p = self.beam("status", "--json")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        tv = json.loads(p.stdout)["tv"]
+        self.assertEqual((tv["reachable"], tv["power"], tv["app"], tv["volume"]), (True, "Active", LIVETV, 12))
+        self.assertEqual(self.home.lgtv_runs(), [])
+
+    def test_a_scenes_lines(self):
+        scenes = self.home.config.parent / "scenes"
+        scenes.mkdir(exist_ok=True)
+        (scenes / "evening").write_text("# an evening in\nvol 20\nnotify hello\ntv screen off\n")
+        self.addCleanup((scenes / "evening").unlink)
+        self.ok("evening", out=b"> beam vol 20\n> beam notify hello\n> beam tv screen off\n")
+        s = self.sim.state()
+        self.assertEqual((s["volume"], s["toasts"], s["power"]), (20, ["hello"], "Screen Off"))
+
+    def test_wait_tv(self):
+        self.ok("wait-tv", "5", out=b"waiting for the TV (up to 5s)...\n")
 
     def test_an_option_without_its_value(self):
         for args in (("-t",), ("status", "-t"), ("-s",)):

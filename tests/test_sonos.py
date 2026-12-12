@@ -18,6 +18,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / ".local" / "share" / "beam"))
 import sonos  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
+# The bash beam runs beam-core tv for an LG TV: here, a stand-in that runs the lgtv stub on PATH
+STUB_CORE = str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core")
 
 BEAM = ROOT / ".local" / "bin" / "beam"
 
@@ -183,7 +185,8 @@ class BeamSonosTests(unittest.TestCase):
         (root / "config" / "beam").mkdir(parents=True)
         (root / "config" / "beam" / "config").write_text(
             'BEAM_TV=living\nBEAM_TV_living="lg 192.0.2.20 sonos=arc"\nBEAM_SONOS_arc=127.0.0.1\n')
-        self.env = {**os.environ, "BEAM_NO_CORE": "1", "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
+        self.env = {**os.environ, "BEAM_NO_CORE": "1", "BEAM_CORE_BIN": STUB_CORE,
+                    "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
                     "XDG_STATE_HOME": str(root / "state"), "XDG_RUNTIME_DIR": str(root / "run"),
                     "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}", "BEAM_SONOS_PORT": str(self.fake.port)}
         for var in ("BEAM_TV", "BEAM_SONOS"):

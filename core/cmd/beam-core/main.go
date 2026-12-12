@@ -21,6 +21,7 @@ import (
 var tools = map[string]func(args []string) int{
 	"dlna":     dlna.Main,
 	"beam":     cli.Main,
+	"tv":       cli.TV, // the bash beam's: beam tv <command> for the TV it has worked out
 	"tvcommon": func(args []string) int { return config.Main(args, os.Stdout, os.Stderr) },
 }
 
