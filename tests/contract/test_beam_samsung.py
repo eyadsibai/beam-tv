@@ -17,6 +17,7 @@ tests say so. Messages carrying a library's or the OS's words (`(<why>)`) are pi
 their shape. Nothing here reaches past loopback: Wake-on-LAN is made, not sent
 (BEAM_TEST_NO_WOL=1), or held back by BEAM_NO_DISCOVERY.
 """
+import contextlib
 import json
 import os
 import pty
@@ -313,6 +314,14 @@ class Inputs(BeamTestCase):
 
 
 class Apps(BeamTestCase):
+    @contextlib.contextmanager
+    def within(self, seconds, *args):
+        """A command that runs past `seconds` fails the test, naming it, rather than erroring."""
+        try:
+            yield
+        except subprocess.TimeoutExpired:
+            self.fail(f"beam {' '.join(args)} took over {seconds} s (the old wait for the app list is 10 s)")
+
     def launches(self):
         return [launch["appId"] for launch in self.sim.state()["launches"]]
 
@@ -334,9 +343,12 @@ class Apps(BeamTestCase):
             with self.subTest(changes=changes):
                 self.sim.reset()
                 self.sim.set(**changes)
-                self.ok("app", out=table(KNOWN))
+                # Each well inside the old 10 s wait for the list, so a return to it fails here
+                with self.within(8, "app"):
+                    self.ok("app", out=table(KNOWN), timeout=8)
                 for args in (("apps", "--all"), ("apps", "--all", "--json")):
-                    self.fails(*args, code=2, err=b"beam: the living (samsung) can't list its apps\n")
+                    with self.within(8, *args):
+                        self.fails(*args, code=2, err=b"beam: the living (samsung) can't list its apps\n", timeout=8)
 
     def test_a_known_app_is_asked_for_by_its_ids(self):
         # Beam's IDs for it, each asked for over REST in turn, and the first the TV has

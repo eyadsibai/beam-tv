@@ -467,12 +467,14 @@ class BeamTestCase(unittest.TestCase):
         self.home.runs_log.unlink(missing_ok=True)
         self.home.core_log.unlink(missing_ok=True)
         go = self.beam(*args, env=env, input=input)
+        go_runs = self.home.androidtv_runs()
         self.assertTrue(harness.runs(self.home.core_log), f"{what}: beam-core never ran")
-        self.assertTrue(self.home.androidtv_runs(), f"{what}: beam-core didn't hand it back to androidtv (has it a "
+        self.assertTrue(go_runs, f"{what}: beam-core didn't hand it back to androidtv (has it a "
                                                  "androidtv driver? ANDROIDTV_DRIVER)")
         self.sim.reset()
         self.home.runs_log.unlink(missing_ok=True)
         py = self.beam(*args, env=env, input=input, impl="python")
         self.assertTrue(self.home.androidtv_runs(), f"{what}: the bash beam didn't run androidtv")
         self.assertEqual((go.returncode, go.stdout, go.stderr), (py.returncode, py.stdout, py.stderr), what)
+        self.assertEqual(go_runs, self.home.androidtv_runs(), f"{what}: androidtv's arguments")
         return go
