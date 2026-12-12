@@ -57,32 +57,6 @@ func TestLinkCases(t *testing.T) {
 	}
 }
 
-// lgtv type --stdin: the text as it came, spaces and all (beam web types "dune " then
-// "part two"); a link or search (exact false) is trimmed. The contract tests run the command.
-func TestReadStdinLine(t *testing.T) {
-	cases := []struct {
-		in    string
-		exact bool
-		want  string
-		err   bool
-	}{
-		{"dune \n", true, "dune ", false},
-		{"  part two\r\n", true, "  part two", false},
-		{"no newline", true, "no newline", false},
-		{"  https://youtu.be/x  \n", false, "https://youtu.be/x", false},
-		{"\n", true, "", true},
-		{"", true, "", true},
-		{"   \n", false, "", true},
-		{"\xff\n", true, "", true},
-	}
-	for _, c := range cases {
-		got, err := readStdinLine(strings.NewReader(c.in), c.exact)
-		if got != c.want || (err != nil) != c.err {
-			t.Errorf("readStdinLine(%q, %v) = %q, %v", c.in, c.exact, got, err)
-		}
-	}
-}
-
 func TestAFailedSearchNeverNamesTheSearch(t *testing.T) {
 	got := nameNoSearch("ERROR: no results for CATS  and Dogs at cats%20and%20dogs or cats+and+dogs $1", "cats and dogs")
 	if got != "ERROR: no results for the search at the search or the search $1" {

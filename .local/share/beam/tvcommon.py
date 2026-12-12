@@ -220,7 +220,8 @@ def speaker_address(want):
 # name, since the command wins.
 COMMAND_WORDS = frozenset({
     "-h", "--help", "help", "setup", "discover", "tvs", "speakers", "scenes", "use", "link", "forget", "status",
-    "tv", "on", "off", "apps", "app", "close", "input", "key", "notify", "sonos", "vol", "volume", "mute", "unmute",
+    "tv", "on", "off", "apps", "app", "close", "input", "key", "notify", "open", "type", "gridtype", "shot", "peek",
+    "play", "pause", "stop", "ff", "rew", "pair", "sonos", "vol", "volume", "mute", "unmute",
     "pipe", "remote", "cast", "seek", "videos", "library",
     "gui", "screen", "headless", "devmode", "wait-tv", "firewall", "mpris", "menu", "web", "doctor", "mcp",
     "youtube", "logs", "log"})

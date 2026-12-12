@@ -58,9 +58,6 @@ func loadConf() tvConf {
 	return tvConf{tv.Value("name"), tv.Value("host"), tv.Value("mac")}
 }
 
-// secret is the file of one of the current LG TV's keys (tvcommon.tv_secret("lg", name)).
-func secret(name string) string { return pair.Path("lg", loadConf().name, name) }
-
 // override is LGTV_HOST: an LG TV given by address, for this command.
 func override() string { return os.Getenv("LGTV_HOST") }
 
