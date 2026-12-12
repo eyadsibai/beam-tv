@@ -34,12 +34,16 @@ ways a TV goes wrong:
   "device" (null: answers normally again);
 - "silent": ["ws", "rest"]: the remote control WebSocket takes the connection and never
   says anything; the REST device info never answers;
+- "list_apps": false or "error": a TV that won't list its apps says nothing, or ms.error;
+- "apps": [[appId, name, app_type], ...]: the apps it has (null: the usual five);
+- "noise": true: before its app list, a frame that isn't JSON and an unrelated event;
 - "eden_update": false: no ed.edenTV.update straight after ms.channel.connect. A real TV
   sends one; samsungtvws takes it for the answer to the next request it makes (its app list,
   which then comes back empty), so a test of a listed app list turns it off.
 The state records what a client did: keys (with key_times, seconds since the simulator
 started, for the gap between presses), launches, app_probes (each REST status request for
-an app), clients (the name each connection gave), and prompts.
+an app), app_list_asks (each ed.installedApp.get), clients (the name each connection gave),
+and prompts.
 
 The message shapes follow samsungtvws (github.com/xchwarze/samsung-tv-ws-api), the client
 library samsungtv uses, and the captured responses in its tests. This tests Beam's side
@@ -91,6 +95,9 @@ class SamsungTV:
         self.silent = []                # "ws", "rest": takes the request and never answers
         self.eden_update = True         # ed.edenTV.update right after the connect, as TVs send
         self.key_times, self.app_probes = [], []
+        self.app_list_asks = 0
+        self.noise = False
+        self.apps = APPS                # what it has: (appId, name, app_type)
         self.started = time.monotonic()
         self.list_apps = True           # newer firmware often won't list its apps
         self.sockets = set()
@@ -105,18 +112,23 @@ class SamsungTV:
                 "pairing": self.pairing, "list_apps": self.list_apps, "mac": self.mac, "dlna": self.avt.state(),
                 "issue_token": self.issue_token, "garbled": self.garbled, "silent": self.silent,
                 "eden_update": self.eden_update,
-                "key_times": self.key_times, "app_probes": self.app_probes}
+                "key_times": self.key_times, "app_probes": self.app_probes, "app_list_asks": self.app_list_asks,
+                "noise": self.noise}
 
     async def set(self, changes):
         if changes.get("pairing", "accept") not in ("accept", "deny", "timeout"):
             raise ValueError("pairing is accept, deny or timeout")
+        if changes.get("list_apps", True) not in (True, False, "error"):
+            raise ValueError("list_apps is true, false or error")
         if changes.get("garbled") not in (None, "text", "no_device"):
             raise ValueError("garbled is null, text or no_device")
         silent = changes.get("silent", [])
         if not isinstance(silent, list) or not set(silent) <= {"ws", "rest"}:
             raise ValueError("silent is a list of ws and rest")
+        if "apps" in changes:
+            self.apps = APPS if changes["apps"] is None else [tuple(a) for a in changes["apps"]]
         for k in ("pairing", "volume", "muted", "app", "list_apps", "issue_token", "next_token", "garbled", "silent",
-                  "eden_update"):
+                  "eden_update", "noise"):
             if k in changes:
                 setattr(self, k, changes[k])
         if changes.get("power") == "standby":
@@ -131,7 +143,7 @@ class SamsungTV:
         if changes.get("clear"):
             self.keys, self.launches, self.texts, self.clients = [], [], [], []
             self.key_times, self.app_probes = [], []
-            self.prompts = 0
+            self.prompts = self.app_list_asks = 0
             self.avt.clear()
 
     async def standby(self):
@@ -174,7 +186,7 @@ class SamsungTV:
         app_id = request.match_info["app_id"]
         if request.method == "GET":
             self.app_probes.append(app_id)
-        app = next((a for a in APPS if a[0] == app_id), None)
+        app = next((a for a in self.apps if a[0] == app_id), None)
         if not app:
             return web.json_response({"code": 404, "message": "Not found error.", "status": 404}, status=404)
         if request.method == "POST":
@@ -257,11 +269,17 @@ class SamsungTV:
         if method == "ms.channel.emit":
             event = params.get("event")
             if event == "ed.installedApp.get":
+                self.app_list_asks += 1
+                if self.list_apps == "error":
+                    return await ws.send_json({"event": "ms.error", "data": {"message": "unrecognized method value"}})
                 if not self.list_apps:
                     return None  # many 2020+ TVs don't answer this
+                if self.noise:
+                    await ws.send_str("not json")
+                    await ws.send_json({"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"})
                 return await ws.send_json({"data": {"data": [
                     {"appId": a, "app_type": t, "icon": f"/opt/share/webappservice/apps_icon/FirstScreen/{a}/250x250.png",
-                     "is_lock": 0, "name": n} for a, n, t in APPS]}, "event": "ed.installedApp.get", "from": "host"})
+                     "is_lock": 0, "name": n} for a, n, t in self.apps]}, "event": "ed.installedApp.get", "from": "host"})
             if event == "ed.apps.launch":
                 data = params.get("data") or {}
                 self.launches.append({"appId": data.get("appId"), "action_type": data.get("action_type"),

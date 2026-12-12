@@ -177,7 +177,8 @@ class Sim:
     def reset(self):
         """A TV as just turned on, paired with whoever was, showing TV, all going well."""
         self.set(clear=True, pairing="accept", power="on", volume=15, muted=False, app="", list_apps=True,
-                 issue_token=True, next_token="", garbled=None, silent=[], eden_update=True, refuse=False)
+                 issue_token=True, next_token="", garbled=None, silent=[], eden_update=True, noise=False, apps=None,
+                 refuse=False)
 
     def stop(self):
         if self.proc.poll() is None:

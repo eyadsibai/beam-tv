@@ -3590,7 +3590,7 @@ class SamsungTvTests(unittest.TestCase):
         configured TV is at 192.0.2.4."""
         token = pathlib.Path(d) / "token"
 
-        def connect(token=None):
+        def connect(token=None, at=None):
             return mock.Mock(open=lambda: opened(pathlib.Path(token)))
 
         with mock.patch.object(samsungtv_mod, "TOKEN", token), \

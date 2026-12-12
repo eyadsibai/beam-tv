@@ -37,6 +37,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 import warnings
 from concurrent.futures import ThreadPoolExecutor
@@ -142,15 +143,16 @@ def token_file():
 KEY_GAP = 0.2  # seconds between key presses, which the TV needs to take them all
 
 
-def connect(token=None):
+def connect(token=None, at=None):
     from samsungtvws import SamsungTVWS
     logging.disable(logging.WARNING)
     # samsungtvws's REST calls (app launch) skip certificate checks, as they must: TVs serve
     # self-signed ones. urllib3 would warn on stderr about each.
     warnings.filterwarnings("ignore", message="Unverified HTTPS request")
     CONF_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-    tvcommon.log("samsungtv", "DEBUG", safe=f"connecting to {host()}")
-    return SamsungTVWS(host=host(), port=8002, token_file=str(token or token_file()), name="Beam",
+    at = at or host()
+    tvcommon.log("samsungtv", "DEBUG", safe=f"connecting to {at}")
+    return SamsungTVWS(host=at, port=8002, token_file=str(token or token_file()), name="Beam",
                        timeout=10, key_press_delay=KEY_GAP)
 
 
@@ -199,15 +201,44 @@ def cmd_find(args):
         print(f"{ip:<16} {d.get('name', i.get('name', '?'))}  {d.get('modelName', '')}  power={d.get('PowerState', '?')}")
 
 
+def is_on(info):
+    """Whether the REST info is a Samsung TV's device description, and the TV is on (older
+    TVs leave PowerState out, but they only answer at all while they're on)."""
+    return bool(info and info["_described"] and info["device"].get("PowerState", "on") == "on")
+
+
 def cmd_pair(args):
-    global TOKEN
     if args:
-        tvcommon.adopt_tv("samsung", args[0])
-        TOKEN = tvcommon.tv_secret("samsung", "token")
+        return pair_at(args[0])
     info = device_info(host())
     if not info:
         die(f"{host()} doesn't look like a Samsung TV that's on")
     token = token_file()  # under SAMSUNGTV_HOST at another TV, that TV's own
+    paired = pair_into(token, host())
+    remember(info)
+    print("paired." if paired else "connected (this TV didn't issue a token).")
+
+
+def pair_at(addr):
+    """pair <addr>: pair the TV at that address (not the one BEAM_TV names: beam exports
+    it), and only once it has paired, add it (or find it) in the config and make it the
+    current TV. A failed pairing leaves the config as it was."""
+    if host_overridden():
+        die("SAMSUNGTV_HOST and an address to pair both name a TV; "
+            "unset SAMSUNGTV_HOST, or run samsungtv pair without an address")
+    info = device_info(addr)
+    if not is_on(info):
+        die(f"{addr} doesn't look like a Samsung TV that's on")
+    name = tvcommon.name_for("samsung", addr)
+    paired = pair_into(CONF_DIR / f"{name}.samsung-token", addr)
+    os.environ["BEAM_TV"] = tvcommon.adopt_tv("samsung", addr)   # the TV this run, and remember, work on
+    remember(info)
+    print("paired." if paired else "connected (this TV didn't issue a token).")
+
+
+def pair_into(token, addr):
+    """Pair with the TV at addr, saving its token to `token`; True if it issued one (False:
+    connected without one, and any old token is removed). Ends the command when it fails."""
     # Pair into a new file of this attempt's own (private from the start, and no other
     # pairing run touches it): the old token stays until this pairing succeeds
     token.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -216,7 +247,7 @@ def cmd_pair(args):
     new = pathlib.Path(name)
     try:
         print("Accept the prompt on the TV...")
-        tv = connect(token=new)
+        tv = connect(token=new, at=addr)
         try:
             tv.open()
         except Exception as e:
@@ -230,8 +261,7 @@ def cmd_pair(args):
             token.unlink(missing_ok=True)
     finally:
         new.unlink(missing_ok=True)
-    remember(info)
-    print("paired." if paired else "connected (this TV didn't issue a token).")
+    return paired
 
 
 def remember(info):
@@ -304,17 +334,77 @@ def cmd_input(args):
         die("usage: samsungtv input [N]   (N = HDMI number)")
 
 
+APP_LIST_WAIT = 3.0  # seconds to wait for the TV's app list among its other events
+UNLISTED_FOR = 600   # seconds `app <name>` remembers a TV won't list its apps (many 2020+ models)
+
+
+def installed_apps(tv):
+    """The TV's own list of apps ([{"appId", "name", ...}]), or None when it won't give one:
+    it says ms.error, or nothing within APP_LIST_WAIT. samsungtvws's app_list takes the first
+    message after asking for the answer, but a TV sends others too (ed.edenTV.update right
+    after connecting): those are skipped. A connection that fails raises."""
+    from samsungtvws.remote import ChannelEmitCommand
+    from websocket import WebSocketTimeoutException
+    tv.send_command(ChannelEmitCommand.get_installed_app())
+    end = time.monotonic() + APP_LIST_WAIT
+    while (left := end - time.monotonic()) > 0:
+        tv.connection.settimeout(left)
+        try:
+            frame = tv.connection.recv()
+        except WebSocketTimeoutException:
+            return None
+        try:
+            msg = json.loads(frame)
+        except (ValueError, TypeError):   # not JSON (a binary frame, say): not the answer
+            continue
+        if not isinstance(msg, dict):
+            continue
+        if msg.get("event") == "ms.error":   # this TV doesn't do it
+            return None
+        if msg.get("event") == "ed.installedApp.get":
+            apps = (msg.get("data") or {}).get("data")
+            return [a for a in apps if isinstance(a, dict) and a.get("appId")] if isinstance(apps, list) else None
+    return None
+
+
+def unlisted_file():
+    """Where `app` notes that this TV wouldn't list its apps, so the next `app` doesn't wait
+    for it again: one file per TV, by its address."""
+    addr = re.sub(r"[^A-Za-z0-9.-]", "_", host()).strip(".") or "_"
+    return tvcommon.state_dir() / f"samsung-unlisted-{addr}"
+
+
+def wont_list():
+    """Whether this TV said lately (UNLISTED_FOR) that it won't list its apps. A note from the
+    future (the clock went back since) has expired: it can't say how old it is."""
+    try:
+        age = time.time() - unlisted_file().stat().st_mtime
+    except OSError:
+        return False
+    return 0 <= age < UNLISTED_FOR
+
+
 def app_list():
     """([(id, name)], listed): the TV's own list, or the IDs Beam knows when it won't list them."""
     tv = connect()
+    failed = False
     try:
-        apps = tv.app_list()
+        apps = installed_apps(tv)
     except Exception:
-        apps = None
+        apps, failed = None, True
     finally:
         tv.close()
+    try:   # what `app` remembers: only an answer, not a connection that failed
+        if apps:
+            unlisted_file().unlink(missing_ok=True)
+        elif not failed:
+            unlisted_file().parent.mkdir(parents=True, exist_ok=True)
+            unlisted_file().touch()
+    except OSError:
+        pass
     if apps:
-        return sorted(((a["appId"], a.get("name", "")) for a in apps), key=lambda a: a[1].lower()), True
+        listed = ((a["appId"], a.get("name") or "") for a in apps)
+        return sorted(listed, key=lambda a: a[1].lower()), True
     return [(i, n) for n, ids in KNOWN_APPS.items() for i in ids], False
 
 
@@ -326,48 +416,62 @@ def cmd_apps(args):
         print(f"{name:<28} {aid}")
 
 
-def app_ids(q, apps, listed):
-    """(IDs to try in turn, name) for what `app` was given: an app the TV lists, an app Beam
-    knows (each of its IDs), or else the words as a raw app ID."""
+def list_match(q, apps):
+    """The app the TV lists for `q`: an exact id or name, else the first with it in its name or id."""
     low = q.lower()
     match = ([a for a in apps if a[0].lower() == low or a[1].lower() == low]
              or [a for a in apps if low in a[1].lower() or low in a[0].lower()])
-    if listed and match:
-        return [match[0][0]], match[0][1]
+    return match[0] if match else None
+
+
+def installed(tv, aid):
+    """Whether the TV says it has the app (it answers an app's status with its id and name)."""
+    try:
+        st = tv.rest_app_status(aid)
+    except Exception:
+        return False
+    return isinstance(st, dict) and ("running" in st or "visible" in st or st.get("id") == aid)
+
+
+def resolve_app(tv, q):
+    """(id, name) to launch for what `app` was given. Beam's own IDs first, asked of the TV
+    over REST (quick, and no app list to wait for); the TV's list only when none of them is
+    there or Beam doesn't know the app, unless this TV said lately it won't list its apps;
+    else the first known ID, or the words as a raw app ID (the TV's 404 then says it hasn't it)."""
     known = tvapps.find(q)
     if known and q in known.samsung:   # one of its IDs, asked for by itself: that one
-        return [q], known.label
-    if known and known.samsung:
-        return list(known.samsung), known.label
-    if match:
-        return [match[0][0]], match[0][1]
-    return [q], q
-
-
-def first_installed(tv, ids):
-    """The first of `ids` the TV says it has (it answers an app's status with its id and
-    name); the first one when it confirms none."""
-    for aid in ids if len(ids) > 1 else ():
-        try:
-            st = tv.rest_app_status(aid)
-        except Exception:
-            continue
-        if isinstance(st, dict) and ("running" in st or "visible" in st or st.get("id") == aid):
-            return aid
-    return ids[0]
+        return q, known.label
+    ids = list(known.samsung) if known else []
+    for aid in ids:
+        if installed(tv, aid):
+            return aid, known.label
+    if not wont_list():
+        apps, listed = app_list()
+        match = list_match(q, apps) if listed else None
+        if match:
+            return match
+    if ids:
+        return ids[0], known.label
+    return q, q
 
 
 def cmd_app(args):
     if not args:
         return cmd_apps(args)
-    ids, name = app_ids(" ".join(args), *app_list())
+    q = " ".join(args)
+    known = tvapps.find(q)
+    name = known.label if known else q
     tv = connect()
     try:
-        tv.rest_app_run(first_installed(tv, ids))
+        aid, name = resolve_app(tv, q)
+        answer = tv.rest_app_run(aid)
     except Exception as e:
         die(f"couldn't launch {name}: {e}")
     finally:
         tv.close()
+    # The TV answers an app it hasn't with a 404: {"code": 404, "message": "Not found error.", ...}
+    if isinstance(answer, dict) and 404 in (answer.get("code"), answer.get("status")):
+        die(f"the TV doesn't have {name}")
     print(f"launched {name}")
 
 
