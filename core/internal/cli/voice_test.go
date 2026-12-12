@@ -8,6 +8,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 )
@@ -399,4 +400,40 @@ func TestAppParamsRefusedFirst(t *testing.T) {
 	if code := c.app(context.Background(), []string{"netflix"}); code != 0 || strings.Join(did, ",") != "resolve,launch" {
 		t.Errorf("without: exit %d, did %v", code, did)
 	}
+}
+
+// pacedTV spaces its keys itself (device.KeyPacer), as Samsung's does.
+type pacedTV struct{ samsungTV }
+
+func (pacedTV) PacesKeys() {}
+func (s pacedTV) Key(ctx context.Context, k device.Key) error {
+	*s.did = append(*s.did, string(k))
+	return nil
+}
+
+// beam key adds no wait for a session that paces its own keys (samsungtv waited nothing
+// after the last key); for the others it waits 150 ms after each, as lgtv did.
+func TestKeyWaits(t *testing.T) {
+	var did []string
+	c, _, _ := samsungOn(pacedTV{samsungTV{did: &did}})
+	start := time.Now()
+	if code := c.key(context.Background(), []string{"up"}); code != 0 || time.Since(start) > 100*time.Millisecond {
+		t.Errorf("paced: exit %d, took %v", code, time.Since(start))
+	}
+	c, _, _ = samsungOn(keysTV{did: &did})
+	start = time.Now()
+	if code := c.key(context.Background(), []string{"up"}); code != 0 || time.Since(start) < 150*time.Millisecond {
+		t.Errorf("unpaced: exit %d, took %v", code, time.Since(start))
+	}
+}
+
+// keysTV takes keys and paces nothing.
+type keysTV struct {
+	bareTV
+	did *[]string
+}
+
+func (s keysTV) Key(ctx context.Context, k device.Key) error {
+	*s.did = append(*s.did, string(k))
+	return nil
 }

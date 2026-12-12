@@ -383,11 +383,14 @@ func (c *command) key(ctx context.Context, args []string) int {
 	if len(args) == 0 {
 		return c.usage(c.voice().usage("key"))
 	}
+	_, paced := s.(device.KeyPacer)
 	for _, k := range args {
 		if err := s.Key(ctx, device.Key(k)); err != nil {
 			return c.gone("key", err)
 		}
-		time.Sleep(150 * time.Millisecond)
+		if !paced { // lgtv waited 0.15 s after each key, the last too
+			time.Sleep(150 * time.Millisecond)
+		}
 	}
 	return 0
 }

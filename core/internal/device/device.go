@@ -188,6 +188,10 @@ type AppResolver interface {
 	Resolve(ctx context.Context, words []string) (App, error)
 }
 
+// KeyPacer is a Session that spaces key presses itself (Samsung's keyGap, before each key
+// but the first): beam key adds no wait of its own, so nothing waits after the last key.
+type KeyPacer interface{ PacesKeys() }
+
 // NoLaunchParams is a TV that can't open an app with parameters (Samsung): beam app
 // --params says so before it looks the app up, so nothing reaches the TV.
 type NoLaunchParams interface{ NoLaunchParams() }

@@ -307,6 +307,9 @@ func pyType(v any) string {
 	return "object"
 }
 
+// PacesKeys: press spaces keys itself (device.KeyPacer).
+func (s *session) PacesKeys() {}
+
 // press sends one key, at least keyGap after the one before.
 func (s *session) press(ctx context.Context, code string) error {
 	c, err := s.open(ctx)
