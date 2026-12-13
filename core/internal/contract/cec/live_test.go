@@ -97,6 +97,50 @@ func TestInterrupted_VolNMidSteps(t *testing.T) {
 	h.wantSent("gas", "self", "volup")
 }
 
+// A cec-client that ends (no adapter, say) while beam writes to it: the write raises a SIGPIPE,
+// as one to a stdout nobody reads does, but only that one is for beam.
+
+func TestClientGone_ItEndsBeforeItReadsItsCommand(t *testing.T) {
+	// Single commands (cec-client -s). It may be gone before the command is written or after,
+	// so a few times each
+	h := newTV(t, "auto")
+	h.Stub("cec-client", "exec <&-\necho 'ERROR:   unable to open the device on port auto'\nexit 1")
+	for range 8 {
+		for _, args := range [][]string{{"on"}, {"off"}, {"tv", "on"}} {
+			h.Beam(args...).Want(1, "", noAdapter)
+		}
+	}
+}
+
+func TestClientGone_AHeldOneEndsOnceItsOpen(t *testing.T) {
+	// It has closed its stdin before beam writes the first command: every time
+	h := newTV(t, "auto")
+	h.Stub("cec-client", "exec <&-\necho 'waiting for input'\nsleep 0.3\necho 'ERROR:   the adapter went away'\nexit 1")
+	for _, args := range [][]string{{"vol"}, {"vol", "up"}, {"mute"}, {"key", "up"}} {
+		h.Beam(args...).Want(1, "", "cectv: cec-client stopped (ERROR:   the adapter went away)\n")
+	}
+}
+
+func TestClientGone_NobodyReadsStdout(t *testing.T) {
+	// As in beam status | head -1: 128 + SIGPIPE, nothing said, and cec-client stopped as
+	// Ctrl-C stops it (not left for the kernel to). The bash beam's status has more to say
+	// after the TV's part, so it goes on, and ends as usual
+	h := newTV(t, "auto")
+	for _, args := range [][]string{{"status"}, {"vol"}, {"adapters"}} {
+		h.forget()
+		p := h.With(audio20).Unread(args...)
+		p.CloseInput()
+		code := 141
+		if args[0] == "status" && !contract.InGo() {
+			code = 0
+		}
+		p.Wait().Want(code, "", "")
+		if args[0] != "adapters" { // (cec-client -l ends by itself)
+			h.wantStopped(1)
+		}
+	}
+}
+
 const remoteHelp = "remote: arrows move · Enter OK · Backspace back · h home · u menu · i info · s source\r\n" +
 	"        + / - volume · m mute · space play/pause · q quit\r\n"
 

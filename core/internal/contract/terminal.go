@@ -54,7 +54,7 @@ func (h *Home) terminal(reads bool, args []string) *Terminal {
 	} else {
 		close(tm.read)
 	}
-	tm.Process = h.start("beam "+strings.Join(args, " "), append([]string{h.Path("install/bin/beam")}, args...), tty)
+	tm.Process = h.start("beam "+strings.Join(args, " "), append([]string{h.Path("install/bin/beam")}, args...), files{tty, tty, tty})
 	return tm
 }
 

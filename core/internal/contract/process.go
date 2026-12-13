@@ -34,20 +34,34 @@ type Process struct {
 // Start starts beam with these arguments. Its stdin stays open: Write to it, or CloseInput.
 func (h *Home) Start(args ...string) *Process {
 	h.t.Helper()
-	return h.start("beam "+strings.Join(args, " "), append([]string{h.Path("install/bin/beam")}, args...), nil)
+	return h.start("beam "+strings.Join(args, " "), append([]string{h.Path("install/bin/beam")}, args...), files{})
 }
 
 // Script starts a bash script that may run beam by name, as one of the user's would: a
 // loop, say, which a Ctrl-C must end.
 func (h *Home) Script(script string) *Process {
 	h.t.Helper()
-	return h.start("the script", []string{h.Path("bin/bash"), "-c", script}, nil)
+	return h.start("the script", []string{h.Path("bin/bash"), "-c", script}, files{})
 }
 
-// start runs argv in the home, on the terminal tty if there is one.
-func (h *Home) start(what string, argv []string, tty *os.File) *Process {
+// Unread is Start, but nobody reads what beam writes to stdout, as once `| head -1` has its
+// line.
+func (h *Home) Unread(args ...string) *Process {
 	h.t.Helper()
-	p, err := h.startIfSealed(what, argv, tty)
+	r, w, err := os.Pipe()
+	h.must(err)
+	defer w.Close()
+	h.must(r.Close())
+	return h.start("beam "+strings.Join(args, " ")+", unread", append([]string{h.Path("install/bin/beam")}, args...), files{out: w})
+}
+
+// files are what a program is started on, where it isn't a pipe the test has the other end of.
+type files struct{ in, out, err *os.File }
+
+// start runs argv in the home.
+func (h *Home) start(what string, argv []string, on files) *Process {
+	h.t.Helper()
+	p, err := h.startIfSealed(what, argv, on)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -55,7 +69,7 @@ func (h *Home) start(what string, argv []string, tty *os.File) *Process {
 	return p
 }
 
-func (h *Home) startIfSealed(what string, argv []string, tty *os.File) (*Process, error) {
+func (h *Home) startIfSealed(what string, argv []string, on files) (*Process, error) {
 	if err := sealed(h.Dir, argv[1:], h.env); err != nil {
 		return nil, fmt.Errorf("%s wasn't run, as it isn't sealed: %w", what, err)
 	}
@@ -69,14 +83,20 @@ func (h *Home) startIfSealed(what string, argv []string, tty *os.File) (*Process
 	// and a test couldn't look at the terminal's settings any more
 	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	p.cmd.WaitDelay = 10 * time.Second // for what it started and left holding its output
-	if tty != nil {
-		p.cmd.Stdin, p.cmd.Stdout, p.cmd.Stderr = tty, tty, tty
+	p.cmd.Stdout, p.cmd.Stderr = &p.out, &p.err
+	if on.out != nil {
+		p.cmd.Stdout = on.out
+	}
+	if on.err != nil {
+		p.cmd.Stderr = on.err
+	}
+	if on.in != nil {
+		p.cmd.Stdin = on.in
 	} else {
 		var err error
 		if p.stdin, err = p.cmd.StdinPipe(); err != nil {
 			return nil, err
 		}
-		p.cmd.Stdout, p.cmd.Stderr = &p.out, &p.err
 	}
 	if err := p.cmd.Start(); err != nil {
 		return nil, err
