@@ -415,7 +415,7 @@ class Hostile(SetupTestCase):
         asks = "(one word, like living_room) [chromecast] "
         p = self.setup(devices=[CHROMECAST, twin], answers=[
             ["Which TV?", "a"], [f"name for Den TV (192.0.2.14)? {asks}", "den"],
-            ["name for Den TV (192.0.2.15)? ", "Den"], ["den is the TV you've just set up; give this one another name\n", "den2"]])
+            ["name for Den TV (192.0.2.15)? ", "Den"], ["den is the TV you've just set up; give this one another name", "den2"]])
         self.assertEqual((p.returncode, self.conf()), (0, "BEAM_TV_den='chromecast 192.0.2.14'\nBEAM_TV=den\n"
                                                           "BEAM_TV_den2='chromecast 192.0.2.15'\n"), p.stdout)
 
