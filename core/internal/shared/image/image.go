@@ -11,11 +11,11 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
-	"net"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
 )
 
@@ -141,7 +141,7 @@ func Fetch(uri string, limit int) ([]byte, error) {
 	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{
 		Proxy:           http.ProxyFromEnvironment,
 		TLSClientConfig: ws.TLSConfig(""),
-		DialContext:     (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+		DialContext:     netdial.Dialer{Timeout: 5 * time.Second}.DialContext,
 	}}
 	defer client.CloseIdleConnections() // its own transport: no connection outlives the call (peek fetches each frame)
 	resp, err := client.Get(uri)

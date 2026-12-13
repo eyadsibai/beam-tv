@@ -95,6 +95,22 @@ class DoctorTests(unittest.TestCase):
         self.assertIn("beam tv <command>", c["detail"])
         self.assertIn("systemctl --user daemon-reload", c["fix"])
 
+    def test_a_user_unit_that_still_runs_samsungtv(self):
+        self.write()
+        units = self.conf.parent / "systemd" / "user"
+        units.mkdir(parents=True)
+        (units / "bed.service").write_text("[Service]\nExecStart=sh -c 'sleep 1; samsungtv off'\n")
+        (units / "both.service").write_text("[Service]\nExecStart=samsungtv off\nExecStop=lgtv off\n")
+        (units / "fine.service").write_text("[Service]\nExecStart=beam -t samsungtv tv off\n")
+        flagged = {t for g, t in self.checks() if t.endswith((" runs samsungtv", " runs lgtv"))}
+        self.assertEqual(flagged, {"bed.service runs samsungtv", "both.service runs samsungtv"})
+        c = self.checks()[("tools", "bed.service runs samsungtv")]
+        self.assertEqual((c["status"], c["detail"]), (doctor.WARN, "samsungtv is gone: a Samsung TV's commands are beam tv <command>"))
+        self.assertIn("systemctl --user daemon-reload", c["fix"])
+        for tool, advice in doctor.REMOVED_TOOLS.items():
+            self.assertEqual(doctor.unit_runs(f"[Service]\nExecStart=/usr/bin/{tool} off\n"), tool)
+            self.assertIn("beam tv <command>", advice)
+
     def test_lgtv_as_a_units_command_not_its_argument(self):
         for line, runs in (
                 ("ExecStart=lgtv off", True),
@@ -159,7 +175,7 @@ class DoctorTests(unittest.TestCase):
                 ("# ExecStart=lgtv off", False),
                 ("Description=lgtv off", False)):
             with self.subTest(line=line):
-                self.assertIs(doctor.unit_runs_lgtv(f"[Service]\n{line}\n"), runs)
+                self.assertEqual(doctor.unit_runs(f"[Service]\n{line}\n"), "lgtv" if runs else None)
 
     def test_recent_errors_from_both_log_files(self):
         path = tvcommon.log_path()
@@ -551,7 +567,9 @@ class DoctorTests(unittest.TestCase):
         c = self.checks()[("tools", "beam-core")]
         self.assertEqual(c["status"], doctor.FAIL)   # an LG TV is set up: its commands need it
         self.assertIn("not installed: /b/beam-core", c["detail"])
-        self.write('BEAM_TV_tv="samsung 192.0.2.10"\n')
+        self.write('BEAM_TV_tv="samsung 192.0.2.10"\n')   # a Samsung TV's do too
+        self.assertEqual(self.status("tools", "beam-core"), doctor.FAIL)
+        self.write('BEAM_TV_tv="androidtv 192.0.2.10"\n')
         self.assertEqual(self.status("tools", "beam-core"), doctor.WARN)
 
     def test_core_state_asks_the_real_one(self):

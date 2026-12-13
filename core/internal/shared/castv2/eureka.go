@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 // The ports the device serves its eureka_info page on, HTTPS first, and how long each
@@ -89,11 +91,10 @@ func eurekaGet(ctx context.Context, addr, hostHeader string, secure bool) (map[s
 	var conn net.Conn
 	var err error
 	if secure {
-		d := tls.Dialer{Config: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}} // the device's own certificate, as Dial
-		conn, err = d.DialContext(ctx, "tcp", addr)
+		// the device's own certificate, as Dial
+		conn, err = netdial.DialTLS(ctx, "tcp", addr, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12})
 	} else {
-		var d net.Dialer
-		conn, err = d.DialContext(ctx, "tcp", addr)
+		conn, err = netdial.Dialer{}.DialContext(ctx, "tcp", addr)
 	}
 	if err != nil {
 		return nil, err

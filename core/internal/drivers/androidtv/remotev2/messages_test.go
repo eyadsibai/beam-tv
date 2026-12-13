@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -260,6 +261,38 @@ func TestTheFeaturesAreBothSides(t *testing.T) {
 	act, _, _ := m.Message(rmSetActive)
 	if act.Int32(1) != FeatureKey {
 		t.Fatalf("set_active %d", act.Int32(1))
+	}
+}
+
+// A TV that can't take keys, or links, is reported once, in the library's words; one that
+// can is not.
+func TestAMissingFeatureIsReported(t *testing.T) {
+	both := FeatureKey | FeatureAppLink
+	for has, want := range map[int][]string{both: nil, FeatureAppLink: {noKeys}, FeatureKey: {noAppLinks}, 0: {noKeys, noAppLinks}} {
+		events := make(chan Event, 4)
+		_, v := pipeRemote(t, func(e Event) { events <- e })
+		v.say(remote(rmConfigure, pbwire.AppendInt3(nil, 1, int64(has))))
+		v.hear()
+		v.say(golden(t, "tv-start-on")) // its event comes after the configure's, if there was one
+		var got []Event
+		for {
+			select {
+			case e := <-events:
+				if e.Kind != EventPower {
+					got = append(got, e)
+					continue
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("no event for remote_start")
+			}
+			break
+		}
+		if want == nil && len(got) == 0 {
+			continue
+		}
+		if want == nil || len(got) != 1 || got[0].Kind != EventUnsupported || !slices.Equal(got[0].Unsupported, want) {
+			t.Errorf("features %b: %+v, want %q", has, got, want)
+		}
 	}
 }
 

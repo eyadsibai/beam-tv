@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 // HTTPError is urllib's HTTPError: an answer that isn't 2xx.
@@ -62,7 +63,7 @@ func (c deadlineConn) Write(b []byte) (int, error) {
 // takes the proxy from the environment, as urllib does, and follows the redirects urllib
 // does, except that nothing a request carries goes to another origin (redirect).
 func Client(timeout time.Duration) *http.Client {
-	dialer := &net.Dialer{Timeout: timeout}
+	dialer := netdial.Dialer{Timeout: timeout}
 	return &http.Client{CheckRedirect: redirect, Transport: &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {

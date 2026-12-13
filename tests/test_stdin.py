@@ -52,7 +52,8 @@ sys.path.insert(0, str(SHARE_DIR))
 import library  # noqa: E402
 import tvcommon  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
-# The bash beam runs beam-core tv for an LG TV: here, a stand-in that runs the lgtv stub on PATH
+# The bash beam runs beam-core tv for an LG or Samsung TV: here, a stand-in that runs the
+# lgtv or samsungtv stub on PATH
 STUB_CORE = str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core")
 
 
@@ -64,7 +65,6 @@ def load_script(name):
 
 
 cast_mod = load_script("cast")
-samsungtv_mod = load_script("samsungtv")
 androidtv_mod = load_script("androidtv")
 
 SECRET = "s3cret-t0ken"
@@ -288,13 +288,6 @@ class YouTubePlayTests(unittest.TestCase):
             asyncio.run(androidtv_mod.cmd_type(["--stdin"]))
         self.assertEqual(sent, [" part two "])
 
-    def test_samsung(self):
-        for args, stdin in ((["--stdin"], LINK + "\n"), ([LINK], "")):
-            with self.subTest(args=args), mock.patch.object(sys, "stdin", fake_stdin(stdin)), \
-                    mock.patch.object(samsungtv_mod, "run_app") as run_app:
-                samsungtv_mod.cmd_youtube(args)
-            run_app.assert_called_once_with(samsungtv_mod.YOUTUBE, "DEEP_LINK", "v=dQw4w9WgXcQ")
-
     def test_android(self):
         launched = []
 
@@ -344,7 +337,7 @@ class YouTubePlayTests(unittest.TestCase):
     def test_a_link_without_a_video_isnt_quoted_back(self):
         with mock.patch.object(sys, "stdin", fake_stdin(f"https://example.com/?t={SECRET}\n")), \
                 self.assertRaises(SystemExit) as e:
-            samsungtv_mod.cmd_youtube(["--stdin"])
+            asyncio.run(androidtv_mod.cmd_youtube(["--stdin"]))
         self.assertNotIn(SECRET, str(e.exception.code))
 
 
