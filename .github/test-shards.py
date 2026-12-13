@@ -31,8 +31,8 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# Seconds per module in main run 49053882370, by suite (test_beam_discover, _logs and _settings: run 49110723421,
-# with the tests added since)
+# Seconds per module, by suite. Linux's are main run 49053882370's (test_beam_discover, _logs and _settings: run
+# 49110723421's, with the tests added since)
 UNIT_LINUX = {
     "contract.test_beam_androidtv": 269, "contract.test_beam_cec": 96, "contract.test_beam_chromecast": 89,
     "contract.test_beam_discover": 66, "contract.test_beam_logs": 3, "contract.test_beam_settings": 19,
@@ -48,20 +48,24 @@ UNIT_LINUX = {
     "test_tv_emulator": 7, "test_web": 8,
     "contract.test_screen": 120, "contract.test_screen_tv": 20,
 }
+# macOS's are medians of the runs 49118506740, 49118571661, 49119684366 and 49122516858
+# (test_cast_pipe against beam-core: 49119684366 only, the one that ran it)
 UNIT_MACOS = {
     "contract.test_beam_logs": 8, "contract.test_beam_settings": 42,
-    "contract.test_beam_speakers": 75, "contract.test_config": 39, "contract.test_dlna": 239,
-    "contract.test_web_send": 39, "test_androidtv_adb": 29, "test_apps": 6, "test_beam": 79, "test_broadcast": 77,
-    "test_cast_service": 13, "test_chromecast": 18, "test_completions": 65,
-    "test_emulator_script": 29, "test_heos_sim": 35, "test_library": 8, "test_links": 17, "test_log": 182,
-    "test_mcp": 24, "test_no_discovery": 5, "test_screensetup": 13, "test_sleep": 38, "test_sonos": 13,
-    "test_speaker": 50, "test_stdin": 22, "test_web": 43,
+    "contract.test_beam_samsung": 3, "contract.test_beam_speakers": 73, "contract.test_config": 28,
+    "contract.test_dlna": 189, "contract.test_lg_screen": 18, "contract.test_names": 38,
+    "contract.test_screen": 36, "contract.test_screen_tv": 2, "contract.test_web_send": 2,
+    "test_androidtv_adb": 18, "test_apps": 4, "test_beam": 78, "test_broadcast": 80, "test_cast_service": 6,
+    "test_chromecast": 9, "test_ci_plan": 8, "test_completions": 43, "test_emulator_script": 30,
+    "test_library": 7, "test_links": 14, "test_log": 407, "test_mcp": 16, "test_roku_sim": 3,
+    "test_screensetup": 12, "test_sleep": 28, "test_sonos": 9, "test_speaker": 41, "test_stdin": 23,
+    "test_web": 44,
 }
 CONTRACT_GO_MACOS = {
-    "test_beam_settings": 4,
-    "test_beam_androidtv": 48, "test_beam_chromecast": 66, "test_beam_lg": 99, "test_beam_lg_apps": 66,
-    "test_beam_lg_pipe": 23, "test_beam_lg_screen": 33, "test_beam_lg_youtube": 59, "test_beam_samsung": 195,
-    "test_beam_speakers": 120, "test_dlna": 69,
+    "test_beam_androidtv": 530, "test_beam_cec": 17, "test_beam_chromecast": 98, "test_beam_lg": 111,
+    "test_beam_lg_apps": 49, "test_beam_lg_pipe": 22, "test_beam_lg_screen": 37, "test_beam_lg_youtube": 128,
+    "test_beam_samsung": 244, "test_beam_settings": 4, "test_beam_speakers": 43, "test_cast_pipe": 80, "test_dlna": 35, "test_lg": 72,
+    "test_lg_local": 2, "test_lg_screen": 12, "test_names": 187,
 }
 CONTRACT_PYTHON = {m.removeprefix("contract."): s for m, s in UNIT_LINUX.items() if m.startswith("contract.")}
 
@@ -70,7 +74,7 @@ CONTRACT_PYTHON = {m.removeprefix("contract."): s for m, s in UNIT_LINUX.items()
 SUITES = {
     "unit-linux": ("tests", 4, UNIT_LINUX),
     "unit-macos": ("tests", 3, UNIT_MACOS),
-    "contract-go-macos": ("tests/contract", 2, CONTRACT_GO_MACOS),
+    "contract-go-macos": ("tests/contract", 3, CONTRACT_GO_MACOS),
     "contract-twice": ("tests/contract", 2, CONTRACT_PYTHON),
 }
 UNLISTED = 1  # seconds, for a module not in the table
