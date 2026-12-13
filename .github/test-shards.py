@@ -19,7 +19,8 @@ by updating the tables from a main run's log.
 check builds every shard of every suite the way run does (numbered both I/N and job:J/T), and fails if their tests together
 aren't exactly one discover's (a test in no shard, or in two), if a shard is empty, or if
 ci.yml (read as YAML, shell comments left out) doesn't run each suite with its matrix's job
-index and total, or runs one under an if or continue-on-error.
+index and total, or runs one under a continue-on-error, or under an if other than the plan job's
+(PLANNED: skipped only when .github/ci-plan.sh says so).
 """
 
 import collections
@@ -150,6 +151,10 @@ def shard_suite(name, arg):
 
 
 MATRIX_ARG = "job:${{ strategy.job-index }}/${{ strategy.job-total }}"
+# The only if a suite's job may have: the plan job's word that it isn't needed
+IF_CODE = "${{ !cancelled() && needs.plan.outputs.code != 'false' }}"
+IF_MAC = "${{ !cancelled() && needs.plan.outputs.mac != 'false' }}"
+PLANNED = {"unit-linux": IF_CODE, "contract-twice": IF_CODE, "unit-macos": IF_MAC, "contract-go-macos": IF_MAC}
 
 
 def workflow_runs():
@@ -167,10 +172,10 @@ def workflow_runs():
             for line in str(step.get("run", "")).splitlines():
                 line = re.sub(r"(^|\s)#.*", "", line)  # a shell comment
                 for name, arg in re.findall(r"test-shards\.py run (\S+) (" + re.escape(MATRIX_ARG) + r"|\S+)", line):
-                    # Any if, even `if: false`; a continue-on-error that isn't plainly false
+                    # Any if but the plan's, even `if: false`; a continue-on-error that isn't plainly false
                     escapes = [what for what, there in (
                         ("the job's continue-on-error", job.get("continue-on-error", False) is not False),
-                        ("the job's if", "if" in job),
+                        ("the job's if", "if" in job and not (job["if"] == PLANNED.get(name) and job.get("needs") == "plan")),
                         ("the step's continue-on-error", step.get("continue-on-error", False) is not False),
                         ("the step's if", "if" in step)) if there]
                     found.append((job_id, name, arg, escapes))
