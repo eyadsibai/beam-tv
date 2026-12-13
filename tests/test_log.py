@@ -800,7 +800,10 @@ class SpeakerTextStaysOutGo(SpeakerTextStaysOut):
     @classmethod
     def setUpClass(cls):
         import harness   # tests/contract: builds beam-core (or takes $BEAM_CORE) only when it's needed
-        core = harness.core()
+        try:
+            core = harness.core()
+        except unittest.SkipTest as e:   # no Go; under BEAM_CONTRACT_STRICT that's a failure
+            lg_harness.skip_or_fail(str(e))
         cls.install = pathlib.Path(tempfile.mkdtemp(prefix="beam-go-log-"))
         try:
             share = cls.install / "share" / "beam"
@@ -811,7 +814,6 @@ class SpeakerTextStaysOutGo(SpeakerTextStaysOut):
             (cls.install / "bin").mkdir()
             cls.beam_path = cls.install / "bin" / "beam"
             shutil.copy(BIN / "beam", cls.beam_path)
-            os.utime(cls.beam_path, (0, 0))   # beam doesn't run a beam-core older than itself
             (cls.install / "bin" / "beam-core").symlink_to(core)
             super().setUpClass()
         except BaseException:
@@ -824,7 +826,7 @@ class SpeakerTextStaysOutGo(SpeakerTextStaysOut):
         shutil.rmtree(cls.install, ignore_errors=True)
 
     def beam(self, *args, input=None, **env):
-        env = {k: v for k, v in {**self.env, **env}.items() if k != "BEAM_NO_CORE"}
+        env = {k: v for k, v in {**self.env, **env}.items() if k not in ("BEAM_NO_CORE", "BEAM_CORE_BIN")}
         return subprocess.run([str(self.beam_path), *args], capture_output=True, text=True, timeout=120,
                               env=env, input=input, check=False)
 

@@ -26,7 +26,6 @@ where it stays on this machine.
 """
 import atexit
 import json
-import os
 import pathlib
 import random
 import re
@@ -271,7 +270,6 @@ class BeamHome(harness.Home):
         if GO:
             self.core_path = install / "bin" / "beam-core"
             harness.core_shim(self.core_path, self.core_log)
-            os.utime(self.beam_path, (0, 0))   # beam doesn't run a beam-core older than itself
         for tool in ("uv", "python3", *TOOLS):
             found = sys.executable if tool == "python3" else shutil.which(tool)
             if found and not (self.bin / tool).exists():
