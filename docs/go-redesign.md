@@ -247,7 +247,7 @@ Two hosts are a stream's own: the one in its media address (what yt-dlp found, o
 - Never downwards: such a header doesn't go to the media's host over HTTP when the media address is HTTPS, nor to the page's host over HTTP when the page is. A page on HTTPS whose media address is HTTP is another matter: yt-dlp gave the headers for that address, so they go to it, as they do with `cast`. A redirect from HTTPS down to HTTP never takes them along, whatever the first address was.
 - A link with a name and password in it (`https://me:secret@nas/film.mkv`) plays: they go to that server, as an `Authorization` header, for the addresses that have them, and to no other. `cast` took them for a part of the server's name and failed.
 - Once a redirect has led to a server that such a header doesn't go to, it stays away for the rest of that chain, even if the chain comes back.
-- The `Referer` yt-dlp gave goes as it is. One of Beam's own to another site would be the origin only, as a browser's is.
+- The `Referer` and `Origin` yt-dlp gave go as they are, but without a name and password (`https://me:secret@nas/page`), which `cast` sent to every server. One of Beam's own to another site would be the origin only, as a browser's is.
 - A redirect's address is followed as it is, with its query: it's the server's choice. Only to `http://` and `https://`.
 - An address in a playlist that isn't on one of the stream's own hosts is asked for without a library's token in its query: `apikey`, `api_key`, `x-plex-token`, `x-emby-token` and `x-mediabrowser-token`, in any case. That holds for any link, as with `cast`.
 - A header or an address with a line break in it is refused.
@@ -272,7 +272,7 @@ C3's cases: the same host, the page's host, a third host, a redirect from each t
 - The server listens only at the addresses above, and stops listening with the last TV there, or the last link being read. `cast` listened on every address for as long as its service ran. A port that's taken is said at once: `can't listen on 192.0.2.5 port 8765 (Address already in use); is something else casting?`
 - The relay answers only a request that names it by its own address (`Host: 127.0.0.1:<port>`), so a web page that points a name of its own at this computer gets a 403.
 - It never listens on every address, whatever it's given: without one address that faces the TV, the cast fails with `can't tell which of this computer's addresses the TV can reach`.
-- A stranger is told 403 as it connects, before it has asked. A request's headers have to come within 10 seconds, and be under 16 KB or so.
+- A stranger is told 403 as it connects, before it has asked; with `CAST_DEBUG=1` the log names its address. A request's headers have to come within 10 seconds, and be under 16 KB or so.
 - A conversion ends when its TV's door closes. When the TV has shut its side of the connection, it also ends once ffmpeg has had nothing to send for 30 seconds: the TV has probably hung up. `cast` noticed only when it next sent something, so an ffmpeg that waited for a silent server was left running.
 - A playlist with too many addresses (over 20,000, or 16 MiB of them, as with `cast`) is refused as soon as that shows, and so is one with over 80,000 entries. `cast` counted at the end, when a small playlist could already have taken gigabytes.
 - ffmpeg's last line is in the log without any address in it: the relay's has its key.

@@ -66,7 +66,7 @@ type doorClosed struct{}
 // guarded turns strangers away as they connect, before they've sent a word to keep.
 type guarded struct {
 	net.Listener
-	admits func(ip string) bool
+	s *Server
 }
 
 func (g guarded) Accept() (net.Conn, error) {
@@ -76,8 +76,11 @@ func (g guarded) Accept() (net.Conn, error) {
 			return nil, err
 		}
 		ip, _, _ := net.SplitHostPort(c.RemoteAddr().String())
-		if g.admits(plainIP(ip)) {
+		if ip = plainIP(ip); g.s.admits(ip) {
 			return c, nil
+		}
+		if g.s.Debug { // a TV that asks from another address than the one it was given shows here
+			g.s.log("", "refused "+ip+", which isn't a TV being cast to")
 		}
 		go func() {
 			defer c.Close()
@@ -116,7 +119,8 @@ func (s *Server) log(level, line string) {
 // lets go of both; the last one closes the door, and with it what's still being sent there.
 func (s *Server) Open(facing string, tv []string) (base string, done func(), err error) {
 	ip, err := netip.ParseAddr(facing)
-	if ip = ip.Unmap(); err != nil || ip.IsUnspecified() || ip.IsMulticast() || ip == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
+	// Without its zone: "::%lo" is every address too, and IsUnspecified says it isn't
+	if ip = ip.WithZone("").Unmap(); err != nil || ip.IsUnspecified() || ip.IsMulticast() || ip == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
 		return "", nil, errors.New("can't tell which of this computer's addresses the TV can reach")
 	}
 	s.mu.Lock()
@@ -164,7 +168,7 @@ func (s *Server) open(address string) (close func(), err error) {
 			s.doors = map[string]*door{}
 		}
 		s.doors[address] = d
-		go d.server.Serve(guarded{l, s.admits})
+		go d.server.Serve(guarded{l, s})
 	}
 	d.users++
 	return func() {
