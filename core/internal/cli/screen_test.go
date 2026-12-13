@@ -334,7 +334,7 @@ time.sleep(600)
 	c := &command{beam: &beam{stdout: io.Discard, stderr: io.Discard}, drv: fakeDriver{s: tv}}
 	done := make(chan struct{})
 	go func() {
-		c.peekIn(ctx, tv, mpv, 0) // a frame as fast as it goes: the socket fills in moments
+		c.peekIn(ctx, peeker{tv, "LG TV", "jpg", image.LooksBlack, func(error) bool { return true }}, mpv, 0) // a frame as fast as it goes: the socket fills in moments
 		close(done)
 	}()
 	time.Sleep(time.Second)
