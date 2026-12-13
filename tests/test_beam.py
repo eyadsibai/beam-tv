@@ -2826,6 +2826,8 @@ echo "{name} $*"
                            (den + 'BEAM_TV_desk="cec auto"\n', (vol, other, alone)),
                            (den + "  export BEAM_TV_desk='HDMI'", (vol, other, alone)),
                            (den + "BEAM_TV_desk=hdmicec\n", (vol, other, alone)),
+                           *((den + f'BEAM_TV_desk="{kind} 127.250.250.251"\n', (vol, other, alone))
+                             for kind in ("androidtv", "android", "GoogleTV")),
                            (den + 'BEAM_TV_desk="lg 127.250.250.251"\n', (vol, other)),
                            (den + 'BEAM_TV_desk="chromecast 127.250.250.251"\n', (vol,))):
             conf.write_text(config)

@@ -47,9 +47,9 @@ var (
 	settleGap     = 300 * time.Millisecond
 )
 
-// adbMaxOutput is the most of a command's output Beam keeps: a 4K screenshot as PNG is
-// under 30 MB, dumpsys a few hundred KB.
-const adbMaxOutput = 64 << 20
+// adbMaxOutput is the most a command may print: a 4K screenshot as PNG is under 30 MB,
+// dumpsys a few hundred KB.
+var adbMaxOutput = 64 << 20
 
 const installHint = "adb isn't installed. " + adbComesWith
 const adbComesWith = "It comes with Android's platform-tools: sudo pacman -S android-tools " +
@@ -91,11 +91,17 @@ func adbBinary() string {
 	return p
 }
 
-// capped keeps the first adbMaxOutput bytes written to it and drops the rest.
-type capped struct{ bytes.Buffer }
+// capped keeps the first adbMaxOutput bytes written to it, drops the rest and says so. (The
+// buffer isn't embedded: io.Copy would call its ReadFrom, past the limit.)
+type capped struct {
+	buf  bytes.Buffer
+	over bool
+}
 
 func (c *capped) Write(p []byte) (int, error) {
-	c.Buffer.Write(p[:min(adbMaxOutput-c.Len(), len(p))])
+	n := min(adbMaxOutput-c.buf.Len(), len(p))
+	c.over = c.over || n < len(p)
+	c.buf.Write(p[:n])
 	return len(p), nil
 }
 
@@ -134,11 +140,13 @@ func runAdb(ctx context.Context, timeout time.Duration, argv ...string) (adbOut,
 		beamlog.LogSafe("beam-core", "DEBUG", "androidtv: adb didn't finish in time", "")
 		return adbOut{}, errAdbGone(fmt.Sprintf("adb didn't finish within %ss (is the TV on, and network debugging still on?)",
 			strconv.FormatFloat(timeout.Seconds(), 'g', 6, 64)))
+	case out.over || errs.over: // not the start of a screenshot, taken for all of it
+		return adbOut{}, errAdb(fmt.Sprintf("the TV sent more than %d MB over adb, which isn't what was asked for", adbMaxOutput>>20))
 	case err == nil || errors.Is(err, exec.ErrWaitDelay):
-		return adbOut{out.Bytes(), errs.Bytes(), true}, nil
+		return adbOut{out.buf.Bytes(), errs.buf.Bytes(), true}, nil
 	case errors.As(err, &exit):
 		beamlog.LogSafe("beam-core", "DEBUG", fmt.Sprintf("androidtv: adb exited %d", exit.ExitCode()), "")
-		return adbOut{out.Bytes(), errs.Bytes(), false}, nil
+		return adbOut{out.buf.Bytes(), errs.buf.Bytes(), false}, nil
 	}
 	return adbOut{}, errAdbMissing(fmt.Sprintf("can't run adb (%s). %s", osText(err), installHint))
 }
@@ -182,12 +190,14 @@ func parseDevices(text string) map[string]string {
 	return out
 }
 
+// lastLine is the last line of what adb or the TV said, minus control characters: it ends
+// up in a terminal and the log.
 func lastLine(text string) string {
 	lines := py.SplitLines(py.Strip(text))
 	if len(lines) == 0 {
 		return ""
 	}
-	return lines[len(lines)-1]
+	return clean(lines[len(lines)-1])
 }
 
 // parseConnect is `adb connect`'s answer: an older adb exits 0 even when it fails.
@@ -239,10 +249,8 @@ func adbErrorFor(stderr, serial string) *adbErr {
 			"TV, then: androidtv adb connect", serial))
 	case has("not found", "no devices", "closed", "failed to connect"):
 		return errAdbGone(fmt.Sprintf("adb isn't connected to the TV at %s (is it on, with network debugging on?)", serial))
-	case s == "":
-		return errAdb("adb: failed")
 	}
-	return errAdb("adb: " + lastLine(s))
+	return errAdb("adb: " + or(lastLine(s), "failed"))
 }
 
 // ---------- one TV ----------

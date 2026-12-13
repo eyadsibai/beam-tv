@@ -242,8 +242,14 @@ func TestParsingWhatAdbPrints(t *testing.T) {
 	if err := adbErrorFor("one\nerror: two\n", "x"); err.Error() != "adb: error: two" {
 		t.Errorf("another: %v", err)
 	}
-	if err := adbErrorFor(" ", "x"); err.Error() != "adb: failed" {
-		t.Errorf("nothing said: %v", err)
+	for _, s := range []string{" ", "", "\x1b\x07"} {
+		if err := adbErrorFor(s, "x"); err.Error() != "adb: failed" {
+			t.Errorf("nothing said (%q): %v", s, err)
+		}
+	}
+	// an escape sequence never reaches the terminal (or the log)
+	if err := adbErrorFor("error: \x1b[31mtwo\x1b]0;x\x07\u009b2J", "x"); err.Error() != "adb: error: [31mtwo]0;x2J" {
+		t.Errorf("escapes: %q", err)
 	}
 }
 
@@ -294,6 +300,7 @@ func TestConnect(t *testing.T) {
 	}{
 		"refused":       {map[string][]adbSays{c: {{Out: "failed to connect to x"}}}, device.ErrUnreachable, "couldn't connect to adb at 127.0.0.9:5555: failed to connect to x. Is network debugging on? (androidtv adb setup)"},
 		"no word":       {nil, device.ErrUnreachable, "couldn't connect to adb at 127.0.0.9:5555: no answer. Is network debugging on? (androidtv adb setup)"},
+		"escapes":       {map[string][]adbSays{c: {{Out: "failed: \x1b[2J\x1b]0;x\x07no"}}}, device.ErrUnreachable, "couldn't connect to adb at 127.0.0.9:5555: failed: [2J]0;xno. Is network debugging on? (androidtv adb setup)"},
 		"on stderr":     {map[string][]adbSays{c: {{Err: "no route"}}}, device.ErrUnreachable, "couldn't connect to adb at 127.0.0.9:5555: no route. Is network debugging on? (androidtv adb setup)"},
 		"needs pairing": {map[string][]adbSays{c: {{Out: "failed to authenticate to x"}}}, device.ErrNotPaired, "the TV at 127.0.0.9:5555 needs pairing first (Android 11+ wireless debugging): androidtv adb setup"},
 		"not listed":    {map[string][]adbSays{c: yes}, device.ErrUnreachable, "adb connected to 127.0.0.9:5555 but the TV isn't listed; try: androidtv adb connect"},
@@ -343,10 +350,10 @@ func TestRunningAdb(t *testing.T) {
 	var c capped
 	big := make([]byte, adbMaxOutput-1)
 	c.Write(big)
-	if n, err := c.Write([]byte("abc")); n != 3 || err != nil || c.Len() != adbMaxOutput || c.Bytes()[c.Len()-1] != 'a' {
-		t.Errorf("capped: %d %v, %d kept", n, err, c.Len())
+	if n, err := c.Write([]byte("abc")); n != 3 || err != nil || c.buf.Len() != adbMaxOutput || c.buf.Bytes()[c.buf.Len()-1] != 'a' {
+		t.Errorf("capped: %d %v, %d kept", n, err, c.buf.Len())
 	}
-	if c.Write([]byte("d")); c.Len() != adbMaxOutput {
+	if c.Write([]byte("d")); c.buf.Len() != adbMaxOutput {
 		t.Error("kept more")
 	}
 }
@@ -378,6 +385,7 @@ func TestTheTVsCommands(t *testing.T) {
 		says(t, tv.launch(bg, pkg), device.ErrNoAnswer, "not a package name: '"+pkg+"'")
 	}
 	says(t, tv.openMoonlight(bg, "x;reboot", "1"), device.ErrNoAnswer, "Moonlight needs the host's ID and the app's number")
+	says(t, tv.openMoonlight(bg, "01234567;reboot", "1"), device.ErrNoAnswer, "Moonlight needs the host's ID and the app's number")
 	says(t, tv.openMoonlight(bg, "01234567", "1a"), device.ErrNoAnswer, "Moonlight needs the host's ID and the app's number")
 	a.called()
 	const monkey = "monkey -p com.a.b -c android.intent.category.LEANBACK_LAUNCHER 1"
@@ -393,6 +401,25 @@ func TestTheTVsCommands(t *testing.T) {
 	}
 	says(t, second(tv.screencap(bg)), device.ErrNoAnswer, "the TV didn't send a picture")
 	says(t, second(tv.screencap(bg)), device.ErrNoAnswer, "the TV didn't send a picture: no[31m display")
+}
+
+// More than adb could mean to send is an error: the start of it isn't a screenshot.
+func TestMoreOutputThanAnythingSends(t *testing.T) {
+	a := withAdb(t, connected)
+	most := adbMaxOutput
+	t.Cleanup(func() { adbMaxOutput = most })
+	adbMaxOutput = 2 << 20
+	tv := &adbTV{"127.0.0.9", 5555, adbTimeout}
+	const cap = "-s " + tvSerial + " exec-out screencap -p"
+	whole := string(pngMagic) + strings.Repeat("x", adbMaxOutput-len(pngMagic))
+	a.set(map[string][]adbSays{cap: {{Out: whole}, {Out: whole + "x"}}, sh("x"): {{Err: whole + "x", Code: 1}}})
+	if got, err := tv.screencap(bg); err != nil || len(got) != adbMaxOutput {
+		t.Errorf("as much as it may be: %d bytes, %v", len(got), err)
+	}
+	const msg = "the TV sent more than 2 MB over adb, which isn't what was asked for"
+	says(t, second(tv.screencap(bg)), device.ErrNoAnswer, msg)
+	_, _, err := tv.shell(bg, "x")
+	says(t, err, device.ErrNoAnswer, msg)
 }
 
 // ---------- the driver ----------
@@ -903,9 +930,9 @@ func second3(_ bool, msg string, err error) (string, error) { return msg, err }
 
 func TestMoreOfTheTVsAnswers(t *testing.T) {
 	a := withAdb(t, also(map[string][]adbSays{"pm path com.limelight": {{Out: "package:x"}},
-		"am start -n com.limelight/.ShortcutTrampoline --es UUID 01234567 --es AppId 1 --es AppName Desktop": {{Err: "Starting\nError: no activity\n"}}}))
+		"am start -n com.limelight/.ShortcutTrampoline --es UUID 01234567 --es AppId 1 --es AppName Desktop": {{Err: "Starting\nError: no activity\x1b[0m\n"}}}))
 	tv := &adbTV{"127.0.0.9", 5555, adbTimeout}
-	says(t, tv.openMoonlight(bg, "01234567", "1"), device.ErrNoAnswer, "Moonlight didn't open: Error: no activity")
+	says(t, tv.openMoonlight(bg, "01234567", "1"), device.ErrNoAnswer, "Moonlight didn't open: Error: no activity[0m")
 	// Android 9 and newer says the apps itself; before it, the ones beside the system's
 	a.set(map[string][]adbSays{sh(listApps): {{Out: "a.b/.C"}}})
 	if got, err := tv.launchable(bg); err != nil || !reflect.DeepEqual(got, []string{"a.b"}) || len(a.calls()) != 1 {

@@ -1133,6 +1133,12 @@ class Adb(AdbMixin, BeamTestCase):
                                                    "(androidtv adb setup)"))
         self.assertNotIn("adb=1", self.home.config.read_text())
 
+    @unittest.skipUnless(GO, "a deliberate Go difference: androidtv printed the control characters")
+    def test_connect_refused_with_escapes(self):
+        self.home.adb(connect="failed: \x1b[2J\x1b]0;x\x07no")
+        self.fails("tv", "adb", "connect", err=err(f"couldn't connect to adb at {self.serial}: failed: [2J]0;xno. Is "
+                                                   "network debugging on? (androidtv adb setup)"))
+
     def test_pair_without_a_terminal(self):
         # Paired, but with BEAM_NO_DISCOVERY adb isn't asked over mDNS for the port to connect on
         self.fails("tv", "adb", "pair", "37099", "123456", out=b"paired.\n",
@@ -1237,6 +1243,17 @@ class Playing(AdbMixin, BeamTestCase):
         self.with_adb(dump=fixture("adb", "uptime.txt"))
         self.fails("tv", "playing", out=b"nothing is playing (or the app doesn't say)\n", err=b"")
         self.ok("tv", "playing", "--json", out=b"null\n")
+
+    def test_position_past_64_bits(self):
+        # A deliberate Go difference: not a position, so 0:00. androidtv printed it, hours and all
+        dump = fixture("adb", "dumpsys-media_session-13.txt").replace("position=1834000", "position=" + "9" * 30)
+        self.assertIn("9" * 30, dump)
+        self.with_adb(dump=fixture("adb", "uptime.txt") + dump)
+        out = self.beam("tv", "playing").stdout.decode().splitlines()[-1]
+        if GO:
+            self.assertEqual(out, "position: 0:00")
+        else:
+            self.assertNotEqual(out, "position: 0:00")
 
     def test_seek(self):
         self.with_adb(position="100", step="10", **PLAYER)

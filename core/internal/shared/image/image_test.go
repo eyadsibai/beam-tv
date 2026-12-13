@@ -2,6 +2,7 @@ package image
 
 import (
 	"bytes"
+	"compress/zlib"
 	"encoding/binary"
 	"hash/crc32"
 	img "image"
@@ -116,6 +117,25 @@ func TestBlackPNG(t *testing.T) {
 		}
 	}
 	black := rgba(color.NRGBA{A: 255})
+	// as many bytes that aren't 0 as a picture of one colour can have (w, h and bpp: 40, 30, 4), or more
+	most := 30*(1+4) + 40*4
+	set := func(n int) []byte {
+		var b, z bytes.Buffer
+		b.WriteString("\x89PNG\r\n\x1a\n")
+		chunk := func(kind string, data []byte) {
+			binary.Write(&b, binary.BigEndian, uint32(len(data)))
+			body := append([]byte(kind), data...)
+			b.Write(body)
+			binary.Write(&b, binary.BigEndian, crc32.ChecksumIEEE(body))
+		}
+		chunk("IHDR", []byte{0, 0, 0, 40, 0, 0, 0, 30, 8, 6, 0, 0, 0})
+		w := zlib.NewWriter(&z)
+		w.Write(append(bytes.Repeat([]byte{1}, n), make([]byte, 30*(40*4+1)-n)...))
+		w.Close()
+		chunk("IDAT", z.Bytes())
+		chunk("IEND", nil)
+		return b.Bytes()
+	}
 	for name, c := range map[string]struct {
 		data []byte
 		want bool
@@ -129,6 +149,8 @@ func TestBlackPNG(t *testing.T) {
 		"white":            {rgba(color.NRGBA{255, 255, 255, 255}), false},
 		"black with a bar": {enc(dot), false},
 		"grey levels":      {enc(img.NewGray(img.Rect(0, 0, 9, 9))), false},
+		"at the limit":     {set(most), true},
+		"past the limit":   {set(most + 1), false},
 		"cut short":        {black[:len(black)-30], false},
 		"no picture":       {[]byte("x"), false},
 		"nothing":          {nil, false},
