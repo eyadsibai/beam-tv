@@ -25,8 +25,11 @@ import json
 import os
 import re
 import select
+import socket
+import socketserver
 import subprocess
 import sys
+import threading
 import time
 import unittest
 
@@ -269,6 +272,46 @@ class SonosStatus(Case):
     def test_json_unreachable(self):
         self.ok("status", "--json", out=jq(self.status_json(self.speaker("arc", "sonos"))),
                 env={"BEAM_SONOS_PORT": str(sh.closed_port())})
+
+
+class SonosOnAnInterface(Case):
+    """A Sonos at an IPv6 address with its interface (a link-local one needs it): here ::1%1,
+    with the simulator behind it."""
+    needs = ("sonos",)
+
+    def setUp(self):
+        super().setUp()
+        sim = (LOOPBACK, self.sonos.port)
+
+        class Relay(socketserver.BaseRequestHandler):
+            def handle(self):
+                with socket.create_connection(sim, 5) as out:
+                    request = b""
+                    while b"</s:Envelope>" not in request:
+                        request += self.request.recv(65536)
+                    out.sendall(request)
+                    while reply := out.recv(65536):
+                        self.request.sendall(reply)
+
+        class Server(socketserver.ThreadingTCPServer):
+            address_family, daemon_threads, allow_reuse_address = socket.AF_INET6, True, True
+
+        try:
+            server = Server(("::1", self.sonos.port), Relay)
+        except OSError as e:
+            self.skipTest(f"no ::1 here: {e}")
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def speaker_lines(self):
+        return super().speaker_lines().replace("BEAM_SONOS_arc=127.0.0.1", "BEAM_SONOS_arc=::1%1")
+
+    def test_vol(self):
+        self.ok("vol", "30")
+        self.ok("vol", out=b"30\n")
+        self.ok("sonos", "volume", out=b"30\n")
+        self.assertEqual(self.sonos.state()["volume"], 30)
 
 
 class SonosLinkedTheNewWay(Case):
