@@ -25,6 +25,7 @@ import unittest
 
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import speaker_harness  # noqa: E402
 from cast_harness import GO, NAME, NOWHERE, CastTestCase  # noqa: E402
 
 VIDEO = "dQw4w9WgXcQ"
@@ -411,6 +412,39 @@ class LinkedSpeaker(CastTestCase):
         if GO:
             self.assertEqual(self.home.chromecast_runs(), [])
             self.same_both_ways("vol", "20", runs=False)
+
+
+class LinkedSonos(CastTestCase):
+    """A Sonos linked to the device: beam vol, mute and unmute are the Sonos's, beam tv's the
+    device's own."""
+
+    def setUp(self):
+        super().setUp()
+        self.sonos = speaker_harness.shared("sonos")
+        self.sonos.reset()
+        self.home.tvs(("kitchen", f"chromecast {self.sim.host} speaker=arc"))
+        with self.home.config.open("a") as f:
+            f.write(f'BEAM_SPEAKER_arc="sonos {self.sonos.host}"\n')
+        self.port = {"BEAM_SONOS_PORT": str(self.sonos.port)}
+
+    def test_beam_vol_is_the_sonos(self):
+        self.ok("vol", env=self.port, out=b"25\n")
+        self.ok("vol", "40", env=self.port)
+        self.ok("mute", env=self.port)
+        self.assertEqual((self.sonos.state()["volume"], self.sonos.state()["muted"]), (40, True))
+        self.ok("unmute", env=self.port)
+        self.assertFalse(self.sonos.state()["muted"])
+        self.assertEqual(self.sim.sent(), [])   # the device wasn't even connected to
+
+    def test_beam_tv_vol_is_the_device(self):
+        for args, out in ((("tv", "vol"), b"30\n"), (("tv", "vol", "20"), b"20\n"), (("kitchen", "tv", "vol"), b"20\n"),
+                          (("tv", "mute"), b"")):
+            with self.subTest(args=args):
+                self.ok(*args, env=self.port, out=out)
+        self.assertEqual((self.sim.state()["volume"], self.sim.state()["muted"]), (20, True))
+        self.ok("tv", "unmute", env=self.port)
+        self.assertFalse(self.sim.state()["muted"])
+        self.assertEqual(self.sonos.actions(), [])
 
 
 class WhichTV(CastTestCase):

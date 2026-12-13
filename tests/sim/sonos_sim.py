@@ -40,7 +40,8 @@ is read and never answered, so a client's timeout is what ends it), garbled
 ({"<action>": "junk"}: a 200 whose body isn't SOAP and holds a terminal escape;
 {"<action>": "huge"}: one whose answer comes after more padding than any client reads;
 {"<action>": "http503"}: HTTP 503 with no UPnP fault in it; {"<action>": "badstatus"}: a
-status line that isn't HTTP, holding a terminal's escapes),
+status line that isn't HTTP, holding a terminal's escapes; "badversion": an HTTP status
+line whose status isn't a number; "hangup": no answer, the connection closed),
 and clear (forget the actions).
 
 The replies follow SoCo's (github.com/SoCo/SoCo) and soco-cli's expectations and Sonos's
@@ -101,6 +102,8 @@ GARBLED = {   # what a garbled answer's body is
     "huge": b"<Padding>" + b" " * (128 * 1024) + b"</Padding><CurrentVolume>25</CurrentVolume>",
     "http503": b"Service Unavailable",
     "badstatus": b"\x1b[2J\x1b]0;owned\x07 device nonsense\r\n\r\n",
+    "badversion": b"HTTP/1.1 abc OK\r\n\r\n",   # HTTP, but a status that isn't a number
+    "hangup": b"",   # the request is read, and the connection closed with no answer
 }
 TRACK = {"title": "Beam test tone", "artist": "Beam", "album": "e2e", "duration": "0:03:20",
          "uri": "x-file-cifs://beam/e2e/test-tone.flac"}
@@ -149,7 +152,7 @@ class Sonos:
                 raise ValueError('silent: ["<action>", ...] or ["*"]')
             if "garbled" in changes and not (isinstance(changes["garbled"], dict) and
                                              all(v in GARBLED for v in changes["garbled"].values())):
-                raise ValueError('garbled: {"<action>": "junk", "huge", "http503" or "badstatus"}')
+                raise ValueError('garbled: {"<action>": "junk", "huge", "http503", "badstatus", "badversion" or "hangup"}')
             for k in ("volume", "muted", "playback", "name", "errors", "silent", "garbled"):
                 if k in changes:
                     setattr(self, k, changes[k])
@@ -383,7 +386,7 @@ class Handler(BaseHTTPRequestHandler):
             if odd == "silent":
                 time.sleep(30)   # longer than any client waits: it gives up first
                 return
-            if odd == "badstatus":
+            if odd in ("badstatus", "badversion", "hangup"):
                 self.close_connection = True
                 self.wfile.write(GARBLED[odd])
                 return

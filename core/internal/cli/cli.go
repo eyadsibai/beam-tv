@@ -7,20 +7,24 @@
 //	speaker linked; beam app, close, input, key, notify, apps --all [--json], open, type,
 //	gridtype, shot, peek, play, pause, stop, ff, rew, pair, devmode, youtube <url|id> and
 //	youtube search [--on-tv] on an LG TV, speaker or not; the same on a Samsung TV (the
-//	same rule for a speaker) but devmode, youtube search and beam pair <address>; and beam
+//	same rule for a speaker) but devmode, youtube search and beam pair <address>; beam
 //	status [--json], on, vol, mute, unmute, play, pause, stop and youtube <url|id> (beam tv
-//	<them> too) on a Google Cast device, with what it can't do said as the bash beam said it
+//	<them> too) on a Google Cast device, with what it can't do said as the bash beam said it;
+//	and beam vol, mute and unmute through a Sonos, and beam sonos
+//	volume|relative_volume|mute|playback, for any TV or none (speaker.go)
 //
-// Anything else (another kind of TV, a linked speaker, a sleep timer, a command that
-// isn't here yet, settings it can't read) goes back to the bash beam unchanged: Go hands
-// over with BEAM_CORE_DECLINED=1 set, and the bash beam never hands it to Go again. What
-// Go does, it prints exactly as the bash beam prints it, held to that by
-// tests/contract/test_beam_lg.py and test_beam_chromecast.py, which run both.
+// Anything else (another kind of TV, another kind of speaker, status or a remote with a
+// speaker linked, a sleep timer, a command that isn't here yet, settings it can't read)
+// goes back to the bash beam unchanged: Go hands over with BEAM_CORE_DECLINED=1 set,
+// and the bash beam never hands it to Go again. What Go does, it prints exactly as the
+// bash beam prints it, held to that by the contract tests (tests/contract/test_beam_lg.py,
+// test_beam_speakers.py, test_beam_chromecast.py, ...), which run both.
 package cli
 
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -193,6 +197,7 @@ const (
 	opDevmode
 	opYoutube
 	opYoutubeSearch
+	opSonos
 	opToolStatus // beam tv status: the TV's tool's own status (cectv: exit 1 when the TV isn't on)
 )
 
@@ -291,7 +296,10 @@ func parseTool(kind string, words []string) (op, []string) {
 var pipeless = map[string]bool{"samsung": true}
 
 // speakerless says whether Go does o only for a TV with no speaker linked: the speaker's
-// side of these (status, volume, and the remotes' volume keys) is still the bash beam's.
+// side of these (status, volume, and the remotes' volume keys) is still the bash beam's,
+// but for beam vol, mute and unmute through a Sonos, which run does before it asks this.
+// What's left of volume here is beam tv vol (the TV's tool's) and a speaker with no
+// address.
 func speakerless(o op) bool {
 	switch o {
 	case opStatus, opStatusJSON, opVol, opMute, opUnmute, opPipe, opRemote:
@@ -374,6 +382,8 @@ func parse(words []string) (op, []string) {
 			return opNone, nil
 		}
 		return opYoutube, args
+	case "sonos":
+		return opSonos, args
 	case "apps": // only --all: plain beam apps is the favourites (tvapps.py), in bash
 		if allApps(args) {
 			return opAppsAll, args
@@ -428,16 +438,43 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if wantSp == "" {
 		wantSp = s.Value("BEAM_SONOS")
 	}
-	spk, err := config.ResolveSpeaker(wantSp, tv, s, false)
-	if err != nil {
-		return b.declined()
-	}
 	kind := ""
 	if tv != nil {
 		kind = tv.Value("kind")
 	}
+	spk, err := config.ResolveSpeaker(wantSp, tv, s, false)
+	if err != nil {
+		// A speaker that isn't there: the bash beam says so before any command (tvcommon
+		// env), whatever the command and the TV
+		var lookup config.LookupError
+		if errors.As(err, &lookup) {
+			fmt.Fprintf(b.stderr, "beam: %s\n", strings.Trim(err.Error(), "'"))
+			return 2
+		}
+		return b.declined()
+	}
+	// The speaker's commands need no TV of Go's kind, nor any TV: beam sonos, and vol, mute
+	// and unmute with a speaker (one with an address: without, they're the TV's)
+	spkCfg, hasSpeaker := speakerOf(spk)
+	if tvKinds[kind] && (o == opSonos || hasSpeaker && (o == opVol || o == opMute || o == opUnmute)) {
+		if err := b.export(tv); err != nil {
+			return b.declined()
+		}
+		if o == opSonos {
+			return b.sonos(ctx, rest, spk)
+		}
+		c, ok := b.openSpeaker(spkCfg)
+		if !ok {
+			return b.declined()
+		}
+		if o == opVol {
+			return c.vol(ctx, rest)
+		}
+		return c.mute(ctx, o == opMute)
+	}
 	// Go has the kinds in goKinds (none set up is an LG TV, as in the bash beam: LGTV_HOST,
-	// or mDNS, finds it). The speaker's side of status, vol and mute stays in bash for now.
+	// or mDNS, finds it). The rest of the speaker's side (status, the remotes) stays in bash
+	// for now.
 	if _, ok := goKinds[kind]; kind != "" && !ok {
 		return b.declined()
 	}
