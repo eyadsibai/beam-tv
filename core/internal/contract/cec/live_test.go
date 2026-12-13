@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
@@ -49,7 +50,11 @@ func (h *home) interrupt(c interruption) *contract.Result {
 		h.t.Errorf("cec-client is in process group %d (%v), with beam", group, err)
 	}
 	c.stop(p)
+	began := time.Now()
 	r := p.Wait()
+	if took := time.Since(began); contract.InGo() && took > 5*time.Second { // at once, not when it would have given up
+		h.t.Errorf("it took %v to end", took)
+	}
 	if contract.InGo() && r.Code != c.code || r.Code == 0 || r.Out != "" {
 		h.t.Errorf("it ended with exit %d, stdout %q; want exit %d and nothing", r.Code, r.Out, c.code)
 	}
