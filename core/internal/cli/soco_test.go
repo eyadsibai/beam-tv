@@ -167,3 +167,10 @@ func TestStatusWithASpeaker(t *testing.T) {
 		}
 	}
 }
+
+// What plays goes into status --json without white space, as the bash beam's tr left it.
+func TestNoSpaces(t *testing.T) {
+	if got := noSpaces(" A\tB\nC\v\f\rD "); got != "ABCD " {
+		t.Errorf("%q", got)
+	}
+}

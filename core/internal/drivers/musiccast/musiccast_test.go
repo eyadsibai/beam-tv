@@ -441,8 +441,8 @@ func TestReads(t *testing.T) {
 	wantErr(t, err, device.ErrBadReply, "127.0.0.1 answered getStatus without its mute (MusicCast)")
 	s = serve(t, map[string]string{"main/getStatus": "not json"})
 	_, err = reader(open(t, "127.0.0.1", s.port, "")).Muted(ctx)
-	if err == nil {
-		t.Error("a mute from a reply that isn't HTTP")
+	if !errors.Is(err, device.ErrNoAnswer) {
+		t.Errorf("a reply that isn't HTTP: %v", err)
 	}
 	// what plays is never known, so nothing is asked: no one need be there
 	if got, err := reader(open(t, "127.0.0.1", 1, "")).Playback(ctx); got != "" || err != nil {
