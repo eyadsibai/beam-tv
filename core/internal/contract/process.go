@@ -1,0 +1,185 @@
+//go:build linux || darwin
+
+package contract
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// limit is how long a run may take: far longer than any does, so only a stuck one meets it.
+const limit = 90 * time.Second
+
+// Process is a beam that's running (Home.Start), or a script that runs it (Home.Script). It
+// leads a process group of its own, as a command typed in a terminal does.
+type Process struct {
+	t        testing.TB
+	what     string
+	cmd      *exec.Cmd
+	stdin    io.WriteCloser
+	out, err output
+	ended    chan struct{} // closed once it has, and all it wrote is in out and err
+	failed   error         // why it has no exit code, then
+}
+
+// Start starts beam with these arguments. Its stdin stays open: Write to it, or CloseInput.
+func (h *Home) Start(args ...string) *Process {
+	h.t.Helper()
+	return h.start("beam "+strings.Join(args, " "), append([]string{h.Path("install/bin/beam")}, args...), nil)
+}
+
+// Script starts a bash script that may run beam by name, as one of the user's would: a
+// loop, say, which a Ctrl-C must end.
+func (h *Home) Script(script string) *Process {
+	h.t.Helper()
+	return h.start("the script", []string{h.Path("bin/bash"), "-c", script}, nil)
+}
+
+// start runs argv in the home, on the terminal tty if there is one.
+func (h *Home) start(what string, argv []string, tty *os.File) *Process {
+	h.t.Helper()
+	p, err := h.startIfSealed(what, argv, tty)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	h.t.Cleanup(p.stop)
+	return p
+}
+
+func (h *Home) startIfSealed(what string, argv []string, tty *os.File) (*Process, error) {
+	if err := sealed(h.Dir, argv[1:], h.env); err != nil {
+		return nil, fmt.Errorf("%s wasn't run, as it isn't sealed: %w", what, err)
+	}
+	p := &Process{t: h.t, what: what, ended: make(chan struct{})}
+	p.cmd = exec.Command(argv[0], argv[1:]...)
+	p.cmd.Dir = h.Dir
+	for k, v := range h.env {
+		p.cmd.Env = append(p.cmd.Env, k+"="+v)
+	}
+	// A group, not a session: on macOS the end of a session's leader takes its terminal away,
+	// and a test couldn't look at the terminal's settings any more
+	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	p.cmd.WaitDelay = 10 * time.Second // for what it started and left holding its output
+	if tty != nil {
+		p.cmd.Stdin, p.cmd.Stdout, p.cmd.Stderr = tty, tty, tty
+	} else {
+		var err error
+		if p.stdin, err = p.cmd.StdinPipe(); err != nil {
+			return nil, err
+		}
+		p.cmd.Stdout, p.cmd.Stderr = &p.out, &p.err
+	}
+	if err := p.cmd.Start(); err != nil {
+		return nil, err
+	}
+	run.watchdog.started(p.cmd.Process.Pid)
+	go func() {
+		if err := p.cmd.Wait(); errors.Is(err, exec.ErrWaitDelay) {
+			p.failed = errors.New("it ended, and left something running that holds its output")
+		}
+		run.watchdog.stopped(p.cmd.Process.Pid)
+		close(p.ended)
+	}()
+	return p, nil
+}
+
+// Write sends text to its stdin.
+func (p *Process) Write(text string) {
+	// One that ended without reading it all is no error: what it did with it is the test's to check
+	io.WriteString(p.stdin, text)
+}
+
+// CloseInput ends its stdin.
+func (p *Process) CloseInput() { p.stdin.Close() }
+
+// Out is what it has written to stdout so far, and Err to stderr.
+func (p *Process) Out() string { return p.out.String() }
+func (p *Process) Err() string { return p.err.String() }
+
+// PID is its process id.
+func (p *Process) PID() int { return p.cmd.Process.Pid }
+
+// Signal sends it alone a signal, as `kill` does.
+func (p *Process) Signal(s syscall.Signal) {
+	p.t.Helper()
+	if err := p.cmd.Process.Signal(s); err != nil {
+		p.t.Fatalf("%s: %v: %v", p.what, s, err)
+	}
+}
+
+// CtrlC sends SIGINT to its process group, as a terminal does.
+func (p *Process) CtrlC() {
+	p.t.Helper()
+	if err := p.signalGroup(syscall.SIGINT); err != nil {
+		p.t.Fatalf("%s: Ctrl-C: %v", p.what, err)
+	}
+}
+
+func (p *Process) signalGroup(s syscall.Signal) error {
+	if p.hasEnded() { // its number may be another's by now
+		return os.ErrProcessDone
+	}
+	return syscall.Kill(-p.cmd.Process.Pid, s)
+}
+
+func (p *Process) hasEnded() bool {
+	select {
+	case <-p.ended:
+		return true
+	default:
+		return false
+	}
+}
+
+// Wait is how it ended, once it has.
+func (p *Process) Wait() *Result {
+	p.t.Helper()
+	select {
+	case <-p.ended:
+	case <-time.After(limit):
+		p.stop()
+		p.t.Fatalf("%s: still running after %v; stdout %q, stderr %q", p.what, limit, p.Out(), p.Err())
+	}
+	if p.failed != nil {
+		p.t.Fatalf("%s: %v", p.what, p.failed)
+	}
+	r := &Result{Code: p.cmd.ProcessState.ExitCode(), Out: p.Out(), Err: p.Err(), t: p.t, what: p.what}
+	if ws := p.cmd.ProcessState.Sys().(syscall.WaitStatus); ws.Signaled() {
+		r.Code = -int(ws.Signal())
+	}
+	return r
+}
+
+// stop ends it, if it hasn't.
+func (p *Process) stop() {
+	if p.signalGroup(syscall.SIGKILL) == nil {
+		<-p.ended
+	}
+}
+
+// output is what a process has written, read while it writes.
+type output struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (o *output) Write(b []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.b.Write(b)
+}
+
+func (o *output) String() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.b.String()
+}
