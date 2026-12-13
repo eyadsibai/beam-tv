@@ -193,43 +193,122 @@ class OnPurpose(GoTestCase):
                 self.ok("speakers", out="  sonos          sonos      192.0.2.40\n", err=re.compile(r"^beam: settings are now in "))
 
 
+GO_READS, BASH_READS = False, True
+TV = 'BEAM_TV_a="lg 192.0.2.20"\n'
+# A config, and whether it needs a shell. Anything beam-core can't read exactly as bash does goes
+# to bash (plain.go; TestPlainLinesAsBash tries thousands of lines)
+ODD = {
+    "a variable": ('R=den\nBEAM_TV_a="lg $R.lan"\nBEAM_TV_b="lg ${R}2"\n', GO_READS),
+    "home": ('BEAM_TV_a="lg $HOME"\n', GO_READS),
+    "a variable in single quotes": ("BEAM_TV_a='lg $NOWHERE $(x) `y`'\n", GO_READS),
+    "quotes side by side": ("BEAM_TV_a='lg 'tv\".lan\"\nBEAM_SONOS_s='it'\"'\"'s'\n", GO_READS),
+    "escapes": ('BEAM_TV_a="lg tv x=\\"q\\" y=\\\\z w=\\$R"\nBEAM_SONOS_s=a\\ b\n', GO_READS),
+    "export and tabs": ('\texport\tBEAM_TV_a="lg tv"\t# a note with a \'\n  BEAM_TV=a  \n', GO_READS),
+    "a comment after a value": ('BEAM_TV_a="lg tv"# not one\nBEAM_SONOS_s=a#b # c\n'.replace('"# not one', '"  # one'), GO_READS),
+    "a shell's words in a comment": ("# X=$(pass show tv) `x` \"\nBEAM_TV_a='lg tv'\n", GO_READS),
+    "no newline at the end": ('BEAM_TV_a="lg tv"\nBEAM_TV=a', GO_READS),
+    "a command": ('H=$(echo 192.0.2.20)\nBEAM_TV_a="lg $H"\n', BASH_READS),
+    "a command, the old way": ('H=`echo 192.0.2.20`\nBEAM_TV_a="lg $H"\n', BASH_READS),
+    "more than a name": ('H=tv.lan\nBEAM_TV_a="lg ${H%.lan}"\nBEAM_TV_b="lg ${N:-x}"\n', BASH_READS),
+    "a variable set nowhere": ('BEAM_TV_a="lg $NOWHERE"\n', BASH_READS),
+    "a variable only beam has": ('BEAM_TV_a="lg $CONF"\n', BASH_READS),
+    "one set after it": ('BEAM_TV_a="lg $R"\nR=tv\n', BASH_READS),
+    "one of bash's own": ('BEAM_TV_a="lg $UID"\n', BASH_READS),
+    "a home of its own": (f"HOME=/nowhere\n{TV}", BASH_READS),
+    "an if": ('if [ -n "$HOME" ]; then\n  H=one\nelse\n  H=two\nfi\nBEAM_TV_a="lg $H"\n', BASH_READS),
+    "a test": (f"{TV}[ -f /nowhere ] || H=one\n", BASH_READS),
+    "two on a line": (f"{TV}BEAM_TV=a H=b\n", BASH_READS),
+    "two with a semicolon": (f"{TV}BEAM_TV=a; H=b\n", BASH_READS),
+    "a line that goes on": ('BEAM_TV_a="lg \\\n192.0.2.20"\n', BASH_READS),
+    "a quote that goes on": ('BEAM_TV_a="lg\n192.0.2.20"\n', BASH_READS),
+    "a quote with no end": (f'{TV}X="a\n', BASH_READS),
+    "a tilde": (f"{TV}BEAM_VIDEO_DIRS=~/films\n", BASH_READS),
+    "bash's own quotes": ("BEAM_TV_a=$'lg 192.0.2.20'\n", BASH_READS),
+    "a list": (f"{TV}L=(a b)\n", BASH_READS),
+    "added to": (f"{TV}BEAM_VIDEO_DIRS+=/x\n", BASH_READS),
+    "source": (f"{TV}. /dev/null\n", BASH_READS),
+    "Windows line ends": ('BEAM_TV_a="lg tv"\r\nBEAM_TV=a\r\n', BASH_READS),
+    "a BOM": ('\ufeffBEAM_TV_a="lg tv"\nBEAM_TV_b="lg tv"\n', BASH_READS),
+    "a space that isn't one": ("BEAM_TV_a=lg\u00a0tv\n", BASH_READS),
+    "a form feed": (f"# one\fBEAM_TV=x\n{TV}", BASH_READS),
+}
+
+
 class TheShellsConfig(GoTestCase):
     """The config is still a shell script (design decision 3: until part A6): one that needs a
-    shell goes to the bash beam."""
+    shell goes to the bash beam, and no change breaks it."""
 
-    def bash_did(self, text, *args):
-        self.write(text)
+    def did(self, *args, impl=None):
+        """Whether the bash beam ran, and the result."""
         self.home.bash_log.unlink(missing_ok=True)
-        p = self.home.beam(*args)
+        p = self.home.beam(*args, impl=impl)
         return bool(self.home.ran(self.home.bash_log)), p
 
-    def test_who_reads_it(self):
-        for value, bash in (("$HOME", False), ("${HOME}", False), ("$FROM_ABOVE", False), ("$(echo tv)", True),
-                            ("`echo tv`", True), ("${HOME:-x}", True), ("${HOME%/*}", True), ("$SET_NOWHERE", True),
-                            ("$UID", True), ("$$", True)):
-            with self.subTest(value=value):
-                did, p = self.bash_did(f'FROM_ABOVE=above\nTV_HOST={value}\nBEAM_TV_a="lg $TV_HOST"\n', "tvs")
-                self.assertEqual(did, bash, p)
-                if not bash:
-                    want = {"$FROM_ABOVE": "above"}.get(value, str(self.home.root))
-                    self.assertEqual((p.returncode, p.stdout.decode()), (0, f"* a              lg         {want}\n"))
-                elif value not in ("$SET_NOWHERE", "$$", "$UID"):
-                    self.assertEqual((p.returncode, p.stderr), (0, b""))
+    def test_who_reads_it_and_that_it_says_the_same(self):
+        for name, (text, bash) in ODD.items():
+            self.home.config.write_bytes(text.encode())
+            for args in (("tvs",), ("tvs", "--json"), ("speakers", "--json")):
+                with self.subTest(config=name, args=args):
+                    by_bash, go = self.did(*args)
+                    self.assertEqual(by_bash, bash, go)
+                    want = self.did(*args, impl="python")[1]
+                    self.assertEqual((go.returncode, go.stdout, go.stderr), (want.returncode, want.stdout, want.stderr))
+                    if not bash:
+                        self.assertEqual((go.returncode, go.stderr), (0, b""))
 
-    def test_a_comment_needs_no_shell(self):
-        did, p = self.bash_did('# TOKEN=$(pass show tv)\nBEAM_TV_a="lg tv"\n', "tvs")
-        self.assertFalse(did, p)
+    def test_the_learned_file_too(self):
+        self.write(TV, 'BEAM_TV_b="lg $(echo tv)"\n')
+        self.assertTrue(self.did("tvs")[0])
 
-    def test_what_bash_worked_out(self):
-        did, p = self.bash_did('TV_HOST=$(echo 192.0.2.20)\nBEAM_TV_a="lg $TV_HOST"\n', "tvs", "--json")
-        self.assertTrue(did)
-        self.assertEqual(p.stdout, b'[{"name": "a", "kind": "lg", "host": "192.0.2.20", "current": true}]\n')
+    def test_a_change_keeps_every_line(self):
+        for name, (text, bash) in ODD.items():
+            for args in (("use", "b"), ("link", "den"), ("forget", "b"), ("logs", "--debug-on")):
+                with self.subTest(config=name, args=args):
+                    # What's changed is on plain lines, before the odd ones: so it can be, if they allow
+                    before = ('BEAM_TV_b="lg 192.0.2.21"\nBEAM_SPEAKER_den="heos 192.0.2.41"\n' + text).encode()
+                    self.home.config.write_bytes(before)
+                    p = self.did(*args)[1]
+                    after = self.home.config.read_bytes()
+                    if p.returncode:
+                        self.assertEqual(after, before, p)
+                        self.assertNotEqual(p.stderr, b"")
+                        self.assertTrue(bash, p)
+                        continue
+                    mine = rb"^\s*(export\s+)?(BEAM_TV|BEAM_TV_[a-z]+|BEAM_LOG_DEBUG)="
+                    rest = [[x for x in t.split(b"\n") if x and not re.match(mine, x)] for t in (before, after)]
+                    self.assertEqual(rest[0], rest[1], p)
+                    parses = [subprocess.run(["bash", "-n"], input=t, stderr=subprocess.DEVNULL, check=False).returncode
+                              for t in (before, after)]
+                    self.assertEqual(parses[0], parses[1])
+
+    def test_a_change_that_would_break_it(self):
+        # tvcommon.py took the second BEAM_TV= out of this, which left an else with nothing in it
+        for text, args, why in (
+                (f"{TV}if [ -f /x ]; then\nBEAM_TV=a\nelse\nBEAM_TV=b\nfi\n", ("use", "a"), "line 2 is part of a longer shell command"),
+                ('BEAM_TV_a="lg \\\n192.0.2.20"\n', ("forget", "a"), "line 1 is part of a longer shell command"),
+                (f"{TV}BEAM_TV=a; H=b\n", ("use", "a"), "line 2 sets this in a way only a shell reads"),
+                ('BEAM_TV_a="lg $(echo tv)"\nBEAM_SPEAKER_den="heos 192.0.2.41"\n', ("link", "den"),
+                 "line 1 sets this in a way only a shell reads"),
+                ('BEAM_TV_a="lg tv"\r\n', ("use", "a"), "line 1 has a line end that isn't Unix's, or another control character"),
+                ("X='a\nBEAM_LOG_DEBUG=1\n'\n", ("logs", "--debug-off"), "line 1 is part of a longer shell command")):
+            with self.subTest(args=args, why=why):
+                self.home.config.write_bytes(text.encode())
+                self.fails(*args, code=2, err=f"beam: {self.home.config} isn't changed: {why}; edit it there\n")
+                self.assertEqual(self.home.config.read_bytes(), text.encode())
+
+    def test_a_change_beside_a_command(self):
+        text = f'TOKEN=$(echo secret)\n{TV}BEAM_TV_b="lg tv"\n'
+        self.write(text)
+        by_bash, p = self.did("use", "b")
+        self.assertEqual((by_bash, p.stdout, p.stderr), (True, b"commands now go to b\n", b""))
+        self.assertEqual(self.conf(), text + "BEAM_TV=b\n")
 
     def test_the_log_needs_no_config(self):
-        self.home.state.mkdir(parents=True, exist_ok=True)
-        self.home.log.write_text("2026-12-11T10:00:00.000+0000 cast INFO [7] hello\n")
-        did, p = self.bash_did("X=$(exit 3)\n", "logs")
-        self.assertEqual((did, p.returncode, p.stdout), (False, 0, b"2026-12-11T10:00:00.000+0000 cast INFO [7] hello\n"))
+        line = "2026-12-11T10:00:00.000+0000 cast INFO [7] hello\n"
+        self.write("X=$(exit 3)\n", "")
+        self.home.log.write_text(line)
+        by_bash, p = self.did("logs")
+        self.assertEqual((by_bash, p.returncode, p.stdout.decode()), (False, 0, line))
 
 
 if __name__ == "__main__":

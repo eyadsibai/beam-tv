@@ -137,9 +137,9 @@ func writeSettingHeld(path, key, value string) error {
 	line := key + "=" + py.ShellQuote(value)
 	real := assigns("", key)
 	commented := assigns(`#`+space+`*`, key)
-	lines, mode, err := readLines(path)
+	lines, mode, err := linesToChange(path, key)
 	if err != nil {
-		return err // unreadable: never wipe it
+		return err // unreadable, or a change could break it: never written over
 	}
 	var hits []int
 	for i, old := range lines {
@@ -176,9 +176,10 @@ func writeSettingHeld(path, key, value string) error {
 // space is Python's \s for text, which Go's leaves at ASCII.
 const space = `[\s\v\x1c-\x1f\x{85}\p{Z}]`
 
-// assigns matches a line that sets key, with before (a comment's #, say) ahead of it.
+// assigns matches a line that sets key (a name, or a regexp for names), with before (a
+// comment's #, say) ahead of it.
 func assigns(before, key string) *regexp.Regexp {
-	return regexp.MustCompile(`^` + space + `*` + before + `(?:export` + space + `+)?` + regexp.QuoteMeta(key) + `=`)
+	return regexp.MustCompile(`^` + space + `*` + before + `(?:export` + space + `+)?` + key + `=`)
 }
 
 func contains(xs []int, x int) bool {

@@ -171,12 +171,12 @@ func Migrate(say io.Writer) error {
 	switch {
 	case exists(oldConf) && !managed && !confExists:
 		// Keep the user's comments and other settings; the old TV lines become the new ones
-		lines, _, err := readLines(oldConf)
+		text, _, err := readText(oldConf)
 		if err != nil {
 			return err
 		}
 		var kept strings.Builder
-		for _, l := range lines {
+		for _, l := range py.SplitLines(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")) {
 			if !oldSettingRe.MatchString(l) {
 				kept.WriteString(l + "\n")
 			}

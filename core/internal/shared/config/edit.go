@@ -249,7 +249,7 @@ func SetLogDebug(on bool) error {
 // tvcommon._write_setting does for None. Its caller holds the settings lock.
 func unsetLines(path, key string) error {
 	path = resolve(path)
-	lines, mode, err := readLines(path)
+	lines, mode, err := linesToChange(path, key)
 	if err != nil {
 		return err
 	}
@@ -266,24 +266,32 @@ func unsetLines(path, key string) error {
 	return replaceText(path, strings.Join(kept, "\n")+"\n", mode)
 }
 
-// readLines is the lines of a settings file as Python's read_text().splitlines() has them,
-// and its mode: none, and a new file's mode, when it isn't there. One that can't be read, or
-// isn't text, is an error: it's never written over.
-func readLines(path string) ([]string, fs.FileMode, error) {
+// readText is a settings file's text and mode: none, and a new file's mode, when it isn't
+// there. One that can't be read, or isn't text, is an error: it's never written over.
+func readText(path string) (string, fs.FileMode, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, 0o644, nil
+		return "", 0o644, nil
 	}
 	if err != nil {
-		return nil, 0, err
+		return "", 0, err
 	}
 	if start, _, _ := utf8Error(data); start < len(data) {
-		return nil, 0, NotUTF8{path, data}
+		return "", 0, NotUTF8{path, data}
 	}
 	st, err := os.Stat(path)
 	if err != nil {
-		return nil, 0, err
+		return "", 0, err
 	}
-	text := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
-	return py.SplitLines(text), st.Mode().Perm(), nil
+	return string(data), st.Mode().Perm(), nil
+}
+
+// linesToChange are the lines of a settings file about to have key changed, and its mode: an
+// error when it can't be changed safely.
+func linesToChange(path, key string) ([]string, fs.FileMode, error) {
+	text, mode, err := readText(path)
+	if err == nil {
+		err = editable(path, text, key)
+	}
+	return py.SplitLines(text), mode, err
 }
