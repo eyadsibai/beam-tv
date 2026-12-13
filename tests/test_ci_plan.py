@@ -10,6 +10,8 @@ import tempfile
 import textwrap
 import unittest
 
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # these tests never look for devices on the LAN
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PLAN = ROOT / ".github" / "ci-plan.sh"
 WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
