@@ -305,19 +305,35 @@ def tv_name():
     return tv["name"] if tv else os.environ.get("BEAM_TV", "")
 
 
+class NoTV(Exception):
+    """The TV's address can't be told; the message says why."""
+
+
 def tv_host(name=""):
-    """The TV to cast to: CAST_HOST, else the TV called `name`, else the current TV."""
+    """The TV to cast to: CAST_HOST, else the TV called `name`, else the current TV. NoTV says why
+    there's none. A Cast device's is in its line (nothing looks for one); `beam tv host` tells any
+    other's, and may need beam-core for it."""
     if os.environ.get("CAST_HOST"):
         return os.environ["CAST_HOST"]
+    tv = tv_line(name) or {}
+    if tv.get("kind") == "chromecast" and tv.get("host"):
+        return tv["host"]
     env = {**os.environ, "BEAM_TV": name} if name else None
     try:
-        return run(["beam", "tv", "host"], timeout=15, env=env).stdout.strip()
-    except (OSError, subprocess.TimeoutExpired):
-        return ""
+        r = run(["beam", "tv", "host"], timeout=15, env=env)
+    except subprocess.TimeoutExpired:
+        raise NoTV("beam tv host took more than 15 s") from None
+    except OSError as e:
+        raise NoTV(f"can't run beam ({e.strerror})") from None
+    host = r.stdout.strip()
+    if not host:  # beam's own words: what to install, or to set up
+        raise NoTV("; ".join(line.removeprefix("beam: ") for line in r.stderr.split("\n") if line.strip())[:800]
+                   or "set CAST_HOST")
+    return host
 
 
 def tv_target():
-    """(name, host) of the TV this command means, resolved together."""
+    """(name, host) of the TV this command means, resolved together. NoTV when its address can't be told."""
     name = tv_name()
     return name, tv_host(name)
 
@@ -1775,7 +1791,11 @@ class Player:
     def ensure_tv(self, gen):
         host, tv, ctrl = self.current(gen)
         if not host:
-            name, found = tv_target()
+            try:
+                name, found = tv_target()
+            except NoTV as e:
+                self.current(gen)  # a newer command took over: what this one missed doesn't matter
+                raise RuntimeError(f"can't find the TV: {e}") from None
             via = tv_via(name)
             with self.lock:  # only if no newer command (maybe for another TV) set one meanwhile
                 if gen != self.gen:
@@ -1785,8 +1805,6 @@ class Player:
                     if self.tv is None:
                         self.tv = name
             host, tv, ctrl = self.current(gen)
-            if not host:
-                raise RuntimeError("can't find the TV; set CAST_HOST")
         if self.via == "chromecast":
             return self.ensure_cast(gen, host, tv, ctrl)
         if isinstance(ctrl, CastLink):  # the same TV, no longer over Google Cast
@@ -3517,10 +3535,13 @@ def main():
         die(f"unknown command {cmd!r}; see: cast --help")
     if cmd in ("play", "add", "resume", "toggle", "next", "prev", "jump", "restart") and "group" not in opts:
         # The service may be casting to another TV; this command means ours (`beam -t NAME` sets BEAM_TV).
-        name, host = tv_target()
-        if not host and os.environ.get("BEAM_TV"):
-            # Sending no host would play on whichever TV the service has now.
-            die(f"can't find the address of the TV {os.environ['BEAM_TV']!r}; is it on? (`beam tvs` lists them)")
+        try:
+            name, host = tv_target()
+        except NoTV as e:
+            if os.environ.get("BEAM_TV"):
+                # Sending no host would play on whichever TV the service has now.
+                die(f"can't find the address of the TV {os.environ['BEAM_TV']!r}: {e}")
+            name, host = tv_name(), ""
         opts.update(host=host, tv=name)
         if tv_via(name) == "chromecast":
             opts["via"] = "chromecast"
