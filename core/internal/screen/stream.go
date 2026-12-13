@@ -242,8 +242,8 @@ func (s *Screen) over(ctx context.Context) (over bool, err error) {
 		through(ctx, nil, s.tearDown)
 		return errSaid
 	})
-	if ctx.Err() != nil {
-		return true, ctx.Err()
+	if ctx.Err() != nil { // then it isn't known, unless it was settled before
+		err = ctx.Err()
 	}
 	return over, err
 }

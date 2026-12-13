@@ -129,7 +129,7 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 		s.say("Moonlight is already streaming")
 		return nil
 	}
-	if over, err := s.over(ctx); over {
+	if over, err := s.over(ctx); over || err != nil {
 		return err
 	}
 	// What to go back to. Not the Home screen that's there because Moonlight was just closed
@@ -145,7 +145,7 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 		tv(ctx, onPatience, s.TV.Close)
 		s.pause(ctx, time.Second)
 	}
-	if over, err := s.over(ctx); over {
+	if over, err := s.over(ctx); over || err != nil {
 		return err
 	}
 	into, lines := false, []string(nil)
@@ -153,10 +153,13 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if over, err := s.over(ctx); over { // while it was opening
+	over, err := s.over(ctx)
+	if over { // while it was opening
 		os.Remove(s.appFile())
 		tv(ctx, offPatience, s.TV.Close)
 		s.goBack(ctx, fg)
+	}
+	if over || err != nil {
 		return err
 	}
 	for _, l := range lines {
@@ -178,7 +181,7 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
-	if over, err := s.over(ctx); over {
+	if over, err := s.over(ctx); over || err != nil {
 		return err
 	}
 	if s.running(ctx) {

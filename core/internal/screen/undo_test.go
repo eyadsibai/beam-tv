@@ -40,6 +40,7 @@ type world struct {
 	looks, blind int    // how often the monitors were asked for, and which time there's no answer
 	strange      string // what was done to a monitor that's the user's
 	opening      func() // runs as Moonlight opens
+	asked        func() // runs as it's asked whether a service runs
 
 	dead  []string // what never answers, once the command is stopped or a step failed
 	upset bool
@@ -138,6 +139,9 @@ func (w *world) RuleLua(context.Context, string, string, string, string) string 
 type services struct{ *world }
 
 func (w services) Active(ctx context.Context, unit string) bool {
+	if w.asked != nil {
+		w.asked()
+	}
 	return ctx.Err() == nil && w.units[unit]
 }
 func (w services) Gone(ctx context.Context, unit string) (gone, ok bool) {
@@ -548,6 +552,23 @@ func TestWhileMoonlightOpens(t *testing.T) {
 		if got, want := look(w, s), look(clean, cs); got != want {
 			t.Errorf("%s:\n%s\n--- want\n%s", c.name, got, want)
 		}
+	}
+}
+
+// A signal once Moonlight is open leaves the screen on, and what the TV showed noted.
+func TestStoppedOnceMoonlightIsOpen(t *testing.T) {
+	w, s, _ := newWorld(t)
+	ctx, stop := context.WithCancel(context.Background())
+	w.opening = func() { w.asked = stop }
+	if code := again(s).Run(ctx, []string{"on"}); code != 1 {
+		t.Errorf("exit %d", code)
+	}
+	if w.asked = nil; noted(s.appFile()) != "netflix" || w.app != "moonlight" || !w.units[unit] {
+		t.Errorf("noted %q, the TV shows %s, Sunshine %v", noted(s.appFile()), w.app, w.units[unit])
+	}
+	again(s).Run(context.Background(), []string{"off"})
+	if w.app != "netflix" {
+		t.Errorf("after off the TV shows %s", w.app)
 	}
 }
 

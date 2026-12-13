@@ -139,8 +139,10 @@ class ScreenHome(harness.Home):
             (self.bin / name).symlink_to(install / "bin" / name)
         self.core_log = self.root / "beam-core-runs"
         harness.core_shim(install / "bin" / "beam-core", self.core_log)
-        shutil.copy2(OLD, install / "bin" / "tv-screen-old")
-        (self.bin / "tv-screen-old").symlink_to(install / "bin" / "tv-screen-old")
+        old = install / "bin" / "tv-screen-old"   # by bash's own path: a Nix build has no /usr/bin/env
+        old.write_text(OLD.read_text().replace("#!/usr/bin/env bash", f"#!{shutil.which('bash')}", 1))
+        old.chmod(0o755)
+        (self.bin / "tv-screen-old").symlink_to(old)
         missing = []
         for tool in ("python3", *TOOLS):
             found = sys.executable if tool == "python3" else shutil.which(tool)
