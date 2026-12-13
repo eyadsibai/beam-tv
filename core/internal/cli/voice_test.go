@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
 // LG's voice is lgtv's, word for word, but for hints and usage lines, which name beam tv:
@@ -775,9 +776,10 @@ func (d pairingDriver) Pair(ctx context.Context, out io.Writer) (string, error) 
 	return "", device.Errorf(device.ErrNoAnswer, "pairing failed: Connection timed out")
 }
 
-// Ctrl-C during beam pair ends the pairing (its clean-up runs), exit 130; one that comes
-// after the TV paired doesn't undo it (exit 0).
+// Ctrl-C during beam pair ends the pairing (its clean-up runs) and beam by the signal; one
+// that comes after the TV paired doesn't undo it (exit 0).
 func TestPairInterrupted(t *testing.T) {
+	takeSignals(t)
 	for _, succeed := range []bool{false, true} {
 		var out, errOut bytes.Buffer
 		d := pairingDriver{fakeDriver{s: bareTV{}}, make(chan struct{}), make(chan struct{}), succeed}
@@ -798,6 +800,9 @@ func TestPairInterrupted(t *testing.T) {
 		case code := <-done:
 			if code != want || errOut.Len() != 0 || out.String() != wantOut {
 				t.Errorf("succeed %v: exit %d, %q %q", succeed, code, out.String(), errOut.String())
+			}
+			if (c.endBy == syscall.SIGINT) == succeed {
+				t.Errorf("succeed %v: to end by signal %d", succeed, c.endBy)
 			}
 		case <-time.After(5 * time.Second):
 			t.Fatal("Ctrl-C didn't end it")
@@ -888,6 +893,20 @@ func TestPairWithAnAddress(t *testing.T) {
 		"); to set up the TV at an address: beam setup <ip>\n" || out.Len() != len("paired 127.0.0.9\n") {
 		t.Errorf("not an AddressPairer: exit %d, %q", code, errOut.String())
 	}
+	// the address of another TV that's set up: how to pair that one
+	sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"samsung 127.0.0.8\"\nBEAM_TV_bedroom=\"androidtv 127.0.0.9\"\n")
+	s, err := config.Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for addr, want := range map[string]string{"127.0.0.9": "the TV at 127.0.0.9 is the bedroom: beam -t bedroom pair\n",
+		"127.0.0.8": "to set up the TV at an address: beam setup <ip>\n"} {
+		errOut.Reset()
+		c = &command{beam: &beam{stdout: &out, stderr: &errOut, settings: s}, kind: "samsung", tv: "living", drv: d}
+		if code := c.pair(context.Background(), []string{addr}); code != 2 || !strings.HasSuffix(errOut.String(), "; "+want) {
+			t.Errorf("%s: exit %d, %q", addr, code, errOut.String())
+		}
+	}
 }
 
 // What isn't the HDMI-CEC tool's own command stays with the bash beam, though its first
@@ -925,5 +944,24 @@ func TestToolCommandsWithoutATool(t *testing.T) {
 		if code := c.do(context.Background(), o, rest, nil); code != 127 || len(*got) != 2 || out.Len() != 0 {
 			t.Errorf("op %d: exit %d, handed over %q, said %q", o, code, *got, out.String())
 		}
+	}
+}
+
+// statusDriver gives its TV less time when it's only asked for its status (device.StatusConnector).
+type statusDriver struct{ fakeDriver }
+
+func (statusDriver) ConnectForStatus(context.Context) (device.Session, error) {
+	return nil, device.Errorf(device.ErrUnreachable, "asked for status")
+}
+
+// Only status connects that way.
+func TestStatusConnectsItsOwnWay(t *testing.T) {
+	var errOut bytes.Buffer
+	c := &command{beam: &beam{stdout: io.Discard, stderr: &errOut}, kind: "androidtv", tv: "den", drv: statusDriver{fakeDriver{s: bareTV{}}}}
+	if _, ok := c.tvStatus(context.Background(), io.Discard, &errOut); ok || !strings.Contains(errOut.String(), "asked for status") {
+		t.Errorf("status: %q", errOut.String())
+	}
+	if s, code := c.connect(context.Background(), &errOut); code != 0 || s == nil {
+		t.Errorf("connect: %d", code)
 	}
 }

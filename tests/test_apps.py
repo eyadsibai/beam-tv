@@ -25,8 +25,8 @@ sys.path.insert(0, str(SHARE))
 
 import tvapps  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
-# The bash beam runs beam-core tv for an LG or Samsung TV: here, a stand-in that runs the
-# lgtv or samsungtv stub on PATH
+# The bash beam runs beam-core tv for an LG, Samsung or Android TV: here, a stand-in that runs
+# the lgtv, samsungtv or androidtv stub on PATH
 STUB_CORE = str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core")
 
 
@@ -37,7 +37,6 @@ def load_script(name):
     return mod
 
 
-androidtv = load_script("androidtv")
 
 LG_APPS = [("netflix", "Netflix"), ("youtube.leanback.v4", "YouTube"), ("net.mbc.shahid-lgapp", "Shahid"),
            ("spotify-beehive", "Spotify - Music and Podcasts"), ("com.webos.app.livetv", "Live TV")]
@@ -91,7 +90,6 @@ class CatalogTests(unittest.TestCase):
                 seen.add(tvapps.norm(n))
 
     def test_the_tools_use_the_catalog(self):
-        self.assertEqual(androidtv.KNOWN_APPS["Shahid"], "net.mbc.shahidTV")
         # the Go beam's table is held to this one (core/internal/shared/apps)
         self.assertEqual(tvapps.find("Netflix").samsung, ("3201907018807", "11101200001"))
         self.assertEqual(tvapps.find("YouTube").samsung[0], "111299001912")
@@ -120,15 +118,6 @@ class MatchingTests(unittest.TestCase):
         self.assertEqual(tvapps.match_installed("شاهد", apps)[0], "b")
         self.assertIsNone(tvapps.match_installed("!!", apps))
 
-    def test_android_names_packages_and_other_names(self):
-        self.assertEqual(androidtv.find_app("Netflix"), "com.netflix.ninja")
-        self.assertEqual(androidtv.find_app("prime"), "com.amazon.amazonvideo.livingroom")
-        self.assertEqual(androidtv.find_app("shahid"), "net.mbc.shahidTV")
-        self.assertEqual(androidtv.find_app("OSN+"), "com.osn.go")
-        self.assertEqual(androidtv.find_app("crunchy"), "com.crunchyroll.crunchyroid")   # a unique start
-        self.assertEqual(androidtv.find_app("com.example.app"), "com.example.app")
-        with self.assertRaises(ValueError):
-            androidtv.find_app("no such app")
 
 
 class CheckTests(unittest.TestCase):
@@ -253,7 +242,7 @@ class CheckTests(unittest.TestCase):
     def test_android_tv_knows_names_and_packages_and_never_asks(self):
         tv = {"name": "bed", "kind": "androidtv", "host": "192.0.2.30"}
         rows = self.rows(["Shahid", "com.example.app", "Foo", "Peacock", "3201234567890"], tv)
-        self.assertFalse(rows["3201234567890"]["available"])   # a Samsung ID: androidtv can't open it
+        self.assertFalse(rows["3201234567890"]["available"])   # a Samsung ID: an Android TV can't open it
         self.assertEqual(rows["Shahid"]["id"], "net.mbc.shahidTV")
         self.assertEqual(rows["com.example.app"]["id"], "com.example.app")
         self.assertFalse(rows["Foo"]["available"])

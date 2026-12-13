@@ -84,6 +84,9 @@ func noKeyboard(tool string) string {
 // typeText is beam type [--enter] <text> | --stdin: type into the TV's keyboard, then
 // press Enter with --enter. --stdin takes the text from stdin as it comes, spaces and all.
 func (c *command) typeText(ctx context.Context, args []string) int {
+	if t, ok := c.drv.(device.TextTyper); ok {
+		return c.driverType(ctx, t, args)
+	}
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
 		return code
@@ -102,19 +105,12 @@ func (c *command) typeText(ctx context.Context, args []string) int {
 			words = append(words, a)
 		}
 	}
-	usage := c.voice().usage("type")
-	text := strings.Join(words, " ")
-	if slices.Contains(words, "--stdin") {
-		if len(words) != 1 {
-			return c.usage(usage)
-		}
-		var err error
-		if text, err = py.StdinLine(os.Stdin, true); err != nil {
-			return c.usage(err.Error())
-		}
+	text, code := c.textArg(words)
+	if code != 0 {
+		return code
 	}
 	if text == "" && !enter {
-		return c.usage(usage)
+		return c.usage(c.voice().usage("type"))
 	}
 	if k, ok := t.(device.Keyboarder); ok {
 		open, err := k.KeyboardOpen(ctx)
@@ -127,6 +123,53 @@ func (c *command) typeText(ctx context.Context, args []string) int {
 	}
 	if err := t.Type(ctx, text, enter); err != nil {
 		return c.gone("type", err)
+	}
+	return 0
+}
+
+// textArg is the text beam type was given: its words, or with --stdin alone, stdin's first
+// line as it comes, spaces and all.
+func (c *command) textArg(words []string) (string, int) {
+	if !slices.Contains(words, "--stdin") {
+		return strings.Join(words, " "), 0
+	}
+	if len(words) != 1 {
+		return "", c.usage(c.voice().usage("type"))
+	}
+	text, err := py.StdinLine(os.Stdin, true)
+	if err != nil {
+		return "", c.usage(err.Error())
+	}
+	return text, 0
+}
+
+// driverType is beam type [--enter] [--adb] <text> | --stdin on a TV whose driver types
+// without beam's session (device.TextTyper, Android TV). It takes some text, always.
+func (c *command) driverType(ctx context.Context, t device.TextTyper, args []string) int {
+	enter, asKeys := false, false
+	var words []string
+	for _, a := range args {
+		switch a {
+		case "--enter":
+			enter = true
+		case "--adb":
+			asKeys = true
+		default:
+			words = append(words, a)
+		}
+	}
+	text, code := c.textArg(words)
+	if code != 0 {
+		return code
+	}
+	if text == "" {
+		return c.usage(c.voice().usage("type"))
+	}
+	if w, ok := c.drv.(device.Prompter); ok {
+		w.PromptTo(c.stderr)
+	}
+	if err := t.TypeText(ctx, text, enter, asKeys); err != nil {
+		return c.say(err)
 	}
 	return 0
 }
@@ -243,6 +286,9 @@ func isJPEG(data []byte) bool {
 // TV's own JPEG), by default in the pictures folder as tv-<time>.png; - writes a PNG to
 // stdout.
 func (c *command) shot(ctx context.Context, args []string) int {
+	if sh, ok := c.drv.(device.Screenshotter); ok {
+		return c.driverShot(ctx, sh, args)
+	}
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
 		return code
@@ -302,18 +348,109 @@ func (c *command) shot(ctx context.Context, args []string) int {
 	return 0
 }
 
+// driverShot is beam shot [file|-] on a TV whose driver takes a screenshot without a
+// session (device.Screenshotter on the Driver, Android TV): the TV's own PNG, whatever the
+// file is called.
+func (c *command) driverShot(ctx context.Context, sh device.Screenshotter, args []string) int {
+	img, err := sh.Shot(ctx)
+	if err != nil {
+		return c.say(err)
+	}
+	if image.BlackPNG(img.Data) {
+		fmt.Fprintf(c.stderr, "note: %s\n", image.BlackNote)
+	}
+	if len(args) > 0 && args[0] == "-" {
+		if _, err := c.stdout.Write(img.Data); err != nil {
+			return c.say(err)
+		}
+		return 0
+	}
+	out := ""
+	if len(args) > 0 {
+		out = py.PathStr(py.ExpandUser(args[0]))
+	} else {
+		out = filepath.Join(picturesDir(), time.Now().Format("tv-20060102-150405.png"))
+		if err := os.MkdirAll(filepath.Dir(out), 0o777); err != nil {
+			return c.usage(oserr(err, filepath.Dir(out)))
+		}
+	}
+	if err := os.WriteFile(out, img.Data, 0o666); err != nil {
+		why := err.Error()
+		var errno syscall.Errno
+		if errors.As(err, &errno) {
+			why = py.Strerror(errno)
+		}
+		return c.usage("can't save the screenshot to " + out + ": " + why)
+	}
+	fmt.Fprintln(c.stdout, out)
+	return 0
+}
+
+// A peeker is where beam peek's frames come from and how they're shown.
+type peeker struct {
+	device.Screenshotter
+	title, ext string // the window's title, and the frames' file extension
+	black      func(*image.Shot) bool
+	// ends says whether an error ends it; after any other, the next frame is tried
+	ends func(error) bool
+}
+
+// driverPeekEnds is whether an error ends driverPeek: one the next frame would get too (not
+// allowed, offline). A busy TV misses a frame now and then, or takes too long.
+func driverPeekEnds(err error) bool {
+	return !errors.Is(err, device.ErrNoAnswer) && !errors.Is(err, device.ErrUnreachable)
+}
+
+// driverPeek is beam peek [secs] on a TV whose driver takes screenshots without a session.
+// What's missing here (mpv) is said before the TV is asked anything.
+func (c *command) driverPeek(ctx context.Context, sh device.Screenshotter, args []string) int {
+	every := time.Second
+	if len(args) > 0 {
+		f, ok := py.ParseFloat(args[0])
+		if !ok {
+			return c.usage(c.voice().usage("peek"))
+		}
+		every = peekEvery(f)
+	}
+	mpv, err := exec.LookPath("mpv")
+	if err != nil {
+		return c.usage("peek needs mpv to show the TV's screen (install mpv)")
+	}
+	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer catching.stop()
+	code := 0
+	if p, ok := c.drv.(device.PeekChecker); ok { // before a window opens
+		err = p.CheckPeek(ctx)
+	}
+	if err == nil {
+		code, err = c.peekIn(ctx, peeker{sh, "Android TV", "png", func(s *image.Shot) bool { return image.BlackPNG(s.Data) },
+			driverPeekEnds}, mpv, every)
+	}
+	catching.last()
+	switch {
+	case ctx.Err() != nil:
+		return c.stopped(ctx)
+	case err != nil:
+		return c.say(err)
+	}
+	return code
+}
+
 // peekViewer is mpv, idle in its own window, taking the pictures to show over its
 // control socket.
-func peekViewer(sock string) []string {
-	return []string{"--really-quiet", "--title=LG TV", "--idle=yes", "--force-window=yes",
+func peekViewer(sock, title string) []string {
+	return []string{"--really-quiet", "--title=" + title, "--idle=yes", "--force-window=yes",
 		"--image-display-duration=inf", "--keep-open=yes", "--no-osc", "--osd-level=0",
 		"--input-ipc-server=" + sock}
 }
 
 // peek is beam peek [secs]: the TV's screen in a window (mpv), a new frame every secs
 // (1 by default, 0.3 at least). It runs until the window closes (exit 0) or Ctrl+C or
-// SIGTERM (130), and closes mpv either way.
+// SIGTERM (beam ends by it), and closes mpv either way.
 func (c *command) peek(ctx context.Context, args []string) int {
+	if sh, ok := c.drv.(device.Screenshotter); ok {
+		return c.driverPeek(ctx, sh, args)
+	}
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
 		return code
@@ -335,12 +472,15 @@ func (c *command) peek(ctx context.Context, args []string) int {
 	if err != nil {
 		return c.usage("peek needs mpv to show the TV's screen (sudo pacman -S mpv)")
 	}
-	ctx, stop := untilSignal(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	code, err = c.peekIn(ctx, sh, mpv, every)
+	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer catching.stop()
+	code, err = c.peekIn(ctx, peeker{sh, "LG TV", "jpg", image.LooksBlack, func(err error) bool {
+		return errors.Is(err, device.ErrRefused) || errors.Is(err, device.ErrUnreachable)
+	}}, mpv, every)
+	catching.last()
 	switch {
 	case ctx.Err() != nil:
-		return 130
+		return c.stopped(ctx)
 	case err != nil:
 		return c.gone("peek", err)
 	}
@@ -363,14 +503,14 @@ const peekLongest = 1e6
 // peekIn runs mpv and feeds it a frame every so often. Each screenshot is a file that mpv
 // is told to load: fed as a stream on stdin, mpv stays on the first frame, as the frames
 // carry no usable timestamps.
-func (c *command) peekIn(ctx context.Context, sh device.Screenshotter, mpv string, every time.Duration) (int, error) {
+func (c *command) peekIn(ctx context.Context, sh peeker, mpv string, every time.Duration) (int, error) {
 	tmp, err := os.MkdirTemp("", "lgtv-peek-")
 	if err != nil {
 		return 0, err
 	}
 	defer os.RemoveAll(tmp)
 	sockPath := filepath.Join(tmp, "mpv.sock")
-	viewer := exec.Command(mpv, peekViewer(sockPath)...)
+	viewer := exec.Command(mpv, peekViewer(sockPath, sh.title)...)
 	viewer.Args[0] = "mpv"
 	viewer.Stdout, viewer.Stderr = c.stdout, c.stderr
 	if err := viewer.Start(); err != nil {
@@ -406,7 +546,7 @@ func (c *command) peekIn(ctx context.Context, sh device.Screenshotter, mpv strin
 	}
 	defer conn.Close()
 	// Ctrl-C or SIGTERM closes it at once: a write blocked on an mpv that stopped reading
-	// returns, and beam exits 130 and closes mpv
+	// returns, and beam closes mpv and ends by the signal
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
 	drained := make(chan struct{})
 	go func() { // mpv's replies and events; unread, they would stall it
@@ -421,7 +561,7 @@ func (c *command) peekIn(ctx context.Context, sh device.Screenshotter, mpv strin
 		start := time.Now()
 		img, err := sh.Shot(ctx)
 		if err != nil {
-			if errors.Is(err, device.ErrRefused) || errors.Is(err, device.ErrUnreachable) {
+			if sh.ends(err) {
 				return 0, err
 			}
 			// a busy TV misses one now and then (or doesn't answer in time); keep going
@@ -430,12 +570,12 @@ func (c *command) peekIn(ctx context.Context, sh device.Screenshotter, mpv strin
 			}
 			continue
 		}
-		if image.LooksBlack(img) && !warned {
+		if !warned && sh.black(img) {
 			fmt.Fprintf(c.stderr, "note: %s\n", image.BlackNote)
 			warned = true
 		}
 		// Two files in turn, so mpv never reads one while the next is written
-		frame := filepath.Join(tmp, fmt.Sprintf("frame%d.jpg", n%2))
+		frame := filepath.Join(tmp, fmt.Sprintf("frame%d.%s", n%2, sh.ext))
 		n++
 		if err := os.WriteFile(frame+".part", img.Data, 0o666); err != nil {
 			return 0, err

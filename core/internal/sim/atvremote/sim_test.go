@@ -425,6 +425,30 @@ func TestAClientItDoesntKnowIsTurnedAway(t *testing.T) {
 	}
 }
 
+func TestAClientPairedFromTheStart(t *testing.T) {
+	cert := clientCert(t)
+	known, err := x509.ParseCertificate(cert.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Start(Options{Paired: []*x509.Certificate{known}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	connect(t, s, cert).expect("power", golden(t, "tv-start-on"))
+	c, err := dial(t, s.APIPort(), clientCert(t))
+	if err == nil {
+		_, err = c.read()
+	}
+	if err == nil {
+		t.Fatal("a client it doesn't know got in")
+	}
+	if st := s.State(); st.Refused != 1 || st.Connections != 1 || st.PairConnections != 0 {
+		t.Fatalf("state: %+v", st)
+	}
+}
+
 func TestARefusedLinkAndWhatSetTells(t *testing.T) {
 	s := start(t)
 	cert := clientCert(t)
@@ -552,7 +576,7 @@ func boundTo(t *testing.T, s *Sim, ip string) {
 }
 
 func TestItRefusesAnAddressPastLoopback(t *testing.T) {
-	for _, host := range []string{"0.0.0.0", "::", "192.168.1.20", "10.0.0.1", "example.com", "localhost.example"} {
+	for _, host := range []string{"0.0.0.0", "::", "192.168.1.20", "10.0.0.1", "192.0.3.1", "198.51.100.7", "example.com", "localhost.example"} {
 		if s, err := Start(Options{Host: host}); err == nil {
 			s.Close()
 			t.Errorf("%s: it started", host)

@@ -51,7 +51,7 @@ beam screen extend               # make it a wireless 4K monitor
 
 Beam runs on any Linux and on macOS. It covers **LG webOS**, **Samsung Tizen** and **Android TV / Google TV** sets (Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield, ...), casts to a **Chromecast**, a Nest display or any other **DLNA** TV, and sets the volume on a **Sonos**, **Denon / Marantz (HEOS)** or **Yamaha MusicCast** speaker. On Linux it can also control the TV your computer is plugged into, over **HDMI-CEC**, with no network. [What works on each TV](#will-it-work-with-my-tv).
 
-Install with `brew install eyadsibai/tap/beam-tv` on a Mac, `yay -S beam-tv-bin` on Arch or `nix profile install github:eyadsibai/beam-tv` with Nix ([other ways](#install)), then `beam setup` finds your TVs in about 3 seconds.
+Install with `brew install eyadsibai/tap/beam-tv` on a Mac, `yay -S beam-tv-bin` on Arch or `nix profile install github:eyadsibai/beam-tv` with Nix ([other ways](#install)), then `beam setup` finds your TVs in about 4 seconds.
 
 On [Omarchy](https://omarchy.org) Beam adds a bar widget, and on a Mac a menu-bar app, each with a full remote (a touchpad, typing, YouTube search) and a caster window:
 
@@ -199,7 +199,7 @@ beam setup
 
 To try it without installing: `nix run github:eyadsibai/beam-tv -- setup`. In your own flake, `overlays.default` adds `pkgs.beam-tv`.
 
-The flake (x86_64 and aarch64, Linux and macOS) brings Python, uv, jq, ffmpeg (the headless build) and yt-dlp, and tab completion for bash, zsh and fish. Examples and the agent skill are under `share/beam-tv`. On Linux it also has the systemd user units under `share/systemd/user` and a copy of the bar plugin under `share/beam-tv/omarchy-plugin`. `androidtv` and `beam mpris` download their few Python libraries with uv the first time each runs, at the versions locked in the repo. The optional extras (avahi, Sunshine for `tv-screen`, libcec for HDMI-CEC, [and the rest](docs/install.md#what-each-program-is-for)) aren't included: install them alongside if you want them.
+The flake (x86_64 and aarch64, Linux and macOS) brings Python, uv, jq, ffmpeg (the headless build) and yt-dlp, and tab completion for bash, zsh and fish. Examples and the agent skill are under `share/beam-tv`. On Linux it also has the systemd user units under `share/systemd/user` and a copy of the bar plugin under `share/beam-tv/omarchy-plugin`. `beam mpris` downloads its few Python libraries with uv the first time it runs, at the versions locked in the repo. The optional extras (avahi, Sunshine for `tv-screen`, libcec for HDMI-CEC, [and the rest](docs/install.md#what-each-program-is-for)) aren't included: install them alongside if you want them.
 
 ### On Ubuntu, Debian or Fedora
 
@@ -217,7 +217,7 @@ beam setup
 
 `install.sh` links the commands into `~/.local/bin` and copies the bar plugin into `~/.config/omarchy/plugins/eyad.beam` (Omarchy won't validate or update a plugin made of links). Make sure `~/.local/bin` is on your `PATH`. On Omarchy it also adds a **TV** submenu to the Omarchy menu.
 
-`install.sh` needs [Go](https://go.dev/dl/) 1.24 or newer: it builds `beam-core`, Beam's Go core, which runs every LG and Samsung TV command, most of Beam's commands for an HDMI-CEC TV (Linux) and a Google Cast device (casting to it too), a Sonos's volume, and `dlna`. Without Go it stops and installs nothing.
+`install.sh` needs [Go](https://go.dev/dl/) 1.24 or newer: it builds `beam-core`, Beam's Go core, which runs every LG, Samsung and Android TV command, most of Beam's commands for an HDMI-CEC TV (Linux) and a Google Cast device (casting to it too), the speakers, and `dlna`. Without Go it stops and installs nothing.
 
 To update: `git pull && ./install.sh`; the caster's background service picks up the new version by itself. More in [Installing Beam](docs/install.md#installsh).
 
@@ -233,9 +233,13 @@ The `lgtv` command is gone: every LG command is now `beam tv <command>`, with th
 
 `cectv`, for a TV over HDMI-CEC, is gone too: `cectv <command>` is now `beam tv <command>`, and `cectv find` is `beam adapters` ([the table](docs/using-beam.md#coming-from-cectv)).
 
+### Coming from `androidtv`
+
+`androidtv` is gone in the same way: every Android TV command is now `beam tv <command>` (`androidtv adb setup` is `beam tv adb setup`), and most are `beam <command>` too. Your TV stays paired, and its settings, network debugging and `ANDROIDTV_HOST` are unchanged. (With two Android TVs, Beam may ask you to pair one of them again, once: the old command could save one TV's MAC address on the other's line.) [What replaces each command](docs/using-beam.md#coming-from-androidtv).
+
 ## First run
 
-Turn the TV on and run `beam setup`. It finds your TVs and speakers in about 3 seconds, pairs the one you pick (accept the prompt on the TV, or type the code an Android TV shows) and names it. Then:
+Turn the TV on and run `beam setup`. It finds your TVs and speakers in about 4 seconds, pairs the one you pick (accept the prompt on the TV, or type the code an Android TV shows) and names it. Then:
 
 ```sh
 beam status
@@ -259,7 +263,7 @@ Something didn't work, in the terminal or the bar? `beam doctor` checks the setu
 
 ## Contributing
 
-Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml) (Android TV ones most of all), [letter-grid layouts for more apps](https://github.com/eyadsibai/beam-tv/issues/new?template=grid_layout.yml), and more TV brands (Roku and Fire TV are next). Please run the tests and `uvx ruff check .local/bin/{androidtv,cast} .local/share/beam tests` before opening a PR. A change people will notice also updates the README or [the guides](docs/), [the agent skill](skills/beam/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. [CONTRIBUTING.md](CONTRIBUTING.md) explains how Beam is put together and how it's tested.
+Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml) (Android TV ones most of all), [letter-grid layouts for more apps](https://github.com/eyadsibai/beam-tv/issues/new?template=grid_layout.yml), and more TV brands (Roku and Fire TV are next). Please run the tests and `uvx ruff check .local/bin/cast .local/share/beam tests` before opening a PR. A change people will notice also updates the README or [the guides](docs/), [the agent skill](skills/beam/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. [CONTRIBUTING.md](CONTRIBUTING.md) explains how Beam is put together and how it's tested.
 
 ## License
 

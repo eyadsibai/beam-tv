@@ -141,15 +141,16 @@ SHARE="${SELF%/*}/../share/beam"
 # mute, unmute, input, key, the media keys, pipe, remote, what it can't do and beam tv
 # [<command>] on an HDMI-CEC TV; LG's but devmode, youtube search and
 # beam tv find (beam discover) on a Samsung TV; status, on, vol, mute, unmute, play,
-# pause, stop and youtube (beam tv <them> too) on a Google Cast device; status, on, off, vol,
-# mute, unmute, key, input, app, open, youtube, the media keys and pair on an Android TV
-# (status and app only without network debugging); vol, mute and unmute through a speaker of
-# any kind (Sonos, HEOS, MusicCast), for any TV; beam sonos's own commands; and beam screen
-# (but setup and pair) and beam headless, for any TV. It hands the
-# rest back with BEAM_CORE_DECLINED set: other kinds of TV, the rest of a linked speaker's
-# side, scenes, setup.
-# What this script does for an LG, Samsung or HDMI-CEC TV itself goes to beam-core too (core_tv),
-# so Beam needs it. BEAM_NO_CORE=1 keeps whole commands here; the TV's half is still beam-core's.
+# pause, stop and youtube (beam tv <them> too) on a Google Cast device; LG's but devmode
+# and youtube search, and beam tv [<command>], on an Android TV; vol,
+# mute and unmute through a speaker of any kind (Sonos, HEOS, MusicCast), for any TV, and that
+# speaker's line in status; and beam sonos; and beam screen (but
+# setup and pair) and beam headless, for any TV. It hands the rest back with BEAM_CORE_DECLINED
+# set: other kinds of TV, scenes, setup. A speaker here (a scene's lines, status on another
+# kind of TV) is beam-core's too (core_speaker), with BEAM_NO_CORE=1 as without.
+# What this script does for an LG, Samsung, Android or HDMI-CEC TV itself goes to beam-core too
+# (core_tv), so Beam needs it. BEAM_NO_CORE=1 keeps whole commands here; the TV's half is still
+# beam-core's.
 CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
 # What this beam needs of beam-core: beam-core --api says what it offers (the same number
 # as api in core/cmd/beam-core/main.go). It goes up only when this script, or a tool beside
@@ -159,8 +160,11 @@ CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
 # lacks fails.
 # 3: beam-core tv for an HDMI-CEC TV, and beam adapters
 # 4: beam-core chromecast-pipe, which cast runs for a Google Cast device
-# 5: beam screen, for .local/bin/tv-screen
-BEAM_CORE_API=5
+# 5: beam-core speaker, one command for a speaker of any kind (core_speaker)
+# 6: beam-core discover, the search of the network
+# 7: beam-core tv for an Android TV
+# 8: beam screen, for .local/bin/tv-screen
+BEAM_CORE_API=8
 REBUILD_CORE="rebuild beam-core: ./install.sh in the checkout (it needs Go), or update Beam's package"
 core_ready() { # is beam-core there (asked once a run, and the answer passed on to what beam runs)
   [[ -x $CORE ]] || return 1
@@ -179,11 +183,11 @@ if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
   unset BEAM_CORE_DECLINED
 elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
   # go_tv_set_up <command>: whether the config sets up a TV whose beam tv <command> Go may do
-  # ("" is beam tv alone, the tool's help: Go's for HDMI-CEC, bash's way for the others)
-  # (BEAM_TV_<name>="lg ...", or any of TV_KINDS' names for LG, Samsung and HDMI-CEC; for Google
-  # Cast, what chromecast_tv took), read without sourcing it: it goes to Go only then (Go hands back
-  # any it doesn't take, or that isn't its TV's; below, an LG, Samsung or HDMI-CEC TV's goes to
-  # beam-core tv all the same). The config only, not the learned file: safe, as a beam tv this
+  # ("" is beam tv alone, the tool's help: Go's for Android TV and HDMI-CEC, bash's way for the others)
+  # (BEAM_TV_<name>="lg ...", or any of TV_KINDS' names for LG, Samsung, Android TV and HDMI-CEC; for
+  # Google Cast, what chromecast_tv took), read without sourcing it: it goes to Go only then (Go hands back
+  # any it doesn't take, or that isn't its TV's; below, an LG, Samsung, Android or HDMI-CEC TV's goes
+  # to beam-core tv all the same). The config only, not the learned file: safe, as a beam tv this
   # misses still reaches beam-core tv from bash (core_tv) on those TVs, and bash's own way for the others
   go_tv_set_up() {
     local f="${XDG_CONFIG_HOME:-$HOME/.config}/beam/config" line
@@ -192,7 +196,7 @@ elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
     while IFS= read -r line || [[ -n $line ]]; do
       # its kind, any case, as TV_KINDS takes it (only ever compared)
       [[ $line =~ $re ]] || continue
-      [[ ${BASH_REMATCH[2],,} == @(cec|hdmi|hdmicec) ]] && return 0
+      [[ ${BASH_REMATCH[2],,} == @(cec|hdmi|hdmicec|androidtv|android|googletv) ]] && return 0
       [[ ${BASH_REMATCH[2],,} == @(lg|lgtv|webos|samsung|samsungtv|tizen) && -n $1 ]] && return 0
       [[ ${BASH_REMATCH[2],,} == @(chromecast|googlecast|nest) &&
          $1 == @(vol|volume|mute|unmute|play|pause|stop|youtube) ]] && return 0
@@ -211,6 +215,7 @@ elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
       status|on|off|vol|volume|mute|unmute|pipe|remote|app|close|input|key|notify) return 0 ;;
       open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode|youtube|sonos) return 0 ;;
       screen|headless) return 0 ;;
+      tvs|speakers|use|link|forget|discover|log|logs|--complete) return 0 ;;   # the settings, the search and the log
       # beam tv [<command>]: on and off, for any TV; the rest when the config has a TV Go does it for
       tv) [[ ${2:-} == @(on|off) ]] || go_tv_set_up "${2:-}" ;;
       apps) shift; [[ " $* " == *" --all "* ]] ;;   # beam apps --all; plain beam apps stays here
@@ -221,11 +226,42 @@ elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
   if go_might_do "$@"; then BEAM_SCRIPT="$SELF" exec "$CORE" beam "$@"; fi
 fi
 NO_CORE="in beam-core, which isn't installed beside $SELF; install Go and run ./install.sh in the checkout, or install Beam's package"
-TV_NO_CORE="an LG, Samsung or HDMI-CEC TV's commands are $NO_CORE"
-# core_tv <command>: beam tv <command> on the LG, Samsung or HDMI-CEC TV this script has worked
-# out (BEAM_TV), in beam-core: the TV's half of what this script does itself
+# core_for <API> <what>: whether beam-core is there and offers at least API, the number that
+# brought what's asked of it ("a speaker's commands"). When it doesn't, CORE_WHY says why: an
+# older one has only words of its own for it ("no tool called speaker")
+core_for() {
+  if ! core_ready; then CORE_WHY="$2 are $NO_CORE"; return 1; fi
+  ((10#$BEAM_CORE_API_SEEN >= $1)) && return
+  local code=0
+  if ((10#$BEAM_CORE_API_SEEN == 0)); then "$CORE" --api >/dev/null 2>&1 || code=$?; fi
+  if ((code == 126 || code == 127)); then   # not an old one: the shell couldn't start it
+    CORE_WHY="$2 are in beam-core, and $CORE can't run on this computer; $REBUILD_CORE"
+    return 1
+  fi
+  CORE_WHY="$2 need a newer beam-core ($CORE offers $BEAM_CORE_API_SEEN, they need $1); $REBUILD_CORE"
+  return 1
+}
+# The numbers (see BEAM_CORE_API) of what this script runs of it: for a TV of this kind, for a
+# speaker. A kind that core_tv does has its number here, or none of its commands run.
+core_tv_api() { # <kind>: TV_API is its number; false for a kind core_tv doesn't do
+  case "${1:-lg}" in
+    lg) TV_API=1 ;;
+    samsung) TV_API=2 ;;
+    cec) TV_API=3 ;;
+    androidtv) TV_API=7 ;;
+    *) return 1 ;;
+  esac
+}
+core_for_tv() {
+  if ! core_tv_api "${1:-}"; then CORE_WHY="no beam-core is known to have a $1 TV's commands"; return 1; fi
+  core_for "$TV_API" "an LG, Samsung, Android or HDMI-CEC TV's commands"
+}
+core_for_speaker() { core_for 5 "a speaker's commands"; }
+# core_tv <command>: beam tv <command> on the LG, Samsung, Android or HDMI-CEC TV this script has
+# worked out (BEAM_TV, of the kind BEAM_TV_KIND), in beam-core: the TV's half of what this script
+# does itself
 core_tv() {
-  core_ready || die "$TV_NO_CORE"
+  core_for_tv "${BEAM_TV_KIND:-}" || die "$CORE_WHY"
   BEAM_SCRIPT="$SELF" "$CORE" tv "$@"
 }
 # core_adapters [--json]: beam adapters, which is beam-core's alone, with no TV set up too
@@ -260,7 +296,7 @@ export BEAM_ERRFILE="$LOG_DIR/.err.$$"
 # without sourcing it (beam log, logs, tvs and doctor run before the config is)
 log_debugging() {
   [[ ${BEAM_DEBUG:-0} == 0 ]] || return 0
-  if [[ -n ${BEAM_LOG_DEBUG:-} ]]; then [[ $BEAM_LOG_DEBUG != 0 ]]; return; fi
+  if [[ -n ${BEAM_LOG_DEBUG:-} ]]; then [[ $BEAM_LOG_DEBUG != 0 ]]; return $?; fi   # $?: in a trap, a bash before 5.3 returns what was there before it
   if [[ -z $log_debug_conf ]]; then
     log_debug_conf=0
     local f="${XDG_CONFIG_HOME:-$HOME/.config}/beam/config" line
@@ -613,6 +649,14 @@ while (($#)); do
   esac
 done
 
+# beam --complete tvs|speakers, for the shells' completions: the lists from the settings' text,
+# without sourcing the config (a Tab mustn't run it) or logging a line
+if [[ ${1:-} == --complete && ${2:-} == @(tvs|speakers) ]]; then
+  log_handoff
+  [[ -z $want_tv ]] || export BEAM_TV="$want_tv"
+  exec "${SETTINGS[@]}" "$2"
+fi
+
 # beam <tv> <command>: a word that isn't a command or a scene, and names a TV (or starts
 # the name of just one), picks that TV
 if (($# > 1)) && ! is_command "$1" && [[ ! -f $BEAM_DIR/scenes/$1 ]] &&
@@ -704,7 +748,7 @@ if [[ ${1:-} == @(tvs|speakers|scenes) ]]; then
   exit
 fi
 # The TV and speaker to use, worked out once, in tvcommon.py. BEAM_TV (exported) makes
-# beam-core, androidtv, cast and tv-screen use the same TV.
+# beam-core, cast and tv-screen use the same TV.
 # beam use, forget and setup need no current TV: they're how a config whose current TV is
 # gone (or a -t or BEAM_TV naming one) gets put right, so they run without one.
 if [[ ${1:-} == @(use|forget|setup) ]]; then
@@ -720,33 +764,35 @@ SONOS="$BEAM_SONOS_HOST"              # the speaker's address, whatever its kind
 SPEAKER_KIND="${BEAM_SPEAKER_KIND:-sonos}"
 read -ra SPEAKER_OPTS <<<"$BEAM_SPEAKER_OPTS"   # zone=..., pid=...
 case "${BEAM_TV_KIND:-lg}" in
-  lg|samsung|cec) TV=core_tv; core_ready || true ;;   # asked here, so $(core_tv ...) subshells don't ask (and warn) again
-  androidtv) TV=androidtv ;;
+  lg|samsung|cec|androidtv) TV=core_tv; core_ready || true ;;   # asked here, so $(core_tv ...) subshells don't ask (and warn) again
   dlna)      TV=dlna_tv ;;
   chromecast) TV=chromecast_tv ;;
   *) echo "beam: TV '$BEAM_TV' has an unknown kind '$BEAM_TV_KIND' (lg, samsung, androidtv, chromecast, dlna or cec)" >&2; exit 1 ;;
 esac
+[[ -z $SONOS ]] || core_ready || true   # asked here too, for the speaker (core_speaker)
 SCENES="$BEAM_DIR/scenes"
 
-# soco-cli's `sonos` (for `beam sonos` commands sonos.py doesn't know), its output and errors
+# soco-cli's `sonos` (for `beam sonos` commands Beam doesn't have), its output and errors
 # without control characters: they carry what the speaker says, which mustn't reach the
 # terminal as escapes. Unbuffered, so a command that keeps printing (track_follow) still
 # shows each line as it comes through the pipe.
 sanitize() { tr -d '\000-\010\013-\037\177'; }
 sonos_safe() { { PYTHONUNBUFFERED=1 sonos "$@" 2>&1 1>&3 3>&- | sanitize >&2; } 3>&1 | sanitize; }
 
-# The speaker linked to the TV (or picked by -s): a Sonos through Beam's own sonos.py;
-# Denon/Marantz (HEOS) and Yamaha (MusicCast) through speaker.py.
-#   speaker volume [N] | up | down | mute [on|off] | playback
+# core_speaker <command>: one command for the speaker linked to the TV (or picked by -s), in
+# beam-core: a Sonos, a Denon/Marantz (HEOS) or a Yamaha (MusicCast).
+core_speaker() {
+  core_for_speaker || die "$CORE_WHY"
+  "$CORE" speaker "$SPEAKER_KIND" "$SONOS" "$@"
+}
+#   speaker volume [N] | up | down | mute [on|off] | playback | status
 speaker() {
-  case "$SPEAKER_KIND" in
-    sonos)
-      case "$1" in
-        up)   sonos_cmd relative_volume 5 ;;
-        down) sonos_cmd relative_volume -5 ;;
-        *)    sonos_cmd "$@" ;;
-      esac ;;
-    heos|musiccast) "$PYTHON" -B "$SHARE/speaker.py" "$SPEAKER_KIND" "$SONOS" "${SPEAKER_OPTS[@]}" "$@" ;;
+  case "$SPEAKER_KIND $1" in
+    "sonos up")        core_speaker relative_volume 5 ;;
+    "sonos down")      core_speaker relative_volume -5 ;;
+    "sonos "*)         core_speaker "$@" ;;
+    "heos "*|"musiccast "*)
+                       core_speaker "${SPEAKER_OPTS[@]}" "$@" ;;
     *) die "speaker ${BEAM_SONOS_NAME:-$SONOS} has an unknown kind '$SPEAKER_KIND' (sonos, heos or musiccast)" ;;
   esac
 }
@@ -855,7 +901,7 @@ apps_all() {
       jq -r '.apps[] | .name + (" " * (28 - (.name | length))) + " " + .id' <<<"$got"
     fi
   elif ((json)); then
-    "$TV" apps --json | jq 'map({id, title: .name})'   # beam tv apps (LG) and androidtv: [{"id", "name"}]
+    "$TV" apps --json | jq 'map({id, title: .name})'   # beam tv apps (LG, Android TV): [{"id", "name"}]
   else
     "$TV" apps
   fi
@@ -868,7 +914,7 @@ usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; }
 # which goes on to its next line, it just runs.
 IN_SCENE=""
 run_last() {
-  if [[ -z $IN_SCENE && $1 == core_tv ]] && core_ready; then BEAM_SCRIPT="$SELF" exec_logged "$CORE" tv "${@:2}"; fi
+  if [[ -z $IN_SCENE && $1 == core_tv ]] && core_for_tv "${BEAM_TV_KIND:-}"; then BEAM_SCRIPT="$SELF" exec_logged "$CORE" tv "${@:2}"; fi
   if [[ -z $IN_SCENE && $(type -t "$1") == file ]]; then exec_logged "$@"; fi
   "$@"
 }
@@ -906,7 +952,7 @@ youtube() {
 
 wait_tv() {
   local secs="${1:-40}" end=$((SECONDS + ${1:-40}))
-  [[ $TV != core_tv ]] || core_ready || die "$TV_NO_CORE"   # not into the /dev/null below
+  [[ $TV != core_tv ]] || core_for_tv "${BEAM_TV_KIND:-}" || die "$CORE_WHY"   # not into the /dev/null below
   echo "waiting for the TV (up to ${secs}s)..."
   until "$TV" status >/dev/null 2>&1; do
     ((SECONDS < end)) || die "TV didn't come up within ${secs}s"
@@ -988,8 +1034,10 @@ offer_bar_widget() {
   fi
 }
 
-discover_json() {
-  "$PYTHON" -B "$SHARE/discover.py" --json
+# The TVs and speakers on the network, or at the address given, which beam-core looks for
+discover_json() { # [ip]
+  core_for 6 "the searches of the network" || die "$CORE_WHY"
+  BEAM_SCRIPT="$SELF" "$CORE" discover "$@"
 }
 
 # The HDMI-CEC adapters on this computer, as found devices: a TV plugged into one is
@@ -999,10 +1047,6 @@ discover_json() {
 cec_json() {
   local found
   if [[ $OSTYPE != linux* ]] || ! command -v cec-client >/dev/null; then echo '[]'; return; fi
-  if ! core_ready; then
-    echo "beam: a TV on this computer's HDMI-CEC adapter isn't offered: beam adapters is $NO_CORE" >&2
-    echo '[]'; return
-  fi
   found="$(core_adapters --json 2>/dev/null)" || found='[]'
   jq --argjson tvs "$("${SETTINGS[@]}" tvs --json)" '
       ([$tvs[] | select(.kind == "cec") | .host]) as $saved
@@ -1023,7 +1067,8 @@ with_names() {
 cmd_discover() {
   local json
   echo "searching the network..." >&2
-  json="$(discover_json | with_names)"
+  json="$(discover_json)"
+  json="$(with_names <<<"$json")"
   if [[ ${1:-} == --json ]]; then echo "$json"; return; fi
   [[ $(jq length <<<"$json") -gt 0 ]] || { echo "nothing found (see: beam setup --help)"; return; }
   jq -r '.[] | "\(.ip)\t\(.kind)\t\(.name)\t\(.manufacturer) \(.model)\t\(if .setup_as != "" then "(set up as \(.setup_as))" else "" end)"' <<<"$json" |
@@ -1064,30 +1109,31 @@ setup_tv() { # setup_tv <device json>
   "${SETTINGS[@]}" add-tv "$name" "$kind" "$ip" --keep-default
   undo() { ((new)) && "${SETTINGS[@]}" forget "$name" >/dev/null; die "$*"; }
   echo "setting up $label ($ip) as $name" >&2
+  # said here: core_tv's own words go to /dev/null below, and would end beam with the TV saved
+  [[ $kind != @(lg|samsung|cec|androidtv) ]] || core_for_tv "$kind" || undo "$CORE_WHY"
   case "$kind" in
     lg) tool=core_tv
         echo "connecting (if the TV asks whether to allow this machine, accept it)..." >&2
-        BEAM_TV="$name" core_tv status >/dev/null || undo "couldn't connect to $label; run beam setup again" ;;
+        BEAM_TV="$name" BEAM_TV_KIND="$kind" core_tv status >/dev/null || undo "couldn't connect to $label; run beam setup again" ;;
     samsung) tool=core_tv
-        core_ready || undo "$TV_NO_CORE"   # said here: core_tv's own words go to /dev/null below
-        if ! BEAM_TV="$name" core_tv status >/dev/null 2>&1 || [[ ! -s $BEAM_DIR/keys/$name.samsung-token ]]; then
+        if ! BEAM_TV="$name" BEAM_TV_KIND="$kind" core_tv status >/dev/null 2>&1 || [[ ! -s $BEAM_DIR/keys/$name.samsung-token ]]; then
           echo "accept the prompt on the TV to let this machine control it..." >&2
-          BEAM_TV="$name" core_tv pair "$ip" >&2 || undo "pairing didn't finish; run beam setup again"
+          BEAM_TV="$name" BEAM_TV_KIND="$kind" core_tv pair "$ip" >&2 || undo "pairing didn't finish; run beam setup again"
         fi ;;
-    androidtv) tool=androidtv
-        if ! BEAM_TV="$name" androidtv status >/dev/null 2>&1; then
+    androidtv) tool=core_tv
+        if ! BEAM_TV="$name" BEAM_TV_KIND="$kind" core_tv status >/dev/null 2>&1; then
           echo "pairing: the TV shows a code; type it here" >&2
-          BEAM_TV="$name" androidtv pair "$ip" >&2 || undo "pairing didn't finish; run beam setup again"
+          BEAM_TV="$name" BEAM_TV_KIND="$kind" core_tv pair "$ip" >&2 || undo "pairing didn't finish; run beam setup again"
         fi
         # Optional, like LG's Developer Mode: the TV's network debugging (ADB)
         if [[ -t 0 ]] && ! "${SETTINGS[@]}" tvs --json | jq -e --arg n "$name" '.[] | select(.name == $n) | .adb' >/dev/null &&
            ask "also turn on network debugging (ADB) on $label? Optional: it adds screenshots, the installed apps, what's playing and seeking" n; then
-          BEAM_TV="$name" androidtv adb setup >&2 || echo "skipped; any time later: beam -t $name tv adb setup" >&2
+          BEAM_TV="$name" BEAM_TV_KIND="$kind" core_tv adb setup >&2 || echo "skipped; any time later: beam -t $name tv adb setup" >&2
         fi ;;
     chromecast) tool=""
        echo "$label is a Google Cast device: beam cast, vol and mute work" >&2 ;;
     cec) tool=""   # nothing to pair; its status asks the TV over the cable
-        if BEAM_TV="$name" core_tv status >/dev/null 2>&1; then
+        if BEAM_TV="$name" BEAM_TV_KIND="$kind" core_tv status >/dev/null 2>&1; then
           echo "the TV answers over HDMI-CEC" >&2
         else
           echo "the TV didn't answer over HDMI-CEC yet; turn on CEC in its settings (Anynet+, SimpLink, Bravia Sync, ...), then: beam -t $name tv status" >&2
@@ -1107,12 +1153,13 @@ setup_tv() { # setup_tv <device json>
       *) "${SETTINGS[@]}" tv-set "$name" cast "$cast_id" || echo "beam: couldn't note that $name takes Google Cast" >&2 ;;
     esac
   fi
-  [[ -z $tool ]] || BEAM_TV="$name" "$tool" status >/dev/null 2>&1 || log_tolerated  # learns its MAC, for turning it on
+  [[ -z $tool ]] || BEAM_TV="$name" BEAM_TV_KIND="$kind" "$tool" status >/dev/null 2>&1 || log_tolerated  # learns its MAC, for turning it on
   echo "$name"
 }
 
 cmd_setup() {
-  local want="${1:-}" json tvs n choice i
+  local want json tvs n choice i
+  read -r want <<<"${1:-}" || true   # without the spaces around it
   if [[ $want == -h || $want == --help ]]; then
     cat <<'EOF2'
 beam setup [ip]   find the TVs and speakers on this network, pair them, name them, save them
@@ -1123,13 +1170,15 @@ displays (Google Cast), any other DLNA TV (casting only), and speakers: Sonos, D
 Cast. On Linux with libcec's cec-client, it also offers the TV this computer is plugged into,
 over HDMI-CEC. Set up one TV or all of them; run it again any time to add another. Nothing
 found? The TV must be on and on the same network as this machine
-(not a guest network); you can also give its address: beam setup 192.168.1.20
+(not a guest network); you can also give its address: beam setup 192.168.1.20, even when
+it's on another network of your home that this machine can reach
 On Omarchy, without Beam's bar widget, it then offers to put it on the bar (asks first).
 EOF2
     return
   fi
   echo "searching the network for TVs and speakers..."
-  json="$({ discover_json; cec_json; } | jq -s 'add' | with_names)"
+  json="$(discover_json ${want:+"$want"})"
+  json="$({ printf '%s\n' "$json"; cec_json; } | jq -s 'add' | with_names)"
   if [[ -n $want ]]; then
     json="$(jq --arg ip "$want" '[.[] | select(.ip == $ip)]' <<<"$json")"
     [[ $(jq length <<<"$json") != 0 ]] || die "$want didn't answer as a TV or speaker. Is it on, and on this network?"
@@ -1260,11 +1309,12 @@ status_json() {
   # Each job says why it failed in a file of its own (BEAM_ERRFILE): run side by side, one's
   # tolerated reason mustn't sit in a file the others share, where any of them could take it
   # up. Their failures are reported in the JSON; the files go with $tmp.
-  { rc=0; BEAM_ERRFILE="$tmp/tv.err" "$TV" status >"$tmp/tv" 2>/dev/null || rc=$?; echo "$rc" >"$tmp/tv.rc"; } &
+  # (in its own subshell: with no beam-core, core_tv dies, and the exit code is still noted)
+  { rc=0; (BEAM_ERRFILE="$tmp/tv.err" "$TV" status >"$tmp/tv" 2>/dev/null) || rc=$?; echo "$rc" >"$tmp/tv.rc"; } &
   if [[ -n $SONOS && $SPEAKER_KIND == sonos ]]; then
-    { BEAM_ERRFILE="$tmp/sonos.err" sonos_cmd status >"$tmp/sonos" 2>/dev/null || :; } &
+    { BEAM_ERRFILE="$tmp/sonos.err" speaker status >"$tmp/sonos" 2>/dev/null || :; } &
   elif [[ -n $SONOS && $SPEAKER_KIND == @(heos|musiccast) ]]; then
-    # One connection for all three (a HEOS speaker serves few at a time), as sonos.py's lines
+    # One connection for all three (a HEOS speaker serves few at a time), as the Sonos's lines
     { local st
       st="$(BEAM_ERRFILE="$tmp/speaker.err" speaker status 2>/dev/null)" || st='{}'
       jq -r '"volume \(.volume // "")", "mute \(if .muted == true then "on" elif .muted == false then "off" else "" end)",
@@ -1289,7 +1339,7 @@ status_json() {
   jq -n \
     --arg backend "${BEAM_TV_KIND:-lg}" --arg id "$BEAM_TV" --arg sonos_id "$BEAM_SONOS_NAME" \
     --argjson tvs "$("${SETTINGS[@]}" tvs --json)" --argjson speakers "$("${SETTINGS[@]}" speakers --json)" \
-    --arg rc "$(cat "$tmp/tv.rc")" \
+    --arg rc "$(cat "$tmp/tv.rc" 2>/dev/null || echo 1)" \
     --arg power "$(field power)" --arg app "$(field app)" --arg name "$(field tv)" \
     --arg tvvol "${tvvol%% *}" --arg tvmuted "$([[ $tvvol == *muted* ]] && echo 1)" \
     --arg vol "$(sonos_field volume)" --arg mute "$(sonos_field mute)" \
@@ -1378,24 +1428,80 @@ print(json.dumps(rows, indent=2, ensure_ascii=False))
 PY
 }
 
+# scene_words <line>: the words of a scene's line, quotes as a shell's, in the caller's array w,
+# and the line without its comment in the caller's line; 1 when there's nothing in it.
+scene_words() {
+  # A comment starts the line or follows a space, so a # inside a word (a URL's) stays
+  [[ $1 != \#* ]] || return 1
+  line="${1%%[[:space:]]#*}"
+  [[ -n ${line//[[:space:]]} ]] || return 1
+  if [[ $line == *[\'\"]* ]]; then
+    mapfile -d '' -t w < <("$PYTHON" -c 'import shlex, sys; sys.stdout.buffer.write(b"".join(a.encode() + b"\0" for a in shlex.split(sys.argv[1])))' "$line")
+  else
+    read -ra w <<<"$line"
+  fi
+}
+
+# scene_can_run <scene file>: whether beam-core has what the scene's lines for an LG, Samsung, Android or
+# HDMI-CEC TV, and for a speaker, need of it (CORE_WHY: why not). Not told: what another scene in
+# it needs, and what a program it runs does (beam cast, beam screen).
+scene_can_run() {
+  core_ready && core_matches && return   # this beam's own has everything
+  local line
+  local -a w
+  while IFS= read -r line || [[ -n $line ]]; do
+    scene_words "$line" 2>/dev/null || continue
+    scene_line_can_run "${w[@]}" || return 1
+  done <"$1"
+}
+scene_line_can_run() {
+  local tv="" speaker="" resolved
+  while (($#)); do   # a line for another TV or speaker names it first
+    case "$1" in
+      -t|--tv) tv="${2:-}"; shift ;;
+      --tv=*) tv="${1#*=}" ;;
+      -s|--speaker|--sonos) speaker="${2:-}"; shift ;;
+      --speaker=*|--sonos=*) speaker="${1#*=}" ;;
+      *) break ;;
+    esac
+    shift || true
+  done
+  local kind="${BEAM_TV_KIND:-}" linked="$SONOS"
+  if [[ -n $tv$speaker ]]; then
+    # One that isn't set up is for the line itself to say
+    resolved="$("${SETTINGS[@]}" env --tv "${tv:-$BEAM_TV}" --sonos "$speaker" 2>/dev/null)" || return 0
+    local BEAM_TV BEAM_TV_KIND BEAM_TV_HOST BEAM_SONOS_NAME BEAM_SONOS_HOST BEAM_SPEAKER_KIND BEAM_SPEAKER_OPTS BEAM_CONFIGURED
+    eval "$resolved"
+    kind="$BEAM_TV_KIND" linked="$BEAM_SONOS_HOST"
+  fi
+  case "${1:-} ${2:-}" in
+    "vol "*|"volume "*|"mute "*|"unmute "*) if [[ -n $linked ]]; then core_for_speaker; return; fi ;;
+    "sonos volume"|"sonos relative_volume"|"sonos mute"|"sonos playback") core_for_speaker; return ;;
+    "off --in"|"off --in="*|"off --cancel") return 0 ;;   # its sleep timer, kept on this computer
+    "tv off") [[ ${3:-} != @(--in|--in=*|--cancel) ]] || return 0 ;;
+    "apps "*) [[ " $* " == *" --all "* ]] || return 0 ;;
+    "youtube search") [[ " $* " == *" --on-tv "* ]] || return 0 ;;
+    "youtube ") [[ ! -f $SCENES/youtube ]] || return 0 ;;   # a scene of that name
+    "status "*|"on "*|"off "*|"tv "*|"pipe "*|"remote "*|"app "*|"close "*|"input "*|"key "*|"notify "*|"open "*|\
+    "type "*|"gridtype "*|"shot "*|"peek "*|"play "*|"pause "*|"stop "*|"ff "*|"rew "*|"pair "*|"youtube "*|\
+    "devmode "*|"wait-tv "*) ;;
+    *) return 0 ;;
+  esac
+  ! core_tv_api "$kind" || core_for_tv "$kind"
+}
+
 run_scene() {
   local file="$SCENES/$1" line
   IN_SCENE=1
-  local -a args
+  # Before its first line: a scene that beam-core is too old for stops with nothing done, not halfway
+  scene_can_run "$file" || die "$CORE_WHY"
+  local -a w
   while IFS= read -r line || [[ -n $line ]]; do
-    # A comment starts the line or follows a space, so a # inside a word (a URL's) stays
-    [[ $line == \#* ]] && continue
-    line="${line%%[[:space:]]#*}"
-    [[ -z ${line//[[:space:]]} ]] && continue
+    scene_words "$line" || continue
     echo "> beam $line"
-    if [[ $line == *[\'\"]* ]]; then
-      mapfile -d '' -t args < <("$PYTHON" -c 'import shlex, sys; sys.stdout.buffer.write(b"".join(a.encode() + b"\0" for a in shlex.split(sys.argv[1])))' "$line")
-    else
-      read -ra args <<<"$line"
-    fi
-    case "${args[0]}" in
-      -t|--tv|--tv=*|-s|--speaker|--speaker=*|--sonos|--sonos=*) "$0" "${args[@]}" ;;  # another TV or speaker: its own run
-      *) main "${args[@]}" ;;
+    case "${w[0]}" in
+      -t|--tv|--tv=*|-s|--speaker|--speaker=*|--sonos|--sonos=*) "$0" "${w[@]}" ;;  # another TV or speaker: its own run
+      *) main "${w[@]}" ;;
     esac
   done <"$file"
 }
@@ -1487,16 +1593,13 @@ devmode() {
     while IFS= read -r name; do
       [[ -s $BEAM_DIR/keys/$name.lg-devmode-token ]] || continue
       any=1
-      BEAM_TV="$name" core_tv devmode "$@" || rc=1
+      BEAM_TV="$name" BEAM_TV_KIND=lg core_tv devmode "$@" || rc=1
     done < <("${SETTINGS[@]}" tvs --json | jq -r '.[] | select(.kind == "lg") | .name')
     ((any)) && return "$rc"
   fi
   [[ ${BEAM_TV_KIND:-lg} == lg ]] || die "devmode is for LG webOS TVs only"
   core_tv devmode "$@"
 }
-
-# Beam's own Sonos client (stdlib UPnP): sonos_cmd volume|relative_volume|mute|playback|status ...
-sonos_cmd() { "$PYTHON" -B "$SHARE/sonos.py" "$SONOS" "$@"; }
 
 # The chosen or linked speaker, else the only one there is. `beam sonos` needs a Sonos.
 require_speaker() {
@@ -1505,7 +1608,7 @@ require_speaker() {
     spk="$("${SETTINGS[@]}" speakers --json)"
     case "$(jq length <<<"$spk")" in
       0) die "no speaker set up (beam setup finds them)" ;;
-      1) SONOS="$(jq -r '.[0].host' <<<"$spk")" SPEAKER_KIND="$(jq -r '.[0].kind' <<<"$spk")"
+      1) SONOS="$(jq -r '.[0].host // ""' <<<"$spk")" SPEAKER_KIND="$(jq -r '.[0].kind' <<<"$spk")"
          read -ra SPEAKER_OPTS <<<"$(jq -r '.[0] | [to_entries[] | select(.key == "zone" or .key == "pid" or .key == "port")
                                         | "\(.key)=\(.value)"] | join(" ")' <<<"$spk")" ;;
       *) die "which speaker? beam -s <name> ... ($(jq -r 'map(.name) | join(", ")' <<<"$spk"))" ;;
@@ -1515,6 +1618,7 @@ require_speaker() {
 require_sonos() {
   require_speaker
   [[ $SPEAKER_KIND == sonos ]] || die "${BEAM_SONOS_NAME:-$SONOS} is a $SPEAKER_KIND speaker, not a Sonos; beam vol and beam mute work on it"
+  [[ -n $SONOS ]] || die 'the Sonos has no address; give its BEAM_SPEAKER_ line one ("sonos <address>")'
 }
 
 main() {
@@ -1542,8 +1646,10 @@ main() {
     status)  [[ ${1:-} == --json ]] && { status_json; return; }
              "$TV" status || log_tolerated
              "$PYTHON" -B "$SHARE/sleep.py" status | sed -n "s/^$BEAM_TV turns off in /sleep:   off in /p" || log_tolerated
+             # Why the speaker's line below has nothing but ? (--json says reachable: false)
+             [[ -z $SONOS ]] || core_for_speaker || echo "beam: $CORE_WHY" >&2
              if [[ -n $SONOS && $SPEAKER_KIND == sonos ]]; then
-               spk="$(sonos_cmd status 2>/dev/null || log_tolerated)"
+               spk="$(speaker status 2>/dev/null)" || log_tolerated
                # muted, it says so, as for the other kinds of speaker below
                printf 'sonos:   volume %s%s, %s\n' "$(sed -n 's/^volume //p' <<<"$spk" | grep . || echo '?')" \
                  "$(grep -qx 'mute on' <<<"$spk" && echo ', muted')" \
@@ -1568,7 +1674,7 @@ main() {
     sonos)   require_sonos
              case "${1:-}" in
                "") die "usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback" ;;
-               volume|relative_volume|mute|playback) sonos_cmd "$@" ;;
+               volume|relative_volume|mute|playback) core_speaker "$@" ;;
                *) command -v sonos >/dev/null 2>&1 ||
                     die "beam sonos knows volume, relative_volume, mute and playback; for '${1:-}', install soco-cli"
                   sonos_safe "$SONOS" "$@" ;;

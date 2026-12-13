@@ -1,5 +1,5 @@
 """A stand-in for Android's adb, and the Android TV it talks to, for the Android TV tests
-(tests/test_androidtv_adb.py, and the contract tests in tests/contract/test_beam_androidtv.py,
+(the contract tests in tests/contract/test_beam_androidtv.py,
 which both implementations of Beam's Android TV support run against). It never starts an
 adb server and never touches a device or the network.
 

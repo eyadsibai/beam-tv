@@ -332,6 +332,11 @@ func Settings() (*Dict, error) {
 	if err != nil {
 		return nil, err
 	}
+	return merged(learned, conf), nil
+}
+
+// merged is the learned file's settings under the config's.
+func merged(learned, conf *Dict) *Dict {
 	out := learned.Copy()
 	out.Update(conf)
 	for _, key := range learned.Keys() {
@@ -339,7 +344,7 @@ func Settings() (*Dict, error) {
 			out.Set(key, FormatTV(MergeTV(ParseTV(learned.Value(key)), ParseTV(conf.Value(key)))))
 		}
 	}
-	return out, nil
+	return out
 }
 
 // linkFields are speaker= and sonos=: one setting, the TV's speaker, spelled for its kind.
@@ -376,20 +381,4 @@ func Setting(name, def string) (string, error) {
 		return v, nil
 	}
 	return def, nil
-}
-
-// NeedsMigration says whether there's a settings layout from before Beam (~/.config/media,
-// lgtv or samsungtv) that tvcommon.py hasn't moved over yet. beam-core reads settings but
-// leaves that move to Python, so its commands hand over to the Python ones until it's done.
-func NeedsMigration() bool {
-	if _, err := os.Stat(filepath.Join(filepath.Dir(LearnedFile()), "migrated")); err == nil {
-		return false
-	}
-	base := filepath.Dir(ConfigDir())
-	for _, d := range []string{"media", "lgtv", "samsungtv"} {
-		if _, err := os.Stat(filepath.Join(base, d)); err == nil {
-			return true
-		}
-	}
-	return false
 }

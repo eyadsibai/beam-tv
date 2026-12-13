@@ -21,14 +21,16 @@ import (
 )
 
 var tools = map[string]func(args []string) int{
-	"dlna": dlna.Main,
-	"beam": cli.Main,
-	"tv":   cli.TV, // the bash beam's: beam tv <command> for the TV it has worked out
+	"dlna":    dlna.Main,
+	"beam":    cli.Main,
+	"tv":      cli.TV,      // the bash beam's: beam tv <command> for the TV it has worked out
+	"speaker": cli.Speaker, // the bash beam's: one command for the speaker it has worked out
 	// the wireless screen under its own name, until a release after the bar and the menu ask beam
 	"tv-screen": cli.Screen,
 	// what cast drives a Google Cast device through, in a process of its own
 	"chromecast-pipe": chromecast.PipeMain,
 	"tvcommon":        func(args []string) int { return config.Main(args, os.Stdout, os.Stderr) },
+	"discover":        cli.Discover, // the bash beam's, and beam setup's: what's on the network
 }
 
 // api is what this beam-core offers the bash beam, which says which it needs in
@@ -36,10 +38,10 @@ var tools = map[string]func(args []string) int{
 // beside it that runs beam-core (cast, tv-screen), starts needing something an older beam-core doesn't
 // have (a new command, a new flag), not with every change: a beam-core and a beam with the
 // same number work together. The two are held equal by tests/test_beam.py.
-const api = 5
+const api = 8
 
 // notYet are Beam's tools that are still Python.
-var notYet = []string{"androidtv", "cast"}
+var notYet = []string{"cast"}
 
 func names() string {
 	var n []string

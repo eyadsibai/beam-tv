@@ -1,17 +1,14 @@
 # beam against a real Google TV: an emulator (Google's google-tv system image, which ships the
 # Android TV Remote Service), paired and driven by the real beam commands, with each result
-# checked inside the TV over adb. The suite runs twice per boot on one pairing: the bash beam
-# with the Python androidtv (which pairs), then with beam-core beside it, each command checked
-# to reach it (it hands them back to bash until its Android TV driver lands: Go core phase 5,
-# #100). See CONTRIBUTING.md to run it locally.
+# checked inside the TV over adb. The suite runs twice per boot on one pairing: the Go beam doing
+# each command (it pairs), then the bash beam having beam-core do the TV's part, as it does in a
+# scene or with a speaker linked. See CONTRIBUTING.md to run it locally.
 name: Android TV emulator
 
 on:
   pull_request:
     paths:
-      - .local/bin/androidtv
       - .local/bin/beam
-      - .local/share/beam/atvadb.py
       - core/**
       - tests/contract/**
       - .local/share/beam/tvcommon.py
@@ -56,7 +53,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      # beam-core, beside beam for the suite's second run
+      # beam-core, which does the TV's commands
       - uses: actions/setup-go@v5
         with:
           go-version-file: core/go.mod
@@ -109,22 +106,23 @@ jobs:
           a shell dumpsys power | grep -E 'mWakefulness='
           a shell dumpsys audio | sed -n '/- STREAM_MUSIC:/,/- STREAM_ALARM/p'
 
-      # Python pairs; the Go run reuses that pairing (BEAM_EMULATOR_HOME keeps it)
-      - name: Emulator suite (the bash beam, Python androidtv)
-        env:
-          BEAM_EMULATOR: "1"
-          BEAM_IMPL: python
-        run: |
-          echo "BEAM_EMULATOR_HOME=$RUNNER_TEMP/beam-emulator" >> "$GITHUB_ENV"
-          BEAM_EMULATOR_HOME=$RUNNER_TEMP/beam-emulator uvx --with pytest pytest -v -rs tests/emulator
-
-      - name: Emulator suite (beam with beam-core beside it)
+      # The first run pairs; the second reuses that pairing (BEAM_EMULATOR_HOME keeps it)
+      - name: Emulator suite
         env:
           BEAM_EMULATOR: "1"
           BEAM_IMPL: go
         run: |
           (cd core && go build -o "$RUNNER_TEMP/beam-core" ./cmd/beam-core)
-          BEAM_CORE=$RUNNER_TEMP/beam-core uvx --with pytest pytest -v -rs tests/emulator
+          echo "BEAM_CORE=$RUNNER_TEMP/beam-core" >> "$GITHUB_ENV"
+          echo "BEAM_EMULATOR_HOME=$RUNNER_TEMP/beam-emulator" >> "$GITHUB_ENV"
+          BEAM_CORE=$RUNNER_TEMP/beam-core BEAM_EMULATOR_HOME=$RUNNER_TEMP/beam-emulator \
+            uvx --with pytest pytest -v -rs tests/emulator
+
+      - name: Emulator suite (the bash beam's way, beam-core tv)
+        env:
+          BEAM_EMULATOR: "1"
+          BEAM_IMPL: python
+        run: uvx --with pytest pytest -v -rs tests/emulator
 
       - name: Logs and a screenshot on failure
         if: failure()
