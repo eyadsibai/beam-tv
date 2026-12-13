@@ -30,6 +30,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -616,11 +617,28 @@ func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.
 	if !stoppable[c.kind] {
 		return c.do(ctx, o, rest, tv)
 	}
-	ctx, stop, caught := c.untilStopped(ctx)
-	defer stop()
-	code := c.do(ctx, o, rest, tv)
-	if sig := caught(); sig != 0 {
-		return 128 + sig
+	return c.stoppably(ctx, func(ctx context.Context) int { return c.do(ctx, o, rest, tv) })
+}
+
+// stoppably runs do until it ends, or a signal ends it and then beam. Whoever read beam's
+// stdout or stderr having gone counts as a SIGPIPE.
+//
+// A SIGPIPE itself says nothing: caught, it comes for a write to any pipe, a cec-client that
+// has ended included. So it's only kept from killing beam, and the failed write to stdout or
+// stderr (readerGone) is what counts.
+func (b *beam) stoppably(ctx context.Context, do func(context.Context) int) int {
+	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer catching.stop()
+	pipes := make(chan os.Signal, 1) // never read
+	signal.Notify(pipes, syscall.SIGPIPE)
+	defer signal.Stop(pipes)
+	stdout, stderr := b.stdout, b.stderr
+	b.stdout, b.stderr = readerGone{stdout, catching.gone}, readerGone{stderr, catching.gone}
+	defer func() { b.stdout, b.stderr = stdout, stderr }()
+	code := do(ctx)
+	catching.last()
+	if ctx.Err() != nil {
+		return b.stopped(ctx)
 	}
 	return code
 }
@@ -628,7 +646,7 @@ func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.
 // stoppable are the kinds whose sessions give up when ctx is done, and must be closed so:
 // HDMI-CEC's holds cec-client, which would keep the adapter if beam ended without
 // stopping it (it runs in a session of its own, where the terminal's Ctrl-C doesn't reach
-// it). Their commands run until a signal that ends beam (untilStopped).
+// it). Their commands run until a signal that ends beam (untilSignal).
 var stoppable = map[string]bool{"cec": true}
 
 // do runs the command o for this TV.

@@ -504,7 +504,7 @@ class Journeys:
     # ---------- beam web ----------
 
     def start_web(self):
-        port = e2e.free_port()
+        port = e2e.harness.free_port()
         proc = self.inst.popen("web", "--host", "127.0.0.1", "--port", port, impl=self.impl,
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 

@@ -137,6 +137,7 @@ func TestPairWithCode(t *testing.T) {
 		t.Errorf("failing: %d %q %q", code, out, errOut)
 	}
 	// Ctrl-C ends it quietly
+	takeSignals(t)
 	if code, out, errOut := run(nil, func(ctx context.Context, _ string, _ io.Reader, _ io.Writer) (string, error) {
 		syscall.Kill(os.Getpid(), syscall.SIGINT)
 		select {

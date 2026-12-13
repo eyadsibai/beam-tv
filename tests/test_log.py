@@ -46,7 +46,7 @@ def sandbox_env(home):
                LGTV_HOST="127.0.0.9", SAMSUNGTV_HOST="127.0.0.9", ANDROIDTV_HOST="127.0.0.9",
                CAST_HOST="127.0.0.9", BEAM_SONOS_HOST="127.0.0.9",
                # The simulators on loopback are reached directly, whatever proxy the caller has
-               # (sonos.py's urllib takes HTTP_PROXY)
+               # (Python's urllib takes HTTP_PROXY)
                NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost",
                PATH=f"{home / 'bin'}{os.pathsep}{BIN}{os.pathsep}{os.environ['PATH']}")
     return env
@@ -196,13 +196,7 @@ class HandledFailuresAreLogged(Sandbox):
     def test_each_tool_logs_the_error_it_handled(self):
         import library
         import screensetup
-        import sonos
-        import speaker
-        cases = (("sonos", lambda: mock.patch.object(sonos, "run", side_effect=sonos.SonosError(f"no answer from {LINK}")),
-                  lambda: sonos.main(["192.0.2.5", "status"])),
-                 ("speaker", lambda: mock.patch.object(speaker, "run", side_effect=speaker.SpeakerError(f"refused at {LINK}")),
-                  lambda: speaker.main(["heos", "192.0.2.5", "status"])),
-                 ("screen", lambda: mock.patch.object(screensetup, "pair",
+        cases = (("screen", lambda: mock.patch.object(screensetup, "pair",
                                                      side_effect=screensetup.SunshineError(f"no Sunshine at {LINK}")),
                   lambda: screensetup.main(["pair"])),
                  ("library", contextlib.nullcontext, lambda: library.main(["frobnicate"])))
@@ -215,37 +209,18 @@ class HandledFailuresAreLogged(Sandbox):
 
 
 class HandledFailuresCarryNoDeviceText(Sandbox):
-    """A speaker's (or Sunshine's) words in the error a tool handles: the user sees them on
-    stderr, but neither the log, DEBUG lines on, nor BEAM_ERRFILE (beam's reason for the
-    command's line) gets any of them. Only Beam's own words, and what kind of failure it was."""
+    """Sunshine's words in the error a tool handles: the user sees them on stderr, but neither
+    the log, DEBUG lines on, nor BEAM_ERRFILE (beam's reason for the command's line) gets any of
+    them. Only Beam's own words, and what kind of failure it was."""
 
     DEVICE = f"Bad\x1b]0;pwned\x07 {SECRET} refusal"
 
     def test_no_device_text_in_the_log_or_the_reason(self):
-        import urllib.error
         import screensetup
-        import sonos
-        import speaker
-
-        def refused():
-            try:
-                raise urllib.error.HTTPError("http://192.0.2.5:1400/", 500, self.DEVICE, {}, None)
-            except urllib.error.HTTPError as e:
-                raise sonos.SonosError(f"the speaker refused it: {self.DEVICE}") from e
         cases = (
-            ("speaker", lambda: mock.patch.object(speaker, "run", side_effect=speaker.SpeakerError(
-                f"127.0.0.1 refused player/set_volume: {self.DEVICE}")),
-             lambda: speaker.main(["heos", "127.0.0.1", "volume", "20"]),
-             "the heos speaker failed at volume (SpeakerError; its message is on stderr)"),
-            ("sonos", lambda: mock.patch.object(sonos, "run", side_effect=lambda *a: refused()),
-             lambda: sonos.main(["127.0.0.1", "volume", "20"]),
-             "the Sonos refused it at volume (SonosError; its message is on stderr)"),
-            ("sonos", lambda: mock.patch.object(sonos, "run", side_effect=sonos.SonosError(f"odd: {self.DEVICE}")),
-             lambda: sonos.main(["127.0.0.1", "status"]),
-             "the Sonos answered something odd at status (SonosError; its message is on stderr)"),
             ("screen", lambda: mock.patch.object(screensetup, "pair", side_effect=screensetup.SunshineError(
                 f"Sunshine answered 500: {self.DEVICE}", log_message="Sunshine answered 500")),
-             lambda: screensetup.main(["pair"]), "Sunshine answered 500"))
+             lambda: screensetup.main(["pair"]), "Sunshine answered 500"),)
         errfile = self.home / "errfile"
         for tool, patch, run, said in cases:
             with self.subTest(tool=tool, said=said), patch(), contextlib.redirect_stderr(io.StringIO()) as err, \
@@ -304,6 +279,27 @@ class ToleratedSpeakerFailures(Sandbox):
         r = self.beam("status", "--json")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse(seen.exists(), seen.read_text() if seen.exists() else "")
+
+    def test_each_job_of_status_json_has_a_file_for_its_reason(self):
+        # ... whatever the kind of speaker: none is given the command's own file, nor another job's
+        given = self.home / "given"
+        note = f'echo "$1 $BEAM_ERRFILE" >>"{given}"; '
+        core = self.home / "bin" / "core"
+        want = re.search(r"(?m)^BEAM_CORE_API=(\d+)$", (BIN / "beam").read_text()).group(1)
+        core.write_text(f'#!/bin/sh\nif [ "$1" = --api ]; then echo {want}; exit; fi\n{note}exit 1\n')
+        core.chmod(0o755)
+        self.stub("tv-screen", f"import os\nopen({str(given)!r}, 'a').write('screen ' + os.environ['BEAM_ERRFILE'] + '\\n')\n"
+                               "print('{}')\n")
+        for speaker in ("sonos", "heos", "musiccast"):
+            with self.subTest(speaker=speaker):
+                given.unlink(missing_ok=True)
+                self.config(f'BEAM_TV_living="lg 127.0.0.1 speaker=den"\nBEAM_SPEAKER_den="{speaker} 127.0.0.1"\n')
+                r = self.beam("status", "--json", BEAM_CORE_BIN=str(core))
+                self.assertEqual(r.returncode, 0, r.stderr)
+                files = dict(line.split(" ", 1) for line in given.read_text().splitlines())
+                self.assertEqual(set(files), {"tv", "speaker", "screen"})
+                self.assertEqual(len(set(files.values())), 3, files)
+                self.assertEqual([f for f in files.values() if f.startswith(str(self.home / "state"))], [])   # the command's
 
     def test_a_speaker_that_doesnt_answer_writes_no_error_line(self):
         # The bar asks for status --json every few seconds; a speaker that's off is reported in
@@ -370,9 +366,11 @@ class BashBeamLogTests(Sandbox):
         core.write_text("#!/nonexistent/go\n")
         core.chmod(0o755)
         r = self.beam("tv", "youtube", LINK, BEAM_CORE_BIN=str(core))
-        self.assertEqual(r.returncode, 126, r.stderr)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn(f"beam: an LG, Samsung or HDMI-CEC TV's commands are in beam-core, and {core} can't run on this "
+                      "computer; rebuild beam-core: ", r.stderr)
         (line,) = self.lines()
-        self.assertRegex(line, r" beam ERROR \[\d+\] tv youtube: exit 126 in \S+: .*cannot run: ")
+        self.assertRegex(line, r" beam ERROR \[\d+\] tv youtube: exit 1 in \S+: .*can't run on this computer")
         self.assertNotIn(SECRET, line)
 
     def test_a_broken_tool_never_falls_through_to_another_on_path(self):
@@ -715,16 +713,35 @@ class NoSecretReachesTheLog(Sandbox):
 
 
 class SpeakerTextStaysOut(Sandbox):
-    """What a speaker says (a HEOS refusal's text, its players' names, a broken reply that
-    Python's own words quote) is the device's, and may hold a terminal's escapes: with DEBUG
-    lines on, none of it reaches the log, raw or at all. The speakers are the simulators
-    (tests/sim/heos_sim.py, musiccast_sim.py, sonos_sim.py) on 127.0.0.1."""
+    """What a speaker says (a HEOS refusal's text, its players' names, a broken reply that an
+    error quotes) is the device's, and may hold a terminal's escapes: with DEBUG lines on, none
+    of it reaches the log, raw or at all. The speakers are the simulators (tests/sim/heos_sim.py,
+    musiccast_sim.py, sonos_sim.py) on 127.0.0.1. Here the bash beam keeps the command
+    (BEAM_NO_CORE=1) and runs beam-core speaker for the speaker's half; beam-core is beside a
+    copy of beam, as an install has it."""
+
+    dropped = ("BEAM_CORE_BIN",)   # of the environment: the stand-in beam-core isn't for these
 
     @classmethod
     def setUpClass(cls):
+        import harness   # tests/contract: builds beam-core (or takes $BEAM_CORE) only when it's needed
         import speaker_harness
-        cls.sims = []
         try:
+            core = harness.core()
+        except unittest.SkipTest as e:   # no Go; under BEAM_CONTRACT_STRICT that's a failure
+            lg_harness.skip_or_fail(str(e))
+        cls.sims = []
+        cls.install = pathlib.Path(tempfile.mkdtemp(prefix="beam-core-log-"))
+        try:
+            share = cls.install / "share" / "beam"
+            share.mkdir(parents=True)
+            for f in SHARE.iterdir():
+                if f.name != "__pycache__":
+                    (share / f.name).symlink_to(f)
+            (cls.install / "bin").mkdir()
+            cls.beam_path = cls.install / "bin" / "beam"
+            shutil.copy(BIN / "beam", cls.beam_path)
+            (cls.install / "bin" / "beam-core").symlink_to(core)
             for kind in (speaker_harness.HeosSim, speaker_harness.MusicCastSim, speaker_harness.SonosSim):
                 cls.sims.append(kind())
         except BaseException:
@@ -736,6 +753,12 @@ class SpeakerTextStaysOut(Sandbox):
     def tearDownClass(cls):
         for sim in cls.sims:
             sim.stop()
+        shutil.rmtree(cls.install, ignore_errors=True)
+
+    def beam(self, *args, input=None, **env):
+        env = {k: v for k, v in {**self.env, **env}.items() if k not in self.dropped}
+        return subprocess.run([str(self.beam_path), *args], capture_output=True, text=True, timeout=120,
+                              env=env, input=input, check=False)
 
     def setUp(self):
         super().setUp()
@@ -775,8 +798,8 @@ class SpeakerTextStaysOut(Sandbox):
         text = self.check_log(SECRET, "Room")
         self.assertIn("vol: exit 1", text)
 
-    def test_broken_replies_python_quotes(self):
-        # http.client's BadStatusLine quotes the line the device sent; the tools print it cleaned
+    def test_broken_replies_an_error_quotes(self):
+        # the error for a status line that isn't one quotes what the device sent, cleaned
         self.mc.set(mode="bad-status")
         self.sonos.set(garbled={a: "badstatus" for a in ("GetVolume", "SetMute", "GetTransportInfo")})
         for args in (["-s", "study", "vol"], ["-s", "study", "mute"], ["-s", "arc", "vol"], ["-s", "arc", "mute"],
@@ -791,42 +814,10 @@ class SpeakerTextStaysOut(Sandbox):
 
 
 class SpeakerTextStaysOutGo(SpeakerTextStaysOut):
-    """The same through the Go beam: beam-core beside a copy of beam, as an install has it.
-    It does every speaker's vol and mute, and beam sonos, itself (Go core phase 4, #99,
-    parts 2 and 3)."""
+    """The same through the Go beam, which does every speaker's vol and mute, and beam sonos,
+    itself (Go core phase 4, #99)."""
 
-    @classmethod
-    def setUpClass(cls):
-        import harness   # tests/contract: builds beam-core (or takes $BEAM_CORE) only when it's needed
-        try:
-            core = harness.core()
-        except unittest.SkipTest as e:   # no Go; under BEAM_CONTRACT_STRICT that's a failure
-            lg_harness.skip_or_fail(str(e))
-        cls.install = pathlib.Path(tempfile.mkdtemp(prefix="beam-go-log-"))
-        try:
-            share = cls.install / "share" / "beam"
-            share.mkdir(parents=True)
-            for f in SHARE.iterdir():
-                if f.name != "__pycache__":
-                    (share / f.name).symlink_to(f)
-            (cls.install / "bin").mkdir()
-            cls.beam_path = cls.install / "bin" / "beam"
-            shutil.copy(BIN / "beam", cls.beam_path)
-            (cls.install / "bin" / "beam-core").symlink_to(core)
-            super().setUpClass()
-        except BaseException:
-            shutil.rmtree(cls.install, ignore_errors=True)
-            raise
-
-    @classmethod
-    def tearDownClass(cls):
-        super().tearDownClass()
-        shutil.rmtree(cls.install, ignore_errors=True)
-
-    def beam(self, *args, input=None, **env):
-        env = {k: v for k, v in {**self.env, **env}.items() if k not in ("BEAM_NO_CORE", "BEAM_CORE_BIN")}
-        return subprocess.run([str(self.beam_path), *args], capture_output=True, text=True, timeout=120,
-                              env=env, input=input, check=False)
+    dropped = ("BEAM_CORE_BIN", "BEAM_NO_CORE")
 
     def test_the_go_beam_said_the_sonos_failures(self):
         self.sonos.set(errors={"GetVolume": 501}, garbled={"SetMute": "badstatus"})

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A simulated Sonos speaker: the UPnP/SOAP side of one Sonos player on port 1400, for
-testing Beam's own Sonos client (.local/share/beam/sonos.py) and soco-cli's `sonos`.
+testing Beam's own Sonos client (the Go sonos driver) and soco-cli's `sonos`.
 
   sonos_sim.py [--host 127.0.0.1] [--port 1400] [--name Den] [--volume 25]
 

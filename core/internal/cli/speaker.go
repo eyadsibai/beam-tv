@@ -236,8 +236,17 @@ func (b *beam) sonos(ctx context.Context, args []string, spk *config.Dict) int {
 	return c.sonosCommand(ctx, cmd, args[0], args[1:])
 }
 
-// sonosCommand is one of sonos.py's commands, as it ran them: its arguments checked
-// before the speaker is asked.
+// sonosUsage is what each of them takes (and the hidden tool's status).
+var sonosUsage = map[string]string{
+	"volume":          "beam sonos volume [N]",
+	"relative_volume": "beam sonos relative_volume N",
+	"mute":            "beam sonos mute [on|off]",
+	"playback":        "beam sonos playback",
+	"status":          "beam-core speaker sonos HOST status",
+}
+
+// sonosCommand is one of beam sonos's own commands: its arguments checked before the
+// speaker is asked.
 func (c *speakerCommand) sonosCommand(ctx context.Context, cmd device.SonosCommander, name string, args []string) int {
 	var err error
 	switch {
@@ -271,7 +280,7 @@ func (c *speakerCommand) sonosCommand(ctx context.Context, cmd device.SonosComma
 			fmt.Fprintln(c.stdout, state)
 		}
 	default:
-		return c.usage(fmt.Sprintf("usage: sonos.py HOST %s ... (see sonos.py --help)", name), 1)
+		return c.usage("usage: "+sonosUsage[name], 1)
 	}
 	if err != nil {
 		return c.fail(err)
@@ -299,7 +308,7 @@ type speakerVoice struct {
 	name      string // the speaker in the log's words: "the Sonos didn't answer"
 	badVolume string // what a vol that isn't a level says
 	badCode   int    // and its exit code
-	refuses   bool   // a vol past 100, with spaces or of more than three digits is bad too, as speaker.py has it; sonos.py holds it to 100
+	refuses   bool   // a vol past 100, with spaces or of more than three digits is bad too, as speaker.py had it; sonos.py held it to 100
 	saysSetup bool   // a speaker that can't be used as it's set up (a bad port=) is said, exit badCode; else it's the bash beam's to say
 }
 
@@ -341,7 +350,7 @@ func (v speakerVoice) level(s string) (int, bool) {
 	return n, true
 }
 
-// signedNumber is a step as sonos.py takes it: digits, with + or - before them or not.
+// signedNumber is a step as sonos.py took it: digits, with + or - before them or not.
 // It's sent as it is, however large, and the speaker says whether it takes it, as with
 // sonos.py; only a number past ±9223372036854775807 (what an int holds), which sonos.py
 // would send too, is refused here, as a usage error.

@@ -486,6 +486,13 @@ class CastDiscoveryTests(unittest.TestCase):
         loop = struct.pack(">6H", 0, 0x8400, 0, 1, 0, 0) + b"\xc0\x0c"  # a name that points at itself
         self.assertIsNone(discover.cast_info(loop))
 
+    def test_the_answers_the_go_core_is_held_to(self):
+        corpus = json.loads((ROOT / "core/internal/shared/discover/testdata/cast_answers.json").read_text())
+        self.assertGreater(len(corpus), 80)
+        for a in corpus:
+            with self.subTest(a["what"]):
+                self.assertEqual(discover.cast_info(bytes.fromhex(a["hex"])), a["cast"])
+
     def test_names_from_the_network_are_cleaned(self):
         info = discover.cast_info(cast_answer(fn="TV\x1b[2J\x07 Room", uid="not-an-id-at-all-0000000000000000"))
         self.assertTrue(info["name"].isprintable())

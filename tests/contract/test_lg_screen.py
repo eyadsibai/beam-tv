@@ -333,6 +333,14 @@ class Pipe(lg.LGTestCase):
         p.stdin.close()
         self.assertEqual(p.wait(15), 0)
 
+    def test_ctrl_c_stops_a_script_too(self):
+        # As the bash beam runs it: the reason for the log's line is in BEAM_ERRFILE
+        why = self.home.root / "why"
+        why.unlink(missing_ok=True)
+        harness.ctrl_c_ends_a_loop(self, [*self.home.argv(), "pipe"], lambda t: t.wait_for(b'"keyboard"'),
+                                   {**self.home.env, "BEAM_ERRFILE": str(why)}, self.home.root)
+        self.assertEqual(why.read_text(), "stopped by a signal\n")
+
     def test_text_on_a_letter_grid(self):
         p, lines = self.opened()
         self.sim.set(app="cdp-30")

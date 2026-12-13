@@ -552,7 +552,7 @@ func boundTo(t *testing.T, s *Sim, ip string) {
 }
 
 func TestItRefusesAnAddressPastLoopback(t *testing.T) {
-	for _, host := range []string{"0.0.0.0", "::", "192.168.1.20", "10.0.0.1", "example.com", "localhost.example"} {
+	for _, host := range []string{"0.0.0.0", "::", "192.168.1.20", "10.0.0.1", "192.0.3.1", "198.51.100.7", "example.com", "localhost.example"} {
 		if s, err := Start(Options{Host: host}); err == nil {
 			s.Close()
 			t.Errorf("%s: it started", host)
