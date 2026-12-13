@@ -68,7 +68,7 @@ func TestNetworksOf(t *testing.T) {
 			t.Errorf("%s %v %s: %q, want %q", c.name, c.flags, c.addrs, g, c.want)
 		}
 	}
-	// discover.py's SKIP_IFACES, macOS's among them
+	// discover.py's SKIP_IFACES, as they were, macOS's among them
 	for _, name := range strings.Fields("docker0 br-1a2b veth9 virbr0 tailscale0 wg0 tun0 ztabc utun3 awdl0 llw0 gif0 stf0 anpi0 ap1") {
 		if n := networksOf(name, up, []net.Addr{ip("192.168.8.5/24")}); n != nil {
 			t.Errorf("%s is searched", name)
@@ -124,6 +124,45 @@ func TestNetworksNotToSearch(t *testing.T) {
 				t.Errorf("%v: %d batches", n, len(b))
 			}
 		}
+	}
+}
+
+// At is one address, from this computer's networks it's on, or by the way there.
+func TestAt(t *testing.T) {
+	lan, wifi := network("192.168.8.2", "192.168.8.0/24"), network("192.168.8.3", "192.168.8.0/24")
+	nets := []Network{lan, network("10.0.0.2", "10.0.0.0/24"), wifi}
+	for _, c := range []struct {
+		addr, source string
+		own          []string
+		far          bool
+	}{
+		{"192.168.8.9", "", []string{"192.168.8.2", "192.168.8.3"}, false},
+		{"192.168.8.255", "", []string{"192.168.8.2", "192.168.8.3"}, false},
+		{"192.168.9.9", "10.0.0.2", []string{"10.0.0.2"}, true},
+		{"192.168.9.9", "", nil, false},            // no way there
+		{"192.168.9.9", "192.168.9.9", nil, false}, // on an interface that isn't searched
+		{"192.168.8.2", "192.168.8.2", nil, false},
+		{"8.8.8.8", "10.0.0.2", nil, false},
+		{"127.0.0.1", "127.0.0.1", nil, false},
+		{"fd00::9", "10.0.0.2", nil, false},
+	} {
+		got := at(netip.MustParseAddr(c.addr), nets, func(netip.Addr) netip.Addr {
+			a, _ := netip.ParseAddr(c.source)
+			return a
+		})
+		var own []string
+		for _, n := range got {
+			own = append(own, n.Own.String())
+			if h := n.hosts(); len(h) != 1 || h[0].String() != c.addr || n.Link.Bits() != 32 || n.far != c.far || n.check() != nil {
+				t.Errorf("%s: %+v asks %v", c.addr, n, h)
+			}
+		}
+		if !reflect.DeepEqual(own, c.own) {
+			t.Errorf("%s: from %v", c.addr, own)
+		}
+	}
+	if n, err := At(netip.MustParseAddr("192.168.8.9")); n != nil || err != nil { // Off
+		t.Error(n, err)
 	}
 }
 
@@ -186,8 +225,10 @@ func TestBatches(t *testing.T) {
 // No more than askedAtOnce new addresses in any 3 s: a batch's last round is over 3 s before
 // the next one.
 func TestBatchesAreFarEnoughApart(t *testing.T) {
-	if last := time.Duration(mdnsSweep.rounds-1)*mdnsSweep.every + sweepRetry; batchEvery < last+3*time.Second {
-		t.Errorf("a batch every %v, whose last round ends after %v", batchEvery, last)
+	for _, s := range []sweep{mdnsSweep, ssdpSweep} {
+		if last := time.Duration(s.rounds-1)*s.every + sweepRetry; batchEvery < last+3*time.Second {
+			t.Errorf("%v: a batch every %v, whose last round ends after %v", s.group, batchEvery, last)
+		}
 	}
 }
 

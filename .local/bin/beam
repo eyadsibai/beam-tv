@@ -1002,10 +1002,10 @@ offer_bar_widget() {
   fi
 }
 
-# The TVs and speakers on the network, which beam-core looks for
-discover_json() {
+# The TVs and speakers on the network, or at the address given, which beam-core looks for
+discover_json() { # [ip]
   core_ready || die "the searches of the network are $NO_CORE"
-  BEAM_SCRIPT="$SELF" "$CORE" discover
+  BEAM_SCRIPT="$SELF" "$CORE" discover "$@"
 }
 
 # The HDMI-CEC adapters on this computer, as found devices: a TV plugged into one is
@@ -1136,13 +1136,14 @@ displays (Google Cast), any other DLNA TV (casting only), and speakers: Sonos, D
 Cast. On Linux with libcec's cec-client, it also offers the TV this computer is plugged into,
 over HDMI-CEC. Set up one TV or all of them; run it again any time to add another. Nothing
 found? The TV must be on and on the same network as this machine
-(not a guest network); you can also give its address: beam setup 192.168.1.20
+(not a guest network); you can also give its address: beam setup 192.168.1.20, even when
+it's on another network of your home that this machine can reach
 On Omarchy, without Beam's bar widget, it then offers to put it on the bar (asks first).
 EOF2
     return
   fi
   echo "searching the network for TVs and speakers..."
-  json="$(discover_json)"
+  json="$(discover_json "$want")"
   json="$({ printf '%s\n' "$json"; cec_json; } | jq -s 'add' | with_names)"
   if [[ -n $want ]]; then
     json="$(jq --arg ip "$want" '[.[] | select(.ip == $ip)]' <<<"$json")"

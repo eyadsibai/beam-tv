@@ -14,6 +14,7 @@ type Network struct {
 	Link   netip.Prefix // all of it
 	Search netip.Prefix // what's asked address by address: Link, or the /24 around Own in one too large for that
 	start  int          // where in Search to start asking
+	far    bool         // a router is between: no multicast gets there
 }
 
 // maxAddresses is how many addresses a network may have to be asked one by one.
@@ -25,7 +26,7 @@ var notLANs = []string{"docker", "br-", "veth", "virbr", "tailscale", "wg", "tun
 	"utun", "awdl", "llw", "gif", "stf", "anpi", "ap"}
 
 // lans are the only addresses looked at: the private ones, link-local, and TEST-NET-1, which is
-// on no real network (the tests' network is made of it; discover.py takes it too).
+// on no real network (the tests' network is made of it; discover.py took it too).
 var lans = []netip.Prefix{
 	netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12"), netip.MustParsePrefix("192.168.0.0/16"),
 	netip.MustParsePrefix("169.254.0.0/16"), netip.MustParsePrefix("192.0.2.0/24"),
@@ -56,6 +57,48 @@ func Networks() ([]Network, error) {
 		nets[i].start = start
 	}
 	return nets, nil
+}
+
+// At is what to search for the one device at addr, an address somebody gave: addr alone, from
+// each of this computer's networks it's on (its multicast included, for a device that answers
+// only that), or else from the address the way there starts at, as it's behind a router. None
+// when Off, or when addr isn't a private address or is this computer's own.
+func At(addr netip.Addr) ([]Network, error) {
+	nets, err := Networks()
+	if err != nil || Off() {
+		return nil, err
+	}
+	return at(addr, nets, sourceFor), nil
+}
+
+func at(addr netip.Addr, nets []Network, sourceFor func(netip.Addr) netip.Addr) []Network {
+	one := netip.PrefixFrom(addr, 32)
+	if !addr.Is4() || !private(one) {
+		return nil
+	}
+	var on []Network
+	for _, n := range nets {
+		if n.Own == addr {
+			return nil
+		}
+		if n.Link.Contains(addr) {
+			on = append(on, Network{Own: n.Own, Link: one, Search: one})
+		}
+	}
+	if own := sourceFor(addr); on == nil && own.Is4() && own != addr {
+		on = []Network{{Own: own, Link: one, Search: one, far: true}}
+	}
+	return on
+}
+
+// sourceFor is this computer's address on the way to addr, from its routes: nothing is sent.
+func sourceFor(addr netip.Addr) netip.Addr {
+	c, err := net.Dial("udp4", netip.AddrPortFrom(addr, 9).String())
+	if err != nil {
+		return netip.Addr{}
+	}
+	defer c.Close()
+	return c.LocalAddr().(*net.UDPAddr).AddrPort().Addr().Unmap()
 }
 
 // networksOf are the networks to search that one interface is on.
@@ -116,6 +159,9 @@ func (n Network) check() error {
 func (n Network) hosts() []netip.Addr {
 	if n.check() != nil {
 		return nil
+	}
+	if n.Search.Bits() == 32 { // the one somebody gave (At)
+		return []netip.Addr{n.Search.Addr()}
 	}
 	var hosts []netip.Addr
 	for a := n.Search.Masked().Addr().Next(); n.Search.Contains(a.Next()); a = a.Next() {

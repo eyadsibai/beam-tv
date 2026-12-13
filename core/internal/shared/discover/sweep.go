@@ -163,7 +163,7 @@ func (s sweep) run(ctx context.Context, nets []Network, got func(from netip.Addr
 		if c, err := s.claim(ctx, n); err == nil {
 			ports[i] = s.port
 			spawn(func() { read(ctx, c, n, &mu, got) })
-		} else if s.port != 0 && s.taken != nil {
+		} else if errors.Is(err, syscall.EADDRINUSE) && s.taken != nil {
 			s.taken()
 		}
 	}
@@ -188,7 +188,7 @@ func (s sweep) run(ctx context.Context, nets []Network, got func(from netip.Addr
 							return
 						}
 						spawn(func() { read(ctx, c, n, &mu, got) })
-						if first == 0 && b == 0 {
+						if first == 0 && b == 0 && !n.far {
 							for _, p := range s.packets {
 								note(send(ctx, c, p, s.group, until))
 							}

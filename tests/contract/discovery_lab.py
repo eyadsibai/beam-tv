@@ -96,6 +96,9 @@ for ip in $DEVICES; do
   ip addr add "$ip/32" dev "tv${ip##*.}"
   ip link set "tv${ip##*.}" up
 done
+# The way to docker0's device starts at this computer's address on lan0, as it would to a TV
+# behind a router: beam searches no network that device is on
+ip route change local 192.0.2.50 dev tv50 table local scope host src 192.0.2.1
 for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd /run/mdnsd; do
   if [ -d "$d" ]; then mount -t tmpfs tmpfs "$d"
   elif [ -e "$d" ]; then mount --bind /dev/null "$d"
