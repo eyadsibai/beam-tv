@@ -56,12 +56,18 @@ class Write(LogsTestCase):
         self.assertEqual(self.written(), ["plugin WARN beam vol: exit 1", "mac INFO started in 2 s",
                                           "plugin ERROR no newline at the end", "plugin INFO the first line"])
         self.assertEqual(self.home.log.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.home.state.stat().st_mode & 0o777, 0o700)
 
     def test_what_is_private_stays_out(self):
         for said, kept in (("no answer for https://example.com/v?token=abc123", "no answer for the link"),
                            ("can't play /home/me/Videos/Film.mkv: no such codec", "can't play …: no such codec"),
                            ("no app called 'Secret Show'", "no app called '…'"),
-                           ("TV aa:bb:cc:dd:ee:ff at 192.0.2.20", "TV the MAC at 192.0.2.20")):
+                           ("TV aa:bb:cc:dd:ee:ff at 192.0.2.20", "TV the MAC at 192.0.2.20"),
+                           ("refused with token=abc123 in it", "refused with token=… in it"),
+                           (f"the key {'xK9' * 8} isn't known", "the key a key isn't known"),
+                           ("word " * 99 + "0123456789", "word " * 99 + "01234…"),      # 500 characters
+                           # Only the first 4000 are looked at: this quote has no end there
+                           ("'" + "word " * 810 + "' end", ("'" + "word " * 100)[:500] + "…")):
             with self.subTest(said=said):
                 self.home.log.unlink(missing_ok=True)
                 self.ok("log", "plugin", "WARN", "--stdin", input=said.encode() + b"\n")
@@ -72,6 +78,14 @@ class Write(LogsTestCase):
             self.ok("log", "plugin", "WARN", text)
         self.assertEqual(self.written(), ["plugin WARN the TV went away", "plugin WARN it's back",
                                           "plugin WARN the TV went away"])
+
+    def test_a_minute_later_the_same_line_is_kept(self):
+        for ago, kept in ((40, 1), (80, 2)):
+            with self.subTest(seconds_ago=ago):
+                at = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() - ago))
+                self.put(f"{at}.000+0000 plugin WARN [7] the TV went away\n")
+                self.ok("log", "plugin", "WARN", "the TV went away")
+                self.assertEqual(self.written(), ["plugin WARN the TV went away"] * kept)
 
     def test_debug_lines_are_kept_only_when_asked_for(self):
         self.ok("log", "plugin", "DEBUG", "one")
@@ -109,7 +123,7 @@ class Read(LogsTestCase):
 
     def test_one_part_or_from_a_level_up(self):
         a, b, c, d = (entry(1, "cast", "ERROR"), entry(2, "plugin", "WARN"), entry(3, "cast", "INFO"),
-                      entry(4, "cast", "DEBUG"))
+                      entry(4, "cast", "DEBUG", "a message that says plugin WARN itself"))
         self.put(a, b, c, d)
         for args, lines in ((("--component", "cast"), (a, c, d)), (("-c", "plugin"), (b,)), (("--component=mpris",), ()),
                             (("--level", "ERROR"), (a,)), (("--level=WARN",), (a, b)), (("-l", "info"), (a, b, c)),
@@ -134,6 +148,7 @@ class Read(LogsTestCase):
         self.put(entry(1))
         self.home.beam("logs")
         self.home.beam("logs", "--lines")
+        self.home.beam("logs", "--level", "ERROR")
         self.assertEqual(self.home.log.read_text(), entry(1))
 
     def test_a_config_that_stops_every_other_command_doesnt_stop_it(self):
@@ -273,13 +288,36 @@ class Bundle(LogsTestCase):
         self.assertIn(f"wrote {made}:", p.stdout.decode())
 
     def test_whats_refused(self):
-        log = self.home.log.read_text()
+        log, older = self.home.log.read_text(), self.home.log.with_name("beam.log.1")
+        before = older.read_text()
         for where, why in ((self.home.root, f"{self.home.root} is a folder; give a file name"),
                            ("/missing/dir/x", "no folder /missing/dir to write the bundle in"),
-                           (self.home.log, f"{self.home.log} is Beam's own log; give another file for the bundle")):
+                           *((f, f"{f} is Beam's own log; give another file for the bundle")
+                             for f in (self.home.log, older))):
             with self.subTest(where=where):
                 self.fails("logs", "--bundle", where, code=2, err=f"beam: {why}\n")
         self.assertTrue(self.home.log.read_text().startswith(log))
+        self.assertEqual(older.read_text(), before)
+
+    def test_a_tilde_the_shell_left_and_settings_from_before_beam(self):
+        # It reads the settings for their names, and is no reason to bring old ones over
+        old = self.home.config.parent.parent / "media" / "config"
+        old.parent.mkdir()
+        old.write_text("MEDIA_SONOS=192.0.2.40\n")
+        made = self.home.root / "b.txt"
+        self.ok("logs", "--bundle", "~/b.txt", out=f"wrote {made}: look it over, then attach it\n")
+        self.assertTrue(made.is_file())
+        self.assertFalse(self.home.learned.exists())
+
+    def test_your_name_and_names_in_other_words(self):
+        # A name is replaced where it's a word of its own: "den" in "identity" tells nobody anything
+        self.put(entry(1, "cast", "INFO", "pat and patio"), entry(2, "cast", "INFO", "den, identity, garden and den-2"),
+                 entry(3, "cast", "INFO", "Den in arc's search"), "Traceback: https://example.com/v\n")
+        out = self.home.root / "b.txt"
+        self.ok("logs", "--bundle", out, env={"LOGNAME": "pat", "USER": "pat"}, out=re.compile(r"^wrote .*\n$"))
+        self.assertEqual("".join(out.read_text().splitlines(True)[4:]),   # past the head and beam.log.1's line
+                         entry(1, "cast", "INFO", "user and patio") + entry(2, "cast", "INFO", "tv2, identity, garden and den-2")
+                         + entry(3, "cast", "INFO", "Den in speaker1's search") + "Traceback: the link\n")
 
 
 class HandedBack(LogsTestCase):

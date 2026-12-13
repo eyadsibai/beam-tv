@@ -31,31 +31,34 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# Seconds per module in main run 49053882370, by suite (test_beam_discover, _scenes, _settings,
-# _setup and _status: on a developer's computer, before their first run on main)
+# Seconds per module in main run 49053882370, by suite (test_beam_discover, _logs and _settings: run 49110723421,
+# with the tests added since; _scenes, _setup and _status: on a developer's computer)
 UNIT_LINUX = {
     "contract.test_beam_androidtv": 269, "contract.test_beam_cec": 96, "contract.test_beam_chromecast": 89,
-    "contract.test_beam_discover": 45, "contract.test_beam_lg": 88, "contract.test_beam_lg_apps": 89,
-    "contract.test_beam_lg_pipe": 22, "contract.test_beam_lg_screen": 73, "contract.test_beam_lg_youtube": 83,
-    "contract.test_beam_samsung": 160,
-    "contract.test_beam_scenes": 18, "contract.test_beam_settings": 30, "contract.test_beam_setup": 120,
-    "contract.test_beam_status": 25, "contract.test_beam_speakers": 93, "contract.test_cast_pipe": 31,
-    "contract.test_config": 12, "contract.test_dlna": 43, "contract.test_lg": 108, "contract.test_lg_local": 11,
-    "contract.test_lg_screen": 23, "test_androidtv_adb": 17, "test_apps": 2, "test_beam": 45, "test_broadcast": 68, "test_cast_service": 10,
-    "test_cectv": 25, "test_chromecast": 11, "test_completions": 43, "test_emulator_script": 28,
+    "contract.test_beam_discover": 66, "contract.test_beam_logs": 3, "contract.test_beam_settings": 19,
+    "contract.test_beam_lg": 88, "contract.test_beam_lg_apps": 89, "contract.test_beam_lg_pipe": 22,
+    "contract.test_beam_lg_screen": 73, "contract.test_beam_lg_youtube": 83,
+    "contract.test_beam_speakers": 93, "contract.test_cast_pipe": 100, "contract.test_config": 12,
+    "contract.test_dlna": 43, "contract.test_lg": 108, "contract.test_lg_local": 11, "contract.test_lg_screen": 23,
+    "test_androidtv_adb": 17, "test_apps": 2, "test_beam": 45, "test_broadcast": 68, "test_cast_service": 10,
+    "test_chromecast": 11, "test_completions": 43, "test_emulator_script": 28,
+    "contract.test_beam_scenes": 18, "contract.test_beam_setup": 120, "contract.test_beam_status": 25,
     "test_library": 6, "test_links": 5, "test_log": 38, "test_mcp": 13, "test_no_discovery": 6,
     "test_screensetup": 12, "test_sleep": 18, "test_sonos": 9, "test_speaker": 40, "test_stdin": 21,
     "test_tv_emulator": 7, "test_web": 8,
+    "contract.test_screen": 120, "contract.test_screen_tv": 20,
 }
 UNIT_MACOS = {
+    "contract.test_beam_logs": 8, "contract.test_beam_settings": 42,
     "contract.test_beam_speakers": 75, "contract.test_config": 39, "contract.test_dlna": 239,
     "contract.test_web_send": 39, "test_androidtv_adb": 29, "test_apps": 6, "test_beam": 79, "test_broadcast": 77,
-    "test_cast_service": 13, "test_cectv": 7, "test_chromecast": 18, "test_completions": 65,
+    "test_cast_service": 13, "test_chromecast": 18, "test_completions": 65,
     "test_emulator_script": 29, "test_heos_sim": 35, "test_library": 8, "test_links": 17, "test_log": 182,
     "test_mcp": 24, "test_no_discovery": 5, "test_screensetup": 13, "test_sleep": 38, "test_sonos": 13,
     "test_speaker": 50, "test_stdin": 22, "test_web": 43,
 }
 CONTRACT_GO_MACOS = {
+    "test_beam_settings": 4,
     "test_beam_androidtv": 48, "test_beam_chromecast": 66, "test_beam_lg": 99, "test_beam_lg_apps": 66,
     "test_beam_lg_pipe": 23, "test_beam_lg_screen": 33, "test_beam_lg_youtube": 59, "test_beam_samsung": 195,
     "test_beam_speakers": 120, "test_dlna": 69,

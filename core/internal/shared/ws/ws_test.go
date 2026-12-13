@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -77,7 +79,39 @@ func TestWebSocketRefusedHandshake(t *testing.T) {
 	}
 	var he HandshakeError
 	if !errors.As(err, &he) || he.Status() != "503 Service Unavailable" {
-		t.Errorf("status %q, want the server's code and reason", he.Status())
+		t.Errorf("status %q, want the server's code and its standard text", he.Status())
+	}
+}
+
+// A refused handshake is said by its code and Go's text for it: the server's own words may
+// repeat what the link carried (a token).
+func TestRefusedHandshakeNeverSaysTheServersWords(t *testing.T) {
+	for line, want := range map[string]string{
+		"HTTP/1.1 403 27182818":       "server rejected WebSocket connection: HTTP 403 Forbidden",
+		"HTTP/1.1 403":                "server rejected WebSocket connection: HTTP 403 Forbidden",
+		"HTTP/1.1 499 token 27182818": "server rejected WebSocket connection: HTTP 499",
+		"HTTP/1.1 27182818 no":        "did not receive a valid HTTP response",
+		"HTTP/1.1 27182818":           "did not receive a valid HTTP response",
+		"HTTP/27182818 x":             "did not receive a valid HTTP response",
+	} {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			c.Read(make([]byte, 4096))
+			io.WriteString(c, line+"\r\nX-Token: 27182818\r\n\r\n")
+			c.Close()
+		}()
+		_, err = Dial(context.Background(), "ws://"+l.Addr().String()+"/?token=27182818")
+		l.Close()
+		if err == nil || err.Error() != want {
+			t.Errorf("%q: %v, want %q", line, err, want)
+		}
 	}
 }
 

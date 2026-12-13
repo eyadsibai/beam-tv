@@ -9,26 +9,28 @@ runs both ways:
 
   BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which runs androidtv
   BEAM_IMPL=go                    the bash beam with beam-core beside it; the tests check
-                                  that androidtv didn't run. beam-core has no androidtv
-                                  driver yet, so they skip, and HandedBack checks it hands
-                                  Android TV commands back to the bash beam unchanged
+                                  that androidtv didn't run for the commands beam-core's
+                                  androidtv driver does (androidtv_harness.in_go), and that
+                                  it did for the rest, which go back to the bash beam until
+                                  part 4 of #100 (HandedBack checks they go back unchanged)
 
 Some of what's pinned here is how androidtv behaves today rather than how it should; those
-tests say so, and so does the one place the Go driver will differ on purpose: what the TV
-reports as an error is never echoed (Leaks). Messages carrying a library's or the OS's
+tests say so, and so do the places the Go driver differs on purpose (Differences, and
+Leaks): what the TV reports as an error is never echoed, a link app couldn't open isn't
+quoted, a certificate without its key is "not paired yet", app --params is refused, a
+different device at the TV's address is refused, a TV paired by address gets its own MAC
+address, a connection lost partway is an error, and text: isn't a key. Messages carrying a library's or the OS's
 words (`(<why>)`) are pinned by their shape. Nothing here reaches past loopback.
 """
 import io
 import json
 import os
-import pty
 import re
-import select
 import shutil
+import signal
 import struct
 import subprocess
 import sys
-import termios
 import threading
 import time
 import unittest
@@ -544,6 +546,33 @@ class Apps(AdbMixin, BeamTestCase):
 
 # ---------- links, YouTube and typing ----------
 
+class Unsupported(BeamTestCase):
+    """A TV whose remote service lacks a feature: androidtvremote2's fixed words, as before."""
+
+    STORAGE = (" Try clearing the storage of the Android TV Remote Service system app. On the Android TV device, go to "
+               "Settings > Apps > See all apps > Show system apps. Then, select Android TV Remote Service > Storage > "
+               "Clear data/storage.")
+    KEYS = "the TV reported an error: Device doesn't support sending keys." + STORAGE
+    LINKS = "the TV reported an error: Device doesn't support sending app links." + STORAGE
+
+    def test_no_keys(self):
+        self.sim.set(features=atv.FEATURES & ~0x2)
+        self.ok("key", "up", err=err(self.KEYS))
+        self.ok("vol", out=b"25\n", err=err(self.KEYS))
+        self.ok("on", out=b"on\n", err=err(self.KEYS))
+
+    def test_no_app_links(self):
+        self.sim.set(features=atv.FEATURES & ~0x200)
+        self.ok("key", "up", err=err(self.LINKS))
+        # a launch starts afresh: what the TV said before it isn't about it
+        self.ok("app", "netflix")
+        self.ok("youtube", "dQw4w9WgXcQ")
+
+    def test_neither(self):
+        self.sim.set(features=atv.FEATURES & ~0x202)
+        self.ok("status", out=STATUS, err=err(self.KEYS) + err(self.LINKS))
+
+
 class Links(BeamTestCase):
     def test_open(self):
         self.ok("open", TOKEN_LINK)
@@ -642,17 +671,21 @@ class Typing(AdbMixin, BeamTestCase):
 # ---------- pairing ----------
 
 class Pairing(BeamTestCase):
+    """beam tv pair: always the Python androidtv (beam tv <command> is the bash beam's).
+    BeamPair runs each of these as beam pair, which is Go's under BEAM_IMPL=go."""
+
     PROMPT = f"pairing with {NAME}. The TV shows a 6-character code.\ncode: ".encode()
+    ARGS = ("tv", "pair")
 
     def setUp(self):
         super().setUp()
         self.addCleanup(repair, self)
 
     def pair(self, *args, **kw):
-        return self.pair_with_code(self.home, *(args or ("tv", "pair")), **kw)
+        return self.pair_with_code(self.home, *(args or self.ARGS), **kw)
 
-    def check_pair(self, p, code, out, err):
-        self.check(p, code, out, err, ("tv", "pair"))
+    def check_pair(self, p, code, out, err, args=None):
+        self.check(p, code, out, err, args or self.ARGS)
 
     def test_pair(self):
         self.sim.set(clear=True)
@@ -661,7 +694,7 @@ class Pairing(BeamTestCase):
         self.ok("status", out=STATUS)
 
     def test_beam_pair(self):
-        self.check_pair(self.pair("pair"), 0, self.PROMPT + b"paired.\n", b"")
+        self.check_pair(self.pair("pair"), 0, self.PROMPT + b"paired.\n", b"", ("pair",))
 
     def test_lower_case(self):
         self.check_pair(self.pair(codes=[str.lower]), 0, self.PROMPT + b"paired.\n", b"")
@@ -673,17 +706,27 @@ class Pairing(BeamTestCase):
                         self.PROMPT + b"that code didn't match; try again\ncode: paired.\n", b"")
 
     def test_three_wrong_codes(self):
-        p = self.beam("tv", "pair", input=b"12345\nGGGGGG\nzz\n")
+        p = self.beam(*self.ARGS, input=b"12345\nGGGGGG\nzz\n")
         self.check_pair(p, 1, self.PROMPT + b"that code didn't match; try again\ncode: " * 2
                         + b"that code didn't match; try again\n", err("pairing didn't finish"))
         self.assertEqual(self.sim.state()["pairings"], [])
 
     def test_no_code(self):
-        self.check_pair(self.beam("tv", "pair", input=b""), 1, self.PROMPT, err("no code given"))
+        self.check_pair(self.beam(*self.ARGS, input=b""), 1, self.PROMPT, err("no code given"))
 
     def test_the_tv_closes_the_pairing(self):
         self.sim.set(close_pairing=True)
         self.check_pair(self.pair(), 1, self.PROMPT, err("the TV closed the pairing; run androidtv pair again"))
+
+    def test_the_tv_drops_the_pairing_at_once(self):
+        self.sim.set(drop_pairing=True)
+        self.check_pair(self.beam(*self.ARGS), 1, b"",
+                        err(f"can't reach an Android TV at {self.sim.host} (Connection has been lost). Is it on?"))
+
+    def test_the_tv_refuses_to_pair(self):
+        self.sim.set(refuse_pairing=400)
+        self.check_pair(self.beam(*self.ARGS), 1, b"",
+                        err(f"can't reach an Android TV at {self.sim.host} (Received status: 400). Is it on?"))
 
     def test_the_tv_refuses_the_secret(self):
         # Today: the same as a TV that closes it
@@ -691,15 +734,28 @@ class Pairing(BeamTestCase):
         self.check_pair(self.pair(), 1, self.PROMPT, err("the TV closed the pairing; run androidtv pair again"))
 
     def test_nothing_there(self):
-        p = self.beam("tv", "pair", NOWHERE)
-        self.check_pair(p, 1, b"", err(f"can't reach an Android TV at {NOWHERE} (no answer). Is it on?"))
+        p = self.beam(*self.ARGS, NOWHERE)
+        self.check_pair(p, 1, b"", err(f"can't reach an Android TV at {NOWHERE} (no answer). Is it on?"),
+                        (*self.ARGS, NOWHERE))
 
     def test_a_tv_that_never_answers(self):
         # androidtvremote2 waits 10 s for each step
         self.sim.set(silent=["pair"])
-        p = self.beam("tv", "pair")
+        p = self.beam(*self.ARGS)
         self.check_pair(p, 1, b"", err(f"can't reach an Android TV at {self.sim.host} (No response from the "
                                        "Android TV within 10.0 seconds). Is it on?"))
+
+    def test_ctrl_c_at_the_prompt(self):
+        p = self.home.popen(*self.ARGS, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            start_new_session=True)
+        wait_for(lambda: self.sim.state()["code"], 20, "the code on the TV")
+        self.assertEqual(p.stdout.read(len(self.PROMPT)), self.PROMPT)
+        self.addCleanup(lambda: p.poll() is None and p.kill())
+        os.killpg(p.pid, signal.SIGINT)
+        p.wait(20)   # with its stdin still open
+        out, errs = p.communicate()
+        self.assertEqual((p.returncode, out, errs), (0, b"", b""))
+        self.assertEqual(self.sim.state()["pairings"], [])
 
     def test_it_saves_the_mac(self):
         self.home.tv(mac=None)
@@ -726,12 +782,28 @@ class Pairing(BeamTestCase):
         self.addCleanup(other.stop)
         self.home.config.write_text(f'BEAM_TV=living\nBEAM_TV_living="androidtv {other.host} '
                                     f'api_port={other.api_port} pair_port={other.pair_port}"\n')
-        p = self.pair_with_code(self.home, "tv", "pair", sim=other)
+        p = self.pair_with_code(self.home, *self.ARGS, sim=other)
         self.check_pair(p, 0, b"pairing with SHIELD Android TV. The TV shows a 6-character code.\ncode: paired.\n",
                         b"")
         self.assertEqual(self.home.config.read_text(),
                          f"BEAM_TV=living\nBEAM_TV_living='androidtv {other.host} api_port={other.api_port} "
                          f"pair_port={other.pair_port} mac={MAC}'\n")
+
+
+class BeamPair(Pairing):
+    """Every pairing case again as beam pair: the bash beam runs androidtv pair for it, and
+    the Go beam pairs itself."""
+
+    ARGS = ("pair",)
+
+    def test_pair_an_address(self):
+        # beam pair <address>: the TV at that address (its ports from its line) is adopted,
+        # its name and fields kept, and its MAC saved
+        self.home.tv(mac=None)
+        p = self.pair_with_code(self.home, "pair", self.sim.host)
+        self.check_pair(p, 0, self.PROMPT + b"paired.\n", b"", ("pair", self.sim.host))
+        self.assertEqual(self.home.config.read_text(),
+                         f"BEAM_TV=living\nBEAM_TV_living='{self.home.line()}'\n")
 
 
 # ---------- the pipe and the remote ----------
@@ -932,50 +1004,30 @@ class Remote(BeamTestCase):
     def test_needs_a_terminal(self):
         self.fails("remote", err=err("remote needs a terminal"))
 
-    def test_keys_and_a_line_of_text(self):
-        master, slave = pty.openpty()
-        proc = subprocess.Popen(self.home.argv("remote"), stdin=slave, stdout=slave, stderr=slave,
-                                env=self.home.beam_env(), cwd=self.home.root)
-        os.close(slave)
-        out = b""
-        try:
-            def read_until(want, timeout=30):
-                nonlocal out
-                end = time.monotonic() + timeout
-                while want not in out and time.monotonic() < end:
-                    if select.select([master], [], [], 0.2)[0]:
-                        try:
-                            out += os.read(master, 4096)
-                        except OSError:
-                            break
-                return want in out
-            self.assertTrue(read_until(b"q quit"), out)
+    def remote(self, **kw):
+        return harness.Terminal(self, self.home.argv("remote"), self.home.beam_env(), self.home.root, **kw)
 
-            def raw():
-                lflag = termios.tcgetattr(master)[3]
-                return not lflag & (termios.ICANON | termios.ECHO)
-            wait_for(raw, timeout=30, what="the remote to put the terminal in raw mode")
-            for n, k in enumerate((b"\x1b[A", b"h", b"+", b" "), 1):
-                os.write(master, k)
-                wait_for(lambda n=n: len(self.sim.state()["keys"]) == n, what="the key")
-            os.write(master, b"t")
-            self.assertTrue(read_until(b"type (Enter sends, Esc cancels): "), out)
-            for c in (b"h", b"i", b"\r"):   # the remote reads the terminal a few bytes at a time
-                os.write(master, c)
-                time.sleep(0.1)
-            wait_for(lambda: self.sim.state()["edits"], what="the text")
-            os.write(master, b"q")
-            self.assertEqual(proc.wait(30), 0)
-        finally:
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait()
-            os.close(master)
+    def test_keys_and_a_line_of_text(self):
+        term = self.remote()
+        term.wait_for(b"q quit")
+        term.wait_raw()
+        for n, k in enumerate((b"\x1b[A", b"h", b"+", b" "), 1):
+            term.write(k)
+            wait_for(lambda n=n: len(self.sim.state()["keys"]) == n, what="the key")
+        term.write(b"t")
+        term.wait_for(b"type (Enter sends, Esc cancels): ")
+        for c in (b"h", b"i", b"\r"):   # the remote reads the terminal a few bytes at a time
+            term.write(c)
+            time.sleep(0.1)
+        wait_for(lambda: self.sim.state()["edits"], what="the text")
+        term.write(b"q")
+        self.assertEqual(term.wait(), 0)
+        self.assertTrue(term.restored(), "the terminal wasn't put back as it was")
         self.assertEqual(self.sim.keys(), ["DPAD_UP", "HOME", "VOLUME_UP", "MEDIA_PLAY_PAUSE"])
         self.assertEqual([e["text"] for e in self.sim.state()["edits"]], ["hi"])
         help_text = ("remote: arrows move · Enter OK · Backspace back · h home · u menu · i info · s source\r\n"
                      "        + / - volume · m mute · space play/pause · t type text · q quit\r\n").encode()
-        self.assertTrue(out.startswith(help_text), out)
+        self.assertTrue(term.out.startswith(help_text), term.out)
 
 
 # ---------- network debugging (ADB) ----------
@@ -1253,7 +1305,18 @@ class Leaks(AdbMixin, BeamTestCase):
     """androidtv prints what the TV reports as an error as androidtvremote2 logs it: the request
     the TV refused, whole. That can carry a link, or what was typed. Pinned as it is today; the
     Go driver deliberately differs (#100, section 3): it says "the TV reported an error" with
-    the field names only, and these tests change with it."""
+    the field names only (test_a_key_the_tv_refuses), and the rest of these change with it as
+    their commands move to Go (part 4)."""
+
+    def test_a_key_the_tv_refuses(self):
+        # (said once the command is done, as androidtv did; the key goes out all the same)
+        self.sim.set(refuse_keys=True)
+        if GO:
+            self.ok("key", "up", err=err("the TV reported an error (it refused remote_key_inject)"))
+        else:
+            self.ok("key", "up", err=re.compile(rb"\Aandroidtv: the TV reported an error: Received an error from "
+                                                rb"the device: .*remote_key_inject.*\n\Z"))
+        self.assertEqual(self.sim.keys(), ["DPAD_UP"])
 
     def test_a_link_the_tv_refuses_twice(self):
         # The first refusal sends the package to adb; the second comes while adb opens it
@@ -1266,11 +1329,26 @@ class Leaks(AdbMixin, BeamTestCase):
         self.assertEqual(self.sim.state()["launches"], [link])
 
     def test_a_refused_link_is_quoted(self):
-        # A deliberate Go difference: app (unlike open) names the link it couldn't open, a
-        # token and all. Go never echoes the link with the TV's error; this changes with it.
+        # androidtv's app (unlike open) named the link it couldn't open, a token and all. A
+        # deliberate Go difference: Go says "the link", as open does (a package it names)
         self.sim.set(refuse_link=1)
-        self.fails("app", TOKEN_LINK, err=err(f"the TV couldn't open {TOKEN_LINK}"))
+        said = "the link" if GO else TOKEN_LINK
+        self.fails("app", TOKEN_LINK, err=err(f"the TV couldn't open {said}"))
         self.assertEqual(self.sim.state()["launches"], [TOKEN_LINK])
+
+    def test_a_refused_link_with_no_slashes(self):
+        # (a link all the same: a track, a torrent, a video id)
+        self.sim.set(refuse_link=1)
+        link = "spotify:track:s3cr3t"
+        self.fails("app", link, err=err(f"the TV couldn't open {'the link' if GO else link}; Android TV opens apps by "
+                                        "package through the Play Store, so it has to be there and know the app"))
+        self.assertEqual(self.sim.state()["launches"], [link])
+
+    def test_on_and_a_key_the_tv_refuses(self):
+        self.sim.set(power="standby", refuse_keys=True)
+        said = err("the TV reported an error (it refused remote_key_inject)") if GO else \
+            re.compile(rb"\Aandroidtv: the TV reported an error: Received an error from the device: .*remote_key_inject")
+        self.ok("on", out=b"on\n", err=said)
 
     def test_text_the_tv_refuses(self):
         self.sim.set(refuse_text=True)
@@ -1292,11 +1370,276 @@ class Leaks(AdbMixin, BeamTestCase):
                                    rb'\} \} \}\n\Z')
 
 
+# ---------- where the Go driver differs on purpose ----------
+
+class Differences(BeamTestCase):
+    """What the Go driver does differently on purpose (docs/go-redesign.md), each pinned both
+    ways: androidtv's way, and Go's."""
+
+    def test_a_different_device_at_the_address(self):
+        # Go checks the MAC address in the TV's certificate against the one saved at pairing
+        # (#100's device identity check); androidtv didn't
+        self.home.tv(mac="02:00:00:00:00:99")
+        if GO:
+            self.fails("key", "up", err=err(f"a different device answers at {self.sim.host}; pair it again with: "
+                                            "beam -t living pair"))
+            self.assertEqual(self.sim.keys(), [])
+        else:
+            self.ok("key", "up")
+            self.assertEqual(self.sim.keys(), ["DPAD_UP"])
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "two TVs need an address each")
+    def test_pairing_a_second_tv(self):
+        # beam pair <address> saves the MAC on that TV's line. androidtv saved it on the TV that
+        # was current before: the second TV's MAC on the first one's line
+        other_mac = "02:00:00:00:00:41"
+        other = atv.Sim("--api-port", "6466", "--pair-port", "6467", "--mac", other_mac)
+        self.addCleanup(other.stop)
+        self.addCleanup(repair, self)
+        p = self.pair_with_code(self.home, "pair", other.host, sim=other)
+        self.assertEqual((p.returncode, p.stderr), (0, b""))
+        first, second = self.home.line(), f"androidtv {other.host}"
+        if GO:
+            second += f" mac={other_mac}"
+        else:
+            first = self.home.line(mac=other_mac)
+        s = {k: v.strip("'\"") for k, _, v in (x.partition("=") for x in self.home.config.read_text().splitlines())}
+        self.assertEqual(s, {"BEAM_TV": "androidtv", "BEAM_TV_living": first, "BEAM_TV_androidtv": second})
+        for name, sim in (("living", self.sim), ("androidtv", other)):
+            self.ok(name, "key", "up")
+            self.assertEqual(sim.keys(), ["DPAD_UP"])
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "two TVs need an address each")
+    def test_a_mac_saved_on_the_wrong_tv(self):
+        # What androidtv left (above), and no other TV to be refused for: the command Go's
+        # refusal gives puts it right, whichever TV is current, and both work
+        other = atv.Sim("--api-port", "6466", "--pair-port", "6467", "--mac", "02:00:00:00:00:41")
+        self.addCleanup(other.stop)
+        self.addCleanup(repair, self)
+        p = self.pair_with_code(self.home, "pair", other.host, sim=other, impl="python")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn(self.home.line(mac="02:00:00:00:00:41"), self.home.config.read_text())
+        fix = ["-t", "living", "pair"]
+        if GO:
+            p = self.beam("living", "key", "up")
+            self.assertEqual((p.returncode, self.sim.keys()), (1, []))
+            said = p.stderr.decode().strip()
+            self.assertTrue(said.startswith(f"androidtv: a different device answers at {self.sim.host}; "), said)
+            fix = said.rpartition("pair it again with: beam ")[2].split()
+        p = self.pair_with_code(self.home, *fix)
+        self.assertEqual((p.returncode, p.stderr), (0, b""))
+        self.assertIn(self.home.line(), self.home.config.read_text())
+        for name, sim in (("living", self.sim), ("androidtv", other)):
+            self.ok(name, "key", "up")
+            self.assertEqual(sim.keys(), ["DPAD_UP"])
+
+    def test_a_mac_a_read_only_config_sets(self):
+        # The config's own mac= wins over the one learned, so the TV is still refused: Go says
+        # what to put there. androidtv said paired., and never checked the MAC
+        self.home.tv(mac="02:00:00:00:00:99")
+        self.addCleanup(repair, self)
+        conf, folder = self.home.config, self.home.config.parent
+        self.addCleanup(conf.chmod, 0o644)
+        self.addCleanup(folder.chmod, 0o700)
+        conf.chmod(0o444)
+        folder.chmod(0o500)
+        if os.access(conf, os.W_OK):
+            self.skipTest("root can write a read-only file")
+        p = self.pair_with_code(self.home, "-t", "living", "pair")
+        if not GO:
+            self.assertEqual((p.returncode, p.stderr), (0, b""))
+            return
+        self.assertEqual((p.returncode, p.stderr), (1, err(
+            f"paired, but the TV's MAC address couldn't be saved: your config ({conf}) is read-only (e.g. managed by "
+            f"home-manager) and sets mac=02:00:00:00:00:99 on BEAM_TV_living; put mac={atv.MAC} there")))
+        self.assertNotIn(b"paired.", p.stdout)
+        folder.chmod(0o700)
+        conf.chmod(0o644)
+        self.home.tv()   # as told
+        self.ok("key", "up")
+
+    def test_pairing_a_box_thats_a_chromecast_too(self):
+        # Two lines at one address: the pairing is the Android TV's line's, whichever way it's
+        # asked for. androidtv rewrote the first line there, the Chromecast's
+        cast = f"chromecast {self.sim.host} speaker=den"
+        for args in (("living", "pair"), ("pair", self.sim.host)):
+            with self.subTest(args=args[:1]):
+                # (pair alone is the current TV's: an address is for adding one)
+                current = "cast" if args[0] == "living" else "living"
+                self.home.tvs(("cast", cast), ("living", self.home.line(mac="02:00:00:00:00:99")), current=current)
+                self.addCleanup(repair, self)
+                # (beam pair <address> is on the usual ports, unless the TV is the one set up)
+                p = self.pair_with_code(self.home, *args)
+                self.assertEqual((p.returncode, p.stderr), (0, b""))
+                text = self.home.config.read_text()
+                if GO:
+                    self.assertIn(f'BEAM_TV_cast="{cast}"\n', text)
+                    self.assertIn(self.home.line(), text)
+                    self.assertIn("BEAM_TV=living\n", text)
+                    self.ok("living", "key", "up")
+                else:
+                    self.assertNotIn(cast, text)
+                    self.assertIn("BEAM_TV=cast\n", text)
+
+    def test_the_command_to_pair_again_with_androidtv_host(self):
+        # ANDROIDTV_HOST at the TV set up: the command given works with it still set
+        self.home.tv(mac="02:00:00:00:00:99")
+        self.addCleanup(repair, self)
+        env = {"ANDROIDTV_HOST": self.sim.host}
+        if GO:
+            self.fails("key", "up", env=env, err=err(f"a different device answers at {self.sim.host}; pair it again "
+                                                     "with: beam -t living pair"))
+        p = self.pair_with_code(self.home, "-t", "living", "pair", env=env)
+        self.assertEqual((p.returncode, p.stderr), (0, b""))
+        self.assertIn(self.home.line(), self.home.config.read_text())
+        self.ok("key", "up", env=env)
+
+    def test_the_command_to_pair_again_a_tv_named_like_a_command(self):
+        # -t in the command given: beam open pair would open "pair"
+        self.home.tv("open", mac="02:00:00:00:00:99")
+        self.addCleanup(repair, self)
+        if GO:
+            self.fails("key", "up", err=err(f"a different device answers at {self.sim.host}; pair it again with: "
+                                            "beam -t open pair"))
+        p = self.pair_with_code(self.home, "-t", "open", "pair")
+        self.assertEqual((p.returncode, p.stderr), (0, b""))
+        self.assertIn(self.home.line(), self.home.config.read_text())
+        self.ok("key", "up")
+
+    def test_the_connection_lost_partway(self):
+        # Go says so, exit 1; androidtv went on as if the keys had gone, exit 0
+        for args in (("vol", "90"), ("key", *["up"] * 30)):
+            with self.subTest(args=args[:2]):
+                self.sim.reset()
+                p = self.home.popen(*args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                wait_for(lambda: len(self.sim.keys()) > 3, 30, "a few keys")
+                self.sim.set(forget_client=True)
+                _, errs = p.communicate(timeout=60)
+                repair(self)
+                if GO:
+                    self.assertEqual((p.returncode, errs), (1, err("the connection to the TV closed")))
+                else:
+                    self.assertEqual((p.returncode, errs), (0, b""))
+
+    def test_a_key_that_is_text(self):
+        # androidtvremote2 types what follows text:, in capitals (beam type is for that). Go refuses it,
+        # without repeating the text
+        if GO:
+            for key in ("text:my secret", " text:my secret", "KEYCODE_text:my secret"):
+                self.fails("key", key, err=err("unknown key 'text:...'"))
+            self.assertEqual(self.sim.state()["edits"], [])
+        else:
+            self.ok("key", "text:my secret")
+            self.assertEqual([e["text"] for e in self.sim.state()["edits"]], ["MY SECRET"])
+
+    def test_no_mac_saved_isnt_a_different_device(self):
+        # The check can only refuse: with no MAC saved (or none in the certificate), it lets be
+        self.home.tv(mac=None)
+        self.ok("key", "up")
+        self.home.tv(mac="02-00-00-00-00-40")   # the same MAC, written another way
+        self.ok("key", "down")
+        self.assertEqual(self.sim.keys(), ["DPAD_UP", "DPAD_DOWN"])
+
+    def test_a_certificate_without_its_key(self):
+        # androidtv checked only that the certificate was there, and blamed the TV when it
+        # couldn't load it; Go
+        # takes a certificate without its key for not paired
+        key = self.home.keys_dir / "androidtv-key.pem"
+        saved = key.read_bytes()
+        self.addCleanup(key.write_bytes, saved)
+        key.unlink()
+        if GO:
+            self.fails("key", "up", err=err("not paired yet. Run: beam setup (or: androidtv pair <ip>)"))
+        else:
+            self.fails("key", "up", err=err("the TV doesn't know this machine any more; pair again: androidtv pair"))
+        self.assertEqual(self.sim.state()["connections"], 0)
+
+    def test_app_params(self):
+        # androidtv took --params and its JSON as part of the app's name; Go refuses it, as
+        # for Samsung, before anything reaches the TV
+        if GO:
+            self.fails("app", "netflix", "--params", '{"a": 1}', code=2,
+                       err=b"beam: the living (androidtv) can't open an app with --params\n")
+            self.assertEqual(self.sim.state()["connections"], 0)
+        else:
+            self.ok("app", "netflix", "--params", '{"a": 1}')
+            self.assertEqual(self.sim.state()["launches"], [MARKET + 'netflix --params {"a": 1}'])
+
+
+    def test_a_volume_above_100(self):
+        # beam's volume is 0 to 100 on every TV Go does; androidtv went to the TV's own most
+        self.sim.set(volume=99, max=150)
+        level = 100 if GO else 102
+        self.ok("vol", "102", out=b"%d\n" % level)
+        self.assertEqual(self.sim.state()["volume"], level)
+
+    def test_an_input_with_a_zero_before_it(self):
+        # 04 is a number from 1 to 4, but no key is called so: androidtv ended in a traceback
+        if GO:
+            self.fails("input", "04", err=err("unknown key 'TV_INPUT_HDMI_04'"))
+        else:
+            self.fails("input", "04", err=re.compile(rb"Traceback .*\n.*ValueError.*TV_INPUT_HDMI_04", re.DOTALL))
+        self.assertEqual(self.sim.keys(), [])
+
+    def test_ctrl_c(self):
+        # Ctrl-C ends any command but pair by the signal, as it does for LG and Samsung;
+        # androidtv ended quietly with exit 0. (beam pair still does: BeamPair)
+        self.sim.set(silent=["api"])
+        p = self.home.popen("key", "up", stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        wait_for(lambda: self.sim.state()["admitted"], 20, "the connection")
+        os.killpg(p.pid, signal.SIGINT)
+        out, errs = p.communicate(timeout=20)
+        self.assertEqual((p.returncode, out, errs), (-signal.SIGINT if GO else 0, b"", b""))
+
+
+class Log(BeamTestCase):
+    """Neither the log nor stderr has the pairing code, this machine's certificate or key, the
+    TV's MAC address, a link or a video id, even with BEAM_LOG_DEBUG=1."""
+
+    def test_nothing_secret_is_logged(self):
+        debug = {"BEAM_LOG_DEBUG": "1"}
+        video, codes = "dQw4w9WgXcQ", []
+
+        def note(code):
+            codes.append(code)
+            return code
+
+        self.addCleanup(repair, self)
+        shutil.rmtree(self.home.keys_dir)   # (pairing makes the certificate, too)
+        p = self.pair_with_code(self.home, "pair", codes=[note], env=debug)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        stderr = p.stderr
+        for args in (("status",), ("key", "up"), ("app", "netflix"), ("youtube", f"https://youtu.be/{video}"),
+                     ("open", TOKEN_LINK), ("play",), ("vol", "20"), ("off",), ("on",)):
+            p = self.beam(*args, env=debug)
+            self.assertEqual(p.returncode, 0, (args, p.stderr))
+            stderr += p.stderr
+        if GO:   # every one is Go's
+            self.assertEqual(self.home.androidtv_runs(), [], "ran the Python androidtv")
+        self.sim.set(refuse_link=1)
+        stderr += self.beam("open", TOKEN_LINK, env=debug).stderr
+        stderr += self.beam("app", "spotify:track:s3cr3t-t0ken", env=debug).stderr if GO else b""
+        for key in ("text:my secret words", " text:my secret words", "KEYCODE_text:my secret words") if GO else ():
+            stderr += self.beam("key", key, env=debug).stderr
+        self.sim.set(forget_client=True)
+        stderr += self.beam("key", "up", env=debug).stderr
+        text = (self.home.state / "beam.log").read_text()
+        self.assertIn("androidtv", text)   # it did log
+        pems = "".join((self.home.keys_dir / f"androidtv-{f}.pem").read_text() for f in ("cert", "key"))
+        secrets = [codes[0], MAC, MAC.replace(":", ""), video, "example.com", "s3cr3t-t0ken", "my secret", "PRIVATE KEY",
+                   *(line for line in pems.splitlines() if not line.startswith("-----"))]
+        for secret in secrets:
+            self.assertNotIn(secret, text)
+            self.assertNotIn(secret.encode(), stderr)
+
+
 # ---------- beam-core hands Android TVs back ----------
 
 class HandedBack(BeamTestCase):
-    """Until beam-core has an androidtv driver, it hands each Android TV command back to the
-    bash beam, which runs androidtv: the same as without beam-core."""
+    """What beam-core's androidtv driver doesn't do yet (androidtv_harness.in_go false: until
+    part 4 of #100, what needs adb, the pipe and remote, and what Android TV can't do) it
+    hands back to the bash beam, which runs androidtv: the same as without beam-core. beam tv
+    <command> (but on and off) never reaches beam-core on an Android TV."""
 
     hands_back = True
 
@@ -1305,9 +1648,19 @@ class HandedBack(BeamTestCase):
                      ("tv", "on"), ("key", "up", "back"), ("key",), ("input",), ("input", "x"), ("app", "netflix"),
                      ("apps", "--all"), ("notify", "hi"), ("living", "vol"), ("type", "hi"), ("key", "home")):
             with self.subTest(args=args):
+                if atv.in_go(args):
+                    continue   # Go's: the other classes test it
                 self.same_both_ways(*args)   # (which checks beam-core was asked and handed it to androidtv)
         # the bar's pipe, as the emulator suite drives it: ready, the TV's state, then EOF
         self.same_both_ways("pipe", input=b"")
+
+    def test_with_adb_status_and_app_go_back(self):
+        # They use adb (what plays; the installed apps, and the fallback): part 4 of #100
+        self.home.tv(adb=True)
+        for args in (("status",), ("status", "--json"), ("app", "netflix"), ("app", "nothing")):
+            with self.subTest(args=args):
+                self.home.adb_reset()
+                self.same_both_ways(*args)
 
     def test_commands_beam_core_isnt_asked(self):
         # beam tv <tool command> the bash beam keeps to itself: beam-core never sees these
@@ -1328,6 +1681,8 @@ class HandedBack(BeamTestCase):
     def test_off(self):
         if not GO:
             self.skipTest("compares the Go beam with the bash beam (BEAM_IMPL=go)")
+        if atv.in_go(("off",)):
+            self.skipTest("beam off is Go's: Power tests it")
         runs = []
         for impl in (None, "python"):
             self.sim.reset()

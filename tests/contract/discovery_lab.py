@@ -12,22 +12,42 @@ sealed. That is why BEAM_NO_DISCOVERY can be off in there, and only there.
 A device is a dict; only "ip" is needed:
 
   ip          one of the addresses DEVICES has (its own interface carries it)
-  ssdp        [{"st", "location", "server"}]: what it answers a search for. st is matched as
-              a UPnP device does (ssdp:all too); a location that starts with / is on http_port
+  ssdp        [{"st", "location", "server", "late"}]: what it answers a search for. st is matched
+              as a UPnP device does (ssdp:all too); a location that starts with / is on http_port;
+              "late" is added to the device's
   pages       {path: body, or [status, body, {header: value}]}, served on http_port (49152)
-  mdns        its answer to any mDNS question for _googlecast._tcp, as hex
+  mdns        its answer to an mDNS question for _googlecast._tcp, as hex, or a list of them
   tcp         ports it just listens on
   multicast,  whether it hears requests sent that way (true)
   unicast
-  deaf        seconds after the first request it's sent, of each protocol, in which it hears
-              none: a first round of requests lost, however many packets that was
-  late        seconds it takes to answer a search
+  deaf        seconds after the first request of each kind in which it hears no more of that
+              kind, nor that one. A kind is one search target, or the mDNS question, sent one way
+              (multicast or unicast): whatever order they go out in, the first of each is lost
+  once        it answers only the first request of each kind it hears (false)
+  late        seconds it takes to answer a request
+  copies      how often it sends each answer (1); "fill": more than fill a socket's buffer, however
+              big this system's are, so what comes while nobody reads is lost, as on a busy network
   run         {"argv", "env", "ready"}: a simulator to run beside it, for as long as the command
               runs; it's ready when its first line has "ready" in it
 
+As a careful device may, it answers only a search with its HOST, the quoted MAN and a whole-second
+MX (UPnP Device Architecture 1.1, 1.3.2), and only an mDNS question for PTR records of class IN.
+
 What it heard is {"ssdp": [[how, st, the asker's port]], "mdns": [[how, the question as hex]],
 "http": [paths], "tcp": {port: connections}}; how is "multicast" or "unicast", and a request
-lost to `deaf` is there too, as "lost multicast" or "lost unicast".
+lost to `deaf` is there too, as "lost multicast" or "lost unicast". A search it won't answer has
+"not a search: ..." for its st.
+
+What can't be shown here, as every address is TEST-NET's, has to be unit tests of the Go
+version (part A3):
+
+  - only private networks are searched. Mind that Go's netip.Addr.IsPrivate and net.IP.IsPrivate
+    are false for 192.0.2.0/24, where Python's is_private is true: to pass here, the Go rule has
+    to take TEST-NET (and link-local, 169.254.0.0/16, which Python takes too) beside RFC 1918;
+  - a network of more than 1024 addresses is narrowed to the /24 around this computer's own;
+  - a /31 and a /32 are left out;
+  - every name in discover.py's SKIP_IFACES, macOS's among them: the lab has only some;
+  - the packets' TTL: 2 for SSDP, 1 for mDNS.
 """
 import contextlib
 import ctypes
@@ -53,12 +73,17 @@ sys.path[:0] = [str(HERE.parent), str(HERE.parents[1])]
 SSDP, MDNS = ("239.255.255.250", 1900), ("224.0.0.251", 5353)
 HTTP_PORT = 49152
 # The networks: name, this computer's address on it, whether it's up. beam searches lan0 and
-# lan1 only: the others are what docker, VPNs and an unplugged port leave on a computer
+# lan1 only: the others are what docker, virtual machines, VPNs and an unplugged port leave on
+# a computer
 NETS = [("lan0", "192.0.2.1/27", True), ("lan1", "192.0.2.33/28", True), ("docker0", "192.0.2.49/28", True),
-        ("tailscale0", "192.0.2.65/28", True), ("wg0", "192.0.2.81/28", True), ("eth9", "192.0.2.97/28", False)]
+        ("tailscale0", "192.0.2.65/28", True), ("wg0", "192.0.2.81/28", True), ("eth9", "192.0.2.97/28", False),
+        ("br-lab", "192.0.2.113/28", True), ("tun0", "192.0.2.129/28", True), ("virbr0", "192.0.2.145/28", True),
+        ("veth9", "192.0.2.161/28", True)]
+OWN = "192.0.2.1"   # this computer's, on lan0: a device there is a server of its own
 # Each device address has an interface of its own, as scripts/tv-emulator's devices do
 DEVICES = {"lan0": [f"192.0.2.{n}" for n in range(9, 31)], "lan1": ["192.0.2.34"], "docker0": ["192.0.2.50"],
-           "tailscale0": ["192.0.2.66"], "wg0": ["192.0.2.82"], "eth9": ["192.0.2.98"]}
+           "tailscale0": ["192.0.2.66"], "wg0": ["192.0.2.82"], "eth9": ["192.0.2.98"],
+           "br-lab": ["192.0.2.114"], "tun0": ["192.0.2.130"], "virbr0": ["192.0.2.146"], "veth9": ["192.0.2.162"]}
 SETUP = r'''
 ip link set lo up
 for net in $NETS; do
@@ -135,12 +160,49 @@ class Lab:
 
 # ---------- inside the network ----------
 
+def asked_for(proto, data, hosts):
+    """What a request asks for, if it's one a device has to answer: the search target, or "cast"
+    for the mDNS question. Otherwise "not a search: ..." or "". hosts: what HOST may be."""
+    if proto == "mdns":
+        # A standard query with one question: PTR (12), class IN, its answer to come back by
+        # unicast (the top bit) or not
+        question = data[12:]
+        return "cast" if data[2:12] == b"\0\0\0\x01\0\0\0\0\0\0" and \
+            question[:-4].lower() == b"\x0b_googlecast\x04_tcp\x05local\0" and \
+            question[-4:] in (b"\0\x0c\0\x01", b"\0\x0c\x80\x01") else ""
+    text = data.decode(errors="replace")
+    first, *lines = text.split("\r\n")
+    headers = {k.strip().lower(): v.strip() for k, _, v in (line.partition(":") for line in lines)}
+    if first != "M-SEARCH * HTTP/1.1" or not text.endswith("\r\n\r\n") or headers.get("host") not in hosts or \
+            headers.get("man") != '"ssdp:discover"' or not re.fullmatch("[1-5]", headers.get("mx", "")) or not headers.get("st"):
+        return f"not a search: {text!r}"
+    return headers["st"]
+
+
+def fills_a_buffer():
+    """More datagrams than a socket here holds unread. How many that is depends on the kernel and
+    its net.core.rmem_default (GitHub's runners hold over 400, where 300 is usual): so it's tried."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind(("127.0.0.1", 0))
+        s.setblocking(False)
+        held = sent = 512
+        while held == sent:   # it kept every one: twice as many, until some are lost
+            held, sent = 0, sent * 2
+            for _ in range(sent):
+                s.sendto(b"x", s.getsockname())
+            with contextlib.suppress(BlockingIOError):
+                while s.recv(1):
+                    held += 1
+    return held + held // 4
+
+
 class Device:
     def __init__(self, spec, net):
         self.spec, self.ip, self.net = spec, spec["ip"], net
         self.port = spec.get("http_port", HTTP_PORT)
         self.heard = {"ssdp": [], "mdns": [], "http": [], "tcp": {}}
         self.first = {}
+        self.copies = fills_a_buffer() if spec.get("copies") == "fill" else spec.get("copies", 1)
         self.udp, self.listeners, self.http, self.sim = {}, {}, None, None
         if spec.get("ssdp"):
             self.join("ssdp", SSDP)
@@ -208,33 +270,29 @@ class Device:
         how = how or "unicast"
         if not self.spec.get(how, True):
             return []
-        now = time.monotonic()
-        lost = now < self.first.setdefault(proto, now) + self.spec.get("deaf", 0)
+        what = asked_for(proto, data, ["239.255.255.250:1900"] + [f"{self.ip}:1900"] * (how == "unicast"))
+        now, kind = time.monotonic(), (proto, how, what)
+        again = kind in self.first
+        lost = now < self.first.setdefault(kind, now) + self.spec.get("deaf", 0)
         note = f"lost {how}" if lost else how
+        self.heard[proto].append([note, data.hex()] if proto == "mdns" else [note, what, asker[1]])
+        if lost or again and self.spec.get("once"):
+            return []
         when, out = now + self.spec.get("late", 0), self.udp[proto]
         if proto == "mdns":
-            self.heard["mdns"].append([note, data.hex()])
-            return [] if lost or b"\x0b_googlecast\x04_tcp\x05local\0" not in data else \
-                [(when, out, bytes.fromhex(self.spec["mdns"]), asker)]
-        text = data.decode(errors="replace")
-        m = re.search(r"(?im)^st:[ \t]*(\S+)", text)
-        if not text.startswith("M-SEARCH * HTTP/1.1\r\n") or not m:
-            self.heard["ssdp"].append([note, f"not a search: {text!r}", asker[1]])
-            return []
-        self.heard["ssdp"].append([note, m.group(1), asker[1]])
-        answers = []
-        for a in self.spec["ssdp"]:
-            if lost or m.group(1) not in (a["st"], "ssdp:all"):
-                continue
-            where = a.get("location", "")
-            if where.startswith("/"):
-                where = f"http://{self.ip}:{self.port}{where}"
-            reply = ("HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\n"
-                     + (f"LOCATION: {where}\r\n" if where else "")
-                     + f"SERVER: {a.get('server', 'Linux UPnP/1.0 lab/1.0')}\r\nST: {a['st']}\r\n"
-                       f"USN: uuid:lab-{self.ip}::{a['st']}\r\n\r\n")
-            answers.append((when, out, reply.encode(), asker))
-        return answers
+            mdns = self.spec["mdns"]
+            answers = [(when, bytes.fromhex(a)) for a in ([mdns] if isinstance(mdns, str) else mdns) if what]
+        else:
+            answers = [(when + a.get("late", 0), self.reply(a)) for a in self.spec["ssdp"] if what in (a["st"], "ssdp:all")]
+        return [(at, out, answer, asker) for at, answer in answers for _ in range(self.copies)]
+
+    def reply(self, a):
+        where = a.get("location", "")
+        if where.startswith("/"):
+            where = f"http://{self.ip}:{self.port}{where}"
+        return ("HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\n" + (f"LOCATION: {where}\r\n" if where else "")
+                + f"SERVER: {a.get('server', 'Linux UPnP/1.0 lab/1.0')}\r\nST: {a['st']}\r\n"
+                  f"USN: uuid:lab-{self.ip}::{a['st']}\r\n\r\n").encode()
 
     def close(self):
         if self.sim:
@@ -282,7 +340,7 @@ def answer(devices, stop):
 
 
 def serve(ask):
-    nets = {ip: net for net, ips in DEVICES.items() for ip in ips}
+    nets = {ip: net for net, ips in DEVICES.items() for ip in ips} | {OWN: "lan0"}
     devices, stop = [], threading.Event()
     air = None
     try:

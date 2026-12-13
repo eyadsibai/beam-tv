@@ -7,7 +7,7 @@ the LG simulator there for the TV that has to be paired. What it asks is answere
 The menu and the bar run it in a terminal, and people run it from scripts with an address.
 
 Pairing a Samsung or an Android TV is its tool's (test_beam_samsung.py, test_beam_androidtv.py,
-and the emulator tests), and HDMI-CEC's offer is in tests/test_cectv.py.
+and the emulator tests), and HDMI-CEC's offer is in test_beam_cec.py.
 """
 import json
 import os

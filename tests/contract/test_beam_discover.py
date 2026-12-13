@@ -21,7 +21,7 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import harness  # noqa: E402,F401  (it sets BEAM_NO_DISCOVERY for every tool)
 from beam_harness import GO, GO_HAS, BeamTestCase, skip_or_fail  # noqa: E402
-from discovery_lab import Lab, NoLab  # noqa: E402
+from discovery_lab import OWN, Lab, NoLab  # noqa: E402
 
 RENDERER = "urn:schemas-upnp-org:device:MediaRenderer:1"
 WEBOS = "urn:lge-com:service:webos-second-screen:1"
@@ -76,6 +76,9 @@ def cast_answer(uid=UID, name="Den TV", model="Chromecast", caps="4101", port=80
                                                  f"ca={caps}".encode()))
     return (struct.pack(">6H", 0, 0x8400, 0, 1, 0, 2) + record(dns_name(service), 12, inst) + record(inst, 16, txt)
             + record(inst, 33, struct.pack(">3H", 0, 0, port) + dns_name("cast.local"))).hex()
+
+
+CAST_QUESTION = struct.pack(">6H", 0, 0, 1, 0, 0, 0) + dns_name("_googlecast._tcp.local") + struct.pack(">2H", 12, 0x8001)
 
 
 def found(ip, kind, name="", manufacturer="", model="", can_cast=True, can_control=False, cast="", setup_as=""):
@@ -183,15 +186,52 @@ class House(DiscoverTestCase):
         for ip in ("192.0.2.9", "192.0.2.10"):
             with self.subTest(heard=ip):
                 searches = heard[ip]["ssdp"]
-                self.assertEqual({s[1] for s in searches} & {RENDERER, WEBOS, SAMSUNG, HEOS}, {RENDERER, WEBOS, SAMSUNG, HEOS})
-                self.assertEqual({s[0] for s in searches}, {"multicast", "unicast"})
-        self.assertEqual({q[0] for q in heard["192.0.2.14"]["mdns"]}, {"multicast", "unicast"})
+                self.assertEqual({tuple(s[:2]) for s in searches}, {(how, st) for how in ("multicast", "unicast")
+                                                                    for st in (RENDERER, WEBOS, SAMSUNG, HEOS)})
+        # One question: PTR, class IN, with the bit that asks for the answer to come straight back
+        self.assertEqual({tuple(q) for q in heard["192.0.2.14"]["mdns"]},
+                         {(how, CAST_QUESTION.hex()) for how in ("multicast", "unicast")})
 
     def test_every_kind_as_text(self):
         p, _ = self.run_in_lab("discover", devices=HOUSE)
         # For people: the spaces `column` may leave at a line's end aren't part of it
         p.stdout = "".join(line.rstrip() + "\n" for line in p.stdout.splitlines())
         self.check(p, 0, HOUSE_TEXT, SEARCHING, ("discover",))
+
+
+class Recognised(DiscoverTestCase):
+    """Devices that show what they are by one thing only, in one house: a search takes seconds."""
+
+    def test_by_one_thing_alone(self):
+        denon = "<deviceType>urn:schemas-denon-com:device:ACT-Denon:1</deviceType>"
+        pages = {"/right.xml": description("The renderer", "Denon"), "/other.xml": description("Not this one", "Denon")}
+        renderer, act = {"st": RENDERER, "location": "/right.xml"}, {"st": HEOS, "location": "/other.xml"}
+        group = cast_answer(uid="e" * 32, name="Everywhere", model="Google Home", caps="2052")
+        got, _ = self.discover(
+            upnp("192.0.2.9", RENDERER, description("By maker", "LG Electronics")),
+            upnp("192.0.2.10", RENDERER, description("By maker and port", "LGE"), tcp=[3001]),
+            upnp("192.0.2.11", RENDERER, description("By server and port"), server="WebOS/4.1.0 UPnP/1.0", tcp=[3001]),
+            {**CHROMECAST, "ip": "192.0.2.12", "tcp": [3001]},   # an LG TV with Google Cast built in
+            upnp("192.0.2.13", RENDERER, description("By maker", "Samsung Electronics")),
+            upnp("192.0.2.14", SAMSUNG, description("By what it answers to")),
+            upnp("192.0.2.15", RENDERER, description("By its description", "Marantz", extra=denon)),
+            # The renderer's description is the one read, whichever answer comes first
+            {"ip": "192.0.2.16", "ssdp": [renderer, {**act, "late": 0.3}], "pages": pages},
+            {"ip": "192.0.2.17", "ssdp": [{**renderer, "late": 0.3}, act], "pages": pages},
+            upnp("192.0.2.18", RENDERER, description("Télé du salon", "Société", extra="<modelDescription>A TV</modelDescription>")),
+            {"ip": "192.0.2.19", "mdns": [group, cast_answer()]})   # two Cast devices at one address: the one with a screen
+        self.assertEqual(got, [
+            found("192.0.2.9", "lg", "By maker", "LG Electronics", can_control=True),
+            found("192.0.2.10", "lg", "By maker and port", "LGE", can_control=True),
+            found("192.0.2.11", "lg", "By server and port", can_control=True),
+            found("192.0.2.12", "lg", "Den TV", "", "Chromecast", can_control=True),
+            found("192.0.2.13", "samsung", "By maker", "Samsung Electronics", can_control=True),
+            found("192.0.2.14", "samsung", "By what it answers to", can_control=True),
+            found("192.0.2.18", "dlna", "Télé du salon", "Société", "A TV"),
+            found("192.0.2.19", "chromecast", "Den TV", "Google", "Chromecast", cast=CAST_ID),
+            found("192.0.2.15", "heos", "By its description", "Marantz"),
+            found("192.0.2.16", "heos", "The renderer", "Denon"),
+            found("192.0.2.17", "heos", "The renderer", "Denon")])
 
 
 class Trust(DiscoverTestCase):
@@ -215,6 +255,13 @@ class Trust(DiscoverTestCase):
         got, heard = self.discover(upnp("192.0.2.9", RENDERER, endless))
         self.assertEqual((got, heard["192.0.2.9"]["http"]), ([], ["/dd.xml"]))
 
+    def test_a_cast_devices_own_words_are_cleaned_and_cut(self):
+        # Its name and model come in its mDNS answer: no control characters, 128 characters
+        got, _ = self.discover({"ip": "192.0.2.9", "mdns": cast_answer(name="\x1b[2JDen\n TV\x07", model="\x1b]0;x\x07TV")},
+                               {"ip": "192.0.2.10", "mdns": cast_answer(name="\x1b[2J" + "n" * 200)})
+        self.assertEqual(got, [found("192.0.2.9", "chromecast", "[2JDen TV", "Google", "]0;xTV", cast=CAST_ID),
+                               found("192.0.2.10", "chromecast", "[2J" + "n" * 125, "Google", "Chromecast", cast=CAST_ID)])
+
     def test_junk_stops_nothing(self):
         got, _ = self.discover({"ip": "192.0.2.10", "mdns": "0000840000000001"},
                                {"ip": "192.0.2.11", "mdns": "00008400000000010000" + "0000c00c"},
@@ -225,12 +272,16 @@ class Trust(DiscoverTestCase):
 
 class Network(DiscoverTestCase):
     def test_a_second_network_is_searched_and_virtual_ones_never(self):
-        # docker's, a tailnet's, a VPN's and a port with no cable in it: not a packet
+        # docker's, a tailnet's, VPNs', virtual machines' and a port with no cable in it: not a packet
         away = [upnp(ip, RENDERER, description("Away", "Sony", "X"), tcp=[3001, 8001, 6466], mdns=cast_answer())
-                for ip in ("192.0.2.50", "192.0.2.66", "192.0.2.82", "192.0.2.98")]
+                for ip in ("192.0.2.50", "192.0.2.66", "192.0.2.82", "192.0.2.98", "192.0.2.114", "192.0.2.130",
+                           "192.0.2.146", "192.0.2.162")]
         near = upnp("192.0.2.34", RENDERER, description("Second", "Sony", "X"))
-        got, heard = self.discover(near, *away)
+        # A server of this computer's own isn't a TV: nothing is sent to its address
+        here = upnp(OWN, RENDERER, description("Here", "Sony", "X"), tcp=[3001], mdns=cast_answer(), multicast=False)
+        got, heard = self.discover(near, here, *away)
         self.assertEqual(got, [found("192.0.2.34", "dlna", "Second", "Sony", "X")])
+        self.assertEqual(heard[OWN], {"ssdp": [], "mdns": [], "http": [], "tcp": {"3001": 0}})
         for device in away:
             with self.subTest(ip=device["ip"]):
                 self.assertEqual(heard[device["ip"]], {"ssdp": [], "mdns": [], "http": [],
@@ -241,6 +292,8 @@ class Network(DiscoverTestCase):
         self.check(p, 0, "nothing found (see: beam setup --help)\n", SEARCHING, ("discover",))
         p, _ = self.run_in_lab("discover", "--json")
         self.check(p, 0, "[]\n", SEARCHING, ("discover", "--json"))
+        (line,) = self.home.ran(self.home.log)   # in beam's log, the second time left out as the same
+        self.assertRegex(line, r" beam INFO \[\d+\] discover: exit 0 in \d+\.\d\ds$")
 
     def test_the_switch_keeps_every_packet_home(self):
         for devices in ([], HOUSE):
@@ -289,10 +342,16 @@ class Network(DiscoverTestCase):
 
 
 class GoOnly(DiscoverTestCase):
-    """A request lost, or an answer later than discover.py waits (#186). discover.py fails every
-    one of these, so they run against the Go beam only, once it has discovery (part A3): it
-    sends each search two or three times, a few hundred milliseconds apart, and listens
-    throughout."""
+    """A request lost, or an answer later than discover.py waits (#186). discover.py fails all
+    of these but the last, so they run against the Go beam only, once it has discovery (part
+    A3). What they ask of it:
+
+      - every search and the mDNS question go out at least twice, by multicast and to each
+        address, the second more than DEAF after the first and within a second of it;
+      - it reads the answers from its first request on, while it still sends;
+      - it goes on listening for at least 3 s after its first request, and 1.7 s after its last.
+
+    What the lab can't show is in discovery_lab.py: A3 needs unit tests for that."""
 
     @classmethod
     def setUpClass(cls):
@@ -301,18 +360,29 @@ class GoOnly(DiscoverTestCase):
                                     "that lost it: for the Go beam's discovery (#103 part A3, #186)")
         super().setUpClass()
 
-    DEAF = 0.15   # seconds: a first round of requests and everything sent with it, not the next
+    DEAF = 0.15   # seconds after the first request of a kind: what's sent with it is lost too
 
-    def test_a_first_round_of_requests_lost(self):
+    def test_every_request_is_sent_again(self):
+        _, heard = self.discover(BRAVIA, CHROMECAST)
+        for how in ("multicast", "unicast"):
+            for st in (RENDERER, WEBOS, SAMSUNG, HEOS):
+                with self.subTest(how=how, st=st):
+                    self.assertGreaterEqual(sum(s[:2] == [how, st] for s in heard["192.0.2.9"]["ssdp"]), 2)
+            with self.subTest(how=how, st="mDNS"):
+                self.assertGreaterEqual(sum(q[0] == how for q in heard["192.0.2.14"]["mdns"]), 2)
+
+    def test_the_first_of_each_request_lost(self):
         got, heard = self.discover({**BRAVIA, "deaf": self.DEAF}, {**CHROMECAST, "deaf": self.DEAF})
         self.assertEqual(got, [BRAVIA_FOUND, CHROMECAST_FOUND])
         self.assertIn("lost multicast", {s[0] for s in heard["192.0.2.9"]["ssdp"]})   # the first was lost
         self.assertIn("lost multicast", {s[0] for s in heard["192.0.2.14"]["mdns"]})
 
-    def test_a_first_multicast_lost_by_a_device_that_hears_nothing_else(self):
-        got, _ = self.discover({**BRAVIA, "deaf": self.DEAF, "unicast": False},
-                               {**CHROMECAST, "deaf": self.DEAF, "unicast": False})
-        self.assertEqual(got, [BRAVIA_FOUND, CHROMECAST_FOUND])
+    def test_the_first_lost_by_a_device_that_hears_one_way_only(self):
+        # Behind a firewall on this computer, only what's sent to a device's own address is answered
+        for way in ("unicast", "multicast"):
+            with self.subTest(deaf_to=way):
+                got, _ = self.discover({**BRAVIA, "deaf": self.DEAF, way: False}, {**CHROMECAST, "deaf": self.DEAF, way: False})
+                self.assertEqual(got, [BRAVIA_FOUND, CHROMECAST_FOUND])
 
     def test_the_first_lost_and_the_next_answered_late(self):
         got, _ = self.discover({**BRAVIA, "deaf": self.DEAF, "late": 1.5}, {**CHROMECAST, "deaf": self.DEAF, "late": 1.5})
@@ -322,45 +392,75 @@ class GoOnly(DiscoverTestCase):
         got, _ = self.discover({**BRAVIA, "late": 2.8}, {**CHROMECAST, "late": 2.8})
         self.assertEqual(got, [BRAVIA_FOUND, CHROMECAST_FOUND])
 
+    def test_it_reads_while_it_still_sends(self):
+        # Another device's answers fill the socket's buffer at once, and these two answer just
+        # after, only the first time they're asked: read after the last request, both are lost
+        busy = {**upnp("192.0.2.20", RENDERER, ""), "mdns": cast_answer(caps="2052"), "copies": "fill", "once": True}
+        got, _ = self.discover(busy, {**BRAVIA, "late": 0.15, "once": True}, {**CHROMECAST, "late": 0.15, "once": True})
+        self.assertEqual(got, [BRAVIA_FOUND, CHROMECAST_FOUND])
+
 
 class TheLab(unittest.TestCase):
-    """The lab's devices lose and delay what they're told to, shown with a searcher that asks
-    again: GoOnly can't show it until there is one."""
+    """The lab's devices lose, delay and ignore what they're told to, shown with a searcher that
+    asks again: GoOnly can't show it until there is one."""
 
     ASK = '''if 1:
         import json, socket, sys, time
-        times = [float(t) for t in sys.argv[1].split(",")]
+        times, read_from, text, proto = json.loads(sys.argv[1])
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.settimeout(0.05)
         start, got = time.monotonic(), []
         while time.monotonic() < start + 2:
             if times and time.monotonic() >= start + times[0]:
                 times.pop(0)
-                s.sendto(b"M-SEARCH * HTTP/1.1\\r\\nST: ssdp:all\\r\\n\\r\\n", ("239.255.255.250", 1900))
-            try:
-                s.recvfrom(4096)
-            except TimeoutError:
+                s.sendto(bytes.fromhex(text), ("239.255.255.250", 1900) if proto == "ssdp" else ("224.0.0.251", 5353))
+            if time.monotonic() < start + read_from:
+                time.sleep(0.01)
                 continue
-            got.append(time.monotonic() - start)
+            try:
+                who = s.recvfrom(4096)[1][0]
+                got.append([time.monotonic() - start, who])
+            except TimeoutError:
+                pass
         print(json.dumps(got))
     '''
+    SEARCH = ('M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\nMX: 1\r\n'
+              f"ST: {RENDERER}\r\n\r\n").encode()
 
-    def ask(self, device, times):
-        p, heard = lab().run([sys.executable, "-c", self.ASK, ",".join(map(str, times))], {}, [device])
+    def ask(self, *devices, times=(0,), read_from=0, text=SEARCH, proto="ssdp"):
+        """[[when, from whom]] for each answer, and how the first device heard each request."""
+        p, heard = lab().run([sys.executable, "-c", self.ASK, json.dumps([times, read_from, text.hex(), proto])], {}, devices)
         self.assertEqual((p.returncode, p.stderr), (0, ""))
-        return json.loads(p.stdout), [s[0] for s in heard[device["ip"]]["ssdp"]]
+        return json.loads(p.stdout), [h[:2] for h in heard[devices[0]["ip"]][proto]]
 
     def test_a_first_round_lost_and_the_next_answered(self):
-        got, heard = self.ask({**BRAVIA, "deaf": 0.4}, [0, 0.02, 0.9])
-        self.assertEqual(heard, ["lost multicast", "lost multicast", "multicast"])
+        got, heard = self.ask({**BRAVIA, "deaf": 0.4}, times=[0, 0.02, 0.9])
+        self.assertEqual([h[0] for h in heard], ["lost multicast", "lost multicast", "multicast"])
         self.assertEqual(len(got), 1)
-        self.assertGreater(got[0], 0.89)
-        self.assertEqual(self.ask({**BRAVIA, "deaf": 0.4}, [0])[0], [])
+        self.assertGreater(got[0][0], 0.89)
+        self.assertEqual(self.ask({**BRAVIA, "deaf": 0.4})[0], [])
 
     def test_a_late_answer(self):
-        got, _ = self.ask({**BRAVIA, "late": 1}, [0])
+        got, _ = self.ask({**BRAVIA, "late": 1})
         self.assertEqual(len(got), 1)
-        self.assertGreater(got[0], 0.99)
+        self.assertGreater(got[0][0], 0.99)
+
+    def test_an_answer_lost_to_a_full_buffer(self):
+        busy, first = {**BRAVIA, "ip": "192.0.2.20", "copies": "fill"}, {**BRAVIA, "late": 0.15, "once": True}
+        got, _ = self.ask(first, busy, times=[0, 0.5])
+        self.assertEqual([ip for _, ip in got].count("192.0.2.9"), 1)
+        got, _ = self.ask(first, busy, times=[0, 0.5], read_from=0.6)
+        self.assertNotIn("192.0.2.9", {ip for _, ip in got})
+
+    def test_what_a_device_ignores(self):
+        for text in (b"HOST: 239.255.255.250:1900\r\n", b'"', b"MX: 1\r\n", b"ST: ", b"\r\n\r\n"):
+            with self.subTest(without=text):
+                got, heard = self.ask(BRAVIA, text=self.SEARCH.replace(text, b""))
+                self.assertEqual((got, heard[0][1][:13]), ([], "not a search:"))
+        for text in (CAST_QUESTION[:-4] + b"\0\x01\x80\x01", b"\0\0\x84\0" + CAST_QUESTION[4:]):
+            with self.subTest(question=text):
+                self.assertEqual(self.ask(CHROMECAST, text=text, proto="mdns"), ([], [["multicast", text.hex()]]))
+        self.assertEqual(len(self.ask(CHROMECAST, text=CAST_QUESTION, proto="mdns")[0]), 1)
 
 
 class HandedBack(DiscoverTestCase):
