@@ -82,7 +82,7 @@ jobs:
         run: python3 -B .github/test-shards.py check
 
       - name: Shellcheck
-        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core .github/ci-plan.sh
+        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core .github/ci-plan.sh .github/apt-install.sh
 
       - name: Ruff
         run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/androidtv .local/bin/cast .local/share/beam/ tests/ .github/test-shards.py
@@ -96,7 +96,7 @@ jobs:
       # qmlformat still parses every file and fails on syntax errors.
       - name: QML syntax and plugin manifest
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq qt6-declarative-dev-tools
+          .github/apt-install.sh qt6-declarative-dev-tools
           for f in .config/omarchy/plugins/*/*.qml; do
             /usr/lib/qt6/bin/qmlformat "$f" >/dev/null || { echo "::error file=$f::QML doesn't parse"; exit 1; }
           done
@@ -166,7 +166,7 @@ jobs:
         env:
           BEAM_CONTRACT_STRICT: "1"
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq fish zsh  # so the completion tests cover them too
+          .github/apt-install.sh fish zsh  # so the completion tests cover them too
           # tests/test_no_discovery.py runs tools in a network and mount namespace (unshare)
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           # The contract tests run androidtv and chromecast.py with uv offline: their libraries
@@ -304,7 +304,7 @@ jobs:
       # ffmpeg makes the clip that's cast, yt-dlp reads the link; unprivileged namespaces for tests/e2e/run
       - name: ffmpeg, yt-dlp and user namespaces
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg yt-dlp
+          .github/apt-install.sh --no-install-recommends ffmpeg yt-dlp
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: End-to-end tests against the simulator
@@ -359,11 +359,12 @@ jobs:
     container: ${{ matrix.image }}
     steps:
       # git before the checkout, so the checkout is a repository the guide's git clone can copy
+      # (and so without .github/apt-install.sh: apt's own retries, with its pauses between them)
       - name: git
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
-          if command -v apt-get >/dev/null; then apt-get update -qq && apt-get install -y -qq git
+          if command -v apt-get >/dev/null; then apt-get -o Acquire::Retries=4 update -qq && apt-get -o Acquire::Retries=4 install -y -qq git
           else dnf install -y -q git; fi
 
       - uses: actions/checkout@v4
