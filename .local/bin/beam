@@ -643,9 +643,7 @@ if [[ ${1:-} == adapters ]]; then
   shift
   [[ -z $core_declined ]] || die "beam adapters isn't in this beam-core ($CORE); $REBUILD_CORE"
   core_ready || core_adapters   # says so
-  # beam-core beam writes the log's line itself, so log_exit mustn't
-  trap - EXIT
-  rm -f "$BEAM_ERRFILE" 2>/dev/null
+  # beam becomes beam-core, which writes the log's line itself
   BEAM_SCRIPT="$SELF" exec "$CORE" beam adapters "$@"
 fi
 # The MCP server too: it starts even when the config is broken, and each tool runs beam
@@ -1001,7 +999,7 @@ cec_json() {
     echo "beam: a TV on this computer's HDMI-CEC adapter isn't offered: beam adapters is $NO_CORE" >&2
     echo '[]'; return
   fi
-  found="$(core_adapters --json 2>/dev/null)" || { log_tolerated; found='[]'; }
+  found="$(core_adapters --json 2>/dev/null)" || found='[]'
   jq --argjson tvs "$("${SETTINGS[@]}" tvs --json)" '
       ([$tvs[] | select(.kind == "cec") | .host]) as $saved
       | if length == 1 and (.[0].com_port | IN($saved[]) | not) then [.[0] | .com_port = "auto"] else . end

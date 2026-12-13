@@ -15,6 +15,7 @@ No test opens a real adapter: no real cec-client is on the PATH.
 """
 import json
 import os
+import pathlib
 import pty
 import re
 import select
@@ -425,7 +426,7 @@ class Interrupted(BeamTestCase):
     logged by the stand-in) and never left holding the adapter. cec-client runs in a session
     of its own, so the terminal's SIGINT reaches only beam's process group."""
 
-    def interrupt(self, *args, hung, env, sig=signal.SIGINT, group=False):
+    def interrupt(self, *args, hung, env, sig=signal.SIGINT, group=False, becomes=True):
         env = {**self.home.env, "BEAM_TEST_CEC_WAIT": "30", **env, **({} if GO else {"BEAM_NO_CORE": "1"})}
         proc = subprocess.Popen([str(self.home.beam_path), *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, env=env, cwd=self.home.root, start_new_session=True)
@@ -436,6 +437,9 @@ class Interrupted(BeamTestCase):
                     self.fail(f"beam {' '.join(args)} never reached {hung!r}: {self.home.entries()}")
                 time.sleep(0.05)
             time.sleep(0.3)
+            # beam has become beam-core, or what runs it: killing beam doesn't leave it behind
+            if becomes:
+                self.assertIn(b"beam-core", pathlib.Path(f"/proc/{proc.pid}/cmdline").read_bytes())
             if group:
                 os.killpg(proc.pid, sig)   # the terminal's Ctrl-C: beam's process group
             else:   # beam alone (without a terminal, the bash beam's supervise passes it on to beam-core)
@@ -480,7 +484,8 @@ class Interrupted(BeamTestCase):
                 self.assertEqual(code, 128 + sig)   # with BEAM_NO_CORE=1 too: beam becomes beam-core
 
     def test_vol_n_mid_steps(self):
-        self.interrupt("vol", "40", hung="volup", env={**AUDIO_20, "CEC_STUB_HANG": "volup"})
+        self.interrupt("vol", "40", hung="volup", env={**AUDIO_20, "CEC_STUB_HANG": "volup"},
+                       becomes=GO)   # the bash beam's vol goes on after the TV's half
         self.assertEqual(self.home.sent(raw=True), ["gas", "self", "volup"])
 
 
@@ -902,6 +907,20 @@ class BashsOwn(BeamTestCase):
                 self.fails(*args, err=re.compile(rb"^beam: " + whose + rb" in beam-core, which isn't installed "
                                                  rb"beside [^\n]+\n\Z"))
 
+    def test_another_beam_core_is_said_once(self):
+        # Said before the TV's half runs, whose stderr beam status --json lets go
+        core = self.home.beam_path.with_name("beam-core")
+        real = core.with_name("real")
+        core.rename(real)
+        self.addCleanup(real.replace, core)
+        core.write_text(f'#!/bin/sh\n[ "$1" != --api ] || {{ echo 1; exit; }}\nexec "{real}" "$@"\n')
+        core.chmod(0o755)
+        for args in (("status", "--json"), ("tv", "key", "up")):
+            with self.subTest(args=args):
+                p = self.beam(*args)
+                self.assertEqual(p.returncode, 0, p.stderr)
+                self.assertRegex(p.stderr, rb"\Abeam: warning: [^\n]+\n\Z")
+
     def test_an_error_is_the_log_lines(self):
         self.fails("on", err=NO_ADAPTER, env={"CEC_STUB_ADAPTERS": ""})
         log = (self.home.state / "beam.log").read_text()
@@ -1027,6 +1046,9 @@ class Setup(BeamTestCase):
 
     def test_no_adapter_no_cec_client_or_no_beam_core(self):
         _, err = self.setup(code=1, CEC_STUB_ADAPTERS="")
+        self.assertIn("no TV found", err)
+        with self.home.adapter_held():   # beam adapters fails: no TV there, as none found
+            _, err = self.setup(code=1)
         self.assertIn("no TV found", err)
         core = self.home.beam_path.with_name("beam-core")
         away = core.with_name("away")
