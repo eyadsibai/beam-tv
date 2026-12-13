@@ -24,7 +24,7 @@ else
   case $api in
     '' | *[!0-9]*) api=0 ;;
   esac
-  [ "$api" -ge 4 ] || why="$core is from an older Beam, without beam screen; $fix"
+  [ "$api" -ge 5 ] || why="$core is from an older Beam, without beam screen; $fix"
 fi
 if [ -n "$why" ]; then
   echo "tv-screen: $why" >&2

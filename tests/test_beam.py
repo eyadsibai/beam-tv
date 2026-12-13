@@ -401,10 +401,10 @@ class TvScreenLauncher(unittest.TestCase):
         self.bin.mkdir(parents=True)
         shutil.copy2(BIN_DIR / "tv-screen", self.bin / "tv-screen")
 
-    def core(self, api="4", at=None):
+    def core(self, api="5", at=None):
         path = at or self.bin / "beam-core"
         path.write_text(f'#!/bin/sh\n[ "$1" = --api ] && {{ {api}; exit; }}\necho "$0|$BEAM_SCRIPT|$*"\nexit 7\n'
-                        .replace("{ 4;", "{ echo 4;").replace("{ 5;", "{ echo 5;").replace("{ 3;", "{ echo 3;"))
+                        .replace("{ 4;", "{ echo 4;").replace("{ 5;", "{ echo 5;").replace("{ 6;", "{ echo 6;"))
         path.chmod(0o755)
 
     def run_it(self, *args, path=None, **env):
@@ -413,7 +413,7 @@ class TvScreenLauncher(unittest.TestCase):
                               timeout=60, env={**full, **env}, cwd=self.root)
 
     def test_it_runs_the_one_beside_it(self):
-        for api in ("4", "5"):
+        for api in ("5", "6"):
             self.core(api)
             r = self.run_it("on", "--mode", "a b")
             self.assertEqual((r.returncode, r.stdout, r.stderr),
@@ -442,7 +442,7 @@ class TvScreenLauncher(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(said.stat().st_mode), 0o600)
 
     def test_one_thats_too_old(self):
-        for api in ("3", "echo what; false", "false"):
+        for api in ("4", "echo what; false", "false"):
             self.core(api)
             r = self.run_it("on")
             self.assertEqual((r.returncode, r.stdout), (1, ""), api)
@@ -453,8 +453,8 @@ class TvScreenLauncher(unittest.TestCase):
             self.assertTrue(r.stderr.endswith("\ntv-screen: to stop a screen that's on by hand: systemctl --user stop "
                                               "tv-sunshine; hyprctl output remove TV\n"), r.stderr)
         self.core("false")   # the bash beam asked already, and passes the answer on
-        self.assertEqual(self.run_it("on", BEAM_CORE_API_SEEN="4").returncode, 7)
-        self.assertEqual(self.run_it("on", BEAM_CORE_API_SEEN="3").returncode, 1)
+        self.assertEqual(self.run_it("on", BEAM_CORE_API_SEEN="5").returncode, 7)
+        self.assertEqual(self.run_it("on", BEAM_CORE_API_SEEN="4").returncode, 1)
 
 
 class PrivateFileTests(unittest.TestCase):
