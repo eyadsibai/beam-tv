@@ -368,7 +368,11 @@ func untilSignal() (ctx context.Context, stop func(), caught func(failed bool) e
 	ctx, cancel := context.WithTimeout(context.Background(), patience)
 	ch := make(chan os.Signal, 1)
 	var got atomic.Int32
-	signal.Notify(ch, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	for _, s := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
+		if !signal.Ignored(s) { // as it is under nohup: Notify would undo that
+			signal.Notify(ch, s)
+		}
+	}
 	go func() {
 		select {
 		case s := <-ch:

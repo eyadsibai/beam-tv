@@ -5,8 +5,10 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -209,6 +211,23 @@ func TestAConfigThatTakesTooLong(t *testing.T) {
 	}
 	if took := time.Since(start); took > 10*time.Second {
 		t.Errorf("took %s", took)
+	}
+}
+
+func TestASignalIsCaughtUnlessIgnored(t *testing.T) {
+	for _, ignored := range []bool{false, true} { // in this order: Ignore stays
+		if ignored {
+			signal.Ignore(syscall.SIGHUP)
+		}
+		_, stop, caught := untilSignal()
+		if signal.Ignored(syscall.SIGHUP) != ignored {
+			t.Fatalf("ignored %v: it changed that", ignored)
+		}
+		_ = syscall.Kill(os.Getpid(), syscall.SIGHUP)
+		if err := caught(true); (err == nil) != ignored {
+			t.Errorf("ignored %v: %v", ignored, err)
+		}
+		stop()
 	}
 }
 

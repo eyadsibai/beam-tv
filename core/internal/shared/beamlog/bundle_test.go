@@ -53,6 +53,23 @@ func TestBundleLines(t *testing.T) {
 	}
 }
 
+func TestBundleNamesInsideOthers(t *testing.T) {
+	home := sandbox(t)
+	t.Setenv("LOGNAME", "p") // one letter isn't taken for a name: it's in too much
+	conf := filepath.Join(home, "config", "beam")
+	if err := os.MkdirAll(conf, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(conf, "config"), []byte("BEAM_TV_a=\"lg den\"\nBEAM_TV_b=\"lg den\"\n"+
+		"BEAM_TV_c=\"lg den.a1\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const head = "2026-12-11T10:00:00.000+0000 cast INFO [7] "
+	if got := BundleLines(head+"den den.a1 p", false)[0]; got != head+"tvhost1 tvhost2 p" {
+		t.Errorf("%q", got)
+	}
+}
+
 func TestBundleHomeIsATilde(t *testing.T) {
 	// Redaction takes out every path, so it takes a home whose name isn't one to show it
 	sandbox(t)

@@ -7,6 +7,7 @@ What both do alike is test_beam_settings.py's and test_beam_logs.py's.
 import os
 import pathlib
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -87,6 +88,45 @@ class SameBytes(GoTestCase):
         failed = " beam DEBUG  failed: no TV called '…' (known: b)\n"   # tvcommon.py's own line, which says it twice
         self.assertEqual(failed + lines[0], lines[1])
         self.assertIn("(tv a, ", lines[0])
+
+    def test_a_first_word_thats_a_command_or_a_scene(self):
+        self.write("BEAM_TV_scenes='lg 192.0.2.20'\nBEAM_TV_film='lg 192.0.2.21'\nBEAM_TV_b='lg 192.0.2.22'\n")
+        scenes = self.home.config.parent / "scenes"
+        scenes.mkdir()
+        (scenes / "film").write_text("use b\n")
+        for args in (("scenes", "tvs"), ("film", "tvs")):   # not the TV of that name, though there is one
+            with self.subTest(args=args):
+                got = []
+                for impl in ("go", "python"):
+                    p = self.home.beam(*args, impl=impl)
+                    got.append((p.returncode, p.stdout, p.stderr))
+                self.assertEqual(got[0], got[1])
+                self.assertNotIn(b"192.0.2.", got[0][1])
+
+    def test_a_speaker_picked_thats_gone_stops_a_link(self):
+        self.write(CONFIG)
+        go, bash = self.both("-s", "nowhere", "link", "none")
+        self.assertEqual(go, bash)
+        self.assertNotEqual(go[0], 0)
+        self.assertEqual(go[3], CONFIG.encode())
+
+    def test_the_old_layout_is_copied_alike(self):
+        base = self.home.config.parent.parent
+        made = []
+        for impl in ("go", "python"):
+            for d in (self.home.config.parent, self.home.state, *(base / n for n in ("media", "lgtv"))):
+                shutil.rmtree(d, ignore_errors=True)
+            for f, text in (("media/scenes/film", "tv on\n"), ("lgtv/config.json", '{"host": "192.0.2.20"}'), ("lgtv/client-key", "OLD"),
+                            ("beam/keys/lg.lg-client-key", "PAIRED SINCE")):
+                (base / f).parent.mkdir(parents=True, exist_ok=True)
+                (base / f).write_text(text)
+            os.chmod(base / "media/scenes/film", 0o640)
+            os.utime(base / "media/scenes/film", (1_700_000_000, 1_700_000_000))
+            self.assertEqual(self.home.beam("tvs", impl=impl).returncode, 0)
+            film, key = base / "beam/scenes/film", base / "beam/keys/lg.lg-client-key"
+            made.append((film.read_text(), oct(film.stat().st_mode), int(film.stat().st_mtime), key.read_text(), self.conf()))
+        self.assertEqual(made[0], made[1])
+        self.assertEqual(made[0][1:4], ("0o100640", 1_700_000_000, "PAIRED SINCE"))
 
 
 class AtOnce(GoTestCase):
@@ -336,7 +376,8 @@ class TheShellsConfig(GoTestCase):
         text = f'{TV}BEAM_TV_b="lg tv"\n[ ! -f "{mark}" ] || {{ touch "{mark}2"; sleep 30; }}\ntouch "{mark}"\n'
         self.write(text)
         p = subprocess.Popen(self.home.argv("use", "b"), env=self.home.environ(impl="go"), stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE, start_new_session=True)
+                             stderr=subprocess.PIPE, start_new_session=True,
+                             preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))   # a job in the background ignores it
         for _ in range(200):
             if pathlib.Path(f"{mark}2").exists():
                 break
