@@ -772,8 +772,15 @@ class Pairing(BeamTestCase):
         os.killpg(p.pid, signal.SIGINT)
         p.wait(20)   # with its stdin still open
         out, errs = p.communicate()
-        self.assertEqual((p.returncode, out, errs), (0, b"", b""))
+        self.assertEqual((p.returncode, out, errs), (-signal.SIGINT, b"", b""))
         self.assertEqual(self.sim.state()["pairings"], [])
+
+    def test_ctrl_c_stops_a_script_too(self):
+        for impl in ("go", "python"):
+            with self.subTest(impl=impl):
+                harness.ctrl_c_ends_a_loop(self, self.home.argv(*self.ARGS), lambda t: t.wait_for(b"code: "),
+                                           self.home.beam_env(impl=impl), self.home.root)
+                self.assertEqual(self.sim.state()["pairings"], [])
 
     def test_an_ignored_ctrl_c_at_the_prompt(self):
         p = harness.ignoring(self, "INT", self.home.argv(*self.ARGS), self.home.beam_env(), self.home.root,
@@ -1729,8 +1736,8 @@ class Differences(BeamTestCase):
                          (0, b"androidtv pipe: move: not enough values to unpack (expected 2, got 1)\n"))
 
     def test_ctrl_c(self):
-        # Ctrl-C ends any command but pair by the signal, as it does for LG and Samsung;
-        # androidtv ended quietly with exit 0. (beam pair still does: BeamPair)
+        # Ctrl-C ends a command by the signal, as it does for LG and Samsung; androidtv ended
+        # quietly with exit 0
         self.sim.set(silent=["api"])
         wait_for(lambda: not self.sim.state()["admitted"], 20, "the last test's connection to go")
         p = self.home.popen("key", "up", stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
@@ -1921,7 +1928,7 @@ class BothWays(AdbMixin, BeamTestCase):
             with self.subTest(args=args):
                 p = self.beam(*args)
                 self.assertEqual((p.returncode, p.stdout), (1, b""))
-                self.assertIn(b"beam: an LG, Samsung, Android or HDMI-CEC TV's commands are in beam-core, which isn't "
+                self.assertIn(b"beam: an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are in beam-core, which isn't "
                               b"installed", p.stderr)
 
 

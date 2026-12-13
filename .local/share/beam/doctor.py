@@ -221,10 +221,10 @@ def core_state():
 def check_core(r, tvs, spk):
     """beam-core: there, runs, and from the same Beam as beam (the same API)."""
     path, api, why = core_state()
-    needed = bool(spk) or any(t.get("kind") in ("lg", "samsung", "cec", "androidtv") for t in tvs.values())
+    needed = bool(spk) or any(t.get("kind") in ("lg", "samsung", "cec", "androidtv", "chromecast") for t in tvs.values())
     if api is None:
         r.add("tools", FAIL if needed else WARN, "beam-core",
-              f"{why}: {path}; an LG, Samsung, Android or HDMI-CEC TV's and a speaker's commands are in it",
+              f"{why}: {path}; an LG, Samsung, Android, Google Cast or HDMI-CEC TV's and a speaker's commands are in it",
               f"install Go, then {REBUILD_CORE}")
         return
     want = wanted_api()

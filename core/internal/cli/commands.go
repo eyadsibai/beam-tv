@@ -270,7 +270,8 @@ func (c *command) off(ctx context.Context) int {
 func (c *command) vol(ctx context.Context, args []string) int {
 	v := c.voice()
 	if v.badVolume != "" && len(args) > 1 {
-		return c.declined() // the tool printed its help for that: the bash beam still runs it
+		fmt.Fprintln(c.stderr, "beam: usage: beam vol [N|up|down]") // the tool printed its whole help
+		return 2
 	}
 	if len(args) > 0 && v.argsFirst && args[0] != "up" && args[0] != "+" && args[0] != "down" && args[0] != "-" {
 		if _, ok := volumeLevel(args[0]); !ok {

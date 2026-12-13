@@ -879,8 +879,8 @@ class HandedBack(BeamTestCase):
         self.addCleanup(core.symlink_to, target)
         p = self.beam("vol")
         self.assertEqual((p.returncode, p.stdout), (1, b""))
-        self.assertRegex(p.stderr, rb"^beam: an LG, Samsung, Android or HDMI-CEC TV's commands are in beam-core, which isn't "
-                                   rb"installed beside \S+/beam; install Go and run \./install\.sh in the checkout, or install "
+        self.assertRegex(p.stderr, rb"^beam: an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are in beam-core, "
+                                   rb"which isn't installed beside \S+/beam; install Go and run \./install\.sh in the checkout, or install "
                                    rb"Beam's package\n\Z")
         self.assertEqual(self.home.lgtv_runs(), [])
         p = self.beam("help")

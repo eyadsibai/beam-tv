@@ -158,6 +158,10 @@ class CasterHome(harness.Home):
         path.write_text(f"#!/bin/sh\n{text}\n")
         path.chmod(0o755)
 
+    def with_core(self):
+        """beam-core beside cast, which sends to a Google Cast device through it."""
+        (self.install / "bin" / "beam-core").symlink_to(harness.core())
+
     def cleanup(self):
         self.end()
         harness.release_port(self.port)

@@ -110,10 +110,12 @@ func TestOpenFromStdinOnce(t *testing.T) {
 
 func TestPairWithCode(t *testing.T) {
 	ctx := context.Background()
+	var endBy syscall.Signal
 	run := func(args []string, f func(context.Context, string, io.Reader, io.Writer) (string, error)) (int, string, string) {
 		var did []string
 		c, out, errOut := androidtvOn(atvDriver{s: atvTV{did: &did}, pair: f})
 		code := c.pair(ctx, args)
+		endBy = c.endBy
 		if len(did) != 0 {
 			t.Errorf("%v: connected", args)
 		}
@@ -136,7 +138,7 @@ func TestPairWithCode(t *testing.T) {
 	}); code != 1 || out != "" || errOut != "androidtv: no code given\n" {
 		t.Errorf("failing: %d %q %q", code, out, errOut)
 	}
-	// Ctrl-C ends it quietly
+	// Ctrl-C ends it, then beam by the signal
 	takeSignals(t)
 	if code, out, errOut := run(nil, func(ctx context.Context, _ string, _ io.Reader, _ io.Writer) (string, error) {
 		syscall.Kill(os.Getpid(), syscall.SIGINT)
@@ -146,8 +148,8 @@ func TestPairWithCode(t *testing.T) {
 		case <-time.After(10 * time.Second):
 			return "", errors.New("Ctrl-C didn't reach it")
 		}
-	}); code != 0 || out != "" || errOut != "" {
-		t.Errorf("Ctrl-C: %d %q %q", code, out, errOut)
+	}); code != 130 || endBy != syscall.SIGINT || out != "" || errOut != "" {
+		t.Errorf("Ctrl-C: %d, to end by signal %d, %q %q", code, endBy, out, errOut)
 	}
 }
 
