@@ -21,7 +21,9 @@ import (
 // What Go decides is compared with what the Python `cast` does, on a wide table of videos. Its
 // answers are in testdata/golden.json: every one of the small tables, and of the big one a
 // sample and a checksum of the whole. So they stay once `cast` is gone. While it's here, a test
-// checks that they're still its answers; BEAM_GOLDEN=write writes them anew.
+// checks that they're still its answers. BEAM_GOLDEN=write writes them anew: the Python's while
+// it's here, and then Go's own, so that a change made on purpose shows in the file's diff. The
+// file says whose they are.
 
 type answers = map[string][]json.RawMessage
 
@@ -229,6 +231,7 @@ func broadcastCases() []broadcastCase {
 	}
 	lg, hd := [3]string{"dlna", "lg", ""}, [3]string{"chromecast", "chromecast", "Chromecast HD"}
 	uhd, hub := [3]string{"chromecast", "androidtv", "BRAVIA 4K"}, [3]string{"chromecast", "chromecast", "Google Nest Hub"}
+	hubMax := [3]string{"chromecast", "chromecast", "Google Nest Hub Max"}
 	unknown := [3]string{"chromecast", "chromecast", "Chromecast"}
 	var out []broadcastCase
 	for _, info := range []obj{
@@ -237,7 +240,7 @@ func broadcastCases() []broadcastCase {
 		infoWith(mov, stream("video", "hevc", size(3840, 2160, "24/1")), stream("audio", "eac3", nil)),
 		infoWith(mov, stream("video", "h264", size(3840, 2160, "30/1")), stream("audio", "mp3", nil)),
 	} {
-		for _, tvs := range [][][3]string{{lg, hub}, {lg, uhd}, {uhd, hd}, {hd, uhd}, {uhd, hub, unknown}, {unknown}} {
+		for _, tvs := range [][][3]string{{lg, hub}, {lg, uhd}, {uhd, hd}, {hd, uhd}, {uhd, hub, unknown}, {unknown}, {hd, hub}, {hub, hd}, {hubMax}, {uhd, hubMax}} {
 			for _, cast := range []bool{false, true} {
 				for _, from := range []broadcastCase{{At: 0}, {At: 90}, {At: 90, Link: true}, {At: 90, Link: true, Live: true}} {
 					from.videoCase = videoCase{Info: info, Ext: ".mp4", Cast: cast, Encoder: encoders[1], Transcode: from.At == 0 && len(tvs) == 1}
@@ -313,25 +316,27 @@ func oracleCases() map[string]any {
 	}
 }
 
-// python are the Python cast's answers, or a skip when it, or python3, isn't here: a failure
-// when they're to be written, as nothing else can say them.
+const castScript = "../../../.local/bin/cast"
+
+// castIsHere says whether the Python cast is still in Beam.
+func castIsHere() bool {
+	_, err := os.Stat(castScript)
+	return err == nil
+}
+
+// python are the Python cast's answers, or a skip when it, or python3, isn't here.
 func python(t *testing.T, cases map[string]any) answers {
 	t.Helper()
-	without := t.Skip
-	if rewrite {
-		without = func(why ...any) {
-			t.Fatalf("BEAM_GOLDEN=write writes down what the Python cast answers, and it can't be asked: %s. Keep %s; a case that's new,"+
-				" or whose answer changes on purpose, needs a test of its own", fmt.Sprint(why...), goldenFile)
-		}
+	if !castIsHere() {
+		t.Skip("the Python cast is gone")
 	}
 	exe, err := exec.LookPath("python3")
-	if err != nil {
-		without("no python3 here")
+	if err != nil && rewrite() {
+		t.Fatal("no python3 to ask what the Python cast answers")
+	} else if err != nil {
+		t.Skip("no python3 to compare with")
 	}
-	script, _ := filepath.Abs("../../../.local/bin/cast")
-	if _, err := os.Stat(script); err != nil {
-		without("the Python cast is gone")
-	}
+	script, _ := filepath.Abs(castScript)
 	home := t.TempDir()
 	if err := os.Chmod(home, 0o700); err != nil {
 		t.Fatal(err)
@@ -372,21 +377,27 @@ func canonical(t *testing.T, v any) string {
 
 const goldenFile = "testdata/golden.json"
 
-var rewrite = os.Getenv("BEAM_GOLDEN") == "write"
+// rewrite is asked in a test, not before them: go test then knows not to answer from its cache.
+func rewrite() bool { return os.Getenv("BEAM_GOLDEN") == "write" }
 
 // golden is the file: each small table's answers; of the videos, one in sampleEvery, and the
 // SHA-256 of all of them, a line each.
 type golden struct {
+	By     string              `json:"by"` // who answered: byPython or byGo
 	Tables map[string][]string `json:"tables"`
 	Videos int                 `json:"videos"`
 	Sample []string            `json:"sample"`
 	All    string              `json:"all"`
 }
 
-const sampleEvery = 997
+const (
+	sampleEvery = 997
+	byPython    = "the Python cast"
+	byGo        = "Go, once the Python cast was gone"
+)
 
-func goldenOf(tables map[string][]string) golden {
-	g := golden{Tables: map[string][]string{}}
+func goldenOf(by string, tables map[string][]string) golden {
+	g := golden{By: by, Tables: map[string][]string{}}
 	for k, lines := range tables {
 		if k != "videos" {
 			g.Tables[k] = lines
@@ -633,19 +644,26 @@ func readGolden(t *testing.T) golden {
 
 func TestItDecidesAsThePythonCastDid(t *testing.T) {
 	cases := oracleCases()
-	if rewrite {
-		got := map[string][]string{}
-		for kind, list := range python(t, cases) {
-			for _, a := range list {
-				got[kind] = append(got[kind], canonical(t, a))
+	if rewrite() {
+		g := goldenOf(byGo, goAnswers(t, cases))
+		if castIsHere() {
+			got := map[string][]string{}
+			for kind, list := range python(t, cases) {
+				for _, a := range list {
+					got[kind] = append(got[kind], canonical(t, a))
+				}
 			}
+			g = goldenOf(byPython, got)
 		}
-		b, _ := json.MarshalIndent(goldenOf(got), "", " ")
+		b, _ := json.MarshalIndent(g, "", " ")
 		if err := os.WriteFile(goldenFile, append(b, '\n'), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	want, got := readGolden(t), goldenOf(goAnswers(t, cases))
+	want, got := readGolden(t), goldenOf("", goAnswers(t, cases))
+	if want.By != byPython && want.By != byGo {
+		t.Errorf("%s says %q answered", goldenFile, want.By)
+	}
 	if got.Videos != want.Videos {
 		t.Fatalf("the table has %d videos, and %s the answers for %d", got.Videos, goldenFile, want.Videos)
 	}
@@ -669,7 +687,7 @@ func TestItDecidesAsThePythonCastDid(t *testing.T) {
 	}
 	if got.All != want.All {
 		t.Error("a video that isn't in the sample is sent differently. While the Python cast is here, TestTheAnswersAreThePythonCasts says which;" +
-			" without it, compare with an older commit's answers")
+			" without it, run both commits' tables")
 	}
 }
 
@@ -693,7 +711,7 @@ func TestTheAnswersAreThePythonCasts(t *testing.T) {
 			t.Errorf("%s: %d of %d differ", kind, bad, len(list))
 		}
 	}
-	if g, w := goldenOf(lines), readGolden(t); canonical(t, g) != canonical(t, w) {
+	if g, w := goldenOf(byPython, lines), readGolden(t); canonical(t, g) != canonical(t, w) {
 		t.Errorf("%s isn't the Python cast's answers any more: BEAM_GOLDEN=write go test ./internal/caster", goldenFile)
 	}
 }

@@ -18,8 +18,9 @@ var (
 	anyLinkRe = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S+`)
 )
 
-// IsURL says whether s is a link rather than a file.
-func IsURL(s string) bool { return urlRe.MatchString(s) }
+// IsURL says whether s is a link rather than a file. One with a line break in it is neither: it
+// could be read as two, in a list of links or a request's headers.
+func IsURL(s string) bool { return urlRe.MatchString(s) && !strings.ContainsAny(s, "\r\n") }
 
 // withoutLinks is text with each address in it said as "the link": for an error to show.
 func withoutLinks(text string) string { return anyLinkRe.ReplaceAllString(text, "the link") }
