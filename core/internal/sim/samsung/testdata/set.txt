@@ -1,0 +1,162 @@
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 15, "muted": false, "app": "", "source": "TV", "keys": [], "launches": [], "texts": [], "clients": [], "paired": 0, "prompts": 0, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [], "app_probes": [], "app_list_asks": 0, "noise": false}
+> POST 9197 /_sim/set {}
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 9197 /_sim/set 
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "send a JSON object"}
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 9197 /_sim/set nonsense
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "send a JSON object"}
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 9197 /_sim/set []
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "send a JSON object"}
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 9197 /_sim/set "on"
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "send a JSON object"}
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 9197 /_sim/set 5
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "send a JSON object"}
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 9197 /_sim/set null
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "send a JSON object"}
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 9197 /_sim/set {"a": 1} {}
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "send a JSON object"}
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 9197 /_sim/set {"volume": 3, "pairing": "later"}
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "pairing is accept, deny or timeout"}
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 9197 /_sim/set {"volume": 3, "list_apps": "no"}
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "list_apps is true, false or error"}
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 9197 /_sim/set {"volume": 3, "garbled": "x"}
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "garbled is null, text or no_device"}
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 9197 /_sim/set {"volume": 3, "silent": ["ws", "dlna"]}
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "silent is a list of ws and rest"}
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 9197 /_sim/set {"volume": 3, "silent": "ws"}
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "silent is a list of ws and rest"}
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 9197 /_sim/set {"volume": 7, "muted": true, "app": "org.tizen.browser", "pairing": "deny", "list_apps": "error", "issue_token": false}
+200 OK
+Content-Type: application/json; charset=utf-8
+now volume: 7
+now muted: true
+now app: "org.tizen.browser"
+now pairing: "deny"
+now list_apps: "error"
+now issue_token: false
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 9197 /_sim/set {"silent": ["rest", "ws"], "eden_update": false, "noise": true, "garbled": "text"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now garbled: "text"
+now silent: ["rest", "ws"]
+now eden_update: false
+now noise: true
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 9197 /_sim/set {"silent": [], "eden_update": true, "noise": false, "garbled": null, "pairing": "timeout"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now pairing: "timeout"
+now garbled: null
+now silent: []
+now eden_update: true
+now noise: false
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 9197 /_sim/set {"volume": 0, "muted": false, "app": "", "pairing": "accept", "list_apps": false, "issue_token": true}
+200 OK
+Content-Type: application/json; charset=utf-8
+now volume: 0
+now muted: false
+now app: ""
+now pairing: "accept"
+now list_apps: false
+now issue_token: true
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 9197 /_sim/set {"power": "standby", "refuse": true}
+200 OK
+Content-Type: application/json; charset=utf-8
+now power: "standby"
+now dlna: {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": true}
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 9197 /_sim/set {"power": "on", "clear": true, "forget": true, "refuse": false}
+200 OK
+Content-Type: application/json; charset=utf-8
+now power: "on"
+now dlna: {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 9197 /_sim/set {"clear": false, "forget": false, "list_apps": true}
+200 OK
+Content-Type: application/json; charset=utf-8
+now list_apps: true
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
