@@ -43,7 +43,9 @@ type fakeTV struct {
 	probes   []string
 	launches []string
 	asks     int
-	opens    int // remote WebSocket connections asked for
+	opens    int      // remote WebSocket connections asked for
+	noToken  bool     // lets a new client in without issuing a token
+	links    []string // ed.apps.launch: "<appId> <action_type> <metaTag>"
 	ws       *wstest.Server
 	infoSrv  *httptest.Server
 	tlsSrv   *httptest.Server
@@ -156,8 +158,10 @@ func (tv *fakeTV) open(c *wstest.Conn, r *http.Request) {
 			c.Frame(wstest.OpClose, true, []byte{0x03, 0xe8})
 			return
 		}
-		tv.tokens[tv.next] = true
-		data["token"] = tv.next
+		if !tv.noToken {
+			tv.tokens[tv.next] = true
+			data["token"] = tv.next
+		}
 	}
 	send(c, map[string]any{"event": "ms.channel.connect", "from": "host", "data": data})
 	send(c, map[string]any{"event": "ed.edenTV.update", "data": map[string]any{}})
@@ -175,6 +179,9 @@ func (tv *fakeTV) text(c *wstest.Conn, text string) {
 	case req.Method == "ms.remote.control" && req.Params["Cmd"] == "Click":
 		tv.keys = append(tv.keys, fmt.Sprint(req.Params["DataOfCmd"]))
 		tv.keyTimes = append(tv.keyTimes, time.Now())
+	case req.Method == "ms.channel.emit" && req.Params["event"] == "ed.apps.launch":
+		d, _ := req.Params["data"].(map[string]any)
+		tv.links = append(tv.links, fmt.Sprint(d["appId"], " ", d["action_type"], " ", d["metaTag"]))
 	case req.Method == "ms.channel.emit" && req.Params["event"] == "ed.installedApp.get":
 		tv.asks++
 		switch tv.listApps {

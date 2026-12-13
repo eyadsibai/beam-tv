@@ -156,9 +156,11 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 	if err != nil {
 		return nil, err
 	}
-	tokenFile, err := s.d.tokenFile()
-	if err != nil {
-		return nil, &remoteErr{device.ErrCantDo, err.Error()}
+	tokenFile := s.pairInto
+	if tokenFile == "" {
+		if tokenFile, err = s.d.tokenFile(); err != nil {
+			return nil, &remoteErr{device.ErrCantDo, err.Error()}
+		}
 	}
 	token := ""
 	if s.mode != device.PairAgain {

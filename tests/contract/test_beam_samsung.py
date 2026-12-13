@@ -306,10 +306,15 @@ class Keys(BeamTestCase):
     def test_media_keys(self):
         for cmd, key in (("play", "KEY_PLAY"), ("pause", "KEY_PAUSE"), ("stop", "KEY_STOP"), ("ff", "KEY_FF"),
                          ("rew", "KEY_REWIND")):
-            with self.subTest(cmd=cmd):
-                self.sim.reset()
-                self.ok("tv", cmd)
-                self.assertEqual(self.sim.state()["keys"], [key])
+            for args in ((cmd,), ("tv", cmd)):   # beam tv <cmd> is samsungtv's until part 5
+                with self.subTest(args=args):
+                    self.sim.reset()
+                    self.ok(*args)
+                    self.assertEqual(self.sim.state()["keys"], [key])
+
+    def test_a_media_key_with_the_tv_off(self):
+        self.home.tv(NOWHERE)
+        self.fails("pause", err=didnt_take(NOWHERE, rb".+"))
 
 
 class Inputs(BeamTestCase):
@@ -446,31 +451,58 @@ class Links(BeamTestCase):
         self.assertEqual(self.sim.state()["launches"], [])
 
     def test_open(self):
-        self.ok("tv", "open", "https://example.com/x")
-        self.ok("tv", "open", "--stdin", input=b"https://example.com/y\n")
-        self.assertEqual(self.sim.state()["launches"],
-                         [{"appId": "org.tizen.browser", "action_type": "NATIVE_LAUNCH", "metaTag": m}
-                          for m in ("https://example.com/x", "https://example.com/y")])
+        for cmd in (("open",), ("tv", "open")):   # beam tv open is samsungtv's until part 5
+            with self.subTest(cmd=cmd):
+                self.sim.reset()
+                self.ok(*cmd, "https://example.com/x")
+                self.ok(*cmd, "--stdin", input=b"https://example.com/y\n")
+                self.assertEqual(self.sim.state()["launches"],
+                                 [{"appId": "org.tizen.browser", "action_type": "NATIVE_LAUNCH", "metaTag": m}
+                                  for m in ("https://example.com/x", "https://example.com/y")])
 
     def test_open_usage(self):
-        self.fails("tv", "open", err=b"samsungtv: usage: samsungtv open <url> | --stdin\n")
+        for cmd in (("open",), ("tv", "open"), ("open", "a", "b"), ("open", "--stdin", "x")):
+            with self.subTest(cmd=cmd):
+                self.fails(*cmd, err=b"samsungtv: usage: samsungtv open <url> | --stdin\n")
+        self.assertEqual(self.sim.state()["launches"], [])
 
     def test_the_tv_off(self):
         self.home.tv(NOWHERE)
-        for args in (("youtube", VIDEO), ("tv", "open", "https://example.com/")):
+        for args in (("youtube", VIDEO), ("open", "https://example.com/"), ("tv", "open", "https://example.com/")):
             with self.subTest(args=args):
                 self.fails(*args, err=re.compile(rb"\Asamsungtv: TV didn't accept it \(.+\)\. Is it on and paired\?\n\Z"))
 
 
 class Unsupported(BeamTestCase):
+    # A divergence (docs/go-redesign.md, #98's Q2): what Samsung can't do, samsungtv said
+    # in two ways (exit 1); the Go beam says it as for every TV, "beam: the <tv> (samsung)
+    # can't ...", exit 2, whatever the command was given, and asks the TV nothing
+    CANT = ((("notify", "hi"), "show a message", b"samsungtv: notify isn't available on Samsung TVs\n"),
+            (("notify",), "show a message", b"samsungtv: notify isn't available on Samsung TVs\n"),
+            (("pipe",), "run a pipe", None),
+            (("close", "netflix"), "close an app", None),
+            (("close",), "close an app", None),
+            (("type", "hello"), "type", None),
+            (("type",), "type", None),
+            (("gridtype", "hello"), "type on an app's letter grid", None),
+            (("shot",), "take a screenshot", None),
+            (("shot", "x.txt"), "take a screenshot", None),
+            (("peek",), "take a screenshot", None))
+
     def test_what_samsung_cant(self):
-        # Kept as they are until part 4 changes them on purpose
-        for args, err in ((("notify", "hi"), b"samsungtv: notify isn't available on Samsung TVs\n"),
-                          (("tv", "screen", "off"), b"samsungtv: screen on/off isn't available on Samsung TVs\n"),
-                          (("pipe",), b"samsungtv: unknown command 'pipe'; see: samsungtv --help\n"),
-                          (("close", "netflix"), b"samsungtv: unknown command 'close'; see: samsungtv --help\n")):
+        for args, what, said in self.CANT:
             with self.subTest(args=args):
-                self.fails(*args, err=err)
+                if GO:
+                    self.fails(*args, code=2, err=f"beam: the living (samsung) can't {what}\n".encode())
+                else:
+                    self.fails(*args, err=said or f"samsungtv: unknown command '{args[0]}'; see: samsungtv --help\n"
+                               .encode())
+                st = self.sim.state()
+                self.assertEqual((st["clients"], st["prompts"], st["keys"], st["app_list_asks"]), ([], 0, [], 0))
+
+    def test_screen_is_still_samsungtvs(self):
+        # beam tv screen goes to samsungtv until part 5
+        self.fails("tv", "screen", "off", err=b"samsungtv: screen on/off isn't available on Samsung TVs\n")
 
     def test_find_host_and_cast(self):
         self.fails("tv", "find", err=b"samsungtv: not searching the network: BEAM_NO_DISCOVERY is set "
@@ -546,7 +578,7 @@ class Pairing(BeamTestCase):
 
     def test_pair_saves_a_private_token(self):
         self.sim.set(forget=True, next_token="12345678")
-        self.ok("tv", "pair", out=PROMPT + b"paired.\n")
+        self.ok("pair", out=PROMPT + b"paired.\n")
         token = self.home.token()
         self.assertEqual(token.read_text(), "12345678")
         self.assertEqual(token.stat().st_mode & 0o777, 0o600)
@@ -575,7 +607,7 @@ class Pairing(BeamTestCase):
     def test_a_refused_pairing_keeps_the_old_token(self):
         before = self.home.token().read_text()
         self.sim.set(forget=True, pairing="deny")
-        self.fails("tv", "pair", out=PROMPT,
+        self.fails("pair", out=PROMPT,
                    err=b"samsungtv: pairing failed: {'event': 'ms.channel.unauthorized', 'from': 'host'}\n")
         self.fails("key", "up", err=didnt_take(self.sim.host, re.escape(b"{'event': 'ms.channel.unauthorized', "
                                                                          b"'from': 'host'}")))
@@ -585,7 +617,7 @@ class Pairing(BeamTestCase):
     def test_a_prompt_nobody_answers(self):
         before = self.home.token().read_text()
         self.sim.set(forget=True, pairing="timeout")
-        self.fails("tv", "pair", out=PROMPT,
+        self.fails("pair", out=PROMPT,
                    err=b"samsungtv: pairing failed: {'event': 'ms.channel.timeOut', 'from': 'host'}\n")
         self.fails("key", "up", err=didnt_take(self.sim.host, re.escape(b"{'event': 'ms.channel.timeOut', "
                                                                          b"'from': 'host'}")))
@@ -593,23 +625,23 @@ class Pairing(BeamTestCase):
 
     def test_a_tv_that_never_answers(self):
         self.sim.set(silent=["ws"])
-        self.fails("tv", "pair", out=PROMPT, err=b"samsungtv: pairing failed: Connection timed out\n")
+        self.fails("pair", out=PROMPT, err=b"samsungtv: pairing failed: Connection timed out\n")
         self.assertEqual(sorted(p.name for p in self.home.keys_dir.iterdir()), ["living.samsung-token"])
 
     def test_a_tv_that_issues_no_token(self):
         self.sim.set(forget=True, issue_token=False)
-        self.ok("tv", "pair", out=PROMPT + b"connected (this TV didn't issue a token).\n")
+        self.ok("pair", out=PROMPT + b"connected (this TV didn't issue a token).\n")
         self.assertEqual(list(self.home.keys_dir.iterdir()), [])   # the old token is gone too
         self.ok("key", "up")
         self.assertEqual((self.sim.state()["prompts"], self.sim.state()["keys"]), (1, ["KEY_UP"]))
 
     def test_not_a_tv(self):
         self.home.tv(NOWHERE)
-        self.fails("tv", "pair", err=f"samsungtv: {NOWHERE} doesn't look like a Samsung TV that's on\n".encode())
+        self.fails("pair", err=f"samsungtv: {NOWHERE} doesn't look like a Samsung TV that's on\n".encode())
 
     def test_pair_saves_the_mac(self):
         self.home.tv(mac=None)
-        self.ok("tv", "pair", out=PROMPT + b"paired.\n")
+        self.ok("pair", out=PROMPT + b"paired.\n")
         self.assertEqual(self.home.config.read_text(),
                          f"BEAM_TV=living\nBEAM_TV_living='samsung {self.sim.host} mac={MAC}'\n")
 
@@ -661,7 +693,7 @@ class Pairing(BeamTestCase):
         before = (self.home.config.read_text(), self.home.token().read_text())
         self.sim.set(next_token="45678901")
         env = {"SAMSUNGTV_HOST": self.sim.host}
-        self.ok("tv", "pair", out=PROMPT + b"paired.\n", env=env)
+        self.ok("pair", out=PROMPT + b"paired.\n", env=env)
         own = self.home.keys_dir / f"override-{self.sim.host}.token"
         self.assertEqual(own.read_text(), "45678901")
         self.assertEqual(own.stat().st_mode & 0o777, 0o600)
@@ -712,15 +744,14 @@ class Log(BeamTestCase):
         self.sim.set(forget=True, next_token=self.TOKEN)
         log = self.home.state / "beam.log"
         stderr = b""
-        for args in (("tv", "pair"), ("status",), ("status", "--json"), ("key", "up"), ("app", "netflix"),
-                     ("youtube", f"https://youtu.be/{VIDEO}"), ("tv", "open", "https://example.com/private-page"),
-                     ("vol", "20"), ("on",), ("off",)):
+        for args in (("pair",), ("status",), ("status", "--json"), ("key", "up"), ("app", "netflix"),
+                     ("youtube", f"https://youtu.be/{VIDEO}"), ("open", "https://example.com/private-page"),
+                     ("play",), ("vol", "20"), ("on",), ("off",)):
             p = self.beam(*args, env=debug)
             self.assertEqual(p.returncode, 0, (args, p.stderr))
             stderr += p.stderr
-        if GO:   # every command beam-core has was Go's; only the others ran samsungtv
-            ran = [r.split()[0] for r in self.home.samsungtv_runs()]
-            self.assertEqual([r for r in ran if sam.in_go([r])], [], "ran the Python samsungtv")
+        if GO:   # every one is Go's
+            self.assertEqual(self.home.samsungtv_runs(), [], "ran the Python samsungtv")
         self.assertEqual(self.home.token().read_text(), self.TOKEN)
         self.sim.set(power="on", forget=True, pairing="deny")
         stderr += self.beam("key", "up", env=debug).stderr
@@ -733,8 +764,8 @@ class Log(BeamTestCase):
 
 
 class HandedBack(BeamTestCase):
-    """What beam-core's samsung driver doesn't do yet (in_go false: until part 4 of #98,
-    everything but GO_COMMANDS) it hands back to the bash beam, which runs samsungtv: the
+    """What beam-core's samsung driver doesn't do (in_go false: devmode, youtube search, beam
+    pair <address> and beam tv <command> but on and off) it hands back to the bash beam: the
     same as without beam-core."""
 
     hands_back = True
@@ -743,26 +774,30 @@ class HandedBack(BeamTestCase):
         for args in (("status",), ("status", "--json"), ("vol",), ("vol", "up"), ("vol", "loud"), ("mute",),
                      ("unmute",), ("on",), ("tv", "on"), ("key", "up", "back"), ("key",), ("input",), ("input", "x"),
                      ("app", "netflix"), ("apps", "--all"), ("notify", "hi"), ("pipe",), ("close", "x"),
-                     ("living", "vol")):
+                     ("living", "vol"), ("tv", "play"), ("tv", "open", "https://example.com/"),
+                     ("tv", "youtube", VIDEO), ("tv", "notify", "hi")):
             with self.subTest(args=args):
                 if sam.in_go(args):
                     continue   # Go's: the other classes test it
                 self.sim.reset()
                 self.same_both_ways(*args)   # (which checks beam-core handed it to samsungtv)
 
-    def test_off(self):
+    def test_what_only_bash_says(self):
+        # devmode and youtube search --on-tv: the bash beam says Samsung can't, without
+        # samsungtv; the Go beam's words would differ, so the same words mean it went back
         if not GO:
             self.skipTest("compares the Go beam with the bash beam (BEAM_IMPL=go)")
-        if sam.in_go(("off",)):
-            self.skipTest("beam off is Go's: Power tests it")
-        runs = []
-        for impl in (None, "python"):
-            self.sim.reset()
-            self.home.runs_log.unlink(missing_ok=True)
-            runs.append(self.beam("off", impl=impl))
-            self.assertEqual(self.sim.state()["keys"], ["KEY_POWER"])
-            self.assertTrue(self.home.samsungtv_runs(), f"impl {impl}: samsungtv never ran")
-        self.assertEqual(*[(p.returncode, p.stdout, p.stderr) for p in runs])
+        for args in (("devmode",), ("youtube", "search", "--on-tv", "cats")):
+            with self.subTest(args=args):
+                go, py = self.beam(*args), self.beam(*args, impl="python")
+                self.assertEqual((go.returncode, go.stdout, go.stderr), (py.returncode, py.stdout, py.stderr))
+                self.assertNotEqual(go.returncode, 0)
+        self.assertEqual(self.home.samsungtv_runs(), [])
+
+    def test_pair_with_an_address(self):
+        # beam pair <address> adds the TV at it: the bash beam's (samsungtv's), for now
+        self.addCleanup(repair, self)
+        self.same_both_ways("pair", NOWHERE)
 
 
 def tearDownModule():

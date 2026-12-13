@@ -337,12 +337,10 @@ func TestSamsungVolumeAndStatus(t *testing.T) {
 	}
 }
 
-// Go does only Samsung's core commands; the rest go back to bash until part 4.
+// Go does Samsung's commands but devmode and youtube search, which go back to bash.
 func TestSamsungOpsInGo(t *testing.T) {
-	for o, want := range map[op]bool{opStatus: true, opStatusJSON: true, opOn: true, opOff: true, opVol: true,
-		opMute: true, opUnmute: true, opKey: true, opInput: true, opApp: true, opAppsAll: true,
-		opPipe: false, opRemote: false, opClose: false, opNotify: false, opOpen: false, opMedia: false,
-		opPair: false, opYoutube: false, opYoutubeSearch: false, opType: false, opShot: false, opDevmode: false} {
+	for o := opStatus; o <= opYoutubeSearch; o++ {
+		want := o != opDevmode && o != opYoutubeSearch
 		if inGo("samsung", o) != want {
 			t.Errorf("samsung op %d in Go: %v, want %v", o, !want, want)
 		}
@@ -436,4 +434,34 @@ type keysTV struct {
 func (s keysTV) Key(ctx context.Context, k device.Key) error {
 	*s.did = append(*s.did, string(k))
 	return nil
+}
+
+// cantTV is a Samsung-like session: no notify, typing, grid, screenshots or pipe, and no
+// closing apps (NoQuit).
+type cantTV struct{ bareTV }
+
+func (cantTV) NoQuit() {}
+
+// What the TV can't do is said first, whatever the command was given: no usage line, and
+// nothing asked of the TV.
+func TestCantDoComesFirst(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		name string
+		run  func(c *command) int
+		what string
+	}{
+		{"close", func(c *command) int { return c.closeApp(ctx, nil) }, "close an app"},
+		{"close x", func(c *command) int { return c.closeApp(ctx, []string{"x"}) }, "close an app"},
+		{"notify", func(c *command) int { return c.notify(ctx, nil) }, "show a message"},
+		{"type", func(c *command) int { return c.typeText(ctx, nil) }, "type"},
+		{"gridtype", func(c *command) int { return c.gridType(ctx, nil) }, "type on an app's letter grid"},
+		{"shot x.txt", func(c *command) int { return c.shot(ctx, []string{"x.txt"}) }, "take a screenshot"},
+		{"peek abc", func(c *command) int { return c.peek(ctx, []string{"abc"}) }, "take a screenshot"},
+	} {
+		cmd, out, errOut := samsungOn(cantTV{})
+		if code := c.run(cmd); code != 2 || out.Len() != 0 || errOut.String() != "beam: the den (fake) can't "+c.what+"\n" {
+			t.Errorf("%s: exit %d, %q %q", c.name, code, out.String(), errOut.String())
+		}
+	}
 }

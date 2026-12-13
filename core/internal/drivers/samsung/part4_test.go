@@ -1,0 +1,175 @@
+package samsung
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+)
+
+// linksSent is what the TV was asked to open.
+func (tv *fakeTV) linksSent() []string {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	return append([]string(nil), tv.links...)
+}
+
+// A link opens in the browser, a video in the YouTube app by deep link, as samsungtv's
+// run_app sent them; the media keys are keys.
+func TestOpenYouTubeAndMedia(t *testing.T) {
+	fresh(t, living)
+	tv := newFakeTV(t)
+	ctx := context.Background()
+	d := tv.driver()
+	s := connect(t, d)
+	if err := s.Open(ctx, "https://example.com/x"); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []string{"play", "pause", "stop", "ff", "rew"} {
+		if err := s.Media(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Close()
+	if err := d.PlayYouTube(ctx, "https://youtu.be/dQw4w9WgXcQ?t=3", nil); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"org.tizen.browser NATIVE_LAUNCH https://example.com/x", "111299001912 DEEP_LINK v=dQw4w9WgXcQ"}
+	if got := tv.linksSent(); strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("launched %q", got)
+	}
+	if keys, _, _, _, _ := tv.state(); strings.Join(keys, " ") != "KEY_PLAY KEY_PAUSE KEY_STOP KEY_FF KEY_REWIND" {
+		t.Errorf("keys %v", keys)
+	}
+}
+
+// A link with no video says so before anything reaches the TV, and never repeats the link;
+// a TV that's off is said in samsungtv's words, without the link either.
+func TestYouTubeAndOpenFailures(t *testing.T) {
+	fresh(t, living)
+	tv := newFakeTV(t)
+	ctx := context.Background()
+	d := tv.driver()
+	err := d.PlayYouTube(ctx, "https://example.com/secret-page", nil)
+	if err == nil || err.Error() != "can't find a YouTube video id in the link" || tv.opened() != 0 {
+		t.Errorf("not a video: %v, opened %d", err, tv.opened())
+	}
+	d.tlsPort = "1"
+	for name, err := range map[string]error{
+		"youtube": d.PlayYouTube(ctx, "dQw4w9WgXcQ", nil),
+		"open":    connect(t, d).Open(ctx, "https://example.com/secret-page"),
+	} {
+		if err == nil || !strings.HasPrefix(err.Error(), "TV didn't accept it (") ||
+			!strings.HasSuffix(err.Error(), "). Is it on and paired?") || strings.Contains(err.Error(), "secret") ||
+			strings.Contains(err.Error(), "dQw4w9WgXcQ") || !errors.Is(err, device.ErrUnreachable) {
+			t.Errorf("%s with the TV off: %v", name, err)
+		}
+	}
+}
+
+// keysDir lists the keys folder.
+func keysDir(t *testing.T) []string {
+	t.Helper()
+	es, _ := os.ReadDir(config.KeysDir())
+	var names []string
+	for _, e := range es {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+// beam pair asks the TV even with a token it knows, saves the new token privately, and
+// leaves nothing else behind.
+func TestPair(t *testing.T) {
+	fresh(t, living)
+	tv := newFakeTV(t)
+	ctx := context.Background()
+	tok := filepath.Join(config.KeysDir(), "living.samsung-token")
+	config.WritePrivate(tok, []byte("87654321"))
+	tv.set(func() { tv.tokens["87654321"] = true })
+	var out bytes.Buffer
+	line, err := tv.driver().Pair(ctx, &out)
+	b, _ := os.ReadFile(tok)
+	st, _ := os.Stat(tok)
+	if err != nil || line != "paired." || out.String() != "Accept the prompt on the TV...\n" || string(b) != "12345678" ||
+		st.Mode().Perm() != 0o600 {
+		t.Errorf("pair: %q %q %v, token %q", line, out.String(), err, b)
+	}
+	if _, _, _, prompts, _ := tv.state(); prompts != 1 {
+		t.Errorf("prompts %d", prompts)
+	}
+	if names := keysDir(t); strings.Join(names, " ") != "living.samsung-token" {
+		t.Errorf("keys %v", names)
+	}
+	// it saved the MAC
+	if c, _ := os.ReadFile(config.ConfigFile()); !strings.Contains(string(c), "mac=02:00:00:00:00:30") {
+		t.Errorf("config %q", c)
+	}
+}
+
+// A pairing that fails leaves the old token; one the TV lets in without a token removes it.
+func TestPairFailing(t *testing.T) {
+	fresh(t, living)
+	tv := newFakeTV(t)
+	ctx := context.Background()
+	tok := filepath.Join(config.KeysDir(), "living.samsung-token")
+	config.WritePrivate(tok, []byte("87654321"))
+	tv.set(func() { tv.deny = "ms.channel.unauthorized" })
+	var out bytes.Buffer
+	_, err := tv.driver().Pair(ctx, &out)
+	if err == nil || err.Error() != "pairing failed: {'event': 'ms.channel.unauthorized', 'from': 'host'}" ||
+		!errors.Is(err, device.ErrNotPaired) || out.String() != "Accept the prompt on the TV...\n" {
+		t.Errorf("denied: %v, %q", err, out.String())
+	}
+	if b, _ := os.ReadFile(tok); string(b) != "87654321" || strings.Join(keysDir(t), " ") != "living.samsung-token" {
+		t.Errorf("after a denial: token %q, keys %v", b, keysDir(t))
+	}
+	tv.set(func() { tv.deny, tv.noToken = "", true })
+	if line, err := tv.driver().Pair(ctx, &out); err != nil || line != "connected (this TV didn't issue a token)." ||
+		len(keysDir(t)) != 0 {
+		t.Errorf("no token: %q %v, keys %v", line, err, keysDir(t))
+	}
+	// not a TV: said before the prompt, and the TV isn't asked
+	tv.set(func() { tv.info = "text" })
+	out.Reset()
+	_, before, _, prompts, _ := tv.state()
+	_ = before
+	if _, err := tv.driver().Pair(ctx, &out); err == nil || err.Error() != "127.0.0.1 doesn't look like a Samsung TV that's on" ||
+		out.Len() != 0 {
+		t.Errorf("not a TV: %v, %q", err, out.String())
+	}
+	if _, _, _, p, _ := tv.state(); p != prompts {
+		t.Errorf("not a TV: prompted")
+	}
+}
+
+// beam close says Samsung can't before it asks the TV anything; the media keys and the
+// other session parts beam checks for are there.
+func TestPart4Interfaces(t *testing.T) {
+	var s device.Session = &session{}
+	var d device.Driver = &Driver{}
+	if _, ok := s.(device.NoQuit); !ok {
+		t.Error("no NoQuit")
+	}
+	for name, ok := range map[string]bool{
+		"Opener": func() bool { _, ok := s.(device.Opener); return ok }(),
+		"Media":  func() bool { _, ok := s.(device.MediaKeys); return ok }(),
+		"Remote": func() bool { _, ok := s.(device.Remoter); return ok }(),
+		"YT":     func() bool { _, ok := d.(device.YouTubePlayer); return ok }(),
+		"Pairer": func() bool { _, ok := d.(device.Pairer); return ok }(),
+		"Notify": func() bool { _, ok := s.(device.Notifier); return !ok }(),
+		"Type":   func() bool { _, ok := s.(device.Typer); return !ok }(),
+		"Shot":   func() bool { _, ok := s.(device.Screenshotter); return !ok }(),
+		"Pipe":   func() bool { _, ok := s.(device.Piper); return !ok }(),
+	} {
+		if !ok {
+			t.Errorf("%s: not as it should be", name)
+		}
+	}
+}
