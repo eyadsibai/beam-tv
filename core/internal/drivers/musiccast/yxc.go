@@ -15,6 +15,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/speakerutil"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 // maxReply is the longest reply taken: getFeatures is a few KiB, the rest a few hundred
@@ -22,7 +23,7 @@ import (
 const maxReply = 256 * 1024
 
 // dial connects to the speaker (a var, so tests can hold it to loopback).
-var dial speakerutil.Dial = (&net.Dialer{}).DialContext
+var dial speakerutil.Dial = netdial.Dialer{}.DialContext
 
 // get is GET /YamahaExtendedControl/v1/<path>: its JSON object, which must say
 // response_code 0 (spec section 3). ctx bounds the whole exchange.
@@ -42,9 +43,11 @@ func (s *Speaker) get(ctx context.Context, path string) (*py.Object, error) {
 	req.Host = hostHeader(host, s.port)
 	addr := net.JoinHostPort(host, strconv.Itoa(s.port))
 	var seen speakerutil.FirstLine
-	resp, err := speakerutil.Transport(func(ctx context.Context, network, _ string) (net.Conn, error) {
+	tr := speakerutil.Transport(ctx, func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return dial(ctx, network, addr) // not the URL's: a link-local address's %zone has no place there
-	}, &seen).RoundTrip(req)
+	}, &seen)
+	defer tr.CloseIdleConnections() // and a lookup that outlived ctx
+	resp, err := tr.RoundTrip(req)
 	var body []byte
 	if err == nil {
 		defer resp.Body.Close()

@@ -97,9 +97,11 @@ A tool moves to Go in two steps: first its contract tests, passing against the P
 
 ```sh
 python3 -B -m unittest discover -s tests/contract -v                  # the Python tools (also part of the full run)
-BEAM_IMPL=go python3 -B -m unittest discover -s tests/contract -v     # beam-core, built from core/ with go build
+BEAM_IMPL=go python3 -B -m unittest discover -s tests/contract -v     # beam-core, built from core/ as the releases are (CGO_ENABLED=0)
 BEAM_IMPL=go BEAM_CORE=path/to/beam-core python3 -B -m unittest discover -s tests/contract -v
 ```
+
+Build a `BEAM_CORE` of your own for Linux with `CGO_ENABLED=0`, as the releases are: `test_names.py`, which sets each device up by a `.local` name, skips any other build (and fails it under `BEAM_CONTRACT_STRICT=1`).
 
 CI runs both, with `BEAM_CONTRACT_STRICT=1` so a taken port 1900 fails the run instead of skipping the dlna tests, and runs the Python suite twice at once as well, so nothing in it comes to depend on a fixed port again.
 

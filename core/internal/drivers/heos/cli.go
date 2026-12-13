@@ -14,6 +14,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/speakerutil"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 // maxReply is the longest answer taken: get_players is a few KiB, the rest a few hundred
@@ -21,7 +22,7 @@ import (
 const maxReply = 256 * 1024
 
 // dial connects to the speaker (a var, so tests can hold it to loopback).
-var dial speakerutil.Dial = (&net.Dialer{}).DialContext
+var dial speakerutil.Dial = netdial.Dialer{}.DialContext
 
 // conn is one connection to a speaker's CLI. A command is a line,
 // heos://group/command?attr=value&...; each answer is one JSON object on a line, and

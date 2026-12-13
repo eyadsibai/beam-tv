@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 // The namespaces: urn:x-cast:com.google.cast.<name>, and YouTube's own.
@@ -116,8 +118,8 @@ type Conn struct {
 func Dial(ctx context.Context, host string) (*Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, ConnectTimeout)
 	defer cancel()
-	d := tls.Dialer{Config: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}}
-	raw, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(CastPort)))
+	raw, err := netdial.DialTLS(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(CastPort)),
+		&tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12})
 	if err != nil {
 		return nil, err
 	}

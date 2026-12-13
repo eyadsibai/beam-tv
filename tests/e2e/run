@@ -26,7 +26,7 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 if [[ -z ${BEAM_CORE:-} ]] && command -v go >/dev/null; then
-  (cd core && go build -o "$tmp/beam-core" ./cmd/beam-core)
+  (cd core && CGO_ENABLED=0 go build -o "$tmp/beam-core" ./cmd/beam-core)
   export BEAM_CORE="$tmp/beam-core"
 fi
 python3 -B tests/e2e/e2e.py --prepare
