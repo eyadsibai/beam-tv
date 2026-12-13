@@ -60,12 +60,18 @@ type SpeakerStatus struct {
 // SpeakerAnswered says which parts of a SpeakerStatus the speaker answered.
 type SpeakerAnswered struct{ Volume, Mute, Playback bool }
 
-// SonosCommander is a Speaker with beam sonos's own commands: the mute asked on its own,
-// a relative volume (signed points), and what plays.
-type SonosCommander interface {
+// SpeakerReader is a Speaker whose mute and what plays can each be asked alone, as beam
+// sonos and beam-core speaker do.
+type SpeakerReader interface {
 	Muted(ctx context.Context) (bool, error)
+	Playback(ctx context.Context) (string, error) // "" when it won't say
+}
+
+// SonosCommander is a Speaker with beam sonos's own commands: what SpeakerReader reads, and
+// a relative volume (signed points).
+type SonosCommander interface {
+	SpeakerReader
 	RelativeVolume(ctx context.Context, step int) error
-	Playback(ctx context.Context) (string, error)
 }
 
 // SpeakerFactory makes a kind's speaker as set up. Its error is a setup the driver can't

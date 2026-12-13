@@ -192,11 +192,8 @@ class CtrlC(PipeCase):
     # first, so no test here can find beam still running after it.
 
 
-class PipeHandedBack(PipeCase):
-    """With a speaker linked, beam pipe stays with the bash beam, which runs beam-core tv pipe;
-    beam tv pipe (the bar's) is the Go beam's. Neither runs the Python lgtv."""
-
-    hands_back = True
+class PipesTheSame(PipeCase):
+    """beam pipe with a speaker linked, and beam tv pipe (the bar's), are the TV's own pipe."""
 
     def test_a_linked_speaker(self):
         self.home.tvs(("living", f"lg {self.sim.host} speaker=den"))

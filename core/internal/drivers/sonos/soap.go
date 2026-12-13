@@ -79,7 +79,11 @@ var faultCode = regexp.MustCompile(`<errorCode>(\p{Nd}+)</errorCode>`)
 func (s *Speaker) call(ctx context.Context, svc service, action string, args []arg) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	url := fmt.Sprintf("http://%s:%d/MediaRenderer/%s/Control", s.addr, s.port, svc.name)
+	host := s.addr
+	if strings.HasPrefix(host, "[") { // a link-local address's %eth0, as a URL writes it (RFC 6874)
+		host = strings.Replace(host, "%", "%25", 1)
+	}
+	url := fmt.Sprintf("http://%s:%d/MediaRenderer/%s/Control", host, s.port, svc.name)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(envelope(svc, action, args)))
 	if err != nil { // an address no URL can hold
 		return "", s.noAnswer("<urlopen error "+err.Error()+">", err)

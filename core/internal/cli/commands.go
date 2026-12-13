@@ -17,6 +17,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/lg"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
 // command is one command for one TV.
@@ -25,6 +26,7 @@ type command struct {
 	drv  device.Driver
 	tv   string // its name ("" with none set up)
 	kind string
+	spk  *config.Dict // the speaker picked or linked, nil for none: for beam status
 }
 
 // voice is how its messages read: as the kind's Python tool said them (voice.go).
@@ -154,8 +156,10 @@ func (c *command) tvStatus(ctx context.Context, out, stderr io.Writer) (device.S
 	return st, true
 }
 
-// status is beam status: the TV, then its sleep timer. It exits 0 whatever the TV says.
+// status is beam status: the TV, then its sleep timer, then the speaker, asked while the TV
+// is. It exits 0 whatever they say.
 func (c *command) status(ctx context.Context) int {
+	said := c.askSpeaker(ctx)
 	c.tvStatus(ctx, c.stdout, c.stderr)
 	if c.sleepTimers() {
 		out, _ := c.python(c.stderr, "sleep.py", "status")
@@ -168,6 +172,9 @@ func (c *command) status(ctx context.Context) int {
 				fmt.Fprint(c.stdout, "sleep:   off in "+rest)
 			}
 		}
+	}
+	if spk, ok := speakerOf(c.spk); ok {
+		fmt.Fprintln(c.stdout, speakerLine(spk.Kind, <-said))
 	}
 	return 0
 }
