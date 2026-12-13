@@ -367,8 +367,8 @@ class AndroidTV(SetupTestCase):
         self.assertIn("skipped; any time later: beam -t attic tv adb setup\n", p.stdout)
         self.assertEqual(self.conf(), self.LINE + "BEAM_TV=attic\n")
 
-    # Not Ctrl-C: beam pair ends quietly with it (exit 0), so today's setup goes on to its next question
-    ENDS = {"the end of input": ("\x04", 1), "SIGTERM": ({"signal": 15}, 143), "a closed terminal": ({"signal": 1}, 129)}
+    ENDS = {"the end of input": ("\x04", 1), "Ctrl-C": ("\x03", 130),
+            "SIGTERM": ({"signal": 15}, 143), "a closed terminal": ({"signal": 1}, 129)}
 
     def test_one_set_up_before_is_kept_however_it_ends(self):
         old = f'BEAM_TV=box\nBEAM_TV_attic="androidtv {self.IP} mac=02:00:00:00:00:09 speaker=den"\n' \
@@ -381,8 +381,13 @@ class AndroidTV(SetupTestCase):
 
     def test_today_a_signal_leaves_a_new_one_half_set_up(self):
         # A fault of the bash beam's, which part A4 puts right: the TV isn't paired, and it's the current one
-        p = self.setup(devices=[self.tv()], answers=[self.NAME, ["code: ", {"signal": 15}]])
-        self.assertEqual((p.returncode, self.conf()), (143, f"BEAM_TV_attic='androidtv {self.IP}'\nBEAM_TV=attic\n"), p.stdout)
+        for name in ("Ctrl-C", "SIGTERM"):
+            end, code = self.ENDS[name]
+            with self.subTest(end=name):
+                self.write("")
+                p = self.setup(devices=[self.tv()], answers=[self.NAME, ["code: ", end]])
+                self.assertEqual((p.returncode, self.conf()),
+                                 (code, f"BEAM_TV_attic='androidtv {self.IP}'\nBEAM_TV=attic\n"), p.stdout)
 
 
 class Firewall(SetupTestCase):
