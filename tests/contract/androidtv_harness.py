@@ -304,13 +304,6 @@ class BeamHome(harness.Home):
     def popen(self, *args, env=None, impl=None, **kw):
         return subprocess.Popen(self.argv(*args), env=self.beam_env(env, impl), cwd=self.root, **kw)
 
-    def has_adb(self):
-        """Whether the current config gives the TV adb=1 (status and app are then bash's)."""
-        try:
-            return " adb=1" in self.config.read_text()
-        except FileNotFoundError:
-            return False
-
     def androidtv_runs(self):
         try:
             return self.runs_log.read_text().splitlines()
