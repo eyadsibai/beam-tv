@@ -191,7 +191,9 @@ const (
 	opDevmode
 	opYoutube
 	opYoutubeSearch
-	opToolStatus // beam tv status: the TV's tool's own status (cectv: exit 1 when the TV isn't on)
+	opToolStatus  // beam tv status: the TV's tool's own status (cectv: exit 1 when the TV isn't on)
+	opToolHelp    // beam tv, beam tv --help: the TV's tool's own help
+	opToolCommand // beam tv find|host: the TV's tool's own commands (device.ToolCommander)
 )
 
 // goKinds are the kinds of TV the Go beam drives, and the commands it does for each (nil:
@@ -206,12 +208,12 @@ var goKinds = map[string]map[op]bool{
 }
 
 func init() {
-	// HDMI-CEC's core commands (#102 part 3), on Linux only: elsewhere cectv says it needs
-	// Linux, until it's gone. Remote, pipe and beam tv find|host|--help come in part 4.
+	// HDMI-CEC's commands (#102 parts 3 and 4), on Linux only: elsewhere cectv says it
+	// needs Linux, until it's gone. What it can't do is said by name (voice.refuses).
 	if goruntime.GOOS == "linux" {
 		goKinds["cec"] = map[op]bool{opStatus: true, opStatusJSON: true, opToolStatus: true, opOn: true,
 			opOff: true, opVol: true, opMute: true, opUnmute: true, opInput: true, opKey: true, opMedia: true,
-			opAppsAll: true}
+			opAppsAll: true, opPipe: true, opRemote: true, opToolHelp: true, opToolCommand: true}
 	}
 }
 
@@ -240,7 +242,14 @@ func reachesTool(o op) bool {
 // parseTool is the command Go does for beam tv <words> (the TV's tool's command, run as
 // that tool ran it), or opNone.
 func parseTool(words []string) (op, []string) {
+	if len(words) == 0 {
+		return opToolHelp, nil
+	}
 	switch words[0] {
+	case "-h", "--help", "help":
+		return opToolHelp, nil
+	case "find", "host":
+		return opToolCommand, words
 	case "status":
 		return opToolStatus, words[1:]
 	case "hdmi":
@@ -374,7 +383,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	b.words = words
 	o, rest := parse(words)
-	toolCmd := o == opNone && len(words) > 1 && words[0] == "tv" // beam tv <command>: below, by kind
+	toolCmd := o == opNone && words[0] == "tv" // beam tv [<command>]: below, by kind
 	if o == opNone && !toolCmd {
 		return b.declined()
 	}
@@ -413,17 +422,25 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if spk != nil && speakerless(o) {
 		return b.declined()
 	}
-	// The TV's tool's refusals by name come first, whatever the arguments (cectv's "app
-	// isn't available over HDMI-CEC", "unknown command 'pair'")
+	// The TV's tool's refusals by name come first, whatever the arguments: what the TV
+	// can't do (cec: "can't open apps", below, once the driver's open) and the commands
+	// it doesn't know ("unknown command 'dance'")
 	verb := words[0]
 	if verb == "tv" {
-		verb = words[1]
+		verb = ""
+		if len(words) > 1 {
+			verb = words[1]
+		}
 	}
-	if msg, ok := voiceOf(kind).refuses(verb); ok && (toolCmd || reachesTool(o)) {
-		voiceOf(kind).say(b.stderr, msg)
-		return 1
+	cant, refused := "", false
+	if toolCmd || reachesTool(o) {
+		var msg string
+		if cant, msg, refused = voiceOf(kind).refuses(verb); refused && cant == "" {
+			voiceOf(kind).say(b.stderr, msg)
+			return 1
+		}
 	}
-	if o == opNone || kind != "" && !inGo(kind, o) {
+	if !refused && (o == opNone || kind != "" && !inGo(kind, o)) {
 		return b.declined()
 	}
 	if err := b.export(tv); err != nil {
@@ -445,6 +462,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		tvName = tv.Value("name")
 	}
 	c := &command{beam: b, drv: drv, tv: tvName, kind: kind}
+	if refused {
+		return c.cantDo(cant)
+	}
 	if !stoppable[kind] {
 		return c.do(ctx, o, rest, tv)
 	}
@@ -473,6 +493,22 @@ func (c *command) do(ctx context.Context, o op, rest []string, tv *config.Dict) 
 	case opToolStatus:
 		if _, ok := c.tvStatus(ctx, c.stdout, c.stderr); !ok {
 			return 1
+		}
+		return 0
+	case opToolHelp:
+		h := c.voice().help
+		if h == "" {
+			return c.declined()
+		}
+		fmt.Fprintln(c.stdout, h)
+		return 0
+	case opToolCommand:
+		t, ok := c.drv.(device.ToolCommander)
+		if !ok || len(rest) == 0 {
+			return c.declined()
+		}
+		if err := t.ToolCommand(ctx, rest[0], rest[1:], c.stdout); err != nil {
+			return c.say(err)
 		}
 		return 0
 	case opOn:

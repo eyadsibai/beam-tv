@@ -26,6 +26,8 @@ import (
 // <command>: <why>") and the pipe goes on; the session makes the next command reach the
 // TV afresh. It ends when in does (nil), when ctx is done, or when the TV can't say whether
 // it's on (the first time: why; later, anything but ErrBusy, which is asked again later).
+// A session that holds what other commands need (device.Idler: HDMI-CEC's adapter) lets
+// it go whenever the pipe hasn't used it for its IdleAfter.
 
 // wakePoll is how soon after a wake the power is asked again.
 const wakePoll = 5 * time.Second
@@ -33,8 +35,19 @@ const wakePoll = 5 * time.Second
 // sessionPipe runs beam's own pipe on s, which says its power through p.
 func (c *command) sessionPipe(ctx context.Context, s device.Session, p device.PowerPoller, in io.Reader, out io.Writer) error {
 	emit := func(line string) { io.WriteString(out, line+"\n") }
+	// idle fires once the session has gone unused for its IdleAfter (never, without Idler)
+	idler, _ := s.(device.Idler)
+	idle := time.NewTimer(time.Hour)
+	idle.Stop()
+	defer idle.Stop()
+	used := func() {
+		if idler != nil {
+			idle.Reset(idler.IdleAfter()) // (Go 1.23's timers: no stale fire to drain)
+		}
+	}
 	power := ""
 	poll := func() error {
+		defer used()
 		on, err := p.PowerOn(ctx)
 		if err != nil {
 			return err
@@ -77,10 +90,44 @@ func (c *command) sessionPipe(ctx context.Context, s device.Session, p device.Po
 	}()
 	next := time.NewTimer(p.PollEvery())
 	defer next.Stop()
+	// do runs one line
+	do := func(line string) {
+		cmd, rest, _ := strings.Cut(line, " ")
+		var err error
+		switch {
+		case cmd == "key" && rest != "":
+			err = s.Key(ctx, device.Key(rest))
+		case cmd == "enter":
+			err = s.Key(ctx, "ENTER")
+		case cmd == "wake":
+			if err = s.Power(ctx, true); err == nil {
+				next.Reset(wakePoll) // (Go 1.23's timers: no stale fire to drain)
+			}
+		default:
+			return
+		}
+		used()
+		if err != nil {
+			fmt.Fprintf(c.stderr, "%s pipe: %s: %v\n", c.voice().tool, cmd, err)
+		}
+	}
 	for {
+		// A line that has come goes first: the poll and the idle wait are for when none
+		// has (as cectv's queue was read before it looked at the time)
+		select {
+		case line, ok := <-lines:
+			if !ok {
+				return nil
+			}
+			do(line)
+			continue
+		default:
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-idle.C:
+			idler.Release()
 		case <-next.C:
 			if err := poll(); err != nil && !errors.Is(err, device.ErrBusy) {
 				return err
@@ -90,29 +137,7 @@ func (c *command) sessionPipe(ctx context.Context, s device.Session, p device.Po
 			if !ok {
 				return nil
 			}
-			cmd, rest, _ := strings.Cut(line, " ")
-			var err error
-			switch {
-			case cmd == "key" && rest != "":
-				err = s.Key(ctx, device.Key(rest))
-			case cmd == "enter":
-				err = s.Key(ctx, "ENTER")
-			case cmd == "wake":
-				if err = s.Power(ctx, true); err == nil {
-					if !next.Stop() {
-						select {
-						case <-next.C:
-						default:
-						}
-					}
-					next.Reset(wakePoll)
-				}
-			default:
-				continue
-			}
-			if err != nil {
-				fmt.Fprintf(c.stderr, "%s pipe: %s: %v\n", c.voice().tool, cmd, err)
-			}
+			do(line)
 		}
 	}
 }

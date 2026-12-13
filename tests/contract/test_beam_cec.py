@@ -478,23 +478,47 @@ class Interrupted(BeamTestCase):
 
 
 class Unsupported(BeamTestCase):
+    # What HDMI-CEC can't do. A deliberate change in the Go beam (design #102, Q3): beam's
+    # "can't", exit 2, as for every kind of TV, where cectv said "<verb> isn't available over
+    # HDMI-CEC (no apps, casting or typing)" or "unknown command 'pair'", exit 1
+    CANT = ((("app", "netflix"), "app", "open apps"), (("open", "https://example.com"), "open", "open a link"),
+            (("youtube", "dQw4w9WgXcQ"), "youtube", "play a YouTube video"),
+            (("tv", "ytsearch", "x"), "ytsearch", "show a YouTube search on its screen"),
+            (("tv", "yt", "x"), "yt", "play a YouTube video"), (("tv", "launch", "x"), "launch", "open apps"),
+            (("tv", "apps"), "apps", "list its apps"), (("type", "hi"), "type", "type"),
+            (("tv", "cast", "x"), "cast", "cast"), (("notify", "hi"), "notify", "show a message"),
+            (("tv", "screen", "off"), "screen", "turn its screen off or on"), (("shot",), "shot", "take a screenshot"),
+            (("peek",), "peek", "take a screenshot"), (("gridtype",), "gridtype", "type on an app's letter grid"),
+            (("tv", "app"), "app", "open apps"))
+
     def test_what_hdmi_cec_cant(self):
-        # Kept as they are (exit 1) until part 4 changes them on purpose
-        for args, name in ((("app", "netflix"), "app"), (("open", "https://example.com"), "open"),
-                           (("youtube", "dQw4w9WgXcQ"), "youtube"), (("tv", "ytsearch", "x"), "ytsearch"),
-                           (("tv", "yt", "x"), "yt"), (("tv", "launch", "x"), "launch"), (("tv", "apps"), "apps"),
-                           (("type", "hi"), "type"), (("tv", "cast", "x"), "cast"), (("notify", "hi"), "notify"),
-                           (("tv", "screen", "off"), "screen"), (("shot",), "shot"), (("peek",), "peek"),
-                           (("gridtype",), "gridtype")):
+        for args, name, what in self.CANT:
             with self.subTest(args=args):
-                self.fails(*args, err=f"cectv: {name} isn't available over HDMI-CEC (no apps, casting or "
-                                      "typing)\n".encode())
+                if GO:
+                    self.fails(*args, code=2, err=f"beam: the desk (cec) can't {what}\n".encode())
+                else:
+                    self.fails(*args, err=f"cectv: {name} isn't available over HDMI-CEC (no apps, casting or "
+                                          "typing)\n".encode())
         self.untouched()
 
     def test_unknown(self):
-        for args, name in ((("pair",), "pair"), (("close", "x"), "close"), (("tv", "dance"), "dance")):
+        for args, name, what in ((("pair",), "pair", "pair"), (("close", "x"), "close", "close apps"),
+                                 (("tv", "pair"), "pair", "pair"), (("tv", "dance"), "dance", None)):
             with self.subTest(args=args):
-                self.fails(*args, err=f"cectv: unknown command {name!r}; see: cectv --help\n".encode())
+                if GO and what:   # Q3, as above
+                    self.fails(*args, code=2, err=f"beam: the desk (cec) can't {what}\n".encode())
+                else:
+                    self.fails(*args, err=f"cectv: unknown command {name!r}; see: cectv --help\n".encode())
+        self.untouched()
+
+    def test_another_tv_by_name(self):
+        # The TV's name is the one it was asked by
+        self.home.tvs(("desk", "cec auto"), ("den", "cec /dev/cec1"))
+        if GO:
+            self.fails("den", "app", "x", code=2, err=b"beam: the den (cec) can't open apps\n")
+        else:
+            self.fails("den", "app", "x", err=b"cectv: app isn't available over HDMI-CEC (no apps, casting or "
+                                              b"typing)\n")
         self.untouched()
 
     def test_apps_all(self):
@@ -606,6 +630,26 @@ class Pipe(BeamTestCase):
     def test_no_adapter_ends_it(self):
         self.fails("pipe", input=b"key up\n", err=NO_ADAPTER, env={"CEC_STUB_ADAPTERS": ""})
         self.assertEqual(self.home.sent(), [])
+
+    def test_a_wake_the_bus_never_answers(self):
+        # A failed wake lets the adapter go, so a late answer can't be read as the next
+        # command's: the key after it opens it again
+        self.ok("pipe", input=b"wake\nkey up\n", out=b'{"power": "Active"}\n' + self.READY,
+                err=f"cectv pipe: wake: cec-client didn't answer (on) within {WAIT}s\n".encode(),
+                env={"CEC_STUB_HANG": "on"})
+        self.assertEqual(self.home.sent(raw=True), ["pow 0", "self", "on 0", "self", *press("01")])
+        self.assertEqual(self.home.argvs(), [ARGV, ARGV])
+        self.assertEqual(self.home.signals(), [2, 2])
+
+    def test_tv_pipe(self):
+        # The bar runs beam tv pipe
+        self.ok("tv", "pipe", input=b"key up\n", out=b'{"power": "Active"}\n' + self.READY)
+        self.assertEqual(self.home.sent(raw=True), ["pow 0", "self", *press("01")])
+
+    def test_busy(self):
+        with self.home.adapter_held():
+            self.fails("pipe", input=b"key up\n", err=BUSY)
+            self.untouched()
 
     def test_a_key_the_bus_never_answers(self):
         self.ok("pipe", input=b"key up\nwake\n", out=b'{"power": "Active"}\n' + self.READY,

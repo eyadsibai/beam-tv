@@ -70,14 +70,23 @@ func osError(err error) string {
 	return err.Error()
 }
 
+// cecClientPath is cec-client's path, or why there's none.
+func cecClientPath() (string, error) {
+	path, err := exec.LookPath("cec-client")
+	if err != nil {
+		return "", device.Errorf(device.ErrCantDo, "cec-client isn't installed. It comes with libcec: sudo pacman -S "+
+			"libcec (Arch), sudo apt install cec-utils (Debian, Ubuntu), sudo dnf install libcec (Fedora)")
+	}
+	return path, nil
+}
+
 // argv is cec-client as a playback device called Beam, logging only errors (-d 1), with
 // -s (one command, then it exits) first when single: it silences what the options after
 // it would print. The adapter goes last, unless it's auto.
 func (d *Driver) argv(single bool) ([]string, error) {
-	path, err := exec.LookPath("cec-client")
+	path, err := cecClientPath()
 	if err != nil {
-		return nil, device.Errorf(device.ErrCantDo, "cec-client isn't installed. It comes with libcec: sudo pacman -S "+
-			"libcec (Arch), sudo apt install cec-utils (Debian, Ubuntu), sudo dnf install libcec (Fedora)")
+		return nil, err
 	}
 	argv := []string{path}
 	if single {

@@ -166,3 +166,59 @@ func TestSessionPipeEnds(t *testing.T) {
 		t.Errorf("ctx done: %v", err)
 	}
 }
+
+// idleTV is a pollTV that holds an adapter (device.Idler): it notes each release.
+type idleTV struct {
+	*pollTV
+	after    time.Duration
+	released int
+}
+
+func (s *idleTV) IdleAfter() time.Duration { return s.after }
+
+func (s *idleTV) Release() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.released++
+}
+
+func (s *idleTV) releases() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.released
+}
+
+// A session that holds the adapter lets it go once the pipe hasn't used it for its
+// IdleAfter (the first poll counts as a use), and only then: lines and polls in time keep it.
+func TestSessionPipeIdle(t *testing.T) {
+	var out, errOut bytes.Buffer
+	tv := &idleTV{pollTV: &pollTV{answers: []error{nil}, every: time.Hour}, after: 150 * time.Millisecond}
+	in, w := io.Pipe()
+	done := make(chan error, 1)
+	go func() { done <- pipeCommand("cec", &out, &errOut).sessionPipe(context.Background(), tv, tv, in, &out) }()
+	for i := 0; i < 4; i++ { // a key every 50 ms: never idle
+		time.Sleep(50 * time.Millisecond)
+		io.WriteString(w, "key up\n")
+	}
+	if n := tv.releases(); n != 0 {
+		t.Errorf("released %d times while in use", n)
+	}
+	time.Sleep(400 * time.Millisecond)
+	if n := tv.releases(); n != 1 {
+		t.Errorf("released %d times once idle, want 1", n)
+	}
+	io.WriteString(w, "bogus\n") // a line it skips isn't a use
+	time.Sleep(300 * time.Millisecond)
+	if n := tv.releases(); n != 1 {
+		t.Errorf("released %d times, want 1", n)
+	}
+	io.WriteString(w, "key down\n")
+	time.Sleep(400 * time.Millisecond)
+	if n := tv.releases(); n != 2 {
+		t.Errorf("released %d times after the next key, want 2", n)
+	}
+	w.Close()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}

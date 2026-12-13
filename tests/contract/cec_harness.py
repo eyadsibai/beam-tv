@@ -45,11 +45,11 @@ GO = harness.IMPL == "go"
 # starts handing commands back fails the tests instead of quietly skipping them: part 3 of
 # #102 sets it to True, and from then on every cectv run under BEAM_IMPL=go is a failure.
 CEC_DRIVER = True
-# Part 3 has the core commands in Go; remote, pipe and `beam tv find|host|--help` come in part
-# 4, which sets this to False. Until then, under BEAM_IMPL=go, the tests of those (marked
-# `later`) check that beam-core still hands them back to cectv, and HandedBack that they go
-# back unchanged.
-CEC_LATER = True
+# Part 3 had the core commands in Go; remote, pipe and `beam tv find|host|--help` came in
+# part 4, which set this to False. While it was True, under BEAM_IMPL=go, the tests of those
+# (marked `later`) checked that beam-core still handed them back to cectv, and HandedBack
+# that they went back unchanged; now every command is the Go driver's, and HandedBack skips.
+CEC_LATER = False
 # What the bash beam needs on its PATH, besides python3, the cectv shim and cec-client
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "mktemp", "cat", "rm", "readlink", "dirname", "tr", "grep",
          "ls", "sleep", "mkdir", "sort", "column", "awk")
