@@ -1486,7 +1486,7 @@ require_speaker() {
     spk="$("${SETTINGS[@]}" speakers --json)"
     case "$(jq length <<<"$spk")" in
       0) die "no speaker set up (beam setup finds them)" ;;
-      1) SONOS="$(jq -r '.[0].host' <<<"$spk")" SPEAKER_KIND="$(jq -r '.[0].kind' <<<"$spk")"
+      1) SONOS="$(jq -r '.[0].host // ""' <<<"$spk")" SPEAKER_KIND="$(jq -r '.[0].kind' <<<"$spk")"
          read -ra SPEAKER_OPTS <<<"$(jq -r '.[0] | [to_entries[] | select(.key == "zone" or .key == "pid" or .key == "port")
                                         | "\(.key)=\(.value)"] | join(" ")' <<<"$spk")" ;;
       *) die "which speaker? beam -s <name> ... ($(jq -r 'map(.name) | join(", ")' <<<"$spk"))" ;;
@@ -1496,6 +1496,7 @@ require_speaker() {
 require_sonos() {
   require_speaker
   [[ $SPEAKER_KIND == sonos ]] || die "${BEAM_SONOS_NAME:-$SONOS} is a $SPEAKER_KIND speaker, not a Sonos; beam vol and beam mute work on it"
+  [[ -n $SONOS ]] || die 'the Sonos has no address; give its BEAM_SPEAKER_ line one ("sonos <address>")'
 }
 
 main() {

@@ -25,6 +25,8 @@ import json
 import os
 import re
 import select
+import shutil
+import signal
 import socket
 import socketserver
 import subprocess
@@ -411,6 +413,15 @@ class SonosCommand(Case):
         self.config(link="", speakers="BEAM_SONOS_arc=127.0.0.1\n")
         self.ok("sonos", "volume", out=b"25\n")
 
+    def test_one_with_no_address(self):
+        self.home.write('BEAM_SPEAKER_den="sonos"\n')
+        path = sh.stub(self.home.bin / "sonos", "print('ran')\n")
+        self.addCleanup(path.unlink)
+        for args in (["pause"], ["volume"], []):
+            with self.subTest(args=args):
+                self.fails("sonos", *args, err=b"beam: the Sonos has no address; give its BEAM_SPEAKER_ line one "
+                                               b"(\"sonos <address>\")\n")
+
     def test_none_set_up(self):
         self.config(link="", speakers="")
         self.fails("sonos", "volume", err=b"beam: no speaker set up (beam setup finds them)\n")
@@ -480,7 +491,7 @@ class SonosPassthrough(Case):
             self.assertIn(b"first", until(b"first"))
             self.assertNotIn(b"second", seen)
             go_on.touch()
-            self.assertEqual(until(b"second").replace(b"\r\n", b"\n"), b"first\nsecond\n")
+            self.assertEqual(until(b"second\r\n").replace(b"\r\n", b"\n"), b"first\nsecond\n")
             self.assertEqual(p.wait(15), 0)
             if GO:
                 self.assertEqual(self.home.bash_runs(), [], "beam sonos track_follow was done by the bash beam")
@@ -489,6 +500,133 @@ class SonosPassthrough(Case):
                 p.kill()
                 p.wait()
             os.close(master)
+
+
+# Runs its arguments in a terminal of their own (fd 0's, which becomes their controlling one),
+# where a Ctrl-C reaches them all, and says how they ended. It stays until that's been read:
+# on macOS the terminal goes when its session's leader does, with what's still unread.
+IN_A_TERMINAL = """import fcntl, os, signal, subprocess, sys, termios
+pid = os.fork()
+if pid:
+    sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+os.setsid()
+fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+p = subprocess.Popen(sys.argv[1:], preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+print("ended", p.wait(), flush=True)
+termios.tcdrain(1)
+"""
+
+
+class SonosPassthroughSignals(Case):
+    """beam sonos <a soco-cli command>, stopped: soco-cli exits 0 at a Ctrl-C (its own handler),
+    and beam ends by the signal all the same, so whatever runs beam stops too."""
+    needs = ("sonos", "passthrough")
+
+    def setUp(self):
+        super().setUp()
+        self.told = self.home.root / "told"     # the signals soco-cli got, a line each
+        self.ready = self.home.root / "ready"
+        self.go_on = self.home.root / "go-on"
+        for f in (self.told, self.ready, self.go_on):
+            f.unlink(missing_ok=True)
+
+    def soco(self, handled, seconds):
+        """A soco-cli that exits 0 half a second after the first of the signals handled, which
+        it notes, or when go-on is there, or after `seconds`."""
+        path = sh.stub(self.home.bin / "sonos", "import os, signal, sys, time\n"
+                       "told = []\n"
+                       "def got(sig, frame):\n"
+                       "    told.append(sig)\n"
+                       f"    with open({str(self.told)!r}, 'a') as f:\n"
+                       "        f.write(signal.Signals(sig).name + '\\n')\n"
+                       f"for name in {handled!r}:\n"
+                       "    signal.signal(getattr(signal, name), got)\n"
+                       "print('started', flush=True)\n"
+                       f"open({str(self.ready)!r}, 'w').close()\n"
+                       f"end = time.monotonic() + {seconds}\n"
+                       f"while not told and time.monotonic() < end and not os.path.exists({str(self.go_on)!r}):\n"
+                       "    time.sleep(0.02)\n"
+                       "if told:\n"
+                       "    end = time.monotonic() + 0.5\n"
+                       "    while time.monotonic() < end:\n"
+                       "        time.sleep(0.02)\n"
+                       "os._exit(0)\n")
+        self.addCleanup(path.unlink, missing_ok=True)
+
+    def wait_ready(self):
+        lg.wait_for(self.ready.exists, timeout=30, what="soco-cli's stand-in to start")
+
+    def script(self, text):
+        """bash running text in a terminal of its own, $beam being beam."""
+        env = {**self.home.env, "beam": str(self.home.beam_path)}
+        if not GO:
+            env["BEAM_NO_CORE"] = "1"
+        return harness.Terminal(self, [sys.executable, "-c", IN_A_TERMINAL, shutil.which("bash"), "-c", text],
+                                env, self.home.root)
+
+    def test_ctrl_c_stops_what_runs_beam(self):
+        log = self.home.state / "beam.log"
+        for what, text in (("&&", '"$beam" sonos play_file x && echo went on'),
+                           (";", '"$beam" sonos play_file x; echo went on'),
+                           ("a loop", 'for i in 1 2 3; do "$beam" sonos play_file x; done; echo went on')):
+            with self.subTest(what):
+                self.soco(["SIGINT"], 20)
+                for f in (self.told, self.ready, log):
+                    f.unlink(missing_ok=True)
+                term = self.script(text)
+                self.wait_ready()
+                term.wait_for(b"started")
+                term.write(b"\x03")
+                self.assertEqual(term.wait(), 0)
+                self.assertIn(b"ended -2\r\n", term.out)   # bash itself: beam died of the signal
+                self.assertNotIn(b"went on", term.out)
+                self.assertEqual(term.out.count(b"started"), 1, bytes(term.out))
+                # once: the terminal told it, so beam mustn't tell it again
+                self.assertEqual(self.told.read_text(), "SIGINT\n")
+                self.assertRegex(log.read_text(), r" ERROR \[\d+\] sonos: exit 130 in ")
+
+    def test_a_signal_for_beam_alone(self):
+        for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+            with self.subTest(name):
+                self.soco(["SIGINT", "SIGTERM", "SIGHUP"], 2)
+                self.ready.unlink(missing_ok=True)
+                p = self.home.popen("sonos", "track_follow", stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, start_new_session=True)
+                harness.reap_on_exit(p)
+                self.wait_ready()
+                p.send_signal(getattr(signal, name))
+                self.assertEqual(p.wait(30), -getattr(signal, name))
+
+    @unittest.skipUnless(GO, "the bash beam doesn't tell soco-cli: it waits for its end")
+    def test_one_in_the_background_is_told(self):
+        # A job of its own in the terminal: a SIGINT for it isn't the terminal's Ctrl-C
+        self.soco(["SIGINT"], 20)
+        term = self.script(f'set -m; "$beam" sonos track_follow & until [ -e "{self.ready}" ]; do sleep 0.05; done; '
+                           'kill -INT $!; wait $!; echo "beam: $?"')
+        self.assertEqual(term.wait(), 0)
+        self.assertIn(b"beam: 130\r\n", term.out)
+        self.assertEqual(self.told.read_text(), "SIGINT\n")
+
+    def test_ignored_signals_stay_ignored(self):
+        # as nohup ignores SIGHUP, and a script SIGINT for what it runs in the background
+        self.soco([], 20)
+        env = dict(self.home.env)
+        if not GO:
+            env["BEAM_NO_CORE"] = "1"
+        p = subprocess.Popen([shutil.which("bash"), "-c", "trap '' HUP INT; exec \"$0\" sonos track_follow",
+                              str(self.home.beam_path)], env=env, cwd=self.home.root, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        harness.reap_on_exit(p)
+        self.addCleanup(harness.stop_group, p)
+        self.wait_ready()
+        for sig in (signal.SIGHUP, signal.SIGINT):
+            os.killpg(p.pid, sig)
+        time.sleep(0.5)
+        self.assertIsNone(p.poll(), "it ended by a signal that was ignored")
+        self.go_on.touch()
+        out, err = p.communicate(timeout=30)
+        self.assertEqual((p.returncode, out, err), (0, b"started\n", b""))
 
 
 class SonosPicked(Case):

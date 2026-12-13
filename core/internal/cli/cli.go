@@ -77,9 +77,10 @@ type beam struct {
 	settings       *config.Dict
 	pythonExe      string // BEAM_PYTHON as it came, before the config is exported (as the bash beam's PYTHON)
 	start          time.Time
-	words          []string // the command, past the options and a TV's name: for the log's line
-	logErr         string   // the error for the log's line, when stderr's names what mustn't be logged
-	half           bool     // beam-core tv: the bash beam's TV half, which never hands back (TV)
+	words          []string       // the command, past the options and a TV's name: for the log's line
+	logErr         string         // the error for the log's line, when stderr's names what mustn't be logged
+	endBy          syscall.Signal // the signal Main ends this process by, when one stopped the command
+	half           bool           // beam-core tv: the bash beam's TV half, which never hands back (TV)
 }
 
 // Main runs beam with its arguments (without the program name) and returns the exit code.
@@ -102,6 +103,9 @@ func Main(args []string) int {
 		lastErr = strings.TrimPrefix(errs.Last(), "beam: ") // redacted by beamlog
 	}
 	beamlog.Command(name, code, time.Since(start), lastErr, quiet)
+	if b.endBy != 0 {
+		endBySignal(b.endBy)
+	}
 	return code
 }
 

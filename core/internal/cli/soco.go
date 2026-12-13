@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
@@ -18,7 +19,9 @@ var inForeground = foreground
 
 // soco is beam sonos <command> for a command that isn't Beam's own: soco-cli's sonos, when
 // it's installed, for the Sonos at host. Its stdin is beam's, and its exit code becomes
-// beam's. Its output and errors come through as it writes them, without control characters:
+// beam's, unless a signal stopped beam: then beam waits for soco-cli to end and ends by that
+// signal (Main), whatever soco-cli made of it (its own Ctrl-C exits 0), so that a script or
+// a loop running beam stops too. Its output and errors come through as it writes them, without control characters:
 // they carry what the speaker says, which mustn't reach the terminal as escapes.
 func (b *beam) soco(host string, args []string) int {
 	path, err := exec.LookPath("sonos")
@@ -33,9 +36,17 @@ func (b *beam) soco(host string, args []string) int {
 	// What it says is the speaker's: never in the log
 	b.logErr = "soco-cli's sonos failed (its message is on stderr)"
 	sigs := make(chan os.Signal, 4)
-	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer signal.Stop(sigs)
+	notify(sigs, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	// caught is every signal beam got that hasn't been read yet, once there will be no more
+	caught := func() {
+		signal.Stop(sigs)
+		close(sigs)
+	}
 	if err := cmd.Start(); err != nil {
+		caught()
+		if sig, ok := (<-sigs).(syscall.Signal); ok {
+			return b.stoppedBy(sig)
+		}
 		why := err.Error()
 		if s, ok := py.OSError(err); ok {
 			why = s
@@ -43,24 +54,26 @@ func (b *beam) soco(host string, args []string) int {
 		b.logErr = ""
 		return b.die("can't run soco-cli's sonos: " + why)
 	}
-	done, passed := make(chan struct{}), make(chan struct{})
+	first := make(chan os.Signal, 1) // the signal that stopped beam; nil when none did
 	go func() {
-		defer close(passed)
-		for {
-			select {
-			case <-done:
-				return
-			case sig := <-sigs:
-				// A Ctrl-C at the terminal reached it too: twice would cut short its own clean-up
-				if sig != os.Interrupt || !inForeground() {
-					cmd.Process.Signal(sig)
-				}
+		var sig os.Signal
+		for s := range sigs {
+			if sig == nil {
+				sig = s
+			}
+			// A Ctrl-C at the terminal reached it too: twice would cut short its own clean-up.
+			// (A SIGINT for beam alone looks the same, so it waits for soco-cli's end.)
+			if s != os.Interrupt || !inForeground() {
+				cmd.Process.Signal(s)
 			}
 		}
+		first <- sig
 	}()
 	err = cmd.Wait()
-	close(done)
-	<-passed
+	caught()
+	if sig, ok := (<-first).(syscall.Signal); ok {
+		return b.stoppedBy(sig)
+	}
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
@@ -73,6 +86,32 @@ func (b *beam) soco(host string, args []string) int {
 		return exit.ExitCode()
 	}
 	return 1 // beam's own output went away
+}
+
+// notify is signal.Notify for those of sigs that aren't ignored: one ignored since beam
+// started (nohup's SIGHUP, the SIGINT of a script's background command) stays ignored, for
+// beam and what it runs, where Notify would have turned it on again.
+func notify(ch chan<- os.Signal, sigs ...os.Signal) {
+	for _, sig := range sigs {
+		if !signal.Ignored(sig) {
+			signal.Notify(ch, sig)
+		}
+	}
+}
+
+// stoppedBy says beam is to end by sig, once its log line is written (Main): the exit code
+// that line has.
+func (b *beam) stoppedBy(sig syscall.Signal) int {
+	b.endBy, b.logErr = sig, "stopped by a signal"
+	return 128 + int(sig)
+}
+
+// endBySignal ends this process by sig, as if it had never caught it: whoever runs it sees
+// that, which an exit code of 130 doesn't say.
+func endBySignal(sig syscall.Signal) {
+	signal.Reset(sig)
+	syscall.Kill(os.Getpid(), sig)
+	time.Sleep(time.Second)
 }
 
 // withoutControls writes to w without the control characters but tab and newline, as the
