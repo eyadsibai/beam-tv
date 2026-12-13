@@ -135,7 +135,10 @@ class CasterHome(harness.Home):
         self.state_dir = self.root / "state" / "cast"
         self.port = harness.free_port()
         self.env.update(PATH=str(self.bin), LANG="C.UTF-8", XDG_RUNTIME_DIR=str(run), DLNA_PORT=str(self.port),
-                        CAST_HWENC="off", BEAM_NO_CORE="1", NO_PROXY="*", no_proxy="*")
+                        CAST_HWENC="off", BEAM_NO_CORE="1")
+        # No test reaches the internet, even one that goes wrong: HTTPS goes to a proxy that isn't
+        # there. Plain HTTP, the TVs' and this service's, goes straight.
+        self.env.update(https_proxy=lg.DEAD_PROXY, HTTPS_PROXY=lg.DEAD_PROXY)
         self.videos = self.root.resolve() / "Videos"
         self.videos.mkdir()
 
@@ -256,14 +259,29 @@ class CasterHome(harness.Home):
         except FileNotFoundError:
             return None
 
+    def mine(self, pid):
+        """Whether this process was started with this home (Linux; elsewhere its word is taken)."""
+        try:
+            return f"HOME={self.root}".encode() in pathlib.Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+        except OSError:
+            return not LINUX
+
+    def signal(self, sig):
+        """Sends the service, and nothing else, a signal; its process id, or None with no service.
+        The computer may have a caster of its user's, whose process no test may ever reach."""
+        pid = self.pid()
+        if not pid or not self.mine(pid):
+            return None
+        try:
+            os.kill(pid, sig)
+        except ProcessLookupError:
+            pass
+        return pid
+
     def end(self):
         """No service from here on."""
-        pid = self.pid()
+        pid = self.signal(signal.SIGKILL)
         if pid:
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
             wait_for(lambda: not alive(pid), "the service to be gone")
 
     def reset(self):

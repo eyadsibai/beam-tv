@@ -12,11 +12,11 @@ import socket
 import stat
 import subprocess
 import sys
-import threading
 import unittest
 
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import cast_harness as gcast  # noqa: E402
 import caster_harness as ch  # noqa: E402
 import harness  # noqa: E402
 from caster_harness import IDLE, OFF, CasterTestCase, alive, wait_for  # noqa: E402
@@ -36,10 +36,11 @@ class Words(CasterTestCase):
         self.assertFalse(self.home.sock.exists(), "a command that can't work started the service")
 
     def test_help(self):
-        texts = {self.ok(*args, out=ANYTHING).stdout for args in ((), ("--help",), ("-h",), ("help",))}
-        self.assertEqual(len(texts), 1)
+        text = self.ok("--help", out=ANYTHING).stdout
         for word in ("play", "add", "--folder", "--stdin", "--to", "seek", "status", "watch", "quit"):
-            self.assertIn(word, texts.pop() if len(texts) > 1 else next(iter(texts)))
+            self.assertIn(word, text)
+        for args in ((), ("-h",), ("help",)):
+            self.ok(*args, out=text)
 
     def test_words_it_doesnt_know(self):
         self.fails("dance", err="unknown command 'dance'; see: cast --help")
@@ -49,7 +50,7 @@ class Words(CasterTestCase):
             self.fails(*args, err="usage: see cast --help")
         self.fails("play", err=USAGE.format("play"))
         self.fails("add", "--folder", err=USAGE.format("add"))
-        self.fails("play", "--stdin", input="\n\n", err=USAGE.format("play"))
+        self.fails("play", "--stdin", input="\n\n", err="nothing came on stdin")
 
     def test_things_that_arent_there(self):
         empty = self.home.videos / "empty"
@@ -182,10 +183,10 @@ class Player(CasterTestCase):
         seek("+30", 130)
         seek("-100", 30)
         seek("-500", 0)
-        seek("1:30", 90)
         seek("0:02:30", 150)
         seek("9:59:59", 597)   # never past the end
-        self.fails("seek", "later", err="can't read 'later' as a time")
+        for words in ("later", "1:30"):   # (minutes and seconds alone aren't a time here: 0:01:30 is)
+            self.fails("seek", words, err=f"can't read '{words}' as a time")
         self.ok("stop")
         told = self.actions()
         self.ok("seek", "10")   # nothing plays: nothing to do
@@ -251,7 +252,7 @@ class Player(CasterTestCase):
         self.assertNotIn("Seek", self.actions())
         runs = [r["args"] for r in self.home.tool_runs("ffmpeg")]
         self.assertNotIn("-ss", runs[0])
-        self.assertEqual(runs[1][runs[1].index("-ss") + 1], "100")
+        self.assertEqual(runs[1][runs[1].index("-ss") + 1], "100.0")
 
     def test_a_newer_play_wins(self):
         self.home.set_plan(hold=["ffprobe"])
@@ -289,7 +290,8 @@ class Player(CasterTestCase):
         self.home.tvs(("living", f"dlna {OFF}"))
         self.ok("play", self.home.video("a.mp4"))
         st = self.until(state="error")
-        self.assertEqual(st["message"], f"{OFF} didn't answer DLNA discovery (AVTransport); is it on?")
+        self.assertEqual(st["message"], f"{OFF} didn't answer DLNA discovery. Is the TV on? If it is, the firewall is\n"
+                                        "probably dropping the reply. Fix it once with:  beam firewall")
         self.assertEqual(self.home.beam_runs(), ["living|tv on", "living|wait-tv 45"])
 
     def test_a_file_thats_gone(self):
@@ -386,7 +388,8 @@ class Queue(CasterTestCase):
     def test_clear(self):
         self.play(*self.three())
         self.ok("clear")
-        self.assertEqual({k: v for k, v in self.status().items() if k in IDLE}, IDLE)
+        # (the last video's length stays in the status)
+        self.assertEqual({k: v for k, v in self.status().items() if k in IDLE}, {**IDLE, "duration": 600})
         self.assertEqual(self.tv.state()["state"], "STOPPED")
         self.ok("status", out="nothing queued\n")
         self.assertEqual(self.home.saved("queue.json"), {"items": [], "index": -1})
@@ -589,8 +592,8 @@ class Service(CasterTestCase):
         film = self.home.video("a.mp4")
         self.play(film)
         self.ok("seek", "200")
-        pid = self.home.pid()
-        os.kill(pid, signal.SIGTERM)
+        pid = self.home.signal(signal.SIGTERM)
+        self.assertTrue(pid)
         wait_for(lambda: not alive(pid), "the service to end")
         self.assertEqual(self.tv.state()["state"], "STOPPED")
         self.assertIn(self.home.saved("positions.json")[film]["pos"], range(200, 220))
@@ -600,8 +603,8 @@ class Service(CasterTestCase):
         self.play(a, b)
         self.ok("next")
         self.until(state="playing", title="b.mp4")
-        pid = self.home.pid()
-        os.kill(pid, signal.SIGKILL)
+        pid = self.home.signal(signal.SIGKILL)
+        self.assertTrue(pid)
         wait_for(lambda: not alive(pid), "the service to be gone")
         left = self.home.runtime / "item7"   # what it was preparing
         left.mkdir()
@@ -670,23 +673,24 @@ class Service(CasterTestCase):
         self.assertEqual([s for i, s in enumerate(seen) if i == 0 or seen[i - 1] != s],
                          ["idle", "preparing", "starting", "playing", "paused", "stopped"])
         self.assertEqual(w.states[-1], self.status())
-        for a, b in zip(w.states, w.states[1:]):
+        for a, b in zip(w.states, w.states[1:], strict=False):
             self.assertNotEqual(a, b)   # a line is a change
         self.ok("quit")
         self.assertEqual(w.proc.wait(30), 0)   # it ends with the service
 
     def test_a_watcher_that_stops_reading_is_dropped(self):
-        for i in range(600):
+        for i in range(100):
             self.home.video(f"show/episode {i:03} {'x' * 100}.mp4")
         self.play(str(self.home.videos / "show"))
-        with self.home.connect() as s:
+        with self.home.connect() as s, s.makefile("rb") as f:
             s.sendall(b'{"cmd": "watch"}\n')
-            self.assertTrue(s.recv(1))
-            for i in range(30):   # each a line of over 100 KB: more than its socket holds
-                r = self.home.ask({"cmd": "move", "args": ["600", "2"]})
-                self.assertTrue(r["ok"])
-            while s.recv(1 << 20):   # what was sent before, then the end
-                pass
+            line = len(f.readline())
+            self.assertGreater(line, 30_000)
+            for _ in range(40):   # each a line as long: in all, far more than its socket holds
+                self.assertTrue(self.home.ask({"cmd": "move", "args": ["100", "2"]})["ok"])
+            left = b"".join(f.readline() for _ in range(41))   # what was sent before it was dropped, then the end
+            self.assertLess(len(left), 40 * line)
+            self.assertEqual(f.read(1), b"")
         self.assertEqual(self.status()["state"], "playing")
 
     # ---------- another build ----------
@@ -808,6 +812,86 @@ class Private(CasterTestCase):
         self.assertFalse([x for x in lines if b"s3cret" in x])
         (self.home.tools_dir / "go-yt-dlp").touch()
         self.until(state="error", message="no")
+
+
+class OnACastDevice(CasterTestCase):
+    """The same player, on a TV reached over Google Cast (tests/sim/cast_sim.py)."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        gcast.python_chromecast()
+        cls.device = gcast.sim()
+        (cls.home.bin / "uv").symlink_to(shutil.which("uv"))
+        cls.home.env.update(gcast.uv_dirs(), NO_PROXY=cls.device.host, no_proxy=cls.device.host)
+
+    def setUp(self):
+        super().setUp()
+        self.device.reset()
+        self.home.tvs(("kitchen", f"chromecast {self.device.host}"))
+
+    def loads(self):
+        return self.device.state()["loads"]
+
+    def test_a_file(self):
+        film = self.home.video("a film.mp4")
+        st = self.play(film)
+        self.assertEqual((st["via"], st["mode"], st["title"]), ("chromecast", "direct", "a film.mp4"))
+        load, = self.loads()
+        url = load["media"].pop("contentId")
+        self.assertRegex(url, rf"^http://127\.0\.0\.1:{self.home.port}/file/[\w-]{{16}}/a%20film\.mp4$")
+        self.assertEqual(load, {"media": {"streamType": "BUFFERED", "contentType": "video/mp4",
+                                          "metadata": {"title": "a film.mp4", "metadataType": 0}},
+                                "currentTime": None, "autoplay": True, "activeTrackIds": None})
+        self.ok("pause")
+        self.until(state="paused")
+        self.ok("resume")
+        self.until(state="playing")
+        self.ok("seek", "100")
+        self.assertIn(int(self.device.state()["media"]["position"]), range(100, 130))
+        self.ok("stop")
+        self.assertEqual(self.status()["state"], "stopped")
+        told = [t for t in self.device.types("media") if t != "GET_STATUS"]
+        self.assertEqual(told, ["LOAD", "PAUSE", "PLAY", "SEEK", "STOP"])
+        # Played again, it goes on from there: the place is sent with the video
+        self.play(film)
+        self.assertIn(int(self.loads()[-1]["currentTime"]), range(100, 130))
+
+    def test_another_kind_of_file_is_converted_to_mp4(self):
+        self.play(self.home.video("a.mkv"), mode="stream")
+        load, = self.loads()
+        self.assertRegex(load["media"]["contentId"], rf":{self.home.port}/stream/[\w-]{{16}}/video\.mp4\?t=0&n=\d+$")
+        self.assertEqual(load["media"]["contentType"], "video/mp4")
+
+    def test_the_end_starts_the_next(self):
+        self.play(self.home.video("a.mp4"), self.home.video("b.mp4"))
+        self.device.set(finish=True)
+        self.until(state="playing", title="b.mp4")
+
+    def test_another_app_takes_over(self):
+        self.play(self.home.video("a.mp4"), self.home.video("b.mp4"))
+        self.device.set(foreign="app")
+        self.until(state="stopped", message="Stopped on the TV", index=0)
+
+    def test_it_refuses_the_video(self):
+        self.device.set(refuse_load=True)
+        self.ok("play", self.home.video("a.mp4"))
+        self.until(state="error", message="The Cast device refused the video: the Cast device refused the video (LOAD_FAILED)")
+
+    def test_it_isnt_there(self):
+        self.device.set(refuse=True)
+        self.ok("play", self.home.video("a.mp4"))
+        self.until(state="error", message=f"can't reach the Cast device at {self.device.host}")
+        self.assertEqual(self.home.beam_runs(), [])   # a Chromecast can't be woken
+
+    def test_a_youtube_link_its_app_doesnt_take_is_streamed(self):
+        # YouTube's own servers, which its app is asked through, are never reached here
+        self.home.set_plan(link={"title": "A song", "duration": 100, "requested_formats": [
+            {"url": "http://127.0.0.1:9/v", "vcodec": "avc1.64", "acodec": "none", "width": 1280, "height": 720},
+            {"url": "http://127.0.0.1:9/a", "vcodec": "none", "acodec": "mp4a.40.2"}]})
+        self.ok("play", "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        st = self.until(state="playing", timeout=120)
+        self.assertEqual((st["mode"], st["title"]), ("stream", "A song"))
 
 
 class Broadcast(CasterTestCase):
