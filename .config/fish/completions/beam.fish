@@ -71,8 +71,8 @@ function __beam_at -a cmd n
 end
 
 # The command for the TV `beam tv` talks to (by name, prefix or kind; the last -t counts,
-# as in beam): __beam_lg (an LG TV's commands, below), samsungtv, androidtv, cectv, or
-# beam_dlna / beam_chromecast for a TV set up for casting only
+# as in beam): __beam_lg or __beam_cec (an LG or HDMI-CEC TV's commands, below), samsungtv,
+# androidtv, or beam_dlna / beam_chromecast for a TV set up for casting only
 function __beam_tv_tool
     set -l t (commandline -opc)[2..-1]
     set -l name
@@ -110,7 +110,7 @@ function __beam_tv_tool
         case chromecast
             echo beam_chromecast
         case cec
-            echo cectv
+            echo __beam_cec
     end
 end
 
@@ -190,6 +190,32 @@ complete -c __beam_lg -n '__fish_seen_subcommand_from shot' -F
 complete -c __beam_lg -n '__fish_seen_subcommand_from open youtube ytsearch' -l stdin -d 'Read it from stdin'
 complete -c __beam_lg -n '__fish_seen_subcommand_from ytsearch' -l on-tv -d 'Show the results on the TV'
 
+# The same for a TV over HDMI-CEC
+complete -c __beam_cec -f
+complete -c __beam_cec -n __fish_use_subcommand -a find -d 'List the CEC adapters on this computer'
+complete -c __beam_cec -n __fish_use_subcommand -a status -d 'Power state and volume'
+complete -c __beam_cec -n __fish_use_subcommand -a on -d 'Turn the TV on'
+complete -c __beam_cec -n __fish_use_subcommand -a off -d 'Standby'
+complete -c __beam_cec -n __fish_use_subcommand -a input -d 'Switch the TV to this computer'
+complete -c __beam_cec -n __fish_use_subcommand -a vol -d 'Show or set the volume'
+complete -c __beam_cec -n __fish_use_subcommand -a mute -d 'Mute'
+complete -c __beam_cec -n __fish_use_subcommand -a unmute -d 'Unmute'
+complete -c __beam_cec -n __fish_use_subcommand -a play -d 'Play'
+complete -c __beam_cec -n __fish_use_subcommand -a pause -d 'Pause'
+complete -c __beam_cec -n __fish_use_subcommand -a stop -d 'Stop'
+complete -c __beam_cec -n __fish_use_subcommand -a ff -d 'Fast forward'
+complete -c __beam_cec -n __fish_use_subcommand -a rew -d 'Rewind'
+complete -c __beam_cec -n __fish_use_subcommand -a next -d 'Next'
+complete -c __beam_cec -n __fish_use_subcommand -a prev -d 'Previous'
+complete -c __beam_cec -n __fish_use_subcommand -a key -d 'Press remote keys'
+complete -c __beam_cec -n __fish_use_subcommand -a remote -d 'Interactive remote in this terminal'
+complete -c __beam_cec -n __fish_use_subcommand -a pipe -d 'Drive one connection from stdin'
+complete -c __beam_cec -n __fish_use_subcommand -a host -d 'The TV\'s adapter'
+
+complete -c __beam_cec -n '__fish_seen_subcommand_from key' -a 'UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO INPUT POWER VOLUMEUP VOLUMEDOWN MUTE PLAY PAUSE PLAYPAUSE STOP FF REW NEXT PREV CHANNELUP CHANNELDOWN GUIDE RED GREEN YELLOW BLUE'
+complete -c __beam_cec -n '__fish_seen_subcommand_from vol' -a 'up down'
+complete -c __beam_cec -n '__fish_seen_subcommand_from find' -l json -d 'As JSON'
+
 # __beam_sleep_args: at beam tv off, or its --in, on a TV beam can turn off
 function __beam_sleep_args
     set -l a (__beam_args)
@@ -218,6 +244,7 @@ complete -c beam -n __beam_needs_command -a use -d 'Make this the TV commands go
 complete -c beam -n __beam_needs_command -a link -d "Send the TV's volume and mute to this speaker"
 complete -c beam -n __beam_needs_command -a forget -d 'Remove a TV'
 complete -c beam -n __beam_needs_command -a discover -d 'List the TVs and speakers on the network'
+complete -c beam -n __beam_needs_command -a adapters -d 'List the HDMI-CEC adapters on this computer'
 complete -c beam -n __beam_needs_command -a doctor -d 'Check the setup and say what to fix'
 complete -c beam -n __beam_needs_command -a logs -d 'What Beam did and why it failed'
 complete -c beam -n '__beam_at logs' -a '-f -n --component --level --bundle --keep-ips --debug-on --debug-off --path'
@@ -268,7 +295,7 @@ complete -c beam -n __beam_needs_command -a '(__beam_scenes)' -d Scene
 
 complete -c beam -n '__beam_at use 0; or __beam_at forget 0' -a '(__beam_tvs)'
 complete -c beam -n '__beam_at link 0' -a '(__beam_speakers) none'
-complete -c beam -n '__beam_at discover; or __beam_at doctor; or __beam_at status' -l json -d 'As JSON'
+complete -c beam -n '__beam_at discover; or __beam_at adapters; or __beam_at doctor; or __beam_at status' -l json -d 'As JSON'
 complete -c beam -n '__beam_at apps' -l json -d 'As JSON'
 complete -c beam -n '__beam_at apps' -l refresh -d 'Ask the TV again'
 complete -c beam -n '__beam_at apps' -l all -d 'Every app installed on the TV'

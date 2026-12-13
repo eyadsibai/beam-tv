@@ -128,7 +128,7 @@ HDMI-CEC is the channel in the HDMI cable that a TV's own remote uses to control
 3. **Permission to use the adapter.** `ls -l /dev/cec* /dev/ttyACM*` shows the group that owns it (`video` for `/dev/cec*` on most distributions; `uucp` on Arch or `dialout` on Debian and Ubuntu for the USB adapter). Add yourself to that group, then log out and in again: `sudo usermod -aG <group> $USER` (`beam doctor` prints the command with the right group).
 4. **CEC on, in the TV's settings.** Each brand names it its own way: Anynet+ (Samsung), SimpLink (LG), Bravia Sync (Sony), EasyLink (Philips), CEC (Hisense, TCL).
 
-Then `beam setup` offers it, as "HDMI-CEC", next to the TVs on your network, and saves it as `BEAM_TV_<name>="cec auto"` ([Configuration](configuration.md#configuration)). `cectv find` lists the adapters, and `beam doctor` checks the adapter's permissions.
+Then `beam setup` offers it, as "HDMI-CEC", next to the TVs on your network, and saves it as `BEAM_TV_<name>="cec auto"` ([Configuration](configuration.md#configuration)). `beam adapters` lists the adapters, and `beam doctor` checks the adapter's permissions.
 
 What works depends on the TV: power, volume and switching the TV to this computer (`beam input`) work on most, the arrows, OK and Back on many. `beam vol 20` sets a level only through a linked Sonos, or an audio system (a soundbar or receiver on the HDMI chain) that reports one, with libcec 7.1.1 or newer; `beam vol up` and `beam vol down` work either way. One program at a time can use the adapter, so Kodi, say, has to let it go.
 

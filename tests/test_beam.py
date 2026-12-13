@@ -1594,7 +1594,7 @@ class BeamCastTests(unittest.TestCase):
         fake = root / "bin"
         fake.mkdir()
         self.log = root / "calls"
-        for tool in ("cast", "lgtv", "samsungtv", "androidtv", "cectv", "dlna", "tv-screen", "sonos"):
+        for tool in ("cast", "lgtv", "samsungtv", "androidtv", "dlna", "tv-screen", "sonos"):
             (fake / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >>"{self.log}"\n')
             (fake / tool).chmod(0o755)
         (root / "config" / "beam").mkdir(parents=True)
@@ -2471,6 +2471,13 @@ class AndroidTvTests(unittest.TestCase):
                 androidtv_mod.ports("h")
         self.assertEqual(tvcommon.parse_tv("androidtv 127.0.0.1 api_port=16466")["api_port"], "16466")
 
+    def test_parse_tv_over_hdmi_cec(self):
+        for alias in ("cec", "hdmi", "HDMICEC"):
+            self.assertEqual(tvcommon.parse_tv(f"{alias} auto")["kind"], "cec")
+        tv = tvcommon.parse_tv("cec /dev/cec0 addr=4 sonos=arc")
+        self.assertEqual(tv, {"kind": "cec", "host": "/dev/cec0", "addr": "4", "sonos": "arc"})
+        self.assertEqual(tvcommon.format_tv(tv), "cec /dev/cec0 addr=4 sonos=arc")
+
     def test_unknown_key(self):
         fake = FakeAndroidRemote()
         with self.assertRaises(ValueError):
@@ -2776,7 +2783,7 @@ class BeamShellTests(unittest.TestCase):
     """Runs beam and install.sh in a scratch HOME. Every TV, cast and desktop tool on PATH
     is a stub that fails, so nothing here reaches a real TV or the desktop."""
 
-    STUBS = ["lgtv", "samsungtv", "androidtv", "cectv", "cec-client", "cast", "dlna", "tv-screen", "sonos", "sudo",
+    STUBS = ["lgtv", "samsungtv", "androidtv", "cec-client", "cast", "dlna", "tv-screen", "sonos", "sudo",
              "omarchy", "omarchy-shell", "omarchy-restart-shell", "notify-send"]
 
     def setUp(self):

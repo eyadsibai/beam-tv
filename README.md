@@ -221,9 +221,11 @@ beam setup
 
 To update: `git pull && ./install.sh`; the caster's background service picks up the new version by itself. More in [Installing Beam](docs/install.md#installsh).
 
-### Coming from `lgtv`
+### Coming from `lgtv` or `cectv`
 
 The `lgtv` command is gone: every LG command is now `beam tv <command>`, with the same arguments and output (`lgtv vol 20` is `beam tv vol 20`), and most are `beam <command>` too. Settings, pairing keys and `LGTV_HOST` are unchanged. The full table is in [Using Beam](docs/using-beam.md#coming-from-lgtv).
+
+The `cectv` command, for a TV over HDMI-CEC, is gone the same way: `cectv <command>` is now `beam tv <command>`, and `cectv find` is `beam adapters` ([the table](docs/using-beam.md#coming-from-cectv)).
 
 ## First run
 
@@ -251,7 +253,7 @@ Something didn't work, in the terminal or the bar? `beam doctor` checks the setu
 
 ## Contributing
 
-Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml) (Android TV ones most of all), [letter-grid layouts for more apps](https://github.com/eyadsibai/beam-tv/issues/new?template=grid_layout.yml), and more TV brands (Roku and Fire TV are next). Please run the tests and `uvx ruff check .local/bin/{androidtv,cast,cectv,dlna,samsungtv} .local/share/beam tests` before opening a PR. A change people will notice also updates the README or [the guides](docs/), [the agent skill](skills/beam/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. [CONTRIBUTING.md](CONTRIBUTING.md) explains how Beam is put together and how it's tested.
+Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml) (Android TV ones most of all), [letter-grid layouts for more apps](https://github.com/eyadsibai/beam-tv/issues/new?template=grid_layout.yml), and more TV brands (Roku and Fire TV are next). Please run the tests and `uvx ruff check .local/bin/{androidtv,cast,dlna,samsungtv} .local/share/beam tests` before opening a PR. A change people will notice also updates the README or [the guides](docs/), [the agent skill](skills/beam/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. [CONTRIBUTING.md](CONTRIBUTING.md) explains how Beam is put together and how it's tested.
 
 ## License
 
