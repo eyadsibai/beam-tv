@@ -1,0 +1,139 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
+)
+
+// notHere is a driver that doesn't work on this system (HDMI-CEC off Linux).
+type notHere struct{ device.Driver }
+
+func (notHere) Supported() error { return errors.New("needs Linux") }
+
+// Off Linux, every command of an HDMI-CEC TV says it needs Linux before anything else
+// (cectv's order): not that the TV can't open apps, nor that a command isn't known, nor its
+// usage. Only its help is shown; beam status and the rest of beam's own go on.
+func TestWhereATVWorksComesFirst(t *testing.T) {
+	cec, err := device.Open(device.Config{Kind: "cec", Name: "desk", Host: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		o        op
+		rest     []string
+		verb     string
+		toolVerb bool
+		code     int
+		says     string
+	}{
+		{opApp, []string{"x"}, "app", true, 1, "cectv: needs Linux\n"},
+		{opNone, nil, "dance", true, 1, "cectv: needs Linux\n"},
+		{opVol, []string{"loud"}, "vol", true, 1, "cectv: needs Linux\n"},
+		{opKey, nil, "key", true, 1, "cectv: needs Linux\n"},
+		{opToolStatus, nil, "status", true, 1, "cectv: needs Linux\n"},
+		{opToolHelp, nil, "", true, 0, ""},
+		{opAppsAll, nil, "apps", false, 2, "beam: the desk (cec) can't list its apps\n"},
+	} {
+		var out, errOut bytes.Buffer
+		cmd := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "cec", drv: notHere{cec}}
+		code := cmd.dispatch(context.Background(), c.o, c.rest, nil, c.verb, c.toolVerb)
+		if code != c.code || errOut.String() != c.says {
+			t.Errorf("%s: exit %d, %q", c.verb, code, errOut.String())
+		}
+		if (c.o == opToolHelp) != strings.Contains(out.String(), "beam tv find") {
+			t.Errorf("%s: out %q", c.verb, out.String())
+		}
+	}
+	// beam status says it itself, with the rest of its lines, and exits 0
+	t.Setenv("PATH", t.TempDir())
+	cmd := &command{beam: &beam{stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{}}, kind: "cec", drv: notHere{cec}}
+	if code := cmd.dispatch(context.Background(), opStatus, nil, nil, "status", true); code != 0 {
+		t.Errorf("beam status: exit %d", code)
+	}
+	// A TV that does work here: the refusals by name
+	for verb, want := range map[string]string{"app": "can't open apps\n", "dance": "unknown command 'dance'; see: beam tv --help\n"} {
+		var errOut bytes.Buffer
+		cmd := &command{beam: &beam{stdout: &bytes.Buffer{}, stderr: &errOut}, kind: "cec", drv: fakeDriver{s: offTV{}}}
+		if code := cmd.dispatch(context.Background(), opNone, nil, nil, verb, true); code == 0 || !strings.HasSuffix(errOut.String(), want) {
+			t.Errorf("%s: exit %d, %q", verb, code, errOut.String())
+		}
+	}
+}
+
+// beam-core tv does the TV's half for the kinds with no tool left, and an LG TV's when none
+// is set up, as the bash beam takes it.
+func TestTVHalfKinds(t *testing.T) {
+	half := func(config string, args ...string) (int, string, string) {
+		sandbox(t, config)
+		var out, errOut bytes.Buffer
+		b := &beam{argv: args, stdout: &out, stderr: &errOut}
+		return b.tvHalf(context.Background(), args), out.String(), errOut.String()
+	}
+	if code, out, err := half("BEAM_TV_den=\"androidtv 127.250.250.250\"\n", "--help"); code != 2 || out != "" ||
+		err != "beam: den is a androidtv TV; beam-core tv has LG, Samsung and HDMI-CEC TVs only\n" {
+		t.Errorf("androidtv: exit %d, %q, %q", code, out, err)
+	}
+	if code, out, err := half("BEAM_TV_den=\"cec auto\"\n", "--help"); code != 0 || !strings.Contains(out, "over HDMI-CEC") {
+		t.Errorf("cec: exit %d, %q, %q", code, out, err)
+	}
+	if code, out, err := half("", "--help"); code != 0 || out == "" || strings.Contains(out, "over HDMI-CEC") {
+		t.Errorf("none set up: exit %d, %q, %q", code, out, err)
+	}
+}
+
+// Each driver that only works somewhere says so through device.Supporter.
+func TestCECIsASupporter(t *testing.T) {
+	drv, err := device.Open(device.Config{Kind: "cec", Host: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := drv.(device.Supporter); !ok {
+		t.Error("cec: off Linux, dispatch wouldn't say it needs Linux")
+	}
+	if _, ok := drv.(device.ToolCommander); !ok {
+		t.Error("cec: beam adapters has no find")
+	}
+}
+
+// beam adapters is Go's whatever the settings and BEAM_NO_CORE say, with no TV set up, after
+// a TV's name too; its arguments are checked before anything runs.
+func TestAdapters(t *testing.T) {
+	sandbox(t, "BEAM_TV=gone\nBEAM_TV_desk=\"cec auto\"\nX=$HOME\n") // a config Go hands back for anything else
+	t.Setenv("PATH", t.TempDir())                                    // no cec-client
+	run := func(args ...string) (int, string) {
+		got := handedOver(t)
+		var out, errOut bytes.Buffer
+		b := &beam{argv: args, script: "/nonexistent", stdout: &out, stderr: &errOut}
+		code := b.run(context.Background(), args)
+		if len(*got) != 0 || out.Len() != 0 {
+			t.Errorf("%q: handed over %q, said %q", args, *got, out.String())
+		}
+		return code, errOut.String()
+	}
+	for _, noCore := range []string{"", "1"} {
+		t.Setenv("BEAM_NO_CORE", noCore)
+		for _, args := range [][]string{{"adapters"}, {"adapters", "--json"}, {"-t", "nosuch", "adapters"}} {
+			// off Linux it says it needs Linux
+			if code, err := run(args...); code != 1 || !strings.HasPrefix(err, "beam: cec-client isn't installed.") &&
+				!strings.HasPrefix(err, "beam: HDMI-CEC needs Linux") {
+				t.Errorf("%q: exit %d, %q", args, code, err)
+			}
+		}
+		for _, args := range [][]string{{"adapters", "x"}, {"adapters", "--json", "x"}, {"adapters", "--json", "--json"}} {
+			if code, err := run(args...); code != 2 || err != "beam: usage: beam adapters [--json]\n" {
+				t.Errorf("%q: exit %d, %q", args, code, err)
+			}
+		}
+	}
+	t.Setenv("BEAM_NO_CORE", "")
+	sandbox(t, "BEAM_TV_desk=\"cec auto\"\n")
+	t.Setenv("PATH", t.TempDir())
+	if code, err := run("desk", "adapters", "x"); code != 2 || err != "beam: usage: beam adapters [--json]\n" {
+		t.Errorf("desk adapters: exit %d, %q", code, err)
+	}
+}

@@ -36,8 +36,8 @@ func (d *Driver) Info() device.Info { return d.info }
 // goos is the system this runs on: a variable for the tests alone.
 var goos = goruntime.GOOS
 
-// linux is cectv's refusal off Linux: libcec's cec-client is Linux only.
-func (d *Driver) linux() error {
+// Supported is cectv's refusal off Linux (device.Supporter): libcec's cec-client is Linux only.
+func (d *Driver) Supported() error {
 	if goos != "linux" {
 		return device.Errorf(device.ErrCantDo, "HDMI-CEC needs Linux (libcec's cec-client); it isn't supported on macOS")
 	}
@@ -55,7 +55,7 @@ func (d *Driver) adapter() (string, error) {
 		a = "auto"
 	}
 	if !adapterRE.MatchString(a) {
-		return "", device.Errorf(device.ErrCantDo, py.Repr(a)+" isn't an adapter cec-client knows; see: cectv find")
+		return "", device.Errorf(device.ErrCantDo, py.Repr(a)+" isn't an adapter cec-client knows; see: beam adapters")
 	}
 	return a, nil
 }
@@ -165,7 +165,7 @@ func (d *Driver) TurnOff(ctx context.Context) (string, error) {
 // that's the only input there is to pick (design #102, Q4).
 func (d *Driver) ActiveSource(ctx context.Context, args []string) (string, error) {
 	if len(args) > 0 {
-		return "", device.Errorf(device.ErrCantDo, "over HDMI-CEC, input switches the TV to this computer: cectv input")
+		return "", device.Errorf(device.ErrCantDo, "over HDMI-CEC, input switches the TV to this computer: beam input")
 	}
 	if _, err := d.runOnce(ctx, "as", d.waits.active); err != nil {
 		return "", err

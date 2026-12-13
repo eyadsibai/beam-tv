@@ -634,7 +634,7 @@ class TVCommands(BeamTestCase):
             with self.subTest(args=args):
                 p = self.beam(*args)
                 self.assertEqual((p.returncode, p.stdout), (1, b""))
-                self.assertRegex(p.stderr, rb"\Abeam: an LG or Samsung TV's commands are in beam-core, which isn't installed")
+                self.assertRegex(p.stderr, rb"\Abeam: an LG, Samsung or HDMI-CEC TV's commands are in beam-core, which isn't installed")
 
 
 class Remote(BeamTestCase):
