@@ -3,7 +3,6 @@ package discover
 import (
 	"context"
 	"errors"
-	"math/rand/v2"
 	"net"
 	"net/netip"
 	"os"
@@ -38,8 +37,6 @@ const (
 	// The requests to addresses go out this many at a time, sweepPause apart
 	sweepBurst = 8
 	sweepPause = 4 * time.Millisecond
-	// How long a round goes on, trying again what the system has no room for
-	sweepRetry = 400 * time.Millisecond
 	maxBatches = 2
 )
 
@@ -52,13 +49,9 @@ const (
 var (
 	askedAtOnce = 512
 	batchEvery  = 4 * time.Second
+	// How long a round goes on, trying again what the system has no room for
+	sweepRetry = 400 * time.Millisecond
 )
-
-// sweepStart is where in each network a search starts. It's the same for all of a program's
-// searches, so that those going on at once ask the same addresses at about the same time, and
-// another in the next program, so that with more addresses than two batches hold it isn't
-// always the same ones that are left to the multicast.
-var sweepStart = rand.IntN(maxAddresses)
 
 // target is an address to ask, and which of the networks it's on.
 type target struct {
@@ -68,11 +61,12 @@ type target struct {
 
 // batches are the addresses on nets to ask, each once, though two of this computer's
 // interfaces are on one network; those of the networks by turns. Never this computer's own.
-func batches(nets []Network) [][]target {
+// left is how many more there are than maxBatches hold, which only the multicast asks.
+func batches(nets []Network) (all [][]target, left int) {
 	var (
 		hosts = make([][]netip.Addr, len(nets))
 		at    = map[netip.Addr]int{}
-		all   []target
+		asked []target
 		most  int
 	)
 	for _, n := range nets {
@@ -87,17 +81,17 @@ func batches(nets []Network) [][]target {
 			if k >= len(h) {
 				continue
 			}
-			a := h[(sweepStart+k)%len(h)]
+			a := h[(nets[i].start+k)%len(h)]
 			if j, had := at[a]; !had {
-				at[a] = len(all)
-				all = append(all, target{a, []int{i}})
+				at[a] = len(asked)
+				asked = append(asked, target{a, []int{i}})
 			} else if j >= 0 {
-				all[j].nets = append(all[j].nets, i)
+				asked[j].nets = append(asked[j].nets, i)
 			}
 		}
 	}
-	all = all[:min(len(all), maxBatches*askedAtOnce)]
-	return slices.Collect(slices.Chunk(all, askedAtOnce))
+	left = max(0, len(asked)-maxBatches*askedAtOnce)
+	return slices.Collect(slices.Chunk(asked[:len(asked)-left], askedAtOnce)), left
 }
 
 // round is whom to ask on each of count networks in round r of rounds. Each starts at another
@@ -156,7 +150,7 @@ func (s sweep) run(ctx context.Context, nets []Network, got func(from netip.Addr
 	if len(on) == 0 {
 		return failed
 	}
-	all := batches(on)
+	all, _ := batches(on)
 	if len(all) == 0 { // no addresses, but there's the multicast
 		all = [][]target{nil}
 	}

@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -115,11 +116,11 @@ func TestNetworksNotToSearch(t *testing.T) {
 	own := netip.MustParseAddr("127.0.0.1")
 	for _, p := range []string{"127.0.0.0/8", "127.0.0.0/21", "fd00::/120", "::ffff:127.0.0.0/120"} {
 		link := netip.MustParsePrefix(p)
-		for _, n := range []Network{{own, link, link}, {netip.MustParseAddr("fd00::1"), link, link}, {}} {
+		for _, n := range []Network{{Own: own, Link: link, Search: link}, {Own: netip.MustParseAddr("fd00::1"), Link: link, Search: link}, {}} {
 			if err := quick(9, "a").run(context.Background(), []Network{n}, nil); !errors.Is(err, errNetwork) {
 				t.Errorf("%v: %v", n, err)
 			}
-			if b := batches([]Network{n}); len(b) != 0 {
+			if b, _ := batches([]Network{n}); len(b) != 0 {
 				t.Errorf("%v: %d batches", n, len(b))
 			}
 		}
@@ -132,32 +133,37 @@ func network(own, link string) Network {
 }
 
 func TestBatches(t *testing.T) {
-	defer func(was int) { sweepStart = was }(sweepStart)
 	small, large := network("192.168.8.2", "192.168.8.0/24"), network("10.1.0.9", "10.1.0.0/22")
-	count := func(nets ...Network) (sizes []int, asked map[netip.Addr]int) {
+	count := func(start int, nets ...Network) (sizes []int, asked map[netip.Addr]int, left int) {
+		nets = slices.Clone(nets)
+		for i := range nets {
+			nets[i].start = start
+		}
 		asked = map[netip.Addr]int{}
-		for _, b := range batches(nets) {
+		all, left := batches(nets)
+		for _, b := range all {
 			sizes = append(sizes, len(b))
 			for _, t := range b {
 				asked[t.addr]++
 			}
 		}
-		return
+		return sizes, asked, left
 	}
 	for _, c := range []struct {
 		nets  []Network
 		sizes []int
+		left  int
 	}{
-		{nil, nil},
-		{[]Network{small}, []int{253}},
-		{[]Network{large}, []int{512, 509}},
-		{[]Network{small, large}, []int{512, 512}},
-		{[]Network{small, network("192.168.8.3", "192.168.8.0/24")}, []int{252}}, // two interfaces on one
+		{nil, nil, 0},
+		{[]Network{small}, []int{253}, 0},
+		{[]Network{large}, []int{512, 509}, 0},
+		{[]Network{small, large}, []int{512, 512}, 250},
+		{[]Network{small, network("192.168.8.3", "192.168.8.0/24")}, []int{252}, 0}, // two interfaces on one
 	} {
-		for _, sweepStart = range []int{0, 200, 1023} {
-			sizes, asked := count(c.nets...)
-			if !reflect.DeepEqual(sizes, c.sizes) {
-				t.Errorf("%v from %d: %v", c.nets, sweepStart, sizes)
+		for _, start := range []int{0, 200, 1023} {
+			sizes, asked, left := count(start, c.nets...)
+			if !reflect.DeepEqual(sizes, c.sizes) || left != c.left {
+				t.Errorf("%v from %d: %v and %d left", c.nets, start, sizes, left)
 			}
 			for a, n := range asked {
 				if n != 1 || a == small.Own || a == large.Own {
@@ -167,10 +173,8 @@ func TestBatches(t *testing.T) {
 		}
 	}
 	// Of more than two batches hold, another start leaves out others
-	sweepStart = 0
-	_, one := count(small, large)
-	sweepStart = 512
-	_, two := count(small, large)
+	_, one, _ := count(0, small, large)
+	_, two, _ := count(512, small, large)
 	for a := range two {
 		one[a]++
 	}
@@ -179,11 +183,20 @@ func TestBatches(t *testing.T) {
 	}
 }
 
+// No more than askedAtOnce new addresses in any 3 s: a batch's last round is over 3 s before
+// the next one.
+func TestBatchesAreFarEnoughApart(t *testing.T) {
+	if last := time.Duration(mdnsSweep.rounds-1)*mdnsSweep.every + sweepRetry; batchEvery < last+3*time.Second {
+		t.Errorf("a batch every %v, whose last round ends after %v", batchEvery, last)
+	}
+}
+
 // Each round has every address of the batch, and starts with another; an address on two
 // networks is asked from each in turn.
 func TestRounds(t *testing.T) {
 	nets := []Network{network("192.168.8.2", "192.168.8.0/28"), network("192.168.8.3", "192.168.8.0/28"), network("10.0.0.1", "10.0.0.0/29")}
-	batch := batches(nets)[0]
+	all, _ := batches(nets)
+	batch := all[0]
 	from := map[netip.Addr]map[int]int{}
 	for r := range 3 {
 		ask := round(batch, len(nets), r, 3)
@@ -196,7 +209,8 @@ func TestRounds(t *testing.T) {
 			}
 		}
 	}
-	firsts, one := map[netip.Addr]bool{}, batches(nets[:1])[0]
+	all, _ = batches(nets[:1])
+	firsts, one := map[netip.Addr]bool{}, all[0]
 	for r := range 3 {
 		firsts[round(one, 1, r, 3)[0][0]] = true
 	}
@@ -309,6 +323,22 @@ func TestWhatOneSocketSends(t *testing.T) {
 	}
 	if d := last.Sub(first); d < 20*time.Millisecond {
 		t.Error("all sent within", d)
+	}
+	// A round that takes too long (28 ms at least, here) stops where it is
+	defer func(was time.Duration) { sweepRetry = was }(sweepRetry)
+	sweepRetry = 10 * time.Millisecond
+	clear(sent)
+	mu.Unlock()
+	err := s.run(context.Background(), []Network{n}, nil)
+	mu.Lock()
+	if all = 0; err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range sent {
+		all += n
+	}
+	if all == 4*61 {
+		t.Error("the round went on past its end")
 	}
 }
 
@@ -497,7 +527,10 @@ func TestBrowseDropsTheSameAnswerAgainAndLimitsADevice(t *testing.T) {
 	was := mdnsSweep
 	defer func() { mdnsSweep = was }()
 	mdnsSweep = quick(port)
-	answers, err := Browse(context.Background(), []Network{n}, CastService)
+	answers, unasked, err := Browse(context.Background(), []Network{n}, CastService)
+	if unasked != 0 {
+		t.Errorf("%d unasked", unasked)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -513,9 +546,40 @@ func TestBrowseDropsTheSameAnswerAgainAndLimitsADevice(t *testing.T) {
 	}
 	all := maxAnswers
 	defer func() { maxAnswers = all }()
-	maxAnswers = 4
-	if answers, err := Browse(context.Background(), []Network{n}, CastService); len(answers) != 4 || err != nil {
+	maxAnswers = 2
+	if answers, _, err := Browse(context.Background(), []Network{n}, CastService); len(answers) != 2 || err != nil {
 		t.Errorf("%d answers, %v", len(answers), err)
+	}
+}
+
+// Some addresses that say all they may don't keep out one that answers after them.
+func TestManyAnswersFromAFewDontHideADevice(t *testing.T) {
+	n := loopbackNet(t)
+	defer func(s sweep, most, at int, every time.Duration) {
+		mdnsSweep, maxAnswers, askedAtOnce, batchEvery = s, most, at, every
+	}(mdnsSweep, maxAnswers, askedAtOnce, batchEvery)
+	forger := func(from byte) func(int, []byte) []string {
+		return func(int, []byte) (all []string) {
+			for i := range byte(maxFrom) {
+				all = append(all, string(cast(string([]byte{from, 'a' + i}), castPort)))
+			}
+			return all
+		}
+	}
+	port := device(t, "127.77.0.4", 0, forger('x'))
+	device(t, "127.77.0.5", port, forger('y'))
+	device(t, "127.77.0.3", port, func(int, []byte) []string {
+		time.Sleep(100 * time.Millisecond)
+		return []string{string(cast("TV", castPort))}
+	})
+	mdnsSweep, maxAnswers = quick(port), 12
+	answers, _, err := Browse(context.Background(), []Network{n}, CastService)
+	if err != nil || Casts(answers)[netip.MustParseAddr("127.77.0.3")].Name != "TV" {
+		t.Errorf("%+v, %v", answers, err)
+	}
+	askedAtOnce, batchEvery = 1, 100*time.Millisecond // two batches of it: of the five addresses, three are left
+	if _, unasked, err := Browse(context.Background(), []Network{n}, CastService); unasked != 3 || err != nil {
+		t.Error(unasked, err)
 	}
 }
 
@@ -539,7 +603,7 @@ func TestASweepEnds(t *testing.T) {
 	if d := time.Since(start); d > 2*time.Second {
 		t.Error("cancelled after", d)
 	}
-	if answers, err := Browse(context.Background(), []Network{n}); answers != nil || err != nil {
+	if answers, _, err := Browse(context.Background(), []Network{n}); answers != nil || err != nil {
 		t.Error("asked for nothing:", answers, err)
 	}
 }
@@ -607,5 +671,26 @@ func TestNoRequestSent(t *testing.T) {
 	}
 	if err := quick(9, "a").run(context.Background(), []Network{gone, loopbackNet(t)}, nil); err != nil {
 		t.Error(err)
+	}
+}
+
+// Networks only reads what this computer has: nothing is sent.
+func TestEachSearchStartsElsewhere(t *testing.T) {
+	t.Setenv("BEAM_NO_DISCOVERY", "0")
+	starts := map[int]bool{}
+	for range 20 {
+		nets, err := Networks()
+		if err != nil || len(nets) == 0 {
+			t.Skip("on no network:", err)
+		}
+		for _, n := range nets {
+			if n.start != nets[0].start {
+				t.Error("one search, two places to start")
+			}
+		}
+		starts[nets[0].start] = true
+	}
+	if len(starts) < 2 {
+		t.Error("always from", starts)
 	}
 }

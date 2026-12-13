@@ -279,7 +279,7 @@ func TestKnocks(t *testing.T) {
 		return nil, errOff
 	}
 	openPorts(context.Background(), []Network{n}, 1, 2)
-	want := batches([]Network{n})
+	want, _ := batches([]Network{n})
 	if len(want) != 2 || len(tried) != 2*2*4 {
 		t.Fatal(len(want), tried)
 	}

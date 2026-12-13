@@ -44,7 +44,7 @@ func Find(ctx context.Context, nets []Network) (found []Device, portTaken bool, 
 	go func() {
 		defer wg.Done()
 		var answers []Answer
-		answers, dnsErr = Browse(ctx, nets, CastService)
+		answers, _, dnsErr = Browse(ctx, nets, CastService)
 		casts = Casts(answers)
 	}()
 	go func() { defer wg.Done(); open = openPorts(ctx, nets, lgPort, samsungPort, androidPort) }()
