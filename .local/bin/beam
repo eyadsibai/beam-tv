@@ -209,6 +209,7 @@ elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
     case "${1:-}" in
       status|on|off|vol|volume|mute|unmute|pipe|remote|app|close|input|key|notify) return 0 ;;
       open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode|youtube|sonos) return 0 ;;
+      tvs|speakers|use|link|forget|log|logs|--complete) return 0 ;;   # the settings and the log
       # beam tv [<command>]: on and off, for any TV; the rest when the config has a TV Go does it for
       tv) [[ ${2:-} == @(on|off) ]] || go_tv_set_up "${2:-}" ;;
       apps) shift; [[ " $* " == *" --all "* ]] ;;   # beam apps --all; plain beam apps stays here
@@ -287,7 +288,7 @@ export BEAM_ERRFILE="$LOG_DIR/.err.$$"
 # without sourcing it (beam log, logs, tvs and doctor run before the config is)
 log_debugging() {
   [[ ${BEAM_DEBUG:-0} == 0 ]] || return 0
-  if [[ -n ${BEAM_LOG_DEBUG:-} ]]; then [[ $BEAM_LOG_DEBUG != 0 ]]; return; fi
+  if [[ -n ${BEAM_LOG_DEBUG:-} ]]; then [[ $BEAM_LOG_DEBUG != 0 ]]; return $?; fi   # $?: in a trap, a bash before 5.3 returns what was there before it
   if [[ -z $log_debug_conf ]]; then
     log_debug_conf=0
     local f="${XDG_CONFIG_HOME:-$HOME/.config}/beam/config" line
@@ -639,6 +640,14 @@ while (($#)); do
     *) break ;;
   esac
 done
+
+# beam --complete tvs|speakers, for the shells' completions: the lists from the settings' text,
+# without sourcing the config (a Tab mustn't run it) or logging a line
+if [[ ${1:-} == --complete && ${2:-} == @(tvs|speakers) ]]; then
+  log_handoff
+  [[ -z $want_tv ]] || export BEAM_TV="$want_tv"
+  exec "${SETTINGS[@]}" "$2"
+fi
 
 # beam <tv> <command>: a word that isn't a command or a scene, and names a TV (or starts
 # the name of just one), picks that TV

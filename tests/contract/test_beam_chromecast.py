@@ -406,9 +406,12 @@ class LinkedSpeaker(CastTestCase):
         self.assertFalse(self.sim.state()["muted"])
 
     def test_beam_vol_is_the_speakers(self):
-        # beam vol goes to the linked speaker (nothing answers at its address), never the device
+        # beam vol goes to the linked speaker, never the device. Nothing is at its address: Linux
+        # refuses the connection at once, a Mac leaves it without an answer
+        host = re.escape(NOWHERE.encode())
         self.fails("vol", "20", err=re.compile(
-            rb"\Aspeaker: can't reach " + re.escape(NOWHERE.encode()) + rb" \(HEOS, port 1255\): [^\n]+\n\Z"))
+            rb"\Aspeaker: (?:can't reach " + host + rb" \(HEOS, port 1255\): [^\n]+|"
+            + host + rb" didn't answer \(HEOS, port 1255\))\n\Z"))
         self.assertEqual(self.sim.sent(), [])
         self.assertEqual(self.sim.state()["volume"], 30)
         if GO:

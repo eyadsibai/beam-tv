@@ -1,0 +1,178 @@
+package cli
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+)
+
+// beam's own commands that read or change its settings and its log, not a TV: tvs, speakers,
+// use, link and forget here, log and logs in logs.go. They print what the bash beam and
+// tvcommon.py printed, and leave the same files, but for what docs/go-redesign.md lists
+// ("The settings and the log"); tests/contract/test_beam_settings.py and test_beam_logs.py
+// hold both to it. Their log lines are beam's, as they always were.
+
+// ownCommands are the commands own does.
+var ownCommands = map[string]bool{"tvs": true, "speakers": true, "use": true, "link": true, "forget": true,
+	"log": true, "logs": true}
+
+// own does one of ownCommands; done is false when the words are another command's.
+func (b *beam) own(words []string) (code int, done bool) {
+	if len(words) > 1 && ownCommands[words[1]] && !isBashCommand(words[0]) && !isScene(words[0]) {
+		if s, err := config.Settings(); err == nil { // beam <tv> <command>
+			if name, ok := config.TVNamed(words[0], s); ok {
+				b.wantTV, words = name, words[1:]
+			}
+		}
+	}
+	if len(words) == 0 || !ownCommands[words[0]] {
+		return 0, false
+	}
+	b.words, b.logAs = words, "beam"
+	cmd, args := words[0], words[1:]
+	switch cmd { // before the config, which may be what's wrong
+	case "log":
+		b.logAs = "-"
+		return b.log(args), true
+	case "logs":
+		b.logAs = "-"
+		return b.logs(args), true
+	case "tvs", "speakers":
+		if len(args) > 1 || len(args) == 1 && args[0] != "--json" {
+			fmt.Fprintf(b.stderr, "beam: usage: beam %s [--json]\n", cmd)
+			return 2, true
+		}
+	case "use":
+		if len(args) != 1 {
+			return b.die("usage: beam use <tv>   (see: beam tvs)"), true
+		}
+	case "forget":
+		if len(args) != 1 {
+			return b.die("usage: beam forget <tv>"), true
+		}
+	}
+	if err := config.Readable(); err != nil {
+		return b.failed(err), true
+	}
+	if plain, err := config.Source(); err != nil {
+		return b.failed(err), true
+	} else if !plain && (cmd == "tvs" || cmd == "speakers" || !config.ReadAsBash(b.stdout, b.stderr)) {
+		return b.declined(), true // the bash beam reads it, or says what's wrong with it
+	}
+	if err := config.Migrate(b.stderr); err != nil {
+		return b.failed(err), true
+	}
+	if err := b.settingsCommand(cmd, args); err != nil {
+		return b.failed(err), true
+	}
+	return 0, true
+}
+
+// complete is beam --complete tvs|speakers, for the shells' completions: the same lists, from the
+// settings' text alone. A press of Tab never runs a config that only a shell reads, moves
+// settings or logs a line.
+func (b *beam) complete(what string) int {
+	b.logAs = "-"
+	s, err := config.Settings()
+	if err != nil {
+		return 1
+	}
+	os.Setenv("BEAM_TV", cmp.Or(b.wantTV, s.Value("BEAM_TV")))
+	switch what {
+	case "tvs":
+		err = config.ListTVs(false, b.stdout)
+	case "speakers":
+		err = config.ListSpeakers(false, b.stdout)
+	default:
+		return 2
+	}
+	if err != nil {
+		return 1
+	}
+	return 0
+}
+
+// errNoTV is beam link's with no TV to link.
+var errNoTV = errors.New("no TV set up yet; run: beam setup")
+
+func (b *beam) settingsCommand(cmd string, args []string) error {
+	s, err := config.Settings()
+	if err != nil {
+		return err
+	}
+	switch cmd {
+	case "tvs", "speakers": // they need no current TV: one that's gone marks none
+		os.Setenv("BEAM_TV", cmp.Or(b.wantTV, s.Value("BEAM_TV")))
+		if cmd == "tvs" {
+			return config.ListTVs(len(args) == 1, b.stdout)
+		}
+		return config.ListSpeakers(len(args) == 1, b.stdout)
+	}
+	tv, err := config.ResolveTV(b.wantTV, s)
+	if tv == nil || err != nil {
+		tv = config.NewDict()
+	}
+	name := tv.Value("name") // for the log's line
+	if err != nil && cmd == "link" {
+		name = cmp.Or(s.Value("BEAM_TV"), os.Getenv("BEAM_TV")) // it stops here: the one that's gone
+	}
+	os.Setenv("BEAM_TV", name)
+	os.Setenv("BEAM_TV_KIND", tv.Value("kind"))
+	switch cmd {
+	case "use": // nor do these two: they're how a current TV that's gone is put right
+		name, err := config.UseTV(args[0])
+		if err == nil {
+			fmt.Fprintf(b.stdout, "commands now go to %s\n", name)
+		}
+		return err
+	case "forget":
+		name, err := config.ForgetTV(args[0])
+		if err == nil {
+			fmt.Fprintf(b.stdout, "forgot %s\n", name)
+		}
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	want := cmp.Or(b.wantSp, s.Value("BEAM_SPEAKER"), s.Value("BEAM_SONOS"))
+	if _, err := config.ResolveSpeaker(want, tv, s, false); err != nil {
+		return err
+	}
+	if len(args) != 1 {
+		return errors.New("usage: beam link <speaker|none>   (see: beam speakers)")
+	}
+	if tv.Value("name") == "" {
+		return errNoTV
+	}
+	speaker := args[0]
+	if speaker == "none" || speaker == "-" {
+		speaker = ""
+	}
+	return config.LinkSpeaker(tv.Value("name"), speaker)
+}
+
+// failed says why a change or a list couldn't be made. What's wrong with the word given or
+// the config is exit 2, as tvcommon's LookupError and ValueError; anything else is 1.
+func (b *beam) failed(err error) int {
+	fmt.Fprintf(b.stderr, "beam: %s\n", strings.Trim(config.Describe(err), "'"))
+	var lookup config.LookupError
+	var readOnly config.ReadOnlyConfig
+	var notText config.NotUTF8
+	var unsafe config.Unsafe
+	if errors.As(err, &unsafe) { // it may name a TV
+		b.logErr = unsafe.Path + " isn't changed: " + unsafe.ForLog()
+	}
+	if errors.As(err, &lookup) { // it names those there are
+		b.logErr, _, _ = strings.Cut(err.Error(), " (")
+	}
+	if errors.As(err, &lookup) || errors.As(err, &readOnly) || errors.As(err, &notText) ||
+		errors.As(err, &unsafe) {
+		return 2
+	}
+	return 1
+}

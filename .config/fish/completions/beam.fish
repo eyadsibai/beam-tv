@@ -8,23 +8,13 @@ function __beam_config
     end
 end
 
-# Beam's own settings tool, next to the beam on PATH, with the Python beam uses. It reads
-# the config and what the tools learned, the way beam does: __beam_settings tvs, ...
-function __beam_settings
-    set -l b (command -s beam); or return 1
-    set b (path resolve $b)
-    set -l py (string match -rg '^PYTHON=\$\{BEAM_PYTHON:-([^}]*)\}' <$b)
-    set -q BEAM_PYTHON; and set py $BEAM_PYTHON
-    test -n "$py"; or set py python3
-    $py -B (path dirname $b)/../share/beam/tvcommon.py $argv 2>/dev/null
-end
-
+# The TVs and the speakers set up, as beam lists them, from the settings' text: a Tab never runs the config
 function __beam_tvs
-    __beam_settings tvs | string replace -r '^\*' '' | string trim | string split -f1 ' '
+    command beam --complete tvs 2>/dev/null </dev/null | string replace -r '^\*' '' | string trim | string split -f1 ' '
 end
 
 function __beam_speakers
-    __beam_settings speakers | string trim | string split -f1 ' '
+    command beam --complete speakers 2>/dev/null </dev/null | string trim | string split -f1 ' '
 end
 
 # The Jellyfin and Plex libraries set up (BEAM_LIBRARY_<name> lines)
@@ -76,7 +66,6 @@ end
 function __beam_tv_tool
     set -l t (commandline -opc)[2..-1]
     set -l name
-    set -l speaker
     while set -q t[1]
         switch $t[1]
             case -t --tv
@@ -86,10 +75,8 @@ function __beam_tv_tool
                 set name (string replace -- --tv= '' $t[1])
                 set t $t[2..-1]
             case -s --speaker --sonos
-                set -q t[2]; and set speaker $t[2]
                 set t $t[3..-1]
             case '--speaker=*' '--sonos=*'
-                set speaker (string replace -r -- '^--(speaker|sonos)=' '' $t[1])
                 set t $t[2..-1]
             case '-*'
                 set t $t[2..-1]
@@ -97,7 +84,8 @@ function __beam_tv_tool
                 break
         end
     end
-    set -l kind (__beam_settings env --tv "$name" --sonos "$speaker" | string match -rg "^BEAM_TV_KIND='?([a-z]*)")
+    set -q name[1]; and set name -t $name
+    set -l kind (command beam $name --complete tvs 2>/dev/null </dev/null | string match -rg '^\* \S+ +(\S+)') # the one marked
     switch "$kind"
         case lg ''
             echo __beam_lg

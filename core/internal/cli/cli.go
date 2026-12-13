@@ -10,9 +10,10 @@
 //	search, and its beam tv [<command>] too; beam
 //	status [--json], on, vol, mute, unmute, play, pause, stop and youtube <url|id> (beam tv
 //	<them> too) on a Google Cast device, with what it can't do said as the bash beam said it;
-//	and beam vol, mute and unmute through a speaker (Sonos, HEOS,
-//	MusicCast), for any TV or none, its line in status, and beam sonos (speaker.go, soco.go); and
-//	beam adapters [--json], with no TV at all (adapters.go)
+//	and beam vol, mute and unmute through a speaker (Sonos, HEOS, MusicCast), for any TV or
+//	none, its line in status, and beam sonos (speaker.go, soco.go);
+//	beam adapters [--json], with no TV at all (adapters.go); and beam tvs, speakers, use, link
+//	and forget (settings.go), log and logs (logs.go)
 //
 // Anything else (another kind of TV, a sleep timer, a command that isn't here yet, settings it
 // can't read) goes back to the bash beam unchanged: Go hands over with BEAM_CORE_DECLINED=1 set,
@@ -23,6 +24,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -82,6 +84,7 @@ type beam struct {
 	logErr         string         // the error for the log's line, when stderr's names what mustn't be logged
 	endBy          syscall.Signal // the signal Main ends this process by, when one stopped the command
 	half           bool           // beam-core tv: the bash beam's TV half, which never hands back (TV)
+	logAs          string         // the component of the log's line ("": beam-core; "-": no line)
 }
 
 // Main runs beam with its arguments (without the program name) and returns the exit code.
@@ -103,7 +106,9 @@ func Main(args []string) int {
 	if lastErr == "" {
 		lastErr = strings.TrimPrefix(errs.Last(), "beam: ") // redacted by beamlog
 	}
-	beamlog.Command(name, code, time.Since(start), lastErr, quiet)
+	if b.logAs != "-" {
+		beamlog.CommandBy(cmp.Or(b.logAs, "beam-core"), name, code, time.Since(start), lastErr, quiet)
+	}
 	if b.endBy != 0 {
 		endBySignal(b.endBy)
 	}
@@ -443,6 +448,12 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	if os.Getenv("BEAM_NO_CORE") != "" {
 		return b.declined()
+	}
+	if len(words) == 2 && words[0] == "--complete" {
+		return b.complete(words[1])
+	}
+	if code, done := b.own(words); done { // the settings and the log (settings.go, logs.go)
+		return code
 	}
 	s, err := config.Settings()
 	if err != nil || config.NeedsMigration() || expands() {

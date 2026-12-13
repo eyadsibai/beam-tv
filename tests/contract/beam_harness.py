@@ -43,7 +43,7 @@ STRICT = bool(os.environ.get("BEAM_CONTRACT_STRICT"))
 #   status    status --json for whatever is set up, the sleep timer, apps, videos: part A5
 #   dispatch  scenes, the menu, and which command a line is: part A6
 GO_PARTS = ("settings", "logs", "discover", "setup", "status", "dispatch")
-GO_HAS = set()
+GO_HAS = {"settings", "logs"}
 # What the bash beam needs on its PATH for these commands, besides python3
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "tail", "mktemp", "cat", "rm", "readlink", "dirname", "tr",
          "grep", "ls", "sleep", "mkdir", "rmdir", "mv", "cp", "awk", "seq", "find", "touch", "wc", "sort", "column",
