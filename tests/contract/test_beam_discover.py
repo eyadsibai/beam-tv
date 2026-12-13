@@ -395,7 +395,7 @@ class GoOnly(DiscoverTestCase):
     def test_it_reads_while_it_still_sends(self):
         # Another device's answers fill the socket's buffer at once, and these two answer just
         # after, only the first time they're asked: read after the last request, both are lost
-        busy = {**upnp("192.0.2.20", RENDERER, ""), "mdns": cast_answer(caps="2052"), "copies": 400, "once": True}
+        busy = {**upnp("192.0.2.20", RENDERER, ""), "mdns": cast_answer(caps="2052"), "copies": "fill", "once": True}
         got, _ = self.discover(busy, {**BRAVIA, "late": 0.15, "once": True}, {**CHROMECAST, "late": 0.15, "once": True})
         self.assertEqual(got, [BRAVIA_FOUND, CHROMECAST_FOUND])
 
@@ -446,7 +446,7 @@ class TheLab(unittest.TestCase):
         self.assertGreater(got[0][0], 0.99)
 
     def test_an_answer_lost_to_a_full_buffer(self):
-        busy, first = {**BRAVIA, "ip": "192.0.2.20", "copies": 400}, {**BRAVIA, "late": 0.15, "once": True}
+        busy, first = {**BRAVIA, "ip": "192.0.2.20", "copies": "fill"}, {**BRAVIA, "late": 0.15, "once": True}
         got, _ = self.ask(first, busy, times=[0, 0.5])
         self.assertEqual([ip for _, ip in got].count("192.0.2.9"), 1)
         got, _ = self.ask(first, busy, times=[0, 0.5], read_from=0.6)

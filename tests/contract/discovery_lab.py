@@ -25,8 +25,8 @@ A device is a dict; only "ip" is needed:
               (multicast or unicast): whatever order they go out in, the first of each is lost
   once        it answers only the first request of each kind it hears (false)
   late        seconds it takes to answer a request
-  copies      how often it sends each answer (1): 400 more than fill a socket's buffer, so what
-              comes while nobody reads is lost, as on a busy network
+  copies      how often it sends each answer (1); "fill": more than fill a socket's buffer, however
+              big this system's are, so what comes while nobody reads is lost, as on a busy network
 
 As a careful device may, it answers only a search with its HOST, the quoted MAN and a whole-second
 MX (UPnP Device Architecture 1.1, 1.3.2), and only an mDNS question for PTR records of class IN.
@@ -47,6 +47,7 @@ version (part A3):
   - every name in discover.py's SKIP_IFACES, macOS's among them: the lab has only some;
   - the packets' TTL: 2 for SSDP, 1 for mDNS.
 """
+import contextlib
 import heapq
 import http.server
 import json
@@ -174,12 +175,30 @@ def asked_for(proto, data, hosts):
     return headers["st"]
 
 
+def fills_a_buffer():
+    """More datagrams than a socket here holds unread. How many that is depends on the kernel and
+    its net.core.rmem_default (GitHub's runners hold over 400, where 300 is usual): so it's tried."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind(("127.0.0.1", 0))
+        s.setblocking(False)
+        held = sent = 512
+        while held == sent:   # it kept every one: twice as many, until some are lost
+            held, sent = 0, sent * 2
+            for _ in range(sent):
+                s.sendto(b"x", s.getsockname())
+            with contextlib.suppress(BlockingIOError):
+                while s.recv(1):
+                    held += 1
+    return held + held // 4
+
+
 class Device:
     def __init__(self, spec, net):
         self.spec, self.ip, self.net = spec, spec["ip"], net
         self.port = spec.get("http_port", HTTP_PORT)
         self.heard = {"ssdp": [], "mdns": [], "http": [], "tcp": {}}
         self.first = {}
+        self.copies = fills_a_buffer() if spec.get("copies") == "fill" else spec.get("copies", 1)
         self.udp, self.listeners, self.http = {}, {}, None
         if spec.get("ssdp"):
             self.join("ssdp", SSDP)
@@ -250,7 +269,7 @@ class Device:
             answers = [(when, bytes.fromhex(a)) for a in ([mdns] if isinstance(mdns, str) else mdns) if what]
         else:
             answers = [(when + a.get("late", 0), self.reply(a)) for a in self.spec["ssdp"] if what in (a["st"], "ssdp:all")]
-        return [(at, out, answer, asker) for at, answer in answers for _ in range(self.spec.get("copies", 1))]
+        return [(at, out, answer, asker) for at, answer in answers for _ in range(self.copies)]
 
     def reply(self, a):
         where = a.get("location", "")
