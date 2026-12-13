@@ -142,6 +142,7 @@ class Workflow(unittest.TestCase):
             r = subprocess.run(["bash", "-e", "-c", script], cwd=repo, env=env, capture_output=True, check=False)
             return r.returncode, out.read_text() if out.exists() else ""
 
+    @unittest.skipUnless(shutil.which("git"), "needs git, which the Nix build hasn't")
     def test_plan_step(self):
         said = {p: (0, f"code={p[0]}\nmac={p[1]}\n") for p in (ALL, LINUX, CHECKS)}
         docs = lambda write, git: write("docs/new.md", "b\n")  # noqa: E731
@@ -152,6 +153,7 @@ class Workflow(unittest.TestCase):
         self.assertEqual(self.planned("push", base=""), said[LINUX])
         self.assertEqual(self.planned("schedule", base=""), said[ALL])
 
+    @unittest.skipUnless(shutil.which("git"), "needs git, which the Nix build hasn't")
     def test_plan_step_without_the_diff_says_nothing(self):
         code, out = self.planned("pull_request", lambda write, git: write("README.md", "b\n"), depth=False)
         self.assertNotEqual(code, 0)
