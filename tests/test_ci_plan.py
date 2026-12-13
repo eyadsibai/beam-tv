@@ -49,14 +49,29 @@ class Plan(unittest.TestCase):
         for change, base in (("M\t.local/bin/beam", "main"), ("M\tdocs/install.md", "main"), ("M\tREADME.md", "other")):
             with self.subTest(change):
                 self.assertEqual(self.plan("pull_request", change, base=base, draft="true"), DRAFT)
-                self.assertEqual(self.plan("pull_request", change, base=base, draft="false"), ALL)
+                self.assertEqual(self.plan("pull_request", change, base=base, draft="false"),
+                                 LINUX if base == "main" else ALL)
         self.assertEqual(self.plan("pull_request", draft="true"), DRAFT)
+        self.assertEqual(self.plan("pull_request", "M\tmacos/Package.swift", draft="true"), DRAFT)
         self.assertEqual(self.plan("pull_request", "M\tREADME.md", draft="true"), DRAFT_CHECKS)
         self.assertEqual(self.plan("pull_request", "M\tREADME.md", draft="false"), CHECKS)
 
-    def test_a_draft_state_it_doesnt_know_gets_everything(self):
+    def test_a_draft_state_it_doesnt_know_is_none(self):
         for draft in ("", "True", "null", "1", "draft"):
-            self.assertEqual(self.plan("pull_request", "M\t.local/bin/beam", draft=draft), ALL, draft)
+            self.assertEqual(self.plan("pull_request", "M\t.local/bin/beam", draft=draft), LINUX, draft)
+            self.assertEqual(self.plan("pull_request", "M\tmacos/Package.swift", draft=draft), ALL, draft)
+
+    def test_what_is_macos_own_gets_the_macs(self):
+        for change in ("M\tmacos/Sources/Beam/Shell.swift", "A\tmacos/README.md", "D\tmacos/test-shell.sh",
+                       "M\tpackaging/homebrew/beam.rb", "M\tcore/internal/shared/term/term_darwin.go",
+                       "A\tcore/internal/contract/cec/offlinux_darwin_test.go", "M\t.github/workflows/ci.yml",
+                       "M\tdocs/macOS.sh", "M\tapps/Panel.swift",
+                       ':100644 100644 1a2b 3c4d M\t"docs/caf\\303\\251.md"', "README.md", ""):  # not known
+            with self.subTest(change):
+                self.assertEqual(self.plan("pull_request", change), ALL)
+                self.assertEqual(self.plan("pull_request", "M\tREADME.md", change, "M\tcore/go.mod"), ALL)
+        # A document about it is still only a document
+        self.assertEqual(self.plan("pull_request", "M\tdocs/macos.md"), CHECKS)
 
     def test_only_a_pull_request_is_a_draft(self):
         self.assertEqual(self.plan("push", draft="true"), LINUX)
@@ -68,8 +83,8 @@ class Plan(unittest.TestCase):
         for base in ("go-beam-2e", "master", "main2", ""):
             self.assertEqual(self.plan("pull_request", "M\tdocs/go-redesign.md", base=base), ALL, base)
 
-    def test_anything_else_gets_everything(self):
-        for change in ("M\tcore/internal/cli/cli.go", "M\t.local/bin/beam", "M\t.github/workflows/ci.yml",
+    def test_anything_else_gets_linux(self):
+        for change in ("M\tcore/internal/cli/cli.go", "M\t.local/bin/beam", "M\t.github/ci-plan.sh",
                        "M\tflake.nix", "M\tinstall.sh", "M\trequirements-dev.txt", "M\tLICENSE",
                        "M\tdocs/install.md",          # CI runs its commands
                        "M\tskills/beam/SKILL.md",     # tests read it
@@ -78,11 +93,10 @@ class Plan(unittest.TestCase):
                        ":000000 120000 0000 3c4d A\tdocs/link.md",       # a symlink
                        ":000000 160000 0000 3c4d A\tdocs/module.md",     # a submodule
                        ":100644 100755 1a2b 3c4d M\tREADME.md",          # a program
-                       ":100755 100644 1a2b 3c4d M\tREADME.md",
-                       ':100644 100644 1a2b 3c4d M\t"docs/caf\\303\\251.md"', "README.md", ""):
+                       ":100755 100644 1a2b 3c4d M\tREADME.md"):
             with self.subTest(change):
-                self.assertEqual(self.plan("pull_request", change), ALL)
-                self.assertEqual(self.plan("pull_request", "M\tREADME.md", change, "M\tdocs/a.md"), ALL)
+                self.assertEqual(self.plan("pull_request", change), LINUX)
+                self.assertEqual(self.plan("pull_request", "M\tREADME.md", change, "M\tdocs/a.md"), LINUX)
 
     def test_no_changes_listed_gets_everything(self):
         self.assertEqual(self.plan("pull_request"), ALL)
@@ -182,10 +196,12 @@ class Workflow(unittest.TestCase):
         docs = lambda write, git: write("docs/new.md", "b\n")  # noqa: E731
         self.assertEqual(self.planned("pull_request", docs), said[CHECKS])
         self.assertEqual(self.planned("pull_request", docs, base="other"), said[ALL])
-        self.assertEqual(self.planned("pull_request", lambda write, git: write("code.sh", "b\n")), said[ALL])
-        self.assertEqual(self.planned("pull_request", lambda write, git: git("mv", "code.sh", "CODE.md")), said[ALL])
+        self.assertEqual(self.planned("pull_request", lambda write, git: write("code.sh", "b\n")), said[LINUX])
+        self.assertEqual(self.planned("pull_request", lambda write, git: git("mv", "code.sh", "CODE.md")), said[LINUX])
         code = lambda write, git: write("code.sh", "b\n")  # noqa: E731
-        self.assertEqual(self.planned("pull_request", code, draft="false"), said[ALL])
+        self.assertEqual(self.planned("pull_request", code, draft="false"), said[LINUX])
+        mac = lambda write, git: write("macos/app.swift", "b\n")  # noqa: E731
+        self.assertEqual(self.planned("pull_request", mac, draft="false"), said[ALL])
         self.assertEqual(self.planned("pull_request", code, draft="true"), said[DRAFT])
         self.assertEqual(self.planned("push", base=""), said[LINUX])
         self.assertEqual(self.planned("schedule", base=""), said[ALL])
