@@ -630,11 +630,12 @@ class TVCommands(BeamTestCase):
         # Said, for each thing the bash beam does itself, rather than a command not found
         self.home.core_path.unlink()
         self.addCleanup(harness.core_shim, self.home.core_path, self.home.core_log)
-        for args in (("vol",), ("tv", "key", "up"), ("wait-tv", "1")):
+        tv = rb"an LG, Samsung or HDMI-CEC TV's commands are"
+        for args, whose in ((("vol",), tv), (("tv", "key", "up"), tv), (("wait-tv", "1"), rb"beam wait-tv is")):
             with self.subTest(args=args):
                 p = self.beam(*args)
                 self.assertEqual((p.returncode, p.stdout), (1, b""))
-                self.assertRegex(p.stderr, rb"\Abeam: an LG, Samsung or HDMI-CEC TV's commands are in beam-core, which isn't installed")
+                self.assertRegex(p.stderr, rb"\Abeam: " + whose + rb" in beam-core, which isn't installed")
 
 
 class Remote(BeamTestCase):
