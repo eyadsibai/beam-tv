@@ -35,7 +35,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # with the tests added since; contract-go-macos: guesses)
 UNIT_LINUX = {
     "contract.test_beam_androidtv": 269, "contract.test_beam_cec": 96, "contract.test_beam_chromecast": 89,
-    "contract.test_beam_discover": 66, "contract.test_beam_logs": 3, "contract.test_beam_settings": 19,
+    "contract.test_cast_search": 24, "contract.test_beam_discover": 66, "contract.test_beam_logs": 3, "contract.test_beam_settings": 19,
     "contract.test_beam_lg": 88, "contract.test_beam_lg_apps": 89, "contract.test_beam_lg_pipe": 22,
     "contract.test_beam_lg_screen": 73, "contract.test_beam_lg_youtube": 83,
     "contract.test_beam_speakers": 93, "contract.test_cast_pipe": 100, "contract.test_config": 12,
