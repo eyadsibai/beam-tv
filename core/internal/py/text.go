@@ -5,6 +5,8 @@
 package py
 
 import (
+	"iter"
+	"slices"
 	"fmt"
 	"strings"
 	"unicode"
@@ -42,26 +44,31 @@ func isLineBreak(r rune) bool {
 }
 
 // SplitLines is str.splitlines(): no empty last line for a trailing break.
-func SplitLines(s string) []string {
-	var out []string
-	start := 0
-	for i := 0; i < len(s); {
-		r, size := utf8.DecodeRuneInString(s[i:])
-		if !isLineBreak(r) {
+func SplitLines(s string) []string { return slices.Collect(Lines(s)) }
+
+// Lines is SplitLines one at a time, for a text that may be nothing but line breaks.
+func Lines(s string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		start := 0
+		for i := 0; i < len(s); {
+			r, size := utf8.DecodeRuneInString(s[i:])
+			if !isLineBreak(r) {
+				i += size
+				continue
+			}
+			if !yield(s[start:i]) {
+				return
+			}
 			i += size
-			continue
+			if r == '\r' && i < len(s) && s[i] == '\n' {
+				i++
+			}
+			start = i
 		}
-		out = append(out, s[start:i])
-		i += size
-		if r == '\r' && i < len(s) && s[i] == '\n' {
-			i++
+		if start < len(s) {
+			yield(s[start:])
 		}
-		start = i
 	}
-	if start < len(s) {
-		out = append(out, s[start:])
-	}
-	return out
 }
 
 // Lower is str.lower(): Unicode's full lowercase mapping, where it differs from Go's
