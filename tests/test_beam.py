@@ -2978,6 +2978,7 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
     def test_a_scene_that_cant_reach_its_speaker_does_nothing(self):
         tvs = 'BEAM_TV=den\nBEAM_TV_den="lg 127.250.250.250{}"\nBEAM_SPEAKER_bar="sonos 127.0.0.1"\n'
         linked, alone = tvs.format(" speaker=bar"), tvs.format("")
+        other = linked + 'BEAM_TV_other="lg 127.250.250.250"\n'
         too_old = self.too_old(self.SPEAKER, 4, self.SPEAKER_API)
         missing = (f"beam: a speaker's commands are in beam-core, which isn't installed beside {self.script}; install Go "
                    "and run ./install.sh in the checkout, or install Beam's package\n")
@@ -3001,7 +3002,8 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
                     self.assertEqual(self.ran(), [])
             # These don't need it, as far as can be told: the lines run until one fails
             for conf, line, runs in ((alone, "vol 20", "tv vol 20"), (linked, "# vol 20", None),
-                                     (linked, "tv vol 20", "tv vol 20"), (linked, "key up", "tv key up")):
+                                     (linked, "tv vol 20", "tv vol 20"), (linked, "key up", "tv key up"),
+                                     (other, "-t other vol 20", "beam -t other vol 20"), (other, "--tv=other mute", "beam --tv=other mute")):
                 with self.subTest(there=there, line=line, conf=conf):
                     self.conf(conf)
                     p = self.scene(f"app netflix\n{line}\n")

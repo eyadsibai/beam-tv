@@ -1403,7 +1403,7 @@ scene_needs_speaker() {
   local line picked
   local -a w
   while IFS= read -r line || [[ -n $line ]]; do
-    read -ra w <<<"${line%%[[:space:]]#*}"
+    read -ra w <<<"$line"
     picked="$SONOS"
     while ((${#w[@]})); do
       case "${w[0]}" in
