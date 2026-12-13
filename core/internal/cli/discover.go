@@ -18,7 +18,7 @@ import (
 // Discover is beam-core discover, which the bash beam runs for beam setup and for a config that
 // only a shell reads: what's on the network as JSON, without the names it's set up under.
 func Discover([]string) int {
-	printDevices(os.Stdout, search(os.Stderr), nil)
+	printDevices(os.Stdout, search(context.Background(), os.Stderr), nil)
 	return 0
 }
 
@@ -26,21 +26,8 @@ func Discover([]string) int {
 // up under. s is the config.
 func (b *beam) discover(asJSON bool, s *config.Dict) error {
 	fmt.Fprintln(b.stderr, "searching the network...")
-	devices := search(b.stderr)
-	tvNames, tvs := config.TVs(s)
-	spkNames, spks := config.Speakers(s)
-	setUpAs := func(d discover.Device) string {
-		names, set := tvNames, tvs
-		if d.Kind == "sonos" || d.Kind == "heos" || d.Kind == "musiccast" {
-			names, set = spkNames, spks
-		}
-		for _, n := range names {
-			if set[n].Value("host") == d.IP {
-				return cmp.Or(set[n].Value("name"), n)
-			}
-		}
-		return ""
-	}
+	devices := search(context.Background(), b.stderr)
+	setUpAs := namesOf(s)
 	switch {
 	case asJSON:
 		printDevices(b.stdout, devices, setUpAs)
@@ -59,8 +46,31 @@ func (b *beam) discover(asJSON bool, s *config.Dict) error {
 	return nil
 }
 
+// isSpeaker says whether a device found is a speaker, not a TV.
+func isSpeaker(d discover.Device) bool {
+	return d.Kind == "sonos" || d.Kind == "heos" || d.Kind == "musiccast"
+}
+
+// namesOf gives the name a device is set up under in s, "" for a new one.
+func namesOf(s *config.Dict) func(discover.Device) string {
+	tvNames, tvs := config.TVs(s)
+	spkNames, spks := config.Speakers(s)
+	return func(d discover.Device) string {
+		names, set := tvNames, tvs
+		if isSpeaker(d) {
+			names, set = spkNames, spks
+		}
+		for _, n := range names {
+			if set[n].Value("host") == d.IP {
+				return cmp.Or(set[n].Value("name"), n)
+			}
+		}
+		return ""
+	}
+}
+
 // search looks for devices, and says on stderr why it couldn't.
-func search(stderr io.Writer) []discover.Device {
+func search(ctx context.Context, stderr io.Writer) []discover.Device {
 	if discover.Off() {
 		fmt.Fprintln(stderr, "discover: not searching the network (BEAM_NO_DISCOVERY is set)")
 		return nil
@@ -69,7 +79,7 @@ func search(stderr io.Writer) []discover.Device {
 	var devices []discover.Device
 	taken := false
 	if err == nil {
-		devices, taken, err = discover.Find(context.Background(), nets)
+		devices, taken, err = discover.Find(ctx, nets)
 	}
 	if taken {
 		beamlog.LogSafe("beam-core", "DEBUG", fmt.Sprintf("discover: another program has UDP port %d, so the search went out from any free one", discover.CastingPort()), "")
