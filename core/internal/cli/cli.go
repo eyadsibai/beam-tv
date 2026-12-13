@@ -28,6 +28,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -605,11 +606,22 @@ func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.
 	return c.stoppably(ctx, func(ctx context.Context) int { return c.do(ctx, o, rest, tv) })
 }
 
-// stoppably runs do until it ends, or a signal ends it and then beam.
+// stoppably runs do until it ends, or a signal ends it and then beam. Whoever read beam's
+// stdout or stderr having gone counts as a SIGPIPE.
+//
+// A SIGPIPE itself says nothing: caught, it comes for a write to any pipe, a cec-client that
+// has ended included. So it's only kept from killing beam, and the failed write to stdout or
+// stderr (readerGone) is what counts.
 func (b *beam) stoppably(ctx context.Context, do func(context.Context) int) int {
-	// SIGPIPE: whoever read stdout went away, and the write fails rather than killing beam
-	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGPIPE)
+	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer catching.stop()
+	pipes := make(chan os.Signal, 1) // never read
+	signal.Notify(pipes, syscall.SIGPIPE)
+	defer signal.Stop(pipes)
+	gone := func() { catching.cancel(gotSignal{syscall.SIGPIPE}) }
+	stdout, stderr := b.stdout, b.stderr
+	b.stdout, b.stderr = readerGone{stdout, gone}, readerGone{stderr, gone}
+	defer func() { b.stdout, b.stderr = stdout, stderr }()
 	code := do(ctx)
 	catching.last()
 	if ctx.Err() != nil {

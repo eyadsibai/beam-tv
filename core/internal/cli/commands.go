@@ -415,6 +415,20 @@ func (c *command) remote(ctx context.Context) int {
 	return c.ended(ctx, "remote", err)
 }
 
+// readerGone is beam's stdout or stderr, calling gone when a write finds nobody reading it.
+type readerGone struct {
+	io.Writer
+	gone func()
+}
+
+func (w readerGone) Write(p []byte) (int, error) {
+	n, err := w.Writer.Write(p)
+	if errors.Is(err, syscall.EPIPE) {
+		w.gone()
+	}
+	return n, err
+}
+
 // untilSignal is ctx, done at the first of these signals, its cause that signal (stopped).
 // That signal is the last one caught: the next goes to its default handler, so a second
 // Ctrl-C ends beam outright should the first not have. Once the command has ended, and before
