@@ -3,6 +3,7 @@ package samsung
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -184,5 +185,47 @@ func TestRemoteTerminalGone(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("a terminal that went away didn't end it")
+	}
+}
+
+// A read that says EIO with the terminal still there (an orphaned process group's, or the
+// moment before a closed window is gone) ends the remote as q does: nothing said, the
+// terminal put back and a line ended, and the TV's connection closed with the session.
+func TestRemoteReadGivesEIO(t *testing.T) {
+	fresh(t, living)
+	tv := newFakeTV(t)
+	_, tty := openPty(t)
+	before, _ := term.Get(tty.Fd())
+	old := interruptible
+	t.Cleanup(func() { interruptible = old })
+	interruptible = func(io.Reader) (io.Reader, func()) {
+		if st, _ := term.Get(tty.Fd()); st.Lflag&syscall.ICANON != 0 {
+			t.Error("not raw when it reads")
+		}
+		return io.MultiReader(strings.NewReader("h"), failingReader{syscall.EIO}), func() {}
+	}
+	s := connect(t, tv.driver())
+	var out lockedBuilder
+	if err := s.Remote(context.Background(), tty, &out); err != nil {
+		t.Errorf("got %v, want the end", err)
+	}
+	waitKeys(t, tv, 1) // so there was a connection to close
+	if out.String() != remoteHelp+"\n\n" {
+		t.Errorf("said %q", out.String())
+	}
+	if after, _ := term.Get(tty.Fd()); *after != *before {
+		t.Error("the terminal wasn't put back")
+	}
+	s.Close()
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		tv.mu.Lock()
+		opens, closes := tv.opens, tv.closes
+		tv.mu.Unlock()
+		if opens == 1 && closes == 1 {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("%d connections, %d closed", opens, closes)
+		}
 	}
 }

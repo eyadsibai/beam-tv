@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"syscall"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
@@ -24,6 +25,9 @@ var remoteKeys = map[string]string{"\x1b[A": "KEY_UP", "\x1b[B": "KEY_DOWN", "\x
 
 // quits are what ends the remote: q, Ctrl-C and Ctrl-D (raw mode reads them as bytes).
 var quits = map[string]bool{"q": true, "\x03": true, "\x04": true}
+
+// interruptible is term.Interruptible (a test gives the remote a terminal whose reads fail).
+var interruptible = term.Interruptible
 
 // Remote is beam remote (device.Remoter): its help, then the terminal in raw mode, each
 // read a key (keysFrom). The
@@ -45,7 +49,7 @@ func (s *session) Remote(ctx context.Context, tty *os.File, out io.Writer) error
 		term.Set(fd, old)
 		fmt.Fprintln(out)
 	}()
-	in, release := term.Interruptible(tty)
+	in, release := interruptible(tty)
 	defer release()
 	stop := context.AfterFunc(ctx, release)
 	defer stop()
@@ -53,9 +57,12 @@ func (s *session) Remote(ctx context.Context, tty *os.File, out io.Writer) error
 }
 
 // keysFrom sends a key for each read from in, as remoteKeys says, until a quit (nil), the
-// end of input (nil: a closed terminal reads as that, where samsungtv read on and on), any
-// other read that fails (EIO and the like: "can't read the terminal"), the end of ctx, or
-// a key the TV didn't take.
+// end of input (nil), any other read that fails ("can't read the terminal"), the end of
+// ctx, or a key the TV didn't take. EIO is the end of input too, as for LG's and HDMI-CEC's
+// remotes: Linux says it for a terminal that went away (its window closed), before or
+// instead of nothing to read (samsungtv read on and on there). A background process whose
+// group is orphaned gets it as well when it reads a terminal: it has no keys coming
+// either, so it ends as quietly.
 func (s *session) keysFrom(ctx context.Context, in io.Reader) error {
 	buf := make([]byte, 8)
 	for {
@@ -64,7 +71,7 @@ func (s *session) keysFrom(ctx context.Context, in io.Reader) error {
 			return ctx.Err()
 		}
 		if err != nil {
-			if errors.Is(err, io.EOF) {
+			if errors.Is(err, io.EOF) || errors.Is(err, syscall.EIO) {
 				return nil
 			}
 			return device.Errorf(device.ErrCantDo, "can't read the terminal: "+osText(err))
