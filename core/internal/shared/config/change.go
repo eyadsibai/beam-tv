@@ -130,10 +130,8 @@ func (f *changed) set(key, value string) {
 
 // unset drops every assignment of key, as tvcommon._write_setting does for None.
 func (f *changed) unset(key string) {
-	if f.find(assigns("", key)) >= 0 {
-		f.keep(key, -1)
-		f.want[key] = nil
-	}
+	f.keep(key, -1)
+	f.want[key] = nil
 }
 
 // keep drops the lines that set key, but for the one at.

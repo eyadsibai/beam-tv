@@ -65,6 +65,7 @@ func TestAChangeBesideShellCode(t *testing.T) {
 		{"the only one in a branch", runs + "if true; then\nA=1\nelse\nB=1\nfi\n", "", "", "line 3 can't go from the shell code around it"},
 		{"one of two in a branch", "if true; then\nA=1\nB=1\nfi\n", "", "if true; then\nB=1\nfi\n", ""},
 		{"said already, where it isn't run", "A=1\nif false; then\nA=2\nfi\n", "2", "", "line 3 can't go from the shell code around it"},
+		{"said already, but only there", "if false; then\nA=2\nfi\n", "2", "", "line 2 would still decide A"},
 		{"said already, and it is", "A=2\ntrue\n", "2", "A=2\ntrue\n", ""},
 		{"another hangs on it", "A=1\n[ $A = 1 ] && BEAM_X=1 || BEAM_X=2\n", "2", "", "line 1 also decides BEAM_X"},
 		{"another is gone without it", "A=1\nif [ $A = 1 ]; then BEAM_X=1; fi\n", "2", "", "line 1 also decides BEAM_X"},
@@ -141,16 +142,33 @@ func TestAChangeOverWhatWasLearned(t *testing.T) {
 	}
 }
 
+// TestRemovingWhatWasLearned: only the value it must have.
+func TestRemovingWhatWasLearned(t *testing.T) {
+	shellBox(t)
+	for only, left := range map[string]string{"": "\n", "other": "A=1\n", "1": "\n"} {
+		write(t, LearnedFile(), "A=1\n")
+		if err := changeSettings(func(c *change) error { return c.remove("A", only) }); err != nil || read(t, LearnedFile()) != left {
+			t.Errorf("%q: %v, left %q", only, err, read(t, LearnedFile()))
+		}
+	}
+}
+
 // TestTheConfigIsRunOnceMore: a change after ReadAsBash runs the config once more, and a
 // refused one isn't tried again in the same run.
 func TestTheConfigIsRunOnceMore(t *testing.T) {
 	ran := shellBox(t)
 	const tv = "BEAM_TV_a='lg 192.0.2.1'\n"
-	write(t, ConfigFile(), runs+"H=$(echo 192.0.2.9)\necho hello\n"+tv)
+	write(t, ConfigFile(), runs+"H=$(echo 192.0.2.9)\necho hello\nunset BEAM_GONE\nTOLD=$(printenv H)\n"+tv)
 	t.Setenv("BEAM_GONE", "1")
 	var out, errs bytes.Buffer
 	if !ReadAsBash(&out, &errs) || out.String() != "hello\n" || errs.Len() != 0 || os.Getenv("H") != "192.0.2.9" {
 		t.Fatalf("out %q, errs %q, H=%q", &out, &errs, os.Getenv("H"))
+	}
+	if _, there := os.LookupEnv("BEAM_GONE"); there || os.Getenv("TOLD") != "192.0.2.9" {
+		t.Errorf("BEAM_GONE is there: %v; a command was told %q", there, os.Getenv("TOLD"))
+	}
+	if v, there := os.LookupEnv("LEARNED"); there { // bash's own, or the bash beam's
+		t.Errorf("LEARNED=%q", v)
 	}
 	if _, err := UseTV("a"); err != nil {
 		t.Fatal(err)
@@ -158,7 +176,18 @@ func TestTheConfigIsRunOnceMore(t *testing.T) {
 	if got := read(t, ran); got != "RR" {
 		t.Errorf("ran %q", got)
 	}
+	// What bash is known to have, and what isn't in the file, need no run
+	if ReadAsBash(&out, &errs); read(t, ran) != "RRR" {
+		t.Errorf("ran %q", read(t, ran))
+	}
+	if err := changeSettings(func(c *change) error {
+		return errors.Join(c.save("BEAM_TV", "a"), c.remove("BEAM_NONE", ""))
+	}); err != nil || read(t, ran) != "RRR" {
+		t.Errorf("%v, ran %q", err, read(t, ran))
+	}
 	os.Unsetenv("H")
+	os.Unsetenv("TOLD")
+	asIs.was = nil
 
 	odd := runs + "if false; then\n" + tv + "fi\n"
 	write(t, ConfigFile(), odd)
