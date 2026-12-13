@@ -17,6 +17,7 @@ const (
 
 // The keys this package itself needs by name.
 const (
+	KeyDpadCenter KeyCode = 23
 	KeyPower      KeyCode = 26
 	KeyVolumeUp   KeyCode = 24
 	KeyVolumeDown KeyCode = 25

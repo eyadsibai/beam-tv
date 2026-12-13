@@ -99,6 +99,31 @@ func parseTV(args []string) (op, []string) {
 	return opTVUnknown, args
 }
 
+// parseAndroidTV is the command for beam tv <words> on an Android TV (at least one word),
+// but for on and off, which parse has: androidtv's commands.
+func parseAndroidTV(words []string) (op, []string) {
+	rest := words[1:]
+	switch words[0] {
+	case "-h", "--help", "help":
+		return opToolHelp, nil
+	case "status": // its own exit code: 1 when the TV isn't on
+		return opToolStatus, rest
+	case "next", "prev":
+		return opMedia, words
+	case "launch":
+		return opApp, rest
+	case "adb", "moonlight":
+		return opToolCommand, words
+	case "playing":
+		return opTVPlaying, rest
+	case "seek":
+		return opTVSeek, rest
+	case "devmode": // an LG TV's alone (verbs refuses it)
+		return opNone, nil
+	}
+	return parseTV(words)
+}
+
 // parseSamsung is the command for beam tv <args> on a Samsung TV (args past "tv", never
 // none of them), but for on and off, which parse has: samsungtv's commands, and beam's own
 // that Samsung can't do, which say so as beam does. Find is the bash beam's (opNone): it
@@ -218,6 +243,20 @@ func (c *command) tvStatusOnly(ctx context.Context) int {
 // list them (device.FallbackApps) gives the apps Beam knows IDs for instead, and as JSON
 // says which it was, {"listed", "apps"}, as samsungtv apps.
 func (c *command) tvApps(ctx context.Context, args []string) int {
+	if l, ok := c.drv.(device.AppLister); ok {
+		for _, a := range args {
+			if a != "--json" {
+				return c.usage(c.voice().usage("apps"))
+			}
+		}
+		return c.driverApps(ctx, l, len(args) > 0, func(apps []device.App) {
+			list := []any{}
+			for _, a := range apps {
+				list = append(list, py.NewObject().Set("id", a.ID).Set("name", a.Name))
+			}
+			fmt.Fprintln(c.stdout, py.Dumps(list, false))
+		})
+	}
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
 		return code
@@ -247,11 +286,39 @@ func (c *command) tvApps(ctx context.Context, args []string) int {
 	return 0
 }
 
+// driverApps is the TV's apps as its driver lists them without a session (device.AppLister):
+// by name, or with asJSON given to print. The apps Beam knows, when the TV can't say what's
+// installed, come as they are, with the driver's note on stderr.
+func (c *command) driverApps(ctx context.Context, l device.AppLister, asJSON bool, print func([]device.App)) int {
+	apps, note, err := l.ListApps(ctx, asJSON)
+	switch {
+	case err != nil:
+		return c.say(err)
+	case asJSON:
+		print(apps)
+	case note != "":
+		for _, a := range apps {
+			fmt.Fprintf(c.stdout, "%s %s\n", ljust(a.Name, 14), a.ID)
+		}
+		fmt.Fprintln(c.stderr, note)
+	default:
+		slices.SortStableFunc(apps, func(a, b device.App) int { return strings.Compare(py.Lower(a.Name), py.Lower(b.Name)) })
+		for _, a := range apps {
+			fmt.Fprintf(c.stdout, "%s %s\n", ljust(a.Name, 24), a.ID)
+		}
+	}
+	return 0
+}
+
 const tvYtsearchUsage = "usage: beam tv ytsearch [--on-tv] <query> | --stdin"
 
 // tvYtsearch is beam tv ytsearch [--on-tv] <query> | --stdin: a YouTube search listed
 // here, one JSON line per video, or with --on-tv on the TV's own screen.
 func (c *command) tvYtsearch(ctx context.Context, args []string) int {
+	usage := tvYtsearchUsage
+	if _, ok := c.voice().usages["ytsearch"]; ok {
+		usage = c.voice().usage("ytsearch")
+	}
 	onTV := slices.Contains(args, "--on-tv")
 	var words []string
 	for _, a := range args {
@@ -263,7 +330,7 @@ func (c *command) tvYtsearch(ctx context.Context, args []string) int {
 	switch {
 	case slices.Contains(words, "--stdin"):
 		if len(words) != 1 {
-			return c.usage(tvYtsearchUsage)
+			return c.usage(usage)
 		}
 		q, err := py.StdinLine(os.Stdin, false)
 		if err != nil {
@@ -271,7 +338,7 @@ func (c *command) tvYtsearch(ctx context.Context, args []string) int {
 		}
 		query = q
 	case len(words) == 0:
-		return c.usage(tvYtsearchUsage)
+		return c.usage(usage)
 	default:
 		query = strings.Join(words, " ")
 	}
@@ -341,11 +408,89 @@ func (c *command) host(ctx context.Context) int {
 	return 0
 }
 
+// playing is beam tv playing [--json]: what plays in the app on the TV, when it says: exit 1
+// for nothing.
+func (c *command) playing(ctx context.Context, args []string) int {
+	k, ok := c.drv.(device.Seeker)
+	if !ok {
+		return c.cantDo("say what's playing")
+	}
+	p, err := k.Playing(ctx)
+	if err != nil {
+		return c.say(err)
+	}
+	if slices.Contains(args, "--json") {
+		fmt.Fprintln(c.stdout, py.Dumps(device.PlayingJSON(p), false))
+		return 0
+	}
+	if p == nil {
+		fmt.Fprintln(c.stdout, "nothing is playing (or the app doesn't say)")
+		return 1
+	}
+	fmt.Fprintf(c.stdout, "app:      %s (%s)\ntitle:    %s\n", p.App, p.Package, or(p.Title, "?"))
+	if p.Channel != "" {
+		fmt.Fprintln(c.stdout, "channel: ", p.Channel)
+	}
+	fmt.Fprintf(c.stdout, "state:    %s\nposition: %s\n", p.State, device.Clock(p.Position))
+	return 0
+}
+
+// seek is beam tv seek <secs|M:SS|H:MM:SS|+N|-N>: there in what plays, as near as the app
+// gets, saying where it got to.
+func (c *command) seek(ctx context.Context, args []string) int {
+	k, ok := c.drv.(device.Seeker)
+	if !ok {
+		return c.cantDo("seek")
+	}
+	if len(args) != 1 {
+		return c.usage(c.voice().usage("seek"))
+	}
+	to, relative, ok := parseClock(args[0])
+	if !ok {
+		return c.usage("not a time: " + py.Repr(py.Strip(args[0])) + " (seconds, M:SS or H:MM:SS)")
+	}
+	landed, err := k.Seek(ctx, to, relative)
+	if landed >= 0 {
+		fmt.Fprintln(c.stdout, device.Clock(landed))
+	}
+	if err != nil {
+		return c.say(err)
+	}
+	return 0
+}
+
+// parseClock is a time: 90, 1:30 or 1:02:03, or +N and -N seconds, relative.
+func parseClock(s string) (d time.Duration, relative, ok bool) {
+	s = py.Strip(s)
+	sign := 1
+	if rest, plus := strings.CutPrefix(s, "+"); plus {
+		s, relative = rest, true
+	} else if rest, minus := strings.CutPrefix(s, "-"); minus {
+		s, relative, sign = rest, true, -1
+	}
+	parts := strings.Split(s, ":")
+	if len(parts) > 3 || relative && len(parts) > 1 {
+		return 0, false, false
+	}
+	secs := 0
+	for i, p := range parts {
+		if !py.IsDigits(p) || i > 0 && len([]rune(p)) > 2 {
+			return 0, false, false
+		}
+		n := 0
+		for _, r := range p {
+			n = min(n*10+max(0, py.DigitValue(r)), 1e8) // (years: no film is that long)
+		}
+		secs = secs*60 + n
+	}
+	return time.Duration(sign*secs) * time.Second, relative, true
+}
+
 // tvCast is beam tv cast <file|dir|url>...: Beam's player (cast play), which this
 // process becomes.
 func (c *command) tvCast(args []string) int {
 	if len(args) == 0 {
-		return c.usage("usage: beam tv cast <file|dir|url>...   (see: cast --help)")
+		return c.usage("usage: " + c.voice().named() + " cast <file|dir|url>...   (see: cast --help)")
 	}
 	path, err := exec.LookPath("cast")
 	if err == nil {

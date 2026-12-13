@@ -39,6 +39,9 @@ func (c *command) voice() voice { return voiceOf(c.kind) }
 // "<tool>: <cmd> failed: <why>" when asFailed and the voice words failures so, else
 // "<tool>: <why>".
 func (c *command) report(w io.Writer, cmd string, err error, asFailed bool) int {
+	if errors.Is(err, device.ErrSaid) {
+		return 1
+	}
 	if errors.Is(err, context.Canceled) { // stopped by a signal (untilSignal): nothing to say
 		return 130
 	}
@@ -108,6 +111,14 @@ func statusLines(st device.Status, v voice) string {
 	}
 	if st.Answered.Volume {
 		fmt.Fprintln(&b, v.volumeLine(st.Volume))
+	}
+	if p := st.Playing; p != nil {
+		fmt.Fprintln(&b, "title:  ", or(p.Title, p.App))
+		if p.Channel != "" {
+			fmt.Fprintln(&b, "channel:", p.Channel)
+		}
+		fmt.Fprintln(&b, "state:  ", p.State)
+		fmt.Fprintln(&b, "position:", device.Clock(p.Position))
 	}
 	return b.String()
 }
@@ -399,6 +410,14 @@ func (c *command) pipe(ctx context.Context) int {
 // remote is beam remote, the remote in this terminal. Ctrl-C there is a key (quit);
 // a SIGINT, SIGTERM or SIGHUP from elsewhere puts the terminal back, and beam ends by it.
 func (c *command) remote(ctx context.Context) int {
+	if r, ok := c.drv.(device.Remoter); ok { // it connects itself
+		if w, ok := c.drv.(device.Prompter); ok {
+			w.PromptTo(c.stderr)
+		}
+		ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM)
+		defer catching.stop()
+		return c.ended(ctx, "remote", r.Remote(ctx, os.Stdin, c.stdout))
+	}
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
 		return code

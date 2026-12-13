@@ -7,6 +7,7 @@ the queue moving on) and RenderingControl (volume, mute). Opt-in: see livingroom
 """
 import os
 import signal
+import socket
 import subprocess
 import sys
 import unittest
@@ -83,6 +84,29 @@ class DLNARendererTest(unittest.TestCase):
             fcntl.flock(f, fcntl.LOCK_UN)
 
     # ----- discovery and setup -----
+
+    def test_it_answers_a_search_from_its_own_address(self):
+        # As a TV on a network does: Beam takes an answer as being from who sent it. (The
+        # renderer now and then leaves a request unanswered, so it's asked a few times.)
+        request = (b'M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\nMX: 1\r\n'
+                   b"ST: urn:schemas-upnp-org:device:MediaRenderer:1\r\n\r\n")
+        for to in (lr.DLNA, "239.255.255.250"):
+            with self.subTest(to=to), socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.bind((lr.COMPUTER, 0))
+                s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(lr.COMPUTER))
+                s.settimeout(1)
+                senders = set()
+                for _ in range(5):
+                    s.sendto(request, (to, 1900))
+                    try:
+                        while True:
+                            data, (sender, _) = s.recvfrom(4096)
+                            if f"http://{lr.DLNA}:".encode() in data:
+                                senders.add(sender)
+                    except TimeoutError:
+                        if senders:
+                            break
+                self.assertEqual(senders, {lr.DLNA})
 
     def test_discover_finds_the_renderer(self):
         import json

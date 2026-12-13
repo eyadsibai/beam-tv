@@ -47,11 +47,9 @@ func (d atvDriver) Connect(context.Context, device.PairMode) (device.Session, er
 	*d.s.did = append(*d.s.did, "connect")
 	return d.s, nil
 }
-func (d atvDriver) FindApp(words []string) (device.App, error) {
-	if words[0] == "none" {
-		return device.App{}, device.Errorf(device.ErrCantDo, "no app called 'none'")
-	}
-	return device.App{ID: "com." + strings.Join(words, "."), Name: "Nice"}, nil
+func (d atvDriver) OpenApp(_ context.Context, words []string) error {
+	*d.s.did = append(*d.s.did, "app "+strings.Join(words, " "))
+	return d.s.err
 }
 func (d atvDriver) PairWithCode(ctx context.Context, address string, in io.Reader, out io.Writer) (string, error) {
 	return d.pair(ctx, address, in, out)
@@ -62,8 +60,8 @@ func androidtvOn(d atvDriver) (*command, *bytes.Buffer, *bytes.Buffer) {
 	return &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "androidtv", drv: d}, &out, &errOut
 }
 
-// key, app and open check what they were given before the TV is reached, and app finds the
-// app first; nothing is printed once it opens.
+// key, app and open check what they were given before the TV is reached; nothing is printed
+// once an app opens.
 func TestAndroidTVChecksFirst(t *testing.T) {
 	ctx := context.Background()
 	for name, c := range map[string]struct {
@@ -76,11 +74,10 @@ func TestAndroidTVChecksFirst(t *testing.T) {
 		"key alone":     {run: func(c *command) int { return c.key(ctx, nil) }, code: 1, err: "androidtv: usage: androidtv key UP|DOWN|ENTER|BACK|HOME|... (several allowed)\n"},
 		"app alone":     {run: func(c *command) int { return c.app(ctx, nil) }, code: 1, err: "androidtv: usage: androidtv app <name|package|url>   (see: androidtv apps)\n"},
 		"open alone":    {run: func(c *command) int { return c.open(ctx, nil) }, code: 1, err: "androidtv: usage: androidtv open <url> | --stdin\n"},
-		"no such app":   {run: func(c *command) int { return c.app(ctx, []string{"none"}) }, code: 1, err: "androidtv: no app called 'none'\n"},
 		"bad params":    {run: func(c *command) int { return c.app(ctx, []string{"x", "--params", "1"}) }, code: 1, err: "androidtv: --params needs a JSON object, e.g. --params '{\"key\": 1}'\n"},
 		"params":        {run: func(c *command) int { return c.app(ctx, []string{"none", "--params", `{"a": 1}`}) }, code: 2, err: "beam: the den (androidtv) can't open an app with --params\n"},
-		"app":           {run: func(c *command) int { return c.app(ctx, []string{"a", "b"}) }, did: "connect,launch com.a.b"},
-		"a refused app": {run: func(c *command) int { return c.app(ctx, []string{"a"}) }, fail: device.Errorf(device.ErrCantDo, "no"), code: 1, err: "androidtv: no\n", did: "connect,launch com.a"},
+		"app":           {run: func(c *command) int { return c.app(ctx, []string{"a", "b"}) }, did: "app a b"},
+		"a refused app": {run: func(c *command) int { return c.app(ctx, []string{"a"}) }, fail: device.Errorf(device.ErrCantDo, "no"), code: 1, err: "androidtv: no\n", did: "app a"},
 		"open":          {run: func(c *command) int { return c.open(ctx, []string{"https://x"}) }, did: "connect,open https://x"},
 	} {
 		var did []string
@@ -88,13 +85,6 @@ func TestAndroidTVChecksFirst(t *testing.T) {
 		if code := c.run(c2); code != c.code || out.Len() != 0 || errOut.String() != c.err || strings.Join(did, ",") != c.did {
 			t.Errorf("%s: exit %d, out %q, err %q, did %v", name, code, out.String(), errOut.String(), did)
 		}
-	}
-	// a kind that isn't quiet says what it opened
-	var did []string
-	c, out, _ := androidtvOn(atvDriver{s: atvTV{did: &did}})
-	c.kind = "samsung"
-	if code := c.app(ctx, []string{"a"}); code != 0 || out.String() != "launched Nice\n" {
-		t.Errorf("a loud kind: %d %q", code, out.String())
 	}
 }
 
@@ -161,17 +151,45 @@ func TestPairWithCode(t *testing.T) {
 	}
 }
 
-// Go does the remote's own commands; what needs network debugging is the bash beam's.
+// Go does everything but youtube search and devmode, and what Android TV can't do is said by
+// name; beam tv <command> is Go's too.
 func TestAndroidTVOpsInGo(t *testing.T) {
-	want := map[op]bool{opStatus: true, opStatusJSON: true, opOn: true, opOff: true, opVol: true, opMute: true, opUnmute: true,
-		opKey: true, opInput: true, opApp: true, opOpen: true, opYoutube: true, opMedia: true, opPair: true}
 	for o := opStatus; o <= opYoutubeSearch; o++ {
-		if inGo("androidtv", o) != want[o] {
-			t.Errorf("op %d in Go: %v, want %v", o, !want[o], want[o])
+		want := o != opDevmode && o != opYoutubeSearch && o != opNotify && o != opGridType
+		if inGo("androidtv", o) != want {
+			t.Errorf("op %d in Go: %v, want %v", o, !want, want)
 		}
 	}
-	if _, ok := toolKinds["androidtv"]; ok {
-		t.Error("beam tv <command> on an Android TV is the bash beam's")
+	if !toolKinds["androidtv"] {
+		t.Error("beam tv <command> on an Android TV isn't Go's")
+	}
+	v := voiceOf("androidtv")
+	for _, verb := range v.verbs { // every command androidtv had is one Go does
+		words := []string{verb}
+		if verb == "on" || verb == "off" { // beam's own (parse)
+			continue
+		}
+		if verb == "" {
+			words = nil
+		}
+		o, _ := parseTool("androidtv", words)
+		if o == opNone || o == opTVUnknown || !inGo("androidtv", o) {
+			t.Errorf("beam tv %s: op %d isn't Go's", verb, o)
+		}
+		if _, _, no := v.refuses(verb); no {
+			t.Errorf("beam tv %s is refused", verb)
+		}
+	}
+	for verb, want := range map[string]string{"notify": "show a message", "screen": "turn its screen off or on",
+		"gridtype": "type on an app's letter grid"} {
+		if what, _, _ := v.refuses(verb); what != want {
+			t.Errorf("%s: can't %q", verb, what)
+		}
+	}
+	for _, verb := range []string{"devmode", "find", "nonsense"} {
+		if _, msg, _ := v.refuses(verb); msg != "unknown command '"+verb+"'; see: androidtv --help" {
+			t.Errorf("%s: %q", verb, msg)
+		}
 	}
 }
 

@@ -55,6 +55,7 @@ import argparse
 import http.server
 import json
 import os
+import shutil
 import socket
 import ssl
 import struct
@@ -710,6 +711,7 @@ def main(argv=None):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(cert, key)
+    shutil.rmtree(os.path.dirname(cert), ignore_errors=True)   # (a signal ends this with no cleanup)
     cast = CastServer(dev, a.host, context)
 
     class Server(http.server.ThreadingHTTPServer):
