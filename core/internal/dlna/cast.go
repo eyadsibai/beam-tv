@@ -20,10 +20,8 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/webserve"
 )
-
-// dlnaFlags are the DLNA.ORG_FLAGS the server sends: streaming, with Range seeking.
-const dlnaFlags = "01700000000000000000000000000000"
 
 // escape is xml.sax.saxutils.escape: &, < and >.
 func escape(s string) string {
@@ -92,61 +90,14 @@ type server struct {
 	fetched                   atomic.Bool
 }
 
-var errorPage = `<!DOCTYPE HTML>
-<html lang="en">
-    <head>
-        <meta charset="utf-8">
-        <style type="text/css">
-            :root {
-                color-scheme: light dark;
-            }
-        </style>
-        <title>Error response</title>
-    </head>
-    <body>
-        <h1>Error response</h1>
-        <p>Error code: %d</p>
-        <p>Message: %s.</p>
-        <p>Error code explanation: %d - %s.</p>
-    </body>
-</html>
-`
-
-var errorText = map[int][2]string{
-	403: {"Forbidden", "Request forbidden -- authorization will not help"},
-	416: {"Range Not Satisfiable", "Cannot satisfy request range"},
-	501: {"Not Implemented", "Server does not support this operation"},
-}
-
-// sendError answers as Python's BaseHTTPRequestHandler.send_error does.
-func sendError(w http.ResponseWriter, r *http.Request, code int, message string) {
-	t := errorText[code]
-	if message == "" {
-		message = t[0]
-	}
-	body := fmt.Sprintf(errorPage, code, htmlEscape(message), code, htmlEscape(t[1]))
-	h := w.Header()
-	h["Connection"] = []string{"close"}
-	h["Content-Type"] = []string{"text/html;charset=utf-8"}
-	h["Content-Length"] = []string{strconv.Itoa(len(body))}
-	w.WriteHeader(code)
-	if r.Method != "HEAD" {
-		io.WriteString(w, body)
-	}
-}
-
-func htmlEscape(s string) string {
-	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
-}
-
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "GET" && r.Method != "HEAD" {
-		sendError(w, r, 501, fmt.Sprintf("Unsupported method (%s)", py.Repr(r.Method)))
+		webserve.Error(w, r, 501, fmt.Sprintf("Unsupported method (%s)", py.Repr(r.Method)))
 		return
 	}
 	ip, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil || !s.clients[ip] {
-		sendError(w, r, 403, "") // another machine on the LAN
+		webserve.Error(w, r, 403, "") // another machine on the LAN
 		return
 	}
 	body := r.Method == "GET"
@@ -167,112 +118,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if body {
 		s.fetched.Store(true)
 	}
-	serveRangeFile(w, r, s.path, s.mime, body, s.subsURL)
-}
-
-// parseByteRange reads a Range header against a file of size bytes: "full", "partial"
-// (start to end) or "invalid" (416), as tvcommon.parse_byte_range.
-func parseByteRange(header string, size int64) (kind string, start, end int64) {
-	rest, ok := strings.CutPrefix(header, "bytes=")
-	if !ok {
-		return "full", 0, size - 1
-	}
-	a := leadingDigits(rest)
-	rest = rest[len(a):]
-	if !strings.HasPrefix(rest, "-") {
-		return "full", 0, size - 1
-	}
-	b := leadingDigits(rest[1:])
-	if a == "" && b == "" {
-		return "full", 0, size - 1
-	}
-	if size <= 0 {
-		return "invalid", 0, -1
-	}
-	if a != "" {
-		start = digitsValue(a)
-		end = size - 1
-		if b != "" {
-			end = digitsValue(b)
-		}
-	} else {
-		suffix := digitsValue(b)
-		if suffix <= 0 {
-			return "invalid", 0, -1
-		}
-		start = max(0, size-suffix)
-		end = size - 1
-	}
-	end = min(end, size-1)
-	if start >= size || start > end {
-		return "invalid", 0, -1
-	}
-	return "partial", start, end
-}
-
-// latin1 is a header's bytes as Python's http.server reads them (ISO-8859-1): one
-// character per byte, so a UTF-8 digit like "٣" isn't a digit there.
-func latin1(s string) string {
-	r := make([]rune, len(s))
-	for i := 0; i < len(s); i++ {
-		r[i] = rune(s[i])
-	}
-	return string(r)
-}
-
-func leadingDigits(s string) string {
-	for i, r := range s {
-		if py.DigitValue(r) < 0 {
-			return s[:i]
-		}
-	}
-	return s
-}
-
-// serveRangeFile serves path with Range seeking and the DLNA streaming headers, with
-// their names in the case TVs expect.
-func serveRangeFile(w http.ResponseWriter, r *http.Request, path, mime string, body bool, subsURL string) {
-	st, err := os.Stat(path)
-	if err != nil {
-		panic(http.ErrAbortHandler)
-	}
-	size := st.Size()
-	kind, start, end := parseByteRange(latin1(r.Header.Get("Range")), size)
-	if kind == "invalid" {
-		sendError(w, r, 416, "")
-		return
-	}
-	h := w.Header()
-	status := 200
-	if kind == "partial" {
-		status = 206
-		h["Content-Range"] = []string{fmt.Sprintf("bytes %d-%d/%d", start, end, size)}
-	}
-	length := int64(0)
-	if size != 0 {
-		length = end - start + 1
-	}
-	h["Content-Type"] = []string{mime}
-	h["Accept-Ranges"] = []string{"bytes"}
-	h["Content-Length"] = []string{strconv.FormatInt(length, 10)}
-	h["transferMode.dlna.org"] = []string{"Streaming"}
-	h["contentFeatures.dlna.org"] = []string{"DLNA.ORG_OP=01;DLNA.ORG_FLAGS=" + dlnaFlags}
-	if subsURL != "" {
-		h["CaptionInfo.sec"] = []string{subsURL}
-	}
-	w.WriteHeader(status)
-	if !body || length == 0 {
-		return
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	if _, err := f.Seek(start, io.SeekStart); err != nil {
-		return
-	}
-	io.CopyN(w, f, length)
+	webserve.File(w, r, s.path, s.mime, s.subsURL, nil)
 }
 
 // ---------- dlna cast ----------
