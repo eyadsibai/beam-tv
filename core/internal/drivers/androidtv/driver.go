@@ -1,5 +1,5 @@
 // Package androidtv is the driver for Android TV and Google TV: the Go port of the
-// Python androidtv, which beam ran for them until now. It talks to the TV over Google's
+// Python androidtv, which is gone (beam ran it for them before). It talks to the TV over Google's
 // TV remote protocol (remotev2): pairing on the TV's port 6467, then the remote on 6466,
 // with one client certificate (keys/androidtv-cert.pem and androidtv-key.pem) that every
 // paired TV knows, the same files the Python tool kept.
@@ -9,8 +9,8 @@
 // up for the TV: adb=1 on its line. Those commands never open the remote connection.
 //
 // Until every driver is in Go, it says what androidtv said, byte for byte (cli's voice
-// table holds the "androidtv: " prefix and its usage lines); tests/contract/
-// test_beam_androidtv.py holds it to that. Its deliberate differences, each a contract
+// table holds the "androidtv: " prefix and its usage lines), but for the commands its hints
+// name, which are beam's now; tests/contract/test_beam_androidtv.py holds it to that. Its deliberate differences, each a contract
 // case: what the TV reports as an error is said with the request's field names only
 // (androidtvremote2's log line carried the link or text); a link app couldn't open isn't
 // quoted; a certificate without its key is "not paired yet"; and a different device at
@@ -55,11 +55,14 @@ const (
 // the connection) and otherwise.
 var (
 	connectWait = 10 * time.Second
-	startPause  = 250 * time.Millisecond
-	closeAfter  = 600 * time.Millisecond
-	closeQuiet  = 50 * time.Millisecond
-	settleWait  = 2 * time.Second // for the TV's first word of its app or volume
-	pollEvery   = 50 * time.Millisecond
+	// status's own: a TV that's off says nothing, and the bar asks every 5 s. One in standby
+	// answers at once, and one still waking is asked again (wait-tv, beam screen, the bar)
+	statusConnectWait = 4 * time.Second
+	startPause        = 250 * time.Millisecond
+	closeAfter        = 600 * time.Millisecond
+	closeQuiet        = 50 * time.Millisecond
+	settleWait        = 2 * time.Second // for the TV's first word of its app or volume
+	pollEvery         = 50 * time.Millisecond
 )
 
 // Driver is an Android TV as set up (BEAM_TV_<name>="androidtv <host> mac=..."), or the
@@ -100,7 +103,7 @@ func (d *Driver) address() (string, error) {
 		return h, nil
 	}
 	if d.host == "" {
-		return "", device.Errorf(device.ErrCantDo, "no TV set up yet. Run: beam setup (or: androidtv pair <ip>)")
+		return "", device.Errorf(device.ErrCantDo, "no TV set up yet. Run: beam setup")
 	}
 	return d.host, nil
 }
@@ -166,15 +169,24 @@ func ensureIdentity(ctx context.Context) error {
 // writePrivate writes the identity's files (the tests watch it).
 var writePrivate = config.WritePrivate
 
-// notPairedYet is what a machine with no certificate it can use says.
-const notPairedYet = "not paired yet. Run: beam setup (or: androidtv pair <ip>)"
+// beamOn is the beam command that does words ("pair", "tv adb setup") on the TV called name,
+// as a message names it: with -t, since this TV needn't be the current one, which a plain
+// beam pair or beam tv would go to, whatever its kind.
+func beamOn(name, words string) string {
+	if name == "" {
+		return "beam " + words
+	}
+	return "beam -t " + name + " " + words
+}
+
+func (d *Driver) beam(words string) string { return beamOn(d.info.Name, words) }
 
 // client is this machine as a remote of the TV, its identity loaded: not paired yet
 // when there's none it can use (a certificate without its key included).
-func client() (*remotev2.Client, error) {
+func (d *Driver) client() (*remotev2.Client, error) {
 	id, err := remotev2.LoadIdentity(certFile(), keyFile())
 	if err != nil {
-		return nil, device.Wrap(device.ErrNotPaired, notPairedYet, err)
+		return nil, device.Wrap(device.ErrNotPaired, "not paired yet. Run: "+d.beam("pair"), err)
 	}
 	return &remotev2.Client{Identity: id, Name: clientName}, nil
 }
@@ -185,7 +197,7 @@ func unreachable(h, why string, err error) error {
 		why = "no answer"
 	}
 	return device.Wrap(device.ErrUnreachable,
-		fmt.Sprintf("TV at %s not reachable (%s). Is it on? Try: androidtv on", h, why), err)
+		fmt.Sprintf("TV at %s not reachable (%s). Is it on? Try: beam on", h, why), err)
 }
 
 // why is what a failed connection says, in androidtvremote2's words where the Python tool
@@ -206,15 +218,23 @@ func (d *Driver) Connect(ctx context.Context, _ device.PairMode) (device.Session
 	return d.open(ctx)
 }
 
-// open connects to the TV, as androidtv's TV(): the address, the certificate, the ports;
-// then the connection, within connectWait; then the device check; then a moment's pause.
-func (d *Driver) open(ctx context.Context) (*session, error) {
+// ConnectForStatus is Connect for beam status (device.StatusConnector), within statusConnectWait.
+func (d *Driver) ConnectForStatus(ctx context.Context) (device.Session, error) {
+	return d.openIn(ctx, statusConnectWait)
+}
+
+// open connects to the TV, within connectWait.
+func (d *Driver) open(ctx context.Context) (*session, error) { return d.openIn(ctx, connectWait) }
+
+// openIn connects to the TV, as androidtv's TV(): the address, the certificate, the ports;
+// then the connection, within wait; then the device check; then a moment's pause.
+func (d *Driver) openIn(ctx context.Context, wait time.Duration) (*session, error) {
 	tighten()
 	h, err := d.address()
 	if err != nil {
 		return nil, err
 	}
-	c, err := client()
+	c, err := d.client()
 	if err != nil {
 		return nil, err
 	}
@@ -223,7 +243,7 @@ func (d *Driver) open(ctx context.Context) (*session, error) {
 		return nil, err
 	}
 	s := &session{d: d, host: h}
-	cctx, cancel := context.WithTimeout(ctx, connectWait)
+	cctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	beamlog.LogSafe("beam-core", "DEBUG", "androidtv: connecting", h)
 	r, err := c.Connect(cctx, net.JoinHostPort(h, strconv.Itoa(api)), s.event)
@@ -231,7 +251,7 @@ func (d *Driver) open(ctx context.Context) (*session, error) {
 		beamlog.LogSafe("beam-core", "DEBUG", "androidtv: the connection failed", err.Error())
 	}
 	if errors.Is(err, remotev2.ErrNotPaired) {
-		return nil, device.Wrap(device.ErrNotPaired, "the TV doesn't know this machine any more; pair again: androidtv pair", err)
+		return nil, device.Wrap(device.ErrNotPaired, "the TV doesn't know this machine any more; pair again: "+d.beam("pair"), err)
 	}
 	if err != nil {
 		if ctx.Err() != nil { // the command's own end (Ctrl-C), not the TV's silence
@@ -250,7 +270,9 @@ func (d *Driver) open(ctx context.Context) (*session, error) {
 
 // sameDevice refuses a connection where another device answers at the TV's address: the
 // MAC address in its certificate isn't the one saved at pairing. It can only refuse:
-// with no MAC saved for the TV at h, or none in the certificate, it lets it be.
+// with no MAC saved for the TV at h, or none in the certificate, it lets it be. It may be
+// the right TV all the same: androidtv pair <ip> could save one TV's MAC on another's line.
+// That looks no different from two TVs that swapped addresses, so whoever runs it decides.
 func (d *Driver) sameDevice(h string, r *remotev2.Remote) error {
 	if h != d.host {
 		return nil
@@ -261,12 +283,8 @@ func (d *Driver) sameDevice(h string, r *remotev2.Remote) error {
 	if saved == "" || got == "" || saved == got {
 		return nil
 	}
-	// (beam tv pair would go to the current TV's tool, whatever its kind)
-	again := "beam pair " + h
-	if d.info.Name != "" {
-		again = "beam -t " + d.info.Name + " pair" // (-t: the name may be a command's, or a scene's)
-	}
-	return device.Errorf(device.ErrNotPaired, fmt.Sprintf("a different device answers at %s; pair it again with: %s", h, again))
+	return device.Errorf(device.ErrNotPaired, fmt.Sprintf("a different device answers at %s than the one saved for %s. "+
+		"If it's the right TV, pair it again with: %s", h, or(d.info.Name, "this TV"), d.beam("pair")))
 }
 
 // sleep waits d, or until ctx ends.

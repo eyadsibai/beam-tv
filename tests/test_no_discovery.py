@@ -7,7 +7,7 @@ video on a real TV. Blanking the address is what every test does, so lookups lik
 
 Each Beam tool here runs as a subprocess with BEAM_NO_DISCOVERY=1 and no TV address:
 
-- Python tools (discover.py, beam discover, beam tv find, atvadb, tvcommon's
+- Python tools (discover.py, beam discover, beam tv find, tvcommon's
   Wake-on-LAN) run with an audit hook (sys.addaudithook, loaded by a sitecustomize on
   PYTHONPATH) that records and refuses every connect, send and name lookup past loopback,
   and every run of an mDNS tool. So the check can't reach the LAN even when the switch
@@ -246,14 +246,7 @@ class Guard(unittest.TestCase):
         # Said, so this can't pass on a computer that just has no network to search
         self.assertIn("BEAM_NO_DISCOVERY is set", p.stderr)
 
-    # ----- Android TV's adb over mDNS, and Wake-on-LAN for any kind of TV -----
-
-    def test_adb_mdns_asks_nothing(self):
-        code = ("import sys; sys.path.insert(0, sys.argv[1]); import atvadb; "
-                "print(atvadb.mdns_port('192.0.2.5'))")
-        p = self.run_tool([sys.executable, "-B", "-c", code, SHARE])
-        self.assert_stayed_home(p, ran="python")
-        self.assertEqual(p.stdout, "None\n", p.stderr)
+    # ----- Wake-on-LAN for any kind of TV -----
 
     def test_wake_on_lan_for_a_tv_on_the_lan_sends_nothing(self):
         code = ("import sys\nsys.path.insert(0, sys.argv[1])\nimport tvcommon\n"

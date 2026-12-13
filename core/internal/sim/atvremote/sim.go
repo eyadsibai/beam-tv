@@ -56,6 +56,8 @@ type Options struct {
 	// client has), as some TVs' do. A client must send its self-signed certificate anyway,
 	// as OpenSSL does
 	NamesCAs bool
+	// Paired: client certificates it knows from the start, as a TV paired long ago does
+	Paired []*x509.Certificate
 }
 
 // Defaults for Options' empty fields.
@@ -198,6 +200,9 @@ func Start(opts Options) (*Sim, error) {
 	}
 	s := &Sim{opts: opts, cert: cert, serverKey: key, st: defaultState(), paired: map[[32]byte]bool{},
 		conns: map[*remoteConn]bool{}, all: map[net.Conn]bool{}, remotes: map[net.Conn]bool{}, pairs: map[net.Conn]bool{}, ime: 1, t0: time.Now()}
+	for _, c := range opts.Paired {
+		s.paired[fingerprint(c.Raw)] = true
+	}
 	if opts.NamesCAs {
 		ca, err := serverCert("", "an unrelated CA", DefaultMAC)
 		if err != nil {

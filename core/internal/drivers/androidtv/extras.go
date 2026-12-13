@@ -27,9 +27,9 @@ import (
 // doesn't point away from.
 func (d *Driver) adb() bool { return d.host != "" && config.FlagOn(d.fields["adb"]) && !d.elsewhere() }
 
-func needsAdb(what string) error {
+func (d *Driver) needsAdb(what string) error {
 	return device.Errorf(device.ErrCantDo, what+" needs network debugging (ADB) on the TV. Set it up once with: "+
-		"androidtv adb setup (or: beam tv adb setup)")
+		d.beam("tv adb setup"))
 }
 
 // adbPort is the port adb connects to: adbport= on the TV's line, else 5555.
@@ -46,7 +46,7 @@ func (d *Driver) adbPort() (int, error) {
 // timeout is for each adb call.
 func (d *Driver) adbDevice(ctx context.Context, what string, timeout time.Duration) (*adbTV, error) {
 	if !d.adb() {
-		return nil, needsAdb(what)
+		return nil, d.needsAdb(what)
 	}
 	if d.dbg != nil {
 		return d.dbg, nil
@@ -55,7 +55,7 @@ func (d *Driver) adbDevice(ctx context.Context, what string, timeout time.Durati
 	if err != nil {
 		return nil, err
 	}
-	t, err := newAdbTV(d.host, port, timeout)
+	t, err := d.newAdbTV(port, timeout)
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +64,7 @@ func (d *Driver) adbDevice(ctx context.Context, what string, timeout time.Durati
 	if d.fields["adbport"] != "" && (errors.Is(err, device.ErrUnreachable) || errors.Is(err, device.ErrRefused)) {
 		if found := adbMDNSPort(ctx, d.host, min(mdnsWait, timeout)); found != 0 && found != port {
 			t.disconnect(ctx) // adb's list shouldn't keep the old one
-			t = &adbTV{d.host, found, timeout}
+			t = &adbTV{d.host, found, timeout, d.info.Name}
 			if err = t.connect(ctx); err == nil {
 				// found again next time; only while it's still set up (beam tv adb off may
 				// have run meanwhile). A read-only config that says another can't be helped
@@ -120,7 +120,7 @@ func squash(s string) string { return squashRe.ReplaceAllString(py.Lower(s), "")
 // else the only app with that name, else the only one whose name or package contains it.
 // Names made from packages can repeat (com.a.player and org.b.player are both "Player"), so
 // a name counts only when it's one app's.
-func findInstalled(name string, installed []device.App) (string, error) {
+func (d *Driver) findInstalled(name string, installed []device.App) (string, error) {
 	want := squash(name)
 	var same, has []string
 	for _, a := range installed {
@@ -144,7 +144,7 @@ func findInstalled(name string, installed []device.App) (string, error) {
 	}
 	switch len(hits) {
 	case 0:
-		return "", device.Errorf(device.ErrCantDo, fmt.Sprintf("no app called %s is installed on the TV (see: androidtv apps)", py.Repr(name)))
+		return "", device.Errorf(device.ErrCantDo, fmt.Sprintf("no app called %s is installed on the TV (see: %s)", py.Repr(name), d.beam("tv apps")))
 	case 1:
 		return hits[0], nil
 	}
@@ -158,14 +158,14 @@ func (d *Driver) ListApps(ctx context.Context, installed bool) ([]device.App, st
 	const what = "listing the installed apps"
 	if !d.adb() {
 		if installed {
-			return nil, "", needsAdb(what)
+			return nil, "", d.needsAdb(what)
 		}
 		var out []device.App
 		for _, a := range apps.Known("androidtv") {
 			out = append(out, device.App{ID: a.AndroidTV, Name: a.Label})
 		}
-		return out, "(the apps androidtv knows by name; with network debugging it lists what's installed: " +
-			"androidtv adb setup)", nil
+		return out, "(the apps Beam knows by name; with network debugging it lists what's installed: " +
+			d.beam("tv adb setup") + ")", nil
 	}
 	t, err := d.adbDevice(ctx, what, adbTimeout)
 	if err != nil {
@@ -181,7 +181,7 @@ func (d *Driver) ListApps(ctx context.Context, installed bool) ([]device.App, st
 // know a system or sideloaded one), and any other name is looked for among the installed
 // apps, with no remote connection at all.
 func (d *Driver) OpenApp(ctx context.Context, words []string) error {
-	a, err := findApp(words)
+	a, err := d.findApp(words)
 	if err != nil {
 		if !d.adb() {
 			return err
@@ -194,7 +194,7 @@ func (d *Driver) OpenApp(ctx context.Context, words []string) error {
 		if err != nil {
 			return err
 		}
-		pkg, err := findInstalled(strings.Join(words, " "), installed)
+		pkg, err := d.findInstalled(strings.Join(words, " "), installed)
 		if err != nil {
 			return err
 		}
@@ -225,14 +225,14 @@ func (d *Driver) CloseApp(ctx context.Context, words []string) (string, error) {
 		return "", err
 	}
 	pkg := ""
-	if a, err := findApp(words); err == nil {
+	if a, err := d.findApp(words); err == nil {
 		pkg = a.ID
 	} else {
 		installed, err := t.installedApps(ctx)
 		if err != nil {
 			return "", err
 		}
-		if pkg, err = findInstalled(strings.Join(words, " "), installed); err != nil {
+		if pkg, err = d.findInstalled(strings.Join(words, " "), installed); err != nil {
 			return "", err
 		}
 	}
@@ -302,6 +302,8 @@ func (d *Driver) Seek(ctx context.Context, to time.Duration, relative bool) (tim
 // status's adb calls have less time: the bar and beam screen wait on status, and it never
 // fails over them. The bar asks every 5 s while its remote is open, and an adb that hangs (the
 // TV asleep, network debugging switched off) is commoner than a TV this slow to say what plays.
+// So statusPlayingWait is for all of them together: a changed wireless port that isn't found in
+// that time is found by the next command that isn't status.
 var (
 	statusAdbWait     = 3 * time.Second
 	statusPlayingWait = 4 * time.Second
@@ -310,10 +312,12 @@ var (
 // statusPlaying is what plays, for status: nil when nothing does, or adb can't say, which
 // only the log tells apart.
 func (d *Driver) statusPlaying(ctx context.Context) *device.Playing {
-	t, err := d.adbDevice(ctx, "", statusAdbWait)
+	actx, cancel := context.WithTimeout(ctx, statusPlayingWait)
+	defer cancel()
+	t, err := d.adbDevice(actx, "", statusAdbWait)
 	if err == nil {
 		var p *device.Playing
-		if p, err = t.nowPlaying(ctx, statusPlayingWait); err == nil {
+		if p, err = t.nowPlaying(actx, statusPlayingWait); err == nil {
 			return p
 		}
 	}
@@ -331,7 +335,7 @@ func adbWhy(err error) string {
 		return "the TV hasn't allowed this computer"
 	case errors.Is(err, device.ErrRefused):
 		return "the TV is offline to adb"
-	case errors.Is(err, device.ErrUnreachable):
+	case errors.Is(err, device.ErrUnreachable), errors.Is(err, context.DeadlineExceeded):
 		return "no answer over adb in time"
 	case errors.Is(err, device.ErrCantDo):
 		return "adb can't run"
@@ -402,7 +406,7 @@ func (d *Driver) ToolCommand(ctx context.Context, verb string, args []string, ou
 // app; else its own screen, through the remote.
 func (d *Driver) moonlight(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) != 0 && len(args) != 2 {
-		return device.Errorf(device.ErrCantDo, "usage: androidtv moonlight [<host-uuid> <app-id>]")
+		return device.Errorf(device.ErrCantDo, "usage: beam tv moonlight [<host-uuid> <app-id>]")
 	}
 	if t, err := d.adbDevice(ctx, "moonlight", adbTimeout); err == nil {
 		there, err := t.installed(ctx, moonlightPkg)

@@ -4,11 +4,10 @@ screen_harness.py says how both are kept off this computer's own desktop.
 
 The TVs are the simulators beam's other contract tests use, and what's checked is what they
 got, not how tv-screen asked: an LG TV's (tests/sim/lgtv_sim.py, here with Moonlight on it)
-through beam-core, so with BEAM_IMPL=go only, and an Android TV's (core/cmd/atv-sim, and the
-stub adb) through the Python androidtv, which tv-screen still runs.
+and an Android TV's (core/cmd/atv-sim, and the stub adb), both through beam-core, so with
+BEAM_IMPL=go only.
 """
 import os
-import shutil
 import signal
 import subprocess
 import sys
@@ -201,7 +200,7 @@ class LG(TVTestCase):
 
 
 class AndroidHome(ScreenHome):
-    """A home whose TV is the Android TV simulator, with the Python androidtv and the stub adb."""
+    """A home whose TV is the Android TV simulator, with beam-core and the stub adb."""
 
     line = atv.BeamHome.line
     adb = atv.BeamHome.adb
@@ -209,15 +208,11 @@ class AndroidHome(ScreenHome):
     adb_reset = atv.BeamHome.adb_reset
 
     def __init__(self, sim):
-        super().__init__()
+        super().__init__(core=True)
         self.sim = sim
-        # By its own path, not a link: uv looks for a script's lock beside the path it's given,
-        # and without one asks PyPI
-        self.script("androidtv", f'exec "{atv.ANDROIDTV}" "$@"')
-        (self.bin / "uv").symlink_to(shutil.which("uv"))
         self.adb_dir = self.root / "adb"
         self.adb_reset()
-        self.env.update(ADB_STUB=str(self.adb_dir), no_proxy=sim.host, NO_PROXY=sim.host, **lg.uv_dirs())
+        self.env.update(ADB_STUB=str(self.adb_dir), no_proxy=sim.host, NO_PROXY=sim.host)
 
     def tv(self, adb=False):
         return f'BEAM_TV=living\nBEAM_TV_living="{self.line(mac=None, adb=adb)}"\n'
@@ -238,14 +233,16 @@ class AndroidTV(TVTestCase):
     straight into the stream; without, it opens and you pick the computer."""
 
     APP = "com.limelight"
+    go_too = True   # beam-core does an Android TV's part whatever runs the screen
     PREV = "com.netflix.ninja"
     INTO = (f"am start -n com.limelight/.ShortcutTrampoline --es UUID {UUID} --es AppId {APP_ID} --es AppName Desktop")
     STOP = "am force-stop com.limelight"
 
     @classmethod
     def setUpClass(cls):
+        if not sh.GO:
+            raise unittest.SkipTest("an Android TV's commands are beam-core's alone: BEAM_IMPL=go")
         cls.ready()
-        atv.python_androidtv()
         cls.sim = atv.sim()
         cls.sim.reset()
         cls.home = AndroidHome(cls.sim)

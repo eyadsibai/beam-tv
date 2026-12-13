@@ -86,10 +86,15 @@ func (c *command) failed(cmd string, err error) int { return c.report(c.stderr, 
 
 // connect opens a session, saying why when it can't: then code is the exit code.
 func (c *command) connect(ctx context.Context, stderr io.Writer) (s device.Session, code int) {
+	return c.connectBy(ctx, stderr, func(ctx context.Context) (device.Session, error) { return c.drv.Connect(ctx, device.PairIfNeeded) })
+}
+
+// connectBy is connect, the session opened by open.
+func (c *command) connectBy(ctx context.Context, stderr io.Writer, open func(context.Context) (device.Session, error)) (device.Session, int) {
 	if w, ok := c.drv.(device.Prompter); ok {
 		w.PromptTo(stderr)
 	}
-	s, err := c.drv.Connect(ctx, device.PairIfNeeded)
+	s, err := open(ctx)
 	if err != nil {
 		return nil, c.report(stderr, "", err, false)
 	}
@@ -149,7 +154,11 @@ func or(s, def string) string {
 // tvStatus asks the TV, and prints its lines to out and what went wrong to stderr; ok is
 // false when it didn't answer it all.
 func (c *command) tvStatus(ctx context.Context, out, stderr io.Writer) (device.Status, bool) {
-	s, code := c.connect(ctx, stderr)
+	open := func(ctx context.Context) (device.Session, error) { return c.drv.Connect(ctx, device.PairIfNeeded) }
+	if d, ok := c.drv.(device.StatusConnector); ok {
+		open = d.ConnectForStatus
+	}
+	s, code := c.connectBy(ctx, stderr, open)
 	if code != 0 {
 		return device.Status{}, false
 	}

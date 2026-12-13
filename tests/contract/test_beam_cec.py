@@ -920,7 +920,7 @@ class BashsOwn(BeamTestCase):
         away = core.with_name("away")
         core.rename(away)
         self.addCleanup(away.rename, core)
-        tv = b"an LG, Samsung or HDMI-CEC TV's commands are"
+        tv = b"an LG, Samsung, Android or HDMI-CEC TV's commands are"
         what = {("on",): tv, ("tv", "key", "up"): tv, ("wait-tv", "5"): tv,
                 ("adapters",): b"beam adapters is"}
         for args, whose in what.items():

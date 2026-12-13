@@ -46,8 +46,11 @@ func (c *command) pair(ctx context.Context, args []string) int {
 		if name == "" {
 			name = "current TV"
 		}
-		fmt.Fprintf(c.stderr, "beam: beam pair takes no address for the %s (%s); to set up the TV at an address: beam setup <ip>\n",
-			name, c.drv.Info().Kind)
+		how := "to set up the TV at an address: beam setup <ip>"
+		if there := c.tvAt(args[0]); there != "" {
+			how = fmt.Sprintf("the TV at %s is the %s: beam -t %s pair", args[0], there, there)
+		}
+		fmt.Fprintf(c.stderr, "beam: beam pair takes no address for the %s (%s); %s\n", name, c.drv.Info().Kind, how)
 		return 2
 	}
 	if p, ok := c.drv.(device.Pairer); ok {
@@ -79,6 +82,20 @@ func (c *command) pair(ctx context.Context, args []string) int {
 	s.Close()
 	fmt.Fprintln(c.stdout, "paired.")
 	return 0
+}
+
+// tvAt is the name of another TV than this one that's set up at address, "" when there's none.
+func (c *command) tvAt(address string) string {
+	if c.settings == nil {
+		return ""
+	}
+	names, tvs := config.TVs(c.settings)
+	for _, n := range names {
+		if n != c.tv && tvs[n].Value("host") == address {
+			return n
+		}
+	}
+	return ""
 }
 
 // pairWithCode is beam pair [address] on a TV that shows a code to type (device.

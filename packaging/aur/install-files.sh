@@ -46,7 +46,7 @@ sed -i 's|%h/.local/bin/beam|/usr/bin/beam|' "$pkgdir/usr/lib/systemd/user/beam-
 # Tab completion (bash-completion loads a file per command, so each links to beam's)
 bashc="$pkgdir/usr/share/bash-completion/completions"
 install -Dm644 .local/share/bash-completion/completions/beam "$bashc/beam"
-for t in androidtv cast tv-screen dlna; do ln -s beam "$bashc/$t"; done
+for t in cast tv-screen dlna; do ln -s beam "$bashc/$t"; done
 install -Dm644 .local/share/zsh/site-functions/_beam "$pkgdir/usr/share/zsh/site-functions/_beam"
 install -Dm644 -t "$pkgdir/usr/share/fish/vendor_completions.d" .config/fish/completions/*.fish
 

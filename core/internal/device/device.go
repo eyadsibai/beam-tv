@@ -191,6 +191,12 @@ type PowerPoller interface {
 	PollEvery() time.Duration
 }
 
+// StatusConnector is a Driver that gives a TV less time to answer when all it's asked for is
+// its status: the bar asks every few seconds, and a TV that's off answers nothing.
+type StatusConnector interface {
+	ConnectForStatus(ctx context.Context) (Session, error)
+}
+
 // Idler is a Session that holds what only one command may use at a time (HDMI-CEC's
 // adapter) while it's open: beam's pipe lets it go (Release) once it has been unused for
 // IdleAfter, so other commands (the bar's status) get it between bursts of keys. The

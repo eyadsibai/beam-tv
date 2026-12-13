@@ -37,8 +37,8 @@ from test_sonos import FakeSonos  # noqa: E402 - the Sonos stand-in sonos.py tal
 import speaker  # noqa: E402
 import tvcommon  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
-# The bash beam runs beam-core tv for an LG or Samsung TV: here, a stand-in that runs the
-# lgtv or samsungtv stub on PATH
+# The bash beam runs beam-core tv for an LG, Samsung or Android TV: here, a stand-in that runs
+# the lgtv, samsungtv or androidtv stub on PATH
 STUB_CORE = str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core")
 
 

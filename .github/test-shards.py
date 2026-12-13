@@ -34,13 +34,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Seconds per module, by suite. Linux's are main run 49053882370's (test_beam_discover, _logs and _settings: run
 # 49110723421's, with the tests added since)
 UNIT_LINUX = {
-    "contract.test_beam_androidtv": 269, "contract.test_beam_cec": 96, "contract.test_beam_chromecast": 89,
+    "contract.test_beam_cec": 96, "contract.test_beam_chromecast": 89,
     "contract.test_beam_discover": 66, "contract.test_beam_logs": 3, "contract.test_beam_settings": 19,
     "contract.test_beam_lg": 88, "contract.test_beam_lg_apps": 89, "contract.test_beam_lg_pipe": 22,
     "contract.test_beam_lg_screen": 73, "contract.test_beam_lg_youtube": 83,
     "contract.test_beam_speakers": 93, "contract.test_cast_pipe": 100, "contract.test_config": 12,
     "contract.test_dlna": 43, "contract.test_lg": 108, "contract.test_lg_local": 11, "contract.test_lg_screen": 23,
-    "test_androidtv_adb": 17, "test_apps": 2, "test_beam": 45, "test_broadcast": 68, "test_cast_service": 10,
+    "test_androidtv": 2, "test_apps": 2, "test_beam": 45, "test_broadcast": 68, "test_cast_service": 10,
     "test_chromecast": 11, "test_completions": 43, "test_emulator_script": 28,
     "test_library": 6, "test_links": 5, "test_log": 38, "test_mcp": 13, "test_no_discovery": 6,
     "test_screensetup": 12, "test_sleep": 18, "test_sonos": 9, "test_speaker": 40, "test_stdin": 21,
@@ -54,7 +54,7 @@ UNIT_MACOS = {
     "contract.test_beam_samsung": 3, "contract.test_beam_speakers": 73, "contract.test_config": 28,
     "contract.test_dlna": 189, "contract.test_lg_screen": 18, "contract.test_names": 38,
     "contract.test_screen": 36, "contract.test_screen_tv": 2, "contract.test_web_send": 2,
-    "test_androidtv_adb": 18, "test_apps": 4, "test_beam": 78, "test_broadcast": 80, "test_cast_service": 6,
+    "test_androidtv": 3, "test_apps": 4, "test_beam": 78, "test_broadcast": 80, "test_cast_service": 6,
     "test_chromecast": 9, "test_ci_plan": 8, "test_completions": 43, "test_emulator_script": 30,
     "test_library": 7, "test_links": 14, "test_log": 407, "test_mcp": 16, "test_roku_sim": 3,
     "test_screensetup": 12, "test_sleep": 28, "test_sonos": 9, "test_speaker": 41, "test_stdin": 23,

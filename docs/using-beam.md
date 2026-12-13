@@ -113,7 +113,7 @@ favourites (BEAM_APPS) on living_room (lg)
   --  Plex             not installed on the TV
 ```
 
-`beam app NAME` opens any app the same way, favourite or not. `beam apps --all` lists the apps on the TV (`--json`: `[{"id", "title"}]`), and on LG `beam app` alone does too. On LG that's every app. On Samsung it's the TV's own list, and when the TV won't give one, `beam apps --all` says it can't list its apps rather than guess. On Android TV it needs network debugging (`androidtv adb setup`) and lists the apps with a TV launcher entry (before Android 9, the apps installed beside the system's); without it, `beam apps --all` lists only the apps Beam knows by name, and `--json` fails.
+`beam app NAME` opens any app the same way, favourite or not. `beam apps --all` lists the apps on the TV (`--json`: `[{"id", "title"}]`), and on LG `beam app` alone does too. On LG that's every app. On Samsung it's the TV's own list, and when the TV won't give one, `beam apps --all` says it can't list its apps rather than guess. On Android TV it needs network debugging (`beam tv adb setup`) and lists the apps with a TV launcher entry (before Android 9, the apps installed beside the system's); without it, `beam apps --all` lists only the apps Beam knows by name, and `--json` fails.
 
 ### Scenes
 
@@ -254,6 +254,28 @@ Beam used to install `cectv`, a Python command for a TV over HDMI-CEC. It's gone
 | `CECTV_ADAPTER=<port> cectv ...` | `CECTV_ADAPTER=<port> beam tv ...`, with an HDMI-CEC TV picked |
 
 What differs: what HDMI-CEC can't do (apps, links, typing) is said as for any other TV, with exit code 2 (`beam: the desk (cec) can't open apps`), and the hints in messages name `beam` commands. `beam doctor` points out a systemd user unit of yours that still runs `cectv`.
+
+### Coming from `androidtv`
+
+`androidtv`, the Python command for Android TV and Google TV, is gone too: every command now runs in Beam's Go core, through `beam`. You don't have to pair again (but for the case below), or set up network debugging again: the certificate and key in `~/.config/beam/keys`, the TV's `mac=`, `adb=1` and `adbport=`, and `ANDROIDTV_HOST` are used as they were. Error messages still start with `androidtv:`. In scripts, scenes and shortcuts:
+
+| `androidtv` (removed) | `beam` |
+|---|---|
+| `androidtv <command> ...` | `beam tv <command> ...`: every command, with the same arguments, but for those below |
+| `androidtv status`, `on`, `off`, `vol`, `mute`, `unmute` | `beam status`, `beam on`, ... (with a speaker linked, `beam vol` and `beam mute` are the speaker's; `beam tv vol` is still the TV's) |
+| `androidtv app`, `close`, `input`, `key`, `open`, `type`, `youtube`, `shot`, `peek`, `play`, `pause`, `stop`, `ff`, `rew`, `remote`, `pipe` | `beam app`, `beam close`, ... (or `beam tv app`, ...) |
+| `androidtv pair` | `beam -t <name> pair` (`beam pair` with it as the current TV) |
+| `androidtv pair <ip>` | `beam setup <ip>`. With an Android TV as the current TV, `beam pair <ip>` also works: it pairs the TV there, adds it and makes it the current one |
+| `androidtv apps` | `beam tv apps` (`beam apps --all` lists them too; `beam apps` is your favourites) |
+| `androidtv ytsearch <query>` | `beam youtube search <query>` (or `beam tv ytsearch`) |
+| `androidtv adb setup\|status\|pair\|connect\|off` | `beam tv adb ...` |
+| `androidtv playing`, `seek`, `next`, `prev`, `moonlight`, `foreground`, `host` | `beam tv playing`, ... |
+| `androidtv cast <file>` | `beam cast <file>` |
+| `ANDROIDTV_HOST=<ip> androidtv ...` | `ANDROIDTV_HOST=<ip> beam tv ...`, with an Android TV as the current TV: `ANDROIDTV_HOST` still points it at another address |
+
+One case where you do pair again: `androidtv pair <ip>`, for a second TV, could save that TV's MAC address on the first one's line. Beam now checks the MAC address, so it says `a different device answers at <ip> than the one saved for <name>`. If it's the right TV, run the command it gives (`beam -t <name> pair`) once. Beam can't tell this from two TVs that swapped addresses, so it asks rather than guess.
+
+The output is the same but for a few errors, which are said as for every other TV: what an Android TV can't do (`beam notify`, `gridtype`, `beam tv screen off`) is `beam: the <name> (androidtv) can't ...` with exit 2, a connection lost partway is an error rather than a silent success, `beam vol` goes to 100 at most, and links and typed text are never repeated in an error. `beam off --in 5m` sets a sleep timer, where `androidtv off --in 5m` turned the TV off at once. `beam doctor` points out a systemd user unit of yours that still runs `androidtv`.
 
 ### Media keys
 
@@ -506,7 +528,7 @@ Every part of Beam writes one log, `~/.local/state/beam/beam.log` (under `$XDG_S
 2026-12-11T15:51:00.871+0300 web INFO [6001] POST /api/key 200 in 0.31s from 192.168.1.50
 ```
 
-The time, the part of Beam (`beam`, `beam-core`, `lgtv`, `samsungtv` and `cectv` (what an LG, Samsung or HDMI-CEC TV's commands log as), `androidtv`, `cast`, `dlna`, `web`, `web-page`, `mcp`, `mpris`, `sonos`, `speaker`, `sleep`, `library`, `plugin`, `mac`, ...), the level, the process and what happened. Each `beam` command gets a line as it ends, whoever ran it (you, the bar, a remote, `beam web`, an AI app through `beam mcp`): its command words, exit code and time, and its last error when it failed. Commands the bar asks every few seconds (`beam status`, `beam tv status`) get one only when they fail. The tools add their errors, crashes with their tracebacks, and events such as a cast starting or stopping; `beam web` adds a line per request (its path without the query) and errors in the page.
+The time, the part of Beam (`beam`, `beam-core`, `lgtv`, `samsungtv`, `androidtv` and `cectv` (what an LG, Samsung, Android or HDMI-CEC TV's commands log as), `cast`, `dlna`, `web`, `web-page`, `mcp`, `mpris`, `sonos`, `speaker`, `sleep`, `library`, `plugin`, `mac`, ...), the level, the process and what happened. Each `beam` command gets a line as it ends, whoever ran it (you, the bar, a remote, `beam web`, an AI app through `beam mcp`): its command words, exit code and time, and its last error when it failed. Commands the bar asks every few seconds (`beam status`, `beam tv status`) get one only when they fail. The tools add their errors, crashes with their tracebacks, and events such as a cast starting or stopping; `beam web` adds a line per request (its path without the query) and errors in the page.
 
 ```bash
 beam logs                       # the last 50 lines

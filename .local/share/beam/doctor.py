@@ -43,7 +43,7 @@ ANDROIDTV_PORT_FIELDS = ("api_port", "pair_port")
 
 def port_field(tv, key):
     """An Android TV's api_port= or pair_port=: the number, None when unset, ValueError when
-    it isn't a port (androidtv refuses to connect then, so the doctor says so)."""
+    it isn't a port (beam refuses to connect then, so the doctor says so)."""
     v = str(tv.get(key) or "")
     if not v:
         return None
@@ -221,10 +221,10 @@ def core_state():
 def check_core(r, tvs):
     """beam-core: there, runs, and from the same Beam as beam (the same API)."""
     path, api, why = core_state()
-    needed = any(t.get("kind") in ("lg", "samsung", "cec") for t in tvs.values())
+    needed = any(t.get("kind") in ("lg", "samsung", "cec", "androidtv") for t in tvs.values())
     if api is None:
         r.add("tools", FAIL if needed else WARN, "beam-core",
-              f"{why}: {path}; an LG, Samsung or HDMI-CEC TV's commands are in it",
+              f"{why}: {path}; an LG, Samsung, Android or HDMI-CEC TV's commands are in it",
               f"install Go, then {REBUILD_CORE}")
         return
     want = wanted_api()
@@ -275,7 +275,7 @@ def check_config(r):
                 try:
                     port_field(tv, key)
                 except ValueError as e:
-                    r.add("config", FAIL, name, f"{e}, so androidtv won't connect",
+                    r.add("config", FAIL, name, f"{e}, so beam won't connect",
                           f"set {key}= to a port from 1 to 65535 in {conf}, or remove it for the usual one")
         linked = tvcommon.linked_speaker(tv)
         if linked and linked not in spk:
@@ -625,6 +625,7 @@ def _split(words, ends):
 REMOVED_TOOLS = {
     "lgtv": "an LG TV's commands are beam tv <command> (and lgtv devmode is beam devmode)",
     "samsungtv": "a Samsung TV's commands are beam tv <command>",
+    "androidtv": "an Android TV's commands are beam tv <command>",
     "cectv": "an HDMI-CEC TV's commands are beam tv <command> (and cectv find is beam adapters)",
 }
 
@@ -667,13 +668,15 @@ def check_old_units(r):
     """systemd user units of the user's own that still run a tool that's gone (REMOVED_TOOLS):
     each fails every time it runs, and each tool gets a line. Said only when there's one."""
     base = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / "systemd" / "user"
-    for unit in sorted(base.glob("*.service")) if base.is_dir() else ():
+    # (and the drop-ins systemctl --user edit makes: name.service.d/override.conf)
+    units = [*base.glob("*.service"), *base.glob("*.service.d/*.conf")] if base.is_dir() else []
+    for unit in sorted(units):
         try:
             text = unit.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
         for tool in unit_runs(text):
-            r.add("tools", WARN, f"{unit.name} runs {tool}", f"{tool} is gone: {REMOVED_TOOLS[tool]}",
+            r.add("tools", WARN, f"{unit.relative_to(base)} runs {tool}", f"{tool} is gone: {REMOVED_TOOLS[tool]}",
                   f"edit {unit} to run beam instead, then: systemctl --user daemon-reload")
 
 

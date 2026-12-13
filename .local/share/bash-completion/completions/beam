@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# bash completion for Beam: beam, androidtv, cast, tv-screen and dlna.
+# bash completion for Beam: beam, cast, tv-screen and dlna.
 #
 # bash-completion loads it by itself from ~/.local/share/bash-completion/completions/
 # (the other commands' files there link to this one). Without bash-completion, source it
@@ -67,8 +67,8 @@ _beam_scenes() {
 }
 
 # The command for the TV `beam tv` talks to (by name, prefix or kind; or the current one),
-# given the -t and -s values: lgtv, samsungtv or cectv (an LG, Samsung or HDMI-CEC TV: beam tv),
-# androidtv, or beam_dlna / beam_chromecast for a TV set up for casting only
+# given the -t and -s values: lgtv, samsungtv, cectv or androidtv (an LG, Samsung, HDMI-CEC
+# or Android TV: beam tv), or beam_dlna / beam_chromecast for a TV set up for casting only
 _beam_tv_tool() {
   local kind
   kind=$(_beam_settings env --tv "${1:-}" --sonos "${2:-}" | sed -n "s/^BEAM_TV_KIND='\{0,1\}\([a-z]*\).*/\1/p")
@@ -165,7 +165,7 @@ _beam() {
   [[ $_beam_cur == = ]] && _beam_cur= # the cursor right after --tv=: bash gives "=" as the word
   COMPREPLY=()
   case $cmd in
-    androidtv|cast|tv-screen|dlna) _beam_tool "$cmd" 1; return ;;
+    cast|tv-screen|dlna) _beam_tool "$cmd" 1; return ;;
   esac
 
   # beam [-t|--tv TV] [-s|--speaker|--sonos SPEAKER] <command> ...; the last -t counts, as in beam.
@@ -272,4 +272,4 @@ _beam() {
   esac
 }
 
-complete -o bashdefault -o default -F _beam beam androidtv cast tv-screen dlna
+complete -o bashdefault -o default -F _beam beam cast tv-screen dlna

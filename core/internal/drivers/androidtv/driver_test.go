@@ -74,7 +74,7 @@ func aTV(t *testing.T, fields map[string]string) (*atvremote.Sim, *Driver) {
 	if err := ensureIdentity(bg); err != nil {
 		t.Fatal(err)
 	}
-	c, err := client()
+	c, err := d.client()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestKeyCodes(t *testing.T) {
 func TestAddressAndPorts(t *testing.T) {
 	d := New(device.Config{Kind: "androidtv"}).(*Driver)
 	_, err := d.address()
-	says(t, err, device.ErrCantDo, "no TV set up yet. Run: beam setup (or: androidtv pair <ip>)")
+	says(t, err, device.ErrCantDo, "no TV set up yet. Run: beam setup")
 	if _, err := d.Connect(bg, device.PairIfNeeded); err == nil || !errors.Is(err, device.ErrCantDo) {
 		t.Errorf("connecting with no TV: %v", err)
 	}
@@ -323,17 +323,19 @@ func TestWakeATVThatRefuses(t *testing.T) {
 	sim, d := aTV(t, nil)
 	set(t, sim, map[string]any{"forget_client": true})
 	_, err := d.Wake(bg)
-	says(t, err, device.ErrNotPaired, "the TV doesn't know this machine any more; pair again: androidtv pair")
+	says(t, err, device.ErrNotPaired, "the TV doesn't know this machine any more; pair again: beam -t living pair")
 }
+
+const notPairedLiving = "not paired yet. Run: beam -t living pair"
 
 func TestConnectErrors(t *testing.T) {
 	sim, d := unpaired(t, nil)
 	_, err := d.open(bg)
-	says(t, err, device.ErrNotPaired, notPairedYet)
+	says(t, err, device.ErrNotPaired, notPairedLiving)
 	ensureIdentity(bg)
 	os.Remove(keyFile())
 	_, err = d.open(bg)
-	says(t, err, device.ErrNotPaired, notPairedYet)
+	says(t, err, device.ErrNotPaired, notPairedLiving)
 	ensureIdentity(bg)
 
 	set(t, sim, map[string]any{"silent": []string{"api"}})
@@ -344,7 +346,7 @@ func TestConnectErrors(t *testing.T) {
 	quiet := New(device.Config{Host: "127.0.0.1", Fields: map[string]string{
 		"api_port": strconv.Itoa(l.Addr().(*net.TCPAddr).Port)}}).(*Driver)
 	_, err = quiet.open(bg)
-	says(t, err, device.ErrUnreachable, "TV at 127.0.0.1 not reachable (no answer). Is it on? Try: androidtv on")
+	says(t, err, device.ErrUnreachable, "TV at 127.0.0.1 not reachable (no answer). Is it on? Try: beam on")
 	ctx, cancel := context.WithCancel(bg)
 	cancel()
 	if _, err := quiet.open(ctx); !errors.Is(err, context.Canceled) || errors.Is(err, device.ErrUnreachable) {
@@ -353,7 +355,7 @@ func TestConnectErrors(t *testing.T) {
 	port := strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
 	l.Close()
 	_, err = quiet.open(bg)
-	says(t, err, device.ErrUnreachable, "TV at 127.0.0.1 not reachable (Couldn't connect to 127.0.0.1:"+port+"). Is it on? Try: androidtv on")
+	says(t, err, device.ErrUnreachable, "TV at 127.0.0.1 not reachable (Couldn't connect to 127.0.0.1:"+port+"). Is it on? Try: beam on")
 	if w := why("h", 1, remotev2.ErrClosed); w != "Connection closed" {
 		t.Errorf("closed: %q", w)
 	}
@@ -363,6 +365,38 @@ func TestConnectErrors(t *testing.T) {
 	quiet.fields = map[string]string{"pair_port": "0"}
 	_, err = quiet.PairWithCode(bg, "", strings.NewReader(""), io.Discard)
 	says(t, err, device.ErrCantDo, "pair_port=0 in the config isn't a port number")
+}
+
+// A TV that says nothing (off) holds status for statusConnectWait, and any other command for
+// connectWait.
+func TestStatusWaitsLessForATVThatsOff(t *testing.T) {
+	unpaired(t, nil)
+	ensureIdentity(bg)
+	old := statusConnectWait
+	t.Cleanup(func() { statusConnectWait = old })
+	if old >= 5*time.Second {
+		t.Errorf("status waits %s, and the bar asks every 5 s", old)
+	}
+	connectWait, statusConnectWait = 1500*time.Millisecond, 100*time.Millisecond
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	quiet := New(device.Config{Host: "127.0.0.1", Fields: map[string]string{
+		"api_port": strconv.Itoa(l.Addr().(*net.TCPAddr).Port)}}).(*Driver)
+	for name, c := range map[string]struct {
+		connect   func() (device.Session, error)
+		from, til time.Duration
+	}{"status": {func() (device.Session, error) { return quiet.ConnectForStatus(bg) }, 100 * time.Millisecond, 1400 * time.Millisecond},
+		"another": {func() (device.Session, error) { return quiet.Connect(bg, device.PairIfNeeded) }, 1500 * time.Millisecond, time.Minute}} {
+		began := time.Now()
+		_, err := c.connect()
+		says(t, err, device.ErrUnreachable, "TV at 127.0.0.1 not reachable (no answer). Is it on? Try: beam on")
+		if took := time.Since(began); took < c.from || took > c.til {
+			t.Errorf("%s waited %s", name, took)
+		}
+	}
 }
 
 // What went wrong with a connection is in the debug log, for a TV certificate Go can't
@@ -382,7 +416,8 @@ func TestSameDevice(t *testing.T) {
 	sim, d := aTV(t, map[string]string{"mac": "02:00:00:00:00:99"})
 	h := sim.Host()
 	_, err := d.open(bg)
-	says(t, err, device.ErrNotPaired, "a different device answers at "+h+"; pair it again with: beam -t living pair")
+	says(t, err, device.ErrNotPaired, "a different device answers at "+h+" than the one saved for living. "+
+		"If it's the right TV, pair it again with: beam -t living pair")
 	for end := time.Now().Add(5 * time.Second); sim.State().Open > 0; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("the connection was left open")
@@ -511,7 +546,7 @@ func TestKeysAndInputs(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"HDMI_0", "HDMI_5", "HDMI_x", "3", "HDMI_18446744073709551619"} {
-		says(t, s.SetInput(bg, device.Input{ID: bad}), device.ErrCantDo, "usage: androidtv input [1-4]")
+		says(t, s.SetInput(bg, device.Input{ID: bad}), device.ErrCantDo, "usage: beam tv input [1-4]")
 	}
 	says(t, s.SetInput(bg, device.Input{ID: "HDMI_02"}), device.ErrCantDo, "unknown key 'TV_INPUT_HDMI_02'")
 	time.Sleep(50 * time.Millisecond)
@@ -574,14 +609,14 @@ func TestFindApp(t *testing.T) {
 		"com.example.app": {ID: "com.example.app"}, "spotify:track:x": {ID: "spotify:track:x", Name: "the link"},
 		"1.x:y":                    {ID: "1.x:y"},
 		"https://example.com/?t=s": {ID: "https://example.com/?t=s", Name: "the link"}} {
-		if a, err := findApp(strings.Fields(words)); err != nil || a != want {
+		if a, err := (&Driver{}).findApp(strings.Fields(words)); err != nil || a != want {
 			t.Errorf("%s: %+v %v", words, a, err)
 		}
 	}
 	for _, words := range []string{"you", "peacock", "nothing"} { // several; not on Android TV; none
-		_, err := findApp([]string{words})
-		says(t, err, device.ErrCantDo, "no app called '"+words+"' that androidtv knows; give its package name (e.g. com.example.app; "+
-			"see: androidtv apps), or set up network debugging (androidtv adb setup) so any installed app opens by name")
+		_, err := (&Driver{}).findApp([]string{words})
+		says(t, err, device.ErrCantDo, "no app called '"+words+"' that Beam knows; give its package name (e.g. com.example.app; "+
+			"see: beam tv apps), or set up network debugging (beam tv adb setup) so any installed app opens by name")
 	}
 	for link, want := range map[string]bool{"https://x": true, "spotify:x": true, "a+b-c.1:x": true, "com.example.app": false,
 		":x": false, "1a:x": false, " https://x": true, "\x00\thttps://x": true, "ht\ttp\r\ns://x": true, " com.example.app": false, "a b:x": false, "": false} {
@@ -636,7 +671,7 @@ func TestPlayYouTube(t *testing.T) {
 	set(t, sim, map[string]any{"refuse_link": 1})
 	says(t, d.PlayYouTube(bg, "dQw4w9WgXcQ", nil), device.ErrCantDo, "the TV couldn't open the YouTube link")
 	os.Remove(certFile())
-	says(t, d.PlayYouTube(bg, "dQw4w9WgXcQ", nil), device.ErrNotPaired, notPairedYet)
+	says(t, d.PlayYouTube(bg, "dQw4w9WgXcQ", nil), device.ErrNotPaired, notPairedLiving)
 }
 
 // ---------- pairing ----------
@@ -683,7 +718,7 @@ func TestPairWithCode(t *testing.T) {
 		"at the second": {answers: []func(string) string{wrong, right}, out: asks + again},
 		"three wrong":   {answers: []func(string) string{wrong, wrong, wrong, right}, out: asks + again + again + "that code didn't match; try again\n", err: "pairing didn't finish"},
 		"none":          {out: asks, err: "no code given"},
-		"closed":        {answers: []func(string) string{right}, set: map[string]any{"close_pairing": true}, out: asks, err: "the TV closed the pairing; run androidtv pair again"},
+		"closed":        {answers: []func(string) string{right}, set: map[string]any{"close_pairing": true}, out: asks, err: "the TV closed the pairing; try again: beam -t living pair"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			sim, d := unpaired(t, nil)
@@ -748,7 +783,7 @@ func TestPairingElsewhereIsntSaved(t *testing.T) {
 	d.host = "127.0.0.9"
 	in, out = typing(s2, right)
 	line, err := d.PairWithCode(bg, "", in, out)
-	if err != nil || line != "paired; not saved, since ANDROIDTV_HOST names a TV other than the one set up (androidtv pair <ip> sets it up)" {
+	if err != nil || line != "paired; not saved, since ANDROIDTV_HOST names a TV other than the one set up (beam setup <ip> sets it up)" {
 		t.Errorf("elsewhere: %q %v", line, err)
 	}
 	if _, err := os.Stat(config.ConfigFile()); err == nil {
@@ -1006,13 +1041,13 @@ func TestWaits(t *testing.T) {
 
 func TestAnAppsNameThatStartsAnothers(t *testing.T) {
 	// YouTube, though YouTube Music starts so too
-	if a, err := findApp([]string{"YouTube"}); err != nil || a.ID != "com.google.android.youtube.tv" {
+	if a, err := (&Driver{}).findApp([]string{"YouTube"}); err != nil || a.ID != "com.google.android.youtube.tv" {
 		t.Errorf("%+v %v", a, err)
 	}
 	sim, d := aTV(t, nil)
 	s := open(t, d)
 	defer s.Close()
-	says(t, s.SetInput(bg, device.Input{ID: "HDMI_x2"}), device.ErrCantDo, "usage: androidtv input [1-4]")
+	says(t, s.SetInput(bg, device.Input{ID: "HDMI_x2"}), device.ErrCantDo, "usage: beam tv input [1-4]")
 	if k := pressed(sim); len(k) != 0 {
 		t.Errorf("pressed %v", k)
 	}
@@ -1169,12 +1204,13 @@ func TestTheMACGoesToTheTVPaired(t *testing.T) {
 	}
 }
 
-// A TV with no name in the config (none that beam makes) is paired by its address.
+// A TV with no name in the config (none that beam makes) is this TV.
 func TestADifferentDeviceWithNoName(t *testing.T) {
 	sim, d := aTV(t, map[string]string{"mac": "02:00:00:00:00:99"})
 	d.info.Name = ""
 	_, err := d.open(bg)
-	says(t, err, device.ErrNotPaired, "a different device answers at "+sim.Host()+"; pair it again with: beam pair "+sim.Host())
+	says(t, err, device.ErrNotPaired, "a different device answers at "+sim.Host()+" than the one saved for this TV. "+
+		"If it's the right TV, pair it again with: beam pair")
 }
 
 // What a TV without a feature lacks is said in the library's fixed words, once closed.

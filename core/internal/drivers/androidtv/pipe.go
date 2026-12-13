@@ -193,7 +193,7 @@ func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) (err er
 				return
 			}
 			if err != nil {
-				p.say("network debugging is set up but adb can't reach the TV; no playbar (see: androidtv adb status)")
+				p.say("network debugging is set up but adb can't reach the TV; no playbar (see: " + s.d.beam("tv adb status") + ")")
 				return
 			}
 			w := &playWatch{p: p, t: t}

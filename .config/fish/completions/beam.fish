@@ -71,8 +71,8 @@ function __beam_at -a cmd n
 end
 
 # The command for the TV `beam tv` talks to (by name, prefix or kind; the last -t counts,
-# as in beam): __beam_lg, __beam_samsung or __beam_cec (an LG, Samsung or HDMI-CEC TV's
-# commands, below), androidtv, or beam_dlna / beam_chromecast for a TV set up for casting only
+# as in beam): __beam_lg, __beam_samsung, __beam_cec or __beam_androidtv (an LG, Samsung, HDMI-CEC
+# or Android TV's commands, below), or beam_dlna / beam_chromecast for a TV set up for casting only
 function __beam_tv_tool
     set -l t (commandline -opc)[2..-1]
     set -l name
@@ -104,7 +104,7 @@ function __beam_tv_tool
         case samsung
             echo __beam_samsung
         case androidtv
-            echo androidtv
+            echo __beam_androidtv
         case dlna
             echo beam_dlna
         case chromecast
@@ -245,6 +245,53 @@ complete -c __beam_cec -n __fish_use_subcommand -a host -d 'The TV\'s adapter'
 complete -c __beam_cec -n '__fish_seen_subcommand_from key' -a 'UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO INPUT POWER VOLUMEUP VOLUMEDOWN MUTE PLAY PAUSE PLAYPAUSE STOP FF REW NEXT PREV CHANNELUP CHANNELDOWN GUIDE RED GREEN YELLOW BLUE'
 complete -c __beam_cec -n '__fish_seen_subcommand_from vol' -a 'up down'
 complete -c __beam_cec -n '__fish_seen_subcommand_from find' -l json -d 'As JSON'
+
+# An Android TV's, the same way
+complete -c __beam_androidtv -f
+complete -c __beam_androidtv -n __fish_use_subcommand -a pair -d 'Pair; type the code the TV shows'
+complete -c __beam_androidtv -n __fish_use_subcommand -a status -d 'Power state, app on screen, volume'
+complete -c __beam_androidtv -n __fish_use_subcommand -a on -d 'Turn the TV on'
+complete -c __beam_androidtv -n __fish_use_subcommand -a off -d 'Standby'
+complete -c __beam_androidtv -n __fish_use_subcommand -a vol -d 'Show or set the volume'
+complete -c __beam_androidtv -n __fish_use_subcommand -a mute -d 'Mute'
+complete -c __beam_androidtv -n __fish_use_subcommand -a unmute -d 'Unmute'
+complete -c __beam_androidtv -n __fish_use_subcommand -a play -d 'Play'
+complete -c __beam_androidtv -n __fish_use_subcommand -a pause -d 'Pause'
+complete -c __beam_androidtv -n __fish_use_subcommand -a stop -d 'Stop'
+complete -c __beam_androidtv -n __fish_use_subcommand -a ff -d 'Fast forward'
+complete -c __beam_androidtv -n __fish_use_subcommand -a rew -d 'Rewind'
+complete -c __beam_androidtv -n __fish_use_subcommand -a next -d 'Next'
+complete -c __beam_androidtv -n __fish_use_subcommand -a prev -d 'Previous'
+complete -c __beam_androidtv -n __fish_use_subcommand -a input -d 'Input menu, or HDMI N'
+complete -c __beam_androidtv -n __fish_use_subcommand -a apps -d 'Apps known by name'
+complete -c __beam_androidtv -n __fish_use_subcommand -a app -d 'Launch an app or open a link'
+complete -c __beam_androidtv -n __fish_use_subcommand -a open -d 'Open a link on the TV'
+complete -c __beam_androidtv -n __fish_use_subcommand -a youtube -d 'Play a YouTube video'
+complete -c __beam_androidtv -n __fish_use_subcommand -a ytsearch -d 'Search YouTube'
+complete -c __beam_androidtv -n __fish_use_subcommand -a key -d 'Press remote keys'
+complete -c __beam_androidtv -n __fish_use_subcommand -a type -d 'Type into the text field on screen'
+complete -c __beam_androidtv -n __fish_use_subcommand -a remote -d 'Interactive remote in this terminal'
+complete -c __beam_androidtv -n __fish_use_subcommand -a pipe -d 'Drive one connection from stdin'
+complete -c __beam_androidtv -n __fish_use_subcommand -a cast -d 'Play videos on the TV'
+complete -c __beam_androidtv -n __fish_use_subcommand -a host -d 'The TV\'s address'
+complete -c __beam_androidtv -n __fish_use_subcommand -a foreground -d 'The app on screen'
+complete -c __beam_androidtv -n __fish_use_subcommand -a adb -d 'Network debugging (ADB): set up, check, stop'
+complete -c __beam_androidtv -n __fish_use_subcommand -a shot -d 'Save a screenshot of the TV (ADB)'
+complete -c __beam_androidtv -n __fish_use_subcommand -a peek -d 'Watch the TV\'s screen in a window (ADB)'
+complete -c __beam_androidtv -n __fish_use_subcommand -a playing -d 'What\'s playing and where (ADB)'
+complete -c __beam_androidtv -n __fish_use_subcommand -a seek -d 'Jump in what\'s playing (ADB)'
+complete -c __beam_androidtv -n __fish_use_subcommand -a close -d 'Stop an app (ADB)'
+complete -c __beam_androidtv -n __fish_use_subcommand -a moonlight -d 'Open Moonlight (beam screen uses it)'
+
+complete -c __beam_androidtv -n '__fish_seen_subcommand_from key' -a 'UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO SEARCH SETTINGS GUIDE INPUT POWER VOLUMEUP VOLUMEDOWN MUTE PLAY PAUSE PLAYPAUSE STOP FF REW NEXT PREV CHANNELUP CHANNELDOWN RED GREEN YELLOW BLUE'
+complete -c __beam_androidtv -n '__fish_seen_subcommand_from vol' -a 'up down'
+complete -c __beam_androidtv -n '__fish_seen_subcommand_from cast' -F
+complete -c __beam_androidtv -n '__fish_seen_subcommand_from type' -l enter -d 'Press Enter after typing'
+complete -c __beam_androidtv -n '__fish_seen_subcommand_from open youtube ytsearch' -l stdin -d 'Read it from stdin'
+complete -c __beam_androidtv -n '__fish_seen_subcommand_from type' -l adb -d 'Type as key presses over ADB'
+complete -c __beam_androidtv -n '__fish_seen_subcommand_from adb' -a 'status setup pair connect off'
+complete -c __beam_androidtv -n '__fish_seen_subcommand_from apps playing' -l json -d 'As JSON'
+complete -c __beam_androidtv -n '__fish_seen_subcommand_from shot' -F
 
 # __beam_sleep_args: at beam tv off, or its --in, on a TV beam can turn off
 function __beam_sleep_args

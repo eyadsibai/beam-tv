@@ -71,9 +71,9 @@ func TestAndroidTVChecksFirst(t *testing.T) {
 		err  string
 		did  string
 	}{
-		"key alone":     {run: func(c *command) int { return c.key(ctx, nil) }, code: 1, err: "androidtv: usage: androidtv key UP|DOWN|ENTER|BACK|HOME|... (several allowed)\n"},
-		"app alone":     {run: func(c *command) int { return c.app(ctx, nil) }, code: 1, err: "androidtv: usage: androidtv app <name|package|url>   (see: androidtv apps)\n"},
-		"open alone":    {run: func(c *command) int { return c.open(ctx, nil) }, code: 1, err: "androidtv: usage: androidtv open <url> | --stdin\n"},
+		"key alone":     {run: func(c *command) int { return c.key(ctx, nil) }, code: 1, err: "androidtv: usage: beam tv key UP|DOWN|ENTER|BACK|HOME|... (several allowed)\n"},
+		"app alone":     {run: func(c *command) int { return c.app(ctx, nil) }, code: 1, err: "androidtv: usage: beam tv app <name|package|url>   (see: beam tv apps)\n"},
+		"open alone":    {run: func(c *command) int { return c.open(ctx, nil) }, code: 1, err: "androidtv: usage: beam tv open <url> | --stdin\n"},
 		"bad params":    {run: func(c *command) int { return c.app(ctx, []string{"x", "--params", "1"}) }, code: 1, err: "androidtv: --params needs a JSON object, e.g. --params '{\"key\": 1}'\n"},
 		"params":        {run: func(c *command) int { return c.app(ctx, []string{"none", "--params", `{"a": 1}`}) }, code: 2, err: "beam: the den (androidtv) can't open an app with --params\n"},
 		"app":           {run: func(c *command) int { return c.app(ctx, []string{"a", "b"}) }, did: "app a b"},
@@ -186,7 +186,7 @@ func TestAndroidTVOpsInGo(t *testing.T) {
 		}
 	}
 	for _, verb := range []string{"devmode", "find", "nonsense"} {
-		if _, msg, _ := v.refuses(verb); msg != "unknown command '"+verb+"'; see: androidtv --help" {
+		if _, msg, _ := v.refuses(verb); msg != "unknown command '"+verb+"'; see: beam tv --help" {
 			t.Errorf("%s: %q", verb, msg)
 		}
 	}
