@@ -20,6 +20,7 @@ TIME. The service looks at the TV once a second, and some of its own waits are l
 TV alone for 8 seconds after handing it a video). No test sleeps for a while and then looks: each
 waits until something is so, with a limit far above what it takes.
 """
+import contextlib
 import json
 import os
 import pathlib
@@ -288,11 +289,36 @@ class CasterHome(harness.Home):
             pass
         return pid
 
+    def services(self):
+        """Every service process of this home. There can be more than the one that answers: of several
+        clients at once each starts one, and those that lose the port end when they find it taken."""
+        script = str(self.install / "bin" / "cast")
+        if not LINUX:
+            rows = subprocess.run(["ps", "-axww", "-o", "pid=", "-o", "args="], capture_output=True, text=True, check=True,
+                                  timeout=30).stdout.splitlines()
+            return [int(r.split()[0]) for r in rows if r.endswith(f" {script} daemon")]
+        pids = []
+        for d in pathlib.Path("/proc").iterdir():
+            try:
+                if d.name.isdigit() and (d / "cmdline").read_bytes().endswith(f"\0{script}\0daemon\0".encode()) \
+                        and self.mine(int(d.name)):
+                    pids.append(int(d.name))
+            except OSError:   # ended meanwhile, or another user's
+                pass
+        return pids
+
     def end(self):
-        """No service from here on."""
+        """No service from here on: neither the one that answers nor one still starting, which
+        would have the port, and the next test's service not, once this one is gone."""
         pid = self.signal(signal.SIGKILL)
-        if pid:
-            wait_for(lambda: not alive(pid), "the service to be gone")
+
+        def none_left():
+            left = self.services()
+            for p in left:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(p, signal.SIGKILL)
+            return not left and not (pid and alive(pid))
+        wait_for(none_left, "the services to be gone")
 
     def reset(self):
         """As just installed: no service, nothing remembered, no videos, no TV."""

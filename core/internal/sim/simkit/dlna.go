@@ -1,0 +1,309 @@
+//go:build linux || darwin
+
+package simkit
+
+import (
+	"context"
+	"fmt"
+	"html"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// The services of a TV's DLNA MediaRenderer.
+const (
+	AVTransport       = "urn:schemas-upnp-org:service:AVTransport:1"
+	RenderingControl  = "urn:schemas-upnp-org:service:RenderingControl:1"
+	ConnectionManager = "urn:schemas-upnp-org:service:ConnectionManager:1"
+)
+
+// Envelope is a SOAP reply with body.
+func Envelope(body string) string {
+	return `<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" ` +
+		`s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>` + body + `</s:Body></s:Envelope>`
+}
+
+// Fault is a SOAP reply with a UPnP error.
+func Fault(code int, text string) string {
+	return Envelope(`<s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail>` +
+		`<UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>` + strconv.Itoa(code) + `</errorCode>` +
+		`<errorDescription>` + text + `</errorDescription></UPnPError></detail></s:Fault>`)
+}
+
+// Response is the SOAP reply to service's action, with out in it.
+func Response(service, action, out string) string {
+	return Envelope(`<u:` + action + `Response xmlns:u="` + service + `">` + out + `</u:` + action + `Response>`)
+}
+
+// SOAPAction is the action a request is for: what follows the # in its SOAPAction header.
+func SOAPAction(r *http.Request) string {
+	a := strings.Trim(r.Header.Get("SOAPAction"), `"`)
+	return a[strings.LastIndexByte(a, '#')+1:]
+}
+
+// Arg is the argument name of a SOAP request, as written.
+func Arg(body, name string) string {
+	if m := regexp.MustCompile(`<` + name + `>([^<]*)</` + name + `>`).FindStringSubmatch(body); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// EscapeXML is xml.sax.saxutils.escape.
+func EscapeXML(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
+}
+
+// PlayerState is a Player and what was done with it.
+type PlayerState struct {
+	State       string   `json:"state"`
+	URI         string   `json:"uri"`
+	Position    int      `json:"position"`
+	Actions     []string `json:"actions"`
+	ActionTimes [][2]any `json:"action_times"` // the action, and when (Monotonic)
+	Fetches     []Fetch  `json:"fetches"`
+	Refuse      bool     `json:"refuse"`
+}
+
+// Fetch is a video the TV fetched: the HTTP status (0: no answer), the bytes read, when it
+// began (Monotonic), and whether it's over.
+type Fetch struct {
+	Status int     `json:"status"`
+	Bytes  int64   `json:"bytes"`
+	At     Seconds `json:"at"`
+	Done   bool    `json:"done"`
+}
+
+// Player is a MediaRenderer's AVTransport, as a TV's DLNA player answers it: SetAVTransportURI,
+// Play, Pause, Stop, Seek and the Get*Info actions. Playback follows a clock from Play, which
+// stands still while paused. Play fetches the whole video, as a TV does, from the TV's own
+// address.
+type Player struct {
+	host   string
+	now    func() time.Time // playback's clock
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+
+	mu                       sync.Mutex
+	refuse                   bool // SetAVTransportURI fails
+	transport, uri, duration string
+	playedAt                 time.Time
+	base                     int // where playback was when its clock last started
+	actions                  []string
+	times                    []Seconds
+	fetches                  []*Fetch
+}
+
+// NewPlayer is a player with nothing loaded, on the TV at host.
+func NewPlayer(host string) *Player {
+	p := &Player{host: host, now: time.Now}
+	p.ctx, p.cancel = context.WithCancel(context.Background())
+	p.Clear()
+	return p
+}
+
+// Close ends the fetches under way.
+func (p *Player) Close() {
+	p.cancel()
+	p.wg.Wait()
+}
+
+// Clear empties it and its log; a fetch still running is left out of the new one.
+func (p *Player) Clear() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.transport, p.uri, p.duration, p.base = "NO_MEDIA_PRESENT", "", "", 0
+	p.actions, p.times, p.fetches = nil, nil, nil
+}
+
+// Refuse has it refuse every video, or take them.
+func (p *Player) Refuse(on bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.refuse = on
+}
+
+// State is a copy of its state.
+func (p *Player) State() PlayerState {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	st := PlayerState{State: p.transport, URI: p.uri, Position: p.position(), Actions: append([]string{}, p.actions...),
+		ActionTimes: [][2]any{}, Fetches: []Fetch{}, Refuse: p.refuse}
+	for i, a := range p.actions {
+		st.ActionTimes = append(st.ActionTimes, [2]any{a, p.times[i]})
+	}
+	for _, f := range p.fetches {
+		st.Fetches = append(st.Fetches, *f)
+	}
+	return st
+}
+
+// position is where playback is, up to the duration if the metadata gave one (p.mu held).
+func (p *Player) position() int {
+	if p.transport != "PLAYING" && p.transport != "PAUSED_PLAYBACK" {
+		return 0
+	}
+	secs := p.base
+	if p.transport == "PLAYING" {
+		secs += int(p.now().Sub(p.playedAt).Seconds())
+	}
+	if total, ok := hmsSeconds(p.duration); ok {
+		return min(secs, total)
+	}
+	return secs
+}
+
+var hms = regexp.MustCompile(`^(\d+):(\d\d):(\d\d)(?:\.\d+)?$`)
+
+// hmsSeconds is the seconds in "1:02:03" or "0:00:05.000"; false for anything else.
+func hmsSeconds(s string) (int, bool) {
+	m := hms.FindStringSubmatch(strings.TrimSpace(s))
+	if m == nil {
+		return 0, false
+	}
+	h, err := strconv.Atoi(m[1])
+	min, _ := strconv.Atoi(m[2])
+	sec, _ := strconv.Atoi(m[3])
+	return h*3600 + min*60 + sec, err == nil
+}
+
+var playerActions = []string{"SetAVTransportURI", "Play", "Pause", "Stop", "Seek", "GetTransportInfo", "GetPositionInfo",
+	"GetMediaInfo"}
+
+var durationAttr = regexp.MustCompile(`duration="([^"]+)"`)
+
+// Do is the HTTP status and SOAP reply for one action, body being the request's.
+func (p *Player) Do(action, body string) (int, string) {
+	arg := func(name string) string { return html.UnescapeString(Arg(body, name)) }
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.actions, p.times = append(p.actions, action), append(p.times, Seconds(Monotonic()))
+	if !slices.Contains(playerActions, action) {
+		return 500, Fault(401, "Invalid Action")
+	}
+	out := ""
+	switch action {
+	case "SetAVTransportURI":
+		if p.refuse {
+			return 500, Fault(714, "Illegal MIME-type")
+		}
+		p.uri, p.transport, p.base, p.duration = arg("CurrentURI"), "STOPPED", 0, ""
+		if m := durationAttr.FindStringSubmatch(arg("CurrentURIMetaData")); m != nil {
+			p.duration = m[1]
+		}
+	case "Play":
+		if p.uri == "" {
+			return 500, Fault(701, "Transition not available")
+		}
+		if p.transport != "PAUSED_PLAYBACK" { // from the start; a resume goes on from where it paused
+			p.base = 0
+			f := &Fetch{At: Seconds(Monotonic())}
+			p.fetches = append(p.fetches, f)
+			p.wg.Add(1)
+			go p.fetch(p.uri, f)
+		}
+		if p.transport != "PLAYING" {
+			p.playedAt = p.now()
+		}
+		p.transport = "PLAYING"
+	case "Pause":
+		if p.transport == "PLAYING" {
+			p.base, p.transport = p.position(), "PAUSED_PLAYBACK"
+		}
+	case "Stop":
+		p.transport, p.base = "STOPPED", 0
+		if p.uri == "" {
+			p.transport = "NO_MEDIA_PRESENT"
+		}
+	case "Seek":
+		target, ok := hmsSeconds(arg("Target"))
+		if arg("Unit") != "REL_TIME" {
+			return 500, Fault(710, "Seek mode not supported")
+		}
+		if !ok || p.transport != "PLAYING" && p.transport != "PAUSED_PLAYBACK" {
+			return 500, Fault(711, "Illegal seek target")
+		}
+		p.base, p.playedAt = target, p.now() // (position stops at the end)
+	case "GetTransportInfo":
+		out = "<CurrentTransportState>" + p.transport + "</CurrentTransportState>" +
+			"<CurrentTransportStatus>OK</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed>"
+	case "GetPositionInfo":
+		duration, at := p.duration, p.position()
+		if duration == "" {
+			duration = "NOT_IMPLEMENTED"
+		}
+		out = fmt.Sprintf("<Track>1</Track><TrackDuration>%s</TrackDuration><TrackURI>%s</TrackURI><RelTime>%d:%02d:%02d</RelTime>",
+			duration, EscapeXML(p.uri), at/3600, at/60%60, at%60)
+	case "GetMediaInfo":
+		tracks := 0
+		if p.uri != "" {
+			tracks = 1
+		}
+		out = fmt.Sprintf("<NrTracks>%d</NrTracks><CurrentURI>%s</CurrentURI>", tracks, EscapeXML(p.uri))
+	}
+	return 200, Response(AVTransport, action, out)
+}
+
+// fetch reads a whole video, over plain HTTP whatever its link says, and notes it in f.
+func (p *Player) fetch(link string, f *Fetch) {
+	defer p.wg.Done()
+	defer func() {
+		p.mu.Lock()
+		f.Done = true
+		p.mu.Unlock()
+	}()
+	u, err := url.Parse(link)
+	if err != nil || u.Hostname() == "" {
+		return
+	}
+	port := u.Port()
+	if port == "" {
+		port = "80"
+	}
+	d := net.Dialer{Timeout: fetchStall, LocalAddr: &net.TCPAddr{IP: net.ParseIP(p.host)}}
+	conn, err := d.DialContext(p.ctx, "tcp4", net.JoinHostPort(u.Hostname(), port))
+	if err != nil {
+		return
+	}
+	defer context.AfterFunc(p.ctx, func() { conn.Close() })()
+	defer conn.Close()
+	u.Scheme = "http"
+	req := &http.Request{Method: "GET", URL: u, Host: u.Host, Header: http.Header{"Range": {"bytes=0-"}}}
+	tr := &http.Transport{DisableKeepAlives: true, DisableCompression: true, Proxy: nil,
+		DialContext: func(context.Context, string, string) (net.Conn, error) { return stallConn{conn}, nil }}
+	resp, err := tr.RoundTrip(req) // RoundTrip: a TV's own player decides what to do with a redirect
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	p.mu.Lock()
+	f.Status = resp.StatusCode
+	p.mu.Unlock()
+	for buf := make([]byte, 64<<10); ; {
+		n, err := resp.Body.Read(buf)
+		p.mu.Lock()
+		f.Bytes += int64(n)
+		p.mu.Unlock()
+		if err != nil {
+			return
+		}
+	}
+}
+
+// fetchStall is how long a fetch waits for anything more to come.
+const fetchStall = 30 * time.Second
+
+type stallConn struct{ net.Conn }
+
+func (c stallConn) Read(b []byte) (int, error) {
+	c.SetReadDeadline(time.Now().Add(fetchStall))
+	return c.Conn.Read(b)
+}
