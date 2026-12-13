@@ -1,0 +1,127 @@
+package discover
+
+import (
+	"errors"
+	"math/rand/v2"
+	"net"
+	"net/netip"
+	"strings"
+)
+
+// Network is an IPv4 network this computer is directly on, to look for devices in.
+type Network struct {
+	Own    netip.Addr   // this computer's address on it
+	Link   netip.Prefix // all of it
+	Search netip.Prefix // what's asked address by address: Link, or the /24 around Own in one too large for that
+	start  int          // where in Search to start asking
+}
+
+// maxAddresses is how many addresses a network may have to be asked one by one.
+const maxAddresses = 1024
+
+// notLANs are how the interfaces of containers, virtual machines, VPNs and macOS's own links
+// (AirDrop, tunnels) start: nobody's TV is there.
+var notLANs = []string{"docker", "br-", "veth", "virbr", "tailscale", "wg", "tun", "zt",
+	"utun", "awdl", "llw", "gif", "stf", "anpi", "ap"}
+
+// lans are the only addresses looked at: the private ones, link-local, and TEST-NET-1, which is
+// on no real network (the tests' network is made of it; discover.py takes it too).
+var lans = []netip.Prefix{
+	netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12"), netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("169.254.0.0/16"), netip.MustParsePrefix("192.0.2.0/24"),
+}
+
+// Networks are the private networks this computer is directly on, never a VPN's: nil when Off.
+// Each call is for one search, with another place to start in them: the searches by mDNS, by
+// SSDP and so on that make it up, given the same networks, ask the same addresses at about the
+// same time, and the next search doesn't leave out the same ones (batches).
+func Networks() ([]Network, error) {
+	if Off() {
+		return nil, nil
+	}
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil, err
+	}
+	var nets []Network
+	start := rand.IntN(maxAddresses)
+	for _, i := range ifaces {
+		addrs, err := i.Addrs()
+		if err != nil { // it went away
+			continue
+		}
+		nets = append(nets, networksOf(i.Name, i.Flags, addrs)...)
+	}
+	for i := range nets {
+		nets[i].start = start
+	}
+	return nets, nil
+}
+
+// networksOf are the networks to search that one interface is on.
+func networksOf(name string, flags net.Flags, addrs []net.Addr) []Network {
+	// A VPN's interface is point to point, whatever its name
+	if flags&net.FlagUp == 0 || flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 {
+		return nil
+	}
+	for _, p := range notLANs {
+		if strings.HasPrefix(name, p) {
+			return nil
+		}
+	}
+	var nets []Network
+	for _, a := range addrs {
+		ipn, ok := a.(*net.IPNet)
+		if !ok {
+			continue
+		}
+		own, ok := netip.AddrFromSlice(ipn.IP)
+		bits, size := ipn.Mask.Size()
+		own = own.Unmap()
+		if !ok || !own.Is4() || size != 32 || bits > 30 || !private(netip.PrefixFrom(own, bits)) {
+			continue
+		}
+		n := Network{Own: own, Link: netip.PrefixFrom(own, bits).Masked()}
+		if n.Search = n.Link; 1<<(32-bits) > maxAddresses {
+			n.Search = netip.PrefixFrom(own, 24).Masked()
+		}
+		nets = append(nets, n)
+	}
+	return nets
+}
+
+// private says whether all of p is in one of lans.
+func private(p netip.Prefix) bool {
+	for _, l := range lans {
+		if p.Bits() >= l.Bits() && l.Contains(p.Addr()) {
+			return true
+		}
+	}
+	return false
+}
+
+var errNetwork = errors.New("not a network to search")
+
+// check is an error unless n is one that networksOf could have made, as far as it matters to a
+// search: the addresses are IPv4, and not too many.
+func (n Network) check() error {
+	if !n.Own.Is4() || !n.Link.IsValid() || !n.Search.IsValid() || !n.Search.Addr().Is4() || 1<<(32-n.Search.Bits()) > maxAddresses {
+		return errNetwork
+	}
+	return nil
+}
+
+// hosts are n's addresses to ask: not this computer's own, nor the network's first and last.
+// None of one that fails check.
+func (n Network) hosts() []netip.Addr {
+	if n.check() != nil {
+		return nil
+	}
+	var hosts []netip.Addr
+	for a := n.Search.Masked().Addr().Next(); n.Search.Contains(a.Next()); a = a.Next() {
+		if a != n.Own {
+			hosts = append(hosts, a)
+		}
+	}
+	return hosts
+}

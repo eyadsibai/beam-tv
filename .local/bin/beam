@@ -141,13 +141,12 @@ SHARE="${SELF%/*}/../share/beam"
 # mute, unmute, input, key, the media keys, pipe, remote, what it can't do and beam tv
 # [<command>] on an HDMI-CEC TV; LG's but devmode, youtube search and
 # beam tv find (beam discover) on a Samsung TV; status, on, vol, mute, unmute, play,
-# pause, stop and youtube (beam tv <them> too) on a Google Cast device; status, on, off, vol,
-# mute, unmute, key, input, app, open, youtube, the media keys and pair on an Android TV
-# (status and app only without network debugging); vol, mute and unmute through a speaker of
-# any kind (Sonos, HEOS, MusicCast), for any TV, and that speaker's line in status; and beam
-# sonos. It hands the rest back with BEAM_CORE_DECLINED set: other kinds of TV, scenes,
-# setup. A speaker here (a scene's lines, status on another kind of TV) is beam-core's too
-# (core_speaker), with BEAM_NO_CORE=1 as without.
+# pause, stop and youtube (beam tv <them> too) on a Google Cast device; LG's but devmode
+# and youtube search, and beam tv [<command>] (androidtv's commands), on an Android TV; vol,
+# mute and unmute through a speaker of any kind (Sonos, HEOS, MusicCast), for any TV, and that
+# speaker's line in status; and beam sonos. It hands the rest back with BEAM_CORE_DECLINED
+# set: other kinds of TV, scenes, setup. A speaker here (a scene's lines, status on another
+# kind of TV) is beam-core's too (core_speaker), with BEAM_NO_CORE=1 as without.
 # What this script does for an LG, Samsung or HDMI-CEC TV itself goes to beam-core too (core_tv),
 # so Beam needs it. BEAM_NO_CORE=1 keeps whole commands here; the TV's half is still beam-core's.
 CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
@@ -179,9 +178,9 @@ if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
   unset BEAM_CORE_DECLINED
 elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
   # go_tv_set_up <command>: whether the config sets up a TV whose beam tv <command> Go may do
-  # ("" is beam tv alone, the tool's help: Go's for HDMI-CEC, bash's way for the others)
-  # (BEAM_TV_<name>="lg ...", or any of TV_KINDS' names for LG, Samsung and HDMI-CEC; for Google
-  # Cast, what chromecast_tv took), read without sourcing it: it goes to Go only then (Go hands back
+  # ("" is beam tv alone, the tool's help: Go's for Android TV and HDMI-CEC, bash's way for the others)
+  # (BEAM_TV_<name>="lg ...", or any of TV_KINDS' names for LG, Samsung, Android TV and HDMI-CEC; for
+  # Google Cast, what chromecast_tv took), read without sourcing it: it goes to Go only then (Go hands back
   # any it doesn't take, or that isn't its TV's; below, an LG, Samsung or HDMI-CEC TV's goes to
   # beam-core tv all the same). The config only, not the learned file: safe, as a beam tv this
   # misses still reaches beam-core tv from bash (core_tv) on those TVs, and bash's own way for the others
@@ -192,7 +191,7 @@ elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
     while IFS= read -r line || [[ -n $line ]]; do
       # its kind, any case, as TV_KINDS takes it (only ever compared)
       [[ $line =~ $re ]] || continue
-      [[ ${BASH_REMATCH[2],,} == @(cec|hdmi|hdmicec) ]] && return 0
+      [[ ${BASH_REMATCH[2],,} == @(cec|hdmi|hdmicec|androidtv|android|googletv) ]] && return 0
       [[ ${BASH_REMATCH[2],,} == @(lg|lgtv|webos|samsung|samsungtv|tizen) && -n $1 ]] && return 0
       [[ ${BASH_REMATCH[2],,} == @(chromecast|googlecast|nest) &&
          $1 == @(vol|volume|mute|unmute|play|pause|stop|youtube) ]] && return 0

@@ -165,21 +165,51 @@ func TestAPipeNobodyReads(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			out, errs := broken(), broken()
 			b := &beam{stdout: out, stderr: errs}
-			ctx, stop, caught := b.untilStopped(context.Background())
-			w := c.write(b, broken())
-			for range 3 { // after the first too, a write fails and kills nothing
-				if _, err := w.Write([]byte("x")); !errors.Is(err, syscall.EPIPE) {
-					t.Fatalf("the write: %v", err)
+			var ended bool
+			code := b.stoppably(context.Background(), func(ctx context.Context) int {
+				w := c.write(b, broken())
+				for range 3 { // after the first too, a write fails and kills nothing
+					if _, err := w.Write([]byte("x")); !errors.Is(err, syscall.EPIPE) {
+						t.Fatalf("the write: %v", err)
+					}
 				}
+				time.Sleep(50 * time.Millisecond) // a SIGPIPE wrongly taken for beam's has come by now
+				ended = ctx.Err() != nil
+				return 7
+			})
+			want := 7
+			if c.sig != 0 {
+				want = 128 + c.sig
 			}
-			time.Sleep(50 * time.Millisecond) // a SIGPIPE wrongly taken for beam's has come by now
-			if sig := caught(); sig != c.sig || (ctx.Err() != nil) != (c.sig != 0) {
-				t.Errorf("caught %d, ctx %v; want signal %d", sig, ctx.Err(), c.sig)
+			if code != want || ended != (c.sig != 0) || b.endBy != 0 {
+				t.Errorf("exit %d, ended %v, to end by %v; want exit %d", code, ended, b.endBy, want)
 			}
-			stop()
 			if b.stdout != io.Writer(out) || b.stderr != io.Writer(errs) {
 				t.Error("stdout and stderr aren't put back")
 			}
 		})
+	}
+}
+
+// A write that fails for any other reason is the command's to say, not a reader that has gone.
+func TestAnotherWriteErrorIsntAReaderGone(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	w.Close()
+	b := &beam{stdout: w, stderr: io.Discard}
+	code := b.stoppably(context.Background(), func(ctx context.Context) int {
+		if _, err := b.stdout.Write([]byte("x")); err == nil || errors.Is(err, syscall.EPIPE) {
+			t.Errorf("the write: %v", err)
+		}
+		if ctx.Err() != nil {
+			t.Error("told to stop")
+		}
+		return 7
+	})
+	if code != 7 {
+		t.Errorf("exit %d, want the command's own", code)
 	}
 }
