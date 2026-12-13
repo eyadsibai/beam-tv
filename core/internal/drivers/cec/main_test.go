@@ -2,6 +2,7 @@ package cec
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -205,8 +206,13 @@ func (l fakeLog) entries(t *testing.T) []map[string]any {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Whole lines only: the fake makes the file, then writes to it, and may be at it now
+	end := bytes.LastIndexByte(b, '\n')
+	if end < 0 {
+		return nil
+	}
 	var out []map[string]any
-	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+	for _, line := range strings.Split(string(b[:end]), "\n") {
 		var e map[string]any
 		if err := json.Unmarshal([]byte(line), &e); err != nil {
 			t.Fatalf("%q: %v", line, err)
@@ -214,6 +220,19 @@ func (l fakeLog) entries(t *testing.T) []map[string]any {
 		out = append(out, e)
 	}
 	return out
+}
+
+// The log read while the fake is at it: only its whole lines count.
+func TestAFakeLogHalfWritten(t *testing.T) {
+	l := newFakeLog(t)
+	for text, want := range map[string]int{"": 0, `{"in"`: 0, "{\"in\": \"x\"}\n": 1, "{\"in\": \"x\"}\n{\"i": 1} {
+		if err := os.WriteFile(l.path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if n := len(l.entries(t)); n != want {
+			t.Errorf("%q: %d entries, want %d", text, n, want)
+		}
+	}
 }
 
 // sent is the lines the fake was sent, `self` included.

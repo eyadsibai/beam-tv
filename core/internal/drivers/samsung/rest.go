@@ -17,6 +17,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
 )
@@ -46,7 +47,7 @@ func tlsConfig(host string) *tls.Config {
 // is on the local network), no connection kept for later.
 func client(host string, timeout time.Duration) *http.Client {
 	return &http.Client{Timeout: timeout, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true,
-		TLSClientConfig: tlsConfig(host), DialContext: (&net.Dialer{Timeout: timeout}).DialContext}}
+		TLSClientConfig: tlsConfig(host), DialContext: netdial.Dialer{Timeout: timeout}.DialContext}}
 }
 
 // info is the TV's REST device info: its "device" (empty when there's none), and whether

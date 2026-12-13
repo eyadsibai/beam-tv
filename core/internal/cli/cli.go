@@ -3,18 +3,17 @@
 // which runs it for the commands it has and takes back the rest:
 //
 //	beam status [--json], beam on, beam off, beam vol [N|up|down], beam mute, beam unmute
-//	(and beam tv on, beam tv off), beam pipe and beam remote, on an LG TV with no
-//	speaker linked; beam app, close, input, key, notify, apps --all [--json], open, type,
+//	(and beam tv on, beam tv off), beam pipe and beam remote, on an LG TV;
+//	beam app, close, input, key, notify, apps --all [--json], open, type,
 //	gridtype, shot, peek, play, pause, stop, ff, rew, pair, devmode, youtube <url|id> and
-//	youtube search [--on-tv] on an LG TV, speaker or not; the same on a Samsung TV (the
-//	same rule for a speaker) but devmode, youtube search and beam pair <address>; beam
+//	youtube search [--on-tv] too; the same on a Samsung TV but devmode, youtube search and beam pair <address>; beam
 //	status [--json], on, vol, mute, unmute, play, pause, stop and youtube <url|id> (beam tv
 //	<them> too) on a Google Cast device, with what it can't do said as the bash beam said it;
-//	and beam vol, mute and unmute through a Sonos, and beam sonos
-//	volume|relative_volume|mute|playback, for any TV or none (speaker.go)
+//	beam status, on, off, vol, mute, unmute, key, input, app, open, youtube, the media keys
+//	and pair on an Android TV; and beam vol, mute and unmute through a speaker (Sonos, HEOS,
+//	MusicCast), for any TV or none, its line in status, and beam sonos (speaker.go, soco.go)
 //
-// Anything else (another kind of TV, another kind of speaker, status or a remote with a
-// speaker linked, a sleep timer, a command that isn't here yet, settings it can't read)
+// Anything else (another kind of TV, a sleep timer, a command that isn't here yet, settings it can't read)
 // goes back to the bash beam unchanged: Go hands over with BEAM_CORE_DECLINED=1 set,
 // and the bash beam never hands it to Go again. What Go does, it prints exactly as the
 // bash beam prints it, held to that by the contract tests (tests/contract/test_beam_lg.py,
@@ -36,6 +35,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv"  // registers the androidtv driver
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/cec"        // registers the cec driver
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/chromecast" // registers the chromecast driver
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/lg"         // registers the lg driver
@@ -231,6 +231,13 @@ var goKinds = map[string]map[op]bool{
 		opUnmute: true, opPipe: true, opRemote: true, opApp: true, opClose: true, opInput: true, opKey: true,
 		opNotify: true, opAppsAll: true, opOpen: true, opType: true, opGridType: true, opShot: true,
 		opPeek: true, opMedia: true, opPair: true, opYoutube: true},
+	// Android TV (Go core phase 5, part 3): the remote's own commands. What needs network
+	// debugging (type, the pipe and remote, shot, peek, close, apps --all, and with adb set
+	// up status and app: device.Partial) is the Python androidtv's until part 4; and
+	// beam tv <command>, but on and off, stays the bash beam's (not in toolKinds)
+	"androidtv": {opStatus: true, opStatusJSON: true, opOn: true, opOff: true, opVol: true, opMute: true,
+		opUnmute: true, opKey: true, opInput: true, opApp: true, opOpen: true, opYoutube: true, opMedia: true,
+		opPair: true},
 	// Google Cast (Go core phase 6, part 3): everything chromecast_tv took, the rest said
 	// as it said it, but its notYet
 	"chromecast": nil,
@@ -538,6 +545,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	drv, err := device.Open(cfg)
 	if err != nil {
+		return b.declined()
+	}
+	if p, ok := drv.(device.Partial); ok && p.LeavesToBash(verb) { // not its own yet
 		return b.declined()
 	}
 	tvName := ""

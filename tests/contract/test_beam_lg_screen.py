@@ -478,11 +478,12 @@ class HandedBack(BeamTestCase):
         self.assertEqual((p.returncode, p.stderr), (1, b"beam: devmode is for LG webOS TVs only\n"))
 
     def test_through_the_tvs_own_tool(self):
-        # (Samsung's are Go's now: test_beam_samsung.py has them)
+        # (Samsung's are Go's now, and Android TV's but for what needs network debugging:
+        # test_beam_samsung.py and test_beam_androidtv.py have them)
         stub = lg.stub(self.home.bin / "androidtv", "import sys; print('androidtv', *sys.argv[1:])\n")
         self.addCleanup(stub.unlink)
         self.home.tvs(("living", f"lg {self.sim.host}"), ("atv", "androidtv 127.0.0.9"))
-        for args in (("play",), ("pair",), ("open", "https://example.com"), ("type", "--enter", "x")):
+        for args in (("type", "--enter", "x"), ("gridtype", "x"), ("shot",), ("peek",)):
             with self.subTest(args=args):
                 p = self.same_both_ways("atv", *args)
                 self.assertEqual((p.returncode, p.stdout), (0, ("androidtv " + " ".join(args) + "\n").encode()))

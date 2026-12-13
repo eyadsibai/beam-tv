@@ -44,14 +44,23 @@ func (c *command) valueArg(args []string, usage string) (string, int) {
 
 // open is beam open <url> | --stdin: a link in the TV's web browser.
 func (c *command) open(ctx context.Context, args []string) int {
+	var target string
+	var code int
+	first := c.voice().first("open") // the link before the TV, as androidtv took it
+	if first {
+		if target, code = c.valueArg(args, c.voice().usage("open")); code != 0 {
+			return code
+		}
+	}
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
 		return code
 	}
 	defer s.Close()
-	target, code := c.valueArg(args, c.voice().usage("open"))
-	if code != 0 {
-		return code
+	if !first {
+		if target, code = c.valueArg(args, c.voice().usage("open")); code != 0 {
+			return code
+		}
 	}
 	o, ok := s.(device.Opener)
 	if !ok {

@@ -74,6 +74,12 @@ type voice struct {
 	// help is beam tv --help (and beam tv alone): the tool's own help, while its commands
 	// are beam tv's.
 	help string
+	// usageFirst are the commands whose missing (or unfound) argument the tool said before
+	// it reached the TV, where the rest are checked after connecting (androidtv: key, app,
+	// open). argsFirst is every command's.
+	usageFirst []string
+	// quietLaunch: app prints nothing once the app opens (androidtv), not "launched <name>".
+	quietLaunch bool
 }
 
 // usages are what each command takes, as its usage line says after "usage: <tool> ".
@@ -122,6 +128,13 @@ var voices = map[string]voice{
 			"close": "close apps"},
 		help: cectvHelp,
 	},
+	"androidtv": {tool: "androidtv", levelOnly: true, joinedVolume: true, quietLaunch: true,
+		usageFirst: []string{"key", "app", "open"},
+		usages: map[string]string{
+			"key":   "key UP|DOWN|ENTER|BACK|HOME|... (several allowed)",
+			"input": "input [1-4]",
+			"app":   "app <name|package|url>   (see: androidtv apps)",
+		}},
 }
 
 // cectvHelp is cectv --help, as beam tv --help says it for an HDMI-CEC TV.
@@ -185,6 +198,9 @@ func (v voice) volume(vol device.Volume) string {
 	}
 	return v.volumeLine(vol)
 }
+
+// first says whether cmd's arguments are checked before connecting (usageFirst).
+func (v voice) first(cmd string) bool { return v.argsFirst || slices.Contains(v.usageFirst, cmd) }
 
 // say writes "<tool>: <msg>" to w.
 func (v voice) say(w io.Writer, msg any) {

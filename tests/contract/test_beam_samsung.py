@@ -546,7 +546,7 @@ class Remote(BeamTestCase):
                         except OSError:
                             break
                 return want in out
-            self.assertTrue(read_until(b"q quit"), out)
+            self.assertTrue(read_until(b"q quit\r\n"), out)
             # The help comes before the terminal goes raw, which drops what was typed before it
             # (samsungtvws connects at the first key): wait for raw mode
             def raw():
