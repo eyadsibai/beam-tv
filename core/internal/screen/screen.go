@@ -133,6 +133,7 @@ type Screen struct {
 	moved   bool         // it moved the sound
 	left    string       // the virtual monitor the undo couldn't remove
 	mute    bool         // the undo couldn't put the sound back in time
+	waited  bool         // it said that it waits for another command: once is enough
 
 	waits atomic.Pointer[string] // what's being put back now, for Nudged
 
@@ -335,7 +336,7 @@ func (s *Screen) locked(ctx context.Context, do func(letGo func()) error) error 
 	}
 	letGo := sync.OnceFunc(func() { dir.Close() })
 	defer letGo()
-	began, said := time.Now(), false
+	began := time.Now()
 	for {
 		err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if err == nil {
@@ -347,8 +348,8 @@ func (s *Screen) locked(ctx context.Context, do func(letGo func()) error) error 
 		if time.Since(began) > s.limited(lockWait) {
 			return failure("another beam screen command is still at work; try again in a moment")
 		}
-		if !said && time.Since(began) > s.limited(lockQuiet) {
-			said = true
+		if !s.waited && time.Since(began) > s.limited(lockQuiet) {
+			s.waited = true
 			s.warn("waiting for another beam screen command to finish")
 		}
 		select {

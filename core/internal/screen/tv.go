@@ -3,11 +3,14 @@ package screen
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"hash/crc32"
 	"os"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
 )
 
 // TV is the TV's end of it, for one Beam can wake and open Moonlight on (an LG or Android TV).
@@ -17,9 +20,12 @@ type TV interface {
 	On(ctx context.Context) bool           // is it on: false too when it doesn't answer
 	Wake(ctx context.Context)              // turn it on
 	Foreground(ctx context.Context) string // the app on its screen, "" when it doesn't say
-	Close(ctx context.Context)             // Moonlight, with nothing opened in its place
-	Launch(ctx context.Context, app string)
-	Home(ctx context.Context) // after Close, when there's no app to go back to
+	// Close closes Moonlight, with nothing opened in its place. Like Launch and Home it says whether
+	// the TV did it: a refusal is one of package device's, and any other error is no answer. What
+	// can't be closed from here, or is told already, is none.
+	Close(ctx context.Context) error
+	Launch(ctx context.Context, app string) error
+	Home(ctx context.Context) error // after Close, when there's no app to go back to
 	// Open opens Moonlight, going straight to the computer with that id ("": not known) and its
 	// app, afresh by itself (OpensAfresh) or once Close has closed one left open. into is whether it's on
 	// its way there; when it isn't, lines say what there's left to do.
@@ -43,6 +49,26 @@ func (s *Screen) tv(ctx context.Context, patience time.Duration, do func(context
 	ctx, stop := context.WithTimeout(ctx, s.limited(patience))
 	defer stop()
 	do(ctx)
+}
+
+// did is tv for what the TV says it did: no error only if that was in time. After a signal it's
+// the signal's, as the TV wasn't waited for.
+func (s *Screen) did(ctx context.Context, patience time.Duration, do func(context.Context) error) error {
+	err := ctx.Err()
+	s.tv(ctx, patience, func(ctx context.Context) {
+		if err = do(ctx); err == nil {
+			err = ctx.Err()
+		}
+	})
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
+}
+
+// refused says whether the TV answered, and won't: asking it again wouldn't help.
+func refused(err error) bool {
+	return errors.Is(err, device.ErrRefused) || errors.Is(err, device.ErrCantDo) || errors.Is(err, device.ErrUnsupported)
 }
 
 func (s *Screen) onScreen(ctx context.Context, patience time.Duration) (app string) {
@@ -162,7 +188,7 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 					note(s.closedFile(), "yes")
 				}
 			}
-			s.tv(ctx, offPatience, s.TV.Close)
+			s.did(ctx, offPatience, s.TV.Close)
 			s.pause(ctx, time.Second)
 			if fg == s.TV.App() {
 				s.shown = s.onScreen(ctx, offPatience)
@@ -251,31 +277,35 @@ func (s *Screen) stoppedAtTheTV(ctx context.Context) {
 	if ctx.Err() == nil || s.taken() || !s.closed && !(s.opened && off) {
 		return
 	}
-	s.putBack(ctx, s.before, func(ctx context.Context) {
+	s.putBack(ctx, s.before, func(ctx context.Context) error {
 		if off {
-			s.tvOff(ctx)
-		} else if fg := s.onScreen(ctx, offPatience); fg != s.TV.App() && fg != s.before {
-			s.goBack(ctx, s.before)
+			return s.tvOff(ctx)
 		}
+		if fg := s.onScreen(ctx, offPatience); fg != s.TV.App() && fg != s.before {
+			return s.goBack(ctx, s.before)
+		}
+		return nil
 	})
 }
 
 // tvOff undoes this command's part on the TV once the screen is off: Moonlight goes if this
 // opened it, and the app from before comes back, unless the user went to another one.
-func (s *Screen) tvOff(ctx context.Context) {
+func (s *Screen) tvOff(ctx context.Context) error {
 	fg := s.onScreen(ctx, offPatience)
 	if fg == "" || fg == s.TV.App() {
-		s.tv(ctx, offPatience, s.TV.Close)
-		s.goBack(ctx, s.before)
-		return
+		closed := s.did(ctx, offPatience, s.TV.Close)
+		return s.goBackFrom(ctx, s.before, closed)
 	}
 	if s.opened { // it may be on its way to the screen
-		s.tv(ctx, offPatience, s.TV.Close)
-		fg = s.onScreen(ctx, offPatience)
+		s.did(ctx, offPatience, s.TV.Close)
+		if fg = s.onScreen(ctx, offPatience); fg == "" {
+			return device.ErrNoAnswer
+		}
 	}
 	if fg == s.shown && fg != s.before {
-		s.goBack(ctx, s.before)
+		return s.goBack(ctx, s.before)
 	}
+	return nil
 }
 
 // leaveMoonlight puts back what the TV showed before the stream, unless it shows something
@@ -285,12 +315,13 @@ func (s *Screen) leaveMoonlight(ctx context.Context) bool {
 		return true
 	}
 	fg, app := s.onScreen(ctx, offPatience), noted(s.appFile())
+	var closed error
 	switch {
 	case fg == s.TV.App():
 		if app != "" { // stopped after the Close, the next off finds no Moonlight to leave
 			note(s.closedFile(), "yes")
 		}
-		s.tv(ctx, offPatience, s.TV.Close)
+		closed = s.did(ctx, offPatience, s.TV.Close)
 	case fg == app || !s.waitsForMoonlight():
 		return ctx.Err() == nil // after a signal Moonlight may still be there
 	case fg == "":
@@ -299,31 +330,61 @@ func (s *Screen) leaveMoonlight(ctx context.Context) bool {
 		}
 		return false
 	}
-	return s.putBack(ctx, app, func(ctx context.Context) { s.goBack(ctx, app) }) && ctx.Err() == nil
+	return s.putBack(ctx, app, func(ctx context.Context) error { return s.goBackFrom(ctx, app, closed) }) && ctx.Err() == nil
 }
 
 // putBack does the TV's part of putting things back, also after a signal, with
-// hurriedPatience for all of it then. If that isn't enough it's noted, for the next off.
-func (s *Screen) putBack(ctx context.Context, app string, do func(ctx context.Context)) bool {
+// hurriedPatience for all of it then. If the TV doesn't answer that's told, and noted for
+// the next off.
+func (s *Screen) putBack(ctx context.Context, app string, do func(ctx context.Context) error) bool {
+	var err error
 	if ctx.Err() == nil {
-		do(ctx)
+		err = do(ctx)
 	}
-	if ctx.Err() != nil && !s.within(later(ctx), hurriedPatience, theApp, do) {
-		if app != "" {
-			note(s.appFile(), app)
-			note(s.closedFile(), "yes")
-		}
-		return false
+	told := false
+	if ctx.Err() != nil {
+		told = !s.within(later(ctx), hurriedPatience, theApp, func(ctx context.Context) { err = do(ctx) })
 	}
-	os.Remove(s.closedFile())
-	return true
+	if err == nil && !told {
+		os.Remove(s.closedFile())
+		return true
+	}
+	if !told {
+		s.notBack(theApp)
+	}
+	if app != "" {
+		note(s.appFile(), app)
+		note(s.closedFile(), "yes")
+	}
+	return false
 }
 
-// goBack puts that app on the TV, or the Home screen, once Moonlight was closed.
-func (s *Screen) goBack(ctx context.Context, app string) {
-	if app != "" && app != s.TV.App() {
-		s.tv(ctx, offPatience, func(ctx context.Context) { s.TV.Launch(ctx, app) })
-	} else {
-		s.tv(ctx, offPatience, s.TV.Home)
+// goBackFrom is goBack after Close, which gave closed: with no app to go back to, a TV that
+// didn't answer it may still show Moonlight.
+func (s *Screen) goBackFrom(ctx context.Context, app string, closed error) error {
+	err := s.goBack(ctx, app)
+	if err == nil && app == "" && !refused(closed) && !errors.Is(closed, context.Canceled) {
+		return closed
 	}
+	return err
+}
+
+// goBack puts that app on the TV, or the Home screen, once Moonlight was closed. An app that
+// the TV won't open (it was removed, say) is told, and Home has to do. An error is a TV that
+// didn't answer.
+func (s *Screen) goBack(ctx context.Context, app string) error {
+	return s.did(ctx, offPatience, func(ctx context.Context) error {
+		if app == "" || app == s.TV.App() {
+			return s.TV.Home(ctx)
+		}
+		err := s.TV.Launch(ctx, app)
+		if !refused(err) {
+			return err
+		}
+		if err := s.TV.Home(ctx); err != nil || ctx.Err() != nil {
+			return err
+		}
+		s.warn("couldn't put back %s: it won't open %s, so it's on its Home screen", theApp, app)
+		return nil
+	})
 }

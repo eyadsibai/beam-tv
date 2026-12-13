@@ -294,7 +294,7 @@ func (s *Screen) reopen(ctx context.Context, letGo func()) {
 	}
 	if s.lost { // all is off: the TV too goes back to what it showed
 		app := noted(s.appFile())
-		if s.putBack(ctx, app, func(ctx context.Context) { s.goBack(ctx, app) }) {
+		if s.putBack(ctx, app, func(ctx context.Context) error { return s.goBack(ctx, app) }) {
 			os.Remove(s.appFile())
 		}
 		return
@@ -302,7 +302,7 @@ func (s *Screen) reopen(ctx context.Context, letGo func()) {
 	if ctx.Err() != nil || !exists(s.appFile()) {
 		s.warn("the screen from before is on again, but Moonlight was closed on the TV: beam screen on opens it")
 		if app := noted(s.appFile()); app != "" {
-			s.putBack(ctx, app, func(ctx context.Context) { s.goBack(ctx, app) })
+			s.putBack(ctx, app, func(ctx context.Context) error { return s.goBack(ctx, app) })
 		}
 		return
 	}
@@ -359,7 +359,7 @@ func (s *Screen) stopSunshine(ctx context.Context, users bool) error {
 				return err
 			}
 		}
-		s.tv(ctx, offPatience, s.TV.Close)
+		s.did(ctx, offPatience, s.TV.Close)
 	}
 	if users {
 		for _, u := range userUnits {

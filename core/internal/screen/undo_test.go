@@ -11,9 +11,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
 )
 
 // world is a desktop and a TV, all of it pretend: no program is run. Each call that may
@@ -46,10 +49,12 @@ type world struct {
 	looks, blind int    // how often the monitors were asked for, and which time there's no answer
 	strange      string // what was done to a monitor that's the user's
 	opening      func() // runs as Moonlight opens
+	closing      func() // and as it's closed
 	asks, stopAt int    // how many questions were asked, and at which one a signal comes
 
-	dead  []string // what never answers, once the command is stopped or a step failed
-	upset bool
+	dead    []string // what never answers, once the command is stopped or a step failed
+	upset   bool
+	refuses string // the app that the TV won't open
 }
 
 // hangs waits for the end of what never answers, if this is that.
@@ -263,10 +268,12 @@ type pretendTV struct{ *world }
 
 func (pretendTV) App() string          { return "moonlight" }
 func (pretendTV) Wake(context.Context) {}
-func (w pretendTV) Home(ctx context.Context) {
-	if ctx.Err() == nil {
-		w.show("home")
+func (w pretendTV) Home(ctx context.Context) error {
+	if w.hangs(ctx, "home") || ctx.Err() != nil {
+		return device.ErrNoAnswer
 	}
+	w.show("home")
+	return nil
 }
 func (pretendTV) OpensAfresh() bool { return false }
 func (w pretendTV) On(ctx context.Context) bool {
@@ -279,15 +286,27 @@ func (w pretendTV) Foreground(ctx context.Context) string {
 	}
 	return w.app
 }
-func (w pretendTV) Close(ctx context.Context) {
-	w.act(ctx, "close moonlight", func() {
+func (w pretendTV) Close(ctx context.Context) error {
+	if w.closing != nil {
+		w.closing()
+	}
+	return answered(w.act(ctx, "close moonlight", func() {
 		if w.app == "moonlight" {
 			w.show("home")
 		}
-	})
+	}))
 }
-func (w pretendTV) Launch(ctx context.Context, app string) {
-	w.act(ctx, "launch "+app, func() { w.show(app) })
+func (w pretendTV) Launch(ctx context.Context, app string) error {
+	if app == w.refuses {
+		return device.ErrCantDo
+	}
+	return answered(w.act(ctx, "launch "+app, func() { w.show(app) }))
+}
+func answered(did bool) error {
+	if did {
+		return nil
+	}
+	return device.ErrNoAnswer
 }
 func (w pretendTV) Open(ctx context.Context, host string, app int) (bool, []string) {
 	if !w.act(ctx, "open moonlight", func() { w.app = "moonlight" }) {
@@ -651,18 +670,143 @@ func TestOneLookThatFailsInTheUndo(t *testing.T) {
 	}
 }
 
-// off isn't held up by a TV that takes the command and never answers it.
+const (
+	toldTV    = "tv-screen: couldn't put back what the TV showed: no answer in time (beam screen off tries again)\n"
+	toldWont  = "tv-screen: couldn't put back what the TV showed: it won't open netflix, so it's on its Home screen\n"
+	toldIsOff = "wireless screen off\n"
+)
+
+// off isn't held up by a TV that says what it shows and then never answers: the computer's part
+// is done, the TV's is told, and the next off does it. One that won't open the app from before
+// is on its Home screen, and that's the end of it.
 func TestTheTVNeverAnswersOff(t *testing.T) {
-	for _, what := range []string{"launch netflix", "close moonlight"} {
+	for _, c := range []struct {
+		name, refuses, before string
+		dead                  []string
+		says                  string // the first off
+		app                   string // after it
+		then                  string // what the next says, with a TV that answers again
+		last                  string
+	}{
+		{"the launch", "", "netflix", []string{"launch netflix"}, toldTV, "home", "", "netflix"},
+		{"the close", "", "netflix", []string{"close moonlight"}, "", "netflix", "", "netflix"}, // (the app covers it)
+		{"all of it", "", "netflix", []string{"close moonlight", "launch netflix", "home"}, toldTV, "moonlight", "", "netflix"},
+		{"nothing to go back to", "", "moonlight", []string{"close moonlight", "home"}, toldTV, "moonlight", "", "home"},
+		{"only its close", "", "moonlight", []string{"close moonlight"}, toldTV, "home", "", "home"},
+		{"refused", "netflix", "netflix", nil, toldWont, "home", "", "home"},
+		{"refused, then nothing", "netflix", "netflix", []string{"home"}, toldTV, "home", toldWont, "home"},
+	} {
 		w, s, out := newWorld(t)
+		w.app = c.before
 		again(s).Run(context.Background(), []string{"on"})
-		w.upset, w.dead = true, []string{what}
-		out.Reset()
-		one := again(s)
-		one.hurry = 0.005
-		if code := one.Run(context.Background(), []string{"off"}); code != 0 || out.String() != "wireless screen off\n" || len(w.mons) != 1 {
-			t.Errorf("%s: exit %d, %s", what, code, out)
+		w.upset, w.dead, w.refuses = true, c.dead, c.refuses
+		for i, want := range [][2]string{{c.says, c.app}, {c.then, c.last}} {
+			out.Reset()
+			one := again(s)
+			one.hurry = 0.005
+			if code := one.Run(context.Background(), []string{"off"}); code != 0 || out.String() != want[0]+toldIsOff || w.app != want[1] ||
+				len(w.mons) != 1 || w.units[unit] {
+				t.Errorf("%s, off %d: exit %d, the TV shows %s: %s", c.name, i+1, code, w.app, out)
+			}
+			kept := c.before == "netflix" && want[0] == toldTV
+			if noted(s.appFile()) == "netflix" != kept || exists(s.closedFile()) != kept {
+				t.Errorf("%s, off %d: noted %q, closed %v", c.name, i+1, noted(s.appFile()), exists(s.closedFile()))
+			}
+			w.upset, w.dead = false, nil
 		}
+	}
+}
+
+// The same when it's another command that goes back: an on that an off from another terminal
+// ended, a switch that lost the stream from before too, and one that a signal ended.
+func TestTheTVNeverAnswersTheOthers(t *testing.T) {
+	for _, refuses := range []string{"", "netflix"} {
+		for _, how := range []string{"off meanwhile", "lost", "signal"} {
+			w, s, out := newWorld(t)
+			ctx, stop := context.WithCancel(context.Background())
+			one := again(s)
+			one.hurry = 0.005
+			freeze := func() {
+				if w.refuses = refuses; refuses == "" {
+					w.upset, w.dead = true, []string{"launch netflix"}
+				}
+			}
+			switch how {
+			case "off meanwhile":
+				w.opening = func() {
+					w.opening = nil
+					for _, f := range []string{s.streamFile(), s.runningFile(), s.layoutFile()} { // as that off leaves it
+						os.Remove(f)
+					}
+					delete(w.units, unit)
+					freeze()
+				}
+				one.Run(ctx, []string{"on"})
+			case "lost":
+				again(s).Run(ctx, []string{"on"})
+				w.step, w.steps, w.stopOn, w.how, w.failures = 0, nil, "run", "fails", 1
+				freeze()
+				one.Run(ctx, []string{"mirror"})
+			case "signal":
+				again(s).Run(ctx, []string{"on"})
+				w.step, w.steps, w.stopOn, w.how, w.stop = 0, nil, "run", "before", stop
+				freeze()
+				one.Run(ctx, []string{"mirror"})
+			}
+			stop()
+			told, not := toldTV, toldWont
+			if refuses != "" {
+				told, not = not, told
+			}
+			if strings.Count(out.String(), told) != 1 || strings.Contains(out.String(), not) || w.app != "home" {
+				t.Errorf("%s, refuses %q: the TV shows %s: %s", how, refuses, w.app, out)
+			}
+			w.upset, w.dead, w.at, w.stopOn, w.how, w.failures = false, nil, 0, "", "", 0
+			out.Reset()
+			again(s).Run(context.Background(), []string{"off"})
+			app := "netflix"
+			if refuses != "" {
+				app = "home"
+			}
+			if w.app != app || strings.Contains(out.String(), toldTV) || exists(s.closedFile()) || exists(s.appFile()) {
+				t.Errorf("%s, refuses %q, then off: the TV shows %s, noted %q: %s", how, refuses, w.app, noted(s.appFile()), out)
+			}
+		}
+	}
+}
+
+// The TV stops answering while Moonlight, on its way to the screen, is closed for an off from
+// another terminal: what it shows isn't known, so the app from before stays noted.
+func TestTheTVStopsAnsweringWhileMoonlightOpens(t *testing.T) {
+	w, s, out := newWorld(t)
+	w.opening = func() {
+		w.app, w.opening = "netflix", nil // not there yet
+		for _, f := range []string{s.streamFile(), s.runningFile(), s.layoutFile()} {
+			os.Remove(f)
+		}
+		delete(w.units, unit)
+		w.closing = func() { w.app = "" }
+	}
+	again(s).Run(context.Background(), []string{"on"})
+	if !strings.HasSuffix(out.String(), toldTV) || noted(s.appFile()) != "netflix" || !exists(s.closedFile()) {
+		t.Errorf("noted %q: %s", noted(s.appFile()), out)
+	}
+	w.closing, w.app = nil, "home"
+	if again(s).Run(context.Background(), []string{"off"}); w.app != "netflix" {
+		t.Errorf("then off: the TV shows %s", w.app)
+	}
+}
+
+// With nothing to go back to, a signal as Moonlight is closed isn't a TV that doesn't answer.
+func TestASignalAsMoonlightCloses(t *testing.T) {
+	w, s, out := newWorld(t)
+	w.app = "moonlight"
+	again(s).Run(context.Background(), []string{"on"})
+	ctx, stop := context.WithCancel(context.Background())
+	w.step, w.steps, w.stopOn, w.how, w.stop = 0, nil, "close moonlight", "before", stop
+	again(s).Run(ctx, []string{"off"})
+	if w.app != "home" || strings.Contains(out.String(), "no answer") {
+		t.Errorf("the TV shows %s: %s", w.app, out)
 	}
 }
 
@@ -949,5 +1093,46 @@ func TestItsTurnNeverComes(t *testing.T) {
 		out.String() != "tv-screen: waiting for another beam screen command to finish\n"+
 			"tv-screen: another beam screen command is still at work; try again in a moment\n" {
 		t.Errorf("exit %d after %v: %s", code, took, out)
+	}
+}
+
+// lets is a command's output that runs a func once something is written.
+type lets struct {
+	bytes.Buffer
+	then func()
+}
+
+func (l *lets) Write(b []byte) (int, error) {
+	defer l.then()
+	return l.Buffer.Write(b)
+}
+
+// A command that waits its turn twice (for the desktop's part, then for Moonlight) says so once.
+func TestItWaitsTwice(t *testing.T) {
+	_, s, _ := newWorld(t)
+	one := again(s)
+	one.hurry = 0.01 // it's said after 20 ms
+	out := &lets{}
+	one.Err = out
+	for i := range 2 {
+		dir, err := os.Open(s.Runtime)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX); err != nil {
+			t.Fatal(err)
+		}
+		letGo := sync.OnceFunc(func() { dir.Close() })
+		out.then = letGo
+		if i == 1 {
+			time.AfterFunc(200*time.Millisecond, letGo)
+		}
+		did := false
+		if err := one.locked(context.Background(), func(func()) error { did = true; return nil }); err != nil || !did {
+			t.Errorf("turn %d: %v", i+1, err)
+		}
+	}
+	if out.String() != "tv-screen: waiting for another beam screen command to finish\n" {
+		t.Errorf("it said %q", out.String())
 	}
 }
