@@ -472,6 +472,18 @@ func TestHalfByKind(t *testing.T) {
 	}
 }
 
+// With no TV set up, beam-core tv is an LG TV's, as beam is.
+func TestHalfWithNoTV(t *testing.T) {
+	sandbox(t, "")
+	t.Setenv("BEAM_TV", "")
+	var stdout, stderr bytes.Buffer
+	b := &beam{argv: []string{"frob"}, stdout: &stdout, stderr: &stderr, half: true}
+	if code := b.tvHalf(context.Background(), []string{"frob"}); code != 1 || stdout.String() != "" ||
+		stderr.String() != "lgtv: unknown command 'frob'; see: beam tv --help\n" {
+		t.Errorf("exit %d, %q %q", code, stdout.String(), stderr.String())
+	}
+}
+
 func TestDeclinedWithoutTheBashBeam(t *testing.T) {
 	sandbox(t, "")
 	got := handedOver(t)

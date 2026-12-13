@@ -168,8 +168,8 @@ if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
 elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
   # go_tv_set_up <command>: whether the config sets up a TV whose beam tv <command> Go may do
   # ("" is beam tv alone, the tool's help: Go's for HDMI-CEC, bash's way for the others)
-  # (BEAM_TV_<name>="lg ...", or any of TV_KINDS' names for LG, Samsung and HDMI-CEC; for Google Cast,
-  # what chromecast_tv took), read without sourcing it: it goes to Go only then (Go hands back
+  # (BEAM_TV_<name>="lg ...", or any of TV_KINDS' names for LG, Samsung and HDMI-CEC; for Google
+  # Cast, what chromecast_tv took), read without sourcing it: it goes to Go only then (Go hands back
   # any it doesn't take, or that isn't its TV's; below, an LG or Samsung TV's goes to beam-core tv
   # all the same). The config only, not the learned file: safe, as a beam tv this misses still
   # reaches beam-core tv from bash (core_tv) on an LG or Samsung TV, and bash's own way for the others
