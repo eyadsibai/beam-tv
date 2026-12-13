@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
@@ -87,6 +88,13 @@ func Migrate(say io.Writer) error {
 	if err := os.MkdirAll(ConfigDir(), 0o700); err != nil {
 		return err
 	}
+	confExists := exists(ConfigFile()) || isLink(ConfigFile())
+	if _, _, err := readText(oldConf); confExists && errors.Is(err, fs.ErrPermission) {
+		// Nothing is moved until all of it can be, and Beam goes on with the config there is
+		fmt.Fprintf(say, "beam: can't read %s, so your settings from before Beam aren't moved yet: make it readable "+
+			"(chmod u+r) or, if you don't need them, remove it\n", oldConf)
+		return nil
+	}
 	old, err := ReadSettings(oldConf)
 	if err != nil {
 		return err
@@ -164,7 +172,6 @@ func Migrate(say io.Writer) error {
 	}
 
 	managed := isLink(oldConf) && !writable(resolve(oldConf))
-	confExists := exists(ConfigFile()) || isLink(ConfigFile())
 	target := LearnedFile()
 	if !confExists && !managed && ConfigWritable() {
 		target = ConfigFile()
@@ -176,13 +183,7 @@ func Migrate(say io.Writer) error {
 		if err != nil {
 			return err
 		}
-		var kept strings.Builder
-		for _, l := range py.SplitLines(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")) {
-			if !oldSettingRe.MatchString(l) {
-				kept.WriteString(l + "\n")
-			}
-		}
-		if err := os.WriteFile(ConfigFile(), []byte(kept.String()), 0o666); err != nil {
+		if err := os.WriteFile(ConfigFile(), []byte(withoutOldSettings(text)), 0o666); err != nil {
 			return err
 		}
 	case managed && !confExists:
@@ -215,7 +216,7 @@ func Migrate(say io.Writer) error {
 
 	scenes := filepath.Join(media, "scenes")
 	if st, err := os.Stat(scenes); err == nil && st.IsDir() && !exists(filepath.Join(ConfigDir(), "scenes")) {
-		if err := copyTree(scenes, filepath.Join(ConfigDir(), "scenes")); err != nil {
+		if err := copyScenes(scenes, filepath.Join(ConfigDir(), "scenes"), say); err != nil {
 			return err
 		}
 	}
@@ -227,36 +228,92 @@ func Migrate(say io.Writer) error {
 	return nil
 }
 
-// copyTree copies a folder, its links as links, with the modes and times, as Python's
-// shutil.copytree(symlinks=True).
-func copyTree(src, dst string) error {
-	entries, err := os.ReadDir(src)
+// withoutOldSettings is an old config's text without the lines that set what Beam has its own
+// settings for. One that can't go without breaking the shell code it's part of (a value over
+// two lines, the only line of a branch) stays.
+func withoutOldSettings(text string) string {
+	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+	f := &changed{old: text}
+	for i, l := range py.SplitLines(text) {
+		f.lines = append(f.lines, line{l, i})
+	}
+	all, plain := slices.Clone(f.lines), f.plain()
+	without := func(i int) string {
+		var b strings.Builder
+		for _, l := range f.lines {
+			if l.was != i {
+				b.WriteString(l.text + "\n")
+			}
+		}
+		return b.String()
+	}
+	for i, l := range all {
+		if !oldSettingRe.MatchString(l.text) {
+			continue
+		}
+		_, _, own := plainLine(l.text)
+		if plain || own && f.notACommand(all, []int{i}, false) < 0 && parses(without(i)) {
+			f.lines = slices.DeleteFunc(f.lines, func(l line) bool { return l.was == i })
+		}
+	}
+	return without(-1)
+}
+
+// copyScenes copies the scenes folder, and moves the copy into place once it's whole: one that
+// was cut short (a full disk) is made again. What can't be read is left out, and said once.
+func copyScenes(src, dst string, say io.Writer) error {
+	tmp, err := os.MkdirTemp(filepath.Dir(dst), ".scenes.")
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dst, 0o777); err != nil {
+	defer os.RemoveAll(tmp)
+	var left []string
+	if err := copyTree(src, tmp, &left); err != nil {
 		return err
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		return err
+	}
+	if len(left) > 0 {
+		fmt.Fprintf(say, "beam: can't read %s, so it isn't copied; to keep it, copy it into %s yourself\n",
+			strings.Join(left, ", "), dst)
+	}
+	return nil
+}
+
+// copyTree copies a folder into dst, which is there: its links as links, with the modes and
+// times, as Python's shutil.copytree(symlinks=True). What can't be read is added to left.
+func copyTree(src, dst string, left *[]string) error {
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		*left = append(*left, src)
+		return nil
 	}
 	for _, e := range entries {
 		from, to := filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())
 		switch {
 		case e.Type()&fs.ModeSymlink != 0:
 			link, err := os.Readlink(from)
+			if err != nil {
+				*left = append(*left, from)
+			} else if err := os.Symlink(link, to); err != nil {
+				return err
+			}
+		case e.IsDir():
+			err := os.Mkdir(to, 0o777)
 			if err == nil {
-				err = os.Symlink(link, to)
+				err = copyTree(from, to, left)
 			}
 			if err != nil {
 				return err
 			}
-		case e.IsDir():
-			if err := copyTree(from, to); err != nil {
-				return err
-			}
 		case e.Type().IsRegular():
 			data, err := os.ReadFile(from)
-			if err == nil {
-				err = os.WriteFile(to, data, 0o666)
+			if err != nil {
+				*left = append(*left, from)
+				continue
 			}
+			err = os.WriteFile(to, data, 0o666)
 			if err == nil {
 				err = likeSource(from, to)
 			}

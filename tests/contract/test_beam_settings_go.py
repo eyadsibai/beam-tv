@@ -11,6 +11,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 
@@ -156,15 +157,17 @@ class AtOnce(GoTestCase):
                 for i in range(self.N):
                     procs.append(self.start([*self.home.argv("-t", f"t{i}", "link", "arc")], env))
                     procs.append(self.start([sys.executable, "-B", str(tvcommon), "set", f"PY_{i}", f"v {i}"], env))
-                while any(p.poll() is None for p in procs):   # a reader never sees half a file
+                until = time.monotonic() + 60
+                while running := [p.args for p in procs if p.poll() is None]:   # a reader never sees half a file
+                    self.assertLess(time.monotonic(), until, f"still running: {running}")
                     if changed.exists():
                         seen = changed.read_text()
                         self.assertTrue(seen.endswith("\n"), seen)
                         self.assertTrue(where != "the config" or seen.count("BEAM_TV_t") == self.N, seen)
                 for p in procs:
-                    _, err = p.communicate(timeout=60)
                     harness.forget(p)
-                    self.assertEqual((p.returncode, err), (0, b""), p.args)
+                    p.said.seek(0)
+                    self.assertEqual((p.returncode, p.said.read()), (0, b""), p.args)
                 lines = changed.read_text().splitlines()
                 for i in range(self.N):
                     self.assertIn(f"PY_{i}='v {i}'", lines)
@@ -174,8 +177,11 @@ class AtOnce(GoTestCase):
                                   if f.name.startswith(".")], [])   # no half-written file left
 
     def start(self, argv, env):
+        said = tempfile.TemporaryFile()   # no pipe, which one that says a lot would wait on
+        self.addCleanup(said.close)
         p = subprocess.Popen(argv, env=env, cwd=self.home.root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.PIPE, start_new_session=True)
+                             stderr=said, start_new_session=True)
+        p.said = said
         harness.reap_on_exit(p)
         return p
 
@@ -261,6 +267,55 @@ class TheMove(GoTestCase):
         self.home.beam("tvs", impl="go")
         self.assertEqual(self.home.config.read_text(), "return 0\n")
         self.assertIn("BEAM_SONOS_sonos=192.0.2.40\n", self.home.learned.read_text())
+
+
+    def old(self, **files):
+        """The layout before Beam, none of it moved: its folder."""
+        base = self.home.config.parent.parent
+        for d in (self.home.config.parent, self.home.state, base / "media", base / "lgtv"):
+            shutil.rmtree(d, ignore_errors=True)
+        self.home.config.parent.mkdir()
+        for f, text in {"lgtv/config.json": '{"host": "192.0.2.20"}', **files}.items():
+            (base / f).parent.mkdir(parents=True, exist_ok=True)
+            (base / f).write_text(text)
+        return base
+
+    @unittest.skipIf(os.geteuid() == 0, "root can read any file")
+    def test_an_old_config_that_cant_be_read_is_tried_again(self):
+        # tvcommon.py took it for empty and the move for done, so the speaker in it was gone for good
+        base = self.old(**{"media/config": "MEDIA_SONOS=192.0.2.60\n", "media/scenes/film": "tv on\n"})
+        self.write('BEAM_TV_a="lg 192.0.2.21"\nBEAM_TV_b="lg 192.0.2.22"\n')
+        old = base / "media/config"
+        old.chmod(0)
+        err = (f"beam: can't read {old}, so your settings from before Beam aren't moved yet: make it readable "
+               "(chmod u+r) or, if you don't need them, remove it\n")
+        self.ok("tvs", out=re.compile("^\\* a .*\n  b "), err=err)
+        self.ok("use", "b", out="commands now go to b\n", err=err)
+        self.assertFalse((self.home.state / "migrated").exists() or (base / "beam/scenes").exists())
+        old.chmod(0o600)
+        self.ok("speakers", out="  sonos          sonos      192.0.2.60\n", err=re.compile("^beam: settings are now in "))
+        self.assertEqual((base / "beam/scenes/film").read_text(), "tv on\n")
+
+    @unittest.skipIf(os.geteuid() == 0, "root can read any file")
+    def test_a_scene_that_cant_be_read_is_left_out(self):
+        base = self.old(**{f"media/scenes/{n}": "tv on\n" for n in ("a", "b", "c", "more/d", "more/e")})
+        unread = [base / "media/scenes" / n for n in ("b", "more/d")]
+        for f in unread:
+            f.chmod(0)
+        scenes = base / "beam/scenes"
+        self.ok("tvs", out=re.compile("lg"), err=re.compile(
+            "^" + re.escape(f"beam: can't read {unread[0]}, {unread[1]}, so it isn't copied; to keep it, copy it into "
+                            f"{scenes} yourself\n") + "beam: settings are now in "))
+        self.assertEqual(sorted(str(f.relative_to(scenes)) for f in scenes.rglob("*")), ["a", "c", "more", "more/e"])
+        self.ok("tvs", out=re.compile("lg"), err="")
+        self.assertEqual(sorted(f.name for f in scenes.parent.iterdir()), ["config", "scenes"])
+
+    def test_an_old_value_over_two_lines(self):
+        # tvcommon.py dropped its first line, and bash stopped at what was left
+        self.old(**{"media/config": "MEDIA_TV=lg\n#MEDIA_SONOS=x\nMEDIA_VIDEO_DIRS='/a\n/b'\nMINE=1\n"})
+        self.ok("tvs", out=re.compile("lg"), err=re.compile("^beam: settings are now in "))
+        self.assertEqual(self.conf(), "MEDIA_VIDEO_DIRS='/a\n/b'\nMINE=1\nBEAM_TV=lg\nBEAM_TV_lg='lg 192.0.2.20'\n")
+        self.ok("use", "lg", out="commands now go to lg\n")
 
 
 class OneLongLine(GoTestCase):
@@ -424,6 +479,17 @@ class TheShellsConfig(GoTestCase):
                                                 "edit it there\n")
         self.assertEqual(self.conf(), text)
         self.ok("forget", "attic", out="forgot attic\n")
+
+    def test_a_learned_tv_that_another_line_uses_unseen(self):
+        for conf, says in (('NAME=BEAM_TV_den\nMINE="${!NAME}"\n', "line 2 would stop bash after the change; edit it there"),
+                           ('NAME=BEAM_TV_den\nCAST_HOST="${!NAME-}"\n', "its CAST_HOST depends on what would go; edit it there")):
+            with self.subTest(config=conf):
+                conf += 'BEAM_TV=kit\nBEAM_TV_kit="lg 192.0.2.21"\n'
+                learned = 'BEAM_TV_den="lg 192.0.2.20"\nBEAM_TV_attic="lg 192.0.2.22"\n'
+                self.write(conf, learned)
+                self.fails("forget", "den", code=2, err=f"beam: {self.home.config} isn't changed: {says}\n")
+                self.assertEqual((self.conf(), self.home.learned.read_text()), (conf, learned))
+                self.ok("forget", "attic", out="forgot attic\n")
 
     def test_a_line_that_follows_the_current_tv(self):
         follows = 'BEAM_GUI_TV="$BEAM_TV"\nexport CAST_HOST=$BEAM_TV\n'
