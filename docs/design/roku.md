@@ -21,7 +21,7 @@ Roku's [External Control Protocol](https://developer.roku.com/docs/developer-pro
 
 ## The command
 
-`rokutv` takes the same verbs as `androidtv`, so `beam tv …`, the remotes and `beam status` work unchanged. `beam` picks it with one more line, `roku) TV=rokutv ;;`.
+`rokutv` takes the same verbs as an Android TV does under `beam tv`, so `beam tv …`, the remotes and `beam status` work unchanged. `beam` picks it with one more line, `roku) TV=rokutv ;;`.
 
 | Command | What it does over ECP | Used by |
 |---|---|---|

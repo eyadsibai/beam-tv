@@ -1,6 +1,5 @@
 """The apps Beam knows by name, your favourites (BEAM_APPS), and which of them the current TV
-can open. Stdlib only, like tvcommon, so androidtv imports its app list
-from here.
+can open. Stdlib only, like tvcommon.
 
 Run as a script (`beam apps` runs it):
   tvapps.py apps [--json] [--refresh]   the favourites for the current TV, and which it can open
@@ -282,7 +281,7 @@ def check(names, tv, refresh=False):
             elif looks_like_package(name):
                 row |= {"id": name, "available": True}
             else:
-                row["reason"] = "not an app androidtv knows; put its package name in BEAM_APPS"
+                row["reason"] = "not an app Beam knows on Android TV; put its package name in BEAM_APPS"
         elif listed is not None:
             ids = (app.lg if kind == "lg" else app.samsung) if app else ()
             if name in ids:   # one of its IDs, asked for by itself: that one first

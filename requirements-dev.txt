@@ -4,3 +4,4 @@
 uv==0.13.12             # CI's uv, which checks the uv scripts' locks (uv lock --script FILE --check)
 ruff==0.17.6            # Python lint (settings in ruff.toml)
 shellcheck-py==0.11.0.1 # ShellCheck 0.11.0, for the bash scripts
+aiohttp==3.14.3         # what the Python simulators run on when CI compares the Go ones with them

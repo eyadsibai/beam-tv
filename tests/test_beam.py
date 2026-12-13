@@ -3,7 +3,6 @@ import contextlib
 import http.client
 import json
 import re
-import shlex
 import stat
 import http.server
 import importlib.util
@@ -18,7 +17,6 @@ import subprocess
 import tempfile
 import threading
 import time
-import types
 import unittest
 from importlib.machinery import SourceFileLoader
 from unittest import mock
@@ -37,8 +35,8 @@ sys.path.insert(0, str(SHARE_DIR))
 import dlna as dlna_mod  # noqa: E402
 import tvcommon  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
-# The bash beam runs beam-core tv for an LG or Samsung TV: here, a stand-in that runs the
-# lgtv or samsungtv stub on PATH
+# The bash beam runs beam-core tv for an LG, Samsung or Android TV: here, a stand-in that runs
+# the lgtv, samsungtv or androidtv stub on PATH
 STUB_CORE = str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core")
 
 
@@ -51,7 +49,6 @@ def load_script(name):
 
 
 cast_mod = load_script("cast")
-androidtv_mod = load_script("androidtv")
 
 
 class TvCommonTests(unittest.TestCase):
@@ -321,7 +318,7 @@ class CastPlanTests(unittest.TestCase):
 
 
 class RuntimeDirTests(unittest.TestCase):
-    """cast's and tv-screen's runtime folder: never one another user made or can write to."""
+    """cast's runtime folder: never one another user made or can write to."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -386,185 +383,74 @@ class RuntimeDirTests(unittest.TestCase):
                 tvcommon.private_dir(d)
         self.assertIn("another user owns it", str(e.exception))
 
-    def tv_screen_private_dir(self, path):
-        """Run tv-screen's own private_dir function (only it, not the script) on `path`."""
-        src = (BIN_DIR / "tv-screen").read_text()
-        fn = re.search(r"^private_dir\(\) \{.*?^\}\n", src, re.M | re.S).group(0)
-        script = 'die() { echo "tv-screen: $*" >&2; exit 1; }\n' + fn + 'private_dir "$1"\n'
-        return subprocess.run(["bash", "-c", script, "bash", str(path)], capture_output=True, text=True, check=False)
 
-    def test_tv_screen_makes_its_folder_private(self):
-        d = self.root / "tv-screen"
-        r = self.tv_screen_private_dir(d)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(stat.S_IMODE(os.stat(d).st_mode), 0o700)
-        os.chmod(d, 0o755)
-        self.assertEqual(self.tv_screen_private_dir(d).returncode, 0)
-        self.assertEqual(stat.S_IMODE(os.stat(d).st_mode), 0o700)
-
-    def test_tv_screen_refuses_unsafe_folders(self):
-        open_dir = self.root / "open"
-        open_dir.mkdir()
-        os.chmod(open_dir, 0o777)
-        (self.root / "real").mkdir(mode=0o700)
-        (self.root / "link").symlink_to(self.root / "real")
-        for d, why in ((open_dir, "other users can write"), (self.root / "link", "isn't a folder of yours")):
-            r = self.tv_screen_private_dir(d)
-            self.assertEqual(r.returncode, 1, d)
-            self.assertIn(why, r.stderr)
-
-
-class TvScreenUndoTests(unittest.TestCase):
-    """tv-screen's restart_user_sunshine and rollback_on, run alone with fake systemctl and friends."""
+class TvScreenLauncher(unittest.TestCase):
+    """.local/bin/tv-screen, which runs the beam-core beside it: found through links, and said so
+    when there's none, or one from before it had the screen. (What beam-core does then:
+    tests/contract/test_screen.py.)"""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
         self.root = pathlib.Path(self.tmp.name)
-        self.records = self.root / "user-sunshine"
-        self.log = self.root / "log"
+        self.bin = self.root / "pkg" / "bin"
+        self.bin.mkdir(parents=True)
+        shutil.copy2(BIN_DIR / "tv-screen", self.bin / "tv-screen")
 
-    def tearDown(self):
-        self.tmp.cleanup()
+    def core(self, api="9", at=None):
+        path = at or self.bin / "beam-core"
+        path.write_text(f'#!/bin/sh\n[ "$1" = --api ] && {{ {api}; exit; }}\necho "$0|$BEAM_SCRIPT|$*"\nexit 7\n'
+                        .replace("{ 8;", "{ echo 8;").replace("{ 9;", "{ echo 9;").replace("{ 10;", "{ echo 10;"))
+        path.chmod(0o755)
 
-    def run_fns(self, names, body, env=None):
-        src = (BIN_DIR / "tv-screen").read_text()
-        fns = "".join(re.search(rf"^{n}\(\) \{{.*?^\}}\n", src, re.M | re.S).group(0) for n in names)
-        script = (f'USER_SUNSHINE_FILE={shlex.quote(str(self.records))}\nLOG={shlex.quote(str(self.log))}\n'
-                  f'RUNTIME={shlex.quote(str(self.root))}\n' + fns + body)
-        return subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False,
-                              env={**os.environ, **(env or {})})
+    def run_it(self, *args, path=None, **env):
+        full = {k: v for k, v in os.environ.items() if not k.startswith("BEAM_")}
+        return subprocess.run([str(path or self.bin / "tv-screen"), *args], capture_output=True, text=True, check=False,
+                              timeout=60, env={**full, **env}, cwd=self.root)
 
-    def logged(self):
-        return self.log.read_text().split() if self.log.exists() else []
+    def test_it_runs_the_one_beside_it(self):
+        for api in ("9", "10"):
+            self.core(api)
+            r = self.run_it("on", "--mode", "a b")
+            self.assertEqual((r.returncode, r.stdout, r.stderr),
+                             (7, f"{self.bin}/beam-core|{self.bin}/beam|tv-screen on --mode a b\n", ""))
 
-    def test_user_services_that_fail_to_start_stay_recorded(self):
-        self.records.write_text("sunshine.service\napp-dev.lizardbyte.app.Sunshine.service\n")
-        fake = ('systemctl() { echo "$3" >>"$LOG"; [[ $3 == sunshine.service ]]; }\n'
-                'restart_user_sunshine\n')
-        r = self.run_fns(["restart_user_sunshine"], fake)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(self.logged(), ["sunshine.service", "app-dev.lizardbyte.app.Sunshine.service"])
-        self.assertIn("couldn't start app-dev.lizardbyte.app.Sunshine.service again", r.stderr)
-        self.assertEqual(self.records.read_text(), "app-dev.lizardbyte.app.Sunshine.service\n")
+    def test_through_links(self):
+        self.core()
+        (self.root / "bin").mkdir()
+        (self.root / "bin" / "tv-screen").symlink_to("../hop")
+        (self.root / "hop").symlink_to(self.bin / "tv-screen")
+        r = self.run_it("status", path=self.root / "bin" / "tv-screen")
+        self.assertEqual((r.returncode, r.stdout.split("|")[0]), (7, f"{self.bin}/beam-core"), r.stderr)
 
-    def test_user_services_record_goes_once_all_start(self):
-        self.records.write_text("sunshine.service\n\n")
-        r = self.run_fns(["restart_user_sunshine"], 'systemctl() { echo "$3" >>"$LOG"; }\nrestart_user_sunshine\n')
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(self.logged(), ["sunshine.service"])
-        self.assertFalse(self.records.exists())
+    def test_another_by_name(self):
+        self.core(at=self.root / "mine")   # BEAM_CORE_BIN, as the bash beam takes it
+        r = self.run_it("status", BEAM_CORE_BIN=str(self.root / "mine"))
+        self.assertEqual(r.stdout.split("|")[0], str(self.root / "mine"), r.stderr)
 
-    def test_sunshine_logs_where_stream_connected_reads(self):
-        sun = self.root / "sunshine"
-        sun.mkdir()
-        (sun / "sunshine.conf").write_text("log_path = /elsewhere/sunshine.log\nmin_log_level = 2\n")
-        body = (f'SUNSHINE_DIR={shlex.quote(str(sun))}\nSUNSHINE_LOG="$SUNSHINE_DIR/sunshine.log"\n'
-                'STREAM_APP=Desktop\nhostname() { echo pc; }\nwrite_sunshine_conf HEADLESS-2 tv\n')
-        r = self.run_fns(["write_sunshine_conf"], body)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        conf = (sun / "tv-screen.conf").read_text().splitlines()
-        self.assertEqual([c for c in conf if c.startswith("log_path")], [f"log_path = {sun}/sunshine.log"])
-        self.assertIn("min_log_level = 2", conf)  # the user's other settings stay
-        self.assertIn("output_name = HEADLESS-2", conf)
+    def test_none_there(self):
+        said = self.root / "said"
+        r = self.run_it("on", BEAM_ERRFILE=str(said))
+        self.assertEqual((r.returncode, r.stdout), (1, ""))
+        self.assertIn(f"tv-screen: beam screen is in beam-core, which isn't installed beside {self.bin}/tv-screen; install Go",
+                      r.stderr)
+        self.assertEqual("tv-screen: " + said.read_text(), r.stderr)   # for the bash beam's log line
+        self.assertEqual(stat.S_IMODE(said.stat().st_mode), 0o600)
 
-    def rollback(self, running):
-        fakes = (f'sunshine_running() {{ {"true" if running else "false"}; }}\n'
-                 'remove_headless() { echo remove_headless >>"$LOG"; }\n'
-                 'restore_local_audio() { echo restore_local_audio >>"$LOG"; }\n'
-                 'restart_user_sunshine() { echo restart_user_sunshine >>"$LOG"; }\n'
-                 'ON_CREATES_OUT=true\ntrap rollback_on EXIT\nexit 143\n')
-        return self.run_fns(["rollback_on"], fakes)
-
-    def test_rollback_keeps_the_monitor_sunshine_is_streaming(self):
-        r = self.rollback(running=True)
-        self.assertEqual(r.returncode, 143, r.stderr)
-        self.assertEqual(self.logged(), [])  # left for `off`
-
-    def test_rollback_before_sunshine_runs_undoes_everything(self):
-        r = self.rollback(running=False)
-        self.assertEqual(r.returncode, 143, r.stderr)
-        self.assertEqual(self.logged(), ["remove_headless", "restore_local_audio", "restart_user_sunshine"])
-
-
-@unittest.skipUnless(shutil.which("timeout"), "tv-screen is for Linux (it needs coreutils timeout)")
-class TvScreenOnLg(unittest.TestCase):
-    """tv-screen's Moonlight steps for an LG TV, run alone: what they ask of beam tv (a fake
-    beam on PATH), in the shapes beam tv takes (its help, from core/internal/cli/tv.go)."""
-
-    FNS = ["tv_controllable", "status_says_on", "ensure_tv_awake", "launch_tv_moonlight", "restore_tv_app"]
-    APP = "com.limelight.webos"
-
-    def run_fns(self, body, fg="netflix", app_fails=False, no_core=False, asleep=False):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = pathlib.Path(tmp)
-            (root / "bin").mkdir()
-            nocore = ("echo \"beam: an LG, Samsung or HDMI-CEC TV's commands are in beam-core, which isn't installed beside /x/beam; "
-                      "install Go and run ./install.sh in the checkout, or install Beam's package\" >&2; exit 1\n"
-                      if no_core else "")
-            if asleep:   # beam tv status of a TV that doesn't answer: stderr only, ending in "on"
-                nocore += ('[ "$2" = on ] && touch "$LOG.woke"\n'
-                           '[ "$2" = status ] && [ ! -e "$LOG.woke" ] && { echo "lgtv: TV at 192.0.2.9 not reachable '
-                           '(timed out). Is it on? Try: lgtv on" >&2; exit 1; }\n')
-            beam = (f'#!/bin/sh\necho "$*" >>"$LOG"\n{nocore}[ "$1" = tv ] || exit 64\nshift\n'
-                    f'case $1 in status) printf "power:   Active\\n" ;; foreground) echo {fg} ;;\n'
-                    f'  app) [ {int(app_fails)} = 0 ] || exit 1 ;; esac\n')
-            (root / "bin" / "beam").write_text(beam)
-            (root / "bin" / "beam").chmod(0o755)
-            src = (BIN_DIR / "tv-screen").read_text()
-            head = re.search(r"^case \"\$\{BEAM_TV_KIND:-lg\}\" in\n.*?^\[\[ \$\{TV_TOOL\[0\]\} == androidtv \]\][^\n]*\n",
-                             src, re.M | re.S).group(0)
-            fns = "".join(re.search(rf"^{n}\(\) \{{.*?^\}}\n", src, re.M | re.S).group(0) for n in self.FNS)
-            script = ("CLOSE_HOME=()\n" + head +
-                      f"PREV_APP_FILE={shlex.quote(str(root / 'prev'))}\n"
-                      "sunshine_uuid() { echo 8D2F5E6A-1B2C-4D3E-9F00-112233445566; }\n"
-                      "stream_app_id() { echo 1234; }\nwait_sunshine_ready() { :; }\nsleep() { :; }\n"
-                      "stream_connected() { true; }\ndie() { echo \"tv-screen: $*\" >&2; exit 1; }\n" + fns + body)
-            env = {**os.environ, "LOG": str(root / "log"), "PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}"}
-            env.pop("BEAM_TV_KIND", None)
-            r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60, check=False, env=env)
-            log = (root / "log").read_text().splitlines() if (root / "log").exists() else []
-            prev = (root / "prev").read_text().strip() if (root / "prev").exists() else ""
-            return r, log, prev
-
-    def test_launch_closes_moonlight_then_opens_it_with_the_stream(self):
-        r, log, prev = self.run_fns("launch_tv_moonlight\n")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(log, ["tv status", "tv foreground", f"tv close --home {self.APP}",
-                               f'tv app {self.APP} --params {{"host_uuid": "8D2F5E6A-1B2C-4D3E-9F00-112233445566", '
-                               '"host_app_id": 1234}'])
-        self.assertEqual(prev, "netflix")
-        self.assertIn("streaming to the TV", r.stdout)
-
-    def test_moonlight_missing_says_how_to_install_it(self):
-        r, _, _ = self.run_fns("launch_tv_moonlight\n", app_fails=True)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("beam devmode gui", r.stdout)
-
-    def test_off_closes_moonlight_and_puts_back_the_app(self):
-        r, log, _ = self.run_fns("echo netflix >\"$PREV_APP_FILE\"\nrestore_tv_app\n", fg=self.APP)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(log, ["tv foreground", f"tv close --home {self.APP}", "tv app netflix"])
-        r, log, _ = self.run_fns("restore_tv_app\n", fg="netflix")   # Moonlight isn't on: left alone
-        self.assertEqual(log, ["tv foreground"])
-
-    def test_without_beam_core_it_says_so_at_once(self):
-        # Waiting 35 s for a TV that beam can't reach without beam-core wouldn't help
-        r, log, _ = self.run_fns("ensure_tv_awake\necho still here\n", no_core=True)
-        self.assertEqual(r.returncode, 1)
-        self.assertEqual(log, ["tv status"])   # no wake, no polling
-        self.assertNotIn("still here", r.stdout)
-        self.assertIn("tv-screen: beam: an LG, Samsung or HDMI-CEC TV's commands are in beam-core, which isn't installed", r.stderr)
-
-    def test_a_tv_asleep_is_woken(self):
-        # Its "not reachable ... Try: lgtv on" is on stderr: it never reads as the TV being on
-        r, log, _ = self.run_fns("ensure_tv_awake\n", asleep=True)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(log, ["tv status", "tv on", "tv status"])
-
-    def test_beam_tv_takes_these(self):
-        tv = (MEDIA_ROOT / "core" / "internal" / "cli" / "tv.go").read_text()
-        for usage in ("beam tv close [--home] <name|id>", "beam tv app <name|id> [--params JSON]", "beam tv foreground"):
-            self.assertIn(usage, tv)
+    def test_one_thats_too_old(self):
+        for api in ("8", "echo what; false", "false"):
+            self.core(api)
+            r = self.run_it("on")
+            self.assertEqual((r.returncode, r.stdout), (1, ""), api)
+            self.assertIn("is from an older Beam, without beam screen; install Go", r.stderr)
+            self.assertNotIn("by hand", r.stderr)
+            r = self.run_it("off")   # a screen that's on must be stoppable all the same
+            self.assertEqual(r.returncode, 1)
+            self.assertTrue(r.stderr.endswith("\ntv-screen: to stop a screen that's on by hand: systemctl --user stop "
+                                              "tv-sunshine; hyprctl output remove TV\n"), r.stderr)
+        self.core("false")   # the bash beam asked already, and passes the answer on
+        self.assertEqual(self.run_it("on", BEAM_CORE_API_SEEN="9").returncode, 7)
+        self.assertEqual(self.run_it("on", BEAM_CORE_API_SEEN="8").returncode, 1)
 
 
 class PrivateFileTests(unittest.TestCase):
@@ -963,13 +849,31 @@ class CastTargetTests(unittest.TestCase):
         sent = []
         env = {k: v for k, v in os.environ.items() if k != "CAST_HOST"}
         with mock.patch.object(cast_mod, "request", side_effect=lambda c, a, o: sent.append((c, o)) or {}), \
-                mock.patch.object(cast_mod, "run", return_value=mock.Mock(stdout="")), \
+                mock.patch.object(cast_mod, "run", return_value=mock.Mock(stdout="", stderr="beam: no TV bedroom\n")), \
                 mock.patch.dict(os.environ, {**env, "BEAM_TV": "bedroom"}, clear=True):
             for argv in (["next"], ["resume"], ["jump", "1"]):
-                with mock.patch.object(sys, "argv", ["cast", *argv]), self.assertRaises(SystemExit) as e:
+                err = io.StringIO()
+                with mock.patch.object(sys, "argv", ["cast", *argv]), self.assertRaises(SystemExit) as e, \
+                        contextlib.redirect_stderr(err):
                     cast_mod.main()
                 self.assertNotEqual(e.exception.code, 0)
+                said = f"{e.exception.code} {err.getvalue()}"   # beam's own words, whichever way it ends
+                self.assertIn("can't find the address of the TV 'bedroom': no TV bedroom", said)
         self.assertEqual(sent, [])  # nothing reached the service, which would have played on its own TV
+
+    def test_where_a_tvs_address_comes_from(self):
+        env = {k: v for k, v in os.environ.items() if k not in ("CAST_HOST", "ANDROIDTV_HOST")}
+        beam = mock.Mock(return_value=mock.Mock(stdout="192.168.1.20\n", stderr=""))
+        for kind, over, want, runs in (("chromecast", {}, "192.168.1.40", 0), ("androidtv", {}, "192.168.1.40", 0),
+                                       ("androidtv", {"ANDROIDTV_HOST": "192.168.1.41"}, "192.168.1.41", 0),
+                                       ("chromecast", {"ANDROIDTV_HOST": "192.168.1.41"}, "192.168.1.40", 0),
+                                       ("androidtv", {"CAST_HOST": "192.168.1.42", "ANDROIDTV_HOST": "192.168.1.41"}, "192.168.1.42", 0),
+                                       ("lg", {}, "192.168.1.20", 1)):   # beam's: an LG TV may have moved
+            beam.reset_mock()
+            with self.subTest(kind=kind, over=over), mock.patch.object(cast_mod, "run", beam), \
+                    mock.patch.object(cast_mod, "tv_line", return_value={"kind": kind, "host": "192.168.1.40"}), \
+                    mock.patch.dict(os.environ, {**env, **over}, clear=True):
+                self.assertEqual((cast_mod.tv_host("den"), beam.call_count), (want, runs))
 
     def test_a_stale_lookup_does_not_overwrite_a_newer_tv(self):
         looking, release = threading.Event(), threading.Event()
@@ -1014,7 +918,7 @@ class CastTargetTests(unittest.TestCase):
     def test_client_names_the_tv_it_resolved_with_its_host(self):
         # Without BEAM_TV the client still names the TV, so a later `beam use` can't change which TV
         # waking this one turns on; a short name becomes the TV's full one.
-        conf = {"BEAM_TV_living_room": "lg 192.168.1.20", "BEAM_TV_bedroom": "androidtv 192.168.1.31",
+        conf = {"BEAM_TV_living_room": "lg 192.168.1.20", "BEAM_TV_bedroom": "samsung 192.168.1.31",
                 "BEAM_TV": "living_room"}
         hosts = {"living_room": "192.168.1.20", "bedroom": "192.168.1.31"}
         sent, asked = [], []
@@ -1903,420 +1807,6 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(run("get", "NOPE").returncode, 1)
 
 
-class FakeAndroidRemote:
-    """Stands in for androidtvremote2.AndroidTVRemote: a TV whose volume follows the keys."""
-
-    def __init__(self, level=10, maximum=100, muted=False, on=True, app="com.netflix.ninja"):
-        self.volume_info = {"level": level, "max": maximum, "muted": muted}
-        self.is_on, self.current_app = on, app
-        self.device_info = {"manufacturer": "Sony", "model": "BRAVIA 4K"}
-        self.keys, self.launched, self.texts = [], [], []
-
-    def send_key_command(self, code, direction="SHORT"):
-        if code == "BOGUS":
-            raise ValueError(code)  # as androidtvremote2 does for a name it doesn't know
-        self.keys.append(code)
-        v = self.volume_info
-        if code == "VOLUME_UP":
-            v["level"] = min(v["max"], v["level"] + 1)
-        elif code == "VOLUME_DOWN":
-            v["level"] = max(0, v["level"] - 1)
-        elif code == "VOLUME_MUTE":
-            v["muted"] = not v["muted"]
-
-    def send_launch_app_command(self, link):
-        self.launched.append(link)
-
-    def send_text(self, text):
-        self.texts.append(text)
-
-    def add_is_on_updated_callback(self, cb):
-        pass
-
-    def add_current_app_updated_callback(self, cb):
-        pass
-
-    def disconnect(self):
-        pass
-
-
-class AndroidTvTests(unittest.TestCase):
-    def run_cmd(self, fn, args, fake, save=None, sleep=None):
-        def init(self, h=None):
-            self.host, self.r, self.pressed, self.launched = "192.0.2.30", fake, False, None
-
-        async def enter(self):
-            return self
-
-        out = io.StringIO()
-        with mock.patch.object(androidtv_mod.TV, "__init__", init), \
-                mock.patch.object(androidtv_mod.TV, "__aenter__", enter), \
-                mock.patch.object(androidtv_mod.asyncio, "sleep", sleep or mock.AsyncMock()), \
-                mock.patch.object(androidtv_mod.tvcommon, "save_tv_conf", save or mock.Mock()), \
-                contextlib.redirect_stdout(out):
-            asyncio.run(fn(args))
-        return out.getvalue()
-
-    def test_key_names_shared_with_lg_and_the_bar(self):
-        for ours, android in {"UP": "DPAD_UP", "ENTER": "DPAD_CENTER", "BACK": "BACK", "RETURN": "BACK",
-                              "VOLUMEUP": "VOLUME_UP", "volume_up": "VOLUME_UP", "MUTE": "VOLUME_MUTE",
-                              "PAUSE": "MEDIA_PAUSE", "KEYCODE_SETTINGS": "SETTINGS", "TV_INPUT_HDMI_2": "TV_INPUT_HDMI_2",
-                              "7": "7", "DPAD_UP": "DPAD_UP"}.items():
-            self.assertEqual(androidtv_mod.key_code(ours), android, ours)
-
-    def test_find_app(self):
-        self.assertEqual(androidtv_mod.find_app("netflix"), "com.netflix.ninja")
-        self.assertEqual(androidtv_mod.find_app("Prime Video"), "com.amazon.amazonvideo.livingroom")
-        self.assertEqual(androidtv_mod.find_app("disney"), "com.disney.disneyplus")  # a unique prefix
-        self.assertEqual(androidtv_mod.find_app("youtube"), "com.google.android.youtube.tv")  # exact beats prefix
-        self.assertEqual(androidtv_mod.find_app("com.example.app"), "com.example.app")
-        with self.assertRaises(ValueError):
-            androidtv_mod.find_app("no such app")  # unknown: not sent to the Play Store
-        self.assertEqual(androidtv_mod.youtube_link("https://youtu.be/dQw4w9WgXcQ"),
-                         "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
-
-    def test_volume_steps_to_a_number(self):
-        fake = FakeAndroidRemote(level=10)
-        self.assertEqual(self.run_cmd(androidtv_mod.cmd_vol, ["14"], fake).strip(), "14")
-        self.assertEqual(fake.keys, ["VOLUME_UP"] * 4)
-        fake.keys.clear()
-        self.run_cmd(androidtv_mod.cmd_vol, ["2"], fake)
-        self.assertEqual(fake.keys, ["VOLUME_DOWN"] * 12)
-        self.assertEqual(self.run_cmd(androidtv_mod.cmd_vol, ["500"], fake).strip(), "100")  # clamped to max
-
-    def test_mute_only_toggles_when_needed(self):
-        fake = FakeAndroidRemote(muted=True)
-        self.run_cmd(lambda a: androidtv_mod.cmd_mute(a, True), [], fake)
-        self.assertEqual(fake.keys, [])
-        self.run_cmd(lambda a: androidtv_mod.cmd_mute(a, False), [], fake)
-        self.assertEqual(fake.keys, ["VOLUME_MUTE"])
-
-    def test_status_in_the_shared_format(self):
-        out = self.run_cmd(androidtv_mod.cmd_status, [], FakeAndroidRemote(level=12, muted=True))
-        self.assertIn("power:   Active", out)
-        self.assertIn("app:     com.netflix.ninja", out)
-        self.assertIn("volume:  12 (muted)", out)
-        with self.assertRaises(SystemExit):  # off: scripts waiting for the TV need it on
-            self.run_cmd(androidtv_mod.cmd_status, [], FakeAndroidRemote(on=False))
-
-    def test_launching(self):
-        fake = FakeAndroidRemote()
-        self.run_cmd(androidtv_mod.cmd_app, ["netflix"], fake)
-        self.run_cmd(androidtv_mod.cmd_youtube, ["dQw4w9WgXcQ"], fake)
-        self.run_cmd(androidtv_mod.cmd_type, ["--enter", "hello", "world"], fake)
-        self.assertEqual(fake.launched, ["com.netflix.ninja", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"])
-        self.assertEqual((fake.texts, fake.keys), (["hello world"], ["DPAD_CENTER"]))
-
-    def test_status_keeps_the_configured_tv_under_an_address_override(self):
-        save = mock.Mock()
-        with mock.patch.dict(os.environ, {"ANDROIDTV_HOST": "192.0.2.77"}):
-            self.run_cmd(androidtv_mod.cmd_status, [], FakeAndroidRemote(), save)
-        save.assert_not_called()
-        with mock.patch.dict(os.environ):
-            os.environ.pop("ANDROIDTV_HOST", None)
-            self.run_cmd(androidtv_mod.cmd_status, [], FakeAndroidRemote(), save)
-        save.assert_called_once_with("androidtv", host="192.0.2.30")
-
-    def test_waits_longer_before_closing_after_keys(self):
-        # the TV drops keys it hasn't handled when the connection closes (seen on the emulator)
-        for args, fn, want in (([], androidtv_mod.cmd_status, 0.05), (["UP"], androidtv_mod.cmd_key, 0.6)):
-            sleep = mock.AsyncMock()
-
-            def init(self, h=None):
-                self.host, self.r, self.pressed, self.launched = "192.0.2.30", FakeAndroidRemote(), False, None
-
-            async def enter(self):
-                return self
-
-            with mock.patch.object(androidtv_mod.TV, "__init__", init), \
-                    mock.patch.object(androidtv_mod.TV, "__aenter__", enter), \
-                    mock.patch.object(androidtv_mod.asyncio, "sleep", sleep), \
-                    mock.patch.object(androidtv_mod.tvcommon, "save_tv_conf"), \
-                    contextlib.redirect_stdout(io.StringIO()):
-                asyncio.run(fn(args))
-            self.assertEqual(sleep.await_args_list[-1].args, (want,), fn.__name__)
-
-    def test_pipe_wakes_only_a_tv_known_to_be_off(self):
-        for on, want in ((False, ["POWER"]), (None, []), (True, [])):
-            fake = FakeAndroidRemote(on=on)
-            r, w = os.pipe()
-            os.write(w, b"wake\n")
-            os.close(w)
-            with os.fdopen(r, "rb") as stdin, mock.patch.object(androidtv_mod.sys, "stdin", stdin):
-                self.run_cmd(androidtv_mod.cmd_pipe, [], fake)
-            self.assertEqual(fake.keys, want, on)
-
-    def pipe(self, fake, lines, sleep=None):
-        r, w = os.pipe()
-        os.write(w, lines)
-        os.close(w)
-        with os.fdopen(r, "rb") as stdin, mock.patch.object(androidtv_mod.sys, "stdin", stdin):
-            self.run_cmd(androidtv_mod.cmd_pipe, [], fake, sleep=sleep)
-
-    def test_pipe_wakes_once_until_the_tv_says_it_is_on(self):
-        # POWER toggles, and is_on only changes when the TV reports it: a second wake before
-        # that report would put the TV back to sleep
-        fake = FakeAndroidRemote(on=False)
-        self.pipe(fake, b"wake\nwake\nwake\n")
-        self.assertEqual(fake.keys, ["POWER"])
-
-        class Reporting(FakeAndroidRemote):  # says it's on, then goes back to standby
-            def add_is_on_updated_callback(self, cb):
-                self.report = cb
-
-            def send_key_command(self, code, direction="SHORT"):
-                super().send_key_command(code, direction)
-                self.report(True)
-                self.is_on = False
-                self.report(False)
-
-        fake = Reporting(on=False)
-        self.pipe(fake, b"wake\nwake\n")
-        self.assertEqual(fake.keys, ["POWER", "POWER"])  # answered, so the next wake is a new one
-
-    def test_text_waits_like_keys_before_closing(self):
-        sleep = mock.AsyncMock()
-        self.pipe(FakeAndroidRemote(), b"text hello\n", sleep=sleep)
-        self.assertEqual(sleep.await_args_list[-1].args, (0.6,))
-
-    def test_power_goes_through_the_power_key(self):
-        # Google's remote service ignores SLEEP and WAKEUP from a phone remote (found on the
-        # Google TV emulator); POWER toggles, so it's only sent when the state needs changing
-        on, off = FakeAndroidRemote(on=True), FakeAndroidRemote(on=False)
-        self.run_cmd(androidtv_mod.cmd_off, [], on)
-        self.run_cmd(androidtv_mod.cmd_off, [], off)
-        self.assertEqual((on.keys, off.keys), (["POWER"], []))
-        on.keys.clear()
-        with mock.patch.dict(os.environ):
-            os.environ.pop("ANDROIDTV_HOST", None)
-            self.run_cmd(androidtv_mod.cmd_on, [], on)
-            self.run_cmd(androidtv_mod.cmd_on, [], off)
-        self.assertEqual((on.keys, off.keys), ([], ["POWER"]))
-        # a TV that hasn't said whether it's on: POWER could turn it off, so nothing is pressed
-        unknown = FakeAndroidRemote(on=None)
-        self.run_cmd(androidtv_mod.cmd_off, [], unknown)
-        with mock.patch.dict(os.environ), self.assertRaises(SystemExit):
-            os.environ.pop("ANDROIDTV_HOST", None)
-            self.run_cmd(androidtv_mod.cmd_on, [], unknown)
-        self.assertEqual(unknown.keys, [])
-
-    def test_a_link_the_tv_refuses_fails(self):
-        # the TV answers a launch it can't do with an error message, which androidtvremote2 logs
-        class Refusing(FakeAndroidRemote):
-            def send_launch_app_command(self, link):
-                super().send_launch_app_command(link)
-                androidtv_mod.logging.getLogger("androidtvremote2").error(
-                    "Received an error from the device: %s", f'remote_app_link_launch_request {{ app_link: "{link}" }}')
-
-        fake = Refusing()
-        lib = androidtv_mod.logging.getLogger("androidtvremote2")
-        with mock.patch.object(lib, "handlers", [androidtv_mod.DEVICE_ERRORS]), \
-                mock.patch.object(lib, "propagate", False), self.assertRaises(SystemExit) as cm:
-            self.run_cmd(androidtv_mod.cmd_app, ["netflix"], fake)
-        self.assertIn("couldn't open com.netflix.ninja", str(cm.exception.code))
-        self.assertIn("Play Store", str(cm.exception.code))
-        self.assertEqual(androidtv_mod.DEVICE_ERRORS.seen, [])
-
-    def test_pipe_says_device_errors_as_they_come(self):
-        # a bar remote session can last hours: an error the TV reports is said at once, not
-        # kept until the session ends
-        class Erring(FakeAndroidRemote):
-            def send_key_command(self, code, direction="SHORT"):
-                super().send_key_command(code, direction)
-                androidtv_mod.logging.getLogger("androidtvremote2").error("Received an error from the device: %s", "x")
-
-        lib = androidtv_mod.logging.getLogger("androidtvremote2")
-        err = io.StringIO()
-        with mock.patch.object(lib, "handlers", [androidtv_mod.DEVICE_ERRORS]), \
-                mock.patch.object(lib, "propagate", False), mock.patch.object(androidtv_mod.sys, "stderr", err):
-            self.pipe(Erring(), b"key UP\n")
-        self.assertIn("the TV reported an error: Received an error from the device: x", err.getvalue())
-        self.assertEqual(androidtv_mod.DEVICE_ERRORS.seen, [])
-        self.assertFalse(androidtv_mod.DEVICE_ERRORS.live)
-
-    def test_a_refusal_in_the_last_wait_still_fails(self):
-        lib = androidtv_mod.logging.getLogger("androidtvremote2")
-        waits = []
-
-        async def sleep(t):
-            waits.append(t)
-            if len(waits) == 20:  # the TV answers during the last of launch's waits
-                lib.error("Received an error from the device: %s", "remote_app_link_launch_request {}")
-
-        with mock.patch.object(lib, "handlers", [androidtv_mod.DEVICE_ERRORS]), \
-                mock.patch.object(lib, "propagate", False), self.assertRaises(SystemExit) as cm:
-            self.run_cmd(androidtv_mod.cmd_app, ["netflix"], FakeAndroidRemote(), sleep=sleep)
-        self.assertIn("couldn't open", str(cm.exception.code))
-
-    def test_a_refusal_while_closing_still_fails(self):
-        # the TV's refusal can arrive after launch() stopped waiting, while the connection closes
-        lib = androidtv_mod.logging.getLogger("androidtvremote2")
-        waits = []
-
-        async def sleep(t):
-            waits.append(t)
-            if len(waits) == 21:  # the close's wait, after launch's twenty
-                lib.error("Received an error from the device: %s", "remote_app_link_launch_request {}")
-
-        err = io.StringIO()
-        with mock.patch.object(lib, "handlers", [androidtv_mod.DEVICE_ERRORS]), \
-                mock.patch.object(lib, "propagate", False), mock.patch.object(androidtv_mod.sys, "stderr", err), \
-                self.assertRaises(SystemExit) as cm:
-            self.run_cmd(androidtv_mod.cmd_app, ["netflix"], FakeAndroidRemote(), sleep=sleep)
-        self.assertEqual(len(waits), 21)
-        self.assertIn("couldn't open com.netflix.ninja", str(cm.exception.code))
-        self.assertNotIn("reported an error", err.getvalue())  # said once, as the failure
-        self.assertEqual(androidtv_mod.DEVICE_ERRORS.seen, [])
-
-    def test_a_late_refusal_keeps_an_earlier_failure(self):
-        # an exception already on its way out of the `async with` is not replaced
-        lib = androidtv_mod.logging.getLogger("androidtvremote2")
-
-        async def body(args):
-            async with androidtv_mod.TV() as tv:
-                await tv.launch("com.netflix.ninja")
-                lib.error("Received an error from the device: %s", "remote_app_link_launch_request {}")
-                raise RuntimeError("first")
-
-        with mock.patch.object(lib, "handlers", [androidtv_mod.DEVICE_ERRORS]), \
-                mock.patch.object(lib, "propagate", False), mock.patch.object(androidtv_mod.sys, "stderr", io.StringIO()), \
-                self.assertRaisesRegex(RuntimeError, "first"):
-            self.run_cmd(body, [], FakeAndroidRemote())
-        self.assertEqual(androidtv_mod.DEVICE_ERRORS.seen, [])
-
-    def test_pairing_under_androidtv_host_saves_no_tv(self):
-        lib = types.ModuleType("androidtvremote2")
-        lib.CannotConnect, lib.ConnectionClosed, lib.InvalidAuth = (type(n, (Exception,), {}) for n in
-                                                                    ("CannotConnect", "ConnectionClosed", "InvalidAuth"))
-        r = mock.Mock(async_get_name_and_mac=mock.AsyncMock(return_value=("BRAVIA", "aa:bb:cc:dd:ee:ff")),
-                      async_start_pairing=mock.AsyncMock(), async_finish_pairing=mock.AsyncMock())
-        for env, args, saved in (({"ANDROIDTV_HOST": "192.0.2.77"}, [], False),   # one run, at another TV
-                                 ({}, [], True),                                    # the configured TV
-                                 ({"ANDROIDTV_HOST": "192.0.2.30"}, [], True),      # ...named by its address
-                                 ({"ANDROIDTV_HOST": "192.0.2.77"}, ["192.0.2.40"], True)):   # pair <ip>
-            with self.subTest(env=env, args=args), mock.patch.dict(sys.modules, {"androidtvremote2": lib}), \
-                    mock.patch.object(androidtv_mod, "remote", return_value=r), \
-                    mock.patch.object(androidtv_mod, "make_cert", mock.AsyncMock()), \
-                    mock.patch.object(androidtv_mod.tvcommon, "tv_conf", return_value={"host": "192.0.2.30"}), \
-                    mock.patch.object(androidtv_mod.tvcommon, "adopt_tv") as adopt, \
-                    mock.patch.object(androidtv_mod.tvcommon, "save_tv_conf") as save, \
-                    mock.patch("builtins.input", return_value="ABC123"), mock.patch.dict(os.environ), \
-                    contextlib.redirect_stdout(io.StringIO()) as out:
-                os.environ.pop("ANDROIDTV_HOST", None)
-                os.environ.update(env)
-                asyncio.run(androidtv_mod.cmd_pair(args))
-                self.assertEqual((adopt.called, save.called), (saved, saved))
-                if saved:
-                    self.assertEqual(out.getvalue().splitlines()[-1], "paired.")
-                    save.assert_called_once_with("androidtv", mac="aa:bb:cc:dd:ee:ff")   # its MAC, for waking it
-                else:   # it says so, and how to set that TV up
-                    self.assertIn("paired; not saved, since ANDROIDTV_HOST names a TV other than the one set up",
-                                  out.getvalue())
-                    self.assertIn("androidtv pair <ip>", out.getvalue())
-
-    def test_ports_from_the_config_line(self):
-        conf = {"host": "127.0.0.1", "api_port": "16466", "pair_port": "16467"}
-        with mock.patch.object(androidtv_mod.tvcommon, "tv_conf", return_value=conf):
-            self.assertEqual(androidtv_mod.ports("127.0.0.1"), {"api_port": 16466, "pair_port": 16467})
-            # another address (ANDROIDTV_HOST, androidtv pair <ip>) is a real TV on the usual ports
-            self.assertEqual(androidtv_mod.ports("192.0.2.30"), {"api_port": 6466, "pair_port": 6467})
-        for bad in ("x", "0", "65536", "²", "６４６６", "-1", ""):
-            if bad == "":
-                continue  # an empty field is just not set
-            with mock.patch.object(androidtv_mod.tvcommon, "tv_conf", return_value={"host": "h", "api_port": bad}), \
-                    self.assertRaises(SystemExit, msg=bad):
-                androidtv_mod.ports("h")
-        self.assertEqual(tvcommon.parse_tv("androidtv 127.0.0.1 api_port=16466")["api_port"], "16466")
-
-    def test_parse_tv_over_hdmi_cec(self):
-        for alias in ("cec", "hdmi", "HDMICEC"):
-            self.assertEqual(tvcommon.parse_tv(f"{alias} auto")["kind"], "cec")
-        tv = tvcommon.parse_tv("cec /dev/cec0 addr=4 sonos=arc")
-        self.assertEqual(tv, {"kind": "cec", "host": "/dev/cec0", "addr": "4", "sonos": "arc"})
-        self.assertEqual(tvcommon.format_tv(tv), "cec /dev/cec0 addr=4 sonos=arc")
-
-    def test_unknown_key(self):
-        fake = FakeAndroidRemote()
-        with self.assertRaises(ValueError):
-            androidtv_mod.TV.key(mock.Mock(r=fake), "bogus")
-        with self.assertRaises(SystemExit) as cm:  # the command line still says so and stops
-            self.run_cmd(androidtv_mod.cmd_key, ["bogus"], fake)
-        self.assertIn("unknown key", str(cm.exception.code))
-
-    def test_pipe_skips_a_bad_line(self):
-        fake = FakeAndroidRemote()
-        r, w = os.pipe()
-        os.write(w, b"key bogus\nkey UP\nenter\n")
-        os.close(w)
-        err = io.StringIO()
-        with os.fdopen(r, "rb") as stdin, mock.patch.object(androidtv_mod.sys, "stdin", stdin), \
-                contextlib.redirect_stderr(err):
-            out = self.run_cmd(androidtv_mod.cmd_pipe, [], fake)
-        self.assertEqual(fake.keys, ["DPAD_UP", "DPAD_CENTER"])  # the session went on
-        self.assertIn("unknown key", err.getvalue())
-        self.assertIn('"ready": true', out)
-
-    def test_on_falls_back_to_wake_on_lan_only_when_unreachable(self):
-        conf = {"host": "192.0.2.30", "mac": "aa:bb:cc:dd:ee:ff"}
-
-        def entering(exc):
-            async def enter(self):
-                raise exc
-            return enter
-
-        with mock.patch.object(androidtv_mod.tvcommon, "tv_conf", return_value=conf), \
-                mock.patch.object(androidtv_mod.tvcommon, "send_wol") as wol, \
-                mock.patch.object(androidtv_mod.TV, "__init__", lambda self, h=None: None), \
-                mock.patch.dict(os.environ), contextlib.redirect_stdout(io.StringIO()):
-            os.environ.pop("ANDROIDTV_HOST", None)  # the configured TV, not an override
-            with mock.patch.object(androidtv_mod.TV, "__aenter__", entering(androidtv_mod.Unreachable("x"))):
-                asyncio.run(androidtv_mod.cmd_on([]))
-            wol.assert_called_once_with("aa:bb:cc:dd:ee:ff", "192.0.2.30")
-            wol.reset_mock()
-            with mock.patch.object(androidtv_mod.TV, "__aenter__", entering(SystemExit("androidtv: not paired yet"))), \
-                    self.assertRaises(SystemExit) as cm:
-                asyncio.run(androidtv_mod.cmd_on([]))
-            self.assertIn("not paired", str(cm.exception.code))
-            wol.assert_not_called()
-
-    def test_on_sends_no_wake_packet_for_a_tv_on_this_machine(self):
-        # the test emulator answers on 127.0.0.1; a magic packet for it would go out on the LAN
-        conf = {"host": "127.0.0.1", "mac": "01:00:00:bb:bb:bb"}
-
-        async def unreachable(self):
-            raise androidtv_mod.Unreachable("x")
-
-        with mock.patch.object(androidtv_mod.tvcommon, "tv_conf", return_value=conf), \
-                mock.patch.object(androidtv_mod.tvcommon, "send_wol") as wol, \
-                mock.patch.object(androidtv_mod.TV, "__init__", lambda self, h=None: None), \
-                mock.patch.object(androidtv_mod.TV, "__aenter__", unreachable), \
-                mock.patch.dict(os.environ), self.assertRaises(SystemExit) as cm:
-            os.environ.pop("ANDROIDTV_HOST", None)
-            asyncio.run(androidtv_mod.cmd_on([]))
-        wol.assert_not_called()
-        self.assertIn("this machine", str(cm.exception.code))
-        self.assertTrue(androidtv_mod.is_loopback("::1"))
-        self.assertFalse(androidtv_mod.is_loopback("192.0.2.30"))
-
-    def test_on_doesnt_wake_the_configured_tv_for_an_address_override(self):
-        conf = {"host": "192.0.2.30", "mac": "aa:bb:cc:dd:ee:ff"}
-
-        async def unreachable(self):
-            raise androidtv_mod.Unreachable("x")
-
-        with mock.patch.object(androidtv_mod.tvcommon, "tv_conf", return_value=conf), \
-                mock.patch.object(androidtv_mod.tvcommon, "send_wol") as wol, \
-                mock.patch.object(androidtv_mod.TV, "__init__", lambda self, h=None: None), \
-                mock.patch.object(androidtv_mod.TV, "__aenter__", unreachable), \
-                contextlib.redirect_stdout(io.StringIO()):
-            with mock.patch.dict(os.environ, {"ANDROIDTV_HOST": "192.0.2.77"}), \
-                    self.assertRaises(SystemExit) as cm:
-                asyncio.run(androidtv_mod.cmd_on([]))
-            self.assertIn("ANDROIDTV_HOST", str(cm.exception.code))
-            wol.assert_not_called()
-            with mock.patch.dict(os.environ, {"ANDROIDTV_HOST": "192.0.2.30"}):  # the same TV
-                asyncio.run(androidtv_mod.cmd_on([]))
-            wol.assert_called_once_with("aa:bb:cc:dd:ee:ff", "192.0.2.30")
 
 
 if __name__ == "__main__":
@@ -2354,12 +1844,12 @@ class BeamShellTests(unittest.TestCase):
                               env={**self.env, **env}, check=False)
 
     def test_beam_tv_goes_to_go_only_with_a_tv_set_up_that_go_may_do(self):
-        # a copy of beam beside stand-ins for beam-core and androidtv, each saying how it was run
+        # a copy of beam beside stand-ins for beam-core and dlna, each saying how it was run
         bindir = self.home / "bin"
         bindir.mkdir()
         shutil.copy(BIN_DIR / "beam", bindir / "beam")
         (self.home / "share").symlink_to(BIN_DIR.parent / "share")
-        for name in ("beam-core", "androidtv"):
+        for name in ("beam-core", "dlna"):
             (bindir / name).write_text(f"""#!/bin/sh
 [ "$1" = --api ] && exec sed -n 's/^BEAM_CORE_API=//p' "{bindir}/beam"
 echo "{name} $*"
@@ -2369,7 +1859,7 @@ echo "{name} $*"
         conf.parent.mkdir(parents=True)
         env = {**self.env, "PATH": f"{bindir}{os.pathsep}{self.env['PATH']}"}
         del env["BEAM_NO_CORE"], env["BEAM_CORE_BIN"]
-        den = 'BEAM_TV=den\nBEAM_TV_den="androidtv 127.250.250.250"\n'   # bash's own way: androidtv
+        den = 'BEAM_TV=den\nBEAM_TV_den="dlna 127.250.250.250"\n'   # bash's own way: dlna_tv
         vol, other, alone = ("tv", "vol"), ("-t", "den", "tv", "find"), ("tv",)
         for config, go in ((den, ()),
                            (den + '# BEAM_TV_desk="cec auto"\n', ()),
@@ -2377,13 +1867,16 @@ echo "{name} $*"
                            (den + 'BEAM_TV_desk="cec auto"\n', (vol, other, alone)),
                            (den + "  export BEAM_TV_desk='HDMI'", (vol, other, alone)),
                            (den + "BEAM_TV_desk=hdmicec\n", (vol, other, alone)),
+                           *((den + f'BEAM_TV_desk="{kind} 127.250.250.251"\n', (vol, other, alone))
+                             for kind in ("androidtv", "android", "GoogleTV")),
                            (den + 'BEAM_TV_desk="lg 127.250.250.251"\n', (vol, other)),
                            (den + 'BEAM_TV_desk="samsung 127.250.250.251"\n', (vol, other)),
                            (den + "  export BEAM_TV_desk='Tizen 127.250.250.251'", (vol, other)),
                            (den + "BEAM_TV_desk=samsungtv\n", (vol, other)),
                            (den + '# BEAM_TV_desk="samsung 127.250.250.251"\n', ()),
                            (den + 'BEAM_TV_desk="dlna samsung"\n', ()),
-                           (den + 'BEAM_TV_desk="chromecast 127.250.250.251"\n', (vol,))):
+                           (den + 'BEAM_TV_desk="chromecast 127.250.250.251"\n', (vol, other)),
+                           (den + 'BEAM_TV_desk="Nest 127.250.250.251"\n', (vol, other))):
             conf.write_text(config)
             for args in (vol, other, alone, ("tv", "on"), ("tv", "off")):   # on and off: beam's own, for any TV
                 with self.subTest(config=config, args=args):
@@ -2391,8 +1884,9 @@ echo "{name} $*"
                                        env=env, check=False)
                     in_go = args in go or args[-1] in ("on", "off")
                     self.assertEqual(p.stdout, f"beam-core beam {' '.join(args)}\n" if in_go else
-                                     f"androidtv {' '.join(args[args.index('tv') + 1:])}".rstrip(" ") +
-                                     ("\n" if len(args) > 1 else " \n"), p.stderr)
+                                     "dlna volume 127.250.250.250\n" if args == vol else "", p.stderr)
+                    if not in_go and args != vol:
+                        self.assertIn("den is set up for casting only (kind dlna)", p.stderr)
 
     def test_scene_skips_blank_and_comment_lines_and_keeps_a_hash_inside_a_word(self):
         scenes = self.home / ".config" / "beam" / "scenes"
@@ -2480,9 +1974,14 @@ echo "{name} $*"
         self.assertEqual(os.listdir(share), ["mine.txt"])
 
     def test_install_removes_the_links_of_a_tool_that_is_gone(self):
-        # An install from before lgtv went: its links into the checkout now point nowhere
+        # An install from before lgtv or androidtv went: its links into the checkout now point nowhere
         stale = [self.home / ".local" / "bin" / "lgtv",
-                 self.home / ".local" / "share" / "bash-completion" / "completions" / "lgtv"]
+                 self.home / ".local" / "share" / "bash-completion" / "completions" / "lgtv",
+                 self.home / ".local" / "bin" / "androidtv",
+                 self.home / ".local" / "bin" / "androidtv.lock",
+                 self.home / ".local" / "share" / "beam" / "atvadb.py",
+                 self.home / ".local" / "share" / "bash-completion" / "completions" / "androidtv",
+                 self.home / ".config" / "fish" / "completions" / "androidtv.fish"]
         for link in stale:
             link.parent.mkdir(parents=True, exist_ok=True)
             target = MEDIA_ROOT / link.relative_to(self.home)
@@ -2634,21 +2133,53 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
         self.assertTrue(p.stderr.endswith("beam-core: no command fail\n"), p.stderr)
         # Asked once a run, before any subshell: beam apps --all runs beam-core tv apps in one
         self.asked.unlink(missing_ok=True)
+        self.api.write_text(str(int(self.want()) + 1))
         p = self.beam("apps", "--all", "--json", BEAM_NO_CORE="1")
         self.assertEqual((p.returncode, p.stdout), (0, "[]\n"), p.stderr)
         self.assertEqual(p.stderr.count("is from a different Beam"), 1, p.stderr)
         self.assertEqual(self.asked.read_text().splitlines(), ["asked"])
+        # and said even when beam keeps that subshell's stderr to itself (the TV's half of beam status --json)
+        p = self.beam("status", "--json", BEAM_NO_CORE="1")
+        self.assertEqual(p.stderr.count("is from a different Beam"), 1, p.stderr)
         # and never stands in the way of beam's own commands
         for args in (["help"], ["logs"], ["tvs"]):
             p = self.beam(*args)
             self.assertEqual(p.returncode, 0, (args, p.stderr))
 
-    def test_an_older_one_isnt_asked_for_a_speaker(self):
-        # beam-core speaker came with API 3: beside another, the bash beam asks the speaker through
-        # speaker.py (nothing answers here), as it did, and says why once
-        (pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "beam" / "config").write_text(
-            'BEAM_TV=box\nBEAM_TV_box="dlna 127.250.250.250 speaker=den"\nBEAM_SPEAKER_den="heos 127.0.0.1 port=1"\n')
-        for api, asked in ((self.want(), ["speaker heos 127.0.0.1 port=1 status"]), ("2", []), ("1", [])):
+    def no_renderer(self):
+        """A dlna that finds no TV at once (the real one looks for some seconds)."""
+        stubs = pathlib.Path(self.env["HOME"]) / "stubs"
+        stubs.mkdir()
+        (stubs / "dlna").write_text("#!/bin/sh\nexit 1\n")
+        (stubs / "dlna").chmod(0o755)
+        self.env["PATH"] = f"{stubs}{os.pathsep}{self.env['PATH']}"
+
+    def conf(self, text):
+        (pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "beam" / "config").write_text(text)
+
+    def too_old(self, what, api, needs):
+        return (f"beam: {what} need a newer beam-core ({self.core} offers {api}, they need {needs}); rebuild beam-core: "
+                "./install.sh in the checkout (it needs Go), or update Beam's package\n")
+
+    def unwarned(self, p):
+        """What a run said on stderr but the one warning about the different beam-core, which must be there."""
+        self.assertEqual(p.stderr.count("is from a different Beam"), 1, p.stderr)
+        return "".join(line for line in p.stderr.splitlines(True) if "is from a different Beam" not in line)
+
+    SPEAKER = "a speaker's commands"
+    SPEAKER_API = 5          # the one that brought beam-core speaker
+    TV = "an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands"
+    TV_API = {"lg": 1, "samsung": 2, "cec": 3, "androidtv": 7, "chromecast": 8}
+
+    def log_lines(self):
+        return (pathlib.Path(self.env["XDG_STATE_HOME"]) / "beam" / "beam.log").read_text().splitlines()
+
+    def test_a_speaker_needs_the_api_that_brought_it(self):
+        self.no_renderer()
+        self.conf('BEAM_TV=box\nBEAM_TV_box="dlna 127.250.250.250 speaker=den"\nBEAM_SPEAKER_den="heos 127.0.0.1 port=1"\n')
+        asked = ["speaker heos 127.0.0.1 port=1 status"]
+        newer = [str(n) for n in range(self.SPEAKER_API, int(self.want()) + 2)]
+        for api in newer:   # this beam's, and one from another Beam that has it: asked (nothing answers here)
             with self.subTest(api=api):
                 self.api.write_text(api + "\n")
                 self.runs.unlink(missing_ok=True)
@@ -2656,7 +2187,174 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
                 self.assertEqual(p.returncode, 0, p.stderr)
                 self.assertTrue(p.stdout.endswith("heos:    volume ?\n"), p.stdout)
                 self.assertEqual([r for r in self.ran() if r.startswith("speaker")], asked)
-                self.assertEqual(p.stderr.count("is from a different Beam"), 0 if asked else 1, p.stderr)
+                self.assertNotIn("need a newer", p.stderr)
+                self.assertEqual(p.stderr.count("is from a different Beam"), int(api != self.want()), p.stderr)
+        for api in ["no tool called --api", *map(str, range(1, self.SPEAKER_API))]:   # 0: from before --api
+            said = self.too_old(self.SPEAKER, api if api.isdigit() else "0", self.SPEAKER_API)
+            self.api.write_text(api + "\n")
+            self.runs.unlink(missing_ok=True)
+            for args in (["vol"], ["vol", "20"], ["mute"], ["unmute"]):
+                with self.subTest(api=api, args=args):
+                    p = self.beam(*args, BEAM_NO_CORE="1")
+                    self.assertEqual((p.returncode, p.stdout, self.unwarned(p)), (1, "", said))
+                    self.assertIn("need a newer beam-core", self.log_lines()[-1])   # and the log has the reason
+            with self.subTest(api=api, args="status"):   # the rest of it comes, and why this half didn't, once
+                p = self.beam("status")
+                self.assertEqual((p.returncode, self.unwarned(p)), (0, said))
+                self.assertTrue(p.stdout.endswith("heos:    volume ?\n"), p.stdout)
+                p = self.beam("status", "--json", BEAM_NO_CORE="1")
+                self.assertEqual((p.returncode, self.unwarned(p)), (0, ""))
+                self.assertFalse(json.loads(p.stdout)["speaker"]["reachable"])
+            self.assertEqual([r for r in self.ran() if r.startswith("speaker")], [])
+
+    def test_a_tv_needs_the_api_that_brought_its_kind(self):
+        for kind, needs in self.TV_API.items():
+            self.conf(f'BEAM_TV=den\nBEAM_TV_den="{kind} {"auto" if kind == "cec" else "127.250.250.250"}"\n')
+            for api in range(needs):
+                said = self.too_old(self.TV, api, needs)
+                self.api.write_text(f"{api}\n" if api else "no tool called --api\n")
+                for args in (["wait-tv", "30"], ["tv", "status"], ["vol", "5"]):
+                    with self.subTest(kind=kind, api=api, args=args):
+                        self.runs.unlink(missing_ok=True)
+                        start = time.monotonic()
+                        p = self.beam(*args, BEAM_NO_CORE="1")
+                        self.assertEqual((p.returncode, p.stdout, self.unwarned(p)), (1, "", said))
+                        self.assertLess(time.monotonic() - start, 25)   # wait-tv doesn't wait for it
+                        self.assertEqual(self.ran(), [])
+                with self.subTest(kind=kind, api=api, args="status --json"):   # only that it can't be reached
+                    p = self.beam("status", "--json", BEAM_NO_CORE="1")
+                    self.assertEqual((p.returncode, self.unwarned(p), json.loads(p.stdout)["tv"]["reachable"]), (0, "", False))
+            with self.subTest(kind=kind, api=needs):
+                self.api.write_text(f"{needs}\n")
+                p = self.beam("wait-tv", "30", BEAM_NO_CORE="1")
+                self.assertEqual((p.returncode, p.stdout), (0, "waiting for the TV (up to 30s)...\n"), p.stderr)
+                self.assertEqual(self.ran()[-1], "tv status")
+
+    def scene(self, text):
+        scenes = pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "beam" / "scenes"
+        scenes.mkdir(exist_ok=True)
+        (scenes / "movie").write_text(text)
+        self.runs.unlink(missing_ok=True)
+        return self.beam("movie")
+
+    def test_a_scene_that_cant_reach_its_speaker_does_nothing(self):
+        tvs = 'BEAM_TV=den\nBEAM_TV_den="lg 127.250.250.250{}"\nBEAM_SPEAKER_bar="sonos 127.0.0.1"\n'
+        linked, alone = tvs.format(" speaker=bar"), tvs.format("")
+        other = linked + 'BEAM_TV_other="lg 127.250.250.250"\n'
+        named = alone + 'BEAM_SPEAKER_living_room="sonos 127.0.0.1"\n'
+        too_old = self.too_old(self.SPEAKER, 4, self.SPEAKER_API)
+        tv_missing = (f"beam: {self.TV} are in beam-core, which isn't installed beside {self.script}; install Go "
+                   "and run ./install.sh in the checkout, or install Beam's package\n")
+        core = self.core.read_bytes()
+        for there in (True, False):
+            if there:
+                self.api.write_text("4\n")
+            else:
+                self.core.unlink()
+            said = too_old if there else tv_missing   # (missing, the TV's line before it can't run either)
+            stderr = self.unwarned if there else lambda p: p.stderr
+            for conf, line in ((linked, "vol 20"), (linked, "volume up   # louder"), (linked, "mute"), (linked, "unmute"),
+                               (linked, "sonos mute on"), (linked, "\tvol 5"), (alone, "-s bar vol 20"),
+                               (alone, "--speaker=bar mute"), (alone, "-t den --speaker bar vol 5"),
+                               (alone, "--tv=den --sonos bar vol 5"), (linked, 'vol "5"'), (linked, '"vol" 5'),
+                               (alone, "-s 'bar' vol 20"), (named, '-s "living room" vol 20   # "louder"'), (linked, "vol 5".rjust(8))):
+                with self.subTest(there=there, line=line):
+                    self.conf(conf)
+                    p = self.scene(f"# a film\n\napp netflix\n{line}\n")
+                    self.assertEqual((p.returncode, p.stdout, stderr(p)), (1, "", said))
+                    self.assertEqual(self.ran(), [])
+            # These don't need it, as far as can be told: the lines run until one fails
+            for conf, line, runs in ((alone, "vol 20", "tv vol 20"), (linked, "# vol 20", None),
+                                     (linked, "tv vol 20", "tv vol 20"), (linked, "key up", "tv key up"),
+                                     (other, "-t other vol 20", "beam -t other vol 20"),
+                                     (other, "--tv=other mute", "beam --tv=other mute")):
+                with self.subTest(there=there, line=line, conf=conf):
+                    self.conf(conf)
+                    p = self.scene(f"app netflix\n{line}\n")
+                    if there:
+                        self.assertTrue(p.stdout.startswith("> beam app netflix\n"), p.stdout)
+                        self.assertEqual((p.returncode, self.unwarned(p)), (0, ""))
+                        self.assertEqual(self.ran(), ["tv app netflix", *([runs] if runs else [])])
+                    else:
+                        self.assertEqual((p.returncode, p.stdout, p.stderr), (1, "", tv_missing))
+        # With a beam-core that has it, the scene runs
+        self.core.write_bytes(core)
+        self.core.chmod(0o755)
+        self.api.write_text(self.want())
+        self.conf(linked)
+        p = self.scene("app netflix\nvol 20\n")
+        self.assertEqual(p.stdout, "> beam app netflix\n> beam vol 20\n")
+        self.assertEqual(self.ran(), ["tv app netflix", "speaker sonos 127.0.0.1 volume 20"])
+
+    def test_a_scene_that_cant_reach_its_tv_does_nothing(self):
+        needing = ["key up", "on", "off", "status", "tv status", "tv off", "vol 5", "volume", "mute", "unmute", "pipe", "remote",
+                   "app x", "apps --all", "close", "input 1", "notify hi", "open https://a.example", "type x", "gridtype x",
+                   "shot", "peek", "play", "pause", "stop", "ff", "rew", "pair", "youtube x", "youtube search --on-tv x",
+                   "devmode", "wait-tv 1", "-t other key up", "--tv=other vol 5", "  key up  # louder", '"key" up', "-t 'other' key up"]
+        not_needing = ["tvs", "# key up", "apps --json", "off --cancel", "off --in", "off --in=", "tv off --cancel",
+                       "youtube search", "youtube", "-t box vol", "-t nosuch key up", "another"]
+        for kind, needs in self.TV_API.items():
+            host = "auto" if kind == "cec" else "127.250.250.250"
+            self.conf(f'BEAM_TV=den\nBEAM_TV_den="{kind} {host}"\nBEAM_TV_other="{kind} {host}"\n'
+                      'BEAM_TV_box="dlna 127.250.250.250"\n')
+            (pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "beam" / "scenes").mkdir(exist_ok=True)
+            for other in ("youtube", "another"):
+                (pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "beam" / "scenes" / other).write_text("tvs\n")
+            api = needs - 1
+            self.api.write_text(f"{api}\n" if api else "no tool called --api\n")
+            for line in needing:
+                with self.subTest(kind=kind, line=line):
+                    p = self.scene(f"tvs\n{line}\n")
+                    self.assertEqual((p.returncode, p.stdout, self.unwarned(p)), (1, "", self.too_old(self.TV, api, needs)))
+                    self.assertEqual(self.ran(), [])
+            for line in not_needing:
+                with self.subTest(kind=kind, line=line):
+                    p = self.scene(f"tvs\n{line}\n")
+                    self.assertTrue(p.stdout.startswith("> beam tvs\n"), (p.stdout, p.stderr))
+                    self.assertNotIn("need a newer", p.stderr)
+            with self.subTest(kind=kind, api=needs):   # the one that brought the kind: the scene runs
+                self.api.write_text(f"{needs}\n")
+                p = self.scene("key up\n")
+                self.assertEqual((p.returncode, p.stdout, self.ran()), (0, "> beam key up\n", ["tv key up"]), p.stderr)
+
+    def test_every_kind_has_its_number(self):
+        # A kind whose commands go to beam-core with no number would pass on a beam-core without them
+        kinds = re.search(r"(?m)^  (\S+)\) TV=core_tv;", (BIN_DIR / "beam").read_text()).group(1).split("|")
+        self.assertEqual(sorted(kinds), sorted(self.TV_API))
+        text = (BIN_DIR / "beam").read_text()
+        for kind in kinds:
+            self.assertIn(f"\n    {kind}) TV_API={self.TV_API[kind]} ;;\n", text)
+
+    def test_without_one_a_speakers_commands_say_so(self):
+        self.no_renderer()
+        self.core.unlink()
+        conf = pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "beam" / "config"
+        for speaker, line in (("sonos 127.0.0.1", "sonos:   volume ?, ?\n"), ("heos 127.0.0.1 port=1", "heos:    volume ?\n"),
+                              ("musiccast 127.0.0.1 port=1", "musiccast: volume ?\n")):
+            conf.write_text('BEAM_TV=box\nBEAM_TV_box="dlna 127.250.250.250 speaker=den"\n'
+                            f'BEAM_SPEAKER_den="{speaker}"\n')
+            said = (f"beam: a speaker's commands are in beam-core, which isn't installed beside {self.script}; "
+                    "install Go and run ./install.sh in the checkout, or install Beam's package\n")
+            commands = [["vol"], ["vol", "20"], ["vol", "up"], ["mute"], ["unmute"]]
+            for args in commands + ([["sonos", "playback"]] if speaker.startswith("sonos") else []):
+                with self.subTest(speaker=speaker, args=args):
+                    p = self.beam(*args)
+                    self.assertEqual((p.returncode, p.stdout, p.stderr), (1, "", said))
+            with self.subTest(speaker=speaker, args="status"):   # the rest of status still comes
+                p = self.beam("status")
+                self.assertEqual((p.returncode, p.stderr), (0, said))
+                self.assertTrue(p.stdout.endswith(line), p.stdout)
+                p = self.beam("status", "--json")
+                self.assertEqual((p.returncode, json.loads(p.stdout)["speaker"]["reachable"]), (0, False), p.stderr)
+                self.assertEqual(p.stderr, "")
+        # On an LG TV the TV's half says that there's no beam-core, and ends it
+        conf.write_text('BEAM_TV=den\nBEAM_TV_den="lg 127.250.250.250 speaker=den"\nBEAM_SPEAKER_den="heos 127.0.0.1"\n')
+        p = self.beam("status")
+        self.assertEqual((p.returncode, p.stdout, p.stderr),
+                         (1, "", said.replace(self.SPEAKER, self.TV)))
+        # but not status --json's, which says it can't be reached
+        p = self.beam("status", "--json")
+        self.assertEqual((p.returncode, p.stderr, json.loads(p.stdout)["tv"]["reachable"]), (0, "", False))
 
     def test_a_different_one_is_still_execd(self):
         # beam becomes beam-core, so a signal sent to beam's pid (peek's mpv, say) reaches it
@@ -2670,8 +2368,9 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
         self.core.unlink()
         p = self.beam("vol", "5")
         self.assertEqual(p.returncode, 1)
-        self.assertEqual(p.stderr, f"beam: an LG, Samsung or HDMI-CEC TV's commands are in beam-core, which isn't installed beside "
-                                   f"{self.script}; install Go and run ./install.sh in the checkout, or install "
+        self.assertEqual(p.stderr, "beam: an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are in beam-core, "
+                                   f"which isn't installed beside {self.script}; install Go and run "
+                                   "./install.sh in the checkout, or install "
                                    "Beam's package\n")
         for args in (["help"], ["tvs"], ["logs"]):
             p = self.beam(*args)

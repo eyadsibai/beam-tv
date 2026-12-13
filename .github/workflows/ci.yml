@@ -85,10 +85,10 @@ jobs:
         run: python3 -B .github/test-shards.py check
 
       - name: Shellcheck
-        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core .github/ci-plan.sh
+        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core .github/ci-plan.sh .github/apt-install.sh
 
       - name: Ruff
-        run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/androidtv .local/bin/cast .local/share/beam/ tests/ .github/test-shards.py
+        run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/cast .local/share/beam/ tests/ .github/test-shards.py
 
       # Each uv script's lock (FILE.lock) still resolves from its header: after changing a
       # header, run uv lock --script FILE. tests/test_locks.py checks the same offline.
@@ -99,7 +99,7 @@ jobs:
       # qmlformat still parses every file and fails on syntax errors.
       - name: QML syntax and plugin manifest
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq qt6-declarative-dev-tools
+          .github/apt-install.sh qt6-declarative-dev-tools
           for f in .config/omarchy/plugins/*/*.qml; do
             /usr/lib/qt6/bin/qmlformat "$f" >/dev/null || { echo "::error file=$f::QML doesn't parse"; exit 1; }
           done
@@ -111,21 +111,25 @@ jobs:
           home=$(mktemp -d)
           mkdir -p "$home/.config/omarchy/themes"  # an Omarchy home: install.sh adds the menu there
           HOME=$home ./install.sh
-          test -L "$home/.local/bin/androidtv" && test -L "$home/.local/share/beam/tvcommon.py"
-          # gone: an LG, Samsung or HDMI-CEC TV's commands are beam-core's (beam tv)
-          for t in lgtv samsungtv cectv; do test ! -e "$home/.local/bin/$t" || exit 1; done
+          test -L "$home/.local/bin/cast"
+          test -L "$home/.local/share/beam/tvcommon.py"
+          # gone: an LG, Samsung, Android or HDMI-CEC TV's commands are beam-core's (beam tv)
+          for t in lgtv samsungtv androidtv cectv; do test ! -e "$home/.local/bin/$t" || exit 1; done
           test -x .local/bin/beam-core  # built, so dlna runs the Go one
-          # uv reads a script's lock beside the path it runs: the locks are linked next to the scripts
-          test -L "$home/.local/bin/androidtv.lock" && test -L "$home/.local/share/beam/mpris.py.lock"
-          test -L "$home/.local/share/bash-completion/completions/androidtv" && test -L "$home/.config/fish/completions/beam.fish"
+          # uv reads a script's lock beside the path it runs: the lock is linked next to the script
+          test -L "$home/.local/share/beam/mpris.py.lock"
+          test -L "$home/.local/share/bash-completion/completions/cast"
+          test -L "$home/.config/fish/completions/beam.fish"
           # The plugin is a copy (omarchy plugin validate refuses symlinks), with the menu block
           plugin="$home/.config/omarchy/plugins/eyad.beam"
-          test -f "$plugin/manifest.json" && test -f "$plugin/i18n/en.json"
+          test -f "$plugin/manifest.json"
+          test -f "$plugin/i18n/en.json"
           test -z "$(find "$plugin" -type l)"
           grep -q '>>> beam-tv' "$home/.config/omarchy/extensions/omarchy-menu.jsonc"
           HOME=$home ./install.sh
           HOME=$home ./install.sh --uninstall
-          test -z "$(find "$home" -type l)" && test ! -e "$plugin"
+          test -z "$(find "$home" -type l)"
+          test ! -e "$plugin"
           ! grep -q 'beam-tv' "$home/.config/omarchy/extensions/omarchy-menu.jsonc"
 
       # The Android TV golden bytes (tests/fixtures/atvremote) are still what androidtvremote2 makes
@@ -135,7 +139,7 @@ jobs:
   # The unit tests (tests/, with the contract tests against the Python tools in tests/contract),
   # in shards by test module: .github/test-shards.py splits them, and the checks job above
   # fails if a module is in no shard or two. Strict: a port the contract tests need being
-  # taken, or uv missing for androidtv, fails instead of skipping.
+  # taken, or a simulator's library missing, fails instead of skipping.
   unit:
     name: unit (linux ${{ matrix.shard }}/4)
     needs: plan
@@ -169,12 +173,9 @@ jobs:
         env:
           BEAM_CONTRACT_STRICT: "1"
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq fish zsh  # so the completion tests cover them too
+          .github/apt-install.sh fish zsh  # so the completion tests cover them too
           # tests/test_no_discovery.py runs tools in a network and mount namespace (unshare)
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          # The contract tests run androidtv and chromecast.py with uv offline: their libraries
-          # go in the cache first
-          for s in .local/bin/androidtv .local/share/beam/chromecast.py; do uv sync -q --script "$s"; done
           python3 -B .github/test-shards.py run unit-linux job:${{ strategy.job-index }}/${{ strategy.job-total }} -v
 
   # The contract tests against beam-core, strict, beside the unit shards
@@ -201,11 +202,9 @@ jobs:
         working-directory: core
         run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam-core ./cmd/beam-core
 
-      # As the unit tests have it: user namespaces, and the uv scripts' libraries in the cache
-      - name: User namespaces and the uv scripts' libraries
-        run: |
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          for s in .local/bin/androidtv .local/share/beam/chromecast.py; do uv sync -q --script "$s"; done
+      # As the unit tests have it
+      - name: User namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Contract tests against beam-core
         run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go BEAM_CORE=$PWD/.local/bin/beam-core python3 -B -m unittest discover -s tests/contract -v
@@ -259,11 +258,6 @@ jobs:
           go-version-file: core/go.mod
           cache: false
 
-      # androidtv and chromecast.py run through uv: their libraries go in the cache once,
-      # before the two runs
-      - name: The uv scripts' libraries
-        run: for s in .local/bin/androidtv .local/share/beam/chromecast.py; do uv sync -q --script "$s"; done
-
       # test_beam_discover.py puts its devices on a network of its own (unshare)
       - name: User namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -307,7 +301,7 @@ jobs:
       # ffmpeg makes the clip that's cast, yt-dlp reads the link; unprivileged namespaces for tests/e2e/run
       - name: ffmpeg, yt-dlp and user namespaces
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg yt-dlp
+          .github/apt-install.sh --no-install-recommends ffmpeg yt-dlp
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: End-to-end tests against the simulator
@@ -337,6 +331,19 @@ jobs:
         working-directory: core
         # -race: some tests (the YouTube lounge's lock) catch their bug only with it; ~15 s more
         run: go test -race ./...
+      # The simulated TVs in Go are held to what the Python ones said (testdata); here the Python
+      # ones are played the same traffic again, while anything still uses them
+      - name: Dev tool versions
+        id: tools
+        run: awk -F'==' '/^[a-z]/ { split($2, v, " "); k = $1; gsub("-", "_", k); print k "=" v[1] }' requirements-dev.txt | tee -a "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ steps.tools.outputs.uv }}
+      - name: The Python simulators still say that
+        working-directory: core
+        env:
+          BEAM_PYTHON_SIM: uv run -q --with aiohttp==${{ steps.tools.outputs.aiohttp }} --script
+        run: go test -count=1 -run '^TestParity_' ./internal/sim/samsung
       - name: Cross-compile
         working-directory: core
         run: |
@@ -362,11 +369,12 @@ jobs:
     container: ${{ matrix.image }}
     steps:
       # git before the checkout, so the checkout is a repository the guide's git clone can copy
+      # (and so without .github/apt-install.sh: apt's own retries, with its pauses between them)
       - name: git
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
-          if command -v apt-get >/dev/null; then apt-get update -qq && apt-get install -y -qq git
+          if command -v apt-get >/dev/null; then apt-get -o Acquire::Retries=4 update -qq && apt-get -o Acquire::Retries=4 install -y -qq git
           else dnf install -y -q git; fi
 
       - uses: actions/checkout@v4
@@ -478,7 +486,8 @@ jobs:
         run: |
           home=$(mktemp -d)
           HOME=$home ./install.sh
-          test -L "$home/.local/bin/beam" && test -L "$home/.local/share/beam/tvcommon.py"
+          test -L "$home/.local/bin/beam"
+          test -L "$home/.local/share/beam/tvcommon.py"
           HOME=$home ./install.sh --uninstall
           test -z "$(find "$home" -type l)"
 

@@ -88,9 +88,8 @@ STREAM_MIME = "video/x-matroska"  # what transcoded streams are sent as
 # up to 3s asking for the media session. Less, and a slow answer would end the link mid-video.
 CAST_CONTROL_TIMEOUT = 25
 CAST_STREAM_MIME = "video/mp4"    # ... and to a Google Cast device: fragmented MP4, which it plays as it arrives
-CORE = os.path.join(HERE, "beam-core")  # the Google Cast side (beam-core chromecast-pipe), when it's installed
+CORE = os.path.join(HERE, "beam-core")  # the Google Cast side: beam-core chromecast-pipe
 REBUILD_CORE = "rebuild it: ./install.sh in the checkout (it needs Go), or update Beam's package"
-CHROMECAST = os.path.join(HERE, "..", "share", "beam", "chromecast.py")  # the same in Python (pychromecast), without it
 RUNTIME = tvcommon.runtime_dir("cast")
 SOCK = os.path.join(RUNTIME, "control.sock")
 STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "cast")
@@ -306,19 +305,37 @@ def tv_name():
     return tv["name"] if tv else os.environ.get("BEAM_TV", "")
 
 
+class NoTV(Exception):
+    """The TV's address can't be told; the message says why."""
+
+
 def tv_host(name=""):
-    """The TV to cast to: CAST_HOST, else the TV called `name`, else the current TV."""
+    """The TV to cast to: CAST_HOST, else the TV called `name`, else the current TV. NoTV says why
+    there's none. A Cast device's and an Android TV's is in its line (nothing looks for one);
+    `beam tv host` tells any other's, and may need beam-core for it."""
     if os.environ.get("CAST_HOST"):
         return os.environ["CAST_HOST"]
+    tv = tv_line(name) or {}
+    if tv.get("kind") == "androidtv" and os.environ.get("ANDROIDTV_HOST"):
+        return os.environ["ANDROIDTV_HOST"]
+    if tv.get("kind") in ("chromecast", "androidtv") and tv.get("host"):
+        return tv["host"]
     env = {**os.environ, "BEAM_TV": name} if name else None
     try:
-        return run(["beam", "tv", "host"], timeout=15, env=env).stdout.strip()
-    except (OSError, subprocess.TimeoutExpired):
-        return ""
+        r = run(["beam", "tv", "host"], timeout=15, env=env)
+    except subprocess.TimeoutExpired:
+        raise NoTV("beam tv host took more than 15 s") from None
+    except OSError as e:
+        raise NoTV(f"can't run beam ({e.strerror})") from None
+    host = r.stdout.strip()
+    if not host:  # beam's own words: what to install, or to set up
+        raise NoTV("; ".join(line.removeprefix("beam: ") for line in r.stderr.split("\n") if line.strip())[:800]
+                   or "set CAST_HOST")
+    return host
 
 
 def tv_target():
-    """(name, host) of the TV this command means, resolved together."""
+    """(name, host) of the TV this command means, resolved together. NoTV when its address can't be told."""
     name = tv_name()
     return name, tv_host(name)
 
@@ -691,34 +708,40 @@ class CastError(Exception):
     """The Cast device didn't do something; the message says what."""
 
 
-class CastLink:
-    """One Google Cast device, through beam-core chromecast-pipe (or, without beam-core or with
-    BEAM_NO_CORE=1, chromecast.py: pychromecast, run by uv) in a process of its own: the cast
-    service stays plain Python. Requests are JSON lines; each waits for its reply."""
+class NoCore(CastError):
+    """beam-core can't cast here: it's missing, too old or doesn't run. Waking the TV changes nothing."""
 
-    def __init__(self, host, cmd=None, ready_timeout=120):
+
+class CastLink:
+    """One Google Cast device, through beam-core chromecast-pipe in a process of its own: the
+    cast service stays plain Python. Requests are JSON lines; each waits for its reply."""
+
+    def __init__(self, host, cmd=None, ready_timeout=30):
         self.host = host
         self.lock = threading.Lock()
         self.replies = queue.Queue()
         self.seq = 0
         self.closed = False
-        go = os.access(CORE, os.X_OK) and not os.environ.get("BEAM_NO_CORE")
-        cmd = cmd or ([CORE, "chromecast-pipe", host] if go else ["uv", "run", "-q", "--script", CHROMECAST, "pipe", host])
+        if not cmd and not os.access(CORE, os.X_OK):
+            raise NoCore(f"casting to a Google Cast device is in beam-core, which isn't installed beside {HERE}/cast; "
+                         "install Go and run ./install.sh in the checkout, or install Beam's package")
+        cmd = cmd or [CORE, "chromecast-pipe", host]
         try:
             self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                          text=True, bufsize=1)
         except OSError as e:
-            fix = f"beam-core doesn't run here; {REBUILD_CORE}" if cmd[0] == CORE else "is uv installed?"
-            raise CastError(f"can't start the Google Cast helper ({e}); {fix}") from None
+            raise NoCore(f"can't start the Google Cast helper ({e}); beam-core doesn't run here; {REBUILD_CORE}") from None
         threading.Thread(target=self._read, daemon=True).start()
         threading.Thread(target=self._drain, daemon=True).start()
-        # The first run fetches pychromecast, so this may take a while once
-        first = self._next(ready_timeout)
+        try:
+            first = self._next(ready_timeout)
+        except queue.Empty:
+            first = None
         if not first or not first.get("ready"):
             self.close()
             why = (first or {}).get("error") or f"the Cast device at {host} didn't answer"
             if not first and cmd[0] == CORE and self.proc.returncode == 127:  # it has no chromecast-pipe
-                why = f"{CORE} is too old to cast to a Google Cast device; {REBUILD_CORE}"
+                raise NoCore(f"{CORE} is too old to cast to a Google Cast device; {REBUILD_CORE}")
             raise CastError(why)
         self.name = str(first.get("name") or "")
         self.model = str(first.get("model") or "")
@@ -737,7 +760,7 @@ class CastLink:
         self.replies.put(None)  # the helper is gone
 
     def _drain(self):
-        """The helper's own messages (pychromecast logs there), into the service's log."""
+        """The helper's own messages, into the service's log."""
         try:
             for line in self.proc.stderr:
                 if line.strip() and (DEBUG or "Error" in line or "error" in line):
@@ -746,10 +769,8 @@ class CastLink:
             pass
 
     def _next(self, timeout):
-        try:
-            msg = self.replies.get(timeout=timeout)
-        except queue.Empty:
-            return None
+        """The helper's next line; None once it's gone, queue.Empty when nothing came in time."""
+        msg = self.replies.get(timeout=timeout)
         if msg is None:
             self.replies.put(None)  # stays gone for later calls too
         return msg
@@ -771,11 +792,15 @@ class CastLink:
                 raise CastError("lost the Cast device") from None
             end = time.monotonic() + timeout
             while True:
-                msg = self._next(max(0.0, end - time.monotonic()))
-                if msg is None:
-                    if self.alive():  # silent: it's stuck, so a later command starts a fresh one
-                        self.close()
-                        raise CastError(f"the Cast device didn't answer {cmd} in {timeout}s")
+                try:
+                    msg = self._next(max(0.0, end - time.monotonic()))
+                except queue.Empty:
+                    if not self.alive():
+                        raise CastError("lost the Cast device") from None
+                    self.close()  # silent: it's stuck, so a later command starts a fresh one
+                    raise CastError(f"the Cast device didn't answer {cmd} in {timeout}s") from None
+                if msg is None:  # its stdout ended, which may come before its exit does: alive() can't tell
+                    self.close()
                     raise CastError("lost the Cast device")
                 if msg.get("id") == n:  # an earlier request's late reply is skipped
                     break
@@ -1777,7 +1802,11 @@ class Player:
     def ensure_tv(self, gen):
         host, tv, ctrl = self.current(gen)
         if not host:
-            name, found = tv_target()
+            try:
+                name, found = tv_target()
+            except NoTV as e:
+                self.current(gen)  # a newer command took over: what this one missed doesn't matter
+                raise RuntimeError(f"can't find the TV: {e}") from None
             via = tv_via(name)
             with self.lock:  # only if no newer command (maybe for another TV) set one meanwhile
                 if gen != self.gen:
@@ -1787,8 +1816,6 @@ class Player:
                     if self.tv is None:
                         self.tv = name
             host, tv, ctrl = self.current(gen)
-            if not host:
-                raise RuntimeError("can't find the TV; set CAST_HOST")
         if self.via == "chromecast":
             return self.ensure_cast(gen, host, tv, ctrl)
         if isinstance(ctrl, CastLink):  # the same TV, no longer over Google Cast
@@ -1817,6 +1844,8 @@ class Player:
         self.note(gen, "Connecting to the Cast device…")
         try:
             link = CastLink(host)
+        except NoCore:
+            raise
         except CastError:
             if (tv_line(tv) or {}).get("kind") == "chromecast":
                 raise  # nothing to wake: a Chromecast is on while its TV is (CastError says it's not there)
@@ -2418,6 +2447,8 @@ class Target:
         if self.via == "chromecast":
             try:
                 self.ctrl = CastLink(self.host)
+            except NoCore:
+                raise
             except CastError:
                 if self.kind == "chromecast":
                     raise  # nothing to wake: a Chromecast is on while its TV is
@@ -3519,10 +3550,13 @@ def main():
         die(f"unknown command {cmd!r}; see: cast --help")
     if cmd in ("play", "add", "resume", "toggle", "next", "prev", "jump", "restart") and "group" not in opts:
         # The service may be casting to another TV; this command means ours (`beam -t NAME` sets BEAM_TV).
-        name, host = tv_target()
-        if not host and os.environ.get("BEAM_TV"):
-            # Sending no host would play on whichever TV the service has now.
-            die(f"can't find the address of the TV {os.environ['BEAM_TV']!r}; is it on? (`beam tvs` lists them)")
+        try:
+            name, host = tv_target()
+        except NoTV as e:
+            if os.environ.get("BEAM_TV"):
+                # Sending no host would play on whichever TV the service has now.
+                die(f"can't find the address of the TV {os.environ['BEAM_TV']!r}: {e}")
+            name, host = tv_name(), ""
         opts.update(host=host, tv=name)
         if tv_via(name) == "chromecast":
             opts["via"] = "chromecast"

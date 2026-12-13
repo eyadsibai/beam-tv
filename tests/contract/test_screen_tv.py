@@ -3,15 +3,15 @@ the stream, and putting back what it showed. The desktop's half is in test_scree
 screen_harness.py says how both are kept off this computer's own desktop.
 
 The TVs are the simulators beam's other contract tests use, and what's checked is what they
-got, not how tv-screen asked: an LG TV's (tests/sim/lgtv_sim.py, here with Moonlight on it)
-through beam-core, so with BEAM_IMPL=go only, and an Android TV's (core/cmd/atv-sim, and the
-stub adb) through the Python androidtv, so without it until beam-core has that too.
+got, not how beam screen asked: an LG TV's (tests/sim/lgtv_sim.py, here with Moonlight on it)
+and an Android TV's (core/cmd/atv-sim, and the stub adb), both through their drivers.
 """
 import os
 import shutil
 import signal
 import subprocess
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -43,13 +43,10 @@ class LG(TVTestCase):
     """An LG TV, with Moonlight's webOS port."""
 
     APP = "com.limelight.webos"
-    go_too = True   # beam-core does an LG TV's part whatever runs the screen
     LAUNCH = {"id": APP, "params": {"host_uuid": UUID, "host_app_id": APP_ID}}
 
     @classmethod
     def setUpClass(cls):
-        if not sh.GO:
-            raise unittest.SkipTest("an LG TV's commands are beam-core's alone: BEAM_IMPL=go")
         cls.ready()
         with mock.patch.object(lg, "SIM", lg.ROOT / "tests" / "sim" / "lgtv_moonlight_sim.py"):
             try:
@@ -58,7 +55,7 @@ class LG(TVTestCase):
                 lg.skip_or_fail(str(e))
         cls.addClassCleanup(cls.sim.stop)
         cls.sim.reset()
-        cls.home = ScreenHome(core=True)
+        cls.home = ScreenHome()
         cls.addClassCleanup(cls.home.cleanup)
         cls.home.env.update(no_proxy=cls.sim.host, NO_PROXY=cls.sim.host)
         cls.config = f'BEAM_TV=living\nBEAM_TV_living="lg {cls.sim.host}"\n'   # no MAC: nothing sends a wake packet
@@ -94,17 +91,98 @@ class LG(TVTestCase):
         self.untouched()
         self.assertEqual(self.home.files(), {})
 
-    def test_today_switching_the_layout_forgets_what_was_on(self):
-        # Moonlight is closed and opened again for the new Sunshine, and the Home screen between
-        # the two is taken for what the TV showed before
+    def test_switching_the_layout_remembers_what_was_on(self):
+        # Moonlight is closed and opened again for the new Sunshine: the Home screen between the
+        # two isn't what the TV showed before
         self.paired()
         with self.moonlight():
             self.ok("on", out=EXTENDED + STREAMING)
             self.ok("mirror", out=MIRRORED + STREAMING)
             self.assertEqual(self.launches(), [self.LAUNCH] * 2)
-            self.assertEqual(self.home.files()["tv-app"], lg.HOME_APP + "\n")
+            self.assertEqual(self.home.files()["tv-app"], "netflix\n")
             self.ok("off", out=OFF)
-        self.assertEqual(self.sim.state()["app"], lg.HOME_APP)   # not Netflix
+        self.assertEqual(self.sim.state()["app"], "netflix")
+
+    def test_a_switch_that_fails_opens_moonlight_again(self):
+        self.paired()
+        with self.moonlight():
+            self.ok("on", out=EXTENDED + STREAMING)
+            self.home.set(run_fails=1)
+            self.fails("mirror", err=f"tv-screen: couldn't start Sunshine: {sh.desktop.RUN_FAILED}\n"
+                                     "tv-screen: couldn't start the wireless screen; putting back the screen from before and the sound\n"
+                                     "tv-screen: the screen from before is on again; opening Moonlight on the TV again\n", out=STREAMING)
+            self.ok("off", out=OFF)
+        self.assertEqual(self.sim.state()["app"], "netflix")
+
+    def test_a_switch_thats_stopped_says_moonlight_was_closed(self):
+        # The terminal is wanted back, and the TV may take a while
+        self.paired()
+        with self.moonlight():
+            self.ok("on", out=EXTENDED + STREAMING)
+            self.hold("systemd-run", "before")
+            p = self.interrupt(signal.SIGTERM, "mirror")
+            self.assertEqual((p.returncode, p.stdout, p.stderr), (
+                143, "", "tv-screen: couldn't start the wireless screen; putting back the screen from before and the sound\n"
+                "tv-screen: the screen from before is on again, but Moonlight was closed on the TV: beam screen on opens it\n"))
+            self.assertEqual(self.sim.state()["app"], "netflix")   # not the Home screen
+            self.ok("on", out=EXTENDED + STREAMING)
+
+    def test_stopped_with_a_tv_that_stopped_answering(self):
+        # It takes the connection and says nothing (its program is stopped): the terminal is back
+        # after 5 s, and the next off puts the app back
+        self.paired()
+        with self.moonlight():
+            self.ok("on", out=EXTENDED + STREAMING)
+            self.hold("systemd-run", "before")
+            p = self.home.popen("tv-screen", "mirror")
+            self.addCleanup(harness.stop_group, p)
+            lg.wait_for(lambda: (self.home.desktop_dir / "hanging").exists(), 60, "the desktop's part")
+        group = os.getpgid(self.sim.proc.pid)
+        os.killpg(group, signal.SIGSTOP)
+        try:
+            began = time.monotonic()
+            os.killpg(p.pid, signal.SIGTERM)
+            _, err = p.communicate(timeout=60)
+            took = time.monotonic() - began
+        finally:
+            os.killpg(group, signal.SIGCONT)
+        self.assertEqual(p.returncode, -signal.SIGTERM)
+        self.assertIn("tv-screen: couldn't put back what the TV showed: no answer in time (beam screen off tries again)\n", err)
+        self.assertLess(took, 12)   # one connection to the TV took 14 s
+        self.ok("off", out=OFF)
+        self.assertEqual(self.sim.state()["app"], "netflix")
+        self.assertEqual(self.home.files(), {})
+
+    def test_off_while_it_waits_for_moonlight(self):
+        # The desktop's part is done by then, so off doesn't wait; the on ends without a word
+        self.paired()
+        self.sim.set(power="off")
+        p = self.home.popen("tv-screen", "on", env={"BEAM_TEST_SCREEN_PACE": "1"})   # it waits 35 s for the TV
+        self.addCleanup(harness.stop_group, p)
+        lg.wait_for(lambda: "stream-output" in self.home.files() and self.home.sunshine_runs(), 60, "Sunshine")
+        self.ok("off", out=OFF)
+        self.assertEqual((p.communicate(timeout=60), p.returncode), ((EXTENDED + "waiting for the TV...\n", ""), 0))
+        self.assertNotEqual(self.sim.state()["app"], self.APP)   # nothing is left open on the TV
+        self.untouched()
+
+    def test_off_while_audio_tv_waits_for_moonlight(self):
+        self.paired()
+        self.sim.set(power="off")
+        self.screen("on", "--no-audio")
+        conf = self.home.files()["sunshine.conf.running"]
+        p = self.home.popen("tv-screen", "audio", "tv", env={"BEAM_TEST_SCREEN_PACE": "1"})
+        self.addCleanup(harness.stop_group, p)
+        lg.wait_for(lambda: self.home.files().get("sunshine.conf.running", conf) != conf, 60, "Sunshine")
+        self.ok("off", out=OFF)   # (it would say that it waits)
+        p.communicate(timeout=60)
+        self.assertEqual(p.returncode, 0)
+        self.untouched()
+
+    def test_the_id_where_an_older_sunshine_keeps_it(self):
+        (self.home.sunshine_dir / "sunshine_state.json").write_text(f'{{"uniqueid": "{UUID}"}}')
+        with self.moonlight():
+            self.ok("on", out=EXTENDED + STREAMING)
+        self.assertEqual(self.launches(), [self.LAUNCH])
 
     def test_moonlight_left_open_is_started_again(self):
         # On its "Offline" page since the last stream, say: it reads where to go only as it starts
@@ -176,7 +254,7 @@ class LG(TVTestCase):
         self.asleep("off")
 
     def test_a_tv_that_never_answers(self):
-        # It waits 35 seconds, then goes on as if it were there
+        # It waits a while (35 seconds; here a tenth), then goes on as if it were there
         self.paired()
         self.sim.set(power="off")
         p = self.screen("on")
@@ -189,19 +267,20 @@ class LG(TVTestCase):
     def test_stopped_while_it_waits_for_moonlight(self):
         # Sunshine runs by then, so nothing is undone: off is the way back
         self.paired()
-        self.hold("ss ", "before")
-        p = self.interrupt(signal.SIGTERM, "on")
-        self.assertEqual((p.returncode, p.stdout, p.stderr), (143, EXTENDED, ""))
+        p = self.home.popen("tv-screen", "on", env={"BEAM_TEST_SCREEN_PACE": "1"})   # for 20 s
+        self.addCleanup(harness.stop_group, p)
+        lg.wait_for(lambda: self.sim.state()["app"] == self.APP, 60, "Moonlight")
+        p.terminate()
+        self.assertEqual((p.communicate(timeout=60), p.returncode), ((EXTENDED, ""), -signal.SIGTERM))
         self.status("screen:  extra screen TV, waiting for Moonlight, audio: tv", active=True, mode="sunshine",
                     layout="extend", output="TV", sunshine=True)
-        self.sim.set(app=self.APP)
         self.ok("off", out=OFF)
         self.assertEqual(self.sim.state()["app"], "netflix")
         self.untouched()
 
 
 class AndroidHome(ScreenHome):
-    """A home whose TV is the Android TV simulator, with the Python androidtv and the stub adb."""
+    """A home whose TV is the Android TV simulator, with beam-core and the stub adb."""
 
     line = atv.BeamHome.line
     adb = atv.BeamHome.adb
@@ -211,13 +290,9 @@ class AndroidHome(ScreenHome):
     def __init__(self, sim):
         super().__init__()
         self.sim = sim
-        # By its own path, not a link: uv looks for a script's lock beside the path it's given,
-        # and without one asks PyPI
-        self.script("androidtv", f'exec "{atv.ANDROIDTV}" "$@"')
-        (self.bin / "uv").symlink_to(shutil.which("uv"))
         self.adb_dir = self.root / "adb"
         self.adb_reset()
-        self.env.update(ADB_STUB=str(self.adb_dir), no_proxy=sim.host, NO_PROXY=sim.host, **lg.uv_dirs())
+        self.env.update(ADB_STUB=str(self.adb_dir), no_proxy=sim.host, NO_PROXY=sim.host)
 
     def tv(self, adb=False):
         return f'BEAM_TV=living\nBEAM_TV_living="{self.line(mac=None, adb=adb)}"\n'
@@ -239,19 +314,20 @@ class AndroidTV(TVTestCase):
 
     APP = "com.limelight"
     PREV = "com.netflix.ninja"
+    PICK = "Moonlight opened on the TV: pick this computer, then Desktop (the first time: beam screen pair).\n"
+    SET_UP = "With network debugging (beam tv adb setup) it goes straight into the stream.\n"
+    UNREACHED = "tv-screen: couldn't reach Moonlight over the TV's network debugging: "
     INTO = (f"am start -n com.limelight/.ShortcutTrampoline --es UUID {UUID} --es AppId {APP_ID} --es AppName Desktop")
     STOP = "am force-stop com.limelight"
 
     @classmethod
     def setUpClass(cls):
-        if sh.GO and not atv.ANDROIDTV_DRIVER:
-            raise unittest.SkipTest("beam-core has no androidtv driver yet (#100)")
         cls.ready()
-        atv.python_androidtv()
         cls.sim = atv.sim()
         cls.sim.reset()
         cls.home = AndroidHome(cls.sim)
         cls.addClassCleanup(cls.home.cleanup)
+        assert not shutil.which("androidtv", path=cls.home.env["PATH"])   # beam-core does it all (the Python one is gone)
         cls.home.config.write_text(cls.home.tv())
         p = atv.BeamTestCase.pair_with_code.__func__(cls, Pairing(cls.home), "tv", "pair")
         if p.returncode:
@@ -327,6 +403,124 @@ class AndroidTV(TVTestCase):
                                      "time: beam screen pair).\nWith network debugging (beam tv adb setup) it goes straight into "
                                      "the stream.\n")
         self.assertEqual(self.sim.state()["power"], "on")
+
+    def test_a_title_that_reads_as_standby(self):
+        self.tv(adb=True)
+        self.paired()
+        self.home.adb(position="5", player_state="PLAYING(3)", title="Standby Me",
+                      dump_head="  Sessions Stack - have 1 sessions:\n    Player com.netflix.ninja/Player (userId=0)\n")
+        self.assertIn("title:   Standby Me", self.home.run("beam", "status").stdout)
+        with self.moonlight():
+            self.ok("on", out=EXTENDED + STREAMING)   # it's on: nothing is waited for
+
+    def test_switching_the_layout_remembers_what_was_on(self):
+        self.tv(adb=True)
+        self.paired()
+        with self.moonlight():
+            self.ok("on", out=EXTENDED + STREAMING)
+            self.ok("mirror", out=MIRRORED + STREAMING)
+            self.assertEqual(self.home.files()["tv-app"], self.PREV + "\n")
+            self.ok("off", out=OFF)
+        self.assertEqual((self.sim.state()["app"], self.home.files()), (self.PREV, {}))
+
+    def test_a_switch_that_fails_opens_moonlight_again(self):
+        self.tv(adb=True)
+        self.paired()
+        with self.moonlight():
+            self.ok("on", out=EXTENDED + STREAMING)
+            self.home.set(run_fails=1)
+            p = self.screen("mirror")
+            self.assertEqual((p.returncode, p.stdout), (1, STREAMING))
+            self.assertIn("the screen from before is on again; opening Moonlight on the TV again\n", p.stderr)
+            self.ok("off", out=OFF)
+        self.assertEqual(self.sim.state()["app"], self.PREV)
+
+    def stopped(self, sig=signal.SIGTERM, freeze=False):
+        """A switch, stopped once it has closed Moonlight: what it said, and how long it took."""
+        self.tv(adb=True)
+        self.paired()
+        with self.moonlight():
+            self.ok("on", out=EXTENDED + STREAMING)
+            self.hold("systemd-run", "before")
+            p = self.home.popen("tv-screen", "mirror")
+            self.addCleanup(harness.stop_group, p)
+            lg.wait_for(lambda: (self.home.desktop_dir / "hanging").exists(), 60, "the desktop's part")
+        group = os.getpgid(self.sim.proc.pid)
+        if freeze:
+            os.killpg(group, signal.SIGSTOP)
+        try:
+            began = time.monotonic()
+            os.killpg(p.pid, sig)
+            _, err = p.communicate(timeout=60)
+            took = time.monotonic() - began
+        finally:
+            os.killpg(group, signal.SIGCONT)
+        self.assertEqual(p.returncode, -sig)
+        return err, took
+
+    def test_a_switch_thats_stopped(self):
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            with self.subTest(sig=sig):
+                err, _ = self.stopped(sig)
+                self.assertIn("Moonlight was closed on the TV: beam screen on opens it\n", err)
+                self.assertNotIn("couldn't", err.replace("couldn't start the wireless screen", ""))
+                self.assertEqual(self.sim.state()["app"], self.PREV)   # not the Home screen
+                self.ok("off", out=OFF)
+
+    def test_stopped_with_a_tv_that_stopped_answering(self):
+        err, took = self.stopped(freeze=True)
+        self.assertIn("tv-screen: couldn't put back what the TV showed: no answer in time (beam screen off tries again)\n", err)
+        self.assertLess(took, 9)   # (connecting alone may take 10 s)
+        self.ok("off", out=OFF)
+        self.assertEqual((self.sim.state()["app"], self.home.files()), (self.PREV, {}))
+
+    def test_off_while_it_waits_for_moonlight(self):
+        self.tv(adb=True)
+        self.paired()
+        p = self.home.popen("tv-screen", "on", env={"BEAM_TEST_SCREEN_PACE": "1"})   # for 20 s
+        self.addCleanup(harness.stop_group, p)
+        lg.wait_for(lambda: self.INTO in self.shell(), 60, "Moonlight")
+        self.sim.set(app=self.APP)
+        self.ok("off", out=OFF)
+        self.assertEqual((p.communicate(timeout=60), p.returncode), ((EXTENDED, ""), 0))
+        self.assertEqual((self.sim.state()["app"], self.home.files()), (self.PREV, {}))
+        self.untouched()
+
+    def test_network_debugging_that_isnt_allowed(self):
+        # Set up once, and the TV doesn't know this computer any more: Moonlight opens all the same
+        self.tv(adb=True)
+        self.paired()
+        self.home.adb(devstate="unauthorized", after_connect="unauthorized")
+        p = self.screen("on")
+        self.assertEqual((p.returncode, p.stdout), (0, EXTENDED + self.PICK))
+        self.assertTrue(p.stderr.startswith(self.UNREACHED) and p.stderr.count("\n") == 1, p.stderr)
+        self.assertIn("allow", p.stderr.lower())
+        self.assertEqual(self.sim.state()["app"], self.APP)
+        p = self.screen("off")   # Moonlight can't be closed, but it isn't what the TV shows
+        self.assertEqual((p.returncode, p.stdout), (0, OFF))
+        self.assertTrue(p.stderr.startswith(self.UNREACHED) and p.stderr.count("\n") == 1, p.stderr)
+        self.assertEqual((self.sim.state()["app"], self.home.files()), (self.PREV, {}))
+
+    def test_network_debugging_that_doesnt_answer(self):
+        # off has the rest of its work to do: it gives the TV 12 seconds
+        self.tv(adb=True, app=self.APP)
+        self.home.adb(hang="1")
+        began = time.monotonic()
+        p = self.screen("off")
+        self.assertLess(time.monotonic() - began, 25)
+        self.assertEqual((p.returncode, p.stdout), (0, OFF))
+        self.assertTrue(p.stderr.startswith(self.UNREACHED), p.stderr)
+        self.assertEqual(self.sim.keys(), ["HOME"])
+
+    def test_a_tv_that_never_answers(self):
+        self.home.reset('BEAM_TV=living\nBEAM_TV_living="androidtv 127.250.250.250"\n')
+        self.paired()
+        p = self.screen("on")
+        self.assertEqual((p.returncode, p.stderr), (0, "tv-screen: TV didn't answer yet; trying anyway\n"))
+        self.assertTrue(p.stdout.startswith(EXTENDED + "waiting for the TV...\nandroidtv: TV at "), p.stdout)
+        self.assertNotIn("Install", p.stdout)
+        self.ok("off", out=OFF)
+        self.untouched()
 
 
 if __name__ == "__main__":

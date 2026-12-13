@@ -49,12 +49,22 @@ func Discover(args []string) int {
 // discover is beam discover: the TVs and speakers on the network, each with the name it's set
 // up under. s is the config.
 func (b *beam) discover(asJSON bool, s *config.Dict) error {
-	ctx, stop, caught := b.untilStopped(context.Background())
-	defer stop()
+	var err error
+	code := b.stoppably(context.Background(), func(ctx context.Context) int {
+		err = b.discoverUntil(ctx, asJSON, s)
+		return 0
+	})
+	if code != 0 { // by a signal
+		return stopped(code)
+	}
+	return err
+}
+
+func (b *beam) discoverUntil(ctx context.Context, asJSON bool, s *config.Dict) error {
 	fmt.Fprintln(b.stderr, "searching the network...")
 	devices := search(ctx, "", b.stderr)
-	if sig := caught(); sig != 0 {
-		return stopped(sig)
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	setUpAs := namesOf(s)
 	var out string
@@ -74,13 +84,10 @@ func (b *beam) discover(asJSON bool, s *config.Dict) error {
 		out = columns(rows)
 	}
 	_, err := io.WriteString(b.stdout, out)
-	if sig := caught(); sig != 0 {
-		return stopped(sig)
-	}
 	return err
 }
 
-// stopped is the error of a command that a signal ended, by its number.
+// stopped is the error of a command that a signal ended: beam's exit code.
 type stopped int
 
 func (stopped) Error() string { return "stopped by a signal" }

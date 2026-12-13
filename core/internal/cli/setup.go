@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -66,24 +65,22 @@ func (b *beam) setup(ctx context.Context, args []string) int {
 			return b.die(err.Error())
 		}
 	}
-	ctx, stop, caught := b.untilStoppedThen(ctx, func(reset func()) {
+	b.undo = &undoable{}
+	return b.stoppablyThen(ctx, func(reset func()) {
 		if b.undo.stop(reset) {
 			fmt.Fprintln(b.stderr, "\nstopping, and putting your settings back...")
 		}
+	}, func(ctx context.Context) int {
+		err := b.setUp(ctx, want)
+		var quit exitCode
+		switch {
+		case err == nil || ctx.Err() != nil: // a signal: stoppably says how beam ends
+			return 0
+		case errors.As(err, &quit): // said already
+			return int(quit)
+		}
+		return b.failed(err)
 	})
-	defer stop()
-	err := b.setUp(ctx, want)
-	if sig := caught(); sig != 0 {
-		return b.stoppedBy(syscall.Signal(sig))
-	}
-	var quit exitCode
-	switch {
-	case err == nil:
-		return 0
-	case errors.As(err, &quit): // said already
-		return int(quit)
-	}
-	return b.failed(err)
 }
 
 // undoable is the time beam setup has a TV half set up, from saving it until it's paired or

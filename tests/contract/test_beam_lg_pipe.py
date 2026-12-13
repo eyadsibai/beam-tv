@@ -152,14 +152,15 @@ class Pipe(PipeCase):
 
 
 class CtrlC(PipeCase):
-    """Ctrl-C ends the pipe and the remote at once (exit 130), whatever they wait on."""
+    """Ctrl-C ends the pipe and the remote at once, whatever they wait on: by the signal, where
+    lgtv exited 130."""
 
     POINTER = "ssap://com.webos.service.networkinput/getPointerInputSocket"
 
     def interrupted(self, p, within=3):
         start = time.monotonic()
         os.killpg(p.pid, signal.SIGINT)   # as Ctrl-C in a terminal: the whole group
-        self.assertEqual(p.wait(15), 130)
+        self.assertEqual(p.wait(15), -signal.SIGINT if GO else 130)
         self.assertLess(time.monotonic() - start, within)
 
     def test_while_typing_on_a_letter_grid(self):
@@ -186,6 +187,26 @@ class CtrlC(PipeCase):
         term.wait_for(b"remote: arrows move", "the remote's help")
         time.sleep(1)
         self.interrupted(term.p)
+
+    @unittest.skipUnless(GO, "lgtv exited 130, and the script went on")
+    def test_a_script_stops_too(self):
+        # (its terminal is the pipe's stdin: nothing is typed there but the Ctrl-C)
+        harness.ctrl_c_ends_a_loop(self, [self.home.beam_path, "pipe"], lambda t: t.wait_for(b'"keyboard"'),
+                                   self.home.env, self.home.root)
+        self.assertRegex((self.home.state / "beam.log").read_text(),
+                         r" ERROR \[\d+\] pipe: exit 130 in \S+ .*stopped by a signal\n\Z")
+
+    def test_an_ignored_ctrl_c(self):
+        # as a script's `beam pipe &` ignores it
+        env = dict(self.home.env, **({} if GO else {"BEAM_NO_CORE": "1"}))
+        p = harness.ignoring(self, "INT", [self.home.beam_path, "pipe"], env, self.home.root, stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(self.reap, p)
+        lines = lg.Lines(p.stdout)
+        self.expect(lines, *OPENED)
+        harness.outlives(self, p, signal.SIGINT)
+        p.stdin.close()
+        self.assertEqual((p.wait(30), p.stderr.read()), (0, b""))
 
     # A second Ctrl-C ending beam outright, even when the first didn't, is
     # core/internal/cli's TestASecondCtrlCEndsBeamOutright: every step here stops at the
@@ -345,14 +366,25 @@ class Remote(BeamTestCase):
         self.assertEqual(term.p.stderr.read(), LOST)
         self.assertTrue(term.restored(), "the terminal wasn't put back")
 
-    def test_sigterm_puts_the_terminal_back(self):
-        self.go_only()
-        term = Terminal(self)
+    def test_ctrl_c_there_is_a_key(self):
+        # It quits the remote, as q does: exit 0, and a script that ran it goes on
+        term = harness.in_a_terminal(self, '"$beam" remote; echo "went on: $?"', dict(
+            self.home.env, beam=str(self.home.beam_path), **({} if GO else {"BEAM_NO_CORE": "1"})), self.home.root)
         term.wait_for("🎮 remote keys".encode(), "the remote's prompt")
-        self.assertFalse(term.restored(), "raw mode")
-        term.p.terminate()
-        self.assertEqual(term.wait(15), 130)
-        self.assertTrue(term.restored(), "the terminal wasn't put back")
+        term.write(b"\x03")
+        self.assertEqual(term.wait(), 0)
+        self.assertIn(b"went on: 0\r\n", term.out)
+
+    def test_sigterm_and_sighup_put_the_terminal_back(self):
+        self.go_only()
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(sig=sig):
+                term = Terminal(self)
+                term.wait_for("🎮 remote keys".encode(), "the remote's prompt")
+                self.assertFalse(term.restored(), "raw mode")
+                term.p.send_signal(sig)
+                self.assertEqual(term.wait(15), -sig)
+                self.assertTrue(term.restored(), "the terminal wasn't put back")
 
     @unittest.skipUnless(GO, "Python's remote waits for its output to be read (TCSADRAIN, on macOS)")
     def test_a_terminal_nobody_reads(self):

@@ -6,7 +6,7 @@ the LG simulator there for the TV that has to be paired. What it asks is answere
 (on_a_terminal.py); without one it takes the answer that asks least of people, and never waits.
 The menu and the bar run it in a terminal, and people run it from scripts with an address.
 
-Pairing a Samsung or an Android TV is its tool's (test_beam_samsung.py, test_beam_androidtv.py,
+Pairing a Samsung or an Android TV is beam-core's (test_beam_samsung.py, test_beam_androidtv.py,
 and the emulator tests), and HDMI-CEC's offer is in test_beam_cec.py.
 """
 import functools
@@ -465,15 +465,6 @@ class AndroidTV(SetupTestCase):
     NAME = ["name for Attic TV (192.0.2.12)? (one word, like living_room) [androidtv] ", "attic"]
     ADB = "also turn on network debugging (ADB) on Attic TV? Optional: it adds screenshots, the installed apps, " \
           "what's playing and seeking [y/N] "
-
-    def setUp(self):
-        super().setUp()
-        atv.python_androidtv()
-        uv = self.home.bin / "uv"
-        uv.unlink()
-        uv.symlink_to(shutil.which("uv"))
-        self.home.stub("androidtv", f'exec "{atv.ANDROIDTV}" "$@"')
-        self.home.env.update(lg_harness.uv_dirs(), UV_OFFLINE="1")
 
     def tv(self):
         argv = [atv.sim_binary(), "--host", self.IP, "--api-port", "6466", "--pair-port", "6467", "--control-port", "6470"]

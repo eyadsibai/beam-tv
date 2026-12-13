@@ -1,10 +1,12 @@
-"""Google Cast (#16): finding Cast devices, the chromecast.py helper against a fake pychromecast,
-the cast service's CastLink against a fake helper process, the player over a fake link, and
-beam's chromecast TVs with fake tools. Nothing here talks to a real device."""
+"""Google Cast (#16): finding Cast devices, the cast service's CastLink against a fake helper
+process, the player over a fake link, and beam's chromecast TVs with fake tools. The helper and
+the commands themselves are beam-core's (core/internal/drivers/chromecast, and
+contract/test_beam_chromecast.py and test_cast_pipe.py). Nothing here talks to a real device."""
 
 import contextlib
 import http.client
 import importlib.util
+import inspect
 import io
 import json
 import os
@@ -18,7 +20,6 @@ import tempfile
 import textwrap
 import threading
 import time
-import types
 import unittest
 from importlib.machinery import SourceFileLoader
 from unittest import mock
@@ -35,10 +36,9 @@ BIN_DIR = ROOT / ".local" / "bin"
 SHARE_DIR = ROOT / ".local" / "share" / "beam"
 sys.path.insert(0, str(SHARE_DIR))
 
-import chromecast  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
-# The bash beam runs beam-core tv for an LG or Samsung TV: here, a stand-in that runs the
-# lgtv or samsungtv stub on PATH
+# The bash beam runs beam-core tv for a Cast device or an Android TV: here, a stand-in that runs
+# the chromecast or androidtv stub on PATH
 STUB_CORE = str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core")
 
 
@@ -52,370 +52,6 @@ def load_script(name):
 cast_mod = load_script("cast")
 UUID_HEX = "0123456789abcdef0123456789abcdef"
 UUID = "01234567-89ab-cdef-0123-456789abcdef"
-
-
-# ---------- a fake pychromecast: just the parts chromecast.py uses ----------
-
-class FakeMediaStatus:
-    def __init__(self):
-        self.player_state, self.current_time, self.duration = "UNKNOWN", 0.0, None
-        self.idle_reason = self.content_id = self.media_session_id = None
-
-    @property
-    def adjusted_current_time(self):
-        return self.current_time + (0.5 if self.player_state == "PLAYING" else 0)
-
-
-class FakeMediaController:
-    def __init__(self):
-        self.status = FakeMediaStatus()
-        self.calls = []
-        self.answer = (True, {"type": "MEDIA_STATUS"})  # None: the device never answers
-        self.fail = None  # an exception for play/pause/stop/seek
-        self.playing_unseen = False
-
-    def play_media(self, url, mime, callback_function=None, **kw):
-        self.calls.append(("play_media", url, mime, kw))
-        if self.answer is None:
-            return
-        ok, resp = self.answer
-        if ok and resp.get("type") == "MEDIA_STATUS":
-            self.status.player_state, self.status.content_id, self.status.media_session_id = "BUFFERING", url, 1
-        callback_function(ok, resp)
-
-    def update_status(self):
-        self.calls.append(("update_status",))
-        if self.playing_unseen:  # a session that was playing before we connected, now reported
-            self.status.media_session_id, self.playing_unseen = 7, False
-
-    def block_until_active(self, timeout=None):
-        pass
-
-    def _cmd(self, name, *a):
-        self.calls.append((name, *a))
-        if self.fail:
-            raise self.fail
-
-    def play(self, timeout=10):
-        self._cmd("play")
-
-    def pause(self, timeout=10):
-        self._cmd("pause")
-
-    def stop(self, timeout=10):
-        self._cmd("stop")
-
-    def seek(self, t, timeout=10):
-        self._cmd("seek", t)
-
-
-class FakeChromecast:
-    def __init__(self):
-        self.socket_client = types.SimpleNamespace(is_connected=True)
-        self.status = types.SimpleNamespace(volume_level=0.3, volume_muted=False, app_id=None, display_name=None)
-        self.cast_info = types.SimpleNamespace(friendly_name="Kitchen", model_name="Chromecast")
-        self.media_controller = FakeMediaController()
-        self.calls = []
-
-    @property
-    def app_id(self):
-        return self.status.app_id
-
-    def start_app(self, app_id, timeout=10):
-        self.calls.append(("start_app", app_id))
-        self.status.app_id, self.status.display_name = app_id, "Default Media Receiver"
-
-    def set_volume(self, v, timeout=10):
-        self.calls.append(("set_volume", v))
-        self.status.volume_level = v
-
-    def set_volume_muted(self, on, timeout=10):
-        self.calls.append(("set_volume_muted", on))
-        self.status.volume_muted = on
-
-    def register_handler(self, h):
-        self.calls.append(("register_handler", h))
-
-    def unregister_handler(self, h):
-        self.calls.append(("unregister_handler", h))
-
-    def disconnect(self, timeout=None):
-        self.calls.append(("disconnect",))
-
-
-class HelperSessionTests(unittest.TestCase):
-    """chromecast.py's Session: what goes to the device, and what comes back to cast."""
-
-    def setUp(self):
-        self.cc = FakeChromecast()
-        self.mc = self.cc.media_controller
-        self.s = chromecast.Session(self.cc)
-
-    def test_load_opens_the_media_receiver_and_sends_the_video_its_type_subtitles_and_start(self):
-        self.s.load("http://192.168.1.5:8765/file/tok/movie.mp4", "video/mp4", "Movie",
-                    "http://192.168.1.5:8765/subs/tok/subtitles.vtt", 754)
-        self.assertEqual(self.cc.calls, [("start_app", "CC1AD845")])
-        name, url, mime, kw = self.mc.calls[0]
-        self.assertEqual((name, url, mime), ("play_media", "http://192.168.1.5:8765/file/tok/movie.mp4", "video/mp4"))
-        self.assertEqual(kw["subtitles"], "http://192.168.1.5:8765/subs/tok/subtitles.vtt")
-        self.assertEqual(kw["subtitles_mime"], "text/vtt")
-        self.assertEqual((kw["current_time"], kw["title"], kw["stream_type"]), (754.0, "Movie", "BUFFERED"))
-        # Already open: not opened again; no subtitles, no start
-        self.s.load("http://192.168.1.5:8765/stream/tok/video.mp4?t=0", "video/mp4", live=True)
-        self.assertEqual(len(self.cc.calls), 1)
-        kw = self.mc.calls[1][3]
-        self.assertNotIn("subtitles", kw)
-        self.assertNotIn("current_time", kw)
-        self.assertEqual(kw["stream_type"], "LIVE")
-
-    def test_load_refused_or_unanswered_is_an_error(self):
-        self.mc.answer = (False, {"type": "LOAD_FAILED"})
-        with self.assertRaisesRegex(chromecast.CastError, "LOAD_FAILED"):
-            self.s.load("http://192.168.1.5:8765/file/t/a.mp4", "video/mp4")
-        # pychromecast calls back with True for any reply to the request, LOAD_FAILED too
-        self.mc.answer = (True, {"type": "LOAD_FAILED"})
-        with self.assertRaisesRegex(chromecast.CastError, "LOAD_FAILED"):
-            self.s.load("http://192.168.1.5:8765/file/t/a.mp4", "video/mp4")
-        self.mc.answer = None
-        with mock.patch.object(chromecast, "REQUEST_TIMEOUT", 0.2), \
-                self.assertRaisesRegex(chromecast.CastError, "didn't answer"):
-            self.s.load("http://192.168.1.5:8765/file/t/a.mp4", "video/mp4")
-        for bad in ("file:///etc/passwd", "https://example.com/a.mp4", None):
-            with self.assertRaises(chromecast.CastError):
-                self.s.load(bad, "video/mp4")
-
-    def test_status_in_dlnas_words_with_position_volume_and_whose_media_it_is(self):
-        url = "http://192.168.1.5:8765/file/t/a.mp4"
-        self.s.load(url, "video/mp4")
-        ms = self.mc.status
-        for player, want in (("BUFFERING", "TRANSITIONING"), ("PLAYING", "PLAYING"), ("PAUSED", "PAUSED_PLAYBACK"),
-                             ("IDLE", "STOPPED")):
-            ms.player_state = player
-            self.assertEqual(self.s.status()["state"], want, player)
-        ms.player_state, ms.current_time, ms.duration = "PLAYING", 61.0, 5400.0
-        st = self.s.status()
-        self.assertEqual((st["position"], st["duration"], st["volume"], st["muted"]), (61.5, 5400.0, 30, False))
-        self.assertEqual((st["name"], st["app"]), ("Kitchen", "Default Media Receiver"))
-        ms.player_state, ms.idle_reason = "IDLE", "FINISHED"
-        self.assertEqual(self.s.status()["idle_reason"], "FINISHED")
-        # Another sender's video in the same receiver, or another app, isn't ours to follow
-        ms.player_state, ms.content_id = "PLAYING", "http://elsewhere/b.mp4"
-        self.assertEqual(self.s.status()["state"], "STOPPED")
-        ms.content_id, self.cc.status.app_id = url, "Netflix"
-        self.assertEqual(self.s.status()["state"], "STOPPED")
-        # ... and someone else's video finishing isn't ours finishing
-        self.cc.status.app_id = "CC1AD845"
-        ms.player_state, ms.idle_reason, ms.content_id = "IDLE", "FINISHED", "http://elsewhere/b.mp4"
-        self.assertEqual((self.s.status()["state"], self.s.status()["idle_reason"]), ("STOPPED", None))
-        self.cc.status.app_id = "Netflix"
-        ms.content_id = url
-        self.assertIsNone(self.s.status()["idle_reason"])
-        self.assertTrue(self.s.status()["other_app"])
-        self.cc.status.app_id = "E8C28D3C"  # the backdrop: the app closed, nothing else opened
-        self.assertFalse(self.s.status()["other_app"])
-        self.cc.status.app_id = "CC1AD845"
-        self.assertEqual(self.s.status()["idle_reason"], "FINISHED")  # ours, idle with its id kept
-        self.assertFalse(self.s.status()["other_app"])
-        self.cc.socket_client.is_connected = False
-        self.assertEqual(self.s.status()["state"], "?")
-
-    def test_no_media_yet_is_starting_for_our_app_and_stopped_otherwise(self):
-        self.assertEqual(self.s.status()["state"], "STOPPED")  # nothing of ours on it
-        self.s.app, self.cc.status.app_id = "CC1AD845", "CC1AD845"
-        self.assertEqual(self.s.status()["state"], "TRANSITIONING")
-
-    def test_seek_pause_play_stop_volume_and_mute(self):
-        self.mc.status.media_session_id = 1
-        self.s.seek(90)
-        self.s.pause()
-        self.s.play()
-        self.s.stop()
-        self.assertEqual(self.mc.calls, [("seek", 90.0), ("pause",), ("play",), ("stop",)])
-        self.assertEqual(self.s.volume(55), {"volume": 55, "muted": False})
-        self.assertEqual(self.s.volume(250)["volume"], 100)
-        self.s.mute(True)
-        self.assertEqual(self.cc.calls, [("set_volume", 0.55), ("set_volume", 1.0), ("set_volume_muted", True)])
-
-    def test_a_command_the_device_times_out_on_is_an_error(self):
-        self.mc.status.media_session_id = 1
-        self.mc.fail = TimeoutError("seek")
-        with self.assertRaisesRegex(chromecast.CastError, "didn't seek"):
-            self.s.seek(10)
-        self.mc.status.media_session_id, self.mc.fail = None, None
-        self.assertEqual(self.s.stop(), {})  # nothing playing, after asking: nothing to stop
-        self.assertNotIn(("stop",), self.mc.calls)
-        # Something was playing before we connected: asked for, then stopped
-        self.mc.playing_unseen = True
-        self.s.stop()
-        self.assertEqual(self.mc.calls[-2:], [("update_status",), ("stop",)])
-
-    def test_youtube_goes_to_the_youtube_app(self):
-        yt = mock.Mock()
-        with mock.patch.object(chromecast, "youtube_controller", return_value=yt):
-            self.s.youtube("dQw4w9WgXcQ")
-        yt.play_video.assert_called_once_with("dQw4w9WgXcQ")
-        self.assertEqual(self.cc.calls, [("register_handler", yt)])
-        self.cc.status.app_id = "233637DE"
-        self.mc.status.player_state = "PLAYING"
-        self.assertEqual(self.s.status()["state"], "PLAYING")
-        yt.play_video.side_effect = RuntimeError("screen id")
-        with mock.patch.object(chromecast, "youtube_controller", return_value=yt), \
-                self.assertRaisesRegex(chromecast.CastError, "YouTube app"):
-            self.s.youtube("dQw4w9WgXcQ")
-        # The controller is registered once per connection, however many videos are sent
-        self.assertEqual(self.cc.calls, [("register_handler", yt)])
-        # ... until a video replaces the YouTube app: the next link starts it again, with a new one
-        self.s.load("http://192.168.1.5:8765/file/t/a.mp4", "video/mp4")
-        self.assertIn(("unregister_handler", yt), self.cc.calls)
-        yt2 = mock.Mock()
-        with mock.patch.object(chromecast, "youtube_controller", return_value=yt2):
-            self.s.youtube("dQw4w9WgXcQ")
-        self.assertEqual(self.cc.calls[-1], ("register_handler", yt2))
-        yt2.play_video.assert_called_once_with("dQw4w9WgXcQ")
-
-
-class HelperPipeAndCliTests(unittest.TestCase):
-    def test_pipe_says_ready_then_answers_each_request_by_id(self):
-        cc = FakeChromecast()
-        lines = [json.dumps({"id": 1, "cmd": "status"}), "not json",
-                 json.dumps({"id": 2, "cmd": "load", "url": "http://192.168.1.5:8765/file/t/a.mp4", "mime": "video/mp4",
-                             "start": 30}),
-                 json.dumps({"id": 3, "cmd": "explode"}), json.dumps({"id": 4, "cmd": "seek"}),
-                 json.dumps({"id": 5, "cmd": "volume", "level": 40})]
-        out = io.StringIO()
-        rc = chromecast.pipe("192.168.1.40", stdin=io.StringIO("\n".join(lines) + "\n"), stdout=out,
-                             connect_fn=lambda host: cc)
-        replies = [json.loads(line) for line in out.getvalue().splitlines()]
-        self.assertEqual(rc, 0)
-        self.assertEqual(replies[0], {"ready": True, "name": "Kitchen", "model": "Chromecast"})
-        self.assertEqual((replies[1]["id"], replies[1]["ok"], replies[1]["state"]), (1, True, "STOPPED"))
-        self.assertEqual(replies[2], {"error": "bad request"})
-        self.assertEqual(replies[3], {"id": 2, "ok": True})
-        self.assertIn("unknown command", replies[4]["error"])
-        self.assertIn("bad request", replies[5]["error"])
-        self.assertEqual(replies[6], {"id": 5, "ok": True, "volume": 40, "muted": False})
-        self.assertIn(("disconnect",), cc.calls)  # stdin closed: let go of the device
-
-    def test_pipe_lives_on_when_pychromecast_raises(self):
-        """A dropped connection makes pychromecast raise at once (NotConnected) rather than answer:
-        the request gets an error, and the pipe keeps the session for the next one."""
-        class NotConnected(Exception):
-            pass
-        cc = FakeChromecast()
-
-        def refuse(*a, **kw):
-            raise NotConnected("Chromecast is connecting...")
-        cc.media_controller.play_media = refuse
-        cc.media_controller.status = None  # and an unexpected shape where status is read
-        lines = [json.dumps({"id": 1, "cmd": "load", "url": "http://192.168.1.5:8765/file/t/a.mp4"}),
-                 json.dumps({"id": 2, "cmd": "status"}),
-                 json.dumps({"id": 3, "cmd": "volume", "level": 20})]
-        out = io.StringIO()
-        rc = chromecast.pipe("192.168.1.40", stdin=io.StringIO("\n".join(lines) + "\n"), stdout=out,
-                             connect_fn=lambda host: cc)
-        replies = [json.loads(line) for line in out.getvalue().splitlines()]
-        self.assertEqual(rc, 0)
-        self.assertIn("connecting", replies[1]["error"])
-        self.assertEqual(replies[1]["id"], 1)
-        self.assertEqual((replies[2]["id"], "error" in replies[2]), (2, True))
-        self.assertEqual(replies[3], {"id": 3, "ok": True, "volume": 20, "muted": False})
-
-    def test_pipe_to_a_device_that_isnt_there(self):
-        def gone(host):
-            raise chromecast.CastError(f"can't reach the Cast device at {host}")
-        out = io.StringIO()
-        self.assertEqual(chromecast.pipe("192.168.1.40", stdin=io.StringIO(""), stdout=out, connect_fn=gone), 1)
-        self.assertEqual(json.loads(out.getvalue()), {"ready": False, "error": "can't reach the Cast device at 192.168.1.40"})
-
-    def test_connect_turns_pychromecasts_errors_into_one(self):
-        fake = types.SimpleNamespace(get_chromecast_from_host=mock.Mock(side_effect=OSError("timed out")))
-        with mock.patch.object(chromecast, "_pychromecast", fake), \
-                self.assertRaisesRegex(chromecast.CastError, "can't reach the Cast device at 192.168.1.40"):
-            chromecast.connect("192.168.1.40")
-        # Refused: its connection gives up at once, and so does this, without waiting out the timeout
-        cc = FakeChromecast()
-        cc.socket_client.is_connected = False
-        cc.socket_client.is_alive = lambda: False
-        cc.status_event = threading.Event()
-        cc.wait = mock.Mock(side_effect=TimeoutError)
-        fake.get_chromecast_from_host = mock.Mock(return_value=cc)
-        t = time.monotonic()
-        with mock.patch.object(chromecast, "_pychromecast", fake), self.assertRaises(chromecast.CastError):
-            chromecast.connect("192.168.1.40")
-        self.assertLess(time.monotonic() - t, 2)
-        self.assertIn(("disconnect",), cc.calls)
-        self.assertEqual(fake.get_chromecast_from_host.call_args.args[0], ("192.168.1.40", 8009, None, None, None))
-        # Its model and name come from the device's own description: a connection by address has neither
-        info = types.SimpleNamespace(model_name="Google Nest Hub Max", friendly_name="Kitchen display")
-        fake.dial = types.SimpleNamespace(get_device_info=mock.Mock(return_value=info))
-        with mock.patch.object(chromecast, "_pychromecast", fake), self.assertRaises(chromecast.CastError):
-            chromecast.connect("192.168.1.40")
-        self.assertEqual(fake.get_chromecast_from_host.call_args.args[0],
-                         ("192.168.1.40", 8009, None, "Google Nest Hub Max", "Kitchen display"))
-        self.assertEqual(fake.dial.get_device_info.call_args.args[0], "192.168.1.40")
-        fake.dial.get_device_info = mock.Mock(return_value=types.SimpleNamespace(
-            model_name="Unknown model name", friendly_name="Kitchen"))
-        self.assertEqual(chromecast.device_info(fake, "192.168.1.40"), (None, "Kitchen"))
-        fake.dial.get_device_info = mock.Mock(side_effect=OSError)
-        self.assertEqual(chromecast.device_info(fake, "192.168.1.40"), (None, None))
-        del fake.dial
-        # Answers: the first status arrives while waiting
-        cc = FakeChromecast()
-        cc.socket_client.is_alive = lambda: True
-        cc.status_event = threading.Event()
-        cc.wait = mock.Mock(side_effect=lambda timeout: cc.status_event.set())
-        fake.get_chromecast_from_host = mock.Mock(return_value=cc)
-        with mock.patch.object(chromecast, "_pychromecast", fake):
-            self.assertIs(chromecast.connect("192.168.1.40"), cc)
-
-    def run_main(self, *argv, cc=None):
-        out, err = io.StringIO(), io.StringIO()
-        cc = cc or FakeChromecast()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            rc = chromecast.main(list(argv), connect_fn=lambda host: cc)
-        return rc, out.getvalue(), err.getvalue(), cc
-
-    def test_commands_for_beam(self):
-        rc, out, _, _ = self.run_main("status", "192.168.1.40")
-        self.assertEqual(rc, 0)
-        self.assertIn("power:   Active", out)
-        self.assertIn("volume:  30", out)
-        self.assertIn("tv:      Kitchen", out)
-        rc, out, _, cc = self.run_main("volume", "192.168.1.40", "up")
-        self.assertEqual((rc, out.strip(), cc.calls[0]), (0, "35", ("set_volume", 0.35)))
-        rc, _, err, _ = self.run_main("volume", "192.168.1.40", "loud")
-        self.assertEqual(rc, 2)
-        self.assertIn("0 to 100", err)
-        rc, _, _, cc = self.run_main("mute", "192.168.1.40", "on")
-        self.assertEqual(cc.calls[0], ("set_volume_muted", True))
-        rc, _, err, _ = self.run_main("youtube", "192.168.1.40", "https://example.com/nope")
-        self.assertEqual(rc, 2)
-        # beam tv youtube --stdin (the web remote, beam mcp): the link comes on stdin, never in argv
-        link = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&si=s3cret"
-        with mock.patch.object(chromecast.Session, "youtube") as yt, \
-                mock.patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO((link + "\n").encode()))):
-            rc, _, err, _ = self.run_main("youtube", "192.168.1.40", "--stdin")
-        self.assertEqual(rc, 0, err)
-        yt.assert_called_once_with("dQw4w9WgXcQ")
-        with mock.patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"\n"))):
-            rc, _, err, _ = self.run_main("youtube", "192.168.1.40", "--stdin")
-        self.assertEqual(rc, 2)
-        self.assertIn("nothing came on stdin", err)
-        self.assertEqual(self.run_main("dance", "192.168.1.40")[0], 2)
-
-    def test_an_unreachable_device_fails_with_a_reason(self):
-        def gone(host):
-            raise chromecast.CastError(f"can't reach the Cast device at {host}")
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
-            rc = chromecast.main(["status", "192.168.1.40"], connect_fn=gone)
-        self.assertEqual(rc, 1)  # beam wait-tv and beam status read that as "not there"
-        self.assertIn("can't reach", err.getvalue())
-
-    def test_the_dependency_is_declared_for_uv(self):
-        head = (SHARE_DIR / "chromecast.py").read_text().split('"""', 1)[0]
-        self.assertTrue(head.startswith("#!/usr/bin/env -S uv run -q --script"))
-        self.assertIn('dependencies = ["pychromecast', head)
 
 
 # ---------- discovery ----------
@@ -656,8 +292,11 @@ class CastServicePieceTests(unittest.TestCase):
 
 
 FAKE_HELPER = textwrap.dedent('''
-    import json, sys, time
+    import json, os, sys, time
     mode = sys.argv[1]
+    if mode == "unready":
+        sys.stdin.read()
+        sys.exit(0)
     if mode == "absent":
         print(json.dumps({"ready": False, "error": "can't reach the Cast device at 192.0.2.40"}), flush=True)
         sys.exit(1)
@@ -669,6 +308,10 @@ FAKE_HELPER = textwrap.dedent('''
         req = json.loads(line)
         if mode == "dies":
             sys.exit(3)
+        if mode == "ending":  # its stdout ends, and it exits later
+            os.close(1)
+            time.sleep(0.5)
+            os._exit(3)
         if mode == "silent":
             continue
         if req["cmd"] == "status":
@@ -728,6 +371,19 @@ class CastLinkTests(unittest.TestCase):
         with self.assertRaisesRegex(cast_mod.CastError, "lost"):
             link.call("status")
 
+    def test_a_helper_still_ending_is_lost_too(self):
+        # Its output ends before its exit shows: not "didn't answer in 5s"
+        link = self.link("ending")
+        with self.assertRaisesRegex(cast_mod.CastError, "lost the Cast device"):
+            link.call("status", timeout=5)
+        self.assertFalse(link.alive())
+
+    def test_a_helper_that_never_gets_ready(self):
+        start = time.monotonic()
+        with self.assertRaisesRegex(cast_mod.CastError, "the Cast device at 192.0.2.40 didn't answer"):
+            self.link("unready", ready_timeout=0.3)
+        self.assertLess(time.monotonic() - start, 10)
+
     def test_a_silent_helper_times_out_and_is_let_go(self):
         link = self.link("silent")
         with self.assertRaisesRegex(cast_mod.CastError, "didn't answer status in 0.3s"):
@@ -741,20 +397,20 @@ class CastLinkTests(unittest.TestCase):
         self.assertFalse(link.alive())
         self.assertIsNotNone(link.proc.returncode)  # killed and reaped
 
-    def test_no_uv_says_so(self):
-        with self.assertRaisesRegex(cast_mod.CastError, "uv"):
-            cast_mod.CastLink("192.0.2.40", cmd=["/nonexistent/uv"])
+    def test_no_beam_core_says_so(self):
+        for env in ({}, {"BEAM_NO_CORE": "1"}):   # beam's own switch: there's no other helper
+            with self.subTest(env=env), mock.patch.object(cast_mod, "CORE", "/nonexistent/beam-core"), \
+                 mock.patch.dict(os.environ, env), \
+                 self.assertRaisesRegex(cast_mod.CastError, "is in beam-core, which isn't installed beside .*/cast; install Go"):
+                cast_mod.CastLink("192.0.2.40")
 
     def test_a_beam_core_that_doesnt_run_is_named(self):
         core = pathlib.Path(self.tmp.name, "beam-core")
         core.write_text("#!/nonexistent/interpreter\n")   # as one for another machine: exec fails
         core.chmod(0o755)
-        with mock.patch.object(cast_mod, "CORE", str(core)), mock.patch.dict(os.environ), \
-             self.assertRaises(cast_mod.CastError) as e:
-            os.environ.pop("BEAM_NO_CORE", None)
+        with mock.patch.object(cast_mod, "CORE", str(core)), self.assertRaises(cast_mod.CastError) as e:
             cast_mod.CastLink("192.0.2.40")
         self.assertIn("beam-core doesn't run here; rebuild it", str(e.exception))
-        self.assertNotIn("uv", str(e.exception).replace(str(core), ""))
 
     def test_it_waits_longer_than_the_go_helper_may_take(self):
         # or cast would end the helper mid-request, and its own error would never be said
@@ -767,6 +423,11 @@ class CastLinkTests(unittest.TestCase):
         self.assertEqual(len(loads), 2)
         self.assertLess(2 * request, min(loads))   # the launch, all of it, then the load
         self.assertLess(session + request, cast_mod.CAST_CONTROL_TIMEOUT)
+        # Its first line: the connection and the first status, not uv's first download (120 s)
+        connect = seconds("shared/castv2/conn.go", r"\n\tConnectTimeout")
+        ready = inspect.signature(cast_mod.CastLink).parameters["ready_timeout"].default
+        self.assertLess(connect + request, ready)
+        self.assertLessEqual(ready, 30)
 
     def test_a_beam_core_without_the_helper_says_to_rebuild_it(self):
         core = pathlib.Path(self.tmp.name, "beam-core")
@@ -775,17 +436,31 @@ class CastLinkTests(unittest.TestCase):
             core.write_text(f"#!/bin/sh\nexit {code}\n")
             core.chmod(0o755)
             with self.subTest(code=code), mock.patch.object(cast_mod, "CORE", str(core)), \
-                 mock.patch.dict(os.environ), self.assertRaises(cast_mod.CastError) as e:
-                os.environ.pop("BEAM_NO_CORE", None)
+                 self.assertRaises(cast_mod.CastError) as e:
                 cast_mod.CastLink("192.0.2.40")
             self.assertTrue(str(e.exception).startswith(want), str(e.exception))
 
 
+class BroadcastConnectTests(unittest.TestCase):
+    """A broadcast's TV over Google Cast: which failures wake it first."""
+
+    def connect(self, kind, error):
+        t = cast_mod.Target.__new__(cast_mod.Target)
+        t.via, t.kind, t.host, t.wake = "chromecast", kind, "192.0.2.40", mock.Mock()
+        with mock.patch.object(cast_mod, "CastLink", side_effect=error) as link, self.assertRaises(type(error)):
+            t.connect()
+        return t.wake.call_count, link.call_count
+
+    def test_only_a_tv_that_didnt_answer_is_woken(self):
+        self.assertEqual(self.connect("androidtv", cast_mod.CastError("no answer")), (1, 2))
+        self.assertEqual(self.connect("chromecast", cast_mod.CastError("no answer")), (0, 1))
+        self.assertEqual(self.connect("androidtv", cast_mod.NoCore("no beam-core")), (0, 1))
+
+
 class CastTimeoutTests(unittest.TestCase):
-    def test_cast_waits_longer_than_the_helper_does(self):
-        """A play/pause/stop/seek the helper is still waiting on mustn't end the link: cast's wait
-        covers the helper's ask for the media session (3s) and its own wait for the device."""
-        self.assertGreater(cast_mod.CAST_CONTROL_TIMEOUT, chromecast.REQUEST_TIMEOUT + 3)
+    def test_the_controls_wait_that_long(self):
+        """A play/pause/stop/seek the helper is still waiting on mustn't end the link
+        (CAST_CONTROL_TIMEOUT: test_it_waits_longer_than_the_go_helper_may_take)."""
         link = FakeLink()
         timeouts = []
         link.soft = lambda cmd, timeout=30, **a: timeouts.append((cmd, timeout)) or {"ok": True}
@@ -1205,6 +880,7 @@ class CastPlayerTests(unittest.TestCase):
 
 # ---------- beam with a Chromecast TV ----------
 
+
 class BeamChromecastTests(unittest.TestCase):
     """beam on a chromecast TV, with fake tools on PATH."""
 
@@ -1215,7 +891,7 @@ class BeamChromecastTests(unittest.TestCase):
         fake = root / "bin"
         fake.mkdir()
         self.log = root / "calls"
-        for tool in ("cast", "lgtv", "samsungtv", "androidtv", "dlna", "tv-screen", "sonos", "uv"):
+        for tool in ("cast", "lgtv", "samsungtv", "androidtv", "dlna", "tv-screen", "sonos", "uv", "chromecast"):
             (fake / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >>"{self.log}"\n')
             (fake / tool).chmod(0o755)
         # This machine's own: no CEC adapter, no firewall, whatever is installed here
@@ -1242,25 +918,32 @@ class BeamChromecastTests(unittest.TestCase):
         return [c.replace(str(SHARE_DIR.resolve()), "$SHARE").replace(str(SHARE_DIR), "$SHARE") for c in calls], r
 
     def test_volume_status_and_media_keys_go_to_the_device(self):
-        for args, want in ((["vol", "30"], "volume 192.0.2.40 30"), (["vol", "up"], "volume 192.0.2.40 up"),
-                           (["mute"], "mute 192.0.2.40 on"), (["unmute"], "mute 192.0.2.40 off"),
-                           (["tv", "status"], "status 192.0.2.40"), (["tv", "pause"], "pause 192.0.2.40"),
+        for args, want in ((["vol", "30"], "vol 30"), (["vol", "up"], "vol up"), (["mute"], "mute"), (["unmute"], "unmute"),
+                           (["tv", "status"], "status"), (["tv", "pause"], "pause"), (["tv", "host"], "host"),
+                           (["tv", "input"], "input"),   # beam-core says it can't
                            (["tv", "youtube", "https://youtu.be/dQw4w9WgXcQ"],
-                            "youtube 192.0.2.40 https://youtu.be/dQw4w9WgXcQ")):
+                            "youtube https://youtu.be/dQw4w9WgXcQ")):
             with self.subTest(args=args):
                 calls, _ = self.beam(*args)
-                self.assertEqual(len(calls), 1, calls)
-                self.assertTrue(calls[0].startswith("uv run -q --script "), calls)
-                self.assertTrue(calls[0].endswith("/chromecast.py " + want), calls)
-        calls, _ = self.beam("cast", "movie.mp4")
-        self.assertEqual(calls, ["cast play movie.mp4"])
-        self.assertEqual(self.beam("tv", "host")[1].stdout.strip(), "192.0.2.40")
-        _, r = self.beam("tv", "input", ok=False)
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("Google Cast device", r.stderr)
+                self.assertEqual(calls, ["chromecast " + want])
+        for args, want in ((["cast", "movie.mp4"], "cast play movie.mp4"), (["tv", "cast", "movie.mp4"], "cast play movie.mp4"),
+                           (["tv", "cast", "pause"], "cast pause")):
+            with self.subTest(args=args):
+                self.assertEqual(self.beam(*args)[0], [want])
+
+    def test_without_beam_core_its_commands_say_so(self):
+        self.env["BEAM_CORE_BIN"] = "/nonexistent/beam-core"
+        want = "beam: an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are in beam-core, which isn't installed beside "
+        for args in (["vol", "30"], ["tv", "status"], ["tv", "pause"]):
+            with self.subTest(args=args):
+                calls, r = self.beam(*args, ok=False)
+                self.assertEqual((r.returncode, calls), (1, []))
+                self.assertTrue(r.stderr.startswith(want), r.stderr)
+                self.assertEqual(len(r.stderr.splitlines()), 1)
 
     def test_status_json_reports_the_kind(self):
-        (self.fake / "uv").write_text('#!/bin/sh\nprintf "tv:      Kitchen\\npower:   Active\\napp:     YouTube\\nvolume:  25\\n"\n')
+        (self.fake / "chromecast").write_text(
+            '#!/bin/sh\nprintf "tv:      Kitchen\\npower:   Active\\napp:     YouTube\\nvolume:  25\\n"\n')
         (self.fake / "tv-screen").write_text("#!/bin/sh\necho '{}'\n")
         _, r = self.beam("status", "--json")
         st = json.loads(r.stdout)

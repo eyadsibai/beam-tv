@@ -34,23 +34,20 @@ func (b *beam) waitTV(ctx context.Context, name string, args []string) int {
 	if !b.hasAddress(name) {
 		return b.die(fmt.Sprintf("set BEAM_TV_HOST=<ip> in %s (or run: beam setup)", config.ConfigFile()))
 	}
-	ctx, stop, caught := b.untilStopped(ctx)
-	defer stop()
-	fmt.Fprintf(b.stdout, "waiting for the TV (up to %ds)...\n", secs)
-	end := time.Now().Add(time.Duration(secs) * time.Second)
-	for !b.answersBy(ctx, name, end) && ctx.Err() == nil {
-		if !time.Now().Before(end) {
-			return b.die(fmt.Sprintf("TV didn't come up within %ds", secs))
+	return b.stoppably(ctx, func(ctx context.Context) int {
+		fmt.Fprintf(b.stdout, "waiting for the TV (up to %ds)...\n", secs)
+		end := time.Now().Add(time.Duration(secs) * time.Second)
+		for !b.answersBy(ctx, name, end) && ctx.Err() == nil {
+			if !time.Now().Before(end) {
+				return b.die(fmt.Sprintf("TV didn't come up within %ds", secs))
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(min(2*time.Second, time.Until(end))):
+			}
 		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(min(2*time.Second, time.Until(end))):
-		}
-	}
-	if sig := caught(); sig != 0 {
-		return 128 + sig
-	}
-	return 0
+		return 0
+	})
 }
 
 // answersBy says whether the TV name answers by end, or within five seconds where that's later:
