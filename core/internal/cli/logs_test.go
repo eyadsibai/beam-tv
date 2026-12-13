@@ -113,6 +113,11 @@ func TestFollower(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "beam", "beam.log")
 	var out bytes.Buffer
 	w := &follower{path: path, wanted: regexp.MustCompile("^a"), out: &out}
+	defer func() { // it made the folder: only its owner may look in
+		if fi, err := os.Stat(filepath.Dir(path)); err != nil || fi.Mode().Perm() != 0o700 {
+			t.Error(fi, err)
+		}
+	}()
 	add := func(s string) {
 		t.Helper()
 		f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o600)

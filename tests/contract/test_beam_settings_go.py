@@ -247,6 +247,20 @@ class OnPurpose(GoTestCase):
                 self.ok("speakers", out="  sonos          sonos      192.0.2.40\n", err=re.compile(r"^beam: settings are now in "))
 
 
+class TheMove(GoTestCase):
+    """The move from the layout before Beam, of a config that nothing can be added to."""
+
+    def test_what_comes_after_the_old_configs_last_line_is_learned(self):
+        self.home.config.unlink(missing_ok=True)
+        self.home.learned.unlink(missing_ok=True)
+        old = self.home.config.parent.parent / "media" / "config"
+        old.parent.mkdir()
+        old.write_text("MEDIA_SONOS=192.0.2.40\nreturn 0\n")
+        self.home.beam("tvs", impl="go")
+        self.assertEqual(self.home.config.read_text(), "return 0\n")
+        self.assertIn("BEAM_SONOS_sonos=192.0.2.40\n", self.home.learned.read_text())
+
+
 class OneLongLine(GoTestCase):
     """beam log ... --stdin keeps a line's first 4096 characters and waits for no more."""
 

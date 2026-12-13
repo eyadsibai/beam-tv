@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -65,6 +66,8 @@ func TestAChangeBesideShellCode(t *testing.T) {
 		{"the only one in a branch", runs + "if true; then\nA=1\nelse\nB=1\nfi\n", "", "", "line 3 can't go from the shell code around it"},
 		{"one of two in a branch", "if true; then\nA=1\nB=1\nfi\n", "", "if true; then\nB=1\nfi\n", ""},
 		{"said already, where it isn't run", "A=1\nif false; then\nA=2\nfi\n", "2", "", "line 3 can't go from the shell code around it"},
+		{"dropped, and set elsewhere", "A=1\nif true; then A=2; fi\n", "", "", "line 2 would still decide A"},
+		{"another that goes with it, empty as it was", "A=1\nif [ $A = 1 ]; then BEAM_X=; fi\n", "2", "", "line 1 also decides BEAM_X"},
 		{"said already, but only there", "if false; then\nA=2\nfi\n", "2", "", "line 2 would still decide A"},
 		{"said already, and it is", "A=2\ntrue\n", "2", "A=2\ntrue\n", ""},
 		{"another hangs on it", "A=1\n[ $A = 1 ] && BEAM_X=1 || BEAM_X=2\n", "2", "", "line 1 also decides BEAM_X"},
@@ -218,6 +221,34 @@ func TestAConfigThatChangesMeanwhile(t *testing.T) {
 			t.Errorf("left %q", got)
 		}
 	}
+}
+
+// TestCodeThatClosesABrace: bash shows what it makes of the config as a function's body. One that
+// ends that body isn't given to it, or what follows would run.
+func TestCodeThatClosesABrace(t *testing.T) {
+	ran := shellBox(t)
+	write(t, ConfigFile(), "A=1\n}\nprintf R >> '"+ran+"'\n{\n") // by its name: bash has no $RAN there
+	if err := saveSetting("A", "2"); err == nil {
+		t.Error("changed")
+	}
+	if got := read(t, ran); got != "" {
+		t.Errorf("ran %q", got)
+	}
+}
+
+// TestWhatWasLearnedMeanwhile: what ReadAsBash read counts only while both files are as they were.
+func TestWhatWasLearnedMeanwhile(t *testing.T) {
+	shellBox(t)
+	write(t, ConfigFile(), "A=$(echo 1)\nB=1\n")
+	if !ReadAsBash(io.Discard, io.Discard) {
+		t.Fatal("not read")
+	}
+	write(t, LearnedFile(), "BEAM_NEW=1\n")
+	if err := saveSetting("B", "2"); err != nil || read(t, ConfigFile()) != "A=$(echo 1)\nB=2\n" {
+		t.Errorf("%v, left %q", err, read(t, ConfigFile()))
+	}
+	os.Unsetenv("A")
+	os.Unsetenv("B")
 }
 
 // TestBothFilesOrNeither: a TV forgotten is in the config and the learned file.
