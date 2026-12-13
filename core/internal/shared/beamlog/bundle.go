@@ -69,65 +69,39 @@ func replaceWhole(re *regexp.Regexp, s string, by func(string) string) string {
 type aliases struct {
 	of    map[string]string
 	count map[string]int
+	taken map[string]bool // your own names, in lower case: none of them is a stand-in
+}
+
+// next is the next stand-in of a kind. Names are replaced one after another, so one that's
+// also a name of yours would be replaced again: two TVs, one called tv1, would be one.
+func (a *aliases) next(kind string) string {
+	for {
+		a.count[kind]++
+		if as := fmt.Sprintf("%s%d", kind, a.count[kind]); !a.taken[as] {
+			return as
+		}
+	}
 }
 
 func (a *aliases) sub(kind string) func(string) string {
 	return func(what string) string {
 		key := kind + " " + py.Lower(what)
 		if a.of[key] == "" {
-			a.count[kind]++
-			a.of[key] = fmt.Sprintf("%s%d", kind, a.count[kind])
+			a.of[key] = a.next(kind)
 		}
 		return a.of[key]
 	}
 }
 
-// ipv6 is the stand-in for an IPv6 address, "" for what isn't one: an address has "::", a hex letter or 4+ groups.
+// ipv6 is the stand-in for an IPv6 address, and what isn't one as it was: an address has
+// "::", a hex letter or 4+ groups.
 func (a *aliases) ipv6(s string) string {
 	groups, _, _ := strings.Cut(s, "%")
 	if clockRe.MatchString(s) || !hexCharRe.MatchString(s) ||
 		!strings.Contains(s, "::") && !strings.ContainsAny(groups, "abcdefABCDEF") && strings.Count(s, ":") < 3 {
-		return ""
+		return s
 	}
 	return a.sub("ipv6-")(s)
-}
-
-// standIn is how a line has a stand-in while the rest of it is gone over: a mark no name or
-// address has in it, and which of the line's stand-ins it is. So a TV called tv1 isn't taken
-// for what another became (tvcommon's bundle had two TVs as one then).
-var standIn = regexp.MustCompile(string(standInMark) + `[\x{F0000}-\x{FFFFD}]`)
-
-var markRe = regexp.MustCompile(string(standInMark))
-
-const standInMark, firstStandIn = '\uE000', 0xF0000
-
-// replaced is a line in which what's been replaced is left alone by what comes after.
-type replaced struct {
-	line string
-	by   []string
-}
-
-func (r *replaced) mark(as string) string {
-	if len(r.by) > 0xFFFD {
-		return as
-	}
-	r.by = append(r.by, as)
-	return string([]rune{standInMark, rune(firstStandIn + len(r.by) - 1)})
-}
-
-// whole replaces each match of re (made by between) with what as gives for it, or leaves
-// it, for "".
-func (r *replaced) whole(re *regexp.Regexp, as func(string) string) {
-	r.line = replaceWhole(re, r.line, func(s string) string {
-		if to := as(s); to != "" {
-			return r.mark(to)
-		}
-		return s
-	})
-}
-
-func (r *replaced) String() string {
-	return standIn.ReplaceAllStringFunc(r.line, func(s string) string { return r.by[[]rune(s)[1]-firstStandIn] })
 }
 
 // bareHost is a configured address without its port: "receiver:8080" is "receiver".
@@ -147,32 +121,38 @@ type stand struct{ name, as string }
 // standIns are the TVs' and speakers' names and their addresses that aren't IPs, the longest
 // first. A host name of one word ("receiver") has no domain for bundleHost to know it by; an
 // IPv4 one is left to --keep-ips; localhost says nothing about you. None of them with a
-// config that can't be read.
-func standIns() (names, hosts []stand) {
+// config that can't be read. known is for the rest of the stand-ins.
+func standIns() (names, hosts []stand, known *aliases) {
+	known = &aliases{map[string]string{}, map[string]int{}, map[string]bool{}}
 	s, err := config.Settings()
 	if err != nil {
-		return nil, nil
+		return nil, nil, known
 	}
 	tvNames, tvs := config.TVs(s)
 	spkNames, spks := config.Speakers(s)
-	add := func(to *[]stand, name, as string) {
-		if !slices.ContainsFunc(*to, func(x stand) bool { return x.name == name }) {
-			*to = append(*to, stand{name, as})
-		}
+	add := func(to *[]stand, name, kind string) {
+		known.taken[py.Lower(name)] = true
+		*to = append(*to, stand{name, kind})
 	}
 	var addresses []string
-	for i, n := range tvNames {
-		add(&names, tvs[n].Value("name"), fmt.Sprintf("tv%d", i+1))
+	for _, n := range tvNames {
+		add(&names, tvs[n].Value("name"), "tv")
 		addresses = append(addresses, tvs[n].Value("host"))
 	}
-	for i, n := range spkNames {
-		add(&names, n, fmt.Sprintf("speaker%d", i+1))
+	for _, n := range spkNames {
+		add(&names, n, "speaker")
 		addresses = append(addresses, spks[n].Value("host"))
 	}
 	for _, a := range addresses {
 		h := py.Lower(bareHost(a))
-		if h != "" && !wholeIPv4.MatchString(h) && !strings.Contains(h, ":") && h != "localhost" {
-			add(&hosts, h, fmt.Sprintf("tvhost%d", len(hosts)+1))
+		if h != "" && !wholeIPv4.MatchString(h) && !strings.Contains(h, ":") && h != "localhost" &&
+			!slices.Contains(hosts, stand{h, "tvhost"}) {
+			add(&hosts, h, "tvhost")
+		}
+	}
+	for _, l := range [][]stand{names, hosts} { // once all the names are known
+		for i := range l {
+			l[i].as = known.next(l[i].as)
 		}
 	}
 	for _, l := range [][]stand{names, hosts} {
@@ -180,7 +160,7 @@ func standIns() (names, hosts []stand) {
 			return utf8.RuneCountInString(b.name) - utf8.RuneCountInString(a.name)
 		})
 	}
-	return names, hosts
+	return names, hosts, known
 }
 
 // userName is whoever runs this, as Python's getpass.getuser finds it.
@@ -205,7 +185,7 @@ func BundleLines(text string, keepIPs bool) []string {
 		as string
 	}
 	var swaps []swap
-	names, hosts := standIns()
+	names, hosts, known := standIns()
 	for _, n := range names {
 		swaps = append(swaps, swap{between(word+`-`, regexp.QuoteMeta(n.name)), n.as})
 	}
@@ -214,10 +194,13 @@ func BundleLines(text string, keepIPs bool) []string {
 	}
 	home := strings.TrimRight(py.PathStr(py.ExpandUser("~")), "/")
 	var me *regexp.Regexp
+	you := "user"
 	if u := userName(); utf8.RuneCountInString(u) > 1 {
 		me = between(word+`-`, regexp.QuoteMeta(u))
+		if known.taken[you] {
+			you = known.next(you)
+		}
 	}
-	known := &aliases{map[string]string{}, map[string]int{}}
 	var out []string
 	for _, raw := range py.SplitLines(text) {
 		line := ""
@@ -233,20 +216,18 @@ func BundleLines(text string, keepIPs bool) []string {
 		if home != "" {
 			line = strings.ReplaceAll(line, home, "~")
 		}
-		r := &replaced{}
-		r.line = markRe.ReplaceAllStringFunc(line, r.mark) // the mark itself, if a line has it
 		if me != nil {
-			r.whole(me, func(string) string { return "user" })
+			line = replaceWhole(me, line, func(string) string { return you })
 		}
-		r.whole(bundleIPv6, known.ipv6)
+		line = replaceWhole(bundleIPv6, line, known.ipv6)
 		if !keepIPs {
-			r.whole(bundleIPv4, known.sub("ip"))
+			line = replaceWhole(bundleIPv4, line, known.sub("ip"))
 		}
-		r.whole(bundleHost, known.sub("host"))
+		line = replaceWhole(bundleHost, line, known.sub("host"))
 		for _, s := range swaps {
-			r.whole(s.re, func(string) string { return s.as })
+			line = replaceWhole(s.re, line, func(string) string { return s.as })
 		}
-		out = append(out, r.String())
+		out = append(out, line)
 	}
 	return out
 }

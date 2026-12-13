@@ -85,11 +85,11 @@ func TestBundleNamesLikeStandIns(t *testing.T) {
 	}
 	const head = "2026-12-11T10:00:00.000+0000 cast INFO [7] "
 	for in, want := range map[string]string{
-		"living then tv2":              "tv2 then tv1",
-		"tv1 tv2":                      "tvhost1 tv1",
-		"192.0.2.9 ip1 user":           "ip1 user tv3",
-		"den.lan host1 tvhost1 fe80::": "host1 tv4 speaker1 ipv6-1",
-		"a\ue000\U000f0000 living":     "a\ue000\U000f0000 tv2",
+		"living then tv2":              "tv4 then tv3",
+		"tv1 tv2":                      "tvhost2 tv3",
+		"192.0.2.9 ip1 user":           "ip1 user1 tv5",
+		"den.lan host1 tvhost1 fe80::": "host2 tv6 speaker1 ipv6-1",
+		"192.0.2.9-TV.lan":             "host2", // what's left of a name beside an address goes, too
 	} {
 		if got := BundleLines(head+in, false)[0]; got != head+want {
 			t.Errorf("%q: got %q, want %q", in, got, head+want)
