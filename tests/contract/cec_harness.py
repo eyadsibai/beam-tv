@@ -8,11 +8,11 @@ beam reaches a TV over HDMI-CEC through .local/bin/cectv today. The tests run th
   BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which runs cectv
   BEAM_IMPL=go                    the bash beam with beam-core beside it; a cectv on the
                                   PATH notes each run, so a Go beam that hands a CEC
-                                  command back to bash can't pass. Until beam-core has a
-                                  cec driver (Go core phase 7, #102: CEC_DRIVER below, which
-                                  part 3 sets) the tests skip, saying so (not a failure, even
-                                  under BEAM_CONTRACT_STRICT: there is nothing to test yet),
-                                  and HandedBack checks every command goes back to bash
+                                  command back to bash can't pass. beam-core has a cec driver
+                                  (Go core phase 7, #102: CEC_DRIVER below, set by part 3);
+                                  what part 4 brings is marked `later` and, while CEC_LATER
+                                  is set, must still go back to cectv (HandedBack checks it
+                                  goes back unchanged)
 
 The PATH is minimal: the tools beam needs, the recording cectv, and a cec-client that runs
 the stand-in. No real cec-client is on it, so no test can open an adapter (/dev/cec*, a USB
@@ -44,7 +44,12 @@ GO = harness.IMPL == "go"
 # Whether beam-core has a cec driver. An explicit switch, not a probe, so a driver that
 # starts handing commands back fails the tests instead of quietly skipping them: part 3 of
 # #102 sets it to True, and from then on every cectv run under BEAM_IMPL=go is a failure.
-CEC_DRIVER = False
+CEC_DRIVER = True
+# Part 3 has the core commands in Go; remote, pipe and `beam tv find|host|--help` come in part
+# 4, which sets this to False. Until then, under BEAM_IMPL=go, the tests of those (marked
+# `later`) check that beam-core still hands them back to cectv, and HandedBack that they go
+# back unchanged.
+CEC_LATER = True
 # What the bash beam needs on its PATH, besides python3, the cectv shim and cec-client
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "mktemp", "cat", "rm", "readlink", "dirname", "tr", "grep",
          "ls", "sleep", "mkdir", "sort", "column", "awk")
@@ -175,13 +180,14 @@ class BeamTestCase(unittest.TestCase):
     """beam in a scratch home whose current TV is desk, over HDMI-CEC."""
 
     hands_back = False   # runs the Python cectv with BEAM_IMPL=go too: the hand-back tests
+    later = False        # what part 4 brings into Go (CEC_LATER): handed back until then
 
     @classmethod
     def setUpClass(cls):
         if GO and not cls.hands_back and not CEC_DRIVER:
             raise unittest.SkipTest("beam-core has no cec driver yet: it hands HDMI-CEC TVs back to the bash beam "
                                     "(Go core phase 7, #102; the HandedBack tests check that)")
-        if GO and cls.hands_back and CEC_DRIVER:
+        if GO and cls.hands_back and CEC_DRIVER and not CEC_LATER:
             raise unittest.SkipTest("beam-core has a cec driver: nothing is handed back")
         if not shutil.which("jq"):
             harness_skip("beam needs jq")
@@ -216,8 +222,24 @@ class BeamTestCase(unittest.TestCase):
                 self.assertRegex(got, want, what)
             else:
                 self.assertEqual(got, want, what)
-        if GO and not self.hands_back:   # the Go beam did it: the Python cectv never ran
-            self.assertEqual(self.home.cectv_runs(), [], f"{what} ran the Python cectv")
+        if GO and not self.hands_back:
+            if self.handed_back():   # not in Go yet: it went back to the Python cectv
+                self.assertTrue(self.home.cectv_runs(), f"{what} didn't go back to cectv (CEC_LATER)")
+            else:   # the Go beam did it: the Python cectv never ran
+                self.assertEqual(self.home.cectv_runs(), [], f"{what} ran the Python cectv")
+
+    @contextlib.contextmanager
+    def part4(self):
+        """The commands run in here are among what part 4 brings into Go (CEC_LATER)."""
+        was, self.later = self.later, True
+        try:
+            yield
+        finally:
+            self.later = was
+
+    def handed_back(self):
+        """Whether this test's commands still go back to the Python cectv under BEAM_IMPL=go."""
+        return GO and self.later and CEC_LATER
 
     def ok(self, *args, out=b"", err=b"", **kw):
         """beam <args> exits 0 and prints exactly out and err (either may be a pattern)."""

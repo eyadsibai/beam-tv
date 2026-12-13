@@ -135,8 +135,10 @@ SHARE="${SELF%/*}/../share/beam"
 # The Go beam, beam-core, built beside this file (BEAM_CORE_BIN names another, for tests). It
 # does every LG TV command (status, on, off, vol, mute, unmute, pipe, remote, app, close,
 # input, key, notify, apps --all, open, type, gridtype, shot, peek, the media keys, pair,
-# devmode, youtube, youtube search and every beam tv <command>), and hands the rest back
-# with BEAM_CORE_DECLINED set: other kinds of TV, a linked speaker's side, scenes, setup.
+# devmode, youtube, youtube search and every beam tv <command>); status, on, off, vol,
+# mute, unmute, input, key, the media keys and beam tv <command> (cectv's commands but
+# find, host, remote and pipe) on an HDMI-CEC TV; and hands the rest back with
+# BEAM_CORE_DECLINED set: other kinds of TV, a linked speaker's side, scenes, setup.
 # What this script does for an LG TV itself goes to beam-core too (lg_tv), so Beam needs
 # it. BEAM_NO_CORE=1 keeps whole commands here; the TV's half is still beam-core's.
 CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"

@@ -47,6 +47,9 @@ def sandbox_env(home):
                # blank one, which sends lgtv looking for a TV on the network (mDNS)
                LGTV_HOST="127.0.0.9", SAMSUNGTV_HOST="127.0.0.9", ANDROIDTV_HOST="127.0.0.9",
                CAST_HOST="127.0.0.9", BEAM_SONOS_HOST="127.0.0.9",
+               # The simulators on loopback are reached directly, whatever proxy the caller has
+               # (sonos.py's urllib takes HTTP_PROXY)
+               NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost",
                PATH=f"{home / 'bin'}{os.pathsep}{BIN}{os.pathsep}{os.environ['PATH']}")
     return env
 
@@ -708,6 +711,82 @@ class NoSecretReachesTheLog(Sandbox):
         (line,) = [ln for ln in self.lines() if " beam " in ln and ": exit " in ln]
         self.assertIn("] tv: exit ", line)
         self.assertNotIn(SECRET, line)
+
+
+class SpeakerTextStaysOut(Sandbox):
+    """What a speaker says (a HEOS refusal's text, its players' names, a broken reply that
+    Python's own words quote) is the device's, and may hold a terminal's escapes: with DEBUG
+    lines on, none of it reaches the log, raw or at all. The speakers are the simulators
+    (tests/sim/heos_sim.py, musiccast_sim.py, sonos_sim.py) on 127.0.0.1."""
+
+    @classmethod
+    def setUpClass(cls):
+        import speaker_harness
+        cls.sims = []
+        try:
+            for kind in (speaker_harness.HeosSim, speaker_harness.MusicCastSim, speaker_harness.SonosSim):
+                cls.sims.append(kind())
+        except BaseException:
+            cls.tearDownClass()
+            raise
+        cls.heos, cls.mc, cls.sonos = cls.sims
+
+    @classmethod
+    def tearDownClass(cls):
+        for sim in cls.sims:
+            sim.stop()
+
+    def setUp(self):
+        super().setUp()
+        for sim in self.sims:
+            sim.reset()
+        self.config(f'BEAM_LOG_DEBUG=1\nBEAM_TV=living\nBEAM_TV_living="lg 127.0.0.9 speaker=den"\n'
+                    f'BEAM_SPEAKER_den="heos 127.0.0.1 port={self.heos.port}"\n'
+                    f'BEAM_SPEAKER_study="musiccast 127.0.0.1 port={self.mc.port}"\n'
+                    'BEAM_SONOS_arc=127.0.0.1\n')
+
+    def check_log(self, *device_words):
+        text = self.log.read_text()
+        self.assertFalse(any(not c.isprintable() for c in text.replace("\n", "")), repr(text))
+        for word in device_words:
+            self.assertNotIn(word, text)
+        for ln in text.splitlines():
+            self.assertRegex(ln, LINE)
+        return text
+
+    def test_a_refusal(self):
+        self.heos.set(refuse={"eid": 2, "text": f"Bad\x1b]0;pwned\x07 {SECRET}\nrefusal"})
+        for args in (["vol"], ["vol", "20"], ["vol", "up"], ["mute"], ["unmute"]):
+            with self.subTest(args=args):
+                r = self.beam(*args)
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertIn("refused player/", r.stderr)
+                self.assertNotIn("\x1b", r.stderr)
+        text = self.check_log(SECRET, "pwned", "refusal")
+        self.assertIn("vol: exit 1", text)
+
+    def test_player_names(self):
+        self.heos.set(players=[{"name": f"Room\x1b[2J{SECRET}", "pid": "1", "ip": "192.0.2.1"},
+                               {"name": "Den\x07", "pid": "2", "ip": "192.0.2.2"}])
+        r = self.beam("vol")
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn(f"Room[2J{SECRET} (pid=1)", r.stderr)   # the user is told which there are
+        text = self.check_log(SECRET, "Room")
+        self.assertIn("vol: exit 1", text)
+
+    def test_broken_replies_python_quotes(self):
+        # http.client's BadStatusLine quotes the line the device sent; the tools print it cleaned
+        self.mc.set(mode="bad-status")
+        self.sonos.set(garbled={a: "badstatus" for a in ("GetVolume", "SetMute", "GetTransportInfo")})
+        for args in (["-s", "study", "vol"], ["-s", "study", "mute"], ["-s", "arc", "vol"], ["-s", "arc", "mute"],
+                     ["-s", "arc", "sonos", "playback"]):
+            with self.subTest(args=args):
+                r = self.beam(*args, BEAM_SONOS_PORT=str(self.sonos.port))
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertIn("device nonsense", r.stderr)   # the user still sees what came
+                self.assertNotIn("\x1b", r.stderr)
+        text = self.check_log("nonsense", "owned")
+        self.assertIn("vol: exit 1", text)
 
 
 class WebLogTests(Sandbox):

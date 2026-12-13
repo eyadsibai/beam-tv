@@ -3,8 +3,10 @@ package cli
 import (
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
 
 // A voice is how beam words a kind of TV's messages while that kind's Python tool is
@@ -28,6 +30,23 @@ type voice struct {
 	// "volume: N" in status, with no mute mark (samsungtv). Otherwise it's lgtv's
 	// "volume:  N (muted)" in both.
 	plainVolume bool
+	// argsFirst: the tool checked a command's arguments before it reached the TV
+	// (cectv), rather than after connecting (lgtv), so a bad one is said with nothing
+	// sent to the TV.
+	argsFirst bool
+	// levelOnly: vol prints the level alone ("20"), not the volume line (cectv).
+	levelOnly bool
+	// joinedVolume: the volume line is "volume:  20" or "volume:  20 (muted)" (cectv,
+	// androidtv), not lgtv's two printed words, a space after the level even when it
+	// isn't muted.
+	joinedVolume bool
+	// verbs are the tool's own commands, when it answered any other with "unknown command
+	// '<verb>'; see: <tool> --help" (cectv); nil when it took whatever beam passed it.
+	verbs []string
+	// cant are the commands the tool refused by name, each said as cantSays (with %s the
+	// command), exit 1: cectv's "app isn't available over HDMI-CEC (...)".
+	cant     []string
+	cantSays string
 }
 
 // usages are what each command takes, as its usage line says after "usage: <tool> ".
@@ -52,6 +71,14 @@ var voices = map[string]voice{
 		"key":   "key UP|DOWN|ENTER|RETURN|HOME|... (several allowed)",
 		"input": "input [N]   (N = HDMI number)",
 	}},
+	"cec": {tool: "cectv", argsFirst: true, levelOnly: true, joinedVolume: true,
+		usages: map[string]string{"key": "key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|... (several allowed)"},
+		verbs: []string{"", "-h", "--help", "help", "find", "status", "on", "off", "input", "hdmi", "vol", "volume",
+			"mute", "unmute", "key", "remote", "pipe", "host", "play", "pause", "stop", "ff", "rew", "next", "prev"},
+		cant: []string{"apps", "app", "launch", "open", "youtube", "yt", "ytsearch", "type", "cast", "notify",
+			"screen", "shot", "peek", "gridtype"},
+		cantSays: "%s isn't available over HDMI-CEC (no apps, casting or typing)",
+	},
 }
 
 // voiceOf is kind's voice. No kind is an LG TV: with none set up, beam looks for an LG
@@ -88,23 +115,40 @@ func (v voice) usage(cmd string) string {
 
 // volume is the volume as vol prints it.
 func (v voice) volume(vol device.Volume) string {
-	if v.plainVolume {
+	if v.plainVolume || v.levelOnly {
 		return volumeLevelText(vol)
 	}
-	return volumeLine(vol)
-}
-
-// volumeLine is status's volume line.
-func (v voice) volumeLine(vol device.Volume) string {
-	if v.plainVolume {
-		return "volume: " + volumeLevelText(vol)
-	}
-	return volumeLine(vol)
+	return v.volumeLine(vol)
 }
 
 // say writes "<tool>: <msg>" to w.
 func (v voice) say(w io.Writer, msg any) {
 	fmt.Fprintf(w, "%s: %v\n", v.tool, msg)
+}
+
+// refuses says what the tool said, by the command's name alone, for a command it didn't
+// do: one it couldn't (cant), or one it didn't know (verbs). ok is false for one it took.
+func (v voice) refuses(verb string) (msg string, ok bool) {
+	if slices.Contains(v.cant, verb) {
+		return fmt.Sprintf(v.cantSays, verb), true
+	}
+	if v.verbs != nil && !slices.Contains(v.verbs, verb) {
+		return "unknown command " + py.Repr(verb) + "; see: " + v.tool + " --help", true
+	}
+	return "", false
+}
+
+// volumeLine is the volume as the status says it: "volume:  20 (muted)".
+func (v voice) volumeLine(vol device.Volume) string {
+	switch {
+	case v.plainVolume:
+		return "volume: " + volumeLevelText(vol)
+	case v.joinedVolume && vol.Muted:
+		return "volume:  " + volumeLevelText(vol) + " (muted)"
+	case v.joinedVolume:
+		return "volume:  " + volumeLevelText(vol)
+	}
+	return volumeLine(vol)
 }
 
 // failed writes that cmd's request failed, as this kind's tool wrote it.
