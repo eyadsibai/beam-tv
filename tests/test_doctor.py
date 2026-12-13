@@ -95,6 +95,38 @@ class DoctorTests(unittest.TestCase):
         self.assertIn("beam tv <command>", c["detail"])
         self.assertIn("systemctl --user daemon-reload", c["fix"])
 
+    def test_lgtv_as_a_units_command_not_its_argument(self):
+        for line, runs in (
+                ("ExecStart=lgtv off", True),
+                ("ExecStart=/usr/bin/lgtv off", True),
+                ('ExecStart="/home/a b/lgtv" off', True),
+                ("ExecStop=-+/usr/bin/lgtv off", True),
+                ("ExecStart=/usr/bin/env LGTV_HOST=tv lgtv off", True),
+                ("ExecStart=timeout -k 1 5s lgtv off", True),
+                ("ExecStart=/bin/true ; /usr/bin/lgtv off", True),
+                ("ExecStart=/bin/sh -c 'sleep 1; lgtv off'", True),
+                ("ExecStart=bash -lc 'ping -c1 tv && exec lgtv off'", True),
+                ("ExecStart=sh -c 'if true; then X=1 lgtv off; fi'", True),
+                ("ExecStart=sh -c 'sleep 1; \\\n  lgtv off'", True),   # a line that goes on
+                ("ExecStart=sh -c 'echo a#1; lgtv off'", True),
+                ("ExecStart=lgtv off 'tv", True),   # quotes that don't close
+                ("ExecStart=sh -c 'lgtv \"off'", False),
+                ("ExecStart=sh -c", False),
+                ("ExecStart=", False),
+                ('ExecStart=/usr/bin/beam notify "lgtv is gone"', False),
+                ("ExecStart=/usr/bin/beam notify lgtv", False),
+                ("ExecStart=/usr/bin/cat /usr/share/doc/lgtv", False),
+                ("ExecStart=sh -c 'beam notify \"bye; lgtv is gone\"'", False),
+                ("ExecStart=sh -c 'echo lgtv off'", False),
+                ("ExecStart=sh /home/u/lgtv", False),   # (a script's name: no -c)
+                ("ExecStart=sh /home/u/run 'lgtv off'", False),
+                ("ExecStart=sh -c 'sleep 1; %h/.local/bin/lgtv off'", True),
+                ("ExecSearchPath=/opt/lgtv", False),
+                ("# ExecStart=lgtv off", False),
+                ("Description=lgtv off", False)):
+            with self.subTest(line=line):
+                self.assertIs(doctor.unit_runs_lgtv(f"[Service]\n{line}\n"), runs)
+
     def test_recent_errors_from_both_log_files(self):
         path = tvcommon.log_path()
         path.parent.mkdir(parents=True)

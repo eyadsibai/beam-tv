@@ -535,8 +535,11 @@ class NoSecretReachesTheLog(Sandbox):
     @classmethod
     def setUpClass(cls):
         # An LG TV's commands are beam-core's (beam-core tv): $BEAM_CORE, or one built from
-        # core/; skipped without Go (a build sandbox such as Nix's)
-        cls.core = lg_harness.harness.core()
+        # core/; skipped without Go (a build sandbox such as Nix's), but not in a strict run
+        try:
+            cls.core = lg_harness.harness.core()
+        except unittest.SkipTest as e:
+            lg_harness.skip_or_fail(str(e))
 
     def setUp(self):
         super().setUp()

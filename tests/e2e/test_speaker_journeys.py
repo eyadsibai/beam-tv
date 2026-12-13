@@ -77,11 +77,12 @@ class SpeakerJourneys:
         self.inst.lgtv_log.unlink(missing_ok=True)
         self.tv_before = self.tv_sound()
         # Each cleanup on its own (an error in one doesn't skip the other); the last added runs
-        # first: the TV unlinked, then (real mode) the TV and the speaker put back
+        # first: the TV unlinked, then (real mode) the TV and the speaker put back, then the
+        # tripwire's check, which so sees what those ran too
+        self.addCleanup(self.inst.assert_no_lgtv)
         if self.real:
             self.addCleanup(self.tv.restore_some)
         self.addCleanup(self.tv.write_config)
-        self.addCleanup(self.inst.assert_no_lgtv)
 
     # -- running beam --
 

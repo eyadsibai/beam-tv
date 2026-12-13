@@ -107,13 +107,14 @@ class Journeys:
             self.tv.reset()
             self.sim = self.tv.sim
             shutil.rmtree(self.inst.state, ignore_errors=True)
-        # Three cleanups, each run (and its error reported) whatever the others do; last added runs first
+        # Four cleanups, each run (and its error reported) whatever the others do; last added runs
+        # first. So the tripwire's check is first here, to see what the others ran too
+        self.inst.lgtv_log.unlink(missing_ok=True)
+        self.addCleanup(self.inst.assert_no_lgtv)
         if self.real:
             self.addCleanup(self.tv.restore_some)
         self.addCleanup(self.tv.write_config)
         self.addCleanup(self.inst.run, "tv", "off", "--cancel", impl="bash")   # a sleep timer a failed test left
-        self.inst.lgtv_log.unlink(missing_ok=True)
-        self.addCleanup(self.inst.assert_no_lgtv)
 
     # -- running beam --
 

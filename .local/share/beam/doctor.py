@@ -598,9 +598,54 @@ def check_log(r):
         r.add("log", WARN, f"error at {stamp[11:19]}", rest.replace(" ERROR ", ": ", 1), "beam logs --level ERROR")
 
 
-# A unit's command running lgtv: the Python LG tool Beam no longer has
-# (after systemd's -@+!: prefixes, the start of the line, white space, a path's / or a quote)
-_LGTV_COMMAND = re.compile(r"""^\s*Exec\w*\s*=\s*[-@+!:]*([^#]*[\s/;"'])?lgtv(\s|$|["';])""")
+# A unit's command lines (value after systemd's -@+!:| prefixes)
+_UNIT_EXEC = re.compile(r"^\s*Exec(?:Condition|Reload|(?:Start|Stop)(?:Pre|Post)?)\s*=\s*[-@+!:|]*(.*)$", re.MULTILINE)
+_SHELLS = {"sh", "bash", "dash", "zsh", "ksh", "fish"}
+# Words a command may follow, and what may come between (an option, VAR=x, timeout's 5s)
+_BEFORE_COMMAND = {"if", "then", "elif", "else", "while", "until", "do", "!", "{", "env", "exec", "command", "nohup",
+                   "setsid", "nice", "sudo", "time", "timeout"}
+_NOT_COMMAND = re.compile(r"-|\w+=|[\d.]+[smhd]?$")
+
+
+def _split(words, ends):
+    """words in runs, split at each word made of the characters in ends."""
+    runs = [[]]
+    for w in words:
+        if w and not w.strip(ends):
+            runs.append([])
+        else:
+            runs[-1].append(w)
+    return runs
+
+
+def _runs_lgtv(words):
+    """Whether a command (its words) runs lgtv, the Python LG tool Beam no longer has: as the
+    program, after env and the like, or in a shell's -c script. Not as an argument."""
+    while words and (os.path.basename(words[0]) in _BEFORE_COMMAND or _NOT_COMMAND.match(words[0])):
+        words = words[1:]
+    if not words:
+        return False
+    name = os.path.basename(words[0])
+    if name in _SHELLS:
+        script = next((after for w, after in zip(words[1:], words[2:]) if re.match(r"-\w*c\w*$", w)), "")
+        lex = shlex.shlex(script, posix=True, punctuation_chars=";&|()")
+        lex.whitespace_split, lex.commenters = True, ""
+        try:
+            return any(_runs_lgtv(cmd) for cmd in _split(list(lex), ";&|()"))
+        except ValueError:   # quotes that don't close: the shell would refuse it too
+            return False
+    return name == "lgtv"
+
+
+def unit_runs_lgtv(text):
+    for value in _UNIT_EXEC.findall(re.sub(r"\\\n", " ", text)):   # a line ending in \ goes on
+        try:
+            words = shlex.split(value)
+        except ValueError:
+            words = value.split()
+        if any(_runs_lgtv(cmd) for cmd in _split(words, ";")):   # systemd's own ; between commands
+            return True
+    return False
 
 
 def check_old_units(r):
@@ -612,7 +657,7 @@ def check_old_units(r):
             text = unit.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        if any(_LGTV_COMMAND.match(line) for line in text.splitlines()):
+        if unit_runs_lgtv(text):
             r.add("tools", WARN, f"{unit.name} runs lgtv",
                   "lgtv is gone: an LG TV's commands are beam tv <command> (and lgtv devmode is beam devmode)",
                   f"edit {unit} to run beam instead, then: systemctl --user daemon-reload")

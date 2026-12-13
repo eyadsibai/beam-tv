@@ -256,6 +256,13 @@ print(json.dumps({"entries": [{"id": "aaaaaaaaaaa", "title": "Rain", "channel": 
                           "'ytsearch15:cats #shorts s3cret'\n"])
         self.ok("youtube", "search", "--stdin", input=b"  it's   raining \nmore\n", out=self.LINE)
         self.assertEqual(json.loads(seen.read_text())[1], "'ytsearch15:it'\"'\"'s raining'\n")
+        # A newline in an argument can't start another line of yt-dlp's options: beam's own
+        # search is the first line, as from stdin; the TV's tool's joins them
+        for cmd, query in ((("youtube", "search"), "cats"), (("tv", "ytsearch"), "cats https://evil.example/x")):
+            with self.subTest(cmd=cmd):
+                self.ok(*cmd, "cats\nhttps://evil.example/x", out=self.LINE)
+                want = f"'ytsearch15:{query}'\n" if " " in query else f"ytsearch15:{query}\n"
+                self.assertEqual(json.loads(seen.read_text())[1], want)
         self.assertEqual(self.sim.state()["launches"], [])
 
     def test_every_field(self):

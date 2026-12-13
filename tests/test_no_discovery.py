@@ -309,11 +309,17 @@ class Guard(unittest.TestCase):
         self.assert_stayed_home(p)   # the avahi-resolve stub never ran
         self.assertEqual(p.returncode, 1)
         self.assertEqual(p.stderr, "lgtv: can't find the TV (LGwebOSTV.local); set LGTV_HOST\n")
-        # The incident's own commands: YouTube goes over DIAL, not the session, so it finds
-        # the TV its own way
+
+    def test_go_youtube_without_an_address_asks_no_one(self):
+        # The incident's own commands: YouTube goes over DIAL, not the session, so it finds the
+        # TV its own way. Only where nothing can get out: no hook here sees a lookup Go makes
+        # itself, past the avahi-resolve stub
+        prefix = self.need_netns()
+        beam = self.core()
+        self.lg_without_an_address()
         for args in (["youtube", LINK], ["tv", "youtube", LINK]):
             with self.subTest(args=args):
-                p = self.run_tool([beam, *args], prefix=netns_prefix())
+                p = self.run_tool([beam, *args], prefix=prefix)
                 self.assert_stayed_home(p)
                 self.assertNotEqual(p.returncode, 0, p.stdout)
                 self.assertIn("can't find the TV (LGwebOSTV.local); set LGTV_HOST", p.stderr)
