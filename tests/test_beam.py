@@ -2893,6 +2893,33 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
                 p = self.scene("key up\n")
                 self.assertEqual((p.returncode, p.stdout, self.ran()), (0, "> beam key up\n", ["tv key up"]), p.stderr)
 
+    def test_a_scenes_devmode_renew_is_for_the_lg_tvs(self):
+        # With no TV named it renews every LG TV that has a token, whatever the default TV is
+        conf = pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "beam"
+        (conf / "keys").mkdir()
+        (conf / "keys" / "lounge.lg-devmode-token").write_text("x\n")
+        for kind, host in (("samsung", "127.250.250.250"), ("cec", "auto"), ("dlna", "127.250.250.250")):
+            self.conf(f'BEAM_TV=den\nBEAM_TV_den="{kind} {host}"\nBEAM_TV_lounge="lg 127.250.250.250"\n')
+            with self.subTest(kind=kind, api=1):
+                self.api.write_text("1\n")
+                p = self.scene("devmode renew\n")
+                self.assertEqual((p.returncode, p.stdout, self.ran()), (0, "> beam devmode renew\n", ["tv devmode renew"]), p.stderr)
+            with self.subTest(kind=kind, api=0):
+                self.api.write_text("no tool called --api\n")
+                p = self.scene("tvs\ndevmode renew\n")
+                self.assertEqual((p.returncode, p.stdout, self.unwarned(p), self.ran()), (1, "", self.too_old(self.TV, 0, 1), []))
+        # With one named, for the line or the scene, it's for that one; a line for a speaker has the default one
+        tvs = 'BEAM_TV_den="cec auto"\nBEAM_TV_lounge="lg 127.250.250.250"\nBEAM_SPEAKER_kitchen="heos 127.0.0.1"\n'
+        self.api.write_text("1\n")
+        for default, line, args in (("lounge", "-t den ", []), ("lounge", "", ["-t", "den"]), ("den", "-s kitchen ", [])):
+            with self.subTest(line=line, args=args):
+                self.conf(f"BEAM_TV={default}\n{tvs}")
+                self.scene(line + "devmode renew\n")
+                self.runs.unlink(missing_ok=True)
+                p = self.beam(*args, "movie")
+                self.assertEqual((p.returncode, p.stdout, self.unwarned(p), self.ran()),
+                                 (1, "", self.too_old(self.TV, 1, 3), []))
+
     def test_every_kind_has_its_number(self):
         # A kind whose commands go to beam-core with no number would pass on a beam-core without them
         kinds = re.search(r"(?m)^  (\S+)\) TV=core_tv;", (BIN_DIR / "beam").read_text()).group(1).split("|")

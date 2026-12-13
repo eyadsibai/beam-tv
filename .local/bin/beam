@@ -1475,6 +1475,7 @@ scene_line_can_run() {
     "apps "*) [[ " $* " == *" --all "* ]] || return 0 ;;
     "youtube search") [[ " $* " == *" --on-tv "* ]] || return 0 ;;
     "youtube ") [[ ! -f $SCENES/youtube ]] || return 0 ;;   # a scene of that name
+    "devmode renew") [[ -n $want_tv$tv$speaker ]] || kind=lg ;;   # every LG TV's, whatever the default one is
     "status "*|"on "*|"off "*|"tv "*|"pipe "*|"remote "*|"app "*|"close "*|"input "*|"key "*|"notify "*|"open "*|\
     "type "*|"gridtype "*|"shot "*|"peek "*|"play "*|"pause "*|"stop "*|"ff "*|"rew "*|"pair "*|"youtube "*|\
     "devmode "*|"wait-tv "*) ;;
