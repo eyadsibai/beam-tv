@@ -214,7 +214,7 @@ func TestKeysFromReads(t *testing.T) {
 	fresh(t, living)
 	tv := newFakeTV(t)
 	s := connect(t, tv.driver())
-	in := chunks{"x", "x+", "+", "\x1b[A", "q", "+"}
+	in := chunks{"x", "x+", "q+", "+", "\x1b[A", "q", "+"} // (q+: no key, not a quit)
 	if err := s.keysFrom(context.Background(), &in); err != nil {
 		t.Fatal(err)
 	}
@@ -317,6 +317,21 @@ func TestPairConfigAndLinks(t *testing.T) {
 	kept, _ := os.ReadFile(target)
 	if !st.Mode().IsRegular() || string(b) != "12345678" || string(kept) != "keep" {
 		t.Errorf("token %v %q, the link's target %q", st.Mode(), b, kept)
+	}
+}
+
+// A TV that lets Beam in without a token, with no old token: connected, no error.
+func TestPairNoTokenNoneBefore(t *testing.T) {
+	fresh(t, living)
+	tv := newFakeTV(t)
+	tv.set(func() { tv.noToken = true })
+	var out bytes.Buffer
+	line, err := tv.driver().Pair(context.Background(), &out)
+	if err != nil || line != "connected (this TV didn't issue a token)." || out.String() != "Accept the prompt on the TV...\n" {
+		t.Errorf("%q %q %v", line, out.String(), err)
+	}
+	if names := keysDir(t); len(names) != 0 {
+		t.Errorf("keys %v", names)
 	}
 }
 

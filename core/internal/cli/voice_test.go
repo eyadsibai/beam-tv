@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -634,6 +635,26 @@ func TestPairInterrupted(t *testing.T) {
 		case <-d.cleaned:
 		default:
 			t.Error("the pairing wasn't ended")
+		}
+	}
+}
+
+// A Samsung TV's beam tv <command> (but on and off) isn't Go's: it goes back to the bash
+// beam (samsungtv), whatever the command, until part 5. Only an HDMI-CEC TV's is Go's
+// (toolKinds).
+func TestSamsungToolCommandsDeclined(t *testing.T) {
+	sandbox(t, "BEAM_TV=box\nBEAM_TV_box=\"samsung 127.0.0.9\"\n")
+	script := filepath.Join(t.TempDir(), "beam")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"tv", "play"}, {"tv", "key", "up"}, {"tv", "vol", "5"}, {"tv", "app", "x"},
+		{"box", "tv", "pair"}, {"-t", "box", "tv", "screen"}} {
+		got := handedOver(t)
+		b := &beam{argv: args, env: []string{"BEAM_SCRIPT=x"}, script: script, stdout: &bytes.Buffer{},
+			stderr: &bytes.Buffer{}}
+		if code := b.run(context.Background(), args); code != 127 || len(*got) != 2 {
+			t.Errorf("%q: exit %d, handed over %q", args, code, *got)
 		}
 	}
 }

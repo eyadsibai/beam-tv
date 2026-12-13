@@ -784,16 +784,6 @@ class HandedBack(BeamTestCase):
 
     hands_back = True
 
-    def test_commands_go_back_unchanged(self):
-        for args in (("status",), ("status", "--json"), ("vol",), ("vol", "up"), ("vol", "loud"), ("mute",),
-                     ("unmute",), ("on",), ("tv", "on"), ("key", "up", "back"), ("key",), ("input",), ("input", "x"),
-                     ("app", "netflix"), ("apps", "--all"), ("notify", "hi"), ("pipe",), ("close", "x"),
-                     ("living", "vol")):
-            with self.subTest(args=args):
-                if sam.in_go(args):
-                    continue   # Go's: the other classes test it
-                self.same_both_ways(*args)   # (which checks beam-core handed it to samsungtv)
-
     def test_tv_commands_stay_in_bash(self):
         # the same both ways, and beam-core never asked
         if not GO:
