@@ -221,10 +221,10 @@ def core_state():
 def check_core(r, tvs):
     """beam-core: there, runs, and from the same Beam as beam (the same API)."""
     path, api, why = core_state()
-    needed = any(t.get("kind") in ("lg", "cec") for t in tvs.values())
+    needed = any(t.get("kind") in ("lg", "samsung", "cec") for t in tvs.values())
     if api is None:
         r.add("tools", FAIL if needed else WARN, "beam-core",
-              f"{why}: {path}; an LG TV's commands are in it, and those of one over HDMI-CEC",
+              f"{why}: {path}; an LG, Samsung or HDMI-CEC TV's commands are in it",
               f"install Go, then {REBUILD_CORE}")
         return
     want = wanted_api()
@@ -621,57 +621,59 @@ def _split(words, ends):
     return runs
 
 
-# The tools Beam no longer has, and what does their work now
-GONE = {
+# The commands Beam no longer has, and what does their work now
+REMOVED_TOOLS = {
     "lgtv": "an LG TV's commands are beam tv <command> (and lgtv devmode is beam devmode)",
+    "samsungtv": "a Samsung TV's commands are beam tv <command>",
     "cectv": "an HDMI-CEC TV's commands are beam tv <command> (and cectv find is beam adapters)",
 }
 
 
-def _runs_gone(words):
-    """Which of GONE a command (its words) runs: as the program, after env and the like, or in a
-    shell's -c script. Not as an argument."""
+def _removed_tool(words):
+    """The tool Beam no longer has that a command (its words) runs, or None: as the program,
+    after env and the like, or in a shell's -c script. Not as an argument."""
     while words and (os.path.basename(words[0]) in _BEFORE_COMMAND or _NOT_COMMAND.match(words[0])):
         if words[0] == "command" and re.match(r"-\w*[vV]", "".join(words[1:2])):
-            return set()   # command -v lgtv: only asks whether there's one
+            return None   # command -v lgtv: only asks whether there's one
         words = words[1:]
     if not words:
-        return set()
+        return None
     name = os.path.basename(words[0])
     if name in _SHELLS:
         script = next((after for w, after in zip(words[1:], words[2:], strict=False) if re.match(r"-\w*c\w*$", w)), "")
         lex = shlex.shlex(script, posix=True, punctuation_chars=";&|()")
         lex.whitespace_split, lex.commenters = True, ""
         try:
-            return set().union(*(_runs_gone(cmd) for cmd in _split(list(lex), ";&|()")))
+            return next(filter(None, map(_removed_tool, _split(list(lex), ";&|()"))), None)
         except ValueError:   # quotes that don't close: the shell would refuse it too
-            return set()
-    return {name} & GONE.keys()
+            return None
+    return name if name in REMOVED_TOOLS else None
 
 
-def unit_runs_gone(text):
-    """Which of GONE a unit's command lines run."""
-    gone = set()
+def unit_runs(text):
+    """The first tool Beam no longer has that a unit's commands run, or None."""
     for value in _UNIT_EXEC.findall(re.sub(r"\\\n", " ", text)):   # a line ending in \ goes on
         try:
             words = shlex.split(value)
         except ValueError:
             words = value.split()
-        gone.update(*(_runs_gone(cmd) for cmd in _split(words, ";")))   # systemd's own ; between commands
-    return gone
+        for cmd in _split(words, ";"):   # systemd's own ; between commands
+            if tool := _removed_tool(cmd):
+                return tool
+    return None
 
 
 def check_old_units(r):
-    """systemd user units of the user's own that still run a tool that's gone (GONE): each fails
-    every time it runs. Said only when there's one."""
+    """systemd user units of the user's own that still run a tool that's gone (REMOVED_TOOLS):
+    each fails every time it runs. Said only when there's one."""
     base = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / "systemd" / "user"
     for unit in sorted(base.glob("*.service")) if base.is_dir() else ():
         try:
             text = unit.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        for tool in sorted(unit_runs_gone(text)):
-            r.add("tools", WARN, f"{unit.name} runs {tool}", f"{tool} is gone: {GONE[tool]}",
+        if tool := unit_runs(text):
+            r.add("tools", WARN, f"{unit.name} runs {tool}", f"{tool} is gone: {REMOVED_TOOLS[tool]}",
                   f"edit {unit} to run beam instead, then: systemctl --user daemon-reload")
 
 

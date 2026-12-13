@@ -1,18 +1,12 @@
-"""What the Samsung contract tests (test_beam_samsung.py) share: the Samsung simulator, the
-Python samsungtv, and a scratch home with beam installed in it whose only TV is the simulator.
+"""What the Samsung contract tests (test_beam_samsung.py) share: the Samsung simulator, and
+a scratch home with beam installed in it whose only TV is the simulator.
 
-beam reaches a Samsung TV through .local/bin/samsungtv today. The tests run the real bash
-`beam` the way the LG ones do (test_beam_lg.py):
-
-  BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which runs samsungtv
-  BEAM_IMPL=go                    the bash beam with beam-core beside it; a samsungtv on
-                                  the PATH notes each run, so a Go beam that hands a Samsung
-                                  command back to bash can't pass. beam-core's samsung driver
-                                  (Go core phase 3, #98: SAMSUNG_DRIVER below) does them all
-                                  (SAMSUNG_REST) but what in_go says still goes back to bash
-                                  (devmode, youtube search, beam pair <address> and beam tv
-                                  <command>): for those it's the other way round, a run that
-                                  didn't hand them back fails
+A Samsung TV's commands are beam-core's: the Go beam does them, and the bash beam has
+beam-core do the TV's part of what it keeps (beam-core tv). So the tests run the real bash
+`beam` with beam-core beside it, with BEAM_IMPL=go only: the Python samsungtv they were once
+checked against is gone, and what it printed is in these tests' expectations. A tripwire
+samsungtv on the PATH notes each run, and fails the test that made it. What goes back to the
+bash beam (in_go says) is compared with the bash beam's own run (BEAM_NO_CORE=1).
 
 The simulator (tests/sim/samsungtv_sim.py) serves on the fixed ports a real TV uses (8001
 and 8002 for the remote API, 9197 for DLNA and its /_sim/ endpoints) and answers SSDP on
@@ -33,7 +27,6 @@ import shutil
 import socket
 import subprocess
 import sys
-import tempfile
 import threading
 import unittest
 import urllib.error
@@ -42,66 +35,23 @@ import urllib.request
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SIM = ROOT / "tests" / "sim" / "samsungtv_sim.py"
-SAMSUNGTV = ROOT / ".local" / "bin" / "samsungtv"
 sys.path.insert(0, str(HERE))
 import harness  # noqa: E402
 import lg_harness as lg  # noqa: E402
-from lg_harness import skip_or_fail, stub, uv_dirs, wait_for  # noqa: E402,F401
+from lg_harness import skip_or_fail, stub, wait_for  # noqa: E402,F401
 
 GO = harness.IMPL == "go"
-# Whether beam-core has a samsung driver. An explicit switch, not a probe, so a driver that
-# starts handing commands back fails the tests instead of quietly skipping them: part 3 of
-# #98 sets it to True, and from then on every samsungtv run under BEAM_IMPL=go is a failure.
-SAMSUNG_DRIVER = True
-# Whether it does the rest too (youtube, open, the media keys, remote, pair and what Samsung
-# can't do): part 4 of #98 set it. Before, only GO_COMMANDS were Go's.
-SAMSUNG_REST = True
-# The commands the driver did from part 3 on (and `beam tv on|off`)
-GO_COMMANDS = {"status", "on", "off", "vol", "volume", "mute", "unmute", "key", "input", "app", "apps"}
-# What still goes back to bash with the whole driver: devmode (LG's alone, which the bash
-# beam says), youtube search (the bash beam refuses --on-tv for any TV but LG's), beam pair
-# <address> (it adds the TV), and beam tv <command> but on and off (until part 5)
-BASH_COMMANDS = {"devmode"}
 # The bash beam's own command words: a first word that isn't one may name a TV
-BEAM_WORDS = GO_COMMANDS | {"tv", "pipe", "remote", "close", "notify", "open", "type", "gridtype", "shot", "peek",
-                            "play", "pause", "stop", "ff", "rew", "pair", "youtube", "cast", "screen", "devmode"}
+BEAM_WORDS = {"status", "on", "off", "vol", "volume", "mute", "unmute", "key", "input", "app", "apps", "tv", "pipe",
+              "remote", "close", "notify", "open", "type", "gridtype", "shot", "peek", "play", "pause", "stop", "ff",
+              "rew", "pair", "youtube", "cast", "screen", "devmode", "wait-tv"}
 TCP_PORTS = (8001, 8002, 9197)   # the remote API (ws/REST, wss/REST), DLNA and /_sim/
 MAC = "02:00:00:00:00:30"        # the simulator's wifiMac
 NAME, MODEL = "[TV] Samsung Q60 Series (55)", "QE55Q60AAUXXU"
 DEAD_PROXY = lg.DEAD_PROXY
-# What the bash beam needs on its PATH, besides uv, python3 and the stubs Home puts there
+# What the bash beam needs on its PATH, besides python3 and the stubs Home puts there
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "mktemp", "cat", "rm", "readlink", "dirname", "tr", "grep",
          "ls", "sleep", "mkdir", "sort", "column")
-
-
-_samsungtv = None
-_samsungtv_failed = None
-
-
-def python_samsungtv():
-    """Checks the Python samsungtv can start here, with what uv needs (samsungtvws) fetched
-    now when it can be; skips, or fails under strict, when it can't (offline, say)."""
-    global _samsungtv, _samsungtv_failed
-    if _samsungtv:
-        return _samsungtv
-    if _samsungtv_failed:
-        skip_or_fail(_samsungtv_failed)
-    if not shutil.which("uv"):
-        skip_or_fail("the Python samsungtv runs with uv, which isn't on PATH")
-    tmp = tempfile.mkdtemp(prefix="beam-samsungtv-")
-    atexit.register(shutil.rmtree, tmp, ignore_errors=True)
-    env = lg.probe_env(tmp)
-    try:
-        p = subprocess.run([str(SAMSUNGTV), "--help"], capture_output=True, text=True, timeout=300, check=False,
-                           env=env)
-        why = p.returncode and (p.stderr.strip().splitlines() or [f"exit status {p.returncode}"])[-1]
-    except (OSError, subprocess.TimeoutExpired) as e:
-        why = str(e)
-    if why:
-        _samsungtv_failed = f"the Python samsungtv can't start here: {why}"
-        skip_or_fail(_samsungtv_failed)
-    _samsungtv = [str(SAMSUNGTV)]
-    return _samsungtv
 
 
 def ports_free(host):
@@ -241,19 +191,15 @@ def in_go(args):
         words = words[2:] if words[0] in ("-t", "--tv") else words[1:]
     if len(words) > 1 and words[0] not in BEAM_WORDS:   # a TV's name, or the start of one
         words = words[1:]
-    if words[:1] == ["tv"]:
-        return words[1:2] in (["on"], ["off"])
-    if not SAMSUNG_REST:
-        return bool(words) and words[0] in GO_COMMANDS
-    if words[:2] == ["youtube", "search"] or words[:1] == ["pair"] and len(words) > 1:
-        return False
-    return bool(words) and words[0] not in BASH_COMMANDS
+    if words[:1] == ["tv"]:   # beam tv alone is the bash beam's way to its help (go_might_do)
+        return len(words) > 1 and words[1] != "find"
+    return (bool(words) and words[0] in BEAM_WORDS - {"devmode", "cast", "screen", "wait-tv"}
+            and words[:2] != ["youtube", "search"])
 
 
 class BeamHome(harness.Home):
-    """A scratch HOME with beam installed in it (beam-core beside it with BEAM_IMPL=go), whose
-    config's only TV is the simulator, and a samsungtv on its PATH that notes each run, then
-    runs the Python one."""
+    """A scratch HOME with beam installed in it, beam-core beside it, whose config's only TV is
+    the simulator, and a tripwire samsungtv on its PATH."""
 
     def __init__(self, host, mac=MAC):
         super().__init__()
@@ -267,20 +213,18 @@ class BeamHome(harness.Home):
         self.beam_path = install / "bin" / "beam"
         self.core_log = self.root / "beam-core-runs"
         shutil.copy2(ROOT / ".local" / "bin" / "beam", self.beam_path)
-        if GO:
-            self.core_path = install / "bin" / "beam-core"
-            harness.core_shim(self.core_path, self.core_log)
-        for tool in ("uv", "python3", *TOOLS):
+        self.core_path = install / "bin" / "beam-core"
+        harness.core_shim(self.core_path, self.core_log)
+        for tool in ("python3", *TOOLS):
             found = sys.executable if tool == "python3" else shutil.which(tool)
             if found and not (self.bin / tool).exists():
                 (self.bin / tool).symlink_to(found)
-        (self.bin / "dlna").symlink_to(ROOT / ".local" / "bin" / "dlna")   # samsungtv's volume and mute
         stub(self.bin / "avahi-resolve", "import sys; sys.exit(1)\n")    # mDNS finds no TV
         self.runs_log = self.root / "samsungtv-runs"
         shim = self.bin / "samsungtv"
-        shim.write_text(f'#!/bin/sh\necho "$*" >> "{self.runs_log}"\nexec "{SAMSUNGTV}" "$@"\n')
+        shim.write_text(f'#!/bin/sh\necho "$*" >> "{self.runs_log}"\necho "samsungtv: gone (a test stub)" >&2\nexit 127\n')
         shim.chmod(0o755)
-        self.env.update(PATH=str(self.bin), XDG_RUNTIME_DIR=str(self.root / "run"), **uv_dirs())
+        self.env.update(PATH=str(self.bin), XDG_RUNTIME_DIR=str(self.root / "run"))
         # No test reaches the internet, even one that goes wrong: HTTPS goes to a proxy that
         # isn't there. The simulator is reached directly.
         self.env.update(https_proxy=DEAD_PROXY, HTTPS_PROXY=DEAD_PROXY, no_proxy=host, NO_PROXY=host)
@@ -304,7 +248,8 @@ class BeamHome(harness.Home):
         return self.keys_dir / f"{name}.samsung-token"
 
     def beam(self, *args, env=None, impl=None, timeout=90, input=None):
-        """beam <args>; impl "python" runs the bash beam alone (BEAM_NO_CORE=1)."""
+        """beam <args>; impl "python" keeps the command in the bash beam (BEAM_NO_CORE=1),
+        which still has beam-core do the TV's part (beam-core tv)."""
         env = {**self.env, **(env or {})}
         if (impl or harness.IMPL) == "python":
             env["BEAM_NO_CORE"] = "1"
@@ -321,20 +266,16 @@ class BeamHome(harness.Home):
 class BeamTestCase(unittest.TestCase):
     """The simulator as the Samsung TV called living, paired once per class (beam tv pair)."""
 
-    hands_back = False   # runs the Python samsungtv with BEAM_IMPL=go too: the hand-back tests
-
     @classmethod
     def setUpClass(cls):
-        if GO and not cls.hands_back and not SAMSUNG_DRIVER:
-            raise unittest.SkipTest("beam-core has no samsung driver yet: it hands Samsung TVs back to the bash "
-                                    "beam (Go core phase 3, #98; the HandedBack tests check that)")
-        python_samsungtv()
+        if not GO:   # the bash beam runs beam-core for a Samsung TV's commands: nothing to test without it
+            raise unittest.SkipTest("beam's Samsung commands are the Go beam's (beam-core): BEAM_IMPL=go")
         if not shutil.which("jq"):
             skip_or_fail("beam needs jq")
         cls.sim = sim()
         cls.sim.reset()
         cls.home = BeamHome(cls.sim.host)
-        p = cls.home.beam("tv", "pair", impl="python")
+        p = cls.home.beam("tv", "pair")
         if p.returncode:
             cls.home.cleanup()
             raise AssertionError(f"pairing: {p.returncode} {p.stdout!r} {p.stderr!r}")
@@ -349,6 +290,12 @@ class BeamTestCase(unittest.TestCase):
         shutil.rmtree(self.home.state, ignore_errors=True)
         shutil.rmtree(self.home.root / "run" / "beam-sleep", ignore_errors=True)
         self.home.runs_log.unlink(missing_ok=True)
+        self.addCleanup(self.no_samsungtv)
+
+    def no_samsungtv(self):
+        # The tripwire, after every test: a run in the background or behind || true, whose
+        # exit status no check saw, still fails it
+        self.assertEqual(self.home.samsungtv_runs(), [], "something ran samsungtv, which is gone")
 
     def beam(self, *args, **kw):
         return self.home.beam(*args, **kw)
@@ -364,49 +311,48 @@ class BeamTestCase(unittest.TestCase):
             self.assertRegex(p.stderr, err, what)
         else:
             self.assertEqual(p.stderr, err, what)
-        if GO and not self.hands_back:
-            if in_go(args):   # the Go beam did it: the Python samsungtv never ran
-                self.assertEqual(self.home.samsungtv_runs(), [], f"{what} ran the Python samsungtv")
-            else:   # not Go's yet: handed back to bash, which ran samsungtv
-                self.assertTrue(self.home.samsungtv_runs(), f"{what} wasn't handed back to samsungtv")
+
+    def run_checked(self, args, kw):
+        """beam <args>, which the Go beam did itself when in_go says it's Go's, and handed back
+        (or never saw) when it isn't."""
+        self.home.core_log.unlink(missing_ok=True)
+        p = self.beam(*args, **kw)
+        ran = harness.asked(self.home.core_log)
+        what = f"beam {' '.join(map(str, args))}: beam-core ran as {ran}"
+        if kw.get("impl") == "python":
+            self.assertFalse([r for r in ran if not r.startswith("tv")], what)
+        elif in_go(args):
+            self.assertEqual([r.split()[0] for r in ran], ["beam"], what)
+        return p
 
     def ok(self, *args, out=b"", err=b"", **kw):
         """beam <args> exits 0 and prints exactly out and err (either may be a pattern)."""
-        # check looks at what this run ran, and only this run: a test's earlier commands (beam
-        # tv pair, still the Python one) aren't this command's
-        self.home.runs_log.unlink(missing_ok=True)
-        p = self.beam(*args, **kw)
+        p = self.run_checked(args, kw)
         self.check(p, 0, out, err, args)
         return p
 
     def fails(self, *args, err, out=b"", code=1, **kw):
         """beam <args> exits code (1), prints out (nothing by default) and says exactly err."""
-        self.home.runs_log.unlink(missing_ok=True)   # this run's alone, as in ok
-        p = self.beam(*args, **kw)
+        p = self.run_checked(args, kw)
         self.check(p, code, out, err, args)
         return p
 
-    def same_both_ways(self, *args, env=None, input=None):
-        """What goes back to the bash beam: beam-core was asked, handed it back (the samsungtv
-        shim ran), and the Go beam's run and the bash beam's alone are the same, each on a
-        TV just reset."""
-        if not GO:
-            self.skipTest("compares the Go beam with the bash beam (BEAM_IMPL=go)")
+    def same_both_ways(self, *args, env=None, input=None, tv=None):
+        """beam <args> the Go beam's way and the bash beam's alone (BEAM_NO_CORE=1), each on a
+        TV just reset: the same exit code and output, and what the TV was sent. tv: the
+        command the bash beam has beam-core tv do (None: none). What beam-core ran in each."""
         what = f"beam {' '.join(map(str, args))}"
-        self.sim.reset()
-        self.home.runs_log.unlink(missing_ok=True)
-        self.home.core_log.unlink(missing_ok=True)
-        go = self.beam(*args, env=env, input=input)
-        go_runs = self.home.samsungtv_runs()
-        self.assertTrue(harness.asked(self.home.core_log), f"{what}: beam-core never ran")
-        self.assertTrue(go_runs, f"{what}: beam-core didn't hand it back to samsungtv (has it a samsung driver? "
-                                 "SAMSUNG_DRIVER)")
-        self.sim.reset()
-        self.home.runs_log.unlink(missing_ok=True)
-        py = self.beam(*args, env=env, input=input, impl="python")
-        self.assertTrue(self.home.samsungtv_runs(), f"{what}: the bash beam didn't run samsungtv")
-        self.assertEqual((go.returncode, go.stdout, go.stderr), (py.returncode, py.stdout, py.stderr), what)
-        # and samsungtv was asked the same (a "key up back" handed on as "key down back" would
-        # still exit 0 and print nothing)
-        self.assertEqual(go_runs, self.home.samsungtv_runs(), f"{what}: samsungtv's arguments")
-        return go
+        runs, seen, ran = [], [], []
+        for impl in ("go", "python"):
+            self.sim.reset()
+            self.home.core_log.unlink(missing_ok=True)
+            p = self.beam(*args, env=env, input=input, impl=impl)
+            runs.append((p.returncode, p.stdout, p.stderr))
+            st = self.sim.state()
+            seen.append({k: st[k] for k in ("keys", "launches", "volume", "muted", "power", "prompts", "app_list_asks")})
+            ran.append(harness.asked(self.home.core_log))
+        self.assertTrue(ran[0], f"{what}: beam-core never ran")
+        self.assertEqual(ran[1], [] if tv is None else [f"tv {tv}"], f"{what}: what the bash beam had beam-core do")
+        self.assertEqual(runs[0], runs[1], what)
+        self.assertEqual(seen[0], seen[1], f"{what}: what the TV saw")
+        return ran[0]

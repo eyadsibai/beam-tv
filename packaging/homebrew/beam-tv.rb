@@ -19,7 +19,7 @@ class BeamTv < Formula
   depends_on "yt-dlp"
 
   def install
-    tools = %w[beam samsungtv androidtv cast dlna]
+    tools = %w[beam androidtv cast dlna]
     # The same layout install.sh links: the tools find ../share/beam beside them (with
     # chromecast.py, a uv script: uv fetches pychromecast for Google Cast when first used)
     libexec.install ".local"
@@ -84,9 +84,9 @@ class BeamTv < Formula
     assert_match(/^Tools: .*\bbeam\b/, shell_output("#{libexec}/.local/bin/beam-core --help"))
     ENV["HOME"] = testpath
     system bin/"beam", "tvs"
-    assert_match "_beam", (bash_completion/"samsungtv").read
+    assert_match "_beam", (bash_completion/"androidtv").read
     assert_path_exists fish_completion/"beam.fish"
-    assert_path_exists libexec/".local/bin/samsungtv.lock"
+    assert_path_exists libexec/".local/bin/androidtv.lock"
     assert_path_exists libexec/".local/share/beam/mpris.py.lock"
   end
 end

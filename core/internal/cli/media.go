@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"syscall"
 
@@ -32,18 +33,23 @@ func (c *command) media(ctx context.Context, action string) int {
 }
 
 // pair is beam pair: pair with the TV again, even with a key it takes (the TV asks). A
-// driver with its own pairing (Pairer) pairs its way; beam pair <address> on one is the
-// bash beam's (it adds the TV at that address), for now.
+// driver with its own pairing (Pairer) pairs its way; with an address, it pairs the TV
+// there and adds it to the config (AddressPairer).
 func (c *command) pair(ctx context.Context, args []string) int {
 	if p, ok := c.drv.(device.Pairer); ok {
+		pair := p.Pair
 		if len(args) > 0 {
-			return c.declined()
+			a, ok := c.drv.(device.AddressPairer)
+			if !ok {
+				return c.declined()
+			}
+			pair = func(ctx context.Context, out io.Writer) (string, error) { return a.PairAt(ctx, args[0], out) }
 		}
 		// Ctrl-C or a SIGTERM ends the pairing, so its own clean-up runs (the file it
 		// pairs into, which may hold the new token): exit 130
 		ctx, stop := untilSignal(ctx, os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		line, err := p.Pair(ctx, c.stdout)
+		line, err := pair(ctx, c.stdout)
 		if err != nil {
 			if ctx.Err() != nil { // ended by the signal, not the TV
 				return 130

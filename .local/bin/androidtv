@@ -100,7 +100,7 @@ CLIENT_NAME = "Beam"
 # can't list what's installed.
 KNOWN_APPS = tvapps.known("androidtv")
 
-# The key names beam tv (LG) and samsungtv take (and the bar remote sends), as Android key codes
+# The key names beam tv takes on an LG or Samsung TV (and the bar remote sends), as Android key codes
 KEYS = {
     "UP": "DPAD_UP", "DOWN": "DPAD_DOWN", "LEFT": "DPAD_LEFT", "RIGHT": "DPAD_RIGHT",
     "ENTER": "DPAD_CENTER", "OK": "DPAD_CENTER", "SELECT": "DPAD_CENTER",
@@ -558,7 +558,7 @@ async def cmd_status(args):
         if not host_overridden():  # ANDROIDTV_HOST is for one run, not a new configured TV
             tvcommon.save_tv_conf("androidtv", host=tv.host)
         if not tv.r.is_on:
-            sys.exit(1)  # like LG and samsungtv: scripts waiting for the TV need it on
+            sys.exit(1)  # like LG and Samsung TVs: scripts waiting for the TV need it on
 
 
 async def cmd_on(args):

@@ -14,6 +14,7 @@ body:
       label: What works?
       options:
         - label: Pairing, power, volume, apps
+        - label: On a Samsung TV (new in Beam's Go core, and not yet tried on a real set) — `beam status`, `beam key up`, `beam app netflix` and `beam pair`
         - label: Wake-on-LAN (beam on)
         - label: YouTube playback
         - label: Casting local files (cast)

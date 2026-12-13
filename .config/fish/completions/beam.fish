@@ -71,8 +71,8 @@ function __beam_at -a cmd n
 end
 
 # The command for the TV `beam tv` talks to (by name, prefix or kind; the last -t counts,
-# as in beam): __beam_lg or __beam_cec (an LG or HDMI-CEC TV's commands, below), samsungtv,
-# androidtv, or beam_dlna / beam_chromecast for a TV set up for casting only
+# as in beam): __beam_lg, __beam_samsung or __beam_cec (an LG, Samsung or HDMI-CEC TV's
+# commands, below), androidtv, or beam_dlna / beam_chromecast for a TV set up for casting only
 function __beam_tv_tool
     set -l t (commandline -opc)[2..-1]
     set -l name
@@ -102,7 +102,7 @@ function __beam_tv_tool
         case lg ''
             echo __beam_lg
         case samsung
-            echo samsungtv
+            echo __beam_samsung
         case androidtv
             echo androidtv
         case dlna
@@ -189,6 +189,36 @@ complete -c __beam_lg -n '__fish_seen_subcommand_from devmode' -a 'renew status 
 complete -c __beam_lg -n '__fish_seen_subcommand_from shot' -F
 complete -c __beam_lg -n '__fish_seen_subcommand_from open youtube ytsearch' -l stdin -d 'Read it from stdin'
 complete -c __beam_lg -n '__fish_seen_subcommand_from ytsearch' -l on-tv -d 'Show the results on the TV'
+
+# A Samsung TV's, the same way
+complete -c __beam_samsung -f
+complete -c __beam_samsung -n __fish_use_subcommand -a find -d 'Look for TVs on the network'
+complete -c __beam_samsung -n __fish_use_subcommand -a pair -d 'Pair with a TV'
+complete -c __beam_samsung -n __fish_use_subcommand -a status -d 'Model, power state, volume'
+complete -c __beam_samsung -n __fish_use_subcommand -a on -d 'Turn the TV on (Wake-on-LAN)'
+complete -c __beam_samsung -n __fish_use_subcommand -a off -d 'Turn the TV off'
+complete -c __beam_samsung -n __fish_use_subcommand -a vol -d 'Show or set the volume'
+complete -c __beam_samsung -n __fish_use_subcommand -a mute -d 'Mute'
+complete -c __beam_samsung -n __fish_use_subcommand -a unmute -d 'Unmute'
+complete -c __beam_samsung -n __fish_use_subcommand -a play -d 'Play'
+complete -c __beam_samsung -n __fish_use_subcommand -a pause -d 'Pause'
+complete -c __beam_samsung -n __fish_use_subcommand -a stop -d 'Stop'
+complete -c __beam_samsung -n __fish_use_subcommand -a ff -d 'Fast forward'
+complete -c __beam_samsung -n __fish_use_subcommand -a rew -d 'Rewind'
+complete -c __beam_samsung -n __fish_use_subcommand -a input -d 'Source menu, or HDMI N'
+complete -c __beam_samsung -n __fish_use_subcommand -a apps -d 'List apps'
+complete -c __beam_samsung -n __fish_use_subcommand -a app -d 'Launch an app'
+complete -c __beam_samsung -n __fish_use_subcommand -a open -d 'Open a URL in the TV browser'
+complete -c __beam_samsung -n __fish_use_subcommand -a youtube -d 'Play a YouTube video'
+complete -c __beam_samsung -n __fish_use_subcommand -a key -d 'Press remote keys'
+complete -c __beam_samsung -n __fish_use_subcommand -a remote -d 'Interactive remote in this terminal'
+complete -c __beam_samsung -n __fish_use_subcommand -a cast -d 'Play videos on the TV'
+complete -c __beam_samsung -n __fish_use_subcommand -a host -d 'The TV\'s address'
+
+complete -c __beam_samsung -n '__fish_seen_subcommand_from key' -a 'UP DOWN LEFT RIGHT ENTER RETURN HOME EXIT MENU INFO SOURCE VOLUP VOLDOWN MUTE CHUP CHDOWN PLAY PAUSE STOP FF REWIND POWER RED GREEN YELLOW CYAN'
+complete -c __beam_samsung -n '__fish_seen_subcommand_from vol' -a 'up down'
+complete -c __beam_samsung -n '__fish_seen_subcommand_from cast' -F
+complete -c __beam_samsung -n '__fish_seen_subcommand_from open youtube' -l stdin -d 'Read it from stdin'
 
 # The same for a TV over HDMI-CEC
 complete -c __beam_cec -f

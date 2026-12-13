@@ -17,7 +17,8 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 )
 
-// LG's voice is lgtv's, word for word, but for hints and usage lines, which name beam tv: the contract suite holds the rest to it.
+// LG's voice is lgtv's, word for word, but for hints and usage lines, which name beam tv:
+// the contract suite holds the rest to it.
 func TestVoiceLG(t *testing.T) {
 	for _, kind := range []string{"", "lg"} {
 		v := voiceOf(kind)
@@ -46,16 +47,16 @@ func TestVoiceLG(t *testing.T) {
 	}
 }
 
-// Samsung's voice is samsungtv's: its own usage lines, and a failure is the driver's
+// Samsung's voice is samsungtv's, but for the command its usage lines name (beam tv), and a failure is the driver's
 // sentence alone.
 func TestVoiceSamsung(t *testing.T) {
 	v := voiceOf("samsung")
 	for cmd, want := range map[string]string{
-		"vol":     "usage: samsungtv vol [N|up|down]",
-		"key":     "usage: samsungtv key UP|DOWN|ENTER|RETURN|HOME|... (several allowed)",
-		"input":   "usage: samsungtv input [N]   (N = HDMI number)",
-		"open":    "usage: samsungtv open <url> | --stdin",
-		"youtube": "usage: samsungtv youtube <url|id> | --stdin",
+		"vol":     "usage: beam tv vol [N|up|down]",
+		"key":     "usage: beam tv key UP|DOWN|ENTER|RETURN|HOME|... (several allowed)",
+		"input":   "usage: beam tv input [N]   (N = HDMI number)",
+		"open":    "usage: beam tv open <url> | --stdin",
+		"youtube": "usage: beam tv youtube <url|id> | --stdin",
 	} {
 		if got := v.usage(cmd); got != want {
 			t.Errorf("usage(%s) = %q, want %q", cmd, got, want)
@@ -284,7 +285,7 @@ func TestAppBlankWithResolver(t *testing.T) {
 	var launched []device.App
 	c := &command{beam: &beam{stdout: io.Discard, stderr: &errOut}, kind: "samsung",
 		drv: fakeDriver{s: resolverTV{launched: &launched, err: errors.New("asked")}}}
-	if code := c.app(context.Background(), []string{" ", ""}); code != 1 || errOut.String() != "samsungtv: no app named; see: samsungtv apps\n" {
+	if code := c.app(context.Background(), []string{" ", ""}); code != 1 || errOut.String() != "samsungtv: no app named; see: beam tv apps\n" {
 		t.Errorf("blank app: exit %d, %q", code, errOut.String())
 	}
 }
@@ -571,7 +572,7 @@ func TestInputUnlisted(t *testing.T) {
 	}{
 		{nil, 0, "", "menu"},
 		{[]string{"3"}, 0, "", "input HDMI_3"},
-		{[]string{"hdmi2"}, 1, "samsungtv: usage: samsungtv input [N]   (N = HDMI number)\n", ""},
+		{[]string{"hdmi2"}, 1, "samsungtv: usage: beam tv input [N]   (N = HDMI number)\n", ""},
 	} {
 		did = nil
 		c2, out, errOut := samsungOn(samsungTV{did: &did})
@@ -747,6 +748,7 @@ func TestCantDoComesFirst(t *testing.T) {
 		{"type", func(c *command) int { return c.typeText(ctx, nil) }, "type"},
 		{"gridtype", func(c *command) int { return c.gridType(ctx, nil) }, "type on an app's letter grid"},
 		{"shot x.txt", func(c *command) int { return c.shot(ctx, []string{"x.txt"}) }, "take a screenshot"},
+		{"tv screen", func(c *command) int { return c.screen(ctx, nil) }, "turn its screen off or on"},
 		{"peek abc", func(c *command) int { return c.peek(ctx, []string{"abc"}) }, "take a screenshot"},
 	} {
 		cmd, out, errOut := samsungOn(cantTV{})
@@ -811,23 +813,81 @@ func TestPairInterrupted(t *testing.T) {
 	}
 }
 
-// A Samsung TV's beam tv <command> (but on and off) isn't Go's: it goes back to the bash
-// beam (samsungtv), whatever the command, until part 5. Only an HDMI-CEC TV's is Go's
-// (toolKinds).
-func TestSamsungToolCommandsDeclined(t *testing.T) {
-	sandbox(t, "BEAM_TV=box\nBEAM_TV_box=\"samsung 127.0.0.9\"\n")
-	script := filepath.Join(t.TempDir(), "beam")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, args := range [][]string{{"tv", "play"}, {"tv", "key", "up"}, {"tv", "vol", "5"}, {"tv", "app", "x"},
-		{"box", "tv", "pair"}, {"-t", "box", "tv", "screen"}} {
-		got := handedOver(t)
-		b := &beam{argv: args, env: []string{"BEAM_SCRIPT=x"}, script: script, stdout: &bytes.Buffer{},
-			stderr: &bytes.Buffer{}}
-		if code := b.run(context.Background(), args); code != 127 || len(*got) != 2 {
-			t.Errorf("%q: exit %d, handed over %q", args, code, *got)
+// beam tv <command> on a Samsung TV: samsungtv's commands, and beam's own that it can't do
+// (which say so). An LG TV's alone, and any other word, samsungtv didn't know; find is bash's.
+func TestSamsungToolCommands(t *testing.T) {
+	for _, c := range []struct {
+		words string
+		want  op
+		rest  string
+	}{
+		{"", opTVHelp, ""}, {"-h", opTVHelp, ""}, {"--help", opTVHelp, ""}, {"help", opTVHelp, ""},
+		{"status", opTVStatus, ""}, {"vol 5", opVol, "5"}, {"volume up", opVol, "up"}, {"mute", opMute, ""},
+		{"unmute", opUnmute, ""}, {"input 2", opInput, "2"}, {"hdmi 2", opInput, "2"}, {"apps --json", opTVApps, "--json"},
+		{"app x", opApp, "x"}, {"open u", opOpen, "u"}, {"youtube search x", opYoutube, "search x"}, {"yt v", opYoutube, "v"},
+		{"key up", opKey, "up"}, {"remote", opRemote, ""}, {"cast f", opTVCast, "f"}, {"notify hi", opNotify, "hi"},
+		{"screen off", opTVScreen, "off"}, {"play", opMedia, "play"}, {"rew", opMedia, "rew"}, {"pair", opPair, ""},
+		{"pair 127.0.0.9", opPair, "127.0.0.9"}, {"host", opTVHost, ""}, {"pipe", opPipe, ""}, {"shot", opShot, ""},
+		{"close x", opClose, "x"}, {"type x", opType, "x"}, {"gridtype x", opGridType, "x"}, {"peek", opPeek, ""},
+		{"find", opNone, ""},
+		{"foreground", opTVUnknown, "foreground"}, {"ytsearch x", opTVUnknown, "ytsearch x"},
+		{"devmode renew", opTVUnknown, "devmode renew"}, {"tv on", opTVUnknown, "tv on"}, {"sonos", opTVUnknown, "sonos"},
+	} {
+		o, rest := parseTool("samsung", strings.Fields(c.words))
+		if o != c.want || strings.Join(rest, " ") != c.rest {
+			t.Errorf("tv %s: op %d %q, want %d %q", c.words, o, rest, c.want, c.rest)
 		}
+		if o != opNone && !inGo("samsung", o) {
+			t.Errorf("tv %s: op %d isn't in goKinds", c.words, o)
+		}
+	}
+}
+
+// beam tv apps on a TV that may not list its apps: the ones Beam knows IDs for instead,
+// and as JSON which of the two it was.
+func TestSamsungTVApps(t *testing.T) {
+	var did []string
+	for _, c := range []struct {
+		s    device.Session
+		args []string
+		out  string
+	}{
+		{samsungTV{did: &did}, nil, "Netflix                      3201907018807\n"},
+		{samsungTV{did: &did}, []string{"--json"}, `{"listed": false, "apps": [{"id": "3201907018807", "name": "Netflix"}]}` + "\n"},
+		{listingTV{samsungTV{did: &did}}, []string{"--json"}, `{"listed": true, "apps": [{"id": "x", "name": "X"}]}` + "\n"},
+	} {
+		cmd, out, errOut := samsungOn(c.s)
+		if code := cmd.tvApps(context.Background(), c.args); code != 0 || out.String() != c.out || errOut.Len() != 0 {
+			t.Errorf("%q: exit %d, %q %q", c.args, code, out.String(), errOut.String())
+		}
+	}
+}
+
+// listingTV is a Samsung that lists its apps.
+type listingTV struct{ samsungTV }
+
+func (listingTV) Apps(ctx context.Context) ([]device.App, error) {
+	return []device.App{{ID: "x", Name: "X"}}, nil
+}
+
+// pairAtDriver pairs at an address too (device.AddressPairer).
+type pairAtDriver struct{ pairingDriver }
+
+func (d pairAtDriver) PairAt(ctx context.Context, addr string, out io.Writer) (string, error) {
+	return "paired " + addr, nil
+}
+
+// beam pair <address> pairs the TV there; a driver that can't hands it back.
+func TestPairWithAnAddress(t *testing.T) {
+	var out, errOut bytes.Buffer
+	d := pairingDriver{fakeDriver: fakeDriver{s: bareTV{}}}
+	c := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "samsung", drv: pairAtDriver{d}}
+	if code := c.pair(context.Background(), []string{"127.0.0.9"}); code != 0 || out.String() != "paired 127.0.0.9\n" {
+		t.Errorf("exit %d, %q %q", code, out.String(), errOut.String())
+	}
+	c = &command{beam: &beam{stdout: &out, stderr: &errOut, half: true, argv: []string{"pair", "x"}}, kind: "samsung", drv: d}
+	if code := c.pair(context.Background(), []string{"127.0.0.9"}); code != 2 || errOut.String() != "beam: beam-core tv can't do pair x\n" {
+		t.Errorf("not an AddressPairer: exit %d, %q", code, errOut.String())
 	}
 }
 
@@ -862,7 +922,7 @@ func TestToolCommandsWithoutATool(t *testing.T) {
 		got := handedOver(t)
 		var out bytes.Buffer
 		c := &command{beam: &beam{argv: []string{"tv"}, script: script, stdout: &out, stderr: &bytes.Buffer{}},
-			kind: "samsung", drv: fakeDriver{s: bareTV{}}}
+			kind: "lg", drv: fakeDriver{s: bareTV{}}}
 		if code := c.do(context.Background(), o, rest, nil); code != 127 || len(*got) != 2 || out.Len() != 0 {
 			t.Errorf("op %d: exit %d, handed over %q, said %q", o, code, *got, out.String())
 		}

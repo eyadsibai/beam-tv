@@ -1,7 +1,7 @@
-"""Shared helpers for Beam's tools (beam, samsungtv, androidtv, dlna, cast).
+"""Shared helpers for Beam's tools (beam, androidtv, dlna, cast).
 
 Kept dependency-free (stdlib only) so both plain Python scripts (`dlna`, `cast`)
-and `uv run --script` tools (`samsungtv`, `androidtv`) can import it directly.
+and `uv run --script` tools (`androidtv`) can import it directly.
 
 Run as a script, it is the settings helper the shell tools use:
   tvcommon.py env [--tv NAME] [--sonos NAME]   the chosen TV and speaker, as shell lines
@@ -709,7 +709,7 @@ def name_for(kind, host):
 
 
 def adopt_tv(kind, host):
-    """Make the TV at `host` the current one, adding it if new (for `samsungtv pair` and friends)."""
+    """Make the TV at `host` the current one, adding it if new (for `androidtv pair <ip>`)."""
     return add_tv(name_for(kind, host), kind, host)
 
 
@@ -1164,7 +1164,7 @@ def local_ip_for(host):
 def discovery_off():
     """BEAM_NO_DISCOVERY=1 (every test run sets it): Beam looks for no device it wasn't given
     the address of, and broadcasts nothing past loopback: no mDNS (LG's LGwebOSTV.local,
-    adb's), no SSDP or Cast search, no subnet sweep (beam discover, samsungtv find), and no
+    adb's), no SSDP or Cast search, no subnet sweep (beam discover), and no
     Wake-on-LAN broadcast to the network. Addresses given in the config or the environment
     still work. Any value but empty or 0 turns it on."""
     return os.environ.get("BEAM_NO_DISCOVERY", "") not in ("", "0")

@@ -19,10 +19,11 @@ BIN = ROOT / ".local" / "bin"
 BASH = ROOT / ".local" / "share" / "bash-completion" / "completions"
 FISH = ROOT / ".config" / "fish" / "completions"
 ZSH = ROOT / ".local" / "share" / "zsh" / "site-functions"
-TOOLS = ["beam", "samsungtv", "androidtv", "cast", "tv-screen", "dlna"]
+TOOLS = ["beam", "androidtv", "cast", "tv-screen", "dlna"]
 # An LG TV's commands are beam-core's (beam tv <command>): its help text, in Go
 TV_GO = ROOT / "core" / "internal" / "cli" / "tv.go"
 LG = "beam -t living_room tv"
+SAMSUNG = "beam -t office tv"
 # ...and a TV's over HDMI-CEC, with a help text of their own
 CEC_GO = ROOT / "core" / "internal" / "cli" / "voice.go"
 CEC = "beam -t desk tv"
@@ -51,11 +52,19 @@ ZSH_BIN = shutil.which("zsh")
 CAST_INTERNAL = {"watch", "videos", "thumbs"}
 
 
+def tv_subcommands(const):
+    """The commands beam tv's help (the constant in core/internal/cli/tv.go) lists."""
+    go, start = TV_GO.read_text(encoding="utf-8"), f"const {const} = `"
+    text = go[go.index(start) + len(start):]
+    return parse_help(text[:text.index("`")], "beam tv")
+
+
 def lg_subcommands():
-    """The commands beam tv's help (tvHelpText in core/internal/cli/tv.go) lists for an LG TV."""
-    go = TV_GO.read_text(encoding="utf-8")
-    text = go[go.index("const tvHelpText = `"):]
-    return parse_help(text[:text.index("`", len("const tvHelpText = `"))], "beam tv")
+    return tv_subcommands("tvHelpText")
+
+
+def samsung_subcommands():
+    return tv_subcommands("samsungHelp")
 
 
 def cec_subcommands():
@@ -116,25 +125,25 @@ class Completions(unittest.TestCase):
         cls.env.pop("BEAM_PYTHON", None)
         cls.env.pop("BEAM_SONOS", None)
         cls.subs = {t: help_subcommands(t, cls.env) for t in TOOLS}
-        cls.subs[LG] = lg_subcommands()
-        cls.subs[CEC] = cec_subcommands()
+        cls.subs[LG], cls.subs[SAMSUNG], cls.subs[CEC] = lg_subcommands(), samsung_subcommands(), cec_subcommands()
 
     @classmethod
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
     def test_help_is_parsed(self):
-        for tool in [*TOOLS, LG, CEC]:
+        for tool in [*TOOLS, LG, SAMSUNG, CEC]:
             self.assertGreaterEqual(len(self.subs[tool]), 5, tool)
         self.assertIn("speakers", self.subs["beam"])
         self.assertIn("rew", self.subs[LG])
+        self.assertIn("pair", self.subs[SAMSUNG])
         self.assertLessEqual({"find", "host", "on", "off", "prev"}, self.subs[CEC])
         self.assertLessEqual({"move", "clear", "prev", "jump"}, self.subs["cast"])
         self.assertLessEqual(CAST_INTERNAL, self.subs["cast"])
 
     def check_shell(self, complete):
         """The checks every shell passes. complete("beam -t ", env=None) -> the set of matches."""
-        for tool in [*TOOLS, LG, CEC]:
+        for tool in [*TOOLS, LG, SAMSUNG, CEC]:
             with self.subTest(tool=tool):
                 self.assertLessEqual(self.subs[tool], complete(f"{tool} "))
         self.assertEqual(complete("beam -t "), TVS)
@@ -171,7 +180,9 @@ class Completions(unittest.TestCase):
         self.assertLessEqual({"PLAYPAUSE", "GUIDE"}, complete("beam -t desk tv key "))
         self.assertEqual(complete(f"{CEC} find --"), {"--json"})
         self.assertEqual(complete("beam adapters --"), {"--json"})
-        self.assertEqual(complete("samsungtv find --"), set())   # samsungtv find has no --json
+        self.assertEqual(complete(f"{SAMSUNG} find --"), set())   # beam tv find has no --json on a Samsung TV
+        self.assertLessEqual({"SOURCE", "RETURN", "CHUP"}, complete(f"{SAMSUNG} key "))
+        self.assertEqual(complete(f"{SAMSUNG} vol "), {"up", "down"})
         self.assertEqual(complete("beam screen audio "), {"tv", "local", "toggle"})
         self.assertEqual(complete("cast play --"), {"--transcode", "--no-subs", "--folder", "--library", "--stdin", "--to", "--all"})
         # beam cast offers cast's queue commands and files, and completes a queue command as cast does
@@ -197,7 +208,7 @@ class Completions(unittest.TestCase):
         self.assertEqual(complete("beam -t box apps --r"), {"--refresh"})
         self.assertEqual(complete(f"{LG} vol "), {"up", "down"})
         # A link or a search may come on stdin instead
-        for line in (f"{LG} youtube --", "androidtv open --", "androidtv ytsearch --", "samsungtv youtube --",
+        for line in (f"{LG} youtube --", "androidtv open --", "androidtv ytsearch --", f"{SAMSUNG} youtube --",
                      "beam tv youtube --", "beam youtube --"):
             self.assertEqual(complete(line), {"--stdin"}, line)
         # ...and an LG TV's YouTube app shows a search's results itself

@@ -220,6 +220,26 @@ Beam used to install `lgtv`, a Python command for LG TVs. It's gone: every LG co
 
 The output is the same but for two things: `beam tv --help` is beam's own list, and the hints in messages name `beam tv` commands (`see: beam tv apps`, ``run `beam tv devmode fetch` ``). `beam doctor` points out a systemd user unit of yours that still runs `lgtv`.
 
+### Coming from `samsungtv`
+
+`samsungtv`, the Python command for Samsung TVs, is gone too: every Samsung command now runs in Beam's Go core, through `beam`. You don't have to pair again. Error messages still start with `samsungtv:`, and settings, the saved pairing and `SAMSUNGTV_HOST` stay as they were. In scripts, scenes and shortcuts:
+
+| `samsungtv` (removed) | `beam` |
+|---|---|
+| `samsungtv <command> ...` | `beam tv <command> ...`: every command, with the same arguments and output, but for those below |
+| `samsungtv status`, `on`, `off`, `vol`, `mute`, `unmute` | `beam status`, `beam on`, ... (with a speaker linked, `beam vol` and `beam mute` are the speaker's; `beam tv vol` is still the TV's) |
+| `samsungtv app`, `input`, `key`, `open`, `youtube`, `play`, `pause`, `stop`, `ff`, `rew`, `pair`, `remote` | `beam app`, `beam input`, ... (or `beam tv app`, ...) |
+| `samsungtv pair <ip>` | `beam setup <ip>` for a first Samsung TV. With one as the current TV, `beam pair <ip>` also works: it pairs the TV there, adds it and makes it the current one |
+| `samsungtv find` | `beam discover` (`beam tv find` runs it): every TV and speaker, in `beam discover`'s format |
+| `samsungtv apps` | `beam tv apps` (`beam apps --all` lists the TV's own list only; `beam apps` is your favourites) |
+| `samsungtv host` | `beam tv host` |
+| `samsungtv cast <file>` | `beam cast <file>` |
+| `SAMSUNGTV_HOST=<ip> samsungtv ...` | `SAMSUNGTV_HOST=<ip> beam tv ...`, with a Samsung as the current TV: `SAMSUNGTV_HOST` still points it at another address |
+
+`samsungtv` was always a Samsung TV's; `beam tv` is the current TV's, whatever its kind. With several TVs, name the Samsung: `beam -t <name> tv <command>`.
+
+Two things differ besides the help and the hints, which name `beam` commands: `find` is `beam discover`, and what a Samsung TV can't do (`notify`, `screen`, `close`, `type`, `gridtype`, `shot`, `peek`, `pipe`) says so as `beam: the <tv> (samsung) can't ...`, exit 2, where `samsungtv` exited 1. `beam doctor` points out a systemd user unit of yours that still runs `samsungtv`.
+
 ### Coming from `cectv`
 
 Beam used to install `cectv`, a Python command for a TV over HDMI-CEC. It's gone: its commands now run in Beam's Go core, through `beam`. Error messages still start with `cectv:`, and settings (`BEAM_TV_<name>="cec ..."`) and `CECTV_ADAPTER` stay as they were. In scripts, scenes and shortcuts:
@@ -485,7 +505,7 @@ Every part of Beam writes one log, `~/.local/state/beam/beam.log` (under `$XDG_S
 2026-12-11T15:51:00.871+0300 web INFO [6001] POST /api/key 200 in 0.31s from 192.168.1.50
 ```
 
-The time, the part of Beam (`beam`, `beam-core`, `samsungtv`, `androidtv`, `cast`, `dlna`, `web`, `web-page`, `mcp`, `mpris`, `sonos`, `speaker`, `sleep`, `library`, `plugin`, `mac`, ...), the level, the process and what happened. Each `beam` command gets a line as it ends, whoever ran it (you, the bar, a remote, `beam web`, an AI app through `beam mcp`): its command words, exit code and time, and its last error when it failed. Commands the bar asks every few seconds (`beam status`, `beam tv status`) get one only when they fail. The tools add their errors, crashes with their tracebacks, and events such as a cast starting or stopping; `beam web` adds a line per request (its path without the query) and errors in the page.
+The time, the part of Beam (`beam`, `beam-core`, `lgtv` and `samsungtv` (what an LG or Samsung TV's commands log as), `androidtv`, `cast`, `dlna`, `web`, `web-page`, `mcp`, `mpris`, `sonos`, `speaker`, `sleep`, `library`, `plugin`, `mac`, ...), the level, the process and what happened. Each `beam` command gets a line as it ends, whoever ran it (you, the bar, a remote, `beam web`, an AI app through `beam mcp`): its command words, exit code and time, and its last error when it failed. Commands the bar asks every few seconds (`beam status`, `beam tv status`) get one only when they fail. The tools add their errors, crashes with their tracebacks, and events such as a cast starting or stopping; `beam web` adds a line per request (its path without the query) and errors in the page.
 
 ```bash
 beam logs                       # the last 50 lines

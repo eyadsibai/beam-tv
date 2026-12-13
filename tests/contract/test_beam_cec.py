@@ -785,9 +785,9 @@ class Pipe(BeamTestCase):
 
 class SpeakerLinked(BeamTestCase):
     """With a speaker linked to the TV, the pipe (the bar's volume keys go to the speaker)
-    stays with the bash beam, as for every kind; so do status, the remote and beam tv vol and
-    mute. It has beam-core do the TV's half (beam-core tv). beam vol and mute are the
-    speaker's, in Go (test_beam_speakers), as keys are."""
+    stays with the bash beam, as for every kind; so do status and the remote. It has beam-core
+    do the TV's half (beam-core tv). beam tv <command> is the TV's own, in Go whatever speaker
+    is linked; beam vol and mute are the speaker's, in Go (test_beam_speakers), as keys are."""
 
     def setUp(self):
         super().setUp()
@@ -799,9 +799,10 @@ class SpeakerLinked(BeamTestCase):
             f.write('BEAM_SPEAKER_den="heos 127.0.0.9"\n')   # nothing answers there: status says volume ?
 
     def half(self, args, run):
-        """What beam-core was run with: the Go beam, which handed it back, then the TV's half."""
+        """What beam-core was run with: the Go beam, which did beam tv <command> and handed the
+        rest back, then the TV's half."""
         first = [f"beam {' '.join(args)}"] if GO else []
-        self.assertEqual(self.home.core_runs(), [*first, f"tv {run}"])
+        self.assertEqual(self.home.core_runs(), first if GO and args[0] == "tv" else [*first, f"tv {run}"])
 
     def test_the_pipe(self):
         for args in (("pipe",), ("tv", "pipe")):
@@ -899,7 +900,8 @@ class BashsOwn(BeamTestCase):
         away = core.with_name("away")
         core.rename(away)
         self.addCleanup(away.rename, core)
-        what = {("on",): b"an HDMI-CEC TV's commands are", ("tv", "key", "up"): b"an HDMI-CEC TV's commands are",
+        tv = b"an LG, Samsung or HDMI-CEC TV's commands are"
+        what = {("on",): tv, ("tv", "key", "up"): tv, ("wait-tv", "5"): tv,
                 ("adapters",): b"beam adapters is"}
         for args, whose in what.items():
             with self.subTest(args=args):

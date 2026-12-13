@@ -35,7 +35,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UNIT_LINUX = {
     "contract.test_beam_androidtv": 269, "contract.test_beam_cec": 96, "contract.test_beam_chromecast": 89,
     "contract.test_beam_lg": 88, "contract.test_beam_lg_apps": 89, "contract.test_beam_lg_pipe": 22,
-    "contract.test_beam_lg_screen": 73, "contract.test_beam_lg_youtube": 83, "contract.test_beam_samsung": 160,
+    "contract.test_beam_lg_screen": 73, "contract.test_beam_lg_youtube": 83,
     "contract.test_beam_speakers": 93, "contract.test_cast_pipe": 31, "contract.test_config": 12,
     "contract.test_dlna": 43, "contract.test_lg": 108, "contract.test_lg_local": 11, "contract.test_lg_screen": 23,
     "test_androidtv_adb": 17, "test_apps": 2, "test_beam": 45, "test_broadcast": 68, "test_cast_service": 10,

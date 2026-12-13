@@ -210,6 +210,61 @@ func saveTV(name string, tv *Dict) error {
 	return saveSetting(TVPrefix+name, FormatTV(tv))
 }
 
+// newTV is a kind TV at host as tvcommon.add_tv saves it over old, the TV there already
+// (nil: none), whose MAC, speaker and the rest it keeps.
+func newTV(old *Dict, kind, host string) *Dict {
+	nt := NewDict()
+	nt.Set("kind", kind)
+	nt.Set("host", host)
+	if old == nil {
+		return nt
+	}
+	for _, k := range old.Keys() {
+		if k != "name" && k != "kind" && k != "host" {
+			nt.Set(k, old.Value(k))
+		}
+	}
+	return nt
+}
+
+// NameFor is the name of the TV at host, or a new, unused one for a kind TV, as
+// tvcommon.name_for.
+func NameFor(kind, host string) (string, error) {
+	s, err := Settings()
+	if err != nil {
+		return "", err
+	}
+	names, all := TVs(s)
+	for _, n := range names {
+		if all[n].Value("host") == host {
+			return n, nil
+		}
+	}
+	name := kind
+	for n := 2; all[name] != nil; n++ {
+		name = fmt.Sprintf("%s%d", kind, n)
+	}
+	return name, nil
+}
+
+// AdoptTV makes the TV at host the current one, adding it if it's new, as
+// tvcommon.adopt_tv: its name.
+func AdoptTV(kind, host string) (string, error) {
+	name, err := NameFor(kind, host)
+	if err != nil {
+		return "", err
+	}
+	s, err := Settings()
+	if err != nil {
+		return "", err
+	}
+	_, all := TVs(s)
+	if err := saveTV(name, newTV(all[name], kind, host)); err != nil { // all[name]: at host, by NameFor
+		return "", err
+	}
+	return name, saveSetting("BEAM_TV", name)
+}
+
 // SaveTVConf remembers what a tool learned about the current TV (a new address, its
 // MAC), as tvcommon.save_tv_conf. With no TV set up yet this one becomes the first; a TV
 // of another kind is left alone.
@@ -230,27 +285,8 @@ func SaveTVConf(kind, host, mac string) error {
 		if host == "" {
 			return nil
 		}
-		name := kind
-		_, all := TVs(s)
-		old := all[name]
-		nt := NewDict()
-		nt.Set("kind", kind)
-		nt.Set("host", host)
-		if old != nil {
-			if old.Value("host") == host {
-				for _, k := range old.Keys() {
-					if k != "name" && k != "kind" && k != "host" {
-						nt.Set(k, old.Value(k))
-					}
-				}
-			} else {
-				for _, k := range []string{"sonos", "speaker"} {
-					if old.Value(k) != "" {
-						nt.Set(k, old.Value(k))
-					}
-				}
-			}
-		}
+		name := kind // free: there's no TV at all
+		nt := newTV(nil, kind, host)
 		if mac != "" {
 			nt.Set("mac", mac)
 		}
