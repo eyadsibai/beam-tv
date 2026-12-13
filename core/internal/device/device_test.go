@@ -80,3 +80,48 @@ func TestRegistry(t *testing.T) {
 	}()
 	Register("test-fake", func(c Config) Driver { return fake{c} })
 }
+
+type fakeSpeaker struct {
+	Speaker
+	c SpeakerConfig
+}
+
+func (f fakeSpeaker) Info() Info { return Info{Kind: f.c.Kind, Name: f.c.Name, Host: f.c.Host} }
+
+func TestSpeakerRegistry(t *testing.T) {
+	RegisterSpeaker("test-spk", func(c SpeakerConfig) (Speaker, error) {
+		if c.Field("port") == "bad" {
+			return nil, errors.New("bad port")
+		}
+		return fakeSpeaker{c: c}, nil
+	})
+	if !HasSpeaker("test-spk") || HasSpeaker("test-none") || Has("test-spk") {
+		t.Error("HasSpeaker")
+	}
+	found := false
+	for _, k := range SpeakerKinds() {
+		found = found || k == "test-spk"
+	}
+	if !found {
+		t.Errorf("SpeakerKinds: %q", SpeakerKinds())
+	}
+	s, err := OpenSpeaker(SpeakerConfig{Name: "den", Kind: "test-spk", Host: "192.0.2.8"})
+	if err != nil || s.Info() != (Info{"test-spk", "den", "192.0.2.8"}) {
+		t.Errorf("OpenSpeaker: %v %v", s, err)
+	}
+	if _, err := OpenSpeaker(SpeakerConfig{Kind: "test-spk", Fields: map[string]string{"port": "bad"}}); err == nil {
+		t.Error("the driver's error is lost")
+	}
+	if _, err := OpenSpeaker(SpeakerConfig{Kind: "test-none"}); !errors.Is(err, ErrCantDo) {
+		t.Errorf("a kind with no driver: %v", err)
+	}
+	if KindOf(Errorf(ErrBadReply, "x")) != ErrBadReply {
+		t.Error("KindOf(ErrBadReply)")
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("a second driver for a kind is taken")
+		}
+	}()
+	RegisterSpeaker("test-spk", func(SpeakerConfig) (Speaker, error) { return nil, nil })
+}

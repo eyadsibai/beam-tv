@@ -294,7 +294,7 @@ func (d *Driver) sameDevice(h string, r *remotev2.Remote) error {
 	// (beam tv pair would go to the current TV's tool, whatever its kind)
 	again := "beam pair " + h
 	if d.info.Name != "" {
-		again = "beam " + d.info.Name + " pair"
+		again = "beam -t " + d.info.Name + " pair" // (-t: the name may be a command's, or a scene's)
 	}
 	return device.Errorf(device.ErrNotPaired, fmt.Sprintf("a different device answers at %s; pair it again with: %s", h, again))
 }

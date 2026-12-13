@@ -1,4 +1,4 @@
-#compdef beam lgtv samsungtv androidtv cectv cast tv-screen dlna
+#compdef beam samsungtv androidtv cectv cast tv-screen dlna
 # zsh completion for Beam: https://github.com/eyadsibai/beam-tv
 #
 # Put this folder on fpath before compinit, e.g. in ~/.zshrc:
@@ -27,7 +27,7 @@ _beam_libraries() {
 }
 
 # The command for the TV `beam tv` talks to (by name, prefix or kind; or the current one),
-# given the -t and -s values: lgtv, samsungtv, androidtv, cectv, or beam_dlna / beam_chromecast
+# given the -t and -s values: lgtv (an LG TV: beam tv), samsungtv, androidtv, cectv, or beam_dlna / beam_chromecast
 # for a TV set up for casting only
 _beam_tv_tool() {
   local kind=${${(M)${(f)"$(_beam_settings env --tv "$1" --sonos "$2")"}:#BEAM_TV_KIND=*}#BEAM_TV_KIND=}

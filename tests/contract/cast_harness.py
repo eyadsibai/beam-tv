@@ -29,7 +29,6 @@ screen id).
 """
 import atexit
 import json
-import os
 import pathlib
 import random
 import shutil
@@ -55,7 +54,7 @@ GO = harness.IMPL == "go"
 # Whether beam-core has a chromecast driver (part 3 of #101 sets it), and the pipe helper
 # `beam-core chromecast-pipe` (part 4). Explicit switches, not probes, so a driver that starts
 # handing commands back fails the tests instead of quietly skipping them.
-CAST_DRIVER = False
+CAST_DRIVER = True
 CAST_PIPE = False
 PORTS = (8009, 8443, 8008)   # CASTV2 (TLS), eureka_info over HTTPS, and HTTP (eureka, /_sim/)
 NAME, MODEL = "Kitchen TV", "Chromecast Ultra"
@@ -219,7 +218,6 @@ class CastHome(harness.Home):
         shutil.copy2(ROOT / ".local" / "bin" / "beam", self.beam_path)
         if GO:
             (install / "bin" / "beam-core").symlink_to(harness.core())
-            os.utime(self.beam_path, (0, 0))   # beam doesn't run a beam-core older than itself
         for tool in ("python3", *TOOLS):
             found = sys.executable if tool == "python3" else shutil.which(tool)
             if found and not (self.bin / tool).exists():

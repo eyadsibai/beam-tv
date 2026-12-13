@@ -95,7 +95,7 @@ func TestYoutubePlays(t *testing.T) {
 	for _, args := range [][]string{nil, {"a", "b"}, {"--stdin", "a"}} {
 		did = nil
 		code, _, errOut := runYT(t, ytDriver{did: &did}, func(c *command) int { return c.youtube(context.Background(), args) })
-		if code != 1 || errOut != "lgtv: usage: lgtv youtube <url|id> | --stdin\n" || did != nil {
+		if code != 1 || errOut != "lgtv: usage: beam tv youtube <url|id> | --stdin\n" || did != nil {
 			t.Errorf("%q: %d %q %q", args, code, errOut, did)
 		}
 	}

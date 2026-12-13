@@ -1,11 +1,7 @@
 """beam pipe and beam remote on an LG TV: the bar's live connection, and the remote in a
 terminal. Like test_beam_lg.py (whose scratch install and simulator these share), each test
-runs the real `beam` against the LG simulator, both ways:
-
-  BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which runs the Python
-                                  lgtv's pipe and remote
-  BEAM_IMPL=go                    the bash beam with beam-core beside it, which does them
-                                  in Go; the tests check the Python lgtv didn't run
+runs the real `beam` against the LG simulator, with BEAM_IMPL=go: the bash beam with beam-core beside
+it, which does them in Go. The tests check that nothing ran an lgtv.
 
 Every run has a scratch HOME, config and state (lg_harness.Home), and no BEAM_TV or
 LGTV_HOST from outside: nothing here can read the real config or reach a real TV.
@@ -200,13 +196,12 @@ class CtrlC(PipeCase):
 
 
 class PipeHandedBack(PipeCase):
-    """With a speaker linked, pipe stays with the bash beam for now (it runs the Python lgtv)."""
+    """With a speaker linked, beam pipe stays with the bash beam, which runs beam-core tv pipe;
+    beam tv pipe (the bar's) is the Go beam's. Neither runs the Python lgtv."""
 
     hands_back = True
 
     def test_a_linked_speaker(self):
-        if not GO:
-            self.skipTest("checks what the Go beam hands back (BEAM_IMPL=go)")
         self.home.tvs(("living", f"lg {self.sim.host} speaker=den"))
         with self.home.config.open("a") as f:
             f.write('BEAM_SPEAKER_den="heos 127.0.0.9"\n')
@@ -214,12 +209,9 @@ class PipeHandedBack(PipeCase):
         self.expect(lines, *OPENED)
         p.stdin.close()
         self.assertEqual((p.wait(30), p.stderr.read()), (0, b""))
-        self.assertEqual(self.home.lgtv_runs(), ["pipe"])
+        self.assertEqual(self.home.lgtv_runs(), [])
 
-    def test_beam_tv_pipe_is_still_lgtvs(self):
-        # The bar runs `beam tv pipe`; it moves to beam pipe with the bar itself
-        if not GO:
-            self.skipTest("checks what the Go beam hands back (BEAM_IMPL=go)")
+    def test_beam_tv_pipe(self):
         env = dict(self.home.env)
         p = subprocess.Popen([str(self.home.beam_path), "tv", "pipe"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, env=env, cwd=self.home.root)
@@ -228,7 +220,7 @@ class PipeHandedBack(PipeCase):
         self.expect(lines, *OPENED)
         p.stdin.close()
         self.assertEqual(p.wait(30), 0)
-        self.assertEqual(self.home.lgtv_runs(), ["pipe"])
+        self.assertEqual(self.home.lgtv_runs(), [])
 
 
 def settings(fd):
@@ -348,10 +340,10 @@ class Remote(BeamTestCase):
         self.assertEqual(term.p.wait(15), 0)
 
     def test_the_same_both_ways(self):
-        # What the remote shows, byte for byte, as the Python lgtv's
+        # What the remote shows, byte for byte, with the command kept in the bash beam
+        # (BEAM_NO_CORE=1, which has beam-core tv do the remote)
         if not GO:
             self.skipTest("compares the Go beam with the bash beam (BEAM_IMPL=go)")
-        lg.python_lgtv()
         outs = []
         for impl in ("go", "python"):
             self.sim.reset()
@@ -362,12 +354,12 @@ class Remote(BeamTestCase):
         self.assertIn(b"remote: arrows move", outs[0])
         self.assertEqual(outs[0], outs[1])
 
-    # What the Python lgtv didn't do: there, keys were one a read, and a TV gone while the
-    # remote was idle went unnoticed until the next key (then a traceback)
+    # What the Python lgtv's remote didn't do (keys were one a read, and a TV gone while the
+    # remote was idle went unnoticed until the next key)
 
     def go_only(self):
         if not GO:
-            self.skipTest("the Python lgtv's remote doesn't (BEAM_IMPL=go)")
+            self.skipTest("beam-core's remote (BEAM_IMPL=go)")
 
     def test_keys_several_to_a_read_or_cut_between_reads(self):
         self.go_only()

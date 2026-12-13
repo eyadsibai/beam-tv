@@ -84,7 +84,7 @@ func NoVideoReason(s string) string {
 // NoVideo is tvcommon.youtube_no_video: why a link gives no video, never quoting it.
 func NoVideo(s string) string { return NoVideoText[NoVideoReason(s)] }
 
-var startRe = regexp.MustCompile(`^(?:([0-9]+)h)?(?:([0-9]+)m)?(?:([0-9]+)s?)?$`)
+var ytStartRe = regexp.MustCompile(`^(?:([0-9]+)h)?(?:([0-9]+)m)?(?:([0-9]+)s?)?$`)
 
 // Start is tvcommon.youtube_start: where a link says to start, in seconds, or 0.
 func Start(s string) int {
@@ -102,7 +102,7 @@ func Start(s string) int {
 		t = q.Get("start")
 	}
 	t = strings.ToLower(strings.TrimSpace(t))
-	m := startRe.FindStringSubmatch(t)
+	m := ytStartRe.FindStringSubmatch(t)
 	if t == "" || m == nil {
 		return 0
 	}
@@ -113,15 +113,15 @@ func Start(s string) int {
 			continue
 		}
 		v, err := strconv.Atoi(m[i+1])
-		if err != nil || v > startMax {
+		if err != nil || v > ytStartMax {
 			return 0
 		}
 		total += v * unit
 	}
-	if total > startMax {
+	if total > ytStartMax {
 		return 0
 	}
 	return total
 }
 
-const startMax = 24 * 3600 // tvcommon.YT_START_MAX
+const ytStartMax = 24 * 3600 // tvcommon.YT_START_MAX

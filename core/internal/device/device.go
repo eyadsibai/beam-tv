@@ -189,6 +189,23 @@ type PowerPoller interface {
 	PollEvery() time.Duration
 }
 
+// Idler is a Session that holds what only one command may use at a time (HDMI-CEC's
+// adapter) while it's open: beam's pipe lets it go (Release) once it has been unused for
+// IdleAfter, so other commands (the bar's status) get it between bursts of keys. The
+// session's next call takes it again.
+type Idler interface {
+	IdleAfter() time.Duration
+	Release()
+}
+
+// ToolCommander is a Driver whose TV's tool had commands of its own that beam has no word
+// for (cectv find, cectv host): beam tv <verb> runs them as the tool did, without a
+// session, with their arguments as given, what they print to out. Its errors are said in
+// the kind's voice.
+type ToolCommander interface {
+	ToolCommand(ctx context.Context, verb string, args []string, out io.Writer) error
+}
+
 // Remoter is a Session that runs beam remote, the remote in a terminal: keys from term
 // (in raw mode while it runs), what it shows to out. It ends on the user's quit (nil),
 // when ctx is done, or when the TV goes away (an error), and leaves the terminal as it
@@ -386,4 +403,15 @@ type Playing struct {
 type Seeker interface {
 	Playing(ctx context.Context) (Playing, error)
 	Seek(ctx context.Context, to time.Duration) error
+}
+
+// Locator is a Driver that says where its TV is, as a connection finds it (beam tv host).
+type Locator interface {
+	Host(ctx context.Context) (string, error)
+}
+
+// Blanker is a Session that turns the TV's panel off while the sound plays on, and back
+// on (beam tv screen off|on).
+type Blanker interface {
+	Screen(ctx context.Context, on bool) error
 }

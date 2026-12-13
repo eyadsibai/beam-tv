@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -109,18 +110,29 @@ func TestParse(t *testing.T) {
 		{[]string{"unmute"}, opUnmute, []string{}},
 		{[]string{"pipe"}, opPipe, []string{}},
 		{[]string{"remote"}, opRemote, []string{}},
-		{[]string{"tv", "pipe"}, opNone, nil}, // the bar's: lgtv pipe, until it moves to beam pipe
-		{[]string{"tv", "remote"}, opNone, nil},
-		{[]string{"tv"}, opNone, nil},
-		{[]string{"tv", "vol"}, opNone, nil},
+		{[]string{"tv", "pipe"}, opPipe, []string{}}, // the bar's: the TV's own, whatever speaker is linked
+		{[]string{"tv", "remote"}, opRemote, []string{}},
+		{[]string{"tv"}, opTVHelp, nil},
+		{[]string{"tv", "--help"}, opTVHelp, nil},
+		{[]string{"tv", "vol"}, opVol, []string{}},
+		{[]string{"tv", "volume", "5"}, opVol, []string{"5"}},
+		{[]string{"tv", "status"}, opTVStatus, []string{}},
+		{[]string{"tv", "status", "--json"}, opTVStatus, []string{"--json"}},
+		{[]string{"tv", "screen", "off"}, opTVScreen, []string{"off"}},
+		{[]string{"tv", "host"}, opTVHost, []string{}},
+		{[]string{"tv", "foreground"}, opTVForeground, []string{}},
+		{[]string{"tv", "apps", "--json"}, opTVApps, []string{"--json"}},
+		{[]string{"tv", "hdmi", "2"}, opInput, []string{"2"}},
+		{[]string{"tv", "cast", "x.mp4"}, opTVCast, []string{"x.mp4"}},
+		{[]string{"tv", "frob"}, opTVUnknown, []string{"frob"}},
 		{[]string{"app"}, opApp, []string{}},
 		{[]string{"app", "netflix", "--params", "{}"}, opApp, []string{"netflix", "--params", "{}"}},
 		{[]string{"close", "--home", "plex"}, opClose, []string{"--home", "plex"}},
 		{[]string{"input", "2"}, opInput, []string{"2"}},
 		{[]string{"key", "up", "down"}, opKey, []string{"up", "down"}},
 		{[]string{"notify", "hi"}, opNotify, []string{"hi"}},
-		{[]string{"tv", "app", "netflix"}, opNone, nil}, // beam tv <command> stays the TV's tool for now
-		{[]string{"tv", "input"}, opNone, nil},
+		{[]string{"tv", "app", "netflix"}, opApp, []string{"netflix"}},
+		{[]string{"tv", "input"}, opInput, []string{}},
 		{[]string{"apps"}, opNone, nil}, // the favourites (tvapps.py), not the TV's list
 		{[]string{"apps", "--json"}, opNone, nil},
 		{[]string{"apps", "--refresh"}, opNone, nil},
@@ -138,19 +150,29 @@ func TestParse(t *testing.T) {
 		{[]string{"rew"}, opMedia, []string{"rew"}},
 		{[]string{"pair"}, opPair, []string{}},
 		{[]string{"devmode", "renew", "--quiet"}, opDevmode, []string{"renew", "--quiet"}},
-		{[]string{"tv", "play"}, opNone, nil},
-		{[]string{"tv", "shot"}, opNone, nil},
-		{[]string{"tv", "devmode"}, opNone, nil},
+		{[]string{"tv", "play"}, opMedia, []string{"play"}},
+		{[]string{"tv", "shot"}, opShot, []string{}},
+		{[]string{"tv", "devmode"}, opTVDevmode, []string{}},
 		{[]string{"youtube", "x"}, opYoutube, []string{"x"}},
 		{[]string{"youtube", "--stdin"}, opYoutube, []string{"--stdin"}},
 		{[]string{"youtube", "search", "--on-tv", "rain"}, opYoutubeSearch, []string{"--on-tv", "rain"}},
 		{[]string{"youtube", "search"}, opYoutubeSearch, []string{}},
-		{[]string{"tv", "youtube", "x"}, opNone, nil},
-		{[]string{"tv", "ytsearch", "x"}, opNone, nil},
+		{[]string{"tv", "youtube", "x"}, opYoutube, []string{"x"}},
+		{[]string{"tv", "yt", "x"}, opYoutube, []string{"x"}},
+		{[]string{"tv", "ytsearch", "x"}, opTVYtsearch, []string{"x"}},
 		{[]string{"ytsearch", "x"}, opNone, nil},
 		{[]string{"next"}, opNone, nil},
+		{[]string{"sonos"}, opSonos, []string{}},
+		{[]string{"sonos", "mute", "on"}, opSonos, []string{"mute", "on"}},
+		{[]string{"tv", "sonos"}, opTVUnknown, []string{"sonos"}},
 	} {
 		o, rest := parse(c.words)
+		if tvForm(c.words) && !tvOnOff(c.words) { // an LG TV's beam tv <command>: lgtv's
+			if o != opNone {
+				t.Errorf("parse(%q) = %v, want none: the TV's tool's", c.words, o)
+			}
+			o, rest = parseTool("lg", c.words[1:])
+		}
 		if o != c.op || o != opNone && !slices.Equal(rest, c.rest) {
 			t.Errorf("parse(%q) = %v %q, want %v %q", c.words, o, rest, c.op, c.rest)
 		}
@@ -201,7 +223,8 @@ func TestBashCommandsAreTheBashBeams(t *testing.T) {
 
 func TestDeclinedHandsTheRunBack(t *testing.T) {
 	home := sandbox(t, "BEAM_TV_box=\"dlna 127.0.0.9\"\nBEAM_TV_living=\"lg 127.0.0.8\"\n"+
-		"BEAM_TV_den=\"lg 127.0.0.7 speaker=bar\"\nBEAM_SPEAKER_bar=\"heos 127.0.0.6\"\n")
+		"BEAM_TV_den=\"lg 127.0.0.7 speaker=bar\"\nBEAM_SPEAKER_bar=\"heos 127.0.0.6\"\n"+
+		"BEAM_TV_sam=\"samsung 127.0.0.5\"\n")
 	// a scene from before youtube was a command: beam youtube alone still runs it, in bash
 	if err := os.WriteFile(filepath.Join(home, "config", "beam", "scenes", "youtube"), []byte("vol 20\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -246,6 +269,15 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		{[]string{"-t", "box", "youtube", "search", "x"}, nil},
 		{[]string{"youtube"}, map[string]string{"BEAM_TV": "living"}}, // the scene called youtube
 		{[]string{"tv", "youtube", "x"}, nil},
+		{[]string{"-t", "living"}, nil}, // options alone: no command words at all
+		{[]string{"--tv=living", "-s", "den"}, nil},
+		// beam tv <command> on a Samsung TV is samsungtv's (bash) but for on and off, even
+		// where Go has the command's beam form
+		{[]string{"-t", "sam", "tv", "vol", "7"}, nil},
+		{[]string{"sam", "tv", "key", "UP"}, nil},
+		{[]string{"-t", "sam", "tv", "mute"}, nil},
+		{[]string{"-t", "sam", "tv", "input", "2"}, nil},
+		{[]string{"-t", "sam", "tv", "app", "netflix"}, nil},
 	} {
 		got := handedOver(t)
 		for k, v := range c.env {
@@ -267,6 +299,128 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		}
 		for k := range c.env {
 			t.Setenv(k, "")
+		}
+	}
+}
+
+// beam tv <command> goes by the TV's kind: for a kind in toolKinds, its tool's command, run
+// as that tool ran it (parseTool: lgtv's for LG, with any speaker linked; cectv's for
+// HDMI-CEC, whose speaker's side stays in bash as with beam vol); for the others (Samsung),
+// its tool's still, in bash. beam tv on and off are beam's own, for every kind.
+func TestTVCommandRouting(t *testing.T) {
+	sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.8\"\n"+
+		"BEAM_TV_den=\"lg 127.0.0.7 speaker=bar\"\nBEAM_SPEAKER_bar=\"heos 127.0.0.6\"\n"+
+		"BEAM_TV_box=\"cec\"\nBEAM_TV_hall=\"cec speaker=bar\"\nBEAM_TV_sam=\"samsung 127.0.0.5\"\n"+
+		"BEAM_TV_kit=\"chromecast 127.0.0.4\"\nBEAM_TV_nook=\"nest 127.0.0.3 speaker=bar\"\n"+
+		"BEAM_TV_sal=\"samsung 127.0.0.2 speaker=bar\"\n")
+	t.Setenv("PATH", t.TempDir()) // no cec-client: a command Go takes fails in Go, at once
+	script := filepath.Join(t.TempDir(), "beam")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cec := runtime.GOOS == "linux" // HDMI-CEC is in Go on Linux only
+	for _, c := range []struct {
+		args   []string
+		inBash bool
+		cec    bool
+	}{
+		// LG: lgtv's commands, in Go, with a speaker linked too (the TV's own volume)
+		{[]string{"tv", "--help"}, false, false},
+		{[]string{"-t", "living", "tv", "host"}, false, false},
+		{[]string{"-t", "living", "tv", "frob"}, false, false},
+		{[]string{"-t", "den", "tv", "--help"}, false, false},
+		{[]string{"-t", "den", "tv", "vol", "7"}, false, false},
+		{[]string{"den", "tv", "mute"}, false, false},
+		{[]string{"-t", "den", "vol", "7"}, true, false}, // beam vol: the speaker's, in bash
+		{[]string{"tv"}, false, false},                   // lgtv's help (opTVHelp)
+		{[]string{"-t", "den", "tv"}, false, false},
+		{[]string{"tv", "off", "--in", "5"}, true, false}, // the sleep timer: bash's
+		{[]string{"-t", "den", "tv", "off", "--in", "5"}, true, false},
+		// HDMI-CEC: cectv's commands, in Go
+		{[]string{"-t", "box", "tv", "status"}, false, true},
+		{[]string{"-t", "box", "tv", "hdmi", "2"}, false, true},
+		{[]string{"-t", "box", "tv", "next"}, false, true},
+		{[]string{"-t", "box", "tv", "vol", "7"}, false, true},
+		{[]string{"box", "tv", "key", "UP"}, false, true},
+		{[]string{"-t", "box", "tv", "pair"}, false, true}, // cectv's refusals by name, said in Go
+		{[]string{"-t", "box", "tv", "apps"}, false, true},
+		{[]string{"-t", "box", "pair"}, false, true},
+		{[]string{"-t", "box", "shot"}, false, true},
+		{[]string{"-t", "box", "tv", "host"}, false, true},
+		{[]string{"-t", "box", "tv", "find"}, false, true},
+		{[]string{"-t", "box", "tv", "--help"}, false, true},
+		{[]string{"-t", "box", "tv"}, false, true}, // its help
+		{[]string{"-t", "box", "tv", "on"}, false, true},
+		// HDMI-CEC with a speaker: its side of vol, mute and status in bash, as on main
+		{[]string{"-t", "hall", "tv", "vol", "7"}, true, true},
+		{[]string{"-t", "hall", "tv", "mute"}, true, true},
+		{[]string{"-t", "hall", "tv", "hdmi", "2"}, false, true},
+		// Samsung: samsungtv's, in bash, even where Go has the command's beam form
+		{[]string{"-t", "sam", "tv", "vol", "7"}, true, false},
+		{[]string{"sam", "tv", "key", "UP"}, true, false},
+		{[]string{"-t", "sam", "tv", "--help"}, true, false},
+		{[]string{"-t", "sal", "pipe"}, false, false}, // Samsung hasn't one: said in Go, speaker or not
+		{[]string{"-t", "sal", "vol"}, true, false},
+		// Google Cast: what chromecast_tv took, in Go, with a speaker linked too; the rest in bash
+		{[]string{"-t", "kit", "tv", "vol", "7"}, false, false},
+		{[]string{"-t", "nook", "tv", "vol", "7"}, false, false},
+		{[]string{"-t", "nook", "tv", "mute"}, false, false},
+		{[]string{"-t", "nook", "vol", "7"}, true, false}, // the speaker's (heos: bash's)
+		{[]string{"-t", "kit", "tv", "status"}, true, false},
+		{[]string{"-t", "kit", "tv"}, true, false},
+	} {
+		if c.cec && !cec {
+			continue
+		}
+		got := handedOver(t)
+		var stdout, stderr bytes.Buffer
+		b := &beam{argv: c.args, script: script, stdout: &stdout, stderr: &stderr}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		code := b.run(ctx, c.args)
+		cancel()
+		if handed := len(*got) != 0; handed != c.inBash {
+			t.Errorf("%q: exit %d, handed over %q, %q", c.args, code, *got, stderr.String())
+		}
+		// beam tv alone: the tool's help (lgtv's for an LG TV, cectv's for HDMI-CEC), exit 0
+		help := "beam tv"
+		if c.cec {
+			help = "cectv find"
+		}
+		if !c.inBash && c.args[len(c.args)-1] == "tv" && (code != 0 || !strings.Contains(stdout.String(), help)) {
+			t.Errorf("%q: exit %d, %q: not the help", c.args, code, stdout.String())
+		}
+	}
+}
+
+// With no TV set up, beam tv <command> is an LG TV's (found by LGTV_HOST or mDNS), in Go.
+func TestTVCommandWithNoTVSetUp(t *testing.T) {
+	sandbox(t, "")
+	got := handedOver(t)
+	var stdout, stderr bytes.Buffer
+	args := []string{"tv", "--help"}
+	b := &beam{argv: args, script: filepath.Join(t.TempDir(), "beam"), stdout: &stdout, stderr: &stderr}
+	if code := b.run(context.Background(), args); code != 0 || len(*got) != 0 || stdout.Len() == 0 {
+		t.Errorf("exit %d, handed over %q, %q %q", code, *got, stdout.String(), stderr.String())
+	}
+}
+
+// beam-core tv <command>: on and off are beam's own, the rest lgtv's, and help with none.
+func TestHalfOp(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want op
+	}{
+		{[]string{"on"}, opOn},
+		{[]string{"off"}, opOff},
+		{[]string{"--help"}, opTVHelp},
+		{nil, opTVHelp},
+		{[]string{"vol", "5"}, opVol},
+		{[]string{"status"}, opTVStatus},
+		{[]string{"off", "--in", "5"}, opTVUnknown},
+		{[]string{"frob"}, opTVUnknown},
+	} {
+		if got, _ := halfOp(c.args); got != c.want {
+			t.Errorf("halfOp(%q) = %v, want %v", c.args, got, c.want)
 		}
 	}
 }

@@ -26,7 +26,6 @@ where it stays on this machine.
 """
 import atexit
 import json
-import os
 import pathlib
 import random
 import re
@@ -271,7 +270,6 @@ class BeamHome(harness.Home):
         if GO:
             self.core_path = install / "bin" / "beam-core"
             harness.core_shim(self.core_path, self.core_log)
-            os.utime(self.beam_path, (0, 0))   # beam doesn't run a beam-core older than itself
         for tool in ("uv", "python3", *TOOLS):
             found = sys.executable if tool == "python3" else shutil.which(tool)
             if found and not (self.bin / tool).exists():
@@ -400,7 +398,7 @@ class BeamTestCase(unittest.TestCase):
         self.home.core_log.unlink(missing_ok=True)
         go = self.beam(*args, env=env, input=input)
         go_runs = self.home.samsungtv_runs()
-        self.assertTrue(harness.runs(self.home.core_log), f"{what}: beam-core never ran")
+        self.assertTrue(harness.asked(self.home.core_log), f"{what}: beam-core never ran")
         self.assertTrue(go_runs, f"{what}: beam-core didn't hand it back to samsungtv (has it a samsung driver? "
                                  "SAMSUNG_DRIVER)")
         self.sim.reset()

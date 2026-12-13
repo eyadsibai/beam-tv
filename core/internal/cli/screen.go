@@ -122,7 +122,7 @@ func (c *command) typeText(ctx context.Context, args []string) int {
 			return c.gone("type", err)
 		}
 		if !open {
-			c.voice().say(c.stderr, "warning: "+noKeyboard(c.voice().tool))
+			c.voice().say(c.stderr, "warning: "+noKeyboard(c.voice().named()))
 		}
 	}
 	if err := t.Type(ctx, text, enter); err != nil {
@@ -174,7 +174,7 @@ func picturesDir() string {
 		}
 	}
 	home := py.PathStr(os.Getenv("HOME"))
-	if d == "" || d == home {
+	if d == "" || py.PathStr(d) == home {
 		return filepath.Join(home, "Pictures")
 	}
 	return py.PathStr(d)
@@ -259,7 +259,7 @@ func (c *command) shot(ctx context.Context, args []string) int {
 		switch py.Lower(py.Suffix(out)) {
 		case ".png", ".jpg", ".jpeg":
 		default:
-			return c.usage(c.voice().tool + " shot saves a .png or a .jpg")
+			return c.usage(c.voice().named() + " shot saves a .png or a .jpg")
 		}
 	}
 	img, err := sh.Shot(ctx)

@@ -22,6 +22,7 @@ opens a real adapter: no real cec-client is on the PATH.
 import json
 import os
 import pty
+import re
 import select
 import signal
 import subprocess
@@ -355,6 +356,20 @@ class Adapters(BeamTestCase):
         self.fails("key", "up", err=NO_ADAPTER, env=env)
         self.assertEqual(self.home.sent(), [])
 
+    def test_a_cec_client_that_wont_start(self):
+        # Installed but not a program the system runs. A held session says so; for a single
+        # command and find, cectv printed a traceback, where Go says it in a line
+        client = self.home.bin / "cec-client"
+        self.addCleanup(client.write_text, client.read_text())
+        client.write_text("not a program")
+        why = f"[Errno 8] Exec format error: '{client}'\n".encode()
+        self.fails("key", "up", err=b"cectv: can't run cec-client: " + why)
+        err = b"cectv: " + why if GO else re.compile(rb"(?s)^Traceback .*OSError: " + re.escape(why) + rb"\Z")
+        for args in (("on",), ("tv", "find")):
+            with self.subTest(args=args):
+                self.fails(*args, err=err)
+        self.untouched()
+
     def test_an_adapter_that_cant_be_opened(self):
         # Today: "auto" says no adapter was found even when one was; a named one says which
         env = {"CEC_STUB_OPEN": "fail"}
@@ -478,23 +493,47 @@ class Interrupted(BeamTestCase):
 
 
 class Unsupported(BeamTestCase):
+    # What HDMI-CEC can't do. A deliberate change in the Go beam (design #102, Q3): beam's
+    # "can't", exit 2, as for every kind of TV, where cectv said "<verb> isn't available over
+    # HDMI-CEC (no apps, casting or typing)" or "unknown command 'pair'", exit 1
+    CANT = ((("app", "netflix"), "app", "open apps"), (("open", "https://example.com"), "open", "open a link"),
+            (("youtube", "dQw4w9WgXcQ"), "youtube", "play a YouTube video"),
+            (("tv", "ytsearch", "x"), "ytsearch", "show a YouTube search on its screen"),
+            (("tv", "yt", "x"), "yt", "play a YouTube video"), (("tv", "launch", "x"), "launch", "open apps"),
+            (("tv", "apps"), "apps", "list its apps"), (("type", "hi"), "type", "type"),
+            (("tv", "cast", "x"), "cast", "cast"), (("notify", "hi"), "notify", "show a message"),
+            (("tv", "screen", "off"), "screen", "turn its screen off or on"), (("shot",), "shot", "take a screenshot"),
+            (("peek",), "peek", "take a screenshot"), (("gridtype",), "gridtype", "type on an app's letter grid"),
+            (("tv", "app"), "app", "open apps"))
+
     def test_what_hdmi_cec_cant(self):
-        # Kept as they are (exit 1) until part 4 changes them on purpose
-        for args, name in ((("app", "netflix"), "app"), (("open", "https://example.com"), "open"),
-                           (("youtube", "dQw4w9WgXcQ"), "youtube"), (("tv", "ytsearch", "x"), "ytsearch"),
-                           (("tv", "yt", "x"), "yt"), (("tv", "launch", "x"), "launch"), (("tv", "apps"), "apps"),
-                           (("type", "hi"), "type"), (("tv", "cast", "x"), "cast"), (("notify", "hi"), "notify"),
-                           (("tv", "screen", "off"), "screen"), (("shot",), "shot"), (("peek",), "peek"),
-                           (("gridtype",), "gridtype")):
+        for args, name, what in self.CANT:
             with self.subTest(args=args):
-                self.fails(*args, err=f"cectv: {name} isn't available over HDMI-CEC (no apps, casting or "
-                                      "typing)\n".encode())
+                if GO:
+                    self.fails(*args, code=2, err=f"beam: the desk (cec) can't {what}\n".encode())
+                else:
+                    self.fails(*args, err=f"cectv: {name} isn't available over HDMI-CEC (no apps, casting or "
+                                          "typing)\n".encode())
         self.untouched()
 
     def test_unknown(self):
-        for args, name in ((("pair",), "pair"), (("close", "x"), "close"), (("tv", "dance"), "dance")):
+        for args, name, what in ((("pair",), "pair", "pair"), (("close", "x"), "close", "close apps"),
+                                 (("tv", "pair"), "pair", "pair"), (("tv", "dance"), "dance", None)):
             with self.subTest(args=args):
-                self.fails(*args, err=f"cectv: unknown command {name!r}; see: cectv --help\n".encode())
+                if GO and what:   # Q3, as above
+                    self.fails(*args, code=2, err=f"beam: the desk (cec) can't {what}\n".encode())
+                else:
+                    self.fails(*args, err=f"cectv: unknown command {name!r}; see: cectv --help\n".encode())
+        self.untouched()
+
+    def test_another_tv_by_name(self):
+        # The TV's name is the one it was asked by
+        self.home.tvs(("desk", "cec auto"), ("den", "cec /dev/cec1"))
+        if GO:
+            self.fails("den", "app", "x", code=2, err=b"beam: the den (cec) can't open apps\n")
+        else:
+            self.fails("den", "app", "x", err=b"cectv: app isn't available over HDMI-CEC (no apps, casting or "
+                                              b"typing)\n")
         self.untouched()
 
     def test_apps_all(self):
@@ -525,61 +564,138 @@ class Remote(BeamTestCase):
         self.fails("remote", err=b"cectv: remote needs a terminal\n")
         self.untouched()
 
-    def test_keys_from_the_terminal(self):
+    def remote(self, env=None):
+        """beam remote on a pty, whose slave this keeps open (to see its modes after), and
+        the modes it had before the remote started; read_until and wait_for to drive it,
+        written with os.write(master, ...)."""
         master, slave = pty.openpty()
-        env = {**self.home.env, **({} if GO else {"BEAM_NO_CORE": "1"})}
+        modes = termios.tcgetattr(slave)[3]   # before the remote can have changed them
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        env = {**self.home.env, **(env or {}), **({} if GO else {"BEAM_NO_CORE": "1"})}
         proc = subprocess.Popen([str(self.home.beam_path), "remote"], stdin=slave, stdout=slave, stderr=slave,
                                 env=env, cwd=self.home.root)
-        os.close(slave)
-        out = b""
 
-        def read_until(want, timeout=30):
-            nonlocal out
-            end = time.monotonic() + timeout
-            while want not in out and time.monotonic() < end:
-                if select.select([master], [], [], 0.2)[0]:
-                    try:
-                        out += os.read(master, 4096)
-                    except OSError:
-                        break
-            return want in out
-
-        def wait_for(cond, what, timeout=20):
-            end = time.monotonic() + timeout
-            while not cond():
-                if time.monotonic() > end:
-                    self.fail(f"waited {timeout}s for {what}: {self.home.entries()}")
-                time.sleep(0.05)
-
-        try:
-            self.assertTrue(read_until(b"q quit"), out)
-
-            def raw():
-                lflag = termios.tcgetattr(master)[3]
-                return not lflag & (termios.ICANON | termios.ECHO)
-            wait_for(raw, "the remote to put the terminal in raw mode")
-            os.write(master, b"\x1b[A")
-            wait_for(lambda: self.home.sent(raw=True)[-1:] == ["self"] and len(self.home.sent()) == 2, "UP")
-            os.write(master, b"h")
-            wait_for(lambda: len(self.home.sent()) == 4, "HOME")
-            # Idle for 3 s, it lets the adapter go; the next key opens it again
-            wait_for(lambda: self.home.signals() == [2], "the adapter to be let go", timeout=10)
-            os.write(master, b"+")
-            wait_for(lambda: len(self.home.sent()) == 7, "VOLUMEUP")
-            os.write(master, b"q")
-            self.assertEqual(proc.wait(30), 0)
-        finally:
+        def stop():
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
-            os.close(master)
-        self.assertTrue(out.startswith(self.HELP), out)
+        self.addCleanup(stop)
+        return proc, master, slave, modes
+
+    def read_until(self, master, want, timeout=30):
+        end = time.monotonic() + timeout
+        while want not in self.out and time.monotonic() < end:
+            if select.select([master], [], [], 0.2)[0]:
+                try:
+                    self.out += os.read(master, 4096)
+                except OSError:
+                    break
+        return want in self.out
+
+    def wait_for(self, cond, what, timeout=20):
+        end = time.monotonic() + timeout
+        while not cond():
+            if time.monotonic() > end:
+                self.fail(f"waited {timeout}s for {what}: {self.home.entries()}")
+            time.sleep(0.05)
+
+    def raw(self, master):
+        """Waits for the remote to have put the terminal in raw mode."""
+        def raw():
+            lflag = termios.tcgetattr(master)[3]
+            return not lflag & (termios.ICANON | termios.ECHO)
+        self.wait_for(raw, "the remote to put the terminal in raw mode")
+
+    def setUp(self):
+        super().setUp()
+        self.out = b""
+
+    def test_keys_from_the_terminal(self):
+        proc, master, slave, modes = self.remote()
+        self.assertTrue(self.read_until(master, b"q quit"), self.out)
+        self.raw(master)
+        os.write(master, b"\x1b[A")
+        self.wait_for(lambda: self.home.sent(raw=True)[-1:] == ["self"] and len(self.home.sent()) == 2, "UP")
+        os.write(master, b"h")
+        self.wait_for(lambda: len(self.home.sent()) == 4, "HOME")
+        # Idle for 3 s, it lets the adapter go; the next key opens it again
+        self.wait_for(lambda: self.home.signals() == [2], "the adapter to be let go", timeout=10)
+        os.write(master, b"+")
+        self.wait_for(lambda: len(self.home.sent()) == 7, "VOLUMEUP")
+        os.write(master, b"q")
+        self.assertEqual(proc.wait(30), 0)
+        self.assertEqual(termios.tcgetattr(slave)[3], modes, "the terminal wasn't put back as it was")
+        self.assertTrue(self.out.startswith(self.HELP), self.out)
         self.assertEqual(self.home.sent(raw=True), ["self", *press("01"), *press("09"),
                                                     "volup", "self", *press("41")])
         self.assertEqual(self.home.argvs(), [ARGV, ARGV])
         self.assertEqual(self.home.signals(), [2, 2])
         if GO:
             self.assertEqual(bool(self.home.cectv_runs()), self.handed_back())
+
+    def test_a_tv_set_up_wrong_ends_it(self):
+        # A key that can't work as the TV is set up (addr=20) ends the remote with why, the
+        # terminal put back; a key the bus fails is said and the remote goes on (cectv's die)
+        self.home.tv("cec auto addr=20")
+        proc, master, slave, modes = self.remote()
+        self.assertTrue(self.read_until(master, b"q quit"), self.out)
+        self.raw(master)
+        os.write(master, b"\x1b[A")
+        self.assertEqual(proc.wait(30), 1)
+        self.read_until(master, b"(0-14; the TV is 0)\r\n", timeout=5)
+        self.assertEqual(termios.tcgetattr(slave)[3], modes, "the terminal wasn't put back as it was")
+        self.assertEqual(self.out, self.HELP + b"\r\ncectv: addr=20 isn't a CEC logical address (0-14; the TV is 0)\r\n")
+        self.assertEqual(self.home.argvs(), [ARGV])   # opened, then let go, as cectv's press did
+        self.assertEqual(self.home.sent(), [])
+        self.assertEqual(self.home.signals(), [2])
+
+    def test_a_cec_client_that_wont_start_doesnt_end_it(self):
+        # Installed but not a program the system runs: said at each key, and the remote goes on
+        client = self.home.bin / "cec-client"
+        was = client.read_text()
+        self.addCleanup(client.write_text, was)
+        client.write_text("not a program")
+        proc, master, slave, modes = self.remote()
+        self.assertTrue(self.read_until(master, b"q quit"), self.out)
+        self.raw(master)
+        why = f"\r\ncan't run cec-client: [Errno 8] Exec format error: '{client}'\r\n".encode()
+        for n in (1, 2):
+            os.write(master, b"\x1b[A")
+            self.assertTrue(self.read_until(master, why * n), self.out)
+        os.write(master, b"q")
+        self.assertEqual(proc.wait(30), 0)
+        self.assertEqual(termios.tcgetattr(slave)[3], modes, "the terminal wasn't put back as it was")
+        self.untouched()
+
+    def test_it_ends_when_its_input_does(self):
+        # Go only: cectv read nothing from a terminal that went away, again and again
+        if not GO:
+            self.skipTest("cectv spun on a terminal that went away; the Go beam ends")
+        proc, master, _, _ = self.remote()
+        self.assertTrue(self.read_until(master, b"q quit"), self.out)
+        self.raw(master)
+        os.write(master, b"h")
+        self.wait_for(lambda: len(self.home.sent()) == 2, "HOME")
+        null = os.open(os.devnull, os.O_RDWR)
+        os.dup2(null, master)   # closes the master; its number stays ours, for the cleanup
+        os.close(null)
+        self.assertEqual(proc.wait(30), 0)
+        self.assertEqual(self.home.signals(), [2])
+
+    def test_sigterm_puts_the_terminal_back(self):
+        # Go only: cectv ended at once on a SIGTERM, leaving the terminal raw
+        if not GO:
+            self.skipTest("cectv left the terminal raw on a SIGTERM; the Go beam puts it back")
+        proc, master, slave, modes = self.remote()
+        self.assertTrue(self.read_until(master, b"q quit"), self.out)
+        self.raw(master)
+        os.write(master, b"h")
+        self.wait_for(lambda: len(self.home.sent()) == 2, "HOME")
+        proc.send_signal(signal.SIGTERM)
+        self.assertEqual(proc.wait(30), 143)
+        self.assertEqual(termios.tcgetattr(slave)[3], modes, "the terminal wasn't put back as it was")
+        self.wait_for(lambda: self.home.signals() == [2], "cec-client to be stopped", timeout=10)
 
 
 class Pipe(BeamTestCase):
@@ -607,11 +723,55 @@ class Pipe(BeamTestCase):
         self.fails("pipe", input=b"key up\n", err=NO_ADAPTER, env={"CEC_STUB_ADAPTERS": ""})
         self.assertEqual(self.home.sent(), [])
 
+    def test_a_wake_the_bus_never_answers(self):
+        # A failed wake lets the adapter go, so a late answer can't be read as the next
+        # command's: the key after it opens it again
+        self.ok("pipe", input=b"wake\nkey up\n", out=b'{"power": "Active"}\n' + self.READY,
+                err=f"cectv pipe: wake: cec-client didn't answer (on) within {WAIT}s\n".encode(),
+                env={"CEC_STUB_HANG": "on"})
+        self.assertEqual(self.home.sent(raw=True), ["pow 0", "self", "on 0", "self", *press("01")])
+        self.assertEqual(self.home.argvs(), [ARGV, ARGV])
+        self.assertEqual(self.home.signals(), [2, 2])
+
+    def test_tv_pipe(self):
+        # The bar runs beam tv pipe
+        self.ok("tv", "pipe", input=b"key up\n", out=b'{"power": "Active"}\n' + self.READY)
+        self.assertEqual(self.home.sent(raw=True), ["pow 0", "self", *press("01")])
+
+    def test_busy(self):
+        with self.home.adapter_held():
+            self.fails("pipe", input=b"key up\n", err=BUSY)
+            self.untouched()
+
     def test_a_key_the_bus_never_answers(self):
         self.ok("pipe", input=b"key up\nwake\n", out=b'{"power": "Active"}\n' + self.READY,
                 err=f"cectv pipe: key: cec-client didn't answer (tx) within {WAIT}s\n".encode(),
                 env={"CEC_STUB_HANG": "tx"})
         self.assertEqual(self.home.sent(raw=True), ["pow 0", "self", "tx 40:44:01", "on 0", "self"])
+        self.assertEqual(self.home.signals(), [2, 2])
+
+    def test_it_lets_the_adapter_go_when_idle(self):
+        # 3 s without a key or a poll (the poll is every 10 s here), it lets the adapter go,
+        # so the bar's status gets it; the next key opens it again
+        env = {**self.home.env, "BEAM_TEST_CEC_WAIT": "10", **({} if GO else {"BEAM_NO_CORE": "1"})}
+        proc = subprocess.Popen([str(self.home.beam_path), "pipe"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, env=env, cwd=self.home.root)
+        try:
+            proc.stdin.write(b"key up\n")
+            proc.stdin.flush()
+            end = time.monotonic() + 20
+            while self.home.signals() != [2] and time.monotonic() < end:
+                time.sleep(0.05)
+            self.assertEqual(self.home.signals(), [2], self.home.entries())
+            proc.stdin.write(b"key down\n")
+            out, err = proc.communicate(timeout=30)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.communicate()
+        self.assertEqual((proc.returncode, out, err), (0, b'{"power": "Active"}\n' + self.READY, b""))
+        self.assertEqual(self.home.sent(raw=True), ["pow 0", "self", *press("01"), "self", *press("02")])
+        self.assertEqual(self.home.argvs(), [ARGV, ARGV])
         self.assertEqual(self.home.signals(), [2, 2])
 
     def test_the_power_poll(self):
@@ -643,6 +803,55 @@ class Pipe(BeamTestCase):
         self.assertEqual(self.home.signals(), [2])
         if GO:
             self.assertEqual(bool(self.home.cectv_runs()), self.handed_back())
+
+
+class SpeakerLinked(BeamTestCase):
+    """With a speaker linked to the TV, the pipe (the bar's volume keys go to the speaker)
+    stays with the bash beam, which runs cectv, as for every kind; so do status, the remote
+    and beam tv vol and mute. beam vol and mute are the speaker's: in Go for a Sonos
+    (test_beam_speakers), in the bash beam for any other. Keys stay in Go."""
+
+    hands_back = True
+    speaker_linked = True
+
+    def setUp(self):
+        if not GO:
+            self.skipTest("checks what the Go beam hands back (BEAM_IMPL=go)")
+        super().setUp()
+        self.link()
+
+    def link(self):
+        self.home.tvs(("desk", "cec auto speaker=den"))
+        with self.home.config.open("a") as f:
+            f.write('BEAM_SPEAKER_den="heos 127.0.0.9"\n')   # nothing answers there: status says volume ?
+
+    def test_the_pipe_goes_to_cectv(self):
+        for args in (("pipe",), ("tv", "pipe")):
+            with self.subTest(args=args):
+                self.home.reset()
+                self.link()
+                self.ok(*args, input=b"key up\n", out=b'{"power": "Active"}\n{"ready": true, "keyboard": false}\n')
+                self.assertEqual(self.home.cectv_runs(), ["pipe"])
+                self.assertEqual(self.home.sent(raw=True), ["pow 0", "self", *press("01")])
+
+    def test_the_speakers_side_goes_to_bash(self):
+        # beam status asks both; beam tv vol and mute are the TV's own, through cectv
+        for args, run, out, sent in (
+                (("status",), "status", b"tv:      TV (HDMI-CEC, auto)\npower:   on\nheos:    volume ?\n",
+                 ["pow 0", "name 0", "gas"]),
+                (("tv", "vol", "up"), "vol up", b"", ["volup", *press("41")[::2]]),
+                (("tv", "mute"), "mute", b"", ["gas", *press("65")[::2]])):
+            with self.subTest(args=args):
+                self.home.reset()
+                self.link()
+                self.ok(*args, out=out)
+                self.assertEqual(self.home.cectv_runs(), [run])
+                self.assertEqual(self.home.sent(), sent)
+
+    def test_keys_stay_in_go(self):
+        self.ok("key", "up")
+        self.assertEqual(self.home.cectv_runs(), [])
+        self.assertEqual(self.home.sent(raw=True), ["self", *press("01")])
 
 
 class WhichTV(BeamTestCase):

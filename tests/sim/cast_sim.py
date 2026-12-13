@@ -37,6 +37,7 @@ POST /_sim/set takes a JSON object of changes:
                            device does to a Host it doesn't take (pychromecast then retries
                            with an empty one)
     refuse_load: true      LOAD answers LOAD_FAILED
+    refuse_volume: true    SET_VOLUME (a level or a mute) answers INVALID_REQUEST
     no_mdx: true           the YouTube app never answers getMdxSessionStatus
     no_pong: true          PINGs aren't answered (nor are any sent)
   playing: {"url", "state"} now: a sender (not the test's) has the Default Media Receiver
@@ -206,7 +207,7 @@ class Device:
             self.duration, self.speed = 600.0, 1.0
             self.refuse = self.silent = self.no_eureka = self.refuse_load = False
             self.no_https_eureka = self.eureka_403 = False
-            self.no_mdx = self.no_pong = False
+            self.no_mdx = self.no_pong = self.refuse_volume = False
             self.drop_after = 0
             self.clear()
 
@@ -339,6 +340,7 @@ class Device:
                     "eureka_403": self.eureka_403,
                     "connections": len(self.conns), "refuse": self.refuse, "silent": self.silent,
                     "drop_after": self.drop_after, "no_eureka": self.no_eureka, "refuse_load": self.refuse_load,
+                    "refuse_volume": self.refuse_volume,
                     "no_mdx": self.no_mdx, "no_pong": self.no_pong, "speed": self.speed, "duration": self.duration}
 
 
@@ -457,6 +459,8 @@ class Conn:
             dev.app, dev.media, dev.last_idle = None, None, None
             self.send(PLATFORM, NS_RECEIVER, dev.receiver_status(rid))
             dev.broadcast_receiver(skip=self)
+        elif kind == "SET_VOLUME" and dev.refuse_volume:
+            self.send(PLATFORM, NS_RECEIVER, {"type": "INVALID_REQUEST", "requestId": rid, "reason": "INVALID_PARAMS"})
         elif kind == "SET_VOLUME":
             vol = data.get("volume") or {}
             if "level" in vol:
@@ -667,8 +671,8 @@ def http_handler(dev, cast, sim_endpoints):
                 for key in ("duration", "speed"):
                     if key in changes:
                         setattr(dev, key, float(changes[key]))
-                for key in ("silent", "no_eureka", "no_https_eureka", "eureka_403", "refuse_load", "no_mdx",
-                            "no_pong"):
+                for key in ("silent", "no_eureka", "no_https_eureka", "eureka_403", "refuse_load",
+                            "refuse_volume", "no_mdx", "no_pong"):
                     if key in changes:
                         setattr(dev, key, bool(changes[key]))
                 if "drop_after" in changes:

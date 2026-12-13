@@ -27,7 +27,10 @@ Build only on what's shared, and add to `shared/` whatever a second driver would
 | `shared/ws`, `ws/wstest` | WebSocket client (TLS with self-signed certificates and the RSA suites old TVs need), and a fake server for tests |
 | `shared/wol`, `shared/discover` | Wake-on-LAN, and BEAM_NO_DISCOVERY's switch: `discover.Off()` turns off mDNS (`discover.MDNS`) and any search for a device Beam wasn't given the address of; `discover.Allowed(addr)` gates broadcasts (`wol.Send` sends only to loopback when it's off). Neither gates a unicast connection to an address that's set up: the driver's own WebSocket and REST, `dlna`'s SSDP and SOAP. A driver that adds a search or a broadcast must check them itself |
 | `shared/pair`, `config.WritePrivate` | `pair.Path(kind, tv, what)` for keys and tokens, written 0600 |
-| `shared/connect`, `shared/previous`, `shared/image`, `shared/youtube` | staggered connect, the "what was on before" store, screenshots, DIAL and YouTube's lounge |
+| `shared/connect`, `shared/previous`, `shared/image` | staggered connect, the "what was on before" store, screenshots |
+| `shared/youtube` | pasted YouTube links (`ParseID`, `Start`, tvcommon's rules), the `yt-dlp` search, and YouTube's lounge: `PlayOn(screen, ...)` tells the app with that screen id what to play, until it says it plays (LG); `PlayOnce(screen, vid)` tells it once, as casttube did (Google Cast). Finding the screen id is the driver's (LG: DIAL; Google Cast: MDX) |
+| `shared/urlopen` | HTTP as the Python tools' `urllib.request.urlopen`: its error words (`HTTP Error 404: Not Found`, `<urlopen error ...>`), a per-operation timeout, never the link in an error (`Scrub`), and urllib's redirects (a POST isn't sent again on a 307 or 308), except that a request with a query, a body or a header of its own is never followed to another scheme, host or port |
+| `shared/castv2`, `castv2/casttest` | a Google Cast sender: TLS to port 8009, `CastMessage` by hand, heartbeat, virtual connections, request ids, the receiver, media and YouTube MDX namespaces, and eureka_info's name and model; and a fake device for tests |
 | `shared/runtime` | `Dir(name)`: a private folder for sockets and locks, as `tvcommon.runtime_dir` makes it (`$XDG_RUNTIME_DIR/<name>`, else a checked `/tmp/<name>-<uid>`); `Lock(path, wait)` (`LockContext` to give up with a ctx): an `flock` the Python tools' locks on the same file exclude, `ErrBusy` once `wait` has passed |
 | `shared/pbwire` | the protobuf wire format, by hand: `Append*` for fields (the `3` forms leave a proto3 zero value out), `Parse` into fields, and `AppendFrame`/`ReadFrame` for varint-framed messages on a stream. Write fields in the order the `.proto` numbers them and the bytes match protobuf's own; hold them to golden bytes from the reference library |
 | `shared/beamlog` | `LogSafe(component, level, safe, message)`: our own words in `safe`, anything from the TV or the network in `message` (redacted) |
@@ -40,7 +43,7 @@ Report failures with the typed errors. `cli` turns them into words and exit code
 
 - **`ErrUnsupported`**: the kind of TV can't do this at all (Samsung can't list its inputs). Return `device.Unsupported("list its inputs")`, from any method, `Connect` included. `beam` says `beam: the <tv> (<kind>) can't list its inputs`, exit 2, the same line for every kind.
 - **`ErrCantDo`**: the TV can't do it now, for a reason the user can fix (no MAC address saved yet, no media control by that name). Said in the kind's voice, exit 1.
-- **`ErrOff`, `ErrUnreachable`, `ErrNoAnswer`, `ErrRefused`, `ErrNotPaired`, `ErrBusy`**: said in the kind's voice, exit 1. `ErrBusy` is another command using what only one can use at a time (HDMI-CEC's adapter); the pipe asks again later. A refused or unanswered request reads `<tool>: <command> failed: <why>` when the voice says so (section 3).
+- **`ErrOff`, `ErrUnreachable`, `ErrNoAnswer`, `ErrRefused`, `ErrBadReply`, `ErrNotPaired`, `ErrBusy`**: said in the kind's voice, exit 1. `ErrBusy` is another command using what only one can use at a time (HDMI-CEC's adapter); the pipe asks again later. A refused or unanswered request reads `<tool>: <command> failed: <why>` when the voice says so (section 3).
 
 Use `device.Errorf(kind, msg)` or `device.Wrap(kind, msg, err)`; `msg` is what the user reads. While a port keeps a Python tool's words, a failure that tool let another tool say (samsungtv ran `dlna`, whose `dlna: ...` came through) is a `*device.ToolError{Tool, Err}`: `beam` says `<Tool>: <Err>`, exit 1.
 
@@ -53,6 +56,7 @@ The optional features are separate interfaces. Implement one only when the TV ca
   - `PowerOff`: turn off without a session (`TurnOff(ctx) (msg, err)`). For a TV whose power key toggles: check it's on first, and say `already off` if it isn't. `beam off` uses it instead of `Session.Power(false)`, after `Prompter`, as for a connect.
   - `Prompter`: where pairing prompts go while connecting.
   - `Knocker`, `DevModer`, `YouTubePlayer`, `AwaitOner`.
+  - `ToolCommander`: the TV's tool's own commands beam has no word for (`cectv find`, `host`), run by `beam tv <verb>` without a session.
   - `ActiveSourcer`: a TV that can only be switched to this computer (HDMI-CEC); `beam input` does that, without a session.
   - `KeyChecker`: check every key's name before any is sent (`beam key up nope` sends nothing).
 - **On the Session:**
@@ -68,6 +72,7 @@ The optional features are separate interfaces. Implement one only when the TV ca
   - `AppResolver`: find the app the user named your own way (`Resolve(ctx, words)`). For example: the TV's list, then the IDs in `shared/apps` the TV says it has, then the words as an ID. `beam` says "no app named" for blank words before asking it. An app it can't find is an `ErrRefused` whose message is the sentence to say. Without it, `beam app` matches on `Apps()`.
   - `Leveler`: a volume set a step at a time, which may stop short; `beam vol N` prints the level reached.
   - `PowerPoller`: whether the TV is on, asked quickly and often. With it, a session that isn't a `Piper` gets beam's own `beam pipe` (`internal/cli/pipe.go`): `key NAME`, `enter` and `wake` in; `{"power": "Active"|"Standby"}` when it changes, and `{"ready": true, "keyboard": false}`, out. LG keeps its own `Piper` until its pointer and keyboard move onto `Events`, `Pointer` and `Typer`.
+  - `Idler`: a session that holds what other commands need (HDMI-CEC's adapter): beam's pipe calls `Release` once it hasn't used it for `IdleAfter`, and the session's next call takes it again.
   - `AppLabeler`, `Recaller`, `Remoter`, `Piper`, `Notifier`, `Opener`, `Typer`, `Keyboarder`, `GridTyper`, `MediaKeys`, `Screenshotter`, `Pointer`, `Events`, `Seeker`, `YouTubeSearcher`.
 
 `Status.Name` is the TV's own name and model, printed as the `tv:` line. Leave it `""` if the TV's tool never printed one (LG's didn't).
@@ -88,12 +93,31 @@ Keep a session **lazy** when connecting can show a prompt on the TV. `Status`, v
 - `tool` is the prefix of every message (`samsungtv: ...`).
 - `failedAs: true` makes a refused or unanswered request read `<tool>: <command> failed: <why>` (LG). With `false`, the driver's error is the whole sentence (`<tool>: <why>`, Samsung). Word your errors to match.
 - `usages` holds only the usage lines that differ from the shared ones (`usages` in `voice.go`).
+- A kind whose tool sat behind a function of the bash `beam`'s own (`chromecast_tv`) also keeps what that function said itself, as `beam: ...`: its catch-all for the commands it didn't pass on (`wrapper`, `wraps`, said without connecting), its line when `beam on` finds the TV not answering (`notOn`), and its check of `beam youtube`'s arguments (`youtubeUsage`). `badVolume` is a tool that printed the level alone and refused anything but N, up and down (chromecast.py); `noAppList` is a kind whose `apps --all` the bash `beam` refused without connecting.
 - `plainVolume: true` prints the volume as the `dlna` tool did (`N` from `vol`, `volume: N` in status), as `samsungtv` let it.
-- The rest say how the tool behaved where it differed from `lgtv`: `argsFirst` (it checked a command's arguments before reaching the TV), `levelOnly` (`vol` printed the level alone), `joinedVolume` (no space after the level in `volume:  20`), `usageFirst` (the commands that checked their arguments before reaching the TV, when not all did), `quietLaunch` (`app` printed nothing once the app opened), and `verbs`, `cant` and `cantSays` (the commands it refused by name: `cectv`'s "app isn't available over HDMI-CEC", exit 1, and "unknown command" for any it didn't know).
+- The rest say how the tool behaved where it differed from `lgtv`: `argsFirst` (it checked a command's arguments before reaching the TV), `levelOnly` (`vol` printed the level alone), `joinedVolume` (no space after the level in `volume:  20`), `usageFirst` (the commands that checked their arguments before reaching the TV, when not all did), `quietLaunch` (`app` printed nothing once the app opened), `verbs` (its own commands: any other is "unknown command '<verb>'; see: <tool> --help", exit 1, as it said), `cant` (the commands it refused by name, and what beam says the TV can't do for each: `beam: the desk (cec) can't open apps`, exit 2), and `help` (`beam tv --help`, and `beam tv` alone: the tool's own help).
 
 A kind with no Python tool (Roku, say) needs no entry. It speaks as `beam`.
 
-Then add the kind to `goKinds` in `cli.go`, so `beam` stops handing it to the bash `beam`, with the commands the driver does so far (`nil`: all of them); the others still go to the bash `beam`, until it does them. A kind in `toolKinds` also has `beam tv <command>` in Go, as its tool ran it (`parseTool`); the others' `beam tv` still runs their tool. (The bash `beam` sends `beam tv <command>` other than `on`/`off` to Go only when the config has a `cec` TV: widen its `cec_tv_set_up` check when you add one.) A kind whose session holds a process or a device (HDMI-CEC's `cec-client`) goes in `stoppable`: its commands then run until SIGINT, SIGTERM, SIGHUP or SIGPIPE, the session's calls must give up when ctx is done, and `Close` must stop what it holds.
+Then add the kind to `goKinds` in `cli.go`, so `beam` stops handing it to the bash `beam`, with the commands the driver does so far (`nil`: all of them, but those listed in `notYet`); the others still go to the bash `beam`, until it does them. A kind in `toolKinds` also has `beam tv <command>` in Go, as its tool ran it (`parseTool`); the others' `beam tv` still runs their tool. (The bash `beam` sends `beam tv <command>` other than `on`/`off` to Go only when the config has an LG or a `cec` TV, or a `chromecast` one (for the verbs `chromecast_tv` took): widen its `go_tv_set_up` check when you add one, with every name `TVKinds` has for the kind.) A kind whose session holds a process or a device (HDMI-CEC's `cec-client`) goes in `stoppable`: its commands then run until SIGINT, SIGTERM, SIGHUP or SIGPIPE, the session's calls must give up when ctx is done, and `Close` must stop what it holds.
+
+## 3a. Speakers
+
+A speaker (Sonos, HEOS, MusicCast) isn't a TV: `beam` asks it its volume, sets it, mutes it, and asks what it plays. So it has its own small interface and registry in `device` (`speaker.go`), not a `Driver` and a `Session`:
+
+```go
+func init() { device.RegisterSpeaker("sonos", New) }
+
+func New(c device.SpeakerConfig) (device.Speaker, error) { ... } // BEAM_SPEAKER_<name>="<kind> <host> k=v ..."
+```
+
+- `Speaker`: `Info`, `Volume`, `SetVolume` (a level, or `Step` in **points** of volume: `cli` passes ±5 for `vol up|down`, where a TV's step is one key press), `Mute` and `Status` (volume, mute and playback, any part of which may be missing). Each call is a request of its own; there's no session.
+- Optional: `SonosCommander` (`beam sonos`'s own `relative_volume`, `playback`, and the mute asked on its own).
+- Errors are `*device.Error` whose `Msg` is the whole sentence, in the kind's voice (`speakerVoices` in `cli/speaker.go`: the prefix, and how a bad volume is said). That sentence may quote the speaker, so it goes to stderr only. The log gets Beam's own words from the error's kind: `ErrNoAnswer` (no reply), `ErrRefused` (the speaker said no), `ErrBadReply` (it answered without what was asked).
+- The Sonos driver differs from `sonos.py` on purpose in a few places, kept to the minimum: no HTTP proxy from the environment, no redirects followed (urllib followed 301, 302 and 303 as a GET; here a 3xx is a refusal like any other status that isn't 2xx), a number past Go's `int` is refused (Python's `int()` had no limit), and a non-decimal digit in a reply (`²`) is a clean error where `sonos.py` crashed. Everything else, error wording included, is byte for byte (urllib wraps only a failure while connecting or sending in `<urlopen error ...>`; one while waiting for the reply is bare, and `soap.go` tells them apart with an `httptrace` hook).
+- A speaker needs no TV of a Go kind: `beam vol`, `mute` and `unmute` with a speaker go to it whatever the TV (`cli.run` resolves the speaker before the TV kind check), and `beam sonos` needs no TV at all.
+
+Each kind is added to `speakerVoices` and to the harness's `GO_SPEAKERS` (`tests/contract/speaker_harness.py`) in the PR that lands it.
 
 ## 4. The contract tests
 

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// The want file as the Python lgtv reads it (tests/test_beam.py has the same cases).
+// How the want file is read: a mangled one counts as no request.
 func TestWanted(t *testing.T) {
 	for text, want := range map[string][2]int64{
 		"7 1234 mute\n": {7, 1234}, "7 mute\n": {7, 0}, "": {0, 0}, "² 5 mute": {0, 5}, "٣ mute": {0, 0},

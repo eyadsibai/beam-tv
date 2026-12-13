@@ -21,11 +21,19 @@ import (
 var tools = map[string]func(args []string) int{
 	"dlna":     dlna.Main,
 	"beam":     cli.Main,
+	"tv":       cli.TV, // the bash beam's: beam tv <command> for the TV it has worked out
 	"tvcommon": func(args []string) int { return config.Main(args, os.Stdout, os.Stderr) },
 }
 
+// api is what this beam-core offers the bash beam, which says which it needs in
+// BEAM_CORE_API and asks with beam-core --api. It goes up only when the bash beam starts
+// needing something an older beam-core doesn't have (a new command, a new flag), not with
+// every change: a beam-core and a beam with the same number work together. The two are
+// held equal by tests/test_beam.py.
+const api = 1
+
 // notYet are Beam's tools that are still Python (or bash).
-var notYet = []string{"lgtv", "samsungtv", "androidtv", "cectv", "cast", "tv-screen"}
+var notYet = []string{"samsungtv", "androidtv", "cectv", "cast", "tv-screen"}
 
 func names() string {
 	var n []string
@@ -40,6 +48,10 @@ func run(argv []string) int {
 	name := strings.TrimSuffix(filepath.Base(argv[0]), ".exe")
 	args := argv[1:]
 	if name == "beam-core" {
+		if len(args) == 1 && args[0] == "--api" { // the bash beam asks before each use: nothing else runs
+			fmt.Println(api)
+			return 0
+		}
 		if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
 			fmt.Printf("beam-core: Beam's tools in one program. Run it as a tool's name (a link named dlna),\n"+
 				"or as: beam-core <tool> [args...]\nTools: %s\n", names())

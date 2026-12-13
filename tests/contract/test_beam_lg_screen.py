@@ -1,11 +1,7 @@
 """beam open, type, gridtype, shot, peek, the media keys (play, pause, stop, ff, rew), pair
 and devmode on an LG TV. Like test_beam_lg.py (whose scratch install and simulator these
-share), each test runs the real `beam` against the LG simulator, both ways:
-
-  BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which runs the Python
-                                  lgtv's open, type, ...
-  BEAM_IMPL=go                    the bash beam with beam-core beside it, which does them
-                                  in Go; the tests check the Python lgtv didn't run
+share), each test runs the real `beam` against the LG simulator, with BEAM_IMPL=go: the bash beam with beam-core beside
+it, which does them in Go. The tests check that nothing ran an lgtv.
 
 Every run has a scratch HOME, config, state, data and cache (lg_harness.Home), and no
 BEAM_TV or LGTV_HOST from outside: nothing here can read the real config or reach a real TV.
@@ -30,11 +26,11 @@ from lg_harness import SCREEN  # noqa: E402
 from test_beam_lg import GO, PROMPT, BeamTestCase, unreachable  # noqa: E402
 from test_lg_screen import BLACK, NO_KEYBOARD, PEEKING, b64, png_info, solid_jpeg, solid_png  # noqa: E402
 
-TYPE_USAGE = b"lgtv: usage: lgtv type [--enter] <text> | --stdin   (with the TV's keyboard open)\n"
-OPEN_USAGE = b"lgtv: usage: lgtv open <url> | --stdin\n"
-GRID_USAGE = b"lgtv: usage: lgtv gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)\n"
-NO_TOKEN = (b"lgtv: no Developer Mode token saved; run `lgtv devmode fetch` (after adding the TV in "
-            b"`lgtv devmode gui`) or `lgtv devmode set <token>`\n")
+TYPE_USAGE = b"lgtv: usage: beam tv type [--enter] <text> | --stdin   (with the TV's keyboard open)\n"
+OPEN_USAGE = b"lgtv: usage: beam tv open <url> | --stdin\n"
+GRID_USAGE = b"lgtv: usage: beam tv gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)\n"
+NO_TOKEN = (b"lgtv: no Developer Mode token saved; run `beam tv devmode fetch` (after adding the TV in "
+            b"`beam tv devmode gui`) or `beam tv devmode set <token>`\n")
 UNREACHABLE_LG = re.compile(rb"lgtv: couldn't reach developer\.lge\.com \(.+\)\n\Z")
 MPV = """
 import json, os, socket, sys
@@ -190,7 +186,7 @@ class Screenshots(BeamTestCase):
     def test_shot_saves_png_or_jpg_only(self):
         for name in ("tv.gif", "tv", ".png", ""):
             with self.subTest(name=name):
-                self.fails("shot", name, err=b"lgtv: lgtv shot saves a .png or a .jpg\n")
+                self.fails("shot", name, err=b"lgtv: beam tv shot saves a .png or a .jpg\n")
         self.assertEqual(self.sim.state()["shots"], 0)
 
     def test_refused(self):
@@ -213,7 +209,7 @@ class Screenshots(BeamTestCase):
     def test_peek_bad_interval(self):
         for arg in ("soon", "1,5", ""):
             with self.subTest(arg=arg):
-                self.fails("peek", arg, err=b"lgtv: usage: lgtv peek [seconds between frames]\n")
+                self.fails("peek", arg, err=b"lgtv: usage: beam tv peek [seconds between frames]\n")
 
     def test_peek_shows_frames_in_mpv(self):
         self.mpv(2)
@@ -385,9 +381,9 @@ class DevMode(BeamTestCase):
         for tok in ("short", "has space in it", "semi;colon;s"):
             with self.subTest(tok=tok):
                 self.fails("devmode", "set", tok, err=b"lgtv: that doesn't look like an LG Developer Mode sessionToken\n")
-        self.fails("devmode", "set", err=b"lgtv: usage: lgtv devmode set <sessionToken>\n")
+        self.fails("devmode", "set", err=b"lgtv: usage: beam tv devmode set <sessionToken>\n")
         self.fails("devmode", "frob",
-                   err=b"lgtv: usage: lgtv devmode [renew [--quiet] | status | fetch | set <token> | gui]\n")
+                   err=b"lgtv: usage: beam tv devmode [renew [--quiet] | status | fetch | set <token> | gui]\n")
         self.fails("devmode", "gui", err=b"lgtv: webos-dev-manager isn't installed (run: just switch)\n")
         self.assertFalse(self.token_file().exists())
 
@@ -395,8 +391,8 @@ class DevMode(BeamTestCase):
         nova = self.home.root / ".webos" / "ose" / "novacom-devices.json"
         self.addCleanup(lambda: nova.unlink(missing_ok=True))
         self.fails("devmode", "fetch",
-                   err=f"lgtv: no webOS Dev Manager devices in {nova}; add the TV in `lgtv devmode gui` first, "
-                       "or pass the token directly with `lgtv devmode set <token>`\n".encode())
+                   err=f"lgtv: no webOS Dev Manager devices in {nova}; add the TV in `beam tv devmode gui` first, "
+                       "or pass the token directly with `beam tv devmode set <token>`\n".encode())
         nova.parent.mkdir(parents=True, exist_ok=True)
         nova.write_text("[]")
         self.fails("devmode", "fetch", err=f"lgtv: {nova} has no devices\n".encode())

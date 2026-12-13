@@ -51,7 +51,6 @@
     "**/*.svg",
     "assets/**",
     "tests/sim/cast_frames.json",
-    "tests/contract/lgtv_help.txt",
     "**/testdata/**",
     "flake.lock",
     "go.sum"

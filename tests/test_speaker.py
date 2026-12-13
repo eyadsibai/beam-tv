@@ -37,6 +37,8 @@ from test_sonos import FakeSonos  # noqa: E402 - the Sonos stand-in sonos.py tal
 import speaker  # noqa: E402
 import tvcommon  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
+# The bash beam runs beam-core tv for an LG TV: here, a stand-in that runs the lgtv stub on PATH
+STUB_CORE = str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core")
 
 
 # ---------- a fake HEOS speaker ----------
@@ -676,7 +678,8 @@ class BeamSpeakerTests(unittest.TestCase):
             (stubs / tool).chmod(0o755)
         self.conf = self.root / "config" / "beam" / "config"
         self.conf.parent.mkdir(parents=True)
-        self.env = {**os.environ, "BEAM_NO_CORE": "1", "HOME": str(self.root), "XDG_CONFIG_HOME": str(self.root / "config"),
+        self.env = {**os.environ, "BEAM_NO_CORE": "1", "BEAM_CORE_BIN": STUB_CORE,
+                    "HOME": str(self.root), "XDG_CONFIG_HOME": str(self.root / "config"),
                     "XDG_STATE_HOME": str(self.root / "state"), "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}"}
         for var in ("BEAM_TV", "BEAM_SONOS", "BEAM_SPEAKER", "BEAM_PYTHON"):
             self.env.pop(var, None)

@@ -95,11 +95,10 @@ def env():
     shutil.copy2(BIN / "beam", beam)
     core_log = install / "beam-core-runs"
     if IMPL == "go":
-        # a shim that notes each run, then runs the real one
+        # a shim that notes each run (but --api, which beam asks on its own), then runs the real one
         shim = install / "bin" / "beam-core"
-        shim.write_text(f'#!/bin/sh\necho "$*" >> "{core_log}"\nexec "{beam_core(base)}" "$@"\n')
+        shim.write_text(f'#!/bin/sh\n[ "$1" = --api ] || echo "$*" >> "{core_log}"\nexec "{beam_core(base)}" "$@"\n')
         shim.chmod(0o755)
-        os.utime(beam, (0, 0))   # beam doesn't run a beam-core older than itself
     e = {k: v for k, v in os.environ.items()
          if k not in ("BEAM_TV", "ANDROIDTV_HOST", "BEAM_SONOS", "CAST_HOST", "BEAM_NO_CORE")}
     e |= {"XDG_CONFIG_HOME": str(base / "config"), "XDG_STATE_HOME": str(base / "state"),

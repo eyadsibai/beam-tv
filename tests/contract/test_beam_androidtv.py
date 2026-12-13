@@ -1405,7 +1405,7 @@ class Differences(BeamTestCase):
         self.home.tv(mac="02:00:00:00:00:99")
         if GO:
             self.fails("key", "up", err=err(f"a different device answers at {self.sim.host}; pair it again with: "
-                                            "beam living pair"))
+                                            "beam -t living pair"))
             self.assertEqual(self.sim.keys(), [])
         else:
             self.ok("key", "up")
@@ -1442,7 +1442,7 @@ class Differences(BeamTestCase):
         p = self.pair_with_code(self.home, "pair", other.host, sim=other, impl="python")
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn(self.home.line(mac="02:00:00:00:00:41"), self.home.config.read_text())
-        fix = ["living", "pair"]
+        fix = ["-t", "living", "pair"]
         if GO:
             p = self.beam("living", "key", "up")
             self.assertEqual((p.returncode, self.sim.keys()), (1, []))
@@ -1463,11 +1463,23 @@ class Differences(BeamTestCase):
         env = {"ANDROIDTV_HOST": self.sim.host}
         if GO:
             self.fails("key", "up", env=env, err=err(f"a different device answers at {self.sim.host}; pair it again "
-                                                     "with: beam living pair"))
-        p = self.pair_with_code(self.home, "living", "pair", env=env)
+                                                     "with: beam -t living pair"))
+        p = self.pair_with_code(self.home, "-t", "living", "pair", env=env)
         self.assertEqual((p.returncode, p.stderr), (0, b""))
         self.assertIn(self.home.line(), self.home.config.read_text())
         self.ok("key", "up", env=env)
+
+    def test_the_command_to_pair_again_a_tv_named_like_a_command(self):
+        # -t in the command given: beam open pair would open "pair"
+        self.home.tv("open", mac="02:00:00:00:00:99")
+        self.addCleanup(repair, self)
+        if GO:
+            self.fails("key", "up", err=err(f"a different device answers at {self.sim.host}; pair it again with: "
+                                            "beam -t open pair"))
+        p = self.pair_with_code(self.home, "-t", "open", "pair")
+        self.assertEqual((p.returncode, p.stderr), (0, b""))
+        self.assertIn(self.home.line(), self.home.config.read_text())
+        self.ok("key", "up")
 
     def test_the_connection_lost_partway(self):
         # Go says so, exit 1; androidtv went on as if the keys had gone, exit 0
@@ -1635,7 +1647,7 @@ class HandedBack(BeamTestCase):
                     self.home.core_log.unlink(missing_ok=True)
                     self.home.runs_log.unlink(missing_ok=True)
                     runs.append(self.beam(*args, impl=impl))
-                    self.assertEqual(harness.runs(self.home.core_log), [])
+                    self.assertEqual(harness.asked(self.home.core_log), [])
                     self.assertTrue(self.home.androidtv_runs())
                 self.assertEqual(*[(p.returncode, p.stdout, p.stderr) for p in runs])
 
@@ -1652,7 +1664,7 @@ class HandedBack(BeamTestCase):
             runs.append(self.beam("off", impl=impl))
             self.assertEqual(self.sim.keys(), ["POWER"])
             self.assertTrue(self.home.androidtv_runs(), f"impl {impl}: androidtv never ran")
-            self.assertEqual(bool(harness.runs(self.home.core_log)), impl is None,
+            self.assertEqual(bool(harness.asked(self.home.core_log)), impl is None,
                              f"impl {impl}: beam-core ran (or not) as it shouldn't")
         self.assertEqual(*[(p.returncode, p.stdout, p.stderr) for p in runs])
 

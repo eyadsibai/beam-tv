@@ -381,7 +381,7 @@ func TestSameDevice(t *testing.T) {
 	sim, d := aTV(t, map[string]string{"mac": "02:00:00:00:00:99"})
 	h := sim.Host()
 	_, err := d.open(bg)
-	says(t, err, device.ErrNotPaired, "a different device answers at "+h+"; pair it again with: beam living pair")
+	says(t, err, device.ErrNotPaired, "a different device answers at "+h+"; pair it again with: beam -t living pair")
 	for end := time.Now().Add(5 * time.Second); sim.State().Open > 0; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("the connection was left open")
