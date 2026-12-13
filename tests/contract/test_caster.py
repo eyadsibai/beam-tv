@@ -574,8 +574,13 @@ class Service(CasterTestCase):
               for _ in range(6)]
         outs = [(p.communicate(timeout=60)[0], p.returncode) for p in ps]
         self.assertEqual(outs, [(b"", 0)] * 6)
+        # Each client that found none started one. All but the first find its port taken, and
+        # end: on a busy computer only after their clients have their answer.
+        pid = self.home.pid()
+        self.assertTrue(pid)
+        wait_for(lambda: self.home.services() == [pid], "the others to end")
+        self.assertEqual(self.home.pid(), pid)
         self.assertEqual(self.home.daemon_log().count("cast daemon on :"), 1)
-        self.assertTrue(self.home.pid())
 
     def test_quit(self):
         film = self.home.video("a.mp4")

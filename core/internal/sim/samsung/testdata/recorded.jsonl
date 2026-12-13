@@ -1,0 +1,1285 @@
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":1,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":1}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{}"}
+{"op":"http","port":8002,"method":"GET","path":"/api/v2/applications/3201907018807"}
+{"op":"http","port":8002,"method":"POST","path":"/api/v2/applications/3201907018807"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"list_apps\": false}"}
+{"op":"http","port":8002,"method":"GET","path":"/api/v2/applications/3201907018807"}
+{"op":"http","port":8002,"method":"POST","path":"/api/v2/applications/3201907018807"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{}"}
+{"op":"http","port":8002,"method":"GET","path":"/api/v2/applications/3202204027038"}
+{"op":"http","port":8002,"method":"GET","path":"/api/v2/applications/3202009021709"}
+{"op":"http","port":8002,"method":"GET","path":"/api/v2/applications/3201901017640"}
+{"op":"open","id":2,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:1}"}
+{"op":"send","id":2,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"http","port":8002,"method":"POST","path":"/api/v2/applications/3202204027038"}
+{"op":"close","id":2}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"list_apps\": false}"}
+{"op":"http","port":8002,"method":"GET","path":"/api/v2/applications/3202204027038"}
+{"op":"http","port":8002,"method":"GET","path":"/api/v2/applications/3202009021709"}
+{"op":"http","port":8002,"method":"GET","path":"/api/v2/applications/3201901017640"}
+{"op":"open","id":3,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:1}"}
+{"op":"send","id":3,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"http","port":8002,"method":"POST","path":"/api/v2/applications/3202204027038"}
+{"op":"close","id":3}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"list_apps\": \"error\"}"}
+{"op":"http","port":8002,"method":"GET","path":"/api/v2/applications/3202204027038"}
+{"op":"http","port":8002,"method":"GET","path":"/api/v2/applications/3202009021709"}
+{"op":"http","port":8002,"method":"GET","path":"/api/v2/applications/3201901017640"}
+{"op":"open","id":4,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:1}"}
+{"op":"send","id":4,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"http","port":8002,"method":"POST","path":"/api/v2/applications/3202204027038"}
+{"op":"close","id":4}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"open","id":5,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:1}"}
+{"op":"send","id":5,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"http","port":8002,"method":"POST","path":"/api/v2/applications/com.example.nope"}
+{"op":"close","id":5}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"list_apps\": false}"}
+{"op":"http","port":8002,"method":"GET","path":"/api/v2/applications/3202204027038"}
+{"op":"http","port":8002,"method":"GET","path":"/api/v2/applications/3202009021709"}
+{"op":"http","port":8002,"method":"GET","path":"/api/v2/applications/3201901017640"}
+{"op":"open","id":6,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:1}"}
+{"op":"send","id":6,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"http","port":8002,"method":"POST","path":"/api/v2/applications/3202204027038"}
+{"op":"close","id":6}
+{"op":"http","port":8002,"method":"GET","path":"/api/v2/applications/3201601007625"}
+{"op":"http","port":8002,"method":"POST","path":"/api/v2/applications/3201601007625"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"list_apps\": true}"}
+{"op":"open","id":7,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:1}"}
+{"op":"send","id":7,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":7}
+{"op":"http","port":8002,"method":"GET","path":"/api/v2/applications/3202204027038"}
+{"op":"http","port":8002,"method":"GET","path":"/api/v2/applications/3202009021709"}
+{"op":"http","port":8002,"method":"GET","path":"/api/v2/applications/3201901017640"}
+{"op":"open","id":8,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:1}"}
+{"op":"send","id":8,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"http","port":8002,"method":"POST","path":"/api/v2/applications/3202204027038"}
+{"op":"close","id":8}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"open","id":9,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:1}"}
+{"op":"send","id":9,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"http","port":8002,"method":"POST","path":"/api/v2/applications/org.tizen.browser"}
+{"op":"close","id":9}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"apps\": [[\"com.example.noname\", null, 2], [\"3201907018807\", \"Netflix\", 2]]}"}
+{"op":"open","id":10,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:1}"}
+{"op":"send","id":10,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":10}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{}"}
+{"op":"open","id":11,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:1}"}
+{"op":"send","id":11,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":11}
+{"op":"open","id":12,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:1}"}
+{"op":"send","id":12,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":12}
+{"op":"open","id":13,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:1}"}
+{"op":"send","id":13,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":13}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"eden_update\": false}"}
+{"op":"open","id":14,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:1}"}
+{"op":"send","id":14,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":14}
+{"op":"open","id":15,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:1}"}
+{"op":"send","id":15,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":15}
+{"op":"open","id":16,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:1}"}
+{"op":"send","id":16,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":16}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"noise\": true}"}
+{"op":"open","id":17,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:1}"}
+{"op":"send","id":17,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":17}
+{"op":"open","id":18,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:1}"}
+{"op":"send","id":18,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":18}
+{"op":"open","id":19,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:1}"}
+{"op":"send","id":19,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":19}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"list_apps\": false}"}
+{"op":"open","id":20,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:1}"}
+{"op":"send","id":20,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":20}
+{"op":"open","id":21,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:1}"}
+{"op":"send","id":21,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":21}
+{"op":"open","id":22,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:1}"}
+{"op":"send","id":22,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":22}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"list_apps\": \"error\"}"}
+{"op":"open","id":23,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:1}"}
+{"op":"send","id":23,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":23}
+{"op":"open","id":24,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:1}"}
+{"op":"send","id":24,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":24}
+{"op":"open","id":25,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:1}"}
+{"op":"send","id":25,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":25}
+{"op":"reset"}
+{"op":"http","port":8002,"method":"POST","path":"/api/v2/applications/3201512006785"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":26,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":26}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":27,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":27}
+{"op":"reset"}
+{"op":"open","id":28,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:3}"}
+{"op":"send","id":28,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_HDMI3\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":28}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"open","id":29,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:3}"}
+{"op":"send","id":29,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_SOURCE\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":29}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":30,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":30}
+{"op":"reset"}
+{"op":"open","id":31,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:4}"}
+{"op":"send","id":31,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_UP\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"send","id":31,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_DOWN\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"send","id":31,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_LEFT\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":31}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"silent\": [\"ws\"]}"}
+{"op":"open","id":32,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:4}"}
+{"op":"close","id":32}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"power\": \"standby\"}"}
+{"op":"open","id":33,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:4}"}
+{"op":"reset"}
+{"op":"open","id":34,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:4}"}
+{"op":"send","id":34,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_PLAY\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":34}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"open","id":35,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:4}"}
+{"op":"send","id":35,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_PAUSE\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":35}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"open","id":36,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:4}"}
+{"op":"send","id":36,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_STOP\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":36}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"open","id":37,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:4}"}
+{"op":"send","id":37,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_FF\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":37}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"open","id":38,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:4}"}
+{"op":"send","id":38,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_REWIND\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":38}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"open","id":39,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:4}"}
+{"op":"send","id":39,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_MENU\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"send","id":39,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_TOOLS\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":39}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"open","id":40,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:4}"}
+{"op":"send","id":40,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_RETURN\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"send","id":40,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_ENTER\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"send","id":40,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_ENTER\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"send","id":40,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_VOLUP\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"send","id":40,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_VOLDOWN\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"send","id":40,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_CHUP\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"send","id":40,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_CHDOWN\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"send","id":40,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_SOURCE\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"send","id":40,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_FF\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"send","id":40,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_REWIND\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"send","id":40,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_CYAN\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"send","id":40,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_UP\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"send","id":40,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_HOME\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":40}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":41,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":41}
+{"op":"reset"}
+{"op":"open","id":42,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:5}"}
+{"op":"send","id":42,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.apps.launch\", \"to\": \"host\", \"data\": {\"action_type\": \"NATIVE_LAUNCH\", \"appId\": \"org.tizen.browser\", \"metaTag\": \"https://example.com/x\"}}}"}
+{"op":"close","id":42}
+{"op":"open","id":43,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:5}"}
+{"op":"send","id":43,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.apps.launch\", \"to\": \"host\", \"data\": {\"action_type\": \"NATIVE_LAUNCH\", \"appId\": \"org.tizen.browser\", \"metaTag\": \"https://example.com/y\"}}}"}
+{"op":"close","id":43}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"open","id":44,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:5}"}
+{"op":"send","id":44,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.apps.launch\", \"to\": \"host\", \"data\": {\"action_type\": \"DEEP_LINK\", \"appId\": \"111299001912\", \"metaTag\": \"v=dQw4w9WgXcQ\"}}}"}
+{"op":"close","id":44}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":45,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":45}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true, \"next_token\": \"31415926\"}"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"power\": \"on\", \"forget\": true, \"next_token\": \"31415926\"}"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"31415926\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":46,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":46}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"31415926\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"31415926\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"31415926\"}"}
+{"op":"open","id":47,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:7}"}
+{"op":"send","id":47,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_UP\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":47}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"31415926\"}"}
+{"op":"http","port":8002,"method":"GET","path":"/api/v2/applications/3201907018807"}
+{"op":"http","port":8002,"method":"POST","path":"/api/v2/applications/3201907018807"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"31415926\"}"}
+{"op":"open","id":48,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:7}"}
+{"op":"send","id":48,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.apps.launch\", \"to\": \"host\", \"data\": {\"action_type\": \"DEEP_LINK\", \"appId\": \"111299001912\", \"metaTag\": \"v=dQw4w9WgXcQ\"}}}"}
+{"op":"close","id":48}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"31415926\"}"}
+{"op":"open","id":49,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:7}"}
+{"op":"send","id":49,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.apps.launch\", \"to\": \"host\", \"data\": {\"action_type\": \"NATIVE_LAUNCH\", \"appId\": \"org.tizen.browser\", \"metaTag\": \"https://example.com/private-page\"}}}"}
+{"op":"close","id":49}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"31415926\"}"}
+{"op":"open","id":50,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:7}"}
+{"op":"send","id":50,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_PLAY\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":50}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"31415926\"}"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#SetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:SetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>20</DesiredVolume></u:SetVolume></s:Body></s:Envelope>"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"31415926\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"31415926\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":51,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":51}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"31415926\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":52,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:7}"}
+{"op":"send","id":52,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_POWER\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":52}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"power\": \"on\", \"forget\": true, \"next_token\": \"31415926\"}"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"31415926\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":53,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":53}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"31415926\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"31415926\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"31415926\"}"}
+{"op":"open","id":54,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:7}"}
+{"op":"send","id":54,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_UP\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":54}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"31415926\"}"}
+{"op":"http","port":8002,"method":"GET","path":"/api/v2/applications/3201907018807"}
+{"op":"http","port":8002,"method":"POST","path":"/api/v2/applications/3201907018807"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"31415926\"}"}
+{"op":"open","id":55,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:7}"}
+{"op":"send","id":55,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.apps.launch\", \"to\": \"host\", \"data\": {\"action_type\": \"DEEP_LINK\", \"appId\": \"111299001912\", \"metaTag\": \"v=dQw4w9WgXcQ\"}}}"}
+{"op":"close","id":55}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"31415926\"}"}
+{"op":"open","id":56,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:7}"}
+{"op":"send","id":56,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.apps.launch\", \"to\": \"host\", \"data\": {\"action_type\": \"NATIVE_LAUNCH\", \"appId\": \"org.tizen.browser\", \"metaTag\": \"https://example.com/private-page\"}}}"}
+{"op":"close","id":56}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"31415926\"}"}
+{"op":"open","id":57,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:7}"}
+{"op":"send","id":57,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_PLAY\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":57}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"31415926\"}"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#SetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:SetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>20</DesiredVolume></u:SetVolume></s:Body></s:Envelope>"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"31415926\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"31415926\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":58,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":58}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"31415926\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":59,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:7}"}
+{"op":"send","id":59,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_POWER\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":59}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"power\": \"standby\"}"}
+{"op":"open","id":60,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:7}"}
+{"op":"open","id":61,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:7}"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"power\": \"on\", \"forget\": true, \"pairing\": \"deny\"}"}
+{"op":"open","id":62,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:7}"}
+{"op":"close","id":62}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":63,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":63}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":64,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":64}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true, \"next_token\": \"34567890\"}"}
+{"op":"open","id":65,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:9}"}
+{"op":"send","id":65,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_UP\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":65}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":66,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":66}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true, \"pairing\": \"timeout\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":67,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":67}
+{"op":"open","id":68,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:11}"}
+{"op":"close","id":68}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":69,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":69}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true, \"pairing\": \"deny\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":70,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":70}
+{"op":"open","id":71,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:12}"}
+{"op":"close","id":71}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":72,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":72}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true, \"issue_token\": false}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":73,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":73}
+{"op":"open","id":74,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"send","id":74,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_UP\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":74}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":75,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":75}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"silent\": [\"ws\"]}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":76,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":76}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":77,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":77}
+{"op":"reset"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":78,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":78}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":79,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":79}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true, \"next_token\": \"12345678\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":80,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":80}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"open","id":81,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:18}"}
+{"op":"send","id":81,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_UP\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":81}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":82,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":82}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":83,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":83}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":84,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":84}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":85,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":85}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true, \"power\": \"standby\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true, \"garbled\": \"no_device\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true, \"pairing\": \"deny\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":86,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":86}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":87,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":87}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"56789012\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":88,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":88}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"56789012\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":89,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":89}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"56789012\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":90,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":90}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":91,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":91}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":92,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":92}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":93,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":93}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":94,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":94}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":95,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":95}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":96,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":96}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":97,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":97}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"next_token\": \"45678901\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":98,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":98}
+{"op":"open","id":99,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:32}"}
+{"op":"send","id":99,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_UP\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":99}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"open","id":100,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:32}"}
+{"op":"send","id":100,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_DOWN\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":100}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":101,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":101}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true, \"next_token\": \"23456789\"}"}
+{"op":"open","id":102,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"send","id":102,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_UP\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":102}
+{"op":"open","id":103,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:34}"}
+{"op":"send","id":103,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_DOWN\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":103}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":104,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":104}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":105,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":105}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":106,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:36}"}
+{"op":"send","id":106,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_POWER\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":106}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"power\": \"standby\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"garbled\": \"no_device\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"garbled\": \"text\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"power\": \"standby\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"power\": \"standby\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"power\": \"standby\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":107,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":107}
+{"op":"reset"}
+{"op":"open","id":108,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:37}"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"send","id":108,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_HOME\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"close","id":108}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"open","id":109,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:37}"}
+{"op":"send","id":109,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_UP\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"send","id":109,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_HOME\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"send","id":109,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_VOLUP\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"close","id":109}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"open","id":110,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:37}"}
+{"op":"send","id":110,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_HOME\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"close","id":110}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":111,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":111}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true, \"next_token\": \"67890123\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":112,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":112}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":113,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":113}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true, \"pairing\": \"deny\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":114,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":114}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":115,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":115}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":116,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":116}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":117,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":117}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":118,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":118}
+{"op":"reset"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#SetMute\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:SetMute xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredMute>1</DesiredMute></u:SetMute></s:Body></s:Envelope>"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#SetMute\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:SetMute xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredMute>0</DesiredMute></u:SetMute></s:Body></s:Envelope>"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#SetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:SetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>30</DesiredVolume></u:SetVolume></s:Body></s:Envelope>"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"open","id":119,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:44}"}
+{"op":"send","id":119,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_VOLUP\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":119}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"open","id":120,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:44}"}
+{"op":"send","id":120,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_VOLDOWN\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":120}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":121,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":121}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"garbled\": \"text\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"garbled\": \"no_device\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"silent\": [\"rest\"]}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"open","id":122,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:45}"}
+{"op":"send","id":122,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_INFO\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":122}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":123,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":123}
+{"op":"reset"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#SetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:SetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>21</DesiredVolume></u:SetVolume></s:Body></s:Envelope>"}
+{"op":"open","id":124,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:47}"}
+{"op":"send","id":124,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_UP\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":124}
+{"op":"http","port":8002,"method":"GET","path":"/api/v2/applications/3201907018807"}
+{"op":"http","port":8002,"method":"POST","path":"/api/v2/applications/3201907018807"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"list_apps\": \"error\"}"}
+{"op":"open","id":125,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:47}"}
+{"op":"send","id":125,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":125}
+{"op":"open","id":126,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:47}"}
+{"op":"send","id":126,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":126}
+{"op":"open","id":127,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:47}"}
+{"op":"send","id":127,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":127}
+{"op":"open","id":128,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:47}"}
+{"op":"send","id":128,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":128}
+{"op":"open","id":129,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:47}"}
+{"op":"send","id":129,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":129}
+{"op":"open","id":130,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:47}"}
+{"op":"send","id":130,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":130}
+{"op":"open","id":131,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:47}"}
+{"op":"send","id":131,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":131}
+{"op":"reset"}
+{"op":"open","id":132,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:47}"}
+{"op":"send","id":132,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":132}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#SetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:SetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>20</DesiredVolume></u:SetVolume></s:Body></s:Envelope>"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#SetMute\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:SetMute xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredMute>1</DesiredMute></u:SetMute></s:Body></s:Envelope>"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":133,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:47}"}
+{"op":"send","id":133,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_POWER\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":133}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"open","id":134,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:47}"}
+{"op":"send","id":134,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_UP\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":134}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"open","id":135,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:47}"}
+{"op":"send","id":135,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"http","port":8002,"method":"POST","path":"/api/v2/applications/3201907018807"}
+{"op":"close","id":135}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"open","id":136,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:47}"}
+{"op":"send","id":136,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.installedApp.get\", \"to\": \"host\"}}"}
+{"op":"close","id":136}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"open","id":137,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:47}"}
+{"op":"send","id":137,"text":"{\"method\": \"ms.channel.emit\", \"params\": {\"event\": \"ed.apps.launch\", \"to\": \"host\", \"data\": {\"action_type\": \"NATIVE_LAUNCH\", \"appId\": \"org.tizen.browser\", \"metaTag\": \"https://example.com/\"}}}"}
+{"op":"close","id":137}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":138,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":138}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":139,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":139}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#SetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:SetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>33</DesiredVolume></u:SetVolume></s:Body></s:Envelope>"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#SetMute\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:SetMute xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredMute>0</DesiredMute></u:SetMute></s:Body></s:Envelope>"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"open","id":140,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:49}"}
+{"op":"send","id":140,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_UP\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"send","id":140,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_RETURN\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":140}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":8002,"method":"GET","path":"/api/v2/applications/3201907018807"}
+{"op":"http","port":8002,"method":"POST","path":"/api/v2/applications/3201907018807"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"open","id":141,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token={token:49}"}
+{"op":"send","id":141,"text":"{\"method\": \"ms.remote.control\", \"params\": {\"Cmd\": \"Click\", \"DataOfCmd\": \"KEY_HDMI2\", \"Option\": \"false\", \"TypeOfRemote\": \"SendRemoteKey\"}}"}
+{"op":"close","id":141}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":142,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":142}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"power\": \"standby\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"power\": \"standby\"}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"reset"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#SetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:SetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>31</DesiredVolume></u:SetVolume></s:Body></s:Envelope>"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#SetMute\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:SetMute xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredMute>1</DesiredMute></u:SetMute></s:Body></s:Envelope>"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#SetMute\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:SetMute xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredMute>0</DesiredMute></u:SetMute></s:Body></s:Envelope>"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"reset"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#SetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:SetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>31</DesiredVolume></u:SetVolume></s:Body></s:Envelope>"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#SetMute\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:SetMute xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredMute>1</DesiredMute></u:SetMute></s:Body></s:Envelope>"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#SetMute\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:SetMute xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredMute>0</DesiredMute></u:SetMute></s:Body></s:Envelope>"}
+{"op":"http","port":9197,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":143,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":143}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"fault\": \"no 27182818 here\"}"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#SetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:SetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>20</DesiredVolume></u:SetVolume></s:Body></s:Envelope>"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#SetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:SetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>20</DesiredVolume></u:SetVolume></s:Body></s:Envelope>"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#SetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:SetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>20</DesiredVolume></u:SetVolume></s:Body></s:Envelope>"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#SetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:SetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>20</DesiredVolume></u:SetVolume></s:Body></s:Envelope>"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#SetMute\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:SetMute xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredMute>1</DesiredMute></u:SetMute></s:Body></s:Envelope>"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#SetMute\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:SetMute xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredMute>1</DesiredMute></u:SetMute></s:Body></s:Envelope>"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":144,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":144}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"refusal\": {\"event\": \"27182818\", \"from\": \"host\"}}"}
+{"op":"open","id":145,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"close","id":145}
+{"op":"open","id":146,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"close","id":146}
+{"op":"open","id":147,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"close","id":147}
+{"op":"open","id":148,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"close","id":148}
+{"op":"open","id":149,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"close","id":149}
+{"op":"open","id":150,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"close","id":150}
+{"op":"open","id":151,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"close","id":151}
+{"op":"open","id":152,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"close","id":152}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":153,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":153}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":154,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":154}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":155,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":155}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":156,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":156}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":157,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":157}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":158,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":158}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":159,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":159}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":160,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":160}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"refusal\": {\"event\": \"27182818\", \"from\": \"host\"}}"}
+{"op":"open","id":161,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":161}
+{"op":"open","id":162,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":162}
+{"op":"open","id":163,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":163}
+{"op":"open","id":164,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":164}
+{"op":"open","id":165,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":165}
+{"op":"open","id":166,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":166}
+{"op":"open","id":167,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":167}
+{"op":"open","id":168,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":168}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":169,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":169}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":170,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":170}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":171,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":171}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":172,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":172}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":173,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":173}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":174,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":174}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":175,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":175}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":176,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":176}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"refusal\": {\"event\": \"ms.channel.unauthorized.27182818\", \"from\": \"host\"}}"}
+{"op":"open","id":177,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"close","id":177}
+{"op":"open","id":178,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"close","id":178}
+{"op":"open","id":179,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"close","id":179}
+{"op":"open","id":180,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"close","id":180}
+{"op":"open","id":181,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"close","id":181}
+{"op":"open","id":182,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"close","id":182}
+{"op":"open","id":183,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"close","id":183}
+{"op":"open","id":184,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"close","id":184}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":185,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":185}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":186,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":186}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":187,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":187}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":188,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":188}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":189,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":189}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":190,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":190}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":191,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":191}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":192,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":192}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"refusal\": {\"event\": \"ms.channel.unauthorized.27182818\", \"from\": \"host\"}}"}
+{"op":"open","id":193,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":193}
+{"op":"open","id":194,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":194}
+{"op":"open","id":195,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":195}
+{"op":"open","id":196,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":196}
+{"op":"open","id":197,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":197}
+{"op":"open","id":198,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":198}
+{"op":"open","id":199,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":199}
+{"op":"open","id":200,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":200}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":201,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":201}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":202,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":202}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":203,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":203}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":204,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":204}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":205,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":205}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":206,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":206}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":207,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":207}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":208,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":208}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"refusal\": {\"event\": \"ms.channel.unauthorized\", \"from\": \"27182818\"}}"}
+{"op":"open","id":209,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"close","id":209}
+{"op":"open","id":210,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"close","id":210}
+{"op":"open","id":211,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"close","id":211}
+{"op":"open","id":212,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"close","id":212}
+{"op":"open","id":213,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"close","id":213}
+{"op":"open","id":214,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"close","id":214}
+{"op":"open","id":215,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"close","id":215}
+{"op":"open","id":216,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"close","id":216}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":217,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":217}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":218,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":218}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":219,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":219}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":220,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":220}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":221,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":221}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":222,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":222}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":223,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":223}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":224,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":224}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"refusal\": {\"event\": \"ms.channel.unauthorized\", \"from\": \"27182818\"}}"}
+{"op":"open","id":225,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":225}
+{"op":"open","id":226,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":226}
+{"op":"open","id":227,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":227}
+{"op":"open","id":228,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":228}
+{"op":"open","id":229,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":229}
+{"op":"open","id":230,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":230}
+{"op":"open","id":231,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":231}
+{"op":"open","id":232,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":232}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":233,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":233}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":234,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":234}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":235,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":235}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":236,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":236}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":237,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":237}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":238,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":238}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":239,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":239}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":240,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":240}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"reason\": \"Forbidden 27182818\"}"}
+{"op":"open","id":241,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"open","id":242,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"open","id":243,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"open","id":244,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"open","id":245,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"open","id":246,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"open","id":247,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"open","id":248,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D&token=27182818"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":249,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":250,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":251,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":252,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":253,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":254,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":255,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":256,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"reason\": \"Forbidden 27182818\"}"}
+{"op":"open","id":257,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"open","id":258,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"open","id":259,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"open","id":260,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"open","id":261,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"open","id":262,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"open","id":263,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"open","id":264,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":265,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":266,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":267,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":268,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":269,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":270,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":271,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":272,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"reset"}
+{"op":"http","port":9197,"method":"POST","path":"/_sim/set","body":"{\"forget\": true}"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":273,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":273}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":274,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":274}
+{"op":"reset"}
+{"op":"http","port":8001,"method":"GET","path":"/api/v2/"}
+{"op":"open","id":275,"port":8002,"path":"/api/v2/channels/samsung.remote.control?name=QmVhbQ%3D%3D"}
+{"op":"close","id":275}
+{"op":"reset"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"}
+{"op":"http","port":9197,"method":"GET","path":"/dmr"}
+{"op":"http","port":9197,"method":"POST","path":"/upnp/control/RenderingControl1","headers":{"Content-Type":"text/xml; charset=\"utf-8\"","Soapaction":"\"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\""},"body":"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetVolume xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>"}
