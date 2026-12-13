@@ -20,13 +20,17 @@ once this process is gone, however it went.
 import atexit
 import os
 import pathlib
+import pty
+import select
 import shutil
 import signal
 import socket
 import subprocess
 import sys
 import tempfile
+import termios
 import threading
+import time
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -292,6 +296,108 @@ class Home:
     def popen(self, tool, *args, env=None, **kw):
         return subprocess.Popen(self.argv(tool) + [str(a) for a in args],
                                 env={**self.env, **(env or {})}, cwd=self.root, **kw)
+
+
+def terminal_settings(fd):
+    """A terminal's settings, as a test compares them. PENDIN is left out: the BSD kernels
+    (macOS) set it themselves whenever a terminal goes back to canonical mode, to say input
+    is pending; it's the terminal's state, not a setting a program changes or restores."""
+    attrs = termios.tcgetattr(fd)
+    attrs[3] &= ~termios.PENDIN
+    return attrs
+
+
+class Terminal:
+    """A program in a pseudo-terminal, as beam remote runs in one, and what it writes there
+    (out). A thread reads the terminal from the start until the program has ended, as a real
+    terminal does: on macOS a program that changes its terminal's settings with TCSADRAIN
+    (tvcommon.py's remote), or is the last to close it, waits until its output has been read,
+    so a test that stops reading after the last text it looks for can wait for ever.
+    reads=False is a terminal nobody reads.
+
+    The program runs in a process group of its own (a test's Ctrl-C goes to the group), but
+    not a session of its own: on macOS a session leader's exit revokes its controlling
+    terminal, and the test couldn't read the terminal's settings (restored()) after it."""
+
+    def __init__(self, case, argv, env, cwd, reads=True, **popen):
+        self.case = case
+        self.out = bytearray()
+        self.ended = threading.Event()
+        self.master, self.slave = pty.openpty()
+        self.before = terminal_settings(self.slave)   # before the program can have changed them
+        case.addCleanup(self.close)
+        self.p = None
+        self.p = subprocess.Popen(argv, env=env, cwd=cwd, process_group=0,
+                                  **{"stdin": self.slave, "stdout": self.slave, "stderr": self.slave, **popen})
+        self.reader = threading.Thread(target=self._read, daemon=True)
+        if reads:
+            self.reader.start()
+
+    def _read(self):
+        while not self.ended.is_set():
+            gone = self.p.poll() is not None   # before the look: what it wrote last is there by then
+            try:
+                if select.select([self.master], [], [], 0.1)[0]:
+                    chunk = os.read(self.master, 4096)
+                    if not chunk:
+                        return
+                    self.out.extend(chunk)
+                elif gone:
+                    return
+            except OSError:
+                return
+
+    def until(self, cond, what, timeout=30):
+        end = time.monotonic() + timeout
+        while not cond():
+            if time.monotonic() > end:
+                self.case.fail(f"waited {timeout}s for {what}; the terminal shows {bytes(self.out)!r}")
+            time.sleep(0.02)
+
+    def wait_for(self, text, what=None, timeout=30):
+        self.until(lambda: text in self.out, what or repr(text), timeout)
+
+    def wait_raw(self):
+        """Until the program has put the terminal in raw mode, which drops what was typed before."""
+        self.until(lambda: not termios.tcgetattr(self.master)[3] & (termios.ICANON | termios.ECHO),
+                   "the program to put the terminal in raw mode")
+
+    def write(self, keys):
+        os.write(self.master, keys)
+
+    def wait(self, timeout=30):
+        """The program's exit code, once it has ended and all it wrote is in out."""
+        code = self.p.wait(timeout)
+        if self.reader.ident:
+            self.reader.join(timeout)
+        return code
+
+    def restored(self):
+        """Whether the terminal has the settings it had before the program started."""
+        return terminal_settings(self.slave) == self.before
+
+    def hang_up(self):
+        """The terminal goes away, as when its window is closed."""
+        self.ended.set()
+        if self.reader.ident:
+            self.reader.join(5)
+        if self.master is not None:
+            os.close(self.master)
+            self.master = None
+
+    def close(self):
+        if self.p and self.p.poll() is None:
+            self.p.kill()
+            self.p.wait()
+        for f in (self.p.stdout, self.p.stderr) if self.p else ():
+            if f:
+                f.close()
+        # The master first: closing the slave waits for a terminal that still has output to read
+        if self.p:
+            self.hang_up()
+        else:
+            os.close(self.master)
+        os.close(self.slave)
 
 
 def free_port():
