@@ -144,7 +144,7 @@ func TestPipe(t *testing.T) {
 	hello := readyLine + `{"power": "Active"}` + "\n" + `{"app": "com.google.android.tvlauncher", "grid": ""}` + "\n"
 	eventually(t, "what it says first", func() bool { return p.out.String() == hello })
 	p.send("key up", "text hi", "enter", "del 2", "del", "del -3", "click", "key", "text", "nonsense", "wake", "seek 5")
-	p.send("key bogus", "move 1", "move 1 2 3", "move x 1", "move 1 y", "move nan 1", "scroll", "scroll x", "del x", "key h\xffome", "scroll 1")
+	p.send("key bogus", "move 1", "move 1 2 3", "move x 1", "move 1 y", "move nan 1", "scroll", "scroll x", "del x", "del 99999999999999999999", "key h\xffome", "scroll 1")
 	want := codes(t, "DPAD_UP", "ENTER", "DEL", "DEL", "DEL", "DEL", "ENTER", "HOME", "DPAD_DOWN")
 	want[1], want[6] = codes(t, "DPAD_CENTER")[0], codes(t, "DPAD_CENTER")[0]
 	eventually(t, "the keys", func() bool { return len(pressed(sim)) >= len(want) })
@@ -177,6 +177,7 @@ androidtv pipe: move: could not convert string to float: 'y'
 androidtv pipe: scroll: could not convert string to float: ''
 androidtv pipe: scroll: could not convert string to float: 'x'
 androidtv pipe: del: invalid literal for int() with base 10: 'x'
+androidtv pipe: del: that's too many
 ` {
 		t.Errorf("said %s", got)
 	}
@@ -206,6 +207,20 @@ func logged() string {
 	return string(b)
 }
 
+// A move that isn't a number doesn't stall the pad.
+func TestPipePadAfterNonsense(t *testing.T) {
+	sim, d := aTV(t, nil)
+	p := pipeTo(t, d)
+	for _, bad := range []string{"move nan 0", "move inf 0"} {
+		n := len(pressed(sim))
+		p.send(bad, "move 200 0", "click")
+		eventually(t, "arrows after "+bad, func() bool {
+			k := pressed(sim)[n:]
+			return len(k) > 1 && k[0] == codes(t, "DPAD_RIGHT")[0] && k[len(k)-1] == codes(t, "DPAD_CENTER")[0]
+		})
+	}
+}
+
 func TestPipeEnds(t *testing.T) {
 	// the TV goes away: said, and it ends
 	sim, d := aTV(t, nil)
@@ -221,6 +236,23 @@ func TestPipeEnds(t *testing.T) {
 	p.in.Close()
 	if err, got := p.ends(), logged(); err != nil || !strings.Contains(got, "androidtv pipe: closed after ") {
 		t.Errorf("%v, logged %q", err, got)
+	}
+	// in the middle of a long delete too
+	sim, d = aTV(t, nil)
+	p = pipeTo(t, d)
+	p.send("del 1000000000")
+	eventually(t, "a few", func() bool { return len(pressed(sim)) > 2 })
+	sim.Close()
+	says(t, p.ends(), device.ErrUnreachable, "the connection to the TV closed")
+	// closed while adb is still trying: nothing said about that
+	a := withAdb(t, nil)
+	a.set(map[string][]adbSays{"*": {{Wait: 5 * time.Second}}})
+	_, d = aTV(t, map[string]string{"adb": "1"})
+	p = pipeTo(t, d)
+	eventually(t, "adb", func() bool { return len(a.calls()) > 0 })
+	p.in.Close()
+	if err := p.ends(); err != nil || p.errs.String() != "" {
+		t.Errorf("%v, said %q", err, p.errs.String())
 	}
 	// the caller stops it
 	_, d = aTV(t, nil)

@@ -206,19 +206,13 @@ func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) (err er
 	// dropped, so a long swipe can't build up seconds of arrows ahead of the next click
 	arrows := make(chan string, dpadBacklog)
 	var waiting atomic.Int32 // the arrows queued, and the one going out
-	lost := make(chan error, 1)
 	inBackground(&tasks, func() {
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case k := <-arrows:
-				if err := s.press(k); err != nil {
-					select {
-					case lost <- err:
-					default:
-					}
-				}
+				s.press(k) // one that fails ends the connection, and so the pipe (s.r.Done)
 				sleep(ctx, arrowGap)
 				waiting.Add(-1)
 			}
@@ -353,8 +347,6 @@ func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) (err er
 			return ctx.Err()
 		case <-s.r.Done():
 			return s.lost(s.r.Err())
-		case err := <-lost:
-			return err
 		case line, ok := <-lines:
 			if !ok {
 				return nil
