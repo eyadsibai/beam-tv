@@ -1,0 +1,247 @@
+package caster
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+)
+
+// TestWordsAsThePythonCast: what cast says by itself, with no service to ask, is the Python one's
+// to the letter.
+func TestWordsAsThePythonCast(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.python()
+	for _, d := range []string{"show", "empty", "odd ones"} {
+		if err := os.Mkdir(h.path(d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, n := range []string{"show/e10.mkv", "show/e2.mkv", "show/.hidden.mkv", "show/notes.txt", "empty/notes.txt", "odd ones/naïve 'film' \".mp4"} {
+		h.write(n, "x", 0o600)
+	}
+	// Videos with places, with a picture, and gone
+	if err := os.MkdirAll(h.state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.write("state/cast/positions.json", `{"`+h.path("a.mp4")+`": {"pos": 200, "dur": 600, "t": 1}, "`+h.path("b.mp4")+`": {"pos": 590, "dur": 600}}`, 0o600)
+	h.write("videos.json", `[{"path": "`+h.path("a.mp4")+`", "name": "é", "size": 1.5}, {"path": "`+h.path("b.mp4")+`", "subs": null}, {"path": "/gone.mp4", "x": [true, {}]}]`, 0o600)
+	h.write("bin/beam", "#!/bin/sh\n[ \"$*\" != 'tv host' ] || [ \"$BEAM_TV\" = attic ] || echo 192.0.2.7\n[ \"$*\" != videos ] || cat '"+h.path("videos.json")+"'\n", 0o755)
+	h.write("bin/ffmpeg", "#!/bin/sh\necho \"$*\" | sed 's/tmp[^/]*jpg$/tmp.jpg/' >> '"+h.path("ffmpeg-ran")+"'\nfor out; do :; done\ncase \"$*\" in *'-ss 30'*) : > \"$out\";; *b.mp4*) ;; *) echo x > \"$out\";; esac\n", 0o755)
+
+	a, b := h.path("a.mp4"), h.path("b.mp4")
+	check := func(env []string, stdin string, args ...string) string {
+		t.Helper()
+		goCmd, pyCmd := h.command(args...), h.pythonCommand(args...)
+		goCmd.Env, pyCmd.Env = append(slices.Clone(h.env), env...), append(slices.Clone(h.env), env...)
+		goCmd.Stdin, pyCmd.Stdin = strings.NewReader(stdin), strings.NewReader(stdin)
+		goCmd.Dir, pyCmd.Dir = h.dir, h.dir
+		got, want := h.says(goCmd), h.says(pyCmd)
+		if got != want {
+			t.Errorf("cast %q %q %q\nGo:     %s\nPython: %s", args, env, stdin, got, want)
+		}
+		return got
+	}
+	for _, args := range [][]string{{}, {"-h"}, {"--help"}, {"help", "x"}, {"dance"}, {"it's"}, {"seek"}, {"seek", "1", "2"}, {"jump"}, {"remove"}, {"move", "1"},
+		{"play"}, {"add"}, {"add", "--folder"}, {"play", "--loud", a}, {"add", "--zz", "--aa"}, {"play", "gone.mp4"}, {"play", "empty"}, {"play", "empty/notes.txt", "gone"},
+		{"play", "--to"}, {"play", "--to", "--all", a}, {"play", "--to", " , ", a}, {"play", "--to=", a}, {"play", "--to=living", "--all", a}, {"play", a, "--to", "nobody"},
+		{"add", "--to", "living", a}, {"play", "--all", a, b}, {"play", "--all", "show"}, {"play", "--to", "desk", a}, {"play", "--to", "desk,desk,empty", a},
+		{"play", "--library=x", a}, {"status"}, {"status", "--json"}, {"status", "x"}, {"quit"}, {"quit", "x"}, {"videos"}, {"thumbs"}, {"videos"}, {"thumbs"}} {
+		env := []string{"TV_x="}
+		if slices.Contains(args, "desk") || slices.Contains(args, "desk,desk,empty") {
+			h.write("config/beam/config", "BEAM_TV_desk=\"cec\"\nBEAM_TV_empty=\"samsung\"\n", 0o600)
+		}
+		check(env, "", args...)
+		h.write("config/beam/config", "BEAM_TV_living=\"dlna 192.0.2.7\"\nBEAM_TV_kitchen=\"chromecast 192.0.2.8\"\n", 0o600)
+	}
+	for _, in := range []string{"", "\n \n", a + "\n/secret/gone.mp4\n", "\xff\n", strings.Repeat("x", 17000), strings.Repeat("x\n", 600_000), "empty\r\n", " gone \n"} {
+		check(nil, in, "play", "--stdin")
+		check(nil, in, "add", a, "--stdin")
+	}
+	check([]string{"BEAM_TV=attic"}, "", "play", a)
+	check([]string{"BEAM_TV=attic"}, "", "next")
+	if got := check(nil, "", "videos"); strings.Count(got, `.jpg"`) != 1 || !strings.Contains(got, `"position": 200, "duration": 600`) {
+		t.Error("the videos: ", got)
+	}
+	data, _ := os.ReadFile(h.path("ffmpeg-ran"))
+	// Go made a's picture, and found none for b; then Python, and Go again, tried b once more each
+	if lines := strings.Split(strings.TrimSpace(string(data)), "\n"); len(lines) != 2+3*4 || lines[2] != lines[5] || lines[2] != lines[11] {
+		t.Errorf("ffmpeg ran %d times:\n%s", len(lines), data)
+	}
+	h.write("config/beam/config", "", 0o600)
+	check(nil, "", "play", "--all", a)
+	if h.pid() != 0 {
+		t.Error("one of these started the service")
+	}
+}
+
+// shelf is a library with one season in it.
+type shelf struct{ Library }
+
+func (shelf) Describe(_ context.Context, srcs []string, folder bool) ([]Titled, error) {
+	if strings.HasSuffix(srcs[0], "9") {
+		return nil, errors.New("not a library item: " + py.Repr(srcs[0]) + " (" + srcs[0] + ")")
+	}
+	out := []Titled{{"library:jelly:1", "One"}, {"library:jelly:2", "Two"}}
+	if !folder {
+		out = out[:1]
+	}
+	return out, nil
+}
+
+// TestWhatIsAskedOfTheService: each command line's request.
+func TestWhatIsAskedOfTheService(t *testing.T) {
+	h := newHome(t)
+	for _, e := range h.env {
+		k, v, _ := strings.Cut(e, "=")
+		t.Setenv(k, v)
+	}
+	for _, k := range []string{"BEAM_TV", "CAST_HOST"} {
+		t.Setenv(k, "")
+	}
+	if err := os.Mkdir(h.path("show"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"show/e10.mkv", "show/e2.mkv", "show/e1.mkv"} {
+		h.write(n, "x", 0o600)
+	}
+	t.Chdir(h.dir)
+	const to = `"host": "192.0.2.7", "tv": "living"`
+	path := func(names ...string) string {
+		for i, n := range names {
+			names[i] = `"` + h.path(n) + `"`
+		}
+		return strings.Join(names, ", ")
+	}
+	opts := func(more string) string { return `{"transcode": false, "no_subs": false, ` + more + `}` }
+	for _, c := range []struct{ line, stdin, env, args, opts string }{
+		{"play a.mp4", "", "", path("a.mp4"), opts(`"start": 0, ` + to)},
+		{"play --transcode --no-subs ~/a.mp4", "", "", path("a.mp4"), `{"transcode": true, "no_subs": true, "start": 0, ` + to + `}`},
+		{"add show", "", "", path("show/e1.mkv", "show/e2.mkv", "show/e10.mkv"), opts(`"start": 0, ` + to)},
+		{"play a.mp4 --folder show/e2.mkv", "", "", path("a.mp4", "b.mp4", "show/e1.mkv", "show/e2.mkv", "show/e10.mkv"), opts(`"start": 3, ` + to)},
+		{"play a.mp4 HTTPS://x.example/v?t=1 --stdin", " http://y.example/ \nb.mp4\r\n", "",
+			path("a.mp4") + `, "HTTPS://x.example/v?t=1", "http://y.example/", ` + path("b.mp4"), opts(`"start": 0, ` + to)},
+		{"play library:jelly:1 --folder", "", "", `"library:jelly:1", "library:jelly:2"`,
+			opts(`"start": 0, "titles": {"library:jelly:1": "One", "library:jelly:2": "Two"}, ` + to)},
+		{"add 1 --library", "", "", `"library:jelly:1"`, opts(`"start": 0, "titles": {"library:jelly:1": "One"}, ` + to)},
+		{"play a.mp4", "", "BEAM_TV=kitchen", path("a.mp4"), opts(`"start": 0, "host": "192.0.2.7", "tv": "kitchen", "via": "chromecast"`)},
+		{"next", "", "BEAM_TV=kitchen", "", `{"host": "192.0.2.7", "tv": "kitchen", "via": "chromecast"}`},
+		{"resume", "", "CAST_HOST=192.0.2.99", "", `{"host": "192.0.2.99", "tv": "living"}`},
+		{"jump 2", "", "", `"2"`, `{` + to + `}`},
+		{"seek +30", "", "", `"+30"`, `{}`},
+		{"move 1 2", "", "", `"1", "2"`, `{}`},
+		{"pause", "", "", ``, `{}`},
+		{"play a.mp4 --all", "", "", path("a.mp4"), opts(`"start": 0, "group": [{"name": "living", "kind": "dlna", "host": "192.0.2.7", "via": "dlna"}, ` +
+			`{"name": "kitchen", "kind": "chromecast", "host": "192.0.2.8", "via": "chromecast"}], "skipped": []`)},
+		{"play a.mp4 --to kit,living,kitchen", "", "", path("a.mp4"), opts(`"start": 0, "group": [{"name": "kitchen", "kind": "chromecast", "host": "192.0.2.8", "via": "chromecast"}, ` +
+			`{"name": "living", "kind": "dlna", "host": "192.0.2.7", "via": "dlna"}], "skipped": []`)},
+	} {
+		k, v, _ := strings.Cut(c.env, "=")
+		if k != "" {
+			os.Setenv(k, v)
+		}
+		cmd := &command{stdin: strings.NewReader(c.stdin), stderr: &bytes.Buffer{}, library: shelf{}}
+		words := strings.Fields(c.line)
+		for i, w := range words {
+			if strings.HasPrefix(w, "~") {
+				words[i] = py.ExpandUser(w)
+			}
+		}
+		args, got, err := cmd.parse(words[0], words[1:])
+		if err != nil {
+			t.Errorf("%s: %v", c.line, err)
+		} else if a := py.Dumps(args, true); a != "["+c.args+"]" || py.Dumps(got, true) != c.opts {
+			t.Errorf("%s:\n%s %s\nnot\n[%s] %s", c.line, a, py.Dumps(got, true), c.args, c.opts)
+		}
+		if k != "" {
+			os.Setenv(k, "")
+		}
+	}
+	// What came on stdin is never said back
+	for in, want := range map[string]string{"library:x:secret9": "not a library item: line 1 of stdin (line 1 of stdin)", "secret.mp4": "no such file: line 1 of stdin"} {
+		cmd := &command{stdin: strings.NewReader(in), library: shelf{}}
+		if _, _, err := cmd.parse("play", []string{"--stdin"}); err == nil || err.Error() != want {
+			t.Error(err)
+		}
+	}
+	for line, want := range map[string]string{"play --to living library:jelly:1": "a broadcast plays files and links; play a library item on one TV"} {
+		cmd := &command{library: shelf{}}
+		words := strings.Fields(line)
+		if _, _, err := cmd.parse(words[0], words[1:]); err == nil || err.Error() != want {
+			t.Error(err)
+		}
+	}
+	if _, _, err := (&command{}).parse("play", []string{"library:jelly:1"}); err == nil || err.Error() != "this cast can't play from a media library" {
+		t.Error(err)
+	}
+}
+
+func TestPrintStatus(t *testing.T) {
+	for in, want := range map[string]string{
+		`{}`: "nothing queued\n",
+		`{"state": "stopped", "index": 1, "position": 5, "duration": 60, "message": "Stopped on the TV", "queue": [{"title": "a"}, {"title": "b"}]}`: "stopped  (Stopped on the TV)\n   1. a\n▶  2. b\n",
+		`{"state": "playing", "index": 0, "position": 3725, "duration": 7200, "queue": [{"title": "a"}]}`:                                            "playing  1:02:05 / 2:00:00\n▶  1. a\n",
+		`{"state": "playing", "index": 0, "position": 3, "duration": 0, "queue": [{"title": "a"}]}`:                                                  "playing\n▶  1. a\n",
+		`{"state": "paused", "index": 0, "position": 3, "duration": 9, "leader": "b", "queue": [{"title": "a"}], "group": [{"name": "salón", "state": "error", "message": "no"},
+		  {"name": "b", "state": "playing", "position": 61}, {"name": "c", "state": "playing", "position": 61, "mode": "tvapp"}]}`: "paused  0:03 / 0:09\n" +
+			"  salón  error  (no)\n  b      playing  1:01  [leader]\n  c      playing\n▶  1. a\n",
+	} {
+		v, err := py.Load([]byte(in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var b bytes.Buffer
+		(&command{stdout: &b}).printStatus(py.AsObject(v))
+		if b.String() != want {
+			t.Errorf("%s:\n%s\nnot\n%s", in, b.String(), want)
+		}
+	}
+}
+
+// TestInBeamsLog: the line beam leaves to cast, or the reason beam reads for its own.
+func TestInBeamsLog(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	log := func() string {
+		data, _ := os.ReadFile(h.path("state/beam/beam.log"))
+		os.Remove(h.path("state/beam/beam.log"))
+		return string(data)
+	}
+	gone := "play"
+	h.cast(gone, "/v/secret.mp4")
+	if l := log(); !strings.Contains(l, " cast ERROR ") || !strings.Contains(l, "no such file") || strings.Contains(l, "secret") {
+		t.Error("by itself: ", l)
+	}
+	h.env = append(h.env, "BEAM_LOG_CMD=cast play", "BEAM_LOG_START=1")
+	h.cast(gone, "/v/secret.mp4")
+	if l := log(); !strings.Contains(l, " beam ERROR ") || !strings.Contains(l, "cast play: exit 1 in ") || strings.Contains(l, "secret") || strings.Contains(l, " cast ERROR ") {
+		t.Error("as beam: ", l)
+	}
+	h.env[len(h.env)-2] = "BEAM_LOG_CMD=cast play; rm /v/secret.mp4"
+	h.cast("status")
+	if l := log(); l != "" {
+		t.Error("not a command of beam's: ", l)
+	}
+	errFile := h.path("why")
+	h.env = append(h.env[:len(h.env)-2], "BEAM_ERRFILE="+errFile)
+	h.cast(gone, "/v/secret.mp4")
+	if l := log(); l != "" {
+		t.Error("under beam: ", l)
+	}
+	if data, _ := os.ReadFile(errFile); !strings.HasPrefix(string(data), "no such file") || strings.Contains(string(data), "secret") {
+		t.Errorf("%q", data)
+	}
+	// The service isn't beam's command: it keeps none of these
+	h.ok("", "stop")
+	if env, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(h.pid()), "environ")); err == nil && bytes.Contains(env, []byte("BEAM_ERRFILE")) {
+		t.Error("the service has BEAM_ERRFILE")
+	}
+}

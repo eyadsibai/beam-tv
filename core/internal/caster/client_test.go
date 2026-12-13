@@ -1,0 +1,407 @@
+package caster
+
+import (
+	"bytes"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+)
+
+const (
+	gone  = "its install is gone"
+	newer = "it's from another install of cast"
+)
+
+func outOfDate(why string) string {
+	return "cast: the background service is out of date (" + why + "); it restarts at the next `cast play` or `cast add`\n"
+}
+
+// install puts a copy of this cast in the home, which an upgrade can then change.
+func (h *home) install() {
+	h.Helper()
+	data, err := os.ReadFile(h.exe)
+	if err != nil {
+		h.Fatal(err)
+	}
+	h.exe = h.path("bin/beam-core")
+	if err := os.WriteFile(h.exe, data, 0o755); err != nil {
+		h.Fatal(err)
+	}
+}
+
+// upgrade puts another build in its place, as a package does: a new file, under the same name.
+func (h *home) upgrade() {
+	h.Helper()
+	data, err := os.ReadFile(h.exe)
+	if err == nil {
+		err = os.WriteFile(h.exe+".new", append(data, "upgraded"...), 0o755)
+	}
+	if err == nil {
+		err = os.Rename(h.exe+".new", h.exe)
+	}
+	if err != nil {
+		h.Fatal(err)
+	}
+}
+
+func TestAnUpgrade(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.install()
+	a, b := h.path("a.mp4"), h.path("b.mp4")
+	h.ok("", "play", a)
+	pid := h.pid()
+	h.upgrade()
+
+	// While it plays, only a new video replaces it
+	h.ok(outOfDate(newer), "pause")
+	h.ok(outOfDate(newer)+"paused  3:20 / 10:00\n▶  1. a.mp4\n", "status")
+	time.Sleep(300 * time.Millisecond)
+	if h.pid() != pid {
+		t.Fatal("it was stopped in the middle of a video")
+	}
+	h.ok("cast: restarting the background service ("+newer+")\n", "play", b)
+	if p := h.pid(); p == pid || p == 0 {
+		t.Error("it wasn't replaced")
+	}
+	h.ok("playing  3:20 / 10:00\n▶  1. b.mp4\n", "status")
+
+	// Only its time is another: the same
+	if err := os.Chtimes(h.exe, time.Time{}, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	h.ok(outOfDate(newer), "pause")
+
+	// Idle, it's replaced without a word, or ends by itself
+	h.ok(outOfDate(newer), "stop")
+	h.until("the old one's end", func() bool { return h.pid() == 0 })
+	if !strings.Contains(h.log(), "this install of cast is gone or was upgraded; exiting") {
+		t.Error(h.log())
+	}
+	h.ok("", "stop")
+	pid = h.pid()
+	if err := os.Remove(h.exe); err != nil {
+		t.Fatal(err)
+	}
+	h.until("its end once its install is gone", func() bool { return h.pid() == 0 })
+}
+
+// TestPython is this client with a Python service, and the Python client with this service.
+func TestPython(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	a, b := h.path("a.mp4"), h.path("b.mp4")
+	python := func(want string, args ...string) {
+		t.Helper()
+		if got := h.says(h.pythonCommand(args...)); got != want {
+			t.Fatalf("the Python cast %q said %q, not %q\ndaemon.log:\n%s", args, got, want, h.log())
+		}
+	}
+	playing := func(name string) string { return "playing  3:20 / 10:00\n▶  1. " + name + "\n" }
+
+	// A Python service that plays stays, and does as this client says
+	python("", "play", a)
+	old := h.pid()
+	h.ok(outOfDate(newer)+playing("a.mp4"), "status")
+	h.ok(outOfDate(newer), "pause")
+	if h.pid() != old {
+		t.Fatal("it was stopped in the middle of a video")
+	}
+	// ... until there's another video
+	h.ok("cast: restarting the background service ("+newer+")\n", "play", b)
+	h.until("the Python service to end", func() bool { return syscall.Kill(old, 0) != nil })
+	h.ok(playing("b.mp4"), "status")
+
+	// And the other way round
+	mine := h.pid()
+	python(outOfDate(newer)+playing("b.mp4"), "status")
+	python(outOfDate(newer), "pause")
+	if h.pid() != mine {
+		t.Fatal("it was stopped in the middle of a video")
+	}
+	python("cast: restarting the background service ("+newer+")\n", "add", a)
+	h.until("this service to end", func() bool { return syscall.Kill(mine, 0) != nil })
+	if !strings.Contains(h.log(), "the player ended") {
+		t.Error("the player wasn't told")
+	}
+	h.ok("", "quit") // whichever it is
+	h.until("the Python service to end", func() bool { return h.pid() == 0 })
+
+	// Idle ones replace each other without a word
+	python("", "stop")
+	h.ok("", "stop")
+	h.ok("nothing queued\n", "status")
+	python("idle\n▶  1. a.mp4\n   2. a.mp4\n", "status") // its own queue, which it keeps
+	python("", "quit")
+}
+
+// fake is a service of another kind on the socket: what it was asked, and what it answers.
+type fake struct {
+	asked chan string
+	l     net.Listener
+}
+
+func (h *home) fake(answer func(cmd string) string) *fake {
+	h.Helper()
+	if err := os.MkdirAll(h.run, 0o700); err != nil {
+		h.Fatal(err)
+	}
+	l, err := net.Listen("unix", filepath.Join(h.run, "control.sock"))
+	if err != nil {
+		h.Fatal(err)
+	}
+	f := &fake{asked: make(chan string, 20), l: l}
+	h.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				buf := make([]byte, 4096)
+				n, _ := c.Read(buf)
+				if n == 0 {
+					return
+				}
+				v, _ := py.Load(buf[:n])
+				cmd := text(py.AsObject(v).Get("cmd"))
+				if cmd != "hello" {
+					f.asked <- strings.TrimSpace(string(buf[:n]))
+				}
+				if cmd == "quit" {
+					l.Close()
+					return
+				}
+				io.WriteString(c, answer(cmd))
+			}()
+		}
+	}()
+	return f
+}
+
+func TestTheOtherServices(t *testing.T) {
+	t.Parallel()
+	const quit = `{"cmd": "quit", "args": [], "opts": {}}`
+	state := func(s string) string { return `"state": "` + s + `"` }
+	for _, c := range []struct {
+		name, hello string
+		args        []string
+		says        string
+		asked       []string
+		kept        bool
+	}{
+		{"from before hello", `{"error": "unknown command 'hello'", "state": {"state": "idle"}}`, []string{"next"}, "", []string{quit}, false},
+		{"from before hello, and playing", `{"error": "unknown command 'hello'", "state": {"state": "playing"}}`, []string{"pause"}, outOfDate(newer),
+			[]string{`{"cmd": "pause", "args": [], "opts": {}}`}, true},
+		{"its install is gone", `{"ok": true, "script": "/nonexistent/cast", "build": "0", ` + state("paused") + `}`, []string{"pause"}, outOfDate(gone),
+			[]string{`{"cmd": "pause", "args": [], "opts": {}}`}, true},
+		{"one that says more than this client knows", `{"ok": true, "script": "/nonexistent/cast", "build": "0", ` + state("playing") + `, "new": {"a": [1]}}`,
+			[]string{"stop"}, outOfDate(gone), []string{`{"cmd": "stop", "args": [], "opts": {}}`}, true},
+		{"with a state this client doesn't know", `{"ok": true, "script": "/nonexistent/cast", "build": "0", ` + state("rewinding") + `}`, []string{"stop"}, "",
+			[]string{quit}, false},
+		{"one that isn't a service", "nonsense\n", []string{"stop"}, "", []string{quit}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHome(t)
+			f := h.fake(func(cmd string) string {
+				if cmd == "hello" {
+					return c.hello + "\n"
+				}
+				return `{"ok": true, "state": {"state": "idle", "new": 1}, "new": 2}` + "\n"
+			})
+			h.ok(c.says, c.args...)
+			var asked []string
+			for len(f.asked) > 0 {
+				asked = append(asked, <-f.asked)
+			}
+			if !slices.Equal(asked, c.asked) {
+				t.Errorf("asked %q, not %q", asked, c.asked)
+			}
+			if kept := h.pid() == os.Getpid(); kept != c.kept {
+				t.Errorf("kept: %v", kept)
+			}
+		})
+	}
+}
+
+// TestGoingOnWithTheVideo: what the new service is asked when add replaces one that was playing.
+func TestGoingOnWithTheVideo(t *testing.T) {
+	t.Parallel()
+	for hello, want := range map[string]string{
+		`"host": "192.0.2.9", "tv": "attic", "via": "dlna"`:         `{"host": "192.0.2.9", "tv": "attic"}`,
+		`"host": "192.0.2.9", "tv": "attic", "via": "chromecast"`:   `{"host": "192.0.2.9", "tv": "attic", "via": "chromecast"}`,
+		`"host": "192.0.2.8", "tv": "kitchen"`:                      `{"host": "192.0.2.8", "tv": "kitchen", "via": "chromecast"}`, // as its line says
+		`"host": "192.0.2.8", "tv": "kitchen", "via": "telepathy"`:  `{"host": "192.0.2.8", "tv": "kitchen", "via": "chromecast"}`,
+		`"host": null, "tv": null`:                                  `{}`,
+		`"host": "192.0.2.9", "tv": "", "via": "dlna", "new": true`: `{"host": "192.0.2.9"}`,
+	} {
+		h := newHome(t)
+		h.fake(func(string) string {
+			return `{"ok": true, "script": "/nonexistent/cast", "build": "0", "state": "playing", ` + hello + "}\n"
+		})
+		var said bytes.Buffer
+		c := h.client(&said)
+		var new *fake
+		c.start = func(*os.File) *exec.Cmd {
+			new = h.fake(func(cmd string) string {
+				if cmd == "hello" {
+					return py.Dumps(py.NewObject().Set("build", c.self.Build).Set("script", c.self.Script).Set("state", "idle"), true) + "\n"
+				}
+				return `{"ok": true}` + "\n"
+			})
+			return exec.Command("true")
+		}
+		cmd := &command{stderr: io.Discard}
+		via := func(tv string) string {
+			if tv == "kitchen" {
+				return "chromecast"
+			}
+			return cmd.via(tv)
+		}
+		if _, err := c.send("add", []any{"/v/b.mp4"}, py.NewObject().Set("host", "192.0.2.7"), via); err != nil {
+			t.Fatal(err)
+		}
+		if got := <-new.asked; got != `{"cmd": "resume", "args": [], "opts": `+want+`}` {
+			t.Errorf("%s:\n%s\nnot %s", hello, got, want)
+		}
+		if got := <-new.asked; got != `{"cmd": "add", "args": ["/v/b.mp4"], "opts": {"host": "192.0.2.7"}}` {
+			t.Error(got)
+		}
+		if want := "cast: restarting the background service (" + gone + ")\n"; said.String() != want {
+			t.Errorf("%q", said.String())
+		}
+	}
+}
+
+func (h *home) client(stderr io.Writer) *client {
+	c := newClient(h.run, h.state, stderr)
+	c.helloWait, c.stopWait, c.startWait = 300*time.Millisecond, 300*time.Millisecond, 2*time.Second
+	return c
+}
+
+// deaf listens on the socket and answers nothing, in a process of its own.
+func (h *home) deaf(stubborn bool) *exec.Cmd {
+	h.Helper()
+	cmd := h.command("deaf", strconv.FormatBool(stubborn))
+	cmd.Env = append(h.env, "CASTER_TEST_CAST=deaf")
+	out, _ := cmd.StdoutPipe()
+	if err := os.MkdirAll(h.run, 0o700); err != nil {
+		h.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		h.Fatal(err)
+	}
+	h.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	if n, _ := out.Read(make([]byte, 1)); n != 1 {
+		h.Fatal("it didn't start")
+	}
+	return cmd
+}
+
+func TestOneThatNeverAnswers(t *testing.T) {
+	t.Parallel()
+	for stubborn, want := range map[bool]syscall.Signal{false: syscall.SIGTERM, true: syscall.SIGKILL} {
+		h := newHome(t)
+		old := h.deaf(stubborn)
+		c := h.client(io.Discard)
+		c.start = func(*os.File) *exec.Cmd { return h.command("daemon") }
+		ended := make(chan syscall.WaitStatus, 1)
+		go func() { old.Wait(); ended <- old.ProcessState.Sys().(syscall.WaitStatus) }()
+		if _, err := c.send("stop", nil, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		if s := <-ended; s.Signal() != want {
+			t.Errorf("stubborn %v: it ended by %v, not %v", stubborn, s.Signal(), want)
+		}
+		if h.pid() == old.Process.Pid || h.pid() == 0 {
+			t.Error("there's no new one")
+		}
+	}
+}
+
+// TestStopLeavesAnothersAlone: the service a client found has ended, and another client has put
+// a new one in its place.
+func TestStopLeavesAnothersAlone(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.ok("", "stop")
+	pid := h.pid()
+	ended := exec.Command("true")
+	if err := ended.Run(); err != nil {
+		t.Fatal(err)
+	}
+	c := h.client(io.Discard)
+	proc, _ := os.FindProcess(ended.Process.Pid)
+	c.stop(&other{pid: ended.Process.Pid, proc: proc})
+	if h.pid() != pid {
+		t.Error("the new one was stopped")
+	}
+}
+
+func TestAServiceThatDoesntStart(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	c := h.client(io.Discard)
+	c.startWait = 20 * time.Second
+	for _, cmd := range []*exec.Cmd{exec.Command("false"), exec.Command(h.path("nothing here"))} {
+		c.start = func(*os.File) *exec.Cmd { return cmd }
+		start := time.Now()
+		_, err := c.send("stop", nil, nil, nil)
+		if err == nil || err.Error() != "the background service didn't start; see "+filepath.Join(h.state, "daemon.log") {
+			t.Error(err)
+		}
+		if time.Since(start) > 5*time.Second {
+			t.Error("it waited for one that had ended")
+		}
+	}
+	// Its settings are wrong
+	h.env = append(h.env, "DLNA_PORT=eight")
+	h.ok("cast: the background service didn't start; see "+filepath.Join(h.state, "daemon.log")+"\nexit 1", "stop")
+	if log := h.log(); !strings.Contains(log, "cast: DLNA_PORT isn't a number: 'eight'\n") {
+		t.Error(log)
+	}
+}
+
+// TestThePortIsForCastingOnly: the service starts when something else has the port.
+func TestThePortIsForCastingOnly(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	i := slices.IndexFunc(h.env, func(e string) bool { return strings.HasPrefix(e, "DLNA_PORT=") })
+	l, err := net.Listen("tcp", "0.0.0.0:"+strings.TrimPrefix(h.env[i], "DLNA_PORT="))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	h.ok("", "stop")
+	if h.pid() == 0 {
+		t.Error(h.log())
+	}
+}
+
+func TestProgramName(t *testing.T) {
+	for line, want := range map[string]string{
+		"/usr/bin/cast daemon": "cast", "python3 -B /home/x/.local/bin/cast daemon": "cast", "/usr/bin/python3.12 -I -c print(1)": "python3.12",
+		"python3 -m http.server": "python3", "/bin/bash": "bash", "/opt/dlna cast 192.0.2.1 /v/secret.mp4": "dlna", "shred x": "shred", "": "",
+	} {
+		var args []string
+		if line != "" {
+			args = strings.Split(line, " ")
+		}
+		if got := programName(args); got != want {
+			t.Errorf("%q: %q", line, got)
+		}
+	}
+}

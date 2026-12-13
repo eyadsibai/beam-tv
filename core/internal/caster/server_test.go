@@ -3,6 +3,7 @@ package caster
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -97,7 +98,19 @@ func TestAnAddressItCantListenOn(t *testing.T) {
 	if !errors.As(err, &cant) || !errors.Is(err, syscall.EADDRINUSE) {
 		t.Fatal(err)
 	}
-	if want := "can't listen on 127.0.0.1 port " + strconv.Itoa(s.Port) + " ("; !strings.HasPrefix(err.Error(), want) || !strings.HasSuffix(err.Error(), "; is something else casting?") {
+	// this test has it
+	want := fmt.Sprintf("can't listen on 127.0.0.1 port %d (Address already in use): %s (process %d) has the port. "+
+		"Stop it, or set DLNA_PORT to a free port and run: cast quit; beam firewall", s.Port, filepath.Base(os.Args[0]), os.Getpid())
+	if runtime.GOOS == "linux" {
+		want = strings.Replace(want, "(Address", "([Errno 98] Address", 1)
+	} else {
+		want = strings.Replace(want, "(Address", "([Errno 48] Address", 1)
+	}
+	if err.Error() != want {
+		t.Errorf("%v\nnot %s", err, want)
+	}
+	cant.holder = holder{}
+	if err := cant.Error(); !strings.Contains(err, "in use); is something else casting? Stop it, or set DLNA_PORT") {
 		t.Error(err)
 	}
 	if len(s.doors) != 0 || len(s.tvs) != 0 {

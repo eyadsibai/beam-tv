@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
@@ -58,14 +59,26 @@ type CannotListen struct {
 	Address string
 	Port    int
 	Err     error
+	holder  holder // when the port is taken
 }
 
+// Error says who has the port, and how to go on. Beam never takes another port by itself: the
+// firewall lets TVs reach this one only.
 func (e *CannotListen) Error() string {
 	why, ok := py.OSError(e.Err)
 	if !ok {
 		why = e.Err.Error()
 	}
-	return fmt.Sprintf("can't listen on %s port %d (%s); is something else casting?", e.Address, e.Port, why)
+	text := fmt.Sprintf("can't listen on %s port %d (%s)", e.Address, e.Port, why)
+	if !errors.Is(e.Err, syscall.EADDRINUSE) {
+		return text
+	}
+	if e.holder.pid == 0 {
+		text += "; is something else casting? Stop it"
+	} else {
+		text += ": " + e.holder.String() + " has the port. Stop it"
+	}
+	return text + ", or set DLNA_PORT to a free port and run: cast quit; beam firewall"
 }
 
 func (e *CannotListen) Unwrap() error { return e.Err }
@@ -113,7 +126,11 @@ func (s *Server) open(address string) (close func(), err error) {
 		// This address alone, never every one of them
 		l, err := net.Listen("tcp", net.JoinHostPort(address, strconv.Itoa(s.Port)))
 		if err != nil {
-			return nil, &CannotListen{address, s.Port, err}
+			failed := &CannotListen{Address: address, Port: s.Port, Err: err}
+			if errors.Is(err, syscall.EADDRINUSE) {
+				failed.holder = portHolder(s.Port)
+			}
+			return nil, failed
 		}
 		d = &door{listener: l, server: &http.Server{Handler: s, ReadHeaderTimeout: time.Minute, ErrorLog: log.New(io.Discard, "", 0)}}
 		if s.doors == nil {

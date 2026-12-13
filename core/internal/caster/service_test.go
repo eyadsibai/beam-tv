@@ -1,0 +1,623 @@
+package caster
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+)
+
+// The service and its client are tried as the programs they are: this test binary is cast when
+// CASTER_TEST_CAST is set, with a player that has no TV. Beside it there's the Python cast
+// (testdata/service.py), as either may meet the other while an upgrade is going on.
+
+func TestMain(m *testing.M) {
+	if os.Getenv("CASTER_TEST_CAST") != "" {
+		if os.Getenv("XDG_RUNTIME_DIR") == "" { // it'd be the real one's, in /tmp
+			fmt.Println("no XDG_RUNTIME_DIR")
+			os.Exit(3)
+		}
+		if os.Getenv("CASTER_TEST_CAST") == "deaf" { // a service that hears nothing (client_test.go)
+			if os.Args[2] == "true" {
+				signal.Ignore(syscall.SIGTERM)
+			}
+			if _, err := net.Listen("unix", filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "cast", "control.sock")); err != nil {
+				os.Exit(3)
+			}
+			fmt.Print("x")
+			time.Sleep(time.Minute)
+			os.Exit(0)
+		}
+		os.Exit(Main(os.Args[1:], nil, func(s *Service, _ string) player {
+			if ms, _ := strconv.Atoi(os.Getenv("CASTER_TEST_IDLE")); ms > 0 {
+				s.idleEnd = time.Duration(ms) * time.Millisecond
+			}
+			s.tick, s.lookEvery = 50*time.Millisecond, 100*time.Millisecond
+			return &pretend{state: "idle", via: "dlna", index: -1}
+		}))
+	}
+	os.Exit(m.Run())
+}
+
+// pretend is a player whose videos play at once, at 3:20 of 10:00, as service.py's.
+type pretend struct {
+	state, host, tv, via string
+	srcs                 []string
+	index                int
+}
+
+func (p *pretend) Poll() {}
+func (p *pretend) End()  { fmt.Fprintln(os.Stderr, "the player ended") }
+
+func (p *pretend) Status() status {
+	o := py.NewObject().Set("state", p.state).Set("message", "").Set("index", p.index)
+	title, src, kind, at, length := "", "", "", 0, 0
+	if p.index >= 0 {
+		title, src, kind = filepath.Base(p.srcs[p.index]), p.srcs[p.index], "file"
+	}
+	if p.state != "idle" {
+		at, length = 200, 600
+	}
+	queue := []any{}
+	for _, s := range p.srcs {
+		queue = append(queue, py.NewObject().Set("title", filepath.Base(s)).Set("src", s).Set("kind", "file").Set("duration", 0))
+	}
+	o.Set("title", title).Set("src", src).Set("kind", kind).Set("position", at).Set("duration", length).Set("mode", "").
+		Set("subtitles", false).Set("resumed_from", 0).Set("via", p.via).Set("queue", queue)
+	return status{State: o, Host: p.host, TV: p.tv, Via: p.via}
+}
+
+func (p *pretend) Do(cmd string, args []any, opts *py.Object) error {
+	start := func(i int) {
+		p.index, p.state = i, "playing"
+		if h := text(opts.Get("host")); h != "" {
+			p.host, p.tv, p.via = h, text(opts.Get("tv")), "dlna"
+			if opts.Has("via") {
+				p.via = text(opts.Get("via"))
+			}
+		}
+	}
+	switch cmd {
+	case "play", "add":
+		if cmd == "play" {
+			p.srcs, p.index = nil, -1
+		}
+		first := len(p.srcs)
+		for _, a := range args {
+			p.srcs = append(p.srcs, a.(string))
+		}
+		if cmd == "play" || !active(p.state) {
+			start(first)
+		}
+	case "pause":
+		p.state = "paused"
+	case "resume":
+		if len(p.srcs) > 0 {
+			start(max(0, p.index))
+		}
+	case "stop":
+		if p.state = "stopped"; len(p.srcs) == 0 {
+			p.state = "idle"
+		}
+	case "next": // nothing there
+	case "jump":
+		return errors.New("the TV said no to " + text(args[0]))
+	case "restart":
+		panic("oh no")
+	case "seek":
+		time.Sleep(5 * time.Second)
+	default:
+		return refusal("unknown command " + py.Repr(cmd))
+	}
+	return nil
+}
+
+// home is a scratch home, with one TV in it and a `beam` that says its address.
+type home struct {
+	*testing.T
+	dir, run, state, exe string
+	env                  []string
+}
+
+func newHome(t *testing.T) *home {
+	t.Helper()
+	// Short: a socket's path has room for 104 bytes on macOS
+	dir, err := os.MkdirTemp("", "cs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dir, err = filepath.EvalSymlinks(dir); err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &home{T: t, dir: dir, run: filepath.Join(dir, "r", "cast"), state: filepath.Join(dir, "state", "cast"), exe: exe}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	t.Cleanup(h.end)
+	for _, d := range []string{"r", "bin", "config/beam"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.write("bin/beam", "#!/bin/sh\n[ \"$*\" = 'tv host' ] && echo 192.0.2.7\n", 0o755)
+	h.write("config/beam/config", "BEAM_TV_living=\"dlna 192.0.2.7\"\nBEAM_TV_kitchen=\"chromecast 192.0.2.8\"\n", 0o600)
+	h.write("a.mp4", "x", 0o600)
+	h.write("b.mp4", "x", 0o600)
+	h.env = []string{"CASTER_TEST_CAST=1", "HOME=" + dir, "XDG_RUNTIME_DIR=" + filepath.Join(dir, "r"), "XDG_STATE_HOME=" + filepath.Join(dir, "state"),
+		"XDG_CONFIG_HOME=" + filepath.Join(dir, "config"), "XDG_CACHE_HOME=" + filepath.Join(dir, "cache"), "BEAM_NO_DISCOVERY=1", "LANG=C.UTF-8",
+		"DLNA_PORT=" + strconv.Itoa(freePort(t)), "PATH=" + filepath.Join(dir, "bin") + ":" + os.Getenv("PATH"), "TMPDIR=" + dir}
+	return h
+}
+
+func (h *home) path(name string) string { return filepath.Join(h.dir, name) }
+
+func (h *home) write(name, text string, mode os.FileMode) {
+	h.Helper()
+	if err := os.WriteFile(h.path(name), []byte(text), mode); err != nil {
+		h.Fatal(err)
+	}
+}
+
+// python makes the cast of a command the Python one; a skip where there's none.
+func (h *home) python() string {
+	h.Helper()
+	cast, err := filepath.Abs("../../../.local/bin/cast")
+	if err != nil {
+		h.Fatal(err)
+	}
+	if _, err := os.Stat(cast); err != nil {
+		h.Skip("the Python cast is gone")
+	}
+	if _, err := exec.LookPath("python3"); err != nil {
+		h.Skip("no python3 to try it with")
+	}
+	return cast
+}
+
+func (h *home) command(args ...string) *exec.Cmd {
+	cmd := exec.Command(h.exe, args...)
+	cmd.Env = h.env
+	return cmd
+}
+
+func (h *home) pythonCommand(args ...string) *exec.Cmd {
+	h.Helper()
+	script, _ := filepath.Abs("testdata/service.py")
+	cmd := exec.Command("python3", append([]string{"-I", "-B", script, h.python()}, args...)...)
+	cmd.Env = h.env
+	return cmd
+}
+
+// says runs a command, and gives its output, its errors in it, and its exit code.
+func (h *home) says(cmd *exec.Cmd) string {
+	h.Helper()
+	out, err := cmd.CombinedOutput()
+	if ee := (*exec.ExitError)(nil); errors.As(err, &ee) {
+		return fmt.Sprintf("%sexit %d", out, ee.ExitCode())
+	} else if err != nil {
+		h.Fatal(err)
+	}
+	return string(out)
+}
+
+func (h *home) cast(args ...string) string { h.Helper(); return h.says(h.command(args...)) }
+
+func (h *home) ok(want string, args ...string) {
+	h.Helper()
+	if got := h.cast(args...); got != want {
+		h.Fatalf("cast %q said %q, not %q\ndaemon.log:\n%s", args, got, want, h.log())
+	}
+}
+
+func (h *home) log() string {
+	data, _ := os.ReadFile(filepath.Join(h.state, "daemon.log"))
+	return string(data)
+}
+
+func (h *home) connect() *net.UnixConn {
+	c, err := net.Dial("unix", filepath.Join(h.run, "control.sock"))
+	if err != nil {
+		return nil
+	}
+	c.SetDeadline(time.Now().Add(30 * time.Second))
+	return c.(*net.UnixConn)
+}
+
+// pid is the service's: the one at the socket, which this test's commands started.
+func (h *home) pid() int {
+	c := h.connect()
+	if c == nil {
+		return 0
+	}
+	defer c.Close()
+	return peerPID(c)
+}
+
+// tell sends the service a line, and gives its answer.
+func (h *home) tell(line string) map[string]any {
+	h.Helper()
+	c := h.connect()
+	if c == nil {
+		h.Fatal("there's no service")
+	}
+	defer c.Close()
+	io.WriteString(c, line+"\n")
+	answer, _ := bufio.NewReader(c).ReadBytes('\n')
+	var o map[string]any
+	if err := json.Unmarshal(answer, &o); err != nil {
+		h.Fatalf("%s: %q: %v", line, answer, err)
+	}
+	return o
+}
+
+func (h *home) end() {
+	if pid := h.pid(); pid > 0 && pid != os.Getpid() {
+		syscall.Kill(pid, syscall.SIGKILL)
+		h.until("the service to end", func() bool { return h.pid() == 0 })
+	}
+}
+
+func (h *home) until(what string, so func() bool) {
+	h.Helper()
+	for end := time.Now().Add(20 * time.Second); !so(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			h.Fatalf("waited 20 s for %s\ndaemon.log:\n%s", what, h.log())
+		}
+	}
+}
+
+func TestTheFirstCommandStartsTheServiceAndTheRestUseIt(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.ok("nothing queued\n", "status")
+	h.ok("", "quit")
+	if h.pid() != 0 {
+		t.Fatal("status or quit started a service")
+	}
+	if err := os.MkdirAll(h.state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.write("state/cast/daemon.log", "from before\n", 0o644)
+	h.ok("", "stop")
+	pid := h.pid()
+	h.ok("", "stop")
+	if pid == 0 || h.pid() != pid {
+		t.Error("the second command had another service")
+	}
+	for path, mode := range map[string]os.FileMode{h.run: 0o700, filepath.Join(h.run, "control.sock"): 0o600, filepath.Join(h.state, "daemon.log"): 0o600} {
+		if st, err := os.Stat(path); err != nil || st.Mode().Perm() != mode {
+			t.Errorf("%s: %v %v", path, st.Mode(), err)
+		}
+	}
+	if log := h.log(); !strings.HasPrefix(log, "from before\n") || strings.Count(log, " cast daemon on :") != 1 {
+		t.Error(log)
+	}
+	h.ok("", "play", h.path("a.mp4"), h.path("b.mp4"))
+	h.ok("playing  3:20 / 10:00\n▶  1. a.mp4\n   2. b.mp4\n", "status")
+	h.ok("", "quit")
+	h.until("the service to end", func() bool { return syscall.Kill(pid, 0) != nil })
+	if !strings.Contains(h.log(), "the player ended") {
+		t.Error("the player wasn't told")
+	}
+}
+
+func TestSeveralClientsAtOnceStartOneService(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	said := make(chan string)
+	for range 8 {
+		go func() { said <- h.cast("stop") }()
+	}
+	for range 8 {
+		if s := <-said; s != "" {
+			t.Error(s)
+		}
+	}
+	if n := strings.Count(h.log(), "cast daemon on :"); n != 1 {
+		t.Errorf("%d services\n%s", n, h.log())
+	}
+	// Nor is another left waiting for this one's end
+	h.ok("", "quit")
+	time.Sleep(500 * time.Millisecond)
+	if h.pid() != 0 {
+		t.Error("another service took over after quit")
+	}
+}
+
+func TestAServiceThatDied(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.ok("", "stop")
+	pid := h.pid()
+	syscall.Kill(pid, syscall.SIGKILL)
+	h.until("it to end", func() bool { return h.pid() == 0 })
+	if _, err := os.Stat(filepath.Join(h.run, "control.sock")); err != nil {
+		t.Fatal("its socket went too")
+	}
+	h.ok("nothing queued\n", "status")
+	h.ok("", "stop")
+	if h.pid() == 0 {
+		t.Error("no new one")
+	}
+}
+
+func TestSignalsAreAQuit(t *testing.T) {
+	t.Parallel()
+	for _, s := range []syscall.Signal{syscall.SIGTERM, syscall.SIGINT} {
+		h := newHome(t)
+		h.ok("", "stop")
+		syscall.Kill(h.pid(), s)
+		h.until("it to end", func() bool { return h.pid() == 0 })
+		if !strings.Contains(h.log(), "the player ended") {
+			t.Error(s, ": the player wasn't told")
+		}
+	}
+}
+
+func TestItEndsByItself(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.env = append(h.env, "CASTER_TEST_IDLE=400")
+	h.ok("", "stop")
+	h.until("its idle end", func() bool { return h.pid() == 0 })
+	if !strings.Contains(h.log(), "idle for an hour; exiting") {
+		t.Error(h.log())
+	}
+
+	// Not while it plays, nor while there's a watcher
+	h.ok("", "play", h.path("a.mp4"))
+	time.Sleep(700 * time.Millisecond)
+	if h.pid() == 0 {
+		t.Fatal("it ended while it played")
+	}
+	c := h.connect()
+	defer c.Close()
+	io.WriteString(c, `{"cmd": "watch"}`+"\n")
+	h.ok("", "stop")
+	time.Sleep(700 * time.Millisecond)
+	if h.pid() == 0 {
+		t.Fatal("it ended under a watcher")
+	}
+	c.Close()
+	h.until("its idle end", func() bool { return h.pid() == 0 })
+
+	// Its socket was taken away (a cleaned-up runtime folder): nobody can reach it again
+	h.env = h.env[:len(h.env)-1]
+	h.ok("", "stop")
+	pid := h.pid()
+	if err := os.Remove(filepath.Join(h.run, "control.sock")); err != nil {
+		t.Fatal(err)
+	}
+	h.until("it to notice", func() bool { return syscall.Kill(pid, 0) != nil })
+}
+
+func TestTheSocket(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.ok("", "stop")
+	// What a client says, and what both services answer but for who they are
+	lines := []string{"not json", `{"args": []}`, `{"cmd": "hello"}`, `{"cmd": "status"}`, `{"cmd": "dance"}`, `{"cmd": "it's"}`,
+		`{"cmd": "dance", "args": [1], "opts": {"new": true}, "since": "2030"}`, `{"cmd": "status", "since": 2030}`,
+		`{"cmd": "play", "args": ["/v/a.mp4"], "opts": {"host": "192.0.2.7", "tv": "living", "new": [1]}}`, `{"cmd": "hello", "new": 1}`,
+		`{"cmd": "play", "args": ["/v/\udcff \ud83d\ude00.mp4"], "opts": {"host": "192.0.2.8", "tv": "kitchen", "via": "chromecast"}}`,
+		`{"cmd": "stop"}`, `{"cmd": "hello"}`}
+	answers := func(h *home) (out []map[string]any) {
+		for _, l := range lines {
+			c := h.connect()
+			io.WriteString(c, l+"\n")
+			line, _ := bufio.NewReader(c).ReadBytes('\n')
+			c.Close()
+			var o map[string]any
+			v, err := py.LoadText(line) // a name's odd byte survives it
+			if err == nil {
+				err = json.Unmarshal([]byte(strings.ReplaceAll(py.Dumps(v, true), `\udc`, `_dc`)), &o)
+			}
+			if err != nil {
+				h.Errorf("%s: %q %v", l, line, err)
+			}
+			if who, ok := o["script"]; ok {
+				if pid, _ := o["pid"].(float64); int(pid) != h.pid() || who == "" || len(o["build"].(string)) != 16 {
+					h.Errorf("%s: %v", l, o)
+				}
+				delete(o, "script")
+				delete(o, "pid")
+				delete(o, "build")
+			}
+			out = append(out, o)
+		}
+		return out
+	}
+	got := answers(h)
+	if got[4]["error"] != "unknown command 'dance'" || got[4]["state"].(map[string]any)["state"] != "idle" {
+		t.Error(got[4])
+	}
+	if got[0]["error"] != "bad request" || got[9]["tv"] != "living" || got[2]["tv"] != nil {
+		t.Error(got[0], got[9], got[2])
+	}
+	// Only Go's: cast hung up on these without a word
+	for line, want := range map[string]string{`[1]`: "bad request", `{"cmd": "play", "args": 5}`: "bad request", `{"cmd": 5}`: "unknown command 5"} {
+		if o := h.tell(line); o["error"] != want {
+			t.Errorf("%s: %v", line, o)
+		}
+	}
+	// A client that says nothing, and one that stops halfway, hold nobody up
+	one, two := h.connect(), h.connect()
+	defer one.Close()
+	defer two.Close()
+	io.WriteString(two, `{"cmd": "sta`)
+	h.tell(`{"cmd": "stop"}`)
+
+	p := newHome(t)
+	if s := p.says(p.pythonCommand("stop")); s != "" {
+		t.Fatal(s, p.log())
+	}
+	for i, want := range answers(p) {
+		if !reflect.DeepEqual(got[i], want) {
+			t.Errorf("%s:\nGo     %v\nPython %v", lines[i], got[i], want)
+		}
+	}
+}
+
+func TestABusyPlayer(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.ok("", "play", h.path("a.mp4"))
+	busy := make(chan string)
+	go func() { busy <- h.cast("seek", "5") }() // takes it five seconds
+	time.Sleep(time.Second)
+	if o := h.tell(`{"cmd": "hello"}`); o["state"] != "playing" {
+		t.Error(o)
+	}
+	h.ok("playing  3:20 / 10:00\n▶  1. a.mp4\n", "status")
+	select {
+	case <-busy:
+		t.Error("the answers waited for the player")
+	default:
+	}
+	if s := <-busy; s != "" {
+		t.Error(s)
+	}
+}
+
+func TestWhatGoesWrongInThePlayer(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.ok("", "play", h.path("a.mp4"))
+	pid := h.pid()
+	h.ok("cast: the TV said no to /v/secret.mp4\nexit 1", "jump", "/v/secret.mp4")
+	h.ok("cast: something went wrong in Beam; see: beam logs\nexit 1", "restart")
+	h.ok("", "pause")
+	if h.pid() != pid {
+		t.Error("the service ended")
+	}
+	h.tell(`{"cmd": "a secret"}`)
+	if log := h.log(); !strings.Contains(log, "restart: crashed: oh no\n") || !strings.Contains(log, "pretend).Do") {
+		t.Error(log)
+	}
+	data, err := os.ReadFile(h.path("state/beam/beam.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{" cast WARN ", "jump: the TV said no to ", "restart crashed: oh no", " cast ERROR "} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("no %q in beam's log:\n%s", want, data)
+		}
+	}
+	if strings.Contains(string(data), "secret") {
+		t.Errorf("a name is in beam's log:\n%s", data)
+	}
+}
+
+func TestWatch(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	cmd := h.command("watch") // it starts the service
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	lines := bufio.NewReader(out)
+	state := func() string {
+		line, err := lines.ReadBytes('\n')
+		var o map[string]any
+		if json.Unmarshal(line, &o) != nil {
+			t.Fatalf("%q %v", line, err)
+		}
+		return o["state"].(string)
+	}
+	seen := []string{state()}
+	h.ok("", "play", h.path("a.mp4"))
+	h.ok("", "pause")
+	h.ok("", "pause") // no change, no line
+	h.ok("", "stop")
+	seen = append(seen, state(), state(), state())
+	if want := []string{"idle", "playing", "paused", "stopped"}; !slices.Equal(seen, want) {
+		t.Error(seen)
+	}
+	h.ok("", "quit")
+	if rest, _ := io.ReadAll(lines); len(rest) > 0 {
+		t.Errorf("%q", rest)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestWatchEndsWell(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	// Ctrl-C
+	cmd := h.command("watch")
+	out, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bufio.NewReader(out).ReadBytes('\n'); err != nil {
+		t.Fatal(err)
+	}
+	cmd.Process.Signal(syscall.SIGINT)
+	if err := cmd.Wait(); err != nil {
+		t.Error("Ctrl-C:", err)
+	}
+	// Its reader goes away
+	cmd = h.command("watch")
+	out, _ = cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bufio.NewReader(out).ReadBytes('\n'); err != nil {
+		t.Fatal(err)
+	}
+	out.Close()
+	h.ok("", "play", h.path("a.mp4"))
+	if err := cmd.Wait(); err != nil {
+		t.Error("no reader:", err)
+	}
+}
+
+func TestAWatcherThatDoesntReadIsDropped(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	args := []string{"play"}
+	for range 400 {
+		args = append(args, h.path("a.mp4"))
+	}
+	h.ok("", args...)
+	c := h.connect()
+	defer c.Close()
+	io.WriteString(c, `{"cmd": "watch"}`+"\n")
+	r := bufio.NewReader(c)
+	line, err := r.ReadBytes('\n')
+	if err != nil || len(line) < 30_000 {
+		t.Fatal(len(line), err)
+	}
+	for i := range 40 { // each a change: far more than its socket holds
+		h.tell(`{"cmd": "` + []string{"pause", "resume"}[i%2] + `"}`)
+	}
+	if rest, err := io.ReadAll(r); err != nil || len(rest) >= 40*len(line) {
+		t.Error(len(rest), len(line), err)
+	}
+	if s := h.cast("status"); !strings.HasPrefix(s, "playing") {
+		t.Error(s)
+	}
+}

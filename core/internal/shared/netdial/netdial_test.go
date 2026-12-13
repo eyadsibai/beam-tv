@@ -595,6 +595,7 @@ func TestOwnDials(t *testing.T) {
 func TestEveryDialIsHere(t *testing.T) {
 	except := map[string]string{
 		"internal/cli/screen.go":     `net.Dial("unix"`,     // a socket file
+		"internal/caster/client.go":  `net.Dial("unix"`,     // the same
 		"internal/shared/wol/wol.go": `net.ResolveUDPAddr(`, // broadcast addresses only
 	}
 	root := filepath.Join("..", "..", "..")
