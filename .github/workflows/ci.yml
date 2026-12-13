@@ -85,7 +85,7 @@ jobs:
         run: python3 -B .github/test-shards.py check
 
       - name: Shellcheck
-        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core .github/ci-plan.sh
+        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core .github/ci-plan.sh .github/apt-install.sh
 
       - name: Ruff
         run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/androidtv .local/bin/cast .local/share/beam/ tests/ .github/test-shards.py
@@ -99,7 +99,7 @@ jobs:
       # qmlformat still parses every file and fails on syntax errors.
       - name: QML syntax and plugin manifest
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq qt6-declarative-dev-tools
+          .github/apt-install.sh qt6-declarative-dev-tools
           for f in .config/omarchy/plugins/*/*.qml; do
             /usr/lib/qt6/bin/qmlformat "$f" >/dev/null || { echo "::error file=$f::QML doesn't parse"; exit 1; }
           done
@@ -111,21 +111,26 @@ jobs:
           home=$(mktemp -d)
           mkdir -p "$home/.config/omarchy/themes"  # an Omarchy home: install.sh adds the menu there
           HOME=$home ./install.sh
-          test -L "$home/.local/bin/androidtv" && test -L "$home/.local/share/beam/tvcommon.py"
+          test -L "$home/.local/bin/androidtv"
+          test -L "$home/.local/share/beam/tvcommon.py"
           # gone: an LG, Samsung or HDMI-CEC TV's commands are beam-core's (beam tv)
           for t in lgtv samsungtv cectv; do test ! -e "$home/.local/bin/$t" || exit 1; done
           test -x .local/bin/beam-core  # built, so dlna runs the Go one
           # uv reads a script's lock beside the path it runs: the locks are linked next to the scripts
-          test -L "$home/.local/bin/androidtv.lock" && test -L "$home/.local/share/beam/mpris.py.lock"
-          test -L "$home/.local/share/bash-completion/completions/androidtv" && test -L "$home/.config/fish/completions/beam.fish"
+          test -L "$home/.local/bin/androidtv.lock"
+          test -L "$home/.local/share/beam/mpris.py.lock"
+          test -L "$home/.local/share/bash-completion/completions/androidtv"
+          test -L "$home/.config/fish/completions/beam.fish"
           # The plugin is a copy (omarchy plugin validate refuses symlinks), with the menu block
           plugin="$home/.config/omarchy/plugins/eyad.beam"
-          test -f "$plugin/manifest.json" && test -f "$plugin/i18n/en.json"
+          test -f "$plugin/manifest.json"
+          test -f "$plugin/i18n/en.json"
           test -z "$(find "$plugin" -type l)"
           grep -q '>>> beam-tv' "$home/.config/omarchy/extensions/omarchy-menu.jsonc"
           HOME=$home ./install.sh
           HOME=$home ./install.sh --uninstall
-          test -z "$(find "$home" -type l)" && test ! -e "$plugin"
+          test -z "$(find "$home" -type l)"
+          test ! -e "$plugin"
           ! grep -q 'beam-tv' "$home/.config/omarchy/extensions/omarchy-menu.jsonc"
 
       # The Android TV golden bytes (tests/fixtures/atvremote) are still what androidtvremote2 makes
@@ -169,7 +174,7 @@ jobs:
         env:
           BEAM_CONTRACT_STRICT: "1"
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq fish zsh  # so the completion tests cover them too
+          .github/apt-install.sh fish zsh  # so the completion tests cover them too
           # tests/test_no_discovery.py runs tools in a network and mount namespace (unshare)
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           # The contract tests run androidtv and chromecast.py with uv offline: their libraries
@@ -307,7 +312,7 @@ jobs:
       # ffmpeg makes the clip that's cast, yt-dlp reads the link; unprivileged namespaces for tests/e2e/run
       - name: ffmpeg, yt-dlp and user namespaces
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg yt-dlp
+          .github/apt-install.sh --no-install-recommends ffmpeg yt-dlp
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: End-to-end tests against the simulator
@@ -362,11 +367,12 @@ jobs:
     container: ${{ matrix.image }}
     steps:
       # git before the checkout, so the checkout is a repository the guide's git clone can copy
+      # (and so without .github/apt-install.sh: apt's own retries, with its pauses between them)
       - name: git
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
-          if command -v apt-get >/dev/null; then apt-get update -qq && apt-get install -y -qq git
+          if command -v apt-get >/dev/null; then apt-get -o Acquire::Retries=4 update -qq && apt-get -o Acquire::Retries=4 install -y -qq git
           else dnf install -y -q git; fi
 
       - uses: actions/checkout@v4
@@ -480,7 +486,8 @@ jobs:
         run: |
           home=$(mktemp -d)
           HOME=$home ./install.sh
-          test -L "$home/.local/bin/beam" && test -L "$home/.local/share/beam/tvcommon.py"
+          test -L "$home/.local/bin/beam"
+          test -L "$home/.local/share/beam/tvcommon.py"
           HOME=$home ./install.sh --uninstall
           test -z "$(find "$home" -type l)"
 
