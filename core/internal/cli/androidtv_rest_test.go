@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	stdimage "image"
 	"image/color"
@@ -217,5 +218,83 @@ func TestStatusSaysWhatPlays(t *testing.T) {
 	st.Playing.Title, st.Playing.Channel = "T", "C"
 	if got := statusLines(st, voiceOf("androidtv")); !strings.HasSuffix(got, "title:   T\nchannel: C\nstate:   paused\nposition: 1:05\n") {
 		t.Errorf("%q", got)
+	}
+}
+
+// promptedDriver says on what PromptTo gave it, whatever it's asked to do.
+type promptedDriver struct {
+	adbDriver
+	to io.Writer
+}
+
+func (d *promptedDriver) PromptTo(w io.Writer) { d.to = w }
+func (d *promptedDriver) say() error           { io.WriteString(d.to, "said\n"); return nil }
+func (d *promptedDriver) OpenApp(context.Context, []string) error {
+	return d.say()
+}
+func (d *promptedDriver) TypeText(context.Context, string, bool, bool) error { return d.say() }
+func (d *promptedDriver) Remote(context.Context, *os.File, io.Writer) error  { return d.say() }
+func (d *promptedDriver) ToolCommand(context.Context, string, []string, io.Writer) error {
+	return d.say()
+}
+
+// What the TV reports meanwhile goes to stderr.
+func TestADriverSaysWhatTheTVReports(t *testing.T) {
+	ctx := context.Background()
+	for name, run := range map[string]func(*command) int{
+		"app":    func(c *command) int { return c.app(ctx, []string{"x"}) },
+		"type":   func(c *command) int { return c.typeText(ctx, []string{"x"}) },
+		"remote": func(c *command) int { return c.remote(ctx) },
+		"tool":   func(c *command) int { return c.do(ctx, opToolCommand, []string{"adb"}, nil) },
+	} {
+		var errOut bytes.Buffer
+		d := &promptedDriver{adbDriver: adbDriver{did: new([]string)}, to: io.Discard}
+		c := &command{beam: &beam{stdout: io.Discard, stderr: &errOut}, kind: "androidtv", drv: d}
+		if code := run(c); code != 0 || errOut.String() != "said\n" {
+			t.Errorf("%s: %d %q", name, code, errOut.String())
+		}
+	}
+}
+
+// noStdout is a pipe nobody reads any more.
+type noStdout struct{}
+
+func (noStdout) Write([]byte) (int, error) { return 0, errors.New("gone") }
+
+func TestAShotThatCantBeWritten(t *testing.T) {
+	var errOut bytes.Buffer
+	c := &command{beam: &beam{stdout: noStdout{}, stderr: &errOut}, kind: "androidtv", drv: &adbDriver{did: new([]string), shot: []byte("x")}}
+	if code := c.shot(context.Background(), []string{"-"}); code != 1 {
+		t.Errorf("to a closed stdout: %d %q", code, errOut.String())
+	}
+	file := filepath.Join(t.TempDir(), "file")
+	os.WriteFile(file, nil, 0o600)
+	t.Setenv("HOME", file) // no Pictures folder can be made in it
+	t.Setenv("XDG_CONFIG_HOME", file)
+	t.Setenv("XDG_PICTURES_DIR", "")
+	errOut.Reset()
+	if code := c.shot(context.Background(), nil); code != 1 || !strings.Contains(errOut.String(), "Not a directory") {
+		t.Errorf("no folder: %d %q", code, errOut.String())
+	}
+}
+
+func TestTypeFromStdin(t *testing.T) {
+	for in, want := range map[string]string{"  a b \nmore\n": `type "  a b " true false`, "": ""} {
+		f := filepath.Join(t.TempDir(), "in")
+		os.WriteFile(f, []byte(in), 0o600)
+		r, err := os.Open(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := os.Stdin
+		os.Stdin = r
+		d := &adbDriver{did: new([]string)}
+		var errOut bytes.Buffer
+		code := (&command{beam: &beam{stdout: io.Discard, stderr: &errOut}, kind: "androidtv", drv: d}).typeText(context.Background(), []string{"--stdin", "--enter"})
+		os.Stdin = old
+		r.Close()
+		if got := strings.Join(*d.did, ","); got != want || (code != 0) != (want == "") || (errOut.Len() != 0) != (want == "") {
+			t.Errorf("%q: %d %q %q", in, code, got, errOut.String())
+		}
 	}
 }

@@ -36,7 +36,8 @@ var sleepPath string // sleep's, found before the tests' PATH has nothing (TestM
 
 // script is a shell script (with no programs but sleep) that notes its arguments in dir/log
 // and answers as says has them, by the arguments joined with spaces ("*": any others).
-func script(dir string, says map[string][]adbSays) string {
+// After breakAfter runs (0: never) it empties itself, and can't be run any more.
+func script(dir string, says map[string][]adbSays, breakAfter int) string {
 	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'" }
 	octal := func(s string) string {
 		var b strings.Builder
@@ -46,9 +47,14 @@ func script(dir string, says map[string][]adbSays) string {
 		return b.String()
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "#!/bin/sh\ncd %s\nprintf '%%s\\tADB_MDNS=%%s\\n' \"$*\" \"$ADB_MDNS\" >> log\ncase \"$*\" in\n", quote(dir))
+	fmt.Fprintf(&b, "#!/bin/sh\ncd %s\nprintf '%%s\\tADB_MDNS=%%s\\n' \"$*\" \"$ADB_MDNS\" >> log\n"+
+		"t=0; [ -e runs ] && read -r t < runs; t=$((t+1)); echo $t > runs\ncase \"$*\" in\n", quote(dir))
 	keys := slices.Sorted(maps.Keys(says))
 	slices.Reverse(keys) // "*" last
+	leave := "exit"
+	if breakAfter > 0 { // (on one line with the exit: the shell has read it by then)
+		leave = fmt.Sprintf(`[ $t -ge %d ] && : > "$0"; exit`, breakAfter)
+	}
 	answer := func(s adbSays) {
 		if s.Jumps {
 			b.WriteString("  : > jumped\n")
@@ -59,7 +65,7 @@ func script(dir string, says map[string][]adbSays) string {
 		if s.Hold {
 			fmt.Fprintf(&b, "  %s 5 &\n", sleepPath)
 		}
-		fmt.Fprintf(&b, "  printf '%%b' '%s'\n  printf '%%b' '%s' >&2\n  exit %d\n", octal(s.Out), octal(s.Err), s.Code)
+		fmt.Fprintf(&b, "  printf '%%b' '%s'\n  printf '%%b' '%s' >&2\n  %s %d\n", octal(s.Out), octal(s.Err), leave, s.Code)
 	}
 	for i, k := range keys {
 		pattern := quote(k)
@@ -94,7 +100,7 @@ func script(dir string, says map[string][]adbSays) string {
 		}
 		b.WriteString(";;\n")
 	}
-	b.WriteString("esac\n")
+	fmt.Fprintf(&b, "esac\n%s 0\n", leave)
 	return b.String()
 }
 
@@ -118,10 +124,13 @@ func withAdb(t *testing.T, says map[string][]adbSays) *anAdb {
 	return a
 }
 
-func (a *anAdb) set(says map[string][]adbSays) {
+func (a *anAdb) set(says map[string][]adbSays) { a.breaks(says, 0) }
+
+// breaks is set, with an adb that can't be run any more after n runs.
+func (a *anAdb) breaks(says map[string][]adbSays, n int) {
 	a.dir = a.t.TempDir()
 	next := filepath.Join(a.bin, "next") // put in place whole: a pipe may be running it now
-	if err := os.WriteFile(next, []byte(script(a.dir, says)), 0o755); err != nil {
+	if err := os.WriteFile(next, []byte(script(a.dir, says, n)), 0o755); err != nil {
 		a.t.Fatal(err)
 	}
 	if err := os.Rename(next, filepath.Join(a.bin, "adb")); err != nil {
@@ -241,7 +250,7 @@ func TestChecks(t *testing.T) {
 			t.Errorf("host %q", h)
 		}
 	}
-	for p, want := range map[string]int{"5555": 5555, "65535": 65535, "65536": 0, "0": 0, "-1": 0, "x": 0, "": 0, "99999999999999999999": 0} {
+	for p, want := range map[string]int{"5555": 5555, "65535": 65535, "65536": 0, "0": 0, "-1": 0, "x": 0, "": 0, "18446744073709551621": 0, "99999999999999999999": 0} {
 		if got, err := checkAdbPort(p); got != want || (err == nil) != (want != 0) {
 			t.Errorf("port %q: %d %v", p, got, err)
 		}
@@ -727,4 +736,95 @@ func TestAdbWithAReadOnlyConfig(t *testing.T) {
 	t.Cleanup(func() { os.Chmod(config.ConfigDir(), 0o700) })
 	err := adbDriver(nil).ToolCommand(bg, "adb", []string{"off"}, io.Discard)
 	says(t, err, device.ErrCantDo, "your config ("+config.ConfigFile()+") is read-only (e.g. managed by home-manager) and sets adb=1 on BEAM_TV_den; edit it there")
+}
+
+// Every operation over adb says so when adb fails partway, wherever that is.
+func TestAdbFailingPartway(t *testing.T) {
+	a := withAdb(t, nil)
+	tv := &adbTV{"127.0.0.9", 5555, adbTimeout}
+	play := sh(nowPlayingScript)
+	two := also(map[string][]adbSays{listApps: {{Out: "com.x.tool/.B\ncom.y.other/.B\n"}}, "pm path com.limelight": {{Out: "package:x"}}})
+	two[play] = []adbSays{film(100), film(100), film(110), film(150)}
+	pages := func() *Driver { return adbDriver(nil) }
+	for name, c := range map[string]struct {
+		says map[string][]adbSays
+		run  func() error
+	}{
+		"connecting": {map[string][]adbSays{"devices": {{}, {}, listed("offline"), listed("device")},
+			"connect " + tvSerial: {{Out: "connected to x"}}}, func() error { return tv.connect(bg) }},
+		"the apps, before Android 9": {map[string][]adbSays{sh("pm list packages -3"): {{Out: "package:a.b\n"}}}, func() error { return second(tv.launchable(bg)) }},
+		"opening":                    {two, func() error { return pages().OpenApp(bg, []string{"tool"}) }},
+		"closing":                    {two, func() error { return second(pages().CloseApp(bg, []string{"tool"})) }},
+		"listing":                    {two, func() error { _, _, err := pages().ListApps(bg, true); return err }},
+		"typing":                     {two, func() error { return tv.inputText(bg, "a%sb") }},
+		"Moonlight":                  {two, func() error { return pages().ToolCommand(bg, "moonlight", []string{"01234567", "1"}, io.Discard) }},
+		"playing":                    {two, func() error { return second(pages().Playing(bg)) }},
+		"seeking":                    {two, func() error { return second(pages().Seek(bg, 50*time.Second, true)) }},
+		"a media key":                {map[string][]adbSays{"*": {{Out: "No shell command implementation."}}}, func() error { return tv.mediaKey(bg, "rewind") }},
+		"the status":                 {two, func() error { return pages().ToolCommand(bg, "adb", nil, io.Discard) }},
+		"setting up":                 {two, func() error { return pages().ToolCommand(bg, "adb", []string{"connect"}, io.Discard) }},
+		"peek's check":               {two, func() error { return pages().CheckPeek(bg) }},
+		"the pairing": {map[string][]adbSays{"*": {{Out: "Successfully paired to x"}}}, func() error {
+			return second(second3(adbPair(bg, "127.0.0.9", 1, "123456")))
+		}},
+		"disconnecting": {nil, func() error { return tv.disconnect(bg) }},
+	} {
+		scratchConfig(t, "BEAM_TV=den\nBEAM_TV_den='androidtv 127.0.0.9 adb=1'\n")
+		a.set(c.says)
+		if err := c.run(); err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		n := len(a.calls())
+		if n == 0 {
+			t.Errorf("%s: adb never ran", name)
+		}
+		for i := 1; i < n; i++ {
+			a.breaks(c.says, i)
+			if err := c.run(); err == nil || !strings.HasPrefix(err.Error(), "can't run adb (") {
+				t.Errorf("%s: adb gone after %d of %d runs: %v", name, i, n, err)
+			}
+		}
+		// no adb at all
+		os.Remove(filepath.Join(a.bin, "adb"))
+		if err := c.run(); err == nil {
+			t.Errorf("%s: no adb, and no error", name)
+		}
+	}
+}
+
+func second3(_ bool, msg string, err error) (string, error) { return msg, err }
+
+func TestMoreOfTheTVsAnswers(t *testing.T) {
+	a := withAdb(t, also(map[string][]adbSays{"pm path com.limelight": {{Out: "package:x"}},
+		"am start -n com.limelight/.ShortcutTrampoline --es UUID 01234567 --es AppId 1 --es AppName Desktop": {{Err: "Starting\nError: no activity\n"}}}))
+	tv := &adbTV{"127.0.0.9", 5555, adbTimeout}
+	says(t, tv.openMoonlight(bg, "01234567", "1"), device.ErrNoAnswer, "Moonlight didn't open: Error: no activity")
+	// Android 9 and newer says the apps itself; before it, the ones beside the system's
+	a.set(map[string][]adbSays{sh(listApps): {{Out: "a.b/.C"}}})
+	if got, err := tv.launchable(bg); err != nil || !reflect.DeepEqual(got, []string{"a.b"}) || len(a.calls()) != 1 {
+		t.Errorf("%v %v %v", got, err, a.calls())
+	}
+	a.set(map[string][]adbSays{sh(listApps): {{Err: "Unknown option"}}, sh("pm list packages -3"): {{Out: "package:a.c\n"}}})
+	if got, err := tv.launchable(bg); err != nil || !reflect.DeepEqual(got, []string{"a.c"}) {
+		t.Errorf("%v %v", got, err)
+	}
+	// addresses adb could take for an option
+	if _, err := newAdbTV("-s", 1, 0); err == nil {
+		t.Error("an address that's an option")
+	}
+	if _, _, err := adbPair(bg, "-s", 1, "123456"); err == nil {
+		t.Error("pairing with an option")
+	}
+	// with BEAM_NO_DISCOVERY, nothing is asked over mDNS
+	a.set(nil)
+	if p := adbMDNSPort(bg, "127.0.0.9", time.Second); p != 0 || len(a.calls()) != 0 {
+		t.Errorf("mDNS: %d %v", p, a.calls())
+	}
+	// an adb in the current folder isn't adb
+	t.Chdir(a.bin)
+	t.Setenv("PATH", ".")
+	if got := adbBinary(); got != "" {
+		t.Errorf("adb is %s", got)
+	}
 }
