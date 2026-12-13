@@ -106,7 +106,9 @@ type State struct {
 	Silent       []string `json:"silent"`        // "api", "pair": connections are taken, nothing is said
 	ClosePairing bool     `json:"close_pairing"` // the TV closes the pairing when the secret comes
 	RejectSecret bool     `json:"reject_secret"` // the TV says the secret is wrong (status 402)
-	PingEvery    float64  `json:"ping_every"`    // seconds between pings (0: none)
+	// PingEvery: seconds between pings (0: none). A connection takes it as it's set up: a
+	// change reaches the connections set up after it, not one already open
+	PingEvery float64 `json:"ping_every"`
 
 	Code            string    `json:"code"` // the code on the TV's screen ("": none)
 	Keys            []Key     `json:"keys"`
@@ -150,9 +152,12 @@ type Sim struct {
 	ime     int // the IME counter (bumped with each app change)
 	attempt int // pairing connections so far
 	codeOf  int // the attempt whose code State().Code is
-	t0      time.Time
-	closed  bool
-	wg      sync.WaitGroup
+	// pairEnded, if set, hears of each pairing attempt as it ends (its number, from 1):
+	// for a test that must know an attempt is over
+	pairEnded func(attempt int)
+	t0        time.Time
+	closed    bool
+	wg        sync.WaitGroup
 }
 
 // Start makes the TV's certificate and listens on its three ports.
@@ -349,7 +354,11 @@ func (s *Sim) servePairing(c net.Conn) {
 		if s.codeOf == attempt {
 			s.st.Code = ""
 		}
+		ended := s.pairEnded
 		s.mu.Unlock()
+		if ended != nil {
+			ended(attempt)
+		}
 	}()
 	t, err := handshake(c, s.tlsConfig(false))
 	if err != nil {

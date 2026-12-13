@@ -29,6 +29,7 @@ Build only on what's shared, and add to `shared/` whatever a second driver would
 | `shared/pair`, `config.WritePrivate` | `pair.Path(kind, tv, what)` for keys and tokens, written 0600 |
 | `shared/connect`, `shared/previous`, `shared/image`, `shared/youtube` | staggered connect, the "what was on before" store, screenshots, DIAL and YouTube's lounge |
 | `shared/runtime` | `Dir(name)`: a private folder for sockets and locks, as `tvcommon.runtime_dir` makes it (`$XDG_RUNTIME_DIR/<name>`, else a checked `/tmp/<name>-<uid>`); `Lock(path, wait)` (`LockContext` to give up with a ctx): an `flock` the Python tools' locks on the same file exclude, `ErrBusy` once `wait` has passed |
+| `shared/pbwire` | the protobuf wire format, by hand: `Append*` for fields (the `3` forms leave a proto3 zero value out), `Parse` into fields, and `AppendFrame`/`ReadFrame` for varint-framed messages on a stream. Write fields in the order the `.proto` numbers them and the bytes match protobuf's own; hold them to golden bytes from the reference library |
 | `shared/beamlog` | `LogSafe(component, level, safe, message)`: our own words in `safe`, anything from the TV or the network in `message` (redacted) |
 
 ## 2. The interfaces
