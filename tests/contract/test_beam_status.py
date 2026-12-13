@@ -255,7 +255,7 @@ class Apps(LGTestCase):
         self.assertEqual(reasons("box"), ["this TV is for casting only"] * 3)
         self.assertEqual(reasons("desk"), ["HDMI-CEC can't open apps"] * 3)
         self.assertEqual(reasons("bed"), ["com.netflix.ninja",
-                                          "not an app androidtv knows; put its package name in BEAM_APPS",
+                                          "not an app Beam knows on Android TV; put its package name in BEAM_APPS",
                                           "com.amazon.amazonvideo.livingroom"])
         self.write("")
         got = self.apps("apps")
