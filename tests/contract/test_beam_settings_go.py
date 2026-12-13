@@ -76,6 +76,17 @@ class SameBytes(GoTestCase):
                         self.write(text, learned)
                         self.assertEqual(*self.both(*args))
 
+    def test_the_log_names_the_current_tv_thats_gone(self):
+        self.write("BEAM_LOG_DEBUG=1\nBEAM_TV=a\nBEAM_TV_b='lg 192.0.2.21'\n")
+        lines = []
+        for impl in ("go", "python"):
+            self.home.log.unlink(missing_ok=True)
+            self.home.beam("link", "den", impl=impl)
+            lines.append(re.sub(r"^\S+|\[\d+\]| in [\d.]+s", "", self.home.log.read_text(), flags=re.M))
+        failed = " beam DEBUG  failed: no TV called '…' (known: b)\n"   # tvcommon.py's own line, which says it twice
+        self.assertEqual(failed + lines[0], lines[1])
+        self.assertIn("(tv a, ", lines[0])
+
 
 class AtOnce(GoTestCase):
     """The tools still in Python change the settings while beam-core does: the same lock, and
@@ -299,7 +310,7 @@ class TheShellsConfig(GoTestCase):
         # tvcommon.py took the second BEAM_TV= out of the first, which left an else with nothing in it
         for text, args, why in (
                 (f"{TV}if [ -d / ]; then\nBEAM_TV=b\nelse\nBEAM_TV=a\nfi\n", ("use", "a"),
-                 "line 3 can't go from the shell code around it"),
+                 "line 5 can't go from the shell code around it"),
                 (f"{TV}if [ -f /nowhere ]; then\nBEAM_TV=b\nfi\n", ("use", "a"), "line 3 would still decide BEAM_TV"),
                 (f"{TV}BEAM_TV=b; H=b\n", ("use", "a"), "line 2 sets this in a way only a shell reads"),
                 ('BEAM_TV_a="lg $(echo tv)"\nBEAM_SPEAKER_den="heos 192.0.2.41"\n', ("link", "den"),

@@ -204,6 +204,7 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
   - a config that isn't UTF-8 text is said with its name and the line (`can't read <config>: it isn't UTF-8 text (byte 0xff on line 1)`, exit 2), and one that can't be read too (`can't read <config>: permission denied`, exit 1, where bash named a line of its own script);
   - the move from the old layout goes on when `lgtv/config.json` isn't an object, where `tvcommon.py` ended in a traceback, and what it says is shown by `use` and `forget` too;
   - `beam logs -f` is silent when the log moves aside (`tail` said so on stderr), shows whole lines only, and looks for new ones four times a second. A log that can't be read is an error, not nothing;
+  - with DEBUG lines on, a command that fails has one line in the log, where `tvcommon.py` added its own with the same error;
   - a bundle's second line names Go's version, where it named Python's.
 
 Each step is a PR. Main keeps working throughout, because the Python `beam` handles whatever Go doesn't do yet.

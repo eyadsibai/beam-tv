@@ -92,7 +92,11 @@ func (b *beam) settingsCommand(cmd string, args []string) error {
 	if tv == nil || err != nil {
 		tv = config.NewDict()
 	}
-	os.Setenv("BEAM_TV", tv.Value("name")) // for the log's line
+	name := tv.Value("name") // for the log's line
+	if err != nil && cmd == "link" {
+		name = cmp.Or(s.Value("BEAM_TV"), os.Getenv("BEAM_TV")) // it stops here: the one that's gone
+	}
+	os.Setenv("BEAM_TV", name)
 	os.Setenv("BEAM_TV_KIND", tv.Value("kind"))
 	switch cmd {
 	case "use": // nor do these two: they're how a current TV that's gone is put right
