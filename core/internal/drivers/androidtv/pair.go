@@ -51,7 +51,7 @@ func (d *Driver) PairWithCode(ctx context.Context, address string, in io.Reader,
 		}
 		return "", device.Wrap(device.ErrCantDo, "can't make this machine's certificate: "+osText(err), err)
 	}
-	c, err := client()
+	c, err := d.client()
 	if err != nil {
 		return "", err
 	}
@@ -106,7 +106,7 @@ func (d *Driver) PairWithCode(ctx context.Context, address string, in io.Reader,
 			return "", ctx.Err()
 		}
 		if !errors.Is(err, remotev2.ErrWrongCode) {
-			return "", device.Wrap(device.ErrRefused, "the TV closed the pairing; run androidtv pair again", err)
+			return "", device.Wrap(device.ErrRefused, "the TV closed the pairing; try again: "+d.beam("pair"), err)
 		}
 		fmt.Fprintln(out, "that code didn't match; try again")
 		p.Close() // as androidtv: a new pairing, and a new code on the TV
@@ -124,7 +124,7 @@ func (d *Driver) PairWithCode(ctx context.Context, address string, in io.Reader,
 	}
 	if address == "" && d.elsewhere() {
 		return "paired; not saved, since ANDROIDTV_HOST names a TV other than the one set up " +
-			"(androidtv pair <ip> sets it up)", nil
+			"(beam setup <ip> sets it up)", nil
 	}
 	if _, err := config.AdoptTV("androidtv", h, d.info.Name); err != nil {
 		return "", device.Wrap(device.ErrCantDo, "paired, but the TV couldn't be saved: "+err.Error(), err)

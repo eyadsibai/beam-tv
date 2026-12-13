@@ -18,7 +18,7 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import harness  # noqa: E402  (it sets BEAM_NO_DISCOVERY for every tool)
-from beam_harness import BeamTestCase  # noqa: E402
+from beam_harness import GO, BeamTestCase  # noqa: E402
 
 CONFIG = '''# The TVs at home
 BEAM_TV=living
@@ -109,9 +109,13 @@ class Lists(SettingsTestCase):
 
     def test_a_config_that_isnt_text_is_said(self):
         self.home.config.write_bytes(b"BEAM_TV=\xff\n")
+        # The bash beam says what Python does, without its first quote; beam-core, which file it is
+        # and where in it (docs/go-redesign.md, "The settings and the log")
+        why = (f"can't read {self.conf_path}: it isn't UTF-8 text (byte 0xff on line 1)" if GO else
+               "utf-8' codec can't decode byte 0xff in position 8: invalid start byte")
         for args in (("tvs",), ("tvs", "--json"), ("speakers", "--json")):
             with self.subTest(args=args):
-                self.fails(*args, code=2, err="beam: utf-8' codec can't decode byte 0xff in position 8: invalid start byte\n")
+                self.fails(*args, code=2, err=f"beam: {why}\n")
 
     def test_what_was_learned_is_under_the_config(self):
         self.write('BEAM_TV_living="lg 192.0.2.20"\n',
@@ -517,8 +521,24 @@ class InTheLog(SettingsTestCase):
         self.write(CONFIG)
         self.home.beam("use", "garage")
         self.home.beam("use")
-        self.assertEqual(self.lines(), [f"beam ERROR use: exit 2 in T: no TV called '…' ({KNOWN})",
+        self.assertEqual(self.lines(), ["beam ERROR use: exit 2 in T: no TV called '…'" + (f" ({KNOWN})" if not GO else ""),
                                         "beam ERROR use: exit 1 in T: usage: beam use <tv>   (see: beam tvs)"])
+
+
+class Completions(SettingsTestCase):
+    """beam --complete, which the shells' completions run at each Tab: the lists from the settings'
+    text."""
+
+    def test_the_config_isnt_run(self):
+        ran = self.home.root / "ran"
+        self.write(f'touch "{ran}"\necho "* fake  lg"\nBEAM_TV=den\nBEAM_TV_den="lg 192.0.2.20"\nBEAM_TV_kit="samsung 192.0.2.21"\n'
+                   'BEAM_SONOS_arc=192.0.2.40\nread -r answer\n')
+        self.ok("--complete", "tvs", out="* den            lg         192.0.2.20\n  kit            samsung    192.0.2.21\n")
+        self.ok("-t", "ki", "--complete", "tvs", out=re.compile(r"\A  den .*\n\* kit "))
+        self.ok("-t", "gone", "--complete", "tvs", out=re.compile(r"\A  den .*\n  kit "))
+        self.ok("--complete", "speakers", out="  arc            sonos      192.0.2.40\n")
+        self.assertFalse(ran.exists())
+        self.assertFalse(self.home.log.exists())
 
 
 class HandedBack(SettingsTestCase):

@@ -46,8 +46,11 @@ func (c *command) pair(ctx context.Context, args []string) int {
 		if name == "" {
 			name = "current TV"
 		}
-		fmt.Fprintf(c.stderr, "beam: beam pair takes no address for the %s (%s); to set up the TV at an address: beam setup <ip>\n",
-			name, c.drv.Info().Kind)
+		how := "to set up the TV at an address: beam setup <ip>"
+		if there := c.tvAt(args[0]); there != "" {
+			how = fmt.Sprintf("the TV at %s is the %s: beam -t %s pair", args[0], there, there)
+		}
+		fmt.Fprintf(c.stderr, "beam: beam pair takes no address for the %s (%s); %s\n", name, c.drv.Info().Kind, how)
 		return 2
 	}
 	if p, ok := c.drv.(device.Pairer); ok {
@@ -55,14 +58,15 @@ func (c *command) pair(ctx context.Context, args []string) int {
 		if len(args) > 0 {
 			pair = func(ctx context.Context, out io.Writer) (string, error) { return a.PairAt(ctx, args[0], out) }
 		}
-		// Ctrl-C or a SIGTERM ends the pairing, so its own clean-up runs (the file it
-		// pairs into, which may hold the new token): exit 130
-		ctx, stop := untilSignal(ctx, os.Interrupt, syscall.SIGTERM)
-		defer stop()
+		// Ctrl-C, a SIGTERM or a SIGHUP ends the pairing, so its own clean-up runs (the
+		// file it pairs into, which may hold the new token), then beam
+		ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+		defer catching.stop()
 		line, err := pair(ctx, c.stdout)
 		if err != nil {
+			catching.last()
 			if ctx.Err() != nil { // ended by the signal, not the TV
-				return 130
+				return c.stopped(ctx)
 			}
 			return c.say(err)
 		}
@@ -81,12 +85,26 @@ func (c *command) pair(ctx context.Context, args []string) int {
 	return 0
 }
 
+// tvAt is the name of another TV than this one that's set up at address, "" when there's none.
+func (c *command) tvAt(address string) string {
+	if c.settings == nil {
+		return ""
+	}
+	names, tvs := config.TVs(c.settings)
+	for _, n := range names {
+		if n != c.tv && tvs[n].Value("host") == address {
+			return n
+		}
+	}
+	return ""
+}
+
 // pairWithCode is beam pair [address] on a TV that shows a code to type (device.
 // CodePairer): the code is read from stdin. Ctrl-C ends it quietly, exit 0, as
 // androidtv pair did.
 func (c *command) pairWithCode(ctx context.Context, p device.CodePairer, args []string) int {
-	ctx, stop := untilSignal(ctx, os.Interrupt)
-	defer stop()
+	ctx, catching := untilSignal(ctx, os.Interrupt)
+	defer catching.stop()
 	address := ""
 	if len(args) > 0 {
 		address = args[0]

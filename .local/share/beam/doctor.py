@@ -43,7 +43,7 @@ ANDROIDTV_PORT_FIELDS = ("api_port", "pair_port")
 
 def port_field(tv, key):
     """An Android TV's api_port= or pair_port=: the number, None when unset, ValueError when
-    it isn't a port (androidtv refuses to connect then, so the doctor says so)."""
+    it isn't a port (beam refuses to connect then, so the doctor says so)."""
     v = str(tv.get(key) or "")
     if not v:
         return None
@@ -218,19 +218,13 @@ def core_state():
     return path, int(out) if p.returncode == 0 and out.isdigit() else 0, ""
 
 
-def has_cast(tv):
-    """Whether a TV's line has cast= with a value that isn't a way to say no."""
-    return bool(tv.get("cast")) and tv["cast"].lower() not in ("0", "no", "off", "false", "dlna")
-
-
-def check_core(r, tvs):
+def check_core(r, tvs, spk):
     """beam-core: there, runs, and from the same Beam as beam (the same API)."""
     path, api, why = core_state()
-    needed = any(t.get("kind") in ("lg", "samsung", "chromecast", "cec") or
-                 t.get("kind") == "androidtv" and has_cast(t) for t in tvs.values())
+    needed = bool(spk) or any(t.get("kind") in ("lg", "samsung", "cec", "androidtv", "chromecast") for t in tvs.values())
     if api is None:
         r.add("tools", FAIL if needed else WARN, "beam-core",
-              f"{why}: {path}; an LG, Samsung, Google Cast or HDMI-CEC TV's commands are in it, and casting over Google Cast",
+              f"{why}: {path}; an LG, Samsung, Android, Google Cast or HDMI-CEC TV's and a speaker's commands are in it",
               f"install Go, then {REBUILD_CORE}")
         return
     want = wanted_api()
@@ -272,7 +266,8 @@ def check_config(r):
             r.add("config", FAIL, name, f"unknown kind {tv.get('kind')!r}", "use lg, samsung, androidtv, chromecast, dlna or cec")
         elif not tv.get("host"):
             r.add("config", FAIL, name, "no address", "beam setup")
-        elif has_cast(tv) and tv.get("kind") != "androidtv":
+        elif tv.get("cast") and tv["cast"].lower() not in ("0", "no", "off", "false", "dlna") \
+                and tv.get("kind") != "androidtv":
             r.add("config", WARN, name, f"cast= is ignored on a {tv.get('kind')} TV (only androidtv takes it)",
                   f"remove cast= from BEAM_TV_{name}")
         if tv.get("kind") == "androidtv":
@@ -280,7 +275,7 @@ def check_config(r):
                 try:
                     port_field(tv, key)
                 except ValueError as e:
-                    r.add("config", FAIL, name, f"{e}, so androidtv won't connect",
+                    r.add("config", FAIL, name, f"{e}, so beam won't connect",
                           f"set {key}= to a port from 1 to 65535 in {conf}, or remove it for the usual one")
         linked = tvcommon.linked_speaker(tv)
         if linked and linked not in spk:
@@ -420,7 +415,7 @@ def check_tv(r, tv, answered):
 
 def speaker_port(sp):
     """The port to ask the speaker on: its port=, else its kind's. None when port= isn't
-    1-65535 (speaker.py refuses it too) or the kind is unknown: check_config says which."""
+    1-65535 (beam-core refuses it too) or the kind is unknown: check_config says which."""
     port = sp.get("port")
     if port is None or port == "":
         return SPEAKER_PORTS.get(sp.get("kind"))
@@ -630,6 +625,7 @@ def _split(words, ends):
 REMOVED_TOOLS = {
     "lgtv": "an LG TV's commands are beam tv <command> (and lgtv devmode is beam devmode)",
     "samsungtv": "a Samsung TV's commands are beam tv <command>",
+    "androidtv": "an Android TV's commands are beam tv <command>",
     "cectv": "an HDMI-CEC TV's commands are beam tv <command> (and cectv find is beam adapters)",
 }
 
@@ -672,21 +668,23 @@ def check_old_units(r):
     """systemd user units of the user's own that still run a tool that's gone (REMOVED_TOOLS):
     each fails every time it runs, and each tool gets a line. Said only when there's one."""
     base = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / "systemd" / "user"
-    for unit in sorted(base.glob("*.service")) if base.is_dir() else ():
+    # (and the drop-ins systemctl --user edit makes: name.service.d/override.conf)
+    units = [*base.glob("*.service"), *base.glob("*.service.d/*.conf")] if base.is_dir() else []
+    for unit in sorted(units):
         try:
             text = unit.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
         for tool in unit_runs(text):
-            r.add("tools", WARN, f"{unit.name} runs {tool}", f"{tool} is gone: {REMOVED_TOOLS[tool]}",
+            r.add("tools", WARN, f"{unit.relative_to(base)} runs {tool}", f"{tool} is gone: {REMOVED_TOOLS[tool]}",
                   f"edit {unit} to run beam instead, then: systemctl --user daemon-reload")
 
 
 def doctor():
     r = Report()
     s, tvs, spk = check_config(r)
-    check_tools(r)  # Sonos speakers need no tool: Beam speaks their UPnP itself (sonos.py)
-    check_core(r, tvs)
+    check_tools(r)  # a speaker needs no tool: beam-core speaks to it itself
+    check_core(r, tvs, spk)
     if is_linux():
         check_old_units(r)
     answered = probe([(t["host"], p) for t in tvs.values() if t.get("host") for p in tv_ports(t) or ()]

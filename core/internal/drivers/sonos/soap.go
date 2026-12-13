@@ -41,10 +41,10 @@ const (
 // arg is one of an action's arguments, in the order sent.
 type arg struct{ name, value string }
 
-// escaper is xml.sax.saxutils.escape's: &, < and >, as sonos.py escapes an argument.
+// escaper is xml.sax.saxutils.escape's: &, < and >, as sonos.py escaped an argument.
 var escaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 
-// envelope is the SOAP request for action, byte for byte as sonos.py builds it.
+// envelope is the SOAP request for action, byte for byte as sonos.py built it.
 func envelope(svc service, action string, args []arg) []byte {
 	var b strings.Builder
 	b.WriteString(`<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" ` +
@@ -74,12 +74,16 @@ func transport(ctx context.Context, seen *speakerutil.FirstLine) *http.Transport
 var faultCode = regexp.MustCompile(`<errorCode>(\p{Nd}+)</errorCode>`)
 
 // call does one UPnP action on the speaker, and returns the reply's body as text (the
-// first 64 KiB of it, as sonos.py reads it). Its errors are *device.Error values saying
-// what sonos.py says: ErrNoAnswer for no reply, ErrRefused for a status that isn't 2xx.
+// first 64 KiB of it, as sonos.py read it). Its errors are *device.Error values saying
+// what sonos.py said: ErrNoAnswer for no reply, ErrRefused for a status that isn't 2xx.
 func (s *Speaker) call(ctx context.Context, svc service, action string, args []arg) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	url := fmt.Sprintf("http://%s:%d/MediaRenderer/%s/Control", s.addr, s.port, svc.name)
+	host := s.addr
+	if strings.HasPrefix(host, "[") { // a link-local address's %eth0, as a URL writes it (RFC 6874)
+		host = strings.Replace(host, "%", "%25", 1)
+	}
+	url := fmt.Sprintf("http://%s:%d/MediaRenderer/%s/Control", host, s.port, svc.name)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(envelope(svc, action, args)))
 	if err != nil { // an address no URL can hold
 		return "", s.noAnswer("<urlopen error "+err.Error()+">", err)
@@ -216,7 +220,7 @@ func noField(tag string) error {
 	return device.Errorf(device.ErrBadReply, "the speaker's reply had no "+tag)
 }
 
-// tagPattern is <tag>([^<]*)</tag>, the flat element sonos.py looks for.
+// tagPattern is <tag>([^<]*)</tag>, the flat element sonos.py looked for.
 func tagPattern(tag string) *regexp.Regexp {
 	return regexp.MustCompile("<" + regexp.QuoteMeta(tag) + ">([^<]*)</" + regexp.QuoteMeta(tag) + ">")
 }

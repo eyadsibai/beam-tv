@@ -98,6 +98,16 @@ func (c *command) appsAll(ctx context.Context, asJSON bool) int {
 	if c.voice().noAppList {
 		return c.failed("apps", device.Unsupported("list its apps"))
 	}
+	print := func(apps []device.App) {
+		list := []any{}
+		for _, a := range apps {
+			list = append(list, py.NewObject().Set("id", a.ID).Set("title", a.Name))
+		}
+		fmt.Fprint(c.stdout, jqDump(list))
+	}
+	if l, ok := c.drv.(device.AppLister); ok {
+		return c.driverApps(ctx, l, asJSON, print)
+	}
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
 		return code
@@ -110,11 +120,7 @@ func (c *command) appsAll(ctx context.Context, asJSON bool) int {
 	if err != nil {
 		return c.gone("apps", err)
 	}
-	list := []any{}
-	for _, a := range apps {
-		list = append(list, py.NewObject().Set("id", a.ID).Set("title", a.Name))
-	}
-	fmt.Fprint(c.stdout, jqDump(list))
+	print(apps)
 	return 0
 }
 
@@ -183,8 +189,8 @@ func appParams(args []string) (rest []string, params device.Params, ok bool) {
 
 // app is beam app <name|id> [--params JSON]: open an app (with no name, list them).
 func (c *command) app(ctx context.Context, args []string) int {
-	if f, ok := c.drv.(device.AppFinder); ok {
-		return c.appFound(ctx, f, args)
+	if o, ok := c.drv.(device.AppOpener); ok {
+		return c.openApp(ctx, o, args)
 	}
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
@@ -226,12 +232,10 @@ func (c *command) app(ctx context.Context, args []string) int {
 	return 0
 }
 
-// appFound is beam app <name|package|link> on a TV whose driver finds the app before it
-// connects (device.AppFinder, Android TV): the words checked, the app found, then
-// opened, so a name it can't find is said with nothing sent to the TV. --params is
-// refused before anything else (none of these TVs opens an app with parameters).
-func (c *command) appFound(ctx context.Context, f device.AppFinder, args []string) int {
-	v := c.voice()
+// openApp is beam app <name|package|link> on a TV whose driver finds the app and opens it
+// itself (device.AppOpener, Android TV). --params is refused before anything else (none of
+// these TVs opens an app with parameters). Nothing is printed once it opens.
+func (c *command) openApp(ctx context.Context, o device.AppOpener, args []string) int {
 	args, params, ok := appParams(args)
 	if !ok {
 		return c.usage(`--params needs a JSON object, e.g. --params '{"key": 1}'`)
@@ -240,22 +244,13 @@ func (c *command) appFound(ctx context.Context, f device.AppFinder, args []strin
 		return c.say(device.Unsupported("open an app with --params"))
 	}
 	if len(args) == 0 {
-		return c.usage(v.usage("app"))
+		return c.usage(c.voice().usage("app"))
 	}
-	a, err := f.FindApp(args)
-	if err != nil {
+	if w, ok := c.drv.(device.Prompter); ok {
+		w.PromptTo(c.stderr)
+	}
+	if err := o.OpenApp(ctx, args); err != nil {
 		return c.say(err)
-	}
-	s, code := c.connect(ctx, c.stderr)
-	if code != 0 {
-		return code
-	}
-	defer s.Close()
-	if err := s.Launch(ctx, a, nil); err != nil {
-		return c.gone("app", err)
-	}
-	if !v.quietLaunch {
-		fmt.Fprintf(c.stdout, "launched %s\n", or(a.Name, a.ID))
 	}
 	return 0
 }
@@ -275,6 +270,17 @@ func onScreen(ctx context.Context, s device.Session) (string, error) {
 // closeApp is beam close [--home] <name|id>: close an app, and when it was on screen, go
 // back to what was on before beam opened it (--home: stay on the Home screen).
 func (c *command) closeApp(ctx context.Context, args []string) int {
+	if a, ok := c.drv.(device.AppCloser); ok {
+		if len(args) == 0 {
+			return c.usage(c.voice().usage("close"))
+		}
+		closed, err := a.CloseApp(ctx, args)
+		if err != nil {
+			return c.say(err)
+		}
+		fmt.Fprintf(c.stdout, "closed %s\n", closed)
+		return 0
+	}
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
 		return code

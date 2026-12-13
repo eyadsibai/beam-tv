@@ -448,8 +448,11 @@ class Interrupted(BeamTestCase):
             if proc.poll() is None:
                 os.killpg(proc.pid, signal.SIGKILL)
                 proc.communicate()
-        if GO:   # it stopped for the signal, as a shell reports it: 130 for SIGINT, 143 for SIGTERM
-            self.assertEqual(proc.returncode, 128 + sig)
+        if GO:   # it ended by the signal, as a shell reports it: 130 for SIGINT, 143 for SIGTERM
+            self.assertEqual(proc.returncode, -sig)
+            # ... once it had stopped cec-client itself: killed outright, it would write no line
+            log = (self.home.root / "state" / "beam" / "beam.log").read_text()
+            self.assertRegex(log, rf"exit {128 + sig} in \S+ .*stopped by a signal\n\Z")
         else:
             self.assertNotEqual(proc.returncode, 0)
         self.assertEqual(out, b"")
@@ -471,21 +474,90 @@ class Interrupted(BeamTestCase):
         self.interrupt("key", "up", hung="tx 40:44:01", env={"CEC_STUB_HANG": "tx"}, group=True)
         self.assertEqual(self.home.sent(raw=True), ["self", "tx 40:44:01"])
 
-    def test_sigterm(self):
-        # A SIGTERM to beam alone stops cec-client too (cectv left it running)
-        self.interrupt("key", "up", hung="tx 40:44:01", env={"CEC_STUB_HANG": "tx"}, sig=signal.SIGTERM, group=False)
+    def test_sigterm_and_sighup(self):
+        # One to beam alone stops cec-client too (cectv left it running)
+        for sig in (signal.SIGTERM, signal.SIGHUP):   # SIGHUP: its terminal was closed
+            with self.subTest(sig=sig):
+                self.home.cec_log.unlink(missing_ok=True)
+                self.interrupt("key", "up", hung="tx 40:44:01", env={"CEC_STUB_HANG": "tx"}, sig=sig, group=False)
+
+    def stuck(self):
+        """Until cec-client has the key, which it never answers."""
+        end = time.monotonic() + 20
+        while "tx 40:44:01" not in self.home.sent():
+            self.assertLess(time.monotonic(), end, self.home.entries())
+            time.sleep(0.05)
+
+    def test_a_script_stops_too(self):
+        harness.ctrl_c_ends_a_loop(self, [self.home.beam_path, "key", "up"], lambda t: self.stuck(),
+                                   {**self.home.env, "BEAM_TEST_CEC_WAIT": "30", "CEC_STUB_HANG": "tx"}, self.home.root)
+        self.assertEqual(self.home.signals(), [2])   # cec-client was stopped, once
+
+    def test_signals_ignored_since_the_start(self):
+        p = harness.ignoring(self, "INT HUP", [self.home.beam_path, "key", "up"],
+                             {**self.home.env, "BEAM_TEST_CEC_WAIT": "4", "CEC_STUB_HANG": "tx"}, self.home.root,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.stuck()
+        harness.outlives(self, p, signal.SIGINT, signal.SIGHUP)
+        p.communicate(timeout=60)
+        self.assertEqual(p.returncode, 1)   # cec-client never answered
 
     def test_beam_adapters(self):
-        for sig in (signal.SIGINT, signal.SIGTERM):
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             with self.subTest(sig=sig):
                 self.home.reset()
                 code = self.interrupt("adapters", hung=None, env={"CEC_STUB_HANG": "list"}, sig=sig)
-                self.assertEqual(code, 128 + sig)   # with BEAM_NO_CORE=1 too: beam becomes beam-core
+                self.assertEqual(code, -sig)   # with BEAM_NO_CORE=1 too: beam becomes beam-core
 
     def test_vol_n_mid_steps(self):
         self.interrupt("vol", "40", hung="volup", env={**AUDIO_20, "CEC_STUB_HANG": "volup"},
                        becomes=GO)   # the bash beam's vol goes on after the TV's half
         self.assertEqual(self.home.sent(raw=True), ["gas", "self", "volup"])
+
+
+class ClientGone(BeamTestCase):
+    """A cec-client that ends (no adapter, say) while beam writes to it. The write raises a
+    SIGPIPE as one to a stdout nobody reads does, but only that is whoever reads beam leaving."""
+
+    def client(self, script):
+        """cec-client is this shell script until the test ends."""
+        path, was = self.home.bin / "cec-client", (self.home.bin / "cec-client").read_bytes()
+        self.addCleanup(path.write_bytes, was)
+        path.write_text("#!/bin/sh\n" + script)
+
+    def test_it_ends_before_it_reads_its_command(self):
+        # Single commands (cec-client -s). The stand-in may be gone before the command is written
+        # or after, so a few times each
+        self.client("exec <&-\necho 'ERROR:   unable to open the device on port auto'\nexit 1\n")
+        for _ in range(8):
+            for args in (("on",), ("off",), ("tv", "on")):
+                with self.subTest(args=args):
+                    self.fails(*args, err=NO_ADAPTER)
+
+    def test_a_held_one_ends_once_its_open(self):
+        # It's closed its stdin before beam writes the first command: every time
+        self.client("exec <&-\necho 'waiting for input'\nsleep 0.3\necho 'ERROR:   the adapter went away'\nexit 1\n")
+        for args in (("vol",), ("vol", "up"), ("mute",), ("key", "up")):
+            with self.subTest(args=args):
+                self.fails(*args, err=b"cectv: cec-client stopped (ERROR:   the adapter went away)\n")
+
+    def test_nobody_reads_stdout(self):
+        # As in beam status | head -1: 128 + SIGPIPE, nothing said, and cec-client stopped as
+        # Ctrl-C stops it (not left for the kernel to)
+        for args in (("status",), ("vol",), ("adapters",)):
+            with self.subTest(args=args):
+                self.home.reset()
+                r, w = os.pipe()
+                os.close(r)
+                try:
+                    p = subprocess.run([str(self.home.beam_path), *args], stdin=subprocess.DEVNULL, stdout=w,
+                                       stderr=subprocess.PIPE, env={**self.home.env, **AUDIO_20}, cwd=self.home.root, timeout=90,
+                                       check=False)
+                finally:
+                    os.close(w)
+                self.assertEqual((p.returncode, p.stderr), (141, b""))
+                if args != ("adapters",):   # (cec-client -l ends by itself)
+                    self.assertEqual(self.home.signals(), [2])
 
 
 class Unsupported(BeamTestCase):
@@ -641,7 +713,7 @@ class Remote(BeamTestCase):
         term.write(b"h")
         self.wait_for(lambda: len(self.home.sent()) == 2, "HOME")
         term.p.send_signal(signal.SIGTERM)
-        self.assertEqual(term.wait(), 143)
+        self.assertEqual(term.wait(), -signal.SIGTERM)
         self.assertTrue(term.restored(), "the terminal wasn't put back as it was")
         self.wait_for(lambda: self.home.signals() == [2], "cec-client to be stopped", timeout=10)
 
@@ -762,10 +834,9 @@ class Pipe(BeamTestCase):
 
 
 class SpeakerLinked(BeamTestCase):
-    """With a speaker linked to the TV, the pipe (the bar's volume keys go to the speaker)
-    stays with the bash beam, as for every kind; so do status and the remote. It has beam-core
-    do the TV's half (beam-core tv). beam tv <command> is the TV's own, in Go whatever speaker
-    is linked; beam vol and mute are the speaker's, in Go (test_beam_speakers), as keys are."""
+    """With a speaker linked to the TV, beam status has its line too, and beam vol and mute are
+    the speaker's (test_beam_speakers); the pipe, the keys and beam tv vol and mute are the
+    TV's own all the same. The bash beam has beam-core do the TV's half (beam-core tv)."""
 
     def setUp(self):
         super().setUp()
@@ -776,11 +847,11 @@ class SpeakerLinked(BeamTestCase):
         with self.home.config.open("a") as f:
             f.write('BEAM_SPEAKER_den="heos 127.0.0.9"\n')   # nothing answers there: status says volume ?
 
-    def half(self, args, run):
-        """What beam-core was run with: the Go beam, which did beam tv <command> and handed the
-        rest back, then the TV's half."""
-        first = [f"beam {' '.join(args)}"] if GO else []
-        self.assertEqual(self.home.core_runs(), first if GO and args[0] == "tv" else [*first, f"tv {run}"])
+    def half(self, args, run, speaker=()):
+        """What beam-core was run with: the Go beam, which did it all, or the bash beam's two halves,
+        the TV's and the speaker's (which it asks at the same time)."""
+        self.assertEqual(sorted(self.home.core_runs()),
+                         [f"beam {' '.join(args)}"] if GO else sorted([f"tv {run}", *speaker]))
 
     def test_the_pipe(self):
         for args in (("pipe",), ("tv", "pipe")):
@@ -791,7 +862,7 @@ class SpeakerLinked(BeamTestCase):
                 self.half(args, "pipe")
                 self.assertEqual(self.home.sent(raw=True), ["pow 0", "self", *press("01")])
 
-    def test_the_speakers_side_stays_in_bash(self):
+    def test_status_and_the_tvs_volume(self):
         # beam status asks both; beam tv vol and mute are the TV's own
         for args, run, out, sent in (
                 (("status",), "status", b"tv:      TV (HDMI-CEC, auto)\npower:   on\nheos:    volume ?\n",
@@ -802,7 +873,7 @@ class SpeakerLinked(BeamTestCase):
                 self.home.reset()
                 self.link()
                 self.ok(*args, out=out)
-                self.half(args, run)
+                self.half(args, run, speaker=["speaker heos 127.0.0.9 status"] if args == ("status",) else [])
                 self.assertEqual(self.home.sent(), sent)
 
     def test_keys(self):
@@ -878,7 +949,7 @@ class BashsOwn(BeamTestCase):
         away = core.with_name("away")
         core.rename(away)
         self.addCleanup(away.rename, core)
-        tv = b"an LG, Samsung, Google Cast or HDMI-CEC TV's commands are"
+        tv = b"an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are"
         what = {("on",): tv, ("tv", "key", "up"): tv, ("wait-tv", "5"): tv,
                 ("adapters",): b"beam adapters is"}
         for args, whose in what.items():
@@ -887,18 +958,21 @@ class BashsOwn(BeamTestCase):
                                                  rb"beside [^\n]+\n\Z"))
 
     def test_another_beam_core_is_said_once(self):
-        # Said before the TV's half runs, whose stderr beam status --json lets go
+        # One that has the command: the first with HDMI-CEC (an older one is refused: test_beam.py's
+        # CoreApiTests), and a newer one. Said before the TV's half runs, whose stderr beam
+        # status --json lets go
         core = self.home.beam_path.with_name("beam-core")
         real = core.with_name("real")
         core.rename(real)
         self.addCleanup(real.replace, core)
-        core.write_text(f'#!/bin/sh\n[ "$1" != --api ] || {{ echo 1; exit; }}\nexec "{real}" "$@"\n')
-        core.chmod(0o755)
-        for args in (("status", "--json"), ("tv", "key", "up")):
-            with self.subTest(args=args):
-                p = self.beam(*args)
-                self.assertEqual(p.returncode, 0, p.stderr)
-                self.assertRegex(p.stderr, rb"\Abeam: warning: [^\n]+\n\Z")
+        for api in (3, 99):
+            core.write_text(f'#!/bin/sh\n[ "$1" != --api ] || {{ echo {api}; exit; }}\nexec "{real}" "$@"\n')
+            core.chmod(0o755)
+            for args in (("status", "--json"), ("tv", "key", "up")):
+                with self.subTest(api=api, args=args):
+                    p = self.beam(*args)
+                    self.assertEqual(p.returncode, 0, p.stderr)
+                    self.assertRegex(p.stderr, rb"\Abeam: warning: [^\n]+\n\Z")
 
     def test_an_error_is_the_log_lines(self):
         self.fails("on", err=NO_ADAPTER, env={"CEC_STUB_ADAPTERS": ""})
@@ -977,10 +1051,7 @@ class Setup(BeamTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        share = cls.home.beam_path.parent.parent / "share" / "beam"
-        share.unlink()
-        shutil.copytree(cec.harness.SHARE, share, ignore=shutil.ignore_patterns("__pycache__"))
-        (share / "discover.py").write_text('print("[]")\n')
+        harness.core_shim(cls.home.beam_path.with_name("beam-core"), cls.home.core_log, found=[])
         if not (cls.home.bin / "seq").exists():
             (cls.home.bin / "seq").symlink_to(shutil.which("seq"))
 
@@ -1001,7 +1072,7 @@ class Setup(BeamTestCase):
         self.assertIn("HDMI-CEC", out)
         self.assertEqual(self.saved().get("BEAM_TV_cec"), "cec auto")
         self.assertIn("the TV answers over HDMI-CEC", err)
-        self.assertEqual([r for r in self.home.core_runs() if r != "beam setup"], ["beam adapters --json", "tv status"])
+        self.assertEqual([r for r in self.home.core_runs() if r != "beam setup"], ["discover", "beam adapters --json", "tv status"])
         # run again, it knows the TV it set up
         out, _ = self.setup()
         self.assertIn("[set up as cec]", out)
@@ -1043,8 +1114,7 @@ class Setup(BeamTestCase):
             _, err = self.setup(code=1)
         finally:
             away.rename(core)
-        self.assertIn("beam adapters is in beam-core, which isn't installed", err)
-        self.assertIn("no TV found", err)
+        self.assertIn("the searches of the network are in beam-core, which isn't installed", err)
         client = self.home.bin / "cec-client"
         away = client.with_name("away")
         client.rename(away)
@@ -1052,7 +1122,7 @@ class Setup(BeamTestCase):
         self.home.core_log.unlink(missing_ok=True)
         _, err = self.setup(code=1)
         self.assertIn("no TV found", err)
-        self.assertEqual(self.home.core_runs(), [])
+        self.assertEqual(self.home.core_runs(), ["discover"])
 
 
 class WhichTV(BeamTestCase):

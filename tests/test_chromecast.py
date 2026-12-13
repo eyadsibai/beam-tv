@@ -8,7 +8,6 @@ import http.client
 import importlib.util
 import inspect
 import io
-import ipaddress
 import json
 import os
 import pathlib
@@ -37,10 +36,9 @@ BIN_DIR = ROOT / ".local" / "bin"
 SHARE_DIR = ROOT / ".local" / "share" / "beam"
 sys.path.insert(0, str(SHARE_DIR))
 
-import discover  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
-# The bash beam runs beam-core tv for a Cast device: here, a stand-in that runs the chromecast
-# stub on PATH
+# The bash beam runs beam-core tv for a Cast device or an Android TV: here, a stand-in that runs
+# the chromecast or androidtv stub on PATH
 STUB_CORE = str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core")
 
 
@@ -98,121 +96,6 @@ def cast_answer_with_group(group_first=False):
         srv = struct.pack(">3H", 0, 0, port) + dns_name("host.local")
         body += dns_name(f"{inst}._googlecast._tcp.local") + struct.pack(">HHIH", 33, 0x8001, 120, len(srv)) + srv
     return head + body
-
-
-class CastDiscoveryTests(unittest.TestCase):
-    def test_a_device_answering_with_its_speaker_group_is_still_found(self):
-        for group_first in (False, True):
-            with self.subTest(group_first=group_first):
-                info = discover.cast_info(cast_answer_with_group(group_first))
-                self.assertEqual((info["id"], info["name"], info["video"]), (UUID, "Living Room TV", True))
-
-    def test_a_cast_answer_names_the_device(self):
-        info = discover.cast_info(cast_answer())
-        self.assertEqual(info, {"id": UUID, "name": "Living Room TV", "model": "Chromecast", "video": True})
-        self.assertEqual(discover.cast_info(cast_answer(compress=False))["id"], UUID)
-
-    def test_speakers_groups_and_junk_arent_tvs(self):
-        home = discover.cast_info(cast_answer(md="Google Home", ca="2052"))  # audio only
-        self.assertFalse(home["video"])
-        self.assertIsNone(discover.cast_info(cast_answer(port=32187)))  # a speaker group
-        good = cast_answer()
-        for junk in (b"", good[:20], good[:-3], b"\0" * 12, good[:2] + b"\0\0" + good[4:]):  # last: not a response
-            self.assertIsNone(discover.cast_info(junk))
-        loop = struct.pack(">6H", 0, 0x8400, 0, 1, 0, 0) + b"\xc0\x0c"  # a name that points at itself
-        self.assertIsNone(discover.cast_info(loop))
-
-    def test_names_from_the_network_are_cleaned(self):
-        info = discover.cast_info(cast_answer(fn="TV\x1b[2J\x07 Room", uid="not-an-id-at-all-0000000000000000"))
-        self.assertTrue(info["name"].isprintable())
-        self.assertEqual(info["id"], "")
-
-    def test_the_question_asks_for_cast_devices_and_a_direct_answer(self):
-        q = discover.mdns_query()
-        self.assertEqual(q[:12], struct.pack(">6H", 0, 0, 1, 0, 0, 0))
-        self.assertEqual(q[12:], dns_name("_googlecast._tcp.local") + struct.pack(">2H", 12, 0x8001))
-
-    def test_classify(self):
-        tv = {"id": UUID, "name": "TV", "model": "Chromecast", "video": True}
-        speaker = {**tv, "video": False}
-        self.assertEqual(discover.classify("a", {}, set(), {}, tv), "chromecast")
-        self.assertEqual(discover.classify("a", {}, {6466}, {}, tv), "androidtv")  # Google TV: still an Android TV
-        self.assertIsNone(discover.classify("a", {}, set(), {}, speaker))
-        vizio = {"manufacturer": "VIZIO", "av_transport": True}
-        self.assertEqual(discover.classify("a", {}, set(), vizio, tv), "chromecast")  # Cast over its DLNA
-        lg = {"st": {"urn:lge-com:service:webos-second-screen:1"}}
-        self.assertEqual(discover.classify("a", lg, {3001}, {}, tv), "lg")
-        # An LG with Cast built-in that skips SSDP keeps its LG remote
-        self.assertEqual(discover.classify("a", {}, {3001}, {}, tv), "lg")
-        self.assertEqual(discover.classify("a", {}, {3001}, {}, None), "lg")
-        self.assertEqual(discover.classify("a", {}, {3001}, vizio, tv), "chromecast")  # a DLNA description wins
-
-    def test_sweep_keys_devices_by_who_answered(self):
-        class FakeSocket:
-            sent = []
-
-            def __init__(self, *a):
-                self.replies = [(cast_answer(), ("192.168.8.40", 5353)),
-                                (cast_answer(md="Google Home", ca="2052"), ("192.168.8.41", 5353)),
-                                (b"garbage", ("192.168.8.42", 5353))]
-
-            def setsockopt(self, *a):
-                pass
-
-            def setblocking(self, flag):
-                pass
-
-            def settimeout(self, t):
-                pass
-
-            def sendto(self, data, dest):
-                FakeSocket.sent.append(dest)
-
-            def recvfrom(self, n):
-                if self.replies:
-                    return self.replies.pop(0)
-                time.sleep(0.01)
-                raise BlockingIOError
-
-            def close(self):
-                pass
-        nets = [(ipaddress.ip_network("192.168.8.0/30"), "192.168.8.1")]
-        with mock.patch.object(discover.socket, "socket", FakeSocket):
-            found = discover.mdns_sweep(nets, timeout=0.2)
-        self.assertEqual(FakeSocket.sent, [("224.0.0.251", 5353), ("192.168.8.2", 5353)])
-        self.assertEqual(set(found), {"192.168.8.40", "192.168.8.41"})  # not the A record's 203.0.113.9
-        self.assertTrue(found["192.168.8.40"]["video"])
-
-    def test_discover_merges_cast_devices(self):
-        nets = [(ipaddress.ip_network("192.168.8.0/24"), "192.168.8.194")]
-        casts = {"192.168.8.40": {"id": UUID, "name": "Kitchen", "model": "Chromecast", "video": True},
-                 "192.168.8.31": {"id": UUID, "name": "Bedroom TV", "model": "Chromecast", "video": True},
-                 "192.168.8.50": {"id": "", "name": "Den speaker", "model": "Google Home", "video": False}}
-        with mock.patch.object(discover, "local_networks", return_value=nets), \
-                mock.patch.object(discover, "ssdp_sweep", return_value={}), \
-                mock.patch.object(discover, "port_sweep", return_value={"192.168.8.31": {6466}}), \
-                mock.patch.object(discover, "mdns_sweep", return_value=casts):
-            found = {d["ip"]: d for d in discover.discover()}
-        self.assertEqual(set(found), {"192.168.8.31", "192.168.8.40"})
-        bedroom, kitchen = found["192.168.8.31"], found["192.168.8.40"]
-        self.assertEqual((bedroom["kind"], bedroom["name"], bedroom["cast"]), ("androidtv", "Bedroom TV", UUID))
-        self.assertTrue(bedroom["can_control"])
-        self.assertEqual((kitchen["kind"], kitchen["name"], kitchen["manufacturer"]), ("chromecast", "Kitchen", "Google"))
-        self.assertTrue(kitchen["can_cast"])
-        self.assertFalse(kitchen["can_control"])
-
-    def test_a_cast_answer_without_a_name_keeps_the_ssdp_one(self):
-        nets = [(ipaddress.ip_network("192.168.8.0/24"), "192.168.8.194")]
-        casts = {"192.168.8.40": {"id": UUID, "name": "", "model": "Chromecast", "video": True}}
-        ssdp = {"192.168.8.40": {"location": "http://192.168.8.40:1/d.xml", "st": [], "server": ""}}
-        desc = {"name": "Living room TV", "av_transport": "http://192.168.8.40:1/avt"}
-        with mock.patch.object(discover, "local_networks", return_value=nets), \
-                mock.patch.object(discover, "ssdp_sweep", return_value=ssdp), \
-                mock.patch.object(discover, "port_sweep", return_value={}), \
-                mock.patch.object(discover, "describe", return_value=desc), \
-                mock.patch.object(discover, "mdns_sweep", return_value=casts):
-            (tv,) = discover.discover()
-        self.assertEqual((tv["kind"], tv["name"]), ("chromecast", "Living room TV"))
 
 
 # ---------- the cast service ----------
@@ -1053,18 +936,19 @@ class BeamChromecastTests(unittest.TestCase):
 
     def test_without_beam_core_its_commands_say_so_and_setup_saves_nothing(self):
         self.env["BEAM_CORE_BIN"] = "/nonexistent/beam-core"
-        want = "beam: an LG, Samsung, Google Cast or HDMI-CEC TV's commands are in beam-core, which isn't installed beside "
+        want = "beam: an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are in beam-core, which isn't installed beside "
         for args in (["vol", "30"], ["tv", "status"], ["tv", "pause"], ["wait-tv", "1"]):
             with self.subTest(args=args):
                 calls, r = self.beam(*args, ok=False)
                 self.assertEqual((r.returncode, calls), (1, []))
                 self.assertTrue(r.stderr.startswith(want), r.stderr)
                 self.assertEqual(len(r.stderr.splitlines()), 1)
-        self.finds([CHROMECAST_FOUND])
+        self.finds([CHROMECAST_FOUND])   # with one that searches, but is from before Cast devices' commands
+        self.env.update(BEAM_CORE_BIN=STUB_CORE, STUB_CORE_API="7")
         self.conf.write_text("")
         _, r = self.beam("setup", "192.0.2.40", ok=False)
         self.assertEqual(r.returncode, 1)
-        self.assertIn(want, r.stderr)
+        self.assertIn("beam: an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands need a newer beam-core", r.stderr)
         self.assertNotIn("BEAM_TV_chromecast", self.conf.read_text())
 
     def test_status_json_reports_the_kind(self):
@@ -1077,19 +961,14 @@ class BeamChromecastTests(unittest.TestCase):
                          ("chromecast", 25, "YouTube", True))
 
     def finds(self, found):
-        """beam setup finds these: its Python is a stand-in for discover.py alone, and runs the rest."""
-        py = self.root / "python"
-        py.write_text(f'#!/bin/sh\ncase "$2" in */discover.py) cat "{self.root}/found.json";; '
-                      f'*) exec "{sys.executable}" "$@";; esac\n')
-        py.chmod(0o755)
+        """beam setup finds these on the network, as the stand-in beam-core discover says."""
         (self.root / "found.json").write_text(json.dumps(found))
-        self.env["BEAM_PYTHON"] = str(py)
+        self.env["STUB_FOUND"] = str(self.root / "found.json")
 
     def test_setup_notes_that_an_android_tv_takes_google_cast(self):
-        found = [{"ip": "192.0.2.31", "kind": "androidtv", "name": "Bedroom TV", "manufacturer": "", "model": "",
-                  "can_cast": True, "can_control": True, "cast": UUID},
-                 CHROMECAST_FOUND]
-        self.finds(found)
+        self.finds([{"ip": "192.0.2.31", "kind": "androidtv", "name": "Bedroom TV", "manufacturer": "", "model": "",
+                     "can_cast": True, "can_control": True, "cast": UUID},
+                    CHROMECAST_FOUND])
         self.conf.write_text("")
         calls, r = self.beam("setup", "192.0.2.31")
         self.assertIn("androidtv status", calls)

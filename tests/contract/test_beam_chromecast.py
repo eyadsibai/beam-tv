@@ -23,6 +23,7 @@ import unittest
 
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import harness  # noqa: E402
 import speaker_harness  # noqa: E402
 from cast_harness import NAME, NOWHERE, CastTestCase  # noqa: E402
 
@@ -406,6 +407,7 @@ class NoAddress(CastTestCase):
 class LinkedSpeaker(CastTestCase):
     def setUp(self):
         super().setUp()
+        harness.core_for_the_speaker(self, self.home)
         self.home.tvs(("kitchen", f"chromecast {self.sim.host} speaker=den"))
         with self.home.config.open("a") as f:
             f.write(f'BEAM_SPEAKER_den="heos {NOWHERE}"\n')
@@ -421,8 +423,8 @@ class LinkedSpeaker(CastTestCase):
 
     def test_beam_vol_is_the_speakers(self):
         # beam vol goes to the linked speaker (nothing answers at its address), never the device
-        p = self.beam("vol", "20")
-        self.assertNotEqual(p.returncode, 0, p.stderr)
+        self.fails("vol", "20", err=re.compile(
+            rb"\Aspeaker: can't reach " + re.escape(NOWHERE.encode()) + rb" \(HEOS, port 1255\): [^\n]+\n\Z"))
         self.assertEqual(self.sim.sent(), [])
         self.assertEqual(self.sim.state()["volume"], 30)
         self.same_both_ways("vol", "20")
@@ -434,6 +436,7 @@ class LinkedSonos(CastTestCase):
 
     def setUp(self):
         super().setUp()
+        harness.core_for_the_speaker(self, self.home)
         self.sonos = speaker_harness.shared("sonos")
         self.sonos.reset()
         self.home.tvs(("kitchen", f"chromecast {self.sim.host} speaker=arc"))
@@ -449,6 +452,14 @@ class LinkedSonos(CastTestCase):
         self.ok("unmute", env=self.port)
         self.assertFalse(self.sonos.state()["muted"])
         self.assertEqual(self.sim.sent(), [])   # the device wasn't even connected to
+
+    def test_status(self):
+        out = self.ok("status", env=self.port, out=re.compile(rb"\nsonos:   volume 25, PLAYING\n\Z")).stdout
+        self.assertIn(b"volume:  30", out)
+        st = json.loads(self.ok("status", "--json", env=self.port, out=re.compile(rb"(?s).+")).stdout)
+        self.assertEqual(st["speaker"], {"id": "arc", "kind": "sonos", "host": self.sonos.host, "reachable": True,
+                                         "volume": 25, "muted": False, "playback": "PLAYING"})
+        self.assertEqual((st["tv"]["volume"], st["sonos"]), (30, st["speaker"]))
 
     def test_beam_tv_vol_is_the_device(self):
         for args, out in ((("tv", "vol"), b"30\n"), (("tv", "vol", "20"), b"20\n"), (("kitchen", "tv", "vol"), b"20\n"),

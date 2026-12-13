@@ -8,8 +8,8 @@ two ways, so the tests run the real bash `beam`, beam-core beside it, in both:
 
   BEAM_IMPL=go                    beam hands the command to the Go beam (beam-core beam)
   BEAM_IMPL=python (the default)  beam keeps it (BEAM_NO_CORE=1), as it does a scene's lines,
-                                  beam setup's check and what a linked speaker shares, and has
-                                  beam-core do the TV's half (beam-core tv)
+                                  and beam setup's check, and has beam-core do the TV's half
+                                  (beam-core tv)
 
 Either needs beam-core: $BEAM_CORE, or built here with Go. A cectv on the PATH is a tripwire:
 anything that still ran one is noted, and fails.
@@ -31,6 +31,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -197,6 +198,11 @@ class BeamTestCase(unittest.TestCase):
     def nothing_left(self):
         """No stand-in still runs, none was sent `q`, and each held session was stopped as
         Ctrl+C stops it."""
+        # A second to go: when beam has only just ended, one that the kernel stops for it (or a
+        # test that failed early) can still be there for a moment
+        end = time.monotonic() + 1
+        while any(running(pid) and is_stub(pid) for pid in self.home.pids()) and time.monotonic() < end:
+            time.sleep(0.02)
         for pid in self.home.pids():
             if running(pid) and is_stub(pid):
                 with contextlib.suppress(OSError):

@@ -8,7 +8,6 @@ ffmpeg reads a link through cast's relay. The stand-ins for yt-dlp and ffmpeg he
 their arguments, and no secret may be in any of them. The relay hands a token only to the
 server it came from, and the real ffmpeg plays an HLS playlist through it (RelaySecretsTests)."""
 
-import asyncio
 import atexit
 import contextlib
 import gzip
@@ -52,8 +51,8 @@ sys.path.insert(0, str(SHARE_DIR))
 import library  # noqa: E402
 import tvcommon  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
-# The bash beam runs beam-core tv for an LG or Samsung TV: here, a stand-in that runs the
-# lgtv or samsungtv stub on PATH
+# The bash beam runs beam-core tv for an LG, Samsung or Android TV: here, a stand-in that runs
+# the lgtv, samsungtv or androidtv stub on PATH
 STUB_CORE = str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core")
 
 
@@ -65,7 +64,6 @@ def load_script(name):
 
 
 cast_mod = load_script("cast")
-androidtv_mod = load_script("androidtv")
 
 SECRET = "s3cret-t0ken"
 LINK = f"https://example.com/watch?v=dQw4w9WgXcQ&token={SECRET}"
@@ -196,31 +194,27 @@ class YouTubeSearchTests(unittest.TestCase):
     def setUp(self):
         self.rec = Recorder(self, yt_dlp=YTDLP)
 
-    def search(self, mod, args, stdin=""):
-        out = io.StringIO()
-        with mock.patch.object(sys, "stdin", fake_stdin(stdin)), contextlib.redirect_stdout(out):
-            mod.cmd_ytsearch(args)
-        return [json.loads(line) for line in out.getvalue().splitlines()]
+    def search(self, stdin, rc=0):
+        """The bash beam's `beam youtube search` (tvcommon.py ytsearch --stdin): what it found,
+        or, with rc, what it said. (The Go beam's is core/internal/shared/youtube.)"""
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(sys, "stdin", fake_stdin(stdin)), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
+            self.assertEqual(tvcommon._main(["ytsearch", "--stdin"]), rc, err.getvalue())
+        return err.getvalue() if rc else [json.loads(line) for line in out.getvalue().splitlines()]
 
     def test_the_search_goes_to_ytdlp_on_stdin(self):
-        for mod in (androidtv_mod,):
-            with self.subTest(tool=mod.__name__):
-                self.rec.log.unlink(missing_ok=True)
-                found = self.search(mod, ["--stdin"], f"cats {SECRET}\n")
-                self.assertEqual(found[0]["id"], "dQw4w9WgXcQ")
-                (call,) = self.rec.calls()
-                self.assertEqual(shlex.split(call["stdin"], comments=True), [f"ytsearch15:cats {SECRET}"])
-                self.assertEqual(call["argv"][-2:], ["--config-locations", "-"])
-                assert_nowhere(self, self.rec.argvs(), SECRET, "cats")
-
-    def test_the_old_argument_form_still_works_and_stays_off_ytdlps_command_line(self):
-        found = self.search(androidtv_mod, ["cats", SECRET])
-        self.assertEqual(found[0]["title"], "found")
-        self.assertEqual(shlex.split(self.rec.calls()[0]["stdin"], comments=True), [f"ytsearch15:cats {SECRET}"])
-        assert_nowhere(self, self.rec.argvs(), SECRET)
+        found = self.search(f"cats {SECRET}\n")
+        self.assertEqual(found[0], {"id": "dQw4w9WgXcQ", "title": "found", "channel": "", "duration": None,
+                                    "live": False, "views": None})
+        (call,) = self.rec.calls()
+        self.assertEqual(shlex.split(call["stdin"], comments=True), [f"ytsearch15:cats {SECRET}"])
+        self.assertEqual(call["argv"][-2:], ["--config-locations", "-"])
+        assert_nowhere(self, self.rec.argvs(), SECRET, "cats")
 
     def test_a_newline_cant_start_another_ytdlp_entry(self):
-        self.search(androidtv_mod, ["cats\nhttps://evil.example/x"])
+        with contextlib.redirect_stdout(io.StringIO()):
+            tvcommon.print_youtube_search("cats\nhttps://evil.example/x")
         self.assertEqual(self.rec.calls()[0]["stdin"].count("\n"), 1)
         self.assertEqual(shlex.split(self.rec.calls()[0]["stdin"], comments=True),
                          ["ytsearch15:cats https://evil.example/x"])
@@ -231,114 +225,36 @@ class YouTubeSearchTests(unittest.TestCase):
         for query in ("cats #shorts", "it's \"quoted\" -- --flag ;x ]y"):
             with self.subTest(query=query):
                 self.rec.log.unlink(missing_ok=True)
-                self.search(androidtv_mod, ["--stdin"], query + "\n")
+                self.search(query + "\n")
                 (call,) = self.rec.calls()
                 self.assertEqual(shlex.split(call["stdin"], comments=True), [f"ytsearch15:{query}"])
 
     def test_a_failed_search_says_why_without_the_link(self):
-        with mock.patch.dict(os.environ, {"YTDLP_FAIL": "1"}), self.assertRaises(SystemExit) as e:
-            self.search(androidtv_mod, ["--stdin"], "cats " + LINK + "\n")
-        self.assertNotIn(SECRET, str(e.exception.code))
+        with mock.patch.dict(os.environ, {"YTDLP_FAIL": "1"}):
+            said = self.search("cats " + LINK + "\n", rc=1)
+        self.assertNotIn(SECRET, said)
         # the search (its words and the link in it) is named as a whole, before links are rewritten
-        self.assertNotIn("cats", str(e.exception.code))
-        self.assertIn("the search", str(e.exception.code))
+        self.assertNotIn("cats", said)
+        self.assertIn("the search", said)
 
     def test_a_link_isnt_searched_for(self):
         # yt-dlp would look for the words of the link and find junk: the remotes play it instead
         for link in (LINK, f" HTTPS://youtu.be/dQw4w9WgXcQ?si={SECRET} "):
-            with self.subTest(link=link), self.assertRaises(SystemExit) as e:
-                self.search(androidtv_mod, ["--stdin"], link + "\n")
-            self.assertIn("that's a link, not a search", str(e.exception.code))
-            self.assertNotIn(SECRET, str(e.exception.code))
+            with self.subTest(link=link):
+                said = self.search(link + "\n", rc=1)
+                self.assertIn("that's a link, not a search", said)
+                self.assertNotIn(SECRET, said)
         self.assertEqual(self.rec.calls(), [])
 
     def test_a_failed_search_never_quotes_the_search(self):
-        for mod in (androidtv_mod,):
-            with self.subTest(tool=mod.__name__), mock.patch.dict(os.environ, {"YTDLP_FAIL": "query"}), \
-                    self.assertRaises(SystemExit) as e:
-                self.search(mod, ["--stdin"], f"cats {SECRET}\n")
-            self.assertNotIn(SECRET, str(e.exception.code))
-            self.assertIn("the search", str(e.exception.code))
+        with mock.patch.dict(os.environ, {"YTDLP_FAIL": "query"}):
+            said = self.search(f"cats {SECRET}\n", rc=1)
+        self.assertNotIn(SECRET, said)
+        self.assertIn("the search", said)
 
     def test_too_much_on_stdin_is_refused(self):
-        with self.assertRaises(SystemExit) as e:
-            self.search(androidtv_mod, ["--stdin"], "x" * (tvcommon.STDIN_LINE_MAX + 10))
-        self.assertIn("16 KB", str(e.exception.code))
+        self.assertIn("16 KB", self.search("x" * (tvcommon.STDIN_LINE_MAX + 10), rc=2))
         self.assertEqual(self.rec.calls(), [])
-
-
-class YouTubePlayTests(unittest.TestCase):
-    def test_typed_text_keeps_its_spaces(self):
-        # beam web types as you go: "dune " then "part two" must come out "dune part two"
-        sent = []
-
-        class AndroidTV:
-            def __init__(self, *a):
-                self.r = mock.Mock(send_text=sent.append)
-                self.pressed = False
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *exc):
-                return False
-
-        with mock.patch.object(sys, "stdin", fake_stdin(" part two \n")), \
-                mock.patch.object(androidtv_mod, "TV", AndroidTV), mock.patch.object(androidtv_mod, "adb_conf", return_value=None):
-            asyncio.run(androidtv_mod.cmd_type(["--stdin"]))
-        self.assertEqual(sent, [" part two "])
-
-    def test_android(self):
-        launched = []
-
-        class FakeTV:
-            def __init__(self, *a):
-                self.r = mock.Mock(send_launch_app_command=launched.append)
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *exc):
-                return False
-
-            async def launch(self, link, what=None):
-                self.r.send_launch_app_command(link)
-
-        for args, stdin in ((["--stdin"], LINK + "\n"), ([LINK], "")):
-            with self.subTest(args=args), mock.patch.object(sys, "stdin", fake_stdin(stdin)), \
-                    mock.patch.object(androidtv_mod, "TV", FakeTV):
-                asyncio.run(androidtv_mod.cmd_youtube(args))
-        self.assertEqual(launched, ["https://www.youtube.com/watch?v=dQw4w9WgXcQ"] * 2)
-        with mock.patch.object(sys, "stdin", fake_stdin("https://youtu.be/dQw4w9WgXcQ?t=95\n")), \
-                mock.patch.object(androidtv_mod, "TV", FakeTV):
-            asyncio.run(androidtv_mod.cmd_youtube(["--stdin"]))
-        self.assertEqual(launched[-1], "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=95s")
-
-    def test_a_link_android_tv_refuses_isnt_quoted_back(self):
-        fail_launch = androidtv_mod.TV.fail_launch
-
-        class Refusing:
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *exc):
-                return False
-
-            async def launch(self, link, what=None):
-                fail_launch(link, what)  # as when the TV reports it can't open it
-
-        link = f"https://example.com/v?t={SECRET}"
-        with mock.patch.object(sys, "stdin", fake_stdin(link + "\n")), \
-                mock.patch.object(androidtv_mod, "TV", Refusing), self.assertRaises(SystemExit) as e:
-            asyncio.run(androidtv_mod.cmd_open(["--stdin"]))
-        self.assertNotIn(SECRET, str(e.exception.code))
-        self.assertIn("couldn't open the link", str(e.exception.code))
-
-    def test_a_link_without_a_video_isnt_quoted_back(self):
-        with mock.patch.object(sys, "stdin", fake_stdin(f"https://example.com/?t={SECRET}\n")), \
-                self.assertRaises(SystemExit) as e:
-            asyncio.run(androidtv_mod.cmd_youtube(["--stdin"]))
-        self.assertNotIn(SECRET, str(e.exception.code))
 
 
 class Upstream(http.server.BaseHTTPRequestHandler):

@@ -328,7 +328,7 @@ class WithoutBeamCore(Installed):
     """A video sent, from the command to the service's error, where beam-core is missing or from before
     the Google Cast helper (a git pull without ./install.sh): what's said is what to install."""
 
-    TOOLS = ("cast", "dlna", "beam", "androidtv")
+    TOOLS = ("cast", "dlna", "beam")
     NO_CORE = "casting to a Google Cast device is in beam-core, which isn't installed beside "
 
     def setUp(self):

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -20,8 +21,9 @@ import (
 
 // The speakers: beam vol, mute and unmute through the speaker linked to the TV (or picked
 // with -s), whatever the TV's kind, and beam sonos's own commands. What the bash beam did
-// with sonos.py and speaker.py, Go does with the speaker's driver; what Go doesn't do yet
-// (beam sonos's passthrough to soco-cli, status with a speaker) goes back to the bash beam.
+// with sonos.py and speaker.py, Go does with the speaker's driver. beam sonos <anything
+// else> is soco-cli's (soco.go), and beam-core speaker is the bash beam's way to the same
+// drivers (speakertool.go).
 
 // tvKinds are the kinds of TV the bash beam knows: for any other it stops before a command,
 // saying so, and Go leaves that to it.
@@ -66,10 +68,16 @@ func (b *beam) openSpeaker(c device.SpeakerConfig) (*speakerCommand, bool) {
 	return &speakerCommand{beam: b, sp: sp, voice: v, setup: err}, true
 }
 
-// fail says err in the speaker's voice: exit 1. The log gets Beam's own words for what
-// went wrong, never err's: it may quote the speaker.
+// fail says err in the speaker's voice: exit 1.
 func (c *speakerCommand) fail(err error) int {
 	fmt.Fprintf(c.stderr, "%s: %v\n", c.voice.tool, err)
+	c.logErr = c.logged(err, " (its message is on stderr)")
+	return 1
+}
+
+// logged is Beam's own words for what went wrong, never err's, which may quote the speaker;
+// they go to the log too (DEBUG), with more after them.
+func (c *speakerCommand) logged(err error, more string) string {
 	what := "answered something odd"
 	switch {
 	case errors.Is(err, device.ErrRefused):
@@ -79,9 +87,9 @@ func (c *speakerCommand) fail(err error) int {
 	case errors.Is(err, device.ErrCantDo):
 		what = "can't be used as it's set up"
 	}
-	c.logErr = fmt.Sprintf("the %s %s (its message is on stderr)", c.voice.name, what)
-	beamlog.LogSafe(c.voice.tool, "DEBUG", "failed", c.logErr)
-	return 1
+	said := fmt.Sprintf("the %s %s%s", c.voice.name, what, more)
+	beamlog.LogSafe(c.voice.tool, "DEBUG", "failed", said)
+	return said
 }
 
 // usage says what a command takes, in the speaker's voice: exit code.
@@ -127,6 +135,52 @@ func (c *speakerCommand) vol(ctx context.Context, args []string) int {
 	return 0
 }
 
+// askSpeaker asks the speaker for beam status, on the side: its answer comes on said, empty
+// when it has none (a failure is reported as a part missing, and only logged), or when no
+// speaker is picked or linked.
+func (b *command) askSpeaker(ctx context.Context) (said <-chan device.SpeakerStatus) {
+	ch := make(chan device.SpeakerStatus, 1)
+	cfg, ok := speakerOf(b.spk)
+	var c *speakerCommand
+	if ok {
+		c, ok = b.openSpeaker(cfg) // a kind there's no driver for has no answer, as in bash
+	}
+	if ok && c.setup != nil {
+		c.logged(c.setup, "")
+	}
+	if !ok || c.setup != nil {
+		ch <- device.SpeakerStatus{}
+		return ch
+	}
+	go func() {
+		st, err := c.sp.Status(ctx)
+		if err != nil {
+			c.logged(err, "")
+		}
+		ch <- st
+	}()
+	return ch
+}
+
+// speakerLine is the speaker's line in beam status. A Sonos's always has its two parts;
+// the others' playback only when they say it, as the bash beam printed them.
+func speakerLine(kind string, st device.SpeakerStatus) string {
+	level, muted, playback := "?", "", st.Playback
+	if st.Answered.Volume {
+		level = strconv.Itoa(st.Volume.Level)
+	}
+	if st.Volume.Muted {
+		muted = ", muted"
+	}
+	if playback == "" && kind == "sonos" {
+		playback = "?"
+	}
+	if playback != "" {
+		playback = ", " + playback
+	}
+	return fmt.Sprintf("%-8s volume %s%s%s", kind+":", level, muted, playback)
+}
+
 func (c *speakerCommand) mute(ctx context.Context, on bool) int {
 	if c.setup != nil {
 		return c.usage(c.setup.Error(), c.voice.badCode)
@@ -142,7 +196,7 @@ var sonosOwn = map[string]bool{"volume": true, "relative_volume": true, "mute": 
 
 // sonos is beam sonos: the speaker picked, linked, or the only one set up, which must be a
 // Sonos; then Beam's own volume, relative_volume, mute and playback. Anything else is
-// soco-cli's, which the bash beam runs.
+// soco-cli's.
 func (b *beam) sonos(ctx context.Context, args []string, spk *config.Dict) int {
 	name, host, kind := "", "", ""
 	if spk != nil {
@@ -162,11 +216,14 @@ func (b *beam) sonos(ctx context.Context, args []string, spk *config.Dict) int {
 	if kind != "sonos" {
 		return b.die(fmt.Sprintf("%s is a %s speaker, not a Sonos; beam vol and beam mute work on it", or(name, host), kind))
 	}
+	if host == "" { // a line with no address: soco-cli would look for a speaker itself
+		return b.die("the Sonos has no address; give its BEAM_SPEAKER_ line one (\"sonos <address>\")")
+	}
 	if len(args) == 0 || args[0] == "" {
 		return b.die("usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback")
 	}
 	if !sonosOwn[args[0]] {
-		return b.declined() // soco-cli's
+		return b.soco(host, args)
 	}
 	c, ok := b.openSpeaker(device.SpeakerConfig{Name: name, Kind: kind, Host: host})
 	if !ok {
@@ -179,8 +236,17 @@ func (b *beam) sonos(ctx context.Context, args []string, spk *config.Dict) int {
 	return c.sonosCommand(ctx, cmd, args[0], args[1:])
 }
 
-// sonosCommand is one of sonos.py's commands, as it ran them: its arguments checked
-// before the speaker is asked.
+// sonosUsage is what each of them takes (and the hidden tool's status).
+var sonosUsage = map[string]string{
+	"volume":          "beam sonos volume [N]",
+	"relative_volume": "beam sonos relative_volume N",
+	"mute":            "beam sonos mute [on|off]",
+	"playback":        "beam sonos playback",
+	"status":          "beam-core speaker sonos HOST status",
+}
+
+// sonosCommand is one of beam sonos's own commands: its arguments checked before the
+// speaker is asked.
 func (c *speakerCommand) sonosCommand(ctx context.Context, cmd device.SonosCommander, name string, args []string) int {
 	var err error
 	switch {
@@ -214,7 +280,7 @@ func (c *speakerCommand) sonosCommand(ctx context.Context, cmd device.SonosComma
 			fmt.Fprintln(c.stdout, state)
 		}
 	default:
-		return c.usage(fmt.Sprintf("usage: sonos.py HOST %s ... (see sonos.py --help)", name), 1)
+		return c.usage("usage: "+sonosUsage[name], 1)
 	}
 	if err != nil {
 		return c.fail(err)
@@ -242,7 +308,7 @@ type speakerVoice struct {
 	name      string // the speaker in the log's words: "the Sonos didn't answer"
 	badVolume string // what a vol that isn't a level says
 	badCode   int    // and its exit code
-	refuses   bool   // a vol past 100, with spaces or of more than three digits is bad too, as speaker.py has it; sonos.py holds it to 100
+	refuses   bool   // a vol past 100, with spaces or of more than three digits is bad too, as speaker.py had it; sonos.py held it to 100
 	saysSetup bool   // a speaker that can't be used as it's set up (a bad port=) is said, exit badCode; else it's the bash beam's to say
 }
 
@@ -284,7 +350,7 @@ func (v speakerVoice) level(s string) (int, bool) {
 	return n, true
 }
 
-// signedNumber is a step as sonos.py takes it: digits, with + or - before them or not.
+// signedNumber is a step as sonos.py took it: digits, with + or - before them or not.
 // It's sent as it is, however large, and the speaker says whether it takes it, as with
 // sonos.py; only a number past ±9223372036854775807 (what an int holds), which sonos.py
 // would send too, is refused here, as a usage error.

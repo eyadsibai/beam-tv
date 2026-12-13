@@ -27,7 +27,8 @@ func TestDispatch(t *testing.T) {
 		{[]string{"beam-core", "--api", "x"}, 127},
 		{[]string{"/x/lgtv", "--help"}, 127}, // gone: an LG TV is beam tv
 		{[]string{"beam-core", "lgtv", "status"}, 127},
-		{[]string{"/x/androidtv", "on"}, 127},
+		{[]string{"/x/androidtv", "on"}, 127}, // gone too
+		{[]string{"/x/samsungtv", "on"}, 127},
 		{[]string{"beam-core", "cast"}, 127},
 		{[]string{"beam-core", "chromecast-pipe", "--help"}, 0},
 		{[]string{"beam-core", "chromecast-pipe"}, 2},

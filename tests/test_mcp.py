@@ -17,8 +17,8 @@ import unittest.mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MCP = ROOT / ".local" / "share" / "beam" / "mcp.py"
-# The bash beam runs beam-core tv for an LG or Samsung TV: here, a stand-in that runs the
-# lgtv or samsungtv stub on PATH
+# The bash beam runs beam-core tv for an LG, Samsung or Android TV: here, a stand-in that runs
+# the lgtv, samsungtv or androidtv stub on PATH
 STUB_CORE = str(ROOT / "tests" / "stubs" / "beam-core")
 spec = importlib.util.spec_from_file_location("beammcp", MCP)
 mcp = importlib.util.module_from_spec(spec)
