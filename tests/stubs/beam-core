@@ -1,8 +1,8 @@
 #!/bin/sh
 # A stand-in beam-core for the unit tests (the bash beam's BEAM_CORE_BIN): beam-core tv
-# <command>, which the bash beam runs for an LG, Samsung or HDMI-CEC TV, runs the `lgtv` or
-# `samsungtv` stub a test put on PATH (a stand-in for the TV, whatever runs it), by the TV's
-# kind. The Go beam (beam-core beam ...) isn't here: the tests set BEAM_NO_CORE=1, so the bash
+# <command>, which the bash beam runs for an LG, Samsung, Google Cast or HDMI-CEC TV, runs the
+# `lgtv`, `samsungtv` or `chromecast` stub a test put on PATH (a stand-in for the TV, whatever
+# runs it), by the TV's kind. The Go beam (beam-core beam ...) isn't here: the tests set BEAM_NO_CORE=1, so the bash
 # beam keeps every command. --api answers what the bash beam beside it needs (STUB_CORE_API
 # for another).
 case "$1" in
@@ -17,6 +17,7 @@ case "$1" in
       2>/dev/null | sed -n "s/^BEAM_TV_${BEAM_TV:-}=[\"']*\([A-Za-z]*\).*/\1/p" | head -n 1)
     case "${kind:-${BEAM_TV_KIND:-}}" in
       samsung|samsungtv|tizen) exec samsungtv "$@" ;;
+      chromecast|googlecast|nest) exec chromecast "$@" ;;
       *) exec lgtv "$@" ;;
     esac ;;
   *) echo "stub beam-core: no $1 here" >&2; exit 127 ;;

@@ -218,13 +218,19 @@ def core_state():
     return path, int(out) if p.returncode == 0 and out.isdigit() else 0, ""
 
 
+def has_cast(tv):
+    """Whether a TV's line has cast= with a value that isn't a way to say no."""
+    return bool(tv.get("cast")) and tv["cast"].lower() not in ("0", "no", "off", "false", "dlna")
+
+
 def check_core(r, tvs):
     """beam-core: there, runs, and from the same Beam as beam (the same API)."""
     path, api, why = core_state()
-    needed = any(t.get("kind") in ("lg", "samsung", "cec") for t in tvs.values())
+    needed = any(t.get("kind") in ("lg", "samsung", "chromecast", "cec") or
+                 t.get("kind") == "androidtv" and has_cast(t) for t in tvs.values())
     if api is None:
         r.add("tools", FAIL if needed else WARN, "beam-core",
-              f"{why}: {path}; an LG, Samsung or HDMI-CEC TV's commands are in it",
+              f"{why}: {path}; an LG, Samsung, Google Cast or HDMI-CEC TV's commands are in it, and casting over Google Cast",
               f"install Go, then {REBUILD_CORE}")
         return
     want = wanted_api()
@@ -266,8 +272,7 @@ def check_config(r):
             r.add("config", FAIL, name, f"unknown kind {tv.get('kind')!r}", "use lg, samsung, androidtv, chromecast, dlna or cec")
         elif not tv.get("host"):
             r.add("config", FAIL, name, "no address", "beam setup")
-        elif tv.get("cast") and tv["cast"].lower() not in ("0", "no", "off", "false", "dlna") \
-                and tv.get("kind") != "androidtv":
+        elif has_cast(tv) and tv.get("kind") != "androidtv":
             r.add("config", WARN, name, f"cast= is ignored on a {tv.get('kind')} TV (only androidtv takes it)",
                   f"remove cast= from BEAM_TV_{name}")
         if tv.get("kind") == "androidtv":

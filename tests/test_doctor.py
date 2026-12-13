@@ -583,11 +583,13 @@ class DoctorTests(unittest.TestCase):
         c = self.checks()[("tools", "beam-core")]
         self.assertEqual(c["status"], doctor.FAIL)   # an LG TV is set up: its commands need it
         self.assertIn("not installed: /b/beam-core", c["detail"])
-        for tv in ("samsung 192.0.2.10", "cec auto"):   # a Samsung TV's do too, and one's over HDMI-CEC
+        # So do a Samsung TV's, one's over HDMI-CEC, a Cast device's, and casting to an Android TV over Google Cast
+        for tv in ("samsung 192.0.2.10", "cec auto", "chromecast 192.0.2.10", "androidtv 192.0.2.10 cast=yes"):
             self.write(f'BEAM_TV_tv="{tv}"\n')
             self.assertEqual(self.status("tools", "beam-core"), doctor.FAIL)
-        self.write('BEAM_TV_tv="androidtv 192.0.2.10"\n')
-        self.assertEqual(self.status("tools", "beam-core"), doctor.WARN)
+        for tv in ("androidtv 192.0.2.10", "androidtv 192.0.2.10 cast=no"):
+            self.write(f'BEAM_TV_tv="{tv}"\n')
+            self.assertEqual(self.status("tools", "beam-core"), doctor.WARN)
 
     def test_core_state_asks_the_real_one(self):
         # A beam-core that answers --api; one from before --api (no tool by that name); none

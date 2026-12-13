@@ -28,7 +28,7 @@ type voice struct {
 	usages map[string]string
 
 	// The rest is for a kind whose tool sat behind a function of the bash beam's own
-	// (chromecast_tv), which said some things itself, as "beam: ...".
+	// (Google Cast's), which said some things itself, as "beam: ...".
 
 	// wrapper is that function's catch-all, %[1]s the TV's name and %[2]s the command's
 	// word: said as "beam: <wrapper>", exit 1, without connecting, for each command it
@@ -106,7 +106,7 @@ var voices = map[string]voice{
 	"chromecast": {tool: "chromecast",
 		wrapper: "%[1]s is a Google Cast device (kind chromecast): beam cast, vol, mute, and beam tv play, pause, " +
 			"stop, youtube work; '%[2]s' doesn't",
-		wraps: map[string]bool{"status": true, "on": true, "vol": true, "volume": true, "mute": true, "unmute": true,
+		wraps: map[string]bool{"status": true, "host": true, "on": true, "vol": true, "volume": true, "mute": true, "unmute": true,
 			"play": true, "pause": true, "stop": true, "youtube": true},
 		notOn:        "the Chromecast at %s doesn't answer; is its TV on?",
 		youtubeUsage: "usage: beam tv youtube <url|id>",

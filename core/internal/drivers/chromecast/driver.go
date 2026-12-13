@@ -1,9 +1,9 @@
 // Package chromecast is the driver for a Google Cast device (kind chromecast: a
 // Chromecast, a Google TV or Android TV with Chromecast built-in, a Nest display), over
-// shared/castv2. It's a port of chromecast.py (pychromecast) behind the bash beam's
-// chromecast_tv: status, on, vol, mute, play, pause, stop and youtube, said as they said
-// them; everything else a Cast device can't do (device.Unsupported), which beam words as
-// chromecast_tv did for now (the chromecast voice in cli).
+// shared/castv2. It's a port of chromecast.py (pychromecast), which is gone, and of the
+// bash beam's function for it: status, on, vol, mute, play, pause, stop, youtube and host,
+// said as they said them; everything else a Cast device can't do (device.Unsupported),
+// which beam words as that function did (the chromecast voice in cli).
 //
 // Where chromecast.py did something on the device that wasn't asked for, this doesn't
 // (#180): status and play, pause or stop with no media app on the device don't launch the
@@ -31,7 +31,7 @@ type Driver struct {
 }
 
 // New is the driver for a Cast device set up as BEAM_TV_<name>="chromecast <host>".
-// CAST_HOST, when set, is its address instead (as the bash beam's chromecast_tv took it).
+// CAST_HOST, when set, is its address instead (as the bash beam took it).
 func New(c device.Config) device.Driver {
 	host := os.Getenv("CAST_HOST")
 	if host == "" {
@@ -44,6 +44,9 @@ func New(c device.Config) device.Driver {
 func (d *Driver) Info() device.Info {
 	return device.Info{Kind: "chromecast", Name: d.name, Host: d.host}
 }
+
+// Host is that address too (device.Locator: beam tv host); without one, beam has said so.
+func (d *Driver) Host(context.Context) (string, error) { return d.host, nil }
 
 // Connect connects to the device and waits for its first status: there's no pairing.
 func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Session, error) {

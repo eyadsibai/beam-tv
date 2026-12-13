@@ -75,7 +75,7 @@ func TestTVHalfKinds(t *testing.T) {
 		return b.tvHalf(context.Background(), args), out.String(), errOut.String()
 	}
 	if code, out, err := half("BEAM_TV_den=\"androidtv 127.250.250.250\"\n", "--help"); code != 2 || out != "" ||
-		err != "beam: den is a androidtv TV; beam-core tv has LG, Samsung and HDMI-CEC TVs only\n" {
+		err != "beam: den is a androidtv TV; beam-core tv has LG, Samsung, Google Cast and HDMI-CEC TVs only\n" {
 		t.Errorf("androidtv: exit %d, %q, %q", code, out, err)
 	}
 	if code, out, err := half("BEAM_TV_den=\"cec auto\"\n", "--help"); code != 0 || !strings.Contains(out, "over HDMI-CEC") {

@@ -500,7 +500,8 @@ class TvScreenOnLg(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             (root / "bin").mkdir()
-            nocore = ("echo \"beam: an LG, Samsung or HDMI-CEC TV's commands are in beam-core, which isn't installed beside /x/beam; "
+            nocore = ("echo \"beam: an LG, Samsung, Google Cast or HDMI-CEC TV's commands are in beam-core, "
+                      "which isn't installed beside /x/beam; "
                       "install Go and run ./install.sh in the checkout, or install Beam's package\" >&2; exit 1\n"
                       if no_core else "")
             if asleep:   # beam tv status of a TV that doesn't answer: stderr only, ending in "on"
@@ -555,7 +556,8 @@ class TvScreenOnLg(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertEqual(log, ["tv status"])   # no wake, no polling
         self.assertNotIn("still here", r.stdout)
-        self.assertIn("tv-screen: beam: an LG, Samsung or HDMI-CEC TV's commands are in beam-core, which isn't installed", r.stderr)
+        self.assertIn("tv-screen: beam: an LG, Samsung, Google Cast or HDMI-CEC TV's commands are in beam-core, "
+                      "which isn't installed", r.stderr)
 
     def test_a_tv_asleep_is_woken(self):
         # Its "not reachable ... Try: lgtv on" is on stderr: it never reads as the TV being on
@@ -2626,7 +2628,8 @@ echo "{name} $*"
                            (den + "BEAM_TV_desk=samsungtv\n", (vol, other)),
                            (den + '# BEAM_TV_desk="samsung 127.250.250.251"\n', ()),
                            (den + 'BEAM_TV_desk="dlna samsung"\n', ()),
-                           (den + 'BEAM_TV_desk="chromecast 127.250.250.251"\n', (vol,))):
+                           (den + 'BEAM_TV_desk="chromecast 127.250.250.251"\n', (vol, other)),
+                           (den + 'BEAM_TV_desk="Nest 127.250.250.251"\n', (vol, other))):
             conf.write_text(config)
             for args in (vol, other, alone, ("tv", "on"), ("tv", "off")):   # on and off: beam's own, for any TV
                 with self.subTest(config=config, args=args):
@@ -2897,7 +2900,8 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
         self.core.unlink()
         p = self.beam("vol", "5")
         self.assertEqual(p.returncode, 1)
-        self.assertEqual(p.stderr, f"beam: an LG, Samsung or HDMI-CEC TV's commands are in beam-core, which isn't installed beside "
+        self.assertEqual(p.stderr, "beam: an LG, Samsung, Google Cast or HDMI-CEC TV's commands are in beam-core, "
+                                   "which isn't installed beside "
                                    f"{self.script}; install Go and run ./install.sh in the checkout, or install "
                                    "Beam's package\n")
         for args in (["help"], ["tvs"], ["logs"]):

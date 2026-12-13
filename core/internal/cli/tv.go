@@ -113,9 +113,32 @@ func parseSamsung(args []string) (op, []string) {
 	return parseTV(args)
 }
 
+// parseChromecast is the command for beam tv <args> on a Google Cast device (never none of
+// them), but for on and off, which parse has: beam's own words, but for these, and
+// opTVUnknown for the rest, which the kind's voice says doesn't work (voice.wrapper). cast is
+// the bash beam's (opNone): beam cast, with its own commands.
+func parseChromecast(args []string) (op, []string) {
+	switch args[0] {
+	case "cast":
+		return opNone, nil
+	case "status":
+		return opTVStatus, args[1:]
+	case "host":
+		return opTVHost, args[1:]
+	case "youtube": // one argument, whatever it is (search too)
+		return opYoutube, args[1:]
+	case "tv", "apps", "devmode": // beam's, not the device's
+		return opTVUnknown, args
+	}
+	if o, rest := parse(args); o != opNone {
+		return o, rest
+	}
+	return opTVUnknown, args
+}
+
 // halfKinds are the kinds whose TV's half beam-core tv does: the bash beam has no tool of
 // theirs to run.
-var halfKinds = map[string]bool{"lg": true, "samsung": true, "cec": true}
+var halfKinds = map[string]bool{"lg": true, "samsung": true, "cec": true, "chromecast": true}
 
 // TV is beam-core tv <command>: beam tv <command> for the bash beam, which has worked out
 // the TV (BEAM_TV) and exported the settings, for the TV's half of what it does itself.
@@ -180,7 +203,7 @@ func (b *beam) tvHalf(ctx context.Context, args []string) int {
 		cfg.Kind = "lg"
 	}
 	if !halfKinds[cfg.Kind] {
-		fmt.Fprintf(b.stderr, "beam: %s is a %s TV; beam-core tv has LG, Samsung and HDMI-CEC TVs only\n", name, kind)
+		fmt.Fprintf(b.stderr, "beam: %s is a %s TV; beam-core tv has LG, Samsung, Google Cast and HDMI-CEC TVs only\n", name, kind)
 		return 2
 	}
 	o, rest := halfOp(cfg.Kind, args)

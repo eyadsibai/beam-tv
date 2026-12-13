@@ -1,12 +1,7 @@
 """The Cast pipe helper's contract: the JSON-lines protocol `cast` (CastLink) drives a Google Cast
-device through, so the Go helper (Go core phase 6, #101, part 4) can be held to it byte for byte.
-
-  BEAM_IMPL=python (the default)  `uv run chromecast.py pipe <host>`, as cast runs it without
-                                  beam-core beside it
-  BEAM_IMPL=go                    `beam-core chromecast-pipe <host>`, as cast runs it with one
-
-Where the two differ on purpose (docs/go-redesign.md), the test says what each does (GO). The
-Caster tests run cast's own CastLink, which picks the helper.
+device through, `beam-core chromecast-pipe <host>` (Go core phase 6, #101), byte for byte. The
+Python chromecast.py spoke it before; where the two differed on purpose, docs/go-redesign.md says
+how. BEAM_IMPL changes nothing here. The Caster tests run cast's own CastLink.
 
 In: one JSON object a line, {"id": N, "cmd": ...}. Out: {"ready": true, "name", "model"} once
 connected (or {"ready": false, "error"} and exit 1), then one reply a line, in order, as
@@ -30,7 +25,7 @@ import unittest
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cast_harness as cc  # noqa: E402
-from cast_harness import GO, MODEL, NAME, NOWHERE, CastTestCase  # noqa: E402
+from cast_harness import MODEL, NAME, NOWHERE, CastTestCase  # noqa: E402
 
 TOKEN = "Tk9tdXN0TmV2ZXJMZWFr"
 URL = f"http://192.0.2.5:8080/media/{TOKEN}/film.mp4?token={TOKEN}"
@@ -197,10 +192,10 @@ class Requests(PipeCase):
         self.finish(p)
 
     def test_load_given_something_that_isnt_text(self):
-        # Go's refuses it before anything reaches the device; Python's sent it on
+        # Refused before anything reaches the device
         p = self.start()
-        self.reply(p, "load", {"error": "bad request ('title' isn't text)"} if GO else {"ok": True}, url=URL, title=[5])
-        self.assertEqual(len(self.sim.state()["loads"]), 0 if GO else 1)
+        self.reply(p, "load", {"error": "bad request ('title' isn't text)"}, url=URL, title=[5])
+        self.assertEqual(self.sim.state()["loads"], [])
         self.finish(p)
 
     def test_blank_lines_are_skipped(self):
@@ -325,11 +320,11 @@ class States(PipeCase):
         self.finish(p)
 
     def test_status_starts_nothing(self):
-        # Go's only asks; Python's had pychromecast open the media player on an idle device (#180)
+        # It only asks: chromecast.py opened the media player on an idle device (#180)
         p = self.start()
         self.status(p, near=0)
         time.sleep(0.5)
-        self.assertEqual(self.sim.state()["app"], "" if GO else "CC1AD845")
+        self.assertEqual(self.sim.state()["app"], "")
         self.finish(p)
 
     def test_another_sender_loads(self):
@@ -356,16 +351,14 @@ class States(PipeCase):
 
 class NobodyReads(PipeCase):
     def test_stdout_closed(self):
-        # cast went away. Go's ends quietly; Python's failed at its last flush (exit 120)
+        # cast went away: it ends quietly
         p = self.home.pipe()
         self.addCleanup(self.close, p)
         self.assertEqual(p.stdout.readline(), READY + "\n")   # here: a thread reading it would hold it open
         p.stdout.close()
         p.stdin.write(json.dumps({"id": 1, "cmd": "volume"}) + "\n")
         p.stdin.flush()
-        if not GO:   # it reads on until its input ends
-            p.stdin.close()
-        self.assertEqual(p.wait(30), 0 if GO else 120)
+        self.assertEqual(p.wait(30), 0)
 
 
 class Lost(PipeCase):
@@ -420,15 +413,14 @@ class Lost(PipeCase):
                                            "muted": False, "name": NAME, "state": "?", "position": 0, "duration": 0,
                                            "idle_reason": None}) + "\n")
         self.reply(p, "volume", {"ok": True, "volume": 30, "muted": False})   # the last it knew
-        lost = r"the connection to it was lost" if GO else r".*"   # pychromecast's words, if any
+        lost = "the connection to it was lost"
         for cmd, args, want in (("load", {"url": URL}, "the Cast device didn't take the video"),
                                 ("volume", {"level": 5}, "the Cast device didn't change its volume"),
                                 ("mute", {}, "the Cast device didn't mute"),
                                 ("play", {}, "the Cast device didn't play")):
             with self.subTest(cmd=cmd):
                 self.reply(p, cmd, re.compile(rf"\A{want} \({lost}\)\Z"), **args)
-        # Nothing known to stop any more, as Python had it; Go's says it couldn't
-        self.reply(p, "stop", {"error": f"the Cast device didn't stop ({lost})"} if GO else {"ok": True})
+        self.reply(p, "stop", {"error": f"the Cast device didn't stop ({lost})"})
         self.finish(p)
 
 
@@ -451,13 +443,11 @@ class Sound(PipeCase):
         self.finish(p)
 
     def test_refused(self):
-        # Go's says so; pychromecast took any answer as done
         self.sim.set(refuse_volume=True)
         p = self.start()
         why = "(the device refused it)"
-        self.reply(p, "volume", {"error": f"the Cast device didn't change its volume {why}"} if GO else
-                   {"ok": True, "volume": 30, "muted": False}, level=50)
-        self.reply(p, "mute", {"error": f"the Cast device didn't mute {why}"} if GO else {"ok": True}, on=True)
+        self.reply(p, "volume", {"error": f"the Cast device didn't change its volume {why}"}, level=50)
+        self.reply(p, "mute", {"error": f"the Cast device didn't mute {why}"}, on=True)
         self.assertEqual((self.sim.state()["volume"], self.sim.state()["muted"]), (30, False))
         self.finish(p)
 
@@ -506,8 +496,8 @@ class Log(PipeCase):
 
 
 class Caster(PipeCase):
-    """cast's CastLink, from an installed cast: it runs the Go helper when beam-core is beside
-    it, and chromecast.py through uv when it isn't (or with BEAM_NO_CORE=1)."""
+    """cast's CastLink, from an installed cast: it runs the helper in the beam-core beside it,
+    and says what's missing when there's none."""
 
     SCRIPT = """
 import importlib.util, json, sys
@@ -533,20 +523,30 @@ print(json.dumps([*out, link.proc.returncode]))
                               capture_output=True, text=True, env={**self.home.env, **env}, cwd=self.home.root,
                               timeout=120, check=False)
 
-    def works(self, go, **env):
-        self.home.runs_log.unlink(missing_ok=True)
+    def works(self, **env):
         self.sim.reset()
         p = self.cast(**env)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(json.loads(p.stdout), [NAME, MODEL, {"id": 1, "ok": True}, {"id": 2, "ok": True},
                                                 "PAUSED_PLAYBACK", None, 0])
         self.assertEqual([media["media"]["contentId"] for media in self.sim.state()["loads"]], [URL])
-        self.assertEqual(bool(self.home.chromecast_runs()), not go, "which helper ran")
+        self.assertEqual(self.home.uv_runs(), [])
 
     def test_the_helper_it_runs(self):
-        self.works(go=GO)
-        if GO:
-            self.works(go=False, BEAM_NO_CORE="1")
+        self.works()
+        self.works(BEAM_NO_CORE="1")   # beam's own switch: there's no other helper
+
+    def test_without_beam_core(self):
+        core = self.home.beam_path.parent / "beam-core"
+        away = core.with_name("away")
+        core.rename(away)
+        self.addCleanup(away.rename, core)
+        p = self.cast()
+        self.assertEqual((p.returncode, p.stdout), (1, ""))
+        self.assertEqual(p.stderr, "CastError: casting to a Google Cast device is in beam-core, which isn't installed "
+                         f"beside {core.parent}/cast; install Go and run ./install.sh in the checkout, or install Beam's "
+                         "package\n")
+        self.assertEqual(self.sim.sent(), [])
 
     def test_a_device_that_isnt_there(self):
         p = self.cast(host=NOWHERE)

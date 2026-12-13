@@ -169,9 +169,8 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq fish zsh  # so the completion tests cover them too
           # tests/test_no_discovery.py runs tools in a network and mount namespace (unshare)
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          # The contract tests run androidtv and chromecast.py with uv offline: their libraries
-          # go in the cache first
-          for s in .local/bin/androidtv .local/share/beam/chromecast.py; do uv sync -q --script "$s"; done
+          # The contract tests run androidtv with uv offline: its libraries go in the cache first
+          uv sync -q --script .local/bin/androidtv
           python3 -B .github/test-shards.py run unit-linux job:${{ strategy.job-index }}/${{ strategy.job-total }} -v
 
   # The contract tests against beam-core, strict, beside the unit shards
@@ -198,11 +197,11 @@ jobs:
         working-directory: core
         run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam-core ./cmd/beam-core
 
-      # As the unit tests have it: user namespaces, and the uv scripts' libraries in the cache
-      - name: User namespaces and the uv scripts' libraries
+      # As the unit tests have it: user namespaces, and androidtv's libraries in the cache
+      - name: User namespaces and androidtv's libraries
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          for s in .local/bin/androidtv .local/share/beam/chromecast.py; do uv sync -q --script "$s"; done
+          uv sync -q --script .local/bin/androidtv
 
       - name: Contract tests against beam-core
         run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go BEAM_CORE=$PWD/.local/bin/beam-core python3 -B -m unittest discover -s tests/contract -v
@@ -256,10 +255,9 @@ jobs:
           go-version-file: core/go.mod
           cache: false
 
-      # androidtv and chromecast.py run through uv: their libraries go in the cache once,
-      # before the two runs
-      - name: The uv scripts' libraries
-        run: for s in .local/bin/androidtv .local/share/beam/chromecast.py; do uv sync -q --script "$s"; done
+      # androidtv runs through uv: its libraries go in the cache once, before the two runs
+      - name: androidtv's libraries
+        run: uv sync -q --script .local/bin/androidtv
 
       # test_beam_discover.py puts its devices on a network of its own (unshare)
       - name: User namespaces
