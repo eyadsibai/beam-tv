@@ -102,6 +102,11 @@ class AppsAll(Case):
         self.assertEqual(json.loads(p.stdout)[0], {"id": "netflix", "title": "Netflix"})
         self.ok("apps", "--json", "--all", out=APPS_JSON)
 
+    def test_the_tvs_own_json(self):
+        # beam tv apps --json is the list itself, names as "name" (a Samsung's says "listed" too)
+        want = [{"id": a["id"], "name": a["title"]} for a in json.loads(APPS_JSON)]
+        self.ok("tv", "apps", "--json", out=(json.dumps(want) + "\n").encode())
+
     def test_refused(self):
         self.sim.set(errors={"ssap://com.webos.applicationManager/listLaunchPoints": "401 insufficient permissions"})
         for args in (("--all",), ("--all", "--json")):
