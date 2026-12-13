@@ -226,6 +226,12 @@ NO_CORE="in beam-core, which isn't installed beside $SELF; install Go and run ./
 core_for() {
   if ! core_ready; then CORE_WHY="$2 are $NO_CORE"; return 1; fi
   ((10#$BEAM_CORE_API_SEEN >= $1)) && return
+  local code=0
+  if ((10#$BEAM_CORE_API_SEEN == 0)); then "$CORE" --api >/dev/null 2>&1 || code=$?; fi
+  if ((code == 126 || code == 127)); then   # not an old one: the shell couldn't start it
+    CORE_WHY="$2 are in beam-core, and $CORE can't run on this computer; $REBUILD_CORE"
+    return 1
+  fi
   CORE_WHY="$2 need a newer beam-core ($CORE offers $BEAM_CORE_API_SEEN, they need $1); $REBUILD_CORE"
   return 1
 }
