@@ -193,6 +193,62 @@ func TestWhatEachServerIsSent(t *testing.T) {
 	}
 }
 
+// A playlist may name any address: one on another host goes without a library's token, whoever
+// put it there. The library's own keep it, and so does a redirect, which is its server's choice.
+func TestATokenInAPlaylistsAddress(t *testing.T) {
+	const nas, cdn = "http://nas.example:8096", "https://cdn.example"
+	w := onWeb(t, map[string]func(*http.Request) *http.Response{
+		nas + "/v.m3u8?api_key=T":    answer(200, "#EXTM3U\n1.ts?api_key=T\n"+cdn+"/2.ts?a=1&Api%5FKey=T&b=%20&X-Plex-Token=T&c#f\n"+cdn+"/3.ts?ApiKey=T\n"+cdn+"/4.ts?sig=api_key\n"+nas+"/5.ts\n"),
+		nas + "/1.ts?api_key=T":      answer(200, "1"),
+		cdn + "/2.ts?a=1&b=%20&c#f":  answer(200, "2"),
+		cdn + "/3.ts":                answer(200, "3"),
+		cdn + "/4.ts?sig=api_key":    answer(200, "4"),
+		nas + "/5.ts":                answer(302, "", "Location", cdn+"/5.ts?api_key=THEIRS"),
+		cdn + "/5.ts?api_key=THEIRS": answer(200, "5"),
+	})
+	path, get, _ := relaying(t, Media{URL: nas + "/v.m3u8?api_key=T", Headers: headers("X-Emby-Token", "T")}, "")
+	for i, at := range strings.Split(strings.TrimSpace(get("GET", path).Body.String()), "\n")[1:] {
+		if got := get("GET", at); got.Body.String() != strconv.Itoa(i+1) {
+			t.Errorf("%d: %d %s", i+1, got.Code, got.Body)
+		}
+	}
+	for _, r := range w.asked {
+		if got, want := r.Header.Get("X-Emby-Token") == "T", r.URL.Host == "nas.example:8096"; got != want {
+			t.Errorf("%s: the token in a header: %v", r.URL, got)
+		}
+	}
+}
+
+// A header with a line break in it could be read as two: nothing is asked.
+func TestAHeaderWithALineBreak(t *testing.T) {
+	asked := false
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked = true }))
+	defer srv.Close()
+	for _, h := range []*py.Object{headers("Referer", "x\r\nX-Evil: 1"), headers("X-A", "x\ny"), headers("X-A\r\nX-Evil", "1"), headers("", "1")} {
+		path, get, _ := relaying(t, Media{URL: srv.URL + "/v.mp4", Headers: h}, "")
+		if got := get("GET", path); got.Code != 502 || asked {
+			t.Errorf("%q: %d, asked: %v", h.Vals, got.Code, asked)
+		}
+	}
+}
+
+// ffmpeg's Range goes, not yt-dlp's; and never an encoding the relay can't read.
+func TestTheRelaysOwnHeaders(t *testing.T) {
+	const at = "https://m.example/v.mp4"
+	w := onWeb(t, map[string]func(*http.Request) *http.Response{at: answer(200, "video")})
+	path, get, _ := relaying(t, Media{URL: at, Headers: headers("range", "bytes=0-9", "accept-encoding", "gzip, br", "Host", "evil.example", "Content-Length", "5", "Transfer-Encoding", "chunked")}, "")
+	get("GET", path)
+	get("GET", path, "Range", "bytes=5-", "Cookie", "a page's", "User-Agent", "Lavf")
+	for i, want := range []http.Header{
+		{"Accept-Encoding": {"identity"}, "User-Agent": {"Python-urllib/3"}, "Range": {"bytes=0-9"}},
+		{"Accept-Encoding": {"identity"}, "User-Agent": {"Python-urllib/3"}, "Range": {"bytes=5-"}},
+	} {
+		if got := w.asked[i]; fmt.Sprint(got.Header) != fmt.Sprint(want) || got.Host != "m.example" {
+			t.Errorf("%s was sent %v, want %v", got.Host, got.Header, want)
+		}
+	}
+}
+
 // A server that refuses a request some header was held back from: its name in the log, at
 // DEBUG, and never what it holds.
 func TestAHeaderHeldBackIsLoggedByName(t *testing.T) {

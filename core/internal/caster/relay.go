@@ -164,6 +164,29 @@ func (r *relay) headersFor(to *url.URL) (http.Header, []string) {
 	return out, held
 }
 
+// A media library's token in an address: Jellyfin's (both spellings) and Plex's.
+var tokenParams = []string{"apikey", "api_key", "x-plex-token", "x-emby-token", "x-mediabrowser-token"}
+
+// withoutTokens is an address without a library's token in its query; the rest as it was.
+func withoutTokens(address string) string {
+	rest, fragment, _ := strings.Cut(address, "#")
+	path, query, ok := strings.Cut(rest, "?")
+	if !ok {
+		return address
+	}
+	kept := slices.DeleteFunc(strings.Split(query, "&"), func(p string) bool {
+		name, _, _ := strings.Cut(p, "=")
+		return slices.Contains(tokenParams, strings.ToLower(py.Unquote(strings.ReplaceAll(name, "+", " "))))
+	})
+	if len(kept) > 0 {
+		path += "?" + strings.Join(kept, "&")
+	}
+	if fragment != "" {
+		path += "#" + fragment
+	}
+	return path
+}
+
 // relayClient fetches for the relay, 30 s at most for each step; the relay follows redirects
 // itself, as each needs its own headers.
 var relayClient = func() *http.Client {
@@ -247,6 +270,9 @@ func (r *relay) serve(w http.ResponseWriter, req *http.Request, name string, hel
 	if address == "" {
 		webserve.Error(w, req, 404, "")
 		return
+	}
+	if u, err := url.Parse(address); err == nil && address != r.url && !r.home(u) {
+		address = withoutTokens(address) // what a playlist names is its server's choice
 	}
 	// A playlist is rewritten whole, so a part of one is never asked for
 	want := req.Header.Get("Range")
