@@ -678,7 +678,6 @@ class Remote(BeamTestCase):
                      b"\xc2\xb7 q quit\r\n")
         self.assertTrue(out.startswith(help_text), out)
 
-    @unittest.skipUnless(GO, "samsungtv reads nothing from a terminal that went away, on and on")
     def test_the_terminal_goes_away(self):
         """Its window closed: beam remote ends, exit 0, with nothing on stderr."""
         master, slave = pty.openpty()
