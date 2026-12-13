@@ -9,10 +9,12 @@ The menu and the bar run it in a terminal, and people run it from scripts with a
 Pairing a Samsung or an Android TV is its tool's (test_beam_samsung.py, test_beam_androidtv.py,
 and the emulator tests), and HDMI-CEC's offer is in test_beam_cec.py.
 """
+import functools
 import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -32,6 +34,20 @@ ARC = upnp("192.0.2.16", RENDERER, description("192.0.2.16 - Sonos Arc", "Sonos,
                                                extra="<roomName>Living Room</roomName>"))
 DEN = upnp("192.0.2.17", "urn:schemas-denon-com:device:ACT-Denon:1", description("Den", "Denon", "AVR"))
 BRAVIA_ROW = "  1) Bravia — 192.0.2.9  (casting only)"
+
+
+def sim_env():
+    return {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "UV_OFFLINE")} | lg_harness.uv_dirs()
+
+
+@functools.cache
+def simulator():
+    """The LG simulator's command. uv fetches its libraries here, as the lab has no internet."""
+    argv = lg_harness.sim_argv()
+    p = subprocess.run([*argv, "--help"], env=sim_env(), capture_output=True, text=True, timeout=120, check=False)
+    if p.returncode:
+        lg_harness.skip_or_fail(f"the LG simulator doesn't run: {p.stderr.strip()[-300:]}")
+    return argv
 
 
 class SetupTestCase(DiscoverTestCase):
@@ -56,9 +72,8 @@ class SetupTestCase(DiscoverTestCase):
         self.check(p, code, out, err, ("setup",))
 
     def lg(self, pairing="accept"):
-        env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME")} | lg_harness.uv_dirs()
-        return {"ip": LG_IP, "run": {"argv": [*lg_harness.sim_argv(), "--host", LG_IP, "--pairing", pairing],
-                                     "env": env, "ready": "LG webOS simulator on"}}
+        return {"ip": LG_IP, "run": {"argv": [*simulator(), "--host", LG_IP, "--pairing", pairing],
+                                     "env": sim_env() | {"UV_OFFLINE": "1"}, "ready": "LG webOS simulator on"}}
 
     def ufw(self, rules=""):
         """ufw running with these rules, and a sudo that notes what it's asked to run."""
