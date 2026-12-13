@@ -86,7 +86,7 @@ enum Shell {
                 child.wait { _ in done.leave() }
 
                 // Not just the process we started: `beam` is a bash script, and
-                // what it runs (lgtv, via uv and python) holds our pipes open, so
+                // what it runs (beam-core, or a Python tool via uv) holds our pipes open, so
                 // they would never reach their end.
                 let killer = DispatchWorkItem {
                     // Claim before signalling: a command that exits 0 on SIGTERM

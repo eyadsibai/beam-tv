@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["samsungtvws>=3,<4"]
 # ///
-"""samsungtv — control a Samsung Tizen TV (2016+) from this machine. Same commands as lgtv.
+"""samsungtv — control a Samsung Tizen TV (2016+) from this machine. Same commands as beam tv on an LG TV.
 
   samsungtv find               look for Samsung TVs on the local network
   samsungtv pair <ip>          pair; accept the prompt on the TV
@@ -66,7 +66,7 @@ def tighten_saved_credentials():
 KNOWN_APPS = tvapps.known("samsung")
 YOUTUBE = KNOWN_APPS["YouTube"][0]
 MEDIA_KEYS = {"play": "KEY_PLAY", "pause": "KEY_PAUSE", "stop": "KEY_STOP", "ff": "KEY_FF", "rew": "KEY_REWIND"}
-# The key names lgtv and androidtv take (and the bar remote sends) where Samsung's differ
+# The key names beam tv (LG) and androidtv take (and the bar remote sends) where Samsung's differ
 ALIASES = {
     "BACK": "RETURN", "OK": "ENTER", "SELECT": "ENTER",
     "VOLUMEUP": "VOLUP", "VOLUMEDOWN": "VOLDOWN", "CHANNELUP": "CHUP", "CHANNELDOWN": "CHDOWN",

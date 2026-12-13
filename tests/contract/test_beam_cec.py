@@ -807,8 +807,9 @@ class Pipe(BeamTestCase):
 
 class SpeakerLinked(BeamTestCase):
     """With a speaker linked to the TV, the pipe (the bar's volume keys go to the speaker)
-    stays with the bash beam, which runs cectv, as for every kind; so do status, vol, mute
-    and the remote (the speaker's side of them is the bash beam's). Keys don't."""
+    stays with the bash beam, which runs cectv, as for every kind; so do status, the remote
+    and beam tv vol and mute. beam vol and mute are the speaker's: in Go for a Sonos
+    (test_beam_speakers), in the bash beam for any other. Keys stay in Go."""
 
     hands_back = True
     speaker_linked = True

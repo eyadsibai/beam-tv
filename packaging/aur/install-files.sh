@@ -10,8 +10,6 @@ name=beam-tv
 # so they live together under /usr/lib and /usr/bin holds links to them.
 lib="$pkgdir/usr/lib/$name"
 install -Dm644 -t "$lib/share/beam" .local/share/beam/*.py .local/share/beam/*.html .local/share/beam/*.lock
-# dlna and beam run beam-core when it's beside them (the Go core; see core/); not linked into /usr/bin
-install -Dm755 "$core" "$lib/bin/beam-core"
 install -d "$pkgdir/usr/bin"
 for f in .local/bin/*; do
   t=${f##*/}
@@ -26,6 +24,10 @@ for f in .local/bin/*; do
     ln -s "/usr/lib/$name/bin/$t" "$pkgdir/usr/bin/$t"
   fi
 done
+# beam and dlna run beam-core beside them (the Go core; see core/); not linked into /usr/bin.
+# beam checks it's from the same Beam by what it offers (beam-core --api), not by its
+# file's time, which makepkg evens out anyway.
+install -Dm755 "$core" "$lib/bin/beam-core"
 
 # Omarchy bar plugin: per user, copied in by the user (see the install message)
 plugin=.config/omarchy/plugins/eyad.beam
@@ -44,7 +46,7 @@ sed -i 's|%h/.local/bin/beam|/usr/bin/beam|' "$pkgdir/usr/lib/systemd/user/beam-
 # Tab completion (bash-completion loads a file per command, so each links to beam's)
 bashc="$pkgdir/usr/share/bash-completion/completions"
 install -Dm644 .local/share/bash-completion/completions/beam "$bashc/beam"
-for t in lgtv samsungtv androidtv cectv cast tv-screen dlna; do ln -s beam "$bashc/$t"; done
+for t in samsungtv androidtv cectv cast tv-screen dlna; do ln -s beam "$bashc/$t"; done
 install -Dm644 .local/share/zsh/site-functions/_beam "$pkgdir/usr/share/zsh/site-functions/_beam"
 install -Dm644 -t "$pkgdir/usr/share/fish/vendor_completions.d" .config/fish/completions/*.fish
 

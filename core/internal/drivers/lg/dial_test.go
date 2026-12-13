@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/urlopen"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws/wstest"
 )
@@ -365,7 +366,7 @@ func TestYoutubeTVOnWhenDIALDoesntAnswer(t *testing.T) {
 }
 
 // peekOn says the power state the TV gave, even when the wait runs out before the app on
-// screen comes (as the Python lgtv does); and both when both come.
+// screen comes (as the Python lgtv did); and both when both come.
 func TestPeekKeepsThePowerStateAtItsDeadline(t *testing.T) {
 	for _, answerApp := range []bool{false, true} {
 		ssap := wstest.NewTLS(t, func(c *wstest.Conn, text string) {
@@ -418,7 +419,7 @@ func TestFakeDIALReattachIsOffForEveryLaunch(t *testing.T) {
 	d := &fakeDIAL{running: true}
 	serveDIAL(t, d)
 	for i := 0; i < 2; i++ {
-		if _, err := fetchText(dialURL("127.0.0.1", "YouTube"), []byte{}, ytOrigin, time.Second); err != nil {
+		if _, err := urlopen.Text(dialURL("127.0.0.1", "YouTube"), []byte{}, ytOrigin, time.Second); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -16,21 +17,21 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 )
 
-// LG's voice is lgtv's, word for word: the contract suite holds the rest to it.
+// LG's voice is lgtv's, word for word, but for hints and usage lines, which name beam tv: the contract suite holds the rest to it.
 func TestVoiceLG(t *testing.T) {
 	for _, kind := range []string{"", "lg"} {
 		v := voiceOf(kind)
 		for cmd, want := range map[string]string{
-			"vol":      "usage: lgtv vol [N|up|down]",
-			"app":      "usage: lgtv app <name|id> [--params JSON]",
-			"close":    "usage: lgtv close [--home] <name|id>",
-			"key":      "usage: lgtv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... (several allowed)",
-			"notify":   "usage: lgtv notify <message>",
-			"open":     "usage: lgtv open <url> | --stdin",
-			"type":     "usage: lgtv type [--enter] <text> | --stdin   (with the TV's keyboard open)",
-			"gridtype": "usage: lgtv gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)",
-			"peek":     "usage: lgtv peek [seconds between frames]",
-			"youtube":  "usage: lgtv youtube <url|id> | --stdin",
+			"vol":      "usage: beam tv vol [N|up|down]",
+			"app":      "usage: beam tv app <name|id> [--params JSON]",
+			"close":    "usage: beam tv close [--home] <name|id>",
+			"key":      "usage: beam tv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... (several allowed)",
+			"notify":   "usage: beam tv notify <message>",
+			"open":     "usage: beam tv open <url> | --stdin",
+			"type":     "usage: beam tv type [--enter] <text> | --stdin   (with the TV's keyboard open)",
+			"gridtype": "usage: beam tv gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)",
+			"peek":     "usage: beam tv peek [seconds between frames]",
+			"youtube":  "usage: beam tv youtube <url|id> | --stdin",
 		} {
 			if got := v.usage(cmd); got != want {
 				t.Errorf("%q usage(%s) = %q, want %q", kind, cmd, got, want)
@@ -303,6 +304,163 @@ func TestUnsupportedWrapped(t *testing.T) {
 	}
 }
 
+// volTV keeps a volume, and notes each change.
+type volTV struct {
+	bareTV
+	level   int
+	changes *[]device.VolumeChange
+}
+
+func (v *volTV) Volume(ctx context.Context) (device.Volume, error) {
+	return device.Volume{Level: v.level, Known: true}, nil
+}
+
+func (v *volTV) SetVolume(ctx context.Context, ch device.VolumeChange) error {
+	*v.changes = append(*v.changes, ch)
+	if ch.Step != 0 {
+		v.level += 5 * ch.Step
+	} else {
+		v.level = ch.To
+	}
+	return nil
+}
+
+func (v *volTV) Power(ctx context.Context, on bool) error { return nil }
+
+// Google Cast's voice is chromecast.py's, behind the bash beam's chromecast_tv: the level
+// alone, after a change too; only N, up and down; its own bad-level line, exit 2.
+func TestVoiceChromecastVolume(t *testing.T) {
+	var changes []device.VolumeChange
+	tv := &volTV{level: 30, changes: &changes}
+	for _, c := range []struct {
+		args     []string
+		code     int
+		out, err string
+		level    int
+		nchanges int
+	}{
+		{nil, 0, "30\n", "", 30, 0},
+		{[]string{"45"}, 0, "45\n", "", 45, 1},
+		{[]string{"150"}, 0, "100\n", "", 100, 2},
+		{[]string{"up"}, 0, "105\n", "", 105, 3}, // the driver holds a step to 100
+		{[]string{"down"}, 0, "100\n", "", 100, 4},
+		{[]string{"+"}, 2, "", "chromecast: the volume is a number from 0 to 100, up or down\n", 100, 4},
+		{[]string{"-5"}, 2, "", "chromecast: the volume is a number from 0 to 100, up or down\n", 100, 4},
+		{[]string{"loud"}, 2, "", "chromecast: the volume is a number from 0 to 100, up or down\n", 100, 4},
+	} {
+		var out, errOut bytes.Buffer
+		c2 := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "chromecast", drv: fakeDriver{s: tv}}
+		code := c2.vol(context.Background(), c.args)
+		if code != c.code || out.String() != c.out || errOut.String() != c.err || tv.level != c.level || len(changes) != c.nchanges {
+			t.Errorf("vol %q: exit %d, out %q, err %q, level %d, %d changes", c.args, code, out.String(), errOut.String(),
+				tv.level, len(changes))
+		}
+	}
+	st := device.Status{Volume: device.Volume{Level: 45, Known: true, Muted: true}, Answered: device.Answered{Volume: true}}
+	if got := statusLines(st, voiceOf("chromecast")); got != "volume:  45 (muted)\n" {
+		t.Errorf("status line %q", got)
+	}
+	st.Volume.Muted = false
+	if got := statusLines(st, voiceOf("chromecast")); got != "volume:  45\n" {
+		t.Errorf("status line %q", got)
+	}
+	if got := statusLines(st, voiceOf("lg")); got != "volume:  45 \n" {
+		t.Errorf("lg's status line %q", got)
+	}
+}
+
+// unreachableDriver connects to nothing.
+type unreachableDriver struct{ fakeDriver }
+
+func (unreachableDriver) Info() device.Info {
+	return device.Info{Kind: "chromecast", Name: "kitchen", Host: "10.0.0.3"}
+}
+
+func (unreachableDriver) Connect(ctx context.Context, mode device.PairMode) (device.Session, error) {
+	return nil, device.Errorf(device.ErrUnreachable, "can't reach the Cast device at 10.0.0.3")
+}
+
+// beam on with no Waker: the TV answering is on; one that doesn't gets the bash beam's
+// line after the tool's.
+func TestOnWithoutWaker(t *testing.T) {
+	var out, errOut bytes.Buffer
+	c := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "chromecast",
+		drv: fakeDriver{s: &volTV{changes: new([]device.VolumeChange)}}}
+	if code := c.on(context.Background()); code != 0 || out.Len() != 0 || errOut.Len() != 0 {
+		t.Errorf("on: exit %d, out %q, err %q", code, out.String(), errOut.String())
+	}
+	c.drv = unreachableDriver{}
+	if code := c.on(context.Background()); code != 1 || out.Len() != 0 || errOut.String() !=
+		"chromecast: can't reach the Cast device at 10.0.0.3\nbeam: the Chromecast at 10.0.0.3 doesn't answer; is its TV on?\n" {
+		t.Errorf("on, unreachable: exit %d, out %q, err %q", code, out.String(), errOut.String())
+	}
+}
+
+// beam youtube in Google Cast's voice: one argument (the bash function's check), then the
+// link checked before connecting, its faults exit 2.
+func TestVoiceChromecastYoutubeArguments(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		code int
+		err  string
+	}{
+		{nil, 1, "beam: usage: beam tv youtube <url|id>\n"},
+		{[]string{"a", "b"}, 1, "beam: usage: beam tv youtube <url|id>\n"},
+		{[]string{"notalink"}, 2, "chromecast: can't find a YouTube video id in the link\n"},
+		{[]string{"https://www.youtube.com/playlist?list=PLx"}, 2,
+			"chromecast: that YouTube link is a playlist with no video picked: open a video in it and copy that link\n"},
+	} {
+		var out, errOut bytes.Buffer
+		c2 := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "chromecast", drv: refusingDriver{}}
+		if code := c2.youtube(context.Background(), c.args); code != c.code || errOut.String() != c.err || out.Len() != 0 {
+			t.Errorf("youtube %q: exit %d, out %q, err %q", c.args, code, out.String(), errOut.String())
+		}
+	}
+}
+
+// beam tv <command> on a Google Cast device is chromecast_tv's: beam's own words, but its
+// status, apps and devmode stay the function's (bash), and youtube takes any arguments.
+func TestParseToolChromecast(t *testing.T) {
+	for _, c := range []struct {
+		words []string
+		op    op
+		rest  []string
+	}{
+		{[]string{"vol", "20"}, opVol, []string{"20"}},
+		{[]string{"play", "x"}, opMedia, []string{"play", "x"}},
+		{[]string{"youtube", "search", "x"}, opYoutube, []string{"search", "x"}},
+		{[]string{"key", "up"}, opKey, []string{"up"}},
+		{[]string{"on"}, opOn, []string{}},
+		{[]string{"status"}, opNone, nil}, // no sleep line: the function's own
+		{[]string{"apps", "--all"}, opNone, nil},
+		{[]string{"devmode"}, opNone, nil},
+		{[]string{"tv", "vol"}, opNone, nil},
+		{[]string{"bogus"}, opNone, nil},
+		{[]string{}, opNone, nil}, // beam tv alone: the function's own
+	} {
+		o, rest := parseTool("chromecast", c.words)
+		if o != c.op || o != opNone && !slices.Equal(rest, c.rest) {
+			t.Errorf("parseTool(chromecast, %q) = %v %q, want %v %q", c.words, o, rest, c.op, c.rest)
+		}
+	}
+	for o, want := range map[op]bool{opStatus: true, opVol: true, opKey: true, opYoutube: true, opDevmode: false,
+		opYoutubeSearch: false} {
+		if inGo("chromecast", o) != want {
+			t.Errorf("inGo(chromecast, %v) = %v", o, !want)
+		}
+	}
+}
+
+// apps --all on a kind that can't list its apps: the bash beam said so without connecting.
+func TestNoAppListDoesntConnect(t *testing.T) {
+	var out, errOut bytes.Buffer
+	c := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "chromecast", drv: unreachableDriver{}}
+	if code := c.appsAll(context.Background(), false); code != 2 || out.Len() != 0 ||
+		errOut.String() != "beam: the kitchen (chromecast) can't list its apps\n" {
+		t.Errorf("exit %d, out %q, err %q", code, out.String(), errOut.String())
+	}
+}
+
 // beam tv <command> on an HDMI-CEC TV is cectv's command: its status, hdmi, next, prev,
 // find, host and help too; what Go doesn't do for that kind goes to bash.
 func TestParseTool(t *testing.T) {
@@ -328,7 +486,7 @@ func TestParseTool(t *testing.T) {
 		{[]string{"remote"}, opRemote},
 		{[]string{"pipe"}, opPipe},
 	} {
-		if got, _ := parseTool(c.words); got != c.want {
+		if got, _ := parseTool("cec", c.words); got != c.want {
 			t.Errorf("parseTool(%q) = %v, want %v", c.words, got, c.want)
 		}
 	}

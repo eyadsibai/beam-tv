@@ -2,8 +2,9 @@
 
 Each journey is what a user does at the terminal, start to finish, checked by what they'd
 see: beam's output, and the TV (the simulator's state; on a real TV, what beam status says).
-Every journey runs twice, with the Go beam beside beam (GoJourneys) and without it
-(BashJourneys, BEAM_NO_CORE=1). Commands the Go beam doesn't have take the same path both
+Every journey runs twice, with the Go beam beside beam (GoJourneys), and with BEAM_NO_CORE=1
+(BashJourneys: the bash beam keeps each command, beam-core tv does the TV's part). Commands
+the Go beam doesn't have take the same path both
 times: casting goes through the Python `cast` and its in-process Python DLNA client either way,
 so the Go DLNA client isn't reached here (tests/contract/test_dlna.py covers it). `beam screen`
 isn't here: it changes this computer's desktop.
@@ -93,10 +94,10 @@ class Journeys:
 
     @classmethod
     def setUpClass(cls):
-        if cls.impl == "go" and not e2e.beam_core():
+        if not e2e.beam_core():   # the bash beam has it do an LG TV's part too
             if e2e.STRICT:
-                raise AssertionError("the Go journeys need beam-core (Go, or BEAM_CORE=)")
-            raise unittest.SkipTest("the Go journeys need beam-core: Go isn't installed (or set BEAM_CORE=)")
+                raise AssertionError("the journeys need beam-core (Go, or BEAM_CORE=)")
+            raise unittest.SkipTest("the journeys need beam-core: Go isn't installed (or set BEAM_CORE=)")
         cls.inst, cls.tv = e2e.session()
 
     def setUp(self):
@@ -106,7 +107,10 @@ class Journeys:
             self.tv.reset()
             self.sim = self.tv.sim
             shutil.rmtree(self.inst.state, ignore_errors=True)
-        # Three cleanups, each run (and its error reported) whatever the others do; last added runs first
+        # Four cleanups, each run (and its error reported) whatever the others do; last added runs
+        # first. So the tripwire's check is first here, to see what the others ran too
+        self.inst.lgtv_log.unlink(missing_ok=True)
+        self.addCleanup(self.inst.assert_no_lgtv)
         if self.real:
             self.addCleanup(self.tv.restore_some)
         self.addCleanup(self.tv.write_config)
@@ -249,11 +253,11 @@ class Journeys:
         self.assertEqual(self.status()["volume"], base + 2)
         self.ok("vol", v0)
         self.wait_state("the volume to be back", volume=v0)
-        # The Go beam did all of that itself; the bash beam ran the Python lgtv for it
-        if self.impl == "go":
-            self.assertEqual(self.inst.lgtv_runs(), [])
-        else:
-            self.assertIn(f"vol {base + 2}", self.inst.lgtv_runs())
+        # The Go beam did all of that itself; the bash beam had beam-core do the TV's part
+        # (beam-core tv); the Python lgtv never ran
+        self.assertEqual(self.inst.lgtv_runs(), [])
+        if self.impl != "go":
+            self.assertIn(f"tv vol {base + 2}", self.inst.core_runs())
 
     def test_mute_and_unmute(self):
         muted = self.state()["muted"]

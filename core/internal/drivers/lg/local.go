@@ -18,6 +18,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/urlopen"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/wol"
 )
 
@@ -37,30 +38,12 @@ func (c tvConf) wake() (string, error) {
 			"saved for the configured TV (LGTV_HOST points elsewhere)", override()))
 	}
 	if c.mac == "" {
-		return "", device.Errorf(device.ErrCantDo, "no MAC address saved yet; run any lgtv command once while the TV is on")
+		return "", device.Errorf(device.ErrCantDo, "no MAC address saved yet; run any beam command once while the TV is on")
 	}
 	if err := sendWOL(c.mac, c.host); err != nil {
 		return "", err
 	}
 	return wakeSent, nil
-}
-
-func cmdCast(args []string) {
-	if len(args) == 0 {
-		die("usage: lgtv cast <file|dir|url>...   (see: cast --help)")
-	}
-	path, err := exec.LookPath("cast")
-	if err == nil {
-		err = syscall.Exec(path, append([]string{"cast", "play"}, args...), os.Environ())
-	}
-	var errno syscall.Errno
-	why := "No such file or directory"
-	if errors.As(err, &errno) {
-		why = py.Strerror(errno)
-	} else if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
-		why = py.Strerror(syscall.ENOENT)
-	}
-	die(fmt.Sprintf("can't run cast, Beam's player (%s); is Beam installed? (see: beam doctor)", why))
 }
 
 // ---------- LG Developer Mode session renewal ----------
@@ -69,7 +52,7 @@ func cmdCast(args []string) {
 // call goes to LG's servers, so the weekly timer renews it even when the TV is off.
 
 // devmodeURL is LG's server for the session; LGTV_DEVMODE_URL points the calls at a
-// stand-in (the tests' LG simulator), as the Python lgtv does.
+// stand-in (the tests' LG simulator), as the Python lgtv did.
 func devmodeURL() string {
 	if u := os.Getenv("LGTV_DEVMODE_URL"); u != "" {
 		return strings.TrimRight(u, "/")
@@ -122,7 +105,7 @@ func hideToken(text, tok string) string {
 
 // devmodeCall asks LG's server (u) about the session, and returns the time it has left.
 func devmodeCall(u, tok string) (string, error) {
-	text, err := fetchText(u+"?"+urlencode([]kv{{"sessionToken", tok}}), nil, nil, 15*time.Second)
+	text, err := urlopen.Text(u+"?"+urlopen.Form{"sessionToken", tok}.Encode(), nil, nil, 15*time.Second)
 	var data *py.Object
 	if err == nil {
 		var v any
@@ -161,8 +144,8 @@ func (c tvConf) fetchDevmodeToken() error {
 		v, err = py.Load(data)
 	}
 	if err != nil {
-		return fmt.Errorf("no webOS Dev Manager devices in %s; add the TV in `lgtv devmode gui` first, "+
-			"or pass the token directly with `lgtv devmode set <token>`", nova)
+		return fmt.Errorf("no webOS Dev Manager devices in %s; add the TV in `beam tv devmode gui` first, "+
+			"or pass the token directly with `beam tv devmode set <token>`", nova)
 	}
 	devices, ok := v.([]any)
 	if !ok || len(devices) == 0 {
@@ -319,7 +302,7 @@ func (d *Driver) DevMode(ctx context.Context, args []string, out io.Writer) erro
 		return nil
 	case "set":
 		if len(rest) != 2 {
-			return errors.New("usage: lgtv devmode set <sessionToken>")
+			return errors.New("usage: beam tv devmode set <sessionToken>")
 		}
 		if err := c.saveDevmodeToken(rest[1]); err != nil {
 			return err
@@ -332,15 +315,15 @@ func (d *Driver) DevMode(ctx context.Context, args []string, out io.Writer) erro
 		sub = "renew"
 	}
 	if sub != "renew" && sub != "status" {
-		return errors.New("usage: lgtv devmode [renew [--quiet] | status | fetch | set <token> | gui]")
+		return errors.New("usage: beam tv devmode [renew [--quiet] | status | fetch | set <token> | gui]")
 	}
 	tok := c.loadDevmodeToken()
 	if tok == "" {
 		if quiet {
 			return nil
 		}
-		return errors.New("no Developer Mode token saved; run `lgtv devmode fetch` (after adding the TV in `lgtv devmode gui`) " +
-			"or `lgtv devmode set <token>`")
+		return errors.New("no Developer Mode token saved; run `beam tv devmode fetch` (after adding the TV in `beam tv devmode gui`) " +
+			"or `beam tv devmode set <token>`")
 	}
 	if sub == "renew" {
 		if _, err := devmodeCall(devmodeReset(), tok); err != nil {

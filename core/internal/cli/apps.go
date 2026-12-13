@@ -95,6 +95,9 @@ func allApps(args []string) bool {
 // appsAll is beam apps --all: every app on the TV, as beam app with no name lists them,
 // or with --json as [{"id", "title"}], as jq prints it.
 func (c *command) appsAll(ctx context.Context, asJSON bool) int {
+	if c.voice().noAppList {
+		return c.failed("apps", device.Unsupported("list its apps"))
+	}
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
 		return code
@@ -122,7 +125,7 @@ func (c *command) appsAll(ctx context.Context, asJSON bool) int {
 func (c *command) findApp(ctx context.Context, s device.Session, name string, words []string, apps []device.App) (app device.App, code int) {
 	q := py.Lower(strings.Join(words, " "))
 	if py.Strip(q) == "" {
-		return app, c.usage("no app named; see: " + c.voice().tool + " apps")
+		return app, c.usage("no app named; see: " + c.voice().named() + " apps")
 	}
 	if apps == nil {
 		var err error
@@ -143,7 +146,7 @@ func (c *command) findApp(ctx context.Context, s device.Session, name string, wo
 	if strings.Contains(q, ".") && !strings.Contains(q, " ") {
 		return device.App{ID: q, Name: label(s, q, apps)}, 0
 	}
-	return app, c.usage(fmt.Sprintf("no app matching %s; see: %s apps", py.Repr(q), c.voice().tool))
+	return app, c.usage(fmt.Sprintf("no app matching %s; see: %s apps", py.Repr(q), c.voice().named()))
 }
 
 // appParams takes --params JSON out of args: the object to open the app with (nil when
@@ -201,7 +204,7 @@ func (c *command) app(ctx context.Context, args []string) int {
 	var a device.App
 	if r, ok := s.(device.AppResolver); ok { // the driver's own way of finding it
 		if py.Strip(strings.Join(args, " ")) == "" { // as findApp says it
-			return c.usage("no app named; see: " + c.voice().tool + " apps")
+			return c.usage("no app named; see: " + c.voice().named() + " apps")
 		}
 		var err error
 		if a, err = r.Resolve(ctx, args); err != nil {
@@ -359,7 +362,7 @@ func (c *command) input(ctx context.Context, args []string) int {
 			return 0
 		}
 	}
-	return c.usage(fmt.Sprintf("no input matching %s; see: %s input", py.Repr(q), c.voice().tool))
+	return c.usage(fmt.Sprintf("no input matching %s; see: %s input", py.Repr(q), c.voice().named()))
 }
 
 // inputUnlisted is beam input on a TV that can't list its inputs (cant says so): with no

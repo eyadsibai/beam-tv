@@ -738,8 +738,8 @@ beam setup</pre>
       <h3>What it needs</h3>
       <dl>
       <div><dt>Homebrew, the AUR, Nix</dt><dd>Nothing more: they install what Beam needs, casting included.</dd></div>
-      <div><dt>From source</dt><dd>Python 3.11 or newer and a few common packages, listed in <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/install.md#what-you-need">the installation guide</a>. There is nothing to <code>pip install</code>.</dd></div>
-      <div><dt>Ubuntu, Debian, Fedora</dt><dd>No <code>.deb</code> or <code>.rpm</code> yet: use Nix, Homebrew on Linux, or the source with <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/install.md#ubuntu-debian-fedora">these exact commands</a> for uv and a current yt-dlp. CI runs them in fresh containers of each.</dd></div>
+      <div><dt>From source</dt><dd>Go 1.24 or newer (<code>install.sh</code> builds Beam's core with it), Python 3.11 or newer and a few common packages, listed in <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/install.md#what-you-need">the installation guide</a>. There is nothing to <code>pip install</code>.</dd></div>
+      <div><dt>Ubuntu, Debian, Fedora</dt><dd>No <code>.deb</code> or <code>.rpm</code> yet: use Nix, Homebrew on Linux, or the source with <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/install.md#ubuntu-debian-fedora">these exact commands</a> for Go, uv and a current yt-dlp. CI runs them in fresh containers of each.</dd></div>
       <div><dt>Optional</dt><dd>The wireless screen and HDMI-CEC each need one more package; Beam tells you which the first time you use them. A Sonos, HEOS or MusicCast speaker needs nothing extra.</dd></div>
       <div><dt>Bar widget</dt><dd>Omarchy 4.6 or newer.</dd></div>
       </dl>

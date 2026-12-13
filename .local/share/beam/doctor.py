@@ -181,6 +181,59 @@ def check_tools(r):
             r.add("tools", WARN, name, f"not installed; {why}", f"install {name}")
 
 
+REBUILD_CORE = "./install.sh in Beam's checkout (it needs Go), or update Beam's package"
+
+
+def core_path():
+    """beam-core, beside beam (BEAM_CORE_BIN names another, as for beam)."""
+    if os.environ.get("BEAM_CORE_BIN"):
+        return pathlib.Path(os.environ["BEAM_CORE_BIN"])
+    return pathlib.Path(os.path.realpath(__file__)).parent.parent.parent / "bin" / "beam-core"
+
+
+def wanted_api():
+    """What the bash beam needs of beam-core (its BEAM_CORE_API, which beam doctor passes on;
+    else read from the beam beside this), or None."""
+    if (os.environ.get("BEAM_CORE_API") or "").isdigit():
+        return int(os.environ["BEAM_CORE_API"])
+    try:
+        text = (pathlib.Path(os.path.realpath(__file__)).parent.parent.parent / "bin" / "beam").read_text()
+    except OSError:
+        return None
+    m = re.search(r"(?m)^BEAM_CORE_API=(\d+)$", text)
+    return int(m.group(1)) if m else None
+
+
+def core_state():
+    """(path, what beam-core --api says, why it can't run): the API is 0 for one from before
+    beam-core --api, None when it isn't there or can't run."""
+    path = core_path()
+    if not (path.is_file() and os.access(path, os.X_OK)):
+        return path, None, "not installed"
+    try:
+        p = subprocess.run([str(path), "--api"], check=False, capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError) as e:
+        return path, None, f"can't run ({e})"
+    out = p.stdout.strip()
+    return path, int(out) if p.returncode == 0 and out.isdigit() else 0, ""
+
+
+def check_core(r, tvs):
+    """beam-core: there, runs, and from the same Beam as beam (the same API)."""
+    path, api, why = core_state()
+    lg = any(t.get("kind") == "lg" for t in tvs.values())
+    if api is None:
+        r.add("tools", FAIL if lg else WARN, "beam-core", f"{why}: {path}; an LG TV's commands are in it",
+              f"install Go, then {REBUILD_CORE}")
+        return
+    want = wanted_api()
+    if want is not None and api != want:
+        r.add("tools", WARN, "beam-core", f"from a different Beam than beam (it offers {api}, beam needs {want}): "
+              "what it lacks fails", REBUILD_CORE)
+        return
+    r.add("tools", OK, "beam-core")
+
+
 def check_config(r):
     """The config, the TV commands go to, and the keys' permissions. Returns (settings, tvs, speakers)."""
     conf = tvcommon.config_file()
@@ -485,9 +538,12 @@ def devmode_check(name):
     if not (tvcommon.config_dir() / "keys" / f"{name}.lg-devmode-token").is_file():
         return (WARN, title, "no Developer Mode token saved, so Beam can't renew the session automatically; "
                 "when it runs out, the TV removes Moonlight", f"beam -t {name} devmode fetch")
-    if not which("lgtv"):
+    if not which("beam"):
         return OK, title, "token saved", ""
-    rc, out = run(["lgtv", "devmode", "status"], timeout=20, env={"BEAM_TV": name})
+    if core_state()[1] is None:
+        return WARN, title, "token saved; beam-core isn't there to check the session (see beam-core above)", \
+            f"install Go, then {REBUILD_CORE}"
+    rc, out = run(["beam", "tv", "devmode", "status"], timeout=20, env={"BEAM_TV": name})
     last = (out.splitlines() or [""])[-1]
     if rc == 0:
         return OK, title, last, ""
@@ -542,10 +598,82 @@ def check_log(r):
         r.add("log", WARN, f"error at {stamp[11:19]}", rest.replace(" ERROR ", ": ", 1), "beam logs --level ERROR")
 
 
+# A unit's command lines (value after systemd's -@+!:| prefixes). An empty one (ExecStart=, which
+# clears those before it) ends at its line: the white space round the = is never a newline
+_UNIT_EXEC = re.compile(r"^\s*Exec(?:Condition|Reload|(?:Start|Stop)(?:Pre|Post)?)[^\S\n]*=[^\S\n]*[-@+!:|]*(.*)$",
+                        re.MULTILINE)
+_SHELLS = {"sh", "bash", "dash", "zsh", "ksh", "fish"}
+# Words a command may follow, and what may come between (an option, VAR=x, timeout's 5s)
+_BEFORE_COMMAND = {"if", "then", "elif", "else", "while", "until", "do", "!", "{", "env", "exec", "command", "nohup",
+                   "setsid", "nice", "sudo", "time", "timeout"}
+_NOT_COMMAND = re.compile(r"-|\w+=|[\d.]+[smhd]?$")
+
+
+def _split(words, ends):
+    """words in runs, split at each word made of the characters in ends."""
+    runs = [[]]
+    for w in words:
+        if w and not w.strip(ends):
+            runs.append([])
+        else:
+            runs[-1].append(w)
+    return runs
+
+
+def _runs_lgtv(words):
+    """Whether a command (its words) runs lgtv, the Python LG tool Beam no longer has: as the
+    program, after env and the like, or in a shell's -c script. Not as an argument."""
+    while words and (os.path.basename(words[0]) in _BEFORE_COMMAND or _NOT_COMMAND.match(words[0])):
+        if words[0] == "command" and re.match(r"-\w*[vV]", "".join(words[1:2])):
+            return False   # command -v lgtv: only asks whether there's one
+        words = words[1:]
+    if not words:
+        return False
+    name = os.path.basename(words[0])
+    if name in _SHELLS:
+        script = next((after for w, after in zip(words[1:], words[2:], strict=False) if re.match(r"-\w*c\w*$", w)), "")
+        lex = shlex.shlex(script, posix=True, punctuation_chars=";&|()")
+        lex.whitespace_split, lex.commenters = True, ""
+        try:
+            return any(_runs_lgtv(cmd) for cmd in _split(list(lex), ";&|()"))
+        except ValueError:   # quotes that don't close: the shell would refuse it too
+            return False
+    return name == "lgtv"
+
+
+def unit_runs_lgtv(text):
+    for value in _UNIT_EXEC.findall(re.sub(r"\\\n", " ", text)):   # a line ending in \ goes on
+        try:
+            words = shlex.split(value)
+        except ValueError:
+            words = value.split()
+        if any(_runs_lgtv(cmd) for cmd in _split(words, ";")):   # systemd's own ; between commands
+            return True
+    return False
+
+
+def check_old_units(r):
+    """systemd user units of the user's own that still run lgtv, which is gone: each fails
+    every time it runs. Said only when there's one."""
+    base = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / "systemd" / "user"
+    for unit in sorted(base.glob("*.service")) if base.is_dir() else ():
+        try:
+            text = unit.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if unit_runs_lgtv(text):
+            r.add("tools", WARN, f"{unit.name} runs lgtv",
+                  "lgtv is gone: an LG TV's commands are beam tv <command> (and lgtv devmode is beam devmode)",
+                  f"edit {unit} to run beam instead, then: systemctl --user daemon-reload")
+
+
 def doctor():
     r = Report()
     s, tvs, spk = check_config(r)
     check_tools(r)  # Sonos speakers need no tool: Beam speaks their UPnP itself (sonos.py)
+    check_core(r, tvs)
+    if is_linux():
+        check_old_units(r)
     answered = probe([(t["host"], p) for t in tvs.values() if t.get("host") for p in tv_ports(t) or ()]
                      + [(sp["host"], speaker_port(sp)) for sp in spk.values() if sp.get("host") and speaker_port(sp)])
     for tv in tvs.values():

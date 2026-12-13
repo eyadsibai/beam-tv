@@ -1,0 +1,118 @@
+package device
+
+import (
+	"context"
+	"fmt"
+	"sort"
+)
+
+// A speaker isn't a TV: it has a volume and a mute, and says what it plays, and that's all
+// beam asks of it. So it has its own small interface and registry, beside the TV's Driver
+// and Session.
+
+// SpeakerConfig is a speaker as it's set up in Beam's settings: BEAM_SPEAKER_<name>="<kind>
+// <host> k=v ..." (or the old BEAM_SONOS_<name>=<host>), or one given by address with -s
+// (Name "" then).
+type SpeakerConfig struct {
+	Name, Kind, Host string
+	Fields           map[string]string // the k=v fields (zone=, pid=, port=)
+}
+
+// Field is one of the k=v fields, "" when it isn't set.
+func (c SpeakerConfig) Field(k string) string { return c.Fields[k] }
+
+// Speaker is a speaker a TV's sound goes to (Sonos, HEOS, MusicCast). Each call is a
+// request of its own: there's no session to open or close.
+//
+// Errors are *Error values whose Msg is the whole sentence to tell the user, in the kind's
+// voice (cli's speaker voices). That sentence may quote the speaker (a refusal's text, a
+// reply that isn't what was asked), so it goes to stderr only: beam's log gets Beam's own
+// words for what kind of failure it was, from the Error's Kind:
+//
+//   - ErrNoAnswer: no reply (nothing at the address, no answer in time, a reply that
+//     isn't HTTP)
+//   - ErrRefused: the speaker answered with an error
+//   - ErrBadReply: it answered, without what was asked
+type Speaker interface {
+	Info() Info
+	// Volume is the speaker's level, Known when it said one. Muted is false unless the
+	// speaker says so in the same answer (a Sonos doesn't: SonosCommander.Muted asks).
+	Volume(ctx context.Context) (Volume, error)
+	// SetVolume sets the level (To, 0-100), or moves it by Step points when Step isn't 0.
+	// For a speaker a step is points of its volume (cli passes ±5), not a key press as for
+	// a TV.
+	SetVolume(ctx context.Context, change VolumeChange) error
+	Mute(ctx context.Context, on bool) error
+	// Status is the volume, the mute and what plays, asked at once. A part that fails is
+	// left out (Answered says which came); the error is the first failure, and only when
+	// no part answered.
+	Status(ctx context.Context) (SpeakerStatus, error)
+}
+
+// SpeakerStatus is what a speaker says about itself; a part it didn't answer is zero, and
+// false in Answered.
+type SpeakerStatus struct {
+	Volume   Volume // Level, Known and Muted
+	Playback string // PLAYING, PAUSED_PLAYBACK, STOPPED, TRANSITIONING, ... ("" when it won't say)
+	Answered SpeakerAnswered
+}
+
+// SpeakerAnswered says which parts of a SpeakerStatus the speaker answered.
+type SpeakerAnswered struct{ Volume, Mute, Playback bool }
+
+// SonosCommander is a Speaker with beam sonos's own commands: the mute asked on its own,
+// a relative volume (signed points), and what plays.
+type SonosCommander interface {
+	Muted(ctx context.Context) (bool, error)
+	RelativeVolume(ctx context.Context, step int) error
+	Playback(ctx context.Context) (string, error)
+}
+
+// SpeakerFactory makes a kind's speaker as set up. Its error is a setup the driver can't
+// use (a bad port, say).
+type SpeakerFactory func(SpeakerConfig) (Speaker, error)
+
+var speakers = map[string]SpeakerFactory{} // guarded by regMu, as the TVs' registry
+
+// RegisterSpeaker makes kind's speaker driver known. Each driver registers itself once,
+// from init.
+func RegisterSpeaker(kind string, f SpeakerFactory) {
+	regMu.Lock()
+	defer regMu.Unlock()
+	if _, dup := speakers[kind]; dup {
+		panic("device: two speaker drivers for " + kind)
+	}
+	speakers[kind] = f
+}
+
+// HasSpeaker says whether kind of speaker has a driver.
+func HasSpeaker(kind string) bool {
+	regMu.RLock()
+	defer regMu.RUnlock()
+	_, ok := speakers[kind]
+	return ok
+}
+
+// SpeakerKinds are the kinds of speaker that have a driver, sorted.
+func SpeakerKinds() []string {
+	regMu.RLock()
+	defer regMu.RUnlock()
+	var k []string
+	for kind := range speakers {
+		k = append(k, kind)
+	}
+	sort.Strings(k)
+	return k
+}
+
+// OpenSpeaker is the speaker as set up: an Error of kind ErrCantDo when its kind has no
+// driver, or the driver's own error.
+func OpenSpeaker(c SpeakerConfig) (Speaker, error) {
+	regMu.RLock()
+	f, ok := speakers[c.Kind]
+	regMu.RUnlock()
+	if !ok {
+		return nil, Errorf(ErrCantDo, fmt.Sprintf("no driver for %s speakers (%s)", c.Kind, c.Name))
+	}
+	return f(c)
+}

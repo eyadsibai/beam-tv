@@ -14,11 +14,11 @@ body:
       label: What works?
       options:
         - label: Pairing, power, volume, apps
-        - label: Wake-on-LAN (lgtv on / samsungtv on)
+        - label: Wake-on-LAN (beam on)
         - label: YouTube playback
         - label: Casting local files (cast)
         - label: Casting with transcoding (cast --transcode)
-        - label: Letter-grid typing (lgtv gridtype) — say which apps below
+        - label: Letter-grid typing (beam gridtype) — say which apps below
         - label: Wireless monitor (tv-screen)
         - label: HDMI-CEC (cectv) — say which adapter, and which of power, input, volume and keys work, below
   - type: textarea

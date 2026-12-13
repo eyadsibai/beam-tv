@@ -767,13 +767,19 @@ class Pipe(AdbMixin, BeamTestCase):
         for r in self.readers:
             r.start()
 
+    JOIN = 10   # seconds a reader has to finish once the pipe has exited
+
     def check_readers(self, join=False):
+        """Raise a reader's failure on the test's thread; with join, wait for the readers to
+        finish (the pipe has exited), and fail if one hasn't: its output was never all read."""
         if join:
             for r in self.readers:
-                r.join(10)
+                r.join(self.JOIN)
         if self.reader_errors:
             raise AssertionError(f"the pipe's output couldn't be read: {self.reader_errors[0]!r}") \
                 from self.reader_errors[0]
+        if join and any(r.is_alive() for r in self.readers):
+            raise AssertionError(f"the pipe's output was still being read {self.JOIN}s after it exited")
 
     def end(self, p):
         """A pipe a test leaves running (a failed one, say) is killed, and its streams closed."""
@@ -800,7 +806,18 @@ class Pipe(AdbMixin, BeamTestCase):
 
     def finish(self):
         self.proc.stdin.close()
-        self.assertEqual(self.proc.wait(30), 0)
+        # A reader that has failed is said as itself, not as the pipe never exiting (with its
+        # stdout unread, the pipe can block writing to it)
+        deadline = time.monotonic() + 30
+        while True:
+            self.check_readers()
+            try:
+                code = self.proc.wait(0.2)
+                break
+            except subprocess.TimeoutExpired:
+                if time.monotonic() > deadline:
+                    raise
+        self.assertEqual(code, 0)
         self.check_readers(join=True)   # (all of the output read: nothing comes after EOF)
         self.assertEqual(self.lines[self.seen:], [], "events nobody expected")
         return b"".join(self.errs)
@@ -818,6 +835,34 @@ class Pipe(AdbMixin, BeamTestCase):
         with self.assertRaisesRegex(AssertionError, "couldn't be read: JSONDecodeError"):
             self.check_readers(join=True)
         self.assertEqual(self.lines, [{"ready": True}])   # (what came before it is kept)
+
+    def test_a_reader_still_going_after_the_join_fails_the_test(self):
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+
+        class Stand:   # a stdout that never ends
+            stdout = iter(gate.wait, True)
+            stderr = io.BytesIO(b"")
+        self.JOIN = 0.2
+        self.follow(Stand())
+        with self.assertRaisesRegex(AssertionError, "still being read"):
+            self.check_readers(join=True)
+
+    def test_a_failed_reader_is_said_before_the_pipe_is_waited_for(self):
+        class Stand:
+            stdout = io.BytesIO(b"not-json\n")
+            stderr = io.BytesIO(b"")
+            stdin = io.BytesIO()
+
+            @staticmethod
+            def wait(timeout):   # a pipe that never exits (its stdout full, unread)
+                time.sleep(timeout)
+                raise subprocess.TimeoutExpired("pipe", timeout)
+        self.follow(Stand())
+        started = time.monotonic()
+        with self.assertRaisesRegex(AssertionError, "couldn't be read: JSONDecodeError"):
+            self.finish()
+        self.assertLess(time.monotonic() - started, 5)
 
     def test_keys_text_and_the_touchpad(self):
         self.start()
@@ -1276,7 +1321,7 @@ class HandedBack(BeamTestCase):
                     self.home.core_log.unlink(missing_ok=True)
                     self.home.runs_log.unlink(missing_ok=True)
                     runs.append(self.beam(*args, impl=impl))
-                    self.assertEqual(harness.runs(self.home.core_log), [])
+                    self.assertEqual(harness.asked(self.home.core_log), [])
                     self.assertTrue(self.home.androidtv_runs())
                 self.assertEqual(*[(p.returncode, p.stdout, p.stderr) for p in runs])
 
@@ -1291,7 +1336,7 @@ class HandedBack(BeamTestCase):
             runs.append(self.beam("off", impl=impl))
             self.assertEqual(self.sim.keys(), ["POWER"])
             self.assertTrue(self.home.androidtv_runs(), f"impl {impl}: androidtv never ran")
-            self.assertEqual(bool(harness.runs(self.home.core_log)), impl is None,
+            self.assertEqual(bool(harness.asked(self.home.core_log)), impl is None,
                              f"impl {impl}: beam-core ran (or not) as it shouldn't")
         self.assertEqual(*[(p.returncode, p.stdout, p.stderr) for p in runs])
 

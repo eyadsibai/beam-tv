@@ -393,8 +393,19 @@ func TestThePairingCodeGoesWithItsAttempt(t *testing.T) {
 		b.expect(step.want, golden(t, step.want))
 	}
 	code := s.State().Code
+	ended := make(chan int, 4)
+	s.mu.Lock()
+	s.pairEnded = func(attempt int) { ended <- attempt }
+	s.mu.Unlock()
 	a.c.Close() // the first attempt ending leaves the second one's code alone
-	time.Sleep(100 * time.Millisecond)
+	select {
+	case n := <-ended:
+		if n != 2 {
+			t.Fatalf("attempt %d ended, want 2 (a's)", n)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the first attempt didn't end")
+	}
 	if got := s.State().Code; code == "" || got != code {
 		t.Fatalf("code %q after the first attempt ended, want the second one's %q", got, code)
 	}
