@@ -587,7 +587,8 @@ class DoctorTests(unittest.TestCase):
         for tv in ("samsung 192.0.2.10", "cec auto", "chromecast 192.0.2.10", "androidtv 192.0.2.10 cast=yes"):
             self.write(f'BEAM_TV_tv="{tv}"\n')
             self.assertEqual(self.status("tools", "beam-core"), doctor.FAIL)
-        for tv in ("androidtv 192.0.2.10", "androidtv 192.0.2.10 cast=no"):
+        # cast= is an Android TV's: any other ignores it
+        for tv in ("androidtv 192.0.2.10", "androidtv 192.0.2.10 cast=no", "dlna 192.0.2.10 cast=yes"):
             self.write(f'BEAM_TV_tv="{tv}"\n')
             self.assertEqual(self.status("tools", "beam-core"), doctor.WARN)
 
