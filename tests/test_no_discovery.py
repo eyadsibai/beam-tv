@@ -381,6 +381,28 @@ class Guard(unittest.TestCase):
         self.assertIn("lgtv: not waking the TV: BEAM_NO_DISCOVERY is set", p.stderr)
         self.assertNotIn("wake packet sent", p.stdout)
 
+    def test_go_samsung_without_an_address_asks_no_one(self):
+        # Samsung's driver never sweeps for a TV it wasn't given: no address is said at once
+        beam = self.core()
+        conf = self.root / "config" / "beam" / "config"
+        conf.parent.mkdir(parents=True, exist_ok=True)
+        conf.write_text('BEAM_TV=den\nBEAM_TV_den="samsung"\n')
+        for args in (["vol"], ["key", "up"], ["app", "netflix"], ["tv", "on"]):
+            with self.subTest(args=args):
+                p = self.run_tool([beam, *args], prefix=netns_prefix())
+                self.assert_stayed_home(p)
+                self.assertEqual((p.returncode, p.stderr),
+                                 (1, "samsungtv: no TV set up yet. Run: samsungtv find, then samsungtv pair <ip>\n"))
+
+    def test_go_samsung_says_when_the_switch_held_the_packet(self):
+        prefix = self.need_netns()
+        beam = self.core()
+        self.add_tv("samsung", "192.0.2.30", f"mac={MAC}")   # TEST-NET: on no real network
+        p = self.run_tool([beam, "tv", "on"], prefix=prefix, timeout=60)
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertIn("samsungtv: not waking the TV: BEAM_NO_DISCOVERY is set", p.stderr)
+        self.assertNotIn("wake packet sent", p.stdout)
+
 
 class SealedNetwork(unittest.TestCase):
     """tests/sealed_network.py: what the e2e and emulator namespaces must be before

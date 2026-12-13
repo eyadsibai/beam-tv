@@ -49,6 +49,10 @@ type voice struct {
 	// noAppList is a kind the bash beam's apps --all knew can't list its apps: it said so
 	// without connecting.
 	noAppList bool
+	// plainVolume says the volume reads as the dlna tool printed it: "N" from vol,
+	// "volume: N" in status, with no mute mark (samsungtv). Otherwise it's lgtv's
+	// "volume:  N (muted)" in both.
+	plainVolume bool
 }
 
 // usages are what each command takes, as its usage line says after "usage: <tool> ".
@@ -69,7 +73,7 @@ var usages = map[string]string{
 // Python tool) speaks as beam, with the shared usages and "<command> failed: ...".
 var voices = map[string]voice{
 	"lg": {tool: "lgtv", failedAs: true},
-	"samsung": {tool: "samsungtv", usages: map[string]string{
+	"samsung": {tool: "samsungtv", plainVolume: true, usages: map[string]string{
 		"key":   "key UP|DOWN|ENTER|RETURN|HOME|... (several allowed)",
 		"input": "input [N]   (N = HDMI number)",
 	}},
@@ -110,16 +114,28 @@ func (v voice) usage(cmd string) string {
 	return "usage: " + v.tool + " " + u
 }
 
-// volumeLine is the volume as the tool's status said it.
+// volume is the volume as vol prints it.
+func (v voice) volume(vol device.Volume) string {
+	if v.plainVolume {
+		return volumeLevelText(vol)
+	}
+	return volumeLine(vol)
+}
+
+// volumeLine is status's volume line: samsungtv's plain one, chromecast.py's (no trailing
+// space after the level), or lgtv's.
 func (v voice) volumeLine(vol device.Volume) string {
-	if v.badVolume == "" {
-		return volumeLine(vol)
+	switch {
+	case v.plainVolume:
+		return "volume: " + volumeLevelText(vol)
+	case v.badVolume != "":
+		mark := ""
+		if vol.Muted {
+			mark = " (muted)"
+		}
+		return fmt.Sprintf("volume:  %d%s", vol.Level, mark)
 	}
-	mark := ""
-	if vol.Muted {
-		mark = " (muted)"
-	}
-	return fmt.Sprintf("volume:  %d%s", vol.Level, mark)
+	return volumeLine(vol)
 }
 
 // say writes "<tool>: <msg>" to w.

@@ -39,6 +39,11 @@ func (c *command) report(w io.Writer, cmd string, err error, asFailed bool) int 
 	if what, ok := unsupported(err); ok {
 		return c.cantDoTo(w, what)
 	}
+	var te *device.ToolError
+	if errors.As(err, &te) { // another tool's failure, said in its voice (samsungtv's dlna)
+		fmt.Fprintln(w, te)
+		return 1
+	}
 	if asFailed {
 		c.voice().failed(w, cmd, err)
 	} else {
@@ -102,14 +107,19 @@ func statusLines(st device.Status, v voice) string {
 }
 
 func volumeLine(v device.Volume) string {
-	level, mark := "?", ""
-	if v.Known {
-		level = fmt.Sprint(v.Level)
-	}
+	mark := ""
 	if v.Muted {
 		mark = "(muted)"
 	}
-	return fmt.Sprint("volume:  ", level, " ", mark)
+	return fmt.Sprint("volume:  ", volumeLevelText(v), " ", mark)
+}
+
+// volumeLevelText is the level, "?" when the TV didn't say.
+func volumeLevelText(v device.Volume) string {
+	if v.Known {
+		return fmt.Sprint(v.Level)
+	}
+	return "?"
 }
 
 func or(s, def string) string {
@@ -130,7 +140,10 @@ func (c *command) tvStatus(ctx context.Context, out, stderr io.Writer) (device.S
 	st, err := s.Status(ctx)
 	io.WriteString(out, statusLines(st, c.voice()))
 	if err != nil {
-		c.report(stderr, "status", err, true)
+		// A TV that said it isn't on (Samsung's standby) has said so in its power line
+		if !errors.Is(err, device.ErrOff) || !st.Answered.Power {
+			c.report(stderr, "status", err, true)
+		}
 		return st, false
 	}
 	return st, true
@@ -235,7 +248,7 @@ func (c *command) vol(ctx context.Context, args []string) int {
 	case len(args) == 0:
 		var v device.Volume
 		if v, err = s.Volume(ctx); err == nil {
-			fmt.Fprintln(c.stdout, volumeLine(v))
+			fmt.Fprintln(c.stdout, c.voice().volume(v))
 		}
 	case args[0] == "up" || args[0] == "+":
 		err = s.SetVolume(ctx, device.VolumeChange{Step: 1})

@@ -6,9 +6,11 @@
 //	(and beam tv on, beam tv off), beam pipe and beam remote, on an LG TV with no
 //	speaker linked; beam app, close, input, key, notify, apps --all [--json], open, type,
 //	gridtype, shot, peek, play, pause, stop, ff, rew, pair, devmode, youtube <url|id> and
-//	youtube search [--on-tv] on an LG TV, speaker or not; and beam status [--json], on,
-//	vol, mute, unmute, play, pause, stop and youtube <url|id> (beam tv <them> too) on a
-//	Google Cast device, with what it can't do said as the bash beam said it
+//	youtube search [--on-tv] on an LG TV, speaker or not; beam status [--json], on, off,
+//	vol, mute, unmute, key, input, app and apps --all on a Samsung TV (the same rule for a
+//	speaker); and beam status [--json], on, vol, mute, unmute, play, pause, stop and
+//	youtube <url|id> (beam tv <them> too) on a Google Cast device, with what it can't do
+//	said as the bash beam said it
 //
 // Anything else (another kind of TV, a linked speaker, a sleep timer, a command that
 // isn't here yet, settings it can't read) goes back to the bash beam unchanged: Go hands
@@ -32,6 +34,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/chromecast" // registers the chromecast driver
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/lg"         // registers the lg driver
+	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/samsung"    // registers the samsung driver
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
@@ -191,13 +194,29 @@ const (
 	opYoutubeSearch
 )
 
-// goKinds are the kinds of TV the Go beam drives; any other goes to the bash beam. A kind
+// goKinds are the kinds of TV the Go beam drives, and the commands it does for each (nil:
+// all of them, but its notYet); any other kind, or command, goes to the bash beam. A kind
 // joins once its driver is in, with the commands it doesn't do yet still declined to bash.
-var goKinds = map[string]bool{"lg": true, "chromecast": true}
+var goKinds = map[string]map[op]bool{
+	"lg": nil,
+	// Samsung's core commands (Go core phase 3, part 3); youtube, open, the media keys,
+	// remote, pair and what Samsung can't do are still samsungtv's, through bash
+	"samsung": {opStatus: true, opStatusJSON: true, opOn: true, opOff: true, opVol: true, opMute: true,
+		opUnmute: true, opKey: true, opInput: true, opApp: true, opAppsAll: true},
+	// Google Cast (Go core phase 6, part 3): everything chromecast_tv took, the rest said
+	// as it said it, but its notYet
+	"chromecast": nil,
+}
 
-// notYet are the commands Go hands back to the bash beam for a kind in goKinds, as its
-// driver doesn't do them yet.
+// notYet are the commands Go hands back to the bash beam for a kind whose goKinds entry
+// is nil (all the rest), as its driver doesn't do them yet.
 var notYet = map[string][]op{"chromecast": {opDevmode, opYoutubeSearch}}
+
+// inGo says whether the Go beam does o for a kind of TV.
+func inGo(kind string, o op) bool {
+	ops, ok := goKinds[kind]
+	return ok && (ops == nil && !slices.Contains(notYet[kind], o) || ops[o])
+}
 
 // toWrapper says whether the bash beam passed o to the TV's function ($TV): what it
 // didn't (apps --all, status --json, ...) the function never saw.
@@ -382,8 +401,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	// Go has the kinds in goKinds (none set up is an LG TV, as in the bash beam: LGTV_HOST,
 	// or mDNS, finds it). The speaker's side of status, vol and mute stays in bash for now.
 	v := voiceOf(kind)
-	if kind != "" && !goKinds[kind] || spk != nil && speakerless(o) && !viaTV || viaTV && !v.tvWords ||
-		slices.Contains(notYet[kind], o) {
+	if kind != "" && !inGo(kind, o) || spk != nil && speakerless(o) && !viaTV || viaTV && !v.tvWords {
 		return b.declined()
 	}
 	if err := b.export(tv); err != nil {
