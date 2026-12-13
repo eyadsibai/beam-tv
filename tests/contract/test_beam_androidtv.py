@@ -25,15 +25,12 @@ words (`(<why>)`) are pinned by their shape. Nothing here reaches past loopback.
 import io
 import json
 import os
-import pty
 import re
-import select
 import shutil
 import signal
 import struct
 import subprocess
 import sys
-import termios
 import threading
 import time
 import unittest
@@ -1007,50 +1004,42 @@ class Remote(BeamTestCase):
     def test_needs_a_terminal(self):
         self.fails("remote", err=err("remote needs a terminal"))
 
-    def test_keys_and_a_line_of_text(self):
-        master, slave = pty.openpty()
-        proc = subprocess.Popen(self.home.argv("remote"), stdin=slave, stdout=slave, stderr=slave,
-                                env=self.home.beam_env(), cwd=self.home.root)
-        os.close(slave)
-        out = b""
-        try:
-            def read_until(want, timeout=30):
-                nonlocal out
-                end = time.monotonic() + timeout
-                while want not in out and time.monotonic() < end:
-                    if select.select([master], [], [], 0.2)[0]:
-                        try:
-                            out += os.read(master, 4096)
-                        except OSError:
-                            break
-                return want in out
-            self.assertTrue(read_until(b"q quit"), out)
+    def remote(self, **kw):
+        return harness.Terminal(self, self.home.argv("remote"), self.home.beam_env(), self.home.root, **kw)
 
-            def raw():
-                lflag = termios.tcgetattr(master)[3]
-                return not lflag & (termios.ICANON | termios.ECHO)
-            wait_for(raw, timeout=30, what="the remote to put the terminal in raw mode")
-            for n, k in enumerate((b"\x1b[A", b"h", b"+", b" "), 1):
-                os.write(master, k)
-                wait_for(lambda n=n: len(self.sim.state()["keys"]) == n, what="the key")
-            os.write(master, b"t")
-            self.assertTrue(read_until(b"type (Enter sends, Esc cancels): "), out)
-            for c in (b"h", b"i", b"\r"):   # the remote reads the terminal a few bytes at a time
-                os.write(master, c)
-                time.sleep(0.1)
-            wait_for(lambda: self.sim.state()["edits"], what="the text")
-            os.write(master, b"q")
-            self.assertEqual(proc.wait(30), 0)
-        finally:
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait()
-            os.close(master)
+    def test_keys_and_a_line_of_text(self):
+        term = self.remote()
+        term.wait_for(b"q quit")
+        term.wait_raw()
+        for n, k in enumerate((b"\x1b[A", b"h", b"+", b" "), 1):
+            term.write(k)
+            wait_for(lambda n=n: len(self.sim.state()["keys"]) == n, what="the key")
+        term.write(b"t")
+        term.wait_for(b"type (Enter sends, Esc cancels): ")
+        for c in (b"h", b"i", b"\r"):   # the remote reads the terminal a few bytes at a time
+            term.write(c)
+            time.sleep(0.1)
+        wait_for(lambda: self.sim.state()["edits"], what="the text")
+        term.write(b"q")
+        self.assertEqual(term.wait(), 0)
+        self.assertTrue(term.restored(), "the terminal wasn't put back as it was")
         self.assertEqual(self.sim.keys(), ["DPAD_UP", "HOME", "VOLUME_UP", "MEDIA_PLAY_PAUSE"])
         self.assertEqual([e["text"] for e in self.sim.state()["edits"]], ["hi"])
         help_text = ("remote: arrows move · Enter OK · Backspace back · h home · u menu · i info · s source\r\n"
                      "        + / - volume · m mute · space play/pause · t type text · q quit\r\n").encode()
-        self.assertTrue(out.startswith(help_text), out)
+        self.assertTrue(term.out.startswith(help_text), term.out)
+
+    @unittest.skipUnless(GO, "Python's remote waits for its output to be read (TCSADRAIN, on macOS)")
+    def test_a_terminal_nobody_reads(self):
+        """Neither raw mode nor the end of the remote waits for its output to be read: on
+        macOS a terminal's settings changed with TCSADRAIN do (Linux never waits)."""
+        term = self.remote(reads=False)
+        term.wait_raw()
+        term.write(b"h")
+        wait_for(lambda: self.sim.keys() == ["HOME"], what="the key")
+        term.write(b"q")
+        self.assertEqual(term.wait(), 0)
+        self.assertTrue(term.restored(), "the terminal wasn't put back as it was")
 
 
 # ---------- network debugging (ADB) ----------
