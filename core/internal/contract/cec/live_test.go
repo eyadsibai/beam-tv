@@ -128,22 +128,29 @@ func TestClientGone_AHeldOneEndsOnceItsOpen(t *testing.T) {
 
 func TestClientGone_NobodyReadsStdout(t *testing.T) {
 	// As in beam status | head -1: 128 + SIGPIPE, nothing said, and cec-client stopped as
-	// Ctrl-C stops it (not left for the kernel to). The bash beam's status has more to say
-	// after the TV's part, so it goes on, and ends as usual
+	// Ctrl-C stops it (not left for the kernel to)
 	h := newTV(t, "auto")
 	for _, args := range [][]string{{"status"}, {"vol"}, {"adapters"}} {
+		if args[0] == "status" && !contract.InGo() {
+			continue // TestClientGone_Today_TheBashBeamsStatusGoesOn
+		}
 		h.forget()
 		p := h.With(audio20).Unread(args...)
 		p.CloseInput()
-		code := 141
-		if args[0] == "status" && !contract.InGo() {
-			code = 0
-		}
-		p.Wait().Want(code, "", "")
+		p.Wait().Want(141, "", "")
 		if args[0] != "adapters" { // (cec-client -l ends by itself)
 			h.wantStopped(1)
 		}
 	}
+}
+
+func TestClientGone_Today_TheBashBeamsStatusGoesOn(t *testing.T) {
+	// It should end there with 141, as the Go beam does
+	h := newTV(t, "auto")
+	p := h.With(audio20, "BEAM_NO_CORE=1").Unread("status")
+	p.CloseInput()
+	p.Wait().Want(0, "", "")
+	h.wantStopped(1)
 }
 
 const remoteHelp = "remote: arrows move · Enter OK · Backspace back · h home · u menu · i info · s source\r\n" +
