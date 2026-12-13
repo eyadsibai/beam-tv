@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -545,4 +546,49 @@ func TestSessionIDOfItsOwnApp(t *testing.T) {
 		}
 		cancel()
 	}
+}
+
+// However many CLOSEs come at once, the device is asked again once for them all, within
+// followEvery, and again for one that comes after.
+func TestManyClosesAskOnce(t *testing.T) {
+	c, theirs := piped(t)
+	asked := make(chan time.Time, 100)
+	go func() {
+		for {
+			m, err := ReadFrame(theirs)
+			if err != nil {
+				return
+			}
+			if m.Dest == Platform && Type(parsePayload(m.Payload)) == "GET_STATUS" {
+				asked <- time.Now()
+			}
+		}
+	}()
+	c.handle(Message{Source: Platform, Namespace: NSReceiver, Payload: `{"type":"RECEIVER_STATUS","status":{"applications":[{"appId":"X","sessionId":"s","transportId":"app"}]}}`})
+	c.Follow()
+	closed := func() { c.handle(Message{Source: "app", Namespace: NSConnection, Payload: `{"type":"CLOSE"}`}) }
+	ask := func() {
+		t.Helper()
+		select {
+		case <-asked:
+		case <-time.After(5 * time.Second):
+			t.Fatal("never asked")
+		}
+	}
+	closed()
+	ask() // the first at once
+	before := runtime.NumGoroutine()
+	for range 1000 {
+		closed()
+	}
+	if n := runtime.NumGoroutine() - before; n > 20 {
+		t.Errorf("%d goroutines more", n)
+	}
+	ask()
+	time.Sleep(followEvery * 3 / 2)
+	if len(asked) != 0 {
+		t.Errorf("asked %d times more", len(asked))
+	}
+	closed()
+	ask()
 }

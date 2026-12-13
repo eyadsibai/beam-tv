@@ -101,6 +101,7 @@ type Conn struct {
 	following bool                    // Follow was asked for
 	followed  string                  // the app it last followed: its transport and session
 	refollow  time.Time               // when it last asked again for an app that closed
+	asking    bool                    // that it's about to ask again
 	lastHeard time.Time
 	err       error // why it closed, once it has
 

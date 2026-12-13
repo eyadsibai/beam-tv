@@ -241,16 +241,25 @@ const followEvery = time.Second
 
 // followAgain asks the device whether the app that closed its connection is still on it;
 // if it is, the answer has it followed again. It waits for nothing: the goroutine that
-// reads the device calls it.
+// reads the device calls it. While it has yet to ask, another CLOSE changes nothing: the
+// one answer does for both.
 func (c *Conn) followAgain() {
 	c.mu.Lock()
 	c.followed = ""
+	if c.asking {
+		c.mu.Unlock()
+		return
+	}
+	c.asking = true
 	wait := max(0, time.Until(c.refollow.Add(followEvery)))
 	c.refollow = time.Now().Add(wait)
 	c.mu.Unlock()
 	go func() {
 		select {
 		case <-time.After(wait):
+			c.mu.Lock()
+			c.asking = false // from here a CLOSE may come after what this asks
+			c.mu.Unlock()
 			c.Send(context.Background(), Platform, NSReceiver, Payload{"type": "GET_STATUS", "requestId": c.newID()})
 		case <-c.done:
 		}
