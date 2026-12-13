@@ -242,7 +242,8 @@ func TestSpeakerErrorsLogBeamsWordsOnly(t *testing.T) {
 // What Go doesn't do yet goes back to the bash beam.
 func TestSpeakerCommandsHandedBack(t *testing.T) {
 	sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.9 sonos=arc\"\nBEAM_TV_den=\"lg 127.0.0.8 speaker=den\"\n"+
-		"BEAM_TV_odd=\"roku 127.0.0.7 sonos=arc\"\nBEAM_TV_desk=\"cec auto sonos=arc\"\n"+speakers)
+		"BEAM_TV_odd=\"roku 127.0.0.7 sonos=arc\"\nBEAM_TV_desk=\"cec auto sonos=arc\"\n"+
+		"BEAM_TV_hall=\"lg 127.0.0.6 speaker=bare\"\nBEAM_SPEAKER_bare=\"sonos\"\n"+speakers)
 	newSonosFake(t)
 	for _, args := range [][]string{
 		{"sonos", "play"},            // soco-cli's
@@ -258,6 +259,9 @@ func TestSpeakerCommandsHandedBack(t *testing.T) {
 		{"desk", "tv", "vol", "5"},
 		{"desk", "tv", "mute"},
 		{"-t", "desk", "tv", "unmute"},
+		// a linked speaker with no address: the TV's volume, which bash works out
+		{"hall", "vol", "5"},
+		{"hall", "mute"},
 	} {
 		code, _, errs, _, handed := runBeam(t, args...)
 		if !handed || code != 127 {

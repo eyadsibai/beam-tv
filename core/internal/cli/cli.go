@@ -266,20 +266,16 @@ func parseTool(words []string) (op, []string) {
 var pipeless = map[string]bool{"samsung": true}
 
 // speakerless says whether Go does o only for a TV with no speaker linked: the speaker's
-// side of these (status, and the remotes' volume keys) is still the bash beam's.
+// side of these (status, volume, and the remotes' volume keys) is still the bash beam's,
+// but for beam vol, mute and unmute through a Sonos, which run does before it asks this.
+// What's left of volume here is beam tv vol (the TV's tool's) and a speaker with no
+// address.
 func speakerless(o op) bool {
 	switch o {
-	case opStatus, opStatusJSON, opPipe, opRemote:
+	case opStatus, opStatusJSON, opVol, opMute, opUnmute, opPipe, opRemote:
 		return true
 	}
 	return false
-}
-
-// speakerVolume says whether o is a volume command, which beam tv <command> (the TV's
-// tool's own) still hands to the bash beam with a speaker linked: the speaker path above
-// is beam vol's, mute's and unmute's only.
-func speakerVolume(o op) bool {
-	return o == opVol || o == opMute || o == opUnmute
 }
 
 // sleepTimer says whether off's arguments set or cancel a sleep timer (the bash beam's).
@@ -447,8 +443,8 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		return c.mute(ctx, o == opMute)
 	}
 	// Go has the kinds in goKinds (none set up is an LG TV, as in the bash beam: LGTV_HOST,
-	// or mDNS, finds it). The speaker's side of status, and the remotes with a speaker
-	// linked, stay in bash for now.
+	// or mDNS, finds it). The rest of the speaker's side (status, the remotes) stays in bash
+	// for now.
 	if _, ok := goKinds[kind]; kind != "" && !ok {
 		return b.declined()
 	}
@@ -458,7 +454,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 		o, rest = parseTool(words[1:])
 	}
-	if spk != nil && (speakerless(o) && !(o == opPipe && pipeless[kind]) || toolCmd && speakerVolume(o)) {
+	if spk != nil && speakerless(o) && !(o == opPipe && pipeless[kind]) {
 		return b.declined()
 	}
 	// The TV's tool's refusals by name come first, whatever the arguments (cectv's "app
