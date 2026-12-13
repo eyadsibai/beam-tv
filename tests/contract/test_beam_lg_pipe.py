@@ -7,17 +7,14 @@ Every run has a scratch HOME, config and state (lg_harness.Home), and no BEAM_TV
 LGTV_HOST from outside: nothing here can read the real config or reach a real TV.
 """
 import os
-import pty
-import select
 import signal
 import subprocess
 import sys
-import termios
-import threading
 import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import harness  # noqa: E402
 import lg_harness as lg  # noqa: E402
 import test_beam_lg as beam_lg  # noqa: E402
 from lg_harness import LIVETV  # noqa: E402
@@ -223,62 +220,15 @@ class PipeHandedBack(PipeCase):
         self.assertEqual(self.home.lgtv_runs(), [])
 
 
-def settings(fd):
-    """A terminal's settings, as a test compares them. PENDIN is left out: the BSD kernels
-    (macOS) set it themselves whenever a terminal goes back to canonical mode, to say input
-    is pending; it's the terminal's state, not a setting a program changes or restores."""
-    attrs = termios.tcgetattr(fd)
-    attrs[3] &= ~termios.PENDIN
-    return attrs
+class Terminal(harness.Terminal):
+    """beam [args...] remote in a pseudo-terminal, its stderr a pipe."""
 
-
-class Terminal:
-    """beam remote in a pseudo-terminal: what it writes there, collected as it comes. The
-    remote runs in a process group of its own (a test's Ctrl-C goes to the group), but not
-    a session of its own: on macOS a session leader's exit revokes its controlling
-    terminal, and the test couldn't read the terminal's settings after it."""
-
-    def __init__(self, case, *args, impl=None):
+    def __init__(self, case, *args, impl=None, **kw):
         env = dict(case.home.env)
         if (impl or ("go" if GO else "python")) == "python":
             env["BEAM_NO_CORE"] = "1"
-        self.master, self.slave = pty.openpty()
-        self.before = settings(self.slave)
-        self.p = subprocess.Popen([str(case.home.beam_path), *args, "remote"], stdin=self.slave, stdout=self.slave,
-                                  stderr=subprocess.PIPE, env=env, cwd=case.home.root, process_group=0)
-        self.out = bytearray()
-        self.reader = threading.Thread(target=self.read, daemon=True)
-        self.reader.start()
-        case.addCleanup(self.close)
-
-    def read(self):
-        while True:
-            try:
-                ready, _, _ = select.select([self.master], [], [], 0.2)
-                if ready:
-                    chunk = os.read(self.master, 4096)
-                    if not chunk:
-                        return
-                    self.out.extend(chunk)
-                elif self.p.poll() is not None:
-                    return
-            except OSError:
-                return
-
-    def wait_for(self, text, what):
-        lg.wait_for(lambda: text in self.out, what=what)
-
-    def write(self, keys):
-        os.write(self.master, keys)
-
-    def close(self):
-        if self.p.poll() is None:
-            self.p.kill()
-            self.p.wait()
-        self.p.stderr.close()
-        self.reader.join(5)
-        os.close(self.master)
-        os.close(self.slave)
+        super().__init__(case, [str(case.home.beam_path), *args, "remote"], env, case.home.root,
+                         stderr=subprocess.PIPE, **kw)
 
 
 class Remote(BeamTestCase):
@@ -309,7 +259,7 @@ class Remote(BeamTestCase):
         term.write(b"\t")
         time.sleep(0.3)
         term.write(b"q")
-        self.assertEqual(term.p.wait(15), 0)
+        self.assertEqual(term.wait(15), 0)
         self.assertEqual(term.p.stderr.read(), b"")
         return self.sim.state()
 
@@ -320,7 +270,7 @@ class Remote(BeamTestCase):
         self.assertEqual(s["pointer"], [{"type": "move", "dx": "0", "dy": "0", "down": "0"},
                                         {"type": "move", "dx": "30", "dy": "0", "down": "0"}, {"type": "click"}])
         self.assertIn(b"remote: arrows move", term.out)
-        self.assertEqual(settings(term.slave), term.before, "the terminal wasn't put back")
+        self.assertTrue(term.restored(), "the terminal wasn't put back")
         if GO:
             self.assertEqual(self.home.lgtv_runs(), [], "beam remote ran the Python lgtv")
 
@@ -337,7 +287,7 @@ class Remote(BeamTestCase):
         term.wait_for(b"\r\x1b[K\xf0\x9f\x8e\xae remote keys", "remote keys again")
         time.sleep(0.3)
         term.write(b"q")
-        self.assertEqual(term.p.wait(15), 0)
+        self.assertEqual(term.wait(15), 0)
 
     def test_the_same_both_ways(self):
         # What the remote shows, byte for byte, with the command kept in the bash beam
@@ -349,7 +299,6 @@ class Remote(BeamTestCase):
             self.sim.reset()
             term = Terminal(self, impl=impl)
             self.session(term)
-            term.reader.join(5)
             outs.append(bytes(term.out))
         self.assertIn(b"remote: arrows move", outs[0])
         self.assertEqual(outs[0], outs[1])
@@ -388,25 +337,36 @@ class Remote(BeamTestCase):
         time.sleep(0.5)
         self.assertIsNone(term.p.poll())
         term.write(b"q")
-        self.assertEqual(term.p.wait(15), 0)
+        self.assertEqual(term.wait(15), 0)
 
     def test_the_tv_going_away_while_idle(self):
         self.go_only()
         term = Terminal(self)
         term.wait_for("🎮 remote keys".encode(), "the remote's prompt")
         self.sim.set(power="off")
-        self.assertEqual(term.p.wait(15), 1)
+        self.assertEqual(term.wait(15), 1)
         self.assertEqual(term.p.stderr.read(), LOST)
-        self.assertEqual(settings(term.slave), term.before, "the terminal wasn't put back")
+        self.assertTrue(term.restored(), "the terminal wasn't put back")
 
     def test_sigterm_puts_the_terminal_back(self):
         self.go_only()
         term = Terminal(self)
         term.wait_for("🎮 remote keys".encode(), "the remote's prompt")
-        self.assertNotEqual(settings(term.slave), term.before, "raw mode")
+        self.assertFalse(term.restored(), "raw mode")
         term.p.terminate()
-        self.assertEqual(term.p.wait(15), 130)
-        self.assertEqual(settings(term.slave), term.before, "the terminal wasn't put back")
+        self.assertEqual(term.wait(15), 130)
+        self.assertTrue(term.restored(), "the terminal wasn't put back")
+
+    @unittest.skipUnless(GO, "Python's remote waits for its output to be read (TCSADRAIN, on macOS)")
+    def test_a_terminal_nobody_reads(self):
+        """Neither raw mode nor the end of the remote waits for its output to be read: on
+        macOS a terminal's settings changed with TCSADRAIN do (Linux never waits)."""
+        term = Terminal(self, reads=False)
+        term.wait_raw()
+        time.sleep(0.5)   # raw mode drops what was typed before it: let it start reading
+        term.write(b"q")
+        self.assertEqual(term.wait(15), 0)
+        self.assertTrue(term.restored(), "the terminal wasn't put back")
 
 
 def tearDownModule():

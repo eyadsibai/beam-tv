@@ -21,6 +21,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 // The services Beam uses.
@@ -170,7 +171,7 @@ func hostAddresses(ctx context.Context, host string) map[string]bool {
 	out := map[string]bool{host: true}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if ips, err := net.DefaultResolver.LookupIPAddr(ctx, host); err == nil {
+	if ips, err := netdial.LookupIPAddr(ctx, host); err == nil {
 		for _, ip := range ips {
 			s := ip.IP.String()
 			if ip.Zone != "" {
@@ -278,7 +279,7 @@ func findService(ctx context.Context, host, st string, port int) (string, error)
 		}
 	}
 	defer conn.Close()
-	dst, err := net.ResolveUDPAddr("udp4", net.JoinHostPort(host, "1900"))
+	dst, err := netdial.ResolveUDP4(ctx, net.JoinHostPort(host, "1900"))
 	if err != nil {
 		return "", fmt.Errorf("can't find %s: %s", host, reasonFor(err))
 	}

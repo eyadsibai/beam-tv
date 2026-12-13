@@ -158,9 +158,9 @@ jobs:
           cache: false
 
       # beam-core beside dlna and beam, as install.sh builds it (the checks job runs install.sh)
-      - name: Build beam-core
+      - name: Build beam-core, as the releases are
         working-directory: core
-        run: go build -trimpath -o ../.local/bin/beam-core ./cmd/beam-core
+        run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam-core ./cmd/beam-core
 
       - name: Unit tests
         env:
@@ -194,9 +194,9 @@ jobs:
           go-version-file: core/go.mod
           cache: false
 
-      - name: Build beam-core
+      - name: Build beam-core, as the releases are
         working-directory: core
-        run: go build -trimpath -o ../.local/bin/beam-core ./cmd/beam-core
+        run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam-core ./cmd/beam-core
 
       # As the unit tests have it: user namespaces, and the uv scripts' libraries in the cache
       - name: User namespaces and the uv scripts' libraries

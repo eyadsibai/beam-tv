@@ -47,6 +47,26 @@ func TestPairAt(t *testing.T) {
 	}
 }
 
+// Two lines at one address (a box that casts too, or the TV twice): the TV the command was
+// for is paired, or one of its kind, never another kind's line.
+func TestPairAtOfTwoAtOneAddress(t *testing.T) {
+	for _, c := range []struct{ named, want string }{{"living", "living"}, {"elsewhere", "hall"}} {
+		fresh(t, "BEAM_TV_cast=\"chromecast 127.0.0.1\"\nBEAM_TV_hall=\"samsung 127.0.0.1\"\nBEAM_TV_living=\"samsung 127.0.0.1\"\n")
+		t.Setenv("BEAM_TV", "")
+		d := newFakeTV(t).driver()
+		d.name = c.named
+		if _, err := d.PairAt(context.Background(), "127.0.0.1", &bytes.Buffer{}); err != nil {
+			t.Fatal(err)
+		}
+		if names := keysDir(t); len(names) != 1 || names[0] != c.want+".samsung-token" {
+			t.Errorf("for %s: keys %v", c.named, names)
+		}
+		if s, _ := config.ReadSettings(config.ConfigFile()); s.Value("BEAM_TV") != c.want || s.Value("BEAM_TV_cast") != "chromecast 127.0.0.1" {
+			t.Errorf("for %s: %s current", c.named, s.Value("BEAM_TV"))
+		}
+	}
+}
+
 // A pairing that fails, or that can't start (standby, not a TV's answer, SAMSUNGTV_HOST
 // naming another TV), changes neither the config nor the keys.
 func TestPairAtFailing(t *testing.T) {

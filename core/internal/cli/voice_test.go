@@ -638,9 +638,6 @@ func TestSamsungOpsInGo(t *testing.T) {
 			t.Errorf("lg op %d not in Go", o)
 		}
 	}
-	if inGo("androidtv", opStatus) {
-		t.Error("androidtv in Go")
-	}
 }
 
 // noInputsTV can't list its inputs, and has no menu of them.

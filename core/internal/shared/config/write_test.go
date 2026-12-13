@@ -85,7 +85,7 @@ func TestSaveTVConfMatchesPython(t *testing.T) {
 
 // A TV paired by its address is named and added as tvcommon.adopt_tv does it, checked the
 // same way: the name given, and the files after.
-func TestAdoptTVMatchesPython(t *testing.T) {
+func TestAdoptASamsungMatchesPython(t *testing.T) {
 	exe, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("no python3 to compare with")
@@ -115,7 +115,7 @@ func TestAdoptTVMatchesPython(t *testing.T) {
 				t.Setenv("XDG_STATE_HOME", state)
 				t.Setenv("BEAM_TV", "")
 				if i == 0 {
-					if names[i], err = AdoptTV("samsung", "192.0.2.5"); err != nil {
+					if names[i], err = AdoptTV("samsung", "192.0.2.5", ""); err != nil {
 						t.Fatal(err)
 					}
 				} else {

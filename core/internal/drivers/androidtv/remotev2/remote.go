@@ -3,11 +3,13 @@ package remotev2
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -50,10 +52,11 @@ type EventKind int
 
 // The events a remote connection reports, as the TV sends them.
 const (
-	EventPower  EventKind = iota + 1 // remote_start: On
-	EventApp                         // remote_ime_key_inject: App
-	EventVolume                      // remote_set_volume_level: Volume
-	EventError                       // remote_error: Refused
+	EventPower       EventKind = iota + 1 // remote_start: On
+	EventApp                              // remote_ime_key_inject: App
+	EventVolume                           // remote_set_volume_level: Volume
+	EventError                            // remote_error: Refused
+	EventUnsupported                      // remote_configure without a feature Beam needs: Unsupported
 )
 
 // Event is something the TV said. For an EventError, Refused names the request the TV
@@ -65,7 +68,19 @@ type Event struct {
 	App     string
 	Volume  Volume
 	Refused []string
+	// Unsupported says what the TV can't take and what may help, in the library's fixed words
+	Unsupported []string
 }
+
+// What a TV without a feature is said to lack, as androidtvremote2 logs it.
+const (
+	noKeys     = "Device doesn't support sending keys. " + clearStorage
+	noAppLinks = "Device doesn't support sending app links. " + clearStorage
+
+	clearStorage = "Try clearing the storage of the Android TV Remote Service system app. " +
+		"On the Android TV device, go to Settings > Apps > See all apps > Show system apps. " +
+		"Then, select Android TV Remote Service > Storage > Clear data/storage."
+)
 
 // RefusedLink says whether the event is the TV refusing to open an app link.
 func (e Event) RefusedLink() bool {
@@ -98,15 +113,16 @@ type Remote struct {
 // Close.
 //
 // A TV that refuses the client's certificate (it was never paired, or has forgotten it)
-// is ErrNotPaired. Not starting before ctx ends is ctx's error.
+// is ErrNotPaired: as the library takes any TLS error on connecting, or on a connection
+// lost before remote_start, for "pair again". Not starting before ctx ends is ctx's error.
 func (c *Client) Connect(ctx context.Context, addr string, on func(Event)) (*Remote, error) {
 	if _, err := identityKey(c.Identity); err != nil {
 		return nil, err
 	}
 	conn, err := c.dial(ctx, addr)
 	if err != nil {
-		if tlsRefused(err) {
-			return nil, ErrNotPaired
+		if tlsError(err) {
+			return nil, fmt.Errorf("%w: %v", ErrNotPaired, err)
 		}
 		return nil, err
 	}
@@ -116,8 +132,8 @@ func (c *Client) Connect(ctx context.Context, addr string, on func(Event)) (*Rem
 		return r, nil
 	case <-r.done:
 		err := r.Err()
-		if tlsRefused(err) {
-			return nil, ErrNotPaired
+		if tlsError(err) {
+			return nil, fmt.Errorf("%w: %v", ErrNotPaired, err)
 		}
 		return nil, err
 	case <-ctx.Done():
@@ -134,12 +150,32 @@ func newRemote(conn net.Conn, idle, write time.Duration, on func(Event)) *Remote
 	return r
 }
 
-// tlsRefused says whether err is the TV refusing the connection with a TLS alert (a
-// client certificate it doesn't know: in TLS 1.3 the alert comes on the first read), which
-// the library takes for "pair again".
-func tlsRefused(err error) bool {
-	var op *net.OpError
-	return errors.As(err, &op) && op.Op == "remote error"
+// tlsError says whether err is TLS's, not the network's: an alert (a client certificate
+// the TV doesn't know: in TLS 1.3 it comes on the first read), a record that isn't TLS, a
+// certificate that can't be read. crypto/tls starts each with "tls: ", under the
+// net.OpError of an alert. The library takes any of them (Python's ssl.SSLError) for
+// "pair again"; a refused or reset connection, or a timeout, is the network's.
+func tlsError(err error) bool {
+	for ; err != nil; err = errors.Unwrap(err) {
+		if strings.HasPrefix(err.Error(), "tls: ") {
+			return true
+		}
+	}
+	return false
+}
+
+// Peer is the name and MAC address the TV's certificate on this connection gives
+// (NameAndMAC), either "" when it has none.
+func (r *Remote) Peer() (name, mac string) {
+	tc, ok := r.conn.(*tls.Conn)
+	if !ok {
+		return "", ""
+	}
+	certs := tc.ConnectionState().PeerCertificates
+	if len(certs) == 0 {
+		return "", ""
+	}
+	return NameAndMAC(certs[0])
 }
 
 // State is what the TV has said so far.
@@ -241,7 +277,7 @@ func (r *Remote) read() {
 				err = ErrIdle
 			case errors.Is(err, net.ErrClosed) || errors.Is(err, io.EOF):
 				err = ErrClosed
-			case tlsRefused(err):
+			case tlsError(err):
 				// kept as it is: Connect says ErrNotPaired
 			default:
 				err = fmt.Errorf("%w: %v", ErrClosed, err)
@@ -282,8 +318,19 @@ func (r *Remote) handle(m pbwire.Message) (reply []byte, ev *Event) {
 			return nil, nil
 		}
 		r.st.Device = DeviceInfo{Vendor: info.String(2), Model: info.String(1), AppVersion: info.String(6)}
-		r.st.Features &= int(cfg.Int32(1))
-		return configureReply(r.st.Features), nil
+		has := int(cfg.Int32(1))
+		var lacks []string
+		if has&FeatureKey == 0 {
+			lacks = append(lacks, noKeys)
+		}
+		if has&FeatureAppLink == 0 {
+			lacks = append(lacks, noAppLinks)
+		}
+		if lacks != nil {
+			ev = &Event{Kind: EventUnsupported, Unsupported: lacks}
+		}
+		r.st.Features &= has
+		return configureReply(r.st.Features), ev
 	case m.Has(rmSetActive):
 		return setActiveReply(r.st.Features), nil
 	case m.Has(rmImeKeyInject):

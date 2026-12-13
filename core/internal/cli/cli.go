@@ -36,6 +36,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv"  // registers the androidtv driver
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/cec"        // registers the cec driver
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/chromecast" // registers the chromecast driver
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/lg"         // registers the lg driver
@@ -233,6 +234,13 @@ var goKinds = map[string]map[op]bool{
 		// beam tv <command>
 		opTVStatus: true, opTVApps: true, opTVScreen: true, opTVHost: true, opTVCast: true, opTVHelp: true,
 		opTVUnknown: true},
+	// Android TV (Go core phase 5, part 3): the remote's own commands. What needs network
+	// debugging (type, the pipe and remote, shot, peek, close, apps --all, and with adb set
+	// up status and app: device.Partial) is the Python androidtv's until part 4; and
+	// beam tv <command>, but on and off, stays the bash beam's (not in toolKinds)
+	"androidtv": {opStatus: true, opStatusJSON: true, opOn: true, opOff: true, opVol: true, opMute: true,
+		opUnmute: true, opKey: true, opInput: true, opApp: true, opOpen: true, opYoutube: true, opMedia: true,
+		opPair: true},
 	// Google Cast (Go core phase 6, part 3): everything chromecast_tv took, the rest said
 	// as it said it, but its notYet
 	"chromecast": nil,
@@ -570,6 +578,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	drv, err := device.Open(cfg)
 	if err != nil {
+		return b.declined()
+	}
+	if p, ok := drv.(device.Partial); ok && p.LeavesToBash(verb) { // not its own yet
 		return b.declined()
 	}
 	tvName := ""

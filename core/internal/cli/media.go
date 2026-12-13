@@ -37,6 +37,9 @@ func (c *command) media(ctx context.Context, action string) int {
 // there and adds it to the config (AddressPairer). A kind that can't refuses the address,
 // rather than pair with the current TV instead.
 func (c *command) pair(ctx context.Context, args []string) int {
+	if p, ok := c.drv.(device.CodePairer); ok {
+		return c.pairWithCode(ctx, p, args)
+	}
 	a, at := c.drv.(device.AddressPairer)
 	if len(args) > 0 && !at {
 		name := c.tv
@@ -75,6 +78,27 @@ func (c *command) pair(ctx context.Context, args []string) int {
 	}
 	s.Close()
 	fmt.Fprintln(c.stdout, "paired.")
+	return 0
+}
+
+// pairWithCode is beam pair [address] on a TV that shows a code to type (device.
+// CodePairer): the code is read from stdin. Ctrl-C ends it quietly, exit 0, as
+// androidtv pair did.
+func (c *command) pairWithCode(ctx context.Context, p device.CodePairer, args []string) int {
+	ctx, stop := untilSignal(ctx, os.Interrupt)
+	defer stop()
+	address := ""
+	if len(args) > 0 {
+		address = args[0]
+	}
+	line, err := p.PairWithCode(ctx, address, os.Stdin, c.stdout)
+	if err != nil {
+		if ctx.Err() != nil {
+			return 0
+		}
+		return c.say(err)
+	}
+	fmt.Fprintln(c.stdout, line)
 	return 0
 }
 

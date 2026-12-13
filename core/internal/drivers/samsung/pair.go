@@ -65,7 +65,7 @@ func (d *Driver) PairAt(ctx context.Context, addr string, out io.Writer) (string
 	if !ok || !in.described || !poweredOn(in.dev) {
 		return "", device.Errorf(device.ErrUnreachable, addr+" doesn't look like a Samsung TV that's on")
 	}
-	name, err := config.NameFor("samsung", addr)
+	name, err := config.NameFor("samsung", addr, d.name)
 	if err != nil {
 		return "", device.Errorf(device.ErrCantDo, err.Error())
 	}
@@ -79,7 +79,7 @@ func (d *Driver) PairAt(ctx context.Context, addr string, out io.Writer) (string
 	defer os.Remove(tmp)
 	// Into the config before its token is put in place: if it can't be saved, no token is
 	// left behind, nor one it had replaced
-	if at.name, err = config.AdoptTV("samsung", addr); err != nil {
+	if at.name, err = config.AdoptTV("samsung", addr, d.name); err != nil {
 		return "", device.Errorf(device.ErrCantDo, "can't save the TV in Beam's settings: "+osText(err))
 	}
 	if err := place(tmp, at.mainToken(), paired); err != nil {

@@ -7,7 +7,7 @@ import (
 
 const (
 	ioctlGet = syscall.TCGETS
-	ioctlSet = 0x5403 // TCSETSW: once what's written has gone out, as termios.TCSADRAIN
+	ioctlSet = syscall.TCSETS // at once, as termios.TCSANOW (see Set)
 )
 
 // Get is the terminal fd's settings; an error when fd isn't a terminal.
@@ -19,7 +19,10 @@ func Get(fd uintptr) (*syscall.Termios, error) {
 	return &t, nil
 }
 
-// Set changes the terminal fd's settings, once what's written to it has gone out.
+// Set changes the terminal fd's settings at once. It never waits for what's been written to
+// go out (termios.TCSADRAIN): on macOS that wait lasts until the terminal's other side has
+// read it all, so a remote in a terminal nobody reads could neither start nor end. Nothing
+// is lost by it: what's written is made ready for the terminal (OPOST) as it's written.
 func Set(fd uintptr, t *syscall.Termios) error {
 	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, fd, ioctlSet, uintptr(unsafe.Pointer(t))); e != 0 {
 		return e
