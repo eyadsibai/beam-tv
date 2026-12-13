@@ -62,7 +62,7 @@ func Networks() ([]Network, error) {
 // At is what to search for the one device at addr, an address somebody gave: addr alone, from
 // each of this computer's networks it's on (its multicast included, for a device that answers
 // only that), or else from the address the way there starts at, as it's behind a router. None
-// when Off, or when addr isn't a private address or is this computer's own.
+// when Off, or when addr isn't a private address, is this computer's own, or stands for a whole network it's on.
 func At(addr netip.Addr) ([]Network, error) {
 	nets, err := Networks()
 	if err != nil || Off() {
@@ -82,6 +82,9 @@ func at(addr netip.Addr, nets []Network, sourceFor func(netip.Addr) netip.Addr) 
 			return nil
 		}
 		if n.Link.Contains(addr) {
+			if addr == n.Link.Masked().Addr() || !n.Link.Contains(addr.Next()) { // the network's first and last
+				return nil
+			}
 			on = append(on, Network{Own: n.Own, Link: one, Search: one})
 		}
 	}
@@ -131,6 +134,31 @@ func networksOf(name string, flags net.Flags, addrs []net.Addr) []Network {
 		nets = append(nets, n)
 	}
 	return nets
+}
+
+// outside is how many addresses of nets a search doesn't ask one by one, as their network is too
+// large: only those around this computer's own are (Search). Each network counts once, though two
+// of this computer's interfaces are on it.
+func outside(nets []Network) int {
+	asked := map[netip.Prefix]map[netip.Addr]bool{} // by network: this computer's own too
+	for _, n := range nets {
+		if n.check() != nil || n.Search == n.Link {
+			continue
+		}
+		link := n.Link.Masked()
+		if asked[link] == nil {
+			asked[link] = map[netip.Addr]bool{}
+		}
+		asked[link][n.Own] = true
+		for _, a := range n.hosts() {
+			asked[link][a] = true
+		}
+	}
+	count := 0
+	for link, a := range asked {
+		count += 1<<(32-link.Bits()) - 2 - len(a) // but its first and last
+	}
+	return count
 }
 
 // private says whether all of p is in one of lans.

@@ -1125,7 +1125,8 @@ setup_tv() { # setup_tv <device json>
 }
 
 cmd_setup() {
-  local want="${1:-}" json tvs n choice i
+  local want json tvs n choice i
+  read -r want <<<"${1:-}" || true   # without the spaces around it
   if [[ $want == -h || $want == --help ]]; then
     cat <<'EOF2'
 beam setup [ip]   find the TVs and speakers on this network, pair them, name them, save them

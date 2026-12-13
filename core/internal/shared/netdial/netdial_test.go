@@ -596,6 +596,8 @@ func TestEveryDialIsHere(t *testing.T) {
 	except := map[string]string{
 		"internal/cli/screen.go":     `net.Dial("unix"`,     // a socket file
 		"internal/shared/wol/wol.go": `net.ResolveUDPAddr(`, // broadcast addresses only
+		// Which of this computer's addresses a route starts at: sends nothing, to an address in numbers
+		"internal/shared/discover/networks.go": `net.Dial("udp4", netip.AddrPortFrom(`,
 	}
 	root := filepath.Join("..", "..", "..")
 	files := 0

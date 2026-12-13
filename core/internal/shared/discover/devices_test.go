@@ -139,6 +139,10 @@ func TestASweepFromOnePort(t *testing.T) {
 	if ports := asked(); ports[s.port] || len(ports) == 0 || taken != 1 {
 		t.Errorf("asked from %v, with %d taken (%d)", ports, s.port, taken)
 	}
+	s.port = 0 // none of its own: nobody has taken it
+	if got := run(s); got != 3 || taken != 1 {
+		t.Errorf("with no port of its own: %d answers, taken: %d", got, taken)
+	}
 	c.Close()
 	<-done
 }
@@ -263,6 +267,7 @@ func TestAskWithOddHeaders(t *testing.T) {
 		{"HTTP/1.1 200 OK\r\nTransfer-Encoding: what\r\n\r\nhere", "here"},
 		{"HTTP/1.1 404 Not Found\r\n\r\nhere", ""},
 		{"HTTP/1.1 200 OK\r\nA: " + long + "\r\n\r\nhere", ""},
+		{"HTTP/1.1 200 OK\r\n" + strings.Repeat("A: b\r\n", maxHead/6) + "\r\nhere", ""},
 		{"here\r\n\r\nhere", ""}, {"", ""},
 	} {
 		answers <- c.answer
@@ -538,9 +543,13 @@ func TestFind(t *testing.T) {
 	}
 	mdnsSweep = quick(device(t, "127.77.0.3", 0, func(int, []byte) []string { return []string{cast} }))
 	mdnsSweep.packets = nil
-	got, _, err := Find(context.Background(), []Network{n})
+	n.Link = netip.MustParsePrefix("127.77.0.0/20") // too large: only what's around its own is asked
+	got, short, err := Find(context.Background(), []Network{n})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if short.Outside != 4094-6 || short.Unasked != 0 {
+		t.Errorf("%+v", short)
 	}
 	var kinds []string
 	for _, d := range got {
