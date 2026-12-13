@@ -213,10 +213,10 @@ func TestPipePadAfterNonsense(t *testing.T) {
 	p := pipeTo(t, d)
 	for _, bad := range []string{"move nan 0", "move inf 0"} {
 		n := len(pressed(sim))
-		p.send(bad, "move 200 0", "click")
+		p.send(bad, "move -200 0", "click")
 		eventually(t, "arrows after "+bad, func() bool {
 			k := pressed(sim)[n:]
-			return len(k) > 1 && k[0] == codes(t, "DPAD_RIGHT")[0] && k[len(k)-1] == codes(t, "DPAD_CENTER")[0]
+			return len(k) > 1 && k[0] == codes(t, "DPAD_LEFT")[0] && k[len(k)-1] == codes(t, "DPAD_CENTER")[0]
 		})
 	}
 }

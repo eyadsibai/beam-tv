@@ -214,6 +214,9 @@ func TestParsingWhatAdbPrints(t *testing.T) {
 	if p := parseMDNS(mdns, "127.0.0.9"); p != 37123 {
 		t.Errorf("mdns: %d", p)
 	}
+	if p := parseMDNS("a\t_adb-tls-connect._tcp\t127.0.0.9:99999\nb\t_adb-tls-connect._tcp\t127.0.0.9:41000\n", "127.0.0.9"); p != 41000 {
+		t.Errorf("after a bad port: %d", p)
+	}
 	if p := parseMDNS("a\t_adb-tls-connect._tcp\t127.0.0.9:99999\n", "127.0.0.9"); p != 0 {
 		t.Errorf("a port that isn't one: %d", p)
 	}
@@ -225,7 +228,7 @@ func TestParsingWhatAdbPrints(t *testing.T) {
 		t.Errorf("packages: %v", got)
 	}
 	for pkg, want := range map[string]string{"com.hbo.hbonow": "Hbonow", "com.disney.tv": "Disney", "a.tv": "Tv", "com.x.my_great-app": "My great app",
-		"com.known.one": "Known One", "com.x._": " "} {
+		"com.known.one": "Known One", "com.x._": " ", "com.x.": ""} {
 		if got := labelFor(pkg, map[string]string{"com.known.one": "Known One"}); got != want {
 			t.Errorf("%s: %q", pkg, got)
 		}
@@ -535,6 +538,7 @@ func TestAppsOverAdb(t *testing.T) {
 		t.Error(err)
 	}
 	a.called("devices", sh(listApps), sh("monkey -p com.x.tool -c "+leanback+" 1"))
+	says(t, adbDriver(nil).OpenApp(bg, []string{"zzz"}), device.ErrCantDo, "no app called 'zzz' is installed on the TV (see: androidtv apps)")
 	if err := none.OpenApp(bg, []string{"tool"}); err == nil || !strings.HasPrefix(err.Error(), "no app called 'tool' that androidtv knows") {
 		t.Errorf("without adb: %v", err)
 	}
@@ -576,6 +580,12 @@ func TestAnAppTheRemoteCantOpen(t *testing.T) {
 		if err := d.ToolCommand(bg, "moonlight", args, &got); err != nil || got.String() != out {
 			t.Errorf("moonlight %v: %q %v", args, got.String(), err)
 		}
+	}
+	// one that adb says is installed opens there too, with no host to go to
+	a.set(map[string][]adbSays{"devices": {{Out: serial + "\tdevice\n"}}, "-s " + serial + " shell pm path com.limelight": {{Out: "package:x"}}})
+	var got bytes.Buffer
+	if err := d.ToolCommand(bg, "moonlight", nil, &got); err != nil || got.String() != "opened Moonlight\n" || len(a.calls()) != 2 {
+		t.Errorf("moonlight, installed: %q %v %v", got.String(), err, a.calls())
 	}
 	set(t, sim, map[string]any{"refuse_link": 1})
 	if err := d.ToolCommand(bg, "moonlight", nil, io.Discard); err == nil || !strings.HasPrefix(err.Error(), "the TV couldn't open Moonlight") {
@@ -637,6 +647,9 @@ func TestTyping(t *testing.T) {
 		t.Errorf("--adb: %v", err)
 	}
 	says(t, d.TypeText(bg, "é", false, true), device.ErrCantDo, asciiOnly)
+	if err := adbDriver(nil).TypeText(bg, "hi", false, false); err == nil {
+		t.Error("typed on a TV that isn't there")
+	}
 	// text adb can't type goes to the keyboard, even with no field told of
 	a.set(ready)
 	if err := d.TypeText(bg, "é", false, false); err != nil || !reflect.DeepEqual(typed(), []string{"hi", "é"}) {
@@ -722,6 +735,11 @@ func TestAdbCommand(t *testing.T) {
 	}
 	if got := configText(t); got != "BEAM_TV=den\nBEAM_TV_den='androidtv 127.0.0.9 mac=x adb=1'\n" {
 		t.Errorf("saved %s", got)
+	}
+	scratchConfig(t, before)
+	a.set(ok("41000"))
+	if out, err := run("", off, "connect", "41000"); err != nil || out != allow+done("41000") {
+		t.Errorf("connect 41000: %q %v", out, err)
 	}
 	// a person at the terminal is asked for the connection's port
 	terminal = true
@@ -840,7 +858,9 @@ func TestAdbFailingPartway(t *testing.T) {
 		"a media key":                {map[string][]adbSays{"*": {{Out: "No shell command implementation."}}}, func() error { return tv.mediaKey(bg, "rewind") }},
 		"the status":                 {two, func() error { return pages().ToolCommand(bg, "adb", nil, io.Discard) }},
 		"setting up":                 {two, func() error { return pages().ToolCommand(bg, "adb", []string{"connect"}, io.Discard) }},
-		"peek's check":               {two, func() error { return pages().CheckPeek(bg) }},
+		"a picture": {map[string][]adbSays{"devices": connected["devices"], "-s " + tvSerial + " exec-out screencap -p": {{Out: string(pngMagic) + "x"}}},
+			func() error { return picture(pages()) }},
+		"peek's check": {two, func() error { return pages().CheckPeek(bg) }},
 		"the pairing": {map[string][]adbSays{"*": {{Out: "Successfully paired to x"}}}, func() error {
 			return second(second3(adbPair(bg, "127.0.0.9", 1, "123456")))
 		}},
@@ -868,6 +888,15 @@ func TestAdbFailingPartway(t *testing.T) {
 			t.Errorf("%s: no adb, and no error", name)
 		}
 	}
+}
+
+// picture takes a screenshot.
+func picture(d *Driver) error {
+	shot, err := d.Shot(bg)
+	if err == nil && !bytes.HasPrefix(shot.Data, pngMagic) {
+		return fmt.Errorf("not a picture: %q", shot.Data)
+	}
+	return err
 }
 
 func second3(_ bool, msg string, err error) (string, error) { return msg, err }
@@ -1002,6 +1031,12 @@ func TestStatusOverAdb(t *testing.T) {
 		st, _ := s.Status(bg)
 		if (st.Playing != nil) != c.asked || (len(a.calls()) > 0) != c.asked {
 			t.Errorf("%s: %+v, adb ran %v", name, st.Playing, a.calls())
+		}
+		// adb that can't reach it: the status comes without what plays
+		a.set(nil)
+		d.dbg = nil
+		if st, _ := s.Status(bg); st.Playing != nil || st.Power == "" {
+			t.Errorf("%s, no adb: %+v", name, st)
 		}
 		s.Close()
 	}

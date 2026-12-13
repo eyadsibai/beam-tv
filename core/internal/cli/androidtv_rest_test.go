@@ -403,3 +403,17 @@ func TestWhatOtherDriversCantDo(t *testing.T) {
 		}
 	}
 }
+
+// beam tv ytsearch with nothing to look for: the usage in the words of the TV's kind.
+func TestYtsearchUsage(t *testing.T) {
+	for kind, want := range map[string]string{"androidtv": voiceOf("androidtv").usage("ytsearch"), "lg": tvYtsearchUsage} {
+		var errOut bytes.Buffer
+		c := &command{beam: &beam{stdout: io.Discard, stderr: &errOut}, kind: kind, drv: fakeDriver{}}
+		if code := c.tvYtsearch(context.Background(), nil); code == 0 || !strings.Contains(errOut.String(), want) {
+			t.Errorf("%s: %d %q", kind, code, errOut.String())
+		}
+	}
+	if voiceOf("androidtv").usage("ytsearch") == tvYtsearchUsage {
+		t.Error("the same words for both")
+	}
+}

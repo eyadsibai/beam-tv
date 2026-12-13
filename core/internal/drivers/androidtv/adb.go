@@ -95,9 +95,7 @@ func adbBinary() string {
 type capped struct{ bytes.Buffer }
 
 func (c *capped) Write(p []byte) (int, error) {
-	if room := adbMaxOutput - c.Len(); room > 0 {
-		c.Buffer.Write(p[:min(room, len(p))])
-	}
+	c.Buffer.Write(p[:min(adbMaxOutput-c.Len(), len(p))])
 	return len(p), nil
 }
 
