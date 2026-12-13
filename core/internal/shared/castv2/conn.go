@@ -194,13 +194,16 @@ func (c *Conn) send(ctx context.Context, dest, ns string, payload Payload, open 
 		return c.closedErr()
 	default:
 	}
-	if open && c.opening(dest) {
+	if open {
+		// Built before it's noted: a dest too long for it is never taken as connected to
 		hello, err := frame(dest, NSConnection, connectMessage())
-		if err == nil {
-			err = c.put(ctx, hello)
-		}
 		if err != nil {
 			return err
+		}
+		if c.opening(dest) {
+			if err := c.put(ctx, hello); err != nil {
+				return err
+			}
 		}
 	}
 	return c.put(ctx, data)

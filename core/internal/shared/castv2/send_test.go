@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -76,6 +77,26 @@ func TestClosedRightAfterConnect(t *testing.T) {
 		if _, typ := next(t, theirs); typ != "GET_STATUS" {
 			t.Fatalf("then %s", typ)
 		}
+	}
+}
+
+// A CONNECT that can't be built (a dest so long that only the message itself fits a frame)
+// leaves the app not connected to: the next message doesn't go without one.
+func TestNoConnectNoMessage(t *testing.T) {
+	c, _ := piped(t)
+	dest := strings.Repeat("a", MaxFrame-200)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if _, err := frame(dest, NSMedia, Payload{}); err != nil {
+		t.Fatalf("the message itself doesn't fit: %v", err)
+	}
+	for range 2 {
+		if err := c.Send(ctx, dest, NSMedia, Payload{}); !errors.Is(err, errFrame) {
+			t.Errorf("%v", err)
+		}
+	}
+	if c.Err() != nil {
+		t.Errorf("closed: %v", c.Err())
 	}
 }
 
