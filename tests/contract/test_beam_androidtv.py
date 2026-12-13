@@ -200,9 +200,12 @@ class Status(AdbMixin, BeamTestCase):
         self.ok("status", out=STATUS)
 
     def test_with_adb_on_a_slow_tv(self):
-        # A title left out now and then would come and go in the bar. androidtv gave it 4 s
+        # What plays has 4 s, so an adb that hangs doesn't hold the bar up; the log says it's left out
         self.with_adb(dump=fixture("adb", "uptime.txt") + fixture("adb", "dumpsys-media_session-13.txt"), slow="5")
-        self.ok("status", out=STATUS + (PLAYING_13 if GO else b""))
+        self.ok("status", out=STATUS, env={"BEAM_LOG_DEBUG": "1"})
+        if GO:
+            self.assertIn("androidtv: status leaves out what plays: no answer over adb in time",
+                          (self.home.state / "beam.log").read_text())
 
     def test_with_adb_that_cant_reach_the_tv(self):
         # adb never fails status

@@ -300,11 +300,11 @@ func (d *Driver) Seek(ctx context.Context, to time.Duration, relative bool) (tim
 }
 
 // status's adb calls have less time: the bar and beam screen wait on status, and it never
-// fails over them. What plays gets longer (androidtv gave it 4 s): adb has the TV by then,
-// and a busy one left out makes the title in the bar come and go.
+// fails over them. The bar asks every 5 s while its remote is open, and an adb that hangs (the
+// TV asleep, network debugging switched off) is commoner than a TV this slow to say what plays.
 var (
 	statusAdbWait     = 3 * time.Second
-	statusPlayingWait = 8 * time.Second
+	statusPlayingWait = 4 * time.Second
 )
 
 // statusPlaying is what plays, for status: nil when nothing does, or adb can't say, which
