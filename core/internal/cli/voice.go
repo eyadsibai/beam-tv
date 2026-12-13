@@ -68,10 +68,12 @@ type voice struct {
 	// verbs are the tool's own commands, when it answered any other with "unknown command
 	// '<verb>'; see: <tool> --help" (cectv); nil when it took whatever beam passed it.
 	verbs []string
-	// cant are the commands the tool refused by name, each said as cantSays (with %s the
-	// command), exit 1: cectv's "app isn't available over HDMI-CEC (...)".
-	cant     []string
-	cantSays string
+	// cant are the commands the tool refused by name, and what beam says the TV can't do
+	// for each ("beam: the desk (cec) can't open apps", exit 2), whatever their arguments.
+	cant map[string]string
+	// help is beam tv --help (and beam tv alone): the tool's own help, while its commands
+	// are beam tv's.
+	help string
 }
 
 // usages are what each command takes, as its usage line says after "usage: <tool> ".
@@ -111,11 +113,38 @@ var voices = map[string]voice{
 		usages: map[string]string{"key": "key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|... (several allowed)"},
 		verbs: []string{"", "-h", "--help", "help", "find", "status", "on", "off", "input", "hdmi", "vol", "volume",
 			"mute", "unmute", "key", "remote", "pipe", "host", "play", "pause", "stop", "ff", "rew", "next", "prev"},
-		cant: []string{"apps", "app", "launch", "open", "youtube", "yt", "ytsearch", "type", "cast", "notify",
-			"screen", "shot", "peek", "gridtype"},
-		cantSays: "%s isn't available over HDMI-CEC (no apps, casting or typing)",
+		// What it couldn't do, said as beam says what a TV can't: exit 2 (design #102, Q3)
+		cant: map[string]string{"apps": "list its apps", "app": "open apps", "launch": "open apps",
+			"open": "open a link", "youtube": "play a YouTube video", "yt": "play a YouTube video",
+			"ytsearch": "show a YouTube search on its screen", "type": "type", "cast": "cast",
+			"notify": "show a message", "screen": "turn its screen off or on", "shot": "take a screenshot",
+			"peek": "take a screenshot", "gridtype": "type on an app's letter grid", "pair": "pair",
+			"close": "close apps"},
+		help: cectvHelp,
 	},
 }
+
+// cectvHelp is cectv --help, as beam tv --help says it for an HDMI-CEC TV.
+const cectvHelp = `cectv — control the TV this computer is plugged into, over HDMI-CEC. No network needed.
+
+  cectv find [--json]          list the CEC adapters on this computer
+  cectv status                 the TV's power, and the volume when an audio system reports it
+  cectv on | off               turn the TV on / put it in standby
+  cectv input                  switch the TV to this computer (make it the active source)
+  cectv vol [N|up|down]        show or set the volume (through the audio system, else the TV)
+  cectv mute | unmute
+  cectv play|pause|stop|ff|rew|next|prev
+  cectv key <KEY>...           press remote keys (UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO ...)
+  cectv remote                 interactive remote in this terminal
+  cectv pipe                   one connection driven from stdin, for the bar widget:
+                               key NAME · enter · wake
+  cectv host                   print the adapter ("auto": the first one found)
+
+Linux only: it drives libcec's cec-client. HDMI-CEC has no apps, casting or typing, so
+apps, app, open, youtube, ytsearch, type, cast, notify, screen, shot, peek and gridtype aren't
+available. A TV takes the keys it chooses to: power, volume and input work on most, the
+arrows and OK on many. Works on the current TV in ~/.config/beam/config (BEAM_TV=<name>
+picks another); CECTV_ADAPTER overrides its adapter (a port from ` + "`" + `cectv find` + "`" + `, or auto).`
 
 // voiceOf is kind's voice. No kind is an LG TV: with none set up, beam looks for an LG
 // one, as the bash beam does.
@@ -162,16 +191,17 @@ func (v voice) say(w io.Writer, msg any) {
 	fmt.Fprintf(w, "%s: %v\n", v.tool, msg)
 }
 
-// refuses says what the tool said, by the command's name alone, for a command it didn't
-// do: one it couldn't (cant), or one it didn't know (verbs). ok is false for one it took.
-func (v voice) refuses(verb string) (msg string, ok bool) {
-	if slices.Contains(v.cant, verb) {
-		return fmt.Sprintf(v.cantSays, verb), true
+// refuses says what the TV can't do (what, for cantDo), or what its tool said (msg, exit 1),
+// for a command the tool didn't do, by the command's name alone: one it couldn't (cant),
+// or one it didn't know (verbs). ok is false for one it took.
+func (v voice) refuses(verb string) (what, msg string, ok bool) {
+	if what, ok := v.cant[verb]; ok {
+		return what, "", true
 	}
 	if v.verbs != nil && !slices.Contains(v.verbs, verb) {
-		return "unknown command " + py.Repr(verb) + "; see: " + v.tool + " --help", true
+		return "", "unknown command " + py.Repr(verb) + "; see: " + v.tool + " --help", true
 	}
-	return "", false
+	return "", "", false
 }
 
 // volumeLine is the volume as the status says it: "volume:  20 (muted)".

@@ -45,11 +45,11 @@ GO = harness.IMPL == "go"
 # starts handing commands back fails the tests instead of quietly skipping them: part 3 of
 # #102 sets it to True, and from then on every cectv run under BEAM_IMPL=go is a failure.
 CEC_DRIVER = True
-# Part 3 has the core commands in Go; remote, pipe and `beam tv find|host|--help` come in part
-# 4, which sets this to False. Until then, under BEAM_IMPL=go, the tests of those (marked
-# `later`) check that beam-core still hands them back to cectv, and HandedBack that they go
-# back unchanged.
-CEC_LATER = True
+# Part 3 had the core commands in Go; remote, pipe and `beam tv find|host|--help` came in
+# part 4, which set this to False. While it was True, under BEAM_IMPL=go, the tests of those
+# (marked `later`) checked that beam-core still handed them back to cectv, and HandedBack
+# that they went back unchanged; now every command is the Go driver's, and HandedBack skips.
+CEC_LATER = False
 # What the bash beam needs on its PATH, besides python3, the cectv shim and cec-client
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "mktemp", "cat", "rm", "readlink", "dirname", "tr", "grep",
          "ls", "sleep", "mkdir", "sort", "column", "awk")
@@ -75,7 +75,6 @@ class BeamHome(harness.Home):
         shutil.copy2(ROOT / ".local" / "bin" / "beam", self.beam_path)
         if GO:
             (install / "bin" / "beam-core").symlink_to(harness.core())
-            os.utime(self.beam_path, (0, 0))   # beam doesn't run a beam-core older than itself
         for tool in ("python3", *TOOLS):
             found = sys.executable if tool == "python3" else shutil.which(tool)
             if found and not (self.bin / tool).exists():
@@ -181,13 +180,14 @@ class BeamTestCase(unittest.TestCase):
 
     hands_back = False   # runs the Python cectv with BEAM_IMPL=go too: the hand-back tests
     later = False        # what part 4 brings into Go (CEC_LATER): handed back until then
+    speaker_linked = False   # handed back for good, for now: a TV with a linked speaker
 
     @classmethod
     def setUpClass(cls):
         if GO and not cls.hands_back and not CEC_DRIVER:
             raise unittest.SkipTest("beam-core has no cec driver yet: it hands HDMI-CEC TVs back to the bash beam "
                                     "(Go core phase 7, #102; the HandedBack tests check that)")
-        if GO and cls.hands_back and CEC_DRIVER and not CEC_LATER:
+        if GO and cls.hands_back and CEC_DRIVER and not CEC_LATER and not cls.speaker_linked:
             raise unittest.SkipTest("beam-core has a cec driver: nothing is handed back")
         if not shutil.which("jq"):
             harness_skip("beam needs jq")

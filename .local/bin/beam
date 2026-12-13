@@ -136,8 +136,8 @@ SHARE="${SELF%/*}/../share/beam"
 # does every LG TV command (status, on, off, vol, mute, unmute, pipe, remote, app, close,
 # input, key, notify, apps --all, open, type, gridtype, shot, peek, the media keys, pair,
 # devmode, youtube, youtube search and every beam tv <command>); status, on, off, vol,
-# mute, unmute, input, key, the media keys and beam tv <command> (cectv's commands but
-# find, host, remote and pipe) on an HDMI-CEC TV; LG's but devmode, youtube search, pair
+# mute, unmute, input, key, the media keys, pipe, remote, what it can't do and beam tv
+# [<command>] (cectv's commands) on an HDMI-CEC TV; LG's but devmode, youtube search, pair
 # <address> and beam tv <command> on a Samsung TV; status, on, vol, mute, unmute, play,
 # pause, stop and youtube (beam tv <them> too) on a Google Cast device; vol, mute and unmute
 # through a Sonos, for any TV; and beam sonos's own commands. It hands the rest back with
@@ -167,6 +167,7 @@ if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
   unset BEAM_CORE_DECLINED
 elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
   # go_tv_set_up <command>: whether the config sets up a TV whose beam tv <command> Go may do
+  # ("" is beam tv alone, the tool's help: Go's for HDMI-CEC, bash's way for the others)
   # (BEAM_TV_<name>="lg ...", or any of TV_KINDS' names for LG and HDMI-CEC; for Google Cast,
   # what chromecast_tv took), read without sourcing it: it goes to Go only then (Go hands back
   # any it doesn't take, or that isn't its TV's; below, an LG TV's goes to beam-core tv all the
@@ -179,7 +180,8 @@ elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
     while IFS= read -r line || [[ -n $line ]]; do
       # its kind, any case, as TV_KINDS takes it (only ever compared)
       [[ $line =~ $re ]] || continue
-      [[ ${BASH_REMATCH[2],,} == @(lg|lgtv|webos|cec|hdmi|hdmicec) ]] && return 0
+      [[ ${BASH_REMATCH[2],,} == @(cec|hdmi|hdmicec) ]] && return 0
+      [[ ${BASH_REMATCH[2],,} == @(lg|lgtv|webos) && -n $1 ]] && return 0
       [[ ${BASH_REMATCH[2],,} == @(chromecast|googlecast|nest) &&
          $1 == @(vol|volume|mute|unmute|play|pause|stop|youtube) ]] && return 0
     done <"$f"
@@ -196,8 +198,8 @@ elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
     case "${1:-}" in
       status|on|off|vol|volume|mute|unmute|pipe|remote|app|close|input|key|notify) return 0 ;;
       open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode|youtube|sonos) return 0 ;;
-      # beam tv <command>: on and off, for any TV; the rest when the config has a TV Go does it for
-      tv) [[ ${2:-} == @(on|off) ]] || { (($# > 1)) && go_tv_set_up "$2"; } ;;
+      # beam tv [<command>]: on and off, for any TV; the rest when the config has a TV Go does it for
+      tv) [[ ${2:-} == @(on|off) ]] || go_tv_set_up "${2:-}" ;;
       apps) shift; [[ " $* " == *" --all "* ]] ;;   # beam apps --all; plain beam apps stays here
       *) (($# > 1)) && ! is_command "$1" ;;
     esac

@@ -2802,6 +2802,42 @@ class BeamShellTests(unittest.TestCase):
         return subprocess.run([str(BIN_DIR / "beam"), *args], capture_output=True, text=True, timeout=60,
                               env={**self.env, **env}, check=False)
 
+    def test_beam_tv_goes_to_go_only_with_a_tv_set_up_that_go_may_do(self):
+        # a copy of beam beside stand-ins for beam-core and samsungtv, each saying how it was run
+        bindir = self.home / "bin"
+        bindir.mkdir()
+        shutil.copy(BIN_DIR / "beam", bindir / "beam")
+        (self.home / "share").symlink_to(BIN_DIR.parent / "share")
+        for name in ("beam-core", "samsungtv"):
+            (bindir / name).write_text(f"""#!/bin/sh
+[ "$1" = --api ] && exec sed -n 's/^BEAM_CORE_API=//p' "{bindir}/beam"
+echo "{name} $*"
+""")
+            (bindir / name).chmod(0o755)
+        conf = self.home / ".config" / "beam" / "config"
+        conf.parent.mkdir(parents=True)
+        env = {**self.env, "PATH": f"{bindir}{os.pathsep}{self.env['PATH']}"}
+        del env["BEAM_NO_CORE"], env["BEAM_CORE_BIN"]
+        den = 'BEAM_TV=den\nBEAM_TV_den="samsung 127.250.250.250"\n'   # bash's own way: samsungtv
+        vol, other, alone = ("tv", "vol"), ("-t", "den", "tv", "find"), ("tv",)
+        for config, go in ((den, ()),
+                           (den + '# BEAM_TV_desk="cec auto"\n', ()),
+                           (den + 'BEAM_TV_desk="dlna cec"\n', ()),
+                           (den + 'BEAM_TV_desk="cec auto"\n', (vol, other, alone)),
+                           (den + "  export BEAM_TV_desk='HDMI'", (vol, other, alone)),
+                           (den + "BEAM_TV_desk=hdmicec\n", (vol, other, alone)),
+                           (den + 'BEAM_TV_desk="lg 127.250.250.251"\n', (vol, other)),
+                           (den + 'BEAM_TV_desk="chromecast 127.250.250.251"\n', (vol,))):
+            conf.write_text(config)
+            for args in (vol, other, alone, ("tv", "on"), ("tv", "off")):   # on and off: beam's own, for any TV
+                with self.subTest(config=config, args=args):
+                    p = subprocess.run([str(bindir / "beam"), *args], capture_output=True, text=True, timeout=60,
+                                       env=env, check=False)
+                    in_go = args in go or args[-1] in ("on", "off")
+                    self.assertEqual(p.stdout, f"beam-core beam {' '.join(args)}\n" if in_go else
+                                     f"samsungtv {' '.join(args[args.index('tv') + 1:])}".rstrip(" ") +
+                                     ("\n" if len(args) > 1 else " \n"), p.stderr)
+
     def test_scene_skips_blank_and_comment_lines_and_keeps_a_hash_inside_a_word(self):
         scenes = self.home / ".config" / "beam" / "scenes"
         scenes.mkdir(parents=True)

@@ -269,6 +269,8 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		{[]string{"-t", "box", "youtube", "search", "x"}, nil},
 		{[]string{"youtube"}, map[string]string{"BEAM_TV": "living"}}, // the scene called youtube
 		{[]string{"tv", "youtube", "x"}, nil},
+		{[]string{"-t", "living"}, nil}, // options alone: no command words at all
+		{[]string{"--tv=living", "-s", "den"}, nil},
 		// beam tv <command> on a Samsung TV is samsungtv's (bash) but for on and off, even
 		// where Go has the command's beam form
 		{[]string{"-t", "sam", "tv", "vol", "7"}, nil},
@@ -334,7 +336,7 @@ func TestTVCommandRouting(t *testing.T) {
 		{[]string{"-t", "den", "tv"}, false, false},
 		{[]string{"tv", "off", "--in", "5"}, true, false}, // the sleep timer: bash's
 		{[]string{"-t", "den", "tv", "off", "--in", "5"}, true, false},
-		// HDMI-CEC: cectv's commands, in Go; find, host and --help still cectv's (part 4)
+		// HDMI-CEC: cectv's commands, in Go
 		{[]string{"-t", "box", "tv", "status"}, false, true},
 		{[]string{"-t", "box", "tv", "hdmi", "2"}, false, true},
 		{[]string{"-t", "box", "tv", "next"}, false, true},
@@ -344,10 +346,10 @@ func TestTVCommandRouting(t *testing.T) {
 		{[]string{"-t", "box", "tv", "apps"}, false, true},
 		{[]string{"-t", "box", "pair"}, false, true},
 		{[]string{"-t", "box", "shot"}, false, true},
-		{[]string{"-t", "box", "tv", "host"}, true, true},
-		{[]string{"-t", "box", "tv", "find"}, true, true},
-		{[]string{"-t", "box", "tv", "--help"}, true, true},
-		{[]string{"-t", "box", "tv"}, true, true}, // its help
+		{[]string{"-t", "box", "tv", "host"}, false, true},
+		{[]string{"-t", "box", "tv", "find"}, false, true},
+		{[]string{"-t", "box", "tv", "--help"}, false, true},
+		{[]string{"-t", "box", "tv"}, false, true}, // its help
 		{[]string{"-t", "box", "tv", "on"}, false, true},
 		// HDMI-CEC with a speaker: its side of vol, mute and status in bash, as on main
 		{[]string{"-t", "hall", "tv", "vol", "7"}, true, true},
@@ -379,8 +381,12 @@ func TestTVCommandRouting(t *testing.T) {
 		if handed := len(*got) != 0; handed != c.inBash {
 			t.Errorf("%q: exit %d, handed over %q, %q", c.args, code, *got, stderr.String())
 		}
-		// beam tv alone on an LG TV: lgtv's help (opTVHelp), exit 0
-		if !c.inBash && !c.cec && c.args[len(c.args)-1] == "tv" && (code != 0 || !strings.Contains(stdout.String(), "beam tv")) {
+		// beam tv alone: the tool's help (lgtv's for an LG TV, cectv's for HDMI-CEC), exit 0
+		help := "beam tv"
+		if c.cec {
+			help = "cectv find"
+		}
+		if !c.inBash && c.args[len(c.args)-1] == "tv" && (code != 0 || !strings.Contains(stdout.String(), help)) {
 			t.Errorf("%q: exit %d, %q: not the help", c.args, code, stdout.String())
 		}
 	}
