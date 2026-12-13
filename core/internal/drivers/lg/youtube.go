@@ -22,6 +22,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/youtube"
 )
 
 // Driving the YouTube app the way a phone's cast button does (ytlounge.py): DIAL (the TV's
@@ -783,76 +784,15 @@ func (l *youtubeLink) send(command string, args []kv) bool {
 
 // ---------- lgtv youtube, ytsearch ----------
 
-// The rules for a pasted YouTube link are tvcommon's (YT_KEY, YT_ID_RE, YT_LINK_RE); the
-// test in tests/test_links.py runs this copy and the others on the same links.
-// The key is matched in any case, as the host is; the id keeps its case.
-const ytKey = `(?:[?&][vV]=|[yY][oO][uU][tT][uU]\.[bB][eE]/|/[sS][hH][oO][rR][tT][sS]/|/[eE][mM][bB][eE][dD]/|/[lL][iI][vV][eE]/)`
+// The rules for a pasted YouTube link are shared/youtube's (link.go).
+var (
+	ytLinkRe  = youtube.LinkRe
+	ytNoVideo = youtube.NoVideoText
+)
 
-var ytIDRe = regexp.MustCompile(ytKey + `([A-Za-z0-9_-]{11})`)
-var ytBare = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
-var ytCutRe = regexp.MustCompile(ytKey + `([A-Za-z0-9_-]+)`)
-
-// youtubeVideoID is tvcommon.youtube_video_id: the video id in a link, or "".
-func youtubeVideoID(s string) string {
-	for _, m := range ytIDRe.FindAllStringSubmatchIndex(s, -1) {
-		id := s[m[2]:m[3]]
-		if m[3] < len(s) && isIDByte(s[m[3]]) { // longer than an id: not one (RE2 has no lookahead)
-			continue
-		}
-		if id != "videoseries" { // /embed/videoseries?list=... is a playlist
-			return id
-		}
-	}
-	return ""
-}
-
-func isIDByte(c byte) bool {
-	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-'
-}
-
-// parseYoutubeID is tvcommon.parse_youtube_id. The link isn't echoed: it may carry a token.
-func parseYoutubeID(s string) (string, error) {
-	if id := youtubeVideoID(s); id != "" {
-		return id, nil
-	}
-	if ytBare.MatchString(s) {
-		return s, nil
-	}
-	return "", errors.New(youtubeNoVideo(s))
-}
-
-var ytLinkRe = regexp.MustCompile(`(?i)^\s*https?://([a-z0-9-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)(:[0-9]+)?([/?#]|\s*$)`)
-var ytListRe = regexp.MustCompile(`[?&]list=`)
-var ytChannelRe = regexp.MustCompile(`(?i)youtube\.com/(@|channel/|c/|user/)`)
-
-var ytNoVideo = map[string]string{
-	"playlist": "that YouTube link is a playlist with no video picked: open a video in it and copy that link",
-	"channel":  "that YouTube link is a channel, not a video: open one of its videos and copy that link",
-	"cut":      "that YouTube link's video id is cut short or garbled: copy the whole link again",
-	"page":     "that YouTube link isn't a video: open the video and copy its link",
-	"other":    "can't find a YouTube video id in the link",
-}
-
-// youtubeNoVideoReason is tvcommon.youtube_no_video_reason.
-func youtubeNoVideoReason(s string) string {
-	switch {
-	case !ytLinkRe.MatchString(s):
-		return "other"
-	case ytListRe.MatchString(s):
-		return "playlist"
-	case ytChannelRe.MatchString(s):
-		return "channel"
-	}
-	for _, m := range ytCutRe.FindAllStringSubmatch(s, -1) {
-		if m[1] != "videoseries" { // a video link whose id is cut short or garbled
-			return "cut"
-		}
-	}
-	return "page"
-}
-
-// youtubeNoVideo is tvcommon.youtube_no_video: why a link gives no video, never quoting it.
-func youtubeNoVideo(s string) string { return ytNoVideo[youtubeNoVideoReason(s)] }
+func parseYoutubeID(s string) (string, error) { return youtube.ParseID(s) }
+func youtubeVideoID(s string) string          { return youtube.VideoID(s) }
+func youtubeNoVideoReason(s string) string    { return youtube.NoVideoReason(s) }
 
 var ytStartRe = regexp.MustCompile(`^(?:([0-9]+)h)?(?:([0-9]+)m)?(?:([0-9]+)s?)?$`)
 

@@ -1,0 +1,82 @@
+package youtube
+
+import (
+	"errors"
+	"regexp"
+)
+
+// A pasted YouTube link: its video id, or why it has none. Every driver that plays a
+// link reads it this way (LG's DIAL, Samsung's deep link).
+
+// The rules for a pasted YouTube link are tvcommon's (YT_KEY, YT_ID_RE, YT_LINK_RE); the
+// test in tests/test_links.py runs this copy and the others on the same links.
+// The key is matched in any case, as the host is; the id keeps its case.
+const idKey = `(?:[?&][vV]=|[yY][oO][uU][tT][uU]\.[bB][eE]/|/[sS][hH][oO][rR][tT][sS]/|/[eE][mM][bB][eE][dD]/|/[lL][iI][vV][eE]/)`
+
+var idRe = regexp.MustCompile(idKey + `([A-Za-z0-9_-]{11})`)
+var bareRe = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
+var cutRe = regexp.MustCompile(idKey + `([A-Za-z0-9_-]+)`)
+
+// VideoID is tvcommon.youtube_video_id: the video id in a link, or "".
+func VideoID(s string) string {
+	for _, m := range idRe.FindAllStringSubmatchIndex(s, -1) {
+		id := s[m[2]:m[3]]
+		if m[3] < len(s) && isIDByte(s[m[3]]) { // longer than an id: not one (RE2 has no lookahead)
+			continue
+		}
+		if id != "videoseries" { // /embed/videoseries?list=... is a playlist
+			return id
+		}
+	}
+	return ""
+}
+
+func isIDByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-'
+}
+
+// ParseID is tvcommon.parse_youtube_id. The link isn't echoed: it may carry a token.
+func ParseID(s string) (string, error) {
+	if id := VideoID(s); id != "" {
+		return id, nil
+	}
+	if bareRe.MatchString(s) {
+		return s, nil
+	}
+	return "", errors.New(NoVideo(s))
+}
+
+// LinkRe is tvcommon.YT_LINK_RE: a link to YouTube at all.
+var LinkRe = regexp.MustCompile(`(?i)^\s*https?://([a-z0-9-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)(:[0-9]+)?([/?#]|\s*$)`)
+var listRe = regexp.MustCompile(`[?&]list=`)
+var channelRe = regexp.MustCompile(`(?i)youtube\.com/(@|channel/|c/|user/)`)
+
+// NoVideoText is tvcommon.YT_NO_VIDEO: what a link with no video says, by NoVideoReason.
+var NoVideoText = map[string]string{
+	"playlist": "that YouTube link is a playlist with no video picked: open a video in it and copy that link",
+	"channel":  "that YouTube link is a channel, not a video: open one of its videos and copy that link",
+	"cut":      "that YouTube link's video id is cut short or garbled: copy the whole link again",
+	"page":     "that YouTube link isn't a video: open the video and copy its link",
+	"other":    "can't find a YouTube video id in the link",
+}
+
+// NoVideoReason is tvcommon.youtube_no_video_reason.
+func NoVideoReason(s string) string {
+	switch {
+	case !LinkRe.MatchString(s):
+		return "other"
+	case listRe.MatchString(s):
+		return "playlist"
+	case channelRe.MatchString(s):
+		return "channel"
+	}
+	for _, m := range cutRe.FindAllStringSubmatch(s, -1) {
+		if m[1] != "videoseries" { // a video link whose id is cut short or garbled
+			return "cut"
+		}
+	}
+	return "page"
+}
+
+// NoVideo is tvcommon.youtube_no_video: why a link gives no video, never quoting it.
+func NoVideo(s string) string { return NoVideoText[NoVideoReason(s)] }
