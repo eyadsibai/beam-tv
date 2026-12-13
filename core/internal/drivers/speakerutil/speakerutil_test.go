@@ -1,0 +1,92 @@
+package speakerutil
+
+import (
+	"context"
+	"errors"
+	"net"
+	"os"
+	"strings"
+	"syscall"
+	"testing"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
+)
+
+func TestCheckHost(t *testing.T) {
+	// as Python's ipaddress writes an address, and check_host's rule for a name
+	for in, want := range map[string]string{"192.0.2.1": "192.0.2.1", "FE80::1": "fe80::1", "fe80::1%eth0": "fe80::1%eth0",
+		"2001:db8:0:0:1:0:0:1": "2001:db8::1:0:0:1", "1:2:3:4:5:6:0:8": "1:2:3:4:5:6:0:8", "::ffff:192.0.2.1": "::ffff:192.0.2.1",
+		"den.local": "den.local", "01.2.3.4": "01.2.3.4", "a-b.": "a-b.", strings.Repeat("x", 253): strings.Repeat("x", 253)} {
+		if got, err := CheckHost(in); err != nil || got != want {
+			t.Errorf("CheckHost(%q) = %q, %v", in, got, err)
+		}
+	}
+	for _, in := range []string{"", "-x", ".x", "a..b", "a_b", "a/b", "a@b", "a?b", "a b", "é", "127.0.0.1:80", "[::1]", "x\n",
+		strings.Repeat("x", 254)} {
+		if got, err := CheckHost(in); !errors.Is(err, device.ErrCantDo) {
+			t.Errorf("CheckHost(%q) = %q, %v", in, got, err)
+		}
+	}
+	if _, err := CheckHost("a'b"); err.Error() != `not a host name or IP address: "a'b"` {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestPort(t *testing.T) {
+	port := func(s string) (int, error) {
+		return Port(device.SpeakerConfig{Fields: map[string]string{"port": s}}, 1255)
+	}
+	for in, want := range map[string]int{"": 1255, "1": 1, "65535": 65535, "0080": 80, "٣٤٥": 345} {
+		if got, err := port(in); err != nil || got != want {
+			t.Errorf("port %q = %d, %v", in, got, err)
+		}
+	}
+	for _, in := range []string{"0", "65536", "-1", "+80", "1_0", "x", "8 0", " 80", "²", "99999999999999999999999"} {
+		if got, err := port(in); err == nil || !strings.HasPrefix(err.Error(), "not a port: '") {
+			t.Errorf("port %q = %d, %v", in, got, err)
+		}
+	}
+}
+
+func TestPrintable(t *testing.T) {
+	for in, want := range map[string]string{"plain": "plain", " a\n\t b\u2028c\u0085d\u00a0e\u200b ": "a b c d e",
+		"\x1b]0;x\x07": "]0;x", "": "", "a \x1b b": "a  b", "日本 é": "日本 é"} {
+		if got := Printable(in); got != want {
+			t.Errorf("Printable(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestWhyAndTimedOut(t *testing.T) {
+	refused := &net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}
+	if why, ok := Why(refused); !ok || why != "Connection refused" || TimedOut(refused) {
+		t.Errorf("refused: %q %v %v", why, ok, TimedOut(refused))
+	}
+	if _, ok := Why(errors.New("device text")); ok {
+		t.Error("any error is the system's")
+	}
+	for _, err := range []error{context.DeadlineExceeded, os.ErrDeadlineExceeded,
+		&net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.ETIMEDOUT)}} {
+		if !TimedOut(err) {
+			t.Errorf("%v isn't a timeout", err)
+		}
+	}
+	// a name that doesn't resolve isn't one, even when the resolver timed out: Python's
+	// gaierror isn't a TimeoutError
+	if dns := (&net.DNSError{IsTimeout: true}); TimedOut(dns) {
+		t.Error("a failed lookup is a timeout")
+	}
+}
+
+func TestJSONObject(t *testing.T) {
+	for _, in := range []string{`{"a": 1}`, "\xef\xbb\xbf{\"a\": 1} \n"} {
+		if o := JSONObject([]byte(in)); !o.Has("a") {
+			t.Errorf("%q: %v", in, o)
+		}
+	}
+	for _, in := range []string{"", "[]", "null", "{", `{"a": 1} x`, "{\"a\": \"\xff\"}"} {
+		if o := JSONObject([]byte(in)); o != nil {
+			t.Errorf("%q: %v", in, o)
+		}
+	}
+}

@@ -68,10 +68,10 @@ func (s *Speaker) begin(ctx context.Context) (context.Context, context.CancelFun
 type scale struct{ lo, hi, step *big.Int }
 
 // sane says whether the numbers fit the arithmetic below, which is done in floats as
-// Python does it: no scale is anywhere near 2 to the 512th, where a float ends at the 1024th.
+// Python does it: a float ends at 2 to the 1024th, and the volume is multiplied by 100 first.
 func sane(numbers ...*big.Int) bool {
 	for _, n := range numbers {
-		if n.BitLen() > 512 {
+		if n.BitLen() > 1000 {
 			return false
 		}
 	}

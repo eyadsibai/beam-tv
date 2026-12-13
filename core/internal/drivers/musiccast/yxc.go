@@ -102,7 +102,7 @@ func broken(err error, seen *speakerutil.FirstLine, answered bool) (string, bool
 		return "", false
 	case line == "":
 		return "Remote end closed connection without response", true
-	case len([]rune(line)) > speakerutil.StatusLineLimit:
+	case strings.Contains(err.Error(), "headers exceeded") && !strings.HasSuffix(line, "\n"):
 		return fmt.Sprintf("got more than %d bytes when reading status line", speakerutil.StatusLineLimit), true
 	case strings.HasPrefix(line, "HTTP/") && !strings.Contains(err.Error(), "malformed HTTP"):
 		return "", false

@@ -58,7 +58,7 @@ func envelope(svc service, action string, args []arg) []byte {
 }
 
 // dial connects to the speaker (a var, so tests can hold it to loopback).
-var dial = (&net.Dialer{}).DialContext
+var dial speakerutil.Dial = (&net.Dialer{}).DialContext
 
 // transport sends one action on a connection of its own, to the speaker itself: never
 // through a proxy (a speaker is on the LAN; sonos.py's urllib took HTTP_PROXY, this
