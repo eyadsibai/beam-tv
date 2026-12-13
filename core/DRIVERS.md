@@ -123,7 +123,7 @@ func New(c device.SpeakerConfig) (device.Speaker, error) { ... } // BEAM_SPEAKER
 - A speaker needs no TV of a Go kind: `beam vol`, `mute` and `unmute` with a speaker go to it whatever the TV (`cli.run` resolves the speaker before the TV kind check), and `beam sonos` needs no TV at all. `beam status` asks the speaker while it asks the TV; a speaker that fails is a `?` in its line (`reachable: false` in the JSON) and a DEBUG line in the log, never an error. Everything else is the TV's, whatever speaker is linked.
 - `beam-core speaker <kind> <host> [k=v ...] <command>` (`cli/speakertool.go`) is the same drivers for the bash `beam` (`core_speaker` there), which has no other way to a speaker. Its command lines are those of the two Python tools it replaced, `sonos.py` and `speaker.py`. `beam sonos <anything else>` runs soco-cli (`cli/soco.go`).
 
-Each kind is added to `speakerVoices` and to the harness's `GO_SPEAKERS` (`tests/contract/speaker_harness.py`) in the PR that lands it.
+Each kind is added to `speakerVoices` (`cli/speaker.go`) in the PR that lands it, with its simulator in `tests/contract/speaker_harness.py`.
 
 ## 4. The contract tests
 

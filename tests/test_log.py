@@ -280,6 +280,27 @@ class ToleratedSpeakerFailures(Sandbox):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse(seen.exists(), seen.read_text() if seen.exists() else "")
 
+    def test_each_job_of_status_json_has_a_file_for_its_reason(self):
+        # ... whatever the kind of speaker: none is given the command's own file, nor another job's
+        given = self.home / "given"
+        note = f'echo "$1 $BEAM_ERRFILE" >>"{given}"; '
+        core = self.home / "bin" / "core"
+        want = re.search(r"(?m)^BEAM_CORE_API=(\d+)$", (BIN / "beam").read_text()).group(1)
+        core.write_text(f'#!/bin/sh\nif [ "$1" = --api ]; then echo {want}; exit; fi\n{note}exit 1\n')
+        core.chmod(0o755)
+        self.stub("tv-screen", f"import os\nopen({str(given)!r}, 'a').write('screen ' + os.environ['BEAM_ERRFILE'] + '\\n')\n"
+                               "print('{}')\n")
+        for speaker in ("sonos", "heos", "musiccast"):
+            with self.subTest(speaker=speaker):
+                given.unlink(missing_ok=True)
+                self.config(f'BEAM_TV_living="lg 127.0.0.1 speaker=den"\nBEAM_SPEAKER_den="{speaker} 127.0.0.1"\n')
+                r = self.beam("status", "--json", BEAM_CORE_BIN=str(core))
+                self.assertEqual(r.returncode, 0, r.stderr)
+                files = dict(line.split(" ", 1) for line in given.read_text().splitlines())
+                self.assertEqual(set(files), {"tv", "speaker", "screen"})
+                self.assertEqual(len(set(files.values())), 3, files)
+                self.assertEqual([f for f in files.values() if f.startswith(str(self.home / "state"))], [])   # the command's
+
     def test_a_speaker_that_doesnt_answer_writes_no_error_line(self):
         # The bar asks for status --json every few seconds; a speaker that's off is reported in
         # the JSON, not as an ERROR in beam.log each time

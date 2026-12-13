@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """A simulated Yamaha MusicCast speaker or receiver: the Yamaha Extended Control (YXC) API
-over HTTP, for testing Beam's side of it (.local/share/beam/speaker.py and the Go
-musiccast driver).
+over HTTP, for testing Beam's side of it (the Go musiccast driver).
 
   musiccast_sim.py [--host 127.0.0.1] [--port 0]
 
