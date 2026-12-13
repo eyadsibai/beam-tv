@@ -734,6 +734,48 @@ class PlayableTests(LibraryTestCase):
         self.assertEqual(len(library.describe(["px:100"], folder=True)), 1)  # a movie is just itself
 
 
+class CorpusTests(unittest.TestCase):
+    """What cast asks of a library, as a table (tests/library_corpus.json) that the Go port
+    (#103) is held to as well."""
+
+    maxDiff = None
+
+    @classmethod
+    def setUpClass(cls):
+        cls.corpus = json.loads((ROOT / "tests" / "library_corpus.json").read_text(encoding="utf-8"))
+
+    def test_playing_an_item(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"XDG_STATE_HOME": tmp}):
+            for case in self.corpus["items"]:
+                with self.subTest(server=case["server"], item=case["name"]):
+                    srv = library.SERVERS[case["server"]](
+                        {"name": "films", "kind": case["server"], "url": self.corpus["url"], "user": "u1"},
+                        token=self.corpus["token"])
+                    srv.lookup = lambda item_id, item=case["item"]: item
+                    self.assertEqual(library.label(srv.row(case["item"])), case["label"])
+                    if "error" in case:
+                        with self.assertRaises(library.LibraryError) as e:
+                            srv.playable("x")
+                        self.assertEqual((str(e.exception), e.exception.log_message), (case["error"], case["log"]))
+                        continue
+                    got = json.dumps(srv.playable("x")).replace(library.device_id(), "DEVICE")
+                    self.assertEqual(json.loads(got), case["playable"])
+
+    def test_where_a_token_may_go(self):
+        for case in self.corpus["same_origin"]:
+            with self.subTest(case=case):
+                self.assertIs(library.same_origin(case["from"], case["to"]), case["same"])
+        for case in self.corpus["without_secret_params"]:
+            with self.subTest(case=case):
+                self.assertEqual(library.without_secret_params(case["in"]), case["out"])
+
+    def test_the_same_server(self):
+        for case in self.corpus["same_server"]:
+            with self.subTest(case=case):
+                self.assertEqual(library.identity(case), case["identity"])
+                self.assertIs(library.same_server(case, case["recorded"]), case["same"])
+
+
 class CastLibraryTests(LibraryTestCase):
     """cast plays library items: the TV gets the server's URL with the token, and nothing the
     user sees (status, the saved queue, the log) holds it."""

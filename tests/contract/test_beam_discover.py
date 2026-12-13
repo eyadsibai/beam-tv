@@ -200,6 +200,7 @@ STOPPED = """if 1:
 
 class DiscoverTestCase(BeamTestCase):
     part = "discover"
+    core = True   # the search is beam-core's alone, for the bash beam too
 
     @classmethod
     def setUpClass(cls):

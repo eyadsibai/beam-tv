@@ -6,12 +6,12 @@
 //	(and beam tv on, beam tv off), beam pipe, beam remote, beam app, close, input, key,
 //	notify, apps --all [--json], open, type, gridtype, shot, peek, play, pause, stop, ff,
 //	rew, pair, devmode, youtube <url|id> and youtube search [--on-tv] on an LG TV; the same
-//	on a Samsung TV but devmode and youtube search; beam
+//	on a Samsung TV but devmode and youtube search; on an Android TV but devmode and youtube
+//	search, and its beam tv [<command>] too; beam
 //	status [--json], on, vol, mute, unmute, play, pause, stop and youtube <url|id> (beam tv
 //	<them> too) on a Google Cast device, with what it can't do said as the bash beam said it;
-//	beam status, on, off, vol, mute, unmute, key, input, app, open, youtube, the media keys
-//	and pair on an Android TV; and beam vol, mute and unmute through a speaker (Sonos, HEOS,
-//	MusicCast), for any TV or none, its line in status, and beam sonos (speaker.go, soco.go);
+//	and beam vol, mute and unmute through a speaker (Sonos, HEOS, MusicCast), for any TV or
+//	none, its line in status, and beam sonos (speaker.go, soco.go);
 //	beam adapters [--json], with no TV at all (adapters.go); and beam tvs, speakers, use, link
 //	and forget (settings.go), log and logs (logs.go)
 //
@@ -30,6 +30,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -225,7 +226,9 @@ const (
 	opTVUnknown
 	opToolStatus  // beam tv status: the TV's tool's own status (cectv: exit 1 when the TV isn't on)
 	opToolHelp    // beam tv, beam tv --help: the TV's tool's own help
-	opToolCommand // beam tv find|host: the TV's tool's own commands (device.ToolCommander)
+	opToolCommand // beam tv find|host|adb|...: the TV's tool's own commands (device.ToolCommander)
+	opTVPlaying   // beam tv playing and seek: what plays in the TV's own apps (device.Seeker)
+	opTVSeek
 )
 
 // goKinds are the kinds of TV the Go beam drives, and the commands it does for each (nil:
@@ -242,13 +245,13 @@ var goKinds = map[string]map[op]bool{
 		// beam tv <command>
 		opTVStatus: true, opTVApps: true, opTVScreen: true, opTVHost: true, opTVCast: true, opTVHelp: true,
 		opTVUnknown: true},
-	// Android TV (Go core phase 5, part 3): the remote's own commands. What needs network
-	// debugging (type, the pipe and remote, shot, peek, close, apps --all, and with adb set
-	// up status and app: device.Partial) is the Python androidtv's until part 4; and
-	// beam tv <command>, but on and off, stays the bash beam's (not in toolKinds)
-	"androidtv": {opStatus: true, opStatusJSON: true, opOn: true, opOff: true, opVol: true, opMute: true,
-		opUnmute: true, opKey: true, opInput: true, opApp: true, opOpen: true, opYoutube: true, opMedia: true,
-		opPair: true},
+	// Android TV (Go core phase 5): all but youtube search and devmode, as Samsung. What it
+	// can't do is said by name (voice.refuses)
+	"androidtv": {opStatus: true, opStatusJSON: true, opToolStatus: true, opOn: true, opOff: true, opVol: true,
+		opMute: true, opUnmute: true, opPipe: true, opRemote: true, opApp: true, opClose: true, opInput: true,
+		opKey: true, opAppsAll: true, opOpen: true, opType: true, opShot: true, opPeek: true, opMedia: true,
+		opPair: true, opYoutube: true, opToolHelp: true, opToolCommand: true, opTVApps: true, opTVYtsearch: true,
+		opTVForeground: true, opTVHost: true, opTVCast: true, opTVPlaying: true, opTVSeek: true},
 	// Google Cast (Go core phase 6, part 3): everything chromecast_tv took, the rest said
 	// as it said it, but its notYet
 	"chromecast": nil,
@@ -281,7 +284,7 @@ func toWrapper(o op) bool {
 
 // toolKinds are the kinds whose beam tv <command> Go does, as the TV's tool did it
 // (parseTool): for the others the bash beam still runs the tool.
-var toolKinds = map[string]bool{"lg": true, "samsung": true, "cec": true, "chromecast": true}
+var toolKinds = map[string]bool{"lg": true, "samsung": true, "androidtv": true, "cec": true, "chromecast": true}
 
 // reachesTool says whether the bash beam runs o as the TV's tool's own command of the
 // same name (beam app x is cectv app x), so a tool that refused that command by name
@@ -297,7 +300,8 @@ func reachesTool(o op) bool {
 
 // parseTool is the command Go does for beam tv <words> on a kind in toolKinds (the TV's
 // tool's command, run as that tool ran it, or the bash beam's function's for the kind),
-// or opNone: an LG TV's is parseTV's, lgtv's, and a Samsung's parseSamsung's, samsungtv's.
+// or opNone: an LG TV's is parseTV's, lgtv's, a Samsung's parseSamsung's, samsungtv's, and an
+// Android TV's parseAndroidTV's, androidtv's.
 func parseTool(kind string, words []string) (op, []string) {
 	if kind == "lg" {
 		return parseTV(words)
@@ -313,6 +317,9 @@ func parseTool(kind string, words []string) (op, []string) {
 	}
 	if kind == "samsung" {
 		return parseSamsung(words)
+	}
+	if kind == "androidtv" {
+		return parseAndroidTV(words)
 	}
 	if kind == "chromecast" { // chromecast_tv: beam's own words, but for these
 		switch words[0] {
@@ -565,9 +572,6 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if err != nil {
 		return b.declined()
 	}
-	if p, ok := drv.(device.Partial); ok && p.LeavesToBash(verb) { // not its own yet
-		return b.declined()
-	}
 	tvName := ""
 	if tv != nil {
 		tvName = tv.Value("name")
@@ -613,11 +617,28 @@ func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.
 	if !stoppable[c.kind] {
 		return c.do(ctx, o, rest, tv)
 	}
-	ctx, stop, caught := c.untilStopped(ctx)
-	defer stop()
-	code := c.do(ctx, o, rest, tv)
-	if sig := caught(); sig != 0 {
-		return 128 + sig
+	return c.stoppably(ctx, func(ctx context.Context) int { return c.do(ctx, o, rest, tv) })
+}
+
+// stoppably runs do until it ends, or a signal ends it and then beam. Whoever read beam's
+// stdout or stderr having gone counts as a SIGPIPE.
+//
+// A SIGPIPE itself says nothing: caught, it comes for a write to any pipe, a cec-client that
+// has ended included. So it's only kept from killing beam, and the failed write to stdout or
+// stderr (readerGone) is what counts.
+func (b *beam) stoppably(ctx context.Context, do func(context.Context) int) int {
+	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer catching.stop()
+	pipes := make(chan os.Signal, 1) // never read
+	signal.Notify(pipes, syscall.SIGPIPE)
+	defer signal.Stop(pipes)
+	stdout, stderr := b.stdout, b.stderr
+	b.stdout, b.stderr = readerGone{stdout, catching.gone}, readerGone{stderr, catching.gone}
+	defer func() { b.stdout, b.stderr = stdout, stderr }()
+	code := do(ctx)
+	catching.last()
+	if ctx.Err() != nil {
+		return b.stopped(ctx)
 	}
 	return code
 }
@@ -625,7 +646,7 @@ func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.
 // stoppable are the kinds whose sessions give up when ctx is done, and must be closed so:
 // HDMI-CEC's holds cec-client, which would keep the adapter if beam ended without
 // stopping it (it runs in a session of its own, where the terminal's Ctrl-C doesn't reach
-// it). Their commands run until a signal that ends beam (untilStopped).
+// it). Their commands run until a signal that ends beam (untilSignal).
 var stoppable = map[string]bool{"cec": true}
 
 // do runs the command o for this TV.
@@ -651,6 +672,9 @@ func (c *command) do(ctx context.Context, o op, rest []string, tv *config.Dict) 
 		t, ok := c.drv.(device.ToolCommander)
 		if !ok {
 			return c.declined()
+		}
+		if w, ok := c.drv.(device.Prompter); ok {
+			w.PromptTo(c.stderr)
 		}
 		if err := t.ToolCommand(ctx, rest[0], rest[1:], c.stdout); err != nil {
 			return c.say(err)
@@ -718,6 +742,10 @@ func (c *command) do(ctx context.Context, o op, rest []string, tv *config.Dict) 
 		return c.host(ctx)
 	case opTVCast:
 		return c.tvCast(rest)
+	case opTVPlaying:
+		return c.playing(ctx, rest)
+	case opTVSeek:
+		return c.seek(ctx, rest)
 	case opTVHelp:
 		return c.tvHelp()
 	case opTVUnknown:

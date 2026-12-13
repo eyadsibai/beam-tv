@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import unittest
@@ -751,6 +752,40 @@ class Pairing(BeamTestCase):
         self.sim.set(silent=["ws"])
         self.fails("pair", out=PROMPT, err=b"samsungtv: pairing failed: Connection timed out\n")
         self.assertEqual(sorted(p.name for p in self.home.keys_dir.iterdir()), ["living.samsung-token"])
+
+    def test_ctrl_c_stops_a_script_too(self):
+        before = self.home.token().read_text()
+        self.sim.set(silent=["ws"])
+        harness.ctrl_c_ends_a_loop(self, [self.home.beam_path, "pair"], lambda t: t.wait_for(PROMPT.strip()),
+                                   self.home.env, self.home.root)
+        self.assertEqual([(p.name, p.read_text()) for p in self.home.keys_dir.iterdir()],
+                         [("living.samsung-token", before)])   # and no file it paired into
+
+    def test_sigterm_and_sighup_leave_no_file(self):
+        before = self.home.token().read_text()
+        self.sim.set(silent=["ws"])
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(sig=sig):
+                p = subprocess.Popen([str(self.home.beam_path), "pair"], env=self.home.env, cwd=self.home.root,
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     start_new_session=True)
+                harness.reap_on_exit(p)
+                self.addCleanup(harness.stop_group, p)
+                self.assertEqual(p.stdout.readline(), PROMPT)
+                sam.wait_for(lambda: len(list(self.home.keys_dir.iterdir())) == 2, timeout=30, what="the file it pairs into")
+                p.send_signal(sig)
+                self.assertEqual((p.communicate(timeout=30), p.returncode), ((b"", b""), -sig))
+                self.assertEqual([(f.name, f.read_text()) for f in self.home.keys_dir.iterdir()],
+                                 [("living.samsung-token", before)])
+
+    def test_an_ignored_ctrl_c(self):
+        self.sim.set(silent=["ws"])
+        p = harness.ignoring(self, "INT", [self.home.beam_path, "pair"], self.home.env, self.home.root,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual(p.stdout.readline(), PROMPT)
+        harness.outlives(self, p, signal.SIGINT)
+        self.assertEqual((p.communicate(timeout=90), p.returncode),
+                         ((b"", b"samsungtv: pairing failed: Connection timed out\n"), 1))
 
     def test_a_tv_that_issues_no_token(self):
         self.sim.set(forget=True, issue_token=False)

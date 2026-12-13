@@ -18,11 +18,14 @@ harness's timeout): reap_on_exit() and Home hand it to a watchdog process that c
 once this process is gone, however it went.
 """
 import atexit
+import fcntl
 import json
 import os
 import pathlib
 import pty
+import random
 import select
+import shlex
 import shutil
 import signal
 import socket
@@ -36,6 +39,14 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SHARE = ROOT / ".local" / "share" / "beam"
+if signal.getsignal(signal.SIGINT) == signal.SIG_IGN:
+    # A run in a script's background ignores SIGINT, and what it starts would too: the tests
+    # that send beam one need it to count
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+if signal.getsignal(signal.SIGHUP) == signal.SIG_IGN:
+    # Under nohup: this run goes on ignoring it, and what it starts doesn't
+    signal.signal(signal.SIGHUP, lambda *_: None)
+
 IMPL = os.environ.get("BEAM_IMPL", "python")
 if IMPL not in ("python", "go"):
     raise SystemExit(f"BEAM_IMPL must be python or go, not {IMPL!r}")
@@ -61,6 +72,16 @@ def core():
                    timeout=600, env={**os.environ, "CGO_ENABLED": "0"})   # as the releases are (test_names.py)
     _core = str(out)
     return _core
+
+
+def core_for_the_speaker(test, home):
+    """beam-core beside home's beam, for this test alone, when the tests run the bash beam
+    (BEAM_IMPL=python) in a home that goes without it: what a linked speaker does is beam-core's,
+    whichever program does the TV's half."""
+    path = home.beam_path.with_name("beam-core")
+    if not path.exists():
+        path.symlink_to(core())
+        test.addCleanup(path.unlink)
 
 
 def core_shim(path, log, core_path=None, found=None):
@@ -120,11 +141,11 @@ started = _started_ns["started"]
 # so does what `beam web` starts; they all keep HOME).
 #
 # Lines: "g PGID START" registers a group, "f PGID" forgets it (stop_group, and e2e once it
-# has reaped a run), "h PATH" adds a scratch home. A group is killed only while its leader
+# has reaped a run), "h PATH" adds a scratch home, "d PATH" a folder to remove once those are ended. A group is killed only while its leader
 # still runs with the START it was registered with: a group whose leader is gone, or can't
 # be told apart from a new process that got its number, is left alone.
 WATCHDOG = r"""
-import os, signal, subprocess, sys
+import os, shutil, signal, subprocess, sys
 """ + STARTED + r"""
 
 def has_home(pid, homes):
@@ -159,7 +180,7 @@ def kill_with_home(pid, homes):
         except OSError:
             pass
 
-groups, homes = {}, set()
+groups, homes, folders = {}, set(), []
 for line in sys.stdin.buffer:
     kind, _, arg = line.rstrip(b"\n").partition(b" ")
     if kind == b"g":
@@ -169,6 +190,8 @@ for line in sys.stdin.buffer:
         groups.pop(int(arg), None)
     elif kind == b"h":
         homes.add(b"HOME=" + arg)
+    elif kind == b"d":
+        folders.append(arg)
 for pgid, start in groups.items():
     if not start or started(pgid) != start:
         continue
@@ -181,6 +204,8 @@ if homes and os.path.isdir("/proc"):
     for pid in os.listdir("/proc"):
         if pid.isdigit() and int(pid) != me:
             kill_with_home(int(pid), homes)
+for folder in folders:
+    shutil.rmtree(folder, ignore_errors=True)
 """
 _watchdog = None
 _watchdog_lock = threading.Lock()
@@ -256,6 +281,11 @@ def reap_home_on_exit(root):
     _tell_watchdog(f"h {root}")
 
 
+def remove_on_exit(folder):
+    """Remove this folder, which this run made, when the run ends, even killed, if it's still there."""
+    _tell_watchdog(f"d {folder}")
+
+
 class Home:
     """A scratch HOME with its own config and state folders, and the command lines to run
     each tool in it. The real ~/.config/beam is never read. Whatever still runs with this
@@ -265,6 +295,7 @@ class Home:
         self.tmp = tempfile.TemporaryDirectory(prefix="beam-contract-")
         self.root = pathlib.Path(self.tmp.name)
         reap_home_on_exit(self.root)
+        remove_on_exit(self.root)
         self.config = self.root / "config" / "beam" / "config"
         self.config.parent.mkdir(parents=True)
         self.bin = self.root / "bin"
@@ -308,6 +339,58 @@ def terminal_settings(fd):
     attrs = termios.tcgetattr(fd)
     attrs[3] &= ~termios.PENDIN
     return attrs
+
+
+# Runs its arguments in a terminal of their own (fd 0's, which becomes their controlling one),
+# where a Ctrl-C reaches them all, and says how they ended. It stays until that's been read:
+# on macOS the terminal goes when its session's leader does, with what's still unread.
+IN_A_TERMINAL = """import fcntl, os, signal, subprocess, sys, termios
+pid = os.fork()
+if pid:
+    sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+os.setsid()
+fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+p = subprocess.Popen(sys.argv[1:], preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+print("ended", p.wait(), flush=True)
+termios.tcdrain(1)
+"""
+
+
+def in_a_terminal(case, text, env, cwd):
+    """bash running text in a terminal of its own (its out ends with "ended <code>")."""
+    return Terminal(case, [sys.executable, "-c", IN_A_TERMINAL, shutil.which("bash"), "-c", text], env, cwd)
+
+
+def ctrl_c_ends_a_loop(case, argv, ready, env, cwd):
+    """A Ctrl-C in the terminal where a script runs argv in a loop, once ready(terminal) has
+    returned: argv ends by the signal, not only with exit 130, so the script ends too."""
+    term = in_a_terminal(case, f'for i in 1 2 3; do {shlex.join(map(str, argv))}; echo "went on: $?"; done', env, cwd)
+    ready(term)
+    term.write(b"\x03")
+    term.until(lambda: b"ended" in term.out or b"went on" in term.out, "the script to end")
+    case.assertNotIn(b"went on", term.out)
+    case.assertEqual(term.wait(), 0)
+    case.assertIn(b"ended -2\r\n", term.out)
+    return term
+
+
+def ignoring(case, sigs, argv, env, cwd, **popen):
+    """argv, with sigs ("INT HUP") ignored since its start: as nohup ignores SIGHUP, and a script
+    SIGINT for what it runs in the background."""
+    p = subprocess.Popen([shutil.which("bash"), "-c", f"trap '' {sigs}; exec \"$@\"", "bash", *map(str, argv)],
+                         env=env, cwd=cwd, start_new_session=True, **popen)
+    reap_on_exit(p)
+    case.addCleanup(stop_group, p)
+    return p
+
+
+def outlives(case, p, *sigs):
+    """p goes on after each of sigs, sent to its process group."""
+    for sig in sigs:
+        os.killpg(p.pid, sig)
+    time.sleep(0.7)
+    case.assertIsNone(p.poll(), "it ended by a signal ignored since its start")
 
 
 class Terminal:
@@ -403,16 +486,58 @@ class Terminal:
         os.close(self.slave)
 
 
+# Where a system finds a port for an outgoing connection: 32768 and up on Linux, 49152 on macOS.
+# One of those can be another program's again before the tool under test has it.
+PORTS = range(20000, 32768)
+_ports = {}   # each port this run has -> its lock file, open
+
+
 def free_port():
-    """A port free for both TCP and UDP on 127.0.0.1 (dlna uses one number for both)."""
-    for _ in range(50):
-        with socket.socket() as t:
-            t.bind(("127.0.0.1", 0))
-            port = t.getsockname()[1]
-            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
-                try:
-                    u.bind(("", port))
-                except OSError:
-                    continue
-            return port
+    """A port for a tool under test to listen on, TCP and UDP (dlna uses one number for both):
+    free, and no other test's, in this run or another at the same time, until release_port or
+    the end of this run."""
+    for port in random.Random().sample(PORTS, 200):
+        if not _hold_port(port):
+            continue
+        with socket.socket() as t, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
+            try:
+                t.bind(("", port))
+                u.bind(("", port))
+                return port
+            except OSError:   # some other program's
+                release_port(port)
     raise RuntimeError("no free port")
+
+
+def _port_lock(port):
+    return os.path.join(tempfile.gettempdir(), f"beam-test-ports-{os.getuid()}", str(port))
+
+
+def _hold_port(port):
+    path = _port_lock(port)
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # The one who had it may have removed the file since it was opened here: a lock on that is none
+        if os.path.samestat(os.fstat(fd), os.stat(path)):
+            _ports[port] = fd
+            return True
+    except (BlockingIOError, FileNotFoundError):
+        pass
+    os.close(fd)
+    return False
+
+
+def release_port(port):
+    """The port is anyone's again: what listened on it has ended."""
+    fd = _ports.pop(port, None)
+    if fd is not None:
+        os.unlink(_port_lock(port))   # while it's held: another run's lock is then on a new file
+        os.close(fd)
+
+
+@atexit.register
+def _release_ports():
+    for port in list(_ports):
+        release_port(port)

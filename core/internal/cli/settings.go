@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"syscall"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
@@ -166,9 +165,9 @@ func (b *beam) settingsCommand(cmd string, args []string) error {
 // failed says why a change or a list couldn't be made. What's wrong with the word given or
 // the config is exit 2, as tvcommon's LookupError and ValueError; anything else is 1.
 func (b *beam) failed(err error) int {
-	var sig stopped
-	if errors.As(err, &sig) {
-		return b.stoppedBy(syscall.Signal(sig))
+	var code stopped
+	if errors.As(err, &code) {
+		return int(code)
 	}
 	fmt.Fprintf(b.stderr, "beam: %s\n", strings.Trim(config.Describe(err), "'"))
 	var lookup config.LookupError

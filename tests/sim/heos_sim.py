@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A simulated HEOS speaker (Denon/Marantz): the HEOS CLI over TCP, for testing Beam's side
-of it (.local/share/beam/speaker.py and the Go heos driver).
+of it (the Go heos driver).
 
   heos_sim.py [--host 127.0.0.1] [--port 0] [--sim-port 0]
 
@@ -54,7 +54,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 MODES = ("ok", "chatty", "terse", "silent", "garbled", "not-an-object", "huge", "hangup", "nan")
 PLAY = ("play", "pause", "stop")
 NEW_VOLUME = 20     # a player /_sim/set adds starts here
-HUGE = 300 * 1024   # past speaker.py's 256 KiB line cap
+HUGE = 300 * 1024   # past the driver's 256 KiB line cap
 
 
 def default_players(host):

@@ -1,9 +1,9 @@
-"""A network of its own for `beam discover`, with devices on it that can lose the first request
-or answer late (test_beam_discover.py). Linux only.
+"""A network of its own for `beam discover` and `beam setup`, with devices on it that can lose the
+first request or answer late (test_beam_discover.py, test_beam_setup.py). Linux only.
 
 Lab() starts this file in new user, network and mount namespaces (unshare, no root) that hold
 only loopback and dummy interfaces on TEST-NET-1 (192.0.2.0/24, on no real network), with the
-host's name-service sockets hidden, and refuses to go on unless sealed_network.py finds it
+host's name-service sockets and its firewall's rules (/etc/ufw) hidden, and refuses to go on unless sealed_network.py finds it
 sealed. That is why BEAM_NO_DISCOVERY can be off in there, and only there.
 
   lab.run(argv, env, devices)   puts the devices on the network, runs argv there, takes them
@@ -27,6 +27,8 @@ A device is a dict; only "ip" is needed:
   late        seconds it takes to answer a request
   copies      how often it sends each answer (1); "fill": more than fill a socket's buffer, however
               big this system's are, so what comes while nobody reads is lost, as on a busy network
+  run         {"argv", "env", "ready"}: a simulator to run beside it, for as long as the command
+              runs; it's ready when its first line has "ready" in it
 
 As a careful device may, it answers only a search with its HOST, the quoted MAN and a whole-second
 MX (UPnP Device Architecture 1.1, 1.3.2), and only an mDNS question for PTR records of class IN.
@@ -48,6 +50,7 @@ version (part A3):
   - the packets' TTL: 2 for SSDP, 1 for mDNS.
 """
 import contextlib
+import ctypes
 import heapq
 import http.server
 import json
@@ -56,6 +59,7 @@ import pathlib
 import re
 import select
 import shutil
+import signal
 import socket
 import struct
 import subprocess
@@ -99,7 +103,7 @@ done
 # The way to docker0's device starts at this computer's address on lan0, as it would to a TV
 # behind a router: beam searches no network that device is on
 ip route change local 192.0.2.50 dev tv50 table local scope host src 192.0.2.1
-for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd /run/mdnsd; do
+for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd /run/mdnsd /etc/ufw; do
   if [ -d "$d" ]; then mount -t tmpfs tmpfs "$d"
   elif [ -e "$d" ]; then mount --bind /dev/null "$d"
   fi
@@ -202,7 +206,7 @@ class Device:
         self.heard = {"ssdp": [], "mdns": [], "http": [], "tcp": {}}
         self.first = {}
         self.copies = fills_a_buffer() if spec.get("copies") == "fill" else spec.get("copies", 1)
-        self.udp, self.listeners, self.http = {}, {}, None
+        self.udp, self.listeners, self.http, self.sim = {}, {}, None, None
         if spec.get("ssdp"):
             self.join("ssdp", SSDP)
         if spec.get("mdns"):
@@ -214,6 +218,17 @@ class Device:
             self.http = http.server.ThreadingHTTPServer((self.ip, self.port), self.pages())
             self.http.daemon_threads = True
             threading.Thread(target=self.http.serve_forever, args=(0.05,), daemon=True).start()
+
+    def start_sim(self):
+        run = self.spec.get("run")
+        if not run:
+            return
+        self.sim = subprocess.Popen(run["argv"], env=run["env"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, start_new_session=True)
+        line = self.sim.stdout.readline().decode(errors="replace")
+        if run["ready"] not in line:
+            raise RuntimeError(f"the simulator at {self.ip} didn't start: {line!r}")
+        threading.Thread(target=self.sim.stdout.read, daemon=True).start()
 
     def join(self, proto, group):
         """A socket on the device's own address, which its answers come from, and one that hears
@@ -284,6 +299,10 @@ class Device:
                   f"USN: uuid:lab-{self.ip}::{a['st']}\r\n\r\n").encode()
 
     def close(self):
+        if self.sim:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(self.sim.pid, signal.SIGKILL)
+            self.sim.wait()
         for port, s in self.listeners.items():
             n = 0
             try:
@@ -331,6 +350,7 @@ def serve(ask):
     try:
         for spec in ask["devices"]:
             devices.append(Device(spec, nets[spec["ip"]]))
+            devices[-1].start_sim()
         air = threading.Thread(target=answer, args=(devices, stop), daemon=True)
         air.start()
         p = subprocess.run(ask["argv"], stdin=subprocess.DEVNULL, capture_output=True, env=ask["env"], cwd=ask["cwd"],
@@ -346,7 +366,18 @@ def serve(ask):
     return got | {"heard": {d.ip: d.heard for d in devices}}
 
 
+def drop_caps():
+    """What runs here is an ordinary user's, as beam is: what it was given to set the network up
+    (unshare --keep-caps) would let it write a read-only config."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(47, 4, 0, 0, 0):   # PR_CAP_AMBIENT, PR_CAP_AMBIENT_CLEAR_ALL
+        sys.exit(f"can't drop the capabilities: {os.strerror(ctypes.get_errno())}")
+    if libc.prctl(38, 1, 0, 0, 0):   # PR_SET_NO_NEW_PRIVS: a real sudo, run by mistake, gets nothing
+        sys.exit(f"can't give up new privileges: {os.strerror(ctypes.get_errno())}")
+
+
 def main():
+    drop_caps()
     from sealed_network import why_not_sealed
     why = why_not_sealed()
     if why:

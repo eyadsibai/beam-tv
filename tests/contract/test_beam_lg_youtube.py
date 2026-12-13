@@ -19,6 +19,7 @@ import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import harness  # noqa: E402
 import lg_harness as lg  # noqa: E402
 from lg_harness import LIVETV  # noqa: E402
 from test_beam_lg import GO, BeamTestCase  # noqa: E402
@@ -225,9 +226,32 @@ class SearchOnTV(YouTubeCase):
             out, err = p.communicate(timeout=20)
         finally:
             self.stop(p)
-        self.assertEqual((p.returncode, out, err), (130, b"", b""))
+        self.assertEqual((p.returncode, out, err), (-signal.SIGINT if GO else 130, b"", b""))
         self.assertEqual(len(self.sim.state()["launches"]), 1)
         self.no_lgtv()
+
+    @unittest.skipUnless(GO, "lgtv ended in a traceback")
+    def test_ctrl_c_while_it_wakes_the_tv(self):
+        self.home.tvs(("living", f"lg {self.sim.host} mac={MAC}"))
+        self.sim.set(power="off")
+        harness.ctrl_c_ends_a_loop(self, [self.home.beam_path, "youtube", "search", "--on-tv", "rain"],
+                                   lambda t: t.wait_for(WAKING.strip()), {**self.home.env, **FAST, **NO_WOL},
+                                   self.home.root)
+
+    @unittest.skipUnless(GO, "lgtv exited 130, and the script went on")
+    def test_ctrl_c_stops_a_script_too(self):
+        harness.ctrl_c_ends_a_loop(self, [self.home.beam_path, "youtube", "search", "--on-tv", "rain"],
+                                   lambda t: lg.wait_for(lambda: self.sim.state()["app"] == YT, what="YouTube on screen"),
+                                   {**self.home.env, "LGTV_YT_SETTLE": "30"}, self.home.root)
+        self.assertEqual(len(self.sim.state()["launches"]), 1)
+
+    def test_an_ignored_ctrl_c(self):
+        env = {**self.home.env, "LGTV_YT_SETTLE": "3", **({} if GO else {"BEAM_NO_CORE": "1"})}
+        p = harness.ignoring(self, "INT", [self.home.beam_path, "youtube", "search", "--on-tv", "rain"], env,
+                             self.home.root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        lg.wait_for(lambda: self.sim.state()["app"] == YT, what="YouTube on screen")
+        harness.outlives(self, p, signal.SIGINT)
+        self.assertEqual((p.communicate(timeout=60), p.returncode), ((DONE, b""), 0))
 
 
 class SearchListed(YouTubeCase):
