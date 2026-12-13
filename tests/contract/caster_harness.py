@@ -211,8 +211,8 @@ class CasterHome(harness.Home):
     def argv(self, tool):
         if tool == "cast":
             return [sys.executable, "-B", str(self.bin / "cast")]
-        if tool == "beam-cast":
-            return [str(self.install / "bin" / "beam"), "cast"]
+        if tool in ("beam-cast", "installed-beam"):
+            return [str(self.install / "bin" / "beam"), *(["cast"] if tool == "beam-cast" else [])]
         return super().argv(tool)
 
     def ask(self, request, timeout=30):
