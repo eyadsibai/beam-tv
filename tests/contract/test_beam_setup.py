@@ -513,17 +513,47 @@ class AndroidTV(SetupTestCase):
         self.assertIn("skipped; any time later: beam -t attic tv adb setup\n", p.stdout)
         self.assertEqual(self.conf(), self.LINE + "BEAM_TV=attic\n")
 
-    ENDS = {"the end of input": ("\x04", 1), "Ctrl-C": ("\x03", 130), "SIGTERM": ({"signal": 15}, 143),
-            "a closed terminal": ({"signal": 1}, 129)}
+    ENDS = {"the end of input": ("\x04", [1]), "Ctrl-C": ("\x03", [130]), "SIGTERM": ({"signal": 15}, [143]),
+            "a closed terminal": ({"signal": 1}, [129]),
+            # The second one mustn't end it before everything is back as it was
+            "Ctrl-C twice": ({"twice": "\x03"}, [130]), "SIGTERM twice": ({"twice": 15}, [143]),
+            # The end of the input and the signal come together: either may be first
+            "a terminal that's really closed": ({"close": True}, [1, 129])}
 
     def test_one_set_up_before_is_kept_however_it_ends(self):
         old = f'BEAM_TV=box\nBEAM_TV_attic="androidtv {self.IP} mac=02:00:00:00:00:09 speaker=den"\n' \
               'BEAM_TV_box="dlna 192.0.2.40"\n'
-        for name, (end, code) in self.ENDS.items():
+        for name, (end, codes) in self.ENDS.items():
             with self.subTest(end=name):
                 self.write(old)
                 p = self.setup(devices=[self.tv()], answers=[["code: ", end]])
-                self.assertEqual((p.returncode, self.conf()), (code, old), p.stdout)
+                self.assertIn(p.returncode, codes, p.stdout)
+                self.assertEqual(self.conf(), old, p.stdout)
+                if name in ("Ctrl-C", "Ctrl-C twice", "SIGTERM twice"):
+                    self.assertEqual(p.stdout.count("\nstopping, and putting your settings back...\n"), 1, p.stdout)
+
+    def test_a_name_of_another_tv(self):
+        # Never replaced without a word: no is the answer to nothing, and then it asks for a name again
+        old = 'BEAM_TV=attic\nBEAM_TV_attic="lg 192.0.2.40 mac=02:00:00:00:00:09 speaker=den"\n'
+        asks = "you already have a TV named attic (lg at 192.0.2.40). Replace it with this one? [y/N] "
+        box = [self.NAME[0], "box"]
+        self.write(old)
+        p = self.setup(devices=[self.tv()], answers=[self.NAME, [asks, ""], box, self.CODE, [self.ADB, ""]])
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('BEAM_TV_attic="lg 192.0.2.40 mac=02:00:00:00:00:09 speaker=den"\n', self.conf())
+        self.assertIn(self.LINE.replace("attic", "box"), self.conf())
+        self.write(old)
+        p = self.setup(devices=[self.tv()], answers=[self.NAME, [asks, "y"], self.CODE, [self.ADB, ""]])
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertNotIn("192.0.2.40", self.conf())
+        self.assertIn(f"BEAM_TV_attic='androidtv {self.IP} ", self.conf())
+
+    def test_the_same_tv_at_a_new_address(self):
+        self.write(f"BEAM_TV=attic\nBEAM_TV_attic='androidtv 192.0.2.40 mac=02:00:00:00:00:40 cast={CAST_ID} speaker=den'\n")
+        p = self.setup(devices=[self.tv()], answers=[self.NAME, self.CODE, [self.ADB, ""]])
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertNotIn("already have", p.stdout)
+        self.assertIn(f"androidtv {self.IP} ", self.conf())
 
     def test_the_other_tvs_stay_paired(self):
         # One certificate and key for every Android TV: a TV that isn't paired in the end mustn't cost them
@@ -542,14 +572,15 @@ class AndroidTV(SetupTestCase):
 
     def test_a_new_one_is_gone_however_it_ends(self):
         # Not half set up, nor the current TV: as before, with no config at all or another TV in it
-        for name, (end, code) in self.ENDS.items():
+        for name, (end, codes) in self.ENDS.items():
             for old in (None, 'BEAM_TV=box\nBEAM_TV_box="dlna 192.0.2.40"\n', 'BEAM_TV_box="dlna 192.0.2.40"\n'):
                 with self.subTest(end=name, old=old):
                     self.home.config.unlink(missing_ok=True)
                     if old is not None:
                         self.write(old)
                     p = self.setup(devices=[self.tv()], answers=[self.NAME, ["code: ", end]])
-                    self.assertEqual((p.returncode, self.home.config.exists() and self.conf()), (code, old or False), p.stdout)
+                    self.assertIn(p.returncode, codes, p.stdout)
+                    self.assertEqual(self.home.config.exists() and self.conf(), old or False, p.stdout)
                     self.assertEqual([k.name for k in self.home.keys.glob("attic.*")], [])
 
 
@@ -706,6 +737,18 @@ class OnThisComputer(LGTestCase):
         p = self.setup([["accept it)...", "\x03"]])
         self.assertEqual((p.returncode, self.conf(), key.read_text()), (130, conf, was), (p.stdout, p.stderr))
         self.assertIn("[set up as den_tv]", p.stdout)
+
+    def test_a_second_ctrl_c(self):
+        # A TV that doesn't answer: the settings are back before anything ends setup
+        for old in ("", "BEAM_TV=box\nBEAM_TV_box='dlna 127.250.250.250'\n"):
+            for twice, code in (("\x03", 130), (1, 129)):
+                with self.subTest(old=old, twice=twice):
+                    self.write(old)
+                    self.tv.set(forget=True, stall_handshakes=3)
+                    p = self.setup([["(one word, like living_room) [lg] ", "den"], ["accept it)...", {"twice": twice}]])
+                    self.assertEqual((p.returncode, self.conf()), (code, old), (p.stdout, p.stderr))
+                    self.assertEqual(p.stdout.count("\nstopping, and putting your settings back...\n"), 1, p.stdout)
+                    self.assertEqual(list(self.home.keys.glob("den.*")), [])
 
 
 class WaitTV(LGTestCase):

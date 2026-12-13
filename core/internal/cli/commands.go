@@ -419,6 +419,12 @@ func (c *command) remote(ctx context.Context) int {
 // that has ended included. So it's only kept from killing beam, and the failed write to
 // stdout or stderr (readerGone) is what counts.
 func (b *beam) untilStopped(ctx context.Context) (context.Context, func(), func() int) {
+	return b.untilStoppedThen(ctx, func(reset func()) { reset() })
+}
+
+// untilStoppedThen is untilStopped, where first is called at the first signal: the next ones are
+// dropped until it, or somebody later, calls reset, which gives them back to their default handlers.
+func (b *beam) untilStoppedThen(ctx context.Context, first func(reset func())) (context.Context, func(), func() int) {
 	var sig atomic.Int32
 	ctx, cancel := context.WithCancel(ctx)
 	sigs := []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}
@@ -438,7 +444,7 @@ func (b *beam) untilStopped(ctx context.Context) (context.Context, func(), func(
 			if n, ok := s.(syscall.Signal); ok {
 				sig.CompareAndSwap(0, int32(n))
 			}
-			signal.Reset(sigs...)
+			first(func() { signal.Reset(sigs...) })
 			cancel()
 		case <-ctx.Done():
 		}

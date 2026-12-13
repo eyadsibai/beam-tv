@@ -137,7 +137,9 @@ func TestAt(t *testing.T) {
 		far          bool
 	}{
 		{"192.168.8.9", "", []string{"192.168.8.2", "192.168.8.3"}, false},
-		{"192.168.8.255", "", []string{"192.168.8.2", "192.168.8.3"}, false},
+		{"192.168.8.255", "192.168.8.2", nil, false}, // everybody on it
+		{"192.168.8.0", "192.168.8.2", nil, false},
+		{"192.168.9.255", "10.0.0.2", []string{"10.0.0.2"}, true}, // which may be a device's, behind a router
 		{"192.168.9.9", "10.0.0.2", []string{"10.0.0.2"}, true},
 		{"192.168.9.9", "", nil, false},            // no way there
 		{"192.168.9.9", "192.168.9.9", nil, false}, // on an interface that isn't searched
@@ -175,6 +177,31 @@ func TestAt(t *testing.T) {
 func network(own, link string) Network {
 	p := netip.MustParsePrefix(link)
 	return Network{Own: netip.MustParseAddr(own), Link: p, Search: p}
+}
+
+func TestOutside(t *testing.T) {
+	large := func(own, link, search string) Network {
+		return Network{Own: netip.MustParseAddr(own), Link: netip.MustParsePrefix(link), Search: netip.MustParsePrefix(search)}
+	}
+	home := network("192.168.8.2", "192.168.8.0/24")
+	a := large("10.1.2.3", "10.1.0.0/21", "10.1.2.0/24")
+	for _, c := range []struct {
+		nets []Network
+		want int
+	}{
+		{nil, 0},
+		{[]Network{home, network("10.1.0.9", "10.1.0.0/22")}, 0},
+		{[]Network{a, home}, 2046 - 254},
+		{[]Network{a, large("10.1.2.4", "10.1.0.0/21", "10.1.2.0/24")}, 2046 - 254},   // cable and Wi-Fi
+		{[]Network{a, large("10.1.3.4", "10.1.0.0/21", "10.1.3.0/24")}, 2046 - 2*254}, // in another part of it
+		{[]Network{a, large("172.16.0.5", "172.16.0.0/20", "172.16.0.0/24")}, 2046 - 254 + 4094 - 254},
+		{[]Network{large("172.31.255.9", "172.16.0.0/12", "172.31.255.0/24")}, 1<<20 - 2 - 254},
+		{[]Network{{Own: a.Own, Link: netip.MustParsePrefix("10.1.2.9/32"), Search: netip.MustParsePrefix("10.1.2.9/32")}, {}}, 0}, // At
+	} {
+		if got := outside(c.nets); got != c.want {
+			t.Errorf("%+v: %d, not %d", c.nets, got, c.want)
+		}
+	}
 }
 
 func TestBatches(t *testing.T) {

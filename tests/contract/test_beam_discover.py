@@ -509,9 +509,25 @@ class OneAddress(DiscoverTestCase):
 
     def test_nobody_to_ask(self):
         # This computer's own, a public address and one no TV has
-        for ip in (OWN, "203.0.113.9", "192.0.2.30"):
+        for ip in (OWN, "203.0.113.9", "192.0.2.30", "192.0.2.255"):
             with self.subTest(ip=ip):
                 self.assertEqual(self.look(ip, BRAVIA)[0], [])
+
+
+    def test_not_an_address(self):
+        # Said at once, and nobody's asked
+        for given in ("tv.local", "192.0.2.070", "192.0.2.9 192.0.2.14"):
+            with self.subTest(given=given):
+                p, heard = self.run_in_lab("setup", given, devices=[BRAVIA])
+                self.assertEqual((p.returncode, p.stdout, p.stderr), (
+                    1, "",
+                    f"beam: '{given}' isn't an address Beam can ask; give the TV's in numbers, like 192.168.1.20\n"))
+                self.assertEqual((heard["192.0.2.9"]["ssdp"], heard["192.0.2.9"]["mdns"]), ([], []))
+
+    def test_spaces_around_it(self):
+        (self.home.bin / "cec-client").unlink()
+        p, _ = self.run_in_lab("setup", " 192.0.2.9 ", devices=[BRAVIA])
+        self.assertIn("='dlna 192.0.2.9'\n", self.home.config.read_text(), (p.stdout, p.stderr))
 
 
 class AsksAgain(DiscoverTestCase):

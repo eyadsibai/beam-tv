@@ -9,7 +9,9 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
@@ -65,7 +67,9 @@ func TestSetup(t *testing.T) {
 		{"two TVs", box, nil, []discover.Device{tv, {IP: "192.0.2.14", Kind: "chromecast", Name: "Den TV"}}, 1, box, "  2) Den TV — 192.0.2.14  (Google Cast: casting, volume)\n", "beam: found 2 TVs; pick one: beam setup <ip>\n"},
 		{"nothing", box, nil, nil, 1, box, "", "beam: no TV found. "},
 		{"nothing there", box, []string{"192.0.2.8"}, []discover.Device{tv}, 1, box, "", "beam: 192.0.2.8 didn't answer as a TV or speaker."},
-		{"an odd address", "", []string{"\x1b[2J$(id)"}, nil, 1, "", "", "beam: [2J$(id) didn't answer"},
+		{"an odd address", "", []string{"\x1b[2J$(id)"}, nil, 1, "", "", "beam: '[2J$(id)' isn't an address"},
+		{"a name", box, []string{"tv.local"}, []discover.Device{tv}, 1, box, "", "beam: 'tv.local' isn't an address"},
+		{"spaces", "", []string{" 192.0.2.9 "}, []discover.Device{tv}, 0, "BEAM_TV_dlna='dlna 192.0.2.9'\nBEAM_TV=dlna\n", "", ""},
 		{"help", box, []string{"--help"}, []discover.Device{tv}, 0, box, setupHelp, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -148,5 +152,86 @@ func TestSudoSaysWhatItRuns(t *testing.T) {
 	}
 	if got := fmt.Sprint(b.stderr); !regexp.MustCompile(`^running:  sudo ufw allow 'a b' '\$\(id\)'\n$`).MatchString(got) {
 		t.Errorf("%q", got)
+	}
+}
+
+// Once a TV is half set up, signals after the first are dropped until everything is back; before
+// and after that, the next one ends beam.
+func TestUndoable(t *testing.T) {
+	resets := 0
+	reset := func() { resets++ }
+	var before undoable
+	if before.stop(reset) || resets != 1 || before.begin() {
+		t.Error("a signal before: nothing to undo, and nothing begins any more")
+	}
+	resets = 0
+	var during undoable
+	if !during.begin() || !during.stop(reset) || resets != 0 {
+		t.Error("a signal during: the next ones have to wait")
+	}
+	during.end()
+	during.end()
+	if resets != 1 {
+		t.Errorf("reset %d times", resets)
+	}
+	var after undoable
+	after.begin()
+	after.end()
+	if after.stop(reset) || resets != 2 {
+		t.Error("a signal after")
+	}
+}
+
+func TestPutBack(t *testing.T) {
+	was := restoreTime
+	t.Cleanup(func() { restoreTime = was })
+	setupBox(t, "BEAM_TV_den='lg 192.0.2.40'\n")
+	never := make(chan error)
+	for _, c := range []struct {
+		restore func() error
+		isNew   bool
+		says    string
+	}{
+		{func() error { return nil }, true, ""},
+		{func() error { return syscall.ENOSPC }, true, "beam: couldn't put the settings back as they were: no space left on device\n" +
+			"den may still be there, half set up; to take it out: beam forget den\n"},
+		{func() error { return syscall.ENOSPC }, false, "beam: couldn't put the settings back as they were: no space left on device\n" +
+			"den may have to be paired again: beam setup 192.0.2.40\n"},
+		{func() error { return <-never }, true, "beam: couldn't put the settings back as they were: they're still in use after 20ms\n" +
+			"den may still be there, half set up; to take it out: beam forget den\n"},
+	} {
+		restoreTime = time.Minute
+		if strings.Contains(c.says, "20ms") {
+			restoreTime = 20 * time.Millisecond
+		}
+		errs := &strings.Builder{}
+		(&beam{stderr: errs}).putBack(c.restore, "den", c.isNew)
+		if errs.String() != c.says {
+			t.Errorf("%q", errs)
+		}
+	}
+}
+
+func TestSameTV(t *testing.T) {
+	was := macOf
+	t.Cleanup(func() { macOf = was })
+	macOf = func(string) string { return "02:00:00:00:00:09" }
+	for _, c := range []struct {
+		line string
+		d    discover.Device
+		want bool
+	}{
+		{"lg 192.0.2.40 mac=02:00:00:00:00:09", discover.Device{Kind: "lg"}, true},
+		{"lg 192.0.2.40 mac=02:00:00:00:00:0a", discover.Device{Kind: "lg"}, false},
+		{"lg 192.0.2.40", discover.Device{Kind: "lg"}, false}, // it can't be told
+		{"lg 192.0.2.40 mac=02:00:00:00:00:09", discover.Device{Kind: "androidtv"}, false},
+		{"androidtv 192.0.2.40 cast=" + strings.Repeat("f", 32), discover.Device{Kind: "androidtv", Cast: strings.Repeat("f", 32)}, true},
+		{"androidtv 192.0.2.40 cast=yes", discover.Device{Kind: "androidtv", Cast: "yes"}, false},
+		{"androidtv 192.0.2.40", discover.Device{Kind: "androidtv"}, false},
+	} {
+		_, all := config.TVs(config.ParseSettings("BEAM_TV_den='" + c.line + "'\n"))
+		if got := sameTV(all["den"], c.d); got != c.want {
+			t.Errorf("%s: %v", c.line, got)
+		}
 	}
 }

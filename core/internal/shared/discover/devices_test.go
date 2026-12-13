@@ -543,9 +543,13 @@ func TestFind(t *testing.T) {
 	}
 	mdnsSweep = quick(device(t, "127.77.0.3", 0, func(int, []byte) []string { return []string{cast} }))
 	mdnsSweep.packets = nil
-	got, _, err := Find(context.Background(), []Network{n})
+	n.Link = netip.MustParsePrefix("127.77.0.0/20") // too large: only what's around its own is asked
+	got, short, err := Find(context.Background(), []Network{n})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if short.Outside != 4094-6 || short.Unasked != 0 {
+		t.Errorf("%+v", short)
 	}
 	var kinds []string
 	for _, d := range got {

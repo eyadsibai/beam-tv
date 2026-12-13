@@ -84,6 +84,7 @@ type beam struct {
 	endBy          syscall.Signal // the signal Main ends this process by, when one stopped the command
 	half           bool           // beam-core tv: the bash beam's TV half, which never hands back (TV)
 	logAs          string         // the component of the log's line ("": beam-core; "-": no line)
+	undo           undoable       // beam setup's, while a TV is half set up
 }
 
 // Main runs beam with its arguments (without the program name) and returns the exit code.

@@ -16,10 +16,30 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
 )
 
+// wanted is what's given to beam setup, without the spaces around it: an address in numbers, or
+// an HDMI-CEC adapter (auto, or its device). The error says it's neither.
+func wanted(given string) (string, error) {
+	want := strings.TrimSpace(given)
+	if want == "" || isAdapter(want) {
+		return want, nil
+	}
+	if a, err := netip.ParseAddr(want); err != nil || !a.Is4() {
+		return "", fmt.Errorf("'%s' isn't an address Beam can ask; give the TV's in numbers, like 192.168.1.20", discover.Clean(want))
+	}
+	return want, nil
+}
+
+func isAdapter(want string) bool { return want == "auto" || strings.HasPrefix(want, "/") }
+
 // Discover is beam-core discover, which the bash beam runs for beam setup and for a config that
 // only a shell reads: what's on the network, or at the address given, as JSON, without the names it's set up under.
 func Discover(args []string) int {
-	if _, err := os.Stdout.WriteString(devicesJSON(search(context.Background(), strings.Join(args, " "), os.Stderr), nil)); err != nil {
+	want, err := wanted(strings.Join(args, " "))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "beam: %s\n", err)
+		return 1
+	}
+	if _, err := os.Stdout.WriteString(devicesJSON(search(context.Background(), want, os.Stderr), nil)); err != nil {
 		fmt.Fprintf(os.Stderr, "beam: %s\n", config.Describe(err))
 		return 1
 	}
@@ -88,9 +108,12 @@ func namesOf(s *config.Dict) func(discover.Device) string {
 	}
 }
 
-// search looks for devices, only for the one at want when that's an address, and says on stderr
-// what it couldn't do.
+// search looks for devices, only for the one at want (wanted) when there's one, and says on
+// stderr what it couldn't do. An HDMI-CEC adapter isn't on the network.
 func search(ctx context.Context, want string, stderr io.Writer) []discover.Device {
+	if isAdapter(want) {
+		return nil
+	}
 	addr, bad := netip.ParseAddr(want)
 	if discover.Off() && (bad != nil || !addr.IsLoopback()) {
 		fmt.Fprintln(stderr, "discover: not searching the network (BEAM_NO_DISCOVERY is set)")
@@ -122,10 +145,22 @@ func search(ctx context.Context, want string, stderr io.Writer) []discover.Devic
 	} else if short.PortTaken && len(devices) == 0 {
 		fmt.Fprintf(stderr, "beam: another program has UDP port %d, which the search uses: a firewall may have hidden an LG TV\n", discover.CastingPort())
 	}
-	if short.Unasked > 0 {
-		fmt.Fprintf(stderr, "beam: this network is large, so %d of its addresses weren't asked one by one; if a device is missing, search again: each time it starts at another place\n", short.Unasked)
-	}
+	io.WriteString(stderr, unasked(short))
 	return devices
+}
+
+// unasked says which addresses weren't asked one by one, and what to do when a device is
+// missing: a search for those it leaves out by turns, its address for those it always does.
+func unasked(short discover.Shortfall) (says string) {
+	if short.Outside > 0 {
+		says = fmt.Sprintf("beam: this network is large: only the part of it near this computer is asked one by one, and %d addresses weren't; "+
+			"if a device is missing, run: beam setup <its address>\n", short.Outside)
+	}
+	if short.Unasked > 0 {
+		says += fmt.Sprintf("beam: this computer's networks are large together: %d addresses weren't asked one by one; "+
+			"if a device is missing, search again (each time it starts at another place) or run: beam setup <its address>\n", short.Unasked)
+	}
+	return says
 }
 
 // devicesJSON is them as JSON, as jq lays it out; setUpAs may be nil.

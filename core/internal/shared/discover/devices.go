@@ -28,8 +28,9 @@ type Shortfall struct {
 	// Another program has CastingPort, so the search went out from others, at which a firewall
 	// lets no LG TV answer
 	PortTaken bool
-	// How many addresses were asked only by multicast, as they're too many
-	Unasked int
+	// How many addresses were asked only by multicast: as this computer's networks have too many
+	// together, others each time, and as a network is too large, always the same ones
+	Unasked, Outside int
 }
 
 // Find looks for TVs and speakers on nets, three ways at once: by SSDP, by mDNS (Google Cast)
@@ -40,6 +41,7 @@ func Find(ctx context.Context, nets []Network) (found []Device, short Shortfall,
 	if len(nets) == 0 {
 		return nil, short, nil
 	}
+	short.Outside = outside(nets)
 	var (
 		wg              sync.WaitGroup
 		said            map[netip.Addr]*heard

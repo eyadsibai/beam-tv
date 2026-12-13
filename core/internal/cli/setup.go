@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -60,9 +61,16 @@ var errNobody = errors.New("stopped: no answer (the input ended)")
 func (b *beam) setup(ctx context.Context, args []string) int {
 	want := ""
 	if len(args) > 0 {
-		want = args[0]
+		var err error
+		if want, err = wanted(args[0]); err != nil {
+			return b.die(err.Error())
+		}
 	}
-	ctx, stop, caught := b.untilStopped(ctx)
+	ctx, stop, caught := b.untilStoppedThen(ctx, func(reset func()) {
+		if b.undo.stop(reset) {
+			fmt.Fprintln(b.stderr, "\nstopping, and putting your settings back...")
+		}
+	})
 	defer stop()
 	err := b.setUp(ctx, want)
 	if sig := caught(); sig != 0 {
@@ -76,6 +84,46 @@ func (b *beam) setup(ctx context.Context, args []string) int {
 		return int(quit)
 	}
 	return b.failed(err)
+}
+
+// undoable is the time beam setup has a TV half set up, from saving it until it's paired or
+// everything is back as it was. A signal in it stops setup all the same, but further ones
+// wait until it's over: closing a terminal can send two, and a second Ctrl-C comes easily.
+type undoable struct {
+	mu            sync.Mutex
+	half, stopped bool
+	reset         func() // what lets the next signal end beam outright, when that's still to do
+}
+
+// stop is for the first signal: whether something has to be undone first.
+func (u *undoable) stop(reset func()) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.stopped = true
+	if u.half {
+		u.reset = reset
+	} else {
+		reset()
+	}
+	return u.half
+}
+
+// begin says whether it may: not once a signal has come.
+func (u *undoable) begin() bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.half = !u.stopped
+	return u.half
+}
+
+func (u *undoable) end() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.half = false
+	if u.reset != nil {
+		u.reset()
+		u.reset = nil
+	}
 }
 
 // exitCode is an error that's been said: how beam exits.
@@ -274,6 +322,10 @@ func (b *beam) setUpTV(ctx context.Context, d discover.Device, as string, taken 
 	if err != nil {
 		return "", err
 	}
+	if !b.undo.begin() {
+		return "", context.Canceled
+	}
+	defer b.undo.end()
 	if err := config.AddTV(name, d.Kind, d.IP); err != nil {
 		s, serr := config.Settings()
 		if serr != nil {
@@ -288,11 +340,10 @@ func (b *beam) setUpTV(ctx context.Context, d discover.Device, as string, taken 
 	b.current(name)
 	fmt.Fprintf(b.stderr, "setting up %s (%s) as %s\n", d.Name, d.IP, name)
 	if err := b.pairNew(ctx, d, name); err != nil {
-		if rerr := before.Restore(); rerr != nil {
-			fmt.Fprintf(b.stderr, "beam: couldn't put the settings back as they were: %v\n", rerr)
-		}
+		b.putBack(before.Restore, name, as == "")
 		return "", err
 	}
+	b.undo.end()
 	switch d.Kind {
 	case "lg", "samsung", "androidtv":
 	default:
@@ -308,15 +359,66 @@ func (b *beam) setUpTV(ctx context.Context, d discover.Device, as string, taken 
 	return name, ctx.Err()
 }
 
-// askName is the name for a new TV. A name of another TV's is that TV at its new address; but
-// two TVs set up in one run can't have the same one.
+// restoreTime is how long putting the settings back may take: another beam may hold them, or
+// the disk may not answer.
+var restoreTime = 10 * time.Second
+
+// putBack undoes what setup saved of the TV name with restore, and says when it couldn't.
+func (b *beam) putBack(restore func() error, name string, isNew bool) {
+	done := make(chan error, 1)
+	go func() { done <- restore() }()
+	var err error
+	select {
+	case err = <-done:
+	case <-time.After(restoreTime):
+		err = fmt.Errorf("they're still in use after %v", restoreTime)
+	}
+	if err == nil {
+		return
+	}
+	fmt.Fprintf(b.stderr, "beam: couldn't put the settings back as they were: %s\n", config.Describe(err))
+	if isNew {
+		fmt.Fprintf(b.stderr, "%s may still be there, half set up; to take it out: beam forget %s\n", name, name)
+	} else {
+		fmt.Fprintf(b.stderr, "%s may have to be paired again: beam setup %s\n", name, b.hostOf(name))
+	}
+}
+
+// hostOf is the address the TV name is saved with, "" for none.
+func (b *beam) hostOf(name string) string {
+	s, err := config.Settings()
+	if err != nil {
+		return ""
+	}
+	if _, all := config.TVs(s); all[name] != nil {
+		return all[name].Value("host")
+	}
+	return ""
+}
+
+// sameTV says whether the TV found is surely the one saved as old, at another address.
+func sameTV(old *config.Dict, d discover.Device) bool {
+	if old.Value("kind") != d.Kind {
+		return false
+	}
+	if len(d.Cast) > len("yes") && old.Value("cast") == d.Cast { // its id: not just that it's a Cast device
+		return true
+	}
+	return old.Value("mac") != "" && discover.SameMAC(old.Value("mac"), macOf(d.IP))
+}
+
+// macOf is discover.MAC; the unit tests have their own.
+var macOf = discover.MAC
+
+// askName is the name for a new TV. A name of another TV's is that TV at its new address, or
+// replaces it once the user has said so; but two TVs set up in one run can't have the same one.
 func (b *beam) askName(ctx context.Context, d discover.Device, taken []string) (string, error) {
 	s, err := config.Settings()
 	if err != nil {
 		return "", err
 	}
 	// A model name ("LG webOS TV OLED83C1PVA") makes a poor name; the kind is short and clear
-	names, _ := config.TVs(s)
+	names, all := config.TVs(s)
 	fresh := freshName(d.Kind, "tv", names)
 	if !onTerminal(os.Stdin) {
 		return fresh, nil
@@ -327,10 +429,22 @@ func (b *beam) askName(ctx context.Context, d discover.Device, taken []string) (
 			return "", err
 		}
 		name := config.Slug(cmp.Or(answer, fresh), fresh)
-		if !slices.Contains(taken, name) {
+		if slices.Contains(taken, name) {
+			fmt.Fprintf(b.stderr, "%s is the TV you've just set up; give this one another name\n", name)
+			continue
+		}
+		old := all[name]
+		if old == nil || sameTV(old, d) {
 			return name, nil
 		}
-		fmt.Fprintf(b.stderr, "%s is the TV you've just set up; give this one another name\n", name)
+		yes, err := b.yes(ctx, fmt.Sprintf("you already have a TV named %s (%s at %s). Replace it with this one?", name,
+			discover.Clean(old.Value("kind")), discover.Clean(old.Value("host"))), false)
+		if err != nil {
+			return "", err
+		}
+		if yes {
+			return name, nil
+		}
 	}
 }
 
