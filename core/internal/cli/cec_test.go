@@ -4,8 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"os"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 )
@@ -135,5 +139,47 @@ func TestAdapters(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	if code, err := run("desk", "adapters", "x"); code != 2 || err != "beam: usage: beam adapters [--json]\n" {
 		t.Errorf("desk adapters: exit %d, %q", code, err)
+	}
+}
+
+// A write to a child that has ended raises a SIGPIPE too, which isn't one for beam: only a
+// stdout or stderr nobody reads ends it.
+func TestAPipeNobodyReads(t *testing.T) {
+	broken := func() *os.File {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Close()
+		t.Cleanup(func() { w.Close() })
+		return w
+	}
+	for name, c := range map[string]struct {
+		write func(b *beam, child io.Writer) io.Writer
+		sig   int
+	}{
+		"a child's": {func(_ *beam, child io.Writer) io.Writer { return child }, 0},
+		"stdout":    {func(b *beam, _ io.Writer) io.Writer { return b.stdout }, int(syscall.SIGPIPE)},
+		"stderr":    {func(b *beam, _ io.Writer) io.Writer { return b.stderr }, int(syscall.SIGPIPE)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, errs := broken(), broken()
+			b := &beam{stdout: out, stderr: errs}
+			ctx, stop, caught := b.untilStopped(context.Background())
+			w := c.write(b, broken())
+			for range 3 { // after the first too, a write fails and kills nothing
+				if _, err := w.Write([]byte("x")); !errors.Is(err, syscall.EPIPE) {
+					t.Fatalf("the write: %v", err)
+				}
+			}
+			time.Sleep(50 * time.Millisecond) // a SIGPIPE wrongly taken for beam's has come by now
+			if sig := caught(); sig != c.sig || (ctx.Err() != nil) != (c.sig != 0) {
+				t.Errorf("caught %d, ctx %v; want signal %d", sig, ctx.Err(), c.sig)
+			}
+			stop()
+			if b.stdout != io.Writer(out) || b.stderr != io.Writer(errs) {
+				t.Error("stdout and stderr aren't put back")
+			}
+		})
 	}
 }

@@ -634,7 +634,7 @@ func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.
 	if !stoppable[c.kind] {
 		return c.do(ctx, o, rest, tv)
 	}
-	ctx, stop, caught := untilStopped(ctx)
+	ctx, stop, caught := c.untilStopped(ctx)
 	defer stop()
 	code := c.do(ctx, o, rest, tv)
 	if sig := caught(); sig != 0 {
