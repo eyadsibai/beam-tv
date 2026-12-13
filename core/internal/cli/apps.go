@@ -240,6 +240,9 @@ func (c *command) closeApp(ctx context.Context, args []string) int {
 		return code
 	}
 	defer s.Close()
+	if _, no := s.(device.NoQuit); no { // said before anything asks the TV
+		return c.say(device.Unsupported("close an app"))
+	}
 	home := false
 	var words []string
 	for _, a := range args {
@@ -425,12 +428,12 @@ func (c *command) notify(ctx context.Context, args []string) int {
 		return code
 	}
 	defer s.Close()
+	n, ok := s.(device.Notifier)
+	if !ok { // whatever it was given
+		return c.cantDo("show a message")
+	}
 	if len(args) == 0 {
 		return c.usage(c.voice().usage("notify"))
-	}
-	n, ok := s.(device.Notifier)
-	if !ok {
-		return c.cantDo("show a message")
 	}
 	if err := n.Notify(ctx, strings.Join(args, " ")); err != nil {
 		return c.gone("notify", err)

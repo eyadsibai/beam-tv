@@ -6,7 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -452,12 +455,10 @@ func TestSamsungVolumeAndStatus(t *testing.T) {
 	}
 }
 
-// Go does only Samsung's core commands; the rest go back to bash until part 4.
+// Go does Samsung's commands but devmode and youtube search, which go back to bash.
 func TestSamsungOpsInGo(t *testing.T) {
-	for o, want := range map[op]bool{opStatus: true, opStatusJSON: true, opOn: true, opOff: true, opVol: true,
-		opMute: true, opUnmute: true, opKey: true, opInput: true, opApp: true, opAppsAll: true,
-		opPipe: false, opRemote: false, opClose: false, opNotify: false, opOpen: false, opMedia: false,
-		opPair: false, opYoutube: false, opYoutubeSearch: false, opType: false, opShot: false, opDevmode: false} {
+	for o := opStatus; o <= opYoutubeSearch; o++ {
+		want := o != opDevmode && o != opYoutubeSearch
 		if inGo("samsung", o) != want {
 			t.Errorf("samsung op %d in Go: %v, want %v", o, !want, want)
 		}
@@ -551,4 +552,109 @@ type keysTV struct {
 func (s keysTV) Key(ctx context.Context, k device.Key) error {
 	*s.did = append(*s.did, string(k))
 	return nil
+}
+
+// cantTV is a Samsung-like session: no notify, typing, grid, screenshots or pipe, and no
+// closing apps (NoQuit).
+type cantTV struct{ bareTV }
+
+func (cantTV) NoQuit() {}
+
+// What the TV can't do is said first, whatever the command was given: no usage line, and
+// nothing asked of the TV.
+func TestCantDoComesFirst(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		name string
+		run  func(c *command) int
+		what string
+	}{
+		{"close", func(c *command) int { return c.closeApp(ctx, nil) }, "close an app"},
+		{"close x", func(c *command) int { return c.closeApp(ctx, []string{"x"}) }, "close an app"},
+		{"notify", func(c *command) int { return c.notify(ctx, nil) }, "show a message"},
+		{"type", func(c *command) int { return c.typeText(ctx, nil) }, "type"},
+		{"gridtype", func(c *command) int { return c.gridType(ctx, nil) }, "type on an app's letter grid"},
+		{"shot x.txt", func(c *command) int { return c.shot(ctx, []string{"x.txt"}) }, "take a screenshot"},
+		{"peek abc", func(c *command) int { return c.peek(ctx, []string{"abc"}) }, "take a screenshot"},
+	} {
+		cmd, out, errOut := samsungOn(cantTV{})
+		if code := c.run(cmd); code != 2 || out.Len() != 0 || errOut.String() != "beam: the den (fake) can't "+c.what+"\n" {
+			t.Errorf("%s: exit %d, %q %q", c.name, code, out.String(), errOut.String())
+		}
+	}
+}
+
+// pairingDriver pairs its own way (device.Pairer): until ctx ends, then failing as the
+// Samsung driver does when cut off (a pairing error, not ctx's), saying it was cleaned
+// up. With succeed, it pairs even so (the signal came once the TV had paired).
+type pairingDriver struct {
+	fakeDriver
+	started, cleaned chan struct{}
+	succeed          bool
+}
+
+func (d pairingDriver) Pair(ctx context.Context, out io.Writer) (string, error) {
+	close(d.started)
+	fmt.Fprintln(out, "Accept the prompt on the TV...")
+	<-ctx.Done()
+	close(d.cleaned)
+	if d.succeed {
+		return "paired.", nil
+	}
+	return "", device.Errorf(device.ErrNoAnswer, "pairing failed: Connection timed out")
+}
+
+// Ctrl-C during beam pair ends the pairing (its clean-up runs), exit 130; one that comes
+// after the TV paired doesn't undo it (exit 0).
+func TestPairInterrupted(t *testing.T) {
+	for _, succeed := range []bool{false, true} {
+		var out, errOut bytes.Buffer
+		d := pairingDriver{fakeDriver{s: bareTV{}}, make(chan struct{}), make(chan struct{}), succeed}
+		c := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "samsung", drv: d}
+		done := make(chan int, 1)
+		go func() { done <- c.pair(context.Background(), nil) }()
+		select {
+		case <-d.started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the pairing didn't start")
+		}
+		syscall.Kill(os.Getpid(), syscall.SIGINT)
+		want, wantOut := 130, "Accept the prompt on the TV...\n"
+		if succeed {
+			want, wantOut = 0, wantOut+"paired.\n"
+		}
+		select {
+		case code := <-done:
+			if code != want || errOut.Len() != 0 || out.String() != wantOut {
+				t.Errorf("succeed %v: exit %d, %q %q", succeed, code, out.String(), errOut.String())
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("Ctrl-C didn't end it")
+		}
+		select {
+		case <-d.cleaned:
+		default:
+			t.Error("the pairing wasn't ended")
+		}
+	}
+}
+
+// A Samsung TV's beam tv <command> (but on and off) isn't Go's: it goes back to the bash
+// beam (samsungtv), whatever the command, until part 5. Only an HDMI-CEC TV's is Go's
+// (toolKinds).
+func TestSamsungToolCommandsDeclined(t *testing.T) {
+	sandbox(t, "BEAM_TV=box\nBEAM_TV_box=\"samsung 127.0.0.9\"\n")
+	script := filepath.Join(t.TempDir(), "beam")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"tv", "play"}, {"tv", "key", "up"}, {"tv", "vol", "5"}, {"tv", "app", "x"},
+		{"box", "tv", "pair"}, {"-t", "box", "tv", "screen"}} {
+		got := handedOver(t)
+		b := &beam{argv: args, env: []string{"BEAM_SCRIPT=x"}, script: script, stdout: &bytes.Buffer{},
+			stderr: &bytes.Buffer{}}
+		if code := b.run(context.Background(), args); code != 127 || len(*got) != 2 {
+			t.Errorf("%q: exit %d, handed over %q", args, code, *got)
+		}
+	}
 }
