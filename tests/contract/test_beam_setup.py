@@ -548,11 +548,20 @@ class AndroidTV(SetupTestCase):
         self.assertNotIn("192.0.2.40", self.conf())
         self.assertIn(f"BEAM_TV_attic='androidtv {self.IP} ", self.conf())
 
+    def test_one_that_may_be_the_same_tv(self):
+        # The same kind, with nothing to tell them apart: yes moves the saved one here, once in the list
+        self.write("BEAM_TV=attic\nBEAM_TV_attic='androidtv 192.0.2.40 speaker=den'\n")
+        asks = "attic is already saved (androidtv at 192.0.2.40). Is this the same TV, at a new address? [y/N] "
+        p = self.setup(devices=[self.tv()], answers=[self.NAME, [asks, "y"], self.CODE, [self.ADB, ""]])
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertEqual(self.conf().count("BEAM_TV_"), 1, self.conf())
+        self.assertIn(f"BEAM_TV_attic='androidtv {self.IP} ", self.conf())
+
     def test_the_same_tv_at_a_new_address(self):
         self.write(f"BEAM_TV=attic\nBEAM_TV_attic='androidtv 192.0.2.40 mac=02:00:00:00:00:40 cast={CAST_ID} speaker=den'\n")
         p = self.setup(devices=[self.tv()], answers=[self.NAME, self.CODE, [self.ADB, ""]])
         self.assertEqual(p.returncode, 0, p.stdout)
-        self.assertNotIn("already have", p.stdout)
+        self.assertNotIn("already", p.stdout)
         self.assertIn(f"androidtv {self.IP} ", self.conf())
 
     def test_the_other_tvs_stay_paired(self):

@@ -407,6 +407,20 @@ func sameTV(old *config.Dict, d discover.Device) bool {
 	return old.Value("mac") != "" && discover.SameMAC(old.Value("mac"), macOf(d.IP))
 }
 
+// nameTaken asks about a name that's old's already, so that yes is right for a TV that only got
+// a new address.
+func nameTaken(name string, old *config.Dict, d discover.Device) string {
+	kind := discover.Clean(old.Value("kind"))
+	is := kind
+	if host := old.Value("host"); host != "" {
+		is += " at " + discover.Clean(host)
+	}
+	if kind == d.Kind {
+		return fmt.Sprintf("%s is already saved (%s). Is this the same TV, at a new address?", name, is)
+	}
+	return fmt.Sprintf("you already have a TV named %s (%s). Replace it with this one?", name, is)
+}
+
 // macOf is discover.MAC; the unit tests have their own.
 var macOf = discover.MAC
 
@@ -437,8 +451,7 @@ func (b *beam) askName(ctx context.Context, d discover.Device, taken []string) (
 		if old == nil || sameTV(old, d) {
 			return name, nil
 		}
-		yes, err := b.yes(ctx, fmt.Sprintf("you already have a TV named %s (%s at %s). Replace it with this one?", name,
-			discover.Clean(old.Value("kind")), discover.Clean(old.Value("host"))), false)
+		yes, err := b.yes(ctx, nameTaken(name, old, d), false)
 		if err != nil {
 			return "", err
 		}

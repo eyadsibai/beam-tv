@@ -235,3 +235,17 @@ func TestSameTV(t *testing.T) {
 		}
 	}
 }
+
+func TestNameTaken(t *testing.T) {
+	for _, c := range []struct{ line, kind, want string }{
+		{"lg 192.0.2.7", "lg", "den is already saved (lg at 192.0.2.7). Is this the same TV, at a new address?"},
+		{"lg", "lg", "den is already saved (lg). Is this the same TV, at a new address?"},
+		{"lg 192.0.2.7", "androidtv", "you already have a TV named den (lg at 192.0.2.7). Replace it with this one?"},
+		{"lg", "androidtv", "you already have a TV named den (lg). Replace it with this one?"},
+	} {
+		_, all := config.TVs(config.ParseSettings("BEAM_TV_den='" + c.line + "'\n"))
+		if got := nameTaken("den", all["den"], discover.Device{Kind: c.kind}); got != c.want {
+			t.Errorf("%s: %q", c.line, got)
+		}
+	}
+}
