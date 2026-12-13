@@ -1,11 +1,14 @@
 package discover
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
+	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -20,16 +23,25 @@ import (
 // maxDescription is as much as is read of what a device says about itself, which is a few KiB.
 const maxDescription = 256 * 1024
 
+// patience is how long a device may take to say what it is.
+const patience = 5 * time.Second
+
 // asker fetches from the device that answered and from nowhere else: no proxy, and no redirect,
 // which could lead off it.
 var asker = &http.Client{
-	Timeout:       5 * time.Second,
+	Timeout:       patience,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	Transport: &http.Transport{
-		DialContext:            netdial.Dialer{Timeout: 3 * time.Second}.DialContext,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			c, err := netdial.Dialer{Timeout: 3 * time.Second}.DialContext(ctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
+			return &loose{Conn: c, in: bufio.NewReaderSize(c, maxHead)}, nil
+		},
 		DisableKeepAlives:      true,
 		DisableCompression:     true,
-		MaxResponseHeaderBytes: 64 * 1024,
+		MaxResponseHeaderBytes: maxHead,
 	},
 }
 
@@ -51,11 +63,71 @@ func ask(ctx context.Context, link string, ip netip.Addr) []byte {
 	if r.StatusCode < 200 || r.StatusCode > 299 {
 		return nil
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxDescription))
-	if err != nil {
-		return nil
-	}
+	// What came before the end, an error's too: a device may say it's longer than it is
+	body, _ := io.ReadAll(io.LimitReader(r.Body, maxDescription))
 	return body
+}
+
+// maxHead is as much as is read of an answer's headers.
+const maxHead = 64 * 1024
+
+// loose is a connection to a device whose answer's headers may be wrong in ways Python's
+// http.client let pass and net/http doesn't (a name with a space, two lengths, a length that's
+// no number): all it hands on of them is the status, how the body is sent, and its length when
+// that's a number.
+type loose struct {
+	net.Conn
+	in   *bufio.Reader
+	head *strings.Reader // nil until it's been read
+}
+
+func (c *loose) Read(p []byte) (int, error) {
+	if c.head == nil {
+		head, err := c.readHead()
+		if err != nil {
+			return 0, err
+		}
+		c.head = strings.NewReader(head)
+	}
+	if c.head.Len() > 0 {
+		return c.head.Read(p)
+	}
+	return c.in.Read(p)
+}
+
+func (c *loose) readHead() (string, error) {
+	status, length, chunked, read := "", "", false, 0
+	for {
+		line, err := c.in.ReadSlice('\n')
+		if read += len(line); err != nil || read > maxHead {
+			return "", errors.Join(errors.New("not an HTTP answer"), err)
+		}
+		l := strings.TrimSpace(string(line))
+		if status == "" {
+			status = l
+			continue
+		}
+		if l == "" {
+			break
+		}
+		name, value, _ := strings.Cut(l, ":")
+		value = strings.TrimSpace(value)
+		switch strings.ToLower(strings.TrimSpace(name)) {
+		case "content-length":
+			if length == "" && py.IsDigits(value) && len(value) < 10 {
+				length = value
+			}
+		case "transfer-encoding":
+			chunked = chunked || strings.EqualFold(value, "chunked")
+		}
+	}
+	switch {
+	case chunked:
+		status += "\r\nTransfer-Encoding: chunked"
+	case length != "":
+		status += "\r\nContent-Length: " + length
+	}
+	return status + "\r\nConnection: close\r\n\r\n", nil
 }
 
 // description is what a device says it is. Its texts are its own, cleaned (Clean).
@@ -98,7 +170,7 @@ func tag(xml, name string) string {
 	if !closed {
 		return ""
 	}
-	return Clean(html.UnescapeString(text))
+	return short(Clean(html.UnescapeString(text)))
 }
 
 // samsungInfo is what a Samsung TV says it is at its remote's port; ok is false when it
@@ -115,7 +187,7 @@ func samsungInfo(body []byte) (name, model string, ok bool) {
 	text := func(k string) string {
 		switch v := device[k].(type) {
 		case string:
-			return Clean(v)
+			return short(Clean(v))
 		case float64:
 			return fmt.Sprint(v)
 		}

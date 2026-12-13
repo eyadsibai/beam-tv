@@ -436,6 +436,14 @@ class LinkedSonos(CastTestCase):
         self.assertFalse(self.sonos.state()["muted"])
         self.assertEqual(self.sim.sent(), [])   # the device wasn't even connected to
 
+    def test_status(self):
+        out = self.ok("status", env=self.port, out=re.compile(rb"\nsonos:   volume 25, PLAYING\n\Z")).stdout
+        self.assertIn(b"volume:  30", out)
+        st = json.loads(self.ok("status", "--json", env=self.port, out=re.compile(rb"(?s).+")).stdout)
+        self.assertEqual(st["speaker"], {"id": "arc", "kind": "sonos", "host": self.sonos.host, "reachable": True,
+                                         "volume": 25, "muted": False, "playback": "PLAYING"})
+        self.assertEqual((st["tv"]["volume"], st["sonos"]), (30, st["speaker"]))
+
     def test_beam_tv_vol_is_the_device(self):
         for args, out in ((("tv", "vol"), b"30\n"), (("tv", "vol", "20"), b"20\n"), (("kitchen", "tv", "vol"), b"20\n"),
                           (("tv", "mute"), b"")):

@@ -45,8 +45,8 @@ func openPorts(ctx context.Context, nets []Network, ports ...int) map[netip.Addr
 		found = map[netip.Addr]map[int]bool{}
 		slots = make(chan struct{}, knocksAtOnce())
 		start = time.Now()
-		all   = batches(nets)
 	)
+	all, _ := batches(nets)
 	defer wg.Wait()
 	for b, batch := range all {
 		begin := start.Add(time.Duration(b) * batchEvery)

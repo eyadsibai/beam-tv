@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -37,7 +38,8 @@ displays (Google Cast), any other DLNA TV (casting only), and speakers: Sonos, D
 Cast. On Linux with libcec's cec-client, it also offers the TV this computer is plugged into,
 over HDMI-CEC. Set up one TV or all of them; run it again any time to add another. Nothing
 found? The TV must be on and on the same network as this machine
-(not a guest network); you can also give its address: beam setup 192.168.1.20
+(not a guest network); you can also give its address: beam setup 192.168.1.20, even when
+it's on another network of your home that this machine can reach
 On Omarchy, without Beam's bar widget, it then offers to put it on the bar (asks first).
 `
 
@@ -61,8 +63,7 @@ func (b *beam) setup(ctx context.Context, args []string) int {
 	defer stop()
 	err := b.setUp(ctx, want)
 	if sig := caught(); sig != 0 {
-		b.logErr = "stopped by a signal"
-		return 128 + sig
+		return b.stoppedBy(syscall.Signal(sig))
 	}
 	var quit exitCode
 	switch {
@@ -85,7 +86,7 @@ func (b *beam) quit(format string, args ...any) error {
 
 func (b *beam) setUp(ctx context.Context, want string) error {
 	fmt.Fprintln(b.stdout, "searching the network for TVs and speakers...")
-	found := append(search(ctx, b.stderr), b.onHDMI(ctx)...)
+	found := append(search(ctx, want, b.stderr), b.onHDMI(ctx)...)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

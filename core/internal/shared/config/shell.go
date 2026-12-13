@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -286,7 +287,7 @@ func (f *changed) compare(tmp string, at int, lines []line) error {
 	text := ParseSettings(f.old)
 	for k, want := range f.want {
 		i := withAVariable(lines, k)
-		if v, ok := old[k]; i >= 0 && want != nil && ok && v != text.Value(k) {
+		if v, ok := old[k]; i >= 0 && want != nil && ok && !sameSetting(k, v, text.Value(k)) {
 			return f.unsafeAt(i, "sets this in a way only a shell reads", "")
 		}
 	}
@@ -330,12 +331,39 @@ func (f *changed) compare(tmp string, at int, lines []line) error {
 			if dos {
 				was = strings.TrimSuffix(was, "\r")
 			}
-			if ok != still || was != is {
+			if (ok != still || was != is) && !(f.want["BEAM_TV"] != nil && followsTV(lines, k)) {
 				return f.unsafeAt(min(at, len(lines)-1), "also decides ", k)
 			}
 		}
 	}
 	return nil
+}
+
+// sameSetting says whether two values of a setting say the same: a TV's whatever the order of
+// its fields, or how often one is there.
+func sameSetting(key, a, b string) bool {
+	if a == b || !IsTVKey(key) {
+		return a == b
+	}
+	return maps.Equal(ParseTV(a).vals, ParseTV(b).vals)
+}
+
+// followsTV says whether key changes with the current TV because that's what its lines are for:
+// each a plain one, with $BEAM_TV in its value.
+func followsTV(lines []line, key string) bool {
+	follows := false
+	for _, l := range lines {
+		k, uses, ok := plainLine(l.text)
+		if ok && k == key {
+			if !slices.Contains(uses, "BEAM_TV") {
+				return false
+			}
+			follows = true
+		} else if !ok && assigns("", key).MatchString(l.text) {
+			return false
+		}
+	}
+	return follows
 }
 
 // plain says whether every line of the file as it was is a plain one.

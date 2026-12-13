@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -221,7 +222,7 @@ func (c *change) commit() error {
 }
 
 // usedBelow is an Unsafe when f is the learned file and a line of the config, which is read
-// after it, uses a setting that changes in it.
+// after it, uses a setting that changes in it: but for one that follows the current TV.
 func (c *change) usedBelow(f *changed) error {
 	if f.path != resolve(LearnedFile()) {
 		return nil
@@ -230,7 +231,14 @@ func (c *change) usedBelow(f *changed) error {
 	if err != nil {
 		return err
 	}
-	if i, k := conf.user(f.want); i >= 0 {
+	want := maps.Clone(f.want)
+	if want["BEAM_TV"] != nil && !slices.ContainsFunc(conf.lines, func(l line) bool {
+		_, _, plain := plainLine(l.text)
+		return !plain && usesOf("BEAM_TV").MatchString(l.text)
+	}) {
+		delete(want, "BEAM_TV")
+	}
+	if i, k := conf.user(want); i >= 0 {
 		return conf.unsafeAt(conf.lines[i].was, "uses ", k)
 	}
 	return nil

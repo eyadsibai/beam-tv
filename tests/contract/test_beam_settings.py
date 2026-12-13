@@ -521,7 +521,7 @@ class InTheLog(SettingsTestCase):
         self.write(CONFIG)
         self.home.beam("use", "garage")
         self.home.beam("use")
-        self.assertEqual(self.lines(), [f"beam ERROR use: exit 2 in T: no TV called '…' ({KNOWN})",
+        self.assertEqual(self.lines(), ["beam ERROR use: exit 2 in T: no TV called '…'" + (f" ({KNOWN})" if not GO else ""),
                                         "beam ERROR use: exit 1 in T: usage: beam use <tv>   (see: beam tvs)"])
 
 

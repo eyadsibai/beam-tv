@@ -23,14 +23,22 @@ type Device struct {
 	Cast       string // its Google Cast id, "yes" when it gives none, "" when it's no Cast device with a screen
 }
 
+// Shortfall is what a search couldn't do.
+type Shortfall struct {
+	// Another program has CastingPort, so the search went out from others, at which a firewall
+	// lets no LG TV answer
+	PortTaken bool
+	// How many addresses were asked only by multicast, as they're too many
+	Unasked int
+}
+
 // Find looks for TVs and speakers on nets, three ways at once: by SSDP, by mDNS (Google Cast)
 // and at the ports TVs are controlled at. TVs that can be controlled come first, then those
 // that can only be cast to, then speakers, each by address. The error, when neither search
-// could ask anything, comes with what the ports told. portTaken says that another program has
-// CastingPort, so the search went out from others, at which a firewall lets no LG TV answer.
-func Find(ctx context.Context, nets []Network) (found []Device, portTaken bool, err error) {
+// could ask anything, comes with what the ports told.
+func Find(ctx context.Context, nets []Network) (found []Device, short Shortfall, err error) {
 	if len(nets) == 0 {
-		return nil, false, nil
+		return nil, short, nil
 	}
 	var (
 		wg              sync.WaitGroup
@@ -40,11 +48,11 @@ func Find(ctx context.Context, nets []Network) (found []Device, portTaken bool, 
 		ssdpErr, dnsErr error
 	)
 	wg.Add(3)
-	go func() { defer wg.Done(); said, ssdpErr = ssdp(ctx, nets, func() { portTaken = true }) }()
+	go func() { defer wg.Done(); said, ssdpErr = ssdp(ctx, nets, func() { short.PortTaken = true }) }()
 	go func() {
 		defer wg.Done()
 		var answers []Answer
-		answers, dnsErr = Browse(ctx, nets, CastService)
+		answers, short.Unasked, dnsErr = Browse(ctx, nets, CastService)
 		casts = Casts(answers)
 	}()
 	go func() { defer wg.Done(); open = openPorts(ctx, nets, lgPort, samsungPort, androidPort) }()
@@ -101,9 +109,9 @@ func Find(ctx context.Context, nets []Network) (found []Device, portTaken bool, 
 	found = slices.DeleteFunc(found, func(d Device) bool { return d.Kind == "" })
 	slices.SortStableFunc(found, func(a, b Device) int { return cmp.Compare(order[a.Kind], order[b.Kind]) })
 	if ssdpErr != nil && dnsErr != nil {
-		return found, portTaken, ssdpErr
+		return found, short, ssdpErr
 	}
-	return found, portTaken, nil
+	return found, short, nil
 }
 
 // order is which kinds come first.

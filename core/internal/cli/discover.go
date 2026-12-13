@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"strings"
 	"unicode"
@@ -16,23 +17,32 @@ import (
 )
 
 // Discover is beam-core discover, which the bash beam runs for beam setup and for a config that
-// only a shell reads: what's on the network as JSON, without the names it's set up under.
-func Discover([]string) int {
-	printDevices(os.Stdout, search(context.Background(), os.Stderr), nil)
+// only a shell reads: what's on the network, or at the address given, as JSON, without the names it's set up under.
+func Discover(args []string) int {
+	if _, err := os.Stdout.WriteString(devicesJSON(search(context.Background(), strings.Join(args, " "), os.Stderr), nil)); err != nil {
+		fmt.Fprintf(os.Stderr, "beam: %s\n", config.Describe(err))
+		return 1
+	}
 	return 0
 }
 
 // discover is beam discover: the TVs and speakers on the network, each with the name it's set
 // up under. s is the config.
 func (b *beam) discover(asJSON bool, s *config.Dict) error {
+	ctx, stop, caught := b.untilStopped(context.Background())
+	defer stop()
 	fmt.Fprintln(b.stderr, "searching the network...")
-	devices := search(context.Background(), b.stderr)
+	devices := search(ctx, "", b.stderr)
+	if sig := caught(); sig != 0 {
+		return stopped(sig)
+	}
 	setUpAs := namesOf(s)
+	var out string
 	switch {
 	case asJSON:
-		printDevices(b.stdout, devices, setUpAs)
+		out = devicesJSON(devices, setUpAs)
 	case len(devices) == 0:
-		fmt.Fprintln(b.stdout, "nothing found (see: beam setup --help)")
+		out = "nothing found (see: beam setup --help)\n"
 	default:
 		rows := make([][]string, len(devices))
 		for i, d := range devices {
@@ -41,10 +51,19 @@ func (b *beam) discover(asJSON bool, s *config.Dict) error {
 				rows[i][4] = "(set up as " + n + ")"
 			}
 		}
-		printColumns(b.stdout, rows)
+		out = columns(rows)
 	}
-	return nil
+	_, err := io.WriteString(b.stdout, out)
+	if sig := caught(); sig != 0 {
+		return stopped(sig)
+	}
+	return err
 }
+
+// stopped is the error of a command that a signal ended, by its number.
+type stopped int
+
+func (stopped) Error() string { return "stopped by a signal" }
 
 // isSpeaker says whether a device found is a speaker, not a TV.
 func isSpeaker(d discover.Device) bool {
@@ -69,31 +88,47 @@ func namesOf(s *config.Dict) func(discover.Device) string {
 	}
 }
 
-// search looks for devices, and says on stderr why it couldn't.
-func search(ctx context.Context, stderr io.Writer) []discover.Device {
+// search looks for devices, only for the one at want when that's an address, and says on stderr
+// what it couldn't do.
+func search(ctx context.Context, want string, stderr io.Writer) []discover.Device {
 	if discover.Off() {
 		fmt.Fprintln(stderr, "discover: not searching the network (BEAM_NO_DISCOVERY is set)")
 		return nil
 	}
 	nets, err := discover.Networks()
-	var devices []discover.Device
-	taken := false
-	if err == nil {
-		devices, taken, err = discover.Find(ctx, nets)
+	if addr, bad := netip.ParseAddr(want); bad == nil {
+		if nets, err = discover.At(addr); err == nil && len(nets) == 0 {
+			return nil // beam setup says that nothing answered there
+		}
 	}
-	if taken {
+	if err == nil && len(nets) == 0 {
+		fmt.Fprintln(stderr, "beam: this computer isn't on a home network now (no Wi-Fi or cable with a private address)")
+		return nil
+	}
+	var devices []discover.Device
+	var short discover.Shortfall
+	if err == nil {
+		devices, short, err = discover.Find(ctx, nets)
+	}
+	if ctx.Err() != nil {
+		return nil
+	}
+	if short.PortTaken {
 		beamlog.LogSafe("beam-core", "DEBUG", fmt.Sprintf("discover: another program has UDP port %d, so the search went out from any free one", discover.CastingPort()), "")
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "beam: couldn't search the network:", err)
-	} else if taken && len(devices) == 0 {
+	} else if short.PortTaken && len(devices) == 0 {
 		fmt.Fprintf(stderr, "beam: another program has UDP port %d, which the search uses: a firewall may have hidden an LG TV\n", discover.CastingPort())
+	}
+	if short.Unasked > 0 {
+		fmt.Fprintf(stderr, "beam: this network is large, so %d of its addresses weren't asked one by one; if a device is missing, search again: each time it starts at another place\n", short.Unasked)
 	}
 	return devices
 }
 
-// printDevices prints them as JSON, as jq lays it out; setUpAs may be nil.
-func printDevices(out io.Writer, devices []discover.Device, setUpAs func(discover.Device) string) {
+// devicesJSON is them as JSON, as jq lays it out; setUpAs may be nil.
+func devicesJSON(devices []discover.Device, setUpAs func(discover.Device) string) string {
 	var objects []string
 	for _, d := range devices {
 		text := func(key, value string) string { return fmt.Sprintf("    %q: %s", key, py.DumpsUnicode(value)) }
@@ -106,14 +141,14 @@ func printDevices(out io.Writer, devices []discover.Device, setUpAs func(discove
 		objects = append(objects, "  {\n"+strings.Join(fields, ",\n")+"\n  }")
 	}
 	if objects == nil {
-		fmt.Fprintln(out, "[]")
-		return
+		return "[]\n"
 	}
-	fmt.Fprintf(out, "[\n%s\n]\n", strings.Join(objects, ",\n"))
+	return fmt.Sprintf("[\n%s\n]\n", strings.Join(objects, ",\n"))
 }
 
-// printColumns prints rows as a table, two spaces between its columns.
-func printColumns(out io.Writer, rows [][]string) {
+// columns is rows as a table, two spaces between its columns.
+func columns(rows [][]string) string {
+	var out strings.Builder
 	wide := make([]int, len(rows[0]))
 	for _, row := range rows {
 		for i, cell := range row {
@@ -125,8 +160,9 @@ func printColumns(out io.Writer, rows [][]string) {
 		for i, cell := range row {
 			line.WriteString(cell + strings.Repeat(" ", wide[i]-width(cell)+2))
 		}
-		fmt.Fprintln(out, strings.TrimRight(line.String(), " "))
+		out.WriteString(strings.TrimRight(line.String(), " ") + "\n")
 	}
+	return out.String()
 }
 
 // wideChars are the ranges of characters a terminal gives two cells.

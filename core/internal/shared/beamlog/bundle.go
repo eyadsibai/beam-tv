@@ -138,6 +138,16 @@ func standIns() (names, hosts []stand, known *aliases, err error) {
 		known.taken[py.Lower(name)] = true
 		*to = append(*to, stand{name, kind})
 	}
+	for _, path := range []string{config.LearnedFile(), config.ConfigFile()} { // one set by shell code only
+		text, _ := os.ReadFile(path)
+		for _, m := range setting.FindAllStringSubmatch(string(text), -1) {
+			if m[1] == "TV" && tvs[m[2]] == nil && !known.taken[m[2]] {
+				add(&names, m[2], "tv")
+			} else if m[1] != "TV" && spks[m[2]] == nil && !known.taken[m[2]] {
+				add(&names, m[2], "speaker")
+			}
+		}
+	}
 	var addresses []string
 	for _, n := range tvNames {
 		add(&names, tvs[n].Value("name"), "tv")

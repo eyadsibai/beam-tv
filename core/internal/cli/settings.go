@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"syscall"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
@@ -206,6 +207,10 @@ func (b *beam) settingsCommand(cmd string, args []string) error {
 // failed says why a change or a list couldn't be made. What's wrong with the word given or
 // the config is exit 2, as tvcommon's LookupError and ValueError; anything else is 1.
 func (b *beam) failed(err error) int {
+	var sig stopped
+	if errors.As(err, &sig) {
+		return b.stoppedBy(syscall.Signal(sig))
+	}
 	fmt.Fprintf(b.stderr, "beam: %s\n", strings.Trim(config.Describe(err), "'"))
 	var lookup config.LookupError
 	var readOnly config.ReadOnlyConfig
@@ -213,6 +218,9 @@ func (b *beam) failed(err error) int {
 	var unsafe config.Unsafe
 	if errors.As(err, &unsafe) { // it may name a TV
 		b.logErr = unsafe.Path + " isn't changed: " + unsafe.ForLog()
+	}
+	if errors.As(err, &lookup) { // it names those there are
+		b.logErr, _, _ = strings.Cut(err.Error(), " (")
 	}
 	if errors.As(err, &lookup) || errors.As(err, &readOnly) || errors.As(err, &notText) ||
 		errors.As(err, &unsafe) {

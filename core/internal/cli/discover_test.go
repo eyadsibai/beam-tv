@@ -1,17 +1,17 @@
 package cli
 
 import (
-	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
 )
 
-func TestPrintDevices(t *testing.T) {
-	var out bytes.Buffer
-	printDevices(&out, nil, nil)
+func TestDevicesJSON(t *testing.T) {
+	var out strings.Builder
+	out.WriteString(devicesJSON(nil, nil))
 	d := discover.Device{IP: "192.0.2.5", Kind: "lg", Name: `Télé "x" \ <&>`, CanCast: true}
-	printDevices(&out, []discover.Device{d, {IP: "192.0.2.6"}}, func(d discover.Device) string { return d.Kind })
+	out.WriteString(devicesJSON([]discover.Device{d, {IP: "192.0.2.6"}}, func(d discover.Device) string { return d.Kind }))
 	const want = `[]
 [
   {
@@ -43,10 +43,9 @@ func TestPrintDevices(t *testing.T) {
 	}
 }
 
-func TestPrintColumns(t *testing.T) {
-	var out bytes.Buffer
-	printColumns(&out, [][]string{{"a", "客厅电视", "x"}, {"bb", "e\u0301t", ""}, {"", "📺 TV", "y"}})
-	if want := "a   客厅电视  x\nbb  e\u0301t\n    📺 TV     y\n"; out.String() != want {
-		t.Errorf("%q", out.String())
+func TestColumns(t *testing.T) {
+	out := columns([][]string{{"a", "客厅电视", "x"}, {"bb", "e\u0301t", ""}, {"", "📺 TV", "y"}})
+	if want := "a   客厅电视  x\nbb  e\u0301t\n    📺 TV     y\n"; out != want {
+		t.Errorf("%q", out)
 	}
 }

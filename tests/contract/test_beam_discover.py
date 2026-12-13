@@ -14,6 +14,8 @@ import json
 import os
 import pathlib
 import struct
+import shutil
+import signal
 import subprocess
 import sys
 import unittest
@@ -186,6 +188,16 @@ NEIGHBOUR = """if 1:
 """
 
 
+# Runs a search, sends it a signal and prints how it ended
+STOPPED = """if 1:
+    import subprocess, sys, time
+    p = subprocess.Popen(sys.argv[2:])
+    time.sleep(1.5)
+    p.send_signal(int(sys.argv[1]))
+    print(p.wait())
+"""
+
+
 class DiscoverTestCase(BeamTestCase):
     part = "discover"
     core = True   # the search is beam-core's alone, for the bash beam too
@@ -311,6 +323,21 @@ class Trust(DiscoverTestCase):
         self.assertEqual(got, [found("192.0.2.9", "chromecast", "[2JDen TV", "Google", "]0;xTV", cast=CAST_ID),
                                found("192.0.2.10", "chromecast", "[2J" + "n" * 125, "Google", "Chromecast", cast=CAST_ID)])
 
+    def test_a_description_with_odd_headers(self):
+        # A length that's wrong, twice there or no number, and a name with a space in it
+        for headers in ({"Content-Length": "99999"}, {"Content-Length": "x"}, {"Content-Length": "-1"}, {"Content-length": "7, 7"},
+                        {"X Y": "z"}, {"Transfer-Encoding": "identity"}):
+            with self.subTest(headers=headers):
+                got, _ = self.discover(upnp("192.0.2.9", RENDERER, [200, description("Bravia", "Sony", "KD-55"), headers]))
+                self.assertEqual(got, [BRAVIA_FOUND])
+
+    def test_long_names_are_cut(self):
+        got, _ = self.discover(upnp("192.0.2.9", RENDERER, description("n" * 200, "m" * 200, "o" * 200)),
+                               {"ip": "192.0.2.11", "http_port": 8001,
+                                "pages": {"/api/v2/": json.dumps({"device": {"name": "s" * 200, "modelName": "t" * 200}})}})
+        self.assertEqual(got, [found("192.0.2.11", "samsung", "s" * 128, "Samsung", "t" * 128, can_control=True),
+                               found("192.0.2.9", "dlna", "n" * 128, "m" * 128, "o" * 128)])
+
     def test_junk_stops_nothing(self):
         got, _ = self.discover({"ip": "192.0.2.10", "mdns": "0000840000000001"},
                                {"ip": "192.0.2.11", "mdns": "00008400000000010000" + "0000c00c"},
@@ -343,6 +370,24 @@ class Network(DiscoverTestCase):
         self.check(p, 0, "[]\n", SEARCHING, ("discover", "--json"))
         (line,) = self.home.ran(self.home.log)   # in beam's log, the second time left out as the same
         self.assertRegex(line, r" beam INFO \[\d+\] discover: exit 0 in \d+\.\d\ds$")
+
+    def test_nowhere_to_write_the_list(self):
+        for args in (("discover",), ("discover", "--json")):
+            with self.subTest(args=args):
+                p, _ = self.lab.run(["bash", "-c", '"$@" >/dev/full', "bash", *self.home.argv(*args)],
+                                    self.home.environ(ON), [BRAVIA], cwd=self.home.root)
+                self.assertEqual(p.returncode, 1, p.stderr)
+                self.assertIn("no space left on device", p.stderr.lower())
+
+    def test_stopped(self):
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(sig=sig.name):
+                self.home.log.unlink(missing_ok=True)
+                p, _ = self.lab.run([sys.executable, "-B", "-c", STOPPED, str(int(sig)), *self.home.argv("discover")],
+                                    self.home.environ(ON), [BRAVIA], cwd=self.home.root)
+                self.assertEqual((p.stdout, p.stderr), (f"{-sig}\n", SEARCHING))
+                (line,) = self.home.ran(self.home.log)
+                self.assertRegex(line, rf" beam ERROR \[\d+\] discover: exit {128 + sig} in \d\.\d\ds")
 
     def test_the_switch_keeps_every_packet_home(self):
         for devices in ([], HOUSE):
@@ -434,6 +479,41 @@ class Network(DiscoverTestCase):
         self.assertEqual(heard["192.0.2.9"]["ssdp"], [])
 
 
+class OneAddress(DiscoverTestCase):
+    """beam setup <address> asks that address alone, and one behind a router too."""
+    runs_bash = True
+
+    def look(self, ip, *devices):
+        p, heard = self.lab.run([self.home.beam_path.with_name("beam-core"), "discover", ip], self.home.environ(ON), devices,
+                                cwd=self.home.root)
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        return [d["ip"] for d in json.loads(p.stdout)], heard
+
+    def test_behind_a_router(self):
+        far = {**BRAVIA, "ip": "192.0.2.50"}
+        got, heard = self.look("192.0.2.50", far, BRAVIA)
+        self.assertEqual(got, ["192.0.2.50"])
+        self.assertEqual({s[0] for s in heard["192.0.2.50"]["ssdp"]}, {"unicast"})
+        self.assertEqual(heard["192.0.2.9"]["ssdp"], [])
+
+    def test_set_up_behind_a_router(self):
+        (self.home.bin / "cec-client").unlink()   # setup looks for a TV on HDMI-CEC too
+        p, _ = self.run_in_lab("setup", "192.0.2.50", devices=[{**BRAVIA, "ip": "192.0.2.50"}])
+        self.assertIn("='dlna 192.0.2.50'\n", self.home.config.read_text(), (p.stdout, p.stderr))
+
+    def test_on_this_network(self):
+        # By multicast too, for a TV that answers only that; what else answers it isn't asked for
+        got, heard = self.look("192.0.2.9", {**BRAVIA, "unicast": False}, CHROMECAST)
+        self.assertEqual(got, ["192.0.2.9"])
+        self.assertEqual({q[0] for q in heard["192.0.2.14"]["mdns"]}, {"multicast"})
+
+    def test_nobody_to_ask(self):
+        # This computer's own, a public address and one no TV has
+        for ip in (OWN, "203.0.113.9", "192.0.2.30"):
+            with self.subTest(ip=ip):
+                self.assertEqual(self.look(ip, BRAVIA)[0], [])
+
+
 class AsksAgain(DiscoverTestCase):
     """A request lost, or an answer that comes late (#186). What they ask of a search:
 
@@ -511,6 +591,15 @@ COUNT = """if 1:
     subprocess.run(sys.argv[2:], env={**os.environ, "BEAM_NO_DISCOVERY": ""}, check=True)
     print(sent() - before)
 """
+
+
+class NoNetwork(DiscoverTestCase):
+    def test_it_says_so(self):
+        # In the lab's network, in one of its own without even loopback
+        p, _ = self.lab.run([shutil.which("unshare"), "--user", "--net", "--", *self.home.argv("discover", "--json")],
+                            self.home.environ(ON), cwd=self.home.root)
+        self.check(p, 0, "[]\n", SEARCHING + "beam: this computer isn't on a home network now (no Wi-Fi or cable with a private "
+                   "address)\n", ("discover", "--json"))
 
 
 class WithoutTheCore(DiscoverTestCase):

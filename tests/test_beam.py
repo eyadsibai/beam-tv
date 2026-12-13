@@ -2648,7 +2648,8 @@ class CoreApiTests(unittest.TestCase):
         self.core.write_text(f"""#!/bin/sh
 if [ "$1" = --api ]; then echo asked >> '{self.asked}'; cat '{self.api}'; exit; fi
 echo "$*" >> '{self.runs}'
-case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --json"*) echo '[]' ;; *pid*) echo $$ ;; esac
+case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --json"*) echo '[]' ;; *pid*) echo $$ ;;
+  "beam status") BEAM_CORE_DECLINED=1 exec "$BEAM_SCRIPT" status ;; speaker*) exit 1 ;; esac
 """)
         self.core.chmod(0o755)
         conf = root / "config" / "beam"
@@ -2716,6 +2717,21 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
         for args in (["help"], ["logs"], ["tvs"]):
             p = self.beam(*args)
             self.assertEqual(p.returncode, 0, (args, p.stderr))
+
+    def test_an_older_one_isnt_asked_for_a_speaker(self):
+        # beam-core speaker came with API 3: beside another, the bash beam asks the speaker through
+        # speaker.py (nothing answers here), as it did, and says why once
+        (pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "beam" / "config").write_text(
+            'BEAM_TV=box\nBEAM_TV_box="dlna 127.250.250.250 speaker=den"\nBEAM_SPEAKER_den="heos 127.0.0.1 port=1"\n')
+        for api, asked in ((self.want(), ["speaker heos 127.0.0.1 port=1 status"]), ("2", []), ("1", [])):
+            with self.subTest(api=api):
+                self.api.write_text(api + "\n")
+                self.runs.unlink(missing_ok=True)
+                p = self.beam("status")   # (beam-core hands it back)
+                self.assertEqual(p.returncode, 0, p.stderr)
+                self.assertTrue(p.stdout.endswith("heos:    volume ?\n"), p.stdout)
+                self.assertEqual([r for r in self.ran() if r.startswith("speaker")], asked)
+                self.assertEqual(p.stderr.count("is from a different Beam"), 0 if asked else 1, p.stderr)
 
     def test_a_different_one_is_still_execd(self):
         # beam becomes beam-core, so a signal sent to beam's pid (peek's mpv, say) reaches it

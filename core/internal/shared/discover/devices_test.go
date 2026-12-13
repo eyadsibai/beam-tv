@@ -1,6 +1,7 @@
 package discover
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -182,7 +183,6 @@ func TestAsk(t *testing.T) {
 	defer tls.Close()
 	_, port, _ := net.SplitHostPort(s.Listener.Addr().String())
 	ctx := context.Background()
-	t.Setenv("http_proxy", "http://127.0.0.1:9") // nobody is there: a proxy isn't asked
 	if got := string(ask(ctx, s.URL+"/d.xml", loopback)); got != "here" || hits != 1 {
 		t.Errorf("%q, %d", got, hits)
 	}
@@ -209,6 +209,67 @@ func TestAsk(t *testing.T) {
 	ask(ctx, tls.URL+"/d.xml", loopback)
 	ask(ctx, "file://127.0.0.1/etc/hostname", loopback)
 	ask(ctx, "http://192.0.2.5/d.xml", netip.MustParseAddr("192.0.2.5"))
+}
+
+// Go never asks a proxy for loopback, so these are read, not tried.
+func TestAskerGoesStraightAndGivesUp(t *testing.T) {
+	if asker.Transport.(*http.Transport).Proxy != nil || asker.Timeout != 5*time.Second {
+		t.Error("a proxy, or", asker.Timeout)
+	}
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "here")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer s.Close()
+	defer func(was time.Duration) { asker.Timeout = was }(asker.Timeout)
+	asker.Timeout = 200 * time.Millisecond
+	start := time.Now()
+	got := string(ask(context.Background(), s.URL, loopback))
+	if d := time.Since(start); got != "here" || d > 3*time.Second {
+		t.Errorf("%q after %v", got, d)
+	}
+}
+
+// What Python's http.client let pass, net/http doesn't.
+func TestAskWithOddHeaders(t *testing.T) {
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	answers := make(chan string, 1)
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			http.ReadRequest(bufio.NewReader(c))
+			fmt.Fprint(c, <-answers)
+			c.Close()
+		}
+	}()
+	long := strings.Repeat("x", maxHead)
+	for _, c := range []struct{ answer, want string }{
+		{"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nhere it ends", "here"},
+		{"HTTP/1.1 200 OK\r\nContent-Length: 99\r\n\r\nhere", "here"},
+		{"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nContent-Length: 9\r\n\r\nhere", "here"},
+		{"HTTP/1.1 200 OK\r\nContent-Length: 99999999999999999999\r\n\r\nhere", "here"},
+		{"HTTP/1.1 200 OK\r\nContent-Length: x\r\nno colon\r\na b: \x01\r\n: y\r\n\r\nhere", "here"},
+		{"HTTP/1.1 200\nServer: z\n\nhere", "here"},
+		{"HTTP/1.1 200 OK\r\nTransfer-Encoding: Chunked\r\nContent-Length: 1\r\n\r\n4\r\nhere\r\n0\r\n\r\n", "here"},
+		{"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nhere\r\nzz", "here"},
+		{"HTTP/1.1 200 OK\r\nTransfer-Encoding: what\r\n\r\nhere", "here"},
+		{"HTTP/1.1 404 Not Found\r\n\r\nhere", ""},
+		{"HTTP/1.1 200 OK\r\nA: " + long + "\r\n\r\nhere", ""},
+		{"here\r\n\r\nhere", ""}, {"", ""},
+	} {
+		answers <- c.answer
+		if got := string(ask(context.Background(), "http://"+l.Addr().String(), loopback)); got != c.want {
+			t.Errorf("%.80q: %q", c.answer, got)
+		}
+	}
 }
 
 // refused is a transport for what mustn't be asked.
@@ -279,7 +340,7 @@ func TestKnocks(t *testing.T) {
 		return nil, errOff
 	}
 	openPorts(context.Background(), []Network{n}, 1, 2)
-	want := batches([]Network{n})
+	want, _ := batches([]Network{n})
 	if len(want) != 2 || len(tried) != 2*2*4 {
 		t.Fatal(len(want), tried)
 	}

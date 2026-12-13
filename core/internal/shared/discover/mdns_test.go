@@ -229,6 +229,9 @@ func TestWhatASearchKeepsIsSmall(t *testing.T) {
 		t.Logf("%d KiB for an answer of %d bytes", used, len(data))
 	}
 	runtime.KeepAlive(kept)
+	if all := maxAnswers * 96 >> 10; all > 48 {
+		t.Errorf("%d MiB for a search", all)
+	}
 }
 
 // Whatever comes, it's read without a panic, and what's kept of it is safe to print.
