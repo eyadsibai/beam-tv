@@ -932,10 +932,10 @@ youtube() {
 
 # ---------- what's on the network ----------
 
-# The TVs and speakers on the network, or at the address given, which beam-core looks for
-discover_json() { # [ip]
+# The TVs and speakers on the network, which beam-core looks for
+discover_json() {
   core_ready || die "the searches of the network are $NO_CORE"
-  BEAM_SCRIPT="$SELF" "$CORE" discover "$@"
+  BEAM_SCRIPT="$SELF" "$CORE" discover
 }
 
 # The found devices, each with the name it's set up under ("" when new)

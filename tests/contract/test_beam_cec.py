@@ -1053,6 +1053,18 @@ class Setup(BeamTestCase):
         self.assertEqual(self.saved().get("BEAM_TV_cec"), "cec auto")
         self.assertIn("the TV answers over HDMI-CEC", err)
 
+    def test_the_firewall_isnt_its_business(self):
+        # It isn't cast to, so a firewall that's on isn't mentioned
+        for name, script in (("ufw", "exit 1"), ("systemctl", '[ "$*" = "is-active -q ufw" ]')):
+            path = self.home.bin / name
+            path.unlink(missing_ok=True)
+            path.write_text(f"#!/bin/sh\n{script}\n")
+            path.chmod(0o755)
+            self.addCleanup(path.unlink)
+        out, err = self.setup()
+        self.assertEqual(self.saved().get("BEAM_TV_cec"), "cec auto")
+        self.assertNotIn("firewall", out + err)
+
     def test_one_set_up_before_that_doesnt_answer(self):
         # It keeps its line, what's on it and its place
         conf = ("BEAM_TV=desk\nBEAM_TV_desk='cec auto addr=4 speaker=den'\nBEAM_TV_bed='samsung 127.250.250.250'\n"

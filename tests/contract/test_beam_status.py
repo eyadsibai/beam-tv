@@ -317,6 +317,17 @@ class Videos(BeamTestCase):
         got = json.loads(self.ok("videos", out=re.compile(r"\A\[\n")).stdout)
         self.assertEqual([v["name"] for v in got], ["x.mkv"])
 
+    def test_a_folder_outside_home(self):
+        # Shown whole: only what's in the home folder has a ~, and a folder whose name starts the same isn't in it
+        home = self.home.root / "Videos"
+        self.home.env["HOME"] = str(home)
+        self.video("Videos/in.mkv", 3000)
+        self.video("Videos/sub/in.mkv", 2000)
+        self.video("Videos2/out.mkv", 1000)
+        got = json.loads(self.home.beam("videos", env={"BEAM_VIDEO_DIRS": f"{home}:{home}2"}).stdout)
+        self.assertEqual([(v["folder"], v["path"]) for v in got], [
+            ("~", f"{home}/in.mkv"), ("~/sub", f"{home}/sub/in.mkv"), (f"{home}2", f"{home}2/out.mkv")])
+
     def test_none(self):
         self.ok("videos", out="[]\n")
         (self.home.root / "Videos").mkdir()
