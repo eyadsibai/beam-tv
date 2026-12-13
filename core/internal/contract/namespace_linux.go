@@ -27,7 +27,6 @@ import (
 
 const (
 	stageVar  = "BEAM_CONTRACT_NAMESPACE" // "": not tried; "enter": to set up; "in": there
-	needVar   = "BEAM_TEST_OWN_NETWORK"   // set: a run that can't have one fails
 	notThere  = 125                       // the exit code of "enter" when it can't be set up
 	sysAdmin  = 21                        // CAP_SYS_ADMIN, for the mounts
 	netAdmin  = 12                        // CAP_NET_ADMIN, for loopback
@@ -111,18 +110,6 @@ func covered() []string {
 }
 
 func sessionDir() string { return fmt.Sprintf("/run/user/%d", os.Getuid()) }
-
-// withoutNamespace is runInNamespace's answer where there can be none: the tests run in this
-// process, or fail where they must have one.
-func withoutNamespace() (code int, ran bool) {
-	if !needNamespace() {
-		return 0, false
-	}
-	fmt.Fprintln(os.Stderr, "contract: "+needVar+" is set, so a run without a network of its own fails")
-	return 1, true
-}
-
-func needNamespace() bool { return os.Getenv(needVar) != "" }
 
 func noNamespace(why error) {
 	fmt.Fprintln(os.Stderr, "contract: no network of its own, so only the checks in seal.go:", why)

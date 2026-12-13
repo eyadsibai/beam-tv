@@ -83,15 +83,3 @@ func TestNamespace_OnlySaidToBe(t *testing.T) {
 		}
 	}
 }
-
-// Where a run can't have a network of its own it goes on without, unless CI says it must.
-func TestWithoutNamespace(t *testing.T) {
-	t.Setenv(needVar, "")
-	if code, ran := withoutNamespace(); code != 0 || ran {
-		t.Errorf("not asked for one: exit code %d, ended %t", code, ran)
-	}
-	t.Setenv(needVar, "1")
-	if code, ran := withoutNamespace(); code == 0 || !ran {
-		t.Errorf("asked for one: exit code %d, ended %t", code, ran)
-	}
-}

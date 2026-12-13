@@ -125,7 +125,7 @@ func (p *Process) Write(text string) {
 func (p *Process) mayRead(text string) {
 	p.t.Helper()
 	p.typed += text
-	if err := safeInput(p.typed); err != nil {
+	if err := safeStdin(p.typed); err != nil {
 		p.t.Fatalf("%s wasn't sent %q: %v", p.what, text, err)
 	}
 }

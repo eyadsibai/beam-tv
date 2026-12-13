@@ -241,13 +241,97 @@ func TestAnUnsealedRunIsRefused(t *testing.T) {
 	})
 }
 
+// A host Beam would find is refused, however the setting is written, and one that's loopback
+// is let through.
+func TestAHostAsBeamFindsIt(t *testing.T) {
+	t.Parallel()
+	config := func(text string) func(h *Home) *Home {
+		return func(h *Home) *Home { h.File("config/beam/config", text, 0o600); return h }
+	}
+	env := func(kv string) func(h *Home) *Home { return func(h *Home) *Home { return h.With(kv) } }
+	stdin := func(text string) func(h *Home) *Home { return func(h *Home) *Home { return h.Input(text) } }
+	file := func(name, text string) func(h *Home) *Home {
+		return func(h *Home) *Home {
+			h.must(os.MkdirAll(filepath.Dir(h.Path(name)), 0o700))
+			h.File(name, text, 0o600)
+			return h
+		}
+	}
+	for name, c := range map[string]struct {
+		give func(h *Home) *Home
+		ok   bool
+	}{
+		"a speaker's bare address is a name":     {config("BEAM_SPEAKER_den=arc\n"), false},
+		"quotes inside an address":               {config("BEAM_SPEAKER_den=192.0.\"2.7\"\n"), false},
+		"quotes inside a TV's address":           {config("BEAM_TV_den=\"samsung 192.0.\"2.7\n"), false},
+		"the speaker to use":                     {config("BEAM_SPEAKER=10.1\n"), false},
+		"the speaker to use, exported":           {config("export A=1 BEAM_SPEAKER=10.1\n"), false},
+		"the Sonos to use":                       {config("BEAM_SONOS=10.1\n"), false},
+		"no quotes":                              {config("BEAM_TV_den=samsung tv\n"), false},
+		"an escaped space":                       {config("BEAM_TV_den=lg\\ tv\n"), false},
+		"a variable for the kind":                {config("A=samsung\nBEAM_TV_den=\"$A tv\"\n"), false},
+		"a command for both":                     {config("BEAM_TV_den=`echo lg tv`\n"), false},
+		"after U+2028":                           {config("A=1\u2028BEAM_TV_den=\"lg tv\"\n"), false},
+		"after a semicolon":                      {config("A=1; BEAM_SPEAKER_den=arc\n"), false},
+		"over two lines":                         {config("BEAM_SPEAKER_den=ar\\\nc\n"), false},
+		"over two lines, after a kind":           {config("BEAM_TV_den=\"lg\\\n tv\"\n"), false},
+		"added to":                               {config("BEAM_TV_den=lg\nBEAM_TV_den+=\" tv\"\n"), false},
+		"over two lines, no quotes":              {config("BEAM_TV_den=lg\\\n tv\n"), false},
+		"a variable for all of it":               {config("A='lg tv'\nBEAM_TV_den=\"$A\"\n"), false},
+		"fields first":                           {config("BEAM_TV_den=\"mac=02:00:00:00:00:01 lg x=y tv\"\n"), false},
+		"LG's server in the config":              {config("LGTV_DEVMODE_URL=http://tv\n"), false},
+		"the config from before Beam":            {file("config/media/config", "MEDIA_SONOS=10.1\n"), false},
+		"LG's config from before Beam":           {file("config/lgtv/config.json", `{"host": "tv"}`), false},
+		"a number in it":                         {file("config/lgtv/config.json", `{"host": "10.1"}`), false},
+		"state":                                  {file("state/beam/tvs.json", `{"tvs": [{"Host": "tv"}]}`), false},
+		"a number in state":                      {file("state/beam/tvs.json", `{"host": "10.1"}`), false},
+		"a whole number in state":                {file("state/beam/tvs.json", `{"ip": 3232235777}`), false},
+		"state, a value a line":                  {file("state/beam/seen", "{\"a\": 1}\n{\"address\": \"tv\"}\n"), false},
+		"state, a value over lines":              {file("state/beam/tvs.json", "{\n \"host\":\n \"tv\"\n}\n"), false},
+		"a scene's speaker":                      {file("config/beam/scenes/movie", "beam -s 10.1 vol 5\n"), false},
+		"a speaker of a kind in the environment": {env("BEAM_SPEAKER=sonos:arc"), false},
+		"a speaker's number in the environment":  {env("BEAM_SPEAKER=heos:10.1"), false},
+		"the speaker in the environment":         {env("BEAM_SPEAKER=10.1"), false},
+		"the Sonos in the environment":           {env("BEAM_SONOS=10.1"), false},
+		"LG's server":                            {env("LGTV_DEVMODE_URL=http://tv"), false},
+		"LG's server, a user first":              {env("LGTV_DEVMODE_URL=http://127.0.0.1@tv/x"), false},
+		"a proxy":                                {env("ALL_PROXY=http://tv:80"), false},
+		"a proxy without http":                   {env("https_proxy=tv:80"), false},
+		"a name with a dot, typed":               {stdin("tv.example\n"), false},
+		"a name with a dot among other lines":    {stdin("key up\n tv.example \r\nkey down\n"), false},
+		"a number with a dot after it":           {stdin("10.1.\n"), false},
+		"full-width digits":                      {stdin("\uff11\uff19\uff12.0.2.7\n"), false},
+		"another script's digits, its full stop": {stdin("\u0661\u0669\u0662\u30020\u30022\u30027\n"), false},
+		"a vertical tab after it":                {stdin("192.0.2.7\v\n"), false},
+		"a vertical tab after a number":          {stdin("10.1\v\n"), false},
+		"a character that doesn't show":          {stdin("192.0\u200b.2.7\n"), false},
+
+		"loopback, all ways": {config("A=tv\nBEAM_TV=$A\nBEAM_TV_den=lg\\ 127.0.0.1\nBEAM_TV_bed=\"samsung 127.0.0.2\"\nBEAM_SPEAKER_den=127.0.0.3\n" +
+			"BEAM_SPEAKER=den\nBEAM_SONOS_arc=127.0.0.4\nBEAM_TV_cec=\"cec auto speaker=den\"\nLGTV_DEVMODE_URL=http://127.0.0.1:99/x\n"), true},
+		"a speaker's name":                 {env("BEAM_SPEAKER=den"), true},
+		"a speaker on loopback":            {env("BEAM_SPEAKER=heos:127.0.0.3"), true},
+		"no proxy for a name":              {env("no_proxy=tv"), true},
+		"a proxy on loopback without http": {env("https_proxy=127.0.0.1:9"), true},
+		"state on loopback":                {file("state/beam/tvs.json", `{"host": "127.0.0.1", "ip": null, "address": ""}`), true},
+		"what is typed, harmlessly":        {stdin("key up\ntext hello\nden\n5\n127.0.0.1\nhttps://example.com/a.mp4\n"), true},
+		"half of an address":               {stdin("127.0.0."), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := c.give(New(t))
+			if said := failures(t, h, func(h *Home) { h.Script("exit 0").Wait() }); (said == "") != c.ok {
+				t.Errorf("it said %q", said)
+			}
+		})
+	}
+}
+
 // What's written to a run as it goes is checked too, though an address comes in parts.
 func TestWhatIsTypedIsChecked(t *testing.T) {
 	t.Parallel()
 	h := New(t)
 	for how, write := range map[string]func(h *Home){
-		"Write": func(h *Home) { p := h.Script("cat"); p.Write("a\n192"); p.Write(".0.2.7\n") },
-		"Type":  func(h *Home) { tm := h.Terminal("log"); tm.Type("192"); tm.Type(".0.2.7\r") },
+		"Write": func(h *Home) { p := h.Script("cat"); p.Write("a\n3232"); p.Write("235777\n") },
+		"Type":  func(h *Home) { tm := h.Terminal("log"); tm.Type("3232"); tm.Type("235777\r") },
 	} {
 		if said := failures(t, h, write); !strings.Contains(said, "wasn't sent") {
 			t.Errorf("%s: it said %q", how, said)
@@ -286,11 +370,24 @@ func TestSafeSetting(t *testing.T) {
 		"BEAM_TV_den=lg 127.0.0.2 mac=02:00:00:00:00:01": true, "BEAM_TV_den=cec auto": true, "BEAM_TV_den=cec -x": true, "BEAM_TV=den": true,
 		"BEAM_TV_KIND=lg": true, "LGTV_HOST=": true, "BEAM_SPEAKER_den=heos 127.0.0.9": true, "CEC_STUB_VERSION=6.0.2": true,
 		"BEAM_TV_den=lg tv": false, "BEAM_SPEAKER_den=heos speaker": false, "BEAM_SONOS_den=arc": false, "BEAM_TV_HOST=tv": false,
-		"SONOS_HOST=arc": false,
+		"SONOS_HOST=arc": false, "BEAM_TV_den=cec tv": false,
 	} {
 		name, value, _ := strings.Cut(setting, "=")
 		if err := safeSetting(name, value); (err == nil) != ok {
 			t.Errorf("%s: %v", setting, err)
+		}
+	}
+}
+
+// An address is one however its characters are written.
+func TestSafeInput(t *testing.T) {
+	for text, ok := range map[string]bool{
+		"127.0.0.1": true, "key up": true, "tv": true, "127.1.": true,
+		"10.1": false, "10.1.": false, "10.1\v": false, "a\v10.1": false, "a\u00a010.1": false, "\uff11\uff10.1": false, "10\u30021": false, "10\u200b.1": false, "\u0661\u0660.1": false,
+		"lg:tv": false, "lg\uff1atv": false,
+	} {
+		if err := safeInput(text); (err == nil) != ok {
+			t.Errorf("%q: %v", text, err)
 		}
 	}
 }
@@ -582,5 +679,17 @@ func TestHowManyRunAtOnce(t *testing.T) {
 		if setAtOnce(flags, c.ci); *n != c.want {
 			t.Errorf("given %q, on CI %v: %d at once, want %d", c.args, c.ci, *n, c.want)
 		}
+	}
+}
+
+// Where a run can't have a network of its own it goes on without, unless CI says it must.
+func TestWithoutNamespace(t *testing.T) {
+	t.Setenv(needVar, "")
+	if code, ran := withoutNamespace(); code != 0 || ran {
+		t.Errorf("not asked for one: exit code %d, ended %t", code, ran)
+	}
+	t.Setenv(needVar, "1")
+	if code, ran := withoutNamespace(); code == 0 || !ran {
+		t.Errorf("asked for one: exit code %d, ended %t", code, ran)
 	}
 }
