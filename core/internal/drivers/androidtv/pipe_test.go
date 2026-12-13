@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"math"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
 func TestDpad(t *testing.T) {
@@ -197,6 +200,12 @@ func TestPipePad(t *testing.T) {
 	}
 }
 
+// logged is beam's log (a new one for each aTV).
+func logged() string {
+	b, _ := os.ReadFile(filepath.Join(config.StateDir(), "beam.log"))
+	return string(b)
+}
+
 func TestPipeEnds(t *testing.T) {
 	// the TV goes away: said, and it ends
 	sim, d := aTV(t, nil)
@@ -204,6 +213,15 @@ func TestPipeEnds(t *testing.T) {
 	eventually(t, "ready", func() bool { return strings.Contains(p.out.String(), "power") })
 	sim.Close()
 	says(t, p.ends(), device.ErrUnreachable, "the connection to the TV closed")
+	if got := logged(); !strings.Contains(got, "androidtv pipe: ended by a failure after ") {
+		t.Errorf("logged %q", got)
+	}
+	_, d = aTV(t, nil)
+	p = pipeTo(t, d)
+	p.in.Close()
+	if err, got := p.ends(), logged(); err != nil || !strings.Contains(got, "androidtv pipe: closed after ") {
+		t.Errorf("%v, logged %q", err, got)
+	}
 	// the caller stops it
 	_, d = aTV(t, nil)
 	s := open(t, d)
@@ -316,4 +334,18 @@ func TestAnErrorWithNoName(t *testing.T) {
 	if said.String() != "androidtv: the TV reported an error\n" {
 		t.Errorf("said %q", said.String())
 	}
+}
+
+// Only what changed is said; and it's awake again before POWER may be sent once more.
+func TestPipeSaysOnlyChanges(t *testing.T) {
+	var out text
+	p := &pipe{s: &session{d: &Driver{}}, out: &out, woke: time.Now()}
+	for _, e := range []remotev2.Event{{Kind: remotev2.EventPower}, {Kind: remotev2.EventPower}, {Kind: remotev2.EventApp, App: "a"},
+		{Kind: remotev2.EventApp, App: "a"}, {Kind: remotev2.EventApp}, {Kind: remotev2.EventPower, On: true}} {
+		p.event(e)
+	}
+	if got := out.String(); got != "{\"power\": \"Standby\"}\n{\"app\": \"a\", \"grid\": \"\"}\n{\"power\": \"Active\"}\n" || !p.woke.IsZero() {
+		t.Errorf("said %s, woken %v", got, p.woke)
+	}
+	p.say("nobody to tell %d", 1)
 }
