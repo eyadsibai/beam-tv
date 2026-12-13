@@ -294,6 +294,33 @@ class BeamSpeakerTests(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("no TV found", r.stderr)
 
+    def test_setup_with_a_beam_core_too_old_for_the_tv_saves_nothing(self):
+        # (the current TV is of a kind it does have: what counts is the one being set up)
+        self.conf.write_text('BEAM_TV=living\nBEAM_TV_living="lg 192.0.2.20"\n')
+        before = self.conf.read_text()
+        self.env["STUB_CORE_API"] = "1"
+        r = self.setup_with([{"ip": "192.0.2.60", "kind": "samsung", "name": "Frame"}], "192.0.2.60")
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertRegex(r.stderr, r"beam: an LG, Samsung or HDMI-CEC TV's commands need a newer beam-core "
+                                   r"\(\S+ offers 1, they need 2\); rebuild beam-core: ")
+        self.assertEqual((self.conf.read_text(), self.calls()), (before, []))
+
+    def test_a_tv_of_another_kind_than_the_current_one(self):
+        # beam-core does LG TVs but not HDMI-CEC ones: an LG TV can be set up, and its
+        # Developer Mode renewed, with an HDMI-CEC TV the current one
+        self.conf.write_text('BEAM_TV=desk\nBEAM_TV_desk="cec auto"\nBEAM_TV_living="lg 192.0.2.20"\n')
+        self.env["STUB_CORE_API"] = "1"
+        keys = self.conf.parent / "keys"
+        keys.mkdir()
+        (keys / "living.lg-devmode-token").write_text("token\n")
+        lgtv = self.root / "stubs" / "lgtv"
+        lgtv.write_text(lgtv.read_text().replace("exit 1", "exit 0"))
+        self.beam("devmode", "renew")
+        self.assertEqual(self.calls(), ["lgtv devmode renew"])
+        r = self.setup_with([{"ip": "192.0.2.61", "kind": "lg", "name": "Den"}], "192.0.2.61")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("lg 192.0.2.61", self.conf.read_text())
+
     def test_setup_with_speakers_and_no_tv_set_up(self):
         self.conf.write_text("")
         r = self.setup_with([{"ip": "192.0.2.50", "kind": "heos", "name": "Den"}])
