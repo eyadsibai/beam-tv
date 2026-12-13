@@ -596,6 +596,8 @@ func TestEveryDialIsHere(t *testing.T) {
 	except := map[string]string{
 		"internal/cli/screen.go":     `net.Dial("unix"`,     // a socket file
 		"internal/shared/wol/wol.go": `net.ResolveUDPAddr(`, // broadcast addresses only
+		// the tests' simulated TV, never shipped: it fetches from its own address, not any of this computer's
+		"internal/sim/simkit/dlna.go": `d := net.Dialer{Timeout: fetchStall, LocalAddr: &net.TCPAddr{IP: net.ParseIP(p.host)}}`,
 	}
 	root := filepath.Join("..", "..", "..")
 	files := 0
