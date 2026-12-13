@@ -90,10 +90,7 @@ func (r scale) raw(percent int) *big.Int {
 	part.Mul(part, big.NewInt(int64(max(0, min(100, percent)))))
 	n := roundFloat(quo(part, big.NewInt(100)) / float(r.step))
 	n.Mul(n, r.step).Add(n, r.lo)
-	switch {
-	case n.Cmp(r.lo) < 0:
-		return r.lo
-	case n.Cmp(r.hi) > 0:
+	if n.Cmp(r.hi) > 0 { // rounded up past it
 		return r.hi
 	}
 	return n

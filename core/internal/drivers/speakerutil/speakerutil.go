@@ -13,7 +13,6 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"syscall"
 	"unicode"
 	"unicode/utf8"
 
@@ -44,7 +43,8 @@ func Transport(dial Dial, seen *FirstLine) *http.Transport {
 	}
 }
 
-// FirstLine keeps the start of what a connection read, up to its first line's end.
+// FirstLine keeps the start of what a connection read: its first line is in there, when it's
+// one Python would take.
 type FirstLine struct {
 	mu  sync.Mutex
 	buf []byte
@@ -56,9 +56,6 @@ const StatusLineLimit = 65536
 func (f *FirstLine) add(p []byte) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if bytes.IndexByte(f.buf, '\n') >= 0 || len(f.buf) > StatusLineLimit {
-		return
-	}
 	f.buf = append(f.buf, p[:min(len(p), StatusLineLimit+1-len(f.buf))]...)
 }
 
@@ -138,9 +135,6 @@ func Why(err error) (string, bool) {
 // TimedOut says whether err is one Python raises as TimeoutError: a deadline, or the
 // system's own ETIMEDOUT.
 func TimedOut(err error) bool {
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, syscall.ETIMEDOUT) {
-		return true
-	}
 	var dns *net.DNSError
 	var ne net.Error
 	return !errors.As(err, &dns) && errors.As(err, &ne) && ne.Timeout()
@@ -166,9 +160,6 @@ func JSONObject(b []byte) *py.Object {
 	if !utf8.Valid(b) {
 		return nil
 	}
-	v, err := py.Load(b)
-	if err != nil {
-		return nil
-	}
+	v, _ := py.Load(b) // (nil when it isn't JSON)
 	return py.AsObject(v)
 }

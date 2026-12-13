@@ -63,7 +63,7 @@ func (s *Speaker) get(ctx context.Context, path string) (*py.Object, error) {
 		if speakerutil.TimedOut(err) {
 			return nil, late(err)
 		}
-		why, ok := broken(err, &seen, resp != nil)
+		why, ok := broken(err, &seen)
 		if !ok {
 			return nil, odd
 		}
@@ -92,14 +92,12 @@ func (s *Speaker) get(ctx context.Context, path string) (*py.Object, error) {
 // refused"), or http.client's, which for a reply that isn't HTTP are the first line of it;
 // no more than 200 characters. False for a reply that began as HTTP and that Go can't read
 // (a malformed header, a chunk cut short).
-func broken(err error, seen *speakerutil.FirstLine, answered bool) (string, bool) {
+func broken(err error, seen *speakerutil.FirstLine) (string, bool) {
 	if why, ok := speakerutil.Why(err); ok {
 		return why, true
 	}
 	line := seen.Line()
 	switch {
-	case answered:
-		return "", false
 	case line == "":
 		return "Remote end closed connection without response", true
 	case strings.Contains(err.Error(), "headers exceeded") && !strings.HasSuffix(line, "\n"):
@@ -136,10 +134,8 @@ func wholeNumber(v any) (n *big.Int, isBool, ok bool) {
 		}
 		return new(big.Int), true, true
 	case py.Number:
-		if !v.IsFloat() {
-			n, ok = new(big.Int).SetString(string(v), 10)
-			return n, false, ok
-		}
+		n, ok = new(big.Int).SetString(string(v), 10) // (not a float's text)
+		return n, false, ok
 	}
 	return nil, false, false
 }

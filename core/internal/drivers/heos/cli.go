@@ -47,11 +47,7 @@ func (s *Speaker) connect(ctx context.Context) (*conn, error) {
 		if ctx.Err() != nil || speakerutil.TimedOut(err) {
 			return nil, speakerutil.Fail(device.ErrNoAnswer, fmt.Sprintf("%s didn't answer (HEOS, port %d)", s.host, s.port), err)
 		}
-		why, ok := speakerutil.Why(err)
-		if !ok {
-			why = err.Error()
-		}
-		return nil, speakerutil.Fail(device.ErrUnreachable, fmt.Sprintf("can't reach %s (HEOS, port %d): %s", s.host, s.port, why), err)
+		return nil, speakerutil.Fail(device.ErrUnreachable, fmt.Sprintf("can't reach %s (HEOS, port %d): %s", s.host, s.port, why(err)), err)
 	}
 	c := &conn{ctx: ctx, net: nc, host: host, peer: host}
 	c.stop = context.AfterFunc(ctx, func() { nc.SetDeadline(time.Unix(1, 0)) })
@@ -66,20 +62,20 @@ func (c *conn) close() {
 	c.net.Close()
 }
 
-// late is no answer by the deadline, and lost a connection that broke.
-func (c *conn) late() error {
-	return speakerutil.Fail(device.ErrNoAnswer, c.host+" didn't answer in time (HEOS)", c.ctx.Err())
+// why is the system's reason for err.
+func why(err error) string {
+	if s, ok := speakerutil.Why(err); ok {
+		return s
+	}
+	return err.Error() // (not one the system gave: none is known)
 }
 
+// lost is a read or a write that failed: too late, or on a connection that broke.
 func (c *conn) lost(err error) error {
-	if c.ctx.Err() != nil || speakerutil.TimedOut(err) {
-		return c.late()
+	if speakerutil.TimedOut(err) {
+		return speakerutil.Fail(device.ErrNoAnswer, c.host+" didn't answer in time (HEOS)", errors.Join(c.ctx.Err(), err))
 	}
-	why, ok := speakerutil.Why(err)
-	if !ok {
-		why = err.Error()
-	}
-	return speakerutil.Fail(device.ErrNoAnswer, fmt.Sprintf("lost %s (HEOS): %s", c.host, why), err)
+	return speakerutil.Fail(device.ErrNoAnswer, fmt.Sprintf("lost %s (HEOS): %s", c.host, why(err)), err)
 }
 
 func (c *conn) tooLong() error {
@@ -98,19 +94,15 @@ func (c *conn) line() ([]byte, error) {
 			}
 			return line, nil
 		}
-		if c.ctx.Err() != nil {
-			return nil, c.late()
-		}
 		if len(c.buf) > maxReply {
 			return nil, c.tooLong()
 		}
 		n, err := c.net.Read(chunk)
 		c.buf = append(c.buf, chunk[:n]...)
-		switch {
-		case n > 0 || err == nil:
-		case errors.Is(err, io.EOF):
+		if errors.Is(err, io.EOF) {
 			return nil, speakerutil.Fail(device.ErrNoAnswer, c.host+" closed the connection (HEOS)", err)
-		default:
+		}
+		if err != nil {
 			return nil, c.lost(err)
 		}
 	}
@@ -141,10 +133,9 @@ func (c *conn) command(name string, attrs ...string) (map[string]string, any, er
 		if head == nil {
 			return nil, nil, speakerutil.Fail(device.ErrBadReply, c.host+" answered something that isn't HEOS", nil)
 		}
-		said, message := "", ""
-		if head.Has("command") { // (the spec's own examples pad it with spaces: " player/ get_volume ")
-			said = strings.Join(py.Fields(py.Str(head.Get("command"))), "")
-		}
+		// (the spec's own examples pad it with spaces: " player/ get_volume ")
+		said := strings.Join(py.Fields(py.Str(head.Get("command"))), "")
+		message := ""
 		if head.Has("message") {
 			message = py.Str(head.Get("message"))
 		}

@@ -8,9 +8,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"reflect"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -18,8 +20,8 @@ import (
 )
 
 // server answers each path under /YamahaExtendedControl/v1/ with replies[path], the bytes
-// of a whole HTTP reply (ok makes one), and hangs up. "<hang>" says nothing and waits. A
-// path that isn't there gets {"response_code": 0}.
+// of a whole HTTP reply (ok makes one), and hangs up. "<hang>" says nothing and waits,
+// and "<reset>" at an answer's end breaks the connection after it. A path that isn't there gets {"response_code": 0}.
 type server struct {
 	port int
 	mu   sync.Mutex
@@ -57,7 +59,11 @@ func serve(t *testing.T, replies map[string]string) *server {
 					io.Copy(io.Discard, c)
 					return
 				}
-				io.WriteString(c, out)
+				out, reset := strings.CutSuffix(out, "<reset>")
+				if io.WriteString(c, out); reset {
+					time.Sleep(20 * time.Millisecond)
+					c.(*net.TCPConn).SetLinger(0)
+				}
 			}()
 		}
 	}()
@@ -81,7 +87,7 @@ func ok(body string) string {
 func status(rest string) string { return ok(`{"response_code": 0` + rest + `}`) }
 
 func features(rangeStep string) string {
-	return status(`, "zone": [{"id": "other"}, {"id": "main", "range_step": [{"id": "x"}, {"id": "volume", ` + rangeStep + `}]}]`)
+	return status(`, "zone": [{"id": "other", "range_step": [{"id": "volume", "max": 9000}]}, {"id": "main", "range_step": [{"id": "x"}, {"id": "volume", ` + rangeStep + `}]}]`)
 }
 
 func open(t *testing.T, host string, port int, zone string) device.Speaker {
@@ -176,6 +182,11 @@ func TestRange(t *testing.T) {
 		{`"max": "1_61", "step": 0`, `"volume": 161`, 100, "53"},
 		{`"max": 100.9, "step": null`, `"volume": 50, "max_volume": 200`, 25, "66"}, // no step: the max_volume
 		{`"max": 100, "step": 1000`, `"volume": 50`, 50, "0"},
+		{`"max": 60.9`, `"volume": 30`, 50, "20"},
+		{`"max": 7, "step": 5`, `"volume": 7`, 100, "0"},
+		{`"max": 2, "step": 3`, `"volume": 2`, 100, "0"},
+		{`"min": -5`, `"volume": 50, "max_volume": 100`, 50, "33"}, // no max: the max_volume
+		{`"max": 1` + strings.Repeat("0", 400), `"volume": 50, "max_volume": 100`, 50, "33"},
 		{`"min": 5, "max": 5`, `"volume": 50, "max_volume": 100`, 50, "33"},
 		{`"min": 5`, `"volume": 50, "max_volume": true`, 100, "0"},
 		{`"max": 1e999`, `"volume": 50, "max_volume": 100`, 50, "33"},
@@ -199,10 +210,40 @@ func TestRange(t *testing.T) {
 			t.Errorf("%s, %s: %+v %v, %v %q", c.rangeStep, c.status, v, err, set, said[len(said)-1])
 		}
 	}
+	// a step never goes past either end, even where the steps don't meet it
+	for _, c := range []struct {
+		rangeStep, volume string
+		step              int
+		want              string
+	}{{`"max": 499, "step": 1000`, "499", 5, "0"}, {`"max": 7, "step": 4`, "7", 5, "7"}, {`"min": 10, "max": 20`, "10", -5, "10"}} {
+		s := serve(t, map[string]string{"main/getStatus": status(`, "volume": ` + c.volume), "system/getFeatures": features(c.rangeStep)})
+		err := open(t, "127.0.0.1", s.port, "").SetVolume(ctx, device.VolumeChange{Step: c.step})
+		if said := s.said(); err != nil || said[len(said)-1] != "main/setVolume?volume="+c.want {
+			t.Errorf("%s from %s by %d: %v %q", c.rangeStep, c.volume, c.step, err, said)
+		}
+	}
 	// numbers no float holds: refused, as nothing can be worked out from them
 	s := serve(t, map[string]string{"main/getStatus": status(`, "volume": 1, "max_volume": 1` + strings.Repeat("0", 400)), "system/getFeatures": status("")})
 	_, err := open(t, "127.0.0.1", s.port, "").Volume(ctx)
 	wantErr(t, err, device.ErrBadReply, "127.0.0.1 didn't say its volume range (MusicCast)")
+}
+
+// What the first of a command's requests is refused is the answer, and nothing is set.
+func TestRefusedOnTheWay(t *testing.T) {
+	refused := ok(`{"response_code": 3}`)
+	for at, replies := range map[string]map[string]string{
+		"main/getStatus":     {"main/getStatus": refused, "system/getFeatures": features(`"max": 100`)},
+		"system/getFeatures": {"main/getStatus": status(`, "volume": 5, "max_volume": 9`), "system/getFeatures": refused},
+	} {
+		for _, c := range []device.VolumeChange{{To: 5}, {Step: 5}} {
+			s := serve(t, replies)
+			wantErr(t, open(t, "127.0.0.1", s.port, "").SetVolume(context.Background(), c), device.ErrRefused,
+				"127.0.0.1 refused "+at+" (MusicCast response_code 3)")
+			if said := s.said(); said[len(said)-1] != at {
+				t.Errorf("%q", said)
+			}
+		}
+	}
 }
 
 func TestOddAnswers(t *testing.T) {
@@ -254,7 +295,12 @@ func TestHTTP(t *testing.T) {
 		{"not HTTP, long", strings.Repeat("é", 300) + "\r\n", device.ErrNoAnswer, cant + strings.Repeat("Ã©", 100)},
 		{"not HTTP, nothing to show", "\x07\r\n\r\n", device.ErrNoAnswer, cant + "BadStatusLine"},
 		{"an endless status line", strings.Repeat("x", 70000), device.ErrNoAnswer, cant + "got more than 65536 bytes when reading status line"},
+		{"not HTTP, cut off", "garbage", device.ErrNoAnswer, cant + "garbage"},
+		{"not HTTP, as long as a line may be", strings.Repeat("x", 65534) + "\r\n", device.ErrNoAnswer, cant + strings.Repeat("x", 200)},
+		{"not a status", "HTTP/1.1 abc\r\n\r\n", device.ErrNoAnswer, cant + "HTTP/1.1 abc"},
 		// Go's own words here would quote the speaker
+		{"an endless header", "HTTP/1.1 200 OK\r\nX: " + strings.Repeat("x", 70000), device.ErrBadReply, odd},
+		{"a chunk cut short after a whole answer", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nff\r\n" + body, device.ErrBadReply, odd},
 		{"a bad header", "HTTP/1.1 200 OK\r\nsecret \x1b[2J\r\n\r\n" + body, device.ErrBadReply, odd},
 		{"a chunk cut short", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nff\r\n{", device.ErrBadReply, odd},
 	} {
@@ -283,6 +329,18 @@ func TestNoAnswer(t *testing.T) {
 	l.Close()
 	wantErr(t, open(t, "127.0.0.1", port, "").Mute(ctx, true), device.ErrNoAnswer, "can't reach 127.0.0.1 (MusicCast): Connection refused")
 
+	was := dial
+	defer func() { dial = was }()
+	dial = func(context.Context, string, string) (net.Conn, error) {
+		return nil, &net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.ETIMEDOUT)}
+	}
+	wantErr(t, open(t, "127.0.0.1", port, "").Mute(ctx, true), device.ErrNoAnswer, "127.0.0.1 didn't answer in time (MusicCast)")
+	dial = was
+
+	// a connection that breaks in the middle of an answer
+	s := serve(t, map[string]string{"main/setMute": "HTTP/1.1 200 OK\r\nContent-Length: 900\r\n\r\n{\"response_code\": 0}<reset>"})
+	wantErr(t, open(t, "127.0.0.1", s.port, "").Mute(ctx, true), device.ErrNoAnswer, "can't reach 127.0.0.1 (MusicCast): Connection reset by peer")
+
 	// the deadline is for all the requests together, and for a body that never ends
 	patient(t, 150*time.Millisecond)
 	for _, hung := range []string{"main/getStatus", "system/getFeatures", "main/setVolume"} {
@@ -298,7 +356,7 @@ func TestCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(50*time.Millisecond, cancel)
 	start := time.Now()
-	if err := open(t, "127.0.0.1", s.port, "").Mute(ctx, true); !errors.Is(err, context.Canceled) || time.Since(start) > 2*time.Second {
+	if err := open(t, "127.0.0.1", s.port, "").Mute(ctx, true); !errors.Is(err, context.Canceled) || err.Error() != "127.0.0.1 didn't answer in time (MusicCast)" || time.Since(start) > 2*time.Second {
 		t.Errorf("%v after %v", err, time.Since(start))
 	}
 }

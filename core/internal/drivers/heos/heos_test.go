@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"reflect"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -151,6 +153,7 @@ func TestCommands(t *testing.T) {
 		{"past 100", func(s device.Speaker) error { return s.SetVolume(ctx, device.VolumeChange{To: 150}) }, []string{"set_volume?pid=-5&level=100"}},
 		{"below 0", func(s device.Speaker) error { return s.SetVolume(ctx, device.VolumeChange{To: -1}) }, []string{"set_volume?pid=-5&level=0"}},
 		{"up", func(s device.Speaker) error { return s.SetVolume(ctx, device.VolumeChange{Step: 5}) }, []string{"volume_up?pid=-5&step=5"}},
+		{"up 1", func(s device.Speaker) error { return s.SetVolume(ctx, device.VolumeChange{Step: 1}) }, []string{"volume_up?pid=-5&step=1"}},
 		{"down 10", func(s device.Speaker) error { return s.SetVolume(ctx, device.VolumeChange{Step: -10}) }, []string{"volume_down?pid=-5&step=10"}},
 		{"up 11", func(s device.Speaker) error { return s.SetVolume(ctx, device.VolumeChange{Step: 11}) }, []string{"get_volume?pid=-5", "set_volume?pid=-5&level=41"}},
 		{"down 40", func(s device.Speaker) error { return s.SetVolume(ctx, device.VolumeChange{Step: -40}) }, []string{"get_volume?pid=-5", "set_volume?pid=-5&level=0"}},
@@ -210,9 +213,14 @@ func TestPlayerByTheAddressReached(t *testing.T) {
 		_, port, _ := net.SplitHostPort(addr)
 		return was(ctx, network, "127.0.0.1:"+port)
 	}
-	s := serve(t, map[string]string{"get_players": players(`[{"pid": 1, "ip": "192.0.2.1"}, {"pid": 2, "ip": "127.0.0.1"}]`)})
-	if err := open(t, "den.local", s.port).Mute(context.Background(), true); err != nil || len(s.said()) != 2 || s.said()[1] != "set_mute?pid=2&state=on" {
-		t.Errorf("%q, %v", s.said(), err)
+	for host, want := range map[string]string{"den.local": "set_mute?pid=2&state=on", "192.0.2.3": "set_mute?pid=3&state=on"} {
+		s := serve(t, map[string]string{"get_players": players(`[{"pid": 1, "ip": "192.0.2.1"}, {"pid": 2, "ip": "127.0.0.1"}]`)})
+		if host == "192.0.2.3" { // the address set up is in a player's ip, though another was reached
+			s = serve(t, map[string]string{"get_players": players(`[{"pid": 1, "ip": "192.0.2.1"}, {"pid": 3, "ip": "192.0.2.3"}]`)})
+		}
+		if err := open(t, host, s.port).Mute(context.Background(), true); err != nil || len(s.said()) != 2 || s.said()[1] != want {
+			t.Errorf("%s: %q, %v", host, s.said(), err)
+		}
 	}
 }
 
@@ -286,6 +294,53 @@ func TestNoAnswer(t *testing.T) {
 	wantErr(t, err, device.ErrUnreachable, fmt.Sprintf("can't reach 127.0.0.1 (HEOS, port %d): Connection refused", port))
 }
 
+// brokenConn fails each read and write with its errors (none: it works, and reads nothing).
+type brokenConn struct {
+	net.Conn
+	read, write error
+}
+
+func (c brokenConn) Read([]byte) (int, error)    { return 0, c.read }
+func (c brokenConn) Write(b []byte) (int, error) { return len(b), c.write }
+func (c brokenConn) Close() error                { return nil }
+func (c brokenConn) SetDeadline(time.Time) error { return nil }
+func (c brokenConn) RemoteAddr() net.Addr        { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)} }
+
+func TestABrokenConnection(t *testing.T) {
+	was := dial
+	defer func() { dial = was }()
+	reset := &net.OpError{Op: "read", Err: os.NewSyscallError("read", syscall.ECONNRESET)}
+	timedOut := &net.OpError{Op: "read", Err: os.NewSyscallError("read", syscall.ETIMEDOUT)}
+	for _, c := range []struct {
+		conn brokenConn
+		want string
+	}{
+		{brokenConn{read: reset}, "lost 127.0.0.1 (HEOS): Connection reset by peer"},
+		{brokenConn{write: reset, read: timedOut}, "lost 127.0.0.1 (HEOS): Connection reset by peer"},
+		{brokenConn{read: timedOut}, "127.0.0.1 didn't answer in time (HEOS)"},
+		{brokenConn{read: errors.New("some reason")}, "lost 127.0.0.1 (HEOS): some reason"},
+	} {
+		dial = func(context.Context, string, string) (net.Conn, error) { return c.conn, nil }
+		wantErr(t, open(t, "127.0.0.1", 1255).Mute(context.Background(), true), device.ErrNoAnswer, c.want)
+	}
+	dial = func(context.Context, string, string) (net.Conn, error) { return nil, timedOut }
+	wantErr(t, open(t, "127.0.0.1", 1255).Mute(context.Background(), true), device.ErrNoAnswer, "127.0.0.1 didn't answer (HEOS, port 1255)")
+}
+
+// What the first of a command's requests is refused is the answer, and nothing else is sent.
+func TestRefusedOnTheWay(t *testing.T) {
+	ctx := context.Background()
+	s := serve(t, map[string]string{"get_players": refusal("get_players", "text=no"), "get_volume": refusal("get_volume", "text=no")})
+	wantErr(t, open(t, "127.0.0.1", s.port).Mute(ctx, true), device.ErrRefused, "127.0.0.1 refused player/get_players: no")
+	wantErr(t, open(t, "127.0.0.1", s.port, "pid", "5").SetVolume(ctx, device.VolumeChange{Step: 20}), device.ErrRefused, "127.0.0.1 refused player/get_volume: no")
+	if len(s.said()) != 2 {
+		t.Errorf("%q", s.said())
+	}
+	// and a refusal that says nothing at all
+	s = serve(t, map[string]string{"set_mute": `{"heos": {"command": "player/set_mute", "result": "fail"}}` + "\r\n"})
+	wantErr(t, open(t, "127.0.0.1", s.port, "pid", "5").Mute(ctx, true), device.ErrRefused, "127.0.0.1 refused player/set_mute: it failed")
+}
+
 // An address that never answers, or a name whose lookup hangs, is "didn't answer".
 func TestConnectingIsHeldToTheDeadline(t *testing.T) {
 	was := dial
@@ -320,6 +375,9 @@ func TestStatus(t *testing.T) {
 		Answered: device.SpeakerAnswered{Volume: true, Mute: true, Playback: true}}); err != nil || st != want || s.conns != 1 {
 		t.Errorf("%+v, %v, %d connections", st, err, s.conns)
 	}
+	s = serve(t, map[string]string{"get_volume": reply("get_volume", "level=30"), "get_mute": refusal("get_mute", "text=no")})
+	_, err = open(t, "127.0.0.1", s.port, "pid", "5").Status(ctx)
+	wantErr(t, err, device.ErrRefused, "127.0.0.1 refused player/get_mute: no")
 	// any part that fails fails it all
 	for name, message := range map[string]string{"get_mute": "state=maybe", "get_volume": "", "get_play_state": ""} {
 		bad := map[string]string{}
@@ -336,8 +394,9 @@ func TestStatus(t *testing.T) {
 	}
 	for state, want := range map[string]string{"play": "PLAYING", "stop": "STOPPED", "odd": ""} {
 		good["get_play_state"] = reply("get_play_state", "state="+state)
+		good["get_mute"] = reply("get_mute", "state=off")
 		s := serve(t, good)
-		if st, err := open(t, "127.0.0.1", s.port, "pid", "5").Status(ctx); err != nil || st.Playback != want {
+		if st, err := open(t, "127.0.0.1", s.port, "pid", "5").Status(ctx); err != nil || st.Playback != want || st.Volume.Muted {
 			t.Errorf("%s: %+v, %v", state, st, err)
 		}
 	}

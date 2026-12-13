@@ -92,7 +92,7 @@ func (s *Speaker) findPlayer(c *conn) (string, error) {
 	var players, mine []*py.Object
 	for _, v := range list {
 		p := py.AsObject(v)
-		if p == nil || !p.Has("pid") || !pidPattern.MatchString(py.Str(p.Get("pid"))) {
+		if !pidPattern.MatchString(py.Str(p.Get("pid"))) {
 			continue
 		}
 		players = append(players, p)

@@ -41,7 +41,7 @@ func TestPort(t *testing.T) {
 			t.Errorf("port %q = %d, %v", in, got, err)
 		}
 	}
-	for _, in := range []string{"0", "65536", "-1", "+80", "1_0", "x", "8 0", " 80", "²", "99999999999999999999999"} {
+	for _, in := range []string{"0", "65536", "-1", "+80", "1_0", "x", "8 0", " 80", "²", "99999999999999999999999", "18446744073709551696"} {
 		if got, err := port(in); err == nil || !strings.HasPrefix(err.Error(), "not a port: '") {
 			t.Errorf("port %q = %d, %v", in, got, err)
 		}
@@ -75,6 +75,27 @@ func TestWhyAndTimedOut(t *testing.T) {
 	// gaierror isn't a TimeoutError
 	if dns := (&net.DNSError{IsTimeout: true}); TimedOut(dns) {
 		t.Error("a failed lookup is a timeout")
+	}
+}
+
+func TestFirstLine(t *testing.T) {
+	for _, c := range []struct {
+		reads []string
+		want  string
+	}{
+		{nil, ""},
+		{[]string{"ICY 2", "00\r\nsecret"}, "ICY 200\r\n"},
+		{[]string{"\nsecond\n", "third"}, "\n"},
+		{[]string{"\xe9", "x"}, "\u00e9x"},
+		{[]string{strings.Repeat("x", 60000), strings.Repeat("y", 60000), "z"}, strings.Repeat("x", 60000) + strings.Repeat("y", StatusLineLimit+1-60000)},
+	} {
+		var f FirstLine
+		for _, r := range c.reads {
+			f.add([]byte(r))
+		}
+		if got := f.Line(); got != c.want {
+			t.Errorf("%.20q: %.40q (%d), want %.40q", c.reads, got, len(got), c.want)
+		}
 	}
 }
 
