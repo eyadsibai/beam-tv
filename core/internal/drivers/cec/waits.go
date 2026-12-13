@@ -35,7 +35,13 @@ type waits struct {
 	open    secs // for cec-client to open the adapter
 	command secs // for one command's answer
 	active  secs // `as` in single-command mode waits up to 15 s for the switch itself
+	list    secs // cec-client -l
+	poll    secs // the pipe asks the TV's power this often
 }
+
+// idle is how long the remote and the pipe hold the adapter unused before letting it go,
+// so the bar's status and other commands get it between bursts of keys. Not capped.
+const idle = 3 * time.Second
 
 // MaxSteps is how many times vol N presses volume up or down at most.
 const maxSteps = 60
@@ -43,13 +49,14 @@ const maxSteps = 60
 // waitsNow are the waits, each capped by BEAM_TEST_CEC_WAIT=<secs> (for tests only, as in
 // cectv: a stuck adapter or a held lock then takes seconds) when it's a positive number.
 func waitsNow() waits {
-	w := waits{lock: secs{n: 20}, open: secs{n: 15}, command: secs{n: 10}, active: secs{n: 25}}
+	w := waits{lock: secs{n: 20}, open: secs{n: 15}, command: secs{n: 10}, active: secs{n: 25}, list: secs{n: 15},
+		poll: secs{n: 15}}
 	f, ok := py.ParseFloat(os.Getenv("BEAM_TEST_CEC_WAIT"))
 	if !ok || !(f > 0) || math.IsInf(f, 1) {
 		return w
 	}
 	capped := secs{n: f, float: f != math.Trunc(f)}
-	for _, s := range []*secs{&w.lock, &w.open, &w.command, &w.active} {
+	for _, s := range []*secs{&w.lock, &w.open, &w.command, &w.active, &w.list, &w.poll} {
 		if capped.n < s.n { // min(w, cap): the wait itself when they're equal
 			*s = capped
 		}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -86,27 +87,34 @@ func TestVoiceCEC(t *testing.T) {
 	if !v.argsFirst || !v.levelOnly || v.failedAs {
 		t.Errorf("cectv checked arguments first, printed vol's level alone and worded failures whole: %+v", v)
 	}
-	for verb, want := range map[string]string{
-		"app":      "app isn't available over HDMI-CEC (no apps, casting or typing)",
-		"ytsearch": "ytsearch isn't available over HDMI-CEC (no apps, casting or typing)",
-		"gridtype": "gridtype isn't available over HDMI-CEC (no apps, casting or typing)",
-		"pair":     "unknown command 'pair'; see: cectv --help",
-		"close":    "unknown command 'close'; see: cectv --help",
-		"it's":     `unknown command "it's"; see: cectv --help`,
+	// What HDMI-CEC can't do is beam's "can't" (design #102, Q3); what cectv didn't know,
+	// its own words
+	for verb, want := range map[string][2]string{
+		"app":      {"open apps", ""},
+		"apps":     {"list its apps", ""},
+		"ytsearch": {"show a YouTube search on its screen", ""},
+		"gridtype": {"type on an app's letter grid", ""},
+		"pair":     {"pair", ""},
+		"close":    {"close apps", ""},
+		"dance":    {"", "unknown command 'dance'; see: cectv --help"},
+		"it's":     {"", `unknown command "it's"; see: cectv --help`},
 	} {
-		if got, ok := v.refuses(verb); !ok || got != want {
-			t.Errorf("refuses(%q) = %q %v, want %q", verb, got, ok, want)
+		if what, msg, ok := v.refuses(verb); !ok || what != want[0] || msg != want[1] {
+			t.Errorf("refuses(%q) = %q %q %v, want %q", verb, what, msg, ok, want)
 		}
 	}
 	for _, verb := range []string{"status", "on", "off", "input", "hdmi", "vol", "volume", "mute", "unmute", "key",
 		"play", "next", "prev", "find", "host", "remote", "pipe", "", "--help"} {
-		if msg, ok := v.refuses(verb); ok {
-			t.Errorf("refuses(%q): %q", verb, msg)
+		if what, msg, ok := v.refuses(verb); ok {
+			t.Errorf("refuses(%q): %q %q", verb, what, msg)
 		}
 	}
+	if !strings.HasPrefix(v.help, "cectv — control the TV") || !strings.Contains(v.help, "`cectv find`") {
+		t.Errorf("help: %q", v.help)
+	}
 	// lgtv took whatever beam passed it
-	if msg, ok := voiceOf("lg").refuses("dance"); ok {
-		t.Errorf("lg refuses: %q", msg)
+	if what, msg, ok := voiceOf("lg").refuses("dance"); ok {
+		t.Errorf("lg refuses: %q %q", what, msg)
 	}
 	for _, c := range []struct {
 		kind string
@@ -428,6 +436,7 @@ func TestParseToolChromecast(t *testing.T) {
 		{[]string{"devmode"}, opNone, nil},
 		{[]string{"tv", "vol"}, opNone, nil},
 		{[]string{"bogus"}, opNone, nil},
+		{[]string{}, opNone, nil}, // beam tv alone: the function's own
 	} {
 		o, rest := parseTool("chromecast", c.words)
 		if o != c.op || o != opNone && !slices.Equal(rest, c.rest) {
@@ -452,8 +461,8 @@ func TestNoAppListDoesntConnect(t *testing.T) {
 	}
 }
 
-// beam tv <command> on an HDMI-CEC TV is cectv's command: its status, hdmi, next and prev
-// too; what Go doesn't do for that kind yet goes to bash.
+// beam tv <command> on an HDMI-CEC TV is cectv's command: its status, hdmi, next, prev,
+// find, host and help too; what Go doesn't do for that kind goes to bash.
 func TestParseTool(t *testing.T) {
 	for _, c := range []struct {
 		words []string
@@ -469,15 +478,21 @@ func TestParseTool(t *testing.T) {
 		{[]string{"apps", "--all"}, opNone},
 		{[]string{"youtube", "search", "x"}, opNone},
 		{[]string{"devmode"}, opNone},
-		{[]string{"find"}, opNone},
-		{[]string{"host"}, opNone},
+		{[]string{"find"}, opToolCommand},
+		{[]string{"host"}, opToolCommand},
+		{[]string{}, opToolHelp},
+		{[]string{"--help"}, opToolHelp},
+		{[]string{"help"}, opToolHelp},
+		{[]string{"remote"}, opRemote},
+		{[]string{"pipe"}, opPipe},
 	} {
 		if got, _ := parseTool("cec", c.words); got != c.want {
 			t.Errorf("parseTool(%q) = %v, want %v", c.words, got, c.want)
 		}
 	}
 	for o, want := range map[op]bool{opStatus: true, opToolStatus: true, opKey: true, opMedia: true, opAppsAll: true,
-		opPipe: false, opRemote: false, opDevmode: false, opYoutubeSearch: false, opApp: false} {
+		opPipe: true, opRemote: true, opToolHelp: true, opToolCommand: true, opDevmode: false, opYoutubeSearch: false,
+		opApp: false} {
 		if inGo("cec", o) != want {
 			t.Errorf("inGo(cec, %v) = %v", o, !want)
 		}
@@ -871,5 +886,43 @@ func TestPairWithAnAddress(t *testing.T) {
 	c = &command{beam: &beam{stdout: &out, stderr: &errOut, half: true, argv: []string{"pair", "x"}}, kind: "samsung", drv: d}
 	if code := c.pair(context.Background(), []string{"127.0.0.9"}); code != 2 || errOut.String() != "beam: beam-core tv can't do pair x\n" {
 		t.Errorf("not an AddressPairer: exit %d, %q", code, errOut.String())
+	}
+}
+
+// What isn't the HDMI-CEC tool's own command stays with the bash beam, though its first
+// word is one the TV can't do: beam youtube search (played on the computer), beam launch
+// (no beam command), beam apps (the favourites). And a sleep timer, however it's asked.
+func TestCECNotTheToolsCommands(t *testing.T) {
+	sandbox(t, "BEAM_TV=desk\nBEAM_TV_desk=\"cec auto\"\n")
+	script := filepath.Join(t.TempDir(), "beam")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"youtube", "search", "x"}, {"launch", "x"}, {"apps"}, {"desk", "apps", "--json"},
+		{"off", "--in", "5m"}, {"tv", "off", "--in", "5m"}, {"desk", "tv", "off", "--cancel"}} {
+		got := handedOver(t)
+		var out, errOut bytes.Buffer
+		b := &beam{argv: args, script: script, stdout: &out, stderr: &errOut}
+		if code := b.run(context.Background(), args); code != 127 || len(*got) != 2 {
+			t.Errorf("%q: exit %d, handed over %q, said %q %q", args, code, *got, out.String(), errOut.String())
+		}
+	}
+}
+
+// A kind whose voice has no help, or whose driver has no commands of its own, hands beam
+// tv and beam tv find back to the bash beam.
+func TestToolCommandsWithoutATool(t *testing.T) {
+	script := filepath.Join(t.TempDir(), "beam")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for o, rest := range map[op][]string{opToolHelp: nil, opToolCommand: {"find"}} {
+		got := handedOver(t)
+		var out bytes.Buffer
+		c := &command{beam: &beam{argv: []string{"tv"}, script: script, stdout: &out, stderr: &bytes.Buffer{}},
+			kind: "lg", drv: fakeDriver{s: bareTV{}}}
+		if code := c.do(context.Background(), o, rest, nil); code != 127 || len(*got) != 2 || out.Len() != 0 {
+			t.Errorf("op %d: exit %d, handed over %q, said %q", o, code, *got, out.String())
+		}
 	}
 }

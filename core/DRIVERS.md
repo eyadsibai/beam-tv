@@ -56,6 +56,7 @@ The optional features are separate interfaces. Implement one only when the TV ca
   - `PowerOff`: turn off without a session (`TurnOff(ctx) (msg, err)`). For a TV whose power key toggles: check it's on first, and say `already off` if it isn't. `beam off` uses it instead of `Session.Power(false)`, after `Prompter`, as for a connect.
   - `Prompter`: where pairing prompts go while connecting.
   - `Knocker`, `DevModer`, `YouTubePlayer`, `AwaitOner`.
+  - `ToolCommander`: the TV's tool's own commands beam has no word for (`cectv find`, `host`), run by `beam tv <verb>` without a session.
   - `ActiveSourcer`: a TV that can only be switched to this computer (HDMI-CEC); `beam input` does that, without a session.
   - `KeyChecker`: check every key's name before any is sent (`beam key up nope` sends nothing).
 - **On the Session:**
@@ -68,6 +69,7 @@ The optional features are separate interfaces. Implement one only when the TV ca
   - `AppResolver`: find the app the user named your own way (`Resolve(ctx, words)`). For example: the TV's list, then the IDs in `shared/apps` the TV says it has, then the words as an ID. `beam` says "no app named" for blank words before asking it. An app it can't find is an `ErrRefused` whose message is the sentence to say. Without it, `beam app` matches on `Apps()`.
   - `Leveler`: a volume set a step at a time, which may stop short; `beam vol N` prints the level reached.
   - `PowerPoller`: whether the TV is on, asked quickly and often. With it, a session that isn't a `Piper` gets beam's own `beam pipe` (`internal/cli/pipe.go`): `key NAME`, `enter` and `wake` in; `{"power": "Active"|"Standby"}` when it changes, and `{"ready": true, "keyboard": false}`, out. LG keeps its own `Piper` until its pointer and keyboard move onto `Events`, `Pointer` and `Typer`.
+  - `Idler`: a session that holds what other commands need (HDMI-CEC's adapter): beam's pipe calls `Release` once it hasn't used it for `IdleAfter`, and the session's next call takes it again.
   - `AppLabeler`, `Recaller`, `Remoter`, `Piper`, `Notifier`, `Opener`, `Typer`, `Keyboarder`, `GridTyper`, `MediaKeys`, `Screenshotter`, `Pointer`, `Events`, `Seeker`, `YouTubeSearcher`.
 
 `Status.Name` is the TV's own name and model, printed as the `tv:` line. Leave it `""` if the TV's tool never printed one (LG's didn't).
@@ -90,7 +92,7 @@ Keep a session **lazy** when connecting can show a prompt on the TV. `Status`, v
 - `usages` holds only the usage lines that differ from the shared ones (`usages` in `voice.go`).
 - A kind whose tool sat behind a function of the bash `beam`'s own (`chromecast_tv`) also keeps what that function said itself, as `beam: ...`: its catch-all for the commands it didn't pass on (`wrapper`, `wraps`, said without connecting), its line when `beam on` finds the TV not answering (`notOn`), and its check of `beam youtube`'s arguments (`youtubeUsage`). `badVolume` is a tool that printed the level alone and refused anything but N, up and down (chromecast.py); `noAppList` is a kind whose `apps --all` the bash `beam` refused without connecting.
 - `plainVolume: true` prints the volume as the `dlna` tool did (`N` from `vol`, `volume: N` in status), as `samsungtv` let it.
-- The rest say how the tool behaved where it differed from `lgtv`: `argsFirst` (it checked a command's arguments before reaching the TV), `levelOnly` (`vol` printed the level alone), `joinedVolume` (no space after the level in `volume:  20`), and `verbs`, `cant` and `cantSays` (the commands it refused by name: `cectv`'s "app isn't available over HDMI-CEC", exit 1, and "unknown command" for any it didn't know).
+- The rest say how the tool behaved where it differed from `lgtv`: `argsFirst` (it checked a command's arguments before reaching the TV), `levelOnly` (`vol` printed the level alone), `joinedVolume` (no space after the level in `volume:  20`), `verbs` (its own commands: any other is "unknown command '<verb>'; see: <tool> --help", exit 1, as it said), `cant` (the commands it refused by name, and what beam says the TV can't do for each: `beam: the desk (cec) can't open apps`, exit 2), and `help` (`beam tv --help`, and `beam tv` alone: the tool's own help).
 
 A kind with no Python tool (Roku, say) needs no entry. It speaks as `beam`.
 
