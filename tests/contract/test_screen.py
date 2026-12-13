@@ -10,7 +10,6 @@ lists them): a port keeps it, or changes it on purpose.
 import os
 import pathlib
 import signal
-import socket
 import stat
 import sys
 import tempfile
@@ -32,6 +31,7 @@ FLATPAKS = "app-dev.lizardbyte.app.Sunshine.service"
 EXTENDED = "TV is an extra screen: TV (3840x2160, scale 2) beside your display, audio: tv\n"
 MIRRORED = "mirroring eDP-1 (2560x1600) to the TV, audio: tv\n"
 UNDOING = "tv-screen: couldn't start the wireless screen; undoing\n"
+NO_SUNSHINE = sh.desktop.RUN_FAILED + "\n"   # systemd-run's own words, as they are
 OFF = "wireless screen off\n"
 CREATE = "hyprctl output create headless TV"
 RULE = "hyprctl keyword monitor TV,3840x2160@60,auto-right,2"
@@ -69,6 +69,7 @@ class Sealed(unittest.TestCase):
         self.refused("PATH has", PATH=f"{self.home.bin}:")
         for name in ("XDG_RUNTIME_DIR", "HOME", "XDG_CONFIG_HOME", "PIPEWIRE_RUNTIME_DIR", "PULSE_RUNTIME_PATH"):
             self.refused(name, **{name: "/run/user/1000"})
+            self.refused(name, **{name: None})   # (XDG_RUNTIME_DIR: it would be the real /tmp/tv-screen-<uid>)
         for name in ("DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS"):
             self.refused(name, **{name: None})
             self.refused(name, **{name: "unix:path=/run/user/1000/bus"})
@@ -121,9 +122,7 @@ class Sealed(unittest.TestCase):
             socks = []
             for path in ("hypr/decoy/.socket.sock", "hypr/decoy/.socket2.sock", "wayland-1", "bus", "pipewire-0",
                          "pulse/native"):
-                s = socket.socket(socket.AF_UNIX)
-                self.addCleanup(s.close)
-                s.bind(str(root / path))
+                s = sh.unix_socket(self, root / path)
                 s.listen()
                 s.setblocking(False)
                 socks.append((path, s))
@@ -301,6 +300,25 @@ class OnAndOff(ScreenTestCase):
         self.assertEqual((sun / "tv-screen-apps.json").read_text(), '{"env": {}, "apps": [{"name": "Desktop"}]}\n')
         self.assertEqual((sun / "sunshine.conf").read_text(), mine)   # the user's own is only read
 
+    def test_sunshines_settings_without_a_newline_at_the_end(self):
+        (self.home.sunshine_dir / "sunshine.conf").write_text("min_log_level = 2")
+        self.ok("on", out=EXTENDED)
+        self.assertEqual((self.home.conf()["min_log_level"], self.home.conf()["sunshine_name"]), ("2", HOST))
+
+    def test_what_it_notes_is_not_what_is(self):
+        # The session ended without an off (a crash, a logout): its files are there, the
+        # monitor and Sunshine aren't
+        self.ok("on", out=EXTENDED)
+        self.home.set(monitors=sh.desktop.STATE["monitors"], units={})
+        self.home.acts()
+        self.assertEqual(self.home.files()["output"], "TV\n")
+        self.status("screen:  off")
+        self.ok("on", out=EXTENDED)
+        self.assertEqual(self.home.acts(), [CREATE, RULE, start(self.home)])
+        self.assertEqual(self.home.monitors(), {"eDP-1": "2560x1600", "TV": "3840x2160"})
+        self.ok("off", out=OFF)
+        self.untouched()
+
     def test_off_when_its_off(self):
         self.ok("off", out=OFF)
         self.ok("off", "now", out=OFF)
@@ -401,6 +419,21 @@ class Monitor(ScreenTestCase):
                 out=HEADLESS.replace("3840x2160@60, scale 2", "1280x720@60, scale 1"))
         self.assertEqual(self.home.acts()[-1], "hyprctl keyword monitor TV,1280x720@60,auto-up,1")
 
+    def test_one_thats_turned_off(self):
+        # Hyprland lists a monitor that's disabled only when asked for all of them
+        tv = {"name": "TV", "width": 3840, "height": 2160, "focused": False, "rule": None, "disabled": True}
+        self.home.set(monitors=[*sh.desktop.STATE["monitors"], tv])
+        self.status("screen:  virtual monitor TV only (not streaming)", active=True, mode="headless", output="TV")
+        self.ok("off", out=OFF)
+        self.assertEqual(self.home.acts(), [REMOVE])
+        self.untouched()
+
+    def test_one_that_takes_a_moment_to_appear(self):
+        self.home.set(create="HEADLESS-2", create_late=8)
+        self.ok("on", out=EXTENDED.replace("screen: TV", "screen: HEADLESS-2"))
+        self.ok("off", out=OFF)
+        self.untouched()
+
     def test_headless_then_on(self):
         self.ok("headless", out=HEADLESS)
         self.home.acts()
@@ -464,7 +497,7 @@ class Monitor(ScreenTestCase):
     def test_a_hyprmoncfg_profile_for_it(self):
         profiles = self.home.config.parents[1] / "hyprmoncfg" / "profiles"
         profiles.mkdir(parents=True)
-        (profiles / "desk.json").write_text('{"outputs": [{"name": "DP-1"}]}')
+        (profiles / "desk.json").write_text('{"outputs": [{"name": "DP-1"}, {"name": "TV-2"}, {"name": "LG TV"}]}')
         self.ok("on", out=EXTENDED)   # not the TV's
         self.ok("off", out=OFF)
         self.home.acts()
@@ -497,9 +530,7 @@ class Monitor(ScreenTestCase):
         d = self.home.run_dir / "hypr" / sig
         d.mkdir(parents=True)
         if live:
-            s = socket.socket(socket.AF_UNIX)
-            self.addCleanup(s.close)
-            s.bind(str(d / ".socket.sock"))
+            sh.unix_socket(self, d / ".socket.sock")
         os.utime(d, (1_700_000_000 - age, 1_700_000_000 - age))
         self.addCleanup(sh.shutil.rmtree, self.home.run_dir / "hypr", ignore_errors=True)
 
@@ -518,6 +549,17 @@ class Monitor(ScreenTestCase):
         self.untouched()
         self.home.set(instances=["sim-other"])    # none answers
         self.fails("on", env=ssh, err="tv-screen: can't reach Hyprland\n" + UNDOING)
+
+    def test_over_ssh_the_newest_hyprland(self):
+        self.home.set(instances=["sim-old", "sim-new", "sim-older"])
+        self.instance("sim-old", 50)
+        self.instance("sim-new", 10)
+        self.instance("sim-older", 100)
+        self.ok("mirror", env={"HYPRLAND_INSTANCE_SIGNATURE": None}, out=MIRRORED)
+        self.assertEqual(self.home.state()["instance"], "sim-new")
+        self.home.set(instances=["sim-older"])   # the newer two crashed
+        self.ok("off", env={"HYPRLAND_INSTANCE_SIGNATURE": None}, out=OFF)
+        self.assertEqual(self.home.state()["instance"], "sim-older")
 
     def test_today_over_ssh_extend_doesnt_know_the_size(self):
         # It all works, but the line it ends with asks Hyprland again, without the instance found before
@@ -612,6 +654,32 @@ class Sound(ScreenTestCase):
                                             f"pactl move-sink-input 42 {SPEAKERS}", "pactl unload-module 536870914", REMOVE])
         self.untouched(streams=self.STREAMS)
 
+    def test_where_it_came_from_is_noted_once(self):
+        # On again while the sound is on Sunshine's sink: that isn't what off goes back to, nor is
+        # another output that's listed first
+        self.home.set(sinks=["alsa_output.hdmi", SPEAKERS])
+        self.ok("on", out=EXTENDED)
+        self.home.connect()
+        self.ok("on", "--mode", "1920x1080@60", out=EXTENDED.replace("3840x2160", "1920x1080"))
+        self.assertEqual(self.home.files()["prev-sink"], SPEAKERS + "\n")
+        self.ok("off", out=OFF)
+        self.sound(SPEAKERS)
+
+    def test_a_null_sink_of_the_users_stays(self):
+        mine = {"sinks": [SPEAKERS, "mine"], "modules": {"9": "mine"}}
+        self.home.set(**mine)
+        self.ok("on", out=EXTENDED)
+        self.home.connect()
+        self.ok("off", out=OFF)
+        self.untouched(**mine, streams=self.STREAMS)
+
+    def test_to_the_tv_while_mirroring(self):
+        # Sunshine starts again for it, on the same monitor
+        self.ok("mirror", "--no-audio", out=MIRRORED.replace("tv\n", "local\n"))
+        self.ok("audio", "tv", out="audio set to TV (switches once Moonlight connects)\n")
+        self.assertEqual((self.home.conf()["output_name"], self.home.conf()["stream_audio"]), ("eDP-1", "enabled"))
+        self.assertEqual(self.home.monitors(), {"eDP-1": "2560x1600"})
+
     def test_to_the_tv_when_the_stream_has_no_sound(self):
         # Sunshine reads that setting as it starts, so it starts again
         self.ok("on", "--no-audio", out=EXTENDED.replace("tv\n", "local\n"))
@@ -687,12 +755,23 @@ class Partway(ScreenTestCase):
         for args, lost in ((["on"], [CREATE, RULE, REMOVE]), (["mirror"], [])):
             self.home.reset()
             self.home.set(run_fails=True, units={USERS: True})
-            self.fails(*args, err=UNDOING)
+            self.fails(*args, err=NO_SUNSHINE + UNDOING)
             want = [a for a in lost if a != REMOVE] + [f"systemctl --user stop {USERS}"]
             self.assertEqual(self.home.acts(), want + lost[2:] + [f"systemctl --user start {USERS}"])
             self.untouched(units={USERS: True})
             self.status("screen:  off")
             self.assertEqual(self.home.files(), {"audio": "tv\n", "prev-sink": SPEAKERS + "\n"})
+
+    def test_what_systemd_run_says(self):
+        # The bash one passes on its line for when it worked too, which says nothing to a user
+        p = self.home.popen("tv-screen", "on")
+        out, err = p.communicate(timeout=60)
+        self.assertEqual((p.returncode, out, err), (0, EXTENDED, "" if sh.SCREEN_IN_GO else sh.SYSTEMD_SAID))
+
+    def test_the_last_sunshine_takes_a_while_to_go(self):
+        # Longer than it waits the first time: it's stopped once more
+        self.home.set(lingers=45)
+        self.ok("on", out=EXTENDED)
 
     def test_the_last_sunshine_wont_go(self):
         self.home.set(lingers=-1)
@@ -709,7 +788,7 @@ class Partway(ScreenTestCase):
     def test_a_monitor_that_was_there_stays(self):
         self.ok("headless", out=HEADLESS)
         self.home.set(run_fails=True)
-        self.fails("on", err=UNDOING)
+        self.fails("on", err=NO_SUNSHINE + UNDOING)
         self.assertEqual(self.home.monitors(), {"eDP-1": "2560x1600", "TV": "3840x2160"})
         self.status("screen:  virtual monitor TV only (not streaming)", active=True, mode="headless", output="TV")
 
@@ -721,7 +800,7 @@ class Partway(ScreenTestCase):
     def test_today_a_failed_ons_no_audio_stays(self):
         # --no-audio was for that `on`, but it's the next one's too
         self.home.set(run_fails=True)
-        self.fails("on", "--no-audio", err=UNDOING)
+        self.fails("on", "--no-audio", err=NO_SUNSHINE + UNDOING)
         self.home.set(run_fails=False)
         self.ok("on", out=EXTENDED.replace("tv\n", "local\n"))
 
@@ -756,6 +835,16 @@ class Partway(ScreenTestCase):
                 self.stopped(sig, code, f"systemctl --user stop {USERS}")            # the user's Sunshine is stopped
                 self.stopped(sig, code, f"systemctl --user stop {USERS}", "mirror")
                 self.stopped(sig, code, "systemd-run", when="before")                # ours is about to start
+
+    def test_today_a_hangup_undoes_nothing(self):
+        # The terminal was closed: no undo, and the user's own Sunshine stays stopped until an off
+        self.home.set(units={USERS: True})
+        self.hold(f"systemctl --user stop {USERS}")
+        self.interrupt(signal.SIGHUP, "on")
+        self.assertEqual(self.home.monitors(), {"eDP-1": "2560x1600", "TV": "3840x2160"})
+        self.assertEqual(self.home.state()["units"], {USERS: False})
+        self.ok("off", out=OFF)
+        self.untouched(units={USERS: True})
 
     def test_stopped_as_sunshine_starts(self):
         # It runs by then, so it's kept, with what `off` needs to undo it
@@ -881,6 +970,16 @@ class Pages(ScreenTestCase):
         self.ok("pair", "--web", out="opened https://localhost:47990 (accept the self-signed certificate to pair Moonlight)\n")
         lg.wait_for(lambda: self.home.lines("acts"), 20, "the browser")   # it doesn't wait for it
         self.assertEqual(self.home.acts(), ["xdg-open https://localhost:47990"])
+
+    def test_the_page_over_ssh(self):
+        # The browser needs the session's display: its socket in the runtime folder says which
+        (self.home.run_dir / "wayland-0.lock").write_text("")
+        self.addCleanup((self.home.run_dir / "wayland-0.lock").unlink)
+        sh.unix_socket(self, self.home.run_dir / "wayland-7")
+        self.addCleanup((self.home.run_dir / "wayland-7").unlink)
+        self.ok("pair", "--web", out="opened https://localhost:47990 (accept the self-signed certificate to pair Moonlight)\n")
+        lg.wait_for(lambda: self.home.lines("acts"), 20, "the browser")
+        self.assertEqual(self.home.state()["wayland"], "wayland-7")
 
 
 @unittest.skipIf(sh.LINUX, "what beam screen says off Linux")

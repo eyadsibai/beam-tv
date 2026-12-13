@@ -988,14 +988,6 @@ class TvScreenOnAndroidTv(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("Google Play", r.stdout)
 
-    def test_a_title_doesnt_read_as_standby(self):
-        sh = ('case $1 in status) printf "power:   Active\\ntitle:   Standby Me\\nstate:   playing\\n" ;; esac\n')
-        r, log, _ = self.run_fns("ensure_tv_awake\n", sh)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertNotIn("on", log)                    # it's on: no wake, no 35-second wait
-        r, log, _ = self.run_fns("status_says_on \"$(printf 'power:   Standby\\ntitle: x')\" || echo off\n", "")
-        self.assertIn("off", r.stdout)
-
     def test_off_puts_back_the_app(self):
         sh = self.TV_SH.replace("echo com.netflix.ninja", "echo com.limelight")
         r, log, _ = self.run_fns("echo com.netflix.ninja >\"$PREV_APP_FILE\"\nrestore_tv_app\n", sh)

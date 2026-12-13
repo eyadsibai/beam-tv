@@ -106,6 +106,12 @@ class LG(TVTestCase):
             self.ok("off", out=OFF)
         self.assertEqual(self.sim.state()["app"], lg.HOME_APP)   # not Netflix
 
+    def test_the_id_where_an_older_sunshine_keeps_it(self):
+        (self.home.sunshine_dir / "sunshine_state.json").write_text(f'{{"uniqueid": "{UUID}"}}')
+        with self.moonlight():
+            self.ok("on", out=EXTENDED + STREAMING)
+        self.assertEqual(self.launches(), [self.LAUNCH])
+
     def test_moonlight_left_open_is_started_again(self):
         # On its "Offline" page since the last stream, say: it reads where to go only as it starts
         self.paired()
@@ -166,7 +172,7 @@ class LG(TVTestCase):
             first = [p.stdout.readline(), p.stdout.readline()]
             self.sim.set(power="Active")
             out, err = p.communicate(timeout=60)
-        self.assertEqual((p.returncode, first, out, err), (0, [EXTENDED, "waiting for the TV...\n"], STREAMING, ""))
+        self.assertEqual((p.returncode, first, out, sh.said(err)), (0, [EXTENDED, "waiting for the TV...\n"], STREAMING, ""))
         self.assertEqual(self.launches(), [self.LAUNCH])
 
     def test_a_tv_in_standby(self):
@@ -198,6 +204,36 @@ class LG(TVTestCase):
         self.ok("off", out=OFF)
         self.assertEqual(self.sim.state()["app"], "netflix")
         self.untouched()
+
+
+class ATVThatSays(TVTestCase):
+    """What an Android TV's tool may say that the simulator doesn't: here it's a stand-in."""
+
+    CONFIG = 'BEAM_TV=living\nBEAM_TV_living="androidtv 127.250.250.250"\n'
+
+    def tool(self, status="power:   Active", foreground="com.netflix.ninja", close=""):
+        self.home.reset(self.CONFIG)
+        self.log = self.home.root / "asked"
+        self.log.unlink(missing_ok=True)
+        self.home.script("androidtv", f'''echo "$*" >>"{self.log}"
+case $1 in status) printf '{status}\\n' ;; foreground) echo {foreground} ;; close) {close or ":"} ;;
+  moonlight) echo "opened Moonlight" ;; esac''')
+
+    def asked(self):
+        return self.log.read_text().splitlines()
+
+    def test_a_title_that_reads_as_standby(self):
+        self.tool(status="power:   Active\\ntitle:   Standby Me\\nstate:   off")
+        p = self.screen("on")
+        self.assertEqual((p.returncode, p.stdout.startswith(EXTENDED), p.stderr), (0, True, ""))
+        self.assertNotIn("waiting for the TV", p.stdout)   # it's on
+        self.assertNotIn("on", self.asked())
+
+    def test_moonlight_that_doesnt_answer(self):
+        # off has the rest of its work to do: it gives the TV 12 seconds
+        self.tool(foreground="com.limelight", close="exec sleep 600")
+        self.ok("off", out=OFF)
+        self.assertEqual(self.asked(), ["foreground", "close com.limelight", "key HOME"])
 
 
 class AndroidHome(ScreenHome):

@@ -90,10 +90,7 @@ def sealed(env, root):
             raise NotSealed(f"{name} on PATH is the real one ({os.path.realpath(found)})")
     for name in ("HOME", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",
                  "SCREEN_DESKTOP"):
-        if name not in env or not inside(env[name]):
-            # (a test of no XDG_RUNTIME_DIR leaves it out, and the rest still holds)
-            if name == "XDG_RUNTIME_DIR" and name not in env:
-                continue
+        if name not in env or not inside(env[name]):   # (without XDG_RUNTIME_DIR, it would be the real /tmp)
             raise NotSealed(f"{name} is {env.get(name)!r}, outside the scratch home")
     for name in ("DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS"):
         kind, _, path = env.get(name, "").partition("=")
@@ -109,6 +106,18 @@ def sealed(env, root):
             raise NotSealed(f"{name}={value} is passed on")
         if name == "HYPRLAND_INSTANCE_SIGNATURE" and not value.startswith("sim-"):
             raise NotSealed(f"HYPRLAND_INSTANCE_SIGNATURE={value} isn't a stand-in's")
+
+
+def unix_socket(test, path):
+    """A socket at path until the test ends, however long the path is (an address holds 107 bytes)."""
+    s = socket.socket(socket.AF_UNIX)
+    test.addCleanup(s.close)
+    folder = os.open(path.parent, os.O_RDONLY)
+    try:
+        s.bind(f"/proc/self/fd/{folder}/{path.name}")
+    finally:
+        os.close(folder)
+    return s
 
 
 def go_too(cls):
@@ -273,8 +282,10 @@ class ScreenHome(harness.Home):
         return full
 
     def run(self, name, *args, env=None, timeout=90, **kw):
-        return subprocess.run(self.argv(name, *args), capture_output=True, env=self.full_env(env), timeout=timeout,
-                              cwd=self.root, check=False, stdin=subprocess.DEVNULL, text=True, **kw)
+        p = subprocess.run(self.argv(name, *args), capture_output=True, env=self.full_env(env), timeout=timeout,
+                           cwd=self.root, check=False, stdin=subprocess.DEVNULL, text=True, **kw)
+        p.stderr = said(p.stderr)
+        return p
 
     def popen(self, name, *args, env=None, **kw):
         """Started in a process group of its own (as a terminal's command is), which goes when
@@ -380,7 +391,7 @@ class ScreenTestCase(unittest.TestCase):
         finally:
             harness.stop_group(p)
         if not SCREEN_IN_GO:
-            err = BASH_SAID.sub("", err)
+            err = said(BASH_SAID.sub("", err))
         return subprocess.CompletedProcess(args, p.returncode if p.returncode >= 0 else 128 - p.returncode, out, err)
 
 
@@ -412,4 +423,15 @@ class Moonlight:
 # anything: "Terminated" alone (5.2), or with the command after it (5.3). Only bash's to say: in
 # Go nothing is taken out
 BASH_SAID = re.compile(r"\A(?:Terminated(?: {2,}.*)?\n)+")
+# What systemd-run says when it worked, which the bash tv-screen passes on. Sunshine runs: that's
+# not worth a line of its own, so it's left out here (test_what_systemd_run_says pins it), and Go
+# doesn't say it
+SYSTEMD_SAID = desktop.RUNNING + "\n"
+
+
+def said(err):
+    """What beam screen said on stderr, without what the bash one passes on of systemd-run's."""
+    return err if SCREEN_IN_GO else err.replace(SYSTEMD_SAID, "")
+
+
 SIGNALS = ((signal.SIGINT, 130), (signal.SIGTERM, 143))
