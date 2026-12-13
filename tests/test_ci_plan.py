@@ -172,6 +172,7 @@ class Workflow(unittest.TestCase):
             self.assertIn(name, needs)  # GitHub gives an empty string for a job not in needs
             return results.get(rest.removeprefix("outputs."), "") if rest != "result" else results[name.replace("-", "_")]
         env = {k: re.sub(r"\$\{\{ (\S+) \}\}", value, v) for k, v in env.items()}
+        env["PATH"] = os.environ["PATH"]
         script = textwrap.dedent(body.split("        run: |\n", 1)[1].split("\n\n", 1)[0])
         return subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, check=False).returncode == 0
 
