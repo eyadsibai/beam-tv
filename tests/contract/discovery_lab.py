@@ -372,6 +372,8 @@ def drop_caps():
     libc = ctypes.CDLL(None, use_errno=True)
     if libc.prctl(47, 4, 0, 0, 0):   # PR_CAP_AMBIENT, PR_CAP_AMBIENT_CLEAR_ALL
         sys.exit(f"can't drop the capabilities: {os.strerror(ctypes.get_errno())}")
+    if libc.prctl(38, 1, 0, 0, 0):   # PR_SET_NO_NEW_PRIVS: a real sudo, run by mistake, gets nothing
+        sys.exit(f"can't give up new privileges: {os.strerror(ctypes.get_errno())}")
 
 
 def main():

@@ -74,8 +74,9 @@ class Scenes(RunsTestCase):
                                         r"out of cast\n> beam   cast stop\nout of cast\n\Z"),
                 err="err of cast\n" * 3)
 
-    def test_a_quote_left_open_runs_nothing(self):
-        # A # after a space is a comment inside quotes too, so this is one
+    def test_today_a_hash_in_quotes_ends_the_line(self):
+        # Two faults of the bash beam's, which part A6 puts right: a # after a space is a comment
+        # inside quotes too, and the quote that leaves open stops the scene with Python's words
         self.scene("movie", 'cast "a # b.mkv"\ncast pause\n')
         p = self.home.beam("movie")
         self.assertNotEqual(p.returncode, 0)
@@ -94,6 +95,13 @@ class Scenes(RunsTestCase):
         box, kitchen = "cast [box dlna 192.0.2.40]", "cast [kitchen chromecast 192.0.2.45]"
         self.assertEqual(self.runs("movie"), [f"{box} pause", f"{kitchen} next", f"{box} stop"])
         self.assertEqual(self.runs("-t", "kitchen", "movie"), [f"{kitchen} pause", f"{kitchen} next", f"{box} stop"])
+
+    def test_a_speaker_for_a_line_or_for_all_of_it(self):
+        self.home.stub("cast", f'echo "$BEAM_SPEAKER $*" >> "{self.log}"')
+        self.write(TVS + "BEAM_SONOS_arc=192.0.2.50\nBEAM_SONOS_den=192.0.2.51\n")
+        self.scene("movie", "cast pause\n-s den cast next\n--speaker=arc cast stop\n")
+        self.assertEqual(self.runs("movie"), [" pause", "den next", "arc stop"])
+        self.assertEqual(self.runs("-s", "arc", "movie"), ["arc pause", "den next", "arc stop"])
 
     def test_a_line_that_fails_stops_it(self):
         self.scene("movie", "cast pause\ncast next\n")
