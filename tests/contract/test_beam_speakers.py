@@ -282,6 +282,7 @@ class SonosOnAnInterface(Case):
     def setUp(self):
         super().setUp()
         sim = (LOOPBACK, self.sonos.port)
+        self.hosts = hosts = set()
 
         class Relay(socketserver.BaseRequestHandler):
             def handle(self):
@@ -289,6 +290,7 @@ class SonosOnAnInterface(Case):
                     request = b""
                     while b"</s:Envelope>" not in request:
                         request += self.request.recv(65536)
+                    hosts.update(re.findall(rb"(?mi)^Host: (.*?)\r$", request))
                     out.sendall(request)
                     while reply := out.recv(65536):
                         self.request.sendall(reply)
@@ -312,6 +314,8 @@ class SonosOnAnInterface(Case):
         self.ok("vol", out=b"30\n")
         self.ok("sonos", "volume", out=b"30\n")
         self.assertEqual(self.sonos.state()["volume"], 30)
+        # the interface is this computer's, and Go keeps it to itself (RFC 6874); sonos.py sends it
+        self.assertEqual(self.hosts, {f"{'[::1]' if GO else '[::1%1]'}:{self.sonos.port}".encode()})
 
 
 class SonosLinkedTheNewWay(Case):
