@@ -709,7 +709,6 @@ class HeosVolume(Case):
         self.ok("vol", "up")
         self.ok("unmute")
         self.assertEqual(self.heos.state()["volume"]["-1234"], 35)
-        self.ok("status", out=TV_STATUS + b"heos:    volume 35, PLAYING\n")
 
     def test_events_in_between(self):
         self.heos.set(mode="chatty")
@@ -756,6 +755,40 @@ class HeosVolume(Case):
         self.fails("mute", err=heos_unreachable(port))
         self.tv_untouched()
 
+    def test_hanging_up(self):
+        self.heos.set(mode="hangup")
+        self.fails("vol", err=b"speaker: 127.0.0.1 closed the connection (HEOS)\n")
+        self.fails("mute", err=b"speaker: 127.0.0.1 closed the connection (HEOS)\n")
+
+    def test_volume_0(self):
+        # speaker.py printed an empty line for it
+        self.heos.set(volume={"-1234": 0})
+        self.ok("vol", out=b"0\n" if GO else b"\n")
+
+    def test_a_reply_only_python_reads_as_json(self):
+        self.heos.set(mode="nan")
+        if GO:
+            self.fails("vol", err=b"speaker: 127.0.0.1 answered something that isn't HEOS\n")
+        else:
+            self.ok("vol", out=b"30\n")
+
+    def test_a_speaker_line_that_cant_be_used(self):
+        # A volume that isn't one is said first, then what's wrong with the line; a bad
+        # address is found out when it's used, so it's a failure (exit 1), not bad usage
+        for line, code, err in (("127.0.0.1 port=x", 2, b"speaker: not a port: 'x'\n"),
+                                ("127.0.0.1 port=0 pid=x", 2, b"speaker: not a port: '0'\n"),
+                                ("127.0.0.1 port=70000", 2, b"speaker: not a port: '70000'\n"),
+                                (f"127.0.0.1 port={self.heos.port} pid=x", 2, b"speaker: not a HEOS player id: 'x'\n"),
+                                ("a..b", 1, b"speaker: not a host name or IP address: 'a..b'\n"),
+                                ("-x", 1, b"speaker: not a host name or IP address: '-x'\n")):
+            with self.subTest(line=line):
+                self.config(speakers=f'BEAM_SPEAKER_den="heos {line}"\n')
+                for args in (["vol"], ["vol", "20"], ["vol", "up"], ["mute"], ["unmute"]):
+                    self.fails(*args, code=code, err=err)
+                self.fails("vol", "abc", code=2, err=BAD_VOLUME)
+        self.assertEqual(self.heos.calls(), [])
+        self.tv_untouched()
+
     def test_a_proxy_in_the_environment_isnt_used(self):
         proxy = {k: sh.DEAD_PROXY for k in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY")}
         self.ok("vol", out=b"30\n", env={**proxy, "no_proxy": "", "NO_PROXY": ""})
@@ -774,6 +807,10 @@ class HeosStatus(Case):
             with self.subTest(play=play):
                 self.heos.set(play=play)
                 self.ok("status", out=TV_STATUS + b"heos:    volume 30, muted" + said + b"\n")
+
+    def test_replies_as_real_firmware_sends_them(self):
+        self.heos.set(mode="terse", volume={"-1234": 35})
+        self.ok("status", out=TV_STATUS + b"heos:    volume 35, PLAYING\n")
 
     def test_one_connection_for_all_three(self):
         self.ok("status", out=TV_STATUS + b"heos:    volume 30, PLAYING\n")
@@ -802,7 +839,7 @@ class HeosPicked(Case):
     needs = ("sonos",)
     link = ""
 
-    @go_needs("heos", "status")
+    @go_needs("heos")
     def test_by_name_and_kind_and_address(self):
         # heos:<address> finds the speaker set up there (and so its port=)
         for args in (["-s", "den"], ["-s", "de"], ["--speaker", "den"], ["-s", "heos:127.0.0.1"]):
@@ -810,7 +847,10 @@ class HeosPicked(Case):
                 self.ok(*args, "vol", out=b"30\n")
         self.ok("vol", "44", env={"BEAM_SPEAKER": "den"})
         self.assertEqual(self.heos.state()["volume"]["-1234"], 44)
-        self.ok("-s", "den", "status", out=TV_STATUS + b"heos:    volume 44, PLAYING\n")
+
+    @go_needs("heos", "status")
+    def test_its_status(self):
+        self.ok("-s", "den", "status", out=TV_STATUS + b"heos:    volume 30, PLAYING\n")
 
     def test_beam_sonos_on_a_heos_speaker(self):
         self.fails("-s", "den", "sonos", "volume", err=NOT_SONOS)
@@ -894,6 +934,19 @@ class MusicCastVolume(Case):
         self.fails("mute", err=b"speaker: not a MusicCast zone: 'zone9' (main, zone2, zone3 or zone4)\n")
         self.assertEqual(self.mc.paths(), [])
 
+    def test_a_speaker_line_that_cant_be_used(self):
+        for line, code, err in (("127.0.0.1 port=x", 2, b"speaker: not a port: 'x'\n"),
+                                ("127.0.0.1 zone=zone9 port=-1", 2, b"speaker: not a port: '-1'\n"),
+                                ("a..b zone=zone9", 1, b"speaker: not a MusicCast zone: 'zone9' (main, zone2, zone3 or zone4)\n"),
+                                ("a..b", 1, b"speaker: not a host name or IP address: 'a..b'\n")):
+            with self.subTest(line=line):
+                self.config(speakers=f'BEAM_SPEAKER_study="musiccast {line}"\n')
+                for args in (["vol"], ["vol", "20"], ["vol", "up"], ["mute"], ["unmute"]):
+                    self.fails(*args, code=code, err=err)
+                self.fails("vol", "abc", code=2, err=BAD_VOLUME)
+        self.assertEqual(self.mc.paths(), [])
+        self.tv_untouched()
+
     def test_a_zone_the_device_hasnt(self):
         self.config(speakers=f'BEAM_SPEAKER_study="musiccast 127.0.0.1 zone=zone3 port={self.mc.port}"\n')
         self.fails("vol", err=b"speaker: 127.0.0.1 refused zone3/getStatus (MusicCast response_code 3)\n")
@@ -919,6 +972,52 @@ class MusicCastVolume(Case):
     def test_a_reply_that_isnt_musiccast(self):
         self.mc.set(mode="not-json")
         self.fails("vol", err=b"speaker: 127.0.0.1 answered something that isn't MusicCast\n")
+
+    def test_hanging_up(self):
+        self.mc.set(mode="hangup")
+        err = b"speaker: can't reach 127.0.0.1 (MusicCast): Remote end closed connection without response\n"
+        self.fails("vol", err=err)
+        self.fails("mute", err=err)
+
+    def test_a_reply_shorter_than_it_said(self):
+        self.mc.set(mode="short")
+        self.ok("vol", out=b"50\n")
+
+    def test_volume_0(self):
+        # speaker.py printed an empty line for it
+        self.mc.set(zones={"main": {"volume": 0}})
+        self.ok("vol", out=b"0\n" if GO else b"\n")
+
+    def test_replies_only_python_reads(self):
+        # A header line that isn't one, and NaN, which isn't JSON: http.client and json.loads
+        # read on past them
+        for mode in ("bad-header", "nan"):
+            with self.subTest(mode=mode):
+                self.mc.set(mode=mode)
+                if GO:
+                    self.fails("vol", err=b"speaker: 127.0.0.1 answered something that isn't MusicCast\n")
+                else:
+                    self.ok("vol", out=b"50\n")
+
+    def test_more_headers_than_python_takes(self):
+        self.mc.set(mode="many-headers")
+        if GO:
+            self.ok("vol", out=b"50\n")
+        else:
+            self.fails("vol", err=b"speaker: can't reach 127.0.0.1 (MusicCast): got more than 100 headers\n")
+
+    def test_a_chunk_cut_short(self):
+        self.mc.set(mode="cut-chunk")
+        self.fails("mute", err=b"speaker: 127.0.0.1 answered something that isn't MusicCast\n" if GO else
+                   re.compile(rb"speaker: can't reach 127\.0\.0\.1 \(MusicCast\): IncompleteRead\(.*\)\n\Z"))
+
+    def test_numbers_past_any_volume(self):
+        # speaker.py's arithmetic is in floats, and setting a volume crashed on a number none can hold
+        self.mc.set(zones={"main": {"max": 10 ** 400}}, no_range=True)
+        if GO:
+            self.fails("vol", "20", err=b"speaker: 127.0.0.1 didn't say its volume range (MusicCast)\n")
+        else:
+            self.fails("vol", "20", err=re.compile(rb"(?s)Traceback .*OverflowError: .+\n\Z"))
 
     def test_an_oversized_reply(self):
         self.mc.set(mode="huge")
@@ -979,7 +1078,7 @@ class MusicCastStatus(Case):
 
 
 class MusicCastPicked(Case):
-    needs = ("musiccast", "status")
+    needs = ("musiccast",)
     link = ""
 
     def test_by_name_and_kind_and_address(self):
@@ -990,7 +1089,10 @@ class MusicCastPicked(Case):
         self.ok("-s", "upstairs", "vol", out=b"50\n")
         self.ok("-s", "up", "vol", "100")
         self.assertEqual(self.mc.state()["zones"]["zone2"]["volume"], 60)
-        self.ok("-s", "upstairs", "status", out=TV_STATUS + b"musiccast: volume 100\n")
+
+    @go_needs("status")
+    def test_its_status(self):
+        self.ok("-s", "upstairs", "status", out=TV_STATUS + b"musiccast: volume 50\n")
 
 
 # ---------- speaker.py and sonos.py themselves ----------

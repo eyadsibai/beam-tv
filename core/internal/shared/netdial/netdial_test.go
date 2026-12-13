@@ -83,7 +83,7 @@ func useDNS(t *testing.T, d *dns) {
 func useGetent(t *testing.T, body string) (runs func() string) {
 	t.Helper()
 	dir := t.TempDir()
-	t.Setenv("PATH", dir+":/usr/bin:/bin")
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH")) // sleep, wherever it is (Nix has no /usr/bin)
 	log := filepath.Join(dir, "log")
 	t.Setenv("GETENT_LOG", log)
 	if err := os.WriteFile(filepath.Join(dir, "getent"), []byte("#!/bin/sh\nprintf '%s|' \"$@\" >>\"$GETENT_LOG\"\n"+body), 0o755); err != nil {

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A simulated Yamaha MusicCast speaker or receiver: the Yamaha Extended Control (YXC) API
-over HTTP, for testing Beam's side of it (.local/share/beam/speaker.py today, the Go
-musiccast driver later).
+over HTTP, for testing Beam's side of it (.local/share/beam/speaker.py and the Go
+musiccast driver).
 
   musiccast_sim.py [--host 127.0.0.1] [--port 0]
 
@@ -26,7 +26,12 @@ For tests, on the same port: GET /_sim/state (each zone's range, volume and mute
             deadline); "silent" (reads the request, never answers); "redirect" (302 to
             /_sim/redirected, which notes it was reached); "http500"; "not-json"; "huge"
             (a reply past any sane size); "bad-status" (a status line that isn't HTTP, holding
-            a terminal's escapes: a client that quotes it must clean it)
+            a terminal's escapes: a client that quotes it must clean it); "hangup" (reads the
+            request and hangs up); "short" (a whole answer, then hangs up before the length it
+            said); "cut-chunk" (a whole answer in a chunk that's cut short); "bad-header" (a
+            header line that isn't one, holding "secret"); "many-headers" (more than the 100 header
+            lines Python's http.client takes); "nan" (a NaN in each answer: not
+            JSON, though Python's json.loads takes it)
   code      the response_code every YXC answer has (0: as normal)
   no_range  true: getFeatures leaves out range_step (a client falls back to max_volume)
   reset     true: as it started (applied first, so the rest of the object changes that)
@@ -44,8 +49,10 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BASE = "/YamahaExtendedControl/v1/"
-MODES = ("ok", "drip", "silent", "redirect", "http500", "not-json", "huge", "bad-status")
+MODES = ("ok", "drip", "silent", "redirect", "http500", "not-json", "huge", "bad-status", "hangup", "short",
+         "cut-chunk", "bad-header", "many-headers", "nan")
 BAD_STATUS = b"\x1b[2J\x1b]0;owned\x07 device nonsense\r\n\r\n"   # not HTTP, and a terminal escape
+ANSWERS = ("ok", "drip", "short", "cut-chunk", "bad-header", "many-headers", "nan")   # the modes with the real answer in them
 HUGE = 300 * 1024   # past speaker.py's 256 KiB cap
 
 
@@ -165,7 +172,7 @@ class Handler(BaseHTTPRequestHandler):
         with mc.lock:
             mc.requests.append({"path": self.path, "agent": self.headers.get("User-Agent", "")})
             mode = mc.mode
-            code, obj = mc.answer(self.path) if mode in ("ok", "drip") else (200, None)
+            code, obj = mc.answer(self.path) if mode in ANSWERS else (200, None)
         if mode == "silent":
             time.sleep(30)   # longer than any client's deadline; the client gives up first
             return
@@ -176,6 +183,9 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             self.wfile.write(BAD_STATUS)
             return
+        if mode == "hangup":
+            self.close_connection = True
+            return
         if mode == "http500":
             return self.send(500, b"<html>Internal Server Error</html>", "text/html")
         if mode == "not-json":
@@ -183,6 +193,19 @@ class Handler(BaseHTTPRequestHandler):
         if mode == "huge":
             return self.send(200, b'{"response_code": 0, "x": "' + b"a" * HUGE + b'"}')
         body = json.dumps(obj).encode()
+        if mode in ("short", "cut-chunk", "bad-header", "many-headers"):
+            self.close_connection = True
+            head, length = {"short": (b"", len(body) + 99), "bad-header": (b"secret \x1b[2J\r\n", len(body)),
+                            "many-headers": (b"X-More: 1\r\n" * 120, len(body)),
+                            "cut-chunk": (b"Transfer-Encoding: chunked\r\n", None)}[mode]
+            if length is None:
+                body = b"%x\r\n" % (len(body) + 99) + body
+            else:
+                head = b"Content-Length: %d\r\n" % length + head
+            self.wfile.write(b"HTTP/1.1 200 OK\r\n" + head + b"\r\n" + body)
+            return
+        if mode == "nan":
+            return self.send(code, body.replace(b"{", b'{"x": NaN, ', 1))
         if mode == "drip":   # a byte at a time: each in time, the whole reply not
             self.send_response(code)
             self.send_header("Content-Type", "application/json")

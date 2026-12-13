@@ -168,3 +168,15 @@ func TestOSErrorTimeouts(t *testing.T) {
 		}
 	}
 }
+
+func TestDecodeReplace(t *testing.T) {
+	// as Python's errors="replace": one U+FFFD for each bad byte, or for the start of a
+	// character that's cut short
+	for in, want := range map[string]string{"a\xffb": "a\ufffdb", "\xe2\x82": "\ufffd", "\xe2\x82x": "\ufffdx",
+		"\xf0\x9f\x98": "\ufffd", "\xed\xa0\x80": "\ufffd\ufffd\ufffd", "\xc0\xaf": "\ufffd\ufffd",
+		"\xe0\x80\x80": "\ufffd\ufffd\ufffd", "\xf4\x90\x80\x80": "\ufffd\ufffd\ufffd\ufffd", "\xc3\xa9\x80": "\u00e9\ufffd"} {
+		if got := DecodeReplace([]byte(in)); got != want {
+			t.Errorf("DecodeReplace(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

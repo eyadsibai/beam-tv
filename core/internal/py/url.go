@@ -263,3 +263,30 @@ func QuoteSafe(s, safe string) string {
 	}
 	return b.String()
 }
+
+// Unquote is urllib.parse.unquote: %XX decoded as UTF-8 (what isn't UTF-8 is U+FFFD), and
+// a % that isn't followed by two hex digits left as it is.
+func Unquote(s string) string {
+	var out []byte
+	for i := 0; i < len(s); i++ {
+		if s[i] == '%' && i+2 < len(s) && unhex(s[i+1]) >= 0 && unhex(s[i+2]) >= 0 {
+			out = append(out, byte(unhex(s[i+1])<<4|unhex(s[i+2])))
+			i += 2
+		} else {
+			out = append(out, s[i])
+		}
+	}
+	return DecodeReplace(out)
+}
+
+func unhex(c byte) int {
+	switch {
+	case c >= '0' && c <= '9':
+		return int(c - '0')
+	case c >= 'a' && c <= 'f':
+		return int(c-'a') + 10
+	case c >= 'A' && c <= 'F':
+		return int(c-'A') + 10
+	}
+	return -1
+}
