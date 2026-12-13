@@ -943,6 +943,12 @@ class BeamChromecastTests(unittest.TestCase):
                 self.assertEqual((r.returncode, calls), (1, []))
                 self.assertTrue(r.stderr.startswith(want), r.stderr)
                 self.assertEqual(len(r.stderr.splitlines()), 1)
+        for args in (["key", "up"], ["tv", "apps"], ["off"]):   # what no beam-core would change
+            with self.subTest(args=args):
+                calls, r = self.beam(*args, ok=False)
+                self.assertEqual((r.returncode, calls), (1, []))
+                self.assertEqual(r.stderr, "beam: kitchen is a Google Cast device (kind chromecast): beam cast, vol, mute, and beam "
+                                           f"tv play, pause, stop, youtube work; '{args[-1] if args[0] == 'tv' else args[0]}' doesn't\n")
         self.finds([CHROMECAST_FOUND])   # with one that searches, but is from before Cast devices' commands
         self.env.update(BEAM_CORE_BIN=STUB_CORE, STUB_CORE_API="7")
         self.conf.write_text("")

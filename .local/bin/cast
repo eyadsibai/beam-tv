@@ -306,7 +306,11 @@ def tv_name():
 
 
 class NoTV(Exception):
-    """The TV's address can't be told; the message says why."""
+    """The TV's address can't be told: why, in beam's words ("" when it had none)."""
+
+    def __init__(self, why=""):
+        # beam's words say what to do (what to install, or to set up)
+        super().__init__(f": {why}" if why else "; is it on? (`beam tvs` lists them)")
 
 
 def tv_host(name=""):
@@ -328,9 +332,8 @@ def tv_host(name=""):
     except OSError as e:
         raise NoTV(f"can't run beam ({e.strerror})") from None
     host = r.stdout.strip()
-    if not host:  # beam's own words: what to install, or to set up
-        raise NoTV("; ".join(line.removeprefix("beam: ") for line in r.stderr.split("\n") if line.strip())[:800]
-                   or "set CAST_HOST")
+    if not host:
+        raise NoTV("; ".join(line.removeprefix("beam: ") for line in r.stderr.split("\n") if line.strip())[:800])
     return host
 
 
@@ -1806,7 +1809,7 @@ class Player:
                 name, found = tv_target()
             except NoTV as e:
                 self.current(gen)  # a newer command took over: what this one missed doesn't matter
-                raise RuntimeError(f"can't find the TV: {e}") from None
+                raise RuntimeError(f"can't find the TV{e}") from None
             via = tv_via(name)
             with self.lock:  # only if no newer command (maybe for another TV) set one meanwhile
                 if gen != self.gen:
@@ -3555,7 +3558,7 @@ def main():
         except NoTV as e:
             if os.environ.get("BEAM_TV"):
                 # Sending no host would play on whichever TV the service has now.
-                die(f"can't find the address of the TV {os.environ['BEAM_TV']!r}: {e}")
+                die(f"can't find the address of the TV {os.environ['BEAM_TV']!r}{e}")
             name, host = tv_name(), ""
         opts.update(host=host, tv=name)
         if tv_via(name) == "chromecast":
