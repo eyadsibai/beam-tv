@@ -17,6 +17,9 @@ func TestErrorsAreTyped(t *testing.T) {
 	if !errors.Is(err, under) {
 		t.Error("the error underneath is lost")
 	}
+	if KindOf(Errorf(ErrBusy, "busy")) != ErrBusy {
+		t.Error("KindOf(ErrBusy)")
+	}
 	if KindOf(err) != ErrUnreachable || KindOf(under) != nil {
 		t.Error("KindOf")
 	}
