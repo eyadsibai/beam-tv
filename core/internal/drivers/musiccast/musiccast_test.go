@@ -385,6 +385,29 @@ func TestCancelled(t *testing.T) {
 	}
 }
 
+// Connecting, or looking the speaker's name up, goes no further than the command it was for.
+func TestNoDialOutlivesItsCall(t *testing.T) {
+	was := dial
+	defer func() { dial = was }()
+	ended := make(chan struct{})
+	dial = func(ctx context.Context, _, _ string) (net.Conn, error) {
+		<-ctx.Done()
+		close(ended)
+		return nil, ctx.Err()
+	}
+	s := &Speaker{host: "den.local", port: 1, zone: "main"}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if _, err := s.get(ctx, "main/getStatus"); err == nil {
+		t.Error("an answer")
+	}
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Error("still connecting")
+	}
+}
+
 func TestNoProxy(t *testing.T) {
 	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
 	t.Setenv("http_proxy", "http://127.0.0.1:1")

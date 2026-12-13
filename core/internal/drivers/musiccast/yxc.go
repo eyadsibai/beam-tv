@@ -43,9 +43,11 @@ func (s *Speaker) get(ctx context.Context, path string) (*py.Object, error) {
 	req.Host = hostHeader(host, s.port)
 	addr := net.JoinHostPort(host, strconv.Itoa(s.port))
 	var seen speakerutil.FirstLine
-	resp, err := speakerutil.Transport(func(ctx context.Context, network, _ string) (net.Conn, error) {
+	tr := speakerutil.Transport(func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return dial(ctx, network, addr) // not the URL's: a link-local address's %zone has no place there
-	}, &seen).RoundTrip(req)
+	}, &seen)
+	defer tr.CloseIdleConnections() // and a lookup that outlived ctx
+	resp, err := tr.RoundTrip(req)
 	var body []byte
 	if err == nil {
 		defer resp.Body.Close()

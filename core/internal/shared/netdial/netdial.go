@@ -5,7 +5,9 @@
 // in /etc/nsswitch.conf isn't found, where the Python tools had it from the C library. So
 // in such a build a name Go can't resolve is looked up with getent, which asks the C
 // library. Any other build already does (Go's net asks the system on macOS, cgo or not),
-// and an IP address is never looked up.
+// and an IP address is never looked up, nor is one written as only the C library reads it
+// (127.1, 2130706433): every build reads those here, as even with cgo Go mostly resolves
+// names by itself, and it takes neither.
 //
 // Every driver dials through here: net.Dialer, tls.Dialer and net.DefaultResolver used
 // directly would miss those names in a release only.
@@ -34,6 +36,7 @@ type Dialer struct {
 // DialContext connects to addr ("host:port"), as net.Dialer's does.
 func (d Dialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
 	plain := net.Dialer{Timeout: d.Timeout}
+	addr = numeric(addr)
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil || !mayNeedSystem(host) {
 		return plain.DialContext(ctx, network, addr)
@@ -75,6 +78,7 @@ func DialTLS(ctx context.Context, network, addr string, cfg *tls.Config) (net.Co
 
 // LookupIPAddr is host's addresses, as net.Resolver's does.
 func LookupIPAddr(ctx context.Context, host string) ([]net.IPAddr, error) {
+	host = inetAton(host)
 	byGo := func() ([]net.IPAddr, error) { return net.DefaultResolver.LookupIPAddr(ctx, host) }
 	if !mayNeedSystem(host) {
 		return byGo()
@@ -85,9 +89,19 @@ func LookupIPAddr(ctx context.Context, host string) ([]net.IPAddr, error) {
 // ResolveUDP4 is where to send UDP to addr ("host:port") over IPv4, as net.ResolveUDPAddr's
 // "udp4" is.
 func ResolveUDP4(ctx context.Context, addr string) (*net.UDPAddr, error) {
-	byGo := func() (*net.UDPAddr, error) { return net.ResolveUDPAddr("udp4", addr) }
+	addr = numeric(addr)
 	host, port, err := net.SplitHostPort(addr)
-	if err != nil || !mayNeedSystem(host) {
+	if err != nil || isAddress(host) {
+		return net.ResolveUDPAddr("udp4", addr)
+	}
+	byGo := func() (*net.UDPAddr, error) { // (net.ResolveUDPAddr would look the name up without ctx)
+		ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip4", host)
+		if err != nil {
+			return nil, err
+		}
+		return net.ResolveUDPAddr("udp4", net.JoinHostPort(ips[0].Unmap().String(), port))
+	}
+	if !mayNeedSystem(host) {
 		return byGo()
 	}
 	return either(ctx, host, byGo, func(ips []net.IPAddr) (*net.UDPAddr, error) {
@@ -101,12 +115,53 @@ func ResolveUDP4(ctx context.Context, addr string) (*net.UDPAddr, error) {
 }
 
 // mayNeedSystem is whether host could be a name Go can't resolve in this build.
-func mayNeedSystem(host string) bool {
-	if !asksGetent || host == "" {
-		return false
-	}
+func mayNeedSystem(host string) bool { return asksGetent && !isAddress(host) }
+
+// isAddress is whether host needs no lookup: an IP address, or none (this computer).
+func isAddress(host string) bool {
 	_, err := netip.ParseAddr(host)
-	return err != nil
+	return err == nil || host == ""
+}
+
+// numeric is addr ("host:port") with host as inetAton has it.
+func numeric(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return addr
+	}
+	if ip := inetAton(host); ip != host {
+		return net.JoinHostPort(ip, port)
+	}
+	return addr
+}
+
+// inetAton is host in the usual form when it's an IPv4 address only the C library reads as
+// one, and host itself otherwise: one to four numbers, each decimal, octal (010) or
+// hexadecimal (0x7f), the last filling all the bytes the others leave.
+func inetAton(host string) string {
+	parts := strings.Split(host, ".")
+	if len(parts) > 4 || isAddress(host) {
+		return host
+	}
+	var ip uint64
+	for i, part := range parts {
+		digits, base := part, 10
+		if lower := strings.ToLower(part); strings.HasPrefix(lower, "0x") {
+			digits, base = part[2:], 16
+		} else if len(part) > 1 && part[0] == '0' {
+			base = 8
+		}
+		n, err := strconv.ParseUint(digits, base, 32)
+		room := 8 // bits
+		if i == len(parts)-1 {
+			room = 8 * (5 - len(parts))
+		}
+		if err != nil || n>>room != 0 {
+			return host
+		}
+		ip = ip<<room | n
+	}
+	return netip.AddrFrom4([4]byte{byte(ip >> 24), byte(ip >> 16), byte(ip >> 8), byte(ip)}).String()
 }
 
 // either is byGo's result, or bySystem's with the addresses getent has for host when Go
@@ -139,23 +194,21 @@ func either[T any](ctx context.Context, host string, byGo func() (T, error), byS
 		}
 		return none, err
 	}
-	if ips, sysErr := getent(ctx, host); sysErr == nil {
+	ips, sysErr := getent(ctx, host)
+	if sysErr == nil {
 		return bySystem(ips)
+	}
+	if ctx.Err() != nil { // out of time, not a name that doesn't exist
+		return none, sysErr
 	}
 	return none, err
 }
 
 // systemFirst is whether host isn't DNS's to answer: a .local name (mDNS's, RFC 6762; Go
-// with cgo leaves those to the C library too), or a number only the C library reads as an
-// address (127.1, 2130706433).
+// with cgo leaves those to the C library too).
 func systemFirst(host string) bool {
-	labels := strings.Split(strings.TrimSuffix(host, "."), ".")
-	last := labels[len(labels)-1]
-	if len(labels) > 1 && strings.EqualFold(last, "local") {
-		return true
-	}
-	_, err := strconv.ParseUint(last, 0, 32)
-	return err == nil
+	host = strings.TrimSuffix(host, ".")
+	return len(host) > len(".local") && strings.EqualFold(host[len(host)-len(".local"):], ".local")
 }
 
 // errNoAnswer is getent failing without saying the name doesn't exist: it isn't installed,

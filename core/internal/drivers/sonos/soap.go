@@ -91,7 +91,9 @@ func (s *Speaker) call(ctx context.Context, svc service, action string, args []a
 	req = req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
 		WroteRequest: func(w httptrace.WroteRequestInfo) { sent.Store(w.Err == nil) },
 	}))
-	resp, err := transport(&seen).RoundTrip(req)
+	tr := transport(&seen)
+	defer tr.CloseIdleConnections() // and a lookup that outlived callTimeout
+	resp, err := tr.RoundTrip(req)
 	if err != nil {
 		return "", s.noAnswer(urlopenError(err, &seen, sent.Load()), err)
 	}

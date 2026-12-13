@@ -93,7 +93,7 @@ func useGetent(t *testing.T, body string) (runs func() string) {
 }
 
 const hasDen = `case $3 in
-den.local|DEN.Local.|den|local|127.1) printf '127.0.0.1       STREAM den\n127.0.0.1       DGRAM  \n127.0.0.1       RAW    \n';;
+den.local|DEN.Local.|den|local) printf '127.0.0.1       STREAM den\n127.0.0.1       DGRAM  \n127.0.0.1       RAW    \n';;
 two.local) printf '127.0.0.9 STREAM x\n127.0.0.9 DGRAM\n127.0.0.1 STREAM\n';;
 six.local) printf '::1 STREAM x\n';;
 both.local) printf '::1 STREAM x\n127.0.0.1 STREAM x\n';;
@@ -140,7 +140,9 @@ func TestDial(t *testing.T) {
 		{"den.local", "no", "", "ahosts|--|den.local|", false},
 		{"DEN.Local.", "no", "", "ahosts|--|DEN.Local.|", false},
 		{"den.local", "silent", "", "ahosts|--|den.local|", false},
-		{"127.1", "silent", "", "ahosts|--|127.1|", false},
+		{"127.1", "silent", "", "", false}, // an address, as the C library reads it
+		{"2130706433", "silent", "", "", false},
+		{"127.0.0.300", "silent", "[Errno -2] Name or service not known", "ahosts|--|127.0.0.300|", false},
 		{"two.local", "no", "", "ahosts|--|two.local|", false},
 		{"den", "no", "", "ahosts|--|den|", true},
 		{"local", "no", "", "ahosts|--|local|", true}, // a name like any other
@@ -208,6 +210,38 @@ func TestNoGetentElsewhere(t *testing.T) {
 	}
 }
 
+// Every build reads the C library's other ways to write an IPv4 address, by itself.
+func TestInetAton(t *testing.T) {
+	for host, want := range map[string]string{"127.1": "127.0.0.1", "2130706433": "127.0.0.1", "0x7f.1": "127.0.0.1", "0X7F000001": "127.0.0.1",
+		"0177.0.0.01": "127.0.0.1", "10.0x10": "10.0.0.16", "1.2.772": "1.2.3.4", "1.2.65535": "1.2.255.255", "1.16777215": "1.255.255.255",
+		"0": "0.0.0.0", "4294967295": "255.255.255.255", "192.168.1.010": "192.168.1.8",
+		// names, or nothing
+		"1.2.65536": "", "1.16777216": "", "4294967296": "", "256.1": "", "1.2.3.256": "", "08": "", "0x": "", "1.2.3.4.5": "", "1..2": "", "1.": "",
+		"": "", "den": "", "1_0": "", "0b1": "", "0o7": "", "+1": "", "-1": "", "127.0.0.1.": "", "::1": "", "10.0.0.5": "", "0x_1": "", "٣": ""} {
+		if want == "" {
+			want = host
+		}
+		if got := inetAton(host); got != want {
+			t.Errorf("%q: %q, want %q", host, got, want)
+		}
+	}
+	was := asksGetent
+	asksGetent = false
+	t.Cleanup(func() { asksGetent = was })
+	port := listen(t)
+	c, err := Dialer{}.DialContext(context.Background(), "tcp", "2130706433:"+port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	if ips, err := LookupIPAddr(context.Background(), "127.1"); err != nil || len(ips) != 1 || ips[0].String() != "127.0.0.1" {
+		t.Errorf("%v %v", ips, err)
+	}
+	if a, err := ResolveUDP4(context.Background(), "127.1:9"); err != nil || a.String() != "127.0.0.1:9" {
+		t.Errorf("%v %v", a, err)
+	}
+}
+
 func TestNoGetentInstalled(t *testing.T) {
 	useDNS(t, &dns{mode: "no"})
 	t.Setenv("PATH", t.TempDir())
@@ -229,17 +263,25 @@ func TestDeadline(t *testing.T) {
 		start := time.Now()
 		_, err := Dialer{Timeout: 300 * time.Millisecond}.DialContext(context.Background(), "tcp", host+":1")
 		var ne net.Error
-		if !errors.As(err, &ne) || host == "den.local" && (!ne.Timeout() || !errors.Is(err, context.DeadlineExceeded)) {
+		if !errors.As(err, &ne) || !ne.Timeout() || !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("%s, a timeout: %v", host, err)
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		time.AfterFunc(300*time.Millisecond, cancel)
-		if _, err = LookupIPAddr(ctx, host); err == nil || host == "den.local" && (!errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "canceled")) {
+		if _, err = LookupIPAddr(ctx, host); !errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "canceled") {
 			t.Errorf("%s, cancelled: %v", host, err)
 		}
 		if took := time.Since(start); took > 4*time.Second {
 			t.Errorf("%s took %v", host, took)
 		}
+	}
+	// a DNS server that says nothing holds no lookup past its time, UDP's either
+	useDNS(t, &dns{mode: "silent"})
+	short, done := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer done()
+	start := time.Now()
+	if _, err := ResolveUDP4(short, "den:1"); err == nil || time.Since(start) > 2*time.Second {
+		t.Errorf("a silent DNS server: %v after %v", err, time.Since(start))
 	}
 	useDNS(t, &dns{mode: "no"})
 	runs := useGetent(t, hasDen)

@@ -377,6 +377,31 @@ func TestNoAnswer(t *testing.T) {
 // A proxy in the environment isn't used: a speaker is on the LAN (sonos.py's urllib took
 // HTTP_PROXY; the Go driver differs from it here). With a proxy listening on loopback, the
 // one dial is still to the speaker's address (a documentation one, which the dial stops).
+// Connecting, or looking the speaker's name up, goes no further than the action it was for.
+func TestNoDialOutlivesItsCall(t *testing.T) {
+	was, wasTimeout := dial, callTimeout
+	defer func() { dial, callTimeout = was, wasTimeout }()
+	callTimeout = 100 * time.Millisecond
+	ended := make(chan struct{})
+	dial = func(ctx context.Context, _, _ string) (net.Conn, error) {
+		<-ctx.Done()
+		close(ended)
+		return nil, ctx.Err()
+	}
+	sp, err := New(device.SpeakerConfig{Kind: "sonos", Host: "den.local"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sp.Volume(context.Background()); err == nil {
+		t.Error("a volume")
+	}
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Error("still connecting")
+	}
+}
+
 func TestNoProxy(t *testing.T) {
 	proxy, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
