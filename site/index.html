@@ -7,7 +7,7 @@
 <meta name="description" content="Control LG, Samsung and Android TVs from the terminal, the Omarchy bar or the Mac menu bar. Cast video with subtitles, play YouTube. Free and open source.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0E0C09">
-<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="icon" href="assets/favicon.svg" sizes="any" type="image/svg+xml">
 <link rel="canonical" href="https://eyadsibai.github.io/beam-tv/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Beam">
@@ -88,9 +88,7 @@ img{display:block;max-width:100%;height:auto}
 /* top bar */
 .top{position:sticky;top:0;z-index:20;background:var(--room);border-bottom:1px solid var(--line)}
 .top .wrap{display:flex;align-items:center;gap:var(--s-1);height:56px}
-.brand{display:flex;align-items:center;gap:var(--s-3);margin-right:auto;color:var(--ink);text-decoration:none;font:700 1.0625rem var(--mono)}
-.brand:hover{color:var(--ink)}
-.brand img{width:28px;height:28px}
+.brand{display:flex;align-items:center;gap:var(--s-2);margin-right:auto;color:var(--ink);text-decoration:none}
 .top nav{display:flex;gap:2px}
 .top nav a{padding:var(--s-2) var(--s-3);border-radius:var(--r);color:var(--soft);text-decoration:none;font:500 var(--t-13) var(--mono)}
 .top nav a:hover{color:var(--ink);background:var(--raise)}
@@ -136,7 +134,7 @@ h1{font-size:var(--t-h1);font-weight:700;line-height:1.08;letter-spacing:-.045em
 .wedge{position:absolute;inset:0;background:var(--beam);clip-path:polygon(var(--src) 100%,calc(var(--tv-x) + var(--bz) + 1px) calc(var(--bz) + 1px),calc(100% - var(--bz) - 1px) calc(100% - var(--gap) - var(--stand) - var(--chin) - 1px))}
 .wedge .set{--set:var(--overprint);margin-left:var(--tv-x)}
 .wedge .screen{background:none}
-.beam::after{content:"";position:absolute;left:var(--src);bottom:0;width:18px;height:18px;margin:0 0 -9px -9px;border-radius:50%;background:var(--ink)}
+.beam::after{content:"";position:absolute;left:var(--src);bottom:0;width:18px;height:18px;margin:0 0 -9px -9px;border-radius:50%;outline:4px solid var(--room);background:var(--ink)}
 .tv{grid-area:1/2;padding-bottom:var(--stand)}
 .scn{position:absolute;inset:0;width:100%;height:100%;opacity:0;transition:opacity .4s}
 .scn .a{fill:var(--beam)} .scn .b{fill:var(--beam-lo)} .scn .h{fill:var(--beam-hi)} .scn .s{fill:var(--shade)} .scn .k{fill:var(--room)}
@@ -384,7 +382,7 @@ footer a{color:var(--soft)}
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="top"><div class="wrap">
-  <a class="brand" href="#top"><img src="assets/logo.svg" width="28" height="28" alt="">Beam</a>
+  <a class="brand" href="#top"><img src="assets/logo.svg" width="32" height="32" alt=""><img src="assets/wordmark.svg" width="56" height="16" alt="Beam"></a>
   <nav aria-label="Sections">
     <a href="#remote">Remote</a><a href="#cast">Cast</a><a href="#screen">Screen</a><a href="#tvs">TVs</a><a class="keep" href="#install">Install</a>
   </nav>
