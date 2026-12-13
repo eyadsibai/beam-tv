@@ -5,10 +5,11 @@ shapes they answer in. Each keeps what it was asked (asked), and can be told to 
   server.say("/Items", 500)              that path answers HTTP 500 from now on
   server.say("/Items", reply=b"<html>")  and this instead of its JSON
   server.say("/Items", cut=True)         and only half of it, then hangs up
-  server.say("/Items", redirect=URL)     and sends the request on to URL
+  server.say("/Items", redirect=URL)     and sends the request on to URL (code=302, or another)
   server.say("/Items", hold=True)        and doesn't answer until the server is closed
 
-The token a request carries is checked as the real ones do: without it, 401.
+The token a request carries is checked as the real ones do: without it, 401. Plex answers XML
+to a request that doesn't ask for JSON.
 """
 import http.server
 import json
@@ -76,11 +77,12 @@ class Server:
         obj = how.get("reply", obj)
         data = obj if isinstance(obj, bytes) else json.dumps(obj).encode()
         if how.get("redirect"):
-            status, data = 302, b""
+            status, data = how.get("code", 302), b""
         h.send_response(status)
         if how.get("redirect"):
             h.send_header("Location", how["redirect"])
-        h.send_header("Content-Type", "image/jpeg" if data == JPEG else "application/json")
+        h.send_header("Content-Type", "image/jpeg" if data == JPEG else
+                      "application/xml" if data.startswith(b"<?xml") else "application/json")
         h.send_header("Content-Length", str(len(data)))
         h.end_headers()
         h.wfile.write(data[:len(data) // 2] if how.get("cut") else data)
@@ -148,11 +150,11 @@ class Jellyfin(Server):
         return 404, {}
 
 
-def plex_movie():
+def plex_movie(**part):
+    """As a listing has it; part: what its file's Part has besides, such as the item's Stream."""
     return {"ratingKey": "100", "type": "movie", "title": "Dune", "year": 2021, "duration": 9300000,
             "viewOffset": 120000, "thumb": "/library/metadata/100/thumb/165", "addedAt": 1714566000,
-            "Media": [{"container": "mkv", "Part": [{"key": "/library/parts/77/16/file.mkv",
-                                                     "Stream": [{"streamType": 3, "codec": "srt"}]}]}]}
+            "Media": [{"container": "mkv", "Part": [{"key": "/library/parts/77/16/file.mkv"} | part]}]}
 
 
 def plex_episode(key, n):
@@ -171,6 +173,8 @@ class Plex(Server):
                      {"type": "artist", "Metadata": [{"ratingKey": "9", "type": "artist", "title": "Bear"}]}]
         self.metadata = {"/library/sections/1/all": [plex_movie()],
                          "/library/sections/2/all": [plex_episode("32", 2), plex_episode("31", 1)],
+                         # An item by itself has its file's streams; a listing hasn't
+                         "/library/metadata/100": [plex_movie(Stream=[{"streamType": 3, "codec": "srt"}])],
                          "/library/metadata/10/allLeaves": [plex_episode("31", 1), plex_episode("32", 2)],
                          "/library/metadata/20/children": [plex_episode("32", 2), plex_episode("33", 3)]}
 
@@ -184,4 +188,8 @@ class Plex(Server):
                 {"Hub": self.hubs} if a.path == "/hubs/search" else
                 {"Metadata": self.metadata[a.path][:int(a.query.get("X-Plex-Container-Size", 100))]}
                 if a.path in self.metadata else None)
-        return (404, {}) if what is None else (200, {"MediaContainer": what})
+        if what is None:
+            return 404, {}
+        if "application/json" not in a.headers.get("accept", ""):
+            return 200, b'<?xml version="1.0" encoding="UTF-8"?>\n<MediaContainer size="1"></MediaContainer>\n'
+        return 200, {"MediaContainer": what}

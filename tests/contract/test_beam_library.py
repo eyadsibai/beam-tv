@@ -189,6 +189,21 @@ class Add(LibraryTestCase):
         self.assertFalse(self.home.config.exists())
         self.assertFalse(self.keys.exists())
 
+    def test_a_redirected_sign_in_isnt_sent_on(self):
+        # 307 and 308 ask for the same request again, the password in it, wherever the server says
+        other = stub.Jellyfin()
+        self.addCleanup(other.close)
+        signin = "/Users/AuthenticateByName"
+        for code in (307, 308):
+            for to in (other.url + signin, "/elsewhere"):
+                with self.subTest(code=code, to=to):
+                    self.jf.asked.clear()
+                    self.jf.say(signin, redirect=to, code=code)
+                    self.fails("library", "add", "jellyfin", self.jf.url, input=SIGN_IN,
+                               err=f"beam: {self.jf.url} answered HTTP {code}\n")
+                    self.assertEqual((self.jf.paths(), other.asked), ([signin], []))
+        self.assertFalse(self.keys.exists())
+
     def test_nothing_typed(self):
         for args, typed, err in ((("jellyfin", self.jf.url), b"", "beam: no user given\n"),
                                  (("jellyfin", self.jf.url), b"  \npw\n", "beam: no user given\n"),
@@ -432,7 +447,7 @@ class Browse(LibraryTestCase):
         dune, bear = [r for r in self.rows("recent") if r["id"] in ("px:100", "px:31")][::-1]
         self.assertEqual(dune | {"thumb": ""}, {
             "id": "px:100", "src": "library:px:100", "library": "px", "server": "plex", "type": "movie", "title": "Dune",
-            "year": 2021, "show": "", "season": None, "episode": None, "duration": 9300, "subtitles": True,
+            "year": 2021, "show": "", "season": None, "episode": None, "duration": 9300, "subtitles": False,
             "stream": self.px.url + "/library/parts/77/16/file.mkv", "thumb": "", "added": 1714566000, "position": 120})
         self.assertEqual(pathlib.Path(dune["thumb"]).name, "lib-" + hashlib.sha1(
             f"plex\0{self.px.url}\0/library/metadata/100/thumb/165".encode()).hexdigest() + ".jpg")
@@ -496,6 +511,25 @@ class Browse(LibraryTestCase):
         self.put()
         self.assertEqual(self.ids("search", "zanzibar"),
                          ["jf:m1", "jf:e1", "jf:e2", "jf:e3", "px:100", "px:31", "px:32"])
+        # The limit is each library's own, where recent's is for all of them
+        self.assertEqual(self.ids("search", "zanzibar", "--limit", "2"), ["jf:m1", "jf:e1", "px:100", "px:31"])
+
+    def test_the_limit_counts_an_episode_once(self):
+        self.put("jf")   # found by its own name, and with its show
+        self.jf.found = [stub.episode("e1", 1), {"Id": "series1", "Name": "Severance", "Type": "Series"}]
+        self.assertEqual(self.ids("search", "--limit", "2", "zanzibar"), ["jf:e1", "jf:e2"])
+
+    def test_recent_of_one_library_is_in_its_servers_order(self):
+        self.put()
+        self.jf.recent.reverse()   # the episode, of no known date, before the movie
+        self.assertEqual(self.ids("recent", "--library", "jf"), ["jf:e3", "jf:m1"])
+
+    def test_season_0_and_other_alphabets(self):
+        self.put("jf")
+        self.jf.recent = [stub.episode("e1", 1, show="Les Aventuriers d’été") | {"ParentIndexNumber": 0, "Name": "映画"}]
+        p = self.ok("library", "recent", "--json", out=re.compile("映画"))   # as it is, not \\u6620
+        self.assertIn("Les Aventuriers d’été", p.stdout.decode())
+        self.ok("library", "recent", out="jf:e1                    Les Aventuriers d’été · S0E1 · 映画  (50 min)\n")
 
     def test_the_query(self):
         self.put("jf")
@@ -647,6 +681,32 @@ class Trouble(LibraryTestCase):
         self.jf.say("/Items", redirect="/Items/m1/Images/Primary")
         self.jf.say("/Items/m1/Images/Primary", reply={"Items": [stub.episode("e1", 1)]})
         self.assertEqual(self.ids("recent"), ["jf:e1"])
+
+    def test_a_redirect_keeps_plexs_token_too(self):
+        self.put("px")
+        other = stub.Plex()
+        self.addCleanup(other.close)
+        port = self.px.url.rsplit(":", 1)[1]
+        # To another port of the same host, and to another host (by its name) at the same port
+        for to, server in ((other.url, other), (f"http://localhost:{port}", self.px)):
+            with self.subTest(to=to):
+                self.px.asked.clear()
+                self.px.say("/library/sections", redirect=to + "/elsewhere")
+                self.fails("library", "recent", err=f"beam: px: {self.px.url} refused Beam's sign-in (HTTP 401); "
+                                                    "set the library up again: beam library add ...\n")
+                asked, = [a for a in server.asked if a.path == "/elsewhere"]
+                self.assertNotIn("x-plex-token", asked.headers)
+                self.assertNotIn(stub.TOKEN, repr(asked) + str(asked.headers))
+
+    def test_a_search_that_fails_isnt_in_the_log(self):
+        self.put()
+        for s, path in ((self.jf, "/Items"), (self.px, "/hubs/search")):
+            for how in ({"status": 500}, {"status": 404}, {"reply": b"zanzibar"}, {"cut": True}):
+                s.say(path, **how)
+                self.fails("library", "search", "zanzibar", "--library", "jf" if s is self.jf else "px",
+                           err=re.compile(f"^beam: ..: {re.escape(s.url)} "))
+        self.assertIn("library search: exit 1 in ", self.log())   # (once: the same line again is left out)
+        self.assertNotIn("zanzibar", self.log())
 
     def test_another_servers_token_is_never_sent(self):
         # The token file holds the address it's for: one for another address isn't this library's
