@@ -105,6 +105,27 @@ func TestFind(t *testing.T) {
 	if time.Since(start) > 5*time.Second {
 		t.Errorf("took %v", time.Since(start))
 	}
+	// Stopped (Ctrl-C): cec-client is stopped with it, long before its wait is over
+	log = newFakeLog(t, "FAKE_HANG=list", "BEAM_TEST_CEC_WAIT=20")
+	stopped, stop := context.WithCancel(ctx)
+	go func() {
+		for end := time.Now().Add(15 * time.Second); time.Now().Before(end) && log.count(t, "argv") == 0; {
+			time.Sleep(10 * time.Millisecond)
+		}
+		stop()
+	}()
+	start = time.Now()
+	if err := driver("auto").ToolCommand(stopped, "find", nil, &bytes.Buffer{}); !errors.Is(err, context.Canceled) {
+		t.Errorf("stopped: %v", err)
+	}
+	if d := time.Since(start); d > 18*time.Second {
+		t.Errorf("stopped, took %v", d)
+	}
+	// Not UTF-8: said in a line (cectv died of it)
+	newFakeLog(t, "BEAM_TEST_CEC_WAIT=10", "FAKE_LIST=device: 1\ncom port: /dev/cec0\ntype: \xff\n")
+	if out, err := find(); err == nil || err.Error() != "cec-client -l said something that isn't UTF-8" || out != "" {
+		t.Errorf("not UTF-8: %q %v", out, err)
+	}
 	// Busy: the adapter held by another command
 	log = newFakeLog(t, "BEAM_TEST_CEC_WAIT=0.3")
 	dir, err := runtime.Dir("cectv")
@@ -126,6 +147,15 @@ func TestFind(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	if _, err := find(); err == nil || !strings.HasPrefix(err.Error(), "cec-client isn't installed.") {
 		t.Errorf("not installed: %v", err)
+	}
+	// Installed, but nothing the system can run
+	bad := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bad, "cec-client"), []byte("not a program"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bad)
+	if out, err := find(); !errors.Is(err, device.ErrCantDo) || out != "" {
+		t.Errorf("can't be run: %q %v", out, err)
 	}
 }
 

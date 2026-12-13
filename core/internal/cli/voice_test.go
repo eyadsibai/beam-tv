@@ -671,3 +671,41 @@ func TestSamsungToolCommandsDeclined(t *testing.T) {
 		}
 	}
 }
+
+// What isn't the HDMI-CEC tool's own command stays with the bash beam, though its first
+// word is one the TV can't do: beam youtube search (played on the computer), beam launch
+// (no beam command), beam apps (the favourites). And a sleep timer, however it's asked.
+func TestCECNotTheToolsCommands(t *testing.T) {
+	sandbox(t, "BEAM_TV=desk\nBEAM_TV_desk=\"cec auto\"\n")
+	script := filepath.Join(t.TempDir(), "beam")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"youtube", "search", "x"}, {"launch", "x"}, {"apps"}, {"desk", "apps", "--json"},
+		{"off", "--in", "5m"}, {"tv", "off", "--in", "5m"}, {"desk", "tv", "off", "--cancel"}} {
+		got := handedOver(t)
+		var out, errOut bytes.Buffer
+		b := &beam{argv: args, script: script, stdout: &out, stderr: &errOut}
+		if code := b.run(context.Background(), args); code != 127 || len(*got) != 2 {
+			t.Errorf("%q: exit %d, handed over %q, said %q %q", args, code, *got, out.String(), errOut.String())
+		}
+	}
+}
+
+// A kind whose voice has no help, or whose driver has no commands of its own, hands beam
+// tv and beam tv find back to the bash beam.
+func TestToolCommandsWithoutATool(t *testing.T) {
+	script := filepath.Join(t.TempDir(), "beam")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for o, rest := range map[op][]string{opToolHelp: nil, opToolCommand: {"find"}} {
+		got := handedOver(t)
+		var out bytes.Buffer
+		c := &command{beam: &beam{argv: []string{"tv"}, script: script, stdout: &out, stderr: &bytes.Buffer{}},
+			kind: "samsung", drv: fakeDriver{s: bareTV{}}}
+		if code := c.do(context.Background(), o, rest, nil); code != 127 || len(*got) != 2 || out.Len() != 0 {
+			t.Errorf("op %d: exit %d, handed over %q, said %q", o, code, *got, out.String())
+		}
+	}
+}

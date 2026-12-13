@@ -246,6 +246,8 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		{[]string{"-t", "box", "youtube", "search", "x"}, nil},
 		{[]string{"youtube"}, map[string]string{"BEAM_TV": "living"}}, // the scene called youtube
 		{[]string{"tv", "youtube", "x"}, nil},
+		{[]string{"-t", "living"}, nil}, // options alone: no command words at all
+		{[]string{"--tv=living", "-s", "den"}, nil},
 	} {
 		got := handedOver(t)
 		for k, v := range c.env {

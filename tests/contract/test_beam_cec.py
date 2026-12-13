@@ -550,9 +550,11 @@ class Remote(BeamTestCase):
         self.untouched()
 
     def remote(self, env=None):
-        """beam remote on a pty, whose slave this keeps open (to see its modes after);
-        read_until and wait_for to drive it, written with os.write(master, ...)."""
+        """beam remote on a pty, whose slave this keeps open (to see its modes after), and
+        the modes it had before the remote started; read_until and wait_for to drive it,
+        written with os.write(master, ...)."""
         master, slave = pty.openpty()
+        modes = termios.tcgetattr(slave)[3]   # before the remote can have changed them
         self.addCleanup(os.close, master)
         self.addCleanup(os.close, slave)
         env = {**self.home.env, **(env or {}), **({} if GO else {"BEAM_NO_CORE": "1"})}
@@ -564,7 +566,7 @@ class Remote(BeamTestCase):
                 proc.kill()
                 proc.wait()
         self.addCleanup(stop)
-        return proc, master, slave
+        return proc, master, slave, modes
 
     def read_until(self, master, want, timeout=30):
         end = time.monotonic() + timeout
@@ -595,8 +597,7 @@ class Remote(BeamTestCase):
         self.out = b""
 
     def test_keys_from_the_terminal(self):
-        proc, master, slave = self.remote()
-        modes = termios.tcgetattr(slave)[3]
+        proc, master, slave, modes = self.remote()
         self.assertTrue(self.read_until(master, b"q quit"), self.out)
         self.raw(master)
         os.write(master, b"\x1b[A")
@@ -622,8 +623,7 @@ class Remote(BeamTestCase):
         # A key that can't work as the TV is set up (addr=20) ends the remote with why, the
         # terminal put back; a key the bus fails is said and the remote goes on (cectv's die)
         self.home.tv("cec auto addr=20")
-        proc, master, slave = self.remote()
-        modes = termios.tcgetattr(slave)[3]
+        proc, master, slave, modes = self.remote()
         self.assertTrue(self.read_until(master, b"q quit"), self.out)
         self.raw(master)
         os.write(master, b"\x1b[A")
@@ -639,8 +639,7 @@ class Remote(BeamTestCase):
         # Go only: cectv ended at once on a SIGTERM, leaving the terminal raw
         if not GO:
             self.skipTest("cectv left the terminal raw on a SIGTERM; the Go beam puts it back")
-        proc, master, slave = self.remote()
-        modes = termios.tcgetattr(slave)[3]
+        proc, master, slave, modes = self.remote()
         self.assertTrue(self.read_until(master, b"q quit"), self.out)
         self.raw(master)
         os.write(master, b"h")

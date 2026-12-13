@@ -390,9 +390,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	b.words = words
 	o, rest := parse(words)
-	// beam tv [<command>], by its words (not by what parse made of them: on and off are
-	// beam's own): the TV's tool's command, for a kind in toolKinds (below)
-	tvWords := words[0] == "tv" && (len(words) == 1 || words[1] != "on" && words[1] != "off")
+	// beam tv [<command>], by its words, not by what parse made of them: the TV's tool's
+	// command, for a kind in toolKinds (below)
+	tvWords := len(words) > 0 && words[0] == "tv"
 	if o == opNone && !tvWords {
 		return b.declined()
 	}
@@ -511,9 +511,9 @@ func (c *command) do(ctx context.Context, o op, rest []string, tv *config.Dict) 
 		}
 		fmt.Fprintln(c.stdout, h)
 		return 0
-	case opToolCommand:
+	case opToolCommand: // rest: the tool's command first
 		t, ok := c.drv.(device.ToolCommander)
-		if !ok || len(rest) == 0 {
+		if !ok {
 			return c.declined()
 		}
 		if err := t.ToolCommand(ctx, rest[0], rest[1:], c.stdout); err != nil {

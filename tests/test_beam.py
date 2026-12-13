@@ -3851,6 +3851,40 @@ class BeamShellTests(unittest.TestCase):
         return subprocess.run([str(BIN_DIR / "beam"), *args], capture_output=True, text=True, timeout=60,
                               env={**self.env, **env}, check=False)
 
+    def test_beam_tv_goes_to_go_only_with_an_hdmi_cec_tv_set_up(self):
+        # a copy of beam beside stand-ins for beam-core and the TVs' tools, each saying its name
+        bindir = self.home / "bin"
+        bindir.mkdir()
+        shutil.copy(BIN_DIR / "beam", bindir / "beam")
+        (self.home / "share").symlink_to(BIN_DIR.parent / "share")
+        for name in ("beam-core", "lgtv", "cectv"):
+            (bindir / name).write_text(f'#!/bin/sh\necho "{name} $*"\n')
+            (bindir / name).chmod(0o755)
+        conf = self.home / ".config" / "beam" / "config"
+        conf.parent.mkdir(parents=True)
+        env = {**self.env, "PATH": f"{bindir}{os.pathsep}{self.env['PATH']}"}
+        env.pop("BEAM_NO_CORE")
+
+        def ran(*args):
+            out = subprocess.run([str(bindir / "beam"), *args], capture_output=True, text=True, timeout=60,
+                                 env=env, check=False)
+            return (out.stdout.split() or [out.stderr])[0]
+        lg = 'BEAM_TV=den\nBEAM_TV_den="lg 127.250.250.250"\n'
+        for config, want in ((lg, "lgtv"),
+                             (lg + '# BEAM_TV_desk="cec auto"\n', "lgtv"),
+                             (lg + 'BEAM_TV_desk="lg cec"\n', "lgtv"),
+                             (lg + 'BEAM_TV_desk="cec auto"\n', "beam-core"),
+                             (lg + "  export BEAM_TV_desk='HDMI'", "beam-core"),
+                             (lg + "BEAM_TV_desk=hdmicec\n", "beam-core")):
+            conf.write_text(config)
+            for args in (("tv", "vol"), ("tv", "--help"), ("-t", "den", "tv", "find")):
+                with self.subTest(config=config, args=args):
+                    self.assertEqual(ran(*args), want)
+            with self.subTest(config=config, args="on and off"):   # beam's own, for any TV
+                self.assertEqual((ran("tv", "on"), ran("tv", "off")), ("beam-core", "beam-core"))
+            with self.subTest(config=config, args="tv"):
+                self.assertEqual(ran("tv") == "beam-core", want == "beam-core")
+
     def test_scene_skips_blank_and_comment_lines_and_keeps_a_hash_inside_a_word(self):
         scenes = self.home / ".config" / "beam" / "scenes"
         scenes.mkdir(parents=True)
