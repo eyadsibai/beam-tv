@@ -68,6 +68,65 @@ func TestVoiceSamsung(t *testing.T) {
 	}
 }
 
+// HDMI-CEC's voice is cectv's: its usage lines, the verbs it refused by name, and its
+// volume line.
+func TestVoiceCEC(t *testing.T) {
+	v := voiceOf("cec")
+	for cmd, want := range map[string]string{
+		"vol": "usage: cectv vol [N|up|down]",
+		"key": "usage: cectv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|... (several allowed)",
+	} {
+		if got := v.usage(cmd); got != want {
+			t.Errorf("usage(%s) = %q, want %q", cmd, got, want)
+		}
+	}
+	if !v.argsFirst || !v.levelOnly || v.failedAs {
+		t.Errorf("cectv checked arguments first, printed vol's level alone and worded failures whole: %+v", v)
+	}
+	for verb, want := range map[string]string{
+		"app":      "app isn't available over HDMI-CEC (no apps, casting or typing)",
+		"ytsearch": "ytsearch isn't available over HDMI-CEC (no apps, casting or typing)",
+		"gridtype": "gridtype isn't available over HDMI-CEC (no apps, casting or typing)",
+		"pair":     "unknown command 'pair'; see: cectv --help",
+		"close":    "unknown command 'close'; see: cectv --help",
+		"it's":     `unknown command "it's"; see: cectv --help`,
+	} {
+		if got, ok := v.refuses(verb); !ok || got != want {
+			t.Errorf("refuses(%q) = %q %v, want %q", verb, got, ok, want)
+		}
+	}
+	for _, verb := range []string{"status", "on", "off", "input", "hdmi", "vol", "volume", "mute", "unmute", "key",
+		"play", "next", "prev", "find", "host", "remote", "pipe", "", "--help"} {
+		if msg, ok := v.refuses(verb); ok {
+			t.Errorf("refuses(%q): %q", verb, msg)
+		}
+	}
+	// lgtv took whatever beam passed it
+	if msg, ok := voiceOf("lg").refuses("dance"); ok {
+		t.Errorf("lg refuses: %q", msg)
+	}
+	for _, c := range []struct {
+		kind string
+		vol  device.Volume
+		want string
+	}{
+		{"cec", device.Volume{Level: 20, Known: true}, "volume:  20"},
+		{"cec", device.Volume{Level: 20, Known: true, Muted: true}, "volume:  20 (muted)"},
+		{"lg", device.Volume{Level: 20, Known: true}, "volume:  20 "},
+		{"lg", device.Volume{Level: 20, Known: true, Muted: true}, "volume:  20 (muted)"},
+		{"lg", device.Volume{}, "volume:  ? "},
+	} {
+		if got := voiceOf(c.kind).volumeLine(c.vol); got != c.want {
+			t.Errorf("%s volumeLine(%+v) = %q, want %q", c.kind, c.vol, got, c.want)
+		}
+	}
+	st := device.Status{Name: "TV (HDMI-CEC, auto)", Power: "on", Volume: device.Volume{Level: 30, Known: true},
+		Answered: device.Answered{Power: true, Volume: true}}
+	if got, want := statusLines(st, v), "tv:      TV (HDMI-CEC, auto)\npower:   on\nvolume:  30\n"; got != want {
+		t.Errorf("statusLines = %q, want %q", got, want)
+	}
+}
+
 func TestStatusLinesName(t *testing.T) {
 	st := device.Status{Name: "Living Room QN55", Power: "on", Answered: device.Answered{Power: true}}
 	if got, want := statusLines(st, voiceOf("samsung")), "tv:      Living Room QN55\npower:   on\n"; got != want {
@@ -231,6 +290,62 @@ func TestUnsupportedWrapped(t *testing.T) {
 		if code := c.say(err); code != 2 || errOut.String() != "beam: the den (fake) can't list its inputs\n" {
 			t.Errorf("%v: exit %d, %q", err, code, errOut.String())
 		}
+	}
+}
+
+// beam tv <command> on an HDMI-CEC TV is cectv's command: its status, hdmi, next and prev
+// too; what Go doesn't do for that kind yet goes to bash.
+func TestParseTool(t *testing.T) {
+	for _, c := range []struct {
+		words []string
+		want  op
+	}{
+		{[]string{"status"}, opToolStatus},
+		{[]string{"hdmi"}, opInput},
+		{[]string{"next"}, opMedia},
+		{[]string{"prev"}, opMedia},
+		{[]string{"vol", "up"}, opVol},
+		{[]string{"key", "up"}, opKey},
+		{[]string{"on"}, opOn},
+		{[]string{"apps", "--all"}, opNone},
+		{[]string{"youtube", "search", "x"}, opNone},
+		{[]string{"devmode"}, opNone},
+		{[]string{"find"}, opNone},
+		{[]string{"host"}, opNone},
+	} {
+		if got, _ := parseTool(c.words); got != c.want {
+			t.Errorf("parseTool(%q) = %v, want %v", c.words, got, c.want)
+		}
+	}
+	for o, want := range map[op]bool{opStatus: true, opToolStatus: true, opKey: true, opMedia: true, opAppsAll: true,
+		opPipe: false, opRemote: false, opDevmode: false, opYoutubeSearch: false, opApp: false} {
+		if inGo("cec", o) != want {
+			t.Errorf("inGo(cec, %v) = %v", o, !want)
+		}
+		if !inGo("lg", o) {
+			t.Errorf("inGo(lg, %v)", o)
+		}
+	}
+	if reachesTool(opAppsAll) || reachesTool(opStatusJSON) || !reachesTool(opApp) || !reachesTool(opPair) {
+		t.Error("reachesTool")
+	}
+}
+
+// offTV says its power and that it's off.
+type offTV struct{ bareTV }
+
+func (offTV) Status(ctx context.Context) (device.Status, error) {
+	return device.Status{Power: "standby", Answered: device.Answered{Power: true}},
+		&device.Error{Kind: device.ErrOff, Msg: "the TV is standby"}
+}
+
+// A TV that said its power and isn't on: the power line says it all, and it isn't
+// reachable (cectv status exited 1).
+func TestStatusOff(t *testing.T) {
+	var out, errOut bytes.Buffer
+	c := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "cec", drv: fakeDriver{s: offTV{}}}
+	if _, ok := c.tvStatus(context.Background(), &out, &errOut); ok || out.String() != "power:   standby\n" || errOut.Len() != 0 {
+		t.Errorf("ok %v, out %q, err %q", ok, out.String(), errOut.String())
 	}
 }
 
