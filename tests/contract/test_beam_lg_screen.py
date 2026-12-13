@@ -21,6 +21,7 @@ import threading
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import harness  # noqa: E402
 import lg_harness as lg  # noqa: E402
 from lg_harness import SCREEN  # noqa: E402
 from test_beam_lg import GO, PROMPT, BeamTestCase, unreachable  # noqa: E402
@@ -229,6 +230,30 @@ class Screenshots(BeamTestCase):
                 self.sim.set(screenshot=[0, 0, 0])
                 self.ok("peek", arg, err=PEEKING + BLACK)
 
+    @unittest.skipUnless(GO, "lgtv exited 130, and the script went on")
+    def test_ctrl_c_at_peek_stops_a_script_too(self):
+        self.mpv(10 ** 6)
+        harness.ctrl_c_ends_a_loop(self, [self.home.beam_path, "peek", "0.3"], lambda t: self.two_frames(),
+                                   self.home.env, self.home.root)
+        self.assertFalse(alive(json.loads(self.mpv_log.read_text())["pid"]), "mpv is still there")
+
+    @unittest.skipUnless(GO, "signals the Go beam (BEAM_IMPL=go)")
+    def test_peek_with_ctrl_c_ignored(self):
+        self.mpv(20)
+        p = harness.ignoring(self, "INT", [self.home.beam_path, "peek", "0.3"], self.home.env, self.home.root,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.two_frames()
+        harness.outlives(self, p, signal.SIGINT)
+        self.assertEqual((p.communicate(timeout=60), p.returncode), ((b"", PEEKING), 0))
+
+    def two_frames(self):
+        def shown():
+            try:
+                return len(json.loads(self.mpv_log.read_text())["frames"]) >= 2
+            except (OSError, ValueError):   # not there yet, or half written
+                return False
+        lg.wait_for(shown, timeout=60, what="two frames")
+
     def test_peek_stops_on_sigterm_and_closes_mpv(self):
         # The Go beam is the process the bash beam execs; the Python lgtv is a child of the
         # bash beam's, which a SIGTERM to beam doesn't reach
@@ -243,7 +268,7 @@ class Screenshots(BeamTestCase):
             mpv = json.loads(self.mpv_log.read_text())["pid"]
             p.send_signal(signal.SIGTERM)
             out, err = p.communicate(timeout=30)
-            self.assertEqual((p.returncode, out, err), (130, b"", PEEKING))
+            self.assertEqual((p.returncode, out, err), (-signal.SIGTERM, b"", PEEKING))
             self.assertFalse(alive(mpv), "mpv is still there")
         finally:
             if p.poll() is None:

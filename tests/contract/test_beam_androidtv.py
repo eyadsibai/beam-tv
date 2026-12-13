@@ -765,6 +765,14 @@ class Pairing(BeamTestCase):
         self.assertEqual((p.returncode, out, errs), (0, b"", b""))
         self.assertEqual(self.sim.state()["pairings"], [])
 
+    def test_an_ignored_ctrl_c_at_the_prompt(self):
+        p = harness.ignoring(self, "INT", self.home.argv(*self.ARGS), self.home.beam_env(), self.home.root,
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual(p.stdout.read(len(self.PROMPT)), self.PROMPT)
+        harness.outlives(self, p, signal.SIGINT)
+        out, errs = p.communicate(self.sim.state()["code"].encode() + b"\n", timeout=30)
+        self.assertEqual((p.returncode, out, errs), (0, b"paired.\n", b""))
+
     def test_it_saves_the_mac(self):
         self.home.tv(mac=None)
         self.check_pair(self.pair(), 0, self.PROMPT + b"paired.\n", b"")

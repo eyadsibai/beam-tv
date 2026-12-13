@@ -22,6 +22,7 @@ import os
 import pathlib
 import pty
 import select
+import shlex
 import shutil
 import signal
 import socket
@@ -398,6 +399,58 @@ class Terminal:
         else:
             os.close(self.master)
         os.close(self.slave)
+
+
+# Runs its arguments in a terminal of their own (fd 0's, which becomes their controlling one),
+# where a Ctrl-C reaches them all, and says how they ended. It stays until that's been read:
+# on macOS the terminal goes when its session's leader does, with what's still unread.
+IN_A_TERMINAL = """import fcntl, os, signal, subprocess, sys, termios
+pid = os.fork()
+if pid:
+    sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+os.setsid()
+fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+p = subprocess.Popen(sys.argv[1:], preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+print("ended", p.wait(), flush=True)
+termios.tcdrain(1)
+"""
+
+
+def in_a_terminal(case, text, env, cwd):
+    """bash running text in a terminal of its own (its out ends with "ended <code>")."""
+    return Terminal(case, [sys.executable, "-c", IN_A_TERMINAL, shutil.which("bash"), "-c", text], env, cwd)
+
+
+def ctrl_c_ends_a_loop(case, argv, ready, env, cwd):
+    """A Ctrl-C in the terminal where a script runs argv in a loop, once ready(terminal) has
+    returned: argv ends by the signal, not only with exit 130, so the script ends too."""
+    term = in_a_terminal(case, f'for i in 1 2 3; do {shlex.join(map(str, argv))}; echo "went on: $?"; done', env, cwd)
+    ready(term)
+    term.write(b"\x03")
+    term.until(lambda: b"ended" in term.out or b"went on" in term.out, "the script to end")
+    case.assertNotIn(b"went on", term.out)
+    case.assertEqual(term.wait(), 0)
+    case.assertIn(b"ended -2\r\n", term.out)
+    return term
+
+
+def ignoring(case, sigs, argv, env, cwd, **popen):
+    """argv, with sigs ("INT HUP") ignored since its start: as nohup ignores SIGHUP, and a script
+    SIGINT for what it runs in the background."""
+    p = subprocess.Popen([shutil.which("bash"), "-c", f"trap '' {sigs}; exec \"$@\"", "bash", *map(str, argv)],
+                         env=env, cwd=cwd, start_new_session=True, **popen)
+    reap_on_exit(p)
+    case.addCleanup(stop_group, p)
+    return p
+
+
+def outlives(case, p, *sigs):
+    """p goes on after each of sigs, sent to its process group."""
+    for sig in sigs:
+        os.killpg(p.pid, sig)
+    time.sleep(0.7)
+    case.assertIsNone(p.poll(), "it ended by a signal ignored since its start")
 
 
 def free_port():

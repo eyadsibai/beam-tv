@@ -505,6 +505,37 @@ func TestBrokenInstallLogsTheVerbOnly(t *testing.T) {
 	}
 }
 
+// What a command that was stopped leaves Main to do: end by the signal. Not by SIGPIPE, which
+// only gives the exit code, and not for a context that something else ended.
+func TestStopped(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGPIPE} {
+		ctx, stop := untilSignal(context.Background(), sig)
+		inner, cancel := context.WithCancel(ctx)
+		syscall.Kill(os.Getpid(), sig)
+		select {
+		case <-inner.Done():
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%v didn't end it", sig)
+		}
+		endBy := sig
+		if sig == syscall.SIGPIPE {
+			endBy = 0
+		}
+		b := &beam{}
+		if code := b.stopped(inner); code != 128+int(sig) || b.endBy != endBy {
+			t.Errorf("%v: exit %d, to end by %v", sig, code, b.endBy)
+		}
+		cancel()
+		stop()
+	}
+	ctx, stop := untilSignal(context.Background(), syscall.SIGINT)
+	stop()
+	b := &beam{}
+	if code := b.stopped(ctx); code != 130 || b.endBy != 0 {
+		t.Errorf("with no signal: exit %d, to end by %v", code, b.endBy)
+	}
+}
+
 // The first SIGINT cancels the context and is the last one caught: a second goes to its
 // default handler, and ends beam even when what runs didn't stop for the first. A child
 // process (this test, run again) waits on regardless after the first.

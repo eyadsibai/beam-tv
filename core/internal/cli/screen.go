@@ -312,7 +312,7 @@ func peekViewer(sock string) []string {
 
 // peek is beam peek [secs]: the TV's screen in a window (mpv), a new frame every secs
 // (1 by default, 0.3 at least). It runs until the window closes (exit 0) or Ctrl+C or
-// SIGTERM (130), and closes mpv either way.
+// SIGTERM (beam ends by it), and closes mpv either way.
 func (c *command) peek(ctx context.Context, args []string) int {
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
@@ -340,7 +340,7 @@ func (c *command) peek(ctx context.Context, args []string) int {
 	code, err = c.peekIn(ctx, sh, mpv, every)
 	switch {
 	case ctx.Err() != nil:
-		return 130
+		return c.stopped(ctx)
 	case err != nil:
 		return c.gone("peek", err)
 	}
@@ -406,7 +406,7 @@ func (c *command) peekIn(ctx context.Context, sh device.Screenshotter, mpv strin
 	}
 	defer conn.Close()
 	// Ctrl-C or SIGTERM closes it at once: a write blocked on an mpv that stopped reading
-	// returns, and beam exits 130 and closes mpv
+	// returns, and beam closes mpv and ends by the signal
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
 	drained := make(chan struct{})
 	go func() { // mpv's replies and events; unread, they would stall it

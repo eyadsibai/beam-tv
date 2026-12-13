@@ -578,11 +578,12 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if !stoppable[kind] {
 		return c.do(ctx, o, rest, tv)
 	}
-	ctx, stop, caught := untilStopped(ctx)
+	// SIGPIPE: whoever read stdout went away, and the write fails rather than killing beam
+	ctx, stop := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGPIPE)
 	defer stop()
 	code := c.do(ctx, o, rest, tv)
-	if sig := caught(); sig != 0 {
-		return 128 + sig
+	if ctx.Err() != nil {
+		return c.stopped(ctx)
 	}
 	return code
 }
@@ -590,7 +591,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 // stoppable are the kinds whose sessions give up when ctx is done, and must be closed so:
 // HDMI-CEC's holds cec-client, which would keep the adapter if beam ended without
 // stopping it (it runs in a session of its own, where the terminal's Ctrl-C doesn't reach
-// it). Their commands run until a signal that ends beam (untilStopped).
+// it). Their commands run until a signal that ends beam (untilSignal).
 var stoppable = map[string]bool{"cec": true}
 
 // do runs the command o for this TV.

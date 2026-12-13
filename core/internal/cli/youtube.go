@@ -113,14 +113,14 @@ func (c *command) youtubeSearch(ctx context.Context, args []string) int {
 }
 
 // searchOnTV shows a search's results on the TV, waking it first if it's off. Ctrl-C
-// stops it with exit 130, as lgtv did.
+// stops it, and beam ends by it.
 func (c *command) searchOnTV(ctx context.Context, query string) int {
 	ctx, stop := untilSignal(ctx, os.Interrupt)
 	defer stop()
 	if a, ok := c.drv.(device.AwaitOner); ok {
 		if err := a.AwaitOn(ctx, func(msg string) { fmt.Fprintln(c.stdout, msg) }); err != nil {
 			if ctx.Err() != nil {
-				return 130
+				return c.stopped(ctx)
 			}
 			return c.say(err)
 		}
@@ -137,8 +137,14 @@ func (c *command) searchOnTV(ctx context.Context, query string) int {
 	var s device.Session
 	select {
 	case <-ctx.Done():
-		return 130
+		return c.stopped(ctx)
 	case r := <-got:
+		if ctx.Err() != nil { // both were ready
+			if r.s != nil {
+				r.s.Close()
+			}
+			return c.stopped(ctx)
+		}
 		if r.code != 0 {
 			return r.code
 		}
@@ -162,11 +168,11 @@ func (c *command) searchOnTV(ctx context.Context, query string) int {
 	var r searched
 	select {
 	case <-ctx.Done():
-		return 130
+		return c.stopped(ctx)
 	case r = <-done:
 	}
 	if ctx.Err() != nil {
-		return 130
+		return c.stopped(ctx)
 	}
 	if r.err != nil {
 		return c.gone("ytsearch", r.err)

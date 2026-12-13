@@ -421,6 +421,19 @@ class DlnaContract(unittest.TestCase):
         self.assertEqual(self.tv.names()[-1], "Stop")
         self.assertSent("Stop", AVT, [("InstanceID", 0)])
 
+    def test_an_ignored_ctrl_c(self):
+        # as a script's `dlna cast film.mkv &` ignores the Ctrl-C for what's in front
+        vid = self.video("i.mp4")
+        self.tv.script = [("PLAYING", "0:00:01", "0:00:40")] * 3
+        p = harness.ignoring(self, "INT", [*self.home.argv("dlna"), "cast", TV, vid], {**self.home.env, **self.env},
+                             self.home.root, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(reap, p)
+        out = Output(p.stdout.fileno())
+        out.wait_for(b"position 1 40 PLAYING\n")
+        harness.outlives(self, p, signal.SIGINT)
+        self.assertEqual(p.wait(timeout=60), 0)
+        self.assertTrue(out.text().endswith(b"finished.\n"), out.text())
+
     def test_sigterm_stops_too_and_the_server_serves_ranges_and_subtitles(self):
         name = "é" * 60 + " & <x>.mp4"
         vid = self.video(name)

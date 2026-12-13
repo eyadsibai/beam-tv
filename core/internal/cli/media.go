@@ -43,13 +43,13 @@ func (c *command) pair(ctx context.Context, args []string) int {
 			return c.declined()
 		}
 		// Ctrl-C or a SIGTERM ends the pairing, so its own clean-up runs (the file it
-		// pairs into, which may hold the new token): exit 130
+		// pairs into, which may hold the new token), then beam
 		ctx, stop := untilSignal(ctx, os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		line, err := p.Pair(ctx, c.stdout)
 		if err != nil {
 			if ctx.Err() != nil { // ended by the signal, not the TV
-				return 130
+				return c.stopped(ctx)
 			}
 			return c.say(err)
 		}

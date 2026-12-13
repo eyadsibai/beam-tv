@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync/atomic"
 	"syscall"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -39,7 +38,7 @@ func (c *command) voice() voice { return voiceOf(c.kind) }
 // "<tool>: <cmd> failed: <why>" when asFailed and the voice words failures so, else
 // "<tool>: <why>".
 func (c *command) report(w io.Writer, cmd string, err error, asFailed bool) int {
-	if errors.Is(err, context.Canceled) { // stopped by a signal (untilStopped): nothing to say
+	if errors.Is(err, context.Canceled) { // stopped by a signal (untilSignal): nothing to say
 		return 130
 	}
 	if what, ok := unsupported(err); ok {
@@ -372,7 +371,7 @@ func (c *command) mute(ctx context.Context, on bool) int {
 // pipe is beam pipe, the bar's live connection: commands on stdin, one a line, and what
 // changes on the TV on stdout, as JSON lines: the driver's own (Piper), or beam's. A TV that doesn't answer at once is said
 // to be off first ({"power": "off"}), before connecting gives up on it. It exits 0 when
-// stdin ends, 1 when the TV goes away, and 130 on Ctrl-C.
+// stdin ends and 1 when the TV goes away, and ends by the signal on Ctrl-C.
 func (c *command) pipe(ctx context.Context) int {
 	if k, ok := c.drv.(device.Knocker); ok && k.Off(ctx) {
 		fmt.Fprintln(c.stdout, `{"power": "off"}`)
@@ -394,7 +393,7 @@ func (c *command) pipe(ctx context.Context) int {
 }
 
 // remote is beam remote, the remote in this terminal. Ctrl-C there is a key (quit);
-// a SIGINT or SIGTERM from elsewhere puts the terminal back and exits 130.
+// a SIGINT or SIGTERM from elsewhere puts the terminal back, and beam ends by it.
 func (c *command) remote(ctx context.Context) int {
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
@@ -410,53 +409,44 @@ func (c *command) remote(ctx context.Context) int {
 	return c.ended(ctx, "remote", r.Remote(ctx, os.Stdin, c.stdout))
 }
 
-// untilStopped is ctx, done at the first signal that would end beam: SIGINT (Ctrl-C),
-// SIGTERM, SIGHUP, or SIGPIPE (whoever read stdout went away: the write then fails rather
-// than killing beam). caught is that signal's number, 0 while there's been none. As with
-// untilSignal, a second one goes to its default handler.
-func untilStopped(ctx context.Context) (context.Context, func(), func() int) {
-	var sig atomic.Int32
-	ctx, cancel := context.WithCancel(ctx)
-	sigs := []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGPIPE}
-	ch := make(chan os.Signal, 1)
-	signal.Notify(ch, sigs...)
-	go func() {
-		select {
-		case s := <-ch:
-			if n, ok := s.(syscall.Signal); ok {
-				sig.Store(int32(n))
-			}
-			signal.Reset(sigs...)
-			cancel()
-		case <-ctx.Done():
-		}
-	}()
-	stop := func() {
-		signal.Stop(ch)
-		cancel()
-	}
-	return ctx, stop, func() int { return int(sig.Load()) }
-}
-
-// untilSignal is ctx, done at the first of these signals. That signal is the last one
-// caught: the next goes to its default handler, so a second Ctrl-C ends beam outright
-// should the first not have.
+// untilSignal is ctx, done at the first of these signals, its cause that signal (stopped).
+// That signal is the last one caught: the next goes to its default handler, so a second
+// Ctrl-C ends beam outright should the first not have.
 func untilSignal(ctx context.Context, sigs ...os.Signal) (context.Context, func()) {
-	ctx, cancel := context.WithCancel(ctx)
+	ctx, cancel := context.WithCancelCause(ctx)
 	ch := make(chan os.Signal, 1)
-	signal.Notify(ch, sigs...)
+	notify(ch, sigs...)
 	go func() {
 		select {
-		case <-ch:
+		case sig := <-ch:
 			signal.Reset(sigs...)
-			cancel()
+			cancel(gotSignal{sig.(syscall.Signal)})
 		case <-ctx.Done():
 		}
 	}()
 	return ctx, func() {
 		signal.Stop(ch)
-		cancel()
+		cancel(nil)
 	}
+}
+
+// gotSignal is why untilSignal's context is done: a signal, not whoever made the context.
+type gotSignal struct{ sig syscall.Signal }
+
+func (g gotSignal) Error() string { return "stopped by a signal" }
+
+// stopped is the exit code of a command that ended as ctx was done. When that was a signal
+// (untilSignal), beam is to end by it (stoppedBy); by any but SIGPIPE, which a Go program
+// can't send itself to the same end, and which a shell doesn't tell from its exit code.
+func (b *beam) stopped(ctx context.Context) int {
+	var g gotSignal
+	switch {
+	case !errors.As(context.Cause(ctx), &g):
+		return 130
+	case g.sig == syscall.SIGPIPE:
+		return 128 + int(g.sig)
+	}
+	return b.stoppedBy(g.sig)
 }
 
 // ended is the exit code of a command that runs until it's stopped, saying what went
@@ -464,7 +454,7 @@ func untilSignal(ctx context.Context, sigs ...os.Signal) (context.Context, func(
 func (c *command) ended(ctx context.Context, name string, err error) int {
 	switch {
 	case ctx.Err() != nil:
-		return 130
+		return c.stopped(ctx)
 	case err == nil:
 		return 0
 	case errors.Is(err, device.ErrRefused) || errors.Is(err, device.ErrNoAnswer):

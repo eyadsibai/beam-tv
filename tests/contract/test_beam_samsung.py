@@ -23,6 +23,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import unittest
@@ -639,6 +640,26 @@ class Pairing(BeamTestCase):
         self.sim.set(silent=["ws"])
         self.fails("pair", out=PROMPT, err=b"samsungtv: pairing failed: Connection timed out\n")
         self.assertEqual(sorted(p.name for p in self.home.keys_dir.iterdir()), ["living.samsung-token"])
+
+    @unittest.skipUnless(GO, "samsungtv ended in a traceback")
+    def test_ctrl_c_stops_a_script_too(self):
+        before = self.home.token().read_text()
+        self.sim.set(silent=["ws"])
+        harness.ctrl_c_ends_a_loop(self, [self.home.beam_path, "pair"], lambda t: t.wait_for(PROMPT.strip()),
+                                   self.home.env, self.home.root)
+        self.assertEqual([(p.name, p.read_text()) for p in self.home.keys_dir.iterdir()],
+                         [("living.samsung-token", before)])   # and no file it paired into
+
+    def test_an_ignored_ctrl_c(self):
+        self.sim.set(silent=["ws"])
+        # (PYTHONUNBUFFERED: samsungtv's prompt comes at its end, into a pipe)
+        env = dict(self.home.env, PYTHONUNBUFFERED="1", **({} if GO else {"BEAM_NO_CORE": "1"}))
+        p = harness.ignoring(self, "INT", [self.home.beam_path, "pair"], env, self.home.root,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual(p.stdout.readline(), PROMPT)
+        harness.outlives(self, p, signal.SIGINT)
+        self.assertEqual((p.communicate(timeout=90), p.returncode),
+                         ((b"", b"samsungtv: pairing failed: Connection timed out\n"), 1))
 
     def test_a_tv_that_issues_no_token(self):
         self.sim.set(forget=True, issue_token=False)
