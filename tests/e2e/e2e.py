@@ -127,12 +127,6 @@ def beam_commands():
     return set(m.group(1).split("|"))
 
 
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 def port_free(port):
     with socket.socket() as s:
         try:
@@ -515,7 +509,7 @@ class SimTarget:
         # HTTPS (YouTube, developer.lge.com) goes to a proxy that isn't there, so no test reaches the
         # internet even one that goes wrong; loopback is reached directly
         inst.env.update(https_proxy=lg.DEAD_PROXY, HTTPS_PROXY=lg.DEAD_PROXY, http_proxy=lg.DEAD_PROXY,
-                        HTTP_PROXY=lg.DEAD_PROXY, DLNA_PORT=str(free_port()),
+                        HTTP_PROXY=lg.DEAD_PROXY, DLNA_PORT=str(harness.free_port()),
                         LGTV_DEVMODE_URL=f"http://{self.host}:1817")   # LG's Developer Mode server, simulated
         self.no_proxy()
         self.write_config()
