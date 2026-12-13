@@ -16,6 +16,9 @@ var (
 	// the value, one cut off at the size read): said in the kind's voice, exit 1.
 	ErrBadReply  = errors.New("the reply didn't say what was asked")
 	ErrNotPaired = errors.New("not paired with the TV")
+	// ErrBusy is a TV another command is using, through what only one at a time can use
+	// (HDMI-CEC's adapter): said in the kind's voice, exit 1; beam pipe asks again later.
+	ErrBusy = errors.New("the TV is busy")
 	// ErrCantDo is a TV that can't do it now, for a reason the user can fix (no MAC
 	// address saved yet, no such media control): said in the kind's voice, exit 1.
 	ErrCantDo = errors.New("the TV can't do that")
@@ -60,8 +63,8 @@ func Unsupported(what string) *Error { return &Error{Kind: ErrUnsupported, Msg: 
 
 // KindOf is the kind of err (ErrOff, ...), or nil when it isn't one of them.
 func KindOf(err error) error {
-	for _, k := range []error{ErrOff, ErrUnreachable, ErrNoAnswer, ErrRefused, ErrBadReply, ErrNotPaired, ErrCantDo,
-		ErrUnsupported} {
+	for _, k := range []error{ErrOff, ErrUnreachable, ErrNoAnswer, ErrRefused, ErrBadReply, ErrNotPaired, ErrBusy,
+		ErrCantDo, ErrUnsupported} {
 		if errors.Is(err, k) {
 			return k
 		}

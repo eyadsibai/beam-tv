@@ -27,12 +27,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/cec"     // registers the cec driver
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/lg"      // registers the lg driver
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/samsung" // registers the samsung driver
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
@@ -193,6 +195,7 @@ const (
 	opYoutube
 	opYoutubeSearch
 	opSonos
+	opToolStatus // beam tv status: the TV's tool's own status (cectv: exit 1 when the TV isn't on)
 )
 
 // goKinds are the kinds of TV the Go beam drives, and the commands it does for each (nil:
@@ -206,10 +209,52 @@ var goKinds = map[string]map[op]bool{
 		opUnmute: true, opKey: true, opInput: true, opApp: true, opAppsAll: true},
 }
 
+func init() {
+	// HDMI-CEC's core commands (#102 part 3), on Linux only: elsewhere cectv says it needs
+	// Linux, until it's gone. Remote, pipe and beam tv find|host|--help come in part 4.
+	if goruntime.GOOS == "linux" {
+		goKinds["cec"] = map[op]bool{opStatus: true, opStatusJSON: true, opToolStatus: true, opOn: true,
+			opOff: true, opVol: true, opMute: true, opUnmute: true, opInput: true, opKey: true, opMedia: true,
+			opAppsAll: true}
+	}
+}
+
 // inGo says whether the Go beam does o for a kind of TV.
 func inGo(kind string, o op) bool {
 	ops, ok := goKinds[kind]
 	return ok && (ops == nil || ops[o])
+}
+
+// toolKinds are the kinds whose beam tv <command> Go does, as the TV's tool did it: for
+// the others it still runs the tool (lgtv), as the web remote, MCP and scenes call it.
+var toolKinds = map[string]bool{"cec": true}
+
+// reachesTool says whether the bash beam runs o as the TV's tool's own command of the
+// same name (beam app x is cectv app x), so a tool that refused that command by name
+// (voice.refuses) is to be heard. Not beam's own: status --json, apps --all, devmode,
+// youtube search.
+func reachesTool(o op) bool {
+	switch o {
+	case opStatusJSON, opAppsAll, opDevmode, opYoutubeSearch, opNone:
+		return false
+	}
+	return true
+}
+
+// parseTool is the command Go does for beam tv <words> (the TV's tool's command, run as
+// that tool ran it), or opNone.
+func parseTool(words []string) (op, []string) {
+	switch words[0] {
+	case "status":
+		return opToolStatus, words[1:]
+	case "hdmi":
+		return opInput, words[1:]
+	case "next", "prev":
+		return opMedia, words
+	case "apps", "devmode", "youtube":
+		return opNone, nil // the tool's own, not beam's
+	}
+	return parse(words)
 }
 
 // speakerless says whether Go does o only for a TV with no speaker linked: the speaker's
@@ -335,7 +380,8 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	b.words = words
 	o, rest := parse(words)
-	if o == opNone {
+	toolCmd := o == opNone && len(words) > 1 && words[0] == "tv" // beam tv <command>: below, by kind
+	if o == opNone && !toolCmd {
 		return b.declined()
 	}
 	tv, err := config.ResolveTV(b.wantTV, s)
@@ -388,7 +434,29 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	// Go has the kinds in goKinds (none set up is an LG TV, as in the bash beam: LGTV_HOST,
 	// or mDNS, finds it). The speaker's side of status, and the remotes with a speaker
 	// linked, stay in bash for now.
-	if kind != "" && !inGo(kind, o) || spk != nil && speakerless(o) {
+	if _, ok := goKinds[kind]; kind != "" && !ok {
+		return b.declined()
+	}
+	if toolCmd {
+		if !toolKinds[kind] {
+			return b.declined()
+		}
+		o, rest = parseTool(words[1:])
+	}
+	if spk != nil && speakerless(o) {
+		return b.declined()
+	}
+	// The TV's tool's refusals by name come first, whatever the arguments (cectv's "app
+	// isn't available over HDMI-CEC", "unknown command 'pair'")
+	verb := words[0]
+	if verb == "tv" {
+		verb = words[1]
+	}
+	if msg, ok := voiceOf(kind).refuses(verb); ok && (toolCmd || reachesTool(o)) {
+		voiceOf(kind).say(b.stderr, msg)
+		return 1
+	}
+	if o == opNone || kind != "" && !inGo(kind, o) {
 		return b.declined()
 	}
 	if err := b.export(tv); err != nil {
@@ -410,11 +478,36 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		tvName = tv.Value("name")
 	}
 	c := &command{beam: b, drv: drv, tv: tvName, kind: kind}
+	if !stoppable[kind] {
+		return c.do(ctx, o, rest, tv)
+	}
+	ctx, stop, caught := untilStopped(ctx)
+	defer stop()
+	code := c.do(ctx, o, rest, tv)
+	if sig := caught(); sig != 0 {
+		return 128 + sig
+	}
+	return code
+}
+
+// stoppable are the kinds whose sessions give up when ctx is done, and must be closed so:
+// HDMI-CEC's holds cec-client, which would keep the adapter if beam ended without
+// stopping it (it runs in a session of its own, where the terminal's Ctrl-C doesn't reach
+// it). Their commands run until a signal that ends beam (untilStopped).
+var stoppable = map[string]bool{"cec": true}
+
+// do runs the command o for this TV.
+func (c *command) do(ctx context.Context, o op, rest []string, tv *config.Dict) int {
 	switch o {
 	case opStatus:
 		return c.status(ctx)
 	case opStatusJSON:
 		return c.statusJSON(ctx, tv)
+	case opToolStatus:
+		if _, ok := c.tvStatus(ctx, c.stdout, c.stderr); !ok {
+			return 1
+		}
+		return 0
 	case opOn:
 		return c.on(ctx)
 	case opOff:
@@ -462,7 +555,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	case opYoutubeSearch:
 		return c.youtubeSearch(ctx, rest)
 	}
-	return b.declined()
+	return c.declined()
 }
 
 // expands says whether the learned file or the config has a $ or a backtick: the bash beam sources them

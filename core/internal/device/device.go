@@ -128,6 +128,28 @@ type PowerOff interface {
 	TurnOff(ctx context.Context) (string, error)
 }
 
+// ActiveSourcer is a Driver whose TV can be switched to one input only, this computer's,
+// without a session (HDMI-CEC: it makes this computer the active source): beam input.
+// args are beam input's own; one that names another input is an Error of kind
+// ErrCantDo saying how input works. It returns what to tell the user.
+type ActiveSourcer interface {
+	ActiveSource(ctx context.Context, args []string) (string, error)
+}
+
+// KeyChecker is a Driver that can tell, before anything is sent, whether its TV has keys
+// by these names: beam key checks them all first, so a bad one sends none. Its error
+// names the bad key.
+type KeyChecker interface {
+	CheckKeys(keys []Key) error
+}
+
+// Leveler is a Session whose volume is set a step at a time (an HDMI-CEC audio system):
+// it may stop short of to (a level it can't reach, or a volume that doesn't move), and
+// returns the level it got to, which beam vol N prints.
+type Leveler interface {
+	SetLevel(ctx context.Context, to int) (int, error)
+}
+
 // Prompter is a Driver that tells the user something while it connects (LG's "Accept
 // the pairing prompt on the TV..."): beam says where that goes before Connect.
 type Prompter interface {
@@ -148,10 +170,20 @@ type Knocker interface {
 // ctx is done (at once, whatever it waits on), or when the TV goes away (an error).
 // Nothing reads in after it returns: an *os.File's read is ended then. A read blocked
 // on another kind of reader can't be ended from here; it's left to end when that read
-// returns, and what it read is dropped. Until a second driver has a pipe,
-// the protocol is the LG driver's own; then it moves into beam, on Events and Pointer.
+// returns, and what it read is dropped. LG's pipe is its driver's own, until its pointer
+// and keyboard move onto Events, Pointer and Typer; every other kind gets beam's own
+// pipe, which needs a PowerPoller.
 type Piper interface {
 	Pipe(ctx context.Context, in io.Reader, out io.Writer) error
+}
+
+// PowerPoller is a Session that can say quickly whether its TV is on (HDMI-CEC's `pow`),
+// for beam's own pipe (a session that isn't a Piper): the pipe asks every PollEvery, and
+// says {"power": "Active"} or {"power": "Standby"} each time that changes. An error of
+// kind ErrBusy is asked again at the next poll; any other ends the pipe.
+type PowerPoller interface {
+	PowerOn(ctx context.Context) (bool, error)
+	PollEvery() time.Duration
 }
 
 // Remoter is a Session that runs beam remote, the remote in a terminal: keys from term

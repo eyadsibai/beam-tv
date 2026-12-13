@@ -135,13 +135,27 @@ SHARE="${SELF%/*}/../share/beam"
 # The Go beam (beam-core, built beside this file) does the commands it has, for now
 # status, on, off, vol, mute, unmute, pipe, remote, app, close, input, key, notify,
 # apps --all, open, type, gridtype, shot, peek, the media keys, pair, devmode, youtube and
-# youtube search on an LG TV; vol, mute and unmute through a Sonos, for any TV; and beam
-# sonos's own commands. It hands the rest back with BEAM_CORE_DECLINED set.
-# BEAM_NO_CORE=1 keeps everything here.
+# youtube search on an LG TV; status, on, off, vol, mute, unmute, input, key, the media
+# keys and beam tv <command> (cectv's commands but find, host, remote and pipe) on an
+# HDMI-CEC TV; vol, mute and unmute through a Sonos, for any TV; and beam sonos's own
+# commands. It hands the rest back with BEAM_CORE_DECLINED set. BEAM_NO_CORE=1 keeps
+# everything here.
 if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
   unset BEAM_CORE_DECLINED
 # (not one older than this file: built before the Go beam, it may not have it)
 elif [[ -z ${BEAM_NO_CORE:-} && -x ${SELF%/*}/beam-core && ! $SELF -nt ${SELF%/*}/beam-core ]]; then
+  # Whether the config sets up an HDMI-CEC TV (BEAM_TV_<name>="cec ...", or hdmi, hdmicec), read without
+  # sourcing it: beam tv <command> goes to Go only then (Go hands back any it doesn't take)
+  cec_tv_set_up() {
+    local f="${XDG_CONFIG_HOME:-$HOME/.config}/beam/config" line
+    local re='^[[:space:]]*(export[[:space:]]+)?BEAM_TV_[A-Za-z0-9_]+=["'\'']?([A-Za-z]+)([[:space:]"'\'']|$)'
+    [[ -r $f ]] || return 1
+    while IFS= read -r line || [[ -n $line ]]; do
+      # its kind, any case, as TV_KINDS takes it: cec, hdmi or hdmicec (only ever compared)
+      [[ $line =~ $re ]] && [[ ${BASH_REMATCH[2],,} == @(cec|hdmi|hdmicec) ]] && return 0
+    done <"$f"
+    return 1
+  }
   go_might_do() { # past the options: one of Go's commands, or a word that may name a TV
     while (($#)); do
       case "$1" in
@@ -153,7 +167,7 @@ elif [[ -z ${BEAM_NO_CORE:-} && -x ${SELF%/*}/beam-core && ! $SELF -nt ${SELF%/*
     case "${1:-}" in
       status|on|off|vol|volume|mute|unmute|pipe|remote|app|close|input|key|notify) return 0 ;;
       open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode|youtube|sonos) return 0 ;;
-      tv) [[ ${2:-} == @(on|off) ]] ;;
+      tv) [[ ${2:-} == @(on|off) ]] || { (($# > 1)) && cec_tv_set_up; } ;;   # and an HDMI-CEC TV's beam tv <command>
       apps) shift; [[ " $* " == *" --all "* ]] ;;   # beam apps --all; plain beam apps stays here
       *) (($# > 1)) && ! is_command "$1" ;;
     esac
