@@ -6,7 +6,7 @@ set -euo pipefail
 pkgdir=$1 core=$2 pkgname=$3
 name=beam-tv
 # The scripts find their shared modules at ../share/beam next to their real path
-# (chromecast.py among them: a uv script, so uv fetches pychromecast when it's first used),
+# (chromecast.py among them: a uv script, for Google Cast without beam-core),
 # so they live together under /usr/lib and /usr/bin holds links to them.
 lib="$pkgdir/usr/lib/$name"
 install -Dm644 -t "$lib/share/beam" .local/share/beam/*.py .local/share/beam/*.html .local/share/beam/*.lock
@@ -24,7 +24,7 @@ for f in .local/bin/*; do
     ln -s "/usr/lib/$name/bin/$t" "$pkgdir/usr/bin/$t"
   fi
 done
-# beam and dlna run beam-core beside them (the Go core; see core/); not linked into /usr/bin.
+# beam, cast and dlna run beam-core beside them (the Go core; see core/); not linked into /usr/bin.
 # beam checks it's from the same Beam by what it offers (beam-core --api), not by its
 # file's time, which makepkg evens out anyway.
 install -Dm755 "$core" "$lib/bin/beam-core"
@@ -46,7 +46,7 @@ sed -i 's|%h/.local/bin/beam|/usr/bin/beam|' "$pkgdir/usr/lib/systemd/user/beam-
 # Tab completion (bash-completion loads a file per command, so each links to beam's)
 bashc="$pkgdir/usr/share/bash-completion/completions"
 install -Dm644 .local/share/bash-completion/completions/beam "$bashc/beam"
-for t in androidtv cectv cast tv-screen dlna; do ln -s beam "$bashc/$t"; done
+for t in androidtv cast tv-screen dlna; do ln -s beam "$bashc/$t"; done
 install -Dm644 .local/share/zsh/site-functions/_beam "$pkgdir/usr/share/zsh/site-functions/_beam"
 install -Dm644 -t "$pkgdir/usr/share/fish/vendor_completions.d" .config/fish/completions/*.fish
 

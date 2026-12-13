@@ -1,4 +1,4 @@
-"""Shared helpers for Beam's tools (beam, androidtv, cectv, dlna, cast).
+"""Shared helpers for Beam's tools (beam, androidtv, dlna, cast).
 
 Kept dependency-free (stdlib only) so both plain Python scripts (`dlna`, `cast`)
 and `uv run --script` tools (`androidtv`) can import it directly.
@@ -246,7 +246,7 @@ COMMAND_WORDS = frozenset({
     "play", "pause", "stop", "ff", "rew", "pair", "sonos", "vol", "volume", "mute", "unmute",
     "pipe", "remote", "cast", "seek", "videos", "library",
     "gui", "screen", "headless", "devmode", "wait-tv", "firewall", "mpris", "menu", "web", "doctor", "mcp",
-    "youtube", "logs", "log"})
+    "youtube", "logs", "log", "adapters"})
 
 
 def config_dir():

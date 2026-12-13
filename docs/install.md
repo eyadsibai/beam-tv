@@ -128,7 +128,7 @@ HDMI-CEC is the channel in the HDMI cable that a TV's own remote uses to control
 3. **Permission to use the adapter.** `ls -l /dev/cec* /dev/ttyACM*` shows the group that owns it (`video` for `/dev/cec*` on most distributions; `uucp` on Arch or `dialout` on Debian and Ubuntu for the USB adapter). Add yourself to that group, then log out and in again: `sudo usermod -aG <group> $USER` (`beam doctor` prints the command with the right group).
 4. **CEC on, in the TV's settings.** Each brand names it its own way: Anynet+ (Samsung), SimpLink (LG), Bravia Sync (Sony), EasyLink (Philips), CEC (Hisense, TCL).
 
-Then `beam setup` offers it, as "HDMI-CEC", next to the TVs on your network, and saves it as `BEAM_TV_<name>="cec auto"` ([Configuration](configuration.md#configuration)). `cectv find` lists the adapters, and `beam doctor` checks the adapter's permissions.
+Then `beam setup` offers it, as "HDMI-CEC", next to the TVs on your network, and saves it as `BEAM_TV_<name>="cec auto"` ([Configuration](configuration.md#configuration)). `beam adapters` lists the adapters, and `beam doctor` checks the adapter's permissions.
 
 What works depends on the TV: power, volume and switching the TV to this computer (`beam input`) work on most, the arrows, OK and Back on many. `beam vol 20` sets a level only through a linked Sonos, or an audio system (a soundbar or receiver on the HDMI chain) that reports one, with libcec 7.1.1 or newer; `beam vol up` and `beam vol down` work either way. One program at a time can use the adapter, so Kodi, say, has to let it go.
 
@@ -138,7 +138,7 @@ This is new and hasn't been tried on real hardware yet. [Tell us how it went](ht
 
 To update: `git pull && ./install.sh`. The commands update with the pull; running `install.sh` again refreshes the plugin and rebuilds `beam-core`. Until it does, `beam` goes on with the `beam-core` it has; when a pull needs a newer one, `beam` says so once and runs what that one can. However Beam was installed, the caster's background service restarts on its own after an update, so a cast never runs on the old version (while something is playing, it waits for the next cast).
 
-- First it builds `beam-core` (Beam's Go core, in `core/`) into the checkout's `.local/bin`, where `beam` and `dlna` find it. `beam` runs it for every LG and Samsung TV command, so it's required: without Go 1.24 or newer, or when the build fails, `install.sh` says so and installs nothing. `BEAM_NO_CORE=1` skips the build (for tests), and makes `dlna` use its Python version; `beam` then can't reach an LG or Samsung TV.
+- First it builds `beam-core` (Beam's Go core, in `core/`) into the checkout's `.local/bin`, where `beam`, `cast` and `dlna` find it. `beam` runs it for every LG, Samsung and HDMI-CEC TV command, so it's required: without Go 1.24 or newer, or when the build fails, `install.sh` says so and installs nothing. `BEAM_NO_CORE=1` skips the build (for tests), and makes `dlna` use its Python version; `beam` then can't reach an LG, Samsung or HDMI-CEC TV.
 - It **never overwrites** a file that isn't already its own: it skips it and tells you. `./install.sh --force` replaces such files, keeping the old one as `<file>.bak`.
 - Running it again removes files that were deleted from the repo.
 - `./install.sh --dev` links the plugin's files instead of copying them, so your edits show up on the bar as you save (for working on the plugin).

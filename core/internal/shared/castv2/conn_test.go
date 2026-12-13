@@ -173,7 +173,7 @@ func TestLaunchAndMedia(t *testing.T) {
 	tid = d.Transport
 	d.Mu.Unlock()
 	if ms, err = c.MediaStatus(context.Background(), tid); err != nil || !ms.HasSession || ms.PlayerState != "PLAYING" ||
-		ms.Duration != 60 || ms.ContentID == "" {
+		ms.Duration.Value != 60 || ms.ContentID == "" {
 		t.Fatalf("a session: %+v %v", ms, err)
 	}
 	if _, err := c.MediaCommand(context.Background(), tid, "PAUSE", nil); err != nil || d.State != "PAUSED" {
@@ -401,4 +401,88 @@ func TestBadMessagesAreSilence(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Error("still open with the device sending only bad messages")
 	}
+}
+
+// A launch the device cancels is asked for once more; cancelled again, it's refused.
+func TestLaunchCancelled(t *testing.T) {
+	d := device(t)
+	c := dial(t)
+	d.Mu.Lock()
+	d.Cancels = 1
+	d.Mu.Unlock()
+	if st, err := c.Launch(context.Background(), castv2.MediaReceiver); err != nil || st.AppID != castv2.MediaReceiver {
+		t.Errorf("cancelled once: %+v %v", st, err)
+	}
+	d.Mu.Lock()
+	d.Cancels, d.Got, d.Sent = 2, nil, nil
+	d.Mu.Unlock()
+	if _, err := c.Launch(context.Background(), castv2.YouTubeApp); !errors.As(err, new(castv2.RefusedError)) {
+		t.Errorf("cancelled twice: %v", err)
+	}
+	if n := len(d.Payloads("receiver", "LAUNCH")); n != 2 {
+		t.Errorf("%d LAUNCHes", n)
+	}
+	// any other refusal isn't
+	d.Mu.Lock()
+	d.Deny, d.Got, d.Sent = map[string]string{"LAUNCH": "NOT_FOUND"}, nil, nil
+	d.Mu.Unlock()
+	c.Launch(context.Background(), castv2.YouTubeApp)
+	if n := len(d.Payloads("receiver", "LAUNCH")); n != 1 {
+		t.Errorf("refused: %d LAUNCHes", n)
+	}
+}
+
+// A media command names the app's session, as pychromecast's do; GET_STATUS doesn't.
+func TestSessionID(t *testing.T) {
+	d := device(t)
+	d.Play("PLAYING")
+	c := dial(t)
+	tid := c.Receiver().TransportID
+	if _, err := c.MediaStatus(context.Background(), tid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.MediaCommand(context.Background(), tid, "PAUSE", nil); err != nil {
+		t.Fatal(err)
+	}
+	if p := d.Payloads("media", "PAUSE"); len(p) != 1 || p[0]["sessionId"] != "s-"+tid {
+		t.Errorf("PAUSE %v", p)
+	}
+	if p := d.Payloads("media", "GET_STATUS"); p[0]["sessionId"] != nil {
+		t.Errorf("GET_STATUS %v", p)
+	}
+}
+
+// Follow asks each app that plays media for its status once, as it comes, and no other.
+func TestFollow(t *testing.T) {
+	d := device(t)
+	d.Play("PLAYING")
+	c := dial(t)
+	asked := func() int { return len(d.Payloads("media", "GET_STATUS")) }
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(2 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("never: %s", what)
+			}
+		}
+	}
+	d.SayStatus()
+	if _, err := c.GetStatus(context.Background()); err != nil || asked() != 0 {
+		t.Errorf("not following, asked %d times (%v)", asked(), err)
+	}
+	c.Follow()
+	until("the app on it", func() bool { ms, _ := c.Media(c.Receiver().TransportID); return ms.HasSession })
+	d.SayStatus() // the same app: not asked again
+	d.Launch(castv2.Backdrop)
+	d.SayStatus()
+	until("the backdrop", func() bool { return c.Receiver().AppID == castv2.Backdrop })
+	if asked() != 1 {
+		t.Errorf("asked %d times", asked())
+	}
+	d.Play("PAUSED")
+	d.SayStatus()
+	until("the next app", func() bool {
+		ms, _ := c.Media(c.Receiver().TransportID)
+		return ms.PlayerState == "PAUSED" && asked() == 2
+	})
 }

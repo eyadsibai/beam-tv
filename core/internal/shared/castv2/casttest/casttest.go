@@ -51,12 +51,19 @@ type Device struct {
 	Silent    bool   // take messages, answer nothing
 	NoMDX     bool   // the YouTube app never says its screen id
 	NoPong    bool   // PINGs go unanswered
-	Refuse    bool   // the media app refuses PLAY, PAUSE and STOP (INVALID_PLAYER_STATE)
+	Refuse    bool   // the media app refuses PLAY, PAUSE, SEEK and STOP (INVALID_PLAYER_STATE)
+	Content   string // what it plays (the last LOAD's link)
+	// The type and reason LOAD is refused with, "" for a LOAD that plays
+	LoadType, LoadReason string
+	Cancels              int  // how many LAUNCHes to refuse first (LAUNCH_ERROR, CANCELLED)
+	DropAfterStatus      bool // hang up after answering a connection's first GET_STATUS
 	// Receiver requests refused, by type (LAUNCH, GET_STATUS, ...), with the reason given
 	Deny    map[string]string
 	Got     []Got
-	Screens int // screen ids handed out
-	Conns   int // connections open now
+	Sent    []map[string]any // the payload of each message in Got
+	Dials   int              // connections made so far
+	Screens int              // screen ids handed out
+	Conns   int              // connections open now
 
 	ln    net.Listener
 	next  int
@@ -121,8 +128,48 @@ func (d *Device) Play(state string) {
 	if d.App != castv2.MediaReceiver {
 		d.launch(castv2.MediaReceiver)
 	}
-	d.Session, d.State = d.next, state
+	d.Session, d.State, d.Content = d.next, state, "http://192.0.2.5/a.mp4"
 	d.next++
+}
+
+// Say sends payload (JSON) from source in namespace ns to every sender connected, unasked.
+func (d *Device) Say(source, ns, payload string) {
+	frame, err := castv2.Message{Source: source, Dest: castv2.Sender, Namespace: ns, Payload: payload}.Frame()
+	if err != nil {
+		panic(err)
+	}
+	d.Raw(frame)
+}
+
+// SayStatus sends the receiver's status to every sender connected, as a device does when
+// another app comes.
+func (d *Device) SayStatus() {
+	d.Mu.Lock()
+	text, _ := json.Marshal(d.receiverStatus(0))
+	d.Mu.Unlock()
+	d.Say(castv2.Platform, castv2.NSReceiver, string(text))
+}
+
+// Drop hangs up on every sender connected, and goes on listening.
+func (d *Device) Drop() {
+	d.Mu.Lock()
+	defer d.Mu.Unlock()
+	for c := range d.conns {
+		c.Close()
+	}
+}
+
+// Payloads are the payloads received in namespace ns of type typ, in order.
+func (d *Device) Payloads(ns, typ string) []map[string]any {
+	d.Mu.Lock()
+	defer d.Mu.Unlock()
+	var out []map[string]any
+	for i, g := range d.Got {
+		if g.NS == ns && g.Type == typ {
+			out = append(out, d.Sent[i])
+		}
+	}
+	return out
 }
 
 // Ping sends a PING to every sender connected, as a device does now and then.
@@ -130,7 +177,7 @@ func (d *Device) Ping() {
 	d.Mu.Lock()
 	defer d.Mu.Unlock()
 	for _, c := range d.conns {
-		go c.send(castv2.Platform, castv2.NSHeartbeat, map[string]any{"type": "PING"})
+		c.send(castv2.Platform, castv2.NSHeartbeat, map[string]any{"type": "PING"})
 	}
 }
 
@@ -139,9 +186,7 @@ func (d *Device) Raw(data []byte) {
 	d.Mu.Lock()
 	defer d.Mu.Unlock()
 	for _, c := range d.conns {
-		c.mu.Lock()
-		c.Write(data)
-		c.mu.Unlock()
+		c.queue(data)
 	}
 }
 
@@ -188,32 +233,58 @@ func (d *Device) accept() {
 		if err != nil {
 			return
 		}
-		cc := &conn{Conn: c}
+		cc := &conn{Conn: c, out: make(chan []byte, 4096), gone: make(chan struct{})}
 		d.Mu.Lock()
 		d.conns[c] = cc
 		d.Conns++
+		d.Dials++
 		d.Mu.Unlock()
+		go cc.write()
 		go d.serve(cc)
 	}
 }
 
+// conn is a sender's connection. What the device says on it goes out in order, from a
+// goroutine of its own, so that nothing waits for the sender with Mu locked.
 type conn struct {
 	net.Conn
-	mu sync.Mutex
+	out  chan []byte // frames to write; nil hangs up
+	gone chan struct{}
+}
+
+func (c *conn) queue(frame []byte) {
+	select {
+	case c.out <- frame:
+	case <-c.gone:
+	}
+}
+
+func (c *conn) write() {
+	for {
+		select {
+		case frame := <-c.out:
+			if frame == nil {
+				c.Close()
+				return
+			}
+			c.Write(frame)
+		case <-c.gone:
+			return
+		}
+	}
 }
 
 func (c *conn) send(source, ns string, payload map[string]any) {
 	text, _ := json.Marshal(payload)
 	frame, _ := castv2.Message{Source: source, Dest: castv2.Sender, Namespace: ns, Payload: string(text)}.Frame()
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.Write(frame)
+	c.queue(frame)
 }
 
 func (d *Device) serve(c *conn) {
 	raw := c.Conn
 	defer func() {
 		raw.Close()
+		close(c.gone)
 		d.Mu.Lock()
 		delete(d.conns, raw)
 		d.Conns--
@@ -230,6 +301,7 @@ func (d *Device) serve(c *conn) {
 		rid, _ := p["requestId"].(float64)
 		d.Mu.Lock()
 		d.Got = append(d.Got, Got{short(m.Namespace), typ, m.Dest})
+		d.Sent = append(d.Sent, p)
 		silent := d.Silent
 		d.Mu.Unlock()
 		if !silent {
@@ -258,7 +330,7 @@ func (d *Device) mediaStatus(rid int) map[string]any {
 	var list []any
 	if d.Session != 0 {
 		list = append(list, map[string]any{"mediaSessionId": d.Session, "playerState": d.State, "currentTime": 1.5,
-			"media": map[string]any{"contentId": "http://192.0.2.5/a.mp4", "duration": 60.0}})
+			"media": map[string]any{"contentId": d.Content, "duration": 60.0}})
 	}
 	return map[string]any{"type": "MEDIA_STATUS", "requestId": rid, "status": list}
 }
@@ -269,7 +341,7 @@ func (d *Device) handle(c *conn, m castv2.Message, typ string, rid int, p map[st
 	switch {
 	case m.Namespace == castv2.NSHeartbeat:
 		if typ == "PING" && !d.NoPong {
-			go c.send(m.Dest, castv2.NSHeartbeat, map[string]any{"type": "PONG"})
+			c.send(m.Dest, castv2.NSHeartbeat, map[string]any{"type": "PONG"})
 		}
 	case m.Namespace == castv2.NSReceiver && m.Dest == castv2.Platform:
 		if reason, ok := d.Deny[typ]; ok {
@@ -277,15 +349,20 @@ func (d *Device) handle(c *conn, m castv2.Message, typ string, rid int, p map[st
 			if typ == "LAUNCH" {
 				kind = "LAUNCH_ERROR"
 			}
-			go c.send(castv2.Platform, castv2.NSReceiver, map[string]any{"type": kind, "requestId": rid, "reason": reason})
+			c.send(castv2.Platform, castv2.NSReceiver, map[string]any{"type": kind, "requestId": rid, "reason": reason})
 			return
 		}
 		switch typ {
 		case "GET_STATUS":
 		case "LAUNCH":
+			if d.Cancels > 0 {
+				d.Cancels--
+				c.send(castv2.Platform, castv2.NSReceiver, map[string]any{"type": "LAUNCH_ERROR", "requestId": rid, "reason": "CANCELLED"})
+				return
+			}
 			app, _ := p["appId"].(string)
 			if _, ok := Apps[app]; !ok {
-				go c.send(castv2.Platform, castv2.NSReceiver, map[string]any{"type": "LAUNCH_ERROR", "requestId": rid, "reason": "NOT_FOUND"})
+				c.send(castv2.Platform, castv2.NSReceiver, map[string]any{"type": "LAUNCH_ERROR", "requestId": rid, "reason": "NOT_FOUND"})
 				return
 			}
 			d.launch(app)
@@ -298,26 +375,38 @@ func (d *Device) handle(c *conn, m castv2.Message, typ string, rid int, p map[st
 				d.Muted = mu
 			}
 		default:
-			go c.send(castv2.Platform, castv2.NSReceiver, map[string]any{"type": "INVALID_REQUEST", "requestId": rid})
+			c.send(castv2.Platform, castv2.NSReceiver, map[string]any{"type": "INVALID_REQUEST", "requestId": rid})
 			return
 		}
-		st := d.receiverStatus(rid)
-		go c.send(castv2.Platform, castv2.NSReceiver, st)
+		st, drop := d.receiverStatus(rid), d.DropAfterStatus
+		c.send(castv2.Platform, castv2.NSReceiver, st)
+		if drop {
+			c.queue(nil)
+		}
 	case d.App != "" && m.Dest == d.Transport && m.Namespace == castv2.NSMedia:
 		tid := d.Transport
 		switch typ {
 		case "GET_STATUS":
-		case "PLAY", "PAUSE", "STOP":
+		case "LOAD":
+			if d.LoadType != "" {
+				c.send(tid, castv2.NSMedia, map[string]any{"type": d.LoadType, "requestId": rid, "reason": d.LoadReason})
+				return
+			}
+			media, _ := p["media"].(map[string]any)
+			d.Content, _ = media["contentId"].(string)
+			d.Session, d.State = d.next, "PLAYING"
+			d.next++
+		case "PLAY", "PAUSE", "STOP", "SEEK":
 			if d.Refuse {
-				go c.send(tid, castv2.NSMedia, map[string]any{"type": "INVALID_PLAYER_STATE", "requestId": rid})
+				c.send(tid, castv2.NSMedia, map[string]any{"type": "INVALID_PLAYER_STATE", "requestId": rid})
 				return
 			}
 			if id, _ := p["mediaSessionId"].(float64); d.Session == 0 || int(id) != d.Session {
-				go c.send(tid, castv2.NSMedia, map[string]any{"type": "INVALID_REQUEST", "requestId": rid, "reason": "INVALID_MEDIA_SESSION_ID"})
+				c.send(tid, castv2.NSMedia, map[string]any{"type": "INVALID_REQUEST", "requestId": rid, "reason": "INVALID_MEDIA_SESSION_ID"})
 				return
 			}
 			switch typ {
-			case "PLAY":
+			case "PLAY", "SEEK":
 				d.State = "PLAYING"
 			case "PAUSE":
 				d.State = "PAUSED"
@@ -325,16 +414,16 @@ func (d *Device) handle(c *conn, m castv2.Message, typ string, rid int, p map[st
 				d.Session, d.State = 0, ""
 			}
 		default:
-			go c.send(tid, castv2.NSMedia, map[string]any{"type": "INVALID_REQUEST", "requestId": rid})
+			c.send(tid, castv2.NSMedia, map[string]any{"type": "INVALID_REQUEST", "requestId": rid})
 			return
 		}
 		st := d.mediaStatus(rid)
-		go c.send(tid, castv2.NSMedia, st)
+		c.send(tid, castv2.NSMedia, st)
 	case d.App == castv2.YouTubeApp && m.Dest == d.Transport && m.Namespace == castv2.NSMDX:
 		if typ == "getMdxSessionStatus" && !d.NoMDX {
 			d.Screens++
 			screen := "test-screen-" + strconv.Itoa(d.Screens)
-			go c.send(d.Transport, castv2.NSMDX, map[string]any{"type": "mdxSessionStatus", "data": map[string]any{"screenId": screen}})
+			c.send(d.Transport, castv2.NSMDX, map[string]any{"type": "mdxSessionStatus", "data": map[string]any{"screenId": screen}})
 		}
 	}
 }

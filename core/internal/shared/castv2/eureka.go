@@ -103,6 +103,7 @@ func eurekaGet(ctx context.Context, addr, hostHeader string, secure bool) (map[s
 	if dl, ok := ctx.Deadline(); ok {
 		conn.SetDeadline(dl)
 	}
+	defer context.AfterFunc(ctx, func() { conn.SetDeadline(time.Unix(1, 0)) })() // cancelled: give up now
 	req := "GET " + eurekaPath + " HTTP/1.1\r\nHost: " + hostHeader + "\r\nContent-Type: application/json\r\n" +
 		"Accept-Encoding: identity\r\nUser-Agent: Beam\r\nConnection: close\r\n\r\n"
 	if _, err := io.WriteString(conn, req); err != nil {
