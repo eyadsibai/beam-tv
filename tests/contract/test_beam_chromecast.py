@@ -202,6 +202,12 @@ class Sound(CastTestCase):
                 self.fails("vol", arg, code=2, err=BAD_VOLUME)
         self.assertNotIn("SET_VOLUME", self.sim.types("receiver"))
 
+    def test_two_levels(self):
+        for args in (("vol", "5", "6"), ("volume", "up", "5"), ("tv", "vol", "5", "6")):
+            with self.subTest(args=args):
+                self.fails(*args, code=2, err=b"beam: usage: beam vol [N|up|down]\n")
+        self.assertEqual(self.sim.sent(), [])
+
     def test_a_bad_level_is_checked_after_connecting(self):
         # Today: an unreachable device says so first
         self.sim.set(refuse=True)
@@ -384,6 +390,17 @@ class NoAddress(CastTestCase):
             with self.subTest(args=args):
                 self.fails(*args, err=err)
         self.assertEqual(self.sim.sent(), [])
+
+    def test_waiting_for_it_ends_at_once(self):
+        self.home.config.write_text('BEAM_TV=kitchen\nBEAM_TV_kitchen="chromecast"\n')
+        self.fails("wait-tv", "60", err=f"beam: set BEAM_TV_HOST=<ip> in {self.home.config} (or run: beam setup)\n".encode(),
+                   timeout=30)
+
+    def test_cast_host_is_an_address(self):
+        self.home.config.write_text('BEAM_TV=kitchen\nBEAM_TV_kitchen="chromecast"\n')
+        for args in (("status",), ("tv", "status"), ("wait-tv", "20")):
+            with self.subTest(args=args):
+                self.ok(*args, env={"CAST_HOST": self.sim.host}, out=re.compile(b""))
 
 
 class LinkedSpeaker(CastTestCase):
