@@ -10,9 +10,10 @@
 //	search, and its beam tv [<command>] too; beam
 //	status [--json], on, vol, mute, unmute, play, pause, stop and youtube <url|id> (beam tv
 //	<them> too) on a Google Cast device, with what it can't do said as the bash beam said it;
-//	and beam vol, mute and unmute through a speaker (Sonos, HEOS,
-//	MusicCast), for any TV or none, its line in status, and beam sonos (speaker.go, soco.go); and
-//	beam adapters [--json], with no TV at all (adapters.go)
+//	and beam vol, mute and unmute through a speaker (Sonos, HEOS, MusicCast), for any TV or
+//	none, its line in status, and beam sonos (speaker.go, soco.go);
+//	beam adapters [--json], with no TV at all (adapters.go); and beam tvs, speakers, use, link
+//	and forget (settings.go), log and logs (logs.go)
 //
 // Anything else (another kind of TV, a sleep timer, a command that isn't here yet, settings it
 // can't read) goes back to the bash beam unchanged: Go hands over with BEAM_CORE_DECLINED=1 set,
@@ -23,11 +24,13 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -81,6 +84,7 @@ type beam struct {
 	logErr         string         // the error for the log's line, when stderr's names what mustn't be logged
 	endBy          syscall.Signal // the signal Main ends this process by, when one stopped the command
 	half           bool           // beam-core tv: the bash beam's TV half, which never hands back (TV)
+	logAs          string         // the component of the log's line ("": beam-core; "-": no line)
 }
 
 // Main runs beam with its arguments (without the program name) and returns the exit code.
@@ -102,7 +106,9 @@ func Main(args []string) int {
 	if lastErr == "" {
 		lastErr = strings.TrimPrefix(errs.Last(), "beam: ") // redacted by beamlog
 	}
-	beamlog.Command(name, code, time.Since(start), lastErr, quiet)
+	if b.logAs != "-" {
+		beamlog.CommandBy(cmp.Or(b.logAs, "beam-core"), name, code, time.Since(start), lastErr, quiet)
+	}
 	if b.endBy != 0 {
 		endBySignal(b.endBy)
 	}
@@ -443,6 +449,12 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if os.Getenv("BEAM_NO_CORE") != "" {
 		return b.declined()
 	}
+	if len(words) == 2 && words[0] == "--complete" {
+		return b.complete(words[1])
+	}
+	if code, done := b.own(words); done { // the settings and the log (settings.go, logs.go)
+		return code
+	}
 	s, err := config.Settings()
 	if err != nil || config.NeedsMigration() || expands() {
 		return b.declined()
@@ -605,11 +617,28 @@ func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.
 	if !stoppable[c.kind] {
 		return c.do(ctx, o, rest, tv)
 	}
-	ctx, stop, caught := c.untilStopped(ctx)
-	defer stop()
-	code := c.do(ctx, o, rest, tv)
-	if sig := caught(); sig != 0 {
-		return 128 + sig
+	return c.stoppably(ctx, func(ctx context.Context) int { return c.do(ctx, o, rest, tv) })
+}
+
+// stoppably runs do until it ends, or a signal ends it and then beam. Whoever read beam's
+// stdout or stderr having gone counts as a SIGPIPE.
+//
+// A SIGPIPE itself says nothing: caught, it comes for a write to any pipe, a cec-client that
+// has ended included. So it's only kept from killing beam, and the failed write to stdout or
+// stderr (readerGone) is what counts.
+func (b *beam) stoppably(ctx context.Context, do func(context.Context) int) int {
+	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer catching.stop()
+	pipes := make(chan os.Signal, 1) // never read
+	signal.Notify(pipes, syscall.SIGPIPE)
+	defer signal.Stop(pipes)
+	stdout, stderr := b.stdout, b.stderr
+	b.stdout, b.stderr = readerGone{stdout, catching.gone}, readerGone{stderr, catching.gone}
+	defer func() { b.stdout, b.stderr = stdout, stderr }()
+	code := do(ctx)
+	catching.last()
+	if ctx.Err() != nil {
+		return b.stopped(ctx)
 	}
 	return code
 }
@@ -617,7 +646,7 @@ func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.
 // stoppable are the kinds whose sessions give up when ctx is done, and must be closed so:
 // HDMI-CEC's holds cec-client, which would keep the adapter if beam ended without
 // stopping it (it runs in a session of its own, where the terminal's Ctrl-C doesn't reach
-// it). Their commands run until a signal that ends beam (untilStopped).
+// it). Their commands run until a signal that ends beam (untilSignal).
 var stoppable = map[string]bool{"cec": true}
 
 // do runs the command o for this TV.

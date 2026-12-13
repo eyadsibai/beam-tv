@@ -1,0 +1,344 @@
+> again 9197 /dmr
+200 OK, all of it true
+200 OK, all of it true
+> again 9197 /_sim/state
+200 OK, all of it true
+200 OK, all of it true
+> again 8001 /api/v2/
+200 OK, all of it true
+200 OK, all of it true
+> GET 8001 /api/v2/ 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"device": {"FrameTVSupport": "false", "GamePadSupport": "true", "ImeSyncedSupport": "true", "Language": "en_US", "OS": "Tizen", "PowerState": "on", "TokenAuthSupport": "true", "VoiceSupport": "true", "WallScreenRatio": "0", "WallService": "false", "countryCode": "US", "description": "Samsung DTV RCR", "developerIP": "0.0.0.0", "developerMode": "0", "duid": "uuid:UUID", "firmwareVersion": "Unknown", "id": "uuid:UUID", "ip": "HOST", "model": "21_PONTUSM_UHD", "modelName": "QE55Q60AAUXXU", "name": "[TV] Samsung Q60 Series (55)", "networkType": "wired", "resolution": "3840x2160", "smartHubAgreement": "true", "type": "Samsung SmartTV", "udn": "uuid:UUID", "wifiMac": "02:00:00:00:00:30"}, "id": "uuid:UUID", "isSupport": "{\"DMP_DRM_PLAYREADY\": \"false\", \"remote_available\": \"true\", \"remote_fourDirections\": \"true\", \"remote_touchPad\": \"true\"}", "name": "[TV] Samsung Q60 Series (55)", "remote": "1.0", "type": "Samsung SmartTV", "uri": "http://HOST:8001/api/v2/", "version": "2.0.25"}
+> HEAD 8001 /api/v2/ 
+200 OK
+Content-Type: application/json; charset=utf-8
+
+> POST 8001 /api/v2/ 
+405 Method Not Allowed
+Allow: GET,HEAD
+Content-Type: text/plain; charset=utf-8
+405: Method Not Allowed
+> GET 8001 /api/v2 
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+> GET 8001 /api/v2/?x=1 
+200 OK
+Content-Type: application/json; charset=utf-8
+(the reply at line 13)
+> GET 8001 / 
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+> GET 8001 /api/v2/channels/other 
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+> DELETE 8001 /api/v2/channels/other 
+405 Method Not Allowed
+Allow: GET,HEAD
+Content-Type: text/plain; charset=utf-8
+405: Method Not Allowed
+> GET 8001 /api/v2/applications/3201907018807 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"id": "3201907018807", "name": "Netflix", "running": false, "version": "1.0.0", "visible": false}
+> POST 8001 /api/v2/applications/3201907018807 
+200 OK
+Content-Type: application/json; charset=utf-8
+true
+> GET 8001 /api/v2/applications/3201907018807 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"id": "3201907018807", "name": "Netflix", "running": true, "version": "1.0.0", "visible": true}
+> DELETE 8001 /api/v2/applications/111299001912 
+200 OK
+Content-Type: application/json; charset=utf-8
+true
+> GET 8001 /api/v2/applications/3201907018807 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"id": "3201907018807", "name": "Netflix", "running": true, "version": "1.0.0", "visible": true}
+> PUT 8001 /api/v2/applications/3201907018807 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"id": "3201907018807", "name": "Netflix", "running": true, "version": "1.0.0", "visible": true}
+> HEAD 8001 /api/v2/applications/3201907018807 
+200 OK
+Content-Type: application/json; charset=utf-8
+
+> DELETE 8001 /api/v2/applications/3201907018807 
+200 OK
+Content-Type: application/json; charset=utf-8
+true
+> GET 8001 /api/v2/applications/3201907018807 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"id": "3201907018807", "name": "Netflix", "running": false, "version": "1.0.0", "visible": false}
+> GET 8001 /api/v2/applications/no.such 
+404 Not Found
+Content-Type: application/json; charset=utf-8
+{"code": 404, "message": "Not found error.", "status": 404}
+> POST 8001 /api/v2/applications/no.such 
+404 Not Found
+Content-Type: application/json; charset=utf-8
+{"code": 404, "message": "Not found error.", "status": 404}
+> DELETE 8001 /api/v2/applications/no.such 
+404 Not Found
+Content-Type: application/json; charset=utf-8
+{"code": 404, "message": "Not found error.", "status": 404}
+> GET 8001 /api/v2/applications/ 
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+> GET 8001 /api/v2/applications/org%2Etizen%2Ebrowser 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"id": "org.tizen.browser", "name": "Internet", "running": false, "version": "1.0.0", "visible": false}
+> GET 8001 /api/v2/applications/a%2Fb 
+404 Not Found
+Content-Type: application/json; charset=utf-8
+{"code": 404, "message": "Not found error.", "status": 404}
+> GET 8001 /api/v2/applications/caf%C3%A9 
+404 Not Found
+Content-Type: application/json; charset=utf-8
+{"code": 404, "message": "Not found error.", "status": 404}
+> GET 8001 /api/v2/applications/a/b 
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+> again 8002 /api/v2/
+certificate of HOST, by HOST
+200 OK, all of it true
+200 OK, all of it true
+> GET 8002 /api/v2/ 
+200 OK
+Content-Type: application/json; charset=utf-8
+(the reply at line 13)
+> HEAD 8002 /api/v2/ 
+200 OK
+Content-Type: application/json; charset=utf-8
+
+> POST 8002 /api/v2/ 
+405 Method Not Allowed
+Allow: GET,HEAD
+Content-Type: text/plain; charset=utf-8
+405: Method Not Allowed
+> GET 8002 /api/v2 
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+> GET 8002 /api/v2/?x=1 
+200 OK
+Content-Type: application/json; charset=utf-8
+(the reply at line 13)
+> GET 8002 / 
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+> GET 8002 /api/v2/channels/other 
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+> DELETE 8002 /api/v2/channels/other 
+405 Method Not Allowed
+Allow: GET,HEAD
+Content-Type: text/plain; charset=utf-8
+405: Method Not Allowed
+> GET 8002 /api/v2/applications/3201907018807 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"id": "3201907018807", "name": "Netflix", "running": false, "version": "1.0.0", "visible": false}
+> POST 8002 /api/v2/applications/3201907018807 
+200 OK
+Content-Type: application/json; charset=utf-8
+true
+> GET 8002 /api/v2/applications/3201907018807 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"id": "3201907018807", "name": "Netflix", "running": true, "version": "1.0.0", "visible": true}
+> DELETE 8002 /api/v2/applications/111299001912 
+200 OK
+Content-Type: application/json; charset=utf-8
+true
+> GET 8002 /api/v2/applications/3201907018807 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"id": "3201907018807", "name": "Netflix", "running": true, "version": "1.0.0", "visible": true}
+> PUT 8002 /api/v2/applications/3201907018807 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"id": "3201907018807", "name": "Netflix", "running": true, "version": "1.0.0", "visible": true}
+> HEAD 8002 /api/v2/applications/3201907018807 
+200 OK
+Content-Type: application/json; charset=utf-8
+
+> DELETE 8002 /api/v2/applications/3201907018807 
+200 OK
+Content-Type: application/json; charset=utf-8
+true
+> GET 8002 /api/v2/applications/3201907018807 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"id": "3201907018807", "name": "Netflix", "running": false, "version": "1.0.0", "visible": false}
+> GET 8002 /api/v2/applications/no.such 
+404 Not Found
+Content-Type: application/json; charset=utf-8
+{"code": 404, "message": "Not found error.", "status": 404}
+> POST 8002 /api/v2/applications/no.such 
+404 Not Found
+Content-Type: application/json; charset=utf-8
+{"code": 404, "message": "Not found error.", "status": 404}
+> DELETE 8002 /api/v2/applications/no.such 
+404 Not Found
+Content-Type: application/json; charset=utf-8
+{"code": 404, "message": "Not found error.", "status": 404}
+> GET 8002 /api/v2/applications/ 
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+> GET 8002 /api/v2/applications/org%2Etizen%2Ebrowser 
+200 OK
+Content-Type: application/json; charset=utf-8
+(the reply at line 99)
+> GET 8002 /api/v2/applications/a%2Fb 
+404 Not Found
+Content-Type: application/json; charset=utf-8
+{"code": 404, "message": "Not found error.", "status": 404}
+> GET 8002 /api/v2/applications/caf%C3%A9 
+404 Not Found
+Content-Type: application/json; charset=utf-8
+{"code": 404, "message": "Not found error.", "status": 404}
+> GET 8002 /api/v2/applications/a/b 
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 15, "muted": false, "app": "", "source": "TV", "keys": [], "launches": [{"appId": "3201907018807", "via": "rest"}, {"appId": "3201907018807", "via": "rest"}], "texts": [], "clients": [], "paired": 0, "prompts": 0, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [], "app_probes": ["3201907018807", "3201907018807", "3201907018807", "3201907018807", "no.such", "org.tizen.browser", "a/b", "caf\u00e9", "3201907018807", "3201907018807", "3201907018807", "3201907018807", "no.such", "org.tizen.browser", "a/b", "caf\u00e9"], "app_list_asks": 0, "noise": false}
+> POST 9197 /_sim/set {"garbled": "text"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now garbled: "text"
+> GET 8001 /api/v2/ 
+200 OK
+Content-Type: text/html; charset=utf-8
+<html><body>Service Unavailable</body></html>
+> POST 9197 /_sim/set {"garbled": "no_device"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now garbled: "no_device"
+> GET 8001 /api/v2/ 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"id": "uuid:UUID", "isSupport": "{\"DMP_DRM_PLAYREADY\": \"false\", \"remote_available\": \"true\", \"remote_fourDirections\": \"true\", \"remote_touchPad\": \"true\"}", "name": "[TV] Samsung Q60 Series (55)", "remote": "1.0", "type": "Samsung SmartTV", "uri": "http://HOST:8001/api/v2/", "version": "2.0.25"}
+> POST 9197 /_sim/set {"garbled": null, "apps": [["a.b", null, 2], ["c", "Café 📺", 4]]}
+200 OK
+Content-Type: application/json; charset=utf-8
+now garbled: null
+> GET 8001 /api/v2/applications/a.b 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"id": "a.b", "name": null, "running": false, "version": "1.0.0", "visible": false}
+> GET 8001 /api/v2/applications/c 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"id": "c", "name": "Caf\u00e9 \ud83d\udcfa", "running": false, "version": "1.0.0", "visible": false}
+> GET 8001 /api/v2/applications/111299001912 
+404 Not Found
+Content-Type: application/json; charset=utf-8
+{"code": 404, "message": "Not found error.", "status": 404}
+> POST 9197 /_sim/set {"apps": null}
+200 OK
+Content-Type: application/json; charset=utf-8
+now app_probes: ["3201907018807", "3201907018807", "3201907018807", "3201907018807", "no.such", "org.tizen.browser", "a/b", "caf\u00e9", "3201907018807", "3201907018807", "3201907018807", "3201907018807", "no.such", "org.tizen.browser", "a/b", "caf\u00e9", "a.b", "c", "111299001912"]
+> GET 8001 /api/v2/applications/111299001912 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"id": "111299001912", "name": "YouTube", "running": false, "version": "1.0.0", "visible": false}
+> POST 9197 /_sim/set {"power": "standby"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now power: "standby"
+now app_probes: ["3201907018807", "3201907018807", "3201907018807", "3201907018807", "no.such", "org.tizen.browser", "a/b", "caf\u00e9", "3201907018807", "3201907018807", "3201907018807", "3201907018807", "no.such", "org.tizen.browser", "a/b", "caf\u00e9", "a.b", "c", "111299001912", "111299001912"]
+> GET 8001 /api/v2/ 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"device": {"FrameTVSupport": "false", "GamePadSupport": "true", "ImeSyncedSupport": "true", "Language": "en_US", "OS": "Tizen", "PowerState": "standby", "TokenAuthSupport": "true", "VoiceSupport": "true", "WallScreenRatio": "0", "WallService": "false", "countryCode": "US", "description": "Samsung DTV RCR", "developerIP": "0.0.0.0", "developerMode": "0", "duid": "uuid:UUID", "firmwareVersion": "Unknown", "id": "uuid:UUID", "ip": "HOST", "model": "21_PONTUSM_UHD", "modelName": "QE55Q60AAUXXU", "name": "[TV] Samsung Q60 Series (55)", "networkType": "wired", "resolution": "3840x2160", "smartHubAgreement": "true", "type": "Samsung SmartTV", "udn": "uuid:UUID", "wifiMac": "02:00:00:00:00:30"}, "id": "uuid:UUID", "isSupport": "{\"DMP_DRM_PLAYREADY\": \"false\", \"remote_available\": \"true\", \"remote_fourDirections\": \"true\", \"remote_touchPad\": \"true\"}", "name": "[TV] Samsung Q60 Series (55)", "remote": "1.0", "type": "Samsung SmartTV", "uri": "http://HOST:8001/api/v2/", "version": "2.0.25"}
+> GET 8001 /api/v2/applications/111299001912 
+503 Service Unavailable
+Content-Type: text/plain; charset=utf-8
+503: Service Unavailable
+> POST 8002 /api/v2/applications/111299001912 
+503 Service Unavailable
+Content-Type: text/plain; charset=utf-8
+503: Service Unavailable
+> GET 8001 /api/v2/channels/samsung.remote.control 
+503 Service Unavailable
+Content-Type: text/plain; charset=utf-8
+503: Service Unavailable
+> GET 9197 /dmr 
+503 Service Unavailable
+Content-Type: text/plain; charset=utf-8
+503: Service Unavailable
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+503 Service Unavailable
+Content-Type: text/plain; charset=utf-8
+503: Service Unavailable
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+503 Service Unavailable
+Content-Type: text/plain; charset=utf-8
+503: Service Unavailable
+> GET 9197 /nothing 
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 9197 /_sim/set {"power": "on"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now power: "on"
+> GET 9197 /dmr 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0"?>
+<root xmlns="urn:schemas-upnp-org:device-1-0" xmlns:dlna="urn:schemas-dlna-org:device-1-0" xmlns:sec="http://www.sec.co.kr/dlna">
+<specVersion><major>1</major><minor>0</minor></specVersion>
+<device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>
+<friendlyName>[TV] Samsung Q60 Series (55)</friendlyName><manufacturer>Samsung Electronics</manufacturer>
+<modelName>QE55Q60AAUXXU</modelName><modelDescription>Samsung TV DMR</modelDescription><UDN>uuid:UUID</UDN>
+<serviceList>
+<service><serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType><serviceId>urn:upnp-org:serviceId:RenderingControl</serviceId>
+<SCPDURL>RenderingControl_1.xml</SCPDURL><controlURL>/upnp/control/RenderingControl1</controlURL><eventSubURL>/upnp/event/RenderingControl1</eventSubURL></service>
+<service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><serviceId>urn:upnp-org:serviceId:AVTransport</serviceId>
+<SCPDURL>AVTransport_1.xml</SCPDURL><controlURL>/upnp/control/AVTransport1</controlURL><eventSubURL>/upnp/event/AVTransport1</eventSubURL></service>
+<service><serviceType>urn:schemas-upnp-org:service:ConnectionManager:1</serviceType><serviceId>urn:upnp-org:serviceId:ConnectionManager</serviceId>
+<SCPDURL>ConnectionManager_1.xml</SCPDURL><controlURL>/upnp/control/ConnectionManager1</controlURL><eventSubURL>/upnp/event/ConnectionManager1</eventSubURL></service>
+</serviceList></device></root>
+> HEAD 9197 /dmr 
+200 OK
+Content-Type: text/xml; charset=utf-8
+
+> POST 9197 /dmr 
+405 Method Not Allowed
+Allow: GET,HEAD
+Content-Type: text/plain; charset=utf-8
+405: Method Not Allowed
+> POST 9197 /_sim/state 
+405 Method Not Allowed
+Allow: GET,HEAD
+Content-Type: text/plain; charset=utf-8
+405: Method Not Allowed
+> GET 9197 /_sim/set 
+405 Method Not Allowed
+Allow: POST
+Content-Type: text/plain; charset=utf-8
+405: Method Not Allowed
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8

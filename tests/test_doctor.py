@@ -618,6 +618,13 @@ class DoctorTests(unittest.TestCase):
             self.assertEqual(self.status("tools", "beam-core"), doctor.FAIL)
         self.write('BEAM_TV_tv="dlna 192.0.2.10"\n')
         self.assertEqual(self.status("tools", "beam-core"), doctor.WARN)
+        for speaker in ('BEAM_SONOS_arc=192.0.2.11\n', 'BEAM_SPEAKER_den="heos 192.0.2.11"\n',
+                        'BEAM_SPEAKER_study="musiccast 192.0.2.11"\n'):   # a speaker needs it, whatever the TV
+            with self.subTest(speaker=speaker):
+                self.write('BEAM_TV_tv="samsung 192.0.2.10"\n' + speaker)
+                c = self.checks()[("tools", "beam-core")]
+                self.assertEqual(c["status"], doctor.FAIL)
+                self.assertIn("a speaker's commands", c["detail"])
 
     def test_core_state_asks_the_real_one(self):
         # A beam-core that answers --api; one from before --api (no tool by that name); none

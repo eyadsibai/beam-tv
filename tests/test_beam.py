@@ -1,7 +1,6 @@
 import asyncio
 import contextlib
 import http.client
-import ipaddress
 import json
 import re
 import shlex
@@ -33,7 +32,6 @@ BIN_DIR = MEDIA_ROOT / ".local" / "bin"
 SHARE_DIR = MEDIA_ROOT / ".local" / "share" / "beam"
 sys.path.insert(0, str(SHARE_DIR))
 
-import discover  # noqa: E402
 import dlna as dlna_mod  # noqa: E402
 import tvcommon  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
@@ -712,24 +710,6 @@ class StaggeredConnectTests(unittest.TestCase):
 
 
 class MacTests(unittest.TestCase):
-    IFCONFIG = """lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST> mtu 16384
-\tinet 127.0.0.1 netmask 0xff000000
-en0: flags=8a63<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500
-\tether 3c:22:fb:00:11:22
-\tinet 192.168.8.20 netmask 0xffffff00 broadcast 192.168.8.255
-en5: flags=8822<BROADCAST,SMART,SIMPLEX,MULTICAST> mtu 1500
-utun3: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1380
-\tinet 100.64.0.2 --> 100.64.0.2 netmask 0xffffffff
-"""
-
-    def test_ifconfig_gives_the_lan_and_skips_loopback_and_vpn(self):
-        with mock.patch.object(discover.shutil, "which", return_value=None), \
-             mock.patch.dict(os.environ, {"BEAM_NO_DISCOVERY": "0"}), \
-             mock.patch.object(discover.subprocess, "run",
-                               return_value=subprocess.CompletedProcess([], 0, self.IFCONFIG, "")):
-            nets = discover.local_networks()
-        self.assertEqual([(str(n), ip) for n, ip in nets], [("192.168.8.0/24", "192.168.8.20")])
-
     def test_mac_for_reads_arp_and_pads_the_octets(self):
         out = "? (192.168.8.6) at 24:e8:53:c6:8d:6c on en0 ifscope [ethernet]\n"
         short = "? (192.168.8.9) at 0:e:5:a:b:c on en0 ifscope [ethernet]\n"
@@ -1679,154 +1659,6 @@ class SpeakerPrecedenceTests(unittest.TestCase):
             self.assertEqual(out.stdout.strip(), "bedroom")
 
 
-class DiscoverTests(unittest.TestCase):
-    IP_JSON = json.dumps([
-        {"ifname": "lo", "flags": ["UP"], "addr_info": [{"family": "inet", "local": "127.0.0.1", "prefixlen": 8}]},
-        {"ifname": "wlan0", "flags": ["UP"], "addr_info": [{"family": "inet", "local": "192.168.8.194", "prefixlen": 24}]},
-        {"ifname": "eth0", "flags": ["UP"], "addr_info": [{"family": "inet", "local": "10.1.2.3", "prefixlen": 16}]},
-        {"ifname": "docker0", "flags": ["UP"], "addr_info": [{"family": "inet", "local": "172.17.0.1", "prefixlen": 16}]},
-        {"ifname": "tailscale0", "flags": ["UP"], "addr_info": [{"family": "inet", "local": "100.64.0.1", "prefixlen": 32}]},
-        {"ifname": "wlan1", "flags": ["DOWN"], "addr_info": [{"family": "inet", "local": "192.168.50.2", "prefixlen": 24}]},
-    ])
-
-    def test_local_networks_skip_virtual_and_narrow_big_ones(self):
-        out = mock.Mock(stdout=self.IP_JSON)
-        with mock.patch.object(discover.subprocess, "run", return_value=out) as run, \
-             mock.patch.object(discover.shutil, "which", return_value="/usr/sbin/ip"):
-            with mock.patch.dict(os.environ, {"BEAM_NO_DISCOVERY": "0"}):
-                nets = [(str(n), ip) for n, ip in discover.local_networks()]
-            self.assertEqual(nets, [("192.168.8.0/24", "192.168.8.194"), ("10.1.2.0/24", "10.1.2.3")])
-            # BEAM_NO_DISCOVERY (every test run): no network to search, so nothing is searched
-            run.reset_mock()
-            self.assertEqual(discover.local_networks(), [])
-            run.assert_not_called()
-
-    def test_classify(self):
-        lg_ssdp = {"st": {"urn:lge-com:service:webos-second-screen:1"}, "server": "WebOS/4.1.0 UPnP/1.0"}
-        self.assertEqual(discover.classify("a", lg_ssdp, set(), {}), "lg")
-        self.assertEqual(discover.classify("a", {}, {3001}, {}), "lg")  # remote port only, no SSDP
-        self.assertEqual(discover.classify("a", {}, {8001}, {}), "samsung")
-        bravia = {"manufacturer": "Sony Corporation", "av_transport": True}
-        self.assertEqual(discover.classify("a", {}, {6466}, bravia), "androidtv")  # not just casting
-        self.assertEqual(discover.classify("a", {}, {6466}, {}), "androidtv")
-        self.assertEqual(discover.classify("a", {}, set(), {"manufacturer": "Sonos, Inc.", "av_transport": True}), "sonos")
-        sony = {"manufacturer": "Sony Corporation", "av_transport": True}
-        self.assertEqual(discover.classify("a", {}, set(), sony), "dlna")
-        printer = {"manufacturer": "HP", "av_transport": False}
-        self.assertIsNone(discover.classify("a", {}, set(), printer))
-
-    @staticmethod
-    def reply(body):
-        r = mock.MagicMock()
-        r.__enter__.return_value = r
-        r.read.return_value = body.encode()
-        return r
-
-    def test_describe_cleans_names(self):
-        fake = self.reply
-        lg = ("<root><device><friendlyName>[LG] webOS TV OLED83C1PVA</friendlyName><manufacturer>LG Electronics."
-              "</manufacturer><modelName>LG TV</modelName><serviceList><service>urn:schemas-upnp-org:service:"
-              "AVTransport:1</service></serviceList></device></root>")
-        sonos = ("<root><device><friendlyName>192.168.8.182 - Sonos Arc Ultra - RINCON_X</friendlyName>"
-                 "<roomName>Living Room</roomName><manufacturer>Sonos, Inc.</manufacturer></device></root>")
-        with mock.patch.object(discover._opener, "open", side_effect=[fake(lg), fake(sonos)]):
-            d1, d2 = discover.describe("http://x/1", "x"), discover.describe("http://x/2", "x")
-        self.assertEqual((d1["name"], d1["av_transport"]), ("LG webOS TV OLED83C1PVA", True))
-        self.assertEqual(d2["name"], "Living Room")
-
-    def test_describe_undoes_xml_escapes(self):
-        xml = ("<root><device><friendlyName>Tom &amp; Jerry&#39;s &lt;Den&gt; TV</friendlyName>"
-               "<manufacturer>A &amp; B</manufacturer><modelName>X&lt;1&gt;</modelName></device></root>")
-        with mock.patch.object(discover._opener, "open", side_effect=[self.reply(xml)]):
-            d = discover.describe("http://x/1", "x")
-        self.assertEqual((d["name"], d["manufacturer"], d["model"]), ("Tom & Jerry's <Den> TV", "A & B", "X<1>"))
-
-    def test_describe_only_fetches_from_the_device_that_answered(self):
-        xml = "<root><friendlyName>TV</friendlyName></root>"
-        with mock.patch.object(discover._opener, "open", return_value=self.reply(xml)) as opened:
-            for bad in ("file:///etc/passwd", "ftp://192.0.2.5/d.xml", "http://192.0.2.99:80/d.xml",
-                        "http://192.0.2.5@203.0.113.1/d.xml", "gopher://192.0.2.5/", "not a url"):
-                self.assertEqual(discover.describe(bad, "192.0.2.5"), {}, bad)
-            opened.assert_not_called()
-            self.assertEqual(discover.describe("http://192.0.2.5:1400/d.xml", "192.0.2.5")["name"], "TV")
-            opened.return_value.read.assert_called_once_with(discover.MAX_DESCRIPTION)
-
-    def test_describe_over_http_follows_no_redirect_and_reads_no_more_than_the_cap(self):
-        # The real opener, against a device on 127.0.0.1: a redirect could lead off it, and a
-        # body past MAX_DESCRIPTION is read only up to it
-        big = "<root><friendlyName>TV</friendlyName></root>" + " " * (discover.MAX_DESCRIPTION + 65536)
-
-        class Device(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):
-                if self.path == "/moved.xml":
-                    self.send_response(302)
-                    self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/d.xml")
-                    self.send_header("Content-Length", "0")
-                    self.end_headers()
-                    return
-                body = big.encode()
-                self.send_response(200)
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                with contextlib.suppress(OSError):   # the reader stops at the cap
-                    self.wfile.write(body)
-
-            def log_message(self, *args):
-                pass
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Device)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        base = f"http://127.0.0.1:{server.server_port}"
-        self.assertEqual(discover.describe(f"{base}/moved.xml", "127.0.0.1"), {})
-        self.assertEqual(discover.describe(f"{base}/d.xml", "127.0.0.1")["name"], "TV")
-
-    def test_names_from_the_network_are_printable(self):
-        xml = ("<root><friendlyName>Living\x1b]0;pwned\x07 Room\x1b[2J</friendlyName>"
-               "<manufacturer>Evil\rCo\x00</manufacturer></root>")
-        with mock.patch.object(discover._opener, "open", return_value=self.reply(xml)):
-            d = discover.describe("http://192.0.2.5/d.xml", "192.0.2.5")
-        for text in (d["name"], d["manufacturer"]):
-            self.assertTrue(text.isprintable(), repr(text))
-        self.assertEqual(d["manufacturer"], "Evil Co")
-        bad = json.dumps({"device": {"name": "TV\x1b[31m", "modelName": "Q\x9b60"}})
-        with mock.patch.object(discover._opener, "open", return_value=self.reply(bad)):
-            self.assertEqual(discover.samsung_info("192.0.2.5")["name"], "TV[31m")
-
-    def test_samsung_info_ignores_odd_replies(self):
-        deep = "[" * 100000 + "]" * 100000  # overflows json's recursion; well under the size cap
-        for body in ("[]", '"text"', "3", '{"device": "x"}', '{"device": null}', deep):
-            with mock.patch.object(discover._opener, "open", return_value=self.reply(body)):
-                self.assertEqual(discover.samsung_info("192.0.2.5"), {}, body[:20])
-        good = '{"device": {"name": "Samsung Q60", "modelName": "QE55"}}'
-        with mock.patch.object(discover._opener, "open", return_value=self.reply(good)) as opened, \
-                mock.patch.object(discover.urllib.request, "urlopen") as urlopen:
-            self.assertEqual(discover.samsung_info("192.0.2.5"),
-                             {"name": "Samsung Q60", "model": "QE55", "manufacturer": "Samsung"})
-        urlopen.assert_not_called()  # no redirect-following fetch
-        self.assertEqual(opened.call_args.args[0], "http://192.0.2.5:8001/api/v2/")
-
-    def test_opener_refuses_redirects(self):
-        self.assertTrue(any(isinstance(h, discover._NoRedirect) for h in discover._opener.handlers))
-
-    def test_discover_merges_and_orders_tvs_first(self):
-        nets = [(ipaddress.ip_network("192.168.8.0/24"), "192.168.8.194")]
-        ssdp = {"192.168.8.182": {"location": "http://s", "server": "", "st": set()},
-                "192.168.8.30": {"location": "http://t", "server": "", "st": set()}}
-        descs = {"http://s": {"name": "Living Room", "manufacturer": "Sonos, Inc.", "av_transport": True},
-                 "http://t": {"name": "Bravia", "manufacturer": "Sony", "model": "KD-55", "av_transport": True}}
-        with mock.patch.object(discover, "local_networks", return_value=nets), \
-                mock.patch.object(discover, "ssdp_sweep", return_value=ssdp), \
-                mock.patch.object(discover, "port_sweep", return_value={"192.168.8.6": {3001}}), \
-                mock.patch.object(discover, "describe", side_effect=lambda loc, ip: descs[loc]):
-            found = discover.discover()
-        self.assertEqual([(d["ip"], d["kind"]) for d in found],
-                         [("192.168.8.6", "lg"), ("192.168.8.30", "dlna"), ("192.168.8.182", "sonos")])
-        self.assertEqual(found[0]["name"], "LG webOS TV")
-        self.assertTrue(found[1]["can_cast"])
-        self.assertFalse(found[1]["can_control"])
-
-
 if __name__ == "__main__":
     unittest.main()
 
@@ -2469,6 +2301,7 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
         self.assertTrue(p.stderr.endswith("beam-core: no command fail\n"), p.stderr)
         # Asked once a run, before any subshell: beam apps --all runs beam-core tv apps in one
         self.asked.unlink(missing_ok=True)
+        self.api.write_text(str(int(self.want()) + 1))
         p = self.beam("apps", "--all", "--json", BEAM_NO_CORE="1")
         self.assertEqual((p.returncode, p.stdout), (0, "[]\n"), p.stderr)
         self.assertEqual(p.stderr.count("is from a different Beam"), 1, p.stderr)
@@ -2481,12 +2314,40 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
             p = self.beam(*args)
             self.assertEqual(p.returncode, 0, (args, p.stderr))
 
-    def test_an_older_one_isnt_asked_for_a_speaker(self):
-        # beam-core speaker came with API 3: beside another, the bash beam asks the speaker through
-        # speaker.py (nothing answers here), as it did, and says why once
-        (pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "beam" / "config").write_text(
-            'BEAM_TV=box\nBEAM_TV_box="dlna 127.250.250.250 speaker=den"\nBEAM_SPEAKER_den="heos 127.0.0.1 port=1"\n')
-        for api, asked in ((self.want(), ["speaker heos 127.0.0.1 port=1 status"]), ("2", []), ("1", [])):
+    def no_renderer(self):
+        """A dlna that finds no TV at once (the real one looks for some seconds)."""
+        stubs = pathlib.Path(self.env["HOME"]) / "stubs"
+        stubs.mkdir()
+        (stubs / "dlna").write_text("#!/bin/sh\nexit 1\n")
+        (stubs / "dlna").chmod(0o755)
+        self.env["PATH"] = f"{stubs}{os.pathsep}{self.env['PATH']}"
+
+    def conf(self, text):
+        (pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "beam" / "config").write_text(text)
+
+    def too_old(self, what, api, needs):
+        return (f"beam: {what} need a newer beam-core ({self.core} offers {api}, they need {needs}); rebuild beam-core: "
+                "./install.sh in the checkout (it needs Go), or update Beam's package\n")
+
+    def unwarned(self, p):
+        """What a run said on stderr but the one warning about the different beam-core, which must be there."""
+        self.assertEqual(p.stderr.count("is from a different Beam"), 1, p.stderr)
+        return "".join(line for line in p.stderr.splitlines(True) if "is from a different Beam" not in line)
+
+    SPEAKER = "a speaker's commands"
+    SPEAKER_API = 5          # the one that brought beam-core speaker
+    TV = "an LG, Samsung, Android or HDMI-CEC TV's commands"
+    TV_API = {"lg": 1, "samsung": 2, "cec": 3, "androidtv": 7}
+
+    def log_lines(self):
+        return (pathlib.Path(self.env["XDG_STATE_HOME"]) / "beam" / "beam.log").read_text().splitlines()
+
+    def test_a_speaker_needs_the_api_that_brought_it(self):
+        self.no_renderer()
+        self.conf('BEAM_TV=box\nBEAM_TV_box="dlna 127.250.250.250 speaker=den"\nBEAM_SPEAKER_den="heos 127.0.0.1 port=1"\n')
+        asked = ["speaker heos 127.0.0.1 port=1 status"]
+        newer = [str(n) for n in range(self.SPEAKER_API, int(self.want()) + 2)]
+        for api in newer:   # this beam's, and one from another Beam that has it: asked (nothing answers here)
             with self.subTest(api=api):
                 self.api.write_text(api + "\n")
                 self.runs.unlink(missing_ok=True)
@@ -2494,7 +2355,174 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
                 self.assertEqual(p.returncode, 0, p.stderr)
                 self.assertTrue(p.stdout.endswith("heos:    volume ?\n"), p.stdout)
                 self.assertEqual([r for r in self.ran() if r.startswith("speaker")], asked)
-                self.assertEqual(p.stderr.count("is from a different Beam"), 0 if asked else 1, p.stderr)
+                self.assertNotIn("need a newer", p.stderr)
+                self.assertEqual(p.stderr.count("is from a different Beam"), int(api != self.want()), p.stderr)
+        for api in ["no tool called --api", *map(str, range(1, self.SPEAKER_API))]:   # 0: from before --api
+            said = self.too_old(self.SPEAKER, api if api.isdigit() else "0", self.SPEAKER_API)
+            self.api.write_text(api + "\n")
+            self.runs.unlink(missing_ok=True)
+            for args in (["vol"], ["vol", "20"], ["mute"], ["unmute"]):
+                with self.subTest(api=api, args=args):
+                    p = self.beam(*args, BEAM_NO_CORE="1")
+                    self.assertEqual((p.returncode, p.stdout, self.unwarned(p)), (1, "", said))
+                    self.assertIn("need a newer beam-core", self.log_lines()[-1])   # and the log has the reason
+            with self.subTest(api=api, args="status"):   # the rest of it comes, and why this half didn't, once
+                p = self.beam("status")
+                self.assertEqual((p.returncode, self.unwarned(p)), (0, said))
+                self.assertTrue(p.stdout.endswith("heos:    volume ?\n"), p.stdout)
+                p = self.beam("status", "--json", BEAM_NO_CORE="1")
+                self.assertEqual((p.returncode, self.unwarned(p)), (0, ""))
+                self.assertFalse(json.loads(p.stdout)["speaker"]["reachable"])
+            self.assertEqual([r for r in self.ran() if r.startswith("speaker")], [])
+
+    def test_a_tv_needs_the_api_that_brought_its_kind(self):
+        for kind, needs in self.TV_API.items():
+            self.conf(f'BEAM_TV=den\nBEAM_TV_den="{kind} {"auto" if kind == "cec" else "127.250.250.250"}"\n')
+            for api in range(needs):
+                said = self.too_old(self.TV, api, needs)
+                self.api.write_text(f"{api}\n" if api else "no tool called --api\n")
+                for args in (["wait-tv", "30"], ["tv", "status"], ["vol", "5"]):
+                    with self.subTest(kind=kind, api=api, args=args):
+                        self.runs.unlink(missing_ok=True)
+                        start = time.monotonic()
+                        p = self.beam(*args, BEAM_NO_CORE="1")
+                        self.assertEqual((p.returncode, p.stdout, self.unwarned(p)), (1, "", said))
+                        self.assertLess(time.monotonic() - start, 25)   # wait-tv doesn't wait for it
+                        self.assertEqual(self.ran(), [])
+                with self.subTest(kind=kind, api=api, args="status --json"):   # only that it can't be reached
+                    p = self.beam("status", "--json", BEAM_NO_CORE="1")
+                    self.assertEqual((p.returncode, self.unwarned(p), json.loads(p.stdout)["tv"]["reachable"]), (0, "", False))
+            with self.subTest(kind=kind, api=needs):
+                self.api.write_text(f"{needs}\n")
+                p = self.beam("wait-tv", "30", BEAM_NO_CORE="1")
+                self.assertEqual((p.returncode, p.stdout), (0, "waiting for the TV (up to 30s)...\n"), p.stderr)
+                self.assertEqual(self.ran()[-1], "tv status")
+
+    def scene(self, text):
+        scenes = pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "beam" / "scenes"
+        scenes.mkdir(exist_ok=True)
+        (scenes / "movie").write_text(text)
+        self.runs.unlink(missing_ok=True)
+        return self.beam("movie")
+
+    def test_a_scene_that_cant_reach_its_speaker_does_nothing(self):
+        tvs = 'BEAM_TV=den\nBEAM_TV_den="lg 127.250.250.250{}"\nBEAM_SPEAKER_bar="sonos 127.0.0.1"\n'
+        linked, alone = tvs.format(" speaker=bar"), tvs.format("")
+        other = linked + 'BEAM_TV_other="lg 127.250.250.250"\n'
+        named = alone + 'BEAM_SPEAKER_living_room="sonos 127.0.0.1"\n'
+        too_old = self.too_old(self.SPEAKER, 4, self.SPEAKER_API)
+        tv_missing = (f"beam: {self.TV} are in beam-core, which isn't installed beside {self.script}; install Go "
+                   "and run ./install.sh in the checkout, or install Beam's package\n")
+        core = self.core.read_bytes()
+        for there in (True, False):
+            if there:
+                self.api.write_text("4\n")
+            else:
+                self.core.unlink()
+            said = too_old if there else tv_missing   # (missing, the TV's line before it can't run either)
+            stderr = self.unwarned if there else lambda p: p.stderr
+            for conf, line in ((linked, "vol 20"), (linked, "volume up   # louder"), (linked, "mute"), (linked, "unmute"),
+                               (linked, "sonos mute on"), (linked, "\tvol 5"), (alone, "-s bar vol 20"),
+                               (alone, "--speaker=bar mute"), (alone, "-t den --speaker bar vol 5"),
+                               (alone, "--tv=den --sonos bar vol 5"), (linked, 'vol "5"'), (linked, '"vol" 5'),
+                               (alone, "-s 'bar' vol 20"), (named, '-s "living room" vol 20   # "louder"'), (linked, "vol 5".rjust(8))):
+                with self.subTest(there=there, line=line):
+                    self.conf(conf)
+                    p = self.scene(f"# a film\n\napp netflix\n{line}\n")
+                    self.assertEqual((p.returncode, p.stdout, stderr(p)), (1, "", said))
+                    self.assertEqual(self.ran(), [])
+            # These don't need it, as far as can be told: the lines run until one fails
+            for conf, line, runs in ((alone, "vol 20", "tv vol 20"), (linked, "# vol 20", None),
+                                     (linked, "tv vol 20", "tv vol 20"), (linked, "key up", "tv key up"),
+                                     (other, "-t other vol 20", "beam -t other vol 20"),
+                                     (other, "--tv=other mute", "beam --tv=other mute")):
+                with self.subTest(there=there, line=line, conf=conf):
+                    self.conf(conf)
+                    p = self.scene(f"app netflix\n{line}\n")
+                    if there:
+                        self.assertTrue(p.stdout.startswith("> beam app netflix\n"), p.stdout)
+                        self.assertEqual((p.returncode, self.unwarned(p)), (0, ""))
+                        self.assertEqual(self.ran(), ["tv app netflix", *([runs] if runs else [])])
+                    else:
+                        self.assertEqual((p.returncode, p.stdout, p.stderr), (1, "", tv_missing))
+        # With a beam-core that has it, the scene runs
+        self.core.write_bytes(core)
+        self.core.chmod(0o755)
+        self.api.write_text(self.want())
+        self.conf(linked)
+        p = self.scene("app netflix\nvol 20\n")
+        self.assertEqual(p.stdout, "> beam app netflix\n> beam vol 20\n")
+        self.assertEqual(self.ran(), ["tv app netflix", "speaker sonos 127.0.0.1 volume 20"])
+
+    def test_a_scene_that_cant_reach_its_tv_does_nothing(self):
+        needing = ["key up", "on", "off", "status", "tv status", "tv off", "vol 5", "volume", "mute", "unmute", "pipe", "remote",
+                   "app x", "apps --all", "close", "input 1", "notify hi", "open https://a.example", "type x", "gridtype x",
+                   "shot", "peek", "play", "pause", "stop", "ff", "rew", "pair", "youtube x", "youtube search --on-tv x",
+                   "devmode", "wait-tv 1", "-t other key up", "--tv=other vol 5", "  key up  # louder", '"key" up', "-t 'other' key up"]
+        not_needing = ["tvs", "# key up", "apps --json", "off --cancel", "off --in", "off --in=", "tv off --cancel",
+                       "youtube search", "youtube", "-t box vol", "-t nosuch key up", "another"]
+        for kind, needs in self.TV_API.items():
+            host = "auto" if kind == "cec" else "127.250.250.250"
+            self.conf(f'BEAM_TV=den\nBEAM_TV_den="{kind} {host}"\nBEAM_TV_other="{kind} {host}"\n'
+                      'BEAM_TV_box="dlna 127.250.250.250"\n')
+            (pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "beam" / "scenes").mkdir(exist_ok=True)
+            for other in ("youtube", "another"):
+                (pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "beam" / "scenes" / other).write_text("tvs\n")
+            api = needs - 1
+            self.api.write_text(f"{api}\n" if api else "no tool called --api\n")
+            for line in needing:
+                with self.subTest(kind=kind, line=line):
+                    p = self.scene(f"tvs\n{line}\n")
+                    self.assertEqual((p.returncode, p.stdout, self.unwarned(p)), (1, "", self.too_old(self.TV, api, needs)))
+                    self.assertEqual(self.ran(), [])
+            for line in not_needing:
+                with self.subTest(kind=kind, line=line):
+                    p = self.scene(f"tvs\n{line}\n")
+                    self.assertTrue(p.stdout.startswith("> beam tvs\n"), (p.stdout, p.stderr))
+                    self.assertNotIn("need a newer", p.stderr)
+            with self.subTest(kind=kind, api=needs):   # the one that brought the kind: the scene runs
+                self.api.write_text(f"{needs}\n")
+                p = self.scene("key up\n")
+                self.assertEqual((p.returncode, p.stdout, self.ran()), (0, "> beam key up\n", ["tv key up"]), p.stderr)
+
+    def test_every_kind_has_its_number(self):
+        # A kind whose commands go to beam-core with no number would pass on a beam-core without them
+        kinds = re.search(r"(?m)^  (\S+)\) TV=core_tv;", (BIN_DIR / "beam").read_text()).group(1).split("|")
+        self.assertEqual(sorted(kinds), sorted(self.TV_API))
+        text = (BIN_DIR / "beam").read_text()
+        for kind in kinds:
+            self.assertIn(f"\n    {kind}) TV_API={self.TV_API[kind]} ;;\n", text)
+
+    def test_without_one_a_speakers_commands_say_so(self):
+        self.no_renderer()
+        self.core.unlink()
+        conf = pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "beam" / "config"
+        for speaker, line in (("sonos 127.0.0.1", "sonos:   volume ?, ?\n"), ("heos 127.0.0.1 port=1", "heos:    volume ?\n"),
+                              ("musiccast 127.0.0.1 port=1", "musiccast: volume ?\n")):
+            conf.write_text('BEAM_TV=box\nBEAM_TV_box="dlna 127.250.250.250 speaker=den"\n'
+                            f'BEAM_SPEAKER_den="{speaker}"\n')
+            said = (f"beam: a speaker's commands are in beam-core, which isn't installed beside {self.script}; "
+                    "install Go and run ./install.sh in the checkout, or install Beam's package\n")
+            commands = [["vol"], ["vol", "20"], ["vol", "up"], ["mute"], ["unmute"]]
+            for args in commands + ([["sonos", "playback"]] if speaker.startswith("sonos") else []):
+                with self.subTest(speaker=speaker, args=args):
+                    p = self.beam(*args)
+                    self.assertEqual((p.returncode, p.stdout, p.stderr), (1, "", said))
+            with self.subTest(speaker=speaker, args="status"):   # the rest of status still comes
+                p = self.beam("status")
+                self.assertEqual((p.returncode, p.stderr), (0, said))
+                self.assertTrue(p.stdout.endswith(line), p.stdout)
+                p = self.beam("status", "--json")
+                self.assertEqual((p.returncode, json.loads(p.stdout)["speaker"]["reachable"]), (0, False), p.stderr)
+                self.assertEqual(p.stderr, "")
+        # On an LG TV the TV's half says that there's no beam-core, and ends it
+        conf.write_text('BEAM_TV=den\nBEAM_TV_den="lg 127.250.250.250 speaker=den"\nBEAM_SPEAKER_den="heos 127.0.0.1"\n')
+        p = self.beam("status")
+        self.assertEqual((p.returncode, p.stdout, p.stderr),
+                         (1, "", said.replace(self.SPEAKER, self.TV)))
+        # but not status --json's, which says it can't be reached
+        p = self.beam("status", "--json")
+        self.assertEqual((p.returncode, p.stderr, json.loads(p.stdout)["tv"]["reachable"]), (0, "", False))
 
     def test_a_different_one_is_still_execd(self):
         # beam becomes beam-core, so a signal sent to beam's pid (peek's mpv, say) reaches it

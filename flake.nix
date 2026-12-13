@@ -24,9 +24,9 @@
           modRoot = "core";
           vendorHash = null;
           ldflags = [ "-s" "-w" ];
-          # core/cmd/atv-sim is the tests' Android TV simulator: built and tested, not shipped
+          # The tests' simulated TVs (core/cmd/*-sim): built and tested, not shipped
           postInstall = ''
-            rm $out/bin/atv-sim
+            rm $out/bin/atv-sim $out/bin/samsung-sim
           '';
           # go test compares the Python-compatible helpers with python3 itself
           nativeCheckInputs = [ python3 ];
@@ -118,12 +118,6 @@
             for t in $tools; do
               install -Dm644 .config/fish/completions/$t.fish $out/share/fish/vendor_completions.d/$t.fish
             done
-            # The completions read beam's Python from its PYTHON= line, but $out/bin/beam is a
-            # wrapper without one: default them to this package's Python (BEAM_PYTHON still wins).
-            sed -i 's|''${py:-python3}|''${py:-${python3}/bin/python3}|' $bashc/beam $out/share/zsh/site-functions/_beam
-            sed -i 's|or set py python3$|or set py ${python3}/bin/python3|' $out/share/fish/vendor_completions.d/*.fish
-            grep -q '${python3}/bin/python3' $bashc/beam $out/share/zsh/site-functions/_beam \
-              $out/share/fish/vendor_completions.d/beam.fish
 
             share=$out/share/beam-tv
             install -Dm644 -t $share/examples examples/config

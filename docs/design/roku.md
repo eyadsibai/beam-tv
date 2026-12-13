@@ -25,7 +25,7 @@ Roku's [External Control Protocol](https://developer.roku.com/docs/developer-pro
 
 | Command | What it does over ECP | Used by |
 |---|---|---|
-| `rokutv find [--json]` | SSDP `roku:ecp`, then `device-info` for each answer | `beam setup` (through discover.py) |
+| `rokutv find [--json]` | SSDP `roku:ecp`, then `device-info` for each answer | `beam setup` (through `beam-core discover`) |
 | `rokutv status` | `device-info` and `active-app`. It prints `tv:` (name and model), `power:` (`on`, or `standby` for `DisplayOff` and the rest), `app:` (the app ID) and `input:` on a TV showing an input. There's no `volume:` line, because Roku can't report its volume | `beam status [--json]`, the bar, the Mac app |
 | `rokutv on` / `off` | `keypress/PowerOn` / `PowerOff`, never the `Power` toggle. On a stick, `off` is an error and `on` does nothing. A TV in deep sleep doesn't answer, so `on` falls back to Wake-on-LAN to the saved `mac=` | `beam tv on/off`, the sleep timer, `cast` |
 | `rokutv vol up` / `down` | `VolumeUp` / `VolumeDown`, one step each. `vol N` is refused with a hint to use up and down, because Roku has no volume level | `beam vol up/down` |
@@ -46,7 +46,7 @@ Errors go to stderr as `rokutv: …` and exit with 1, and usage errors exit with
 ## Config, discovery and setup
 
 - **Config:** `BEAM_TV_<name>="roku <ip> [mac=…] [port=8060]"`. `port=` exists for the simulator and the contract tests. No key file is needed. `tvcommon.TV_KINDS` gets `"roku": "roku"`, and `ROKUTV_HOST` overrides the address, like `SAMSUNGTV_HOST`.
-- **Discovery:** `discover.py` adds `roku:ecp` to `SEARCH_TARGETS`. Any answer with that ST, or with a `Server: Roku/…` header, is classified `roku` and named from `device-info`. A Roku isn't offered for casting (`can_cast` is false) but is offered for control (`can_control` is true).
+- **Discovery:** `shared/discover` adds `roku:ecp` to `searchTargets`. Any answer with that ST, or with a `Server: Roku/…` header, is classified `roku` and named from `device-info`. A Roku isn't offered for casting (`can_cast` is false) but is offered for control (`can_control` is true).
 - **Setup:** there's no pairing. `beam setup` saves the line, then runs `rokutv status`, which saves the MAC for Wake-on-LAN. If the Roku answers 403, setup still saves it, but says which setting to change and how to check again (`beam -t <name> tv status`).
 
 ## Testing

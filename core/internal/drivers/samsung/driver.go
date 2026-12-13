@@ -97,7 +97,7 @@ func (d *Driver) remember(dev *py.Object) {
 		return
 	}
 	mac, _ := dev.Get("wifiMac").(string)
-	if err := config.SaveTVConf("samsung", d.host, mac); err != nil {
+	if err := config.SaveTVConf("samsung", d.host, mac); err != nil && !beamlog.NotSaved("samsung", err) {
 		beamlog.LogSafe("beam-core", "DEBUG", "samsung: couldn't save the TV's address and MAC", osText(err))
 	}
 }

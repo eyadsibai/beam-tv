@@ -1,0 +1,349 @@
+"""What the remotes ask beam for: beam status --json for whatever is set up, the sleep timer,
+the favourite apps and the videos. Part A1 of Go core phase 8 (#103), for part A5; see
+beam_harness.py.
+
+Who depends on it: the Omarchy bar, the Mac app, beam web and the MCP server all draw their
+remote from `beam status --json` and `beam apps --json`, the caster lists `beam videos`, and
+each sets the timer with `beam tv off --in` and `--cancel`. Each kind of TV's own half of the
+status is in its own suite (test_beam_lg.py, test_beam_samsung.py, ...), and so is a search on
+YouTube (test_beam_lg_youtube.py).
+"""
+import datetime
+import json
+import os
+import pathlib
+import re
+import sys
+import time
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import harness  # noqa: E402,F401  (it sets BEAM_NO_DISCOVERY for every tool)
+from beam_harness import BeamTestCase, LGTestCase  # noqa: E402
+
+OTHERS = ('BEAM_TV_box="dlna 192.0.2.40"\nBEAM_TV_kitchen="chromecast 192.0.2.45"\n'
+          'BEAM_SONOS_arc=192.0.2.50\nBEAM_SPEAKER_den="heos 192.0.2.51 pid=5"\n')
+
+
+def jq(value):
+    return json.dumps(value, indent=2, ensure_ascii=False) + "\n"
+
+
+class Status(BeamTestCase):
+    part = "status"
+    core = True
+
+    def json(self, tvs=(), speakers=(), scenes=(), screen=None, configured=False, **tv):
+        """What it prints with no TV answering; tv: what differs in the TV's part."""
+        speaker = {"id": "", "kind": "", "host": "", "reachable": False, "volume": None, "muted": False, "playback": ""}
+        return {"tv": {"id": "", "backend": "lg", "reachable": False, "power": "", "app": "", "name": "",
+                       "app_name": "", "app_builtin": "", "on": False, "screen_off": False, "volume": None,
+                       "muted": False, "sleep_at": None, "sleep_in": None, "playing": None, **tv},
+                "speaker": speaker, "screen": screen or {}, "setup": {"configured": configured},
+                "tvs": list(tvs), "speakers": list(speakers), "scenes": list(scenes), "sonos": speaker}
+
+    def test_nothing_set_up(self):
+        # What the bar shows its Set up button for: it still answers, and exits 0
+        self.home.stub("tv-screen", "exit 1")
+        self.ok("status", "--json", out=jq(self.json()))
+
+
+class StatusOfAHouse(LGTestCase):
+    part = "status"
+
+    def test_everything_at_once(self):
+        self.config(OTHERS.replace("192.0.2.50", "127.0.0.1"), " sonos=arc")
+        scenes = self.home.config.parent / "scenes"
+        scenes.mkdir()
+        (scenes / "movie").write_text("# Lights down\\, sound up\n# and more\ntv on\n")
+        (scenes / "plain").write_text("tv on\n")
+        (scenes / "folder").mkdir()
+        self.home.stub("tv-screen", '[ "$*" = "status --json" ] && echo \'{"active": true, "layout": "extend"}\'')
+        self.tv.set(volume=7, muted=True)
+        p = self.home.beam("status", "--json", env={"BEAM_SONOS_PORT": "9"})   # nothing answers there
+        got = json.loads(p.stdout or "null")
+        self.assertEqual((p.returncode, p.stderr), (0, b""))
+        self.assertEqual(p.stdout.decode(), jq(got))
+        self.assertEqual(list(got), ["tv", "speaker", "screen", "setup", "tvs", "speakers", "scenes", "sonos"])
+        tv = got.pop("tv")
+        self.assertEqual({k: tv[k] for k in ("id", "backend", "reachable", "app_name", "app_builtin", "on", "screen_off",
+                                             "volume", "muted", "sleep_at", "sleep_in", "playing")},
+                         {"id": "living", "backend": "lg", "reachable": True, "app_name": "Live TV",
+                          "app_builtin": "liveTv", "on": True, "screen_off": False, "volume": 7, "muted": True,
+                          "sleep_at": None, "sleep_in": None, "playing": None})
+
+        def row(name, kind, host, speaker="", current=False):
+            return {"id": name, "kind": kind, "host": host, "speaker": speaker, "sonos": speaker, "current": current,
+                    "sleep_at": None, "sleep_in": None}
+        speaker = {"id": "arc", "kind": "sonos", "host": "127.0.0.1", "reachable": False, "volume": None,
+                   "muted": False, "playback": ""}
+        self.assertEqual(got, {
+            "speaker": speaker, "screen": {"active": True, "layout": "extend"}, "setup": {"configured": True},
+            "tvs": [row("living", "lg", self.tv.host, "arc", True), row("box", "dlna", "192.0.2.40"),
+                    row("kitchen", "chromecast", "192.0.2.45")],
+            "speakers": [{"id": "arc", "kind": "sonos", "host": "127.0.0.1", "current": True},
+                         {"id": "den", "kind": "heos", "host": "192.0.2.51", "current": False}],
+            "scenes": [{"name": "movie", "description": "Lights down\\, sound up"}, {"name": "plain", "description": ""}],
+            "sonos": speaker})
+
+
+class Sleep(LGTestCase):
+    """beam tv off --in and --cancel. systemd-run and systemctl are stubs: what the timer runs
+    is run by the test."""
+
+    part = "status"
+
+    def setUp(self):
+        super().setUp()
+        self.config(OTHERS)
+        self.home.stub("tv-screen", "echo '{}'")
+        self.units = self.home.root / "units"
+        self.units.mkdir()
+        # One file a unit, named after it, holding what it was given, a line each
+        self.home.stub("systemd-run", f'for a; do case "$a" in --unit=*) u="${{a#--unit=}}" ;; esac; done\n'
+                                      f'printf "%s\\n" "$@" > "{self.units}/$u"')
+        self.stopped = self.home.root / "systemctl-runs"
+        self.home.stub("systemctl", f'echo "$*" >> "{self.stopped}"')
+
+    def unit(self):
+        (f,) = self.units.iterdir()
+        return f.name, f.read_text().splitlines()
+
+    def fire(self):
+        """Does what systemd does when the time comes."""
+        name, args = self.unit()
+        (self.units / name).unlink()
+        env = dict(a.removeprefix("--setenv=").split("=", 1) for a in args if a.startswith("--setenv="))
+        return self.home.run_as_systemd(args[args.index("--") + 1:], env)
+
+    def sleeping(self, tv="living"):
+        got = json.loads(self.home.beam("-t", "living", "status", "--json").stdout)
+        return next((t["sleep_at"], t["sleep_in"]) for t in got["tvs"] if t["id"] == tv)
+
+    def test_set_shown_and_cancelled(self):
+        before = time.time()
+        p = self.ok("tv", "off", "--in", "45m", out=re.compile(
+            r"\Aliving turns off in 45 min, at \d\d:\d\d \(cancel: beam -t living tv off --cancel\)\n\Z"))
+        at, left = self.sleeping()
+        when = datetime.datetime.fromisoformat(at)
+        self.assertRegex(at, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00$")
+        self.assertLess(abs(when.timestamp() - before - 45 * 60), 30)
+        self.assertTrue(45 * 60 - 60 < left <= 45 * 60, left)
+        self.assertIn(f"at {when:%H:%M} ", p.stdout.decode())
+        self.assertEqual(self.sleeping("box"), (None, None))
+        self.assertRegex(self.home.beam("status").stdout.decode(), r"(?m)^sleep:   off in 4[45] min")
+        self.assertFalse(self.off())
+        # systemd wakes it by the clock (the computer may sleep meanwhile), once
+        name, args = self.unit()
+        self.assertIn("--user", args)
+        self.assertIn(f"--on-calendar={when:%Y-%m-%d %H:%M:%S} UTC", args)
+        self.ok("tv", "off", "--cancel", out="cancelled living's sleep timer\n")
+        self.assertEqual(self.stopped.read_text(), f"--user stop {name}.timer\n")
+        self.assertEqual(self.sleeping(), (None, None))
+        self.ok("tv", "off", "--cancel", out="living has no sleep timer\n")
+
+    def test_how_a_time_is_written(self):
+        for said, means in (("90s", "1 min 30 s"), ("45", "45 min"), ("1h30m", "1 h 30 min"), ("40s", "40 s"),
+                            ("2H", "2 h"), ("24h", "24 h"), ("11m30s", "12 min")):
+            with self.subTest(said=said):
+                for f in self.units.iterdir():
+                    f.unlink()
+                self.ok("tv", "off", f"--in={said}", out=re.compile(rf"\Aliving turns off in {means}, at "))
+
+    def test_whats_refused(self):
+        for said, why in (("soon", "'soon' isn't a time: use 90s, 45m, 1h30m or a number of minutes"),
+                          ("", "'' isn't a time: use 90s, 45m, 1h30m or a number of minutes"),
+                          ("1.5h", "'1.5h' isn't a time: use 90s, 45m, 1h30m or a number of minutes"),
+                          ("0", "the time must be more than zero"), ("25h", "the longest sleep timer is 24h")):
+            with self.subTest(said=said):
+                self.fails("tv", "off", "--in", said, code=2, err=f"beam: {why}\n")
+        usage = "usage: beam tv off --in <time>   (90s, 45m, 1h30m, or a number of minutes)"
+        for args, why in ((("--in",), usage), (("--in", "1h", "30m"), usage),
+                          (("--in=1h", "30m"), "usage: beam tv off --in <time>"),
+                          (("--cancel", "now"), "usage: beam tv off --cancel")):
+            with self.subTest(args=args):
+                self.fails("tv", "off", *args, err=f"beam: {why}\n")
+        self.fails("-t", "box", "tv", "off", "--in", "1h",
+                   err="beam: box is set up for casting only, so beam can't turn it off\n")
+        self.fails("-t", "kitchen", "tv", "off", "--in", "1h",
+                   err="beam: kitchen is a Google Cast device, which beam can't turn off\n")
+        self.assertEqual(list(self.units.iterdir()), [])
+        self.write("")
+        self.fails("tv", "off", "--in", "1h", err="beam: no TV set up yet; run: beam setup\n")
+
+    def test_it_turns_off_the_tv_it_was_set_for(self):
+        self.ok("tv", "off", "--in", "1h", out=re.compile("^living turns off"))
+        self.home.beam("use", "box")
+        p = self.fire()
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.lg.wait_for(self.off, what="the TV to turn off")
+        self.assertEqual(self.sleeping(), (None, None))
+
+    def test_a_timer_replaced_or_cancelled_does_nothing_when_it_fires(self):
+        self.ok("tv", "off", "--in", "1h", out=re.compile("^living"))
+        name, old = self.unit()
+        (self.units / name).unlink()
+        self.ok("tv", "off", "--in", "2h", out=re.compile("^living turns off in 2 h,"))
+        self.assertEqual(self.stopped.read_text(), f"--user stop {name}.timer\n")
+        run = old[old.index("--") + 1:]
+        env = dict(a.removeprefix("--setenv=").split("=", 1) for a in old if a.startswith("--setenv="))
+        self.assertEqual(self.home.run_as_systemd(run, env).returncode, 0)
+        self.assertGreater(self.sleeping()[1], 6000)   # the new one is still there
+        self.ok("tv", "off", "--cancel", out="cancelled living's sleep timer\n")
+        self.assertEqual(self.fire().returncode, 0)
+        self.assertFalse(self.off())
+
+    def test_turning_the_tv_off_yourself_cancels_it(self):
+        self.ok("tv", "off", "--in", "1h", out=re.compile("^living"))
+        self.assertEqual(self.home.beam("tv", "off").returncode, 0)
+        self.assertEqual(self.sleeping(), (None, None))
+
+    def test_without_systemd_it_waits_by_itself(self):
+        self.home.stub("systemd-run", "exit 1")
+        self.ok("tv", "off", "--in", "1h", out=re.compile("^living turns off in 1 h,"))
+        self.assertGreater(self.sleeping()[1], 3500)
+        self.ok("tv", "off", "--cancel", out="cancelled living's sleep timer\n")
+        self.ok("tv", "off", "--in", "2s", out=re.compile("^living turns off in 2 s,"))
+        self.lg.wait_for(self.off, timeout=30, what="the TV to turn off")
+        self.assertEqual(self.sleeping(), (None, None))
+
+
+class Apps(LGTestCase):
+    """beam apps: the favourites (BEAM_APPS), and which of them the TV can open. (beam apps
+    --all is each TV's own.)"""
+
+    part = "status"
+
+    def setUp(self):
+        super().setUp()
+        self.config('BEAM_APPS="Netflix, nosuchapp ,Prime"\n' + OTHERS + 'BEAM_TV_bed="androidtv 192.0.2.30"\n'
+                    'BEAM_TV_desk="cec auto"\n')
+
+    def apps(self, *args):
+        p = self.home.beam(*args, "--json")
+        self.assertEqual((p.returncode, p.stderr), (0, b""), args)
+        got = json.loads(p.stdout)
+        self.assertEqual(p.stdout.decode(), json.dumps(got, ensure_ascii=False) + "\n")   # one line
+        return got
+
+    def test_which_the_tv_can_open(self):
+        listed = {a["title"]: a["id"] for a in json.loads(self.home.beam("apps", "--all", "--json").stdout)}
+        got = self.apps("apps")
+        self.assertEqual((got["tv"], got["kind"], got["checked"]), ("living", "lg", True))
+        rows = {a["name"]: a for a in got["apps"]}
+        self.assertEqual(list(rows), ["Netflix", "nosuchapp", "Prime"])
+        self.assertEqual((rows["Netflix"]["label"], rows["Netflix"]["id"], rows["Netflix"]["available"]),
+                         ("Netflix", listed["Netflix"], True))
+        self.assertEqual(rows["nosuchapp"], {"name": "nosuchapp", "label": "nosuchapp", "id": "", "available": False,
+                                             "reason": "not installed on the TV"})
+        self.ok("apps", out=re.compile(
+            r"\Afavourites \(BEAM_APPS\) on living \(lg\)\n  ok  Netflix +netflix\n  --  nosuchapp +not installed on "
+            r"the TV\n  (ok|--)  Prime Video +\S.*\n\Z"))
+
+    def test_the_list_is_kept_for_a_while(self):
+        self.apps("apps")
+        self.tv.set(power="off")
+        self.assertTrue(self.apps("apps")["checked"])
+        stale = self.apps("apps", "--refresh")   # it doesn't answer: the old list, and it says so
+        self.assertFalse(stale["checked"])
+        self.assertTrue(stale["apps"][0]["available"])
+        self.ok("apps", "--refresh", out=re.compile(r"\Afavourites \(BEAM_APPS\) on living \(lg\), not checked with the TV\n"))
+
+    def test_other_kinds(self):
+        def reasons(tv):
+            return [a.get("reason", a["id"]) for a in self.apps("-t", tv, "apps")["apps"]]
+        self.assertEqual(reasons("box"), ["this TV is for casting only"] * 3)
+        self.assertEqual(reasons("desk"), ["HDMI-CEC can't open apps"] * 3)
+        self.assertEqual(reasons("bed"), ["com.netflix.ninja",
+                                          "not an app androidtv knows; put its package name in BEAM_APPS",
+                                          "com.amazon.amazonvideo.livingroom"])
+        self.write("")
+        got = self.apps("apps")
+        self.assertEqual((got["tv"], got["kind"]), ("", ""))
+        self.assertEqual({a["reason"] for a in got["apps"]}, {"no TV set up (beam setup)"})
+
+    def test_today_a_google_cast_device_is_an_unknown_kind(self):
+        # A fault of the bash beam's, which part A5 puts right: Beam knows the kind
+        self.assertEqual([a["reason"] for a in self.apps("-t", "kitchen", "apps")["apps"]],
+                         ["unknown kind of TV 'chromecast'"] * 3)
+
+    def test_the_favourites_by_default(self):
+        self.config(OTHERS)
+        self.assertEqual([a["name"] for a in self.apps("apps")["apps"]], ["Netflix", "YouTube", "Prime Video", "Plex"])
+
+    def test_whats_refused(self):
+        self.fails("apps", "--yaml", code=2, err=re.compile(r"\S"))
+        self.ok("apps", "--help", out=re.compile(r"\Abeam apps \[--json\] \[--refresh\]\n"))
+
+
+class Videos(BeamTestCase):
+    part = "status"
+
+    def video(self, path, mtime, size=3):
+        f = self.home.root / path
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"x" * size)
+        os.utime(f, (mtime, mtime))
+        return f
+
+    def test_newest_first_with_subtitles(self):
+        self.video("Videos/Old [1].mkv", 1000, 5)
+        self.video("Videos/Old [1].en.srt", 1)
+        self.video("Downloads/a/b/c/Néw.MP4", 3000)
+        self.video("Movies/Mid.webm", 2000)
+        self.video("Movies/Mid.srt", 1)
+        for path in ("Videos/.hidden.mkv", "Videos/.dir/x.mkv", "Videos/notes.txt", "Downloads/a/b/c/d/deep.mkv",
+                     "Elsewhere/x.mkv"):
+            self.video(path, 9000)
+        (self.home.root / "Videos" / "link.mkv").symlink_to(self.home.root / "Elsewhere" / "x.mkv")
+
+        def row(mtime, size, subs, folder, name):
+            return {"mtime": mtime, "size": size, "subtitles": subs, "path": f"{self.home.root}/{folder}/{name}",
+                    "name": name, "folder": f"~/{folder}"}
+        self.ok("videos", out=jq([row(3000, 3, False, "Downloads/a/b/c", "Néw.MP4"),
+                                  row(2000, 3, True, "Movies", "Mid.webm"),
+                                  row(1000, 5, True, "Videos", "Old [1].mkv")]))
+
+    def test_what_counts_as_a_video(self):
+        for n, ending in enumerate(("mp4", "mkv", "webm", "mov", "m4v", "avi", "ts", "mp3", "mkv.part", "jpg")):
+            self.video(f"Videos/{n}.{ending}", 2000 - n)
+        got = json.loads(self.ok("videos", out=re.compile(r"\A\[\n")).stdout)
+        self.assertEqual([v["name"] for v in got], ["0.mp4", "1.mkv", "2.webm", "3.mov", "4.m4v", "5.avi", "6.ts"])
+
+    def test_the_folders_in_the_config(self):
+        self.video("Elsewhere/x.mkv", 1000)
+        self.video("Videos/y.mkv", 2000)
+        self.write(f'BEAM_VIDEO_DIRS="{self.home.root}/Elsewhere:/nowhere"\n')
+        got = json.loads(self.ok("videos", out=re.compile(r"\A\[\n")).stdout)
+        self.assertEqual([v["name"] for v in got], ["x.mkv"])
+
+    def test_none(self):
+        self.ok("videos", out="[]\n")
+        (self.home.root / "Videos").mkdir()
+        self.ok("videos", out="[]\n")
+
+    def test_the_500_newest(self):
+        for n in range(510):
+            self.video(f"Videos/{n}.mkv", 1000 + n)
+        got = json.loads(self.ok("videos", out=re.compile(r"\A\[\n")).stdout)
+        self.assertEqual([v["name"] for v in got], [f"{n}.mkv" for n in range(509, 9, -1)])
+
+
+class HandedBack(LGTestCase):
+    """Until beam-core has them, the bash beam does these, beam-core beside it or not."""
+
+    part = "status"
+    hands_back = True
+
+    def test_the_bash_beam_does_them(self):
+        self.config(OTHERS)
+        self.home.stub("tv-screen", "echo '{}'")
+        self.home.stub("dlna", "exit 1")   # box's off
+        for args in (("-t", "box", "status", "--json"), ("apps",), ("apps", "--json"), ("videos",),
+                     ("tv", "off", "--in", "soon"), ("tv", "off", "--cancel")):
+            with self.subTest(args=args):
+                self.same_both_ways(*args)
+
+
+if __name__ == "__main__":
+    unittest.main()

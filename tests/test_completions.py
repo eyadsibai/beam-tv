@@ -41,6 +41,7 @@ BEAM_SONOS_arc=192.168.1.50
 BEAM_SPEAKER_den="heos 192.168.1.51"
 BEAM_LIBRARY_home="jellyfin http://192.168.1.70:8096 user=u1"
 BEAM_LIBRARY_old=""   # switched off: beam library ignores it, so completion does too
+echo "* ran      lg"; touch "$HOME/ran"
 """
 LEARNED = 'BEAM_TV_office="tizen 192.168.1.60"\nexport BEAM_LIBRARY_plex="plex http://192.168.1.71:32400"\n'
 TVS = {"living_room", "bedroom", "box", "kitchen", "desk", "office"}
@@ -154,6 +155,12 @@ class Completions(unittest.TestCase):
 
     def check_shell(self, complete):
         """The checks every shell passes. complete("beam -t ", env=None) -> the set of matches."""
+        home = pathlib.Path(self.tmp.name)
+        (home / "ran").unlink(missing_ok=True)   # beam --help runs it
+        self.addCleanup(lambda: self.assertFalse((home / "ran").exists(), "a completion ran the config"))
+        log = home / "state" / "beam" / "beam.log"
+        lines = log.read_text() if log.exists() else ""
+        self.addCleanup(lambda: self.assertEqual(log.read_text() if log.exists() else "", lines, "a completion logged"))
         for tool in [*TOOLS, LG, SAMSUNG, ANDROID, CEC]:
             with self.subTest(tool=tool):
                 self.assertLessEqual(self.subs[tool], complete(f"{tool} "))

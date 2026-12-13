@@ -28,6 +28,7 @@ var tools = map[string]func(args []string) int{
 	// what cast drives a Google Cast device through, in a process of its own
 	"chromecast-pipe": chromecast.PipeMain,
 	"tvcommon":        func(args []string) int { return config.Main(args, os.Stdout, os.Stderr) },
+	"discover":        cli.Discover, // the bash beam's, and beam setup's: what's on the network
 }
 
 // api is what this beam-core offers the bash beam, which says which it needs in
@@ -35,7 +36,7 @@ var tools = map[string]func(args []string) int{
 // beside it that runs beam-core (cast), starts needing something an older beam-core doesn't
 // have (a new command, a new flag), not with every change: a beam-core and a beam with the
 // same number work together. The two are held equal by tests/test_beam.py.
-const api = 6
+const api = 7
 
 // notYet are Beam's tools that are still Python (or bash).
 var notYet = []string{"cast", "tv-screen"}

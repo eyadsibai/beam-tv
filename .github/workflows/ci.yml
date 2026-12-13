@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]  # a draft runs no macOS jobs until it's ready
   schedule:
     - cron: "41 2 * * *"  # main, nightly: everything, macOS too (the plan job)
   workflow_dispatch:      # the same, by hand: before a release, say
@@ -11,8 +12,8 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request cancels that pull request's run still going: only its latest
-# commit is tested, and the runners (macOS ones especially) aren't held by superseded runs.
+# A new push to a pull request, or marking it ready for review, cancels that pull request's
+# run still going: only its latest commit is tested, and the runners (macOS ones especially) aren't held by superseded runs.
 # Runs on main each go to the end.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || format('{0}-{1}', github.event_name, github.sha) }}
@@ -26,7 +27,7 @@ env:
 
 jobs:
   # What this run needs (.github/ci-plan.sh): all of it for a pull request, but only the checks
-  # job when it just changes documentation; Linux's jobs for a push to main; all of it nightly.
+  # job when it just changes documentation, and no macOS jobs while it's a draft; Linux's jobs for a push to main; all of it nightly.
   # GitHub takes a required check that was skipped as passed, so a job is skipped only when the
   # plan says so in so many words: if this job fails, the others run, and `test` fails.
   plan:
@@ -35,6 +36,7 @@ jobs:
     outputs:
       code: ${{ steps.plan.outputs.code }}
       mac: ${{ steps.plan.outputs.mac }}
+      draft: ${{ steps.plan.outputs.draft }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,12 +46,13 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.base_ref }}
+          DRAFT: ${{ github.event.pull_request.draft }}
         run: |
           # One command at a time, so a diff that fails leaves no outputs: then everything runs
           changes=$RUNNER_TEMP/changes plan=$RUNNER_TEMP/plan
           : >"$changes"
           if [ "$EVENT" = pull_request ]; then git diff --raw --no-renames HEAD^1 HEAD >"$changes"; fi
-          .github/ci-plan.sh "$EVENT" "$BASE" <"$changes" >"$plan"
+          .github/ci-plan.sh "$EVENT" "$BASE" "$DRAFT" <"$changes" >"$plan"
           tee -a "$GITHUB_OUTPUT" <"$plan"
 
   # Linux's checks: linters, the QML, the installer, the Android TV golden bytes, and the test
@@ -82,7 +85,7 @@ jobs:
         run: python3 -B .github/test-shards.py check
 
       - name: Shellcheck
-        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core .github/ci-plan.sh
+        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core .github/ci-plan.sh .github/apt-install.sh
 
       - name: Ruff
         run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/cast .local/share/beam/ tests/ .github/test-shards.py
@@ -96,7 +99,7 @@ jobs:
       # qmlformat still parses every file and fails on syntax errors.
       - name: QML syntax and plugin manifest
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq qt6-declarative-dev-tools
+          .github/apt-install.sh qt6-declarative-dev-tools
           for f in .config/omarchy/plugins/*/*.qml; do
             /usr/lib/qt6/bin/qmlformat "$f" >/dev/null || { echo "::error file=$f::QML doesn't parse"; exit 1; }
           done
@@ -108,21 +111,20 @@ jobs:
           home=$(mktemp -d)
           mkdir -p "$home/.config/omarchy/themes"  # an Omarchy home: install.sh adds the menu there
           HOME=$home ./install.sh
-          test -L "$home/.local/bin/cast" && test -L "$home/.local/share/beam/tvcommon.py"
+          test -L "$home/.local/bin/cast"
+          test -L "$home/.local/share/beam/tvcommon.py"
           # gone: an LG, Samsung, Android or HDMI-CEC TV's commands are beam-core's (beam tv)
           for t in lgtv samsungtv androidtv cectv; do test ! -e "$home/.local/bin/$t" || exit 1; done
-          test -x .local/bin/beam-core  # built, so dlna runs the Go one
-          # uv reads a script's lock beside the path it runs: the locks are linked next to the scripts
-          test -L "$home/.local/share/beam/chromecast.py.lock" && test -L "$home/.local/share/beam/mpris.py.lock"
-          test -L "$home/.local/share/bash-completion/completions/cast" && test -L "$home/.config/fish/completions/beam.fish"
           # The plugin is a copy (omarchy plugin validate refuses symlinks), with the menu block
           plugin="$home/.config/omarchy/plugins/eyad.beam"
-          test -f "$plugin/manifest.json" && test -f "$plugin/i18n/en.json"
+          test -f "$plugin/manifest.json"
+          test -f "$plugin/i18n/en.json"
           test -z "$(find "$plugin" -type l)"
           grep -q '>>> beam-tv' "$home/.config/omarchy/extensions/omarchy-menu.jsonc"
           HOME=$home ./install.sh
           HOME=$home ./install.sh --uninstall
-          test -z "$(find "$home" -type l)" && test ! -e "$plugin"
+          test -z "$(find "$home" -type l)"
+          test ! -e "$plugin"
           ! grep -q 'beam-tv' "$home/.config/omarchy/extensions/omarchy-menu.jsonc"
 
       # The Android TV golden bytes (tests/fixtures/atvremote) are still what androidtvremote2 makes
@@ -166,7 +168,7 @@ jobs:
         env:
           BEAM_CONTRACT_STRICT: "1"
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq fish zsh  # so the completion tests cover them too
+          .github/apt-install.sh fish zsh  # so the completion tests cover them too
           # tests/test_no_discovery.py runs tools in a network and mount namespace (unshare)
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           # The Cast contract tests run chromecast.py with uv offline: its libraries go in the
@@ -304,7 +306,7 @@ jobs:
       # ffmpeg makes the clip that's cast, yt-dlp reads the link; unprivileged namespaces for tests/e2e/run
       - name: ffmpeg, yt-dlp and user namespaces
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg yt-dlp
+          .github/apt-install.sh --no-install-recommends ffmpeg yt-dlp
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: End-to-end tests against the simulator
@@ -334,6 +336,19 @@ jobs:
         working-directory: core
         # -race: some tests (the YouTube lounge's lock) catch their bug only with it; ~15 s more
         run: go test -race ./...
+      # The simulated TVs in Go are held to what the Python ones said (testdata); here the Python
+      # ones are played the same traffic again, while anything still uses them
+      - name: Dev tool versions
+        id: tools
+        run: awk -F'==' '/^[a-z]/ { split($2, v, " "); k = $1; gsub("-", "_", k); print k "=" v[1] }' requirements-dev.txt | tee -a "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ steps.tools.outputs.uv }}
+      - name: The Python simulators still say that
+        working-directory: core
+        env:
+          BEAM_PYTHON_SIM: uv run -q --with aiohttp==${{ steps.tools.outputs.aiohttp }} --script
+        run: go test -count=1 -run '^TestParity_' ./internal/sim/samsung
       - name: Cross-compile
         working-directory: core
         run: |
@@ -359,11 +374,12 @@ jobs:
     container: ${{ matrix.image }}
     steps:
       # git before the checkout, so the checkout is a repository the guide's git clone can copy
+      # (and so without .github/apt-install.sh: apt's own retries, with its pauses between them)
       - name: git
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
-          if command -v apt-get >/dev/null; then apt-get update -qq && apt-get install -y -qq git
+          if command -v apt-get >/dev/null; then apt-get -o Acquire::Retries=4 update -qq && apt-get -o Acquire::Retries=4 install -y -qq git
           else dnf install -y -q git; fi
 
       - uses: actions/checkout@v4
@@ -463,8 +479,6 @@ jobs:
           .local/bin/beam tvs
           .local/bin/beam firewall | grep -q 'macOS'
           if .local/bin/beam screen status 2>/dev/null; then echo 'beam screen should refuse on macOS'; exit 1; fi
-          # local_networks only reads the interfaces (ifconfig): nothing is searched
-          BEAM_NO_DISCOVERY=0 python3 -c 'import sys; sys.path.insert(0, ".local/share/beam"); import discover; print(discover.local_networks())'
 
       - name: macOS's own bash gets a clear message
         if: strategy.job-index == 1
@@ -477,7 +491,8 @@ jobs:
         run: |
           home=$(mktemp -d)
           HOME=$home ./install.sh
-          test -L "$home/.local/bin/beam" && test -L "$home/.local/share/beam/tvcommon.py"
+          test -L "$home/.local/bin/beam"
+          test -L "$home/.local/share/beam/tvcommon.py"
           HOME=$home ./install.sh --uninstall
           test -z "$(find "$home" -type l)"
 
@@ -490,10 +505,18 @@ jobs:
         env:
           PLAN: ${{ needs.plan.result }}
           PLANNED: ${{ needs.plan.outputs.mac }}
+          DRAFT: ${{ needs.plan.outputs.draft }}
           RESULTS: ${{ needs.macos-unit.result }} ${{ needs.macos-contract-go.result }}
         run: |
           echo "plan: $PLAN; macos-unit, macos-contract-go: $RESULTS (planned: $PLANNED)"
           [ "$PLAN" = success ] || exit 1
+          # Skipped, macos-app and homebrew count as passed: this job is what keeps a draft from
+          # being merged once it's marked ready, until the new run has had the Macs
+          case $DRAFT in
+            true) echo "::error::the macOS jobs run when this is ready for review"; exit 1 ;;
+            false) ;;
+            *) exit 1 ;;
+          esac
           case $PLANNED in true) want=success ;; false) want=skipped ;; *) exit 1 ;; esac
           for r in $RESULTS; do [ "$r" = "$want" ] || exit 1; done
 

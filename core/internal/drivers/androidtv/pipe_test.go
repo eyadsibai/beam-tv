@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -167,6 +168,13 @@ func TestPipe(t *testing.T) {
 	if err := p.ends(); err != nil {
 		t.Error(err)
 	}
+	// The keys are sent by now, but the TV may not have read them. A key after them on the same
+	// connection, which is still open, comes last
+	last := codes(t, "INFO")[0]
+	if err := p.s.press("INFO"); err != nil {
+		t.Error(err)
+	}
+	eventually(t, "the wake, then the last key", func() bool { return slices.Contains(pressed(sim)[n:], last) })
 	if k := pressed(sim)[n:]; len(k) == 0 || k[0] != codes(t, "POWER")[0] || len(k) > 1 && k[1] == k[0] {
 		t.Errorf("woken with %v", k)
 	}

@@ -7,8 +7,7 @@ video on a real TV. Blanking the address is what every test does, so lookups lik
 
 Each Beam tool here runs as a subprocess with BEAM_NO_DISCOVERY=1 and no TV address:
 
-- Python tools (discover.py, beam discover, beam tv find, tvcommon's
-  Wake-on-LAN) run with an audit hook (sys.addaudithook, loaded by a sitecustomize on
+- Python tools (tvcommon's Wake-on-LAN) run with an audit hook (sys.addaudithook, loaded by a sitecustomize on
   PYTHONPATH) that records and refuses every connect, send and name lookup past loopback,
   and every run of an mDNS tool. So the check can't reach the LAN even when the switch
   is broken, and it fails on the first attempt.
@@ -218,34 +217,6 @@ class Guard(unittest.TestCase):
         self.assertIsNotNone(packets, "the listener never ran")
         self.assertEqual(sorted(port for port, _, data in packets if data == magic), [7, 9], packets)
 
-    def test_beam_tv_find_sweeps_nothing(self):
-        # samsungtv's own sweep of the network is gone: beam tv find is beam discover
-        self.add_tv("samsung", "192.0.2.30")
-        if not (shutil.which("bash") and shutil.which("jq")):
-            skip_or_fail("beam needs bash and jq")
-        p = self.run_tool(["bash", BIN / "beam", "tv", "find"])
-        self.assert_stayed_home(p, ran="discover.py")
-        self.assertEqual((p.returncode, p.stdout), (0, "nothing found (see: beam setup --help)\n"), p.stderr)
-        self.assertIn("BEAM_NO_DISCOVERY is set", p.stderr)
-
-    # ----- beam discover / beam setup's search: SSDP, mDNS (Cast) and the port sweep -----
-
-    def test_discover_searches_nothing(self):
-        p = self.run_tool([sys.executable, "-B", SHARE / "discover.py", "--json"])
-        self.assert_stayed_home(p, ran="discover.py")
-        self.assertEqual((p.returncode, json.loads(p.stdout)), (0, []), p.stderr)
-        self.assertIn("BEAM_NO_DISCOVERY is set", p.stderr)
-
-    def test_beam_discover_searches_nothing(self):
-        if not (shutil.which("bash") and shutil.which("jq")):
-            skip_or_fail("beam needs bash and jq")
-        p = self.run_tool(["bash", BIN / "beam", "discover", "--json"])
-        self.assert_stayed_home(p, ran="discover.py")
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(json.loads(p.stdout or "[]"), [])
-        # Said, so this can't pass on a computer that just has no network to search
-        self.assertIn("BEAM_NO_DISCOVERY is set", p.stderr)
-
     # ----- Wake-on-LAN for any kind of TV -----
 
     def test_wake_on_lan_for_a_tv_on_the_lan_sends_nothing(self):
@@ -281,6 +252,26 @@ class Guard(unittest.TestCase):
         link.symlink_to(core)
         self.env.pop("BEAM_NO_CORE")
         return link
+
+    # beam discover and beam tv find (and beam setup's search): SSDP, mDNS and the TVs' ports.
+    # That not a packet goes out is test_beam_discover.py's, on a network with devices to hear it
+
+    def test_go_searches_nothing(self):
+        prefix = self.need_netns()
+        core = self.core()
+        self.add_tv("samsung", "192.0.2.30")
+        (self.root / "bin" / "beam-core").symlink_to(core.resolve())   # which the bash beam is told of
+        self.env["BEAM_CORE_BIN"] = str(self.root / "bin" / "beam-core")
+        runs = [([core, "discover", "--json"], "[]\n"), ([self.root / "bin" / "beam-core", "discover"], "[]\n")]
+        if shutil.which("bash") and shutil.which("jq"):
+            runs.append((["bash", BIN / "beam", "tv", "find"], "nothing found (see: beam setup --help)\n"))
+        for argv, out in runs:
+            with self.subTest(argv=argv):
+                p = self.run_tool(argv, prefix=prefix)
+                self.assert_stayed_home(p)
+                self.assertEqual((p.returncode, p.stdout), (0, out), p.stderr)
+                # Said, so this can't pass on a computer that just has no network to search
+                self.assertIn("BEAM_NO_DISCOVERY is set", p.stderr)
 
     def lg_without_an_address(self):
         conf = self.root / "config" / "beam" / "config"

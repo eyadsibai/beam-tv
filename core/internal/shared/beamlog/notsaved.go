@@ -1,0 +1,25 @@
+package beamlog
+
+import (
+	"errors"
+	"sync"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+)
+
+var saidNotSaved sync.Map // by TV kind
+
+// NotSaved says, once a run, why the address a TV of this kind answered at isn't saved, when
+// that's the config's doing (config.Unsafe): beam then looks for the TV each time. False for
+// any other error, which its driver logs.
+func NotSaved(kind string, err error) bool {
+	var unsafe config.Unsafe
+	if !errors.As(err, &unsafe) {
+		return false
+	}
+	if _, said := saidNotSaved.LoadOrStore(kind, true); !said {
+		LogSafe("beam-core", "INFO", kind+": the TV's address isn't saved, so it may be looked for each time: "+
+			"the config isn't changed: "+unsafe.ForLog(), "")
+	}
+	return true
+}

@@ -776,9 +776,10 @@ func (d pairingDriver) Pair(ctx context.Context, out io.Writer) (string, error) 
 	return "", device.Errorf(device.ErrNoAnswer, "pairing failed: Connection timed out")
 }
 
-// Ctrl-C during beam pair ends the pairing (its clean-up runs), exit 130; one that comes
-// after the TV paired doesn't undo it (exit 0).
+// Ctrl-C during beam pair ends the pairing (its clean-up runs) and beam by the signal; one
+// that comes after the TV paired doesn't undo it (exit 0).
 func TestPairInterrupted(t *testing.T) {
+	takeSignals(t)
 	for _, succeed := range []bool{false, true} {
 		var out, errOut bytes.Buffer
 		d := pairingDriver{fakeDriver{s: bareTV{}}, make(chan struct{}), make(chan struct{}), succeed}
@@ -799,6 +800,9 @@ func TestPairInterrupted(t *testing.T) {
 		case code := <-done:
 			if code != want || errOut.Len() != 0 || out.String() != wantOut {
 				t.Errorf("succeed %v: exit %d, %q %q", succeed, code, out.String(), errOut.String())
+			}
+			if (c.endBy == syscall.SIGINT) == succeed {
+				t.Errorf("succeed %v: to end by signal %d", succeed, c.endBy)
 			}
 		case <-time.After(5 * time.Second):
 			t.Fatal("Ctrl-C didn't end it")

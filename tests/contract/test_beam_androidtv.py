@@ -134,6 +134,7 @@ class Status(AdbMixin, BeamTestCase):
 
     def test_status_with_a_speaker(self):
         # its line comes after the TV's (nothing answers at its address); beam tv status is the TV's alone
+        harness.core_for_the_speaker(self, self.home)
         self.home.tvs(("living", self.home.line() + " speaker=den"))
         with self.home.config.open("a") as f:
             f.write('BEAM_SPEAKER_den="heos 127.0.0.1 port=1"\n')
@@ -774,6 +775,14 @@ class Pairing(BeamTestCase):
         self.assertEqual((p.returncode, out, errs), (0, b"", b""))
         self.assertEqual(self.sim.state()["pairings"], [])
 
+    def test_an_ignored_ctrl_c_at_the_prompt(self):
+        p = harness.ignoring(self, "INT", self.home.argv(*self.ARGS), self.home.beam_env(), self.home.root,
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual(p.stdout.read(len(self.PROMPT)), self.PROMPT)
+        harness.outlives(self, p, signal.SIGINT)
+        out, errs = p.communicate(self.sim.state()["code"].encode() + b"\n", timeout=30)
+        self.assertEqual((p.returncode, out, errs), (0, b"paired.\n", b""))
+
     def test_it_saves_the_mac(self):
         self.home.tv(mac=None)
         self.check_pair(self.pair(), 0, self.PROMPT + b"paired.\n", b"")
@@ -913,6 +922,25 @@ class Pipe(AdbMixin, BeamTestCase):
     def setUp(self):
         super().setUp()
         self.seen = 0
+
+    def test_ctrl_c_stops_a_script_too(self):
+        # (its terminal is the pipe's stdin: nothing is typed there but the Ctrl-C)
+        for impl in ("go", "python"):
+            with self.subTest(impl=impl):
+                harness.ctrl_c_ends_a_loop(self, self.home.argv("pipe"), lambda t: t.wait_for(LAUNCHER.encode()),
+                                           self.home.beam_env(impl=impl), self.home.root)
+                self.assertRegex((self.home.state / "beam.log").read_text(),
+                                 r" ERROR \[\d+\] pipe: exit 130 in \S+ .*stopped by a signal\n\Z")
+
+    def test_an_ignored_ctrl_c(self):
+        # as a script's `beam pipe &` ignores it
+        p = harness.ignoring(self, "INT", self.home.argv("pipe"), self.home.beam_env(), self.home.root,
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(self.end, p)
+        self.follow(p)
+        self.expect(self.READY, {"power": "Active"}, {"app": LAUNCHER, "grid": ""})
+        harness.outlives(self, p, signal.SIGINT)
+        self.assertEqual(self.finish(), b"")
 
     def test_a_line_that_isnt_json_fails_the_test(self):
         # (the harness itself: a reader that fails says so on the test's thread)
@@ -1066,6 +1094,26 @@ class Remote(BeamTestCase):
         term.write(b"q")
         self.assertEqual(term.wait(), 0)
         self.assertTrue(term.restored(), "the terminal wasn't put back as it was")
+
+    def test_ctrl_c_there_is_a_key(self):
+        # It quits the remote, as q does: exit 0, and a script that ran it goes on
+        term = harness.in_a_terminal(self, '"$beam" remote; echo "went on: $?"',
+                                     self.home.beam_env({"beam": str(self.home.beam_path)}), self.home.root)
+        term.wait_for(b"q quit")
+        term.wait_raw()
+        term.write(b"\x03")
+        self.assertEqual(term.wait(), 0)
+        self.assertIn(b"went on: 0\r\n", term.out)
+
+    def test_a_signal_puts_the_terminal_back(self):
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(sig=sig):
+                term = self.remote()
+                term.wait_for(b"q quit")
+                term.wait_raw()
+                term.p.send_signal(sig)
+                self.assertEqual(term.wait(), -sig)
+                self.assertTrue(term.restored(), "the terminal wasn't put back as it was")
 
 
 # ---------- network debugging (ADB) ----------
@@ -1234,6 +1282,80 @@ class Screenshots(AdbMixin, BeamTestCase):
     def test_not_a_picture(self):
         self.with_adb(**{"screen.png": b"error: no display\n"})
         self.fails("shot", "-", err=err("the TV didn't send a picture: error: no display"))
+
+
+class Peek(AdbMixin, BeamTestCase):
+    """beam peek ends by the signal that stops it, mpv closed and the TV's screenshots gone."""
+
+    # Stands in for mpv: takes the frames sent to its socket, noting its pid for each one
+    MPV = """#!{python} -B
+import os, socket, sys
+srv = socket.socket(socket.AF_UNIX)
+srv.bind(next(a.split("=", 1)[1] for a in sys.argv if a.startswith("--input-ipc-server=")))
+srv.listen()
+conn, _ = srv.accept()
+for line in conn.makefile("rb"):
+    if b"loadfile" in line:
+        with open({log!r}, "a") as f:
+            print(os.getpid(), file=f)
+"""
+
+    def setUp(self):
+        super().setUp()
+        self.with_adb(**{"screen.png": png(4, 2, (10, 20, 30, 255))})
+        self.frames = self.home.root / "frames.log"
+        self.frames.unlink(missing_ok=True)
+        mpv = self.home.bin / "mpv"
+        mpv.write_text(self.MPV.format(python=sys.executable, log=str(self.frames)))
+        mpv.chmod(0o755)
+        self.addCleanup(mpv.unlink)
+        # Where the folder of screenshots goes, mpv's socket in it: its path must stay short
+        self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="bpk-", dir="/tmp"))
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.env = self.home.beam_env({"TMPDIR": str(self.tmp)})
+
+    def a_frame(self, *_):
+        wait_for(lambda: self.frames.exists() and self.frames.read_text().endswith("\n"), 30, "a frame")
+        self.assertTrue(list(self.tmp.glob("lgtv-peek-*")))
+
+    def assert_tidy(self):
+        with self.assertRaises(ProcessLookupError):   # mpv
+            os.kill(int(self.frames.read_text().split()[0]), 0)
+        self.assertEqual(list(self.tmp.glob("lgtv-peek-*")), [], "the TV's screenshots are still there")
+
+    def peek(self):
+        p = self.home.popen("peek", "0.3", env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            start_new_session=True)
+        harness.reap_on_exit(p)
+        self.addCleanup(harness.stop_group, p)
+        return p
+
+    def test_ctrl_c_stops_a_script_too(self):
+        harness.ctrl_c_ends_a_loop(self, self.home.argv("peek", "0.3"), self.a_frame, self.env, self.home.root)
+        self.assert_tidy()
+
+    def test_sigterm_and_sighup(self):
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(sig=sig):
+                self.frames.unlink(missing_ok=True)
+                p = self.peek()
+                self.a_frame()
+                p.send_signal(sig)
+                out, _ = p.communicate(timeout=30)
+                self.assertEqual((p.returncode, out), (-sig, b""))
+                self.assert_tidy()
+
+    def test_before_its_window_opens(self):
+        # adb is still being asked whether the TV is there
+        self.home.adb(hang="1")
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(sig=sig):
+                asked = len(self.home.adb_calls())
+                p = self.peek()
+                wait_for(lambda asked=asked: len(self.home.adb_calls()) > asked, 20, "adb")
+                p.send_signal(sig)
+                self.assertEqual((p.communicate(timeout=20), p.returncode), ((b"", b""), -sig))
+        self.assertFalse(self.frames.exists())
 
 
 class Playing(AdbMixin, BeamTestCase):
@@ -1748,19 +1870,19 @@ class BothWays(AdbMixin, BeamTestCase):
                 self.assertEqual((self.sim.state()["volume"], self.sim.state()["muted"]), (26, True))
                 self.ok("tv", "unmute", impl=impl)
                 self.ok("tv", "status", out=STATUS.replace(b"25", b"26"), impl=impl)
-        # and beam status and pipe, the bash beam's for its speaker, have the TV's part from beam-core
+        # and beam status and pipe, Go's with a speaker too
         self.home.core_log.unlink(missing_ok=True)
         p = self.beam("status")
         self.assertEqual((p.returncode, p.stdout, p.stderr),
                          (0, STATUS.replace(b"25", b"26") + b"heos:    volume ?\n", b""))
-        self.assertEqual(harness.asked(self.home.core_log), ["beam status", "tv status"])
+        self.assertEqual(harness.asked(self.home.core_log), ["beam status"])
         self.home.core_log.unlink()
         self.sim.set(clear=True)
         p = self.beam("pipe", input=b"key up\n")
         self.assertEqual((p.returncode, p.stderr), (0, b""))
         self.assertIn(b'"ready"', p.stdout)
         self.assertEqual(self.sim.keys(), ["DPAD_UP"])
-        self.assertEqual(harness.asked(self.home.core_log), ["beam pipe", "tv pipe"])
+        self.assertEqual(harness.asked(self.home.core_log), ["beam pipe"])
 
     def test_every_name_of_the_kind(self):
         for kind in ("androidtv", "android", "googletv", "AndroidTV"):
@@ -1820,7 +1942,7 @@ class HandedBack(BeamTestCase):
 
 
 class Setup(BeamTestCase):
-    """beam setup with the simulator as what it finds (a python3 that answers discover.py)."""
+    """beam setup with the simulator as what it finds (a beam-core that answers the search)."""
 
     def setUp(self):
         super().setUp()
@@ -1830,11 +1952,11 @@ class Setup(BeamTestCase):
         self.addCleanup(self.other.stop)
         found = [{"ip": self.other.host, "kind": "androidtv", "name": NAME, "manufacturer": "Sony", "model": NAME,
                   "cast": "", "can_control": True}]
-        fake = self.home.root / "python-that-finds-it"
-        fake.write_text("#!/bin/sh\ncase \"$*\" in *discover.py*) cat <<'EOF'\n" + json.dumps(found) + "\nEOF\n;;\n"
-                        f'*) exec "{sys.executable}" "$@" ;;\nesac\n')
+        fake = self.home.root / "core-that-finds-it"
+        fake.write_text("#!/bin/sh\ncase \"$1\" in discover) cat <<'EOF'\n" + json.dumps(found) + "\nEOF\n;;\n"
+                        f'*) exec "{self.home.core_path}" "$@" ;;\nesac\n')
         fake.chmod(0o755)
-        self.env = {"BEAM_PYTHON": str(fake)}
+        self.env = {"BEAM_CORE_BIN": str(fake)}
 
     def saved(self):
         return sorted(self.home.config.read_text().splitlines())
@@ -1890,7 +2012,7 @@ class Setup(BeamTestCase):
         self.home.config.write_text("")
         self.home.core_path.unlink()
         self.addCleanup(harness.core_shim, self.home.core_path, self.home.core_log)
-        p = self.beam("setup", env=self.env)
+        p = self.beam("setup")
         self.assertEqual(p.returncode, 1)
         self.assertIn(b"beam-core, which isn't installed", p.stderr)
         self.assertNotIn("androidtv", self.home.config.read_text())

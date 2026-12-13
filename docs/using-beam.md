@@ -10,7 +10,7 @@ Turn the TV on, then:
 beam setup
 ```
 
-It searches your network (about 3 seconds), lists the TVs and speakers (Sonos, Denon/Marantz HEOS, Yamaha MusicCast) it finds, and sets up the one you pick:
+It searches your network (about 4 seconds), lists the TVs and speakers (Sonos, Denon/Marantz HEOS, Yamaha MusicCast) it finds, and sets up the one you pick:
 
 ```text
 searching the network for TVs and speakers...

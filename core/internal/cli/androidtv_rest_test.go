@@ -15,6 +15,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -33,6 +34,7 @@ type adbDriver struct {
 	play   *device.Playing
 	landed time.Duration
 	tty    *os.File
+	check  func(context.Context) // run by CheckPeek
 }
 
 func (d *adbDriver) note1(format string, a ...any) error {
@@ -59,7 +61,12 @@ func (d *adbDriver) Shot(context.Context) (*image.Shot, error) {
 	}
 	return &image.Shot{Data: d.shot}, nil
 }
-func (d *adbDriver) CheckPeek(context.Context) error                  { return d.note1("check") }
+func (d *adbDriver) CheckPeek(ctx context.Context) error {
+	if d.check != nil {
+		d.check(ctx)
+	}
+	return d.note1("check")
+}
 func (d *adbDriver) Playing(context.Context) (*device.Playing, error) { return d.play, d.err }
 func (d *adbDriver) Seek(_ context.Context, to time.Duration, relative bool) (time.Duration, error) {
 	return d.landed, d.note1("seek %v %v", to, relative)
@@ -178,6 +185,22 @@ func TestPeekOnADriver(t *testing.T) {
 	d = &adbDriver{err: device.Errorf(device.ErrCantDo, "no adb")}
 	if code, said := run(d); code != 1 || said != "androidtv: no adb\n" || !reflect.DeepEqual(*d.did, []string{"check"}) {
 		t.Errorf("no adb: %d %q %v", code, said, *d.did)
+	}
+	// A signal while adb is asked (which then fails, killed) ends beam: nothing is said
+	takeSignals(t)
+	c := &command{beam: &beam{stdout: io.Discard}, kind: "androidtv", drv: &adbDriver{did: new([]string),
+		err: device.Errorf(device.ErrCantDo, "adb was killed"), check: func(ctx context.Context) {
+			syscall.Kill(os.Getpid(), syscall.SIGHUP)
+			select {
+			case <-ctx.Done():
+			case <-time.After(10 * time.Second):
+				t.Error("the signal didn't reach it")
+			}
+		}}}
+	var said bytes.Buffer
+	c.stderr = &said
+	if code := c.peek(context.Background(), nil); code != 129 || c.endBy != syscall.SIGHUP || said.Len() != 0 {
+		t.Errorf("stopped: exit %d, to end by %v; said %q", code, c.endBy, said.String())
 	}
 	if v := peekViewer("s", "Android TV"); v[1] != "--title=Android TV" {
 		t.Errorf("%v", v)

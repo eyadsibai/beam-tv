@@ -156,9 +156,16 @@ func TV(args []string) int {
 	os.Unsetenv("BEAM_ERRFILE") // only this process reports to the bash beam's line
 	code := b.tvHalf(context.Background(), args)
 	if code != 0 && errfile != "" {
-		if last := errs.Last(); last != "" {
+		last := b.logErr
+		if last == "" {
+			last = errs.Last()
+		}
+		if last != "" {
 			_ = config.WritePrivate(errfile, []byte(beamlog.Redact(last)+"\n"))
 		}
+	}
+	if b.endBy != 0 {
+		endBySignal(b.endBy)
 	}
 	return code
 }

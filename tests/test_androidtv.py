@@ -118,7 +118,7 @@ class BeamStatusJson(unittest.TestCase):
             env.pop("BEAM_TV", None)
 
             def status_json():
-                r = subprocess.run([str(BIN_DIR / "beam"), "status", "--json"], capture_output=True, text=True,
+                r = subprocess.run(["bash", str(BIN_DIR / "beam"), "status", "--json"], capture_output=True, text=True,
                                    env=env, timeout=60, check=False)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 return json.loads(r.stdout)["tv"]

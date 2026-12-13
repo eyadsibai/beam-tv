@@ -51,7 +51,7 @@ beam screen extend               # make it a wireless 4K monitor
 
 Beam runs on any Linux and on macOS. It covers **LG webOS**, **Samsung Tizen** and **Android TV / Google TV** sets (Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield, ...), casts to a **Chromecast**, a Nest display or any other **DLNA** TV, and sets the volume on a **Sonos**, **Denon / Marantz (HEOS)** or **Yamaha MusicCast** speaker. On Linux it can also control the TV your computer is plugged into, over **HDMI-CEC**, with no network. [What works on each TV](#will-it-work-with-my-tv).
 
-Install with `brew install eyadsibai/tap/beam-tv` on a Mac, `yay -S beam-tv-bin` on Arch or `nix profile install github:eyadsibai/beam-tv` with Nix ([other ways](#install)), then `beam setup` finds your TVs in about 3 seconds.
+Install with `brew install eyadsibai/tap/beam-tv` on a Mac, `yay -S beam-tv-bin` on Arch or `nix profile install github:eyadsibai/beam-tv` with Nix ([other ways](#install)), then `beam setup` finds your TVs in about 4 seconds.
 
 On [Omarchy](https://omarchy.org) Beam adds a bar widget, and on a Mac a menu-bar app, each with a full remote (a touchpad, typing, YouTube search) and a caster window:
 
@@ -239,7 +239,7 @@ The `lgtv` command is gone: every LG command is now `beam tv <command>`, with th
 
 ## First run
 
-Turn the TV on and run `beam setup`. It finds your TVs and speakers in about 3 seconds, pairs the one you pick (accept the prompt on the TV, or type the code an Android TV shows) and names it. Then:
+Turn the TV on and run `beam setup`. It finds your TVs and speakers in about 4 seconds, pairs the one you pick (accept the prompt on the TV, or type the code an Android TV shows) and names it. Then:
 
 ```sh
 beam status

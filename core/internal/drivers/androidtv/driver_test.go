@@ -580,11 +580,22 @@ func TestALostConnection(t *testing.T) {
 
 // Closing waits longer after keys, then says what the TV reported, its fields alone.
 func TestClose(t *testing.T) {
+	// The length itself, as quick shortens it below: a TV drops input it hasn't handled by then
+	if closeAfter != 600*time.Millisecond {
+		t.Errorf("after input, closing waits %v, where androidtv waited 600ms", closeAfter)
+	}
 	sim, d := aTV(t, nil)
 	closeAfter = 250 * time.Millisecond
 	took := func(s *session) time.Duration { start := time.Now(); s.Close(); return time.Since(start) }
 	if got := took(open(t, d)); got >= closeAfter {
 		t.Errorf("with nothing pressed, closing took %v", got)
+	}
+	typed := open(t, d)
+	if err := typed.text("hi"); err != nil {
+		t.Fatal(err)
+	}
+	if got := took(typed); got < closeAfter {
+		t.Errorf("after text, closing took %v", got)
 	}
 	set(t, sim, map[string]any{"refuse_keys": true})
 	var said bytes.Buffer
