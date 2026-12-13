@@ -21,7 +21,7 @@ class BeamTv < Formula
   def install
     tools = %w[beam androidtv cast dlna]
     # The same layout install.sh links: the tools find ../share/beam beside them (with
-    # chromecast.py, a uv script: uv fetches pychromecast for Google Cast when first used)
+    # chromecast.py, a uv script for Google Cast without beam-core)
     libexec.install ".local"
     bin_dir = libexec/".local/bin"
     # beam needs bash 4+ and cast Python 3.11+; macOS's own are older

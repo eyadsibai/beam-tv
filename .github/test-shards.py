@@ -38,7 +38,7 @@ UNIT_LINUX = {
     "contract.test_cast_search": 24, "contract.test_beam_discover": 66, "contract.test_beam_logs": 3, "contract.test_beam_settings": 19,
     "contract.test_beam_lg": 88, "contract.test_beam_lg_apps": 89, "contract.test_beam_lg_pipe": 22,
     "contract.test_beam_lg_screen": 73, "contract.test_beam_lg_youtube": 83,
-    "contract.test_beam_speakers": 93, "contract.test_cast_pipe": 31, "contract.test_config": 12,
+    "contract.test_beam_speakers": 93, "contract.test_cast_pipe": 100, "contract.test_config": 12,
     "contract.test_dlna": 43, "contract.test_lg": 108, "contract.test_lg_local": 11, "contract.test_lg_screen": 23,
     "test_androidtv_adb": 17, "test_apps": 2, "test_beam": 45, "test_broadcast": 68, "test_cast_service": 10,
     "test_chromecast": 11, "test_completions": 43, "test_emulator_script": 28,
