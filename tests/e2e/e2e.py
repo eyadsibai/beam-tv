@@ -22,7 +22,7 @@ Two targets:
     and a real Sonos       with BEAM_E2E_SPEAKER=<a Sonos's name in your config> as well: that
                            one speaker's address is copied too (the TV must be linked to it,
                            or to none), and the speaker journeys link the TV to it. Its
-                           volume and mute are saved first (by Beam's sonos.py), and put back
+                           volume and mute are saved first (by beam-core speaker), and put back
                            after each test and at the end, on a failure, at exit and on
                            SIGINT/TERM/HUP. The TV must be on already, and isn't turned
                            off or woken (HDMI-CEC would reach a soundbar). Only volume +-2 (or set to its value +-2) and
@@ -324,7 +324,7 @@ class Install:
                 (self.tools / tool).symlink_to(found)
         lg.stub(self.tools / "avahi-resolve", "import sys; sys.exit(1)\n")   # mDNS finds no TV
         # soco-cli (play, pause, the queue, groups...) only for a simulated speaker: on a real
-        # one it's fenced like the tools below, so beam sonos can only reach Beam's own sonos.py
+        # one it's fenced like the tools below, so beam sonos can only reach Beam's own commands
         if not REAL and soco_cli():
             argv = " ".join(f'"{a}"' for a in soco_cli())
             (self.tools / "sonos").write_text(f'#!/bin/sh\nexec {argv} "$@"\n')
@@ -365,7 +365,7 @@ class Install:
 
     # Each beam run is a process group of its own (a session: no terminal, stdin /dev/null
     # unless given), so kill_running() can end it with everything it started: on a signal,
-    # nothing a journey ran (a sonos.py SetVolume) may land after the restore.
+    # nothing a journey ran (a speaker's SetVolume) may land after the restore.
     def run(self, *args, impl="go", env=None, input=None, timeout=90, text=True):
         """beam <args>, as the user runs it. impl "bash" sets BEAM_NO_CORE=1."""
         with self.popen(*args, impl=impl, env=env, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
@@ -702,18 +702,18 @@ class RealTarget:
         return {"power": power, "on": self.is_on(tv), "volume": tv.get("volume"), "muted": tv.get("muted"),
                 "app": tv.get("app") or ""}
 
-    # -- the speaker (BEAM_E2E_SPEAKER), read and set by Beam's own sonos.py at its address,
+    # -- the speaker (BEAM_E2E_SPEAKER), read and set by beam-core speaker at its address,
     # whatever the scratch config says at the time --
 
     SONOS_COMMANDS = ("volume", "mute")   # all a real speaker is asked or told here: never play, group, queue
 
     def sonos(self, *args):
         if not args or args[0] not in self.SONOS_COMMANDS:
-            raise AssertionError(f"sonos.py {' '.join(map(str, args))}: not on a real speaker")
-        p = subprocess.run([sys.executable, "-B", str(SHARE / "sonos.py"), self.speaker["host"], *map(str, args)],
+            raise AssertionError(f"speaker sonos {' '.join(map(str, args))}: not on a real speaker")
+        p = subprocess.run([beam_core(), "speaker", "sonos", self.speaker["host"], *map(str, args)],
                            capture_output=True, text=True, env=self.inst.env, timeout=30, check=False)
         if p.returncode:
-            raise AssertionError(f"sonos.py {self.speaker['host']} {' '.join(map(str, args))}: {p.returncode} {p.stderr}")
+            raise AssertionError(f"speaker sonos {self.speaker['host']} {' '.join(map(str, args))}: {p.returncode} {p.stderr}")
         return p.stdout.strip()
 
     def speaker_state(self, name=None):

@@ -131,7 +131,6 @@ class Cast(Names, cast_harness.CastTestCase):
 
 
 class Sonos(Names, speaker_harness.SpeakerTestCase):
-    needs = ("sonos",)
     line = "BEAM_SPEAKER_room=\"sonos {host}\"\n"
 
     @classmethod
@@ -152,15 +151,11 @@ class Sonos(Names, speaker_harness.SpeakerTestCase):
             self.sonos.actions(), self.heos.calls(), self.mc.paths()
 
 
-@speaker_harness.go_needs("heos")
 class Heos(Sonos):
-    needs = ("sonos",)
     line = "BEAM_SPEAKER_room=\"heos {host} port={heos}\"\n"
 
 
-@speaker_harness.go_needs("musiccast")
 class MusicCast(Sonos):
-    needs = ("sonos",)
     line = "BEAM_SPEAKER_room=\"musiccast {host} port={mc}\"\n"
 
 

@@ -847,9 +847,11 @@ class SpeakerLinked(BeamTestCase):
         with self.home.config.open("a") as f:
             f.write('BEAM_SPEAKER_den="heos 127.0.0.9"\n')   # nothing answers there: status says volume ?
 
-    def half(self, args, run):
-        """What beam-core was run with: the Go beam, which did it all, or the bash beam's TV's half."""
-        self.assertEqual(self.home.core_runs(), [f"beam {' '.join(args)}" if GO else f"tv {run}"])
+    def half(self, args, run, speaker=()):
+        """What beam-core was run with: the Go beam, which did it all, or the bash beam's two halves,
+        the TV's and the speaker's (which it asks at the same time)."""
+        self.assertEqual(sorted(self.home.core_runs()),
+                         [f"beam {' '.join(args)}"] if GO else sorted([f"tv {run}", *speaker]))
 
     def test_the_pipe(self):
         for args in (("pipe",), ("tv", "pipe")):
@@ -871,7 +873,7 @@ class SpeakerLinked(BeamTestCase):
                 self.home.reset()
                 self.link()
                 self.ok(*args, out=out)
-                self.half(args, run)
+                self.half(args, run, speaker=["speaker heos 127.0.0.9 status"] if args == ("status",) else [])
                 self.assertEqual(self.home.sent(), sent)
 
     def test_keys(self):
@@ -956,18 +958,21 @@ class BashsOwn(BeamTestCase):
                                                  rb"beside [^\n]+\n\Z"))
 
     def test_another_beam_core_is_said_once(self):
-        # Said before the TV's half runs, whose stderr beam status --json lets go
+        # One that has the command: the first with HDMI-CEC (an older one is refused: test_beam.py's
+        # CoreApiTests), and a newer one. Said before the TV's half runs, whose stderr beam
+        # status --json lets go
         core = self.home.beam_path.with_name("beam-core")
         real = core.with_name("real")
         core.rename(real)
         self.addCleanup(real.replace, core)
-        core.write_text(f'#!/bin/sh\n[ "$1" != --api ] || {{ echo 1; exit; }}\nexec "{real}" "$@"\n')
-        core.chmod(0o755)
-        for args in (("status", "--json"), ("tv", "key", "up")):
-            with self.subTest(args=args):
-                p = self.beam(*args)
-                self.assertEqual(p.returncode, 0, p.stderr)
-                self.assertRegex(p.stderr, rb"\Abeam: warning: [^\n]+\n\Z")
+        for api in (3, 99):
+            core.write_text(f'#!/bin/sh\n[ "$1" != --api ] || {{ echo {api}; exit; }}\nexec "{real}" "$@"\n')
+            core.chmod(0o755)
+            for args in (("status", "--json"), ("tv", "key", "up")):
+                with self.subTest(api=api, args=args):
+                    p = self.beam(*args)
+                    self.assertEqual(p.returncode, 0, p.stderr)
+                    self.assertRegex(p.stderr, rb"\Abeam: warning: [^\n]+\n\Z")
 
     def test_an_error_is_the_log_lines(self):
         self.fails("on", err=NO_ADAPTER, env={"CEC_STUB_ADAPTERS": ""})

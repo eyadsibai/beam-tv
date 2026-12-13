@@ -73,6 +73,16 @@ def core():
     return _core
 
 
+def core_for_the_speaker(test, home):
+    """beam-core beside home's beam, for this test alone, when the tests run the bash beam
+    (BEAM_IMPL=python) in a home that goes without it: what a linked speaker does is beam-core's,
+    whichever program does the TV's half."""
+    path = home.beam_path.with_name("beam-core")
+    if not path.exists():
+        path.symlink_to(core())
+        test.addCleanup(path.unlink)
+
+
 def core_shim(path, log, core_path=None):
     """beam-core at path, as a shim that notes each run in log (one line of arguments a run),
     then runs the real one (core_path: another, a mutant, say). The hand-back tests check

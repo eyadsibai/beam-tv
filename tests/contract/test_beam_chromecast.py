@@ -25,6 +25,7 @@ import unittest
 
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import harness  # noqa: E402
 import speaker_harness  # noqa: E402
 from cast_harness import GO, NAME, NOWHERE, CastTestCase  # noqa: E402
 
@@ -390,6 +391,7 @@ class NoAddress(CastTestCase):
 class LinkedSpeaker(CastTestCase):
     def setUp(self):
         super().setUp()
+        harness.core_for_the_speaker(self, self.home)
         self.home.tvs(("kitchen", f"chromecast {self.sim.host} speaker=den"))
         with self.home.config.open("a") as f:
             f.write(f'BEAM_SPEAKER_den="heos {NOWHERE}"\n')
@@ -405,8 +407,8 @@ class LinkedSpeaker(CastTestCase):
 
     def test_beam_vol_is_the_speakers(self):
         # beam vol goes to the linked speaker (nothing answers at its address), never the device
-        p = self.beam("vol", "20")
-        self.assertNotEqual(p.returncode, 0, p.stderr)
+        self.fails("vol", "20", err=re.compile(
+            rb"\Aspeaker: can't reach " + re.escape(NOWHERE.encode()) + rb" \(HEOS, port 1255\): [^\n]+\n\Z"))
         self.assertEqual(self.sim.sent(), [])
         self.assertEqual(self.sim.state()["volume"], 30)
         if GO:
@@ -420,6 +422,7 @@ class LinkedSonos(CastTestCase):
 
     def setUp(self):
         super().setUp()
+        harness.core_for_the_speaker(self, self.home)
         self.sonos = speaker_harness.shared("sonos")
         self.sonos.reset()
         self.home.tvs(("kitchen", f"chromecast {self.sim.host} speaker=arc"))

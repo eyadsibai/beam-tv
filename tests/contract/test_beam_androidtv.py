@@ -133,6 +133,7 @@ class Status(AdbMixin, BeamTestCase):
 
     def test_status_with_a_speaker(self):
         # its line comes after the TV's (nothing answers at its address); beam tv status is the TV's alone
+        harness.core_for_the_speaker(self, self.home)
         self.home.tvs(("living", self.home.line() + " speaker=den"))
         with self.home.config.open("a") as f:
             f.write('BEAM_SPEAKER_den="heos 127.0.0.1 port=1"\n')

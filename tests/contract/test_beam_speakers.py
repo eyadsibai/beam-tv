@@ -9,7 +9,8 @@ the TV was left alone is checked too). Messages that carry the operating system'
 library's words (a refused connection, a timeout) are pinned by their shape. The same tests
 run both ways (speaker_harness.py says how):
 
-  BEAM_IMPL=python (the default)  the bash beam alone, which runs sonos.py and speaker.py
+  BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which keeps the command
+                                  and runs beam-core speaker for the speaker's half
   BEAM_IMPL=go                    the bash beam with beam-core beside it, which does it all;
                                   BashsOwn has what the bash beam does itself (status on a TV
                                   it keeps), through beam-core speaker
@@ -40,7 +41,7 @@ import harness  # noqa: E402
 import lg_harness as lg  # noqa: E402
 import speaker_harness as sh  # noqa: E402
 from lg_harness import LIVETV  # noqa: E402
-from speaker_harness import GO, LOOPBACK, SpeakerTestCase, go_needs  # noqa: E402
+from speaker_harness import GO, LOOPBACK, SpeakerTestCase  # noqa: E402
 
 sys.path.insert(0, str(harness.SHARE))
 import tvapps  # noqa: E402
@@ -94,7 +95,6 @@ class Case(SpeakerTestCase):
 
 class SonosVolume(Case):
     """A Sonos linked the old way (sonos=arc, BEAM_SONOS_arc=): beam vol, mute and unmute."""
-    needs = ("sonos",)
 
     def test_beam_tv_vol_is_the_tvs(self):
         # beam vol is the Sonos's, beam tv vol the LG TV's own, whatever speaker is linked
@@ -227,7 +227,6 @@ class SonosVolume(Case):
 
 
 class SonosStatus(Case):
-    needs = ("sonos", "status")
 
     def test_status(self):
         self.ok("status", out=TV_STATUS + b"sonos:   volume 25, PLAYING\n")
@@ -279,7 +278,6 @@ class SonosStatus(Case):
 class SonosOnAnInterface(Case):
     """A Sonos at an IPv6 address with its interface (a link-local one needs it): here ::1%1,
     with the simulator behind it."""
-    needs = ("sonos",)
 
     def setUp(self):
         super().setUp()
@@ -316,13 +314,12 @@ class SonosOnAnInterface(Case):
         self.ok("vol", out=b"30\n")
         self.ok("sonos", "volume", out=b"30\n")
         self.assertEqual(self.sonos.state()["volume"], 30)
-        # the interface is this computer's, and Go keeps it to itself (RFC 6874); sonos.py sends it
-        self.assertEqual(self.hosts, {f"{'[::1]' if GO else '[::1%1]'}:{self.sonos.port}".encode()})
+        # the interface is this computer's, so it isn't sent (RFC 6874)
+        self.assertEqual(self.hosts, {f"[::1]:{self.sonos.port}".encode()})
 
 
 class SonosLinkedTheNewWay(Case):
     """speaker=arc on the TV's line, and BEAM_SPEAKER_arc="sonos <address>"."""
-    needs = ("sonos",)
     link, spelling = "arc", "speaker"
 
     def speaker_lines(self):
@@ -334,7 +331,6 @@ class SonosLinkedTheNewWay(Case):
         self.ok("mute")
         self.assertEqual((self.sonos.state()["volume"], self.sonos.state()["muted"]), (40, True))
 
-    @go_needs("status")
     def test_status(self):
         self.sonos.set(volume=40, muted=True)
         self.ok("status", out=TV_STATUS + b"sonos:   volume 40, muted, PLAYING\n")
@@ -343,7 +339,6 @@ class SonosLinkedTheNewWay(Case):
 
 class SonosCommand(Case):
     """beam sonos: Beam's own volume, relative_volume, mute and playback, and soco-cli for the rest."""
-    needs = ("sonos",)
 
     def test_volume(self):
         self.ok("sonos", "volume", out=b"25\n")
@@ -383,10 +378,10 @@ class SonosCommand(Case):
         for args, err in ((["volume", "abc"], b"sonos: usage: volume [0-100]\n"),
                           (["volume", "-5"], b"sonos: usage: volume [0-100]\n"),
                           (["relative_volume", "x"], b"sonos: usage: relative_volume <+/-N>\n"),
-                          (["relative_volume"], b"sonos: usage: sonos.py HOST relative_volume ... (see sonos.py --help)\n"),
-                          (["mute", "maybe"], b"sonos: usage: sonos.py HOST mute ... (see sonos.py --help)\n"),
-                          (["playback", "now"], b"sonos: usage: sonos.py HOST playback ... (see sonos.py --help)\n"),
-                          (["volume", "1", "2"], b"sonos: usage: sonos.py HOST volume ... (see sonos.py --help)\n")):
+                          (["relative_volume"], b"sonos: usage: beam sonos relative_volume N\n"),
+                          (["mute", "maybe"], b"sonos: usage: beam sonos mute [on|off]\n"),
+                          (["playback", "now"], b"sonos: usage: beam sonos playback\n"),
+                          (["volume", "1", "2"], b"sonos: usage: beam sonos volume [N]\n")):
             with self.subTest(args=args):
                 self.fails("sonos", *args, err=err)
         self.assertEqual(self.sonos.actions(), [])
@@ -395,7 +390,6 @@ class SonosCommand(Case):
         self.sonos.set(errors={"GetTransportInfo": 501})
         self.fails("sonos", "playback", err=b"sonos: the speaker refused GetTransportInfo (UPnP error 501)\n")
 
-    @go_needs("passthrough")
     def test_without_soco_cli(self):
         for cmd in ("play", "list_queue"):
             with self.subTest(cmd=cmd):
@@ -435,7 +429,6 @@ class SonosCommand(Case):
 
 class SonosPassthrough(Case):
     """beam sonos <anything else> runs soco-cli's `sonos HOST ...`: here a stub."""
-    needs = ("sonos", "passthrough")
 
     def soco(self, script):
         path = sh.stub(self.home.bin / "sonos", script)
@@ -505,7 +498,6 @@ class SonosPassthrough(Case):
 class SonosPassthroughSignals(Case):
     """beam sonos <a soco-cli command>, stopped: soco-cli exits 0 at a Ctrl-C (its own handler),
     and beam ends by the signal all the same, so whatever runs beam stops too."""
-    needs = ("sonos", "passthrough")
 
     def setUp(self):
         super().setUp()
@@ -617,7 +609,6 @@ class SonosPassthroughSignals(Case):
 
 class SonosPicked(Case):
     """-s, --speaker, --sonos, BEAM_SPEAKER and BEAM_SONOS pick the speaker, whatever the TV's link."""
-    needs = ("sonos",)
     link = ""
 
     def test_without_a_link_vol_is_the_tvs(self):
@@ -653,7 +644,6 @@ class SonosPicked(Case):
         self.ok("-s", "arc", "vol", out=b"25\n")
         self.assertEqual(self.heos.calls(), [])
 
-    @go_needs("heos")
     def test_without_s_the_link(self):
         self.config(link="den", spelling="speaker")
         self.ok("vol", out=b"30\n")   # den's
@@ -662,7 +652,6 @@ class SonosPicked(Case):
         self.config(link="", speakers="")
         self.ok("-s", "127.0.0.1", "vol", out=b"25\n")
 
-    @go_needs("status")
     def test_its_status_line_too(self):
         self.config(link="", speakers="")
         self.ok("-s", "127.0.0.1", "status", out=TV_STATUS + b"sonos:   volume 25, PLAYING\n")
@@ -673,7 +662,6 @@ class SonosPicked(Case):
                    err=b"beam: no speaker called 'nosuch' (known: arc, den, study, upstairs)\n")
         self.tv_untouched()
 
-    @go_needs("status")
     def test_a_status_line_for_the_picked_speaker(self):
         self.ok("-s", "arc", "status", out=TV_STATUS + b"sonos:   volume 25, PLAYING\n")
         self.ok("status", out=TV_STATUS)
@@ -681,7 +669,6 @@ class SonosPicked(Case):
 
 class SecondSonos(Case):
     """Two Sonos speakers: arc on 127.0.0.1 and kitchen on an address of its own, the same port."""
-    needs = ("sonos",)
     link = "arc"
 
     @classmethod
@@ -713,12 +700,10 @@ class SecondSonos(Case):
         self.ok("-s", "kitchen", "sonos", "playback", out=b"PLAYING\n")
         self.ok("vol", out=b"25\n")   # the link's
 
-    @go_needs("status")
     def test_status_says_which(self):
         self.kitchen.set(volume=50, muted=True)
         self.ok("-s", "kitchen", "status", out=TV_STATUS + b"sonos:   volume 50, muted, PLAYING\n")
 
-    @go_needs("status")
     def test_json_says_which(self):
         want = self.status_json(self.speaker("kitchen", "sonos", 40, playback="PLAYING"))
         want["speaker"]["host"] = want["sonos"]["host"] = self.kitchen.host
@@ -733,7 +718,6 @@ class OtherTVs(Case):
     """The speaker needs no TV of Go's kind, nor any TV: vol, mute and unmute through a
     speaker linked to a Samsung TV (a stand-in samsungtv, which mustn't run), or picked with
     -s when no TV is set up; beam sonos with no TV."""
-    needs = ("sonos",)
 
     def setUp(self):
         super().setUp()
@@ -744,7 +728,6 @@ class OtherTVs(Case):
                        "sys.exit(1)\n")
         self.addCleanup(path.unlink)
 
-    @go_needs("heos")
     def test_a_samsung_tv(self):
         self.home.write('BEAM_TV=living\nBEAM_TV_living="samsung 127.0.0.9 speaker=den"\n' + self.speaker_lines())
         self.ok("vol", out=b"30\n")
@@ -770,7 +753,19 @@ class OtherTVs(Case):
         self.assertEqual(self.home.runs(self.samsung_log), [])
         self.tv_untouched()
 
-    @go_needs("heos", "musiccast")
+    def test_each_tv_has_its_own_speaker(self):
+        # a TV over HDMI-CEC too: its volume is the speaker's, not the TV's own over CEC
+        self.home.write('BEAM_TV=living\nBEAM_TV_living="samsung 127.0.0.9 sonos=arc"\n'
+                        'BEAM_TV_den="samsung 127.0.0.9 speaker=study"\nBEAM_TV_desk="cec auto speaker=den"\n'
+                        + self.speaker_lines())
+        self.ok("vol", out=b"25\n")
+        self.ok("-t", "den", "vol", out=b"50\n")
+        self.ok("-t", "desk", "vol", "12")
+        self.ok("-t", "desk", "vol", out=b"12\n")
+        self.ok("-t", "desk", "-s", "arc", "vol", out=b"25\n")   # -s, whatever the TV's link
+        self.assertEqual(self.heos.state()["volume"]["-1234"], 12)
+        self.tv_untouched()
+
     def test_no_tv_set_up(self):
         self.home.write(self.speaker_lines())
         self.ok("-s", "den", "vol", out=b"30\n")
@@ -804,7 +799,6 @@ class OtherTVs(Case):
 # ---------- HEOS ----------
 
 class HeosVolume(Case):
-    needs = ("heos",)
     link, spelling = "den", "speaker"
 
     def test_vol(self):
@@ -931,16 +925,12 @@ class HeosVolume(Case):
         self.fails("mute", err=b"speaker: 127.0.0.1 closed the connection (HEOS)\n")
 
     def test_volume_0(self):
-        # speaker.py printed an empty line for it
         self.heos.set(volume={"-1234": 0})
-        self.ok("vol", out=b"0\n" if GO else b"\n")
+        self.ok("vol", out=b"0\n")
 
     def test_a_reply_only_python_reads_as_json(self):
-        self.heos.set(mode="nan")
-        if GO:
-            self.fails("vol", err=b"speaker: 127.0.0.1 answered something that isn't HEOS\n")
-        else:
-            self.ok("vol", out=b"30\n")
+        self.heos.set(mode="nan")   # NaN, which isn't JSON
+        self.fails("vol", err=b"speaker: 127.0.0.1 answered something that isn't HEOS\n")
 
     def test_a_speaker_line_that_cant_be_used(self):
         # A volume that isn't one is said first, then what's wrong with the line; a bad
@@ -965,7 +955,6 @@ class HeosVolume(Case):
 
 
 class HeosStatus(Case):
-    needs = ("heos", "status")
     link, spelling = "den", "speaker"
 
     def test_status(self):
@@ -1006,10 +995,8 @@ class HeosStatus(Case):
 
 
 class HeosPicked(Case):
-    needs = ("sonos",)
     link = ""
 
-    @go_needs("heos")
     def test_by_name_and_kind_and_address(self):
         # heos:<address> finds the speaker set up there (and so its port=)
         for args in (["-s", "den"], ["-s", "de"], ["--speaker", "den"], ["-s", "heos:127.0.0.1"]):
@@ -1018,7 +1005,6 @@ class HeosPicked(Case):
         self.ok("vol", "44", env={"BEAM_SPEAKER": "den"})
         self.assertEqual(self.heos.state()["volume"]["-1234"], 44)
 
-    @go_needs("heos", "status")
     def test_its_status(self):
         self.ok("-s", "den", "status", out=TV_STATUS + b"heos:    volume 30, PLAYING\n")
 
@@ -1031,7 +1017,6 @@ class HeosPicked(Case):
 
 class MusicCastVolume(Case):
     """study: the main zone, volume 80 of 0-161; upstairs: zone2, 30 of 0-60 in steps of 2."""
-    needs = ("musiccast",)
     link, spelling = "study", "speaker"
 
     def zone(self, name="main"):
@@ -1154,40 +1139,29 @@ class MusicCastVolume(Case):
         self.ok("vol", out=b"50\n")
 
     def test_volume_0(self):
-        # speaker.py printed an empty line for it
         self.mc.set(zones={"main": {"volume": 0}})
-        self.ok("vol", out=b"0\n" if GO else b"\n")
+        self.ok("vol", out=b"0\n")
 
     def test_replies_only_python_reads(self):
-        # A header line that isn't one, and NaN, which isn't JSON: http.client and json.loads
-        # read on past them
+        # A header line that isn't one, and NaN, which isn't JSON: Python's http.client and
+        # json.loads read on past them
         for mode in ("bad-header", "nan"):
             with self.subTest(mode=mode):
                 self.mc.set(mode=mode)
-                if GO:
-                    self.fails("vol", err=b"speaker: 127.0.0.1 answered something that isn't MusicCast\n")
-                else:
-                    self.ok("vol", out=b"50\n")
+                self.fails("vol", err=b"speaker: 127.0.0.1 answered something that isn't MusicCast\n")
 
     def test_more_headers_than_python_takes(self):
         self.mc.set(mode="many-headers")
-        if GO:
-            self.ok("vol", out=b"50\n")
-        else:
-            self.fails("vol", err=b"speaker: can't reach 127.0.0.1 (MusicCast): got more than 100 headers\n")
+        self.ok("vol", out=b"50\n")
 
     def test_a_chunk_cut_short(self):
         self.mc.set(mode="cut-chunk")
-        self.fails("mute", err=b"speaker: 127.0.0.1 answered something that isn't MusicCast\n" if GO else
-                   re.compile(rb"speaker: can't reach 127\.0\.0\.1 \(MusicCast\): IncompleteRead\(.*\)\n\Z"))
+        self.fails("mute", err=b"speaker: 127.0.0.1 answered something that isn't MusicCast\n")
 
     def test_numbers_past_any_volume(self):
-        # speaker.py's arithmetic is in floats, and setting a volume crashed on a number none can hold
+        # (more than a float holds)
         self.mc.set(zones={"main": {"max": 10 ** 400}}, no_range=True)
-        if GO:
-            self.fails("vol", "20", err=b"speaker: 127.0.0.1 didn't say its volume range (MusicCast)\n")
-        else:
-            self.fails("vol", "20", err=re.compile(rb"(?s)Traceback .*OverflowError: .+\n\Z"))
+        self.fails("vol", "20", err=b"speaker: 127.0.0.1 didn't say its volume range (MusicCast)\n")
 
     def test_an_oversized_reply(self):
         self.mc.set(mode="huge")
@@ -1223,7 +1197,6 @@ class MusicCastVolume(Case):
 
 
 class MusicCastStatus(Case):
-    needs = ("musiccast", "status")
     link, spelling = "study", "speaker"
 
     def test_status(self):
@@ -1248,7 +1221,6 @@ class MusicCastStatus(Case):
 
 
 class MusicCastPicked(Case):
-    needs = ("musiccast",)
     link = ""
 
     def test_by_name_and_kind_and_address(self):
@@ -1260,17 +1232,15 @@ class MusicCastPicked(Case):
         self.ok("-s", "up", "vol", "100")
         self.assertEqual(self.mc.state()["zones"]["zone2"]["volume"], 60)
 
-    @go_needs("status")
     def test_its_status(self):
         self.ok("-s", "upstairs", "status", out=TV_STATUS + b"musiccast: volume 50\n")
 
 
-# ---------- speaker.py and sonos.py themselves ----------
+# ---------- beam-core speaker itself ----------
 
 class Tools(unittest.TestCase):
-    """The tools' own command lines, which bash's sonos_cmd and speaker() run: sonos.py and
-    speaker.py, or beam-core speaker (BEAM_IMPL=go). What beam never asks, such as a HEOS step
-    past volume_up's 1-10."""
+    """beam-core speaker's own command line, which bash's speaker() runs (the same whichever
+    way the tests run): what beam never asks, such as a HEOS step past volume_up's 1-10."""
 
     @classmethod
     def setUpClass(cls):
@@ -1285,17 +1255,14 @@ class Tools(unittest.TestCase):
         for sim in (self.sonos, self.heos, self.mc):
             sim.reset()
 
-    def run_tool(self, tool, *args):
+    def run_tool(self, *args):
         env = {**self.home.env, "BEAM_SONOS_PORT": str(self.sonos.port), "NO_PROXY": LOOPBACK, "no_proxy": LOOPBACK}
-        argv = [sys.executable, "-B", str(harness.SHARE / f"{tool}.py")]
-        if GO:   # sonos.py HOST is beam-core speaker sonos HOST; speaker.py KIND HOST, the same without speaker.py
-            argv = [harness.core(), "speaker"] + (["sonos"] if tool == "sonos" else [])
-        p = subprocess.run([*argv, *map(str, args)],
+        p = subprocess.run([harness.core(), "speaker", *map(str, args)],
                            capture_output=True, env=env, timeout=60, cwd=self.home.root, check=False)
         return p.returncode, p.stdout, p.stderr
 
     def heos_cmd(self, *args):
-        return self.run_tool("speaker", "heos", LOOPBACK, f"port={self.heos.port}", *args)
+        return self.run_tool("heos", LOOPBACK, f"port={self.heos.port}", *args)
 
     def test_heos_steps_past_10_get_then_set(self):
         self.assertEqual(self.heos_cmd("up", "30"), (0, b"", b""))
@@ -1314,9 +1281,9 @@ class Tools(unittest.TestCase):
         self.assertEqual(self.heos_cmd("mute"), (0, b"off\n", b""))
 
     def test_musiccast_status(self):
-        self.assertEqual(self.run_tool("speaker", "musiccast", LOOPBACK, f"port={self.mc.port}", "status"),
+        self.assertEqual(self.run_tool("musiccast", LOOPBACK, f"port={self.mc.port}", "status"),
                          (0, b'{"volume": 50, "muted": false, "playback": ""}\n', b""))
-        self.assertEqual(self.run_tool("speaker", "musiccast", LOOPBACK, f"port={self.mc.port}", "playback"),
+        self.assertEqual(self.run_tool("musiccast", LOOPBACK, f"port={self.mc.port}", "playback"),
                          (0, b"", b""))
 
     def test_bad_input_exits_2_before_any_connection(self):
@@ -1327,7 +1294,7 @@ class Tools(unittest.TestCase):
                           (["pid=x", "volume"], b"speaker: not a HEOS player id: 'x'\n")):
             with self.subTest(args=args):
                 self.assertEqual(self.heos_cmd(*args), (2, b"", err))
-        self.assertEqual(self.run_tool("speaker", "zigbee", LOOPBACK, "volume"),
+        self.assertEqual(self.run_tool("zigbee", LOOPBACK, "volume"),
                          (2, b"", b"speaker: unknown speaker kind 'zigbee' (heos or musiccast)\n"))
         self.assertEqual(self.heos.calls(), [])
 
@@ -1345,26 +1312,39 @@ class Tools(unittest.TestCase):
 
 # ---------- what the bash beam still does with a speaker ----------
 
+ANYTHING = re.compile(rb"")
+
+
 class BashsOwn(Case):
     """beam status on a TV of a kind beam-core hands back (dlna): the bash beam asks the
-    speaker through beam-core speaker, not the Python tools, with the same output."""
+    speaker through beam-core speaker, with or without BEAM_NO_CORE=1."""
 
     hands_back = True
 
+    def box(self, speaker):
+        self.home.write(f'BEAM_TV=box\nBEAM_TV_box="dlna 127.0.0.9 speaker={speaker}"\n' + self.speaker_lines())
+
     def test_status(self):
-        for speaker in ("arc", "den", "study", "upstairs"):
-            self.home.write(f'BEAM_TV=box\nBEAM_TV_box="dlna 127.0.0.9 speaker={speaker}"\n' + self.speaker_lines())
-            for args in (["status"], ["status", "--json"]):
-                with self.subTest(speaker=speaker, args=args):
-                    go = self.same_both_ways(*args)
-                    self.assertIn(b"volume 25" if speaker == "arc" and args == ["status"] else b"volume", go.stdout)
+        for speaker, kind, line, says in (
+                ("arc", "sonos", b"sonos:   volume 25, PLAYING\n", (25, "PLAYING")),
+                ("den", "heos", b"heos:    volume 30, PLAYING\n", (30, "PLAYING")),
+                ("study", "musiccast", b"musiccast: volume 50\n", (50, "")),
+                ("upstairs", "musiccast", b"musiccast: volume 50\n", (50, ""))):
+            self.box(speaker)
+            with self.subTest(speaker=speaker):
+                self.ok("status", out=line)
+                self.assertEqual(json.loads(self.ok("status", "--json", out=ANYTHING).stdout)["speaker"],
+                                 self.speaker(speaker, kind, says[0], playback=says[1]))
 
     def test_a_speaker_that_doesnt_answer(self):
-        self.home.write('BEAM_TV=box\nBEAM_TV_box="dlna 127.0.0.9 speaker=den"\n' + self.speaker_lines())
+        self.box("den")
         self.heos.set(mode="hangup")
-        for args in (["status"], ["status", "--json"]):
-            with self.subTest(args=args):
-                self.same_both_ways(*args)
+        self.ok("status", out=b"heos:    volume ?\n")
+        self.assertEqual(json.loads(self.ok("status", "--json", out=ANYTHING).stdout)["speaker"],
+                         self.speaker("den", "heos"))
+        self.box("arc")
+        self.sonos.set(errors={"GetVolume": 501, "GetMute": 501, "GetTransportInfo": 501})
+        self.ok("status", out=b"sonos:   volume ?, ?\n")
 
 
 def tearDownModule():

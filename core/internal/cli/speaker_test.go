@@ -172,9 +172,9 @@ func TestBeamSonos(t *testing.T) {
 		{[]string{"-s", "arc", "sonos", "volume", "-5"}, 1, "", "", "sonos: usage: volume [0-100]\n"},
 		{[]string{"-s", "arc", "sonos", "relative_volume", "x"}, 1, "", "", "sonos: usage: relative_volume <+/-N>\n"},
 		{[]string{"-s", "arc", "sonos", "relative_volume"}, 1, "", "",
-			"sonos: usage: sonos.py HOST relative_volume ... (see sonos.py --help)\n"},
-		{[]string{"-s", "arc", "sonos", "mute", "maybe"}, 1, "", "", "sonos: usage: sonos.py HOST mute ... (see sonos.py --help)\n"},
-		{[]string{"-s", "arc", "sonos", "volume", "1", "2"}, 1, "", "", "sonos: usage: sonos.py HOST volume ... (see sonos.py --help)\n"},
+			"sonos: usage: beam sonos relative_volume N\n"},
+		{[]string{"-s", "arc", "sonos", "mute", "maybe"}, 1, "", "", "sonos: usage: beam sonos mute [on|off]\n"},
+		{[]string{"-s", "arc", "sonos", "volume", "1", "2"}, 1, "", "", "sonos: usage: beam sonos volume [N]\n"},
 		{[]string{"-s", "arc", "sonos"}, 1, "", "", "beam: usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback\n"},
 		{[]string{"-s", "arc", "sonos", ""}, 1, "", "", "beam: usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback\n"},
 		// which speaker
