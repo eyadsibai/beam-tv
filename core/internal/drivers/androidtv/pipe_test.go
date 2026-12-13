@@ -244,6 +244,9 @@ func TestPipeEnds(t *testing.T) {
 	eventually(t, "a few", func() bool { return len(pressed(sim)) > 2 })
 	sim.Close()
 	says(t, p.ends(), device.ErrUnreachable, "the connection to the TV closed")
+	if got := p.errs.String(); got != "" { // beam says how it ended
+		t.Errorf("said %q", got)
+	}
 	// closed while adb is still trying: nothing said about that
 	a := withAdb(t, nil)
 	a.set(map[string][]adbSays{"*": {{Wait: 5 * time.Second}}})
@@ -380,4 +383,102 @@ func TestPipeSaysOnlyChanges(t *testing.T) {
 		t.Errorf("said %s, woken %v", got, p.woke)
 	}
 	p.say("nobody to tell %d", 1)
+}
+
+// A paused film stays where it is. One that can't be asked about is asked less often.
+func TestPlayWatchPausedAndFailing(t *testing.T) {
+	var out text
+	w := &playWatch{p: &pipe{out: &out}, now: &device.Playing{State: "paused", Position: 10 * time.Second}, at: time.Now().Add(-2500 * time.Millisecond)}
+	w.tell()
+	if got := out.String(); !strings.Contains(got, `"position": 10,`) {
+		t.Errorf("said %s", got)
+	}
+	for failures, want := range map[int]int{0: 3, 2: 3, 3: 15, 9: 15} {
+		if got := pollTicks(failures); got != want {
+			t.Errorf("%d failures: %d ticks", failures, got)
+		}
+	}
+}
+
+// watching is a playWatch on its own, over the stand-in adb.
+func watching() (w *playWatch, out, errs *text) {
+	out, errs = new(text), new(text)
+	return &playWatch{p: &pipe{s: &session{d: &Driver{stderr: errs}}, out: out}, t: &adbTV{"127.0.0.9", 5555, adbTimeout}}, out, errs
+}
+
+func TestPlayWatchAndSeeks(t *testing.T) {
+	a := withAdb(t, nil)
+	script, ff := sh(nowPlayingScript), sh("cmd media_session dispatch fast-forward")
+	position := func(n string) string { return `"position": ` + n + `,` }
+
+	// an answer asked for before a seek is out of date
+	playTick = time.Minute
+	slow := film(100)
+	slow.Wait = 300 * time.Millisecond
+	a.set(map[string][]adbSays{script: {slow}})
+	w, out, _ := watching()
+	ctx, cancel := context.WithCancel(bg)
+	done := make(chan struct{})
+	go func() { w.run(ctx); close(done) }()
+	eventually(t, "the question", func() bool { return len(a.calls()) == 1 })
+	w.p.mu.Lock()
+	w.gen++
+	w.now, w.at = &device.Playing{State: "paused", Position: 130 * time.Second}, time.Now()
+	w.p.mu.Unlock()
+	eventually(t, "an answer", func() bool { return out.String() != "" })
+	if got := out.String(); !strings.Contains(got, position("130")) {
+		t.Errorf("said %s", got)
+	}
+	cancel()
+	<-done
+
+	// answers that come are no failures, however many
+	playTick = time.Millisecond
+	a.set(map[string][]adbSays{script: {film(100)}})
+	w, _, errs := watching()
+	ctx, cancel = context.WithCancel(bg)
+	done = make(chan struct{})
+	go func() { w.run(ctx); close(done) }()
+	eventually(t, "five answers", func() bool { return len(a.calls()) > 5 })
+	cancel()
+	<-done
+	if errs.String() != "" {
+		t.Errorf("said %s", errs.String())
+	}
+
+	// a seek says where it got to; another meanwhile is dropped
+	var tasks sync.WaitGroup
+	landed := film(130)
+	landed.After = true
+	a.set(map[string][]adbSays{script: {film(100), landed}, ff: {{Jumps: true}}})
+	w, out, errs = watching()
+	w.seeking = true
+	w.seek(bg, &tasks, 130)
+	tasks.Wait()
+	if len(a.calls()) != 0 || w.gen != 0 {
+		t.Errorf("two seeks at once: %v", a.calls())
+	}
+	w.seeking = false
+	w.seek(bg, &tasks, 130)
+	tasks.Wait()
+	if got := out.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, position("130")) || w.gen != 2 || w.seeking || errs.String() != "" {
+		t.Errorf("said %s%s, gen %d", got, errs.String(), w.gen)
+	}
+	// one that fails says why, and leaves what's known
+	a.set(nil)
+	w, out, errs = watching()
+	w.seek(bg, &tasks, 130)
+	tasks.Wait()
+	if out.String() != "" || !strings.HasPrefix(errs.String(), "androidtv pipe: seek: ") || w.gen != 1 || w.seeking {
+		t.Errorf("said %s%s, gen %d", out.String(), errs.String(), w.gen)
+	}
+	// nothing when the pipe is closing
+	w, _, errs = watching()
+	ctx, cancel = context.WithCancel(bg)
+	cancel()
+	w.seek(ctx, &tasks, 130)
+	tasks.Wait()
+	if errs.String() != "" {
+		t.Errorf("said %s", errs.String())
+	}
 }

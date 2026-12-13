@@ -179,3 +179,22 @@ func TestSeekFromTheDriver(t *testing.T) {
 		t.Error("playing without adb")
 	}
 }
+
+func TestWhatIsntASessionsFirstLine(t *testing.T) {
+	if pkg, ok := recordPackage("  t a.b/t (userId=0) "); pkg != "a.b" || !ok {
+		t.Errorf("%q %v", pkg, ok)
+	}
+	for _, line := range []string{"", ")", "a line that ends so)", "t a.b/t (userId=0x", "t a.b/t (userId=x)", "t a.b:t (userId=0)", "t a.b/u (userId=0)", "a.b/ (userId=0)", "a.b/t (userId=0)"} {
+		if pkg, ok := recordPackage(line); ok {
+			t.Errorf("%q: %s", line, pkg)
+		}
+	}
+}
+
+func TestNumbersInADump(t *testing.T) {
+	for s, want := range map[string]int64{"{state=2, position=1500, x": 1500, "{state=2}": 0, " position=99999999999999999999,": 0, " position=1.5,": 0, "position=-1,": -1} {
+		if got := intIn(positionRe, s); got != want {
+			t.Errorf("%s: %d", s, got)
+		}
+	}
+}

@@ -452,16 +452,12 @@ func (w *playWatch) run(ctx context.Context) {
 			w.now, w.at = now, time.Now()
 		}
 		w.p.mu.Unlock()
-		ticks := playPoll
 		if err == nil {
 			failures = 0
 		} else if failures++; failures == playFailures { // said once, then tried more slowly
 			w.p.say("what's playing: %v", err)
 		}
-		if failures >= playFailures {
-			ticks *= 5
-		}
-		for range ticks {
+		for range pollTicks(failures) {
 			if ctx.Err() != nil {
 				return
 			}
@@ -471,6 +467,14 @@ func (w *playWatch) run(ctx context.Context) {
 			sleep(ctx, playTick)
 		}
 	}
+}
+
+// pollTicks is how many ticks until what plays is asked for again, after failures in a row.
+func pollTicks(failures int) int {
+	if failures >= playFailures {
+		return playPoll * 5
+	}
+	return playPoll
 }
 
 // seek steps what plays to secs, in the background, one at a time: the playbar sends the
