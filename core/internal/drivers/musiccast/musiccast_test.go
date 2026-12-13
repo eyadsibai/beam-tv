@@ -424,3 +424,34 @@ func TestStatus(t *testing.T) {
 	_, err = open(t, "127.0.0.1", s.port, "").Status(ctx)
 	wantErr(t, err, device.ErrBadReply, "127.0.0.1 answered getStatus without its mute (MusicCast)")
 }
+
+// The mute and what plays, each asked alone (beam-core speaker).
+func TestReads(t *testing.T) {
+	ctx := context.Background()
+	reader := func(sp device.Speaker) device.SpeakerReader { return sp.(device.SpeakerReader) }
+	for _, on := range []bool{true, false} {
+		s := serve(t, map[string]string{"main/getStatus": status(fmt.Sprintf(`, "mute": %v`, on))}) // (no volume, nor asked for its range)
+		if got, err := reader(open(t, "127.0.0.1", s.port, "")).Muted(ctx); err != nil || got != on {
+			t.Errorf("%v, %v", got, err)
+		}
+	}
+	s := serve(t, map[string]string{"main/getStatus": status("")})
+	sp := reader(open(t, "127.0.0.1", s.port, ""))
+	_, err := sp.Muted(ctx)
+	wantErr(t, err, device.ErrBadReply, "127.0.0.1 answered getStatus without its mute (MusicCast)")
+	s = serve(t, map[string]string{"main/getStatus": "not json"})
+	_, err = reader(open(t, "127.0.0.1", s.port, "")).Muted(ctx)
+	if err == nil {
+		t.Error("a mute from a reply that isn't HTTP")
+	}
+	// what plays is never known, so nothing is asked: no one need be there
+	if got, err := reader(open(t, "127.0.0.1", 1, "")).Playback(ctx); got != "" || err != nil {
+		t.Errorf("%q, %v", got, err)
+	}
+	sp = reader(open(t, "127.0.0.1", 1, "nowhere"))
+	_, mErr := sp.Muted(ctx)
+	_, pErr := sp.Playback(ctx)
+	if !errors.Is(mErr, device.ErrCantDo) || !errors.Is(pErr, device.ErrCantDo) {
+		t.Errorf("a bad zone: %v, %v", mErr, pErr)
+	}
+}

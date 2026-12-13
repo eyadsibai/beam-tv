@@ -151,7 +151,7 @@ CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
 # something an older beam-core lacks, so a git pull that leaves beam-core behind mostly
 # changes nothing. A different one is still used, with a warning once (a run's first
 # core_ready, before any subshell, so the answer is passed on): only what it lacks fails.
-BEAM_CORE_API=2
+BEAM_CORE_API=3
 REBUILD_CORE="rebuild beam-core: ./install.sh in the checkout (it needs Go), or update Beam's package"
 core_ready() { # is beam-core there (asked once a run, and the answer passed on to what beam runs)
   [[ -x $CORE ]] || return 1
