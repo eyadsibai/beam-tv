@@ -525,6 +525,22 @@ class InTheLog(SettingsTestCase):
                                         "beam ERROR use: exit 1 in T: usage: beam use <tv>   (see: beam tvs)"])
 
 
+class Completions(SettingsTestCase):
+    """beam --complete, which the shells' completions run at each Tab: the lists from the settings'
+    text."""
+
+    def test_the_config_isnt_run(self):
+        ran = self.home.root / "ran"
+        self.write(f'touch "{ran}"\necho "* fake  lg"\nBEAM_TV=den\nBEAM_TV_den="lg 192.0.2.20"\nBEAM_TV_kit="samsung 192.0.2.21"\n'
+                   'BEAM_SONOS_arc=192.0.2.40\nread -r answer\n')
+        self.ok("--complete", "tvs", out="* den            lg         192.0.2.20\n  kit            samsung    192.0.2.21\n")
+        self.ok("-t", "ki", "--complete", "tvs", out=re.compile(r"\A  den .*\n\* kit "))
+        self.ok("-t", "gone", "--complete", "tvs", out=re.compile(r"\A  den .*\n  kit "))
+        self.ok("--complete", "speakers", out="  arc            sonos      192.0.2.40\n")
+        self.assertFalse(ran.exists())
+        self.assertFalse(self.home.log.exists())
+
+
 class HandedBack(SettingsTestCase):
     """Until beam-core has them, the bash beam does these, beam-core beside it or not."""
 

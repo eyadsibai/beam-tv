@@ -72,6 +72,30 @@ func (b *beam) own(words []string) (code int, done bool) {
 	return 0, true
 }
 
+// complete is beam --complete tvs|speakers, for the shells' completions: the same lists, from the
+// settings' text alone. A press of Tab never runs a config that only a shell reads, moves
+// settings or logs a line.
+func (b *beam) complete(what string) int {
+	b.logAs = "-"
+	s, err := config.Settings()
+	if err != nil {
+		return 1
+	}
+	os.Setenv("BEAM_TV", cmp.Or(b.wantTV, s.Value("BEAM_TV")))
+	switch what {
+	case "tvs":
+		err = config.ListTVs(false, b.stdout)
+	case "speakers":
+		err = config.ListSpeakers(false, b.stdout)
+	default:
+		return 2
+	}
+	if err != nil {
+		return 1
+	}
+	return 0
+}
+
 // errNoTV is beam link's with no TV to link.
 var errNoTV = errors.New("no TV set up yet; run: beam setup")
 
@@ -146,6 +170,9 @@ func (b *beam) failed(err error) int {
 	var readOnly config.ReadOnlyConfig
 	var notText config.NotUTF8
 	var unsafe config.Unsafe
+	if errors.As(err, &unsafe) { // it may name a TV
+		b.logErr = unsafe.Path + " isn't changed: " + unsafe.ForLog()
+	}
 	if errors.As(err, &lookup) || errors.As(err, &readOnly) || errors.As(err, &notText) ||
 		errors.As(err, &unsafe) {
 		return 2

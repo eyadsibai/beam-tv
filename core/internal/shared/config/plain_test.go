@@ -126,8 +126,12 @@ func TestSource(t *testing.T) {
 		{"R=$(x)\n", "BEAM_TV_a=lg\n", false, ""},
 		{"", "BEAM_TV_a=$HOME\n", true, os.Getenv("HOME")},
 		{"", "BEAM_TV_a=$ELSEWHERE\n", false, ""},
-		{"", "BEAM_TV_a=$XDG_DATA_HOME\n", false, ""}, // isn't set
-		{"", "BEAM_TV_a=lg\n", true, ""},              // with no $ there's no need
+		{"", "BEAM_TV_a=$XDG_DATA_HOME\n", false, ""},      // isn't set
+		{"", "BEAM_TV_a=lg\n", true, ""},                   // with no $ there's no need
+		{"", "R=den\nBEAM_TV_a=lg-$R\nR=kit\n", false, ""}, // den to bash
+		{"", "R=den\nR=kit\nBEAM_TV_a=lg-$R\n", true, "lg-kit"},
+		{"R=den\nBEAM_TV_a=lg-$R\n", "R=kit\n", false, ""},
+		{"R=den\n", "R=\"$R x\"\nBEAM_TV_a=$R\n", false, ""},
 	} {
 		os.Unsetenv("XDG_DATA_HOME")
 		os.Setenv("BEAM_TV_a", "")

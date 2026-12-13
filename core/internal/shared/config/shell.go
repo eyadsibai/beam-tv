@@ -152,14 +152,17 @@ func runSettings(ctx context.Context, files, without, env []string, in io.Reader
 var settingNames = regexp.MustCompile(`^(?:(?:BEAM|LGTV|SAMSUNGTV|ANDROIDTV|CECTV|CAST|DLNA|TV_SCREEN|ROKU|SONOS|MEDIA|ADB|XDG)_.*|HOME|PATH)$`)
 
 // check says whether the file may become the one at tmp: nil, or an Unsafe. One that's all
-// plain lines may. For any other, the change must be to whole commands in it, and bash, reading
+// plain lines may, unless another of them uses a setting that changes, or one that's set again
+// after it. For any other, the change must be to whole commands in it, and bash, reading
 // the old and the new file, must find the settings changed as asked and the others as they were.
 //
 // An Unsafe is kept, so a command that tries again (a TV's address, each time it connects)
 // doesn't run the settings again.
 func (f *changed) check(tmp string) error {
-	if f.plain() {
-		return nil
+	if f.plain() && !f.usesOneSetAgain() {
+		if i, _ := f.user(f.want); i < 0 {
+			return nil
+		}
 	}
 	tried := [3]string{f.path, f.old, f.text()}
 	if err, ok := refused[tried]; ok {
@@ -188,32 +191,51 @@ func (f *changed) checkOdd(tmp string) error {
 		if text, kept := now[i]; !kept || text != l.text {
 			touched = append(touched, i)
 			if _, _, ok := plainLine(l.text); !ok {
-				return f.unsafeAt(i, "sets this in a way only a shell reads")
+				return f.unsafeAt(i, "sets this in a way only a shell reads", "")
 			}
 		}
 	}
 	if strings.Contains(f.old, "\r\n") { // the change gives it Unix's: nothing it runs may hang on that
 		for i, l := range lines {
 			if _, _, ok := plainLine(l.text); !ok {
-				return f.unsafeAt(i, "is shell code, with line ends that aren't Unix's")
+				return f.unsafeAt(i, "is shell code, with line ends that aren't Unix's", "")
 			}
 		}
 	} else if i := f.notACommand(lines, touched, added); i >= 0 {
-		return f.unsafeAt(i, "is part of a longer shell command")
+		return f.unsafeAt(i, "is part of a longer shell command", "")
 	}
 	if !parses(f.text()) { // nothing's left where there must be something: in a branch, say
 		for _, i := range touched {
 			if _, kept := now[i]; !kept {
-				return f.unsafeAt(i, "can't go from the shell code around it")
+				return f.unsafeAt(i, "can't go from the shell code around it", "")
 			}
 		}
-		return Unsafe{f.path, "bash couldn't read it after the change"}
+		return Unsafe{Path: f.path, Why: "bash couldn't read it after the change"}
 	}
 	at := len(lines) // the line to name: the one changed, or the last that could set it again
 	if len(touched) > 0 {
 		at = touched[0]
 	}
 	return f.compare(tmp, at, lines)
+}
+
+// withAVariable is the first plain line that sets key with a variable in its value, -1 for none.
+func withAVariable(lines []line, key string) int {
+	return slices.IndexFunc(lines, func(l line) bool {
+		k, uses, ok := plainLine(l.text)
+		return ok && k == key && len(uses) > 0
+	})
+}
+
+// usesOneSetAgain says whether a setting that changes has a variable in it, where one is set again.
+func (f *changed) usesOneSetAgain() bool {
+	lines := textLines(f.old)
+	for k := range f.want {
+		if withAVariable(lines, k) >= 0 {
+			return setAgain(strings.Split(f.old, "\n"))
+		}
+	}
+	return false
 }
 
 // readAsItIs says whether ReadAsBash read the file as it still is.
@@ -254,9 +276,18 @@ func (f *changed) compare(tmp string, at int, lines []line) error {
 				return err
 			}
 			if line > 0 {
-				return f.unsafeAt(line-1, "stops bash")
+				return f.unsafeAt(line-1, "stops bash", "")
 			}
-			return Unsafe{f.path, "bash can't read it as it is"}
+			return Unsafe{Path: f.path, Why: "bash can't read it as it is"}
+		}
+	}
+	// A line with a variable in it was read here with the last value that has, and by bash with
+	// the one it had there: the new line would hold another value than bash's
+	text := ParseSettings(f.old)
+	for k, want := range f.want {
+		i := withAVariable(lines, k)
+		if v, ok := old[k]; i >= 0 && want != nil && ok && v != text.Value(k) {
+			return f.unsafeAt(i, "sets this in a way only a shell reads", "")
 		}
 	}
 	now, line, err := runSettings(ctx, append(first, tmp), without, env, nil, io.Discard, io.Discard)
@@ -264,17 +295,28 @@ func (f *changed) compare(tmp string, at int, lines []line) error {
 		return err
 	}
 	if err != nil {
-		return f.unsafeAt(min(max(line-1, 0), len(lines)-1), "would stop bash after the change")
+		if i, k := f.user(f.want); i >= 0 {
+			return f.unsafeAt(f.lines[i].was, "uses ", k)
+		}
+		if line == 0 {
+			return Unsafe{Path: f.path, Why: "bash would stop at it after the change"}
+		}
+		at := min(line-1, len(lines)-1)
+		if line <= len(f.lines) && f.lines[line-1].was >= 0 { // bash's line is the new file's
+			at = f.lines[line-1].was
+		}
+		return f.unsafeAt(at, "would stop bash after the change", "")
 	}
 	for _, k := range without {
 		v, ok := now[k]
 		if want := f.want[k]; want == nil && ok || want != nil && (!ok || v != *want) {
+			names := regexp.MustCompile(`(?:^|[^A-Za-z0-9_])` + k + `(?:[^A-Za-z0-9_]|$)`)
 			for i, l := range lines { // what sets it again, or where it isn't run
-				if strings.Contains(l.text, k) {
+				if names.MatchString(l.text) {
 					at = i
 				}
 			}
-			return f.unsafeAt(min(at, len(lines)-1), "would still decide "+k)
+			return f.unsafeAt(min(at, len(lines)-1), "would still decide ", k)
 		}
 	}
 	dos := strings.Contains(f.old, "\r\n")
@@ -289,7 +331,7 @@ func (f *changed) compare(tmp string, at int, lines []line) error {
 				was = strings.TrimSuffix(was, "\r")
 			}
 			if ok != still || was != is {
-				return f.unsafeAt(min(at, len(lines)-1), "also decides "+k)
+				return f.unsafeAt(min(at, len(lines)-1), "also decides ", k)
 			}
 		}
 	}

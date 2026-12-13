@@ -8,13 +8,13 @@ function __beam_config
     end
 end
 
-# The TVs and the speakers set up, as beam lists them
+# The TVs and the speakers set up, as beam lists them, from the settings' text: a Tab never runs the config
 function __beam_tvs
-    command beam tvs 2>/dev/null | string replace -r '^\*' '' | string trim | string split -f1 ' '
+    command beam --complete tvs 2>/dev/null </dev/null | string replace -r '^\*' '' | string trim | string split -f1 ' '
 end
 
 function __beam_speakers
-    command beam speakers 2>/dev/null | string trim | string split -f1 ' '
+    command beam --complete speakers 2>/dev/null </dev/null | string trim | string split -f1 ' '
 end
 
 # The Jellyfin and Plex libraries set up (BEAM_LIBRARY_<name> lines)
@@ -85,7 +85,7 @@ function __beam_tv_tool
         end
     end
     set -q name[1]; and set name -t $name
-    set -l kind (command beam $name tvs 2>/dev/null | string match -rg '^\* \S+ +(\S+)') # the one marked
+    set -l kind (command beam $name --complete tvs 2>/dev/null </dev/null | string match -rg '^\* \S+ +(\S+)') # the one marked
     switch "$kind"
         case lg ''
             echo __beam_lg

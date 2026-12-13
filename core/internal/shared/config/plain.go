@@ -104,17 +104,18 @@ func plainLine(line string) (key string, uses []string, ok bool) {
 
 // Source reads the learned file and then the config as bash does, and sets in the environment
 // what their lines set, when one uses a variable: the $NAMEs in the settings read afterwards
-// are those, each line seeing the ones before it. False when only bash can read them, with
-// nothing to go by here then.
+// are those. False when only bash can read them (a variable that's set again after a line used
+// it, say), with nothing to go by here then.
 func Source() (bool, error) {
 	var lines []string
-	set := map[string]bool{}
-	uses := false
+	var all []string
+	set, uses := map[string]bool{}, false
 	for _, f := range []string{LearnedFile(), ConfigFile()} {
 		text, _, err := readText(f)
 		if err != nil {
 			return false, err
 		}
+		all = append(all, strings.Split(text, "\n")...)
 		for _, l := range strings.Split(text, "\n") {
 			key, vars, ok := plainLine(l)
 			if !ok {
@@ -133,6 +134,9 @@ func Source() (bool, error) {
 			}
 		}
 	}
+	if setAgain(all) {
+		return false, nil
+	}
 	if !uses {
 		return true, nil
 	}
@@ -144,6 +148,22 @@ func Source() (bool, error) {
 		}
 	}
 	return true, nil
+}
+
+// setAgain says whether a variable that one of these plain lines uses is set by that line or a
+// later one: it has one value there and another after, and the settings are read with the last.
+func setAgain(lines []string) bool {
+	used := map[string]bool{}
+	for _, l := range lines {
+		key, uses, _ := plainLine(l)
+		for _, v := range uses {
+			used[v] = true
+		}
+		if key != "" && used[key] {
+			return true
+		}
+	}
+	return false
 }
 
 // Describe is a settings error for people: NotUTF8 says which file, and where in it.
