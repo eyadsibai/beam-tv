@@ -44,6 +44,7 @@ type fakeTV struct {
 	launches []string
 	asks     int
 	opens    int      // remote WebSocket connections asked for
+	closes   int      // and of those it took, the ones that ended
 	noToken  bool     // lets a new client in without issuing a token
 	onPrompt func()   // run as the TV asks, before it lets the client in
 	links    []string // ed.apps.launch: "<appId> <action_type> <metaTag>"
@@ -70,7 +71,10 @@ func newFakeTV(t *testing.T) *fakeTV {
 			http.Error(w, "standby", http.StatusServiceUnavailable)
 			return
 		}
-		h.ServeHTTP(w, r)
+		h.ServeHTTP(w, r) // until the connection ends
+		tv.mu.Lock()
+		tv.closes++
+		tv.mu.Unlock()
 	}))
 	mux.HandleFunc("/api/v2/applications/", tv.serveApp)
 	tv.tlsSrv = httptest.NewTLSServer(mux)

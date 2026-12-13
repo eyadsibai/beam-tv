@@ -2,17 +2,20 @@ name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
   pull_request:
+  schedule:
+    - cron: "41 2 * * *"  # main, nightly: everything, macOS too (the plan job)
+  workflow_dispatch:      # the same, by hand: before a release, say
 
 permissions:
   contents: read
 
 # A new push to a pull request cancels that pull request's run still going: only its latest
 # commit is tested, and the runners (macOS ones especially) aren't held by superseded runs.
-# Pushes to main each run to the end.
+# Runs on main each go to the end.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || format('{0}-{1}', github.event_name, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Every test here runs with Beam's LAN discovery off (CONTRIBUTING.md, "Tests"): no mDNS,
@@ -22,6 +25,33 @@ env:
   BEAM_NO_DISCOVERY: "1"
 
 jobs:
+  # What this run needs (.github/ci-plan.sh): all of it for a pull request, but only the checks
+  # job when it just changes documentation; Linux's jobs for a push to main; all of it nightly.
+  # GitHub takes a required check that was skipped as passed, so a job is skipped only when the
+  # plan says so in so many words: if this job fails, the others run, and `test` fails.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.plan.outputs.code }}
+      mac: ${{ steps.plan.outputs.mac }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2  # a pull request's merge commit, and main before it
+      - name: What to run
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          # One command at a time, so a diff that fails leaves no outputs: then everything runs
+          changes=$RUNNER_TEMP/changes plan=$RUNNER_TEMP/plan
+          : >"$changes"
+          if [ "$EVENT" = pull_request ]; then git diff --raw --no-renames HEAD^1 HEAD >"$changes"; fi
+          .github/ci-plan.sh "$EVENT" "$BASE" <"$changes" >"$plan"
+          tee -a "$GITHUB_OUTPUT" <"$plan"
+
   # Linux's checks: linters, the QML, the installer, the Android TV golden bytes, and the test
   # shards' split. The unit tests and the Go contract tests are the jobs after it; `test`
   # (what branch protection requires) passes only when all three have.
@@ -52,7 +82,7 @@ jobs:
         run: python3 -B .github/test-shards.py check
 
       - name: Shellcheck
-        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core
+        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core .github/ci-plan.sh
 
       - name: Ruff
         run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/androidtv .local/bin/cast .local/bin/cectv .local/share/beam/ tests/ .github/test-shards.py
@@ -105,6 +135,8 @@ jobs:
   # taken, or uv missing for androidtv, fails instead of skipping.
   unit:
     name: unit (linux ${{ matrix.shard }}/4)
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -144,6 +176,8 @@ jobs:
 
   # The contract tests against beam-core, strict, beside the unit shards
   contract-go:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -174,18 +208,23 @@ jobs:
         run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go BEAM_CORE=$PWD/.local/bin/beam-core python3 -B -m unittest discover -s tests/contract -v
 
   # The check branch protection requires: Linux's checks, every unit shard and the Go contract
-  # tests passed (a failed, cancelled or skipped one fails it)
+  # tests passed. A failed or cancelled one fails it, and so does a skipped one, unless the
+  # plan skipped it.
   test:
-    needs: [checks, unit, contract-go]
+    needs: [plan, checks, unit, contract-go]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: All of Linux's test jobs passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          ALWAYS: ${{ needs.plan.result }} ${{ needs.checks.result }}
+          PLANNED: ${{ needs.plan.outputs.code }}
+          RESULTS: ${{ needs.unit.result }} ${{ needs.contract-go.result }}
         run: |
-          echo "checks, unit, contract-go: $RESULTS"
-          for r in $RESULTS; do [ "$r" = success ] || exit 1; done
+          echo "plan, checks: $ALWAYS; unit, contract-go: $RESULTS (planned: $PLANNED)"
+          for r in $ALWAYS; do [ "$r" = success ] || exit 1; done
+          case $PLANNED in true) want=success ;; false) want=skipped ;; *) exit 1 ;; esac
+          for r in $RESULTS; do [ "$r" = "$want" ] || exit 1; done
 
   # The contract suite twice at once on one machine, as parallel worktrees run it: each
   # simulator and stub has an address of its own, so neither run takes the other's ports
@@ -193,6 +232,8 @@ jobs:
   # still run alongside themselves, but modules in different shards no longer run together.
   contract-twice:
     name: contract-twice (${{ matrix.shard }}/2)
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -237,6 +278,8 @@ jobs:
   # against the LG simulator, in a network namespace that can't reach anything (so Wake-on-LAN
   # runs too). Never a real TV: that needs BEAM_E2E_REAL=1 and BEAM_E2E_HOST, set by hand.
   e2e:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -268,6 +311,8 @@ jobs:
   # The Go core (core/): format, vet, tests, and a build for every platform Beam ships on.
   # Release binaries are a later step; this only checks they build.
   go:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -299,6 +344,8 @@ jobs:
   # in a fresh container, then beam --help, beam doctor (which must find nothing wrong but
   # the missing TV) and `beam setup` and beam tv against the LG simulator on 127.0.0.1.
   distros:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -323,6 +370,8 @@ jobs:
   # The Nix flake: builds the package (which runs the unit tests) and checks
   # every system's outputs evaluate.
   nix:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -340,9 +389,11 @@ jobs:
   # The command-line tools on a Mac: Homebrew's bash (macOS ships 3.2), the tests, beam
   # itself, and the installer (no Omarchy there, so no plugin). The unit tests and the Go
   # contract tests are in shards (.github/test-shards.py); `macos` (what branch protection
-  # requires) passes only when every macOS job has.
+  # requires) passes only when every macOS job has, or the plan skipped them.
   macos-unit:
     name: macos-unit (${{ matrix.shard }}/3)
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.mac != 'false' }}
     runs-on: macos-latest
     strategy:
       fail-fast: false
@@ -364,6 +415,8 @@ jobs:
 
   macos-contract-go:
     name: macos-contract-go (${{ matrix.shard }}/2)
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.mac != 'false' }}
     runs-on: macos-latest
     strategy:
       fail-fast: false
@@ -424,20 +477,26 @@ jobs:
           test -z "$(find "$home" -type l)"
 
   macos:
-    needs: [macos-unit, macos-contract-go]
+    needs: [plan, macos-unit, macos-contract-go]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: All of macOS's test jobs passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          PLAN: ${{ needs.plan.result }}
+          PLANNED: ${{ needs.plan.outputs.mac }}
+          RESULTS: ${{ needs.macos-unit.result }} ${{ needs.macos-contract-go.result }}
         run: |
-          echo "macos-unit, macos-contract-go: $RESULTS"
-          for r in $RESULTS; do [ "$r" = success ] || exit 1; done
+          echo "plan: $PLAN; macos-unit, macos-contract-go: $RESULTS (planned: $PLANNED)"
+          [ "$PLAN" = success ] || exit 1
+          case $PLANNED in true) want=success ;; false) want=skipped ;; *) exit 1 ;; esac
+          for r in $RESULTS; do [ "$r" = "$want" ] || exit 1; done
 
   # The menu-bar app: built here because SwiftUI only builds on a Mac. The
   # zipped Beam.app is kept with the run, to download and try.
   macos-app:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.mac != 'false' }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -469,6 +528,8 @@ jobs:
   # The Homebrew formula, installed from this checkout as `brew install --HEAD`
   # would from GitHub, then its own test.
   homebrew:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.mac != 'false' }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

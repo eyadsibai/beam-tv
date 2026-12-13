@@ -140,8 +140,9 @@ SHARE="${SELF%/*}/../share/beam"
 # [<command>] (cectv's commands) on an HDMI-CEC TV; LG's but devmode, youtube search and
 # beam tv find (beam discover) on a Samsung TV; status, on, vol, mute, unmute, play,
 # pause, stop and youtube (beam tv <them> too) on a Google Cast device; vol, mute and unmute
-# through a Sonos, for any TV; and beam sonos's own commands. It hands the rest back with
-# BEAM_CORE_DECLINED set: other kinds of TV, the rest of a linked speaker's side, scenes, setup.
+# through a speaker of any kind (Sonos, HEOS, MusicCast), for any TV; and beam sonos's own
+# commands. It hands the rest back with BEAM_CORE_DECLINED set: other kinds of TV, the rest
+# of a linked speaker's side, scenes, setup.
 # What this script does for an LG or Samsung TV itself goes to beam-core too (core_tv), so
 # Beam needs it. BEAM_NO_CORE=1 keeps whole commands here; the TV's half is still beam-core's.
 CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"

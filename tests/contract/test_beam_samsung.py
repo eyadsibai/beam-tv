@@ -678,6 +678,29 @@ class Remote(BeamTestCase):
                      b"\xc2\xb7 q quit\r\n")
         self.assertTrue(out.startswith(help_text), out)
 
+    @unittest.skipUnless(GO, "samsungtv reads nothing from a terminal that went away, on and on")
+    def test_the_terminal_goes_away(self):
+        """Its window closed: beam remote ends, exit 0, with nothing on stderr."""
+        master, slave = pty.openpty()
+        proc = subprocess.Popen([str(self.home.beam_path), "remote"], stdin=slave, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, env=self.home.env, cwd=self.home.root)
+        os.close(slave)
+        try:
+            sam.wait_for(lambda: not termios.tcgetattr(master)[3] & (termios.ICANON | termios.ECHO), timeout=30,
+                         what="the remote to put the terminal in raw mode")
+            os.write(master, b"h")
+            sam.wait_for(lambda: self.sim.state()["keys"] == ["KEY_HOME"], what="the key")
+            os.close(master)
+            master = None
+            out, err = proc.communicate(timeout=30)
+        finally:
+            if master is not None:
+                os.close(master)
+            if proc.poll() is None:
+                proc.kill()
+                proc.communicate()
+        self.assertEqual((proc.returncode, err), (0, b""), out)
+
 
 def repair(tc):
     """Paired afresh, as the tests after tc's expect."""

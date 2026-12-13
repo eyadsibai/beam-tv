@@ -232,11 +232,21 @@ func TestKeysFromReads(t *testing.T) {
 	}
 }
 
-// A read that fails other than at the end (EIO) ends the remote, saying so: exit 1.
+// A terminal that went away reads as EIO before it reads as ended: the end too, said of
+// nothing. (TestRemoteTerminalGone has a real one, where it's either.)
+func TestKeysFromTerminalGone(t *testing.T) {
+	for _, err := range []error{syscall.EIO, &os.PathError{Op: "read", Path: "/dev/stdin", Err: syscall.EIO}} {
+		if got := (&session{}).keysFrom(context.Background(), failingReader{err}); got != nil {
+			t.Errorf("%v: got %v, want the end", err, got)
+		}
+	}
+}
+
+// A read that fails any other way ends the remote, saying so: exit 1.
 func TestKeysFromFails(t *testing.T) {
-	in := failingReader{&os.PathError{Op: "read", Path: "/dev/stdin", Err: syscall.EIO}}
+	in := failingReader{&os.PathError{Op: "read", Path: "/dev/stdin", Err: syscall.EBADF}}
 	err := (&session{}).keysFrom(context.Background(), in)
-	want := "can't read the terminal: [Errno 5] Input/output error"
+	want := "can't read the terminal: [Errno 9] Bad file descriptor"
 	if err == nil || err.Error() != want || !errors.Is(err, device.ErrCantDo) {
 		t.Errorf("got %v, want %q (ErrCantDo: exit 1)", err, want)
 	}
