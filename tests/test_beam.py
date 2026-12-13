@@ -2980,16 +2980,15 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
         linked, alone = tvs.format(" speaker=bar"), tvs.format("")
         other = linked + 'BEAM_TV_other="lg 127.250.250.250"\n'
         too_old = self.too_old(self.SPEAKER, 4, self.SPEAKER_API)
-        missing = (f"beam: a speaker's commands are in beam-core, which isn't installed beside {self.script}; install Go "
+        tv_missing = (f"beam: {self.TV} are in beam-core, which isn't installed beside {self.script}; install Go "
                    "and run ./install.sh in the checkout, or install Beam's package\n")
-        tv_missing = missing.replace(self.SPEAKER, self.TV)
         core = self.core.read_bytes()
         for there in (True, False):
             if there:
                 self.api.write_text("4\n")
             else:
                 self.core.unlink()
-            said = too_old if there else missing
+            said = too_old if there else tv_missing   # (missing, the TV's line before it can't run either)
             stderr = self.unwarned if there else lambda p: p.stderr
             for conf, line in ((linked, "vol 20"), (linked, "volume up   # louder"), (linked, "mute"), (linked, "unmute"),
                                (linked, "sonos mute on"), (linked, "\tvol 5"), (alone, "-s bar vol 20"),
@@ -3008,12 +3007,12 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
                 with self.subTest(there=there, line=line, conf=conf):
                     self.conf(conf)
                     p = self.scene(f"app netflix\n{line}\n")
-                    self.assertTrue(p.stdout.startswith("> beam app netflix\n"), p.stdout)
                     if there:
+                        self.assertTrue(p.stdout.startswith("> beam app netflix\n"), p.stdout)
                         self.assertEqual((p.returncode, self.unwarned(p)), (0, ""))
                         self.assertEqual(self.ran(), ["tv app netflix", *([runs] if runs else [])])
                     else:
-                        self.assertEqual((p.returncode, p.stderr), (1, tv_missing))
+                        self.assertEqual((p.returncode, p.stdout, p.stderr), (1, "", tv_missing))
         # With a beam-core that has it, the scene runs
         self.core.write_bytes(core)
         self.core.chmod(0o755)
@@ -3022,6 +3021,45 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
         p = self.scene("app netflix\nvol 20\n")
         self.assertEqual(p.stdout, "> beam app netflix\n> beam vol 20\n")
         self.assertEqual(self.ran(), ["tv app netflix", "speaker sonos 127.0.0.1 volume 20"])
+
+    def test_a_scene_that_cant_reach_its_tv_does_nothing(self):
+        needing = ["key up", "on", "off", "status", "tv status", "tv off", "vol 5", "volume", "mute", "unmute", "pipe", "remote",
+                   "app x", "apps --all", "close", "input 1", "notify hi", "open https://a.example", "type x", "gridtype x",
+                   "shot", "peek", "play", "pause", "stop", "ff", "rew", "pair", "youtube x", "youtube search --on-tv x",
+                   "devmode", "wait-tv 1", "-t other key up", "--tv=other vol 5", "  key up  # louder"]
+        not_needing = ["tvs", "# key up", "apps --json", "off --cancel", "off --in", "off --in=", "tv off --cancel",
+                       "youtube search", "youtube", "-t box vol", "-t nosuch key up", "another"]
+        for kind, needs in self.TV_API.items():
+            host = "auto" if kind == "cec" else "127.250.250.250"
+            self.conf(f'BEAM_TV=den\nBEAM_TV_den="{kind} {host}"\nBEAM_TV_other="{kind} {host}"\n'
+                      'BEAM_TV_box="dlna 127.250.250.250"\n')
+            (pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "beam" / "scenes").mkdir(exist_ok=True)
+            for other in ("youtube", "another"):
+                (pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "beam" / "scenes" / other).write_text("tvs\n")
+            api = needs - 1
+            self.api.write_text(f"{api}\n" if api else "no tool called --api\n")
+            for line in needing:
+                with self.subTest(kind=kind, line=line):
+                    p = self.scene(f"tvs\n{line}\n")
+                    self.assertEqual((p.returncode, p.stdout, self.unwarned(p)), (1, "", self.too_old(self.TV, api, needs)))
+                    self.assertEqual(self.ran(), [])
+            for line in not_needing:
+                with self.subTest(kind=kind, line=line):
+                    p = self.scene(f"tvs\n{line}\n")
+                    self.assertTrue(p.stdout.startswith("> beam tvs\n"), (p.stdout, p.stderr))
+                    self.assertNotIn("need a newer", p.stderr)
+            with self.subTest(kind=kind, api=needs):   # the one that brought the kind: the scene runs
+                self.api.write_text(f"{needs}\n")
+                p = self.scene("key up\n")
+                self.assertEqual((p.returncode, p.stdout, self.ran()), (0, "> beam key up\n", ["tv key up"]), p.stderr)
+
+    def test_every_kind_has_its_number(self):
+        # A kind whose commands go to beam-core with no number would pass on a beam-core without them
+        kinds = re.search(r"(?m)^  (\S+)\) TV=core_tv;", (BIN_DIR / "beam").read_text()).group(1).split("|")
+        self.assertEqual(sorted(kinds), sorted(self.TV_API))
+        text = (BIN_DIR / "beam").read_text()
+        for kind in kinds:
+            self.assertIn(f"\n    {kind}) TV_API={self.TV_API[kind]} ;;\n", text)
 
     def test_without_one_a_speakers_commands_say_so(self):
         self.no_renderer()

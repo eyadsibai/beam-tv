@@ -235,11 +235,19 @@ core_for() {
   CORE_WHY="$2 need a newer beam-core ($CORE offers $BEAM_CORE_API_SEEN, they need $1); $REBUILD_CORE"
   return 1
 }
-# The numbers (see BEAM_CORE_API) of what this script runs of it: for a TV of this kind, for a speaker
+# The numbers (see BEAM_CORE_API) of what this script runs of it: for a TV of this kind, for a
+# speaker. A kind that core_tv does has its number here, or none of its commands run.
+core_tv_api() { # <kind>: TV_API is its number; false for a kind core_tv doesn't do
+  case "${1:-lg}" in
+    lg) TV_API=1 ;;
+    samsung) TV_API=2 ;;
+    cec) TV_API=3 ;;
+    *) return 1 ;;
+  esac
+}
 core_for_tv() {
-  local api=1
-  case "${1:-lg}" in samsung) api=2 ;; cec) api=3 ;; esac
-  core_for "$api" "an LG, Samsung or HDMI-CEC TV's commands"
+  if ! core_tv_api "${1:-}"; then CORE_WHY="no beam-core is known to have a $1 TV's commands"; return 1; fi
+  core_for "$TV_API" "an LG, Samsung or HDMI-CEC TV's commands"
 }
 core_for_speaker() { core_for 5 "a speaker's commands"; }
 # core_tv <command>: beam tv <command> on the LG, Samsung or HDMI-CEC TV this script has worked
@@ -1402,37 +1410,59 @@ print(json.dumps(rows, indent=2, ensure_ascii=False))
 PY
 }
 
-# scene_needs_speaker <scene file>: whether a line of it is a command for the speaker linked
-# to the TV, or one it picks with -s. Not told: a line for another TV (its speaker isn't
-# known here), another scene's, and status, which goes on without the speaker's half.
-scene_needs_speaker() {
-  local line picked
+# scene_can_run <scene file>: whether beam-core has what the scene's lines for an LG, Samsung or
+# HDMI-CEC TV, and for a speaker, need of it (CORE_WHY: why not). Not told: what another scene in
+# it needs, and what a program it runs does (beam cast, beam screen).
+scene_can_run() {
+  core_ready && core_matches && return   # this beam's own has everything
+  local line
   local -a w
   while IFS= read -r line || [[ -n $line ]]; do
     read -ra w <<<"$line"
-    picked="$SONOS"
-    while ((${#w[@]})); do
-      case "${w[0]}" in
-        -s|--speaker|--sonos) picked="${w[1]:-}"; w=("${w[@]:2}") ;;
-        --speaker=*|--sonos=*) picked="${w[0]#*=}"; w=("${w[@]:1}") ;;
-        -t|--tv) picked=""; w=("${w[@]:2}") ;;
-        --tv=*) picked=""; w=("${w[@]:1}") ;;
-        *) break ;;
-      esac
-    done
-    case "${w[0]:-} ${w[1]:-}" in
-      "vol "*|"volume "*|"mute "*|"unmute "*) [[ -z $picked ]] || return 0 ;;
-      "sonos volume"|"sonos relative_volume"|"sonos mute"|"sonos playback") return 0 ;;
-    esac
+    scene_line_can_run "${w[@]}" || return 1
   done <"$1"
-  return 1
+}
+scene_line_can_run() {
+  local tv="" speaker="" resolved
+  while (($#)); do   # a line for another TV or speaker names it first
+    case "$1" in
+      -t|--tv) tv="${2:-}"; shift ;;
+      --tv=*) tv="${1#*=}" ;;
+      -s|--speaker|--sonos) speaker="${2:-}"; shift ;;
+      --speaker=*|--sonos=*) speaker="${1#*=}" ;;
+      *) break ;;
+    esac
+    shift || true
+  done
+  local kind="${BEAM_TV_KIND:-}" linked="$SONOS"
+  if [[ -n $tv$speaker ]]; then
+    # One that isn't set up is for the line itself to say
+    resolved="$("${SETTINGS[@]}" env --tv "${tv:-$BEAM_TV}" --sonos "$speaker" 2>/dev/null)" || return 0
+    local BEAM_TV BEAM_TV_KIND BEAM_TV_HOST BEAM_SONOS_NAME BEAM_SONOS_HOST BEAM_SPEAKER_KIND BEAM_SPEAKER_OPTS BEAM_CONFIGURED
+    eval "$resolved"
+    kind="$BEAM_TV_KIND" linked="$BEAM_SONOS_HOST"
+  fi
+  case "${1:-} ${2:-}" in
+    "vol "*|"volume "*|"mute "*|"unmute "*) if [[ -n $linked ]]; then core_for_speaker; return; fi ;;
+    "sonos volume"|"sonos relative_volume"|"sonos mute"|"sonos playback") core_for_speaker; return ;;
+    "off --in"|"off --in="*|"off --cancel") return 0 ;;   # its sleep timer, kept on this computer
+    "tv off") [[ ${3:-} != @(--in|--in=*|--cancel) ]] || return 0 ;;
+    "apps "*) [[ " $* " == *" --all "* ]] || return 0 ;;
+    "youtube search") [[ " $* " == *" --on-tv "* ]] || return 0 ;;
+    "youtube ") [[ ! -f $SCENES/youtube ]] || return 0 ;;   # a scene of that name
+    "status "*|"on "*|"off "*|"tv "*|"pipe "*|"remote "*|"app "*|"close "*|"input "*|"key "*|"notify "*|"open "*|\
+    "type "*|"gridtype "*|"shot "*|"peek "*|"play "*|"pause "*|"stop "*|"ff "*|"rew "*|"pair "*|"youtube "*|\
+    "devmode "*|"wait-tv "*) ;;
+    *) return 0 ;;
+  esac
+  ! core_tv_api "$kind" || core_for_tv "$kind"
 }
 
 run_scene() {
   local file="$SCENES/$1" line
   IN_SCENE=1
-  # Before its first line: a scene that can't reach its speaker stops with nothing done, not halfway
-  ! scene_needs_speaker "$file" || core_for_speaker || die "$CORE_WHY"
+  # Before its first line: a scene that beam-core is too old for stops with nothing done, not halfway
+  scene_can_run "$file" || die "$CORE_WHY"
   local -a args
   while IFS= read -r line || [[ -n $line ]]; do
     # A comment starts the line or follows a space, so a # inside a word (a URL's) stays
