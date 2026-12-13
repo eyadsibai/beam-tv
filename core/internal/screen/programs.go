@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -276,53 +275,3 @@ func (p Pactl) Move(ctx context.Context, stream, sink string) {
 func (p Pactl) Unload(ctx context.Context, module string) { p.run(ctx, "unload-module", module) }
 
 // ---------- an Android TV ----------
-
-// AndroidTV is the TV through the Python androidtv (its driver hasn't what needs network
-// debugging yet, #100's part 5), for the TV named by BEAM_TV.
-type AndroidTV struct{}
-
-// Installed says whether there's an androidtv to run.
-func (AndroidTV) Installed() bool { return installed("androidtv") }
-
-func (AndroidTV) run(ctx context.Context, args ...string) result {
-	return run(ctx, onPatience, nil, "androidtv", args...)
-}
-
-func (AndroidTV) App() string { return "com.limelight" }
-
-func (t AndroidTV) On(ctx context.Context) bool { return SaysOn(t.run(ctx, "status").out) }
-
-func (t AndroidTV) Wake(ctx context.Context) { t.run(ctx, "on") }
-
-func (t AndroidTV) Foreground(ctx context.Context) string { return t.run(ctx, "foreground").out }
-
-func (t AndroidTV) Close(ctx context.Context) { t.run(ctx, "close", t.App()) }
-
-func (t AndroidTV) Launch(ctx context.Context, app string) { t.run(ctx, "app", app) }
-
-func (t AndroidTV) Home(ctx context.Context) { t.run(ctx, "key", "HOME") }
-
-func (AndroidTV) OpensAfresh() bool { return true }
-
-// Open goes straight into the stream with network debugging; without, Moonlight opens and
-// the user picks the computer.
-func (t AndroidTV) Open(ctx context.Context, host string, app int) (bool, []string) {
-	args := []string{"moonlight"}
-	if host != "" {
-		args = append(args, host, strconv.Itoa(app))
-	}
-	r := t.run(ctx, args...)
-	if !r.ok() {
-		said := r.err
-		if said == "" {
-			said = r.out
-		}
-		return false, []string{said[strings.LastIndexByte(said, '\n')+1:],
-			"Install Moonlight on the TV from Google Play (Moonlight Game Streaming), then pair once: beam screen pair"}
-	}
-	if strings.Contains(r.out+r.err, "into the stream") {
-		return true, nil
-	}
-	return false, []string{"Moonlight opened on the TV: pick this computer, then Desktop (the first time: beam screen pair).",
-		"With network debugging (beam tv adb setup) it goes straight into the stream."}
-}

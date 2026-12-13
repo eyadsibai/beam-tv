@@ -19,7 +19,7 @@ func TestTheScreenStopsWaitingForAnLGTV(t *testing.T) {
 		t.Skip(err) // (macOS has one loopback address)
 	}
 	defer l.Close()
-	tv := lgScreen{cfg: device.Config{Kind: "lg", Name: "living", Host: host}}
+	tv := lgScreen{drivenTV{cfg: device.Config{Kind: "lg", Name: "living", Host: host}}}
 	for name, ask := range map[string]func(ctx context.Context){
 		"on":         func(ctx context.Context) { tv.On(ctx) },
 		"foreground": func(ctx context.Context) { tv.Foreground(ctx) },

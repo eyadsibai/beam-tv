@@ -22,7 +22,7 @@ var session = []string{"HYPRLAND_INSTANCE_SIGNATURE", "WAYLAND_DISPLAY", "WAYLAN
 	"DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS", "PULSE_SERVER", "PULSE_RUNTIME_PATH", "PIPEWIRE_REMOTE",
 	"PIPEWIRE_RUNTIME_DIR"}
 
-var programs = []string{"hyprctl", "systemctl", "systemd-run", "sunshine", "pactl", "ss", "xdg-open", "androidtv"}
+var programs = []string{"hyprctl", "systemctl", "systemd-run", "sunshine", "pactl", "ss", "xdg-open"}
 
 // sealed is an error unless this process, and what it runs, can reach only what's in home.
 func sealed(home string) error {

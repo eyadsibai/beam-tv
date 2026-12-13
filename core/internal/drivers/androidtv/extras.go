@@ -402,48 +402,62 @@ func (d *Driver) ToolCommand(ctx context.Context, verb string, args []string, ou
 	return device.Unsupported(verb)
 }
 
-// moonlight opens Moonlight: with network debugging and a host, straight into that host's
-// app; else its own screen, through the remote.
+// moonlight is beam tv moonlight [<host-uuid> <app-id>] (OpenMoonlight).
 func (d *Driver) moonlight(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) != 0 && len(args) != 2 {
 		return device.Errorf(device.ErrCantDo, "usage: beam tv moonlight [<host-uuid> <app-id>]")
 	}
-	if t, err := d.adbDevice(ctx, "moonlight", adbTimeout); err == nil {
-		there, err := t.installed(ctx, moonlightPkg)
-		if err != nil {
-			return err
-		}
-		if !there {
-			return device.Errorf(device.ErrCantDo, "Moonlight isn't installed on the TV; install it from Google Play "+
-				"(Moonlight Game Streaming)")
-		}
-		if len(args) == 2 {
-			// Moonlight reads where to go only as it starts, so one left open is stopped first
-			if err := t.forceStop(ctx, moonlightPkg); err != nil {
-				return err
-			}
-			if err := t.openMoonlight(ctx, args[0], args[1]); err != nil {
-				return err
-			}
-			fmt.Fprintln(out, "opened Moonlight into the stream")
-			return nil
-		}
-	}
-	s, err := d.open(ctx)
-	if err != nil {
+	into, _, err := d.OpenMoonlight(ctx, args...)
+	switch {
+	case err != nil:
 		return err
-	}
-	defer s.Close()
-	if err := s.launch(ctx, moonlightPkg, "Moonlight", nil); err != nil {
-		return err
-	}
-	if len(args) == 2 {
+	case into:
+		fmt.Fprintln(out, "opened Moonlight into the stream")
+	case len(args) == 2:
 		fmt.Fprintln(out, "opened Moonlight; on the TV, pick this computer, then Desktop")
-	} else {
+	default:
 		fmt.Fprintln(out, "opened Moonlight")
 	}
 	return nil
 }
+
+// OpenMoonlight opens Moonlight: with network debugging and a host (its UUID and the app's
+// id), straight into that host's app; else its own screen, through the remote. into is
+// whether it's in the stream, and noAdb why network debugging, though it's set up for the
+// TV, couldn't be used (nil when it isn't set up).
+func (d *Driver) OpenMoonlight(ctx context.Context, host ...string) (into bool, noAdb, err error) {
+	t, err := d.adbDevice(ctx, "moonlight", adbTimeout)
+	if err != nil {
+		if d.adb() {
+			noAdb = err
+		}
+	} else {
+		there, err := t.installed(ctx, moonlightPkg)
+		if err != nil {
+			return false, nil, err
+		}
+		if !there {
+			return false, nil, device.Errorf(device.ErrCantDo, "Moonlight isn't installed on the TV; install it from Google Play "+
+				"(Moonlight Game Streaming)")
+		}
+		if len(host) == 2 {
+			// Moonlight reads where to go only as it starts, so one left open is stopped first
+			if err := t.forceStop(ctx, moonlightPkg); err != nil {
+				return false, nil, err
+			}
+			return true, nil, t.openMoonlight(ctx, host[0], host[1])
+		}
+	}
+	s, err := d.open(ctx)
+	if err != nil {
+		return false, noAdb, err
+	}
+	defer s.Close()
+	return false, noAdb, s.launch(ctx, moonlightPkg, "Moonlight", nil)
+}
+
+// UsesADB says whether network debugging is set up for the TV.
+func (d *Driver) UsesADB() bool { return d.adb() }
 
 // Host is the TV's address (device.Locator), as a connection uses it.
 func (d *Driver) Host(context.Context) (string, error) { return d.address() }
