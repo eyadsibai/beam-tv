@@ -131,6 +131,14 @@ class Status(AdbMixin, BeamTestCase):
         self.ok("status", out=STATUS)
         self.assertEqual(self.sim.keys(), [])
 
+    def test_status_with_a_speaker(self):
+        # its line comes after the TV's (nothing answers at its address); beam tv status is the TV's alone
+        self.home.tvs(("living", self.home.line() + " speaker=den"))
+        with self.home.config.open("a") as f:
+            f.write('BEAM_SPEAKER_den="heos 127.0.0.1 port=1"\n')
+        self.ok("status", out=STATUS + b"heos:    volume ?\n")
+        self.ok("tv", "status", out=STATUS)
+
     def test_tv_status(self):
         self.ok("tv", "status", out=STATUS)
 

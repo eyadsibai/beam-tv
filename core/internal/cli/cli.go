@@ -3,20 +3,19 @@
 // which runs it for the commands it has and takes back the rest:
 //
 //	beam status [--json], beam on, beam off, beam vol [N|up|down], beam mute, beam unmute
-//	(and beam tv on, beam tv off), beam pipe and beam remote, on an LG TV with no
-//	speaker linked; beam app, close, input, key, notify, apps --all [--json], open, type,
-//	gridtype, shot, peek, play, pause, stop, ff, rew, pair, devmode, youtube <url|id> and
-//	youtube search [--on-tv] on an LG TV, speaker or not; the same on a Samsung TV (the
-//	same rule for a speaker) but devmode, youtube search and beam pair <address>; beam
+//	(and beam tv on, beam tv off), beam pipe, beam remote, beam app, close, input, key,
+//	notify, apps --all [--json], open, type, gridtype, shot, peek, play, pause, stop, ff,
+//	rew, pair, devmode, youtube <url|id> and youtube search [--on-tv] on an LG TV; the same
+//	on a Samsung TV but devmode and youtube search; beam
 //	status [--json], on, vol, mute, unmute, play, pause, stop and youtube <url|id> (beam tv
 //	<them> too) on a Google Cast device, with what it can't do said as the bash beam said it;
-//	and beam vol, mute and unmute through a Sonos, and beam sonos
-//	volume|relative_volume|mute|playback, for any TV or none (speaker.go); and beam adapters
-//	[--json], with no TV at all (adapters.go)
+//	beam status, on, off, vol, mute, unmute, key, input, app, open, youtube, the media keys
+//	and pair on an Android TV; and beam vol, mute and unmute through a speaker (Sonos, HEOS,
+//	MusicCast), for any TV or none, its line in status, and beam sonos (speaker.go, soco.go); and
+//	beam adapters [--json], with no TV at all (adapters.go)
 //
-// Anything else (another kind of TV, another kind of speaker, status or a remote with a
-// speaker linked, a sleep timer, a command that isn't here yet, settings it can't read)
-// goes back to the bash beam unchanged: Go hands over with BEAM_CORE_DECLINED=1 set,
+// Anything else (another kind of TV, a sleep timer, a command that isn't here yet, settings it
+// can't read) goes back to the bash beam unchanged: Go hands over with BEAM_CORE_DECLINED=1 set,
 // and the bash beam never hands it to Go again. What Go does, it prints exactly as the
 // bash beam prints it, held to that by the contract tests (tests/contract/test_beam_lg.py,
 // test_beam_speakers.py, test_beam_chromecast.py, ...), which run both.
@@ -78,9 +77,10 @@ type beam struct {
 	settings       *config.Dict
 	pythonExe      string // BEAM_PYTHON as it came, before the config is exported (as the bash beam's PYTHON)
 	start          time.Time
-	words          []string // the command, past the options and a TV's name: for the log's line
-	logErr         string   // the error for the log's line, when stderr's names what mustn't be logged
-	half           bool     // beam-core tv: the bash beam's TV half, which never hands back (TV)
+	words          []string       // the command, past the options and a TV's name: for the log's line
+	logErr         string         // the error for the log's line, when stderr's names what mustn't be logged
+	endBy          syscall.Signal // the signal Main ends this process by, when one stopped the command
+	half           bool           // beam-core tv: the bash beam's TV half, which never hands back (TV)
 }
 
 // Main runs beam with its arguments (without the program name) and returns the exit code.
@@ -103,6 +103,9 @@ func Main(args []string) int {
 		lastErr = strings.TrimPrefix(errs.Last(), "beam: ") // redacted by beamlog
 	}
 	beamlog.Command(name, code, time.Since(start), lastErr, quiet)
+	if b.endBy != 0 {
+		endBySignal(b.endBy)
+	}
 	return code
 }
 
@@ -332,24 +335,6 @@ func parseTool(kind string, words []string) (op, []string) {
 	return parse(words)
 }
 
-// pipeless are the kinds whose driver has no pipe (no Piper, nor beam's own): beam pipe
-// says they can't, speaker or not, rather than go to the bash beam (Samsung's said
-// "unknown command" there, #98's Q2).
-var pipeless = map[string]bool{"samsung": true}
-
-// speakerless says whether Go does o only for a TV with no speaker linked: the speaker's
-// side of these (status, volume, and the remotes' volume keys) is still the bash beam's,
-// but for beam vol, mute and unmute through a Sonos, which run does before it asks this.
-// What's left of volume here is beam tv vol (the TV's tool's) and a speaker with no
-// address.
-func speakerless(o op) bool {
-	switch o {
-	case opStatus, opStatusJSON, opVol, opMute, opUnmute, opPipe, opRemote:
-		return true
-	}
-	return false
-}
-
 // sleepTimer says whether off's arguments set or cancel a sleep timer (the bash beam's).
 func sleepTimer(args []string) bool {
 	return len(args) > 0 && (args[0] == "--in" || args[0] == "--cancel" || strings.HasPrefix(args[0], "--in="))
@@ -521,9 +506,10 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 		return c.mute(ctx, o == opMute)
 	}
-	// Go has the kinds in goKinds (none set up is an LG TV, as in the bash beam: LGTV_HOST,
-	// or mDNS, finds it). The rest of the speaker's side (status, the remotes) stays in bash
-	// for now.
+	// The rest is the TV's, whatever speaker is linked (beam tv vol, and the pipe's and the
+	// remote's volume keys), but for beam status, which has a line for the speaker too. Go has
+	// the kinds in goKinds (none set up is an LG TV, as in the bash beam: LGTV_HOST, or mDNS,
+	// finds it).
 	if _, ok := goKinds[kind]; kind != "" && !ok {
 		return b.declined()
 	}
@@ -538,13 +524,6 @@ func (b *beam) run(ctx context.Context, args []string) int {
 			return b.declined()
 		}
 		o, rest = parseTool(tk, words[1:])
-	}
-	// beam tv vol, mute and status on an LG, Samsung or HDMI-CEC TV are the TV's own, whatever
-	// speaker is linked, and so was beam tv vol on a Google Cast device, chromecast_tv's (wrapper); a kind
-	// with no pipe says so, speaker or not
-	if spk != nil && speakerless(o) && !(toolCmd && (halfKinds[tk] || voiceOf(kind).wrapper != "")) &&
-		!(o == opPipe && pipeless[kind]) {
-		return b.declined()
 	}
 	verb := words[0]
 	if tvForm(words) { // beam tv alone isn't a command called tv: the tool's help, by kind
@@ -582,7 +561,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if tv != nil {
 		tvName = tv.Value("name")
 	}
-	c := &command{beam: b, drv: drv, tv: tvName, kind: kind}
+	c := &command{beam: b, drv: drv, tv: tvName, kind: kind, spk: spk}
 	return c.dispatch(ctx, o, rest, tv, verb, toolVerb)
 }
 
