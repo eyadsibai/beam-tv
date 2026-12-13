@@ -80,6 +80,9 @@ func ResolveLink(ctx context.Context, url string, encoder *Encoder) (*Link, erro
 	if strings.ContainsAny(url, "\r\n") {
 		return nil, errors.New("a link can't have a line break in it")
 	}
+	if !IsURL(url) {
+		return nil, errors.New("a link starts with http:// or https://")
+	}
 	height := 1080
 	if encoder.hevc() {
 		height = 2160
@@ -111,6 +114,11 @@ func ResolveLink(ctx context.Context, url string, encoder *Encoder) (*Link, erro
 	l := linkOf(o)
 	if l == nil {
 		return nil, fail("yt-dlp found no video at the link")
+	}
+	for _, m := range l.Media {
+		if !IsURL(m.URL) { // a file on this computer, say: the relay reads the web only
+			return nil, fail("the link's video isn't at a web address")
+		}
 	}
 	if l.Title == "" {
 		l.Title = LinkTitle(url)
