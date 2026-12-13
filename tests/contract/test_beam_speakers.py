@@ -33,6 +33,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness  # noqa: E402
+import lg_harness as lg  # noqa: E402
 import speaker_harness as sh  # noqa: E402
 from lg_harness import LIVETV  # noqa: E402
 from speaker_harness import GO, LOOPBACK, SPEAKER_DRIVER, SpeakerTestCase, go_needs  # noqa: E402
@@ -1095,6 +1096,18 @@ class HandedBack(Case):
             for args in (["status"], ["status", "--json"]):
                 with self.subTest(link=link, args=args):
                     self.same_both_ways(*args)
+
+
+def tearDownModule():
+    """The LG simulator goes with this module, on every platform, and its ports with it. Off
+    Linux it's on 127.0.0.1, where its SSDP port (1900) is the one test_dlna's stub needs:
+    left running, it fails that suite. A port still held after it stopped fails here."""
+    sim = lg._sim
+    if sim is None:
+        return
+    lg.release_sim()
+    lg.wait_for(lambda: lg.ports_free(sim.host), timeout=10,
+                what=f"the LG simulator's ports on {sim.host} (1900 among them) to be free")
 
 
 if __name__ == "__main__":

@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 )
@@ -68,11 +70,11 @@ func TestVoiceSamsung(t *testing.T) {
 
 func TestStatusLinesName(t *testing.T) {
 	st := device.Status{Name: "Living Room QN55", Power: "on", Answered: device.Answered{Power: true}}
-	if got, want := statusLines(st), "tv:      Living Room QN55\npower:   on\n"; got != want {
+	if got, want := statusLines(st, voiceOf("samsung")), "tv:      Living Room QN55\npower:   on\n"; got != want {
 		t.Errorf("statusLines = %q, want %q", got, want)
 	}
 	st.Name = ""
-	if got, want := statusLines(st), "power:   on\n"; got != want {
+	if got, want := statusLines(st, voiceOf("samsung")), "power:   on\n"; got != want {
 		t.Errorf("no name: %q, want %q", got, want)
 	}
 }
@@ -230,4 +232,208 @@ func TestUnsupportedWrapped(t *testing.T) {
 			t.Errorf("%v: exit %d, %q", err, code, errOut.String())
 		}
 	}
+}
+
+// samsungTV is a Session as the samsung driver's looks to beam: no input list but a
+// source menu, no app list but Beam's known apps, its volume and status through DLNA.
+type samsungTV struct {
+	bareTV
+	did    *[]string
+	status device.Status
+	err    error
+}
+
+func (s samsungTV) Status(ctx context.Context) (device.Status, error) { return s.status, s.err }
+func (s samsungTV) Volume(ctx context.Context) (device.Volume, error) {
+	return device.Volume{Level: 15, Known: true}, s.err
+}
+func (s samsungTV) Inputs(ctx context.Context) ([]device.Input, error) {
+	return nil, device.Unsupported("list its inputs")
+}
+func (s samsungTV) SetInput(ctx context.Context, in device.Input) error {
+	*s.did = append(*s.did, "input "+in.ID)
+	return nil
+}
+func (s samsungTV) InputMenu(ctx context.Context) error {
+	*s.did = append(*s.did, "menu")
+	return nil
+}
+func (s samsungTV) Apps(ctx context.Context) ([]device.App, error) {
+	return nil, device.Unsupported("list its apps")
+}
+func (s samsungTV) FallbackApps() []device.App {
+	return []device.App{{ID: "3201907018807", Name: "Netflix"}}
+}
+
+func samsungOn(s device.Session) (*command, *bytes.Buffer, *bytes.Buffer) {
+	var out, errOut bytes.Buffer
+	return &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "samsung", drv: fakeDriver{s: s}}, &out, &errOut
+}
+
+// beam input on a TV that can't list its inputs: its menu, HDMI by number, else the usage.
+func TestInputUnlisted(t *testing.T) {
+	var did []string
+	ctx := context.Background()
+	for _, c := range []struct {
+		args      []string
+		code      int
+		err, done string
+	}{
+		{nil, 0, "", "menu"},
+		{[]string{"3"}, 0, "", "input HDMI_3"},
+		{[]string{"hdmi2"}, 1, "samsungtv: usage: samsungtv input [N]   (N = HDMI number)\n", ""},
+	} {
+		did = nil
+		c2, out, errOut := samsungOn(samsungTV{did: &did})
+		if code := c2.input(ctx, c.args); code != c.code || out.Len() != 0 || errOut.String() != c.err ||
+			strings.Join(did, ",") != c.done {
+			t.Errorf("input %q: exit %d, out %q, err %q, did %v", c.args, code, out.String(), errOut.String(), did)
+		}
+	}
+	// without a menu, input alone says the TV can't list its inputs
+	c, _, errOut := samsungOn(noInputsTV{})
+	if code := c.input(ctx, nil); code != 2 || errOut.String() != "beam: the den (fake) can't list its inputs\n" {
+		t.Errorf("no menu: exit %d, %q", code, errOut.String())
+	}
+}
+
+// beam app alone lists Beam's known apps when the TV won't list its own; apps --all doesn't.
+func TestAppListsTheFallback(t *testing.T) {
+	var did []string
+	c, out, errOut := samsungOn(samsungTV{did: &did})
+	if code := c.app(context.Background(), nil); code != 0 || out.String() != "Netflix                      3201907018807\n" {
+		t.Errorf("app: exit %d, %q %q", code, out.String(), errOut.String())
+	}
+	out.Reset()
+	if code := c.appsAll(context.Background(), false); code != 2 || out.Len() != 0 ||
+		errOut.String() != "beam: the den (fake) can't list its apps\n" {
+		t.Errorf("apps --all: exit %d, %q %q", code, out.String(), errOut.String())
+	}
+}
+
+// Samsung's volume reads as dlna printed it; a dlna failure is said in dlna's voice; a TV
+// in standby is its two lines, and nothing on stderr.
+func TestSamsungVolumeAndStatus(t *testing.T) {
+	var did []string
+	ctx := context.Background()
+	c, out, errOut := samsungOn(samsungTV{did: &did})
+	if code := c.vol(ctx, nil); code != 0 || out.String() != "15\n" {
+		t.Errorf("vol: exit %d, %q", code, out.String())
+	}
+	c, out, errOut = samsungOn(samsungTV{did: &did, err: &device.ToolError{Tool: "dlna", Err: errors.New("no answer")}})
+	if code := c.vol(ctx, nil); code != 1 || out.Len() != 0 || errOut.String() != "dlna: no answer\n" {
+		t.Errorf("vol failing: exit %d, %q %q", code, out.String(), errOut.String())
+	}
+	on := device.Status{Name: "TV Q60", Power: "on", Volume: device.Volume{Level: 15, Known: true},
+		Answered: device.Answered{Power: true, Volume: true}}
+	c, out, errOut = samsungOn(samsungTV{did: &did, status: on})
+	if _, ok := c.tvStatus(ctx, out, errOut); !ok || out.String() != "tv:      TV Q60\npower:   on\nvolume: 15\n" {
+		t.Errorf("status: %q", out.String())
+	}
+	standby := device.Status{Name: "TV Q60", Power: "standby", Answered: device.Answered{Power: true}}
+	c, out, errOut = samsungOn(samsungTV{did: &did, status: standby, err: device.Errorf(device.ErrOff, "off")})
+	if _, ok := c.tvStatus(ctx, out, errOut); ok || out.String() != "tv:      TV Q60\npower:   standby\n" || errOut.Len() != 0 {
+		t.Errorf("standby: %v %q %q", ok, out.String(), errOut.String())
+	}
+}
+
+// Go does only Samsung's core commands; the rest go back to bash until part 4.
+func TestSamsungOpsInGo(t *testing.T) {
+	for o, want := range map[op]bool{opStatus: true, opStatusJSON: true, opOn: true, opOff: true, opVol: true,
+		opMute: true, opUnmute: true, opKey: true, opInput: true, opApp: true, opAppsAll: true,
+		opPipe: false, opRemote: false, opClose: false, opNotify: false, opOpen: false, opMedia: false,
+		opPair: false, opYoutube: false, opYoutubeSearch: false, opType: false, opShot: false, opDevmode: false} {
+		if inGo("samsung", o) != want {
+			t.Errorf("samsung op %d in Go: %v, want %v", o, !want, want)
+		}
+		if !inGo("lg", o) {
+			t.Errorf("lg op %d not in Go", o)
+		}
+	}
+	if inGo("androidtv", opStatus) {
+		t.Error("androidtv in Go")
+	}
+}
+
+// noInputsTV can't list its inputs, and has no menu of them.
+type noInputsTV struct{ bareTV }
+
+func (noInputsTV) Inputs(ctx context.Context) ([]device.Input, error) {
+	return nil, device.Unsupported("list its inputs")
+}
+
+// A Samsung TV whose REST answers and whose DLNA doesn't: its name and power, no volume
+// line, and dlna's error on stderr.
+func TestSamsungStatusWithoutDLNA(t *testing.T) {
+	var did []string
+	st := device.Status{Name: "TV Q60", Power: "on", Answered: device.Answered{Power: true}}
+	c, out, errOut := samsungOn(samsungTV{did: &did, status: st,
+		err: &device.ToolError{Tool: "dlna", Err: errors.New("no answer")}})
+	if _, ok := c.tvStatus(context.Background(), out, errOut); ok || out.String() != "tv:      TV Q60\npower:   on\n" ||
+		errOut.String() != "dlna: no answer\n" {
+		t.Errorf("status: %v %q %q", ok, out.String(), errOut.String())
+	}
+}
+
+// app --params on a TV that takes none is refused before the app is looked up.
+type noParamsTV struct {
+	samsungTV
+}
+
+func (noParamsTV) NoLaunchParams() {}
+func (s noParamsTV) Resolve(ctx context.Context, words []string) (device.App, error) {
+	*s.did = append(*s.did, "resolve")
+	return device.App{ID: "x", Name: "X"}, nil
+}
+func (s noParamsTV) Launch(ctx context.Context, a device.App, p device.Params) error {
+	*s.did = append(*s.did, "launch")
+	return nil
+}
+
+func TestAppParamsRefusedFirst(t *testing.T) {
+	var did []string
+	c, out, errOut := samsungOn(noParamsTV{samsungTV{did: &did}})
+	if code := c.app(context.Background(), []string{"netflix", "--params", `{"a": 1}`}); code != 2 || out.Len() != 0 ||
+		errOut.String() != "beam: the den (fake) can't open an app with --params\n" || len(did) != 0 {
+		t.Errorf("exit %d, %q %q, did %v", code, out.String(), errOut.String(), did)
+	}
+	if code := c.app(context.Background(), []string{"netflix"}); code != 0 || strings.Join(did, ",") != "resolve,launch" {
+		t.Errorf("without: exit %d, did %v", code, did)
+	}
+}
+
+// pacedTV spaces its keys itself (device.KeyPacer), as Samsung's does.
+type pacedTV struct{ samsungTV }
+
+func (pacedTV) PacesKeys() {}
+func (s pacedTV) Key(ctx context.Context, k device.Key) error {
+	*s.did = append(*s.did, string(k))
+	return nil
+}
+
+// beam key adds no wait for a session that paces its own keys (samsungtv waited nothing
+// after the last key); for the others it waits 150 ms after each, as lgtv did.
+func TestKeyWaits(t *testing.T) {
+	var did []string
+	c, _, _ := samsungOn(pacedTV{samsungTV{did: &did}})
+	start := time.Now()
+	if code := c.key(context.Background(), []string{"up"}); code != 0 || time.Since(start) > 100*time.Millisecond {
+		t.Errorf("paced: exit %d, took %v", code, time.Since(start))
+	}
+	c, _, _ = samsungOn(keysTV{did: &did})
+	start = time.Now()
+	if code := c.key(context.Background(), []string{"up"}); code != 0 || time.Since(start) < 150*time.Millisecond {
+		t.Errorf("unpaced: exit %d, took %v", code, time.Since(start))
+	}
+}
+
+// keysTV takes keys and paces nothing.
+type keysTV struct {
+	bareTV
+	did *[]string
+}
+
+func (s keysTV) Key(ctx context.Context, k device.Key) error {
+	*s.did = append(*s.did, string(k))
+	return nil
 }

@@ -1,6 +1,9 @@
 package device
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // The kinds of failure every driver reports. errors.Is(err, ErrOff) and so on work on an
 // *Error of that kind.
@@ -65,3 +68,16 @@ func KindOf(err error) error {
 	}
 	return nil
 }
+
+// ToolError is a failure said in another tool's voice: what the kind's Python tool ran and
+// let speak for itself (samsungtv ran dlna for the volume, whose "dlna: ..." came through
+// as it was). beam says "<Tool>: <Err>", exit 1, whatever the kind's own voice. It goes
+// when the voices do (every driver in Go, one wording for every TV).
+type ToolError struct {
+	Tool string
+	Err  error
+}
+
+func (e *ToolError) Error() string { return fmt.Sprintf("%s: %v", e.Tool, e.Err) }
+
+func (e *ToolError) Unwrap() error { return e.Err }

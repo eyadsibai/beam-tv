@@ -40,7 +40,9 @@ Report failures with the typed errors. `cli` turns them into words and exit code
 - **`ErrCantDo`**: the TV can't do it now, for a reason the user can fix (no MAC address saved yet, no media control by that name). Said in the kind's voice, exit 1.
 - **`ErrOff`, `ErrUnreachable`, `ErrNoAnswer`, `ErrRefused`, `ErrBadReply`, `ErrNotPaired`**: said in the kind's voice, exit 1. A refused or unanswered request reads `<tool>: <command> failed: <why>` when the voice says so (section 3).
 
-Use `device.Errorf(kind, msg)` or `device.Wrap(kind, msg, err)`; `msg` is what the user reads.
+Use `device.Errorf(kind, msg)` or `device.Wrap(kind, msg, err)`; `msg` is what the user reads. While a port keeps a Python tool's words, a failure that tool let another tool say (samsungtv ran `dlna`, whose `dlna: ...` came through) is a `*device.ToolError{Tool, Err}`: `beam` says `<Tool>: <Err>`, exit 1.
+
+A `Status` from a TV that answers but isn't on (Samsung's standby) comes with `ErrOff`: `beam` prints its lines and nothing on stderr, as the power line says it.
 
 The optional features are separate interfaces. Implement one only when the TV can do it (all are in `internal/device/device.go`):
 
@@ -50,6 +52,10 @@ The optional features are separate interfaces. Implement one only when the TV ca
   - `Prompter`: where pairing prompts go while connecting.
   - `Knocker`, `DevModer`, `YouTubePlayer`, `AwaitOner`.
 - **On the Session:**
+  - `FallbackApps`: the apps Beam knows IDs for on a TV that won't list its own (`Apps` is `ErrUnsupported`): `beam app` with no name lists those (Samsung). `beam apps --all` still says the TV can't list its apps.
+  - `KeyPacer`: a driver that spaces key presses itself: `beam key` adds no 150 ms wait of its own after each key (Samsung's keyGap).
+  - `NoLaunchParams`: a TV that can't open an app with parameters: `beam app <name> --params` says so before the app is looked up, so nothing reaches the TV (Samsung).
+  - `InputMenu`: a TV that can't list its inputs but has its own menu of them (Samsung's source menu): `beam input` with no argument opens it. On a TV that can't list its inputs, `beam input <n>` asks `SetInput` for an `Input` whose ID is `HDMI_<n>`.
   - `AppResolver`: find the app the user named your own way (`Resolve(ctx, words)`). For example: the TV's list, then the IDs in `shared/apps` the TV says it has, then the words as an ID. `beam` says "no app named" for blank words before asking it. An app it can't find is an `ErrRefused` whose message is the sentence to say. Without it, `beam app` matches on `Apps()`.
   - `AppLabeler`, `Recaller`, `Remoter`, `Piper`, `Notifier`, `Opener`, `Typer`, `Keyboarder`, `GridTyper`, `MediaKeys`, `Screenshotter`, `Pointer`, `Events`, `Seeker`, `YouTubeSearcher`.
 
@@ -71,10 +77,11 @@ Keep a session **lazy** when connecting can show a prompt on the TV. `Status`, v
 - `tool` is the prefix of every message (`samsungtv: ...`).
 - `failedAs: true` makes a refused or unanswered request read `<tool>: <command> failed: <why>` (LG). With `false`, the driver's error is the whole sentence (`<tool>: <why>`, Samsung). Word your errors to match.
 - `usages` holds only the usage lines that differ from the shared ones (`usages` in `voice.go`).
+- `plainVolume: true` prints the volume as the `dlna` tool did (`N` from `vol`, `volume: N` in status), as `samsungtv` let it.
 
 A kind with no Python tool (Roku, say) needs no entry. It speaks as `beam`.
 
-Then add the kind to `goKinds` in `cli.go`, so `beam` stops handing it to the bash `beam`. Any op the driver doesn't do yet must still decline to bash (`c.declined()`), until it does.
+Then add the kind to `goKinds` in `cli.go`, so `beam` stops handing it to the bash `beam`, with the commands the driver does so far (`nil`: all of them); the others still go to the bash `beam`, until it does them.
 
 ## 3a. Speakers
 
@@ -106,7 +113,7 @@ One suite in `tests/contract/` runs against both implementations and checks stdo
   - `BEAM_IMPL=go` runs it with `beam-core` beside it, and a shim of the Python tool on the PATH that records each run. A Go beam that hands the command back can't pass.
 - Text that comes from a library or the OS (`(<why>)`) is pinned by shape with a regex, as `unreachable()` does for LG.
 
-**The driver marker.** The harness has a switch, `SAMSUNG_DRIVER = False` in `samsung_harness.py`; give yours one too. While it's `False`, the Go cases skip with a reason, and a `HandedBack` test checks that every command still goes back to bash. The PR that lands the driver sets it to `True`. From then on, any run of the Python tool under `BEAM_IMPL=go` fails. It is a switch, not a probe, so a driver that quietly starts handing commands back fails instead of skipping.
+**The driver marker.** The harness has a switch, `SAMSUNG_DRIVER = False` in `samsung_harness.py`; give yours one too. While it's `False`, the Go cases skip with a reason, and a `HandedBack` test checks that every command still goes back to bash. The PR that lands the driver sets it to `True`. From then on, any run of the Python tool under `BEAM_IMPL=go` fails. It is a switch, not a probe, so a driver that quietly starts handing commands back fails instead of skipping. A driver that lands in parts says which commands are in so far: Samsung's harness has `GO_COMMANDS` and `SAMSUNG_REST` (part 4 sets it), and `in_go(args)` says which runs must not reach `samsungtv`; for the others it checks the opposite, that the command went back to bash.
 
 Run both ways in strict mode (`BEAM_CONTRACT_STRICT=1`, as CI does). There, a port that's taken or a missing `uv` fails instead of skipping:
 
