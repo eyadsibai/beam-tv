@@ -26,6 +26,7 @@ const (
 	refsKept    = 20000    // a live stream's playlist names new segments for as long as it plays
 	refMax      = 4096     // the longest address taken from a playlist (a hostile one could be MBs)
 	refsBytes   = 16 << 20 // and all the addresses kept, together
+	entriesMax  = 80000    // entries of one playlist, the same address named again included
 )
 
 // relay is a link's media as ffmpeg on this computer reads it, at
@@ -47,7 +48,7 @@ type relay struct {
 	order    *list.List               // the refs, the longest unnamed first
 	next     int
 	refBytes int
-	limits   [2]int // refsKept and refsBytes
+	limits   [3]int // refsKept, refsBytes and entriesMax
 }
 
 type header struct{ name, value string }
@@ -56,7 +57,7 @@ type ref struct{ n, url string }
 
 func newRelay(key string, m Media, page string, port int) *relay {
 	r := &relay{key: key, url: m.URL, port: port, refs: map[string]*list.Element{}, ids: map[string]*list.Element{},
-		order: list.New(), limits: [2]int{refsKept, refsBytes}}
+		order: list.New(), limits: [3]int{refsKept, refsBytes, entriesMax}}
 	for _, u := range []string{m.URL, page} {
 		if home, err := url.Parse(u); err == nil && IsURL(u) {
 			r.homes = append(r.homes, home)
@@ -118,15 +119,26 @@ func everywhere(name string) bool {
 // home says whether an address is on one of the stream's own hosts, where its other headers may
 // go: exactly that host, the port too. The one other place is the same host's HTTPS when that
 // was HTTP, both on their usual ports: the same computer, on a safer line. Never its HTTP when
-// that was HTTPS.
+// that was HTTPS. Names are the same only when they're written in the same ASCII letters, small
+// or not (Go also takes ſ for s).
 func (r *relay) home(to *url.URL) bool {
 	return slices.ContainsFunc(r.homes, func(h *url.URL) bool {
-		if h.Hostname() == "" || !strings.EqualFold(h.Hostname(), to.Hostname()) {
+		if h.Hostname() == "" || asciiLower(h.Hostname()) != asciiLower(to.Hostname()) {
 			return false
 		}
 		return h.Scheme == to.Scheme && portOf(h) == portOf(to) ||
-			h.Scheme == "http" && to.Scheme == "https" && (portOf(h) == portOf(to) || portOf(h) == "80" && portOf(to) == "443")
+			h.Scheme == "http" && portOf(h) == "80" && to.Scheme == "https" && portOf(to) == "443"
 	})
+}
+
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
 }
 
 func portOf(u *url.URL) string {
@@ -335,78 +347,108 @@ func (r *relay) serve(w http.ResponseWriter, req *http.Request, name string, hel
 	w.Write(data)
 }
 
-var uriRe = regexp.MustCompile(`URI="([^"]*)"`)
-
 // rewrite is an HLS playlist with each address in it (a line, or a tag's URI="...") made
-// absolute and pointed at this relay. Every entry is checked before any is kept, so a playlist
-// that's refused leaves the relay's addresses as they were.
+// absolute and pointed at this relay. A first reading collects the addresses and checks them, and
+// stops as soon as there are too many, however many more the playlist has: so one that's refused
+// takes little memory, and leaves the relay's addresses as they were. The number of entries is
+// limited too, each being a line of up to about 90 bytes in what ffmpeg gets.
 func (r *relay) rewrite(text, base string) (string, error) {
-	var found []string
-	var err error
-	// resolve is the absolute address an entry stands for, or "" to leave it as it is.
-	resolve := func(entry string) string {
-		u, jerr := py.Join(base, py.Strip(entry))
-		if jerr != nil { // a malformed address ("http://[x"): left for ffmpeg to fail on
-			return ""
+	text = strings.TrimPrefix(text, "\ufeff") // or its first line would be an entry
+	found := newEntries(base, r.limits)
+	for line := range py.Lines(text) {
+		if _, ok := eachEntry(line, func(entry string) (string, bool) { return "", found.add(entry) }); !ok {
+			return "", errBadUpstream
 		}
-		if len(u) > refMax { // refused whole: not kept (memory), and not left for ffmpeg to
-			err = errBadUpstream // fetch without the relay
-		}
-		if !IsURL(u) { // data:, skd: ... stay as they are
-			return ""
-		}
-		return u
 	}
-	each := func(via func(string) string) string {
-		lines := py.SplitLines(strings.TrimPrefix(text, "\ufeff")) // or its first line would be an entry
-		for i, l := range lines {
-			switch t := py.Strip(l); {
-			case t == "":
-			case !strings.HasPrefix(t, "#"):
-				lines[i] = via(t)
-			case strings.Contains(t, `URI="`):
-				lines[i] = uriRe.ReplaceAllStringFunc(l, func(m string) string {
-					return `URI="` + via(m[len(`URI="`):len(m)-1]) + `"`
-				})
+	names := r.refsFor(found.urls)
+	var out strings.Builder
+	for line := range py.Lines(text) {
+		line, _ = eachEntry(line, func(entry string) (string, bool) {
+			if u := found.at[entry]; u != "" {
+				return names[u], true
 			}
-		}
-		return strings.Join(lines, "\n") + "\n"
+			return entry, true // data:, skd: ... stay as they are
+		})
+		out.WriteString(line)
+		out.WriteByte('\n')
 	}
-	each(func(entry string) string {
-		if u := resolve(entry); u != "" {
-			found = append(found, u)
-		}
-		return entry
-	})
-	if err != nil {
-		return "", err
-	}
-	names, err := r.refsFor(found)
-	if err != nil {
-		return "", err
-	}
-	return each(func(entry string) string {
-		if to := names[resolve(entry)]; to != "" {
-			return to
-		}
-		return entry
-	}), nil
+	return out.String(), nil
 }
 
-// refsFor are the relay's addresses for a playlist's entries, all kept until newer ones push
-// them out. A playlist naming more than the relay keeps is refused whole, never served with
-// addresses already gone.
-func (r *relay) refsFor(urls []string) (map[string]string, error) {
-	names, size := map[string]string{}, 0
-	for _, u := range urls {
-		if _, ok := names[u]; !ok {
-			names[u] = ""
-			size += len(u)
+// eachEntry is a playlist's line with its addresses replaced by via's answers, until via says no
+// more.
+func eachEntry(line string, via func(entry string) (string, bool)) (string, bool) {
+	switch t := py.Strip(line); {
+	case t == "":
+	case !strings.HasPrefix(t, "#"):
+		return via(t)
+	case strings.Contains(t, `URI="`):
+		var out strings.Builder
+		for {
+			before, rest, ok := strings.Cut(line, `URI="`)
+			entry, after, closed := strings.Cut(rest, `"`)
+			if !ok || !closed {
+				break
+			}
+			to, more := via(entry)
+			if !more {
+				return "", false
+			}
+			out.WriteString(before + `URI="` + to + `"`)
+			line = after
 		}
+		return out.String() + line, true
 	}
-	if len(names) > r.limits[0] || size > r.limits[1] {
-		return nil, errBadUpstream
+	return line, true
+}
+
+// entries are a playlist's addresses, as far as it has been read.
+type entries struct {
+	base   string
+	limits [3]int
+	at     map[string]string // each entry's absolute address, "" for one that's left as it is
+	urls   []string          // those addresses, each once
+	has    map[string]string // each of them, to itself: "a" and "./a" keep one long address, not two
+	named  int               // entries, the same ones again included
+	size   int
+}
+
+func newEntries(base string, limits [3]int) *entries {
+	return &entries{base: base, limits: limits, at: map[string]string{}, has: map[string]string{}}
+}
+
+// add takes an entry in, or says that the playlist is to be refused.
+func (e *entries) add(entry string) bool {
+	if e.named++; e.named > e.limits[2] {
+		return false
 	}
+	if _, ok := e.at[entry]; ok {
+		return true
+	}
+	e.at[entry] = ""
+	u, err := py.Join(e.base, py.Strip(entry))
+	switch {
+	case err != nil: // a malformed address ("http://[x"): left for ffmpeg to fail on
+		return true
+	case len(u) > refMax: // refused whole: not kept (memory), and not left for ffmpeg to fetch without the relay
+		return false
+	case !IsURL(u):
+		return true
+	}
+	if same, ok := e.has[u]; ok {
+		e.at[entry] = same
+		return true
+	}
+	e.at[entry], e.has[u] = u, u
+	e.urls = append(e.urls, u)
+	e.size += len(u)
+	return len(e.urls) <= e.limits[0] && e.size <= e.limits[1]
+}
+
+// refsFor are the relay's addresses for a playlist's, which are no more than the relay keeps:
+// all of them are kept until newer ones push them out.
+func (r *relay) refsFor(urls []string) map[string]string {
+	names := make(map[string]string, len(urls))
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, u := range urls {
@@ -427,5 +469,5 @@ func (r *relay) refsFor(urls []string) (map[string]string, error) {
 		delete(r.ids, old.url)
 		r.refBytes -= len(old.url)
 	}
-	return names, nil
+	return names
 }

@@ -85,6 +85,19 @@ func TestItListensOnlyTowardsTheTVs(t *testing.T) {
 	}
 }
 
+// One address, and never all of them: "" and 0.0.0.0 are what a failed look for it gives.
+func TestItNeverListensOnEveryAddress(t *testing.T) {
+	for _, a := range []string{"", "0.0.0.0", "::", "::ffff:0.0.0.0", "0", "localhost", "224.0.0.1", "ff02::1", "255.255.255.255", "127.0.0.1:80"} {
+		s := &Server{Port: freePort(t)}
+		if _, done, err := s.Open(a, nil); err == nil {
+			done()
+			t.Errorf("%q: it listens", a)
+		} else if err.Error() != "can't tell which of this computer's addresses the TV can reach" || len(s.doors) != 0 {
+			t.Errorf("%q: %v", a, err)
+		}
+	}
+}
+
 func TestAnAddressItCantListenOn(t *testing.T) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -287,6 +300,8 @@ func TestAConversionThatFails(t *testing.T) {
 // taken back, whether the TV is reading or has stopped, and the last TV is done.
 func TestAConversionEndedEarly(t *testing.T) {
 	const endless = `echo $$ >"${0%/*}/pid"; while :; do printf "%1000000s"; done`
+	// (with a child of its own that keeps its output open: ffmpeg's end is enough)
+	const child = `echo $$ >"${0%/*}/pid"; (read -r -t 60 line <> <(:)) & echo start; while :; do read -r -t 60 line <> <(:) || :; done`
 	const silent = `echo $$ >"${0%/*}/pid"; echo start; read -r line </dev/tcp/127.0.0.1/1 || :; while :; do read -r -t 60 line <> <(:) || :; done`
 	for _, c := range []struct {
 		name, ffmpeg string
@@ -296,11 +311,17 @@ func TestAConversionEndedEarly(t *testing.T) {
 		{"taken back while it's read", endless, func(c net.Conn, v *Sent, _ func()) { go io.Copy(io.Discard, c); v.Back() }},
 		{"taken back with a TV that has stopped reading", endless, func(_ net.Conn, v *Sent, _ func()) { time.Sleep(300 * time.Millisecond); v.Back() }},
 		{"taken back while ffmpeg says nothing", silent, func(_ net.Conn, v *Sent, _ func()) { v.Back() }},
+		{"taken back, and ffmpeg has a child", child, func(_ net.Conn, v *Sent, _ func()) { v.Back() }},
 		{"the server's door closes", endless, func(_ net.Conn, _ *Sent, close func()) { close() }},
+		{"the server's door closes while ffmpeg says nothing", silent, func(_ net.Conn, _ *Sent, close func()) { close() }},
+		{"the TV hangs up while ffmpeg says nothing", silent, func(c net.Conn, _ *Sent, _ func()) { c.Close() }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir, _ := tools(t, map[string]string{"ffmpeg": c.ffmpeg})
 			s := &Server{Port: freePort(t)}
+			if strings.HasPrefix(c.name, "the TV hangs up while") {
+				s.quietTime = 300 * time.Millisecond
+			} // else nothing may wait for it
 			base, done, err := s.Open("127.0.0.1", nil)
 			if err != nil {
 				t.Fatal(err)
@@ -341,6 +362,164 @@ func TestAConversionEndedEarly(t *testing.T) {
 				t.Error("it counts as played to its end")
 			}
 		})
+	}
+}
+
+// Nor does one whose TV shut its side of the connection end while it has something to send.
+func TestAConversionForATVThatShutItsSide(t *testing.T) {
+	tools(t, map[string]string{"ffmpeg": `for i in 1 2 3 4 5 6 7 8 9; do echo $i; read -r -t 0.1 x <> <(:) || :; done`})
+	v := &Sent{Convert: conversion(false)}
+	s, _, _ := serving(t, v)
+	s.quietTime = 500 * time.Millisecond
+	conn, err := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(s.Port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	io.WriteString(conn, "GET "+v.StreamPath(0, 1)+" HTTP/1.1\r\nHost: x\r\n\r\n")
+	conn.(*net.TCPConn).CloseWrite()
+	if got, _ := io.ReadAll(conn); !strings.HasSuffix(string(got), "8\n9\n") || !v.Done() {
+		t.Errorf("%q", got)
+	}
+}
+
+// Nor one that shut its side and is paused: what it's sent waits, for as long as it likes.
+func TestAPausedTVThatShutItsSide(t *testing.T) {
+	tools(t, map[string]string{"ffmpeg": `printf %030000000d 0; echo end`})
+	v := &Sent{Convert: conversion(false)}
+	s, _, _ := serving(t, v)
+	s.quietTime = 200 * time.Millisecond
+	conn, err := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(s.Port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	io.WriteString(conn, "GET "+v.StreamPath(0, 1)+" HTTP/1.1\r\nHost: x\r\n\r\n")
+	conn.(*net.TCPConn).CloseWrite()
+	time.Sleep(time.Second)
+	if got, err := io.ReadAll(conn); err != nil || len(got) < 30000000 || !strings.HasSuffix(string(got), "end\n") {
+		t.Errorf("%d bytes, %v", len(got), err)
+	}
+}
+
+// A TV has its headers before ffmpeg has anything: some give up on a server that takes its time.
+func TestHeadersComeBeforeTheVideo(t *testing.T) {
+	dir, _ := tools(t, map[string]string{"ffmpeg": `while [ ! -e "${0%/*}/go" ]; do read -r -t 0.02 x <> <(:); done; echo video`})
+	v := &Sent{Convert: conversion(false)}
+	s, _, _ := serving(t, v)
+	resp, err := (&http.Client{Timeout: 20 * time.Second}).Get("http://127.0.0.1:" + strconv.Itoa(s.Port) + v.StreamPath(0, 1))
+	if err != nil {
+		t.Fatal(err) // ffmpeg waits for this test
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "video/x-matroska" {
+		t.Error(resp.StatusCode, resp.Header)
+	}
+	os.WriteFile(filepath.Join(dir, "go"), nil, 0o600)
+	if body, _ := io.ReadAll(resp.Body); string(body) != "video\n" {
+		t.Errorf("%q", body)
+	}
+}
+
+// ffmpeg has ended well, and a child of its own hasn't: the stream ends, played to its end.
+func TestAChildOfFFmpegs(t *testing.T) {
+	tools(t, map[string]string{"ffmpeg": `(read -r -t 30 x <> <(:)) >/dev/null & echo video`})
+	v := &Sent{Convert: conversion(false)}
+	_, get, _ := serving(t, v)
+	start := time.Now()
+	if _, body := get("GET", v.StreamPath(0, 1)); body != "video\n" || !v.Done() || time.Since(start) > 15*time.Second {
+		t.Errorf("%q, done %v, after %s", body, v.Done(), time.Since(start))
+	}
+}
+
+// A request has to come within a time, and be of a usual size; a stranger has no say at all.
+func TestWhoHoldsTheServerUp(t *testing.T) {
+	s := &Server{Port: freePort(t), headerTime: 300 * time.Millisecond}
+	_, done, err := s.Open("127.0.0.1", []string{"127.0.0.3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	ask := func(from, text string) (answer string, after time.Duration) {
+		t.Helper()
+		d := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP(from)}}
+		c, err := d.Dial("tcp", "127.0.0.1:"+strconv.Itoa(s.Port))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		c.SetDeadline(time.Now().Add(20 * time.Second))
+		start := time.Now()
+		io.WriteString(c, text)
+		b, err := io.ReadAll(c)
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Errorf("from %s: it's still open", from)
+		}
+		return string(b), time.Since(start)
+	}
+	const start = "GET /x HTTP/1.1\r\nHost: x\r\n"
+	if got, after := ask("127.0.0.1", start); strings.HasPrefix(got, "HTTP/1.1 2") || after < 200*time.Millisecond {
+		t.Errorf("half a request: %q after %s", got, after)
+	}
+	if got, _ := ask("127.0.0.1", start+"X: "+strings.Repeat("a", 100<<10)+"\r\n\r\n"); got != "" && !strings.HasPrefix(got, "HTTP/1.1 431 ") {
+		t.Errorf("100 KB of headers: %q", got)
+	}
+	if runtime.GOOS != "linux" { // the only system with more than one loopback address
+		return
+	}
+	if got, _ := ask("127.0.0.3", start+"\r\n"); !strings.HasPrefix(got, "HTTP/1.1 404 ") {
+		t.Errorf("the TV: %q", got)
+	}
+	for _, text := range []string{"", start, start + "\r\n"} { // answered before it has asked
+		if got, _ := ask("127.0.0.2", text); !strings.HasPrefix(got, "HTTP/1.1 403 ") {
+			t.Errorf("a stranger: %q", got)
+		}
+	}
+}
+
+// What the relay's key is in, and what a site puts in an error, stays out of the log.
+func TestALinkInWhatFFmpegSaid(t *testing.T) {
+	tools(t, map[string]string{"ffmpeg": `echo "Error opening http://127.0.0.1:5/relay/KEY/v.mp4: 403" >&2; exit 1`})
+	v := &Sent{Convert: conversion(false)}
+	_, get, log := serving(t, v)
+	get("GET", v.StreamPath(0, 1))
+	if log() != "ffmpeg: Error opening the link 403" {
+		t.Error(log())
+	}
+}
+
+// The file goes away: while it's sent, what's open is sent; after that there's nothing.
+func TestAFileThatGoes(t *testing.T) {
+	film := filepath.Join(t.TempDir(), "a.mp4")
+	os.WriteFile(film, make([]byte, 30<<20), 0o600) // more than a socket holds
+	v := &Sent{File: film}
+	s, _, _ := serving(t, v)
+	address := "http://127.0.0.1:" + strconv.Itoa(s.Port) + v.FilePath()
+	client := &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+	resp, err := client.Get(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(film); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := io.Copy(io.Discard, resp.Body); n != 30<<20 || err != nil {
+		t.Error(n, err)
+	}
+	resp.Body.Close()
+	if resp, err := client.Get(address); err == nil {
+		resp.Body.Close()
+		t.Error("after it has gone: ", resp.Status)
+	}
+	// Cut short while it's sent, it isn't sent as if it were whole
+	os.WriteFile(film, make([]byte, 30<<20), 0o600)
+	if resp, err = client.Get(address); err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	os.Truncate(film, 20<<20)
+	if n, err := io.Copy(io.Discard, resp.Body); err == nil || n > 25<<20 {
+		t.Error(n, err)
 	}
 }
 

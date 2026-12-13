@@ -1,6 +1,7 @@
 package caster
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -12,6 +13,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -38,6 +40,9 @@ type Server struct {
 	Log   func(level, line string)
 	Debug bool // log what the TVs ask for (CAST_DEBUG=1), to see why one won't play something
 
+	headerTime time.Duration // a TV has to send its request's headers in; 10 s when it's 0
+	quietTime  time.Duration // a conversion may say nothing once its TV may have hung up; 30 s when it's 0
+
 	mu     sync.Mutex
 	doors  map[string]*door // by the address they listen on
 	tvs    map[string]int   // the addresses that may connect, and how many TVs have each
@@ -51,6 +56,36 @@ type door struct {
 	listener net.Listener
 	server   *http.Server
 	users    int
+	close    context.CancelFunc // ends doorClosed
+}
+
+// doorClosed is, in a request's context, the one that's done when the request's door closes. The
+// request's own is done sooner: once its TV has no more to say, though it may still read.
+type doorClosed struct{}
+
+// guarded turns strangers away as they connect, before they've sent a word to keep.
+type guarded struct {
+	net.Listener
+	admits func(ip string) bool
+}
+
+func (g guarded) Accept() (net.Conn, error) {
+	for {
+		c, err := g.Listener.Accept()
+		if err != nil {
+			return nil, err
+		}
+		ip, _, _ := net.SplitHostPort(c.RemoteAddr().String())
+		if g.admits(plainIP(ip)) {
+			return c, nil
+		}
+		go func() {
+			defer c.Close()
+			c.SetDeadline(time.Now().Add(time.Second))
+			io.WriteString(c, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+			io.CopyN(io.Discard, c, 64<<10) // closed with its request unread, it might lose the answer
+		}()
+	}
 }
 
 // CannotListen is an address the server couldn't listen on.
@@ -76,10 +111,14 @@ func (s *Server) log(level, line string) {
 	}
 }
 
-// Open lets a TV in: its addresses, at this computer's address that faces it. The returned
-// base is what the TV's links start with. done lets go of both; the last one closes the door,
-// and with it what's still being sent there.
+// Open lets a TV in: its addresses, at this computer's address that faces it, which has to be
+// one address and not all of them. The returned base is what the TV's links start with. done
+// lets go of both; the last one closes the door, and with it what's still being sent there.
 func (s *Server) Open(facing string, tv []string) (base string, done func(), err error) {
+	ip, err := netip.ParseAddr(facing)
+	if ip = ip.Unmap(); err != nil || ip.IsUnspecified() || ip.IsMulticast() || ip == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
+		return "", nil, errors.New("can't tell which of this computer's addresses the TV can reach")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	closeDoor, err := s.open(facing)
@@ -115,12 +154,17 @@ func (s *Server) open(address string) (close func(), err error) {
 		if err != nil {
 			return nil, &CannotListen{address, s.Port, err}
 		}
-		d = &door{listener: l, server: &http.Server{Handler: s, ReadHeaderTimeout: time.Minute, ErrorLog: log.New(io.Discard, "", 0)}}
+		ended, end := context.WithCancel(context.Background())
+		d = &door{listener: l, close: end, server: &http.Server{Handler: s, ErrorLog: log.New(io.Discard, "", 0),
+			ReadHeaderTimeout: cmp.Or(s.headerTime, 10*time.Second), MaxHeaderBytes: 16 << 10, // a TV's are a few hundred bytes
+			BaseContext: func(net.Listener) context.Context {
+				return context.WithValue(context.Background(), doorClosed{}, ended)
+			}}}
 		if s.doors == nil {
 			s.doors = map[string]*door{}
 		}
 		s.doors[address] = d
-		go d.server.Serve(l)
+		go d.server.Serve(guarded{l, s.admits})
 	}
 	d.users++
 	return func() {
@@ -128,6 +172,7 @@ func (s *Server) open(address string) (close func(), err error) {
 			delete(s.doors, address)
 			d.listener.Close() // here, and not only when Serve has got as far as knowing it
 			d.server.Close()
+			d.close()
 		}
 	}, nil
 }
@@ -278,7 +323,11 @@ func (s *Server) find(token string) *Sent {
 	return found
 }
 
+// admits says whether an address may ask for anything: a TV that's been let in, or this computer.
 func (s *Server) admits(ip string) bool {
+	if ip == "127.0.0.1" || ip == "::1" {
+		return true
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.tvs[ip] > 0
@@ -319,15 +368,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		webserve.Error(w, r, 501, "Unsupported method ("+py.Repr(r.Method)+")")
 		return
 	}
-	here := from == "127.0.0.1" || from == "::1"
-	if !here && !s.admits(from) {
+	if !s.admits(from) { // let go of since it connected
 		webserve.Error(w, r, 403, "")
 		return
 	}
 	if parts[0] == "relay" {
 		// For ffmpeg, which asks at the address it was given. Any page in a browser here can
 		// reach this port too, under a name of its own that it has pointed at 127.0.0.1
-		if !here || r.Host != "127.0.0.1:"+strconv.Itoa(s.Port) {
+		if from != "127.0.0.1" || r.Host != "127.0.0.1:"+strconv.Itoa(s.Port) {
 			webserve.Error(w, r, 403, "")
 			return
 		}
@@ -411,7 +459,7 @@ func (v *Sent) serveSubs(w http.ResponseWriter, r *http.Request, path string, pa
 }
 
 // serveStream converts the video for this one request, from `at` seconds in, until the TV hangs
-// up or the video is taken back.
+// up, the video is taken back, or the TV's door closes.
 func (v *Sent) serveStream(w http.ResponseWriter, r *http.Request, at float64) {
 	h := w.Header()
 	h["Content-Type"] = []string{"video/x-matroska"}
@@ -438,17 +486,43 @@ func (v *Sent) serveStream(w http.ResponseWriter, r *http.Request, at float64) {
 	// for writing, which one that still reads may do
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
-	defer context.AfterFunc(v.ended, func() {
+	end := func() {
 		stop()
 		out.SetWriteDeadline(time.Now()) // a TV that has stopped reading holds nothing up
-	})()
+	}
+	defer context.AfterFunc(v.ended, end)()
+	if closed, ok := r.Context().Value(doorClosed{}).(context.Context); ok {
+		defer context.AfterFunc(closed, end)()
+	}
 	log := v.server.log
-	wrote, err := v.Convert.stream(ctx, w, at, false, log)
+	to := &watched{ResponseWriter: w}
+	// Once the TV has shut its side it may have hung up, which shows only when something is sent
+	// to it. ffmpeg may have nothing to send for as long as it likes (a server that doesn't
+	// answer), so then it has some time to say something
+	defer context.AfterFunc(r.Context(), func() {
+		shut := time.Now().UnixNano()
+		quiet := cmp.Or(v.server.quietTime, 30*time.Second)
+		for ctx.Err() == nil {
+			since := time.Duration(0)
+			if last := to.last.Load(); last != sending {
+				since = time.Since(time.Unix(0, max(last, shut)))
+			}
+			if since >= quiet {
+				end()
+				return
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(quiet - since):
+			}
+		}
+	})()
+	wrote, err := v.Convert.stream(ctx, to, at, false, log)
 	var failed *exec.ExitError
 	if wrote == 0 && v.Convert.Fallback != nil && errors.As(err, &failed) {
 		// The graphics card's encoder refused this video before anything came out of it
 		log("WARN", "hardware encode produced no output; falling back to libx264")
-		wrote, err = v.Convert.stream(ctx, w, at, true, log)
+		wrote, err = v.Convert.stream(ctx, to, at, true, log)
 	}
 	if v.server.Debug {
 		how := "ffmpeg ended"
@@ -460,6 +534,29 @@ func (v *Sent) serveStream(w http.ResponseWriter, r *http.Request, at float64) {
 	if err == nil {
 		v.done.Store(true)
 	}
+}
+
+// watched notes when something was last sent to a TV.
+type watched struct {
+	http.ResponseWriter
+	last atomic.Int64 // or sending
+}
+
+// sending is while the TV takes what it's sent, which can be long when it's paused. One that has
+// gone makes the sending fail, so it needs no time limit.
+const sending = math.MaxInt64
+
+func (w *watched) Write(p []byte) (int, error) {
+	w.last.Store(sending)
+	defer func() { w.last.Store(time.Now().UnixNano()) }()
+	return w.ResponseWriter.Write(p)
+}
+
+// FlushError is what http.ResponseController's Flush calls.
+func (w *watched) FlushError() error {
+	w.last.Store(sending)
+	defer func() { w.last.Store(time.Now().UnixNano()) }()
+	return http.NewResponseController(w.ResponseWriter).Flush()
 }
 
 var errHungUp = errors.New("the TV hung up")
@@ -508,7 +605,7 @@ func (c *Conversion) stream(ctx context.Context, w http.ResponseWriter, at float
 		err = nil
 	}
 	if line := said.line(); err != nil && line != "" {
-		log("", "ffmpeg: "+line)
+		log("", "ffmpeg: "+withoutLinks(line)) // the relay's address has its key in it
 	}
 	return wrote, err
 }

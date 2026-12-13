@@ -6,10 +6,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+	"unsafe"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
@@ -96,6 +99,8 @@ func TestWhereALinksHeadersGo(t *testing.T) {
 		// a name that only looks the same
 		{"https://media.example/a", "https://page.example/w", "https://MEDIA.Example/b", true},
 		{"https://media.example/a", "https://page.example/w", "https://media.example./b", false},
+		{"https://nas/a", "https://nas/w", "https://na\u017f/b", false}, // a long s, which Go folds into s
+		{"https://\u00c9t\u00e9.example/a", "https://x/w", "https://\u00c9T\u00e9.example/b", true},
 		{"https://media.example/a", "https://page.example/w", "https://eu.media.example/b", false},
 		{"https://eu.media.example/a", "https://eu.media.example/w", "https://media.example/b", false},
 		{"https://media.example/a", "https://page.example/w", "https://media.example.evil.example/b", false},
@@ -108,7 +113,7 @@ func TestWhereALinksHeadersGo(t *testing.T) {
 		{"http://nas.example/a", "http://nas.example/w", "https://www.nas.example/b", false},
 		{"http://nas.example/a", "http://nas.example/w", "https://nas.example:8443/b", false},
 		{"http://nas.example:8096/a", "http://nas.example:8096/w", "https://nas.example/b", false},
-		{"http://nas.example:8096/a", "http://nas.example:8096/w", "https://nas.example:8096/b", true},
+		{"http://nas.example:8096/a", "http://nas.example:8096/w", "https://nas.example:8096/b", false},
 		{"http://nas.example:8096/a", "http://nas.example:8096/w", "http://nas.example:8096/b", true},
 		// never down from HTTPS: neither the media's nor the page's
 		{"https://nas.example/a", "https://nas.example/w", "http://nas.example/b", false},
@@ -506,10 +511,10 @@ func TestNoTypeIsMadeUp(t *testing.T) {
 
 func TestAPlaylistRewritten(t *testing.T) {
 	r := newRelay("KEY", Media{URL: "https://m.example/a/v.m3u8"}, "", 5)
-	got, err := r.rewrite("\ufeff#EXTM3U\r\n#EXT-X-MAP:URI=\"init.mp4?t=1\",BYTERANGE=\"1@0\"\n\n  seg.ts  \n#EXT-X-KEY:URI=\"skd://k\"\n#x URI=\"\"\nseg.ts\ndata:,x\nhttp://[x\n//other.example/b.toolongextension", "https://m.example/b/v.m3u8")
+	got, err := r.rewrite("\ufeff#EXTM3U\r\n#EXT-X-MAP:URI=\"init.mp4?t=1\",BYTERANGE=\"1@0\"\n\n  seg.ts  \n#EXT-X-KEY:URI=\"skd://k\"\n#x URI=\"\"\n#y URI=\"open\nseg.ts\ndata:,x\nhttp://[x\n//other.example/b.toolongextension", "https://m.example/b/v.m3u8")
 	const to = "http://127.0.0.1:5/relay/KEY/"
 	want := "#EXTM3U\n#EXT-X-MAP:URI=\"" + to + "0.mp4\",BYTERANGE=\"1@0\"\n\n" + to + "1.ts\n#EXT-X-KEY:URI=\"skd://k\"\n#x URI=\"" +
-		to + "2.m3u8\"\n" + to + "1.ts\ndata:,x\nhttp://[x\n" + to + "3\n"
+		to + "2.m3u8\"\n#y URI=\"open\n" + to + "1.ts\ndata:,x\nhttp://[x\n" + to + "3\n"
 	if err != nil || got != want {
 		t.Errorf("%v\n%s\nwant\n%s", err, got, want)
 	}
@@ -523,7 +528,7 @@ func TestAPlaylistRewritten(t *testing.T) {
 
 func TestTheRelayKeepsOnlySoManyAddresses(t *testing.T) {
 	r := newRelay("KEY", Media{URL: "https://m.example/v.m3u8"}, "", 5)
-	r.limits = [2]int{3, 100}
+	r.limits = [3]int{3, 100, 8}
 	kept := func() (out []string) {
 		for e := r.order.Front(); e != nil; e = e.Next() {
 			out = append(out, strings.TrimPrefix(e.Value.(*ref).url, "https://m.example/"))
@@ -543,11 +548,124 @@ func TestTheRelayKeepsOnlySoManyAddresses(t *testing.T) {
 		{"w x y z", false, "c a d"},
 		{"x x x x", true, "a d x"},
 		{strings.Repeat("l", 40) + " " + strings.Repeat("m", 40), false, "a d x"}, // too many bytes
+		{"x" + strings.Repeat(" x", 8), false, "a d x"},                           // too many entries, if all the same
 		{strings.Repeat("l", 60), true, "x " + strings.Repeat("l", 60)},           // room made for them
 	} {
 		_, err := r.rewrite(strings.ReplaceAll(c.names, " ", "\n"), "https://m.example/v")
 		if got := strings.Join(kept(), " "); got != c.want || (err == nil) != c.ok {
 			t.Errorf("after %s: %s (%v), want %s", c.names, got, err, c.want)
 		}
+	}
+}
+
+// A playlist can be small and stand for a great deal: many entries on a long address.
+func TestAPlaylistThatStandsForTooMuch(t *testing.T) {
+	long := "https://evil.example/" + strings.Repeat("x", 3000) + "/"
+	for name, c := range map[string]struct {
+		body string
+		ok   bool
+	}{
+		"the same entry over and over": {strings.Repeat("a\n", playlistMax/3), false},
+		"a tag with entry after entry": {"#X:" + strings.Repeat(`URI="",`, playlistMax/8), false},
+		"another one each time":        {manyLines(1_000_000), false},
+		"nothing but line breaks":      {strings.Repeat("\n", playlistMax/2), true},
+		"a long film":                  {manyLines(5000), true},
+	} {
+		onWeb(t, map[string]func(*http.Request) *http.Response{long + "v.m3u8": answer(200, "#EXTM3U\n"+c.body)})
+		path, get, _ := relaying(t, Media{URL: long + "v.m3u8"}, "")
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		w := get("GET", path)
+		runtime.ReadMemStats(&after)
+		// Everything that was ever asked for, whether it was given back meanwhile or not
+		if used := (after.TotalAlloc - before.TotalAlloc) >> 20; (w.Code == 200) != c.ok || !c.ok && w.Code != 502 || used > 250 {
+			t.Errorf("%s: %d, %d MiB", name, w.Code, used)
+		}
+	}
+}
+
+func manyLines(n int) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, "%d\n", i)
+	}
+	return b.String()
+}
+
+// One address written in many ways is kept once.
+func TestOneAddressWrittenInManyWays(t *testing.T) {
+	e := newEntries("https://m.example/v.m3u8", [3]int{1, 100, 10})
+	for _, entry := range []string{"a", "./a", "x/../a", "/a"} {
+		if !e.add(entry) {
+			t.Error(entry, "is refused")
+		}
+	}
+	if len(e.urls) != 1 || len(e.at) != 4 {
+		t.Fatal(e.urls, e.at)
+	}
+	for entry, u := range e.at {
+		if unsafe.StringData(u) != unsafe.StringData(e.urls[0]) {
+			t.Errorf("%s has a copy of its own", entry)
+		}
+	}
+}
+
+// A name and password in a link go to its server, as a browser sends them, and no further.
+func TestANameAndPasswordInALink(t *testing.T) {
+	var asked []string
+	note := func(body string) func(*http.Request) *http.Response {
+		return func(r *http.Request) *http.Response {
+			asked = append(asked, r.URL.Host+" "+r.Header.Get("Authorization"))
+			return answer(200, body)(r)
+		}
+	}
+	const own = "https://me:secret@m.example/v.m3u8"
+	onWeb(t, map[string]func(*http.Request) *http.Response{
+		own:                                note("#EXTM3U\na.ts\nhttps://other.example/b.ts\n"),
+		"https://me:secret@m.example/a.ts": note("a"),
+		"https://other.example/b.ts":       note("b"),
+	})
+	path, get, _ := relaying(t, Media{URL: own}, "")
+	for _, line := range strings.Fields(get("GET", path).Body.String())[1:] {
+		u, _ := url.Parse(line)
+		if w := get("GET", u.Path); w.Code != 200 {
+			t.Errorf("%s: %d", line, w.Code)
+		}
+	}
+	if got := strings.Join(asked, "|"); got != "m.example Basic bWU6c2VjcmV0|m.example Basic bWU6c2VjcmV0|other.example " {
+		t.Error(got)
+	}
+}
+
+// ffmpeg hangs up (a seek, or the end): the request to the server ends too.
+func TestTheRequestEndsWithFFmpegs(t *testing.T) {
+	ended := make(chan bool, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write(make([]byte, 64<<10)) // more than the relay holds before it sends any
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+			ended <- true
+		case <-time.After(20 * time.Second):
+			ended <- false
+		}
+	}))
+	defer srv.Close()
+	s := &Server{Port: freePort(t)}
+	defer s.ForgetRelays()
+	at, err := s.Relay([]Media{{URL: srv.URL + "/v.mp4"}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Get(at[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(resp.Body, make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if !<-ended {
+		t.Error("it goes on")
 	}
 }
