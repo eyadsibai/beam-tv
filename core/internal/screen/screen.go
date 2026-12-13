@@ -127,6 +127,7 @@ type Screen struct {
 	lost    bool         // the undo couldn't start the one from before again
 	closed  bool         // it closed Moonlight on the TV's screen
 	opened  bool         // it asked the TV to open it
+	stale   bool         // there was no stream, but an off that the TV didn't answer left its notes
 	shown   string       // what the TV showed then, before it opened
 	before  string       // the app it showed before the stream
 	mine    [2]time.Time // this command's stream (stamp)
