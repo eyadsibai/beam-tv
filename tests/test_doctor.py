@@ -111,6 +111,16 @@ class DoctorTests(unittest.TestCase):
             self.assertEqual(doctor.unit_runs(f"[Service]\nExecStart=/usr/bin/{tool} off\n"), tool)
             self.assertIn("beam tv <command>", advice)
 
+    def test_a_user_unit_that_still_runs_cectv(self):
+        self.write()
+        units = self.conf.parent / "systemd" / "user"
+        units.mkdir(parents=True)
+        (units / "desk-off.service").write_text("[Service]\nExecStart=%h/.local/bin/cectv off\n")
+        c = self.checks()[("tools", "desk-off.service runs cectv")]
+        self.assertEqual(c["status"], doctor.WARN)
+        self.assertIn("cectv find is beam adapters", c["detail"])
+        self.assertEqual(set(doctor.REMOVED_TOOLS), {"lgtv", "samsungtv", "cectv"})
+
     def test_lgtv_as_a_units_command_not_its_argument(self):
         for line, runs in (
                 ("ExecStart=lgtv off", True),
