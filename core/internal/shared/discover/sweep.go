@@ -70,6 +70,10 @@ func (s sweep) run(ctx context.Context, nets []Network, got func(from netip.Addr
 		}()
 	}
 	for _, n := range nets {
+		if !Allowed(n.Own.String()) {
+			note(errOff)
+			continue
+		}
 		hosts, each := n.hosts(), max(1, socketHolds/len(s.packets))
 		for r := range s.rounds {
 			spawn(func() {
@@ -86,7 +90,7 @@ func (s sweep) run(ctx context.Context, nets []Network, got func(from netip.Addr
 					spawn(func() { read(ctx, c, n, &mu, got) })
 					if first == 0 {
 						for _, p := range s.packets {
-							note(send(ctx, c, p, s.group, n.Own, until))
+							note(send(ctx, c, p, s.group, until))
 						}
 					}
 					for i, h := range hosts[first:min(first+each, len(hosts))] {
@@ -94,7 +98,7 @@ func (s sweep) run(ctx context.Context, nets []Network, got func(from netip.Addr
 							return
 						}
 						for _, p := range s.packets {
-							note(send(ctx, c, p, netip.AddrPortFrom(h, s.group.Port()), h, until))
+							note(send(ctx, c, p, netip.AddrPortFrom(h, s.group.Port()), until))
 						}
 					}
 				}
@@ -148,11 +152,11 @@ func read(ctx context.Context, c *net.UDPConn, n Network, mu *sync.Mutex, got fu
 
 var errOff = errors.New("BEAM_NO_DISCOVERY is set")
 
-// send sends p to dst, trying again until then when the system has no room for it. Where it
-// ends up is for (for a multicast, the network's own address): with BEAM_NO_DISCOVERY, only
-// loopback gets anything.
-func send(ctx context.Context, c *net.UDPConn, p []byte, dst netip.AddrPort, ends netip.Addr, until time.Time) error {
-	if !Allowed(ends.String()) {
+// send sends p to dst, trying again until then when the system has no room for it. With
+// BEAM_NO_DISCOVERY only loopback gets anything (a multicast stays on the network of the
+// address it's sent from, which run checks).
+func send(ctx context.Context, c *net.UDPConn, p []byte, dst netip.AddrPort, until time.Time) error {
+	if !dst.Addr().IsMulticast() && !Allowed(dst.Addr().String()) {
 		return errOff
 	}
 	for {

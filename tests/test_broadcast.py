@@ -771,15 +771,29 @@ class SharedStreamTests(unittest.TestCase):
         self.assertEqual(ss.runs, 1)
 
     def test_the_start_is_let_go_once_read_and_a_late_tv_is_told(self):
+        # ffmpeg writes 4 MB, then the rest once the TV has read those: what's read is dropped
+        # only when more comes, in steps of 4 MB or more
+        first, go = 4 << 20, pathlib.Path(_SANDBOX) / "ffmpeg-go-on"
+        self.addCleanup(go.unlink, missing_ok=True)
+        script = f"""if True:
+            import os, sys, time
+            data, out = bytes(range(256)) * {len(self.DATA) // 256}, sys.stdout.buffer
+            out.write(data[:{first}])
+            out.flush()
+            while not os.path.exists({str(go)!r}):
+                time.sleep(0.02)
+            out.write(data[{first}:])"""
         with mock.patch.object(cast, "BROADCAST_JOIN", 0):
-            ss = self.stream(expect={"10.0.0.2"})
+            ss = self.stream(expect={"10.0.0.2"}, script=script)
             out = io.BytesIO()
-            self.reader(ss, "10.0.0.2", out).join(20)
-            wait_for(lambda: ss.done, 10, "ffmpeg to end")
+            t = self.reader(ss, "10.0.0.2", out)
+            wait_for(lambda: [r[0] for r in list(ss.readers.values())] == [first], 60, "the TV to read the first 4 MB")
+            self.assertEqual(ss.base, 0)
+            go.touch()
+            t.join(60)
+            wait_for(lambda: ss.done, 60, "ffmpeg to end")
             self.assertEqual(out.getvalue(), self.DATA)
-            with ss.cond:  # what's been read is dropped at the next look for room
-                ss._room()
-            self.assertGreater(ss.base, 0)
+            self.assertEqual(ss.base, first)
             self.assertIsNone(ss.attach("10.0.0.3"))
 
     def test_a_tv_that_stops_reading_is_let_go_and_the_rest_go_on(self):

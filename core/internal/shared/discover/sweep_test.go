@@ -239,6 +239,12 @@ func TestBrowseDropsTheSameAnswerAgainAndLimitsADevice(t *testing.T) {
 	if c := Casts(answers)[netip.MustParseAddr("127.77.0.3")]; c.Name != "Den TV" || !c.Video {
 		t.Errorf("%+v", c)
 	}
+	all := maxAnswers
+	defer func() { maxAnswers = all }()
+	maxAnswers = 4
+	if answers, err := Browse(context.Background(), []Network{n}, CastService); len(answers) != 4 || err != nil {
+		t.Errorf("%d answers, %v", len(answers), err)
+	}
 }
 
 func TestASweepEnds(t *testing.T) {
@@ -273,11 +279,13 @@ func TestOffSendsNothingPastLoopback(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	away := netip.MustParseAddr("192.0.2.7")
-	for _, dst := range []netip.AddrPort{netip.AddrPortFrom(away, 5353), mdnsSweep.group} {
-		if err := send(context.Background(), c, []byte("x"), dst, away, time.Now()); !errors.Is(err, errOff) {
-			t.Errorf("%v: %v", dst, err)
-		}
+	if err := send(context.Background(), c, []byte("x"), netip.MustParseAddrPort("192.0.2.7:5353"), time.Now()); !errors.Is(err, errOff) {
+		t.Error(err)
+	}
+	away := netip.MustParsePrefix("192.0.2.0/30")
+	nets := []Network{{Own: netip.MustParseAddr("192.0.2.1"), Link: away, Search: away}}
+	if err := quick(9, "a").run(context.Background(), nets, nil); !errors.Is(err, errOff) {
+		t.Error("a network's multicast:", err)
 	}
 }
 
@@ -318,8 +326,9 @@ func TestNoRoom(t *testing.T) {
 	}
 }
 
-// When nothing can be sent anywhere, that's an error, not a network without devices.
+// When not even one socket can be had, or nothing can be sent anywhere, that's an error, not a network without devices.
 func TestNoRequestSent(t *testing.T) {
+	t.Setenv("BEAM_NO_DISCOVERY", "0") // the address is nobody's here, so no socket can have it
 	gone := Network{Own: netip.MustParseAddr("192.0.2.1"), Link: netip.MustParsePrefix("192.0.2.0/30"), Search: netip.MustParsePrefix("192.0.2.0/30")}
 	if err := quick(9, "a").run(context.Background(), []Network{gone}, nil); err == nil {
 		t.Error("no error")

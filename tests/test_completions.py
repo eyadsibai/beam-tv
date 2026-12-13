@@ -19,11 +19,14 @@ BIN = ROOT / ".local" / "bin"
 BASH = ROOT / ".local" / "share" / "bash-completion" / "completions"
 FISH = ROOT / ".config" / "fish" / "completions"
 ZSH = ROOT / ".local" / "share" / "zsh" / "site-functions"
-TOOLS = ["beam", "androidtv", "cectv", "cast", "tv-screen", "dlna"]
+TOOLS = ["beam", "androidtv", "cast", "tv-screen", "dlna"]
 # An LG TV's commands are beam-core's (beam tv <command>): its help text, in Go
 TV_GO = ROOT / "core" / "internal" / "cli" / "tv.go"
 LG = "beam -t living_room tv"
 SAMSUNG = "beam -t office tv"
+# ...and a TV's over HDMI-CEC, with a help text of their own
+CEC_GO = ROOT / "core" / "internal" / "cli" / "voice.go"
+CEC = "beam -t desk tv"
 # bedroom is the current TV (an Android TV, by an alias), living_room an LG, box casting
 # only, kitchen a Chromecast, desk one over HDMI-CEC (by an alias), and office a Samsung that
 # only the learned file knows
@@ -64,8 +67,15 @@ def samsung_subcommands():
     return tv_subcommands("samsungHelp")
 
 
+def cec_subcommands():
+    """The commands beam tv's help lists for a TV over HDMI-CEC (cecHelp in voice.go)."""
+    go = CEC_GO.read_text(encoding="utf-8")
+    text = go[go.index("const cecHelp = `") + len("const cecHelp = `"):]
+    return parse_help(text[:text.index("`")], "beam tv")
+
+
 def help_subcommands(tool, env):
-    """The subcommands a tool's --help lists: `  cectv on | off`, `  cast play|pause|stop`,
+    """The subcommands a tool's --help lists: `  samsungtv on | off`, `  cast play|pause|stop`,
     `  cast remove <n> | move <n> <m> | clear`, ..."""
     source = (BIN / tool).read_text(encoding="utf-8")
     if source.partition("\n")[0].endswith(("bash", "/sh")):  # shell scripts (packages rewrite the shebangs)
@@ -115,24 +125,25 @@ class Completions(unittest.TestCase):
         cls.env.pop("BEAM_PYTHON", None)
         cls.env.pop("BEAM_SONOS", None)
         cls.subs = {t: help_subcommands(t, cls.env) for t in TOOLS}
-        cls.subs[LG], cls.subs[SAMSUNG] = lg_subcommands(), samsung_subcommands()
+        cls.subs[LG], cls.subs[SAMSUNG], cls.subs[CEC] = lg_subcommands(), samsung_subcommands(), cec_subcommands()
 
     @classmethod
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
     def test_help_is_parsed(self):
-        for tool in [*TOOLS, LG, SAMSUNG]:
+        for tool in [*TOOLS, LG, SAMSUNG, CEC]:
             self.assertGreaterEqual(len(self.subs[tool]), 5, tool)
         self.assertIn("speakers", self.subs["beam"])
         self.assertIn("rew", self.subs[LG])
         self.assertIn("pair", self.subs[SAMSUNG])
+        self.assertLessEqual({"find", "host", "on", "off", "prev"}, self.subs[CEC])
         self.assertLessEqual({"move", "clear", "prev", "jump"}, self.subs["cast"])
         self.assertLessEqual(CAST_INTERNAL, self.subs["cast"])
 
     def check_shell(self, complete):
         """The checks every shell passes. complete("beam -t ", env=None) -> the set of matches."""
-        for tool in [*TOOLS, LG, SAMSUNG]:
+        for tool in [*TOOLS, LG, SAMSUNG, CEC]:
             with self.subTest(tool=tool):
                 self.assertLessEqual(self.subs[tool], complete(f"{tool} "))
         self.assertEqual(complete("beam -t "), TVS)
@@ -163,12 +174,12 @@ class Completions(unittest.TestCase):
         self.assertLessEqual({"45m", "1h30m"}, complete("beam tv off --in "))
         self.assertFalse(complete("beam -t box tv off --"))
         self.assertFalse(complete("beam -t kitchen tv off --"))  # a Chromecast can't be turned off either
-        # Over HDMI-CEC: cectv's commands and keys, and no apps
+        # Over HDMI-CEC: its commands and keys, and no apps
         got = complete("beam -t desk tv ")
-        self.assertLessEqual(self.subs["cectv"], got)
         self.assertFalse(got & {"app", "notify", "youtube", "type"}, got)
         self.assertLessEqual({"PLAYPAUSE", "GUIDE"}, complete("beam -t desk tv key "))
-        self.assertEqual(complete("cectv find --"), {"--json"})
+        self.assertEqual(complete(f"{CEC} find --"), {"--json"})
+        self.assertEqual(complete("beam adapters --"), {"--json"})
         self.assertEqual(complete(f"{SAMSUNG} find --"), set())   # beam tv find has no --json on a Samsung TV
         self.assertLessEqual({"SOURCE", "RETURN", "CHUP"}, complete(f"{SAMSUNG} key "))
         self.assertEqual(complete(f"{SAMSUNG} vol "), {"up", "down"})
@@ -204,7 +215,7 @@ class Completions(unittest.TestCase):
         self.assertEqual(complete(f"{LG} ytsearch --"), {"--stdin", "--on-tv"})
         self.assertEqual(complete("beam youtube search --"), {"--stdin", "--on-tv"})
         self.assertEqual(complete("beam youtube "), {"search"})
-        self.assertEqual(complete("cectv youtube --"), set())
+        self.assertEqual(complete(f"{CEC} youtube --"), set())
         self.assertEqual(complete(f"{LG} gridtype --"), {"--replace"})
         self.assertFalse(complete(f"{LG} gridtype hello --"))
         self.assertEqual(complete("dlna mute tv "), {"on", "off"})

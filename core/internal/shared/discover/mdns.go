@@ -26,9 +26,10 @@ const (
 	castPort  = 8009 // a Cast device's own port; groups of speakers are announced on others
 	castVideo = 1    // the "video out" bit of a Cast device's capabilities (ca=)
 
-	// Most of what one address, and a whole search, may have to say: more is someone's mischief
-	maxFrom, maxAnswers = 8, 1024
+	maxFrom = 8 // the most answers one address may give: more is someone's mischief
 )
+
+var maxAnswers = 1024 // the most a whole search takes
 
 // mdnsSweep asks three times, 0.3 s apart, and listens for 3.4 s in all. From an ordinary
 // port, so a device answers straight back to it ("legacy unicast", RFC 6762 6.7).

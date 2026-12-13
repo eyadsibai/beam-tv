@@ -101,7 +101,7 @@ func TestCastsAreByAddress(t *testing.T) {
 	cast := func(name, caps string) []Service {
 		return []Service{{Type: CastService, Port: castPort, TXT: map[string]string{"fn": name, "ca": caps}}}
 	}
-	tv := []Service{{Type: AndroidTVService, Port: 6466, TXT: map[string]string{"fn": "no"}}}
+	tv := []Service{{Type: AndroidTVService, Port: -1, TXT: map[string]string{"fn": "no"}}}
 	got := Casts([]Answer{
 		{ip("192.0.2.1"), cast("speaker", "4")}, {ip("192.0.2.1"), cast("screen", "5")}, {ip("192.0.2.1"), cast("later", "5")},
 		{ip("192.0.2.2"), cast("screen", "5")}, {ip("192.0.2.2"), cast("speaker", "4")},

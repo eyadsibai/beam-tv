@@ -1,11 +1,9 @@
 package runtime
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -169,86 +167,6 @@ func TestDirSameAsTvcommon(t *testing.T) {
 				t.Errorf("tvcommon said nothing: %+v", want)
 			}
 		})
-	}
-}
-
-// pyAdapterLock runs cectv's own adapter_lock (imported as tests/test_cectv.py imports
-// it): "hold" takes it and keeps it until stdin ends; "try" waits 0.3 s for it and says
-// whether it got it.
-const pyAdapterLock = `
-import importlib.util, sys
-from importlib.machinery import SourceFileLoader
-spec = importlib.util.spec_from_loader("cectv", SourceFileLoader("cectv", sys.argv[1]))
-cectv = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(cectv)
-if sys.argv[2] == "hold":
-    with cectv.adapter_lock(wait=0):
-        print("held", flush=True)
-        sys.stdin.read()
-else:
-    try:
-        with cectv.adapter_lock(wait=0.3):
-            print("got it")
-    except cectv.Busy as e:
-        print(e)
-`
-
-// Lock on Dir("cectv")/adapter.lock and cectv's adapter_lock exclude each other, both ways.
-func TestLockExcludesCectvs(t *testing.T) {
-	exe, share := python(t)
-	cectv := filepath.Join(share, "..", "..", "bin", "cectv")
-	if _, err := os.Stat(cectv); err != nil {
-		t.Skip("cectv isn't beside this source")
-	}
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
-	dir, err := Dir("cectv")
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(dir, "adapter.lock")
-	hold := exec.Command(exe, "-I", "-B", "-c", pyAdapterLock, cectv, "hold")
-	in, err := hold.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, err := hold.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := hold.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer hold.Process.Kill()
-	if line, _ := bufio.NewReader(out).ReadString('\n'); line != "held\n" {
-		t.Fatalf("cectv: %q", line)
-	}
-	start := time.Now()
-	if _, err := Lock(path, 300*time.Millisecond); !errors.Is(err, ErrBusy) {
-		t.Fatalf("Lock while cectv's is held: %v", err)
-	}
-	if waited := time.Since(start); waited < 300*time.Millisecond || waited > 3*time.Second {
-		t.Errorf("waited %v, not about 0.3 s", waited)
-	}
-	in.Close()
-	io.Copy(io.Discard, out)
-	hold.Wait()
-	unlock, err := Lock(path, time.Second)
-	if err != nil {
-		t.Fatalf("Lock once cectv's is let go: %v", err)
-	}
-	try := func() string {
-		b, err := exec.Command(exe, "-I", "-B", "-c", pyAdapterLock, cectv, "try").Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return strings.TrimSpace(string(b))
-	}
-	if got := try(); got != "the adapter is busy (another Beam command is using it); try again" {
-		t.Errorf("cectv's lock while Go's is held: %s", got)
-	}
-	unlock()
-	if got := try(); got != "got it" {
-		t.Errorf("cectv's lock once Go's is let go: %s", got)
 	}
 }
 
