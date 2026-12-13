@@ -225,6 +225,21 @@ class Sound(CastTestCase):
                 self.assertEqual(self.sim.state()["volume"], 30)
                 self.assertEqual(self.sim.types("receiver").count("SET_VOLUME"), 2)
 
+    def test_a_refused_volume_or_mute(self):
+        # A difference on purpose: pychromecast takes any answer as done, a refusal too, so
+        # chromecast.py exits 0 (vol printing the level the device still has); the Go driver
+        # says it was refused, without the device's reason
+        self.sim.set(refuse_volume=True)
+        for args, out, what in ((("vol", "45"), b"30\n", "change its volume"), (("vol", "up"), b"30\n", "change its volume"),
+                                (("mute",), b"", "mute"), (("unmute",), b"", "unmute")):
+            with self.subTest(args=args):
+                if GO:
+                    self.fails(*args, err=f"chromecast: the Cast device didn't {what} (the device refused it)\n".encode())
+                else:
+                    self.ok(*args, out=out)
+                self.assertEqual((self.sim.state()["volume"], self.sim.state()["muted"]), (30, False))
+        self.assertEqual(self.sim.types("receiver").count("SET_VOLUME"), 4)
+
     def test_tv_volume(self):
         for args, want in ((("tv", "volume"), 30), (("tv", "volume", "45"), 45), (("tv", "vol", "up"), 50)):
             with self.subTest(args=args):
