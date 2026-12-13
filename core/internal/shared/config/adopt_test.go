@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
@@ -61,5 +62,30 @@ func TestAdoptTVMatchesPython(t *testing.T) {
 				t.Errorf("\n go     %s %q\n python %s %q", got, g, want, p)
 			}
 		})
+	}
+}
+
+func TestSaveTVMAC(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", root)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "state"))
+	t.Setenv("BEAM_TV", "living")
+	os.MkdirAll(ConfigDir(), 0o700)
+	const before = "BEAM_TV=living\nBEAM_TV_living=\"androidtv 192.0.2.5 mac=aa\"\nBEAM_TV_den=\"androidtv 192.0.2.6 sonos=x\"\n" +
+		"BEAM_TV_lg=\"lg 192.0.2.6\"\n"
+	for _, c := range []struct{ host, mac, after string }{
+		{"192.0.2.6", "bb", strings.Replace(before, "\"androidtv 192.0.2.6 sonos=x\"", "'androidtv 192.0.2.6 sonos=x mac=bb'", 1)},
+		{"192.0.2.6", "", before},
+		{"192.0.2.5", "aa", before},
+		{"192.0.2.5", "", before},
+		{"192.0.2.7", "bb", before},
+	} {
+		os.WriteFile(ConfigFile(), []byte(before), 0o600)
+		if err := SaveTVMAC("androidtv", c.host, c.mac); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(ConfigFile()); string(b) != c.after {
+			t.Errorf("%s %q: %q", c.host, c.mac, b)
+		}
 	}
 }

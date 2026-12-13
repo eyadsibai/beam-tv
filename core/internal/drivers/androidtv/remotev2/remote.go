@@ -52,10 +52,11 @@ type EventKind int
 
 // The events a remote connection reports, as the TV sends them.
 const (
-	EventPower  EventKind = iota + 1 // remote_start: On
-	EventApp                         // remote_ime_key_inject: App
-	EventVolume                      // remote_set_volume_level: Volume
-	EventError                       // remote_error: Refused
+	EventPower       EventKind = iota + 1 // remote_start: On
+	EventApp                              // remote_ime_key_inject: App
+	EventVolume                           // remote_set_volume_level: Volume
+	EventError                            // remote_error: Refused
+	EventUnsupported                      // remote_configure without a feature Beam needs: Unsupported
 )
 
 // Event is something the TV said. For an EventError, Refused names the request the TV
@@ -67,7 +68,19 @@ type Event struct {
 	App     string
 	Volume  Volume
 	Refused []string
+	// Unsupported says what the TV can't take and what may help, in the library's fixed words
+	Unsupported []string
 }
+
+// What a TV without a feature is said to lack, as androidtvremote2 logs it.
+const (
+	noKeys     = "Device doesn't support sending keys. " + clearStorage
+	noAppLinks = "Device doesn't support sending app links. " + clearStorage
+
+	clearStorage = "Try clearing the storage of the Android TV Remote Service system app. " +
+		"On the Android TV device, go to Settings > Apps > See all apps > Show system apps. " +
+		"Then, select Android TV Remote Service > Storage > Clear data/storage."
+)
 
 // RefusedLink says whether the event is the TV refusing to open an app link.
 func (e Event) RefusedLink() bool {
@@ -305,8 +318,19 @@ func (r *Remote) handle(m pbwire.Message) (reply []byte, ev *Event) {
 			return nil, nil
 		}
 		r.st.Device = DeviceInfo{Vendor: info.String(2), Model: info.String(1), AppVersion: info.String(6)}
-		r.st.Features &= int(cfg.Int32(1))
-		return configureReply(r.st.Features), nil
+		has := int(cfg.Int32(1))
+		var lacks []string
+		if has&FeatureKey == 0 {
+			lacks = append(lacks, noKeys)
+		}
+		if has&FeatureAppLink == 0 {
+			lacks = append(lacks, noAppLinks)
+		}
+		if lacks != nil {
+			ev = &Event{Kind: EventUnsupported, Unsupported: lacks}
+		}
+		r.st.Features &= has
+		return configureReply(r.st.Features), ev
 	case m.Has(rmSetActive):
 		return setActiveReply(r.st.Features), nil
 	case m.Has(rmImeKeyInject):

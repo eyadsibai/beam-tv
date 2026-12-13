@@ -59,7 +59,10 @@ func (d *Driver) PairWithCode(ctx context.Context, address string, in io.Reader,
 	addr := net.JoinHostPort(h, strconv.Itoa(pairPort))
 	cantReach := func(err error) error {
 		why := "no answer"
+		var status *remotev2.StatusError
 		switch {
+		case errors.As(err, &status): // the TV said no
+			why = fmt.Sprintf("Received status: %d", status.Status)
 		case errors.Is(err, remotev2.ErrNoResponse): // the library's words, its 10 s a float
 			why = "No response from the Android TV within " + py.FloatRepr(stepTimeout.Seconds()) + " seconds"
 		case errors.Is(err, remotev2.ErrPairingClosed):
@@ -125,7 +128,7 @@ func (d *Driver) PairWithCode(ctx context.Context, address string, in io.Reader,
 	}
 	_, err = config.AdoptTV("androidtv", h)
 	if err == nil {
-		err = config.SaveTVConf("androidtv", "", mac)
+		err = config.SaveTVMAC("androidtv", h, mac)
 	}
 	if err != nil {
 		return "", device.Wrap(device.ErrCantDo, "paired, but the TV couldn't be saved: "+err.Error(), err)

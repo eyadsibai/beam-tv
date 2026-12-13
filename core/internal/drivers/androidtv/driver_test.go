@@ -381,7 +381,7 @@ func TestSameDevice(t *testing.T) {
 	sim, d := aTV(t, map[string]string{"mac": "02:00:00:00:00:99"})
 	h := sim.Host()
 	_, err := d.open(bg)
-	says(t, err, device.ErrNotPaired, "a different device answers at "+h+"; pair it again with: beam tv pair "+h)
+	says(t, err, device.ErrNotPaired, "a different device answers at "+h+"; pair it again with: beam living pair")
 	for end := time.Now().Add(5 * time.Second); sim.State().Open > 0; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("the connection was left open")
@@ -493,6 +493,8 @@ func TestKeysAndInputs(t *testing.T) {
 		t.Errorf("key: %v after %v", err, time.Since(start))
 	}
 	says(t, s.Key(bg, "it's"), device.ErrCantDo, `unknown key "it's"`)
+	says(t, s.Key(bg, "text:my secret"), device.ErrCantDo, `unknown key 'text:...'`)
+	says(t, s.Key(bg, "TEXT:my secret"), device.ErrCantDo, `unknown key 'TEXT:...'`)
 	if err := s.Media(bg, "ff"); err != nil {
 		t.Error(err)
 	}
@@ -567,7 +569,8 @@ func TestFindApp(t *testing.T) {
 	d := &Driver{}
 	for words, want := range map[string]device.App{"netflix": {ID: "com.netflix.ninja"}, "Prime Video": {ID: "com.amazon.amazonvideo.livingroom"},
 		"jelly": {ID: "org.jellyfin.androidtv"}, "Prime V": {ID: "com.amazon.amazonvideo.livingroom"},
-		"com.example.app": {ID: "com.example.app"}, "spotify:track:x": {ID: "spotify:track:x"},
+		"com.example.app": {ID: "com.example.app"}, "spotify:track:x": {ID: "spotify:track:x", Name: "the link"},
+		"1.x:y":                    {ID: "1.x:y"},
 		"https://example.com/?t=s": {ID: "https://example.com/?t=s", Name: "the link"}} {
 		if a, err := d.FindApp(strings.Fields(words)); err != nil || a != want {
 			t.Errorf("%s: %+v %v", words, a, err)
@@ -579,7 +582,7 @@ func TestFindApp(t *testing.T) {
 			"see: androidtv apps), or set up network debugging (androidtv adb setup) so any installed app opens by name")
 	}
 	for link, want := range map[string]bool{"https://x": true, "spotify:x": true, "a+b-c.1:x": true, "com.example.app": false,
-		":x": false, "1a:x": false, "a b:x": false, "": false} {
+		":x": false, "1a:x": false, " https://x": true, "\x00\thttps://x": true, "ht\ttp\r\ns://x": true, " com.example.app": false, "a b:x": false, "": false} {
 		if hasScheme(link) != want {
 			t.Errorf("scheme of %q", link)
 		}
@@ -885,7 +888,7 @@ func TestPairedButNotSaved(t *testing.T) {
 
 // ---------- what each wait and check is for ----------
 
-// The app and the volume come a moment after connecting: each command waits for its own.
+// The volume comes a moment after connecting: each command waits for its own.
 func TestWhatTheTVSaysLate(t *testing.T) {
 	sim, d := aTV(t, nil)
 	late := func(changes map[string]any) {
@@ -916,10 +919,16 @@ func TestWhatTheTVSaysLate(t *testing.T) {
 		t.Errorf("volume %+v", v)
 	}
 	s.Close()
-	s = quiet()
-	late(map[string]any{"app": "com.later"})
-	if a, _ := s.Foreground(bg); a.ID != "com.later" {
-		t.Errorf("foreground %v", a)
+	// an app it never says is waited for by neither
+	set(t, sim, map[string]any{"volume": 5, "app": ""})
+	s = open(t, d)
+	waitVolume(t, s)
+	start := time.Now()
+	if st, err := s.Status(bg); err != nil || st.App != "" || !st.Answered.App || time.Since(start) >= settleWait {
+		t.Errorf("no app: %+v %v after %v", st, err, time.Since(start))
+	}
+	if a, err := s.Foreground(bg); a.ID != "" || err != nil || time.Since(start) >= settleWait {
+		t.Errorf("foreground %v %v after %v", a, err, time.Since(start))
 	}
 	s.Close()
 }
@@ -931,6 +940,10 @@ func TestVolumeRounds(t *testing.T) {
 	defer s.Close()
 	s.volume(bg)
 	set(t, sim, map[string]any{"refuse_keys": true})
+	if got, err := s.SetLevel(bg, 27); got != 25 || err != nil || len(pressed(sim)) != 3*2 {
+		t.Errorf("a TV that drops every key: %d %v after %d keys, want three rounds of 2", got, err, len(pressed(sim)))
+	}
+	set(t, sim, map[string]any{"clear": true})
 	roundWait = 400 * time.Millisecond
 	go func() {
 		time.Sleep(200 * time.Millisecond) // the first round's keys are out: the next one's work
@@ -1032,6 +1045,10 @@ func TestPairingConnections(t *testing.T) {
 	set(t, sim, map[string]any{"drop_pairing": true})
 	_, err = d.PairWithCode(bg, "", strings.NewReader(""), io.Discard)
 	says(t, err, device.ErrUnreachable, "can't reach an Android TV at "+sim.Host()+" (Connection has been lost). Is it on?")
+	set(t, sim, map[string]any{"drop_pairing": false, "refuse_pairing": 401})
+	_, err = d.PairWithCode(bg, "", strings.NewReader(""), io.Discard)
+	says(t, err, device.ErrUnreachable, "can't reach an Android TV at "+sim.Host()+" (Received status: 401). Is it on?")
+	set(t, sim, map[string]any{"refuse_pairing": 0})
 
 	set(t, sim, map[string]any{"drop_pairing": false})
 	idle := func(string) string { // (when the next code is asked for, the last one's connection is gone)
@@ -1083,5 +1100,103 @@ func TestPairingStoppedLater(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 		cancel()
+	}
+}
+
+func waitVolume(t *testing.T, s *session) {
+	t.Helper()
+	if s.volume(bg) == nil {
+		t.Fatal("the TV never said its volume")
+	}
+}
+
+// The identity's files are written with the lock held, not only after it was free once.
+func TestTheIdentityLockIsHeldWhileItsMade(t *testing.T) {
+	unpaired(t, nil)
+	old := writePrivate
+	defer func() { writePrivate = old }()
+	written := 0
+	writePrivate = func(p string, b []byte) error {
+		written++
+		ctx, cancel := context.WithTimeout(bg, 50*time.Millisecond)
+		defer cancel()
+		if unlock, err := config.LockState(ctx, identityLock); err == nil {
+			unlock()
+			t.Errorf("%s was written without the lock", filepath.Base(p))
+		}
+		return old(p, b)
+	}
+	if err := ensureIdentity(bg); err != nil || written != 2 {
+		t.Errorf("%d files, %v", written, err)
+	}
+}
+
+// Pairing by address saves the MAC on that TV's line, whichever TV this command was for
+// ($BEAM_TV, as beam exports it), and on both lines when two are that TV's.
+func TestTheMACGoesToTheTVPaired(t *testing.T) {
+	sim, d := unpaired(t, nil)
+	h := sim.Host()
+	line := " api_port=" + d.fields["api_port"] + " pair_port=" + d.fields["pair_port"]
+	conf := "BEAM_TV=other\nBEAM_TV_other='androidtv 127.0.0.9 mac=02:00:00:00:00:09'\n" +
+		"BEAM_TV_first='androidtv " + h + line + "'\nBEAM_TV_living='androidtv " + h + line + " mac=02:00:00:00:00:99'\n"
+	for _, address := range []string{h, ""} {
+		os.MkdirAll(config.ConfigDir(), 0o700)
+		os.WriteFile(config.ConfigFile(), []byte(conf), 0o600)
+		t.Setenv("BEAM_TV", "other")
+		in, out := typing(sim, right)
+		if _, err := d.PairWithCode(bg, address, in, out); err != nil {
+			t.Fatal(err)
+		}
+		s, err := config.Settings()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, all := config.TVs(s)
+		if all["other"].Value("mac") != "02:00:00:00:00:09" || all["first"].Value("mac") != sim.MAC() || all["living"].Value("mac") != sim.MAC() {
+			b, _ := os.ReadFile(config.ConfigFile())
+			t.Errorf("pair %q: %s", address, b)
+		}
+	}
+}
+
+// A TV with no name in the config (none that beam makes) is paired by its address.
+func TestADifferentDeviceWithNoName(t *testing.T) {
+	sim, d := aTV(t, map[string]string{"mac": "02:00:00:00:00:99"})
+	d.info.Name = ""
+	_, err := d.open(bg)
+	says(t, err, device.ErrNotPaired, "a different device answers at "+sim.Host()+"; pair it again with: beam pair "+sim.Host())
+}
+
+// What a TV without a feature lacks is said in the library's fixed words, once closed.
+func TestATVWithoutAFeature(t *testing.T) {
+	sim, d := aTV(t, nil)
+	var said bytes.Buffer
+	d.PromptTo(&said)
+	const storage = " Try clearing the storage of the Android TV Remote Service system app. On the Android TV device, go to " +
+		"Settings > Apps > See all apps > Show system apps. Then, select Android TV Remote Service > Storage > Clear data/storage.\n"
+	const keys = "androidtv: the TV reported an error: Device doesn't support sending keys." + storage
+	const links = "androidtv: the TV reported an error: Device doesn't support sending app links." + storage
+	all := remotev2.ClientFeatures
+	for features, want := range map[int]string{all: "", all &^ remotev2.FeatureKey: keys, all &^ remotev2.FeatureAppLink: links,
+		all &^ remotev2.FeatureKey &^ remotev2.FeatureAppLink: keys + links} {
+		said.Reset()
+		set(t, sim, map[string]any{"features": features})
+		open(t, d).Close()
+		if said.String() != want {
+			t.Errorf("features %b: %q", features, said.String())
+		}
+	}
+}
+
+// A wrong code on a pairing the TV has closed meanwhile starts another: never more than
+// three prompts.
+func TestWrongCodesOnClosedPairingsEnd(t *testing.T) {
+	sim, d := unpaired(t, nil)
+	asked := 0
+	closed := func(string) string { asked++; set(t, sim, map[string]any{"end_pairings": true}); return "12345" }
+	in, out := typing(sim, closed, closed, closed, closed, closed)
+	_, err := d.PairWithCode(bg, "", in, out)
+	if err == nil || err.Error() != "pairing didn't finish" || asked != 3 {
+		t.Errorf("asked %d times, %v", asked, err)
 	}
 }

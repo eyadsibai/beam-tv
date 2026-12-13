@@ -47,7 +47,7 @@ func (d *Driver) FindApp(words []string) (device.App, error) {
 	}
 	if strings.Contains(name, ".") || strings.Contains(name, ":") {
 		a := device.App{ID: name}
-		if strings.Contains(name, "://") {
+		if hasScheme(name) { // spotify:track:... too, not only https://...
 			a.Name = "the link"
 		}
 		return a, nil
@@ -58,8 +58,11 @@ func (d *Driver) FindApp(words []string) (device.App, error) {
 }
 
 // hasScheme says whether a link starts with a URL scheme, as urlparse finds one: a letter,
-// then letters, digits, +, - or ., then a colon.
+// then letters, digits, +, - or ., then a colon. It leaves out what urlparse does: spaces
+// and control characters before the link, and tabs and line ends anywhere.
 func hasScheme(link string) bool {
+	link = strings.TrimLeftFunc(link, func(r rune) bool { return r <= ' ' })
+	link = strings.NewReplacer("\t", "", "\r", "", "\n", "").Replace(link)
 	i := strings.IndexByte(link, ':')
 	if i <= 0 || !(link[0] >= 'a' && link[0] <= 'z' || link[0] >= 'A' && link[0] <= 'Z') {
 		return false

@@ -275,6 +275,29 @@ func SaveTVConf(kind, host, mac string) error {
 	return saveTV(tv.Value("name"), nt)
 }
 
+// SaveTVMAC saves the MAC address of the TV of this kind at host, on each line that's it,
+// whichever TV is current. (SaveTVConf is about the current one, which $BEAM_TV may still
+// say is the TV before the one a pairing just made current.)
+func SaveTVMAC(kind, host, mac string) error {
+	s, err := Settings()
+	if err != nil {
+		return err
+	}
+	names, all := TVs(s)
+	for _, name := range names {
+		tv := all[name]
+		if mac == "" || tv.Value("kind") != kind || tv.Value("host") != host || tv.Value("mac") == mac {
+			continue
+		}
+		nt := tv.Copy()
+		nt.Set("mac", mac)
+		if err := saveTV(name, nt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // AdoptTV makes the TV at host the current one, adding it if it's new, as tvcommon's
 // adopt_tv (for pairing by address): the TV already at host keeps its name, a new one is
 // named after its kind (androidtv, androidtv2, ...). It returns the TV's name.

@@ -179,9 +179,12 @@ func ensureIdentity(ctx context.Context) error {
 		return err
 	}
 	defer unlock()
-	_, err = remotev2.EnsureIdentity(certFile(), keyFile(), clientName, config.WritePrivate)
+	_, err = remotev2.EnsureIdentity(certFile(), keyFile(), clientName, writePrivate)
 	return err
 }
+
+// writePrivate writes the identity's files (the tests watch it).
+var writePrivate = config.WritePrivate
 
 // notPairedYet is what a machine with no certificate it can use says.
 const notPairedYet = "not paired yet. Run: beam setup (or: androidtv pair <ip>)"
@@ -288,8 +291,12 @@ func (d *Driver) sameDevice(h string, r *remotev2.Remote) error {
 	if saved == "" || got == "" || saved == got {
 		return nil
 	}
-	return device.Errorf(device.ErrNotPaired,
-		fmt.Sprintf("a different device answers at %s; pair it again with: beam tv pair %s", h, h))
+	// (beam tv pair would go to the current TV's tool, whatever its kind)
+	again := "beam pair " + h
+	if d.info.Name != "" {
+		again = "beam " + d.info.Name + " pair"
+	}
+	return device.Errorf(device.ErrNotPaired, fmt.Sprintf("a different device answers at %s; pair it again with: %s", h, again))
 }
 
 // sleep waits d, or until ctx ends.
@@ -326,5 +333,5 @@ func osText(err error) string {
 type events struct {
 	mu      sync.Mutex
 	refused int      // links it said it couldn't open
-	errs    []string // its other errors: the refused requests' field names
+	errs    []string // its other errors, as they're said after "the TV reported an error"
 }

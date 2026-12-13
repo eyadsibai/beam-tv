@@ -24,7 +24,7 @@ type session struct {
 
 // event takes in what the TV says as it says it (the connection's reader goroutine).
 func (s *session) event(e remotev2.Event) {
-	if e.Kind != remotev2.EventError {
+	if e.Kind != remotev2.EventError && e.Kind != remotev2.EventUnsupported {
 		return
 	}
 	s.ev.mu.Lock()
@@ -33,7 +33,12 @@ func (s *session) event(e remotev2.Event) {
 		s.ev.refused++
 		return
 	}
-	s.ev.errs = append(s.ev.errs, strings.Join(e.Refused, ", "))
+	for _, text := range e.Unsupported {
+		s.ev.errs = append(s.ev.errs, ": "+text)
+	}
+	if e.Kind == remotev2.EventError {
+		s.ev.errs = append(s.ev.errs, " (it refused "+strings.Join(e.Refused, ", ")+")")
+	}
 }
 
 // Close waits for the TV to take what was sent, closes the connection, then says what
@@ -53,7 +58,7 @@ func (s *session) Close() error {
 	s.ev.mu.Unlock()
 	if s.d.stderr != nil {
 		for _, e := range errs {
-			fmt.Fprintf(s.d.stderr, "androidtv: the TV reported an error (it refused %s)\n", e)
+			fmt.Fprintf(s.d.stderr, "androidtv: the TV reported an error%s\n", e)
 		}
 	}
 	return nil
@@ -88,7 +93,6 @@ func (s *session) settle(ctx context.Context, said func(remotev2.State) bool) bo
 	}
 }
 
-func hasApp(st remotev2.State) bool    { return st.App != "" }
 func hasVolume(st remotev2.State) bool { return st.Volume != nil }
 
 // volume is the TV's volume once it has said it (up to settleWait), nil if it hasn't.
@@ -98,11 +102,10 @@ func (s *session) volume(ctx context.Context) *remotev2.Volume {
 }
 
 // Status is androidtv status's: the vendor and model (or the address), the power, the
-// app (once it's said, or "?") and the volume (once it's said; else no line). A TV in
+// app (or "?") and the volume (once it's said; else no line). A TV in
 // standby answers with its lines and ErrOff. The address is saved.
 func (s *session) Status(ctx context.Context) (device.Status, error) {
-	s.settle(ctx, hasApp)
-	s.settle(ctx, hasVolume)
+	s.settle(ctx, hasVolume) // (not the app: one it hasn't said is "?", at once)
 	st := s.r.State()
 	var name []string
 	for _, w := range []string{st.Device.Vendor, st.Device.Model} {
@@ -216,7 +219,11 @@ func (s *session) PacesKeys() {}
 func (s *session) Key(ctx context.Context, k device.Key) error {
 	code, ok := keyCode(string(k))
 	if !ok {
-		return device.Errorf(device.ErrCantDo, "unknown key "+py.Repr(string(k)))
+		name := string(k)
+		if strings.HasPrefix(py.Lower(name), "text:") { // (androidtvremote2 types it: it may be a password)
+			name = name[:len("text:")] + "..."
+		}
+		return device.Errorf(device.ErrCantDo, "unknown key "+py.Repr(name))
 	}
 	if err := s.send(code); err != nil {
 		return err
@@ -252,9 +259,8 @@ func (s *session) Quit(ctx context.Context, a device.App) error {
 	return device.Unsupported("close an app")
 }
 
-// Foreground is the app the TV says is in front (once it's said it).
+// Foreground is the app the TV says is in front ("" when it hasn't said).
 func (s *session) Foreground(ctx context.Context) (device.App, error) {
-	s.settle(ctx, hasApp)
 	app := s.r.State().App
 	return device.App{ID: app, Name: app}, nil
 }
