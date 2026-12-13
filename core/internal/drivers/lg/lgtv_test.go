@@ -10,13 +10,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/wol"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/youtube"
 )
 
 // python runs a script with Beam's modules importable, input as JSON on stdin, and
@@ -41,19 +40,6 @@ func python(t *testing.T, script string, input any) any {
 		t.Fatalf("python3's output: %v: %s", err, out)
 	}
 	return v
-}
-
-func TestLoungeEventsJoinPiecesSplitOverLines(t *testing.T) {
-	text := "12\n[[0,[\"c\",\"SID1\"]],\n[1,[\"S\",\"GS1\"]]]\n30\n[[2,[\"onStateChange\",{\"state\":\"1\"}]]]\n"
-	var got []string
-	loungeEvents(linesOf(text), func(e loungeEvent) bool {
-		got = append(got, py.ValueRepr([]any{py.Number(itoa(e.n)), e.name, e.data}))
-		return true
-	})
-	want := []string{"[0, 'c', 'SID1']", "[1, 'S', 'GS1']", "[2, 'onStateChange', {'state': '1'}]"}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("%v", got)
-	}
 }
 
 func TestPythonCompatibleHelpers(t *testing.T) {
@@ -85,7 +71,7 @@ print(json.dumps([[yt(s) for s in links], [num(int, s) for s in nums], [num(floa
 		[]any{links, nums, floats}).([]any)
 	var ids []any
 	for _, s := range links {
-		id, err := parseYoutubeID(s)
+		id, err := youtube.ParseID(s)
 		if err != nil {
 			id = "error: " + err.Error()
 		}
@@ -113,7 +99,7 @@ print(json.dumps([[yt(s) for s in links], [num(int, s) for s in nums], [num(floa
 		}
 	}
 	packet, _ := wol.Packet("aa:BB-cc.dd:ee:ff")
-	got := []any{ids, ints, fls, uuid5DNS("host.lgtv"), hexOf(packet)}
+	got := []any{ids, ints, fls, youtube.UUID5DNS("host.lgtv"), hexOf(packet)}
 	gj, _ := json.Marshal(normalize(got))
 	wj, _ := json.Marshal(normalize(want))
 	if string(gj) != string(wj) {
@@ -182,27 +168,6 @@ func TestOffWhenTheTVDoesntAnswer(t *testing.T) {
 	t.Setenv("LGTV_HOST", "127.77.77.78")
 	if !(tvConf{}).off("3001") {
 		t.Error("LGTV_HOST doesn't answer")
-	}
-}
-
-// A server that takes the connection and doesn't answer in time is Python's bare
-// TimeoutError (listen again), not a URLError.
-func TestOpenURLHeaderTimeout(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	go func() {
-		c, err := ln.Accept()
-		if err == nil {
-			time.Sleep(2 * time.Second)
-			c.Close()
-		}
-	}()
-	_, err = openURL("http://"+ln.Addr().String()+"/", nil, nil, 200*time.Millisecond)
-	if ue, ok := err.(urlError); !ok || !ue.headerTimeout {
-		t.Errorf("err = %#v", err)
 	}
 }
 
@@ -290,19 +255,6 @@ func TestDevmodeErrorsKeepTheTokenOut(t *testing.T) {
 		}
 		if c.want != "" && err.Error() != c.want {
 			t.Errorf("%s: %q, want %q", c.base, err, c.want)
-		}
-	}
-}
-
-func TestScrub(t *testing.T) {
-	u := "https://x.test/a?sessionToken=abc%2Fd"
-	for in, want := range map[string]string{
-		`Get "` + u + `": EOF`:           `Get "the link": EOF`,
-		"bad query sessionToken=abc%2Fd": "bad query ...",
-		"nothing to take out":            "nothing to take out",
-	} {
-		if got := scrub(in, u); got != want {
-			t.Errorf("scrub(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/urlopen"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws/wstest"
 )
@@ -418,7 +419,7 @@ func TestFakeDIALReattachIsOffForEveryLaunch(t *testing.T) {
 	d := &fakeDIAL{running: true}
 	serveDIAL(t, d)
 	for i := 0; i < 2; i++ {
-		if _, err := fetchText(dialURL("127.0.0.1", "YouTube"), []byte{}, ytOrigin, time.Second); err != nil {
+		if _, err := urlopen.Text(dialURL("127.0.0.1", "YouTube"), []byte{}, ytOrigin, time.Second); err != nil {
 			t.Fatal(err)
 		}
 	}

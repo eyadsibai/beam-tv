@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/urlopen"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/youtube"
 )
 
 // loungeSent is one command a lounge link sent: its form and the link's session id.
@@ -126,16 +128,16 @@ func serveLounge(t *testing.T, f *fakeLounge) {
 	t.Helper()
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
-	old := lounge
-	lounge = srv.URL
-	t.Cleanup(func() { lounge = old })
+	old := youtube.Lounge
+	youtube.Lounge = srv.URL
+	t.Cleanup(func() { youtube.Lounge = old })
 }
 
 // quickPlay shortens playVideo's waits for the test.
 func quickPlay(t *testing.T, re, wait time.Duration) {
-	oldR, oldW := resend, playWait
-	resend, playWait = re, wait
-	t.Cleanup(func() { resend, playWait = oldR, oldW })
+	oldR, oldW := youtube.Resend, playWait
+	youtube.Resend, playWait = re, wait
+	t.Cleanup(func() { youtube.Resend, playWait = oldR, oldW })
 }
 
 const askedVideo = "C2Cq6MC0H5c"
@@ -182,7 +184,7 @@ func TestPlayVideoSaysItAgainUntilTheAppPlaysIt(t *testing.T) {
 func TestPlayVideoGivesUpWithAReason(t *testing.T) {
 	fastYoutube(t)
 	serveDIAL(t, &fakeDIAL{running: true, screen: "scr"})
-	quickPlay(t, resend, 100*time.Millisecond)
+	quickPlay(t, youtube.Resend, 100*time.Millisecond)
 	f := &fakeLounge{refuse: true}
 	serveLounge(t, f)
 	err := playVideo("127.0.0.1", askedVideo, 0, func(string) { t.Error("said something") })
@@ -215,7 +217,7 @@ func TestLinkParamsAreClearedUnderTheLock(t *testing.T) {
 	link := newYoutubeLink("127.0.0.1", func(*youtubeLink, string, any) {})
 	go link.run()
 	t.Cleanup(link.stop)
-	seek := []kv{{"newTime", "5"}}
+	seek := urlopen.Form{"newTime", "5"}
 	waitUntil(t, "a link", func() bool { return link.send("seekTo", seek) })
 	if got := f.sends(); got[0] != (loungeSent{command: "seekTo", newTime: "5", ofs: "0", sid: "SID1"}) {
 		t.Errorf("sent %+v", got)
@@ -253,7 +255,7 @@ func TestPlayYouTubeNotesTheAppBeforeTheWait(t *testing.T) {
 	fastYoutube(t)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	serveDIAL(t, &fakeDIAL{running: true, screen: "scr"})
-	quickPlay(t, resend, 20*time.Second)
+	quickPlay(t, youtube.Resend, 20*time.Second)
 	oldKnock, oldLook, oldPeek := knock, lookUp, peekApp
 	knock = func(string) bool { return true }
 	lookUp = func(string) string { t.Error("looked the TV up"); return "" }

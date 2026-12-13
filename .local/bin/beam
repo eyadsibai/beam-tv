@@ -137,8 +137,11 @@ SHARE="${SELF%/*}/../share/beam"
 # input, key, notify, apps --all, open, type, gridtype, shot, peek, the media keys, pair,
 # devmode, youtube, youtube search and every beam tv <command>); status, on, off, vol,
 # mute, unmute, input, key, the media keys and beam tv <command> (cectv's commands but
-# find, host, remote and pipe) on an HDMI-CEC TV; and hands the rest back with
-# BEAM_CORE_DECLINED set: other kinds of TV, a linked speaker's side, scenes, setup.
+# find, host, remote and pipe) on an HDMI-CEC TV; LG's but devmode, youtube search, pair
+# <address> and beam tv <command> on a Samsung TV; status, on, vol, mute, unmute, play,
+# pause, stop and youtube (beam tv <them> too) on a Google Cast device; vol, mute and unmute
+# through a Sonos, for any TV; and beam sonos's own commands. It hands the rest back with
+# BEAM_CORE_DECLINED set: other kinds of TV, the rest of a linked speaker's side, scenes, setup.
 # What this script does for an LG TV itself goes to beam-core too (lg_tv), so Beam needs
 # it. BEAM_NO_CORE=1 keeps whole commands here; the TV's half is still beam-core's.
 CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
@@ -163,18 +166,22 @@ core_matches() { [[ ${BEAM_CORE_API_SEEN:-} == "$BEAM_CORE_API" ]]; }
 if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
   unset BEAM_CORE_DECLINED
 elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
-  # Whether the config sets up an LG or an HDMI-CEC TV (BEAM_TV_<name>="lg ...", or webos,
-  # cec, hdmi...), read without sourcing it: beam tv <command> goes to Go only then (Go hands
-  # back any it doesn't take; below, an LG TV's goes to beam-core tv all the same). The config
-  # only, not the learned file: safe, as a beam tv this misses still reaches beam-core tv
-  # from bash (lg_tv) on an LG TV
+  # go_tv_set_up <command>: whether the config sets up a TV whose beam tv <command> Go may do
+  # (BEAM_TV_<name>="lg ...", or any of TV_KINDS' names for LG and HDMI-CEC; for Google Cast,
+  # what chromecast_tv took), read without sourcing it: it goes to Go only then (Go hands back
+  # any it doesn't take, or that isn't its TV's; below, an LG TV's goes to beam-core tv all the
+  # same). The config only, not the learned file: safe, as a beam tv this misses still reaches
+  # beam-core tv from bash (lg_tv) on an LG TV, and bash's own way for the others
   go_tv_set_up() {
     local f="${XDG_CONFIG_HOME:-$HOME/.config}/beam/config" line
     local re='^[[:space:]]*(export[[:space:]]+)?BEAM_TV_[A-Za-z0-9_]+=["'\'']?([A-Za-z]+)([[:space:]"'\'']|$)'
     [[ -r $f ]] || return 1
     while IFS= read -r line || [[ -n $line ]]; do
       # its kind, any case, as TV_KINDS takes it (only ever compared)
-      [[ $line =~ $re ]] && [[ ${BASH_REMATCH[2],,} == @(lg|lgtv|webos|cec|hdmi|hdmicec) ]] && return 0
+      [[ $line =~ $re ]] || continue
+      [[ ${BASH_REMATCH[2],,} == @(lg|lgtv|webos|cec|hdmi|hdmicec) ]] && return 0
+      [[ ${BASH_REMATCH[2],,} == @(chromecast|googlecast|nest) &&
+         $1 == @(vol|volume|mute|unmute|play|pause|stop|youtube) ]] && return 0
     done <"$f"
     return 1
   }
@@ -188,8 +195,9 @@ elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
     done
     case "${1:-}" in
       status|on|off|vol|volume|mute|unmute|pipe|remote|app|close|input|key|notify) return 0 ;;
-      open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode|youtube) return 0 ;;
-      tv) [[ ${2:-} == @(on|off) ]] || { (($# > 1)) && go_tv_set_up; } ;;   # and an LG or HDMI-CEC TV's beam tv <command>
+      open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode|youtube|sonos) return 0 ;;
+      # beam tv <command>: on and off, for any TV; the rest when the config has a TV Go does it for
+      tv) [[ ${2:-} == @(on|off) ]] || { (($# > 1)) && go_tv_set_up "$2"; } ;;
       apps) shift; [[ " $* " == *" --all "* ]] ;;   # beam apps --all; plain beam apps stays here
       *) (($# > 1)) && ! is_command "$1" ;;
     esac

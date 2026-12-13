@@ -8,9 +8,9 @@ cast_harness.py for how it runs both ways:
 
   BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which runs chromecast.py
   BEAM_IMPL=go                    the bash beam with beam-core beside it; the tests check that
-                                  chromecast.py didn't run. beam-core has no chromecast driver
-                                  yet, so they skip, and HandedBack checks it hands Cast
-                                  commands back to the bash beam unchanged
+                                  chromecast.py didn't run (beam-core's chromecast driver;
+                                  before it, they skipped, and HandedBack checked that Go
+                                  handed Cast commands back to the bash beam unchanged)
 
 Some of what's pinned here is how chromecast.py behaves today rather than how it should; those
 tests say so. Messages carrying a library's words (`(<why>)`) are pinned by their shape.
@@ -25,6 +25,7 @@ import unittest
 
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import speaker_harness  # noqa: E402
 from cast_harness import GO, NAME, NOWHERE, CastTestCase  # noqa: E402
 
 VIDEO = "dQw4w9WgXcQ"
@@ -215,12 +216,36 @@ class Sound(CastTestCase):
                 self.fails(*args, err=unreachable(self.sim.host))
 
     def test_mute_and_unmute(self):
-        self.ok("mute")
-        self.assertTrue(self.sim.state()["muted"])
-        self.ok("unmute")
-        self.assertFalse(self.sim.state()["muted"])
-        self.assertEqual(self.sim.state()["volume"], 30)
-        self.assertEqual(self.sim.types("receiver").count("SET_VOLUME"), 2)
+        for mute, unmute in ((("mute",), ("unmute",)), (("tv", "mute"), ("tv", "unmute"))):
+            with self.subTest(mute=mute):
+                self.sim.reset()
+                self.ok(*mute)
+                self.assertTrue(self.sim.state()["muted"])
+                self.ok(*unmute)
+                self.assertFalse(self.sim.state()["muted"])
+                self.assertEqual(self.sim.state()["volume"], 30)
+                self.assertEqual(self.sim.types("receiver").count("SET_VOLUME"), 2)
+
+    def test_a_refused_volume_or_mute(self):
+        # A difference on purpose: pychromecast takes any answer as done, a refusal too, so
+        # chromecast.py exits 0 (vol printing the level the device still has); the Go driver
+        # says it was refused, without the device's reason
+        self.sim.set(refuse_volume=True)
+        for args, out, what in ((("vol", "45"), b"30\n", "change its volume"), (("vol", "up"), b"30\n", "change its volume"),
+                                (("mute",), b"", "mute"), (("unmute",), b"", "unmute")):
+            with self.subTest(args=args):
+                if GO:
+                    self.fails(*args, err=f"chromecast: the Cast device didn't {what} (the device refused it)\n".encode())
+                else:
+                    self.ok(*args, out=out)
+                self.assertEqual((self.sim.state()["volume"], self.sim.state()["muted"]), (30, False))
+        self.assertEqual(self.sim.types("receiver").count("SET_VOLUME"), 4)
+
+    def test_tv_volume(self):
+        for args, want in ((("tv", "volume"), 30), (("tv", "volume", "45"), 45), (("tv", "vol", "up"), 50)):
+            with self.subTest(args=args):
+                self.ok(*args, out=f"{want}\n".encode())
+                self.assertEqual(self.sim.state()["volume"], want)
 
     def test_volume_shows_no_mute(self):
         self.sim.set(muted=True)
@@ -336,6 +361,92 @@ class Cant(CastTestCase):
         self.fails("tv", err=CANT.format("").encode())
 
 
+class LaunchesNothing(CastTestCase):
+    def test_status_and_the_media_keys_on_an_idle_device(self):
+        # #180: chromecast.py launched the Default Media Receiver for these; the Go driver doesn't
+        if not GO:
+            self.skipTest("chromecast.py launches the receiver (#180): the Go driver only")
+        for args, code in ((("status",), 0), (("stop",), 0), (("play",), 1), (("pause",), 1)):
+            with self.subTest(args=args):
+                self.sim.reset()
+                p = self.beam(*args)
+                self.assertEqual(p.returncode, code, p.stderr)
+                self.assertNotIn("LAUNCH", self.sim.types("receiver"))
+                self.assertEqual(self.sim.state()["app"], "")
+
+
+class NoAddress(CastTestCase):
+    def test_no_address_set_up(self):
+        # chromecast_tv wants an address before anything it passes on or refuses
+        self.home.config.write_text('BEAM_TV=kitchen\nBEAM_TV_kitchen="chromecast"\n')
+        err = f"beam: set BEAM_TV_HOST=<ip> in {self.home.config} (or run: beam setup)\n".encode()
+        for args in (("vol",), ("vol", "20"), ("tv", "vol"), ("on",), ("tv", "on"), ("mute",), ("play",),
+                     ("status",), ("youtube", VIDEO), ("tv", "youtube"), ("key", "up"), ("tv", "bogus"), ("off",)):
+            with self.subTest(args=args):
+                self.fails(*args, err=err)
+        self.assertEqual(self.sim.sent(), [])
+
+
+class LinkedSpeaker(CastTestCase):
+    def setUp(self):
+        super().setUp()
+        self.home.tvs(("kitchen", f"chromecast {self.sim.host} speaker=den"))
+        with self.home.config.open("a") as f:
+            f.write(f'BEAM_SPEAKER_den="heos {NOWHERE}"\n')
+
+    def test_beam_tv_vol_is_the_devices_own(self):
+        # chromecast_tv's volume, whatever speaker is linked (in Go too)
+        self.ok("tv", "vol", "20", out=b"20\n")
+        self.assertEqual(self.sim.state()["volume"], 20)
+        self.ok("tv", "mute")
+        self.assertTrue(self.sim.state()["muted"])
+        self.ok("tv", "unmute")
+        self.assertFalse(self.sim.state()["muted"])
+
+    def test_beam_vol_is_the_speakers(self):
+        # beam vol goes to the linked speaker (nothing answers at its address), never the device
+        p = self.beam("vol", "20")
+        self.assertNotEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(self.sim.sent(), [])
+        self.assertEqual(self.sim.state()["volume"], 30)
+        if GO:
+            self.assertEqual(self.home.chromecast_runs(), [])
+            self.same_both_ways("vol", "20", runs=False)
+
+
+class LinkedSonos(CastTestCase):
+    """A Sonos linked to the device: beam vol, mute and unmute are the Sonos's, beam tv's the
+    device's own."""
+
+    def setUp(self):
+        super().setUp()
+        self.sonos = speaker_harness.shared("sonos")
+        self.sonos.reset()
+        self.home.tvs(("kitchen", f"chromecast {self.sim.host} speaker=arc"))
+        with self.home.config.open("a") as f:
+            f.write(f'BEAM_SPEAKER_arc="sonos {self.sonos.host}"\n')
+        self.port = {"BEAM_SONOS_PORT": str(self.sonos.port)}
+
+    def test_beam_vol_is_the_sonos(self):
+        self.ok("vol", env=self.port, out=b"25\n")
+        self.ok("vol", "40", env=self.port)
+        self.ok("mute", env=self.port)
+        self.assertEqual((self.sonos.state()["volume"], self.sonos.state()["muted"]), (40, True))
+        self.ok("unmute", env=self.port)
+        self.assertFalse(self.sonos.state()["muted"])
+        self.assertEqual(self.sim.sent(), [])   # the device wasn't even connected to
+
+    def test_beam_tv_vol_is_the_device(self):
+        for args, out in ((("tv", "vol"), b"30\n"), (("tv", "vol", "20"), b"20\n"), (("kitchen", "tv", "vol"), b"20\n"),
+                          (("tv", "mute"), b"")):
+            with self.subTest(args=args):
+                self.ok(*args, env=self.port, out=out)
+        self.assertEqual((self.sim.state()["volume"], self.sim.state()["muted"]), (20, True))
+        self.ok("tv", "unmute", env=self.port)
+        self.assertFalse(self.sim.state()["muted"])
+        self.assertEqual(self.sonos.actions(), [])
+
+
 class WhichTV(CastTestCase):
     def test_by_name(self):
         self.home.tvs(("kitchen", f"chromecast {self.sim.host}"), ("den", f"chromecast {NOWHERE}"), current="den")
@@ -344,6 +455,13 @@ class WhichTV(CastTestCase):
             with self.subTest(args=args, env=env):
                 self.ok(*args, env=env, out=b"30\n")
         self.fails("vol", err=unreachable(NOWHERE))
+
+    def test_the_kinds_other_names(self):
+        for kind in ("googlecast", "nest", "ChromeCast"):
+            with self.subTest(kind=kind):
+                self.home.tvs(("kitchen", f"{kind} {self.sim.host}"))
+                self.ok("vol", out=b"30\n")
+                self.ok("tv", "vol", out=b"30\n")
 
     def test_cast_host_overrides_the_address(self):
         self.home.tv(NOWHERE)

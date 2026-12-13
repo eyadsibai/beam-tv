@@ -162,6 +162,9 @@ func TestParse(t *testing.T) {
 		{[]string{"tv", "ytsearch", "x"}, opTVYtsearch, []string{"x"}},
 		{[]string{"ytsearch", "x"}, opNone, nil},
 		{[]string{"next"}, opNone, nil},
+		{[]string{"sonos"}, opSonos, []string{}},
+		{[]string{"sonos", "mute", "on"}, opSonos, []string{"mute", "on"}},
+		{[]string{"tv", "sonos"}, opTVUnknown, []string{"sonos"}},
 	} {
 		o, rest := parse(c.words)
 		if tvForm(c.words) && !tvOnOff(c.words) { // an LG TV's beam tv <command>: lgtv's
@@ -305,7 +308,9 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 func TestTVCommandRouting(t *testing.T) {
 	sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.8\"\n"+
 		"BEAM_TV_den=\"lg 127.0.0.7 speaker=bar\"\nBEAM_SPEAKER_bar=\"heos 127.0.0.6\"\n"+
-		"BEAM_TV_box=\"cec\"\nBEAM_TV_hall=\"cec speaker=bar\"\nBEAM_TV_sam=\"samsung 127.0.0.5\"\n")
+		"BEAM_TV_box=\"cec\"\nBEAM_TV_hall=\"cec speaker=bar\"\nBEAM_TV_sam=\"samsung 127.0.0.5\"\n"+
+		"BEAM_TV_kit=\"chromecast 127.0.0.4\"\nBEAM_TV_nook=\"nest 127.0.0.3 speaker=bar\"\n"+
+		"BEAM_TV_sal=\"samsung 127.0.0.2 speaker=bar\"\n")
 	t.Setenv("PATH", t.TempDir()) // no cec-client: a command Go takes fails in Go, at once
 	script := filepath.Join(t.TempDir(), "beam")
 	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
@@ -352,6 +357,15 @@ func TestTVCommandRouting(t *testing.T) {
 		{[]string{"-t", "sam", "tv", "vol", "7"}, true, false},
 		{[]string{"sam", "tv", "key", "UP"}, true, false},
 		{[]string{"-t", "sam", "tv", "--help"}, true, false},
+		{[]string{"-t", "sal", "pipe"}, false, false}, // Samsung hasn't one: said in Go, speaker or not
+		{[]string{"-t", "sal", "vol"}, true, false},
+		// Google Cast: what chromecast_tv took, in Go, with a speaker linked too; the rest in bash
+		{[]string{"-t", "kit", "tv", "vol", "7"}, false, false},
+		{[]string{"-t", "nook", "tv", "vol", "7"}, false, false},
+		{[]string{"-t", "nook", "tv", "mute"}, false, false},
+		{[]string{"-t", "nook", "vol", "7"}, true, false}, // the speaker's (heos: bash's)
+		{[]string{"-t", "kit", "tv", "status"}, true, false},
+		{[]string{"-t", "kit", "tv"}, true, false},
 	} {
 		if c.cec && !cec {
 			continue

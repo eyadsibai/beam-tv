@@ -55,7 +55,7 @@ GO = harness.IMPL == "go"
 # Whether beam-core has a chromecast driver (part 3 of #101 sets it), and the pipe helper
 # `beam-core chromecast-pipe` (part 4). Explicit switches, not probes, so a driver that starts
 # handing commands back fails the tests instead of quietly skipping them.
-CAST_DRIVER = False
+CAST_DRIVER = True
 CAST_PIPE = False
 PORTS = (8009, 8443, 8008)   # CASTV2 (TLS), eureka_info over HTTPS, and HTTP (eureka, /_sim/)
 NAME, MODEL = "Kitchen TV", "Chromecast Ultra"
