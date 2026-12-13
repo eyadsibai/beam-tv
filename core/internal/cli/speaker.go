@@ -71,13 +71,13 @@ func (b *beam) openSpeaker(c device.SpeakerConfig) (*speakerCommand, bool) {
 // fail says err in the speaker's voice: exit 1.
 func (c *speakerCommand) fail(err error) int {
 	fmt.Fprintf(c.stderr, "%s: %v\n", c.voice.tool, err)
-	c.logErr = c.logged(err) + " (its message is on stderr)"
+	c.logErr = c.logged(err, " (its message is on stderr)")
 	return 1
 }
 
 // logged is Beam's own words for what went wrong, never err's, which may quote the speaker;
-// they go to the log too (DEBUG).
-func (c *speakerCommand) logged(err error) string {
+// they go to the log too (DEBUG), with more after them.
+func (c *speakerCommand) logged(err error, more string) string {
 	what := "answered something odd"
 	switch {
 	case errors.Is(err, device.ErrRefused):
@@ -87,7 +87,7 @@ func (c *speakerCommand) logged(err error) string {
 	case errors.Is(err, device.ErrCantDo):
 		what = "can't be used as it's set up"
 	}
-	said := fmt.Sprintf("the %s %s", c.voice.name, what)
+	said := fmt.Sprintf("the %s %s%s", c.voice.name, what, more)
 	beamlog.LogSafe(c.voice.tool, "DEBUG", "failed", said)
 	return said
 }
@@ -146,7 +146,7 @@ func (b *command) askSpeaker(ctx context.Context) (said <-chan device.SpeakerSta
 		c, ok = b.openSpeaker(cfg) // a kind there's no driver for has no answer, as in bash
 	}
 	if ok && c.setup != nil {
-		c.logged(c.setup)
+		c.logged(c.setup, "")
 	}
 	if !ok || c.setup != nil {
 		ch <- device.SpeakerStatus{}
@@ -155,7 +155,7 @@ func (b *command) askSpeaker(ctx context.Context) (said <-chan device.SpeakerSta
 	go func() {
 		st, err := c.sp.Status(ctx)
 		if err != nil {
-			c.logged(err)
+			c.logged(err, "")
 		}
 		ch <- st
 	}()

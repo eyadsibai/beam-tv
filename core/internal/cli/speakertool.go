@@ -198,7 +198,7 @@ func (b *beam) sonosTool(ctx context.Context, cfg device.SpeakerConfig, cmd stri
 	}
 	st, err := sp.Status(ctx) // a part that fails is left out, all three too
 	if err != nil {
-		c.logged(err)
+		c.logged(err, "")
 	}
 	if st.Answered.Volume {
 		fmt.Fprintf(c.stdout, "volume %d\n", st.Volume.Level)
