@@ -41,6 +41,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 var update = flag.Bool("update", false, "write testdata's transcripts again, from the Python simulator")
@@ -234,7 +235,8 @@ func (tv TV) play(t *testing.T, host string, steps []Step) string {
 	go srv.Serve(media)
 	defer srv.Close()
 	p := &player{tv: tv, t: t, host: host, media: media.Addr().String(), conns: map[int]*conn{}, said: map[string]int{},
-		http: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, DisableCompression: true}}
+		http: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, DisableCompression: true,
+			DialContext: netdial.Dialer{}.DialContext}}
 	defer p.http.CloseIdleConnections()
 	names := []string{p.media, "MEDIA"}
 	for _, n := range tv.Names(host) {
@@ -366,7 +368,7 @@ func (p *player) step(s Step) {
 
 func (p *player) dial(port int) net.Conn {
 	p.t.Helper()
-	c, err := net.DialTimeout("tcp", net.JoinHostPort(p.host, strconv.Itoa(port)), 10*time.Second)
+	c, err := netdial.Dialer{Timeout: 10 * time.Second}.DialContext(context.Background(), "tcp", net.JoinHostPort(p.host, strconv.Itoa(port)))
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -499,7 +501,11 @@ func (p *player) search(text string) {
 func (p *player) until(want *regexp.Regexp) {
 	p.t.Helper()
 	for end := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		resp, err := http.Get(fmt.Sprintf("http://%s:%d/_sim/state", p.host, p.tv.Control))
+		req, err := http.NewRequest("GET", fmt.Sprintf("http://%s:%d/_sim/state", p.host, p.tv.Control), nil)
+		if err != nil {
+			p.t.Fatal(err)
+		}
+		resp, err := p.http.RoundTrip(req)
 		if err != nil {
 			p.t.Fatal(err)
 		}
