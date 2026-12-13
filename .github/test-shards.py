@@ -48,6 +48,7 @@ UNIT_LINUX = {
     "contract.test_beam_settings": 19,
     "contract.test_beam_speakers": 93,
     "contract.test_cast_pipe": 100,
+    "contract.test_cast_search": 24,
     "contract.test_config": 12,
     "contract.test_dlna": 43,
     "contract.test_lg": 108,
