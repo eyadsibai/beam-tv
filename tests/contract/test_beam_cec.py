@@ -488,6 +488,51 @@ class Interrupted(BeamTestCase):
         self.assertEqual(self.home.sent(raw=True), ["gas", "self", "volup"])
 
 
+class ClientGone(BeamTestCase):
+    """A cec-client that ends (no adapter, say) while beam writes to it. The write raises a
+    SIGPIPE as one to a stdout nobody reads does, but only that is whoever reads beam leaving."""
+
+    def client(self, script):
+        """cec-client is this shell script until the test ends."""
+        path, was = self.home.bin / "cec-client", (self.home.bin / "cec-client").read_bytes()
+        self.addCleanup(path.write_bytes, was)
+        path.write_text("#!/bin/sh\n" + script)
+
+    def test_it_ends_before_it_reads_its_command(self):
+        # Single commands (cec-client -s). The stand-in may be gone before the command is written
+        # or after, so a few times each
+        self.client("exec <&-\necho 'ERROR:   unable to open the device on port auto'\nexit 1\n")
+        for _ in range(8):
+            for args in (("on",), ("off",), ("tv", "on")):
+                with self.subTest(args=args):
+                    self.fails(*args, err=NO_ADAPTER)
+
+    def test_a_held_one_ends_once_its_open(self):
+        # It's closed its stdin before beam writes the first command: every time
+        self.client("exec <&-\necho 'waiting for input'\nsleep 0.3\necho 'ERROR:   the adapter went away'\nexit 1\n")
+        for args in (("vol",), ("vol", "up"), ("mute",), ("key", "up")):
+            with self.subTest(args=args):
+                self.fails(*args, err=b"cectv: cec-client stopped (ERROR:   the adapter went away)\n")
+
+    def test_nobody_reads_stdout(self):
+        # As in beam status | head -1: 128 + SIGPIPE, nothing said, and cec-client stopped as
+        # Ctrl-C stops it (not left for the kernel to)
+        for args in (("status",), ("vol",), ("adapters",)):
+            with self.subTest(args=args):
+                self.home.reset()
+                r, w = os.pipe()
+                os.close(r)
+                try:
+                    p = subprocess.run([str(self.home.beam_path), *args], stdin=subprocess.DEVNULL, stdout=w,
+                                       stderr=subprocess.PIPE, env={**self.home.env, **AUDIO_20}, cwd=self.home.root, timeout=90,
+                                       check=False)
+                finally:
+                    os.close(w)
+                self.assertEqual((p.returncode, p.stderr), (141, b""))
+                if args != ("adapters",):   # (cec-client -l ends by itself)
+                    self.assertEqual(self.home.signals(), [2])
+
+
 class Unsupported(BeamTestCase):
     # What HDMI-CEC can't do is beam's "can't", exit 2, as for every kind of TV (design #102,
     # Q3); what beam doesn't know is "unknown command", exit 1
