@@ -78,7 +78,7 @@ type Step struct {
 	//	again   a GET of Path, twice on one connection; over TLS, whose certificate it is too
 	//	udp     a datagram to 1900
 	//	reset   POST /_sim/set with the TV's Reset
-	//	until   wait till /_sim/state matches Text, or with a ! before it, till it doesn't
+	//	until   wait till /_sim/state matches Text
 	Op      string            `json:"op"`
 	ID      int               `json:"id,omitempty"` // the WebSocket, of those open
 	Port    int               `json:"port,omitempty"`
@@ -403,8 +403,7 @@ func (p *player) step(s Step) {
 	case "udp":
 		p.search(s.Text)
 	case "until":
-		text, not := strings.CutPrefix(s.Text, "!")
-		p.until(regexp.MustCompile(text), !not)
+		p.until(regexp.MustCompile(s.Text))
 	default:
 		p.t.Fatalf("no such step as %q", s.Op)
 	}
@@ -619,7 +618,7 @@ func (p *player) clocks(state *py.Object) {
 	}
 }
 
-func (p *player) until(want *regexp.Regexp, is bool) {
+func (p *player) until(want *regexp.Regexp) {
 	p.t.Helper()
 	for end := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		req, err := http.NewRequest("GET", fmt.Sprintf("http://%s:%d/_sim/state", p.host, p.tv.Control), nil)
@@ -632,7 +631,7 @@ func (p *player) until(want *regexp.Regexp, is bool) {
 		}
 		b, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if want.Match(b) == is {
+		if want.Match(b) {
 			return
 		}
 		if time.Now().After(end) {

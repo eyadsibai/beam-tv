@@ -300,10 +300,15 @@ func TestParity_DLNA(t *testing.T) {
 	info()
 	av("Seek", "<Unit>REL_TIME</Unit><Target>0:10:00</Target>")
 	av("Play", "<Speed>1</Speed>")
-	const fetched = `!"done": false`
-	steps = append(steps, simtest.Step{Op: "until", Text: fetched}, state)
+	// fetched waits for n fetches, all over. A fetch is listed some time after its Play (the
+	// Python one's thread does it), so "none is under way" may be too early.
+	fetched := func(n int) {
+		steps = append(steps, simtest.Step{Op: "until", Text: fmt.Sprintf(`"fetches": \[(\{[^}]*"done": true\}(, )?){%d}\]`, n)})
+	}
+	fetched(1)
+	steps = append(steps, state)
 	av("Play", "")
-	steps = append(steps, simtest.Step{Op: "until", Text: fetched})
+	fetched(2)
 	av("Pause", "")
 	for _, target := range []string{"0:10:00", "9:00:00", "0:00:05.250", "00:01", "x", "0:1:00"} {
 		av("Seek", "<Unit>REL_TIME</Unit><Target>"+target+"</Target>")
@@ -311,8 +316,7 @@ func TestParity_DLNA(t *testing.T) {
 	}
 	av("Seek", "<Unit>TRACK_NR</Unit><Target>1</Target>")
 	info()
-	av("Play", "")
-	steps = append(steps, simtest.Step{Op: "until", Text: fetched})
+	av("Play", "") // goes on: no fetch
 	av("GetTransportInfo", "")
 	av("Stop", "")
 	info()
@@ -320,7 +324,8 @@ func TestParity_DLNA(t *testing.T) {
 	for _, uri := range []string{"http://{media}/missing?q=a%20b", "https://{media}/video.mp4", "http://{host}:1/x"} {
 		load(uri, "")
 		av("Play", "")
-		steps = append(steps, simtest.Step{Op: "until", Text: fetched}, state, set(`{"clear": true}`))
+		fetched(1)
+		steps = append(steps, state, set(`{"clear": true}`))
 	}
 	steps = append(steps, set(`{"refuse": true}`))
 	load("http://{media}/video.mp4", "0:00:10")
