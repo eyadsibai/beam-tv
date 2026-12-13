@@ -77,6 +77,9 @@ type Status struct {
 	App      string // the app on screen; "" when it isn't known
 	Volume   Volume
 	Answered Answered
+	// Playing is what plays, for a TV whose status can say (an Android TV with network
+	// debugging, from #100's part 4); nil when it can't, or nothing does.
+	Playing *Playing
 }
 
 // Answered says which parts of a Status the TV answered.
@@ -226,6 +229,31 @@ type AppResolver interface {
 // are said as they are.
 type Pairer interface {
 	Pair(ctx context.Context, out io.Writer) (string, error)
+}
+
+// CodePairer is a Driver whose pairing reads a code the TV shows (Android TV): beam pair
+// [address] runs PairWithCode with the address given ("" for the TV set up), which says
+// what it's doing on out, asks for the code there and reads it from in, and returns the
+// line to print after ("paired."). Its errors are said as they are. ctx ending (Ctrl-C)
+// ends it quietly with no error, as the tool it replaces did.
+type CodePairer interface {
+	PairWithCode(ctx context.Context, address string, in io.Reader, out io.Writer) (string, error)
+}
+
+// AppFinder is a Driver that finds the app the user's words name before it connects
+// (Android TV: the apps Beam knows, a unique start of one's name, or a package or link
+// as given), so a name it can't find is said with nothing sent to the TV. words are as
+// given, at least one of them. Its errors are said in the kind's voice, exit 1.
+type AppFinder interface {
+	FindApp(words []string) (App, error)
+}
+
+// Partial is a Driver that leaves some of its commands to the bash beam for now (an
+// Android TV's status and app with network debugging set up, until #100's part 4): beam
+// hands the command back when LeavesToBash(cmd) is true, cmd being beam's command word
+// (status, app, ...).
+type Partial interface {
+	LeavesToBash(cmd string) bool
 }
 
 // NoQuit is a Session that can't close an app (Samsung): beam close says so before it

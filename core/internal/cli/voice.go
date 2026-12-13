@@ -44,6 +44,12 @@ type voice struct {
 	// command), exit 1: cectv's "app isn't available over HDMI-CEC (...)".
 	cant     []string
 	cantSays string
+	// usageFirst are the commands whose missing (or unfound) argument the tool said before
+	// it reached the TV, where the rest are checked after connecting (androidtv: key, app,
+	// open). argsFirst is every command's.
+	usageFirst []string
+	// quietLaunch: app prints nothing once the app opens (androidtv), not "launched <name>".
+	quietLaunch bool
 }
 
 // usages are what each command takes, as its usage line says after "usage: <tool> ".
@@ -109,6 +115,9 @@ func (v voice) volume(vol device.Volume) string {
 	}
 	return v.volumeLine(vol)
 }
+
+// first says whether cmd's arguments are checked before connecting (usageFirst).
+func (v voice) first(cmd string) bool { return v.argsFirst || slices.Contains(v.usageFirst, cmd) }
 
 // say writes "<tool>: <msg>" to w.
 func (v voice) say(w io.Writer, msg any) {
