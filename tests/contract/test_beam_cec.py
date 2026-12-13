@@ -21,19 +21,18 @@ opens a real adapter: no real cec-client is on the PATH.
 """
 import json
 import os
-import pty
 import re
 import select
 import signal
 import subprocess
 import sys
-import termios
 import time
 import unittest
 
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cec_harness as cec  # noqa: E402
+import harness  # noqa: E402
 from cec_harness import GO, BeamTestCase  # noqa: E402
 
 ARGV = ["-d", "1", "-t", "p", "-o", "Beam"]         # a held cec-client: a playback device called Beam
@@ -564,34 +563,9 @@ class Remote(BeamTestCase):
         self.fails("remote", err=b"cectv: remote needs a terminal\n")
         self.untouched()
 
-    def remote(self, env=None):
-        """beam remote on a pty, whose slave this keeps open (to see its modes after), and
-        the modes it had before the remote started; read_until and wait_for to drive it,
-        written with os.write(master, ...)."""
-        master, slave = pty.openpty()
-        modes = termios.tcgetattr(slave)[3]   # before the remote can have changed them
-        self.addCleanup(os.close, master)
-        self.addCleanup(os.close, slave)
+    def remote(self, env=None, **kw):
         env = {**self.home.env, **(env or {}), **({} if GO else {"BEAM_NO_CORE": "1"})}
-        proc = subprocess.Popen([str(self.home.beam_path), "remote"], stdin=slave, stdout=slave, stderr=slave,
-                                env=env, cwd=self.home.root)
-
-        def stop():
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait()
-        self.addCleanup(stop)
-        return proc, master, slave, modes
-
-    def read_until(self, master, want, timeout=30):
-        end = time.monotonic() + timeout
-        while want not in self.out and time.monotonic() < end:
-            if select.select([master], [], [], 0.2)[0]:
-                try:
-                    self.out += os.read(master, 4096)
-                except OSError:
-                    break
-        return want in self.out
+        return harness.Terminal(self, [str(self.home.beam_path), "remote"], env, self.home.root, **kw)
 
     def wait_for(self, cond, what, timeout=20):
         end = time.monotonic() + timeout
@@ -600,33 +574,22 @@ class Remote(BeamTestCase):
                 self.fail(f"waited {timeout}s for {what}: {self.home.entries()}")
             time.sleep(0.05)
 
-    def raw(self, master):
-        """Waits for the remote to have put the terminal in raw mode."""
-        def raw():
-            lflag = termios.tcgetattr(master)[3]
-            return not lflag & (termios.ICANON | termios.ECHO)
-        self.wait_for(raw, "the remote to put the terminal in raw mode")
-
-    def setUp(self):
-        super().setUp()
-        self.out = b""
-
     def test_keys_from_the_terminal(self):
-        proc, master, slave, modes = self.remote()
-        self.assertTrue(self.read_until(master, b"q quit"), self.out)
-        self.raw(master)
-        os.write(master, b"\x1b[A")
+        term = self.remote()
+        term.wait_for(b"q quit\r\n")
+        term.wait_raw()
+        term.write(b"\x1b[A")
         self.wait_for(lambda: self.home.sent(raw=True)[-1:] == ["self"] and len(self.home.sent()) == 2, "UP")
-        os.write(master, b"h")
+        term.write(b"h")
         self.wait_for(lambda: len(self.home.sent()) == 4, "HOME")
         # Idle for 3 s, it lets the adapter go; the next key opens it again
         self.wait_for(lambda: self.home.signals() == [2], "the adapter to be let go", timeout=10)
-        os.write(master, b"+")
+        term.write(b"+")
         self.wait_for(lambda: len(self.home.sent()) == 7, "VOLUMEUP")
-        os.write(master, b"q")
-        self.assertEqual(proc.wait(30), 0)
-        self.assertEqual(termios.tcgetattr(slave)[3], modes, "the terminal wasn't put back as it was")
-        self.assertTrue(self.out.startswith(self.HELP), self.out)
+        term.write(b"q")
+        self.assertEqual(term.wait(), 0)
+        self.assertTrue(term.restored(), "the terminal wasn't put back as it was")
+        self.assertTrue(term.out.startswith(self.HELP), term.out)
         self.assertEqual(self.home.sent(raw=True), ["self", *press("01"), *press("09"),
                                                     "volup", "self", *press("41")])
         self.assertEqual(self.home.argvs(), [ARGV, ARGV])
@@ -638,14 +601,13 @@ class Remote(BeamTestCase):
         # A key that can't work as the TV is set up (addr=20) ends the remote with why, the
         # terminal put back; a key the bus fails is said and the remote goes on (cectv's die)
         self.home.tv("cec auto addr=20")
-        proc, master, slave, modes = self.remote()
-        self.assertTrue(self.read_until(master, b"q quit"), self.out)
-        self.raw(master)
-        os.write(master, b"\x1b[A")
-        self.assertEqual(proc.wait(30), 1)
-        self.read_until(master, b"(0-14; the TV is 0)\r\n", timeout=5)
-        self.assertEqual(termios.tcgetattr(slave)[3], modes, "the terminal wasn't put back as it was")
-        self.assertEqual(self.out, self.HELP + b"\r\ncectv: addr=20 isn't a CEC logical address (0-14; the TV is 0)\r\n")
+        term = self.remote()
+        term.wait_for(b"q quit\r\n")
+        term.wait_raw()
+        term.write(b"\x1b[A")
+        self.assertEqual(term.wait(), 1)
+        self.assertTrue(term.restored(), "the terminal wasn't put back as it was")
+        self.assertEqual(term.out, self.HELP + b"\r\ncectv: addr=20 isn't a CEC logical address (0-14; the TV is 0)\r\n")
         self.assertEqual(self.home.argvs(), [ARGV])   # opened, then let go, as cectv's press did
         self.assertEqual(self.home.sent(), [])
         self.assertEqual(self.home.signals(), [2])
@@ -656,46 +618,56 @@ class Remote(BeamTestCase):
         was = client.read_text()
         self.addCleanup(client.write_text, was)
         client.write_text("not a program")
-        proc, master, slave, modes = self.remote()
-        self.assertTrue(self.read_until(master, b"q quit"), self.out)
-        self.raw(master)
+        term = self.remote()
+        term.wait_for(b"q quit\r\n")
+        term.wait_raw()
         why = f"\r\ncan't run cec-client: [Errno 8] Exec format error: '{client}'\r\n".encode()
         for n in (1, 2):
-            os.write(master, b"\x1b[A")
-            self.assertTrue(self.read_until(master, why * n), self.out)
-        os.write(master, b"q")
-        self.assertEqual(proc.wait(30), 0)
-        self.assertEqual(termios.tcgetattr(slave)[3], modes, "the terminal wasn't put back as it was")
+            term.write(b"\x1b[A")
+            term.wait_for(why * n)
+        term.write(b"q")
+        self.assertEqual(term.wait(), 0)
+        self.assertTrue(term.restored(), "the terminal wasn't put back as it was")
         self.untouched()
 
     def test_it_ends_when_its_input_does(self):
         # Go only: cectv read nothing from a terminal that went away, again and again
         if not GO:
             self.skipTest("cectv spun on a terminal that went away; the Go beam ends")
-        proc, master, _, _ = self.remote()
-        self.assertTrue(self.read_until(master, b"q quit"), self.out)
-        self.raw(master)
-        os.write(master, b"h")
+        term = self.remote()
+        term.wait_for(b"q quit\r\n")
+        term.wait_raw()
+        term.write(b"h")
         self.wait_for(lambda: len(self.home.sent()) == 2, "HOME")
-        null = os.open(os.devnull, os.O_RDWR)
-        os.dup2(null, master)   # closes the master; its number stays ours, for the cleanup
-        os.close(null)
-        self.assertEqual(proc.wait(30), 0)
+        term.hang_up()
+        self.assertEqual(term.wait(), 0)
         self.assertEqual(self.home.signals(), [2])
 
     def test_sigterm_puts_the_terminal_back(self):
         # Go only: cectv ended at once on a SIGTERM, leaving the terminal raw
         if not GO:
             self.skipTest("cectv left the terminal raw on a SIGTERM; the Go beam puts it back")
-        proc, master, slave, modes = self.remote()
-        self.assertTrue(self.read_until(master, b"q quit"), self.out)
-        self.raw(master)
-        os.write(master, b"h")
+        term = self.remote()
+        term.wait_for(b"q quit\r\n")
+        term.wait_raw()
+        term.write(b"h")
         self.wait_for(lambda: len(self.home.sent()) == 2, "HOME")
-        proc.send_signal(signal.SIGTERM)
-        self.assertEqual(proc.wait(30), 143)
-        self.assertEqual(termios.tcgetattr(slave)[3], modes, "the terminal wasn't put back as it was")
+        term.p.send_signal(signal.SIGTERM)
+        self.assertEqual(term.wait(), 143)
+        self.assertTrue(term.restored(), "the terminal wasn't put back as it was")
         self.wait_for(lambda: self.home.signals() == [2], "cec-client to be stopped", timeout=10)
+
+    @unittest.skipUnless(GO, "Python's remote waits for its output to be read (TCSADRAIN, on macOS)")
+    def test_a_terminal_nobody_reads(self):
+        """Neither raw mode nor the end of the remote waits for its output to be read: on
+        macOS a terminal's settings changed with TCSADRAIN do (Linux never waits)."""
+        term = self.remote(reads=False)
+        term.wait_raw()
+        term.write(b"h")
+        self.wait_for(lambda: len(self.home.sent()) == 2, "HOME")
+        term.write(b"q")
+        self.assertEqual(term.wait(), 0)
+        self.assertTrue(term.restored(), "the terminal wasn't put back as it was")
 
 
 class Pipe(BeamTestCase):

@@ -87,12 +87,16 @@ func LoadIdentity(certFile, keyFile string) (tls.Certificate, error) {
 // as androidtvremote2's async_generate_cert_if_missing makes one when a file is missing;
 // made says whether it did. A pair that's there but can't be used (half written, or a
 // certificate without its key) is made again too, where the library would fail on it: a
-// TV knows neither half of it, so nothing's lost. write keeps each file (private to this
-// user: config.WritePrivate). The old certificate goes first, then the key is written,
-// then the certificate: a certificate is never there with a key it wasn't made with.
+// TV knows neither half of it, so nothing's lost. A file that can't be read for another
+// reason (too many open files, an I/O error, no permission) is that error, and nothing
+// is made: a passing fault mustn't replace the identity every paired TV knows. write
+// keeps each file (private to this user: config.WritePrivate). The old certificate goes
+// first, then the key is written, then the certificate: a certificate is never there
+// with a key it wasn't made with. Callers that may run at once hold a lock around it.
 func EnsureIdentity(certFile, keyFile, name string, write func(path string, data []byte) error) (made bool, err error) {
-	if _, err := LoadIdentity(certFile, keyFile); err == nil {
-		return false, nil
+	usable, err := identityUsable(certFile, keyFile)
+	if err != nil || usable {
+		return false, err
 	}
 	certPEM, keyPEM, err := MakeIdentity(name)
 	if err != nil {
@@ -108,6 +112,29 @@ func EnsureIdentity(certFile, keyFile, name string, write func(path string, data
 		return false, err
 	}
 	return true, nil
+}
+
+// identityUsable says whether the identity in these files can be used (LoadIdentity
+// would take it): false, with no error, when a file is missing or the pair isn't one
+// this client can use; an error when a file is there but can't be read.
+func identityUsable(certFile, keyFile string) (bool, error) {
+	var data [2][]byte
+	for i, f := range []string{certFile, keyFile} {
+		b, err := os.ReadFile(f)
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		data[i] = b
+	}
+	id, err := tls.X509KeyPair(data[0], data[1])
+	if err != nil {
+		return false, nil
+	}
+	_, isRSA := id.PrivateKey.(*rsa.PrivateKey)
+	return isRSA, nil
 }
 
 // The subject's common name (2.5.4.3), and dnQualifier (2.5.4.46), where some TVs put
