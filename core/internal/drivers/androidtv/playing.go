@@ -196,7 +196,7 @@ func playingFrom(text string, known map[string]string) *device.Playing {
 		return nil
 	}
 	pos := float64(pick.position)
-	if playStates[pick.state] == "playing" && now != 0 && pick.updated != 0 {
+	if playStates[pick.state] == "playing" && pick.updated != 0 { // (with no uptime told, now is 0, and nothing is added)
 		pos += float64(max(0, now-pick.updated)) * pick.speed
 	}
 	secs := min(max(0, math.Floor(pos/1000)), 1e9) // (no film is 30 years long)
