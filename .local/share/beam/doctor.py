@@ -598,8 +598,10 @@ def check_log(r):
         r.add("log", WARN, f"error at {stamp[11:19]}", rest.replace(" ERROR ", ": ", 1), "beam logs --level ERROR")
 
 
-# A unit's command lines (value after systemd's -@+!:| prefixes)
-_UNIT_EXEC = re.compile(r"^\s*Exec(?:Condition|Reload|(?:Start|Stop)(?:Pre|Post)?)\s*=\s*[-@+!:|]*(.*)$", re.MULTILINE)
+# A unit's command lines (value after systemd's -@+!:| prefixes). An empty one (ExecStart=, which
+# clears those before it) ends at its line: the white space round the = is never a newline
+_UNIT_EXEC = re.compile(r"^\s*Exec(?:Condition|Reload|(?:Start|Stop)(?:Pre|Post)?)[^\S\n]*=[^\S\n]*[-@+!:|]*(.*)$",
+                        re.MULTILINE)
 _SHELLS = {"sh", "bash", "dash", "zsh", "ksh", "fish"}
 # Words a command may follow, and what may come between (an option, VAR=x, timeout's 5s)
 _BEFORE_COMMAND = {"if", "then", "elif", "else", "while", "until", "do", "!", "{", "env", "exec", "command", "nohup",
@@ -622,6 +624,8 @@ def _runs_lgtv(words):
     """Whether a command (its words) runs lgtv, the Python LG tool Beam no longer has: as the
     program, after env and the like, or in a shell's -c script. Not as an argument."""
     while words and (os.path.basename(words[0]) in _BEFORE_COMMAND or _NOT_COMMAND.match(words[0])):
+        if words[0] == "command" and re.match(r"-\w*[vV]", "".join(words[1:2])):
+            return False   # command -v lgtv: only asks whether there's one
         words = words[1:]
     if not words:
         return False

@@ -121,6 +121,40 @@ class DoctorTests(unittest.TestCase):
                 ("ExecStart=sh /home/u/lgtv", False),   # (a script's name: no -c)
                 ("ExecStart=sh /home/u/run 'lgtv off'", False),
                 ("ExecStart=sh -c 'sleep 1; %h/.local/bin/lgtv off'", True),
+                # an empty one, which clears those before it, doesn't take the next line with it
+                ("ExecStart=\nExecStart=/usr/bin/lgtv off", True),
+                ("ExecStartPre=\nExecStart=%h/.local/bin/lgtv off", True),
+                ("ExecStart =\t-lgtv off", True),
+                # asking whether there's an lgtv isn't running it
+                ("ExecStart=sh -c 'command -v lgtv >/dev/null || beam tv off'", False),
+                ("ExecStart=sh -c 'if command -v lgtv; then beam tv off; fi'", False),
+                ("ExecStart=sh -c 'command -V lgtv'", False),
+                ("ExecStart=sh -c 'command -v lgtv && lgtv off'", True),
+                ("ExecStart=sh -c 'command lgtv off'", True),
+                ("ExecStart=sh -c 'command -p lgtv off'", True),
+                # each word a command may follow
+                ("ExecStart=sh -c 'if lgtv status; then true; fi'", True),
+                ("ExecStart=sh -c 'if false; then true; elif lgtv status; then true; fi'", True),
+                ("ExecStart=sh -c 'if false; then true; else lgtv off; fi'", True),
+                ("ExecStart=sh -c 'while lgtv status; do sleep 1; done'", True),
+                ("ExecStart=sh -c 'until lgtv status; do sleep 1; done'", True),
+                ("ExecStart=sh -c 'for i in 1 2; do lgtv off; done'", True),
+                ("ExecStart=sh -c '! lgtv status'", True),
+                ("ExecStart=sh -c '{ lgtv off; }'", True),
+                ("ExecStart=sh -c 'time lgtv off'", True),
+                ("ExecStart=nohup lgtv off", True),
+                ("ExecStart=setsid lgtv off", True),
+                ("ExecStart=time -v lgtv off", True),
+                ("ExecStart=nice -n 5 lgtv off", True),
+                ("ExecStart=/usr/bin/sudo lgtv off", True),
+                # the prefixes and directives
+                *((f"ExecStart={prefix}lgtv off", True) for prefix in "-@+!:|"),
+                *((f"{name}=lgtv off", True) for name in ("ExecCondition", "ExecStartPre", "ExecStartPost", "ExecReload",
+                                                          "ExecStop", "ExecStopPost")),
+                # only a -c (or -lc, -ce) has a script after it
+                ("ExecStart=sh -ce 'lgtv off'", True),
+                ("ExecStart=bash -x 'lgtv off'", False),
+                ("ExecStart=bash --norc 'lgtv off'", False),
                 ("ExecSearchPath=/opt/lgtv", False),
                 ("# ExecStart=lgtv off", False),
                 ("Description=lgtv off", False)):
