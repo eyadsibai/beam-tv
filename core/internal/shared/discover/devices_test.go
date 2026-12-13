@@ -14,7 +14,6 @@ import (
 	"sync"
 	"syscall"
 	"testing"
-	"time"
 )
 
 var loopback = netip.MustParseAddr("127.0.0.1")
@@ -115,11 +114,13 @@ func TestASweepFromOnePort(t *testing.T) {
 		return was
 	}
 	s := onAPort(t, n, answer)
+	taken := 0
+	s.taken = func() { taken++ }
 	if got := run(s); got != 3 {
 		t.Error("answers:", got)
 	}
-	if ports := asked(); !reflect.DeepEqual(ports, map[int]bool{s.port: true}) {
-		t.Errorf("asked from %v, not %d", ports, s.port)
+	if ports := asked(); !reflect.DeepEqual(ports, map[int]bool{s.port: true}) || taken != 0 {
+		t.Errorf("asked from %v, not %d; taken: %d", ports, s.port, taken)
 	}
 	// Another search is at it: this one asks from elsewhere, and neither gets the other's answers
 	hold, err := s.claim(context.Background(), n)
@@ -133,8 +134,8 @@ func TestASweepFromOnePort(t *testing.T) {
 	if got := run(s); got != 3 {
 		t.Error("answers with the port taken:", got)
 	}
-	if ports := asked(); ports[s.port] || len(ports) == 0 {
-		t.Errorf("asked from %v, with %d taken", ports, s.port)
+	if ports := asked(); ports[s.port] || len(ports) == 0 || taken != 1 {
+		t.Errorf("asked from %v, with %d taken (%d)", ports, s.port, taken)
 	}
 	c.Close()
 	<-done
@@ -165,7 +166,12 @@ func TestAsk(t *testing.T) {
 	big := strings.Repeat("x", maxDescription+1000)
 	hits := 0
 	mux := http.NewServeMux()
-	mux.HandleFunc("/d.xml", func(w http.ResponseWriter, _ *http.Request) { hits++; fmt.Fprint(w, "here") })
+	mux.HandleFunc("/d.xml", func(w http.ResponseWriter, r *http.Request) {
+		if hits++; r.Header.Get("Accept-Encoding") != "" { // a compressed one could grow without end
+			t.Error(r.Header)
+		}
+		fmt.Fprint(w, "here")
+	})
 	mux.HandleFunc("/big", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, big) })
 	mux.HandleFunc("/error", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(500); fmt.Fprint(w, "here") })
 	mux.HandleFunc("/moved", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/d.xml", http.StatusFound) })
@@ -195,10 +201,42 @@ func TestAsk(t *testing.T) {
 	if hits != 1 {
 		t.Error("fetched", hits, "times")
 	}
-	// Off, nothing past loopback is asked
-	start := time.Now()
-	if got := ask(ctx, "http://192.0.2.5/d.xml", netip.MustParseAddr("192.0.2.5")); got != nil || time.Since(start) > time.Second {
-		t.Error(got, time.Since(start))
+	// Not asked at all: another scheme, and, when Off, what's past loopback
+	was := asker.Transport
+	defer func() { asker.Transport = was }()
+	asker.Transport = refused{t}
+	ask(ctx, tls.URL+"/d.xml", loopback)
+	ask(ctx, "file://127.0.0.1/etc/hostname", loopback)
+	ask(ctx, "http://192.0.2.5/d.xml", netip.MustParseAddr("192.0.2.5"))
+}
+
+// refused is a transport for what mustn't be asked.
+type refused struct{ t *testing.T }
+
+func (r refused) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.t.Errorf("asked %s", req.URL)
+	return nil, errOff
+}
+
+// TestNoKnockWhenOff: past loopback no port is tried.
+func TestNoKnockWhenOff(t *testing.T) {
+	was := knock
+	defer func() { knock = was }()
+	var mu sync.Mutex
+	tried := map[string]bool{}
+	knock = func(_ context.Context, _, addr string) (net.Conn, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		tried[addr] = true
+		return nil, errOff
+	}
+	away := Network{Own: netip.MustParseAddr("192.0.2.1"), Link: netip.MustParsePrefix("192.0.2.0/29"), Search: netip.MustParsePrefix("192.0.2.0/29")}
+	if got := openPorts(context.Background(), []Network{away}, 1, 2); len(got) != 0 || len(tried) != 0 {
+		t.Error(got, tried)
+	}
+	t.Setenv("BEAM_NO_DISCOVERY", "0")
+	if openPorts(context.Background(), []Network{away}, 1, 2); len(tried) != 2*5 || tried["192.0.2.1:1"] {
+		t.Error(tried)
 	}
 }
 

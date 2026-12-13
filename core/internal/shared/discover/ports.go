@@ -24,6 +24,9 @@ const (
 	knocking  = 256 // at a time
 )
 
+// knock connects to a port; tests replace it.
+var knock = netdial.Dialer{Timeout: knockWait}.DialContext
+
 // openPorts are which of ports each device on nets has open, by its address.
 func openPorts(ctx context.Context, nets []Network, ports ...int) map[netip.Addr]map[int]bool {
 	var (
@@ -42,7 +45,7 @@ func openPorts(ctx context.Context, nets []Network, ports ...int) map[netip.Addr
 				wg.Add(1)
 				go func() {
 					defer func() { <-slots; wg.Done() }()
-					c, err := netdial.Dialer{Timeout: knockWait}.DialContext(ctx, "tcp4", net.JoinHostPort(h.String(), strconv.Itoa(p)))
+					c, err := knock(ctx, "tcp4", net.JoinHostPort(h.String(), strconv.Itoa(p)))
 					if err != nil {
 						return
 					}

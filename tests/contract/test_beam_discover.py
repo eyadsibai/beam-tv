@@ -238,6 +238,15 @@ class House(DiscoverTestCase):
         self.check(p, 0, HOUSE_TEXT, SEARCHING, ("discover",))
 
 
+class SetUpAs(DiscoverTestCase):
+    def test_a_speaker_of_any_kind_and_never_a_tv_at_its_address(self):
+        self.write('BEAM_SPEAKER_den="heos 192.0.2.17 pid=5"\nBEAM_SPEAKER_study="musiccast 192.0.2.18"\n'
+                   'BEAM_TV_wrong="lg 192.0.2.17"\nBEAM_SPEAKER_odd="heos 192.0.2.9"\n')
+        got, _ = self.discover(BRAVIA, *(d for d in HOUSE if d["ip"] in ("192.0.2.17", "192.0.2.18")))
+        self.assertEqual({d["ip"]: (d["kind"], d["setup_as"]) for d in got},
+                         {"192.0.2.9": ("dlna", ""), "192.0.2.17": ("heos", "den"), "192.0.2.18": ("musiccast", "study")})
+
+
 class Recognised(DiscoverTestCase):
     """Devices that show what they are by one thing only, in one house: a search takes seconds."""
 
