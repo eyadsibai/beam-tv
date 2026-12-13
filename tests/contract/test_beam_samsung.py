@@ -21,14 +21,10 @@ their shape. Nothing here reaches past loopback: Wake-on-LAN is made, not sent
 import contextlib
 import json
 import os
-import pty
 import re
-import select
 import shutil
 import subprocess
 import sys
-import termios
-import time
 import unittest
 
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
@@ -528,72 +524,52 @@ class Remote(BeamTestCase):
     def test_needs_a_terminal(self):
         self.fails("remote", err=b"samsungtv: remote needs a terminal\n")
 
-    def test_keys_from_the_terminal(self):
-        master, slave = pty.openpty()
+    def remote(self, **kw):
         env = {**self.home.env, **({} if GO else {"BEAM_NO_CORE": "1"})}
-        proc = subprocess.Popen([str(self.home.beam_path), "remote"], stdin=slave, stdout=slave, stderr=slave,
-                                env=env, cwd=self.home.root)
-        os.close(slave)
-        out = b""
-        try:
-            def read_until(want, timeout=30):
-                nonlocal out
-                end = time.monotonic() + timeout
-                while want not in out and time.monotonic() < end:
-                    if select.select([master], [], [], 0.2)[0]:
-                        try:
-                            out += os.read(master, 4096)
-                        except OSError:
-                            break
-                return want in out
-            self.assertTrue(read_until(b"q quit\r\n"), out)
-            # The help comes before the terminal goes raw, which drops what was typed before it
-            # (samsungtvws connects at the first key): wait for raw mode
-            def raw():
-                lflag = termios.tcgetattr(master)[3]
-                return not lflag & (termios.ICANON | termios.ECHO)
-            sam.wait_for(raw, timeout=30, what="the remote to put the terminal in raw mode")
-            for k in (b"\x1b[A", b"h", b"+"):
-                os.write(master, k)
-                sam.wait_for(lambda k=k: len(self.sim.state()["keys"]) == [b"\x1b[A", b"h", b"+"].index(k) + 1,
-                             what="the key")
-            os.write(master, b"q")
-            self.assertEqual(proc.wait(30), 0)
-        finally:
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait()
-            os.close(master)
+        return harness.Terminal(self, [str(self.home.beam_path), "remote"], env, self.home.root, **kw)
+
+    def test_keys_from_the_terminal(self):
+        term = self.remote()
+        term.wait_for(b"q quit\r\n")
+        # The help comes before the terminal goes raw, which drops what was typed before it
+        # (samsungtvws connects at the first key): wait for raw mode
+        term.wait_raw()
+        for n, k in enumerate((b"\x1b[A", b"h", b"+"), 1):
+            term.write(k)
+            sam.wait_for(lambda n=n: len(self.sim.state()["keys"]) == n, what="the key")
+        term.write(b"q")
+        self.assertEqual(term.wait(), 0)
+        self.assertTrue(term.restored(), "the terminal wasn't put back as it was")
         self.assertEqual(self.sim.state()["keys"], ["KEY_UP", "KEY_HOME", "KEY_VOLUP"])
         help_text = (b"remote: arrows move \xc2\xb7 Enter OK \xc2\xb7 Backspace back \xc2\xb7 h home \xc2\xb7 s source "
                      b"\xc2\xb7 i info\r\n        + / - volume \xc2\xb7 m mute \xc2\xb7 space pause \xc2\xb7 p play "
                      b"\xc2\xb7 q quit\r\n")
-        self.assertTrue(out.startswith(help_text), out)
+        self.assertTrue(term.out.startswith(help_text), term.out)
         if GO:
             self.assertEqual(bool(self.home.samsungtv_runs()), not sam.in_go(["remote"]))
 
     @unittest.skipUnless(GO, "samsungtv reads nothing from a terminal that went away, on and on")
     def test_the_terminal_goes_away(self):
         """Its window closed: beam remote ends, exit 0, with nothing on stderr."""
-        master, slave = pty.openpty()
-        proc = subprocess.Popen([str(self.home.beam_path), "remote"], stdin=slave, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, env=self.home.env, cwd=self.home.root)
-        os.close(slave)
-        try:
-            sam.wait_for(lambda: not termios.tcgetattr(master)[3] & (termios.ICANON | termios.ECHO), timeout=30,
-                         what="the remote to put the terminal in raw mode")
-            os.write(master, b"h")
-            sam.wait_for(lambda: self.sim.state()["keys"] == ["KEY_HOME"], what="the key")
-            os.close(master)
-            master = None
-            out, err = proc.communicate(timeout=30)
-        finally:
-            if master is not None:
-                os.close(master)
-            if proc.poll() is None:
-                proc.kill()
-                proc.communicate()
-        self.assertEqual((proc.returncode, err), (0, b""), out)
+        term = self.remote(stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        term.wait_raw()
+        term.write(b"h")
+        sam.wait_for(lambda: self.sim.state()["keys"] == ["KEY_HOME"], what="the key")
+        term.hang_up()
+        out, err = term.p.communicate(timeout=30)
+        self.assertEqual((term.p.returncode, err), (0, b""), out)
+
+    @unittest.skipUnless(GO, "Python's remote waits for its output to be read (TCSADRAIN, on macOS)")
+    def test_a_terminal_nobody_reads(self):
+        """Neither raw mode nor the end of the remote waits for its output to be read: on
+        macOS a terminal's settings changed with TCSADRAIN do (Linux never waits)."""
+        term = self.remote(reads=False)
+        term.wait_raw()
+        term.write(b"h")
+        sam.wait_for(lambda: self.sim.state()["keys"] == ["KEY_HOME"], what="the key")
+        term.write(b"q")
+        self.assertEqual(term.wait(), 0)
+        self.assertTrue(term.restored(), "the terminal wasn't put back as it was")
 
 
 def repair(tc):
