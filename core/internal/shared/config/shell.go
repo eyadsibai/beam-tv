@@ -25,7 +25,7 @@ import (
 // A settings file that only a shell reads (plain.go) is read by bash, as the bash beam does:
 // the learned file, then the config, with set -a and set -euo pipefail. Reading it runs what's
 // in it, so a change to one runs it at most twice more than no change would: as it is, and
-// with the change made.
+// with the change made. Taking out a learned setting runs it twice more again (usedUnseen).
 
 // reading is what bash has after it ran the settings: each variable's value.
 type reading map[string]string
