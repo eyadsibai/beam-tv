@@ -227,7 +227,7 @@ func TestAdaptersCommand_Usage(t *testing.T) {
 func TestAdaptersCommand_Failures(t *testing.T) {
 	h := newTV(t, "auto")
 	release := h.holdAdapter()
-	h.Beam("adapters").Want(1, "", strings.Replace(busy, "cectv", "beam", 1))
+	h.With(impatient).Beam("adapters").Want(1, "", strings.Replace(busy, "cectv", "beam", 1))
 	h.wantUntouched()
 	release()
 	must(t, os.Remove(h.Path("bin/cec-client")))
@@ -327,7 +327,7 @@ func TestSetup_NoAdapterNoCecClientOrNoBeamCore(t *testing.T) {
 	h := toSetUp(t)
 	h.With(noAdapters).Beam("setup").WantMatch(1, anything, contains("no TV found"))
 	release := h.holdAdapter() // beam adapters fails: no TV there, as none found
-	h.Beam("setup").WantMatch(1, anything, contains("no TV found"))
+	h.With(impatient).Beam("setup").WantMatch(1, anything, contains("no TV found"))
 	release()
 	back := h.withoutCore()
 	r := h.Beam("setup")

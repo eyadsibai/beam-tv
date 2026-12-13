@@ -84,7 +84,7 @@ func scratchHome() (string, error) {
 // The fake cec-client prints what libcec's does, as internal/sim/cecclient, in brief,
 // and notes its arguments, each line it's sent and a SIGINT in $FAKE_LOG, as JSON lines.
 // The TV: FAKE_POWER (on), FAKE_AUDIO (hex; 7f: no audio system), FAKE_STEP (2),
-// FAKE_OPEN=fail, FAKE_HANG=open or a command. With -l, it prints FAKE_LIST (FAKE_HANG=list:
+// FAKE_OPEN=fail, FAKE_HANG=open or a command, FAKE_DEAF=1 (a SIGINT does nothing). With -l, it prints FAKE_LIST (FAKE_HANG=list:
 // nothing, for good).
 func fakeClient(argv []string) int {
 	logf := func(v map[string]any) {
@@ -96,6 +96,9 @@ func fakeClient(argv []string) int {
 				f.Close()
 			}
 		}
+	}
+	if os.Getenv("FAKE_DEAF") != "" {
+		signal.Ignore(syscall.SIGINT)
 	}
 	logf(map[string]any{"argv": argv})
 	if len(argv) == 1 && argv[0] == "-l" { // the adapters: FAKE_LIST, as is
@@ -126,7 +129,9 @@ func fakeClient(argv []string) int {
 		hang()
 	}
 	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, syscall.SIGINT)
+	if os.Getenv("FAKE_DEAF") == "" {
+		signal.Notify(sig, syscall.SIGINT)
+	}
 	go func() {
 		<-sig
 		logf(map[string]any{"signal": 2})
@@ -187,7 +192,7 @@ func newFakeLog(t *testing.T, env ...string) fakeLog {
 	t.Helper()
 	l := fakeLog{filepath.Join(t.TempDir(), "fake.log")}
 	t.Setenv("FAKE_LOG", l.path)
-	for _, k := range []string{"FAKE_POWER", "FAKE_AUDIO", "FAKE_STEP", "FAKE_OPEN", "FAKE_HANG", "FAKE_LIST"} {
+	for _, k := range []string{"FAKE_POWER", "FAKE_AUDIO", "FAKE_STEP", "FAKE_OPEN", "FAKE_HANG", "FAKE_LIST", "FAKE_DEAF"} {
 		t.Setenv(k, "")
 	}
 	for _, kv := range env {

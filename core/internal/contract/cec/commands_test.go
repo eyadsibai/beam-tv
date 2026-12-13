@@ -443,7 +443,7 @@ func TestAdapters_AnAdapterThatCantBeOpened(t *testing.T) {
 func TestAdapters_AnAdapterThatNeverOpens(t *testing.T) {
 	h := newTV(t, "auto")
 	began := time.Now()
-	h.With("CEC_STUB_HANG=open").Beam("status").Want(0, "", "cectv: cec-client didn't answer (opening the adapter) within 2s\n")
+	h.With(impatient, "CEC_STUB_HANG=open").Beam("status").Want(0, "", "cectv: cec-client didn't answer (opening the adapter) within 2s\n")
 	if took := time.Since(began); took > 10*time.Second {
 		t.Errorf("it took %v", took)
 	}
@@ -453,11 +453,11 @@ func TestAdapters_AnAdapterThatNeverOpens(t *testing.T) {
 
 func TestAdapters_ACommandThatNeverAnswers(t *testing.T) {
 	h := newTV(t, "auto")
-	h.With("CEC_STUB_HANG=pow").Beam("status").Want(0, "", "cectv: cec-client didn't answer (pow) within 2s\n")
+	h.With(impatient, "CEC_STUB_HANG=pow").Beam("status").Want(0, "", "cectv: cec-client didn't answer (pow) within 2s\n")
 	h.wantSent("pow 0")
 	h.wantStopped(1)
 	h.forget()
-	h.With("CEC_STUB_HANG=tx").Beam("key", "up").Want(1, "", "cectv: cec-client didn't answer (tx) within 2s\n")
+	h.With(impatient, "CEC_STUB_HANG=tx").Beam("key", "up").Want(1, "", "cectv: cec-client didn't answer (tx) within 2s\n")
 	h.wantSent("self", "tx 40:44:01")
 	h.wantStopped(1)
 }
@@ -468,7 +468,7 @@ func TestAdapters_ASingleCommandThatNeverFinishes(t *testing.T) {
 	for _, c := range []struct{ arg, hang, sent string }{{"on", "on", "on 0"}, {"input", "as", "as"}} {
 		t.Run(c.arg, func(t *testing.T) {
 			h := newTV(t, "auto")
-			h.With("CEC_STUB_HANG="+c.hang).Beam(c.arg).Want(1, "", "cectv: cec-client didn't finish '"+c.hang+"' within 4s\n")
+			h.With(impatient, "CEC_STUB_HANG="+c.hang).Beam(c.arg).Want(1, "", "cectv: cec-client didn't finish '"+c.hang+"' within 4s\n")
 			h.wantSingle(c.sent)
 		})
 	}
@@ -488,7 +488,7 @@ func TestAdapters_Busy(t *testing.T) {
 		t.Run(name(c.args), func(t *testing.T) {
 			h := newTV(t, "auto")
 			release := h.holdAdapter()
-			h.Beam(c.args...).Want(c.code, "", busy)
+			h.With(impatient).Beam(c.args...).Want(c.code, "", busy)
 			h.wantUntouched()
 			release()
 			h.Beam("on").Want(0, turnedOn, "") // let go, it works

@@ -25,6 +25,8 @@
 //	CEC_STUB_POWER_AFTER  N:STATE: the TV's power is STATE (as CEC_STUB_POWER) once N `pow`
 //	                      have been answered, counted across runs in $CEC_STUB_LOG (the pipe's
 //	                      poll). From then on it overrides what `on` and `standby` set
+//	CEC_STUB_HELD_UP      SECS: how long it's held up, as on a busy computer, once it's sent
+//	                      SIGINT and before it notes it; default 0
 package cecclient
 
 import (
@@ -129,6 +131,7 @@ func Main(argv []string) int {
 	signal.Notify(stop, syscall.SIGINT)
 	go func() {
 		<-stop
+		time.Sleep(time.Duration(number("CEC_STUB_HELD_UP", 10, 0)) * time.Second)
 		log(Entry{Signal: int(syscall.SIGINT)})
 		fmt.Println("signal caught: 2 - exiting")
 		// The real one closes the adapter now. It has to be waited for: the next one can't

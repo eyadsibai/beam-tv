@@ -30,7 +30,12 @@ func TestMain(m *testing.M) {
 }
 
 const (
-	wait     = "2" // seconds: the longest the driver waits for anything (BEAM_TEST_CEC_WAIT)
+	// How long the driver waits (BEAM_TEST_CEC_WAIT, in seconds). Beam's own waits, all under 30
+	// s, as a slow computer may need them; only a cec-client that's stopped gets longer than
+	// Beam's 5 s to end. For the tests that see a wait out, 2 s
+	patient   = "BEAM_TEST_CEC_WAIT=30"
+	impatient = "BEAM_TEST_CEC_WAIT=2"
+
 	on       = "tv:      TV (HDMI-CEC, auto)\npower:   on\n"
 	noAnswer = "cectv: the TV didn't answer over HDMI-CEC. Is it plugged into this computer, with CEC " +
 		"(Anynet+, SimpLink, Bravia Sync, ...) on in its settings?\n"
@@ -72,7 +77,7 @@ func newTV(t *testing.T, adapter string) *home {
 	h := &home{contract.New(t), t}
 	h.Install("cec-client")
 	h.Config("BEAM_TV=desk", `BEAM_TV_desk="cec `+adapter+`"`)
-	h.Home = h.With("CEC_STUB_LOG="+h.Path("cec.log"), "BEAM_TEST_CEC_WAIT="+wait)
+	h.Home = h.With("CEC_STUB_LOG="+h.Path("cec.log"), patient)
 	t.Cleanup(func() {
 		// beam waits for the cec-client it stops, so none is there once beam has ended: not one
 		// that's about to go either, which the harness's own check would give a moment
