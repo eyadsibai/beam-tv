@@ -103,8 +103,11 @@ class CasterHome(harness.Home):
         (self.install / "bin").mkdir(parents=True)
         (self.install / "share").mkdir()
         (self.install / "share" / "beam").symlink_to(harness.SHARE)
-        for name in ("beam", "cast"):
-            shutil.copy2(ROOT / ".local" / "bin" / name, self.install / "bin" / name)
+        # With interpreters that are there: a Nix build has no /usr/bin/env
+        for name, interpreter in (("beam", shutil.which("bash")), ("cast", sys.executable)):
+            copy = self.install / "bin" / name
+            shutil.copy2(ROOT / ".local" / "bin" / name, copy)
+            copy.write_bytes(f"#!{interpreter}\n".encode() + copy.read_bytes().partition(b"\n")[2])
         for tool in ("python3", *TOOLS):
             found = sys.executable if tool == "python3" else shutil.which(tool)
             if found:

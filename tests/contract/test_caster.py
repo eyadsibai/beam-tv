@@ -699,7 +699,7 @@ class Service(CasterTestCase):
         """The install is another build from here on."""
         path = self.home.install / "bin" / "cast"
         was = path.read_bytes()
-        self.addCleanup(shutil.copy2, harness.ROOT / ".local" / "bin" / "cast", path)
+        self.addCleanup(path.write_bytes, was)
         path.write_bytes(was + b"\n# upgraded\n")
 
     def test_an_upgrade_replaces_an_idle_one(self):
