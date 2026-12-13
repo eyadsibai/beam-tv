@@ -14,23 +14,27 @@ os.environ["BEAM_NO_DISCOVERY"] = "1"  # these tests never look for devices on t
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PLAN = ROOT / ".github" / "ci-plan.sh"
+SHARDS = ROOT / ".github" / "test-shards.py"
 WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
 
-ALL, LINUX, CHECKS = ("true", "true"), ("true", "false"), ("false", "false")  # (code, mac)
+# (code, mac, draft)
+ALL, LINUX, CHECKS = ("true", "true", "false"), ("true", "false", "false"), ("false", "false", "false")
+DRAFT, DRAFT_CHECKS = ("true", "false", "true"), ("false", "false", "true")
 
 
 @unittest.skipUnless(PLAN.exists() and WORKFLOW.exists(), "a package's source without .github")
 class Plan(unittest.TestCase):
-    def plan(self, event, *changes, base="main"):
+    def plan(self, event, *changes, base="main", draft=None):
         """Each change is "STATUS<tab>file", a plain file's, or a whole raw line."""
         modes = {"M": ":100644 100644 1a2b 3c4d", "A": ":000000 100644 0000 3c4d", "D": ":100644 000000 1a2b 0000",
                  "T": ":100644 120000 1a2b 3c4d"}
         lines = [c if c[1:2] != "\t" else f"{modes[c[0]]} {c}" for c in changes]
-        r = subprocess.run(["bash", str(PLAN), *([event, base] if event else [])], text=True, capture_output=True,
+        args = ([event, base] if event else []) + ([] if draft is None else [draft])
+        r = subprocess.run(["bash", str(PLAN), *args], text=True, capture_output=True,
                            input="".join(f"{line}\n" for line in lines), check=True)
         out = dict(line.split("=") for line in r.stdout.splitlines())
-        self.assertEqual(set(out), {"code", "mac"})
-        return out["code"], out["mac"]
+        self.assertEqual(set(out), {"code", "mac", "draft"})
+        return out["code"], out["mac"], out["draft"]
 
     def test_events(self):
         self.assertEqual(self.plan("push"), LINUX)
@@ -40,6 +44,24 @@ class Plan(unittest.TestCase):
     def test_documentation_alone(self):
         self.assertEqual(self.plan("pull_request", "M\tdocs/go-redesign.md"), CHECKS)
         self.assertEqual(self.plan("pull_request", "M\tREADME.md", "A\tdocs/new.md"), CHECKS)
+
+    def test_a_draft_gets_no_macs(self):
+        for change, base in (("M\t.local/bin/beam", "main"), ("M\tdocs/install.md", "main"), ("M\tREADME.md", "other")):
+            with self.subTest(change):
+                self.assertEqual(self.plan("pull_request", change, base=base, draft="true"), DRAFT)
+                self.assertEqual(self.plan("pull_request", change, base=base, draft="false"), ALL)
+        self.assertEqual(self.plan("pull_request", draft="true"), DRAFT)
+        self.assertEqual(self.plan("pull_request", "M\tREADME.md", draft="true"), DRAFT_CHECKS)
+        self.assertEqual(self.plan("pull_request", "M\tREADME.md", draft="false"), CHECKS)
+
+    def test_a_draft_state_it_doesnt_know_gets_everything(self):
+        for draft in ("", "True", "null", "1", "draft"):
+            self.assertEqual(self.plan("pull_request", "M\t.local/bin/beam", draft=draft), ALL, draft)
+
+    def test_only_a_pull_request_is_a_draft(self):
+        self.assertEqual(self.plan("push", draft="true"), LINUX)
+        for event in ("schedule", "workflow_dispatch", "merge_group"):
+            self.assertEqual(self.plan(event, draft="true"), ALL, event)
 
     def test_documentation_into_another_branch_gets_everything(self):
         # That branch's own changes would come with it, and its checks would count for main
@@ -72,9 +94,17 @@ class Workflow(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        jobs = WORKFLOW.read_text().split("\njobs:\n", 1)[1]
+        cls.head, jobs = WORKFLOW.read_text().split("\njobs:\n", 1)
         parts = re.split(r"^  ([a-z][a-z0-9-]*):\n", jobs, flags=re.M)
         cls.jobs = dict(zip(parts[1::2], parts[2::2], strict=True))
+
+    def test_marking_it_ready_starts_a_run(self):
+        # The three it has by default, and that: without it, a draft's macos would stay failed
+        types = re.search(r"(?m)^  pull_request:\n    types: \[(.*?)\]", self.head)[1].split(", ")
+        self.assertEqual(sorted(types), ["opened", "ready_for_review", "reopened", "synchronize"])
+        # ... which takes the draft's run's place: one group a pull request
+        self.assertIn("\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || ", self.head)
+        self.assertIn("\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n", self.head)
 
     def test_jobs_are_skipped_only_by_the_plan(self):
         want = {"plan": None, "checks": None, "test": "always()", "macos": "always()"}
@@ -98,13 +128,15 @@ class Workflow(unittest.TestCase):
     def test_plan_gets_the_event(self):
         job = self.jobs["plan"]
         self.assertEqual(re.findall(r"^      (\w+): (.*)$", job.split("    steps:\n")[0], re.M),
-                         [("code", "${{ steps.plan.outputs.code }}"), ("mac", "${{ steps.plan.outputs.mac }}")])
+                         [("code", "${{ steps.plan.outputs.code }}"), ("mac", "${{ steps.plan.outputs.mac }}"),
+                          ("draft", "${{ steps.plan.outputs.draft }}")])
         self.assertEqual(re.findall(r"^          ([A-Z]+): (.*)$", job, re.M),
-                         [("EVENT", "${{ github.event_name }}"), ("BASE", "${{ github.base_ref }}")])
+                         [("EVENT", "${{ github.event_name }}"), ("BASE", "${{ github.base_ref }}"),
+                          ("DRAFT", "${{ github.event.pull_request.draft }}")])
         self.assertIn("        id: plan\n", job)
         self.assertRegex(job, r"(?m)^          fetch-depth: 2\b")
 
-    def planned(self, event, change=None, base="main", depth=True):
+    def planned(self, event, change=None, base="main", depth=True, draft=""):
         """The plan step's own script, on a pull request's merge commit with main moved on."""
         with tempfile.TemporaryDirectory() as tmp:
             repo, out = pathlib.Path(tmp, "repo"), pathlib.Path(tmp, "out")
@@ -140,18 +172,21 @@ class Workflow(unittest.TestCase):
                 repo = pathlib.Path(tmp, "one")
             script = textwrap.dedent(self.jobs["plan"].split("        run: |\n", 1)[1].split("\n\n", 1)[0])
             env = {"PATH": os.environ["PATH"], "HOME": tmp, "RUNNER_TEMP": tmp, "GITHUB_OUTPUT": str(out),
-                   "EVENT": event, "BASE": base}
+                   "EVENT": event, "BASE": base, "DRAFT": draft}
             r = subprocess.run(["bash", "-e", "-c", script], cwd=repo, env=env, capture_output=True, check=False)
             return r.returncode, out.read_text() if out.exists() else ""
 
     @unittest.skipUnless(shutil.which("git"), "needs git, which the Nix build hasn't")
     def test_plan_step(self):
-        said = {p: (0, f"code={p[0]}\nmac={p[1]}\n") for p in (ALL, LINUX, CHECKS)}
+        said = {p: (0, f"code={p[0]}\nmac={p[1]}\ndraft={p[2]}\n") for p in (ALL, LINUX, CHECKS, DRAFT)}
         docs = lambda write, git: write("docs/new.md", "b\n")  # noqa: E731
         self.assertEqual(self.planned("pull_request", docs), said[CHECKS])
         self.assertEqual(self.planned("pull_request", docs, base="other"), said[ALL])
         self.assertEqual(self.planned("pull_request", lambda write, git: write("code.sh", "b\n")), said[ALL])
         self.assertEqual(self.planned("pull_request", lambda write, git: git("mv", "code.sh", "CODE.md")), said[ALL])
+        code = lambda write, git: write("code.sh", "b\n")  # noqa: E731
+        self.assertEqual(self.planned("pull_request", code, draft="false"), said[ALL])
+        self.assertEqual(self.planned("pull_request", code, draft="true"), said[DRAFT])
         self.assertEqual(self.planned("push", base=""), said[LINUX])
         self.assertEqual(self.planned("schedule", base=""), said[ALL])
 
@@ -162,7 +197,10 @@ class Workflow(unittest.TestCase):
         self.assertEqual(out, "")
 
     def passes(self, job, **results):
-        """Whether the job's own script passes with these results, put in as GitHub does."""
+        return self.ran(job, **results).returncode == 0
+
+    def ran(self, job, **results):
+        """The job's own script, run with these results, put in as GitHub does."""
         body = self.jobs[job]
         env = dict(re.findall(r"^          ([A-Z]+): (.*)$", body, re.M))
         needs = re.search(r"^    needs: \[(.*)\]$", body, re.M)[1].split(", ")
@@ -174,7 +212,7 @@ class Workflow(unittest.TestCase):
         env = {k: re.sub(r"\$\{\{ (\S+) \}\}", value, v) for k, v in env.items()}
         env["PATH"] = os.environ["PATH"]
         script = textwrap.dedent(body.split("        run: |\n", 1)[1].split("\n\n", 1)[0])
-        return subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, check=False).returncode == 0
+        return subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, text=True, check=False)
 
     def test_linux(self):
         ok = dict(plan="success", checks="success", unit="success", contract_go="success", code="true")
@@ -191,7 +229,7 @@ class Workflow(unittest.TestCase):
         self.assertFalse(self.passes("test", **dict(docs, code="")))
 
     def test_macos(self):
-        ok = dict(plan="success", macos_unit="success", macos_contract_go="success", mac="true")
+        ok = dict(plan="success", macos_unit="success", macos_contract_go="success", mac="true", draft="false")
         self.assertTrue(self.passes("macos", **ok))
         off = dict(ok, macos_unit="skipped", macos_contract_go="skipped", mac="false")
         self.assertTrue(self.passes("macos", **off))
@@ -201,6 +239,29 @@ class Workflow(unittest.TestCase):
                     self.assertFalse(self.passes("macos", **dict(ok, **{job: result})))
         self.assertFalse(self.passes("macos", **dict(ok, mac="")))
         self.assertFalse(self.passes("macos", **dict(off, mac="")))
+        for results in (ok, off):   # a plan that doesn't say
+            self.assertFalse(self.passes("macos", **dict(results, draft="")))
+
+    def test_a_drafts_macos_fails_and_says_why(self):
+        # macos-app and homebrew are skipped, which counts as passed: macos alone holds it back
+        for job in ("success", "skipped", "cancelled"):
+            for mac in ("true", "false"):
+                with self.subTest(job=job, mac=mac):
+                    r = self.ran("macos", plan="success", macos_unit=job, macos_contract_go=job, mac=mac, draft="true")
+                    self.assertNotEqual(r.returncode, 0)
+                    self.assertIn("the macOS jobs run when this is ready for review", r.stdout)
+
+
+@unittest.skipUnless(SHARDS.exists(), "a package's source without .github")
+class Shards(unittest.TestCase):
+    def test_the_tables_have_a_module_a_line_sorted(self):
+        # so branches that add or remove test modules rarely conflict there
+        tables = re.findall(r"(?ms)^([A-Z_]+) = \{\n(.*?)^\}", SHARDS.read_text())
+        self.assertEqual([name for name, _ in tables], ["UNIT_LINUX", "UNIT_MACOS", "CONTRACT_GO_MACOS", "SUITES"])
+        for name, body in tables[:-1]:
+            with self.subTest(name):
+                modules = [re.fullmatch(r'    "([\w.]+)": \d+,', line)[1] for line in body.splitlines()]
+                self.assertEqual(modules, sorted(set(modules)))
 
 
 if __name__ == "__main__":
