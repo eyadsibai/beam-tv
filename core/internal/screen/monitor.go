@@ -60,6 +60,14 @@ func (s *Screen) create(ctx context.Context, undo *undoList) (string, error) {
 		return "", noAnswer(ctx)
 	}
 	before := names(was)
+	if slices.Contains(before, monitor) { // not noted: the user's own, or the note was lost
+		return "", failf("there's a monitor called %s already that beam screen has no note of making; "+
+			"if you don't need it, remove it and try again: hyprctl output remove %s", monitor, monitor)
+	}
+	// Noted before it's there: killed right after, the next off still finds it
+	if err := note(s.outFile(), monitor); err != nil {
+		return "", err
+	}
 	added := func(ctx context.Context) (string, bool) {
 		now := s.Hypr.Monitors(ctx, true)
 		for _, n := range names(now) {
@@ -76,19 +84,25 @@ func (s *Screen) create(ctx context.Context, undo *undoList) (string, error) {
 		}
 		return theMonitors
 	}, func(ctx context.Context) {
+		ok := true
 		for i := 0; out == "" && i < 10; i++ { // stopped as it was made: it may be a moment
-			ok := false
 			if out, ok = added(ctx); out != "" || !ok || done {
 				break
 			}
 			s.pause(ctx, 100*time.Millisecond)
 		}
-		if out == "" {
-			return
+		if out != "" {
+			s.Hypr.Remove(ctx, out)
+			var still string
+			if still, ok = added(ctx); still != "" {
+				ok = false
+			}
 		}
-		s.Hypr.Remove(ctx, out)
-		if still, ok := added(ctx); still != "" || !ok {
-			s.left = out
+		if !ok {
+			s.left = or(out, monitor)
+			if ctx.Err() == nil {
+				s.warn("couldn't remove the monitor %s (beam screen off tries again)", s.left)
+			}
 		}
 	})
 	s.Hypr.Create(ctx, monitor)
@@ -151,7 +165,7 @@ func (s *Screen) setRule(ctx context.Context, out string, o Options) error {
 // rule gives Hyprland a rule for the virtual monitor, and for no other: as a hyprlang config has it, or, when Hyprland runs
 // from a Lua one, as that does (Omarchy's default since Hyprland 0.55).
 func (s *Screen) rule(ctx context.Context, out, mode, pos, scale string) (bool, error) {
-	if out != monitor && (!virtual(out) || out != noted(s.outFile())) {
+	if !virtual(out) || out != noted(s.outFile()) {
 		return false, failf("won't change the monitor %s: beam screen didn't make it", out)
 	}
 	for _, w := range []string{out, mode, pos} { // these go into a line of Lua, or of hyprlang
@@ -173,9 +187,16 @@ func (s *Screen) rule(ctx context.Context, out, mode, pos, scale string) (bool, 
 
 // resetRule gives a monitor that was there before the mode, position and scale it had.
 func (s *Screen) resetRule(ctx context.Context, was Monitor) {
-	now, ok := s.find(ctx, was.Name)
-	now.Focused = was.Focused
-	if !ok || now == was || was.Scale <= 0 {
+	mons := s.Hypr.Monitors(ctx, true)
+	i := slices.IndexFunc(mons, func(m Monitor) bool { return m.Name == was.Name })
+	if i >= 0 {
+		now := mons[i]
+		now.Focused = was.Focused
+		if now == was {
+			return
+		}
+	}
+	if i < 0 && mons != nil || was.Scale <= 0 { // it's gone (but no answer isn't that: then it's set all the same)
 		return
 	}
 	num := func(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
@@ -183,7 +204,9 @@ func (s *Screen) resetRule(ctx context.Context, was Monitor) {
 	if was.Refresh > 0 {
 		mode += "@" + num(was.Refresh)
 	}
-	s.rule(ctx, was.Name, mode, pos, num(was.Scale))
+	if took, _ := s.rule(ctx, was.Name, mode, pos, num(was.Scale)); !took && ctx.Err() == nil {
+		s.warn("couldn't give the monitor %s its mode from before again (%s)", was.Name, mode)
+	}
 }
 
 // mirrored is the monitor to mirror: the one in use, else the first. Never the virtual one.

@@ -35,17 +35,17 @@ const (
 )
 
 // tv does one thing with the TV, for so long at most.
-func tv(ctx context.Context, patience time.Duration, do func(context.Context)) {
+func (s *Screen) tv(ctx context.Context, patience time.Duration, do func(context.Context)) {
 	if ctx.Err() != nil { // after a signal the TV is let be
 		return
 	}
-	ctx, stop := context.WithTimeout(ctx, patience)
+	ctx, stop := context.WithTimeout(ctx, s.limited(patience))
 	defer stop()
 	do(ctx)
 }
 
 func (s *Screen) onScreen(ctx context.Context, patience time.Duration) (app string) {
-	tv(ctx, patience, func(ctx context.Context) { app = s.TV.Foreground(ctx) })
+	s.tv(ctx, patience, func(ctx context.Context) { app = s.TV.Foreground(ctx) })
 	return app
 }
 
@@ -93,14 +93,14 @@ func (s *Screen) hostID() string {
 // wakeTV turns the TV on if it isn't, and waits for it a while.
 func (s *Screen) wakeTV(ctx context.Context) {
 	on := func() (on bool) {
-		tv(ctx, onPatience, func(ctx context.Context) { on = s.TV.On(ctx) })
+		s.tv(ctx, onPatience, func(ctx context.Context) { on = s.TV.On(ctx) })
 		return on
 	}
 	if on() || ctx.Err() != nil {
 		return
 	}
 	end := time.Now().Add(s.paced(wakePatience))
-	tv(ctx, onPatience, s.TV.Wake)
+	s.tv(ctx, onPatience, s.TV.Wake)
 	s.say("waiting for the TV...")
 	for !on() {
 		if ctx.Err() != nil || !s.running(ctx) { // (turned off meanwhile)
@@ -149,7 +149,7 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 	host := s.hostID()
 	if !s.TV.OpensAfresh() {
 		// Also when it isn't on the screen: an LG TV keeps apps running behind the one shown
-		tv(ctx, onPatience, s.TV.Close)
+		s.tv(ctx, onPatience, s.TV.Close)
 		s.pause(ctx, time.Second)
 	}
 	if over, err := s.over(ctx); over || err != nil {
@@ -157,14 +157,14 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 	}
 	into, lines := false, []string(nil)
 	opens = true
-	tv(ctx, onPatience, func(ctx context.Context) { into, lines = s.TV.Open(ctx, host, appID(streamApp)) })
+	s.tv(ctx, onPatience, func(ctx context.Context) { into, lines = s.TV.Open(ctx, host, appID(streamApp)) })
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	over, err := s.over(ctx)
 	if over { // while it was opening
 		os.Remove(s.appFile())
-		tv(ctx, offPatience, s.TV.Close)
+		s.tv(ctx, offPatience, s.TV.Close)
 		s.goBack(ctx, fg)
 	}
 	if over || err != nil {
@@ -194,6 +194,8 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 	}
 	if s.running(ctx) {
 		s.say("Moonlight opened on the TV but hasn't connected yet; if it shows Offline, check the firewall (beam firewall)")
+	} else if ctx.Err() == nil {
+		s.warn("Sunshine keeps stopping, and systemd starts it again (see: journalctl --user -u tv-sunshine)")
 	}
 	return ctx.Err()
 }
@@ -204,7 +206,7 @@ func (s *Screen) leaveMoonlight(ctx context.Context) {
 	if s.TV == nil || s.onScreen(ctx, offPatience) != s.TV.App() {
 		return
 	}
-	tv(ctx, offPatience, s.TV.Close)
+	s.tv(ctx, offPatience, s.TV.Close)
 	s.goBack(ctx, noted(s.appFile()))
 }
 
@@ -213,14 +215,14 @@ func (s *Screen) leaveMoonlight(ctx context.Context) {
 // screen it left for something the user went to.
 func (s *Screen) backToApp(ctx context.Context) {
 	if app := noted(s.appFile()); s.closed && app != "" {
-		tv(later(ctx), hurriedPatience, func(ctx context.Context) { s.TV.Launch(ctx, app) })
+		s.tv(later(ctx), hurriedPatience, func(ctx context.Context) { s.TV.Launch(ctx, app) })
 	}
 }
 
 func (s *Screen) goBack(ctx context.Context, app string) {
 	if app != "" && app != s.TV.App() {
-		tv(ctx, offPatience, func(ctx context.Context) { s.TV.Launch(ctx, app) })
+		s.tv(ctx, offPatience, func(ctx context.Context) { s.TV.Launch(ctx, app) })
 	} else {
-		tv(ctx, offPatience, s.TV.Home)
+		s.tv(ctx, offPatience, s.TV.Home)
 	}
 }

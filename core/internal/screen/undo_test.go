@@ -37,6 +37,9 @@ type world struct {
 	stop     func()
 	failures int // how many of the same step fail, from that one on
 
+	stopOn       string // the step, by name, that how is about
+	mute         bool   // Hyprland doesn't answer any more
+	upsetBlind   int    // which look after the step that failed gets no answer
 	looks, blind int    // how often the monitors were asked for, and which time there's no answer
 	strange      string // what was done to a monitor that's the user's
 	opening      func() // runs as Moonlight opens
@@ -76,6 +79,9 @@ func (w *world) act(ctx context.Context, what string, do func()) bool {
 	}
 	w.step++
 	w.steps = append(w.steps, what)
+	if w.stopOn == what && w.at == 0 {
+		w.at = w.step
+	}
 	if w.step != w.at {
 		if w.how == "fails" && w.failures > 0 && w.at != 0 && w.step > w.at && what == w.steps[w.at-1] {
 			w.failures--
@@ -107,8 +113,13 @@ func (w *world) Monitors(ctx context.Context, all bool) []Monitor {
 	if w.hangs(ctx, "monitors") || ctx.Err() != nil {
 		return nil
 	}
-	if w.looks++; w.looks == w.blind {
+	if w.looks++; w.looks == w.blind || w.mute {
 		return nil
+	}
+	if w.upset && w.upsetBlind > 0 {
+		if w.upsetBlind--; w.upsetBlind == 0 {
+			return nil
+		}
 	}
 	return append([]Monitor{}, w.mons...)
 }
@@ -118,7 +129,7 @@ func (w *world) Create(ctx context.Context, name string) {
 	})
 }
 func (w *world) Remove(ctx context.Context, name string) {
-	if !strings.HasPrefix(name, "HEADLESS-") {
+	if name != "HEADLESS-2" {
 		w.strange = "removed " + name
 	}
 	w.act(ctx, "remove", func() {
@@ -126,8 +137,11 @@ func (w *world) Remove(ctx context.Context, name string) {
 	})
 }
 func (w *world) Rule(ctx context.Context, name, mode, pos, scale string) (said string) {
-	if !strings.HasPrefix(name, "HEADLESS-") {
+	if name != "HEADLESS-2" {
 		w.strange = "changed " + name
+	}
+	if w.mute {
+		return ""
 	}
 	w.act(ctx, "rule", func() {
 		for i, m := range w.mons {
@@ -506,9 +520,11 @@ func singly(l []string) (each [][]string) {
 // Hyprland not answering once, at any look: no monitor of the user's is taken for a new one,
 // and off still knows the one that's Beam's.
 func TestHyprlandDoesntAnswerOnce(t *testing.T) {
+	own := Monitor{Name: "HEADLESS-1", Width: 800, Height: 600, Refresh: 60, X: -800, Scale: 1} // the user's, virtual too
 	for _, cmds := range [][]string{{"on"}, {"mirror"}, {"headless on"}, {"on", "on --mode 1280x720@60"}, {"on", "mirror"}, {"on", "off"}, {"on", "toggle"}} {
 		for at := 1; ; at++ {
 			w, s, out := newWorld(t)
+			w.mons = append(w.mons, own)
 			for _, b := range cmds[:len(cmds)-1] {
 				again(s).Run(context.Background(), strings.Fields(b))
 			}
@@ -520,11 +536,11 @@ func TestHyprlandDoesntAnswerOnce(t *testing.T) {
 			}
 			what := fmt.Sprintf("%v, look %d (exit %d, %s)", cmds, at, code, out)
 			w.blind = 0
-			if len(w.mons) > 2 {
+			if len(w.mons) > 3 {
 				t.Errorf("%s: monitors %v", what, w.mons)
 			}
 			again(s).Run(context.Background(), []string{"off"})
-			if fresh, _, _ := newWorld(t); w.strange != "" || !slices.Equal(w.mons, fresh.mons) {
+			if fresh, _, _ := newWorld(t); w.strange != "" || !slices.Equal(w.mons, append(fresh.mons, own)) {
 				t.Errorf("%s: %s, monitors %v", what, w.strange, w.mons)
 			}
 		}
@@ -552,6 +568,62 @@ func TestOnlyItsOwnMonitor(t *testing.T) {
 	}
 }
 
+// What the undo can't do for want of an answer is told, and off does it later.
+func TestHyprlandGoesQuiet(t *testing.T) {
+	for _, c := range []struct{ before, args, at, says string }{
+		{"", "on", "create", "tv-screen: couldn't remove the monitor TV (beam screen off tries again)\n"},
+		{"", "on", "rule", "tv-screen: couldn't remove the monitor HEADLESS-2 (beam screen off tries again)\n"},
+		{"headless on", "on --mode 1280x720@60", "run", "tv-screen: couldn't give the monitor HEADLESS-2 its mode from before again (3840x2160@60)\n"},
+	} {
+		w, s, out := newWorld(t)
+		if c.before != "" {
+			again(s).Run(context.Background(), strings.Fields(c.before))
+		}
+		ctx, stop := context.WithCancel(context.Background())
+		w.steps, w.step, w.how = nil, 0, "after"
+		w.stopOn, w.stop = c.at, func() { w.mute = true; stop() }
+		out.Reset()
+		again(s).Run(ctx, strings.Fields(c.args))
+		if !strings.Contains(out.String(), c.says) {
+			t.Errorf("%s, at %s: %s", c.args, c.at, out)
+		}
+		w.stopOn, w.mute, w.at = "", false, 0
+		again(s).Run(context.Background(), []string{"off"})
+		if c.at != "create" && len(w.mons) != 1 { // (one that Hyprland named itself isn't known then)
+			t.Errorf("%s, at %s, then off: %v", c.args, c.at, w.mons)
+		}
+	}
+}
+
+// One look without an answer doesn't keep the undo from giving a monitor its mode back.
+func TestOneLookThatFailsInTheUndo(t *testing.T) {
+	for at := 1; at < 12; at++ {
+		w, s, out := newWorld(t)
+		again(s).Run(context.Background(), []string{"headless", "on"})
+		was := slices.Clone(w.mons)
+		w.stopOn, w.how, w.upsetBlind = "run", "fails", at
+		again(s).Run(context.Background(), []string{"on", "--mode", "1280x720@60", "--scale", "1"})
+		if !slices.Equal(w.mons, was) || strings.Contains(out.String(), "mode from before") {
+			t.Errorf("look %d: %v, was %v\n%s", at, w.mons, was, out)
+		}
+	}
+}
+
+// off isn't held up by a TV that takes the command and never answers it.
+func TestTheTVNeverAnswersOff(t *testing.T) {
+	for _, what := range []string{"launch netflix", "close moonlight"} {
+		w, s, out := newWorld(t)
+		again(s).Run(context.Background(), []string{"on"})
+		w.upset, w.dead = true, []string{what}
+		out.Reset()
+		one := again(s)
+		one.hurry = 0.005
+		if code := one.Run(context.Background(), []string{"off"}); code != 0 || out.String() != "wireless screen off\n" || len(w.mons) != 1 {
+			t.Errorf("%s: exit %d, %s", what, code, out)
+		}
+	}
+}
+
 // What becomes of the screen while Moonlight opens on the TV.
 func TestWhileMoonlightOpens(t *testing.T) {
 	for _, c := range []struct {
@@ -564,7 +636,8 @@ func TestWhileMoonlightOpens(t *testing.T) {
 		{"turned off", func(w *world, s *Screen) { again(s).Run(context.Background(), []string{"off"}) }, 0, "", "netflix"},
 		{"ended", func(w *world, s *Screen) { delete(w.units, unit) }, 1, "tv-screen: Sunshine stopped by itself " +
 			"(see: journalctl --user -u tv-sunshine); putting back the sound, the monitors and your own Sunshine\n", "netflix"},
-		{"starts again", func(w *world, s *Screen) { w.units[unit] = false }, 0, "", "moonlight"},
+		{"starts again and again", func(w *world, s *Screen) { w.units[unit] = false }, 0, "tv-screen: Sunshine keeps stopping, " +
+			"and systemd starts it again (see: journalctl --user -u tv-sunshine)\n", "moonlight"},
 	} {
 		w, s, out := newWorld(t)
 		w.opening = func() { w.opening = nil; c.do(w, s) }

@@ -20,6 +20,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -156,7 +158,7 @@ func (s *Screen) streamFile() string  { return s.file("stream-output") } // the 
 func (s *Screen) usersFile() string   { return s.file("user-sunshine") } // the user's services that were stopped
 func (s *Screen) runningFile() string { return s.file("sunshine.conf.running") }
 func (s *Screen) sunDir() string      { return filepath.Join(s.ConfDir, "sunshine") }
-func (s *Screen) sunLog() string      { return filepath.Join(s.sunDir(), "sunshine.log") }
+func (s *Screen) sunLog() string      { return filepath.Join(s.sunDir(), "tv-screen.log") } // not the user's own, sunshine.log
 func (s *Screen) confFile() string    { return filepath.Join(s.sunDir(), "tv-screen.conf") }
 
 // noted is what's in a file of one line, "" when it isn't there.
@@ -379,13 +381,21 @@ func (s *Screen) settings() Options {
 
 func (s *Screen) running(ctx context.Context) bool { return s.Units.Active(ctx, unit) }
 
+var logLine = regexp.MustCompile(`(?m)^log_path = (.*)\n`)
+
 // connected says whether Moonlight is: Sunshine starts a new log each run, and its last
 // CLIENT line says so.
 func (s *Screen) connected(ctx context.Context) bool {
 	if !s.running(ctx) {
 		return false
 	}
-	log, err := os.ReadFile(s.sunLog())
+	at := s.sunLog()
+	if conf, err := os.ReadFile(s.runningFile()); err == nil { // an earlier Beam's was elsewhere
+		if m := logLine.FindSubmatch(conf); m != nil {
+			at = string(m[1])
+		}
+	}
+	log, err := os.ReadFile(at)
 	if err != nil {
 		return false
 	}
@@ -417,7 +427,7 @@ func (s *Screen) sizeOf(ctx context.Context, name string) string {
 	return ""
 }
 
-// output is the virtual monitor when it's there: the one noted, or TV.
+// output is the virtual monitor when it's there: the one noted.
 func (s *Screen) output(ctx context.Context) string {
 	out, _ := s.look(ctx)
 	return out
@@ -427,20 +437,15 @@ func (s *Screen) output(ctx context.Context) string {
 func (s *Screen) look(ctx context.Context) (out string, ok bool) {
 	mons := s.Hypr.Monitors(ctx, true)
 	want := noted(s.outFile())
-	for _, n := range names(mons) {
-		if n == want && virtual(n) {
-			return n, true
-		}
-		if n == monitor {
-			out = n
-		}
+	if virtual(want) && slices.Contains(names(mons), want) {
+		out = want
 	}
 	return out, mons != nil
 }
 
-// virtual says whether a monitor's name is one that a monitor made by beam has: TV, or what an
-// older Hyprland calls each one it makes. A screen of the user's never has such a name, so
-// whatever is noted or was seen, Beam changes and removes no other.
+// virtual says whether a monitor made by beam could have that name: TV, or what an older
+// Hyprland calls each one it makes. A real display never has one, whatever the note says. (The
+// user's own virtual monitor may, so Beam changes and removes only the one it has a note of.)
 func virtual(name string) bool { return name == monitor || strings.HasPrefix(name, "HEADLESS-") }
 
 // reach makes sure Hyprland is there.

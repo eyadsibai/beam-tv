@@ -37,8 +37,7 @@ func (s *Screen) begin(ctx context.Context) *undoList {
 	}, func(ctx context.Context) {
 		if s.lost { // nothing of the stream from before stays
 			s.warn("the screen from before didn't start again: it's off now")
-			s.noteUsers(append(s.users(), s.stopped...))
-			s.tearDown(ctx)
+			s.tearDown(ctx) // (it has the user's services from their note)
 			return
 		}
 		// Only now is the note as it was: killed before this, the next off starts them
@@ -122,7 +121,7 @@ func (s *Screen) desktop(ctx context.Context, o Options, undo *undoList) (out st
 	// Starting one that's streaming again would drop the stream for nothing
 	conf, _ := os.ReadFile(s.confFile())
 	running, _ := os.ReadFile(s.runningFile())
-	if s.connected(ctx) && bytes.Equal(conf, running) {
+	if s.connected(ctx) && bytes.Equal(logLine.ReplaceAll(conf, nil), logLine.ReplaceAll(running, nil)) {
 		return out, nil
 	}
 	return out, s.stream(ctx, undo)
@@ -154,7 +153,7 @@ func (s *Screen) stream(ctx context.Context, undo *undoList) error {
 			return
 		}
 		if !stopped || len(earlier) == 0 || writePrivate(s.confFile(), earlier) != nil ||
-			s.Sun.Run(ctx, unit, s.confFile()) != nil {
+			s.runOurs(ctx) != nil {
 			s.lost = true
 			return
 		}
@@ -170,7 +169,7 @@ func (s *Screen) stream(ctx context.Context, undo *undoList) error {
 		return ctx.Err()
 	}
 	s.ran = true
-	if err := s.Sun.Run(ctx, unit, s.confFile()); err != nil {
+	if err := s.runOurs(ctx); err != nil {
 		return failf("couldn't start Sunshine: %v", err)
 	}
 	conf, err := os.ReadFile(s.confFile())
@@ -181,6 +180,13 @@ func (s *Screen) stream(ctx context.Context, undo *undoList) error {
 		return err
 	}
 	return s.up(ctx)
+}
+
+// runOurs starts Sunshine, with a log of its own: the last one's may say that Moonlight is
+// connected.
+func (s *Screen) runOurs(ctx context.Context) error {
+	os.Remove(s.sunLog())
+	return s.Sun.Run(ctx, unit, s.confFile())
 }
 
 const errDied = failure("Sunshine stopped as soon as it started (see: journalctl --user -u tv-sunshine)")
@@ -324,7 +330,7 @@ func (s *Screen) stopSunshine(ctx context.Context, users bool) error {
 	if s.TV != nil && !late(ctx) && s.connected(ctx) {
 		fg := s.onScreen(ctx, offPatience)
 		s.closed = s.closed || fg == "" || fg == s.TV.App()
-		tv(ctx, offPatience, s.TV.Close)
+		s.tv(ctx, offPatience, s.TV.Close)
 	}
 	if users {
 		for _, u := range userUnits {
@@ -365,7 +371,6 @@ func (s *Screen) stopOurs(ctx context.Context) bool {
 		for range 40 {
 			gone, ok := s.Units.Gone(ctx, unit)
 			if gone {
-				os.Remove(s.sunLog()) // it says who's connected: not for the next one to go by
 				return true
 			}
 			if !ok {

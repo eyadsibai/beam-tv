@@ -32,6 +32,7 @@ import fcntl
 import json
 import os
 import pathlib
+import re
 import shutil
 import signal
 import socket
@@ -244,13 +245,17 @@ class ScreenHome(harness.Home):
                     st["modules"]["536870914"] = sink
                 st["default_sink"] = sink
                 self.save(st)
-            with open(self.sunshine_dir / "sunshine.log", "a", encoding="utf-8") as f:
+            with open(self.log(st), "a", encoding="utf-8") as f:
                 f.write(f"[2026-12-13 10:00:00.000]: Info: CLIENT {'CONNECTED' if connected else 'DISCONNECTED'}\n")
+
+    def log(self, st):
+        """The log of the Sunshine that was last started: its conf says where."""
+        return pathlib.Path(re.search(r"^log_path = (.*)$", (st["run"] or {}).get("text", "log_path = /nowhere"), re.M)[1])
 
     def connected(self):
         """Whether Sunshine's log says Moonlight is connected."""
         try:
-            said = [ln for ln in (self.sunshine_dir / "sunshine.log").read_text().splitlines() if "CLIENT" in ln]
+            said = [ln for ln in self.log(self.state()).read_text().splitlines() if "CLIENT" in ln]
         except FileNotFoundError:
             return False
         return bool(said) and said[-1].endswith(" CONNECTED")
