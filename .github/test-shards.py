@@ -35,7 +35,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # 49110723421's, with the tests added since)
 UNIT_LINUX = {
     "contract.test_beam_androidtv": 269, "contract.test_beam_cec": 96, "contract.test_beam_chromecast": 89,
-    "contract.test_beam_discover": 66, "contract.test_beam_logs": 3, "contract.test_beam_settings": 19,
+    "contract.test_beam_discover": 66, "contract.test_beam_library": 42, "contract.test_beam_logs": 3, "contract.test_beam_settings": 19,
     "contract.test_beam_lg": 88, "contract.test_beam_lg_apps": 89, "contract.test_beam_lg_pipe": 22,
     "contract.test_beam_lg_screen": 73, "contract.test_beam_lg_youtube": 83,
     "contract.test_beam_speakers": 93, "contract.test_cast_pipe": 100, "contract.test_config": 12,
@@ -50,7 +50,7 @@ UNIT_LINUX = {
 # macOS's are medians of the runs 49118506740, 49118571661, 49119684366 and 49122516858
 # (test_cast_pipe against beam-core: 49119684366 only, the one that ran it)
 UNIT_MACOS = {
-    "contract.test_beam_logs": 8, "contract.test_beam_settings": 42,
+    "contract.test_beam_library": 60, "contract.test_beam_logs": 8, "contract.test_beam_settings": 42,
     "contract.test_beam_samsung": 3, "contract.test_beam_speakers": 73, "contract.test_config": 28,
     "contract.test_dlna": 189, "contract.test_lg_screen": 18, "contract.test_names": 38,
     "contract.test_screen": 36, "contract.test_screen_tv": 2, "contract.test_web_send": 2,
@@ -63,7 +63,8 @@ UNIT_MACOS = {
 CONTRACT_GO_MACOS = {
     "test_beam_androidtv": 530, "test_beam_cec": 17, "test_beam_chromecast": 98, "test_beam_lg": 111,
     "test_beam_lg_apps": 49, "test_beam_lg_pipe": 22, "test_beam_lg_screen": 37, "test_beam_lg_youtube": 128,
-    "test_beam_samsung": 244, "test_beam_settings": 4, "test_beam_speakers": 43, "test_cast_pipe": 80, "test_dlna": 35, "test_lg": 72,
+    "test_beam_samsung": 244, "test_beam_library": 10, "test_beam_settings": 4, "test_beam_speakers": 43,
+    "test_cast_pipe": 80, "test_dlna": 35, "test_lg": 72,
     "test_lg_local": 2, "test_lg_screen": 12, "test_names": 187,
 }
 CONTRACT_PYTHON = {m.removeprefix("contract."): s for m, s in UNIT_LINUX.items() if m.startswith("contract.")}

@@ -1,10 +1,11 @@
 """What the contract tests of beam's own commands share (test_beam_settings.py,
-test_beam_logs.py, test_beam_discover.py): a scratch home with beam installed in it, and no
-TV or speaker at all. They are part A1 of Go core phase 8 (#103): what today's bash beam and
-its Python do, held for the Go beam that takes each command over.
+test_beam_logs.py, test_beam_discover.py, test_beam_library.py): a scratch home with beam
+installed in it, and no TV or speaker at all. They are part A1 (the library, B2) of Go core
+phase 8 (#103): what today's bash beam and its Python do, held for the Go beam that takes
+each command over.
 
-  BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which runs tvcommon.py
-                                  and discover.py
+  BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which runs tvcommon.py,
+                                  discover.py and library.py
   BEAM_IMPL=go                    the bash beam with beam-core beside it. What beam-core
                                   doesn't do yet (GO_HAS below, which each part of phase 8
                                   adds to) skips, saying so (not a failure, even under
@@ -16,8 +17,9 @@ once GO_HAS names a part, a command of it that the bash beam still does fails th
 
 No device is on the other end of anything here: the addresses in these configs are TEST-NET's
 (192.0.2.0/24, on no real network), no command of these parts opens a connection to one, and
-the home has BEAM_NO_DISCOVERY=1 (harness.Home). Only test_beam_discover.py turns that off,
-inside a network of its own (discovery_lab.py).
+the home has BEAM_NO_DISCOVERY=1 (harness.Home). test_beam_library.py's two servers are
+on loopback. Only test_beam_discover.py turns discovery on, inside a network of its own
+(discovery_lab.py).
 """
 import os
 import pathlib
@@ -38,7 +40,8 @@ STRICT = bool(os.environ.get("BEAM_CONTRACT_STRICT"))
 #   settings  tvs, speakers, use, link, forget, and the move from the old layout: part A2
 #   logs      log, logs: part A2
 #   discover  discover: part A3
-GO_PARTS = ("settings", "logs", "discover")
+#   library   library: part B2
+GO_PARTS = ("settings", "logs", "discover", "library")
 GO_HAS = set()
 # What the bash beam needs on its PATH for these commands, besides python3
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "tail", "mktemp", "cat", "rm", "readlink", "dirname", "tr",
