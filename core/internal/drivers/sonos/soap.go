@@ -12,13 +12,12 @@ import (
 	"net/http/httptrace"
 	"regexp"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/drivers/speakerutil"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
 
@@ -63,69 +62,10 @@ var dial = (&net.Dialer{}).DialContext
 
 // transport sends one action on a connection of its own, to the speaker itself: never
 // through a proxy (a speaker is on the LAN; sonos.py's urllib took HTTP_PROXY, this
-// doesn't), and never anywhere a redirect points, as it's used without an http.Client: a
-// 3xx is a refusal like any other status that isn't 2xx. What the speaker sends first is
-// kept in seen, for a reply that isn't HTTP: Python's words for one are its first line.
-func transport(seen *firstLine) *http.Transport {
-	return &http.Transport{
-		Proxy: nil,
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			c, err := dial(ctx, network, addr)
-			if err != nil {
-				return nil, err
-			}
-			return &recordingConn{Conn: c, seen: seen}, nil
-		},
-		DisableKeepAlives:  true,
-		DisableCompression: true,
-		// http.client's limits: 64 KiB a header line, 100 headers; this is about the same
-		MaxResponseHeaderBytes: 64 << 10,
-	}
-}
-
-// firstLine keeps the start of what a connection read, up to its first line's end.
-type firstLine struct {
-	mu  sync.Mutex
-	buf []byte
-}
-
-const statusLineLimit = 65536 // http.client's _MAXLINE
-
-func (f *firstLine) add(p []byte) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if bytes.IndexByte(f.buf, '\n') >= 0 || len(f.buf) > statusLineLimit {
-		return
-	}
-	f.buf = append(f.buf, p[:min(len(p), statusLineLimit+1-len(f.buf))]...)
-}
-
-// line is the first line read (with its line break), as Python decodes a status line:
-// ISO-8859-1, a byte a character.
-func (f *firstLine) line() string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	b := f.buf
-	if i := bytes.IndexByte(b, '\n'); i >= 0 {
-		b = b[:i+1]
-	}
-	r := make([]rune, len(b))
-	for i, c := range b {
-		r[i] = rune(c)
-	}
-	return string(r)
-}
-
-type recordingConn struct {
-	net.Conn
-	seen *firstLine
-}
-
-func (c *recordingConn) Read(p []byte) (int, error) {
-	n, err := c.Conn.Read(p)
-	c.seen.add(p[:n])
-	return n, err
-}
+// doesn't), and never anywhere a redirect points: a 3xx is a refusal like any other status
+// that isn't 2xx. What the speaker sends first is kept in seen, for a reply that isn't
+// HTTP: Python's words for one are its first line.
+func transport(seen *speakerutil.FirstLine) *http.Transport { return speakerutil.Transport(dial, seen) }
 
 // faultCode is a UPnP fault's error code. \p{Nd} is Python's \d, which sonos.py's pattern
 // uses: any script's digits.
@@ -146,7 +86,7 @@ func (s *Speaker) call(ctx context.Context, svc service, action string, args []a
 	req.Header["Soapaction"] = []string{fmt.Sprintf(`"%s#%s"`, svc.urn, action)}
 	// urllib words a failure while connecting or sending as "<urlopen error ...>", and one
 	// while waiting for the reply bare: which it was, the trace says
-	var seen firstLine
+	var seen speakerutil.FirstLine
 	var sent atomic.Bool
 	req = req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
 		WroteRequest: func(w httptrace.WroteRequestInfo) { sent.Store(w.Err == nil) },
@@ -159,7 +99,7 @@ func (s *Speaker) call(ctx context.Context, svc service, action string, args []a
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, faultLimit))
 		why := fmt.Sprintf("HTTP %d", resp.StatusCode)
-		if m := faultCode.FindStringSubmatch(decodeReplace(body)); m != nil {
+		if m := faultCode.FindStringSubmatch(py.DecodeReplace(body)); m != nil {
 			why = "UPnP error " + m[1]
 		}
 		return "", device.Errorf(device.ErrRefused, fmt.Sprintf("the speaker refused %s (%s)", action, why))
@@ -168,7 +108,7 @@ func (s *Speaker) call(ctx context.Context, svc service, action string, args []a
 	if err != nil {
 		return "", s.noAnswer(oserror(err), err)
 	}
-	return decodeReplace(body), nil
+	return py.DecodeReplace(body), nil
 }
 
 // noAnswer is sonos.py's "no answer from the Sonos at <host> (<why>)", why made printable:
@@ -183,7 +123,7 @@ func (s *Speaker) noAnswer(why string, err error) error {
 // reply (sent), is http.client's own, bare: "timed out", "Remote end closed connection
 // without response", "[Errno 104] Connection reset by peer"; for a reply that isn't HTTP
 // (BadStatusLine), the line it sent.
-func urlopenError(err error, seen *firstLine, sent bool) string {
+func urlopenError(err error, seen *speakerutil.FirstLine, sent bool) string {
 	why := ""
 	if s, ok := py.OSError(err); ok {
 		why = s
@@ -191,7 +131,7 @@ func urlopenError(err error, seen *firstLine, sent bool) string {
 		why = "Remote end closed connection without response"
 	}
 	msg := strings.TrimPrefix(err.Error(), "net/http: HTTP/1.x transport connection broken: ")
-	line := seen.line()
+	line := seen.Line()
 	switch {
 	case strings.HasPrefix(msg, "malformed HTTP") && line != "":
 		return line // HTTP/1.1 abc OK too: Python says the line, whatever it starts with
@@ -212,57 +152,6 @@ func oserror(err error) string {
 		return s
 	}
 	return err.Error()
-}
-
-// decodeReplace is bytes.decode(errors="replace"): what isn't UTF-8 is U+FFFD, one for
-// each byte that can't start a character, or for the start of one that's cut short (the
-// longest part of it that's right so far), as Python replaces it.
-func decodeReplace(b []byte) string {
-	if utf8.Valid(b) {
-		return string(b)
-	}
-	var out strings.Builder
-	for len(b) > 0 {
-		r, n := utf8.DecodeRune(b)
-		if r == utf8.RuneError && n == 1 {
-			n = cutShort(b)
-		}
-		out.WriteRune(r)
-		b = b[n:]
-	}
-	return out.String()
-}
-
-// cutShort is how many bytes of b, which don't make a character, start one: 1 for a byte
-// that can't, more for a start whose next bytes are right as far as they go.
-func cutShort(b []byte) int {
-	need, lo, hi := 0, byte(0x80), byte(0xBF) // the character's length, the second byte's range
-	switch c := b[0]; {
-	case c >= 0xC2 && c <= 0xDF:
-		need = 2
-	case c == 0xE0:
-		need, lo = 3, 0xA0
-	case c == 0xED:
-		need, hi = 3, 0x9F
-	case c >= 0xE1 && c <= 0xEF:
-		need = 3
-	case c == 0xF0:
-		need, lo = 4, 0x90
-	case c == 0xF4:
-		need, hi = 4, 0x8F
-	case c >= 0xF1 && c <= 0xF3:
-		need = 4
-	default:
-		return 1
-	}
-	n := 1
-	if n < len(b) && b[n] >= lo && b[n] <= hi {
-		n++
-		for n < need && n < len(b) && b[n] >= 0x80 && b[n] <= 0xBF {
-			n++
-		}
-	}
-	return n
 }
 
 // Printable is text without what Python's str.isprintable() refuses: control characters
