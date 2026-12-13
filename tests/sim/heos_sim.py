@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A simulated HEOS speaker (Denon/Marantz): the HEOS CLI over TCP, for testing Beam's side
-of it (.local/share/beam/speaker.py today, the Go heos driver later).
+of it (.local/share/beam/speaker.py and the Go heos driver).
 
   heos_sim.py [--host 127.0.0.1] [--port 0] [--sim-port 0]
 
@@ -33,7 +33,8 @@ and play state, and "calls": every CLI line received) and POST /_sim/set with a 
             each answer); "terse" (as real firmware answers: command names unpadded, and an
             event, with no "result", before each answer); "silent" (reads the command, never answers); "garbled" (a line
             that isn't JSON); "not-an-object" (a JSON list); "huge" (a line past any sane
-            size, without its end)
+            size, without its end); "hangup" (reads the command and hangs up); "nan" (a NaN
+            beside each answer: not JSON, though Python's json.loads takes it)
   refuse    null, or {"eid": N, "text": "..."}: every player command is refused with that
             (the text may hold control characters, as a broken device's might)
   reset     true: as it started (applied first, so the rest of the object changes that)
@@ -50,7 +51,7 @@ import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-MODES = ("ok", "chatty", "terse", "silent", "garbled", "not-an-object", "huge")
+MODES = ("ok", "chatty", "terse", "silent", "garbled", "not-an-object", "huge", "hangup", "nan")
 PLAY = ("play", "pause", "stop")
 NEW_VOLUME = 20     # a player /_sim/set adds starts here
 HUGE = 300 * 1024   # past speaker.py's 256 KiB line cap
@@ -127,7 +128,7 @@ class Heos:
                 self.calls = []
 
     def answer(self, line):
-        """The bytes to send for one command line; None: say nothing (silent)."""
+        """The bytes to send for one command line; None: say nothing (silent); b"": hang up."""
         with self.lock:
             self.calls.append(line)
             mode = self.mode
@@ -139,6 +140,8 @@ class Heos:
                 return b"[1, 2]\r\n"
             if mode == "huge":
                 return b"{" + b" " * HUGE
+            if mode == "hangup":
+                return b""
             url = urllib.parse.urlsplit(line)
             name = url.netloc + url.path
             q = dict(urllib.parse.parse_qsl(url.query))
@@ -149,7 +152,8 @@ class Heos:
             if mode == "terse":   # an event says no result
                 pre = (json.dumps({"heos": {"command": "event/player_volume_changed",
                                             "message": "pid=1&level=5&mute=off"}}) + "\r\n").encode()
-            return pre + self.respond(name, q, pad)
+            out = self.respond(name, q, pad)
+            return out.replace(b"{", b'{"x": NaN, ', 1) if mode == "nan" else pre + out
 
     def respond(self, name, q, pad):
         if name == "player/get_players":
@@ -217,6 +221,8 @@ class CLI(socketserver.StreamRequestHandler):
             out = self.heos.answer(raw.decode(errors="replace").strip())
             if out is None:   # silent: hold the connection open, never answer
                 self.rfile.read()
+                return
+            if not out:
                 return
             try:
                 self.wfile.write(out)

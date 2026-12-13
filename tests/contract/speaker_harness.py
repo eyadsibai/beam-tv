@@ -60,7 +60,7 @@ GO = harness.IMPL == "go"
 # A test (or class) says what it needs with go_needs(); under BEAM_IMPL=go it skips until
 # all of that is here, and from then on any sonos.py or speaker.py run in it is a failure.
 GO_PARTS = ("sonos", "heos", "musiccast", "status", "passthrough", "tool")
-GO_SPEAKERS = {"sonos"}
+GO_SPEAKERS = {"sonos", "heos", "musiccast"}
 SPEAKER_DRIVER = GO_SPEAKERS >= set(GO_PARTS)   # all of them: nothing is handed back
 
 

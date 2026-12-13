@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"fmt"
@@ -239,6 +240,119 @@ func TestSpeakerErrorsLogBeamsWordsOnly(t *testing.T) {
 	}
 }
 
+// heosFake is a HEOS speaker's CLI on 127.0.0.1, with one player (pid 5, volume 30), which
+// refuses everything once refuse is set: its port, and what it was asked since last time.
+func heosFake(t *testing.T, refuse string) (port int, take func() string) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	var mu sync.Mutex
+	var got []string
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			in := bufio.NewScanner(c)
+			for in.Scan() {
+				ask := strings.TrimPrefix(in.Text(), "heos://player/")
+				mu.Lock()
+				got = append(got, ask)
+				mu.Unlock()
+				name, _, _ := strings.Cut(ask, "?")
+				result, message := "success", "level=30"
+				if refuse != "" {
+					result, message = "fail", "text="+refuse
+				}
+				fmt.Fprintf(c, `{"heos": {"command": "player/%s", "result": "%s", "message": "%s"}, "payload": [{"pid": 5}]}`+"\r\n", name, result, message)
+			}
+			c.Close()
+		}
+	}()
+	return l.Addr().(*net.TCPAddr).Port, func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		s := strings.Join(got, ",")
+		got = nil
+		return s
+	}
+}
+
+// beam vol, mute and unmute through a HEOS speaker, as speaker.py did them: a volume past
+// 100 is refused, not held to it, and bad usage exits 2.
+func TestVolThroughAHeosSpeaker(t *testing.T) {
+	port, take := heosFake(t, "")
+	sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"samsung 127.0.0.9 speaker=den\"\n"+
+		fmt.Sprintf("BEAM_SPEAKER_den=\"heos 127.0.0.1 port=%d pid=5\"\nBEAM_SPEAKER_alone=\"heos 127.0.0.1 port=%d\"\n", port, port)+
+		"BEAM_SPEAKER_odd=\"heos 127.0.0.1 port=x\"\nBEAM_SPEAKER_room=\"musiccast 127.0.0.1 port=0\"\n"+
+		"BEAM_SPEAKER_zone=\"musiccast 127.0.0.1 zone=x\"\n")
+	bad := "speaker: the volume is a number from 0 to 100\n"
+	for _, c := range []struct {
+		args           []string
+		code           int
+		stdout, stderr string
+		sent           string
+	}{
+		{[]string{"vol"}, 0, "30\n", "", "get_volume?pid=5"},
+		{[]string{"volume", ""}, 0, "30\n", "", "get_volume?pid=5"},
+		{[]string{"-s", "alone", "vol"}, 0, "30\n", "", "get_players,get_volume?pid=5"},
+		{[]string{"vol", "40", "50"}, 0, "", "", "set_volume?pid=5&level=40"}, // only the first counts
+		{[]string{"vol", "100"}, 0, "", "", "set_volume?pid=5&level=100"},
+		{[]string{"vol", "٤٢"}, 0, "", "", "set_volume?pid=5&level=42"},
+		{[]string{"vol", "005"}, 0, "", "", "set_volume?pid=5&level=5"},
+		{[]string{"vol", "up"}, 0, "", "", "volume_up?pid=5&step=5"},
+		{[]string{"vol", "down"}, 0, "", "", "volume_down?pid=5&step=5"},
+		{[]string{"mute", "x"}, 0, "", "", "set_mute?pid=5&state=on"},
+		{[]string{"unmute"}, 0, "", "", "set_mute?pid=5&state=off"},
+		{[]string{"vol", "101"}, 2, "", bad, ""},
+		{[]string{"vol", "0005"}, 2, "", bad, ""},
+		{[]string{"vol", " 5"}, 2, "", bad, ""},
+		{[]string{"vol", "-5"}, 2, "", bad, ""},
+		{[]string{"vol", "²"}, 2, "", bad, ""},
+		// a speaker line that can't be used: after the volume, before anything is asked
+		{[]string{"-s", "odd", "vol", "x"}, 2, "", bad, ""},
+		{[]string{"-s", "odd", "vol"}, 2, "", "speaker: not a port: 'x'\n", ""},
+		{[]string{"-s", "odd", "mute"}, 2, "", "speaker: not a port: 'x'\n", ""},
+		{[]string{"-s", "room", "vol", "up"}, 2, "", "speaker: not a port: '0'\n", ""},
+		{[]string{"-s", "room", "unmute"}, 2, "", "speaker: not a port: '0'\n", ""},
+		{[]string{"-s", "zone", "vol", "5"}, 1, "", "speaker: not a MusicCast zone: 'x' (main, zone2, zone3 or zone4)\n", ""},
+	} {
+		code, out, errs, _, handed := runBeam(t, c.args...)
+		if sent := take(); handed || code != c.code || out != c.stdout || errs != c.stderr || sent != c.sent {
+			t.Errorf("%q: exit %d %q %q, sent %q, handed back %v", c.args, code, out, errs, sent, handed)
+		}
+	}
+}
+
+func TestSpeakerPyErrorsLogBeamsWordsOnly(t *testing.T) {
+	port, _ := heosFake(t, "a secret")
+	odd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "a secret") }))
+	defer odd.Close()
+	home := sandbox(t, "BEAM_LOG_DEBUG=1\n"+fmt.Sprintf("BEAM_SPEAKER_den=\"heos 127.0.0.1 port=%d pid=5\"\n", port)+
+		"BEAM_SPEAKER_zone=\"musiccast 127.0.0.1 zone=x\"\nBEAM_SPEAKER_off=\"musiccast 127.0.0.1 port=1\"\n"+
+		"BEAM_SPEAKER_gone=\"heos 127.0.0.1 port=1\"\n"+
+		fmt.Sprintf("BEAM_SPEAKER_odd=\"musiccast 127.0.0.1 port=%d\"\n", odd.Listener.Addr().(*net.TCPAddr).Port))
+	for id, want := range map[string]struct{ said, logged string }{
+		"den":  {"speaker: 127.0.0.1 refused player/set_mute: a secret\n", "the HEOS speaker refused it"},
+		"zone": {"speaker: not a MusicCast zone: 'x' (main, zone2, zone3 or zone4)\n", "the MusicCast speaker can't be used as it's set up"},
+		"gone": {"speaker: can't reach 127.0.0.1 (HEOS, port 1): Connection refused\n", "the HEOS speaker didn't answer"},
+		"odd":  {"speaker: 127.0.0.1 answered something that isn't MusicCast\n", "the MusicCast speaker answered something odd"},
+		"off":  {"speaker: can't reach 127.0.0.1 (MusicCast): Connection refused\n", "the MusicCast speaker didn't answer"},
+	} {
+		code, _, errs, b, _ := runBeam(t, "-s", id, "mute")
+		if code != 1 || errs != want.said || b.logErr != want.logged+" (its message is on stderr)" {
+			t.Errorf("%s: exit %d %q, logged %q", id, code, errs, b.logErr)
+		}
+	}
+	log, err := os.ReadFile(filepath.Join(home, "state", "beam", "beam.log"))
+	if err != nil || !strings.Contains(string(log), " speaker DEBUG [") || strings.Contains(string(log), "secret") {
+		t.Errorf("%v, the log:\n%s", err, log)
+	}
+}
+
 // What Go doesn't do yet goes back to the bash beam.
 func TestSpeakerCommandsHandedBack(t *testing.T) {
 	sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.9 sonos=arc\"\nBEAM_TV_den=\"lg 127.0.0.8 speaker=den\"\n"+
@@ -248,10 +362,8 @@ func TestSpeakerCommandsHandedBack(t *testing.T) {
 	for _, args := range [][]string{
 		{"sonos", "play"},            // soco-cli's
 		{"sonos", "list_queue", "x"}, // soco-cli's
-		{"den", "vol"},               // a HEOS speaker (part 3)
-		{"-s", "den", "mute"},        // a HEOS speaker
-		{"-s", "heos:127.0.0.1", "unmute"},
-		{"status"}, // status with a speaker (part 4)
+		{"status"},                   // status with a speaker (part 4)
+		{"den", "status"},
 		{"pipe"},
 		{"odd", "vol"}, // a kind of TV the bash beam stops at
 		{"-t", "odd", "sonos", "volume"},
@@ -267,6 +379,11 @@ func TestSpeakerCommandsHandedBack(t *testing.T) {
 		if !handed || code != 127 {
 			t.Errorf("%q: exit %d %q, handed back %v", args, code, errs, handed)
 		}
+	}
+	// a port for the Sonos that isn't one: sonos.py's to say
+	t.Setenv("BEAM_SONOS_PORT", "x")
+	if code, _, errs, _, handed := runBeam(t, "mute"); !handed || code != 127 {
+		t.Errorf("BEAM_SONOS_PORT=x: exit %d %q, handed back %v", code, errs, handed)
 	}
 	// a speaker with no address isn't one: vol is the TV's, as in the bash beam
 	if _, ok := speakerOf(config.ParseSpeaker("sonos")); ok {
