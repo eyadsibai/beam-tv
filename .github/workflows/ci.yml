@@ -395,11 +395,11 @@ jobs:
 
       # The rest of the macOS checks, in the first shard only: a macOS runner fewer
       - name: macOS app's Shell against real commands
-        if: matrix.shard == 1
+        if: strategy.job-index == 0
         run: macos/test-shell.sh
 
       - name: beam runs
-        if: matrix.shard == 1
+        if: strategy.job-index == 0
         run: |
           export HOME=$(mktemp -d)
           .local/bin/beam help | grep -q 'beam setup'
@@ -410,13 +410,13 @@ jobs:
           BEAM_NO_DISCOVERY=0 python3 -c 'import sys; sys.path.insert(0, ".local/share/beam"); import discover; print(discover.local_networks())'
 
       - name: macOS's own bash gets a clear message
-        if: matrix.shard == 1
+        if: strategy.job-index == 0
         run: |
           out=$(/bin/bash .local/bin/beam help 2>&1) && exit 1
           grep -q 'brew install bash' <<<"$out"
 
       - name: Install script round-trip
-        if: matrix.shard == 1
+        if: strategy.job-index == 0
         run: |
           home=$(mktemp -d)
           HOME=$home ./install.sh

@@ -16,9 +16,10 @@ the same on every run. A module that isn't in its table yet (a new test file) st
 shard: it counts as UNLISTED seconds, as do the modules that took a second or less. Re-balance
 by updating the tables from a main run's log.
 
-check builds every shard of every suite the way run does, and fails if their tests together
+check builds every shard of every suite the way run does (numbered both I/N and job:J/T), and fails if their tests together
 aren't exactly one discover's (a test in no shard, or in two), if a shard is empty, or if
-ci.yml doesn't run each suite with its matrix's job index and total.
+ci.yml (read as YAML, shell comments left out) doesn't run each suite with its matrix's job
+index and total, or runs one under an if or continue-on-error.
 """
 
 import collections
@@ -130,7 +131,7 @@ def parse_shard(name, arg):
     if n != SUITES[name][1]:
         sys.exit(f"{name} has {SUITES[name][1]} shards in {__file__}, not {n}: change both together")
     if not 1 <= i <= n:
-        sys.exit(f"shard {i} of {n}?")
+        sys.exit(f"{name} has no shard {arg}")
     return i - 1
 
 
@@ -148,36 +149,66 @@ def shard_suite(name, arg):
     return sub
 
 
+MATRIX_ARG = "job:${{ strategy.job-index }}/${{ strategy.job-total }}"
+
+
+def workflow_runs():
+    """[(job, suite, shard argument, what would let it not run or not count)] for each
+    test-shards.py run in ci.yml's steps, shell comments left out."""
+    try:
+        import yaml
+    except ImportError:
+        sys.exit("check reads ci.yml with PyYAML: uv run --no-project --with pyyaml python3 -B .github/test-shards.py check")
+    with open(os.path.join(ROOT, ".github", "workflows", "ci.yml")) as f:
+        workflow = yaml.safe_load(f)
+    found = []
+    for job_id, job in workflow["jobs"].items():
+        for step in job.get("steps", []):
+            for line in str(step.get("run", "")).splitlines():
+                line = re.sub(r"(^|\s)#.*", "", line)  # a shell comment
+                for name, arg in re.findall(r"test-shards\.py run (\S+) (" + re.escape(MATRIX_ARG) + r"|\S+)", line):
+                    # Any if, even `if: false`; a continue-on-error that isn't plainly false
+                    escapes = [what for what, there in (
+                        ("the job's continue-on-error", job.get("continue-on-error", False) is not False),
+                        ("the job's if", "if" in job),
+                        ("the step's continue-on-error", step.get("continue-on-error", False) is not False),
+                        ("the step's if", "if" in step)) if there]
+                    found.append((job_id, name, arg, escapes))
+    return found
+
+
 def check():
     bad = False
-    workflow = open(os.path.join(ROOT, ".github", "workflows", "ci.yml")).read()
-    matrix_arg = "job:${{ strategy.job-index }}/${{ strategy.job-total }}"
-    runs = re.findall(r"test-shards\.py run (\S+) (" + re.escape(matrix_arg) + r"|\S+)", workflow)
-    for name, arg in runs:
-        if name not in SUITES or arg != matrix_arg:
-            print(f"ci.yml runs {name} {arg}: it must be a suite here, with {matrix_arg}")
+    runs = workflow_runs()
+    for job_id, name, arg, escapes in runs:
+        if name not in SUITES or arg != MATRIX_ARG:
+            print(f"ci.yml's {job_id} runs {name} {arg}: it must be a suite here, with {MATRIX_ARG}")
             bad = True
-    for name in sorted(set(SUITES) - {n for n, _ in runs}):
+        if escapes:
+            print(f"ci.yml's {job_id} runs {name} under {', '.join(escapes)}: a shard must run, and fail its job")
+            bad = True
+    for name in sorted(set(SUITES) - {r[1] for r in runs}):
         print(f"ci.yml doesn't run {name}")
         bad = True
     for name, (start, shards, _) in SUITES.items():
         whole = collections.Counter(t.id() for t in leaves(discover(start)))
-        union = collections.Counter()
-        empty = []
-        # Each shard as `run` makes it
-        for i in range(1, shards + 1):
-            sub = shard_suite(name, f"{i}/{shards}")
-            if sub is None:
-                empty.append(i)
-            else:
-                union.update(t.id() for t in leaves(sub))
-        missing = sorted(whole - union)
-        extra = sorted(union - whole)
-        print(f"{name}: {sum(whole.values())} tests, {sum(union.values())} in its {shards} shard(s); "
-              f"in no shard: {len(missing)}; in two or not discovered: {len(extra)}; empty shards: {empty or 'none'}")
-        for t in (missing + extra)[:10]:
-            print(f"  {t}")
-        bad |= bool(missing or extra or empty)
+        # Each shard as `run` makes it, numbered both ways: I/N by hand and job:J/T in CI
+        for args in ([f"{i}/{shards}" for i in range(1, shards + 1)], [f"job:{j}/{shards}" for j in range(shards)]):
+            union = collections.Counter()
+            empty = []
+            for arg in args:
+                sub = shard_suite(name, arg)
+                if sub is None:
+                    empty.append(arg)
+                else:
+                    union.update(t.id() for t in leaves(sub))
+            missing = sorted(whole - union)
+            extra = sorted(union - whole)
+            print(f"{name} as {args[0]}...: {sum(whole.values())} tests, {sum(union.values())} in its {shards} shard(s); "
+                  f"in no shard: {len(missing)}; in two or not discovered: {len(extra)}; empty shards: {empty or 'none'}")
+            for t in (missing + extra)[:10]:
+                print(f"  {t}")
+            bad |= bool(missing or extra or empty)
     sys.exit(1 if bad else 0)
 
 
