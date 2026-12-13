@@ -53,8 +53,9 @@ func (s *session) Remote(ctx context.Context, tty *os.File, out io.Writer) error
 }
 
 // keysFrom sends a key for each read from in, as remoteKeys says, until a quit (nil), the
-// end of input (nil: samsungtv read on and on there), a read that fails (a terminal that
-// went away: EIO), the end of ctx, or a key the TV didn't take.
+// end of input (nil: a closed terminal reads as that, where samsungtv read on and on), any
+// other read that fails (EIO and the like: "can't read the terminal"), the end of ctx, or
+// a key the TV didn't take.
 func (s *session) keysFrom(ctx context.Context, in io.Reader) error {
 	buf := make([]byte, 8)
 	for {

@@ -45,6 +45,7 @@ type fakeTV struct {
 	asks     int
 	opens    int      // remote WebSocket connections asked for
 	noToken  bool     // lets a new client in without issuing a token
+	onPrompt func()   // run as the TV asks, before it lets the client in
 	links    []string // ed.apps.launch: "<appId> <action_type> <metaTag>"
 	sent     []string // every message, as it came
 	ws       *wstest.Server
@@ -158,6 +159,9 @@ func (tv *fakeTV) open(c *wstest.Conn, r *http.Request) {
 				"data": map[string]any{"extra": tv.extra}})
 			c.Frame(wstest.OpClose, true, []byte{0x03, 0xe8})
 			return
+		}
+		if tv.onPrompt != nil {
+			tv.onPrompt()
 		}
 		if !tv.noToken {
 			tv.tokens[tv.next] = true

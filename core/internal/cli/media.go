@@ -44,10 +44,10 @@ func (c *command) pair(ctx context.Context, args []string) int {
 		ctx, stop := untilSignal(ctx, os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		line, err := p.Pair(ctx, c.stdout)
-		if ctx.Err() != nil {
-			return 130
-		}
 		if err != nil {
+			if ctx.Err() != nil { // ended by the signal, not the TV
+				return 130
+			}
 			return c.say(err)
 		}
 		fmt.Fprintln(c.stdout, line)

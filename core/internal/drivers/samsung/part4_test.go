@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -189,6 +190,21 @@ func TestKeysFromEnd(t *testing.T) {
 	}
 }
 
+// failingReader is a terminal whose read fails.
+type failingReader struct{ err error }
+
+func (r failingReader) Read([]byte) (int, error) { return 0, r.err }
+
+// A read that fails other than at the end (EIO) ends the remote, saying so: exit 1.
+func TestKeysFromFails(t *testing.T) {
+	in := failingReader{&os.PathError{Op: "read", Path: "/dev/stdin", Err: syscall.EIO}}
+	err := (&session{}).keysFrom(context.Background(), in)
+	want := "can't read the terminal: [Errno 5] Input/output error"
+	if err == nil || err.Error() != want || !errors.Is(err, device.ErrCantDo) {
+		t.Errorf("got %v, want %q (ErrCantDo: exit 1)", err, want)
+	}
+}
+
 // What goes to the TV is json.dumps's: its separators, the keys in samsungtvws's order,
 // & < > as they are and \uXXXX past ASCII.
 func TestLaunchOnTheWire(t *testing.T) {
@@ -201,6 +217,9 @@ func TestLaunchOnTheWire(t *testing.T) {
 	if err := s.Key(context.Background(), "up"); err != nil {
 		t.Fatal(err)
 	}
+	if _, _, err := s.installedApps(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	s.Close()
 	tv.mu.Lock()
 	sent := strings.Join(tv.sent, "\n")
@@ -208,7 +227,8 @@ func TestLaunchOnTheWire(t *testing.T) {
 	want := `{"method": "ms.channel.emit", "params": {"event": "ed.apps.launch", "to": "host", "data": ` +
 		`{"action_type": "NATIVE_LAUNCH", "appId": "org.tizen.browser", "metaTag": "https://x.example/?a=1&b=<c>\u00e9"}}}` +
 		"\n" + `{"method": "ms.remote.control", "params": {"Cmd": "Click", "DataOfCmd": "KEY_UP", "Option": "false", ` +
-		`"TypeOfRemote": "SendRemoteKey"}}`
+		`"TypeOfRemote": "SendRemoteKey"}}` +
+		"\n" + `{"method": "ms.channel.emit", "params": {"event": "ed.installedApp.get", "to": "host"}}`
 	if sent != want {
 		t.Errorf("sent\n%s\nwant\n%s", sent, want)
 	}
@@ -263,5 +283,32 @@ func TestPairConfigAndLinks(t *testing.T) {
 	kept, _ := os.ReadFile(target)
 	if !st.Mode().IsRegular() || string(b) != "12345678" || string(kept) != "keep" {
 		t.Errorf("token %v %q, the link's target %q", st.Mode(), b, kept)
+	}
+}
+
+// A new token the driver can't read back (here a directory at the file it paired into) is
+// a failure, and the old token stays.
+func TestPairNewTokenUnreadable(t *testing.T) {
+	fresh(t, living)
+	tv := newFakeTV(t)
+	tok := filepath.Join(config.KeysDir(), "living.samsung-token")
+	config.WritePrivate(tok, []byte("87654321"))
+	tv.set(func() {
+		tv.noToken = true
+		tv.onPrompt = func() {
+			news, _ := filepath.Glob(filepath.Join(config.KeysDir(), "*.new"))
+			for _, f := range news {
+				os.Remove(f)
+				os.Mkdir(f, 0o700)
+			}
+		}
+	})
+	var out bytes.Buffer
+	_, err := tv.driver().Pair(context.Background(), &out)
+	if err == nil || !strings.HasPrefix(err.Error(), "can't read the TV's new token: ") || !errors.Is(err, device.ErrCantDo) {
+		t.Errorf("got %v", err)
+	}
+	if b, _ := os.ReadFile(tok); string(b) != "87654321" || strings.Join(keysDir(t), " ") != "living.samsung-token" {
+		t.Errorf("token %q, keys %v", b, keysDir(t))
 	}
 }

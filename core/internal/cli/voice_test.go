@@ -583,39 +583,57 @@ func TestCantDoComesFirst(t *testing.T) {
 	}
 }
 
-// pairingDriver pairs its own way (device.Pairer): until ctx ends, saying it was cleaned up.
+// pairingDriver pairs its own way (device.Pairer): until ctx ends, then failing as the
+// Samsung driver does when cut off (a pairing error, not ctx's), saying it was cleaned
+// up. With succeed, it pairs even so (the signal came once the TV had paired).
 type pairingDriver struct {
 	fakeDriver
-	cleaned chan struct{}
+	started, cleaned chan struct{}
+	succeed          bool
 }
 
 func (d pairingDriver) Pair(ctx context.Context, out io.Writer) (string, error) {
+	close(d.started)
 	fmt.Fprintln(out, "Accept the prompt on the TV...")
 	<-ctx.Done()
 	close(d.cleaned)
-	return "", ctx.Err()
+	if d.succeed {
+		return "paired.", nil
+	}
+	return "", device.Errorf(device.ErrNoAnswer, "pairing failed: Connection timed out")
 }
 
-// Ctrl-C during beam pair ends the pairing (its clean-up runs), exit 130.
+// Ctrl-C during beam pair ends the pairing (its clean-up runs), exit 130; one that comes
+// after the TV paired doesn't undo it (exit 0).
 func TestPairInterrupted(t *testing.T) {
-	var out, errOut bytes.Buffer
-	d := pairingDriver{fakeDriver{s: bareTV{}}, make(chan struct{})}
-	c := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "samsung", drv: d}
-	done := make(chan int, 1)
-	go func() { done <- c.pair(context.Background(), nil) }()
-	time.Sleep(200 * time.Millisecond)
-	syscall.Kill(os.Getpid(), syscall.SIGINT)
-	select {
-	case code := <-done:
-		if code != 130 || errOut.Len() != 0 {
-			t.Errorf("exit %d, %q", code, errOut.String())
+	for _, succeed := range []bool{false, true} {
+		var out, errOut bytes.Buffer
+		d := pairingDriver{fakeDriver{s: bareTV{}}, make(chan struct{}), make(chan struct{}), succeed}
+		c := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "samsung", drv: d}
+		done := make(chan int, 1)
+		go func() { done <- c.pair(context.Background(), nil) }()
+		select {
+		case <-d.started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the pairing didn't start")
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("Ctrl-C didn't end it")
-	}
-	select {
-	case <-d.cleaned:
-	default:
-		t.Error("the pairing wasn't ended")
+		syscall.Kill(os.Getpid(), syscall.SIGINT)
+		want, wantOut := 130, "Accept the prompt on the TV...\n"
+		if succeed {
+			want, wantOut = 0, wantOut+"paired.\n"
+		}
+		select {
+		case code := <-done:
+			if code != want || errOut.Len() != 0 || out.String() != wantOut {
+				t.Errorf("succeed %v: exit %d, %q %q", succeed, code, out.String(), errOut.String())
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("Ctrl-C didn't end it")
+		}
+		select {
+		case <-d.cleaned:
+		default:
+			t.Error("the pairing wasn't ended")
+		}
 	}
 }
