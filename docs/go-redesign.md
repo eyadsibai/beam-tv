@@ -294,7 +294,7 @@ C3's cases: the same host, the page's host, a third host, a redirect from each t
 1. One ffmpeg feeding several TVs: a late TV gets the start that was kept, a slow one mustn't hold up the others, and the leader can change.
 2. A newer command taking over from one that's still getting ready. Every slow step has to look whether it has been replaced.
 3. Telling a video that ended from one somebody stopped. DLNA never says, so it's a guess from the position and several looks, and real TVs differ from the simulator.
-4. Starting, reusing and replacing the service: two clients at once, an upgrade while it plays, and a Python service still running when the Go one arrives.
+4. Starting, reusing and replacing the service: two clients at once, an upgrade while it plays, and a Python service still running when the Go one arrives. A service that loses the start can still get the lock and the port once the winner has quit (just after `cast quit`, say), so one that's slow to start has to look again whether it's still wanted, or end: which of the two is C4's to choose.
 5. The end of ffmpeg: the TV hangs up, a seek, a stop, or a graphics card that fails and hands over to the CPU. None may be left running.
 6. The relay: tokens across redirects and playlists, and who may connect.
 
