@@ -159,7 +159,30 @@ class DoctorTests(unittest.TestCase):
                 ("# ExecStart=lgtv off", False),
                 ("Description=lgtv off", False)):
             with self.subTest(line=line):
-                self.assertIs(doctor.unit_runs_lgtv(f"[Service]\n{line}\n"), runs)
+                self.assertEqual(doctor.unit_runs_gone(f"[Service]\n{line}\n"), {"lgtv"} if runs else set())
+                # cectv is found by the same rules
+                line = line.replace("lgtv", "cectv")
+                self.assertEqual(doctor.unit_runs_gone(f"[Service]\n{line}\n"), {"cectv"} if runs else set())
+
+    def test_a_unit_that_runs_both_gone_tools(self):
+        for text in ("ExecStart=sh -c 'lgtv off; cectv off'", "ExecStart=lgtv off ; cectv off",
+                     "ExecStart=lgtv off\nExecStop=cectv off"):
+            with self.subTest(text=text):
+                self.assertEqual(doctor.unit_runs_gone(f"[Service]\n{text}\n"), {"lgtv", "cectv"})
+
+    def test_a_user_unit_that_still_runs_cectv(self):
+        self.write()
+        units = self.conf.parent / "systemd" / "user"
+        units.mkdir(parents=True)
+        (units / "desk-off.service").write_text("[Service]\nExecStart=%h/.local/bin/cectv off\n")
+        (units / "both.service").write_text("[Service]\nExecStart=sh -c 'lgtv off; cectv off'\n")
+        checks = self.checks()
+        self.assertEqual({t for _, t in checks if " runs " in t},
+                         {"desk-off.service runs cectv", "both.service runs cectv", "both.service runs lgtv"})
+        c = checks[("tools", "desk-off.service runs cectv")]
+        self.assertEqual(c["status"], doctor.WARN)
+        self.assertIn("beam adapters", c["detail"])
+        self.assertIn("systemctl --user daemon-reload", c["fix"])
 
     def test_recent_errors_from_both_log_files(self):
         path = tvcommon.log_path()
@@ -551,6 +574,8 @@ class DoctorTests(unittest.TestCase):
         c = self.checks()[("tools", "beam-core")]
         self.assertEqual(c["status"], doctor.FAIL)   # an LG TV is set up: its commands need it
         self.assertIn("not installed: /b/beam-core", c["detail"])
+        self.write('BEAM_TV_tv="cec auto"\n')
+        self.assertEqual(self.status("tools", "beam-core"), doctor.FAIL)   # one over HDMI-CEC too
         self.write('BEAM_TV_tv="samsung 192.0.2.10"\n')
         self.assertEqual(self.status("tools", "beam-core"), doctor.WARN)
 
