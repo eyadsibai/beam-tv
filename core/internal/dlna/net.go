@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 // deadlineConn gives every read and write its own timeout, as a Python socket's
@@ -43,7 +44,7 @@ const replyLimit = 256 * 1024
 // makes an *httpError, even when its Location doesn't parse (http.Client would fail on
 // that before asking whether to follow).
 func transport(timeout time.Duration) *http.Transport {
-	dialer := &net.Dialer{Timeout: timeout}
+	dialer := netdial.Dialer{Timeout: timeout}
 	return &http.Transport{
 		Proxy: nil,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
