@@ -6,6 +6,7 @@ contract/test_beam_chromecast.py and test_cast_pipe.py). Nothing here talks to a
 import contextlib
 import http.client
 import importlib.util
+import inspect
 import io
 import ipaddress
 import json
@@ -408,8 +409,11 @@ class CastServicePieceTests(unittest.TestCase):
 
 
 FAKE_HELPER = textwrap.dedent('''
-    import json, sys, time
+    import json, os, sys, time
     mode = sys.argv[1]
+    if mode == "unready":
+        sys.stdin.read()
+        sys.exit(0)
     if mode == "absent":
         print(json.dumps({"ready": False, "error": "can't reach the Cast device at 192.0.2.40"}), flush=True)
         sys.exit(1)
@@ -421,6 +425,10 @@ FAKE_HELPER = textwrap.dedent('''
         req = json.loads(line)
         if mode == "dies":
             sys.exit(3)
+        if mode == "ending":  # its stdout ends, and it exits later
+            os.close(1)
+            time.sleep(0.5)
+            os._exit(3)
         if mode == "silent":
             continue
         if req["cmd"] == "status":
@@ -480,6 +488,19 @@ class CastLinkTests(unittest.TestCase):
         with self.assertRaisesRegex(cast_mod.CastError, "lost"):
             link.call("status")
 
+    def test_a_helper_still_ending_is_lost_too(self):
+        # Its output ends before its exit shows: not "didn't answer in 5s"
+        link = self.link("ending")
+        with self.assertRaisesRegex(cast_mod.CastError, "lost the Cast device"):
+            link.call("status", timeout=5)
+        self.assertFalse(link.alive())
+
+    def test_a_helper_that_never_gets_ready(self):
+        start = time.monotonic()
+        with self.assertRaisesRegex(cast_mod.CastError, "the Cast device at 192.0.2.40 didn't answer"):
+            self.link("unready", ready_timeout=0.3)
+        self.assertLess(time.monotonic() - start, 10)
+
     def test_a_silent_helper_times_out_and_is_let_go(self):
         link = self.link("silent")
         with self.assertRaisesRegex(cast_mod.CastError, "didn't answer status in 0.3s"):
@@ -519,6 +540,11 @@ class CastLinkTests(unittest.TestCase):
         self.assertEqual(len(loads), 2)
         self.assertLess(2 * request, min(loads))   # the launch, all of it, then the load
         self.assertLess(session + request, cast_mod.CAST_CONTROL_TIMEOUT)
+        # Its first line: the connection and the first status, not uv's first download (120 s)
+        connect = seconds("shared/castv2/conn.go", r"\n\tConnectTimeout")
+        ready = inspect.signature(cast_mod.CastLink).parameters["ready_timeout"].default
+        self.assertLess(connect + request, ready)
+        self.assertLessEqual(ready, 30)
 
     def test_a_beam_core_without_the_helper_says_to_rebuild_it(self):
         core = pathlib.Path(self.tmp.name, "beam-core")

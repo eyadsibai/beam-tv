@@ -731,7 +731,10 @@ class CastLink:
             raise NoCore(f"can't start the Google Cast helper ({e}); beam-core doesn't run here; {REBUILD_CORE}") from None
         threading.Thread(target=self._read, daemon=True).start()
         threading.Thread(target=self._drain, daemon=True).start()
-        first = self._next(ready_timeout)
+        try:
+            first = self._next(ready_timeout)
+        except queue.Empty:
+            first = None
         if not first or not first.get("ready"):
             self.close()
             why = (first or {}).get("error") or f"the Cast device at {host} didn't answer"
@@ -755,7 +758,7 @@ class CastLink:
         self.replies.put(None)  # the helper is gone
 
     def _drain(self):
-        """The helper's own messages , into the service's log."""
+        """The helper's own messages, into the service's log."""
         try:
             for line in self.proc.stderr:
                 if line.strip() and (DEBUG or "Error" in line or "error" in line):
@@ -764,10 +767,8 @@ class CastLink:
             pass
 
     def _next(self, timeout):
-        try:
-            msg = self.replies.get(timeout=timeout)
-        except queue.Empty:
-            return None
+        """The helper's next line; None once it's gone, queue.Empty when nothing came in time."""
+        msg = self.replies.get(timeout=timeout)
         if msg is None:
             self.replies.put(None)  # stays gone for later calls too
         return msg
@@ -789,11 +790,15 @@ class CastLink:
                 raise CastError("lost the Cast device") from None
             end = time.monotonic() + timeout
             while True:
-                msg = self._next(max(0.0, end - time.monotonic()))
-                if msg is None:
-                    if self.alive():  # silent: it's stuck, so a later command starts a fresh one
-                        self.close()
-                        raise CastError(f"the Cast device didn't answer {cmd} in {timeout}s")
+                try:
+                    msg = self._next(max(0.0, end - time.monotonic()))
+                except queue.Empty:
+                    if not self.alive():
+                        raise CastError("lost the Cast device") from None
+                    self.close()  # silent: it's stuck, so a later command starts a fresh one
+                    raise CastError(f"the Cast device didn't answer {cmd} in {timeout}s") from None
+                if msg is None:  # its stdout ended, which may come before its exit does: alive() can't tell
+                    self.close()
                     raise CastError("lost the Cast device")
                 if msg.get("id") == n:  # an earlier request's late reply is skipped
                     break
