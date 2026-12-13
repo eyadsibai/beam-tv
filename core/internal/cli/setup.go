@@ -907,7 +907,7 @@ func (b *beam) ask(ctx context.Context, question string) (string, error) {
 			return "", exitCode(b.die(errNobody.Error()))
 		}
 		if c[0] == '\n' {
-			return strings.Trim(string(line), " \t"), nil
+			return strings.Trim(string(line), " \t\r"), nil
 		}
 		line = append(line, c[0])
 	}
