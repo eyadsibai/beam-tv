@@ -129,7 +129,9 @@ func TestAnUnsealedRunIsRefused(t *testing.T) {
 			return h
 		}, "192.0.2.7 isn't a loopback address"},
 		"a real program": {func(h *Home) *Home {
-			h.must(os.Symlink("/bin/ls", h.Path("bin/systemctl")))
+			ls, err := exec.LookPath("ls")
+			h.must(err)
+			h.must(os.Symlink(ls, h.Path("bin/systemctl")))
 			return h
 		}, "systemctl on the PATH is the real one"},
 	} {
