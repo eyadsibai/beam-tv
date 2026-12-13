@@ -159,6 +159,7 @@ class CasterHome(harness.Home):
 
     def cleanup(self):
         self.end()
+        harness.release_port(self.port)
         super().cleanup()
         if self.run_tmp:
             self.run_tmp.cleanup()
