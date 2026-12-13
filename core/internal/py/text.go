@@ -277,3 +277,54 @@ func ASCIIDigits(s string) string {
 func IsWordChar(r rune) bool {
 	return r == '_' || unicode.IsLetter(r) || unicode.IsNumber(r)
 }
+
+// DecodeReplace is bytes.decode(errors="replace"): what isn't UTF-8 is U+FFFD, one for
+// each byte that can't start a character, or for the start of one that's cut short (the
+// longest part of it that's right so far), as Python replaces it.
+func DecodeReplace(b []byte) string {
+	if utf8.Valid(b) {
+		return string(b)
+	}
+	var out strings.Builder
+	for len(b) > 0 {
+		r, n := utf8.DecodeRune(b)
+		if r == utf8.RuneError && n == 1 {
+			n = cutShort(b)
+		}
+		out.WriteRune(r)
+		b = b[n:]
+	}
+	return out.String()
+}
+
+// cutShort is how many bytes of b, which don't make a character, start one: 1 for a byte
+// that can't, more for a start whose next bytes are right as far as they go.
+func cutShort(b []byte) int {
+	need, lo, hi := 0, byte(0x80), byte(0xBF) // the character's length, the second byte's range
+	switch c := b[0]; {
+	case c >= 0xC2 && c <= 0xDF:
+		need = 2
+	case c == 0xE0:
+		need, lo = 3, 0xA0
+	case c == 0xED:
+		need, hi = 3, 0x9F
+	case c >= 0xE1 && c <= 0xEF:
+		need = 3
+	case c == 0xF0:
+		need, lo = 4, 0x90
+	case c == 0xF4:
+		need, hi = 4, 0x8F
+	case c >= 0xF1 && c <= 0xF3:
+		need = 4
+	default:
+		return 1
+	}
+	n := 1
+	if n < len(b) && b[n] >= lo && b[n] <= hi {
+		n++
+		for n < need && n < len(b) && b[n] >= 0x80 && b[n] <= 0xBF {
+			n++
+		}
+	}
+	return n
+}

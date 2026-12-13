@@ -787,8 +787,7 @@ class SpeakerLinked(BeamTestCase):
     """With a speaker linked to the TV, the pipe (the bar's volume keys go to the speaker)
     stays with the bash beam, as for every kind; so do status, the remote and beam tv vol and
     mute. It has beam-core do the TV's half (beam-core tv). beam vol and mute are the
-    speaker's: in Go for a Sonos (test_beam_speakers), in the bash beam for any other. Keys
-    stay in Go."""
+    speaker's, in Go (test_beam_speakers), as keys are."""
 
     def setUp(self):
         super().setUp()
