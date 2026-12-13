@@ -113,14 +113,15 @@ func (c *command) youtubeSearch(ctx context.Context, args []string) int {
 }
 
 // searchOnTV shows a search's results on the TV, waking it first if it's off. Ctrl-C
-// stops it with exit 130, as lgtv did.
+// stops it, and beam ends by it.
 func (c *command) searchOnTV(ctx context.Context, query string) int {
-	ctx, stop := untilSignal(ctx, os.Interrupt)
-	defer stop()
+	ctx, catching := untilSignal(ctx, os.Interrupt)
+	defer catching.stop()
 	if a, ok := c.drv.(device.AwaitOner); ok {
 		if err := a.AwaitOn(ctx, func(msg string) { fmt.Fprintln(c.stdout, msg) }); err != nil {
+			catching.last()
 			if ctx.Err() != nil {
-				return 130
+				return c.stopped(ctx)
 			}
 			return c.say(err)
 		}
@@ -137,14 +138,27 @@ func (c *command) searchOnTV(ctx context.Context, query string) int {
 	var s device.Session
 	select {
 	case <-ctx.Done():
-		return 130
+		return c.stopped(ctx)
 	case r := <-got:
 		if r.code != 0 {
+			catching.last()
+			if ctx.Err() != nil {
+				return c.stopped(ctx)
+			}
 			return r.code
 		}
 		s = r.s
 	}
+	return c.searchOn(ctx, catching, s, query)
+}
+
+// searchOn is searchOnTV once it has connected, unless a signal has come meanwhile: then the TV
+// isn't asked at all.
+func (c *command) searchOn(ctx context.Context, catching *catching, s device.Session, query string) int {
 	defer s.Close()
+	if ctx.Err() != nil {
+		return c.stopped(ctx)
+	}
 	y, ok := s.(device.YouTubeSearcher)
 	if !ok {
 		return c.cantDo("show a YouTube search on its screen")
@@ -162,11 +176,12 @@ func (c *command) searchOnTV(ctx context.Context, query string) int {
 	var r searched
 	select {
 	case <-ctx.Done():
-		return 130
+		return c.stopped(ctx)
 	case r = <-done:
 	}
+	catching.last()
 	if ctx.Err() != nil {
-		return 130
+		return c.stopped(ctx)
 	}
 	if r.err != nil {
 		return c.gone("ytsearch", r.err)

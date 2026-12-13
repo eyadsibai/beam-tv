@@ -23,12 +23,14 @@ words (`(<why>)`) are pinned by their shape. Nothing here reaches past loopback.
 import io
 import json
 import os
+import pathlib
 import re
 import shutil
 import signal
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -771,6 +773,14 @@ class Pairing(BeamTestCase):
         self.assertEqual((p.returncode, out, errs), (0, b"", b""))
         self.assertEqual(self.sim.state()["pairings"], [])
 
+    def test_an_ignored_ctrl_c_at_the_prompt(self):
+        p = harness.ignoring(self, "INT", self.home.argv(*self.ARGS), self.home.beam_env(), self.home.root,
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual(p.stdout.read(len(self.PROMPT)), self.PROMPT)
+        harness.outlives(self, p, signal.SIGINT)
+        out, errs = p.communicate(self.sim.state()["code"].encode() + b"\n", timeout=30)
+        self.assertEqual((p.returncode, out, errs), (0, b"paired.\n", b""))
+
     def test_it_saves_the_mac(self):
         self.home.tv(mac=None)
         self.check_pair(self.pair(), 0, self.PROMPT + b"paired.\n", b"")
@@ -911,6 +921,24 @@ class Pipe(AdbMixin, BeamTestCase):
     def setUp(self):
         super().setUp()
         self.seen = 0
+
+    @unittest.skipUnless(GO, "androidtv exited 0, and the script went on")
+    def test_ctrl_c_stops_a_script_too(self):
+        # (its terminal is the pipe's stdin: nothing is typed there but the Ctrl-C)
+        harness.ctrl_c_ends_a_loop(self, self.home.argv("pipe"), lambda t: t.wait_for(LAUNCHER.encode()),
+                                   self.home.beam_env(), self.home.root)
+        self.assertRegex((self.home.state / "beam.log").read_text(),
+                         r" ERROR \[\d+\] pipe: exit 130 in \S+ .*stopped by a signal\n\Z")
+
+    def test_an_ignored_ctrl_c(self):
+        # as a script's `beam pipe &` ignores it
+        p = harness.ignoring(self, "INT", self.home.argv("pipe"), self.home.beam_env(), self.home.root,
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(self.end, p)
+        self.follow(p)
+        self.expect(self.READY, {"power": "Active"}, {"app": LAUNCHER, "grid": ""})
+        harness.outlives(self, p, signal.SIGINT)
+        self.assertEqual(self.finish(), b"")
 
     def test_a_line_that_isnt_json_fails_the_test(self):
         # (the harness itself: a reader that fails says so on the test's thread)
@@ -1072,6 +1100,27 @@ class Remote(BeamTestCase):
         term.write(b"q")
         self.assertEqual(term.wait(), 0)
         self.assertTrue(term.restored(), "the terminal wasn't put back as it was")
+
+    def test_ctrl_c_there_is_a_key(self):
+        # It quits the remote, as q does: exit 0, and a script that ran it goes on
+        term = harness.in_a_terminal(self, '"$beam" remote; echo "went on: $?"',
+                                     self.home.beam_env({"beam": str(self.home.beam_path)}), self.home.root)
+        term.wait_for(b"q quit")
+        term.wait_raw()
+        term.write(b"\x03")
+        self.assertEqual(term.wait(), 0)
+        self.assertIn(b"went on: 0\r\n", term.out)
+
+    @unittest.skipUnless(GO, "a signal killed androidtv with the terminal still raw")
+    def test_a_signal_puts_the_terminal_back(self):
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(sig=sig):
+                term = self.remote()
+                term.wait_for(b"q quit")
+                term.wait_raw()
+                term.p.send_signal(sig)
+                self.assertEqual(term.wait(), -sig)
+                self.assertTrue(term.restored(), "the terminal wasn't put back as it was")
 
 
 # ---------- network debugging (ADB) ----------
@@ -1240,6 +1289,81 @@ class Screenshots(AdbMixin, BeamTestCase):
     def test_not_a_picture(self):
         self.with_adb(**{"screen.png": b"error: no display\n"})
         self.fails("shot", "-", err=err("the TV didn't send a picture: error: no display"))
+
+
+@unittest.skipUnless(GO, "androidtv exited 0, and the script went on")
+class Peek(AdbMixin, BeamTestCase):
+    """beam peek ends by the signal that stops it, mpv closed and the TV's screenshots gone."""
+
+    # Stands in for mpv: takes the frames sent to its socket, noting its pid for each one
+    MPV = """#!{python} -B
+import os, socket, sys
+srv = socket.socket(socket.AF_UNIX)
+srv.bind(next(a.split("=", 1)[1] for a in sys.argv if a.startswith("--input-ipc-server=")))
+srv.listen()
+conn, _ = srv.accept()
+for line in conn.makefile("rb"):
+    if b"loadfile" in line:
+        with open({log!r}, "a") as f:
+            print(os.getpid(), file=f)
+"""
+
+    def setUp(self):
+        super().setUp()
+        self.with_adb(**{"screen.png": png(4, 2, (10, 20, 30, 255))})
+        self.frames = self.home.root / "frames.log"
+        self.frames.unlink(missing_ok=True)
+        mpv = self.home.bin / "mpv"
+        mpv.write_text(self.MPV.format(python=sys.executable, log=str(self.frames)))
+        mpv.chmod(0o755)
+        self.addCleanup(mpv.unlink)
+        # Where the folder of screenshots goes, mpv's socket in it: its path must stay short
+        self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="bpk-", dir="/tmp"))
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.env = self.home.beam_env({"TMPDIR": str(self.tmp)})
+
+    def a_frame(self, *_):
+        wait_for(lambda: self.frames.exists() and self.frames.read_text().endswith("\n"), 30, "a frame")
+        self.assertTrue(list(self.tmp.glob("lgtv-peek-*")))
+
+    def assert_tidy(self):
+        with self.assertRaises(ProcessLookupError):   # mpv
+            os.kill(int(self.frames.read_text().split()[0]), 0)
+        self.assertEqual(list(self.tmp.glob("lgtv-peek-*")), [], "the TV's screenshots are still there")
+
+    def peek(self):
+        p = self.home.popen("peek", "0.3", env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            start_new_session=True)
+        harness.reap_on_exit(p)
+        self.addCleanup(harness.stop_group, p)
+        return p
+
+    def test_ctrl_c_stops_a_script_too(self):
+        harness.ctrl_c_ends_a_loop(self, self.home.argv("peek", "0.3"), self.a_frame, self.env, self.home.root)
+        self.assert_tidy()
+
+    def test_sigterm_and_sighup(self):
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(sig=sig):
+                self.frames.unlink(missing_ok=True)
+                p = self.peek()
+                self.a_frame()
+                p.send_signal(sig)
+                out, _ = p.communicate(timeout=30)
+                self.assertEqual((p.returncode, out), (-sig, b""))
+                self.assert_tidy()
+
+    def test_before_its_window_opens(self):
+        # adb is still being asked whether the TV is there
+        self.home.adb(hang="1")
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(sig=sig):
+                asked = len(self.home.adb_calls())
+                p = self.peek()
+                wait_for(lambda asked=asked: len(self.home.adb_calls()) > asked, 20, "adb")
+                p.send_signal(sig)
+                self.assertEqual((p.communicate(timeout=20), p.returncode), ((b"", b""), -sig))
+        self.assertFalse(self.frames.exists())
 
 
 class Playing(AdbMixin, BeamTestCase):

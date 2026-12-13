@@ -502,22 +502,6 @@ class SonosPassthrough(Case):
             os.close(master)
 
 
-# Runs its arguments in a terminal of their own (fd 0's, which becomes their controlling one),
-# where a Ctrl-C reaches them all, and says how they ended. It stays until that's been read:
-# on macOS the terminal goes when its session's leader does, with what's still unread.
-IN_A_TERMINAL = """import fcntl, os, signal, subprocess, sys, termios
-pid = os.fork()
-if pid:
-    sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
-os.setsid()
-fcntl.ioctl(0, termios.TIOCSCTTY, 0)
-signal.signal(signal.SIGINT, signal.SIG_IGN)
-p = subprocess.Popen(sys.argv[1:], preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
-print("ended", p.wait(), flush=True)
-termios.tcdrain(1)
-"""
-
-
 class SonosPassthroughSignals(Case):
     """beam sonos <a soco-cli command>, stopped: soco-cli exits 0 at a Ctrl-C (its own handler),
     and beam ends by the signal all the same, so whatever runs beam stops too."""
@@ -562,8 +546,7 @@ class SonosPassthroughSignals(Case):
         env = {**self.home.env, "beam": str(self.home.beam_path)}
         if not GO:
             env["BEAM_NO_CORE"] = "1"
-        return harness.Terminal(self, [sys.executable, "-c", IN_A_TERMINAL, shutil.which("bash"), "-c", text],
-                                env, self.home.root)
+        return harness.in_a_terminal(self, text, env, self.home.root)
 
     def test_ctrl_c_stops_what_runs_beam(self):
         log = self.home.state / "beam.log"

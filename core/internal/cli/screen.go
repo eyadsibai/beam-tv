@@ -416,18 +416,20 @@ func (c *command) driverPeek(ctx context.Context, sh device.Screenshotter, args 
 	if err != nil {
 		return c.usage("peek needs mpv to show the TV's screen (install mpv)")
 	}
-	ctx, stop := untilSignal(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer catching.stop()
+	code := 0
 	if p, ok := c.drv.(device.PeekChecker); ok { // before a window opens
-		if err := p.CheckPeek(ctx); err != nil {
-			return c.say(err)
-		}
+		err = p.CheckPeek(ctx)
 	}
-	code, err := c.peekIn(ctx, peeker{sh, "Android TV", "png", func(s *image.Shot) bool { return image.BlackPNG(s.Data) },
-		driverPeekEnds}, mpv, every)
+	if err == nil {
+		code, err = c.peekIn(ctx, peeker{sh, "Android TV", "png", func(s *image.Shot) bool { return image.BlackPNG(s.Data) },
+			driverPeekEnds}, mpv, every)
+	}
+	catching.last()
 	switch {
 	case ctx.Err() != nil:
-		return 130
+		return c.stopped(ctx)
 	case err != nil:
 		return c.say(err)
 	}
@@ -444,7 +446,7 @@ func peekViewer(sock, title string) []string {
 
 // peek is beam peek [secs]: the TV's screen in a window (mpv), a new frame every secs
 // (1 by default, 0.3 at least). It runs until the window closes (exit 0) or Ctrl+C or
-// SIGTERM (130), and closes mpv either way.
+// SIGTERM (beam ends by it), and closes mpv either way.
 func (c *command) peek(ctx context.Context, args []string) int {
 	if sh, ok := c.drv.(device.Screenshotter); ok {
 		return c.driverPeek(ctx, sh, args)
@@ -470,14 +472,15 @@ func (c *command) peek(ctx context.Context, args []string) int {
 	if err != nil {
 		return c.usage("peek needs mpv to show the TV's screen (sudo pacman -S mpv)")
 	}
-	ctx, stop := untilSignal(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer catching.stop()
 	code, err = c.peekIn(ctx, peeker{sh, "LG TV", "jpg", image.LooksBlack, func(err error) bool {
 		return errors.Is(err, device.ErrRefused) || errors.Is(err, device.ErrUnreachable)
 	}}, mpv, every)
+	catching.last()
 	switch {
 	case ctx.Err() != nil:
-		return 130
+		return c.stopped(ctx)
 	case err != nil:
 		return c.gone("peek", err)
 	}
@@ -543,7 +546,7 @@ func (c *command) peekIn(ctx context.Context, sh peeker, mpv string, every time.
 	}
 	defer conn.Close()
 	// Ctrl-C or SIGTERM closes it at once: a write blocked on an mpv that stopped reading
-	// returns, and beam exits 130 and closes mpv
+	// returns, and beam closes mpv and ends by the signal
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
 	drained := make(chan struct{})
 	go func() { // mpv's replies and events; unread, they would stall it

@@ -448,8 +448,11 @@ class Interrupted(BeamTestCase):
             if proc.poll() is None:
                 os.killpg(proc.pid, signal.SIGKILL)
                 proc.communicate()
-        if GO:   # it stopped for the signal, as a shell reports it: 130 for SIGINT, 143 for SIGTERM
-            self.assertEqual(proc.returncode, 128 + sig)
+        if GO:   # it ended by the signal, as a shell reports it: 130 for SIGINT, 143 for SIGTERM
+            self.assertEqual(proc.returncode, -sig)
+            # ... once it had stopped cec-client itself: killed outright, it would write no line
+            log = (self.home.root / "state" / "beam" / "beam.log").read_text()
+            self.assertRegex(log, rf"exit {128 + sig} in \S+ .*stopped by a signal\n\Z")
         else:
             self.assertNotEqual(proc.returncode, 0)
         self.assertEqual(out, b"")
@@ -471,16 +474,40 @@ class Interrupted(BeamTestCase):
         self.interrupt("key", "up", hung="tx 40:44:01", env={"CEC_STUB_HANG": "tx"}, group=True)
         self.assertEqual(self.home.sent(raw=True), ["self", "tx 40:44:01"])
 
-    def test_sigterm(self):
-        # A SIGTERM to beam alone stops cec-client too (cectv left it running)
-        self.interrupt("key", "up", hung="tx 40:44:01", env={"CEC_STUB_HANG": "tx"}, sig=signal.SIGTERM, group=False)
+    def test_sigterm_and_sighup(self):
+        # One to beam alone stops cec-client too (cectv left it running)
+        for sig in (signal.SIGTERM, signal.SIGHUP):   # SIGHUP: its terminal was closed
+            with self.subTest(sig=sig):
+                self.home.cec_log.unlink(missing_ok=True)
+                self.interrupt("key", "up", hung="tx 40:44:01", env={"CEC_STUB_HANG": "tx"}, sig=sig, group=False)
+
+    def stuck(self):
+        """Until cec-client has the key, which it never answers."""
+        end = time.monotonic() + 20
+        while "tx 40:44:01" not in self.home.sent():
+            self.assertLess(time.monotonic(), end, self.home.entries())
+            time.sleep(0.05)
+
+    def test_a_script_stops_too(self):
+        harness.ctrl_c_ends_a_loop(self, [self.home.beam_path, "key", "up"], lambda t: self.stuck(),
+                                   {**self.home.env, "BEAM_TEST_CEC_WAIT": "30", "CEC_STUB_HANG": "tx"}, self.home.root)
+        self.assertEqual(self.home.signals(), [2])   # cec-client was stopped, once
+
+    def test_signals_ignored_since_the_start(self):
+        p = harness.ignoring(self, "INT HUP", [self.home.beam_path, "key", "up"],
+                             {**self.home.env, "BEAM_TEST_CEC_WAIT": "4", "CEC_STUB_HANG": "tx"}, self.home.root,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.stuck()
+        harness.outlives(self, p, signal.SIGINT, signal.SIGHUP)
+        p.communicate(timeout=60)
+        self.assertEqual(p.returncode, 1)   # cec-client never answered
 
     def test_beam_adapters(self):
-        for sig in (signal.SIGINT, signal.SIGTERM):
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             with self.subTest(sig=sig):
                 self.home.reset()
                 code = self.interrupt("adapters", hung=None, env={"CEC_STUB_HANG": "list"}, sig=sig)
-                self.assertEqual(code, 128 + sig)   # with BEAM_NO_CORE=1 too: beam becomes beam-core
+                self.assertEqual(code, -sig)   # with BEAM_NO_CORE=1 too: beam becomes beam-core
 
     def test_vol_n_mid_steps(self):
         self.interrupt("vol", "40", hung="volup", env={**AUDIO_20, "CEC_STUB_HANG": "volup"},
@@ -686,7 +713,7 @@ class Remote(BeamTestCase):
         term.write(b"h")
         self.wait_for(lambda: len(self.home.sent()) == 2, "HOME")
         term.p.send_signal(signal.SIGTERM)
-        self.assertEqual(term.wait(), 143)
+        self.assertEqual(term.wait(), -signal.SIGTERM)
         self.assertTrue(term.restored(), "the terminal wasn't put back as it was")
         self.wait_for(lambda: self.home.signals() == [2], "cec-client to be stopped", timeout=10)
 
