@@ -204,7 +204,7 @@ ODD = {
     "quotes side by side": ("BEAM_TV_a='lg 'tv\".lan\"\nBEAM_SONOS_s='it'\"'\"'s'\n", GO_READS),
     "escapes": ('BEAM_TV_a="lg tv x=\\"q\\" y=\\\\z w=\\$R"\nBEAM_SONOS_s=a\\ b\n', GO_READS),
     "export and tabs": ('\texport\tBEAM_TV_a="lg tv"\t# a note with a \'\n  BEAM_TV=a  \n', GO_READS),
-    "a comment after a value": ('BEAM_TV_a="lg tv"# not one\nBEAM_SONOS_s=a#b # c\n'.replace('"# not one', '"  # one'), GO_READS),
+    "a comment after a value": ('BEAM_TV_a="lg tv"  # one\nBEAM_SONOS_s=a#b # c\n', GO_READS),
     "a shell's words in a comment": ("# X=$(pass show tv) `x` \"\nBEAM_TV_a='lg tv'\n", GO_READS),
     "no newline at the end": ('BEAM_TV_a="lg tv"\nBEAM_TV=a', GO_READS),
     "a command": ('H=$(echo 192.0.2.20)\nBEAM_TV_a="lg $H"\n', BASH_READS),
