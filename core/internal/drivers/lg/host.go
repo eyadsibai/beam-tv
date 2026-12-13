@@ -18,14 +18,6 @@ import (
 
 const mdnsName = "LGwebOSTV.local"
 
-// die prints "lgtv: msg" and exits 1, as the Python lgtv's sys.exit(f"lgtv: {msg}"). Only
-// the commands that aren't in beam yet use it; the driver returns errors.
-func die(msg string) {
-	os.Stdout.Sync()
-	fmt.Fprintf(os.Stderr, "lgtv: %s\n", msg)
-	os.Exit(1)
-}
-
 // debug is a timing line on stderr with LGTV_DEBUG=1.
 func debug(msg string) {
 	if v := os.Getenv("LGTV_DEBUG"); v != "" && v != "0" {

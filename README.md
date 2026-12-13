@@ -203,7 +203,7 @@ The flake (x86_64 and aarch64, Linux and macOS) brings Python, uv, jq, ffmpeg (t
 
 ### On Ubuntu, Debian or Fedora
 
-There's no `.deb` or `.rpm` yet. Use Nix (above), [Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux) (`brew install eyadsibai/tap/beam-tv`), or `install.sh` with your distribution's packages plus `uv` and a current `yt-dlp`: [the exact commands](docs/install.md#ubuntu-debian-fedora) for Ubuntu 24.04+, Debian 12+ and Fedora, which CI runs in fresh containers of each.
+There's no `.deb` or `.rpm` yet. Use Nix (above), [Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux) (`brew install eyadsibai/tap/beam-tv`), or `install.sh` with your distribution's packages plus `uv` and a current `yt-dlp`: [the exact commands](docs/install.md#ubuntu-debian-fedora) for Ubuntu 24.04+, Debian 12+ (Debian 12 with Go from go.dev or backports) and Fedora, which CI runs in fresh containers of each.
 
 ### From source (Linux, or a Mac)
 
@@ -217,7 +217,7 @@ beam setup
 
 `install.sh` links the commands into `~/.local/bin` and copies the bar plugin into `~/.config/omarchy/plugins/eyad.beam` (Omarchy won't validate or update a plugin made of links). Make sure `~/.local/bin` is on your `PATH`. On Omarchy it also adds a **TV** submenu to the Omarchy menu.
 
-With [Go](https://go.dev/dl/) installed, `install.sh` also builds `beam-core`, the faster Go version of `dlna` and of `beam` itself for an LG TV, a Samsung TV, an HDMI-CEC TV (Linux) and a Google Cast device; without Go (and no `beam-core` built before), `dlna` runs its Python version and the bash `beam` does it all.
+`install.sh` needs [Go](https://go.dev/dl/) 1.24 or newer: it builds `beam-core`, Beam's Go core, which runs every LG TV command, most of Beam's commands for a Samsung TV, an HDMI-CEC TV (Linux) and a Google Cast device, a Sonos's volume, and `dlna`. Without Go it stops and installs nothing.
 
 To update: `git pull && ./install.sh`; the caster's background service picks up the new version by itself. More in [Installing Beam](docs/install.md#installsh).
 

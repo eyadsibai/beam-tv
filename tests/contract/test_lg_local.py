@@ -30,11 +30,19 @@ class Help(lg.LGTestCase):
     def test_help(self):
         for args in ((), ("--help",), ("-h",), ("help",)):
             with self.subTest(args=args):
-                self.ok(*args, out=HELP)
+                if lg.harness.IMPL != "go":
+                    self.ok(*args, out=HELP)
+                    continue
+                # beam tv's own help, naming every command lgtv's did
+                p = self.lgtv(*args)
+                self.assertEqual((p.returncode, p.stderr), (0, b""))
+                self.assertTrue(p.stdout.startswith(b"beam tv "), p.stdout[:80])
+                for cmd in sorted(set(re.findall(rb"^  lgtv ([a-z]+)", HELP, re.M))):
+                    self.assertIn(b"  beam tv " + cmd, p.stdout, cmd)
 
     def test_unknown_command(self):
-        self.fails("frob", err=b"lgtv: unknown command 'frob'; see: lgtv --help\n")
-        self.fails("--json", err=b"lgtv: unknown command '--json'; see: lgtv --help\n")
+        self.fails("frob", err=b"lgtv: unknown command 'frob'; " + lg.SEE_HELP + b"\n")
+        self.fails("--json", err=b"lgtv: unknown command '--json'; " + lg.SEE_HELP + b"\n")
 
     def test_host(self):
         self.ok("host", out=f"{self.sim.host}\n".encode())

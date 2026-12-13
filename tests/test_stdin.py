@@ -52,6 +52,8 @@ sys.path.insert(0, str(SHARE_DIR))
 import library  # noqa: E402
 import tvcommon  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
+# The bash beam runs beam-core tv for an LG TV: here, a stand-in that runs the lgtv stub on PATH
+STUB_CORE = str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core")
 
 
 def load_script(name):
@@ -960,7 +962,8 @@ class EndToEndTests(unittest.TestCase):
         (self.root / "config" / "beam" / "config").write_text('BEAM_TV=living\nBEAM_TV_living="lg 192.0.2.20"\n')
         self.fake = self.root / "bin"
         self.fake.mkdir()
-        self.env = {**os.environ, "BEAM_NO_CORE": "1", "HOME": str(self.root), "XDG_CONFIG_HOME": str(self.root / "config"),
+        self.env = {**os.environ, "BEAM_NO_CORE": "1", "BEAM_CORE_BIN": STUB_CORE,
+                    "HOME": str(self.root), "XDG_CONFIG_HOME": str(self.root / "config"),
                     "XDG_STATE_HOME": str(self.root / "state"), "XDG_RUNTIME_DIR": str(self.root / "run"),
                     "CAST_HOST": "192.0.2.20", "PATH": f"{self.fake}{os.pathsep}{os.environ['PATH']}"}
         for var in ("BEAM_TV", "BEAM_SONOS"):

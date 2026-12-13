@@ -54,10 +54,10 @@ class SpeakerJourneys:
 
     @classmethod
     def setUpClass(cls):
-        if cls.impl == "go" and not e2e.beam_core():
+        if not e2e.beam_core():   # both: the bash beam has beam-core do an LG TV's part
             if e2e.STRICT:
-                raise AssertionError("the Go journeys need beam-core (Go, or BEAM_CORE=)")
-            raise unittest.SkipTest("the Go journeys need beam-core: Go isn't installed (or set BEAM_CORE=)")
+                raise AssertionError("the journeys need beam-core (Go, or BEAM_CORE=)")
+            raise unittest.SkipTest("the journeys need beam-core: Go isn't installed (or set BEAM_CORE=)")
         cls.inst, cls.tv = e2e.session()
         if cls.tv.real and not cls.tv.speaker_name:
             raise unittest.SkipTest("real-Sonos mode is off: on a real TV the speaker journeys need "
@@ -129,14 +129,15 @@ class SpeakerJourneys:
     def changed_by_go(self, *args):
         """With beam-core beside beam: it was run for `beam <args>`, and made its changes: every
         change (Set...) the simulated speakers heard came from the Go driver. Without it:
-        beam-core was never run, and every change came from Beam's own sonos.py. Reads aren't
+        beam-core only read the LG TV (the bash beam's status asks it for the TV's half, which
+        is nowhere else), and every change came from Beam's own sonos.py. Reads aren't
         checked here: these journeys also read through `beam status`, which is still the bash
         beam's (test_beam_sonos_commands_of_its_own checks a read of the Go driver's own)."""
         runs = self.inst.core_runs()
         if self.impl == "go":
             self.assertIn(" ".join(["beam", *map(str, args)]), runs)
         else:
-            self.assertEqual(runs, [])
+            self.assertEqual([r for r in runs if r != "tv status"], [])
         if not self.real:
             self.changes_by(self.GO_AGENT if self.impl == "go" else "Python-urllib")
 
@@ -148,12 +149,13 @@ class SpeakerJourneys:
 
     def handed_back(self, *args):
         """With beam-core beside beam: it was run for `beam <args>`, and (not having that with
-        a speaker yet) handed it to the bash beam. Without it: beam-core was never run."""
+        a speaker yet) handed it to the bash beam. With BEAM_NO_CORE=1 it was never run for the
+        command, only to read the LG TV for it (beam-core tv status)."""
         runs = self.inst.core_runs()
         if self.impl == "go":
             self.assertIn(" ".join(["beam", *map(str, args)]), runs)
         else:
-            self.assertEqual(runs, [])
+            self.assertEqual([r for r in runs if r != "tv status"], [])
         if not self.real:
             self.by_sonos_py()
 

@@ -29,7 +29,6 @@ goes to a proxy that isn't there, and every simulator and the TV are on loopback
 """
 import atexit
 import json
-import os
 import random
 import re
 import shutil
@@ -268,7 +267,7 @@ def closed_port():
 
 
 class BeamHome(lg.Home):
-    """A scratch HOME with beam installed in it (beam-core beside it with BEAM_IMPL=go), whose
+    """A scratch HOME with beam installed in it (beam-core beside it), whose
     share/beam has wrappers for sonos.py and speaker.py that note each run, and an lgtv on
     its PATH that notes each run, then runs the Python lgtv."""
 
@@ -302,9 +301,8 @@ class BeamHome(lg.Home):
         mark = f'printf "%s\\n" "$*" >> "{self.bash_log}"\n'
         self.beam_path.write_text(script.replace(HAND_OVER_END, mark + HAND_OVER_END))
         self.beam_path.chmod(0o755)
-        if GO:
-            (install / "bin" / "beam-core").symlink_to(harness.core())
-            os.utime(self.beam_path, (0, 0))   # beam doesn't run a beam-core older than itself
+        # beside it either way: with BEAM_NO_CORE=1 too, an LG TV's half is beam-core tv's
+        (install / "bin" / "beam-core").symlink_to(harness.core())
         for tool in TOOLS:
             found = shutil.which(tool)
             if found and not (self.bin / tool).exists():

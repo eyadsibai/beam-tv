@@ -693,7 +693,7 @@ class Errors(lg.LGTestCase):
         self.fails("host", err=b"lgtv: can't find the TV (LGwebOSTV.local); set LGTV_HOST\n")
 
     def test_unknown_command(self):
-        self.fails("frob", err=b"lgtv: unknown command 'frob'; see: lgtv --help\n")
+        self.fails("frob", err=b"lgtv: unknown command 'frob'; " + lg.SEE_HELP + b"\n")
 
 
 class Harness(lg.LGTestCase):

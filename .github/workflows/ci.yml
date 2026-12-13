@@ -43,7 +43,7 @@ jobs:
       # install.sh builds beam-core with it
       - uses: actions/setup-go@v5
         with:
-          go-version-file: core/go.mod
+          go-version: stable   # a patched Go (go.mod's go line is only the minimum, 1.24.0)
           cache: false
 
       # Every test module is in exactly one shard of each sharded suite, and the shards together
@@ -52,7 +52,7 @@ jobs:
         run: python3 -B .github/test-shards.py check
 
       - name: Shellcheck
-        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh .local/share/bash-completion/completions/beam
+        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core
 
       - name: Ruff
         run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/androidtv .local/bin/cast .local/bin/cectv .local/bin/lgtv .local/bin/samsungtv .local/share/beam/ tests/ .github/test-shards.py
@@ -249,7 +249,7 @@ jobs:
           version: ${{ steps.tools.outputs.uv }}
       - uses: actions/setup-go@v5
         with:
-          go-version-file: core/go.mod
+          go-version: stable   # a patched Go (go.mod's go line is only the minimum, 1.24.0)
           cache: false
 
       # ffmpeg makes the clip that's cast, yt-dlp reads the link; unprivileged namespaces for tests/e2e/run
@@ -271,7 +271,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: core/go.mod
+          go-version-file: core/go.mod   # go.mod's minimum: the Go Beam says it builds with
           cache: false
       - name: gofmt
         working-directory: core
@@ -353,7 +353,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: core/go.mod
+          go-version: stable   # a patched Go (go.mod's go line is only the minimum, 1.24.0)
           cache: false
 
       - name: Bash 4+ and jq

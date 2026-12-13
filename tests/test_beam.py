@@ -44,6 +44,8 @@ import lggrid  # noqa: E402
 import tvcommon  # noqa: E402
 import ytlounge  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
+# The bash beam runs beam-core tv for an LG TV: here, a stand-in that runs the lgtv stub on PATH
+STUB_CORE = str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core")
 
 
 def load_script(name):
@@ -707,6 +709,87 @@ class TvScreenUndoTests(unittest.TestCase):
         self.assertEqual(self.logged(), ["remove_headless", "restore_local_audio", "restart_user_sunshine"])
 
 
+@unittest.skipUnless(shutil.which("timeout"), "tv-screen is for Linux (it needs coreutils timeout)")
+class TvScreenOnLg(unittest.TestCase):
+    """tv-screen's Moonlight steps for an LG TV, run alone: what they ask of beam tv (a fake
+    beam on PATH), in the shapes beam tv takes (its help, from core/internal/cli/tv.go)."""
+
+    FNS = ["tv_controllable", "status_says_on", "ensure_tv_awake", "launch_tv_moonlight", "restore_tv_app"]
+    APP = "com.limelight.webos"
+
+    def run_fns(self, body, fg="netflix", app_fails=False, no_core=False, asleep=False):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "bin").mkdir()
+            nocore = ("echo \"beam: an LG TV's commands are in beam-core, which isn't installed beside /x/beam; "
+                      "install Go and run ./install.sh in the checkout, or install Beam's package\" >&2; exit 1\n"
+                      if no_core else "")
+            if asleep:   # beam tv status of a TV that doesn't answer: stderr only, ending in "on"
+                nocore += ('[ "$2" = on ] && touch "$LOG.woke"\n'
+                           '[ "$2" = status ] && [ ! -e "$LOG.woke" ] && { echo "lgtv: TV at 192.0.2.9 not reachable '
+                           '(timed out). Is it on? Try: lgtv on" >&2; exit 1; }\n')
+            beam = (f'#!/bin/sh\necho "$*" >>"$LOG"\n{nocore}[ "$1" = tv ] || exit 64\nshift\n'
+                    f'case $1 in status) printf "power:   Active\\n" ;; foreground) echo {fg} ;;\n'
+                    f'  app) [ {int(app_fails)} = 0 ] || exit 1 ;; esac\n')
+            (root / "bin" / "beam").write_text(beam)
+            (root / "bin" / "beam").chmod(0o755)
+            src = (BIN_DIR / "tv-screen").read_text()
+            head = re.search(r"^case \"\$\{BEAM_TV_KIND:-lg\}\" in\n.*?^\[\[ \$\{TV_TOOL\[0\]\} == androidtv \]\][^\n]*\n",
+                             src, re.M | re.S).group(0)
+            fns = "".join(re.search(rf"^{n}\(\) \{{.*?^\}}\n", src, re.M | re.S).group(0) for n in self.FNS)
+            script = ("CLOSE_HOME=()\n" + head +
+                      f"PREV_APP_FILE={shlex.quote(str(root / 'prev'))}\n"
+                      "sunshine_uuid() { echo 8D2F5E6A-1B2C-4D3E-9F00-112233445566; }\n"
+                      "stream_app_id() { echo 1234; }\nwait_sunshine_ready() { :; }\nsleep() { :; }\n"
+                      "stream_connected() { true; }\ndie() { echo \"tv-screen: $*\" >&2; exit 1; }\n" + fns + body)
+            env = {**os.environ, "LOG": str(root / "log"), "PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}"}
+            env.pop("BEAM_TV_KIND", None)
+            r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60, check=False, env=env)
+            log = (root / "log").read_text().splitlines() if (root / "log").exists() else []
+            prev = (root / "prev").read_text().strip() if (root / "prev").exists() else ""
+            return r, log, prev
+
+    def test_launch_closes_moonlight_then_opens_it_with_the_stream(self):
+        r, log, prev = self.run_fns("launch_tv_moonlight\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(log, ["tv status", "tv foreground", f"tv close --home {self.APP}",
+                               f'tv app {self.APP} --params {{"host_uuid": "8D2F5E6A-1B2C-4D3E-9F00-112233445566", '
+                               '"host_app_id": 1234}'])
+        self.assertEqual(prev, "netflix")
+        self.assertIn("streaming to the TV", r.stdout)
+
+    def test_moonlight_missing_says_how_to_install_it(self):
+        r, _, _ = self.run_fns("launch_tv_moonlight\n", app_fails=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("beam devmode gui", r.stdout)
+
+    def test_off_closes_moonlight_and_puts_back_the_app(self):
+        r, log, _ = self.run_fns("echo netflix >\"$PREV_APP_FILE\"\nrestore_tv_app\n", fg=self.APP)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(log, ["tv foreground", f"tv close --home {self.APP}", "tv app netflix"])
+        r, log, _ = self.run_fns("restore_tv_app\n", fg="netflix")   # Moonlight isn't on: left alone
+        self.assertEqual(log, ["tv foreground"])
+
+    def test_without_beam_core_it_says_so_at_once(self):
+        # Waiting 35 s for a TV that beam can't reach without beam-core wouldn't help
+        r, log, _ = self.run_fns("ensure_tv_awake\necho still here\n", no_core=True)
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(log, ["tv status"])   # no wake, no polling
+        self.assertNotIn("still here", r.stdout)
+        self.assertIn("tv-screen: beam: an LG TV's commands are in beam-core, which isn't installed", r.stderr)
+
+    def test_a_tv_asleep_is_woken(self):
+        # Its "not reachable ... Try: lgtv on" is on stderr: it never reads as the TV being on
+        r, log, _ = self.run_fns("ensure_tv_awake\n", asleep=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(log, ["tv status", "tv on", "tv status"])
+
+    def test_beam_tv_takes_these(self):
+        tv = (MEDIA_ROOT / "core" / "internal" / "cli" / "tv.go").read_text()
+        for usage in ("beam tv close [--home] <name|id>", "beam tv app <name|id> [--params JSON]", "beam tv foreground"):
+            self.assertIn(usage, tv)
+
+
 class PrivateFileTests(unittest.TestCase):
     def test_write_private_is_owner_only_even_over_an_existing_file(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -725,9 +808,11 @@ class LgtvSsapTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         conf = pathlib.Path(self.tmp.name) / "beam"
         self.patches = [mock.patch.object(lgtv_mod, "KEYFILE", conf / "lg-client-key"),
-                        mock.patch.object(tvcommon, "config_dir", lambda: conf)]
+                        mock.patch.object(tvcommon, "config_dir", lambda: conf),
+                        mock.patch.dict(os.environ)]   # an LGTV_HOST from outside picks another key file
         for p in self.patches:
             p.start()
+        os.environ.pop("LGTV_HOST", None)
         self.keyfile = conf / "lg-client-key"
 
     def tearDown(self):
@@ -2561,7 +2646,8 @@ class BeamUseTests(unittest.TestCase):
         self.conf = root / "config" / "beam" / "config"
         self.conf.parent.mkdir(parents=True)
         self.conf.write_text(self.CONFIG)
-        self.env = {**os.environ, "BEAM_NO_CORE": "1", "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
+        self.env = {**os.environ, "BEAM_NO_CORE": "1", "BEAM_CORE_BIN": STUB_CORE,
+                    "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
                     "XDG_STATE_HOME": str(root / "state"), "XDG_DATA_HOME": str(root / "data"),
                     "XDG_CACHE_HOME": str(root / "cache"), "XDG_RUNTIME_DIR": str(root / "run")}
         for var in ("BEAM_TV", "BEAM_SONOS", "BEAM_SPEAKER", "CAST_HOST", "LGTV_HOST"):
@@ -2654,7 +2740,8 @@ class BeamCastTests(unittest.TestCase):
         self.fake = fake
         self.cwd = root / "videos"
         self.cwd.mkdir()
-        self.env = {**os.environ, "BEAM_NO_CORE": "1", "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
+        self.env = {**os.environ, "BEAM_NO_CORE": "1", "BEAM_CORE_BIN": STUB_CORE,
+                    "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
                     "XDG_STATE_HOME": str(root / "state"), "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"}
         for var in ("BEAM_TV", "BEAM_SONOS", "CAST_HOST", "LGTV_HOST"):
             self.env.pop(var, None)
@@ -3840,7 +3927,7 @@ class BeamShellTests(unittest.TestCase):
         self.env = {**os.environ, "HOME": str(self.home), "XDG_CONFIG_HOME": str(self.home / ".config"),
                     "XDG_STATE_HOME": str(self.home / ".local" / "state"),
                     "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}",
-                    "BEAM_NO_CORE": "1"}  # install.sh doesn't build beam-core into the checkout
+                    "BEAM_NO_CORE": "1", "BEAM_CORE_BIN": STUB_CORE}  # install.sh doesn't build beam-core into the checkout
         for var in ("BEAM_TV", "BEAM_SONOS", "BEAM_PYTHON", "BEAM_VIDEO_DIRS", "OMARCHY_PATH"):
             self.env.pop(var, None)
 
@@ -3986,6 +4073,134 @@ class BeamShellTests(unittest.TestCase):
         out = self.run_install("--uninstall")
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertNotIn("beam-tv", menu.read_text())
+
+
+class CoreApiTests(unittest.TestCase):
+    """beam and the beam-core beside it: they agree by an API number (BEAM_CORE_API, beam-core
+    --api), not by the files' times, so a git pull that leaves beam-core behind keeps working;
+    a different one warns once and is used all the same; without one, an LG TV's commands say
+    so in one line and the rest of beam works."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = pathlib.Path(self.tmp.name).resolve()   # as beam sees itself (macOS's /var is /private/var)
+        bin_dir = root / "lib" / "bin"
+        bin_dir.mkdir(parents=True)
+        (root / "lib" / "share").mkdir()
+        (root / "lib" / "share" / "beam").symlink_to(SHARE_DIR)
+        self.script = bin_dir / "beam"
+        shutil.copy2(BIN_DIR / "beam", self.script)   # a copy: beam finds beam-core beside its real file
+        self.core = bin_dir / "beam-core"
+        self.api = root / "api"
+        self.api.write_text(self.want())
+        self.runs = root / "runs"
+        self.asked = root / "asked"
+        self.core.write_text(f"""#!/bin/sh
+if [ "$1" = --api ]; then echo asked >> '{self.asked}'; cat '{self.api}'; exit; fi
+echo "$*" >> '{self.runs}'
+case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --json"*) echo '[]' ;; *pid*) echo $$ ;; esac
+""")
+        self.core.chmod(0o755)
+        conf = root / "config" / "beam"
+        conf.mkdir(parents=True)
+        (conf / "config").write_text('BEAM_TV=den\nBEAM_TV_den="lg 127.250.250.250"\n')
+        self.env = {**os.environ, "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
+                    "XDG_STATE_HOME": str(root / "state"), "XDG_RUNTIME_DIR": str(root / "run"),
+                    "BEAM_NO_DISCOVERY": "1"}
+        for var in ("BEAM_NO_CORE", "BEAM_CORE_BIN", "BEAM_CORE_API_SEEN", "BEAM_TV", "BEAM_SONOS", "LGTV_HOST"):
+            self.env.pop(var, None)
+
+    @staticmethod
+    def want():
+        return re.search(r"(?m)^BEAM_CORE_API=(\d+)$", (BIN_DIR / "beam").read_text()).group(1)
+
+    def beam(self, *args, **env):
+        return subprocess.run([str(self.script), *args], capture_output=True, text=True, timeout=60,
+                              env={**self.env, **env}, check=False)
+
+    def ran(self):
+        try:
+            return self.runs.read_text().splitlines()
+        except FileNotFoundError:
+            return []
+
+    def test_go_has_the_same_number(self):
+        main = (MEDIA_ROOT / "core" / "cmd" / "beam-core" / "main.go").read_text()
+        self.assertEqual(re.search(r"(?m)^const api = (\d+)$", main).group(1), self.want())
+
+    def test_the_files_times_dont_matter(self):
+        for name, script, core in (("equal", 5000, 5000), ("a newer beam", 9000, 5000), ("an older beam", 5000, 9000)):
+            with self.subTest(name):
+                os.utime(self.script, (script, script))
+                os.utime(self.core, (core, core))
+                self.runs.unlink(missing_ok=True)
+                p = self.beam("vol", "5")
+                self.assertEqual((p.returncode, p.stderr), (0, ""))
+                self.assertEqual(self.ran(), ["beam vol 5"])
+
+    def test_another_api_warns_once_and_goes_on(self):
+        for offered in (str(int(self.want()) + 1), "no tool called --api"):   # newer; from before --api
+            with self.subTest(offered=offered):
+                self.api.write_text(offered + "\n")
+                self.runs.unlink(missing_ok=True)
+                p = self.beam("vol", "5")
+                self.assertEqual(p.returncode, 0, p.stderr)
+                self.assertEqual(self.ran(), ["beam vol 5"])
+                lines = p.stderr.splitlines()
+                self.assertEqual(len(lines), 1, p.stderr)
+                self.assertIn(f"beam: warning: {self.core} is from a different Beam", lines[0])
+                self.assertIn(f"this beam needs {self.want()}", lines[0])
+                self.assertIn("./install.sh", lines[0])
+        # What it lacks fails as beam-core says; the warning before it said why it may
+        p = self.beam("vol", "fail")
+        self.assertEqual(p.returncode, 1)
+        self.assertEqual(p.stderr.count("is from a different Beam"), 1, p.stderr)
+        self.assertTrue(p.stderr.endswith("beam-core: no command fail\n"), p.stderr)
+        # Asked once a run, before any subshell: beam apps --all runs beam-core tv apps in one
+        self.asked.unlink(missing_ok=True)
+        p = self.beam("apps", "--all", "--json", BEAM_NO_CORE="1")
+        self.assertEqual((p.returncode, p.stdout), (0, "[]\n"), p.stderr)
+        self.assertEqual(p.stderr.count("is from a different Beam"), 1, p.stderr)
+        self.assertEqual(self.asked.read_text().splitlines(), ["asked"])
+        # and never stands in the way of beam's own commands
+        for args in (["help"], ["logs"], ["tvs"]):
+            p = self.beam(*args)
+            self.assertEqual(p.returncode, 0, (args, p.stderr))
+
+    def test_a_different_one_is_still_execd(self):
+        # beam becomes beam-core, so a signal sent to beam's pid (peek's mpv, say) reaches it
+        self.api.write_text("999\n")
+        p = subprocess.Popen([str(self.script), "vol", "pid"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             text=True, env=self.env)
+        out, err = p.communicate(timeout=60)
+        self.assertEqual(out.strip(), str(p.pid), err)
+
+    def test_without_beam_core(self):
+        self.core.unlink()
+        p = self.beam("vol", "5")
+        self.assertEqual(p.returncode, 1)
+        self.assertEqual(p.stderr, f"beam: an LG TV's commands are in beam-core, which isn't installed beside "
+                                   f"{self.script}; install Go and run ./install.sh in the checkout, or install "
+                                   "Beam's package\n")
+        for args in (["help"], ["tvs"], ["logs"]):
+            p = self.beam(*args)
+            self.assertEqual(p.returncode, 0, (args, p.stderr))
+        p = self.beam("doctor", "--json")
+        core = [c for c in json.loads(p.stdout)["checks"] if c["title"] == "beam-core"]
+        self.assertEqual(core[0]["status"], "fail")
+        self.assertIn("not installed", core[0]["detail"])
+
+    def test_escape_hatches(self):
+        # BEAM_NO_CORE keeps the command here (the TV's half still beam-core's); BEAM_CORE_BIN names another
+        p = self.beam("vol", "5", BEAM_NO_CORE="1")
+        self.assertEqual(self.ran(), ["tv vol 5"], p.stderr)
+        other = pathlib.Path(self.tmp.name) / "other-core"
+        shutil.copy2(self.core, other)
+        self.core.unlink()
+        self.runs.unlink()
+        p = self.beam("vol", "6", BEAM_CORE_BIN=str(other))
+        self.assertEqual((p.returncode, self.ran()), (0, ["beam vol 6"]), p.stderr)
 
 
 class CommandWordsTests(unittest.TestCase):

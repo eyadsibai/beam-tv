@@ -132,34 +132,59 @@ is_command() {
 }
 SELF="$(readlink -f "$0")"
 SHARE="${SELF%/*}/../share/beam"
-# The Go beam (beam-core, built beside this file) does the commands it has, for now
-# status, on, off, vol, mute, unmute, pipe, remote, app, close, input, key, notify,
-# apps --all, open, type, gridtype, shot, peek, the media keys, pair, devmode, youtube and
-# youtube search on an LG TV; the same but devmode, youtube search and pair <address> on
-# a Samsung TV; status, on, off, vol, mute, unmute, input, key, the media
-# keys and beam tv <command> (cectv's commands but find, host, remote and pipe) on an
-# HDMI-CEC TV; status, on, vol, mute, unmute, play, pause, stop and youtube (beam tv
-# <them> too) on a Google Cast device; vol, mute and unmute through a Sonos, for any TV;
-# and beam sonos's own commands. It hands the rest back with BEAM_CORE_DECLINED set.
-# BEAM_NO_CORE=1 keeps everything here.
+# The Go beam, beam-core, built beside this file (BEAM_CORE_BIN names another, for tests). It
+# does every LG TV command (status, on, off, vol, mute, unmute, pipe, remote, app, close,
+# input, key, notify, apps --all, open, type, gridtype, shot, peek, the media keys, pair,
+# devmode, youtube, youtube search and every beam tv <command>); status, on, off, vol,
+# mute, unmute, input, key, the media keys and beam tv <command> (cectv's commands but
+# find, host, remote and pipe) on an HDMI-CEC TV; LG's but devmode, youtube search, pair
+# <address> and beam tv <command> on a Samsung TV; status, on, vol, mute, unmute, play,
+# pause, stop and youtube (beam tv <them> too) on a Google Cast device; vol, mute and unmute
+# through a Sonos, for any TV; and beam sonos's own commands. It hands the rest back with
+# BEAM_CORE_DECLINED set: other kinds of TV, the rest of a linked speaker's side, scenes, setup.
+# What this script does for an LG TV itself goes to beam-core too (lg_tv), so Beam needs
+# it. BEAM_NO_CORE=1 keeps whole commands here; the TV's half is still beam-core's.
+CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
+# What this beam needs of beam-core: beam-core --api says what it offers (the same number
+# as api in core/cmd/beam-core/main.go). It goes up only when this script starts running
+# something an older beam-core lacks, so a git pull that leaves beam-core behind mostly
+# changes nothing. A different one is still used, with a warning once (a run's first
+# core_ready, before any subshell, so the answer is passed on): only what it lacks fails.
+BEAM_CORE_API=1
+REBUILD_CORE="rebuild beam-core: ./install.sh in the checkout (it needs Go), or update Beam's package"
+core_ready() { # is beam-core there (asked once a run, and the answer passed on to what beam runs)
+  [[ -x $CORE ]] || return 1
+  if [[ ! ${BEAM_CORE_API_SEEN:-} =~ ^[0-9]+$ ]]; then
+    BEAM_CORE_API_SEEN=$("$CORE" --api 2>/dev/null) || true
+    [[ $BEAM_CORE_API_SEEN =~ ^[0-9]+$ ]] || BEAM_CORE_API_SEEN=0   # one from before beam-core --api
+    export BEAM_CORE_API_SEEN
+    core_matches || echo "beam: warning: $CORE is from a different Beam than $SELF" \
+      "(it offers ${BEAM_CORE_API_SEEN}, this beam needs ${BEAM_CORE_API}); what it lacks will fail until you $REBUILD_CORE" >&2
+  fi
+}
+core_matches() { [[ ${BEAM_CORE_API_SEEN:-} == "$BEAM_CORE_API" ]]; }
 if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
   unset BEAM_CORE_DECLINED
-# (not one older than this file: built before the Go beam, it may not have it)
-elif [[ -z ${BEAM_NO_CORE:-} && -x ${SELF%/*}/beam-core && ! $SELF -nt ${SELF%/*}/beam-core ]]; then
-  # Whether the config sets up an HDMI-CEC TV (BEAM_TV_<name>="cec ...", or hdmi, hdmicec), read without
-  # sourcing it: beam tv <command> goes to Go only then (Go hands back any it doesn't take)
-  tv_kind_set_up() { # whether the config has a TV of a kind matching $1 (a pattern)
+elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
+  # go_tv_set_up <command>: whether the config sets up a TV whose beam tv <command> Go may do
+  # (BEAM_TV_<name>="lg ...", or any of TV_KINDS' names for LG and HDMI-CEC; for Google Cast,
+  # what chromecast_tv took), read without sourcing it: it goes to Go only then (Go hands back
+  # any it doesn't take, or that isn't its TV's; below, an LG TV's goes to beam-core tv all the
+  # same). The config only, not the learned file: safe, as a beam tv this misses still reaches
+  # beam-core tv from bash (lg_tv) on an LG TV, and bash's own way for the others
+  go_tv_set_up() {
     local f="${XDG_CONFIG_HOME:-$HOME/.config}/beam/config" line
     local re='^[[:space:]]*(export[[:space:]]+)?BEAM_TV_[A-Za-z0-9_]+=["'\'']?([A-Za-z]+)([[:space:]"'\'']|$)'
     [[ -r $f ]] || return 1
     while IFS= read -r line || [[ -n $line ]]; do
       # its kind, any case, as TV_KINDS takes it (only ever compared)
-      # shellcheck disable=SC2053 # $1 is a pattern
-      [[ $line =~ $re ]] && [[ ${BASH_REMATCH[2],,} == $1 ]] && return 0
+      [[ $line =~ $re ]] || continue
+      [[ ${BASH_REMATCH[2],,} == @(lg|lgtv|webos|cec|hdmi|hdmicec) ]] && return 0
+      [[ ${BASH_REMATCH[2],,} == @(chromecast|googlecast|nest) &&
+         $1 == @(vol|volume|mute|unmute|play|pause|stop|youtube) ]] && return 0
     done <"$f"
     return 1
   }
-  cec_tv_set_up() { tv_kind_set_up '@(cec|hdmi|hdmicec)'; }
   go_might_do() { # past the options: one of Go's commands, or a word that may name a TV
     while (($#)); do
       case "$1" in
@@ -171,16 +196,22 @@ elif [[ -z ${BEAM_NO_CORE:-} && -x ${SELF%/*}/beam-core && ! $SELF -nt ${SELF%/*
     case "${1:-}" in
       status|on|off|vol|volume|mute|unmute|pipe|remote|app|close|input|key|notify) return 0 ;;
       open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode|youtube|sonos) return 0 ;;
-      # beam tv <command>: on and off; an HDMI-CEC TV's; and what a Google Cast device's
-      # beam tv has, when one is set up (the Go beam hands back what isn't its TV's)
-      tv) [[ ${2:-} == @(on|off) ]] || { (($# > 1)) && cec_tv_set_up; } ||
-            { [[ ${2:-} == @(vol|volume|mute|unmute|play|pause|stop|youtube) ]] && tv_kind_set_up chromecast; } ;;
+      # beam tv <command>: on and off, for any TV; the rest when the config has a TV Go does it for
+      tv) [[ ${2:-} == @(on|off) ]] || { (($# > 1)) && go_tv_set_up "$2"; } ;;
       apps) shift; [[ " $* " == *" --all "* ]] ;;   # beam apps --all; plain beam apps stays here
       *) (($# > 1)) && ! is_command "$1" ;;
     esac
   }
-  if go_might_do "$@"; then BEAM_SCRIPT="$SELF" exec "${SELF%/*}/beam-core" beam "$@"; fi
+  # exec'd, matching or not (the warning's been said): a signal to beam's pid reaches it
+  if go_might_do "$@"; then BEAM_SCRIPT="$SELF" exec "$CORE" beam "$@"; fi
 fi
+NO_CORE="an LG TV's commands are in beam-core, which isn't installed beside $SELF; install Go and run ./install.sh in the checkout, or install Beam's package"
+# lg_tv <command>: beam tv <command> on the LG TV this script has worked out (BEAM_TV), in
+# beam-core: the TV's half of what this script does itself
+lg_tv() {
+  core_ready || die "$NO_CORE"
+  BEAM_SCRIPT="$SELF" "$CORE" tv "$@"
+}
 # ---------- the log: ~/.local/state/beam/beam.log (beam logs) ----------
 #
 # Every part of Beam writes it, one line format: time, component, level, pid, message:
@@ -586,7 +617,8 @@ fi
 if [[ ${1:-} == doctor ]]; then
   shift
   [[ -z $want_tv ]] || export BEAM_TV="$want_tv"
-  "$PYTHON" -B "$SHARE/doctor.py" "$@"
+  # It checks the beam-core this beam runs, by the API this beam needs
+  BEAM_CORE_BIN="$CORE" BEAM_CORE_API="$BEAM_CORE_API" "$PYTHON" -B "$SHARE/doctor.py" "$@"
   exit
 fi
 # The MCP server too: it starts even when the config is broken, and each tool runs beam
@@ -642,7 +674,7 @@ if [[ ${1:-} == @(tvs|speakers|scenes) ]]; then
   exit
 fi
 # The TV and speaker to use, worked out once, in tvcommon.py. BEAM_TV (exported) makes
-# lgtv, samsungtv, androidtv, cast and tv-screen use the same TV.
+# beam-core, samsungtv, androidtv, cast and tv-screen use the same TV.
 # beam use, forget and setup need no current TV: they're how a config whose current TV is
 # gone (or a -t or BEAM_TV naming one) gets put right, so they run without one.
 if [[ ${1:-} == @(use|forget|setup) ]]; then
@@ -658,7 +690,7 @@ SONOS="$BEAM_SONOS_HOST"              # the speaker's address, whatever its kind
 SPEAKER_KIND="${BEAM_SPEAKER_KIND:-sonos}"
 read -ra SPEAKER_OPTS <<<"$BEAM_SPEAKER_OPTS"   # zone=..., pid=...
 case "${BEAM_TV_KIND:-lg}" in
-  lg)        TV=lgtv ;;
+  lg)        TV=lg_tv; core_ready || true ;;   # asked here, so $(lg_tv ...) subshells don't ask (and warn) again
   samsung)   TV=samsungtv ;;
   androidtv) TV=androidtv ;;
   dlna)      TV=dlna_tv ;;
@@ -777,7 +809,7 @@ apps_all() {
     esac
   done
   case "$TV" in
-    lgtv|samsungtv|androidtv) ;;
+    lg_tv|samsungtv|androidtv) ;;
     *) echo "beam: the ${BEAM_TV:-TV} (${BEAM_TV_KIND:-lg}) can't list its apps" >&2; exit 2 ;;
   esac
   if [[ $TV == samsungtv ]]; then
@@ -795,7 +827,7 @@ apps_all() {
       jq -r '.apps[] | .name + (" " * (28 - (.name | length))) + " " + .id' <<<"$got"
     fi
   elif ((json)); then
-    "$TV" apps --json | jq 'map({id, title: .name})'   # lgtv and androidtv: [{"id", "name"}]
+    "$TV" apps --json | jq 'map({id, title: .name})'   # beam tv apps and androidtv: [{"id", "name"}]
   else
     "$TV" apps
   fi
@@ -808,6 +840,7 @@ usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; }
 # which goes on to its next line, it just runs.
 IN_SCENE=""
 run_last() {
+  if [[ -z $IN_SCENE && $1 == lg_tv ]] && core_ready; then BEAM_SCRIPT="$SELF" exec_logged "$CORE" tv "${@:2}"; fi
   if [[ -z $IN_SCENE && $(type -t "$1") == file ]]; then exec_logged "$@"; fi
   "$@"
 }
@@ -835,7 +868,7 @@ youtube() {
   [[ -n ${q//[[:space:]]/} ]] || die "$usage"
   if [[ -z $on_tv ]]; then
     run_last "${SETTINGS[@]}" ytsearch --stdin <<<"$q"
-  elif [[ $TV == lgtv ]]; then
+  elif [[ $TV == lg_tv ]]; then
     run_last "$TV" ytsearch --on-tv --stdin <<<"$q"
   else
     echo "beam: YouTube search on the TV isn't supported for ${BEAM_TV_KIND:-?} TVs (LG only); without --on-tv it lists the results here" >&2
@@ -999,9 +1032,9 @@ setup_tv() { # setup_tv <device json>
   undo() { ((new)) && "${SETTINGS[@]}" forget "$name" >/dev/null; die "$*"; }
   echo "setting up $label ($ip) as $name" >&2
   case "$kind" in
-    lg) tool=lgtv
+    lg) tool=lg_tv
         echo "connecting (if the TV asks whether to allow this machine, accept it)..." >&2
-        BEAM_TV="$name" lgtv status >/dev/null || undo "couldn't connect to $label; run beam setup again" ;;
+        BEAM_TV="$name" lg_tv status >/dev/null || undo "couldn't connect to $label; run beam setup again" ;;
     samsung) tool=samsungtv
         if ! BEAM_TV="$name" samsungtv status >/dev/null 2>&1 || [[ ! -s $BEAM_DIR/keys/$name.samsung-token ]]; then
           echo "accept the prompt on the TV to let this machine control it..." >&2
@@ -1420,13 +1453,13 @@ devmode() {
     while IFS= read -r name; do
       [[ -s $BEAM_DIR/keys/$name.lg-devmode-token ]] || continue
       any=1
-      BEAM_TV="$name" lgtv devmode "$@" || rc=1
+      BEAM_TV="$name" lg_tv devmode "$@" || rc=1
     done < <("${SETTINGS[@]}" tvs --json | jq -r '.[] | select(.kind == "lg") | .name')
-    ((any)) || BEAM_TV="$BEAM_TV" lgtv devmode "$@" || rc=1
+    ((any)) || BEAM_TV="$BEAM_TV" lg_tv devmode "$@" || rc=1
     return "$rc"
   fi
-  [[ $TV == lgtv ]] || die "devmode is for LG webOS TVs only"
-  lgtv devmode "$@"
+  [[ $TV == lg_tv ]] || die "devmode is for LG webOS TVs only"
+  lg_tv devmode "$@"
 }
 
 # Beam's own Sonos client (stdlib UPnP): sonos_cmd volume|relative_volume|mute|playback|status ...

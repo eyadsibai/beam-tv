@@ -780,7 +780,7 @@ class HandedBack(BeamTestCase):
     """What beam-core's samsung driver doesn't do (in_go false: devmode, youtube search --on-tv
     and beam pair <address>) it hands back to the bash beam: the same as without beam-core.
     beam tv <command> (but on and off) never reaches beam-core on a Samsung TV: the bash beam
-    keeps it (only an HDMI-CEC TV's goes to Go)."""
+    keeps it (only an LG or HDMI-CEC TV's goes to Go)."""
 
     hands_back = True
 
@@ -799,7 +799,7 @@ class HandedBack(BeamTestCase):
                 self.home.core_log.unlink(missing_ok=True)
                 go = self.beam(*args)
                 go_runs = self.home.samsungtv_runs()
-                self.assertEqual(harness.runs(self.home.core_log), [], "beam-core ran")
+                self.assertEqual(harness.asked(self.home.core_log), [], "beam-core ran")
                 self.sim.reset()
                 self.home.runs_log.unlink(missing_ok=True)
                 py = self.beam(*args, impl="python")
@@ -816,7 +816,7 @@ class HandedBack(BeamTestCase):
             with self.subTest(args=args):
                 self.home.core_log.unlink(missing_ok=True)
                 go = self.beam(*args)
-                self.assertTrue(harness.runs(self.home.core_log), "beam-core never ran")
+                self.assertTrue(harness.asked(self.home.core_log), "beam-core never ran")
                 py = self.beam(*args, impl="python")
                 self.assertEqual((go.returncode, go.stdout, go.stderr), (py.returncode, py.stdout, py.stderr))
                 self.assertNotEqual(go.returncode, 0)
