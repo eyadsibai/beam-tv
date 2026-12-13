@@ -2,7 +2,7 @@
 
 A release of beam-core is built with CGO_ENABLED=0, so on Linux Go itself knows /etc/hosts
 and DNS, no more; core/internal/shared/netdial asks getent for the rest. harness.core() and
-CI build it that way, and these tests check it was (GoOnly).
+CI build it that way, and test_local_name checks it was.
 
   a number    127.0.0.1 written 2130706433, which the C library reads as that address. It
               needs no mDNS, so it runs against the Python tools too, and everywhere
@@ -14,7 +14,6 @@ What a driver says and sends must be what it does with the address itself.
 import ipaddress
 import pathlib
 import shutil
-import subprocess
 import sys
 import unittest
 
@@ -78,6 +77,11 @@ def ran(p):
 class LG(Names, lg_harness.LGTestCase):
     """Its WebSocket, and (shot) a picture fetched from a link the TV sends."""
 
+    @classmethod
+    def setUpClass(cls):
+        samsung_harness.release_sim()   # off Linux it has 127.0.0.1's port 1900, which the LG one needs
+        super().setUpClass()
+
     def address(self):
         return self.sim.host
 
@@ -116,6 +120,11 @@ class Cast(Names, cast_harness.CastTestCase):
 class Sonos(Names, speaker_harness.SpeakerTestCase):
     needs = ("sonos",)
     line = "BEAM_SPEAKER_room=\"sonos {host}\"\n"
+
+    @classmethod
+    def setUpClass(cls):
+        samsung_harness.release_sim()   # off Linux it has 127.0.0.1's port 1900, which the LG one needs
+        super().setUpClass()
 
     def address(self):
         return speaker_harness.LOOPBACK
