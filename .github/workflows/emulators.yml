@@ -50,7 +50,7 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: ffmpeg (to make test videos, and for cast)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+        run: .github/apt-install.sh ffmpeg
 
       # gmrender-resurrect and its GStreamer from the flake's pinned nixpkgs
       - name: Start the TVs
@@ -86,14 +86,14 @@ jobs:
       - name: Load vivid (a virtual HDMI input and output, joined by a CEC bus)
         id: vivid
         run: |
-          sudo apt-get update -qq
+          .github/apt-install.sh   # only the lists
           # Skip only when the archive has no such package; any other install failure fails
           pkg="linux-modules-extra-$(uname -r)"
           if ! apt-cache show "$pkg" >/dev/null 2>&1; then
             echo "::notice::no $pkg in the archive; skipping the HDMI-CEC tests"
             exit 0
           fi
-          sudo apt-get install -y -qq "$pkg" v4l-utils
+          .github/apt-install.sh "$pkg" v4l-utils
           # one HDMI input (the TV's side) and one HDMI output (this computer's)
           sudo modprobe vivid n_devs=1 num_inputs=1 input_types=0x03 num_outputs=1 output_types=0x01
           sudo chmod a+rw /dev/cec*
