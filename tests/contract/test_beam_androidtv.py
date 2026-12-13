@@ -17,8 +17,9 @@ runs both ways:
 Some of what's pinned here is how androidtv behaves today rather than how it should; those
 tests say so, and so do the places the Go driver differs on purpose (Differences, and
 Leaks): what the TV reports as an error is never echoed, a link app couldn't open isn't
-quoted, a certificate without its key is "not paired yet", app --params is refused, and a
-different device at the TV's address is refused. Messages carrying a library's or the OS's
+quoted, a certificate without its key is "not paired yet", app --params is refused, a
+different device at the TV's address is refused, a TV paired by address gets its own MAC
+address, a connection lost partway is an error, and text: isn't a key. Messages carrying a library's or the OS's
 words (`(<why>)`) are pinned by their shape. Nothing here reaches past loopback.
 """
 import io
@@ -548,6 +549,33 @@ class Apps(AdbMixin, BeamTestCase):
 
 # ---------- links, YouTube and typing ----------
 
+class Unsupported(BeamTestCase):
+    """A TV whose remote service lacks a feature: androidtvremote2's fixed words, as before."""
+
+    STORAGE = (" Try clearing the storage of the Android TV Remote Service system app. On the Android TV device, go to "
+               "Settings > Apps > See all apps > Show system apps. Then, select Android TV Remote Service > Storage > "
+               "Clear data/storage.")
+    KEYS = "the TV reported an error: Device doesn't support sending keys." + STORAGE
+    LINKS = "the TV reported an error: Device doesn't support sending app links." + STORAGE
+
+    def test_no_keys(self):
+        self.sim.set(features=atv.FEATURES & ~0x2)
+        self.ok("key", "up", err=err(self.KEYS))
+        self.ok("vol", out=b"25\n", err=err(self.KEYS))
+        self.ok("on", out=b"on\n", err=err(self.KEYS))
+
+    def test_no_app_links(self):
+        self.sim.set(features=atv.FEATURES & ~0x200)
+        self.ok("key", "up", err=err(self.LINKS))
+        # a launch starts afresh: what the TV said before it isn't about it
+        self.ok("app", "netflix")
+        self.ok("youtube", "dQw4w9WgXcQ")
+
+    def test_neither(self):
+        self.sim.set(features=atv.FEATURES & ~0x202)
+        self.ok("status", out=STATUS, err=err(self.KEYS) + err(self.LINKS))
+
+
 class Links(BeamTestCase):
     def test_open(self):
         self.ok("open", TOKEN_LINK)
@@ -697,6 +725,11 @@ class Pairing(BeamTestCase):
         self.sim.set(drop_pairing=True)
         self.check_pair(self.beam(*self.ARGS), 1, b"",
                         err(f"can't reach an Android TV at {self.sim.host} (Connection has been lost). Is it on?"))
+
+    def test_the_tv_refuses_to_pair(self):
+        self.sim.set(refuse_pairing=400)
+        self.check_pair(self.beam(*self.ARGS), 1, b"",
+                        err(f"can't reach an Android TV at {self.sim.host} (Received status: 400). Is it on?"))
 
     def test_the_tv_refuses_the_secret(self):
         # Today: the same as a TV that closes it
@@ -1326,6 +1359,20 @@ class Leaks(AdbMixin, BeamTestCase):
         self.fails("app", TOKEN_LINK, err=err(f"the TV couldn't open {said}"))
         self.assertEqual(self.sim.state()["launches"], [TOKEN_LINK])
 
+    def test_a_refused_link_with_no_slashes(self):
+        # (a link all the same: a track, a torrent, a video id)
+        self.sim.set(refuse_link=1)
+        link = "spotify:track:s3cr3t"
+        self.fails("app", link, err=err(f"the TV couldn't open {'the link' if GO else link}; Android TV opens apps by "
+                                        "package through the Play Store, so it has to be there and know the app"))
+        self.assertEqual(self.sim.state()["launches"], [link])
+
+    def test_on_and_a_key_the_tv_refuses(self):
+        self.sim.set(power="standby", refuse_keys=True)
+        said = err("the TV reported an error (it refused remote_key_inject)") if GO else \
+            re.compile(rb"\Aandroidtv: the TV reported an error: Received an error from the device: .*remote_key_inject")
+        self.ok("on", out=b"on\n", err=said)
+
     def test_text_the_tv_refuses(self):
         self.sim.set(refuse_text=True)
         p = self.beam("type", "my secret words")
@@ -1358,11 +1405,94 @@ class Differences(BeamTestCase):
         self.home.tv(mac="02:00:00:00:00:99")
         if GO:
             self.fails("key", "up", err=err(f"a different device answers at {self.sim.host}; pair it again with: "
-                                            f"beam tv pair {self.sim.host}"))
+                                            "beam living pair"))
             self.assertEqual(self.sim.keys(), [])
         else:
             self.ok("key", "up")
             self.assertEqual(self.sim.keys(), ["DPAD_UP"])
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "two TVs need an address each")
+    def test_pairing_a_second_tv(self):
+        # beam pair <address> saves the MAC on that TV's line. androidtv saved it on the TV that
+        # was current before: the second TV's MAC on the first one's line
+        other_mac = "02:00:00:00:00:41"
+        other = atv.Sim("--api-port", "6466", "--pair-port", "6467", "--mac", other_mac)
+        self.addCleanup(other.stop)
+        self.addCleanup(repair, self)
+        p = self.pair_with_code(self.home, "pair", other.host, sim=other)
+        self.assertEqual((p.returncode, p.stderr), (0, b""))
+        first, second = self.home.line(), f"androidtv {other.host}"
+        if GO:
+            second += f" mac={other_mac}"
+        else:
+            first = self.home.line(mac=other_mac)
+        s = {k: v.strip("'\"") for k, _, v in (x.partition("=") for x in self.home.config.read_text().splitlines())}
+        self.assertEqual(s, {"BEAM_TV": "androidtv", "BEAM_TV_living": first, "BEAM_TV_androidtv": second})
+        for name, sim in (("living", self.sim), ("androidtv", other)):
+            self.ok(name, "key", "up")
+            self.assertEqual(sim.keys(), ["DPAD_UP"])
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "two TVs need an address each")
+    def test_a_mac_saved_on_the_wrong_tv(self):
+        # What androidtv left (above), and no other TV to be refused for: the command Go's
+        # refusal gives puts it right, whichever TV is current, and both work
+        other = atv.Sim("--api-port", "6466", "--pair-port", "6467", "--mac", "02:00:00:00:00:41")
+        self.addCleanup(other.stop)
+        self.addCleanup(repair, self)
+        p = self.pair_with_code(self.home, "pair", other.host, sim=other, impl="python")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn(self.home.line(mac="02:00:00:00:00:41"), self.home.config.read_text())
+        fix = ["living", "pair"]
+        if GO:
+            p = self.beam("living", "key", "up")
+            self.assertEqual((p.returncode, self.sim.keys()), (1, []))
+            said = p.stderr.decode().strip()
+            self.assertTrue(said.startswith(f"androidtv: a different device answers at {self.sim.host}; "), said)
+            fix = said.rpartition("pair it again with: beam ")[2].split()
+        p = self.pair_with_code(self.home, *fix)
+        self.assertEqual((p.returncode, p.stderr), (0, b""))
+        self.assertIn(self.home.line(), self.home.config.read_text())
+        for name, sim in (("living", self.sim), ("androidtv", other)):
+            self.ok(name, "key", "up")
+            self.assertEqual(sim.keys(), ["DPAD_UP"])
+
+    def test_the_command_to_pair_again_with_androidtv_host(self):
+        # ANDROIDTV_HOST at the TV set up: the command given works with it still set
+        self.home.tv(mac="02:00:00:00:00:99")
+        self.addCleanup(repair, self)
+        env = {"ANDROIDTV_HOST": self.sim.host}
+        if GO:
+            self.fails("key", "up", env=env, err=err(f"a different device answers at {self.sim.host}; pair it again "
+                                                     "with: beam living pair"))
+        p = self.pair_with_code(self.home, "living", "pair", env=env)
+        self.assertEqual((p.returncode, p.stderr), (0, b""))
+        self.assertIn(self.home.line(), self.home.config.read_text())
+        self.ok("key", "up", env=env)
+
+    def test_the_connection_lost_partway(self):
+        # Go says so, exit 1; androidtv went on as if the keys had gone, exit 0
+        for args in (("vol", "90"), ("key", *["up"] * 30)):
+            with self.subTest(args=args[:2]):
+                self.sim.reset()
+                p = self.home.popen(*args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                wait_for(lambda: len(self.sim.keys()) > 3, 30, "a few keys")
+                self.sim.set(forget_client=True)
+                _, errs = p.communicate(timeout=60)
+                repair(self)
+                if GO:
+                    self.assertEqual((p.returncode, errs), (1, err("the connection to the TV closed")))
+                else:
+                    self.assertEqual((p.returncode, errs), (0, b""))
+
+    def test_a_key_that_is_text(self):
+        # androidtvremote2 types what follows text:, in capitals (beam type is for that). Go refuses it,
+        # without repeating the text
+        if GO:
+            self.fails("key", "text:my secret", err=err("unknown key 'text:...'"))
+            self.assertEqual(self.sim.state()["edits"], [])
+        else:
+            self.ok("key", "text:my secret")
+            self.assertEqual([e["text"] for e in self.sim.state()["edits"]], ["MY SECRET"])
 
     def test_no_mac_saved_isnt_a_different_device(self):
         # The check can only refuse: with no MAC saved (or none in the certificate), it lets be
@@ -1450,12 +1580,14 @@ class Log(BeamTestCase):
             self.assertEqual(self.home.androidtv_runs(), [], "ran the Python androidtv")
         self.sim.set(refuse_link=1)
         stderr += self.beam("open", TOKEN_LINK, env=debug).stderr
+        stderr += self.beam("app", "spotify:track:s3cr3t-t0ken", env=debug).stderr if GO else b""
+        stderr += self.beam("key", "text:my secret words", env=debug).stderr
         self.sim.set(forget_client=True)
         stderr += self.beam("key", "up", env=debug).stderr
         text = (self.home.state / "beam.log").read_text()
         self.assertIn("androidtv", text)   # it did log
         pems = "".join((self.home.keys_dir / f"androidtv-{f}.pem").read_text() for f in ("cert", "key"))
-        secrets = [codes[0], MAC, MAC.replace(":", ""), video, "example.com", "s3cr3t-t0ken", "PRIVATE KEY",
+        secrets = [codes[0], MAC, MAC.replace(":", ""), video, "example.com", "s3cr3t-t0ken", "my secret", "PRIVATE KEY",
                    *(line for line in pems.splitlines() if not line.startswith("-----"))]
         for secret in secrets:
             self.assertNotIn(secret, text)

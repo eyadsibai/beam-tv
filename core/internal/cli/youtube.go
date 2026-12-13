@@ -29,6 +29,9 @@ func (c *command) youtube(ctx context.Context, args []string) int {
 	if !ok {
 		return c.cantDo("play a YouTube video")
 	}
+	if w, ok := c.drv.(device.Prompter); ok {
+		w.PromptTo(c.stderr)
+	}
 	if err := p.PlayYouTube(ctx, link, func(msg string) { fmt.Fprintln(c.stdout, msg) }); err != nil {
 		return c.say(err)
 	}

@@ -173,3 +173,34 @@ func TestAndroidTVOpsInGo(t *testing.T) {
 		t.Error("beam tv <command> on an Android TV is the bash beam's")
 	}
 }
+
+// promptTV is a driver that says something of its own on what PromptTo gave it.
+type promptTV struct {
+	atvDriver
+	to *io.Writer
+}
+
+func (d promptTV) PromptTo(w io.Writer) { *d.to = w }
+func (d promptTV) Wake(context.Context) (string, error) {
+	io.WriteString(*d.to, "said\n")
+	return "on", nil
+}
+func (d promptTV) PlayYouTube(context.Context, string, func(string)) error {
+	io.WriteString(*d.to, "said\n")
+	return nil
+}
+
+// on and youtube, which a driver does with no session of beam's, say what the TV reports too.
+func TestOnAndYoutubeSayWhatTheTVReports(t *testing.T) {
+	for name, run := range map[string]func(*command) int{
+		"on":      func(c *command) int { return c.on(context.Background()) },
+		"youtube": func(c *command) int { return c.youtube(context.Background(), []string{"dQw4w9WgXcQ"}) },
+	} {
+		var to io.Writer = io.Discard
+		c, _, errOut := androidtvOn(atvDriver{})
+		c.drv = promptTV{to: &to}
+		if code := run(c); code != 0 || errOut.String() != "said\n" {
+			t.Errorf("%s: exit %d, %q", name, code, errOut.String())
+		}
+	}
+}

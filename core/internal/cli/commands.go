@@ -177,6 +177,9 @@ func (c *command) on(ctx context.Context) int {
 	if !ok {
 		return c.declined()
 	}
+	if p, ok := c.drv.(device.Prompter); ok {
+		p.PromptTo(c.stderr)
+	}
 	msg, err := w.Wake(ctx)
 	if err != nil {
 		return c.say(err)

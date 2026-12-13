@@ -70,6 +70,7 @@ ADB_COMMANDS = {"status", "app"}
 # The bash beam's own command words: a first word that isn't one may name a TV
 BEAM_WORDS = GO_COMMANDS | {"tv", "pipe", "remote", "close", "notify", "type", "gridtype", "shot", "peek", "apps",
                             "cast", "screen"}
+FEATURES = 0x1 | 0x2 | 0x4 | 0x20 | 0x40 | 0x200   # ping, key, IME, power, volume, app links
 MAC = "02:00:00:00:00:40"             # the simulator's (atvremote.DefaultMAC)
 NAME = "BRAVIA 4K VH2"                # the name in its certificate
 VENDOR, MODEL = "Sony", "BRAVIA 4K VH2"
@@ -207,7 +208,8 @@ class Sim:
         """A TV as just turned on, showing its launcher, all going well; pairings are kept."""
         self.set(clear=True, power="on", volume=25, max=100, muted=False, app=LAUNCHER, vendor=VENDOR, model=MODEL,
                  ime_field=False, refuse_link=0, refuse_gap=0, refuse_text=False, refuse_keys=False, silent=[],
-                 close_pairing=False, drop_pairing=False, reject_secret=False, ping_every=0)
+                 close_pairing=False, drop_pairing=False, refuse_pairing=0, reject_secret=False, ping_every=0,
+                 features=FEATURES)
 
     def stop(self):
         if self.proc.poll() is None:
