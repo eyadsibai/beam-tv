@@ -256,12 +256,19 @@ core_for_tv() {
   if ! core_tv_api "${1:-}"; then CORE_WHY="no beam-core is known to have a $1 TV's commands"; return 1; fi
   core_for "$TV_API" "an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands"
 }
+cast_can() { # <command>: dies when the current TV is a Cast device and can't do it, in beam-core's words
+  [[ ${BEAM_TV_KIND:-} != chromecast || ${1:-} == @(host|status|on|vol|volume|mute|unmute|play|pause|stop|youtube|cast) ]] ||
+    die "$BEAM_TV is a Google Cast device (kind chromecast): beam cast, vol, mute, and beam tv play, pause, stop, youtube work; '${1:-}' doesn't"
+}
 core_for_speaker() { core_for 5 "a speaker's commands"; }
 # core_tv <command>: beam tv <command> on the LG, Samsung, Android, Google Cast or HDMI-CEC TV this
 # script has worked out (BEAM_TV, of the kind BEAM_TV_KIND), in beam-core: the TV's half of what this
 # script does itself
 core_tv() {
-  core_for_tv "${BEAM_TV_KIND:-}" || die "$CORE_WHY"
+  if ! core_for_tv "${BEAM_TV_KIND:-}"; then
+    cast_can "${1:-}"   # no beam-core would help with the rest
+    die "$CORE_WHY"
+  fi
   BEAM_SCRIPT="$SELF" "$CORE" tv "$@"
 }
 # core_adapters [--json]: beam adapters, which is beam-core's alone, with no TV set up too
@@ -1463,6 +1470,7 @@ scene_line_can_run() {
     "apps "*) [[ " $* " == *" --all "* ]] || return 0 ;;
     "youtube search") [[ " $* " == *" --on-tv "* ]] || return 0 ;;
     "youtube ") [[ ! -f $SCENES/youtube ]] || return 0 ;;   # a scene of that name
+    "devmode renew") [[ -n $want_tv$tv$speaker ]] || kind=lg ;;   # every LG TV's, whatever the default one is
     "status "*|"on "*|"off "*|"tv "*|"pipe "*|"remote "*|"app "*|"close "*|"input "*|"key "*|"notify "*|"open "*|\
     "type "*|"gridtype "*|"shot "*|"peek "*|"play "*|"pause "*|"stop "*|"ff "*|"rew "*|"pair "*|"youtube "*|\
     "devmode "*|"wait-tv "*) ;;

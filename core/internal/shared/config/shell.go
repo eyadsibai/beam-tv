@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -24,7 +25,7 @@ import (
 // A settings file that only a shell reads (plain.go) is read by bash, as the bash beam does:
 // the learned file, then the config, with set -a and set -euo pipefail. Reading it runs what's
 // in it, so a change to one runs it at most twice more than no change would: as it is, and
-// with the change made.
+// with the change made. Taking out a learned setting runs it twice more again (usedUnseen).
 
 // reading is what bash has after it ran the settings: each variable's value.
 type reading map[string]string
@@ -338,6 +339,58 @@ func (f *changed) compare(tmp string, at int, lines []line) error {
 	}
 	return nil
 }
+
+// usedUnseen is an Unsafe when a setting goes from the learned file and a config that only a
+// shell reads needs it without spelling it ("${!NAME}"; usedBelow finds those that do): bash
+// reads the config as it will be, over the learned file as it was and as it will be, at temps.
+func (c *change) usedUnseen(todo []*changed, temps []string) error {
+	at := slices.IndexFunc(todo, func(f *changed) bool { return f.path == resolve(LearnedFile()) })
+	if at < 0 || !slices.Contains(slices.Collect(maps.Values(todo[at].want)), nil) {
+		return nil
+	}
+	conf, err := c.file(ConfigFile())
+	if err != nil || conf.plain() {
+		return err
+	}
+	learned, path := todo[at], conf.path
+	if i := slices.Index(todo, conf); i >= 0 {
+		path = temps[i]
+	}
+	ctx, stop, caught := untilSignal()
+	defer stop()
+	env := startEnv
+	if env == nil {
+		env = os.Environ()
+	}
+	was := asIs.was
+	if path != conf.path || !conf.readAsItIs() {
+		if was, _, err = runSettings(ctx, []string{learned.path, path}, nil, env, nil, io.Discard, io.Discard); err != nil {
+			return cmp.Or(caught(true), error(Unsafe{Path: conf.path, Why: "bash can't read it as it is"}))
+		}
+	}
+	now, line, err := runSettings(ctx, []string{temps[at], path}, nil, env, nil, io.Discard, io.Discard)
+	if err := caught(err != nil); err != nil {
+		return err
+	}
+	if err != nil {
+		if line > 0 && line <= len(conf.lines) && conf.lines[line-1].was >= 0 {
+			return conf.unsafeAt(conf.lines[line-1].was, "would stop bash after the change", "")
+		}
+		return Unsafe{Path: conf.path, Why: "bash would stop at it after the change"}
+	}
+	for _, names := range []reading{was, now} {
+		for k := range names {
+			_, asked := learned.want[k]
+			if v, ok := now[k]; !asked && settingNames.MatchString(k) && (v != was[k] || ok != has(was, k)) &&
+				!(has(learned.want, "BEAM_TV") && followsTV(conf.lines, k)) {
+				return Unsafe{conf.path, "its " + k + " depends on what would go; edit it there", k}
+			}
+		}
+	}
+	return nil
+}
+
+func has[V any](m map[string]V, k string) bool { _, ok := m[k]; return ok }
 
 // sameSetting says whether two values of a setting say the same: a TV's whatever the order of
 // its fields, or how often one is there.

@@ -622,7 +622,7 @@ class DoctorTests(unittest.TestCase):
         for speaker in ('BEAM_SONOS_arc=192.0.2.11\n', 'BEAM_SPEAKER_den="heos 192.0.2.11"\n',
                         'BEAM_SPEAKER_study="musiccast 192.0.2.11"\n'):   # a speaker needs it, whatever the TV
             with self.subTest(speaker=speaker):
-                self.write('BEAM_TV_tv="samsung 192.0.2.10"\n' + speaker)
+                self.write('BEAM_TV_tv="dlna 192.0.2.10"\n' + speaker)
                 c = self.checks()[("tools", "beam-core")]
                 self.assertEqual(c["status"], doctor.FAIL)
                 self.assertIn("a speaker's commands", c["detail"])
