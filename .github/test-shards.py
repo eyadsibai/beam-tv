@@ -33,7 +33,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Seconds per module, by suite, a line each and sorted by name: branches that add or remove
 # test modules then rarely conflict here. Linux's are main run 49053882370's (test_beam_discover, _logs and _settings: run
-# 49110723421's, with the tests added since)
+# 49110723421's, with the tests added since; _scenes, _setup and _status: on a developer's computer)
 UNIT_LINUX = {
     "contract.test_beam_androidtv": 269,
     "contract.test_beam_cec": 96,
@@ -46,9 +46,15 @@ UNIT_LINUX = {
     "contract.test_beam_lg_youtube": 83,
     "contract.test_beam_library": 42,
     "contract.test_beam_logs": 3,
+    "contract.test_beam_scenes": 18,
     "contract.test_beam_settings": 19,
+    "contract.test_beam_setup": 170,
     "contract.test_beam_speakers": 93,
+    "contract.test_beam_status": 25,
     "contract.test_cast_pipe": 100,
+    "contract.test_cast_search": 24,
+    "contract.test_caster": 260,
+    "contract.test_caster_media": 190,
     "contract.test_config": 12,
     "contract.test_dlna": 43,
     "contract.test_lg": 108,
@@ -71,20 +77,22 @@ UNIT_LINUX = {
     "test_no_discovery": 6,
     "test_screensetup": 12,
     "test_sleep": 18,
-    "test_sonos": 9,
-    "test_speaker": 40,
+    "test_speaker": 5,
     "test_stdin": 21,
     "test_tv_emulator": 7,
     "test_web": 8,
 }
 # macOS's are medians of the runs 49118506740, 49118571661, 49119684366 and 49122516858
-# (test_cast_pipe against beam-core: 49119684366 only, the one that ran it)
+# (test_cast_pipe against beam-core: 49119684366 only, the one that ran it). test_caster and
+# test_caster_media are estimates, from Linux's: no macOS run has finished with them yet
 UNIT_MACOS = {
     "contract.test_beam_library": 60,
     "contract.test_beam_logs": 8,
     "contract.test_beam_samsung": 3,
     "contract.test_beam_settings": 42,
     "contract.test_beam_speakers": 73,
+    "contract.test_caster": 300,
+    "contract.test_caster_media": 230,
     "contract.test_config": 28,
     "contract.test_dlna": 189,
     "contract.test_lg_screen": 18,
@@ -108,8 +116,7 @@ UNIT_MACOS = {
     "test_roku_sim": 3,
     "test_screensetup": 12,
     "test_sleep": 28,
-    "test_sonos": 9,
-    "test_speaker": 41,
+    "test_speaker": 7,
     "test_stdin": 23,
     "test_web": 44,
 }
@@ -123,8 +130,10 @@ CONTRACT_GO_MACOS = {
     "test_beam_lg_screen": 37,
     "test_beam_lg_youtube": 128,
     "test_beam_library": 10,
+    "test_beam_logs": 10,
     "test_beam_samsung": 244,
-    "test_beam_settings": 4,
+    "test_beam_settings": 30,
+    "test_beam_settings_go": 40,
     "test_beam_speakers": 43,
     "test_cast_pipe": 80,
     "test_dlna": 35,

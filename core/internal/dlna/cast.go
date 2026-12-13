@@ -321,7 +321,10 @@ func cast(ctx context.Context, host, path, subs string, port int) error {
 	}
 	// The bar widget stops a cast with SIGTERM; both it and Ctrl-C stop the TV.
 	sigs := make(chan os.Signal, 2)
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+	signal.Notify(sigs, syscall.SIGTERM)
+	if !signal.Ignored(syscall.SIGINT) { // one a script runs in the background ignores it
+		signal.Notify(sigs, syscall.SIGINT)
+	}
 	setupDone := make(chan struct{})
 	late := make(chan os.Signal, 1) // a signal this goroutine took after setup was done
 	handedOff := make(chan struct{})

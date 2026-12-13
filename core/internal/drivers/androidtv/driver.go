@@ -4,11 +4,9 @@
 // with one client certificate (keys/androidtv-cert.pem and androidtv-key.pem) that every
 // paired TV knows, the same files the Python tool kept.
 //
-// This is #100's part 3: the remote's own commands (status, on, off, the volume, keys,
-// inputs, apps by name, package or link, links, YouTube, the media keys and pairing).
-// What needs network debugging (adb) is still the Python tool's: with adb set up, status
-// and app go back to the bash beam (Partial), and type, the pipe, the terminal remote,
-// shot, peek, close and apps --all aren't routed here yet.
+// What the remote protocol hasn't got (screenshots, the installed apps, what plays, seeking,
+// closing an app) goes over network debugging, with the adb program (adb.go), when it's set
+// up for the TV: adb=1 on its line. Those commands never open the remote connection.
 //
 // Until every driver is in Go, it says what androidtv said, byte for byte (cli's voice
 // table holds the "androidtv: " prefix and its usage lines); tests/contract/
@@ -71,6 +69,7 @@ type Driver struct {
 	host   string            // its address as set up
 	fields map[string]string // its line's k=v fields
 	stderr io.Writer         // where what the TV reported goes (Prompter); nil: nowhere
+	dbg    *adbTV            // the TV over adb, once it has answered (adbDevice)
 }
 
 // New is the driver for an Android TV as set up.
@@ -130,24 +129,6 @@ func (d *Driver) ports(h string) (api, pair int, err error) {
 		*p.to = n
 	}
 	return api, pair, nil
-}
-
-// adb says whether network debugging is set up for the TV this command is about: adb=1
-// (or any value but 0, no, false or off) on the line of the TV set up, which ANDROIDTV_HOST
-// doesn't point away from.
-func (d *Driver) adb() bool {
-	v := py.Lower(py.Strip(d.fields["adb"]))
-	if v == "" || v == "0" || v == "no" || v == "false" || v == "off" {
-		return false
-	}
-	return !d.elsewhere()
-}
-
-// LeavesToBash: with network debugging set up, status (which adds what plays) and app
-// (which falls back to adb, and finds any installed app) are still the Python tool's,
-// until #100's part 4.
-func (d *Driver) LeavesToBash(cmd string) bool {
-	return d.adb() && (cmd == "status" || cmd == "app")
 }
 
 // The client's identity: one for every Android TV.
@@ -304,7 +285,7 @@ func (d *Driver) remember(h string) {
 	if override() != "" {
 		return
 	}
-	if err := config.SaveTVConf("androidtv", h, ""); err != nil {
+	if err := config.SaveTVConf("androidtv", h, ""); err != nil && !beamlog.NotSaved("androidtv", err) {
 		beamlog.LogSafe("beam-core", "DEBUG", "androidtv: couldn't save the TV's address", osText(err))
 	}
 }
@@ -321,6 +302,8 @@ func osText(err error) string {
 // events is what the TV reported on a connection that the command hasn't dealt with.
 type events struct {
 	mu      sync.Mutex
-	refused int      // links it said it couldn't open
-	errs    []string // its other errors, as they're said after "the TV reported an error"
+	refused int                  // links it said it couldn't open
+	errs    []string             // its other errors, as they're said after "the TV reported an error"
+	live    bool                 // the pipe: each is said as it comes, not at the end of a long session
+	on      func(remotev2.Event) // the pipe: told of the power and the app as they change
 }

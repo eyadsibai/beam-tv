@@ -7,17 +7,9 @@
 
 _beam_config() { print -r -- ${XDG_CONFIG_HOME:-$HOME/.config}/beam/config }
 
-# Beam's own settings tool, next to the beam on PATH, with the Python beam uses. It reads
-# the config and what the tools learned, the way beam does: _beam_settings tvs, ...
-_beam_settings() {
-  local b=${commands[beam]:A} py
-  [[ -f $b ]] || return 1
-  py=$(sed -n 's/^PYTHON=\${BEAM_PYTHON:-\([^}]*\)}.*/\1/p' $b 2>/dev/null)
-  ${BEAM_PYTHON:-${py:-python3}} -B ${b:h}/../share/beam/tvcommon.py "$@" 2>/dev/null
-}
-
-_beam_tvs() { _beam_settings tvs | awk '{ sub(/^\*/, ""); print $1 }' }
-_beam_speakers() { _beam_settings speakers | awk '{ print $1 }' }
+# The TVs and the speakers set up, as beam lists them, from the settings' text: a Tab never runs the config
+_beam_tvs() { command beam --complete tvs 2>/dev/null </dev/null | awk '{ sub(/^\*/, ""); print $1 }' }
+_beam_speakers() { command beam --complete speakers 2>/dev/null </dev/null | awk '{ print $1 }' }
 # The Jellyfin and Plex libraries set up (BEAM_LIBRARY_<name> lines)
 _beam_libraries() {
   local f
@@ -27,11 +19,11 @@ _beam_libraries() {
 }
 
 # The command for the TV `beam tv` talks to (by name, prefix or kind; or the current one),
-# given the -t and -s values: lgtv, samsungtv or cectv (an LG, Samsung or HDMI-CEC TV: beam tv),
+# given the -t value: lgtv, samsungtv or cectv (an LG, Samsung or HDMI-CEC TV: beam tv),
 # androidtv, or beam_dlna / beam_chromecast for a TV set up for casting only
 _beam_tv_tool() {
-  local kind=${${(M)${(f)"$(_beam_settings env --tv "$1" --sonos "$2")"}:#BEAM_TV_KIND=*}#BEAM_TV_KIND=}
-  case ${kind//\'/} in
+  local kind=$(command beam ${1:+-t} ${1:+"$1"} --complete tvs 2>/dev/null </dev/null | awk '$1 == "*" { print $3; exit }')   # the one marked
+  case $kind in
     lg|'') print lgtv ;;
     samsung) print samsungtv ;;
     androidtv) print androidtv ;;
@@ -198,13 +190,13 @@ _beam_main() {
     'youtube:play a YouTube video, or search YouTube (--on-tv: on the TV)')
 
   # beam [-t|--tv TV] [-s|--speaker|--sonos SPEAKER] <command> ...; the last -t counts, as in beam
-  local i=2 tv= sonos=
+  local i=2 tv=
   while (( i < CURRENT )); do
     case $words[i] in
       -t|--tv) tv=$words[i+1]; (( i += 2 )) ;;
       --tv=*) tv=${words[i]#*=}; (( i++ )) ;;
-      -s|--speaker|--sonos) sonos=$words[i+1]; (( i += 2 )) ;;
-      --speaker=*|--sonos=*) sonos=${words[i]#*=}; (( i++ )) ;;
+      -s|--speaker|--sonos) (( i += 2 )) ;;
+      --speaker=*|--sonos=*) (( i++ )) ;;
       -*) (( i++ )) ;;
       *) break ;;
     esac
@@ -250,7 +242,7 @@ _beam_main() {
     devmode) (( n == 1 )) && compadd renew status fetch set gui ;;
     shot) (( n == 1 )) && { compadd -- -; _files; } ;;
     app|close|input|key|notify|open|type|gridtype) # as beam tv <command>
-      local tool=$(_beam_tv_tool "$tv" "$sonos")
+      local tool=$(_beam_tv_tool "$tv")
       [[ -n $tool ]] || return
       words=($tool ${words[i,-1]})
       (( CURRENT -= i - 2 ))
@@ -310,7 +302,7 @@ _beam_main() {
       fi ;;
     screen|tv)
       local tool=tv-screen
-      [[ $sub == tv ]] && tool=$(_beam_tv_tool "$tv" "$sonos")
+      [[ $sub == tv ]] && tool=$(_beam_tv_tool "$tv")
       [[ -n $tool ]] || return
       if [[ $sub == tv && $tool != beam_(dlna|chromecast) && $words[i+1] == off ]]; then  # the sleep timer
         if (( n == 2 )); then

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -25,19 +24,16 @@ func (b *beam) adapters(ctx context.Context, args []string) int {
 	}
 	drv, err := device.Open(device.Config{Kind: "cec"})
 	if err == nil {
-		var stop func()
-		var caught func() int
-		ctx, stop, caught = b.untilStopped(ctx)
-		defer stop()
-		err = drv.(device.ToolCommander).ToolCommand(ctx, "find", args, b.stdout)
-		if sig := caught(); sig != 0 {
-			return 128 + sig
+		code := b.stoppably(ctx, func(ctx context.Context) int {
+			err = drv.(device.ToolCommander).ToolCommand(ctx, "find", args, b.stdout)
+			return 0
+		})
+		if code != 0 { // by a signal
+			return code
 		}
 	}
 	if err != nil {
-		if !errors.Is(err, context.Canceled) {
-			fmt.Fprintf(b.stderr, "beam: %v\n", err)
-		}
+		fmt.Fprintf(b.stderr, "beam: %v\n", err)
 		return 1
 	}
 	return 0

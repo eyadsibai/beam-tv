@@ -45,6 +45,8 @@ type State struct {
 	Features int
 	// The text field's counters, which text sent to it must carry.
 	ImeCounter, FieldCounter int32
+	// FieldSeen is whether the TV has told of a text field: text only reaches one it has.
+	FieldSeen bool
 }
 
 // EventKind says what an Event is.
@@ -187,6 +189,7 @@ func (r *Remote) State() State {
 		v := *st.Volume
 		st.Volume = &v
 	}
+	st.FieldSeen = r.hasFld
 	return st
 }
 

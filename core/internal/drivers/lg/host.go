@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
@@ -113,7 +114,7 @@ func remember(host string) {
 	if override() != "" {
 		return
 	}
-	if err := config.SaveTVConf("lg", host, macOf(host)); err != nil {
+	if err := config.SaveTVConf("lg", host, macOf(host)); err != nil && !beamlog.NotSaved("lg", err) {
 		debug(fmt.Sprintf("couldn't save the TV's address: %v", err))
 	}
 }
