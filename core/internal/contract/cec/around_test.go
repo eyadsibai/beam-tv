@@ -15,10 +15,9 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
-// With a speaker linked to the TV, the pipe (the bar's volume keys go to the speaker) stays
-// with the bash beam, as for every kind; so do status and the remote. beam tv <command> is
-// the TV's own, in Go whatever speaker is linked; beam vol and mute are the speaker's, in Go,
-// as keys are.
+// With a speaker linked to the TV, beam status has its line too, and beam vol and mute are the
+// speaker's; the pipe, the keys and beam tv vol and mute are the TV's own all the same. The
+// bash beam has beam-core do the TV's half (beam-core tv).
 
 // linked is a home whose TV is linked to a speaker nobody answers at.
 func linked(t *testing.T) *home {
@@ -27,17 +26,14 @@ func linked(t *testing.T) *home {
 	return h
 }
 
-// wantHalf checks what beam-core was run with: in Go the Go beam, which did beam tv <command>
-// and handed the rest back; then, of what the bash beam did, the TV's half.
+// wantHalf checks what beam-core was run with: the Go beam, which did it all, or the bash
+// beam's TV's half.
 func (h *home) wantHalf(args []string, half string) {
 	h.t.Helper()
-	switch {
-	case !contract.InGo():
-		h.wantCoreRuns("tv " + half)
-	case args[0] == "tv":
+	if contract.InGo() {
 		h.wantCoreRuns("beam " + name(args))
-	default:
-		h.wantCoreRuns("beam "+name(args), "tv "+half)
+	} else {
+		h.wantCoreRuns("tv " + half)
 	}
 }
 
@@ -53,7 +49,7 @@ func TestSpeakerLinked_ThePipe(t *testing.T) {
 	}
 }
 
-func TestSpeakerLinked_TheSpeakersSideStaysInBash(t *testing.T) {
+func TestSpeakerLinked_StatusAndTheTVsVolume(t *testing.T) {
 	t.Parallel()
 	// beam status asks both; beam tv vol and mute are the TV's own
 	for _, c := range []struct {
@@ -77,11 +73,7 @@ func TestSpeakerLinked_TheSpeakersSideStaysInBash(t *testing.T) {
 func TestSpeakerLinked_Keys(t *testing.T) {
 	h := linked(t)
 	h.Beam("key", "up").Want(0, "", "")
-	if contract.InGo() {
-		h.wantCoreRuns("beam key up")
-	} else {
-		h.wantCoreRuns("tv key up")
-	}
+	h.wantHalf([]string{"key", "up"}, "key up")
 	h.wantSent(keyed("01")...)
 }
 
