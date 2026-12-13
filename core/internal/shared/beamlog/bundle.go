@@ -82,15 +82,52 @@ func (a *aliases) sub(kind string) func(string) string {
 	}
 }
 
-// ipv6 is the stand-in for an IPv6 address, and what isn't one as it was: an address has
-// "::", a hex letter or 4+ groups.
+// ipv6 is the stand-in for an IPv6 address, "" for what isn't one: an address has "::", a hex letter or 4+ groups.
 func (a *aliases) ipv6(s string) string {
 	groups, _, _ := strings.Cut(s, "%")
 	if clockRe.MatchString(s) || !hexCharRe.MatchString(s) ||
 		!strings.Contains(s, "::") && !strings.ContainsAny(groups, "abcdefABCDEF") && strings.Count(s, ":") < 3 {
-		return s
+		return ""
 	}
 	return a.sub("ipv6-")(s)
+}
+
+// standIn is how a line has a stand-in while the rest of it is gone over: a mark no name or
+// address has in it, and which of the line's stand-ins it is. So a TV called tv1 isn't taken
+// for what another became (tvcommon's bundle had two TVs as one then).
+var standIn = regexp.MustCompile(string(standInMark) + `[\x{F0000}-\x{FFFFD}]`)
+
+var markRe = regexp.MustCompile(string(standInMark))
+
+const standInMark, firstStandIn = '\uE000', 0xF0000
+
+// replaced is a line in which what's been replaced is left alone by what comes after.
+type replaced struct {
+	line string
+	by   []string
+}
+
+func (r *replaced) mark(as string) string {
+	if len(r.by) > 0xFFFD {
+		return as
+	}
+	r.by = append(r.by, as)
+	return string([]rune{standInMark, rune(firstStandIn + len(r.by) - 1)})
+}
+
+// whole replaces each match of re (made by between) with what as gives for it, or leaves
+// it, for "".
+func (r *replaced) whole(re *regexp.Regexp, as func(string) string) {
+	r.line = replaceWhole(re, r.line, func(s string) string {
+		if to := as(s); to != "" {
+			return r.mark(to)
+		}
+		return s
+	})
+}
+
+func (r *replaced) String() string {
+	return standIn.ReplaceAllStringFunc(r.line, func(s string) string { return r.by[[]rune(s)[1]-firstStandIn] })
 }
 
 // bareHost is a configured address without its port: "receiver:8080" is "receiver".
@@ -196,18 +233,20 @@ func BundleLines(text string, keepIPs bool) []string {
 		if home != "" {
 			line = strings.ReplaceAll(line, home, "~")
 		}
+		r := &replaced{}
+		r.line = markRe.ReplaceAllStringFunc(line, r.mark) // the mark itself, if a line has it
 		if me != nil {
-			line = replaceWhole(me, line, func(string) string { return "user" })
+			r.whole(me, func(string) string { return "user" })
 		}
-		line = replaceWhole(bundleIPv6, line, known.ipv6)
+		r.whole(bundleIPv6, known.ipv6)
 		if !keepIPs {
-			line = replaceWhole(bundleIPv4, line, known.sub("ip"))
+			r.whole(bundleIPv4, known.sub("ip"))
 		}
-		line = replaceWhole(bundleHost, line, known.sub("host"))
+		r.whole(bundleHost, known.sub("host"))
 		for _, s := range swaps {
-			line = replaceWhole(s.re, line, func(string) string { return s.as })
+			r.whole(s.re, func(string) string { return s.as })
 		}
-		out = append(out, line)
+		out = append(out, r.String())
 	}
 	return out
 }

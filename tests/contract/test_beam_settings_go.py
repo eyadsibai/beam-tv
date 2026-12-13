@@ -247,6 +247,26 @@ class OnPurpose(GoTestCase):
                 self.ok("speakers", out="  sonos          sonos      192.0.2.40\n", err=re.compile(r"^beam: settings are now in "))
 
 
+class OneLongLine(GoTestCase):
+    """beam log ... --stdin keeps a line's first 4096 characters and waits for no more."""
+
+    def test_input_that_never_ends(self):
+        for text in (b"word ", b"0", b"a/"):   # the bash beam took 25 s and more to redact the last two
+            with self.subTest(text=text):
+                self.home.log.unlink(missing_ok=True)
+                p = subprocess.Popen(self.home.argv("log", "plugin", "WARN", "--stdin"), env=self.home.environ(impl="go"),
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                try:
+                    p.stdin.write((text * 4096)[:4096])
+                    p.stdin.flush()   # and it stays open: neither its end nor a newline comes
+                    self.assertEqual(p.wait(timeout=10), 0)
+                finally:
+                    p.kill()
+                    p.stdin.close()
+                    p.communicate()
+                self.assertEqual(len(self.home.log.read_text().splitlines()), 1)
+
+
 GO_READS, BASH_READS = False, True
 TV = 'BEAM_TV_a="lg 192.0.2.20"\n'
 # A config, and whether it needs a shell. Anything beam-core can't read exactly as bash does goes

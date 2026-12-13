@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestBundleLines(t *testing.T) {
@@ -67,6 +68,50 @@ func TestBundleNamesInsideOthers(t *testing.T) {
 	const head = "2026-12-11T10:00:00.000+0000 cast INFO [7] "
 	if got := BundleLines(head+"den den.a1 p", false)[0]; got != head+"tvhost1 tvhost2 p" {
 		t.Errorf("%q", got)
+	}
+}
+
+// TestBundleNamesLikeStandIns: a TV, a speaker or a user called what a bundle calls another.
+func TestBundleNamesLikeStandIns(t *testing.T) {
+	home := sandbox(t)
+	t.Setenv("LOGNAME", "ip1")
+	conf := filepath.Join(home, "config", "beam")
+	if err := os.MkdirAll(conf, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(conf, "config"), []byte("BEAM_TV_tv2=\"lg tv1\"\nBEAM_TV_living=\"lg 192.0.2.2\"\n"+
+		"BEAM_TV_user=\"lg 192.0.2.3\"\nBEAM_TV_host1=\"lg 192.0.2.4\"\nBEAM_SONOS_tvhost1=192.0.2.5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const head = "2026-12-11T10:00:00.000+0000 cast INFO [7] "
+	for in, want := range map[string]string{
+		"living then tv2":              "tv2 then tv1",
+		"tv1 tv2":                      "tvhost1 tv1",
+		"192.0.2.9 ip1 user":           "ip1 user tv3",
+		"den.lan host1 tvhost1 fe80::": "host1 tv4 speaker1 ipv6-1",
+		"a\ue000\U000f0000 living":     "a\ue000\U000f0000 tv2",
+	} {
+		if got := BundleLines(head+in, false)[0]; got != head+want {
+			t.Errorf("%q: got %q, want %q", in, got, head+want)
+		}
+	}
+}
+
+// TestLongTextWithoutSpaces: the bash beam's redaction takes 25 s for some of these.
+func TestLongTextWithoutSpaces(t *testing.T) {
+	sandbox(t)
+	for _, unit := range []string{"0", "a/", "a.", "a:", "'", "/", "x", "ab:", "1.1.1.1.", "http://a", "~/", "a@", "\"a", "token=", "é", "%2"} {
+		in := strings.Repeat(unit, 200_000/len(unit))
+		for name, do := range map[string]func(){
+			"Redact": func() { Redact(in) },
+			"bundle": func() { BundleLines("2026-12-11T10:00:00.000+0000 cast INFO [7] "+in, false) },
+		} {
+			start := time.Now()
+			do()
+			if took := time.Since(start); took > 5*time.Second {
+				t.Errorf("%s of %q, 200,000 bytes: %s", name, unit, took)
+			}
+		}
 	}
 }
 

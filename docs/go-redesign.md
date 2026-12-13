@@ -207,7 +207,9 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
   - the move from the old layout goes on when `lgtv/config.json` isn't an object, where `tvcommon.py` ended in a traceback, and what it says is shown by `use` and `forget` too;
   - `beam logs -f` is silent when the log moves aside (`tail` said so on stderr), shows whole lines only, and looks for new ones four times a second. A log that can't be read is an error, not nothing;
   - with DEBUG lines on, a command that fails has one line in the log, where `tvcommon.py` added its own with the same error;
-  - a bundle's second line names Go's version, where it named Python's.
+  - in a bundle, a TV or speaker that's itself called `tv1`, `host1` and so on keeps its own stand-in. `tvcommon.py` replaced names one after another, so with TVs `tv2` and `living`, both became `tv1`;
+  - a bundle's second line names Go's version, where it named Python's;
+  - a long message with no spaces is redacted at once, where the bash `beam` took seconds for a few thousand characters.
 
 Each step is a PR. Main keeps working throughout, because the Python `beam` handles whatever Go doesn't do yet.
 
