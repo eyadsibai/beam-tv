@@ -613,16 +613,32 @@ func (b *beam) offerADB(ctx context.Context, d discover.Device, name string) err
 	if !yes || err != nil {
 		return err
 	}
-	if !b.adbSetup(ctx) && ctx.Err() == nil {
+	if !b.adbSetup(ctx, name) && ctx.Err() == nil {
 		fmt.Fprintf(b.stderr, "skipped; any time later: beam -t %s tv adb setup\n", name)
 	}
 	return ctx.Err()
 }
 
-// adbSetup is beam tv adb setup for the TV BEAM_TV names: the Python androidtv's until Android
-// TV's part 5 is in, the only thing here that is.
-func (b *beam) adbSetup(ctx context.Context) bool {
-	return onTheTerminal(ctx, os.Stderr, "androidtv", "adb", "setup") == nil
+// adbSetup is beam tv adb setup for the TV name: whether it's set up. It asks on stderr, as
+// setup does.
+func (b *beam) adbSetup(ctx context.Context, name string) bool {
+	return soon(ctx, func() bool {
+		c := b.openTV(name)
+		if c == nil {
+			return false
+		}
+		t, ok := c.drv.(device.ToolCommander)
+		if !ok {
+			return false
+		}
+		if err := t.ToolCommand(ctx, "adb", []string{"setup"}, b.stderr); err != nil {
+			if ctx.Err() == nil {
+				c.say(err)
+			}
+			return false
+		}
+		return true
+	})
 }
 
 // onTheTerminal runs a program that may ask the user something, what it prints to out.

@@ -294,7 +294,7 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
   - a list that can't be written (a full disk) is exit 1 for the bash `beam` and the Go one, and a signal during the search ends `beam discover` at once, with its line in the log;
   - `beam discover` with anything but `--json` after it says `usage: beam discover [--json]` (exit 2), where it was ignored.
 
-- Setting up (phase 8, #103, part A4): `beam setup [ip]`, `beam firewall [remove]` and `beam wait-tv [seconds]` run in Go, and their bash is gone. With `BEAM_NO_CORE=1`, in a scene and with a config only a shell reads, the bash `beam` has `beam-core` do them. What setup finds, asks, saves and says is as before, but for the list below. It still runs the Python `androidtv adb setup` when you say yes to network debugging, until Android TV's part 5 is in.
+- Setting up (phase 8, #103, part A4): `beam setup [ip]`, `beam firewall [remove]` and `beam wait-tv [seconds]` run in Go, and their bash is gone. With `BEAM_NO_CORE=1`, in a scene and with a config only a shell reads, the bash `beam` has `beam-core` do them. What setup finds, asks, saves and says is as before, but for the list below. `BEAM_CORE_API` is 10.
 
   On purpose, not as before:
   - a TV that isn't paired in the end leaves everything as it was: its line, its key, the TVs' order and which one is the current one. That's so after a refusal, Ctrl-C, SIGTERM, a closed terminal or the end of the input. The bash `beam` left a new TV that a signal stopped in the config, not paired and the current one. What another command saved meanwhile stays;

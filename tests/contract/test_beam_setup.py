@@ -498,11 +498,32 @@ class AndroidTV(SetupTestCase):
         self.assertFalse(self.home.config.exists())
 
     def test_adb(self):
-        p = self.setup(devices=[self.tv()], answers=[self.NAME, self.CODE, [self.ADB, "y"], ["[y/N] ", "\x04"]])
-        self.assertIn("\nNetwork debugging (ADB) is optional. It adds", p.stdout)
-        self.assertEqual(p.returncode, 0, p.stdout)   # the TV is set up all the same
-        self.assertIn("skipped; any time later: beam -t attic tv adb setup\n", p.stdout)
-        self.assertEqual(self.conf(), self.LINE + "BEAM_TV=attic\n")
+        # By beam-core, with the androidtv on PATH a tripwire (no_device_tool_ran)
+        self.home.stub("adb", f'exec "{sys.executable}" -B "{atv.ADB_STUB}" "$@"')
+        stub = self.home.root / "adb"
+        stub.mkdir()
+        (stub / "connect").write_text(f"connected to {self.IP}:5555")
+        (stub / "serial").write_text(f"{self.IP}:5555")
+        env, asks = {"ADB_STUB": str(stub)}, 'Does the TV have "Wireless debugging"? [y/N] '
+        # Each way out of it leaves the TV set up, without adb; a signal ends setup too
+        for end, code, says in (("\x04", 0, "androidtv: no answer given\nskipped; any time later: beam -t attic tv adb setup\n"),
+                                ("\x03", 130, ""), ({"signal": 15}, 143, "")):
+            with self.subTest(end=end):
+                self.home.config.unlink(missing_ok=True)
+                for key in self.home.keys.glob("*"):
+                    key.unlink()
+                p = self.setup(devices=[self.tv()], answers=[self.NAME, self.CODE, [self.ADB, "y"], [asks, end]], env=env)
+                self.assertIn("\nNetwork debugging (ADB) is optional. It adds", p.stdout)
+                self.assertEqual(p.returncode, code, p.stdout)
+                self.assertIn(says, p.stdout)
+                self.assertEqual("skipped" in p.stdout, bool(says), p.stdout)
+                self.assertRegex(self.conf(), rf"\ABEAM_TV_attic='androidtv {re.escape(self.IP)} mac=02:00:00:00:00:40( cast=\S+)?'\n"
+                                              r"BEAM_TV=attic\n\Z")
+        p = self.setup(devices=[self.tv()], answers=[self.CODE, [self.ADB, "y"], [asks, "n"], ["press Enter to connect", ""]], env=env)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn(f"\nnetwork debugging is set up ({self.IP}:5555). Now: beam -t attic tv shot", p.stdout)
+        self.assertRegex(self.conf(), r"\ABEAM_TV_attic='androidtv [^\n]* adb=1( cast=\S+)?'\n")
+        self.assertIn(["connect", f"{self.IP}:5555"], [json.loads(c) for c in (stub / "log").read_text().splitlines()])
 
     ENDS = {"the end of input": ("\x04", [1]), "Ctrl-C": ("\x03", [130]), "SIGTERM": ({"signal": 15}, [143]),
             "SIGHUP": ({"signal": 1}, [129]),
@@ -582,6 +603,7 @@ class AndroidTV(SetupTestCase):
                     self.assertIn(p.returncode, codes, p.stdout)
                     self.assertEqual(self.home.config.exists() and self.conf(), old or False, p.stdout)
                     self.assertEqual([k.name for k in self.home.keys.glob("attic.*")], [])
+                    self.assertFalse(self.home.learned.exists())
 
 
 class SamsungTV(SetupTestCase):
