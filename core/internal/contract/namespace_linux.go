@@ -19,10 +19,12 @@ import (
 // a .local name asked of them would be looked up on the host's own network.
 //
 // Not every system allows it (a Nix or AUR build, Ubuntu's AppArmor): the run then goes on
-// with the checks in seal.go alone. With -v it says which.
+// with the checks in seal.go alone. With -v it says which. Where BEAM_TEST_OWN_NETWORK is
+// set, as on CI, it fails instead, so CI can't lose its network without anyone noticing.
 
 const (
 	stageVar  = "BEAM_CONTRACT_NAMESPACE" // "": not tried; "enter": to set up; "in": there
+	needVar   = "BEAM_TEST_OWN_NETWORK"   // set: a run that can't have one fails
 	notThere  = 125                       // the exit code of "enter" when it can't be set up
 	sysAdmin  = 21                        // CAP_SYS_ADMIN, for the mounts
 	netAdmin  = 12                        // CAP_NET_ADMIN, for loopback
@@ -46,7 +48,7 @@ func runInNamespace() (code int, ran bool) {
 	}
 	self, err := os.Executable()
 	if err != nil {
-		return 0, false
+		return withoutNamespace()
 	}
 	// The child goes when the thread that started it does (Pdeathsig): this one, to the end
 	runtime.LockOSThread()
@@ -66,7 +68,7 @@ func runInNamespace() (code int, ran bool) {
 	if err := cmd.Start(); err != nil {
 		signal.Stop(signals)
 		noNamespace(err)
-		return 0, false
+		return withoutNamespace()
 	}
 	go func() {
 		for s := range signals { // SIGQUIT is go test's, for a run past its time
@@ -76,7 +78,7 @@ func runInNamespace() (code int, ran bool) {
 	err = cmd.Wait()
 	signal.Stop(signals)
 	if code = cmd.ProcessState.ExitCode(); code == notThere {
-		return 0, false
+		return withoutNamespace()
 	}
 	if code < 0 { // a signal ended it
 		fmt.Fprintln(os.Stderr, "contract:", err)
@@ -84,6 +86,18 @@ func runInNamespace() (code int, ran bool) {
 	}
 	return code, true
 }
+
+// withoutNamespace is runInNamespace's answer where there can be none: the tests run in this
+// process, or fail where they must have one.
+func withoutNamespace() (code int, ran bool) {
+	if !needNamespace() {
+		return 0, false
+	}
+	fmt.Fprintln(os.Stderr, "contract: "+needVar+" is set, so a run without a network of its own fails")
+	return 1, true
+}
+
+func needNamespace() bool { return os.Getenv(needVar) != "" }
 
 func noNamespace(why error) {
 	fmt.Fprintln(os.Stderr, "contract: no network of its own, so only the checks in seal.go:", why)

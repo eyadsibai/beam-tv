@@ -333,15 +333,19 @@ jobs:
       - name: go vet
         working-directory: core
         run: go vet ./...
+      # The contract tests in Go run in a network of their own, with only loopback in it. Ubuntu
+      # refuses them one until this is set; BEAM_TEST_OWN_NETWORK fails a run that has none
+      - name: User namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: go test
         working-directory: core
         # -race: some tests (the YouTube lounge's lock) catch their bug only with it; ~15 s more
-        run: BEAM_CONTRACT_STRICT=1 go test -race ./...
+        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 go test -race ./...
       # The contract tests written in Go (internal/contract) ran above against the Go beam.
       # -v: it says whether the run got a network of its own, and what it skipped
       - name: Contract tests in Go, against the bash beam
         working-directory: core
-        run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=python go test -v ./internal/contract/...
+        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_IMPL=python go test -v ./internal/contract/...
       - name: Cross-compile
         working-directory: core
         run: |

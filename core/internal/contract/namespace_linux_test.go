@@ -17,6 +17,9 @@ func TestNamespace(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(links) != 1 || links[0].Flags&net.FlagLoopback == 0 {
+		if needNamespace() {
+			t.Fatal("this run has no network of its own, and must have one")
+		}
 		t.Skip("this run has no network of its own")
 	}
 	if links[0].Flags&net.FlagUp == 0 {
@@ -47,5 +50,17 @@ func TestNamespace(t *testing.T) {
 	}
 	if _, err := os.ReadFile(file); !os.IsPermission(err) {
 		t.Errorf("a file nobody may read: %v", err)
+	}
+}
+
+// Where a run can't have a network of its own it goes on without, unless CI says it must.
+func TestWithoutNamespace(t *testing.T) {
+	t.Setenv(needVar, "")
+	if code, ran := withoutNamespace(); code != 0 || ran {
+		t.Errorf("not asked for one: exit code %d, ended %t", code, ran)
+	}
+	t.Setenv(needVar, "1")
+	if code, ran := withoutNamespace(); code == 0 || !ran {
+		t.Errorf("asked for one: exit code %d, ended %t", code, ran)
 	}
 }
