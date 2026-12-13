@@ -33,7 +33,7 @@ The Homebrew formula, the AUR package and the Nix flake install the same require
 |---|---|---|---|---|
 | `python3` ≥ 3.11 | every tool but the bash dispatcher | `python` | `python@3.13` | `python3` |
 | `go` ≥ 1.24 | building from source: `beam-core`, Beam's Go core (every LG TV command, and `dlna`); the packages build it | `go` (build only) | `go` (build only) | (build only) |
-| `uv` | runs `samsungtv`, `androidtv` and `beam mpris`, and installs their locked Python libraries on first use | `uv` | `uv` | `uv` |
+| `uv` | runs `androidtv` and `beam mpris`, and installs their locked Python libraries on first use | `uv` | `uv` | `uv` |
 | `jq` | JSON in `beam` and `tv-screen` | `jq` | `jq` | `jq` |
 | `bash` ≥ 4 | `beam` (macOS ships 3.2) | `bash` | `bash` | `bash` |
 | `ffmpeg`, `ffprobe` | casting (probing, transcoding, subtitles, thumbnails) | `ffmpeg` | `ffmpeg` | `ffmpeg-headless` |
