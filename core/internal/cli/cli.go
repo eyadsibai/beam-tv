@@ -11,7 +11,8 @@
 //	status [--json], on, vol, mute, unmute, play, pause, stop and youtube <url|id> (beam tv
 //	<them> too) on a Google Cast device, with what it can't do said as the bash beam said it;
 //	and beam vol, mute and unmute through a Sonos, and beam sonos
-//	volume|relative_volume|mute|playback, for any TV or none (speaker.go)
+//	volume|relative_volume|mute|playback, for any TV or none (speaker.go);
+//	beam tvs, speakers, use, link and forget (settings.go), log and logs (logs.go)
 //
 // Anything else (another kind of TV, another kind of speaker, status or a remote with a
 // speaker linked, a sleep timer, a command that isn't here yet, settings it can't read)
@@ -23,6 +24,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -81,6 +83,7 @@ type beam struct {
 	words          []string // the command, past the options and a TV's name: for the log's line
 	logErr         string   // the error for the log's line, when stderr's names what mustn't be logged
 	half           bool     // beam-core tv: the bash beam's TV half, which never hands back (TV)
+	logAs          string   // the component of the log's line ("": beam-core; "-": no line)
 }
 
 // Main runs beam with its arguments (without the program name) and returns the exit code.
@@ -102,7 +105,9 @@ func Main(args []string) int {
 	if lastErr == "" {
 		lastErr = strings.TrimPrefix(errs.Last(), "beam: ") // redacted by beamlog
 	}
-	beamlog.Command(name, code, time.Since(start), lastErr, quiet)
+	if b.logAs != "-" {
+		beamlog.CommandBy(cmp.Or(b.logAs, "beam-core"), name, code, time.Since(start), lastErr, quiet)
+	}
 	return code
 }
 
@@ -453,6 +458,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	if os.Getenv("BEAM_NO_CORE") != "" {
 		return b.declined()
+	}
+	if code, done := b.own(words); done { // the settings and the log (settings.go, logs.go)
+		return code
 	}
 	s, err := config.Settings()
 	if err != nil || config.NeedsMigration() || expands() {

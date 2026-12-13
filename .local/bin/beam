@@ -201,6 +201,7 @@ elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
     case "${1:-}" in
       status|on|off|vol|volume|mute|unmute|pipe|remote|app|close|input|key|notify) return 0 ;;
       open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode|youtube|sonos) return 0 ;;
+      tvs|speakers|use|link|forget|log|logs) return 0 ;;   # the settings and the log
       # beam tv [<command>]: on and off, for any TV; the rest when the config has a TV Go does it for
       tv) [[ ${2:-} == @(on|off) ]] || go_tv_set_up "${2:-}" ;;
       apps) shift; [[ " $* " == *" --all "* ]] ;;   # beam apps --all; plain beam apps stays here

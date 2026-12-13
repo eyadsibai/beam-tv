@@ -66,10 +66,11 @@ func resolve(p string) string {
 }
 
 // lockSettings holds Beam's settings lock (state/beam/settings.lock) until the returned
-// function is called.
+// function is called. Never twice at once in one command: flock would wait on itself, so what
+// a whole change does under it (edit.go, migrate.go) uses the functions named ...Held.
 func lockSettings() (func(), error) {
 	d := StateDir()
-	if err := os.MkdirAll(d, 0o777); err != nil {
+	if err := os.MkdirAll(d, 0o700); err != nil { // the log's folder too: yours alone, as the bash beam made it
 		return nil, err
 	}
 	f, err := os.OpenFile(filepath.Join(d, "settings.lock"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o666)
@@ -119,30 +120,25 @@ func replaceText(path, text string, mode fs.FileMode) error {
 // assignment of KEY changed (the first replaced, the rest dropped), or a commented-out
 // example uncommented in place, or a new line at the end.
 func writeSetting(path, key, value string) error {
-	path = resolve(path)
-	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
-		return err
-	}
-	line := key + "=" + py.ShellQuote(value)
-	real := regexp.MustCompile(`^\s*(?:export\s+)?` + regexp.QuoteMeta(key) + `=`)
-	commented := regexp.MustCompile(`^\s*#\s*(?:export\s+)?` + regexp.QuoteMeta(key) + `=`)
 	unlock, err := lockSettings()
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	var lines []string
-	mode := fs.FileMode(0o644)
-	data, err := os.ReadFile(path)
-	switch {
-	case err == nil:
-		text := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
-		lines = py.SplitLines(text)
-		if st, err := os.Stat(path); err == nil {
-			mode = st.Mode().Perm()
-		}
-	case errors.Is(err, fs.ErrNotExist):
-	default:
+	return writeSettingHeld(path, key, value)
+}
+
+// writeSettingHeld is writeSetting for a caller that holds the settings lock.
+func writeSettingHeld(path, key, value string) error {
+	path = resolve(path)
+	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
+		return err
+	}
+	line := key + "=" + py.ShellQuote(value)
+	real := assigns("", key)
+	commented := assigns(`#`+space+`*`, key)
+	lines, mode, err := readLines(path)
+	if err != nil {
 		return err // unreadable: never wipe it
 	}
 	var hits []int
@@ -177,6 +173,14 @@ func writeSetting(path, key, value string) error {
 	return replaceText(path, strings.Join(lines, "\n")+"\n", mode)
 }
 
+// space is Python's \s for text, which Go's leaves at ASCII.
+const space = `[\s\v\x1c-\x1f\x{85}\p{Z}]`
+
+// assigns matches a line that sets key, with before (a comment's #, say) ahead of it.
+func assigns(before, key string) *regexp.Regexp {
+	return regexp.MustCompile(`^` + space + `*` + before + `(?:export` + space + `+)?` + regexp.QuoteMeta(key) + `=`)
+}
+
 func contains(xs []int, x int) bool {
 	for _, y := range xs {
 		if y == x {
@@ -188,7 +192,11 @@ func contains(xs []int, x int) bool {
 
 // saveSetting saves KEY=value in the config, or the learned file when the config is
 // read-only, unless it's already there.
-func saveSetting(key, value string) error {
+func saveSetting(key, value string) error { return saveSettingBy(writeSetting, key, value) }
+
+func saveSettingHeld(key, value string) error { return saveSettingBy(writeSettingHeld, key, value) }
+
+func saveSettingBy(write func(path, key, value string) error, key, value string) error {
 	target := ConfigFile()
 	if !ConfigWritable() {
 		target = LearnedFile()
@@ -200,7 +208,7 @@ func saveSetting(key, value string) error {
 	if v, ok := have.Get(key); ok && v == value {
 		return nil
 	}
-	return writeSetting(target, key, value)
+	return write(target, key, value)
 }
 
 func saveTV(name string, tv *Dict) error {

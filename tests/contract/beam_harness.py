@@ -39,7 +39,7 @@ STRICT = bool(os.environ.get("BEAM_CONTRACT_STRICT"))
 #   logs      log, logs: part A2
 #   discover  discover: part A3
 GO_PARTS = ("settings", "logs", "discover")
-GO_HAS = set()
+GO_HAS = {"settings", "logs"}
 # What the bash beam needs on its PATH for these commands, besides python3
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "tail", "mktemp", "cat", "rm", "readlink", "dirname", "tr",
          "grep", "ls", "sleep", "mkdir", "rmdir", "mv", "find", "touch", "wc", "sort", "column", "ip", "ifconfig")
