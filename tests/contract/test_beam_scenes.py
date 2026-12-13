@@ -66,13 +66,13 @@ class Scenes(RunsTestCase):
     def test_its_lines(self):
         # Comments, also after a space; not a # inside a word. The last line needs no newline
         self.scene("movie", "# Film night\n\n  # further in\ncast pause   # not this\n"
-                            "cast https://example.com/v#t=10\n   \n  screen off")
+                            "cast https://example.com/v#t=10\n   \n  cast stop")
         self.assertEqual(self.runs("movie"), ["cast [box dlna 192.0.2.40] pause",
                                               "cast [box dlna 192.0.2.40] play https://example.com/v#t=10",
-                                              "tv-screen [box dlna 192.0.2.40] off"])
+                                              "cast [box dlna 192.0.2.40] stop"])
         self.ok("movie", out=re.compile(r"\A> beam cast pause +\nout of cast\n> beam cast https://example\.com/v#t=10\n"
-                                        r"out of cast\n> beam   screen off\nout of tv-screen\n\Z"),
-                err="err of cast\nerr of cast\nerr of tv-screen\n")
+                                        r"out of cast\n> beam   cast stop\nout of cast\n\Z"),
+                err="err of cast\n" * 3)
 
     def test_a_quote_left_open_runs_nothing(self):
         # A # after a space is a comment inside quotes too, so this is one
