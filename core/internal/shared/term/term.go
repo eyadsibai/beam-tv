@@ -99,16 +99,3 @@ func (p *pollReader) Read(b []byte) (int, error) {
 		return n, nil
 	}
 }
-
-// Foreground says whether this process is in the foreground of its terminal, so that a
-// Ctrl-C there reaches it and the programs it runs alike.
-func Foreground() bool {
-	tty, err := os.Open("/dev/tty")
-	if err != nil {
-		return false
-	}
-	defer tty.Close()
-	var pgrp int32
-	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, tty.Fd(), syscall.TIOCGPGRP, uintptr(unsafe.Pointer(&pgrp)))
-	return errno == 0 && int(pgrp) == syscall.Getpgrp()
-}

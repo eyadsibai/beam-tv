@@ -8,13 +8,13 @@ import (
 	"os/exec"
 	"os/signal"
 	"syscall"
+	"unsafe"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
 )
 
-// inForeground is term.Foreground (a var for tests).
-var inForeground = term.Foreground
+// inForeground is foreground (a var for tests).
+var inForeground = foreground
 
 // soco is beam sonos <command> for a command that isn't Beam's own: soco-cli's sonos, when
 // it's installed, for the Sonos at host. Its stdin is beam's, and its exit code becomes
@@ -93,4 +93,17 @@ func (f withoutControls) Write(p []byte) (int, error) {
 		return 0, err
 	}
 	return len(p), nil
+}
+
+// foreground says whether this process is in the foreground of its terminal, so that a
+// Ctrl-C there reaches it and the programs it runs alike.
+func foreground() bool {
+	tty, err := os.Open("/dev/tty")
+	if err != nil {
+		return false
+	}
+	defer tty.Close()
+	var pgrp int32
+	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, tty.Fd(), syscall.TIOCGPGRP, uintptr(unsafe.Pointer(&pgrp)))
+	return errno == 0 && int(pgrp) == syscall.Getpgrp()
 }
