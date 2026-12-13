@@ -89,13 +89,9 @@ func TestRemote(t *testing.T) {
 			t.Fatal("never raw")
 		}
 	}
-	for i, k := range []string{"\x1b[A", "h", "x", "+"} {
+	for i, k := range []string{"\x1b[A", "h", "+"} { // (keys it ignores: TestKeysFromReads)
 		master.Write([]byte(k))
-		if k == "x" { // a read of its own: x and + together would be no key
-			time.Sleep(200 * time.Millisecond)
-			continue
-		}
-		waitKeys(t, tv, map[int]int{0: 1, 1: 2, 3: 3}[i])
+		waitKeys(t, tv, i+1)
 	}
 	master.Write([]byte("q"))
 	select {

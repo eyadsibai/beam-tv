@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,8 +75,10 @@ func (d *Driver) pairInto(ctx context.Context, token string, out io.Writer) (boo
 	if err != nil { // not "no token issued": the old token stays
 		return false, device.Errorf(device.ErrCantDo, "can't read the TV's new token: "+osText(err))
 	}
-	if strings.TrimSpace(string(b)) == "" {
-		os.Remove(token)
+	if strings.TrimSpace(string(b)) == "" { // in without a token: the old one goes, or it'd be sent on
+		if err := os.Remove(token); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return false, device.Errorf(device.ErrCantDo, "can't save the TV's token: "+osText(err))
+		}
 		return false, nil
 	}
 	if err := os.Rename(tmp, token); err != nil {

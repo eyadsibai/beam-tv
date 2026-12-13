@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -195,6 +196,39 @@ type failingReader struct{ err error }
 
 func (r failingReader) Read([]byte) (int, error) { return 0, r.err }
 
+// chunks is a terminal whose reads come as given, one a read.
+type chunks []string
+
+func (c *chunks) Read(b []byte) (int, error) {
+	if len(*c) == 0 {
+		return 0, io.EOF
+	}
+	n := copy(b, (*c)[0])
+	*c = (*c)[1:]
+	return n, nil
+}
+
+// A read is a key as a whole: one it doesn't know (x, or x and + read together) is no
+// key; q ends it, whatever follows.
+func TestKeysFromReads(t *testing.T) {
+	fresh(t, living)
+	tv := newFakeTV(t)
+	s := connect(t, tv.driver())
+	in := chunks{"x", "x+", "+", "\x1b[A", "q", "+"}
+	if err := s.keysFrom(context.Background(), &in); err != nil {
+		t.Fatal(err)
+	}
+	s.Close() // (what was sent has reached the TV)
+	for end := time.Now().Add(2 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if keys, _, _, _, _ := tv.state(); len(keys) >= 2 {
+			break
+		}
+	}
+	if keys, _, _, _, _ := tv.state(); strings.Join(keys, " ") != "KEY_VOLUP KEY_UP" || len(in) != 1 {
+		t.Errorf("keys %v, left %q", keys, in)
+	}
+}
+
 // A read that fails other than at the end (EIO) ends the remote, saying so: exit 1.
 func TestKeysFromFails(t *testing.T) {
 	in := failingReader{&os.PathError{Op: "read", Path: "/dev/stdin", Err: syscall.EIO}}
@@ -283,6 +317,24 @@ func TestPairConfigAndLinks(t *testing.T) {
 	kept, _ := os.ReadFile(target)
 	if !st.Mode().IsRegular() || string(b) != "12345678" || string(kept) != "keep" {
 		t.Errorf("token %v %q, the link's target %q", st.Mode(), b, kept)
+	}
+}
+
+// A TV that lets Beam in without a token: an old token that can't be removed (here a
+// directory with something in it) is a failure, not a pairing that would send it on.
+func TestPairOldTokenStuck(t *testing.T) {
+	fresh(t, living)
+	tv := newFakeTV(t)
+	tok := filepath.Join(config.KeysDir(), "living.samsung-token")
+	os.MkdirAll(filepath.Join(tok, "x"), 0o700)
+	tv.set(func() { tv.noToken = true })
+	var out bytes.Buffer
+	_, err := tv.driver().Pair(context.Background(), &out)
+	if err == nil || !strings.HasPrefix(err.Error(), "can't save the TV's token: ") || !errors.Is(err, device.ErrCantDo) {
+		t.Errorf("got %v", err)
+	}
+	if st, err := os.Stat(tok); err != nil || !st.IsDir() {
+		t.Errorf("the old token: %v %v", st, err)
 	}
 }
 
