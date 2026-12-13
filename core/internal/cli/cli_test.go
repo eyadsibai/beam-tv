@@ -325,6 +325,10 @@ func TestTVCommandRouting(t *testing.T) {
 		{[]string{"-t", "den", "tv", "vol", "7"}, false, false},
 		{[]string{"den", "tv", "mute"}, false, false},
 		{[]string{"-t", "den", "vol", "7"}, true, false}, // beam vol: the speaker's, in bash
+		{[]string{"tv"}, false, false},                   // lgtv's help (opTVHelp)
+		{[]string{"-t", "den", "tv"}, false, false},
+		{[]string{"tv", "off", "--in", "5"}, true, false}, // the sleep timer: bash's
+		{[]string{"-t", "den", "tv", "off", "--in", "5"}, true, false},
 		// HDMI-CEC: cectv's commands, in Go; find, host and --help still cectv's (part 4)
 		{[]string{"-t", "box", "tv", "status"}, false, true},
 		{[]string{"-t", "box", "tv", "hdmi", "2"}, false, true},
@@ -353,13 +357,50 @@ func TestTVCommandRouting(t *testing.T) {
 			continue
 		}
 		got := handedOver(t)
-		var stderr bytes.Buffer
-		b := &beam{argv: c.args, script: script, stdout: &bytes.Buffer{}, stderr: &stderr}
+		var stdout, stderr bytes.Buffer
+		b := &beam{argv: c.args, script: script, stdout: &stdout, stderr: &stderr}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		code := b.run(ctx, c.args)
 		cancel()
 		if handed := len(*got) != 0; handed != c.inBash {
 			t.Errorf("%q: exit %d, handed over %q, %q", c.args, code, *got, stderr.String())
+		}
+		// beam tv alone on an LG TV: lgtv's help (opTVHelp), exit 0
+		if !c.inBash && !c.cec && c.args[len(c.args)-1] == "tv" && (code != 0 || !strings.Contains(stdout.String(), "beam tv")) {
+			t.Errorf("%q: exit %d, %q: not the help", c.args, code, stdout.String())
+		}
+	}
+}
+
+// With no TV set up, beam tv <command> is an LG TV's (found by LGTV_HOST or mDNS), in Go.
+func TestTVCommandWithNoTVSetUp(t *testing.T) {
+	sandbox(t, "")
+	got := handedOver(t)
+	var stdout, stderr bytes.Buffer
+	args := []string{"tv", "--help"}
+	b := &beam{argv: args, script: filepath.Join(t.TempDir(), "beam"), stdout: &stdout, stderr: &stderr}
+	if code := b.run(context.Background(), args); code != 0 || len(*got) != 0 || stdout.Len() == 0 {
+		t.Errorf("exit %d, handed over %q, %q %q", code, *got, stdout.String(), stderr.String())
+	}
+}
+
+// beam-core tv <command>: on and off are beam's own, the rest lgtv's, and help with none.
+func TestHalfOp(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want op
+	}{
+		{[]string{"on"}, opOn},
+		{[]string{"off"}, opOff},
+		{[]string{"--help"}, opTVHelp},
+		{nil, opTVHelp},
+		{[]string{"vol", "5"}, opVol},
+		{[]string{"status"}, opTVStatus},
+		{[]string{"off", "--in", "5"}, opTVUnknown},
+		{[]string{"frob"}, opTVUnknown},
+	} {
+		if got, _ := halfOp(c.args); got != c.want {
+			t.Errorf("halfOp(%q) = %v, want %v", c.args, got, c.want)
 		}
 	}
 }

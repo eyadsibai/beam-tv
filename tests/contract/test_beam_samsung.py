@@ -780,7 +780,7 @@ class HandedBack(BeamTestCase):
     """What beam-core's samsung driver doesn't do (in_go false: devmode, youtube search --on-tv
     and beam pair <address>) it hands back to the bash beam: the same as without beam-core.
     beam tv <command> (but on and off) never reaches beam-core on a Samsung TV: the bash beam
-    keeps it (only an HDMI-CEC TV's goes to Go)."""
+    keeps it (only an LG or HDMI-CEC TV's goes to Go)."""
 
     hands_back = True
 
