@@ -777,35 +777,57 @@ class Log(BeamTestCase):
 
 
 class HandedBack(BeamTestCase):
-    """What beam-core's samsung driver doesn't do (in_go false: devmode, youtube search, beam
-    pair <address> and beam tv <command> but on and off) it hands back to the bash beam: the
-    same as without beam-core."""
+    """What beam-core's samsung driver doesn't do (in_go false: devmode, youtube search --on-tv
+    and beam pair <address>) it hands back to the bash beam: the same as without beam-core.
+    beam tv <command> (but on and off) never reaches beam-core on a Samsung TV: the bash beam
+    keeps it (only an HDMI-CEC TV's goes to Go)."""
 
     hands_back = True
 
     def test_commands_go_back_unchanged(self):
-        self.addCleanup(repair, self)   # (beam tv pair pairs again)
         for args in (("status",), ("status", "--json"), ("vol",), ("vol", "up"), ("vol", "loud"), ("mute",),
                      ("unmute",), ("on",), ("tv", "on"), ("key", "up", "back"), ("key",), ("input",), ("input", "x"),
                      ("app", "netflix"), ("apps", "--all"), ("notify", "hi"), ("pipe",), ("close", "x"),
-                     ("living", "vol"), ("tv", "play"), ("tv", "open", "https://example.com/"),
-                     ("tv", "youtube", VIDEO), ("tv", "notify", "hi"), ("tv", "pair"), ("tv", "pipe"),
-                     ("tv", "close", "x"), ("tv", "type", "x"), ("tv", "shot"), ("tv", "vol"), ("tv", "key", "up"),
-                     ("tv", "app", "netflix")):
+                     ("living", "vol")):
             with self.subTest(args=args):
                 if sam.in_go(args):
                     continue   # Go's: the other classes test it
-                self.sim.reset()
                 self.same_both_ways(*args)   # (which checks beam-core handed it to samsungtv)
 
+    def test_tv_commands_stay_in_bash(self):
+        # the same both ways, and beam-core never asked
+        if not GO:
+            self.skipTest("compares the Go beam with the bash beam (BEAM_IMPL=go)")
+        self.addCleanup(repair, self)   # (beam tv pair pairs again)
+        for args in (("tv", "play"), ("tv", "open", "https://example.com/"), ("tv", "youtube", VIDEO),
+                     ("tv", "notify", "hi"), ("tv", "pair"), ("tv", "pipe"), ("tv", "close", "x"),
+                     ("tv", "type", "x"), ("tv", "shot"), ("tv", "vol"), ("tv", "key", "up"),
+                     ("tv", "app", "netflix")):
+            with self.subTest(args=args):
+                self.sim.reset()
+                self.home.runs_log.unlink(missing_ok=True)
+                self.home.core_log.unlink(missing_ok=True)
+                go = self.beam(*args)
+                go_runs = self.home.samsungtv_runs()
+                self.assertEqual(harness.runs(self.home.core_log), [], "beam-core ran")
+                self.sim.reset()
+                self.home.runs_log.unlink(missing_ok=True)
+                py = self.beam(*args, impl="python")
+                self.assertEqual((go.returncode, go.stdout, go.stderr), (py.returncode, py.stdout, py.stderr))
+                self.assertEqual(go_runs, self.home.samsungtv_runs(), "samsungtv's arguments")
+
     def test_what_only_bash_says(self):
-        # devmode and youtube search --on-tv: the bash beam says Samsung can't, without
-        # samsungtv; the Go beam's words would differ, so the same words mean it went back
+        # devmode and youtube search --on-tv: beam-core hands them back, and the bash beam says
+        # Samsung can't, without samsungtv; the Go beam's words would differ, so the same words
+        # mean it went back
         if not GO:
             self.skipTest("compares the Go beam with the bash beam (BEAM_IMPL=go)")
         for args in (("devmode",), ("youtube", "search", "--on-tv", "cats")):
             with self.subTest(args=args):
-                go, py = self.beam(*args), self.beam(*args, impl="python")
+                self.home.core_log.unlink(missing_ok=True)
+                go = self.beam(*args)
+                self.assertTrue(harness.runs(self.home.core_log), "beam-core never ran")
+                py = self.beam(*args, impl="python")
                 self.assertEqual((go.returncode, go.stdout, go.stderr), (py.returncode, py.stdout, py.stderr))
                 self.assertNotEqual(go.returncode, 0)
         self.assertEqual(self.home.samsungtv_runs(), [])
@@ -814,6 +836,28 @@ class HandedBack(BeamTestCase):
         # beam pair <address> adds the TV at it: the bash beam's (samsungtv's), for now
         self.addCleanup(repair, self)
         self.same_both_ways("pair", NOWHERE)
+
+    # The checks above catch a beam-core that isn't asked or answers itself
+    def test_a_beam_core_that_does_nothing_fails_them(self):
+        if not GO:
+            self.skipTest("a beam-core stand-in (BEAM_IMPL=go)")
+        mutant = self.home.root / "mutant-beam-core"
+        mutant.write_text("#!/bin/sh\nexit 0\n")
+        mutant.chmod(0o755)
+        harness.core_shim(self.home.core_path, self.home.core_log, mutant)
+        self.addCleanup(harness.core_shim, self.home.core_path, self.home.core_log)
+        self.addCleanup(repair, self)
+        with self.assertRaisesRegex(AssertionError, "didn't hand it back"):
+            self.same_both_ways("pair", NOWHERE)   # (what beam-core hands back on a Samsung TV)
+
+    def test_no_beam_core_fails_them(self):
+        if not GO:
+            self.skipTest("a beam-core stand-in (BEAM_IMPL=go)")
+        self.home.core_path.unlink()
+        self.addCleanup(harness.core_shim, self.home.core_path, self.home.core_log)
+        self.addCleanup(repair, self)
+        with self.assertRaisesRegex(AssertionError, "beam-core never ran"):
+            self.same_both_ways("pair", NOWHERE)
 
 
 def tearDownModule():
