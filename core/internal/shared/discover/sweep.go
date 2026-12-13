@@ -70,7 +70,9 @@ func batches(nets []Network) (all [][]target, left int) {
 		most  int
 	)
 	for _, n := range nets {
-		at[n.Own] = -1
+		if !n.far {
+			at[n.Own] = -1
+		}
 	}
 	for i, n := range nets {
 		hosts[i] = n.hosts()

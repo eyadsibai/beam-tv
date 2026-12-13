@@ -91,12 +91,13 @@ func namesOf(s *config.Dict) func(discover.Device) string {
 // search looks for devices, only for the one at want when that's an address, and says on stderr
 // what it couldn't do.
 func search(ctx context.Context, want string, stderr io.Writer) []discover.Device {
-	if discover.Off() {
+	addr, bad := netip.ParseAddr(want)
+	if discover.Off() && (bad != nil || !addr.IsLoopback()) {
 		fmt.Fprintln(stderr, "discover: not searching the network (BEAM_NO_DISCOVERY is set)")
 		return nil
 	}
 	nets, err := discover.Networks()
-	if addr, bad := netip.ParseAddr(want); bad == nil {
+	if bad == nil {
 		if nets, err = discover.At(addr); err == nil && len(nets) == 0 {
 			return nil // beam setup says that nothing answered there
 		}

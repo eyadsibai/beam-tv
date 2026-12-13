@@ -31,23 +31,60 @@ func (b *beam) waitTV(ctx context.Context, name string, args []string) int {
 		}
 		secs = n
 	}
+	if !b.hasAddress(name) {
+		return b.die(fmt.Sprintf("set BEAM_TV_HOST=<ip> in %s (or run: beam setup)", config.ConfigFile()))
+	}
 	ctx, stop, caught := b.untilStopped(ctx)
 	defer stop()
 	fmt.Fprintf(b.stdout, "waiting for the TV (up to %ds)...\n", secs)
 	end := time.Now().Add(time.Duration(secs) * time.Second)
-	for !b.answers(ctx, name, io.Discard) && ctx.Err() == nil {
+	for !b.answersBy(ctx, name, end) && ctx.Err() == nil {
 		if !time.Now().Before(end) {
 			return b.die(fmt.Sprintf("TV didn't come up within %ds", secs))
 		}
 		select {
 		case <-ctx.Done():
-		case <-time.After(2 * time.Second):
+		case <-time.After(min(2*time.Second, time.Until(end))):
 		}
 	}
 	if sig := caught(); sig != 0 {
 		return 128 + sig
 	}
 	return 0
+}
+
+// answersBy says whether the TV name answers by end, or within five seconds where that's later:
+// a TV that takes the connection and says nothing mustn't hold up who waits.
+func (b *beam) answersBy(ctx context.Context, name string, end time.Time) bool {
+	if soonest := time.Now().Add(5 * time.Second); end.Before(soonest) {
+		end = soonest
+	}
+	ctx, cancel := context.WithDeadline(ctx, end)
+	defer cancel()
+	return b.answers(ctx, name, io.Discard)
+}
+
+// hasAddress says whether there's somewhere to ask for the TV name: only an LG TV is looked
+// for without an address, and HDMI-CEC needs none.
+func (b *beam) hasAddress(name string) bool {
+	s, err := config.Settings()
+	if err != nil {
+		return true // what's wrong is said elsewhere
+	}
+	_, all := config.TVs(s)
+	tv := all[name]
+	if tv == nil || tv.Value("host") != "" {
+		return true
+	}
+	switch tv.Value("kind") {
+	case "samsung":
+		return os.Getenv("SAMSUNGTV_HOST") != ""
+	case "dlna", "chromecast":
+		return os.Getenv("CAST_HOST") != ""
+	case "androidtv":
+		return os.Getenv("ANDROIDTV_HOST") != ""
+	}
+	return true
 }
 
 // ufwIsOn says whether ufw, the one firewall Beam knows, is on.

@@ -63,7 +63,13 @@ func Networks() ([]Network, error) {
 // each of this computer's networks it's on (its multicast included, for a device that answers
 // only that), or else from the address the way there starts at, as it's behind a router. None
 // when Off, or when addr isn't a private address or is this computer's own.
+// A loopback address may be asked even when Off (a simulated TV's, say): what's sent there
+// never leaves this computer.
 func At(addr netip.Addr) ([]Network, error) {
+	if addr.Is4() && addr.IsLoopback() {
+		one := netip.PrefixFrom(addr, 32)
+		return []Network{{Own: netip.AddrFrom4([4]byte{127, 0, 0, 1}), Link: one, Search: one, far: true}}, nil
+	}
 	nets, err := Networks()
 	if err != nil || Off() {
 		return nil, err

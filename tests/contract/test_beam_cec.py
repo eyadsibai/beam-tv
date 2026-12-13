@@ -1053,6 +1053,16 @@ class Setup(BeamTestCase):
         self.assertEqual(self.saved().get("BEAM_TV_cec"), "cec auto")
         self.assertIn("the TV answers over HDMI-CEC", err)
 
+    def test_one_set_up_before_that_doesnt_answer(self):
+        # It keeps its line, what's on it and its place
+        conf = ("BEAM_TV=desk\nBEAM_TV_desk='cec auto addr=4 speaker=den'\nBEAM_TV_bed='samsung 127.250.250.250'\n"
+                "BEAM_SPEAKER_den='heos 127.250.250.251'\n")
+        self.home.config.write_text(conf)
+        out, err = self.setup(CEC_STUB_POWER="unknown")
+        self.assertIn("[set up as desk]", out)
+        self.assertIn("turn on CEC in its settings", err)
+        self.assertEqual(self.home.config.read_text(), conf)
+
     def test_two_adapters(self):
         two = {"CEC_STUB_ADAPTERS": "/dev/cec0,/dev/ttyACM0"}
         _, err = self.setup(code=1, **two)

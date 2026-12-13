@@ -164,6 +164,12 @@ func TestAt(t *testing.T) {
 	if n, err := At(netip.MustParseAddr("192.168.8.9")); n != nil || err != nil { // Off
 		t.Error(n, err)
 	}
+	for _, a := range []string{"127.0.0.1", "127.77.0.9"} { // which loopback isn't
+		n, err := At(netip.MustParseAddr(a))
+		if all, left := batches(n); err != nil || left != 0 || len(all) != 1 || len(all[0]) != 1 || all[0][0].addr.String() != a {
+			t.Error(a, n, all, err)
+		}
+	}
 }
 
 func network(own, link string) Network {

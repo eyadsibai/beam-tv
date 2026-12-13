@@ -271,7 +271,8 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
   - two TVs set up in one run can't have the same name: setup asks again, where the second replaced the first;
   - the end of the input at a question stops setup with `stopped: no answer (the input ended)`, exit 1. What was set up by then stays;
   - no config file is made when nothing is saved;
-  - `beam wait-tv` with anything but a number of seconds says `usage: beam wait-tv [seconds]`.
+  - `beam setup` with a loopback address (a simulated TV's) asks it, with `BEAM_NO_DISCOVERY=1` too: what's sent there never leaves the computer;
+  - `beam wait-tv` stops when its time is up (5 s at the least), where a TV that took the connection and said nothing held it up for up to 18 s more. For a TV set up with no address it says so at once, and with anything but a number of seconds `usage: beam wait-tv [seconds]`.
 
 Each step is a PR. Main keeps working throughout, because the Python `beam` handles whatever Go doesn't do yet.
 
