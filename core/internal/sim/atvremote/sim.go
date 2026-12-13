@@ -10,7 +10,7 @@
 //     remote_configure and remote_set_active, then remote_start (power), the app in front
 //     (remote_ime_key_inject) and the volume (remote_set_volume_level); it takes key
 //     presses (POWER toggles, VOLUME_UP/DOWN/MUTE change the volume), app links and text
-//     (remote_ime_batch_edit), and can refuse a link or text with a remote_error, as a TV
+//     (remote_ime_batch_edit), and can refuse a link, text or keys with a remote_error, as a TV
 //     does;
 //   - a control endpoint, over plain HTTP on a port of its own: GET /_sim/state and
 //     POST /_sim/set (State's fields; "clear": true empties what it recorded, and
@@ -107,9 +107,16 @@ type State struct {
 	RefuseLink   int      `json:"refuse_link"`
 	RefuseGap    float64  `json:"refuse_gap"`
 	RefuseText   bool     `json:"refuse_text"`   // text (remote_ime_batch_edit) gets a remote_error
+	RefuseKeys   bool     `json:"refuse_keys"`   // keys (remote_key_inject) get a remote_error, and do nothing
 	Silent       []string `json:"silent"`        // "api", "pair": connections are taken, nothing is said
 	ClosePairing bool     `json:"close_pairing"` // the TV closes the pairing when the secret comes
-	RejectSecret bool     `json:"reject_secret"` // the TV says the secret is wrong (status 402)
+	// RefusePairing: the status (400, 401) the TV answers the first pairing message with
+	// (0: it takes it)
+	RefusePairing int `json:"refuse_pairing"`
+	// MuteSecret: the TV says nothing to the secret, and keeps the connection
+	MuteSecret   bool `json:"mute_secret"`
+	DropPairing  bool `json:"drop_pairing"`  // the TV closes the pairing at its first message
+	RejectSecret bool `json:"reject_secret"` // the TV says the secret is wrong (status 402)
 	// PingEvery: seconds between pings (0: none). A connection takes it as it's set up: a
 	// change reaches the connections set up after it, not one already open
 	PingEvery float64 `json:"ping_every"`
@@ -121,6 +128,7 @@ type State struct {
 	Pairings        []Pairing `json:"pairings"`
 	Connections     int       `json:"connections"`      // remote connections that finished the handshake
 	Refused         int       `json:"refused"`          // remote connections refused: a client it doesn't know
+	PairOpen        int       `json:"pair_open"`        // connections to the pair port open now
 	PairConnections int       `json:"pair_connections"` // connections to the pair port
 	Pongs           int       `json:"pongs"`
 	Paired          int       `json:"paired"`      // client certificates it knows
@@ -153,9 +161,10 @@ type Sim struct {
 	// remotes: every remote connection past TLS, set up or not (a silent one too), from
 	// admission until serveRemote returns: forget_client closes them all
 	remotes map[net.Conn]bool
-	ime     int // the IME counter (bumped with each app change)
-	attempt int // pairing connections so far
-	codeOf  int // the attempt whose code State().Code is
+	pairs   map[net.Conn]bool // the pairing port's connections, for end_pairings
+	ime     int               // the IME counter (bumped with each app change)
+	attempt int               // pairing connections so far
+	codeOf  int               // the attempt whose code State().Code is
 	// pairEnded, if set, hears of each pairing attempt as it ends (its number, from 1):
 	// for a test that must know an attempt is over
 	pairEnded func(attempt int)
@@ -188,7 +197,7 @@ func Start(opts Options) (*Sim, error) {
 		return nil, err
 	}
 	s := &Sim{opts: opts, cert: cert, serverKey: key, st: defaultState(), paired: map[[32]byte]bool{},
-		conns: map[*remoteConn]bool{}, all: map[net.Conn]bool{}, remotes: map[net.Conn]bool{}, ime: 1, t0: time.Now()}
+		conns: map[*remoteConn]bool{}, all: map[net.Conn]bool{}, remotes: map[net.Conn]bool{}, pairs: map[net.Conn]bool{}, ime: 1, t0: time.Now()}
 	if opts.NamesCAs {
 		ca, err := serverCert("", "an unrelated CA", DefaultMAC)
 		if err != nil {
@@ -360,12 +369,16 @@ func (s *Sim) servePairing(c net.Conn) {
 	// code goes when it ends, unless a later attempt has put up another since.
 	s.mu.Lock()
 	s.st.PairConnections++
+	s.st.PairOpen++
+	s.pairs[c] = true
 	s.attempt++
 	attempt := s.attempt
 	s.st.Code = ""
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
+		s.st.PairOpen--
+		delete(s.pairs, c)
 		if s.codeOf == attempt {
 			s.st.Code = ""
 		}
@@ -406,6 +419,16 @@ func (s *Sim) servePairing(c net.Conn) {
 		var reply []byte
 		switch {
 		case m.has(poloPairingRequest):
+			s.mu.Lock()
+			drop, refuse := s.st.DropPairing, s.st.RefusePairing
+			s.mu.Unlock()
+			if refuse != 0 {
+				writeFrame(t, poloFailure(refuse))
+				return
+			}
+			if drop {
+				return
+			}
 			req, _ := m.msg(poloPairingRequest)
 			client = Pairing{Client: req.str(2), Service: req.str(1)}
 			reply = pairingAck(s.opts.Name)
@@ -422,8 +445,11 @@ func (s *Sim) servePairing(c net.Conn) {
 		case m.has(poloSecret):
 			sec, _ := m.msg(poloSecret)
 			s.mu.Lock()
-			closing, reject := s.st.ClosePairing, s.st.RejectSecret
+			closing, reject, mute := s.st.ClosePairing, s.st.RejectSecret, s.st.MuteSecret
 			s.mu.Unlock()
+			if mute {
+				continue
+			}
 			if closing {
 				return
 			}
@@ -544,7 +570,9 @@ func (s *Sim) serveRemote(c net.Conn) {
 			s.mu.Unlock()
 		case m.has(rmKeyInject):
 			k, _ := m.msg(rmKeyInject)
-			s.key(Key{Code: int(k.uint(1)), Direction: int(k.uint(2))})
+			if s.key(Key{Code: int(k.uint(1)), Direction: int(k.uint(2))}) {
+				rc.send(refusal(raw))
+			}
 		case m.has(rmAppLinkLaunch):
 			l, _ := m.msg(rmAppLinkLaunch)
 			s.launch(rc, l.str(1))
@@ -623,11 +651,16 @@ func (s *Sim) volumeMessage() []byte {
 	return setVolume(*s.st.Volume, s.st.Max, s.st.Muted)
 }
 
-func (s *Sim) key(k Key) {
+// key records a key the TV got and does what it does; true when the TV refuses it
+// (refuse_keys), which then does nothing.
+func (s *Sim) key(k Key) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	k.At = time.Since(s.t0).Seconds()
 	s.st.Keys = append(s.st.Keys, k)
+	if s.st.RefuseKeys {
+		return true
+	}
 	switch k.Code {
 	case keyPower:
 		if s.st.Power == "on" {
@@ -639,7 +672,7 @@ func (s *Sim) key(k Key) {
 		}
 	case keyVolumeUp, keyVolumeDown:
 		if s.st.Volume == nil {
-			return
+			return false
 		}
 		v := *s.st.Volume
 		if k.Code == keyVolumeUp && v < s.st.Max {
@@ -655,6 +688,7 @@ func (s *Sim) key(k Key) {
 			s.broadcast(s.volumeMessage())
 		}
 	}
+	return false
 }
 
 const marketLaunch = "market://launch?id="
@@ -731,14 +765,14 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 
 // Set changes the TV: a State's fields by their JSON names, and "clear" (true: forget what
-// clients did) and "forget_client" (true: forget every paired client, and end their
+// clients did), "end_pairings" (true: close the pairings under way) and "forget_client" (true: forget every paired client, and end their
 // connections). A change of power, app or volume is told to the clients connected, as a
 // TV tells its remotes.
 func (s *Sim) Set(changes map[string]json.RawMessage) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := s.st
-	var forget bool
+	var forget, endPairings bool
 	for k, raw := range changes {
 		var err error
 		switch k {
@@ -750,6 +784,8 @@ func (s *Sim) Set(changes map[string]json.RawMessage) error {
 			}
 		case "forget_client":
 			err = decode(raw, &forget)
+		case "end_pairings":
+			err = decode(raw, &endPairings)
 		case "power":
 			err = decode(raw, &st.Power)
 			if err == nil && st.Power != "on" && st.Power != "standby" {
@@ -782,6 +818,8 @@ func (s *Sim) Set(changes map[string]json.RawMessage) error {
 			err = decode(raw, &st.RefuseGap)
 		case "refuse_text":
 			err = decode(raw, &st.RefuseText)
+		case "refuse_keys":
+			err = decode(raw, &st.RefuseKeys)
 		case "silent":
 			err = decode(raw, &st.Silent)
 			if st.Silent == nil {
@@ -789,6 +827,12 @@ func (s *Sim) Set(changes map[string]json.RawMessage) error {
 			}
 		case "close_pairing":
 			err = decode(raw, &st.ClosePairing)
+		case "refuse_pairing":
+			err = decode(raw, &st.RefusePairing)
+		case "mute_secret":
+			err = decode(raw, &st.MuteSecret)
+		case "drop_pairing":
+			err = decode(raw, &st.DropPairing)
 		case "reject_secret":
 			err = decode(raw, &st.RejectSecret)
 		case "ping_every":
@@ -814,6 +858,11 @@ func (s *Sim) Set(changes map[string]json.RawMessage) error {
 	}
 	old := s.st
 	s.st = st
+	if endPairings {
+		for c := range s.pairs {
+			c.Close()
+		}
+	}
 	if forget {
 		clear(s.paired)
 		for c := range s.remotes { // the pairing port's connections stay open

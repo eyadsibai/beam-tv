@@ -385,6 +385,47 @@ func TestCancelled(t *testing.T) {
 	}
 }
 
+// Connecting, or looking the speaker's name up, goes no further than the command it was for.
+func TestNoDialOutlivesItsCall(t *testing.T) {
+	was := dial
+	defer func() { dial = was }()
+	ended := make(chan struct{})
+	dial = func(ctx context.Context, _, _ string) (net.Conn, error) {
+		<-ctx.Done()
+		close(ended)
+		return nil, ctx.Err()
+	}
+	s := &Speaker{host: "den.local", port: 1, zone: "main"}
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(100*time.Millisecond, cancel)
+	if _, err := s.get(ctx, "main/getStatus"); err == nil {
+		t.Error("an answer")
+	}
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Error("still connecting")
+	}
+}
+
+// What dials knows how long the call has, though net/http doesn't tell it.
+func TestDialKnowsItsTime(t *testing.T) {
+	was := dial
+	defer func() { dial = was }()
+	var left time.Duration
+	dial = func(ctx context.Context, _, _ string) (net.Conn, error) {
+		end, _ := ctx.Deadline()
+		left = time.Until(end)
+		return nil, errors.New("not now")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	(&Speaker{host: "den.local", port: 1, zone: "main"}).get(ctx, "main/getStatus")
+	if left <= 2*time.Second || left > 4*time.Second {
+		t.Errorf("%v left of 4s", left)
+	}
+}
+
 func TestNoProxy(t *testing.T) {
 	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
 	t.Setenv("http_proxy", "http://127.0.0.1:1")

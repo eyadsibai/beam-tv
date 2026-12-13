@@ -639,9 +639,6 @@ func TestSamsungOpsInGo(t *testing.T) {
 			t.Errorf("lg op %d not in Go", o)
 		}
 	}
-	if inGo("androidtv", opStatus) {
-		t.Error("androidtv in Go")
-	}
 }
 
 // noInputsTV can't list its inputs, and has no menu of them.
@@ -877,7 +874,8 @@ func (d pairAtDriver) PairAt(ctx context.Context, addr string, out io.Writer) (s
 	return "paired " + addr, nil
 }
 
-// beam pair <address> pairs the TV there; a driver that can't hands it back.
+// beam pair <address> pairs the TV there; a driver that can't refuses the address,
+// and never pairs with its own TV instead.
 func TestPairWithAnAddress(t *testing.T) {
 	var out, errOut bytes.Buffer
 	d := pairingDriver{fakeDriver: fakeDriver{s: bareTV{}}}
@@ -885,8 +883,9 @@ func TestPairWithAnAddress(t *testing.T) {
 	if code := c.pair(context.Background(), []string{"127.0.0.9"}); code != 0 || out.String() != "paired 127.0.0.9\n" {
 		t.Errorf("exit %d, %q %q", code, out.String(), errOut.String())
 	}
-	c = &command{beam: &beam{stdout: &out, stderr: &errOut, half: true, argv: []string{"pair", "x"}}, kind: "samsung", drv: d}
-	if code := c.pair(context.Background(), []string{"127.0.0.9"}); code != 2 || errOut.String() != "beam: beam-core tv can't do pair x\n" {
+	c = &command{beam: &beam{stdout: &out, stderr: &errOut, half: true}, kind: "samsung", tv: "living", drv: d}
+	if code := c.pair(context.Background(), []string{"127.0.0.9"}); code != 2 || errOut.String() != "beam: beam pair takes no address for the living ("+d.Info().Kind+
+		"); to set up the TV at an address: beam setup <ip>\n" || out.Len() != len("paired 127.0.0.9\n") {
 		t.Errorf("not an AddressPairer: exit %d, %q", code, errOut.String())
 	}
 }

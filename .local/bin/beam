@@ -141,10 +141,12 @@ SHARE="${SELF%/*}/../share/beam"
 # mute, unmute, input, key, the media keys, pipe, remote, what it can't do and beam tv
 # [<command>] on an HDMI-CEC TV; LG's but devmode, youtube search and
 # beam tv find (beam discover) on a Samsung TV; status, on, vol, mute, unmute, play,
-# pause, stop and youtube (beam tv <them> too) on a Google Cast device; vol, mute and unmute
-# through a speaker of any kind (Sonos, HEOS, MusicCast), for any TV; and beam sonos's own
-# commands. It hands the rest back with BEAM_CORE_DECLINED set: other kinds of TV, the rest
-# of a linked speaker's side, scenes, setup.
+# pause, stop and youtube (beam tv <them> too) on a Google Cast device; status, on, off, vol,
+# mute, unmute, key, input, app, open, youtube, the media keys and pair on an Android TV
+# (status and app only without network debugging); vol, mute and unmute through a speaker of
+# any kind (Sonos, HEOS, MusicCast), for any TV; and beam sonos's own commands. It hands the
+# rest back with BEAM_CORE_DECLINED set: other kinds of TV, the rest of a linked speaker's
+# side, scenes, setup.
 # What this script does for an LG, Samsung or HDMI-CEC TV itself goes to beam-core too (core_tv),
 # so Beam needs it. BEAM_NO_CORE=1 keeps whole commands here; the TV's half is still beam-core's.
 CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
@@ -1482,8 +1484,7 @@ devmode() {
       any=1
       BEAM_TV="$name" core_tv devmode "$@" || rc=1
     done < <("${SETTINGS[@]}" tvs --json | jq -r '.[] | select(.kind == "lg") | .name')
-    ((any)) || BEAM_TV="$BEAM_TV" core_tv devmode "$@" || rc=1
-    return "$rc"
+    ((any)) && return "$rc"
   fi
   [[ ${BEAM_TV_KIND:-lg} == lg ]] || die "devmode is for LG webOS TVs only"
   core_tv devmode "$@"

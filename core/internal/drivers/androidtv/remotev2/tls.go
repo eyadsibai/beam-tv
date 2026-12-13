@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 // cipherSuites are the TLS 1.2 suites this client offers: those of OpenSSL's defaults (what
@@ -47,8 +49,7 @@ func (c *Client) dial(ctx context.Context, addr string) (*tls.Conn, error) {
 		ctx, cancel = context.WithTimeout(ctx, c.stepTimeout())
 		defer cancel()
 	}
-	d := tls.Dialer{Config: c.tlsConfig()}
-	conn, err := d.DialContext(ctx, "tcp", addr)
+	conn, err := netdial.DialTLS(ctx, "tcp", addr, c.tlsConfig())
 	if err != nil {
 		return nil, err
 	}

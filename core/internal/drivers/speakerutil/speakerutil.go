@@ -27,13 +27,24 @@ type Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 
 // Transport sends one request on a connection of its own, to the speaker itself: never
 // through a proxy, and, as it's used without an http.Client, never anywhere a redirect
-// points. What the speaker sends first is kept in seen, for a reply that isn't HTTP.
-func Transport(dial Dial, seen *FirstLine) *http.Transport {
+// points. What the speaker sends first is kept in seen, for a reply that isn't HTTP. ctx is
+// the request's: net/http dials without its deadline, and dial needs it, to leave the next
+// address some time when a name's first one doesn't answer.
+func Transport(ctx context.Context, dial Dial, seen *FirstLine) *http.Transport {
+	end, ends := ctx.Deadline()
 	return &http.Transport{
 		Proxy: nil,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if ends {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithDeadline(ctx, end)
+				defer cancel()
+			}
 			c, err := dial(ctx, network, addr)
 			if err != nil {
+				if ctx.Err() != nil { // out of time: the request's own error, whichever is seen first
+					err = ctx.Err()
+				}
 				return nil, err
 			}
 			return &recordingConn{Conn: c, seen: seen}, nil

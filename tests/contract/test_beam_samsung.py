@@ -16,14 +16,10 @@ their shape. Nothing here reaches past loopback: Wake-on-LAN is made, not sent
 import contextlib
 import json
 import os
-import pty
 import re
-import select
 import shutil
 import subprocess
 import sys
-import termios
-import time
 import unittest
 
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
@@ -537,6 +533,14 @@ class TVCommands(BeamTestCase):
                 for args in (("apps", "--all"), ("apps", "--all", "--json")):
                     self.fails(*args, code=2, err=b"beam: the living (samsung) can't list its apps\n", impl=impl)
 
+    def test_apps_with_no_address(self):
+        # The IDs Beam knows are a guess about a TV that's there: with no address, an error
+        self.home.tvs(("living", "samsung"))
+        for args in (("tv", "apps"), ("tv", "apps", "--json"), ("apps", "--all")):
+            for impl in ("go", "python"):
+                with self.subTest(args=args, impl=impl):
+                    self.fails(*args, err=b"samsungtv: no TV set up yet. Run: beam setup\n", impl=impl)
+
     def test_apps_as_json(self):
         want = {"listed": True, "apps": [{"id": i, "name": n} for i, n in LISTED]}
         self.ok("tv", "apps", "--json", out=(json.dumps(want) + "\n").encode())
@@ -637,68 +641,47 @@ class Remote(BeamTestCase):
     def test_needs_a_terminal(self):
         self.fails("remote", err=b"samsungtv: remote needs a terminal\n")
 
+    def remote(self, **kw):
+        return harness.Terminal(self, [str(self.home.beam_path), "remote"], self.home.env, self.home.root, **kw)
+
     def test_keys_from_the_terminal(self):
-        master, slave = pty.openpty()
-        proc = subprocess.Popen([str(self.home.beam_path), "remote"], stdin=slave, stdout=slave, stderr=slave,
-                                env=self.home.env, cwd=self.home.root)
-        os.close(slave)
-        out = b""
-        try:
-            def read_until(want, timeout=30):
-                nonlocal out
-                end = time.monotonic() + timeout
-                while want not in out and time.monotonic() < end:
-                    if select.select([master], [], [], 0.2)[0]:
-                        try:
-                            out += os.read(master, 4096)
-                        except OSError:
-                            break
-                return want in out
-            self.assertTrue(read_until(b"q quit"), out)
-            # The help comes before the terminal goes raw, which drops what was typed before it
-            # (samsungtvws connects at the first key): wait for raw mode
-            def raw():
-                lflag = termios.tcgetattr(master)[3]
-                return not lflag & (termios.ICANON | termios.ECHO)
-            sam.wait_for(raw, timeout=30, what="the remote to put the terminal in raw mode")
-            for k in (b"\x1b[A", b"h", b"+"):
-                os.write(master, k)
-                sam.wait_for(lambda k=k: len(self.sim.state()["keys"]) == [b"\x1b[A", b"h", b"+"].index(k) + 1,
-                             what="the key")
-            os.write(master, b"q")
-            self.assertEqual(proc.wait(30), 0)
-        finally:
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait()
-            os.close(master)
+        term = self.remote()
+        term.wait_for(b"q quit\r\n")
+        # The help comes before the terminal goes raw, which drops what was typed before it
+        # (samsungtvws connects at the first key): wait for raw mode
+        term.wait_raw()
+        for n, k in enumerate((b"\x1b[A", b"h", b"+"), 1):
+            term.write(k)
+            sam.wait_for(lambda n=n: len(self.sim.state()["keys"]) == n, what="the key")
+        term.write(b"q")
+        self.assertEqual(term.wait(), 0)
+        self.assertTrue(term.restored(), "the terminal wasn't put back as it was")
         self.assertEqual(self.sim.state()["keys"], ["KEY_UP", "KEY_HOME", "KEY_VOLUP"])
         help_text = (b"remote: arrows move \xc2\xb7 Enter OK \xc2\xb7 Backspace back \xc2\xb7 h home \xc2\xb7 s source "
                      b"\xc2\xb7 i info\r\n        + / - volume \xc2\xb7 m mute \xc2\xb7 space pause \xc2\xb7 p play "
                      b"\xc2\xb7 q quit\r\n")
-        self.assertTrue(out.startswith(help_text), out)
+        self.assertTrue(term.out.startswith(help_text), term.out)
 
     def test_the_terminal_goes_away(self):
         """Its window closed: beam remote ends, exit 0, with nothing on stderr."""
-        master, slave = pty.openpty()
-        proc = subprocess.Popen([str(self.home.beam_path), "remote"], stdin=slave, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, env=self.home.env, cwd=self.home.root)
-        os.close(slave)
-        try:
-            sam.wait_for(lambda: not termios.tcgetattr(master)[3] & (termios.ICANON | termios.ECHO), timeout=30,
-                         what="the remote to put the terminal in raw mode")
-            os.write(master, b"h")
-            sam.wait_for(lambda: self.sim.state()["keys"] == ["KEY_HOME"], what="the key")
-            os.close(master)
-            master = None
-            out, err = proc.communicate(timeout=30)
-        finally:
-            if master is not None:
-                os.close(master)
-            if proc.poll() is None:
-                proc.kill()
-                proc.communicate()
-        self.assertEqual((proc.returncode, err), (0, b""), out)
+        term = self.remote(stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        term.wait_raw()
+        term.write(b"h")
+        sam.wait_for(lambda: self.sim.state()["keys"] == ["KEY_HOME"], what="the key")
+        term.hang_up()
+        out, err = term.p.communicate(timeout=30)
+        self.assertEqual((term.p.returncode, err), (0, b""), out)
+
+    def test_a_terminal_nobody_reads(self):
+        """Neither raw mode nor the end of the remote waits for its output to be read: on
+        macOS a terminal's settings changed with TCSADRAIN do (Linux never waits)."""
+        term = self.remote(reads=False)
+        term.wait_raw()
+        term.write(b"h")
+        sam.wait_for(lambda: self.sim.state()["keys"] == ["KEY_HOME"], what="the key")
+        term.write(b"q")
+        self.assertEqual(term.wait(), 0)
+        self.assertTrue(term.restored(), "the terminal wasn't put back as it was")
 
 
 def repair(tc):
@@ -825,6 +808,43 @@ class Pairing(BeamTestCase):
                 self.fails("tv", "pair", self.sim.host, out=out, err=err)
                 self.assertEqual((self.home.config.read_text(),
                                   sorted(p.name for p in self.home.keys_dir.iterdir())), before)
+
+    def test_pair_with_an_address_that_cant_be_saved(self):
+        # Neither the config nor what Beam learned can be written: no token is left behind, and
+        # one that was there stays
+        if os.getuid() == 0:
+            self.skipTest("root writes to a read-only folder")
+        self.home.state.mkdir(parents=True, exist_ok=True)
+        self.home.tv(NOWHERE)
+        for old in (None, "87654321"):
+            with self.subTest(old=old):
+                if old:
+                    self.home.token("samsung").write_text(old)
+                    self.home.token("samsung").chmod(0o600)
+                before = {p.name: p.read_text() for p in self.home.keys_dir.iterdir()}
+                places = (self.home.config, self.home.config.parent, self.home.state)
+                modes = [p.stat().st_mode & 0o777 for p in places]
+                try:
+                    for p in places:
+                        p.chmod(0o500)
+                    self.fails("pair", self.sim.host, out=PROMPT,
+                               err=re.compile(rb"\Asamsungtv: can't save the TV in Beam's settings: .+\n\Z"))
+                finally:
+                    for p, mode in zip(places, modes, strict=True):
+                        p.chmod(mode)
+                self.assertEqual({p.name: p.read_text() for p in self.home.keys_dir.iterdir()}, before)
+
+    def test_pair_with_an_address_when_the_config_is_read_only(self):
+        # What Beam learned says the new TV, but the config's own BEAM_TV wins: it says so
+        if os.getuid() == 0:
+            self.skipTest("root writes to a read-only file")
+        self.home.tv(NOWHERE)
+        self.home.config.chmod(0o400)
+        self.addCleanup(self.home.config.chmod, 0o644)
+        self.ok("pair", self.sim.host, out=PROMPT + b"paired.\nyour config (" + str(self.home.config).encode()
+                + b") is read-only and still picks living: set BEAM_TV=samsung there, or name the TV "
+                  b"(beam -t samsung ...)\n")
+        self.ok("-t", "samsung", "vol", out=b"15\n")
 
     def test_pair_with_an_address_and_samsungtv_host_is_refused(self):
         before = self.home.config.read_text()
@@ -981,16 +1001,77 @@ class Log(BeamTestCase):
                 self.assertNotIn(secret.encode(), stderr)
 
 
+class TokenEchoed(BeamTestCase):
+    """A TV that repeats the token it was sent, anywhere it can: neither stdout, stderr nor the
+    log has it, saved or not, from any command, whichever beam does it."""
+
+    TOKEN = "27182818"   # invented
+    COMMANDS = (("tv", "key", "up"), ("key", "up"), ("tv", "open", "https://example.com/"), ("play",), ("tv", "pair"),
+                ("pair",))
+    # what the TV does, and the part of it Beam says
+    PLACES = {
+        "the event": ({"refusal": {"event": TOKEN, "from": "host"}}, "{'from': 'host'}"),
+        "the end of the event": ({"refusal": {"event": f"ms.channel.unauthorized.{TOKEN}", "from": "host"}},
+                                 "{'from': 'host'}"),
+        "from": ({"refusal": {"event": "ms.channel.unauthorized", "from": TOKEN}},
+                 "{'event': 'ms.channel.unauthorized'}"),
+        "the HTTP reason": ({"reason": f"Forbidden {TOKEN}"}, "Handshake status 403 Forbidden"),
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(repair, self)
+
+    def runs(self, saved, *commands):
+        """Each command, both ways, with the token saved or not: the output of each, checked
+        with the log for the token."""
+        log = self.home.state / "beam.log"
+        for args in commands:
+            for impl in ("go", "python"):
+                with self.subTest(args=args, impl=impl, saved=saved):
+                    if saved:
+                        self.home.token().write_text(self.TOKEN)
+                    else:
+                        self.home.token().unlink(missing_ok=True)
+                    log.unlink(missing_ok=True)
+                    p = self.beam(*args, env={"BEAM_LOG_DEBUG": "1"}, impl=impl)
+                    logged = log.read_text()
+                    self.assertIn("exit 1 in", logged)
+                    for what, text in (("stdout", p.stdout), ("stderr", p.stderr), ("the log", logged.encode())):
+                        self.assertNotIn(self.TOKEN.encode(), text, what)
+                    yield p
+
+    def test_the_remote_channel(self):
+        for place, (changes, said) in self.PLACES.items():
+            for saved in (True, False):
+                with self.subTest(place=place):
+                    self.sim.reset()
+                    self.sim.set(**changes)
+                    for p in self.runs(saved, *self.COMMANDS, ("pair", self.sim.host), ("tv", "pair", self.sim.host)):
+                        self.assertEqual(p.returncode, 1, p.stderr)
+                        self.assertIn(said.encode(), p.stderr)
+
+    def test_dlna(self):
+        # dlna says what the TV answered, so here only the second guard keeps it in
+        self.sim.set(fault=f"no {self.TOKEN} here")
+        for p in self.runs(True, ("vol", "20"), ("tv", "vol", "20"), ("mute",)):
+            self.assertEqual(p.returncode, 1, p.stderr)
+            self.assertIn(b"no a key here", p.stderr)
+
+
 class HandedBack(BeamTestCase):
     """What beam-core hands back to the bash beam on a Samsung TV: the same as without it."""
 
     def test_what_only_bash_says(self):
         # devmode and youtube search --on-tv: the bash beam says Samsung can't; the Go beam's
         # words would differ, so the same words mean it went back
-        for args in (("devmode",), ("youtube", "search", "--on-tv", "cats")):
+        for args in (("devmode",), ("devmode", "renew"), ("devmode", "renew", "--quiet"),
+                     ("youtube", "search", "--on-tv", "cats")):
             with self.subTest(args=args):
                 self.assertEqual(self.same_both_ways(*args), [f"beam {' '.join(args)}"])
                 self.assertNotEqual(self.beam(*args).returncode, 0)
+        for args in (("devmode",), ("devmode", "renew")):
+            self.fails(*args, err=b"beam: devmode is for LG webOS TVs only\n")
 
     # The checks above catch a beam-core that isn't asked or answers itself
     def test_a_beam_core_that_does_nothing_fails_them(self):

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 // output runs a command for its output, as subprocess.run(capture_output=True, timeout):
@@ -80,16 +81,16 @@ func MDNS(name string) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	ips, err := net.DefaultResolver.LookupIP(ctx, "ip4", name)
-	if err != nil || len(ips) == 0 {
+	a, err := netdial.ResolveUDP4(ctx, net.JoinHostPort(name, "0"))
+	if err != nil {
 		return ""
 	}
-	return ips[0].String()
+	return a.IP.String()
 }
 
 // Knock connects to host's port and lets go: whether it answered within wait.
 func Knock(host, port string, wait time.Duration) bool {
-	c, err := net.DialTimeout("tcp", net.JoinHostPort(host, port), wait)
+	c, err := netdial.Dialer{Timeout: wait}.DialContext(context.Background(), "tcp", net.JoinHostPort(host, port))
 	if err != nil {
 		return false
 	}

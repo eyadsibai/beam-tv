@@ -3,11 +3,14 @@ package samsung
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
@@ -41,6 +44,26 @@ func TestPairAt(t *testing.T) {
 	}
 	if d.host != "127.0.0.9" || d.name != "living" {
 		t.Errorf("the driver moved: %s %s", d.name, d.host)
+	}
+}
+
+// Two lines at one address (a box that casts too, or the TV twice): the TV the command was
+// for is paired, or one of its kind, never another kind's line.
+func TestPairAtOfTwoAtOneAddress(t *testing.T) {
+	for _, c := range []struct{ named, want string }{{"living", "living"}, {"elsewhere", "hall"}} {
+		fresh(t, "BEAM_TV_cast=\"chromecast 127.0.0.1\"\nBEAM_TV_hall=\"samsung 127.0.0.1\"\nBEAM_TV_living=\"samsung 127.0.0.1\"\n")
+		t.Setenv("BEAM_TV", "")
+		d := newFakeTV(t).driver()
+		d.name = c.named
+		if _, err := d.PairAt(context.Background(), "127.0.0.1", &bytes.Buffer{}); err != nil {
+			t.Fatal(err)
+		}
+		if names := keysDir(t); len(names) != 1 || names[0] != c.want+".samsung-token" {
+			t.Errorf("for %s: keys %v", c.named, names)
+		}
+		if s, _ := config.ReadSettings(config.ConfigFile()); s.Value("BEAM_TV") != c.want || s.Value("BEAM_TV_cast") != "chromecast 127.0.0.1" {
+			t.Errorf("for %s: %s current", c.named, s.Value("BEAM_TV"))
+		}
 	}
 }
 
@@ -102,10 +125,128 @@ func TestPairAtThatCantBeSaved(t *testing.T) {
 		os.Chmod(d, 0o500)
 		defer os.Chmod(d, 0o700)
 	}
-	line, err := tv.driver().PairAt(context.Background(), "127.0.0.1", &bytes.Buffer{})
-	if err == nil || line != "" || !strings.HasPrefix(err.Error(), "can't save the TV in Beam's settings: ") ||
-		strings.Contains(err.Error(), "12345678") {
-		t.Errorf("%q %v", line, err)
+	tok := filepath.Join(config.KeysDir(), "samsung.samsung-token")
+	for _, old := range []string{"", "87654321"} { // none is left behind, and one that was there stays
+		if old != "" {
+			config.WritePrivate(tok, []byte(old))
+		}
+		line, err := tv.driver().PairAt(context.Background(), "127.0.0.1", &bytes.Buffer{})
+		if err == nil || line != "" || !strings.HasPrefix(err.Error(), "can't save the TV in Beam's settings: ") ||
+			strings.Contains(err.Error(), "12345678") {
+			t.Errorf("%q %v", line, err)
+		}
+		if b, _ := os.ReadFile(tok); string(b) != old {
+			t.Errorf("the token was %q, and is %q", old, b)
+		}
+		if names := keysDir(t); len(names) != min(len(old), 1) {
+			t.Errorf("keys %v", names)
+		}
+	}
+}
+
+// A read-only config that sets BEAM_TV itself still picks that TV: the pairing says so.
+func TestPairAtWithAReadOnlyConfig(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root writes to a read-only file")
+	}
+	for conf, more := range map[string]string{
+		elsewhere: "\nyour config (CONFIG) is read-only and still picks living: set BEAM_TV=samsung there, or name the TV " +
+			"(beam -t samsung ...)",
+		strings.TrimPrefix(elsewhere, "BEAM_TV=living\n"): "", // it picks none: what Beam learned does
+	} {
+		fresh(t, conf)
+		t.Setenv("BEAM_TV", "living")
+		os.Chmod(config.ConfigFile(), 0o400)
+		line, err := newFakeTV(t).driver().PairAt(context.Background(), "127.0.0.1", &bytes.Buffer{})
+		if want := "paired." + strings.ReplaceAll(more, "CONFIG", config.ConfigFile()); err != nil || line != want {
+			t.Errorf("%q %v, want %q", line, err, want)
+		}
+	}
+}
+
+// PairAt fixes the modes older versions left, as every command does, and notes the tokens
+// saved for both TVs: neither is ever said.
+func TestPairAtTightensAndNotesTheTokens(t *testing.T) {
+	fresh(t, elsewhere+"BEAM_TV_hall=\"samsung 127.0.0.1\"\n")
+	tv := newFakeTV(t)
+	tv.set(func() { tv.deny = "ms.channel.unauthorized" })
+	living := filepath.Join(config.KeysDir(), "living.samsung-token")
+	config.WritePrivate(living, []byte("16180339"))
+	config.WritePrivate(filepath.Join(config.KeysDir(), "hall.samsung-token"), []byte("14142135"))
+	os.Chmod(living, 0o644)
+	os.Chmod(config.KeysDir(), 0o755)
+	if _, err := tv.driver().PairAt(context.Background(), "127.0.0.1", &bytes.Buffer{}); err == nil {
+		t.Fatal("paired")
+	}
+	for f, want := range map[string]os.FileMode{living: 0o600, config.KeysDir(): 0o700} {
+		if st, err := os.Stat(f); err != nil || st.Mode().Perm() != want {
+			t.Errorf("%s: %v %v", f, st.Mode(), err)
+		}
+	}
+	if s := beamlog.HideSecrets("16180339 14142135"); s != "a key a key" {
+		t.Errorf("said %q", s)
+	}
+}
+
+// A refusal repeats an event's name only in the channel's own shape, and "host": not a
+// token a TV puts in either, nor in its HTTP reason. What it calls a token is noted too.
+func TestARefusalNeverSaysAToken(t *testing.T) {
+	for _, c := range []struct{ event, from, want string }{
+		{"ms.channel.unauthorized", "host", "{'event': 'ms.channel.unauthorized', 'from': 'host'}"},
+		{"ms.error", "", "{'event': 'ms.error', 'from': 'host'}"},
+		{"27182818", "", "{'from': 'host'}"},
+		{"ms.27182818", "", "{'from': 'host'}"},
+		{"ms.channel.unauthorized.27182818", "", "{'from': 'host'}"},
+		{"ms.channel.x27182818", "", "{'from': 'host'}"},
+		{"ed.channel.unauthorized", "", "{'from': 'host'}"},
+		{"ms", "", "{'from': 'host'}"},
+		{"ms.channel.unauthorized\n", "", "{'from': 'host'}"},
+		{"ms.channel.unauthorized", "27182818", "{'event': 'ms.channel.unauthorized'}"},
+		{"ms.channel.unauthorized", "hosts", "{'event': 'ms.channel.unauthorized'}"},
+		{"27182818", "27182818", "{}"},
+	} {
+		for _, mode := range []device.PairMode{device.PairIfNeeded, device.PairAgain} {
+			fresh(t, living)
+			tv := newFakeTV(t)
+			tv.set(func() { tv.deny, tv.from = c.event, c.from })
+			s, _ := tv.driver().Connect(context.Background(), mode)
+			err := s.Key(context.Background(), "up")
+			s.Close()
+			want := "TV at 127.0.0.1 didn't take the key press (" + c.want + "). Is it on and paired?"
+			if err == nil || err.Error() != want {
+				t.Errorf("%q from %q: %v", c.event, c.from, err)
+			}
+		}
+	}
+	if s := beamlog.HideSecrets("31415926"); s != "a key" { // the fake's refusals carry it as "token"
+		t.Errorf("said %q", s)
+	}
+}
+
+// A token is noted however it comes: sent, or just issued, before it's saved.
+func TestTokensAreNoted(t *testing.T) {
+	fresh(t, living)
+	tv := newFakeTV(t)
+	tv.set(func() { tv.next = "17320508" })
+	config.WritePrivate(filepath.Join(config.KeysDir(), "living.samsung-token"), []byte("22360679"))
+	s := &session{d: tv.driver()} // not by Connect, which notes what's saved
+	if _, err := s.open(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if got := beamlog.HideSecrets("22360679 17320508"); got != "a key a key" {
+		t.Errorf("said %q", got)
+	}
+}
+
+// With no address, the app list is an error, not the IDs Beam knows; so is an app to open.
+func TestAppsWithNoAddress(t *testing.T) {
+	fresh(t, living)
+	d := newFakeTV(t).driver()
+	d.host = ""
+	list, err := connect(t, d).Apps(context.Background())
+	if len(list) != 0 || err == nil || errors.Is(err, device.ErrUnsupported) || err.Error() != "no TV set up yet. Run: beam setup" {
+		t.Errorf("%v %v", list, err)
 	}
 }
 

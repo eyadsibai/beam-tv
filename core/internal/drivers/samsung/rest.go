@@ -16,7 +16,9 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
 )
@@ -46,7 +48,7 @@ func tlsConfig(host string) *tls.Config {
 // is on the local network), no connection kept for later.
 func client(host string, timeout time.Duration) *http.Client {
 	return &http.Client{Timeout: timeout, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true,
-		TLSClientConfig: tlsConfig(host), DialContext: (&net.Dialer{Timeout: timeout}).DialContext}}
+		TLSClientConfig: tlsConfig(host), DialContext: netdial.Dialer{Timeout: timeout}.DialContext}}
 }
 
 // info is the TV's REST device info: its "device" (empty when there's none), and whether
@@ -164,10 +166,7 @@ func (d *Driver) installed(ctx context.Context, host, id string) bool {
 // since keeps that pairing: its token moves (not copies, so a later pairing that removes
 // the token can't find the old one to bring back).
 func (d *Driver) tokenFile() (string, error) {
-	main := d.mainToken()
-	own := func(addr string) string {
-		return filepath.Join(filepath.Dir(main), "override-"+addrSlug(addr)+".token")
-	}
+	main, own := d.mainToken(), overrideToken
 	if d.elsewhere() {
 		return own(override()), nil
 	}
@@ -182,6 +181,11 @@ func (d *Driver) tokenFile() (string, error) {
 		}
 	}
 	return main, nil
+}
+
+// overrideToken is the token file of the TV at addr, as SAMSUNGTV_HOST named it.
+func overrideToken(addr string) string {
+	return filepath.Join(config.KeysDir(), "override-"+addrSlug(addr)+".token")
 }
 
 // mainToken is the TV's own token file (keys/<tv>.samsung-token).
@@ -210,7 +214,9 @@ func addrSlug(addr string) string {
 }
 
 // tighten fixes the modes of the keys folder and the TV's token, as saved by older
-// versions with the default umask: the folder 0700, the token 0600.
+// versions with the default umask: the folder 0700, the token 0600. It's also where every
+// command starts, so it notes the TV's tokens, which must never be said or logged: even a
+// command that sends none may hear one back from the TV.
 func (d *Driver) tighten() {
 	dir := config.KeysDir()
 	if st, err := os.Stat(dir); err == nil && st.IsDir() && st.Mode().Perm()&0o077 != 0 {
@@ -218,6 +224,11 @@ func (d *Driver) tighten() {
 	}
 	if st, err := os.Stat(d.mainToken()); err == nil && st.Mode().Perm()&0o077 != 0 {
 		os.Chmod(d.mainToken(), 0o600)
+	}
+	for _, f := range []string{d.mainToken(), overrideToken(d.host), overrideToken(override())} {
+		if t, ok := pair.Load(f); ok {
+			beamlog.NoteSecret(t)
+		}
 	}
 }
 
