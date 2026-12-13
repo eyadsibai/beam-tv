@@ -24,6 +24,10 @@
           modRoot = "core";
           vendorHash = null;
           ldflags = [ "-s" "-w" ];
+          # core/cmd/atv-sim is the tests' Android TV simulator: built and tested, not shipped
+          postInstall = ''
+            rm $out/bin/atv-sim
+          '';
           # go test compares the Python-compatible helpers with python3 itself
           nativeCheckInputs = [ python3 ];
           __darwinAllowLocalNetworking = true;
