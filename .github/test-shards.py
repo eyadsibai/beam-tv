@@ -32,7 +32,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Seconds per module, by suite. Linux's are main run 49053882370's (test_beam_discover, _logs and _settings: run
-# 49110723421's, with the tests added since)
+# 49110723421's, with the tests added since; _scenes, _setup and _status: on a developer's computer)
 UNIT_LINUX = {
     "contract.test_beam_androidtv": 269, "contract.test_beam_cec": 96, "contract.test_beam_chromecast": 89,
     "contract.test_beam_discover": 66, "contract.test_beam_logs": 3, "contract.test_beam_settings": 19,
@@ -42,6 +42,7 @@ UNIT_LINUX = {
     "contract.test_dlna": 43, "contract.test_lg": 108, "contract.test_lg_local": 11, "contract.test_lg_screen": 23,
     "test_androidtv_adb": 17, "test_apps": 2, "test_beam": 45, "test_broadcast": 68, "test_cast_service": 10,
     "test_chromecast": 11, "test_completions": 43, "test_emulator_script": 28,
+    "contract.test_beam_scenes": 18, "contract.test_beam_setup": 120, "contract.test_beam_status": 25,
     "test_library": 6, "test_links": 5, "test_log": 38, "test_mcp": 13, "test_no_discovery": 6,
     "test_screensetup": 12, "test_sleep": 18, "test_sonos": 9, "test_speaker": 40, "test_stdin": 21,
     "test_tv_emulator": 7, "test_web": 8,
