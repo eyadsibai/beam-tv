@@ -1,5 +1,6 @@
 """How CI installs Ubuntu packages (.github/apt-install.sh): from Ubuntu alone, again when the
-network fails, and never going on without one. apt itself is a stand-in here."""
+network fails, and never going on without one. apt itself is a stand-in here. And that the
+workflows' own checks can fail."""
 
 import os
 import pathlib
@@ -94,6 +95,35 @@ case "$*" in *" install "*) for p; do [ "$p" = "{lacks}" ] && exit 100; : > "{se
                     self.assertNotRegex(line, r"&&|\|", workflow.name)
                 if re.search(r"\bapt(-get)?\b.* install\b", line):
                     self.assertIn("command -v apt-get", line, workflow.name)
+
+
+# A check joined to more with &&: `test a && test b`, `[ a ] && [ b ]`. (`[ a ] && { ...; }` is an if.)
+JOINED = re.compile(r"(?:^|[;({]|\b(?:run:|do|then|else))\s*(?:!\s*)?(?:test\s[^|]*&&|\[\[?\s[^|]*&&\s*(?:!\s*)?(?:test|\[\[?)\s)")
+
+
+def joined(script):
+    """The lines of a workflow with checks joined by && and no || for when one fails."""
+    script = re.sub(r"\\\n\s*", " ", re.sub(r"&&[ \t]*\n\s*", "&& ", script))
+    return [line.strip() for line in script.splitlines()
+            if not line.lstrip().startswith("#") and "||" not in line and JOINED.search(line)]
+
+
+class WorkflowChecks(unittest.TestCase):
+    """bash -e goes on when a fails in `a && b`, unless it's the last command: install.sh's checks
+    in CI couldn't fail so. Each check has a line of its own, the last one too: another may follow it."""
+
+    def test_each_check_can_fail(self):
+        for workflow in (ROOT / ".github" / "workflows").glob("*.yml"):
+            self.assertEqual(joined(workflow.read_text()), [], f"{workflow.name}: give each check a line of its own")
+
+    def test_what_counts_as_joined(self):
+        for bad in ("  test -L a && test -L b", "run: test -f a && echo ok", "test -L a \\\n  && test -L b", "test -L a &&\n  test -L b",
+                    "for f in a b; do test -f $f && test -s $f; done", "[ -n a ] && [ -n b ]", "! test -e a && test -e b",
+                    "[[ a ]] && test b"):
+            self.assertEqual(len(joined(bad)), 1, bad)
+        for good in ("test -L a\ntest -L b", "[ -n a ] && [ -n b ] || exit 1", "[ $n = 5 ] && { echo no; exit 1; }",
+                     "# test a && test b", "cd core && go test ./...", "a=$(b) && break"):
+            self.assertEqual(joined(good), [], good)
 
 
 if __name__ == "__main__":
