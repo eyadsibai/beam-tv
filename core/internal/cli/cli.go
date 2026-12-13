@@ -374,6 +374,11 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if kind != "" && !inGo(kind, o) || spk != nil && speakerless(o) && !tvForm(words) {
 		return b.declined()
 	}
+	// beam tv <command> for a kind Go has only some commands of (Samsung) stays its tool's,
+	// but for on and off: Go's beam form of a command isn't the tool's own yet
+	if tvForm(words) && goKinds[kind] != nil && o != opOn && o != opOff {
+		return b.declined()
+	}
 	if err := b.export(tv); err != nil {
 		return b.declined()
 	}
