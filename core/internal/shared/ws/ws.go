@@ -15,8 +15,11 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -35,16 +38,23 @@ type Conn struct {
 	closed    bool
 }
 
-// HandshakeError is a handshake the other end answered with something else than 101.
-type HandshakeError struct{ status string }
+// HandshakeError is a handshake the other end answered with something else than 101. Only
+// the status code is the other end's: its own reason is never kept, as it may repeat what
+// the request's link carried (a Samsung TV's token).
+type HandshakeError struct{ code int }
 
 func (e HandshakeError) Error() string {
-	return "server rejected WebSocket connection: HTTP " + e.status
+	return "server rejected WebSocket connection: HTTP " + e.Status()
 }
 
-// Status is the status line's code and reason, as the server sent them ("503 Service
-// Unavailable").
-func (e HandshakeError) Status() string { return e.status }
+// Status is the server's status code and that code's standard text ("503 Service
+// Unavailable"), or the code alone when it isn't a standard one.
+func (e HandshakeError) Status() string {
+	return strings.TrimSpace(strconv.Itoa(e.code) + " " + http.StatusText(e.code))
+}
+
+// statusRe is an HTTP status code.
+var statusRe = regexp.MustCompile(`^[1-5][0-9][0-9]$`)
 
 // maxMessage is the most a message (or a frame) may be: far more than a TV sends.
 const maxMessage = 256 << 20
@@ -135,7 +145,7 @@ func DialURL(ctx context.Context, u *url.URL, cfg *tls.Config) (*Conn, error) {
 		return fail(err)
 	}
 	parts := strings.SplitN(strings.TrimSpace(status), " ", 3)
-	if len(parts) < 2 || !strings.HasPrefix(parts[0], "HTTP/") {
+	if len(parts) < 2 || !strings.HasPrefix(parts[0], "HTTP/") || !statusRe.MatchString(parts[1]) {
 		return fail(fmt.Errorf("did not receive a valid HTTP response"))
 	}
 	accept := ""
@@ -153,7 +163,8 @@ func DialURL(ctx context.Context, u *url.URL, cfg *tls.Config) (*Conn, error) {
 		}
 	}
 	if parts[1] != "101" {
-		return fail(HandshakeError{strings.Join(parts[1:], " ")})
+		code, _ := strconv.Atoi(parts[1])
+		return fail(HandshakeError{code})
 	}
 	sum := sha1.Sum([]byte(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
 	if accept != base64.StdEncoding.EncodeToString(sum[:]) {

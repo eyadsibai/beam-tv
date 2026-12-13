@@ -119,10 +119,17 @@ jobs:
           cec-ctl -d "$player" --to 0 --give-device-power-status
           echo "CECTV_ADAPTER=$player" >> "$GITHUB_ENV"
 
-      # cec-client from nixpkgs: Ubuntu's libcec is built without the Linux CEC framework
-      - name: cectv against it
+      - uses: actions/setup-go@v5
+        if: steps.vivid.outputs.loaded == '1'
+        with:
+          go-version: stable
+          cache: false
+
+      - name: beam against it
         if: steps.vivid.outputs.loaded == '1'
         run: |
+          (cd core && go build -o ../.local/bin/beam-core ./cmd/beam-core)
+          # cec-client from nixpkgs: Ubuntu's libcec is built without the Linux CEC framework
           libcec=$(nix build --no-link --print-out-paths --inputs-from . "nixpkgs#libcec^bin")
           export PATH="$libcec/bin:$PATH" BEAM_CEC_VIVID=1
           cec-client -l || true

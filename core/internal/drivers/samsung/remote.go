@@ -48,8 +48,9 @@ var startupEvents = map[string]bool{"ed.edenTV.update": true, "ms.voiceApp.hide"
 	"ms.remote.touchEnable": true, "ms.remote.touchDisable": true}
 
 // remoteErr is the remote WebSocket failing: its kind (device.ErrUnreachable, ...) and
-// why, in samsungtvws's words as samsungtv printed them in parentheses. why never holds
-// the token or a reply of the TV's beyond its event's name.
+// why, in samsungtvws's words as samsungtv printed them in parentheses. Of what the TV
+// sends, why holds only an event's name in a known shape, "host" and an HTTP status code
+// (said, ws.HandshakeError): a TV may repeat the token in any of it.
 type remoteErr struct {
 	kind error
 	why  string
@@ -177,6 +178,7 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 	if s.mode != device.PairAgain {
 		token, _ = pair.Load(tokenFile)
 	}
+	beamlog.NoteSecret(token)
 	if token == "" && s.mode == device.PairNever {
 		return nil, &remoteErr{device.ErrNotPaired, "not paired"}
 	}
@@ -255,9 +257,15 @@ func (s *session) handshake(ctx context.Context, c *channel, wait time.Duration,
 		if e, _ := event.(string); startupEvents[e] {
 			continue
 		}
+		data, _ := msg.Get("data").(*py.Object)
+		for _, o := range []*py.Object{msg, data} { // a token it gives, taken or not
+			if o != nil {
+				beamlog.NoteSecret(tokenText(o.Get("token")))
+			}
+		}
 		switch event {
 		case "ms.channel.connect":
-			if data, ok := msg.Get("data").(*py.Object); ok {
+			if data != nil {
 				if t := tokenText(data.Get("token")); t != "" {
 					if err := config.WritePrivate(tokenFile, []byte(t)); err != nil {
 						return &remoteErr{device.ErrCantDo, "can't save the TV's token: " + osText(err)}
@@ -283,19 +291,23 @@ func tokenText(v any) string {
 	return ""
 }
 
-// plainWord is a TV's word Beam may repeat: an event's name, "host".
-var plainWord = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+// knownEvent is an event's name Beam may repeat: the remote channel's own shape
+// (ms.channel.unauthorized, ms.error), letters only, so a token, which is digits, never is
+// one or part of one.
+var knownEvent = regexp.MustCompile(`^ms(?:\.[A-Za-z]{1,24}){1,4}$`)
 
 // said is what the TV said instead of letting the connection in, as samsungtvws's error
 // printed it (the message's repr: {'event': 'ms.channel.unauthorized', 'from': 'host'}),
-// but only its event and who sent it, and only when they're plain words: a TV's reply
-// is never repeated whole, so nothing it carries reaches the terminal or the log.
+// but only its event, when that's one of the channel's (knownEvent), and who sent it, when
+// that's the TV itself ("host"). Anything else is left out: a TV may put the token it was
+// sent in any of it. (beamlog.NoteSecret is the second guard, on all that's said and logged.)
 func said(msg *py.Object) string {
 	o := py.NewObject()
-	for _, k := range []string{"event", "from"} {
-		if v, ok := msg.Get(k).(string); ok && plainWord.MatchString(v) {
-			o.Set(k, v)
-		}
+	if v, ok := msg.Get("event").(string); ok && knownEvent.MatchString(v) {
+		o.Set("event", v)
+	}
+	if msg.Get("from") == "host" {
+		o.Set("from", "host")
 	}
 	return py.ValueRepr(o)
 }

@@ -39,7 +39,8 @@ import discover  # noqa: E402
 import dlna as dlna_mod  # noqa: E402
 import tvcommon  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
-# The bash beam runs beam-core tv for an LG TV: here, a stand-in that runs the lgtv stub on PATH
+# The bash beam runs beam-core tv for an LG or Samsung TV: here, a stand-in that runs the
+# lgtv or samsungtv stub on PATH
 STUB_CORE = str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core")
 
 
@@ -52,7 +53,6 @@ def load_script(name):
 
 
 cast_mod = load_script("cast")
-samsungtv_mod = load_script("samsungtv")
 androidtv_mod = load_script("androidtv")
 
 
@@ -60,7 +60,7 @@ class TvCommonTests(unittest.TestCase):
     def test_parse_youtube_id(self):
         self.assertEqual(tvcommon.parse_youtube_id("dQw4w9WgXcQ"), "dQw4w9WgXcQ")
         self.assertEqual(tvcommon.parse_youtube_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s"), "dQw4w9WgXcQ")
-        self.assertEqual(samsungtv_mod.youtube_id("https://youtu.be/dQw4w9WgXcQ"), "dQw4w9WgXcQ")
+        self.assertEqual(tvcommon.parse_youtube_id("https://youtu.be/dQw4w9WgXcQ"), "dQw4w9WgXcQ")
         self.assertEqual(tvcommon.parse_youtube_id("https://www.youtube.com/shorts/dQw4w9WgXcQ"), "dQw4w9WgXcQ")
         with self.assertRaises(ValueError):
             tvcommon.parse_youtube_id("https://example.com/video")
@@ -500,7 +500,7 @@ class TvScreenOnLg(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             (root / "bin").mkdir()
-            nocore = ("echo \"beam: an LG TV's commands are in beam-core, which isn't installed beside /x/beam; "
+            nocore = ("echo \"beam: an LG, Samsung or HDMI-CEC TV's commands are in beam-core, which isn't installed beside /x/beam; "
                       "install Go and run ./install.sh in the checkout, or install Beam's package\" >&2; exit 1\n"
                       if no_core else "")
             if asleep:   # beam tv status of a TV that doesn't answer: stderr only, ending in "on"
@@ -555,7 +555,7 @@ class TvScreenOnLg(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertEqual(log, ["tv status"])   # no wake, no polling
         self.assertNotIn("still here", r.stdout)
-        self.assertIn("tv-screen: beam: an LG TV's commands are in beam-core, which isn't installed", r.stderr)
+        self.assertIn("tv-screen: beam: an LG, Samsung or HDMI-CEC TV's commands are in beam-core, which isn't installed", r.stderr)
 
     def test_a_tv_asleep_is_woken(self):
         # Its "not reachable ... Try: lgtv on" is on stderr: it never reads as the TV being on
@@ -1594,7 +1594,7 @@ class BeamCastTests(unittest.TestCase):
         fake = root / "bin"
         fake.mkdir()
         self.log = root / "calls"
-        for tool in ("cast", "lgtv", "samsungtv", "androidtv", "cectv", "dlna", "tv-screen", "sonos"):
+        for tool in ("cast", "lgtv", "samsungtv", "androidtv", "dlna", "tv-screen", "sonos"):
             (fake / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >>"{self.log}"\n')
             (fake / tool).chmod(0o755)
         (root / "config" / "beam").mkdir(parents=True)
@@ -2018,7 +2018,7 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(list(tvcommon.tvs()), ["lg"])
         tvcommon.save_tv_conf("lg", host="10.0.0.7")  # it moved
         self.assertEqual(tvcommon.tvs()["lg"]["host"], "10.0.0.7")
-        name = tvcommon.adopt_tv("samsung", "10.0.0.3")  # `samsungtv pair <ip>`
+        name = tvcommon.adopt_tv("samsung", "10.0.0.3")  # as `beam tv pair <ip>` on a Samsung TV
         self.assertEqual((name, tvcommon.settings()["BEAM_TV"]), ("samsung", "samsung"))
         self.assertEqual(tvcommon.name_for("lg", "10.0.0.8"), "lg2")
         self.assertEqual(tvcommon.name_for("lg", "10.0.0.7"), "lg")
@@ -2471,6 +2471,13 @@ class AndroidTvTests(unittest.TestCase):
                 androidtv_mod.ports("h")
         self.assertEqual(tvcommon.parse_tv("androidtv 127.0.0.1 api_port=16466")["api_port"], "16466")
 
+    def test_parse_tv_over_hdmi_cec(self):
+        for alias in ("cec", "hdmi", "HDMICEC"):
+            self.assertEqual(tvcommon.parse_tv(f"{alias} auto")["kind"], "cec")
+        tv = tvcommon.parse_tv("cec /dev/cec0 addr=4 sonos=arc")
+        self.assertEqual(tv, {"kind": "cec", "host": "/dev/cec0", "addr": "4", "sonos": "arc"})
+        self.assertEqual(tvcommon.format_tv(tv), "cec /dev/cec0 addr=4 sonos=arc")
+
     def test_unknown_key(self):
         fake = FakeAndroidRemote()
         with self.assertRaises(ValueError):
@@ -2555,219 +2562,6 @@ class AndroidTvTests(unittest.TestCase):
             wol.assert_called_once_with("aa:bb:cc:dd:ee:ff", "192.0.2.30")
 
 
-class SamsungTvTests(unittest.TestCase):
-    @staticmethod
-    def reply(body):
-        r = mock.MagicMock()
-        r.__enter__.return_value = r
-        r.read.return_value = body.encode()
-        return r
-
-    def test_on_doesnt_wake_the_configured_tv_for_an_address_override(self):
-        conf = {"host": "192.0.2.4", "mac": "aa:bb:cc:dd:ee:ff"}
-        with mock.patch.object(samsungtv_mod, "load_conf", return_value=conf), \
-                mock.patch.object(samsungtv_mod, "device_info", return_value=None), \
-                mock.patch.object(samsungtv_mod.tvcommon, "send_wol") as wol, \
-                contextlib.redirect_stdout(io.StringIO()):
-            with mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.77"}), \
-                    self.assertRaises(SystemExit) as cm:
-                samsungtv_mod.cmd_on([])
-            self.assertIn("SAMSUNGTV_HOST", str(cm.exception.code))
-            wol.assert_not_called()
-            with mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.4"}):  # the same TV
-                samsungtv_mod.cmd_on([])
-            wol.assert_called_once_with("aa:bb:cc:dd:ee:ff", "192.0.2.4")
-
-    def test_keys_wait_between_presses_not_after_the_last(self):
-        tv = mock.Mock()
-        with mock.patch.object(samsungtv_mod, "connect", return_value=tv):
-            samsungtv_mod.keys("UP", "OK", "home")
-            samsungtv_mod.keys("BACK")
-        self.assertEqual(tv.send_key.call_args_list, [
-            mock.call("KEY_UP", key_press_delay=samsungtv_mod.KEY_GAP),
-            mock.call("KEY_ENTER", key_press_delay=samsungtv_mod.KEY_GAP),
-            mock.call("KEY_HOME", key_press_delay=0),
-            mock.call("KEY_RETURN", key_press_delay=0)])
-        self.assertEqual(tv.close.call_count, 2)
-
-    def test_device_info_ignores_odd_replies(self):
-        for body in ("[]", '"text"', "3", "not json"):
-            with mock.patch.object(samsungtv_mod.urllib.request, "urlopen", return_value=self.reply(body)):
-                self.assertIsNone(samsungtv_mod.device_info("192.0.2.4"), body)
-        for body in ('{"device": "x"}', '{"device": null}', "{}"):
-            with mock.patch.object(samsungtv_mod.urllib.request, "urlopen", return_value=self.reply(body)):
-                self.assertEqual(samsungtv_mod.device_info("192.0.2.4")["device"], {}, body)
-        with mock.patch.object(samsungtv_mod.urllib.request, "urlopen", return_value=self.reply("[1]")), \
-                mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.4"}), \
-                self.assertRaises(SystemExit) as cm:  # says so, rather than an AttributeError
-            samsungtv_mod.cmd_status([])
-        self.assertIn("not reachable", str(cm.exception.code))
-        with mock.patch.object(samsungtv_mod.urllib.request, "urlopen", return_value=self.reply('{"device": 5}')), \
-                mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.4"}), \
-                mock.patch.object(samsungtv_mod, "dlna") as dlna, \
-                contextlib.redirect_stdout(io.StringIO()) as out:
-            samsungtv_mod.cmd_status([])
-        self.assertIn("power:   on", out.getvalue())
-        dlna.assert_called_once_with("volume", "192.0.2.4")
-
-    def test_off_sends_the_toggle_only_for_a_confirmed_on(self):
-        for info, sent in (({"device": {"PowerState": "on"}, "_described": True}, True),
-                           ({"device": {"PowerState": "standby"}, "_described": True}, False),
-                           ({"device": {"name": "older TV"}, "_described": True}, True),  # no PowerState: on if it answers
-                           (None, False)):
-            with mock.patch.object(samsungtv_mod, "device_info", return_value=info), \
-                    mock.patch.object(samsungtv_mod, "keys") as keys, \
-                    mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.4"}), \
-                    contextlib.redirect_stdout(io.StringIO()):
-                samsungtv_mod.cmd_off([])
-            self.assertEqual(keys.called, sent, info)
-        # {"device": null} and friends: no device description, so no toggle that could turn a standby TV on
-        for body in ('{"device": null}', '{"device": "x"}', "{}"):
-            with mock.patch.object(samsungtv_mod.urllib.request, "urlopen", return_value=self.reply(body)), \
-                    mock.patch.object(samsungtv_mod, "keys") as keys, \
-                    mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.4"}), \
-                    self.assertRaises(SystemExit) as cm:
-                samsungtv_mod.cmd_off([])
-            self.assertIn("isn't a device description", str(cm.exception.code), body)
-            keys.assert_not_called()
-
-    def pair(self, d, opened, host="192.0.2.4"):
-        """Run cmd_pair against a fake TV whose open() is `opened(token_file)`; the
-        configured TV is at 192.0.2.4."""
-        token = pathlib.Path(d) / "token"
-
-        def connect(token=None, at=None):
-            return mock.Mock(open=lambda: opened(pathlib.Path(token)))
-
-        with mock.patch.object(samsungtv_mod, "TOKEN", token), \
-                mock.patch.object(samsungtv_mod, "CONF_DIR", pathlib.Path(d)), \
-                mock.patch.object(samsungtv_mod, "connect", connect), \
-                mock.patch.object(samsungtv_mod, "device_info", return_value={"device": {}}), \
-                mock.patch.object(samsungtv_mod, "remember"), \
-                mock.patch.object(samsungtv_mod, "load_conf", return_value={"host": "192.0.2.4"}), \
-                mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": host}), \
-                contextlib.redirect_stdout(io.StringIO()):
-            samsungtv_mod.cmd_pair([])
-        return token
-
-    def test_pair_stages_the_token_in_a_private_file_of_its_own(self):
-        with tempfile.TemporaryDirectory() as d:
-            others = [pathlib.Path(d) / "token.new", pathlib.Path(d) / "token.other.new"]  # other attempts'
-            for f in others:
-                f.write_text("THEIRS")
-            staged = []
-
-            def issue(f):
-                staged.append(f)
-                self.assertEqual(f.parent, pathlib.Path(d))
-                self.assertNotIn(f, others)
-                self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o600)  # private before the token lands
-                f.write_text("T1")  # what samsungtvws 3.0.0 does with token_file
-
-            token = self.pair(d, issue)
-            self.assertEqual(token.read_text(), "T1")
-            self.assertEqual(stat.S_IMODE(token.stat().st_mode), 0o600)
-            self.assertFalse(staged[0].exists())
-            for f in others:  # another attempt's file is left alone
-                self.assertEqual(f.read_text(), "THEIRS")
-
-            self.pair(d, lambda f: None)  # connected, but no token issued: the old one goes
-            self.assertFalse(token.exists())
-
-            token.write_text("OLD")
-
-            def fail(f):
-                staged.append(f)
-                raise OSError("refused")
-
-            with self.assertRaises(SystemExit):
-                self.pair(d, fail)
-            self.assertEqual(token.read_text(), "OLD")  # a failed pairing keeps the saved token
-            self.assertFalse(staged[1].exists())
-            self.assertEqual(sorted(p.name for p in pathlib.Path(d).iterdir()),
-                             ["token", "token.new", "token.other.new"])
-
-    def test_pairing_under_another_samsungtv_host_keeps_the_configured_token(self):
-        with tempfile.TemporaryDirectory() as d:
-            token = pathlib.Path(d) / "token"
-            tvcommon.write_private(token, "CONFIGURED")
-            other = pathlib.Path(d) / "override-192.0.2.9.token"
-            used = []
-
-            def issue(f):
-                used.append(f)
-                f.write_text("OTHER")
-
-            self.pair(d, issue, host="192.0.2.9")
-            self.assertEqual(token.read_text(), "CONFIGURED")
-            self.assertEqual(other.read_text(), "OTHER")
-            self.assertEqual(stat.S_IMODE(other.stat().st_mode), 0o600)
-            self.pair(d, lambda f: None, host="192.0.2.9")  # no token issued: only its own goes
-            self.assertFalse(other.exists())
-            self.assertEqual(token.read_text(), "CONFIGURED")
-            with mock.patch.object(samsungtv_mod, "TOKEN", token), \
-                    mock.patch.object(samsungtv_mod, "load_conf", return_value={"host": "192.0.2.4"}):
-                with mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.9"}):
-                    self.assertEqual(samsungtv_mod.token_file(), other)  # connections use it too
-                with mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.4"}):
-                    self.assertEqual(samsungtv_mod.token_file(), token)  # the configured TV's own address
-                with mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "fe80::1%en0/../x"}):
-                    self.assertEqual(samsungtv_mod.token_file().parent, token.parent)
-
-    def test_connect_uses_the_override_token(self):
-        fake = types.ModuleType("samsungtvws")
-        fake.SamsungTVWS = mock.Mock()
-        with tempfile.TemporaryDirectory() as d, \
-                mock.patch.dict(sys.modules, {"samsungtvws": fake}), \
-                mock.patch.object(samsungtv_mod, "TOKEN", pathlib.Path(d) / "token"), \
-                mock.patch.object(samsungtv_mod, "CONF_DIR", pathlib.Path(d)), \
-                mock.patch.object(samsungtv_mod, "load_conf", return_value={"host": "192.0.2.4"}), \
-                mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.9"}):
-            samsungtv_mod.connect()
-            self.assertEqual(fake.SamsungTVWS.call_args.kwargs["token_file"],
-                             str(pathlib.Path(d) / "override-192.0.2.9.token"))
-
-    def test_tv_paired_through_samsungtv_host_keeps_its_token_once_configured(self):
-        with tempfile.TemporaryDirectory() as d:
-            token = pathlib.Path(d) / "token"
-            other = pathlib.Path(d) / "override-192.0.2.9.token"
-            tvcommon.write_private(other, "OTHER")
-            with mock.patch.object(samsungtv_mod, "TOKEN", token), \
-                    mock.patch.object(samsungtv_mod, "load_conf", return_value={"host": "192.0.2.9"}), \
-                    mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": ""}):
-                self.assertEqual(samsungtv_mod.token_file(), token)
-                self.assertEqual(token.read_text(), "OTHER")
-                self.assertEqual(stat.S_IMODE(token.stat().st_mode), 0o600)
-                self.assertFalse(other.exists())  # moved: a pairing that removes the token can't get it back
-                token.unlink()
-                self.assertEqual(samsungtv_mod.token_file(), token)
-                self.assertFalse(token.exists())
-                tvcommon.write_private(token, "OTHER")
-                tvcommon.write_private(other, "STALE")  # the configured token, once there, wins
-                samsungtv_mod.token_file()
-                self.assertEqual(token.read_text(), "OTHER")
-
-    def test_shared_key_names(self):
-        for ours, samsung in {"UP": "KEY_UP", "enter": "KEY_ENTER", "OK": "KEY_ENTER", "BACK": "KEY_RETURN",
-                              "RETURN": "KEY_RETURN", "VOLUMEUP": "KEY_VOLUP", "volumedown": "KEY_VOLDOWN",
-                              "CHANNELUP": "KEY_CHUP", "CHANNELDOWN": "KEY_CHDOWN", "INPUT": "KEY_SOURCE",
-                              "REW": "KEY_REWIND", "BLUE": "KEY_CYAN", "MUTE": "KEY_MUTE", "7": "KEY_7",
-                              "VOLUP": "KEY_VOLUP", "KEY_VOLUP": "KEY_VOLUP", "key_hdmi2": "KEY_HDMI2"}.items():
-            self.assertEqual(samsungtv_mod.key_code(ours), samsung, ours)
-
-    def test_address_override_isnt_saved(self):
-        info = {"device": {"wifiMac": "aa:bb:cc:dd:ee:ff"}}
-        with mock.patch.object(samsungtv_mod, "save_conf") as save:
-            with mock.patch.dict(os.environ, {"SAMSUNGTV_HOST": "192.0.2.77"}):
-                samsungtv_mod.remember(info)
-            save.assert_not_called()
-            with mock.patch.dict(os.environ), mock.patch.object(samsungtv_mod, "load_conf",
-                                                                return_value={"host": "192.0.2.4"}):
-                os.environ.pop("SAMSUNGTV_HOST", None)
-                samsungtv_mod.remember(info)
-            save.assert_called_once_with(host="192.0.2.4", mac="aa:bb:cc:dd:ee:ff")
-
-
 if __name__ == "__main__":
     unittest.main()
 
@@ -2776,7 +2570,7 @@ class BeamShellTests(unittest.TestCase):
     """Runs beam and install.sh in a scratch HOME. Every TV, cast and desktop tool on PATH
     is a stub that fails, so nothing here reaches a real TV or the desktop."""
 
-    STUBS = ["lgtv", "samsungtv", "androidtv", "cectv", "cec-client", "cast", "dlna", "tv-screen", "sonos", "sudo",
+    STUBS = ["lgtv", "samsungtv", "androidtv", "cec-client", "cast", "dlna", "tv-screen", "sonos", "sudo",
              "omarchy", "omarchy-shell", "omarchy-restart-shell", "notify-send"]
 
     def setUp(self):
@@ -2803,12 +2597,12 @@ class BeamShellTests(unittest.TestCase):
                               env={**self.env, **env}, check=False)
 
     def test_beam_tv_goes_to_go_only_with_a_tv_set_up_that_go_may_do(self):
-        # a copy of beam beside stand-ins for beam-core and samsungtv, each saying how it was run
+        # a copy of beam beside stand-ins for beam-core and androidtv, each saying how it was run
         bindir = self.home / "bin"
         bindir.mkdir()
         shutil.copy(BIN_DIR / "beam", bindir / "beam")
         (self.home / "share").symlink_to(BIN_DIR.parent / "share")
-        for name in ("beam-core", "samsungtv"):
+        for name in ("beam-core", "androidtv"):
             (bindir / name).write_text(f"""#!/bin/sh
 [ "$1" = --api ] && exec sed -n 's/^BEAM_CORE_API=//p' "{bindir}/beam"
 echo "{name} $*"
@@ -2818,7 +2612,7 @@ echo "{name} $*"
         conf.parent.mkdir(parents=True)
         env = {**self.env, "PATH": f"{bindir}{os.pathsep}{self.env['PATH']}"}
         del env["BEAM_NO_CORE"], env["BEAM_CORE_BIN"]
-        den = 'BEAM_TV=den\nBEAM_TV_den="samsung 127.250.250.250"\n'   # bash's own way: samsungtv
+        den = 'BEAM_TV=den\nBEAM_TV_den="androidtv 127.250.250.250"\n'   # bash's own way: androidtv
         vol, other, alone = ("tv", "vol"), ("-t", "den", "tv", "find"), ("tv",)
         for config, go in ((den, ()),
                            (den + '# BEAM_TV_desk="cec auto"\n', ()),
@@ -2827,6 +2621,11 @@ echo "{name} $*"
                            (den + "  export BEAM_TV_desk='HDMI'", (vol, other, alone)),
                            (den + "BEAM_TV_desk=hdmicec\n", (vol, other, alone)),
                            (den + 'BEAM_TV_desk="lg 127.250.250.251"\n', (vol, other)),
+                           (den + 'BEAM_TV_desk="samsung 127.250.250.251"\n', (vol, other)),
+                           (den + "  export BEAM_TV_desk='Tizen 127.250.250.251'", (vol, other)),
+                           (den + "BEAM_TV_desk=samsungtv\n", (vol, other)),
+                           (den + '# BEAM_TV_desk="samsung 127.250.250.251"\n', ()),
+                           (den + 'BEAM_TV_desk="dlna samsung"\n', ()),
                            (den + 'BEAM_TV_desk="chromecast 127.250.250.251"\n', (vol,))):
             conf.write_text(config)
             for args in (vol, other, alone, ("tv", "on"), ("tv", "off")):   # on and off: beam's own, for any TV
@@ -2835,7 +2634,7 @@ echo "{name} $*"
                                        env=env, check=False)
                     in_go = args in go or args[-1] in ("on", "off")
                     self.assertEqual(p.stdout, f"beam-core beam {' '.join(args)}\n" if in_go else
-                                     f"samsungtv {' '.join(args[args.index('tv') + 1:])}".rstrip(" ") +
+                                     f"androidtv {' '.join(args[args.index('tv') + 1:])}".rstrip(" ") +
                                      ("\n" if len(args) > 1 else " \n"), p.stderr)
 
     def test_scene_skips_blank_and_comment_lines_and_keeps_a_hash_inside_a_word(self):
@@ -3150,7 +2949,7 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
         self.core.unlink()
         p = self.beam("vol", "5")
         self.assertEqual(p.returncode, 1)
-        self.assertEqual(p.stderr, f"beam: an LG TV's commands are in beam-core, which isn't installed beside "
+        self.assertEqual(p.stderr, f"beam: an LG, Samsung or HDMI-CEC TV's commands are in beam-core, which isn't installed beside "
                                    f"{self.script}; install Go and run ./install.sh in the checkout, or install "
                                    "Beam's package\n")
         for args in (["help"], ["tvs"], ["logs"]):

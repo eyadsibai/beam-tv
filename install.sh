@@ -30,7 +30,7 @@ all_files() {
   if [[ $(git -C "$src" rev-parse --show-toplevel 2>/dev/null) == "$src" ]]; then
     git -C "$src" ls-files -- .local .config
   else
-    # (not beam-core, which build_core makes here: it's run beside beam and dlna, never linked)
+    # (not beam-core, which build_core makes here: it's run beside beam, cast and dlna, never linked)
     (cd "$src" && find .local .config \( -type f -o -type l \) -not -path '*/__pycache__/*' \
       -not -path '.local/bin/beam-core*')
   fi | LC_ALL=C sort
@@ -128,9 +128,9 @@ omarchy_menu() {
 }
 
 # The Go beam-core, built in this checkout (git ignores it) before anything is linked:
-# beam runs it for every LG TV command and dlna for casting, so Beam needs it, and
-# installing from a checkout needs Go. BEAM_NO_CORE=1 skips the build (for tests), which
-# leaves beam unable to reach an LG TV.
+# beam runs it for every LG, Samsung and HDMI-CEC TV command and every speaker, and dlna for
+# casting, so Beam needs it, and installing from a checkout needs Go. BEAM_NO_CORE=1 skips the
+# build (for tests), which leaves beam unable to reach those TVs, or a speaker.
 CORE="$src/.local/bin/beam-core"
 build_core() {
   if [[ -n ${BEAM_NO_CORE:-} ]]; then
@@ -138,7 +138,7 @@ build_core() {
     return 0
   fi
   if ! command -v go >/dev/null 2>&1; then
-    echo "install.sh: Beam needs Go 1.24 or newer to build beam-core, its Go core, which runs every LG TV command and the speakers." >&2
+    echo "install.sh: Beam needs Go 1.24 or newer to build beam-core, its Go core, which runs every LG, Samsung and HDMI-CEC TV command and the speakers." >&2
     echo "Install Go (https://go.dev/dl/, or your distribution's golang package), then run ./install.sh again. Nothing was installed." >&2
     exit 1
   fi
