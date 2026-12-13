@@ -58,13 +58,13 @@ func (b *beam) own(words []string) (code int, done bool) {
 	if err := config.Readable(); err != nil {
 		return b.failed(err), true
 	}
-	if err := config.Migrate(b.stderr); err != nil {
-		return b.failed(err), true
-	}
 	if plain, err := config.Source(); err != nil {
 		return b.failed(err), true
 	} else if !plain {
 		return b.declined(), true
+	}
+	if err := config.Migrate(b.stderr); err != nil {
+		return b.failed(err), true
 	}
 	if err := b.settingsCommand(cmd, args); err != nil {
 		return b.failed(err), true
