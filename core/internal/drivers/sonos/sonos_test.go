@@ -440,8 +440,11 @@ func TestNoProxy(t *testing.T) {
 		return nil, errors.New("not dialing")
 	}
 	open(t, "192.0.2.1").Volume(ctx)
-	if len(dialed) != 1 || dialed[0] != "192.0.2.1:1400" {
-		t.Errorf("dialed %q", dialed)
+	for _, host := range []string{"fe80::1%eth0", "[fe80::1%eth0]", "fe80::1%99", "fe80::1"} { // a link-local one's interface too
+		open(t, host).Volume(ctx)
+	}
+	if got := strings.Join(dialed, " "); got != "192.0.2.1:1400 [fe80::1%eth0]:1400 [fe80::1%eth0]:1400 [fe80::1%99]:1400 [fe80::1]:1400" {
+		t.Errorf("dialed %q", got)
 	}
 }
 
