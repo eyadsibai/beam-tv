@@ -176,7 +176,78 @@ func linkCases() []linkCase {
 		"WARNING: first\nERROR: Unsupported URL: https://example.com/\n", "ERROR: " + strings.Repeat("é", 300)} {
 		out = append(out, linkCase{URL: "https://example.com/v", Code: 1, Err: e})
 	}
-	return append(out, linkCase{URL: "https://example.com/a\nhttps://example.com/b"})
+	return append(out, linkCase{URL: "https://example.com/a\nhttps://example.com/b"}, linkCase{URL: "https://example.com/a\rhttps://example.com/b"})
+}
+
+// libraryCase is a video on a Jellyfin or Plex server, with the address a TV would fetch it at.
+type libraryCase struct {
+	videoCase
+	MIME  string `json:"mime"`
+	TVURL string `json:"tv_url"`
+}
+
+func libraryCases() []libraryCase {
+	const mov, mkv = "mov,mp4,m4a,3gp,3g2,mj2", "matroska,webm"
+	sd := obj{"width": 1280, "height": 720, "pix_fmt": "yuv420p"}
+	uhd := obj{"width": 3840, "height": 2160, "pix_fmt": "yuv420p"}
+	fast := obj{"width": 1920, "height": 1080, "pix_fmt": "yuv420p", "avg_frame_rate": "60/1"}
+	files := []libraryCase{
+		{videoCase{Info: infoWith(mov, stream("video", "h264", sd), stream("audio", "aac", nil)), Ext: ".mp4"}, "video/mp4", ""},
+		{videoCase{Info: infoWith(mov, stream("video", "h264", uhd), stream("audio", "aac", nil)), Ext: ".mp4"}, "video/mp4", ""},
+		{videoCase{Info: infoWith(mov, stream("video", "h264", fast), stream("audio", "ac3", nil)), Ext: ".mov"}, "video/quicktime", ""},
+		{videoCase{Info: infoWith(mkv, stream("video", "hevc", uhd), stream("audio", "eac3", nil)), Ext: ".mkv"}, "video/x-matroska", ""},
+		{videoCase{Info: infoWith(mkv, stream("video", "vp9", sd), stream("audio", "opus", nil)), Ext: ".webm"}, "video/webm", ""},
+		{videoCase{Info: infoWith(mov, stream("video", "h264", sd)), Ext: ""}, "video/unheard-of", ""},
+		{videoCase{Info: obj{}, Ext: ".mp4"}, "video/mp4", ""}, // the server doesn't say what it is
+	}
+	var out []libraryCase
+	for _, f := range files {
+		for _, at := range []string{"http://192.0.2.5:8096/v?ApiKey=s", "http://127.0.0.1:8096/v", "http://localhost:32400/v", "https://nas.example/v"} {
+			for _, tv := range []videoCase{{}, {Transcode: true}, {Cast: true, Kind: "chromecast", Model: "Chromecast"},
+				{Cast: true, Kind: "chromecast", Model: "Nest Hub"}, {Cast: true, Kind: "androidtv", HD: true}} {
+				tv.Info, tv.Ext, tv.Encoder = f.Info, f.Ext, encoders[1]
+				out = append(out, libraryCase{tv, f.MIME, at})
+			}
+		}
+	}
+	return out
+}
+
+// broadcastCase is a video for the TVs of a broadcast that take one format (Cast, or not).
+type broadcastCase struct {
+	videoCase
+	TVs  [][3]string `json:"tvs"`  // how each is cast to, its kind and its model
+	Link bool        `json:"link"` // and not a file
+	Live bool        `json:"live"`
+	At   int         `json:"at"` // where it starts
+}
+
+func broadcastCases() []broadcastCase {
+	const mov = "mov,mp4,m4a,3gp,3g2,mj2"
+	size := func(w, h int, rate string) obj {
+		return obj{"width": w, "height": h, "pix_fmt": "yuv420p", "avg_frame_rate": rate}
+	}
+	lg, hd := [3]string{"dlna", "lg", ""}, [3]string{"chromecast", "chromecast", "Chromecast HD"}
+	uhd, hub := [3]string{"chromecast", "androidtv", "BRAVIA 4K"}, [3]string{"chromecast", "chromecast", "Google Nest Hub"}
+	unknown := [3]string{"chromecast", "chromecast", "Chromecast"}
+	var out []broadcastCase
+	for _, info := range []obj{
+		infoWith(mov, stream("video", "h264", size(1280, 720, "25/1")), stream("audio", "aac", nil)),
+		infoWith(mov, stream("video", "h264", size(1920, 1080, "60/1")), stream("audio", "ac3", nil)),
+		infoWith(mov, stream("video", "hevc", size(3840, 2160, "24/1")), stream("audio", "eac3", nil)),
+		infoWith(mov, stream("video", "h264", size(3840, 2160, "30/1")), stream("audio", "mp3", nil)),
+	} {
+		for _, tvs := range [][][3]string{{lg, hub}, {lg, uhd}, {uhd, hd}, {hd, uhd}, {uhd, hub, unknown}, {unknown}} {
+			for _, cast := range []bool{false, true} {
+				for _, from := range []broadcastCase{{At: 0}, {At: 90}, {At: 90, Link: true}, {At: 90, Link: true, Live: true}} {
+					from.videoCase = videoCase{Info: info, Ext: ".mp4", Cast: cast, Encoder: encoders[1], Transcode: from.At == 0 && len(tvs) == 1}
+					from.TVs = tvs
+					out = append(out, from)
+				}
+			}
+		}
+	}
+	return out
 }
 
 type shiftCase struct {
@@ -230,7 +301,7 @@ func oracleCases() map[string]any {
 	}
 	return map[string]any{
 		"positions": positionCases(),
-		"videos":    videoCases(), "links": linkCases(), "targets": targets, "shifts": shifts, "vtt": texts,
+		"videos":    videoCases(), "links": linkCases(), "library": libraryCases(), "broadcasts": broadcastCases(), "targets": targets, "shifts": shifts, "vtt": texts,
 		"titles": []string{"", "https://Example.com/a/b/?t=s", "https://user:pw@example.com:8443/v", "http://[x/", "https://example.com", "https://",
 			"https://example.com/" + strings.Repeat("é", 60), "https://[::1]:80/x/", "https://example.com/" + strings.Repeat("a ", 60), "nonsense"},
 		"reach": []string{"http://192.0.2.5:8096/v", "https://192.0.2.5/v", "http://localhost/v", "http://LOCALHOST./v", "http://a.localhost/v", "http://localhost.localdomain/",
@@ -242,16 +313,24 @@ func oracleCases() map[string]any {
 	}
 }
 
-// python are the Python cast's answers, or a skip when it, or python3, isn't here.
+// python are the Python cast's answers, or a skip when it, or python3, isn't here: a failure
+// when they're to be written, as nothing else can say them.
 func python(t *testing.T, cases map[string]any) answers {
 	t.Helper()
+	without := t.Skip
+	if rewrite {
+		without = func(why ...any) {
+			t.Fatalf("BEAM_GOLDEN=write writes down what the Python cast answers, and it can't be asked: %s. Keep %s; a case that's new,"+
+				" or whose answer changes on purpose, needs a test of its own", fmt.Sprint(why...), goldenFile)
+		}
+	}
 	exe, err := exec.LookPath("python3")
 	if err != nil {
-		t.Skip("no python3 to compare with")
+		without("no python3 here")
 	}
 	script, _ := filepath.Abs("../../../.local/bin/cast")
 	if _, err := os.Stat(script); err != nil {
-		t.Skip("the Python cast is gone")
+		without("the Python cast is gone")
 	}
 	home := t.TempDir()
 	if err := os.Chmod(home, 0o700); err != nil {
@@ -292,6 +371,8 @@ func canonical(t *testing.T, v any) string {
 }
 
 const goldenFile = "testdata/golden.json"
+
+var rewrite = os.Getenv("BEAM_GOLDEN") == "write"
 
 // golden is the file: each small table's answers; of the videos, one in sampleEvery, and the
 // SHA-256 of all of them, a line each.
@@ -339,6 +420,18 @@ func goAnswers(t *testing.T, cases map[string]any) map[string][]string {
 	}
 	for _, c := range cases["links"].([]linkCase) {
 		add("links", linkAnswer(t, c))
+	}
+	for _, c := range cases["library"].([]libraryCase) {
+		raw, _ := json.Marshal(c.Info)
+		info, err := ParseInfo(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		j := Job{Info: info, Ext: c.Ext, Stream: !TVCanReach(c.TVURL), Transcode: c.Transcode}
+		add("library", sent(c.videoCase, j, []string{"http://relay/0"}, "600.04"))
+	}
+	for _, c := range cases["broadcasts"].([]broadcastCase) {
+		add("broadcasts", broadcastAnswer(t, c))
 	}
 	for _, s := range cases["shifts"].([]shiftCase) {
 		add("shifts", string(ShiftSubs([]byte(s.Text), s.By)))
@@ -424,17 +517,50 @@ func sent(c videoCase, j Job, inputs []string, duration string) obj {
 			tv = tv.And(Target{MaxHeight: 1080})
 		}
 	}
-	r := Prepare(j, tv, func() *Encoder {
-		if c.Encoder == nil {
-			return nil
-		}
-		return &Encoder{Kind: c.Encoder[0], Name: c.Encoder[1], Device: c.Encoder[2]}
-	})
+	r := Prepare(j, tv, c.encoder)
 	out := obj{"mode": "direct", "uhd": r.UHD, "duration": duration}
+	maps.Copy(out, commands(r, inputs))
+	return out
+}
+
+func (c videoCase) encoder() *Encoder {
+	if c.Encoder == nil {
+		return nil
+	}
+	return &Encoder{Kind: c.Encoder[0], Name: c.Encoder[1], Device: c.Encoder[2]}
+}
+
+// commands are the ffmpeg commands of a converted video, as the oracle writes them.
+func commands(r Ready, inputs []string) obj {
+	if r.Convert == nil {
+		return nil
+	}
+	r.Convert.Inputs = inputs
+	return obj{"mode": "stream", "fallback": r.Convert.Fallback != nil,
+		"args": [][]string{r.Convert.Args(0, false), r.Convert.Args(90.5, false), r.Convert.Args(0, true)}}
+}
+
+func broadcastAnswer(t *testing.T, c broadcastCase) obj {
+	t.Helper()
+	raw, _ := json.Marshal(c.Info)
+	info, err := ParseInfo(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tv, inputs := Target{Cast: c.Cast}, []string{"/v/film" + c.Ext}
+	for _, d := range c.TVs {
+		if c.Cast && d[0] == "chromecast" {
+			tv = tv.And(CastTarget(d[2], d[1]))
+		}
+	}
+	if c.Link {
+		inputs = []string{"http://relay/0"}
+	}
+	r := Prepare(Job{Info: info, Ext: c.Ext, Stream: c.Link, Transcode: c.Transcode, Live: c.Live}, tv, c.encoder)
+	out := obj{"mode": "direct"}
+	maps.Copy(out, commands(r, inputs))
 	if r.Convert != nil {
-		r.Convert.Inputs = inputs
-		out["mode"], out["fallback"] = "stream", r.Convert.Fallback != nil
-		out["args"] = [][]string{r.Convert.Args(0, false), r.Convert.Args(90.5, false), r.Convert.Args(0, true)}
+		out["start"] = r.Convert.Args(float64(c.At), false)
 	}
 	return out
 }
@@ -448,11 +574,7 @@ func linkAnswer(t *testing.T, c linkCase) obj {
 	script(t, dir, "yt-dlp", `for a in "$@"; do printf '%s\n' "$a"; done >"$ORACLE/args"; cat >"$ORACLE/in"; cat "$ORACLE/out"; cat "$ORACLE/err" >&2; exit `+fmt.Sprint(c.Code))
 	os.WriteFile(filepath.Join(dir, "out"), []byte(c.Out), 0o600)
 	os.WriteFile(filepath.Join(dir, "err"), []byte(c.Err), 0o600)
-	var enc *Encoder
-	if c.Encoder != nil {
-		enc = &Encoder{Kind: c.Encoder[0], Name: c.Encoder[1], Device: c.Encoder[2]}
-	}
-	l, err := ResolveLink(context.Background(), c.URL, enc)
+	l, err := ResolveLink(context.Background(), c.URL, c.encoder())
 	out := obj{}
 	if err != nil {
 		out["error"], out["log"] = err.Error(), ""
@@ -511,7 +633,7 @@ func readGolden(t *testing.T) golden {
 
 func TestItDecidesAsThePythonCastDid(t *testing.T) {
 	cases := oracleCases()
-	if os.Getenv("BEAM_GOLDEN") == "write" {
+	if rewrite {
 		got := map[string][]string{}
 		for kind, list := range python(t, cases) {
 			for _, a := range list {
@@ -524,20 +646,30 @@ func TestItDecidesAsThePythonCastDid(t *testing.T) {
 		}
 	}
 	want, got := readGolden(t), goldenOf(goAnswers(t, cases))
-	for kind, lines := range want.Tables {
-		for i, w := range lines {
-			if i >= len(got.Tables[kind]) || got.Tables[kind][i] != w {
-				t.Errorf("%s %d:\n got %s\nwant %s", kind, i, got.Tables[kind][i], w)
+	if got.Videos != want.Videos {
+		t.Fatalf("the table has %d videos, and %s the answers for %d", got.Videos, goldenFile, want.Videos)
+	}
+	for kind, lines := range got.Tables {
+		if len(lines) != len(want.Tables[kind]) {
+			t.Fatalf("%s: the table has %d cases, and %s the answers for %d", kind, len(lines), goldenFile, len(want.Tables[kind]))
+		}
+		for i, g := range lines {
+			if w := want.Tables[kind][i]; g != w {
+				t.Errorf("%s %d:\n got %s\nwant %s", kind, i, g, w)
 			}
 		}
+	}
+	if len(want.Tables) != len(got.Tables) {
+		t.Errorf("%s has %d tables, want %d", goldenFile, len(want.Tables), len(got.Tables))
 	}
 	for i, w := range want.Sample {
 		if got.Sample[i] != w {
 			t.Fatalf("video %d:\n got %s\nwant %s", i*sampleEvery, got.Sample[i], w)
 		}
 	}
-	if got.Videos != want.Videos || got.All != want.All {
-		t.Errorf("%d videos, want %d; or one that isn't in the sample differs: TestTheAnswersAreThePythonCasts says which", got.Videos, want.Videos)
+	if got.All != want.All {
+		t.Error("a video that isn't in the sample is sent differently. While the Python cast is here, TestTheAnswersAreThePythonCasts says which;" +
+			" without it, compare with an older commit's answers")
 	}
 }
 

@@ -346,3 +346,24 @@ func TestRealFFmpeg(t *testing.T) {
 		}
 	}
 }
+
+// The relay reads the web only, so a link, and what yt-dlp finds for it, is there or nowhere.
+func TestOnlyLinksToTheWeb(t *testing.T) {
+	for _, c := range []struct{ link, found, want string }{
+		{"https://example.com/v", `{"title": "x", "url": "HTTPS://cdn.example/v"}`, ""},
+		{"https://example.com/v", `{"title": "x", "url": "file:///etc/passwd"}`, "the link's video isn't at a web address"},
+		{"https://example.com/v", `{"title": "x", "requested_formats": [{"url": "https://cdn.example/v"}, {"url": "rtmp://cdn.example/a"}]}`, "the link's video isn't at a web address"},
+		{"https://example.com/v", `{"title": "x", "url": "/etc/passwd"}`, "the link's video isn't at a web address"},
+		{"file:///etc/passwd", "", "a link starts with http:// or https://"},
+		{"# a comment, to yt-dlp", "", "a link starts with http:// or https://"},
+	} {
+		_, ran := tools(t, map[string]string{"yt-dlp": "echo '" + c.found + "'"})
+		_, err := ResolveLink(context.Background(), c.link, nil)
+		if err == nil && c.want != "" || err != nil && err.Error() != c.want {
+			t.Errorf("%s, at %s: %v, want %q", c.link, c.found, err, c.want)
+		}
+		if c.found == "" && ran()[0] != "" {
+			t.Errorf("yt-dlp was asked about %s", c.link)
+		}
+	}
+}

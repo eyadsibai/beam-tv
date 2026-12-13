@@ -220,9 +220,11 @@ Phase 8's track C: what `cast` does moves to Go in five parts. Nothing uses the 
 
 The switch comes with a contract case for a Python service that's still running, and waits for a check on real TVs.
 
-**Where C2 differs from `cast`.** ffmpeg's and yt-dlp's arguments are the Python's byte for byte: `oracle_test.go` compares them on 25,500 videos (codecs, pixel formats, sizes, frame rates, sound, containers, and every encoder), and keeps the Python's answers for when it's gone. The differences:
+**Where C2 differs from `cast`.** ffmpeg's and yt-dlp's arguments are the Python's byte for byte, but for a start written `-ss 90.0` where `cast` wrote `90` in a broadcast (ffmpeg reads both the same). `oracle_test.go` compares them on 25,500 videos (codecs, pixel formats, sizes, frame rates, sound, containers, and every encoder), on links, a media library's videos and broadcasts, and keeps the Python's answers for when it's gone. They can't be written anew then: a case added later needs a test of its own. The differences:
 
 - A program's output that isn't what it should be is said in words (`can't read film.mkv: ffprobe's answer isn't JSON`, `yt-dlp's answer isn't JSON`, `yt-dlp said nothing about the link`, `yt-dlp found no video at the link`), where `cast` showed Python's own error. Text in it that isn't UTF-8 is shown as U+FFFD, where `cast` failed.
+- An answer of ffprobe's that is JSON but not of the usual shape (no list of streams, a size or a frame rate that isn't a number) counts as not saying, and the video is converted or sent by the rest of it. `cast` failed on some of these.
+- A link that isn't `http://` or `https://`, or whose video yt-dlp finds anywhere but there (`file://`, `rtmp://`), is refused with a message. `cast` left that to the relay.
 - A positions file that isn't a JSON object, or an entry in it that isn't one, counts as nothing remembered, where `cast` failed on each command.
 - ffmpeg, ffprobe and yt-dlp are ended as soon as a newer command takes over, where `cast` let them finish.
 
@@ -233,13 +235,16 @@ The switch comes with a contract case for a Python service that's still running,
 3. `jump two` gets a message of Beam's own with the same exit code, and `clear` clears the duration in the status too. `seek 1:30` stays refused.
 4. On Linux the client holds the old service by a pidfd before it ends it, so a process id used again is never signalled.
 
-**A link's headers.** yt-dlp gives headers with the addresses it finds, and some hold a token. The relay reads playlists too, and follows redirects, so it's often sent to another server. One rule covers both:
+**A link's headers.** yt-dlp gives headers with the addresses it finds, and some hold a token; a media library's video comes with the library's token. The relay reads playlists too, and follows redirects, so it's often sent to another server. One rule covers all of it. Two hosts are the link's own: the one in the media address (what yt-dlp found, or the library's address for the video), and the one in the page the user gave.
 
-- `User-Agent`, `Referer`, `Origin`, `Accept*` and `Range` go to every server.
-- The link's other headers, whatever they're called, go only to the host of the media address itself and to the host of the page the user gave. Hosts are compared exactly, the port included: which names belong to one site can't be told without a list of public suffixes.
-- They never go over HTTP when the link or the page was HTTPS.
+- `User-Agent`, `Referer`, `Origin`, `Range` and `Accept*` (but `Accept-Encoding`) go to every server.
+- When ffmpeg asks for a part, its own `Range` goes, not one that yt-dlp gave.
+- `Accept-Encoding` is always the relay's: `identity`. It can't unpack a compressed playlist.
+- Every other header, whatever it's called, goes only to the link's own two hosts. Hosts are compared exactly, the port included: which names belong to one site can't be told without a list of public suffixes. `https://nas` and `https://nas:443` are the same host, and so are names that differ only in capitals.
+- None of those goes over HTTP when the media address or the page was HTTPS. The other way is the one exception to the port's rule: from `http://nas` (port 80) up to `https://nas` (port 443), the same name. That's a Jellyfin or Plex server behind a proxy that asks for HTTPS.
 - The `Referer` yt-dlp gave goes as it is. One of Beam's own to another site would be the origin only, as a browser's is.
 - A redirect's address is followed as it is, with its query: it's the server's choice.
+- An address in a playlist that's on another host is asked for without a library's token in its query (`api_key`, `X-Plex-Token` and the like), as `cast` does.
 - When a header was held back and the answer is 401 or 403, the log says so at DEBUG: the header's name and the host, never its value.
 
 `cast` holds back only the names it knows (`Authorization`, `Cookie` and the media libraries' tokens), and takes their parameters out of a redirect's address.
@@ -248,7 +253,7 @@ These sites' headers aren't on the short list (yt-dlp 2026.12.12, by reading its
 
 | Site | Header | With this rule |
 |---|---|---|
-| BrilliantPala | `X-Key`, for its key server | works: the key server is the page's own host |
+| BrilliantPala | `X-Key`, for its key server | not played, as today: yt-dlp gives the key's address apart (`hls_aes`), which neither `cast` nor Go reads |
 | SonyLIV | `x-playback-session-id` | reaches the playlist's host; segments on another host go without it |
 | ShemarooMe | `stream_key` | the same |
 | PeerTube | `x-peertube-video-password` | reaches the server; files it keeps elsewhere go without it |
