@@ -13,6 +13,9 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
 )
 
+// inForeground is term.Foreground (a var for tests).
+var inForeground = term.Foreground
+
 // soco is beam sonos <command> for a command that isn't Beam's own: soco-cli's sonos, when
 // it's installed, for the Sonos at host. Its stdin is beam's, and its exit code becomes
 // beam's. Its output and errors come through as it writes them, without control characters:
@@ -40,22 +43,24 @@ func (b *beam) soco(host string, args []string) int {
 		b.logErr = ""
 		return b.die("can't run soco-cli's sonos: " + why)
 	}
-	done := make(chan struct{})
-	defer close(done)
+	done, passed := make(chan struct{}), make(chan struct{})
 	go func() {
+		defer close(passed)
 		for {
 			select {
 			case <-done:
 				return
 			case sig := <-sigs:
 				// A Ctrl-C at the terminal reached it too: twice would cut short its own clean-up
-				if sig != os.Interrupt || !term.Foreground() {
+				if sig != os.Interrupt || !inForeground() {
 					cmd.Process.Signal(sig)
 				}
 			}
 		}
 	}()
 	err = cmd.Wait()
+	close(done)
+	<-passed
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
