@@ -38,9 +38,9 @@ _beam_cmds="setup tvs speakers use link forget discover adapters doctor logs sta
 
 _beam_config() { printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/beam/config"; }
 
-# The TVs and the speakers set up, as beam lists them
-_beam_tvs() { command beam tvs 2>/dev/null | awk '{ sub(/^\*/, ""); print $1 }'; }
-_beam_speakers() { command beam speakers 2>/dev/null | awk '{ print $1 }'; }
+# The TVs and the speakers set up, as beam lists them, from the settings' text: a Tab never runs the config
+_beam_tvs() { command beam --complete tvs 2>/dev/null </dev/null | awk '{ sub(/^\*/, ""); print $1 }'; }
+_beam_speakers() { command beam --complete speakers 2>/dev/null </dev/null | awk '{ print $1 }'; }
 
 # The Jellyfin and Plex libraries set up (BEAM_LIBRARY_<name> lines)
 _beam_libraries() {
@@ -61,7 +61,7 @@ _beam_scenes() {
 # androidtv, or beam_dlna / beam_chromecast for a TV set up for casting only
 _beam_tv_tool() {
   local kind
-  kind=$(command beam ${1:+-t "$1"} tvs 2>/dev/null | awk '$1 == "*" { print $3; exit }')   # the one marked
+  kind=$(command beam ${1:+-t "$1"} --complete tvs 2>/dev/null </dev/null | awk '$1 == "*" { print $3; exit }')   # the one marked
   case $kind in
     lg|'') echo lgtv ;;
     samsung) echo samsungtv ;;

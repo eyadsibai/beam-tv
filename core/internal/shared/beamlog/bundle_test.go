@@ -8,6 +8,15 @@ import (
 	"time"
 )
 
+// bundled is BundleLines with settings that can be read, or aren't there.
+func bundled(text string, keepIPs bool) []string {
+	lines, err := BundleLines(text, keepIPs)
+	if err != nil {
+		panic(err)
+	}
+	return lines
+}
+
 func TestBundleLines(t *testing.T) {
 	home := sandbox(t)
 	t.Setenv("LOGNAME", "pat")
@@ -29,27 +38,32 @@ func TestBundleLines(t *testing.T) {
 		{"fe80::1 FE80::1 1:2:3:4 :: ::1", "ipv6-1 ipv6-1 ipv6-2 :: ipv6-3"},
 		{"12:30:45 12:30 1:2:3", "12:30:45 12:30 1:2:3"},
 		{"fe80::1%eth0 fe80::1%wl-:", "ipv6-1 ipv6-2-:"},
-		{"tv.lan,TV.LAN my.example.com a.tvx _b.tv", "host1,TV.LAN host2 a.tvx _b.tv"},
+		{"tv.lan,TV.LAN my.example.com a.tvx _b.tv", "host1,host1 host2 a.tvx host3"},
 		{"pat patio pat-2 Pat", "user patio pat-2 Pat"},
+		{"at 192.0.2.9. And fe80::1. On my_tv.local... to TV.Lan.", "at ip1. And ipv6-1. On host1... to host2."},
+		{"living.smith.lan. living.smith living", "host1. tv1.smith tv1"},
+		{"02 00 00 aB 0c 1D, 02 00 00", "the MAC, 02 00 00"},
+		{"BEAM_TV_living_room, BEAM_SONOS_arc+= BEAM_SPEAKER_gone BEAM_TV_gone $BEAM_TV_gone_x BEAM_TV_HOST BEAM_TV",
+			"BEAM_TV_tv2, BEAM_SONOS_speaker1+= BEAM_SPEAKER_speaker3 BEAM_TV_tv5 $BEAM_TV_tv6 BEAM_TV_HOST BEAM_TV"},
 	} {
-		if got := BundleLines(head+c.in, false); len(got) != 1 || got[0] != head+c.want {
+		if got := bundled(head+c.in, false); len(got) != 1 || got[0] != head+c.want {
 			t.Errorf("%q\n got %q\nwant %q", c.in, got, head+c.want)
 		}
 	}
-	if got := BundleLines(head+"192.0.2.9 and fe80::1", true)[0]; got != head+"192.0.2.9 and ipv6-1" {
+	if got := bundled(head+"192.0.2.9 and fe80::1", true)[0]; got != head+"192.0.2.9 and ipv6-1" {
 		t.Errorf("--keep-ips: %q", got)
 	}
 	// A web request's path is the web's own words; anywhere else it's a file
 	for part, want := range map[string]string{"web": "GET /api/key 200 in a file", "cast": "GET a file 200 in a file"} {
 		in := "2026-12-11T10:00:00.000+0000 " + part + " INFO [7] "
-		if got := BundleLines(in+"GET /api/key 200 in /x/y", false)[0]; got != in+want {
+		if got := bundled(in+"GET /api/key 200 in /x/y", false)[0]; got != in+want {
 			t.Errorf("%s: %q", part, got)
 		}
 	}
-	if got := BundleLines(strings.TrimSuffix(head, "cast INFO [7] ")+"web INFO [7] GET /secret 200 in 0.1s", false)[0]; strings.Contains(got, "secret") {
+	if got := bundled(strings.TrimSuffix(head, "cast INFO [7] ")+"web INFO [7] GET /secret 200 in 0.1s", false)[0]; strings.Contains(got, "secret") {
 		t.Errorf("a path that isn't the web's own: %q", got)
 	}
-	if got := BundleLines("", false); len(got) != 0 {
+	if got := bundled("", false); len(got) != 0 {
 		t.Errorf("an empty log: %q", got)
 	}
 }
@@ -66,7 +80,7 @@ func TestBundleNamesInsideOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	const head = "2026-12-11T10:00:00.000+0000 cast INFO [7] "
-	if got := BundleLines(head+"den den.a1 p", false)[0]; got != head+"tvhost1 tvhost2 p" {
+	if got := bundled(head+"den den.a1 p", false)[0]; got != head+"tvhost1 tvhost2 p" {
 		t.Errorf("%q", got)
 	}
 }
@@ -91,7 +105,7 @@ func TestBundleNamesLikeStandIns(t *testing.T) {
 		"den.lan host1 tvhost1 fe80::": "host2 tv6 speaker1 ipv6-1",
 		"192.0.2.9-TV.lan":             "host2", // what's left of a name beside an address goes, too
 	} {
-		if got := BundleLines(head+in, false)[0]; got != head+want {
+		if got := bundled(head+in, false)[0]; got != head+want {
 			t.Errorf("%q: got %q, want %q", in, got, head+want)
 		}
 	}
@@ -104,7 +118,7 @@ func TestLongTextWithoutSpaces(t *testing.T) {
 		in := strings.Repeat(unit, 200_000/len(unit))
 		for name, do := range map[string]func(){
 			"Redact": func() { Redact(in) },
-			"bundle": func() { BundleLines("2026-12-11T10:00:00.000+0000 cast INFO [7] "+in, false) },
+			"bundle": func() { bundled("2026-12-11T10:00:00.000+0000 cast INFO [7] "+in, false) },
 		} {
 			start := time.Now()
 			do()
@@ -119,7 +133,7 @@ func TestBundleHomeIsATilde(t *testing.T) {
 	// Redaction takes out every path, so it takes a home whose name isn't one to show it
 	sandbox(t)
 	t.Setenv("HOME", "homeword")
-	if got := BundleLines("in homeword now", false)[0]; got != "in ~ now" {
+	if got := bundled("in homeword now", false)[0]; got != "in ~ now" {
 		t.Errorf("%q", got)
 	}
 }
@@ -144,5 +158,39 @@ func TestBundleOverALinkToTheLog(t *testing.T) {
 			err.Error() != "can't write the bundle to "+dir+"/b: Permission denied" {
 			t.Errorf("a folder nobody may write in: %v", err)
 		}
+	}
+}
+
+// TestBundleOfAHostWithANameInIt, which the TV's own name mustn't take a part of.
+func TestBundleOfAHostWithANameInIt(t *testing.T) {
+	home := sandbox(t)
+	if err := os.MkdirAll(filepath.Join(home, "config", "beam"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(home, "config", "beam", "config"), "BEAM_TV_living=\"lg living.smith\"\n")
+	const head = "2026-12-11T10:00:00.000+0000 cast INFO [7] "
+	if got := bundled(head+"living.smith living", false)[0]; got != head+"tvhost1 tv1" {
+		t.Errorf("%q", got)
+	}
+}
+
+// TestBundleWithoutTheSettings: it says the names are still in it, but a setting's goes.
+func TestBundleWithoutTheSettings(t *testing.T) {
+	home := sandbox(t)
+	if err := os.MkdirAll(filepath.Join(home, "config", "beam"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(home, "config", "beam", "config"), "BEAM_TV_den=\"lg x\"\n# \xff\n")
+	Log("cast", "INFO", "den BEAM_TV_den")
+	out := filepath.Join(home, "b")
+	if _, err := Bundle(out, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, out); !strings.Contains(got, "\n# The settings couldn't be read: ") || !strings.HasSuffix(got, " den BEAM_TV_tv1\n") {
+		t.Errorf("%q", got)
+	}
+	write(t, filepath.Join(home, "config", "beam", "config"), "BEAM_TV_den=\"lg x\"\n")
+	if _, err := Bundle(out, false); err != nil || strings.Contains(read(t, out), "couldn't be read") {
+		t.Errorf("%v: %q", err, read(t, out))
 	}
 }

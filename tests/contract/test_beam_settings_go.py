@@ -397,6 +397,32 @@ class TheShellsConfig(GoTestCase):
                 self.fails(*args, code=2, err=f"beam: {self.home.config} isn't changed: {why}; edit it there\n")
                 self.assertEqual(self.home.config.read_bytes(), text.encode())
 
+    def test_a_name_in_a_refusal_isnt_in_the_log(self):
+        self.write(f'{TV}BEAM_TV_annas_room="lg tv"\nBEAM_TV_annas_room+=" cast=x"\nBEAM_SPEAKER_den="heos 192.0.2.41"\n')
+        p = self.fails("-t", "annas_room", "link", "den", code=2, err=re.compile("BEAM_TV_annas_room"))
+        self.assertIn(b"isn't changed: line 3 would still decide BEAM_TV_annas_room; edit it there\n", p.stderr)
+        self.assertNotIn("annas", self.home.log.read_text())
+        self.assertIn("line 3 would still decide a setting; edit it there", self.home.log.read_text())
+
+    def test_a_variable_set_twice(self):
+        text = 'ROOM=den\nBEAM_TV_a="lg $ROOM.lan"\nROOM=kit\nBEAM_SPEAKER_den="heos 192.0.2.41"\n'
+        self.write(text)
+        # Bash has den.lan in it, and the bash beam's own commands kit.lan: neither is written for it
+        self.fails("-t", "a", "link", "den", code=2, err=f"beam: {self.home.config} isn't changed: line 2 sets this in a "
+                                                         "way only a shell reads; edit it there\n")
+        self.assertEqual(self.conf(), text)
+        self.ok("logs", "--debug-on", out=re.compile("^DEBUG lines are now on"))
+        self.assertEqual(self.conf(), text + "BEAM_LOG_DEBUG=1\n")
+        self.assertTrue(self.did("tvs")[0])
+
+    def test_a_tv_that_another_line_uses(self):
+        text = 'BEAM_TV_den="lg 192.0.2.20"\nBEAM_TV_attic="$BEAM_TV_den cast=x"\n'
+        self.write(text)
+        self.fails("forget", "den", code=2, err=f"beam: {self.home.config} isn't changed: line 2 uses BEAM_TV_den; "
+                                                "edit it there\n")
+        self.assertEqual(self.conf(), text)
+        self.ok("forget", "attic", out="forgot attic\n")
+
     def test_a_change_beside_a_command(self):
         runs = self.home.root / "runs"
         text = f'echo hello\nTOKEN=$(echo x >>"{runs}"; echo secret)\n{TV}BEAM_TV_b="lg tv"\n'

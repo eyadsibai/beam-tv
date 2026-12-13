@@ -457,6 +457,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if os.Getenv("BEAM_NO_CORE") != "" {
 		return b.declined()
 	}
+	if len(words) == 2 && words[0] == "--complete" {
+		return b.complete(words[1])
+	}
 	if code, done := b.own(words); done { // the settings and the log (settings.go, logs.go)
 		return code
 	}
@@ -631,7 +634,7 @@ func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.
 	if !stoppable[c.kind] {
 		return c.do(ctx, o, rest, tv)
 	}
-	ctx, stop, caught := untilStopped(ctx)
+	ctx, stop, caught := c.untilStopped(ctx)
 	defer stop()
 	code := c.do(ctx, o, rest, tv)
 	if sig := caught(); sig != 0 {

@@ -31,9 +31,18 @@ type changed struct {
 }
 
 // Unsafe is why a settings file isn't changed: the change could break it, or lose what it says.
-type Unsafe struct{ Path, Why string }
+// Setting is the one Why names, "" for none: it has a TV's or a speaker's name in it.
+type Unsafe struct{ Path, Why, Setting string }
 
 func (e Unsafe) Error() string { return e.Path + " isn't changed: " + e.Why }
+
+// ForLog is Why for the log, which your names aren't in.
+func (e Unsafe) ForLog() string {
+	if e.Setting == "" {
+		return e.Why
+	}
+	return strings.ReplaceAll(e.Why, e.Setting, "a setting")
+}
 
 // file is the settings file at path as this change has it so far.
 func (c *change) file(path string) (*changed, error) {
@@ -177,6 +186,9 @@ func (c *change) commit() error {
 		if err := os.MkdirAll(filepath.Dir(f.path), 0o777); err != nil {
 			return err
 		}
+		if err := c.usedBelow(f); err != nil {
+			return err
+		}
 		tmp, err := beside(f.path, f.text(), f.mode)
 		if err != nil {
 			return err
@@ -197,7 +209,7 @@ func (c *change) commit() error {
 	}
 	for _, f := range todo { // an editor doesn't take Beam's lock
 		if now, _, err := readText(f.path); err != nil || now != f.old {
-			return Unsafe{f.path, "something else changed it meanwhile; try again"}
+			return Unsafe{Path: f.path, Why: "something else changed it meanwhile; try again"}
 		}
 	}
 	for i, f := range todo {
@@ -206,6 +218,39 @@ func (c *change) commit() error {
 		}
 	}
 	return nil
+}
+
+// usedBelow is an Unsafe when f is the learned file and a line of the config, which is read
+// after it, uses a setting that changes in it.
+func (c *change) usedBelow(f *changed) error {
+	if f.path != resolve(LearnedFile()) {
+		return nil
+	}
+	conf, err := c.file(ConfigFile())
+	if err != nil {
+		return err
+	}
+	if i, k := conf.user(f.want); i >= 0 {
+		return conf.unsafeAt(conf.lines[i].was, "uses ", k)
+	}
+	return nil
+}
+
+// user is the first of the lines that uses one of these settings, and which: -1 for none.
+func (f *changed) user(settings map[string]*string) (int, string) {
+	for i, l := range f.lines {
+		for k := range settings {
+			if usesOf(k).MatchString(l.text) && !strings.HasPrefix(strings.TrimLeft(l.text, " \t"), "#") {
+				return i, k
+			}
+		}
+	}
+	return -1, ""
+}
+
+// usesOf matches a line with $key or ${key...} in it.
+func usesOf(key string) *regexp.Regexp {
+	return regexp.MustCompile(`\$(?:\{[#!]?)?` + key + `(?:[^A-Za-z0-9_]|$)`)
 }
 
 // beside writes text to a new file next to path: its name. Moved to path, a reader never sees
@@ -218,6 +263,11 @@ func beside(path, text string, mode fs.FileMode) (string, error) {
 	_, err = f.WriteString(text)
 	if cerr := f.Close(); err == nil {
 		err = cerr
+	}
+	if st, serr := os.Stat(path); serr == nil { // its group, when it's one of yours: before the mode, which it drops bits of
+		if was, ok := st.Sys().(*syscall.Stat_t); ok {
+			_ = os.Chown(f.Name(), -1, int(was.Gid))
+		}
 	}
 	if err == nil {
 		err = os.Chmod(f.Name(), mode)
@@ -268,7 +318,8 @@ func readText(path string) (string, fs.FileMode, error) {
 	return string(data), st.Mode().Perm(), nil
 }
 
-// unsafeAt is an Unsafe about a line (counted from 0) of the file.
-func (f *changed) unsafeAt(line int, why string) error {
-	return Unsafe{f.path, fmt.Sprintf("line %d %s; edit it there", line+1, why)}
+// unsafeAt is an Unsafe about a line (counted from 0) of the file as it was; setting is what
+// why ends with, "" for nothing.
+func (f *changed) unsafeAt(line int, why, setting string) error {
+	return Unsafe{f.path, fmt.Sprintf("line %d %s%s; edit it there", line+1, why, setting), setting}
 }
