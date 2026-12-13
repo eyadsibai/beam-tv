@@ -1,0 +1,371 @@
+package discover
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"reflect"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+)
+
+var loopback = netip.MustParseAddr("127.0.0.1")
+
+func TestSearchRequest(t *testing.T) {
+	const want = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: x\r\n\r\n"
+	if got := string(searchRequest("x")); got != want {
+		t.Errorf("%q", got)
+	}
+	if ssdpSweep.ttl != 2 || ssdpSweep.rounds < 3 || mdnsSweep.ttl != 1 || mdnsSweep.rounds < 3 {
+		t.Error(ssdpSweep, mdnsSweep)
+	}
+}
+
+func TestHeard(t *testing.T) {
+	const right, other = "LOCATION: http://a/right\r\nST: x:MediaRenderer:1\r\n", "location:http://a/other\r\nST: x:Other:1\r\n"
+	for _, c := range []struct {
+		answers []string
+		want    heard
+	}{
+		{[]string{right, other}, heard{location: "http://a/right"}},
+		{[]string{other, right}, heard{location: "http://a/right"}}, // the renderer's, whichever comes first
+		{[]string{other, "LOCATION: http://a/later\r\nST: y\r\n"}, heard{location: "http://a/other"}},
+		{[]string{"HTTP/1.1 200 OK\r\nServer:  WebOS/4.1 \xffUPnP/1.0 \r\n", "ST: y\r\n"}, heard{server: "webos/4.1 upnp/1.0"}},
+		{[]string{"st: urn:LGE-com:service:WebOS-second-screen:1\r\n", "ST: y\r\n"}, heard{webOS: true}},
+		{[]string{"ST: urn:samsung.com:device:RemoteControlReceiver:1", "ST: urn:schemas-denon-com:device:ACT-Denon:1"},
+			heard{samsung: true, act: true}},
+		{[]string{"", "X-LOCATION: http://a\r\nlocation: \r\n"}, heard{}},
+	} {
+		var h heard
+		for _, a := range c.answers {
+			h.add([]byte(a))
+		}
+		if h != c.want {
+			t.Errorf("%q: %+v", c.answers, h)
+		}
+	}
+}
+
+func TestCastingPort(t *testing.T) {
+	for set, want := range map[string]int{"": 8765, "8799": 8799, "x": 8765, "0": 8765, "65536": 8765} {
+		t.Setenv("DLNA_PORT", set)
+		if got := castingPort(); got != want {
+			t.Errorf("%q: %d", set, got)
+		}
+	}
+}
+
+// onAPort is a sweep that asks from a port of its own, which was free a moment ago.
+func onAPort(t *testing.T, n Network, port int) sweep {
+	t.Helper()
+	c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: n.Own.AsSlice()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	s := quick(port, "a")
+	s.port = c.LocalAddr().(*net.UDPAddr).Port
+	return s
+}
+
+func TestASweepFromOnePort(t *testing.T) {
+	n := loopbackNet(t)
+	var mu sync.Mutex
+	from := map[int]bool{}
+	answer := device(t, "127.77.0.3", 0, func(int, []byte) []string { return []string{"!"} })
+	// The other device notes the port it was asked from; quick's many sockets share one
+	c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 77, 0, 4), Port: answer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		buf := make([]byte, 16)
+		for {
+			_, a, err := c.ReadFromUDP(buf)
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			from[a.Port] = true
+			mu.Unlock()
+		}
+	}()
+	run := func(s sweep) int {
+		got := 0
+		if err := s.run(context.Background(), []Network{n}, func(netip.Addr, []byte) { got++ }); err != nil {
+			t.Error(err)
+		}
+		return got
+	}
+	asked := func() map[int]bool {
+		mu.Lock()
+		defer mu.Unlock()
+		was := from
+		from = map[int]bool{}
+		return was
+	}
+	s := onAPort(t, n, answer)
+	if got := run(s); got != 3 {
+		t.Error("answers:", got)
+	}
+	if ports := asked(); !reflect.DeepEqual(ports, map[int]bool{s.port: true}) {
+		t.Errorf("asked from %v, not %d", ports, s.port)
+	}
+	// Another search is at it: this one asks from elsewhere, and neither gets the other's answers
+	hold, err := s.claim(context.Background(), n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hold.Close()
+	if _, err := s.claim(context.Background(), n); err == nil {
+		t.Error("two searches have the port")
+	}
+	if got := run(s); got != 3 {
+		t.Error("answers with the port taken:", got)
+	}
+	if ports := asked(); ports[s.port] || len(ports) == 0 {
+		t.Errorf("asked from %v, with %d taken", ports, s.port)
+	}
+	c.Close()
+	<-done
+}
+
+func TestTheTTLOfSSDP(t *testing.T) {
+	n := loopbackNet(t)
+	s := onAPort(t, n, 9)
+	s.ttl = ssdpSweep.ttl
+	c, err := s.claim(context.Background(), n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	rc, err := c.SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc.Control(func(fd uintptr) {
+		if ttl, err := syscall.GetsockoptInt(int(fd), syscall.IPPROTO_IP, syscall.IP_MULTICAST_TTL); ttl != 2 || err != nil {
+			t.Error("TTL", ttl, err)
+		}
+	})
+}
+
+// Only what's at the device that answered is read, over HTTP, and no more of it than the limit.
+func TestAsk(t *testing.T) {
+	big := strings.Repeat("x", maxDescription+1000)
+	hits := 0
+	mux := http.NewServeMux()
+	mux.HandleFunc("/d.xml", func(w http.ResponseWriter, _ *http.Request) { hits++; fmt.Fprint(w, "here") })
+	mux.HandleFunc("/big", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, big) })
+	mux.HandleFunc("/error", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(500); fmt.Fprint(w, "here") })
+	mux.HandleFunc("/moved", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/d.xml", http.StatusFound) })
+	s := httptest.NewServer(mux)
+	defer s.Close()
+	tls := httptest.NewTLSServer(mux)
+	defer tls.Close()
+	_, port, _ := net.SplitHostPort(s.Listener.Addr().String())
+	ctx := context.Background()
+	t.Setenv("http_proxy", "http://127.0.0.1:9") // nobody is there: a proxy isn't asked
+	if got := string(ask(ctx, s.URL+"/d.xml", loopback)); got != "here" || hits != 1 {
+		t.Errorf("%q, %d", got, hits)
+	}
+	if got := len(ask(ctx, s.URL+"/big", loopback)); got != maxDescription {
+		t.Error(got)
+	}
+	for _, link := range []string{
+		s.URL + "/moved", s.URL + "/error", s.URL + "/none", tls.URL + "/d.xml",
+		"http://localhost:" + port + "/d.xml", "http://127.0.0.1@localhost:" + port + "/d.xml", "http://127.1:" + port + "/d.xml",
+		"file://127.0.0.1/etc/hostname", "file:///etc/hostname", "ftp://127.0.0.1:" + port + "/d.xml", "//127.0.0.1:" + port + "/d.xml",
+		"not a link", "http://127.0.0.1:x/d.xml", "",
+	} {
+		if got := ask(ctx, link, loopback); got != nil {
+			t.Errorf("%s: %q", link, got)
+		}
+	}
+	if hits != 1 {
+		t.Error("fetched", hits, "times")
+	}
+	// Off, nothing past loopback is asked
+	start := time.Now()
+	if got := ask(ctx, "http://192.0.2.5/d.xml", netip.MustParseAddr("192.0.2.5")); got != nil || time.Since(start) > time.Second {
+		t.Error(got, time.Since(start))
+	}
+}
+
+func TestDescribe(t *testing.T) {
+	const avr = "<deviceType>urn:schemas-denon-com:device:ACT-Denon:1</deviceType>"
+	const yamaha = "<yamaha:X_yxcControlURL>\n/YamahaExtendedControl/v1/ </yamaha:X_yxcControlURL>"
+	for _, c := range []struct {
+		xml  string
+		want description
+	}{
+		{"<friendlyName>[LG] webOS TV OLED83</friendlyName><manufacturer>LG Electronics.</manufacturer><modelName>LG TV</modelName>" +
+			"<serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>",
+			description{name: "LG webOS TV OLED83", maker: "LG Electronics.", model: "LG TV", plays: true}},
+		{"<friendlyName>192.168.8.2 - Sonos Arc - RINCON_X</friendlyName><roomName>Living Room</roomName>", description{name: "Living Room"}},
+		{"<friendlyName>Tom &amp; Jerry&#39;s &lt;Den&gt; TV</friendlyName><modelName>X&lt;1&gt;</modelName>",
+			description{name: "Tom & Jerry's <Den> TV", model: "X<1>"}},
+		{"<friendlyName>Living\x1b]0;pwned\a Room&#27;[2J</friendlyName><manufacturer>Evil\rCo\x00\xff</manufacturer>",
+			description{name: "Living]0;pwned Room[2J", maker: "Evil Co"}},
+		{"<modelName> </modelName><modelDescription>A TV</modelDescription>", description{model: "A TV"}},
+		{avr, description{heos: true}},
+		{yamaha, description{musicCast: true}},
+		{"<yamaha:X_yxcControlURL>/Other/v1/</yamaha:X_yxcControlURL>", description{}},
+		{"<friendlyName>never closed", description{}},
+		{"", description{}},
+	} {
+		if got := describe([]byte(c.xml)); got != c.want {
+			t.Errorf("%q: %+v", c.xml, got)
+		}
+	}
+}
+
+func TestSamsungInfo(t *testing.T) {
+	for body, want := range map[string]string{
+		`{"device": {"name": "Samsung\u001b[2J Q60", "modelName": "QE55"}}`: "Samsung[2J Q60/QE55/true",
+		`{"device": {"name": 5}}`: "5//true", `{}`: "//true",
+		`[]`: "//false", `"text"`: "//false", `3`: "//false", `null`: "//false", `{"device": "x"}`: "//false", `{"device": null}`: "//false",
+		strings.Repeat("[", 100000) + strings.Repeat("]", 100000): "//false", "": "//false",
+	} {
+		name, model, ok := samsungInfo([]byte(body))
+		if got := fmt.Sprintf("%s/%s/%v", name, model, ok); got != want {
+			t.Errorf("%.40s: %s", body, got)
+		}
+	}
+}
+
+func TestKindOf(t *testing.T) {
+	screen, sound := &Cast{Name: "TV", Video: true}, &Cast{Name: "Home"}
+	plays := func(maker string) description { return description{maker: maker, plays: true} }
+	ports := func(p ...int) map[int]bool {
+		m := map[int]bool{}
+		for _, p := range p {
+			m[p] = true
+		}
+		return m
+	}
+	for _, c := range []struct {
+		want string
+		h    heard
+		open map[int]bool
+		d    description
+		c    *Cast
+	}{
+		{want: "lg", h: heard{webOS: true}},
+		{want: "lg", h: heard{webOS: true}, open: ports(3001), c: screen},
+		{want: "lg", open: ports(3001)}, // its remote's port only
+		{want: "lg", open: ports(3001), c: screen},
+		{want: "lg", open: ports(3001), d: plays("LGE")},
+		{want: "lg", open: ports(3001), d: plays(""), h: heard{server: "webos/4.1.0 upnp/1.0"}},
+		{want: "lg", d: plays("LG Electronics")},
+		{want: "", d: description{maker: "LG Electronics"}}, // a fridge, say
+		{want: "chromecast", open: ports(3001), d: plays("VIZIO"), c: screen},
+		{want: "dlna", open: ports(3001), d: plays("VIZIO")},
+		{want: "samsung", open: ports(8001)},
+		{want: "samsung", h: heard{samsung: true}},
+		{want: "samsung", d: description{maker: "Samsung Electronics"}},
+		{want: "androidtv", open: ports(6466)},
+		{want: "androidtv", open: ports(6466), d: plays("Sony"), c: screen},
+		{want: "heos", h: heard{act: true}, d: plays("Denon")},
+		{want: "heos", d: description{maker: "Marantz", heos: true}},
+		{want: "musiccast", d: description{maker: "Yamaha Corporation", plays: true, musicCast: true}},
+		{want: "dlna", d: plays("Yamaha Corporation")},
+		{want: "sonos", d: plays("Sonos, Inc.")},
+		{want: "chromecast", c: screen},
+		{want: "chromecast", d: plays("VIZIO"), c: screen},
+		{want: "", c: sound},
+		{want: "dlna", d: plays("Sony"), c: sound},
+		{want: "", d: description{maker: "HP"}},
+	} {
+		if got := kindOf(&c.h, c.open, c.d, c.c); got != c.want {
+			t.Errorf("%+v %v %+v %+v: %q, want %q", c.h, c.open, c.d, c.c, got, c.want)
+		}
+	}
+}
+
+func TestDeviceOf(t *testing.T) {
+	cast := &Cast{ID: "id", Name: "Den", Model: "Chromecast", Video: true}
+	for _, c := range []struct {
+		kind string
+		d    description
+		c    *Cast
+		want Device
+	}{
+		{"lg", description{model: "M"}, nil, Device{Name: "LG webOS TV", Maker: "LG", Model: "M", CanCast: true, CanControl: true}},
+		{"lg", description{}, cast, Device{Name: "Den", Model: "Chromecast", CanCast: true, CanControl: true}},
+		{"samsung", description{name: "N", maker: "S"}, nil, Device{Name: "N", Maker: "S", CanCast: true, CanControl: true}},
+		{"androidtv", description{}, nil, Device{Name: "Android/Google TV", CanControl: true}},
+		{"androidtv", description{name: "Bravia", maker: "Sony"}, cast, Device{Name: "Bravia", Maker: "Sony", CanCast: true, CanControl: true, Cast: "id"}},
+		{"chromecast", description{name: "Bravia", maker: "Sony", plays: true}, cast,
+			Device{Name: "Den", Maker: "Sony", Model: "Chromecast", CanCast: true, Cast: "id"}},
+		{"chromecast", description{name: "Living"}, &Cast{Video: true}, Device{Name: "Living", Maker: "Google", CanCast: true, Cast: "yes"}},
+		{"dlna", description{name: "B", plays: true}, &Cast{ID: "id", Name: "Home"}, Device{Name: "B", CanCast: true}},
+		{"sonos", description{name: "Arc"}, nil, Device{Name: "Arc"}},
+	} {
+		c.want.IP, c.want.Kind = "127.0.0.1", c.kind
+		if got := deviceOf(loopback, c.kind, c.d, c.c); got != c.want {
+			t.Errorf("%s %+v:\n got %+v\nwant %+v", c.kind, c.d, got, c.want)
+		}
+	}
+}
+
+// Find on a network of loopback addresses, with devices that show themselves in three ways.
+func TestFind(t *testing.T) {
+	n := loopbackNet(t)
+	wasS, wasM := ssdpSweep, mdnsSweep
+	defer func() { ssdpSweep, mdnsSweep = wasS, wasM }()
+	serve := func(ip string, port int, page string) string {
+		l, err := net.Listen("tcp4", fmt.Sprintf("%s:%d", ip, port))
+		if err != nil {
+			t.Skip(err)
+		}
+		s := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, page) })}
+		go s.Serve(l)
+		t.Cleanup(func() { s.Close() })
+		return "http://" + l.Addr().String() + "/"
+	}
+	sonos := serve("127.77.0.2", 0, "<friendlyName>Arc</friendlyName><manufacturer>Sonos</manufacturer>")
+	info, _ := json.Marshal(map[string]any{"device": map[string]string{"name": "Kitchen", "modelName": "Q60"}})
+	serve("127.77.0.5", samsungPort, string(info))
+	serve("127.77.0.1", lgPort, "") // this computer's own
+	hear := device(t, "127.77.0.2", 0, func(int, []byte) []string { return []string{"LOCATION: " + sonos + "\r\n"} })
+	ssdpSweep = quick(hear)
+	ssdpSweep.packets = nil
+	cast := ""
+	for _, a := range corpus(t) {
+		if a.What == "a Chromecast" {
+			cast = string(a.data(t))
+		}
+	}
+	mdnsSweep = quick(device(t, "127.77.0.3", 0, func(int, []byte) []string { return []string{cast} }))
+	mdnsSweep.packets = nil
+	got, err := Find(context.Background(), []Network{n})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	for _, d := range got {
+		kinds = append(kinds, d.IP+" "+d.Kind+" "+d.Name+" "+d.Maker+" "+d.Model)
+	}
+	want := []string{"127.77.0.5 samsung Kitchen Samsung Q60", "127.77.0.3 chromecast Den TV Google Chromecast", "127.77.0.2 sonos Arc Sonos "}
+	if !reflect.DeepEqual(kinds, want) {
+		t.Errorf("%q", kinds)
+	}
+	if got, err := Find(context.Background(), nil); got != nil || err != nil {
+		t.Error("on no network:", got, err)
+	}
+	away := Network{Own: netip.MustParseAddr("192.0.2.1"), Link: netip.MustParsePrefix("192.0.2.0/30"), Search: netip.MustParsePrefix("192.0.2.0/30")}
+	if got, err := Find(context.Background(), []Network{away}); len(got) != 0 || !errors.Is(err, errOff) {
+		t.Error("when nothing can be asked:", got, err)
+	}
+}

@@ -181,7 +181,7 @@ func TestAnAnswerFromElsewhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer other.Close()
-	c, err := mdnsSweep.listen(context.Background(), n)
+	c, err := mdnsSweep.listen(context.Background(), n, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +291,7 @@ func TestOffSendsNothingPastLoopback(t *testing.T) {
 
 func TestWhatASocketIsSetTo(t *testing.T) {
 	n := loopbackNet(t)
-	c, err := mdnsSweep.listen(context.Background(), n)
+	c, err := mdnsSweep.listen(context.Background(), n, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

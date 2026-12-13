@@ -1,0 +1,163 @@
+package discover
+
+import (
+	"cmp"
+	"context"
+	"net/netip"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+)
+
+// Device is a TV or a speaker found on the network. Its texts are what it says about itself.
+type Device struct {
+	IP         string
+	Kind       string // lg, samsung, androidtv, chromecast, dlna (TVs); sonos, heos, musiccast (speakers)
+	Name       string
+	Maker      string
+	Model      string
+	CanCast    bool
+	CanControl bool
+	Cast       string // its Google Cast id, "yes" when it gives none, "" when it's no Cast device with a screen
+}
+
+// Find looks for TVs and speakers on nets, three ways at once: by SSDP, by mDNS (Google Cast)
+// and at the ports TVs are controlled at. TVs that can be controlled come first, then those
+// that can only be cast to, then speakers, each by address. The error, when neither search
+// could ask anything, comes with what the ports told.
+func Find(ctx context.Context, nets []Network) ([]Device, error) {
+	if len(nets) == 0 {
+		return nil, nil
+	}
+	var (
+		wg              sync.WaitGroup
+		said            map[netip.Addr]*heard
+		casts           map[netip.Addr]Cast
+		open            map[netip.Addr]map[int]bool
+		ssdpErr, dnsErr error
+	)
+	wg.Add(3)
+	go func() { defer wg.Done(); said, ssdpErr = ssdp(ctx, nets) }()
+	go func() {
+		defer wg.Done()
+		var answers []Answer
+		answers, dnsErr = Browse(ctx, nets, CastService)
+		casts = Casts(answers)
+	}()
+	go func() { defer wg.Done(); open = openPorts(ctx, nets, lgPort, samsungPort, androidPort) }()
+	wg.Wait()
+
+	seen := map[netip.Addr]bool{}
+	for ip := range said {
+		seen[ip] = true
+	}
+	for ip := range casts {
+		seen[ip] = true
+	}
+	for ip := range open {
+		seen[ip] = true
+	}
+	var ips []netip.Addr
+	for ip := range seen {
+		ips = append(ips, ip)
+	}
+	slices.SortFunc(ips, netip.Addr.Compare)
+	found := make([]Device, len(ips))
+	slots := make(chan struct{}, 32)
+	for i, ip := range ips {
+		slots <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer func() { <-slots; wg.Done() }()
+			h := said[ip]
+			if h == nil {
+				h = &heard{}
+			}
+			var desc description
+			if h.location != "" {
+				desc = describe(ask(ctx, h.location, ip))
+			}
+			c, isCast := casts[ip]
+			var cast *Cast
+			if isCast {
+				cast = &c
+			}
+			kind := kindOf(h, open[ip], desc, cast)
+			var name, model string
+			answered := false
+			if kind == "samsung" && desc.name == "" && !(cast != nil && cast.Video && cast.Name != "") {
+				name, model, answered = samsungInfo(ask(ctx, "http://"+ip.String()+":8001/api/v2/", ip))
+			}
+			if answered {
+				desc.name, desc.model, desc.maker = name, model, "Samsung"
+			}
+			found[i] = deviceOf(ip, kind, desc, cast)
+		}()
+	}
+	wg.Wait()
+	found = slices.DeleteFunc(found, func(d Device) bool { return d.Kind == "" })
+	slices.SortStableFunc(found, func(a, b Device) int { return cmp.Compare(order[a.Kind], order[b.Kind]) })
+	if ssdpErr != nil && dnsErr != nil {
+		return found, ssdpErr
+	}
+	return found, nil
+}
+
+// order is which kinds come first.
+var order = map[string]int{"chromecast": 1, "dlna": 1, "sonos": 2, "heos": 2, "musiccast": 2}
+
+// kindOf is the kind of device these tell of, or "". An Android TV that's a Cast device too is
+// still an Android TV, and a speaker that is (a Google Home) isn't a TV.
+func kindOf(h *heard, open map[int]bool, d description, c *Cast) string {
+	maker := py.Lower(d.maker)
+	switch {
+	case h.webOS, open[lgPort] && (strings.Contains(maker, "lg") || strings.Contains(h.server, "webos")),
+		strings.Contains(maker, "lg electronics") && d.plays:
+		return "lg"
+	case h.act || d.heos: // a Denon or Yamaha receiver plays too, but it's no TV
+		return "heos"
+	case d.musicCast:
+		return "musiccast"
+	case strings.Contains(maker, "samsung") || h.samsung || open[samsungPort]:
+		return "samsung"
+	case strings.Contains(maker, "sonos"):
+		return "sonos"
+	case open[androidPort]: // Google TV, Sony, Philips, TCL, Hisense, Shield, ...
+		return "androidtv"
+	case open[lgPort] && !d.plays: // webOS answers here even when no search finds it
+		return "lg"
+	case c != nil && c.Video: // a Chromecast, a Nest display, a TV with Chromecast built in
+		return "chromecast"
+	case d.plays:
+		return "dlna"
+	}
+	return ""
+}
+
+// deviceOf is the device of a kind at ip, from its description and its Cast answer.
+func deviceOf(ip netip.Addr, kind string, d description, c *Cast) Device {
+	screen := c != nil && c.Video
+	if screen && (kind == "chromecast" || d.name == "") {
+		d.name, d.model = cmp.Or(c.Name, d.name), cmp.Or(d.model, c.Model)
+		if kind == "chromecast" {
+			d.maker = cmp.Or(d.maker, "Google")
+		}
+	}
+	switch {
+	case d.name != "":
+	case kind == "lg":
+		d.name, d.maker = "LG webOS TV", "LG"
+	case kind == "androidtv":
+		d.name = "Android/Google TV"
+	}
+	dev := Device{IP: ip.String(), Kind: kind, Name: d.name, Maker: d.maker, Model: d.model}
+	// The id goes on an Android TV's line (cast=), so beam cast uses Google Cast for it
+	if screen && (kind == "androidtv" || kind == "chromecast") {
+		dev.Cast = cmp.Or(c.ID, "yes")
+	}
+	dev.CanControl = kind == "lg" || kind == "samsung" || kind == "androidtv"
+	dev.CanCast = d.plays || dev.Cast != "" || kind == "lg" || kind == "samsung"
+	return dev
+}

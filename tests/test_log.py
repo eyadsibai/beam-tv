@@ -1389,15 +1389,13 @@ class CtrlC(Sandbox):
 class CtrlCAtAPrompt(Sandbox):
     def test_ctrl_c_at_a_prompt_ends_beam(self):
         import pty
-        tvs = json.dumps([{"ip": f"192.0.2.{i}", "kind": "lg", "name": f"TV {i}", "cast": "", "setup_as": ""}
-                          for i in (1, 2)])
-        # A Python that finds two TVs (so setup asks which), and is the real one otherwise
-        self.stub("py", f"import os, sys\nif any(a.endswith('discover.py') for a in sys.argv[1:]):\n"
-                        f"    print({tvs!r}); sys.exit(0)\nos.execv({sys.executable!r}, [{sys.executable!r}, *sys.argv[1:]])\n")
+        tvs = [{"ip": f"192.0.2.{i}", "kind": "lg", "name": f"TV {i}", "cast": ""} for i in (1, 2)]   # so setup asks which
+        (self.home / "found.json").write_text(json.dumps(tvs))
         main, child = pty.openpty()
         self.addCleanup(os.close, main)
         p = subprocess.Popen([str(BIN / "beam"), "setup"], stdin=child, stdout=child, stderr=child,
-                             env={**self.env, "BEAM_PYTHON": str(self.home / "bin" / "py")}, start_new_session=True)
+                             env={**self.env, "BEAM_CORE_BIN": str(BIN.parents[1] / "tests" / "stubs" / "beam-core"),
+                                  "STUB_FOUND": str(self.home / "found.json")}, start_new_session=True)
         os.close(child)
 
         def stop():   # whatever happens to the test: nothing left running

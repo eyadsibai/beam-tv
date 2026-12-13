@@ -1,7 +1,6 @@
 import asyncio
 import contextlib
 import http.client
-import ipaddress
 import json
 import re
 import shlex
@@ -35,7 +34,6 @@ BIN_DIR = MEDIA_ROOT / ".local" / "bin"
 SHARE_DIR = MEDIA_ROOT / ".local" / "share" / "beam"
 sys.path.insert(0, str(SHARE_DIR))
 
-import discover  # noqa: E402
 import dlna as dlna_mod  # noqa: E402
 import tvcommon  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
@@ -714,24 +712,6 @@ class StaggeredConnectTests(unittest.TestCase):
 
 
 class MacTests(unittest.TestCase):
-    IFCONFIG = """lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST> mtu 16384
-\tinet 127.0.0.1 netmask 0xff000000
-en0: flags=8a63<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500
-\tether 3c:22:fb:00:11:22
-\tinet 192.168.8.20 netmask 0xffffff00 broadcast 192.168.8.255
-en5: flags=8822<BROADCAST,SMART,SIMPLEX,MULTICAST> mtu 1500
-utun3: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1380
-\tinet 100.64.0.2 --> 100.64.0.2 netmask 0xffffffff
-"""
-
-    def test_ifconfig_gives_the_lan_and_skips_loopback_and_vpn(self):
-        with mock.patch.object(discover.shutil, "which", return_value=None), \
-             mock.patch.dict(os.environ, {"BEAM_NO_DISCOVERY": "0"}), \
-             mock.patch.object(discover.subprocess, "run",
-                               return_value=subprocess.CompletedProcess([], 0, self.IFCONFIG, "")):
-            nets = discover.local_networks()
-        self.assertEqual([(str(n), ip) for n, ip in nets], [("192.168.8.0/24", "192.168.8.20")])
-
     def test_mac_for_reads_arp_and_pads_the_octets(self):
         out = "? (192.168.8.6) at 24:e8:53:c6:8d:6c on en0 ifscope [ethernet]\n"
         short = "? (192.168.8.9) at 0:e:5:a:b:c on en0 ifscope [ethernet]\n"
@@ -1679,154 +1659,6 @@ class SpeakerPrecedenceTests(unittest.TestCase):
                       + 'bash -c \'echo "$BEAM_SONOS"\'\n')
             out = subprocess.run(["bash", "-c", script, "bash", d], capture_output=True, text=True, check=True)
             self.assertEqual(out.stdout.strip(), "bedroom")
-
-
-class DiscoverTests(unittest.TestCase):
-    IP_JSON = json.dumps([
-        {"ifname": "lo", "flags": ["UP"], "addr_info": [{"family": "inet", "local": "127.0.0.1", "prefixlen": 8}]},
-        {"ifname": "wlan0", "flags": ["UP"], "addr_info": [{"family": "inet", "local": "192.168.8.194", "prefixlen": 24}]},
-        {"ifname": "eth0", "flags": ["UP"], "addr_info": [{"family": "inet", "local": "10.1.2.3", "prefixlen": 16}]},
-        {"ifname": "docker0", "flags": ["UP"], "addr_info": [{"family": "inet", "local": "172.17.0.1", "prefixlen": 16}]},
-        {"ifname": "tailscale0", "flags": ["UP"], "addr_info": [{"family": "inet", "local": "100.64.0.1", "prefixlen": 32}]},
-        {"ifname": "wlan1", "flags": ["DOWN"], "addr_info": [{"family": "inet", "local": "192.168.50.2", "prefixlen": 24}]},
-    ])
-
-    def test_local_networks_skip_virtual_and_narrow_big_ones(self):
-        out = mock.Mock(stdout=self.IP_JSON)
-        with mock.patch.object(discover.subprocess, "run", return_value=out) as run, \
-             mock.patch.object(discover.shutil, "which", return_value="/usr/sbin/ip"):
-            with mock.patch.dict(os.environ, {"BEAM_NO_DISCOVERY": "0"}):
-                nets = [(str(n), ip) for n, ip in discover.local_networks()]
-            self.assertEqual(nets, [("192.168.8.0/24", "192.168.8.194"), ("10.1.2.0/24", "10.1.2.3")])
-            # BEAM_NO_DISCOVERY (every test run): no network to search, so nothing is searched
-            run.reset_mock()
-            self.assertEqual(discover.local_networks(), [])
-            run.assert_not_called()
-
-    def test_classify(self):
-        lg_ssdp = {"st": {"urn:lge-com:service:webos-second-screen:1"}, "server": "WebOS/4.1.0 UPnP/1.0"}
-        self.assertEqual(discover.classify("a", lg_ssdp, set(), {}), "lg")
-        self.assertEqual(discover.classify("a", {}, {3001}, {}), "lg")  # remote port only, no SSDP
-        self.assertEqual(discover.classify("a", {}, {8001}, {}), "samsung")
-        bravia = {"manufacturer": "Sony Corporation", "av_transport": True}
-        self.assertEqual(discover.classify("a", {}, {6466}, bravia), "androidtv")  # not just casting
-        self.assertEqual(discover.classify("a", {}, {6466}, {}), "androidtv")
-        self.assertEqual(discover.classify("a", {}, set(), {"manufacturer": "Sonos, Inc.", "av_transport": True}), "sonos")
-        sony = {"manufacturer": "Sony Corporation", "av_transport": True}
-        self.assertEqual(discover.classify("a", {}, set(), sony), "dlna")
-        printer = {"manufacturer": "HP", "av_transport": False}
-        self.assertIsNone(discover.classify("a", {}, set(), printer))
-
-    @staticmethod
-    def reply(body):
-        r = mock.MagicMock()
-        r.__enter__.return_value = r
-        r.read.return_value = body.encode()
-        return r
-
-    def test_describe_cleans_names(self):
-        fake = self.reply
-        lg = ("<root><device><friendlyName>[LG] webOS TV OLED83C1PVA</friendlyName><manufacturer>LG Electronics."
-              "</manufacturer><modelName>LG TV</modelName><serviceList><service>urn:schemas-upnp-org:service:"
-              "AVTransport:1</service></serviceList></device></root>")
-        sonos = ("<root><device><friendlyName>192.168.8.182 - Sonos Arc Ultra - RINCON_X</friendlyName>"
-                 "<roomName>Living Room</roomName><manufacturer>Sonos, Inc.</manufacturer></device></root>")
-        with mock.patch.object(discover._opener, "open", side_effect=[fake(lg), fake(sonos)]):
-            d1, d2 = discover.describe("http://x/1", "x"), discover.describe("http://x/2", "x")
-        self.assertEqual((d1["name"], d1["av_transport"]), ("LG webOS TV OLED83C1PVA", True))
-        self.assertEqual(d2["name"], "Living Room")
-
-    def test_describe_undoes_xml_escapes(self):
-        xml = ("<root><device><friendlyName>Tom &amp; Jerry&#39;s &lt;Den&gt; TV</friendlyName>"
-               "<manufacturer>A &amp; B</manufacturer><modelName>X&lt;1&gt;</modelName></device></root>")
-        with mock.patch.object(discover._opener, "open", side_effect=[self.reply(xml)]):
-            d = discover.describe("http://x/1", "x")
-        self.assertEqual((d["name"], d["manufacturer"], d["model"]), ("Tom & Jerry's <Den> TV", "A & B", "X<1>"))
-
-    def test_describe_only_fetches_from_the_device_that_answered(self):
-        xml = "<root><friendlyName>TV</friendlyName></root>"
-        with mock.patch.object(discover._opener, "open", return_value=self.reply(xml)) as opened:
-            for bad in ("file:///etc/passwd", "ftp://192.0.2.5/d.xml", "http://192.0.2.99:80/d.xml",
-                        "http://192.0.2.5@203.0.113.1/d.xml", "gopher://192.0.2.5/", "not a url"):
-                self.assertEqual(discover.describe(bad, "192.0.2.5"), {}, bad)
-            opened.assert_not_called()
-            self.assertEqual(discover.describe("http://192.0.2.5:1400/d.xml", "192.0.2.5")["name"], "TV")
-            opened.return_value.read.assert_called_once_with(discover.MAX_DESCRIPTION)
-
-    def test_describe_over_http_follows_no_redirect_and_reads_no_more_than_the_cap(self):
-        # The real opener, against a device on 127.0.0.1: a redirect could lead off it, and a
-        # body past MAX_DESCRIPTION is read only up to it
-        big = "<root><friendlyName>TV</friendlyName></root>" + " " * (discover.MAX_DESCRIPTION + 65536)
-
-        class Device(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):
-                if self.path == "/moved.xml":
-                    self.send_response(302)
-                    self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/d.xml")
-                    self.send_header("Content-Length", "0")
-                    self.end_headers()
-                    return
-                body = big.encode()
-                self.send_response(200)
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                with contextlib.suppress(OSError):   # the reader stops at the cap
-                    self.wfile.write(body)
-
-            def log_message(self, *args):
-                pass
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Device)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        base = f"http://127.0.0.1:{server.server_port}"
-        self.assertEqual(discover.describe(f"{base}/moved.xml", "127.0.0.1"), {})
-        self.assertEqual(discover.describe(f"{base}/d.xml", "127.0.0.1")["name"], "TV")
-
-    def test_names_from_the_network_are_printable(self):
-        xml = ("<root><friendlyName>Living\x1b]0;pwned\x07 Room\x1b[2J</friendlyName>"
-               "<manufacturer>Evil\rCo\x00</manufacturer></root>")
-        with mock.patch.object(discover._opener, "open", return_value=self.reply(xml)):
-            d = discover.describe("http://192.0.2.5/d.xml", "192.0.2.5")
-        for text in (d["name"], d["manufacturer"]):
-            self.assertTrue(text.isprintable(), repr(text))
-        self.assertEqual(d["manufacturer"], "Evil Co")
-        bad = json.dumps({"device": {"name": "TV\x1b[31m", "modelName": "Q\x9b60"}})
-        with mock.patch.object(discover._opener, "open", return_value=self.reply(bad)):
-            self.assertEqual(discover.samsung_info("192.0.2.5")["name"], "TV[31m")
-
-    def test_samsung_info_ignores_odd_replies(self):
-        deep = "[" * 100000 + "]" * 100000  # overflows json's recursion; well under the size cap
-        for body in ("[]", '"text"', "3", '{"device": "x"}', '{"device": null}', deep):
-            with mock.patch.object(discover._opener, "open", return_value=self.reply(body)):
-                self.assertEqual(discover.samsung_info("192.0.2.5"), {}, body[:20])
-        good = '{"device": {"name": "Samsung Q60", "modelName": "QE55"}}'
-        with mock.patch.object(discover._opener, "open", return_value=self.reply(good)) as opened, \
-                mock.patch.object(discover.urllib.request, "urlopen") as urlopen:
-            self.assertEqual(discover.samsung_info("192.0.2.5"),
-                             {"name": "Samsung Q60", "model": "QE55", "manufacturer": "Samsung"})
-        urlopen.assert_not_called()  # no redirect-following fetch
-        self.assertEqual(opened.call_args.args[0], "http://192.0.2.5:8001/api/v2/")
-
-    def test_opener_refuses_redirects(self):
-        self.assertTrue(any(isinstance(h, discover._NoRedirect) for h in discover._opener.handlers))
-
-    def test_discover_merges_and_orders_tvs_first(self):
-        nets = [(ipaddress.ip_network("192.168.8.0/24"), "192.168.8.194")]
-        ssdp = {"192.168.8.182": {"location": "http://s", "server": "", "st": set()},
-                "192.168.8.30": {"location": "http://t", "server": "", "st": set()}}
-        descs = {"http://s": {"name": "Living Room", "manufacturer": "Sonos, Inc.", "av_transport": True},
-                 "http://t": {"name": "Bravia", "manufacturer": "Sony", "model": "KD-55", "av_transport": True}}
-        with mock.patch.object(discover, "local_networks", return_value=nets), \
-                mock.patch.object(discover, "ssdp_sweep", return_value=ssdp), \
-                mock.patch.object(discover, "port_sweep", return_value={"192.168.8.6": {3001}}), \
-                mock.patch.object(discover, "describe", side_effect=lambda loc, ip: descs[loc]):
-            found = discover.discover()
-        self.assertEqual([(d["ip"], d["kind"]) for d in found],
-                         [("192.168.8.6", "lg"), ("192.168.8.30", "dlna"), ("192.168.8.182", "sonos")])
-        self.assertEqual(found[0]["name"], "LG webOS TV")
-        self.assertTrue(found[1]["can_cast"])
-        self.assertFalse(found[1]["can_control"])
 
 
 if __name__ == "__main__":

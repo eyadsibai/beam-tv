@@ -31,7 +31,6 @@ _SANDBOX = tempfile.mkdtemp(prefix="beam-speaker-tests-")
 os.environ["XDG_CONFIG_HOME"] = os.path.join(_SANDBOX, "config")
 os.environ["XDG_STATE_HOME"] = os.path.join(_SANDBOX, "state")
 
-import discover  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from test_sonos import FakeSonos  # noqa: E402 - the Sonos stand-in sonos.py talks to
 import speaker  # noqa: E402
@@ -474,57 +473,6 @@ class SpeakerCliTests(unittest.TestCase):
         fetch.assert_not_called()
 
 
-# ---------- discovery ----------
-
-class DiscoverSpeakerTests(unittest.TestCase):
-    def test_classify(self):
-        heos = {"st": {"urn:schemas-denon-com:device:ACT-Denon:1"}}
-        # A Denon receiver is a MediaRenderer, which used to make it a TV to cast to
-        avr = {"manufacturer": "Denon", "av_transport": True}
-        self.assertEqual(discover.classify("a", heos, set(), avr), "heos")
-        self.assertEqual(discover.classify("a", {}, set(), {"manufacturer": "Marantz", "heos": True}), "heos")
-        yamaha = {"manufacturer": "Yamaha Corporation", "av_transport": True, "musiccast": True}
-        self.assertEqual(discover.classify("a", {}, set(), yamaha), "musiccast")
-        # A Yamaha renderer without the Extended Control block stays what it was
-        self.assertEqual(discover.classify("a", {}, set(), {**yamaha, "musiccast": False}), "dlna")
-        self.assertEqual(discover.classify("a", {}, set(), {"manufacturer": "Sonos, Inc."}), "sonos")
-        self.assertIn("urn:schemas-denon-com:device:ACT-Denon:1", discover.SEARCH_TARGETS)
-
-    def test_describe_spots_heos_and_musiccast(self):
-        yamaha = ("<root xmlns:yamaha=\"urn:schemas-yamaha-com:device-1-0\"><device><friendlyName>Study</friendlyName>"
-                  "<manufacturer>Yamaha Corporation</manufacturer><serviceList><service>AVTransport</service></serviceList>"
-                  "</device><yamaha:X_device><yamaha:X_URLBase>http://192.0.2.5:80/</yamaha:X_URLBase>"
-                  "<yamaha:X_serviceList><yamaha:X_service><yamaha:X_yxcControlURL>/YamahaExtendedControl/v1/"
-                  "</yamaha:X_yxcControlURL></yamaha:X_service></yamaha:X_serviceList></yamaha:X_device></root>")
-        denon = ("<root><device><deviceType>urn:schemas-denon-com:device:ACT-Denon:1</deviceType>"
-                 "<friendlyName>Den</friendlyName><manufacturer>Denon</manufacturer></device></root>")
-        r = lambda body: mock.MagicMock(**{"__enter__.return_value.read.return_value": body.encode()})  # noqa: E731
-        with mock.patch.object(discover._opener, "open", side_effect=[r(yamaha), r(denon)]):
-            y = discover.describe("http://192.0.2.5/d.xml", "192.0.2.5")
-            d = discover.describe("http://192.0.2.6/d.xml", "192.0.2.6")
-        self.assertEqual((y["name"], y["musiccast"], y["heos"]), ("Study", True, False))
-        self.assertEqual((d["name"], d["musiccast"], d["heos"]), ("Den", False, True))
-        self.assertEqual(discover.classify("192.0.2.5", {}, set(), y), "musiccast")
-
-    def test_discover_lists_speakers_after_tvs(self):
-        import ipaddress
-        nets = [(ipaddress.ip_network("192.168.8.0/24"), "192.168.8.194")]
-        ssdp = {"192.168.8.40": {"location": "http://d", "server": "", "st": {"urn:schemas-denon-com:device:ACT-Denon:1"}},
-                "192.168.8.41": {"location": "http://y", "server": "", "st": set()},
-                "192.168.8.30": {"location": "http://t", "server": "", "st": set()}}
-        descs = {"http://d": {"name": "Den", "manufacturer": "Denon", "av_transport": True},
-                 "http://y": {"name": "Study", "manufacturer": "Yamaha Corporation", "av_transport": True, "musiccast": True},
-                 "http://t": {"name": "Bravia", "manufacturer": "Sony", "av_transport": True}}
-        with mock.patch.object(discover, "local_networks", return_value=nets), \
-                mock.patch.object(discover, "ssdp_sweep", return_value=ssdp), \
-                mock.patch.object(discover, "port_sweep", return_value={}), \
-                mock.patch.object(discover, "describe", side_effect=lambda loc, ip: descs[loc]):
-            found = discover.discover()
-        self.assertEqual([(d["ip"], d["kind"]) for d in found],
-                         [("192.168.8.30", "dlna"), ("192.168.8.40", "heos"), ("192.168.8.41", "musiccast")])
-        self.assertFalse(found[1]["can_control"])  # not a TV to control
-
-
 # ---------- settings ----------
 
 class SpeakerSettingsTests(unittest.TestCase):
@@ -733,8 +681,10 @@ class BeamSpeakerTests(unittest.TestCase):
             (tree / "bin").mkdir(parents=True)
             shutil.copytree(SHARE, tree / "share" / "beam", ignore=shutil.ignore_patterns("__pycache__"))
             shutil.copy2(BIN / "beam", tree / "bin" / "beam")
-        (tree / "share" / "beam" / "discover.py").write_text(f"print({json.dumps(json.dumps(found))})\n")
-        env = {**self.env, "PATH": f"{tree / 'bin'}{os.pathsep}{self.env['PATH']}"}
+        (self.root / "found.json").write_text(json.dumps(found))
+        env = {**self.env, "STUB_FOUND": str(self.root / "found.json"),
+               "BEAM_CORE_BIN": str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core"),
+               "PATH": f"{tree / 'bin'}{os.pathsep}{self.env['PATH']}"}
         env["PATH"] = os.pathsep.join(p for p in env["PATH"].split(os.pathsep) if not (pathlib.Path(p) / "cec-client").exists())
         return subprocess.run([str(tree / "bin" / "beam"), "setup", *args], capture_output=True, text=True, env=env,
                               stdin=subprocess.DEVNULL, timeout=60, check=False)

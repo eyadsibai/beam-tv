@@ -18,6 +18,7 @@ harness's timeout): reap_on_exit() and Home hand it to a watchdog process that c
 once this process is gone, however it went.
 """
 import atexit
+import json
 import os
 import pathlib
 import pty
@@ -62,13 +63,15 @@ def core():
     return _core
 
 
-def core_shim(path, log, core_path=None):
+def core_shim(path, log, core_path=None, found=None):
     """beam-core at path, as a shim that notes each run in log (one line of arguments a run),
     then runs the real one (core_path: another, a mutant, say). The hand-back tests check
     with it that beam-core was asked at all: a beam that never reached it would pass them
-    otherwise, the bash beam answering alone."""
+    otherwise, the bash beam answering alone. With found (a list of devices), that's what its
+    search of the network finds."""
     path.unlink(missing_ok=True)
-    path.write_text(f'#!/bin/sh\necho "$*" >> "{log}"\nexec "{core_path or core()}" "$@"\n')
+    finds = "" if found is None else f"[ \"$1\" != discover ] || {{ cat <<'EOF'\n{json.dumps(found)}\nEOF\nexit; }}\n"
+    path.write_text(f'#!/bin/sh\necho "$*" >> "{log}"\n{finds}exec "{core_path or core()}" "$@"\n')
     path.chmod(0o755)
 
 

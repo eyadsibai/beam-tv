@@ -1,5 +1,6 @@
-"""beam discover, against devices on a network of its own (discovery_lab.py). Part A1 of Go
-core phase 8 (#103), for part A3; see beam_harness.py.
+"""beam discover, against devices on a network of its own (discovery_lab.py); see
+beam_harness.py. The search is beam-core's alone. With BEAM_IMPL=go beam-core does the rest of
+the command too; without, the bash beam does, as for a config that only a shell reads.
 
 These are the only contract tests that turn Beam's discovery on (BEAM_NO_DISCOVERY empty), and
 only inside the lab: loopback and dummy interfaces on TEST-NET-1, which can't reach anything.
@@ -7,20 +8,19 @@ Linux only.
 
 `beam setup` reads what `beam discover --json` prints, so its fields and their order are held
 word for word.
-
-GoOnly holds what discover.py gets wrong and the Go version must get right (#186). It can't
-pass today: discover.py sends each search once, in one burst, and stops listening 2.5 s after.
 """
 import atexit
 import json
+import os
 import pathlib
 import struct
+import subprocess
 import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import harness  # noqa: E402,F401  (it sets BEAM_NO_DISCOVERY for every tool)
-from beam_harness import GO, GO_HAS, BeamTestCase, skip_or_fail  # noqa: E402
+import harness  # noqa: E402  (it sets BEAM_NO_DISCOVERY for every tool)
+from beam_harness import BeamTestCase, skip_or_fail  # noqa: E402
 from discovery_lab import OWN, Lab, NoLab  # noqa: E402
 
 RENDERER = "urn:schemas-upnp-org:device:MediaRenderer:1"
@@ -144,6 +144,41 @@ HOUSE_TEXT = """\
 192.0.2.16  sonos       Living Room              Sonos, Inc. Sonos Arc         (set up as arc)
 192.0.2.17  heos        Receiver                 Denon AVR-X2700H
 192.0.2.18  musiccast   Study                    Yamaha Corporation RX-V6A
+"""
+
+
+# Another program on this computer: holds UDP ports, sharing them, while some searches run, and
+# prints what those found and who sent something to each port
+NEIGHBOUR = """if 1:
+    import json, socket, subprocess, sys, time
+    when, ports, beams, argv = sys.argv[1], json.loads(sys.argv[2]), int(sys.argv[3]), sys.argv[4:]
+    def take():
+        socks = {}
+        for port in ports:
+            s = socks[port] = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+            s.bind(("", port))
+            s.setblocking(False)
+            for group in {1900: ["239.255.255.250"], 5353: ["224.0.0.251"]}.get(port, []):
+                s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, socket.inet_aton(group) + socket.inet_aton("192.0.2.1"))
+        return socks
+    socks = take() if when == "before" else {}
+    runs = [subprocess.Popen(argv, stdout=subprocess.PIPE) for _ in range(beams)]
+    while when == "after" and ":223D " not in open("/proc/net/udp").read():   # 8765
+        if runs[0].poll() is not None:
+            sys.exit("the search never had the port")
+        time.sleep(0.005)
+    socks = socks or take()
+    found = [json.loads(r.communicate()[0]) for r in runs]
+    sent = {port: [] for port in socks}
+    for port, s in socks.items():
+        while True:
+            try:
+                sent[port].append(s.recvfrom(9000)[1][0])
+            except BlockingIOError:
+                break
+    print(json.dumps({"found": found, "sent": sent}))
 """
 
 
@@ -311,14 +346,40 @@ class Network(DiscoverTestCase):
                 self.assertEqual({s[2] for s in heard["192.0.2.9"]["ssdp"]}, {port})
                 self.assertEqual(got, [BRAVIA_FOUND])
 
-    def test_the_casting_port_may_be_taken(self):
-        # A cast is playing: the search goes out from another port
-        hold = ("import os, socket, subprocess, sys\ns = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)\n"
-                "s.bind(('', 8765))\nsys.exit(subprocess.run(sys.argv[1:]).returncode)\n")
-        p, heard = self.lab.run([sys.executable, "-c", hold, *self.home.argv("discover", "--json")],
-                                self.home.environ(ON), [BRAVIA], cwd=self.home.root)
-        self.assertEqual(json.loads(p.stdout), [BRAVIA_FOUND], p.stderr)
-        self.assertNotIn(8765, {s[2] for s in heard["192.0.2.9"]["ssdp"]})
+    def beside(self, when, *ports, beams=1):
+        """What each of some searches finds with another program at these ports, which shares them
+        with any that will, and what that program was sent there. It's there before the search,
+        or takes them once the search has the casting port ("after")."""
+        p, heard = self.lab.run([sys.executable, "-B", "-c", NEIGHBOUR, when, json.dumps(ports), str(beams),
+                                 *self.home.argv("discover", "--json")], self.home.environ(ON),
+                                [{**BRAVIA, "late": 0.5}, {**CHROMECAST, "late": 0.5}], cwd=self.home.root)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        got = json.loads(p.stdout)
+        return got["found"], got["sent"], {s[2] for s in heard["192.0.2.9"]["ssdp"]}
+
+    def test_another_program_has_the_casting_port(self):
+        # The search goes out from another port, and what's meant for either stays its own
+        found_, sent, asked_from = self.beside("before", 8765)
+        self.assertEqual((found_, sent), ([[BRAVIA_FOUND, CHROMECAST_FOUND]], {"8765": []}))
+        self.assertNotIn(8765, asked_from)
+
+    def test_another_program_takes_the_casting_port_meanwhile(self):
+        found_, sent, asked_from = self.beside("after", 8765)
+        self.assertEqual((found_, sent, asked_from), ([[BRAVIA_FOUND, CHROMECAST_FOUND]], {"8765": []}, {8765}))
+
+    def test_beside_a_media_server_and_a_browser(self):
+        # They listen where searches go to, and share those ports: no answer to ours comes there
+        for when in ("before", "after"):
+            with self.subTest(when=when):
+                found_, sent, asked_from = self.beside(when, 1900, 5353)
+                self.assertEqual((found_, asked_from), ([[BRAVIA_FOUND, CHROMECAST_FOUND]], {8765}))
+                self.assertEqual([x for port in sent.values() for x in port if x != OWN], [])
+
+    def test_two_searches_at_once(self):
+        found_, _, asked_from = self.beside("before", beams=2)
+        self.assertEqual(found_, [[BRAVIA_FOUND, CHROMECAST_FOUND]] * 2)
+        self.assertIn(8765, asked_from)
+        self.assertGreater(len(asked_from), 1)
 
     def test_answers_that_come_late(self):
         # A search gives a device a second to answer (MX: 1), and some take a little longer
@@ -341,24 +402,15 @@ class Network(DiscoverTestCase):
         self.assertEqual(heard["192.0.2.9"]["ssdp"], [])
 
 
-class GoOnly(DiscoverTestCase):
-    """A request lost, or an answer later than discover.py waits (#186). discover.py fails all
-    of these but the last, so they run against the Go beam only, once it has discovery (part
-    A3). What they ask of it:
+class AsksAgain(DiscoverTestCase):
+    """A request lost, or an answer that comes late (#186). What they ask of a search:
 
       - every search and the mDNS question go out at least twice, by multicast and to each
         address, the second more than DEAF after the first and within a second of it;
       - it reads the answers from its first request on, while it still sends;
       - it goes on listening for at least 3 s after its first request, and 1.7 s after its last.
 
-    What the lab can't show is in discovery_lab.py: A3 needs unit tests for that."""
-
-    @classmethod
-    def setUpClass(cls):
-        if not (GO and "discover" in GO_HAS):
-            raise unittest.SkipTest("discover.py sends each search once and never again, so it can't find a device "
-                                    "that lost it: for the Go beam's discovery (#103 part A3, #186)")
-        super().setUpClass()
+    What the lab can't show is in discovery_lab.py: core/internal/shared/discover's own tests have it."""
 
     DEAF = 0.15   # seconds after the first request of a kind: what's sent with it is lost too
 
@@ -367,9 +419,9 @@ class GoOnly(DiscoverTestCase):
         for how in ("multicast", "unicast"):
             for st in (RENDERER, WEBOS, SAMSUNG, HEOS):
                 with self.subTest(how=how, st=st):
-                    self.assertGreaterEqual(sum(s[:2] == [how, st] for s in heard["192.0.2.9"]["ssdp"]), 2)
+                    self.assertEqual(sum(s[:2] == [how, st] for s in heard["192.0.2.9"]["ssdp"]), 3)
             with self.subTest(how=how, st="mDNS"):
-                self.assertGreaterEqual(sum(q[0] == how for q in heard["192.0.2.14"]["mdns"]), 2)
+                self.assertEqual(sum(q[0] == how for q in heard["192.0.2.14"]["mdns"]), 3)
 
     def test_the_first_of_each_request_lost(self):
         got, heard = self.discover({**BRAVIA, "deaf": self.DEAF}, {**CHROMECAST, "deaf": self.DEAF})
@@ -388,7 +440,7 @@ class GoOnly(DiscoverTestCase):
         got, _ = self.discover({**BRAVIA, "deaf": self.DEAF, "late": 1.5}, {**CHROMECAST, "deaf": self.DEAF, "late": 1.5})
         self.assertEqual(got, [BRAVIA_FOUND, CHROMECAST_FOUND])
 
-    def test_an_answer_later_than_discover_py_waits(self):
+    def test_an_answer_that_comes_very_late(self):
         got, _ = self.discover({**BRAVIA, "late": 2.8}, {**CHROMECAST, "late": 2.8})
         self.assertEqual(got, [BRAVIA_FOUND, CHROMECAST_FOUND])
 
@@ -400,9 +452,78 @@ class GoOnly(DiscoverTestCase):
         self.assertEqual(got, [BRAVIA_FOUND, CHROMECAST_FOUND])
 
 
+# A network, sealed as the lab's is, with nobody on it
+NOBODY = """
+ip link set lo up
+ip link add lan0 type dummy
+ip addr add 192.0.2.1/24 dev lan0
+ip link set lan0 up arp on multicast on
+for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd /run/mdnsd; do
+  if [ -d "$d" ]; then mount -t tmpfs tmpfs "$d"
+  elif [ -e "$d" ]; then mount --bind /dev/null "$d"
+  fi
+done
+exec "$@"
+"""
+# Runs a search there, and prints how many UDP packets went out
+COUNT = """if 1:
+    import os, subprocess, sys
+    sys.path.insert(0, sys.argv[1])
+    from sealed_network import why_not_sealed
+    if why_not_sealed():
+        sys.exit(f"not sealed: {why_not_sealed()}")
+    def sent():
+        with open("/proc/net/snmp") as f:
+            return int([line for line in f if line.startswith("Udp:")][1].split()[4])
+    before = sent()
+    subprocess.run(sys.argv[2:], env={**os.environ, "BEAM_NO_DISCOVERY": ""}, check=True)
+    print(sent() - before)
+"""
+
+
+class WithoutTheCore(DiscoverTestCase):
+    runs_bash = True
+
+    def test_it_says_how_to_get_it(self):
+        # Before anything is asked or written
+        core = self.home.beam_path.with_name("beam-core")
+        core.unlink()
+        why = (f"beam: the searches of the network are in beam-core, which isn't installed beside {self.home.beam_path}; install Go "
+               "and run ./install.sh in the checkout, or install Beam's package\n")
+        for args, out, err in ((("discover",), "", SEARCHING), (("discover", "--json"), "", SEARCHING),
+                               (("setup",), "searching the network for TVs and speakers...\n", "")):
+            with self.subTest(args=args):
+                p = subprocess.run(self.home.argv(*args), env=self.home.environ(), input="y\n" * 9, capture_output=True, text=True,
+                                   timeout=60, check=False)
+                self.assertEqual((p.returncode, p.stdout, p.stderr), (1, out, err + why))
+                self.assertEqual(self.home.config.exists() and self.home.config.read_text(), self.before)
+
+    def setUp(self):
+        super().setUp()
+        self.before = self.home.config.exists() and self.home.config.read_text()
+
+
+class Nobody(DiscoverTestCase):
+    def test_every_address_of_a_network_where_nobody_answers(self):
+        # What's sent to an address nobody has stays in the socket's buffer while the system asks
+        # who has it, so one socket can't ask a whole network. The lab's interfaces don't ask
+        # (a dummy sends everything at once), so this is a network of its own, whose does
+        env = self.home.environ()
+        env.update(BEAM_NO_DISCOVERY="1", PATH=env["PATH"] + os.pathsep + os.environ["PATH"])   # unshare and sh, too
+        p = subprocess.run(["unshare", "--user", "--map-root-user", "--net", "--mount", "--", "sh", "-euc", NOBODY, "sh",
+                            sys.executable, "-B", "-c", COUNT, str(harness.ROOT / "tests"), *self.home.argv("discover", "--json")],
+                           env=env, capture_output=True, text=True, timeout=60,
+                           check=False)
+        self.assertEqual((p.returncode, p.stderr), (0, SEARCHING))
+        found, sent = p.stdout.split()
+        self.assertEqual(found, "[]")
+        # Three times, every address but this computer's own, and the multicast: four searches and a question
+        self.assertEqual(int(sent), 3 * (4 + 1) * (253 + 1))
+
+
 class TheLab(unittest.TestCase):
     """The lab's devices lose, delay and ignore what they're told to, shown with a searcher that
-    asks again: GoOnly can't show it until there is one."""
+    asks again: AsksAgain alone couldn't tell which part failed."""
 
     ASK = '''if 1:
         import json, socket, sys, time
@@ -461,19 +582,6 @@ class TheLab(unittest.TestCase):
             with self.subTest(question=text):
                 self.assertEqual(self.ask(CHROMECAST, text=text, proto="mdns"), ([], [["multicast", text.hex()]]))
         self.assertEqual(len(self.ask(CHROMECAST, text=CAST_QUESTION, proto="mdns")[0]), 1)
-
-
-class HandedBack(DiscoverTestCase):
-    """Until beam-core has it, the bash beam searches, beam-core beside it or not."""
-
-    hands_back = True
-
-    def test_the_bash_beam_does_it(self):
-        runs = [self.run_in_lab("discover", "--json", devices=[BRAVIA, CHROMECAST], env=env)[0]
-                for env in ({}, {"BEAM_NO_CORE": "1"})]
-        self.assertEqual(json.loads(runs[0].stdout), [BRAVIA_FOUND, CHROMECAST_FOUND])
-        self.assertEqual(runs[0].stdout, runs[1].stdout)
-        self.assertEqual(len(self.home.ran(self.home.bash_log)), 2)
 
 
 if __name__ == "__main__":

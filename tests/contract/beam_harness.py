@@ -3,8 +3,8 @@ test_beam_logs.py, test_beam_discover.py): a scratch home with beam installed in
 TV or speaker at all. They are part A1 of Go core phase 8 (#103): what today's bash beam and
 its Python do, held for the Go beam that takes each command over.
 
-  BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which runs tvcommon.py
-                                  and discover.py
+  BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which runs tvcommon.py,
+                                  and for a search of the network beam-core discover
   BEAM_IMPL=go                    the bash beam with beam-core beside it. What beam-core
                                   doesn't do yet (GO_HAS below, which each part of phase 8
                                   adds to) skips, saying so (not a failure, even under
@@ -39,7 +39,7 @@ STRICT = bool(os.environ.get("BEAM_CONTRACT_STRICT"))
 #   logs      log, logs: part A2
 #   discover  discover: part A3
 GO_PARTS = ("settings", "logs", "discover")
-GO_HAS = {"settings", "logs"}
+GO_HAS = {"settings", "logs", "discover"}
 # What the bash beam needs on its PATH for these commands, besides python3
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "tail", "mktemp", "cat", "rm", "readlink", "dirname", "tr",
          "grep", "ls", "sleep", "mkdir", "rmdir", "mv", "find", "touch", "wc", "sort", "column", "ip", "ifconfig")
@@ -61,8 +61,9 @@ class BeamHome(harness.Home):
     """A scratch HOME with beam installed in it, and a PATH of its own: the programs the bash
     beam needs, and tripwires for the tools that reach a TV or a speaker."""
 
-    def __init__(self):
+    def __init__(self, searches=False):
         super().__init__()
+        self.searches = searches
         install = self.root.resolve() / "install"   # as beam's readlink -f sees it (macOS: /private/var)
         (install / "bin").mkdir(parents=True)
         (install / "share").mkdir()
@@ -75,7 +76,7 @@ class BeamHome(harness.Home):
         self.beam_path = install / "bin" / "beam"
         self.beam_path.write_text(script.replace(HAND_OVER_END, mark + HAND_OVER_END))
         self.beam_path.chmod(0o755)
-        if GO:
+        if GO or self.searches:   # the search is beam-core's alone, for the bash beam too
             (install / "bin" / "beam-core").symlink_to(harness.core())
         for tool in TOOLS:
             found = shutil.which(tool)
@@ -140,7 +141,7 @@ class BeamTestCase(unittest.TestCase):
             skip_or_fail("beam needs jq")
 
     def setUp(self):
-        self.home = BeamHome()
+        self.home = BeamHome(searches=self.part == "discover")
         self.addCleanup(self.home.cleanup)
         self.addCleanup(self.no_device_tool_ran)
         if GO and not self.hands_back and not self.runs_bash:

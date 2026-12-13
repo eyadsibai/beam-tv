@@ -11,14 +11,14 @@ import (
 )
 
 // beam's own commands that read or change its settings and its log, not a TV: tvs, speakers,
-// use, link and forget here, log and logs in logs.go. They print what the bash beam and
+// use, link and forget here, discover in discover.go, log and logs in logs.go. They print what the bash beam and
 // tvcommon.py printed, and leave the same files, but for what docs/go-redesign.md lists
 // ("The settings and the log"); tests/contract/test_beam_settings.py and test_beam_logs.py
 // hold both to it. Their log lines are beam's, as they always were.
 
 // ownCommands are the commands own does.
 var ownCommands = map[string]bool{"tvs": true, "speakers": true, "use": true, "link": true, "forget": true,
-	"log": true, "logs": true}
+	"discover": true, "log": true, "logs": true}
 
 // own does one of ownCommands; done is false when the words are another command's.
 func (b *beam) own(words []string) (code int, done bool) {
@@ -41,7 +41,7 @@ func (b *beam) own(words []string) (code int, done bool) {
 	case "logs":
 		b.logAs = "-"
 		return b.logs(args), true
-	case "tvs", "speakers":
+	case "tvs", "speakers", "discover":
 		if len(args) > 1 || len(args) == 1 && args[0] != "--json" {
 			fmt.Fprintf(b.stderr, "beam: usage: beam %s [--json]\n", cmd)
 			return 2, true
@@ -60,7 +60,7 @@ func (b *beam) own(words []string) (code int, done bool) {
 	}
 	if plain, err := config.Source(); err != nil {
 		return b.failed(err), true
-	} else if !plain && (cmd == "tvs" || cmd == "speakers" || !config.ReadAsBash(b.stdout, b.stderr)) {
+	} else if !plain && (cmd == "tvs" || cmd == "speakers" || cmd == "discover" || !config.ReadAsBash(b.stdout, b.stderr)) {
 		return b.declined(), true // the bash beam reads it, or says what's wrong with it
 	}
 	if err := config.Migrate(b.stderr); err != nil {
@@ -93,7 +93,7 @@ func (b *beam) settingsCommand(cmd string, args []string) error {
 		tv = config.NewDict()
 	}
 	name := tv.Value("name") // for the log's line
-	if err != nil && cmd == "link" {
+	if err != nil && (cmd == "link" || cmd == "discover") {
 		name = cmp.Or(s.Value("BEAM_TV"), os.Getenv("BEAM_TV")) // it stops here: the one that's gone
 	}
 	os.Setenv("BEAM_TV", name)
@@ -118,6 +118,9 @@ func (b *beam) settingsCommand(cmd string, args []string) error {
 	want := cmp.Or(b.wantSp, s.Value("BEAM_SPEAKER"), s.Value("BEAM_SONOS"))
 	if _, err := config.ResolveSpeaker(want, tv, s, false); err != nil {
 		return err
+	}
+	if cmd == "discover" {
+		return b.discover(len(args) == 1, s)
 	}
 	if len(args) != 1 {
 		return errors.New("usage: beam link <speaker|none>   (see: beam speakers)")

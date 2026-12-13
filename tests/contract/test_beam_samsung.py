@@ -882,22 +882,19 @@ class Pairing(BeamTestCase):
 
 
 class Setup(BeamTestCase):
-    """beam setup with the simulator as what it finds (a python3 that answers discover.py)."""
+    """beam setup with the simulator as what it finds (a stand-in for beam-core discover)."""
 
     def setUp(self):
         super().setUp()
         self.addCleanup(repair, self)
         found = [{"ip": self.sim.host, "kind": "samsung", "name": NAME, "manufacturer": "Samsung Electronics",
                   "model": MODEL, "cast": "", "can_control": True}]
-        fake = self.home.root / "python-that-finds-it"
-        fake.write_text("#!/bin/sh\ncase \"$*\" in *discover.py*) cat <<'EOF'\n" + json.dumps(found) + "\nEOF\n;;\n"
-                        f'*) exec "{sys.executable}" "$@" ;;\nesac\n')
-        fake.chmod(0o755)
-        self.env = {"BEAM_PYTHON": str(fake)}
+        self.addCleanup(harness.core_shim, self.home.core_path, self.home.core_log)
+        harness.core_shim(self.home.core_path, self.home.core_log, found=found)
 
     def setup(self, *args):
         self.home.core_log.unlink(missing_ok=True)
-        return self.beam("setup", *args, env=self.env)
+        return self.beam("setup", *args)
 
     def test_a_new_tv(self):
         self.home.config.write_text("")
@@ -911,7 +908,7 @@ class Setup(BeamTestCase):
                          ["BEAM_TV=samsung", f"BEAM_TV_samsung='samsung {self.sim.host} mac={MAC}'"])
         self.assertEqual(self.sim.state()["prompts"], 1)
         self.assertEqual(harness.asked(self.home.core_log),
-                         ["tv status", f"tv pair {self.sim.host}", "tv status"])
+                         ["discover", "tv status", f"tv pair {self.sim.host}", "tv status"])
         self.assertNotIn(b"67890123", p.stdout + p.stderr)
 
     def test_one_set_up_already_isnt_paired_again(self):
@@ -923,7 +920,7 @@ class Setup(BeamTestCase):
         self.assertEqual(self.sim.state()["prompts"], 0)
         self.assertEqual(sorted(self.home.config.read_text().replace('"', "'").splitlines()),
                          sorted(config.replace('"', "'").splitlines()))
-        self.assertEqual(harness.asked(self.home.core_log), ["tv status"] * 2)
+        self.assertEqual(harness.asked(self.home.core_log), ["discover", "tv status", "tv status"])
 
     def test_a_refused_pairing(self):
         self.home.config.write_text("")
