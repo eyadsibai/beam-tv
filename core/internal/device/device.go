@@ -6,10 +6,12 @@ package device
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
 )
 
@@ -78,7 +80,7 @@ type Status struct {
 	Volume   Volume
 	Answered Answered
 	// Playing is what plays, for a TV whose status can say (an Android TV with network
-	// debugging, from #100's part 4); nil when it can't, or nothing does.
+	// debugging); nil when it can't, or nothing does.
 	Playing *Playing
 }
 
@@ -206,7 +208,7 @@ type ToolCommander interface {
 	ToolCommand(ctx context.Context, verb string, args []string, out io.Writer) error
 }
 
-// Remoter is a Session that runs beam remote, the remote in a terminal: keys from term
+// Remoter is a Session (or a Driver, which connects itself) that runs beam remote, the remote in a terminal: keys from term
 // (in raw mode while it runs), what it shows to out. It ends on the user's quit (nil),
 // when ctx is done, or when the TV goes away (an error), and leaves the terminal as it
 // found it.
@@ -257,20 +259,37 @@ type CodePairer interface {
 	PairWithCode(ctx context.Context, address string, in io.Reader, out io.Writer) (string, error)
 }
 
-// AppFinder is a Driver that finds the app the user's words name before it connects
-// (Android TV: the apps Beam knows, a unique start of one's name, or a package or link
-// as given), so a name it can't find is said with nothing sent to the TV. words are as
-// given, at least one of them. Its errors are said in the kind's voice, exit 1.
-type AppFinder interface {
-	FindApp(words []string) (App, error)
+// The next few are Drivers that do a command whole, rather than through a Session: each
+// decides itself whether it needs a connection, so what can be said without one (a bad
+// argument, a feature that isn't set up) is, and what goes another way than the session's
+// (an Android TV's network debugging) opens no session. Their errors are said in the
+// kind's voice, exit 1.
+
+// AppOpener is a Driver that opens the app the user's words name: beam app. words are as
+// given, at least one of them.
+type AppOpener interface {
+	OpenApp(ctx context.Context, words []string) error
 }
 
-// Partial is a Driver that leaves some of its commands to the bash beam for now (an
-// Android TV's status and app with network debugging set up, until #100's part 4): beam
-// hands the command back when LeavesToBash(cmd) is true, cmd being beam's command word
-// (status, app, ...).
-type Partial interface {
-	LeavesToBash(cmd string) bool
+// AppCloser is a Driver that closes the app the user's words name, at least one of them:
+// beam close. It returns what it closed, which beam says ("closed com.example.app").
+// Nothing is opened in its place.
+type AppCloser interface {
+	CloseApp(ctx context.Context, words []string) (string, error)
+}
+
+// AppLister is a Driver that lists its TV's apps: beam apps --all. When its TV can't say
+// what's installed the way it's set up now, it gives the apps Beam knows by name, and a
+// note for the user saying so; or, with installed, an error.
+type AppLister interface {
+	ListApps(ctx context.Context, installed bool) (apps []App, note string, err error)
+}
+
+// TextTyper is a Driver that types text into its TV, then presses Enter when enter is
+// true: beam type. asKeys (beam type --adb) sends it as key presses, for a field the TV's
+// keyboard can't reach.
+type TextTyper interface {
+	TypeText(ctx context.Context, text string, enter, asKeys bool) error
 }
 
 // NoQuit is a Session that can't close an app (Samsung): beam close says so before it
@@ -370,9 +389,16 @@ type MediaKeys interface {
 }
 
 // Screenshotter is a Session that takes a picture of the TV's screen: the file as the TV
-// sent it, and its pixels.
+// sent it, and its pixels. Or it's a Driver, when that needs no session (Android TV's
+// network debugging): then the file alone, always a PNG, which beam shot saves as it came.
 type Screenshotter interface {
 	Shot(ctx context.Context) (*image.Shot, error)
+}
+
+// PeekChecker is a Driver with a Screenshotter that can tell, before beam peek opens its
+// window, that there'd be nothing to show in it: why.
+type PeekChecker interface {
+	CheckPeek(ctx context.Context) error
 }
 
 // Notifier is a Session that shows a message on the TV.
@@ -396,13 +422,38 @@ type Events interface {
 // Playing is what an app on the TV plays.
 type Playing struct {
 	App, ID, Title, Channel, State string
+	Package                        string // the app's id on the TV
 	Position, Duration             time.Duration
 }
 
-// Seeker is a Session that knows what plays and can seek in it.
+// PlayingJSON is p as beam's JSON gives what plays (beam tv playing --json, and the pipe's
+// playing), null for nothing.
+func PlayingJSON(p *Playing) any {
+	if p == nil {
+		return nil
+	}
+	secs := func(d time.Duration) py.Number { return py.Number(fmt.Sprint(int64(d / time.Second))) }
+	return py.NewObject().Set("app", p.App).Set("package", p.Package).Set("id", p.ID).Set("title", p.Title).
+		Set("channel", p.Channel).Set("state", p.State).Set("position", secs(p.Position)).Set("duration", secs(p.Duration))
+}
+
+// Clock is a time in what plays, as the remotes show it: 1:02:03, or 4:05.
+func Clock(d time.Duration) string {
+	s := int64(d / time.Second)
+	if h := s / 3600; h > 0 {
+		return fmt.Sprintf("%d:%02d:%02d", h, s/60%60, s%60)
+	}
+	return fmt.Sprintf("%d:%02d", s/60, s%60)
+}
+
+// Seeker is a Driver that knows what plays on its TV and can seek in it: beam tv playing
+// and seek. Playing is nil when nothing plays, or the app doesn't say. Seek goes to to, or
+// with relative, that far from where it is now (back when to is negative), and returns
+// where it got to. When that isn't close to where it was going, it's an error as well; an
+// error with nowhere got to returns less than 0.
 type Seeker interface {
-	Playing(ctx context.Context) (Playing, error)
-	Seek(ctx context.Context, to time.Duration) error
+	Playing(ctx context.Context) (*Playing, error)
+	Seek(ctx context.Context, to time.Duration, relative bool) (landed time.Duration, err error)
 }
 
 // Locator is a Driver that says where its TV is, as a connection finds it (beam tv host).

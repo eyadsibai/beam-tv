@@ -9,8 +9,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
@@ -65,6 +67,14 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
 	}
 	level, _, _ := strings.Cut(tvvol, " ")
 	var playing any // what plays: only the TVs whose status says (an Android TV with ADB)
+	if state := field("state"); state != "" {
+		var position any
+		if d, _, ok := parseClock(field("position")); ok {
+			position = py.Number(strconv.Itoa(int(d / time.Second)))
+		}
+		playing = py.NewObject().Set("app", app).Set("title", field("title")).Set("channel", field("channel")).
+			Set("state", state).Set("position", position).Set("duration", nil)
+	}
 	t := py.NewObject().
 		Set("id", c.tv).Set("backend", or(c.kind, "lg")).Set("reachable", reachable).
 		Set("power", power).Set("app", app).Set("name", field("tv")).

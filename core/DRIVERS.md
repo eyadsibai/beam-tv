@@ -23,7 +23,7 @@ Build only on what's shared, and add to `shared/` whatever a second driver would
 | `device` | the interfaces below, the typed errors, the registry |
 | `dlna` | `Volume`, `SetVolume`, `GetMute`, `SetMute`, `State`, `Seek` on any DLNA renderer. They return errors and never exit; an error's text is what the dlna tool says after `dlna: ` |
 | `shared/apps` | the apps Beam knows by name and their IDs per kind (`Find`, `Known`, `App.IDs`), a copy of `tvapps.py` held equal to it by a test |
-| `shared/term` | the raw terminal for a remote: `Get`, `Set`, `MakeRaw`, `Readable`, `Interruptible` |
+| `shared/term` | the raw terminal for a remote: `Get`, `Set` (at once: it never waits for output nobody reads), `MakeRaw`, `Readable`, `Interruptible` |
 | `shared/ws`, `ws/wstest` | WebSocket client (TLS with self-signed certificates and the RSA suites old TVs need), and a fake server for tests |
 | `shared/wol`, `shared/discover` | Wake-on-LAN, and BEAM_NO_DISCOVERY's switch: `discover.Off()` turns off mDNS (`discover.MDNS`) and any search for a device Beam wasn't given the address of; `discover.Allowed(addr)` gates broadcasts (`wol.Send` sends only to loopback when it's off). Neither gates a unicast connection to an address that's set up: the driver's own WebSocket and REST, `dlna`'s SSDP and SOAP. A driver that adds a search or a broadcast must check them itself |
 | `shared/pair`, `config.WritePrivate` | `pair.Path(kind, tv, what)` for keys and tokens, written 0600 |
@@ -43,6 +43,7 @@ Report failures with the typed errors. `cli` turns them into words and exit code
 
 - **`ErrUnsupported`**: the kind of TV can't do this at all (Samsung can't list its inputs). Return `device.Unsupported("list its inputs")`, from any method, `Connect` included. `beam` says `beam: the <tv> (<kind>) can't list its inputs`, exit 2, the same line for every kind.
 - **`ErrCantDo`**: the TV can't do it now, for a reason the user can fix (no MAC address saved yet, no media control by that name). Said in the kind's voice, exit 1.
+- **`ErrSaid`**: the driver has said it all on its output (`beam tv adb status` when it isn't set up): exit 1, nothing more printed.
 - **`ErrOff`, `ErrUnreachable`, `ErrNoAnswer`, `ErrRefused`, `ErrBadReply`, `ErrNotPaired`, `ErrBusy`**: said in the kind's voice, exit 1. `ErrBusy` is another command using what only one can use at a time (HDMI-CEC's adapter); the pipe asks again later. A refused or unanswered request reads `<tool>: <command> failed: <why>` when the voice says so (section 3).
 
 Use `device.Errorf(kind, msg)` or `device.Wrap(kind, msg, err)`; `msg` is what the user reads. While a port keeps a Python tool's words, a failure that tool let another tool say (samsungtv ran `dlna`, whose `dlna: ...` came through) is a `*device.ToolError{Tool, Err}`: `beam` says `<Tool>: <Err>`, exit 1.
@@ -58,6 +59,8 @@ The optional features are separate interfaces. Implement one only when the TV ca
   - `Knocker`, `DevModer`, `YouTubePlayer`, `AwaitOner`.
   - `ToolCommander`: the TV's tool's own commands beam has no word for (`cectv find`, `host`), run by `beam tv <verb>` without a session.
   - `ActiveSourcer`: a TV that can only be switched to this computer (HDMI-CEC); `beam input` does that, without a session.
+  - `AppOpener`, `AppCloser`, `AppLister`, `TextTyper`, `Seeker`: `beam app <words>`, `close`, `apps --all`, `type`, and `beam tv playing` and `seek`, for a TV that does them without a session of beam's, because it finds the app before connecting, or goes over something else (Android TV's network debugging). `beam` checks the arguments and prints; the driver does the rest. `AppLister` returns a note when the list is only the apps Beam knows.
+  - `Screenshotter` and `Remoter` may be on the Driver too, for the same reason: `Shot` then gives a PNG file with no pixels (`Data` alone), and `Remote` checks the terminal before it connects. `PeekChecker` says, before `beam peek` opens its window, that there'd be nothing to show.
   - `KeyChecker`: check every key's name before any is sent (`beam key up nope` sends nothing).
 - **On the Session:**
   - `FallbackApps`: the apps Beam knows IDs for on a TV that won't list its own (`Apps` is `ErrUnsupported`): `beam app` with no name lists those (Samsung). `beam apps --all` still says the TV can't list its apps.
@@ -65,15 +68,13 @@ The optional features are separate interfaces. Implement one only when the TV ca
   - `NoQuit`: a TV that can't close an app: `beam close` says so before it asks the TV anything (Samsung). The other commands a TV can't do (`notify`, `type`, `gridtype`, `shot`, `peek`, `pipe`) check for their interface first, so they say "can't" whatever they were given.
   - `Pairer` (on the Driver): a pairing of the driver's own: `beam pair` runs `Pair`, which may tell the user something first, and prints the line it returns (Samsung: the TV checked over REST, the token replaced only once it lets Beam in). Without it, `beam pair` connects with `PairAgain` and says `paired.`.
   - `CodePairer` (on the Driver): pairing with a code the TV shows (Android TV): `beam pair [address]` runs `PairWithCode`, which asks for the code on `out`, reads it from `in`, and returns the line to print. Ctrl-C ends it quietly, exit 0.
-  - `AppFinder` (on the Driver): finds the app before connecting (Android TV), so a name it can't find is said with nothing sent to the TV. `--params` is refused first.
-  - `Partial` (on the Driver): hands a command back to the bash `beam` while `LeavesToBash(cmd)` says so, for a port that depends on the TV's settings (an Android TV's `status` and `app` with `adb=1`, until its part 4).
   - `NoLaunchParams`: a TV that can't open an app with parameters: `beam app <name> --params` says so before the app is looked up, so nothing reaches the TV (Samsung).
   - `InputMenu`: a TV that can't list its inputs but has its own menu of them (Samsung's source menu): `beam input` with no argument opens it. On a TV that can't list its inputs, `beam input <n>` asks `SetInput` for an `Input` whose ID is `HDMI_<n>`.
   - `AppResolver`: find the app the user named your own way (`Resolve(ctx, words)`). For example: the TV's list, then the IDs in `shared/apps` the TV says it has, then the words as an ID. `beam` says "no app named" for blank words before asking it. An app it can't find is an `ErrRefused` whose message is the sentence to say. Without it, `beam app` matches on `Apps()`.
   - `Leveler`: a volume set a step at a time, which may stop short; `beam vol N` prints the level reached.
   - `PowerPoller`: whether the TV is on, asked quickly and often. With it, a session that isn't a `Piper` gets beam's own `beam pipe` (`internal/cli/pipe.go`): `key NAME`, `enter` and `wake` in; `{"power": "Active"|"Standby"}` when it changes, and `{"ready": true, "keyboard": false}`, out. LG keeps its own `Piper` until its pointer and keyboard move onto `Events`, `Pointer` and `Typer`.
   - `Idler`: a session that holds what other commands need (HDMI-CEC's adapter): beam's pipe calls `Release` once it hasn't used it for `IdleAfter`, and the session's next call takes it again.
-  - `AppLabeler`, `Recaller`, `Remoter`, `Piper`, `Notifier`, `Opener`, `Typer`, `Keyboarder`, `GridTyper`, `MediaKeys`, `Screenshotter`, `Pointer`, `Events`, `Seeker`, `YouTubeSearcher`.
+  - `AppLabeler`, `Recaller`, `Remoter`, `Piper`, `Notifier`, `Opener`, `Typer`, `Keyboarder`, `GridTyper`, `MediaKeys`, `Screenshotter`, `Pointer`, `Events`, `YouTubeSearcher`.
 
 `Status.Name` is the TV's own name and model, printed as the `tv:` line. Leave it `""` if the TV's tool never printed one (LG's didn't).
 
@@ -95,7 +96,7 @@ Keep a session **lazy** when connecting can show a prompt on the TV. `Status`, v
 - `usages` holds only the usage lines that differ from the shared ones (`usages` in `voice.go`).
 - A kind whose tool sat behind a function of the bash `beam`'s own (`chromecast_tv`) also keeps what that function said itself, as `beam: ...`: its catch-all for the commands it didn't pass on (`wrapper`, `wraps`, said without connecting), its line when `beam on` finds the TV not answering (`notOn`), and its check of `beam youtube`'s arguments (`youtubeUsage`). `badVolume` is a tool that printed the level alone and refused anything but N, up and down (chromecast.py); `noAppList` is a kind whose `apps --all` the bash `beam` refused without connecting.
 - `plainVolume: true` prints the volume as the `dlna` tool did (`N` from `vol`, `volume: N` in status), as `samsungtv` let it.
-- The rest say how the tool behaved where it differed from `lgtv`: `argsFirst` (it checked a command's arguments before reaching the TV), `levelOnly` (`vol` printed the level alone), `joinedVolume` (no space after the level in `volume:  20`), `usageFirst` (the commands that checked their arguments before reaching the TV, when not all did), `quietLaunch` (`app` printed nothing once the app opened), `verbs` (its own commands: any other is "unknown command '<verb>'; see: <tool> --help", exit 1, as it said), `cant` (the commands it refused by name, and what beam says the TV can't do for each: `beam: the desk (cec) can't open apps`, exit 2), and `help` (`beam tv --help`, and `beam tv` alone: the tool's own help).
+- The rest say how the tool behaved where it differed from `lgtv`: `argsFirst` (it checked a command's arguments before reaching the TV), `levelOnly` (`vol` printed the level alone), `joinedVolume` (no space after the level in `volume:  20`), `usageFirst` (the commands that checked their arguments before reaching the TV, when not all did), `verbs` (its own commands: any other is "unknown command '<verb>'; see: <tool> --help", exit 1, as it said), `cant` (the commands it refused by name, and what beam says the TV can't do for each: `beam: the desk (cec) can't open apps`, exit 2), and `help` (`beam tv --help`, and `beam tv` alone: the tool's own help).
 
 A kind with no Python tool (Roku, say) needs no entry. It speaks as `beam`.
 

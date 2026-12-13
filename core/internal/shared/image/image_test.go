@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"encoding/binary"
 	"hash/crc32"
+	img "image"
+	"image/color"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -87,5 +90,51 @@ func TestFetchRefusesAFileOverTheLimit(t *testing.T) {
 	}
 	if got, err := Fetch(srv.URL+"/shot.jpg", 1000); err == nil || err.Error() != "the TV's screenshot is too big to read" {
 		t.Errorf("over the limit: %d bytes, %v", len(got), err)
+	}
+}
+
+func TestBlackPNG(t *testing.T) {
+	enc := func(m img.Image) []byte {
+		var b bytes.Buffer
+		if err := png.Encode(&b, m); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	fill := func(c color.Color, w, h int) *img.NRGBA {
+		m := img.NewNRGBA(img.Rect(0, 0, w, h))
+		for i := range w * h {
+			m.Set(i%w, i/w, c)
+		}
+		return m
+	}
+	rgba := func(c color.NRGBA) []byte { return enc(fill(c, 40, 30)) }
+	dot := fill(color.NRGBA{A: 255}, 400, 300)
+	for x := range 400 {
+		for y := range 20 {
+			dot.Set(x, 100+y, color.NRGBA{uint8(x * y * 7), uint8(y * x * 13), uint8(x * x), 255})
+		}
+	}
+	black := rgba(color.NRGBA{A: 255})
+	for name, c := range map[string]struct {
+		data []byte
+		want bool
+	}{
+		"black, RGB":       {black, true},
+		"black, clear":     {rgba(color.NRGBA{}), true},
+		"nearly black":     {rgba(color.NRGBA{15, 15, 15, 255}), true},
+		"grey":             {rgba(color.NRGBA{16, 0, 0, 255}), false},
+		"blue":             {rgba(color.NRGBA{0, 0, 16, 255}), false},
+		"a black, clearly": {rgba(color.NRGBA{0, 0, 0, 99}), true},
+		"white":            {rgba(color.NRGBA{255, 255, 255, 255}), false},
+		"black with a bar": {enc(dot), false},
+		"grey levels":      {enc(img.NewGray(img.Rect(0, 0, 9, 9))), false},
+		"cut short":        {black[:len(black)-30], false},
+		"no picture":       {[]byte("x"), false},
+		"nothing":          {nil, false},
+	} {
+		if got := BlackPNG(c.data); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
 	}
 }

@@ -7,7 +7,8 @@
 //	speaker linked; beam app, close, input, key, notify, apps --all [--json], open, type,
 //	gridtype, shot, peek, play, pause, stop, ff, rew, pair, devmode, youtube <url|id> and
 //	youtube search [--on-tv] on an LG TV, speaker or not; the same on a Samsung TV (the
-//	same rule for a speaker) but devmode, youtube search and beam pair <address>; beam
+//	same rule for a speaker) but devmode, youtube search and beam pair <address>; on an
+//	Android TV but devmode and youtube search, and its beam tv [<command>] too; beam
 //	status [--json], on, vol, mute, unmute, play, pause, stop and youtube <url|id> (beam tv
 //	<them> too) on a Google Cast device, with what it can't do said as the bash beam said it;
 //	and beam vol, mute and unmute through a Sonos, and beam sonos
@@ -217,7 +218,9 @@ const (
 	opTVUnknown
 	opToolStatus  // beam tv status: the TV's tool's own status (cectv: exit 1 when the TV isn't on)
 	opToolHelp    // beam tv, beam tv --help: the TV's tool's own help
-	opToolCommand // beam tv find|host: the TV's tool's own commands (device.ToolCommander)
+	opToolCommand // beam tv find|host|adb|...: the TV's tool's own commands (device.ToolCommander)
+	opTVPlaying   // beam tv playing and seek: what plays in the TV's own apps (device.Seeker)
+	opTVSeek
 )
 
 // goKinds are the kinds of TV the Go beam drives, and the commands it does for each (nil:
@@ -232,13 +235,13 @@ var goKinds = map[string]map[op]bool{
 		opUnmute: true, opPipe: true, opRemote: true, opApp: true, opClose: true, opInput: true, opKey: true,
 		opNotify: true, opAppsAll: true, opOpen: true, opType: true, opGridType: true, opShot: true,
 		opPeek: true, opMedia: true, opPair: true, opYoutube: true},
-	// Android TV (Go core phase 5, part 3): the remote's own commands. What needs network
-	// debugging (type, the pipe and remote, shot, peek, close, apps --all, and with adb set
-	// up status and app: device.Partial) is the Python androidtv's until part 4; and
-	// beam tv <command>, but on and off, stays the bash beam's (not in toolKinds)
-	"androidtv": {opStatus: true, opStatusJSON: true, opOn: true, opOff: true, opVol: true, opMute: true,
-		opUnmute: true, opKey: true, opInput: true, opApp: true, opOpen: true, opYoutube: true, opMedia: true,
-		opPair: true},
+	// Android TV (Go core phase 5): all but youtube search and devmode, as Samsung. What it
+	// can't do is said by name (voice.refuses)
+	"androidtv": {opStatus: true, opStatusJSON: true, opToolStatus: true, opOn: true, opOff: true, opVol: true,
+		opMute: true, opUnmute: true, opPipe: true, opRemote: true, opApp: true, opClose: true, opInput: true,
+		opKey: true, opAppsAll: true, opOpen: true, opType: true, opShot: true, opPeek: true, opMedia: true,
+		opPair: true, opYoutube: true, opToolHelp: true, opToolCommand: true, opTVApps: true, opTVYtsearch: true,
+		opTVForeground: true, opTVHost: true, opTVCast: true, opTVPlaying: true, opTVSeek: true},
 	// Google Cast (Go core phase 6, part 3): everything chromecast_tv took, the rest said
 	// as it said it, but its notYet
 	"chromecast": nil,
@@ -276,7 +279,7 @@ func toWrapper(o op) bool {
 
 // toolKinds are the kinds whose beam tv <command> Go does, as the TV's tool did it
 // (parseTool): for the others (Samsung) the bash beam still runs the tool.
-var toolKinds = map[string]bool{"lg": true, "cec": true, "chromecast": true}
+var toolKinds = map[string]bool{"lg": true, "androidtv": true, "cec": true, "chromecast": true}
 
 // reachesTool says whether the bash beam runs o as the TV's tool's own command of the
 // same name (beam app x is cectv app x), so a tool that refused that command by name
@@ -292,7 +295,7 @@ func reachesTool(o op) bool {
 
 // parseTool is the command Go does for beam tv <words> on a kind in toolKinds (the TV's
 // tool's command, run as that tool ran it, or the bash beam's function's for the kind),
-// or opNone: an LG TV's is parseTV's, lgtv's.
+// or opNone: an LG TV's is parseTV's, lgtv's, and an Android TV's parseAndroidTV's.
 func parseTool(kind string, words []string) (op, []string) {
 	if kind == "lg" {
 		return parseTV(words)
@@ -302,6 +305,9 @@ func parseTool(kind string, words []string) (op, []string) {
 			return opNone, nil // chromecast_tv's own, in bash
 		}
 		return opToolHelp, nil
+	}
+	if kind == "androidtv" {
+		return parseAndroidTV(words)
 	}
 	if kind == "chromecast" { // chromecast_tv: beam's own words, but for these
 		switch words[0] {
@@ -518,7 +524,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if _, ok := goKinds[kind]; kind != "" && !ok {
 		return b.declined()
 	}
-	// beam tv <command>: for a kind in toolKinds (LG, HDMI-CEC, Cast), its tool's, as the tool ran
+	// beam tv <command>: for a kind in toolKinds (LG, Android TV, HDMI-CEC, Cast), its tool's, as the tool ran
 	// it (parseTool); for the others (Samsung), its tool's still, in bash
 	tk := kind
 	if tk == "" {
@@ -530,10 +536,10 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 		o, rest = parseTool(tk, words[1:])
 	}
-	// beam tv vol, mute and status on an LG TV are the TV's own, whatever speaker is linked,
+	// beam tv vol, mute and status on an LG or Android TV are the TV's own, whatever speaker is linked,
 	// and so was beam tv vol on a Google Cast device, chromecast_tv's (wrapper); a kind with no
 	// pipe says so, speaker or not
-	if spk != nil && speakerless(o) && !(toolCmd && (tk == "lg" || voiceOf(kind).wrapper != "")) &&
+	if spk != nil && speakerless(o) && !(toolCmd && (tk == "lg" || tk == "androidtv" || voiceOf(kind).wrapper != "")) &&
 		!(o == opPipe && pipeless[kind]) {
 		return b.declined()
 	}
@@ -570,9 +576,6 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	drv, err := device.Open(cfg)
 	if err != nil {
-		return b.declined()
-	}
-	if p, ok := drv.(device.Partial); ok && p.LeavesToBash(verb) { // not its own yet
 		return b.declined()
 	}
 	tvName := ""
@@ -637,6 +640,9 @@ func (c *command) do(ctx context.Context, o op, rest []string, tv *config.Dict) 
 		t, ok := c.drv.(device.ToolCommander)
 		if !ok {
 			return c.declined()
+		}
+		if w, ok := c.drv.(device.Prompter); ok {
+			w.PromptTo(c.stderr)
 		}
 		if err := t.ToolCommand(ctx, rest[0], rest[1:], c.stdout); err != nil {
 			return c.say(err)
@@ -704,6 +710,10 @@ func (c *command) do(ctx context.Context, o op, rest []string, tv *config.Dict) 
 		return c.host(ctx)
 	case opTVCast:
 		return c.tvCast(rest)
+	case opTVPlaying:
+		return c.playing(ctx, rest)
+	case opTVSeek:
+		return c.seek(ctx, rest)
 	case opTVHelp:
 		return c.tvHelp()
 	case opTVUnknown:

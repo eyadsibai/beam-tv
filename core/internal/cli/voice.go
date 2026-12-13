@@ -78,8 +78,6 @@ type voice struct {
 	// it reached the TV, where the rest are checked after connecting (androidtv: key, app,
 	// open). argsFirst is every command's.
 	usageFirst []string
-	// quietLaunch: app prints nothing once the app opens (androidtv), not "launched <name>".
-	quietLaunch bool
 }
 
 // usages are what each command takes, as its usage line says after "usage: <tool> ".
@@ -128,14 +126,97 @@ var voices = map[string]voice{
 			"close": "close apps"},
 		help: cectvHelp,
 	},
-	"androidtv": {tool: "androidtv", levelOnly: true, joinedVolume: true, quietLaunch: true,
+	"androidtv": {tool: "androidtv", levelOnly: true, joinedVolume: true,
 		usageFirst: []string{"key", "app", "open"},
 		usages: map[string]string{
-			"key":   "key UP|DOWN|ENTER|BACK|HOME|... (several allowed)",
-			"input": "input [1-4]",
-			"app":   "app <name|package|url>   (see: androidtv apps)",
-		}},
+			"key":      "key UP|DOWN|ENTER|BACK|HOME|... (several allowed)",
+			"input":    "input [1-4]",
+			"app":      "app <name|package|url>   (see: androidtv apps)",
+			"close":    "close <name|package>",
+			"type":     "type [--enter] [--adb] <text> | --stdin",
+			"ytsearch": "ytsearch <query> | --stdin",
+			"cast":     "cast <file|dir|url>...   (see: cast --help)",
+			"seek":     "seek <secs|M:SS|H:MM:SS|+N|-N>",
+			"apps":     "apps [--json]",
+		},
+		verbs: []string{"", "-h", "--help", "help", "pair", "status", "on", "off", "vol", "volume", "mute", "unmute",
+			"play", "pause", "stop", "ff", "rew", "next", "prev", "input", "hdmi", "apps", "app", "launch", "foreground",
+			"open", "youtube", "yt", "ytsearch", "key", "type", "remote", "pipe", "cast", "host", "adb", "shot", "peek",
+			"playing", "seek", "close", "moonlight"},
+		// What it couldn't do, said as beam says what a TV can't: exit 2 (design #100, Q11)
+		cant: map[string]string{"notify": "show a message", "screen": "turn its screen off or on",
+			"gridtype": "type on an app's letter grid"},
+		help: androidtvHelp,
+	},
 }
+
+// androidtvHelp is androidtv --help, as beam tv --help says it for an Android TV.
+const androidtvHelp = `androidtv — control an Android TV or Google TV from this machine. Same commands as beam tv on an LG TV.
+
+Works with Google TV and Android TV sets and boxes (Sony, Philips, TCL, Hisense, Sharp,
+Chromecast with Google TV, Nvidia Shield, ...) over the protocol Google's own phone remote
+uses: no developer mode, no ADB. Pair once; the TV shows a code to type here.
+
+  androidtv pair [ip]          pair; type the code the TV shows
+  androidtv status             power state, foreground app, volume (with ADB: what's playing)
+  androidtv on | off           power on / standby
+  androidtv vol [N|up|down]    show or set volume
+  androidtv mute | unmute
+  androidtv play|pause|stop|ff|rew|next|prev
+  androidtv input [N]          open the input menu, or switch to HDMI N
+  androidtv apps [--json]      the apps installed (with ADB), or the ones ` + "`" + `app` + "`" + ` knows by name
+  androidtv app <name|package|url>
+                               launch an app (e.g. androidtv app netflix), or open a link in
+                               the app that handles it; with ADB, any app on the home screen by name
+  androidtv foreground         the app on screen (its package)
+  androidtv open <url>         open a link on the TV
+  androidtv youtube <url|id>   play a video in the YouTube app
+  androidtv ytsearch <query>   search YouTube; one JSON line per video (id, title, channel, ...)
+                               open, youtube and ytsearch take --stdin instead: the link or
+                               search on stdin's first line, kept out of the process list
+  androidtv key <KEY>...       press remote keys (UP DOWN LEFT RIGHT ENTER BACK HOME MENU ...
+                               or any Android key name, e.g. SETTINGS, CHANNEL_UP)
+  androidtv type [--enter] [--adb] <text>
+                               type into the text field on screen (a search box, say); with
+                               ADB, a field the remote's keyboard can't reach gets key presses
+  androidtv remote             interactive remote in this terminal
+  androidtv pipe               one connection driven from stdin, for the bar widget:
+                               key NAME · text STR · enter · del [N] · wake · move DX DY ·
+                               click · scroll N (the touchpad, as arrows and OK) · seek SECS
+                               (ADB); prints {"ready", "pad": "dpad"}, {"power"}, {"app"} and,
+                               with ADB, {"playing"} each second something plays
+  androidtv cast <file|url>... play videos on the TV (the cast service: Google Cast when the
+                               TV's line has cast=, which beam setup adds; else DLNA)
+  androidtv host               print the TV's address
+
+With network debugging (ADB) on the TV, set up once with ` + "`" + `androidtv adb setup` + "`" + `:
+  androidtv adb [status|setup|pair|connect|off]
+                               set up, check or stop using network debugging (see below)
+  androidtv shot [file|-]      save a screenshot of the TV (PNG; default ~/Pictures/tv-<time>.png,
+                               - writes it to stdout). Protected video (Netflix, live TV) is black
+  androidtv peek [secs]        watch the TV's screen in a window (mpv), a new frame every
+                               secs (default 1)
+  androidtv playing [--json]   what's playing in any app that says so: title, state, position
+  androidtv seek <secs|H:MM:SS>
+                               jump there in what's playing, in the app's fast-forward and
+                               rewind steps (Android has no seek command)
+  androidtv close <app>        stop an app (force-stop)
+  androidtv moonlight [<host-uuid> <app-id>]
+                               open Moonlight (beam screen uses it): with ADB and a host,
+                               straight into that host's app
+
+Network debugging is Android's developer interface over Wi-Fi. Turn on Developer options
+(Settings > System > About: press OK on "Build" 7 times), then in Developer options
+"USB debugging" and "Network debugging" (Android 9/10, Shield) or "Wireless debugging"
+(Android 11+). ` + "`" + `androidtv adb setup` + "`" + ` walks through it: Android 11+ pairs with a code
+(adb pair), older TVs connect on port 5555 and show "Allow USB debugging?", which you accept.
+It needs adb (platform-tools). Beam keeps adb=1 on the TV's line; adb keeps its key in ~/.android.
+
+Not available on Android TV: notify (Android TV shows no pop-up for a notification posted
+from outside an app), screen on/off, gridtype. Works on the current TV in ~/.config/beam/config
+(BEAM_TV=<name> picks another); the pairing certificate is in ~/.config/beam/keys/.
+ANDROIDTV_HOST overrides the address (ADB stays with the configured TV). The remote's ports
+are 6466 and 6467; a TV line's api_port= and pair_port= change them (for an emulator, say).`
 
 // cectvHelp is cectv --help, as beam tv --help says it for an HDMI-CEC TV.
 const cectvHelp = `cectv — control the TV this computer is plugged into, over HDMI-CEC. No network needed.
