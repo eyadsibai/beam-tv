@@ -1,5 +1,5 @@
 """The apps Beam knows by name, your favourites (BEAM_APPS), and which of them the current TV
-can open. Stdlib only, like tvcommon, so samsungtv and androidtv import their app lists
+can open. Stdlib only, like tvcommon, so androidtv imports its app list
 from here.
 
 Run as a script (`beam apps` runs it):
@@ -28,7 +28,7 @@ class App:
 
     lg: webOS app IDs the TV reports. LG TVs list what's installed, so these only help
         match a listed app and name the one on screen; they were seen on LG TVs.
-    samsung: Tizen app IDs, newest first (IDs changed around 2020; samsungtv tries each).
+    samsung: Tizen app IDs, newest first (IDs changed around 2020; beam app tries each).
     androidtv: the Android package.
     icon: a Nerd Font glyph for the Omarchy remote's button ("" for none).
     """
@@ -41,7 +41,7 @@ class App:
         return (self.label, *self.aliases)
 
 
-# Samsung IDs: the community list samsungtvws publishes,
+# Samsung IDs: the community list samsungtvws (a Python library) publishes,
 #   https://github.com/xchwarze/samsung-tv-ws-api/blob/master/APPLICATIONS.md
 # (the same table as https://tavicu.github.io/homebridge-samsung-tizen/extra/applications.html).
 # Android packages: each one's Google Play page, https://play.google.com/store/apps/details?id=PACKAGE
@@ -180,23 +180,23 @@ def write_cache(tv, apps):
 def ask_tv(kind):
     """The apps installed on the current TV as [(id, name)], or None when it can't say (off,
     unreachable, or a Samsung that won't list them)."""
-    tool = {"lg": ["beam", "tv"], "samsung": ["samsungtv"]}.get(kind)
-    if not tool:
+    if kind not in HOST_OVERRIDE:
         return None
     try:
-        r = subprocess.run([*tool, "apps", "--json"], capture_output=True, text=True,
+        r = subprocess.run(["beam", "tv", "apps", "--json"], capture_output=True, text=True,
                            timeout=TOOL_TIMEOUT, stdin=subprocess.DEVNULL, check=False)
         data = json.loads(r.stdout) if r.returncode == 0 else None
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return None
-    if isinstance(data, dict):   # samsungtv: {"listed": bool, "apps": [...]}
+    if isinstance(data, dict):   # a Samsung: {"listed": bool, "apps": [...]}
         data = data.get("apps") if data.get("listed") else None
     if not isinstance(data, list):
         return None
     return [(a["id"], a.get("name", "")) for a in data if isinstance(a, dict) and a.get("id")]
 
 
-# The address override each takes (beam tv on an LG, samsungtv): the TV it then asks is that one
+# The kinds whose beam tv apps lists what's installed, and the address override each takes: the
+# TV beam tv then asks is that one
 HOST_OVERRIDE = {"lg": "LGTV_HOST", "samsung": "SAMSUNGTV_HOST"}
 
 
@@ -298,7 +298,7 @@ def check(names, tv, refresh=False):
             if app and name in app.samsung:   # one of its IDs, asked for by itself: that one
                 row |= {"id": name, "available": True}
             elif app and app.samsung:
-                row |= {"id": app.label, "available": True}   # samsungtv tries each of its IDs
+                row |= {"id": app.label, "available": True}   # beam app tries each of its IDs
             elif looks_like_id(name):
                 row |= {"id": name, "available": True}
             else:

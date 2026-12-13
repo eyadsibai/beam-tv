@@ -82,3 +82,57 @@ func TestSaveTVConfMatchesPython(t *testing.T) {
 		})
 	}
 }
+
+// A TV paired by its address is named and added as tvcommon.adopt_tv does it, checked the
+// same way: the name given, and the files after.
+func TestAdoptASamsungMatchesPython(t *testing.T) {
+	exe, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("no python3 to compare with")
+	}
+	share, _ := filepath.Abs("../../../../.local/share/beam")
+	for _, c := range []struct{ name, config, want string }{
+		{"the first TV", "", "samsung"},
+		{"its name taken", "BEAM_TV=samsung\nBEAM_TV_samsung=\"samsung 192.0.2.8\"\n", "samsung2"},
+		{"two taken", "BEAM_TV_samsung=\"lg 192.0.2.8\"\nBEAM_TV_samsung2=\"samsung 192.0.2.9\"\n", "samsung3"},
+		{"there already", "BEAM_TV=x\nBEAM_TV_x=\"lg 192.0.2.9\"\nBEAM_TV_den=\"samsung 192.0.2.5 mac=aa sonos=arc\"\n", "den"},
+		{"there as another kind", "BEAM_TV_tv=\"dlna 192.0.2.5 speaker=arc\"\n", "tv"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var files [2][2]string
+			var names [2]string
+			for i := range files {
+				root := t.TempDir()
+				conf, state := filepath.Join(root, "config"), filepath.Join(root, "state")
+				os.MkdirAll(filepath.Join(conf, "beam"), 0o755)
+				os.MkdirAll(filepath.Join(state, "beam"), 0o755)
+				os.WriteFile(filepath.Join(state, "beam", "migrated"), nil, 0o644)
+				if c.config != "" {
+					os.WriteFile(filepath.Join(conf, "beam", "config"), []byte(c.config), 0o644)
+				}
+				t.Setenv("HOME", root)
+				t.Setenv("XDG_CONFIG_HOME", conf)
+				t.Setenv("XDG_STATE_HOME", state)
+				t.Setenv("BEAM_TV", "")
+				if i == 0 {
+					if names[i], err = AdoptTV("samsung", "192.0.2.5", ""); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					out, err := exec.Command(exe, "-I", "-c", "import sys; sys.path.insert(0, "+py.Repr(share)+")\n"+
+						"import tvcommon; print(tvcommon.adopt_tv('samsung', '192.0.2.5'), end='')").CombinedOutput()
+					if err != nil {
+						t.Fatalf("python3: %v: %s", err, out)
+					}
+					names[i] = string(out)
+				}
+				b, _ := os.ReadFile(filepath.Join(conf, "beam", "config"))
+				l, _ := os.ReadFile(filepath.Join(state, "beam", "learned"))
+				files[i] = [2]string{string(b), string(l)}
+			}
+			if names[0] != c.want || names[1] != c.want || files[0] != files[1] {
+				t.Errorf("names %q, want %q\n go     %q\n python %q", names, c.want, files[0], files[1])
+			}
+		})
+	}
+}

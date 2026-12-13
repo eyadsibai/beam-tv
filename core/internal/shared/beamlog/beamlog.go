@@ -12,9 +12,11 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -81,7 +83,7 @@ func Redact(s string) string {
 	s = controlRe.ReplaceAllString(s, " ")
 	s = tokenRe.ReplaceAllString(s, "${1}…")
 	s = tokenFieldRe.ReplaceAllStringFunc(s, tokenField)
-	s = withoutSecrets(s)
+	s = withoutSecrets(HideSecrets(s))
 	// After each word that names a file, the text up to ": " (or the end) is "…"
 	var tails strings.Builder
 	for {
@@ -207,6 +209,44 @@ func storedSecrets() []string {
 	}
 	sort.Slice(out, func(i, j int) bool { return len(out[i]) > len(out[j]) })
 	return out
+}
+
+var (
+	noted       []string // the secrets this run has noted (NoteSecret), longest first
+	notedHidden *strings.Replacer
+)
+
+// NoteSecret notes a key or token this run sends, has saved or was just given, saved or
+// not: from then on HideSecrets takes it out of everything the run says on stderr
+// (LastLine) and logs (Redact).
+func NoteSecret(s string) {
+	if s = strings.TrimSpace(s); len(s) < secretMin {
+		return
+	}
+	secretsMu.Lock()
+	defer secretsMu.Unlock()
+	for _, form := range []string{s, url.QueryEscape(s)} {
+		if !slices.Contains(noted, form) {
+			noted = append(noted, form)
+		}
+	}
+	sort.SliceStable(noted, func(i, j int) bool { return len(noted[i]) > len(noted[j]) })
+	var pairs []string
+	for _, n := range noted {
+		pairs = append(pairs, n, "a key")
+	}
+	notedHidden = strings.NewReplacer(pairs...)
+}
+
+// HideSecrets is s with "a key" for each secret noted, wherever in s it is.
+func HideSecrets(s string) string {
+	secretsMu.Lock()
+	r := notedHidden
+	secretsMu.Unlock()
+	if r == nil {
+		return s
+	}
+	return r.Replace(s)
 }
 
 var escapeBeforeRe = regexp.MustCompile(`(?:%[0-9A-Fa-f]{2}|\\[A-Za-z]|\\x[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}|\\U[0-9A-Fa-f]{8})$`)
@@ -440,7 +480,7 @@ var commands = map[string]bool{"-h": true, "--help": true, "help": true, "setup"
 	"tvs": true, "speakers": true, "scenes": true, "use": true, "link": true, "forget": true, "status": true,
 	"tv": true, "on": true, "off": true, "apps": true, "sonos": true, "vol": true, "volume": true, "mute": true,
 	"unmute": true, "cast": true, "seek": true, "videos": true, "library": true, "gui": true, "screen": true,
-	"headless": true, "devmode": true, "wait-tv": true, "firewall": true, "mpris": true, "menu": true,
+	"headless": true, "devmode": true, "wait-tv": true, "firewall": true, "mpris": true, "menu": true, "adapters": true,
 	"web": true, "doctor": true, "mcp": true, "logs": true, "log": true, "pipe": true, "remote": true,
 	"youtube": true, "app": true, "close": true, "input": true, "key": true, "notify": true, "open": true,
 	"type": true, "gridtype": true, "shot": true, "peek": true, "play": true, "pause": true, "stop": true, "ff": true,
@@ -507,8 +547,8 @@ func orQ(s string) string {
 	return s
 }
 
-// LastLine passes what's written on to W, and keeps its last line that isn't blank: what a
-// command said last on stderr, for its log line.
+// LastLine passes what's written on to W, without the secrets noted (NoteSecret), and keeps
+// its last line that isn't blank: what a command said last on stderr, for its log line.
 type LastLine struct {
 	W    io.Writer
 	mu   sync.Mutex
@@ -517,6 +557,8 @@ type LastLine struct {
 }
 
 func (l *LastLine) Write(p []byte) (int, error) {
+	n := len(p)
+	p = []byte(HideSecrets(string(p)))
 	l.mu.Lock()
 	l.part = append(l.part, p...)
 	for {
@@ -535,7 +577,10 @@ func (l *LastLine) Write(p []byte) (int, error) {
 		l.part = l.part[:4096]
 	}
 	l.mu.Unlock()
-	return l.W.Write(p)
+	if _, err := l.W.Write(p); err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 // Last is the last line written that isn't blank (one still unfinished counts).

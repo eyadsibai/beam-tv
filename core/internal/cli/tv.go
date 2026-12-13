@@ -19,10 +19,11 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/youtube"
 )
 
-// beam tv <command>: the TV's own commands, as the Python lgtv had them, whatever speaker
-// is linked (beam tv vol is the TV's volume, beam vol the speaker's). The bash beam runs
-// them too, for the TV's half of what it does itself (a scene's lines, beam setup, the
-// status of a TV with a speaker): as beam-core tv <command> (TV, below).
+// beam tv <command>: the TV's own commands, as the Python lgtv (and, for a Samsung TV,
+// samsungtv) had them, whatever speaker is linked (beam tv vol is the TV's volume, beam vol
+// the speaker's). The bash beam runs them too, for the TV's half of what it does itself (a
+// scene's lines, beam setup, the status of a TV with a speaker): as beam-core tv <command>
+// (TV, below).
 
 // tvForm says whether the words are beam tv <command>.
 func tvForm(words []string) bool { return len(words) > 0 && words[0] == "tv" }
@@ -98,6 +99,24 @@ func parseTV(args []string) (op, []string) {
 	return opTVUnknown, args
 }
 
+// parseSamsung is the command for beam tv <args> on a Samsung TV (args past "tv", never
+// none of them), but for on and off, which parse has: samsungtv's commands, and beam's own
+// that Samsung can't do, which say so as beam does. Find is the bash beam's (opNone): it
+// runs beam discover.
+func parseSamsung(args []string) (op, []string) {
+	switch args[0] {
+	case "find":
+		return opNone, nil
+	case "foreground", "ytsearch", "devmode": // an LG TV's alone
+		return opTVUnknown, args
+	}
+	return parseTV(args)
+}
+
+// halfKinds are the kinds whose TV's half beam-core tv does: the bash beam has no tool of
+// theirs to run.
+var halfKinds = map[string]bool{"lg": true, "samsung": true, "cec": true}
+
 // TV is beam-core tv <command>: beam tv <command> for the bash beam, which has worked out
 // the TV (BEAM_TV) and exported the settings, for the TV's half of what it does itself.
 // It never hands back to the bash beam, and logs no line of its own (the bash beam's line
@@ -126,13 +145,14 @@ func TV(args []string) int {
 	return code
 }
 
-// halfOp is the command beam-core tv <args> does: beam tv on and off as beam's own (parse),
-// the rest as lgtv's (parseTool), and anything else lgtv's "unknown command".
-func halfOp(args []string) (op, []string) {
+// halfOp is the command beam-core tv <args> does on a kind in halfKinds: beam tv on and off
+// as beam's own (parse), the rest as its tool's (parseTool), and anything else its tool's
+// "unknown command".
+func halfOp(kind string, args []string) (op, []string) {
 	words := append([]string{"tv"}, args...)
 	o, rest := parse(words) // beam tv on and off
 	if !tvOnOff(words) {
-		o, rest = parseTool("lg", args)
+		o, rest = parseTool(kind, args)
 	}
 	if o == opNone { // beam tv off --in: the bash beam's sleep timer, never sent here
 		o, rest = opTVUnknown, args
@@ -149,13 +169,12 @@ func (b *beam) tvHalf(ctx context.Context, args []string) int {
 	}
 	b.settings = s
 	b.words = append([]string{"tv"}, args...)
-	o, rest := halfOp(args)
 	tv, err := config.ResolveTV(b.wantTV, s)
 	if err != nil {
 		fmt.Fprintf(b.stderr, "beam: %v\n", err)
 		return 2
 	}
-	cfg := device.Config{Kind: "lg"}
+	cfg := device.Config{}
 	kind, name := "", ""
 	if tv != nil {
 		kind, name = tv.Value("kind"), tv.Value("name")
@@ -164,18 +183,25 @@ func (b *beam) tvHalf(ctx context.Context, args []string) int {
 			cfg.Fields[k] = tv.Value(k)
 		}
 	}
-	if kind != "" && kind != "lg" {
-		fmt.Fprintf(b.stderr, "beam: %s is a %s TV; beam-core tv has LG TVs only\n", name, kind)
+	if kind == "" { // none set up is an LG TV (run)
+		cfg.Kind = "lg"
+	}
+	if !halfKinds[cfg.Kind] {
+		fmt.Fprintf(b.stderr, "beam: %s is a %s TV; beam-core tv has LG, Samsung and HDMI-CEC TVs only\n", name, kind)
 		return 2
 	}
-	cfg.Kind = "lg"
+	o, rest := halfOp(cfg.Kind, args)
 	drv, err := device.Open(cfg)
 	if err != nil {
-		voiceOf("lg").say(b.stderr, err)
+		voiceOf(kind).say(b.stderr, err)
 		return 1
 	}
+	verb := ""
+	if len(args) > 0 {
+		verb = args[0]
+	}
 	c := &command{beam: b, drv: drv, tv: name, kind: kind}
-	return c.do(ctx, o, rest, tv)
+	return c.dispatch(ctx, o, rest, tv, verb, true)
 }
 
 // tvStatusOnly is beam tv status: the TV's lines only (no sleep timer), exit 1 when it
@@ -188,7 +214,9 @@ func (c *command) tvStatusOnly(ctx context.Context) int {
 }
 
 // tvApps is beam tv apps [--json]: the TV's apps by name, or with --json alone as
-// [{"id", "name"}] on one line (Python's json.dumps), as lgtv apps.
+// [{"id", "name"}] on one line (Python's json.dumps), as lgtv apps. A TV that may not
+// list them (device.FallbackApps) gives the apps Beam knows IDs for instead, and as JSON
+// says which it was, {"listed", "apps"}, as samsungtv apps.
 func (c *command) tvApps(ctx context.Context, args []string) int {
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
@@ -196,15 +224,24 @@ func (c *command) tvApps(ctx context.Context, args []string) int {
 	}
 	defer s.Close()
 	if !slices.Equal(args, []string{"--json"}) {
-		return c.listApps(ctx, s, "apps", false)
+		return c.listApps(ctx, s, "apps", true)
 	}
 	apps, err := s.Apps(ctx)
+	f, mayNot := s.(device.FallbackApps)
+	listed := err == nil
+	if _, cant := unsupported(err); mayNot && cant {
+		apps, err = f.FallbackApps(), nil
+	}
 	if err != nil {
 		return c.gone("apps", err)
 	}
 	list := []any{}
 	for _, a := range apps {
 		list = append(list, py.NewObject().Set("id", a.ID).Set("name", a.Name))
+	}
+	if mayNot {
+		fmt.Fprintln(c.stdout, py.Dumps(py.NewObject().Set("listed", listed).Set("apps", list), false))
+		return 0
 	}
 	fmt.Fprintln(c.stdout, py.Dumps(list, false))
 	return 0
@@ -268,19 +305,20 @@ func (c *command) foreground(ctx context.Context) int {
 }
 
 // screen is beam tv screen off|on: the panel dark while the sound plays on, and back.
-// Like lgtv's commands it connects first, then checks its argument.
+// Like lgtv's commands it connects first, then checks its argument; a TV that can't says so
+// whatever the argument.
 func (c *command) screen(ctx context.Context, args []string) int {
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
 		return code
 	}
 	defer s.Close()
-	if len(args) == 0 || args[0] != "on" && args[0] != "off" {
-		return c.usage("usage: beam tv screen off|on")
-	}
 	b, ok := s.(device.Blanker)
 	if !ok {
-		return c.cantDo("turn its screen off")
+		return c.cantDo("turn its screen off or on")
+	}
+	if len(args) == 0 || args[0] != "on" && args[0] != "off" {
+		return c.usage("usage: beam tv screen off|on")
 	}
 	if err := b.Screen(ctx, args[0] == "on"); err != nil {
 		return c.gone("screen", err)
@@ -327,9 +365,42 @@ func (c *command) tvUnknown(args []string) int {
 }
 
 func (c *command) tvHelp() int {
-	io.WriteString(c.stdout, tvHelpText)
+	h := c.voice().help
+	if h == "" {
+		h = tvHelpText
+	}
+	io.WriteString(c.stdout, h)
 	return 0
 }
+
+// samsungHelp is samsungtv --help, with beam tv's name for each command.
+const samsungHelp = `beam tv — the TV's own commands, whatever speaker is linked (beam tv vol is the
+TV's volume, beam vol the speaker's). On a Samsung Tizen TV (2016+):
+
+  beam tv status               model, power state, volume
+  beam tv on | off             power on (Wake-on-LAN) / off
+  beam tv vol [N|up|down]      show or set volume
+  beam tv mute | unmute
+  beam tv play|pause|stop|ff|rew
+  beam tv input [N]            open the source menu, or jump to HDMI N (not every model)
+  beam tv apps [--json]        list apps (or the IDs Beam knows if the TV won't list them)
+  beam tv app <name|id>        launch an app (e.g. beam tv app netflix)
+  beam tv open <url>           open a URL in the TV browser
+  beam tv youtube <url|id>     play a video in the YouTube app
+                               open and youtube take --stdin instead: the link on stdin's
+                               first line, kept out of the process list
+  beam tv key <KEY>...         press remote keys (UP DOWN LEFT RIGHT ENTER RETURN HOME ...)
+  beam tv remote               interactive remote in this terminal
+  beam tv cast <file|url>...   play videos on the TV (beam cast)
+  beam tv pair [ip]            (re)pair; accept the prompt on the TV. With an address: the
+                               TV there, which becomes the current one once it's paired
+  beam tv find                 look for TVs on the local network (beam discover)
+  beam tv host                 print the TV's address
+
+Not available on Samsung: notify, screen, close, type, gridtype, shot, peek, pipe. Other
+kinds of TV have their own set: see beam --help. SAMSUNGTV_HOST overrides a Samsung TV's
+address.
+`
 
 const tvHelpText = `beam tv — the TV's own commands, whatever speaker is linked (beam tv vol is the
 TV's volume, beam vol the speaker's). On an LG webOS TV:

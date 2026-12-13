@@ -74,7 +74,9 @@ i=0; while [ $i -lt 100 ]; do [ -e "$READY.end" ] && echo untold && exit 0; slee
 		os.Remove(ready)
 		os.Remove(ready + ".end")
 		inForeground = func() bool { return c.foreground }
+		sent := make(chan struct{})
 		go func() {
+			defer close(sent)
 			for range 100 {
 				if _, err := os.Stat(ready); err == nil {
 					syscall.Kill(os.Getpid(), c.sig)
@@ -86,6 +88,7 @@ i=0; while [ $i -lt 100 ]; do [ -e "$READY.end" ] && echo untold && exit 0; slee
 			}
 		}()
 		code, out, errs, b, _ := runBeam(t, "sonos", "track_follow")
+		<-sent // its last file is written: it isn't the next signal's
 		if code != 128+int(c.sig) || b.endBy != c.sig || b.logErr != "stopped by a signal" || out != c.out {
 			t.Errorf("%v, foreground %v: exit %d, to end by %v, logged %q; %q %q", c.sig, c.foreground, code, b.endBy, b.logErr, out, errs)
 		}

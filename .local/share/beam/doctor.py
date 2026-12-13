@@ -221,9 +221,10 @@ def core_state():
 def check_core(r, tvs):
     """beam-core: there, runs, and from the same Beam as beam (the same API)."""
     path, api, why = core_state()
-    lg = any(t.get("kind") == "lg" for t in tvs.values())
+    needed = any(t.get("kind") in ("lg", "samsung", "cec") for t in tvs.values())
     if api is None:
-        r.add("tools", FAIL if lg else WARN, "beam-core", f"{why}: {path}; an LG TV's commands are in it",
+        r.add("tools", FAIL if needed else WARN, "beam-core",
+              f"{why}: {path}; an LG, Samsung or HDMI-CEC TV's commands are in it",
               f"install Go, then {REBUILD_CORE}")
         return
     want = wanted_api()
@@ -353,7 +354,7 @@ def check_cec_tv(r, tv):
     if not paths or not any(present(p) for p in paths):
         r.add(group, FAIL if host != "auto" else WARN, "adapter",
               f"{host} isn't there" if host != "auto" else "no /dev/cec* or USB-CEC adapter found",
-              "plug the adapter in (or the HDMI cable, for a graphics card with CEC); cectv find lists them")
+              "plug the adapter in (or the HDMI cable, for a graphics card with CEC); beam adapters lists them")
         return
     usable = [p for p in paths if can_use(p)]
     if usable:
@@ -620,50 +621,59 @@ def _split(words, ends):
     return runs
 
 
-def _runs_lgtv(words):
-    """Whether a command (its words) runs lgtv, the Python LG tool Beam no longer has: as the
-    program, after env and the like, or in a shell's -c script. Not as an argument."""
+# The commands Beam no longer has, and what does their work now
+REMOVED_TOOLS = {
+    "lgtv": "an LG TV's commands are beam tv <command> (and lgtv devmode is beam devmode)",
+    "samsungtv": "a Samsung TV's commands are beam tv <command>",
+    "cectv": "an HDMI-CEC TV's commands are beam tv <command> (and cectv find is beam adapters)",
+}
+
+
+def _removed_tools(words):
+    """The tools Beam no longer has that a command (its words) runs, in order: as the program,
+    after env and the like, or in a shell's -c script. Not as an argument."""
     while words and (os.path.basename(words[0]) in _BEFORE_COMMAND or _NOT_COMMAND.match(words[0])):
         if words[0] == "command" and re.match(r"-\w*[vV]", "".join(words[1:2])):
-            return False   # command -v lgtv: only asks whether there's one
+            return []   # command -v lgtv: only asks whether there's one
         words = words[1:]
     if not words:
-        return False
+        return []
     name = os.path.basename(words[0])
     if name in _SHELLS:
         script = next((after for w, after in zip(words[1:], words[2:], strict=False) if re.match(r"-\w*c\w*$", w)), "")
         lex = shlex.shlex(script, posix=True, punctuation_chars=";&|()")
         lex.whitespace_split, lex.commenters = True, ""
         try:
-            return any(_runs_lgtv(cmd) for cmd in _split(list(lex), ";&|()"))
+            return [t for cmd in _split(list(lex), ";&|()") for t in _removed_tools(cmd)]
         except ValueError:   # quotes that don't close: the shell would refuse it too
-            return False
-    return name == "lgtv"
+            return []
+    return [name] if name in REMOVED_TOOLS else []
 
 
-def unit_runs_lgtv(text):
+def unit_runs(text):
+    """The tools Beam no longer has that a unit's commands run, each once, in order."""
+    found = []
     for value in _UNIT_EXEC.findall(re.sub(r"\\\n", " ", text)):   # a line ending in \ goes on
         try:
             words = shlex.split(value)
         except ValueError:
             words = value.split()
-        if any(_runs_lgtv(cmd) for cmd in _split(words, ";")):   # systemd's own ; between commands
-            return True
-    return False
+        for cmd in _split(words, ";"):   # systemd's own ; between commands
+            found += _removed_tools(cmd)
+    return list(dict.fromkeys(found))
 
 
 def check_old_units(r):
-    """systemd user units of the user's own that still run lgtv, which is gone: each fails
-    every time it runs. Said only when there's one."""
+    """systemd user units of the user's own that still run a tool that's gone (REMOVED_TOOLS):
+    each fails every time it runs, and each tool gets a line. Said only when there's one."""
     base = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / "systemd" / "user"
     for unit in sorted(base.glob("*.service")) if base.is_dir() else ():
         try:
             text = unit.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        if unit_runs_lgtv(text):
-            r.add("tools", WARN, f"{unit.name} runs lgtv",
-                  "lgtv is gone: an LG TV's commands are beam tv <command> (and lgtv devmode is beam devmode)",
+        for tool in unit_runs(text):
+            r.add("tools", WARN, f"{unit.name} runs {tool}", f"{tool} is gone: {REMOVED_TOOLS[tool]}",
                   f"edit {unit} to run beam instead, then: systemctl --user daemon-reload")
 
 

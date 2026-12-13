@@ -25,7 +25,8 @@ sys.path.insert(0, str(SHARE))
 
 import tvapps  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
-# The bash beam runs beam-core tv for an LG TV: here, a stand-in that runs the lgtv stub on PATH
+# The bash beam runs beam-core tv for an LG or Samsung TV: here, a stand-in that runs the
+# lgtv or samsungtv stub on PATH
 STUB_CORE = str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core")
 
 
@@ -36,7 +37,6 @@ def load_script(name):
     return mod
 
 
-samsungtv = load_script("samsungtv")
 androidtv = load_script("androidtv")
 
 LG_APPS = [("netflix", "Netflix"), ("youtube.leanback.v4", "YouTube"), ("net.mbc.shahid-lgapp", "Shahid"),
@@ -65,6 +65,12 @@ class FavouritesTests(unittest.TestCase):
 
 
 class CatalogTests(unittest.TestCase):
+    def test_a_tv_that_lists_no_apps_isnt_asked(self):
+        with mock.patch.object(tvapps.subprocess, "run") as run:
+            for kind in ("androidtv", "cec", "dlna", None):
+                self.assertIsNone(tvapps.ask_tv(kind))
+        run.assert_not_called()
+
     def test_find_by_name_other_name_or_id(self):
         self.assertEqual(tvapps.find("prime").label, "Prime Video")
         self.assertEqual(tvapps.find("Amazon Prime Video").label, "Prime Video")
@@ -86,8 +92,9 @@ class CatalogTests(unittest.TestCase):
 
     def test_the_tools_use_the_catalog(self):
         self.assertEqual(androidtv.KNOWN_APPS["Shahid"], "net.mbc.shahidTV")
-        self.assertEqual(samsungtv.KNOWN_APPS["Netflix"], ("3201907018807", "11101200001"))
-        self.assertEqual(samsungtv.YOUTUBE, "111299001912")
+        # the Go beam's table is held to this one (core/internal/shared/apps)
+        self.assertEqual(tvapps.find("Netflix").samsung, ("3201907018807", "11101200001"))
+        self.assertEqual(tvapps.find("YouTube").samsung[0], "111299001912")
 
 
 class MatchingTests(unittest.TestCase):
@@ -101,41 +108,6 @@ class MatchingTests(unittest.TestCase):
         self.assertEqual(m("com.webos.app.livetv", LG_APPS)[0], "com.webos.app.livetv")
         self.assertIsNone(m("Prime Video", LG_APPS, ("amazon",)))
 
-    @staticmethod
-    def samsung_tv(has=()):
-        """A samsungtvws stand-in whose REST status says it has the apps in `has`."""
-        tv = mock.Mock()
-        tv.rest_app_status.side_effect = lambda aid: ({"id": aid, "running": False, "visible": False}
-                                                      if aid in has else {"code": 404})
-        return tv
-
-    def resolve(self, q, tv, listed=None, wont_list=False):
-        """samsungtv.resolve_app, with the TV's app list (None: it won't list them)."""
-        known = [(i, n) for n, ids in samsungtv.KNOWN_APPS.items() for i in ids]
-        lst = mock.Mock(return_value=(listed, True) if listed is not None else (known, False))
-        with mock.patch.object(samsungtv, "app_list", lst), \
-                mock.patch.object(samsungtv, "wont_list", return_value=wont_list):
-            return samsungtv.resolve_app(tv, q), lst.called
-
-    def test_samsung_tries_each_known_id_before_any_list(self):
-        tv = self.samsung_tv(has={"11101200001"})
-        self.assertEqual(self.resolve("netflix", tv), (("11101200001", "Netflix"), False))
-        self.assertEqual([c.args[0] for c in tv.rest_app_status.call_args_list], ["3201907018807", "11101200001"])
-        self.assertEqual(self.resolve("Prime", self.samsung_tv(has={"3201910019365"}))[0][0], "3201910019365")
-
-    def test_samsung_launches_the_first_known_id_when_none_is_there(self):
-        # (the TV's 404 for it then says it hasn't the app)
-        self.assertEqual(self.resolve("netflix", self.samsung_tv()), (("3201907018807", "Netflix"), True))
-        self.assertEqual(self.resolve("netflix", self.samsung_tv(), wont_list=True), (("3201907018807", "Netflix"), False))
-
-    def test_samsung_keeps_an_id_asked_for_by_itself(self):
-        tv = self.samsung_tv()
-        self.assertEqual(self.resolve("11101200001", tv), (("11101200001", "Netflix"), False))
-        tv.rest_app_status.assert_not_called()
-
-    def test_samsung_raw_ids(self):
-        self.assertEqual(self.resolve("3201234567890", self.samsung_tv())[0], ("3201234567890", "3201234567890"))
-
     def test_a_known_app_isnt_swapped_for_another_one(self):
         m = tvapps.match_installed
         self.assertIsNone(m("YouTube", [("com.google.ytm", "YouTube Music")], ("youtube.leanback.v4",)))
@@ -147,30 +119,6 @@ class MatchingTests(unittest.TestCase):
         apps = [("a", "العربية"), ("b", "شاهد")]
         self.assertEqual(tvapps.match_installed("شاهد", apps)[0], "b")
         self.assertIsNone(tvapps.match_installed("!!", apps))
-
-    def test_samsung_finds_in_the_tvs_list_what_its_ids_dont(self):
-        listed = [("3201907018807", "Netflix"), ("9999", "Shahid"), ("org.tizen.browser", "Internet")]
-        self.assertEqual(self.resolve("shahid", self.samsung_tv(), listed), (("9999", "Shahid"), True))
-        self.assertEqual(self.resolve("inter", self.samsung_tv(), listed), (("org.tizen.browser", "Internet"), True))
-
-    def test_samsung_wont_list_note_expires(self):
-        with tempfile.TemporaryDirectory() as d:
-            note = pathlib.Path(d) / "note"
-            with mock.patch.object(samsungtv, "unlisted_file", return_value=note):
-                self.assertFalse(samsungtv.wont_list())   # none
-                note.touch()
-                self.assertTrue(samsungtv.wont_list())
-                for age in (samsungtv.UNLISTED_FOR + 5, -60):   # too old, or from the future (the clock went back)
-                    t = time.time() - age
-                    os.utime(note, (t, t))
-                    self.assertFalse(samsungtv.wont_list(), age)
-
-    def test_samsung_asks_the_tv_whether_it_has_an_app(self):
-        tv = self.samsung_tv(has={"a"})
-        self.assertTrue(samsungtv.installed(tv, "a"))
-        self.assertFalse(samsungtv.installed(tv, "b"))
-        tv.rest_app_status.side_effect = Exception("no")
-        self.assertFalse(samsungtv.installed(tv, "a"))
 
     def test_android_names_packages_and_other_names(self):
         self.assertEqual(androidtv.find_app("Netflix"), "com.netflix.ninja")
@@ -271,7 +219,7 @@ class CheckTests(unittest.TestCase):
         tvapps.cache_file("sam").unlink()
         self.answer = None   # a Samsung that won't list
         rows = self.rows(["Netflix", "Shahid", "3201234567890"], sam)
-        self.assertEqual(rows["Netflix"]["id"], "Netflix")   # samsungtv tries each of its IDs
+        self.assertEqual(rows["Netflix"]["id"], "Netflix")   # beam app tries each of its IDs
         self.assertFalse(rows["Shahid"]["available"])
         self.assertTrue(rows["3201234567890"]["available"])
 
@@ -405,8 +353,8 @@ class BeamAppsCommandTests(unittest.TestCase):
         (fake / "samsungtv").write_text(f'#!/bin/sh\necho "samsungtv $*" >>"{self.log}"\n'
                                         'echo \'{"listed": false, "apps": []}\'\n')
         # tvapps.py asks the TV through beam tv apps --json: the beam on PATH, here one that
-        # runs the lgtv stub, as beam-core tv does for an LG TV
-        (fake / "beam").write_text('#!/bin/sh\n[ "$1" = tv ] && shift\nexec lgtv "$@"\n')
+        # runs the lgtv or samsungtv stub for the TV's kind, as beam-core tv does its commands
+        (fake / "beam").write_text(f'#!/bin/sh\nexec "{STUB_CORE}" "$@"\n')
         for tool in ("androidtv", "dlna", "tv-screen", "sonos", "cast"):
             (fake / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >>"{self.log}"\nexit 1\n')
         for f in fake.iterdir():
