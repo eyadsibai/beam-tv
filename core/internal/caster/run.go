@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os/exec"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
@@ -53,8 +52,6 @@ func run(ctx context.Context, timeout time.Duration, stdin, name string, args ..
 		return r, nil
 	case errors.Is(err, exec.ErrNotFound):
 		return ran{}, errors.New("[Errno 2] No such file or directory: " + py.Repr(name))
-	case errors.Is(err, syscall.EPIPE): // it ended without reading its stdin
-		return r, nil
 	}
 	if text, ok := py.OSError(err); ok {
 		return ran{}, errors.New(text + ": " + py.Repr(name))

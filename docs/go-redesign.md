@@ -206,6 +206,76 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
 
 Each step is a PR. Main keeps working throughout, because the Python `beam` handles whatever Go doesn't do yet.
 
+## The caster in Go
+
+Phase 8's track C: what `cast` does moves to Go in five parts. Nothing uses the Go code until the last, as one background service does all of it, and it can't be half Go.
+
+| Part | What |
+|---|---|
+| C1 | Contract tests for `cast` (`tests/contract/test_caster.py`, `test_caster_media.py`), which the Go one has to pass |
+| C2 | Getting a video ready (`internal/caster`): what it is, how it's converted, subtitles, links, saved positions |
+| C3 | Serving it to the TV, and the relay a link is read through |
+| C4 | The background service and its client, then the player and the queue (two PRs) |
+| C5 | Several TVs at once; then the switch, a PR by itself that's easy to undo |
+
+The switch comes with a contract case for a Python service that's still running, and waits for a check on real TVs.
+
+**Where C2 differs from `cast`.** ffmpeg's and yt-dlp's arguments are the Python's byte for byte: `oracle_test.go` compares them on 25,500 videos (codecs, pixel formats, sizes, frame rates, sound, containers, and every encoder), and keeps the Python's answers for when it's gone. The differences:
+
+- A program's output that isn't what it should be is said in words (`can't read film.mkv: ffprobe's answer isn't JSON`, `yt-dlp's answer isn't JSON`, `yt-dlp said nothing about the link`, `yt-dlp found no video at the link`), where `cast` showed Python's own error. Text in it that isn't UTF-8 is shown as U+FFFD, where `cast` failed.
+- A positions file that isn't a JSON object, or an entry in it that isn't one, counts as nothing remembered, where `cast` failed on each command.
+- ffmpeg, ffprobe and yt-dlp are ended as soon as a newer command takes over, where `cast` let them finish.
+
+**Decided for the parts to come**
+
+1. The service listens only on the addresses that face the TVs it casts to, one listener for each, added when a TV joins. (`cast` listens on every address.) Anyone but those TVs and this computer still gets a 403. When an address can't be listened on, that TV fails with a message that says so; the service never falls back to every address.
+2. A link's headers (below).
+3. `jump two` gets a message of Beam's own with the same exit code, and `clear` clears the duration in the status too. `seek 1:30` stays refused.
+4. On Linux the client holds the old service by a pidfd before it ends it, so a process id used again is never signalled.
+
+**A link's headers.** yt-dlp gives headers with the addresses it finds, and some hold a token. The relay reads playlists too, and follows redirects, so it's often sent to another server. One rule covers both:
+
+- `User-Agent`, `Referer`, `Origin`, `Accept*` and `Range` go to every server.
+- The link's other headers, whatever they're called, go only to the host of the media address itself and to the host of the page the user gave. Hosts are compared exactly, the port included: which names belong to one site can't be told without a list of public suffixes.
+- They never go over HTTP when the link or the page was HTTPS.
+- The `Referer` yt-dlp gave goes as it is. One of Beam's own to another site would be the origin only, as a browser's is.
+- A redirect's address is followed as it is, with its query: it's the server's choice.
+- When a header was held back and the answer is 401 or 403, the log says so at DEBUG: the header's name and the host, never its value.
+
+`cast` holds back only the names it knows (`Authorization`, `Cookie` and the media libraries' tokens), and takes their parameters out of a redirect's address.
+
+These sites' headers aren't on the short list (yt-dlp 2026.12.12, by reading its code; nothing was sent):
+
+| Site | Header | With this rule |
+|---|---|---|
+| BrilliantPala | `X-Key`, for its key server | works: the key server is the page's own host |
+| SonyLIV | `x-playback-session-id` | reaches the playlist's host; segments on another host go without it |
+| ShemarooMe | `stream_key` | the same |
+| PeerTube | `x-peertube-video-password` | reaches the server; files it keeps elsewhere go without it |
+| ESPN | `Authorization` | reaches the playlist's host only, as today |
+
+C3's cases: the same host, the page's host, a third host, a redirect from each to each, HTTPS to HTTP, another port, a playlist within a playlist, and a key's address.
+
+**The riskiest behaviours**, as C1 found them:
+
+1. One ffmpeg feeding several TVs: a late TV gets the start that was kept, a slow one mustn't hold up the others, and the leader can change.
+2. A newer command taking over from one that's still getting ready. Every slow step has to look whether it has been replaced.
+3. Telling a video that ended from one somebody stopped. DLNA never says, so it's a guess from the position and several looks, and real TVs differ from the simulator.
+4. Starting, reusing and replacing the service: two clients at once, an upgrade while it plays, and a Python service still running when the Go one arrives.
+5. The end of ffmpeg: the TV hangs up, a seek, a stop, or a graphics card that fails and hands over to the CPU. None may be left running.
+6. The relay: tokens across redirects and playlists, and who may connect.
+
+**What the contract tests can't reach**, so Go's unit tests have to, with a clock of their own: the service's idle end (an hour) and its start deadline (60 s); in a broadcast, the 30 s its start is kept and the 20 s a stuck TV is given; a library server the TV fetches from itself (a loopback address always goes through the relay); the Cast device's YouTube app (starting it goes through YouTube's servers); and NVENC and VideoToolbox.
+
+**The older tests that import the Python.** They can't check Go, so before the switch each is matched with a case, one by one:
+
+| Tests | Become |
+|---|---|
+| `test_cast_service`: RealService. `test_stdin`: `beam cast --stdin`. e2e: the three that cast | nothing to do: they run `cast` from outside already |
+| `test_beam`: CastPlan, CastQueue, CastLinkStart, CastTarget, CastRobustness. `test_stdin`: CastRelay, RelaySecrets, CastClient. `test_chromecast`: CastServicePiece, CastLink, CastPlayer. `test_library`: CastLibrary, and the positions of SetupTests and BrowseTests. `test_cast_service`: ServiceFromAnotherInstall. `test_links`: CastsCopy. `test_log`: the two about `cast`. `test_broadcast`: BroadcastOnSimulators | contract cases (C1 has most) |
+| `test_broadcast`: GroupPieces, SharedStream, Client. `test_beam`: CastThumb, and the VideoToolbox plan (C2's table has it). `test_chromecast`: CastTimeout, Control | Go unit tests |
+| `test_cast_sim` | stays: it's the simulator's own |
+
 ## Decided
 
 1. The old tool names are removed at once, not kept as aliases.
