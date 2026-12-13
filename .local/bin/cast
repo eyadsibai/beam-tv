@@ -706,6 +706,10 @@ class CastError(Exception):
     """The Cast device didn't do something; the message says what."""
 
 
+class NoCore(CastError):
+    """beam-core can't cast here: it's missing, too old or doesn't run. Waking the TV changes nothing."""
+
+
 class CastLink:
     """One Google Cast device, through beam-core chromecast-pipe in a process of its own: the
     cast service stays plain Python. Requests are JSON lines; each waits for its reply."""
@@ -717,14 +721,14 @@ class CastLink:
         self.seq = 0
         self.closed = False
         if not cmd and not os.access(CORE, os.X_OK):
-            raise CastError(f"casting to a Google Cast device is in beam-core, which isn't installed beside {HERE}/cast; "
-                            "install Go and run ./install.sh in the checkout, or install Beam's package")
+            raise NoCore(f"casting to a Google Cast device is in beam-core, which isn't installed beside {HERE}/cast; "
+                         "install Go and run ./install.sh in the checkout, or install Beam's package")
         cmd = cmd or [CORE, "chromecast-pipe", host]
         try:
             self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                          text=True, bufsize=1)
         except OSError as e:
-            raise CastError(f"can't start the Google Cast helper ({e}); beam-core doesn't run here; {REBUILD_CORE}") from None
+            raise NoCore(f"can't start the Google Cast helper ({e}); beam-core doesn't run here; {REBUILD_CORE}") from None
         threading.Thread(target=self._read, daemon=True).start()
         threading.Thread(target=self._drain, daemon=True).start()
         first = self._next(ready_timeout)
@@ -732,7 +736,7 @@ class CastLink:
             self.close()
             why = (first or {}).get("error") or f"the Cast device at {host} didn't answer"
             if not first and cmd[0] == CORE and self.proc.returncode == 127:  # it has no chromecast-pipe
-                why = f"{CORE} is too old to cast to a Google Cast device; {REBUILD_CORE}"
+                raise NoCore(f"{CORE} is too old to cast to a Google Cast device; {REBUILD_CORE}")
             raise CastError(why)
         self.name = str(first.get("name") or "")
         self.model = str(first.get("model") or "")
@@ -1833,6 +1837,8 @@ class Player:
         self.note(gen, "Connecting to the Cast device…")
         try:
             link = CastLink(host)
+        except NoCore:
+            raise
         except CastError:
             if (tv_line(tv) or {}).get("kind") == "chromecast":
                 raise  # nothing to wake: a Chromecast is on while its TV is (CastError says it's not there)
@@ -2434,6 +2440,8 @@ class Target:
         if self.via == "chromecast":
             try:
                 self.ctrl = CastLink(self.host)
+            except NoCore:
+                raise
             except CastError:
                 if self.kind == "chromecast":
                     raise  # nothing to wake: a Chromecast is on while its TV is

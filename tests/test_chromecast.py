@@ -532,6 +532,22 @@ class CastLinkTests(unittest.TestCase):
             self.assertTrue(str(e.exception).startswith(want), str(e.exception))
 
 
+class BroadcastConnectTests(unittest.TestCase):
+    """A broadcast's TV over Google Cast: which failures wake it first."""
+
+    def connect(self, kind, error):
+        t = cast_mod.Target.__new__(cast_mod.Target)
+        t.via, t.kind, t.host, t.wake = "chromecast", kind, "192.0.2.40", mock.Mock()
+        with mock.patch.object(cast_mod, "CastLink", side_effect=error) as link, self.assertRaises(type(error)):
+            t.connect()
+        return t.wake.call_count, link.call_count
+
+    def test_only_a_tv_that_didnt_answer_is_woken(self):
+        self.assertEqual(self.connect("androidtv", cast_mod.CastError("no answer")), (1, 2))
+        self.assertEqual(self.connect("chromecast", cast_mod.CastError("no answer")), (0, 1))
+        self.assertEqual(self.connect("androidtv", cast_mod.NoCore("no beam-core")), (0, 1))
+
+
 class CastTimeoutTests(unittest.TestCase):
     def test_the_controls_wait_that_long(self):
         """A play/pause/stop/seek the helper is still waiting on mustn't end the link

@@ -328,7 +328,7 @@ class WithoutBeamCore(Installed):
     """A video sent, from the command to the service's error, where beam-core is missing or from before
     the Google Cast helper (a git pull without ./install.sh): what's said is what to install."""
 
-    TOOLS = ("cast", "dlna", "beam")
+    TOOLS = ("cast", "dlna", "beam", "androidtv")
     NO_CORE = "casting to a Google Cast device is in beam-core, which isn't installed beside "
 
     def setUp(self):
@@ -375,6 +375,16 @@ class WithoutBeamCore(Installed):
         self.core('[ "$1" = --api ] && echo 3 || exit 127')
         self.cast("play", self.video)
         self.assertIn("beam-core is too old to cast to a Google Cast device; rebuild it", self.error())
+
+    @unittest.skipUnless(shutil.which("jq"), "beam needs jq")
+    def test_an_android_tv_isnt_woken_for_it(self):
+        self.tv("androidtv 127.250.250.250 cast=yes")
+        for script, said in ((None, self.NO_CORE), ('[ "$1" = --api ] && echo 3 || exit 127', "beam-core is too old to cast")):
+            with self.subTest(script=script):
+                if script:
+                    self.core(script)
+                self.cast("play", self.video)
+                self.assertIn(said, self.error())
 
     @unittest.skipUnless(shutil.which("jq"), "beam needs jq")
     def test_a_tv_whose_address_only_beam_core_knows(self):
