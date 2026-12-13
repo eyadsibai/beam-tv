@@ -9,11 +9,9 @@ case "$1" in
   --api)
     if [ -n "${STUB_CORE_API:-}" ]; then echo "$STUB_CORE_API"; exit 0; fi
     exec sed -n 's/^BEAM_CORE_API=\([0-9]*\)$/\1/p' "$(dirname "$0")/../../.local/bin/beam" ;;
-  discover) cat "${STUB_FOUND:?}" ;;   # what beam setup finds on the network: a file of the test's
   tv)
     shift
-    # The TV's kind, as beam-core reads it: the line of the TV BEAM_TV names (beam setup sets
-    # up one that isn't the current one, so BEAM_TV_KIND isn't it)
+    # The TV's kind, as beam-core reads it: the line of the TV BEAM_TV names
     kind=$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/beam/config" "${XDG_STATE_HOME:-$HOME/.local/state}/beam/learned" \
       2>/dev/null | sed -n "s/^BEAM_TV_${BEAM_TV:-}=[\"']*\([A-Za-z]*\).*/\1/p" | head -n 1)
     case "${kind:-${BEAM_TV_KIND:-}}" in

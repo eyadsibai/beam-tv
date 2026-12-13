@@ -609,14 +609,16 @@ class WithoutTheCore(DiscoverTestCase):
         # Before anything is asked or written
         core = self.home.beam_path.with_name("beam-core")
         core.unlink()
-        why = (f"beam: the searches of the network are in beam-core, which isn't installed beside {self.home.beam_path}; install Go "
+        why = (f"in beam-core, which isn't installed beside {self.home.beam_path}; install Go "
                "and run ./install.sh in the checkout, or install Beam's package\n")
-        for args, out, err in ((("discover",), "", SEARCHING), (("discover", "--json"), "", SEARCHING),
-                               (("setup",), "searching the network for TVs and speakers...\n", "")):
+        search = "beam: the searches of the network are "
+        for args, err in ((("discover",), SEARCHING + search), (("discover", "--json"), SEARCHING + search),
+                          (("setup",), "beam: beam setup is "), (("firewall",), "beam: beam firewall is "),
+                          (("wait-tv",), "beam: beam wait-tv is ")):
             with self.subTest(args=args):
                 p = subprocess.run(self.home.argv(*args), env=self.home.environ(), input="y\n" * 9, capture_output=True, text=True,
                                    timeout=60, check=False)
-                self.assertEqual((p.returncode, p.stdout, p.stderr), (1, out, err + why))
+                self.assertEqual((p.returncode, p.stdout, p.stderr), (1, "", err + why))
                 self.assertEqual(self.home.config.exists() and self.home.config.read_text(), self.before)
 
     def setUp(self):

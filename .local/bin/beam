@@ -145,8 +145,9 @@ SHARE="${SELF%/*}/../share/beam"
 # mute, unmute, key, input, app, open, youtube, the media keys and pair on an Android TV
 # (status and app only without network debugging); vol, mute and unmute through a speaker of
 # any kind (Sonos, HEOS, MusicCast), for any TV, and that speaker's line in status; and beam
-# sonos. It hands the rest back with BEAM_CORE_DECLINED set: other kinds of TV, scenes,
-# setup. What's left of a speaker here goes to beam-core speaker (go_speaker).
+# sonos; beam tvs, speakers, use, link, forget, log, logs and discover; and beam setup, firewall
+# and wait-tv, which only it has. It hands the rest back with BEAM_CORE_DECLINED set: other
+# kinds of TV, and scenes. What's left of a speaker here goes to beam-core speaker (go_speaker).
 # What this script does for an LG, Samsung or HDMI-CEC TV itself goes to beam-core too (core_tv),
 # so Beam needs it. BEAM_NO_CORE=1 keeps whole commands here; the TV's half is still beam-core's.
 CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
@@ -160,7 +161,8 @@ CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
 # 4: beam-core chromecast-pipe, which cast runs for a Google Cast device
 # 5: beam-core speaker, one command for a speaker of any kind (go_speaker)
 # 6: beam-core discover, the search of the network
-BEAM_CORE_API=6
+# 7: beam setup, beam firewall and beam wait-tv (core_beam)
+BEAM_CORE_API=7
 REBUILD_CORE="rebuild beam-core: ./install.sh in the checkout (it needs Go), or update Beam's package"
 core_ready() { # is beam-core there (asked once a run, and the answer passed on to what beam runs)
   [[ -x $CORE ]] || return 1

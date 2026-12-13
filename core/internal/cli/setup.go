@@ -50,6 +50,9 @@ var kindWords = map[string]string{
 	"cec":        "the TV this computer is plugged into: power, input, volume, keys",
 }
 
+// findDevices is search; the unit tests have their own.
+var findDevices = search
+
 // errNobody is the end of the input where an answer should be.
 var errNobody = errors.New("stopped: no answer (the input ended)")
 
@@ -86,7 +89,7 @@ func (b *beam) quit(format string, args ...any) error {
 
 func (b *beam) setUp(ctx context.Context, want string) error {
 	fmt.Fprintln(b.stdout, "searching the network for TVs and speakers...")
-	found := append(search(ctx, want, b.stderr), b.onHDMI(ctx)...)
+	found := append(findDevices(ctx, want, b.stderr), b.onHDMI(ctx)...)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

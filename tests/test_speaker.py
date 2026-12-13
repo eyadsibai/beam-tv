@@ -9,7 +9,6 @@ import io
 import json
 import os
 import pathlib
-import shutil
 import socket
 import socketserver
 import subprocess
@@ -673,48 +672,6 @@ class BeamSpeakerTests(unittest.TestCase):
                 action, got = self.sonos.calls[-1][1:]
                 self.assertEqual((action, {k: got.get(k) for k in want[1]}), want)
         self.assertEqual(self.heos.calls, [])
-
-    def setup_with(self, found, *args):
-        """beam setup in a copy of the tree whose network discovery finds only `found`."""
-        tree = self.root / "tree"
-        if not tree.exists():
-            (tree / "bin").mkdir(parents=True)
-            shutil.copytree(SHARE, tree / "share" / "beam", ignore=shutil.ignore_patterns("__pycache__"))
-            shutil.copy2(BIN / "beam", tree / "bin" / "beam")
-        (self.root / "found.json").write_text(json.dumps(found))
-        env = {**self.env, "STUB_FOUND": str(self.root / "found.json"),
-               "BEAM_CORE_BIN": str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core"),
-               "PATH": f"{tree / 'bin'}{os.pathsep}{self.env['PATH']}"}
-        env["PATH"] = os.pathsep.join(p for p in env["PATH"].split(os.pathsep) if not (pathlib.Path(p) / "cec-client").exists())
-        return subprocess.run([str(tree / "bin" / "beam"), "setup", *args], capture_output=True, text=True, env=env,
-                              stdin=subprocess.DEVNULL, timeout=60, check=False)
-
-    def test_setup_saves_speakers_when_no_tv_answers(self):
-        self.conf.write_text('BEAM_TV=living\nBEAM_TV_living="lg 192.0.2.20"\n')
-        found = [{"ip": "192.0.2.50", "kind": "heos", "name": "Den"},
-                 {"ip": "192.0.2.51", "kind": "musiccast", "name": "Study"}]
-        r = self.setup_with(found, "192.0.2.50")  # a speaker's address
-        self.assertEqual(r.returncode, 0, r.stderr)
-        conf = tvcommon.parse_settings(self.conf.read_text())
-        self.assertEqual(conf.get("BEAM_SPEAKER_den"), "heos 192.0.2.50")
-        self.assertNotIn("BEAM_SPEAKER_study", conf)
-        # the TV already set up gets the link (the only speaker; ask's default is yes)
-        self.assertEqual(conf["BEAM_TV_living"], "lg 192.0.2.20 speaker=den")
-        # the TV off, only the speakers answer: the new one is saved too
-        r = self.setup_with(found)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(tvcommon.parse_settings(self.conf.read_text()).get("BEAM_SPEAKER_study"), "musiccast 192.0.2.51")
-        # no speaker and no TV answers: still an error
-        r = self.setup_with([])
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("no TV found", r.stderr)
-
-    def test_setup_with_speakers_and_no_tv_set_up(self):
-        self.conf.write_text("")
-        r = self.setup_with([{"ip": "192.0.2.50", "kind": "heos", "name": "Den"}])
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(tvcommon.parse_settings(self.conf.read_text()).get("BEAM_SPEAKER_den"), "heos 192.0.2.50")
-        self.assertIn("No TV is set up yet", r.stdout)
 
     def test_what_soco_cli_prints_reaches_the_terminal_without_escapes(self):
         # beam sonos passes a command sonos.py doesn't know on to soco-cli, when it's installed

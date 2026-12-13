@@ -36,7 +36,7 @@ var tools = map[string]func(args []string) int{
 // beside it that runs beam-core (cast), starts needing something an older beam-core doesn't
 // have (a new command, a new flag), not with every change: a beam-core and a beam with the
 // same number work together. The two are held equal by tests/test_beam.py.
-const api = 6
+const api = 7
 
 // notYet are Beam's tools that are still Python (or bash).
 var notYet = []string{"androidtv", "cast", "tv-screen"}
