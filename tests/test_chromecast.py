@@ -860,6 +860,18 @@ class CastLinkTests(unittest.TestCase):
         with self.assertRaisesRegex(cast_mod.CastError, "uv"):
             cast_mod.CastLink("192.0.2.40", cmd=["/nonexistent/uv"])
 
+    def test_a_beam_core_without_the_helper_says_to_rebuild_it(self):
+        core = pathlib.Path(self.tmp.name, "beam-core")
+        for code, want in ((127, f"{core} is too old to cast to a Google Cast device; rebuild it"),   # no such tool
+                           (1, "the Cast device at 192.0.2.40 didn't answer")):
+            core.write_text(f"#!/bin/sh\nexit {code}\n")
+            core.chmod(0o755)
+            with self.subTest(code=code), mock.patch.object(cast_mod, "CORE", str(core)), \
+                 mock.patch.dict(os.environ), self.assertRaises(cast_mod.CastError) as e:
+                os.environ.pop("BEAM_NO_CORE", None)
+                cast_mod.CastLink("192.0.2.40")
+            self.assertTrue(str(e.exception).startswith(want), str(e.exception))
+
 
 class CastTimeoutTests(unittest.TestCase):
     def test_cast_waits_longer_than_the_helper_does(self):

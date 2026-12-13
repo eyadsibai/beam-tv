@@ -715,6 +715,9 @@ class CastLink:
         if not first or not first.get("ready"):
             self.close()
             why = (first or {}).get("error") or f"the Cast device at {host} didn't answer"
+            if not first and cmd[0] == CORE and self.proc.returncode == 127:  # it has no chromecast-pipe
+                why = (f"{CORE} is too old to cast to a Google Cast device; rebuild it: ./install.sh in the checkout "
+                       "(it needs Go), or update Beam's package")
             raise CastError(why)
         self.name = str(first.get("name") or "")
         self.model = str(first.get("model") or "")
