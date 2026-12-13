@@ -103,16 +103,19 @@ Build a `BEAM_CORE` of your own for Linux with `CGO_ENABLED=0`, as the releases 
 
 CI runs both, with `BEAM_CONTRACT_STRICT=1` so a taken port 1900 fails the run instead of skipping the dlna tests, and runs the Python suite twice at once as well, so nothing in it comes to depend on a fixed port again.
 
-CI splits the unit tests (Linux in 4 shards, macOS in 3), the Go contract tests on macOS (3) and the twice-at-once run (2) into shards by test module, with [`.github/test-shards.py`](.github/test-shards.py), so they run side by side. A new test file needs nothing: every module discover finds gets a shard. CI's `checks` job runs `python3 -B .github/test-shards.py check`, which builds every shard the way CI's jobs run it and fails if their tests together aren't exactly one discover's (a test in no shard or in two), if a shard is empty, or if the workflow (read as YAML, comments left out) doesn't run each suite with its matrix's job index and total, which `run` then checks against the script's shard count, or runs one under `continue-on-error` or an `if` other than the plan's (below). `list unit-linux 2/4` prints a shard's tests; a shard with no tests fails. The split weighs each module by its seconds in a main run; when the shards drift apart, update those tables from a run's log. A shard count lives both in the script and in the workflow's matrix: change the two together (a mismatch fails the shards' jobs). The required checks `test` and `macos` pass only when all of Linux's or macOS's test jobs have.
+CI splits the unit tests (Linux in 4 shards, macOS in 3), the Go contract tests on macOS (3) and the twice-at-once run (2) into shards by test module, with [`.github/test-shards.py`](.github/test-shards.py), so they run side by side. A new test file needs nothing: every module discover finds gets a shard. CI's `checks` job runs `python3 -B .github/test-shards.py check`, which builds every shard the way CI's jobs run it and fails if their tests together aren't exactly one discover's (a test in no shard or in two), if a shard is empty, or if the workflow (read as YAML, comments left out) doesn't run each suite with its matrix's job index and total, which `run` then checks against the script's shard count, or runs one under `continue-on-error` or an `if` other than the plan's (below). `list unit-linux 2/4` prints a shard's tests; a shard with no tests fails. The split weighs each module by its seconds in a main run; when the shards drift apart, update those tables from a run's log (a module a line, sorted by name, so branches don't conflict there). A shard count lives both in the script and in the workflow's matrix: change the two together (a mismatch fails the shards' jobs). The required checks `test` and `macos` pass only when all of Linux's or macOS's test jobs have.
 
 What a CI run does is decided by its `plan` job, with [`.github/ci-plan.sh`](.github/ci-plan.sh):
 
 | Run | What it runs |
 |---|---|
 | A pull request | everything |
+| A draft pull request | everything but the macOS jobs, and `macos` fails |
 | A pull request into main that only adds to or changes documentation (`docs/*.md` but `docs/install.md`, which CI runs, and the `.md` files at the top) | the `checks` job |
 | A push to main | Linux's jobs: its pull request already had macOS's |
 | Every night on main, or by hand (`gh workflow run ci.yml`) | everything |
+
+The macOS runners are few, so a draft leaves them to the pull requests that are ready. Open one as a draft while you work on it (a red `macos` is expected: "the macOS jobs run when this is ready for review"), and mark it ready once Linux's jobs pass. That starts a new run with everything, in place of one still going, and until its `macos` passes the pull request can't be merged.
 
 Before a release, start one by hand on main and wait for it: the macOS jobs may not have run on that commit. GitHub takes a skipped required check as passed, so `test` and `macos` accept a skipped job only when the plan skipped it; if the plan job itself fails, the others run and `test` fails.
 
