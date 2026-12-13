@@ -70,6 +70,15 @@ func osError(err error) string {
 	return err.Error()
 }
 
+// execError is osError for a program that won't start: Python names it after the reason.
+func execError(err error) string {
+	var pe *os.PathError
+	if errors.As(err, &pe) {
+		return osError(err) + ": " + py.Repr(pe.Path)
+	}
+	return osError(err)
+}
+
 // cecClientPath is cec-client's path, or why there's none.
 func cecClientPath() (string, error) {
 	path, err := exec.LookPath("cec-client")
@@ -146,7 +155,7 @@ func (d *Driver) runOnce(ctx context.Context, command string, wait secs) ([]stri
 	cmd.WaitDelay = time.Second // a stray child holding its output doesn't hold us
 	cmd.SysProcAttr = orphanSignal(&syscall.SysProcAttr{})
 	if err := cmd.Start(); err != nil {
-		return nil, device.Wrap(device.ErrCantDo, osError(err), err)
+		return nil, device.Wrap(device.ErrCantDo, execError(err), err)
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
@@ -219,6 +228,8 @@ type cecClient struct {
 }
 
 // open starts cec-client and waits w.open for it to open the adapter.
+// One that won't start is ErrUnreachable, as an adapter that won't open is: cectv took both
+// for a moment's trouble (CecError), which a remote outlives.
 func (d *Driver) open(ctx context.Context) (*cecClient, error) {
 	if err := d.linux(); err != nil {
 		return nil, err
@@ -236,7 +247,7 @@ func (d *Driver) open(ctx context.Context) (*cecClient, error) {
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		unlock()
-		return nil, device.Wrap(device.ErrCantDo, "can't run cec-client: "+osError(err), err)
+		return nil, device.Wrap(device.ErrUnreachable, "can't run cec-client: "+osError(err), err)
 	}
 	c.cmd = exec.Command(argv[0], argv[1:]...)
 	c.cmd.Stdout, c.cmd.Stderr = pw, pw
@@ -249,7 +260,7 @@ func (d *Driver) open(ctx context.Context) (*cecClient, error) {
 	if err != nil {
 		pr.Close()
 		unlock()
-		return nil, device.Wrap(device.ErrCantDo, "can't run cec-client: "+osError(err), err)
+		return nil, device.Wrap(device.ErrUnreachable, "can't run cec-client: "+execError(err), err)
 	}
 	go func() {
 		defer close(c.lines)

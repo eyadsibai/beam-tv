@@ -154,7 +154,8 @@ func TestFind(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bad)
-	if out, err := find(); !errors.Is(err, device.ErrCantDo) || out != "" {
+	why := "[Errno 8] Exec format error: '" + filepath.Join(bad, "cec-client") + "'"
+	if out, err := find(); !errors.Is(err, device.ErrCantDo) || err.Error() != why || out != "" {
 		t.Errorf("can't be run: %q %v", out, err)
 	}
 }
@@ -258,6 +259,31 @@ func TestRemoteNeedsATerminal(t *testing.T) {
 	err = openSession(t, driver("auto")).Remote(context.Background(), r, &out)
 	if err == nil || err.Error() != "remote needs a terminal" || out.Len() != 0 {
 		t.Errorf("%v, %q", err, out.String())
+	}
+	if n := len(log.entries(t)); n != 0 {
+		t.Errorf("cec-client ran %d times", n)
+	}
+}
+
+// Off Linux, what would run cec-client says why it can't (cectv's refusal), and runs nothing.
+func TestOffLinux(t *testing.T) {
+	log := newFakeLog(t, "FAKE_LIST="+listTwo)
+	was := goos
+	goos = "darwin"
+	t.Cleanup(func() { goos = was })
+	ctx := context.Background()
+	d := driver("auto")
+	s := openSession(t, d)
+	for what, run := range map[string]func() error{
+		"find": func() error { return d.ToolCommand(ctx, "find", nil, &bytes.Buffer{}) },
+		"host": func() error { return d.ToolCommand(ctx, "host", nil, &bytes.Buffer{}) },
+		"wake": func() error { _, err := d.Wake(ctx); return err },
+		"key":  func() error { return s.Key(ctx, "up") },
+	} {
+		if err := run(); !errors.Is(err, device.ErrCantDo) ||
+			err.Error() != "HDMI-CEC needs Linux (libcec's cec-client); it isn't supported on macOS" {
+			t.Errorf("%s: %v", what, err)
+		}
 	}
 	if n := len(log.entries(t)); n != 0 {
 		t.Errorf("cec-client ran %d times", n)

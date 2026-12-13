@@ -29,10 +29,11 @@ var errNoTerminal = device.Errorf(device.ErrCantDo, "remote needs a terminal")
 
 // Remote runs the remote on tty (device.Remoter), in raw mode until it ends: on q, Ctrl-C
 // or Ctrl-D (nil), when the terminal's input ends (nil), when ctx is done, or at a key that
-// can't work as set up (an ErrCantDo: a bad addr= or adapter, no cec-client), which ends
-// it with why, as cectv's did. As cectv's, it reads what comes a read at a time (8 bytes
-// at most) and takes it as one key when it is one; a key the bus or the adapter fails is
-// said, lets the adapter go, and the next key tries again.
+// can't work as set up (an ErrCantDo: a bad addr= or adapter, cec-client not installed),
+// which ends it with why, as cectv's did. As cectv's, it reads what comes a read at a time
+// (8 bytes at most) and takes it as one key when it is one; a key that fails for the bus,
+// the adapter or a cec-client that won't start is said, lets the adapter go, and the next
+// key tries again.
 func (s *session) Remote(ctx context.Context, tty *os.File, out io.Writer) error {
 	fd := int(tty.Fd())
 	old, err := term.Get(uintptr(fd))
@@ -90,10 +91,10 @@ func (s *session) Remote(ctx context.Context, tty *os.File, out io.Writer) error
 			switch {
 			case ctx.Err() != nil:
 				return ctx.Err()
-			case errors.Is(err, device.ErrCantDo): // set up wrong (addr=, the adapter, no cec-client): cectv's die()
+			case errors.Is(err, device.ErrCantDo): // set up wrong (addr=, the adapter's name, cec-client not installed): cectv's die()
 				return err
 			}
-			fmt.Fprintf(out, "\r\n%v\r\n", err) // the bus, the adapter: the next key tries again
+			fmt.Fprintf(out, "\r\n%v\r\n", err) // the bus, the adapter, cec-client not starting: the next key tries again
 		}
 	}
 }

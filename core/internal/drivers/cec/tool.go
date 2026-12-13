@@ -60,7 +60,7 @@ func (d *Driver) find(ctx context.Context, args []string, out io.Writer) error {
 	cmd.WaitDelay = time.Second
 	cmd.SysProcAttr = orphanSignal(&syscall.SysProcAttr{})
 	if err := cmd.Start(); err != nil {
-		return device.Wrap(device.ErrCantDo, osError(err), err)
+		return device.Wrap(device.ErrCantDo, execError(err), err)
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()

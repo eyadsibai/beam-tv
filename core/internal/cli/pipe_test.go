@@ -251,7 +251,11 @@ type orderTV struct {
 }
 
 func (o *orderTV) PowerOn(ctx context.Context) (bool, error) {
-	<-o.drained
+	select {
+	case <-o.drained:
+	case <-ctx.Done(): // the lines never came: the test fails, rather than hang
+		return false, ctx.Err()
+	}
 	return o.pollTV.PowerOn(ctx)
 }
 

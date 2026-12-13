@@ -33,9 +33,12 @@ func New(c device.Config) device.Driver {
 // Info says which TV this is.
 func (d *Driver) Info() device.Info { return d.info }
 
+// goos is the system this runs on: a variable for the tests alone.
+var goos = goruntime.GOOS
+
 // linux is cectv's refusal off Linux: libcec's cec-client is Linux only.
 func (d *Driver) linux() error {
-	if goruntime.GOOS != "linux" {
+	if goos != "linux" {
 		return device.Errorf(device.ErrCantDo, "HDMI-CEC needs Linux (libcec's cec-client); it isn't supported on macOS")
 	}
 	return nil
