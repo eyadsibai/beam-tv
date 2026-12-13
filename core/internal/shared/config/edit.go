@@ -150,17 +150,19 @@ func LinkSpeaker(tvName, speaker string) error {
 			if LinkedSpeaker(MergeTV(linked, confTV)) != LinkedSpeaker(linked) {
 				return readOnly(fmt.Sprintf("links %s to %s", name, LinkedSpeaker(confTV)))
 			}
-		} else if err := unlearnLink(name); err != nil {
-			return err
+		} else if speaker == "" {
+			if err := unlearnLink(name); err != nil {
+				return err
+			}
 		}
 		return saveSettingHeld(TVPrefix+name, FormatTV(linked))
 	})
 	return err
 }
 
-// unlearnLink takes the speaker off a TV's line in the learned file. Only for a config that
-// can be changed: one saved there while the config was read-only would come back as soon as
-// the config's own line has none (tvcommon's link none left it there).
+// unlearnLink takes the speaker off a TV's line in the learned file: one saved there while the
+// config was read-only would come back now that the config's own line has none (tvcommon's link
+// none left it there, and the TV linked).
 func unlearnLink(name string) error {
 	learned, err := ReadSettings(LearnedFile())
 	if err != nil {
