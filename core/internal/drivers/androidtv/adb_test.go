@@ -828,3 +828,84 @@ func TestMoreOfTheTVsAnswers(t *testing.T) {
 		t.Errorf("adb is %s", got)
 	}
 }
+
+// beam tv adb's mistakes, each said before anything more is asked of the TV; and a port
+// adb finds by itself isn't asked for.
+func TestAdbCommandMistakes(t *testing.T) {
+	a := withAdb(t, nil)
+	terminal := true
+	oldIn, oldTerm := adbStdin, isTerminal
+	isTerminal = func() bool { return terminal }
+	t.Cleanup(func() { adbStdin, isTerminal = oldIn, oldTerm })
+	pairs := map[string][]adbSays{"pair 127.0.0.9:37099 123456": {{Out: "Successfully paired to x"}}}
+	for _, c := range []struct {
+		answers, args, want string
+		kind                error
+		calls               int
+	}{
+		{"", "connect x", "not a port: 'x'", device.ErrNoAnswer, 0},
+		{"", "pair 37099", "usage: androidtv adb pair [<ip>:]<port> <code>   (from \"Pair device with pairing code\")", device.ErrCantDo, 0},
+		{"", "pair 127.0.0.8:37099 123456", "that's 127.0.0.8, not this TV (127.0.0.9)", device.ErrCantDo, 0},
+		{"", "pair 127.0.0.9:x 123456", "not a port: 'x'", device.ErrNoAnswer, 0},
+		{"", "pair 37099 123456", "no answer given", device.ErrCantDo, 1},
+		{"x\n", "pair 37099 123456", "not a port: 'x'", device.ErrNoAnswer, 1},
+		{"", "setup", "no answer given", device.ErrCantDo, 0},
+		{"n\n", "setup", "no answer given", device.ErrCantDo, 0},
+		{"y\n37099\n", "setup", "no answer given", device.ErrCantDo, 0},
+		{"y\n37099\n12\n", "setup", "the pairing code is the 6 digits the TV shows", device.ErrNoAnswer, 0},
+		{"y\n37099\n123456\n", "setup", "no answer given", device.ErrCantDo, 1},
+		{"", "frob", "unknown adb command 'frob'\n" + adbHelp, device.ErrCantDo, 0},
+	} {
+		a.set(pairs)
+		adbStdin = strings.NewReader(c.answers)
+		says(t, adbDriver(nil).ToolCommand(bg, "adb", strings.Fields(c.args), io.Discard), c.kind, c.want)
+		if n := len(a.calls()); n != c.calls {
+			t.Errorf("%s: adb ran %d times: %v", c.args, n, a.calls())
+		}
+	}
+	terminal = false
+	a.set(pairs)
+	says(t, adbDriver(nil).ToolCommand(bg, "adb", []string{"pair", "37099", "123456"}, io.Discard), device.ErrCantDo,
+		`now connect with the port under "IP address & Port": androidtv adb connect <port>`)
+	a.set(map[string][]adbSays{"*": {{Out: "Failed: Wrong password"}}})
+	says(t, adbDriver(nil).ToolCommand(bg, "adb", []string{"pair", "37099", "123456"}, io.Discard), device.ErrCantDo,
+		"pairing didn't work: Failed: Wrong password (the code changes each time the TV shows it)")
+
+	// stopped at a question
+	terminal = true
+	stopped, cancel := context.WithCancel(bg)
+	cancel()
+	adbStdin = strings.NewReader("y\n")
+	if err := adbDriver(nil).ToolCommand(stopped, "adb", []string{"setup"}, io.Discard); !errors.Is(err, context.Canceled) {
+		t.Errorf("stopped: %v", err)
+	}
+
+	// an address from ANDROIDTV_HOST isn't the configured TV
+	t.Setenv("ANDROIDTV_HOST", "127.0.0.8")
+	says(t, adbDriver(nil).ToolCommand(bg, "adb", []string{"connect"}, io.Discard), device.ErrCantDo,
+		"network debugging is set up for the configured TV; pick it with beam -t <name>, not ANDROIDTV_HOST")
+	t.Setenv("ANDROIDTV_HOST", "")
+
+	// the connection's port, as adb found it
+	t.Setenv("BEAM_NO_DISCOVERY", "0")
+	found := map[string][]adbSays{"pair 127.0.0.9:37099 123456": {{Out: "Successfully paired to x"}},
+		"mdns services":           {{Out: "x\t_adb-tls-connect._tcp\t127.0.0.9:41111\n"}},
+		"connect 127.0.0.9:41111": {{Out: "connected to 127.0.0.9:41111"}},
+		"devices":                 {{}, {Out: "127.0.0.9:41111\tdevice\n"}}}
+	for args, answers := range map[string]string{"pair 37099 123456": "", "setup": "y\n37099\n123456\n"} {
+		scratchConfig(t, "BEAM_TV=den\nBEAM_TV_den='androidtv 127.0.0.9'\n")
+		a.set(found)
+		adbStdin = strings.NewReader(answers)
+		if err := adbDriver(nil).ToolCommand(bg, "adb", strings.Fields(args), io.Discard); err != nil || !strings.Contains(configText(t), "adb=1 adbport=41111") {
+			t.Errorf("%s: %v, saved %s", args, err, configText(t))
+		}
+	}
+	// the status says the port the TV answers on now
+	found["connect 127.0.0.9:40000"] = []adbSays{{Out: "failed to connect"}}
+	scratchConfig(t, "BEAM_TV=den\nBEAM_TV_den='androidtv 127.0.0.9 adb=1 adbport=40000'\n")
+	a.set(found)
+	var out bytes.Buffer
+	if err := adbDriver(map[string]string{"adbport": "40000"}).ToolCommand(bg, "adb", nil, &out); err != nil || !strings.HasSuffix(out.String(), "answers (now on port 41111)\n") {
+		t.Errorf("status: %q %v", out.String(), err)
+	}
+}

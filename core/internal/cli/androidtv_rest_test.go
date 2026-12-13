@@ -10,9 +10,11 @@ import (
 	"image/png"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -295,6 +297,109 @@ func TestTypeFromStdin(t *testing.T) {
 		r.Close()
 		if got := strings.Join(*d.did, ","); got != want || (code != 0) != (want == "") || (errOut.Len() != 0) != (want == "") {
 			t.Errorf("%q: %d %q %q", in, code, got, errOut.String())
+		}
+	}
+}
+
+// peekShots is a driver whose frames come one by one from shots; then the window closes.
+type peekShots struct {
+	adbDriver
+	shots []func() ([]byte, error)
+	n     int
+	end   func()
+}
+
+func (d *peekShots) Shot(context.Context) (*image.Shot, error) {
+	if d.n >= len(d.shots) {
+		d.end()
+		return nil, device.Errorf(device.ErrNoAnswer, "busy")
+	}
+	d.n++
+	data, err := d.shots[d.n-1]()
+	if err != nil {
+		return nil, err
+	}
+	return &image.Shot{Data: data}, nil
+}
+
+// lockedText is text written from more than one goroutine.
+type lockedText struct {
+	mu sync.Mutex
+	b  []byte
+}
+
+func (l *lockedText) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.b = append(l.b, p...)
+	return len(p), nil
+}
+
+func (l *lockedText) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return string(l.b)
+}
+
+// Peek keeps going when a frame is missed, ends on an error every frame would get, and says
+// once that the picture is black.
+func TestPeekFrames(t *testing.T) {
+	py3, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("needs python3 for the stand-in mpv")
+	}
+	bin := t.TempDir()
+	os.WriteFile(filepath.Join(bin, "mpv"), []byte("#!/bin/sh\nexec "+py3+` -c '
+import socket, sys
+path = [a for a in sys.argv[1:] if a.startswith("--input-ipc-server=")][0].split("=", 1)[1]
+s = socket.socket(socket.AF_UNIX); s.bind(path); s.listen(1)
+c, _ = s.accept()
+while c.recv(4096): pass
+' "$@"`+"\n"), 0o755)
+	t.Setenv("PATH", bin)
+	black, white := aPNG(color.Black, 4, 4), aPNG(color.White, 4, 4)
+	frame := func(b []byte) func() ([]byte, error) { return func() ([]byte, error) { return b, nil } }
+	fails := func(kind error) func() ([]byte, error) {
+		return func() ([]byte, error) { return nil, device.Errorf(kind, "went wrong") }
+	}
+	for name, c := range map[string]struct {
+		shots       []func() ([]byte, error)
+		took, notes int
+		said        string
+	}{
+		"white":           {[]func() ([]byte, error){frame(white), frame(white)}, 2, 0, ""},
+		"black, once":     {[]func() ([]byte, error){frame(white), frame(black), frame(black)}, 3, 1, ""},
+		"a frame missed":  {[]func() ([]byte, error){fails(device.ErrNoAnswer), frame(white)}, 2, 0, ""},
+		"adb not allowed": {[]func() ([]byte, error){frame(white), fails(device.ErrRefused), frame(white)}, 2, 0, "androidtv: went wrong\n"},
+	} {
+		ctx, cancel := context.WithCancel(context.Background())
+		var errOut lockedText // mpv writes to it too
+		d := &peekShots{adbDriver: adbDriver{did: new([]string)}, shots: c.shots, end: cancel}
+		code := (&command{beam: &beam{stdout: io.Discard, stderr: &errOut}, kind: "androidtv", drv: d}).peek(ctx, []string{"0"})
+		cancel()
+		if d.n != c.took || strings.Count(errOut.String(), image.BlackNote) != c.notes || !strings.HasSuffix(errOut.String(), c.said) ||
+			(c.said != "" && code != 1) {
+			t.Errorf("%s: exit %d after %d frames: %q", name, code, d.n, errOut.String())
+		}
+	}
+	var errOut bytes.Buffer
+	d := &adbDriver{did: new([]string)}
+	code := (&command{beam: &beam{stdout: io.Discard, stderr: &errOut}, kind: "androidtv", drv: d}).peek(context.Background(), []string{"soon"})
+	if code == 0 || !strings.Contains(errOut.String(), "usage: ") || len(*d.did) != 0 {
+		t.Errorf("not a number: %d %q %v", code, errOut.String(), *d.did)
+	}
+}
+
+// What a driver doesn't do is said, whichever way it's asked.
+func TestWhatOtherDriversCantDo(t *testing.T) {
+	for name, run := range map[string]func(*command) int{
+		"playing": func(c *command) int { return c.playing(context.Background(), nil) },
+		"seek":    func(c *command) int { return c.seek(context.Background(), []string{"5"}) },
+	} {
+		var errOut bytes.Buffer
+		c := &command{beam: &beam{stdout: io.Discard, stderr: &errOut}, kind: "roku", drv: fakeDriver{}}
+		if code := run(c); code == 0 || !strings.Contains(errOut.String(), "can't") {
+			t.Errorf("%s: %d %q", name, code, errOut.String())
 		}
 	}
 }
