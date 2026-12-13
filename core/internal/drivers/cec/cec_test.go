@@ -149,7 +149,7 @@ func TestAdapter(t *testing.T) {
 	}
 	for _, bad := range []string{"--bootloader", "-x", "/dev/cec0;reboot", "a b", strings.Repeat("a", 65)} {
 		t.Setenv("CECTV_ADAPTER", bad)
-		if _, err := d.adapter(); err == nil || !strings.HasSuffix(err.Error(), " isn't an adapter cec-client knows; see: cectv find") {
+		if _, err := d.adapter(); err == nil || !strings.HasSuffix(err.Error(), " isn't an adapter cec-client knows; see: beam adapters") {
 			t.Errorf("%q: %v", bad, err)
 		}
 	}
@@ -228,7 +228,7 @@ func TestOneCommand(t *testing.T) {
 		t.Errorf("ActiveSource: %q %v", msg, err)
 	}
 	if _, err := d.ActiveSource(ctx, []string{"2"}); err == nil ||
-		err.Error() != "over HDMI-CEC, input switches the TV to this computer: cectv input" {
+		err.Error() != "over HDMI-CEC, input switches the TV to this computer: beam input" {
 		t.Errorf("input 2: %v", err)
 	}
 	if got, want := log.sent(t), []string{"on e", "standby e", "as"}; !reflect.DeepEqual(got, want) {
@@ -253,7 +253,7 @@ func TestOneCommandFailing(t *testing.T) {
 	}
 	_, err = driver("/dev/ttyACM0").Wake(ctx)
 	if err == nil || !strings.HasPrefix(err.Error(), "couldn't open the adapter /dev/ttyACM0. ") ||
-		!strings.HasSuffix(err.Error(), "See: cectv find") {
+		!strings.HasSuffix(err.Error(), "See: beam adapters") {
 		t.Errorf("named, can't open: %v", err)
 	}
 	newFakeLog(t, "FAKE_HANG=on", "BEAM_TEST_CEC_WAIT=0.3")

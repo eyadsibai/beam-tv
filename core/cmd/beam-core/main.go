@@ -30,10 +30,10 @@ var tools = map[string]func(args []string) int{
 // needing something an older beam-core doesn't have (a new command, a new flag), not with
 // every change: a beam-core and a beam with the same number work together. The two are
 // held equal by tests/test_beam.py.
-const api = 1
+const api = 2
 
 // notYet are Beam's tools that are still Python (or bash).
-var notYet = []string{"samsungtv", "androidtv", "cectv", "cast", "tv-screen"}
+var notYet = []string{"samsungtv", "androidtv", "cast", "tv-screen"}
 
 func names() string {
 	var n []string

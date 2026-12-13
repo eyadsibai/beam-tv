@@ -72,13 +72,13 @@ func TestVoiceSamsung(t *testing.T) {
 	}
 }
 
-// HDMI-CEC's voice is cectv's: its usage lines, the verbs it refused by name, and its
+// HDMI-CEC's voice is cectv's, naming beam tv: its usage lines, the verbs it refused by name, and its
 // volume line.
 func TestVoiceCEC(t *testing.T) {
 	v := voiceOf("cec")
 	for cmd, want := range map[string]string{
-		"vol": "usage: cectv vol [N|up|down]",
-		"key": "usage: cectv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|... (several allowed)",
+		"vol": "usage: beam tv vol [N|up|down]",
+		"key": "usage: beam tv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|... (several allowed)",
 	} {
 		if got := v.usage(cmd); got != want {
 			t.Errorf("usage(%s) = %q, want %q", cmd, got, want)
@@ -96,8 +96,8 @@ func TestVoiceCEC(t *testing.T) {
 		"gridtype": {"type on an app's letter grid", ""},
 		"pair":     {"pair", ""},
 		"close":    {"close apps", ""},
-		"dance":    {"", "unknown command 'dance'; see: cectv --help"},
-		"it's":     {"", `unknown command "it's"; see: cectv --help`},
+		"dance":    {"", "unknown command 'dance'; see: beam tv --help"},
+		"it's":     {"", `unknown command "it's"; see: beam tv --help`},
 	} {
 		if what, msg, ok := v.refuses(verb); !ok || what != want[0] || msg != want[1] {
 			t.Errorf("refuses(%q) = %q %q %v, want %q", verb, what, msg, ok, want)
@@ -109,7 +109,8 @@ func TestVoiceCEC(t *testing.T) {
 			t.Errorf("refuses(%q): %q %q", verb, what, msg)
 		}
 	}
-	if !strings.HasPrefix(v.help, "cectv — control the TV") || !strings.Contains(v.help, "`cectv find`") {
+	if !strings.HasPrefix(v.help, "beam tv — the TV this computer is plugged into") ||
+		!strings.Contains(v.help, "`beam adapters`") || strings.Contains(v.help, "cectv") {
 		t.Errorf("help: %q", v.help)
 	}
 	// lgtv took whatever beam passed it

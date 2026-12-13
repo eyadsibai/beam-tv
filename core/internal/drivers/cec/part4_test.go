@@ -82,7 +82,7 @@ func TestFind(t *testing.T) {
 		t.Errorf("find --json: %q", out)
 	}
 	newFakeLog(t)
-	if out, err := find(); err != nil || out != "no HDMI-CEC adapter found (cectv find lists /dev/cec* and USB-CEC adapters)\n" {
+	if out, err := find(); err != nil || out != "no HDMI-CEC adapter found (beam adapters lists /dev/cec* and USB-CEC adapters)\n" {
 		t.Errorf("none: %q %v", out, err)
 	}
 	if out, err := find("--json"); err != nil || out != "[]\n" {
@@ -90,7 +90,7 @@ func TestFind(t *testing.T) {
 	}
 	log = newFakeLog(t)
 	for _, args := range [][]string{{"x"}, {"--json", "x"}, {"--JSON"}} {
-		if _, err := find(args...); err == nil || err.Error() != "usage: cectv find [--json]" {
+		if _, err := find(args...); err == nil || err.Error() != "usage: beam tv find [--json]" {
 			t.Errorf("find %q: %v", args, err)
 		}
 	}
@@ -177,7 +177,7 @@ func TestHost(t *testing.T) {
 		}
 	}
 	t.Setenv("CECTV_ADAPTER", "")
-	if _, err := host(driver("-x")); err == nil || err.Error() != "'-x' isn't an adapter cec-client knows; see: cectv find" {
+	if _, err := host(driver("-x")); err == nil || err.Error() != "'-x' isn't an adapter cec-client knows; see: beam adapters" {
 		t.Errorf("bad: %v", err)
 	}
 	if err := driver("auto").ToolCommand(context.Background(), "dance", nil, &bytes.Buffer{}); err == nil {
@@ -268,17 +268,22 @@ func TestRemoteNeedsATerminal(t *testing.T) {
 // Off Linux, what would run cec-client says why it can't (cectv's refusal), and runs nothing.
 func TestOffLinux(t *testing.T) {
 	log := newFakeLog(t, "FAKE_LIST="+listTwo)
-	was := goos
-	goos = "darwin"
-	t.Cleanup(func() { goos = was })
 	ctx := context.Background()
 	d := driver("auto")
 	s := openSession(t, d)
+	if err := d.Supported(); err != nil {
+		t.Errorf("on Linux: %v", err)
+	}
+	was := goos
+	goos = "darwin"
+	t.Cleanup(func() { goos = was })
 	for what, run := range map[string]func() error{
-		"find": func() error { return d.ToolCommand(ctx, "find", nil, &bytes.Buffer{}) },
-		"host": func() error { return d.ToolCommand(ctx, "host", nil, &bytes.Buffer{}) },
-		"wake": func() error { _, err := d.Wake(ctx); return err },
-		"key":  func() error { return s.Key(ctx, "up") },
+		"find":      func() error { return d.ToolCommand(ctx, "find", nil, &bytes.Buffer{}) },
+		"host":      func() error { return d.ToolCommand(ctx, "host", nil, &bytes.Buffer{}) },
+		"wake":      func() error { _, err := d.Wake(ctx); return err },
+		"key":       func() error { return s.Key(ctx, "up") },
+		"status":    func() error { _, err := s.Status(ctx); return err }, // beam status [--json]
+		"supported": d.Supported,
 	} {
 		if err := run(); !errors.Is(err, device.ErrCantDo) ||
 			err.Error() != "HDMI-CEC needs Linux (libcec's cec-client); it isn't supported on macOS" {

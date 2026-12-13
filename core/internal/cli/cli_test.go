@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -318,11 +317,10 @@ func TestTVCommandRouting(t *testing.T) {
 	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cec := runtime.GOOS == "linux" // HDMI-CEC is in Go on Linux only
 	for _, c := range []struct {
 		args   []string
 		inBash bool
-		cec    bool
+		cec    bool // an HDMI-CEC TV (in Go everywhere: off Linux it says it needs Linux)
 	}{
 		// LG: lgtv's commands, in Go, with a speaker linked too (the TV's own volume)
 		{[]string{"tv", "--help"}, false, false},
@@ -369,9 +367,6 @@ func TestTVCommandRouting(t *testing.T) {
 		{[]string{"-t", "kit", "tv", "status"}, true, false},
 		{[]string{"-t", "kit", "tv"}, true, false},
 	} {
-		if c.cec && !cec {
-			continue
-		}
 		got := handedOver(t)
 		var stdout, stderr bytes.Buffer
 		b := &beam{argv: c.args, script: script, stdout: &stdout, stderr: &stderr}
@@ -381,10 +376,10 @@ func TestTVCommandRouting(t *testing.T) {
 		if handed := len(*got) != 0; handed != c.inBash {
 			t.Errorf("%q: exit %d, handed over %q, %q", c.args, code, *got, stderr.String())
 		}
-		// beam tv alone: the tool's help (lgtv's for an LG TV, cectv's for HDMI-CEC), exit 0
+		// beam tv alone: the tool's help (lgtv's for an LG TV, HDMI-CEC's own), exit 0
 		help := "beam tv"
 		if c.cec {
-			help = "cectv find"
+			help = "over HDMI-CEC"
 		}
 		if !c.inBash && c.args[len(c.args)-1] == "tv" && (code != 0 || !strings.Contains(stdout.String(), help)) {
 			t.Errorf("%q: exit %d, %q: not the help", c.args, code, stdout.String())
@@ -404,23 +399,32 @@ func TestTVCommandWithNoTVSetUp(t *testing.T) {
 	}
 }
 
-// beam-core tv <command>: on and off are beam's own, the rest lgtv's, and help with none.
+// beam-core tv <command>: on and off are beam's own, the rest the tool's (lgtv's, cectv's),
+// and help with none.
 func TestHalfOp(t *testing.T) {
 	for _, c := range []struct {
+		kind string
 		args []string
 		want op
 	}{
-		{[]string{"on"}, opOn},
-		{[]string{"off"}, opOff},
-		{[]string{"--help"}, opTVHelp},
-		{nil, opTVHelp},
-		{[]string{"vol", "5"}, opVol},
-		{[]string{"status"}, opTVStatus},
-		{[]string{"off", "--in", "5"}, opTVUnknown},
-		{[]string{"frob"}, opTVUnknown},
+		{"lg", []string{"on"}, opOn},
+		{"lg", []string{"off"}, opOff},
+		{"lg", []string{"--help"}, opTVHelp},
+		{"lg", nil, opTVHelp},
+		{"lg", []string{"vol", "5"}, opVol},
+		{"lg", []string{"status"}, opTVStatus},
+		{"lg", []string{"off", "--in", "5"}, opTVUnknown},
+		{"lg", []string{"frob"}, opTVUnknown},
+		{"cec", []string{"on"}, opOn},
+		{"cec", nil, opToolHelp},
+		{"cec", []string{"status"}, opToolStatus},
+		{"cec", []string{"next"}, opMedia},
+		{"cec", []string{"find"}, opToolCommand},
+		{"cec", []string{"off", "--in", "5"}, opTVUnknown},
+		{"cec", []string{"frob"}, opTVUnknown},
 	} {
-		if got, _ := halfOp(c.args); got != c.want {
-			t.Errorf("halfOp(%q) = %v, want %v", c.args, got, c.want)
+		if got, _ := halfOp(c.kind, c.args); got != c.want {
+			t.Errorf("halfOp(%s, %q) = %v, want %v", c.kind, c.args, got, c.want)
 		}
 	}
 }

@@ -119,13 +119,17 @@ func TV(args []string) int {
 	return code
 }
 
-// halfOp is the command beam-core tv <args> does: beam tv on and off as beam's own (parse),
-// the rest as lgtv's (parseTool), and anything else lgtv's "unknown command".
-func halfOp(args []string) (op, []string) {
+// halfKinds are the kinds whose TV's half is beam-core tv's: no tool of their own is left.
+var halfKinds = map[string]bool{"lg": true, "cec": true}
+
+// halfOp is the command beam-core tv <args> does on a kind in halfKinds: beam tv on and off
+// as beam's own (parse), the rest as its tool's (parseTool), and anything else "unknown
+// command".
+func halfOp(kind string, args []string) (op, []string) {
 	words := append([]string{"tv"}, args...)
 	o, rest := parse(words) // beam tv on and off
 	if !tvOnOff(words) {
-		o, rest = parseTool("lg", args)
+		o, rest = parseTool(kind, args)
 	}
 	if o == opNone { // beam tv off --in: the bash beam's sleep timer, never sent here
 		o, rest = opTVUnknown, args
@@ -142,13 +146,12 @@ func (b *beam) tvHalf(ctx context.Context, args []string) int {
 	}
 	b.settings = s
 	b.words = append([]string{"tv"}, args...)
-	o, rest := halfOp(args)
 	tv, err := config.ResolveTV(b.wantTV, s)
 	if err != nil {
 		fmt.Fprintf(b.stderr, "beam: %v\n", err)
 		return 2
 	}
-	cfg := device.Config{Kind: "lg"}
+	cfg := device.Config{}
 	kind, name := "", ""
 	if tv != nil {
 		kind, name = tv.Value("kind"), tv.Value("name")
@@ -157,18 +160,25 @@ func (b *beam) tvHalf(ctx context.Context, args []string) int {
 			cfg.Fields[k] = tv.Value(k)
 		}
 	}
-	if kind != "" && kind != "lg" {
-		fmt.Fprintf(b.stderr, "beam: %s is a %s TV; beam-core tv has LG TVs only\n", name, kind)
+	if cfg.Kind == "" { // none set up is an LG TV
+		cfg.Kind = "lg"
+	}
+	if !halfKinds[cfg.Kind] {
+		fmt.Fprintf(b.stderr, "beam: %s is a %s TV; beam-core tv has LG and HDMI-CEC TVs only\n", name, kind)
 		return 2
 	}
-	cfg.Kind = "lg"
+	o, rest := halfOp(cfg.Kind, args)
 	drv, err := device.Open(cfg)
 	if err != nil {
-		voiceOf("lg").say(b.stderr, err)
+		voiceOf(kind).say(b.stderr, err)
 		return 1
 	}
+	verb := ""
+	if len(args) > 0 {
+		verb = args[0]
+	}
 	c := &command{beam: b, drv: drv, tv: name, kind: kind}
-	return c.do(ctx, o, rest, tv)
+	return c.dispatch(ctx, o, rest, tv, verb, true)
 }
 
 // tvStatusOnly is beam tv status: the TV's lines only (no sleep timer), exit 1 when it

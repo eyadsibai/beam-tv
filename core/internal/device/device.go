@@ -195,8 +195,14 @@ type Idler interface {
 	Release()
 }
 
+// Supporter is a Driver that works on some systems only (HDMI-CEC: Linux): Supported is nil,
+// or why it can't here, said before anything else about the command.
+type Supporter interface {
+	Supported() error
+}
+
 // ToolCommander is a Driver whose TV's tool had commands of its own that beam has no word
-// for (cectv find, cectv host): beam tv <verb> runs them as the tool did, without a
+// for (cec's find and host): beam tv <verb> runs them as the tool did, without a
 // session, with their arguments as given, what they print to out. Its errors are said in
 // the kind's voice.
 type ToolCommander interface {

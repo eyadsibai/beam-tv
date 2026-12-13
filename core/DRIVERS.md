@@ -56,7 +56,8 @@ The optional features are separate interfaces. Implement one only when the TV ca
   - `PowerOff`: turn off without a session (`TurnOff(ctx) (msg, err)`). For a TV whose power key toggles: check it's on first, and say `already off` if it isn't. `beam off` uses it instead of `Session.Power(false)`, after `Prompter`, as for a connect.
   - `Prompter`: where pairing prompts go while connecting.
   - `Knocker`, `DevModer`, `YouTubePlayer`, `AwaitOner`.
-  - `ToolCommander`: the TV's tool's own commands beam has no word for (`cectv find`, `host`), run by `beam tv <verb>` without a session.
+  - `ToolCommander`: commands of the TV's kind that beam has no word of its own for (HDMI-CEC's `find` and `host`), run by `beam tv <verb>` without a session.
+  - `Supporter`: whether the kind works on this computer at all (HDMI-CEC needs Linux). `beam` asks before anything else about the command, so every command but `--help` says the same.
   - `ActiveSourcer`: a TV that can only be switched to this computer (HDMI-CEC); `beam input` does that, without a session.
   - `KeyChecker`: check every key's name before any is sent (`beam key up nope` sends nothing).
 - **On the Session:**
