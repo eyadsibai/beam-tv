@@ -119,7 +119,8 @@ class SamsungSimTest(unittest.TestCase):
 
     def test_find(self):
         out = self.tv("find", check=True, timeout=120).stdout   # as beam discover
-        self.assertRegex(out, rf"(?m)^{re.escape(lr.SAMSUNG)} +samsung .*QE55Q60AAUXXU$")
+        # One line has all three; "(set up as samsung)" follows them, as setUpClass set it up
+        self.assertRegex(out, rf"(?m)^{re.escape(lr.SAMSUNG)} +samsung .*\bQE55Q60AAUXXU\b")
 
 
 if __name__ == "__main__":
