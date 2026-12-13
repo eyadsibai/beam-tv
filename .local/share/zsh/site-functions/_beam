@@ -1,4 +1,4 @@
-#compdef beam samsungtv androidtv cectv cast tv-screen dlna
+#compdef beam androidtv cectv cast tv-screen dlna
 # zsh completion for Beam: https://github.com/eyadsibai/beam-tv
 #
 # Put this folder on fpath before compinit, e.g. in ~/.zshrc:
@@ -27,8 +27,8 @@ _beam_libraries() {
 }
 
 # The command for the TV `beam tv` talks to (by name, prefix or kind; or the current one),
-# given the -t and -s values: lgtv (an LG TV: beam tv), samsungtv, androidtv, cectv, or beam_dlna / beam_chromecast
-# for a TV set up for casting only
+# given the -t and -s values: lgtv or samsungtv (an LG or Samsung TV: beam tv), androidtv, cectv,
+# or beam_dlna / beam_chromecast for a TV set up for casting only
 _beam_tv_tool() {
   local kind=${${(M)${(f)"$(_beam_settings env --tv "$1" --sonos "$2")"}:#BEAM_TV_KIND=*}#BEAM_TV_KIND=}
   case ${kind//\'/} in
@@ -62,12 +62,12 @@ _beam_tool() {
       keys=(UP DOWN LEFT RIGHT ENTER BACK HOME EXIT MENU INFO VOLUMEUP VOLUMEDOWN MUTE CHANNELUP
         CHANNELDOWN RED GREEN YELLOW BLUE) ;;
     samsungtv)
-      cmds=('find:look for Samsung TVs on the network' 'pair:pair with a TV'
+      cmds=('find:look for TVs on the network' 'pair:pair with a TV'
         'status:model, power state, volume' 'on:turn the TV on' 'off:turn the TV off'
         'vol:show or set the volume' mute unmute $media 'input:source menu, or HDMI N'
         'apps:list apps' 'app:launch an app' 'open:open a URL in the TV browser'
         'youtube:play a YouTube video' 'key:press remote keys'
-        'remote:interactive remote in this terminal' 'cast:play a video file on the TV'
+        'remote:interactive remote in this terminal' 'cast:play videos on the TV'
         "host:the TV's address")
       keys=(UP DOWN LEFT RIGHT ENTER RETURN HOME EXIT MENU INFO SOURCE VOLUP VOLDOWN MUTE CHUP
         CHDOWN PLAY PAUSE STOP FF REWIND POWER RED GREEN YELLOW CYAN) ;;

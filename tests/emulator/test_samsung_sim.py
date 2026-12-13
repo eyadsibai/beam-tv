@@ -1,4 +1,4 @@
-"""samsungtv and beam against the Samsung Tizen simulator (tests/sim/samsungtv_sim.py).
+"""beam against the Samsung Tizen simulator (tests/sim/samsungtv_sim.py).
 
 The simulator speaks the server side of the remote control WebSocket and REST API as
 samsungtvws implements it, plus the DLNA RenderingControl Samsung TVs use for volume,
@@ -7,6 +7,7 @@ Wake-on-LAN. It doesn't test Samsung's firmware. Opt-in: see livingroom.py.
 """
 import json
 import os
+import re
 import sys
 import unittest
 
@@ -41,7 +42,7 @@ class SamsungSimTest(unittest.TestCase):
         sim(clear=True, pairing="accept", power="on", list_apps=True, app="")
 
     def tv(self, *args, **kw):
-        return self.home.run("samsungtv", *args, **kw)
+        return self.home.beam("tv", *args, **kw)
 
     def test_setup_paired_with_a_private_token(self):
         token = self.home.config / "beam" / "keys" / "samsung.samsung-token"
@@ -117,9 +118,8 @@ class SamsungSimTest(unittest.TestCase):
         self.assertIn("already on", self.tv("on", check=True).stdout)
 
     def test_find(self):
-        out = self.tv("find", check=True, timeout=120).stdout
-        self.assertIn(lr.SAMSUNG, out)
-        self.assertIn("QE55Q60AAUXXU", out)
+        out = self.tv("find", check=True, timeout=120).stdout   # as beam discover
+        self.assertRegex(out, rf"(?m)^{re.escape(lr.SAMSUNG)} +samsung .*QE55Q60AAUXXU$")
 
 
 if __name__ == "__main__":

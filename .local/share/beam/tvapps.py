@@ -41,7 +41,7 @@ class App:
         return (self.label, *self.aliases)
 
 
-# Samsung IDs: the community list samsungtvws publishes,
+# Samsung IDs: the community list samsungtvws (a Python library) publishes,
 #   https://github.com/xchwarze/samsung-tv-ws-api/blob/master/APPLICATIONS.md
 # (the same table as https://tavicu.github.io/homebridge-samsung-tizen/extra/applications.html).
 # Android packages: each one's Google Play page, https://play.google.com/store/apps/details?id=PACKAGE
