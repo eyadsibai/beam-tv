@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
   pull_request:
   schedule:
     - cron: "41 2 * * *"  # main, nightly: everything, macOS too (the plan job)
@@ -31,6 +31,7 @@ jobs:
   # plan says so in so many words: if this job fails, the others run, and `test` fails.
   plan:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       code: ${{ steps.plan.outputs.code }}
       mac: ${{ steps.plan.outputs.mac }}
@@ -42,10 +43,14 @@ jobs:
         id: plan
         env:
           EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
         run: |
-          set -o pipefail
-          changes() { [ "$EVENT" != pull_request ] || git diff --no-renames --name-status HEAD^1 HEAD; }
-          changes | .github/ci-plan.sh "$EVENT" | tee -a "$GITHUB_OUTPUT"
+          # One command at a time, so a diff that fails leaves no outputs: then everything runs
+          changes=$RUNNER_TEMP/changes plan=$RUNNER_TEMP/plan
+          : >"$changes"
+          if [ "$EVENT" = pull_request ]; then git diff --raw --no-renames HEAD^1 HEAD >"$changes"; fi
+          .github/ci-plan.sh "$EVENT" "$BASE" <"$changes" >"$plan"
+          tee -a "$GITHUB_OUTPUT" <"$plan"
 
   # Linux's checks: linters, the QML, the installer, the Android TV golden bytes, and the test
   # shards' split. The unit tests and the Go contract tests are the jobs after it; `test`

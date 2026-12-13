@@ -110,7 +110,7 @@ What a CI run does is decided by its `plan` job, with [`.github/ci-plan.sh`](.gi
 | Run | What it runs |
 |---|---|
 | A pull request | everything |
-| A pull request that only adds to or changes documentation (`docs/*.md` but `docs/install.md`, which CI runs, and the `.md` files at the top) | the `checks` job |
+| A pull request into main that only adds to or changes documentation (`docs/*.md` but `docs/install.md`, which CI runs, and the `.md` files at the top) | the `checks` job |
 | A push to main | Linux's jobs: its pull request already had macOS's |
 | Every night on main, or by hand (`gh workflow run ci.yml`) | everything |
 

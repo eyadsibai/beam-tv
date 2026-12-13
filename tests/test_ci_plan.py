@@ -1,9 +1,12 @@
 """What CI runs for each event (.github/ci-plan.sh), and that ci.yml's required checks can't
 pass because a job was skipped for any other reason."""
 
+import os
 import pathlib
 import re
+import shutil
 import subprocess
+import tempfile
 import textwrap
 import unittest
 
@@ -16,9 +19,13 @@ ALL, LINUX, CHECKS = ("true", "true"), ("true", "false"), ("false", "false")  # 
 
 @unittest.skipUnless(PLAN.exists() and WORKFLOW.exists(), "a package's source without .github")
 class Plan(unittest.TestCase):
-    def plan(self, event, *changes):
-        r = subprocess.run(["bash", str(PLAN), *([event] if event else [])], text=True, capture_output=True,
-                           input="".join(f"{c}\n" for c in changes), check=True)
+    def plan(self, event, *changes, base="main"):
+        """Each change is "STATUS<tab>file", a plain file's, or a whole raw line."""
+        modes = {"M": ":100644 100644 1a2b 3c4d", "A": ":000000 100644 0000 3c4d", "D": ":100644 000000 1a2b 0000",
+                 "T": ":100644 120000 1a2b 3c4d"}
+        lines = [c if c[1:2] != "\t" else f"{modes[c[0]]} {c}" for c in changes]
+        r = subprocess.run(["bash", str(PLAN), *([event, base] if event else [])], text=True, capture_output=True,
+                           input="".join(f"{line}\n" for line in lines), check=True)
         out = dict(line.split("=") for line in r.stdout.splitlines())
         self.assertEqual(set(out), {"code", "mac"})
         return out["code"], out["mac"]
@@ -32,12 +39,23 @@ class Plan(unittest.TestCase):
         self.assertEqual(self.plan("pull_request", "M\tdocs/go-redesign.md"), CHECKS)
         self.assertEqual(self.plan("pull_request", "M\tREADME.md", "A\tdocs/new.md"), CHECKS)
 
+    def test_documentation_into_another_branch_gets_everything(self):
+        # That branch's own changes would come with it, and its checks would count for main
+        for base in ("go-beam-2e", "master", "main2", ""):
+            self.assertEqual(self.plan("pull_request", "M\tdocs/go-redesign.md", base=base), ALL, base)
+
     def test_anything_else_gets_everything(self):
         for change in ("M\tcore/internal/cli/cli.go", "M\t.local/bin/beam", "M\t.github/workflows/ci.yml",
+                       "M\tflake.nix", "M\tinstall.sh", "M\trequirements-dev.txt", "M\tLICENSE",
                        "M\tdocs/install.md",          # CI runs its commands
                        "M\tskills/beam/SKILL.md",     # tests read it
                        "M\ttests/README.md", "M\tdocs/x.sh", "M\tdocs/md", "D\tREADME.md",
-                       "D\tdocs/configuration.md", "T\tREADME.md", 'M\t"docs/caf\\303\\251.md"', "README.md"):
+                       "D\tdocs/configuration.md", "T\tREADME.md",
+                       ":000000 120000 0000 3c4d A\tdocs/link.md",       # a symlink
+                       ":000000 160000 0000 3c4d A\tdocs/module.md",     # a submodule
+                       ":100644 100755 1a2b 3c4d M\tREADME.md",          # a program
+                       ":100755 100644 1a2b 3c4d M\tREADME.md",
+                       ':100644 100644 1a2b 3c4d M\t"docs/caf\\303\\251.md"', "README.md", ""):
             with self.subTest(change):
                 self.assertEqual(self.plan("pull_request", change), ALL)
                 self.assertEqual(self.plan("pull_request", "M\tREADME.md", change, "M\tdocs/a.md"), ALL)
@@ -47,7 +65,7 @@ class Plan(unittest.TestCase):
 
 
 @unittest.skipUnless(WORKFLOW.exists(), "a package's source without .github")
-class Required(unittest.TestCase):
+class Workflow(unittest.TestCase):
     """Branch protection requires test, macos, nix, macos-app and homebrew."""
 
     @classmethod
@@ -68,6 +86,76 @@ class Required(unittest.TestCase):
                     self.assertEqual(found, ["${{ !cancelled() && needs.plan.outputs." + out + " != 'false' }}"])
                     self.assertRegex(body, r"(?m)^    needs: plan$")
         self.assertLessEqual({"nix", "macos-app", "homebrew", "unit", "contract-go"}, set(self.jobs))
+
+    def test_required_jobs_count(self):
+        # Under their own names, and failing when they fail
+        for name in ("plan", "checks", "test", "macos", "nix", "macos-app", "homebrew"):
+            job = self.jobs[name].split("    steps:\n", 1)[0]
+            self.assertNotRegex(job, r"(?m)^    (name|continue-on-error|strategy):", name)
+
+    def test_plan_gets_the_event(self):
+        job = self.jobs["plan"]
+        self.assertEqual(re.findall(r"^      (\w+): (.*)$", job.split("    steps:\n")[0], re.M),
+                         [("code", "${{ steps.plan.outputs.code }}"), ("mac", "${{ steps.plan.outputs.mac }}")])
+        self.assertEqual(re.findall(r"^          ([A-Z]+): (.*)$", job, re.M),
+                         [("EVENT", "${{ github.event_name }}"), ("BASE", "${{ github.base_ref }}")])
+        self.assertIn("        id: plan\n", job)
+        self.assertRegex(job, r"(?m)^          fetch-depth: 2\b")
+
+    def planned(self, event, change=None, base="main", depth=True):
+        """The plan step's own script, on a pull request's merge commit with main moved on."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, out = pathlib.Path(tmp, "repo"), pathlib.Path(tmp, "out")
+
+            def git(*args):
+                subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                                "-c", "commit.gpgsign=false", *args], check=True, capture_output=True)
+
+            def write(name, text):
+                (repo / name).parent.mkdir(parents=True, exist_ok=True)
+                (repo / name).write_text(text)
+
+            def commit():
+                git("add", "-A")
+                git("commit", "-q", "-m", "x")
+            repo.mkdir()
+            git("init", "-q", "-b", "main")
+            write("code.sh", "echo a script, long enough for git to see it renamed\n" * 5)
+            write("README.md", "a\n")
+            (repo / ".github").mkdir()
+            shutil.copy(PLAN, repo / ".github" / "ci-plan.sh")
+            commit()
+            if change:
+                git("checkout", "-q", "-b", "pr")
+                change(write, git)
+                commit()
+                git("checkout", "-q", "main")
+                write("later.sh", "main moved on\n")  # not this pull request's
+                commit()
+                git("merge", "-q", "--no-ff", "-m", "merge", "pr")
+            if not depth:
+                subprocess.run(["git", "clone", "-q", "--depth", "1", repo.as_uri(), tmp + "/one"], check=True)
+                repo = pathlib.Path(tmp, "one")
+            script = textwrap.dedent(self.jobs["plan"].split("        run: |\n", 1)[1].split("\n\n", 1)[0])
+            env = {"PATH": os.environ["PATH"], "HOME": tmp, "RUNNER_TEMP": tmp, "GITHUB_OUTPUT": str(out),
+                   "EVENT": event, "BASE": base}
+            r = subprocess.run(["bash", "-e", "-c", script], cwd=repo, env=env, capture_output=True, check=False)
+            return r.returncode, out.read_text() if out.exists() else ""
+
+    def test_plan_step(self):
+        said = {p: (0, f"code={p[0]}\nmac={p[1]}\n") for p in (ALL, LINUX, CHECKS)}
+        docs = lambda write, git: write("docs/new.md", "b\n")  # noqa: E731
+        self.assertEqual(self.planned("pull_request", docs), said[CHECKS])
+        self.assertEqual(self.planned("pull_request", docs, base="other"), said[ALL])
+        self.assertEqual(self.planned("pull_request", lambda write, git: write("code.sh", "b\n")), said[ALL])
+        self.assertEqual(self.planned("pull_request", lambda write, git: git("mv", "code.sh", "CODE.md")), said[ALL])
+        self.assertEqual(self.planned("push", base=""), said[LINUX])
+        self.assertEqual(self.planned("schedule", base=""), said[ALL])
+
+    def test_plan_step_without_the_diff_says_nothing(self):
+        code, out = self.planned("pull_request", lambda write, git: write("README.md", "b\n"), depth=False)
+        self.assertNotEqual(code, 0)
+        self.assertEqual(out, "")
 
     def passes(self, job, **results):
         """Whether the job's own script passes with these results, put in as GitHub does."""
