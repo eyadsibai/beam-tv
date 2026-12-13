@@ -3003,7 +3003,8 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
             # These don't need it, as far as can be told: the lines run until one fails
             for conf, line, runs in ((alone, "vol 20", "tv vol 20"), (linked, "# vol 20", None),
                                      (linked, "tv vol 20", "tv vol 20"), (linked, "key up", "tv key up"),
-                                     (other, "-t other vol 20", "beam -t other vol 20"), (other, "--tv=other mute", "beam --tv=other mute")):
+                                     (other, "-t other vol 20", "beam -t other vol 20"),
+                                     (other, "--tv=other mute", "beam --tv=other mute")):
                 with self.subTest(there=there, line=line, conf=conf):
                     self.conf(conf)
                     p = self.scene(f"app netflix\n{line}\n")
