@@ -1,0 +1,411 @@
+package caster
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+)
+
+// web is the servers a link's media comes from, by address, with what each was asked.
+type web struct {
+	pages map[string]func(r *http.Request) *http.Response
+	asked []*http.Request
+}
+
+func (w *web) RoundTrip(r *http.Request) (*http.Response, error) {
+	w.asked = append(w.asked, r)
+	page := w.pages[r.URL.String()]
+	if page == nil {
+		return nil, fmt.Errorf("no server at %s", r.URL)
+	}
+	resp := page(r)
+	resp.Request = r
+	return resp, nil
+}
+
+func answer(code int, body string, headers ...string) func(*http.Request) *http.Response {
+	return func(*http.Request) *http.Response {
+		h := http.Header{}
+		for i := 0; i < len(headers); i += 2 {
+			h.Set(headers[i], headers[i+1])
+		}
+		return &http.Response{StatusCode: code, Header: h, Body: io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body))}
+	}
+}
+
+func onWeb(t *testing.T, pages map[string]func(*http.Request) *http.Response) *web {
+	t.Helper()
+	w, was := &web{pages: pages}, relayClient
+	relayClient = &http.Client{Transport: w, CheckRedirect: was.CheckRedirect}
+	t.Cleanup(func() { relayClient = was })
+	return w
+}
+
+// relaying is a server with one link's media, and what ffmpeg gets from it at a path.
+func relaying(t *testing.T, m Media, page string) (path string, get func(method, path string, headers ...string) *httptest.ResponseRecorder, lines func() string) {
+	t.Helper()
+	var logged []string
+	s := &Server{Port: freePort(t), Log: func(level, line string) { logged = append(logged, level+" "+line) }}
+	t.Cleanup(s.ForgetRelays)
+	at, err := s.Relay([]Media{m}, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	here := "http://127.0.0.1:" + strconv.Itoa(s.Port)
+	get = func(method, path string, headers ...string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, strings.TrimPrefix(path, here), nil)
+		r.Host, r.RemoteAddr = strings.TrimPrefix(here, "http://"), "127.0.0.1:5"
+		for i := 0; i < len(headers); i += 2 {
+			r.Header.Set(headers[i], headers[i+1])
+		}
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		return w
+	}
+	return strings.TrimPrefix(at[0], here), get, func() string { return strings.Join(logged, "\n") }
+}
+
+func headers(kv ...string) *py.Object {
+	o := py.NewObject()
+	for i := 0; i < len(kv); i += 2 {
+		o.Set(kv[i], kv[i+1])
+	}
+	return o
+}
+
+// Where a link's own headers may go: the exact hosts of the media and of the page.
+func TestWhereALinksHeadersGo(t *testing.T) {
+	for _, c := range []struct {
+		media, page, to string
+		want            bool
+	}{
+		{"https://media.example/a", "https://page.example/w", "https://media.example/b?x=1", true},
+		{"https://media.example/a", "https://page.example/w", "https://page.example/key", true},
+		{"https://media.example/a", "https://page.example/w", "https://cdn.example/b", false},
+		{"https://media.example/a", "https://page.example/w", "https://media.example:443/b", true},
+		{"https://media.example/a", "https://page.example/w", "https://media.example:8443/b", false},
+		{"https://media.example:8443/a", "https://media.example:8443/w", "https://media.example/b", false},
+		// a name that only looks the same
+		{"https://media.example/a", "https://page.example/w", "https://MEDIA.Example/b", true},
+		{"https://media.example/a", "https://page.example/w", "https://media.example./b", false},
+		{"https://media.example/a", "https://page.example/w", "https://eu.media.example/b", false},
+		{"https://eu.media.example/a", "https://eu.media.example/w", "https://media.example/b", false},
+		{"https://media.example/a", "https://page.example/w", "https://media.example.evil.example/b", false},
+		{"https://media.example/a", "https://page.example/w", "https://media.example@evil.example/b", false},
+		{"https://media.example/a", "https://page.example/w", "https://evil.example/media.example", false},
+		{"https://media.example/a", "https://page.example/w", "https://user:pw@media.example/b", true},
+		// up from HTTP to the same host's HTTPS, on their usual ports only
+		{"http://nas.example/a", "http://nas.example/w", "https://nas.example/b", true},
+		{"http://nas.example:80/a", "http://nas.example/w", "https://nas.example:443/b", true},
+		{"http://nas.example/a", "http://nas.example/w", "https://www.nas.example/b", false},
+		{"http://nas.example/a", "http://nas.example/w", "https://nas.example:8443/b", false},
+		{"http://nas.example:8096/a", "http://nas.example:8096/w", "https://nas.example/b", false},
+		{"http://nas.example:8096/a", "http://nas.example:8096/w", "https://nas.example:8096/b", true},
+		{"http://nas.example:8096/a", "http://nas.example:8096/w", "http://nas.example:8096/b", true},
+		// never down from HTTPS: neither the media's nor the page's
+		{"https://nas.example/a", "https://nas.example/w", "http://nas.example/b", false},
+		{"https://nas.example/a", "https://nas.example/w", "http://nas.example:443/b", false},
+		{"https://nas.example:8443/a", "https://nas.example:8443/w", "http://nas.example:8443/b", false},
+		{"http://media.example/a", "https://page.example/w", "http://media.example/a", false},
+		{"https://media.example/a", "http://page.example/w", "http://page.example/b", false},
+		{"http://[2001:db8::1]:80/a", "http://[2001:db8::1]/w", "http://[2001:DB8::1]/b", true},
+	} {
+		to, err := url.Parse(c.to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := newRelay("k", Media{URL: c.media}, c.page, 1).home(to); got != c.want {
+			t.Errorf("media %s, page %s: to %s: %v, want %v", c.media, c.page, c.to, got, c.want)
+		}
+	}
+}
+
+// The same rule where it counts: on the wire, for a redirect from each kind of host to each, a
+// playlist's entries, a playlist within one, and a key.
+func TestWhatEachServerIsSent(t *testing.T) {
+	const media, page, third = "https://media.example", "https://page.example", "https://cdn.example"
+	link := headers("User-Agent", "UA", "Referer", page+"/w?id=1", "Origin", page, "Accept-Language", "en", "Cookie", "c=SECRET", "X-Key", "SECRET")
+	check := func(t *testing.T, r *http.Request) {
+		t.Helper()
+		for k, v := range map[string]string{"User-Agent": "UA", "Referer": page + "/w?id=1", "Origin": page, "Accept-Language": "en", "Accept-Encoding": "identity"} {
+			if r.Header.Get(k) != v {
+				t.Errorf("%s was sent %s %q, want %q", r.URL, k, r.Header.Get(k), v)
+			}
+		}
+		own := r.URL.Scheme == "https" && (r.URL.Host == "media.example" || r.URL.Host == "page.example")
+		if got := r.Header.Get("Cookie") == "c=SECRET" && r.Header.Get("X-Key") == "SECRET"; got != own || !own && strings.Contains(fmt.Sprint(r.Header), "SECRET") {
+			t.Errorf("%s was sent %v", r.URL, r.Header)
+		}
+	}
+	hosts := []string{media, page, third, "http://media.example", media + ":8443"}
+	for _, a := range hosts {
+		for _, b := range hosts {
+			w := onWeb(t, map[string]func(*http.Request) *http.Response{
+				media + "/v.mp4": answer(302, "", "Location", a+"/1?token=T"),
+				a + "/1?token=T": answer(307, "", "Location", b+"/2?sig=S"),
+				b + "/2?sig=S":   answer(200, "video", "Content-Type", "video/mp4"),
+			})
+			path, get, _ := relaying(t, Media{URL: media + "/v.mp4", Headers: link}, page+"/w?id=1")
+			if got := get("GET", path); got.Code != 200 || got.Body.String() != "video" {
+				t.Fatalf("by %s and %s: %d %s", a, b, got.Code, got.Body)
+			}
+			if len(w.asked) != 3 {
+				t.Fatalf("%d requests", len(w.asked))
+			}
+			for _, r := range w.asked {
+				check(t, r)
+			}
+		}
+	}
+	for _, host := range hosts {
+		w := onWeb(t, map[string]func(*http.Request) *http.Response{
+			media + "/all.m3u8": answer(200, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n"+host+"/one.m3u8\n"),
+			host + "/one.m3u8":  answer(200, "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\""+host+"/key\"\nseg.ts\n"+media+"/seg2.ts\n"),
+			host + "/key":       answer(200, "k"),
+			host + "/seg.ts":    answer(200, "s"),
+			media + "/seg2.ts":  answer(200, "s2"),
+		})
+		path, get, _ := relaying(t, Media{URL: media + "/all.m3u8", Headers: link}, page)
+		lines := strings.Split(get("GET", path).Body.String(), "\n")
+		lines = strings.Split(get("GET", lines[2]).Body.String(), "\n")
+		_, key, _ := strings.Cut(strings.TrimSuffix(lines[1], `"`), `URI="`)
+		var got []string
+		for _, at := range []string{key, lines[2], lines[3]} {
+			got = append(got, get("GET", at).Body.String())
+		}
+		if !slices.Equal(got, []string{"k", "s", "s2"}) {
+			t.Errorf("%s: %q", host, got)
+		}
+		if len(w.asked) != 5 {
+			t.Errorf("%s: %d requests", host, len(w.asked))
+		}
+		for _, r := range w.asked {
+			check(t, r)
+		}
+	}
+}
+
+// A server that refuses a request some header was held back from: its name in the log, at
+// DEBUG, and never what it holds.
+func TestAHeaderHeldBackIsLoggedByName(t *testing.T) {
+	for _, code := range []int{401, 403, 404} {
+		onWeb(t, map[string]func(*http.Request) *http.Response{
+			"https://media.example/v.mp4":          answer(302, "", "Location", "https://cdn.example/v.mp4?sig=SECRET"),
+			"https://cdn.example/v.mp4?sig=SECRET": answer(code, "no"),
+		})
+		path, get, log := relaying(t, Media{URL: "https://media.example/v.mp4", Headers: headers("X-Key", "SECRET", "Referer", "https://x.example/")}, "https://page.example/")
+		if got := get("GET", path); got.Code != code {
+			t.Errorf("%d, want %d", got.Code, code)
+		}
+		want := "DEBUG the link's header X-Key wasn't sent to cdn.example, which refused the request"
+		if code == 404 {
+			want = ""
+		}
+		if log() != want {
+			t.Errorf("after a %d: %q, want %q", code, log(), want)
+		}
+	}
+}
+
+func TestTheRelaysDoor(t *testing.T) {
+	onWeb(t, map[string]func(*http.Request) *http.Response{"https://m.example/v.mp4": answer(200, "video", "Access-Control-Allow-Origin", "*")})
+	s := &Server{Port: freePort(t)}
+	at, err := s.Relay([]Media{{URL: "https://m.example/v.mp4"}}, "https://m.example/w")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(at[0])
+	ask := func(host, from, path string) *httptest.ResponseRecorder {
+		r, w := httptest.NewRequest("GET", path, nil), httptest.NewRecorder()
+		r.Host, r.RemoteAddr = host, from+":5"
+		r.Header.Set("Origin", "https://evil.example")
+		s.ServeHTTP(w, r)
+		return w
+	}
+	got := ask(u.Host, "127.0.0.1", u.Path)
+	if got.Code != 200 || got.Body.String() != "video" {
+		t.Fatalf("ffmpeg's own request: %d %s", got.Code, got.Body)
+	}
+	for k := range got.Header() {
+		if strings.HasPrefix(strings.ToLower(k), "access-control") {
+			t.Errorf("%s: let in a page from another site", k)
+		}
+	}
+	// Any other name for this computer: a page's own, that it has pointed at 127.0.0.1
+	_, port, _ := strings.Cut(u.Host, ":")
+	for _, host := range []string{"evil.example:" + port, "localhost:" + port, "127.0.0.1", "127.0.0.1:1", ""} {
+		if got := ask(host, "127.0.0.1", u.Path); got.Code != 403 {
+			t.Errorf("Host %q: %d, want 403", host, got.Code)
+		}
+	}
+	// Nobody else, not even a TV that's being cast to
+	s.tvs = map[string]int{"192.0.2.7": 1}
+	for _, from := range []string{"192.0.2.7", "192.0.2.8"} {
+		if got := ask(u.Host, from, u.Path); got.Code != 403 {
+			t.Errorf("from %s: %d, want 403", from, got.Code)
+		}
+	}
+	for _, path := range []string{"/relay/", "/relay/x/v.mp4", u.Path + "/x", strings.Replace(u.Path, "/v.", "/0.", 1), u.Path[:len(u.Path)-len("/v.mp4")]} {
+		if got := ask(u.Host, "127.0.0.1", path); got.Code != 404 {
+			t.Errorf("%s: %d, want 404", path, got.Code)
+		}
+	}
+	if !listens(u.Host) {
+		t.Error("ffmpeg can't connect")
+	}
+	s.ForgetRelays()
+	s.ForgetRelays()
+	if got := ask(u.Host, "127.0.0.1", u.Path); got.Code != 404 {
+		t.Errorf("once forgotten: %d, want 404", got.Code)
+	}
+	if listens(u.Host) {
+		t.Error("the door is still open after the last link")
+	}
+}
+
+func TestTheRelayForgetsTheOldestLinks(t *testing.T) {
+	s := &Server{Port: freePort(t)}
+	defer s.ForgetRelays()
+	for i := range relaysKept + 2 {
+		if _, err := s.Relay([]Media{{URL: "https://m.example/" + strconv.Itoa(i)}}, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(s.relays) != relaysKept || s.relays[0].url != "https://m.example/2" {
+		t.Errorf("%d links kept, from %s", len(s.relays), s.relays[0].url)
+	}
+}
+
+// What comes back through the relay, for each kind of answer.
+func TestWhatTheRelayAnswers(t *testing.T) {
+	const at = "https://m.example/v.mp4"
+	hls := "#EXTM3U\nseg.ts\n"
+	for _, c := range []struct {
+		name              string
+		url               string
+		method, byteRange string
+		page              func(*http.Request) *http.Response
+		code              int
+		length, kind      string // Content-Length and Content-Type
+		askedRange        []string
+	}{
+		{"a part", at, "GET", "bytes=1-2", answer(206, "id", "Content-Type", "video/mp4", "Content-Length", "2", "Content-Range", "bytes 1-2/5"), 206, "2", "video/mp4", []string{"bytes=1-2"}},
+		{"only the headers", at, "HEAD", "", answer(200, "", "Content-Type", "video/mp4", "Content-Length", "5"), 200, "5", "video/mp4", []string{""}},
+		{"a playlist by its name, whole", "https://m.example/v.M3U8", "GET", "bytes=0-", answer(200, hls, "Content-Length", "15"), 200, "-", "", []string{""}},
+		{"a playlist by its type, asked for again whole", at, "GET", "bytes=0-", answer(206, hls, "Content-Type", "application/x-mpegURL", "Content-Range", "bytes 0-14/15"), 200, "-", "application/x-mpegURL", []string{"bytes=0-", ""}},
+		{"a playlist's headers, without a length that would be wrong", at, "HEAD", "", answer(200, "", "Content-Type", "audio/mpegurl", "Content-Length", "15"), 200, "", "audio/mpegurl", []string{""}},
+		{"called a playlist, and isn't", "https://m.example/v.m3u8", "GET", "", answer(200, "<html>"), 200, "6", "", []string{""}},
+		{"a playlist that's too long", "https://m.example/v.m3u8", "GET", "", answer(200, "#EXTM3U\n"+strings.Repeat("#", playlistMax)), 502, "-", "text/html;charset=utf-8", []string{""}},
+		{"a playlist naming too long an address", "https://m.example/v.m3u8", "GET", "", answer(200, "#EXTM3U\nok.ts\n"+strings.Repeat("a", refMax)+"\n"), 502, "-", "text/html;charset=utf-8", []string{""}},
+		{"gone", at, "GET", "", answer(410, "x"), 410, "-", "text/html;charset=utf-8", []string{""}},
+		{"not an answer to pass on", at, "GET", "", answer(304, ""), 502, "-", "text/html;charset=utf-8", []string{""}},
+		{"a redirect off the web", at, "GET", "", answer(302, "", "Location", "ftp://m.example/v"), 502, "-", "text/html;charset=utf-8", []string{""}},
+		{"a redirect to a file", at, "GET", "", answer(302, "", "Location", "file:///etc/passwd"), 502, "-", "text/html;charset=utf-8", []string{""}},
+		{"a redirect to nowhere", at, "GET", "", answer(302, ""), 502, "-", "text/html;charset=utf-8", []string{""}},
+		{"round and round", at, "GET", "", answer(302, "", "Location", at), 502, "-", "text/html;charset=utf-8", slices.Repeat([]string{""}, 11)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := onWeb(t, map[string]func(*http.Request) *http.Response{c.url: c.page})
+			path, get, _ := relaying(t, Media{URL: c.url}, "")
+			var h []string
+			if c.byteRange != "" {
+				h = []string{"Range", c.byteRange}
+			}
+			got := get(c.method, path, h...)
+			length := got.Header().Get("Content-Length")
+			if c.length == "-" {
+				if length != strconv.Itoa(got.Body.Len()) {
+					t.Errorf("Content-Length %s for %d bytes", length, got.Body.Len())
+				}
+			} else if length != c.length {
+				t.Errorf("Content-Length %q, want %q", length, c.length)
+			}
+			if got.Code != c.code || got.Header().Get("Content-Type") != c.kind {
+				t.Errorf("%d %q, want %d %q", got.Code, got.Header().Get("Content-Type"), c.code, c.kind)
+			}
+			var asked []string
+			for _, r := range w.asked {
+				if r.Method != c.method {
+					t.Errorf("asked by %s", r.Method)
+				}
+				asked = append(asked, r.Header.Get("Range"))
+			}
+			if !slices.Equal(asked, c.askedRange) {
+				t.Errorf("asked for the ranges %q, want %q", asked, c.askedRange)
+			}
+		})
+	}
+}
+
+// A server that can't be reached, or hangs up in the middle of a playlist: never half of one.
+func TestAServerThatFails(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		io.WriteString(w, "#EXTM3U\nseg.ts\n")
+	}))
+	defer srv.Close()
+	path, get, _ := relaying(t, Media{URL: srv.URL + "/v.m3u8"}, "")
+	if got := get("GET", path); got.Code != 502 {
+		t.Errorf("cut short: %d %s", got.Code, got.Body)
+	}
+	srv.Close()
+	if got := get("GET", path); got.Code != 502 {
+		t.Errorf("not there: %d", got.Code)
+	}
+}
+
+func TestAPlaylistRewritten(t *testing.T) {
+	r := newRelay("KEY", Media{URL: "https://m.example/a/v.m3u8"}, "", 5)
+	got, err := r.rewrite("\ufeff#EXTM3U\r\n#EXT-X-MAP:URI=\"init.mp4?t=1\",BYTERANGE=\"1@0\"\n\n  seg.ts  \n#EXT-X-KEY:URI=\"skd://k\"\n#x URI=\"\"\nseg.ts\ndata:,x\nhttp://[x\n//other.example/b.toolongextension", "https://m.example/b/v.m3u8")
+	const to = "http://127.0.0.1:5/relay/KEY/"
+	want := "#EXTM3U\n#EXT-X-MAP:URI=\"" + to + "0.mp4\",BYTERANGE=\"1@0\"\n\n" + to + "1.ts\n#EXT-X-KEY:URI=\"skd://k\"\n#x URI=\"" +
+		to + "2.m3u8\"\n" + to + "1.ts\ndata:,x\nhttp://[x\n" + to + "3\n"
+	if err != nil || got != want {
+		t.Errorf("%v\n%s\nwant\n%s", err, got, want)
+	}
+	for n, url := range map[string]string{"v.m3u8": "https://m.example/a/v.m3u8", "0.mp4": "https://m.example/b/init.mp4?t=1", "1": "https://m.example/b/seg.ts",
+		"3": "https://other.example/b.toolongextension", "9": ""} {
+		if got := r.lookup(n); got != url {
+			t.Errorf("%s is %q, want %q", n, got, url)
+		}
+	}
+}
+
+func TestTheRelayKeepsOnlySoManyAddresses(t *testing.T) {
+	r := newRelay("KEY", Media{URL: "https://m.example/v.m3u8"}, "", 5)
+	r.limits = [2]int{3, 100}
+	kept := func() (out []string) {
+		for e := r.order.Front(); e != nil; e = e.Next() {
+			out = append(out, strings.TrimPrefix(e.Value.(*ref).url, "https://m.example/"))
+		}
+		if len(r.refs) != len(out) || len(r.ids) != len(out) {
+			t.Errorf("%d and %d kept beside %d", len(r.refs), len(r.ids), len(out))
+		}
+		return out
+	}
+	for _, c := range []struct {
+		names string
+		ok    bool
+		want  string
+	}{
+		{"a b c", true, "a b c"},
+		{"a d", true, "c a d"}, // a is named again: b was the longest unnamed
+		{"w x y z", false, "c a d"},
+		{"x x x x", true, "a d x"},
+		{strings.Repeat("l", 40) + " " + strings.Repeat("m", 40), false, "a d x"}, // too many bytes
+		{strings.Repeat("l", 60), true, "x " + strings.Repeat("l", 60)},           // room made for them
+	} {
+		_, err := r.rewrite(strings.ReplaceAll(c.names, " ", "\n"), "https://m.example/v")
+		if got := strings.Join(kept(), " "); got != c.want || (err == nil) != c.ok {
+			t.Errorf("after %s: %s (%v), want %s", c.names, got, err, c.want)
+		}
+	}
+}

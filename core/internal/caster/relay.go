@@ -330,7 +330,7 @@ func (r *relay) rewrite(text, base string) (string, error) {
 		return u
 	}
 	each := func(via func(string) string) string {
-		lines := py.SplitLines(text)
+		lines := py.SplitLines(strings.TrimPrefix(text, "\ufeff")) // or its first line would be an entry
 		for i, l := range lines {
 			switch t := py.Strip(l); {
 			case t == "":
