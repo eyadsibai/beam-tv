@@ -1,5 +1,5 @@
-"""A stand-in for libcec's cec-client, for the cectv tests. It never touches a bus.
-The tests run it as `cec-client` through a small wrapper (tests/test_cectv.py's Sandbox).
+"""A stand-in for libcec's cec-client, for the HDMI-CEC tests. It never touches a bus.
+The tests run it as `cec-client` through a small wrapper (tests/contract/cec_harness.py's BeamHome).
 
 It prints what the real one prints, copied from libcec's src/cec-client/cec-client.cpp
 (https://github.com/Pulse-Eight/libcec/blob/master/src/cec-client/cec-client.cpp):

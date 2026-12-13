@@ -2,25 +2,25 @@
 in it whose only TV is HDMI-CEC (BEAM_TV_desk="cec auto"), and a cec-client that is the
 stand-in, tests/stubs/cec_client.py.
 
-beam reaches a TV over HDMI-CEC through .local/bin/cectv today. The tests run the real bash
-`beam` the way the Samsung ones do (test_beam_samsung.py):
+An HDMI-CEC TV's commands are beam-core's alone (the Python cectv they were once checked
+against is gone, and what it printed is in these tests' expectations), and beam gets to them
+two ways, so the tests run the real bash `beam`, beam-core beside it, in both:
 
-  BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which runs cectv
-  BEAM_IMPL=go                    the bash beam with beam-core beside it; a cectv on the
-                                  PATH notes each run, so a Go beam that hands a CEC
-                                  command back to bash can't pass. beam-core has a cec driver
-                                  (Go core phase 7, #102: CEC_DRIVER below, set by part 3);
-                                  what part 4 brings is marked `later` and, while CEC_LATER
-                                  is set, must still go back to cectv (HandedBack checks it
-                                  goes back unchanged)
+  BEAM_IMPL=go                    beam hands the command to the Go beam (beam-core beam)
+  BEAM_IMPL=python (the default)  beam keeps it (BEAM_NO_CORE=1), as it does a scene's lines,
+                                  beam setup's check and what a linked speaker shares, and has
+                                  beam-core do the TV's half (beam-core tv)
 
-The PATH is minimal: the tools beam needs, the recording cectv, and a cec-client that runs
+Either needs beam-core: $BEAM_CORE, or built here with Go. A cectv on the PATH is a tripwire:
+anything that still ran one is noted, and fails.
+
+The PATH is minimal: the tools beam needs, the tripwire, and a cec-client that runs
 the stand-in. No real cec-client is on it, so no test can open an adapter (/dev/cec*, a USB
 one): every adapter is the stand-in's. The stand-in logs each run's argv and pid, each line
 it's sent and the signal that stopped it, which the tests check; and after each test, that
 no stand-in is left running. The adapter lock is in the scratch home's XDG_RUNTIME_DIR.
-BEAM_TEST_CEC_WAIT caps cectv's waits (and so, once it has one, the Go driver's), so a stuck
-adapter, a held lock or the pipe's poll takes seconds.
+BEAM_TEST_CEC_WAIT caps the driver's waits, so a stuck adapter, a held lock or the pipe's
+poll takes seconds.
 """
 import contextlib
 import fcntl
@@ -35,32 +35,22 @@ import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-CECTV = ROOT / ".local" / "bin" / "cectv"
 STUB = ROOT / "tests" / "stubs" / "cec_client.py"
 sys.path.insert(0, str(HERE))
 import harness  # noqa: E402
 
 GO = harness.IMPL == "go"
-# Whether beam-core has a cec driver. An explicit switch, not a probe, so a driver that
-# starts handing commands back fails the tests instead of quietly skipping them: part 3 of
-# #102 sets it to True, and from then on every cectv run under BEAM_IMPL=go is a failure.
-CEC_DRIVER = True
-# Part 3 had the core commands in Go; remote, pipe and `beam tv find|host|--help` came in
-# part 4, which set this to False. While it was True, under BEAM_IMPL=go, the tests of those
-# (marked `later`) checked that beam-core still handed them back to cectv, and HandedBack
-# that they went back unchanged; now every command is the Go driver's, and HandedBack skips.
-CEC_LATER = False
-# What the bash beam needs on its PATH, besides python3, the cectv shim and cec-client
+# What the bash beam needs on its PATH, besides python3, the cectv tripwire and cec-client
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "mktemp", "cat", "rm", "readlink", "dirname", "tr", "grep",
          "ls", "sleep", "mkdir", "sort", "column", "awk")
-WAIT = "2"   # BEAM_TEST_CEC_WAIT: how long cectv waits for anything, in seconds
-LINUX_ONLY = unittest.skipUnless(sys.platform.startswith("linux"), "HDMI-CEC is Linux only (cectv says so elsewhere)")
+WAIT = "2"   # BEAM_TEST_CEC_WAIT: how long the driver waits for anything, in seconds
+LINUX_ONLY = unittest.skipUnless(sys.platform.startswith("linux"), "HDMI-CEC is Linux only (OffLinux checks beam says so)")
 
 
 class BeamHome(harness.Home):
-    """A scratch HOME with beam installed in it (beam-core beside it with BEAM_IMPL=go), whose
-    config's only TV is HDMI-CEC, a cectv on its PATH that notes each run, then runs the
-    Python one, and a cec-client that runs the stand-in."""
+    """A scratch HOME with beam installed in it, beam-core beside it (a shim that notes its
+    runs), whose config's only TV is HDMI-CEC, the cectv tripwire on its PATH, and a cec-client
+    that runs the stand-in."""
 
     def __init__(self):
         super().__init__()
@@ -73,8 +63,8 @@ class BeamHome(harness.Home):
         (install / "share" / "beam").symlink_to(harness.SHARE)
         self.beam_path = install / "bin" / "beam"
         shutil.copy2(ROOT / ".local" / "bin" / "beam", self.beam_path)
-        if GO:
-            (install / "bin" / "beam-core").symlink_to(harness.core())
+        self.core_log = self.root / "core-runs"
+        harness.core_shim(install / "bin" / "beam-core", self.core_log)
         for tool in ("python3", *TOOLS):
             found = sys.executable if tool == "python3" else shutil.which(tool)
             if found and not (self.bin / tool).exists():
@@ -82,7 +72,7 @@ class BeamHome(harness.Home):
         self.runs_log = self.root / "cectv-runs"
         self.cec_log = self.root / "cec.log"
         shim = self.bin / "cectv"
-        shim.write_text(f'#!/bin/sh\necho "$*" >> "{self.runs_log}"\nexec "{CECTV}" "$@"\n')
+        shim.write_text(f'#!/bin/sh\necho "$*" >> "{self.runs_log}"\necho "cectv: gone (a test stub)" >&2\nexit 127\n')
         shim.chmod(0o755)
         # The stand-in, run by this Python: the only cec-client there is
         client = self.bin / "cec-client"
@@ -101,13 +91,18 @@ class BeamHome(harness.Home):
         self.config.write_text(f"BEAM_TV={current}\n" + "".join(f'BEAM_TV_{n}="{v}"\n' for n, v in lines))
 
     def beam(self, *args, env=None, impl=None, timeout=90, input=None):
-        """beam <args>; impl "python" runs the bash beam alone (BEAM_NO_CORE=1)."""
+        """beam <args>; impl "python" keeps the command in the bash beam (BEAM_NO_CORE=1), which
+        has beam-core do the TV's part (beam-core tv)."""
         env = {**self.env, **(env or {})}
         if (impl or harness.IMPL) == "python":
             env["BEAM_NO_CORE"] = "1"
         return subprocess.run([str(self.beam_path), *map(str, args)], capture_output=True, env=env,
                               timeout=timeout, cwd=self.root, check=False,
                               input=b"" if input is None else input)
+
+    def core_runs(self):
+        """What beam-core was run with, but for beam's beam-core --api."""
+        return harness.asked(self.core_log)
 
     def cectv_runs(self):
         try:
@@ -153,6 +148,7 @@ class BeamHome(harness.Home):
         self.tv()
         shutil.rmtree(self.state, ignore_errors=True)
         self.runs_log.unlink(missing_ok=True)
+        self.core_log.unlink(missing_ok=True)
         self.cec_log.unlink(missing_ok=True)
 
 
@@ -178,17 +174,8 @@ def is_stub(pid):
 class BeamTestCase(unittest.TestCase):
     """beam in a scratch home whose current TV is desk, over HDMI-CEC."""
 
-    hands_back = False   # runs the Python cectv with BEAM_IMPL=go too: the hand-back tests
-    later = False        # what part 4 brings into Go (CEC_LATER): handed back until then
-    speaker_linked = False   # handed back for good, for now: a TV with a linked speaker
-
     @classmethod
     def setUpClass(cls):
-        if GO and not cls.hands_back and not CEC_DRIVER:
-            raise unittest.SkipTest("beam-core has no cec driver yet: it hands HDMI-CEC TVs back to the bash beam "
-                                    "(Go core phase 7, #102; the HandedBack tests check that)")
-        if GO and cls.hands_back and CEC_DRIVER and not CEC_LATER and not cls.speaker_linked:
-            raise unittest.SkipTest("beam-core has a cec driver: nothing is handed back")
         if not shutil.which("jq"):
             harness_skip("beam needs jq")
         cls.home = BeamHome()
@@ -199,7 +186,13 @@ class BeamTestCase(unittest.TestCase):
 
     def setUp(self):
         self.home.reset()
+        self.addCleanup(self.no_cectv)
         self.addCleanup(self.nothing_left)
+
+    def no_cectv(self):
+        # The tripwire, after every test: a run in the background or behind || true, whose
+        # exit status no check saw, still fails it
+        self.assertEqual(self.home.cectv_runs(), [], "something ran cectv, which is gone")
 
     def nothing_left(self):
         """No stand-in still runs, none was sent `q`, and each held session was stopped as
@@ -222,24 +215,7 @@ class BeamTestCase(unittest.TestCase):
                 self.assertRegex(got, want, what)
             else:
                 self.assertEqual(got, want, what)
-        if GO and not self.hands_back:
-            if self.handed_back():   # not in Go yet: it went back to the Python cectv
-                self.assertTrue(self.home.cectv_runs(), f"{what} didn't go back to cectv (CEC_LATER)")
-            else:   # the Go beam did it: the Python cectv never ran
-                self.assertEqual(self.home.cectv_runs(), [], f"{what} ran the Python cectv")
-
-    @contextlib.contextmanager
-    def part4(self):
-        """The commands run in here are among what part 4 brings into Go (CEC_LATER)."""
-        was, self.later = self.later, True
-        try:
-            yield
-        finally:
-            self.later = was
-
-    def handed_back(self):
-        """Whether this test's commands still go back to the Python cectv under BEAM_IMPL=go."""
-        return GO and self.later and CEC_LATER
+        self.assertEqual(self.home.cectv_runs(), [], f"{what} ran cectv, which is gone")
 
     def ok(self, *args, out=b"", err=b"", **kw):
         """beam <args> exits 0 and prints exactly out and err (either may be a pattern)."""
@@ -268,21 +244,6 @@ class BeamTestCase(unittest.TestCase):
     def untouched(self):
         """No cec-client ran."""
         self.assertEqual(self.home.entries(), [])
-
-    def same_both_ways(self, *args, env=None, input=None):
-        """What goes back to the bash beam: the Go beam's run and the bash beam's are the same,
-        and so is what cec-client was sent."""
-        if not GO:
-            self.skipTest("compares the Go beam with the bash beam (BEAM_IMPL=go)")
-        runs = []
-        for impl in (None, "python"):
-            self.home.reset()
-            p = self.beam(*args, env=env, input=input, impl=impl)
-            runs.append((p.returncode, p.stdout, p.stderr, self.home.sent(raw=True)))
-            if impl is None:
-                self.assertTrue(self.home.cectv_runs(), f"beam {' '.join(map(str, args))}: beam-core didn't hand it "
-                                                        "back to cectv (has it a cec driver? CEC_DRIVER)")
-        self.assertEqual(runs[0], runs[1], f"beam {' '.join(map(str, args))}")
 
 
 def harness_skip(why):
