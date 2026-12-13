@@ -262,8 +262,9 @@ class OneLongLine(GoTestCase):
                     self.assertEqual(p.wait(timeout=10), 0)
                 finally:
                     p.kill()
-                    p.stdin.close()
-                    p.communicate()
+                    p.wait()
+                    for pipe in (p.stdin, p.stdout, p.stderr):
+                        pipe.close()
                 self.assertEqual(len(self.home.log.read_text().splitlines()), 1)
 
 
