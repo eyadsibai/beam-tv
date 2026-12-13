@@ -613,7 +613,7 @@ class Remote(BeamTestCase):
 
     def test_keys_from_the_terminal(self):
         proc, master, slave, modes = self.remote()
-        self.assertTrue(self.read_until(master, b"q quit"), self.out)
+        self.assertTrue(self.read_until(master, b"q quit\r\n"), self.out)
         self.raw(master)
         os.write(master, b"\x1b[A")
         self.wait_for(lambda: self.home.sent(raw=True)[-1:] == ["self"] and len(self.home.sent()) == 2, "UP")
@@ -639,7 +639,7 @@ class Remote(BeamTestCase):
         # terminal put back; a key the bus fails is said and the remote goes on (cectv's die)
         self.home.tv("cec auto addr=20")
         proc, master, slave, modes = self.remote()
-        self.assertTrue(self.read_until(master, b"q quit"), self.out)
+        self.assertTrue(self.read_until(master, b"q quit\r\n"), self.out)
         self.raw(master)
         os.write(master, b"\x1b[A")
         self.assertEqual(proc.wait(30), 1)
@@ -657,7 +657,7 @@ class Remote(BeamTestCase):
         self.addCleanup(client.write_text, was)
         client.write_text("not a program")
         proc, master, slave, modes = self.remote()
-        self.assertTrue(self.read_until(master, b"q quit"), self.out)
+        self.assertTrue(self.read_until(master, b"q quit\r\n"), self.out)
         self.raw(master)
         why = f"\r\ncan't run cec-client: [Errno 8] Exec format error: '{client}'\r\n".encode()
         for n in (1, 2):
@@ -673,7 +673,7 @@ class Remote(BeamTestCase):
         if not GO:
             self.skipTest("cectv spun on a terminal that went away; the Go beam ends")
         proc, master, _, _ = self.remote()
-        self.assertTrue(self.read_until(master, b"q quit"), self.out)
+        self.assertTrue(self.read_until(master, b"q quit\r\n"), self.out)
         self.raw(master)
         os.write(master, b"h")
         self.wait_for(lambda: len(self.home.sent()) == 2, "HOME")
@@ -688,7 +688,7 @@ class Remote(BeamTestCase):
         if not GO:
             self.skipTest("cectv left the terminal raw on a SIGTERM; the Go beam puts it back")
         proc, master, slave, modes = self.remote()
-        self.assertTrue(self.read_until(master, b"q quit"), self.out)
+        self.assertTrue(self.read_until(master, b"q quit\r\n"), self.out)
         self.raw(master)
         os.write(master, b"h")
         self.wait_for(lambda: len(self.home.sent()) == 2, "HOME")

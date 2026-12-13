@@ -183,6 +183,9 @@ func appParams(args []string) (rest []string, params device.Params, ok bool) {
 
 // app is beam app <name|id> [--params JSON]: open an app (with no name, list them).
 func (c *command) app(ctx context.Context, args []string) int {
+	if f, ok := c.drv.(device.AppFinder); ok {
+		return c.appFound(ctx, f, args)
+	}
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
 		return code
@@ -220,6 +223,40 @@ func (c *command) app(ctx context.Context, args []string) int {
 		return c.gone("app", err)
 	}
 	fmt.Fprintf(c.stdout, "launched %s\n", a.Name)
+	return 0
+}
+
+// appFound is beam app <name|package|link> on a TV whose driver finds the app before it
+// connects (device.AppFinder, Android TV): the words checked, the app found, then
+// opened, so a name it can't find is said with nothing sent to the TV. --params is
+// refused before anything else (none of these TVs opens an app with parameters).
+func (c *command) appFound(ctx context.Context, f device.AppFinder, args []string) int {
+	v := c.voice()
+	args, params, ok := appParams(args)
+	if !ok {
+		return c.usage(`--params needs a JSON object, e.g. --params '{"key": 1}'`)
+	}
+	if params != nil {
+		return c.say(device.Unsupported("open an app with --params"))
+	}
+	if len(args) == 0 {
+		return c.usage(v.usage("app"))
+	}
+	a, err := f.FindApp(args)
+	if err != nil {
+		return c.say(err)
+	}
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
+	}
+	defer s.Close()
+	if err := s.Launch(ctx, a, nil); err != nil {
+		return c.gone("app", err)
+	}
+	if !v.quietLaunch {
+		fmt.Fprintf(c.stdout, "launched %s\n", or(a.Name, a.ID))
+	}
 	return 0
 }
 
@@ -392,7 +429,7 @@ func (c *command) inputUnlisted(ctx context.Context, s device.Session, args []st
 // says a missing key first, and a driver that can (device.KeyChecker) checks every name
 // before any is sent.
 func (c *command) key(ctx context.Context, args []string) int {
-	if c.voice().argsFirst && len(args) == 0 {
+	if c.voice().first("key") && len(args) == 0 {
 		return c.usage(c.voice().usage("key"))
 	}
 	if k, ok := c.drv.(device.KeyChecker); ok {
