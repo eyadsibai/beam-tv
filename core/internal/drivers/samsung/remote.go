@@ -3,7 +3,6 @@ package samsung
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -121,13 +120,25 @@ func ended(err error) error {
 	return &remoteErr{device.ErrUnreachable, "Connection to remote host was lost."}
 }
 
-// send sends one request.
-func (c *channel) send(v any) error {
-	data, err := json.Marshal(v)
-	if err != nil {
-		return err
+// request is a request as samsungtvws made it: {"method": method, "params": params}, the
+// params' keys in its order.
+func request(method string, params ...any) *py.Object {
+	return py.NewObject().Set("method", method).Set("params", obj(params...))
+}
+
+// obj is a JSON object of keys and values, in order.
+func obj(kv ...any) *py.Object {
+	o := py.NewObject()
+	for i := 0; i+1 < len(kv); i += 2 {
+		o.Set(kv[i].(string), kv[i+1])
 	}
-	if err := c.conn.Send(string(data)); err != nil {
+	return o
+}
+
+// send sends one request, as samsungtvws's json.dumps wrote it: its separators, and only
+// ASCII (\uXXXX past it), with & < > as they are.
+func (c *channel) send(v *py.Object) error {
+	if err := c.conn.Send(py.Dumps(v, true)); err != nil {
 		if errors.Is(err, ws.ErrClosed) {
 			return &remoteErr{device.ErrUnreachable, "socket is already closed."}
 		}
@@ -156,9 +167,11 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 	if err != nil {
 		return nil, err
 	}
-	tokenFile, err := s.d.tokenFile()
-	if err != nil {
-		return nil, &remoteErr{device.ErrCantDo, err.Error()}
+	tokenFile := s.pairInto
+	if tokenFile == "" {
+		if tokenFile, err = s.d.tokenFile(); err != nil {
+			return nil, &remoteErr{device.ErrCantDo, err.Error()}
+		}
 	}
 	token := ""
 	if s.mode != device.PairAgain {
@@ -321,8 +334,8 @@ func (s *session) press(ctx context.Context, code string) error {
 				return ctx.Err()
 			}
 		}
-		err = c.send(map[string]any{"method": "ms.remote.control", "params": map[string]any{
-			"Cmd": "Click", "DataOfCmd": code, "Option": "false", "TypeOfRemote": "SendRemoteKey"}})
+		err = c.send(request("ms.remote.control",
+			"Cmd", "Click", "DataOfCmd", code, "Option", "false", "TypeOfRemote", "SendRemoteKey"))
 		s.lastKey = time.Now()
 	}
 	return s.keyErr(err)
@@ -346,8 +359,7 @@ func (s *session) installedApps(ctx context.Context) (apps []device.App, listed 
 	if err != nil {
 		return nil, false, err
 	}
-	if err := c.send(map[string]any{"method": "ms.channel.emit",
-		"params": map[string]any{"event": "ed.installedApp.get", "to": "host"}}); err != nil {
+	if err := c.send(request("ms.channel.emit", "event", "ed.installedApp.get", "to", "host")); err != nil {
 		return nil, false, err
 	}
 	end := time.Now().Add(appListWait)
