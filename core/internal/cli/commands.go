@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"syscall"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -36,6 +37,9 @@ func (c *command) voice() voice { return voiceOf(c.kind) }
 // "<tool>: <cmd> failed: <why>" when asFailed and the voice words failures so, else
 // "<tool>: <why>".
 func (c *command) report(w io.Writer, cmd string, err error, asFailed bool) int {
+	if errors.Is(err, context.Canceled) { // stopped by a signal (untilStopped): nothing to say
+		return 130
+	}
 	if what, ok := unsupported(err); ok {
 		return c.cantDoTo(w, what)
 	}
@@ -88,7 +92,7 @@ func (c *command) connect(ctx context.Context, stderr io.Writer) (s device.Sessi
 }
 
 // statusLines is the TV's part of beam status: what it answered, as lgtv status (and
-// samsungtv's, with its tv: line) said it.
+// samsungtv's and cectv's, with their tv: line) said it, in the kind's voice v.
 func statusLines(st device.Status, v voice) string {
 	var b strings.Builder
 	if st.Name != "" {
@@ -140,7 +144,8 @@ func (c *command) tvStatus(ctx context.Context, out, stderr io.Writer) (device.S
 	st, err := s.Status(ctx)
 	io.WriteString(out, statusLines(st, c.voice()))
 	if err != nil {
-		// A TV that said it isn't on (Samsung's standby) has said so in its power line
+		// A TV that said its power and isn't on (Samsung's standby, cectv) has said so in
+		// its power line
 		if !errors.Is(err, device.ErrOff) || !st.Answered.Power {
 			c.report(stderr, "status", err, true)
 		}
@@ -229,11 +234,18 @@ func (c *command) off(ctx context.Context) int {
 }
 
 // vol is beam vol: the volume, or a new one (N, up or down). lgtv checked its argument
-// after connecting, so a TV that's off says so before a bad argument does.
+// after connecting, so a TV that's off says so before a bad argument does; a voice with
+// argsFirst checks it first. A session that sets its volume a step at a time
+// (device.Leveler) says the level it got to.
 func (c *command) vol(ctx context.Context, args []string) int {
 	v := c.voice()
 	if v.badVolume != "" && len(args) > 1 {
 		return c.declined() // the tool printed its help for that: the bash beam still runs it
+	}
+	if len(args) > 0 && v.argsFirst && args[0] != "up" && args[0] != "+" && args[0] != "down" && args[0] != "-" {
+		if _, ok := volumeLevel(args[0]); !ok {
+			return c.usage(v.usage("vol"))
+		}
 	}
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
@@ -246,9 +258,9 @@ func (c *command) vol(ctx context.Context, args []string) int {
 	var err error
 	switch {
 	case len(args) == 0:
-		var v device.Volume
-		if v, err = s.Volume(ctx); err == nil {
-			fmt.Fprintln(c.stdout, c.voice().volume(v))
+		var vol device.Volume
+		if vol, err = s.Volume(ctx); err == nil {
+			fmt.Fprintln(c.stdout, v.volume(vol))
 		}
 	case args[0] == "up" || args[0] == "+":
 		err = s.SetVolume(ctx, device.VolumeChange{Step: 1})
@@ -259,7 +271,13 @@ func (c *command) vol(ctx context.Context, args []string) int {
 		if !ok {
 			return c.usage(c.voice().usage("vol"))
 		}
-		err = s.SetVolume(ctx, device.VolumeChange{To: level})
+		if l, ok := s.(device.Leveler); ok {
+			if level, err = l.SetLevel(ctx, level); err == nil {
+				fmt.Fprintln(c.stdout, level)
+			}
+		} else {
+			err = s.SetVolume(ctx, device.VolumeChange{To: level})
+		}
 	}
 	if err != nil {
 		return c.failed("vol", err)
@@ -342,7 +360,7 @@ func (c *command) mute(ctx context.Context, on bool) int {
 }
 
 // pipe is beam pipe, the bar's live connection: commands on stdin, one a line, and what
-// changes on the TV on stdout, as JSON lines. A TV that doesn't answer at once is said
+// changes on the TV on stdout, as JSON lines: the driver's own (Piper), or beam's. A TV that doesn't answer at once is said
 // to be off first ({"power": "off"}), before connecting gives up on it. It exits 0 when
 // stdin ends, 1 when the TV goes away, and 130 on Ctrl-C.
 func (c *command) pipe(ctx context.Context) int {
@@ -354,13 +372,15 @@ func (c *command) pipe(ctx context.Context) int {
 		return code
 	}
 	defer s.Close()
-	p, ok := s.(device.Piper)
-	if !ok {
-		return c.cantDo("run a pipe")
-	}
 	ctx, stop := untilSignal(ctx, os.Interrupt)
 	defer stop()
-	return c.ended(ctx, "pipe", p.Pipe(ctx, os.Stdin, c.stdout))
+	if p, ok := s.(device.Piper); ok {
+		return c.ended(ctx, "pipe", p.Pipe(ctx, os.Stdin, c.stdout))
+	}
+	if p, ok := s.(device.PowerPoller); ok { // beam's own pipe (pipe.go)
+		return c.ended(ctx, "pipe", c.sessionPipe(ctx, s, p, os.Stdin, c.stdout))
+	}
+	return c.cantDo("run a pipe")
 }
 
 // remote is beam remote, the remote in this terminal. Ctrl-C there is a key (quit);
@@ -378,6 +398,34 @@ func (c *command) remote(ctx context.Context) int {
 	ctx, stop := untilSignal(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	return c.ended(ctx, "remote", r.Remote(ctx, os.Stdin, c.stdout))
+}
+
+// untilStopped is ctx, done at the first signal that would end beam: SIGINT (Ctrl-C),
+// SIGTERM, SIGHUP, or SIGPIPE (whoever read stdout went away: the write then fails rather
+// than killing beam). caught is that signal's number, 0 while there's been none. As with
+// untilSignal, a second one goes to its default handler.
+func untilStopped(ctx context.Context) (context.Context, func(), func() int) {
+	var sig atomic.Int32
+	ctx, cancel := context.WithCancel(ctx)
+	sigs := []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGPIPE}
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, sigs...)
+	go func() {
+		select {
+		case s := <-ch:
+			if n, ok := s.(syscall.Signal); ok {
+				sig.Store(int32(n))
+			}
+			signal.Reset(sigs...)
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	stop := func() {
+		signal.Stop(ch)
+		cancel()
+	}
+	return ctx, stop, func() int { return int(sig.Load()) }
 }
 
 // untilSignal is ctx, done at the first of these signals. That signal is the last one
