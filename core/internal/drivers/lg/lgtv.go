@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -189,5 +188,3 @@ func tvKeyboardOpen(tv *TV) (bool, error) {
 func tvCaller(tv *TV) caller {
 	return func(uri string) (*py.Object, error) { return tv.call(uri, nil) }
 }
-
-func itoa(n int) string { return strconv.Itoa(n) }

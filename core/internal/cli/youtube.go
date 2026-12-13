@@ -21,9 +21,29 @@ import (
 // youtube is beam youtube <url|id> | --stdin: the video in the TV's YouTube app. The
 // link is checked before the TV is looked for, as lgtv did.
 func (c *command) youtube(ctx context.Context, args []string) int {
-	link, code := c.valueArg(args, c.voice().usage("youtube"))
-	if code != 0 {
-		return code
+	var link string
+	if v := c.voice(); v.youtubeUsage != "" {
+		// The bash beam's function took one argument, and the tool the link (or --stdin)
+		if len(args) != 1 {
+			return c.bashDie(v.youtubeUsage)
+		}
+		link = args[0]
+		var err error
+		if link == "--stdin" {
+			link, err = py.StdinLine(os.Stdin, false)
+		}
+		if err == nil {
+			link, err = youtube.ParseID(link)
+		}
+		if err != nil {
+			v.say(c.stderr, err)
+			return 2
+		}
+	} else {
+		var code int
+		if link, code = c.valueArg(args, c.voice().usage("youtube")); code != 0 {
+			return code
+		}
 	}
 	p, ok := c.drv.(device.YouTubePlayer)
 	if !ok {

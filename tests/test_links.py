@@ -148,7 +148,7 @@ class GoRules(unittest.TestCase):
     def test_cases(self):
         # TestLinkCases reads tests/link_cases.json too
         env = {**os.environ, "GOFLAGS": "-count=1"}
-        r = subprocess.run(["go", "test", "-run", "^TestLinkCases$", "./internal/drivers/lg/"], cwd=ROOT / "core",
+        r = subprocess.run(["go", "test", "-run", "^TestLinkCases$", "./internal/shared/youtube/"], cwd=ROOT / "core",
                            capture_output=True, text=True, timeout=600, env=env, check=False)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 

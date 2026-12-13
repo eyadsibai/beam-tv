@@ -23,6 +23,31 @@ type voice struct {
 	// usages are the usage lines that differ from the shared ones (usages below), by
 	// command.
 	usages map[string]string
+
+	// The rest is for a kind whose tool sat behind a function of the bash beam's own
+	// (chromecast_tv), which said some things itself, as "beam: ...".
+
+	// wrapper is that function's catch-all, %[1]s the TV's name and %[2]s the command's
+	// word: said as "beam: <wrapper>", exit 1, without connecting, for each command it
+	// didn't pass on to the tool. wraps are the words it did pass on.
+	wrapper string
+	wraps   map[string]bool
+	// notOn is what beam on said after the tool's own line when the TV didn't answer
+	// ("beam: <notOn>", exit 1), %s the TV's address. Without it, a driver with no Waker
+	// can't do beam on yet (the bash beam does it).
+	notOn string
+	// youtubeUsage is what the function said, as "beam: <youtubeUsage>", exit 1, unless
+	// beam youtube had one argument; the tool then read --stdin and the link itself, and
+	// said what was wrong with them in its own voice, exit 2.
+	youtubeUsage string
+	// badVolume, when set, is the tool's way with volume (chromecast.py's): beam vol
+	// prints the level alone, after a change too; the status line is
+	// "volume:  N[ (muted)]"; and anything but a number, up or down is
+	// "<tool>: <badVolume>", exit 2.
+	badVolume string
+	// noAppList is a kind the bash beam's apps --all knew can't list its apps: it said so
+	// without connecting.
+	noAppList bool
 	// plainVolume says the volume reads as the dlna tool printed it: "N" from vol,
 	// "volume: N" in status, with no mute mark (samsungtv). Otherwise it's lgtv's
 	// "volume:  N (muted)" in both.
@@ -68,6 +93,17 @@ var voices = map[string]voice{
 		"key":   "key UP|DOWN|ENTER|RETURN|HOME|... (several allowed)",
 		"input": "input [N]   (N = HDMI number)",
 	}},
+	"chromecast": {tool: "chromecast",
+		wrapper: "%[1]s is a Google Cast device (kind chromecast): beam cast, vol, mute, and beam tv play, pause, " +
+			"stop, youtube work; '%[2]s' doesn't",
+		wraps: map[string]bool{"status": true, "on": true, "vol": true, "volume": true, "mute": true, "unmute": true,
+			"play": true, "pause": true, "stop": true, "youtube": true},
+		notOn:        "the Chromecast at %s doesn't answer; is its TV on?",
+		youtubeUsage: "usage: beam tv youtube <url|id>",
+		joinedVolume: true,
+		badVolume:    "the volume is a number from 0 to 100, up or down",
+		noAppList:    true,
+	},
 	"cec": {tool: "cectv", argsFirst: true, levelOnly: true, joinedVolume: true,
 		usages: map[string]string{"key": "key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|... (several allowed)"},
 		verbs: []string{"", "-h", "--help", "help", "find", "status", "on", "off", "input", "hdmi", "vol", "volume",
