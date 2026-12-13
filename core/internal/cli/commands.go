@@ -404,20 +404,32 @@ func (c *command) remote(ctx context.Context) int {
 }
 
 // untilStopped is ctx, done at the first signal that would end beam: SIGINT (Ctrl-C),
-// SIGTERM, SIGHUP, or SIGPIPE (whoever read stdout went away: the write then fails rather
-// than killing beam). caught is that signal's number, 0 while there's been none. As with
-// untilSignal, a second one goes to its default handler.
-func untilStopped(ctx context.Context) (context.Context, func(), func() int) {
+// SIGTERM or SIGHUP, or once whoever read beam's stdout or stderr has gone, which counts as
+// SIGPIPE. caught is that signal's number, 0 while there's been none. As with untilSignal, a
+// second one goes to its default handler.
+//
+// A SIGPIPE itself says nothing: caught, it comes for a write to any pipe, a cec-client
+// that has ended included. So it's only kept from killing beam, and the failed write to
+// stdout or stderr (readerGone) is what counts.
+func (b *beam) untilStopped(ctx context.Context) (context.Context, func(), func() int) {
 	var sig atomic.Int32
 	ctx, cancel := context.WithCancel(ctx)
-	sigs := []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGPIPE}
+	sigs := []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}
+	pipes := make(chan os.Signal, 1) // never read
+	signal.Notify(pipes, syscall.SIGPIPE)
+	gone := func() {
+		sig.CompareAndSwap(0, int32(syscall.SIGPIPE))
+		cancel()
+	}
+	stdout, stderr := b.stdout, b.stderr
+	b.stdout, b.stderr = readerGone{stdout, gone}, readerGone{stderr, gone}
 	ch := make(chan os.Signal, 1)
 	signal.Notify(ch, sigs...)
 	go func() {
 		select {
 		case s := <-ch:
 			if n, ok := s.(syscall.Signal); ok {
-				sig.Store(int32(n))
+				sig.CompareAndSwap(0, int32(n))
 			}
 			signal.Reset(sigs...)
 			cancel()
@@ -425,10 +437,26 @@ func untilStopped(ctx context.Context) (context.Context, func(), func() int) {
 		}
 	}()
 	stop := func() {
+		b.stdout, b.stderr = stdout, stderr
 		signal.Stop(ch)
+		signal.Stop(pipes)
 		cancel()
 	}
 	return ctx, stop, func() int { return int(sig.Load()) }
+}
+
+// readerGone is beam's stdout or stderr, calling gone when a write finds nobody reading it.
+type readerGone struct {
+	io.Writer
+	gone func()
+}
+
+func (w readerGone) Write(p []byte) (int, error) {
+	n, err := w.Writer.Write(p)
+	if errors.Is(err, syscall.EPIPE) {
+		w.gone()
+	}
+	return n, err
 }
 
 // untilSignal is ctx, done at the first of these signals. That signal is the last one
