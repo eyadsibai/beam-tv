@@ -627,7 +627,7 @@ def _runs_lgtv(words):
         return False
     name = os.path.basename(words[0])
     if name in _SHELLS:
-        script = next((after for w, after in zip(words[1:], words[2:]) if re.match(r"-\w*c\w*$", w)), "")
+        script = next((after for w, after in zip(words[1:], words[2:], strict=False) if re.match(r"-\w*c\w*$", w)), "")
         lex = shlex.shlex(script, posix=True, punctuation_chars=";&|()")
         lex.whitespace_split, lex.commenters = True, ""
         try:
