@@ -21,7 +21,7 @@ func CastMain(_ []string, stdout, stderr io.Writer) int {
 	nets, err := Networks()
 	var answers []Answer
 	if err == nil {
-		answers, err = Browse(context.Background(), nets, CastService)
+		answers, _, err = Browse(context.Background(), nets, CastService)
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "beam-core: couldn't search the network:", err)

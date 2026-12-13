@@ -2,6 +2,7 @@ package discover
 
 import (
 	"errors"
+	"math/rand/v2"
 	"net"
 	"net/netip"
 	"strings"
@@ -12,6 +13,7 @@ type Network struct {
 	Own    netip.Addr   // this computer's address on it
 	Link   netip.Prefix // all of it
 	Search netip.Prefix // what's asked address by address: Link, or the /24 around Own in one too large for that
+	start  int          // where in Search to start asking
 }
 
 // maxAddresses is how many addresses a network may have to be asked one by one.
@@ -30,6 +32,9 @@ var lans = []netip.Prefix{
 }
 
 // Networks are the private networks this computer is directly on, never a VPN's: nil when Off.
+// Each call is for one search, with another place to start in them: the searches by mDNS, by
+// SSDP and so on that make it up, given the same networks, ask the same addresses at about the
+// same time, and the next search doesn't leave out the same ones (batches).
 func Networks() ([]Network, error) {
 	if Off() {
 		return nil, nil
@@ -39,12 +44,16 @@ func Networks() ([]Network, error) {
 		return nil, err
 	}
 	var nets []Network
+	start := rand.IntN(maxAddresses)
 	for _, i := range ifaces {
 		addrs, err := i.Addrs()
 		if err != nil { // it went away
 			continue
 		}
 		nets = append(nets, networksOf(i.Name, i.Flags, addrs)...)
+	}
+	for i := range nets {
+		nets[i].start = start
 	}
 	return nets, nil
 }

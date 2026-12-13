@@ -67,7 +67,11 @@ type Answer struct {
 // answer again, as each device is asked more than once, is dropped, and so is one with no
 // device's service in it: the groups of speakers that a device is in mustn't hide it. An error means that nothing
 // could be asked.
-func Browse(ctx context.Context, nets []Network, types ...string) ([]Answer, error) {
+//
+// unasked is how many addresses weren't asked one by one, as nets have more than a search asks
+// (1024): a device there is found only if the multicast reaches it, which is worth telling the
+// user. What a network's Search leaves out of its Link isn't counted.
+func Browse(ctx context.Context, nets []Network, types ...string) (answers []Answer, unasked int, err error) {
 	s := mdnsSweep
 	for _, t := range types {
 		s.packets = append(s.packets, question(t))
@@ -77,14 +81,18 @@ func Browse(ctx context.Context, nets []Network, types ...string) ([]Answer, err
 		what uint64
 	}
 	var (
-		answers []Answer
-		seed    = maphash.MakeSeed()
-		heard   = map[said]bool{}
-		count   = map[netip.Addr]int{}
+		seed  = maphash.MakeSeed()
+		heard = map[said]bool{}
+		count = map[netip.Addr]int{}
 	)
-	err := s.run(ctx, nets, func(from netip.Addr, data []byte) {
+	_, unasked = batches(nets)
+	err = s.run(ctx, nets, func(from netip.Addr, data []byte) {
 		k := said{from, maphash.Bytes(seed, data)}
-		if count[from] == maxFrom || len(answers) == maxAnswers || heard[k] {
+		most := maxFrom
+		if len(answers) >= maxAnswers/2 { // the rest is for addresses not heard yet
+			most = 1
+		}
+		if count[from] >= most || len(answers) == maxAnswers || heard[k] {
 			return
 		}
 		if services := parseServices(data, types); len(services) > 0 {
@@ -93,7 +101,7 @@ func Browse(ctx context.Context, nets []Network, types ...string) ([]Answer, err
 			answers = append(answers, Answer{from, services})
 		}
 	})
-	return answers, err
+	return answers, unasked, err
 }
 
 // Cast is what a Google Cast device says about itself.
