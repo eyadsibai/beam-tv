@@ -119,6 +119,16 @@ func replaceText(path, text string, mode fs.FileMode) error {
 // assignment of KEY changed (the first replaced, the rest dropped), or a commented-out
 // example uncommented in place, or a new line at the end.
 func writeSetting(path, key, value string) error {
+	unlock, err := lockSettings()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return writeSettingLocked(path, key, value)
+}
+
+// writeSettingLocked is writeSetting under lockSettings already.
+func writeSettingLocked(path, key, value string) error {
 	path = resolve(path)
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
 		return err
@@ -126,11 +136,6 @@ func writeSetting(path, key, value string) error {
 	line := key + "=" + py.ShellQuote(value)
 	real := regexp.MustCompile(`^\s*(?:export\s+)?` + regexp.QuoteMeta(key) + `=`)
 	commented := regexp.MustCompile(`^\s*#\s*(?:export\s+)?` + regexp.QuoteMeta(key) + `=`)
-	unlock, err := lockSettings()
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	var lines []string
 	mode := fs.FileMode(0o644)
 	data, err := os.ReadFile(path)
@@ -375,6 +380,105 @@ func AdoptTV(kind, host, named string) (string, error) {
 		return "", err
 	}
 	return name, saveSetting("BEAM_TV", name)
+}
+
+// Field is a field of a TV's line to set ("" takes it away).
+type Field struct{ Key, Value string }
+
+var fieldValueRe = regexp.MustCompile(`^[\w.:-]*$`)
+
+// SetTVFields sets fields on the line of the TV called name, if it's one of this kind, as
+// tvcommon.set_tv_fields. A read-only config that sets one of them otherwise is an error
+// naming it. The read, the merge and the writes are under one lock, so two updates at once
+// (a port found again while beam tv adb off runs) can't undo each other. requires, when it
+// isn't "", is a yes/no field the line must still have on, or nothing changes.
+func SetTVFields(kind, name, requires string, fields ...Field) error {
+	for _, f := range fields {
+		if !fieldValueRe.MatchString(f.Value) {
+			return fmt.Errorf("not a value for %s: %s", f.Key, py.Repr(f.Value))
+		}
+	}
+	unlock, err := lockSettings()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	s, err := Settings()
+	if err != nil {
+		return err
+	}
+	_, all := TVs(s)
+	tv := all[name]
+	if tv == nil || tv.Value("kind") != kind || requires != "" && !FlagOn(tv.Value(requires)) {
+		return nil
+	}
+	key := TVPrefix + name
+	target := ConfigFile()
+	if !ConfigWritable() { // the learned file can't take away (or change) what the config says
+		target = LearnedFile()
+		conf, err := ReadSettings(ConfigFile())
+		if err != nil {
+			return err
+		}
+		fixed := ParseTV(conf.Value(key))
+		var clash []string
+		for _, f := range fields {
+			if v, ok := fixed.Get(f.Key); ok && v != f.Value {
+				clash = append(clash, f.Key+"="+v)
+			}
+		}
+		if clash != nil {
+			return fmt.Errorf("your config (%s) is read-only (e.g. managed by home-manager) and sets %s on %s; edit it there",
+				ConfigFile(), strings.Join(clash, ", "), key)
+		}
+	}
+	nt := NewDict()
+	for _, k := range tv.Keys() {
+		nt.Set(k, tv.Value(k))
+	}
+	for _, f := range fields {
+		nt.Set(f.Key, f.Value)
+	}
+	for _, k := range nt.Keys() {
+		if nt.Value(k) == "" {
+			nt.Delete(k)
+		}
+	}
+	if FormatTV(nt) != FormatTV(tv) {
+		if err := writeSettingLocked(target, key, FormatTV(nt)); err != nil {
+			return err
+		}
+	}
+	if target == LearnedFile() {
+		return nil
+	}
+	// Settings adds a learned copy of the line's fields under the config's, so a field taken
+	// away here must go from there too, or it comes back
+	learned, err := ReadSettings(LearnedFile())
+	if err != nil || !learned.Has(key) {
+		return err
+	}
+	old, changed := ParseTV(learned.Value(key)), false
+	for _, f := range fields {
+		if f.Value == "" && old.Has(f.Key) {
+			old.Delete(f.Key)
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return writeSettingLocked(LearnedFile(), key, FormatTV(old))
+}
+
+// FlagOn says whether a yes/no field on a TV's line (adb=1) is on: set, and not 0, no,
+// false or off, as tvcommon.flag_on.
+func FlagOn(v string) bool {
+	switch py.Lower(py.Strip(v)) {
+	case "0", "no", "false", "off":
+		return false
+	}
+	return v != ""
 }
 
 // CopyPrivate copies a secret with WritePrivate, keeping its times: lgtv takes a key's
