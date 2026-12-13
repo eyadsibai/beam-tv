@@ -261,6 +261,10 @@ jobs:
       - name: The uv scripts' libraries
         run: for s in .local/bin/androidtv .local/share/beam/chromecast.py; do uv sync -q --script "$s"; done
 
+      # test_beam_discover.py puts its devices on a network of its own (unshare)
+      - name: User namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Contract tests, twice at once
         env:
           BEAM_CONTRACT_STRICT: "1"
