@@ -522,7 +522,7 @@ class TheShellsConfig(GoTestCase):
                 conf += 'BEAM_TV=kit\nBEAM_TV_kit="lg 192.0.2.21"\n'
                 learned = 'BEAM_TV_den="lg 192.0.2.20"\nBEAM_TV_attic="lg 192.0.2.22"\n'
                 self.write(conf, learned)
-                self.fails("forget", "den", code=2, err=f"beam: {self.home.config} isn't changed: {says}\n")
+                self.fails("forget", "den", code=2, err=f"beam: {self.home.config.resolve()} isn't changed: {says}\n")
                 self.assertEqual((self.conf(), self.home.learned.read_text()), (conf, learned))
                 self.ok("forget", "attic", out="forgot attic\n")
 
