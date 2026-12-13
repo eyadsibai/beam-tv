@@ -31,14 +31,17 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# Seconds per module in main run 49053882370, by suite
+# Seconds per module in main run 49053882370, by suite (test_beam_discover, _scenes, _settings,
+# _setup and _status: on a developer's computer, before their first run on main)
 UNIT_LINUX = {
     "contract.test_beam_androidtv": 269, "contract.test_beam_cec": 96, "contract.test_beam_chromecast": 89,
-    "contract.test_beam_lg": 88, "contract.test_beam_lg_apps": 89, "contract.test_beam_lg_pipe": 22,
-    "contract.test_beam_lg_screen": 73, "contract.test_beam_lg_youtube": 83, "contract.test_beam_samsung": 160,
-    "contract.test_beam_speakers": 93, "contract.test_cast_pipe": 31, "contract.test_config": 12,
-    "contract.test_dlna": 43, "contract.test_lg": 108, "contract.test_lg_local": 11, "contract.test_lg_screen": 23,
-    "test_androidtv_adb": 17, "test_apps": 2, "test_beam": 45, "test_broadcast": 68, "test_cast_service": 10,
+    "contract.test_beam_discover": 45, "contract.test_beam_lg": 88, "contract.test_beam_lg_apps": 89,
+    "contract.test_beam_lg_pipe": 22, "contract.test_beam_lg_screen": 73, "contract.test_beam_lg_youtube": 83,
+    "contract.test_beam_samsung": 160,
+    "contract.test_beam_scenes": 18, "contract.test_beam_settings": 30, "contract.test_beam_setup": 120,
+    "contract.test_beam_status": 25, "contract.test_beam_speakers": 93, "contract.test_cast_pipe": 31,
+    "contract.test_config": 12, "contract.test_dlna": 43, "contract.test_lg": 108, "contract.test_lg_local": 11,
+    "contract.test_lg_screen": 23, "test_androidtv_adb": 17, "test_apps": 2, "test_beam": 45, "test_broadcast": 68, "test_cast_service": 10,
     "test_cectv": 25, "test_chromecast": 11, "test_completions": 43, "test_emulator_script": 28,
     "test_library": 6, "test_links": 5, "test_log": 38, "test_mcp": 13, "test_no_discovery": 6,
     "test_screensetup": 12, "test_sleep": 18, "test_sonos": 9, "test_speaker": 40, "test_stdin": 21,
