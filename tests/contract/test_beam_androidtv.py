@@ -1456,6 +1456,54 @@ class Differences(BeamTestCase):
             self.ok(name, "key", "up")
             self.assertEqual(sim.keys(), ["DPAD_UP"])
 
+    def test_a_mac_a_read_only_config_sets(self):
+        # The config's own mac= wins over the one learned, so the TV is still refused: Go says
+        # what to put there. androidtv said paired., and never checked the MAC
+        self.home.tv(mac="02:00:00:00:00:99")
+        self.addCleanup(repair, self)
+        conf, folder = self.home.config, self.home.config.parent
+        self.addCleanup(conf.chmod, 0o644)
+        self.addCleanup(folder.chmod, 0o700)
+        conf.chmod(0o444)
+        folder.chmod(0o500)
+        if os.access(conf, os.W_OK):
+            self.skipTest("root can write a read-only file")
+        p = self.pair_with_code(self.home, "-t", "living", "pair")
+        if not GO:
+            self.assertEqual((p.returncode, p.stderr), (0, b""))
+            return
+        self.assertEqual((p.returncode, p.stderr), (1, err(
+            f"paired, but the TV's MAC address couldn't be saved: your config ({conf}) is read-only (e.g. managed by "
+            f"home-manager) and sets mac=02:00:00:00:00:99 on BEAM_TV_living; put mac={atv.MAC} there")))
+        self.assertNotIn(b"paired.", p.stdout)
+        folder.chmod(0o700)
+        conf.chmod(0o644)
+        self.home.tv()   # as told
+        self.ok("key", "up")
+
+    def test_pairing_a_box_thats_a_chromecast_too(self):
+        # Two lines at one address: the pairing is the Android TV's line's, whichever way it's
+        # asked for. androidtv rewrote the first line there, the Chromecast's
+        cast = f"chromecast {self.sim.host} speaker=den"
+        for args in (("living", "pair"), ("pair", self.sim.host)):
+            with self.subTest(args=args[:1]):
+                # (pair alone is the current TV's: an address is for adding one)
+                current = "cast" if args[0] == "living" else "living"
+                self.home.tvs(("cast", cast), ("living", self.home.line(mac="02:00:00:00:00:99")), current=current)
+                self.addCleanup(repair, self)
+                # (beam pair <address> is on the usual ports, unless the TV is the one set up)
+                p = self.pair_with_code(self.home, *args)
+                self.assertEqual((p.returncode, p.stderr), (0, b""))
+                text = self.home.config.read_text()
+                if GO:
+                    self.assertIn(f'BEAM_TV_cast="{cast}"\n', text)
+                    self.assertIn(self.home.line(), text)
+                    self.assertIn("BEAM_TV=living\n", text)
+                    self.ok("living", "key", "up")
+                else:
+                    self.assertNotIn(cast, text)
+                    self.assertIn("BEAM_TV=cast\n", text)
+
     def test_the_command_to_pair_again_with_androidtv_host(self):
         # ANDROIDTV_HOST at the TV set up: the command given works with it still set
         self.home.tv(mac="02:00:00:00:00:99")
@@ -1500,7 +1548,8 @@ class Differences(BeamTestCase):
         # androidtvremote2 types what follows text:, in capitals (beam type is for that). Go refuses it,
         # without repeating the text
         if GO:
-            self.fails("key", "text:my secret", err=err("unknown key 'text:...'"))
+            for key in ("text:my secret", " text:my secret", "KEYCODE_text:my secret"):
+                self.fails("key", key, err=err("unknown key 'text:...'"))
             self.assertEqual(self.sim.state()["edits"], [])
         else:
             self.ok("key", "text:my secret")
@@ -1593,7 +1642,8 @@ class Log(BeamTestCase):
         self.sim.set(refuse_link=1)
         stderr += self.beam("open", TOKEN_LINK, env=debug).stderr
         stderr += self.beam("app", "spotify:track:s3cr3t-t0ken", env=debug).stderr if GO else b""
-        stderr += self.beam("key", "text:my secret words", env=debug).stderr
+        for key in ("text:my secret words", " text:my secret words", "KEYCODE_text:my secret words") if GO else ():
+            stderr += self.beam("key", key, env=debug).stderr
         self.sim.set(forget_client=True)
         stderr += self.beam("key", "up", env=debug).stderr
         text = (self.home.state / "beam.log").read_text()
