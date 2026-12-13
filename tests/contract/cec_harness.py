@@ -181,13 +181,14 @@ class BeamTestCase(unittest.TestCase):
 
     hands_back = False   # runs the Python cectv with BEAM_IMPL=go too: the hand-back tests
     later = False        # what part 4 brings into Go (CEC_LATER): handed back until then
+    speaker_linked = False   # handed back for good, for now: a TV with a linked speaker
 
     @classmethod
     def setUpClass(cls):
         if GO and not cls.hands_back and not CEC_DRIVER:
             raise unittest.SkipTest("beam-core has no cec driver yet: it hands HDMI-CEC TVs back to the bash beam "
                                     "(Go core phase 7, #102; the HandedBack tests check that)")
-        if GO and cls.hands_back and CEC_DRIVER and not CEC_LATER:
+        if GO and cls.hands_back and CEC_DRIVER and not CEC_LATER and not cls.speaker_linked:
             raise unittest.SkipTest("beam-core has a cec driver: nothing is handed back")
         if not shutil.which("jq"):
             harness_skip("beam needs jq")

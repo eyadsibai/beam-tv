@@ -2,6 +2,7 @@ package cec
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -27,9 +28,11 @@ var remoteKeys = map[string]string{"\x1b[A": "UP", "\x1b[B": "DOWN", "\x1b[C": "
 var errNoTerminal = device.Errorf(device.ErrCantDo, "remote needs a terminal")
 
 // Remote runs the remote on tty (device.Remoter), in raw mode until it ends: on q, Ctrl-C
-// or Ctrl-D (nil), when the terminal's input ends (nil), or when ctx is done. As cectv's,
-// it reads what comes a read at a time (8 bytes at most) and takes it as one key when it
-// is one; a key that fails is said, and lets the adapter go.
+// or Ctrl-D (nil), when the terminal's input ends (nil), when ctx is done, or at a key that
+// can't work as set up (an ErrCantDo: a bad addr= or adapter, no cec-client), which ends
+// it with why, as cectv's did. As cectv's, it reads what comes a read at a time (8 bytes
+// at most) and takes it as one key when it is one; a key the bus or the adapter fails is
+// said, lets the adapter go, and the next key tries again.
 func (s *session) Remote(ctx context.Context, tty *os.File, out io.Writer) error {
 	fd := int(tty.Fd())
 	old, err := term.Get(uintptr(fd))
@@ -84,10 +87,13 @@ func (s *session) Remote(ctx context.Context, tty *os.File, out io.Writer) error
 		}
 		used = time.Now()
 		if err := s.press(ctx, []string{name}); err != nil { // press has let the adapter go
-			if ctx.Err() != nil {
+			switch {
+			case ctx.Err() != nil:
 				return ctx.Err()
+			case errors.Is(err, device.ErrCantDo): // set up wrong (addr=, the adapter, no cec-client): cectv's die()
+				return err
 			}
-			fmt.Fprintf(out, "\r\n%v\r\n", err)
+			fmt.Fprintf(out, "\r\n%v\r\n", err) // the bus, the adapter: the next key tries again
 		}
 	}
 }

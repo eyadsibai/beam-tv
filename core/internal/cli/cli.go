@@ -383,8 +383,10 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	b.words = words
 	o, rest := parse(words)
-	toolCmd := o == opNone && words[0] == "tv" // beam tv [<command>]: below, by kind
-	if o == opNone && !toolCmd {
+	// beam tv [<command>], by its words (not by what parse made of them: on and off are
+	// beam's own): the TV's tool's command, for a kind in toolKinds (below)
+	tvWords := words[0] == "tv" && (len(words) == 1 || words[1] != "on" && words[1] != "off")
+	if o == opNone && !tvWords {
 		return b.declined()
 	}
 	tv, err := config.ResolveTV(b.wantTV, s)
@@ -413,10 +415,10 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if _, ok := goKinds[kind]; kind != "" && !ok {
 		return b.declined()
 	}
+	// For those kinds, beam tv <command> is the tool's, whatever parse made of it; for the
+	// others it's what parse made of it (opNone: the bash beam's)
+	toolCmd := tvWords && toolKinds[kind]
 	if toolCmd {
-		if !toolKinds[kind] {
-			return b.declined()
-		}
 		o, rest = parseTool(words[1:])
 	}
 	if spk != nil && speakerless(o) {

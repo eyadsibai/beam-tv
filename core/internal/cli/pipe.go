@@ -32,8 +32,34 @@ import (
 // wakePoll is how soon after a wake the power is asked again.
 const wakePoll = 5 * time.Second
 
+// readAhead is how many lines the pipe reads ahead of what it has done.
+const readAhead = 64
+
 // sessionPipe runs beam's own pipe on s, which says its power through p.
 func (c *command) sessionPipe(ctx context.Context, s device.Session, p device.PowerPoller, in io.Reader, out io.Writer) error {
+	// Lines are read from the start, as they come, some ahead (as cectv's reader thread
+	// queued them): one that has come is taken before a poll is due
+	in, release := term.Interruptible(in)
+	defer release()
+	lines, quit := make(chan string, readAhead), make(chan struct{})
+	defer close(quit)
+	go func() {
+		defer close(lines)
+		r := bufio.NewReader(in)
+		for {
+			line, err := r.ReadString('\n')
+			if line != "" {
+				select {
+				case lines <- strings.TrimSuffix(line, "\n"):
+				case <-quit:
+					return
+				}
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
 	emit := func(line string) { io.WriteString(out, line+"\n") }
 	// idle fires once the session has gone unused for its IdleAfter (never, without Idler)
 	idler, _ := s.(device.Idler)
@@ -67,27 +93,6 @@ func (c *command) sessionPipe(ctx context.Context, s device.Session, p device.Po
 	}
 	emit(`{"ready": true, "keyboard": false}`)
 
-	in, release := term.Interruptible(in)
-	defer release()
-	lines, quit := make(chan string), make(chan struct{})
-	defer close(quit)
-	go func() {
-		defer close(lines)
-		r := bufio.NewReader(in)
-		for {
-			line, err := r.ReadString('\n')
-			if line != "" {
-				select {
-				case lines <- strings.TrimSuffix(line, "\n"):
-				case <-quit:
-					return
-				}
-			}
-			if err != nil {
-				return
-			}
-		}
-	}()
 	next := time.NewTimer(p.PollEvery())
 	defer next.Stop()
 	// do runs one line
@@ -107,11 +112,14 @@ func (c *command) sessionPipe(ctx context.Context, s device.Session, p device.Po
 			return
 		}
 		used()
-		if err != nil {
+		if err != nil && ctx.Err() == nil { // stopped (Ctrl-C): nothing to say, the pipe ends
 			fmt.Fprintf(c.stderr, "%s pipe: %s: %v\n", c.voice().tool, cmd, err)
 		}
 	}
 	for {
+		if ctx.Err() != nil { // stopped: not one more line, however many have come
+			return ctx.Err()
+		}
 		// A line that has come goes first: the poll and the idle wait are for when none
 		// has (as cectv's queue was read before it looked at the time)
 		select {
