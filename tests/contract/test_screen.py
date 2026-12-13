@@ -72,7 +72,10 @@ class Sealed(unittest.TestCase):
         for name in ("DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS"):
             self.refused(name, **{name: None})
             self.refused(name, **{name: "unix:path=/run/user/1000/bus"})
-        for name in ("WAYLAND_DISPLAY", "DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE"):
+            here = self.home.env[name]
+            self.refused(name, **{name: f"{here};unix:path=/run/user/1000/bus"})
+            self.refused(name, **{name: f"{here}/%2e%2e/%2e%2e/bus"})
+        for name in ("WAYLAND_DISPLAY", "DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE", "BASH_ENV", "ENV"):
             self.refused(name, **{name: "wayland-1"})
         self.refused("HYPRLAND_INSTANCE_SIGNATURE", HYPRLAND_INSTANCE_SIGNATURE="59f9f2688ac508a0584d1462151195a6c4992f99_17")
 
@@ -93,6 +96,16 @@ class Sealed(unittest.TestCase):
             with self.assertRaises(NotSealed):
                 run("tv-screen", "on", env={"XDG_RUNTIME_DIR": "/run/user/1000"})
         self.assertEqual(self.home.lines("runs"), [])
+
+    def test_sunshines_stand_in_writes_no_log_outside(self):
+        with tempfile.TemporaryDirectory() as outside:
+            log = pathlib.Path(outside) / "log"
+            log.write_text("someone's\n")
+            conf = self.home.sunshine_dir / "x.conf"
+            conf.write_text(f"log_path = {log}\n")
+            p = self.home.run("systemd-run", "--user", "sunshine", conf)
+            self.assertEqual((p.returncode, log.read_text()), (1, "someone's\n"))
+            self.assertFalse(self.home.sunshine_runs())
 
     def test_the_session_around_it_is_never_reached(self):
         """A pretend session around this process: sockets that count who connects, and programs

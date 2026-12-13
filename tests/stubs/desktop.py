@@ -150,10 +150,12 @@ class Desktop:
         cut = args.index("sunshine")
         conf = args[cut + 1]
         text = pathlib.Path(conf).read_text(encoding="utf-8")
+        log = pathlib.Path(re.search(r"^log_path = (.*)$", text, re.M)[1]).resolve()
+        if not log.is_relative_to(pathlib.Path(os.environ["HOME"]).resolve()):
+            return 1, f"a stand-in: log_path {log} is outside HOME"
         self.st["run"] = {"options": args[:cut], "conf": conf, "text": text}
         self.st["units"][UNIT] = True
-        log = re.search(r"^log_path = (.*)$", text, re.M)
-        pathlib.Path(log[1]).write_text("Info: Sunshine, a stand-in\n", encoding="utf-8")   # a new log each run
+        log.write_text("Info: Sunshine, a stand-in\n", encoding="utf-8")   # a new log each run
         self.acted = True
         return 0, ""
 

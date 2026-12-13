@@ -211,7 +211,9 @@ class AndroidHome(ScreenHome):
     def __init__(self, sim):
         super().__init__()
         self.sim = sim
-        (self.bin / "androidtv").symlink_to(atv.ANDROIDTV)
+        # By its own path, not a link: uv looks for a script's lock beside the path it's given,
+        # and without one asks PyPI
+        self.script("androidtv", f'exec "{atv.ANDROIDTV}" "$@"')
         (self.bin / "uv").symlink_to(shutil.which("uv"))
         self.adb_dir = self.root / "adb"
         self.adb_reset()

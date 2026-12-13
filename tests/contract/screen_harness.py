@@ -31,6 +31,7 @@ import fcntl
 import json
 import os
 import pathlib
+import re
 import shutil
 import signal
 import socket
@@ -96,13 +97,15 @@ def sealed(env, root):
             raise NotSealed(f"{name} is {env.get(name)!r}, outside the scratch home")
     for name in ("DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS"):
         kind, _, path = env.get(name, "").partition("=")
-        if kind != "unix:path" or not inside(path):
+        # (one address, spelled plainly: D-Bus takes a list, split at ";", and %xx in a path)
+        if kind != "unix:path" or any(c in path for c in ";,%") or not inside(path):
             raise NotSealed(f"{name} is {env.get(name)!r}: unset or elsewhere, it may lead to the real one")
     for name in ("PIPEWIRE_RUNTIME_DIR", "PULSE_RUNTIME_PATH"):
         if not inside(env.get(name, "")):
             raise NotSealed(f"{name} is {env.get(name)!r}, outside the scratch home")
     for name, value in env.items():
-        if name in ("WAYLAND_DISPLAY", "DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE", "SWAYSOCK", "WAYLAND_SOCKET"):
+        if name in ("WAYLAND_DISPLAY", "DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE", "SWAYSOCK", "WAYLAND_SOCKET",
+                    "BASH_ENV", "ENV"):   # (the last two: files a shell runs before the script)
             raise NotSealed(f"{name}={value} is passed on")
         if name == "HYPRLAND_INSTANCE_SIGNATURE" and not value.startswith("sim-"):
             raise NotSealed(f"HYPRLAND_INSTANCE_SIGNATURE={value} isn't a stand-in's")
@@ -187,8 +190,14 @@ class ScreenHome(harness.Home):
         if unknown:
             raise KeyError(f"not in the desktop's state: {unknown}")
         with self.locked():
-            path = self.desktop_dir / "state.json"
-            path.write_text(json.dumps({**(self.state() if path.exists() else {}), **changes}))
+            old = self.state() if (self.desktop_dir / "state.json").exists() else {}
+            self.save({**old, **changes})
+
+    def save(self, st):
+        """In one step, as the stand-ins do: state() may read it at any moment."""
+        tmp = self.desktop_dir / "state.tmp"
+        tmp.write_text(json.dumps(st))
+        tmp.replace(self.desktop_dir / "state.json")
 
     @contextlib.contextmanager
     def locked(self):
@@ -228,7 +237,7 @@ class ScreenHome(harness.Home):
                     st["sinks"].append(sink)
                     st["modules"]["536870914"] = sink
                 st["default_sink"] = sink
-                (self.desktop_dir / "state.json").write_text(json.dumps(st))
+                self.save(st)
             with open(self.sunshine_dir / "sunshine.log", "a", encoding="utf-8") as f:
                 f.write(f"[2026-12-13 10:00:00.000]: Info: CLIENT {'CONNECTED' if connected else 'DISCONNECTED'}\n")
 
@@ -360,8 +369,7 @@ class ScreenTestCase(unittest.TestCase):
         """Starts tv-screen <args>, waits until it's where hold() said, and sends the signal to
         its process group, as a terminal's Ctrl-C does (SIGKILL: to all of it at once).
         What it printed, and its exit code as a shell says it: 143 after a SIGTERM, whether it
-        exits so or the signal ends it. (bash's own "Terminated ..." line, for what it was
-        running, is left out: it's not tv-screen's.)"""
+        exits so or the signal ends it."""
         p = self.home.popen(name, *(["screen"] if name == "beam" else []), *args, **kw)
         try:
             lg.wait_for(lambda: (self.home.desktop_dir / "hanging").exists() or p.poll() is not None, 60,
@@ -371,7 +379,8 @@ class ScreenTestCase(unittest.TestCase):
             out, err = p.communicate(timeout=60)
         finally:
             harness.stop_group(p)
-        err = "".join(ln for ln in err.splitlines(True) if not ln.startswith("Terminated "))
+        if not SCREEN_IN_GO:
+            err = BASH_SAID.sub("", err)
         return subprocess.CompletedProcess(args, p.returncode if p.returncode >= 0 else 128 - p.returncode, out, err)
 
 
@@ -399,4 +408,8 @@ class Moonlight:
         self.thread.join(20)
 
 
+# What bash itself says of a command of the script's that a SIGTERM ended, before the script says
+# anything: "Terminated" alone (5.2), or with the command after it (5.3). Only bash's to say: in
+# Go nothing is taken out
+BASH_SAID = re.compile(r"\A(?:Terminated(?: {2,}.*)?\n)+")
 SIGNALS = ((signal.SIGINT, 130), (signal.SIGTERM, 143))
