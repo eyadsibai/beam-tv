@@ -773,8 +773,8 @@ class SpeakerTextStaysOut(Sandbox):
 
 class SpeakerTextStaysOutGo(SpeakerTextStaysOut):
     """The same through the Go beam: beam-core beside a copy of beam, as an install has it.
-    It does a Sonos's vol, mute and beam sonos itself (Go core phase 4, #99, part 2), and
-    hands the other speakers back to the bash beam, so both are checked here."""
+    It does every speaker's vol and mute, and beam sonos, itself (Go core phase 4, #99,
+    parts 2 and 3)."""
 
     @classmethod
     def setUpClass(cls):
@@ -817,6 +817,19 @@ class SpeakerTextStaysOutGo(SpeakerTextStaysOut):
                                                    r"\(its message is on stderr\)$")
                 self.assertRegex(self.lines()[-2], rf" sonos DEBUG \[\d+\] failed: {said} ")
         self.check_log("nonsense", "owned")
+
+    def test_the_go_beam_said_the_other_speakers_failures(self):
+        self.heos.set(refuse={"eid": 2, "text": f"{SECRET} refusal"})
+        self.mc.set(mode="bad-header")   # Go's own error would quote the header line
+        for args, kind, said in ((["vol"], "HEOS", "refused it"), (["-s", "study", "mute"], "MusicCast", "answered something odd")):
+            with self.subTest(args=args):
+                r = self.beam(*args)
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertRegex(self.lines()[-1], rf" beam-core ERROR \[\d+\] {args[-1]}: exit 1 in .*: the {kind} speaker "
+                                                   rf"{said} \(its message is on stderr\)$")
+                self.assertRegex(self.lines()[-2], rf" speaker DEBUG \[\d+\] failed: the {kind} speaker {said} ")
+                self.assertNotIn("secret", r.stderr)
+        self.check_log(SECRET, "refusal", "secret")
 
 
 class WebLogTests(Sandbox):
