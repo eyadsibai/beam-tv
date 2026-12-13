@@ -2962,6 +2962,9 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
                         self.assertEqual((p.returncode, p.stdout, self.unwarned(p)), (1, "", said))
                         self.assertLess(time.monotonic() - start, 25)   # wait-tv doesn't wait for it
                         self.assertEqual(self.ran(), [])
+                with self.subTest(kind=kind, api=api, args="status --json"):   # only that it can't be reached
+                    p = self.beam("status", "--json", BEAM_NO_CORE="1")
+                    self.assertEqual((p.returncode, self.unwarned(p), json.loads(p.stdout)["tv"]["reachable"]), (0, "", False))
             with self.subTest(kind=kind, api=needs):
                 self.api.write_text(f"{needs}\n")
                 p = self.beam("wait-tv", "30", BEAM_NO_CORE="1")
@@ -2979,6 +2982,7 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
         tvs = 'BEAM_TV=den\nBEAM_TV_den="lg 127.250.250.250{}"\nBEAM_SPEAKER_bar="sonos 127.0.0.1"\n'
         linked, alone = tvs.format(" speaker=bar"), tvs.format("")
         other = linked + 'BEAM_TV_other="lg 127.250.250.250"\n'
+        named = alone + 'BEAM_SPEAKER_living_room="sonos 127.0.0.1"\n'
         too_old = self.too_old(self.SPEAKER, 4, self.SPEAKER_API)
         tv_missing = (f"beam: {self.TV} are in beam-core, which isn't installed beside {self.script}; install Go "
                    "and run ./install.sh in the checkout, or install Beam's package\n")
@@ -2993,7 +2997,8 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
             for conf, line in ((linked, "vol 20"), (linked, "volume up   # louder"), (linked, "mute"), (linked, "unmute"),
                                (linked, "sonos mute on"), (linked, "\tvol 5"), (alone, "-s bar vol 20"),
                                (alone, "--speaker=bar mute"), (alone, "-t den --speaker bar vol 5"),
-                               (alone, "--tv=den --sonos bar vol 5"), (linked, 'vol "5"'), (linked, "vol 5".rjust(8))):
+                               (alone, "--tv=den --sonos bar vol 5"), (linked, 'vol "5"'), (linked, '"vol" 5'),
+                               (alone, "-s 'bar' vol 20"), (named, '-s "living room" vol 20   # "louder"'), (linked, "vol 5".rjust(8))):
                 with self.subTest(there=there, line=line):
                     self.conf(conf)
                     p = self.scene(f"# a film\n\napp netflix\n{line}\n")
@@ -3026,7 +3031,7 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
         needing = ["key up", "on", "off", "status", "tv status", "tv off", "vol 5", "volume", "mute", "unmute", "pipe", "remote",
                    "app x", "apps --all", "close", "input 1", "notify hi", "open https://a.example", "type x", "gridtype x",
                    "shot", "peek", "play", "pause", "stop", "ff", "rew", "pair", "youtube x", "youtube search --on-tv x",
-                   "devmode", "wait-tv 1", "-t other key up", "--tv=other vol 5", "  key up  # louder"]
+                   "devmode", "wait-tv 1", "-t other key up", "--tv=other vol 5", "  key up  # louder", '"key" up', "-t 'other' key up"]
         not_needing = ["tvs", "# key up", "apps --json", "off --cancel", "off --in", "off --in=", "tv off --cancel",
                        "youtube search", "youtube", "-t box vol", "-t nosuch key up", "another"]
         for kind, needs in self.TV_API.items():
@@ -3088,6 +3093,9 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
         p = self.beam("status")
         self.assertEqual((p.returncode, p.stdout, p.stderr),
                          (1, "", said.replace(self.SPEAKER, self.TV)))
+        # but not status --json's, which says it can't be reached
+        p = self.beam("status", "--json")
+        self.assertEqual((p.returncode, p.stderr, json.loads(p.stdout)["tv"]["reachable"]), (0, "", False))
 
     def test_a_different_one_is_still_execd(self):
         # beam becomes beam-core, so a signal sent to beam's pid (peek's mpv, say) reaches it

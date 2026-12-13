@@ -1321,7 +1321,7 @@ status_json() {
   jq -n \
     --arg backend "${BEAM_TV_KIND:-lg}" --arg id "$BEAM_TV" --arg sonos_id "$BEAM_SONOS_NAME" \
     --argjson tvs "$("${SETTINGS[@]}" tvs --json)" --argjson speakers "$("${SETTINGS[@]}" speakers --json)" \
-    --arg rc "$(cat "$tmp/tv.rc")" \
+    --arg rc "$(cat "$tmp/tv.rc" 2>/dev/null || echo 1)" \
     --arg power "$(field power)" --arg app "$(field app)" --arg name "$(field tv)" \
     --arg tvvol "${tvvol%% *}" --arg tvmuted "$([[ $tvvol == *muted* ]] && echo 1)" \
     --arg vol "$(sonos_field volume)" --arg mute "$(sonos_field mute)" \
@@ -1410,6 +1410,20 @@ print(json.dumps(rows, indent=2, ensure_ascii=False))
 PY
 }
 
+# scene_words <line>: the words of a scene's line, quotes as a shell's, in the caller's array w,
+# and the line without its comment in the caller's line; 1 when there's nothing in it.
+scene_words() {
+  # A comment starts the line or follows a space, so a # inside a word (a URL's) stays
+  [[ $1 != \#* ]] || return 1
+  line="${1%%[[:space:]]#*}"
+  [[ -n ${line//[[:space:]]} ]] || return 1
+  if [[ $line == *[\'\"]* ]]; then
+    mapfile -d '' -t w < <("$PYTHON" -c 'import shlex, sys; sys.stdout.buffer.write(b"".join(a.encode() + b"\0" for a in shlex.split(sys.argv[1])))' "$line")
+  else
+    read -ra w <<<"$line"
+  fi
+}
+
 # scene_can_run <scene file>: whether beam-core has what the scene's lines for an LG, Samsung or
 # HDMI-CEC TV, and for a speaker, need of it (CORE_WHY: why not). Not told: what another scene in
 # it needs, and what a program it runs does (beam cast, beam screen).
@@ -1418,7 +1432,7 @@ scene_can_run() {
   local line
   local -a w
   while IFS= read -r line || [[ -n $line ]]; do
-    read -ra w <<<"$line"
+    scene_words "$line" 2>/dev/null || continue
     scene_line_can_run "${w[@]}" || return 1
   done <"$1"
 }
@@ -1463,21 +1477,13 @@ run_scene() {
   IN_SCENE=1
   # Before its first line: a scene that beam-core is too old for stops with nothing done, not halfway
   scene_can_run "$file" || die "$CORE_WHY"
-  local -a args
+  local -a w
   while IFS= read -r line || [[ -n $line ]]; do
-    # A comment starts the line or follows a space, so a # inside a word (a URL's) stays
-    [[ $line == \#* ]] && continue
-    line="${line%%[[:space:]]#*}"
-    [[ -z ${line//[[:space:]]} ]] && continue
+    scene_words "$line" || continue
     echo "> beam $line"
-    if [[ $line == *[\'\"]* ]]; then
-      mapfile -d '' -t args < <("$PYTHON" -c 'import shlex, sys; sys.stdout.buffer.write(b"".join(a.encode() + b"\0" for a in shlex.split(sys.argv[1])))' "$line")
-    else
-      read -ra args <<<"$line"
-    fi
-    case "${args[0]}" in
-      -t|--tv|--tv=*|-s|--speaker|--speaker=*|--sonos|--sonos=*) "$0" "${args[@]}" ;;  # another TV or speaker: its own run
-      *) main "${args[@]}" ;;
+    case "${w[0]}" in
+      -t|--tv|--tv=*|-s|--speaker|--speaker=*|--sonos|--sonos=*) "$0" "${w[@]}" ;;  # another TV or speaker: its own run
+      *) main "${w[@]}" ;;
     esac
   done <"$file"
 }
