@@ -34,7 +34,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Seconds per module, by suite. Linux's are main run 49053882370's (test_beam_discover, _logs and _settings: run
 # 49110723421's, with the tests added since)
 UNIT_LINUX = {
-    "contract.test_beam_androidtv": 269, "contract.test_beam_cec": 96, "contract.test_beam_chromecast": 89,
+    "contract.test_beam_androidtv": 269, "contract.test_beam_chromecast": 89,
     "contract.test_beam_discover": 66, "contract.test_beam_logs": 3, "contract.test_beam_settings": 19,
     "contract.test_beam_lg": 88, "contract.test_beam_lg_apps": 89, "contract.test_beam_lg_pipe": 22,
     "contract.test_beam_lg_screen": 73, "contract.test_beam_lg_youtube": 83,
@@ -61,7 +61,7 @@ UNIT_MACOS = {
     "test_web": 44,
 }
 CONTRACT_GO_MACOS = {
-    "test_beam_androidtv": 530, "test_beam_cec": 17, "test_beam_chromecast": 98, "test_beam_lg": 111,
+    "test_beam_androidtv": 530, "test_beam_chromecast": 98, "test_beam_lg": 111,
     "test_beam_lg_apps": 49, "test_beam_lg_pipe": 22, "test_beam_lg_screen": 37, "test_beam_lg_youtube": 128,
     "test_beam_samsung": 244, "test_beam_settings": 4, "test_beam_speakers": 43, "test_cast_pipe": 80, "test_dlna": 35, "test_lg": 72,
     "test_lg_local": 2, "test_lg_screen": 12, "test_names": 187,

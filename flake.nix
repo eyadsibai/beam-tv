@@ -16,7 +16,7 @@
 
       # The Go core (core/): one program, beam-core, that dlna and beam run. Standard library only,
       # so there's nothing to vendor.
-      beamCore = { lib, buildGoModule, python3 }:
+      beamCore = { lib, buildGoModule, python3, jq }:
         buildGoModule {
           pname = "beam-core";
           inherit version;
@@ -28,8 +28,9 @@
           postInstall = ''
             rm $out/bin/atv-sim
           '';
-          # go test compares the Python-compatible helpers with python3 itself
-          nativeCheckInputs = [ python3 ];
+          # go test compares the Python-compatible helpers with python3 itself, and runs the
+          # bash beam (core/internal/contract), which needs jq
+          nativeCheckInputs = [ python3 jq ];
           __darwinAllowLocalNetworking = true;
           meta = {
             description = "Beam's Go core (dlna)";

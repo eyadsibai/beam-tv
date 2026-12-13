@@ -333,7 +333,12 @@ jobs:
       - name: go test
         working-directory: core
         # -race: some tests (the YouTube lounge's lock) catch their bug only with it; ~15 s more
-        run: go test -race ./...
+        run: BEAM_CONTRACT_STRICT=1 go test -race ./...
+      # The contract tests written in Go (internal/contract) ran above against the Go beam.
+      # -v: it says whether the run got a network of its own, and what it skipped
+      - name: Contract tests in Go, against the bash beam
+        working-directory: core
+        run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=python go test -v ./internal/contract/...
       - name: Cross-compile
         working-directory: core
         run: |
@@ -451,6 +456,14 @@ jobs:
 
       # The rest of the macOS checks, in one shard only: a macOS runner fewer. The second, as
       # the first has the longest module, which no split makes shorter
+      - name: Contract tests in Go, against both beams
+        if: strategy.job-index == 1
+        working-directory: core
+        run: |
+          for impl in go python; do
+            BEAM_CONTRACT_STRICT=1 BEAM_IMPL=$impl go test -v ./internal/contract/...
+          done
+
       - name: macOS app's Shell against real commands
         if: strategy.job-index == 1
         run: macos/test-shell.sh
