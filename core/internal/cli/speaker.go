@@ -145,6 +145,9 @@ func (b *command) askSpeaker(ctx context.Context) (said <-chan device.SpeakerSta
 	if ok {
 		c, ok = b.openSpeaker(cfg) // a kind there's no driver for has no answer, as in bash
 	}
+	if ok && c.setup != nil {
+		c.logged(c.setup)
+	}
 	if !ok || c.setup != nil {
 		ch <- device.SpeakerStatus{}
 		return ch

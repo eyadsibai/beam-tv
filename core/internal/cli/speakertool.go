@@ -53,9 +53,10 @@ var speakerField = regexp.MustCompile(`^(zone|pid|port)=[^\s]*$`)
 func (b *beam) speakerTool(ctx context.Context, args []string) int {
 	usage := func() int {
 		fmt.Fprint(b.stderr, speakerToolUsage)
+		b.logErr = "usage: beam-core speaker KIND HOST COMMAND"
 		return 2
 	}
-	if len(args) < 3 {
+	if len(args) < 3 || args[1] == "" { // (no host at all would be this computer)
 		return usage()
 	}
 	cfg := device.SpeakerConfig{Kind: args[0], Host: args[1], Fields: map[string]string{}}

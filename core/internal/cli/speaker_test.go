@@ -370,10 +370,11 @@ func TestSpeakerCommandsHandedBack(t *testing.T) {
 		}
 	}
 	t.Setenv("BEAM_SONOS_PORT", "x")
-	for _, args := range [][]string{{"mute"}, {"status"}, {"status", "--json"}} {
-		if code, out, errs, _, handed := runBeam(t, args...); !handed || code != 127 || out != "" {
-			t.Errorf("BEAM_SONOS_PORT=x %q: exit %d %q %q, handed back %v", args, code, out, errs, handed)
-		}
+	if code, _, errs, _, handed := runBeam(t, "mute"); !handed || code != 127 {
+		t.Errorf("BEAM_SONOS_PORT=x: exit %d %q, handed back %v", code, errs, handed)
+	}
+	if code, out, _, _, handed := runBeam(t, "status"); handed || code != 0 || !strings.HasSuffix(out, "sonos:   volume ?, ?\n") {
+		t.Errorf("BEAM_SONOS_PORT=x status: exit %d %q, handed back %v", code, out, handed)
 	}
 	// a speaker with no address isn't one: vol is the TV's, as in the bash beam
 	if _, ok := speakerOf(config.ParseSpeaker("sonos")); ok {

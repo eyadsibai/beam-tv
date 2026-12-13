@@ -486,8 +486,10 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 		return c.mute(ctx, o == opMute)
 	}
-	// Go has the kinds in goKinds (none set up is an LG TV, as in the bash beam: LGTV_HOST,
-	// or mDNS, finds it).
+	// The rest is the TV's, whatever speaker is linked (beam tv vol, and the pipe's and the
+	// remote's volume keys), but for beam status, which has a line for the speaker too. Go has
+	// the kinds in goKinds (none set up is an LG TV, as in the bash beam: LGTV_HOST, or mDNS,
+	// finds it).
 	if _, ok := goKinds[kind]; kind != "" && !ok {
 		return b.declined()
 	}
@@ -502,13 +504,6 @@ func (b *beam) run(ctx context.Context, args []string) int {
 			return b.declined()
 		}
 		o, rest = parseTool(tk, words[1:])
-	}
-	// The rest is the TV's, whatever speaker is linked (beam tv vol, the pipe's and the
-	// remote's volume keys), but for beam status, which has a line for the speaker
-	if hasSpeaker && (o == opStatus || o == opStatusJSON) && device.HasSpeaker(spkCfg.Kind) {
-		if _, ok := b.openSpeaker(spkCfg); !ok { // set up so that only the bash beam has words for it
-			return b.declined()
-		}
 	}
 	// The TV's tool's refusals by name come first, whatever the arguments: what the TV
 	// can't do (cec: "can't open apps", below, once the driver's open) and the commands
