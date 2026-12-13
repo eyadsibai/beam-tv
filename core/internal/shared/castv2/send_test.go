@@ -123,11 +123,13 @@ func TestDeadlineWaitingToSend(t *testing.T) {
 }
 
 // answer answers the request in m as the device would: its volume level is the requestId,
-// so each request can tell its own answer.
+// and it has the request's mark, if any, so each request can tell its own answer.
 func answer(c *Conn, m Message) {
-	id := requestID(parsePayload(m.Payload))
+	p := parsePayload(m.Payload)
+	id := requestID(p)
+	mark, _ := json.Marshal(p["mark"])
 	c.handle(Message{Source: Platform, Dest: Sender, Namespace: NSReceiver,
-		Payload: fmt.Sprintf(`{"type":"RECEIVER_STATUS","requestId":%d,"status":{"volume":{"level":%d}}}`, id, id)})
+		Payload: fmt.Sprintf(`{"type":"RECEIVER_STATUS","requestId":%d,"mark":%s,"status":{"volume":{"level":%d}}}`, id, mark, id)})
 }
 
 // A caller whose deadline passes while its message goes out (the device is slow to take it)
@@ -135,15 +137,14 @@ func answer(c *Conn, m Message) {
 func TestDeadlineWhileSending(t *testing.T) {
 	c, theirs := piped(t)
 	const inFlight = 5
-	type result struct {
-		st  ReceiverStatus
-		err error
-	}
-	results := make(chan result, inFlight)
-	for range inFlight {
+	results := make(chan error, inFlight)
+	for i := range inFlight {
 		go func() {
-			st, err := c.GetStatus(context.Background())
-			results <- result{st, err}
+			p, err := c.Request(context.Background(), Platform, NSReceiver, Payload{"type": "GET_STATUS", "mark": i})
+			if n, ok := number(p["mark"]); err == nil && (!ok || n.Value != float64(i)) {
+				err = fmt.Errorf("%d got the answer to %v", i, p["mark"])
+			}
+			results <- err
 		}()
 	}
 	var asked []Message
@@ -182,16 +183,10 @@ func TestDeadlineWhileSending(t *testing.T) {
 	for _, m := range asked {
 		answer(c, m)
 	}
-	seen := map[float64]bool{}
 	for range inFlight {
-		r := <-results
-		if r.err != nil {
-			t.Errorf("in flight: %v", r.err)
+		if err := <-results; err != nil {
+			t.Errorf("in flight: %v", err)
 		}
-		seen[r.st.Level] = true
-	}
-	if len(seen) != inFlight {
-		t.Errorf("answers mixed up: %v", seen)
 	}
 	// and the connection still takes messages
 	go func() { answer(c, first(theirs)) }()
@@ -383,18 +378,40 @@ func TestPayloadWithMoreAfterIt(t *testing.T) {
 	}
 }
 
-// An answer that came just before the connection closed, or the wait ended, is the answer.
+// Whoever waits for a status has it before Follow asks the new app for its own: that may
+// have to wait its turn.
+func TestAnswerBeforeFollowing(t *testing.T) {
+	c, _ := piped(t)
+	c.Follow()
+	c.sending <- struct{}{} // someone else's turn, until the test ends
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err := c.Await(ctx, 5*time.Second, func(m Message, _ Payload) bool { return m.Namespace == NSReceiver }, func(context.Context) error {
+		go c.handle(Message{Source: Platform, Namespace: NSReceiver, Payload: `{"type":"RECEIVER_STATUS","status":{"applications":[` +
+			`{"appId":"X","sessionId":"s","transportId":"app","namespaces":[{"name":"` + NSMedia + `"}]}]}}`})
+		return nil
+	})
+	if err != nil {
+		t.Error(err)
+	}
+}
+
+// An answer that came just before the connection closed, or the wait ended (for a turn to
+// send too), is the answer.
 func TestAnswerThenClosed(t *testing.T) {
 	for range 200 {
-		for _, end := range []string{"closed", "cancelled"} {
+		for _, end := range []string{"closed", "cancelled", "not sent"} {
 			c, _ := piped(t)
 			ctx, cancel := context.WithCancel(context.Background())
 			_, err := c.Await(ctx, time.Second, func(Message, Payload) bool { return true }, func(context.Context) error {
 				c.handle(Message{Source: "app", Namespace: NSMedia, Payload: `{"type":"MEDIA_STATUS"}`})
-				if end == "closed" {
+				switch end {
+				case "closed":
 					c.shut(ErrClosed)
-				} else {
+				case "cancelled":
 					cancel()
+				default:
+					return context.DeadlineExceeded
 				}
 				return nil
 			})
@@ -403,5 +420,15 @@ func TestAnswerThenClosed(t *testing.T) {
 				t.Fatalf("%s: %v", end, err)
 			}
 		}
+	}
+}
+
+// A message that can't be sent is said so at once, not once the wait for its answer ends.
+func TestSendFails(t *testing.T) {
+	c, _ := piped(t)
+	_, err := c.Await(context.Background(), 2*time.Second, func(Message, Payload) bool { return true },
+		func(context.Context) error { return errFrame })
+	if !errors.Is(err, errFrame) {
+		t.Error(err)
 	}
 }

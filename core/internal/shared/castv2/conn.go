@@ -287,19 +287,19 @@ func (c *Conn) Await(ctx context.Context, wait time.Duration, match func(Message
 	c.waiters = append(c.waiters, w)
 	c.mu.Unlock()
 	defer c.drop(w)
-	if send != nil {
-		if err := send(ctx); err != nil {
-			return nil, ended(err)
-		}
-	}
 	var err error
-	select {
-	case p := <-w.got:
-		return p, nil
-	case <-ctx.Done():
-		err = ended(ctx.Err())
-	case <-c.done:
-		err = c.closedErr()
+	if send != nil {
+		err = ended(send(ctx))
+	}
+	if err == nil {
+		select {
+		case p := <-w.got:
+			return p, nil
+		case <-ctx.Done():
+			err = ended(ctx.Err())
+		case <-c.done:
+			err = c.closedErr()
+		}
 	}
 	select {
 	case p := <-w.got: // it came all the same, just before
@@ -399,7 +399,7 @@ func (c *Conn) handle(m Message) {
 				delete(c.media, old.TransportID)
 			}
 			c.mu.Unlock()
-			c.follow(st)
+			defer c.follow(st) // once whoever waits for this has it: follow sends
 		}
 	case NSMedia:
 		if Type(p) == "MEDIA_STATUS" {

@@ -457,6 +457,9 @@ func media(ctx context.Context, c *castv2.Conn, cmd string, build func() (string
 		return fmt.Errorf("the Cast device didn't %s (%w)", cmd, err)
 	}
 	_, err = c.MediaCommand(ctx, st.TransportID, strings.ToUpper(cmd), extra)
+	if errors.Is(err, castv2.ErrNoSession) && c.Err() != nil { // it can't know of one
+		err = castv2.ErrClosed
+	}
 	if err != nil && !errors.As(err, new(castv2.RefusedError)) {
 		return failed(cmd, request, err)
 	}

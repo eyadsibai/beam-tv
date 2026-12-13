@@ -517,6 +517,17 @@ func TestLinkCloseWaits(t *testing.T) {
 	}
 }
 
+// With nothing playing too, a lost connection is what's said, by stop as well.
+func TestPipeLostWhileIdle(t *testing.T) {
+	d, _ := fakeDevice(t)
+	h := start(t, d).ready()
+	d.Close()
+	h.until(`"connected": false`)
+	for _, cmd := range []string{"play", "stop"} {
+		h.says(`{"id": 1, "cmd": "`+cmd+`"}`, `{"id": 1, "error": "the Cast device didn't `+cmd+` (the connection to it was lost)"}`)
+	}
+}
+
 func dials(d *casttest.Device) int {
 	d.Mu.Lock()
 	defer d.Mu.Unlock()
