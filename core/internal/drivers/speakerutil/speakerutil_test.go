@@ -116,7 +116,7 @@ func TestLost(t *testing.T) {
 
 // Straight to the speaker, on a connection of its own, and the reply as it was sent.
 func TestTransport(t *testing.T) {
-	tr := Transport(nil, &FirstLine{})
+	tr := Transport(context.Background(), nil, &FirstLine{})
 	if tr.Proxy != nil || !tr.DisableKeepAlives || !tr.DisableCompression {
 		t.Errorf("a proxy %v, DisableKeepAlives %v, DisableCompression %v", tr.Proxy != nil, tr.DisableKeepAlives, tr.DisableCompression)
 	}

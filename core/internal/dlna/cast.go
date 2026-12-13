@@ -71,9 +71,12 @@ func findSubs(path string) string {
 	return ""
 }
 
+// findTime is how long localIPFor looks host up for (a var for tests).
+var findTime = 10 * time.Second
+
 // localIPFor is the address this machine reaches host from (no packet is sent).
 func localIPFor(ctx context.Context, host string) (string, error) {
-	c, err := netdial.Dialer{Timeout: 10 * time.Second}.DialContext(ctx, "udp4", net.JoinHostPort(host, "9"))
+	c, err := netdial.Dialer{Timeout: findTime}.DialContext(ctx, "udp4", net.JoinHostPort(host, "9"))
 	if err != nil {
 		return "", fmt.Errorf("can't reach %s: %s", host, reasonFor(err))
 	}
