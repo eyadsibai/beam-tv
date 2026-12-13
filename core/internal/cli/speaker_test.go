@@ -24,24 +24,29 @@ import (
 // sonosFake is a Sonos on 127.0.0.1 (BEAM_SONOS_PORT points at it): what it was sent, as
 // "<action> <the last argument's value>", and a fault for the actions in refuse.
 type sonosFake struct {
-	mu     sync.Mutex
-	got    []string
-	refuse map[string]string // action: the fault's errorCode, as sent (may hold escapes)
-	volume int
-	muted  bool
+	mu      sync.Mutex
+	got     []string
+	refuse  map[string]string // action: the fault's errorCode, as sent (may hold escapes)
+	volume  int
+	muted   bool
+	playing string // what it says it's doing
+	before  func() // run as each request comes
 }
 
 var soapAction = regexp.MustCompile(`#(\w+)"$`)
 var lastArg = regexp.MustCompile(`<(\w+)>([^<]*)</(\w+)></u:`)
 
 func newSonosFake(t *testing.T) *sonosFake {
-	f := &sonosFake{refuse: map[string]string{}, volume: 25}
+	f := &sonosFake{refuse: map[string]string{}, volume: 25, playing: "PAUSED_PLAYBACK"}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		action := soapAction.FindStringSubmatch(r.Header.Get("Soapaction"))[1]
 		value := ""
 		if m := lastArg.FindStringSubmatch(string(body)); m != nil && m[1] != "InstanceID" && m[1] != "Channel" {
 			value = m[2]
+		}
+		if f.before != nil {
+			f.before()
 		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -66,7 +71,7 @@ func newSonosFake(t *testing.T) *sonosFake {
 		case "SetMute":
 			f.muted = value == "1"
 		case "GetTransportInfo":
-			out = "<CurrentTransportState>PAUSED_PLAYBACK</CurrentTransportState>"
+			out = "<CurrentTransportState>" + f.playing + "</CurrentTransportState>"
 		}
 		fmt.Fprintf(w, "<s:Envelope><s:Body>%s</s:Body></s:Envelope>", out)
 	}))
