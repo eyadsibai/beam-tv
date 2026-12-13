@@ -31,6 +31,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -197,6 +198,11 @@ class BeamTestCase(unittest.TestCase):
     def nothing_left(self):
         """No stand-in still runs, none was sent `q`, and each held session was stopped as
         Ctrl+C stops it."""
+        # A second to go: when beam has only just ended, one that the kernel stops for it (or a
+        # test that failed early) can still be there for a moment
+        end = time.monotonic() + 1
+        while any(running(pid) and is_stub(pid) for pid in self.home.pids()) and time.monotonic() < end:
+            time.sleep(0.02)
         for pid in self.home.pids():
             if running(pid) and is_stub(pid):
                 with contextlib.suppress(OSError):
