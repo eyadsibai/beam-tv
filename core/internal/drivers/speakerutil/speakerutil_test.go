@@ -5,10 +5,12 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
@@ -119,6 +121,20 @@ func TestTransport(t *testing.T) {
 	tr := Transport(context.Background(), nil, &FirstLine{})
 	if tr.Proxy != nil || !tr.DisableKeepAlives || !tr.DisableCompression {
 		t.Errorf("a proxy %v, DisableKeepAlives %v, DisableCompression %v", tr.Proxy != nil, tr.DisableKeepAlives, tr.DisableCompression)
+	}
+}
+
+// A lookup that ran out of the call's time is that, not a name that can't be resolved.
+func TestTransportOutOfTime(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	tr := Transport(ctx, func(ctx context.Context, _, _ string) (net.Conn, error) {
+		<-ctx.Done()
+		return nil, &net.DNSError{Err: "i/o timeout", IsTimeout: true}
+	}, &FirstLine{})
+	req, _ := http.NewRequest("GET", "http://den.local/", nil) // without ctx: its own end isn't what's tested
+	if _, err := tr.RoundTrip(req); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("%v", err)
 	}
 }
 

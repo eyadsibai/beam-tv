@@ -430,7 +430,10 @@ func TestSilentDNS(t *testing.T) {
 	port := listen(t)
 	useDNS(t, &dns{mode: "silent"})
 	runs := useGetent(t, hasDen)
-	for _, limit := range []time.Duration{0, 4 * time.Second, 400 * time.Millisecond} {
+	for _, limit := range []time.Duration{0, 4 * time.Second, time.Second} {
+		if limit == time.Second { // half of what there is, if that's less
+			goLookupTime = time.Hour
+		}
 		start := time.Now()
 		c, err := Dialer{Timeout: limit}.DialContext(context.Background(), "tcp", "den:"+port)
 		if err != nil {
@@ -441,6 +444,7 @@ func TestSilentDNS(t *testing.T) {
 			t.Errorf("with %v: after %v", limit, took)
 		}
 	}
+	goLookupTime = 300 * time.Millisecond
 	if ips, err := LookupIPAddr(context.Background(), "den"); err != nil || len(ips) != 1 {
 		t.Errorf("%v, %v", ips, err)
 	}
@@ -456,11 +460,19 @@ func TestSilentDNS(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 
+	// a .local name getent was asked for first: nobody else is left to ask, so DNS has the rest
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	start := time.Now()
+	if _, err := LookupIPAddr(ctx, "gone.local"); err == nil || time.Since(start) < 900*time.Millisecond {
+		t.Errorf("%v after %v", err, time.Since(start))
+	}
+
 	// found in time, then slow to connect: that's not the lookup's time
 	useDNS(t, &dns{mode: "no", names: map[string]string{"indns.test": "127.0.0.1"}})
 	runs = useGetent(t, hasDen)
 	_, hung, _ := net.SplitHostPort(hanging(t))
-	start := time.Now()
+	start = time.Now()
 	_, err = Dialer{Timeout: time.Second}.DialContext(context.Background(), "tcp", "indns.test:"+hung)
 	if s, _ := py.OSError(err); s != "timed out" || time.Since(start) < 900*time.Millisecond || runs() != "" {
 		t.Errorf("%v after %v, getent %q", err, time.Since(start), runs())
