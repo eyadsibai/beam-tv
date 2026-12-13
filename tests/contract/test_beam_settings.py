@@ -13,6 +13,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import time
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -90,6 +91,16 @@ class Lists(SettingsTestCase):
                 self.ok("speakers", out="\n")   # one empty line
                 self.ok("speakers", "--json", out="[]\n")
 
+    def test_the_order_of_a_tvs_fields(self):
+        self.write('BEAM_TV_living="lg 192.0.2.20 cast=abc-1 speaker=den sonos=arc mac=aa:bb:cc:dd:ee:ff"\n'
+                   'BEAM_TV_odd=""\n')
+        self.ok("tvs", out="* living         lg         192.0.2.20       mac=aa:bb:cc:dd:ee:ff  sonos=arc  speaker=den  cast=abc-1\n"
+                           "  odd            ?\n")
+
+    def test_json_is_ascii(self):
+        self.write('BEAM_TV_living="lg télé.example"\n')
+        self.ok("tvs", "--json", out='[{"name": "living", "kind": "lg", "host": "t\\u00e9l\\u00e9.example", "current": true}]\n')
+
     def test_anything_after_them_is_refused(self):
         self.write(CONFIG)
         for args in (("tvs", "--yaml"), ("tvs", "--json", "living"), ("speakers", "arc")):
@@ -127,6 +138,8 @@ class Use(SettingsTestCase):
             with self.subTest(word=word):
                 self.ok("use", word, out=f"commands now go to {name}\n")
                 self.assertIn(f"\nBEAM_TV={name}\n", self.conf())
+        self.write('BEAM_TV_the_television_in_the_lo="lg 192.0.2.20"\n')   # setup cuts a name at 24 letters
+        self.ok("use", "The television in the lobby", out="commands now go to the_television_in_the_lo\n")
 
     def test_a_name_that_isnt_there(self):
         self.write(CONFIG)
@@ -175,6 +188,13 @@ class Use(SettingsTestCase):
         self.ok("use", "bed2", out="commands now go to bed2\n")
         self.assertTrue(self.home.config.is_symlink())
         self.assertEqual(real.read_text(), CONFIG.replace("BEAM_TV=living", "BEAM_TV=bed2"))
+
+    def test_without_a_config_it_makes_one(self):
+        self.home.learned.parent.mkdir(parents=True)
+        self.home.learned.write_text('BEAM_TV_den="dlna 192.0.2.50"\n')
+        self.ok("use", "den", out="commands now go to den\n")
+        self.assertEqual(self.conf(), "BEAM_TV=den\n")
+        self.assertEqual(self.home.config.stat().st_mode & 0o777, 0o644)
 
     def test_a_read_only_config_learns_beside_it(self):
         text = CONFIG.replace("BEAM_TV=living\n", "")
@@ -300,8 +320,9 @@ class Forget(SettingsTestCase):
     def setUp(self):
         super().setUp()
         self.home.keys.mkdir()
+        # living_room's, a TV whose name only starts like living's, never go
         for name in ("living.lg-client-key", "living.lg-devmode-token", "bedroom.androidtv-cert.pem",
-                     "bed2.samsung-token"):
+                     "bed2.samsung-token", "living_room.lg-client-key"):
             (self.home.keys / name).write_text("secret")
 
     def key_files(self):
@@ -311,7 +332,8 @@ class Forget(SettingsTestCase):
         self.write(CONFIG)
         self.ok("forget", "bedr", out="forgot bedroom\n")
         self.assertEqual(self.conf(), CONFIG.replace('export BEAM_TV_bedroom="androidtv 192.0.2.30 cast=abc-1"\n', ""))
-        self.assertEqual(self.key_files(), ["bed2.samsung-token", "living.lg-client-key", "living.lg-devmode-token"])
+        self.assertEqual(self.key_files(), ["bed2.samsung-token", "living.lg-client-key", "living.lg-devmode-token",
+                                            "living_room.lg-client-key"])
 
     def test_forgetting_the_current_one_moves_on_and_the_last_leaves_none(self):
         self.write(CONFIG)
@@ -322,7 +344,7 @@ class Forget(SettingsTestCase):
         self.ok("forget", "bed2", out="forgot bed2\n")
         self.assertEqual(self.conf(), '# The TVs at home\n\n#BEAM_TV_attic="lg 192.0.2.99"\nBEAM_SONOS_arc=192.0.2.40\n'
                                       'BEAM_SPEAKER_den="heos 192.0.2.41 pid=5"\nDLNA_PORT=8765\n')
-        self.assertEqual(self.key_files(), [])
+        self.assertEqual(self.key_files(), ["living_room.lg-client-key"])
         self.ok("tvs", "--json", out="[]\n")
 
     def test_whats_refused_changes_nothing(self):
@@ -351,6 +373,14 @@ class Forget(SettingsTestCase):
         self.ok("forget", "den", out="forgot den\n")   # what was learned can go
         self.assertEqual(self.home.learned.read_text(), "\n")
 
+    def test_a_learned_tv_a_read_only_config_makes_the_current_one(self):
+        learned = "BEAM_TV_living='lg 192.0.2.20'\n"
+        self.read_only("BEAM_TV=living\n", learned)
+        self.fails("forget", "living", code=2, err=f"beam: your config ({self.conf_path}) is read-only (e.g. managed "
+                                                   "by home-manager) and sets this; edit it there\n")
+        self.assertEqual(self.home.learned.read_text(), learned)
+        self.assertIn("living.lg-client-key", self.key_files())
+
 
 class OldLayout(SettingsTestCase):
     """~/.config/media, lgtv and samsungtv, from before Beam: copied over once, by the first
@@ -362,15 +392,17 @@ class OldLayout(SettingsTestCase):
         f.write_text(text)
         return f
 
+    def said(self):
+        return (f"beam: settings are now in {self.home.config.parent}; the old ~/.config/media, lgtv and samsungtv "
+                "folders aren't used any more\n")
+
     def test_the_first_command_brings_it_over_once(self):
         self.old("media/config", "# living room\nMEDIA_TV=lg\nMEDIA_SONOS=192.0.2.40\nTV_SCREEN_SCALE=1\n")
         self.old("media/scenes/movie", "tv on\n")
         self.old("lgtv/config.json", '{"host": "192.0.2.20", "mac": "aa:bb:cc:dd:ee:ff"}')
         key = self.old("lgtv/client-key", "KEY")
-        said = (f"beam: settings are now in {self.home.config.parent}; the old ~/.config/media, lgtv and samsungtv "
-                "folders aren't used any more\n")
         listed = ("* lg             lg         192.0.2.20       mac=aa:bb:cc:dd:ee:ff  sonos=sonos\n")
-        self.ok("tvs", out=listed, err=said)
+        self.ok("tvs", out=listed, err=self.said())
         self.ok("tvs", out=listed)               # once, and said once
         self.ok("speakers", "--json", out='[{"name": "sonos", "kind": "sonos", "host": "192.0.2.40"}]\n')
         self.assertEqual(self.conf(), "# living room\nTV_SCREEN_SCALE=1\nBEAM_TV=lg\n"
@@ -382,14 +414,78 @@ class OldLayout(SettingsTestCase):
         self.assertEqual(key.read_text(), "KEY")   # copied, not moved
 
     def test_a_config_already_there_is_only_filled_in(self):
-        self.old("media/config", "MEDIA_SONOS=192.0.2.40\n")
+        self.old("media/config", "MEDIA_SONOS=192.0.2.40\nMEDIA_VIDEO_DIRS=/videos\n")
+        self.old("media/scenes/movie", "tv on\n")
         self.old("lgtv/config.json", '{"host": "192.0.2.99"}')
         self.old("lgtv/client-key", "KEY")
+        self.old("beam/scenes/mine", "tv off\n")
         self.write('BEAM_TV_den="lg 192.0.2.20"\n')
         self.ok("tvs", out="* den            lg         192.0.2.20\n", err=re.compile(r"^beam: settings are now in .*\n$"))
         self.assertEqual(self.conf(), 'BEAM_TV_den="lg 192.0.2.20"\n')
         self.assertEqual((self.home.keys / "den.lg-client-key").read_text(), "KEY")   # its TV is den now
-        self.assertEqual(self.home.learned.read_text(), "BEAM_SONOS_sonos=192.0.2.40\n")
+        self.assertEqual(self.home.learned.read_text(), "BEAM_SONOS_sonos=192.0.2.40\nBEAM_VIDEO_DIRS=/videos\n")
+        self.assertEqual([f.name for f in (self.home.config.parent / "scenes").iterdir()], ["mine"])   # none brought over
+
+    def test_a_speaker_and_folders_already_set_up_stay(self):
+        self.old("media/config", "MEDIA_SONOS=192.0.2.40\nMEDIA_VIDEO_DIRS=/videos\n")
+        text = 'BEAM_TV_den="lg 192.0.2.20 sonos=arc"\nBEAM_SONOS_arc=192.0.2.40\nBEAM_VIDEO_DIRS=/films\n'
+        self.write(text)
+        self.ok("speakers", out="  arc            sonos      192.0.2.40\n", err=self.said())   # not twice
+        self.assertEqual(self.conf(), text)
+        self.assertFalse(self.home.learned.exists())
+
+    def test_the_keys_come_as_they_are(self):
+        self.old("media/config", "MEDIA_VIDEO_DIRS='/videos:/mnt/my films'\n")
+        self.old("lgtv/config.json", '{"host": "192.0.2.20"}')
+        self.old("lgtv/devmode-token", "TOK\n")
+        month_ago = int(time.time()) - 30 * 86400   # when the TV last took this key: copying isn't taking
+        os.utime(self.old("lgtv/client-key", "KEY"), (month_ago, month_ago))
+        (self.home.config.parent.parent / "media" / "scenes").mkdir()
+        (self.home.config.parent.parent / "media" / "scenes" / "movie").symlink_to("/dotfiles/movie")
+        self.home.config.parent.rmdir()
+        self.ok("tvs", out="* lg             lg         192.0.2.20\n", err=self.said())
+        self.assertEqual(self.conf(), "BEAM_TV=lg\nBEAM_TV_lg='lg 192.0.2.20'\nBEAM_VIDEO_DIRS='/videos:/mnt/my films'\n")
+        self.assertEqual(self.home.config.parent.stat().st_mode & 0o777, 0o700)
+        token = self.home.keys / "lg.lg-devmode-token"
+        self.assertEqual((token.read_text(), token.stat().st_mode & 0o777), ("TOK\n", 0o600))
+        self.assertEqual(int((self.home.keys / "lg.lg-client-key").stat().st_mtime), month_ago)
+        self.assertEqual(os.readlink(self.home.config.parent / "scenes" / "movie"), "/dotfiles/movie")   # a link stays one
+
+    def test_a_samsung_tv_and_its_token(self):
+        self.old("media/config", "MEDIA_TV=samsung\n")
+        self.old("samsungtv/config.json", '{"host": "192.0.2.21", "mac": "aa:bb:cc:dd:ee:ff"}')
+        self.old("samsungtv/token", "TOKEN")
+        self.old("lgtv/config.json", '{"host": "192.0.2.20"}')   # an LG TV from before it
+        self.old("lgtv/client-key", "KEY")
+        self.ok("tvs", out="* samsung        samsung    192.0.2.21       mac=aa:bb:cc:dd:ee:ff\n", err=self.said())
+        self.assertEqual([f.name for f in self.home.keys.iterdir()], ["samsung.samsung-token"])
+        token = self.home.keys / "samsung.samsung-token"
+        self.assertEqual((token.read_text(), token.stat().st_mode & 0o777), ("TOKEN", 0o600))
+
+    def test_a_dlna_tv(self):
+        self.old("media/config", "MEDIA_TV=dlna\nCAST_HOST=192.0.2.50\n")
+        self.ok("tvs", out="* tv             dlna       192.0.2.50\n", err=self.said())
+        self.assertEqual(self.conf(), "BEAM_TV=tv\nBEAM_TV_tv='dlna 192.0.2.50'\n")
+
+    def test_a_managed_config_is_left_and_keeps_working(self):
+        # home-manager's: a link to a file nobody can write. What it says is learned instead
+        if os.geteuid() == 0:
+            self.skipTest("root can write a read-only file")
+        real = self.home.root / "managed"
+        text = "MEDIA_SONOS=192.0.2.40\nTV_SCREEN_SCALE=1\n"
+        real.write_text(text)
+        real.chmod(0o444)
+        link = self.old("media/config", "")
+        link.unlink()
+        link.symlink_to(real)
+        self.old("lgtv/config.json", '{"host": "192.0.2.20"}')
+        self.ok("tvs", out="* lg             lg         192.0.2.20       sonos=sonos\n",
+                err=f"beam: {link} is managed by another tool; move it to {self.home.config} there\n"
+                    f"      (see `beam tvs` and {self.home.learned} for the new lines)\n" + self.said())
+        self.assertEqual(self.home.learned.read_text(), "BEAM_TV=lg\nBEAM_TV_lg='lg 192.0.2.20 sonos=sonos'\n"
+                                                        "BEAM_SONOS_sonos=192.0.2.40\nTV_SCREEN_SCALE=1\n")
+        self.assertFalse(self.home.config.exists())
+        self.assertEqual(real.read_text(), text)
 
 
 class InTheLog(SettingsTestCase):
@@ -410,6 +506,12 @@ class InTheLog(SettingsTestCase):
             self.home.beam(*args)
         self.assertEqual(self.lines(), ["beam INFO use: exit 0 in T", "beam INFO link: exit 0 in T",
                                         "beam INFO forget: exit 0 in T"])
+        self.assertEqual((self.home.state.stat().st_mode & 0o777, self.home.log.stat().st_mode & 0o777), (0o700, 0o600))
+
+    def test_with_debug_on_it_names_the_tv(self):
+        self.write(CONFIG)
+        self.home.beam("link", "den", env={"BEAM_DEBUG": "1"})
+        self.assertEqual(self.lines(), ["beam INFO link: exit 0 in T (tv living, lg)"])
 
     def test_a_refusal_says_why_without_the_word_given(self):
         self.write(CONFIG)
