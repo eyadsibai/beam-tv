@@ -108,3 +108,34 @@ func TestShellNamesHasTheBashBeams(t *testing.T) {
 		}
 	}
 }
+
+// TestSource: which files Go reads, by the variables in them, and what it puts in the environment.
+func TestSource(t *testing.T) {
+	sandbox(t)
+	t.Setenv("XDG_DATA_HOME", "") // back as it was afterwards
+	t.Setenv("ELSEWHERE", "x")    // in the environment, but not one of those a config may go by here
+	t.Setenv("R", "")
+	t.Setenv("BEAM_TV_a", "")
+	for _, c := range []struct {
+		learned, conf string
+		plain         bool
+		tv            string
+	}{
+		{"", "R=den\nBEAM_TV_a=\"lg $R  x\"\n", true, "lg den  x"},
+		{"R=den\n", "BEAM_TV_a=lg-$R\n", true, "lg-den"},
+		{"R=$(x)\n", "BEAM_TV_a=lg\n", false, ""},
+		{"", "BEAM_TV_a=$HOME\n", true, os.Getenv("HOME")},
+		{"", "BEAM_TV_a=$ELSEWHERE\n", false, ""},
+		{"", "BEAM_TV_a=$XDG_DATA_HOME\n", false, ""}, // isn't set
+		{"", "BEAM_TV_a=lg\n", true, ""},              // with no $ there's no need
+	} {
+		os.Unsetenv("XDG_DATA_HOME")
+		os.Setenv("BEAM_TV_a", "")
+		write(t, LearnedFile(), c.learned)
+		write(t, ConfigFile(), c.conf)
+		plain, err := Source()
+		if err != nil || plain != c.plain || os.Getenv("BEAM_TV_a") != c.tv {
+			t.Errorf("%q, %q: %v %v, BEAM_TV_a=%q", c.learned, c.conf, plain, err, os.Getenv("BEAM_TV_a"))
+		}
+	}
+}

@@ -74,7 +74,7 @@ func plainLine(line string) (key string, uses []string, ok bool) {
 		case c == '`':
 			return "", nil, false
 		case c == '\\':
-			if i+1 == len(l) || !quoted && l[i+1] >= 0x80 {
+			if i+1 == len(l) {
 				return "", nil, false
 			}
 			if !quoted || strings.IndexByte("\"\\$`", l[i+1]) >= 0 {
