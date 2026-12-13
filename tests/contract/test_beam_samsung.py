@@ -560,12 +560,12 @@ class TVCommands(BeamTestCase):
                 self.ok("tv", "unmute", impl=impl)
                 self.assertFalse(self.sim.state()["muted"])
                 self.ok("tv", "status", out=STATUS.replace(b"15", b"31"), impl=impl)
-        # and beam status, the bash beam's for its speaker, has the TV's part from beam-core
+        # and beam status, the speaker's part of it too, is Go's: nothing goes back to bash
         self.home.core_log.unlink(missing_ok=True)
         p = self.beam("status")
         self.assertEqual((p.returncode, p.stdout, p.stderr),
                          (0, STATUS.replace(b"15", b"31") + b"heos:    volume ?\n", b""))
-        self.assertEqual(harness.asked(self.home.core_log), ["beam status", "tv status"])
+        self.assertEqual(harness.asked(self.home.core_log), ["beam status"])
 
     def test_every_name_of_the_kind(self):
         for kind in ("samsung", "samsungtv", "tizen", "Samsung"):

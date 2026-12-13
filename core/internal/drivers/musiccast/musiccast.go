@@ -267,10 +267,42 @@ func (s *Speaker) Status(ctx context.Context) (device.SpeakerStatus, error) {
 	if err != nil {
 		return device.SpeakerStatus{}, err
 	}
-	muted, ok := status.Get("mute").(bool)
-	if !ok {
-		return device.SpeakerStatus{}, speakerutil.Fail(device.ErrBadReply, s.host+" answered getStatus without its mute (MusicCast)", nil)
+	muted, err := s.muted(status)
+	if err != nil {
+		return device.SpeakerStatus{}, err
 	}
 	return device.SpeakerStatus{Volume: device.Volume{Level: level, Known: true, Muted: muted},
 		Answered: device.SpeakerAnswered{Volume: true, Mute: true}}, nil
+}
+
+func (s *Speaker) muted(status *py.Object) (bool, error) {
+	on, ok := status.Get("mute").(bool)
+	if !ok {
+		return false, speakerutil.Fail(device.ErrBadReply, s.host+" answered getStatus without its mute (MusicCast)", nil)
+	}
+	return on, nil
+}
+
+// Muted is the zone's mute.
+func (s *Speaker) Muted(ctx context.Context) (bool, error) {
+	ctx, cancel, err := s.begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer cancel()
+	status, err := s.get(ctx, s.zone+"/getStatus")
+	if err != nil {
+		return false, err
+	}
+	return s.muted(status)
+}
+
+// Playback is always "": the zone doesn't say what plays (Status), so nothing is asked.
+func (s *Speaker) Playback(ctx context.Context) (string, error) {
+	_, cancel, err := s.begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	cancel()
+	return "", nil
 }
