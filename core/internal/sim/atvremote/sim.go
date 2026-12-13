@@ -120,6 +120,7 @@ type State struct {
 	Paired          int       `json:"paired"`      // client certificates it knows
 	Open            int       `json:"open"`        // remote connections open now
 	IMECounter      int       `json:"ime_counter"` // the IME counter the TV last said
+	Admitted        int       `json:"admitted"`    // remote connections past TLS now, set up or not
 }
 
 func defaultState() State {
@@ -138,14 +139,17 @@ type Sim struct {
 	ctl       net.Listener
 	http      *http.Server
 
-	mu      sync.Mutex
-	st      State
-	paired  map[[32]byte]bool
-	conns   map[*remoteConn]bool
-	all     map[net.Conn]bool // every connection, to close them on Close
-	ime     int               // the IME counter (bumped with each app change)
-	attempt int               // pairing connections so far
-	codeOf  int               // the attempt whose code State().Code is
+	mu     sync.Mutex
+	st     State
+	paired map[[32]byte]bool
+	conns  map[*remoteConn]bool
+	all    map[net.Conn]bool // every connection, to close them on Close
+	// remotes: every remote connection past TLS, set up or not (a silent one too), from
+	// admission until serveRemote returns: forget_client closes them all
+	remotes map[net.Conn]bool
+	ime     int // the IME counter (bumped with each app change)
+	attempt int // pairing connections so far
+	codeOf  int // the attempt whose code State().Code is
 	t0      time.Time
 	closed  bool
 	wg      sync.WaitGroup
@@ -174,7 +178,7 @@ func Start(opts Options) (*Sim, error) {
 		return nil, err
 	}
 	s := &Sim{opts: opts, cert: cert, serverKey: key, st: defaultState(), paired: map[[32]byte]bool{},
-		conns: map[*remoteConn]bool{}, all: map[net.Conn]bool{}, ime: 1, t0: time.Now()}
+		conns: map[*remoteConn]bool{}, all: map[net.Conn]bool{}, remotes: map[net.Conn]bool{}, ime: 1, t0: time.Now()}
 	listen := func(port int) (net.Listener, error) {
 		return net.Listen("tcp", net.JoinHostPort(opts.Host, fmt.Sprint(port)))
 	}
@@ -243,6 +247,7 @@ func (s *Sim) snapshot() State {
 	st.Paired = len(s.paired)
 	st.Open = len(s.conns)
 	st.IMECounter = s.ime
+	st.Admitted = len(s.remotes)
 	return st
 }
 
@@ -464,6 +469,21 @@ func (s *Sim) serveRemote(c net.Conn) {
 	if err != nil {
 		return
 	}
+	// Admitted: noted under s.mu, with the client checked again there, so a forget_client
+	// that came after the TLS check (it empties s.paired, then closes what's noted) can't
+	// miss it
+	s.mu.Lock()
+	if certs := t.ConnectionState().PeerCertificates; len(certs) == 0 || !s.paired[fingerprint(certs[0].Raw)] {
+		s.mu.Unlock()
+		return
+	}
+	s.remotes[t] = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.remotes, t)
+		s.mu.Unlock()
+	}()
 	if s.silent("api") {
 		io.Copy(io.Discard, t)
 		return
@@ -772,8 +792,8 @@ func (s *Sim) Set(changes map[string]json.RawMessage) error {
 	s.st = st
 	if forget {
 		clear(s.paired)
-		for rc := range s.conns {
-			rc.t.Close()
+		for c := range s.remotes { // the pairing port's connections stay open
+			c.Close()
 		}
 	}
 	var msgs [][]byte

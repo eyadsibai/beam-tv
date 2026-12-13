@@ -187,12 +187,13 @@ type client struct {
 
 func dial(t *testing.T, port int, cert tls.Certificate) (*client, error) {
 	t.Helper()
-	c, err := tls.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port),
+	// the dialer's timeout bounds the TCP connection and the TLS handshake together
+	c, err := tls.DialWithDialer(&net.Dialer{Timeout: 10 * time.Second}, "tcp", fmt.Sprintf("127.0.0.1:%d", port),
 		&tls.Config{Certificates: []tls.Certificate{cert}, InsecureSkipVerify: true})
 	if err != nil {
 		return nil, err
 	}
-	c.SetDeadline(time.Now().Add(10 * time.Second))
+	c.SetDeadline(time.Now().Add(10 * time.Second)) // and this, the frames after it
 	t.Cleanup(func() { c.Close() })
 	return &client{t: t, c: c, r: bufio.NewReader(c)}, nil
 }
@@ -503,6 +504,7 @@ func TestItListensOnlyWhereItsTold(t *testing.T) {
 	if s.Host() != "127.0.0.1" {
 		t.Fatalf("host %q", s.Host())
 	}
+	boundTo(t, s, "127.0.0.1")
 
 	// On another loopback address, it's there and nowhere else: not on 127.0.0.1, not on
 	// any other address of this machine's loopback
@@ -511,6 +513,7 @@ func TestItListensOnlyWhereItsTold(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer other.Close()
+	boundTo(t, other, "127.77.0.1")
 	for _, port := range []int{other.APIPort(), other.PairPort(), other.ControlPort()} {
 		if c, err := net.DialTimeout("tcp", fmt.Sprintf("127.77.0.1:%d", port), time.Second); err != nil {
 			t.Errorf("127.77.0.1:%d: %v", port, err)
@@ -522,6 +525,17 @@ func TestItListensOnlyWhereItsTold(t *testing.T) {
 				c.Close()
 				t.Errorf("listening on %s:%d too", elsewhere, port)
 			}
+		}
+	}
+}
+
+// boundTo: each of the three listeners is bound to ip itself (what the socket says, not what
+// was asked for).
+func boundTo(t *testing.T, s *Sim, ip string) {
+	t.Helper()
+	for name, l := range map[string]net.Listener{"api": s.api, "pair": s.pair, "control": s.ctl} {
+		if got := l.Addr().(*net.TCPAddr).IP; !got.Equal(net.ParseIP(ip)) {
+			t.Errorf("the %s port is bound to %s, not %s", name, got, ip)
 		}
 	}
 }
@@ -674,5 +688,63 @@ func TestNameAndMACAreTheCertificates(t *testing.T) {
 	s := start(t)
 	if s.Name() != DefaultName || s.MAC() != DefaultMAC {
 		t.Fatalf("name %q mac %q, want the defaults", s.Name(), s.MAC())
+	}
+}
+
+// forget_client closes every remote connection past TLS: one set up, one not set up yet (no
+// set_active), and a silent one; the pairing port's connections stay open.
+func TestForgettingAClientClosesEveryRemoteItHas(t *testing.T) {
+	s := start(t)
+	cert := clientCert(t)
+	pair(t, s, cert)
+	set := func(js string) {
+		t.Helper()
+		var changes map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(js), &changes); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Set(changes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(`{"silent": ["api"]}`)
+	silent, err := dial(t, s.APIPort(), cert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the silent remote admitted", func() bool { return s.State().Admitted == 1 })
+	set(`{"silent": []}`)
+	half, err := dial(t, s.APIPort(), cert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	half.expect("configure", golden(t, "tv-configure")) // and no set_active from it
+	whole := connect(t, s, cert)
+	waitFor(t, "three remotes admitted", func() bool { return s.State().Admitted == 3 })
+	pairing := configured(t, s, clientCert(t))
+
+	set(`{"forget_client": true}`)
+	for _, c := range []struct {
+		what string
+		c    *client
+	}{{"the silent remote", silent}, {"the remote not set up", half}, {"the remote set up", whole}} {
+		for {
+			_, err := c.c.read()
+			if err != nil {
+				closedByPeer(t, c.what, err)
+				break
+			}
+		}
+	}
+	pairing.c.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+	var ne net.Error
+	if _, err := pairing.read(); !errors.As(err, &ne) || !ne.Timeout() {
+		t.Fatalf("the pairing connection: %v, want it still open", err)
+	}
+	waitFor(t, "no remotes admitted", func() bool { return s.State().Admitted == 0 })
+	if c, err := dial(t, s.APIPort(), cert); err == nil {
+		if _, err := c.read(); err == nil {
+			t.Fatal("a forgotten client got back in")
+		}
 	}
 }
