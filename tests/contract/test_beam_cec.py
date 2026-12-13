@@ -806,17 +806,11 @@ class Pipe(BeamTestCase):
 
 
 class SpeakerLinked(BeamTestCase):
-    """With a speaker linked to the TV, the pipe (the bar's volume keys go to the speaker)
-    stays with the bash beam, which runs cectv, as for every kind; so do status, the remote
-    and beam tv vol and mute. beam vol and mute are the speaker's: in Go for a Sonos
-    (test_beam_speakers), in the bash beam for any other. Keys stay in Go."""
-
-    hands_back = True
-    speaker_linked = True
+    """With a speaker linked to the TV, beam status has its line too, and beam vol and mute are
+    the speaker's (test_beam_speakers); the pipe, the keys and beam tv vol and mute are the
+    TV's own all the same."""
 
     def setUp(self):
-        if not GO:
-            self.skipTest("checks what the Go beam hands back (BEAM_IMPL=go)")
         super().setUp()
         self.link()
 
@@ -825,17 +819,17 @@ class SpeakerLinked(BeamTestCase):
         with self.home.config.open("a") as f:
             f.write('BEAM_SPEAKER_den="heos 127.0.0.9"\n')   # nothing answers there: status says volume ?
 
-    def test_the_pipe_goes_to_cectv(self):
+    def test_the_pipe(self):
         for args in (("pipe",), ("tv", "pipe")):
             with self.subTest(args=args):
                 self.home.reset()
                 self.link()
                 self.ok(*args, input=b"key up\n", out=b'{"power": "Active"}\n{"ready": true, "keyboard": false}\n')
-                self.assertEqual(self.home.cectv_runs(), ["pipe"])
+                self.assertEqual(self.home.cectv_runs(), [] if GO else ["pipe"])
                 self.assertEqual(self.home.sent(raw=True), ["pow 0", "self", *press("01")])
 
-    def test_the_speakers_side_goes_to_bash(self):
-        # beam status asks both; beam tv vol and mute are the TV's own, through cectv
+    def test_status_and_the_tvs_volume(self):
+        # beam status asks both; beam tv vol and mute are the TV's own
         for args, run, out, sent in (
                 (("status",), "status", b"tv:      TV (HDMI-CEC, auto)\npower:   on\nheos:    volume ?\n",
                  ["pow 0", "name 0", "gas"]),
@@ -845,12 +839,12 @@ class SpeakerLinked(BeamTestCase):
                 self.home.reset()
                 self.link()
                 self.ok(*args, out=out)
-                self.assertEqual(self.home.cectv_runs(), [run])
+                self.assertEqual(self.home.cectv_runs(), [] if GO else [run])
                 self.assertEqual(self.home.sent(), sent)
 
-    def test_keys_stay_in_go(self):
+    def test_keys(self):
         self.ok("key", "up")
-        self.assertEqual(self.home.cectv_runs(), [])
+        self.assertEqual(self.home.cectv_runs(), [] if GO else ["key up"])
         self.assertEqual(self.home.sent(raw=True), ["self", *press("01")])
 
 

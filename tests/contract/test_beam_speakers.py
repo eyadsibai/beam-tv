@@ -10,10 +10,9 @@ library's words (a refused connection, a timeout) are pinned by their shape. The
 run both ways (speaker_harness.py says how):
 
   BEAM_IMPL=python (the default)  the bash beam alone, which runs sonos.py and speaker.py
-  BEAM_IMPL=go                    the bash beam with beam-core beside it: what beam-core
-                                  doesn't do yet skips (each class's needs, and go_needs on
-                                  a test: speaker_harness.GO_SPEAKERS), and HandedBack checks
-                                  that until then it hands it back
+  BEAM_IMPL=go                    the bash beam with beam-core beside it, which does it all;
+                                  BashsOwn has what the bash beam does itself (status on a TV
+                                  it keeps), through beam-core speaker
 
 Today's differences between the kinds are pinned as they are (Go core phase 4, #99, keeps
 them byte for byte, and a later PR words them alike): a Sonos's errors say "sonos:" and a
@@ -36,7 +35,7 @@ import harness  # noqa: E402
 import lg_harness as lg  # noqa: E402
 import speaker_harness as sh  # noqa: E402
 from lg_harness import LIVETV  # noqa: E402
-from speaker_harness import GO, LOOPBACK, SPEAKER_DRIVER, SpeakerTestCase, go_needs  # noqa: E402
+from speaker_harness import GO, LOOPBACK, SpeakerTestCase, go_needs  # noqa: E402
 
 sys.path.insert(0, str(harness.SHARE))
 import tvapps  # noqa: E402
@@ -436,7 +435,7 @@ class SonosPassthrough(Case):
             go_on.touch()
             self.assertEqual(until(b"second").replace(b"\r\n", b"\n"), b"first\nsecond\n")
             self.assertEqual(p.wait(15), 0)
-            if GO and SPEAKER_DRIVER:
+            if GO:
                 self.assertEqual(self.home.bash_runs(), [], "beam sonos track_follow was done by the bash beam")
         finally:
             if p.poll() is None:
@@ -1098,14 +1097,12 @@ class MusicCastPicked(Case):
 # ---------- speaker.py and sonos.py themselves ----------
 
 class Tools(unittest.TestCase):
-    """The tools' own command lines, which bash's sonos_cmd and speaker() run (and beam-core's
-    hidden `speaker` tool takes over in part 4): what beam never asks, such as a HEOS step
+    """The tools' own command lines, which bash's sonos_cmd and speaker() run: sonos.py and
+    speaker.py, or beam-core speaker (BEAM_IMPL=go). What beam never asks, such as a HEOS step
     past volume_up's 1-10."""
 
     @classmethod
     def setUpClass(cls):
-        if sh.go_lacks(["tool"]):
-            raise unittest.SkipTest("beam-core has no speaker tool yet (Go core phase 4, #99, part 4)")
         cls.sonos, cls.heos, cls.mc = sh.shared("sonos"), sh.shared("heos"), sh.shared("musiccast")
         cls.home = harness.Home()
 
@@ -1175,52 +1172,28 @@ class Tools(unittest.TestCase):
                                   b"status\n"))
 
 
-# ---------- what goes back to the bash beam ----------
+# ---------- what the bash beam still does with a speaker ----------
 
-class HandedBack(Case):
-    """What beam-core doesn't do yet (speaker_harness.GO_SPEAKERS) goes back to the bash
-    beam: the same output both ways, and the Python tools ran."""
+class BashsOwn(Case):
+    """beam status on a TV of a kind beam-core hands back (dlna): the bash beam asks the
+    speaker through beam-core speaker, not the Python tools, with the same output."""
 
     hands_back = True
 
-    def handed_back_unless_go(self, part):
-        if part in sh.GO_SPEAKERS:
-            self.skipTest(f"beam-core does {part} with a speaker: the other tests check it")
-
-    def test_sonos_status(self):
-        self.handed_back_unless_go("status")
-        for args in (["status"], ["status", "--json"], ["-s", "arc", "status"]):
-            with self.subTest(args=args):
-                self.same_both_ways(*args)
-
-    def test_sonos_passthrough(self):
-        # without soco-cli, the bash beam says what to install; no Python speaker tool runs
-        self.handed_back_unless_go("passthrough")
-        for args in (["sonos", "play"], ["-s", "arc", "sonos", "list_queue", "x"]):
-            with self.subTest(args=args):
-                self.same_both_ways(*args, by_tool=False)
-
-    def test_heos(self):
-        self.handed_back_unless_go("heos")
-        self.config(link="den", spelling="speaker")
-        for args in (["vol"], ["vol", "30"], ["mute"], ["unmute"], ["vol", "abc"], ["-s", "heos:127.0.0.1", "vol"]):
-            with self.subTest(args=args):
-                self.same_both_ways(*args)
-
-    def test_musiccast(self):
-        self.handed_back_unless_go("musiccast")
-        self.config(link="study", spelling="speaker")
-        for args in (["vol"], ["vol", "30"], ["mute"], ["-s", "upstairs", "vol"]):
-            with self.subTest(args=args):
-                self.same_both_ways(*args)
-
-    def test_heos_and_musiccast_status(self):
-        self.handed_back_unless_go("status")
-        for link in ("den", "study"):
-            self.config(link=link, spelling="speaker")
+    def test_status(self):
+        for speaker in ("arc", "den", "study", "upstairs"):
+            self.home.write(f'BEAM_TV=box\nBEAM_TV_box="dlna 127.0.0.9 speaker={speaker}"\n' + self.speaker_lines())
             for args in (["status"], ["status", "--json"]):
-                with self.subTest(link=link, args=args):
-                    self.same_both_ways(*args)
+                with self.subTest(speaker=speaker, args=args):
+                    go = self.same_both_ways(*args)
+                    self.assertIn(b"volume 25" if speaker == "arc" and args == ["status"] else b"volume", go.stdout)
+
+    def test_a_speaker_that_doesnt_answer(self):
+        self.home.write('BEAM_TV=box\nBEAM_TV_box="dlna 127.0.0.9 speaker=den"\n' + self.speaker_lines())
+        self.heos.set(mode="hangup")
+        for args in (["status"], ["status", "--json"]):
+            with self.subTest(args=args):
+                self.same_both_ways(*args)
 
 
 def tearDownModule():
