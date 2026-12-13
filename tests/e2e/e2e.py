@@ -111,7 +111,7 @@ TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "tail", "mktemp", "cat", "rm"
          "realpath")   # realpath: uv's launcher for soco-cli uses it
 # Beam's tools for other kinds of TV: never what these tests should reach. (soco-cli's `sonos`
 # is on the PATH only as the pinned one, run by uv, and only for the simulator; see soco_cli().)
-FENCED = ("samsungtv", "androidtv", "cectv", "tv-screen", "chromecast", "systemd-run")
+FENCED = ("androidtv", "cectv", "tv-screen", "chromecast", "systemd-run")
 IMPLS = ("go", "bash")
 
 def is_loopback(host):

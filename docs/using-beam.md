@@ -229,7 +229,7 @@ The output is the same but for two things: `beam tv --help` is beam's own list, 
 | `samsungtv <command> ...` | `beam tv <command> ...`: every command, with the same arguments and output, but for those below |
 | `samsungtv status`, `on`, `off`, `vol`, `mute`, `unmute` | `beam status`, `beam on`, ... (with a speaker linked, `beam vol` and `beam mute` are the speaker's; `beam tv vol` is still the TV's) |
 | `samsungtv app`, `input`, `key`, `open`, `youtube`, `play`, `pause`, `stop`, `ff`, `rew`, `pair`, `remote` | `beam app`, `beam input`, ... (or `beam tv app`, ...) |
-| `samsungtv pair <ip>` | `beam setup <ip>` for a first Samsung TV. With one as the current TV, `beam pair <ip>` also works: it pairs the TV there, adds it and makes it the current one |
+| `samsungtv pair <ip>` | `beam setup <ip>` for a first Samsung TV. With one as the current TV, `beam pair <ip>` also works: it pairs the TV there, adds it and makes it the current one (with an LG TV as the current one, it says to use `beam setup <ip>`) |
 | `samsungtv find` | `beam discover` (`beam tv find` runs it): every TV and speaker, in `beam discover`'s format |
 | `samsungtv apps` | `beam tv apps` (`beam apps --all` lists the TV's own list only; `beam apps` is your favourites) |
 | `samsungtv host` | `beam tv host` |

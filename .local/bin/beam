@@ -1459,8 +1459,7 @@ devmode() {
       any=1
       BEAM_TV="$name" core_tv devmode "$@" || rc=1
     done < <("${SETTINGS[@]}" tvs --json | jq -r '.[] | select(.kind == "lg") | .name')
-    ((any)) || BEAM_TV="$BEAM_TV" core_tv devmode "$@" || rc=1
-    return "$rc"
+    ((any)) && return "$rc"
   fi
   [[ ${BEAM_TV_KIND:-lg} == lg ]] || die "devmode is for LG webOS TVs only"
   core_tv devmode "$@"

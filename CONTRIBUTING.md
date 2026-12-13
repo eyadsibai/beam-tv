@@ -21,7 +21,7 @@ People only ever type `beam`. Underneath, it hands each job to a small tool, and
 | `eyad.beam` | The [Omarchy bar widget](docs/omarchy-and-mac.md#on-the-omarchy-bar), with a floating remote and a caster, plus a **TV** submenu in the Omarchy menu. In English and Arabic |
 | `Beam.app` | The [macOS menu-bar app](docs/omarchy-and-mac.md#on-a-mac-the-menu-bar-app): power, volume, scenes and the TV picker in the menu bar, and the same remote and caster windows |
 
-An LG or Samsung TV has no tool of its own: its commands are in `beam-core`, Beam's Go core. For the others, `beam tv` picks the tool from the kind of the current TV (`BEAM_TV_<name>="lg ..."`, `samsung`, `androidtv`, `dlna` or `cec`); `.local/share/beam/tvcommon.py` resolves names, kinds and settings for all of them. Sonos speakers are `.local/share/beam/sonos.py`, which speaks their UPnP with the standard library.
+An LG or Samsung TV has no tool of its own: its commands are in `beam-core`, Beam's Go core. For the others, `beam tv` picks the tool from the kind of the current TV (`BEAM_TV_<name>="androidtv ..."`, `dlna`, `cec` or `chromecast`); `.local/share/beam/tvcommon.py` resolves names, kinds and settings for all of them. Sonos speakers are `.local/share/beam/sonos.py`, which speaks their UPnP with the standard library.
 
 ## Logging
 

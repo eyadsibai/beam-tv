@@ -34,15 +34,22 @@ func (c *command) media(ctx context.Context, action string) int {
 
 // pair is beam pair: pair with the TV again, even with a key it takes (the TV asks). A
 // driver with its own pairing (Pairer) pairs its way; with an address, it pairs the TV
-// there and adds it to the config (AddressPairer).
+// there and adds it to the config (AddressPairer). A kind that can't refuses the address,
+// rather than pair with the current TV instead.
 func (c *command) pair(ctx context.Context, args []string) int {
+	a, at := c.drv.(device.AddressPairer)
+	if len(args) > 0 && !at {
+		name := c.tv
+		if name == "" {
+			name = "current TV"
+		}
+		fmt.Fprintf(c.stderr, "beam: beam pair takes no address for the %s (%s); to set up the TV at an address: beam setup <ip>\n",
+			name, c.drv.Info().Kind)
+		return 2
+	}
 	if p, ok := c.drv.(device.Pairer); ok {
 		pair := p.Pair
 		if len(args) > 0 {
-			a, ok := c.drv.(device.AddressPairer)
-			if !ok {
-				return c.declined()
-			}
 			pair = func(ctx context.Context, out io.Writer) (string, error) { return a.PairAt(ctx, args[0], out) }
 		}
 		// Ctrl-C or a SIGTERM ends the pairing, so its own clean-up runs (the file it
