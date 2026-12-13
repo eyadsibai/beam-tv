@@ -118,6 +118,7 @@
             for t in $tools; do
               install -Dm644 .config/fish/completions/$t.fish $out/share/fish/vendor_completions.d/$t.fish
             done
+
             share=$out/share/beam-tv
             install -Dm644 -t $share/examples examples/config
             install -Dm644 -t $share/examples/scenes examples/scenes/*
