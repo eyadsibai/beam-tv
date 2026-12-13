@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
 
 // fake is a Sonos on 127.0.0.1: each action's reply, by action ("" for the usual one), and
@@ -312,7 +311,7 @@ func TestNoAnswer(t *testing.T) {
 	l.Close()
 	t.Setenv("BEAM_SONOS_PORT", strconv.Itoa(port))
 	// Python's words: [Errno 111] on Linux, 61 on macOS
-	refused := fmt.Sprintf("[Errno %d] %s", int(syscall.ECONNREFUSED), py.Strerror(syscall.ECONNREFUSED))
+	refused := fmt.Sprintf("[Errno %d] Connection refused", int(syscall.ECONNREFUSED))
 	_, err = open(t, "127.0.0.1").Volume(ctx)
 	if !errors.Is(err, device.ErrNoAnswer) || !noAnswer.MatchString(err.Error()) ||
 		!strings.Contains(err.Error(), "(<urlopen error "+refused+">)") {

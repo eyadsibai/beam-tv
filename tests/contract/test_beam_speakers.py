@@ -203,6 +203,7 @@ class SonosVolume(Case):
 
 class SonosStatus(Case):
     needs = ("sonos", "status")
+
     def test_status(self):
         self.ok("status", out=TV_STATUS + b"sonos:   volume 25, PLAYING\n")
 

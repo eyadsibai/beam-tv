@@ -267,6 +267,13 @@ func speakerless(o op) bool {
 	return false
 }
 
+// speakerVolume says whether o is a volume command, which beam tv <command> (the TV's
+// tool's own) still hands to the bash beam with a speaker linked: the speaker path above
+// is beam vol's, mute's and unmute's only.
+func speakerVolume(o op) bool {
+	return o == opVol || o == opMute || o == opUnmute
+}
+
 // sleepTimer says whether off's arguments set or cancel a sleep timer (the bash beam's).
 func sleepTimer(args []string) bool {
 	return len(args) > 0 && (args[0] == "--in" || args[0] == "--cancel" || strings.HasPrefix(args[0], "--in="))
@@ -443,7 +450,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 		o, rest = parseTool(words[1:])
 	}
-	if spk != nil && speakerless(o) {
+	if spk != nil && (speakerless(o) || toolCmd && speakerVolume(o)) {
 		return b.declined()
 	}
 	// The TV's tool's refusals by name come first, whatever the arguments (cectv's "app
