@@ -6,7 +6,7 @@ When something failed in the bar, a remote, `beam web` or an AI app and its mess
 
 | Problem | Try |
 |---|---|
-| `beam setup` finds no TV | The TV must be on (not in standby) and on the same network as this machine: not a guest network, and some mesh/"client isolation" settings hide devices from each other. Try `beam setup <tv ip>` (the IP is in the TV's network settings) |
+| `beam setup` finds no TV | The TV must be on (not in standby) and on the same network as this machine: not a guest network, and some mesh/"client isolation" settings hide devices from each other. Try `beam setup <tv ip>` (the IP is in the TV's network settings). That also works for a TV on another network of your home, such as one for TVs and gadgets, if your router lets this machine reach it: `beam discover` and plain `beam setup` only look on the networks this machine is on |
 | `beam setup` finds the TV but pairing fails | Accept the prompt on the TV within 2 minutes; on LG, "LG Connect Apps" / "Mobile TV On" must be allowed in the TV's network settings. An Android TV shows a code instead: type it in the terminal |
 | `androidtv: the TV couldn't open …` | An Android TV opens an app by its package name through the Play Store, so the Play Store has to be on the TV and know the app (a system app such as Settings isn't one). With network debugging set up (`androidtv adb setup`), an app the Play Store doesn't know opens at its TV launcher entry over adb instead. A link (`https://…`) goes to whichever app handles it. An app that isn't installed opens its Play Store page |
 | `TV at … not reachable` | The TV is off or in deep standby: `beam tv on` (needs Wake-on-LAN enabled in the TV's network settings, and one successful connection so the MAC is known) |

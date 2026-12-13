@@ -273,10 +273,6 @@ jobs:
       - name: User namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      # test_beam_discover.py puts its devices on a network of its own (unshare)
-      - name: User namespaces
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-
       - name: Contract tests, twice at once
         env:
           BEAM_CONTRACT_STRICT: "1"
@@ -489,8 +485,6 @@ jobs:
           .local/bin/beam tvs
           .local/bin/beam firewall | grep -q 'macOS'
           if .local/bin/beam screen status 2>/dev/null; then echo 'beam screen should refuse on macOS'; exit 1; fi
-          # local_networks only reads the interfaces (ifconfig): nothing is searched
-          BEAM_NO_DISCOVERY=0 python3 -c 'import sys; sys.path.insert(0, ".local/share/beam"); import discover; print(discover.local_networks())'
 
       - name: macOS's own bash gets a clear message
         if: strategy.job-index == 1

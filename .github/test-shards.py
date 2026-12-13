@@ -38,7 +38,7 @@ UNIT_LINUX = {
     "contract.test_beam_androidtv": 269,
     "contract.test_beam_cec": 96,
     "contract.test_beam_chromecast": 89,
-    "contract.test_beam_discover": 66,
+    "contract.test_beam_discover": 190,
     "contract.test_beam_lg": 88,
     "contract.test_beam_lg_apps": 89,
     "contract.test_beam_lg_pipe": 22,

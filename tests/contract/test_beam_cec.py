@@ -1051,10 +1051,7 @@ class Setup(BeamTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        share = cls.home.beam_path.parent.parent / "share" / "beam"
-        share.unlink()
-        shutil.copytree(cec.harness.SHARE, share, ignore=shutil.ignore_patterns("__pycache__"))
-        (share / "discover.py").write_text('print("[]")\n')
+        harness.core_shim(cls.home.beam_path.with_name("beam-core"), cls.home.core_log, found=[])
         if not (cls.home.bin / "seq").exists():
             (cls.home.bin / "seq").symlink_to(shutil.which("seq"))
 
@@ -1075,7 +1072,7 @@ class Setup(BeamTestCase):
         self.assertIn("HDMI-CEC", out)
         self.assertEqual(self.saved().get("BEAM_TV_cec"), "cec auto")
         self.assertIn("the TV answers over HDMI-CEC", err)
-        self.assertEqual([r for r in self.home.core_runs() if r != "beam setup"], ["beam adapters --json", "tv status"])
+        self.assertEqual([r for r in self.home.core_runs() if r != "beam setup"], ["discover", "beam adapters --json", "tv status"])
         # run again, it knows the TV it set up
         out, _ = self.setup()
         self.assertIn("[set up as cec]", out)
@@ -1117,8 +1114,7 @@ class Setup(BeamTestCase):
             _, err = self.setup(code=1)
         finally:
             away.rename(core)
-        self.assertIn("beam adapters is in beam-core, which isn't installed", err)
-        self.assertIn("no TV found", err)
+        self.assertIn("the searches of the network are in beam-core, which isn't installed", err)
         client = self.home.bin / "cec-client"
         away = client.with_name("away")
         client.rename(away)
@@ -1126,7 +1122,7 @@ class Setup(BeamTestCase):
         self.home.core_log.unlink(missing_ok=True)
         _, err = self.setup(code=1)
         self.assertIn("no TV found", err)
-        self.assertEqual(self.home.core_runs(), [])
+        self.assertEqual(self.home.core_runs(), ["discover"])
 
 
 class WhichTV(BeamTestCase):

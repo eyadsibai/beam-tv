@@ -91,8 +91,8 @@ func Migrate(say io.Writer) error {
 	confExists := exists(ConfigFile()) || isLink(ConfigFile())
 	if _, _, err := readText(oldConf); confExists && errors.Is(err, fs.ErrPermission) {
 		// Nothing is moved until all of it can be, and Beam goes on with the config there is
-		fmt.Fprintf(say, "beam: can't read %s, so your settings from before Beam aren't moved yet: make it readable "+
-			"(chmod u+r) or, if you don't need them, remove it\n", oldConf)
+		fmt.Fprintf(say, "beam: can't read %s, so your settings from before Beam aren't moved yet. Before anything else, "+
+			"make it readable (chmod u+r) or, if you don't need them, remove it\n", oldConf)
 		return nil
 	}
 	old, err := ReadSettings(oldConf)

@@ -20,7 +20,9 @@ import (
 // that much longer: 7.4 s where others take 3.4.
 type sweep struct {
 	group   netip.AddrPort
-	ttl     int // of what's sent by multicast
+	ttl     int    // of what's sent by multicast
+	port    int    // asks from this one when nothing else has it, and from any at 0
+	taken   func() // called when something else has port, and the requests go from any
 	packets [][]byte
 	rounds  int
 	every   time.Duration
@@ -156,6 +158,15 @@ func (s sweep) run(ctx context.Context, nets []Network, got func(from netip.Addr
 	ctx, cancel := context.WithDeadline(ctx, start.Add(
 		time.Duration(len(all)-1)*batchEvery+time.Duration(s.rounds-1)*s.every+s.wait))
 	defer cancel()
+	ports := make([]int, len(on)) // to ask from on each: s.port, or any (0)
+	for i, n := range on {
+		if c, err := s.claim(ctx, n); err == nil {
+			ports[i] = s.port
+			spawn(func() { read(ctx, c, n, &mu, got) })
+		} else if errors.Is(err, syscall.EADDRINUSE) && s.taken != nil {
+			s.taken()
+		}
+	}
 	each := max(1, socketHolds/len(s.packets))
 	for b, batch := range all {
 		for r := range s.rounds {
@@ -171,13 +182,13 @@ func (s sweep) run(ctx context.Context, nets []Network, got func(from netip.Addr
 					}
 					until := begin.Add(sweepRetry)
 					for first := 0; first == 0 || first < len(hosts); first += each {
-						c, err := s.listen(ctx, n)
+						c, err := s.listen(ctx, n, ports[i])
 						if err != nil {
 							note(err)
 							return
 						}
 						spawn(func() { read(ctx, c, n, &mu, got) })
-						if first == 0 && b == 0 {
+						if first == 0 && b == 0 && !n.far {
 							for _, p := range s.packets {
 								note(send(ctx, c, p, s.group, until))
 							}
@@ -202,19 +213,54 @@ func (s sweep) run(ctx context.Context, nets []Network, got func(from netip.Addr
 	return failed
 }
 
-// listen is a socket on this computer's address on n, whose multicasts go out there. Its
-// port is any: a device answers to the port that asked.
-func (s sweep) listen(ctx context.Context, n Network) (*net.UDPConn, error) {
+// claim takes s.port on this computer's address on n: an error when there's none to take, or
+// something else has it. The sockets that ask share it with the one returned, and what comes to
+// the port may come to any of them, so this one has to be read too. Sharing starts only once
+// it's ours, so two searches at once never get each other's answers.
+func (s sweep) claim(ctx context.Context, n Network) (*net.UDPConn, error) {
+	if s.port == 0 {
+		return nil, errNoPort
+	}
+	c, err := s.socket(ctx, n, s.port, false)
+	if err != nil {
+		return nil, err
+	}
+	rc, err := c.SyscallConn()
+	if err == nil {
+		var serr error
+		err = rc.Control(func(fd uintptr) { serr = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, soReusePort, 1) })
+		err = errors.Join(err, serr)
+	}
+	if err != nil {
+		c.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
+var errNoPort = errors.New("no port of its own")
+
+// listen is a socket to ask n from: at port, which claim took, or at any for 0, as a device
+// answers to the port that asked.
+func (s sweep) listen(ctx context.Context, n Network, port int) (*net.UDPConn, error) {
+	return s.socket(ctx, n, port, port != 0)
+}
+
+// socket is one on this computer's address on n, whose multicasts go out there.
+func (s sweep) socket(ctx context.Context, n Network, port int, shared bool) (*net.UDPConn, error) {
 	lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error {
 		var serr error
 		err := c.Control(func(fd uintptr) {
 			if serr = syscall.SetsockoptInet4Addr(int(fd), syscall.IPPROTO_IP, syscall.IP_MULTICAST_IF, n.Own.As4()); serr == nil {
 				serr = syscall.SetsockoptInt(int(fd), syscall.IPPROTO_IP, syscall.IP_MULTICAST_TTL, s.ttl)
 			}
+			if serr == nil && shared {
+				serr = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, soReusePort, 1)
+			}
 		})
 		return errors.Join(err, serr)
 	}}
-	c, err := lc.ListenPacket(ctx, "udp4", netip.AddrPortFrom(n.Own, 0).String())
+	c, err := lc.ListenPacket(ctx, "udp4", netip.AddrPortFrom(n.Own, uint16(port)).String())
 	if err != nil {
 		return nil, err
 	}

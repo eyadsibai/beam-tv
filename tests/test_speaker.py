@@ -23,61 +23,11 @@ _SANDBOX = tempfile.mkdtemp(prefix="beam-speaker-tests-")
 os.environ["XDG_CONFIG_HOME"] = os.path.join(_SANDBOX, "config")
 os.environ["XDG_STATE_HOME"] = os.path.join(_SANDBOX, "state")
 
-import discover  # noqa: E402
 import tvcommon  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 # The bash beam runs beam-core tv for an LG or Samsung TV: here, a stand-in that runs the
 # lgtv or samsungtv stub on PATH
 STUB_CORE = str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core")
-
-
-class DiscoverSpeakerTests(unittest.TestCase):
-    def test_classify(self):
-        heos = {"st": {"urn:schemas-denon-com:device:ACT-Denon:1"}}
-        # A Denon receiver is a MediaRenderer, which used to make it a TV to cast to
-        avr = {"manufacturer": "Denon", "av_transport": True}
-        self.assertEqual(discover.classify("a", heos, set(), avr), "heos")
-        self.assertEqual(discover.classify("a", {}, set(), {"manufacturer": "Marantz", "heos": True}), "heos")
-        yamaha = {"manufacturer": "Yamaha Corporation", "av_transport": True, "musiccast": True}
-        self.assertEqual(discover.classify("a", {}, set(), yamaha), "musiccast")
-        # A Yamaha renderer without the Extended Control block stays what it was
-        self.assertEqual(discover.classify("a", {}, set(), {**yamaha, "musiccast": False}), "dlna")
-        self.assertEqual(discover.classify("a", {}, set(), {"manufacturer": "Sonos, Inc."}), "sonos")
-        self.assertIn("urn:schemas-denon-com:device:ACT-Denon:1", discover.SEARCH_TARGETS)
-
-    def test_describe_spots_heos_and_musiccast(self):
-        yamaha = ("<root xmlns:yamaha=\"urn:schemas-yamaha-com:device-1-0\"><device><friendlyName>Study</friendlyName>"
-                  "<manufacturer>Yamaha Corporation</manufacturer><serviceList><service>AVTransport</service></serviceList>"
-                  "</device><yamaha:X_device><yamaha:X_URLBase>http://192.0.2.5:80/</yamaha:X_URLBase>"
-                  "<yamaha:X_serviceList><yamaha:X_service><yamaha:X_yxcControlURL>/YamahaExtendedControl/v1/"
-                  "</yamaha:X_yxcControlURL></yamaha:X_service></yamaha:X_serviceList></yamaha:X_device></root>")
-        denon = ("<root><device><deviceType>urn:schemas-denon-com:device:ACT-Denon:1</deviceType>"
-                 "<friendlyName>Den</friendlyName><manufacturer>Denon</manufacturer></device></root>")
-        r = lambda body: mock.MagicMock(**{"__enter__.return_value.read.return_value": body.encode()})  # noqa: E731
-        with mock.patch.object(discover._opener, "open", side_effect=[r(yamaha), r(denon)]):
-            y = discover.describe("http://192.0.2.5/d.xml", "192.0.2.5")
-            d = discover.describe("http://192.0.2.6/d.xml", "192.0.2.6")
-        self.assertEqual((y["name"], y["musiccast"], y["heos"]), ("Study", True, False))
-        self.assertEqual((d["name"], d["musiccast"], d["heos"]), ("Den", False, True))
-        self.assertEqual(discover.classify("192.0.2.5", {}, set(), y), "musiccast")
-
-    def test_discover_lists_speakers_after_tvs(self):
-        import ipaddress
-        nets = [(ipaddress.ip_network("192.168.8.0/24"), "192.168.8.194")]
-        ssdp = {"192.168.8.40": {"location": "http://d", "server": "", "st": {"urn:schemas-denon-com:device:ACT-Denon:1"}},
-                "192.168.8.41": {"location": "http://y", "server": "", "st": set()},
-                "192.168.8.30": {"location": "http://t", "server": "", "st": set()}}
-        descs = {"http://d": {"name": "Den", "manufacturer": "Denon", "av_transport": True},
-                 "http://y": {"name": "Study", "manufacturer": "Yamaha Corporation", "av_transport": True, "musiccast": True},
-                 "http://t": {"name": "Bravia", "manufacturer": "Sony", "av_transport": True}}
-        with mock.patch.object(discover, "local_networks", return_value=nets), \
-                mock.patch.object(discover, "ssdp_sweep", return_value=ssdp), \
-                mock.patch.object(discover, "port_sweep", return_value={}), \
-                mock.patch.object(discover, "describe", side_effect=lambda loc, ip: descs[loc]):
-            found = discover.discover()
-        self.assertEqual([(d["ip"], d["kind"]) for d in found],
-                         [("192.168.8.30", "dlna"), ("192.168.8.40", "heos"), ("192.168.8.41", "musiccast")])
-        self.assertFalse(found[1]["can_control"])  # not a TV to control
 
 
 # ---------- settings ----------
@@ -268,8 +218,10 @@ class BeamSpeakerTests(unittest.TestCase):
             (tree / "bin").mkdir(parents=True)
             shutil.copytree(SHARE, tree / "share" / "beam", ignore=shutil.ignore_patterns("__pycache__"))
             shutil.copy2(BIN / "beam", tree / "bin" / "beam")
-        (tree / "share" / "beam" / "discover.py").write_text(f"print({json.dumps(json.dumps(found))})\n")
-        env = {**self.env, "PATH": f"{tree / 'bin'}{os.pathsep}{self.env['PATH']}"}
+        (self.root / "found.json").write_text(json.dumps(found))
+        env = {**self.env, "STUB_FOUND": str(self.root / "found.json"),
+               "BEAM_CORE_BIN": str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core"),
+               "PATH": f"{tree / 'bin'}{os.pathsep}{self.env['PATH']}"}
         env["PATH"] = os.pathsep.join(p for p in env["PATH"].split(os.pathsep) if not (pathlib.Path(p) / "cec-client").exists())
         return subprocess.run([str(tree / "bin" / "beam"), "setup", *args], capture_output=True, text=True, env=env,
                               stdin=subprocess.DEVNULL, timeout=60, check=False)
@@ -294,20 +246,19 @@ class BeamSpeakerTests(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("no TV found", r.stderr)
 
-    def test_setup_with_a_beam_core_too_old_for_the_tv_saves_nothing(self):
-        # (the current TV is of a kind it does have: what counts is the one being set up)
+    def test_setup_with_a_beam_core_too_old_to_search_saves_nothing(self):
         self.conf.write_text('BEAM_TV=living\nBEAM_TV_living="lg 192.0.2.20"\n')
         before = self.conf.read_text()
         self.env["STUB_CORE_API"] = "1"
         r = self.setup_with([{"ip": "192.0.2.60", "kind": "samsung", "name": "Frame"}], "192.0.2.60")
         self.assertEqual(r.returncode, 1, r.stderr)
-        self.assertRegex(r.stderr, r"beam: an LG, Samsung or HDMI-CEC TV's commands need a newer beam-core "
-                                   r"\(\S+ offers 1, they need 2\); rebuild beam-core: ")
+        self.assertRegex(r.stderr, r"beam: the searches of the network need a newer beam-core "
+                                   r"\(\S+ offers 1, they need 6\); rebuild beam-core: ")
         self.assertEqual((self.conf.read_text(), self.calls()), (before, []))
 
     def test_a_tv_of_another_kind_than_the_current_one(self):
-        # beam-core does LG TVs but not HDMI-CEC ones: an LG TV can be set up, and its
-        # Developer Mode renewed, with an HDMI-CEC TV the current one
+        # An LG TV can be set up, and its Developer Mode renewed (with a beam-core that does LG
+        # TVs but not HDMI-CEC ones too), with an HDMI-CEC TV the current one
         self.conf.write_text('BEAM_TV=desk\nBEAM_TV_desk="cec auto"\nBEAM_TV_living="lg 192.0.2.20"\n')
         self.env["STUB_CORE_API"] = "1"
         keys = self.conf.parent / "keys"
@@ -317,6 +268,7 @@ class BeamSpeakerTests(unittest.TestCase):
         lgtv.write_text(lgtv.read_text().replace("exit 1", "exit 0"))
         self.beam("devmode", "renew")
         self.assertEqual(self.calls(), ["lgtv devmode renew"])
+        del self.env["STUB_CORE_API"]
         r = self.setup_with([{"ip": "192.0.2.61", "kind": "lg", "name": "Den"}], "192.0.2.61")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("lg 192.0.2.61", self.conf.read_text())

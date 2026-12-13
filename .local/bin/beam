@@ -159,7 +159,8 @@ CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
 # 3: beam-core tv for an HDMI-CEC TV, and beam adapters
 # 4: beam-core chromecast-pipe, which cast runs for a Google Cast device
 # 5: beam-core speaker, one command for a speaker of any kind (core_speaker)
-BEAM_CORE_API=5
+# 6: beam-core discover, the search of the network
+BEAM_CORE_API=6
 REBUILD_CORE="rebuild beam-core: ./install.sh in the checkout (it needs Go), or update Beam's package"
 core_ready() { # is beam-core there (asked once a run, and the answer passed on to what beam runs)
   [[ -x $CORE ]] || return 1
@@ -209,7 +210,7 @@ elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
     case "${1:-}" in
       status|on|off|vol|volume|mute|unmute|pipe|remote|app|close|input|key|notify) return 0 ;;
       open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode|youtube|sonos) return 0 ;;
-      tvs|speakers|use|link|forget|log|logs|--complete) return 0 ;;   # the settings and the log
+      tvs|speakers|use|link|forget|discover|log|logs|--complete) return 0 ;;   # the settings, the search and the log
       # beam tv [<command>]: on and off, for any TV; the rest when the config has a TV Go does it for
       tv) [[ ${2:-} == @(on|off) ]] || go_tv_set_up "${2:-}" ;;
       apps) shift; [[ " $* " == *" --all "* ]] ;;   # beam apps --all; plain beam apps stays here
@@ -1027,8 +1028,10 @@ offer_bar_widget() {
   fi
 }
 
-discover_json() {
-  "$PYTHON" -B "$SHARE/discover.py" --json
+# The TVs and speakers on the network, or at the address given, which beam-core looks for
+discover_json() { # [ip]
+  core_for 6 "the searches of the network" || die "$CORE_WHY"
+  BEAM_SCRIPT="$SELF" "$CORE" discover "$@"
 }
 
 # The HDMI-CEC adapters on this computer, as found devices: a TV plugged into one is
@@ -1038,10 +1041,6 @@ discover_json() {
 cec_json() {
   local found
   if [[ $OSTYPE != linux* ]] || ! command -v cec-client >/dev/null; then echo '[]'; return; fi
-  if ! core_ready; then
-    echo "beam: a TV on this computer's HDMI-CEC adapter isn't offered: beam adapters is $NO_CORE" >&2
-    echo '[]'; return
-  fi
   found="$(core_adapters --json 2>/dev/null)" || found='[]'
   jq --argjson tvs "$("${SETTINGS[@]}" tvs --json)" '
       ([$tvs[] | select(.kind == "cec") | .host]) as $saved
@@ -1062,7 +1061,8 @@ with_names() {
 cmd_discover() {
   local json
   echo "searching the network..." >&2
-  json="$(discover_json | with_names)"
+  json="$(discover_json)"
+  json="$(with_names <<<"$json")"
   if [[ ${1:-} == --json ]]; then echo "$json"; return; fi
   [[ $(jq length <<<"$json") -gt 0 ]] || { echo "nothing found (see: beam setup --help)"; return; }
   jq -r '.[] | "\(.ip)\t\(.kind)\t\(.name)\t\(.manufacturer) \(.model)\t\(if .setup_as != "" then "(set up as \(.setup_as))" else "" end)"' <<<"$json" |
@@ -1152,7 +1152,8 @@ setup_tv() { # setup_tv <device json>
 }
 
 cmd_setup() {
-  local want="${1:-}" json tvs n choice i
+  local want json tvs n choice i
+  read -r want <<<"${1:-}" || true   # without the spaces around it
   if [[ $want == -h || $want == --help ]]; then
     cat <<'EOF2'
 beam setup [ip]   find the TVs and speakers on this network, pair them, name them, save them
@@ -1163,13 +1164,15 @@ displays (Google Cast), any other DLNA TV (casting only), and speakers: Sonos, D
 Cast. On Linux with libcec's cec-client, it also offers the TV this computer is plugged into,
 over HDMI-CEC. Set up one TV or all of them; run it again any time to add another. Nothing
 found? The TV must be on and on the same network as this machine
-(not a guest network); you can also give its address: beam setup 192.168.1.20
+(not a guest network); you can also give its address: beam setup 192.168.1.20, even when
+it's on another network of your home that this machine can reach
 On Omarchy, without Beam's bar widget, it then offers to put it on the bar (asks first).
 EOF2
     return
   fi
   echo "searching the network for TVs and speakers..."
-  json="$({ discover_json; cec_json; } | jq -s 'add' | with_names)"
+  json="$(discover_json ${want:+"$want"})"
+  json="$({ printf '%s\n' "$json"; cec_json; } | jq -s 'add' | with_names)"
   if [[ -n $want ]]; then
     json="$(jq --arg ip "$want" '[.[] | select(.ip == $ip)]' <<<"$json")"
     [[ $(jq length <<<"$json") != 0 ]] || die "$want didn't answer as a TV or speaker. Is it on, and on this network?"
@@ -1472,6 +1475,7 @@ scene_line_can_run() {
     "apps "*) [[ " $* " == *" --all "* ]] || return 0 ;;
     "youtube search") [[ " $* " == *" --on-tv "* ]] || return 0 ;;
     "youtube ") [[ ! -f $SCENES/youtube ]] || return 0 ;;   # a scene of that name
+    "devmode renew") [[ -n $want_tv$tv$speaker ]] || kind=lg ;;   # every LG TV's, whatever the default one is
     "status "*|"on "*|"off "*|"tv "*|"pipe "*|"remote "*|"app "*|"close "*|"input "*|"key "*|"notify "*|"open "*|\
     "type "*|"gridtype "*|"shot "*|"peek "*|"play "*|"pause "*|"stop "*|"ff "*|"rew "*|"pair "*|"youtube "*|\
     "devmode "*|"wait-tv "*) ;;
