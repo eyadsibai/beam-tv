@@ -241,6 +241,24 @@ func TestNoKnockWhenOff(t *testing.T) {
 	}
 }
 
+// TestMoreThanAHomeHas: only so many devices' answers are kept.
+func TestMoreThanAHomeHas(t *testing.T) {
+	n := loopbackNet(t)
+	was, most := ssdpSweep, maxAnswers
+	defer func() { ssdpSweep, maxAnswers = was, most }()
+	port := 0
+	for _, ip := range []string{"127.77.0.2", "127.77.0.3", "127.77.0.4"} {
+		port = device(t, ip, port, func(int, []byte) []string { return []string{"ST: x\r\n"} })
+	}
+	ssdpSweep = quick(port)
+	for _, most := range []int{2, 3} {
+		maxAnswers = most
+		if got, err := ssdp(context.Background(), []Network{n}, nil); len(got) != most || err != nil {
+			t.Error(most, got, err)
+		}
+	}
+}
+
 // TestKnocks: in the sweeps' batches, each port of each address once, none of a batch begun so
 // late that the system still has its addresses when the next one starts.
 func TestKnocks(t *testing.T) {
