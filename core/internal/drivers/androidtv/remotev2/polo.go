@@ -66,6 +66,9 @@ var (
 	// ErrPairingClosed is a pairing the TV ended: it said a step failed (a wrong secret
 	// among them), it closed the connection, or it didn't answer a step in time.
 	ErrPairingClosed = errors.New("the TV closed the pairing")
+	// ErrNoResponse is a pairing step the TV didn't answer within StepTimeout. It is
+	// ErrPairingClosed.
+	ErrNoResponse = fmt.Errorf("%w: no answer in time", ErrPairingClosed)
 )
 
 // StatusError is a pairing step the TV answered with a status other than OK (400, 401,
@@ -220,7 +223,7 @@ func (p *Pairing) next() (pbwire.Message, error) {
 	if err != nil {
 		var ne net.Error
 		if errors.As(err, &ne) && ne.Timeout() {
-			return nil, fmt.Errorf("%w: no answer within %s", ErrPairingClosed, p.c.stepTimeout())
+			return nil, ErrNoResponse
 		}
 		return nil, fmt.Errorf("%w: %v", ErrPairingClosed, err)
 	}

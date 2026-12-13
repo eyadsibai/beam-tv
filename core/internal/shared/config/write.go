@@ -275,6 +275,102 @@ func SaveTVConf(kind, host, mac string) error {
 	return saveTV(tv.Value("name"), nt)
 }
 
+// SaveTVMAC saves the MAC address of the TV of this kind at host, on each line that's it,
+// whichever TV is current. (SaveTVConf is about the current one, which $BEAM_TV may still
+// say is the TV before the one a pairing just made current.) A read-only config's own mac=
+// wins over the one saved, which goes to the learned file: then it's an error saying what
+// to put there, as tvcommon.set_tv_fields words it.
+func SaveTVMAC(kind, host, mac string) error {
+	s, err := Settings()
+	if err != nil {
+		return err
+	}
+	names, all := TVs(s)
+	for _, name := range names {
+		tv := all[name]
+		if mac == "" || tv.Value("kind") != kind || tv.Value("host") != host || tv.Value("mac") == mac {
+			continue
+		}
+		nt := tv.Copy()
+		nt.Set("mac", mac)
+		if err := saveTV(name, nt); err != nil {
+			return err
+		}
+	}
+	if s, err = Settings(); err != nil || mac == "" {
+		return err
+	}
+	_, all = TVs(s)
+	var fixed []string
+	for _, name := range names {
+		tv := all[name]
+		if tv != nil && tv.Value("kind") == kind && tv.Value("host") == host &&
+			NormMAC(tv.Value("mac")) != "" && NormMAC(tv.Value("mac")) != NormMAC(mac) {
+			fixed = append(fixed, "mac="+tv.Value("mac")+" on "+TVPrefix+name)
+		}
+	}
+	if fixed != nil {
+		return fmt.Errorf("your config (%s) is read-only (e.g. managed by home-manager) and sets %s; put mac=%s there",
+			ConfigFile(), strings.Join(fixed, ", "), mac)
+	}
+	return nil
+}
+
+var macRe = regexp.MustCompile(`^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$`)
+
+// NormMAC is a MAC address's 12 hex digits in lower case, "" for what isn't one.
+func NormMAC(s string) string {
+	if !macRe.MatchString(s) {
+		return ""
+	}
+	return strings.ToLower(strings.NewReplacer(":", "", "-", "").Replace(s))
+}
+
+// AdoptTV makes the TV at host the current one, adding it if it's new, as tvcommon's
+// adopt_tv (for pairing): the TV already at host keeps its name, a new one is named after
+// its kind (androidtv, androidtv2, ...). Two lines can be at one address (a box that's an
+// Android TV and a Chromecast): named, the TV the command was for, is taken if it's at
+// host, else one of this kind if there is one. adopt_tv takes the first line at
+// the address, of any kind. It returns the TV's name.
+func AdoptTV(kind, host, named string) (string, error) {
+	s, err := Settings()
+	if err != nil {
+		return "", err
+	}
+	if k, ok := TVKinds[kind]; ok {
+		kind = k
+	}
+	names, all := TVs(s)
+	name := ""
+	for _, n := range names {
+		if tv := all[n]; tv.Value("host") == host {
+			if n == named || name == "" || tv.Value("kind") == kind && all[name].Value("kind") != kind {
+				name = n
+			}
+		}
+	}
+	if name == "" {
+		name = kind
+		for i := 2; all[name] != nil; i++ {
+			name = fmt.Sprintf("%s%d", kind, i)
+		}
+	}
+	nt := NewDict()
+	nt.Set("kind", kind)
+	nt.Set("host", host)
+	if old := all[name]; old != nil {
+		for _, k := range old.Keys() {
+			if k != "kind" { // (its host is this one, and saveTV leaves its name out)
+				nt.Set(k, old.Value(k))
+			}
+		}
+	}
+	if err := saveTV(name, nt); err != nil {
+		return "", err
+	}
+	return name, saveSetting("BEAM_TV", name)
+}
+
 // CopyPrivate copies a secret with WritePrivate, keeping its times: lgtv takes a key's
 // mtime as when the TV last took it.
 func CopyPrivate(src, dst string) error {

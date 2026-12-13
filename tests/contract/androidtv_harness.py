@@ -8,12 +8,12 @@ beam reaches an Android TV through .local/bin/androidtv today. The tests run the
   BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which runs androidtv
   BEAM_IMPL=go                    the bash beam with beam-core beside it; an androidtv on
                                   the PATH notes each run, so a Go beam that hands an
-                                  Android TV command back to bash can't pass. Until
-                                  beam-core has an androidtv driver (Go core phase 5, #100:
-                                  ANDROIDTV_DRIVER below, which part 3 sets) the tests skip,
-                                  saying so (not a failure, even under BEAM_CONTRACT_STRICT:
-                                  there is nothing to test yet), and HandedBack checks every
-                                  command goes back to bash
+                                  Android TV command back to bash can't pass. beam-core's
+                                  androidtv driver (Go core phase 5, #100: ANDROIDTV_DRIVER
+                                  below) does the remote's own commands (GO_COMMANDS, and
+                                  in_go); until part 4 (ANDROIDTV_REST) the rest must still
+                                  go back to bash, so for those it's the other way round: a
+                                  run that didn't hand them back fails
 
 The simulator is Go (core/cmd/atv-sim, core/internal/sim/atvremote), built here with `go
 build` unless BEAM_ATV_SIM names one already built. It serves the TV's pairing and remote on
@@ -55,8 +55,22 @@ from lg_harness import skip_or_fail, wait_for  # noqa: E402,F401
 GO = harness.IMPL == "go"
 # Whether beam-core has an androidtv driver. An explicit switch, not a probe, so a driver
 # that starts handing commands back fails the tests instead of quietly skipping them: part 3
-# of #100 sets it to True, and from then on every androidtv run under BEAM_IMPL=go fails.
-ANDROIDTV_DRIVER = False
+# of #100 set it, and from then on an androidtv run under BEAM_IMPL=go fails for a command
+# the driver does (in_go).
+ANDROIDTV_DRIVER = True
+# Whether it does the rest too (what needs network debugging, type, the pipe and remote,
+# apps, close and what Android TV can't do): part 4 of #100 sets it. Until then only
+# GO_COMMANDS are Go's, and status and app only without adb (in_go).
+ANDROIDTV_REST = False
+# The commands the driver does from part 3 on (and `beam tv on|off`)
+GO_COMMANDS = {"status", "on", "off", "vol", "volume", "mute", "unmute", "key", "input", "app", "open", "youtube",
+               "play", "pause", "stop", "ff", "rew", "pair"}
+# What it leaves to the Python androidtv while the TV has adb=1 (they use adb)
+ADB_COMMANDS = {"status", "app"}
+# The bash beam's own command words: a first word that isn't one may name a TV
+BEAM_WORDS = GO_COMMANDS | {"tv", "pipe", "remote", "close", "notify", "type", "gridtype", "shot", "peek", "apps",
+                            "cast", "screen"}
+FEATURES = 0x1 | 0x2 | 0x4 | 0x20 | 0x40 | 0x200   # ping, key, IME, power, volume, app links
 MAC = "02:00:00:00:00:40"             # the simulator's (atvremote.DefaultMAC)
 NAME = "BRAVIA 4K VH2"                # the name in its certificate
 VENDOR, MODEL = "Sony", "BRAVIA 4K VH2"
@@ -193,8 +207,9 @@ class Sim:
     def reset(self):
         """A TV as just turned on, showing its launcher, all going well; pairings are kept."""
         self.set(clear=True, power="on", volume=25, max=100, muted=False, app=LAUNCHER, vendor=VENDOR, model=MODEL,
-                 ime_field=False, refuse_link=0, refuse_gap=0, refuse_text=False, silent=[], close_pairing=False, reject_secret=False,
-                 ping_every=0)
+                 ime_field=False, refuse_link=0, refuse_gap=0, refuse_text=False, refuse_keys=False, silent=[],
+                 close_pairing=False, drop_pairing=False, refuse_pairing=0, reject_secret=False, ping_every=0,
+                 features=FEATURES)
 
     def stop(self):
         if self.proc.poll() is None:
@@ -228,6 +243,23 @@ def sim():
     if _sim is None:
         skip_or_fail(_sim_failed)
     return _sim
+
+
+def in_go(args, adb=False):
+    """Whether the Go beam does `beam <args>` on an Android TV (the rest it hands back); adb:
+    the TV's line has adb=1."""
+    if ANDROIDTV_REST:
+        return True
+    words = list(map(str, args))
+    while words and words[0] in ("-t", "--tv") or words and words[0].startswith("--tv="):
+        words = words[2:] if words[0] in ("-t", "--tv") else words[1:]
+    if len(words) > 1 and words[0] not in BEAM_WORDS:   # a TV's name, or the start of one
+        words = words[1:]
+    if words[:1] == ["tv"]:
+        return words[1:2] in (["on"], ["off"])
+    if words[:2] == ["youtube", "search"] or words[:1] == ["apps"]:
+        return False
+    return bool(words) and words[0] in GO_COMMANDS and not (adb and words[0] in ADB_COMMANDS)
 
 
 class BeamHome(harness.Home):
@@ -311,6 +343,13 @@ class BeamHome(harness.Home):
     def popen(self, *args, env=None, impl=None, **kw):
         return subprocess.Popen(self.argv(*args), env=self.beam_env(env, impl), cwd=self.root, **kw)
 
+    def has_adb(self):
+        """Whether the current config gives the TV adb=1 (status and app are then bash's)."""
+        try:
+            return " adb=1" in self.config.read_text()
+        except FileNotFoundError:
+            return False
+
     def androidtv_runs(self):
         try:
             return self.runs_log.read_text().splitlines()
@@ -362,8 +401,8 @@ class BeamTestCase(unittest.TestCase):
         if GO and not cls.hands_back and not ANDROIDTV_DRIVER:
             raise unittest.SkipTest("beam-core has no androidtv driver yet: it hands Android TVs back to the bash "
                                     "beam (Go core phase 5, #100; the HandedBack tests check that)")
-        if GO and cls.hands_back and ANDROIDTV_DRIVER:
-            raise unittest.SkipTest("beam-core has an androidtv driver: nothing is handed back")
+        if GO and cls.hands_back and ANDROIDTV_REST:
+            raise unittest.SkipTest("beam-core's androidtv driver does every command: nothing is handed back")
         python_androidtv()
         if not shutil.which("jq"):
             skip_or_fail("beam needs jq")
@@ -441,17 +480,24 @@ class BeamTestCase(unittest.TestCase):
             self.assertRegex(p.stderr, err, what)
         else:
             self.assertEqual(p.stderr, err, what)
-        if GO and not self.hands_back:   # the Go beam did it: the Python androidtv never ran
-            self.assertEqual(self.home.androidtv_runs(), [], f"{what} ran the Python androidtv")
+        if GO and not self.hands_back:
+            if in_go(args, self.home.has_adb()):   # the Go beam did it: the Python androidtv never ran
+                self.assertEqual(self.home.androidtv_runs(), [], f"{what} ran the Python androidtv")
+            else:   # not Go's yet: handed back to bash, which ran androidtv
+                self.assertTrue(self.home.androidtv_runs(), f"{what} wasn't handed back to androidtv")
 
     def ok(self, *args, out=b"", err=b"", **kw):
         """beam <args> exits 0 and prints exactly out and err (either may be a pattern)."""
+        # check looks at what this run ran, and only this run: a test's earlier commands
+        # (beam tv pair, still the Python one) aren't this command's
+        self.home.runs_log.unlink(missing_ok=True)
         p = self.beam(*args, **kw)
         self.check(p, 0, out, err, args)
         return p
 
     def fails(self, *args, err, out=b"", code=1, **kw):
         """beam <args> exits code (1), prints out (nothing by default) and says exactly err."""
+        self.home.runs_log.unlink(missing_ok=True)   # this run's alone, as in ok
         p = self.beam(*args, **kw)
         self.check(p, code, out, err, args)
         return p
@@ -469,8 +515,8 @@ class BeamTestCase(unittest.TestCase):
         go = self.beam(*args, env=env, input=input)
         go_runs = self.home.androidtv_runs()
         self.assertTrue(harness.asked(self.home.core_log), f"{what}: beam-core never ran")
-        self.assertTrue(go_runs, f"{what}: beam-core didn't hand it back to androidtv (has it a "
-                                                 "androidtv driver? ANDROIDTV_DRIVER)")
+        self.assertTrue(go_runs, f"{what}: beam-core didn't hand it back to androidtv (does its "
+                                 "androidtv driver do it? in_go)")
         self.sim.reset()
         self.home.runs_log.unlink(missing_ok=True)
         py = self.beam(*args, env=env, input=input, impl="python")

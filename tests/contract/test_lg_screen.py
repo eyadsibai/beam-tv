@@ -11,18 +11,16 @@ import base64
 import json
 import os
 import pathlib
-import pty
 import re
-import select
 import struct
 import subprocess
 import sys
-import threading
 import time
 import unittest
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import harness  # noqa: E402
 import lg_harness as lg  # noqa: E402
 from lg_harness import HOME_APP, LIVETV, SCREEN  # noqa: E402
 
@@ -367,55 +365,29 @@ class Remote(lg.LGTestCase):
         self.fails("remote", err=b"lgtv: remote needs a terminal\n", input=b"")
 
     def test_remote_in_a_terminal(self):
-        master, slave = pty.openpty()
-        p = self.home.popen("remote", stdin=slave, stdout=slave, stderr=subprocess.PIPE)
-        os.close(slave)
-        out = bytearray()
-
-        def read():
-            while True:
-                try:
-                    ready, _, _ = select.select([master], [], [], 0.2)
-                    if ready:
-                        chunk = os.read(master, 4096)
-                        if not chunk:
-                            return
-                        out.extend(chunk)
-                    elif p.poll() is not None:
-                        return
-                except OSError:
-                    return
-        reader = threading.Thread(target=read, daemon=True)
-        reader.start()
-        try:
-            lg.wait_for(lambda: "🎮 remote keys".encode() in out, what="the remote's prompt")
-            for keys, want in ((b"\x1b[A", ["UP"]), (b"h", ["UP", "HOME"]), (b"+", ["UP", "HOME", "VOLUMEUP"])):
-                os.write(master, keys)
-                lg.wait_for(lambda w=want: self.sim.state()["keys"] == w, what=f"keys {want}")
-            os.write(master, b"c")
-            lg.wait_for(lambda: b"mouse  (arrows move" in out, what="mouse mode")
-            os.write(master, b"\x1b[C")
-            lg.wait_for(lambda: {"type": "move", "dx": "30", "dy": "0", "down": "0"} in self.sim.state()["pointer"],
-                        what="the pointer to move")
-            os.write(master, b"\r")
-            lg.wait_for(lambda: {"type": "click"} in self.sim.state()["pointer"], what="a click")
-            # The pointer is woken (a move of nothing) as mouse mode starts
-            self.assertEqual(self.sim.state()["pointer"], [{"type": "move", "dx": "0", "dy": "0", "down": "0"},
-                                                           {"type": "move", "dx": "30", "dy": "0", "down": "0"},
-                                                           {"type": "click"}])
-            os.write(master, b"c")   # back to remote keys
-            time.sleep(0.3)
-            os.write(master, b"q")
-            self.assertEqual(p.wait(15), 0)
-            self.assertEqual(p.stderr.read(), b"")
-            self.assertIn(b"remote: arrows move", out)
-        finally:
-            if p.poll() is None:
-                p.kill()
-                p.wait()
-            p.stderr.close()
-            reader.join(5)
-            os.close(master)
+        term = harness.Terminal(self, [*self.home.argv(), "remote"], self.home.env, self.home.root,
+                                stderr=subprocess.PIPE)
+        term.wait_for("🎮 remote keys".encode(), "the remote's prompt")
+        for keys, want in ((b"\x1b[A", ["UP"]), (b"h", ["UP", "HOME"]), (b"+", ["UP", "HOME", "VOLUMEUP"])):
+            term.write(keys)
+            lg.wait_for(lambda w=want: self.sim.state()["keys"] == w, what=f"keys {want}")
+        term.write(b"c")
+        term.wait_for(b"mouse  (arrows move", "mouse mode")
+        term.write(b"\x1b[C")
+        lg.wait_for(lambda: {"type": "move", "dx": "30", "dy": "0", "down": "0"} in self.sim.state()["pointer"],
+                    what="the pointer to move")
+        term.write(b"\r")
+        lg.wait_for(lambda: {"type": "click"} in self.sim.state()["pointer"], what="a click")
+        # The pointer is woken (a move of nothing) as mouse mode starts
+        self.assertEqual(self.sim.state()["pointer"], [{"type": "move", "dx": "0", "dy": "0", "down": "0"},
+                                                       {"type": "move", "dx": "30", "dy": "0", "down": "0"},
+                                                       {"type": "click"}])
+        term.write(b"c")   # back to remote keys
+        time.sleep(0.3)
+        term.write(b"q")
+        self.assertEqual(term.wait(15), 0)
+        self.assertEqual(term.p.stderr.read(), b"")
+        self.assertIn(b"remote: arrows move", term.out)
 
 
 if __name__ == "__main__":
