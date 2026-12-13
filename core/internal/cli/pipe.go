@@ -13,7 +13,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
 )
 
-// beam's own pipe, for a TV whose driver has no Piper of its own (every kind but LG):
+// beam's own pipe, for a TV whose driver has no Piper of its own (every kind but LG and the pipeless ones):
 // the bar's live connection, one JSON-lines protocol whatever the TV. cectv pipe's, so far:
 //
 //	in, a command a line:  key NAME · enter · wake

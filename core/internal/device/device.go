@@ -237,6 +237,18 @@ type AppResolver interface {
 	Resolve(ctx context.Context, words []string) (App, error)
 }
 
+// Pairer is a Driver that pairs in its own way (Samsung: the TV checked first, the
+// token replaced only once the TV lets Beam in): beam pair runs Pair, which may tell the
+// user something on out first, and prints the line it returns ("paired."). Its errors
+// are said as they are.
+type Pairer interface {
+	Pair(ctx context.Context, out io.Writer) (string, error)
+}
+
+// NoQuit is a Session that can't close an app (Samsung): beam close says so before it
+// asks the TV anything.
+type NoQuit interface{ NoQuit() }
+
 // KeyPacer is a Session that spaces key presses itself (Samsung's keyGap, before each key
 // but the first): beam key adds no wait of its own, so nothing waits after the last key.
 type KeyPacer interface{ PacesKeys() }

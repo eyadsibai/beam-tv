@@ -482,13 +482,14 @@ class HandedBack(BeamTestCase):
         self.assertEqual((p.returncode, p.stderr), (1, b"beam: devmode is for LG webOS TVs only\n"))
 
     def test_through_the_tvs_own_tool(self):
-        stub = lg.stub(self.home.bin / "samsungtv", "import sys; print('samsungtv', *sys.argv[1:])\n")
+        # (Samsung's are Go's now: test_beam_samsung.py has them)
+        stub = lg.stub(self.home.bin / "androidtv", "import sys; print('androidtv', *sys.argv[1:])\n")
         self.addCleanup(stub.unlink)
-        self.home.tvs(("living", f"lg {self.sim.host}"), ("sam", "samsung 127.0.0.9"))
+        self.home.tvs(("living", f"lg {self.sim.host}"), ("atv", "androidtv 127.0.0.9"))
         for args in (("play",), ("pair",), ("open", "https://example.com"), ("type", "--enter", "x")):
             with self.subTest(args=args):
-                p = self.same_both_ways("sam", *args)
-                self.assertEqual((p.returncode, p.stdout), (0, ("samsungtv " + " ".join(args) + "\n").encode()))
+                p = self.same_both_ways("atv", *args)
+                self.assertEqual((p.returncode, p.stdout), (0, ("androidtv " + " ".join(args) + "\n").encode()))
 
 
 def tearDownModule():
