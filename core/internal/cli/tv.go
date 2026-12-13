@@ -119,6 +119,20 @@ func TV(args []string) int {
 	return code
 }
 
+// halfOp is the command beam-core tv <args> does: beam tv on and off as beam's own (parse),
+// the rest as lgtv's (parseTool), and anything else lgtv's "unknown command".
+func halfOp(args []string) (op, []string) {
+	words := append([]string{"tv"}, args...)
+	o, rest := parse(words) // beam tv on and off
+	if !tvOnOff(words) {
+		o, rest = parseTool("lg", args)
+	}
+	if o == opNone { // beam tv off --in: the bash beam's sleep timer, never sent here
+		o, rest = opTVUnknown, args
+	}
+	return o, rest
+}
+
 func (b *beam) tvHalf(ctx context.Context, args []string) int {
 	b.wantTV = os.Getenv("BEAM_TV")
 	s, err := config.Settings()
@@ -128,13 +142,7 @@ func (b *beam) tvHalf(ctx context.Context, args []string) int {
 	}
 	b.settings = s
 	b.words = append([]string{"tv"}, args...)
-	o, rest := parse(b.words) // beam tv on and off
-	if !tvOnOff(b.words) {
-		o, rest = parseTool("lg", args)
-	}
-	if o == opNone { // beam tv off --in: the bash beam's sleep timer, never sent here
-		o, rest = opTVUnknown, args
-	}
+	o, rest := halfOp(args)
 	tv, err := config.ResolveTV(b.wantTV, s)
 	if err != nil {
 		fmt.Fprintf(b.stderr, "beam: %v\n", err)

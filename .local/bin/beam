@@ -165,7 +165,9 @@ if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
 elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
   # Whether the config sets up an LG or an HDMI-CEC TV (BEAM_TV_<name>="lg ...", or webos,
   # cec, hdmi...), read without sourcing it: beam tv <command> goes to Go only then (Go hands
-  # back any it doesn't take; below, an LG TV's goes to beam-core tv all the same)
+  # back any it doesn't take; below, an LG TV's goes to beam-core tv all the same). The config
+  # only, not the learned file: safe, as a beam tv this misses still reaches beam-core tv
+  # from bash (lg_tv) on an LG TV
   go_tv_set_up() {
     local f="${XDG_CONFIG_HOME:-$HOME/.config}/beam/config" line
     local re='^[[:space:]]*(export[[:space:]]+)?BEAM_TV_[A-Za-z0-9_]+=["'\'']?([A-Za-z]+)([[:space:]"'\'']|$)'
