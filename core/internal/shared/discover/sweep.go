@@ -3,9 +3,11 @@ package discover
 import (
 	"context"
 	"errors"
+	"math/rand/v2"
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -14,7 +16,9 @@ import (
 // sweep asks every device on some networks something, over UDP: by multicast to group, and at
 // each address on group's port, as a firewall lets in an answer only from an address that was
 // asked. Either can be lost, so it's asked rounds times, every apart, and what comes is read
-// from the first request on until wait after the last round began.
+// from the first request on until wait after the last round began. More addresses than
+// askedAtOnce are asked in two batches (batches), batchEvery apart, so a search of a /22 takes
+// that much longer: 7.4 s where others take 3.4.
 type sweep struct {
 	group   netip.AddrPort
 	ttl     int // of what's sent by multicast
@@ -32,21 +36,89 @@ const (
 	// The requests to addresses go out this many at a time, sweepPause apart
 	sweepBurst = 8
 	sweepPause = 4 * time.Millisecond
-	// How long a round goes on trying what the system has no room for. In a network of 1024
-	// addresses that's the last few of them: Linux's list of who has which address is full
-	sweepRetry = time.Second
+	// How long a round goes on, trying again what the system has no room for
+	sweepRetry = 400 * time.Millisecond
+	maxBatches = 2
 )
 
+// Linux keeps one list of who has which address for the whole computer, 1024 long. An address
+// nobody has is on it for 3 s after it's asked, so a search of a large network could fill it,
+// and no program could reach a new address on the network then. So at most askedAtOnce
+// addresses, of all the networks together, are asked in any 3 s: the last round of a batch
+// begins 0.6 s after the first and goes on for sweepRetry at most, and 3 s later comes the
+// next batch.
+var (
+	askedAtOnce = 512
+	batchEvery  = 4 * time.Second
+)
+
+// sweepStart is where in each network a search starts. It's the same for all of a program's
+// searches, so that those going on at once ask the same addresses at about the same time, and
+// another in the next program, so that with more addresses than two batches hold it isn't
+// always the same ones that are left to the multicast.
+var sweepStart = rand.IntN(maxAddresses)
+
+// target is an address to ask, and which of the networks it's on.
+type target struct {
+	addr netip.Addr
+	nets []int
+}
+
+// batches are the addresses on nets to ask, each once, though two of this computer's
+// interfaces are on one network; those of the networks by turns. Never this computer's own.
+func batches(nets []Network) [][]target {
+	var (
+		hosts = make([][]netip.Addr, len(nets))
+		at    = map[netip.Addr]int{}
+		all   []target
+		most  int
+	)
+	for _, n := range nets {
+		at[n.Own] = -1
+	}
+	for i, n := range nets {
+		hosts[i] = n.hosts()
+		most = max(most, len(hosts[i]))
+	}
+	for k := range most {
+		for i, h := range hosts {
+			if k >= len(h) {
+				continue
+			}
+			a := h[(sweepStart+k)%len(h)]
+			if j, had := at[a]; !had {
+				at[a] = len(all)
+				all = append(all, target{a, []int{i}})
+			} else if j >= 0 {
+				all[j].nets = append(all[j].nets, i)
+			}
+		}
+	}
+	all = all[:min(len(all), maxBatches*askedAtOnce)]
+	return slices.Collect(slices.Chunk(all, askedAtOnce))
+}
+
+// round is whom to ask on each of count networks in round r of rounds. Each starts at another
+// place in the batch, so if there's no time for the last ones, they're others in the next. An
+// address on two networks is asked from one and then the other: that may not be the same
+// network but another with the same addresses, and macOS sends by the interface asked from.
+func round(batch []target, count, r, rounds int) [][]netip.Addr {
+	ask := make([][]netip.Addr, count)
+	for i := range batch {
+		t := batch[(i+r*len(batch)/rounds)%len(batch)]
+		n := t.nets[r%len(t.nets)]
+		ask[n] = append(ask[n], t.addr)
+	}
+	return ask
+}
+
 // run asks, and hands got each datagram that comes from nets, one at a time. It returns when
-// the time is up or ctx ends; with an error when not one request could be sent.
+// the time is up or ctx ends; with an error when not one request could be sent. data is got's
+// only until it returns: the next datagram goes in the same place.
 func (s sweep) run(ctx context.Context, nets []Network, got func(from netip.Addr, data []byte)) error {
 	if len(s.packets) == 0 {
 		return nil
 	}
-	start := time.Now()
-	end := start.Add(time.Duration(s.rounds-1)*s.every + s.wait)
-	ctx, cancel := context.WithDeadline(ctx, end)
-	defer cancel()
 	var (
 		mu     sync.Mutex
 		wg     sync.WaitGroup
@@ -69,40 +141,64 @@ func (s sweep) run(ctx context.Context, nets []Network, got func(from netip.Addr
 			f()
 		}()
 	}
+	var on []Network
 	for _, n := range nets {
-		if !Allowed(n.Own.String()) {
+		if err := n.check(); err != nil {
+			note(err)
+		} else if !Allowed(n.Own.String()) {
 			note(errOff)
-			continue
+		} else {
+			on = append(on, n)
 		}
-		hosts, each := n.hosts(), max(1, socketHolds/len(s.packets))
+	}
+	if len(on) == 0 {
+		return failed
+	}
+	all := batches(on)
+	if len(all) == 0 { // no addresses, but there's the multicast
+		all = [][]target{nil}
+	}
+	start := time.Now()
+	ctx, cancel := context.WithDeadline(ctx, start.Add(
+		time.Duration(len(all)-1)*batchEvery+time.Duration(s.rounds-1)*s.every+s.wait))
+	defer cancel()
+	each := max(1, socketHolds/len(s.packets))
+	for b, batch := range all {
 		for r := range s.rounds {
-			spawn(func() {
-				if sleep(ctx, time.Until(start.Add(time.Duration(r)*s.every))) != nil {
-					return
+			begin := start.Add(time.Duration(b)*batchEvery + time.Duration(r)*s.every)
+			for i, hosts := range round(batch, len(on), r, s.rounds) {
+				n := on[i]
+				if b > 0 && len(hosts) == 0 {
+					continue
 				}
-				until := time.Now().Add(sweepRetry)
-				for first := 0; first == 0 || first < len(hosts); first += each {
-					c, err := s.listen(ctx, n)
-					if err != nil {
-						note(err)
+				spawn(func() {
+					if sleep(ctx, time.Until(begin)) != nil {
 						return
 					}
-					spawn(func() { read(ctx, c, n, &mu, got) })
-					if first == 0 {
-						for _, p := range s.packets {
-							note(send(ctx, c, p, s.group, until))
-						}
-					}
-					for i, h := range hosts[first:min(first+each, len(hosts))] {
-						if i%sweepBurst == sweepBurst-1 && sleep(ctx, sweepPause) != nil || time.Now().After(until) {
+					until := begin.Add(sweepRetry)
+					for first := 0; first == 0 || first < len(hosts); first += each {
+						c, err := s.listen(ctx, n)
+						if err != nil {
+							note(err)
 							return
 						}
-						for _, p := range s.packets {
-							note(send(ctx, c, p, netip.AddrPortFrom(h, s.group.Port()), until))
+						spawn(func() { read(ctx, c, n, &mu, got) })
+						if first == 0 && b == 0 {
+							for _, p := range s.packets {
+								note(send(ctx, c, p, s.group, until))
+							}
+						}
+						for i, h := range hosts[first:min(first+each, len(hosts))] {
+							if i%sweepBurst == sweepBurst-1 && sleep(ctx, sweepPause) != nil || time.Now().After(until) {
+								return
+							}
+							for _, p := range s.packets {
+								note(send(ctx, c, p, netip.AddrPortFrom(h, s.group.Port()), until))
+							}
 						}
 					}
-				}
-			})
+				})
+			}
 		}
 	}
 	wg.Wait()
@@ -159,9 +255,17 @@ func send(ctx context.Context, c *net.UDPConn, p []byte, dst netip.AddrPort, unt
 	if !dst.Addr().IsMulticast() && !Allowed(dst.Addr().String()) {
 		return errOff
 	}
-	for {
+	return again(ctx, until, func() error {
 		c.SetWriteDeadline(time.Now().Add(20 * time.Millisecond))
 		_, err := c.WriteToUDPAddrPort(p, dst)
+		return err
+	})
+}
+
+// again does try until there's room, or until then.
+func again(ctx context.Context, until time.Time, try func() error) error {
+	for {
+		err := try()
 		if !noRoom(err) || time.Now().After(until) {
 			return err
 		}

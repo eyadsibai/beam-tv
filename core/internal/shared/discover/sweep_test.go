@@ -82,7 +82,7 @@ func TestNetworksWhenOff(t *testing.T) {
 }
 
 func TestHosts(t *testing.T) {
-	n := Network{Own: netip.MustParseAddr("192.168.8.2"), Search: netip.MustParsePrefix("192.168.8.0/29")}
+	n := network("192.168.8.2", "192.168.8.0/29")
 	var got []string
 	for _, h := range n.hosts() {
 		got = append(got, strings.TrimPrefix(h.String(), "192.168.8."))
@@ -90,9 +90,210 @@ func TestHosts(t *testing.T) {
 	if g := strings.Join(got, " "); g != "1 3 4 5 6" {
 		t.Error(g)
 	}
-	top := Network{Own: netip.MustParseAddr("10.255.255.254"), Search: netip.MustParsePrefix("10.255.252.0/22")}
+	top := network("10.255.255.254", "10.255.252.0/22")
 	if n := len(top.hosts()); n != 1021 {
 		t.Error(n)
+	}
+}
+
+func TestNetworksNotToSearch(t *testing.T) {
+	own := netip.MustParseAddr("127.0.0.1")
+	for _, p := range []string{"127.0.0.0/8", "127.0.0.0/21", "fd00::/120", "::ffff:127.0.0.0/120"} {
+		link := netip.MustParsePrefix(p)
+		for _, n := range []Network{{own, link, link}, {netip.MustParseAddr("fd00::1"), link, link}, {}} {
+			if err := quick(9, "a").run(context.Background(), []Network{n}, nil); !errors.Is(err, errNetwork) {
+				t.Errorf("%v: %v", n, err)
+			}
+			if b := batches([]Network{n}); len(b) != 0 {
+				t.Errorf("%v: %d batches", n, len(b))
+			}
+		}
+	}
+}
+
+func network(own, link string) Network {
+	p := netip.MustParsePrefix(link)
+	return Network{Own: netip.MustParseAddr(own), Link: p, Search: p}
+}
+
+func TestBatches(t *testing.T) {
+	defer func(was int) { sweepStart = was }(sweepStart)
+	small, large := network("192.168.8.2", "192.168.8.0/24"), network("10.1.0.9", "10.1.0.0/22")
+	count := func(nets ...Network) (sizes []int, asked map[netip.Addr]int) {
+		asked = map[netip.Addr]int{}
+		for _, b := range batches(nets) {
+			sizes = append(sizes, len(b))
+			for _, t := range b {
+				asked[t.addr]++
+			}
+		}
+		return
+	}
+	for _, c := range []struct {
+		nets  []Network
+		sizes []int
+	}{
+		{nil, nil},
+		{[]Network{small}, []int{253}},
+		{[]Network{large}, []int{512, 509}},
+		{[]Network{small, large}, []int{512, 512}},
+		{[]Network{small, network("192.168.8.3", "192.168.8.0/24")}, []int{252}}, // two interfaces on one
+	} {
+		for _, sweepStart = range []int{0, 200, 1023} {
+			sizes, asked := count(c.nets...)
+			if !reflect.DeepEqual(sizes, c.sizes) {
+				t.Errorf("%v from %d: %v", c.nets, sweepStart, sizes)
+			}
+			for a, n := range asked {
+				if n != 1 || a == small.Own || a == large.Own {
+					t.Errorf("%v: %v %d times", c.nets, a, n)
+				}
+			}
+		}
+	}
+	// Of more than two batches hold, another start leaves out others
+	sweepStart = 0
+	_, one := count(small, large)
+	sweepStart = 512
+	_, two := count(small, large)
+	for a := range two {
+		one[a]++
+	}
+	if len(one) != 253+1021 {
+		t.Errorf("only %d ever asked", len(one))
+	}
+}
+
+// Each round has every address of the batch, and starts with another; an address on two
+// networks is asked from each in turn.
+func TestRounds(t *testing.T) {
+	nets := []Network{network("192.168.8.2", "192.168.8.0/28"), network("192.168.8.3", "192.168.8.0/28"), network("10.0.0.1", "10.0.0.0/29")}
+	batch := batches(nets)[0]
+	from := map[netip.Addr]map[int]int{}
+	for r := range 3 {
+		ask := round(batch, len(nets), r, 3)
+		for n, hosts := range ask {
+			for _, h := range hosts {
+				if from[h] == nil {
+					from[h] = map[int]int{}
+				}
+				from[h][n]++
+			}
+		}
+	}
+	firsts, one := map[netip.Addr]bool{}, batches(nets[:1])[0]
+	for r := range 3 {
+		firsts[round(one, 1, r, 3)[0][0]] = true
+	}
+	if len(firsts) != 3 {
+		t.Errorf("rounds start with %v", firsts)
+	}
+	for a, n := range from {
+		want := map[int]int{0: 2, 1: 1}
+		if nets[2].Link.Contains(a) {
+			want = map[int]int{2: 3}
+		}
+		if !reflect.DeepEqual(n, want) {
+			t.Errorf("%v: %v", a, n)
+		}
+	}
+	if len(from) != 12+5 {
+		t.Error(len(from))
+	}
+}
+
+// In any 3 s Linux is asked to find only so many addresses. Here that's 2, and 200 ms.
+func TestTheNextBatchWaits(t *testing.T) {
+	n := loopbackNet(t)
+	defer func(at int, every time.Duration) { askedAtOnce, batchEvery = at, every }(askedAtOnce, batchEvery)
+	askedAtOnce, batchEvery = 2, 200*time.Millisecond
+	var mu sync.Mutex
+	first, times, port := map[string]time.Time{}, map[string]int{}, 0
+	for _, ip := range []string{"127.77.0.2", "127.77.0.3", "127.77.0.4", "127.77.0.5", "127.77.0.6"} {
+		port = device(t, ip, port, func(int, []byte) []string {
+			mu.Lock()
+			defer mu.Unlock()
+			if times[ip]++; times[ip] == 1 {
+				first[ip] = time.Now()
+			}
+			return []string{"!"}
+		})
+	}
+	heard := map[netip.Addr]int{}
+	start := time.Now()
+	if err := quick(port, "a").run(context.Background(), []Network{n}, func(a netip.Addr, _ []byte) { heard[a]++ }); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d < 560*time.Millisecond { // the second batch, its last round, and the wait
+		t.Error("it ended after", d)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	early := 0
+	for ip, at := range first {
+		if times[ip] != 3 {
+			t.Errorf("%s was asked %d times", ip, times[ip])
+		}
+		if at.Sub(start) < batchEvery {
+			early++
+		}
+	}
+	if len(first) != maxBatches*askedAtOnce || early != askedAtOnce || len(heard) != len(first) {
+		t.Errorf("%d asked, %d of them at once, %d heard", len(first), early, len(heard))
+	}
+}
+
+// A socket sends only so many requests, however many are for each address, and they go out
+// with pauses.
+func TestWhatOneSocketSends(t *testing.T) {
+	loopbackNet(t)
+	n := network("127.77.1.1", "127.77.1.0/26")
+	var mu sync.Mutex
+	var first, last time.Time
+	sent, port := map[int]int{}, 0
+	for i := 2; i < 63; i++ {
+		c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 77, 1, byte(i)), Port: port})
+		if err != nil {
+			t.Fatal(err)
+		}
+		port = c.LocalAddr().(*net.UDPAddr).Port
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for buf := make([]byte, 9); ; {
+				_, from, err := c.ReadFromUDP(buf)
+				if err != nil {
+					return
+				}
+				mu.Lock()
+				if last = time.Now(); first.IsZero() {
+					first = last
+				}
+				sent[from.Port]++
+				mu.Unlock()
+			}
+		}()
+		t.Cleanup(func() { c.Close(); <-done })
+	}
+	s := quick(port, "a", "b", "c", "d")
+	s.rounds = 1
+	if err := s.run(context.Background(), []Network{n}, nil); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	all := 0
+	for _, n := range sent {
+		all += n
+		if n > socketHolds {
+			t.Errorf("%d from one socket", n)
+		}
+	}
+	if all != 4*61 {
+		t.Errorf("%d sent", all)
+	}
+	if d := last.Sub(first); d < 20*time.Millisecond {
+		t.Error("all sent within", d)
 	}
 }
 
@@ -176,6 +377,7 @@ func TestEveryAddressIsAskedEachRound(t *testing.T) {
 // An answer is taken only from an address on the network.
 func TestAnAnswerFromElsewhere(t *testing.T) {
 	n := loopbackNet(t)
+	n.Search = netip.MustParsePrefix("127.77.0.0/30") // not all of it is asked address by address
 	other, err := net.ListenPacket("udp4", "127.77.0.9:0")
 	if err != nil {
 		t.Fatal(err)
@@ -203,6 +405,55 @@ func TestAnAnswerFromElsewhere(t *testing.T) {
 	if !reflect.DeepEqual(got, []string{"127.77.0.5 here"}) {
 		t.Error(got)
 	}
+	if _, err := c.WriteTo([]byte("x"), here.LocalAddr()); !errors.Is(err, net.ErrClosed) {
+		t.Error("the socket is still open:", err)
+	}
+}
+
+// An error (an earlier request's, say) doesn't end the reading.
+func TestReadGoesOnAfterAnError(t *testing.T) {
+	n := loopbackNet(t)
+	c, err := mdnsSweep.listen(context.Background(), n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.SetReadDeadline(time.Unix(1, 0))
+	time.AfterFunc(50*time.Millisecond, func() {
+		c.SetReadDeadline(time.Time{})
+		c.WriteTo([]byte("late"), c.LocalAddr())
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var mu sync.Mutex
+	got := ""
+	read(ctx, c, n, &mu, func(_ netip.Addr, data []byte) {
+		got = string(data)
+		cancel()
+	})
+	if got != "late" {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestAgainWhenTheresNoRoom(t *testing.T) {
+	full, tries := os.NewSyscallError("sendto", syscall.ENOBUFS), 0
+	try := func() error {
+		if tries++; tries < 3 {
+			return full
+		}
+		return nil
+	}
+	if err := again(context.Background(), time.Now().Add(time.Minute), try); err != nil || tries != 3 {
+		t.Error(err, tries)
+	}
+	tries = -1000
+	if err := again(context.Background(), time.Now().Add(30*time.Millisecond), try); err != full || tries > -990 {
+		t.Error(err, tries)
+	}
+	tries = 0
+	if err := again(context.Background(), time.Now().Add(time.Minute), func() error { tries++; return syscall.EPERM }); err != syscall.EPERM || tries != 1 {
+		t.Error(err, tries)
+	}
 }
 
 func TestBrowseDropsTheSameAnswerAgainAndLimitsADevice(t *testing.T) {
@@ -222,6 +473,12 @@ func TestBrowseDropsTheSameAnswerAgainAndLimitsADevice(t *testing.T) {
 	}
 	port := device(t, "127.77.0.3", 0, func(int, []byte) []string { return []string{"junk", one, one} })
 	device(t, "127.77.0.4", port, func(int, []byte) []string { return many })
+	// A speaker in more groups than an address may give answers
+	var groups []string
+	for i := range maxFrom + 1 {
+		groups = append(groups, string(cast("g"+string(rune('a'+i)), 32187)))
+	}
+	device(t, "127.77.0.5", port, func(int, []byte) []string { return append(groups, one) })
 	was := mdnsSweep
 	defer func() { mdnsSweep = was }()
 	mdnsSweep = quick(port)
@@ -233,7 +490,7 @@ func TestBrowseDropsTheSameAnswerAgainAndLimitsADevice(t *testing.T) {
 	for _, a := range answers {
 		count[a.From.String()]++
 	}
-	if want := map[string]int{"127.77.0.3": 1, "127.77.0.4": maxFrom}; !reflect.DeepEqual(count, want) {
+	if want := map[string]int{"127.77.0.3": 1, "127.77.0.4": maxFrom, "127.77.0.5": 1}; !reflect.DeepEqual(count, want) {
 		t.Errorf("%v", count)
 	}
 	if c := Casts(answers)[netip.MustParseAddr("127.77.0.3")]; c.Name != "Den TV" || !c.Video {

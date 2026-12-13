@@ -1,6 +1,7 @@
 package discover
 
 import (
+	"errors"
 	"net"
 	"net/netip"
 	"strings"
@@ -90,8 +91,23 @@ func private(p netip.Prefix) bool {
 	return false
 }
 
+var errNetwork = errors.New("not a network to search")
+
+// check is an error unless n is one that networksOf could have made, as far as it matters to a
+// search: the addresses are IPv4, and not too many.
+func (n Network) check() error {
+	if !n.Own.Is4() || !n.Link.IsValid() || !n.Search.IsValid() || !n.Search.Addr().Is4() || 1<<(32-n.Search.Bits()) > maxAddresses {
+		return errNetwork
+	}
+	return nil
+}
+
 // hosts are n's addresses to ask: not this computer's own, nor the network's first and last.
+// None of one that fails check.
 func (n Network) hosts() []netip.Addr {
+	if n.check() != nil {
+		return nil
+	}
 	var hosts []netip.Addr
 	for a := n.Search.Masked().Addr().Next(); n.Search.Contains(a.Next()); a = a.Next() {
 		if a != n.Own {
