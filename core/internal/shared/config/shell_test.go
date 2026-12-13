@@ -124,6 +124,23 @@ func TestAChangeBesideShellCode(t *testing.T) {
 	}
 }
 
+// TestAChangeOverWhatWasLearned: the learned file, read first, doesn't decide whether the
+// config's own line is gone, or set.
+func TestAChangeOverWhatWasLearned(t *testing.T) {
+	shellBox(t)
+	write(t, LearnedFile(), "A=2\n")
+	write(t, ConfigFile(), "true\nA=1\n")
+	if err := changeSettings(func(ch *change) error { return ch.remove("A", "") }); err != nil || read(t, ConfigFile()) != "true\n" {
+		t.Errorf("dropped: %v, left %q", err, read(t, ConfigFile()))
+	}
+	const odd = "if false; then\nA=1\nfi\n"
+	write(t, ConfigFile(), odd)
+	var unsafe Unsafe
+	if err := changeSettings(func(ch *change) error { return ch.save("A", "2") }); !errors.As(err, &unsafe) || read(t, ConfigFile()) != odd {
+		t.Errorf("set where it isn't run: %v, left %q", err, read(t, ConfigFile()))
+	}
+}
+
 // TestTheConfigIsRunOnceMore: a change after ReadAsBash runs the config once more, and a
 // refused one isn't tried again in the same run.
 func TestTheConfigIsRunOnceMore(t *testing.T) {
