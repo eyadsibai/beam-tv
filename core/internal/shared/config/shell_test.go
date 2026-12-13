@@ -261,6 +261,32 @@ func TestAFullDisk(t *testing.T) {
 	if left, _ := filepath.Glob(filepath.Join(ConfigDir(), ".config.*")); len(left) > 0 {
 		t.Errorf("left beside it: %v", left)
 	}
+
+	// Nor is a copy of the old scenes that was cut short taken for them: it's made again
+	src, dst := filepath.Join(oldDir("media"), "scenes"), filepath.Join(ConfigDir(), "scenes")
+	write(t, filepath.Join(src, "a"), "tv on\n")
+	if err := os.Symlink("a", filepath.Join(src, "b")); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &old); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(src, "c"), text)
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: 4096, Max: old.Max}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(io.Discard); err == nil || exists(dst) || exists(migratedMarker()) {
+		t.Errorf("%v; the scenes are there: %v, and it's done: %v", err, exists(dst), exists(migratedMarker()))
+	}
+	if left, _ := filepath.Glob(filepath.Join(ConfigDir(), ".scenes.*")); len(left) > 0 {
+		t.Errorf("left beside them: %v", left)
+	}
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &old); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(io.Discard); err != nil || read(t, filepath.Join(dst, "b")) != "tv on\n" || read(t, filepath.Join(dst, "c")) != text {
+		t.Errorf("again: %v", err)
+	}
 }
 
 // TestTheGroupIsKept, when it's one of the user's.
@@ -409,6 +435,56 @@ func TestBothFilesOrNeither(t *testing.T) {
 	}
 	if c, l := read(t, ConfigFile()), read(t, LearnedFile()); c != conf || l != learned || read(t, filepath.Join(KeysDir(), "a.lg-client-key")) != "k" {
 		t.Errorf("left %q and %q", c, l)
+	}
+}
+
+// TestAFileThatCantBeMovedIntoPlace: the config's comes first, so nothing has changed when it
+// fails; after it, the same command finishes the learned file's.
+func TestAFileThatCantBeMovedIntoPlace(t *testing.T) {
+	t.Cleanup(func() { rename = os.Rename })
+	const conf, learned = "BEAM_TV=a\nBEAM_TV_a='lg 192.0.2.1'\nBEAM_TV_b='lg 192.0.2.2'\n", "BEAM_TV_a='lg 192.0.2.1 mac=x'\n"
+	for _, stuck := range []func() string{ConfigFile, LearnedFile} {
+		shellBox(t)
+		write(t, ConfigFile(), conf)
+		write(t, LearnedFile(), learned)
+		key := filepath.Join(KeysDir(), "a.lg-client-key")
+		write(t, key, "k")
+		rename = func(from, to string) error {
+			if to == resolve(stuck()) {
+				return errors.New("busy")
+			}
+			return os.Rename(from, to)
+		}
+		_, err := ForgetTV("a")
+		wantErr, wantConf := "busy", conf
+		if stuck() == LearnedFile() {
+			wantErr = resolve(ConfigFile()) + " is changed, but " + resolve(LearnedFile()) + " isn't; do it again to finish it: busy"
+			wantConf = "BEAM_TV=b\nBEAM_TV_b='lg 192.0.2.2'\n"
+		}
+		if err == nil || err.Error() != wantErr || read(t, ConfigFile()) != wantConf || read(t, LearnedFile()) != learned || read(t, key) != "k" {
+			t.Errorf("%v; left %q and %q", err, read(t, ConfigFile()), read(t, LearnedFile()))
+		}
+		rename = os.Rename
+		if _, err := ForgetTV("a"); err != nil || strings.Contains(read(t, ConfigFile())+read(t, LearnedFile()), "_a=") || exists(key) {
+			t.Errorf("again: %v; left %q and %q", err, read(t, ConfigFile()), read(t, LearnedFile()))
+		}
+	}
+}
+
+// TestOldSettingsThatStay: a line that's part of a longer command.
+func TestOldSettingsThatStay(t *testing.T) {
+	shellBox(t)
+	for old, want := range map[string]string{
+		"MEDIA_TV=lg\n# CAST_HOST=x\nA=1\n":              "A=1\n",
+		"MEDIA_TV=lg\nA=$(x)\nexport CAST_HOST=tv\n":     "A=$(x)\n",
+		"CAST_HOST=tv\nMEDIA_VIDEO_DIRS='/a\n/b'\n":      "MEDIA_VIDEO_DIRS='/a\n/b'\n",
+		"MEDIA_VIDEO_DIRS=/a:\\\n/b\nMEDIA_TV=lg\n":      "MEDIA_VIDEO_DIRS=/a:\\\n/b\n",
+		"cat <<E\nMEDIA_TV=lg\nE\n":                      "cat <<E\nMEDIA_TV=lg\nE\n",
+		"if true; then\nMEDIA_TV=lg\nCAST_HOST=tv\nfi\n": "if true; then\nCAST_HOST=tv\nfi\n",
+	} {
+		if got := withoutOldSettings(old); got != want {
+			t.Errorf("%q: %q, not %q", old, got, want)
+		}
 	}
 }
 
