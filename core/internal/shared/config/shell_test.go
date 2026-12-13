@@ -77,11 +77,19 @@ func TestAChangeBesideShellCode(t *testing.T) {
 		{"two on its line", runs + "A=1; B=1\n", "2", "", "line 2 sets this in a way only a shell reads"},
 		{"Windows line ends", "# a\r\nA=1\r\nB=\"c d\"\r\n", "2", "# a\nA=2\nB=\"c d\"\n", ""},
 		{"Windows line ends, dropped", "A=1\r\nBEAM_B=1\r\n", "", "BEAM_B=1\n", ""},
+		{"a longer name after it", "A=1\nif false; then A=2; fi\nBEAM_TV_A=1\nAB=1\n", "", "if false; then A=2; fi\nBEAM_TV_A=1\nAB=1\n", ""},
+		{"a longer name after what decides", "A=1\ntrue && A=3\nAB=1; XA=1\n", "2", "", "line 2 would still decide A"},
+		{"what stops bash, after a line that goes", "A=1\nn=A\ntrue\n: \"${!n}\"\n", "", "", "line 4 would stop bash after the change"},
+		{"what stops bash without a word", "A=1\nn=A\n[ -n \"${!n-}\" ]\n", "", "", "bash would stop at it after the change"},
+		{"plain lines, one using it", "A=1\nB=1\nC=\"$A x\"\n", "", "", "line 3 uses A"},
+		{"plain lines, a setting using it", "A=1\nBEAM_X=\"${A}x\"\n", "2", "", "line 1 also decides BEAM_X"},
+		{"plain lines, a longer name used", "A=1\nAB=1\nC=\"$AB\"\n", "", "AB=1\nC=\"$AB\"\n", ""},
+		{"used in a comment", "A=1\n# $A\n", "", "# $A\n", ""},
 		{"and an empty line, which stops bash", "A=1\r\n\r\n", "2", "", "line 2 stops bash"},
 		{"and shell code", "A=1\r\ntrue || x\r\n", "2", "", "line 2 is shell code, with line ends that aren't Unix's"},
 		{"a line that stops bash", "A=1\nfalse\nB=$(x)\n", "2", "", "bash can't read it as it is"},
 		{"an unset variable", "A=1\nB=$NOWHERE; C=1\n", "2", "", "line 2 stops bash"},
-		{"stopped by the change", "A=1\nB=$A\n" + runs + "[ $A = 1 ]\n", "2", "", "line 1 would stop bash after the change"},
+		{"stopped by the change", "A=1\nB=$A\n" + runs + "[ $A = 1 ]\n", "2", "", "line 2 uses A"},
 		{"a form feed", "A=1\n# x\fA=3\n", "2", "A=2\n# x\fA=3\n", ""},
 		{"no file 3, and output", "A=1\necho x >&3 || echo hello; echo there >&2\n", "2", "A=2\necho x >&3 || echo hello; echo there >&2\n", ""},
 		// What would run differently isn't even tried: $RAN would have more in it
@@ -145,6 +153,138 @@ func TestAChangeOverWhatWasLearned(t *testing.T) {
 	}
 }
 
+// TestAChangeInTheSettingsSurroundings: what was learned is there for the config's lines, and a
+// value in the environment doesn't count as one the config sets.
+func TestAChangeInTheSettingsSurroundings(t *testing.T) {
+	shellBox(t)
+	write(t, LearnedFile(), "R=den\n")
+	write(t, ConfigFile(), "true\nB=\"$R\"\nA=1\n")
+	if err := saveSetting("A", "2"); err != nil || read(t, ConfigFile()) != "true\nB=\"$R\"\nA=2\n" {
+		t.Errorf("%v, left %q", err, read(t, ConfigFile()))
+	}
+	t.Setenv("A", "3")
+	write(t, ConfigFile(), "if false; then\nA=1\nfi\n")
+	var unsafe Unsafe
+	if err := saveSetting("A", "3"); !errors.As(err, &unsafe) {
+		t.Errorf("A=3 is the environment's: %v", err)
+	}
+	write(t, ConfigFile(), "true\nA=1\n")
+	if err := changeSettings(func(c *change) error { return c.remove("A", "") }); err != nil {
+		t.Errorf("gone from the config, whatever the environment has: %v", err)
+	}
+}
+
+// TestTheMoveTakesTheLock: of two commands that find the old layout, the second sees the first did it.
+func TestTheMoveTakesTheLock(t *testing.T) {
+	dir := sandbox(t)
+	write(t, filepath.Join(dir, "config", "media", "config"), "MEDIA_SONOS=192.0.2.40\n")
+	unlock, err := lockSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said bytes.Buffer
+	done := make(chan error)
+	go func() { done <- Migrate(&said) }()
+	select {
+	case err := <-done:
+		t.Fatalf("it didn't wait: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	write(t, migratedMarker(), "")
+	unlock()
+	if err := <-done; err != nil || said.Len() > 0 || exists(ConfigFile()) {
+		t.Errorf("%v, said %q; a config: %v", err, &said, exists(ConfigFile()))
+	}
+}
+
+// TestWhatTheConfigUsesOfWhatWasLearned stays, as bash reads the config after it.
+func TestWhatTheConfigUsesOfWhatWasLearned(t *testing.T) {
+	shellBox(t)
+	write(t, LearnedFile(), "BEAM_TV_den='lg den'\nBEAM_TV_kit='lg kit'\n")
+	write(t, ConfigFile(), "# mine\nBEAM_TV_attic=\"$BEAM_TV_den cast=x\"\n")
+	_, err := ForgetTV("den")
+	if err == nil || err.Error() != resolve(ConfigFile())+" isn't changed: line 2 uses BEAM_TV_den; edit it there" {
+		t.Errorf("%v", err)
+	}
+	if got := read(t, LearnedFile()); !strings.Contains(got, "BEAM_TV_den=") {
+		t.Errorf("left %q", got)
+	}
+	if _, err := ForgetTV("kit"); err != nil || strings.Contains(read(t, LearnedFile()), "kit") {
+		t.Errorf("another one: %v, %q", err, read(t, LearnedFile()))
+	}
+}
+
+// TestTheLogNamesNoSetting, as a TV's and a speaker's name is in one.
+func TestTheLogNamesNoSetting(t *testing.T) {
+	shellBox(t)
+	write(t, ConfigFile(), "BEAM_TV_anna=1\nif false; then\nBEAM_TV_anna=2\nfi\ntrue && BEAM_TV_anna=3\n")
+	var unsafe Unsafe
+	if err := saveSetting("BEAM_TV_anna", "2"); !errors.As(err, &unsafe) {
+		t.Fatal(err)
+	}
+	write(t, ConfigFile(), "BEAM_TV_anna=1\ntrue && BEAM_TV_anna=3\n")
+	if err := saveSetting("BEAM_TV_anna", "2"); !errors.As(err, &unsafe) || !strings.Contains(unsafe.Why, "anna") ||
+		unsafe.ForLog() != "line 2 would still decide a setting; edit it there" {
+		t.Errorf("%v: for the log %q", err, unsafe.ForLog())
+	}
+}
+
+// TestAFullDisk: a file that can't be written whole doesn't take the config's place.
+func TestAFullDisk(t *testing.T) {
+	const child = "TEST_FULL_DISK"
+	if os.Getenv(child) == "" { // in a process of its own, as the limit is for all this one writes
+		cmd := exec.Command(os.Args[0], "-test.run=^TestAFullDisk$", "-test.v")
+		cmd.Env = append(os.Environ(), child+"=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "--- PASS: TestAFullDisk") {
+			t.Errorf("%v\n%s", err, out)
+		}
+		return
+	}
+	sandbox(t)
+	text := strings.Repeat("# a comment\n", 1000) + "A=1\n"
+	write(t, ConfigFile(), text)
+	var old syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &old); err != nil {
+		t.Skip(err)
+	}
+	signal.Ignore(syscall.SIGXFSZ)
+	defer signal.Reset(syscall.SIGXFSZ)
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: 4096, Max: old.Max}); err != nil {
+		t.Skip(err)
+	}
+	if err := saveSetting("A", "2"); err == nil || read(t, ConfigFile()) != text {
+		t.Errorf("%v; %d bytes left of %d", err, len(read(t, ConfigFile())), len(text))
+	}
+	if left, _ := filepath.Glob(filepath.Join(ConfigDir(), ".config.*")); len(left) > 0 {
+		t.Errorf("left beside it: %v", left)
+	}
+}
+
+// TestTheGroupIsKept, when it's one of the user's.
+func TestTheGroupIsKept(t *testing.T) {
+	sandbox(t)
+	write(t, ConfigFile(), "A=1\n")
+	groups, _ := os.Getgroups()
+	for _, g := range groups {
+		if g == os.Getgid() || os.Chown(ConfigFile(), -1, g) != nil {
+			continue
+		}
+		if err := os.Chmod(ConfigFile(), 0o640); err != nil {
+			t.Fatal(err)
+		}
+		if err := saveSetting("A", "2"); err != nil {
+			t.Fatal(err)
+		}
+		st, err := os.Stat(ConfigFile())
+		if err != nil || int(st.Sys().(*syscall.Stat_t).Gid) != g || st.Mode().Perm() != 0o640 {
+			t.Errorf("%v %v, want group %d", st, err, g)
+		}
+		return
+	}
+	t.Skip("no second group")
+}
+
 // TestRemovingWhatWasLearned: only the value it must have.
 func TestRemovingWhatWasLearned(t *testing.T) {
 	shellBox(t)
@@ -190,7 +330,11 @@ func TestTheConfigIsRunOnceMore(t *testing.T) {
 	}
 	os.Unsetenv("H")
 	os.Unsetenv("TOLD")
+	// The same text as it was, but bash hasn't read it here: that's no change, and still its to say
 	asIs.was = nil
+	if err := saveSetting("BEAM_TV", "a"); err != nil || read(t, ran) != "RRRRR" {
+		t.Errorf("%v, ran %q", err, read(t, ran))
+	}
 
 	odd := runs + "if false; then\n" + tv + "fi\n"
 	write(t, ConfigFile(), odd)

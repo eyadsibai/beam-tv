@@ -457,6 +457,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if os.Getenv("BEAM_NO_CORE") != "" {
 		return b.declined()
 	}
+	if len(words) == 2 && words[0] == "--complete" {
+		return b.complete(words[1])
+	}
 	if code, done := b.own(words); done { // the settings and the log (settings.go, logs.go)
 		return code
 	}

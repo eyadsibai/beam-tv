@@ -18,25 +18,29 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
-// The log for a bug report (beam logs --bundle), as tvcommon.log_bundle made it: the same
-// replacements, in the same order, so a bundle says what it did whichever Beam wrote it.
+// The log for a bug report (beam logs --bundle): tvcommon.log_bundle's replacements, and what it
+// missed (docs/go-redesign.md, "The settings and the log").
 
 // word is a character of a word, as re's \w for text.
 const word = `\p{L}\p{N}_`
 
-// between matches re where no character of class is next to it. RE2 has no look-around: the
-// character on each side is in the match, and replaceWhole puts it back.
+// between matches re where no character of class is next to it, but for the full stop of a
+// sentence. RE2 has no look-around: the character on each side is in the match, and replaceWhole
+// puts it back.
 func between(class, re string) *regexp.Regexp {
-	return regexp.MustCompile(`[^` + class + `](` + re + `)(?:\z|[^` + class + `])`)
+	return regexp.MustCompile(`[^` + class + `](` + re + `)\.*(?:\z|[^` + class + `])`)
 }
 
 var (
 	bundleIPv4 = between(word+`.`, `(?:\p{Nd}{1,3}\.){3}\p{Nd}{1,3}`)
 	// IPv6: 2+ groups of hex with colons and a "::" or 8 groups; never a MAC (that's six pairs)
 	bundleIPv6 = between(word+`:.`, `(?i)(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?:%[`+word+`.-]+)?`)
-	bundleHost = between(word+`.-`, `[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9-]+)*\.(?:`+
+	bundleHost = between(word+`.-`, `(?i)[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?(?:\.[a-z0-9_-]+)*\.(?:`+
 		`local|lan|home|arpa|internal|localdomain|intranet|corp|box|router|domain|com|net|org|io|tv|`+
 		`me|co|info|app|dev|cloud|eu|us|uk|de|fr|nl|it|es|se|no|dk|fi|ch|at|be|pl|ca|au|jp|br|in)`)
+	// a MAC with spaces (Redact has the others), and the TV or speaker a setting is named after
+	spacedMAC = between(word, `[0-9A-Fa-f]{2}(?: [0-9A-Fa-f]{2}){5}`)
+	setting   = regexp.MustCompile(`BEAM_(TV|SPEAKER|SONOS)_([a-z0-9_]+)`)
 	wholeIPv4 = regexp.MustCompile(`^(?:\p{Nd}{1,3}\.){3}\p{Nd}{1,3}$`)
 	// a time (12:30:45) isn't an address
 	clockRe   = regexp.MustCompile(`^\p{Nd}{1,2}:\p{Nd}{2}(?::\p{Nd}{2})?$`)
@@ -120,13 +124,13 @@ type stand struct{ name, as string }
 
 // standIns are the TVs' and speakers' names and their addresses that aren't IPs, the longest
 // first. A host name of one word ("receiver") has no domain for bundleHost to know it by; an
-// IPv4 one is left to --keep-ips; localhost says nothing about you. None of them with a
-// config that can't be read. known is for the rest of the stand-ins.
-func standIns() (names, hosts []stand, known *aliases) {
+// IPv4 one is left to --keep-ips; localhost says nothing about you. None of them, and
+// why, with a config that can't be read. known is for the rest of the stand-ins.
+func standIns() (names, hosts []stand, known *aliases, err error) {
 	known = &aliases{map[string]string{}, map[string]int{}, map[string]bool{}}
 	s, err := config.Settings()
 	if err != nil {
-		return nil, nil, known
+		return nil, nil, known, err
 	}
 	tvNames, tvs := config.TVs(s)
 	spkNames, spks := config.Speakers(s)
@@ -160,7 +164,7 @@ func standIns() (names, hosts []stand, known *aliases) {
 			return utf8.RuneCountInString(b.name) - utf8.RuneCountInString(a.name)
 		})
 	}
-	return names, hosts, known
+	return names, hosts, known, nil
 }
 
 // userName is whoever runs this, as Python's getpass.getuser finds it.
@@ -179,18 +183,34 @@ func userName() string {
 // BundleLines is the log's text with each message redacted again (a line may be from before
 // a rule), the home folder as ~, and your user name, IP addresses (but the IPv4 ones, with
 // keepIPs), host names and the names of your TVs and speakers replaced (ip1, host1, tv1, ...).
-func BundleLines(text string, keepIPs bool) []string {
+//
+// An error is why the settings couldn't be read: what they're called is then still in the lines.
+func BundleLines(text string, keepIPs bool) ([]string, error) {
 	type swap struct {
 		re *regexp.Regexp
 		as string
 	}
 	var swaps []swap
-	names, hosts, known := standIns()
+	names, hosts, known, err := standIns()
+	for _, h := range hosts { // in any case, and before the names: one may have a name in it
+		swaps = append(swaps, swap{between(word+`-`, `(?i)`+regexp.QuoteMeta(h.name)), h.as})
+	}
+	called := map[string]string{}
 	for _, n := range names {
 		swaps = append(swaps, swap{between(word+`-`, regexp.QuoteMeta(n.name)), n.as})
+		called[n.name] = n.as
 	}
-	for _, h := range hosts { // a host name in any case
-		swaps = append(swaps, swap{between(word+`-`, `(?i)`+regexp.QuoteMeta(h.name)), h.as})
+	inSetting := func(s string) string {
+		m := setting.FindStringSubmatch(s)
+		as := called[m[2]]
+		if as == "" { // gone from the config since, or it can't be read
+			kind := "speaker"
+			if m[1] == "TV" {
+				kind = "tv"
+			}
+			as = known.sub(kind)(m[2])
+		}
+		return "BEAM_" + m[1] + "_" + as
 	}
 	home := strings.TrimRight(py.PathStr(py.ExpandUser("~")), "/")
 	var me *regexp.Regexp
@@ -219,6 +239,7 @@ func BundleLines(text string, keepIPs bool) []string {
 		if me != nil {
 			line = replaceWhole(me, line, func(string) string { return you })
 		}
+		line = replaceWhole(spacedMAC, line, func(string) string { return "the MAC" })
 		line = replaceWhole(bundleIPv6, line, known.ipv6)
 		if !keepIPs {
 			line = replaceWhole(bundleIPv4, line, known.sub("ip"))
@@ -227,9 +248,9 @@ func BundleLines(text string, keepIPs bool) []string {
 		for _, s := range swaps {
 			line = replaceWhole(s.re, line, func(string) string { return s.as })
 		}
-		out = append(out, line)
+		out = append(out, setting.ReplaceAllStringFunc(line, inSetting))
 	}
-	return out
+	return out, err
 }
 
 // BundleError is why a bundle wasn't written, for people.
@@ -246,7 +267,7 @@ func Bundle(out string, keepIPs bool) (string, error) {
 			text += py.DecodeReplace(b)
 		}
 	}
-	lines := BundleLines(text, keepIPs)
+	lines, unread := BundleLines(text, keepIPs)
 	addresses, kept := "IP addresses", ""
 	if keepIPs {
 		addresses, kept = "IPv6 addresses", " (IPv4 addresses kept: --keep-ips)"
@@ -256,6 +277,9 @@ func Bundle(out string, keepIPs bool) (string, error) {
 	head := fmt.Sprintf("# Beam log bundle, %s\n# %s %s, Go %s\n# Messages redacted again; the home folder is ~; "+
 		"your user name, %s, host names and TV and speaker names are replaced%s.\n",
 		time.Now().Format("2006-01-02T15:04:05.000-0700"), system, osRelease(), goVersion, addresses, kept)
+	if unread != nil {
+		head += "# The settings couldn't be read: the names of TVs and speakers, and host names of one word, are NOT replaced\n"
+	}
 	if out == "" {
 		out = filepath.Join(py.ExpandUser("~"), "beam-log-"+time.Now().Format("20060102-150405")+".txt")
 	} else {

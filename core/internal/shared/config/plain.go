@@ -104,12 +104,11 @@ func plainLine(line string) (key string, uses []string, ok bool) {
 
 // Source reads the learned file and then the config as bash does, and sets in the environment
 // what their lines set, when one uses a variable: the $NAMEs in the settings read afterwards
-// are those, each line seeing the ones before it. False when only bash can read them, with
-// nothing to go by here then.
+// are those. False when only bash can read them (a variable that's set again after a line used
+// it, say), with nothing to go by here then.
 func Source() (bool, error) {
 	var lines []string
-	set := map[string]bool{}
-	uses := false
+	set, used := map[string]bool{}, map[string]bool{}
 	for _, f := range []string{LearnedFile(), ConfigFile()} {
 		text, _, err := readText(f)
 		if err != nil {
@@ -125,7 +124,10 @@ func Source() (bool, error) {
 				if !set[v] && !(there && above.MatchString(v)) {
 					return false, nil
 				}
-				uses = true
+				used[v] = true
+			}
+			if used[key] { // its first value there and its last one after: the settings are read with one
+				return false, nil
 			}
 			if key != "" {
 				set[key] = true
@@ -133,7 +135,7 @@ func Source() (bool, error) {
 			}
 		}
 	}
-	if !uses {
+	if len(used) == 0 {
 		return true, nil
 	}
 	for _, l := range lines {
