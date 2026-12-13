@@ -248,6 +248,14 @@ type Pairer interface {
 	Pair(ctx context.Context, out io.Writer) (string, error)
 }
 
+// AddressPairer is a Pairer that also pairs with the TV at an address (beam pair
+// <address>), whichever TV it was opened for: only once that TV has paired, it's added to
+// the config (or found there) and becomes the current one. A pairing that fails leaves the
+// config as it was.
+type AddressPairer interface {
+	PairAt(ctx context.Context, addr string, out io.Writer) (string, error)
+}
+
 // CodePairer is a Driver whose pairing reads a code the TV shows (Android TV): beam pair
 // [address] runs PairWithCode with the address given ("" for the TV set up), which says
 // what it's doing on out, asks for the code there and reads it from in, and returns the

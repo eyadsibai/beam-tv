@@ -70,12 +70,14 @@ class InstallFiles(unittest.TestCase):
             self.assertEqual(p.returncode, 0, p.stderr)
             self.assertTrue(os.access(pkgdir / "usr/lib/beam-tv/bin/beam-core", os.X_OK))
             self.assertTrue((pkgdir / "usr/share/licenses/beam-tv-bin/LICENSE").is_file())
-            for tool in ("beam", "samsungtv", "androidtv", "cectv", "cast", "dlna", "tv-screen"):
+            for tool in ("beam", "androidtv", "cectv", "cast", "dlna", "tv-screen"):
                 path = pkgdir / "usr/bin" / tool
                 self.assertTrue(path.is_symlink() or path.is_file(), tool)
                 # each points into /usr/lib/beam-tv/bin, as a link or a small script
                 target = os.readlink(path) if path.is_symlink() else path.read_text()
                 self.assertIn(f"/usr/lib/beam-tv/bin/{tool}", target, tool)
+            for gone in ("lgtv", "samsungtv"):   # an LG or Samsung TV's commands are beam tv's
+                self.assertEqual([str(p) for p in pkgdir.rglob(f"{gone}*") if not p.name.startswith("lgtv-devmode")], [])
             unit = (pkgdir / "usr/lib/systemd/user/beam-mpris.service").read_text()
             self.assertIn("\nExecStart=/usr/bin/beam mpris\n", unit)
 

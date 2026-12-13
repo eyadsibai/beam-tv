@@ -1,5 +1,5 @@
 // Package samsung is the driver for Samsung Tizen TVs (2016 and newer): the Go port of
-// the Python samsungtv, which beam ran for them until now. It talks to the TV as
+// the Python samsungtv, which beam ran for them before. It talks to the TV as
 // samsungtvws did:
 //
 //   - REST on the TV's port 8001 for what it is and whether it's on (no pairing needed),
@@ -11,10 +11,12 @@
 // A session is lazy: status, volume and power need no WebSocket, so they never make the
 // pairing prompt appear; a key, the app list or a launch opens it when first needed.
 //
-// Until every driver is in Go, it says what samsungtv said, byte for byte (cli's voice
-// table holds the "samsungtv: " prefix and its usage lines); tests/contract/
-// test_beam_samsung.py holds it to that. Nothing it says or logs carries the token, the
-// MAC address or the TV's own replies: it says its own words, and the network's error.
+// Until every driver is in Go, it says what samsungtv said, but for the commands its hints
+// name (cli's voice table holds the "samsungtv: " prefix and its usage lines);
+// tests/contract/test_beam_samsung.py holds it to that. Of what the TV sends, its
+// errors repeat only an event's name in a known shape and an HTTP status code (remote.go's
+// said), and dlna's what DLNA answered; the TV's tokens are taken out of all that's said on
+// stderr or logged (beamlog.NoteSecret).
 package samsung
 
 import (
@@ -79,10 +81,13 @@ func (d *Driver) address() (string, error) {
 		return h, nil
 	}
 	if d.host == "" {
-		return "", device.Errorf(device.ErrCantDo, "no TV set up yet. Run: samsungtv find, then samsungtv pair <ip>")
+		return "", device.Errorf(device.ErrCantDo, "no TV set up yet. Run: beam setup")
 	}
 	return d.host, nil
 }
+
+// Host is the TV's address (device.Locator).
+func (d *Driver) Host(ctx context.Context) (string, error) { return d.address() }
 
 // remember saves the TV's address and the MAC address its REST info gives, unless
 // SAMSUNGTV_HOST is in use: that one command is about another TV, which mustn't replace
@@ -120,7 +125,7 @@ func (d *Driver) Wake(ctx context.Context) (string, error) {
 			"address, which is only saved for the configured TV (SAMSUNGTV_HOST points elsewhere)", h))
 	}
 	if d.mac == "" {
-		return "", device.Errorf(device.ErrCantDo, "no MAC address saved yet; run samsungtv status once while the TV is on")
+		return "", device.Errorf(device.ErrCantDo, "no MAC address saved yet; run beam status once while the TV is on")
 	}
 	if err := wol.Send(d.mac, h); err != nil {
 		return "", device.Wrap(device.ErrCantDo, err.Error(), err)
@@ -185,7 +190,7 @@ func (s *session) Status(ctx context.Context) (device.Status, error) {
 	}
 	in, ok := s.d.deviceInfo(ctx, h, 3*time.Second)
 	if !ok {
-		return st, device.Errorf(device.ErrUnreachable, fmt.Sprintf("TV at %s not reachable. Is it on? Try: samsungtv on", h))
+		return st, device.Errorf(device.ErrUnreachable, fmt.Sprintf("TV at %s not reachable. Is it on? Try: beam on", h))
 	}
 	s.d.remember(in.dev)
 	name, model := any("?"), any("")

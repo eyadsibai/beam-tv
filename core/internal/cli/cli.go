@@ -225,13 +225,15 @@ const (
 // joins once its driver is in, with the commands it doesn't do yet still declined to bash.
 var goKinds = map[string]map[op]bool{
 	"lg": nil,
-	// Samsung (Go core phase 3, parts 3 and 4): all but devmode (LG's alone, said so by
-	// the bash beam) and youtube search, whose --on-tv the bash beam refuses for any TV
-	// but LG's; and beam pair <address>, which adds a TV (media.go)
+	// Samsung (Go core phase 3): all but devmode (LG's alone, said so by the bash beam) and
+	// youtube search, whose --on-tv the bash beam refuses for any TV but LG's
 	"samsung": {opStatus: true, opStatusJSON: true, opOn: true, opOff: true, opVol: true, opMute: true,
 		opUnmute: true, opPipe: true, opRemote: true, opApp: true, opClose: true, opInput: true, opKey: true,
 		opNotify: true, opAppsAll: true, opOpen: true, opType: true, opGridType: true, opShot: true,
-		opPeek: true, opMedia: true, opPair: true, opYoutube: true},
+		opPeek: true, opMedia: true, opPair: true, opYoutube: true,
+		// beam tv <command>
+		opTVStatus: true, opTVApps: true, opTVScreen: true, opTVHost: true, opTVCast: true, opTVHelp: true,
+		opTVUnknown: true},
 	// Android TV (Go core phase 5, part 3): the remote's own commands. What needs network
 	// debugging (type, the pipe and remote, shot, peek, close, apps --all, and with adb set
 	// up status and app: device.Partial) is the Python androidtv's until part 4; and
@@ -275,8 +277,8 @@ func toWrapper(o op) bool {
 }
 
 // toolKinds are the kinds whose beam tv <command> Go does, as the TV's tool did it
-// (parseTool): for the others (Samsung) the bash beam still runs the tool.
-var toolKinds = map[string]bool{"lg": true, "cec": true, "chromecast": true}
+// (parseTool): for the others the bash beam still runs the tool.
+var toolKinds = map[string]bool{"lg": true, "samsung": true, "cec": true, "chromecast": true}
 
 // reachesTool says whether the bash beam runs o as the TV's tool's own command of the
 // same name (beam app x is cectv app x), so a tool that refused that command by name
@@ -292,16 +294,22 @@ func reachesTool(o op) bool {
 
 // parseTool is the command Go does for beam tv <words> on a kind in toolKinds (the TV's
 // tool's command, run as that tool ran it, or the bash beam's function's for the kind),
-// or opNone: an LG TV's is parseTV's, lgtv's.
+// or opNone: an LG TV's is parseTV's, lgtv's, and a Samsung's parseSamsung's, samsungtv's.
 func parseTool(kind string, words []string) (op, []string) {
 	if kind == "lg" {
 		return parseTV(words)
 	}
 	if len(words) == 0 {
-		if kind == "chromecast" {
+		switch kind {
+		case "samsung":
+			return opTVHelp, nil
+		case "chromecast":
 			return opNone, nil // chromecast_tv's own, in bash
 		}
 		return opToolHelp, nil
+	}
+	if kind == "samsung" {
+		return parseSamsung(words)
 	}
 	if kind == "chromecast" { // chromecast_tv: beam's own words, but for these
 		switch words[0] {
@@ -518,8 +526,8 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if _, ok := goKinds[kind]; kind != "" && !ok {
 		return b.declined()
 	}
-	// beam tv <command>: for a kind in toolKinds (LG, HDMI-CEC, Cast), its tool's, as the tool ran
-	// it (parseTool); for the others (Samsung), its tool's still, in bash
+	// beam tv <command>: for a kind in toolKinds, its tool's, as the tool ran it (parseTool);
+	// for the others, its tool's still, in bash
 	tk := kind
 	if tk == "" {
 		tk = "lg"
@@ -530,10 +538,10 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 		o, rest = parseTool(tk, words[1:])
 	}
-	// beam tv vol, mute and status on an LG TV are the TV's own, whatever speaker is linked,
-	// and so was beam tv vol on a Google Cast device, chromecast_tv's (wrapper); a kind with no
-	// pipe says so, speaker or not
-	if spk != nil && speakerless(o) && !(toolCmd && (tk == "lg" || voiceOf(kind).wrapper != "")) &&
+	// beam tv vol, mute and status on an LG or Samsung TV are the TV's own, whatever speaker is
+	// linked, and so was beam tv vol on a Google Cast device, chromecast_tv's (wrapper); a kind
+	// with no pipe says so, speaker or not
+	if spk != nil && speakerless(o) && !(toolCmd && (halfKinds[tk] || voiceOf(kind).wrapper != "")) &&
 		!(o == opPipe && pipeless[kind]) {
 		return b.declined()
 	}

@@ -29,7 +29,7 @@ type fakeTV struct {
 	t        *testing.T
 	mu       sync.Mutex
 	power    string // "on", "standby"
-	info     string // "" for the device info; "text", "no_device"
+	info     string // "" for the device info; "text", "no_device", or "=<the body>"
 	tokens   map[string]bool
 	next     string // the token the next pairing gets
 	deny     string // "": accept the prompt; else the event to send (ms.channel.unauthorized, ...)
@@ -99,6 +99,10 @@ func port(s *httptest.Server) string {
 func (tv *fakeTV) serveInfo(w http.ResponseWriter, r *http.Request) {
 	tv.mu.Lock()
 	defer tv.mu.Unlock()
+	if body, ok := strings.CutPrefix(tv.info, "="); ok {
+		fmt.Fprint(w, body)
+		return
+	}
 	switch tv.info {
 	case "text":
 		fmt.Fprint(w, "<html>Service Unavailable</html>")
@@ -278,7 +282,7 @@ func TestStatus(t *testing.T) {
 	}
 	tv.set(func() { tv.info = "text" })
 	_, err = connect(t, tv.driver()).Status(ctx)
-	if !errors.Is(err, device.ErrUnreachable) || err.Error() != "TV at 127.0.0.1 not reachable. Is it on? Try: samsungtv on" {
+	if !errors.Is(err, device.ErrUnreachable) || err.Error() != "TV at 127.0.0.1 not reachable. Is it on? Try: beam on" {
 		t.Errorf("not JSON: %v", err)
 	}
 	// the volume's failure is dlna's, in its voice
@@ -510,7 +514,7 @@ func TestWakeAndTurnOff(t *testing.T) {
 		t.Errorf("off in standby: %q, %v", msg, err)
 	}
 	d.mac = ""
-	if _, err := d.Wake(ctx); err == nil || err.Error() != "no MAC address saved yet; run samsungtv status once while the TV is on" {
+	if _, err := d.Wake(ctx); err == nil || err.Error() != "no MAC address saved yet; run beam status once while the TV is on" {
 		t.Errorf("no MAC: %v", err)
 	}
 	t.Setenv("SAMSUNGTV_HOST", "127.0.0.9")
