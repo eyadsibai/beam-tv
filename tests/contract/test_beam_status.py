@@ -131,6 +131,7 @@ class Sleep(LGTestCase):
         self.assertTrue(45 * 60 - 60 < left <= 45 * 60, left)
         self.assertIn(f"at {when:%H:%M} ", p.stdout.decode())
         self.assertEqual(self.sleeping("box"), (None, None))
+        self.assertRegex(self.home.beam("status").stdout.decode(), r"(?m)^sleep:   off in 4[45] min")
         self.assertFalse(self.off())
         # systemd wakes it by the clock (the computer may sleep meanwhile), once
         name, args = self.unit()
@@ -253,7 +254,6 @@ class Apps(LGTestCase):
             return [a.get("reason", a["id"]) for a in self.apps("-t", tv, "apps")["apps"]]
         self.assertEqual(reasons("box"), ["this TV is for casting only"] * 3)
         self.assertEqual(reasons("desk"), ["HDMI-CEC can't open apps"] * 3)
-        self.assertEqual(reasons("kitchen"), ["unknown kind of TV 'chromecast'"] * 3)
         self.assertEqual(reasons("bed"), ["com.netflix.ninja",
                                           "not an app androidtv knows; put its package name in BEAM_APPS",
                                           "com.amazon.amazonvideo.livingroom"])
@@ -261,6 +261,15 @@ class Apps(LGTestCase):
         got = self.apps("apps")
         self.assertEqual((got["tv"], got["kind"]), ("", ""))
         self.assertEqual({a["reason"] for a in got["apps"]}, {"no TV set up (beam setup)"})
+
+    def test_today_a_google_cast_device_is_an_unknown_kind(self):
+        # A fault of the bash beam's, which part A5 puts right: Beam knows the kind
+        self.assertEqual([a["reason"] for a in self.apps("-t", "kitchen", "apps")["apps"]],
+                         ["unknown kind of TV 'chromecast'"] * 3)
+
+    def test_the_favourites_by_default(self):
+        self.config(OTHERS)
+        self.assertEqual([a["name"] for a in self.apps("apps")["apps"]], ["Netflix", "YouTube", "Prime Video", "Plex"])
 
     def test_whats_refused(self):
         self.fails("apps", "--yaml", code=2, err=re.compile(r"\S"))
@@ -294,6 +303,12 @@ class Videos(BeamTestCase):
         self.ok("videos", out=jq([row(3000, 3, False, "Downloads/a/b/c", "Néw.MP4"),
                                   row(2000, 3, True, "Movies", "Mid.webm"),
                                   row(1000, 5, True, "Videos", "Old [1].mkv")]))
+
+    def test_what_counts_as_a_video(self):
+        for n, ending in enumerate(("mp4", "mkv", "webm", "mov", "m4v", "avi", "ts", "mp3", "mkv.part", "jpg")):
+            self.video(f"Videos/{n}.{ending}", 2000 - n)
+        got = json.loads(self.ok("videos", out=re.compile(r"\A\[\n")).stdout)
+        self.assertEqual([v["name"] for v in got], ["0.mp4", "1.mkv", "2.webm", "3.mov", "4.m4v", "5.avi", "6.ts"])
 
     def test_the_folders_in_the_config(self):
         self.video("Elsewhere/x.mkv", 1000)
