@@ -198,3 +198,19 @@ func TestNumbersInADump(t *testing.T) {
 		}
 	}
 }
+
+// What a dump leaves out doesn't stop the rest being read.
+func TestASessionWithPartsMissing(t *testing.T) {
+	const head = "    t a.b/t (userId=0)\n      active=true\n"
+	got := playingFrom("100.5 1\n"+head+"      state=PlaybackState {state=3, position=5000}\n      metadata: size=0\n", nil)
+	if got == nil || *got != (device.Playing{App: "B", Package: "a.b", State: "playing", Position: 5 * time.Second}) {
+		t.Errorf("%+v", got)
+	}
+	// with no uptime, or no time it was updated, the position is as it's told
+	if p := playingFrom("\n"+session1("a.b", true, 3, 1000, 90000, "1.0", "x"), nil); p == nil || p.Position != time.Second {
+		t.Errorf("no uptime: %+v", p)
+	}
+	if p := playingFrom("100.5 1\n"+session1("a.b", true, 3, 1000, 0, "1.0", "x"), nil); p == nil || p.Position != time.Second {
+		t.Errorf("never updated: %+v", p)
+	}
+}
