@@ -263,8 +263,12 @@ type pretendTV struct{ *world }
 
 func (pretendTV) App() string          { return "moonlight" }
 func (pretendTV) Wake(context.Context) {}
-func (pretendTV) Home(context.Context) {}
-func (pretendTV) OpensAfresh() bool    { return false }
+func (w pretendTV) Home(ctx context.Context) {
+	if ctx.Err() == nil {
+		w.show("home")
+	}
+}
+func (pretendTV) OpensAfresh() bool { return false }
 func (w pretendTV) On(ctx context.Context) bool {
 	w.ask()
 	return ctx.Err() == nil
@@ -671,7 +675,6 @@ func TestWhileMoonlightOpens(t *testing.T) {
 		says string
 		app  string
 	}{
-		{"turned off", func(w *world, s *Screen) { again(s).Run(context.Background(), []string{"off"}) }, 0, "", "netflix"},
 		{"ended", func(w *world, s *Screen) { delete(w.units, unit) }, 1, "tv-screen: Sunshine stopped by itself " +
 			"(see: journalctl --user -u tv-sunshine); putting back the sound, the monitors and your own Sunshine\n", "netflix"},
 		{"starts again and again", func(w *world, s *Screen) { w.units[unit] = false }, 0, "tv-screen: Sunshine keeps stopping, " +
@@ -833,6 +836,75 @@ func TestTheStreamFromBeforeIsLostToo(t *testing.T) {
 	}
 	if w.app != "netflix" || exists(s.appFile()) {
 		t.Errorf("the TV shows %s, noted %q", w.app, noted(s.appFile()))
+	}
+}
+
+// Other commands from another terminal, at every moment they can come (not in the desktop's
+// part, when they wait their turn): the TV ends as the last of them has it.
+func TestOthersAtAnyMoment(t *testing.T) {
+	for _, first := range [][]string{{"on"}, {"on", "mirror"}, {"on --no-audio", "audio tv"}, {"on", "mirror fails"}, {"offline", "on"}} {
+		for _, others := range [][]string{{"off"}, {"off", "on"}, {"mirror --scale 1"}, {"on --scale 1", "off"}, {"mirror fails"}} {
+			for at := 1; ; at++ {
+				w, s, out := newWorld(t)
+				before := "netflix"
+				// run is a command; one that fails can't start its Sunshine, but the one from before
+				run := func(c string) {
+					c, fails := strings.CutSuffix(c, " fails")
+					if fails && w.units[unit] {
+						w.step, w.steps, w.at, w.stopOn, w.how, w.failures = 0, nil, 0, "run", "fails", 0
+					}
+					again(s).Run(context.Background(), strings.Fields(c))
+					w.stopOn, w.how, w.at = "", "", 0
+				}
+				for _, c := range first[:len(first)-1] {
+					if c == "offline" { // Moonlight was left open, with nothing to go back to
+						w.app, before = "moonlight", "home"
+						continue
+					}
+					run(c)
+				}
+				came := false
+				w.asks, w.stopAt, w.stop = 0, at, func() {
+					dir, _ := os.Open(s.Runtime)
+					free := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil
+					dir.Close()
+					if came = free; !came {
+						return
+					}
+					step, steps, at, on, how := w.step, w.steps, w.at, w.stopOn, w.how
+					w.stopOn, w.how, w.at = "", "", 0
+					for _, c := range others {
+						run(c)
+					}
+					w.step, w.steps, w.at, w.stopOn, w.how = step, steps, at, on, how
+				}
+				run(first[len(first)-1])
+				if w.asks < at {
+					break
+				}
+				if !came {
+					continue
+				}
+				what := fmt.Sprintf("%v, then %v at question %d: %s", first, others, at, out)
+				if others[len(others)-1] != "off" {
+					// (a failed switch doesn't open one again that was opened by hand, and says so)
+					told := before == "home" && strings.Contains(out.String(), "beam screen on opens it")
+					if w.app != "moonlight" && !told || len(w.mons)+len(w.units) < 3 {
+						t.Errorf("%s: the TV shows %s", what, w.app)
+					}
+					run("off")
+				}
+				clean, cs, _ := newWorld(t)
+				os.Remove(s.confFile())
+				w.streams = clean.streams
+				if got, want := look(w, s), look(clean, cs); got != want {
+					t.Errorf("%s\n%s\n--- want\n%s", what, got, want)
+				}
+				if w.app != before {
+					t.Errorf("%s: in the end the TV shows %s, not %s", what, w.app, before)
+				}
+			}
+		}
 	}
 }
 

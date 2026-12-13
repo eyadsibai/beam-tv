@@ -158,47 +158,73 @@ func (b *beam) screenTV(tv *config.Dict) screen.TV {
 			return t
 		}
 	case "lg":
-		drv, err := device.Open(cfg)
-		if err != nil {
+		if _, err := device.Open(cfg); err != nil {
 			return nil
 		}
 		quiet := *b // what it has to say of the TV, beam screen says its own way
 		quiet.stdout, quiet.stderr = io.Discard, io.Discard
-		return lgScreen{&command{beam: &quiet, drv: drv, tv: cfg.Name, kind: cfg.Kind}}
+		return lgScreen{quiet, cfg}
 	}
 	return nil
 }
 
 // lgScreen is an LG TV, with Moonlight's webOS port. Each thing asked is a connection of its
 // own: there may be a minute between two, and the TV may have been off.
-type lgScreen struct{ c *command }
+type lgScreen struct {
+	b   beam
+	cfg device.Config
+}
+
+// asked has the TV do or say something, and stops waiting for it as ctx ends: connecting to a
+// TV that doesn't answer takes 14 s whatever ctx says.
+func asked[T any](ctx context.Context, t lgScreen, ask func(c *command) T) (answer T) {
+	drv, err := device.Open(t.cfg)
+	if err != nil {
+		return answer
+	}
+	c := &command{beam: &t.b, drv: drv, tv: t.cfg.Name, kind: t.cfg.Kind} // (its own: one let be may still be at it)
+	done := make(chan T, 1)
+	go func() { done <- ask(c) }()
+	select {
+	case answer = <-done:
+	case <-ctx.Done():
+	}
+	return answer
+}
 
 func (t lgScreen) with(ctx context.Context, do func(s device.Session) error) bool {
-	s, code := t.c.connect(ctx, io.Discard)
-	if code != 0 {
-		return false
-	}
-	defer s.Close()
-	return do(s) == nil
+	return asked(ctx, t, func(c *command) bool {
+		s, code := c.connect(ctx, io.Discard)
+		if code != 0 {
+			return false
+		}
+		defer s.Close()
+		return ctx.Err() == nil && do(s) == nil // not once it's let be
+	})
 }
 
 func (lgScreen) App() string { return "com.limelight.webos" }
 
 func (t lgScreen) On(ctx context.Context) bool {
-	var lines strings.Builder
-	t.c.tvStatus(ctx, &lines, io.Discard)
-	return screen.SaysOn(lines.String())
+	return asked(ctx, t, func(c *command) bool {
+		var lines strings.Builder
+		c.tvStatus(ctx, &lines, io.Discard)
+		return screen.SaysOn(lines.String())
+	})
 }
 
-func (t lgScreen) Wake(ctx context.Context) { t.c.on(ctx) }
+func (t lgScreen) Wake(ctx context.Context) { asked(ctx, t, func(c *command) int { return c.on(ctx) }) }
 
-func (t lgScreen) Foreground(ctx context.Context) (app string) {
-	t.with(ctx, func(s device.Session) error {
-		a, err := s.Foreground(ctx)
-		app = a.ID
-		return err
+func (t lgScreen) Foreground(ctx context.Context) string {
+	return asked(ctx, t, func(c *command) string {
+		s, code := c.connect(ctx, io.Discard)
+		if code != 0 {
+			return ""
+		}
+		defer s.Close()
+		a, _ := s.Foreground(ctx)
+		return a.ID
 	})
-	return app
 }
 
 func (t lgScreen) Close(ctx context.Context) {

@@ -29,8 +29,9 @@ type TV interface {
 
 const (
 	offPatience     = 12 * time.Second // for each thing asked of the TV on the way off
-	hurriedPatience = 5 * time.Second  // and after a signal, when the terminal waits
+	hurriedPatience = 5 * time.Second  // for all of it after a signal, when the terminal waits
 	onPatience      = 60 * time.Second // and on the way on, where it's what the user waits for
+	openPatience    = 30 * time.Second // for opening Moonlight, while an off waits its turn
 	wakePatience    = 35 * time.Second // for the TV to wake
 )
 
@@ -116,58 +117,71 @@ func (s *Screen) wakeTV(ctx context.Context) {
 
 // openMoonlight opens Moonlight on the TV, straight into the stream. It reads where to go
 // only as it starts, so one left open (on its "Offline" page, say) is closed first; one
-// that's streaming is let be. A signal leaves the screen on, and an off meanwhile ends this.
+// that's streaming is let be. A signal leaves the screen on, and an off meanwhile ends this,
+// as does another on, which opens Moonlight itself (over). It runs after handOver: the
+// other commands don't wait for the TV.
 func (s *Screen) openMoonlight(ctx context.Context) error {
 	if s.TV == nil {
 		return ctx.Err()
 	}
-	defer func() {
-		// The signal may have come before the TV opened it, or after
-		if ctx.Err() != nil && s.closed && s.onScreen(later(ctx), hurriedPatience) != s.TV.App() {
-			s.backToApp(ctx)
-		}
-	}()
+	defer s.stoppedAtTheTV(ctx)
 	s.wakeTV(ctx)
 	fg := s.onScreen(ctx, onPatience)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if fg == s.TV.App() && s.connected(ctx) {
+		os.Remove(s.closedFile())
 		s.say("Moonlight is already streaming")
 		return nil
 	}
+	s.shown = fg
 	if over, err := s.over(ctx); over || err != nil {
 		return err
 	}
-	// What to go back to. Not the Home screen that's there because Moonlight was just closed
-	// to start Sunshine again: then it's what was noted before
-	if fg != "" && fg != s.TV.App() && !s.closed {
-		if err := note(s.appFile(), fg); err != nil {
-			return err
+	host, into, lines := s.hostID(), false, []string(nil)
+	// In its turn, short as it is: an off or another on finds Moonlight open or not asked for,
+	// and what's closed here is never the next command's
+	err := s.locked(ctx, func(func()) error {
+		if s.taken() || !exists(s.streamFile()) {
+			return nil // over sees to it
 		}
-	}
-	before := noted(s.appFile()) // an off from elsewhere drops the note
-	host := s.hostID()
-	if !s.TV.OpensAfresh() {
-		// Also when it isn't on the screen: an LG TV keeps apps running behind the one shown
-		s.tv(ctx, onPatience, s.TV.Close)
-		s.pause(ctx, time.Second)
-	}
-	if over, err := s.over(ctx); over || err != nil {
+		// What to go back to. Not the Home screen that's there because Moonlight was just closed
+		// to start Sunshine again: then it's what was noted before
+		if fg != "" && fg != s.TV.App() && !s.closed {
+			if err := note(s.appFile(), fg); err != nil {
+				return err
+			}
+			s.before = fg
+		}
+		if !s.TV.OpensAfresh() {
+			// Also when it isn't on the screen: an LG TV keeps apps running behind the one shown
+			if fg == s.TV.App() {
+				s.closed = true
+				if s.before != "" {
+					note(s.closedFile(), "yes")
+				}
+			}
+			s.tv(ctx, offPatience, s.TV.Close)
+			s.pause(ctx, time.Second)
+			if fg == s.TV.App() {
+				s.shown = s.onScreen(ctx, offPatience)
+			}
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		s.opened = true
+		s.tv(ctx, openPatience, func(ctx context.Context) { into, lines = s.TV.Open(ctx, host, appID(streamApp)) })
+		if into {
+			os.Remove(s.closedFile())
+		}
+		return ctx.Err()
+	})
+	if err != nil {
 		return err
 	}
-	into, lines := false, []string(nil)
-	s.tv(ctx, onPatience, func(ctx context.Context) { into, lines = s.TV.Open(ctx, host, appID(streamApp)) })
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	over, err := s.over(ctx)
-	if over { // while it was opening
-		os.Remove(s.appFile())
-		s.tv(ctx, offPatience, s.TV.Close)
-		s.goBack(ctx, before)
-	}
-	if over || err != nil {
+	if over, err := s.over(ctx); over || err != nil { // while it was opening
 		return err
 	}
 	for _, l := range lines {
@@ -188,9 +202,9 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 		if !s.pause(ctx, 500*time.Millisecond) {
 			return ctx.Err()
 		}
-	}
-	if over, err := s.over(ctx); over || err != nil {
-		return err
+		if over, err := s.over(ctx); over || err != nil {
+			return err
+		}
 	}
 	if s.running(ctx) {
 		s.say("Moonlight opened on the TV but hasn't connected yet; if it shows Offline, check the firewall (beam firewall)")
@@ -200,33 +214,111 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 	return ctx.Err()
 }
 
+// handOver ends the desktop's part of a command: other commands may go on, and this one goes
+// on with the TV. It keeps what tells this stream from the next one's, and what the TV showed.
+func (s *Screen) handOver(letGo func()) {
+	s.mine, s.before = s.stamp(), noted(s.appFile())
+	// The command before may not have opened the Moonlight it closed yet
+	s.closed = s.closed || s.waitsForMoonlight()
+	letGo()
+}
+
+// stamp tells one command's stream from another's, also with the same settings.
+func (s *Screen) stamp() (at [2]time.Time) {
+	for i, f := range []string{s.streamFile(), s.runningFile()} {
+		if st, err := os.Stat(f); err == nil {
+			at[i] = st.ModTime()
+		}
+	}
+	return at
+}
+
+// taken says whether another command has changed the stream since handOver: then Moonlight
+// is that one's to open and close. (One that failed gives the files their times back.)
+func (s *Screen) taken() bool { return exists(s.streamFile()) && s.stamp() != s.mine }
+
+// closedFile is there from when Moonlight is closed to start Sunshine again until it's open
+// again: what the TV shows meanwhile isn't what anyone went to, so off goes back from there.
+func (s *Screen) closedFile() string { return s.Runtime + "/tv-closed" }
+
+func (s *Screen) waitsForMoonlight() bool { return exists(s.closedFile()) && exists(s.appFile()) }
+
+// stoppedAtTheTV puts the TV back when a signal ended openMoonlight: to the app from before
+// if Moonlight was closed and isn't there again (the next off would take the Home screen for
+// something the user went to), and all of it if the screen was turned off meanwhile.
+func (s *Screen) stoppedAtTheTV(ctx context.Context) {
+	off := !exists(s.streamFile())
+	if ctx.Err() == nil || s.taken() || !s.closed && !(s.opened && off) {
+		return
+	}
+	s.putBack(ctx, s.before, func(ctx context.Context) {
+		if off {
+			s.tvOff(ctx)
+		} else if fg := s.onScreen(ctx, offPatience); fg != s.TV.App() && fg != s.before {
+			s.goBack(ctx, s.before)
+		}
+	})
+}
+
+// tvOff undoes this command's part on the TV once the screen is off: Moonlight goes if this
+// opened it, and the app from before comes back, unless the user went to another one.
+func (s *Screen) tvOff(ctx context.Context) {
+	fg := s.onScreen(ctx, offPatience)
+	if fg == "" || fg == s.TV.App() {
+		s.tv(ctx, offPatience, s.TV.Close)
+		s.goBack(ctx, s.before)
+		return
+	}
+	if s.opened { // it may be on its way to the screen
+		s.tv(ctx, offPatience, s.TV.Close)
+		fg = s.onScreen(ctx, offPatience)
+	}
+	if fg == s.shown && fg != s.before {
+		s.goBack(ctx, s.before)
+	}
+}
+
 // leaveMoonlight puts back what the TV showed before the stream, unless it shows something
 // else by now.
 func (s *Screen) leaveMoonlight(ctx context.Context) {
-	if s.TV == nil || s.onScreen(ctx, offPatience) != s.TV.App() {
+	if s.TV == nil {
 		return
 	}
-	s.tv(ctx, offPatience, s.TV.Close)
-	s.goBack(ctx, noted(s.appFile())) // also if a signal came as it closed: the next off would find no Moonlight to leave
+	fg, app := s.onScreen(ctx, offPatience), noted(s.appFile())
+	switch {
+	case fg == s.TV.App():
+		if app != "" { // stopped after the Close, the next off finds no Moonlight to leave
+			note(s.closedFile(), "yes")
+		}
+		s.tv(ctx, offPatience, s.TV.Close)
+	case fg == "" || fg == app || !s.waitsForMoonlight():
+		return
+	}
+	s.putBack(ctx, app, func(ctx context.Context) { s.goBack(ctx, app) })
 }
 
-// backToApp puts back what the TV showed before the stream, when Moonlight was closed to start
-// Sunshine again and a signal came before it was opened: the next off would take the Home
-// screen it left for something the user went to.
-func (s *Screen) backToApp(ctx context.Context) {
-	if app := noted(s.appFile()); app != "" {
-		s.tv(later(ctx), hurriedPatience, func(ctx context.Context) { s.TV.Launch(ctx, app) })
+// putBack does the TV's part of putting things back, also after a signal, with
+// hurriedPatience for all of it then. If that isn't enough it's noted, for the next off.
+func (s *Screen) putBack(ctx context.Context, app string, do func(ctx context.Context)) bool {
+	if ctx.Err() == nil {
+		do(ctx)
 	}
+	if ctx.Err() != nil && !s.within(later(ctx), hurriedPatience, theApp, do) {
+		if app != "" {
+			note(s.appFile(), app)
+			note(s.closedFile(), "yes")
+		}
+		return false
+	}
+	os.Remove(s.closedFile())
+	return true
 }
 
 // goBack puts that app on the TV, or the Home screen, once Moonlight was closed.
 func (s *Screen) goBack(ctx context.Context, app string) {
-	do := s.TV.Home
 	if app != "" && app != s.TV.App() {
-		do = func(ctx context.Context) { s.TV.Launch(ctx, app) }
-	}
-	s.tv(ctx, offPatience, do)
-	if ctx.Err() != nil { // the signal came before, or cut it short
-		s.tv(later(ctx), hurriedPatience, do)
+		s.tv(ctx, offPatience, func(ctx context.Context) { s.TV.Launch(ctx, app) })
+	} else {
+		s.tv(ctx, offPatience, s.TV.Home)
 	}
 }

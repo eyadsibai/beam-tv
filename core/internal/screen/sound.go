@@ -192,7 +192,7 @@ func (s *Screen) audioToTV(ctx context.Context, letGo func()) error {
 			return errSaid
 		}
 	}
-	letGo()
+	s.handOver(letGo)
 	if restart {
 		if err := s.openMoonlight(ctx); err != nil {
 			return err

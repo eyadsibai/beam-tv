@@ -24,6 +24,7 @@ const (
 	theSound    = "the sound"
 	theStream   = "the screen from before"
 	ownSunshine = "your own Sunshine"
+	theApp      = "what the TV showed"
 )
 
 // undoList is what puts the desktop back, built up as a screen is started: each entry goes
@@ -149,6 +150,7 @@ func (s *Screen) keepNotes(paths ...string) func(context.Context) {
 		path string
 		text []byte
 		mode os.FileMode
+		at   time.Time
 	}
 	var was []kept
 	for _, p := range paths {
@@ -158,7 +160,7 @@ func (s *Screen) keepNotes(paths ...string) func(context.Context) {
 			if err != nil {
 				continue // not readable: nothing here will write it either
 			}
-			k.mode = st.Mode().Perm()
+			k.mode, k.at = st.Mode().Perm(), st.ModTime()
 			if k.text == nil {
 				k.text = []byte{}
 			}
@@ -177,6 +179,9 @@ func (s *Screen) keepNotes(paths ...string) func(context.Context) {
 				}
 			} else if now, err := os.ReadFile(k.path); err != nil || string(now) != string(k.text) {
 				os.WriteFile(k.path, k.text, k.mode)
+			}
+			if k.text != nil { // the command that started that stream may still wait for the TV (taken)
+				os.Chtimes(k.path, k.at, k.at)
 			}
 		}
 	}

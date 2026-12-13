@@ -12,6 +12,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -126,6 +127,32 @@ class LG(TVTestCase):
                 "tv-screen: the screen from before is on again, but Moonlight was closed on the TV: beam screen on opens it\n"))
             self.assertEqual(self.sim.state()["app"], "netflix")   # not the Home screen
             self.ok("on", out=EXTENDED + STREAMING)
+
+    def test_stopped_with_a_tv_that_stopped_answering(self):
+        # It takes the connection and says nothing (its program is stopped): the terminal is back
+        # after 5 s, and the next off puts the app back
+        self.paired()
+        with self.moonlight():
+            self.ok("on", out=EXTENDED + STREAMING)
+            self.hold("systemd-run", "before")
+            p = self.home.popen("tv-screen", "mirror")
+            self.addCleanup(harness.stop_group, p)
+            lg.wait_for(lambda: (self.home.desktop_dir / "hanging").exists(), 60, "the desktop's part")
+        group = os.getpgid(self.sim.proc.pid)
+        os.killpg(group, signal.SIGSTOP)
+        try:
+            began = time.monotonic()
+            os.killpg(p.pid, signal.SIGTERM)
+            _, err = p.communicate(timeout=60)
+            took = time.monotonic() - began
+        finally:
+            os.killpg(group, signal.SIGCONT)
+        self.assertEqual(p.returncode, -signal.SIGTERM)
+        self.assertIn("tv-screen: couldn't put back what the TV showed: no answer in time (beam screen off tries again)\n", err)
+        self.assertLess(took, 12)   # one connection to the TV took 14 s
+        self.ok("off", out=OFF)
+        self.assertEqual(self.sim.state()["app"], "netflix")
+        self.assertEqual(self.home.files(), {})
 
     def test_off_while_it_waits_for_moonlight(self):
         # The desktop's part is done by then, so off doesn't wait; the on ends without a word

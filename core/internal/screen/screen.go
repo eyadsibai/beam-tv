@@ -121,14 +121,18 @@ type Screen struct {
 	// Reason is why the command failed, for beam's log; "" when it didn't say.
 	Reason string
 
-	stopped []string // the user's own services this command stopped
-	touched bool     // it stopped our Sunshine, or tried
-	ran     bool     // it started one, or tried
-	lost    bool     // the undo couldn't start the one from before again
-	closed  bool     // it closed Moonlight on the TV's screen
-	moved   bool     // it moved the sound
-	left    string   // the virtual monitor the undo couldn't remove
-	mute    bool     // the undo couldn't put the sound back in time
+	stopped []string     // the user's own services this command stopped
+	touched bool         // it stopped our Sunshine, or tried
+	ran     bool         // it started one, or tried
+	lost    bool         // the undo couldn't start the one from before again
+	closed  bool         // it closed Moonlight on the TV's screen
+	opened  bool         // it asked the TV to open it
+	shown   string       // what the TV showed then, before it opened
+	before  string       // the app it showed before the stream
+	mine    [2]time.Time // this command's stream (stamp)
+	moved   bool         // it moved the sound
+	left    string       // the virtual monitor the undo couldn't remove
+	mute    bool         // the undo couldn't put the sound back in time
 
 	waits atomic.Pointer[string] // what's being put back now, for Nudged
 

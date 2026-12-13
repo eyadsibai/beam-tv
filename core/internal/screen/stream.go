@@ -90,7 +90,7 @@ func (s *Screen) start(ctx context.Context, o Options, letGo func()) error {
 			s.say("TV is an extra screen: %s (%s, scale %s) beside your display, audio: %s", out, size, o.Scale, o.Audio)
 		}
 	})
-	letGo()
+	s.handOver(letGo)
 	return s.openMoonlight(ctx)
 }
 
@@ -225,12 +225,17 @@ func (s *Screen) up(ctx context.Context) error {
 // (that's no failure), or Sunshine ended and systemd has given it up. Then the desktop is
 // put back here, as by off.
 func (s *Screen) over(ctx context.Context) (over bool, err error) {
-	if s.running(ctx) {
+	if s.running(ctx) && !s.taken() {
 		return false, nil
 	}
 	err = s.locked(ctx, func(func()) error { // an off may be halfway
+		if s.taken() {
+			over = true
+			return nil
+		}
 		if !exists(s.streamFile()) {
 			over = true
+			s.endAtTheTV(ctx)
 			return nil
 		}
 		if gone, ok := s.Units.Gone(ctx, unit); !gone || !ok || ctx.Err() != nil {
@@ -244,12 +249,22 @@ func (s *Screen) over(ctx context.Context) (over bool, err error) {
 		}
 		s.warn("%s", failed)
 		through(ctx, nil, s.tearDown)
+		s.endAtTheTV(ctx)
 		return errSaid
 	})
 	if ctx.Err() != nil { // then it isn't known, unless it was settled before
 		err = ctx.Err()
 	}
 	return over, err
+}
+
+// endAtTheTV is tvOff where another command waits its turn: the one after an off would have
+// its own Moonlight closed.
+func (s *Screen) endAtTheTV(ctx context.Context) {
+	if (!s.closed && !s.opened) || s.putBack(ctx, s.before, s.tvOff) {
+		os.Remove(s.appFile())
+	}
+	s.closed, s.opened = false, false // that's seen to
 }
 
 // notes are what there's to put back, by the notes there are.
@@ -278,17 +293,21 @@ func (s *Screen) reopen(ctx context.Context, letGo func()) {
 		return
 	}
 	if s.lost { // all is off: the TV too goes back to what it showed
-		s.goBack(ctx, noted(s.appFile()))
-		os.Remove(s.appFile())
+		app := noted(s.appFile())
+		if s.putBack(ctx, app, func(ctx context.Context) { s.goBack(ctx, app) }) {
+			os.Remove(s.appFile())
+		}
 		return
 	}
 	if ctx.Err() != nil || !exists(s.appFile()) {
 		s.warn("the screen from before is on again, but Moonlight was closed on the TV: beam screen on opens it")
-		s.backToApp(ctx)
+		if app := noted(s.appFile()); app != "" {
+			s.putBack(ctx, app, func(ctx context.Context) { s.goBack(ctx, app) })
+		}
 		return
 	}
 	s.warn("the screen from before is on again; opening Moonlight on the TV again")
-	letGo()
+	s.handOver(letGo)
 	s.openMoonlight(ctx)
 }
 
@@ -335,6 +354,11 @@ func (s *Screen) stopSunshine(ctx context.Context, users bool) error {
 	if s.TV != nil && !late(ctx) && s.connected(ctx) {
 		fg := s.onScreen(ctx, offPatience)
 		s.closed = s.closed || fg == "" || fg == s.TV.App()
+		if users && s.closed && exists(s.appFile()) && ctx.Err() == nil { // (to be opened again)
+			if err := note(s.closedFile(), "yes"); err != nil {
+				return err
+			}
+		}
 		s.tv(ctx, offPatience, s.TV.Close)
 	}
 	if users {
@@ -424,6 +448,7 @@ func (s *Screen) off(ctx context.Context) error {
 	s.leaveMoonlight(ctx)
 	if ctx.Err() == nil { // else Moonlight may still be there, for the next off to leave
 		os.Remove(s.appFile())
+		os.Remove(s.closedFile())
 	}
 	cut := sync.OnceFunc(func() {
 		if what := s.notes(); len(what) > 0 {
