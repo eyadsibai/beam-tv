@@ -321,24 +321,6 @@ func parseTool(kind string, words []string) (op, []string) {
 	return parse(words)
 }
 
-// pipeless are the kinds whose driver has no pipe (no Piper, nor beam's own): beam pipe
-// says they can't, speaker or not, rather than go to the bash beam (Samsung's said
-// "unknown command" there, #98's Q2).
-var pipeless = map[string]bool{"samsung": true}
-
-// speakerless says whether Go does o only for a TV with no speaker linked: the speaker's
-// side of these (status, volume, and the remotes' volume keys) is still the bash beam's,
-// but for beam vol, mute and unmute through a Sonos, which run does before it asks this.
-// What's left of volume here is beam tv vol (the TV's tool's) and a speaker with no
-// address.
-func speakerless(o op) bool {
-	switch o {
-	case opStatus, opStatusJSON, opVol, opMute, opUnmute, opPipe, opRemote:
-		return true
-	}
-	return false
-}
-
 // sleepTimer says whether off's arguments set or cancel a sleep timer (the bash beam's).
 func sleepTimer(args []string) bool {
 	return len(args) > 0 && (args[0] == "--in" || args[0] == "--cancel" || strings.HasPrefix(args[0], "--in="))
@@ -505,8 +487,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		return c.mute(ctx, o == opMute)
 	}
 	// Go has the kinds in goKinds (none set up is an LG TV, as in the bash beam: LGTV_HOST,
-	// or mDNS, finds it). The rest of the speaker's side (status, the remotes) stays in bash
-	// for now.
+	// or mDNS, finds it).
 	if _, ok := goKinds[kind]; kind != "" && !ok {
 		return b.declined()
 	}
@@ -522,12 +503,12 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 		o, rest = parseTool(tk, words[1:])
 	}
-	// beam tv vol, mute and status on an LG TV are the TV's own, whatever speaker is linked,
-	// and so was beam tv vol on a Google Cast device, chromecast_tv's (wrapper); a kind with no
-	// pipe says so, speaker or not
-	if spk != nil && speakerless(o) && !(toolCmd && (tk == "lg" || voiceOf(kind).wrapper != "")) &&
-		!(o == opPipe && pipeless[kind]) {
-		return b.declined()
+	// The rest is the TV's, whatever speaker is linked (beam tv vol, the pipe's and the
+	// remote's volume keys), but for beam status, which has a line for the speaker
+	if hasSpeaker && (o == opStatus || o == opStatusJSON) && device.HasSpeaker(spkCfg.Kind) {
+		if _, ok := b.openSpeaker(spkCfg); !ok { // set up so that only the bash beam has words for it
+			return b.declined()
+		}
 	}
 	// The TV's tool's refusals by name come first, whatever the arguments: what the TV
 	// can't do (cec: "can't open apps", below, once the driver's open) and the commands
@@ -568,7 +549,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if tv != nil {
 		tvName = tv.Value("name")
 	}
-	c := &command{beam: b, drv: drv, tv: tvName, kind: kind}
+	c := &command{beam: b, drv: drv, tv: tvName, kind: kind, spk: spk}
 	if refused {
 		return c.cantDo(cant)
 	}

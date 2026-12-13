@@ -353,37 +353,27 @@ func TestSpeakerPyErrorsLogBeamsWordsOnly(t *testing.T) {
 	}
 }
 
-// What Go doesn't do yet goes back to the bash beam.
+// What isn't Go's goes back to the bash beam: a kind of TV it stops at, and a Sonos port that
+// isn't one.
 func TestSpeakerCommandsHandedBack(t *testing.T) {
-	sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.9 sonos=arc\"\nBEAM_TV_den=\"lg 127.0.0.8 speaker=den\"\n"+
-		"BEAM_TV_odd=\"roku 127.0.0.7 sonos=arc\"\nBEAM_TV_desk=\"cec auto sonos=arc\"\n"+
-		"BEAM_TV_hall=\"lg 127.0.0.6 speaker=bare\"\nBEAM_SPEAKER_bare=\"sonos\"\n"+speakers)
+	sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.9 sonos=arc\"\n"+
+		"BEAM_TV_odd=\"roku 127.0.0.7 sonos=arc\"\n"+speakers)
 	newSonosFake(t)
 	for _, args := range [][]string{
-		{"sonos", "play"},            // soco-cli's
-		{"sonos", "list_queue", "x"}, // soco-cli's
-		{"status"},                   // status with a speaker (part 4)
-		{"den", "status"},
-		{"pipe"},
-		{"odd", "vol"}, // a kind of TV the bash beam stops at
+		{"odd", "vol"},
+		{"odd", "status"},
 		{"-t", "odd", "sonos", "volume"},
-		// beam tv <command> is the TV's tool's: with a speaker, still the bash beam's
-		{"desk", "tv", "vol", "5"},
-		{"desk", "tv", "mute"},
-		{"-t", "desk", "tv", "unmute"},
-		// a linked speaker with no address: the TV's volume, which bash works out
-		{"hall", "vol", "5"},
-		{"hall", "mute"},
 	} {
 		code, _, errs, _, handed := runBeam(t, args...)
 		if !handed || code != 127 {
 			t.Errorf("%q: exit %d %q, handed back %v", args, code, errs, handed)
 		}
 	}
-	// a port for the Sonos that isn't one: sonos.py's to say
 	t.Setenv("BEAM_SONOS_PORT", "x")
-	if code, _, errs, _, handed := runBeam(t, "mute"); !handed || code != 127 {
-		t.Errorf("BEAM_SONOS_PORT=x: exit %d %q, handed back %v", code, errs, handed)
+	for _, args := range [][]string{{"mute"}, {"status"}, {"status", "--json"}} {
+		if code, out, errs, _, handed := runBeam(t, args...); !handed || code != 127 || out != "" {
+			t.Errorf("BEAM_SONOS_PORT=x %q: exit %d %q %q, handed back %v", args, code, out, errs, handed)
+		}
 	}
 	// a speaker with no address isn't one: vol is the TV's, as in the bash beam
 	if _, ok := speakerOf(config.ParseSpeaker("sonos")); ok {

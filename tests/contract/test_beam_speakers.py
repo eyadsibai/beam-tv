@@ -1106,8 +1106,6 @@ class Tools(unittest.TestCase):
     def setUpClass(cls):
         if sh.go_lacks(["tool"]):
             raise unittest.SkipTest("beam-core has no speaker tool yet (Go core phase 4, #99, part 4)")
-        if GO:
-            raise unittest.SkipTest("TODO(part 4): run `beam-core speaker` here")
         cls.sonos, cls.heos, cls.mc = sh.shared("sonos"), sh.shared("heos"), sh.shared("musiccast")
         cls.home = harness.Home()
 
@@ -1121,7 +1119,10 @@ class Tools(unittest.TestCase):
 
     def run_tool(self, tool, *args):
         env = {**self.home.env, "BEAM_SONOS_PORT": str(self.sonos.port), "NO_PROXY": LOOPBACK, "no_proxy": LOOPBACK}
-        p = subprocess.run([sys.executable, "-B", str(harness.SHARE / f"{tool}.py"), *map(str, args)],
+        argv = [sys.executable, "-B", str(harness.SHARE / f"{tool}.py")]
+        if GO:   # sonos.py HOST is beam-core speaker sonos HOST; speaker.py KIND HOST, the same without speaker.py
+            argv = [harness.core(), "speaker"] + (["sonos"] if tool == "sonos" else [])
+        p = subprocess.run([*argv, *map(str, args)],
                            capture_output=True, env=env, timeout=60, cwd=self.home.root, check=False)
         return p.returncode, p.stdout, p.stderr
 

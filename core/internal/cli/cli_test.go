@@ -248,9 +248,7 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		{[]string{"nope", "vol"}, nil},
 		{[]string{"box", "pipe"}, nil}, // another kind of TV
 		{[]string{"remote"}, map[string]string{"BEAM_TV": "box"}},
-		{[]string{"den", "pipe"}, nil}, // a speaker linked
-		{[]string{"-t", "den", "remote"}, nil},
-		{[]string{"tv", "pipe"}, nil},
+		{[]string{"tv", "pipe"}, map[string]string{"BEAM_TV": "box"}},
 		{[]string{"box", "app", "netflix"}, nil}, // another kind of TV
 		{[]string{"-t", "box", "input"}, nil},
 		{[]string{"key", "up"}, map[string]string{"BEAM_TV": "box"}},
@@ -305,7 +303,7 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 
 // beam tv <command> goes by the TV's kind: for a kind in toolKinds, its tool's command, run
 // as that tool ran it (parseTool: lgtv's for LG, with any speaker linked; cectv's for
-// HDMI-CEC, whose speaker's side stays in bash as with beam vol); for the others (Samsung),
+// HDMI-CEC); for the others (Samsung),
 // its tool's still, in bash. beam tv on and off are beam's own, for every kind.
 func TestTVCommandRouting(t *testing.T) {
 	sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.8\"\n"+
@@ -332,8 +330,10 @@ func TestTVCommandRouting(t *testing.T) {
 		{[]string{"-t", "den", "tv", "vol", "7"}, false, false},
 		{[]string{"den", "tv", "mute"}, false, false},
 		{[]string{"-t", "den", "vol", "7"}, false, false}, // beam vol: the speaker's
-		{[]string{"-t", "den", "status"}, true, false},    // status with a speaker: bash's
-		{[]string{"tv"}, false, false},                    // lgtv's help (opTVHelp)
+		{[]string{"-t", "den", "status"}, false, false},   // with the speaker's line
+		{[]string{"-t", "den", "status", "--json"}, false, false},
+		{[]string{"-t", "den", "pipe"}, false, false},
+		{[]string{"tv"}, false, false}, // lgtv's help (opTVHelp)
 		{[]string{"-t", "den", "tv"}, false, false},
 		{[]string{"tv", "off", "--in", "5"}, true, false}, // the sleep timer: bash's
 		{[]string{"-t", "den", "tv", "off", "--in", "5"}, true, false},
@@ -352,9 +352,12 @@ func TestTVCommandRouting(t *testing.T) {
 		{[]string{"-t", "box", "tv", "--help"}, false, true},
 		{[]string{"-t", "box", "tv"}, false, true}, // its help
 		{[]string{"-t", "box", "tv", "on"}, false, true},
-		// HDMI-CEC with a speaker: its side of vol, mute and status in bash, as on main
-		{[]string{"-t", "hall", "tv", "vol", "7"}, true, true},
-		{[]string{"-t", "hall", "tv", "mute"}, true, true},
+		// HDMI-CEC with a speaker: the TV's own, as on an LG TV
+		{[]string{"-t", "hall", "tv", "vol", "7"}, false, true},
+		{[]string{"-t", "hall", "tv", "mute"}, false, true},
+		{[]string{"-t", "hall", "tv", "status"}, false, true},
+		{[]string{"-t", "hall", "pipe"}, false, true},
+		{[]string{"-t", "hall", "status"}, false, true},
 		{[]string{"-t", "hall", "tv", "hdmi", "2"}, false, true},
 		// Samsung: samsungtv's, in bash, even where Go has the command's beam form
 		{[]string{"-t", "sam", "tv", "vol", "7"}, true, false},

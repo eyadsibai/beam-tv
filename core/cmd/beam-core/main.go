@@ -21,7 +21,8 @@ import (
 var tools = map[string]func(args []string) int{
 	"dlna":     dlna.Main,
 	"beam":     cli.Main,
-	"tv":       cli.TV, // the bash beam's: beam tv <command> for the TV it has worked out
+	"tv":       cli.TV,      // the bash beam's: beam tv <command> for the TV it has worked out
+	"speaker":  cli.Speaker, // the bash beam's: one command for the speaker it has worked out
 	"tvcommon": func(args []string) int { return config.Main(args, os.Stdout, os.Stderr) },
 }
 
@@ -30,7 +31,7 @@ var tools = map[string]func(args []string) int{
 // needing something an older beam-core doesn't have (a new command, a new flag), not with
 // every change: a beam-core and a beam with the same number work together. The two are
 // held equal by tests/test_beam.py.
-const api = 1
+const api = 2
 
 // notYet are Beam's tools that are still Python (or bash).
 var notYet = []string{"samsungtv", "androidtv", "cectv", "cast", "tv-screen"}

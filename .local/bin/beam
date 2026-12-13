@@ -151,7 +151,7 @@ CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
 # something an older beam-core lacks, so a git pull that leaves beam-core behind mostly
 # changes nothing. A different one is still used, with a warning once (a run's first
 # core_ready, before any subshell, so the answer is passed on): only what it lacks fails.
-BEAM_CORE_API=1
+BEAM_CORE_API=2
 REBUILD_CORE="rebuild beam-core: ./install.sh in the checkout (it needs Go), or update Beam's package"
 core_ready() { # is beam-core there (asked once a run, and the answer passed on to what beam runs)
   [[ -x $CORE ]] || return 1
@@ -710,8 +710,12 @@ SCENES="$BEAM_DIR/scenes"
 sanitize() { tr -d '\000-\010\013-\037\177'; }
 sonos_safe() { { PYTHONUNBUFFERED=1 sonos "$@" 2>&1 1>&3 3>&- | sanitize >&2; } 3>&1 | sanitize; }
 
-# The speaker linked to the TV (or picked by -s): a Sonos through Beam's own sonos.py;
-# Denon/Marantz (HEOS) and Yamaha (MusicCast) through speaker.py.
+# Whether beam-core drives the speakers (beam-core speaker): with BEAM_NO_CORE=1, or one that
+# isn't this beam's, sonos.py and speaker.py do, until they go (#99, part 5).
+go_speaker() { [[ -z ${BEAM_NO_CORE:-} ]] && core_ready && core_matches; }
+
+# The speaker linked to the TV (or picked by -s): a Sonos through sonos_cmd; Denon/Marantz
+# (HEOS) and Yamaha (MusicCast) through beam-core speaker, or speaker.py (go_speaker).
 #   speaker volume [N] | up | down | mute [on|off] | playback
 speaker() {
   case "$SPEAKER_KIND" in
@@ -721,7 +725,9 @@ speaker() {
         down) sonos_cmd relative_volume -5 ;;
         *)    sonos_cmd "$@" ;;
       esac ;;
-    heos|musiccast) "$PYTHON" -B "$SHARE/speaker.py" "$SPEAKER_KIND" "$SONOS" "${SPEAKER_OPTS[@]}" "$@" ;;
+    heos|musiccast)
+      if go_speaker; then "$CORE" speaker "$SPEAKER_KIND" "$SONOS" "${SPEAKER_OPTS[@]}" "$@"
+      else "$PYTHON" -B "$SHARE/speaker.py" "$SPEAKER_KIND" "$SONOS" "${SPEAKER_OPTS[@]}" "$@"; fi ;;
     *) die "speaker ${BEAM_SONOS_NAME:-$SONOS} has an unknown kind '$SPEAKER_KIND' (sonos, heos or musiccast)" ;;
   esac
 }
@@ -1465,8 +1471,11 @@ devmode() {
   lg_tv devmode "$@"
 }
 
-# Beam's own Sonos client (stdlib UPnP): sonos_cmd volume|relative_volume|mute|playback|status ...
-sonos_cmd() { "$PYTHON" -B "$SHARE/sonos.py" "$SONOS" "$@"; }
+# Beam's own Sonos client: sonos_cmd volume|relative_volume|mute|playback|status ...
+sonos_cmd() {
+  if go_speaker; then "$CORE" speaker sonos "$SONOS" "$@"
+  else "$PYTHON" -B "$SHARE/sonos.py" "$SONOS" "$@"; fi
+}
 
 # The chosen or linked speaker, else the only one there is. `beam sonos` needs a Sonos.
 require_speaker() {
