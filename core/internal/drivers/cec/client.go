@@ -326,7 +326,8 @@ func (c *cecClient) run(ctx context.Context, command string) ([]string, error) {
 	if !isSelf {
 		send += "self\n"
 	}
-	if _, err := io.WriteString(c.stdin, send); err != nil {
+	// One that has ended (EPIPE) said why, as answer tells
+	if _, err := io.WriteString(c.stdin, send); err != nil && !errors.Is(err, syscall.EPIPE) {
 		return nil, device.Wrap(device.ErrUnreachable, "cec-client stopped", err)
 	}
 	verb, _, _ := strings.Cut(strings.TrimLeft(command, " "), " ")

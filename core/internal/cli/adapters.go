@@ -27,7 +27,7 @@ func (b *beam) adapters(ctx context.Context, args []string) int {
 	if err == nil {
 		var stop func()
 		var caught func() int
-		ctx, stop, caught = untilStopped(ctx)
+		ctx, stop, caught = b.untilStopped(ctx)
 		defer stop()
 		err = drv.(device.ToolCommander).ToolCommand(ctx, "find", args, b.stdout)
 		if sig := caught(); sig != 0 {
