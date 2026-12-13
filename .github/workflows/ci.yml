@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]  # a draft runs no macOS jobs until it's ready
   schedule:
     - cron: "41 2 * * *"  # main, nightly: everything, macOS too (the plan job)
   workflow_dispatch:      # the same, by hand: before a release, say
@@ -11,8 +12,8 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request cancels that pull request's run still going: only its latest
-# commit is tested, and the runners (macOS ones especially) aren't held by superseded runs.
+# A new push to a pull request, or marking it ready for review, cancels that pull request's
+# run still going: only its latest commit is tested, and the runners (macOS ones especially) aren't held by superseded runs.
 # Runs on main each go to the end.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || format('{0}-{1}', github.event_name, github.sha) }}
@@ -26,7 +27,7 @@ env:
 
 jobs:
   # What this run needs (.github/ci-plan.sh): all of it for a pull request, but only the checks
-  # job when it just changes documentation; Linux's jobs for a push to main; all of it nightly.
+  # job when it just changes documentation, and no macOS jobs while it's a draft; Linux's jobs for a push to main; all of it nightly.
   # GitHub takes a required check that was skipped as passed, so a job is skipped only when the
   # plan says so in so many words: if this job fails, the others run, and `test` fails.
   plan:
@@ -35,6 +36,7 @@ jobs:
     outputs:
       code: ${{ steps.plan.outputs.code }}
       mac: ${{ steps.plan.outputs.mac }}
+      draft: ${{ steps.plan.outputs.draft }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,12 +46,13 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.base_ref }}
+          DRAFT: ${{ github.event.pull_request.draft }}
         run: |
           # One command at a time, so a diff that fails leaves no outputs: then everything runs
           changes=$RUNNER_TEMP/changes plan=$RUNNER_TEMP/plan
           : >"$changes"
           if [ "$EVENT" = pull_request ]; then git diff --raw --no-renames HEAD^1 HEAD >"$changes"; fi
-          .github/ci-plan.sh "$EVENT" "$BASE" <"$changes" >"$plan"
+          .github/ci-plan.sh "$EVENT" "$BASE" "$DRAFT" <"$changes" >"$plan"
           tee -a "$GITHUB_OUTPUT" <"$plan"
 
   # Linux's checks: linters, the QML, the installer, the Android TV golden bytes, and the test
@@ -488,10 +491,18 @@ jobs:
         env:
           PLAN: ${{ needs.plan.result }}
           PLANNED: ${{ needs.plan.outputs.mac }}
+          DRAFT: ${{ needs.plan.outputs.draft }}
           RESULTS: ${{ needs.macos-unit.result }} ${{ needs.macos-contract-go.result }}
         run: |
           echo "plan: $PLAN; macos-unit, macos-contract-go: $RESULTS (planned: $PLANNED)"
           [ "$PLAN" = success ] || exit 1
+          # Skipped, macos-app and homebrew count as passed: this job is what keeps a draft from
+          # being merged once it's marked ready, until the new run has had the Macs
+          case $DRAFT in
+            true) echo "::error::the macOS jobs run when this is ready for review"; exit 1 ;;
+            false) ;;
+            *) exit 1 ;;
+          esac
           case $PLANNED in true) want=success ;; false) want=skipped ;; *) exit 1 ;; esac
           for r in $RESULTS; do [ "$r" = "$want" ] || exit 1; done
 
